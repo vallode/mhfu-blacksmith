@@ -23,7 +23,7 @@ import type { Report } from "../report.js";
 import { decodeObjects } from "../blob/link.js";
 import { STAY_IN_BED_OBJECTS } from "../blob/stay-in-bed-object.js";
 import type { HookCall } from "./game-hooks.js";
-import { jumpTarget, op } from "./mips.js";
+import { jumpTarget, op, codeWordsOr0 } from "./mips.js";
 
 /** `li $a1, 427`: the lying motion, played just before. */
 const LYING_MOTION = 0x240501ab;
@@ -63,8 +63,7 @@ export interface VillageRoll {
 export function findVillageRoll(gameTask: LoadedOverlay): VillageRoll | string {
   const { reader, loadBase: base } = gameTask.ovl;
   const code = reader.buf;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base);
   const step = (pc: number) =>
     at(pc) >>> 16 === 0x3c02 && op(at(pc + 4)) === 3 && at(pc + 8) >>> 16 === 0x8c44;
   const found: VillageRoll[] = [];
@@ -94,8 +93,7 @@ export function prepareStayInBed(
 ): { externs: Record<string, number>; calls: HookCall[] } | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base);
   const sites: number[] = [];
   for (let pc = base; pc + POLL_WORDS.length * 4 <= base + code.length; pc += 4) {
     if (

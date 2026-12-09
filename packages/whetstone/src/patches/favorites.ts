@@ -42,7 +42,14 @@ import { decodeObjects } from "../blob/link.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { GRID, GRID_SIGNATURE, GRID_WORDS } from "./improve-pips.js";
-import { findUnique, hiLo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
+import {
+  findUnique,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  codeWordsOr0,
+} from "./mips.js";
 
 /**
  * `sorted`'s start (EU 0x09AE74B0), masked: its saves, the character and slot
@@ -150,8 +157,7 @@ export function prepareFavorites(lobbyTask: LoadedOverlay): Favorites | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const lobby = { offset: 0, vaddr: base, size: code.length };
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base);
   const [grid, sorted] = findUnique(
     code,
     lobby,

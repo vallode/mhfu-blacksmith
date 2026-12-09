@@ -49,12 +49,8 @@ extern const u8 rf_gathering_table[];      /* weight table(quest, index) */
 extern u8 *const rf_gathering_quest[];     /* the global holding the quest object */
 void kits_gathered(void);                 /* perks-kits.c: the gates' gather count */
 
-#define HUD_HUNTER 0x530
-#define HUNTER_AREA 0x29a
 #define NODE_STRIDE 24
 #define NODE_INDEX 0x10
-#define NODE_COUNT 0x12
-#define NODE_KIND 0x14
 #define NODE_END 0xbf800000u /* x == -1.0 */
 #define KIND_HAND 0
 
@@ -149,7 +145,7 @@ static void gather_frame(u8 *hud) {
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   u8 *quest = *rf_gathering_quest;
   if (!hunter || !quest) return;
-  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + HUNTER_AREA));
+  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return;
   const int master = gathering_owned("Master Surveyor");
   for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
@@ -217,7 +213,7 @@ int gathering_call(u8 *arg) {
 
 /*
  * Gather spot cue: while the hunter stands in a gathering, mining, bug or
- * fishing spot, its icon (a Herb, an Iron Pickaxe, a Net or a Worm) and the
+ * fishing spot, its icon (a Herb, a mushroom or a Bone, by the point's likeliest item, an Iron Pickaxe, a Net or a Worm) and the
  * button that gathers there float above the hunter's head on a hexagon like
  * the item pouch's, the button (the HUD's own sprite, shrunk) over the icon's
  * lower right. That's ○ by hand; at a mining or bug point or a fishing spot
@@ -262,13 +258,9 @@ static int kits_in_pouch(u8 *s, int net);
 static u32 kits_tool(int net);
 static int kits_has_bait(u8 *s, int frog);
 
-#define CUE_POS_X 0x200
-#define CUE_POS_Y 0x204
-#define CUE_POS_Z 0x208
 #define CUE_BELOW 0x43480000u /* 200.0 */
 #define CUE_ABOVE 0x42c80000u /* 100.0 */
 #define CUE_HEAD 0x43520000u  /* 210.0: above the feet, just over the head */
-#define CUE_HUD_FLAGS 0x1194
 #define CUE_GAUGES_HIDDEN 2
 #define CUE_BACK 30          /* the hexagon behind the icon */
 #define CUE_STRIPS 5
@@ -282,14 +274,11 @@ static int kits_has_bait(u8 *s, int frog);
 #define KIND_MINE 3
 #define KIND_BUG 4
 #define CUE_ITEM_HAND 163 /* Herb */
+#define CUE_ITEM_BONE 292 /* Bone: a bone pile's */
 #define CUE_ITEM_MINE 145 /* Iron Pickaxe */
 #define CUE_ITEM_BUG 149  /* Bugnet */
 #define CUE_ITEM_FISH 137 /* Worm */
 #define ZONE_FISHING 0x17
-#define CUE_ACTION_GROUP 0x298 /* 0: the weapon sheathed */
-#define CUE_ACTION 0x299
-#define CUE_FLAGS 0x48c
-#define CUE_NO_HAND 0x100 /* in them: the game starts no hand gather */
 
 /* The sheathed (group 0) actions whose handlers in the game's dispatcher (game_task 0x09A9A8E0)
  * run the field input that starts a gather (0x09AA6D70, through 0x09AA5170 or 0x09AA9148): standing,
@@ -297,20 +286,33 @@ static int kits_has_bait(u8 *s, int frog);
 static const u8 cue_actions[] = {0,  1,  3,  7,  8,  18, 19, 26, 29, 31,  32,
                                  34, 36, 44, 59, 61, 63, 69, 70, 73, 116, 118};
 
+/* A hand point's icon: its likeliest item's when that's a herb or mushroom, a Bone for a bone pile,
+ * else the Herb. */
+static u32 cue_hand_item(u16 *table) {
+  u16 best = 0, chance = 0;
+  if (!table) return CUE_ITEM_HAND;
+  for (u32 e = 0; e < MAX_TABLE && table[e * 2] != 0xffff; e++) {
+    if (table[e * 2] > chance) chance = table[e * 2], best = table[e * 2 + 1];
+  }
+  if (in_list(best, bone_items, sizeof bone_items / 2)) return CUE_ITEM_BONE;
+  if (in_list(best, herb_items, sizeof herb_items / 2)) return best;
+  return CUE_ITEM_HAND;
+}
+
 static int cue_ready(const u8 *hunter) {
-  if (hunter[CUE_ACTION_GROUP]) return 0;
+  if (hunter[UNIT_ACTION_GROUP]) return 0;
   for (u32 k = 0; k < sizeof cue_actions; k++) {
-    if (hunter[CUE_ACTION] == cue_actions[k]) return 1;
+    if (hunter[UNIT_ACTION] == cue_actions[k]) return 1;
   }
   return 0;
 }
 
 /* The point the game would take: the first the hunter stands in, if it has gathers left; else 0. */
 static u8 *cue_node(u8 *hunter, u8 *quest) {
-  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + HUNTER_AREA));
+  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return 0;
-  const u32 hx = *(u32 *)(hunter + CUE_POS_X), hy = *(u32 *)(hunter + CUE_POS_Y),
-            hz = *(u32 *)(hunter + CUE_POS_Z);
+  const u32 hx = *(u32 *)(hunter + UNIT_X), hy = *(u32 *)(hunter + UNIT_Y),
+            hz = *(u32 *)(hunter + UNIT_Z);
   for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
     const u32 ny = *(u32 *)(node + 4);
     if (surveys_lt(hy, surveys_sub(ny, CUE_BELOW)) || !surveys_lt(hy, surveys_add(ny, CUE_ABOVE))) {
@@ -334,9 +336,9 @@ static int cue_project(u8 *hunter, s32 *x, s32 *y) {
   if (!rf_camera || !rf_project) return 0;
   u8 *camera = *rf_camera;
   if (!camera) return 0;
-  cue_head[0] = *(u32 *)(hunter + CUE_POS_X);
-  cue_head[1] = surveys_add(*(u32 *)(hunter + CUE_POS_Y), CUE_HEAD);
-  cue_head[2] = *(u32 *)(hunter + CUE_POS_Z);
+  cue_head[0] = *(u32 *)(hunter + UNIT_X);
+  cue_head[1] = surveys_add(*(u32 *)(hunter + UNIT_Y), CUE_HEAD);
+  cue_head[2] = *(u32 *)(hunter + UNIT_Z);
   cue_head[3] = 0x3f800000u;
   if (rf_ratio_hold) rf_ratio_hold();
   ((void (*)(u8 *, u32 *, const u32 *))rf_project)(camera, cue_screen, cue_head);
@@ -424,16 +426,20 @@ static void gather_cue(u8 *hud) {
 
 static void gather_cue_draw(u8 *hud, int was_shown) {
   if (!(u32)rf_perks_gathering || !hud || !cue_game_task_loaded()) return;
-  if (*(u32 *)(hud + CUE_HUD_FLAGS) & CUE_GAUGES_HIDDEN) return;
+  if (*(u32 *)(hud + HUD_FLAGS) & CUE_GAUGES_HIDDEN) return;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   u8 *quest = *rf_gathering_quest;
   if (!hunter || !quest || !cue_ready(hunter)) return;
   u8 *node = cue_node(hunter, quest);
-  if (node && *(u16 *)(node + NODE_KIND) == KIND_HAND && (*(u32 *)(hunter + CUE_FLAGS) & CUE_NO_HAND)) {
+  if (node && *(u16 *)(node + NODE_KIND) == KIND_HAND && (*(u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER)) {
     return;
   }
   const int fishing = !node && cue_fishing(hunter);
   if (!node && !fishing) return;
+  const u16 kind = node ? *(u16 *)(node + NODE_KIND) : 0;
+  const u32 button = cue_button(kind, fishing);
+  /* With a carve in reach the game's ○ carves, before any gathering (src/patches/carve.ts). */
+  if (button == CUE_CIRCLE_SPRITE && rf_carve_in_reach(hunter)) return;
   s32 x, y;
   if (!cue_project(hunter, &x, &y)) return;
   /* The hunter's place steps from frame to frame, so the cue follows it a half step behind, in
@@ -455,11 +461,11 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
     x = cue_dx;
     y = cue_dy;
   }
-  const u16 kind = node ? *(u16 *)(node + NODE_KIND) : 0;
   const u32 item = fishing ? CUE_ITEM_FISH
                    : kind == KIND_MINE ? CUE_ITEM_MINE
                    : kind == KIND_BUG  ? CUE_ITEM_BUG
-                                       : CUE_ITEM_HAND;
+                       : node ? cue_hand_item(node_table(quest, node))
+                              : CUE_ITEM_HAND;
   /* The icon sits in the middle of the hexagon, whose foot is over the head. */
   const s32 inset = (CUE_BACK - CUE_ICON) / 2;
   const s32 left = x - CUE_ICON / 2, bottom = y - inset;
@@ -468,7 +474,6 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   if ((u32)rf_perks_vitals_hud_sprite) cue_back(hud, x, y);
   rf_call8(rf_item_icon, (u32)hud, item, (u32)left, (u32)(bottom - CUE_ICON), CUE_ICON, CUE_ICON, 0,
            255);
-  const u32 button = cue_button(kind, fishing);
   if ((u32)rf_perks_vitals_hud_sprite && button) {
     rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(left + CUE_ICON - CUE_OVERLAP),
              (u32)(bottom - CUE_BUTTON + 1), CUE_BUTTON, CUE_BUTTON, button, 0, 0);

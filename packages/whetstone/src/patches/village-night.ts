@@ -19,11 +19,15 @@
  *    Pokke Village and the House (one pack, told apart by the save's stage),
  *    Pokke Farm, the Felyne Kitchen and the Gathering Hall, each with its
  *    own tables. Any other pack is left alone.
- * 2. Hook 8 on `draw(scene)` and the town HUD draw inserts nodes around Layer 5
- *    (solid moving entities) while in Pokke Village at night to enable PSP GE
- *    hardware Light 3 (`GU_POINTLIGHT` in camera/view space) at the main
- *    campfire `(10509, -610, 8533)` with gentle warm flicker, then disables it
- *    after Layer 5.
+ * 2. The fires light the characters. Hook 8 takes every call of the game's two
+ *    writers of GE lights 0-2 before a character's draw (`findLightWriters`,
+ *    EU 0x08860EC0 and 0x08861184; in the EBOOT and in `lobby_task`), and in
+ *    Pokke Village and the House at night follows each with lights 0, 1 and
+ *    3 as point lights at the three warm sources nearest the character,
+ *    found from the world matrix its draw writes next. The moon moves to
+ *    light 2. Hook 8 on `draw(scene)` and the town HUD draw inserts nodes
+ *    around Layer 5 (solid moving entities) that turn light 3, which the game
+ *    never uses, on and off after.
  * 3. `rf_village_night_roll()` rolls a 1-in-3 chance for night on quest finish
  *    (`RF_HOOK_REWARDS`) and when resting in bed (`stay-in-bed.c`'s `rested()`,
  *    or `rf_night_bed_poll` when `stay-in-bed` is off).
@@ -45,7 +49,7 @@ import type { GameData, LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { prepareIntro } from "./intro.js";
-import { jumpTarget, op } from "./mips.js";
+import { codeSegment, findUnique, jalsTo, jumpTarget, maskImmediates, masked, op } from "./mips.js";
 import { prepareSilhouette } from "./silhouette.js";
 import { prepareStayInBed } from "./stay-in-bed.js";
 import {
@@ -197,6 +201,52 @@ export function findSchoolPictures(arcadeTask: LoadedOverlay): SchoolPicturesSit
   return hits.length === 1 ? hits[0]! : "arcade_task's picture load doesn't match";
 }
 
+/**
+ * The game's two writers of GE lights 0-2 (type, direction, diffuse and
+ * ambient of each), called before a character's draw: the first ends by
+ * turning lighting on (EU 0x08860EC0), the second writes direction before
+ * type and ends with the ambient colour and lighting off (EU 0x08861184).
+ * Their first words: the prologue, the 255 (`0x437f`) and 0xFFFFFF masks.
+ */
+const LIGHT_WRITER_A = masked([
+  0x27bdffb0, 0xafbf002c, 0xafb50028, 0xafb40024, 0xafb30020, 0xafb2001c, 0xafb10018, 0x3c0200ff,
+  0xafb00014, 0x3451ffff, 0x0080a821, 0xe7b4000c, 0x3c02437f, 0x00a0a021, 0x26b200b0, 0x00009821,
+  0x4482a000, 0x00131040, 0x00531021, 0x00021100, 0x02421021, 0x24500010, 0x27a40048, 0x02a02821,
+]);
+const LIGHT_WRITER_B = masked([
+  0x27bdffa0, 0x7c052c20, 0x00051880, 0xafbe002c, 0x00651821, 0xafb70028, 0x00031940, 0xafb60024,
+  0x00831821, 0xafb50020, 0x24630010, 0xafb4001c, 0xafa3003c, 0xafb30018, 0x3c03437f, 0xafb20014,
+  0x44831000, 0xafb10010, 0x3c0300ff, 0xafb0000c, 0x00005821, 0x346affff, 0x3c044f00, 0x24038000,
+]);
+
+/** Both signatures, as `findUnique` takes them (for tests). */
+export const LIGHT_WRITER_SIGNATURES = [LIGHT_WRITER_A, LIGHT_WRITER_B] as const;
+
+export interface LightWriters {
+  a: number;
+  b: number;
+  /** Every call of either, in the EBOOT and in `lobby_task`. */
+  calls: LoaderCall[];
+}
+
+/** Finds the game's light writers and their calls in town, or why they don't match. */
+export function findLightWriters(eboot: Buffer, lobbyTask: LoadedOverlay): LightWriters | string {
+  const segment = codeSegment(eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const [a, b] = findUnique(eboot, segment, LIGHT_WRITER_SIGNATURES, maskImmediates);
+  if (a == null || b == null) return "this EBOOT's character lights don't match";
+  const { reader, loadBase } = lobbyTask.ovl;
+  const lobby = { offset: 0, vaddr: loadBase, size: reader.buf.length };
+  const calls: LoaderCall[] = [];
+  for (const target of [a, b]) {
+    for (const call of jalsTo(eboot, segment, target)) calls.push({ call, target });
+    const town = jalsTo(reader.buf, lobby, target);
+    if (town.length === 0) return "lobby_task doesn't write character lights";
+    for (const call of town) calls.push({ call, target, overlay: lobbyTask });
+  }
+  return { a, b, calls };
+}
+
 /** Finds the Village ↔ House doors in `lobby_task` so walking out of the House reloads `st139.pac`. */
 export function findVillageNightDoors(game: GameData): HouseDoors | string {
   let ovlIndex = -1;
@@ -235,13 +285,17 @@ export function villageNightReport(school: boolean): Report {
     title: "Pokke Village at night",
     summary: "Pokke Village at night: random chance after resting in bed or finishing a quest",
     notes: [
-      "After saving in bed or returning from a quest, Pokke Village has a 1-in-3 chance to appear at night under a midnight sky with dark fog, cool moonlight, warm snow glow pools, and a flickering campfire point light on hunters and villagers.",
+      "After saving in bed or returning from a quest, Pokke Village has a 1-in-3 chance to appear at night under a midnight sky with dark fog, cool moonlight and warm pools of firelight on the snow; hunters and villagers are lit by the three nearest fires and lanterns, each flickering on its own.",
       "The Village and House doors load each stage's own map pack so sleeping in bed can shift Pokke Village between day and night when you step outside, while the Hunter's House stays warm indoors.",
     ],
     lines: [
       {
         where: "overlay/lobby_task.ovl",
         text: "hooked stage pack load for runtime night grading and decoupled Village ↔ House map packs",
+      },
+      {
+        where: "EBOOT.BIN and overlay/lobby_task.ovl",
+        text: "hooked the character light writers: each character's three nearest fires on GE lights 0, 1 and 3 at night",
       },
       ...(school
         ? [
@@ -270,11 +324,14 @@ export const villageNight: LoaderFeature = {
     const town = typeof sites === "string" ? undefined : prepareIntro(game.eboot, sites, menus);
     const townCall = typeof town === "string" ? undefined : town?.calls[0];
     if (!townCall) return "this EBOOT's town HUD draw doesn't match";
+    // Without the light writers, the night still comes; only the characters keep the moon's light.
+    const lights = findLightWriters(game.eboot, game.lobbyTask);
 
     const calls: LoaderCall[] = [
       ...found.calls,
       townCall,
       { call: initPac.call, target: initPac.target, overlay: game.lobbyTask },
+      ...(typeof lights === "string" ? [] : lights.calls),
     ];
     let bedPollTarget = 1;
     // If stay-in-bed is off, hook the bed poll directly so saving in bed still rolls night/day.
@@ -305,6 +362,8 @@ export const villageNight: LoaderFeature = {
         rf_night_bed_poll: bedPollTarget,
         rf_night_school_alloc: typeof school === "string" ? 1 : school.alloc.target,
         rf_night_school_ready: typeof school === "string" ? 2 : school.ready.target,
+        rf_night_lights_a: typeof lights === "string" ? 3 : lights.a,
+        rf_night_lights_b: typeof lights === "string" ? 4 : lights.b,
       },
       calls,
       objects: villageNightObjects(),

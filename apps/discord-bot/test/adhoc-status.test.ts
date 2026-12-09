@@ -4,11 +4,13 @@ import {
   fetchCounts,
   postStatus,
   statusEmbed,
+  statusReply,
   StatusMessage,
   type Counts,
   type StatusNamespace,
 } from "../src/adhoc-status.js";
-import { InteractionType, ResponseType } from "../src/discord.js";
+import { ComponentType, InteractionType, ResponseType } from "../src/discord.js";
+import { linkButtonRow } from "../src/link.js";
 import { call, context, interaction } from "./helpers.js";
 
 const counts: Counts = { hunters: 3, village: 1, halls: [{ hall: 1, hunters: 2 }] };
@@ -53,6 +55,36 @@ test("the status is posted once, then edited", async () => {
   await postStatus(post(s), fetcher);
   await postStatus(post(s), fetcher);
   assert.deepEqual(sent, ["POST /channels/7/messages", "PATCH /channels/7/messages/99"]);
+});
+
+test("the status reply links when linking is set up", async () => {
+  const linked = await statusReply("http://x/status", world().fetcher, true);
+  const row = linked.components?.[0];
+  assert.deepEqual(row, linkButtonRow);
+  const button = row?.components[0];
+  assert.equal(button?.type, ComponentType.Button);
+  assert.equal(button?.type === 2 && button.custom_id, "link:start");
+  assert.equal(button?.type === 2 && button.label, "Link my hunter");
+  const plain = await statusReply("http://x/status", world().fetcher);
+  assert.equal(plain.components, undefined);
+});
+
+test("the status message links when linking is set up", async () => {
+  for (const [linkButton, expected] of [
+    [true, [linkButtonRow]],
+    [false, []],
+    [undefined, []],
+  ] as const) {
+    const bodies: string[] = [];
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/status")) return Response.json(counts);
+      bodies.push(String(init?.body));
+      return Response.json({ id: "99" });
+    }) as typeof fetch;
+    await postStatus({ ...post(store()), linkButton }, fetcher);
+    assert.deepEqual(JSON.parse(bodies[0]!).components, expected);
+  }
 });
 
 test("a deleted status is posted again; another refusal is not", async () => {

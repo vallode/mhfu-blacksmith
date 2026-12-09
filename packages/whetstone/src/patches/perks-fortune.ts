@@ -36,16 +36,7 @@
  * call loads its first argument from), so the game's walk or Poogie's
  * picker rolls them, and the rewards hook puts them back.
  */
-import {
-  CARVE_INDEX_COUNT,
-  CARVE_INDEX_SIZE,
-  CARVE_KINDS,
-  CARVE_POINTER_COUNT,
-  CODE_CARVES,
-  REWARD_RANKS,
-  locateRewardTables,
-} from "mhfu-extract/src/monsters/rewards.js";
-import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
+import { locateRewardTables } from "mhfu-extract/src/monsters/rewards.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { PICKER_SIGNATURE } from "./poogie-luck.js";
@@ -61,6 +52,7 @@ import {
   type Segment,
   word,
 } from "./mips.js";
+import { speciesTable } from "./perks-carves-rewards.js";
 
 /**
  * `find_spot(quest, hunter)` (EU 0x0886CEA8), immediates masked: it walks
@@ -94,29 +86,6 @@ export interface Fortune {
   externs: Record<string, number>;
   /** The carve pointer number's species (`blob/perks-fortune.c`). */
   data: Record<string, Buffer>;
-}
-
-/** The carve pointer-number to species table (`blob/perks-fortune.c`). */
-function speciesTable(ovl: OvlFile): Buffer | string {
-  const tables = locateRewardTables(ovl);
-  if (!tables) return "this game's carve reward tables don't match";
-  const table = Buffer.alloc(CARVE_POINTER_COUNT);
-  const set = (pointer: number, emId: number) => {
-    if (pointer >= CARVE_POINTER_COUNT) return;
-    if (table[pointer] && table[pointer] !== emId) table[pointer] = 0;
-    else table[pointer] = emId;
-  };
-  const ranks = CARVE_KINDS.length * REWARD_RANKS.length;
-  for (let i = 0; i < CARVE_INDEX_COUNT; i++) {
-    for (let k = 0; k < ranks; k++) {
-      const pointer = ovl.reader.u16(tables.carves.index + i * CARVE_INDEX_SIZE + k * 2);
-      if (pointer !== 0xffff) set(pointer, i + 1);
-    }
-  }
-  for (const carve of CODE_CARVES) {
-    for (const pointer of carve.pointers) set(pointer, carve.emId);
-  }
-  return table;
 }
 
 /**

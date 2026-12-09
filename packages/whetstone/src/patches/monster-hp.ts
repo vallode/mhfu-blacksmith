@@ -73,6 +73,8 @@ import {
   maskWord,
   type Segment,
   word,
+  segmentWords,
+  findAll,
 } from "./mips.js";
 
 export const MONSTER_HP_MODES = ["off", "painted", "always"] as const;
@@ -162,21 +164,6 @@ const CAPTURE_WORDS: readonly [number, number][] = [
 ];
 const CAPTURE_LOOKUP_CALL = 0x18;
 
-function findAll(buf: Buffer, from: number, signature: readonly number[], masked: boolean) {
-  const found: number[] = [];
-  for (let at = from; at + signature.length * 4 <= buf.length; at += 4) {
-    let k = 0;
-    while (
-      k < signature.length &&
-      (masked ? maskWord(word(buf, at + k * 4)) : word(buf, at + k * 4)) === signature[k]
-    ) {
-      k++;
-    }
-    if (k === signature.length) found.push(at);
-  }
-  return found;
-}
-
 /** The HUD's gauge routines the gauge function calls: frame, cap and fill. */
 export function findGaugeRoutines(
   vanillaEboot: Buffer,
@@ -209,7 +196,7 @@ export function findMonsterExterns(
   ovl: OvlFile,
 ): Record<string, number> | string {
   const managers = new Set(
-    findAll(gameTask, OVL_HEADER_SIZE, MANAGER_SIGNATURE, true)
+    findAll(gameTask, MANAGER_SIGNATURE, OVL_HEADER_SIZE, gameTask.length, maskWord)
       .filter((o) => word(gameTask, o + 20) === MANAGER_SLOTS_WORD)
       .map((o) => hiLo(word(gameTask, o + 8), word(gameTask, o + 12))),
   );
@@ -265,7 +252,7 @@ export function findSpriteExterns(
 ): { rf_hud_sprite: number; rf_hud_sprites: number } | null {
   const [iconPanel] = findUnique(vanillaEboot, segment, [ICON_PANEL_SIGNATURE]);
   if (iconPanel == null) return null;
-  const at32 = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at32 = segmentWords(vanillaEboot, segment);
   const sprite = jumpTarget(
     at32(iconPanel + ICON_PANEL_SPRITE_CALL),
     iconPanel + ICON_PANEL_SPRITE_CALL,
@@ -292,7 +279,7 @@ export function findMonsterHpExterns(
   const foundSprite = findSpriteExterns(vanillaEboot, segment);
   if (foundSprite == null) return "this EBOOT's sprite code doesn't match";
   const { rf_hud_sprite: sprite, rf_hud_sprites: sprites } = foundSprite;
-  const at32 = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at32 = segmentWords(vanillaEboot, segment);
   const tableIn = (fn: number, [lui, addiu]: readonly number[]) =>
     hiLo(at32(fn + lui!), at32(fn + addiu!));
   if (tableIn(calls.cap, SPRITE_TABLE_WORDS.cap) !== sprites) {
@@ -317,7 +304,7 @@ export function findMonsterHpExterns(
   const monsters = findMonsterExterns(gameTask, ovl);
   if (typeof monsters === "string") return monsters;
   const capture = findCaptureExterns(vanillaEboot, segment, gameTask, ovl);
-  if (findAll(gameTask, OVL_HEADER_SIZE, PAINT_CODE, false).length !== 1) {
+  if (findAll(gameTask, PAINT_CODE, OVL_HEADER_SIZE).length !== 1) {
     return "game_task's paintball code doesn't match";
   }
 

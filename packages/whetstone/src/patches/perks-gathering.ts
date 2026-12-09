@@ -31,6 +31,7 @@
  * Surveyor) and hand gathers (the Forager tree).
  */
 import type { LoadedOverlay } from "../game/load.js";
+import { findCarveTest } from "./carve.js";
 import type { HookCall } from "./game-hooks.js";
 import {
   findUnique,
@@ -53,9 +54,9 @@ export const HAND_GATHER_SIGNATURE = masked([
   0x3c02bf80, 0x44823000,
 ]);
 /** In it: the quest global's `lui` and `lw`, the `jal get_area_nodes`, and the roll's `jal`. */
-const QUEST_LUI = 0x1c;
-const QUEST_LW = 0x28;
-const NODES_CALL = 0x24;
+export const QUEST_LUI = 0x1c;
+export const QUEST_LW = 0x28;
+export const NODES_CALL = 0x24;
 const ROLL_CALL = 0xe8;
 /** The roll's `andi $5, $3, 0x7FFF`, in its delay slot. */
 const ROLL_INDEX = 0x30657fff;
@@ -159,6 +160,11 @@ export function prepareGathering(
     const z = zones - loadBase;
     externs.rf_fishing_stage = hiLo(word(game, z + ZONE_STAGE_LUI), word(game, z + ZONE_STAGE_LW));
   } else notes.push(`The gather cue doesn't show at fishing spots: ${mismatch}.`);
+  // The carve test is only for the cue too: without it, ○'s cue shows where ○ carves.
+  const carves = findCarveTest(gameTask);
+  if (typeof carves === "string")
+    notes.push(`Hiding the gather cue by a carve isn't in: ${carves}.`);
+  else Object.assign(externs, carves);
 
   return { calls: [{ call, target: roll, overlay: gameTask }], externs, notes };
 }

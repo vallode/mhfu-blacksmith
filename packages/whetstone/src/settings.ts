@@ -97,7 +97,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Heavy hits carry more element",
     help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing without turning top-end charges into elemental nukes: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, and its heaviest charges 4 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "weapons.elementMotionFrom",
@@ -129,7 +129,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         },
       ],
     },
-    default: "off",
+    default: "more",
   },
   {
     key: "monsterAi.reach",
@@ -156,7 +156,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         },
       ],
     },
-    default: "off",
+    default: "less",
   },
   {
     key: "monsterAi.scent",
@@ -170,7 +170,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Each Dung Bomb after that works half as long, down to 2.5 seconds",
     ],
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "monsterAi.dung",
@@ -184,7 +184,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Nothing in arenas, or against Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami, Akantor and Ukanlos",
     ],
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "mods.buttonIcons",
@@ -500,7 +500,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "An extra reward draw, +50% zenny and rarer rewards",
     ],
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "elites.chance",
@@ -521,7 +521,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
     ],
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "quests.keyLabel",
@@ -529,7 +529,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Mark key quests",
     help: "A yellow ★ on the Village Chief's quest cards marks the key quests that unlock the Urgent Quest.",
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "quests.endless",
@@ -686,7 +686,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Resting moves the village on",
     help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots are restocked, so you needn't take a gathering quest and turn in its ticket.",
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "village.saveAnywhere",
@@ -726,7 +726,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Pokke Village at night",
     help: "Gives Pokke Village a 1-in-3 chance to appear at night after saving in bed or finishing a quest, under a moonlit midnight sky with dark fog, cool moonlight, and warm glowing campfires. Pokke Farm, the Felyne Kitchen, the Gathering Hall and the Training School are in the same night.",
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "village.peddlerStraps",
@@ -849,7 +849,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         },
       ],
     },
-    default: "normal",
+    default: "title",
   },
   {
     key: "mods.lightSensitivity",

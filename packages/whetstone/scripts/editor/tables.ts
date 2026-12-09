@@ -370,9 +370,13 @@ export function readPact(src: string): Pact {
   const ids = enumMembers(src, "PENALTIES").filter((p) => p !== "PENALTIES");
   const d = defines(src);
   const first = ids.indexOf("GLASS");
-  const cardW = d.get("CARD_W")?.value ?? 148;
-  // pact.c defines COLUMN after CARD_W's users; the first one is the card's.
-  const column = d.get("COLUMN")?.value ?? 7;
+  const define = (name: string) => {
+    const value = d.get(name)?.value;
+    if (value === undefined) throw new Error(`pact.c has no #define ${name}`);
+    return value;
+  };
+  const cardW = define("CARD_W");
+  const column = define("COLUMN");
   return {
     penalties: table(src, "penalty").items.map((n, i) => {
       const e = list(n).items;
@@ -399,6 +403,14 @@ export function readPact(src: string): Pact {
     cardColumns: Math.floor((cardW - 10) / column),
     jackpotWeight: d.get("JACKPOT_WEIGHT")?.value ?? 4,
   };
+}
+
+/** Cursed's skills (`curses` in pact.c): the name after "Cursed: " on a card, and its pact's weight. */
+export function readCurses(src: string): { name: string; weight: number }[] {
+  return table(src, "curses").items.map((n) => {
+    const e = list(n).items;
+    return { name: str(e[4]), weight: num(e[1]) };
+  });
 }
 
 // ---------------------------------------------------------------------------

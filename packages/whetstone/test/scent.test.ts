@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
 import { MANAGER_SIGNATURE } from "../src/patches/monster-hp.js";
 import {
@@ -16,15 +14,14 @@ import {
 import { TASK_LOAD, buildGameTask } from "./fixtures.js";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { GAME_TASK_JP } from "mhfu-extract/src/monsters/hitzones.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
 const ARG = 0x09900000;
 const MANAGER = 0x09c10f20;
 const HUNTERS = 0x09980000;
 const CLOUD = 0x09990000;
 const EXTERNS = {
-  rf_game_task: 0x09a5f200,
+  rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_em_chunks: 0x09bb89b0,
   rf_scent_merge: 0x09ac9b08,
@@ -46,10 +43,8 @@ const f32 = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0]!;
 
 /** A quest with one monster, one hunter in its area and nothing sensed yet. */
 function quest(em = KHEZU) {
-  const objects = [...decodeObjects(RUNTIME_OBJECTS), ...scentObjects()];
-  const blob = linkBlob(objects, BLOB, EXTERNS, Infinity, {});
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const g = bootBlob({ objects: scentObjects(), externs: EXTERNS });
+  const { cpu, blob } = g;
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
   cpu.setU32(EXTERNS.rf_scent_hunters, HUNTERS);
@@ -74,7 +69,7 @@ function quest(em = KHEZU) {
   cpu.setU32(STATES + 5 * 4, SEARCH);
   cpu.setU32(STATES + 6 * 4, SEARCH_END);
   cpu.setU32(m + 0x4cc, FIGHT + 8);
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
 
   /** One frame of its senses: what the game saw goes in, what the blob left comes out. */
   const frame = (saw = 0) => {
@@ -109,7 +104,7 @@ function quest(em = KHEZU) {
     return n;
   };
   /** A quest frame, in which the blob looks for slots a monster has left. */
-  const questFrame = () => cpu.call(blob.symbols.get("rf_hook0")!, [0x09a04ba0]);
+  const questFrame = () => cpu.call(blob.symbols.get("rf_hook0")!, [HUD]);
   const pad = () => cpu.call(blob.symbols.get("rf_hook2")!, [0x08a62c00]);
   const setMonster = (other: number) => (m = other);
   return { cpu, m, setMonster, hunter, frame, frames, cloud, clear, lostFor, questFrame, pad };

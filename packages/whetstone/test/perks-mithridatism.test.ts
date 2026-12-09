@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import type { LoadedOverlay } from "../src/game/load.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks, type HookSites } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, type HookSites } from "../src/patches/game-hooks.js";
 import { AMBIENT_SET_SIGNATURE } from "../src/patches/photo.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { POISON_NEGATED_SKILL, prepareMithridatism } from "../src/patches/perks-mithridatism.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUNTER, VADDR, bootBlob, elfWith, overlayOf } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const HUNTER = 0x090b3440;
 const STAGE = 0x09a4f060;
 const MANAGER = 0x09c10f20;
 const HAS_SKILL = 0x088d6a1c;
@@ -21,7 +15,7 @@ const CALL_EBOOT = 0x08810000;
 const CALL_TASK = 0x09aa0000;
 const CALL_SUB = 0x09c40000;
 /** `struct rf_save_data`'s mithridatism (`blob/rf.h`). */
-const MITHRIDATISM = SAVE + 0x666e0 + 0xbc5;
+const MITHRIDATISM = saved("mithridatism");
 
 const EXTERNS = {
   ...PERKS_OFF,
@@ -52,43 +46,18 @@ function writeWords(buf: Buffer, at: number, words: readonly number[]) {
   for (let i = 0; i < words.length; i++) buf.writeUInt32LE(words[i]! >>> 0, at + i * 4);
 }
 
-function fakeOverlay(name: string, loadBase: number, buf: Buffer): LoadedOverlay {
-  return {
-    ovl: {
-      name,
-      loadBase,
-      reader: { buf } as LoadedOverlay["ovl"]["reader"],
-    } as LoadedOverlay["ovl"],
-  } as LoadedOverlay;
-}
-
 function fakeEboot(withStage = true, withSkill = true): { eboot: Buffer; sites: HookSites } {
   const codeOff = 0x100;
   const size = 0x20000;
-  const vaddr = 0x08804000;
-  const eboot = Buffer.alloc(codeOff + size);
-  eboot.writeUInt32LE(0x464c457f, 0);
-  eboot.writeUInt32LE(0x34, 0x1c);
-  eboot.writeUInt16LE(1, 0x2c);
-  eboot.writeUInt32LE(1, 0x34);
-  eboot.writeUInt32LE(codeOff, 0x38);
-  eboot.writeUInt32LE(vaddr, 0x3c);
-  eboot.writeUInt32LE(size, 0x44);
+  const vaddr = VADDR;
+  const parts: [number, readonly number[]][] = [];
   if (withStage) {
     const hi = (STAGE >>> 16) + (STAGE & 0x8000 ? 1 : 0);
     const lo = STAGE & 0xffff;
-    writeWords(eboot, codeOff + 0x1000, [
-      lui(2, hi),
-      sw(4, 2, lo),
-      ...AMBIENT_SET_SIGNATURE.slice(2),
-    ]);
+    parts.push([vaddr + 0x1000, [lui(2, hi), sw(4, 2, lo), ...AMBIENT_SET_SIGNATURE.slice(2)]]);
   }
-  if (withSkill) {
-    writeWords(eboot, codeOff + (CALL_EBOOT - vaddr), [
-      jal(HAS_SKILL),
-      addiuA1(POISON_NEGATED_SKILL),
-    ]);
-  }
+  if (withSkill) parts.push([CALL_EBOOT, [jal(HAS_SKILL), addiuA1(POISON_NEGATED_SKILL)]]);
+  const eboot = elfWith(parts, { offset: codeOff, size });
   const sites = { segment: { offset: codeOff, vaddr, size } } as HookSites;
   return { eboot, sites };
 }
@@ -104,8 +73,8 @@ test("prepareMithridatism finds has_skill(0x0B) across EBOOT, game_task and game
 
   const prep = prepareMithridatism(
     eboot,
-    fakeOverlay("game_task.ovl", CALL_TASK, task),
-    fakeOverlay("game_sub.ovl", CALL_SUB, sub),
+    overlayOf(task, CALL_TASK),
+    overlayOf(sub, CALL_SUB),
     sites,
     HAS_SKILL,
   );
@@ -125,8 +94,8 @@ test("prepareMithridatism reports when stage manager or poison skill check is mi
   assert.equal(
     typeof prepareMithridatism(
       noStage,
-      fakeOverlay("game_task.ovl", CALL_TASK, empty),
-      fakeOverlay("game_sub.ovl", CALL_SUB, empty),
+      overlayOf(empty, CALL_TASK),
+      overlayOf(empty, CALL_SUB),
       s1,
       HAS_SKILL,
     ),
@@ -136,8 +105,8 @@ test("prepareMithridatism reports when stage manager or poison skill check is mi
   assert.equal(
     typeof prepareMithridatism(
       noSkill,
-      fakeOverlay("game_task.ovl", CALL_TASK, empty),
-      fakeOverlay("game_sub.ovl", CALL_SUB, empty),
+      overlayOf(empty, CALL_TASK),
+      overlayOf(empty, CALL_SUB),
       s2,
       HAS_SKILL,
     ),
@@ -146,28 +115,24 @@ test("prepareMithridatism reports when stage manager or poison skill check is mi
 });
 
 function quest({ map = 4, built = 1 } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    rf_perks_mithridatism: built,
-    rf_perks_mithridatism_site: FIRST_CALL_SITE,
-    rf_perks_mithridatism_calls: 2,
-    rf_perks_mithridatism_stage: STAGE,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
+      ...EXTERNS,
+      rf_perks_mithridatism: built,
+      rf_perks_mithridatism_site: FIRST_CALL_SITE,
+      rf_perks_mithridatism_calls: 2,
+      rf_perks_mithridatism_stage: STAGE,
+    },
+    hooks: {
+      calls: [
+        { call: CALL_TASK, target: HAS_SKILL },
+        { call: CALL_SUB, target: HAS_SKILL },
+      ],
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: CALL_TASK, target: HAS_SKILL },
-      { call: CALL_SUB, target: HAS_SKILL },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   let gameSkillCalls = 0;
   cpu.native.set(HAS_SKILL, () => {
     gameSkillCalls++;
@@ -175,7 +140,7 @@ function quest({ map = 4, built = 1 } = {}) {
   });
   cpu.setU32(STAGE, MANAGER);
   cpu.setU32(MANAGER + 0x284, map);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const own = (on: boolean) => cpu.setU8(MITHRIDATISM, on ? 1 : 0);
   const setMap = (m: number) => cpu.setU32(MANAGER + 0x284, m);

@@ -29,15 +29,12 @@ void sceKernelIcacheInvalidateAll(void);
 
 #define NAMES 192 /* name bytes */
 #define TEXT_FILE 4
-#define ROSTER 0x69bec
-#define RECORD 0x70
 #define RECORDS 13
 #define ACTIVE 3
 #define COMING 2        /* record +0 */
 #define NAME_ID 1       /* record +1 */
 #define FONDNESS 0x2a   /* s16 */
 #define FONDNESS_FULL 7000
-#define SAVE_NAME 0x6a210 /* the chosen Comrade's name */
 #define LIST_STATE 0x152  /* 0 while the list is browsed */
 #define LIST_CURSOR 0x154
 #define LIST_SHOWN 0x157  /* bit 2: the buttons' box is drawn */
@@ -62,7 +59,7 @@ static s32 naming = -1;          /* the record the keyboard is up for */
 static u16 title[24], text[CHARS + 1], out[CHARS + 1];
 static char row[96]; /* the buttons' text, with SELECT's */
 
-static u8 *record(u32 i) { return save + ROSTER + RECORD * i; }
+static u8 *record(u32 i) { return save + SAVE_COMRADES + FELYNE_BYTES * i; }
 
 /* The town's text group of names, or 0 when the town isn't loaded. */
 static u8 *messages(void) {
@@ -132,7 +129,7 @@ static void keep(u32 i, const char *name) {
   const u8 id = record(i)[NAME_ID];
   for (u32 k = 0; k < ACTIVE; k++) {
     if (record(k)[0] & COMING) {
-      if (k == i) copy_name(save + SAVE_NAME, name);
+      if (k == i) copy_name(save + SAVE_COMRADE_NAME, name);
       break;
     }
   }

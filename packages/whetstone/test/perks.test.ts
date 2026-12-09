@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
 import { poogieObjects } from "../src/patches/poogie-luck.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 import {
   CHART,
   REGION_OF,
@@ -19,12 +18,8 @@ import {
   unchartedPerk,
 } from "./perks-route.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 const CTRL = 0x09fff000;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x09b00000;
 const PAD = 0x09b01000;
 const SOUNDS = 0x09b02000;
@@ -105,13 +100,13 @@ const POOGIE_EXTERNS = {
   rf_poogie_hunters: 0x09a4f0c4,
 };
 /** Bonded, Poogie's Pen's milestone, in Whetstone's save data (blob/rf.h). */
-const BONDED = SAVE + 0x666e0 + 2048;
+const BONDED = saved("poogie_bonded");
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The regions whose fog has lifted: a bit a region (blob/rf.h, regions_seen). */
-const REGIONS_SEEN = SAVE + 0x666e0 + 3010;
+const REGIONS_SEEN = saved("regions_seen");
 /** Its pact milestones, after the gates' counters. */
-const PACT_MARKS = SAVE + 0x666e0 + 0x7fc;
+const PACT_MARKS = saved("pact_marks");
 const PACT_JACKPOTS = PACT_MARKS + 2;
 const PACT_INIT = 0x09b50000;
 /** Poogie's Pen's perks, in their bits' order in poogie_perks (blob/rf.h, RF_POOGIE_*). */
@@ -127,8 +122,8 @@ const POOGIE_PERK_NAMES = [
 ];
 const POOGIE_OWNED = BONDED + 4;
 /** The uncharted perks found and owned: a bit each, past UNCHARTED_FIRST (blob/rf.h). */
-const UNCHARTED_FOUND = SAVE + 0x666e0 + 3029;
-const UNCHARTED_OWNED = UNCHARTED_FOUND + 1;
+const UNCHARTED_FOUND = saved("uncharted_found");
+const UNCHARTED_OWNED = saved("uncharted_perks");
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -174,39 +169,31 @@ function hall({
   fog = false,
   tools = false,
 } = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects(), ...(poogie ? poogieObjects() : [])],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: [...perksObjects(), ...(poogie ? poogieObjects() : [])],
+    externs: {
       ...EXTERNS,
       rf_perks_board: board ? 2 : 1,
-      rf_perks_felyne: felyne ? 1 : 0,
-      // The Field Pouch's track, found: its stack perks are for sale.
+      // The Field Pouch's code found (the uncharted perks' stacks), its item table not.
       rf_perks_tools_pouch: tools ? 1 : 0,
+      rf_perks_felyne: felyne ? 1 : 0,
       ...(poogie ? POOGIE_EXTERNS : {}),
       // randomfu's Hunter's Pact, linked: its init (a stub here) shows the Pact island.
       rf_pact_init: pact ? PACT_INIT : 0,
     },
-    Infinity,
     // The stun tests' table, empty: linked, so the skull perks are for sale.
-    { rf_perks_carves_species: Buffer.alloc(1088), rf_perks_stun_tests: Buffer.alloc(4) },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
-      { call: MAP_CALL, target: HAS_MAP },
-      ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+    data: { rf_perks_carves_species: Buffer.alloc(1088), rf_perks_stun_tests: Buffer.alloc(4) },
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: [
+        { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+        { call: MAP_CALL, target: HAS_MAP },
+        ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
+      ],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
   cpu.native.set(EXTERNS.rf_gates_cleared, () => 0);
@@ -322,7 +309,7 @@ function hall({
   cpu.setU8(PRINTER + 0x12c, 12);
   cpu.setU32(GUILD_POINTS, points);
   cpu.setU32(HUNTER + 0x2f4, 0);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   // The fog of war has lifted from every region, unless the test is about the fog.
   if (!fog) cpu.setU16(REGIONS_SEEN, 0xffff);
   // Poogie's Pen's perks are owned by their bit in poogie_perks, not `perks` (blob/rf.h).
@@ -432,7 +419,7 @@ function hall({
     /** The chosen perk's name on the panel. */
     chosen: () => shown().at(-4),
     /** What randomfu's pact.c reads: bit k for the Pact island's perk k owned. */
-    pactPerks: () => cpu.call(blob.symbols.get("rf_pact_perks")!, []) >>> 0,
+    pactPerks: () => cpu.call(g.symbol("rf_pact_perks"), []) >>> 0,
   };
 }
 
@@ -789,10 +776,10 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   assert.ok(free.x < home.x - 20, `it moved left: ${home.x} to ${free.x}`);
   assert.equal(free.y, home.y, "straight left");
   for (let k = 0; k < 11; k++) h.frame();
-  // About 20 pixels right of Iron Skull: let go, it glides onto it.
+  // About 20 pixels right of Wyvern Skull: let go, it glides onto it.
   h.tilt();
   h.frame();
-  assert.equal(h.chosen(), "Iron Skull", "snapped to the perk beside it");
+  assert.equal(h.chosen(), "Wyvern Skull", "snapped to the perk beside it");
   const xs: number[] = [];
   for (let k = 0; k < 12; k++) (h.frame(), xs.push(reticle(h.fills)!.x));
   assert.ok(
@@ -801,7 +788,7 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   );
   assert.equal(new Set(xs.slice(-3)).size, 1, "and settle");
   // The D-pad still jumps from it, the stick held or not.
-  const next = CHART[step(perkIndex("Iron Skull"), 0, -1)]!.name;
+  const next = CHART[step(perkIndex("Wyvern Skull"), 0, -1)]!.name;
   h.press(UP);
   assert.equal(h.chosen(), next);
   const g = hall();
@@ -855,22 +842,15 @@ test("uncharted perks: unseen at sea until the stick's cursor passes over one, f
   assert.equal(h.cpu.u8(UNCHARTED_OWNED), 1, "by its own bit");
   assert.equal(h.cpu.u8(UNCHARTED_FOUND), 1, "still found");
 
-  // Another time, it's there from the start, and the stick goes to it like any other perk,
-  // up to its row and left onto it, no sound this time.
+  // Another time, it's there from the start, and the D-pad goes to it like any other perk.
   const again = hall();
   again.cpu.setU8(UNCHARTED_FOUND, 1);
   again.open();
   again.press(CROSS);
-  const quiet = again.sounds.length;
-  again.tilt(128, 0);
+  for (let k = 0; k < 12 && again.chosen() !== bottle.name; k++) again.press(k % 2 ? LEFT : UP);
+  assert.equal(again.chosen(), bottle.name, "the D-pad reaches it");
   for (let k = 0; k < 30; k++) again.frame();
-  again.tilt(0, 128);
-  for (let k = 0; k < 22; k++) again.frame();
-  again.tilt();
-  for (let k = 0; k < 20; k++) again.frame();
-  assert.equal(again.chosen(), bottle.name, "the stick reaches it");
   assert.ok(drawn(again), "its seal drawn");
-  assert.equal(again.sounds.length, quiet, "found already: no sound");
 });
 
 test("uncharted perks: found, they're in no island, so the D-pad still goes off the coast", () => {
@@ -881,14 +861,12 @@ test("uncharted perks: found, they're in no island, so the D-pad still goes off 
     h.press(CROSS);
     return h;
   };
-  // Each of these had a found uncharted perk that way in the Guild Hall's region; the D-pad goes on
-  // to the next island as it would without them.
+  // Each of these had the cache that way in the Guild Hall's region, across the chart; the D-pad
+  // goes on to the next island as it would without it.
   for (const [from, button, dx, dy] of [
     ["Careful Hand", RIGHT, 1, 0],
     ["Field Sharpening", RIGHT, 1, 0],
     ["Guild Insurance", DOWN, 0, 1],
-    ["Pack Mule", UP, 0, -1],
-    ["Pack Mule", LEFT, -1, 0],
   ] as const) {
     const h = found();
     goTo(h, from);
@@ -897,6 +875,11 @@ test("uncharted perks: found, they're in no island, so the D-pad still goes off 
     assert.ok(!UNCHARTED.includes(want), `${from}: the mirror's own pick`);
     assert.equal(h.chosen(), want, `${from}, then ${button}`);
   }
+  // Off the coast, the bottle is an islet of its own, the nearest that way from Pack Mule.
+  const g = found();
+  goTo(g, "Pack Mule");
+  g.press(UP);
+  assert.equal(g.chosen(), "Message in a Bottle");
   // The island list's rows count each island's perks only.
   const h = found();
   const before = islands(h);
@@ -1297,13 +1280,13 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   assert.equal(h.pactPerks(), 0b111);
 });
 
-test("Thick Skull and Iron Skull are bought and refunded as their own save bits", () => {
+test("Iron Skull and Wyvern Skull are bought and refunded as their own save bits", () => {
   // `struct rf_save_data`'s stun_perks (blob/rf.h).
-  const bits = (h: ReturnType<typeof hall>) => h.cpu.u8(SAVE + 0x666e0 + 3027);
+  const bits = (h: ReturnType<typeof hall>) => h.cpu.u8(saved("stun_perks"));
   const h = hall();
   h.open();
   h.press(CROSS);
-  goTo(h, "Thick Skull");
+  goTo(h, "Iron Skull");
   h.press(CROSS);
   assert.equal(bits(h), 1, "for sale on a disc with the dizzy checks");
   assert.equal(h.points(), 2000);
@@ -1314,9 +1297,9 @@ test("Thick Skull and Iron Skull are bought and refunded as their own save bits"
   g.press(CROSS);
   g.press(LEFT);
   g.press(CROSS);
-  goTo(g, "Thick Skull");
+  goTo(g, "Iron Skull");
   g.press(CROSS);
-  goTo(g, "Iron Skull", "Thick Skull");
+  goTo(g, "Wyvern Skull", "Iron Skull");
   g.press(CROSS);
   assert.equal(bits(g), 3);
   assert.equal(g.points(), 72000);

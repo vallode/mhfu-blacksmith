@@ -233,7 +233,12 @@ elite:
   enraged half again as long (monsters that don't enrage skip this);
 - follows you: when it's after you and you go into another area, it leaves
   at once and walks into yours (a bit quicker than usual) instead of off to
-  an area of its own, and its engagement doesn't run out while you're apart;
+  an area of its own. It stays after you for a minute after each change of
+  area, however long it takes to get to you, and then for as long as its
+  species keeps after a hunter it has lost (a minute for most). Base Camp
+  is safe: it never follows you there, but it's still after you for that
+  time, wherever it wanders meanwhile, so it follows you out if you're back
+  before it gives up;
 - is 15% bigger than the quest made it (at most 250%), which the Guild
   Card doesn't record: its size records stay what the quest rolled;
 - has a faint crimson pulse: its hide turns a little redder and darker

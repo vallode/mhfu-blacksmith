@@ -1,23 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import {
-  FIRST_CALL_SITE,
-  MENU,
-  MENU_ENTRIES,
-  assembleHooks,
-  type MenuSites,
-} from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { faceGenderObjects } from "../src/patches/face-gender.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const CHARACTER = SAVE + 0x4a0;
 const MENU_OBJECT = 0x09b20000;
-const HUD = 0x09a04ba0;
 const QUEUE = 0x09b30000;
 const TEXT = 0x09b22d70;
 const HUNTER = 0x09b40000;
@@ -66,7 +54,7 @@ const CALLS = [
   { call: 0x09a60294, target: 0x09a61008 },
   { call: 0x09a61fa8, target: 0x09a629f0 },
 ];
-const B = { up: 0x10, right: 0x20, down: 0x40, left: 0x80, back: 0x2000, confirm: 0x4000 };
+const B = BUTTON;
 const GAME_TEXT = 0x08c00000;
 /** HunterType bits: male, female, Blademaster. */
 const MALE = 1;
@@ -81,12 +69,13 @@ const ARMOR = [
 ];
 
 function house() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...faceGenderObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, CALLS);
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const g = bootBlob({
+    objects: faceGenderObjects(),
+    externs: EXTERNS,
+    hooks: { menus: SITES, calls: CALLS },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   cpu.setU32(EXTERNS.rf_town_hud, HUD);
   cpu.setU32(EXTERNS.rf_look_queue, QUEUE);
   cpu.setU32(EXTERNS.rf_look_players, 0x09b3f000);
@@ -129,7 +118,7 @@ function house() {
   cpu.native.set(CALLS[0]!.target, () => GAME_TEXT);
   cpu.native.set(CALLS[2]!.target, () => (clothing.push("run"), 2));
   cpu.native.set(CALLS[3]!.target, () => (clothing.push("draw"), 0));
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   // The menu: Hair & Clothes open, its four rows, no armor stashed.
   cpu.setU8(MENU_OBJECT + 0x01, 1);
@@ -216,7 +205,7 @@ test("the new rows' captions are ours in the list; the game's rows keep theirs",
 test("Change Clothing's run and draw stay the game's", () => {
   const h = house();
   h.open(1);
-  assert.equal(h.frame(B.confirm), 2);
+  assert.equal(h.frame(B.cross), 2);
   assert.deepEqual(h.clothing, ["run", "draw"]);
   h.open(2);
   h.frame();
@@ -238,7 +227,7 @@ test("Change Face: the list opens on the face the hunter has, and another one is
   assert.equal(h.face(), 17, "tried on");
   assert.deepEqual(h.reloads, [QUEUE]);
   h.setBusy(1);
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.face(), 17);
   assert.deepEqual(h.reloads, [QUEUE], "one rebuild for the face tried on and kept");
   assert.equal(h.caption(), "Changing...");
@@ -247,10 +236,10 @@ test("Change Face: the list opens on the face the hunter has, and another one is
   h.setBusy(0);
   h.frame();
   assert.equal(h.caption(), "Enjoy your new look!");
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.caption(), "Select the face you would like\nto change to.", "back to the list");
   assert.match(h.drawn[0]!, />~C05Type 18~C00/);
-  assert.equal(h.frame(B.back), 3, "back goes to the menu");
+  assert.equal(h.frame(B.circle), 3, "back goes to the menu");
 });
 
 test("Change Face: browsing tries each face on, waiting for the last rebuild, and back restores", () => {
@@ -267,7 +256,7 @@ test("Change Face: browsing tries each face on, waiting for the last rebuild, an
   assert.equal(h.face(), 18);
   assert.deepEqual(h.reloads, [QUEUE]);
   assert.match(h.drawn.at(-1)!, /^Face List 3\/4~C00: >?~C05Type 17~C00, Type 18, >Type 19/);
-  h.frame(B.back);
+  h.frame(B.circle);
   assert.equal(h.face(), 16, "back puts the own face back");
   assert.deepEqual(h.reloads, [QUEUE, QUEUE]);
 });
@@ -289,7 +278,7 @@ test("the face the hunter has is refused, and nothing reloads", () => {
   const h = house();
   h.open(2);
   h.frame();
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.face(), 16);
   assert.deepEqual(h.reloads, []);
   assert.deepEqual(h.sounds, [0x15]);
@@ -310,7 +299,7 @@ test("Change Gender: the lists count the armor only men can wear, and the stash 
     h.caption(),
     "Select the gender you would like\nto change to.\n~C022 armor pieces won't fit.~C00",
   );
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.sex(), 1);
   assert.equal(h.hunterSex(), 1, "the rebuild picks the body by the hunter's copy");
   assert.deepEqual(
@@ -324,7 +313,7 @@ test("Change Gender: the lists count the armor only men can wear, and the stash 
     h.caption(),
     "Enjoy your new look!\nArmor that doesn't fit stays\nin your Item Box.",
   );
-  h.frame(B.back);
+  h.frame(B.circle);
   assert.deepEqual(h.drawn, ["Gender~C00: Male, >~C05Female~C00"]);
   h.frame(B.down);
   assert.equal(
@@ -341,14 +330,14 @@ test("Change Gender with nothing that won't fit says only the new look", () => {
   h.frame();
   h.frame(B.down);
   assert.equal(h.caption(), "Select the gender you would like\nto change to.");
-  h.frame(B.confirm);
+  h.frame(B.cross);
   h.frame();
   assert.equal(h.caption(), "Enjoy your new look!");
   assert.deepEqual(h.stash(), [0xffff, 3, 0xffff, 0xffff, 0xffff]);
   // And back: what fits a man again is still there for the check.
-  h.frame(B.confirm);
+  h.frame(B.cross);
   h.frame(B.up);
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.sex(), 0);
   assert.deepEqual(h.stash(), [0xffff, 3, 0xffff, 0xffff, 0xffff]);
 });
@@ -364,16 +353,16 @@ test("Change Voice: 17 voices over three pages, and the pick goes to the save", 
   assert.deepEqual(h.drawn, ["Voice List 3/3~C00: >Type 17"], "the last page has the one voice");
   h.frame(B.down);
   assert.match(h.drawn[0]!, /^Voice List 1\/3~C00: >Type 01,/);
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.voice(), 0);
   assert.equal(h.sex(), 0);
   assert.equal(h.hunterSex(), 0);
   assert.deepEqual(h.reloads, [QUEUE]);
   h.frame();
   assert.equal(h.caption(), "Enjoy your new look!");
-  h.frame(B.back);
+  h.frame(B.circle);
   assert.equal(h.caption(), "Select the voice you would like\nto change to.");
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.caption(), "That's the voice you have now.");
 });
 
@@ -383,7 +372,7 @@ test("with no free rebuild request, or no hunter for a change of gender, nothing
   h.open(2);
   h.frame();
   h.frame(B.down);
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.face(), 16);
   assert.deepEqual(h.reloads, []);
   assert.equal(h.caption(), "Your hunter can't change now.\nTry again in a moment.");
@@ -392,7 +381,7 @@ test("with no free rebuild request, or no hunter for a change of gender, nothing
   g.open(3);
   g.frame();
   g.frame(B.down);
-  g.frame(B.confirm);
+  g.frame(B.cross);
   assert.equal(g.sex(), 0);
   assert.deepEqual(g.reloads, []);
   assert.deepEqual(g.sounds.at(-1), 0x15);
@@ -402,9 +391,9 @@ test("a row that's opening shows its own help, not the last row's caption", () =
   const h = house();
   h.open(2);
   h.frame();
-  h.frame(B.confirm);
+  h.frame(B.cross);
   assert.equal(h.caption(), "That's the face you have now.");
-  h.frame(B.back);
+  h.frame(B.circle);
   h.open(4);
   assert.match(h.caption()!, /^Change your voice\./);
   h.frame();

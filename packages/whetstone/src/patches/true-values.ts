@@ -30,7 +30,14 @@ import { resolveTableOffset } from "mhfu-extract/src/tables/offsets.js";
 import type { GameData } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import type { LoaderFeature } from "../mods.js";
-import { codeSegment, findUnique, jumpTarget, maskImmediates, type Segment } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  jumpTarget,
+  maskImmediates,
+  type Segment,
+  segmentWords,
+} from "./mips.js";
 
 /** The class multipliers: eleven u32 percents. */
 export const CLASSES = 11;
@@ -61,7 +68,7 @@ export interface TrueValuesSites {
 export function findPrintCalls(eboot: Buffer, segment: Segment): HookCall[] | null {
   const prints = findUnique(eboot, segment, MASKED, maskImmediates);
   if (prints.some((p) => p == null)) return null;
-  const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(eboot, segment);
   const calls = prints.map((p, k) => {
     const call = p! + (SIGNATURES[k]!.length - 2) * 4;
     return { call, target: jumpTarget(at(call), call) };

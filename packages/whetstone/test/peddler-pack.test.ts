@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { assembleHooks } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
   findPeddler,
@@ -15,7 +12,7 @@ import {
   tintEntries,
 } from "../src/patches/peddler-pack.js";
 import { channels, closest } from "./colour-vision.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, GAME_TASK, bootBlob } from "./game.js";
 
 const inStraps = (at: number) =>
   at % 64 >= STRAPS.left &&
@@ -69,12 +66,10 @@ test("peddler straps: no two stocks' bands look alike, color blind or not", () =
   assert.ok(distance >= 12, `${pair}: ${distance.toFixed(1)}`);
 });
 
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const SETUP = 0x09adb550;
 const SAVE_AT = 0x089cc438;
 const GAME_SAVE = 0x09900000;
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const WRITEBACK = 0x0890e000;
 const TMH = 0x09500000;
 const PIXELS = 0x1000;
@@ -105,39 +100,28 @@ test("peddler straps: only the Peddling Granny's backpack is repointed", () => {
   data.writeUInt32LE(0x44bd, 0);
   data.writeUInt32LE(PIXELS, 4);
   for (let stock = 0; stock < 5; stock++) data.fill(stock + 1, 8 + 4096 + stock * 512);
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...peddlerPackObjects()],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: peddlerPackObjects(),
+    externs: {
       rf_peddler_setup: SETUP,
       rf_peddler_save: SAVE_AT,
       sceKernelDcacheWritebackAll: WRITEBACK,
     },
-    Infinity,
-    { rf_peddler_pack: data },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [{ call: LOBBY, target: SETUP }],
-  );
-  cpu.load(HOOKS, hooks.code);
+    data: { rf_peddler_pack: data },
+    hooks: { calls: [{ call: LOBBY, target: SETUP }] },
+    stubs: [SETUP, WRITEBACK],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   let setups = 0;
   cpu.native.set(SETUP, () => {
     setups++;
     return 0;
   });
-  cpu.native.set(WRITEBACK, () => 0);
   cpu.setU32(SAVE_AT, GAME_SAVE);
   cpu.setU8(GAME_SAVE + 0x44bd, 2);
   cpu.load(TMH, [0x484d542e, 0, 9]);
-  cpu.call(blob.symbols.get("rf_init")!, [0, GAME_SAVE, BLOB]);
+  g.init(0, GAME_SAVE);
 
   /** A person in town with their own descriptors, set up; gives their backpack's words. */
   const person = (at: number, role: number, model: number) => {
@@ -176,6 +160,6 @@ test("peddler straps: only the Peddling Granny's backpack is repointed", () => {
   assert.deepEqual(cpu.bytes(palette, 512), Buffer.alloc(512, 3));
   // The stock changes: the pad hook recolors the same palette.
   cpu.setU8(GAME_SAVE + 0x44bd, 4);
-  cpu.call(blob.symbols.get("rf_hook2")!, [0]);
+  g.hook(2, 0);
   assert.deepEqual(cpu.bytes(palette, 512), Buffer.alloc(512, 5));
 });

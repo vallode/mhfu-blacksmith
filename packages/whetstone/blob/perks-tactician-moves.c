@@ -22,6 +22,7 @@
  * only (as elite.c keeps its own).
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-tactician-moves.ts). */
 extern const u8 rf_perks_tactician_site[]; /* its first call: the damage check */
@@ -33,26 +34,11 @@ extern u8 *const rf_perks_camera[];              /* the renderer, whose subject 
 
 /* The monster manager: 20 slots, and a monster's fields. */
 #define SLOTS 20
-#define MANAGER_SLOTS 0x1220
-#define FLAGS 0x4  /* bit 0: active */
-#define HP 0x2e4
-#define AREA 0x29a
-#define EM_ID 0x1e8
 #define TARGET 0x511 /* u8: the hunter index it goes for, 0xFF none */
-#define ENGAGED 0x503 /* a bit per hunter: engaged */
-#define AGGRO 0x554    /* s16 per hunter: at 9000 it stays engaged */
-#define RAGE_FLAGS 0x638
-#define ENRAGED 0x20
 #define ENRAGE_REQUEST 0x400
 /* The renderer's followed entity: the hunter. */
-#define SUBJECT 0xa84
-#define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
 #define AGGRO_KEEP 9000
-/* game_task's species table: 0x1D0 bytes each; 0 at +0x14F for small monsters. */
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_SET 0x14f
-#define SPECIES 90
 /* The hunter's damage added up by the hurt code (the has_skill call's delay slot). */
 #define DAMAGE 0x3b8
 #define HOLD_PERCENT 30
@@ -78,38 +64,33 @@ static void find_perks(void) {
   }
 }
 
-static int in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
 /* The hunter the renderer follows, or 0. */
 static u8 *hunter(void) {
   u8 *r = *rf_perks_camera;
-  if (!in_ram(r)) return 0;
-  u8 *h = *(u8 **)(r + SUBJECT);
-  return in_ram(h) ? h : 0;
+  if (!rf_in_ram_words(r)) return 0;
+  u8 *h = *(u8 **)(r + CAMERA_SUBJECT);
+  return rf_in_ram_words(h) ? h : 0;
 }
 
 /* An active large monster in the hunter's area, or 0. */
 static u8 *large_at(u8 *manager, u32 slot, const u8 *h) {
-  u8 *m = *(u8 **)(manager + MANAGER_SLOTS + slot * 4);
-  if (!in_ram(m) || !(m[FLAGS] & 1)) return 0;
-  const u32 em = m[EM_ID];
-  if (em == 0 || em >= SPECIES || (signed char)rf_perks_em_chunks[em * CHUNK_BYTES + CHUNK_SET] <= 0)
+  u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
+  if (!rf_in_ram_words(m) || !(m[UNIT_FLAGS] & 1)) return 0;
+  const u32 em = m[UNIT_TYPE];
+  if (em == 0 || em >= EM_SPECIES || (signed char)rf_perks_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
     return 0;
-  if (*(const u16 *)(m + AREA) != *(const u16 *)(h + AREA)) return 0;
-  return *(const s16 *)(m + HP) > 0 ? m : 0;
+  if (*(const u16 *)(m + UNIT_AREA) != *(const u16 *)(h + UNIT_AREA)) return 0;
+  return *(const s16 *)(m + UNIT_HP) > 0 ? m : 0;
 }
 
 /* Whether a large monster in the hunter's area is after them. */
 static int after(const u8 *h) {
   u8 *manager = *rf_perks_monsters;
-  if (!in_ram(manager)) return 0;
+  if (!rf_in_ram_words(manager)) return 0;
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   for (u32 slot = 0; slot < SLOTS; slot++) {
     const u8 *m = large_at(manager, slot, h);
-    if (m && (m[TARGET] == hi || (m[ENGAGED] & (1u << hi)))) return 1;
+    if (m && (m[TARGET] == hi || (m[MONSTER_ENGAGED] & (1u << hi)))) return 1;
   }
   return 0;
 }
@@ -129,7 +110,7 @@ static u16 went[SLOTS];
 
 static void provoke(u8 *h) {
   u8 *manager = *rf_perks_monsters;
-  if (!in_ram(manager)) return;
+  if (!rf_in_ram_words(manager)) return;
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   for (u32 slot = 0; slot < SLOTS; slot++) {
     u8 *m = large_at(manager, slot, h);
@@ -143,15 +124,15 @@ static void provoke(u8 *h) {
       went[slot] = 0;
     }
     m[TARGET] = (u8)hi;
-    m[ENGAGED] |= (u8)(1u << hi);
-    *(s16 *)(m + AGGRO + hi * 2) = AGGRO_KEEP;
-    u32 flags = *(u32 *)(m + RAGE_FLAGS);
-    if (flags & ENRAGED) {
+    m[MONSTER_ENGAGED] |= (u8)(1u << hi);
+    *(s16 *)(m + MONSTER_AGGRO + hi * 2) = AGGRO_KEEP;
+    u32 flags = *(u32 *)(m + MONSTER_FLAGS);
+    if (flags & MONSTER_ENRAGED) {
       went[slot] = 0;
       continue;
     }
     if (went[slot] < ENRAGE_FRAMES) went[slot]++;
-    if (went[slot] >= ENRAGE_FRAMES) *(u32 *)(m + RAGE_FLAGS) = flags | ENRAGE_REQUEST;
+    if (went[slot] >= ENRAGE_FRAMES) *(u32 *)(m + MONSTER_FLAGS) = flags | ENRAGE_REQUEST;
   }
 }
 

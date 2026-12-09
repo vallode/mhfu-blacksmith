@@ -3,7 +3,9 @@
  * menu's last entry, a greyed placeholder, becomes "Whetstone", which opens a window
  * of the settings features add with rf_add_setting (damage numbers, so
  * far), with Whetstone's version on its title bar. Up and down pick a setting; left, right and × change it; ○ goes
- * back to the menu and START closes it, as the game's Options do. Settings
+ * back to the menu and START closes it, as the game's Options do. A setting
+ * can open a panel over the window (rf_menu_panel): it then gets every button
+ * and is drawn alone until it closes. Settings
  * past a window's rows go on further pages: L and R turn them, and the title
  * bar counts them. On the entry, the menu's help bar says what it is. A
  * setting keeps its choice in Whetstone's save data, through its own get and
@@ -17,13 +19,10 @@
  * open. Every other call goes on to the game's.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/menu.ts). */
-extern const u8 rf_window[];   /* window(hud, rect, text, alpha): a framed box */
-extern const u8 rf_box[];      /* box(hud, list, title, cursor, alpha, names): a list window */
 extern const u8 rf_arrows[];   /* arrows(hud, x, y, w, alpha): the pulsing ◀ ▶ of a choice */
-extern u8 *const rf_printer[]; /* the global holding the text printer */
-extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
 extern const u8 rf_quest_menu_id[];   /* the quest placeholder's label ID */
 extern const u8 rf_village_menu_id[]; /* where the village placeholder's ID is */
 extern const char rf_version[];       /* data: Whetstone's version, "2026.12.01" */
@@ -42,27 +41,9 @@ static const struct {
     {0x52d, 0x57c, 0x57d, 11, 6},   /* RF_MENU_QUEST: 12 entries */
     {0x111d, 0x1118, 0x111c, 13, 7}, /* RF_MENU_VILLAGE: 14 */
 };
-#define HELP_ID 0x5fc /* the HUD's help bar message: the game sets it to the cursor */
 #define SOUND_PAGE 0x11
-#define SOUND_MOVE 0x17
 #define MAX_ENTRIES 7
-#define MENU_HELP 0x5e8 /* bit 2: the help bar under the menu */
 #define HELP_BAR 4
-#define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
-#define TOP_LAYER 14
-#define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
-#define TOP_TEXT_LAYER 5
-
-/* Confirm and back buttons for this disc's region (weak: defaults to EU/US × and ○). */
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
-__attribute__((weak)) extern const u8 rf_menu_back[];
-
-static u32 confirm_button(void) {
-  return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
-}
-static u32 back_button(void) {
-  return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
-}
 
 /* test/blob-link.test.ts checks the features' settings fit. */
 #define MAX_SETTINGS 36
@@ -73,6 +54,7 @@ static u8 *hud; /* while the window is open */
 static u32 which; /* its menu */
 static u8 row; /* its page is the one shown */
 static u8 helped; /* the help bar's bit when the window opened */
+static const struct rf_panel *panel; /* open over the window: it has the buttons */
 
 void rf_add_setting(const struct rf_setting *setting) {
   if (count < MAX_SETTINGS && setting && setting->count) settings[count++] = setting;
@@ -80,6 +62,10 @@ void rf_add_setting(const struct rf_setting *setting) {
 
 /* How many settings the window has: none, and the menu has no Whetstone entry (intro.c). */
 u32 rf_menu_settings(void) { return count; }
+
+void rf_menu_panel(const struct rf_panel *p) {
+  if (hud) panel = p;
+}
 
 static const char label[] = "Whetstone";
 
@@ -156,7 +142,7 @@ static void navigate(struct rf_menu *m, u32 menu) {
     if (buttons & RF_BUTTON_DOWN) to = row + 1 < n ? row + 1 : 0;
     if (to >= n) to = n - 1;
     *cursor = (u8)(2 * size + to);
-    if (to != row) sound(SOUND_MOVE);
+    if (to != row) sound(SOUND_MENU_MOVE);
   } else {
     return; /* the game's: up and down within its page */
   }
@@ -196,7 +182,7 @@ static void menu(u8 *arg) {
     labelled = 0;
     /* On the third page the help bar says nothing of its own (the placeholder's message). */
     if (q && entry_count[menu] && third(q, menu, q[menus[menu].cursor]) >= 0) {
-      *(u16 *)(q + HELP_ID) = menus[menu].entry;
+      *(u16 *)(q + HUD_HELP_MESSAGE) = menus[menu].entry;
     }
     /* Unless a callback before this one made the game's call (send-all.c). */
     if (!m->handled) {
@@ -220,17 +206,20 @@ static void menu(u8 *arg) {
       hud = (u8 *)m->args[0];
       which = menu;
       row = 0;
-      helped = hud[MENU_HELP] & HELP_BAR;
-      hud[MENU_HELP] &= (u8)~HELP_BAR; /* the entry's description, under the list */
+      panel = 0;
+      helped = hud[HUD_HELP] & HELP_BAR;
+      hud[HUD_HELP] &= (u8)~HELP_BAR; /* the entry's description, under the list */
       m->result = 0;
     } else {
       const u32 b = m->args[2];
-      const u32 back = back_button();
-      const u32 confirm = confirm_button();
-      m->result = (s32)(b & (back | RF_BUTTON_START));
-      if (m->result) {
+      const u32 back = rf_back_button();
+      const u32 confirm = rf_confirm_button();
+      m->result = panel ? 0 : (s32)(b & (back | RF_BUTTON_START));
+      if (panel) {
+        if (panel->buttons(b)) panel = 0;
+      } else if (m->result) {
         /* Back to the list, its help bar as it was; START closes the menu. */
-        if (!(b & RF_BUTTON_START)) hud[MENU_HELP] |= helped;
+        if (!(b & RF_BUTTON_START)) hud[HUD_HELP] |= helped;
         hud = 0;
       } else {
         if (b & RF_BUTTON_UP) row = row ? row - 1 : (u8)(count - 1);
@@ -302,12 +291,6 @@ static const char value_format[] = "~C05%s~C00";
 static const char version_format[] = "%s";
 static const char pages_format[] = "~B04%d/%d~B05";
 
-static u32 length(const char *s) {
-  u32 n = 0;
-  while (s[n]) n++;
-  return n;
-}
-
 /* The entry's help, in the bar under the START menu (its rect is EU 0x08938654). */
 #define ENTRY_HELP_X 224
 #define ENTRY_HELP_Y 213
@@ -318,7 +301,7 @@ static const char help_format[] = "%s";
 
 /* While the list's cursor is on the entry (the game's help for it is empty). */
 static void describe(const u8 *q, u32 menu) {
-  if (!q || !q[menus[menu].open] || q[menus[menu].state] || !(q[MENU_HELP] & HELP_BAR)) return;
+  if (!q || !q[menus[menu].open] || q[menus[menu].state] || !(q[HUD_HELP] & HELP_BAR)) return;
   const u32 cursor = q[menus[menu].cursor];
   const s32 k = third(q, menu, cursor);
   if (cursor != menus[menu].entry && !(k >= 0 && (u32)k < entry_count[menu])) return;
@@ -348,6 +331,7 @@ static void draw(u8 *q) {
   if (!hud) return;
   if (q != hud || !showing(q)) {
     hud = 0;
+    panel = 0;
     return;
   }
   u8 *printer = *rf_printer;
@@ -355,6 +339,14 @@ static void draw(u8 *q) {
   const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+
+  /* A panel alone: the layer's text is printed over all its boxes, so the settings would show through. */
+  if (panel) {
+    panel->draw(q, printer);
+    q[HUD_LAYER] = hud_layer;
+    printer[PRINTER_LAYER] = text_layer;
+    return;
+  }
 
   /* The window keeps its height from page to page. */
   const u32 top = row - row % PAGE_ROWS;
@@ -383,7 +375,7 @@ static void draw(u8 *q) {
   l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
   rf_call8(rf_box, (u32)q, (u32)&l, (u32)title, (u32)-1, ALPHA, NAMES_STRINGS, 0, 0);
   /* The disc's version at the title bar's right end. */
-  const u32 version_x = l.x + l.w - 8 - length(rf_version) * GLYPH_ADVANCE;
+  const u32 version_x = l.x + l.w - 8 - rf_length(rf_version) * GLYPH_ADVANCE;
   rf_call8(rf_print, (u32)printer, version_x,
            l.title_y, (u32)version_format, (u32)rf_version, 0, 0, 0);
   if (pages() > 1) {
@@ -396,7 +388,7 @@ static void draw(u8 *q) {
     u32 choice = s->get();
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
-    const u32 x = l.x + VALUE_X - length(value) * GLYPH_ADVANCE / 2;
+    const u32 x = l.x + VALUE_X - rf_length(value) * GLYPH_ADVANCE / 2;
     rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + k * line), (u32)value_format, (u32)value,
              0, 0, 0);
   }
@@ -416,6 +408,7 @@ void rf_menu_init(u32 reason, u8 *save) {
   (void)save;
   count = 0;
   hud = 0;
+  panel = 0;
   entry_count[0] = entry_count[1] = 0;
   listed = 0;
   rf_on(RF_HOOK_MENU, menu);

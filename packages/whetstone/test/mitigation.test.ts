@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import {
   DEFENSE_ROW_SIGNATURE,
   WEAPON_ROW_SIGNATURE,
   mitigationObjects,
   prepareMitigation,
 } from "../src/patches/mitigation.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, VADDR, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09a10000;
 const PRINTER = 0x09a20000;
 /** EU's addresses, but for the printer's global. */
@@ -32,22 +26,19 @@ const WHITE = 0;
 
 /** Status's page: its Weapon row's call through hook 8, for a hunter of `defense`. */
 function page(defense: number, printer = PRINTER) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...mitigationObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: 0x0881ada4, target: EXTERNS.rf_status_weapon },
-      { call: 0x0881ae00, target: OTHER },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: mitigationObjects(),
+    externs: EXTERNS,
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: [
+        { call: 0x0881ada4, target: EXTERNS.rf_status_weapon },
+        { call: 0x0881ae00, target: OTHER },
+      ],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   const text = (at: number) => {
     let s = "";
@@ -79,7 +70,7 @@ function page(defense: number, printer = PRINTER) {
   cpu.setU8(PRINTER + GLYPH_W, 12);
   cpu.setU8(PRINTER + COLOUR, 3);
   cpu.setU16(HUNTER + 0x422, defense);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const draw = (k = 0) => cpu.call(hooks.calls[k]!, [HUD, 0x146, 0x30, HUNTER + 0x4e8]) >>> 0;
   return { cpu, draw, prints, calls };
 }
@@ -121,7 +112,6 @@ test("other calls on the hook, and a page without a printer, get no line", () =>
   assert.deepEqual(none.prints, []);
 });
 
-const VADDR = 0x08804000;
 const ROW_AT = 0x100;
 const DEFENSE_AT = 0x400;
 const jal = (target: number) => (0x0c000000 | ((target >>> 2) & 0x3ffffff)) >>> 0;

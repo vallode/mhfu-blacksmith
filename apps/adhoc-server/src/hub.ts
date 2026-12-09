@@ -11,9 +11,20 @@
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
  * - Batching: what a connection is sent within flushMs goes out in one write.
+ * - Linking (optional): PDP datagrams a Whetstone disc sends to the beacon's
+ *   MAC go to link.ts, never to a player, and its answers come back as
+ *   datagrams from the beacon, on the port they were sent to (the ghosts'
+ *   20100 plus the player's PPSSPP port offset, which the relay sees). A hunter it proves or links is kept on
+ *   the player's control connection for the session.
  * - A PDP datagram sent to the broadcast MAC (ff:ff:ff:ff:ff:ff) goes to
  *   everyone else in the sender's group with that port open. PPSSPP sends a
  *   broadcast as a copy per peer, so this only matters to other clients.
+ * - The hub (protocol.ts's HUB_MAC): a peer everyone in the village group is
+ *   told of, which no player is. A datagram sent to it goes to the group as
+ *   a broadcast does, so a newer disc uploads each packet once.
+ * - Ghost versions: released discs send v1 ghost packets a copy per peer,
+ *   newer ones v2 to the hub (ghost.ts). Each PDP socket's version is what it
+ *   last sent, and what it gets is translated to it.
  */
 
 import {
@@ -53,8 +64,29 @@ import {
   BEACON,
   BEACON_BSSID,
   WHETSTONE_PRODUCT,
+  HUB,
+  HUB_GROUP,
+  HUB_IP,
+  HUB_MAC,
+  HUB_NAME,
+  HUB_NUMBER,
 } from "./protocol.js";
-import { type Ghost, readGhost, ghostSignature } from "./ghost.js";
+import {
+  type Ghost,
+  type Kind,
+  IDENTITY,
+  OPAQUE,
+  STATE,
+  V1,
+  ghostKind,
+  ghostSignature,
+  readGhost,
+  sameV1Name,
+  stateToV1,
+  v1ToIdentity,
+  v1ToState,
+} from "./ghost.js";
+import { type Linker } from "./link.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
@@ -84,6 +116,13 @@ export interface HubOptions {
   flushMs: number;
   /** Village ghost interest management; off when undefined. */
   interest?: InterestOptions;
+  /**
+   * A chat line from Server to a Whetstone disc as it logs in, at most once a
+   * day per player (MAC); none when undefined. At most 63 bytes.
+   */
+  welcome?: string;
+  /** Links hunters to Discord accounts (link.ts); off when undefined. */
+  linker?: Linker;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -94,6 +133,8 @@ export interface InterestOptions {
   nearest: number;
   /** ... and of the others one every this many ms, or when they change what they do. */
   farEveryMs: number;
+  /** ... and nothing at all of those past the nearest this many; no cap when undefined. */
+  max?: number;
 }
 
 export interface Counters {
@@ -126,13 +167,34 @@ const INIT_LIMIT_MS = 5000;
 const PTP_EARLY_MAX = 64 * 1024;
 /** How often a player's nearest-peers radius is worked out again. */
 const RADIUS_MS = 250;
+/** A sender's identity goes to a player at most this often, unless it changes. */
+const IDENTITY_EVERY_MS = 2000;
 
 /** The stock server's default chat interval and its slow-down line. */
 const CHAT_MIN_INTERVAL_MS = 1000;
 const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
-const CHAT_SLOW_DOWN = new Uint8Array(64).map(
-  (_, i) => "You are sending messages too often, please slow down :)".charCodeAt(i) || 0,
-);
+/**
+ * The village ghosts' group (packages/whetstone/blob/village-ghosts.c, GROUP),
+ * where Whetstone players link their hunters: the beacon is announced in it as
+ * a peer, since PPSSPP sends a datagram only to a MAC it has been told of.
+ */
+const LINK_GROUP = "POKKE";
+/** The beacon's address as a peer: TEST-NET-1, which no player has and nothing answers. */
+const BEACON_IP = 0xc0000201;
+const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charCodeAt(i) || 0);
+const CHAT_SLOW_DOWN = chatText("You are sending messages too often, please slow down :)");
+/** Told to each of two players whose PPSSPPs share a MAC, once they're both linked. */
+const SHARED_MAC = chatText("Another PPSSPP here has your MAC: change it in Networking");
+const BEACON_NUMBER = macNumber(BEACON_BSSID);
+/** How long a player who was welcomed isn't welcomed again. */
+const WELCOME_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/** A chat message's 64 bytes: the text, cut at 63, then NULs. */
+function chatText(text: string): Uint8Array {
+  const out = new Uint8Array(64);
+  out.set(new TextEncoder().encode(text).subarray(0, 63));
+  return out;
+}
 
 class Conn {
   inbuf: Uint8Array = EMPTY;
@@ -157,6 +219,8 @@ class Conn {
   counted = false;
   /** When this client's last accepted chat message came in (hub clock). */
   lastChatAt = -Infinity;
+  /** The linked hunter this player proved to be this session (link.ts), hex. */
+  hunter?: string;
   // po
   mode: PoMode = "init";
   port = 0;
@@ -171,7 +235,16 @@ class Conn {
   /** The MAC a relay socket's init names, while its player has not logged in yet. */
   waitingFor?: string;
   ghost?: Ghost;
+  /** The ghost version this PDP socket last sent (1 or 2); undefined: none yet. */
+  version?: 1 | 2;
+  /** Its latest identity (a v2 identity packet; for v1, made from the name), and a count of its changes. */
+  identity?: Uint8Array;
+  identityGen = 0;
+  /** Which of each sender's identities it was last given, and when. */
+  identities?: WeakMap<Conn, { at: number; gen: number }>;
   radius2 = Infinity;
+  /** The squared distance past which it gets nothing from its place (the interest cap). */
+  max2 = Infinity;
   radiusAt = -Infinity;
   sentAt?: Map<Conn, { at: number; sig: number }>;
 
@@ -196,6 +269,8 @@ export class Hub {
   private perMac = new Map<string, number>();
   private flushTimer: unknown;
   private nextIp = 1;
+  /** When each player (MAC) was last welcomed, for `welcome`. */
+  private welcomed = new Map<string, number>();
   private readonly now: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -207,6 +282,7 @@ export class Hub {
     bytesOut: 0,
     pdpIn: 0,
     pdpBroadcasts: 0,
+    pdpHub: 0,
     pdpDelivered: 0,
     pdpSkipped: 0,
     refused: 0,
@@ -288,6 +364,7 @@ export class Hub {
             conn.mac ||
             !/^[A-Z0-9]{9}$/.test(product) ||
             mac === BROADCAST ||
+            mac === HUB ||
             mac === "000000000000" ||
             name[0] === 0
           ) {
@@ -357,9 +434,12 @@ export class Hub {
     conn.macNum = macNumber(conn.macRaw);
     conn.name = name;
     conn.product = product;
-    conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
+    // Made up, 10.x.y.z: never the network's or broadcast address, nor the hub's.
+    do conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
+    while (conn.ip === HUB_IP || (conn.ip & 0xffffff) === 0 || (conn.ip & 0xffffff) === 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
     this.users.set(mac, conn);
+    if (this.options.welcome && WHETSTONE_PRODUCT.test(product)) this.welcome(conn);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
     const waiting = this.waiting.get(mac);
     if (waiting) {
@@ -369,6 +449,19 @@ export class Hub {
         if (!socket.closed) this.po(socket);
       }
     }
+  }
+
+  private welcome(conn: Conn): void {
+    const now = this.now();
+    const last = this.welcomed.get(conn.mac!);
+    if (last !== undefined && now - last < WELCOME_EVERY_MS) return;
+    // Forget the day-old ones now and then, so the map holds a day's players at most.
+    if (this.welcomed.size >= 1024) {
+      for (const [mac, at] of this.welcomed)
+        if (now - at >= WELCOME_EVERY_MS) this.welcomed.delete(mac);
+    }
+    this.welcomed.set(conn.mac!, now);
+    this.queue(conn, chatPacket(chatText(this.options.welcome!), SERVER_NAME));
   }
 
   private join(conn: Conn, text: string): void {
@@ -381,10 +474,15 @@ export class Hub {
       group = { key, game, name, text, bssid: groupBssid(key), members: new Set() };
       this.groups.set(key, group);
     }
+    // The hub first, as if it was there before anyone; it never leaves.
+    if (group.text === HUB_GROUP) this.queue(conn, connectPacket(HUB_NAME, HUB_MAC, HUB_IP));
     for (const peer of group.members) {
       this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
       this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
     }
+    // The beacon, for link packets (link.ts) to reach it.
+    if (this.options.linker && text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
+      this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
     group.members.add(conn);
     conn.group = group;
     this.queue(conn, bssidPacket(group.bssid));
@@ -491,6 +589,8 @@ export class Hub {
     if (conn.closed) return;
     conn.connectAt ??= this.now();
     const left = PTP_CONNECT_LIMIT_MS - (this.now() - conn.connectAt);
+    // The hub takes no PTP: nothing to wait for.
+    if (conn.dmac === HUB) return this.kick(conn, "no listener");
     const listener = this.listeners.get(`${conn.dmac}:${conn.dport}`);
     if (!listener) {
       // Like the stock relay: wait for the listener, up to the limit.
@@ -543,42 +643,149 @@ export class Hub {
       const payload = buf.subarray(at + PDP_HEADER, at + PDP_HEADER + size);
       at += PDP_HEADER + size;
       this.totals.pdpIn++;
-      const ghost = this.options.interest ? readGhost(payload) : undefined;
-      if (ghost) conn.ghost = ghost;
+      if (dmac === BEACON_NUMBER) {
+        // The server's own: no player has the beacon's MAC.
+        if (this.options.linker) this.link(conn, dport, payload);
+        continue;
+      }
+      const kind = ghostKind(payload);
+      // Where it is matters only to interest.
+      const ghost =
+        this.options.interest && (kind === V1 || kind === STATE) ? readGhost(payload) : undefined;
+      if (kind !== OPAQUE) this.heard(conn, payload, kind, ghost);
       if (dmac === BROADCAST_NUMBER) {
         this.totals.pdpBroadcasts++;
+        this.fanOut(conn, dport, payload, kind, ghost);
+      } else if (dmac === HUB_NUMBER) {
+        // A released disc's broadcast sends the hub a copy too: the others have theirs.
+        if (kind === V1) continue;
         const group = this.users.get(conn.mac!)?.group;
-        if (!group) continue;
-        for (const member of group.members) {
-          if (member.macNum === conn.macNum) continue;
-          const target = this.pdps.get(member.macNum)?.get(dport);
-          if (target) this.deliver(conn, target, payload, ghost);
-        }
+        if (group?.text !== HUB_GROUP) continue;
+        this.totals.pdpHub++;
+        this.fanOut(conn, dport, payload, kind, ghost);
       } else {
         const target = this.pdps.get(dmac)?.get(dport);
-        if (target) this.deliver(conn, target, payload, ghost);
+        if (target) this.route(conn, target, payload, kind, ghost);
       }
     }
     conn.inbuf = at === buf.length ? EMPTY : buf.subarray(at);
   }
 
-  private deliver(from: Conn, to: Conn, payload: Uint8Array, ghost: Ghost | undefined): void {
-    if (ghost && to.ghost && !this.interested(from, to, ghost)) {
-      this.totals.pdpSkipped++;
-      return;
+  /** What a PDP socket's ghost packet says of it: its version, place and identity. */
+  private heard(conn: Conn, payload: Uint8Array, kind: Kind, ghost: Ghost | undefined): void {
+    conn.version = kind === V1 ? 1 : 2;
+    if (ghost) conn.ghost = ghost;
+    if (kind === V1) {
+      if (conn.identity && sameV1Name(payload, conn.identity)) return;
+      conn.identity = v1ToIdentity(payload);
+      conn.identityGen++;
+    } else if (kind === IDENTITY) {
+      const old = conn.identity;
+      if (old && old.every((b, k) => b === payload[k])) return;
+      conn.identity = payload.slice();
+      conn.identityGen++;
     }
+  }
+
+  /** To everyone else in the sender's group with the port open. */
+  private fanOut(
+    conn: Conn,
+    dport: number,
+    payload: Uint8Array,
+    kind: Kind,
+    ghost: Ghost | undefined,
+  ): void {
+    const group = this.users.get(conn.mac!)?.group;
+    if (!group) return;
+    for (const member of group.members) {
+      if (member.macNum === conn.macNum) continue;
+      const target = this.pdps.get(member.macNum)?.get(dport);
+      if (target) this.route(conn, target, payload, kind, ghost);
+    }
+  }
+
+  /**
+   * One datagram to one PDP socket: in the version it speaks (as sent if it
+   * hasn't said), as interest allows, with the sender's identity when due.
+   */
+  private route(
+    from: Conn,
+    to: Conn,
+    payload: Uint8Array,
+    kind: Kind,
+    ghost: Ghost | undefined,
+  ): void {
+    if (kind === OPAQUE) return this.deliver(from, to, payload);
+    if (kind === IDENTITY) {
+      // A v1 disc reads names from the state packets it's sent, and its read stops at a packet
+      // of another size: only a socket that has spoken v2 is sent one.
+      if (to.version !== 2 || this.capped(from, to) || !this.identityDue(from, to)) {
+        this.totals.pdpSkipped++;
+        return;
+      }
+      return this.deliver(from, to, payload);
+    }
+    if (this.options.interest && to.ghost && !this.interested(from, to, ghost!)) {
+      this.totals.pdpSkipped++;
+    } else if (kind === V1 && to.version === 2) {
+      this.deliver(from, to, v1ToState(payload));
+    } else if (kind === STATE && to.version === 1) {
+      this.deliver(from, to, stateToV1(payload, from.identity));
+    } else {
+      this.deliver(from, to, payload);
+    }
+    // A v1 sender's identity, made from its name, goes with its state; a v2 sender's own are
+    // seconds apart, so a player who hasn't had it yet gets the last one with a state too.
+    if (to.version !== 2 || !from.identity) return;
+    if (kind === STATE && to.identities?.has(from)) return;
+    if (!this.capped(from, to) && this.identityDue(from, to)) this.deliver(from, to, from.identity);
+  }
+
+  /** Whether `to` should be given `from`'s identity now; if so, it's noted as given. */
+  private identityDue(from: Conn, to: Conn): boolean {
+    const now = this.now();
+    to.identities ??= new WeakMap();
+    const last = to.identities.get(from);
+    if (!last) {
+      to.identities.set(from, { at: now, gen: from.identityGen });
+      return true;
+    }
+    if (last.gen === from.identityGen && now - last.at < IDENTITY_EVERY_MS) return false;
+    last.at = now;
+    last.gen = from.identityGen;
+    return true;
+  }
+
+  /** Whether `from` is past `to`'s interest cap: in its place, but not among its nearest `max`. */
+  private capped(from: Conn, to: Conn): boolean {
+    const interest = this.options.interest;
+    const mine = to.ghost;
+    const theirs = from.ghost;
+    if (interest?.max === undefined || !mine || !theirs) return false;
+    if (theirs.stage !== mine.stage || !theirs.inVillage || !mine.inVillage) return false;
+    const now = this.now();
+    if (now - to.radiusAt >= RADIUS_MS) this.radius(to, interest, now);
+    const dx = theirs.x - mine.x;
+    const dz = theirs.z - mine.z;
+    return dx * dx + dz * dz > to.max2;
+  }
+
+  private deliver(from: Conn, to: Conn, payload: Uint8Array): void {
     if (to.closed) return;
     this.totals.pdpDelivered++;
-    // The receiver's header (who sent it, from which port) and the payload,
-    // written straight into its output.
+    this.datagram(from.macRaw!, from.port, to, payload);
+  }
+
+  /** A datagram into `to`'s output: the receiver's header (who sent it, from which port), then the payload. */
+  private datagram(mac: Uint8Array, port: number, to: Conn, payload: Uint8Array): void {
     const size = payload.length;
     const at = this.reserve(to, PDP_HEADER + size);
     const out = to.out!;
-    out.set(from.macRaw!, at);
+    out.set(mac, at);
     out[at + 6] = 0;
     out[at + 7] = 0;
-    out[at + 8] = from.port & 0xff;
-    out[at + 9] = from.port >>> 8;
+    out[at + 8] = port & 0xff;
+    out[at + 9] = port >>> 8;
     out[at + 10] = size & 0xff;
     out[at + 11] = (size >>> 8) & 0xff;
     out[at + 12] = (size >>> 16) & 0xff;
@@ -587,15 +794,37 @@ export class Hub {
     this.schedule(to);
   }
 
+  /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
+  private link(conn: Conn, port: number, payload: Uint8Array): void {
+    const answer = this.options.linker!.packet({ mac: conn.macRaw!, addr: conn.addr }, payload);
+    for (const reply of answer.replies) {
+      if (!conn.closed) this.datagram(BEACON_BSSID, port, conn, reply);
+    }
+    if (!answer.hunter) return;
+    const ctl = this.users.get(conn.mac!);
+    if (!ctl) return;
+    ctl.hunter = answer.hunter;
+    // An older login on the same MAC is still open with another hunter: two PPSSPPs that share
+    // a MAC, which the relay can't tell apart (the newer one takes the other's packets).
+    for (const other of this.conns.values()) {
+      if (other === ctl || other.kind !== "ctl" || other.mac !== ctl.mac) continue;
+      if (!other.hunter || other.hunter === answer.hunter) continue;
+      this.queue(other, chatPacket(SHARED_MAC, SERVER_NAME));
+      this.queue(ctl, chatPacket(SHARED_MAC, SERVER_NAME));
+    }
+  }
+
   /** Whether `to` should get this ghost packet of `from`'s now. */
   private interested(from: Conn, to: Conn, ghost: Ghost): boolean {
     const interest = this.options.interest!;
     const now = this.now();
     const mine = to.ghost!;
+    // Another place, or leaving the village: always through, so the change is heard.
     if (ghost.stage !== mine.stage || !ghost.inVillage || !mine.inVillage) return true;
-    if (now - to.radiusAt >= RADIUS_MS) this.radius(to, interest.nearest, now);
+    if (now - to.radiusAt >= RADIUS_MS) this.radius(to, interest, now);
     const dx = ghost.x - mine.x;
     const dz = ghost.z - mine.z;
+    if (dx * dx + dz * dz > to.max2) return false;
     const sig = ghostSignature(ghost);
     to.sentAt ??= new Map();
     const last = to.sentAt.get(from);
@@ -611,8 +840,11 @@ export class Hub {
     return false;
   }
 
-  /** The squared distance to `to`'s nearest-th peer in its place (Infinity if fewer). */
-  private radius(to: Conn, nearest: number, now: number): void {
+  /**
+   * The squared distances to `to`'s nearest-th and max-th peers in its place
+   * (Infinity if fewer).
+   */
+  private radius(to: Conn, { nearest, max }: InterestOptions, now: number): void {
     to.radiusAt = now;
     const mine = to.ghost!;
     const group = this.users.get(to.mac!)?.group;
@@ -627,12 +859,12 @@ export class Hub {
         d.push(dx * dx + dz * dz);
       }
     }
-    if (d.length <= nearest) {
-      to.radius2 = Infinity;
-      return;
-    }
+    to.radius2 = Infinity;
+    to.max2 = Infinity;
+    if (d.length <= nearest && (max === undefined || d.length <= max)) return;
     d.sort((a, b) => a - b);
-    to.radius2 = d[nearest - 1];
+    if (nearest > 0 && d.length > nearest) to.radius2 = d[nearest - 1];
+    if (max !== undefined && max > 0 && d.length > max) to.max2 = d[max - 1];
   }
 
   // Sending.
@@ -770,6 +1002,11 @@ export class Hub {
       village,
       halls: [...halls].sort(([a], [b]) => a - b).map(([hall, hunters]) => ({ hall, hunters })),
     };
+  }
+
+  /** The running totals and connection count, without walking the connections: the dashboard's per-second read. */
+  summary() {
+    return { at: this.now(), connections: this.conns.size, totals: { ...this.totals } };
   }
 
   stats() {

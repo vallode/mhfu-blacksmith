@@ -47,6 +47,9 @@ disc stays offline.
   relay mode on, until the row is set again. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
+- **Link to Discord.** The row under Online links the save's hunter to a
+  Discord account, over the ghosts' network ([Linking to
+  Discord](#linking-to-discord)).
 
 Seen headless across discs, on a local copy of Whetstone's server: an EU and
 a FUC disc each showed the other's ghost and name in the village; FUC's
@@ -146,7 +149,7 @@ town at boot, so a real fifth hunter needs textures a new home.
 
 Part of [online play](#online-play) (`src/patches/village-ghosts.ts`,
 `blob/village-ghosts.c`, with the code loader): players on Whetstone's ad hoc
-server run around Pokke Village as see-through, bare hunters. It adds the
+server run around Pokke Village as see-through hunters, the nearest in their own armor. It adds the
 **Online** row to the START menu's Whetstone window ([START
 menu](start-menu.md)). On brings the game's own net code up, scans
 for the beacon (`sceNetAdhocctlScan`, with an adhocctl handler of the blob's
@@ -154,13 +157,40 @@ own, `sceNetAdhocctlAddHandler`, that hears the scan's end: PPSSPP leaves the
 scanning state only with that event, about a second in, and a connect before
 it is refused as busy; then `sceNetAdhocctlGetScanInfo`, up to 10 seconds), then joins an ad hoc group of its own, `POKKE` (the
 system's connect dialog), opens a PDP socket on port 20100
-and broadcasts the hunter's state (position, heading, speed, sex, what it's
-doing, name; 56 bytes): every other frame while it moves, twice a second
-while it stands, and at once when it starts, stops or changes place. Each
-frame it reads up to 128 packets, so 63 peers' (about 32 a frame at most)
-never back up. Peers are known by MAC, up to 63, and everyone in the same
-place is drawn, as a crowd (below). Off sends
-a goodbye, closes the socket and leaves the group.
+and sends the hunter's state to the server's hub, a peer of the server's own
+(MAC `02:57:48:53:54:00`), which passes it on to everyone else in the group.
+A broadcast was a send per peer from each client (PPSSPP's relay mode sends
+it to each peer in turn), so a client's upload grew with the crowd; to the
+hub it's one. Two packets, little endian:
+
+- A state, 24 bytes, `GHS2`: `+4` a sequence number (u16), `+6` flags (bit 0
+  in a place ghosts show in, bit 1 female), `+7` the place, `+8` what it's
+  doing (0 unknown, 1 idle, 2 walk, 3 run, 4 gone), `+9` and `+10` its
+  heading's x and z × 127 (s8), `+11` its speed, units a frame × 16 (u8, up
+  to 255), `+12` x, y and z (floats). Every other frame while it moves, twice
+  a second while it stands, and at once when it starts, stops or changes
+  place.
+- An identity, 96 bytes, `GHI2`: `+4` the hunter's name (10 u16s, ended by a
+  0), `+24` its equipment: its players-table record's bytes `+0x30` to
+  `+0x78`, the weapon and the five armour slots. Every 4 seconds, at once
+  when the net comes up, and a half second at most after the name or
+  equipment changes. It's kept for each peer, after the box's other fields,
+  and the nearest ghosts are drawn from it ([Equipment](#equipment)).
+
+Each frame it reads up to 128 packets, so 63 peers' (about 32 a frame at
+most) never back up; anything but a whole state or identity is passed over.
+Peers are known by MAC, up to 63, and a peer gets a slot from its state; an
+identity from a peer with no slot is dropped, and the next comes soon. With
+every slot held, a newcomer in the village takes the slot of the peer
+farthest from the local hunter (one in another place, or out of the
+village, is farther than anyone here) if it's nearer than that one, and
+starts afresh there: no name until its identity, drawn first where it is.
+So the 63 seen are the nearest. Everyone in the same place is drawn, as a
+crowd (below). Off sends a goodbye, closes the socket and leaves the group.
+
+The hub, the two packets and the nearest-first slots haven't been seen in
+game yet. The server translates between these and released discs' 56-byte
+`GHS1` broadcasts, so the blob speaks only these.
 
 While the row says ON, its help counts the others online (heard in the last 5
 seconds, wherever they are) and those where the local hunter is. A peer in the
@@ -196,14 +226,14 @@ What the game does (EU addresses):
   follow code goes by the unit's action byte (`+0x299`) and the distance: from
   idle, walk past 20 and run past 150; a walk stops under 1 and runs past 150;
   a run only stops, under 1, so a walk after a run takes a frame with the
-  target on the unit. Each packet carries what the sender's own unit is doing
+  target on the unit. Each state carries what the sender's own unit is doing
   (its `+0x299`); the local hunter in the village moves at 5.5 a frame, as a
   walk.
 - Every hunter's name tag in the village is the save's own hunter name (the
   players table's `+0x4A0`, 8 UTF-16 characters): the tag loop (EU 0x08835560,
   the unit slot in `$s2`) prints it with EU 0x088912BC from two calls (EU
   0x08835874 and 0x088359B8), which hook 8 takes so a ghost's prints its
-  peer's name, sent in each packet. The crowd's tags are the nearest copies'
+  peer's name, sent in its identity. The crowd's tags are the nearest copies'
   (below); the templates' are left out.
 - The place is the hunter unit's `+0x29A` (u16): 0x8B Pokke Village, 0x42 the
   House, 0x0D the Felyne Kitchen, 0x2E the Farm, 0x55 the offline Gathering
@@ -261,7 +291,10 @@ is a world matrix and a call.
   view use (idle; walk now and 15 frames ago; run now and 9 frames ago), for
   each sex, on the CPU into vertex buffers (u16 UV, s8 normal, s16 position:
   14 bytes a vertex). The two sexes' skeletons are the same to 2 units, so
-  either mesh takes the templates' joints.
+  either mesh takes the templates' joints. A pose no near copy (whole mesh)
+  is drawn in is skinned only as far as the far mesh reaches: its vertices
+  come first in the table (618 of the male's 1641, 570 of the female's
+  1727), so that's about a third of the CPU's work for that buffer.
 - Each peer in view gets its pose's buffer with its own world matrix: its
   heading, its place and the camera's view (the camera's global 0x089CBBE4,
   the matrix at `+0xBC0`). The nearest 16 get the whole mesh, the rest a far
@@ -284,9 +317,12 @@ is a world matrix and a call.
   vertices, 2289 and 2509 triangles), its weights, normals and inverse binds,
   its seven textures in one 256 × 128 8-bit atlas, and its far mesh: 599
   triangles by half-edge collapse (vertices merged into a neighbour, by
-  quadric error), so it indexes the same skinned vertices. The table is
-  198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,030 KB of its
-  1.25 MB (`BLOB_ROOM`) with the defaults.
+  quadric error), so it indexes the same skinned vertices. Those vertices
+  are moved to the front of the table, in their order, then the rest in
+  theirs, and both meshes' indices renumbered to match; each far entry gives
+  their count (`far_verts`). The table is
+  198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,349 KB of its
+  1.5 MB (`BLOB_ROOM`) with the defaults.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
   `+0x198` and `+0x40198`; the blob stops adding copies short of the list's
   end (the game doesn't check it there). The village uses about 20% of a list,
@@ -338,6 +374,144 @@ everyone else's village until they leave it; its Group Training turns the
 game's online flag on, which hands the network back to the game. Seen with
 five instances: a player who went into the school was gone from another's
 village, and back when they left it.
+
+### Equipment
+
+The 12 ghosts nearest the hunter wear their players' own armor and carry
+their weapon, sheathed (`blob/ghost-gear.c`,
+`src/patches/ghost-gear.ts`); the rest stay bare, as the crowd draws them. A
+ghost is bare until its identity, with its equipment, has arrived and every
+piece it wears is loaded, and goes on being bare if the cache has no memory.
+The hair is the default hairstyle in one colour for everyone, since neither
+a hairstyle nor a hair colour is sent. A helmet hides the face's materials it
+covers, or the whole face.
+
+Where the equipment comes from:
+
+- The identity's equipment is kept in `rf_ghost_box.gear`, 72 bytes a peer: the
+  weapon, then the five armor slots, 12 bytes each: present (1), kind, id
+  (u16) and the decorations. The kinds are 0 plate, 1 gauntlets, 2 waist, 3
+  leggings, 4 helmet, 5 a Blademaster's weapon and 6 a Gunner's. A weapon that is
+  present says the identity has come: every hunter has one.
+- A slot that is empty, or whose piece has no model on the disc, is drawn as
+  the bare hunter's clothes: the hairstyle for a missing helmet, and the
+  inner wear for the rest.
+- `rf_ghost_gear`, built when the disc is patched, says which file of DATA.BIN each piece is.
+  Little endian, offsets from the table's start:
+  - word 0: flags, bit 0 set when DATA.BIN is stored through the game's
+    cipher; word 1: the offset of the cipher's 256-byte decode table, or 0;
+  - from byte 8, a sex (male, female), 8 u16 file numbers: the hairstyle a
+    hunter without a helmet has, the face, the skin's textures, and the
+    clothes in place of a missing plate, gauntlets, waist and leggings;
+  - from byte 40, a kind (0 to 6), two words: how many pieces it has, and
+    the offset of their files, four bytes a piece: for armor a u16 pair
+    (male, female), for weapons a u16 and the weapon's type as a byte (the
+    game's own number, 0 great sword to 10 bow);
+  - word at byte 96: the offset of a byte a helmet (by id), which of the face's
+    materials it hides, 4 bits for a man and 4 for a woman;
+  - a file number of `0xFFFF` is a piece with no model on this disc.
+
+How a piece is read and kept:
+
+- The blob reads the file itself: DATA.BIN's table of contents gives the
+  file's first sector and the next file's, the sectors are read with the
+  game's `sceIoLseek` and read calls, through the cipher on a disc that stores
+  DATA.BIN encrypted. It reads one file every 3 frames, since a read holds the
+  frame up, nearest hunter's piece first, at most 8 asked for a frame. A file is 15 sectors at most.
+- A file is a package of a mesh (PMO), a skeleton (AHI) and a 64 × 64
+  texture (TMH). What's kept: each bone's rest place and the joint it follows,
+  the PMO as the file stores it, and the first texture with its palette.
+  There are 96 entries at most and 32 bones a piece.
+
+How it's drawn:
+
+- A piece is drawn with its own display lists, which the PMO already holds
+  with their vertices: the frame's list calls them, as the game draws its own
+  meshes, each skinned by the GE with a bone matrix a palette entry. A bone's
+  matrix is the mesh's scale, the bone's rest place taken away, and the pose
+  of the hunter's joint it follows: the joints are the ones the templates'
+  copies use, so an equipped ghost moves as a bare one does, from the same pose.
+- The game's own joint maps say which of the hunter's 21 joints each bone
+  follows, by the piece's kind (a bone off the map follows the nearest above
+  it that is on it, or the root): plate 10 entries, gauntlets 10, waist 7,
+  leggings all 21, helmet 4 and face 2.
+- The face is a piece of its own under a helmet, but its materials the
+  helmet hides are left out (the mask above). A hairstyle's hair is grey in its
+  texture, so it's drawn with the material colours set to one hair colour.
+- The equipped copies are drawn after the bare ones, farthest first, with back
+  faces culled and an alpha test that leaves out a texture's clear texels
+  (the meshes set their own vertex type and front face). The see-through blend
+  and the alpha 0x80 are kept, so an equipped ghost is as see-through as a
+  bare one. The game's own alpha test is put back after.
+
+Memory:
+
+- The blob's own room isn't used: the cache asks the system for a block
+  (`sceKernelAllocPartitionMemory`, the user partition). It tries the biggest
+  size that leaves 192 KB (`HEADROOM`, 0x30000) free for the game, from 1.5 MB
+  (`MOST`) down in 64 KB steps to 64 KB (`LEAST`), and keeps the first that
+  fits. With none it tries again after 600 frames, and until then every ghost
+  is bare. No `MEMSIZE` change is used.
+- Measured on EU headless in the village with Online on: about 974 KB of the
+  user partition is free, in one block (about 1.12 MB with Online off: the
+  net's pool takes 128 KB). The blob's unused room is already part of
+  that, since the EBOOT's `p_memsz` grows only by the blob's image. The cache got
+  704 KB.
+- A piece is about 16 KB, its mesh and one 64 × 64 texture. A whole armor set that
+  no one else wears took about 100 KB. A piece two hunters share is held once.
+  With 14 hunters in 14 different sets, 8 were drawn equipped and the rest
+  bare; 7 with a different weapon each as well.
+- The memory goes back to the game after 90 frames with no ghosts here
+  (`IDLE`), when a quest loads, and when the net is handed to the Gathering
+  Hall. It's kept between the village's places (the House and back).
+
+When the cache is full, a piece is given up (`evict`) for one a nearer hunter
+wants: the pieces of the farthest hunter go first, then the one unused the
+longest, and the rest of the cache moves down over the gap. A nearer hunter's
+pieces are never given up for a farther one's. A file the crowd can't draw (it
+isn't a PMO of the shape drawn, or won't load) is kept as nothing, so it isn't read
+again, and a ghost with that piece is drawn without it.
+
+The frame's budgets: an equipped copy counts its vertex indices against
+`INDEX_BUDGET` (110,000 a frame, shared with the bare copies), and the list
+words it takes against the room left in the GE list after the bare copies
+and the state around them. A ghost that doesn't fit is drawn bare, as before.
+
+For a debugger, `rf_ghost_box` has `worn` at `+0x1ECC`, the copies drawn in
+their equipment last frame; then the cache's counts, each a u32: `bytes`
+(the block's size, 0 without one), `used`, `entries`, `loads`, `evictions` and
+`failed` (tries for memory that got none); then `cache_cap`, which a debugger
+writes: the most bytes the cache may take, and 1 for none, to act as if
+there were no memory.
+
+**Weapons.** A weapon is one more piece of the set, cached like the armor
+(`weapon/weNNN.pac`, 22 KB at most). It's drawn sheathed, as the town's own
+hunters carry theirs:
+
+- A weapon's skeleton has a root for each part the game carries apart: the
+  weapon, then a shield, the second blade or a bow's quiver. Each root rides
+  one of the hunter's joints at a fixed place, by the weapon's type
+  (`attach` in `blob/ghost-gear.c`): the chest (joint 10) for most, the waist
+  (9) for dual blades and a sword and shield's sword, the right forearm (17)
+  for a shield, the hips (2) for a quiver. Most are drawn at 0.8 of their
+  size, a lance at 0.9.
+- The places were read off the town's own hunters on the EU disc: a hidden
+  template hunter given each type in turn, its weapon's bone matrices taken
+  from the frame's GE list and set against its joints. Three models of a
+  type gave the same place, standing and running (to 0.003), except a sword
+  and shield's sword, which follows the waist's turn but swings by a few
+  units; the table has the middle of its swing.
+- The game folds some types away: it scales a bone, and what hangs from it,
+  about the bone's own place (`folds`): a great sword's and long sword's
+  bone 2 to 0.73 along z, a lance's bone 2 to 0.45, a gunlance's bone 2
+  turned over (y and z negated), a light bowgun's bone 3 by (1, 0.4, 2.2)
+  and a heavy bowgun's by (-0.5, 1, 3). These are `weapon-pose.ts`'s
+  sheathed poses in `mhfu-extract`.
+- In town the game leaves out the last two vertex groups of a long sword's
+  and a bowgun's first mesh (`hidden`).
+- A weapon whose skeleton has a turned or scaled bone at rest (57 of the
+  1,502 weapons, mostly heavy bowguns and hammers) isn't drawn: the hunter
+  is drawn in their armor without it.
 
 ## Online Gathering Hall
 
@@ -403,3 +577,53 @@ Seen on EU headless, three instances: with hunters in Halls 01 and 02 the
 third's list marked both; after the one in Hall 02 left, reopening the list
 marked only Hall 01; the right column's cursor clears the left column's marks,
 and joining from the list still works.
+
+## Linking to Discord
+
+Part of `online.play` (`blob/link.c`, in the village ghosts' part), with no
+option of its own; the plan and what it's for are in the repository's
+`docs/account-linking.md`. In Discord, `/link` or the status message's **Link
+my hunter** button shows the player six d-pad directions, to them only
+(`apps/discord-bot/src/link.ts`). The **Link to Discord** row, under Online,
+opens a window over the Whetstone window (`rf_menu_panel`, `blob/menu.c`)
+that takes every button (a face button is just a wrong entry, as the server
+only asks for directions): △ ○ × □ and the d-pad fill six slots, drawn with the
+disc's own icons (`~B` codes, so Xbox icons show as A B X Y) and the font's
+arrows; SELECT takes the last back and START cancels. The sixth press sends
+them to the server, which links the hunter to the account that asked and
+answers with an ID and a key; the window says "Linked to _name_" and to save,
+and the server edits the Discord reply itself.
+
+- **Save data.** `discord_id` and `discord_key`, 16 bytes each, zero when not
+  linked (`struct rf_save_data`). Not saving loses the link, and linking
+  again from the same account replaces it.
+- **Packets.** PDP datagrams on the ghosts' socket, to and from the beacon's
+  MAC (`RF_BEACON_BSSID`), laid out as `apps/adhoc-server/src/link.ts` says.
+  PPSSPP sends only to a MAC it has been told of, so the server announces the
+  beacon as a peer in the ghosts' group (`POKKE`), and a broadcast reaches it
+  too, which it ignores. On the relay the port carries PPSSPP's port offset
+  (20100 + 10000 by default); the server takes any port and answers on it.
+  The ghosts' read buffer is 128 bytes, as a datagram that doesn't fit stays
+  first in PPSSPP's queue and every read after it fails.
+- **Proof.** Each time Online comes on, a linked save sends HELLO with its ID
+  (1, 4 and 10 seconds in, until answered); the server sends a nonce and the
+  game answers SipHash-2-4(key, nonce ‖ its MAC) (`blob/siphash.h`, checked
+  against the reference vectors on the tests' CPU, `test/siphash.test.ts`),
+  so the key crosses the network only once. A right proof brings the Discord
+  name, for the row's help; an ID the server doesn't know brings FORGET,
+  which clears the save's link (`/unlink`). The name is forgotten when Online
+  goes off.
+- **The row.** Its value is Link or Linked. Its help says to turn Online on
+  and use `/link`, or how, or which account it's linked to. Choosing it does
+  nothing while Online is off.
+- **Wrong entries.** The server allows 5 a player, 5 an address (an IPv6
+  address's /64) and 50 from everyone together every 10 minutes; the window
+  says how many are left and empties the slots, or says to wait.
+
+Seen on EU headless against a local server (`HOST=127.0.0.1 LINK_SECRET=…
+LINK_DB=… pnpm --filter adhoc-server start`, a sequence asked for with the
+bot's signed call): six presses linked the save's hunter and showed "Linked
+to _name_"; a wrong sequence emptied the slots; Online off showed "Linked to
+Discord." and back on, after the proof, "Linked to Discord as _name_";
+linking the same save again replaced its row. Not seen: a FUC disc, Xbox
+icons, a save reloaded after linking, or the Discord edit.

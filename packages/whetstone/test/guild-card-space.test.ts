@@ -15,11 +15,11 @@ import {
   assembleCompaction,
   findCardBounds,
 } from "../src/patches/guild-card-space.js";
+import { SAVE } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
 const CODE = 0x08901a60;
 const SAVE_POINTER = 0x089cc438;
-const SAVE = 0x09999c60;
 
 function machine(kept = KEPT_CARDS) {
   const cpu = new Cpu();

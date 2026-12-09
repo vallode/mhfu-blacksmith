@@ -29,10 +29,10 @@ import { questTier } from "../game/tiers.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
-import { textRoom, textStrings, type QuestText } from "./endless.js";
+import { TEST_SLOT, textRoom, textStrings, type QuestText } from "./endless.js";
 import { findQuestLoadSites, type HookSites } from "./game-hooks.js";
 import { findMonsterExterns } from "./monster-hp.js";
-import { findUnique, maskImmediates } from "./mips.js";
+import { findAll, maskImmediates } from "./mips.js";
 import { boardList, listIndex } from "./quest-lists.js";
 import { Writer } from "mhfu-extract/src/quests/document.js";
 
@@ -69,9 +69,6 @@ export const QUEST = {
   } satisfies QuestText,
 } as const;
 
-/** Where `overrunTest` puts it instead: first on the Village Chief's 6★ board, as the test save's chief opens it. */
-const TEST_SLOT = { board: "village", star: 6, level: "mission_jpn/level6.mib" } as const;
-
 /**
  * The start of the game's spawn, `spawn(monsters, record)` (EU game_task
  * 0x09AB2958), immediates masked: it allocates a unit for the record's
@@ -86,12 +83,7 @@ const SPAWN_SIGNATURE = [
 /** The game's spawn (a game_task address), or why it can't be found. */
 export function findSpawn(game: GameData): number | string {
   const { buf } = game.gameTask.ovl.reader;
-  const hits: number[] = [];
-  for (let at = 0; at + SPAWN_SIGNATURE.length * 4 <= buf.length; at += 4) {
-    if (SPAWN_SIGNATURE.every((w, k) => maskImmediates(buf.readUInt32LE(at + k * 4)) === w)) {
-      hits.push(at);
-    }
-  }
+  const hits = findAll(buf, SPAWN_SIGNATURE, 0, buf.length, maskImmediates);
   if (hits.length !== 1) return "this game's monster spawn doesn't match";
   return game.gameTask.ovl.loadBase + hits[0]!;
 }
@@ -275,6 +267,8 @@ export const overrun: LoaderFeature = {
     if (typeof sites === "string") return sites;
     const found = prepareOverrun(game, edits, sites, overrunTest);
     if (typeof found === "string") return found;
-    return { objects: overrunObjects(), ...found };
+    // The disc's choice + 1: an extern's address is never 0.
+    const externs = { ...found.externs, rf_overrun_test: overrunTest ? 2 : 1 };
+    return { objects: overrunObjects(), ...found, externs };
   },
 };

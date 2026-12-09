@@ -21,13 +21,23 @@
  *   called after each mode 2 `use_at_spot` call (3 words on), casts with a
  *   bait in hand when `zone(hunter, …)` (EU 0x09AA6A18) gives kind 0x17.
  * - The area's points are `get_area_nodes(quest, hunter + 0x29A)`.
+ * - After the point, every call but mode 2's carves when a carve is in reach
+ *   (`src/patches/carve.ts`), so in the game ○ carves first. The blob leaves ○
+ *   to the game then; without the carve test it still goes in, with a note.
  */
 import { decodeObjects } from "../blob/link.js";
 import { GATHER_OBJECTS } from "../blob/gather-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
+import { findCarveTest } from "./carve.js";
 import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
-import { HAND_GATHER_SIGNATURE, ZONE_TEST_SIGNATURE } from "./perks-gathering.js";
+import {
+  HAND_GATHER_SIGNATURE,
+  ZONE_TEST_SIGNATURE,
+  NODES_CALL,
+  QUEST_LUI,
+  QUEST_LW,
+} from "./perks-gathering.js";
 import { USE_AT_SPOT_SIGNATURE } from "./perks-kits.js";
 
 /** In `use_at_spot`: the save's `lui`/`lw`, the two tests, the finder and a `pouch_slot` call. */
@@ -36,10 +46,6 @@ const SAVE_LW = 0x18;
 const BLOCKED_CALLS = [0x38, 0x4c] as const;
 const FINDER_CALL = 0x78;
 const POUCH_CALL = 0x148;
-/** In the hand gather's completion: the quest global's `lui`/`lw` and `jal get_area_nodes`. */
-const QUEST_LUI = 0x1c;
-const QUEST_LW = 0x28;
-const NODES_CALL = 0x24;
 /** ○'s delay slots: `move $a1, $zero` (modes 0) and `li $a1, 1`. */
 const MODE_0 = 0x00002821;
 const MODE_1 = 0x24050001;
@@ -51,6 +57,8 @@ export interface Gather {
   externs: Record<string, number>;
   /** Hook 8's calls: ○'s calls of `use_at_spot`. */
   calls: LoaderCall[];
+  /** What's left out while the rest is in. */
+  notes: string[];
 }
 
 /** ○'s gather calls and the game's addresses, or why they can't be found. */
@@ -99,6 +107,8 @@ export function prepareGather(vanillaEboot: Buffer, gameTask: LoadedOverlay): Ga
 
   const [use, other] = [...uses];
   if (use == null || other !== undefined) return mismatch;
+  // Only the carve check needs it: without it, ○ gathers even where it would carve.
+  const carves = findCarveTest(gameTask);
 
   return {
     externs: {
@@ -112,7 +122,12 @@ export function prepareGather(vanillaEboot: Buffer, gameTask: LoadedOverlay): Ga
       rf_gather_pouch: ((hi & 0xffff) << 16) | (lo & 0xffff),
       rf_gather_nodes: nodes,
       rf_gather_quest: quest,
+      ...(typeof carves !== "string" && carves),
     },
+    notes:
+      typeof carves === "string"
+        ? [`Carving first isn't in: ${carves}.`]
+        : ["A carve in reach comes first, as in the game."],
     calls: found.map(({ call }, k) => ({
       call,
       target: spot,
@@ -130,13 +145,15 @@ export const easyGathering: LoaderFeature = {
   prepare: ({ game }) => {
     const found = prepareGather(game.eboot!, game.gameTask);
     if (typeof found === "string") return found;
+    const { notes, ...part } = found;
     return {
-      ...found,
+      ...part,
       objects: gatherObjects(),
       report: {
         title: "Easier gathering",
         notes: [
           "○ mines, nets and fishes without the tool or bait selected, using the best one carried. Holding the gather button keeps gathering until the point runs out or the last tool breaks.",
+          ...notes,
         ],
         lines: [],
         summary: "Easier gathering: ○ mines, nets and fishes, and holding it keeps gathering",

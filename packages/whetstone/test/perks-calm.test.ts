@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, HUNTER, bootBlob } from "./game.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const HUD = 0x09a04ba0;
 const HUD_UPDATE = 0x0890e120;
-const HUNTER = 0x090b3440;
 const MANAGER_GLOBAL = 0x09c121b0;
 const MANAGER = 0x09c20000;
 const MONSTER = 0x09b30000;
@@ -25,7 +19,7 @@ const QUEST = 0x09b20000;
 const RECORD = 0x09b21000;
 const SPAWN_RECORD = 0x09a7b000;
 /** `struct rf_save_data`'s at_ease (`blob/rf.h`). */
-const AT_EASE = SAVE + 0x666e0 + 0x857;
+const AT_EASE = saved("at_ease");
 
 const EXTERNS = {
   ...PERKS_OFF,
@@ -52,12 +46,14 @@ const EXTERNS = {
 
 /** A quest with one monster beside the hunter, in slot 0 of the manager. */
 function quest() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [{ hook: HOOK.questFrame, target: HUD_UPDATE }]);
-  cpu.load(HOOKS, hooks.code);
-  cpu.native.set(HUD_UPDATE, () => 0);
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: EXTERNS,
+    hooks: { originals: [{ hook: HOOK.questFrame, target: HUD_UPDATE }] },
+    stubs: [HUD_UPDATE],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   cpu.native.set(SPAWN_RECORD, () => RECORD);
   cpu.setU32(QUEST_GLOBAL, QUEST);
   cpu.setU32(HUD + 0x530, HUNTER);
@@ -65,7 +61,7 @@ function quest() {
   cpu.setU32(MANAGER + 0x1220, MONSTER);
   cpu.setU8(CHUNKS + RATHIAN * 0x1d0 + 0x14f, 1);
   cpu.setU8(CHUNKS + LAO_SHAN_LUNG * 0x1d0 + 0x14f, 1);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   /** Runs a frame with the hunter tired; the stamina after it. */
   const frame = ({

@@ -13,6 +13,8 @@ typedef signed int s32;
 typedef signed short s16;
 typedef signed char s8;
 
+#include "game.h"
+
 /*
  * Externs get their values when the blob is linked per disc (src/blob/link.ts).
  * Clang takes a plain extern's address as never 0 and may drop a test of it
@@ -101,7 +103,7 @@ struct rf_save_data {
   u16 gate_picks;    /* pickaxes broken */
   u16 gate_nets;     /* bug nets broken */
   u16 gate_gathered; /* points gathered */
-  /* Hunter's Pact's milestones (randomfu's pact.c), for its Guild perks (perks-pact.c) */
+  /* Hunter's Pact's milestones (blob/pact.c), for its Guild perks (perks-pact.c) */
   u16 pact_marks;    /* pacts kept, by weight: easy 1, medium 2, hard 3, a jackpot 6 */
   u16 pact_jackpots; /* jackpots kept */
   /* Poogie's Pen (poogie.c): hunts cleared after a happy pet, the Bonded milestone */
@@ -178,17 +180,106 @@ struct rf_save_data {
   u8 farm_fert[3];
   u8 farm_levels[3];
   u8 farm_held;
-  /* Thick Skull and Iron Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
+  /* Iron Skull and Wyvern Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
    * past `perks`' bits */
   u8 stun_perks;
   /* Pokke Village at night (village-night.c): 1 while the village is at night, 0 for day */
   u8 village_night;
+  /* Linked to Discord (link.c): the hunter's ID and key the ad hoc server gave, zero when not */
+  u8 discord_id[16];
+  u8 discord_key[16];
   /* Uncharted perks (perks.c): a bit each, by its place past UNCHARTED_FIRST in the chart, once
    * the cursor has found it out at sea, and once it's owned (not in `perks`) */
   u8 uncharted_found;
   u8 uncharted_perks;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
+/*
+ * Where each field is: a save keeps them there, so a field put anywhere but
+ * the end fails here (tests read some of them at these offsets too).
+ */
+#define RF_SAVE_AT(field, at)                                          \
+  _Static_assert(__builtin_offsetof(struct rf_save_data, field) == at, \
+                 "rf_save_data." #field " moved: add new fields at the end")
+RF_SAVE_AT(empty, 0);
+RF_SAVE_AT(magic, 4);
+RF_SAVE_AT(poogie_happy, 8);
+RF_SAVE_AT(poogie_tumbles, 10);
+RF_SAVE_AT(poogie_counted, 12);
+RF_SAVE_AT(damage_numbers, 13);
+RF_SAVE_AT(monster_hp, 14);
+RF_SAVE_AT(hitboxes, 15);
+RF_SAVE_AT(camera_fov, 16);
+RF_SAVE_AT(camera_distance, 17);
+RF_SAVE_AT(quest_end_spare, 18);
+RF_SAVE_AT(camera_tilt, 19);
+RF_SAVE_AT(camera_pitched, 20);
+RF_SAVE_AT(camera_spare, 21);
+RF_SAVE_AT(camera_pitch, 22);
+RF_SAVE_AT(camera_block, 24);
+RF_SAVE_AT(camera_presets, 28);
+RF_SAVE_AT(photo_mode, 188);
+RF_SAVE_AT(camera_target, 189);
+RF_SAVE_AT(camera_mark, 190);
+RF_SAVE_AT(camera_aspect, 191);
+RF_SAVE_AT(hud_edges, 192);
+RF_SAVE_AT(item_set_items, 194);
+RF_SAVE_AT(item_set_amounts, 962);
+RF_SAVE_AT(item_set_names, 1346);
+RF_SAVE_AT(perks, 1988);
+RF_SAVE_AT(gate_area, 2020);
+RF_SAVE_AT(gate_naked, 2034);
+RF_SAVE_AT(gate_keyquest, 2036);
+RF_SAVE_AT(gate_picks, 2038);
+RF_SAVE_AT(gate_nets, 2040);
+RF_SAVE_AT(gate_gathered, 2042);
+RF_SAVE_AT(pact_marks, 2044);
+RF_SAVE_AT(pact_jackpots, 2046);
+RF_SAVE_AT(poogie_bonded, 2048);
+RF_SAVE_AT(poogie_carry, 2050);
+RF_SAVE_AT(poogie_seeded, 2051);
+RF_SAVE_AT(poogie_perks, 2052);
+RF_SAVE_AT(felyne_moved, 2053);
+RF_SAVE_AT(felyne_carried, 2054);
+RF_SAVE_AT(gate_meals, 2056);
+RF_SAVE_AT(felyne_perks, 2060);
+RF_SAVE_AT(light_sensitivity, 2064);
+RF_SAVE_AT(helmet, 2065);
+RF_SAVE_AT(minimap_size, 2066);
+RF_SAVE_AT(hud_size, 2067);
+RF_SAVE_AT(comrade_last, 2068);
+RF_SAVE_AT(comrade_name_ids, 2069);
+RF_SAVE_AT(comrade_names, 2072);
+RF_SAVE_AT(colour_blind, 2132);
+RF_SAVE_AT(silhouette, 2133);
+RF_SAVE_AT(sharpness_edge, 2134);
+RF_SAVE_AT(at_ease, 2135);
+RF_SAVE_AT(favorites, 2136);
+RF_SAVE_AT(intro, 2261);
+RF_SAVE_AT(starter_perks, 2262);
+RF_SAVE_AT(new_seeded, 2264);
+RF_SAVE_AT(new_weapons, 2265);
+RF_SAVE_AT(new_armor, 2457);
+RF_SAVE_AT(area_exits, 2729);
+RF_SAVE_AT(gate_drinks, 2730);
+RF_SAVE_AT(gate_heals, 2732);
+RF_SAVE_AT(victory_spoils, 2734);
+RF_SAVE_AT(left_handed, 2735);
+RF_SAVE_AT(true_values, 2736);
+RF_SAVE_AT(felyne_ids, 2737);
+RF_SAVE_AT(felyne_names, 2750);
+RF_SAVE_AT(regions_seen, 3010);
+RF_SAVE_AT(button_icons, 3012);
+RF_SAVE_AT(mithridatism, 3013);
+RF_SAVE_AT(farm_seeds, 3014);
+RF_SAVE_AT(farm_fert, 3020);
+RF_SAVE_AT(farm_levels, 3023);
+RF_SAVE_AT(farm_held, 3026);
+RF_SAVE_AT(stun_perks, 3027);
+RF_SAVE_AT(village_night, 3028);
+RF_SAVE_AT(discord_id, 3029);
+RF_SAVE_AT(discord_key, 3045);
+#undef RF_SAVE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
  * character, or a save new to Whetstone), seen once closed. 0 is a save that
@@ -295,7 +386,7 @@ __attribute__((weak)) u32 rf_poogie_can(void);
 
 /*
  * Hunter's Pact's Guild perks, the island's perks in order (perks-pact.c):
- * rf_pact_perks() has bit k set for perk k owned. randomfu's pact.c reads
+ * rf_pact_perks() has bit k set for perk k owned. pact.c reads
  * it; without the Guild perks it isn't linked (weak: 0).
  */
 enum {
@@ -591,6 +682,20 @@ struct rf_entry {
   void (*run)(void);
 };
 void rf_add_entry(u32 menu, const struct rf_entry *entry);
+
+/*
+ * A window over the Whetstone window (menu.c), which a setting's `set` opens
+ * with rf_menu_panel. While it's open, every button pressed goes to its
+ * `buttons` instead of the settings, until that returns 1; it draws after the
+ * settings, in the top layer, with the printer. Leaving the menu closes it
+ * too. menu.c is only linked in with the menu hook: call it through a weak
+ * declaration and check it.
+ */
+struct rf_panel {
+  void (*draw)(u8 *hud, u8 *printer);
+  u32 (*buttons)(u32 pressed);
+};
+void rf_menu_panel(const struct rf_panel *panel);
 
 struct rf_hit {
   u8 *monster;

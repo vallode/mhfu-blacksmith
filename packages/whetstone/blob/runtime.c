@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 56
+#define PER_HOOK 64
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -42,7 +42,6 @@ __attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_calm_smalls_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_scent_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_dung_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_felyne_fling_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_poogie_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_key_quests_init(u32 reason, u8 *save);
@@ -65,6 +64,7 @@ __attribute__((weak)) void rf_quick_equip_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hall_equipment_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_save_anywhere_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_contract_fee_init(u32 reason, u8 *save);
@@ -78,6 +78,7 @@ __attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_felyne_fling_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_button_icons_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
@@ -184,7 +185,6 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_calm_smalls_init) rf_calm_smalls_init(reason, save);
   if (rf_scent_init) rf_scent_init(reason, save);
   if (rf_dung_init) rf_dung_init(reason, save);
-  if (rf_felyne_fling_init) rf_felyne_fling_init(reason, save);
   if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
   if (rf_poogie_init) rf_poogie_init(reason, save);
   if (rf_key_quests_init) rf_key_quests_init(reason, save);
@@ -205,6 +205,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_gather_init) rf_gather_init(reason, save);
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
   if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
+  if (rf_hall_equipment_init) rf_hall_equipment_init(reason, save);
   if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
   if (rf_save_anywhere_init) rf_save_anywhere_init(reason, save);
   if (rf_contract_fee_init) rf_contract_fee_init(reason, save);
@@ -216,6 +217,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_helmet_init) rf_helmet_init(reason, save);
   if (rf_mitigation_init) rf_mitigation_init(reason, save);
   if (rf_two_comrades_init) rf_two_comrades_init(reason, save);
+  if (rf_felyne_fling_init) rf_felyne_fling_init(reason, save);
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
   if (rf_button_icons_init) rf_button_icons_init(reason, save);
   /* Before the weapon tree, whose callbacks take the smithy's calls. */

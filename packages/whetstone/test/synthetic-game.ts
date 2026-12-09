@@ -2,18 +2,17 @@ import { Edits } from "../src/edits.js";
 import type { GameData, LoadedOverlay } from "../src/game/load.js";
 import { NIDS, type Imports } from "../src/patches/code-loader.js";
 import {
-  CARD_BYTES,
-  CARDS,
   COMPACT_SIGNATURE,
   COMPACT_WORDS,
   SAVE_INIT_SIGNATURE,
 } from "../src/patches/guild-card-space.js";
 
-/** The game's save struct, which `syntheticGame`'s EBOOT sets up. */
-export const SAVE = 0x09999c60;
-/** Where its memory ends, as EU's does, and where the blob goes: the next 256-byte unit. */
+import { BLOB, SAVE } from "./game.js";
+
+/** The game's save struct, which `syntheticGame`'s EBOOT sets up, and where the blob goes. */
+export { BLOB, SAVE };
+/** Where its memory ends, as EU's does: the blob goes in the next 256-byte unit. */
 const MEMORY_END = 0x09d65480;
-export const BLOB = 0x09d65500;
 
 /**
  * A small EBOOT with everything the patch looks for, laid out as the game's:

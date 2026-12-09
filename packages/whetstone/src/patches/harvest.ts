@@ -16,8 +16,10 @@
  *   - `+4` the Mushroom Tree and `+5` the Bee Hive: 0 none, else 1-3;
  *   - `+0x08` 5 Mining Points and `+0x30` 5 Insect Thickets of 4 u16 items;
  *     `+0x58` 3 Mushroom Trees of 8 and `+0x88` 3 Bee Hives of 6, one per
- *     level; `+0xB0` 3 field plots of 40 bytes: the seed, then 12 u16 items
- *     at `+4` and their u8 amounts at `+0x1C`. An empty slot is item 0.
+ *     level; `+0xAC` the farm's Dung, one u16 item (Dung on `rand() & 1`,
+ *     else 0), gathered as a point's, with no level; `+0xB0` 3 field plots
+ *     of 40 bytes: the seed, then 12 u16 items at `+4` and their u8 amounts
+ *     at `+0x1C`. An empty slot is item 0.
  * - Gathering is one of the hunter's actions in `lobby_task`, one per kind
  *   of spot; the Mining Point's gives its item with the message log's
  *   "obtained" line and logs "nothing" when it's empty, which is where the
@@ -49,6 +51,12 @@
  *
  * Hook 8 also takes those calls, to note each plot's fertiliser.
  *
+ * - The Fishing Pier's two spots share the farm's `+7`, the pier's own bait
+ *   (3, 6 or 9 a quest by the pier's level `+1`); harvest.c has the level's fish.
+ * - The Fishing Pier's Casting Machine (`findCastingMachine`): built when the
+ *   farm's `+6` has bit 0; save flag 0x41 says it was used since the last
+ *   quest. Its own Net count and take do the Net, pouch first.
+ *
  * Hook 8 takes the type 7 case's last lookup: the blob makes it, then, on
  * the farm's stage, draws its line under the game's (with △, sprite 52) and
  * harvests on △, then draws a card (a game window, item icons, names and
@@ -68,9 +76,11 @@ import {
   rs,
   rt,
   signed16,
+  JR_RA,
 } from "./mips.js";
 import { findBoxStock } from "./combine.js";
 import { findBoxCalls } from "./send-all.js";
+import { CURSOR_WORDS, TEXT_GROUPS } from "./game-sites.js";
 
 /** The farm's offset in the save, as `lui $at, 6; ori $at, $at, 0xa238`. */
 const FARM_LUI = 0x3c010006;
@@ -93,19 +103,14 @@ const isFrameArg = (w: number) =>
   w >>> 26 === 0x09 && ((w >>> 16) & 31) === 4 && (w & 0xffff) === 0x80;
 /** How far after the farm's address an action's code goes. */
 const ACTION_WORDS = 0x100;
-const JR_RA = 0x03e00008;
 /** `move $a1, $v0`: the log's text, from the message lookup, in its call's delay slot. */
 const LOG_TEXT_SLOT = 0x00402821;
 /** `li $t1, 1`: give()'s last argument, in its call's delay slot (the Mining Point's). */
 const GIVE_SLOT = 0x24090001;
-/** The text getter's groups 0 and 1: `move $a2, $a1; j text; move $a1, $zero` / `li $a1, 1`. */
-const TEXT_GROUPS = [0x00a03021, null, 0x00002821, 0x00a03021, null, 0x24050001] as const;
 /** In give(): the item's sound `sound(object, item)`, `lw $a0; jal; move $a1, $s0`. */
 const ITEM_SOUND_SLOT = 0x02002821;
 const GIVE_WORDS = 0x80;
 
-/** The box's cursor move, `addiu $a1, $s2, 0x36; jal; li $a3, 6`: six rows. */
-const CURSOR_WORDS = [0x26450036, null, 0x24070006] as const;
 /** The prompt's switch: `lw $s0, 0x554($s3); lhu $v1, 2($s0)`, the point and its type. */
 const PROMPT_WORDS = [0x8e700554, 0x96030002] as const;
 /** The farm's Item Box's type (the house's is 6), which the Gathering Hall's shares. */
@@ -249,6 +254,90 @@ function findFertiliserCalls(lobbyTask: LoadedOverlay): LoaderCall[] | null {
   }));
 }
 
+/** The Casting Machine's Net count: `li $a2, 1; jal count; addiu $a3, $s1, 0xc`. */
+const CAST_COUNT_ARGS = [0x24060001, 0x2627000c] as const;
+/** Its use of the Net: `lhu $v0, 0xe($s1); blez; lhu $a1, 0xc($s1)`, the pouch's count, then the Net. */
+const CAST_TAKE_WORDS = [0x9622000e, 0x9625000c] as const;
+/** `li $a1, flag`: a save flag's number, in its call's delay slot. */
+const isFlagSlot = (w: number) => w >>> 16 === 0x2405;
+const CAST_FLAG_WORDS = 12;
+
+/**
+ * The Fishing Pier's Casting Machine in `lobby_task`: its count of the Nets
+ * (`count(items, list, n, out)`, each item's pouch and box counts as `{ item,
+ * pouch, box }`), its use of one (`take(machine)`, from the pouch if it has
+ * one, else the box), and its save flag: tested before it offers a cast (set:
+ * "undergoing maintenance") and set after one; the farm's restock clears it.
+ * Null where it doesn't match.
+ */
+export function findCastingMachine(
+  lobbyTask: LoadedOverlay,
+): { count: number; take: number; test: number; set: number; flag: number } | null {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const end = base + (reader.buf.length & ~3);
+  const at = overlayReader(lobbyTask);
+  const counts: number[] = [];
+  const takes: number[] = [];
+  for (let pc = base; pc < end; pc += 4) {
+    const w = at(pc);
+    if (op(w) === 3 && at(pc - 4) === CAST_COUNT_ARGS[0] && at(pc + 4) === CAST_COUNT_ARGS[1]) {
+      counts.push(pc);
+    }
+    if (w === CAST_TAKE_WORDS[0] && op(at(pc + 4)) === 0x06 && at(pc + 8) === CAST_TAKE_WORDS[1]) {
+      takes.push(pc);
+    }
+  }
+  if (counts.length !== 1 || takes.length !== 1) return null;
+  const counted = counts[0]!;
+  let test = 0;
+  let flag = -1;
+  for (let pc = counted + 8; pc < counted + CAST_FLAG_WORDS * 4 && !test; pc += 4) {
+    if (op(at(pc)) === 3 && isFlagSlot(at(pc + 4))) {
+      test = jumpTarget(at(pc), pc);
+      flag = at(pc + 4) & 0xffff;
+    }
+  }
+  if (!test) return null;
+  // The one other EBOOT call with the same flag: the cast's, which sets it.
+  const sets = new Set<number>();
+  for (let pc = base; pc < end; pc += 4) {
+    if (op(at(pc)) !== 3 || at(pc + 4) !== (0x24050000 | flag)) continue;
+    const target = jumpTarget(at(pc), pc);
+    if (target !== test && target < base) sets.add(target);
+  }
+  if (sets.size !== 1) return null;
+  let take = takes[0]!;
+  while (take > base && (at(take) >>> 16 !== 0x27bd || !(at(take) & 0x8000))) take -= 4;
+  return { count: jumpTarget(at(counted), counted), take, test, set: [...sets][0]!, flag };
+}
+
+/**
+ * The interaction prompt's switch in the EBOOT and the hunter it prompts,
+ * `hunter(*players, save[0x28])`: the local hunter, whose stage tells the
+ * farm from the Gathering Hall. Null where it doesn't match.
+ */
+export function findPromptHunter(
+  vanillaEboot: Buffer,
+): { prompt: number; hunter: number; players: number } | null {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return null;
+  const ebootAt = ebootReader(vanillaEboot, segment);
+  let prompt = 0;
+  for (let pc = segment.vaddr; pc + 8 < segment.vaddr + segment.size && !prompt; pc += 4) {
+    if (ebootAt(pc) === PROMPT_WORDS[0] && ebootAt(pc + 4) === PROMPT_WORDS[1]) prompt = pc;
+  }
+  if (!prompt) return null;
+  for (let pc = prompt - 4; pc > prompt - HUNTER_WORDS * 4; pc -= 4) {
+    const slot = ebootAt(pc + 4);
+    if (op(ebootAt(pc)) !== 3 || ebootAt(pc - 4) !== HUNTER_INDEX) continue;
+    if (op(slot) !== 0x23 || rt(slot) !== 4) continue;
+    const hi = ebootAt(pc - 8);
+    if (op(hi) !== 0x0f || rt(hi) !== rs(slot)) continue;
+    return { prompt, hunter: jumpTarget(ebootAt(pc), pc), players: luiLwAddress(hi, slot) };
+  }
+  return null;
+}
+
 /** The farm's actions in `lobby_task`, the game's addresses and the hook's calls; or why not. */
 export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): Harvest | string {
   const segment = codeSegment(vanillaEboot);
@@ -316,24 +405,9 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
   if (!buttons) return "this game's Item Box menu doesn't match";
 
   // The prompt: its switch on the point's type, the farm box's case and the banner after it.
-  let prompt = 0;
-  for (let pc = segment.vaddr; pc + 8 < segment.vaddr + segment.size && !prompt; pc += 4) {
-    if (ebootAt(pc) === PROMPT_WORDS[0] && ebootAt(pc + 4) === PROMPT_WORDS[1]) prompt = pc;
-  }
-  if (!prompt) return "this game's interaction prompt doesn't match";
-  // The hunter it prompts, for its stage.
-  let hunter = 0;
-  let players = 0;
-  for (let pc = prompt - 4; pc > prompt - HUNTER_WORDS * 4 && !hunter; pc -= 4) {
-    const slot = ebootAt(pc + 4);
-    if (op(ebootAt(pc)) !== 3 || ebootAt(pc - 4) !== HUNTER_INDEX) continue;
-    if (op(slot) !== 0x23 || rt(slot) !== 4) continue;
-    const hi = ebootAt(pc - 8);
-    if (op(hi) !== 0x0f || rt(hi) !== rs(slot)) continue;
-    hunter = jumpTarget(ebootAt(pc), pc);
-    players = luiLwAddress(hi, slot);
-  }
-  if (!hunter) return "this game's interaction prompt doesn't match";
+  const found = findPromptHunter(vanillaEboot);
+  if (!found) return "this game's interaction prompt doesn't match";
+  const { prompt, hunter, players } = found;
   let farmCase = 0;
   for (let pc = prompt + 8; pc < prompt + 0x20 && !farmCase; pc += 4) {
     const hi = ebootAt(pc);
@@ -385,6 +459,7 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
   const fertiliser = findFertiliserCalls(lobbyTask);
   if (!fertiliser) return "this game's field fertilising doesn't match";
   const stock = findBoxStock(lobbyTask);
+  const machine = findCastingMachine(lobbyTask);
   return {
     externs: {
       ...box,
@@ -404,6 +479,11 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       rf_item_sound_object: soundObject,
       rf_box_count: stock?.count ?? 0,
       rf_box_take: stock?.take ?? 0,
+      rf_held_count: machine?.count ?? 0,
+      rf_held_take: machine?.take ?? 0,
+      rf_flag_test: machine?.test ?? 0,
+      rf_flag_set: machine?.set ?? 0,
+      rf_cast_flag: machine?.flag ?? 0,
     },
     calls: [{ call: labelCall, target: getter, site: "rf_harvest_site" }, ...fertiliser],
   };
@@ -423,7 +503,10 @@ export const harvestAll: LoaderFeature = {
       report: {
         title: "Harvest all",
         notes: [
-          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants each emptied field plot with its last planted seed from the Item Box if one is there, fertilizes it with what was last put on that plot if the box has it, and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
+          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants each emptied field plot with its last planted seed from the Item Box if one is there, fertilizes it with what was last put on that plot if the box has it, fishes the pier with its own bait, casts the Casting Machine once a quest with a Net from the pouch or box, and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
+          ...(found.externs.rf_held_take
+            ? []
+            : ["The Casting Machine isn't cast: this game's Casting Machine doesn't match."]),
         ],
         lines: [],
         summary: "Harvest all: △ at the farm's Item Box",

@@ -11,7 +11,7 @@ is the short version.
 | TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                     |
 | TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link |
 | TCP 27314      | `GET /status`: how many hunters are online and where, for anyone               |
-| 127.0.0.1:8888 | `GET /stats`: the counters, CPU and memory, as JSON (local only)               |
+| 127.0.0.1:8888 | `GET /`: the live dashboard; `GET /stats`: its counters as JSON (local only)   |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
 can stand in for them. On top:
@@ -23,17 +23,76 @@ can stand in for them. On top:
 - **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
   (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
   Gathering Hall go online only where a scan lists it, so only here.
+- **The hub.** Everyone in the village group `POKKE` is told of one more
+  peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
+  IP 10.255.255.254 (no login is given it). It is told of it first on joining
+  and never told it left. A datagram sent to the hub, on any port, goes to
+  everyone else in the group with that port open, as a broadcast to
+  `ff:ff:ff:ff:ff:ff` does; so a newer disc uploads each packet once, where
+  PPSSPP sends a broadcast as a copy per peer. A released disc's broadcast
+  sends the hub a copy too, which is dropped (the others got theirs). The
+  hub is not a user in `/stats` or `/status`, can't be logged in as, and a
+  PTP connect to it fails at once.
+- **Ghost versions.** Released discs send 56-byte `GHS1` ghost packets, a
+  copy per peer; newer ones send `GHS2` state (24 bytes) and `GHI2` identity
+  (96 bytes: name and equipment) to the hub (`src/ghost.ts` has the
+  layouts). Each relay socket's version is what it last sent, and the server
+  translates for it: a v1 player is given `GHS1` built from a v2 state and
+  that sender's last name; a v2 player is given `GHS2` and, made from the
+  name, a `GHI2` with no equipment. A socket that has sent nothing yet gets
+  states as they were sent, and no identities: a released disc stops reading
+  at a packet of another size, so only a socket that has sent v2 gets a
+  `GHI2`. Identities go to each player when they change, the first time, and
+  otherwise at most every 2 s, with or without interest; a player that hasn't
+  had a sender's yet gets the last one with that sender's next state.
 - **Interest** (`INTEREST_NEAREST`, off by default). Each player gets every
   village ghost packet of their nearest N peers in the same place, and one
   every `INTEREST_FAR_MS` (500 ms) from the rest, or at once when they start,
-  stop or change place. It reads Whetstone's 56-byte ghost packet
-  (`src/ghost.ts`) and nothing else. It cuts what each player downloads, not
-  what they upload.
+  stop or change place. `INTEREST_MAX` (off by default) caps it for big
+  crowds: past the nearest that many in the same place, a player gets
+  nothing at all from them (nor their identity), until they come nearer or
+  change place or leave the village, which still goes through so the player
+  forgets them. Set alone, the nearest `INTEREST_MAX` get every packet. It
+  reads Whetstone's ghost packets, either version, and nothing else. It cuts
+  what each player downloads, not what they upload; the hub cuts uploads.
 - **Status.** `GET /status` is counts only, with no names or addresses:
   `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
   bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
+- **Linking** (with `LINK_SECRET`). Players link their hunters to Discord
+  accounts: the bot asks for six buttons and the player presses them in game
+  (`src/link.ts`; the game's side is [Linking to
+  Discord](../../packages/whetstone/docs/multiplayer.md#linking-to-discord)).
+  The game's packets go to the beacon's MAC, which joining the village's
+  group announces as a peer, and are answered from it, never relayed. Links
+  are kept in SQLite (`src/store.ts`, `LINK_DB`, by default
+  `$STATE_DIRECTORY/links.db`): a random ID and key, the Discord account and
+  name, the save name, and the day last seen; no MACs or addresses. A
+  linked game proves it holds its key each time it goes online. When two
+  logins on one MAC prove different hunters, both hear that their PPSSPPs
+  share a MAC.
+- **Linking API**, for the bot, on the status port: `POST /link`
+  (`{discordId, discordName, token}` → `{buttons, expiresAt}`), `POST
+/unlink` and `POST /hunters`, each signed with `LINK_SECRET`
+  (`X-Link-Signature: t=<seconds>,v1=<HMAC-SHA256 of "t\nMETHOD\npath\nbody">`,
+  60 s of skew; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
+  the bot's reply in Discord through the interaction's token.
+- **Welcome.** A Whetstone disc that logs in hears one chat line from Server,
+  at most once a day per player: where to find others on Discord
+  (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
+- **Dashboard.** `GET /` on the stats port is a live page: hunters online and
+  where, traffic, CPU and memory, charted over the last 10 minutes, 24 hours or
+  30 days, with every group and every player (name, MAC, place, traffic). It
+  warns when groups hold more places than there are players, the mark of two
+  PPSSPPs sharing a MAC. `src/monitor.ts` samples the server each second and
+  folds the samples into minutes and hours; `src/history.ts` appends each
+  minute to `history.jsonl` and reads the last 30 days back on start, so the
+  history outlives restarts and deploys (about 9 MB a month). On the server the
+  file is in `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
+  `HISTORY_FILE` names it, and without it nothing is saved. `src/dashboard.ts`
+  is the page, fed by `GET /events` (server-sent events). It shows names and
+  MACs, so it stays on the local-only port.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
 (`test/hub.test.ts` drives it with bytes); `src/server.ts` is the TCP
@@ -99,8 +158,8 @@ pnpm --filter adhoc-server start
 ```
 
 listens on 27312 and 27313, IPv4 and IPv6 (`HOST`, `CTL_PORT`, `PO_PORT` change
-that). Point PPSSPP at `127.0.0.1` with relay mode on. To load it without
-PPSSPP:
+that), with the dashboard at `http://localhost:8888/`. Point PPSSPP at
+`127.0.0.1` with relay mode on. To load it without PPSSPP:
 
 ```bash
 pnpm --filter adhoc-server load --clients 64 --seconds 20
@@ -158,7 +217,8 @@ a user that owns nothing.
    Then delete the private key from your machine.
 4. Open TCP 27312, 27313 and 27314 in the Hetzner Cloud firewall, if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
-   `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats.
+   `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
+   dashboard at `http://localhost:8888/`.
 5. Run the workflow once (Actions › Deploy the ad hoc server › Run workflow).
 6. Give it a name: `adhoc.vallode.com` has an `A` record to the server's IPv4
    and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On
@@ -166,6 +226,11 @@ a user that owns nothing.
    carries HTTP, not these ports.
 7. Check from another machine: `nc -vz adhoc.vallode.com 27312` (and with
    `-6`), then two PPSSPPs on different networks joining the village.
+
+Linking needs `LINK_SECRET` (any long random string, the bot's
+`ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`,
+and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
+run setup.sh again for that. Back `links.db` up off the machine.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl restart adhoc-server`. `journalctl -u adhoc-server`

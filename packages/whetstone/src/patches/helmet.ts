@@ -56,7 +56,18 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { RELOAD_LIMITS, RELOAD_WORDS } from "./face-gender.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, jumpTarget, luiLwAddress, maskImmediates, op, rs, rt } from "./mips.js";
+import {
+  codeSegment,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  op,
+  rs,
+  rt,
+  segmentWordsOr0,
+  codeWordsOr0,
+  JR_RA,
+} from "./mips.js";
 
 /**
  * The part loader's call: `lui $v0; lw $a0, players($v0); move $a1, $s4; jal
@@ -90,7 +101,6 @@ const TOWN_CALLS = 5;
 const SAVED_MODEL_WORDS = [0x2ca10006, 0x248304a0, null, 0x2402ffff] as const;
 /** `beq $at, $zero, …`, any offset. */
 const BEQZ_AT = 0x1020;
-const JR_RA = 0x03e00008;
 /**
  * model()'s calls that can ask for the head, by their delay slot: `move $a2,
  * $sN`, the part in a register, or `li $a2, 2`. The EBOOT has five (the part
@@ -125,10 +135,7 @@ export function prepareHelmet(
 ): Helmet | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
-  const ebootAt = (vaddr: number) =>
-    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
-      : 0;
+  const ebootAt = segmentWordsOr0(vanillaEboot, segment);
   const calls: number[] = [];
   for (let pc = segment.vaddr; pc + LOADER_CALL.length * 4 <= segment.vaddr + segment.size; pc += 4)
     if (LOADER_CALL.every((w, k) => maskImmediates(ebootAt(pc + k * 4)) === w)) calls.push(pc);
@@ -193,8 +200,7 @@ export function prepareHelmet(
   // reload(queue) in lobby_task, and the queue its callers pass: `lui; jal reload; lw $a0, queue`.
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base);
   const reloads: number[] = [];
   for (let pc = base; pc + RELOAD_WORDS.length * 4 <= base + code.length; pc += 4) {
     if (!RELOAD_WORDS.every((w, k) => at(pc + k * 4) === w)) continue;

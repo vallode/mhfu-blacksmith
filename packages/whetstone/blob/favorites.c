@@ -36,7 +36,7 @@
  * Sell refuses a favorite: the confirm button doesn't reach the game on one.
  *
  * SELECT in Change Equipment and Sell opens a list (the game's list window):
- * Sort, which asks as SELECT did, then All, Weapons, Armor and Favorites,
+ * Sort, which asks as SELECT did, then Weapons, Armor and Favorites,
  * which show only those pieces, in box order. The game's cursor stays a box
  * slot, the one under the blob's own cursor in the filtered list, which the
  * d-pad (and L and R, a page) moves in place of the game's. The grid draws a
@@ -47,6 +47,7 @@
  * which says the filter's while it draws.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/favorites.ts). */
 extern const u8 rf_grid[];             /* grid(menu, cursor, flags, layout) */
@@ -55,27 +56,18 @@ extern u8 *const rf_grid_hud[];        /* the global holding the HUD it draws wi
 extern const u8 rf_favorites_site[];   /* the first of this feature's own calls (SITE_*) */
 extern const u8 rf_favorites_sound[];  /* sound(object, 0, id, 0, 0, 0, 0, 0, 0) */
 extern u8 *const rf_favorites_sound_object[];
-extern const u8 rf_fill[];             /* fill(hud, x, y, w, h, r, g, b, alpha) */
 extern const u8 rf_favorites_bar[];   /* bar(hud, x, y, w, h, colour, style): the house's control help's */
-extern const u8 rf_window[];           /* window(hud, rect, text, alpha) */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[];            /* print(printer, x, y, format, ...) */
-extern const u8 rf_box[];              /* box(hud, list, title, cursor, alpha, names) */
 extern const u8 rf_favorites_change_run[]; /* run(menu, buttons): Change Equipment's frame */
 extern const u8 rf_favorites_sell_run[];   /* and Sell's */
 extern const u8 rf_favorites_pages[];      /* pages(save): the box's, which the grid numbers */
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
-__attribute__((weak)) extern const u8 rf_menu_back[];
 
 /* The feature's own calls, in order; the smithy's two follow, and may be another feature's. */
 enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PREVIEW, SITES };
 
-#define BOX 0x548
 #define SLOTS 1000
 #define SLOT_BYTES 12
 #define TAG 2 /* a bit of a favorite's used byte, while `sorted` runs */
 
-#define EQUIPPED 0x44c0 /* six slots, 0xFFFF for none */
 #define EQUIPPED_PIECES 6
 #define NONE 0xffff
 
@@ -104,16 +96,14 @@ enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PRE
 
 #define SOUND_MARKED 0x13
 #define SOUND_CHOSEN 0x13
-#define SOUND_BACK 0x14
-#define SOUND_REFUSED 0x15
 #define SOUND_MOVED 0x17
 
 #define BUTTON_SELECT 0x0001
 #define DIRECTIONS (RF_BUTTON_UP | RF_BUTTON_RIGHT | RF_BUTTON_DOWN | RF_BUTTON_LEFT)
 
-/* The filters, and the list SELECT opens: Sort first. */
+/* The filters, and the list SELECT opens: Sort first (ALL's row, which clears the filter). */
 enum { ALL, WEAPONS, ARMOR, STARRED, FILTERS };
-#define CHOICES (FILTERS + 1)
+#define CHOICES FILTERS
 #define AWAY 4             /* pad reads without the screen's draw: it was left */
 #define REFUSED_SHOWN 60   /* pad reads the refusal stays */
 
@@ -152,7 +142,7 @@ static void set_favorite(u32 slot, int on) {
   *byte = on ? *byte | bit : *byte & (u8)~bit;
 }
 
-static u8 *box_slot(u32 slot) { return save + BOX + slot * SLOT_BYTES; }
+static u8 *box_slot(u32 slot) { return save + SAVE_EQUIPMENT + slot * SLOT_BYTES; }
 
 static void sound(u32 id) {
   if (!*rf_favorites_sound_object) return;
@@ -257,11 +247,6 @@ static void toggle(u32 slot) {
   set_favorite(slot, !is_favorite(slot));
   sound(SOUND_MARKED);
 }
-
-static u32 confirm_button(void) {
-  return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
-}
-static u32 back_button(void) { return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE; }
 
 static int shown_by(u32 f, u32 slot) {
   const u8 *piece = box_slot(slot);
@@ -402,10 +387,10 @@ typedef struct {
 #define LIST_COLUMNS 12
 #define LIST_FLAGS 0x8000c040
 
-static const char *const plain_rows[CHOICES] = {"Sort", "All", "Weapons", "Armor", "Favorites"};
+static const char *const plain_rows[CHOICES] = {"Sort", "Weapons", "Armor", "Favorites"};
 /* The filter shown now, in the colour of a setting's value. */
-static const char *const current_rows[CHOICES] = {"Sort", "~C05All~C00", "~C05Weapons~C00",
-                                                  "~C05Armor~C00", "~C05Favorites~C00"};
+static const char *const current_rows[CHOICES] = {"Sort", "~C05Weapons~C00", "~C05Armor~C00",
+                                                  "~C05Favorites~C00"};
 static const char *rows[CHOICES];
 static const char list_title[] = "Show~C00";
 
@@ -413,7 +398,7 @@ static void draw_choices(u32 layout) {
   u8 *hud = *rf_grid_hud;
   if (!hud) return;
   const s16 *g = (const s16 *)(rf_grid_layouts + layout * LAYOUT_BYTES);
-  for (u32 k = 0; k < CHOICES; k++) rows[k] = k == filter + 1u ? current_rows[k] : plain_rows[k];
+  for (u32 k = 0; k < CHOICES; k++) rows[k] = k == filter && filter != ALL ? current_rows[k] : plain_rows[k];
   rf_list l;
   const u16 line = GLYPH + 2;
   l.x = (u16)(g[0] + g[4] * 2), l.y = (u16)(g[1] + g[5]);
@@ -433,7 +418,7 @@ static void draw_choices(u32 layout) {
 
 /* A frame of the open list: what the game gets of the buttons. */
 static u32 choose(u8 *menu, u32 b) {
-  if (b & back_button()) {
+  if (b & rf_back_button()) {
     choosing = 0;
     sound(SOUND_BACK);
     return 0;
@@ -443,14 +428,14 @@ static u32 choose(u8 *menu, u32 b) {
     sound(SOUND_MOVED);
     return 0;
   }
-  if (!(b & confirm_button())) return 0;
+  if (!(b & rf_confirm_button())) return 0;
   if (!choice) {
     /* Sort: the game asks, as for SELECT, of the whole box. */
     choosing = 0;
     filter = ALL;
     return BUTTON_SELECT;
   }
-  const u32 f = choice - 1u;
+  const u32 f = choice;
   const u32 n = list(f);
   if (!n) {
     sound(SOUND_REFUSED);
@@ -510,15 +495,15 @@ static void run(struct rf_menu *call, u32 site) {
       b = choose(menu, b);
     } else if (b & BUTTON_SELECT) {
       choosing = 1;
-      choice = (u8)(filter + 1);
+      choice = filter;
       sound(SOUND_CHOSEN);
       b &= ~(u32)BUTTON_SELECT;
     }
     if (filter != ALL) b = steer(menu, b);
     const u32 slot = *(const u16 *)(menu + CURSOR);
-    if (site == SITE_SELL && b & confirm_button() && slot < SLOTS && is_favorite(slot) &&
+    if (site == SITE_SELL && b & rf_confirm_button() && slot < SLOTS && is_favorite(slot) &&
         *box_slot(slot)) {
-      b &= ~confirm_button();
+      b &= ~rf_confirm_button();
       sound(SOUND_REFUSED);
       refused = REFUSED_SHOWN;
     }
@@ -547,7 +532,7 @@ static s32 filtered_grid(const u32 *a, u32 n) {
       cells[k] = -1;
     }
   }
-  u16 *equipped = (u16 *)(save + EQUIPPED);
+  u16 *equipped = (u16 *)(save + SAVE_EQUIPPED);
   u16 kept_equipped[EQUIPPED_PIECES];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) {
     kept_equipped[j] = equipped[j];

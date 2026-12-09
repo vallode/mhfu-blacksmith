@@ -1,0 +1,140 @@
+/*
+ * What many of the blob's features share: the game routines and globals they
+ * call (found per disc by src/patches/, each by the patch that links the
+ * feature, hud-text.ts for the HUD's text), and small helpers. The helpers are
+ * static inline and cost nothing in a file that doesn't call them.
+ *
+ * A file that needs one of these externs weak redeclares it so:
+ * `__attribute__((weak)) extern const u8 rf_window[];`.
+ */
+#ifndef RF_UTIL_H
+#define RF_UTIL_H
+
+#include "rf.h"
+
+/* The HUD's text and windows (src/patches/hud-text.ts). */
+extern u8 *const rf_printer[]; /* the global holding the text printer */
+extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
+extern const u8 rf_window[];   /* window(hud, rect, text, alpha): a framed box */
+extern const u8 rf_box[];      /* box(hud, list, title, cursor, alpha, names): a list window */
+extern const u8 rf_fill[];     /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
+/* item_icon(hud, item, x, y, w, h, marks, alpha): the item's icon in its colour, as the pouch's */
+extern const u8 rf_item_icon[];
+/* equipment_icon(hud, type, id, x, y, w, h, alpha, [sp] dim): a piece's icon in its rarity's colour */
+extern const u8 rf_equipment_icon[];
+extern u8 *const rf_town_hud[]; /* the global holding the HUD the town's message box draws with */
+
+/* The menus' sounds: sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0). */
+extern const u8 rf_sound[];
+extern u8 *const rf_sound_object[];
+
+/* The pad, and the buttons that choose and go back on this disc. */
+extern u8 *const rf_pad[];           /* the global holding the game's pad object */
+extern const u8 rf_reward_confirm[]; /* the reward screen's: × EU, ○ JP */
+/* The START menu's (src/patches/menu.ts; weak: EU's × and ○). */
+__attribute__((weak)) extern const u8 rf_menu_confirm[];
+__attribute__((weak)) extern const u8 rf_menu_back[];
+
+/* The Item Box. */
+extern const u8 rf_add_to_box[]; /* add_to_box(save, item, amount, slot): what doesn't fit */
+extern const u8 rf_can_store[];  /* can_store(object, item): 0 for an item the box can't take */
+extern u8 *const rf_can_store_object[];
+
+/* Quests. */
+extern const u8 rf_game_task[];   /* game_task.ovl's load address */
+extern u8 *const rf_monsters[];   /* the global holding the monster manager */
+extern u8 *const rf_camera[];     /* the global holding the renderer: its view and projection */
+
+/* The game's carve test (src/patches/carve.ts), weak: 0 where it wasn't found. */
+__attribute__((weak)) extern const u8 rf_carve_kind[]; /* carve_kind(spots, hunter): 0xFFFF for none */
+__attribute__((weak)) extern u8 *const rf_carve_spots[]; /* the global holding the carve spots */
+
+/* Whether the game's ○ would carve: a carve spot in reach, with the hunter free to carve. 0 where
+ * the test wasn't found. */
+static inline int rf_carve_in_reach(const u8 *hunter) {
+  if (!(u32)rf_carve_kind || !(u32)rf_carve_spots) return 0;
+  if (*(const u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER) return 0;
+  const u32 kind = rf_call8(rf_carve_kind, (u32)*rf_carve_spots, (u32)hunter, 0, 0, 0, 0, 0, 0);
+  return (kind & 0xffff) != 0xffff;
+}
+
+/* Whether game_task.ovl is loaded: in a quest, its name is at its load address + 0x20. */
+static inline int rf_game_task_loaded(void) {
+  const u32 *name = (const u32 *)(rf_game_task + 0x20);
+  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
+}
+
+/*
+ * A pointer into the PSP's user memory (0x08800000 to 0x0a000000), where the
+ * game's data is; _words also aligned for its words.
+ */
+static inline int rf_in_ram(const void *p) {
+  const u32 a = (u32)p;
+  return a >= 0x08800000 && a < 0x0a000000;
+}
+static inline int rf_in_ram_words(const void *p) {
+  const u32 a = (u32)p;
+  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
+}
+
+/*
+ * The quest's map: the stage manager's (the one the global `manager_global`
+ * holds), or 0 while it isn't up.
+ */
+static inline u32 rf_quest_map(u8 *const *manager_global) {
+  const u8 *manager = *manager_global;
+  return rf_in_ram_words(manager) ? *(const u32 *)(manager + STAGE_MAP) : 0;
+}
+
+/*
+ * A map's stages, from game_sub's stage-list table ({u32 count, u16 *stages}
+ * per map, `lists` at the first map's pointer, as the map draw reads it): how
+ * many there are, and in *camp the first, the Base Camp. 0 for a map the
+ * table has no list for: the game's map IDs are 1 to 31, a list has 1 to 32
+ * stages.
+ */
+#define RF_MAPS 64
+#define RF_MAP_STAGES 32
+static inline u32 rf_map_stages(u32 map, const u8 *lists, u16 *camp) {
+  if (!map || map >= RF_MAPS) return 0;
+  const u8 *list = lists + map * 8;
+  const u32 n = *(const u32 *)(list - 4);
+  const u16 *stages = *(const u16 *const *)list;
+  if (!n || n > RF_MAP_STAGES || !rf_in_ram(stages) || ((u32)stages & 1)) return 0;
+  *camp = stages[0];
+  return n;
+}
+
+/* Plays the game's menu sound `id`. */
+static inline void rf_play_sound(u32 id) {
+  rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
+}
+
+/* The START menu's confirm and back buttons, × and ○ where the disc has none. */
+static inline u32 rf_confirm_button(void) {
+  return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
+}
+static inline u32 rf_back_button(void) {
+  return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
+}
+
+/* Text: a string's length; and writing `s`, or `n` in decimal, at `p`, unterminated, to after it. */
+static inline u32 rf_length(const char *s) {
+  u32 n = 0;
+  while (s[n]) n++;
+  return n;
+}
+static inline char *rf_copy(char *p, const char *s) {
+  while (*s) *p++ = *s++;
+  return p;
+}
+static inline char *rf_number(char *p, u32 n) {
+  char digits[10];
+  u32 k = 0;
+  do digits[k++] = '0' + n % 10;
+  while (n /= 10);
+  while (k) *p++ = digits[--k];
+  return p;
+}
+
+#endif

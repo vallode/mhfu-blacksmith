@@ -14,8 +14,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { decodeObjects } from "whetstone/src/blob/link.js";
 import { BLOB_ROOM } from "whetstone/src/patches/code-loader.js";
 
-/** For the tables built per disc and the hook code: 156 KB at most when measured. */
-const PER_DISC = 256 * 1024;
+/** For the tables built per disc and the hook code, as Whetstone's own `test/blob-room.test.ts`. */
+const PER_DISC = 448 * 1024;
 
 /**
  * Objects only a test build links (Whetstone's testing `ModsOptions`), never

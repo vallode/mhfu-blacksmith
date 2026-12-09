@@ -12,6 +12,8 @@
  *   copy only they see);
  * - /playtest and /color by giving or taking a role, in a deferred reply
  *   (roles.ts), /color a few times an hour for each user (COLOR_LIMITER);
+ * - /link, the status message's Link my hunter button and /unlink, through
+ *   the ad hoc server's signed API (link.ts);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -45,6 +47,7 @@ import {
   parseMonsterComponent,
   type LookupKind,
 } from "./lookup.js";
+import { linkInteraction, type LinkEnv } from "./link.js";
 import { messageLookup } from "./message-lookup.js";
 import { roleCommand } from "./roles.js";
 import {
@@ -58,7 +61,7 @@ import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from ".
 import { settingsReply } from "./settings.js";
 import type { BotIndex } from "./types.js";
 
-export interface Env {
+export interface Env extends LinkEnv {
   /** The application's public key (Developer Portal > General Information), hex. */
   DISCORD_PUBLIC_KEY: string;
   /** The bot's token, a secret: /playtest and /color need it, nothing else does. */
@@ -249,6 +252,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     );
     if (bugSubmitted) return bugSubmitted;
 
+    const linked = await linkInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (linked) return linked;
+
     if (interaction.type === InteractionType.MessageComponent) {
       const asked = parseMonsterComponent(
         interaction.data?.custom_id ?? "",
@@ -298,7 +309,7 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
       // The server may take longer than Discord waits.
       ctx.waitUntil(
-        statusReply(url, options.fetcher).then((reply) =>
+        statusReply(url, options.fetcher, Boolean(env.ADHOC_API_SECRET)).then((reply) =>
           editOriginal(interaction, reply, options.fetcher),
         ),
       );
@@ -329,7 +340,10 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       const { STATUS_CHANNEL_ID: channel, DISCORD_BOT_TOKEN: token, STATUS_MESSAGE: store } = env;
       if (!channel || !token || !store) return;
       const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
-      await postStatus({ url, channel, token, store }, options.fetcher);
+      await postStatus(
+        { url, channel, token, store, linkButton: Boolean(env.ADHOC_API_SECRET) },
+        options.fetcher,
+      );
     },
 
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

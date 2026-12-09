@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import {
   findVillageRoll,
   prepareStayInBed,
@@ -11,17 +9,13 @@ import {
   stayInBedObjects,
 } from "../src/patches/stay-in-bed.js";
 import { jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUNTER, SAVE, bootBlob } from "./game.js";
 
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const ACTION_AT = LOBBY + 0x100;
 const CALL_AT = ACTION_AT + 0x34;
 const POLL = 0x09ab13c0;
 const GET_UP = 0x09aaf7a0;
-const HUNTER = 0x090b3440;
-const SAVE = 0x09999c60;
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const PAD_READ = 0x08868f50;
 const CTRL = 0x09a4c000;
 const STEP = HUNTER + 0x1d5;
@@ -72,7 +66,7 @@ const SAVE_GLOBAL = 0x089cc438;
 
 /** A game_task with the quest's end: three overlay calls, then the village's roll. */
 function gameTask(): Buffer {
-  const base = 0x09a5f200;
+  const base = GAME_TASK;
   const buf = Buffer.alloc(0x200);
   buf.write("MWo3", 0, "latin1");
   buf.writeUInt32LE(base, 0x08);
@@ -110,28 +104,25 @@ test("bed cycle: the finder takes the quest end's village roll and the save's gl
 function bed(modes: { stay: boolean; cycle: boolean } = { stay: true, cycle: false }) {
   const found = prepare(lobbyTask());
   assert.ok(typeof found !== "string");
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...stayInBedObjects()], BLOB, {
-    ...found.externs,
-    rf_bed_roll: ROLL,
-    rf_bed_save: SAVE_GLOBAL,
-    rf_bed_farm: FARM,
-    rf_bed_farm_object: FARM_GLOBAL,
-    rf_bed_stay: modes.stay ? 2 : 1,
-    rf_bed_cycle: modes.cycle ? 2 : 1,
+  const g = bootBlob({
+    objects: stayInBedObjects(),
+    externs: {
+      ...found.externs,
+      rf_bed_roll: ROLL,
+      rf_bed_save: SAVE_GLOBAL,
+      rf_bed_farm: FARM,
+      rf_bed_farm_object: FARM_GLOBAL,
+      rf_bed_stay: modes.stay ? 2 : 1,
+      rf_bed_cycle: modes.cycle ? 2 : 1,
+    },
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: found.calls.map(({ call, target }) => ({ call, target })),
+    },
+    stubs: [PAD_READ],
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    found.calls.map(({ call, target }) => ({ call, target })),
-  );
-  cpu.load(HOOKS, hooks.code);
-  cpu.native.set(PAD_READ, () => 0);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   cpu.setU32(SAVE_GLOBAL, SAVE);
   cpu.setU32(FARM_GLOBAL, FARM_OBJECT);
   const game = { polls: 0, answer: 0, rolls: [] as number[], farms: [] as number[] };
@@ -148,7 +139,7 @@ function bed(modes: { stay: boolean; cycle: boolean } = { stay: true, cycle: fal
     game.polls++;
     return game.answer;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   cpu.setU8(STEP, 1);
   return {
     cpu,

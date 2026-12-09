@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { discLimits, STACK_ITEMS } from "../src/patches/perks-tools-pouch.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, bootBlob, elfWith } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const SAVE = 0x09999c60;
 const CTRL = 0x09fff000;
 const TABLE = 0x09c00000;
 const MONSTER = 0x09d00000;
@@ -29,7 +26,7 @@ const EXTERNS = {
   rf_chat_talk: 0x09a95b70,
   rf_town_hud: 0x089cbbec,
   rf_show_message: 0x0883095c,
-  rf_pad: 0,
+  rf_pad: 0x08a62c64,
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
   rf_window: 0x0882fc50,
@@ -40,9 +37,9 @@ const EXTERNS = {
   rf_reward_confirm: 0x4000,
   rf_perks_board: 1,
 };
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The uncharted perks' owned bits, past UNCHARTED_FIRST (blob/rf.h, uncharted_perks). */
-const UNCHARTED_OWNED = SAVE + 0x666e0 + 3030;
+const UNCHARTED_OWNED = saved("uncharted_perks");
 const UNCHARTED = ["Message in a Bottle", "Smuggler's Cache"];
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -99,15 +96,12 @@ function game(
   externs: Record<string, number> = {},
   data: Record<string, Buffer> = { rf_perks_tools_pouch_limits: DISC_LIMITS },
 ) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
-    BLOB,
-    { ...EXTERNS, ...externs },
-    Infinity,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, ...externs },
     data,
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  });
+  const { cpu, blob } = g;
   for (const [item, limit] of Object.entries(LIMITS))
     cpu.setU8(TABLE + Number(item) * 24 + 3, limit);
   cpu.setU32(CTRL + 4, 0);
@@ -117,7 +111,7 @@ function game(
     rngCalls++;
     return rngValue;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const own = (name: string, on = true) => {
     const sea = UNCHARTED.indexOf(name);
     if (sea >= 0) {
@@ -166,7 +160,7 @@ function game(
   /** A save load: the code loader reads the blob in again and calls rf_init; RAM keeps the rest. */
   const reload = () => {
     cpu.write(BLOB, blob.image);
-    cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+    g.init();
   };
   return { cpu, own, frame, paint, roll, setRng: (v: number) => (rngValue = v), limit, reload };
 }
@@ -246,22 +240,6 @@ test("a save without the perk, loaded after one with it, gets the disc's limits"
   for (const [item, was] of Object.entries(LIMITS)) assert.equal(g.limit(Number(item)), was);
 });
 
-test("the uncharted perks' stacks: Demondrugs and Armorskins 2 higher, Max Potions and Lifepowders 1", () => {
-  const g = game();
-  g.own("Message in a Bottle");
-  g.frame();
-  for (const item of [15, 16, 18, 19]) assert.equal(g.limit(item), 7, "drugs and skins");
-  assert.equal(g.limit(31), 2, "Max Potions: the cache isn't owned");
-  g.own("Smuggler's Cache");
-  g.frame();
-  assert.equal(g.limit(31), 3, "Max Potions");
-  assert.equal(g.limit(37), 4, "Lifepowders");
-  g.own("Message in a Bottle", false);
-  g.own("Smuggler's Cache", false);
-  g.frame();
-  for (const [item, was] of Object.entries(LIMITS)) assert.equal(g.limit(Number(item)), was);
-});
-
 test("the disc's limits are what's put back, not the RAM's", () => {
   // randomfu's carry limits: the disc says 7 Potions, so Field Pouch makes 12.
   const limits = Buffer.from(DISC_LIMITS);
@@ -309,17 +287,7 @@ test("no limits from the build, no item table, or the track not found: the table
 });
 
 /** A made-up ELF: one loadable segment at `vaddr`, `size` bytes from file offset 0x100. */
-function elf(vaddr: number, size: number, offset = 0x100) {
-  const buf = Buffer.alloc(offset + size);
-  buf.writeUInt32LE(0x464c457f, 0);
-  buf.writeUInt32LE(0x34, 0x1c);
-  buf.writeUInt16LE(1, 0x2c);
-  buf.writeUInt32LE(1, 0x34);
-  buf.writeUInt32LE(offset, 0x38);
-  buf.writeUInt32LE(vaddr, 0x3c);
-  buf.writeUInt32LE(size, 0x44);
-  return buf;
-}
+const elf = (vaddr: number, size: number, offset = 0x100) => elfWith([], { vaddr, offset, size });
 
 test("discLimits reads each stack item's carry limit from the disc's EBOOT", () => {
   const vaddr = 0x08804000;
@@ -340,6 +308,22 @@ test("discLimits reads each stack item's carry limit from the disc's EBOOT", () 
   assert.match(String(discLimits(disc, segment, vaddr + size - 0x100)), /item table/, "past it");
   const short = elf(vaddr, 0x7000);
   assert.match(String(discLimits(short, segment, table)), /item table/, "a shorter disc EBOOT");
+});
+
+test("the uncharted perks' stacks: Demondrugs and Armorskins 2 higher, Max Potions and Lifepowders 1", () => {
+  const g = game();
+  g.own("Message in a Bottle");
+  g.frame();
+  for (const item of [15, 16, 18, 19]) assert.equal(g.limit(item), 7, "drugs and skins");
+  assert.equal(g.limit(31), 2, "Max Potions: the cache isn't owned");
+  g.own("Smuggler's Cache");
+  g.frame();
+  assert.equal(g.limit(31), 3, "Max Potions");
+  assert.equal(g.limit(37), 4, "Lifepowders");
+  g.own("Message in a Bottle", false);
+  g.own("Smuggler's Cache", false);
+  g.frame();
+  for (const [item, was] of Object.entries(LIMITS)) assert.equal(g.limit(Number(item)), was);
 });
 
 test("nothing owned: the game's carry limits are left alone", () => {
@@ -406,7 +390,7 @@ test("paint perks unowned, or no paint on the monster: the game's countdown", ()
 });
 
 /** `struct rf_save_data`'s starter_perks (`blob/rf.h`); Careful Hand is bit 2 (`blob/perks.c`). */
-const STARTER_PERKS = SAVE + 0x666e0 + 0x8d6;
+const STARTER_PERKS = saved("starter_perks");
 const CAREFUL_HAND = 2;
 
 /** Of the next 8 frames, how many the hook answers a tool's break roll with a success. */

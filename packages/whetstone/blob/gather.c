@@ -9,6 +9,9 @@
  *   carried (Mega, Iron, Old, Fish), makes the mode 2 call, and puts the
  *   selection back. With none carried the call is still made, so that a Guild
  *   perks kit can answer its pouch_slot calls with its tool.
+ * - A carve in reach comes first, as in the game: its ○ call of use-at-spot
+ *   carves after any gathering point, but the mode 2 call never does. So with
+ *   a carve in reach, ○ is left to the game, and holding it gathers no more.
  * - ○ at a fishing spot: casting is the item in hand's use of a bait. The same
  *   calls select the best bait carried (never a Frog, which fishes up
  *   Plesioth) and make the game's item use call for it.
@@ -35,6 +38,7 @@
  *   as the item arrives.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/gather.ts). */
 extern const u8 rf_gather_site[];    /* hook 8's site of the first gather button call */
@@ -49,19 +53,13 @@ extern u8 *const rf_gather_quest[];  /* the global holding the quest object */
 extern const u8 rf_gather_zone[];    /* zone(hunter, float *at, u16 *id, u8 *): the kind of the zone stood in */
 extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in hand */
 
-#define HUD_HUNTER 0x530
-#define HUNTER_AREA 0x29a
-#define HUNTER_ACTION 0x299 /* the hunter's action id (a byte) */
 #define ACTION_HAND 71
 #define ACTION_MINE 81
 #define ACTION_NET 82
 /* The gather's step bytes, timer and motion (see above). */
-#define HUNTER_STEP 0x1d5
 #define HUNTER_GIVEN 0x1d6
 #define HUNTER_SHOWN 0x1d7
 #define HUNTER_FRAMES 0x3f4
-#define HUNTER_TIMER 0x414
-#define HUNTER_MOTION 0x324 /* u16 lower body, then upper */
 #define HUNTER_START 0x32c  /* u16 start frame, lower and (+2) upper */
 #define HUNTER_BLEND 0x334  /* s16, lower and (+2) upper */
 #define HUNTER_LOADED 0x614 /* bit 0 also bars the item in hand's use */
@@ -69,7 +67,6 @@ extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in
 #define ITEM_BARRED 1
 #define HUNTER_NO_ITEM 0x641 /* a byte that bars the item in hand's use */
 #define HUNTER_SLOT 0x648    /* u16 pouch slot in hand */
-#define HUNTER_TOOL 0x694    /* u16 item ID */
 #define HUNTER_RATE 0x94
 #define RATE_USUAL 0x400ccccd /* 2.2f; positive floats order as integers */
 #define MOTION_HAND 0x195
@@ -98,9 +95,8 @@ extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in
 #define NO_POINT 0xffff
 #define ZONE_FISHING 0x17
 #define USE_MODE 0
-#define POUCH_SLOTS 25
+#define SCAN_SLOTS 25
 #define NODE_STRIDE 24
-#define NODE_COUNT 0x12
 #define NODE_END 0xbf800000 /* x == -1.0 */
 #define MAX_NODES 96
 
@@ -121,7 +117,7 @@ static u16 *pouch_at(u32 slot) {
 /* The pouch slot of the best tool carried, or -1. */
 static int best(const u16 *tools, u32 n) {
   for (u32 t = 0; t < n; t++) {
-    for (u32 k = 0; k < POUCH_SLOTS; k++) {
+    for (u32 k = 0; k < SCAN_SLOTS; k++) {
       const u16 *slot = pouch_at(k);
       if (slot && slot[0] == tools[t] && slot[1]) return (int)k;
     }
@@ -131,7 +127,7 @@ static int best(const u16 *tools, u32 n) {
 
 static int carried(u32 item) {
   int n = 0;
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
+  for (u32 k = 0; k < SCAN_SLOTS; k++) {
     const u16 *slot = pouch_at(k);
     if (slot && slot[0] == item) n += slot[1];
   }
@@ -159,7 +155,7 @@ static void call(u8 *arg) {
   if (m->handled || m->site - (u32)rf_gather_site >= (u32)rf_gather_calls) return;
   u8 *hunter = (u8 *)m->args[0];
   if (!hunter || hunter[HUNTER_NO_ITEM] || (*(u32 *)(hunter + HUNTER_LOADED) & ITEM_BARRED)) return;
-  if (blocked(hunter)) return;
+  if (blocked(hunter) || rf_carve_in_reach(hunter)) return;
   u32 found[8] __attribute__((aligned(16)));
   s16 *kind = (s16 *)&found[4];
   *kind = 0;
@@ -211,14 +207,14 @@ static void frame(u8 *hud) {
   held_hunter = hunter;
   live = LIVE;
   if (!hunter || !quest) return;
-  u8 *node = (u8 *)rf_call8(rf_gather_nodes, (u32)quest, *(u16 *)(hunter + HUNTER_AREA), 0, 0, 0,
+  u8 *node = (u8 *)rf_call8(rf_gather_nodes, (u32)quest, *(u16 *)(hunter + UNIT_AREA), 0, 0, 0,
                             0, 0, 0);
   if (!node) return;
   const int same = node == node_list;
   node_list = node;
   for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_STRIDE) {
     const u16 now = *(u16 *)(node + NODE_COUNT);
-    if (same && now < node_counts[k] && motion_of(hunter[HUNTER_ACTION])) held_node = node;
+    if (same && now < node_counts[k] && motion_of(hunter[UNIT_ACTION])) held_node = node;
     node_counts[k] = now;
   }
 }
@@ -226,8 +222,8 @@ static void frame(u8 *hud) {
 /* Back to the start of the gather; a hand gather from the crouch. */
 static void again(u8 *hunter, u32 motion, int fast) {
   const int hand = motion == MOTION_HAND;
-  *(u16 *)(hunter + HUNTER_MOTION) = (u16)motion;
-  *(u16 *)(hunter + HUNTER_MOTION + 2) = (u16)(motion + MOTION_UPPER);
+  *(u16 *)(hunter + UNIT_MOTION) = (u16)motion;
+  *(u16 *)(hunter + UNIT_MOTION + 2) = (u16)(motion + MOTION_UPPER);
   *(u16 *)(hunter + HUNTER_START) = hand ? HAND_START : 0;
   *(u16 *)(hunter + HUNTER_START + 2) = hand ? HAND_START : 0;
   *(u16 *)(hunter + HUNTER_BLEND) = (u16)BLEND;
@@ -254,7 +250,7 @@ static void pad(u8 *ctrl) {
     return;
   }
   live--;
-  const u32 motion = motion_of(hunter[HUNTER_ACTION]);
+  const u32 motion = motion_of(hunter[UNIT_ACTION]);
   if (!motion) {
     held_node = 0;
     wait = 0;
@@ -264,7 +260,7 @@ static void pad(u8 *ctrl) {
   u16 *tool = (u16 *)(hunter + HUNTER_TOOL);
   if (!hand && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) tools_before = carried(*tool);
   if (hunter[HUNTER_STEP] != 1 || hunter[HUNTER_GIVEN] != 1 ||
-      *(u32 *)(hunter + HUNTER_TIMER) != 0 || *(u16 *)(hunter + HUNTER_MOTION) != motion) {
+      *(u32 *)(hunter + HUNTER_TIMER) != 0 || *(u16 *)(hunter + UNIT_MOTION) != motion) {
     wait = 0;
     return;
   }
@@ -274,6 +270,8 @@ static void pad(u8 *ctrl) {
     return;
   }
   if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) return;
+  /* A carve that came into reach takes ○ from here, as a press would. */
+  if (rf_carve_in_reach(hunter)) return;
   /* A tool is used with □ or ○. */
   const u32 held = hand ? RF_BUTTON_CIRCLE : RF_BUTTON_CIRCLE | RF_BUTTON_SQUARE;
   if (!(*(u32 *)(ctrl + 4) & held)) return;

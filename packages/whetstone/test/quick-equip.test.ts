@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import type { LoadedOverlay } from "../src/game/load.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
 import {
   CONFIRM_OPEN,
@@ -18,11 +14,10 @@ import {
   prepareQuickEquip,
   quickEquipObjects,
 } from "../src/patches/quick-equip.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, GAME_TASK as LOBBY, bootBlob, overlayOf } from "./game.js";
 
 // ---------------------------------------------------------------- the finder
 
-const LOBBY = 0x09a5f200;
 const CASES = LOBBY + 0x100;
 const STEP = LOBBY + 0x400;
 const HANDLERS = STEP + 0x100;
@@ -31,7 +26,7 @@ const ROWS = LOBBY + 0x900;
 const ROW_TABLE = LOBBY + 0xa00;
 const GRID = LOBBY + 0x1000;
 const OPEN = GRID + 0x100;
-const CONFIRM = 0x4000;
+const CONFIRM = BUTTON.cross;
 const FADE = FADE_STEPS.reduce((bits, s) => bits | (1 << s), 0);
 
 /** A synthetic `lobby_task` with the rebuild's step and Change Equipment's grid, as EU has them. */
@@ -67,8 +62,7 @@ function lobbyTask() {
   set(OPEN + 4, 0x30420000 | CONFIRM);
   set(OPEN + 0x158, 0x32020000 | CONFIRM);
 
-  const find = (): ReturnType<typeof prepareQuickEquip> =>
-    prepareQuickEquip({ index: 0, ovl: parseOvl(buf) } as LoadedOverlay);
+  const find = (): ReturnType<typeof prepareQuickEquip> => prepareQuickEquip(overlayOf(buf, LOBBY));
   return { words, set, find };
 }
 
@@ -166,31 +160,29 @@ test("Change Equipment's guards", () => {
 
 // ---------------------------------------------------------------- the blob
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const QUEUE = 0x09b23268;
 const MENU = 0x09b1a848;
 const CALLS = [
   { call: 0x09a7c96c, target: 0x09a7d900 },
   { call: 0x09adfa1c, target: 0x09adfb30 },
 ];
-const CIRCLE = 0x2000;
+const CIRCLE = BUTTON.circle;
 const RESULT = 0x55;
 
 function game() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...quickEquipObjects()], BLOB, {
-    rf_quick_rebuild_site: FIRST_CALL_SITE,
-    rf_quick_change_site: FIRST_CALL_SITE + 1,
-    rf_quick_waits: FADE,
-    rf_quick_hide: HIDE + 1,
-    rf_quick_confirm: CONFIRM,
+  const g = bootBlob({
+    objects: quickEquipObjects(),
+    externs: {
+      rf_quick_rebuild_site: FIRST_CALL_SITE,
+      rf_quick_change_site: FIRST_CALL_SITE + 1,
+      rf_quick_waits: FADE,
+      rf_quick_hide: HIDE + 1,
+      rf_quick_confirm: CONFIRM,
+    },
+    hooks: { calls: CALLS },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], CALLS);
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
 
   // The rebuild's step: the parts move on two when loaded, else ask for the
   // file and move on one, and wait for it; 23 ends the request, and a step
@@ -229,7 +221,7 @@ function game() {
     return RESULT;
   });
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   return {
     cpu,

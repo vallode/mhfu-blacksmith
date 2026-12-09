@@ -1,30 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import {
   contractFee,
   contractFeeObjects,
   findContractFee,
   findQuestTown,
 } from "../src/patches/contract-fee.js";
-import { assembleHooks } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, SAVE, VADDR, bootBlob, elfWith } from "./game.js";
 
-const BASE = 0x08804000;
+const BASE = VADDR;
 const COPIES = [0x088bb390, 0x088bc46c];
 const REFUND = 0x088553e8;
 const MEMCPY = 0x0880c084;
 const ADD_ZENNY = 0x0884fba4;
-const SAVE = 0x09999c60;
 const SLOT = 0x09400000;
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const FILE_BYTES = 0x6a938;
 const ZENNY = 0x696f0;
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const POLL = 0x09ab13c0;
 const EXIT = 0x09a7b870;
 const TOWN_GLOBAL = 0x09b22d70;
@@ -75,14 +69,7 @@ function eboot(edit: (words: Map<number, number>) => void = () => {}): Buffer {
     at(call - 8, [0x24441000, 0x3c020006, jalTo(MEMCPY), 0x3446a938]);
   }
   edit(words);
-  const size = 0xc0000;
-  const elf = Buffer.alloc(0x100 + size);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  [1, 0x100, BASE, BASE, size].forEach((v, k) => elf.writeUInt32LE(v, 0x34 + k * 4));
-  for (const [vaddr, w] of words) elf.writeUInt32LE(w, 0x100 + vaddr - BASE);
-  return elf;
+  return elfWith(words, { size: 0xc0000, paddr: BASE });
 }
 
 test("contract fees: the finder takes the two save copies, and says why not", () => {
@@ -119,14 +106,12 @@ test("contract fees: in with either way of saving with a quest taken", () => {
 function copy(fee: number, zenny: number, { bytes = FILE_BYTES, town = TOWN, taken = 1 } = {}) {
   const found = findContractFee(eboot());
   assert.ok(typeof found !== "string");
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...contractFeeObjects()], BLOB, {
-    rf_fee_copy: found.copy,
-    rf_fee_town: TOWN_GLOBAL,
+  const g = bootBlob({
+    objects: contractFeeObjects(),
+    externs: { rf_fee_copy: found.copy, rf_fee_town: TOWN_GLOBAL },
+    hooks: { calls: found.calls },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], found.calls);
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
   const copied: number[][] = [];
   cpu.native.set(MEMCPY, (c) => {
     const [to, from, count] = [c.reg[4]! >>> 0, c.reg[5]! >>> 0, c.reg[6]! >>> 0];
@@ -138,8 +123,8 @@ function copy(fee: number, zenny: number, { bytes = FILE_BYTES, town = TOWN, tak
   cpu.setU8(TOWN + 0x12d91, taken);
   cpu.setU32(SAVE + 0x47c, fee);
   cpu.setU32(SAVE + ZENNY, zenny);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
-  const results = hooks.calls.map((stub) => {
+  g.init();
+  const results = g.hooks!.calls.map((stub) => {
     const result = cpu.call(stub, [SLOT, SAVE + 0x4a0, bytes]) >>> 0;
     return [result, cpu.u32(SLOT + ZENNY - 0x4a0)];
   });

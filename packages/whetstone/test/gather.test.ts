@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { gatherObjects } from "../src/patches/gather.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const SAVE_GLOBAL = 0x089cc438;
 const POUCH = 0x6aea6;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const QUEST_GLOBAL = 0x09b90000;
 const QUEST = 0x09b91000;
@@ -23,6 +17,9 @@ const BLOCKED = 0x0890f200;
 const BLOCKED2 = 0x0890f300;
 const ZONE = 0x0890f400;
 const USE = 0x0890f500;
+const CARVE = 0x0890f600;
+const CARVES_GLOBAL = 0x089cc500;
+const CARVES = 0x09a40000;
 const FRAME_FN = 0x0890e000;
 const PAD_FN = 0x0890e120;
 const REWARDS_FN = 0x0890e200;
@@ -36,38 +33,35 @@ const USUAL = 0x400ccccd;
 const FAST = 0x40333333;
 
 /** The blob with Easier gathering on a small MIPS CPU. */
-function gathering() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...gatherObjects()], BLOB, {
-    rf_gather_site: FIRST_CALL_SITE,
-    rf_gather_calls: CALLS.length,
-    rf_gather_finder: FINDER,
-    rf_gather_blocked: BLOCKED,
-    rf_gather_blocked2: BLOCKED2,
-    rf_gather_save: SAVE_GLOBAL,
-    rf_gather_pouch: POUCH,
-    rf_gather_nodes: NODES_FN,
-    rf_gather_quest: QUEST_GLOBAL,
-    rf_gather_zone: ZONE,
-    rf_gather_use: USE,
+function gathering({ carveTest = true } = {}) {
+  const g = bootBlob({
+    objects: gatherObjects(),
+    externs: {
+      rf_gather_site: FIRST_CALL_SITE,
+      rf_gather_calls: CALLS.length,
+      rf_gather_finder: FINDER,
+      rf_gather_blocked: BLOCKED,
+      rf_gather_blocked2: BLOCKED2,
+      rf_gather_save: SAVE_GLOBAL,
+      rf_gather_pouch: POUCH,
+      rf_gather_nodes: NODES_FN,
+      rf_gather_quest: QUEST_GLOBAL,
+      rf_gather_zone: ZONE,
+      rf_gather_use: USE,
+      ...(carveTest && { rf_carve_kind: CARVE, rf_carve_spots: CARVES_GLOBAL }),
+    },
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: FRAME_FN },
+        { hook: HOOK.pad, target: PAD_FN },
+        { hook: HOOK.rewards, target: REWARDS_FN },
+      ],
+      calls: CALLS.map((call) => ({ call, target: SPOT })),
+    },
+    stubs: [FRAME_FN, PAD_FN, REWARDS_FN],
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: FRAME_FN },
-      { hook: HOOK.pad, target: PAD_FN },
-      { hook: HOOK.rewards, target: REWARDS_FN },
-    ],
-    undefined,
-    undefined,
-    [],
-    CALLS.map((call) => ({ call, target: SPOT })),
-  );
-  cpu.load(HOOKS, hooks.code);
-  for (const target of [FRAME_FN, PAD_FN, REWARDS_FN]) cpu.native.set(target, () => 0);
-  const arg = (k: number) => cpu.reg[k]! >>> 0;
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
 
   let point = -1;
   let blocked = 0;
@@ -75,12 +69,12 @@ function gathering() {
   const used: { mode: number; item: number }[] = [];
   const slotItem = (k: number) => cpu.u16(SAVE + POUCH + k * 4);
   cpu.native.set(SPOT, () => {
-    used.push({ mode: arg(5), item: slotItem(cpu.u16(HUNTER + 0x648)) });
+    used.push({ mode: arg(1), item: slotItem(cpu.u16(HUNTER + 0x648)) });
     return 7;
   });
   cpu.native.set(FINDER, () => {
     if (point < 0) return 0xffff;
-    cpu.setU16(arg(5), point);
+    cpu.setU16(arg(1), point);
     return 1;
   });
   let zone = 0;
@@ -88,17 +82,26 @@ function gathering() {
   const cast: { mode: number; item: number }[] = [];
   cpu.native.set(ZONE, () => zone);
   cpu.native.set(USE, () => {
-    cast.push({ mode: arg(5), item: slotItem(cpu.u16(HUNTER + 0x648)) });
+    cast.push({ mode: arg(1), item: slotItem(cpu.u16(HUNTER + 0x648)) });
     return 0;
+  });
+  let carve = 0xffff;
+  /** The carve test's calls. */
+  const carveTests: number[] = [];
+  cpu.native.set(CARVE, () => {
+    assert.deepEqual([arg(0), arg(1)], [CARVES, HUNTER]);
+    carveTests.push(carve);
+    return carve;
   });
   cpu.native.set(BLOCKED, () => blocked);
   cpu.native.set(BLOCKED2, () => 0);
   cpu.native.set(NODES_FN, () => NODES);
 
   cpu.setU32(SAVE_GLOBAL, SAVE);
+  cpu.setU32(CARVES_GLOBAL, CARVES);
   cpu.setU32(QUEST_GLOBAL, QUEST);
   cpu.setU32(HUD + 0x530, HUNTER);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const pouch = (...slots: [item: number, count: number][]) => {
     cpu.fill(SAVE + POUCH, 25 * 4, 0);
@@ -110,7 +113,7 @@ function gathering() {
   const frame = () => cpu.call(hooks.stubs[0]!, [HUD]);
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
-    cpu.call(blob.symbols.get("rf_hook2")!, [CTRL]);
+    g.hook(2, CTRL);
     return cpu.u32(CTRL + 4);
   };
   return {
@@ -124,6 +127,9 @@ function gathering() {
     rewards: () => cpu.call(hooks.stubs[2]!, [0]),
     at: (kind: number) => (point = kind),
     block: () => (blocked = 1),
+    /** A carve of `kind` in reach, or none. */
+    carve: (kind = 0xffff) => (carve = kind),
+    carveTests,
     /** ○'s call `k`, with `mode`. */
     press: (mode = 0, k = 0) => cpu.call(hooks.calls[k]!, [HUNTER, mode]) >>> 0,
     node: (count: number) => {
@@ -188,6 +194,58 @@ test("○ at a fishing spot casts with the best bait carried, never a Frog", () 
   g.press(0);
   assert.equal(g.cast.length, 1);
   assert.equal(g.used.length, 2, "the game's own call");
+});
+
+test("○ carves, as in the game, with a carve in reach at a mining, bug or fishing spot", () => {
+  const g = gathering();
+  g.pouch([0x5, 3], [0x92, 1], [0x96, 1], [0x8e, 1]);
+  g.carve(0);
+  for (const kind of [KIND.mine, KIND.bug]) {
+    g.at(kind);
+    g.press(0);
+  }
+  g.at(-1);
+  g.zone(0x17);
+  g.press(1, 2);
+  assert.deepEqual(
+    g.used.map((u) => u.mode),
+    [0, 0, 1],
+    "the game's own calls",
+  );
+  assert.deepEqual(g.cast, []);
+  // With none in reach, ○ gathers.
+  g.carve();
+  g.press(0);
+  g.at(KIND.bug);
+  g.press(0);
+  assert.deepEqual(g.cast, [{ mode: 0, item: 0x8e }]);
+  assert.deepEqual(g.used.at(-1), { mode: 2, item: 0x96 });
+});
+
+test("○ gathers where the game wouldn't carve, without asking for a carve", () => {
+  const g = gathering();
+  g.pouch([0x5, 3], [0x92, 1], [0x96, 1], [0x8e, 1]);
+  g.carve(0);
+  g.cpu.setU32(HUNTER + 0x48c, 0x100);
+  g.at(KIND.bug);
+  g.press(0);
+  g.at(KIND.mine);
+  g.press(0);
+  assert.deepEqual(g.used, [
+    { mode: 2, item: 0x96 },
+    { mode: 2, item: 0x92 },
+  ]);
+  assert.deepEqual(g.carveTests, [], "the carve test isn't called");
+});
+
+test("without the disc's carve test, ○ still mines and nets", () => {
+  const g = gathering({ carveTest: false });
+  g.pouch([0x5, 3], [0x96, 1]);
+  g.carve(0);
+  g.at(KIND.bug);
+  g.press(0);
+  assert.deepEqual(g.used, [{ mode: 2, item: 0x96 }]);
+  assert.deepEqual(g.carveTests, []);
 });
 
 test("with no tool carried the call is still made, for a kit to answer", () => {
@@ -285,10 +343,11 @@ function swung(
   action: 81 | 82,
   before: [number, number][],
   after: [number, number][],
-  { rate = USUAL, button = SQUARE } = {},
+  { rate = USUAL, button = SQUARE, carve = false } = {},
 ) {
   const motion = action === 81 ? 0x19f : 0x1a2;
   const g = gathering();
+  if (carve) g.carve(0);
   g.node(3);
   g.frame();
   g.cpu.setU8(HUNTER + 0x299, action);
@@ -320,6 +379,18 @@ test("a mine or net repeats from standing, with □ or ○", () => {
     assert.equal(timer(swung(action, [[item, 2]], [[item, 2]], { button: CIRCLE })), 60);
     assert.equal(timer(swung(action, [[item, 2]], [[item, 2]], { button: 0 })), 0);
   }
+});
+
+test("a held gather stops once a carve comes into reach", () => {
+  for (const button of [CIRCLE, SQUARE]) {
+    const g = swung(82, [[0x95, 2]], [[0x95, 2]], { button, carve: true });
+    assert.equal(timer(g), 0, "the net ends");
+    assert.ok(g.carveTests.length > 0);
+  }
+  const hand = grabbed(2);
+  hand.carve(0);
+  run(hand, CIRCLE);
+  assert.equal(timer(hand), 0, "the hand gather ends");
 });
 
 test("a broken stack is followed by the next best tool, until none is left", () => {

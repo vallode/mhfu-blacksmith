@@ -47,7 +47,7 @@ import { QUICK_EQUIP_OBJECTS } from "../blob/quick-equip-object.js";
 import { decodeObjects } from "../blob/link.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { hiLo, jumpTarget, maskImmediates, codeWordsOr0 } from "./mips.js";
 
 /**
  * The queue's frame: `li $v1, 3; beql $a0, $v1, rebuild; move $a0, $s0; li
@@ -122,8 +122,7 @@ export function prepareQuickEquip(lobbyTask: LoadedOverlay): QuickEquip | string
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const end = base + code.length;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base, end);
   const matches = (pc: number, words: readonly number[]) =>
     words.every((w, k) => maskImmediates(at(pc + k * 4)) === maskImmediates(w));
   const find = (words: readonly number[], from = base, to = end) => {

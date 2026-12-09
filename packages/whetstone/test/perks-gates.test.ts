@@ -2,21 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { pathTo, perkIndex } from "./perks-route.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
 import { prepareGates } from "../src/patches/perks-gates.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, SAVE, VADDR, bootBlob, elfWith } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 const REWARD_ROLL = 0x0886f894;
 const CTRL = 0x09fff000;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x09b00000;
 const PAD = 0x09b01000;
 const SOUNDS = 0x09b02000;
@@ -53,10 +48,10 @@ const NERVE_CALLS = [
 ];
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data` (`blob/rf.h`): the perks, then the gates' counters. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
-const GATE_AREA = SAVE + 0x666e0 + 0x7e4;
-const GATE_NAKED = GATE_AREA + 7 * 2;
-const GATE_KEYQUEST = GATE_NAKED + 2;
+const PERKS = saved("perks");
+const GATE_AREA = saved("gate_area");
+const GATE_NAKED = saved("gate_naked");
+const GATE_KEYQUEST = saved("gate_keyquest");
 const CAPTURED = SAVE + 0x44cc;
 const SLAIN = SAVE + 0x46e8;
 const ITEM_BOX = SAVE + 0x3428;
@@ -72,45 +67,41 @@ const at = (name: string) => {
   assert.ok(k > 0, name);
   return k;
 };
-const CROSS = 0x4000;
-const CIRCLE = 0x2000;
-const TRIANGLE = 0x1000;
-const AT_EASE = SAVE + 0x666e0 + 0x857;
+const CROSS = BUTTON.cross;
+const TRIANGLE = BUTTON.triangle;
+const AT_EASE = saved("at_ease");
 
 /** A Hall whose cleared-quest answer comes from `cleared`, and the reward hook's stub. */
 function hall({ gates = true, board = false, vitals = false } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    rf_perks_board: board ? 2 : 1,
-    rf_perks_gates: gates ? 1 : 0,
-    rf_perks_vitals: vitals ? 1 : 0,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
+      ...EXTERNS,
+      rf_perks_board: board ? 2 : 1,
+      rf_perks_gates: gates ? 1 : 0,
+      rf_perks_vitals: vitals ? 1 : 0,
+    },
+    hooks: {
+      originals: [
+        { hook: HOOK.pad, target: PAD_READ },
+        { hook: HOOK.rewards, target: REWARD_ROLL },
+      ],
+      calls: [
+        { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+        { call: MAP_CALL, target: HAS_MAP },
+        ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
+      ],
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.pad, target: PAD_READ },
-      { hook: HOOK.rewards, target: REWARD_ROLL },
-    ],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
-      { call: MAP_CALL, target: HAS_MAP },
-      ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
   cpu.native.set(REWARD_ROLL, () => 0);
   const cleared = new Set<number>();
   cpu.native.set(EXTERNS.rf_gates_cleared, () => (cleared.has(arg(1)) ? 1 : 0));
 
-  let npc = PERKS_NPC;
+  const npc = PERKS_NPC;
   cpu.native.set(EXTERNS.rf_chat_talk, () => {
     assert.equal(arg(0), TALK);
     if (cpu.u8(TALK + 0x39) === 0) {
@@ -140,9 +131,9 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
   cpu.setU8(PRINTER + 0x12c, 12);
   cpu.setU32(GUILD_POINTS, 500000);
   cpu.setU32(HUNTER + 0x2f4, 0);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   // The fog of war has lifted from every region (blob/rf.h, regions_seen).
-  cpu.setU16(SAVE + 0x666e0 + 3010, 0xffff);
+  cpu.setU16(saved("regions_seen"), 0xffff);
 
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -192,17 +183,9 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
 const chip = (h: ReturnType<typeof hall>, row = -3) => h.raw().at(row) ?? "";
 
 test("prepareGates finds the cleared-quest test, and rejects one that doesn't read 0x4428", () => {
-  const vaddr = 0x08804000;
+  const vaddr = VADDR;
   const offset = 0x100;
   const make = (lw: number) => {
-    const elf = Buffer.alloc(offset + 0x1000);
-    elf.writeUInt32LE(0x464c457f, 0);
-    elf.writeUInt32LE(0x34, 0x1c);
-    elf.writeUInt16LE(1, 0x2c);
-    elf.writeUInt32LE(1, 0x34);
-    elf.writeUInt32LE(offset, 0x34 + 4);
-    elf.writeUInt32LE(vaddr, 0x34 + 8);
-    elf.writeUInt32LE(0x1000, 0x34 + 16);
     // The words as the signature has them, with the one immediate that matters.
     const words = [
       0x27bdfff0,
@@ -219,8 +202,7 @@ test("prepareGates finds the cleared-quest test, and rejects one that doesn't re
       0x00501021,
       lw,
     ];
-    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, offset + k * 4));
-    return elf;
+    return elfWith([[vaddr, words]], { offset, size: 0x1000 });
   };
   const found = prepareGates(make(0x8c444428));
   if (typeof found === "string") assert.fail(found);

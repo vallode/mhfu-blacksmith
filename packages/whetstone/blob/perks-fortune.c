@@ -46,6 +46,7 @@
  *   0x08A62C7C); its reward roll is EU 0x0886F894.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-fortune.ts). */
 extern const u8 rf_perks_fortune[];                 /* 1 when found, else 0 */
@@ -80,16 +81,12 @@ extern u8 *const rf_perks_fortune_quest[] __attribute__((weak)); /* the global h
 #define FORTUNE_CAP_END 0xff
 
 /* The quest object, its reward tables and the save's reward box. */
-#define FORTUNE_QUEST_FILE 0x50
 #define FORTUNE_QUEST_TABLES 0x5c
 #define FORTUNE_TABLE_ENTRY 8
 #define FORTUNE_TABLE_MAIN 0x8000
 #define FORTUNE_TABLE_END 0xffff
 #define FORTUNE_TABLE_MAX 64
-#define FORTUNE_SLAIN 0x29c
-#define FORTUNE_CAPTURED 0x350
 #define FORTUNE_SPECIES_MAX 128
-#define FORTUNE_BOX 0x390
 #define FORTUNE_SLOTS 16
 
 #define FORTUNE_LIST_END 0xffff
@@ -180,7 +177,7 @@ static u8 fortune_cap_species(const u16 *list) {
 
 /* The quest's main reward list (kind 0x8000), or 0. */
 static u16 *fortune_main_list(u8 *quest) {
-  u8 *file = *(u8 **)(quest + FORTUNE_QUEST_FILE);
+  u8 *file = *(u8 **)(quest + QUEST_FILE);
   u8 *tables = *(u8 **)(quest + FORTUNE_QUEST_TABLES);
   if (!file || !tables) return 0;
   for (u32 e = 0; e < FORTUNE_TABLE_MAX; e++) {
@@ -197,8 +194,8 @@ static int fortune_was_hunted(u8 *quest, const u8 *row) {
   for (u32 k = 0; k < HUNT_SPECIES; k++) {
     const u8 em = row[k];
     if (!em || em >= FORTUNE_SPECIES_MAX) continue;
-    if (*(const u16 *)(quest + FORTUNE_SLAIN + em * 2)) return 1;
-    if (*(const u16 *)(quest + FORTUNE_CAPTURED + em * 2)) return 1;
+    if (*(const u16 *)(quest + QUEST_SLAIN + em * 2)) return 1;
+    if (*(const u16 *)(quest + QUEST_CAPTURED + em * 2)) return 1;
   }
   return 0;
 }
@@ -206,7 +203,7 @@ static int fortune_was_hunted(u8 *quest, const u8 *row) {
 /* The first empty quest slot, or -1 when all 16 are full. */
 static int fortune_free_slot(void) {
   for (u32 slot = 0; slot < FORTUNE_SLOTS; slot++) {
-    if (*(const u16 *)(save + FORTUNE_BOX + slot * 4) == 0) return (int)slot;
+    if (*(const u16 *)(save + SAVE_REWARDS + slot * 4) == 0) return (int)slot;
   }
   return -1;
 }
@@ -220,10 +217,6 @@ static u16 fortune_quest_item[FORTUNE_QUEST_LISTS][FORTUNE_MAX_LIST];
 static u32 fortune_quest_lists;
 static u8 fortune_quest_on;
 
-static int fortune_in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000;
-}
 /* Whether a monster an owned Fortune covers was slain or captured in the quest. */
 static int fortune_quest_hunted(u8 *quest) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -250,15 +243,15 @@ static void fortune_quest_restore(void) {
 }
 /* Double the rare entries of each of the quest's reward lists. */
 static void fortune_quest_bias_all(u8 *quest) {
-  u8 *file = *(u8 **)(quest + FORTUNE_QUEST_FILE);
+  u8 *file = *(u8 **)(quest + QUEST_FILE);
   u8 *tables = *(u8 **)(quest + FORTUNE_QUEST_TABLES);
   fortune_quest_on = 1;
-  if (!fortune_in_ram(file) || !fortune_in_ram(tables)) return;
+  if (!rf_in_ram(file) || !rf_in_ram(tables)) return;
   for (u32 e = 0; e < FORTUNE_TABLE_MAX && fortune_quest_lists < FORTUNE_QUEST_LISTS; e++) {
     const u8 *entry = tables + e * FORTUNE_TABLE_ENTRY;
     if (*(const u16 *)entry == FORTUNE_TABLE_END) break;
     u16 *list = (u16 *)(file + *(const u32 *)(entry + 4));
-    if (!fortune_in_ram(list)) continue;
+    if (!rf_in_ram(list)) continue;
     const u32 k = fortune_quest_lists;
     fortune_bias(list, FORTUNE_QUEST_STRIDE, &fortune_quest_bias[k]);
     if (!fortune_quest_bias[k].n) continue;
@@ -273,7 +266,7 @@ static void fortune_quest_frame(u8 *hud) {
   (void)hud;
   if ((u32)rf_perks_fortune != 1 || !(u32)rf_perks_fortune_quest) return;
   u8 *quest = *rf_perks_fortune_quest;
-  if (!fortune_in_ram(quest)) return;
+  if (!rf_in_ram(quest)) return;
   const int hunted = fortune_quest_hunted(quest);
   if (hunted && !fortune_quest_on) fortune_quest_bias_all(quest);
   else if (!hunted && fortune_quest_on) fortune_quest_restore();
@@ -300,8 +293,8 @@ static void fortune_hoard(u8 *arg) {
     u16 amount = 0;
     const u32 item = ((u32(*)(const u16 *, u16 *))rf_perks_fortune_picker)(list, &amount);
     if (item == FORTUNE_ITEM_NONE || item == 0) continue;
-    *(u16 *)(save + FORTUNE_BOX + (u32)slot * 4) = (u16)item;
-    *(u16 *)(save + FORTUNE_BOX + (u32)slot * 4 + 2) = amount;
+    *(u16 *)(save + SAVE_REWARDS + (u32)slot * 4) = (u16)item;
+    *(u16 *)(save + SAVE_REWARDS + (u32)slot * 4 + 2) = amount;
     if (rf_reward_tag) rf_reward_tag((u32)slot, RF_REWARD_BONUS);
   }
 }

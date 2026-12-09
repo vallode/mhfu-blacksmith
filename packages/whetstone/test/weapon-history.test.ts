@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { decodeObjects } from "../src/blob/link.js";
 import { WEAPON_HISTORY_OBJECTS } from "../src/blob/weapon-history-object.js";
 import { favoritesObjects } from "../src/patches/favorites.js";
 import {
@@ -20,9 +19,9 @@ import {
   encodeMaterials,
   encodeWeapons,
 } from "../src/patches/weapon-boon.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
 const FILE = 0x09b02000;
 const TALK = 0x09a30000;
 const BANK = 0x09a50000;
@@ -31,7 +30,6 @@ const CHECK = 0x09a99c28;
 const MARK = 0x09a9ed58;
 const CARD_WINDOW = 0x08830078;
 const LIST_SITE = 40;
-const SAVE = 0x09999c60;
 const BOX = SAVE + 0x548;
 const QUEST = 0x09b00000;
 const CTRL = 0x09fff000;
@@ -46,15 +44,11 @@ const RATHALOS = 1;
 const TIGREX = 70;
 const SMALL = 5;
 const SHOP = 0x09b10040;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x09a00000;
 const KEYBOARD = 0x09a10000;
 const OSK = 0x09a10200;
 const GAME_NAME = 0x09a10400;
-const UP = 0x10;
-const CROSS = 0x4000;
-const CIRCLE = 0x2000;
-const DOWN = 0x40;
+const { up: UP, cross: CROSS, circle: CIRCLE, down: DOWN } = BUTTON;
 const ATTACK = 0x088d8ed4;
 const GETTER = 0x088da398;
 const RAISE = 0x088da740;
@@ -118,14 +112,12 @@ function game(options: { favorites?: boolean; card?: boolean } = {}) {
         rf_favorites_site: SITE,
       }
     : { rf_history_site: SITE + 4 };
-  const blob = linkBlob(
-    [
-      ...decodeObjects(RUNTIME_OBJECTS),
+  const g = bootBlob({
+    objects: [
       ...(options.favorites ? favoritesObjects() : []),
       ...decodeObjects(WEAPON_HISTORY_OBJECTS),
     ],
-    BLOB,
-    {
+    externs: {
       ...favorites,
       rf_history_swap: SWAP,
       rf_history_sorted: SORTED,
@@ -144,8 +136,7 @@ function game(options: { favorites?: boolean; card?: boolean } = {}) {
       rf_boon_game: 0x09a00400,
       rf_boon_melee: MELEE,
     },
-    Infinity,
-    {
+    data: {
       rf_boon_vtables: Buffer.from(new Uint32Array([VTABLE, 0]).buffer),
       // Weapon 7: three boons and an element. 8: one boon, none. A bow 7: one.
       rf_boon_weapons: encodeWeapons(
@@ -174,9 +165,8 @@ function game(options: { favorites?: boolean; card?: boolean } = {}) {
         () => 3,
       ),
     },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  });
+  const { cpu } = g;
   /** The game's sort, by ID here: the used slots, with their used byte, into the buffer. */
   cpu.native.set(SORTED, () => {
     const used: Buffer[] = [];
@@ -192,10 +182,10 @@ function game(options: { favorites?: boolean; card?: boolean } = {}) {
     cpu.fill(SAVE + WEAPON_HISTORY, CARD_BYTES, 0xab);
     cpu.setU32(SAVE + CARD_TABLE + 94 * 4, 0x1234);
   }
-  const load = () => cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const load = () => g.init();
   load();
 
-  const hook = (n: number, arg: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [arg]);
+  const hook = (n: number, arg: number) => g.hook(n, arg);
   const slot = (k: number, id: number, type = 5) => {
     cpu.setU8(BOX + k * 12, id ? 1 : 0);
     cpu.setU8(BOX + k * 12 + 1, type);
@@ -518,7 +508,7 @@ for (const favorites of [false, true]) {
       for (let n = 0; n <= k; n++) g.clear({ [RATHALOS]: 1 });
     }
     // The 50 a favorite, which Sort then puts first.
-    if (favorites) g.cpu.setU8(SAVE + SAVE_DATA + 0x858, 1);
+    if (favorites) g.cpu.setU8(saved("favorites"), 1);
     const used = (at: number) => Array.from({ length: 5 }, (_, k) => g.cpu.u8(at + k * 12));
     const slots = () => Object.fromEntries([...g.records()].map(([k, r]) => [k, r.hunts]));
 

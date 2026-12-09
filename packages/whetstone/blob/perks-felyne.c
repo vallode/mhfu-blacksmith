@@ -97,14 +97,11 @@ extern const u8 rf_kitchen_meals_disc[] __attribute__((weak));
 enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 
 /* The save: the chefs and the comrades (records of 0x70), and the meal eaten. */
-#define SAVE_CHEFS 0x696fc
 #define CHEFS 5
 #define CHEF_WORKING 3 /* +0 state */
 #define CHEF_LEVEL 3   /* +3, 1-9 */
 #define CHEF_MAX_LEVEL 9
-#define SAVE_COMRADES 0x69bec
 #define COMRADES 13
-#define FELYNE_RECORD 0x70
 #define COMRADE_ALONG 0x02  /* +0: the comrade goes on the quest */
 #define COMRADE_LEVEL 0x16  /* level - 1, 0-19 */
 #define COMRADE_XP 0x26     /* u16, up to 10000 */
@@ -124,11 +121,9 @@ enum {
 };
 #define CS_KINDS (0xffu << CS_FIRE) /* the element and status bits */
 /* The monster: its id, species, hitzone table, statuses (threshold, buildup) and those active. */
-#define MANAGER_MONSTERS 0x1220
 #define MONSTERS 20
 #define MONSTER_ID 0x4ac
 #define MONSTER_ZONES 0x481
-#define CHUNK_STRIDE 0x1d0
 #define CHUNK_ZONES 0x10c
 #define ZONE_ROW 10 /* bytes 4-8: fire, water, ice, thunder, dragon */
 #define MONSTER_STATUSES 0x522
@@ -261,8 +256,8 @@ static u32 kitchen_scale(void) {
 }
 
 /* The island's gates on a normal disc: meals eaten, chefs at level 9, the best comrade's level. */
-static u8 *chef(u32 i) { return save + SAVE_CHEFS + FELYNE_RECORD * i; }
-static u8 *comrade(u32 i) { return save + SAVE_COMRADES + FELYNE_RECORD * i; }
+static u8 *chef(u32 i) { return save + SAVE_CHEFS + FELYNE_BYTES * i; }
+static u8 *comrade(u32 i) { return save + SAVE_COMRADES + FELYNE_BYTES * i; }
 static int felyne_progress(const gate_t *g, u32 *out) {
   if (g->kind != G_MILESTONE) return 0;
   u32 n = 0;
@@ -335,7 +330,7 @@ static void rob_chances(void) {
     rf_felyne_rob[k] = burglar ? (disc * 2 > 90 ? 90 : disc * 2) : disc;
   }
 }
-static u8 comrade_copy[FELYNE_RECORD] __attribute__((aligned(4)));
+static u8 comrade_copy[FELYNE_BYTES] __attribute__((aligned(4)));
 
 /* The comrade's target, from its id (as the game looks it up), or 0. */
 static u8 *comrade_target(const u8 *c) {
@@ -348,16 +343,15 @@ static u8 *comrade_target(const u8 *c) {
   }
   return 0;
 }
-static int felyne_ram(const void *p) { return (u32)p >= 0x08800000 && (u32)p < 0x0a000000; }
 /* The element the target's targeted part (or its first) is weakest to, as a skill bit, or -1. */
 static s32 weakest_element(const u8 *c, const u8 *m) {
-  const u8 *chunk = rf_felyne_chunks + m[MONSTER_SPECIES] * CHUNK_STRIDE;
+  const u8 *chunk = rf_felyne_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
   const u8 *const *tables = *(const u8 *const **)(chunk + CHUNK_ZONES);
-  if (!felyne_ram(tables)) return -1;
+  if (!rf_in_ram(tables)) return -1;
   const u8 *rows = tables[(s8)m[MONSTER_ZONES]];
-  if (!felyne_ram(rows)) return -1;
+  if (!rf_in_ram(rows)) return -1;
   const u8 *hitbox = *(const u8 *const *)(c + CM_HITBOX);
-  s32 part = felyne_ram(hitbox) ? *(const s16 *)(hitbox + 4) : 0;
+  s32 part = rf_in_ram(hitbox) ? *(const s16 *)(hitbox + 4) : 0;
   if (part < 0 || part > 31) part = 0;
   const u8 *row = rows + part * ZONE_ROW;
   /* The row's fire, water, ice, thunder, dragon, as skills. */
@@ -389,7 +383,7 @@ static s32 weakest_status(const u8 *m) {
 /* Partner in Arms: the hunter's weapon's element (else its status) as {type, value}, or 0. */
 static int partner(const u8 *c, u16 *type, s16 *value) {
   const u32 hunter = *(const u32 *)(c + CM_OWNER);
-  if (!felyne_ram((const void *)hunter)) return 0;
+  if (!rf_in_ram((const void *)hunter)) return 0;
   /* The getter's kinds and the attack's types: fire, water, thunder, dragon, ice; then poison,
    * paralysis, sleep. */
   static const u16 kinds[8][2] = {
@@ -422,7 +416,7 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
     m->handled = 1;
     m->result = (s32)record;
     if (!record) return;
-    for (u32 b = 0; b < FELYNE_RECORD; b++) comrade_copy[b] = record[b];
+    for (u32 b = 0; b < FELYNE_BYTES; b++) comrade_copy[b] = record[b];
     *(u32 *)(comrade_copy + COMRADE_SKILLS) |= bits;
     m->result = (s32)comrade_copy;
   } else if (k == 1) {

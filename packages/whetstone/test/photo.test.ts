@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
   AMBIENT_SET_SIGNATURE,
-  DIM_SIGNATURE,
   LOOK_SIGNATURE,
   NO_PAUSE_SIGNATURE,
   PAUSE_SIGNATURE,
@@ -22,10 +19,10 @@ import {
   patchDim,
   photoObjects,
 } from "../src/patches/photo.js";
-import type { LoadedOverlay } from "../src/game/load.js";
 import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, SAVE, VADDR, bootBlob, elfWith as elf, overlayOf } from "./game.js";
+import { saved } from "./save-data.js";
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 /** EU's addresses. */
 const PAUSED = 0x088567b4;
@@ -42,21 +39,8 @@ const AMBIENT_UPDATE_WORDS = [
   0x0003182b, 0x14600004, 0x8e510014, 0x02402821, 0x0e231c61, 0x02002021, 0x1620fff3, 0x02209021,
 ];
 
-function elfWith(parts: [number, number[]][]): Buffer {
-  const size = 0x100000;
-  const elf = Buffer.alloc(CODE + size);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(size, 0x44);
-  for (const [at, words] of parts) {
-    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + at - VADDR + k * 4));
-  }
-  return elf;
-}
+const elfWith = (parts: [number, readonly number[]][]): Buffer =>
+  elf(parts, { offset: CODE, size: 0x100000 });
 const codeAt = (elf: Buffer, at: number, n: number) =>
   Array.from({ length: n }, (_, k) => elf.readUInt32LE(CODE + at - VADDR + k * 4));
 
@@ -144,7 +128,6 @@ test("the patched dimming draws for the game's pause only, and keeps the frame",
       lbuPause: 0x9042af1a,
     }),
   );
-  const SAVE = 0x09999c60;
   const DREW = 0x08860000;
   const S0 = 0x12345678;
   // Epilogue sits at DIM + 0x18 + 4 + 0x80 * 4 = 0x088567a8 (matching bnel 0x54830080).
@@ -188,15 +171,11 @@ test("the patched dimming draws for the game's pause only, and keeps the frame",
 
 // --- The blob ---
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const PAD_READ = 0x08868f50;
-const SAVE = 0x09999c60;
 const PAUSE = SAVE + 0x6af1a;
 /** `struct rf_save_data`'s photo_mode (`blob/rf.h`): the menu's choice + 1. */
-const SAVED_PHOTO = SAVE + 0x666e0 + 188;
-const HUD = 0x09a04ba0;
+const SAVED_PHOTO = saved("photo_mode");
 const MANAGER = 0x09a44c70;
 const RAIN = 0x09a45550;
 const OTHER = 0x09a456c0;
@@ -250,29 +229,22 @@ function game({ on = true, online = false } = {}) {
     rf_ambient_slot: 0x1c,
     rf_photo_mode: on ? 2 : 1,
   };
-  const runtime = RUNTIME_OBJECTS.map((o) => ({
-    name: o.name,
-    data: Buffer.from(o.base64, "base64"),
-  }));
   const targets = Buffer.alloc(TOWN_CALLED.length * 4);
   TOWN_CALLED.forEach((target, k) => targets.writeUInt32LE(target, k * 4));
-  const blob = linkBlob([...runtime, ...photoObjects()], BLOB, externs, Infinity, {
-    rf_photo_town: targets,
+  const g = bootBlob({
+    objects: photoObjects(),
+    externs,
+    data: { rf_photo_town: targets },
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.pad, target: PAD_READ },
+      ],
+      calls: TOWN_CALLED.map((target, k) => ({ call: 0x09a6c000 + k * 12, target })),
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.pad, target: PAD_READ },
-    ],
-    undefined,
-    undefined,
-    [],
-    TOWN_CALLED.map((target, k) => ({ call: 0x09a6c000 + k * 12, target })),
-  );
+  const { cpu } = g;
+  const hooks = g.hooks!;
   /** The town's calls that reached the game. */
   const ran: number[] = [];
   TOWN_CALLED.forEach((target, k) =>
@@ -281,7 +253,6 @@ function game({ on = true, online = false } = {}) {
       return 0;
     }),
   );
-  cpu.load(HOOKS, hooks.code);
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(PAD_READ, () => 0);
   const calls: string[] = [];
@@ -345,7 +316,7 @@ function game({ on = true, online = false } = {}) {
   put(RENDERER + 0x20, [...EYE, 0, ...TARGET, 0]);
   put(RENDERER + 0xb40, [...EYE, 0, ...TARGET, 0]);
   cpu.setU32(RENDERER + 0xc, bits(FOV));
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   /** A frame: the pad read with these buttons and stick, then game_task's (a quest's) frame. */
   const frame = (buttons = 0, x = 128, y = 128, quest = true) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -612,14 +583,14 @@ test("photo mode ends if the town's update stops, and a quest's skips nothing th
 });
 
 test("the town's calls are found in its update, the town's frame first", () => {
-  const base = 0x09a5f200;
+  const base = GAME_TASK;
   const code = Buffer.alloc(0x1000);
   // The signature with a call of its own at each `jal`.
   TOWN_UPDATE_SIGNATURE.forEach((w, k) => {
     code.writeUInt32LE(w >>> 26 === 3 ? jalTo(0x08800000 + k * 4) : w, 0x100 + k * 4);
   });
-  const lobby = { index: 0, ovl: { loadBase: base, reader: { buf: code } } };
-  const found = findTownSites(lobby as unknown as LoadedOverlay);
+  const lobby = overlayOf(code, base);
+  const found = findTownSites(lobby);
   assert.ok(typeof found !== "string");
   assert.equal(found.calls.length, TOWN_SKIPPED.length);
   assert.equal(found.calls[0]!.call, base + 0x100 + 0x78);
@@ -630,5 +601,5 @@ test("the town's calls are found in its update, the town's frame first", () => {
   });
 
   code.writeUInt32LE(0, 0x100);
-  assert.match(String(findTownSites(lobby as unknown as LoadedOverlay)), /doesn't match/);
+  assert.match(String(findTownSites(lobby)), /doesn't match/);
 });

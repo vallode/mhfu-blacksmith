@@ -66,7 +66,17 @@ import { decodeObjects } from "../blob/link.js";
 import { FACE_GENDER_OBJECTS } from "../blob/face-gender-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { codeSegment, hiLo, jumpTarget, luiLwAddress, maskImmediates, op, rs, rt } from "./mips.js";
+import {
+  codeSegment,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  op,
+  rs,
+  rt,
+  segmentWordsOr0,
+} from "./mips.js";
 
 /** The open function: `sb $zero, 9($a0); li $v0, 2; sb $v0, 0xa($a0); sb $zero, 0x3f($a0)`. */
 const OPEN_WORDS = [0xa0800009, 0x24020002, 0xa082000a, 0xa080003f] as const;
@@ -168,10 +178,7 @@ export function prepareFaceGender(
 ): FaceGender | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
-  const ebootAt = (vaddr: number) =>
-    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
-      : 0;
+  const ebootAt = segmentWordsOr0(vanillaEboot, segment);
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const inOverlay = (vaddr: number) => vaddr >= base && vaddr + 4 <= base + code.length;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { readChart, readPact, writeChart, writePact } from "../scripts/editor/tables.js";
+import { penaltyIds } from "../scripts/editor/simulate.js";
 
 const chartSrc = readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8");
 const pactSrc = readFileSync(new URL("../blob/pact.c", import.meta.url), "utf8");
@@ -73,4 +74,11 @@ test("the editor reads pact.c's tables and writes them back", () => {
   assert.match(out, /bonus_percent\[4\] = \{0, 55, 100, 200\}/);
   assert.match(out, /^#define JACKPOT_ODDS 12$/m);
   assert.deepEqual(readPact(out).jackpots[0]!.leavesOut, ["ONE_CART"]);
+});
+
+test("the pact odds name a Cursed card's pact by its skill's weight", () => {
+  const { idOf } = penaltyIds(pactSrc);
+  assert.equal(idOf("Cursed: Defense -40"), "CURSE");
+  assert.equal(idOf("Cursed: Worry"), "CURSE2");
+  assert.equal(idOf("Solo: your Comrade stays home"), "SOLO");
 });

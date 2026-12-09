@@ -27,10 +27,6 @@ extern u8 *const rf_chart_stage_manager[]; /* the global holding the stage manag
 /* game_sub's stage-list table, at the map's pointer: {count, u16 *stages} per map. */
 extern const u8 rf_chart_stage_lists[];
 
-#define STAGE_MAP 0x284    /* the stage manager's quest map ID */
-#define HUNTER_STAGE 0x29a /* the hunter's current stage ID */
-#define MAPS 64            /* the stage list's entries; the game's map IDs are below 32 */
-
 /* The seven charted areas, in CT_AREA_* order: their day and night map IDs. */
 #define CHART_AREAS 7
 static const u8 chart_maps[CHART_AREAS][2] = {
@@ -49,23 +45,17 @@ static int chart_area(u32 p) {
 }
 static int charts_built(u32 p) { return (u32)rf_perks_charts == 1 && (chart_room(p) || chart_area(p)); }
 
-/* The quest's map, or 0 when the stage manager isn't up. */
-static u32 quest_map(void) {
-  u8 *manager = *rf_chart_stage_manager;
-  return manager ? *(u32 *)(manager + STAGE_MAP) : 0;
-}
 /* The map's first stage, the Base Camp; 0xFFFF when it has none. */
 static u16 map_camp(u32 map) {
-  if (map == 0 || map >= MAPS) return 0xffff;
-  u16 *stages = *(u16 **)(rf_chart_stage_lists + map * 8);
-  return stages ? stages[0] : 0xffff;
+  u16 camp;
+  return rf_map_stages(map, rf_chart_stage_lists, &camp) ? camp : 0xffff;
 }
 
 /* The map draw's has_map call: 1 if it was ours, then handled only when a chart answers. */
 static int charts_call(struct rf_menu *m, u32 site) {
   if (m->site != site + 1) return 0;
   if ((u32)rf_perks_charts == 1) {
-    const u32 map = quest_map();
+    const u32 map = rf_quest_map(rf_chart_stage_manager);
     for (u32 p = 1; p < PERKS && !m->handled; p++) {
       if (!owned(p)) continue;
       if (chart_area(p)) {
@@ -76,7 +66,7 @@ static int charts_call(struct rf_menu *m, u32 site) {
           m->handled = 1;
         }
       } else if (chart_room(p) && m->args[1]) {
-        const u16 stage = *(u16 *)((u8 *)m->args[1] + HUNTER_STAGE);
+        const u16 stage = *(u16 *)((u8 *)m->args[1] + UNIT_AREA);
         if (stage == map_camp(map)) {
           m->result = 1;
           m->handled = 1;

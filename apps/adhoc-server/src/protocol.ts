@@ -192,6 +192,20 @@ export const BEACON = "WHTSTN01";
 /** Its BSSID, which the disc checks too (`packages/whetstone/blob/beacon.h`): fixed, so a group of that name elsewhere doesn't pass. */
 export const BEACON_BSSID = Uint8Array.of(0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8);
 
+/**
+ * The hub: a peer that isn't a player, announced to everyone in the village
+ * group. A datagram sent to it goes to the rest of the sender's group, so a
+ * newer disc sends each packet once instead of a copy per peer (as PPSSPP
+ * sends a broadcast). Its MAC is locally administered ("WHST" in it); its IP
+ * is one no login is given, in the made-up 10.x range the players have.
+ */
+export const HUB_GROUP = "POKKE";
+export const HUB_MAC = Uint8Array.of(0x02, 0x57, 0x48, 0x53, 0x54, 0x00);
+export const HUB = "025748535400";
+export const HUB_NUMBER = macNumber(HUB_MAC);
+export const HUB_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charCodeAt(i) || 0);
+export const HUB_IP = 0x0afffffe;
+
 export function gameKey(product: string): string {
   const code = product
     .toUpperCase()

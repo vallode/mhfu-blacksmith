@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import {
   COLOUR_BLIND_MODES,
   type Colours,
@@ -28,8 +26,10 @@ import {
 } from "../src/patches/hud-text.js";
 import { codeSegment, jalTo } from "../src/patches/mips.js";
 import { COLOUR_BLIND_MARKERS } from "../src/patches/node-map.js";
-import { apart, channels, closest, contrast, type Vec } from "./colour-vision.js";
+import { channels, closest, contrast, type Vec } from "./colour-vision.js";
+import { bootBlob, elfWith, VADDR } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
+import { saved } from "./save-data.js";
 
 /** Who each setting is for; everyone else has to manage with it too. */
 const SEEN_BY = [[], ["normal", "protan", "deutan"], ["normal", "tritan"]] as const;
@@ -108,7 +108,6 @@ test("the reward categories' tints can be told apart over the game's black cells
 
 // --- Finding the game's tables ---
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 const SIZE = 0x10000;
 const PRINTER_GLOBAL = 0x08a631a8;
@@ -129,14 +128,7 @@ const AT = {
 };
 
 function eboot(change: (elf: Buffer) => void = () => {}): Buffer {
-  const elf = Buffer.alloc(CODE + SIZE);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(SIZE, 0x44);
+  const elf = elfWith([], { offset: CODE, size: SIZE });
   const put = (vaddr: number, words: readonly number[]) =>
     words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + vaddr - VADDR + k * 4));
   put(AT.setters, TEXT_SETTERS);
@@ -187,7 +179,6 @@ test("without the game's sharpness routine there's no letter, and the report say
 
 // --- The blob ---
 
-const BLOB = 0x09d65500;
 const SAVE = 0x09200000;
 const HUD = 0x09300000;
 const HUNTER = 0x09310000;
@@ -195,7 +186,7 @@ const PRINTER = 0x09320000;
 const LEVEL = 0x09330000;
 const PRINTED = 0x09340000;
 /** `colour_blind` in the save: `struct rf_save_data` (`blob/rf.h`). */
-const CHOICE = SAVE + 0x666e0 + 2132;
+const CHOICE = saved("colour_blind", SAVE);
 
 function setup(setting = COLOUR_BLIND_MODES[0]!, chosen = 0) {
   const elf = eboot();
@@ -203,16 +194,13 @@ function setup(setting = COLOUR_BLIND_MODES[0]!, chosen = 0) {
   assert.ok(typeof found !== "string", String(found));
   const level = Buffer.alloc(4);
   level.writeUInt32LE(LEVEL);
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...colourBlindObjects()],
-    BLOB,
-    found.externs,
-    undefined,
-    { ...found.data, rf_colour_level_fn: level },
-  );
-  const cpu = new Cpu();
+  const g = bootBlob({
+    objects: colourBlindObjects(),
+    externs: found.externs,
+    data: { ...found.data, rf_colour_level_fn: level },
+  });
+  const { cpu } = g;
   cpu.write(VADDR, elf.subarray(CODE));
-  cpu.write(BLOB, blob.image);
   cpu.fill(SAVE, 0x6af40, 0);
   cpu.fill(HUD, 0x2000, 0);
   cpu.fill(HUNTER, 0x2000, 0);
@@ -221,10 +209,10 @@ function setup(setting = COLOUR_BLIND_MODES[0]!, chosen = 0) {
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU8(HUNTER + 0x4e9, 5);
   cpu.load(LEVEL, [0x03e00008, 0x00a01021]); // jr ra; move v0, a1: the sharpness is its level
-  cpu.setU32(SAVE + 0x666e0 + 4, 0x31534652); // an older save's data
+  cpu.setU32(saved("magic", SAVE), 0x31534652); // an older save's data
   cpu.setU8(CHOICE, chosen);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
-  return { cpu, hook: (n: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [HUD]) };
+  g.init(0, SAVE);
+  return { cpu, hook: (n: number) => g.hook(n, HUD) };
 }
 
 const tableOf = (cpu: Cpu, name: keyof typeof TABLES) =>

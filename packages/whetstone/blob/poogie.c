@@ -56,10 +56,7 @@ extern u8 *const rf_poogie_hunters[];  /* the global holding the hunters' object
 #define NONE 0xffff
 
 /* The hunter: its action, the action's step, and the pet's frame count. */
-#define HUNTER_ACTION 0x299
-#define HUNTER_STEP 0x1d5
 #define HUNTER_PET_COUNT 0x698
-#define SAVE_HUNTER 0x28 /* u8: the local hunter's index */
 #define PET_ACTION 0x1f
 #define PET_COUNTING 1
 /* The game's happy window (260-279) and Gentle Hands' (240-299). */
@@ -172,7 +169,7 @@ static void gentle(void) {
       *(const u32 *)rf_poogie_pet_site == (u32)rf_poogie_pet_word && *rf_poogie_hunters) {
     h = (u8 *)((u32 (*)(u8 *, u32))rf_poogie_hunter)(*rf_poogie_hunters, save_struct[SAVE_HUNTER]);
   }
-  if (!h || h[HUNTER_ACTION] != PET_ACTION || h[HUNTER_STEP] != PET_COUNTING) {
+  if (!h || h[UNIT_ACTION] != PET_ACTION || h[HUNTER_STEP] != PET_COUNTING) {
     pet_counting = 0;
     return;
   }

@@ -20,27 +20,15 @@
  * lock while it shows.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/intro.ts, menu.ts). */
 extern const u8 rf_intro_site[]; /* the town HUD's layer-11 draw call's site */
-extern u8 *const rf_pad[];       /* the global holding the game's pad object */
-extern u8 *const rf_printer[];   /* the global holding the text printer */
-extern const u8 rf_print[];      /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-extern const u8 rf_window[];     /* window(hud, rect, text, alpha): a framed box */
 extern const char rf_version[];  /* data: Whetstone's version, "2026.12.01" */
-/* The disc's confirm and back buttons (menu.ts; weak: EU's × and ○). */
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
-__attribute__((weak)) extern const u8 rf_menu_back[];
 /* menu.c's count of settings: none, and the window leaves the Settings lines out. */
 __attribute__((weak)) u32 rf_menu_settings(void);
 
-#define PAD_LOCK 0x17     /* the pad object's input lock */
-#define CTRL_BUTTONS 4    /* SceCtrlData's buttons */
 #define VILLAGE_OPEN 0x111d /* the HUD's village START menu: 1 while open */
-#define HUD_LAYER 0x534   /* the layer the HUD draws into: 9 to 14, drawn in order */
-#define TOP_LAYER 14
-#define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
-#define TOP_TEXT_LAYER 5
 
 /* Frames of calm before it opens: only enough to skip a dialogue or menu
  * opening on the same frame. The hunter can move until it opens. */
@@ -80,9 +68,6 @@ static char *put(char *p, const char *s) {
   return p;
 }
 
-static u32 confirm_button(void) { return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS; }
-static u32 back_button(void) { return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE; }
-
 /* Each line ends in '\n'; `lines` counts them. */
 static char *line(char *p, const char *s) {
   p = put(p, s);
@@ -99,6 +84,9 @@ static void compose(void) {
   p = line(p, "Thanks for trying Whetstone, a complete overhaul to the");
   p = line(p, "Freedom Unite experience. It includes changes to almost");
   p = line(p, "every aspect of the game. Visit the website for more info.");
+  p = line(p, "");
+  p = line(p, "~C06Online~C00  Hunt with others in Pokke and the Gathering Hall.");
+  p = line(p, "Find hunters on Discord: ~C05whetstone.vallode.com/link~C00");
   if (!rf_menu_settings || rf_menu_settings()) {
     p = line(p, "");
     p = line(p, "~C06Settings~C00  Press ~B06 and choose ~C05Whetstone~C00, the last entry");
@@ -106,7 +94,7 @@ static void compose(void) {
     p = line(p, "your savefile.");
   }
   p[-1] = 0; /* no '\n' after the last */
-  char *f = put(footer, confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00");
+  char *f = put(footer, rf_confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00");
   put(f, " :Close");
 }
 
@@ -166,7 +154,7 @@ static void town(u8 *arg) {
     lock(1);
   }
   last_drawn = frames;
-  const u32 close = confirm_button() | back_button() | RF_BUTTON_START;
+  const u32 close = rf_confirm_button() | rf_back_button() | RF_BUTTON_START;
   if (pressed & close) {
     open = 0;
     data->intro = RF_INTRO_SEEN;

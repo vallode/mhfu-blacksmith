@@ -38,24 +38,15 @@
  * page of fills to find how many the HUD takes; × goes on to the tree.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks.ts). */
 extern const u8 rf_perks_site[];  /* the talk's call's site; the map's is the next */
 extern const u8 rf_chat_talk[];   /* talk(talk object): 2 to go on, 0 or 3 to end */
-extern u8 *const rf_town_hud[];   /* the global holding the HUD the town's message box draws with */
 extern const u8 rf_show_message[]; /* show_message(hud, text, progress, kind, flag) */
-extern u8 *const rf_pad[];        /* the global holding the game's pad object */
-extern u8 *const rf_printer[];    /* the global holding the text printer */
-extern const u8 rf_print[];       /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-extern const u8 rf_window[];      /* window(hud, rect, text, alpha) */
-extern const u8 rf_fill[];        /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
-/* item_icon(hud, item, x, y, w, h, marks, alpha): 16 pixels below a width of 21, else 24 */
-extern const u8 rf_item_icon[];
+/* rf_item_icon (rf-util.h) draws 16 pixels high below a width of 21, else 24. */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index, 0, 0) */
 __attribute__((weak)) extern const u8 rf_hud_sprites[]; /* EBOOT's 12-byte sprite-record table */
-extern const u8 rf_sound[];       /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
-extern u8 *const rf_sound_object[];
-extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× or ○) */
 extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
 
 /* The talk object (src/patches/perks.ts). */
@@ -66,21 +57,16 @@ extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
 /* The Guild Hall Felyne's talk ID. */
 #define FELYNE 0x14
 /* The attacking monster (the hunter's +0x2F4) and its species (the monster's +0x1E8). */
-#define HUNTER_MONSTER 0x2f4
-#define MONSTER_SPECIES 0x1e8
 /* The reaction handlers' has_skill calls after the map draw's (src/patches/perks.ts). */
 #define NERVE_CALLS 7
 
 /* Input: the raw SceCtrlData (its stick's bytes after the buttons), and the pad object's input
  * lock. */
-#define CTRL_BUTTONS 4
 #define CTRL_STICK_X 8
 #define CTRL_STICK_Y 9
-#define PAD_LOCK 0x17
 #define B_TRIANGLE 0x1000
 
 #define SOUND_BOUGHT 25
-#define SOUND_REFUSED 21
 #define SOUND_REFUNDED 19
 
 /*
@@ -560,17 +546,6 @@ static void greeting(void) {
 }
 
 /* What window() sets on the printer, put back after. */
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_COLOUR 0x12e
-#define PRINTER_LAYER 0x12f
-#define PRINTER_LINE_H 0x15f
-/* The HUD's layers: shapes go to the HUD's +0x534 (9 to 14, drawn in order), text to 9 plus the
- * printer's +0x12F. The window goes in the last, its text with it. */
-#define HUD_LAYER 0x534
-#define TOP_LAYER 14
-#define TOP_TEXT_LAYER 5
-
 /* The rect window() reads. */
 typedef struct {
   u16 x, y, w, h;
@@ -1951,18 +1926,13 @@ static void move(u32 p) {
   const s32 ox = cursor != NONE ? perks[cursor].x : cur_x >> SUB;
   const s32 oy = cursor != NONE ? perks[cursor].y : cur_y >> SUB;
   s32 best = -1, best_cost = 0;
-  /*
-   * At sea, any island's perk; else its region's first (pass 0), then the others' (1). An
-   * uncharted perk, found, is in no island: it comes last (2), only with no island's perk that
-   * way, and from one no island is the cursor's, nor is a route linked to it.
-   */
-  const int adrift = cursor != NONE && uncharted_perk(cursor) >= 0;
-  for (int pass = cursor == NONE; pass < 3 && best < 0; pass++) {
+  /* At sea, any perk; else its region's first (pass 0), then the others'. */
+  for (int pass = cursor == NONE; pass < 2 && best < 0; pass++) {
     for (u32 q = 0; q < PERKS; q++) {
       if (q == cursor || !shown(q)) continue;
-      if ((uncharted_perk(q) >= 0) != (pass == 2)) continue;
-      const int lone = pass == 2 || adrift;
-      if (pass < 2 && cursor != NONE && (perk_region[q] == perk_region[cursor] && !lone) == pass) continue;
+      /* An uncharted perk is in no island: never the cursor's region, nor linked to it. */
+      const int lone = uncharted_perk(q) >= 0 || (cursor != NONE && uncharted_perk(cursor) >= 0);
+      if (cursor != NONE && (perk_region[q] == perk_region[cursor] && !lone) == pass) continue;
       const s32 ax = perks[q].x - ox, ay = perks[q].y - oy;
       const s32 along = ax * dx + ay * dy;
       if (along <= 0) continue;
@@ -2127,8 +2097,8 @@ static void call(u8 *arg) {
   if (m->site >= site + 2 && m->site < site + 2 + NERVE_CALLS) {
     /* An owned Nerve perk answers for its monster: 1 is the skill that blocks the effect. */
     u8 *hunter = (u8 *)m->args[0];
-    u8 *monster = hunter ? *(u8 **)(hunter + HUNTER_MONSTER) : 0;
-    if (monster && nerve_covers(monster[MONSTER_SPECIES])) {
+    u8 *monster = hunter ? *(u8 **)(hunter + HUNTER_TARGET) : 0;
+    if (monster && nerve_covers(monster[UNIT_TYPE])) {
       m->result = 1;
       m->handled = 1;
     }

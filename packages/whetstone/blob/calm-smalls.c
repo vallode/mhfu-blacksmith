@@ -28,16 +28,7 @@ extern const u8 rf_calm_choices[] __attribute__((weak));
 /* A constant, 1 when Cephalos's distance bands were changed. */
 extern const u8 rf_calm_cephalos[] __attribute__((weak));
 
-#define MANAGER_SLOTS 0x1220
 #define SLOTS 20
-#define FLAGS 0x4 /* bit 0: active */
-#define EM_ID 0x1e8
-#define AREA 0x29a
-#define HP 0x2e4
-#define SPECIES 90
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_SET 0x14f /* the species' stat set: 0 for small monsters */
-#define HUD_HUNTER 0x530
 #define OFFSET 0xffffff
 #define CEPHALOS 34
 #define CHUNK_BANDS 0xa0 /* two sets of 0x20 bytes, four f32 first */
@@ -51,17 +42,17 @@ static const u32 game_bands[2][4] = {{F300, F700, 0x451c4000, 0x457a0000},
 static const u32 near_bands[4] = {F300, F700, FAR, FAR};
 
 static int is_large(const u8 *m) {
-  u32 em = m[EM_ID];
-  return em > 0 && em < SPECIES && (s8)rf_em_chunks[em * CHUNK_BYTES + CHUNK_SET] > 0;
+  u32 em = m[UNIT_TYPE];
+  return em > 0 && em < EM_SPECIES && (s8)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
 static int large_in(u32 area) {
   const u8 *manager = *rf_monsters;
   if (!manager) return 0;
   for (u32 slot = 0; slot < SLOTS; slot++) {
-    const u8 *m = *(u8 *const *)(manager + MANAGER_SLOTS + slot * 4);
-    if (m && (m[FLAGS] & 1) && is_large(m) && *(const u16 *)(m + AREA) == area &&
-        *(const s16 *)(m + HP) > 0)
+    const u8 *m = *(u8 *const *)(manager + MANAGER_MONSTERS + slot * 4);
+    if (m && (m[UNIT_FLAGS] & 1) && is_large(m) && *(const u16 *)(m + UNIT_AREA) == area &&
+        *(const s16 *)(m + UNIT_HP) > 0)
       return 1;
   }
   return 0;
@@ -73,7 +64,7 @@ static void choose(u8 *p) {
   const u8 *m = (const u8 *)call->args[0];
   const u8 *pc = (const u8 *)call->args[1];
   /* Only a choice's start (`80 00`) reads weights. */
-  if (*pc || is_large(m) || !large_in(*(const u16 *)(m + AREA))) return;
+  if (*pc || is_large(m) || !large_in(*(const u16 *)(m + UNIT_AREA))) return;
   const u32 at = (u32)(pc - 1 - rf_game_task);
   for (const u32 *t = (const u32 *)rf_calm_choices; *t; t += 1 + (*t >> 24)) {
     if ((*t & OFFSET) != at) continue;
@@ -96,8 +87,8 @@ static void frame(u8 *hud) {
   if (name[0] != 0x656d6167 || name[1] != 0x7361745f) return; /* "game_tas" */
   const u8 *hunter = *(u8 *const *)(hud + HUD_HUNTER);
   if (!hunter) return;
-  const int calm = large_in(*(const u16 *)(hunter + AREA));
-  u32 *sets = (u32 *)(rf_em_chunks + CEPHALOS * CHUNK_BYTES + CHUNK_BANDS);
+  const int calm = large_in(*(const u16 *)(hunter + UNIT_AREA));
+  u32 *sets = (u32 *)(rf_em_chunks + CEPHALOS * EM_CHUNK_BYTES + CHUNK_BANDS);
   for (u32 s = 0; s < 2; s++) {
     for (u32 k = 0; k < 4; k++) sets[s * 8 + k] = calm ? game_bands[s][k] : near_bands[k];
   }

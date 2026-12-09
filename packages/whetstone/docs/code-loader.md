@@ -30,12 +30,17 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1.25 MB (`BLOB_ROOM`; it was
-512 KB until every option on outgrew it, then 1 MB until online play's village
-ghosts went in with the defaults). The memory only grows by the blob's
-own size, and a 1.25 MB blob would end at 0x09EA5500 on EU, inside the free
+reads the blob into it at boot. A blob can be up to 1.5 MB (`BLOB_ROOM`; it was
+512 KB until every option on outgrew it, 1 MB until online play's village
+ghosts went in with the defaults, then 1.25 MB until every option was on by
+default and the ghosts wore armor: 1,349 KB). The memory only grows by the blob's
+own size, and a 1.5 MB blob would end at 0x09EE5500 on EU, inside the free
 block the [PRX alternative](#prx-alternative-not-built) found in a PPSSPP
-savestate (up to 0x09FE1C00), with about 1.25 MB left above it. That's
+savestate (up to 0x09FE1C00), with about 1 MB left above it. What the blob
+doesn't take stays the system's: the village ghosts' armor cache asks for its
+block from it and leaves 192 KB free
+([Multiplayer](multiplayer.md), "Memory"), so a bigger blob means a smaller
+cache. That's
 PPSSPP only: real hardware, and the modules the game may load later (DLC
 download's `sceHttp`/`sceSsl`), are open questions there.
 
@@ -46,10 +51,18 @@ The loader goes in without the START menu entry and everything that goes with
 it. It's left out altogether if that's still too big, or if every part of the
 blob goes with the menu. Two checks catch it:
 
-- `packages/randomfu/test/blob-room.test.ts` (in CI) adds up every committed
-  object and requires 256 KB to be left for what's built per disc.
+- `test/blob-room.test.ts` (in CI) adds up every committed object and
+  requires 448 KB to be left for what's built per disc (379 KB with the
+  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB).
+  randomfu's test of the same name adds its own objects, and runs only with
+  `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc with something that didn't fit, and on
   a disc with the defaults that leaves anything out.
+
+With the defaults at #743 the blob is 1,349,212 bytes on EU and US
+(1,349,248 on JP, 1,348,992 on FUC): 383 KB of code, 96 KB of data, 490 KB
+of zeroed buffers (the village ghosts' skinned vertices are 252 KB of it) and
+379 KB of per-disc tables. The older, finer breakdown follows.
 
 What takes the room, in bytes. Measured 2026-12-05 on `main` at #598 with the
 area exit glow (#596, not merged then) added on top:
@@ -359,7 +372,7 @@ first two words of the routine that links flat draws (EU 0x088596C8, about
 the sound's panning can be left alone. With them go the wider on-screen
 checks (`src/patches/ratio.ts`, `BOUNDS_CHECKS`).
 
-An entry hook with `regs` (hooks 12 and 13, `blob/pact.c`'s Dry) gets a pointer to the ten registers the stub saved, `u32[10]` in the order above, and the stub loads them back after it: a hook may rewrite the arguments the game's routine goes on with (13 sets a heal's amount to 0), and reads `$t0`-`$t3`, the fifth to eighth.
+An entry hook with `regs` (hooks 12 and 13, the Hunter's Pact's Dry: `blob/pact-window.c` and `blob/pact-keep.c`, which `pact.c` includes) gets a pointer to the ten registers the stub saved, `u32[10]` in the order above, and the stub loads them back after it: a hook may rewrite the arguments the game's routine goes on with (13 sets a heal's amount to 0), and reads `$t0`-`$t3`, the fifth to eighth.
 
 In the blob, `blob/runtime.c` defines `rf_init` and `rf_hook0`…, and
 features register callbacks with `rf_on(RF_HOOK_*, fn)` from their init
@@ -514,10 +527,10 @@ walk in the interpreter.
 
 ## Hunter's Pact
 
-randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
-`monsters.c`, and a reward pool made per seed (`pactPool` in
-`packages/randomfu/src/patches/pact.ts`, handed to `applyMods` as a
-`LoaderFeature`), linked in as
+Whetstone's `blob/pact.c` (with the parts it includes, `blob/pact-*.c`) on
+hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
+(`pactPool` in `src/patches/pact-pool.ts`; `pactFeature` in
+`src/patches/pact.ts` hands it to `applyMods` as a `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
 
 - **Quest start.** Hook 0 sees a new quest when hook 2 saw `game_task`
@@ -603,7 +616,7 @@ randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
   quest left unfinished never reaches the hook, and the next quest forgets
   the pact.
 
-`packages/randomfu/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
+`packages/whetstone/test/pact*.test.ts` run it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
 ## Elite monsters
@@ -753,8 +766,10 @@ base64 into `src/blob/*-object.ts`; randomfu's `blob/build.mjs` does
 the same for its own, into `packages/randomfu/src/blob/`). Whetstone and
 randomfu run in the browser (`apps/whetstone`, `apps/randomfu`), and
 players shouldn't need a compiler. The objects are
-relocatable, so one object serves both regions. They're a few hundred
-bytes each and diffable as source plus a regenerated file. The catch:
+relocatable, so one object serves all four discs (EU, US, JP, FUC). They're
+regenerated files of single-line base64, from a few KB up to hundreds of KB
+(`perks-object.ts` is about 296 KB), so review the C source, not the diff. The
+catch:
 whoever edits `blob/*.c` (or a header randomfu's C includes) must run the build script with clang installed.
 Clang versions change the bytes, so `blob/compile.mjs` pins one, and CI
 rebuilds the objects with it and compares (`node blob/build.mjs --check`).
@@ -909,6 +924,31 @@ camera's read of the yaw it turns to (EU 0x08887614): its call's `game` is
 two words left in the projection update, `jr $ra; lh $v0, 0x80($a0)`, and
 the blob knows its call by that address, since its site number depends on
 whether Send All is on.
+
+**How the calls get their numbers.** A call's site is `FIRST_CALL_SITE`
+plus its place in the list, so the list's order is on the disc. Each
+feature declares its own calls (`LoaderPart.calls`), and a call that blob
+code knows by its number names the extern that gets it (`LoaderCall.site`,
+such as `rf_bestiary_site`). The Guild perks give a group per track
+(`Perks.calls`, `callTrack` in `perks.ts`), each naming the extern of its
+first call (`rf_perks_fortune_site`), which is `NO_SITE` when the track
+isn't in. `numberCalls` (`game-hooks.ts`) numbers the groups in order and
+returns the calls and every site extern. The order is `CALL_ORDER` in
+`mods.ts`: the features of `MENU_FEATURES` and photo mode, the target
+camera's after Send All's, then the perks' tracks, which isn't the link
+order. After them come the screen ratio's (`rf_ratio_pins`), Reward screen
+categories' (whose capture/break pick is the Fortune perks' call when
+they're in), scent's, the small monsters' calm, online play's and last
+the pact's and a randomizer's features'. A feature with calls but no place
+in `CALL_ORDER` is refused (`menuCallGroups` throws), and
+`test/call-sites.test.ts` checks that every one of `MENU_FEATURES` has one.
+
+A group may share a call an earlier one took, rather than hooking it
+twice: the menu features' by address (a later taker's site is left unset,
+as it always was), the pact's and a randomizer's by address and file.
+The groups that go in with the START menu entry are `optional`: a lean
+loader (one that doesn't fit with them) leaves them out, and every site
+they name is `NO_SITE` there.
 
 `menu.c` gives the label "Whetstone" only when a feature has added a
 setting. While the list's cursor is on it and the help bar shows (`+0x5E8`

@@ -20,6 +20,7 @@
  * to clothing's otherwise.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/face-gender.ts). */
 extern const u8 rf_look_label_site[];
@@ -44,10 +45,6 @@ extern const u8 rf_look_armor1[];
 extern const u8 rf_look_armor2[];
 extern const u8 rf_look_armor3[];
 extern const u8 rf_look_armor4[];
-extern u8 *const rf_town_hud[];
-extern const u8 rf_sound[]; /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
-extern u8 *const rf_sound_object[];
-extern const u8 rf_box[]; /* box(hud, list, title, cursor, alpha, names) */
 
 /* The house menu's object. */
 #define PAGE_OPEN 0x01 /* 1 while one of the bookshelf's pages is open */
@@ -73,7 +70,6 @@ extern const u8 rf_box[]; /* box(hud, list, title, cursor, alpha, names) */
 #define RUN_DONE 3
 
 /* The save's character: its sex (0 male, 1 female), voice and face, and the equipment box. */
-#define CHARACTER 0x4a0
 #define SEX 0x13
 #define VOICE 0x14
 #define FACE 0x16
@@ -87,11 +83,6 @@ extern const u8 rf_box[]; /* box(hud, list, title, cursor, alpha, names) */
 /* As character creation offers them, for either sex. */
 #define FACES 32
 #define VOICES 17
-
-#define SOUND_MOVE 9
-#define SOUND_CHOOSE 0x13
-#define SOUND_BACK 0x14
-#define SOUND_REFUSED 0x15
 
 #define TEMPLATE_BYTES 0x18
 #define TEMPLATE_ROWS 0xa
@@ -107,7 +98,7 @@ static u32 dropped; /* armor pieces the change of gender leaves off */
 static u32 original; /* the face the hunter had when Change Face opened (or was last confirmed) */
 static u32 shown;    /* the face the hunter is wearing now: the cursor's, once the rebuild is queued */
 
-static u8 *character(void) { return save + CHARACTER; }
+static u8 *character(void) { return save + SAVE_FILE; }
 
 /* The open row's: the save byte it changes and how many choices it has. */
 static u32 field(const u8 *q) {
@@ -115,15 +106,6 @@ static u32 field(const u8 *q) {
 }
 static u32 choices(const u8 *q) {
   return q[ROW] == FACE_ROW ? FACES : q[ROW] == GENDER_ROW ? 2 : VOICES;
-}
-
-static void sound(u32 id) {
-  rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
-}
-
-static char *copy(char *p, const char *s) {
-  while (*s) *p++ = *s++;
-  return p;
 }
 
 static char *number(char *p, u32 n) {
@@ -171,10 +153,10 @@ static const char *gender_caption(u8 *q) {
   const u32 sex = character()[SEX];
   const u32 n = q[CURSOR] != sex ? misfits(q, q[CURSOR]) : 0;
   if (!n) return gender_help;
-  char *p = copy(misfit_line, gender_help);
-  p = copy(p, "\n~C02");
+  char *p = rf_copy(misfit_line, gender_help);
+  p = rf_copy(p, "\n~C02");
   p = number(p, n);
-  p = copy(p, n == 1 ? " armor piece won't fit.~C00" : " armor pieces won't fit.~C00");
+  p = rf_copy(p, n == 1 ? " armor piece won't fit.~C00" : " armor pieces won't fit.~C00");
   *p = 0;
   return misfit_line;
 }
@@ -216,8 +198,8 @@ static u32 run(u8 *q) {
     if (!gender || !dropped) {
       caption = changed;
     } else {
-      char *p = copy(changed_line, changed);
-      p = copy(p, "\nArmor that doesn't fit stays\nin your Item Box.");
+      char *p = rf_copy(changed_line, changed);
+      p = rf_copy(p, "\nArmor that doesn't fit stays\nin your Item Box.");
       *p = 0;
       caption = changed_line;
     }
@@ -225,7 +207,7 @@ static u32 run(u8 *q) {
   case CHANGED:
     q[CAPTION_FLAGS] = 3;
     if (b & (confirm | back)) {
-      sound(SOUND_CHOOSE);
+      rf_play_sound(SOUND_CHOOSE);
       q[STEP] = LIST;
       caption = help(q);
     }
@@ -233,7 +215,7 @@ static u32 run(u8 *q) {
   }
   /* The list. */
   if (b & back) {
-    sound(SOUND_BACK);
+    rf_play_sound(SOUND_BACK);
     /* Back from a face preview puts the hunter's own face back. */
     if (face && c[FACE] != original) {
       c[FACE] = (u8)original;
@@ -259,13 +241,13 @@ static u32 run(u8 *q) {
   }
   if (to != q[CURSOR]) {
     q[CURSOR] = (u8)to;
-    sound(SOUND_MOVE);
+    rf_play_sound(SOUND_MOVE);
     caption = help(q);
     return RUN_STAY;
   }
   if (!(b & confirm)) return RUN_STAY;
   if (q[CURSOR] == (face ? original : c[field(q)])) {
-    sound(SOUND_REFUSED);
+    rf_play_sound(SOUND_REFUSED);
     caption = q[ROW] == FACE_ROW ? same_face : gender ? same_gender : same_voice;
     return RUN_STAY;
   }
@@ -277,11 +259,11 @@ static u32 run(u8 *q) {
    */
   u8 *hunter = gender ? ((u8 * (*)(u8 *, u32)) rf_look_hunter)(*rf_look_players, 0) : 0;
   if (!room() || (gender && !hunter)) {
-    sound(SOUND_REFUSED);
+    rf_play_sound(SOUND_REFUSED);
     caption = busy;
     return RUN_STAY;
   }
-  sound(SOUND_CHOOSE);
+  rf_play_sound(SOUND_CHOOSE);
   if (gender) {
     dropped = misfits(q, q[CURSOR]);
     hunter[(u32)rf_look_hunter_sex] = q[CURSOR];
@@ -328,27 +310,27 @@ static void draw(u8 *q) {
   for (u32 k = 0; k < shown; k++) {
     const u32 n = first + k;
     char *p = row_text[k];
-    if (n == now) p = copy(p, "~C05");
+    if (n == now) p = rf_copy(p, "~C05");
     if (gender) {
-      p = copy(p, genders[n]);
+      p = rf_copy(p, genders[n]);
     } else {
       /* "Type 01": two digits, as character creation shows them. */
-      p = copy(p, "Type ");
+      p = rf_copy(p, "Type ");
       *p++ = '0' + (n + 1) / 10;
       *p++ = '0' + (n + 1) % 10;
     }
-    if (n == now) p = copy(p, "~C00");
+    if (n == now) p = rf_copy(p, "~C00");
     *p = 0;
     rows[k] = row_text[k];
   }
   /* box() prints the title and then the rows in the title's colour: end it with ~C00. */
-  char *p = copy(title, q[ROW] == FACE_ROW ? "Face List " : gender ? "Gender" : "Voice List ");
+  char *p = rf_copy(title, q[ROW] == FACE_ROW ? "Face List " : gender ? "Gender" : "Voice List ");
   if (!gender) {
     p = number(p, first / PAGE_ROWS + 1);
-    p = copy(p, "/");
+    p = rf_copy(p, "/");
     p = number(p, (count + PAGE_ROWS - 1) / PAGE_ROWS);
   }
-  p = copy(p, "~C00");
+  p = rf_copy(p, "~C00");
   *p = 0;
   for (u32 k = 0; k < TEMPLATE_BYTES; k++) template[k] = rf_look_template[k];
   *(u16 *)(template + TEMPLATE_ROWS) = (u16)shown;

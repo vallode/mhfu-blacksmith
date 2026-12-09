@@ -14,7 +14,7 @@ import { equipmentCreateLayout, equipmentUpgradeLayout } from "mhfu-extract/src/
 import type { GameData } from "../game/load.js";
 import { collectWeaponStats, type WeaponStats } from "../game/weapons.js";
 import { findItemTable } from "../game/item-table.js";
-import { codeSegment, jumpTarget, luiLwAddress } from "./mips.js";
+import { codeSegment, jumpTarget, luiLwAddress, JR_RA } from "./mips.js";
 import type { HookCall } from "./game-hooks.js";
 
 export const BOON = { attack: 1, affinity: 2, element: 3 } as const;
@@ -157,7 +157,6 @@ const ATTACK = [
 const GETTER = [
   0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x908204e9, 0x00808021, 0x00003021, 0x24040005,
 ] as const;
-const JR_RA = 0x03e00008;
 /** `addiu $a1, $zero, 8`: the getter asked for affinity. */
 const ASK_AFFINITY = 0x24050008;
 

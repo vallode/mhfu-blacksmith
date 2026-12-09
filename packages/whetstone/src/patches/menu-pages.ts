@@ -22,9 +22,8 @@
  *   which the cursor's move sets to the cursor.
  */
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import type { HookSites, MenuSites } from "./game-hooks.js";
-import { MENU } from "./game-hooks.js";
-import { functionStart, hiLo, jumpTarget, op } from "./mips.js";
+import { MENU, type HookSites, type MenuSites } from "./game-hooks.js";
+import { functionStart, hiLo, jumpTarget, op, segmentWordsOr0 } from "./mips.js";
 
 /** `li $a3, n`. */
 const LI_A3 = (n: number) => 0x24070000 | n;
@@ -49,10 +48,7 @@ export function prepareMenuPages(
 ): MenuPages | string {
   const { segment } = sites;
   const why = "this EBOOT's START menu paging doesn't match";
-  const at = (vaddr: number) =>
-    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
-      : 0;
+  const at = segmentWordsOr0(vanillaEboot, segment);
   const calls: LoaderCall[] = [];
   const counters: MenuPages["counters"] = [];
   const externs: Record<string, number> = {};

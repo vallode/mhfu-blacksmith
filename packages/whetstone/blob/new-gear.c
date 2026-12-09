@@ -23,6 +23,7 @@
  * second draw, on a HUD layer above the smithy's.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/weapon-tree.ts, new-gear.ts). */
 extern const u8 rf_tree_smithy[];
@@ -38,31 +39,15 @@ extern const u8 rf_tree_title_bar[]; /* title_bar(hud, x, y, w, h): a menu row's
 extern const u8 rf_new_armor_create[]; /* the armor's create entries, 26 bytes each */
 extern const u8 rf_new_armor_flags[];  /* armor_flags(_, piece): who wears it, 1 and 2 the sexes, 4 and 8 Blademaster and Gunner */
 extern const u8 rf_new_part_kinds[];   /* the part menu's rows' box kinds */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[];
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
 
 static u32 call(const void *fn, u32 a, u32 b, u32 c) { return rf_call8(fn, a, b, c, 0, 0, 0, 0, 0); }
 static u8 *save;
 static struct rf_save_data *data(void) { return (struct rf_save_data *)(save + RF_SAVE_DATA); }
 
 /* The smithy's object (weapon-tree.c's fields). */
-#define S_TASK 0x20
-#define S_STEP 0x21
-#define S_SCREEN 0x23
-#define S_MENU1 0x24 /* 0 Weaponcraft, 1 Armorcraft */
-#define S_MENU2 0x25 /* 0 Create, 1 Improve */
 #define S_PART 0x26  /* the part menu's row */
-#define S_ROWS 0x27  /* the menu's rows */
-#define S_LIST 0x10
-#define S_SLIDE 0x18 /* the list's windows' slide: 6 when they're in */
 #define S_WHO 0x30 /* whose armor: 0 both, 1 Blademaster, 2 Gunner */
-#define S_LIST_PAGE 0x32
 #define S_PAGES 0x34
-#define S_LIST_ROW 0x3c
-#define S_CURSOR 0x40
-#define S_COUNT 0x48
-#define S_QUIET 0x50
 #define S_ITEMS 0x6c /* the list's own room */
 #define HUNTER_SEX 0x4e0 /* in what the object's first word points at */
 #define TASK_RUNNING 2
@@ -90,10 +75,7 @@ static const u8 *create(u32 entry) { return rf_new_armor_create + entry * CREATE
 
 /* --- What the hunter has, for the entries listed only once they can be made. --- */
 #define EQUIPMENT_DECORATIONS 0
-#define ITEM_BOX 0x3428
 #define ITEM_BOX_SLOTS 1000
-#define POUCH 0x43c8
-#define POUCH_SLOTS 24
 #define MAX_ITEMS 1280
 static u8 counts[MAX_ITEMS];
 static void count_slots(const u16 *slot, u32 n) {
@@ -107,8 +89,8 @@ static void count_slots(const u16 *slot, u32 n) {
 }
 static void count_items(void) {
   for (u32 k = 0; k < MAX_ITEMS; k++) counts[k] = 0;
-  count_slots((const u16 *)(save + ITEM_BOX), ITEM_BOX_SLOTS);
-  count_slots((const u16 *)(save + POUCH), POUCH_SLOTS);
+  count_slots((const u16 *)(save + SAVE_ITEM_BOX), ITEM_BOX_SLOTS);
+  count_slots((const u16 *)(save + SAVE_POUCH), POUCH_SLOTS);
 }
 static u32 enough(u32 entry) {
   const u16 *m = (const u16 *)(create(entry) + 4);
@@ -181,17 +163,17 @@ static s32 merged_count;
 static u16 merged_first;
 
 static u8 *items(u8 *object) { return object + S_ITEMS; }
-static u32 entry_at(u8 *object, s32 k) { return *(const u16 *)(*(u8 **)(object + S_LIST) + k * L_BYTES + L_ENTRY); }
+static u32 entry_at(u8 *object, s32 k) { return *(const u16 *)(*(u8 **)(object + SMITHY_LIST) + k * L_BYTES + L_ENTRY); }
 
 /* The list as New Armor has it, made with the game's own list of each part; 0 if nothing's new. */
 static u32 merge(u8 *object) {
-  const u8 quiet = object[S_QUIET];
-  object[S_QUIET] = 1;
+  const u8 quiet = object[SMITHY_QUIET];
+  object[SMITHY_QUIET] = 1;
   s32 n = 0;
   for (u32 r = 0; r < PARTS; r++) {
     object[S_PART] = (u8)r;
     call(rf_tree_list, (u32)object, 0, 0);
-    const s32 count = *(const s32 *)(object + S_COUNT);
+    const s32 count = *(const s32 *)(object + SMITHY_COUNT);
     const u8 *l = items(object);
     for (s32 k = 0; k < count && n < MAX_NEW; k++, l += L_BYTES) {
       if (seen(*(const u16 *)(l + L_ENTRY))) continue;
@@ -199,16 +181,16 @@ static u32 merge(u8 *object) {
       n++;
     }
   }
-  object[S_QUIET] = quiet;
+  object[SMITHY_QUIET] = quiet;
   if (!n) return 0;
   u8 *l = items(object);
   for (u32 b = 0; b < (u32)n * L_BYTES; b++) l[b] = merged[b];
-  *(u8 **)(object + S_LIST) = l;
-  *(s32 *)(object + S_COUNT) = n;
+  *(u8 **)(object + SMITHY_LIST) = l;
+  *(s32 *)(object + SMITHY_COUNT) = n;
   *(s16 *)(object + S_PAGES) = (s16)((n + LIST_ROWS - 1) / LIST_ROWS);
-  *(s32 *)(object + S_CURSOR) = 0;
-  *(s16 *)(object + S_LIST_PAGE) = 0;
-  *(s16 *)(object + S_LIST_ROW) = 0;
+  *(s32 *)(object + SMITHY_CURSOR) = 0;
+  *(s16 *)(object + SMITHY_LIST_PAGE) = 0;
+  *(s16 *)(object + SMITHY_LIST_ROW) = 0;
   merged_count = n;
   merged_first = *(const u16 *)(l + L_ENTRY);
   object[S_PART] = (u8)row_of_kind(create(merged_first)[0]);
@@ -217,8 +199,8 @@ static u32 merge(u8 *object) {
 
 /* --- Input and state, before the smithy's task runs. --- */
 static u32 armor_create(const u8 *object) {
-  return object[S_TASK] == TASK_RUNNING && object[S_SCREEN] != SCREEN_DECORATIONS &&
-         object[S_MENU1] == 1 && object[S_MENU2] == 0;
+  return object[SMITHY_TASK] == TASK_RUNNING && object[SMITHY_SCREEN] != SCREEN_DECORATIONS &&
+         object[SMITHY_MENU1] == 1 && object[SMITHY_MENU2] == 0;
 }
 static u8 last_step;
 static s32 last_entry = -1; /* the list's piece under the cursor: seen once it moves off */
@@ -229,13 +211,13 @@ static void leave_list(void) {
 }
 
 static void before_task(u8 *object) {
-  if (object[S_TASK] != TASK_RUNNING) {
+  if (object[SMITHY_TASK] != TASK_RUNNING) {
     leave_list();
     new_view = pending = 0;
     last_step = 0;
     return;
   }
-  const u32 step = object[S_STEP];
+  const u32 step = object[SMITHY_STEP];
   if (step != STEP_LIST) leave_list();
   if (step != last_step && step >= STEP_MENU1 && step <= STEP_PARTS) count_new(object);
   last_step = (u8)step;
@@ -245,7 +227,7 @@ static void before_task(u8 *object) {
     new_view = 0;
     object[S_PART] = new_armor ? NEW_ROW : PARTS - 1;
   }
-  object[S_ROWS] = new_armor ? PARTS + 1 : PARTS;
+  object[SMITHY_ROWS] = new_armor ? PARTS + 1 : PARTS;
   if (object[S_PART] != NEW_ROW) return;
   if (!new_armor) {
     object[S_PART] = PARTS - 1;
@@ -262,39 +244,34 @@ static void before_task(u8 *object) {
 
 /* --- Before the frame's first draw: the list, and the menu's rows as the game draws them. --- */
 static void before_draw(u8 *object) {
-  if (object[S_TASK] != TASK_RUNNING) return;
-  const u32 step = object[S_STEP];
+  if (object[SMITHY_TASK] != TASK_RUNNING) return;
+  const u32 step = object[SMITHY_STEP];
   if (pending && (step == STEP_SLIDE || step == STEP_LIST)) {
     pending = 0;
     new_view = (u8)merge(object);
   }
-  if (step == STEP_PARTS && armor_create(object)) object[S_ROWS] = PARTS;
+  if (step == STEP_PARTS && armor_create(object)) object[SMITHY_ROWS] = PARTS;
   if (!new_view || step != STEP_LIST) return;
   /* Made again by the game (after making a piece, or whose armor it shows): New Armor's again. */
-  const s32 count = *(const s32 *)(object + S_COUNT);
+  const s32 count = *(const s32 *)(object + SMITHY_COUNT);
   if (count != merged_count || !count || entry_at(object, 0) != merged_first) {
-    const s32 cursor = *(const s32 *)(object + S_CURSOR);
+    const s32 cursor = *(const s32 *)(object + SMITHY_CURSOR);
     if (!merge(object)) {
       new_view = 0;
       return;
     }
     if (cursor < merged_count) {
-      *(s32 *)(object + S_CURSOR) = cursor;
-      *(s16 *)(object + S_LIST_PAGE) = (s16)(cursor / LIST_ROWS);
-      *(s16 *)(object + S_LIST_ROW) = (s16)(cursor % LIST_ROWS);
+      *(s32 *)(object + SMITHY_CURSOR) = cursor;
+      *(s16 *)(object + SMITHY_LIST_PAGE) = (s16)(cursor / LIST_ROWS);
+      *(s16 *)(object + SMITHY_LIST_ROW) = (s16)(cursor % LIST_ROWS);
     }
   }
   /* The title is the part of the piece under the cursor. */
-  const u32 r = row_of_kind(create(entry_at(object, *(const s32 *)(object + S_CURSOR)))[0]);
+  const u32 r = row_of_kind(create(entry_at(object, *(const s32 *)(object + SMITHY_CURSOR)))[0]);
   if (r < PARTS) object[S_PART] = (u8)r;
 }
 
 /* --- Drawing, after the smithy's own: badges, and New Armor's row. --- */
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_COLOUR 0x12e
-#define PRINTER_LAYER 0x12f
-#define HUD_LAYER 0x534
 #define BADGE_LAYER 12
 #define BADGE_TEXT_LAYER 3
 #define GLYPH 14
@@ -340,17 +317,17 @@ static void row_badge(u32 row) {
 /* Where a row's name ends, from its text. */
 static s32 name_end(const u8 *row) {
   const u32 at = *(const u32 *)(row + L_NAME);
-  if (at < 0x08800000 || at >= 0x0a000000) return NAME_X;
+  if (!rf_in_ram((const void *)at)) return NAME_X;
   const char *name = (const char *)at;
   s32 n = 0;
   while (n < 64 && name[n]) n++;
   return NAME_X + n * ADVANCE;
 }
 static void list_badges(u8 *object) {
-  const s32 count = *(const s32 *)(object + S_COUNT);
-  const s32 page = *(const s16 *)(object + S_LIST_PAGE);
-  const u8 *l = *(u8 **)(object + S_LIST);
-  const s32 cursor = *(const s32 *)(object + S_CURSOR);
+  const s32 count = *(const s32 *)(object + SMITHY_COUNT);
+  const s32 page = *(const s16 *)(object + SMITHY_LIST_PAGE);
+  const u8 *l = *(u8 **)(object + SMITHY_LIST);
+  const s32 cursor = *(const s32 *)(object + SMITHY_CURSOR);
   if (cursor >= 0 && cursor < count) {
     const u32 entry = entry_at(object, cursor);
     if ((s32)entry != last_entry) leave_list();
@@ -371,13 +348,13 @@ static void list_badges(u8 *object) {
 }
 
 static void draw(u8 *object) {
-  const u32 step = object[S_STEP];
-  if (object[S_SCREEN] == SCREEN_DECORATIONS) return;
+  const u32 step = object[SMITHY_STEP];
+  if (object[SMITHY_SCREEN] == SCREEN_DECORATIONS) return;
   if (step == STEP_MENU1) {
     if (new_weapons) row_badge(0);
     if (new_armor) row_badge(1);
   } else if (step == STEP_MENU2) {
-    if (object[S_MENU1] == 1 && new_armor) row_badge(0);
+    if (object[SMITHY_MENU1] == 1 && new_armor) row_badge(0);
   } else if (step == STEP_PARTS && armor_create(object)) {
     for (u32 r = 0; r < PARTS; r++) {
       if (new_parts[r]) row_badge(r);
@@ -387,12 +364,12 @@ static void draw(u8 *object) {
     rf_call8(rf_tree_title_bar, (u32)hud, BAR_X, (u32)y, BAR_W, BAR_H, 0, 0, 0);
     text(BAR_X + 4, y + 5, "New Armor", new_armor ? WHITE : GREY, GLYPH);
     if (new_armor) row_badge(NEW_ROW);
-  } else if (step == STEP_LIST && armor_create(object) && object[S_SLIDE] == SLID_IN) {
+  } else if (step == STEP_LIST && armor_create(object) && object[SMITHY_SLIDE] == SLID_IN) {
     list_badges(object);
   }
 }
 static void draw_over(u8 *object) {
-  if (object[S_TASK] != TASK_RUNNING) return;
+  if (object[SMITHY_TASK] != TASK_RUNNING) return;
   u8 *printer = *rf_printer;
   hud = *rf_tree_hud;
   if (!printer || !hud) return;

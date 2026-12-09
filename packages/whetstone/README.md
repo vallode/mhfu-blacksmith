@@ -40,15 +40,26 @@ the original is never written to. A dry run returns the log only.
 
 `src/mods.ts` (`applyMods`) runs every mod over loaded game data and links
 the code loader. It's deterministic: the same disc and settings give the
-same disc. A mod with blob code describes itself in its patch file as a
-`LoaderFeature` (`improvePips` in `src/patches/improve-pips.ts`), and
-`applyMods` goes through its lists of them, grouped by what goes in between:
-`MENU_FEATURES` hook the START menus' calls and go in and out with
-Whetstone's entry there, and `STANDALONE_FEATURES` (`monsterHp` in
-`src/patches/monster-hp.ts`) go in without it. The mods that depend on each
-other, or work without the loader, are still wired up there one by one. One
-the START menu's window switches (`inGame`: `hideHelmet` in
-`src/patches/helmet.ts`) goes in even when it's off. A Whetstone settings string is "WS" plus base64url JSON of the
+same disc. It runs in phases: the monster AI's data patches, the early data
+patches, the blob's features and the code loader they go in (prepared,
+installed, then reported on), the patches every disc gets, a randomizer's
+late patches, then the last data patches. A mod with blob code describes
+itself in its patch file as a `LoaderFeature` (`improvePips` in
+`src/patches/improve-pips.ts`), and `applyMods` goes through its lists of
+them, grouped by what goes in between: `MENU_FEATURES` hook the START menus'
+calls and go in and out with Whetstone's entry there,
+`STANDALONE_FEATURES` (`monsterHp` in `src/patches/monster-hp.ts`) go in
+without it, and `FIXED_FEATURES` (`khezuScent` in `src/patches/scent.ts`)
+go in only when they're on. One the START menu's window switches
+(`inGame`: `hideHelmet` in `src/patches/helmet.ts`) goes in even when it's
+off. A mod without blob code is a `StaticMod` in `EARLY_MODS`, `DISC_MODS`
+or `DATA_MODS`. Adding a mod means adding it to its list; the lists' order
+is the link and report order, and another order is another disc. The mods
+that need something of each other's (the camera, screen ratio and target
+camera; elites, Aggression's pauses and calm small monsters; online play;
+reward screen categories, the START menu entry and the Guild perks) are
+each have a step of their own in `prepareLoader` (`prepareCameraCode`,
+`prepareElites` and the like), which share a `LoaderPlan`. A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
 isn't its default.
 
@@ -146,12 +157,12 @@ Several mods run as blob code on the code loader (see "Code loader").
 
 | Setting                                                               | Default  | What it does                                                                                                                                                                                                                   |
 | --------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`weapons.elementMotion`](docs/hunter.md#element-by-motion-value)     | off      | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold                                                                                                                           |
+| [`weapons.elementMotion`](docs/hunter.md#element-by-motion-value)     | on       | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold                                                                                                                           |
 | [`weapons.elementMotionFrom`](docs/hunter.md#element-by-motion-value) | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                                                                                                                         |
-| [`monsterAi.aggression`](docs/monsters.md#monster-aggression)         | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                                                                                                                         |
-| [`monsterAi.reach`](docs/monsters.md#monster-reach)                   | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                                                                                    |
-| [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)            | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                                                                                            |
-| [`monsterAi.dung`](docs/monsters.md#dung-bombs-drive-monsters-off)    | off      | A Dung Bomb makes a large monster leave the area, even mid-fight                                                                                                                                                               |
+| [`monsterAi.aggression`](docs/monsters.md#monster-aggression)         | `more`   | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                                                                                                                         |
+| [`monsterAi.reach`](docs/monsters.md#monster-reach)                   | `less`   | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                                                                                    |
+| [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)            | on       | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                                                                                            |
+| [`monsterAi.dung`](docs/monsters.md#dung-bombs-drive-monsters-off)    | on       | A Dung Bomb makes a large monster leave the area, even mid-fight                                                                                                                                                               |
 | [`mods.buttonIcons`](docs/start-menu.md#button-icons)                 | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                                                                                         |
 | [`camera.aspect`](docs/camera.md)                                     | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it                                                                                               |
 | [`camera.hudEdges`](docs/camera.md)                                   | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                                                                                                                          |
@@ -168,10 +179,10 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                     | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                                                                                                                        |
 | [`hud.size`](docs/hud.md#hud-size)                                    | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                                                                                                                         |
 | [`hud.minimapSize`](docs/hud.md#minimap-size)                         | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                                                                                                               |
-| [`elites.enabled`](docs/monsters.md#elite-monsters)                   | off      | Some large monsters are stronger elites, and their quests pay more                                                                                                                                                             |
+| [`elites.enabled`](docs/monsters.md#elite-monsters)                   | on       | Some large monsters are stronger elites, and their quests pay more                                                                                                                                                             |
 | [`elites.chance`](docs/monsters.md#elite-monsters)                    | 12       | Each large monster's chance of being an elite, in percent                                                                                                                                                                      |
-| [`pact.enabled`](docs/pact.md)                                        | off      | Hunter's Pact: penalties at each quest's start, each paying a reward                                                                                                                                                           |
-| [`quests.keyLabel`](docs/quests.md#key-quests)                        | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                                                                                            |
+| [`pact.enabled`](docs/pact.md)                                        | on       | Hunter's Pact: penalties at each quest's start, each paying a reward                                                                                                                                                           |
+| [`quests.keyLabel`](docs/quests.md#key-quests)                        | on       | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                                                                                            |
 | [`quests.endless`](docs/quests.md#endless-hunts)                      | on       | Endless hunts on the Guild's 5★, 8★ and G★3 boards: monsters keep coming until you end it, the rewards paid in one pile; off in randomfu                                                                                       |
 | [`quests.liverOfLegend`](docs/quests.md#liver-of-legend)              | on       | The Village 2★ Liver of Legend! is no longer a key quest; Cephalos come at you instead of swimming off, and carve twice; off in randomfu                                                                                       |
 | [`quests.overrun`](docs/quests.md#snappy-litter)                      | on       | Snappy Litter! on the Guild's 6★ board: eight High Rank Velocidromes out at once, all of them to hunt; off in randomfu                                                                                                         |
@@ -197,17 +208,17 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`house.chefBubbles`](docs/village.md#chef-present-bubbles)           | on       | A kitchen chef with a present for you has a speech bubble                                                                                                                                                                      |
 | [`house.renameComrades`](docs/village.md#rename-felyne-comrades)      | on       | A Felyne Comrade at full Fondness can be renamed with SELECT in the Comrade list                                                                                                                                               |
 | [`house.stayInBed`](docs/village.md#stay-in-bed)                      | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                                                                                            |
-| [`house.bedCycle`](docs/village.md#resting-moves-the-village-on)      | off      | Resting in your house's bed moves the village on like clearing a quest: the Peddling Granny's stock, who is about and the farm change                                                                                          |
+| [`house.bedCycle`](docs/village.md#resting-moves-the-village-on)      | on       | Resting in your house's bed moves the village on like clearing a quest: the Peddling Granny's stock, who is about and the farm change                                                                                          |
 | [`village.saveAnywhere`](docs/village.md#save-anywhere)               | on       | The village's START menu gets a third page with Save game, which saves wherever you stand, with the game's own save window, then asks Exit game                                                                                |
 | [`village.chest`](docs/village.md#pokke-village-item-box)             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                                                                                                                             |
-| [`village.night`](docs/village.md#pokke-village-at-night)             | off      | Gives Pokke Village a 1-in-3 chance to appear at night after saving in bed or finishing a quest, with moonlight, dark fog and a glowing campfire; the Farm, Felyne Kitchen, Gathering Hall and Training School share the night |
+| [`village.night`](docs/village.md#pokke-village-at-night)             | on       | Gives Pokke Village a 1-in-3 chance to appear at night after saving in bed or finishing a quest, with moonlight, dark fog and a glowing campfire; the Farm, Felyne Kitchen, Gathering Hall and Training School share the night |
 | [`guild.perks`](docs/guild-perks.md)                                  | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                                                                                                               |
 | [`hall.meals`](docs/village.md#hall-meals)                            | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                                                                                                                             |
 | [`hall.equipment`](docs/village.md#hall-equipment)                    | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                                                                                                                 |
 | [`hall.smithy`](docs/village.md#hall-smithy)                          | on       | The Gathering Hall's front crate opens the smithy's menu (Weaponcraft, Armorcraft, Decorations)                                                                                                                                |
 | [`monsterList.bestiary`](docs/monsters.md#bestiary)                   | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                                                                                                  |
 | [`online.play`](docs/multiplayer.md#online-play)                      | on       | An Online row: other Whetstone players run around the village; the Online Gathering Hall; Whetstone's server only; every disc plays with every other                                                                           |
-| [`boot.skip`](docs/boot.md#faster-start)                              | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
+| [`boot.skip`](docs/boot.md#faster-start)                              | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
 | [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)  | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                                                                                      |
 | [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)            | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                                                                                                |
 
@@ -245,6 +256,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
+- [Uncharted perks](docs/guild-perks-uncharted.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change
@@ -305,7 +317,7 @@ toolchain and what else was tried.
 - **Room.** The EBOOT's program header says how much memory the game gets at
   boot. The loader raises it by the blob's size, so the blob sits right after
   the game's own memory at a fixed address per region: EU `0x09D65500`. It can
-  be up to 1 MB (`BLOB_ROOM`).
+  be up to 1.5 MB (`BLOB_ROOM`).
 - **Cave.** The loader itself needs room in the EBOOT's code.
   `src/patches/guild-card-space.ts` rewrites the game's Guild Card compaction
   in 75 of its 351 words; the rest is a code cave (`allocateCave`).
@@ -385,11 +397,14 @@ pnpm --filter whetstone blob:check   # only checks them, as CI does
 randomfu's own `blob/build.mjs` compiles its C against these headers, so
 rebuild it too after changing a header (`pnpm --filter randomfu blob`).
 
-A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes
-about 100 discs (each mod alone, everything on and off, randomfu's presets on
-two seeds) from each of your own disc images, in this checkout and in the
-commit the branch left `origin/main` at, and compares their hashes and logs.
-It writes no discs and takes several minutes; `scripts/check-discs.mjs` has its
+A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes the
+disc players get, Whetstone's defaults, from each of your own disc images, in
+this checkout and in the commit the branch left `origin/main` at, and compares
+their hashes and logs. That is the whole check: players get only the
+defaults, and randomfu isn't being worked on. `--all`, which makes about 130
+discs from each instead (each mod alone, everything on and off, randomfu's
+presets on two seeds) and takes several minutes, is run only when the user
+asks for it. It writes no discs; `scripts/check-discs.mjs` has its
 options. A change meant to alter the discs runs `pnpm check:discs --fit`
-instead, which only checks that the discs with the defaults and with
-everything on are made, with nothing left out.
+instead, which only checks that the disc with the defaults (and with `--all`,
+with everything on) is made, with nothing left out.

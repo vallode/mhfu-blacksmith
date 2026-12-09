@@ -1,24 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const MONSTER = 0x09b40000;
 /** The game's pause: 1 its own, 2 stopped (the pact's window, photo mode), 4 unpausing. */
 const PAUSE = SAVE + 0x6af1a;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The map's test (EU) and the Capture Guru skill getter (EU) the game would call. */
 const MAP_SHOWS = 0x08844578;
 const HAS_SKILL = 0x088d6ac8;
@@ -36,36 +31,38 @@ const at = (name: string) => {
 
 /** A quest: the map's three views and the capture icon's check through the blob's hook 8 calls. */
 function quest({ found = true } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...PERKS_OFF,
-    // The monster HUD track's calls come first; the tree's own calls aren't exercised here.
-    rf_perks_site: FIRST_CALL_SITE + 40,
-    rf_perks_monster_hud_site: FIRST_CALL_SITE,
-    rf_perks_monster_hud: found ? 1 : 0,
-    rf_chat_talk: 0x09a95b70,
-    rf_town_hud: 0x089cbbec,
-    rf_show_message: 0x0883095c,
-    rf_pad: 0x08a62c64,
-    rf_printer: 0x08a631a8,
-    rf_print: 0x088920a8,
-    rf_window: 0x0882fc50,
-    rf_fill: 0x0882d8dc,
-    rf_item_icon: 0x0882e2c0,
-    rf_sound: 0x08883988,
-    rf_sound_object: 0x08a62d8c,
-    rf_reward_confirm: 0x4000,
-    rf_perks_board: 1,
-  });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
   const calls = [
     { call: 0x08910000, target: MAP_SHOWS },
     { call: 0x08910004, target: MAP_SHOWS },
     { call: 0x08910008, target: MAP_SHOWS },
     { call: 0x0891000c, target: HAS_SKILL },
   ];
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], calls);
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
+      ...PERKS_OFF,
+      // The monster HUD track's calls come first; the tree's own calls aren't exercised here.
+      rf_perks_site: FIRST_CALL_SITE + 40,
+      rf_perks_monster_hud_site: FIRST_CALL_SITE,
+      rf_perks_monster_hud: found ? 1 : 0,
+      rf_chat_talk: 0x09a95b70,
+      rf_town_hud: 0x089cbbec,
+      rf_show_message: 0x0883095c,
+      rf_pad: 0x08a62c64,
+      rf_printer: 0x08a631a8,
+      rf_print: 0x088920a8,
+      rf_window: 0x0882fc50,
+      rf_fill: 0x0882d8dc,
+      rf_item_icon: 0x0882e2c0,
+      rf_sound: 0x08883988,
+      rf_sound_object: 0x08a62d8c,
+      rf_reward_confirm: 0x4000,
+      rf_perks_board: 1,
+    },
+    hooks: { calls },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   let gameMap = 0;
   let mapChecks = 0;
@@ -83,7 +80,7 @@ function quest({ found = true } = {}) {
   cpu.setU32(GUILD_POINTS, 5000);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU16(HUNTER + 0x29a, 100);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   const own = (...names: string[]) => {
     for (const n of names) {
@@ -99,7 +96,7 @@ function quest({ found = true } = {}) {
   /** A quest frame: the clock, then the HUD's quest frame hook (the blob's hook 0). */
   const frame = (time = 100000) => {
     cpu.setU32(HUD + 0x1230, time);
-    cpu.call(blob.symbols.get("rf_hook0")!, [HUD]);
+    g.hook(0, HUD);
   };
   /** Each map view's answer for the monster. */
   const map = (species: number, opts = {}) => {

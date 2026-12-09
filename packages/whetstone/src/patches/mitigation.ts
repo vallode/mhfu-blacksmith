@@ -23,7 +23,14 @@ import { decodeObjects } from "../blob/link.js";
 import { MITIGATION_OBJECTS } from "../blob/mitigation-object.js";
 import type { LoaderFeature } from "../mods.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, findUnique, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  segmentWords,
+} from "./mips.js";
 
 /**
  * Status's white, then its Weapon row (EU 0x0881AD70), masked: `lui; lw` the
@@ -75,7 +82,7 @@ export function prepareMitigation(vanillaEboot: Buffer): Mitigation | string {
     [WEAPON_ROW_SIGNATURE, DEFENSE_ROW_SIGNATURE],
     maskImmediates,
   );
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   if (
     row == null ||
     defense == null ||

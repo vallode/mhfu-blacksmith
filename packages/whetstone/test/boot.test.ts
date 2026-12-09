@@ -28,10 +28,11 @@ import {
   showWords,
   soundsWords,
 } from "../src/patches/boot.js";
+import { GAME_TASK, elfWith } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
 /** EU's addresses: the task overlays' base, and what's in them. */
-const BASE = 0x09a5f200;
+const BASE = GAME_TASK;
 const LOAD_STEP_AT = 0x09a5f720;
 const AUTOLOAD_CALL = LOAD_STEP_AT + 15 * 4;
 const AUTOLOAD = 0x088be550;
@@ -192,22 +193,11 @@ function contTask({ room = true } = {}): Buffer {
   );
 }
 
-const VADDR = 0x08804000;
 function eboot(): Buffer {
-  const size = 0x80000;
-  const elf = Buffer.alloc(0x100 + size);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(0x100, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(size, 0x44);
   const stub = [
     0x3c02089d, 0x8c43c438, 0x90620494, 0x10400009, 0, 0x3c0209a4, 0x8c424c60, 0x904209a2,
   ];
-  stub.forEach((w, k) => elf.writeUInt32LE(w, 0x100 + STUB - VADDR + k * 4));
-  return elf;
+  return elfWith([[STUB, stub]], { size: 0x80000 });
 }
 
 const loaded = (buf: Buffer, index: number): LoadedOverlay => ({ index, ovl: parseOvl(buf) });

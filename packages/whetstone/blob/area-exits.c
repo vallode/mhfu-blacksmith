@@ -19,6 +19,7 @@
  * Built with the FPU (single precision only), like hitboxes.c.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/area-exits.ts). */
 extern u32 *rf_exits_list[];          /* the global holding where the next GE command goes */
@@ -53,15 +54,11 @@ extern const u8 rf_exits_mode[];
 #define FLAT 0.3f            /* the least of a floor's normal that points up */
 #define MAX_TRIANGLES 512    /* a cell's, at most */
 
-#define HUD_HUNTER 0x530
-#define HUNTER_AREA 0x29a
 
 /* The scene, as silhouette.c has it. */
-#define SCENE_BUCKETS 0x1bc
 #define SOLID 5
 #define BUCKETS 32
 #define MAX_OBJECTS 256
-#define VIEW 0xb80 /* the renderer's view matrix, 4 × 4, row vectors */
 
 /* GE commands: the number in the top byte. */
 #define VADDR 0x01000000
@@ -148,8 +145,6 @@ static float sqrt_f(float x) {
   return r;
 }
 
-static int in_memory(const void *p) { return (u32)p - 0x08800000 < 0x03800000; }
-
 static float f32(const u8 *at) { return *(const float *)at; }
 
 /* The highest floor under (x, z) within [low, high): 1 and its height, or 0. */
@@ -157,15 +152,15 @@ static int floor_at(const u8 *floor, float x, float z, float low, float high, fl
   const u32 width = *(const u32 *)(floor + CELL_WIDTH), depth = *(const u32 *)(floor + CELL_DEPTH);
   const u32 across = *(const u32 *)(floor + CELLS_X), along = *(const u32 *)(floor + CELLS_Z);
   const u32 *const *grid = *(const u32 *const *const *)(floor + GRID);
-  if (!width || !depth || !in_memory(grid) || !(x >= 0.0f) || !(z >= 0.0f)) return 0;
+  if (!width || !depth || !rf_in_ram(grid) || !(x >= 0.0f) || !(z >= 0.0f)) return 0;
   const u32 gx = (u32)(s32)(x / (float)(s32)width), gz = (u32)(s32)(z / (float)(s32)depth);
   if (gx >= across || gz >= along) return 0;
   const u32 *list = grid[gx * along + gz];
-  if (!in_memory(list)) return 0;
+  if (!rf_in_ram(list)) return 0;
   int found = 0;
   for (u32 k = 0; k < MAX_TRIANGLES && list[k] != 0xffffffff; k++) {
     const u8 *t = (const u8 *)list[k];
-    if (!in_memory(t)) return found;
+    if (!rf_in_ram(t)) return found;
     const float *n = (const float *)(t + TRIANGLE_NORMAL);
     if (!(n[1] > FLAT)) continue;
     const float *p = (const float *)(t + TRIANGLE_POINTS);
@@ -366,7 +361,7 @@ static float hunter_x, hunter_z;
 static void lay(u32 area) {
   u8 *stages = *rf_exits_stages;
   const u8 *collision = *rf_exits_collision;
-  if (!in_memory(stages) || !in_memory(collision)) {
+  if (!rf_in_ram(stages) || !rf_in_ram(collision)) {
     run_count = 0;
     return;
   }
@@ -385,7 +380,7 @@ static void lay(u32 area) {
   const u32 age = laid.age++;
   if (age && age != SETTLE) return;
   run_count = vertex_count = zone_count = 0;
-  if (!in_memory(zones) || !in_memory(floor)) return;
+  if (!rf_in_ram(zones) || !rf_in_ram(floor)) return;
   s32 count = (s8)((u32(*)(u8 *))(u32)rf_exits_count)(stages);
   if (count > MAX_ZONES) count = MAX_ZONES;
   zone_list = zones;
@@ -449,7 +444,7 @@ static u32 *strip(u32 *out, u32 first, u32 count) {
 
 /* Our object's draw, called by the game with the object in $a0, which it takes none of. */
 static void draw_glow(void) {
-  const float *view = (const float *)(*rf_exits_camera + VIEW);
+  const float *view = (const float *)(*rf_exits_camera + CAMERA_VIEW);
   ticks++;
   light();
   u32 *out = *rf_exits_list;
@@ -510,9 +505,9 @@ static void scene(u8 *arg) {
   if (!hunter) return;
   struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
   if (!buckets) return;
-  hunter_x = *(const float *)(hunter + 0x200);
-  hunter_z = *(const float *)(hunter + 0x208);
-  lay(*(const u16 *)(hunter + HUNTER_AREA));
+  hunter_x = *(const float *)(hunter + UNIT_X);
+  hunter_z = *(const float *)(hunter + UNIT_Z);
+  lay(*(const u16 *)(hunter + UNIT_AREA));
   if (!run_count) return;
   struct node **tail = &buckets[BUCKETS - 1];
   for (u32 k = 0; *tail; k++) {

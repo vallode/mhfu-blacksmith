@@ -26,6 +26,10 @@
  * so the quest runs until it's ended here: the START menu's Abandon Quest
  * row (End Quest between hunts), the third faint, or the clock running out.
  * End Quest between hunts keeps every reward; any other end keeps a third.
+ * Before the first monster is hunted there's nothing to keep, and every end
+ * is the game's own failure: its Abandon Quest, Time Over, or the third faint
+ * (the zenny is left at one faint's cost before it, so the game's own count
+ * runs out).
  *
  * The rewards. The game counts no faints: each takes a third of the quest's
  * zenny reward, and none left fails the quest. So the zenny is kept high and
@@ -37,16 +41,13 @@
  * box as usual; more are shown on the same screen in smaller cells (below).
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found or built per disc (src/patches/endless.ts). */
 extern const u8 rf_endless_data[]; /* the tables, linked after the code */
 extern u16 *rf_endless_lists[];   /* the boards' list pointer table */
 extern u8 rf_endless_default_buf[]; /* where the loader decrypts with buf 0 */
 extern const u8 rf_endless_roll[]; /* roll(quest): the quest's rewards into the reward box */
-extern u8 *const rf_monsters[]; /* the monster manager */
-extern const u8 rf_window[];        /* window(hud, rect, text, alpha) */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[];
 extern const u8 rf_endless_test[]; /* 2: testing: first on the Village Chief's board, rewards x4 */
 extern const u8 rf_pouch_slot[]; /* slot(save, k): the pouch's slot k, {u16 item, s16 amount} */
 extern u8 *const rf_save_object[];
@@ -55,21 +56,8 @@ u32 sceKernelGetSystemTimeLow(void);
 #define NO_FILE 0xffff
 
 /* The quest object (HUD + 0x1220, `q`). */
-#define HUD_QUEST 0x1220
-#define Q_STATE 0x0  /* 0 under way, 1 over, 2 to the rewards */
-#define Q_STEP 0x1
-#define Q_TIME 0x10  /* s32: time left, 30 a second */
 #define Q_WARNINGS 0x83 /* the time warnings left (at 10 and 5 minutes) */
-#define Q_ZENNY 0x14 /* the zenny reward, and what's paid */
-#define Q_FILE 0x50  /* the quest file */
-#define Q_REWARDS 0x5c /* its reward tables: offsets inside from the file */
-#define Q_CAPTURED 0x350 /* u16 per emID */
-#define Q_BROKEN 0x5c2   /* break bits per emID */
 #define Q_GIVEN 0x61c    /* break rewards given, per emID */
-#define Q_COUNTDOWN 0x710
-#define Q_LOAD_LIST 0x71c
-#define Q_GOALS 0x728 /* four: left, then as set; {u32 flags, u16 id, s16 count} */
-#define Q_TRACK 0x768
 #define OVER 1
 #define BANNER 1
 #define WAIT 2
@@ -89,23 +77,15 @@ u32 sceKernelGetSystemTimeLow(void);
 #define R_QUANTITY 0x4
 #define R_LEVEL 0x5
 #define R_STAGE 0x8
-#define R_PLACE 0x1c /* rotation, then x, y, z */
-#define R_STATE 0x2e /* s16: 2 to come, 1 or 4 slain, 8 captured */
-#define R_HP 0x32
-#define R_SLOT 0x34
 #define R_SMALL 0x35
 #define RECORD 60
 
 /* The monster manager's unit slot 0, and a unit's paint. */
-#define UNIT 0x1220
-#define U_PAINTED 0x3d0
-#define U_PAINT_TIME 0x3d2
 #define PAINT_TIME 18000
 
 /* Quest file fields. */
 #define F_REWARDS 12
 #define F_LARGE 20
-#define F_GOAL 0x6c /* as the game reads it: {u32 flags, u16 id, s16 count} */
 #define F_QUEST_TYPE 76
 #define F_FEE 80
 #define F_REWARD 84
@@ -118,11 +98,8 @@ u32 sceKernelGetSystemTimeLow(void);
 #define STORY ((1u << 25) | (1u << 26))
 
 /* The save: reward box (and the supply box in a quest), Item Box, zenny. */
-#define REWARD_BOX 0x390
 #define BOX_SLOTS 32
-#define ITEM_BOX 0x3428
 #define ITEM_BOX_SLOTS 1000
-#define POUCH_SLOTS 24
 
 /* The tables' layout (src/patches/endless.ts): a count, then a struct data per quest. */
 struct dir {
@@ -194,6 +171,7 @@ static const u8 minutes[] = {50, 40, 32, 26, 20, 16, 13, 10, 8};
 #define LAST_TICKS 60          /* the clock this low ends the run: before the game's Time Over */
 #define BANK 900000            /* the quest's zenny while it's under way: faints take from it */
 #define FAINTS 3
+#define FULL_PAY 3 /* hunts: fewer pay that share of the money */
 #define MAX_HUNTS 60
 
 /* Rolls for hunt n (1-based): ×1 for 1-2, ×2 for 3-4, ×3 for 5-6, ×4 from 7. */
@@ -225,6 +203,8 @@ static struct {
   u8 faints;
   u8 lost;    /* the run ended on a faint, the clock or leaving mid-fight */
   u8 supplied; /* what the break brought */
+  u32 bank;    /* the quest's zenny as last set: less is a faint */
+  u32 penalty; /* what a faint takes */
   u16 frames; /* in the break, or since the end */
   s32 held;   /* the clock in the break */
   u8 *q;
@@ -287,16 +267,16 @@ static void place(u8 *rec, u32 k) {
   rec[R_LEVEL] = s->level;
   const u8 *start = rf_endless_data + s->starts_off + rnd(s->starts) * START_BYTES;
   put16(rec + R_STAGE, get16(start));
-  for (u32 b = 0; b < 16; b += 4) put32(rec + R_PLACE + b, get32(start + 4 + b));
+  for (u32 b = 0; b < 16; b += 4) put32(rec + SPAWN_PLACE + b, get32(start + 4 + b));
 }
 
 /* And as the game sets it up once the quest is loaded: one to come. */
 static void stamp(u8 *rec, u32 k) {
   const struct species *s = species(k);
   place(rec, k);
-  put16(rec + R_STATE, 2);
-  put16(rec + R_HP, 0xffff);
-  rec[R_SLOT] = 0xff;
+  put16(rec + SPAWN_STATE, 2);
+  put16(rec + SPAWN_HP, 0xffff);
+  rec[SPAWN_SLOT] = 0xff;
   rec[R_SMALL] = s->small;
 }
 
@@ -333,7 +313,7 @@ static void patch(u8 *quest) {
   put32(quest + F_TIME, minutes[0] * TICKS_PER_MINUTE);
   const struct species *first = species(run.first);
   put16(quest + F_TARGET, first->em);
-  if (get32(quest + F_GOAL) & 1) put16(quest + F_GOAL + 4, first->em);
+  if (get32(quest + QFILE_GOAL) & 1) put16(quest + QFILE_GOAL + 4, first->em);
 
   /* The species list goes after the text: JP templates' text has no room for it too. */
   const u32 list = write_text(quest, (d->template_size + 3) & ~3u);
@@ -442,23 +422,28 @@ static void add_to_boards(void) {
 
 /* --- The run. --- */
 
-static u8 *track(void) { return run.q + Q_TRACK; }
+static u8 *track(void) { return run.q + QUEST_TRACK; }
 static u8 *unit(void) {
   u8 *m = *rf_monsters;
-  return m ? *(u8 **)(m + UNIT) : 0;
+  return m ? *(u8 **)(m + MANAGER_MONSTERS) : 0;
 }
 
-static void set_goals(u8 *q, u32 flags, u32 count) {
+/*
+ * The goals, left and as set: the first `goals` of the two `flags` with
+ * `count`, the other none (as a quest with one goal has it).
+ */
+static void set_goals(u8 *q, u32 flags, u32 count, u32 goals) {
   for (u32 g = 0; g < 4; g++) {
-    u8 *goal = q + Q_GOALS + g * 8;
-    *(u32 *)goal = flags;
-    if (flags == 0x11) *(u16 *)(goal + 4) = 200;
-    *(s16 *)(goal + 6) = (s16)count;
+    u8 *goal = q + QUEST_GOALS + g * 8;
+    const u32 on = (g & 1) < goals;
+    *(u32 *)goal = on ? flags : 0;
+    *(u16 *)(goal + 4) = on && flags == 0x11 ? 200 : 0;
+    *(s16 *)(goal + 6) = on ? (s16)count : 0;
   }
 }
 
 static void set_clock(u8 *q, s32 ticks) {
-  *(s32 *)(q + Q_TIME) = ticks;
+  *(s32 *)(q + QUEST_TIME) = ticks;
   /* As the game sets it at the start: a warning at 10 and at 5 minutes left. */
   const s32 w = (ticks - 1) / WARNING_TICKS;
   q[Q_WARNINGS] = (u8)(w > 2 ? 2 : w < 0 ? 0 : w);
@@ -498,7 +483,7 @@ static void snapshot_pouch(void) {
 
 /* Takes up to `want` of `item` out of the Item Box: how many it had. */
 static s32 from_item_box(u32 item, s32 want) {
-  slot_t *box = (slot_t *)(save + ITEM_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_ITEM_BOX);
   s32 got = 0;
   for (u32 k = 0; k < ITEM_BOX_SLOTS && got < want; k++) {
     if (box[k].item != item || box[k].amount <= 0) continue;
@@ -535,7 +520,7 @@ static u32 restock(int half) {
 static void supply(u32 list) {
   const u8 *s = rf_endless_data + data()->supplies_off[list];
   const u32 n = get16(s);
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   u32 k = 0;
   for (u32 i = 0; i < n; i++) {
     while (k < BOX_SLOTS && box[k].item) k++;
@@ -576,15 +561,21 @@ static void note_breaks(u8 *q) {
   if (!logged) return;
   struct hunt *h = &hunts[logged - 1];
   const u32 em = species(h->species)->em;
-  h->broken = q[Q_BROKEN + em];
-  q[Q_BROKEN + em] = 0;
+  h->broken = q[QUEST_BROKEN + em];
+  q[QUEST_BROKEN + em] = 0;
   q[Q_GIVEN + em] = 0;
 }
 
+/* The money: in full from the third hunt, a third of it for one and two thirds for two. */
 static u32 pay(void) {
   u32 zenny = 0;
   for (u32 k = 0; k < logged; k++) zenny += data()->pay * rolls_for(k + 1);
-  return zenny;
+  return logged >= FULL_PAY ? zenny : zenny * logged / FULL_PAY;
+}
+
+static void set_bank(u8 *q, u32 zenny) {
+  run.bank = zenny;
+  *(u32 *)(q + QUEST_REWARD) = zenny;
 }
 
 static void finish(u8 *q, int lost) {
@@ -595,8 +586,8 @@ static void finish(u8 *q, int lost) {
   run.phase = FINISHED;
   run.frames = 0;
   const u32 zenny = pay();
-  *(u32 *)(q + Q_ZENNY) = lost ? zenny / 3 : zenny;
-  set_goals(q, 0x12, 0);
+  *(u32 *)(q + QUEST_REWARD) = lost ? zenny / 3 : zenny;
+  set_goals(q, 0x12, 0, 2);
 }
 
 static void setup(u8 *q) {
@@ -606,11 +597,12 @@ static void setup(u8 *q) {
   run.current = run.first;
   run.hunts = 1;
   run.faints = run.lost = 0;
+  run.penalty = 0;
   logged = 0;
   t[T_CURRENT] = 0;
   queue(run.records[1], run.next);
-  set_goals(q, 0x11, 99);
-  *(u32 *)(q + Q_ZENNY) = BANK;
+  set_goals(q, 0x11, 99, 1);
+  set_bank(q, BANK);
   set_clock(q, limit(1));
   snapshot_pouch();
   run.phase = FIGHT;
@@ -630,8 +622,8 @@ static void arrived(u8 *q, u8 *u) {
   run.hunts++;
   queue(old, pick(run.current));
   set_clock(q, limit(run.hunts));
-  u[U_PAINTED] = 1;
-  *(s16 *)(u + U_PAINT_TIME) = PAINT_TIME;
+  u[MONSTER_PAINTED] = 1;
+  *(s16 *)(u + MONSTER_PAINT_TIME) = PAINT_TIME;
   run.phase = FIGHT;
 }
 
@@ -640,44 +632,56 @@ static void quest_frame(u8 *hud) {
   u8 *q = hud + HUD_QUEST;
   if (q != run.q) return;
   if (run.phase == FINISHED) {
-    if (q[Q_STATE] != OVER) return;
+    if (q[QUEST_STATE] != OVER) return;
     if (run.frames < FINISH_FRAMES) {
       run.frames++;
       return;
     }
-    if (q[Q_STEP] == BANNER || q[Q_STEP] == WAIT) {
-      q[Q_STEP] = WAIT;
-      *(s32 *)(q + Q_COUNTDOWN) = 1;
+    if (q[QUEST_STEP] == BANNER || q[QUEST_STEP] == WAIT) {
+      q[QUEST_STEP] = WAIT;
+      *(s32 *)(q + QUEST_COUNTDOWN) = 1;
     }
     return;
   }
-  if (q[Q_STATE] != 0) return;
+  if (q[QUEST_STATE] != 0) return;
   if (run.phase == SETUP) {
     setup(q);
     return;
   }
   /* Faints: each takes from the bank. */
-  if (*(u32 *)(q + Q_ZENNY) < BANK) {
-    *(u32 *)(q + Q_ZENNY) = BANK;
+  const u32 zenny = *(u32 *)(q + QUEST_REWARD);
+  if (zenny < run.bank) {
+    if (!run.penalty) run.penalty = run.bank - zenny;
     if (++run.faints >= FAINTS) {
+      if (!logged) {
+        /* Nothing hunted: the game's own failure, which the bank left at one faint ran out. */
+        *(u32 *)(q + QUEST_REWARD) = 0;
+        run.phase = OFF;
+        return;
+      }
       finish(q, 1);
       return;
     }
+    /* With nothing hunted, the last faint fails the quest as the game's own. */
+    set_bank(q, !logged && run.faints == FAINTS - 1 ? run.penalty : BANK);
   }
   if (rf_paused(save)) return;
   u8 *t = track();
   u8 *u = unit();
   if (run.phase == FIGHT) {
     const u8 *rec = *(u8 **)(t + T_RECORD);
-    const s16 state = *(const s16 *)(rec + R_STATE);
+    const s16 state = *(const s16 *)(rec + SPAWN_STATE);
     if (state == 1 || state == 4 || state == 8 || t[T_CURRENT] == 1) {
       note(state == 8);
+      if (run.bank != BANK) set_bank(q, BANK);
       run.phase = BREAK;
       run.frames = 0;
-      run.held = *(s32 *)(q + Q_TIME);
+      run.held = *(s32 *)(q + QUEST_TIME);
       resupply(run.hunts + 1u);
-    } else if (*(s32 *)(q + Q_TIME) <= LAST_TICKS) {
-      finish(q, 1);
+    } else if (*(s32 *)(q + QUEST_TIME) <= LAST_TICKS) {
+      /* Nothing hunted: the game's own Time Over. */
+      if (logged) finish(q, 1);
+      else run.phase = OFF;
     }
     return;
   }
@@ -702,7 +706,11 @@ static void head_home(u8 *q) {
   finish(q, run.phase == FIGHT || run.phase == SETUP);
 }
 
-/* Between hunts the row is End Quest, which keeps it all; mid-fight it's Abandon Quest. */
+/*
+ * Between hunts the row is End Quest, which keeps it all; mid-fight it's
+ * Abandon Quest, which keeps a third. Before the first monster is hunted it's
+ * the game's own Abandon Quest: a failure, with nothing to keep.
+ */
 static const struct rf_quest_row row_break = {
     .label = "End Quest",
     .help = "End the quest and collect\nevery reward so far.",
@@ -721,7 +729,7 @@ static const struct rf_quest_row row_fight = {
 u32 rf_endless_on(void) { return run.phase != OFF; }
 
 const struct rf_quest_row *rf_quest_row(void) {
-  if (run.phase == OFF) return 0;
+  if (run.phase == OFF || run.phase == SETUP || (run.phase == FIGHT && !logged)) return 0;
   return run.phase == BREAK || run.phase == LOAD || run.phase == FINISHED ? &row_break
                                                                          : &row_fight;
 }
@@ -743,18 +751,10 @@ typedef struct {
 /* Below the gauges and the name plate, clear of the minimap. */
 #define Y 78
 #define PAD 10
-#define HUD_FLAGS 0x1194
 #define GAUGES_HIDDEN 2
-#define MENU_OPEN 0x52d
 
 static void print(s32 x, s32 y, const char *format, u32 a, u32 b, u32 c) {
   rf_call8(rf_print, (u32)*rf_printer, (u32)x, (u32)y, (u32)format, a, b, c, 0);
-}
-
-static u32 length(const char *s) {
-  u32 n = 0;
-  while (s[n]) n++;
-  return n;
 }
 
 /*
@@ -769,10 +769,10 @@ static u32 length(const char *s) {
 static void draw(u8 *hud) {
   if (run.phase != BREAK || run.frames >= POPUP_FRAMES) return;
   if (hud + HUD_QUEST != run.q || (*(const u32 *)(hud + HUD_FLAGS) & GAUGES_HIDDEN)) return;
-  if (hud[MENU_OPEN] || rf_paused(save)) return;
+  if (hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const char *name = name_of(run.next);
   const u32 supplies = run.supplied != SUPPLY_NONE;
-  const u32 columns = NEXT_COLUMNS + length(name) + (supplies ? sizeof SUPPLIES - 1 : 0);
+  const u32 columns = NEXT_COLUMNS + rf_length(name) + (supplies ? sizeof SUPPLIES - 1 : 0);
   const u16 w = (u16)(columns * COLUMN + 2 * PAD);
   rf_rect r;
   r.x = (u16)((480 - w) / 2), r.y = Y, r.w = w, r.h = LINE + 10;
@@ -861,9 +861,9 @@ static void sort_pile(void) {
 }
 
 static void roll_all(u8 *q) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
-  const u32 file = *(u32 *)(q + Q_FILE);
-  const u32 tables_was = *(u32 *)(q + Q_REWARDS);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
+  const u32 file = *(u32 *)(q + QUEST_FILE);
+  const u32 tables_was = *(u32 *)(q + QUEST_REWARDS);
   /* A test disc also rolls every monster's rewards once, to fill the big grid. */
   if ((u32)rf_endless_test == 2) {
     for (u32 k = 0; k < data()->species && logged < MAX_HUNTS; k++) {
@@ -876,8 +876,8 @@ static void roll_all(u8 *q) {
   u8 broken[MAX_HUNTS], given[MAX_HUNTS];
   for (u32 k = 0; k < logged; k++) {
     const u32 em = species(hunts[k].species)->em;
-    captured[k] = *(u16 *)(q + Q_CAPTURED + em * 2);
-    broken[k] = q[Q_BROKEN + em];
+    captured[k] = *(u16 *)(q + QUEST_CAPTURED + em * 2);
+    broken[k] = q[QUEST_BROKEN + em];
     given[k] = q[Q_GIVEN + em];
   }
   for (u32 k = 0; k < logged; k++) {
@@ -891,13 +891,13 @@ static void roll_all(u8 *q) {
     for (u32 r = 0; r < rolls; r++) {
       for (u32 j = 0; j < logged; j++) {
         const u32 em = species(hunts[j].species)->em;
-        *(u16 *)(q + Q_CAPTURED + em * 2) = 0;
-        q[Q_BROKEN + em] = 0;
+        *(u16 *)(q + QUEST_CAPTURED + em * 2) = 0;
+        q[QUEST_BROKEN + em] = 0;
         q[Q_GIVEN + em] = 0;
       }
-      *(u16 *)(q + Q_CAPTURED + s->em * 2) = h->captured;
-      q[Q_BROKEN + s->em] = h->broken;
-      *(u32 *)(q + Q_REWARDS) = (u32)tables;
+      *(u16 *)(q + QUEST_CAPTURED + s->em * 2) = h->captured;
+      q[QUEST_BROKEN + s->em] = h->broken;
+      *(u32 *)(q + QUEST_REWARDS) = (u32)tables;
       for (u32 b = 0; b < BOX_SLOTS; b++) box[b].item = 0, box[b].amount = 0;
       ((void (*)(u8 *))rf_endless_roll)(q);
       for (u32 b = 0; b < BOX_SLOTS; b++) {
@@ -908,11 +908,11 @@ static void roll_all(u8 *q) {
   }
   for (u32 k = 0; k < logged; k++) {
     const u32 em = species(hunts[k].species)->em;
-    *(u16 *)(q + Q_CAPTURED + em * 2) = captured[k];
-    q[Q_BROKEN + em] = broken[k];
+    *(u16 *)(q + QUEST_CAPTURED + em * 2) = captured[k];
+    q[QUEST_BROKEN + em] = broken[k];
     q[Q_GIVEN + em] = given[k];
   }
-  *(u32 *)(q + Q_REWARDS) = tables_was;
+  *(u32 *)(q + QUEST_REWARDS) = tables_was;
 }
 
 /* A lost run keeps a third of each stack, rounded at random. */
@@ -933,7 +933,7 @@ static void cut_pile(void) {
 
 /* The box: the pile's first 32 kinds, tagged. */
 static void fill_box(void) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   u32 b = 0;
   for (u32 k = 0; k < kinds && b < BOX_SLOTS; k++) {
     if (!pile[k].item || pile[k].amount <= 0) continue;
@@ -957,17 +957,13 @@ static void fill_box(void) {
 #define CARRY 1
 #define COLS 13
 #define ROWS 7
-#define HUD_STATE 0x120a
-#define HUD_CURSOR 0x120c
 #define HUD_TIME 0x1214 /* frames left to take rewards */
-#define HUD_COMRADE 0x1218
 #define TIME_FULL 3600
 enum { S_MENU, S_TAKE, S_SEND, S_SWAP, S_ASK, S_PAY, S_DONE };
 /* Holding a direction: the first step, then one every few frames. */
 #define NAV_DELAY 15
 #define NAV_EVERY 4
 #define NAV_BUTTONS (RF_BUTTON_UP | RF_BUTTON_DOWN | RF_BUTTON_LEFT | RF_BUTTON_RIGHT)
-#define SOUND_MOVE 9
 
 extern u32 rf_endless_grid[];            /* the copy of reward_grid, finished here */
 extern const u8 rf_endless_grid_fn[];    /* the game's, whose calls are hooked */
@@ -985,9 +981,11 @@ extern u8 *const rf_endless_border_sprites[] CARD; /* the global holding the spr
 extern const u8 rf_endless_border_draw[] CARD; /* draw(sprites, x, y, w, h, r, g, b, alpha, sprite) */
 extern u8 rf_endless_sprite_table[] CARD;      /* draw's records: s16 u, v, w, h, u16 texture, set */
 extern const u8 rf_endless_time_site[];  /* hook 8: the draw's "Time left" window */
-extern const u8 rf_game_task[];
-extern const u8 rf_sound[];
-extern u8 *const rf_sound_object[];
+/* The quest info screen (src/patches/endless-info.ts): weak, as a disc where it isn't found goes without. */
+extern const u8 rf_endless_info_name_site[] CARD;  /* the goal's monster: text(table, id) */
+extern const u8 rf_endless_info_count_site[] CARD; /* its count: count(hud, done, total) */
+extern const u8 rf_endless_info_total_site[] CARD; /* TtlReward: number(hud, x, y, zenny) */
+extern const u8 rf_endless_info_left_site[] CARD;  /* RwdRemain: the same */
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 
@@ -1006,11 +1004,6 @@ static u8 cur;     /* the cell under the cursor */
 static u8 *screen; /* the HUD, as the reward screen's calls pass it */
 static u8 paid;    /* the rest of the pile is sold */
 static u32 nav_held, nav_frames;
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
 
 static u32 price(u32 item) { return *(const u32 *)(rf_endless_prices + item * 24); }
 
@@ -1045,7 +1038,7 @@ static void set_high(u32 *w, u32 v) { set_low(w, (v + 0x8000) >> 16); }
 
 static void finish_grid(void) {
   u32 *g = rf_endless_grid;
-  const u32 icons = (u32)pile - REWARD_BOX;
+  const u32 icons = (u32)pile - SAVE_REWARDS;
   set_high(&g[GRID_ICONS_LUI], icons);
   set_low(&g[GRID_ICONS_LUI + 1], icons);
   set_high(&g[GRID_CURSOR_LUI], (u32)pile);
@@ -1060,7 +1053,7 @@ static void finish_grid(void) {
 
 /* The box as the game's screen should find it: the item under the cursor, and one more. */
 static void load_box(void) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   for (u32 b = 0; b < BOX_SLOTS; b++) box[b].item = 0, box[b].amount = 0;
   box[PIN] = pile[cur];
   for (u32 k = 0; k < kinds; k++) {
@@ -1069,10 +1062,6 @@ static void load_box(void) {
       break;
     }
   }
-}
-
-static void sound(u32 id) {
-  rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
 static void navigate(u8 *ctrl) {
@@ -1095,12 +1084,12 @@ static void navigate(u8 *ctrl) {
   if (dir & RF_BUTTON_UP) row = row ? row - 1 : ROWS - 1;
   if (dir & RF_BUTTON_DOWN) row = row + 1 < ROWS ? row + 1 : 0;
   cur = (u8)(row * COLS + col);
-  sound(SOUND_MOVE);
+  rf_play_sound(SOUND_MOVE);
 }
 
 static void screen_pad(u8 *ctrl) {
   if (!rewards_live) return;
-  if (!game_task_loaded()) {
+  if (!rf_game_task_loaded()) {
     rewards_live = 0;
     return;
   }
@@ -1115,7 +1104,7 @@ static void screen_pad(u8 *ctrl) {
   *(s32 *)(h + HUD_TIME) = TIME_FULL;
   if (!big) return;
   /* What the game did to the item under the cursor. */
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   if (box[PIN].item != pile[cur].item) pile_cat[cur] = 0;
   pile[cur] = box[PIN];
   if (pile[cur].amount <= 0) pile[cur].item = 0, pile[cur].amount = 0;
@@ -1169,9 +1158,40 @@ static void draw_border(const u8 *sprites) {
   }
 }
 
+/*
+ * The quest info screen while a run is under way: its goal can't be met (99
+ * of monster 200, which has no name) and its zenny counts faints, so the
+ * goal line shows "Large Monsters" and the monsters hunted, in the screen's
+ * one-number style (HUD +0x5E6 bit 0, as for treasure points), and both
+ * money lines what the run pays so far.
+ */
+#define INFO_FLAGS 0x5e6
+#define INFO_ONE_NUMBER 1
+static int is_site(const u8 *site, const struct rf_menu *m) { return site && m->site == (u32)site; }
+
+static int info_call(struct rf_menu *m) {
+  if (run.phase != FIGHT && run.phase != BREAK && run.phase != LOAD) return 0;
+  if (is_site(rf_endless_info_name_site, m)) {
+    m->result = (s32)(u32) "Large Monsters";
+  } else if (is_site(rf_endless_info_count_site, m)) {
+    u8 *hud = (u8 *)m->args[0];
+    const u8 was = hud[INFO_FLAGS];
+    hud[INFO_FLAGS] = (u8)(was | INFO_ONE_NUMBER);
+    m->result = (s32)rf_forward(m, m->args[0], logged, 0, m->args[3]);
+    hud[INFO_FLAGS] = was;
+  } else if (is_site(rf_endless_info_total_site, m) || is_site(rf_endless_info_left_site, m)) {
+    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], pay());
+  } else {
+    return 0;
+  }
+  m->handled = 1;
+  return 1;
+}
+
 static void screen_call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled) return;
+  if (info_call(m)) return;
   if (rf_endless_border_site && m->site == (u32)rf_endless_border_site) {
     const struct data *d = by_id(get16(rf_endless_card_record + 0x18));
     if (!d) return;
@@ -1231,7 +1251,7 @@ static void rewards(u8 *q) {
 }
 
 void rf_endless_add_rewards(const u16 *items, u32 n, u8 category) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   const u8 live = rewards_live;
   if (live && run.lost) return;
   if (!live) {

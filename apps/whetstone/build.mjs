@@ -266,6 +266,7 @@ writeFileSync(
     .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
     .join("")}</urlset>\n`,
 );
-// Response headers for Cloudflare (see the file).
+// Response headers and redirects for Cloudflare (see the files).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));
+copyFileSync(path.join(web, "_redirects"), path.join(dist, "_redirects"));
 console.log(`Built ${path.relative(process.cwd(), dist)}`);

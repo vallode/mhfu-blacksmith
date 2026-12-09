@@ -33,6 +33,7 @@ import {
   type MenuSites,
 } from "../src/patches/game-hooks.js";
 import { PICKER_SIGNATURE, poogieObjects } from "../src/patches/poogie-luck.js";
+import { VADDR, bootBlob, overlayOf } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 import { BLOB, SAVE, syntheticGame } from "./synthetic-game.js";
 
@@ -136,13 +137,12 @@ test("at boot the loader makes the game's call, then loads the blob", () => {
 });
 
 test("at boot rf_init leaves the save and the hooks alone, and its hooks make the game's calls", () => {
-  const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), BLOB);
-  const cpu = new Cpu();
+  const g = bootBlob({ objects: [] });
+  const { cpu, blob } = g;
   cpu.reg[29] = 0x09fff000;
   cpu.fill(SAVE, 0x6af40, 0x5a);
   const save = cpu.bytes(SAVE, 0x6af40);
-  cpu.write(BLOB, blob.image);
-  cpu.call(blob.symbols.get("rf_init")!, [REASON.boot, SAVE, BLOB]);
+  g.init(REASON.boot);
   assert.ok(cpu.bytes(SAVE, 0x6af40).equals(save), "the save");
   assert.deepEqual(cpu.bytes(BLOB, blob.image.length), blob.image, "the blob");
   const code = 0x099b0000;
@@ -155,10 +155,9 @@ test("at boot rf_init leaves the save and the hooks alone, and its hooks make th
 });
 
 test("a hooked call keeps the game's arguments in $t0-$t3, whatever its callbacks do", () => {
-  const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), BLOB);
-  const cpu = new Cpu();
+  const g = bootBlob({ objects: [] });
+  const { cpu } = g;
   cpu.reg[29] = 0x09fff000;
-  cpu.write(BLOB, blob.image);
   const code = 0x099b0000;
   const call = { call: 0x08810000, target: 0x08840000 };
   const hooks = assembleHooks(code, BLOB, [], undefined, undefined, [], [call]);
@@ -307,7 +306,6 @@ test("boot, save load and new game sites are found by their arguments", () => {
 });
 
 test("imports are found by NID through the module info", () => {
-  const VADDR = 0x08804000;
   const elf = Buffer.alloc(0x400);
   elf.writeUInt32LE(0x464c457f, 0);
   elf.writeUInt32LE(0x34, 0x1c);
@@ -482,10 +480,7 @@ test("addCodeLoader points every hooked call straight at its stub in the blob", 
   const pads = findPadSites(g.elf);
   assert.ok(typeof pads !== "string", String(pads));
   // Any DATA.BIN file reads as the synthetic game_sub.
-  const overlay = (index: number): LoadedOverlay => ({
-    index,
-    ovl: { loadBase: 0 } as LoadedOverlay["ovl"],
-  });
+  const overlay = (index: number): LoadedOverlay => overlayOf(Buffer.alloc(0), 0, index);
   const [gameTask, lobbyTask, other] = [overlay(8), overlay(9), overlay(10)];
   const fn = (k: number) => 0x09a80000 + k * 0x100;
   const call = (k: number) => ({ call: g.VADDR + 0xe00 + k * 8, target: fn(k) });
@@ -601,17 +596,16 @@ test("rf_init clears the blob an older disc left in Guild Card slots, and only t
     ["a mark, no old blob's header (its load failed)", false, true],
     ["neither: the slots hold cards", false, false],
   ] as const) {
-    const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), BLOB);
-    const cpu = new Cpu();
+    const g = bootBlob({ objects: [] });
+    const { cpu } = g;
     cpu.reg[29] = 0x09fff000;
     cpu.fill(SAVE, 0x6af40, 0x5a);
-    cpu.write(BLOB, blob.image);
     if (oldBlob) cpu.setU32(SAVE + CARDS + 3 * CARD_BYTES, BLOB_MAGIC);
     if (marked) {
       cpu.setU32(SAVE + 0x666e0 + 4, 0x31534652);
       cpu.setU32(SAVE + MARK, RFC1);
     }
-    cpu.call(blob.image.readUInt32LE(HEADER.init), [REASON.saveLoaded, SAVE, BLOB]);
+    g.init(REASON.saveLoaded);
     const cleared = oldBlob || marked;
     // Cleared with the cards, or with a save data slot that had no magic.
     assert.equal(cpu.u32(SAVE + MARK), 0, `${why}: mark`);

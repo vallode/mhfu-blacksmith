@@ -1,0 +1,4 @@
+# Redirects for Cloudflare: build.mjs copies this file into dist/.
+# /link is printed in Whetstone discs (the welcome window, the Online row's
+# help), so it must keep working. It may become a page of its own one day.
+/link https://discord.gg/jqZZsDK4mz 302

@@ -38,7 +38,15 @@ import { decodeObjects } from "../blob/link.js";
 import { AREA_EXITS_OBJECTS } from "../blob/area-exits-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { codeSegment, findUnique, hiLo, jalTo, maskImmediates, maskWord } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jalTo,
+  maskImmediates,
+  maskWord,
+  segmentWords,
+} from "./mips.js";
 import { prepareSilhouette } from "./silhouette.js";
 
 /**
@@ -82,7 +90,7 @@ export function prepareAreaExits(
     ZONES_SIGNATURE.map(maskWord),
     COLLISION_SIGNATURE.map(maskWord),
   ]);
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const list = zones == null ? 0 : zones - LIST_WORDS.length * 4;
   if (zones == null || LIST_WORDS.some((w, k) => at(list + k * 4) !== w)) {
     return "this EBOOT's area exit code doesn't match";

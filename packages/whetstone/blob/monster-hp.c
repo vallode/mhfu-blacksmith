@@ -5,10 +5,9 @@
  * game's addresses below on each disc. It only reads game state.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/monster-hp.ts). */
-extern const u8 rf_game_task[];      /* game_task.ovl's load address */
-extern u8 *const rf_monsters[];      /* the global holding the monster manager */
 extern const u8 rf_em_chunks[];      /* game_task's per-species table */
 extern const u8 rf_hud_frame[];      /* frame(hud, x, y, w, h, sprite) */
 extern const u8 rf_hud_cap[];        /* cap(hud, x, y, sprite) */
@@ -38,26 +37,12 @@ static u32 mode(void) {
 }
 
 /* The monster manager: up to 20 monsters in the hunter's area, large and small. */
-#define MANAGER_SLOTS 0x1220
 #define SLOTS 20
 /* A monster (and the hunter: the same entity layout). */
-#define FLAGS 0x4 /* bit 0: active in the hunter's area (the map's test checks it) */
-#define AREA 0x29a
-#define EM_ID 0x1e8
-#define HP 0x2e4
-#define HP_MAX 0x41e
-#define SIZE 0x274 /* u16: its size in percent, rolled from the quest (src/game/spawns.ts) */
-/* game_task's species table: 0x1D0 bytes each, by monster id; its stat set is 0 for small monsters. */
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_SET 0x14f
-#define SPECIES 90
 /* A spawn record's state (s16): a capture sets 8 in it, a kill makes it 1 or 4. */
-#define RECORD_STATE 0x2e
 #define RECORD_CAPTURED 8
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
-#define HUD_FLAGS 0x1194
 #define HUD_GAUGES_HIDDEN 2
-#define HUD_HUNTER 0x530
 
 /*
  * Layout: a short gauge in the stamina gauge's style (its frame and its
@@ -143,7 +128,7 @@ static u32 crown(u32 em, u32 size) {
     if (!silver && !gold && !mini) continue;
     const u8 *group = rf_crown_groups[entry[CROWN_GROUP]];
     if (!group) continue;
-    for (u32 k = 0; k < SPECIES && group[k] != GROUP_END; k++) {
+    for (u32 k = 0; k < EM_SPECIES && group[k] != GROUP_END; k++) {
       if (group[k] != em) continue;
       if ((s32)size <= mini) return MINI;
       if ((s32)size >= gold) return GOLD;
@@ -158,13 +143,8 @@ static u32 crown(u32 em, u32 size) {
 static u8 *seen[SLOTS];
 static u16 trail[SLOTS];
 
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
-
 static int is_large(u32 em) {
-  return em > 0 && em < SPECIES && (signed char)rf_em_chunks[em * CHUNK_BYTES + CHUNK_SET] > 0;
+  return em > 0 && em < EM_SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
 typedef u32 (*map_shows_fn)(u8 *hud, u8 *m);
@@ -176,7 +156,7 @@ static int captured(u8 *m) {
   u8 *quest = *rf_quest;
   if (!quest) return 0;
   u8 *record = ((spawn_record_fn)rf_spawn_record)(quest, m);
-  return record && (*(s16 *)(record + RECORD_STATE) & RECORD_CAPTURED);
+  return record && (*(s16 *)(record + SPAWN_STATE) & RECORD_CAPTURED);
 }
 
 /* The sprite index the routine turns into `record`: index × 12 wraps to the offset (× 0xAAAAAAAB is ÷ 3). */
@@ -195,19 +175,19 @@ static void draw(u8 *hud) {
   const u32 now = mode();
   if (now == MODE_OFF || now >= MODES) return;
   if (*(u32 *)(hud + HUD_FLAGS) & HUD_GAUGES_HIDDEN) return;
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   u8 *manager = *rf_monsters;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!manager || !hunter) return;
-  u16 area = *(u16 *)(hunter + AREA);
+  u16 area = *(u16 *)(hunter + UNIT_AREA);
   u32 always = now == MODE_ALWAYS;
   u32 row = 0;
   for (u32 slot = 0; slot < SLOTS; slot++) {
-    u8 *m = *(u8 **)(manager + MANAGER_SLOTS + slot * 4);
-    if (!m || !is_large(m[EM_ID])) continue;
-    if (!(m[FLAGS] & 1) || *(u16 *)(m + AREA) != area) continue;
-    s32 hp = *(short *)(m + HP);
-    u32 max = *(u16 *)(m + HP_MAX);
+    u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
+    if (!m || !is_large(m[UNIT_TYPE])) continue;
+    if (!(m[UNIT_FLAGS] & 1) || *(u16 *)(m + UNIT_AREA) != area) continue;
+    s32 hp = *(short *)(m + UNIT_HP);
+    u32 max = *(u16 *)(m + UNIT_HP_MAX);
     if (max == 0 || hp <= 0 || captured(m)) continue;
     if (!always && !(u8)((map_shows_fn)rf_map_shows)(hud, m)) continue;
     if ((u32)hp > max) hp = (s32)max;
@@ -221,7 +201,7 @@ static void draw(u8 *hud) {
     rf_call8(rf_hud_cap, (u32)hud, X + WIDTH, y, CAP_SPRITE, 0, 0, 0, 0);
     fill(hud, X + w, y + FILL_Y, trail[slot] - w, TRAIL_R, TRAIL_G, TRAIL_B);
     fill(hud, X, y + FILL_Y, w, HP_R, HP_G, HP_B);
-    const u32 c = crown(m[EM_ID], *(u16 *)(m + SIZE));
+    const u32 c = crown(m[UNIT_TYPE], *(u16 *)(m + MONSTER_SIZE));
     if (c == MINI) {
       rf_call8(rf_hud_sprite, (u32)hud, CROWN_CENTRE_X - MINI_W / 2, y + CROWN_TOP(MINI_H), MINI_W, MINI_H,
                GOLD_SPRITE, 0, 0);

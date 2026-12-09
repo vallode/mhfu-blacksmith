@@ -9,11 +9,13 @@
  * - a header of two entries (0 male, 1 female), nine words each: `nv`,
  *   `nstrips`, `nindices`, then the offsets of `verts`, `lens`, `indices`,
  *   `inv`, `clut`, `tex`; then, from word `GHOST_LOD_HEADER` (18), two
- *   entries of four words: `lod_nstrips`, `lod_nindices` and the offsets
- *   of `lod_lens`, `lod_indices` (see below);
+ *   entries of five words: `lod_nstrips`, `lod_nindices`, the offsets of
+ *   `lod_lens`, `lod_indices` (see below), and `far_verts`;
  * - `verts`: `nv` records of 32 bytes: f32 x y z (bind position), s16 nx ny
  *   nz (smooth normal times 32767), u16 u v (atlas UV, 0x8000 is 1.0), four
- *   u8 joints, four u8 weights (sorted descending, summing to 255), 2 zero;
+ *   u8 joints, four u8 weights (sorted descending, summing to 255), 2 zero.
+ *   The `far_verts` the far strips index come first, so a pose only far
+ *   copies use is skinned that far and no further;
  * - `lens`: u16 indices of each triangle strip; `indices`: the strips one
  *   after the other, u16 (the strips are drawn with culling off, so the
  *   winding doesn't matter);
@@ -28,8 +30,13 @@
  */
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { bindMatrices, invertAffine } from "mhfu-extract/src/models/animation.js";
-import { composeHunter, HUNTER_ARMOR, readHunterPiece } from "mhfu-extract/src/models/hunter.js";
-import type { ArmorSlot, HunterModel } from "mhfu-extract/src/models/hunter.js";
+import {
+  composeHunter,
+  HUNTER_ARMOR,
+  readHunterPiece,
+  type ArmorSlot,
+  type HunterModel,
+} from "mhfu-extract/src/models/hunter.js";
 import {
   dyeHair,
   facePath,
@@ -56,9 +63,9 @@ const COLUMNS = ATLAS_W / CELL;
 const BONES = 21;
 const VERT_BYTES = 32;
 const HEADER_WORDS = 9;
-/** The word where the LOD entries (four words each) start. */
+/** The word where the LOD entries (`GHOST_LOD_WORDS` words each) start. */
 export const GHOST_LOD_HEADER = 18;
-const LOD_WORDS = 4;
+export const GHOST_LOD_WORDS = 5;
 /** About how many triangles a far copy draws. */
 export const LOD_TRIANGLES = 600;
 
@@ -72,6 +79,8 @@ export interface GhostMesh {
   indices: number[];
   lodLens: number[];
   lodIndices: number[];
+  /** The records `lodIndices` reaches: the first `farVerts` once `farFirst` has run, else all. */
+  farVerts: number;
   inv: Float32Array;
   clut: Buffer;
   tex: Buffer;
@@ -163,7 +172,7 @@ function buildAtlas(textures: readonly TmhImage[], used: readonly number[]) {
   } else {
     // Median cut over the 5-bit colours, weighted by use.
     const channel = (c: number, k: number) => ((c >> (5 * k)) & 31) * 8 + 4;
-    let boxes: [number, number][][] = [[...counts]];
+    const boxes: [number, number][][] = [[...counts]];
     while (boxes.length < 255) {
       let best = -1;
       let bestScore = 0;
@@ -635,6 +644,7 @@ function buildMesh(read: (path: string) => Buffer, sex: Sex): GhostMesh {
     indices: strips.flat(),
     lodLens: lod.map((s) => s.length),
     lodIndices: lod.flat(),
+    farVerts: records.length,
     inv,
     clut,
     tex,
@@ -646,17 +656,51 @@ function invBinds(hunter: HunterModel): number[][] {
 }
 
 /**
+ * `m` with the records its far strips index first, in their old order, then
+ * the rest in theirs, and both strip sets renumbered to match: the same
+ * triangles over the same records.
+ */
+export function farFirst(m: GhostMesh): GhostMesh {
+  const far = new Uint8Array(m.nv);
+  for (const v of m.lodIndices) {
+    if (v >= m.nv) throw new Error(`a far strip indexes vertex ${v} of ${m.nv}`);
+    far[v] = 1;
+  }
+  const order: number[] = [];
+  for (let v = 0; v < m.nv; v++) if (far[v]) order.push(v);
+  const farVerts = order.length;
+  for (let v = 0; v < m.nv; v++) if (!far[v]) order.push(v);
+  const to = new Uint32Array(m.nv);
+  order.forEach((v, i) => (to[v] = i));
+  return {
+    ...m,
+    verts: Buffer.concat(order.map((v) => m.verts.subarray(v * VERT_BYTES, (v + 1) * VERT_BYTES))),
+    indices: m.indices.map((v) => to[v]!),
+    lodIndices: m.lodIndices.map((v) => to[v]!),
+    farVerts,
+  };
+}
+
+/** Both sexes' meshes (male, female), far vertices first unless told not to, or why not. */
+export function ghostMeshes(game: GameData, reorder = true): GhostMesh[] | string {
+  try {
+    const read = pieceFiles(game);
+    return (["m", "f"] as const).map((sex) => {
+      const m = buildMesh(read, sex);
+      return reorder ? farFirst(m) : m;
+    });
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/**
  * The bare hunters' mesh table (see the module comment) as a function of the
  * address it's linked at, or why they can't be built from this disc.
  */
 export function buildGhostMeshes(game: GameData): ((at: number) => Buffer) | string {
-  let meshes: GhostMesh[];
-  try {
-    const read = pieceFiles(game);
-    meshes = (["m", "f"] as const).map((sex) => buildMesh(read, sex));
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
+  const meshes = ghostMeshes(game);
+  if (typeof meshes === "string") return meshes;
   for (const [i, m] of meshes.entries()) {
     if (m.nv > GHOST_MAX_VERTS)
       return `the hunter mesh ${i} has ${m.nv} vertices (room for ${GHOST_MAX_VERTS})`;
@@ -669,7 +713,7 @@ export function buildGhostMeshes(game: GameData): ((at: number) => Buffer) | str
 /** The table for `meshes` linked at `at`. */
 export function layoutGhostMeshes(meshes: readonly GhostMesh[], at: number): Buffer {
   const align = (n: number, to: number) => Math.ceil(n / to) * to;
-  const header = meshes.length * (HEADER_WORDS + LOD_WORDS) * 4;
+  const header = meshes.length * (HEADER_WORDS + GHOST_LOD_WORDS) * 4;
   const entries: number[][] = [];
   const lodEntries: number[][] = [];
   const parts: { offset: number; data: Buffer }[] = [];
@@ -702,14 +746,22 @@ export function layoutGhostMeshes(meshes: readonly GhostMesh[], at: number): Buf
     m.lodLens.forEach((n, i) => lodLens.writeUInt16LE(n, i * 2));
     const lodIndices = Buffer.alloc(align(m.lodIndices.length * 2, 4));
     m.lodIndices.forEach((n, i) => lodIndices.writeUInt16LE(n, i * 2));
-    lodEntries.push([m.lodLens.length, m.lodIndices.length, put(lodLens), put(lodIndices)]);
+    lodEntries.push([
+      m.lodLens.length,
+      m.lodIndices.length,
+      put(lodLens),
+      put(lodIndices),
+      m.farVerts,
+    ]);
   }
   const out = Buffer.alloc(align(cursor, 4));
   entries.forEach((e, i) =>
     e.forEach((word, k) => out.writeUInt32LE(word, (i * HEADER_WORDS + k) * 4)),
   );
   lodEntries.forEach((e, i) =>
-    e.forEach((word, k) => out.writeUInt32LE(word, (GHOST_LOD_HEADER + i * LOD_WORDS + k) * 4)),
+    e.forEach((word, k) =>
+      out.writeUInt32LE(word, (GHOST_LOD_HEADER + i * GHOST_LOD_WORDS + k) * 4),
+    ),
   );
   for (const { offset, data } of parts) data.copy(out, offset);
   return out;

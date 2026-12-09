@@ -1,21 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, bootBlob } from "./game.js";
+import type { Cpu } from "./mips-cpu.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const HUD_UPDATE = 0x0890e120;
 const HAS_SKILL = 0x088d6a1c;
 const SET_MOTION = 0x088d5c74;
 const FIND_SPOT = 0x0886cea8;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const SPOT = 0x09b60000;
 const CAMERA_GLOBAL = 0x08a631b0;
@@ -72,7 +68,7 @@ const at = (name: string) => {
   return k;
 };
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 
 const f32 = (value: number): number => {
   const bytes = Buffer.alloc(4);
@@ -92,29 +88,21 @@ function speciesTable() {
 
 /** The blob and its hooks, the spot array and the hunter set up. */
 function world(extra: Record<string, number> = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
-    BLOB,
-    { ...EXTERNS, ...extra },
-    Infinity,
-    { rf_perks_motion_species: speciesTable() },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.questFrame, target: HUD_UPDATE }],
-    undefined,
-    undefined,
-    [],
-    CALLS.map((call, k) => ({
-      call,
-      target: k === SKILL ? HAS_SKILL : SET_MOTION,
-    })),
-  );
-  cpu.load(HOOKS, hooks.code);
-  cpu.native.set(HUD_UPDATE, () => 0);
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, ...extra },
+    data: { rf_perks_motion_species: speciesTable() },
+    hooks: {
+      originals: [{ hook: HOOK.questFrame, target: HUD_UPDATE }],
+      calls: CALLS.map((call, k) => ({
+        call,
+        target: k === SKILL ? HAS_SKILL : SET_MOTION,
+      })),
+    },
+    stubs: [HUD_UPDATE],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   let motions = 0;
   let skills = 0;
   cpu.native.set(SET_MOTION, () => {
@@ -142,7 +130,7 @@ function world(extra: Record<string, number> = {}) {
   cpu.setU32(HUNTER + 0xd4, f32(2.0));
   cpu.setU32(HUNTER + 0x414, 60);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
@@ -174,7 +162,7 @@ function world(extra: Record<string, number> = {}) {
   const frame = () => cpu.call(hooks.stubs[0]!, [HUD]);
   return {
     cpu,
-    blob,
+    blob: g.blob,
     own,
     disown,
     spot,

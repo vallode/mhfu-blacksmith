@@ -42,7 +42,7 @@ import {
 } from "../game/spawns.js";
 import { BAND_NAMES, questTier, type Band } from "../game/tiers.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
-import type { LoaderFeature } from "../mods.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames, type MonsterNames } from "../names.js";
 import type { Report } from "../report.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
@@ -50,10 +50,10 @@ import { findQuestLoadSites, type HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment } from "./mips.js";
 import { findKeyQuestSites } from "./key-quests.js";
-import type { LoaderCall } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { prepareCombine } from "./combine.js";
 import { prepareEndlessGrid } from "./endless-grid.js";
+import { findQuestInfo } from "./endless-info.js";
 import { findSoundExterns } from "./send-all.js";
 import { boardList, listIndex } from "./quest-lists.js";
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
@@ -207,7 +207,7 @@ export function textProblem(q: EndlessQuest): string | null {
 }
 
 /** Where `endlessTest` puts them instead: first on the Village Chief's 6★ board, as the test save's chief opens it. */
-const TEST_SLOT = { board: "village", star: 6, level: "mission_jpn/level6.mib" } as const;
+export const TEST_SLOT = { board: "village", star: 6, level: "mission_jpn/level6.mib" } as const;
 
 /** Elder dragons (Kushala Daora, Chameleos, Teostra, Lunastra, Lao-Shan Lung and Ashen, Yama Tsukami) and the Vespoid Queen. */
 export const LEFT_OUT = new Set([54, 59, 56, 57, 12, 13, 26, 80]);
@@ -865,6 +865,8 @@ export function prepareEndless(
   // The card's label, rows and art are the look of it: the quest goes in without them.
   const label = findLabelCall(game);
   const border = typeof label === "string" ? label : findBorderCall(game, segment);
+  // So is the quest info screen's goal and money while a run is under way.
+  const info = findQuestInfo(eboot, segment);
   const menuSound = findSoundExterns(eboot, segment);
   if (typeof menuSound === "string") return menuSound;
 
@@ -930,6 +932,9 @@ export function prepareEndless(
       typeof label === "string"
         ? `The quest card keeps the type's label: ${label}.`
         : `The quest card's label: "${LABEL}".`,
+      typeof info === "string"
+        ? `The quest info screen keeps the game's goal and money lines: ${info}.`
+        : `The quest info screen shows "Large Monsters", the monsters hunted and the run's money.`,
       typeof sheet === "string"
         ? `The quest card keeps the type's rows: ${sheet}.`
         : `The quest card's top and bottom rows: an hourglass, drawn on ${CARD_SHEET} (DATA.BIN file ${sheet}).`,
@@ -947,6 +952,7 @@ export function prepareEndless(
       ...grid.calls,
       ...(typeof label === "string" || !quests ? [] : [label.call]),
       ...(typeof border === "string" || !quests ? [] : [border.call]),
+      ...(typeof info === "string" || !quests ? [] : info),
     ],
     externs: {
       ...grid.externs,
@@ -993,6 +999,8 @@ export const endlessHunt: LoaderFeature = {
     const quests = settings["quests.endless"];
     const found = prepareEndless(game, edits, sites, menus, endlessTest, quests);
     if (typeof found === "string") return found;
-    return { objects: endlessObjects(), ...found };
+    // The disc's choice + 1: an extern's address is never 0.
+    const externs = { ...found.externs, rf_endless_test: endlessTest ? 2 : 1 };
+    return { objects: endlessObjects(), ...found, externs };
   },
 };

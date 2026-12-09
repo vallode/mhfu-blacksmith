@@ -24,6 +24,7 @@
  * make room.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/hall-meals.ts). Offsets are the symbols' values. */
 extern const u8 rf_hall_seated[];       /* seated(hunter, sub) */
@@ -68,7 +69,6 @@ extern const u8 rf_kitchen_window[];     /* window(hud, rect, title, 0xff): a pi
 extern u8 rf_kitchen_first[];            /* the first pick's window's rect */
 extern u8 rf_kitchen_second[];           /* and the second's */
 extern const u8 rf_kitchen_pick_x[];     /* their text x, as the game has it */
-extern const u8 rf_item_icon[];          /* item_icon(hud, item, x, y, w, h, marks, alpha) */
 
 #define SIT_DOWN 15
 #define SEATED 16
@@ -291,7 +291,7 @@ static int box_open(void) {
 static u8 *local_hunter(struct rf_menu *call) {
   u8 *hunter = (u8 *)call->args[0];
   u8 *save = *rf_hall_save;
-  if (!hunter || !save || *(u16 *)(hunter + (u32)rf_hall_player) != save[0x28]) return 0;
+  if (!hunter || !save || *(u16 *)(hunter + (u32)rf_hall_player) != save[SAVE_HUNTER]) return 0;
   return hunter;
 }
 
@@ -302,7 +302,7 @@ static u8 *local_hunter(struct rf_menu *call) {
  * (the stats and the kitchen skills as the game, the chefs' XP and mood as its last part), and a
  * few lines of this blob's own say what happened.
  */
-#define SAVE_CHEFS 0x696F4 /* five chefs, 112 bytes apart */
+#define KITCHEN (SAVE_CHEFS - 8) /* the kitchen's counts, then its five chefs, 112 bytes apart, from +8 */
 #define CHEFS 5
 #define CHEF_SIZE 112
 #define CHEF_COOKED 8 /* s8, 3 for a chef who cooked the meal */
@@ -363,7 +363,7 @@ static void eat(void) {
   ((k_fn)rf_hall_skills)(k);
 
   /* The chefs, as the game's last part: ten XP each who cooked, and their mood. */
-  u8 *chefs = save + SAVE_CHEFS;
+  u8 *chefs = save + KITCHEN;
   s32 cooked = 0;
   u32 level_ups = 0;
   for (s32 i = 0; i < CHEFS; i++) {

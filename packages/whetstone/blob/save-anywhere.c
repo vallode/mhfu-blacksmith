@@ -25,20 +25,18 @@
  * only while it polls.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/save-anywhere.ts, intro.ts, menu.ts). */
 extern const u8 rf_save_poll[]; /* poll(hunter): the bed's save dialogs */
 extern const u8 rf_save_exit[]; /* exit(town): what the bed does when the dialogs say Exit game */
 extern u8 *const rf_save_town[]; /* the global holding that object */
 __attribute__((weak)) extern const u8 rf_intro_site[]; /* the town HUD's layer-11 draw call's site */
-extern u8 *const rf_pad[];       /* the global holding the game's pad object */
 extern u32 rf_save_pressed[];    /* the menus' newly pressed buttons, which the dialogs read */
 
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 
-#define PAD_LOCK 0x17
 #define STEP_OFFSET 0x1114
-#define CTRL_BUTTONS 4 /* SceCtrlData's buttons */
 /* What the dialogs read: the choice's arrows, confirm and back. */
 #define ANSWERS                                                                           \
   (RF_BUTTON_UP | RF_BUTTON_RIGHT | RF_BUTTON_DOWN | RF_BUTTON_LEFT | RF_BUTTON_CIRCLE | \

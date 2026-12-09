@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
   EASE_SIGNATURE,
@@ -11,24 +9,20 @@ import {
   READ_WORDS,
   targetCameraObjects,
 } from "../src/patches/target-camera.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, BUTTON, HUD, HUNTER, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 /** EU's ease and the game's read in the projection update's spare words. */
 const EASE = 0x08887614;
 const READ = 0x08815374;
 const RENDERER = 0x09998d30;
 const FOLLOW = RENDERER + 0x150;
-const HUNTER = 0x090b3440;
 const MANAGER = 0x09b00000;
 const TIME = 0x0890f000;
 const GAUGES = 0x088405e4;
-const HUD = 0x09a04ba0;
 /** Whetstone's save data: camera_mark (after photo_mode and camera_target). */
-const SAVED_MARK = SAVE + 0x666e0 + 190;
+const SAVED_MARK = saved("camera_mark");
 const EXTERNS = {
   rf_camera: 0x089cbbe4,
   rf_monsters: 0x09c121b0,
@@ -38,9 +32,9 @@ const EXTERNS = {
   rf_fill: 0x0882d8dc,
   sceKernelGetSystemTimeLow: TIME,
 };
-const L = 0x100;
-const RIGHT = 0x20;
-const LEFT = 0x80;
+const L = BUTTON.l;
+const RIGHT = BUTTON.right;
+const LEFT = BUTTON.left;
 const RATHALOS = 11;
 const VELOCIDROME = 23;
 const FRAME_US = 33333;
@@ -56,25 +50,20 @@ const near = (got: number, want: number, message?: string) => {
 
 /** The follow camera in a CPU: the patched ease, hook 8's stub, the blob, a hunter and monsters. */
 function camera(mode: number, o: { loaded?: boolean } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...targetCameraObjects()], BLOB, {
-    ...EXTERNS,
-    rf_camera_target: mode + 1,
+  const g = bootBlob({
+    objects: targetCameraObjects(),
+    externs: { ...EXTERNS, rf_camera_target: mode + 1 },
+    load: o.loaded,
+    hooks: {
+      originals: [
+        { hook: HOOK.pad, target: PAD_READ },
+        { hook: HOOK.hud, target: GAUGES },
+      ],
+      calls: [{ call: EASE, target: READ }],
+    },
   });
-  const cpu = new Cpu();
-  if (o.loaded !== false) cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.pad, target: PAD_READ },
-      { hook: HOOK.hud, target: GAUGES },
-    ],
-    undefined,
-    undefined,
-    [],
-    [{ call: EASE, target: READ }],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   cpu.load(READ, READ_WORDS);
   // The ease as the disc has it, in a function that keeps $ra as the camera's does.
   cpu.load(EASE - 8, [0x27bdfff0, 0xafbf000c, jalTo(hooks.calls[0]!), ...EASE_WORDS]);
@@ -154,7 +143,7 @@ function camera(mode: number, o: { loaded?: boolean } = {}) {
     cpu.call(EASE - 8);
     return { to: cpu.u16(FOLLOW + 0x80), has: cpu.u16(FOLLOW + 0x82) };
   };
-  if (o.loaded !== false) cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  if (o.loaded !== false) g.init();
   return { cpu, clock, frame, monster, place, monsters, joints, hud };
 }
 
