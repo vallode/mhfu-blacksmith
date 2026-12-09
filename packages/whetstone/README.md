@@ -57,7 +57,7 @@ or `DATA_MODS`. Adding a mod means adding it to its list; the lists' order
 is the link and report order, and another order is another disc. The mods
 that need something of each other's (the camera, screen ratio and target
 camera; elites, Aggression's pauses and calm small monsters; online play;
-reward screen categories, the START menu entry and the Guild perks) are
+reward screen categories, the START menu entry and the Guild perks)
 each have a step of their own in `prepareLoader` (`prepareCameraCode`,
 `prepareElites` and the like), each in its mod's patch file; they share a
 `LoaderPlan` (`src/loader-plan.ts`). A Whetstone settings string is "WS" plus base64url JSON of the
