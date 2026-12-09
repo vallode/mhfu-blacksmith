@@ -175,7 +175,7 @@ Reading a failure from the CPU:
   ran into data. Under `bootBlob` (or `new Cpu({ symbols })`) addresses come
   named, as `rf_name+0x24`; a static function shows as an offset from the
   global before it.
-- `load from`/`store to <address> at <pc>` (strict): an access through a null or unset
+- `load from`/`store from <address> at <pc>` (strict): an access through a null or unset
   pointer, often an extern passed as 0.
 - `<name> is undefined` from `linkBlob`: an extern the test didn't pass.
 
