@@ -40,6 +40,7 @@
  *   (header + 0x3C, u32) in Guild Points too, at RF_HOOK_REWARDS.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-starter.ts). */
 extern const u8 rf_perks_starter[];      /* 1 when the carry drain's calls were found */
@@ -111,11 +112,6 @@ static s32 st_reward, st_penalty, st_insured;
 static u8 st_spared; /* Resilience used this quest */
 static u8 st_mule;
 
-static int st_in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000;
-}
-
 /* Adds `n` of `item` to the supply box's copy: its slot, else the first free one. */
 static void st_supply(u32 item, u32 n) {
   u16 *box = (u16 *)(save + SAVE_REWARDS);
@@ -145,7 +141,7 @@ static void st_start(u8 *hud) {
       st_supply(ST_FIRST_AID, 2);
     }
   }
-  if (starter_has(ST_EARLY) && hud[ST_LATE] && st_in_ram(header) && header[ST_SUPPLY_COND]) {
+  if (starter_has(ST_EARLY) && hud[ST_LATE] && rf_in_ram(header) && header[ST_SUPPLY_COND]) {
     hud[ST_LATE] = 0;
   }
   if (starter_has(ST_CONNECTIONS)) {
@@ -239,7 +235,7 @@ static int starter_call(struct rf_menu *m) {
 static void starter_rewards(u8 *quest) {
   if (!save || !quest) return;
   const u8 *h = *(u8 *const *)(quest + ST_QUEST_HEADER);
-  if (!st_in_ram(h)) return;
+  if (!rf_in_ram(h)) return;
   const u32 id = *(const u16 *)(h + ST_QUEST_ID);
   if (id < 10000 || id >= 12000) return;
   const u32 pokke = *(const u32 *)(h + ST_CLEAR_POINTS);

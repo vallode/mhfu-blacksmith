@@ -49,10 +49,9 @@
  * Built with the FPU (single precision only), like camera.c.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/photo.ts). */
-extern u8 *const rf_camera[];  /* the global holding the renderer */
-extern u8 *const rf_pad[];     /* the global holding the game's pad object */
 extern const u8 rf_pause[];    /* pause(save): the pause byte 1 and the sound stopped, alone */
 extern const u8 rf_unpause[];  /* unpause(save): the byte 4 (0 the next frame), the sound on */
 extern const u8 rf_no_pause[]; /* noPause(save, 0): 1 where the game can't pause (online) */
@@ -136,19 +135,14 @@ static float offset[3];  /* the camera, from there */
 static float fov;
 static float start_focus[3], start_offset[3], start_fov;
 
-static int in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
 static u8 *renderer(void) {
   u8 *r = *rf_camera;
-  return in_ram(r) ? r : 0;
+  return rf_in_ram_words(r) ? r : 0;
 }
 
 static u8 *pad(void) {
   u8 *p = *rf_pad;
-  return in_ram(p) ? p : 0;
+  return rf_in_ram_words(p) ? p : 0;
 }
 
 static float root(float x) {
@@ -196,11 +190,11 @@ static u32 kept_count;
 /* The ambient effects at the camera, `fn` called on each (at most MAX_EFFECTS walked). */
 static void at_camera(void (*fn)(u8 *effect)) {
   u8 *manager = *rf_ambient;
-  if (!in_ram(manager)) return;
+  if (!rf_in_ram_words(manager)) return;
   u8 *effect = *(u8 **)(manager + (u32)rf_ambient_list);
-  for (int n = 0; n < MAX_EFFECTS && in_ram(effect); n++) {
+  for (int n = 0; n < MAX_EFFECTS && rf_in_ram_words(effect); n++) {
     u8 *next = *(u8 **)(effect + (u32)rf_ambient_next);
-    if (*(u32 *)(effect + EFFECT_TYPE) == AT_CAMERA && in_ram(*(u8 **)effect)) fn(effect);
+    if (*(u32 *)(effect + EFFECT_TYPE) == AT_CAMERA && rf_in_ram_words(*(u8 **)effect)) fn(effect);
     effect = next;
   }
 }
@@ -215,7 +209,7 @@ static void keep_angles(u8 *effect) {
 static void to_camera(u8 *effect) {
   u8 *vtable = *(u8 **)effect;
   void (*update)(u8 *) = *(void (**)(u8 *))(vtable + (u32)rf_ambient_slot);
-  if (!in_ram((void *)update)) return;
+  if (!rf_in_ram_words((void *)update)) return;
   u32 *scroll = (u32 *)(effect + SCROLL), keep[SCROLL_WORDS];
   for (int k = 0; k < SCROLL_WORDS; k++) keep[k] = scroll[k];
   update(effect);
@@ -397,8 +391,8 @@ static void town_call(u8 *arg) {
 /* Whether photo mode can start: in a quest or in town, with nothing else having the game. */
 static int ready(const u8 *r, const u8 *p) {
   if (!r || !p || save[PAUSE] || p[PAD_LOCK]) return 0;
-  if (frames - quest_at <= 2) return in_ram(hud) && !hud[HUD_MENU_OPEN];
-  return frames - town_at <= 2 && in_ram(town) && *(const s32 *)town == TOWN_FREE;
+  if (frames - quest_at <= 2) return rf_in_ram_words(hud) && !hud[HUD_MENU_OPEN];
+  return frames - town_at <= 2 && rf_in_ram_words(town) && *(const s32 *)town == TOWN_FREE;
 }
 
 static void pad_hook(u8 *ctrl) {

@@ -37,7 +37,7 @@ import { decodeObjects } from "../blob/link.js";
 import { NEW_GEAR_OBJECTS } from "../blob/new-gear-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
-import { codeSegment, jumpTarget, maskImmediates, op } from "./mips.js";
+import { codeSegment, jumpTarget, maskImmediates, op, codeWordsOr0 } from "./mips.js";
 import { prepareWeaponTree } from "./weapon-tree.js";
 
 /** Where `list` calls Armorcraft's builder. */
@@ -73,8 +73,7 @@ export function findArmorBuilder(
 ): Record<string, number> | string {
   const { reader, loadBase: base } = game.lobbyTask.ovl;
   const code = reader.buf;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base);
   const call = list + LIST_ARMOR_BUILDER;
   if (op(at(call)) !== 3) return "this game's Armorcraft list doesn't match";
   const builder = jumpTarget(at(call), call) + BUILDER_AT;

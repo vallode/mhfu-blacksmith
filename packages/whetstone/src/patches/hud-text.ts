@@ -5,7 +5,7 @@
  * randomfu describes what each does in the game.
  */
 import type { HookSites } from "./game-hooks.js";
-import { findUnique, hiLo, jumpTarget, maskWord, word } from "./mips.js";
+import { findUnique, hiLo, jumpTarget, maskWord, segmentWords } from "./mips.js";
 
 /**
  * The printer's setters, exact: position (`+0x120`, `+0x122`), layer
@@ -79,7 +79,7 @@ export function findPrinter(
   vanillaEboot: Buffer,
   { segment, pad }: Pick<HookSites, "segment" | "pad">,
 ): number | null {
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const lui = at(pad + 8);
   const lw = at(pad + 16);
   if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23 || at(pad + 12) >>> 26 !== 0x03) return null;
@@ -92,7 +92,7 @@ export function findTextExterns(
   sites: HookSites,
 ): Record<string, number> | string {
   const { segment } = sites;
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const [setters, window, fill, iconBody, equipmentIcon] = findUnique(vanillaEboot, segment, [
     TEXT_SETTERS.map(maskWord),
     WINDOW_SIGNATURE,

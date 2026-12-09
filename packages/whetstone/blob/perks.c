@@ -38,24 +38,15 @@
  * page of fills to find how many the HUD takes; × goes on to the tree.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks.ts). */
 extern const u8 rf_perks_site[];  /* the talk's call's site; the map's is the next */
 extern const u8 rf_chat_talk[];   /* talk(talk object): 2 to go on, 0 or 3 to end */
-extern u8 *const rf_town_hud[];   /* the global holding the HUD the town's message box draws with */
 extern const u8 rf_show_message[]; /* show_message(hud, text, progress, kind, flag) */
-extern u8 *const rf_pad[];        /* the global holding the game's pad object */
-extern u8 *const rf_printer[];    /* the global holding the text printer */
-extern const u8 rf_print[];       /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-extern const u8 rf_window[];      /* window(hud, rect, text, alpha) */
-extern const u8 rf_fill[];        /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
-/* item_icon(hud, item, x, y, w, h, marks, alpha): 16 pixels below a width of 21, else 24 */
-extern const u8 rf_item_icon[];
+/* rf_item_icon (rf-util.h) draws 16 pixels high below a width of 21, else 24. */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index, 0, 0) */
 __attribute__((weak)) extern const u8 rf_hud_sprites[]; /* EBOOT's 12-byte sprite-record table */
-extern const u8 rf_sound[];       /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
-extern u8 *const rf_sound_object[];
-extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× or ○) */
 extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
 
 /* The talk object (src/patches/perks.ts). */

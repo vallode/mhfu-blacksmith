@@ -22,7 +22,7 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import { type HookSites, type LoaderCall, NO_SITE } from "./game-hooks.js";
-import { findUnique, jumpTarget, maskImmediates, word } from "./mips.js";
+import { findUnique, jumpTarget, maskImmediates, word, segmentOffset } from "./mips.js";
 
 /** combine()'s start (EU 0x0885B82C), every immediate masked. */
 export const COMBINE_SIGNATURE = [
@@ -78,7 +78,7 @@ export function prepareTacticianItems(
 
   // Tactician: combine()'s rate call.
   const [combine] = findUnique(vanillaEboot, sites.segment, [COMBINE_SIGNATURE], maskImmediates);
-  const ebootAt = (vaddr: number) => sites.segment.offset + (vaddr - sites.segment.vaddr);
+  const ebootAt = segmentOffset(sites.segment);
   if (combine == null) {
     notes.push("Tactician isn't in: this disc's combine code doesn't match.");
   } else {

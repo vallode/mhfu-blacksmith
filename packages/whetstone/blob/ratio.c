@@ -47,6 +47,7 @@
  * Built with the FPU (single precision only), like camera.c.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 #define ONE 0x10000 /* 16.16 */
 #define WIDTH 480
@@ -123,7 +124,6 @@ static u8 seen[2][LAYERS];           /* the queues' lengths at the last turn */
 
 /* Where the sound's panning call of the projection returns to. */
 extern const u8 rf_ratio_sound[];
-extern u8 *const rf_printer[]; /* the global holding the text printer */
 /* Constants, not addresses: the first pinned call's site, and the disc's off 0 or on 1, + 1, */
 extern const u8 rf_ratio_pins[];
 extern const u8 rf_ratio_edges[];

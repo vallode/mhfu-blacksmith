@@ -50,7 +50,16 @@ import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { MITHRIDATISM_OFF, prepareMithridatism } from "./perks-mithridatism.js";
 import { prepareClimate } from "./perks-climate.js";
-import { findUnique, hiLo, jalsTo, jumpTarget, masked, maskImmediates, word } from "./mips.js";
+import {
+  findUnique,
+  hiLo,
+  jalsTo,
+  jumpTarget,
+  masked,
+  maskImmediates,
+  word,
+  segmentOffset,
+} from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { CHARTS_OFF, prepareCharts } from "./perks-charts.js";
 import { FORTUNE_OFF, prepareFortune } from "./perks-fortune.js";
@@ -251,7 +260,7 @@ export function preparePerks(
   if (talkCalls.length !== 1) return mismatch;
 
   const { segment } = sites;
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   const [showMessage, hasMap] = findUnique(
     vanillaEboot,
     segment,

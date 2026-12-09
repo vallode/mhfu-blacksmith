@@ -28,13 +28,13 @@
  * the spawn doesn't set from the record.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found or built per disc (src/patches/overrun.ts). */
 extern const u8 rf_overrun_data[];  /* the tables, linked after the code */
 extern u16 *rf_overrun_lists[];     /* the boards' list pointer table */
 extern u8 rf_overrun_default_buf[]; /* where the loader decrypts with buf 0 */
 extern const u8 rf_overrun_spawn[]; /* spawn(monsters, record): a unit from a large monster record */
-extern u8 *const rf_monsters[];     /* the monster manager */
 extern const u8 rf_overrun_test[];  /* 2: testing: first on the Village Chief's board */
 
 #define NO_FILE 0xffff

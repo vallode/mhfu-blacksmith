@@ -91,7 +91,10 @@ import {
   luiLwAddress,
   maskImmediates,
   op,
+  segmentWords,
+  codeWordsOr0,
 } from "./mips.js";
+import { TEXT_GROUPS } from "./game-sites.js";
 
 /** The smithy's task (EU 0x09AA1A18), its first 32 words: the state switch and the start. */
 export const TASK_CODE = [
@@ -221,8 +224,7 @@ export function findWeaponTreeSites(
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const end = base + code.length;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base, end);
   const find = (signature: readonly number[]) => {
     const masked = signature.map(maskImmediates);
     const hits: number[] = [];
@@ -415,13 +417,8 @@ export function findWeaponTables(
   };
 }
 
-/**
- * The text getter's groups (item-sets.ts finds groups 0 and 1 the same way):
- * a stub each, `move $a2, $a1; j text; li $a1, group`, so `name(_, id)` is
- * the stub's address. Group 1 is the items' names, 3 the melee weapons', 5
- * the ranged weapons'.
- */
-const TEXT_GROUPS = [0x00a03021, null, 0x00002821, 0x00a03021, null, 0x24050001] as const;
+/** The text getter's stubs (`TEXT_GROUPS`): 12 bytes each, group 1 the items' names, 3 the melee
+ * weapons', 5 the ranged weapons'. */
 const TEXT_STUB = 12;
 const GROUP_ITEMS = 1;
 const GROUP_MELEE = 3;
@@ -433,7 +430,7 @@ const GROUP_OFFSETS: Readonly<Record<number, number>> = { 1: 12, 3: 36, 5: 80 };
 export function findTextNames(eboot: Buffer): Record<string, number> | string {
   const segment = codeSegment(eboot);
   if (!segment) return "the EBOOT isn't an ELF";
-  const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(eboot, segment);
   const [groups] = findUnique(eboot, segment, [TEXT_GROUPS.map((w) => w ?? 0x08000000)], (w) =>
     op(w) === 2 ? 0x08000000 : w,
   );

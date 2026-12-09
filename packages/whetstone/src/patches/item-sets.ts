@@ -63,11 +63,12 @@ import {
   op,
   rs,
   rt,
+  segmentWordsOr0,
+  codeWordsOr0,
 } from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
+import { CURSOR_WORDS, TEXT_GROUPS } from "./game-sites.js";
 
-/** The menu's cursor move, `addiu $a1, $s2, 0x36; jal nav; li $a3, 6`. */
-const CURSOR_WORDS = [0x26450036, null, 0x24070006] as const;
 const ROWS = 6;
 /** Around the cursor move: the hud for nav (`lui $v0; lw $a0`), back and confirm tests. */
 const NAV = { hudLui: -0xc, hudLw: -0x8, back: -0x1c, confirm: 0xc } as const;
@@ -101,8 +102,6 @@ const BOX_LOAD = 0x96220000 | 0x2f88; // lhu $v0, 0x2f88(...) (any base)
 const POUCH_LOAD = 0x3f28;
 /** The item bar: `lbu $a1, 0x28($v1); jal hunter; lw $a0, lo($v0); jal bar; move $a0, $v0`. */
 const BAR_WORDS = [0x90650028, null, 0x8c440000, null, 0x00402021] as const;
-/** The text getter's groups 0 and 1: `move $a2, $a1; j text; move $a1, $zero` / `li $a1, 1`. */
-const TEXT_GROUPS = [0x00a03021, null, 0x00002821, 0x00a03021, null, 0x24050001] as const;
 /** `move $t3, $zero`: sound()'s last register argument, in its call's delay slot. */
 const SOUND_SLOT = 0x00005821;
 /**
@@ -150,8 +149,7 @@ export function findKeyboard(
   if (!segment) return "the EBOOT isn't an ELF";
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base);
   // null is a jal.
   let edit = 0;
   for (let pc = base; pc + 0x20 <= base + code.length && !edit; pc += 4) {
@@ -192,10 +190,7 @@ export function prepareItemSets(
   if (!segment) return "the EBOOT isn't an ELF";
   const boxCalls = findBoxCalls(vanillaEboot, segment);
   if (typeof boxCalls === "string") return boxCalls;
-  const ebootAt = (vaddr: number) =>
-    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
-      : 0;
+  const ebootAt = segmentWordsOr0(vanillaEboot, segment);
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const inOverlay = (vaddr: number) => vaddr >= base && vaddr + 4 <= base + code.length;

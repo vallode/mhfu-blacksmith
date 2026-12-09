@@ -19,27 +19,15 @@
  * pacts taken in the quest's details, for its info screen.
  */
 #include "monsters.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/pact.ts). */
-extern const u8 rf_game_task[]; /* game_task.ovl's load address */
-extern const u8 rf_window[];    /* window(hud, rect, text, alpha): the card's frame */
-extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha) */
-/* item_icon(hud, item, x, y, w, h, marks, alpha): the item's icon in its colour, as the pouch's */
-extern const u8 rf_item_icon[];
 /* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
 extern const u8 rf_pact_dry[];
 extern const u8 rf_pact_dry_site[];
-/* equipment_icon(hud, type, id, x, y, w, h, alpha, dim): a piece's icon in its rarity's colour */
-extern const u8 rf_equipment_icon[];
-extern u8 *const rf_pad[];      /* the global holding the game's pad object */
-extern u8 *const rf_printer[];  /* the global holding the text printer */
-extern const u8 rf_print[];     /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-extern const u8 rf_sound[];     /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0): the menus' sounds */
-extern u8 *const rf_sound_object[];
 extern const u8 rf_pact_combine_id[]; /* the quest START menu's Combine's label ID */
 __attribute__((weak)) u32 rf_menu_settings(void);
 #define GREYED 0xa /* a menu row's colour byte */
-extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× EU, ○ JP) */
 /* Weak: left out on a disc whose HUD sprite code isn't found, and then cards fall back to window(). */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): stretched 0x8001 sprite */
 __attribute__((weak)) extern const u8 rf_hud_sprites[]; /* the HUD's sprite table that `sprite` indexes */
@@ -74,7 +62,6 @@ extern const u8 rf_pact_materials[];
  * name's offset from the start }.
  */
 extern const u8 rf_pact_breaks[] __attribute__((aligned(2)));
-extern u8 *const rf_monsters[]; /* the global holding the monster manager */
 /* Areas on each map (src/patches/pact.ts, encodeMapAreas): the length of a quest's list of gathering points. */
 extern const u8 rf_pact_areas[];
 #define GATHER_MAPS 32
@@ -734,24 +721,13 @@ static u32 jackpot_odds(void) {
   return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }
 
-/* A pointer into the PSP's user memory, aligned for its words. */
-static int valid(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
-
 /* The loaded quest file, if it's there. */
 /* An offset into the loaded quest file. */
 static int in_file(u32 off) { return off >= 0x80 && off < QUEST_BYTES; }
 
 static u8 *header_of(u8 *q) {
   u8 *header = *(u8 **)(q + HUD_QUEST + QUEST_HEADER);
-  return valid(header) ? header : 0;
+  return rf_in_ram_words(header) ? header : 0;
 }
 
 /* The supply box's list: { u16 item, u16 amount } up to an item of 0. */
@@ -788,7 +764,7 @@ static int has_large(u8 *header) {
 /* The quest's main reward table, if it has one. */
 static u8 *main_table(u8 *q) {
   u8 *t = *(u8 **)(q + HUD_QUEST + QUEST_REWARDS);
-  if ((u32)t < 0x08800000 || (u32)t >= 0x0a000000 || ((u32)t & 1)) return 0;
+  if (!rf_in_ram(t) || ((u32)t & 1)) return 0;
   for (u32 k = 0; k < MAX_TABLES && *(u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
     if (*(u16 *)t == TABLE_MAIN) return t;
   }
@@ -918,13 +894,13 @@ static int lists_large(u8 *header, u32 em) {
 static u32 map_areas(u16 *camp) {
   if ((u32)rf_pact_hunt < 2) return 0;
   u8 *manager = *rf_pact_stage_manager;
-  if (!valid(manager)) return 0;
+  if (!rf_in_ram_words(manager)) return 0;
   const u32 map = *(u32 *)(manager + STAGE_MAP);
   if (!map || map >= MAPS) return 0;
   const u8 *list = rf_pact_stage_lists + map * 8;
   const u16 *stages = *(u16 *const *)list;
   const u32 n = *(const u32 *)(list - 4);
-  if ((u32)stages < 0x08800000 || (u32)stages >= 0x0a000000 || n > 32) return 0;
+  if (!rf_in_ram(stages) || n > 32) return 0;
   *camp = stages[0];
   return n;
 }
@@ -1147,7 +1123,7 @@ static int is_curse(u32 p) { return p == CURSE || p == CURSE2; }
 
 /* The hunter's active skills, where the list is known and the hunter can be read. */
 static u8 *skill_list(u8 *hunter) {
-  return rf_pact_skill_list[0] && valid(hunter) ? hunter + rf_pact_skill_list[0] : 0;
+  return rf_pact_skill_list[0] && rf_in_ram_words(hunter) ? hunter + rf_pact_skill_list[0] : 0;
 }
 static int skill_slot(const u8 *list, u32 skill) {
   for (u32 k = 0; k < SKILL_SLOTS; k++) {
@@ -1695,9 +1671,9 @@ static int unlocked(void) {
 
 /* Whether the game is in an online Gathering Hall / multiplayer session. */
 static int is_online(void) {
-  if (!valid((const void *)rf_pact_online_state[0])) return 0;
+  if (!rf_in_ram_words((const void *)rf_pact_online_state[0])) return 0;
   u8 *net = *(u8 **)rf_pact_online_state[0];
-  return valid(net) && (*(u32 *)(net + rf_pact_online_state[1]) & 1) != 0;
+  return rf_in_ram_words(net) && (*(u32 *)(net + rf_pact_online_state[1]) & 1) != 0;
 }
 
 /*
@@ -1719,9 +1695,9 @@ static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of 
 static u8 **comrade_slot(u32 i) {
   if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
   u8 *units = *(u8 **)rf_pact_units[0];
-  if (!valid(units)) return 0;
+  if (!rf_in_ram_words(units)) return 0;
   u8 **slot = (u8 **)(units + UNITS_SLOTS) + i;
-  return valid(*slot) && (*slot)[UNIT_TYPE] == TYPE_COMRADE ? slot : 0;
+  return rf_in_ram_words(*slot) && (*slot)[UNIT_TYPE] == TYPE_COMRADE ? slot : 0;
 }
 static int comrade_along(void) {
   for (u32 i = FIRST_COMRADE_SLOT; i < FIRST_COMRADE_SLOT + COMRADE_SLOTS; i++) {
@@ -1746,8 +1722,8 @@ static void unbench(u8 *arg) {
   if (!rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
   u8 *units = rf_pact_units[0] ? *(u8 **)rf_pact_units[0] : 0;
   for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!valid(benched[i])) continue;
-    if (valid(units)) {
+    if (!rf_in_ram_words(benched[i])) continue;
+    if (rf_in_ram_words(units)) {
       u8 **slot = (u8 **)(units + UNITS_SLOTS) + FIRST_COMRADE_SLOT + i;
       if (!*slot) *slot = benched[i];
     }
@@ -1757,7 +1733,7 @@ static void unbench(u8 *arg) {
 /* Each frame, while the quest lasts. */
 static void keep_home(void) {
   for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!valid(benched[i])) continue;
+    if (!rf_in_ram_words(benched[i])) continue;
     for (u32 k = 0; k < 3; k++) {
       float *at = (float *)(benched[i] + unit_positions[k]);
       at[0] = HOME;
@@ -1799,13 +1775,13 @@ static void new_quest(u8 *q, u8 *header) {
   kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
-  if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  if (rf_in_ram_words(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
   /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
-  if (valid(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
+  if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
   }
-  if (valid(hunter) && blade(hunter)) {
+  if (rf_in_ram_words(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
     const u32 best = colour(hunter, max);
     /* An all-red bar has nothing for a blade pact to take. */
@@ -1815,7 +1791,7 @@ static void new_quest(u8 *q, u8 *header) {
   }
   /* A healing item in the pouch or the supplies, for Dry to bar, and the code that bars it. */
   if ((u32)rf_pact_dry && save && has_healing(header)) kinds |= NEEDS_BAG;
-  if (valid(hunter) && bowgun(hunter)) {
+  if (rf_in_ram_words(hunter) && bowgun(hunter)) {
     if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
     u32 halvable = 0, spread = 0;
     if (save && live_pouch(hunter)) pouch_shots(&halvable, &spread);
@@ -2223,11 +2199,11 @@ static int find_break(u8 *q) {
   if (*(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8) || q[Q_GOAL_COUNT] != 1) return 0;
   const u32 em = *(u16 *)(q + HUD_QUEST + QUEST_GOALS + 4);
   u8 *manager = *rf_monsters;
-  if (!valid(manager)) return 0;
+  if (!rf_in_ram_words(manager)) return 0;
   const u8 *m = 0;
   for (u32 s = 0; s < HUNT_SLOTS && !m; s++) {
     const u8 *e = *(u8 **)(manager + MANAGER_MONSTERS + s * 4);
-    if (valid(e) && (e[4] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
+    if (rf_in_ram_words(e) && (e[4] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
   }
   if (!m || rf_monster_is_siege(m)) return 0;
   const u32 hp = (u32) * (const s16 *)(m + UNIT_HP_MAX);
@@ -2551,7 +2527,7 @@ static void watch_items(u8 *q, u8 *hunter);
 /* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
-  if (!valid(hunter)) hunter = 0;
+  if (!rf_in_ram_words(hunter)) hunter = 0;
   const int under_way = !q[HUD_QUEST + QUEST_STATE];
   const u32 took = under_way ? see_points() : 0;
   if (quota_on && under_way) count_gathers(took);
@@ -2681,7 +2657,7 @@ static void seal(u8 *q) {
   if (!taken) return; /* no pact: nothing changes */
   u8 *header = header_of(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
-  if (!valid(hunter)) hunter = 0;
+  if (!rf_in_ram_words(hunter)) hunter = 0;
   u32 zenny = 0, draws = 0, one_cart = 0, stock = 0;
   at = listed_at = 0;
   for (u32 k = 0; k < OFFERS; k++) {
@@ -2903,7 +2879,7 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
-  if (!valid(hunter)) return;
+  if (!rf_in_ram_words(hunter)) return;
   dry_hunter = dry ? hunter : 0;
   if (frail) {
     clamp(hunter, UNIT_HP_MAX, 50);
@@ -3013,7 +2989,7 @@ static int pursue(u8 *m, u32 slot) {
     apart[slot] = 0;
   }
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
   const u16 goal = *(u16 *)(h + UNIT_AREA);
   /* The hunter between areas: as it was, held or not, until they're in the next. */
   if (goal >= MAX_AREA) return 1;
@@ -3140,7 +3116,7 @@ static void watch_break(u8 *m) {
  */
 static void watch(u8 *m) {
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
   if (!(m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
   unseen = 0;
   say(NOTICE_RED "You were noticed: the pact fails the quest");
@@ -3229,7 +3205,7 @@ static void go_on(void) {
 static void draw(u8 *q);
 
 static void quest_frame(u8 *q) {
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   quest_seen = q;
   s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   /*
@@ -3244,7 +3220,7 @@ static void quest_frame(u8 *q) {
   if (state == SETTLING && ++settle >= SETTLE_MIN) {
     u8 *header = header_of(q);
     /* The hunter's pouch and blade feed the offers: wait for them, up to SETTLE_FRAMES. */
-    if (header && (valid(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
+    if (header && (rf_in_ram_words(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
     else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
   if (state == OPEN || closing) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
@@ -3387,7 +3363,7 @@ static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivit
 
 static void sound(u32 id) {
   u8 *o = *rf_sound_object;
-  if (valid(o)) rf_call9(rf_sound, (u32)o, 0, id, 0, 0, 0, 0, 0, 0);
+  if (rf_in_ram_words(o)) rf_call9(rf_sound, (u32)o, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
 static const char *confirm_icon(void) {
@@ -3489,7 +3465,7 @@ void rf_hook12(const u32 *r) {
   if (!dry || !is_healing(r[1] & 0xffff)) return;
   u8 *hud = (u8 *)r[0];
   const s32 x = (s32)r[2], y = (s32)r[3], w = (s32)r[6], h = (s32)r[7];
-  if (!valid(hud) || w < DRY_MIN || h < DRY_MIN || w > DRY_MAX || h > DRY_MAX) return;
+  if (!rf_in_ram_words(hud) || w < DRY_MIN || h < DRY_MIN || w > DRY_MAX || h > DRY_MAX) return;
   const u8 layer = hud[HUD_LAYER];
   const u32 used = fills;
   const s32 n = w < h ? w : h;
@@ -3559,7 +3535,7 @@ static void window(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 alpha) {
 /* The game's input lock, as shops and dialogues use it; left alone if the game holds it. */
 static void lock(int on) {
   u8 *p = *rf_pad;
-  if (!valid(p)) return;
+  if (!rf_in_ram_words(p)) return;
   if (on && !locked && !p[PAD_LOCK]) {
     p[PAD_LOCK] = 1;
     locked = 1;
@@ -3805,7 +3781,7 @@ static void toast_strip(u8 *q, u8 *printer) {
 
 static void draw(u8 *q) {
   u8 *printer = *rf_printer;
-  if (!valid(printer) || (state != OPEN && !closing)) return;
+  if (!rf_in_ram_words(printer) || (state != OPEN && !closing)) return;
   drawn = now;
   fills = 0;
   /* In the middle, whichever edge the HUD's routine around this is drawn to. */
@@ -3909,9 +3885,9 @@ static void draw(u8 *q) {
 
 /* The HUD shows: the window opens, and is drawn from here unless the game is stopped. */
 static void hud_hook(u8 *q) {
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   u8 *printer = *rf_printer;
-  if (!valid(printer)) return;
+  if (!rf_in_ram_words(printer)) return;
   if (noticed) broken_notice(q, printer);
   else if (toast_frames && state == SEALED && !closing) toast_strip(q, printer);
   if (state == PENDING) {
@@ -3933,7 +3909,7 @@ static u32 stick(const u8 *ctrl) {
 static void pad(u8 *ctrl) {
   now++;
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
-  if (state != IDLE && !game_task_loaded()) {
+  if (state != IDLE && !rf_game_task_loaded()) {
     state = IDLE;
     uncurse();
     swallow = 0;

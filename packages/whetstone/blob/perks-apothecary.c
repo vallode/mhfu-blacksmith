@@ -40,6 +40,7 @@
  *   0x1C, 4), else set_state(hunter, 0, 8, 0); the answer is then 0.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-apothecary.ts). */
 extern const u8 rf_perks_apothecary[];      /* 1 when the flex's calls were found */
@@ -238,19 +239,14 @@ static int apothecary_call(struct rf_menu *m) {
   return 1;
 }
 
-static int ap_in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
 /* Each quest frame: the rate check's code, and a point of Bottoms Up's heal. */
 static void apothecary_frame(u8 *hud) {
   (void)hud;
   if (!ap_on()) return;
-  if (ap_in_ram(rf_perks_apothecary_rate)) ap_code();
+  if (rf_in_ram_words(rf_perks_apothecary_rate)) ap_code();
   if (!ap_drip || rf_paused(save)) return;
   u8 *h = ap_drip_hunter;
-  if (!ap_in_ram(h)) {
+  if (!rf_in_ram_words(h)) {
     ap_drip = 0;
     return;
   }

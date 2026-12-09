@@ -18,6 +18,7 @@
  * the rest.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/combine.ts, menu.ts). */
 extern const u8 rf_combine[];      /* combine(object, &amount, hunter, item1, item2, 0): result or -1 */
@@ -29,16 +30,12 @@ extern const u8 rf_pouch_add[];    /* add(hunter, item, delta, 0) */
 extern u8 *const rf_save_object[];
 extern const u8 rf_log_text[]; /* log_text(hud, text): a line of text (kept, not copied) */
 extern u8 *const rf_log_object[];
-extern const u8 rf_window[];
 extern const u8 rf_arrows[];
-extern u8 *const rf_printer[];
-extern const u8 rf_print[];
 /* The Item Box's. Its functions don't use their first argument, an object. */
 extern const u8 rf_box_combine_site[]; /* its combine's site; then its Combine's run and draw */
 extern const u8 rf_box_count[];        /* count(0, item): how many it holds */
 extern const u8 rf_box_room[];         /* room(0, item): how many more fit, 99 at most */
 extern const u8 rf_box_take[];         /* take(0, item, amount, slot): from slot, then any */
-extern const u8 rf_add_to_box[];       /* add_to_box(save, item, amount, slot): what doesn't fit */
 
 #define COMBINE_ENTRY 1
 /* combine_run's HUD fields. */
@@ -164,20 +161,6 @@ static void call_game(struct rf_menu *m) {
 static char lines[8][40];
 static u32 line;
 
-static char *number(char *p, u32 n) {
-  char digits[10];
-  u32 k = 0;
-  do digits[k++] = '0' + n % 10;
-  while (n /= 10);
-  while (k) *p++ = digits[--k];
-  return p;
-}
-
-static char *copy(char *p, const char *s) {
-  while (*s) *p++ = *s++;
-  return p;
-}
-
 /*
  * The game's combine, `times` times, at the box or not; the result, the
  * amounts summed into its &amount and the failures counted in *failed.
@@ -203,11 +186,11 @@ static s32 combine_all(struct rf_menu *m, u32 item2, u32 at_box, u32 times, u32 
 }
 
 /* "2 of 4" */
-static char *fraction(char *p, u32 n, u32 of) { return number(copy(number(p, n), " of "), of); }
+static char *fraction(char *p, u32 n, u32 of) { return rf_number(rf_copy(rf_number(p, n), " of "), of); }
 
 static void log_failures(u32 fails, u32 times) {
   char *text = lines[line++ & 7];
-  *copy(fraction(text, fails, times), " combinations failed.") = 0;
+  *rf_copy(fraction(text, fails, times), " combinations failed.") = 0;
   ((void (*)(u8 *, const char *))rf_log_text)(*rf_log_object, text);
 }
 
@@ -387,7 +370,7 @@ static void draw_value(u8 *q, u32 x, u32 y, const char *heading, u32 columns) {
 }
 
 static void draw(u8 *q, u32 x, u32 y) {
-  *number(copy(value, "\xc3\x97"), count) = 0; /* ×n */
+  *rf_number(rf_copy(value, "\xc3\x97"), count) = 0; /* ×n */
   draw_value(q, x, y, title, 2 + (count >= 10 ? 2 : 1)); /* × is two columns */
   rf_call8(rf_arrows, (u32)q, x + WINDOW_W / 2 - ARROWS_LEFT, y + 9 + 16, ARROWS_W, ARROWS_ALPHA, 0,
            0, 0);

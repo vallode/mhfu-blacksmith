@@ -17,10 +17,9 @@
  * arenas, and for monsters that never leave, a cloud does nothing.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/scent.ts). */
-extern const u8 rf_game_task[]; /* game_task.ovl's load address */
-extern u8 *const rf_monsters[]; /* the global holding the monster manager */
 extern const u8 rf_scent_merge[]; /* the call this goes ahead of (m) */
 
 __attribute__((weak)) void rf_scent_init(u32 reason, u8 *save);
@@ -63,11 +62,6 @@ static struct stink {
 } stinks[SLOTS];
 
 static const u8 *the_save;
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
 
 static int in_ram(u32 a) { return a >= 0x08800000 && a < 0x0a000000; }
 
@@ -177,7 +171,7 @@ static void call(u8 *arg) {
 static void frame(u8 *hud) {
   (void)hud;
   const u8 *manager = *rf_monsters;
-  if (!game_task_loaded() || !in_ram((u32)manager)) return;
+  if (!rf_game_task_loaded() || !in_ram((u32)manager)) return;
   for (u32 slot = 0; slot < SLOTS; slot++) {
     const u8 *m = *(const u8 *const *)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !(m[UNIT_FLAGS] & 1) || *(const s16 *)(m + UNIT_HP) <= 0) clear(&stinks[slot]);
@@ -187,7 +181,7 @@ static void frame(u8 *hud) {
 /* Every frame: the village loads lobby_task where game_task was, so a quest ended. */
 static void pad(u8 *p) {
   (void)p;
-  if (game_task_loaded()) return;
+  if (rf_game_task_loaded()) return;
   for (u32 slot = 0; slot < SLOTS; slot++) clear(&stinks[slot]);
 }
 

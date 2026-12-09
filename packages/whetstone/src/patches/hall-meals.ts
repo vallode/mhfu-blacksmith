@@ -89,13 +89,17 @@ import {
   rs,
   rt,
   signed16,
+  segmentWordsOr0,
+  JR_RA,
+  move,
+  li,
+  R,
 } from "./mips.js";
 
 /** The actions' switch: `move $a0, $s3; jal seated; li $a1, 15` and the same with 16. */
 const SIT_DOWN = 15;
 const SEATED = 16;
 const SWITCH_ARG = 0x02602021; // move $a0, $s3
-const LI_A1 = 0x24050000;
 /** seated()'s first read, after its four-word prologue: `lbu $a2, step($a0)`. */
 const STEP_READ = 0x90860000;
 /** In seated(): ○'s case, `move $a0, $s1; move $a1, $zero; jal set; li $a2, 18`. */
@@ -124,7 +128,7 @@ const MESSAGE_SLOT = 0x00402821;
 /** The message box's call in finish()'s first part: `addiu $a1, $sp, 24`, its text on the stack. */
 const ADDIU_A1_SP = 0x27a50018;
 /** The XP's call: `li $a2, 10`, ten for each chef who cooked. */
-const LI_A2_XP = 0x2406000a;
+const LI_A2_XP = li(R.a2, 0xa);
 /** In lobby_task, the kitchen's wait for the box: `lw $v0, hud($v0); lb $v0, open($v0); bnez $v0`. */
 const OPEN_READ = 0x80420000;
 const BNEZ_V0 = 0x14400000;
@@ -133,17 +137,14 @@ const RESET_STEP = 0xae000000;
 /** The switch's case for the drink, two after seated's: `jal drink; move $a0, $s3`. */
 const DRINK_CASE = 0x20;
 /** In the drink: `li $a1, motion; li $a2, blend; jal play; move $a3, $zero`. */
-const LI_A2 = 0x24060000;
-const MOVE_A3 = 0x00003821;
+const LI_A2 = li(R.a2, 0);
+const MOVE_A3 = move(R.a3, R.zero);
 /** And its test of the motion: `lhu $v1, playing($s0); andi $v1, $v1, 1`. */
 const PLAYING_READ = 0x96030000;
 const ANDI_1 = 0x30630001;
 /** The town HUD's name plates (EBOOT): `sltiu $at, $a1, 6` (their layer) early on, then `li $v0, 14; sb $v0, layer($s4)`. */
 const NAMES_LAYERS = 0x2ca10006;
 const NAMES_LAST = [0x2402000e, 0xa2820000] as const;
-/** The HUD's calls of it: `jal names; move $a1, $zero`. */
-const MOVE_A1_ZERO = 0x00002821;
-const JR_RA = 0x03e00008;
 /**
  * run()'s start, after chefs() and price(): the ingredients on offer, `lui $v1, hi;
  * addiu $v1, $v1, lo` (the table by the first chef's level, 1-based), `lui $v0, 7;
@@ -159,10 +160,10 @@ const MEAL_WORDS = [0x8c850080, 0x3c030000, 0x8c820074, 0x24630000] as const;
 /** The list's box: `lui $a1, hi` … `addiu $a1, $a1, lo` … `li $t0, 0xff; jal box; li $t1, 1`. */
 const LUI_A1 = 0x3c050000;
 const ADDIU_A1 = 0x24a50000;
-const LI_T0_FF = 0x240800ff;
-const LI_T1_1 = 0x24090001;
+const LI_T0_FF = li(R.t0, 0xff);
+const LI_T1_1 = li(R.t1, 1);
 /** The two picks' windows: `lui $a1, hi; addiu $a1, $a1, lo; jal window; li $a3, 0xff`. */
-const LI_A3_FF = 0x240700ff;
+const LI_A3_FF = li(R.a3, 0xff);
 /** The meals table sits 0x60 bytes after the categories table (5 tiers × 28 pairs × 6 bytes). */
 const MEALS_OFFSET = 0x60;
 const MEALS_BYTES = 5 * 28 * 6;
@@ -210,7 +211,7 @@ export function prepareHallMeals(
       if (
         lobby.at(pc) === SWITCH_ARG &&
         op(lobby.at(pc + 4)) === 3 &&
-        lobby.at(pc + 8) === (LI_A1 | n)
+        lobby.at(pc + 8) === li(R.a1, n)
       ) {
         found.push(pc + 4);
       }
@@ -270,7 +271,7 @@ export function prepareHallMeals(
     const w = lobby.at(pc);
     if (
       !play &&
-      maskImmediates(w) === LI_A1 &&
+      maskImmediates(w) === li(R.a1, 0) &&
       maskImmediates(lobby.at(pc + 4)) === LI_A2 &&
       op(lobby.at(pc + 8)) === 3 &&
       lobby.at(pc + 12) === MOVE_A3
@@ -287,10 +288,7 @@ export function prepareHallMeals(
   if (!play || playing < 0 || !backToSeat) return table;
 
   // The town HUD's name plates, and its calls of them.
-  const ebootAt = (vaddr: number) =>
-    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
-      : 0;
+  const ebootAt = segmentWordsOr0(vanillaEboot, segment);
   const nameFns = new Set<number>();
   for (let pc = segment.vaddr; pc + 4 <= segment.vaddr + segment.size; pc += 4) {
     if (ebootAt(pc) !== NAMES_LAYERS) continue;
@@ -311,7 +309,7 @@ export function prepareHallMeals(
   const nameCalls: number[] = [];
   for (let pc = segment.vaddr; pc + 8 <= segment.vaddr + segment.size; pc += 4) {
     const w = ebootAt(pc);
-    if (op(w) === 3 && jumpTarget(w, pc) === names && ebootAt(pc + 4) === MOVE_A1_ZERO)
+    if (op(w) === 3 && jumpTarget(w, pc) === names && ebootAt(pc + 4) === move(R.a1, R.zero))
       nameCalls.push(pc);
   }
   if (nameCalls.length === 0) return "this game's name plates don't match";

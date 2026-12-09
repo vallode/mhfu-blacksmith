@@ -19,6 +19,7 @@
  * sets while the row is open, and go on to Sell's otherwise.
  */
 #include "keyboard.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/item-sets.ts). */
 extern const u8 rf_item_sets_label_site[];
@@ -29,7 +30,6 @@ extern const u8 rf_item_sets_farm_names[]; /* the farm box's */
 extern const u8 rf_box_confirm[];          /* the menu's confirm and back buttons */
 extern const u8 rf_box_back[];
 extern const u8 rf_box_exit[];       /* what a row's run returns to go back to the list */
-extern u8 *const rf_town_hud[];      /* the HUD object the box draws with */
 extern const u8 rf_item_name[];      /* name(save, item): its name, in the game's text */
 extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_ROW bytes */
 /*
@@ -45,15 +45,6 @@ extern const u8 rf_sprite_draw[];
 extern const u8 rf_item_bar_hunter[]; /* hunter(object, index) */
 extern u8 *const rf_item_bar_object[];
 extern const u8 rf_item_bar[]; /* bar(hunter): the item bar, after the pouch changed */
-extern const u8 rf_add_to_box[]; /* add_to_box(save, item, amount, slot): what doesn't fit */
-extern const u8 rf_can_store[];  /* can_store(object, item): 0 for an item the box can't take */
-extern u8 *const rf_can_store_object[];
-extern const u8 rf_sound[]; /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
-extern u8 *const rf_sound_object[];
-extern const u8 rf_window[]; /* window(hud, rect, text, alpha) */
-extern const u8 rf_box[];    /* box(hud, list, title, cursor, alpha, names) */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[]; /* print(printer, x, y, format, ...) */
 
 /* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
 #define CURSOR 0x36
@@ -118,30 +109,12 @@ static u16 *set_items(u32 set) { return rf_save_data()->item_set_items[set]; }
 static u8 *set_amounts(u32 set) { return rf_save_data()->item_set_amounts[set]; }
 static char *set_name(u32 set) { return rf_save_data()->item_set_names[set]; }
 
-static void sound(u32 id) {
-  rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
-}
-
 static u32 limit(u32 item) { return item < ITEM_IDS ? rf_item_limits[item * ITEM_ROW] : 0; }
 
 static u32 count(u32 set) {
   u32 n = 0;
   for (u32 k = 0; k < SLOTS; k++) n += set_items(set)[k] && set_amounts(set)[k];
   return n;
-}
-
-static char *number(char *p, u32 n) {
-  char digits[10];
-  u32 k = 0;
-  do digits[k++] = '0' + n % 10;
-  while (n /= 10);
-  while (k) *p++ = digits[--k];
-  return p;
-}
-
-static char *copy(char *p, const char *s) {
-  while (*s) *p++ = *s++;
-  return p;
 }
 
 /* A set's name: its own (bounded to RF_ITEM_SET_NAME - 1), or "Set 3". */
@@ -152,14 +125,14 @@ static char *name_of(char *p, u32 set) {
     while (s[n] && n < RF_ITEM_SET_NAME - 1) *p++ = s[n++];
     return p;
   }
-  return number(copy(p, "Set "), set + 1);
+  return rf_number(rf_copy(p, "Set "), set + 1);
 }
 
 /* The set's name, then `text` on the next line, in `colour`, into the message line. */
 static void say(u32 set, const char *colour, const char *text) {
-  char *p = name_of(copy(message_line, colour), set);
+  char *p = name_of(rf_copy(message_line, colour), set);
   *p++ = '\n';
-  *copy(copy(p, text), "~C00") = 0;
+  *rf_copy(rf_copy(p, text), "~C00") = 0;
   message = message_line;
 }
 
@@ -268,12 +241,12 @@ static void load(u32 set) {
     say(set, "~C02", "Some items stay.");
   } else if (missing) {
     char line[24];
-    *copy(number(copy(line, "Loaded, "), missing), " short.") = 0;
+    *rf_copy(rf_number(rf_copy(line, "Loaded, "), missing), " short.") = 0;
     say(set, "~C02", line);
   } else {
     say(set, "~C03", "Loaded.");
   }
-  sound(SOUND_MOVED);
+  rf_play_sound(SOUND_MOVED);
 }
 
 static void save_pouch(u32 set) {
@@ -286,7 +259,7 @@ static void save_pouch(u32 set) {
   shown = 0;
   stale = 1;
   say(set, "~C03", "Registered.");
-  sound(SOUND_MOVED);
+  rf_play_sound(SOUND_MOVED);
 }
 
 static void delete_set(u32 set) {
@@ -295,7 +268,7 @@ static void delete_set(u32 set) {
   stale = 1;
   say(set, "~C03", "Deleted.");
   set_name(set)[0] = 0;
-  sound(SOUND_MOVED);
+  rf_play_sound(SOUND_MOVED);
 }
 
 static int pouch_empty(void) {
@@ -309,7 +282,7 @@ static int pouch_empty(void) {
 /* Opens the keyboard on the set's name; 0 if the game's keyboard is busy or missing. */
 static int start_naming(u32 set) {
   char heading[RF_ITEM_SET_NAME + 8];
-  *name_of(copy(heading, set_name(set)[0] ? "Rename " : "Name "), set) = 0;
+  *name_of(rf_copy(heading, set_name(set)[0] ? "Rename " : "Name "), set) = 0;
   to_ucs2(keyboard_title, heading, sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, set_name(set), NAME_CHARS);
   return keyboard_open(keyboard_title, keyboard_text, keyboard_out, NAME_CHARS);
@@ -322,7 +295,7 @@ static void naming(void) {
   if (!keyboard_changed()) return;
   from_ucs2(set_name(cursor), RF_ITEM_SET_NAME, keyboard_out, NAME_CHARS);
   say(cursor, "~C03", "Named.");
-  sound(SOUND_MOVED);
+  rf_play_sound(SOUND_MOVED);
 }
 
 /*
@@ -488,7 +461,7 @@ static u32 run(u8 *q, u32 b) {
       else save_pouch(cursor);
       view = LIST;
     } else if (b & back) {
-      sound(SOUND_BACK);
+      rf_play_sound(SOUND_BACK);
       message = 0;
       view = LIST;
     }
@@ -506,7 +479,7 @@ static u32 run(u8 *q, u32 b) {
   if (to != cursor) {
     cursor = to;
     message = 0;
-    sound(SOUND_MOVE);
+    rf_play_sound(SOUND_MOVE);
     return 0;
   }
   const int has = count(cursor) > 0;
@@ -515,20 +488,20 @@ static u32 run(u8 *q, u32 b) {
       load(cursor);
     } else if (pouch_empty()) {
       message = "~C02The pouch is empty.~C00";
-      sound(SOUND_REFUSED);
+      rf_play_sound(SOUND_REFUSED);
     } else {
       view = ASK_REGISTER;
       message = 0;
-      sound(SOUND_CHOOSE);
+      rf_play_sound(SOUND_CHOOSE);
     }
   } else if (b & BUTTON_TRIANGLE) {
     if (pouch_empty()) {
       message = "~C02The pouch is empty.~C00";
-      sound(SOUND_REFUSED);
+      rf_play_sound(SOUND_REFUSED);
     } else if (has) {
       view = ASK_REGISTER;
       message = 0;
-      sound(SOUND_CHOOSE);
+      rf_play_sound(SOUND_CHOOSE);
     } else {
       save_pouch(cursor);
     }
@@ -536,17 +509,17 @@ static u32 run(u8 *q, u32 b) {
     if (has) {
       view = ASK_DELETE;
       message = 0;
-      sound(SOUND_CHOOSE);
+      rf_play_sound(SOUND_CHOOSE);
     } else {
-      sound(SOUND_REFUSED);
+      rf_play_sound(SOUND_REFUSED);
     }
   } else if (b & BUTTON_SELECT) {
     message = 0;
     if (start_naming(cursor)) {
       view = NAMING;
-      sound(SOUND_CHOOSE);
+      rf_play_sound(SOUND_CHOOSE);
     } else {
-      sound(SOUND_REFUSED);
+      rf_play_sound(SOUND_REFUSED);
     }
   }
   return 0;
@@ -660,14 +633,14 @@ static void draw(u8 *q) {
   if (stale) check();
   const u32 page = cursor / PAGE;
 
-  char *p = copy(title, "~C05Item Sets ");
-  p = number(p, page + 1);
-  *copy(p, "/2~C00") = 0;
+  char *p = rf_copy(title, "~C05Item Sets ");
+  p = rf_number(p, page + 1);
+  *rf_copy(p, "/2~C00") = 0;
   for (u32 k = 0; k < PAGE; k++) {
     const u32 set = page * PAGE + k;
     /* A set the pouch and the box can't fill is red. */
     char *n = shown_names[set];
-    if (lacks[set]) *copy(name_of(copy(n, "~C02"), set), "~C00") = 0;
+    if (lacks[set]) *rf_copy(name_of(rf_copy(n, "~C02"), set), "~C00") = 0;
     else *name_of(n, set) = 0;
     page_names[k] = shown_names[set];
   }
@@ -690,9 +663,9 @@ static void draw(u8 *q) {
   }
 
   /* The highlighted set's items, in two columns, short ones (after a load) in red. */
-  char *it = name_of(copy(items_title, "~C05"), cursor);
-  if (shown == cursor + 1) it = copy(it, " ~C03(Loaded)");
-  *copy(it, "~C00") = 0;
+  char *it = name_of(rf_copy(items_title, "~C05"), cursor);
+  if (shown == cursor + 1) it = rf_copy(it, " ~C03(Loaded)");
+  *rf_copy(it, "~C00") = 0;
   ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &items_rect, items_title,
                                                                   ALPHA);
   const u16 *items = set_items(cursor);
@@ -707,9 +680,9 @@ static void draw(u8 *q) {
     icon(hud, items[k], x, y - 1);
     if (text) print(printer, x + NAME_X, y, text_format, cut(text, NAME_COLUMNS));
     const int red = lacking[cursor][k] || (shown == cursor + 1 && short_by[k]);
-    char *a = copy(amount, red ? "~C02" : "");
-    a = number(a, amounts[k]);
-    *copy(a, red ? "~C00" : "") = 0;
+    char *a = rf_copy(amount, red ? "~C02" : "");
+    a = rf_number(a, amounts[k]);
+    *rf_copy(a, red ? "~C00" : "") = 0;
     const u32 digits = amounts[k] >= 100 ? 3 : amounts[k] >= 10 ? 2 : 1;
     print(printer, x + COLUMN_W - digits * ADVANCE, y, text_format, amount);
   }
@@ -718,9 +691,9 @@ static void draw(u8 *q) {
   if (view == ASK_DELETE) text = ask_delete;
   else if (view == ASK_REGISTER) text = count(cursor) ? ask_replace : ask_register;
   else if (message) {
-    p = copy(help, hints);
+    p = rf_copy(help, hints);
     *p++ = '\n';
-    *copy(p, message) = 0;
+    *rf_copy(p, message) = 0;
     text = help;
   }
   ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &help_rect, text, ALPHA);

@@ -24,8 +24,16 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import { type HookCall, NO_SITE } from "./game-hooks.js";
-import { HAND_GATHER_SIGNATURE } from "./perks-gathering.js";
-import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment, word } from "./mips.js";
+import { HAND_GATHER_SIGNATURE, NODES_CALL, QUEST_LUI, QUEST_LW } from "./perks-gathering.js";
+import {
+  findUnique,
+  hiLo,
+  jumpTarget,
+  maskImmediates,
+  type Segment,
+  word,
+  segmentOffset,
+} from "./mips.js";
 
 /**
  * The minimap's dispatch (EU 0x08842EE8), every immediate masked: the HUD
@@ -49,11 +57,6 @@ const SAVE_LUI = 0x44;
 const SAVE_LW = 0x48;
 const ZOOM_LUI = 0x4c;
 const ZOOM_ADD = 0x50;
-
-/** In the hand gather: the quest global's `lui`/`lw` and the `jal get_area_nodes`. */
-const QUEST_LUI = 0x1c;
-const QUEST_LW = 0x28;
-const NODES_CALL = 0x24;
 
 /** The Surveys' externs on a disc where their code wasn't found. */
 export const SURVEYS_OFF: Record<string, number> = {
@@ -82,7 +85,7 @@ export function prepareSurveys(
 
   const [dispatch] = findUnique(vanillaEboot, segment, [SURVEYS_MINIMAP_SIGNATURE], maskImmediates);
   if (dispatch == null) return mismatch;
-  const at = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const at = segmentOffset(segment);
   const wordAt = (vaddr: number) => word(vanillaEboot, at(vaddr));
   const call = dispatch + VIEW_CALL;
   if (wordAt(call) >>> 26 !== 0x03) return mismatch;

@@ -31,7 +31,7 @@
 import type { Edits } from "../edits.js";
 import type { Report } from "../report.js";
 import { isFuComplete } from "./fucomplete.js";
-import { ADDIU, LUI, codeSegment, hi16, type Segment } from "./mips.js";
+import { ADDIU, LUI, codeSegment, hi16, type Segment, JR_RA } from "./mips.js";
 
 const SAVE_FILE = Buffer.from("MHP2NDG.BIN\0", "latin1");
 /** The longest folder name the string's slot holds (its NUL goes in the 12th byte). */
@@ -44,7 +44,6 @@ export interface SaveFolderResult {
   where: "in place" | "padding";
 }
 
-const JR_RA = 0x03e00008;
 /** How far after a `lui` its low half can be (words). */
 const PAIR_WINDOW = 10;
 

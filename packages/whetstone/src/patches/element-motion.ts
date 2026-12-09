@@ -68,6 +68,7 @@ import {
   SH,
   SLL,
   SLTIU,
+  floatBits,
 } from "./mips.js";
 
 const MULTU = 0x19;
@@ -151,8 +152,6 @@ const BLADEMASTER = 5;
 
 /** Word offset of the shared `baseMv` helper inside `assembleElementReads`. */
 export const BASE_MV_WORD = 36;
-
-const floatBits = (value: number): number => new Uint32Array(new Float32Array([value]).buffer)[0]!;
 
 function assertThreshold(threshold: number): void {
   if (

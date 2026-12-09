@@ -61,7 +61,7 @@ import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { ELITE_IDLE_FRAMES, idleCapProblem } from "./aggression.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { hiLo, jumpTarget, type Segment, word } from "./mips.js";
+import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
 
 /**
  * The game's `rand(object, k)` (EU 0x088900C4): `sll v0,a1,1; lui at,hi;
@@ -85,31 +85,6 @@ export const APPLY_SIZE_SIGNATURE = [
   0x44850000, 0x46800060, 0x46010840, 0x3c0342c8, 0x44830000, 0x46000843, 0xc4800270, 0x46010002,
 ];
 
-function matchesAt(
-  buf: Buffer,
-  at: number,
-  words: readonly (number | null)[],
-  masks?: readonly number[],
-) {
-  return words.every(
-    (w, k) => w === null || (word(buf, at + k * 4) & (masks?.[k] ?? 0xffffffff)) >>> 0 === w,
-  );
-}
-
-function findAllIn(
-  buf: Buffer,
-  from: number,
-  to: number,
-  words: readonly (number | null)[],
-  masks?: readonly number[],
-) {
-  const found: number[] = [];
-  for (let at = from; at + words.length * 4 <= to; at += 4) {
-    if (matchesAt(buf, at, words, masks)) found.push(at);
-  }
-  return found;
-}
-
 /** The blob's externs for elites, or why they can't be found. */
 export function findEliteExterns(
   vanillaEboot: Buffer,
@@ -118,7 +93,7 @@ export function findEliteExterns(
   chance: number,
 ): Record<string, number> | string {
   const end = segment.offset + segment.size;
-  const rands = findAllIn(vanillaEboot, segment.offset, end, RAND_SIGNATURE).filter(
+  const rands = findAll(vanillaEboot, RAND_SIGNATURE, segment.offset, end).filter(
     (at) =>
       (word(vanillaEboot, at + 4) & 0xffff0000) >>> 0 === RAND_LUI &&
       (word(vanillaEboot, at + 12) & 0xffff0000) >>> 0 === RAND_ORI,
@@ -151,13 +126,17 @@ export function findEliteExterns(
 
   const gameTask = ovl.reader.buf;
   const quests = new Set(
-    findAllIn(gameTask, OVL_HEADER_SIZE, gameTask.length, QUEST_STATE_WORDS, QUEST_STATE_MASKS).map(
-      (at) => hiLo(word(gameTask, at), word(gameTask, at + 4)),
-    ),
+    findAll(
+      gameTask,
+      QUEST_STATE_WORDS,
+      OVL_HEADER_SIZE,
+      gameTask.length,
+      (w, k) => (w & QUEST_STATE_MASKS[k]!) >>> 0,
+    ).map((at) => hiLo(word(gameTask, at), word(gameTask, at + 4))),
   );
   if (quests.size !== 1) return "game_task's quest state code doesn't match";
 
-  const sizes = findAllIn(gameTask, OVL_HEADER_SIZE, gameTask.length, APPLY_SIZE_SIGNATURE);
+  const sizes = findAll(gameTask, APPLY_SIZE_SIGNATURE, OVL_HEADER_SIZE);
   if (sizes.length !== 1) return "game_task's size code doesn't match";
 
   // Following the hunter needs the renderer; without it the elites still run, they just don't follow.

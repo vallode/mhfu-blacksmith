@@ -37,6 +37,7 @@
  * shown; src/patches/weapon-tree.ts finds them per disc.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/weapon-tree.ts, menu.ts). */
 extern const u8 rf_tree_smithy[];  /* smithy(object): the smithy's task */
@@ -67,10 +68,6 @@ extern const u8 rf_tree_dual[];           /* the dual-element weapons: u16 ID, t
 extern const u8 rf_tree_melee_name[];     /* name(_, id): a weapon's name, in the game's text */
 extern const u8 rf_tree_ranged_name[];
 extern const u8 rf_tree_item_name[];
-extern const u8 rf_fill[];         /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
-extern const u8 rf_box[];          /* box(hud, list, title, cursor, alpha, names): a list window */
-extern const u8 rf_item_icon[];    /* item_icon(hud, item, x, y, w, h, marks, alpha) */
-extern const u8 rf_equipment_icon[]; /* equipment_icon(hud, type, id, x, y, w, h, alpha, [sp] dim) */
 extern const u8 rf_tree_title_bar[]; /* title_bar(hud, x, y, w, h): the screen's title bar */
 extern const u8 rf_tree_frame[];     /* frame(hud, x, y, w, h, alpha): a window's frame */
 extern const u8 rf_tree_zenny[];     /* zenny(hud): the zenny box, top right */
@@ -91,11 +88,6 @@ extern const u8 rf_tree_scale[];   /* scale(hunter, flag, value): a dual-element
 extern const u8 rf_tree_keen[];    /* keen(hud, hunter): whether what they hold has an affinity to show */
 extern const u8 rf_tree_special[]; /* special(hunter, which): with their skills, 8 the affinity */
 extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put back */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[]; /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-/* This disc's confirm and back buttons (weak: EU/US × and ○). */
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
-__attribute__((weak)) extern const u8 rf_menu_back[];
 
 /* The smithy's object (the town's +0x40). */
 #define S_MESSAGE 0x08   /* where the menus' fields start */
@@ -688,8 +680,6 @@ static void sound(u32 event) {
 static u32 buttons(void) {
   return call(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0) & 0xffff;
 }
-static u32 confirm_button(void) { return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS; }
-static u32 back_button(void) { return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE; }
 
 /*
  * How × makes a weapon: a create entry, or one of these. What can be done now
@@ -977,12 +967,12 @@ static void close_tree(u8 *object) {
 }
 
 static void press(u8 *object, u32 b) {
-  if (info && (b & (back_button() | RF_BUTTON_SQUARE))) {
+  if (info && (b & (rf_back_button() | RF_BUTTON_SQUARE))) {
     sound(SFX_BACK);
     info = 0;
     return;
   }
-  if (b & back_button()) {
+  if (b & rf_back_button()) {
     sound(SFX_BACK);
     close_tree(object);
     return;
@@ -1001,7 +991,7 @@ static void press(u8 *object, u32 b) {
   if (!shown_count) return;
   const u32 r = tree.shown[cursor];
   const struct row *row = &tree.rows[r];
-  if (b & confirm_button()) {
+  if (b & rf_confirm_button()) {
     const s32 way = way_of(row);
     if (!can(row, way)) {
       if (locked(row, way)) note = "Not available yet";
@@ -1556,7 +1546,7 @@ static void draw_info(void) {
 }
 
 static void draw_help(void) {
-  const u32 back = back_button() == RF_BUTTON_CROSS;
+  const u32 back = rf_back_button() == RF_BUTTON_CROSS;
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
   put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page, weapon" : "~B09 Weapon");
   put("  ~B04~B05 Class");
@@ -1656,7 +1646,7 @@ static void hook(u8 *arg) {
   }
   /* Weaponcraft kept its menu (weapon-rite.c): its Create and Improve open the tree. */
   if (!open && rf_weapon_temper && weaponcraft(object) && object[SMITHY_MENU2] < 2 &&
-      buttons() & confirm_button()) {
+      buttons() & rf_confirm_button()) {
     sound(SFX_CONFIRM);
     open_tree();
     draw_tree();

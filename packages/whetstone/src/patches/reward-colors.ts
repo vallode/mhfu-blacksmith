@@ -40,6 +40,7 @@ import {
   maskImmediates,
   maskWord,
   type Segment,
+  segmentWords,
 } from "./mips.js";
 import { PICKER_SIGNATURE, QUEST_REWARD_SIGNATURE } from "./poogie-luck.js";
 import { REWARD_DRAW_SIGNATURE } from "./send-all.js";
@@ -146,7 +147,7 @@ export function prepareRewardColors(
   const { segment } = sites;
   const inSegment = (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size;
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
 
   const [rewardWalk, picker, fill, windowFn] = findUnique(vanillaEboot, segment, [
     QUEST_REWARD_SIGNATURE,
@@ -241,7 +242,7 @@ export function findRewardGrid(
 ): { grid: number; calls: number[] } | string {
   const inSegment = (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size;
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const calls = DRAW_GRID_CALLS.map((off) => draw + off);
   const gridTargets = calls.map((pc) => {
     if (!inSegment(pc)) return null;

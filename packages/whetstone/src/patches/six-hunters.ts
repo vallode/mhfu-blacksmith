@@ -42,7 +42,7 @@ import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import type { Report } from "../report.js";
 import { addPlayers, findExtraHunter, shareTextures, type Pool } from "./extra-hunter.js";
-import { codeSegment, maskImmediates } from "./mips.js";
+import { codeSegment, maskImmediates, segmentOffset } from "./mips.js";
 
 /** Most hunters in a room. */
 export const HUNTERS = 6;
@@ -332,7 +332,7 @@ export function findSixHunters(game: GameData): SixHuntersSites | string {
   }
   if (found.length !== 1) return `${found.length} room-full tests match, not 1`;
   if (game.region !== "eu") return "only the EU disc's tables are known";
-  const off = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const off = segmentOffset(segment);
   const at = (vaddr: number, expected: number) => elf.readUInt32LE(off(vaddr)) === expected;
   const checks: [number, number][] = [
     ...SESSION_PAIRS.flatMap(([l, a, lw, aw]): [number, number][] => [
