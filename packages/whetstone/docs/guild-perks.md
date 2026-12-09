@@ -116,8 +116,8 @@ a stat:
 - The starter perks (on the Guild Hall's island; Connections and Victory
   Spoils on the quest rewards' island north-east of it): nine small perks
   for a new hunter, 300 to 1,500, each bought straight from the Guild Hall
-  but Resilience, which comes after Thick Skull.
-  [Thick Skull and Iron Skull](guild-perks-starter.md#thick-skull-and-iron-skull)
+  but Resilience, which comes after Iron Skull.
+  [Iron Skull and Wyvern Skull](guild-perks-starter.md#iron-skull-and-wyvern-skull)
   raise the stun it takes to get dizzy.
   See [The starter perks](guild-perks-starter.md).
 - The Apothecary (south-east of the Field Pouch): a shorter flex after

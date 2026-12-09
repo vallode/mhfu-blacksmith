@@ -6,7 +6,7 @@ alone round the Hall; Connections and Victory Spoils, the first of the quest
 rewards, are on an island of their own north-east of it, with room for more.
 Careful Hand leads on to the Field Pouch's Tool Belt.
 Each is linked from the Guild Hall, with no gate, but Resilience, which comes
-after [Thick Skull](#thick-skull-and-iron-skull)
+after [Iron Skull](#iron-skull-and-wyvern-skull)
 (`blob/perks-starter.c`). They're owned by their bit in `starter_perks`, a
 field at the end of the save's Whetstone data, found in the chart by name,
 as Early Delivery's is.
@@ -47,17 +47,17 @@ What they go by (EU addresses):
   0x09C43268): damage that would take the last of the health (`+0x2E4`)
   leaves 1. Damage over time doesn't go through it.
 
-## Thick Skull and Iron Skull
+## Iron Skull and Wyvern Skull
 
 Two perks west of the Guild Hall for more stun before the hunter is dizzy:
-Thick Skull is linked from the Hall and leads on to Iron Skull and to
-Resilience. Iron Skull's 25 replaces Thick Skull's 10; they don't add up.
+Iron Skull is linked from the Hall and leads on to Wyvern Skull and to
+Resilience. Wyvern Skull's 25 replaces Iron Skull's 10; they don't add up.
 The Faint skills work as before, Faint Prob Halved's roll at the new mark.
 
-| Perk        | Guild Points | Gate | Dizzy at (the game's is 50) |
-| ----------- | -----------: | ---- | --------------------------: |
-| Thick Skull |        3,000 | none |                          60 |
-| Iron Skull  |       25,000 | HR 4 |                          75 |
+| Perk         | Guild Points | Gate | Dizzy at (the game's is 50) |
+| ------------ | -----------: | ---- | --------------------------: |
+| Iron Skull   |        3,000 | none |                          60 |
+| Wyvern Skull |       25,000 | HR 4 |                          75 |
 
 They're owned by their bit in the save's `stun_perks`. How
 (`blob/perks-stun.c`): the stun gauge is the hunter's `+0x440`
