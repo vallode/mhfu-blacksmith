@@ -1653,7 +1653,11 @@ export default function ModelViewer({
         );
         shape.visible = false;
         mountShape(shape, mounted);
-        return [{ shape, capsule, mounted }];
+        // A sphere's size is the model's scale, not the bone's: a bone an
+        // animation stretches (Chameleos' tongue, six times as long) would
+        // otherwise make a hit of a huge sphere, as the shape is drawn.
+        const scale = new THREE.Matrix4().copy(mounted.inverse).invert().getMaxScaleOnAxis();
+        return [{ shape, capsule, mounted, scale }];
       }),
     }));
 
@@ -1718,10 +1722,10 @@ export default function ModelViewer({
         const [left, right, head] = joints.map((joint) => jointAt(joint!)) as [Vec3, Vec3, Vec3];
         centers = hurtSpheres(left, right, head, radius);
         const reaches = ({ shapes }: (typeof active)[number]) =>
-          shapes.some(({ capsule, mounted }) => {
+          shapes.some(({ capsule, mounted, scale }) => {
             const start = onBone(capsule.start, mounted);
             const end = onBone(capsule.end, mounted);
-            const size = capsule.radius * mounted.parent.matrixWorld.getMaxScaleOnAxis();
+            const size = capsule.radius * scale;
             return centers.some((center) => capsuleHitsSphere(start, end, size, center, radius));
           });
         // One that does damage over a roar or wind at the same time.
