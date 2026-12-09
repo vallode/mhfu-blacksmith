@@ -315,7 +315,7 @@ toolchain and what else was tried.
 - **Room.** The EBOOT's program header says how much memory the game gets at
   boot. The loader raises it by the blob's size, so the blob sits right after
   the game's own memory at a fixed address per region: EU `0x09D65500`. It can
-  be up to 1 MB (`BLOB_ROOM`).
+  be up to 1.5 MB (`BLOB_ROOM`).
 - **Cave.** The loader itself needs room in the EBOOT's code.
   `src/patches/guild-card-space.ts` rewrites the game's Guild Card compaction
   in 75 of its 351 words; the rest is a code cave (`allocateCave`).
