@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import type { Edits } from "../src/edits.js";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
 import {
-  findHallEquipment,
+  findHallBoxInit,
   HALL_STAGE,
-  hallEquipmentReport,
+  hallEquipmentObjects,
   HUNTER_STAGE,
-  patchHallEquipment,
 } from "../src/patches/hall-equipment.js";
-import { hi16, jalTo } from "../src/patches/mips.js";
+import { hi16, jalTo, jTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
 const LOBBY = 0x09a5f200;
@@ -24,6 +25,19 @@ const POINT = 0x09d634d8;
 const TOWN = 0x09b30000;
 const FARM_STAGE = 0x2e;
 const STACK = 0x09fff000;
+const BLOB = 0x09d65500;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+/** EU's (src/patches/harvest.ts's prompt hunter on the EU disc). */
+const EXTERNS = {
+  rf_hall_box_site: FIRST_CALL_SITE,
+  rf_hall_box_hunter: 0x088dcebc,
+  rf_hall_box_players: 0x09a4f0c4,
+};
+const PLAYERS = 0x09a20000;
+/** FUComplete's two checks, put where its code goes. */
+const FUC_CHECK = 0x09e00000;
+const FUC_ROTATION = 0x09e00100;
 
 const branch = (from: number, to: number) =>
   (0x10000000 | (((to - (from + 4)) >> 2) & 0xffff)) >>> 0;
@@ -75,59 +89,151 @@ function lobbyTask(): Buffer {
   return buf;
 }
 
-function patched(file: Buffer): { out: Buffer; problem: string | null } {
-  const out = Buffer.from(file);
-  const edits = { overlay: () => out } as unknown as Edits;
-  return { out, problem: patchHallEquipment({ index: 0, ovl: parseOvl(file) }, edits) };
+/**
+ * FUComplete's "Full chest guildhall (offline)" as its loader writes it over
+ * the type 7 case when `lobby_task` loads (FUComplete/Patch, modloader/fileops.asm
+ * and mods/guildhall.asm), offline: in the hall `farm` 0 and the house's state.
+ */
+function fucChests(cpu: Cpu) {
+  const word = (at: number, w: number) => cpu.setU32(at, w >>> 0);
+  word(OTHER + 4, cpu.u32(OTHER));
+  word(OTHER, jTo(FUC_CHECK));
+  word(OTHER + 0xc, 0);
+  word(OTHER + 0x10, jTo(FUC_ROTATION));
+  word(OTHER + 0x14, 0);
+  // addiu $a0, $a0, 0x7ff8; li $a1, 0x55; lb $a2, 0x29a($s1); bne $a1, $a2, +2; li $a1, 1;
+  // li $a1, 0; j init's call; nop.
+  [
+    0x24847ff8,
+    0x24050055,
+    0x8226029a,
+    0x14a60002,
+    0x24050001,
+    0x24050000,
+    jTo(OTHER + 8),
+    0,
+  ].forEach((w, k) => word(FUC_CHECK + k * 4, w));
+  // li $a0, 0x55; lb $a1, 0x29a($s1); bne $a0, $a1, +2; li $v1, 0x19; li $v1, 0x17;
+  // sw $v1, 0($s0); j the case's sixth word; nop.
+  [
+    0x24040055,
+    0x8225029a,
+    0x14850002,
+    0x24030019,
+    0x24030017,
+    0xae030000,
+    jTo(OTHER + 0x18),
+    0,
+  ].forEach((w, k) => word(FUC_ROTATION + k * 4, w));
 }
 
-/** Opens a point of `type` with the hunter on `stage`: init's `farm`, then the town's state and its byte. */
-function open(file: Buffer, type: number, stage: number) {
+/**
+ * The lobby with the blob's hook on the type 7 case's `init` (and, with
+ * `house`, the house case's under another site), as the loader puts it in.
+ */
+function town({ house = false, hunter = HUNTER as number | 0 } = {}) {
+  const blob = linkBlob(
+    [...decodeObjects(RUNTIME_OBJECTS), ...hallEquipmentObjects()],
+    BLOB,
+    EXTERNS,
+  );
   const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const calls = [{ call: OTHER + 8, target: INIT }];
+  if (house) calls.push({ call: HOUSE + 8, target: INIT });
+  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], calls);
+  cpu.load(HOOKS, hooks.code);
+  const file = lobbyTask();
   cpu.write(LOBBY, file);
-  let farm = -1;
-  cpu.native.set(INIT, (c) => {
-    assert.equal(c.reg[4]! >>> 0, TOWN + 0xa888);
-    farm = c.reg[5]!;
-    return 0;
+  hooks.calls.forEach((stub, k) => cpu.setU32(calls[k]!.call, jalTo(stub)));
+  const reg = (k: number) => cpu.reg[k]! >>> 0;
+  cpu.setU32(EXTERNS.rf_hall_box_players, PLAYERS);
+  cpu.setU8(SAVE + 0x28, 1);
+  cpu.native.set(EXTERNS.rf_hall_box_hunter, () => {
+    assert.deepEqual([reg(4), reg(5)], [PLAYERS, 1]);
+    return hunter;
   });
-  cpu.setU32(HUNTER + 0x554, POINT);
-  cpu.setU16(POINT + 2, type);
-  cpu.setU16(HUNTER + HUNTER_STAGE, stage);
-  cpu.reg[16] = TOWN;
-  cpu.reg[17] = HUNTER;
-  cpu.reg[29] = STACK;
-  cpu.setU32(STACK, 0x0bad0000); // Cpu.call's return address
-  cpu.call(SWITCH);
-  return { farm, state: cpu.u32(TOWN), started: cpu.u8(TOWN + 8) };
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+
+  /** Opens a point of `type` with the hunter on `stage`: init's `farm`, then the town's state and its byte. */
+  const open = (type: number, stage: number) => {
+    let farm = -1;
+    cpu.native.set(INIT, (c) => {
+      assert.equal(c.reg[4]! >>> 0, TOWN + 0xa888);
+      farm = c.reg[5]!;
+      return 0;
+    });
+    cpu.setU32(TOWN, 0);
+    cpu.setU8(TOWN + 8, 0);
+    cpu.setU32(HUNTER + 0x554, POINT);
+    cpu.setU16(POINT + 2, type);
+    cpu.setU16(HUNTER + HUNTER_STAGE, stage);
+    cpu.reg[16] = TOWN;
+    cpu.reg[17] = HUNTER;
+    cpu.reg[29] = STACK;
+    cpu.setU32(STACK, 0x0bad0000); // Cpu.call's return address
+    cpu.call(SWITCH);
+    return { farm, state: cpu.u32(TOWN), started: cpu.u8(TOWN + 8) };
+  };
+  return { cpu, file, open, blob };
 }
 
 test("hall equipment: the Gathering Hall's box opens as the house's, the farm's as before", () => {
-  const file = lobbyTask();
-  // The game: every type 7 box is the farm's.
-  assert.deepEqual(open(file, 7, HALL_STAGE), { farm: 1, state: 0x19, started: 1 });
-
-  const { out, problem } = patched(file);
-  assert.equal(problem, null);
-  assert.deepEqual(open(out, 7, HALL_STAGE), { farm: 0, state: 0x19, started: 1 });
-  assert.deepEqual(open(out, 7, FARM_STAGE), { farm: 1, state: 0x19, started: 1 });
+  const { open } = town();
+  assert.deepEqual(open(7, HALL_STAGE), { farm: 0, state: 0x19, started: 1 });
+  assert.deepEqual(open(7, FARM_STAGE), { farm: 1, state: 0x19, started: 1 });
   // The house's box is as it was.
-  assert.deepEqual(open(out, 6, 0), { farm: 0, state: 0x17, started: 1 });
-  // Only the type 7 case's words change.
-  for (let at = 0; at < file.length; at += 4) {
-    if (at >= OTHER - LOBBY && at < OTHER - LOBBY + 8 * 4) continue;
-    assert.equal(out.readUInt32LE(at), file.readUInt32LE(at), `0x${(LOBBY + at).toString(16)}`);
-  }
+  assert.deepEqual(open(6, 0), { farm: 0, state: 0x17, started: 1 });
 });
 
-test("hall equipment: a game whose box cases differ is left alone", () => {
+test("hall equipment: with FUComplete's chest jumps over the case, every box still opens", () => {
+  const { cpu, open } = town();
+  fucChests(cpu);
+  // init is made either way: it's FUComplete's jumps' way back.
+  assert.deepEqual(open(7, HALL_STAGE), { farm: 0, state: 0x17, started: 1 });
+  assert.deepEqual(open(7, FARM_STAGE), { farm: 1, state: 0x19, started: 1 });
+  assert.deepEqual(open(6, 0), { farm: 0, state: 0x17, started: 1 });
+});
+
+test("hall equipment: another call of init, or no hunter, is the game's", () => {
+  // The house case's call, hooked under another site, keeps the game's `farm` (made 1 here so
+  // the blob's 0 would show), while the type 7 case's call is still the blob's.
+  const { cpu, open } = town({ house: true });
+  cpu.setU32(HOUSE + 12, 0x24050001);
+  assert.deepEqual(open(6, HALL_STAGE), { farm: 1, state: 0x17, started: 1 });
+  assert.deepEqual(open(7, HALL_STAGE), { farm: 0, state: 0x19, started: 1 });
+  // hunter() finds none: the game's call.
+  assert.deepEqual(town({ hunter: 0 }).open(7, HALL_STAGE), { farm: 1, state: 0x19, started: 1 });
+});
+
+test("hall equipment: a call an earlier callback handled is left to it", () => {
+  const { cpu, open, blob } = town();
+  // A callback that handles every call, registered after rf_init's, then moved before it.
+  const EARLIER = 0x09e10000;
+  cpu.native.set(EARLIER, (c) => {
+    const menu = c.reg[4]! >>> 0;
+    c.setU32(menu + 32, 1); // handled
+    c.setU32(menu + 36, 0); // result
+    return 0;
+  });
+  cpu.call(blob.symbols.get("rf_on")!, [8, EARLIER]);
+  let at = BLOB;
+  while (cpu.u32(at) !== EARLIER) at += 4;
+  cpu.setU32(at, cpu.u32(at - 4));
+  cpu.setU32(at - 4, EARLIER);
+  // init isn't made, by the blob or the game: the earlier callback took the call.
+  assert.deepEqual(open(7, HALL_STAGE), { farm: -1, state: 0x19, started: 1 });
+});
+
+test("hall equipment: finds the type 7 case's init call, or says why not", () => {
   const file = lobbyTask();
+  const found = findHallBoxInit({ index: 0, ovl: parseOvl(file) });
+  assert.ok(typeof found !== "string");
+  assert.deepEqual([found.call, found.target, found.site], [OTHER + 8, INIT, "rf_hall_box_site"]);
   // The house's case with another state.
   file.writeUInt32LE(0x24030018, HOUSE - LOBBY + 4 * 4);
-  const found = findHallEquipment({ index: 0, ovl: parseOvl(file) });
-  assert.equal(found, "this game's Item Box opening doesn't match");
-  const { out, problem } = patched(file);
-  assert.equal(problem, found);
-  assert.ok(out.equals(file));
-  assert.match(hallEquipmentReport(problem).summary ?? "", /not applied/);
+  assert.equal(
+    findHallBoxInit({ index: 0, ovl: parseOvl(file) }),
+    "this game's Item Box opening doesn't match",
+  );
 });

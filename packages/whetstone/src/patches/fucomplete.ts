@@ -1,0 +1,104 @@
+/**
+ * FUComplete's code that rewrites the game's overlays as they load.
+ *
+ * A FUComplete disc is a JP disc whose EBOOT loads `disc0:/FUC/PRELOAD.BIN`
+ * (`save-folder.ts`). That loader writes over words of some DATA.BIN overlays
+ * each time one is read into memory, at fixed addresses, expecting the
+ * game's own words around them (FUComplete/Patch, `modloader/fileops.asm`:
+ * MLFP0046, MLFP0050, MLFP0051, MLFP0053, by DATA.BIN index). Some are gated
+ * by its settings, which a disc doesn't tell, so all of them count.
+ *
+ * Whetstone mustn't change those words: whatever it writes there is replaced
+ * as the overlay loads, and the code around FUComplete's jumps no longer is
+ * what they expect. Hall equipment's first version did, and the farm's and the
+ * hall's Item Box crashed (`hall-equipment.ts`). `fucompleteClashes` finds
+ * any word Whetstone changed that FUComplete writes, for the log, where
+ * `pnpm check:discs` fails on it.
+ */
+import { parseOvl } from "mhfu-extract/src/container/ovl.js";
+import type { Edits } from "../edits.js";
+import type { GameData } from "../game/load.js";
+import type { Report } from "../report.js";
+
+const FUC_MARKER = Buffer.from("disc0:/FUC/PRELOAD.BIN\0", "latin1");
+
+/** Whether `vanillaEboot` is FUComplete's: it loads FUComplete's `PRELOAD.BIN`. */
+export const isFuComplete = (vanillaEboot: Buffer): boolean => vanillaEboot.includes(FUC_MARKER);
+
+/** The words at `at` + each of `bytes` (byte offsets; a byte's word counts). */
+const words = (at: number, ...bytes: number[]) => bytes.map((b) => (at + b) & ~3);
+const run = (at: number, n: number) => Array.from({ length: n }, (_, k) => at + k * 4);
+
+/** Each overlay's words FUComplete writes as it loads, by DATA.BIN index. */
+export const FUCOMPLETE_LOAD_WRITES: ReadonlyMap<number, readonly number[]> = new Map([
+  // option_task: nativePSPToggle.
+  [46, words(0x09a5ae14, 0, 4)],
+  // lobby_task: GatherFarm, QuestReallocCheck, EventQuestRead, EventQuestCap, GHChestCheck,
+  // GHChestRotCheck, GHDrinkCheck.
+  [
+    50,
+    [
+      ...words(0x09aaa0f0, 0, 4, 0xc),
+      ...words(0x09a834f8, 0, 4),
+      ...words(0x09a822e8, 0, 4),
+      ...words(0x09a835b0, 0, 4),
+      ...words(0x09aa8de8, 0, 4, 0xc),
+      ...words(0x09aa8df8, 0, 4),
+      ...words(0x09aa734c, 0),
+    ],
+  ],
+  // game_task: GatherCrouched, GatherStanding, the Lao/Shen caps, HHReworkAniChecks, the
+  // Hunting Horn's poke motion values.
+  [
+    51,
+    [
+      ...words(0x09a9cba4, 0, 4),
+      ...words(0x09a630c0, 0, 4),
+      ...words(0x09ac3148, 0, 4, 8, 0xc, 0x7c, 0x80, 0x84, 0x88),
+      ...run(0x09bac0b8, 10),
+      ...words(0x09bf7900, 2, 0x14, 0x1a, 0x2c, 0x39, 0x51),
+    ],
+  ],
+  // ChallengeQuestsAddr1 and 2.
+  [53, words(0x09a5ef1c, 0).concat(words(0x09a69514, 0))],
+]);
+
+/** Each word Whetstone changed that FUComplete's loader writes, as `index:address`. */
+export function fucompleteClashes(game: GameData, edits: Edits): string[] {
+  const out: string[] = [];
+  for (const [index, list] of FUCOMPLETE_LOAD_WRITES) {
+    const edited = edits.files.get(index);
+    if (!edited) continue;
+    let before, after;
+    try {
+      before = parseOvl(Buffer.from(game.dataBin.read(index)));
+      after = parseOvl(edited);
+    } catch {
+      continue; // not an overlay on this disc
+    }
+    const base = before.loadBase;
+    const inside = (buf: Buffer, at: number) => at - base >= 0 && at - base + 4 <= buf.length;
+    for (const at of new Set(list)) {
+      const name = `${index}:0x${at.toString(16).toUpperCase().padStart(8, "0")}`;
+      // Outside the file, the list is wrong for this disc and can't be checked: said as a clash.
+      if (!inside(before.reader.buf, at) || !inside(after.reader.buf, at)) {
+        out.push(`${name} (not in the file)`);
+      } else if (
+        before.reader.buf.readUInt32LE(at - base) !== after.reader.buf.readUInt32LE(at - base)
+      ) {
+        out.push(name);
+      }
+    }
+  }
+  return out;
+}
+
+/** The log's report of `clashes`, which `pnpm check:discs` fails on. */
+export const fucompleteReport = (clashes: readonly string[]): Report => ({
+  title: "FUComplete",
+  notes: [
+    `FUComplete rewrites words this disc changed when their code loads: ${clashes.join(", ")}.`,
+  ],
+  lines: [],
+  summary: `FUComplete rewrites words this disc changed: ${clashes.length}`,
+});

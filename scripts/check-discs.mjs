@@ -5,7 +5,8 @@
 // off, randomfu's presets on two seeds) from your own disc images, and the
 // hashes are compared. No disc is written; it takes a few minutes. It also
 // fails if one of this checkout's discs with the defaults leaves something
-// out, or any of its discs has something that didn't fit.
+// out, or any of its discs has something that didn't fit or, from a
+// FUComplete disc, changes a word FUComplete's loader rewrites.
 //
 // A change meant to alter discs can't pass that comparison: --fit makes only
 // the discs with the defaults and with everything on, in this checkout alone,
@@ -120,8 +121,16 @@ function checkOut(commit, dir) {
   writeFileSync(path.join(dir, SCRIPT), readFileSync(path.join(root, SCRIPT)));
 }
 
+/** A disc's `dropped` lines: what it left out, and the words FUComplete's loader would rewrite. */
 function reportLeftOut(disc, name, { dropped }) {
-  console.log(`${path.basename(disc)}\n  ${name}: left out\n    ${dropped.join("\n    ")}`);
+  const clash = (line) => /FUComplete rewrites words/.test(line);
+  const groups = [
+    ["left out", dropped.filter((line) => !clash(line))],
+    ["rewritten by FUComplete as it loads", dropped.filter(clash)],
+  ].filter(([, lines]) => lines.length > 0);
+  console.log(
+    `${path.basename(disc)}\n${groups.map(([what, lines]) => `  ${name}: ${what}\n    ${lines.join("\n    ")}`).join("\n")}`,
+  );
 }
 
 /** This checkout's discs alone: each must be made, with nothing left out. */
