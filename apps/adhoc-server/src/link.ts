@@ -71,9 +71,17 @@ export const SEQUENCE_LEN = 6;
 
 /** How long a sequence waits to be entered. */
 export const SEQUENCE_MS = 10 * 60 * 1000;
-/** Wrong entries allowed per player (MAC) and per address in TRIES_MS. */
+/**
+ * Wrong entries allowed per player (MAC) and per address (an IPv6 address's
+ * /64, addressKey) in TRIES_MS, and from everyone together: the player picks
+ * the MAC and addresses are cheap, so ALL_TRIES is what bounds a guesser.
+ * Past it every entry gets WRONG, right or not, until the window ends.
+ */
 export const TRIES = 5;
+export const ALL_TRIES = 50;
 export const TRIES_MS = 10 * 60 * 1000;
+/** Sequences waiting at once; past it /link is refused (start gives undefined). */
+export const MAX_WAITING = 512;
 /** How long a challenge waits for its proof. */
 const CHALLENGE_MS = 30 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -194,6 +202,34 @@ function ascii(out: Uint8Array, at: number, text: string): void {
 /** The buttons as a key for the waiting map. */
 const sequenceKey = (buttons: ArrayLike<number>) => Array.from(buttons).join("");
 
+/**
+ * What the per-address limit counts an address as: an IPv4 address itself
+ * (IPv4-mapped too), an IPv6 address by its /64, which one subscriber holds.
+ */
+export function addressKey(addr: string): string {
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(addr);
+  if (v4) return v4[1]!;
+  if (!addr.includes(":")) return addr;
+  const [head = "", tail] = addr.split("%")[0]!.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups =
+    tail === undefined
+      ? left
+      : [
+          ...left,
+          ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"),
+          ...right,
+        ];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => parseInt(g, 16).toString(16))
+    .join(":")}::/64`;
+}
+
+/** The wrong-entry count of everyone together. */
+const ALL = "all";
+
 export class Linker {
   private readonly store: LinkStore;
   private readonly now: () => number;
@@ -214,16 +250,21 @@ export class Linker {
 
   /**
    * Discord asks to link: a new sequence for the account, in place of any it
-   * was waiting on. No two waiting sequences are the same.
+   * was waiting on. No two waiting sequences are the same. Undefined when
+   * MAX_WAITING are already waiting.
    */
   start(
     discordId: string,
     discordName: string,
     token: string,
-  ): { buttons: number[]; expiresAt: number } {
+  ): { buttons: number[]; expiresAt: number } | undefined {
     this.expire();
     const old = this.waitingFor.get(discordId);
-    if (old !== undefined) this.waiting.delete(old);
+    if (old !== undefined) {
+      this.waiting.delete(old);
+      this.waitingFor.delete(discordId);
+    }
+    if (this.waiting.size >= MAX_WAITING) return undefined;
     let buttons: number[];
     do {
       buttons = Array.from(this.random(SEQUENCE_LEN), (b) => DPAD_FIRST + (b & 3));
@@ -300,7 +341,11 @@ export class Linker {
   private enter(from: Sender, payload: Uint8Array): Answer {
     this.expire();
     const now = this.now();
-    const keys = [`mac:${hex(from.mac)}`, ...(from.addr ? [`addr:${from.addr}`] : [])];
+    const keys = [
+      ALL,
+      `mac:${hex(from.mac)}`,
+      ...(from.addr ? [`addr:${addressKey(from.addr)}`] : []),
+    ];
     const left = Math.min(...keys.map((k) => this.triesLeft(k, now)));
     const buttons = payload.subarray(HEADER, HEADER + SEQUENCE_LEN);
     const key = sequenceKey(buttons);
@@ -344,9 +389,10 @@ export class Linker {
   }
 
   private triesLeft(key: string, now: number): number {
+    const tries = key === ALL ? ALL_TRIES : TRIES;
     const w = this.wrong.get(key);
-    if (!w || now - w.since >= TRIES_MS) return TRIES;
-    return TRIES - w.count;
+    if (!w || now - w.since >= TRIES_MS) return tries;
+    return tries - w.count;
   }
 
   private wrongPacket(left: number): Uint8Array {

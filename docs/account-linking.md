@@ -66,12 +66,17 @@ of its own (what linking gives you) without any disc changing.
   heavy arrows, and needed a second line for Xbox icons.) The game's window
   still takes every button; a face button is just a wrong entry.
 - **Guessing:** 4⁶ = 4096 sequences. Wrong entries are limited to 5 per
-  connection and 5 per address every 10 minutes. With 2 requests waiting, one
-  wrong guess has about a 1 in 2,000 chance, so an address gets about 1 in
-  400 every 10 minutes. What a lucky guess wins is linking the guesser's own
-  hunter to someone else's account, which that person sees in their edited
-  reply and undoes with `/unlink`. Eight presses (65,536) would need a new
-  disc.
+  player (MAC) and 5 per address (an IPv6 address's /64) every 10 minutes,
+  but players pick their MAC and addresses are cheap, so what bounds a
+  guesser is the server-wide limit: 50 wrong entries every 10 minutes from
+  everyone together, after which every entry gets WRONG, right or not, until
+  the window ends. With 2 sequences waiting, a guesser who uses all 50 has
+  about a 1 in 40 chance every 10 minutes (about 1 in 7 an hour), and while
+  they do, nobody else can link. What a lucky guess wins is linking the
+  guesser's own hunter to someone else's account, which that person sees in
+  their edited reply and undoes with `/unlink`. At most 512 sequences wait at
+  once; past that `/link` says to try again later. Eight presses (65,536)
+  would need a new disc.
 
 ## Pieces
 
@@ -189,7 +194,7 @@ signed and add TLS when names start flowing out of `/online`.
 - ENTER with a waiting sequence sends LINKED to that connection, stores the
   row and edits the Discord message (a fake fetch).
 - ENTER with a wrong, expired or already used sequence gets WRONG; the sixth
-  wrong entry in 10 minutes on a connection, and on an address, gets WRONG 0
+  wrong entry in 10 minutes from a player (MAC), and from an address, gets WRONG 0
   and no match even with a right sequence.
 - HELLO with a stored key gets CHALLENGE; a right PROOF gets KNOWN, a wrong
   one nothing; HELLO with no key gets nothing.
@@ -207,8 +212,8 @@ products.
 - **Link my hunter** button on the status message (`src/adhoc-status.ts`
   already posts and edits it), and **`/link`**, which does the same. Both call
   `POST /link` with the interaction's token and answer only the caller with
-  the sequence, as arrows. Rate limited per user like
-  `/sets` (5 an hour).
+  the sequence, as arrows. Rate limited per user, 5 a minute
+  (`LINK_LIMITER`).
 - **`/unlink`** lists your linked hunters as a select menu; picking one
   deletes its row and key.
 - Secrets: `ADHOC_API_SECRET` with `wrangler secret put`, and the API's URL

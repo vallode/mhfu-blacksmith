@@ -445,9 +445,9 @@ and the server edits the Discord reply itself.
 - **The row.** Its value is Link or Linked. Its help says to turn Online on
   and use `/link`, or how, or which account it's linked to. Choosing it does
   nothing while Online is off.
-- **Wrong entries.** The server allows 5 a player and 5 an address every 10
-  minutes; the window says how many are left and empties the slots, or says
-  to wait.
+- **Wrong entries.** The server allows 5 a player, 5 an address (an IPv6
+  address's /64) and 50 from everyone together every 10 minutes; the window
+  says how many are left and empties the slots, or says to wait.
 
 Seen on EU headless against a local server (`HOST=127.0.0.1 LINK_SECRET=…
 LINK_DB=… pnpm --filter adhoc-server start`, a sequence asked for with the
