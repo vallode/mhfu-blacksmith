@@ -58,7 +58,8 @@ is the link and report order, and another order is another disc. The mods
 that need something of each other's (the camera, screen ratio and target
 camera; elites, Aggression's pauses and calm small monsters; online play;
 reward screen categories, the START menu entry and the Guild perks) are
-still wired up by hand in `prepareLoader`. A Whetstone settings string is "WS" plus base64url JSON of the
+each have a step of their own in `prepareLoader` (`prepareCameraCode`,
+`prepareElites` and the like), which share a `LoaderPlan`. A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
 isn't its default.
 
