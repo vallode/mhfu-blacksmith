@@ -608,8 +608,10 @@ from a quarter of the spacing in thin fog to 2.55 times it in the bank, give
 or take 17%, and its alpha is the fog's under it; it's lit on top past 40%
 fog, and drifts. A cloud is seven non-overlapping bands (one even alpha), five
 when it's wholly in the bank and its neighbours hide the steps, and fewer
-when it's small on screen (a step each way per 10 pixels of radius). The clouds stop
-300 fills short of the frame's budget, for what's drawn after them. The
+when it's small on screen (a step each way per 10 pixels of radius). The bank and the
+clouds stop 300 fills short of the frame's budget, for what's drawn after
+them; when what's left is short, every cloud in view is drawn plainer, then
+only every few, so they thin out evenly. The
 clouds in reach of the view are worked out with its cells, so a frame only
 moves them. The look and its numbers come from the editor's fog lab
 (`pnpm --filter whetstone editor`, then `/fog-lab`), which draws five ways of

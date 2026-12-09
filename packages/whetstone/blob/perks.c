@@ -1190,7 +1190,8 @@ static void disc(u8 *hud, s32 cx, s32 cy, s32 rx, s32 ry, u32 steps, u32 r, u32 
  * cloud's size and thickness are the fog's under it, its size a little its own, and it drifts.
  * Lit on top past 40% fog. A cloud is fewer fills the smaller it is on screen (FOG_LOD pixels of
  * radius a step), and one wholly in the bank one step plainer, its neighbours hiding the steps.
- * The clouds stop short of FOG_RESERVE before the frame's budget, for what's drawn after them.
+ * The bank and the clouds stop short of FOG_RESERVE before the frame's budget, for what's drawn
+ * after them; when what's left is short, every cloud is plainer, then only every few are drawn.
  */
 #define FOG_BANK 200
 #define FOG_BANK_A 120
@@ -1204,6 +1205,7 @@ static void disc(u8 *hud, s32 cx, s32 cy, s32 rx, s32 ry, u32 steps, u32 r, u32 
 #define FOG_RESERVE 300
 static void fog_bank(u8 *hud, const s32 *xs) {
   for (s32 y = CY0; y < CY1; y += FOG_STRIP) {
+    if (drawn + field_cols / 2 + 1 > FILL_BUDGET - FOG_RESERVE) return; /* a strip's most runs */
     const s32 wy = (at_y >> SUB) + (y + FOG_STRIP / 2 - MID_Y) * 256 / chart_zoom;
     s32 v[FOG_COLS];
     for (s32 i = 0; i < field_cols; i++) v[i] = (s32)fog_sample((field_ix + i) * field_g + field_g / 2, wy);
@@ -1223,7 +1225,9 @@ static void fog_bank(u8 *hud, const s32 *xs) {
   }
 }
 /* The clouds in reach of the view, worked out with its cells: where each is, the fog there, its
- * size, whether it's wholly in the bank, and its drift's phases. */
+ * size, whether it's wholly in the bank, and its drift's phases. Only those that can reach the view
+ * while it stays in these cells are kept: at most about 720, at a zoom of 176 (with the view at any
+ * point of a cell), so FOG_PUFFS never cuts the view's last rows short. */
 #define FOG_PUFFS 768
 typedef struct {
   s16 x, y, size;
@@ -1235,17 +1239,22 @@ static void puffs_fill(void) {
   const s32 g = field_g, s = g * FOG_SPACING / 10;
   const s32 i0 = floor_div(field_ix * g, s) - 1, i1 = floor_div((field_ix + field_cols) * g, s) + 1;
   const s32 j0 = floor_div(field_iy * g, s) - 1, j1 = floor_div((field_iy + field_rows) * g, s) + 1;
+  /* The view, while it stays in these cells, is within these. */
+  const s32 vx0 = (field_ix + 1) * g, vx1 = (field_ix + field_cols - 1) * g;
+  const s32 vy0 = (field_iy + 1) * g, vy1 = (field_iy + field_rows - 1) * g;
   puffs_n = 0;
   for (s32 j = j0; j <= j1; j++) {
     for (s32 i = i0; i <= i1 && puffs_n < FOG_PUFFS; i++) {
       const u32 k = mix((u32)(i * 131) ^ (u32)(j * 977) ^ 7919u);
       const s32 x = i * s + ((s32)(k & 255) - 128) * 9 * s / 2560 + (j & 1 ? s / 2 : 0);
       const s32 y = j * s + ((s32)((k >> 8) & 255) - 128) * 9 * s / 2560;
+      /* A quarter of the lattice's spacing in thin fog to 2.55 in the bank, give or take 17%. */
+      const s32 vary = 256 + ((s32)((k >> 16) & 255) - 128) * 35 / 100;
+      const s32 most = s * (64 + 589) / 256 * vary / 256 / 2 + FOG_DRIFT + 1;
+      if (x + most < vx0 || x - most >= vx1 || y + most < vy0 || y - most >= vy1) continue;
       const u32 a = fog_sample(x, y);
       if (a < FOG_LEAST) continue;
-      /* A quarter of the lattice's spacing in thin fog to 2.55 in the bank, give or take 17%. */
-      const s32 size =
-          s * (64 + (s32)a * 589 / 255) / 256 * (256 + ((s32)((k >> 16) & 255) - 128) * 35 / 100) / 256;
+      const s32 size = s * (64 + (s32)a * 589 / 255) / 256 * vary / 256;
       const s32 reach = size / 2;
       puff_t *q = &puffs[puffs_n++];
       q->x = (s16)x, q->y = (s16)y, q->size = (s16)size, q->a = (u8)a;
@@ -1284,21 +1293,43 @@ static void fog_draw(u8 *hud) {
   fog_bank(hud, xs);
   const int lit = chart_detail() != LOW;
   const u32 dx = now / 3, dy = now / 4;
-  for (u32 n = 0; n < puffs_n; n++) {
-    if (drawn + 2 * (2 * FOG_STEPS - 1) > FILL_BUDGET - FOG_RESERVE) return;
-    const puff_t *q = &puffs[n];
-    const s32 r = scaled(q->size) / 2;
-    const s32 cx = screen_x(q->x) + scaled(wave(dx + q->drift_x, FOG_DRIFT));
-    const s32 cy = screen_y(q->y) + scaled(wave(dy + q->drift_y, FOG_DRIFT * 3 / 5));
-    if (cx + r < CX0 || cx - r > CX1 || cy + r < CY0 || cy - r > CY1) continue;
-    u32 steps = q->deep ? FOG_STEPS - 1 : FOG_STEPS;
-    const u32 lod = (u32)(r + FOG_LOD - 1) / FOG_LOD;
-    if (lod < steps) steps = lod ? lod : 1;
-    const u32 a = q->a;
-    disc(hud, cx, cy, r, r * 4 / 5, steps, 0x9c, 0xc2, 0xd4, FOG_CLOUD_A * a / 255);
-    if (lit && a > 102)
-      disc(hud, cx - r / 5, cy - r / 4, r * 3 / 5, r * 9 / 20, steps > 1 ? steps - 1 : 1, 0xd4, 0xea, 0xf4,
-           FOG_CLOUD_A * 3 / 5 * a / 255);
+  /* Twice through the clouds: first what each in view would cost with its fills capped at 1 to
+   * FOG_STEPS, then drawn with the most that fits what's left, or, if not even plain ones fit,
+   * every few in view, so a short budget thins them all evenly rather than losing the last rows. */
+  const s32 room = FILL_BUDGET - FOG_RESERVE - (s32)drawn;
+  if (room <= 0) return;
+  u32 cost[FOG_STEPS + 1], cap = FOG_STEPS, every = 1, seen = 0;
+  for (u32 c = 0; c <= FOG_STEPS; c++) cost[c] = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    for (u32 n = 0; n < puffs_n; n++) {
+      const puff_t *q = &puffs[n];
+      const s32 r = scaled(q->size) / 2;
+      const s32 cx = screen_x(q->x) + scaled(wave(dx + q->drift_x, FOG_DRIFT));
+      const s32 cy = screen_y(q->y) + scaled(wave(dy + q->drift_y, FOG_DRIFT * 3 / 5));
+      if (cx + r < CX0 || cx - r > CX1 || cy + r < CY0 || cy - r > CY1) continue;
+      u32 steps = q->deep ? FOG_STEPS - 1 : FOG_STEPS;
+      const u32 lod = (u32)(r + FOG_LOD - 1) / FOG_LOD;
+      if (lod < steps) steps = lod ? lod : 1;
+      const u32 a = q->a, light = lit && a > 102;
+      if (!pass) {
+        for (u32 c = 1; c <= FOG_STEPS; c++) {
+          const u32 m = steps < c ? steps : c;
+          cost[c] += 2 * m - 1 + (light ? (m > 1 ? 2 * m - 3 : 1) : 0);
+        }
+        continue;
+      }
+      if (seen++ % every) continue;
+      if (steps > cap) steps = cap;
+      if (drawn + 2 * steps - 1 + (light ? (steps > 1 ? 2 * steps - 3 : 1) : 0) > FILL_BUDGET - FOG_RESERVE) return;
+      disc(hud, cx, cy, r, r * 4 / 5, steps, 0x9c, 0xc2, 0xd4, FOG_CLOUD_A * a / 255);
+      if (light)
+        disc(hud, cx - r / 5, cy - r / 4, r * 3 / 5, r * 9 / 20, steps > 1 ? steps - 1 : 1, 0xd4, 0xea, 0xf4,
+             FOG_CLOUD_A * 3 / 5 * a / 255);
+    }
+    if (!pass) {
+      while (cap > 1 && cost[cap] > (u32)room) cap--;
+      if (cost[1] > (u32)room) every = (cost[1] + (u32)room - 1) / (u32)room;
+    }
   }
 }
 
