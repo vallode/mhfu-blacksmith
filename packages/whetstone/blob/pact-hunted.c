@@ -14,7 +14,7 @@ static int captured(u8 *m) {
  * Hunted: the monster always knows where the hunter is. It's kept aware and
  * engaged, as the game leaves one that has seen them; in another area, its
  * area time is run out so it leaves, and where its script then names an area
- * to walk to (route mode 3) the hunter's is named (elite.c's chase); once
+ * to walk to (route mode 3) the hunter's is named (as elite.c's chase does); once
  * with them, its area time is held up so it stays. The game's calls to move
  * on (MOVE_CALL) are held off all the while, or a monster in an area its
  * species doesn't fight in (Bulldrome, out of its three), or limping, walks
@@ -190,12 +190,6 @@ static void watch_items(u8 *q, u8 *hunter) {
   say(flashed ? NOTICE_RED "A flash bomb was used: the pact fails the quest"
               : NOTICE_RED "A trap was set: the pact fails the quest");
   run_out();
-}
-
-/* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
-int rf_pact_safe_area(u32 area) {
-  u16 camp;
-  return hunted && map_areas(&camp) && area == camp;
 }
 
 /* The pact's share of the monster boosts (monsters.c). */

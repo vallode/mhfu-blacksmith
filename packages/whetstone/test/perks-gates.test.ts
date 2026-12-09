@@ -68,7 +68,6 @@ const at = (name: string) => {
   return k;
 };
 const CROSS = BUTTON.cross;
-const CIRCLE = BUTTON.circle;
 const TRIANGLE = BUTTON.triangle;
 const AT_EASE = saved("at_ease");
 
@@ -102,7 +101,7 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
   const cleared = new Set<number>();
   cpu.native.set(EXTERNS.rf_gates_cleared, () => (cleared.has(arg(1)) ? 1 : 0));
 
-  let npc = PERKS_NPC;
+  const npc = PERKS_NPC;
   cpu.native.set(EXTERNS.rf_chat_talk, () => {
     assert.equal(arg(0), TALK);
     if (cpu.u8(TALK + 0x39) === 0) {

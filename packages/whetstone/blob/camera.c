@@ -127,7 +127,6 @@ static const float game_presets[WORDS] = {
 #define FLOOR 40.0f   /* above the ground under the hunter, as the look height is */
 
 /* The D-pad, in the SceCtrlData the pad hook gets. */
-#define CTRL_BUTTONS 4
 #define UP 0x10
 #define DOWN 0x40
 

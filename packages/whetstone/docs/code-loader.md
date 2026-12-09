@@ -30,12 +30,17 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1.25 MB (`BLOB_ROOM`; it was
-512 KB until every option on outgrew it, then 1 MB until online play's village
-ghosts went in with the defaults). The memory only grows by the blob's
-own size, and a 1.25 MB blob would end at 0x09EA5500 on EU, inside the free
+reads the blob into it at boot. A blob can be up to 1.5 MB (`BLOB_ROOM`; it was
+512 KB until every option on outgrew it, 1 MB until online play's village
+ghosts went in with the defaults, then 1.25 MB until every option was on by
+default and the ghosts wore armor: 1,349 KB). The memory only grows by the blob's
+own size, and a 1.5 MB blob would end at 0x09EE5500 on EU, inside the free
 block the [PRX alternative](#prx-alternative-not-built) found in a PPSSPP
-savestate (up to 0x09FE1C00), with about 1.25 MB left above it. That's
+savestate (up to 0x09FE1C00), with about 1 MB left above it. What the blob
+doesn't take stays the system's: the village ghosts' armor cache asks for its
+block from it and leaves 192 KB free
+([Multiplayer](multiplayer.md), "Memory"), so a bigger blob means a smaller
+cache. That's
 PPSSPP only: real hardware, and the modules the game may load later (DLC
 download's `sceHttp`/`sceSsl`), are open questions there.
 
@@ -46,10 +51,18 @@ The loader goes in without the START menu entry and everything that goes with
 it. It's left out altogether if that's still too big, or if every part of the
 blob goes with the menu. Two checks catch it:
 
-- `packages/randomfu/test/blob-room.test.ts` (in CI) adds up every committed
-  object and requires 256 KB to be left for what's built per disc.
+- `test/blob-room.test.ts` (in CI) adds up every committed object and
+  requires 448 KB to be left for what's built per disc (379 KB with the
+  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB).
+  randomfu's test of the same name adds its own objects, and runs only with
+  `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc with something that didn't fit, and on
   a disc with the defaults that leaves anything out.
+
+With the defaults at #743 the blob is 1,349,212 bytes on EU and US
+(1,349,248 on JP, 1,348,992 on FUC): 383 KB of code, 96 KB of data, 490 KB
+of zeroed buffers (the village ghosts' skinned vertices are 252 KB of it) and
+379 KB of per-disc tables. The older, finer breakdown follows.
 
 What takes the room, in bytes. Measured 2026-12-05 on `main` at #598 with the
 area exit glow (#596, not merged then) added on top:

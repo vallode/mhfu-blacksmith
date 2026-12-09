@@ -84,11 +84,6 @@ extern const u8 rf_look_armor4[];
 #define FACES 32
 #define VOICES 17
 
-#define SOUND_MOVE 9
-#define SOUND_CHOOSE 0x13
-#define SOUND_BACK 0x14
-#define SOUND_REFUSED 0x15
-
 #define TEMPLATE_BYTES 0x18
 #define TEMPLATE_ROWS 0xa
 #define PAGE_ROWS 8

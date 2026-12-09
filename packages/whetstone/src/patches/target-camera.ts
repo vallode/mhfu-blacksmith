@@ -32,13 +32,12 @@ import type { WhetstoneSettings } from "../settings.js";
 import type { Report } from "../report.js";
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { ASPECT_WORD, findProjectionUpdate } from "./camera.js";
-import { findImports } from "./code-loader.js";
+import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import type { HookCall } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { codeSegment, findUnique, maskWord, segmentOffset } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
-import { SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 
 const MODES = ["off", "tap", "follow"] as const;
 

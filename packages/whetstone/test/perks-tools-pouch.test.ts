@@ -38,6 +38,9 @@ const EXTERNS = {
   rf_perks_board: 1,
 };
 const PERKS = saved("perks");
+/** The uncharted perks' owned bits, past UNCHARTED_FIRST (blob/rf.h, uncharted_perks). */
+const UNCHARTED_OWNED = saved("uncharted_perks");
+const UNCHARTED = ["Message in a Bottle", "Smuggler's Cache"];
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
     /^ {4}\{"([^"]+)"/gm,
@@ -78,6 +81,12 @@ const LIMITS: Record<number, number> = {
   1226: 5,
   21: 5,
   22: 5,
+  15: 5,
+  16: 5,
+  18: 5,
+  19: 5,
+  31: 2,
+  37: 3,
 };
 
 /** The disc's limits as the build passes them: `STACK_ITEMS`' order. */
@@ -104,6 +113,12 @@ function game(
   });
   g.init();
   const own = (name: string, on = true) => {
+    const sea = UNCHARTED.indexOf(name);
+    if (sea >= 0) {
+      const bits = cpu.u8(UNCHARTED_OWNED);
+      cpu.setU8(UNCHARTED_OWNED, on ? bits | (1 << sea) : bits & ~(1 << sea));
+      return;
+    }
     const k = at(name);
     const word = cpu.u32(PERKS + (k >> 5) * 4);
     cpu.setU32(PERKS + (k >> 5) * 4, on ? word | (1 << (k & 31)) : word & ~(1 << (k & 31)));
@@ -293,6 +308,22 @@ test("discLimits reads each stack item's carry limit from the disc's EBOOT", () 
   assert.match(String(discLimits(disc, segment, vaddr + size - 0x100)), /item table/, "past it");
   const short = elf(vaddr, 0x7000);
   assert.match(String(discLimits(short, segment, table)), /item table/, "a shorter disc EBOOT");
+});
+
+test("the uncharted perks' stacks: Demondrugs and Armorskins 2 higher, Max Potions and Lifepowders 1", () => {
+  const g = game();
+  g.own("Message in a Bottle");
+  g.frame();
+  for (const item of [15, 16, 18, 19]) assert.equal(g.limit(item), 7, "drugs and skins");
+  assert.equal(g.limit(31), 2, "Max Potions: the cache isn't owned");
+  g.own("Smuggler's Cache");
+  g.frame();
+  assert.equal(g.limit(31), 3, "Max Potions");
+  assert.equal(g.limit(37), 4, "Lifepowders");
+  g.own("Message in a Bottle", false);
+  g.own("Smuggler's Cache", false);
+  g.frame();
+  for (const [item, was] of Object.entries(LIMITS)) assert.equal(g.limit(Number(item)), was);
 });
 
 test("nothing owned: the game's carry limits are left alone", () => {

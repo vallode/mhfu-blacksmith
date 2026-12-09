@@ -77,6 +77,34 @@ static inline int rf_in_ram_words(const void *p) {
   return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
 }
 
+/*
+ * The quest's map: the stage manager's (the one the global `manager_global`
+ * holds), or 0 while it isn't up.
+ */
+static inline u32 rf_quest_map(u8 *const *manager_global) {
+  const u8 *manager = *manager_global;
+  return rf_in_ram_words(manager) ? *(const u32 *)(manager + STAGE_MAP) : 0;
+}
+
+/*
+ * A map's stages, from game_sub's stage-list table ({u32 count, u16 *stages}
+ * per map, `lists` at the first map's pointer, as the map draw reads it): how
+ * many there are, and in *camp the first, the Base Camp. 0 for a map the
+ * table has no list for: the game's map IDs are 1 to 31, a list has 1 to 32
+ * stages.
+ */
+#define RF_MAPS 64
+#define RF_MAP_STAGES 32
+static inline u32 rf_map_stages(u32 map, const u8 *lists, u16 *camp) {
+  if (!map || map >= RF_MAPS) return 0;
+  const u8 *list = lists + map * 8;
+  const u32 n = *(const u32 *)(list - 4);
+  const u16 *stages = *(const u16 *const *)list;
+  if (!n || n > RF_MAP_STAGES || !rf_in_ram(stages) || ((u32)stages & 1)) return 0;
+  *camp = stages[0];
+  return n;
+}
+
 /* Plays the game's menu sound `id`. */
 static inline void rf_play_sound(u32 id) {
   rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);

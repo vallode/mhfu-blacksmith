@@ -95,7 +95,7 @@ extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in
 #define NO_POINT 0xffff
 #define ZONE_FISHING 0x17
 #define USE_MODE 0
-#define POUCH_SLOTS 25
+#define SCAN_SLOTS 25
 #define NODE_STRIDE 24
 #define NODE_END 0xbf800000 /* x == -1.0 */
 #define MAX_NODES 96
@@ -117,7 +117,7 @@ static u16 *pouch_at(u32 slot) {
 /* The pouch slot of the best tool carried, or -1. */
 static int best(const u16 *tools, u32 n) {
   for (u32 t = 0; t < n; t++) {
-    for (u32 k = 0; k < POUCH_SLOTS; k++) {
+    for (u32 k = 0; k < SCAN_SLOTS; k++) {
       const u16 *slot = pouch_at(k);
       if (slot && slot[0] == tools[t] && slot[1]) return (int)k;
     }
@@ -127,7 +127,7 @@ static int best(const u16 *tools, u32 n) {
 
 static int carried(u32 item) {
   int n = 0;
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
+  for (u32 k = 0; k < SCAN_SLOTS; k++) {
     const u16 *slot = pouch_at(k);
     if (slot && slot[0] == item) n += slot[1];
   }

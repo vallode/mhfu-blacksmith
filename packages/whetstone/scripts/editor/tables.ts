@@ -222,6 +222,9 @@ export interface Chart {
   boardCounters: number[];
   pactFirst: number;
   pactPerks: number;
+  /** The uncharted perks: out at sea, unseen until the cursor finds one (perks.c). */
+  unchartedFirst: number;
+  unchartedPerks: number;
   pactBlobsFirst: number;
   pactMarksFirst: number;
 }
@@ -317,6 +320,8 @@ export function readChart(src: string): Chart {
     boardCounters: table(src, "board_counters").items.map(num),
     pactFirst: def("PACT_FIRST"),
     pactPerks: def("PACT_PERKS"),
+    unchartedFirst: def("UNCHARTED_FIRST"),
+    unchartedPerks: def("UNCHARTED_PERKS"),
     pactBlobsFirst: def("PACT_BLOBS_FIRST"),
     pactMarksFirst: def("PACT_MARKS_FIRST"),
   };

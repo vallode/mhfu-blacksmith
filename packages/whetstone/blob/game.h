@@ -221,4 +221,27 @@
 #define SAVE_MAP 0x6af10           /* u8: the quest's map */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
 
+/* The save's pouch (SAVE_POUCH) and the hunter's copy of it in a quest: { u16 item, u16 amount } a slot. */
+#define POUCH_SLOTS 24
+
+/* Monster IDs (emIDs) are below this: game_task's species table has EM_CHUNK_BYTES for each. */
+#define EM_SPECIES 90
+
+/* The raw SceCtrlData (the pad hook's): its buttons. */
+#define CTRL_BUTTONS 4
+
+/*
+ * The last HUD layer and the printer's (HUD_LAYER, PRINTER_LAYER), which a
+ * window of ours draws into to go over the game's own.
+ */
+#define TOP_LAYER 14
+#define TOP_TEXT_LAYER 5
+
+/* The game's menu sounds (rf_play_sound). */
+#define SOUND_MOVE 9          /* a list's cursor */
+#define SOUND_CHOOSE 0x13
+#define SOUND_BACK 0x14
+#define SOUND_REFUSED 0x15
+#define SOUND_MENU_MOVE 0x17  /* the START menu's cursor */
+
 #endif

@@ -29,7 +29,6 @@ extern const u8 rf_calm_choices[] __attribute__((weak));
 extern const u8 rf_calm_cephalos[] __attribute__((weak));
 
 #define SLOTS 20
-#define SPECIES 90
 #define OFFSET 0xffffff
 #define CEPHALOS 34
 #define CHUNK_BANDS 0xa0 /* two sets of 0x20 bytes, four f32 first */
@@ -44,7 +43,7 @@ static const u32 near_bands[4] = {F300, F700, FAR, FAR};
 
 static int is_large(const u8 *m) {
   u32 em = m[UNIT_TYPE];
-  return em > 0 && em < SPECIES && (s8)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
+  return em > 0 && em < EM_SPECIES && (s8)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
 static int large_in(u32 area) {

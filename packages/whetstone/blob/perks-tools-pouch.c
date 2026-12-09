@@ -68,6 +68,8 @@ enum {
   TP_FRESH,
   TP_LASTING,
   TP_CAREFUL,
+  TP_BOTTLE,
+  TP_SMUGGLER,
   TP_PERKS
 };
 static const char *const tool_names[TP_PERKS] = {
@@ -76,6 +78,8 @@ static const char *const tool_names[TP_PERKS] = {
     [TP_STURDY_PICKS] = "Sturdy Picks", [TP_STURDY_NETS] = "Sturdy Nets",
     [TP_FRESH] = "Fresh Paint",   [TP_LASTING] = "Lasting Paint",
     [TP_CAREFUL] = "Careful Hand",
+    /* Uncharted perks, found out at sea (perks.c) */
+    [TP_BOTTLE] = "Message in a Bottle", [TP_SMUGGLER] = "Smuggler's Cache",
 };
 
 /*
@@ -123,6 +127,14 @@ static const stack_t stacks[] = {
     /* Hot and Cool Drinks: 5 higher. */
     {21, TP_DRINK, 5, 0},
     {22, TP_DRINK, 5, 0},
+    /* Demondrugs and Armorskins, Mega ones too: 2 higher. */
+    {15, TP_BOTTLE, 2, 0},
+    {16, TP_BOTTLE, 2, 0},
+    {18, TP_BOTTLE, 2, 0},
+    {19, TP_BOTTLE, 2, 0},
+    /* Max Potions and Lifepowders: 1 higher. */
+    {31, TP_SMUGGLER, 1, 0},
+    {37, TP_SMUGGLER, 1, 0},
 };
 #define STACKS (sizeof stacks / sizeof stacks[0])
 

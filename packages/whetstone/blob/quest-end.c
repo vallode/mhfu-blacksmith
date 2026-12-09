@@ -53,7 +53,6 @@ extern u8 *const rf_sound_object[];
 #define HELP_BAR 4
 #define NO_HELP 0xffff
 #define CLOSE RF_BUTTON_START /* run()'s result: the menu closes (the back button: to its list) */
-#define SOUND_MOVE 23         /* between Yes and No, as the game's */
 
 #define SECOND 30
 #define LONGEST (120 * SECOND)   /* from the quest's end to the rewards */
@@ -166,7 +165,7 @@ static s32 answer(u8 *q, u32 b) {
   const u8 was = no;
   if (b & (RF_BUTTON_RIGHT | RF_BUTTON_DOWN)) no = 1;
   else if (b & (RF_BUTTON_LEFT | RF_BUTTON_UP)) no = 0;
-  if (no != was) rf_call9(rf_sound, (u32)*rf_sound_object, 0, SOUND_MOVE, 0, 0, 0, 0, 0, 0);
+  if (no != was) rf_call9(rf_sound, (u32)*rf_sound_object, 0, SOUND_MENU_MOVE, 0, 0, 0, 0, 0, 0);
   if (b & (u32)rf_menu_confirm) {
     if (no) return (s32)back;
     if (row) row->yes(q + HUD_QUEST + QUEST_STATE); /* the quest object: its state is its first byte */

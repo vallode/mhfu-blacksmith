@@ -216,7 +216,12 @@ function quest(mode: number, light = 0, size?: number) {
   };
   g.init();
   frame();
-  return { cpu, hit, frame, prints };
+  /** With ratio.c: camera.c's factor on the aspect, as it passes it. */
+  const ratio = (factor: number) => {
+    cpu.f[12] = factor;
+    cpu.call(g.symbol("rf_ratio_set"), []);
+  };
+  return { cpu, hit, frame, prints, ratio };
 }
 
 test("a hit pops its damage at the joint it struck, big, then settling and rising", () => {
@@ -552,6 +557,101 @@ test("a critical by the left or top edge is kept on screen as it slams in", () =
   for (let k = 0; k < 10; k++) {
     const [p] = q.frame(k ? 1 : 0);
     assert.ok(p!.text.endsWith("100!!") && p!.x >= 0 && p!.y >= 0, `age ${k}`);
+  }
+});
+
+/**
+ * A quest whose every joint projects to (x, y). With a screen ratio `factor`,
+ * ratio.c is linked, as every disc with its sites has it, even at 1.
+ */
+function questAt(mode: number, x: number, y: number, factor?: number) {
+  const q = quest(mode, 0, factor === undefined ? undefined : 0);
+  if (factor !== undefined) q.ratio(factor);
+  q.cpu.native.set(EXTERNS.rf_project, () => {
+    q.cpu.load(q.cpu.reg[5]! >>> 0, [f32(x), f32(y), f32(0.5), f32(1)]);
+    return 0;
+  });
+  // Where the text lands: the frame squashes it towards the middle.
+  const [kx, ky] = !factor ? [1, 1] : factor > 1 ? [1 / factor, 1] : [1, factor];
+  const frame = (ticks?: number) =>
+    q.frame(ticks).map((p) => ({
+      ...p,
+      x: 240 + (p.x - 240) * kx,
+      y: 136 + (p.y - 136) * ky,
+      size: p.size * ky,
+    }));
+  return { ...q, frame };
+}
+
+/** No ratio.c, then ratio.c at the PSP's ratio, a narrower and a wider screen. */
+const FACTORS = [undefined, 1, 0.75, 1.5];
+
+const onScreen = (p: Print) => p.x >= 0 && p.y >= 0 && p.y + p.size <= 272;
+
+test("a hit on a part over the top or under the bottom starts on screen, with room to rise", () => {
+  for (const factor of FACTORS) {
+    for (const [y, split] of [
+      [-400, false],
+      [-20, true],
+      [20, false],
+      [600, true],
+    ] as const) {
+      const what = `y ${y}, ${factor === undefined ? "no ratio.c" : `ratio ${factor}`}`;
+      const q = questAt(split ? MODE.split : MODE.total, 240, y, factor);
+      q.hit(80, { element: 30, flags: 0x10 });
+      for (let k = 0; k < 36; k++) {
+        const prints = q.frame(k ? 1 : 0);
+        // The last ticks' text is too small to print.
+        if (k < 34)
+          assert.equal(prints.length, split ? 2 : 1, `${what}, age ${k}: every number shows`);
+        for (const p of prints) assert.ok(onScreen(p), `${what}, age ${k}: on screen at ${p.y}`);
+        // Until it starts to shrink away, it rises in full view, not pressed against the top.
+        if (k < 26) assert.ok(prints[0]!.y > 0, `${what}, age ${k}: pressed against the top`);
+      }
+    }
+  }
+});
+
+test("a critical far over the top rises in full view for its longer life", () => {
+  for (const factor of FACTORS) {
+    const what = factor === undefined ? "no ratio.c" : `ratio ${factor}`;
+    const q = questAt(MODE.total, 240, -1000, factor);
+    q.hit(100, { crit: 0x80 });
+    for (let k = 0; k < 46; k++) {
+      const prints = q.frame(k ? 1 : 0);
+      assert.ok(prints[0]!.text.endsWith("100!!"), `${what}, age ${k}`);
+      for (const p of prints) assert.ok(onScreen(p), `${what}, age ${k}: on screen at ${p.y}`);
+      if (k < 36) assert.ok(prints[0]!.y > 0, `${what}, age ${k}: pressed against the top`);
+    }
+  }
+});
+
+test("by the left edge, a split's element number is moved with its raw number", () => {
+  for (const factor of FACTORS) {
+    for (const crit of [0, 0x80]) {
+      const what = `${factor === undefined ? "no ratio.c" : `ratio ${factor}`}, crit ${crit}`;
+      // Five hits fan out across the whole spread; the gaps are the same hits' in the middle.
+      const pairs = (x: number) => {
+        const q = questAt(MODE.split, x, 136, factor);
+        for (let k = 0; k < 5; k++) q.hit(300, { element: 100, flags: 0x10, crit });
+        return Array.from({ length: 30 }, (_, k) =>
+          q.frame(k ? 1 : 0).filter((p) => !p.text.endsWith("+")),
+        );
+      };
+      const middle = pairs(240);
+      pairs(-20).forEach((prints, k) => {
+        assert.equal(prints.length, 10, `${what}, age ${k}`);
+        for (let n = 0; n < 10; n += 2) {
+          const [raw, element] = [prints[n]!, prints[n + 1]!];
+          const gap = middle[k]![n + 1]!.x - middle[k]![n]!.x;
+          assert.ok(onScreen(raw) && onScreen(element), `${what}, age ${k}: on screen`);
+          assert.ok(
+            element.x - raw.x >= gap - 1e-6,
+            `${what}, age ${k}: ${element.x - raw.x} < ${gap}`,
+          );
+        }
+      });
+    }
   }
 });
 

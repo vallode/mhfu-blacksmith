@@ -28,10 +28,7 @@ extern const char rf_version[];  /* data: Whetstone's version, "2026.12.01" */
 /* menu.c's count of settings: none, and the window leaves the Settings lines out. */
 __attribute__((weak)) u32 rf_menu_settings(void);
 
-#define CTRL_BUTTONS 4    /* SceCtrlData's buttons */
 #define VILLAGE_OPEN 0x111d /* the HUD's village START menu: 1 while open */
-#define TOP_LAYER 14
-#define TOP_TEXT_LAYER 5
 
 /* Frames of calm before it opens: only enough to skip a dialogue or menu
  * opening on the same frame. The hunter can move until it opens. */

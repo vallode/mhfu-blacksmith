@@ -26,7 +26,10 @@ extern u8 *const rf_rng[];         /* the global holding the game's random numbe
 extern const u8 rf_rng_streams[];  /* a constant: where its streams' u16 states are in it */
 extern const u8 rf_apply_size[];   /* game_task: scale = base scale × size% / 100 (m) */
 extern u8 *const rf_elite_renderer[]; /* the renderer, whose subject is the hunter */
-/* A constant: 2 where the renderer was found and elites follow the hunter, else 1. */
+extern u8 *const rf_elite_stage_manager[]; /* the global holding the stage manager */
+/* game_sub's stage-list table, at the map's pointer: {count, u16 *stages} per map. */
+extern const u8 rf_elite_stage_lists[];
+/* A constant: 2 where the renderer and stage lists were found and elites follow the hunter, else 1. */
 extern const u8 rf_elite_chase[];
 extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent */
 /*
@@ -34,9 +37,6 @@ extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent 
  * between moves, or 1 to leave its idle alone (an extern's address is never 0).
  */
 extern const u8 rf_elite_idle[];
-
-/* Weak: the Hunter's Pact's Hunted (pact.c) keeps monsters out of Base Camp. */
-extern int rf_pact_safe_area(u32 area) __attribute__((weak));
 
 /* The renderer's followed entity: the hunter, with its index and area. */
 #define MAX_HUNTERS 4
@@ -344,6 +344,8 @@ static void boost(u8 *m, struct slot *s) {
  * the hunter's area is named instead, and its engagement doesn't run out
  * while they're apart. It also leaves the moment the hunter does (its area
  * time, which makes it leave at 0, is run out) and moves quicker on the way.
+ * Base Camp is safe: it isn't followed there (nor anywhere while the camp
+ * can't be told), but it stays engaged, so it follows once they come out.
  */
 static void chase(u8 *m, struct slot *s) {
   if ((u32)rf_elite_chase < 2) return;
@@ -359,19 +361,30 @@ static void chase(u8 *m, struct slot *s) {
     rf_monster_to_floor(m, h);
     return;
   }
-  if (rf_pact_safe_area && rf_pact_safe_area(goal)) return;
-  /* Once per change of area: its area time runs out, and the game's own sets it again in the next. */
-  u32 key = (u32)*(u16 *)(m + UNIT_AREA) << 16 | goal;
+  u16 camp;
+  if (!rf_map_stages(rf_quest_map(rf_elite_stage_manager), rf_elite_stage_lists, &camp)) return;
+  const int in_camp = goal == camp;
+  /*
+   * Once per change of area (going into camp and out again is two): its area
+   * time runs out, and the game's own sets it again in the next. While the
+   * hunter is in camp its own wandering is no change, so its engagement is
+   * held for one CHASE_FRAMES however often it moves.
+   */
+  u32 key = (in_camp ? 0xffffu : *(u16 *)(m + UNIT_AREA)) << 16 | goal;
   if (key != s->chase_key) {
     s->chase_key = key;
     s->chase_frames = 0;
-    if (*(s16 *)(m + MONSTER_AREA_TIMER) > 0) *(s16 *)(m + MONSTER_AREA_TIMER) = 0;
+    if (!in_camp && *(s16 *)(m + MONSTER_AREA_TIMER) > 0) *(s16 *)(m + MONSTER_AREA_TIMER) = 0;
   }
-  /* Engaged only for so long, so a hunter it can't get to isn't chased for the rest of the quest. */
+  /*
+   * Engaged only for so long, so a hunter it can't get to (or who stays in
+   * camp) isn't chased for the rest of the quest.
+   */
   if (s->chase_frames++ < CHASE_FRAMES) {
     const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
     *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
   }
+  if (in_camp) return;
   u16 mode = *(u16 *)(m + MONSTER_ROUTE_MODE);
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
   u8 group = m[UNIT_ACTION_GROUP];
