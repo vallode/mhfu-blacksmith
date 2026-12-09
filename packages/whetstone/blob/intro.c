@@ -99,6 +99,9 @@ static void compose(void) {
   p = line(p, "Thanks for trying Whetstone, a complete overhaul to the");
   p = line(p, "Freedom Unite experience. It includes changes to almost");
   p = line(p, "every aspect of the game. Visit the website for more info.");
+  p = line(p, "");
+  p = line(p, "~C06Online~C00  Hunt with others in Pokke and the Gathering Hall.");
+  p = line(p, "Find hunters on Discord: ~C05whetstone.vallode.com/link~C00");
   if (!rf_menu_settings || rf_menu_settings()) {
     p = line(p, "");
     p = line(p, "~C06Settings~C00  Press ~B06 and choose ~C05Whetstone~C00, the last entry");

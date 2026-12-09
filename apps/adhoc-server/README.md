@@ -34,6 +34,9 @@ can stand in for them. On top:
   bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
+- **Welcome.** A Whetstone disc that logs in hears one chat line from Server,
+  at most once a day per player: where to find others on Discord
+  (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
 - **Dashboard.** `GET /` on the stats port is a live page: hunters online and
   where, traffic, CPU and memory, charted over the last 10 minutes, 24 hours or
   30 days, with every group and every player (name, MAC, place, traffic). It

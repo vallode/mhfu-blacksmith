@@ -84,6 +84,11 @@ export interface HubOptions {
   flushMs: number;
   /** Village ghost interest management; off when undefined. */
   interest?: InterestOptions;
+  /**
+   * A chat line from Server to a Whetstone disc as it logs in, at most once a
+   * day per player (MAC); none when undefined. At most 63 bytes.
+   */
+  welcome?: string;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -130,9 +135,16 @@ const RADIUS_MS = 250;
 /** The stock server's default chat interval and its slow-down line. */
 const CHAT_MIN_INTERVAL_MS = 1000;
 const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
-const CHAT_SLOW_DOWN = new Uint8Array(64).map(
-  (_, i) => "You are sending messages too often, please slow down :)".charCodeAt(i) || 0,
-);
+const CHAT_SLOW_DOWN = chatText("You are sending messages too often, please slow down :)");
+/** How long a player who was welcomed isn't welcomed again. */
+const WELCOME_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/** A chat message's 64 bytes: the text, cut at 63, then NULs. */
+function chatText(text: string): Uint8Array {
+  const out = new Uint8Array(64);
+  out.set(new TextEncoder().encode(text).subarray(0, 63));
+  return out;
+}
 
 class Conn {
   inbuf: Uint8Array = EMPTY;
@@ -196,6 +208,8 @@ export class Hub {
   private perMac = new Map<string, number>();
   private flushTimer: unknown;
   private nextIp = 1;
+  /** When each player (MAC) was last welcomed, for `welcome`. */
+  private welcomed = new Map<string, number>();
   private readonly now: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -360,6 +374,7 @@ export class Hub {
     conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
     this.users.set(mac, conn);
+    if (this.options.welcome && WHETSTONE_PRODUCT.test(product)) this.welcome(conn);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
     const waiting = this.waiting.get(mac);
     if (waiting) {
@@ -369,6 +384,19 @@ export class Hub {
         if (!socket.closed) this.po(socket);
       }
     }
+  }
+
+  private welcome(conn: Conn): void {
+    const now = this.now();
+    const last = this.welcomed.get(conn.mac!);
+    if (last !== undefined && now - last < WELCOME_EVERY_MS) return;
+    // Forget the day-old ones now and then, so the map holds a day's players at most.
+    if (this.welcomed.size >= 1024) {
+      for (const [mac, at] of this.welcomed)
+        if (now - at >= WELCOME_EVERY_MS) this.welcomed.delete(mac);
+    }
+    this.welcomed.set(conn.mac!, now);
+    this.queue(conn, chatPacket(chatText(this.options.welcome!), SERVER_NAME));
   }
 
   private join(conn: Conn, text: string): void {

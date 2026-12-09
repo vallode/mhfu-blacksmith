@@ -41,3 +41,10 @@ around the clock would go over, at €1 a TB.
 
 Settings › Networking: turn networking on, add `adhoc.vallode.com` as an ad
 hoc server with **Relay server mode** ticked and pick it, and set a nickname.
+
+## Finding other players
+
+`whetstone.vallode.com/link` redirects to the Whetstone Discord
+(`apps/whetstone/_redirects`). The welcome window, the Online row's help, the
+server's welcome chat line and the Whetstone site all point there. Discs print
+it, so it must keep working.
