@@ -1272,6 +1272,15 @@ input[type="range"] {
   }
 }
 
+.play-online {
+  display: grid;
+  gap: 0.6rem;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
 .log-wrap summary {
   margin-bottom: 0.8rem;
 }

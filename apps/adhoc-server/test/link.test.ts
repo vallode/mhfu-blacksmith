@@ -1,0 +1,612 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { siphash24 } from "../src/siphash.js";
+import {
+  Linker,
+  MemoryStore,
+  printableName,
+  LINK_MAGIC,
+  HEADER,
+  HELLO,
+  CHALLENGE,
+  PROOF,
+  KNOWN,
+  FORGET,
+  ENTER,
+  LINKED,
+  WRONG,
+  ID_LEN,
+  KEY_LEN,
+  NONCE_LEN,
+  TAG_LEN,
+  NAME_CHARS,
+  DISCORD_NAME_LEN,
+  SEQUENCE_LEN,
+  SEQUENCE_MS,
+  TRIES_MS,
+  ALL_TRIES,
+  MAX_WAITING,
+  addressKey,
+  type HunterRow,
+  type Sender,
+} from "../src/link.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const bytesOf = (text: string) => Uint8Array.from(Buffer.from(text, "hex"));
+const idOf = (byte: number) => Uint8Array.from({ length: ID_LEN }, (_, k) => (byte + k) & 0xff);
+const mac = (n: number) => Uint8Array.of(0x02, 0, 0, 0, 0, n);
+const id32 = (n: number) => n.toString(16).padStart(2, "0").repeat(16);
+
+function row(id: string, overrides: Partial<HunterRow> = {}): HunterRow {
+  return {
+    id,
+    key: Uint8Array.from({ length: KEY_LEN }, (_, k) => (k + 1) & 0xff),
+    discordId: "1",
+    saveName: "Save",
+    discordName: "Alice",
+    linkedAt: 0,
+    lastSeen: 0,
+    ...overrides,
+  };
+}
+
+function packet(type: number, size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  new DataView(out.buffer).setUint32(0, LINK_MAGIC, true);
+  out[4] = type;
+  return out;
+}
+
+function writeName(out: Uint8Array, at: number, name: string): void {
+  for (let k = 0; k < Math.min(name.length, NAME_CHARS); k++) {
+    const c = name.charCodeAt(k);
+    out[at + 2 * k] = c & 0xff;
+    out[at + 2 * k + 1] = c >>> 8;
+  }
+}
+
+function hello(id: Uint8Array, name = "Hunter"): Uint8Array {
+  const out = packet(HELLO, HEADER + ID_LEN + NAME_CHARS * 2);
+  out.set(id, HEADER);
+  writeName(out, HEADER + ID_LEN, name);
+  return out;
+}
+
+function proof(id: Uint8Array, tag: Uint8Array): Uint8Array {
+  const out = packet(PROOF, HEADER + ID_LEN + TAG_LEN);
+  out.set(id, HEADER);
+  out.set(tag, HEADER + ID_LEN);
+  return out;
+}
+
+function enter(buttons: ArrayLike<number>, was?: Uint8Array, saveName = "Save"): Uint8Array {
+  const out = packet(ENTER, HEADER + 8 + ID_LEN + NAME_CHARS * 2);
+  out.set(Array.from(buttons).slice(0, SEQUENCE_LEN), HEADER);
+  if (was) out.set(was, HEADER + 8);
+  writeName(out, HEADER + 8 + ID_LEN, saveName);
+  return out;
+}
+
+function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a);
+  out.set(b, a.length);
+  return out;
+}
+
+/** Sequences for start() first, then unrelated bytes for IDs, keys and nonces. */
+function makeRandom(sequences: number[][] = []) {
+  let call = 0;
+  return (n: number): Uint8Array => {
+    if (n === SEQUENCE_LEN && sequences.length) return Uint8Array.from(sequences.shift()!);
+    call++;
+    return Uint8Array.from({ length: n }, (_, k) => (call * 53 + k * 17) & 0xff);
+  };
+}
+
+const asciiAt = (bytes: Uint8Array, at: number, len: number) =>
+  Buffer.from(bytes.subarray(at, at + len))
+    .toString("latin1")
+    .replace(/\0+$/, "");
+
+test("start: six d-pad directions, and a sequence that lasts 10 minutes", () => {
+  let now = 1234;
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: (n) => new Uint8Array(n).fill(0xff),
+  });
+  const { buttons, expiresAt } = linker.start("42", "Alice", "tok")!;
+  assert.equal(buttons.length, SEQUENCE_LEN);
+  assert.deepEqual(buttons, [7, 7, 7, 7, 7, 7]);
+  assert.equal(expiresAt, now + SEQUENCE_MS);
+});
+
+test("start: any random byte becomes a d-pad direction, never a face button", () => {
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: makeRandom([[0, 1, 2, 3, 0x84, 0xfe]]),
+  });
+  assert.deepEqual(linker.start("42", "Alice", "tok")!.buttons, [4, 5, 6, 7, 4, 6]);
+});
+
+test("start: the same account asking again replaces its waiting sequence", () => {
+  let now = 0;
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([
+      [1, 2, 3, 4, 5, 6],
+      [6, 5, 4, 3, 2, 1],
+    ]),
+  });
+  const first = linker.start("42", "Alice", "tok")!;
+  const second = linker.start("42", "Alice", "tok")!;
+  assert.notDeepEqual(second.buttons, first.buttons);
+  const from: Sender = { mac: mac(1) };
+  // The old sequence is gone.
+  assert.equal(linker.packet(from, enter(first.buttons)).replies[0]![4], WRONG);
+  // The new one works.
+  assert.equal(linker.packet(from, enter(second.buttons)).replies[0]![4], LINKED);
+});
+
+test("start: two accounts never get the same sequence, retrying on a collision", () => {
+  let now = 0;
+  const store = new MemoryStore();
+  const seq = [5, 5, 5, 5, 5, 5];
+  const other = [6, 6, 6, 6, 6, 6];
+  const linker = new Linker({
+    store,
+    now: () => now,
+    // The second account's first draw collides with the first account's.
+    random: makeRandom([seq, seq, other]),
+  });
+  const first = linker.start("A", "Alice", "tok")!;
+  const second = linker.start("B", "Bob", "tok")!;
+  assert.deepEqual(first.buttons, seq);
+  assert.deepEqual(second.buttons, other);
+  assert.notDeepEqual(first.buttons, second.buttons);
+  const answer = linker.packet({ mac: mac(1) }, enter(second.buttons));
+  assert.equal(answer.replies[0]![4], LINKED);
+  assert.equal(store.get(answer.hunter!)!.discordId, "B");
+});
+
+test("ENTER: a waiting sequence sends one LINKED, stores the row and tells Discord", () => {
+  let now = 1000;
+  const store = new MemoryStore();
+  const events: Array<{ waiting: unknown; row: HunterRow }> = [];
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([[3, 4, 5, 6, 7, 0]]),
+    linked: (waiting, made) => {
+      events.push({ waiting, row: made });
+    },
+  });
+  const { buttons, expiresAt } = linker.start("42", "Alice", "tok")!;
+  const answer = linker.packet({ mac: mac(1) }, enter(buttons, undefined, "Al"));
+  assert.equal(answer.replies.length, 1);
+  const out = answer.replies[0]!;
+  const view = new DataView(out.buffer, out.byteOffset, out.length);
+  assert.equal(view.getUint32(0, true), LINK_MAGIC);
+  assert.equal(out[4], LINKED);
+  assert.equal(out.length, HEADER + ID_LEN + KEY_LEN + DISCORD_NAME_LEN);
+
+  const [made] = store.byDiscord("42");
+  assert.ok(made);
+  assert.equal(answer.hunter, made.id);
+  assert.deepEqual(out.subarray(8, 24), bytesOf(made.id));
+  assert.deepEqual(out.subarray(24, 40), made.key);
+  assert.equal(asciiAt(out, 40, DISCORD_NAME_LEN), "Alice");
+  assert.equal(made.saveName, "Al");
+  assert.equal(made.discordName, "Alice");
+  assert.equal(made.discordId, "42");
+  assert.equal(made.linkedAt, now);
+  assert.equal(made.lastSeen, Math.floor(now / DAY_MS));
+
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0]!.waiting, {
+    discordId: "42",
+    discordName: "Alice",
+    token: "tok",
+    expiresAt,
+  });
+  assert.equal(events[0]!.row, made);
+});
+
+test("ENTER: a sequence can only be used once", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([[1, 0, 1, 0, 1, 0]]),
+  });
+  const { buttons } = linker.start("42", "Alice", "tok")!;
+  const from: Sender = { mac: mac(1) };
+  assert.equal(linker.packet(from, enter(buttons)).replies[0]![4], LINKED);
+  assert.equal(linker.packet(from, enter(buttons)).replies[0]![4], WRONG);
+  assert.equal(store.byDiscord("42").length, 1);
+});
+
+test("ENTER: an expired sequence gets WRONG", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([[0, 0, 0, 0, 0, 0]]),
+  });
+  const { buttons, expiresAt } = linker.start("42", "Alice", "tok")!;
+  now = expiresAt;
+  const answer = linker.packet({ mac: mac(1) }, enter(buttons));
+  assert.equal(answer.replies[0]![4], WRONG);
+  assert.equal(store.byDiscord("42").length, 0);
+});
+
+test("WRONG: tries left counts down per player", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const linker = new Linker({ store, now: () => now, random: makeRandom() });
+  const from: Sender = { mac: mac(1), addr: "10.0.0.1" };
+  const wrong = [7, 7, 7, 7, 7, 7];
+  const left = [];
+  for (let k = 0; k < 5; k++) {
+    const answer = linker.packet(from, enter(wrong));
+    assert.equal(answer.replies[0]![4], WRONG);
+    left.push(answer.replies[0]![HEADER]);
+  }
+  assert.deepEqual(left, [4, 3, 2, 1, 0]);
+  // Already locked: still WRONG, still 0.
+  assert.equal(linker.packet(from, enter(wrong)).replies[0]![HEADER], 0);
+});
+
+test("WRONG: two MACs on one address share the address count", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const linker = new Linker({ store, now: () => now, random: makeRandom() });
+  const wrong = [7, 7, 7, 7, 7, 7];
+  const left = (from: Sender) => linker.packet(from, enter(wrong)).replies[0]![HEADER];
+  const a: Sender = { mac: mac(1), addr: "10.0.0.1" };
+  const b: Sender = { mac: mac(2), addr: "10.0.0.1" };
+  const c: Sender = { mac: mac(3), addr: "10.0.0.2" };
+  assert.equal(left(a), 4); // a: 1, address: 1
+  assert.equal(left(b), 3); // b: 1, address: 2
+  assert.equal(left(a), 2); // a: 2, address: 3
+  assert.equal(left(c), 4); // another address starts over
+});
+
+test("WRONG: five bad entries lock out even a correct sequence, until the count resets", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const first = [5, 5, 5, 5, 5, 5];
+  const second = [6, 6, 6, 6, 6, 6];
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([first, second]),
+  });
+  const from: Sender = { mac: mac(1), addr: "10.0.0.1" };
+  linker.start("A", "Alice", "tok")!;
+  const wrong = [7, 7, 7, 7, 7, 7];
+  for (let k = 0; k < 5; k++) linker.packet(from, enter(wrong));
+  const blocked = linker.packet(from, enter(first));
+  assert.equal(blocked.replies[0]![4], WRONG);
+  assert.equal(blocked.replies[0]![HEADER], 0);
+  assert.equal(store.rows.size, 0);
+
+  // Ten minutes later the counts are gone, and a fresh sequence works.
+  now = TRIES_MS;
+  linker.start("A", "Alice", "tok")!;
+  assert.equal(linker.packet(from, enter(wrong)).replies[0]![HEADER], 4);
+  assert.equal(linker.packet(from, enter(second)).replies[0]![4], LINKED);
+});
+
+test("ENTER: a button value of 8 or more never matches", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([[0, 1, 2, 3, 4, 5]]),
+  });
+  const { buttons } = linker.start("42", "Alice", "tok")!;
+  const changed = [...buttons];
+  changed[SEQUENCE_LEN - 1] = 8;
+  const answer = linker.packet({ mac: mac(1) }, enter(changed));
+  assert.equal(answer.replies[0]![4], WRONG);
+  assert.equal(store.rows.size, 0);
+});
+
+test("ENTER: a linked hunter's old row is deleted, but a zero ID deletes nothing", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const keep = row(id32(0x0a), { discordId: "other", saveName: "Keep" });
+  const old = row(id32(0x0b), { discordId: "other", saveName: "Old" });
+  store.put(keep);
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([
+      [1, 1, 1, 1, 1, 1],
+      [2, 2, 2, 2, 2, 2],
+    ]),
+  });
+  const from: Sender = { mac: mac(1) };
+
+  const first = linker.start("42", "Alice", "tok")!;
+  linker.packet(from, enter(first.buttons, undefined, "New"));
+  assert.ok(store.get(keep.id), "a zero hunter ID deletes nothing");
+
+  store.put(old);
+  const second = linker.start("42", "Alice", "tok")!;
+  linker.packet(from, enter(second.buttons, bytesOf(old.id), "Another"));
+  assert.equal(store.get(old.id), undefined);
+  assert.ok(store.get(keep.id));
+});
+
+test("ENTER: the same save name from one account replaces its row, another name keeps both", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: makeRandom([
+      [1, 1, 1, 1, 1, 1],
+      [2, 2, 2, 2, 2, 2],
+      [3, 3, 3, 3, 3, 3],
+    ]),
+  });
+  const from: Sender = { mac: mac(1) };
+
+  const a = linker.start("42", "Alice", "tok")!;
+  linker.packet(from, enter(a.buttons, undefined, "Alpha"));
+  const [first] = store.byDiscord("42");
+  assert.ok(first);
+
+  const b = linker.start("42", "Alice", "tok")!;
+  linker.packet(from, enter(b.buttons, undefined, "Alpha"));
+  let rows = store.byDiscord("42");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.saveName, "Alpha");
+  assert.notEqual(rows[0]!.id, first.id);
+  assert.equal(store.get(first.id), undefined);
+
+  const c = linker.start("42", "Alice", "tok")!;
+  linker.packet(from, enter(c.buttons, undefined, "Beta"));
+  rows = store.byDiscord("42");
+  assert.deepEqual(
+    rows.map((r) => r.saveName),
+    ["Alpha", "Beta"],
+  );
+});
+
+test("HELLO: zero is silence, unknown is FORGET, known is CHALLENGE", () => {
+  const store = new MemoryStore();
+  const known = row(id32(0x11));
+  store.put(known);
+  const nonce = Uint8Array.from({ length: NONCE_LEN }, (_, k) => 0xa0 + k);
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: (n) => (n === NONCE_LEN ? nonce : new Uint8Array(n)),
+  });
+  const from: Sender = { mac: mac(1) };
+
+  assert.deepEqual(linker.packet(from, hello(new Uint8Array(ID_LEN))), { replies: [] });
+
+  const unknown = idOf(0x40);
+  const forget = linker.packet(from, hello(unknown));
+  assert.equal(forget.replies.length, 1);
+  assert.equal(forget.replies[0]![4], FORGET);
+  assert.deepEqual(forget.replies[0]!.subarray(HEADER, HEADER + ID_LEN), unknown);
+
+  const challenge = linker.packet(from, hello(bytesOf(known.id)));
+  assert.equal(challenge.replies.length, 1);
+  const out = challenge.replies[0]!;
+  assert.equal(out[4], CHALLENGE);
+  assert.equal(out.length, HEADER + NONCE_LEN);
+  assert.deepEqual(out.subarray(HEADER, HEADER + NONCE_LEN), nonce);
+});
+
+test("PROOF: the right tag gets KNOWN, the name, the hunter and a new lastSeen", () => {
+  const store = new MemoryStore();
+  const id = id32(0x22);
+  const key = Uint8Array.from({ length: KEY_LEN }, (_, k) => k + 1);
+  store.put(row(id, { key, discordName: "Alice" }));
+  let now = 3 * DAY_MS + 5;
+  const nonce = Uint8Array.from({ length: NONCE_LEN }, (_, k) => 0x20 + k);
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: (n) => (n === NONCE_LEN ? nonce : new Uint8Array(n)),
+  });
+  const from: Sender = { mac: mac(1) };
+  const idBytes = bytesOf(id);
+  assert.equal(linker.packet(from, hello(idBytes)).replies[0]![4], CHALLENGE);
+
+  const tag = siphash24(key, concat(nonce, from.mac));
+  const answer = linker.packet(from, proof(idBytes, tag));
+  assert.equal(answer.replies.length, 1);
+  const known = answer.replies[0]!;
+  assert.equal(known[4], KNOWN);
+  assert.equal(asciiAt(known, HEADER, DISCORD_NAME_LEN), "Alice");
+  assert.equal(answer.hunter, id);
+  assert.equal(store.get(id)!.lastSeen, 3);
+
+  // A challenge is good for one proof only.
+  assert.deepEqual(linker.packet(from, proof(idBytes, tag)), { replies: [] });
+});
+
+test("PROOF: a wrong tag, the wrong hunter, no challenge, an old challenge or another MAC is silence", () => {
+  const store = new MemoryStore();
+  const id = id32(0x33);
+  const other = id32(0x44);
+  const key = Uint8Array.from({ length: KEY_LEN }, (_, k) => k + 1);
+  const key2 = Uint8Array.from({ length: KEY_LEN }, (_, k) => k + 100);
+  store.put(row(id, { key }));
+  store.put(row(other, { key: key2 }));
+  let now = 0;
+  const nonce = Uint8Array.from({ length: NONCE_LEN }, (_, k) => 0x30 + k);
+  const linker = new Linker({
+    store,
+    now: () => now,
+    random: (n) => (n === NONCE_LEN ? nonce : new Uint8Array(n)),
+  });
+  const from: Sender = { mac: mac(1) };
+  const idBytes = bytesOf(id);
+
+  // No challenge first.
+  assert.deepEqual(linker.packet(from, proof(idBytes, new Uint8Array(TAG_LEN))), { replies: [] });
+
+  // Wrong tag.
+  linker.packet(from, hello(idBytes));
+  const bad = siphash24(new Uint8Array(KEY_LEN).fill(9), concat(nonce, from.mac));
+  assert.deepEqual(linker.packet(from, proof(idBytes, bad)), { replies: [] });
+
+  // The wrong hunter ID.
+  linker.packet(from, hello(idBytes));
+  const forOther = siphash24(key2, concat(nonce, from.mac));
+  assert.deepEqual(linker.packet(from, proof(bytesOf(other), forOther)), { replies: [] });
+
+  // A challenge older than 30 seconds.
+  now = 0;
+  linker.packet(from, hello(idBytes));
+  now = 30_001;
+  const good = siphash24(key, concat(nonce, from.mac));
+  assert.deepEqual(linker.packet(from, proof(idBytes, good)), { replies: [] });
+
+  // A proof from another MAC than the HELLO.
+  now = 0;
+  linker.packet(from, hello(idBytes));
+  const elsewhere: Sender = { mac: mac(2) };
+  const tag = siphash24(key, concat(nonce, elsewhere.mac));
+  assert.deepEqual(linker.packet(elsewhere, proof(idBytes, tag)), { replies: [] });
+
+  // A row deleted between the challenge and the proof.
+  const gone = id32(0x66);
+  store.put(row(gone, { key }));
+  linker.packet(from, hello(bytesOf(gone)));
+  store.delete(gone);
+  const goneTag = siphash24(key, concat(nonce, from.mac));
+  assert.deepEqual(linker.packet(from, proof(bytesOf(gone), goneTag)), { replies: [] });
+});
+
+test("packets that are too short, have the wrong magic or an unknown type are ignored", () => {
+  const store = new MemoryStore();
+  const id = id32(0x55);
+  store.put(row(id));
+  const linker = new Linker({ store, now: () => 0, random: (n) => new Uint8Array(n) });
+  const from: Sender = { mac: mac(1) };
+  const idBytes = bytesOf(id);
+
+  assert.deepEqual(linker.packet(from, new Uint8Array(4)), { replies: [] });
+  assert.deepEqual(linker.packet(from, packet(HELLO, HEADER)), { replies: [] });
+  assert.deepEqual(linker.packet(from, packet(PROOF, HEADER)), { replies: [] });
+  assert.deepEqual(linker.packet(from, packet(ENTER, HEADER)), { replies: [] });
+
+  const wrongMagic = hello(idBytes);
+  wrongMagic[0] ^= 0xff;
+  assert.deepEqual(linker.packet(from, wrongMagic), { replies: [] });
+
+  assert.deepEqual(linker.packet(from, packet(99, HEADER)), { replies: [] });
+});
+
+test("unlink: only the account's own hunter goes, and hunters lists the account's rows", () => {
+  const store = new MemoryStore();
+  const a1 = row(id32(0x61), { discordId: "A", linkedAt: 1 });
+  const a2 = row(id32(0x62), { discordId: "A", linkedAt: 2 });
+  const b1 = row(id32(0x63), { discordId: "B", linkedAt: 3 });
+  store.put(a1);
+  store.put(a2);
+  store.put(b1);
+  const linker = new Linker({ store, now: () => 0, random: (n) => new Uint8Array(n) });
+
+  assert.equal(linker.unlink("A", b1.id), false);
+  assert.equal(linker.unlink("A", "missing"), false);
+  assert.equal(linker.unlink("A", a1.id), true);
+  assert.equal(linker.unlink("A", a1.id), false);
+
+  assert.deepEqual(
+    linker.hunters("A").map((r) => r.id),
+    [a2.id],
+  );
+  assert.deepEqual(
+    linker.hunters("B").map((r) => r.id),
+    [b1.id],
+  );
+});
+
+test("printableName: ASCII only, no ~, one space, 31 characters, else a fallback", () => {
+  assert.equal(printableName("Alpha"), "Alpha");
+  assert.equal(printableName("Café ☕"), "Cafe");
+  assert.equal(printableName("A~B"), "AB");
+  assert.equal(printableName("  A   B  "), "A B");
+  assert.equal(printableName("x".repeat(40)), "x".repeat(31));
+  assert.equal(printableName("日本語"), "your account");
+  assert.equal(printableName("~~~"), "your account");
+  assert.equal(printableName(""), "your account");
+});
+
+test("addressKey: IPv4 as it is, IPv4-mapped unwrapped, IPv6 by its /64", () => {
+  assert.equal(addressKey("203.0.113.7"), "203.0.113.7");
+  assert.equal(addressKey("::ffff:203.0.113.7"), "203.0.113.7");
+  assert.equal(addressKey("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::/64");
+  assert.equal(addressKey("2001:0db8:0001:0002:ffff::1"), "2001:db8:1:2::/64");
+  assert.equal(addressKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(addressKey("2001:db8:1:2::"), "2001:db8:1:2::/64");
+  assert.equal(addressKey("::1"), "0:0:0:0::/64");
+  assert.equal(addressKey("fe80::1%eth0"), "fe80:0:0:0::/64");
+});
+
+test("WRONG: addresses in one IPv6 /64 share the address count", () => {
+  const store = new MemoryStore();
+  const linker = new Linker({ store, now: () => 0, random: makeRandom() });
+  const wrong = [7, 7, 7, 7, 7, 7];
+  const left = (from: Sender) => linker.packet(from, enter(wrong)).replies[0]![HEADER];
+  const a: Sender = { mac: mac(1), addr: "2001:db8:1:2::a" };
+  const b: Sender = { mac: mac(2), addr: "2001:db8:1:2:ffff::1" };
+  const c: Sender = { mac: mac(3), addr: "2001:db8:1:3::a" };
+  assert.equal(left(a), 4); // a: 1, its /64: 1
+  assert.equal(left(b), 3); // b: 1, the same /64: 2
+  assert.equal(left(c), 4); // the next /64 starts over
+});
+
+test("WRONG: fifty wrong entries from anyone lock everyone out, even a correct sequence, until the window ends", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const first = [5, 5, 5, 5, 5, 5];
+  const second = [6, 6, 6, 6, 6, 6];
+  const linker = new Linker({ store, now: () => now, random: makeRandom([first, second]) });
+  linker.start("A", "Alice", "tok")!;
+  const wrong = [7, 7, 7, 7, 7, 7];
+  for (let k = 0; k < ALL_TRIES; k++)
+    linker.packet({ mac: mac(k), addr: `10.0.${k}.1` }, enter(wrong));
+  const fresh: Sender = { mac: mac(200), addr: "10.9.9.9" };
+  const blocked = linker.packet(fresh, enter(first));
+  assert.equal(blocked.replies[0]![4], WRONG);
+  assert.equal(blocked.replies[0]![HEADER], 0);
+  assert.equal(store.rows.size, 0);
+
+  now = TRIES_MS;
+  linker.start("A", "Alice", "tok")!;
+  assert.equal(linker.packet(fresh, enter(second)).replies[0]![4], LINKED);
+});
+
+test("start: refuses past MAX_WAITING, but an account asking again still gets one", () => {
+  const store = new MemoryStore();
+  let now = 0;
+  const linker = new Linker({ store, now: () => now });
+  for (let k = 0; k < MAX_WAITING; k++) assert.ok(linker.start(String(k), "H", "tok"));
+  assert.equal(linker.start("new", "New", "tok"), undefined);
+  // Its own replaces its old one, so the count doesn't grow.
+  assert.ok(linker.start("0", "H", "tok"));
+  assert.equal(linker.start("new", "New", "tok"), undefined);
+  // Once they expire there's room again.
+  now = SEQUENCE_MS;
+  assert.ok(linker.start("new", "New", "tok"));
+});

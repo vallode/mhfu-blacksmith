@@ -358,6 +358,119 @@ static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SH
 static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
 static int bowgun(u8 *hunter) { return hunter && hunter[WEAPON_KIND] == BOWGUN; }
 
+/* Cursed (its skills are `curses` in pact.c): the window's draw, and what the seal wrote. */
+static u8 curse = NO_CURSE; /* the window's curse (one at most: they share a group), an index into curses */
+static u8 cursed;           /* sealed: the skill written into the hunter's list, until the quest is over */
+static u8 *cursed_list;     /* the list it was written into */
+static int comrade_along(void);
+
+static int is_curse(u32 p) { return p == CURSE || p == CURSE2; }
+
+/* The hunter's active skills, where the list is known and the hunter can be read. */
+static u8 *skill_list(u8 *hunter) {
+  return rf_pact_skill_list[0] && valid(hunter) ? hunter + rf_pact_skill_list[0] : 0;
+}
+static int skill_slot(const u8 *list, u32 skill) {
+  for (u32 k = 0; k < SKILL_SLOTS; k++) {
+    if (list[k] == skill) return (int)k;
+  }
+  return -1;
+}
+
+/*
+ * Curse c means something for this hunter and quest, and nothing else drawn
+ * makes it moot: Glass and Bleeding leave no red health to recover, and Solo
+ * no Comrade to turn from.
+ */
+static int curse_fits(u32 c, u8 *hunter, u32 k) {
+  const u8 *list = skill_list(hunter);
+  if (!list || skill_slot(list, 0) < 0 || skill_slot(list, curses[c].skill) >= 0) return 0;
+  for (u32 b = 0; b < CURSE_BLOCKS && curses[c].blocks[b]; b++) {
+    if (skill_slot(list, curses[c].blocks[b]) >= 0) return 0;
+  }
+  const u32 needs = curses[c].needs;
+  if ((needs & CURSE_LARGE) && !(kinds & NEEDS_LARGE)) return 0;
+  if ((needs & CURSE_BLADE) && hunter[WEAPON_KIND] != MELEE) return 0;
+  if ((needs & CURSE_BOWGUN) && !bowgun(hunter)) return 0;
+  if ((needs & CURSE_COMRADE) && !comrade_along()) return 0;
+  for (u32 j = 0; j < OFFERS; j++) {
+    if (j == k || !((drawn_mask >> j) & 1)) continue;
+    const u32 p = offer[j].penalty;
+    if (curses[c].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING)) return 0;
+    if ((needs & CURSE_COMRADE) && p == SOLO) return 0;
+  }
+  return 1;
+}
+
+/* NEEDS_CURSE1 and 2: a curse of each weight fits offer k. */
+static u32 curse_kinds(u8 *hunter, u32 k) {
+  u32 fit = 0;
+  for (u32 c = 0; c < CURSES; c++) {
+    if (curse_fits(c, hunter, k)) fit |= NEEDS_CURSE1 << (curses[c].weight - 1);
+  }
+  return fit;
+}
+
+/*
+ * Penalty p can still be drawn for offer k beside the cards drawn: a curse
+ * has a skill of its weight that fits, and Solo isn't beside a Taunt.
+ */
+static int curse_allows(u32 p, u8 *hunter, u32 k) {
+  if (is_curse(p)) return (curse_kinds(hunter, k) & penalty[p].needs) != 0;
+  if (p != SOLO) return 1;
+  for (u32 j = 0; j < OFFERS; j++) {
+    if (j != k && ((drawn_mask >> j) & 1) && is_curse(offer[j].penalty) && curse != NO_CURSE &&
+        curses[curse].skill == TAUNT)
+      return 0;
+  }
+  return 1;
+}
+
+/* Offer k is curse p: one of its weight's skills that fit, at random. */
+static void draw_curse(u32 p, u8 *hunter, u32 k) {
+  u8 fits[CURSES];
+  u32 n = 0;
+  for (u32 c = 0; c < CURSES; c++) {
+    if (curses[c].weight == penalty[p].weight && curse_fits(c, hunter, k)) fits[n++] = (u8)c;
+  }
+  curse = n ? fits[random(n)] : NO_CURSE;
+}
+
+/*
+ * The sealed curse, every quest frame: in the hunter's list while the quest
+ * is under way (written again if the game rebuilt the list), and out of it
+ * once the quest is over.
+ */
+static void curse_frame(u8 *q, u8 *hunter) {
+  u8 *list = skill_list(hunter);
+  if (!list) return;
+  const int at = skill_slot(list, cursed);
+  if (q[Q_STATE]) {
+    if (at >= 0) list[at] = 0;
+    cursed = 0;
+    return;
+  }
+  const int free = skill_slot(list, 0);
+  if (at < 0 && free >= 0) list[free] = cursed;
+  cursed_list = list;
+}
+
+/*
+ * The quest left before it was over (abandoned): the curse comes out of the
+ * list it was written into, where it's still there. The armor gives nothing
+ * of its tree (curse_fits), so the ID there is the curse's. The hunter is
+ * the EBOOT's own object (EU 0x090B3440, below game_task), the same in the
+ * village, so the list is still the hunter's once game_task is gone.
+ */
+static void uncurse(void) {
+  if (cursed && cursed_list) {
+    const int at = skill_slot(cursed_list, cursed);
+    if (at >= 0) cursed_list[at] = 0;
+  }
+  cursed = 0;
+  cursed_list = 0;
+}
+
 /* The flags of the rapid fire table's entry for the hunter's weapon, where it has one that does something. */
 static u32 *rapid_flags(u8 *hunter) {
   u32 *e = (u32 *)rf_pact_rapid_fire[0];

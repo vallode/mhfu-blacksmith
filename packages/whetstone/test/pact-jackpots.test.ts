@@ -23,8 +23,6 @@ import {
   jackpot,
   JACKPOT_REWARDS,
   COIN_ITEM,
-  left,
-  gather,
   perked,
   PERK,
 } from "./pact-harness.js";

@@ -259,6 +259,38 @@ export function findRapidFire(
 }
 
 /**
+ * The EBOOT's `has_skill(hunter, skill)` (EU 0x088D6A1C), whole, immediates
+ * masked: 1 if `skill` is one of the six activation IDs of the hunter's
+ * active armor skills, a byte each from `lbu v0, list(v0)`. Every effect of
+ * a skill asks it, so a curse is its ID written into a free one of them.
+ */
+export const HAS_SKILL_SIGNATURE = [
+  0x30a300ff, 0x00002821, 0x00851021, 0x90420676, 0x54430003, 0x24a50001, 0x10000005, 0x24020001,
+  0x28a20006, 0x5440fff9, 0x00851021, 0x00001021, 0x03e00008,
+];
+/** The words the signature masks that the curses rely on: the list's six slots and its search. */
+const HAS_SKILL_FIELDS: readonly [number, number][] = [
+  [0x00, 0x30a300ff], // andi v1, a1, 0xff
+  [0x20, 0x28a20006], // slti v0, a1, 6
+];
+/** `lbu v0, list(v0)`, the list's offset in the hunter in its immediate. */
+const HAS_SKILL_LIST_AT = 0x0c;
+
+/** Where `has_skill` reads the hunter's active skills, as `blob/pact.c` reads it (`rf_pact_skill_list`), or null. */
+export function findSkillList(vanillaEboot: Buffer, segment: Segment): number | null {
+  const [found] = findUnique(
+    vanillaEboot,
+    segment,
+    [HAS_SKILL_SIGNATURE.map(maskImmediates)],
+    maskImmediates,
+  );
+  if (found == null) return null;
+  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  if (!HAS_SKILL_FIELDS.every(([k, w]) => at(found + k) === w)) return null;
+  return at(found + HAS_SKILL_LIST_AT) & 0xffff;
+}
+
+/**
  * `rf_pact_level_fn` and `rf_pact_free_slot_fn`: a game function's address, 0
  * for none (no blade pacts; the blob's own search for a free slot).
  */
@@ -665,6 +697,12 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       data.rf_pact_rapid_fire = encodeOptionalFn(
         typeof sites === "string" ? null : findRapidFire(game.eboot!, sites.segment, game.resolver),
       );
+      // The hunter's active skills, for the curses; without them no curse is offered.
+      const skills = typeof sites === "string" ? null : findSkillList(game.eboot!, sites.segment);
+      data.rf_pact_skill_list = encodeOptionalFn(skills);
+      if (skills === null) {
+        reports.push(notApplied("Hunter's Pact curses", "this EBOOT's skill check doesn't match"));
+      }
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
       // The unit manager, whose slot 1 is the Comrade's (Solo), and the quest

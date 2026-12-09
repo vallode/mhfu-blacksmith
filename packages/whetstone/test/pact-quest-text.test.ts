@@ -5,8 +5,6 @@ import {
   HEADER,
   LARGE,
   quest,
-  Quest,
-  offers,
   seal,
   take,
   next,
@@ -15,7 +13,7 @@ import {
   reward,
   amount,
   goals,
-  left,
+  questText,
 } from "./pact-harness.js";
 
 test("a delivery asks for more: the quest's goal, which the game checks, and the file's target", () => {
@@ -148,46 +146,6 @@ test("a delivery the quest's goals don't hold changes neither the file nor its t
   assert.equal(q.cpu.u16(HEADER + 0x72), 10);
   assert.deepEqual(goals(q)[1]![0], [0x12, 301, 10]);
 });
-
-/**
- * Quest text: an English block (Japanese, English and Korean point at it,
- * as on the EU disc) and a German one for the rest, with only their fail
- * conditions and details set. Returns each language's details, as the
- * game reads them: the file's start plus the block's offset.
- */
-function questText(q: Quest) {
-  const strings = { en: 0x800, de: 0x830 };
-  const blocks = { en: 0x860, de: 0x880 };
-  const table = 0x8a0;
-  q.cpu.write(HEADER + strings.en, Buffer.from("Reward Zero\nTime Over\0It seems that\0"));
-  q.cpu.write(HEADER + strings.de, Buffer.from("Belohnung null\0Es scheint\0"));
-  q.cpu.fill(HEADER + blocks.en, 0x40, 0);
-  q.cpu.setU32(HEADER + blocks.en + 8, strings.en);
-  q.cpu.setU32(HEADER + blocks.en + 12, strings.en + 22);
-  q.cpu.setU32(HEADER + blocks.de + 8, strings.de);
-  q.cpu.setU32(HEADER + blocks.de + 12, strings.de + 15);
-  const slots = [blocks.en, blocks.en, blocks.de, blocks.de, blocks.de, blocks.de, blocks.en];
-  slots.forEach((b, k) => q.cpu.setU32(table + HEADER + k * 4, b));
-  q.cpu.setU32(HEADER + 0x60, table);
-  const read = (address: number) => {
-    const bytes = q.cpu.bytes(address, 400);
-    return bytes.subarray(0, bytes.indexOf(0)).toString("utf8");
-  };
-  return {
-    details: () =>
-      slots.map((_, k) => {
-        const block = q.cpu.u32(HEADER + table + k * 4);
-        return read((HEADER + q.cpu.u32(HEADER + block + 12)) >>> 0);
-      }),
-    /** Everything but the details' offsets. */
-    rest: () => [
-      q.cpu.bytes(HEADER + strings.en, 0x60),
-      q.cpu.bytes(HEADER + table, 28),
-      [0, 4, 8, 16, 20].map((at) => q.cpu.u32(HEADER + blocks.en + at)),
-      [0, 4, 8, 16, 20].map((at) => q.cpu.u32(HEADER + blocks.de + at)),
-    ],
-  };
-}
 
 test("the quest's details list the sealed pact in every language, in place of its description", () => {
   const { q } = questOffering(reward(/^Zenny/));

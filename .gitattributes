@@ -1,0 +1,9 @@
+# Blob objects: compiled C, base64 on one line, written by blob/build.mjs
+# (CI's blob job checks they match their C). linguist-generated folds them in
+# GitHub's PR diffs and leaves them out of language stats; -diff makes git
+# diff and log -p print "Binary files differ" in place of the base64. Merges
+# still treat them as text. To see the bytes anyway: git diff --text, and
+# git log --text -G to search them. A patch meant for git apply or git am
+# needs git diff --binary (or format-patch --binary) to carry them.
+packages/*/src/blob/*-object.ts linguist-generated=true -diff
+packages/*/test/*-object.ts linguist-generated=true -diff

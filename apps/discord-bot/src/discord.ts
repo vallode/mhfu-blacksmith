@@ -26,6 +26,8 @@ export const ResponseType = {
   Pong: 1,
   ChannelMessage: 4,
   DeferredChannelMessage: 5,
+  /** Acknowledges a button press or menu pick, to edit its message later. */
+  DeferredUpdateMessage: 6,
   /** Edits the message whose button was pressed. */
   UpdateMessage: 7,
   AutocompleteResult: 8,
@@ -107,7 +109,7 @@ export interface Interaction {
   /** A button press: the message the button is on. */
   message?: DiscordMessage;
   /** In a server: who it is, and the IDs of their roles there. */
-  member?: { user: DiscordUser; roles?: string[] };
+  member?: { user: DiscordUser; roles?: string[]; nick?: string | null };
   /** In a DM. */
   user?: DiscordUser;
 }
@@ -115,6 +117,8 @@ export interface Interaction {
 export interface DiscordUser {
   id: string;
   username: string;
+  /** The name they show, if they set one. */
+  global_name?: string | null;
 }
 
 export interface DiscordMessage {
@@ -204,6 +208,7 @@ export type InteractionResponse =
   | { type: typeof ResponseType.Pong }
   | { type: typeof ResponseType.ChannelMessage; data: MessageData }
   | { type: typeof ResponseType.DeferredChannelMessage; data?: { flags?: number } }
+  | { type: typeof ResponseType.DeferredUpdateMessage }
   | { type: typeof ResponseType.UpdateMessage; data: MessageData }
   | {
       type: typeof ResponseType.AutocompleteResult;

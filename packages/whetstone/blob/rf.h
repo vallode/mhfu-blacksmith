@@ -178,11 +178,14 @@ struct rf_save_data {
   u8 farm_fert[3];
   u8 farm_levels[3];
   u8 farm_held;
-  /* Thick Skull and Iron Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
+  /* Iron Skull and Wyvern Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
    * past `perks`' bits */
   u8 stun_perks;
   /* Pokke Village at night (village-night.c): 1 while the village is at night, 0 for day */
   u8 village_night;
+  /* Linked to Discord (link.c): the hunter's ID and key the ad hoc server gave, zero when not */
+  u8 discord_id[16];
+  u8 discord_key[16];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -587,6 +590,20 @@ struct rf_entry {
   void (*run)(void);
 };
 void rf_add_entry(u32 menu, const struct rf_entry *entry);
+
+/*
+ * A window over the Whetstone window (menu.c), which a setting's `set` opens
+ * with rf_menu_panel. While it's open, every button pressed goes to its
+ * `buttons` instead of the settings, until that returns 1; it draws after the
+ * settings, in the top layer, with the printer. Leaving the menu closes it
+ * too. menu.c is only linked in with the menu hook: call it through a weak
+ * declaration and check it.
+ */
+struct rf_panel {
+  void (*draw)(u8 *hud, u8 *printer);
+  u32 (*buttons)(u32 pressed);
+};
+void rf_menu_panel(const struct rf_panel *panel);
 
 struct rf_hit {
   u8 *monster;

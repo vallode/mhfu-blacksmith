@@ -19,18 +19,24 @@
     "NL_MODEL": "deepseek-v4.1-flash",
     // The ad hoc server's counts, for /online and the status message.
     "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status",
+    // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret.
+    "ADHOC_API_URL": "http://adhoc.vallode.com:27314",
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY and the
   // model's key, OPENCODE_API_KEY (or ANTHROPIC_API_KEY for Claude). Without
   // it /sets only matches names as written. DISCORD_BOT_TOKEN is for
   // /playtest, /color, and /bug (with BUG_REPORT_CHANNEL_ID); GITHUB_TOKEN
-  // lets /bug open GitHub issues too.
+  // lets /bug open GitHub issues too. ADHOC_API_SECRET (the ad hoc server's
+  // LINK_SECRET) turns on /link and /unlink.
   //
   // /sets per Discord user, per Cloudflare location (approximate): a guard
   // on the model's bill. The namespace_id must be unique on the account
   // (randomfu's limiter is 417001).
   "ratelimits": [
     { "name": "SET_LIMITER", "namespace_id": "417002", "simple": { "limit": 4, "period": 60 } },
+    // /link, /unlink and the Link my hunter button, per Discord user (417006:
+    // 417001 to 417005 are the other limiters).
+    { "name": "LINK_LIMITER", "namespace_id": "417006", "simple": { "limit": 5, "period": 60 } },
   ],
   // /color changes per Discord user (src/color-limit.ts): the limiter above
   // counts over a minute at most, and these are over an hour.

@@ -360,6 +360,8 @@ static void seal(u8 *q) {
     }
     /* Nor Break's, where the goal it would take is no longer free. */
     if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
+    /* Nor a curse that names no skill. */
+    if (is_curse(offer[k].penalty) && curse == NO_CURSE) continue;
     sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
@@ -404,6 +406,8 @@ static void seal(u8 *q) {
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
     case SOLO: bench(); break;
+    case CURSE:
+    case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -420,7 +424,7 @@ static void seal(u8 *q) {
     case BROKEN:
     case BRITTLE:
       if (hunter) blade_penalty(hunter, offer[k].penalty);
-      else blade_due |= BIT(offer[k].penalty);
+      else blade_due |= BIT(offer[k].penalty - DULL);
       break;
     case WEARY: {
       if (!hunter) break;
@@ -572,7 +576,7 @@ static void keep(u8 *q) {
     clamp(hunter, STAMINA, weary);
   }
   for (u32 p = 0; blade_due; p++) {
-    if (blade_due & BIT(p)) blade_penalty(hunter, p);
+    if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
     blade_due &= ~BIT(p);
   }
   /*
@@ -590,6 +594,7 @@ static void keep(u8 *q) {
     clamp(hunter, SHARPNESS, edge_cap);
   }
   edge_seen = *edge;
+  if (cursed) curse_frame(q, hunter);
   if (!jackpot) return;
   const int under_way = !q[Q_STATE];
   if (jackpot == GLASS) {

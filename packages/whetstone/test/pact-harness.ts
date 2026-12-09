@@ -226,6 +226,13 @@ let despawnFound = true;
 export const setDespawnFound = (found: boolean) => {
   despawnFound = found;
 };
+/** The hunter's six active skills (`has_skill`'s list), at +0x676 on EU. */
+export const SKILL_LIST = 0x676;
+let skillsFound = true;
+/** Whether the quests built next have the hunter's skills found (without them, no curses). */
+export const setSkillsFound = (found: boolean) => {
+  skillsFound = found;
+};
 let rapidFound = true;
 /** Whether the quests built next have the rapid fire table found. */
 export const setRapidFound = (found: boolean) => {
@@ -270,6 +277,7 @@ export function quest(
     rf_pact_units: encodeOptionalFn(UNITS),
     rf_pact_despawn: encodeOptionalFn(despawnFound ? DESPAWN : null),
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
+    rf_pact_skill_list: encodeOptionalFn(skillsFound ? SKILL_LIST : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
     rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
@@ -773,11 +781,53 @@ export const reward = (re: RegExp) => (o: { reward: string }) => re.test(o.rewar
 /** What a zenny or draws offer shows: the amount it adds. */
 export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0]);
 
+/**
+ * Quest text: an English block (Japanese, English and Korean point at it,
+ * as on the EU disc) and a German one for the rest, with only their fail
+ * conditions and details set. Returns each language's details, as the
+ * game reads them: the file's start plus the block's offset.
+ */
+export function questText(q: Quest) {
+  const strings = { en: 0x800, de: 0x830 };
+  const blocks = { en: 0x860, de: 0x880 };
+  const table = 0x8a0;
+  q.cpu.write(HEADER + strings.en, Buffer.from("Reward Zero\nTime Over\0It seems that\0"));
+  q.cpu.write(HEADER + strings.de, Buffer.from("Belohnung null\0Es scheint\0"));
+  q.cpu.fill(HEADER + blocks.en, 0x40, 0);
+  q.cpu.setU32(HEADER + blocks.en + 8, strings.en);
+  q.cpu.setU32(HEADER + blocks.en + 12, strings.en + 22);
+  q.cpu.setU32(HEADER + blocks.de + 8, strings.de);
+  q.cpu.setU32(HEADER + blocks.de + 12, strings.de + 15);
+  const slots = [blocks.en, blocks.en, blocks.de, blocks.de, blocks.de, blocks.de, blocks.en];
+  slots.forEach((b, k) => q.cpu.setU32(table + HEADER + k * 4, b));
+  q.cpu.setU32(HEADER + 0x60, table);
+  const read = (address: number) => {
+    const bytes = q.cpu.bytes(address, 400);
+    return bytes.subarray(0, bytes.indexOf(0)).toString("utf8");
+  };
+  return {
+    details: () =>
+      slots.map((_, k) => {
+        const block = q.cpu.u32(HEADER + table + k * 4);
+        return read((HEADER + q.cpu.u32(HEADER + block + 12)) >>> 0);
+      }),
+    /** Everything but the details' offsets. */
+    rest: () => [
+      q.cpu.bytes(HEADER + strings.en, 0x60),
+      q.cpu.bytes(HEADER + table, 28),
+      [0, 4, 8, 16, 20].map((at) => q.cpu.u32(HEADER + blocks.en + at)),
+      [0, 4, 8, 16, 20].map((at) => q.cpu.u32(HEADER + blocks.de + at)),
+    ],
+  };
+}
+
 /** The penalty's weight, from the names in pact.c. */
 export const weightOf = (o: { penalty: string }) =>
   JACKPOT.test(o.penalty)
     ? 4
-    : /\+30%|No supply|Weary|Brittle|^Solo/.test(o.penalty)
+    : /\+30%|No supply|Weary|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
+          o.penalty,
+        )
       ? 1
       : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
         ? 3

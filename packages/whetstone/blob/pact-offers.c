@@ -251,6 +251,8 @@ static void forget(void) {
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   dry = 0;
   dry_hunter = 0;
+  curse = NO_CURSE;
+  uncurse();
   for (u32 k = 0; k < COMRADE_SLOTS; k++) benched[k] = 0;
   gathers = 0;
   hp_seen = -1;
@@ -445,6 +447,8 @@ static void new_quest(u8 *q, u8 *header) {
     drawn_mask = 1u << (OFFERS - 1);
     rare = 1;
   }
+  /* The curses that fit the hunter, beside the jackpot. */
+  kinds |= curse_kinds(hunter, OFFERS);
   /* Three penalties from different groups that fit the quest, each with its reward. */
   u8 can[PENALTIES];
   u32 n = 0, used = 0, fit = 0, groups = 0;
@@ -467,11 +471,12 @@ static void new_quest(u8 *q, u8 *header) {
     /* Every penalty left has nothing to pay (an empty pool): zenny, if again. */
     if (o.reward == REWARDS) o = (rf_offer){(u8)p, R_ZENNY, 0};
     offer[k] = o;
+    if (is_curse(o.penalty)) draw_curse(o.penalty, hunter, k);
     drawn_mask |= (u8)(1u << k);
     groups |= bars(p);
     u32 m = 0;
     for (u32 j = 0; j < n; j++) {
-      if (!(bars(can[j]) & bars(p))) can[m++] = can[j];
+      if (!(bars(can[j]) & bars(p)) && curse_allows(can[j], hunter, OFFERS)) can[m++] = can[j];
     }
     n = m;
   }
@@ -517,6 +522,10 @@ static int redraw(u32 k) {
       u32 clash = 0;
       for (u32 j = 0; j < OFFERS; j++) {
         if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & BIT(offer[j].penalty);
+        /* A curse of Recovery Speed means nothing beside Glass or Bleeding. */
+        if (j != k && ((drawn_mask >> j) & 1) && is_curse(offer[j].penalty) && curse != NO_CURSE &&
+            curses[curse].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING))
+          clash = 1;
       }
       if (!clash) fits[m++] = (u8)p;
     }
@@ -529,15 +538,17 @@ static int redraw(u32 k) {
   }
   u8 can[PENALTIES];
   u32 n = 0;
+  u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (p == old.penalty || (leaves_out & BIT(p)) || (groups & bars(p))) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
+    if ((penalty[p].needs & kinds) == penalty[p].needs && curse_allows(p, hunter, k)) can[n++] = (u8)p;
   }
   roll_pieces();
   while (n) {
     const u32 j = random(n);
     const rf_offer o = pick(k, can[j], &used);
     if (o.reward != REWARDS) {
+      if (is_curse(o.penalty)) draw_curse(o.penalty, hunter, k); /* one fits: curse_allows */
       offer[k] = o;
       drawn_mask |= (u8)(1u << k);
       taken &= (u8) ~(1u << k);

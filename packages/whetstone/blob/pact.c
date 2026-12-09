@@ -104,6 +104,13 @@ extern const u32 rf_pact_free_slot_fn[];
  * or 0 where it wasn't found (then No rapid fire leaves rapid fire be).
  */
 extern const u32 rf_pact_rapid_fire[];
+/*
+ * Made per disc (src/patches/pact.ts, findSkillList): where the hunter's
+ * active armor skills are, six activation IDs (0 for none) at hunter +0x676
+ * on EU, which the game's has_skill(hunter, skill) searches; 0 where
+ * has_skill wasn't found (then no curses).
+ */
+extern const u32 rf_pact_skill_list[];
 #define RAPID_END 999
 #define RAPID_ENTRIES 354
 /*
@@ -392,6 +399,8 @@ enum {
   JAMMED,
   NO_SHOTS,
   SOLO,
+  CURSE,
+  CURSE2,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -430,6 +439,9 @@ enum {
 #define NEEDS_SHOTS 0x100000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
 #define NEEDS_COMRADE 0x200000 /* a Felyne Comrade along, its unit in slot 1, 2 or 3 */
 #define NEEDS_MENU 0x400000    /* the START menu's calls (menu.c goes in with them): No combines */
+/* A curse of weight 1 or 2 fits the hunter (curse_kinds). */
+#define NEEDS_CURSE1 0x800000
+#define NEEDS_CURSE2 0x1000000
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -476,6 +488,8 @@ static const struct {
     {"Jammed: a shot less a clip", 2, 18, NEEDS_CLIP},
     {"No rapid fire, Crag or Clust", 2, 18, NEEDS_SHOTS},
     {"Solo: your Comrade stays home", 1, 19, NEEDS_COMRADE},
+    {"Cursed", 1, 20, NEEDS_CURSE1}, /* put_penalty() names its skill */
+    {"Cursed", 2, 20, NEEDS_CURSE2},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -686,7 +700,7 @@ static u8 edge_capped;    /* Dull or Broken blade: sharpness held at edge_cap */
 static s16 edge_cap;
 static u8 brittle;        /* Brittle blade: every bit of wear taken twice */
 static s16 edge_seen;     /* the sharpness last frame */
-static u32 blade_due;     /* bit p: blade penalty p, sealed while the hunter couldn't be read */
+static u32 blade_due;     /* bit p: blade penalty DULL + p, sealed while the hunter couldn't be read */
 static u8 paying;  /* bit k: offer[k]'s item or equipment, until the rewards hook pays it */
 static u8 sealed;  /* bit k: offer[k] was sealed and holds (a blade pact on no blade doesn't) */
 static u8 counted; /* the kept pacts were counted, at the rewards */
@@ -780,6 +794,56 @@ static u32 jackpot_odds(void) {
   return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }
 
+/*
+ * Cursed: a negative armor skill for the quest, named on its card. The game
+ * keeps the hunter's active skills as six activation IDs (the EBOOT's
+ * activation table, data/strings' skill_activation), and has_skill(hunter,
+ * skill) is how every effect asks for one: the attack and defense the
+ * hunter's stats are worked out from as they change (Attack Down, Defense,
+ * Worry), the stamina code (Hunger, Flat Footed, Constitution), the faint,
+ * the whetstone, a reload, the monsters' choice of target. So the curse is
+ * its ID written into a free slot, which every one of them then finds.
+ *
+ * The pool, by weight: the harder and more annoying, the more it pays. A
+ * skill is drawn only where it means something: none of its own tree's
+ * activations is active (a skill of the tree would win, or the curse would
+ * cost nothing), nor any other the game asks about first (`blocks`: Stellar
+ * Hunter's attack, Emboldened's Adrenaline), a slot is free, and the hunter
+ * has what it's about (a blade to sharpen, a bowgun to reload, a monster to
+ * stun, a Comrade for a monster to turn from: Taunt only sways its choice of
+ * target).
+ */
+#define SKILL_SLOTS 6
+#define CURSE_BLOCKS 6
+#define CURSE_LARGE 1  /* a large monster */
+#define CURSE_BLADE 2  /* a Blademaster */
+#define CURSE_BOWGUN 4 /* a bowgunner */
+#define CURSE_COMRADE 8 /* a Felyne Comrade along, not kept home by Solo */
+#define NO_CURSE 0xff
+#define RECOVERY_DOWN 0x1a
+#define TAUNT 0x10
+static const struct {
+  u8 skill;  /* its activation ID */
+  u8 weight; /* the pact's */
+  u8 needs;  /* CURSE_* */
+  u8 blocks[CURSE_BLOCKS];
+  const char *name; /* on the card, after "Cursed: " (one line of a card's 19 columns) */
+} curses[] = {
+    {0x51, 1, 0, {0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0xd1}, "Attack Down (Large)"},
+    {0x57, 1, 0, {0x52, 0x53, 0x54, 0x55, 0x56}, "Defense -40"},
+    {0x49, 1, 0, {0x46, 0x47, 0x48}, "Hunger Increase Hi"},
+    {RECOVERY_DOWN, 1, 0, {0x17, 0x18, 0x19}, "Recovery Speed -2"},
+    {0x27, 1, CURSE_BLADE, {0x26}, "Sharpening Half"},
+    {0x34, 1, CURSE_BOWGUN, {0x2f, 0x30, 0x31, 0x32, 0x33}, "Reloading Speed -3"},
+    {TAUNT, 1, CURSE_LARGE | CURSE_COMRADE, {0x0f}, "Taunt"},
+    {0x25, 2, 0, {0x20, 0x21, 0x22, 0x23, 0x24}, "Reckless Abandon -3"},
+    {0xcc, 2, 0, {0xc9, 0xca, 0xcb}, "Constitution -2"},
+    {0xa9, 2, 0, {0xa8}, "Flat Footed"},
+    {0xa5, 2, 0, {0xa3, 0xa4, 0xd3}, "Worry"},
+    {0x09, 2, CURSE_LARGE, {0x07, 0x08}, "Faint Duration x2"},
+};
+#define CURSES (sizeof curses / sizeof curses[0])
+
 #include "pact-quest.c"
 
 #include "pact-offers.c"
@@ -870,6 +934,7 @@ static void pad(u8 *ctrl) {
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
   if (state != IDLE && !game_task_loaded()) {
     state = IDLE;
+    uncurse();
     swallow = 0;
     closing = 0;
     go_on();

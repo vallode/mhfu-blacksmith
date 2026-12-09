@@ -21,12 +21,10 @@ import {
   take,
   next,
   questOffering,
-  penalty,
   reward,
   amount,
   weightOf,
   jackpot,
-  left,
 } from "./pact-harness.js";
 
 test("rewards match the penalty: light ones pay little, hard ones equipment far more", () => {

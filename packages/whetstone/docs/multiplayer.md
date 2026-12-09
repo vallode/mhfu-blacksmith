@@ -47,6 +47,9 @@ disc stays offline.
   relay mode on, until the row is set again. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
+- **Link to Discord.** The row under Online links the save's hunter to a
+  Discord account, over the ghosts' network ([Linking to
+  Discord](#linking-to-discord)).
 
 Seen headless across discs, on a local copy of Whetstone's server: an EU and
 a FUC disc each showed the other's ghost and name in the village; FUC's
@@ -403,3 +406,53 @@ Seen on EU headless, three instances: with hunters in Halls 01 and 02 the
 third's list marked both; after the one in Hall 02 left, reopening the list
 marked only Hall 01; the right column's cursor clears the left column's marks,
 and joining from the list still works.
+
+## Linking to Discord
+
+Part of `online.play` (`blob/link.c`, in the village ghosts' part), with no
+option of its own; the plan and what it's for are in the repository's
+`docs/account-linking.md`. In Discord, `/link` or the status message's **Link
+my hunter** button shows the player six d-pad directions, to them only
+(`apps/discord-bot/src/link.ts`). The **Link to Discord** row, under Online,
+opens a window over the Whetstone window (`rf_menu_panel`, `blob/menu.c`)
+that takes every button (a face button is just a wrong entry, as the server
+only asks for directions): △ ○ × □ and the d-pad fill six slots, drawn with the
+disc's own icons (`~B` codes, so Xbox icons show as A B X Y) and the font's
+arrows; SELECT takes the last back and START cancels. The sixth press sends
+them to the server, which links the hunter to the account that asked and
+answers with an ID and a key; the window says "Linked to _name_" and to save,
+and the server edits the Discord reply itself.
+
+- **Save data.** `discord_id` and `discord_key`, 16 bytes each, zero when not
+  linked (`struct rf_save_data`). Not saving loses the link, and linking
+  again from the same account replaces it.
+- **Packets.** PDP datagrams on the ghosts' socket, to and from the beacon's
+  MAC (`RF_BEACON_BSSID`), laid out as `apps/adhoc-server/src/link.ts` says.
+  PPSSPP sends only to a MAC it has been told of, so the server announces the
+  beacon as a peer in the ghosts' group (`POKKE`), and a broadcast reaches it
+  too, which it ignores. On the relay the port carries PPSSPP's port offset
+  (20100 + 10000 by default); the server takes any port and answers on it.
+  The ghosts' read buffer is 128 bytes, as a datagram that doesn't fit stays
+  first in PPSSPP's queue and every read after it fails.
+- **Proof.** Each time Online comes on, a linked save sends HELLO with its ID
+  (1, 4 and 10 seconds in, until answered); the server sends a nonce and the
+  game answers SipHash-2-4(key, nonce ‖ its MAC) (`blob/siphash.h`, checked
+  against the reference vectors on the tests' CPU, `test/siphash.test.ts`),
+  so the key crosses the network only once. A right proof brings the Discord
+  name, for the row's help; an ID the server doesn't know brings FORGET,
+  which clears the save's link (`/unlink`). The name is forgotten when Online
+  goes off.
+- **The row.** Its value is Link or Linked. Its help says to turn Online on
+  and use `/link`, or how, or which account it's linked to. Choosing it does
+  nothing while Online is off.
+- **Wrong entries.** The server allows 5 a player, 5 an address (an IPv6
+  address's /64) and 50 from everyone together every 10 minutes; the window
+  says how many are left and empties the slots, or says to wait.
+
+Seen on EU headless against a local server (`HOST=127.0.0.1 LINK_SECRET=…
+LINK_DB=… pnpm --filter adhoc-server start`, a sequence asked for with the
+bot's signed call): six presses linked the save's hunter and showed "Linked
+to _name_"; a wrong sequence emptied the slots; Online off showed "Linked to
+Discord." and back on, after the proof, "Linked to Discord as _name_";
+linking the same save again replaced its row. Not seen: a FUC disc, Xbox
+icons, a save reloaded after linking, or the Discord edit.

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  HUD,
   QUEST,
   HEADER,
   HUNTER,
@@ -16,10 +15,8 @@ import {
   next,
   questOffering,
   penalty,
-  reward,
   FIND,
   POINTS_AT,
-  left,
   gather,
   EXTERNS,
   B,

@@ -37,6 +37,11 @@ static void put_number(u32 n) {
 
 /* A penalty's name: Quota's with its number. */
 static void put_penalty(u32 p) {
+  if (is_curse(p) && curse != NO_CURSE) {
+    put("Cursed: ");
+    put(curses[curse].name);
+    return;
+  }
   if (p != QUOTA) {
     put(penalty_name(p));
     return;

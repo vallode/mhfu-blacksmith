@@ -11,12 +11,10 @@ import {
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
 import {
-  HUD,
   QUEST,
   HEADER,
   HUNTER,
   PAD,
-  TABLES,
   SAVE,
   EXTERNS,
   FREE_SLOT_FN,
@@ -42,7 +40,6 @@ import {
   weightOf,
   glass,
   COIN_ITEM,
-  left,
 } from "./pact-harness.js";
 
 test("the pact waits for the Guild's first urgent quest or the Village's", () => {

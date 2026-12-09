@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { handleApi, sign, verify, MAX_SKEW_S } from "../src/api.js";
+import { Linker, MemoryStore, SEQUENCE_MS, type HunterRow } from "../src/link.js";
+
+const SECRET = "a shared secret";
+const BODY = '{"discordId":"42"}';
+
+function makeLinker(now = 1000) {
+  const store = new MemoryStore();
+  let call = 0;
+  const random = (n: number) =>
+    Uint8Array.from({ length: n }, (_, k) => {
+      call++;
+      return (call * 37 + k * 11) & 0xff;
+    });
+  return { store, linker: new Linker({ store, now: () => now, random }) };
+}
+
+function row(id: string, overrides: Partial<HunterRow> = {}): HunterRow {
+  return {
+    id,
+    key: new Uint8Array(16).fill(1),
+    discordId: "42",
+    saveName: "Save",
+    discordName: "Alice",
+    linkedAt: 0,
+    lastSeen: 0,
+    ...overrides,
+  };
+}
+
+const json = (body: unknown) => JSON.stringify(body);
+
+test("verify: accepts a signature made by sign", () => {
+  const t = 1_700_000_000;
+  const header = sign(SECRET, t, "POST", "/link", BODY);
+  assert.equal(verify(SECRET, header, "POST", "/link", BODY, t), true);
+});
+
+test("verify: refuses the wrong secret, body, path or method", () => {
+  const t = 1_700_000_000;
+  const header = sign(SECRET, t, "POST", "/link", BODY);
+  assert.equal(verify("another secret", header, "POST", "/link", BODY, t), false);
+  assert.equal(verify(SECRET, header, "POST", "/link", BODY + " ", t), false);
+  assert.equal(verify(SECRET, header, "POST", "/unlink", BODY, t), false);
+  assert.equal(verify(SECRET, header, "GET", "/link", BODY, t), false);
+});
+
+test("verify: refuses a missing or malformed header", () => {
+  const t = 1_700_000_000;
+  assert.equal(verify(SECRET, undefined, "POST", "/link", BODY, t), false);
+  for (const header of [
+    "",
+    "nonsense",
+    `t=${t}`,
+    `v1=${"a".repeat(64)}`,
+    `t=oops,v1=${"a".repeat(64)}`,
+    `t=${t},v1=${"a".repeat(63)}`,
+    `t=${t},v1=${"g".repeat(64)}`,
+    `t=${t},v1=${"a".repeat(64)}x`,
+  ]) {
+    assert.equal(verify(SECRET, header, "POST", "/link", BODY, t), false, header);
+  }
+});
+
+test("verify: accepts exactly 60 seconds of skew, refuses a second more either way", () => {
+  const t = 1_700_000_000;
+  const header = sign(SECRET, t, "POST", "/link", BODY);
+  assert.equal(MAX_SKEW_S, 60);
+  assert.equal(verify(SECRET, header, "POST", "/link", BODY, t + 60), true);
+  assert.equal(verify(SECRET, header, "POST", "/link", BODY, t - 60), true);
+  assert.equal(verify(SECRET, header, "POST", "/link", BODY, t + 61), false);
+  assert.equal(verify(SECRET, header, "POST", "/link", BODY, t - 61), false);
+});
+
+test("handleApi: bad or non-object JSON is a 400", () => {
+  const { linker } = makeLinker();
+  assert.deepEqual(handleApi(linker, "/link", "{"), {
+    status: 400,
+    json: { error: "not JSON" },
+  });
+  for (const body of ["42", "null", '"a string"', "true"]) {
+    assert.equal(handleApi(linker, "/link", body).status, 400, body);
+  }
+});
+
+test("handleApi: /link is a 503 when the linker has no room", () => {
+  const full = { start: () => undefined } as unknown as Linker;
+  const body = json({ discordId: "42", discordName: "Alice", token: "tok" });
+  assert.deepEqual(handleApi(full, "/link", body), { status: 503, json: { error: "busy" } });
+});
+
+test("handleApi: a missing or invalid discordId is a 400", () => {
+  const { linker } = makeLinker();
+  for (const input of [
+    {},
+    { discordId: 42 },
+    { discordId: "abc" },
+    { discordId: "" },
+    { discordId: "1".repeat(25) },
+  ]) {
+    assert.equal(handleApi(linker, "/link", json(input)).status, 400);
+  }
+});
+
+test("handleApi /link: needs a name and a token, otherwise 200 with six buttons", () => {
+  const { linker } = makeLinker(1000);
+  const id = "42";
+  for (const input of [
+    { discordId: id },
+    { discordId: id, discordName: "Alice" },
+    { discordId: id, token: "tok" },
+    { discordId: id, discordName: "", token: "tok" },
+    { discordId: id, discordName: "A".repeat(101), token: "tok" },
+    { discordId: id, discordName: "Alice", token: "" },
+    { discordId: id, discordName: "Alice", token: "t".repeat(1001) },
+  ]) {
+    assert.equal(handleApi(linker, "/link", json(input)).status, 400);
+  }
+  const reply = handleApi(
+    linker,
+    "/link",
+    json({ discordId: id, discordName: "Alice", token: "tok" }),
+  );
+  assert.equal(reply.status, 200);
+  const { buttons, expiresAt } = reply.json as { buttons: number[]; expiresAt: number };
+  assert.equal(buttons.length, 6);
+  assert.ok(buttons.every((b) => b >= 0 && b < 8));
+  assert.equal(expiresAt, 1000 + SEQUENCE_MS);
+});
+
+test("handleApi /unlink: a bad hunterId is a 400, otherwise it reports removed", () => {
+  const { store, linker } = makeLinker();
+  const id = "ab".repeat(16);
+  store.put(row(id));
+  for (const hunterId of [undefined, "short", "g".repeat(32), "AB".repeat(16)]) {
+    assert.equal(handleApi(linker, "/unlink", json({ discordId: "42", hunterId })).status, 400);
+  }
+  assert.deepEqual(handleApi(linker, "/unlink", json({ discordId: "42", hunterId: id })), {
+    status: 200,
+    json: { removed: true },
+  });
+  assert.deepEqual(handleApi(linker, "/unlink", json({ discordId: "42", hunterId: id })), {
+    status: 200,
+    json: { removed: false },
+  });
+});
+
+test("handleApi /hunters: lists the account's hunters", () => {
+  const { store, linker } = makeLinker();
+  store.put(row("aa".repeat(16), { saveName: "Alpha", linkedAt: 10, lastSeen: 2 }));
+  store.put(row("bb".repeat(16), { saveName: "Beta", linkedAt: 20, lastSeen: 3 }));
+  assert.deepEqual(handleApi(linker, "/hunters", json({ discordId: "42" })), {
+    status: 200,
+    json: {
+      hunters: [
+        { id: "aa".repeat(16), name: "Alpha", linkedAt: 10, lastSeen: 2 },
+        { id: "bb".repeat(16), name: "Beta", linkedAt: 20, lastSeen: 3 },
+      ],
+    },
+  });
+});
+
+test("handleApi: an unknown path is a 404", () => {
+  const { linker } = makeLinker();
+  assert.deepEqual(handleApi(linker, "/nope", json({ discordId: "42" })), { status: 404 });
+});
