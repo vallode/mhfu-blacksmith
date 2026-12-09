@@ -1,25 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import type { LoadedOverlay } from "../src/game/load.js";
-import { assembleHooks, HOOK } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
   findInitStagePac,
+  findLightWriters,
   findSchoolPictures,
+  LIGHT_WRITER_SIGNATURES,
   villageNightObjects,
 } from "../src/patches/village-night.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, HUNTER, SAVE, bootBlob, overlayOf } from "./game.js";
+import type { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const RF_SAVE_DATA = 0x67000;
 const SAVE_STAGE = 0x6af0e;
-const HUD = 0x09a04ba0;
-const HUNTER = 0x090b3440;
 const RENDERER = 0x09998d30;
 const SCENE = 0x09a10000;
 const SKY_BUCKETS = 0x09a10f00;
@@ -47,6 +42,13 @@ const SCHOOL_READY_TARGET = 0x08881970;
 const CALL_SCHOOL_ALLOC = 0x09a5f828;
 const CALL_SCHOOL_READY = 0x09a5f8a0;
 const SCHOOL_BUF = 0x092bebc0;
+// The game's two writers of a character's lights 0-2, and a call of each.
+const LIGHTS_A_TARGET = 0x08860ec0;
+const LIGHTS_B_TARGET = 0x08861184;
+const CALL_LIGHTS_A = 0x088cecac;
+const CALL_LIGHTS_B = 0x09ab8750;
+/** What the stand-in writers put in the list, so a test can tell where theirs ends. */
+const GAME_LIGHTS = 0x5f000000;
 
 const fbits = (v: number) => {
   const b = Buffer.alloc(4);
@@ -57,9 +59,7 @@ const fbits = (v: number) => {
 function makeFakeLobbyTask(loadBase: number, words: number[], atOffset = 0x100): LoadedOverlay {
   const buf = Buffer.alloc(atOffset + words.length * 4 + 0x40);
   words.forEach((w, i) => buf.writeUInt32LE(w >>> 0, atOffset + i * 4));
-  return {
-    ovl: { loadBase, reader: new BinaryReader(buf) },
-  } as unknown as LoadedOverlay;
+  return overlayOf(buf, loadBase);
 }
 
 /** Builds a minimal synthetic PMO with `meshCount` meshes (only populated meshes have vertices). */
@@ -228,10 +228,9 @@ function makeSyntheticSt139Pac(shape = { staticMeshes: 22, dynamicMeshes: 20, te
 }
 
 function setupRuntime() {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...villageNightObjects()],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: villageNightObjects(),
+    externs: {
       rf_night_list: LIST_GLOBAL,
       rf_night_camera: CAMERA_GLOBAL,
       rf_night_draw: DRAW_TARGET,
@@ -240,32 +239,34 @@ function setupRuntime() {
       rf_night_bed_poll: 1,
       rf_night_school_alloc: SCHOOL_ALLOC_TARGET,
       rf_night_school_ready: SCHOOL_READY_TARGET,
+      rf_night_lights_a: LIGHTS_A_TARGET,
+      rf_night_lights_b: LIGHTS_B_TARGET,
     },
-    Infinity,
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: CALL_DRAW, target: DRAW_TARGET },
-      { call: CALL_TOWN, target: TOWN_TARGET },
-      { call: CALL_INIT_PAC, target: INIT_PAC_TARGET },
-      { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET },
-      { call: CALL_SCHOOL_READY, target: SCHOOL_READY_TARGET },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
-  for (const t of [DRAW_TARGET, TOWN_TARGET, INIT_PAC_TARGET, QUEST_FRAME_TARGET]) {
-    cpu.native.set(t, () => 0);
-  }
+    hooks: {
+      originals: [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
+      calls: [
+        { call: CALL_DRAW, target: DRAW_TARGET },
+        { call: CALL_TOWN, target: TOWN_TARGET },
+        { call: CALL_INIT_PAC, target: INIT_PAC_TARGET },
+        { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET },
+        { call: CALL_SCHOOL_READY, target: SCHOOL_READY_TARGET },
+        { call: CALL_LIGHTS_A, target: LIGHTS_A_TARGET },
+        { call: CALL_LIGHTS_B, target: LIGHTS_B_TARGET },
+      ],
+    },
+    stubs: [DRAW_TARGET, TOWN_TARGET, INIT_PAC_TARGET, QUEST_FRAME_TARGET, SCHOOL_READY_TARGET],
+  });
+  const { cpu, blob } = g;
+  const hooks = g.hooks!;
   cpu.native.set(SCHOOL_ALLOC_TARGET, () => SCHOOL_BUF);
-  cpu.native.set(SCHOOL_READY_TARGET, () => 0);
+  for (const t of [LIGHTS_A_TARGET, LIGHTS_B_TARGET]) {
+    cpu.native.set(t, (c) => {
+      const at = c.u32(LIST_GLOBAL);
+      c.setU32(at, GAME_LIGHTS);
+      c.setU32(LIST_GLOBAL, at + 4);
+      return 0;
+    });
+  }
   cpu.setU32(LIST_GLOBAL, LIST);
   cpu.setU32(CAMERA_GLOBAL, RENDERER);
   // Identity 4x4 view matrix at RENDERER + 0xB80.
@@ -275,14 +276,14 @@ function setupRuntime() {
   cpu.setU32(SCENE + 0x1bc + 5 * 4, BUCKETS);
 
   // Initialize blob runtime with a fresh save (reason 0 = load save).
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const nightFlagOffset = blob.symbols.get("rf_village_night_roll") ? RF_SAVE_DATA : 0;
   assert.ok(nightFlagOffset > 0);
   return { cpu, blob, hooks };
 }
 
 test("findInitStagePac finds lobby_task's stage pack init call across load bases", () => {
-  const loadBase = 0x09a5f200;
+  const loadBase = GAME_TASK;
   const target = 0x088c6df8;
   const words = [
     0x94620000,
@@ -304,7 +305,7 @@ test("findInitStagePac finds lobby_task's stage pack init call across load bases
 });
 
 test("findInitStagePac refuses an overlay whose stage pack init doesn't match", () => {
-  const found = findInitStagePac(makeFakeLobbyTask(0x09a5f200, [0, 0, 0, 0]));
+  const found = findInitStagePac(makeFakeLobbyTask(GAME_TASK, [0, 0, 0, 0]));
   assert.equal(typeof found, "string");
 });
 
@@ -400,7 +401,7 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
   assert.equal(cpu.u8(tex37Pal0 + 2), 0);
 });
 
-test("village-night.c emits nearest GE Light 3 and 3D starfield+moon in Pokke Village, and stars-only in House", () => {
+test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfield+moon in Pokke Village, and stars-only in House", () => {
   const { cpu, blob, hooks } = setupRuntime();
   const drawStub = hooks.calls[0]!;
   const townStub = hooks.calls[1]!;
@@ -452,7 +453,17 @@ test("village-night.c emits nearest GE Light 3 and 3D starfield+moon in Pokke Vi
   assert.equal(cmds.filter((c) => c === 0x04030360).length, 2, "two sheets of ground mist");
   assert.ok(cmds.includes(0x1200091c), "the mist is drawn with u8 indices");
 
-  // Now check Hunter's House (0x42): stars drawn in Layer 2, indoor candle/hearth Light 3 in Layer 5.
+  // Light 3 is a point light at the third-nearest source: past the shop and the Armory, the Smithy.
+  const lt3 = cmds.indexOf(0x62000100);
+  assert.ok(lt3 >= 0, "light 3 is a point light");
+  const float = (w: number) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE((w & 0xffffff) << 8);
+    return b.readFloatLE(0);
+  };
+  assert.ok(Math.abs(float(cmds[lt3 + 1]!) - 11600) < 2, "at the Smithy's x");
+
+  // Now check Hunter's House (0x42): stars drawn in Layer 2, and no Light 3: its two sources take 0 and 1.
   cpu.setU16(HUNTER + 0x29a, 0x42);
   cpu.setU32(HUNTER + 0x200, fbits(1926));
   cpu.setU32(HUNTER + 0x204, fbits(50));
@@ -462,18 +473,14 @@ test("village-night.c emits nearest GE Light 3 and 3D starfield+moon in Pokke Vi
   cpu.call(townStub, [HUD]);
   cpu.call(drawStub, [SCENE]);
   const houseSky = cpu.u32(SKY_BUCKETS);
-  const houseHead = cpu.u32(BUCKETS);
-  const houseTail = cpu.u32(BUCKETS + 31 * 4);
-  assert.ok(houseSky !== 0 && houseHead !== 0 && houseTail !== 0);
+  assert.ok(houseSky !== 0);
+  assert.equal(cpu.u32(BUCKETS), 0, "nothing in the House's Layer 5");
   cpu.setU32(LIST_GLOBAL, LIST);
   cpu.call(cpu.u32(cpu.u32(houseSky) + 12), [houseSky]);
-  cpu.call(cpu.u32(cpu.u32(houseHead) + 12), [houseHead]);
-  cpu.call(cpu.u32(cpu.u32(houseTail) + 12), [houseTail]);
   const houseEnd = cpu.u32(LIST_GLOBAL);
   const houseCmds: number[] = [];
   for (let p = LIST; p < houseEnd; p += 4) houseCmds.push(cpu.u32(p));
-  assert.ok(houseCmds.includes(0x1b000001), "House should enable indoor candle/hearth Light 3");
-  assert.ok(houseCmds.includes(0x1b000000), "House should disable Light 3 after Layer 5");
+  assert.ok(!houseCmds.includes(0x1b000001), "the House leaves Light 3 off");
   assert.ok(houseCmds.includes(0x0403018c), "House should draw 3D starfield+moon through window");
   assert.ok(!houseCmds.includes(0x04030360), "House should not draw the village's mist");
   assert.ok(!houseCmds.includes(0x0403014a), "House should not draw outdoor village halos");
@@ -580,7 +587,7 @@ test("village-night.c rolls the night owed after a training quest before grading
 });
 
 test("findSchoolPictures finds arcade_task's buffer and its first call with the pictures loaded", () => {
-  const found = findSchoolPictures(makeFakeLobbyTask(0x09a5f200, SCHOOL_WORDS, 0x618));
+  const found = findSchoolPictures(makeFakeLobbyTask(GAME_TASK, SCHOOL_WORDS, 0x618));
   assert.notEqual(typeof found, "string");
   if (typeof found === "string") return;
   assert.deepEqual(found.alloc, { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET });
@@ -588,13 +595,13 @@ test("findSchoolPictures finds arcade_task's buffer and its first call with the 
 });
 
 test("findSchoolPictures refuses a block that isn't the load, or one whose calls aren't calls", () => {
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, [0, 0, 0, 0])), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, [0, 0, 0, 0])), "string");
   const noAlloc = SCHOOL_WORDS.map((w, i) => (i === 4 ? 0 : w));
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, noAlloc)), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, noAlloc)), "string");
   const noReady = SCHOOL_WORDS.map((w, i) => (i === 34 ? 0 : w));
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, noReady)), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, noReady)), "string");
   const twice = [...SCHOOL_WORDS, ...SCHOOL_WORDS];
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, twice)), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, twice)), "string");
 });
 
 test("village-night.c grades the Training School's pictures at night, once, and only those", () => {
@@ -640,4 +647,298 @@ test("village-night.c grades the Training School's pictures at night, once, and 
     assert.deepEqual(colour(2), day);
   }
   assert.ok(seen.night && seen.day);
+});
+
+/** Words from the list's start to the write pointer. */
+function listWords(cpu: Cpu): number[] {
+  const out: number[] = [];
+  for (let p = LIST; p < cpu.u32(LIST_GLOBAL); p += 4) out.push(cpu.u32(p));
+  return out;
+}
+
+const f24 = (w: number) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE((w & 0xffffff) << 8);
+  return b.readFloatLE(0);
+};
+
+/** Rolls until the village loads by night. */
+function nightVillage(
+  cpu: Cpu,
+  blob: ReturnType<typeof setupRuntime>["blob"],
+  initPacStub: number,
+) {
+  const rollFn = blob.symbols.get("rf_village_night_roll")!;
+  for (let i = 0; i < 40; i++) {
+    cpu.setU32(SAVE, 4321 + i * 97);
+    cpu.call(rollFn, []);
+    const s = makeSyntheticSt139Pac();
+    cpu.write(PAC_ADDR, s.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    if (cpu.u8(PAC_ADDR + s.lgtOff + 2) === NIGHT_FOG_RED) return s;
+  }
+  throw new Error("never night");
+}
+
+/** One frame with the hunter at (x, y, z) on `stage`: the town HUD's call, then the scene's draw. */
+function frame(
+  cpu: Cpu,
+  hooks: ReturnType<typeof setupRuntime>["hooks"],
+  stage: number,
+  at: number[],
+) {
+  cpu.setU16(HUNTER + 0x29a, stage);
+  at.forEach((v, k) => cpu.setU32(HUNTER + 0x200 + k * 4, fbits(v)));
+  cpu.setU32(SKY_BUCKETS, 0);
+  for (let b = 0; b < 32; b++) cpu.setU32(BUCKETS + b * 4, 0);
+  cpu.call(hooks.calls[1]!, [HUD]);
+  cpu.call(hooks.calls[0]!, [SCENE]);
+}
+
+test("village-night.c turns the game's lights 0 and 1 into the two nearest fires after it writes a character's", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const sample = nightVillage(cpu, blob, hooks.calls[2]!);
+  // The moon has moved to light 2: its direction comes down out of the sky.
+  const f32 = (at: number) => cpu.bytes(at, 4).readFloatLE(0);
+  const lgt = PAC_ADDR + sample.lgtOff;
+  assert.ok(f32(lgt + 0x2a) < 0, "light 2's direction is the moon's");
+  assert.ok(f32(lgt + 0x52) > f32(lgt + 0x4a), "the moon on light 2 is cool: more blue than red");
+
+  // At the campfire: it is the nearest, then the Smithy's forge or a shop.
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  for (const call of [hooks.calls[5]!, hooks.calls[6]!]) {
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(call, [0, 0]);
+    const words = listWords(cpu);
+    assert.equal(words[0], GAME_LIGHTS, "the game's own lights come first");
+    assert.ok(
+      words.includes(0x5f000100) && words.includes(0x60000100),
+      "lights 0 and 1 are point lights",
+    );
+    const x0 = words[words.indexOf(0x5f000100) + 1]!;
+    assert.ok(Math.abs(f24(x0) - 10509) < 2, "light 0 is at the campfire");
+    const diffuse = words.find((w) => w >>> 24 === 0x90)!;
+    const [r, g, b] = [diffuse & 0xff, (diffuse >> 8) & 0xff, (diffuse >> 16) & 0xff];
+    assert.ok(r > g && g > b && r > 100, `the campfire's light is warm (${r}, ${g}, ${b})`);
+  }
+
+  // The fire's light moves from frame to frame.
+  const seen = new Set<number>();
+  for (let n = 0; n < 40; n++) {
+    frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(hooks.calls[5]!, [0, 0]);
+    seen.add(listWords(cpu).find((w) => w >>> 24 === 0x90)!);
+  }
+  assert.ok(seen.size > 5, "the campfire flickers");
+
+  // In the House, its hearth and candles.
+  frame(cpu, hooks, 0x42, [1926, 50, 900]);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(hooks.calls[5]!, [0, 0]);
+  const house = listWords(cpu);
+  assert.ok(
+    Math.abs(f24(house[house.indexOf(0x5f000100) + 3]!) - 781) < 2,
+    "light 0 is the hearth",
+  );
+  assert.ok(Math.abs(f24(house[house.indexOf(0x60000100) + 3]!) - 1176) < 2, "light 1 the candles");
+});
+
+/** A world matrix, as a character's draw writes it after its lights: identity, at `at`. */
+function worldMatrix(cpu: Cpu, at: number[]) {
+  let p = cpu.u32(LIST_GLOBAL);
+  const m = [1, 0, 0, 0, 1, 0, 0, 0, 1, ...at];
+  cpu.setU32(p, 0x3a000000);
+  p += 4;
+  for (const v of m) {
+    cpu.setU32(p, 0x3b000000 | (fbits(v) >>> 8));
+    p += 4;
+  }
+  cpu.setU32(LIST_GLOBAL, p);
+}
+
+/** Light n's x and its diffuse colour's red, from the words at `at`. */
+function lightAt(cpu: Cpu, at: number, n: number) {
+  const words: number[] = [];
+  for (let p = at; p < cpu.u32(LIST_GLOBAL); p += 4) words.push(cpu.u32(p));
+  const k = words.indexOf((0x5f + n) * 0x1000000 + 0x100);
+  return { x: f24(words[k + 1]!), red: words[k + 9]! & 0xff };
+}
+
+test("village-night.c lights each character by the fires nearest it, once its world matrix is in the list", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  const [lightsA, lightsB] = [hooks.calls[5]!, hooks.calls[6]!];
+  // The hunter at the campfire; a villager at the Gathering Hall's door, across the square.
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10509) < 2, "the hunter's until the matrix comes");
+  cpu.setU32(cpu.u32(LIST_GLOBAL), 0x21000001); // what the game writes between them
+  cpu.setU32(LIST_GLOBAL, cpu.u32(LIST_GLOBAL) + 4);
+  worldMatrix(cpu, [8900, -650, 9100]);
+  cpu.call(lightsB, [0, 1]);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 8880) < 2, "light 0 is the Gathering Hall's");
+  assert.ok(Math.abs(lightAt(cpu, LIST, 1).x - 10509) < 2, "light 1 the campfire");
+
+  // Found as well when the next character's lights come first, or at Layer 5's tail.
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, [10140, -150, 11400]);
+  cpu.call(lightsA, [0, 0]);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10120) < 2, "the House door's, before the next");
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  const tail = cpu.u32(BUCKETS + 31 * 4);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, [11600, -650, 9300]);
+  cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 11600) < 2, "the Smithy's, at the tail");
+
+  // A matrix that isn't whole, or comes too late, leaves the hunter's.
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, [8900, -650, 9100]);
+  cpu.setU32(cpu.u32(LIST_GLOBAL) - 4, 0x21000000); // its last word isn't the matrix's
+  cpu.call(lightsB, [0, 1]);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10509) < 2, "not a whole matrix");
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  for (let k = 0; k < 16; k++) {
+    cpu.setU32(cpu.u32(LIST_GLOBAL), 0x21000001);
+    cpu.setU32(LIST_GLOBAL, cpu.u32(LIST_GLOBAL) + 4);
+  }
+  worldMatrix(cpu, [8900, -650, 9100]);
+  cpu.call(lightsB, [0, 1]);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10509) < 2, "a matrix too far on");
+  // Nor one left in the frame's other list, 0x40000 bytes back, even with a matrix after it.
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, [8900, -650, 9100]);
+  const endOfMatrix = cpu.u32(LIST_GLOBAL);
+  cpu.setU32(LIST_GLOBAL, LIST + 0x40000);
+  cpu.call(lightsB, [0, 1]);
+  cpu.setU32(LIST_GLOBAL, endOfMatrix);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10509) < 2, "not one in the other list");
+  // Nor is one from the frame before carried into the next.
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  worldMatrix(cpu, [8900, -650, 9100]);
+  cpu.call(lightsB, [0, 1]);
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10509) < 2, "a new frame drops it");
+});
+
+test("village-night.c leaves the game's lights alone by day, on the Farm and in quests", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const lights = hooks.calls[5]!;
+  // By day: never rolled night.
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lights, [0, 0]);
+  assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
+
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  // The Farm at night has no fires.
+  frame(cpu, hooks, 0x2e, [0, 0, 0]);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lights, [0, 0]);
+  assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
+
+  // In the village, then off on a quest: its frames, and a scene drawn outside town, end it.
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lights, [0, 0]);
+  assert.ok(listWords(cpu).length > 1, "lit in the village");
+  cpu.call(hooks.stubs[0]!, [0]);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lights, [0, 0]);
+  assert.deepEqual(listWords(cpu), [GAME_LIGHTS], "not in a quest");
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  cpu.call(hooks.calls[0]!, [SCENE]); // a scene drawn with no town HUD
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lights, [0, 0]);
+  assert.deepEqual(listWords(cpu), [GAME_LIGHTS], "not outside town");
+});
+
+test("village-night.c fades a fire's light out before it gives its place to the next", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  // The village's sources, as village-night.c has them.
+  const sources = [
+    [10509, -720, 8533],
+    [10960, -600, 9208],
+    [11500, -600, 9614],
+    [11600, -610, 9240],
+    [8880, -620, 9080],
+    [10120, -140, 11450],
+  ];
+  const y = -650;
+  /** How much nearer the third source is than the fourth, from (x, z). */
+  const lead = (x: number, z: number) => {
+    const d = sources
+      .map(([sx, sy, sz]) => Math.hypot(x - sx!, y - sy!, z - sz!))
+      .sort((a, b) => a - b);
+    return d[3]! - d[2]!;
+  };
+  let tie: number[] | undefined;
+  let clear: number[] | undefined;
+  for (let x = 9000; x <= 11500 && !(tie && clear); x += 25) {
+    for (let z = 8400; z <= 11000; z += 25) {
+      const l = lead(x, z);
+      if (!tie && l < 3) tie = [x, y, z];
+      if (!clear && l > 500) clear = [x, y, z];
+    }
+  }
+  assert.ok(tie && clear);
+  /** Light 3's diffuse colour's brightest channel, written by the Layer 5 head. */
+  const light3 = (at: number[]) => {
+    frame(cpu, hooks, 0x8b, at);
+    const head = cpu.u32(BUCKETS);
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(cpu.u32(cpu.u32(head) + 12), [head]);
+    const w = listWords(cpu).find((v) => v >>> 24 === 0x99) ?? 0;
+    return Math.max(w & 0xff, (w >> 8) & 0xff, (w >> 16) & 0xff);
+  };
+  assert.ok(light3(tie) < 0x08, "a light about to give its place is dark");
+  assert.ok(light3(clear) > 0x40, "one well ahead of the next is lit");
+});
+
+test("findLightWriters finds both writers and their calls in the EBOOT and lobby_task", () => {
+  const BASE = 0x08804000;
+  const size = 0x80000;
+  const build = (withB = true) => {
+    const elf = Buffer.alloc(0x100 + size);
+    elf.writeUInt32LE(0x464c457f, 0);
+    elf.writeUInt32LE(0x34, 0x1c);
+    elf.writeUInt16LE(1, 0x2c);
+    [1, 0x100, BASE, BASE, size].forEach((v, k) => elf.writeUInt32LE(v, 0x34 + k * 4));
+    const put = (vaddr: number, w: number) => elf.writeUInt32LE(w >>> 0, 0x100 + vaddr - BASE);
+    LIGHT_WRITER_SIGNATURES[0].forEach((w, k) => put(0x08860ec0 + k * 4, w));
+    if (withB) LIGHT_WRITER_SIGNATURES[1].forEach((w, k) => put(0x08861184 + k * 4, w));
+    put(0x08870000, jalTo(0x08860ec0));
+    put(0x08870100, jalTo(0x08861184));
+    put(0x08870200, jalTo(0x08861184));
+    return elf;
+  };
+  const lobby = makeFakeLobbyTask(0x09a5f200, [jalTo(0x08860ec0), 0, jalTo(0x08861184)]);
+  const found = findLightWriters(build(), lobby);
+  assert.ok(typeof found !== "string", String(found));
+  assert.equal(found.a, 0x08860ec0);
+  assert.equal(found.b, 0x08861184);
+  assert.deepEqual(
+    found.calls.map((c) => [c.call, c.target, c.overlay ? "lobby" : "eboot"]),
+    [
+      [0x08870000, 0x08860ec0, "eboot"],
+      [0x09a5f300, 0x08860ec0, "lobby"],
+      [0x08870100, 0x08861184, "eboot"],
+      [0x08870200, 0x08861184, "eboot"],
+      [0x09a5f308, 0x08861184, "lobby"],
+    ],
+  );
+  // One writer missing, or lobby_task never calling them: not found.
+  assert.equal(typeof findLightWriters(build(false), lobby), "string");
+  assert.equal(typeof findLightWriters(build(), makeFakeLobbyTask(0x09a5f200, [0])), "string");
+  assert.equal(typeof findLightWriters(Buffer.alloc(16), lobby), "string");
 });

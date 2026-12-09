@@ -22,7 +22,7 @@
  *   Village urgents by star; a cleared 5★ urgent means Village 5★'s key
  *   quests are done.
  * - The rest are read at `RF_HOOK_REWARDS`, whose `arg` is the quest object
- *   (`findings/01-quest-map.md`): its `+0x68` is the loaded header's
+ *  : its `+0x68` is the loaded header's
  *   `+0x4C`, where the quest type is the u32 at +0 (key quests are bit 26,
  *   `key-quests.ts`), the quest ID the u16 at +0x18, and the map the u8 at
  *   +0x1C. The save's Item Box is 1000 four-byte slots at +0x3428, and its

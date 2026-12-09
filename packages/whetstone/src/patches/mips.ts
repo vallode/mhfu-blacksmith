@@ -119,7 +119,6 @@ export function findUnique(
 
 /**
  * A signature's words with `maskImmediates` applied, for `findUnique(…, maskImmediates)`.
- * `boot.ts` has a `masked` of its own, with another mask.
  */
 export const masked = (words: readonly number[]): number[] => words.map(maskImmediates);
 
@@ -305,3 +304,81 @@ export const hi16 = (value: number): number => ((value + 0x8000) >>> 16) & 0xfff
 /** A `lui` + sign-extended 16-bit low half pair's value. */
 export const hiLo = (lui: number, low: number): number =>
   ((lui & 0xffff) * 0x10000 + signed16(low & 0xffff)) >>> 0;
+
+/** `nop`. */
+export const NOP = 0;
+/** `jr $ra`. */
+export const JR_RA = 0x03e00008;
+/** `move rd, rs`, as the game's compiler writes it: `addu rd, rs, $zero`. */
+export const move = (rd: number, rs: number): number => ((rs << 21) | (rd << 11) | ADDU) >>> 0;
+/** `li rt, value` for a 16-bit `value`: `addiu rt, $zero, value`. */
+export const li = (rt: number, value: number): number =>
+  ((ADDIU << 26) | (rt << 16) | (value & 0xffff)) >>> 0;
+
+/** A float's single-precision bits, as a word. */
+export const floatBits = (value: number): number => {
+  const b = Buffer.alloc(4);
+  b.writeFloatLE(value);
+  return b.readUInt32LE(0);
+};
+
+/**
+ * Every offset in `buf`, from `from` up to `to`, where `words` match: each word
+ * read is passed through `mask` (with its index) first, and a null matches any.
+ */
+export function findAll(
+  buf: Buffer,
+  words: readonly (number | null)[],
+  from = 0,
+  to = buf.length,
+  mask: (word: number, k: number) => number = (w) => w,
+): number[] {
+  const found: number[] = [];
+  for (let at = from; at + words.length * 4 <= to; at += 4) {
+    let k = 0;
+    while (k < words.length) {
+      const w = words[k];
+      if (w !== null && mask(buf.readUInt32LE(at + k * 4), k) !== w) break;
+      k++;
+    }
+    if (k === words.length) found.push(at);
+  }
+  return found;
+}
+
+/** `findAll` over a segment's code, as vaddrs. */
+export const findAllInSegment = (
+  buf: Buffer,
+  segment: Segment,
+  words: readonly (number | null)[],
+  mask?: (word: number, k: number) => number,
+): number[] =>
+  findAll(buf, words, segment.offset, segment.offset + segment.size, mask).map(
+    (at) => segment.vaddr + (at - segment.offset),
+  );
+
+/** A segment's file offset of `vaddr`. */
+export const segmentOffset =
+  (segment: Pick<Segment, "offset" | "vaddr">) =>
+  (vaddr: number): number =>
+    segment.offset + (vaddr - segment.vaddr);
+
+/** The word at `vaddr` in a segment of `buf`, unchecked. */
+export const segmentWords =
+  (buf: Buffer, segment: Pick<Segment, "offset" | "vaddr">) =>
+  (vaddr: number): number =>
+    buf.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+
+/** The word at `vaddr` in a segment of `buf`, or 0 outside the segment. */
+export const segmentWordsOr0 =
+  (buf: Buffer, segment: Segment) =>
+  (vaddr: number): number =>
+    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
+      ? buf.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
+      : 0;
+
+/** The word at `vaddr` in code loaded at `base` (an overlay's), or 0 outside `base` to `end`. */
+export const codeWordsOr0 =
+  (code: Buffer, base: number, end = base + code.length) =>
+  (vaddr: number): number =>
+    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;

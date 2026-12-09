@@ -1,16 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import {
-  HOOK,
-  MENU,
-  MENU_ENTRIES,
-  assembleHooks,
-  type HookSites,
-} from "../src/patches/game-hooks.js";
-import { menuObjects, menuVersion } from "../src/patches/menu.js";
-import { BOX_SIGNATURE } from "../src/patches/menu.js";
+import { HOOK, MENU, MENU_ENTRIES, type HookSites } from "../src/patches/game-hooks.js";
+import { BOX_SIGNATURE, menuObjects, menuVersion } from "../src/patches/menu.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
 import {
   HELP_DRAW_SIGNATURE,
@@ -19,16 +10,12 @@ import {
   prepareSendAll,
   sendAllObjects,
 } from "../src/patches/send-all.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, GAME_TASK, HUD, SAVE, VADDR, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const CTRL_READ = 0x0890e120;
 const CTRL = 0x09fe0000;
-const HUD = 0x09a04ba0;
-const SAVE = 0x09999c60;
 const REWARDS = SAVE + 0x390;
 const PRINTER = 0x08b10000;
 const LABEL_GETTER = 0x09a63198;
@@ -36,7 +23,7 @@ const GAME_MESSAGE = 0x09b00000;
 const QUEST_DRAW = 0x0883fad4;
 const S2 = 18;
 const EXTERNS = {
-  rf_game_task: 0x09a5f200,
+  rf_game_task: GAME_TASK,
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
   rf_window: 0x0882fc50,
@@ -55,49 +42,42 @@ const EXTERNS = {
   rf_reward_confirm: 0x4000,
   rf_help_rect: 0x0893b16c,
 };
-const CROSS = 0x4000;
-const CIRCLE = 0x2000;
+const { cross: CROSS, circle: CIRCLE } = BUTTON;
 const ITEM_BOX = 0x09f00000;
 const SOUNDS = 0x09f10000;
 
 /** The reward screen in a CPU: the blob (send-all and the START menu), the hooks and the HUD. */
 function screen(o: { loaded?: boolean } = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...menuObjects(), ...sendAllObjects()],
-    BLOB,
-    EXTERNS,
-    Infinity,
-    { rf_version: menuVersion() },
-  );
-  const cpu = new Cpu();
-  if (o.loaded !== false) cpu.write(BLOB, blob.image);
-  const quest = {
-    menu: MENU.quest,
-    entry: MENU_ENTRIES.quest - 1,
-    label: { call: 0x08818f14, target: LABEL_GETTER },
-    placeholder: 0x78,
-    select: { call: 0x08848f58, target: 0x08849120 },
-    run: { call: 0x08849024, target: 0x08849214 },
-    draw: { call: 0x0883f854, target: QUEST_DRAW },
-  };
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.hud, target: GAUGES },
-      { hook: HOOK.pad, target: CTRL_READ },
-    ],
-    undefined,
-    undefined,
-    [quest],
-    [{ call: 0x0882f8a8, target: LABEL_GETTER }],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: [...menuObjects(), ...sendAllObjects()],
+    externs: EXTERNS,
+    data: { rf_version: menuVersion() },
+    load: o.loaded !== false,
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.hud, target: GAUGES },
+        { hook: HOOK.pad, target: CTRL_READ },
+      ],
+      menus: [
+        {
+          menu: MENU.quest,
+          entry: MENU_ENTRIES.quest - 1,
+          label: { call: 0x08818f14, target: LABEL_GETTER },
+          placeholder: 0x78,
+          select: { call: 0x08848f58, target: 0x08849120 },
+          run: { call: 0x08849024, target: 0x08849214 },
+          draw: { call: 0x0883f854, target: QUEST_DRAW },
+        },
+      ],
+      calls: [{ call: 0x0882f8a8, target: LABEL_GETTER }],
+    },
+    stubs: [HUD_UPDATE, GAUGES],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   let buttons = 0;
-  cpu.native.set(HUD_UPDATE, () => 0);
-  cpu.native.set(GAUGES, () => 0);
   cpu.native.set(CTRL_READ, () => {
     cpu.setU32(arg(0) + 4, buttons);
     return 1;
@@ -151,7 +131,7 @@ function screen(o: { loaded?: boolean } = {}) {
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU32(HUD + 0x1230, 90000);
-  if (o.loaded !== false) cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  if (o.loaded !== false) g.init();
 
   /** box()'s label call for reward menu row `row`, from `names`. */
   const label = (row: number, names = EXTERNS.rf_reward_names) => {
@@ -381,7 +361,7 @@ test("without the blob the hooks are the game's", () => {
  * reads it: the signatures, the words it checks and the addresses it takes.
  */
 function rewardEboot(o: { drawArg?: number; namesWord?: number } = {}) {
-  const vaddr = 0x08804000;
+  const vaddr = VADDR;
   const offset = 0x100;
   const size = 0x10000;
   const elf = Buffer.alloc(offset + size);

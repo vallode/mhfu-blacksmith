@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { HEADER, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HEADER } from "../src/blob/link.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { MODE, monsterHpObjects } from "../src/patches/monster-hp.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, GAME_TASK, HUD, HUNTER, QUEST, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
-const HUD = 0x09a04ba0;
-const HUNTER = 0x090b3440;
 const MANAGER = 0x09c10f20;
 const EXTERNS = {
-  rf_game_task: 0x09a5f200,
+  rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_em_chunks: 0x09bb89b0,
   rf_hud_frame: 0x0882ac18,
@@ -28,7 +24,6 @@ const EXTERNS = {
   rf_quest: 0x08a62c7c,
   rf_spawn_record: 0x0886dd3c,
 };
-const QUEST = 0x09a05dc0;
 const AREA = 0x64;
 const LARGE = 77;
 const SMALL = 35;
@@ -39,9 +34,6 @@ const RAJANG = 11;
 /** The HUD's crown sprites (31 silver, 32 gold) as the stretching routine reads them. */
 const SILVER = [216, 52, 16, 12, -0x7fff, 0];
 const GOLD = [232, 52, 16, 12, -0x7fff, 0];
-
-const runtime = () =>
-  RUNTIME_OBJECTS.map((o) => ({ name: o.name, data: Buffer.from(o.base64, "base64") }));
 
 interface Draw {
   what: "frame" | "cap" | "fill" | "sprite";
@@ -56,24 +48,30 @@ interface Draw {
 /** The blob, the hooks and a quest in a CPU: the HUD routines record what they draw. */
 function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true } = {}) {
   const { rf_crowns, rf_crown_groups, rf_quest, rf_spawn_record, ...gauge } = EXTERNS;
-  const blob = linkBlob([...runtime(), ...monsterHpObjects()], BLOB, {
-    ...gauge,
-    ...(crownCode ? { rf_crowns, rf_crown_groups } : {}),
-    ...(captureCode ? { rf_quest, rf_spawn_record } : {}),
-    rf_monster_hp_mode: MODE[mode],
+  const g = bootBlob({
+    objects: monsterHpObjects(),
+    externs: {
+      ...gauge,
+      ...(crownCode ? { rf_crowns, rf_crown_groups } : {}),
+      ...(captureCode ? { rf_quest, rf_spawn_record } : {}),
+      rf_monster_hp_mode: MODE[mode],
+    },
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.hud, target: GAUGES },
+      ],
+    },
+    stubs: new Map([
+      [HUD_UPDATE, 0x1234],
+      [GAUGES, 0x5678],
+    ]),
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.hud, target: GAUGES },
-  ]);
-  cpu.load(HOOKS, hooks.code);
+  const { cpu, blob } = g;
+  const hooks = g.hooks!;
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const draws: Draw[] = [];
-  cpu.native.set(HUD_UPDATE, () => 0x1234);
-  cpu.native.set(GAUGES, () => 0x5678);
   cpu.native.set(EXTERNS.rf_hud_frame, () => {
     assert.equal(arg(0), HUD);
     draws.push({ what: "frame", x: arg(1), y: arg(2), w: arg(3) });
@@ -148,7 +146,7 @@ function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true }
     assert.equal(cpu.call(hooks.stubs[1]!, [HUD]), 0x5678, "the gauges' result is passed back");
     return draws.map((d) => ({ ...d }));
   };
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
   /** The monster's spawn record, as the capture code leaves it (state 8) or not (0). */
   const record = (m: number, state: number) => {
     const at = 0x09a10000 + records.size * 60;
@@ -285,10 +283,10 @@ test("off draws nothing, and a mode chosen in game wins over the disc's", () => 
   const m = q.monster(0, LARGE, 300, 480);
   assert.deepEqual(q.frame(), []);
   // `struct rf_save_data`'s monster_hp (`blob/rf.h`): the menu's choice + 1.
-  const saved = 0x09999c60 + 0x666e0 + 14;
-  q.cpu.setU8(saved, 3); // always
+  const setting = saved("monster_hp");
+  q.cpu.setU8(setting, 3); // always
   assert.equal(fills(q.frame())[0]!.w, 50);
-  q.cpu.setU8(saved, 2); // on the map
+  q.cpu.setU8(setting, 2); // on the map
   assert.deepEqual(q.frame(), []);
   q.painted.add(m);
   assert.equal(fills(q.frame())[0]!.w, 50);
@@ -362,10 +360,8 @@ test("the hooks keep the caller's registers, and do nothing when the blob doesn'
 });
 
 test("the runtime links without features: their inits are weak", () => {
-  const blob = linkBlob(runtime(), BLOB);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
-  cpu.call(blob.symbols.get("rf_hook1")!, [HUD]);
-  assert.deepEqual(cpu.calls, []);
+  const g = bootBlob({ objects: [] });
+  g.init();
+  g.hook(1, HUD);
+  assert.deepEqual(g.cpu.calls, []);
 });

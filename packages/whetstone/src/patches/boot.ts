@@ -65,7 +65,19 @@ import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { WhetstoneSettings } from "../settings.js";
 import type { Report } from "../report.js";
-import { codeSegment, findUnique, hi16, hiLo, jalTo, jTo, jumpTarget, signed16 } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hi16,
+  hiLo,
+  jalTo,
+  jTo,
+  jumpTarget,
+  signed16,
+  JR_RA,
+  NOP,
+  findAll,
+} from "./mips.js";
 
 export type BootSkip = WhetstoneSettings["boot.skip"];
 
@@ -88,8 +100,6 @@ export const MESSAGES = 9;
 export const AUTOLOADED = 5;
 
 const OP = (word: number) => word >>> 26;
-const JR_RA = 0x03e00008;
-const NOP = 0;
 /** Masks `lui`, `lw` and `jal` (addresses) and branches' offsets, keeping everything else. */
 const addressMask = (word: number): number => {
   const op = OP(word);
@@ -99,13 +109,13 @@ const addressMask = (word: number): number => {
   if (op >= 0x14 && op <= 0x17) return (word & 0xffff0000) >>> 0;
   return word >>> 0;
 };
-const masked = (words: readonly number[]) => words.map(addressMask);
+const addressMasked = (words: readonly number[]) => words.map(addressMask);
 
 /**
  * Task 2's load step: it allocates the select object's buffer, starts it,
  * and then polls its autoload (EU 0x09A5F720). Addresses are masked.
  */
-export const LOAD_STEP = masked([
+export const LOAD_STEP = addressMasked([
   0x3c0209a1, // lui $v0, hi
   0x8c44b540, // lw $a0, lo($v0)
   0x24050018, // li $a1, 0x18: the heap's tag
@@ -164,7 +174,7 @@ export function soundsWords(
 const PRESS_START_IDLE = 0x284201e0;
 
 /** The language choice's state 5: once its window is ready, it fades in (EU 0x09A60754). */
-export const LANGUAGE_FADE_IN = masked([
+export const LANGUAGE_FADE_IN = addressMasked([
   0x3c02089d, // lui $v0, hi
   0x8c44c434, // lw $a0, lo($v0)
   0x8c990000, // lw $t9, ($a0)
@@ -181,7 +191,7 @@ export const LANGUAGE_FADE_IN = masked([
 ]);
 const LANGUAGE_FADE_CALL = 11;
 /** Its state 6 takes START or confirm (EU 0x09A60898). */
-export const LANGUAGE_CONFIRM = masked([
+export const LANGUAGE_CONFIRM = addressMasked([
   0x8c632c6c, // lw $v1, lo(pad)($v1)
   0x30634008, // andi $v1, $v1, confirm | START
   0x1060004e, // beqz $v1, out
@@ -194,7 +204,7 @@ export const LANGUAGE_CONFIRM = masked([
 ]);
 const LANGUAGE_WAIT = 2;
 /** Then it plays the confirm sound and fades out (EU 0x09A608D4), at most this many words on. */
-export const LANGUAGE_FADE_OUT = masked([
+export const LANGUAGE_FADE_OUT = addressMasked([
   0x3c02089d, // lui $v0, hi(fade)
   0x8c44c01c, // lw $a0, lo(fade)($v0)
   0x24050010, // li $a1, 0x10
@@ -205,7 +215,7 @@ const LANGUAGE_FADE_OUT_WITHIN = 24;
 const FADE_OUT_CALL = 3;
 
 /** After a load, the load step applies the save's options (EU 0x09A5F7B4): `jal` at +3. */
-export const APPLY_OPTIONS = masked([
+export const APPLY_OPTIONS = addressMasked([
   0x16030024, // bne $s0, $v1, out: only a load
   0xae24001c, // sw $a0, 0x1C($s1)
   0x3c02089d, // lui $v0, hi(save)
@@ -215,7 +225,7 @@ export const APPLY_OPTIONS = masked([
 const APPLY_CALL = 3;
 
 /** Load Game's state 2: it polls the select object and checks for a load (EU 0x09A5F430). */
-export const POLL_CALL = masked([
+export const POLL_CALL = addressMasked([
   0x3c0209a4, // lui $v0, hi(select)
   0x0e22f1fc, // jal poll
   0x8c444c60, // lw $a0, lo(select)($v0)
@@ -225,7 +235,7 @@ export const POLL_CALL = masked([
 ]);
 const POLL_JAL = 1;
 /** Right after: once the poll has copied a slot, Load Game fades out (EU 0x09A5F448). */
-export const POLL_LOADED = masked([
+export const POLL_LOADED = addressMasked([
   0x8e03001c, // lw $v1, 0x1C($s0)
   0x3c02089d, // lui $v0, hi(fade)
   0x24630001, // addiu $v1, $v1, 1
@@ -236,7 +246,7 @@ export const POLL_LOADED = masked([
 ]);
 const LOADED_FADE_CALL = 5;
 /** After its fade-out, Load Game sets the volume and runs its post-load step on the save (EU 0x09A5F5A0). */
-export const POST_LOAD = masked([
+export const POST_LOAD = addressMasked([
   0x3c0208a6, // lui $v0, hi(sound)
   0x8c442d8c, // lw $a0, lo(sound)($v0)
   0x0e2201d8, // jal volume
@@ -247,7 +257,7 @@ export const POST_LOAD = masked([
 ]);
 const POST_LOAD_CALL = 5;
 /** Load Game's state 0 fades in (EU 0x09A5F33C). */
-export const CONT_FADE_IN = masked([
+export const CONT_FADE_IN = addressMasked([
   0x3c02089d, // lui $v0, hi(fade)
   0x8c44c01c, // lw $a0, lo(fade)($v0)
   0x24050010, // li $a1, 0x10
@@ -261,7 +271,7 @@ const CONT_FADE_CALL = 3;
  * "a save exists" byte (EU 0x0887F690). Its `lui`/`lw` pair is the save's
  * pointer.
  */
-export const TITLE_STUB = masked([
+export const TITLE_STUB = addressMasked([
   0x3c02089d, // lui $v0, hi(save)
   0x8c43c438, // lw $v1, lo(save)($v0)
   0x90620494, // lbu $v0, 0x494($v1)
@@ -292,15 +302,10 @@ const isHandler = (o: Overlay, vaddr: number): boolean =>
   word(o, vaddr) === 0 && word(o, vaddr + 4) === 0xffffffff && owns(o, word(o, vaddr + 8) ?? 0);
 
 /** Every match of `signature` (masked by `addressMask`) in an overlay's image, as vaddrs. */
-function findAll(o: Overlay, signature: readonly number[], mask = addressMask): number[] {
-  const found: number[] = [];
-  for (let v = o.base + 0x80; v + signature.length * 4 <= o.end; v += 4) {
-    if (signature.every((s, k) => mask(word(o, v + k * 4)!) === s)) found.push(v);
-  }
-  return found;
-}
+const findInOverlay = (o: Overlay, signature: readonly number[], mask = addressMask): number[] =>
+  findAll(o.buf, signature, 0x80, o.end - o.base, mask).map((at) => o.base + at);
 const findOne = (o: Overlay, signature: readonly number[]): number | null => {
-  const found = findAll(o, signature);
+  const found = findInOverlay(o, signature);
   return found.length === 1 ? found[0]! : null;
 };
 
@@ -404,22 +409,22 @@ export function findDemoTask(buf: Buffer): DemoTask | string {
   const loadEntry = next - 32;
   const stepStart = isHandler(o, loadEntry) ? word(o, loadEntry + 8)! : 0;
   if (stepStart > step || step - stepStart > 0x100) return "its load step's handler doesn't match";
-  const apply = findAll(o, APPLY_OPTIONS).filter((v) => v > step && v - step < 0x100);
+  const apply = findInOverlay(o, APPLY_OPTIONS).filter((v) => v > step && v - step < 0x100);
   if (apply.length !== 1) return "its load step doesn't apply options as expected";
   const applyCall = apply[0]! + APPLY_CALL * 4;
   const applyOptions = jumpTarget(word(o, applyCall)!, applyCall);
   const idles = Array.from({ length: 0x80 }, (_, k) => word(o, pressStart + k * 4));
   if (!idles.includes(PRESS_START_IDLE)) return "its Press START doesn't match";
-  if (findAll(o, END_TO_TITLE, (w) => w).length === 0)
+  if (findInOverlay(o, END_TO_TITLE, (w) => w).length === 0)
     return "its handlers don't end tasks as expected";
   const pad = findPad(o);
   if (typeof pad === "string") return pad;
   const fade = findOne(o, LANGUAGE_FADE_IN);
-  const confirm = findOne(o, masked(LANGUAGE_CONFIRM_FOR(pad.confirm)));
+  const confirm = findOne(o, addressMasked(LANGUAGE_CONFIRM_FOR(pad.confirm)));
   const fadeOut =
     confirm === null
       ? []
-      : findAll(o, LANGUAGE_FADE_OUT).filter(
+      : findInOverlay(o, LANGUAGE_FADE_OUT).filter(
           (v) => v > confirm && v - confirm <= LANGUAGE_FADE_OUT_WITHIN * 4,
         );
   const language =

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
-import { eliteObjects } from "../src/patches/elite.js";
+import { HOOK } from "../src/patches/game-hooks.js";
+import { chaseExterns, eliteObjects } from "../src/patches/elite.js";
 import {
   aggressionExterns,
   aggressionObjects,
@@ -13,13 +13,10 @@ import {
 } from "../src/patches/aggression.js";
 import { MOTION_TAILS } from "../src/patches/monster-motions.js";
 import { monsterHpObjects } from "../src/patches/monster-hp.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const PAD_READ = 0x08868f50;
-const HUD = 0x09a04ba0;
 const PAD = 0x08a62c00;
 const MANAGER = 0x09c10f20;
 const QUEST = 0x08a5bc00;
@@ -27,9 +24,12 @@ const FILE = 0x09100000;
 const RNG = 0x08800100;
 const RAGE = 0x09bd0000;
 const RENDERER = 0x08a00000;
-const HUNTER = 0x090b3440;
+const STAGE_MANAGER = 0x09c30000;
+const STAGES = 0x09c31000;
+const MAP = 2;
+const CAMP = 1;
 const EXTERNS = {
-  rf_game_task: 0x09a5f200,
+  rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_em_chunks: 0x09bb89b0,
   rf_quest: 0x08a62c7c,
@@ -37,6 +37,8 @@ const EXTERNS = {
   rf_rng_streams: 0x00f7a56c,
   rf_apply_size: 0x09ac7668,
   rf_elite_renderer: 0x089cbbe4,
+  rf_elite_stage_manager: 0x09a4f060,
+  rf_elite_stage_lists: 0x09ce470c,
   rf_elite_chase: 2,
 };
 const LARGE = 77;
@@ -74,29 +76,28 @@ function quest(
 ) {
   const objects = [...decodeObjects(RUNTIME_OBJECTS), ...eliteObjects()];
   if (aggression) objects.push(...aggressionObjects());
-  const blob = linkBlob(
-    objects.filter((o, k) => objects.findIndex((x) => x.name === o.name) === k),
-    BLOB,
-    {
+  const g = bootBlob({
+    runtime: false,
+    objects: objects.filter((o, k) => objects.findIndex((x) => x.name === o.name) === k),
+    externs: {
       ...EXTERNS,
       rf_elite_chance: chance,
       rf_elite_idle: eliteIdle + 1,
       ...(aggression && aggressionExterns(aggression)),
     },
-    Infinity,
-    tails ? { rf_motion_tails: encodeMotionTails(tails) } : {},
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.pad, target: PAD_READ },
-  ]);
-  cpu.load(HOOKS, hooks.code);
+    data: tails ? { rf_motion_tails: encodeMotionTails(tails) } : {},
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.pad, target: PAD_READ },
+      ],
+    },
+    stubs: [HUD_UPDATE, PAD_READ],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
-  cpu.native.set(HUD_UPDATE, () => 0);
-  cpu.native.set(PAD_READ, () => 0);
   // The game's size function: the model's scale from the size (here just a record of the call).
   const resized: number[] = [];
   cpu.native.set(EXTERNS.rf_apply_size, () => (resized.push(arg(0)), 0));
@@ -113,6 +114,12 @@ function quest(
   cpu.setU32(RENDERER + 0xa84, HUNTER);
   cpu.setU16(HUNTER + 0x1e6, 0);
   cpu.setU16(HUNTER + 0x29a, 3);
+  // The quest's map, its stages from Base Camp: 1, 2, 3, 4, 5.
+  cpu.setU32(EXTERNS.rf_elite_stage_manager, STAGE_MANAGER);
+  cpu.setU32(STAGE_MANAGER + 0x284, MAP);
+  cpu.setU32(EXTERNS.rf_elite_stage_lists + MAP * 8 - 4, 5);
+  cpu.setU32(EXTERNS.rf_elite_stage_lists + MAP * 8, STAGES);
+  [CAMP, 2, 3, 4, 5].forEach((stage, k) => cpu.setU16(STAGES + k * 2, stage));
 
   // The quest: its clocks (the quest state's and the HUD's), and its file with a main
   // reward table and another after it.
@@ -158,7 +165,7 @@ function quest(
     cpu.call(hooks.stubs[0]!, [HUD]);
     clock(cpu.u32(QUEST + 0x10) - 1);
   };
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
   const draws = () => cpu.u8(FILE + 0x203);
   const chances = () => CHANCES.map((_, k) => cpu.u16(FILE + 0x300 + k * 6));
   return { cpu, frame, monster, load, clock, task, resized, draws, chances };
@@ -789,4 +796,126 @@ test("the area time runs out once per change of area, and the engagement is held
   apart(5);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x550), 0);
+});
+
+test("an elite doesn't follow the hunter into Base Camp, but stays after them and follows them out", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
+  q.frame();
+  // In area 2, engaged with hunter 0, the route op names area 4.
+  const route = () => {
+    q.cpu.setU16(m + 0x29a, 2);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x506, 3);
+    q.cpu.setU16(m + 0x504, 4);
+    q.cpu.setU16(m + 0x508, 4);
+    q.cpu.setU16(m + 0x514, 100);
+    q.cpu.setU16(m + 0x550, 5000);
+    q.cpu.setU8(m + 0x769, 0);
+    q.cpu.setU8(m + 0x298, 1);
+  };
+  const notSent = (why: string, engage: number) => {
+    q.frame();
+    for (const at of [0x504, 0x508]) assert.equal(q.cpu.u16(m + at), 4, why);
+    assert.equal(q.cpu.u16(m + 0x514), engage, why);
+    assert.equal(q.cpu.u16(m + 0x550), 5000, why);
+    assert.equal(q.cpu.u8(m + 0x769), 10, why);
+  };
+
+  // The hunter in area 3: it leaves at once; the game then sets its area time again.
+  route();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+
+  // The hunter in Base Camp: not sent there, nor its area time run out, but still engaged.
+  q.cpu.setU16(HUNTER + 0x29a, CAMP);
+  route();
+  notSent("the hunter in Base Camp", 1800);
+
+  // Back out into area 3, where they were before: a new change of area, so it leaves at once.
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+  route();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 3);
+  assert.equal(q.cpu.u16(m + 0x514), 1800);
+  assert.equal(q.cpu.u16(m + 0x550), 0, "out of camp: it leaves at once");
+
+  // A long stay in camp: engaged for 1800 frames, then left to run down as the game has it.
+  q.cpu.setU16(HUNTER + 0x29a, CAMP);
+  for (let k = 0; k < 1800; k++) q.frame();
+  route();
+  notSent("a long stay in camp", 100);
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+});
+
+test("the chase stops while Base Camp can't be told", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
+  q.frame();
+  const route = () => {
+    q.cpu.setU16(m + 0x29a, 2);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x506, 3);
+    q.cpu.setU16(m + 0x504, 4);
+    q.cpu.setU16(m + 0x514, 100);
+    q.cpu.setU16(m + 0x550, 5000);
+  };
+  const untouched = (why: string) => {
+    route();
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x504), 4, why);
+    assert.equal(q.cpu.u16(m + 0x514), 100, why);
+    assert.equal(q.cpu.u16(m + 0x550), 5000, why);
+  };
+  const LIST = EXTERNS.rf_elite_stage_lists + MAP * 8;
+
+  q.cpu.setU32(EXTERNS.rf_elite_stage_manager, 0);
+  untouched("no stage manager");
+  q.cpu.setU32(EXTERNS.rf_elite_stage_manager, STAGE_MANAGER + 2);
+  untouched("a stage manager out of line");
+  q.cpu.setU32(EXTERNS.rf_elite_stage_manager, STAGE_MANAGER);
+  for (const map of [0, 64]) {
+    q.cpu.setU32(STAGE_MANAGER + 0x284, map);
+    untouched(`map ${map}`);
+  }
+  q.cpu.setU32(STAGE_MANAGER + 0x284, MAP);
+  for (const [stages, count, why] of [
+    [0, 5, "no stage list"],
+    [STAGES + 1, 5, "a stage list out of line"],
+    [STAGES, 0, "no stages"],
+    [STAGES, 33, "more stages than a map has"],
+  ] as const) {
+    q.cpu.setU32(LIST, stages);
+    q.cpu.setU32(LIST - 4, count);
+    untouched(why);
+  }
+  q.cpu.setU32(LIST, STAGES);
+  q.cpu.setU32(LIST - 4, 32);
+
+  // The most stages a map has: followed.
+  route();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 3);
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+});
+
+test("elites follow only where both the renderer and the stage lists were found", () => {
+  const stages = { manager: 0x09a4f060, lists: 0x09ce470c };
+  assert.deepEqual(chaseExterns(0x089cbbe4, stages, 1), {
+    rf_elite_renderer: 0x089cbbe4,
+    rf_elite_stage_manager: 0x09a4f060,
+    rf_elite_stage_lists: 0x09ce470c,
+    rf_elite_chase: 2,
+  });
+  const off = {
+    rf_elite_renderer: 7,
+    rf_elite_stage_manager: 7,
+    rf_elite_stage_lists: 7,
+    rf_elite_chase: 1,
+  };
+  assert.deepEqual(chaseExterns("no renderer", stages, 7), off, "renderer missing");
+  assert.deepEqual(chaseExterns(0x089cbbe4, "no map code", 7), off, "stage lists missing");
+  assert.deepEqual(chaseExterns("no renderer", "no map code", 7), off, "both missing");
 });

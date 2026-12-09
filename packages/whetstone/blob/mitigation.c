@@ -26,8 +26,6 @@ extern const u8 rf_status_weapon[];   /* weapon(hud, x, y, hunter + 0x4E8) */
 #define HALF 160             /* the defense that halves damage */
 #define LEAST 2              /* the least the game counts */
 
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_COLOUR 0x12e
 #define YELLOW 5
 #define WHITE 0
 #define LABEL_GLYPH 14

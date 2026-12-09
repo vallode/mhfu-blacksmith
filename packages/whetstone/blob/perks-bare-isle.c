@@ -40,7 +40,6 @@ extern const u8 rf_roll[] __attribute__((weak));                   /* roll invin
 #define ARMOR_SLOTS 5
 #define RECORD 12
 #define ARMOR_ID 2
-#define HUNTER_IFRAMES 0x35e
 
 /* The activation IDs (the EBOOT's table; data/strings' skill_activation). */
 #define SKILL_RUNNER 0xa8

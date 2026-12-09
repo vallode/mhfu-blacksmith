@@ -61,7 +61,7 @@ import { decodeObjects } from "../blob/link.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames } from "../names.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates, segmentWords } from "./mips.js";
 
 /**
  * The Info books (items 831 Lynian Info to 859 Fatalis Info, bought in the
@@ -254,7 +254,7 @@ export const LIST_DRAW_CALL = 0xb0;
 export function findMonsterListCalls(eboot: Buffer): LoaderCall[] | string {
   const segment = codeSegment(eboot);
   if (!segment) return "the EBOOT isn't an ELF";
-  const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(eboot, segment);
   const [reference, draw] = findUnique(
     eboot,
     segment,
@@ -293,7 +293,7 @@ function readMonsterIconUvs(eboot: Buffer): Map<number, readonly [number, number
   const out = new Map<number, readonly [number, number]>();
   const segment = codeSegment(eboot);
   if (!segment) return out;
-  const at32 = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at32 = segmentWords(eboot, segment);
   const [groupsSite, checkSite] = findUnique(
     eboot,
     segment,

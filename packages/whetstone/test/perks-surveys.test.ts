@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const SAVE_GLOBAL = 0x09b80000;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const QUEST_GLOBAL = 0x09b90000;
 const QUEST = 0x09b91000;
@@ -26,7 +21,7 @@ const SAVE_MAP = 0x6af10;
 const AREA = 36;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
@@ -49,45 +44,41 @@ function bits(value: number): number {
 
 /** The minimap and its gathering points on a small MIPS CPU. */
 function surveys({ found = true, owned = [] as string[] } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...PERKS_OFF,
-    rf_perks_site: FIRST_CALL_SITE + 40,
-    rf_perks_surveys: found ? 1 : 0,
-    rf_perks_surveys_site: FIRST_CALL_SITE,
-    rf_perks_surveys_save: SAVE_GLOBAL,
-    rf_perks_surveys_zooms: ZOOMS,
-    rf_perks_surveys_has_map: HAS_MAP,
-    rf_perks_surveys_nodes: NODES_FN,
-    rf_perks_surveys_quest: QUEST_GLOBAL,
-    rf_chat_talk: 0x09a95b70,
-    rf_town_hud: 0x089cbbec,
-    rf_show_message: 0x0883095c,
-    rf_pad: 0x08a62c64,
-    rf_printer: 0x08a631a8,
-    rf_print: 0x088920a8,
-    rf_window: 0x0882fc50,
-    rf_fill: 0x0882d8dc,
-    rf_item_icon: 0x0882e2c0,
-    rf_sound: 0x08883988,
-    rf_sound_object: 0x08a62d8c,
-    rf_reward_confirm: 0x4000,
-    rf_perks_board: 1,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
+      ...PERKS_OFF,
+      rf_perks_site: FIRST_CALL_SITE + 40,
+      rf_perks_surveys: found ? 1 : 0,
+      rf_perks_surveys_site: FIRST_CALL_SITE,
+      rf_perks_surveys_save: SAVE_GLOBAL,
+      rf_perks_surveys_zooms: ZOOMS,
+      rf_perks_surveys_has_map: HAS_MAP,
+      rf_perks_surveys_nodes: NODES_FN,
+      rf_perks_surveys_quest: QUEST_GLOBAL,
+      rf_chat_talk: 0x09a95b70,
+      rf_town_hud: 0x089cbbec,
+      rf_show_message: 0x0883095c,
+      rf_pad: 0x08a62c64,
+      rf_printer: 0x08a631a8,
+      rf_print: 0x088920a8,
+      rf_window: 0x0882fc50,
+      rf_fill: 0x0882d8dc,
+      rf_item_icon: 0x0882e2c0,
+      rf_sound: 0x08883988,
+      rf_sound_object: 0x08a62d8c,
+      rf_reward_confirm: 0x4000,
+      rf_perks_board: 1,
+    },
+    hooks: {
+      calls: [
+        { call: 0x08910000, target: VIEW },
+        { call: 0x08910010, target: ZOOMED_VIEW },
+      ],
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: 0x08910000, target: VIEW },
-      { call: 0x08910010, target: ZOOMED_VIEW },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   const views: { args: number[]; f12: number }[] = [];
   cpu.native.set(VIEW, () => {
@@ -121,7 +112,7 @@ function surveys({ found = true, owned = [] as string[] } = {}) {
   cpu.setU16(HUNTER + 0x29a, AREA);
   cpu.setU32(HUD + 0x564, bits(0.00002));
   cpu.setU32(HUD + 0x568, bits(0.00002));
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const own = (...names: string[]) => {
     for (const n of names) {

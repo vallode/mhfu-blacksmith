@@ -56,7 +56,7 @@ import type { Report } from "../report.js";
 import { findImports } from "./code-loader.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { codeSegment, findUnique, hi16, hiLo, maskWord } from "./mips.js";
+import { codeSegment, findUnique, hi16, hiLo, maskWord, segmentWords, floatBits } from "./mips.js";
 import { SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 
 /** The scales of each choice, as `blob/camera.c` has them. */
@@ -135,12 +135,6 @@ const PERSPECTIVE_CALL = 7;
 export const ASPECT_WORD = 13;
 export const SCALE_WORD = 14;
 
-const floatBits = (value: number): number => {
-  const b = Buffer.alloc(4);
-  b.writeFloatLE(value);
-  return b.readUInt32LE(0);
-};
-
 /**
  * The projection update's new first words, at `at`: record the angle as the
  * game has it, multiply it by the float in word `SCALE_WORD` and the aspect
@@ -217,8 +211,7 @@ export function prepareCamera(
   if (typeof sites !== "string") {
     const time = findImports(vanillaEboot, segment).get(SYSTEM_TIME_LOW_NID);
     if (time === undefined) return "this EBOOT doesn't import sceKernelGetSystemTimeLow";
-    const at = (vaddr: number) =>
-      vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+    const at = segmentWords(vanillaEboot, segment);
     // `lui v0, hi; jal padRead; lw a0, lo(pad)(v0)`: the pad object's global.
     blob.rf_pad = hiLo(at(sites.pad - 4), at(sites.pad + 4));
     blob.sceKernelGetSystemTimeLow = time;

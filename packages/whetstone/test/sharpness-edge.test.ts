@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import {
   findSharpnessEdge,
   findBlade,
@@ -18,9 +16,8 @@ import {
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
 import { codeSegment, jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { VADDR, bootBlob, elfWith } from "./game.js";
 
-const BLOB = 0x09d65500;
 const SAVE = 0x09200000;
 const HUD = 0x09300000;
 const HUNTER = 0x09310000;
@@ -40,15 +37,17 @@ const MENU_GAME = 0x1c;
 function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = {}) {
   const level = Buffer.alloc(4);
   level.writeUInt32LE(LEVEL);
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...sharpnessEdgeObjects()],
-    BLOB,
-    { rf_edge_fill: FILL, rf_edge_colours: COLOURS, rf_edge_mode: mode, rf_edge_blade: BLADE },
-    undefined,
-    { rf_edge_level_fn: level },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const g = bootBlob({
+    objects: sharpnessEdgeObjects(),
+    externs: {
+      rf_edge_fill: FILL,
+      rf_edge_colours: COLOURS,
+      rf_edge_mode: mode,
+      rf_edge_blade: BLADE,
+    },
+    data: { rf_edge_level_fn: level },
+  });
+  const { cpu } = g;
   cpu.fill(SAVE, 0x6af40, 0);
   cpu.fill(HUD, 0x2000, 0);
   cpu.fill(HUNTER, 0x2000, 0);
@@ -81,13 +80,13 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
     }
     return 0;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   cpu.load(BLADE, [0x03e00008, 0]); // jr ra
   // struct rf_menu: the call's game routine and its arguments.
   cpu.fill(MENU, 0x40, 0);
   cpu.setU32(MENU + MENU_GAME, BLADE);
   cpu.setU32(MENU + MENU_ARGS, HUD);
-  cpu.call(blob.symbols.get("rf_hook8")!, [MENU]);
+  g.hook(8, MENU);
   return { filled, spent, rgb, fills };
 }
 
@@ -163,7 +162,6 @@ test("a Gunner, a hidden HUD or the setting off has no bar", () => {
 
 // --- Finding the game's code ---
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 const SIZE = 0x8000;
 const AT = {
@@ -197,14 +195,7 @@ const LEVEL_WORDS = [
 function eboot(
   change: (put: (vaddr: number, words: readonly number[]) => void) => void = () => {},
 ) {
-  const elf = Buffer.alloc(CODE + SIZE);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(SIZE, 0x44);
+  const elf = elfWith([], { offset: CODE, size: SIZE });
   const put = (vaddr: number, words: readonly number[]) =>
     words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + vaddr - VADDR + k * 4));
   put(AT.setters, TEXT_SETTERS);

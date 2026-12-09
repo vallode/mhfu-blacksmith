@@ -21,7 +21,6 @@ extern const u8 rf_perks_mithridatism_site[] __attribute__((weak));
 extern const u8 rf_perks_mithridatism_calls[] __attribute__((weak));
 extern u8 *const rf_perks_mithridatism_stage[] __attribute__((weak));
 
-#define MITHRIDATISM_STAGE_MAP 0x284
 #define SKILL_POISON_NEGATED 0x0b
 
 static int mithridatism_perk(u32 p) {
@@ -38,7 +37,7 @@ static int mithridatism_in_swamp(void) {
   if ((u32)rf_perks_mithridatism_stage == 0) return 0;
   u8 *manager = *rf_perks_mithridatism_stage;
   if (!manager) return 0;
-  const u32 map = *(const u32 *)(manager + MITHRIDATISM_STAGE_MAP);
+  const u32 map = *(const u32 *)(manager + STAGE_MAP);
   return map == 4 || map == 18;
 }
 

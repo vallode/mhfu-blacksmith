@@ -1,25 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import {
-  HOOK,
-  MENU,
-  MENU_ENTRIES,
-  assembleHooks,
-  type MenuSites,
-} from "../src/patches/game-hooks.js";
+import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { menuObjects, menuVersion } from "../src/patches/menu.js";
 import { photoObjects, TOWN_SKIPPED } from "../src/patches/photo.js";
 import { saveAnywhereObjects } from "../src/patches/save-anywhere.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, GAME_TASK, HUD, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const STATUS_BUILDUP = 0x09c44f08;
-const HUD = 0x09a04ba0;
-const SAVE = 0x09999c60;
 const VILLAGE_IDS = 0x09b051a0;
 const NAV = 0x0881bf80;
 const SOUND = 0x08883988;
@@ -54,20 +42,14 @@ const SITES: MenuSites[] = [
     draw: { call: 0x088346c0, target: 0x08834730 },
   },
 ];
-const B = { right: 0x20, left: 0x80, up: 0x10, down: 0x40, cross: 0x4000 };
+const B = BUTTON;
 const FIRST_SITE = 8;
 const S2 = 18;
 const COLOURS = 0x09ff0020;
 
 function game({ town = false } = {}) {
-  const objects = [
-    ...decodeObjects(RUNTIME_OBJECTS),
-    ...menuObjects(),
-    ...saveAnywhereObjects(),
-    ...photoObjects(),
-  ];
   const all = {
-    rf_game_task: 0x09a5f200,
+    rf_game_task: GAME_TASK,
     rf_printer: 0x08a631a8,
     rf_print: 0x088920a8,
     rf_camera: 0x089cbbe4,
@@ -112,34 +94,34 @@ function game({ town = false } = {}) {
   };
   const targets = Buffer.alloc(TOWN_SKIPPED.length * 4);
   if (town) targets.writeUInt32LE(0x09a7a578, 0);
-  const blob = linkBlob(objects, BLOB, all, Infinity, {
-    rf_version: menuVersion(),
-    // Without the town's calls, photo mode has no row in the village.
-    rf_photo_town: targets,
+  const g = bootBlob({
+    objects: [...menuObjects(), ...saveAnywhereObjects(), ...photoObjects()],
+    externs: all,
+    data: {
+      rf_version: menuVersion(),
+      // Without the town's calls, photo mode has no row in the village.
+      rf_photo_town: targets,
+    },
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.pad, target: PAD_READ },
+      ],
+      hit: STATUS_BUILDUP,
+      menus: SITES,
+      calls: [
+        { call: 0x08848e3c, target: NAV },
+        { call: 0x08834b64, target: NAV },
+        { call: 0x08834c80, target: 0x08834c90 },
+      ],
+    },
+    stubs: [HUD_UPDATE],
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.pad, target: PAD_READ },
-    ],
-    undefined,
-    STATUS_BUILDUP,
-    SITES,
-    [
-      { call: 0x08848e3c, target: NAV },
-      { call: 0x08834b64, target: NAV },
-      { call: 0x08834c80, target: 0x08834c90 },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const sounds: number[] = [];
   const navs: number[][] = [];
-  cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(PAD_READ, () => 1);
   cpu.native.set(SOUND, () => {
     sounds.push(arg(2));
@@ -155,10 +137,10 @@ function game({ town = false } = {}) {
     cpu.native.set(s.run.target, () => 0);
     cpu.native.set(s.draw.target, () => 0x1234);
   }
-  cpu.write(0x09a5f200 + 0x20, Buffer.from("game_task\0"));
+  cpu.write(GAME_TASK + 0x20, Buffer.from("game_task\0"));
   cpu.setU32(SOUND_OBJECT, 0x09a00000);
   cpu.setU32(0x08a631a8, 0x08b10000);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const stubs = (menu: number) => hooks.menus[menu]!;
   const cursor = (menu: number, at?: number) => {
     if (at !== undefined) cpu.setU8(HUD + FIELDS[menu]!.cursor, at);

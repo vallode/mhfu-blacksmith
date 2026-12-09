@@ -47,7 +47,9 @@
  *   destination `+0x2E0` and clears `+0x540`. The step op (0x09AB94D0) walks
  *   there through the neighbouring areas (0x09ACFFD0). An engaged monster
  *   walks off to an area of its own and doesn't follow the hunter (watched
- *   live), so an elite is given the hunter's area (`chase` in `blob/elite.c`).
+ *   live), so an elite is given the hunter's area (`chase` in `blob/elite.c`),
+ *   except Base Camp, the map's first stage (game_sub's stage lists, as the
+ *   Chart Room reads them: `src/patches/perks-charts.ts`).
  * - The game's random numbers come from an EBOOT function `(object, k)`
  *   that steps the u16 state `k` of an object behind a global. The blob
  *   reads streams 0 and 1 to stir its own generator, without stepping them.
@@ -61,7 +63,8 @@ import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { ELITE_IDLE_FRAMES, idleCapProblem } from "./aggression.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { hiLo, jumpTarget, type Segment, word } from "./mips.js";
+import { findStageGlobals } from "./perks-charts.js";
+import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
 
 /**
  * The game's `rand(object, k)` (EU 0x088900C4): `sll v0,a1,1; lui at,hi;
@@ -85,31 +88,6 @@ export const APPLY_SIZE_SIGNATURE = [
   0x44850000, 0x46800060, 0x46010840, 0x3c0342c8, 0x44830000, 0x46000843, 0xc4800270, 0x46010002,
 ];
 
-function matchesAt(
-  buf: Buffer,
-  at: number,
-  words: readonly (number | null)[],
-  masks?: readonly number[],
-) {
-  return words.every(
-    (w, k) => w === null || (word(buf, at + k * 4) & (masks?.[k] ?? 0xffffffff)) >>> 0 === w,
-  );
-}
-
-function findAllIn(
-  buf: Buffer,
-  from: number,
-  to: number,
-  words: readonly (number | null)[],
-  masks?: readonly number[],
-) {
-  const found: number[] = [];
-  for (let at = from; at + words.length * 4 <= to; at += 4) {
-    if (matchesAt(buf, at, words, masks)) found.push(at);
-  }
-  return found;
-}
-
 /** The blob's externs for elites, or why they can't be found. */
 export function findEliteExterns(
   vanillaEboot: Buffer,
@@ -118,7 +96,7 @@ export function findEliteExterns(
   chance: number,
 ): Record<string, number> | string {
   const end = segment.offset + segment.size;
-  const rands = findAllIn(vanillaEboot, segment.offset, end, RAND_SIGNATURE).filter(
+  const rands = findAll(vanillaEboot, RAND_SIGNATURE, segment.offset, end).filter(
     (at) =>
       (word(vanillaEboot, at + 4) & 0xffff0000) >>> 0 === RAND_LUI &&
       (word(vanillaEboot, at + 12) & 0xffff0000) >>> 0 === RAND_ORI,
@@ -151,28 +129,60 @@ export function findEliteExterns(
 
   const gameTask = ovl.reader.buf;
   const quests = new Set(
-    findAllIn(gameTask, OVL_HEADER_SIZE, gameTask.length, QUEST_STATE_WORDS, QUEST_STATE_MASKS).map(
-      (at) => hiLo(word(gameTask, at), word(gameTask, at + 4)),
-    ),
+    findAll(
+      gameTask,
+      QUEST_STATE_WORDS,
+      OVL_HEADER_SIZE,
+      gameTask.length,
+      (w, k) => (w & QUEST_STATE_MASKS[k]!) >>> 0,
+    ).map((at) => hiLo(word(gameTask, at), word(gameTask, at + 4))),
   );
   if (quests.size !== 1) return "game_task's quest state code doesn't match";
 
-  const sizes = findAllIn(gameTask, OVL_HEADER_SIZE, gameTask.length, APPLY_SIZE_SIGNATURE);
+  const sizes = findAll(gameTask, APPLY_SIZE_SIGNATURE, OVL_HEADER_SIZE);
   if (sizes.length !== 1) return "game_task's size code doesn't match";
 
-  // Following the hunter needs the renderer; without it the elites still run, they just don't follow.
-  const renderer = findRendererGlobal(vanillaEboot, segment);
-
+  const quest = [...quests][0]!;
   return {
-    rf_elite_renderer: typeof renderer === "string" ? [...quests][0]! : renderer,
-    rf_elite_chase: typeof renderer === "string" ? 1 : 2,
-    rf_quest: [...quests][0]!,
+    ...chaseExterns(
+      findRendererGlobal(vanillaEboot, segment),
+      findStageGlobals(vanillaEboot, segment),
+      quest,
+    ),
+    rf_quest: quest,
     rf_rng: rng,
     rf_rng_streams: streams,
     rf_apply_size: ovl.loadBase + sizes[0]!,
     rf_elite_chance: chance,
     // Shorter pauses between moves, where the AI is the one the cap was made for.
     rf_elite_idle: idleCapProblem(gameTask) ? 1 : ELITE_IDLE_FRAMES + 1,
+  };
+}
+
+/**
+ * The chase's externs. Following the hunter needs the renderer, and the
+ * stage lists to keep out of Base Camp; without either, `rf_elite_chase` is 1
+ * and the elites still run, they just don't follow. The globals are then
+ * never read, so they're `fallback` (an extern's address just has to be one).
+ */
+export function chaseExterns(
+  renderer: number | string,
+  stages: { manager: number; lists: number } | string,
+  fallback: number,
+): Record<string, number> {
+  if (typeof renderer === "string" || typeof stages === "string") {
+    return {
+      rf_elite_renderer: fallback,
+      rf_elite_stage_manager: fallback,
+      rf_elite_stage_lists: fallback,
+      rf_elite_chase: 1,
+    };
+  }
+  return {
+    rf_elite_renderer: renderer,
+    rf_elite_stage_manager: stages.manager,
+    rf_elite_stage_lists: stages.lists,
+    rf_elite_chase: 2,
   };
 }
 

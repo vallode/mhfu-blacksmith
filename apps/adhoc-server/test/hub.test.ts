@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hub, type Link } from "../src/hub.js";
-import { ghostPacket } from "../src/ghost.js";
 import {
+  ghostPacket,
+  identityPacket,
+  statePacket,
+  stateToV1,
+  v1ToIdentity,
+  v1ToState,
+} from "../src/ghost.js";
+import {
+  HUB_IP,
+  HUB_MAC,
   INIT_PDP,
   INIT_PTP_ACCEPT,
   INIT_PTP_CONNECT,
@@ -118,11 +127,11 @@ function player(hub: Hub, n: number, group = "POKKE", port = 20100, product = "U
 
 test("players in a group are told of each other, with the group's BSSID last", () => {
   const hub = new Hub({ flushMs: 0 });
-  const a = player(hub, 1);
+  const a = player(hub, 1, "HALL01");
   const first = a.ctl.take();
   assert.equal(first[0], OPCODE_CONNECT_BSSID);
   assert.equal(first.length, 7);
-  const b = player(hub, 2);
+  const b = player(hub, 2, "HALL01");
   const toA = a.ctl.take();
   assert.equal(toA[0], OPCODE_CONNECT);
   assert.equal(toA[1 + 128 + 5], 2); // B's MAC
@@ -177,8 +186,8 @@ test("a Whetstone disc's scan ends with the beacon, and nobody can join it", () 
 
 test("a group of the same name in another game is another group", () => {
   const hub = new Hub({ flushMs: 0 });
-  const a = player(hub, 1);
-  const b = player(hub, 2, "POKKE", 20100, "ULUS10000");
+  const a = player(hub, 1, "HALL01");
+  const b = player(hub, 2, "HALL01", 20100, "ULUS10000");
   // Each hears only its own BSSID: neither is told of the other.
   assert.equal(a.ctl.take().length, 7);
   assert.equal(b.ctl.take().length, 7);
@@ -487,6 +496,443 @@ test("counts: the village and each hall, by number, across disc versions", () =>
       { hall: 3, hunters: 1 },
     ],
   });
+});
+
+// The hub, and ghost versions.
+
+/** The hub as adhocctl announces it: opcode, nickname[128], MAC, IP 10.255.255.254. */
+const HUB_CONNECT = (() => {
+  const out = new Uint8Array(139);
+  out[0] = OPCODE_CONNECT;
+  out.set(new TextEncoder().encode("Whetstone"), 1);
+  out.set([0x02, 0x57, 0x48, 0x53, 0x54, 0x00], 129);
+  out.set([0x0a, 0xff, 0xff, 0xfe], 135);
+  return out;
+})();
+
+/** The CONNECTs in what a control link got, as their MACs' last bytes (the hub as "hub"). */
+function connects(bytes: Uint8Array): (number | "hub")[] {
+  const out: (number | "hub")[] = [];
+  for (let at = 0; at < bytes.length;) {
+    if (bytes[at] === OPCODE_CONNECT) {
+      const isHub = bytes.subarray(at, at + 139).every((b, k) => b === HUB_CONNECT[k]);
+      out.push(isHub ? "hub" : bytes[at + 134]);
+      at += 139;
+    } else if (bytes[at] === OPCODE_CONNECT_BSSID) at += 7;
+    else if (bytes[at] === OPCODE_DISCONNECT) at += 5;
+    else throw new Error(`opcode ${bytes[at]}`);
+  }
+  return out;
+}
+
+test("the hub is announced in POKKE, first, to the first joiner and later ones, and never leaves", () => {
+  const hub = new Hub({ flushMs: 0 });
+  assert.deepEqual([...HUB_MAC], [0x02, 0x57, 0x48, 0x53, 0x54, 0x00]);
+  assert.equal(HUB_IP, 0x0afffffe);
+  const a = player(hub, 1);
+  const toA = a.ctl.take();
+  assert.deepEqual(toA.subarray(0, 139), HUB_CONNECT);
+  assert.equal(toA[139], OPCODE_CONNECT_BSSID);
+  assert.equal(toA.length, 139 + 7);
+  const b = player(hub, 2);
+  assert.deepEqual(connects(a.ctl.take()), [2]); // A isn't told of the hub again
+  assert.deepEqual(connects(b.ctl.take()), ["hub", 1]);
+  // B leaves: A hears B go, and only B.
+  hub.data(b.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  const gone = a.ctl.take();
+  assert.equal(gone.length, 5);
+  assert.notDeepEqual([...gone.subarray(1, 5)], [0x0a, 0xff, 0xff, 0xfe]);
+  // Everyone leaves, the group goes; the next to come is told of the hub again.
+  hub.closed(a.ctl);
+  const c = player(hub, 3);
+  assert.deepEqual(connects(c.ctl.take()), ["hub"]);
+  // Not a user: nor in the stats, the status counts or the group's members.
+  assert.equal(hub.stats().users, 2);
+  assert.deepEqual(hub.stats().groups, [{ name: "MHFU/POKKE", members: 1 }]);
+  assert.equal(hub.counts().village, 1);
+  // Other groups, and POKKE in another game, have no hub... only the name counts.
+  const hall = player(hub, 4, "HALL01");
+  assert.deepEqual(connects(hall.ctl.take()), []);
+  const other = player(hub, 5, "POKKE", 20100, "WHST00001");
+  assert.deepEqual(connects(other.ctl.take()), ["hub"]);
+  const near = player(hub, 6, "POKKEX");
+  assert.deepEqual(connects(near.ctl.take()), []);
+});
+
+test("nobody can log in as the hub, and a PTP connect to it fails at once", () => {
+  const hub = new Hub({ flushMs: 0, setTimer: () => 0, clearTimer: () => {} });
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(HUB_MAC, "Impostor"));
+  assert.equal(ctl.closedWith, "bad login");
+  logIn(hub, 1);
+  const conn = new FakeLink();
+  hub.open("po", conn);
+  hub.data(conn, init(INIT_PTP_CONNECT, mac(1), 4000, HUB_MAC, 20100));
+  assert.equal(conn.closedWith, "no listener");
+  // To a player's MAC it waits, as before.
+  const wait = new FakeLink();
+  hub.open("po", wait);
+  hub.data(wait, init(INIT_PTP_CONNECT, mac(1), 4001, mac(2), 20100));
+  assert.equal(wait.closedWith, undefined);
+});
+
+test("logins are never given the hub's IP, nor a network or broadcast address", () => {
+  const hub = new Hub({ flushMs: 0 });
+  (hub as unknown as { nextIp: number }).nextIp = 0xfffffe;
+  const a = player(hub, 1, "HALL01");
+  const b = player(hub, 2, "HALL01");
+  const ip = a.ctl.take(); // A hears B join: B's IP
+  void ip;
+  const toB = b.ctl.take();
+  // B hears of A: A's IP is the first allowed after 10.255.255.254, wrapping past 255 and 0.
+  assert.deepEqual([...toB.subarray(135, 139)], [0x0a, 0, 0, 1]);
+  hub.data(b.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  assert.deepEqual([...a.ctl.take().subarray(1, 5)], [0x0a, 0, 0, 2]);
+});
+
+test("a datagram to the hub, on any port, goes to the rest of the group, as a broadcast does", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1, "POKKE", 3000);
+  const b = player(hub, 2, "POKKE", 3000);
+  const c = player(hub, 3, "POKKE", 3000);
+  const d = player(hub, 4, "POKKE", 20100); // another port
+  const other = player(hub, 5, "ELSE", 3000);
+  hub.data(a.po, pdp(HUB_MAC, 3000, Uint8Array.of(1, 2, 3)));
+  for (const p of [b, c])
+    assert.deepEqual(datagrams(p.po.take()), [[1, 3000, Uint8Array.of(1, 2, 3)]]);
+  for (const p of [a, d, other]) assert.equal(p.po.take().length, 0);
+  assert.equal(hub.totals.pdpHub, 1);
+  assert.equal(hub.totals.pdpDelivered, 2);
+  // Outside POKKE the hub isn't there: nothing goes anywhere.
+  const e = player(hub, 6, "ELSE", 3000);
+  hub.data(e.po, pdp(HUB_MAC, 3000, Uint8Array.of(4)));
+  assert.equal(other.po.take().length, 0);
+  // Nor from a socket whose player is in no group.
+  logIn(hub, 7);
+  const lone = new FakeLink();
+  hub.open("po", lone);
+  hub.data(lone, init(INIT_PDP, mac(7), 3000));
+  hub.data(lone, pdp(HUB_MAC, 3000, Uint8Array.of(5)));
+  hub.data(lone, pdp(BROADCAST, 3000, Uint8Array.of(6)));
+  for (const p of [a, b, c]) assert.equal(p.po.take().length, 0);
+  assert.equal(hub.totals.pdpHub, 1);
+});
+
+test("a released disc's broadcast copy to the hub is dropped; its copies to peers go as before", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  const c = player(hub, 3);
+  const packet = ghostPacket(1, 0x8b, 2, 5, 5, "Ana");
+  // As PPSSPP sends a broadcast: a copy to each friend, the hub among them.
+  for (const to of [mac(2), mac(3), HUB_MAC]) hub.data(a.po, pdp(to, 20100, packet));
+  for (const p of [b, c]) assert.deepEqual(datagrams(p.po.take()), [[1, 20100, packet]]);
+  assert.equal(hub.totals.pdpHub, 0);
+  // A real broadcast is fanned out as ever.
+  hub.data(a.po, pdp(BROADCAST, 20100, packet));
+  for (const p of [b, c]) assert.deepEqual(datagrams(p.po.take()), [[1, 20100, packet]]);
+});
+
+/** Three players in POKKE: a released disc, a newer one, and one that has sent nothing. */
+function mixed(hub: Hub) {
+  const v1 = player(hub, 1);
+  const v2 = player(hub, 2);
+  const quiet = player(hub, 3);
+  const all = [v1, v2, quiet];
+  const take = () =>
+    all.map((p) => datagrams(p.po.take()).map(([from, , payload]) => [from, payload]));
+  return { v1, v2, quiet, take };
+}
+
+test("versions: each player gets its own version, or what was sent if it hasn't said", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const { v1, v2, quiet, take } = mixed(hub);
+  // The v2 player's state, before anyone has a version: as sent.
+  const state = statePacket(0x1234, 0x8b, 2, 1, 2, { dx: 127, speed: 16 });
+  hub.data(v2.po, pdp(HUB_MAC, 20100, state));
+  assert.deepEqual(take(), [[[2, state]], [], [[2, state]]]);
+  // The v1 player, a copy per peer: the v2 player gets v2 and the name as an identity.
+  const v1Packet = ghostPacket(7, 0x8b, 3, 4, 5, "Ana");
+  for (const to of [mac(2), mac(3), HUB_MAC]) hub.data(v1.po, pdp(to, 20100, v1Packet));
+  assert.deepEqual(take(), [
+    [],
+    [
+      [1, v1ToState(v1Packet)],
+      [1, v1ToIdentity(v1Packet)],
+    ],
+    [[1, v1Packet]],
+  ]);
+  // The v2 player's identity: to neither the v1 player nor the quiet one, which hasn't said v2.
+  const id = identityPacket("Bo", new Uint8Array(72).fill(9));
+  hub.data(v2.po, pdp(HUB_MAC, 20100, id));
+  assert.deepEqual(take(), [[], [], []]);
+  // Its state now reaches the v1 player as v1, named from that identity; the quiet one as sent.
+  hub.data(v2.po, pdp(HUB_MAC, 20100, state));
+  assert.deepEqual(take(), [[[2, stateToV1(state, id)]], [], [[2, state]]]);
+  assert.equal(new TextDecoder("utf-16le").decode(stateToV1(state, id).subarray(36, 40)), "Bo");
+  // A socket's version is what it sent last: the v1 player turns v2, and gets the identity it
+  // hasn't had with the next state.
+  hub.data(v1.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  take();
+  hub.data(v2.po, pdp(HUB_MAC, 20100, state));
+  assert.deepEqual(take(), [
+    [
+      [2, state],
+      [2, id],
+    ],
+    [],
+    [[2, state]],
+  ]);
+  void quiet;
+});
+
+test("a v2 sender's last identity comes with the first state a v2 player is sent, once", () => {
+  let now = 0;
+  const hub = new Hub({
+    flushMs: 0,
+    interest: { nearest: 1, farEveryMs: 500, max: 1 },
+    now: () => now,
+  });
+  const me = player(hub, 1);
+  const a = player(hub, 2);
+  const b = player(hub, 3);
+  const got = () => datagrams(me.po.take()).map(([from, , p]) => [from, p.length]);
+  // Before I've said v2: states as sent, no identity.
+  const idA = identityPacket("A");
+  hub.data(a.po, pdp(HUB_MAC, 20100, idA));
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 10, 0)));
+  assert.deepEqual(got(), [[2, 24]]);
+  hub.data(me.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  // b, elsewhere for now, has no identity yet: its state comes alone.
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(1, 0x2e, 1, 20, 0)));
+  assert.deepEqual(got(), [[3, 24]]);
+  // a's next state brings the identity I missed; the one after doesn't.
+  now = 100;
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(2, 0x8b, 1, 10, 0)));
+  assert.deepEqual(
+    datagrams(me.po.take()).map(([from, , p]) => [from, p]),
+    [
+      [2, statePacket(2, 0x8b, 1, 10, 0)],
+      [2, idA],
+    ],
+  );
+  now = 200;
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(3, 0x8b, 1, 10, 0)));
+  assert.deepEqual(got(), [[2, 24]]);
+  // b comes here, past the cap (a is the nearest one): its states and identity don't come,
+  // nor the identity with a state.
+  now = 500; // past the radius refresh
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(2, 0x8b, 2, 20, 0)));
+  hub.data(b.po, pdp(HUB_MAC, 20100, identityPacket("B")));
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(3, 0x8b, 2, 20, 0)));
+  assert.deepEqual(got(), []);
+  // b comes nearer than a: its state, and then its identity.
+  now = 800;
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(4, 0x8b, 2, 5, 0)));
+  assert.deepEqual(got(), [
+    [3, 24],
+    [3, 96],
+  ]);
+});
+
+test("identities: the first time, at once on a change, otherwise at most every 2 s", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const { v1, v2, quiet, take } = mixed(hub);
+  // The quiet one says v2 first; the v2 player's state, with no identity yet, comes alone.
+  hub.data(quiet.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  take();
+  hub.data(v2.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  assert.deepEqual(
+    take()[2].map(([, p]) => (p as Uint8Array).length),
+    [24],
+  );
+  const id = (name: string) => identityPacket(name);
+  const send = (name: string) => hub.data(v2.po, pdp(HUB_MAC, 20100, id(name)));
+  send("Bo"); // first
+  assert.deepEqual(take()[2], [[2, id("Bo")]]);
+  // Had it: the next state comes alone.
+  hub.data(v2.po, pdp(HUB_MAC, 20100, statePacket(2, 0x8b, 1, 0, 0)));
+  assert.equal(take()[2].length, 1);
+  now = 500;
+  send("Bo"); // the same, too soon
+  assert.deepEqual(take()[2], []);
+  now = 600;
+  send("Cy"); // changed
+  assert.deepEqual(take()[2], [[2, id("Cy")]]);
+  now = 2599;
+  send("Cy");
+  assert.deepEqual(take()[2], []);
+  now = 2600;
+  send("Cy"); // 2 s since the last one given
+  assert.deepEqual(take()[2], [[2, id("Cy")]]);
+  // The equipment is part of it.
+  now = 2700;
+  hub.data(v2.po, pdp(HUB_MAC, 20100, identityPacket("Cy", new Uint8Array(72).fill(1))));
+  assert.equal(take()[2].length, 1);
+
+  // A v1 player's identity, made from its name, goes with its state by the same rules.
+  const v1Says = (name: string) =>
+    hub.data(v1.po, pdp(mac(2), 20100, ghostPacket(now, 0x8b, 1, 0, 0, name)));
+  const kinds = () => take()[1].map(([, payload]) => (payload as Uint8Array).length);
+  now = 10_000;
+  v1Says("Ana");
+  assert.deepEqual(kinds(), [24, 96]);
+  now = 10_100;
+  v1Says("Ana");
+  assert.deepEqual(kinds(), [24]);
+  now = 10_200;
+  v1Says("Anb");
+  assert.deepEqual(kinds(), [24, 96]);
+  now = 12_200;
+  v1Says("Anb");
+  assert.deepEqual(kinds(), [24, 96]);
+  now = 12_300;
+  v1Says("Anb");
+  assert.deepEqual(kinds(), [24]);
+  void quiet;
+});
+
+test("interest works on v2 state, and identities pass it unless capped", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, interest: { nearest: 1, farEveryMs: 500 }, now: () => now });
+  const me = player(hub, 1);
+  const near = player(hub, 2);
+  const far = player(hub, 3);
+  const say = (p: { po: FakeLink }, x: number, move = 2) =>
+    hub.data(p.po, pdp(HUB_MAC, 20100, statePacket(now, 0x8b, move, x, 0)));
+  say(me, 0);
+  say(near, 100);
+  say(far, 5000);
+  me.po.take();
+  now = 300;
+  say(near, 110);
+  say(far, 5010);
+  assert.deepEqual(
+    datagrams(me.po.take()).map(([from]) => from),
+    [2],
+  );
+  // No cap: a far peer's identity, and its change, come through at once.
+  hub.data(far.po, pdp(HUB_MAC, 20100, identityPacket("Far")));
+  assert.deepEqual(
+    datagrams(me.po.take()).map(([from]) => from),
+    [3],
+  );
+  hub.data(far.po, pdp(HUB_MAC, 20100, identityPacket("Far2")));
+  assert.deepEqual(
+    datagrams(me.po.take()).map(([from]) => from),
+    [3],
+  );
+});
+
+test("INTEREST_MAX: nothing at all from past the nearest N, but leaving the place goes through", () => {
+  let now = 0;
+  const hub = new Hub({
+    flushMs: 0,
+    interest: { nearest: 1, farEveryMs: 500, max: 2 },
+    now: () => now,
+  });
+  const me = player(hub, 1);
+  const a = player(hub, 2);
+  const b = player(hub, 3);
+  const c = player(hub, 4);
+  const v1 = player(hub, 5); // a released disc, past the cap too
+  const say = (p: { po: FakeLink }, x: number, { move = 2, stage = 0x8b, inVillage = true } = {}) =>
+    hub.data(p.po, pdp(HUB_MAC, 20100, statePacket(now, stage, move, x, 0, { inVillage })));
+  const v1Say = (x: number) =>
+    hub.data(v1.po, pdp(mac(1), 20100, ghostPacket(now, 0x8b, 2, x, 0, "Old")));
+  const from = () => datagrams(me.po.take()).map(([n]) => n);
+  // I've said v2 (an identity) but have no place yet: everything comes, state and identity.
+  hub.data(me.po, pdp(HUB_MAC, 20100, identityPacket("Me")));
+  say(c, 30);
+  hub.data(c.po, pdp(HUB_MAC, 20100, identityPacket("C0")));
+  assert.deepEqual(from(), [4, 4]);
+  say(me, 0);
+  // An identity from one with no place yet comes too, and not again with its state.
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("A")));
+  assert.deepEqual(from(), [2]);
+  say(a, 10);
+  say(b, 20);
+  say(c, 30);
+  v1Say(40);
+  me.po.take();
+  now = 300; // past the radius refresh
+  say(a, 10);
+  say(b, 20);
+  say(c, 30, { move: 3 }); // even a change of what it does
+  v1Say(40);
+  assert.deepEqual(from(), [2]); // b was sent at 0, so not before 500; c and the v1 one never
+  now = 900;
+  say(a, 10);
+  say(b, 20);
+  say(c, 30);
+  v1Say(40);
+  assert.deepEqual(from(), [2, 3]);
+  // Their identities don't come either; b's does.
+  hub.data(c.po, pdp(HUB_MAC, 20100, identityPacket("C")));
+  hub.data(b.po, pdp(HUB_MAC, 20100, identityPacket("B")));
+  assert.deepEqual(from(), [3]);
+  // c changes place, then leaves the village: both go through, so it can be forgotten.
+  say(c, 30, { stage: 0x2e });
+  assert.deepEqual(from(), [4]);
+  say(c, 30, { inVillage: false });
+  assert.deepEqual(from(), [4]);
+  // Its identity comes again now (changed), out of the place.
+  hub.data(c.po, pdp(HUB_MAC, 20100, identityPacket("C1")));
+  assert.deepEqual(from(), [4]);
+  // Out of the place, they no longer count: with b gone too, the v1 one is within the cap.
+  say(b, 20, { stage: 0x2e });
+  assert.deepEqual(from(), [3]);
+  now = 1300;
+  v1Say(40);
+  assert.deepEqual(from(), [5]);
+});
+
+test("malformed or short ghost packets go through untouched, as opaque datagrams", () => {
+  let now = 0;
+  const hub = new Hub({
+    flushMs: 0,
+    interest: { nearest: 1, farEveryMs: 500, max: 1 },
+    now: () => now,
+  });
+  const { v1, v2, quiet } = mixed(hub);
+  hub.data(v1.po, pdp(mac(2), 20100, ghostPacket(1, 0x8b, 1, 0, 0, "Ana")));
+  hub.data(v2.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  for (const p of [v1, v2, quiet]) p.po.take();
+  const cut = (p: Uint8Array, n: number) => {
+    const out = new Uint8Array(n);
+    out.set(p.subarray(0, Math.min(n, p.length)));
+    return out;
+  };
+  const bad = [
+    cut(statePacket(1, 0x8b, 1, 0, 0), 23),
+    cut(statePacket(1, 0x8b, 1, 0, 0), 25),
+    cut(statePacket(1, 0x8b, 1, 0, 0), 4),
+    cut(identityPacket("X"), 95),
+    cut(identityPacket("X"), 97),
+    cut(ghostPacket(1, 0x8b, 1, 0, 0), 55),
+    cut(ghostPacket(1, 0x8b, 1, 0, 0), 24), // v1's magic, v2's size
+    new Uint8Array(24),
+    new Uint8Array(96),
+    new Uint8Array(56),
+    new Uint8Array(0),
+  ];
+  for (const payload of bad) {
+    // To the hub, from the v1 player (which stays v1), and to a MAC.
+    hub.data(v1.po, pdp(HUB_MAC, 20100, payload));
+    hub.data(v1.po, pdp(mac(2), 20100, payload));
+    assert.deepEqual(datagrams(v2.po.take()), [
+      [1, 20100, payload],
+      [1, 20100, payload],
+    ]);
+    assert.deepEqual(datagrams(quiet.po.take()), [[1, 20100, payload]]);
+  }
+  // The v1 player is still v1: v2 state reaches it translated.
+  const state = statePacket(2, 0x8b, 1, 0, 0);
+  hub.data(v2.po, pdp(HUB_MAC, 20100, state));
+  assert.deepEqual(datagrams(v1.po.take()), [[2, 20100, stateToV1(state)]]);
 });
 
 test("welcome: a chat line from Server to a Whetstone disc as it logs in, once a day", () => {

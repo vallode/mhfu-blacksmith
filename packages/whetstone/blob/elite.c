@@ -16,9 +16,9 @@
  * each field does.
  */
 #include "monsters.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/elite.ts). */
-extern const u8 rf_game_task[];    /* game_task.ovl's load address */
 /* game_task's per-species table: word-aligned, so its pointers are read with plain loads. */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 extern u8 *const rf_quest[];       /* the global holding the quest state */
@@ -26,7 +26,10 @@ extern u8 *const rf_rng[];         /* the global holding the game's random numbe
 extern const u8 rf_rng_streams[];  /* a constant: where its streams' u16 states are in it */
 extern const u8 rf_apply_size[];   /* game_task: scale = base scale × size% / 100 (m) */
 extern u8 *const rf_elite_renderer[]; /* the renderer, whose subject is the hunter */
-/* A constant: 2 where the renderer was found and elites follow the hunter, else 1. */
+extern u8 *const rf_elite_stage_manager[]; /* the global holding the stage manager */
+/* game_sub's stage-list table, at the map's pointer: {count, u16 *stages} per map. */
+extern const u8 rf_elite_stage_lists[];
+/* A constant: 2 where the renderer and stage lists were found and elites follow the hunter, else 1. */
 extern const u8 rf_elite_chase[];
 extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent */
 /*
@@ -35,12 +38,7 @@ extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent 
  */
 extern const u8 rf_elite_idle[];
 
-/* Weak: the Hunter's Pact's Hunted (pact.c) keeps monsters out of Base Camp. */
-extern int rf_pact_safe_area(u32 area) __attribute__((weak));
-
 /* The renderer's followed entity: the hunter, with its index and area. */
-#define SUBJECT 0xa84
-#define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
 /* A hunter's area at or past this isn't one (0xFFFF between areas): game_task's per-stage table (EU 0x09CE5008) has 268 entries. */
 #define MAX_AREA 268
@@ -49,29 +47,10 @@ extern int rf_pact_safe_area(u32 area) __attribute__((weak));
 
 /* A monster. */
 #define SLOTS 20
-#define EM_ID 0x1e8
-#define HP 0x2e4
-#define HP_MAX 0x41e
 #define BASE_SCALE 0x270  /* f32: model base scale (rf_apply_size multiplies by SIZE/100) */
-#define SIZE 0x274        /* u16: size in percent (read by kill/capture for Guild Card crowns) */
-#define RAGE_LEFT 0x56c   /* s16: frames of rage left */
-#define RAGE_NEEDED 0x570 /* s16: the rage meter's threshold */
-#define FLAGS 0x638       /* u32 */
-#define ENRAGED 0x20
-#define AREA 0x29a        /* u16: its area (the hunter's is at the same place) */
-#define DEST_AREA 0x2e0   /* u16: the area it's walking or flying to */
-#define ENGAGED 0x503     /* u8: a bit per hunter it's engaged with */
-#define ENGAGE_TIMER 0x514 /* s16 per hunter: frames until it gives up if it can't see them */
-#define ROUTE_MODE 0x506  /* u16: the route op's mode: 2 stepping, 3 an explicit area */
-#define ROUTE_AREA 0x504  /* u16: the area the route op names */
-#define ROUTE_AREA2 0x508 /* u16: the same, kept for the step op */
-#define ROUTE_GOAL 0x540  /* u16: the step op's remembered goal, 0xFFFF none */
-#define AREA_TIMER 0x550  /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
-#define ACTION_GROUP 0x298 /* u8: the running action's group: 1 movement, 2 posture (take-off, landing) */
 #define MODE_STEP 2
 #define MODE_AREA 3
-#define SPEED_BONUS 0x769 /* u8: % added to its animation speed; moves set and clear it */
 /* Its model's materials, its own copy: 16 bytes each from MATERIALS up to MATERIALS_END. */
 #define MATERIALS 0x58
 #define MATERIALS_END 0x5c
@@ -81,15 +60,7 @@ extern int rf_pact_safe_area(u32 area) __attribute__((weak));
 /* A material's colours: diffuse RGB at +0 (then alpha), ambient RGB at +4. */
 static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 
-/* game_task's species table: 0x1D0 bytes each. */
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_ENGAGE 0x146 /* s16: frames it stays engaged without seeing the hunter */
-#define CHUNK_RAGE 0x1ac /* the species' rage parameters, or 0: s16 threshold first */
-
 /* The quest state: time left, the quest file in memory and its reward tables. */
-#define QUEST_TIME_LEFT 0x10
-#define QUEST_FILE 0x50
-#define QUEST_REWARDS 0x5c
 /* The quest file's header. */
 #define FILE_POINTS 0x3c
 #define FILE_ZENNY 0x54
@@ -164,11 +135,6 @@ static s32 time_left;
 static u8 quest_over;
 static u32 frames, checked = ~0u;
 static u32 seed = 0x2545f491;
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
 
 static u32 percent(u32 value, u32 pct, u32 cap) {
   u32 out = value * pct / 100;
@@ -290,7 +256,7 @@ static void reward(void) {
 static void check_quest(void) {
   u8 *qs = *rf_quest;
   if (!qs) return;
-  s32 left = *(s32 *)(qs + QUEST_TIME_LEFT);
+  s32 left = *(s32 *)(qs + QUEST_TIME);
   if (quest_over || left > time_left) new_quest(qs);
   quest_over = 0;
   time_left = left;
@@ -331,18 +297,18 @@ static void tint(u8 *m, struct slot *s) {
 
 /* What the game rewrites, written again: speed, rage, size and colour. */
 static void boost(u8 *m, struct slot *s) {
-  if (m[SPEED_BONUS] == 0) m[SPEED_BONUS] = SPEED_PERCENT;
+  if (m[MONSTER_SPEED_BONUS] == 0) m[MONSTER_SPEED_BONUS] = SPEED_PERCENT;
 
-  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[EM_ID] * CHUNK_BYTES + CHUNK_RAGE);
+  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_RAGE);
   if (rage) {
     s16 needed = *(const s16 *)rage;
-    if (needed > 0 && *(s16 *)(m + RAGE_NEEDED) == needed) {
-      *(s16 *)(m + RAGE_NEEDED) = (s16)(needed * RAGE_NEEDED_PERCENT / 100);
+    if (needed > 0 && *(s16 *)(m + MONSTER_RAGE_NEEDED) == needed) {
+      *(s16 *)(m + MONSTER_RAGE_NEEDED) = (s16)(needed * RAGE_NEEDED_PERCENT / 100);
     }
-    u8 enraged = (*(u32 *)(m + FLAGS) & ENRAGED) != 0;
+    u8 enraged = (*(u32 *)(m + MONSTER_FLAGS) & MONSTER_ENRAGED) != 0;
     if (enraged && !s->enraged) {
-      s32 left = *(s16 *)(m + RAGE_LEFT);
-      if (left > 0) *(s16 *)(m + RAGE_LEFT) = (s16)percent((u32)left, RAGE_LONGER_PERCENT, 0x7fff);
+      s32 left = *(s16 *)(m + MONSTER_RAGE_LEFT);
+      if (left > 0) *(s16 *)(m + MONSTER_RAGE_LEFT) = (s16)percent((u32)left, RAGE_LONGER_PERCENT, 0x7fff);
     }
     s->enraged = enraged;
   }
@@ -353,7 +319,7 @@ static void boost(u8 *m, struct slot *s) {
    * reads +0x274 for its crown icon. Cap the boost so effective size stays <= SIZE_CAP.
    */
   u32 now_scale = *(u32 *)(m + BASE_SCALE);
-  u32 size = *(u16 *)(m + SIZE);
+  u32 size = *(u16 *)(m + MONSTER_SIZE);
   if (now_scale && size && now_scale != s->written_scale) {
     s->base_scale = now_scale;
     u32 boost_pct = SIZE_PERCENT - 100;
@@ -370,11 +336,6 @@ static void boost(u8 *m, struct slot *s) {
   tint(m, s);
 }
 
-static int in_ram(const void *p) {
-  u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000;
-}
-
 /*
  * An elite engaged with the hunter follows them into another area. The game
  * has its monsters walk off to an area it names (route op mode 3: the area in
@@ -383,46 +344,57 @@ static int in_ram(const void *p) {
  * the hunter's area is named instead, and its engagement doesn't run out
  * while they're apart. It also leaves the moment the hunter does (its area
  * time, which makes it leave at 0, is run out) and moves quicker on the way.
+ * Base Camp is safe: it isn't followed there (nor anywhere while the camp
+ * can't be told), but it stays engaged, so it follows once they come out.
  */
 static void chase(u8 *m, struct slot *s) {
   if ((u32)rf_elite_chase < 2) return;
   u8 *r = *rf_elite_renderer;
-  if (!in_ram(r)) return;
-  u8 *h = *(u8 **)(r + SUBJECT);
-  if (!in_ram(h)) return;
+  if (!rf_in_ram(r)) return;
+  u8 *h = *(u8 **)(r + CAMERA_SUBJECT);
+  if (!rf_in_ram(h)) return;
   u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  if (!(m[ENGAGED] & (1u << hi))) return;
-  u16 goal = *(u16 *)(h + AREA);
+  if (!(m[MONSTER_ENGAGED] & (1u << hi))) return;
+  u16 goal = *(u16 *)(h + UNIT_AREA);
   if (goal >= MAX_AREA) return;
-  if (*(u16 *)(m + AREA) == goal) {
+  if (*(u16 *)(m + UNIT_AREA) == goal) {
     rf_monster_to_floor(m, h);
     return;
   }
-  if (rf_pact_safe_area && rf_pact_safe_area(goal)) return;
-  /* Once per change of area: its area time runs out, and the game's own sets it again in the next. */
-  u32 key = (u32)*(u16 *)(m + AREA) << 16 | goal;
+  u16 camp;
+  if (!rf_map_stages(rf_quest_map(rf_elite_stage_manager), rf_elite_stage_lists, &camp)) return;
+  const int in_camp = goal == camp;
+  /*
+   * Once per change of area (going into camp and out again is two): its area
+   * time runs out, and the game's own sets it again in the next.
+   */
+  u32 key = (u32)*(u16 *)(m + UNIT_AREA) << 16 | goal;
   if (key != s->chase_key) {
     s->chase_key = key;
     s->chase_frames = 0;
-    if (*(s16 *)(m + AREA_TIMER) > 0) *(s16 *)(m + AREA_TIMER) = 0;
+    if (!in_camp && *(s16 *)(m + MONSTER_AREA_TIMER) > 0) *(s16 *)(m + MONSTER_AREA_TIMER) = 0;
   }
-  /* Engaged only for so long, so a hunter it can't get to isn't chased for the rest of the quest. */
+  /*
+   * Engaged only for so long, so a hunter it can't get to (or who stays in
+   * camp) isn't chased for the rest of the quest.
+   */
   if (s->chase_frames++ < CHASE_FRAMES) {
-    const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
-    *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
+    const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
+    *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
   }
-  u16 mode = *(u16 *)(m + ROUTE_MODE);
+  if (in_camp) return;
+  u16 mode = *(u16 *)(m + MONSTER_ROUTE_MODE);
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
-  u8 group = m[ACTION_GROUP];
+  u8 group = m[UNIT_ACTION_GROUP];
   if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
-      m[SPEED_BONUS] < CHASE_SPEED) {
-    m[SPEED_BONUS] = CHASE_SPEED;
+      m[MONSTER_SPEED_BONUS] < CHASE_SPEED) {
+    m[MONSTER_SPEED_BONUS] = CHASE_SPEED;
   }
-  if (mode == MODE_AREA && *(u16 *)(m + ROUTE_AREA) != goal) {
-    *(u16 *)(m + ROUTE_AREA) = goal;
-    *(u16 *)(m + ROUTE_AREA2) = goal;
-    *(u16 *)(m + DEST_AREA) = goal;
-    *(u16 *)(m + ROUTE_GOAL) = 0xffff;
+  if (mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
+    *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
+    *(u16 *)(m + MONSTER_DEST_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
   }
 }
 
@@ -449,8 +421,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
      * and monsters spawning already damaged (repel-carryover Elder Dragons)
      * never roll elite.
      */
-    s16 max_hp = *(s16 *)(m + HP_MAX);
-    s16 cur_hp = *(s16 *)(m + HP);
+    s16 max_hp = *(s16 *)(m + UNIT_HP_MAX);
+    s16 cur_hp = *(s16 *)(m + UNIT_HP);
     if (max_hp > 0 && cur_hp > 0 && cur_hp >= max_hp && !rf_monster_is_siege(m)) {
       s->elite = random(m) % 100 < (u32)rf_elite_chance;
       if (s->elite) {
@@ -464,7 +436,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_by(&b->attack, ATTACK_BOOST);
   rf_boost_idle(b, (u32)rf_elite_idle - 1u);
   rf_boost_speed(b, TAIL_SPEED);
-  if (*(s16 *)(m + HP) > 0) {
+  if (*(s16 *)(m + UNIT_HP) > 0) {
     boost(m, s);
     chase(m, s);
   }
@@ -474,7 +446,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
 static void pad(u8 *p) {
   (void)p;
   frames++;
-  if (!game_task_loaded()) quest_over = 1;
+  if (!rf_game_task_loaded()) quest_over = 1;
 }
 
 void rf_elite_init(u32 reason, u8 *save) {

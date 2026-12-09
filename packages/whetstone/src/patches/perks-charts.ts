@@ -17,7 +17,7 @@
  * Mountains 11/21 and Great Forest 30/31, day and night.
  */
 import type { HookCall, HookSites } from "./game-hooks.js";
-import { findUnique, hiLo, maskImmediates } from "./mips.js";
+import { findUnique, hiLo, maskImmediates, type Segment } from "./mips.js";
 
 /**
  * The map draw's stage-manager and stage-list read (EU 0x08843654), every
@@ -42,19 +42,31 @@ export interface Charts {
   calls: HookCall[];
 }
 
-/** The stage manager and stage-list globals, or why this disc's map draw doesn't match. */
-export function prepareCharts(vanillaEboot: Buffer, sites: HookSites): Charts | string {
-  const mismatch = "this game's map code doesn't match";
-  const { segment } = sites;
+/**
+ * The stage manager global and game_sub's stage-list table, from the map
+ * draw's read, or why this disc's map draw doesn't match. Elites use them too,
+ * to keep out of Base Camp.
+ */
+export function findStageGlobals(
+  vanillaEboot: Buffer,
+  segment: Segment,
+): { manager: number; lists: number } | string {
   const [site] = findUnique(vanillaEboot, segment, [STAGE_MAP_SIGNATURE], maskImmediates);
-  if (site == null) return mismatch;
+  if (site == null) return "this game's map code doesn't match";
   const at = segment.offset + (site - segment.vaddr);
   const word = (k: number) => vanillaEboot.readUInt32LE(at + k * 4);
+  // `lui`/`lw` loads the global, `lui`/`addiu` gives the table's pointer field.
+  return { manager: hiLo(word(0), word(1)), lists: hiLo(word(4), word(5)) };
+}
+
+/** The stage manager and stage-list globals, or why this disc's map draw doesn't match. */
+export function prepareCharts(vanillaEboot: Buffer, sites: HookSites): Charts | string {
+  const stages = findStageGlobals(vanillaEboot, sites.segment);
+  if (typeof stages === "string") return stages;
   return {
     externs: {
-      // `lui`/`lw` loads the global, `lui`/`addiu` gives the table's pointer field.
-      rf_chart_stage_manager: hiLo(word(0), word(1)),
-      rf_chart_stage_lists: hiLo(word(4), word(5)),
+      rf_chart_stage_manager: stages.manager,
+      rf_chart_stage_lists: stages.lists,
       rf_perks_charts: 1,
     },
     calls: [],

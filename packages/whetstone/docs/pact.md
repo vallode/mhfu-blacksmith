@@ -560,7 +560,7 @@ limit), and its sounds are the reward screen's menu sounds
 (`findSoundExterns`, which also says which button chooses on the disc for the
 controls' icon).
 
-What it found (EU and JP; `src/patches/pact.ts` and
+What it found (EU and JP; `src/patches/pact.ts`, `pact-pool.ts` and
 `docs/code-loader.md` have the details):
 
 - The quest object (the HUD object `+0x1220`) holds the clock (ticks left),

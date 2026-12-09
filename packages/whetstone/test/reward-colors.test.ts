@@ -1,25 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks, type HookSites } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK, type HookSites } from "../src/patches/game-hooks.js";
 import { FILL_SIGNATURE, WINDOW_SIGNATURE } from "../src/patches/hud-text.js";
 import { ADDIU, LUI, hi16, jalTo } from "../src/patches/mips.js";
 import { PICKER_SIGNATURE, QUEST_REWARD_SIGNATURE } from "../src/patches/poogie-luck.js";
 import { prepareRewardColors, rewardColorsObjects } from "../src/patches/reward-colors.js";
 import { REWARD_DRAW_SIGNATURE } from "../src/patches/send-all.js";
+import { GAME_TASK, HUD, SAVE, VADDR, bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const CTRL_READ = 0x0890e120;
 const CTRL = 0x09fe0000;
-const HUD = 0x09a04ba0;
-const SAVE = 0x09999c60;
 const REWARDS = SAVE + 0x390;
-const GAME_TASK = 0x09a5f200;
 const QUEST_GLOBAL = 0x08a62c7c;
 const QUEST = 0x09b20000;
 const TABLES = 0x09b21000;
@@ -104,33 +98,26 @@ function gameSort(cpu: Cpu, from: number, to: number) {
 }
 
 function harness() {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...rewardColorsObjects()],
-    BLOB,
-    EXTERNS,
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.hud, target: GAUGES },
-      { hook: HOOK.pad, target: CTRL_READ },
-    ],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: 0x0886fefc, target: RAND },
-      { call: 0x08870044, target: CAP_BREAK },
-      { call: 0x088725f4, target: PICKER },
-      { call: 0x088256a4, target: ICON_BATCH },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: rewardColorsObjects(),
+    externs: EXTERNS,
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.hud, target: GAUGES },
+        { hook: HOOK.pad, target: CTRL_READ },
+      ],
+      calls: [
+        { call: 0x0886fefc, target: RAND },
+        { call: 0x08870044, target: CAP_BREAK },
+        { call: 0x088725f4, target: PICKER },
+        { call: 0x088256a4, target: ICON_BATCH },
+      ],
+    },
+    stubs: [HUD_UPDATE, GAUGES],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const fills: FillCall[] = [];
@@ -139,8 +126,6 @@ function harness() {
   let capDraws: { slot: number; item: number; qty: number; capture: boolean }[] = [];
   let iconBatchCalls = 0;
 
-  cpu.native.set(HUD_UPDATE, () => 0);
-  cpu.native.set(GAUGES, () => 0);
   cpu.native.set(CTRL_READ, () => 1);
   cpu.native.set(RAND, () => randQueue.shift() ?? 0);
   cpu.native.set(PICKER, () => 0);
@@ -197,7 +182,7 @@ function harness() {
   cpu.setU32(QUEST + 0x5c, TABLES);
   cpu.setU16(TABLES, 0x8000);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const rollDraw = (slot: number, threshold: number, randVal: number, item?: number) => {
     randQueue = [randVal];
@@ -221,7 +206,7 @@ function harness() {
   const tag = (slot: number, item: number, category: number) => {
     cpu.setU16(REWARDS + slot * 4, item);
     cpu.setU16(REWARDS + slot * 4 + 2, 1);
-    cpu.call(blob.symbols.get("rf_reward_tag")!, [slot, category]);
+    cpu.call(g.symbol("rf_reward_tag"), [slot, category]);
   };
 
   const drawGrid = (state: number, cursor: number, comrade = 0) => {
@@ -370,7 +355,6 @@ test("Treasure Hunting quests (no 0x8000 main table) tag quest slots as Bonus", 
 
 /** Synthetic EBOOT with every signature and checked word for `prepareRewardColors`. */
 function syntheticEboot() {
-  const VADDR = 0x08804000;
   const OFFSET = 0x100;
   const SIZE = 0x4000;
   const elf = Buffer.alloc(OFFSET + SIZE);
@@ -466,10 +450,14 @@ test("prepareRewardColors finds all externs and calls, and rejects mismatched EB
     rf_reward_cap_prob: CAP_PROB,
   });
   assert.deepEqual(found.calls, {
-    roll: { call: s.rewardWalkAt - 0x2c, target: s.randAt },
-    capBreak: { call: s.rewardWalkAt + 0x11c, target: s.capBreakAt },
-    capPick: { call: s.capBreakAt + 0x1b0, target: s.pickerAt },
-    grid: { call: s.gridAt + 0x248, target: s.iconBatchAt },
+    roll: { call: s.rewardWalkAt - 0x2c, target: s.randAt, site: "rf_reward_roll_site" },
+    capBreak: {
+      call: s.rewardWalkAt + 0x11c,
+      target: s.capBreakAt,
+      site: "rf_reward_cap_break_site",
+    },
+    capPick: { call: s.capBreakAt + 0x1b0, target: s.pickerAt, site: "rf_reward_cap_pick_site" },
+    grid: { call: s.gridAt + 0x248, target: s.iconBatchAt, site: "rf_reward_grid_site" },
   });
 
   // Corrupting a checked grid layout constant rejects cleanly.

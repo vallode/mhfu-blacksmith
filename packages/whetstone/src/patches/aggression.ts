@@ -1,7 +1,7 @@
 /**
  * Shorter pauses between a monster's moves, and quicker recoveries and
  * turns: part of Monster aggression (`monsterAi.aggression`, whose odds are
- * data, `src/shuffles/monster-ai.ts`) and of elites (`elites.enabled`). Blob
+ * data, `src/patches/monster-ai.ts`) and of elites (`elites.enabled`). Blob
  * code on the shared monster boosts (`blob/monsters.c`) ends a large
  * monster's idle once it has stood in it for a cap, and plays a move faster
  * once it's past its last hit: `blob/aggression.c` sets the aggression's cap
@@ -26,7 +26,7 @@
  *   channels' speeds to 2 × `+0x4B0` × (100 + `+0x769`) / 100: `+0x769`
  *   (u8) is a percent bonus that some moves set (Tigrex's charge) and a
  *   change of move clears. Raising it mid-move speeds the rest of the move.
- * - When a move's last hit ends is data: `src/shuffles/monster-motions.ts`,
+ * - When a move's last hit ends is data: `src/patches/monster-motions.ts`,
  *   by species and motion record (`+0x324` - 1000), against the frame of
  *   the body's first channel (`+0x90`, f32). A move whose only hits are
  *   light contact (turns, mostly) goes faster all through.

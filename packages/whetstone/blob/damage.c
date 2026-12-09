@@ -15,12 +15,9 @@
  * Whetstone's save data; until then it's the disc's.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/damage.ts). */
-extern const u8 rf_game_task[];      /* game_task.ovl's load address */
-extern u8 *const rf_printer[];       /* the global holding the text printer */
-extern const u8 rf_print[];          /* print(printer, x, y, format, ...): reads ~C codes */
-extern u8 *const rf_camera[];        /* the global holding the camera */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
 extern const u8 rf_joint_pos[];      /* joint_pos(entity, out vec3, joint) */
 /* A constant, not an address: the disc's default MODE_* + 1 (an extern's address is never 0). */
@@ -39,8 +36,6 @@ static u32 mode(void) {
 }
 
 /* Monsters. */
-#define HP 0x2e4
-#define DEFENSE 0x384 /* float: the part damage's multiplier */
 /* The attack record: element flags, and the hit's quality. */
 #define ATTACK_ELEMENT 0x28 /* u16 */
 #define ATTACK_CRIT 0x2b    /* u8: affinity's roll */
@@ -53,18 +48,11 @@ static u32 mode(void) {
 #define E_DRAGON 0x100
 #define ZONE_SHOT 3
 /* The HUD object (the hooks' argument) and the printer. */
-#define HUD_HUNTER 0x530
-#define Q_TIME 0x1230 /* s32 ticks left, counting down */
-#define GLYPH_W 0x12c
-#define GLYPH_H 0x12d
-#define COLOUR 0x12e /* the ~C code's number */
-#define LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
-#define LINE_H 0x15f
 
 #define SCREEN_W 480
 #define SCREEN_H 272
 
-/* Colours (randomfu's src/hints/style.ts). */
+/* Colours (packages/randomfu/src/hints/style.ts). */
 enum { WHITE, ORANGE, FIRE, WATER, ICE, THUNDER, DRAGON, BLACK, FLASH, RED, GREY };
 static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9};
 
@@ -118,6 +106,15 @@ static u8 stale;
 #define STROBE 6   /* ticks a critical's number strobes red and yellow */
 #define HOP 10     /* ticks a critical's number hops up for */
 #define SPARKS 8   /* ticks a critical's sparks fly */
+/*
+ * Room kept over the start of a number that shows for `life` ticks: the most
+ * it fans up (6), its rise until it starts to shrink away (a critical's hop is
+ * over by then), and half the biggest settled number (11). A negative one
+ * rises only at first (12), then sinks. Under the start, room for a split's
+ * element number, set lower, or a negative one sunk.
+ */
+#define RISE_ROOM(life) (6 + 12 + ((s32)(life) - FADE) + 11)
+#define SINK_ROOM 24
 
 #define CRIT 1
 #define NEGATIVE 2
@@ -142,16 +139,16 @@ typedef struct {
   u8 bangs, sparks; /* how many "!" and sparks a critical has */
   u8 motion;        /* the crit it moves as: its own, or its raw number's */
   s8 dx, dy;
+  u8 lead; /* a split's element number: its raw number's place in pops + 1; else 0 */
 } __attribute__((aligned(16))) pop_t;
 static pop_t pops[POPS];
 static u32 spread;
+/* How far each number was moved this frame to keep it on screen, for its element number to follow. */
+static s16 moved_x[POPS], moved_y[POPS];
+/* The screen's top left corner, where text is printed (ratio.c's squash moves it). */
+static s32 edge_x, edge_y;
 
 static u32 screen[4] __attribute__((aligned(16)));
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
 
 static void clear(void) {
   for (u32 k = 0; k < POPS; k++) pops[k].live = 0;
@@ -191,6 +188,7 @@ static pop_t *add_pop(u8 *m, u32 joint, u32 value, u32 colour, u32 size, u32 wea
   p->life = LIFE + (crit == CRIT ? LINGER : 0);
   p->age = 0;
   p->live = 1;
+  p->lead = 0;
   spread = (spread + 1) % 5; /* a few hits at one joint fan out */
   p->dx = (s8)(((s32)spread - 2) * 8);
   p->dy = (s8)(-(s32)(spread & 1) * 6);
@@ -226,14 +224,14 @@ static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   u8 *m = h->monster;
   const u32 shown = mode();
-  if (shown == MODE_OFF || !hud || !m || h->damage <= 0 || *(s16 *)(m + HP) <= 0) return;
+  if (shown == MODE_OFF || !hud || !m || h->damage <= 0 || *(s16 *)(m + UNIT_HP) <= 0) return;
   if (!h->hunter || h->hunter != *(u8 **)(hud + HUD_HUNTER)) return; /* only the hunter's own */
   if (!h->attack || !h->hitbox || !h->zone) return;
   const u32 joint = *(u16 *)(h->hitbox + RF_HITBOX_JOINT);
-  const u32 defense = *(u32 *)(m + DEFENSE);
+  const u32 defense = *(u32 *)(m + MONSTER_DEFENSE);
   const u32 quality = h->attack[RF_ATTACK_QUALITY];
   /* Only Gunner shots (not Blademaster bounces or fixed-damage shells/bombs) use ZONE_SHOT. */
-  const u32 melee = h->hunter[0x4e9] == 5;
+  const u32 melee = h->hunter[HUNTER_WEAPON_KIND] == 5;
   const u32 fixed = h->attack[0x1f] == 0x0b;
   const u32 weak = !fixed && (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
   const u32 roll = h->attack[ATTACK_CRIT];
@@ -255,6 +253,7 @@ static void hit(u8 *arg) {
       /* To the right of the raw number, its baseline a little lower. */
       q->dx = (s8)(p->dx + (s32)(chars(p) * p->size + digits(e) * esize) / 4 + 4);
       q->dy = (s8)(p->dy + (s32)(p->size - esize) / 2 + 4);
+      if (q != p) q->lead = (u8)(p - pops + 1);
     }
   } else {
     add_pop(m, joint, total, base, size_of(total, weak, crit), weak, crit, big);
@@ -274,11 +273,11 @@ static void tick(u32 ticks) {
 }
 
 static void frame(u8 *q) {
-  if (!game_task_loaded()) {
+  if (!rf_game_task_loaded()) {
     hud = 0;
     return;
   }
-  s32 time = *(s32 *)(q + Q_TIME);
+  s32 time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   if (quest_over || hud != q || time > last_time) clear(); /* a new quest */
   quest_over = 0;
   hud = q;
@@ -293,12 +292,12 @@ static void frame(u8 *q) {
 
 static void pad(u8 *p) {
   (void)p;
-  if (!game_task_loaded()) quest_over = 1;
+  if (!rf_game_task_loaded()) quest_over = 1;
 }
 
 /* --- Drawing (hook 1). --- */
 
-/* Where a world position shows on screen; 0 when it's behind or off it. */
+/* Where a world position shows on the screen, unsquashed; 0 when it's behind or off either side. */
 static int project(const u32 *at, s32 *x, s32 *y) {
   u8 *camera = *rf_camera;
   if (!camera) return 0;
@@ -309,17 +308,14 @@ static int project(const u32 *at, s32 *x, s32 *y) {
   if (!positive(screen[3]) || (screen[2] >> 31)) return 0;
   *x = ftoi(screen[0]);
   *y = ftoi(screen[1]);
-  if (*x <= -32 || *x >= SCREEN_W + 32 || *y <= -32 || *y >= SCREEN_H + 32) return 0;
-  /* Its text is drawn with the frame's, squashed towards the middle. */
-  if (rf_ratio_out) rf_ratio_out(x, y);
-  return 1;
+  return *x > -32 && *x < SCREEN_W + 32;
 }
 
 static const char percent_s[] = "%s";
 
 /* In the printer's colour, not a leading ~C code, which would cost an empty run (see SPARKING). */
 static void print_at(u8 *printer, s32 x, s32 y, u32 colour, const char *text) {
-  printer[COLOUR] = codes[colour];
+  printer[PRINTER_COLOUR] = codes[colour];
   rf_call8(rf_print, (u32)printer, (u32)x, (u32)y, (u32)percent_s, (u32)text, 0, 0, 0);
 }
 
@@ -331,11 +327,11 @@ static void print_at(u8 *printer, s32 x, s32 y, u32 colour, const char *text) {
 static void print(u8 *printer, s32 x, s32 y, u32 size, u32 colour, const char *text, u32 n) {
   if (size < 4) return;
   const u32 w = size + size / 8;
-  printer[GLYPH_W] = (u8)w;
-  printer[GLYPH_H] = printer[LINE_H] = (u8)size;
+  printer[PRINTER_GLYPH_W] = (u8)w;
+  printer[PRINTER_GLYPH_H] = printer[PRINTER_LINE_H] = (u8)size;
   x -= (s32)(n * w / 4);
   y -= (s32)size / 2;
-  if (!rf_ratio_out && (x < 0 || y < 0)) return;
+  if (x < edge_x || y < edge_y) return;
   const s32 drop = size >= 20 ? 2 : 1;
   for (s32 k = 0; k < 2; k++) print_at(printer, x + drop + k, y + drop, BLACK, text);
   for (s32 k = 0; k < 2; k++) print_at(printer, x + k, y, colour, text);
@@ -351,19 +347,37 @@ static void draw_sparks(u8 *printer, s32 x, s32 y, u32 size, u32 n, u32 age, u32
   const s32 out = (s32)(age + 2) * 3, half_w = (s32)(n * size) / 4, half_h = (s32)size / 2;
   const u32 colour = (age & 1) && strobes() ? WHITE : FLASH;
   const u32 spark_size = 12 - age, w = spark_size + spark_size / 8;
-  printer[GLYPH_W] = (u8)w;
-  printer[GLYPH_H] = printer[LINE_H] = (u8)spark_size;
+  printer[PRINTER_GLYPH_W] = (u8)w;
+  printer[PRINTER_GLYPH_H] = printer[PRINTER_LINE_H] = (u8)spark_size;
   for (u32 k = 0; k < sparks; k++) {
     const s32 sx = spark_dir[k][0], sy = spark_dir[k][1];
     const s32 at_x = x + (sx < 0 ? -half_w : sx ? half_w : 0) + sx * out / 3 - (s32)w / 4;
     const s32 at_y = y + (sy < 0 ? -half_h : half_h) + sy * out / 3 - (s32)spark_size / 2;
-    if (rf_ratio_out || (at_x >= 0 && at_y >= 0)) print_at(printer, at_x, at_y, colour, spark);
+    if (at_x >= edge_x && at_y >= edge_y) print_at(printer, at_x, at_y, colour, spark);
   }
 }
 
-static void draw_pop(u8 *printer, const pop_t *p) {
+/* A split's element number's raw number, while it shows. */
+static const pop_t *lead_of(const pop_t *p) {
+  if (!p->lead) return 0;
+  const pop_t *l = &pops[p->lead - 1];
+  return l != p && l->live && !l->lead && l->age == p->age ? l : 0;
+}
+
+static void draw_pop(u8 *printer, u32 k) {
+  const pop_t *p = &pops[k];
+  moved_x[k] = moved_y[k] = 0;
   s32 x, y;
   if (!project(p->at, &x, &y)) return;
+  /*
+   * A tall monster's part can be over the top (or under the bottom): the
+   * number starts on screen, with room to rise. A split's two share it.
+   */
+  const s32 room = RISE_ROOM(p->motion == NEGATIVE ? FADE : p->life);
+  if (y < room) y = room;
+  if (y > SCREEN_H - SINK_ROOM) y = SCREEN_H - SINK_ROOM;
+  /* Its text is drawn with the frame's, squashed towards the middle. */
+  if (rf_ratio_out) rf_ratio_out(&x, &y);
   const u32 age = p->age, crit = p->crit;
   s32 size = p->size;
   if (crit == CRIT) {
@@ -393,14 +407,17 @@ static void draw_pop(u8 *printer, const pop_t *p) {
   text[n] = 0;
   for (u32 k = digits(p->value); k < n; k++) text[k] = '!';
   for (u32 k = digits(p->value); k--; v /= 10) text[k] = (char)('0' + v % 10);
-  x += p->dx + sx;
-  y += p->dy + sy - rise;
-  if (crit == CRIT && !rf_ratio_out) {
-    /* Kept on screen: print() drops text past the left or top, and the slam is wide. */
-    const s32 left = (s32)(n * (u32)(size + size / 8) / 4), top = size / 2;
-    if (x < left) x = left;
-    if (y < top) y = top;
-  }
+  /* An element number moves as its raw number was moved, so the two stay apart. */
+  const pop_t *lead = lead_of(p);
+  s32 mx = lead ? moved_x[lead - pops] : 0, my = lead ? moved_y[lead - pops] : 0;
+  x += p->dx + sx + mx;
+  y += p->dy + sy - rise + my;
+  /* Kept on screen: print() drops text past the left or top, and a critical's slam is wide. */
+  const s32 left = edge_x + (s32)(n * (u32)(size + size / 8) / 4), top = edge_y + size / 2;
+  if (x < left) mx += left - x, x = left;
+  if (y < top) my += top - y, y = top;
+  moved_x[k] = (s16)mx;
+  moved_y[k] = (s16)my;
   print(printer, x, y, (u32)(size > 0 ? size : 0), colour, text, n);
   if (p->sparks && age < SPARKS) {
     draw_sparks(printer, x, y, (u32)size + (u32)size / 8, n, age, p->sparks);
@@ -408,28 +425,35 @@ static void draw_pop(u8 *printer, const pop_t *p) {
 }
 
 static void draw(u8 *q) {
-  if (!hud || q != hud || !game_task_loaded()) return;
+  if (!hud || q != hud || !rf_game_task_loaded()) return;
   if (mode() == MODE_OFF) {
     clear(); /* turned off in game: what's showing goes too */
     return;
   }
   u8 *printer = *rf_printer;
   if (!printer) return;
-  const u8 w = printer[GLYPH_W], h = printer[GLYPH_H], lh = printer[LINE_H],
-           layer = printer[LAYER], colour = printer[COLOUR];
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H], lh = printer[PRINTER_LINE_H],
+           layer = printer[PRINTER_LAYER], colour = printer[PRINTER_COLOUR];
   if (rf_ratio_full) rf_ratio_full(); /* over the world, not in the panel */
-  printer[LAYER] = 0; /* under the rest of the HUD */
+  printer[PRINTER_LAYER] = 0; /* under the rest of the HUD */
+  edge_x = edge_y = 0;
+  if (rf_ratio_out) rf_ratio_out(&edge_x, &edge_y);
+  /* An element number right after its raw number, to follow where that was moved. */
   for (u32 k = 0; k < POPS; k++) {
-    if (pops[k].live) draw_pop(printer, &pops[k]);
+    if (!pops[k].live || lead_of(&pops[k])) continue;
+    draw_pop(printer, k);
+    for (u32 j = 0; j < POPS; j++) {
+      if (pops[j].live && lead_of(&pops[j]) == &pops[k]) draw_pop(printer, j);
+    }
   }
-  printer[GLYPH_W] = w;
-  printer[GLYPH_H] = h;
-  printer[LINE_H] = lh;
-  printer[LAYER] = layer;
-  printer[COLOUR] = colour;
+  printer[PRINTER_GLYPH_W] = w;
+  printer[PRINTER_GLYPH_H] = h;
+  printer[PRINTER_LINE_H] = lh;
+  printer[PRINTER_LAYER] = layer;
+  printer[PRINTER_COLOUR] = colour;
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   /*
-   * During Quest Clear, Q_TIME stops while the HUD still draws (unlike pause,
+   * During Quest Clear, QUEST_TIME stops while the HUD still draws (unlike pause,
    * which skips hook 1). Wait 4 consecutive frozen frames (past any 60fps
    * half-frame cadence) before advancing pops so killing-blow numbers animate
    * and fade out instead of freezing for 60 seconds.

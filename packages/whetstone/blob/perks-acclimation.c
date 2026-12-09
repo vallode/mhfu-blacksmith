@@ -30,7 +30,6 @@ extern const u8 rf_perks_acclimation_site[]; /* its first call: the Hot Drink's 
 extern u8 *const rf_perks_acclimation_stage[]
     __attribute__((weak)); /* the global holding the stage manager */
 
-#define ACCLIMATION_MAP 0x284
 #define ACCLIMATION_CALLS 2
 #define ACCLIMATION_HOT 0
 #define ACCLIMATION_COOL 1
@@ -86,7 +85,7 @@ static int acclimation_doubles(int drink) {
   if ((u32)rf_perks_acclimation_stage == 0) return 0;
   u8 *manager = *rf_perks_acclimation_stage;
   if (!manager) return 0;
-  const int area = acclimation_area(*(u32 *)(manager + ACCLIMATION_MAP));
+  const int area = acclimation_area(*(u32 *)(manager + STAGE_MAP));
   acclimation_find();
   const u32 p = acclimation_perk(area);
   if (!p || !owned(p)) return 0;

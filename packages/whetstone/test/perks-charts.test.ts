@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const HUNTER = 0x09b30000;
 /** The stage manager global, and the stage-list table's pointer field. */
 const MGR_GLOBAL = 0x09b20000;
@@ -59,7 +55,7 @@ const CAMPS = new Map([
   [13, 900],
 ]);
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -74,25 +70,18 @@ const at = (name: string) => {
 
 /** The map draw's check through hook 8, with the stage manager and the stage lists. */
 function charts({ found = true } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    rf_perks_charts: found ? 1 : 0,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, rf_perks_charts: found ? 1 : 0 },
+    hooks: {
+      calls: [
+        { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+        { call: MAP_CALL, target: HAS_MAP },
+      ],
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
-      { call: MAP_CALL, target: HAS_MAP },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[k]! >>> 0;
 
   let carriesMap = 0;
@@ -107,11 +96,12 @@ function charts({ found = true } = {}) {
   cpu.setU32(MGR_GLOBAL, MGR);
   for (const [map, camp] of CAMPS) {
     const ptr = STAGES + map * 16;
+    cpu.setU32(LISTS + map * 8 - 4, 8);
     cpu.setU32(LISTS + map * 8, ptr);
     cpu.setU16(ptr, camp);
   }
   cpu.setU32(SAVE + 0x696ec, 5000);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   const own = (...names: string[]) => {
     for (const n of names) {

@@ -37,11 +37,7 @@ extern const u8 rf_sound[]; /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
 extern u8 *const rf_sound_object[];
 
 /* The quest, in the HUD object. */
-#define Q_STATE 0x1220 /* u8: 0 under way, 1 over (banner and wait), 2 to the rewards */
-#define Q_STEP 0x1221
 #define Q_FLAGS 0x1248
-#define Q_COUNTDOWN 0x1930 /* s32: frames, 30 a second */
-#define HUD_FLAGS 0x1194   /* u32: bit 1 hides the gauges (the gauge routine checks it too) */
 #define GAUGES_HIDDEN 2
 #define OVER 1
 #define BANNER 1 /* state 1's steps */
@@ -49,15 +45,12 @@ extern u8 *const rf_sound_object[];
 #define TREASURE_HUNTING 0x10 /* Q_FLAGS */
 
 /* The START menu, in the HUD object. The game doesn't pause for it. */
-#define MENU_OPEN 0x52d
 #define MENU_STATE 0x57c  /* 0 the list, 1 an entry running; with another the layer draws neither */
 #define MENU_NEITHER 2
 #define MENU_CURSOR 0x57d /* kept between opens */
 #define ABANDON 10        /* its row */
 /* The help bar: shown with bit 2, its message (the cursor's row; 0xFFFF draws none). */
-#define HELP_SHOWS 0x5e8
 #define HELP_BAR 4
-#define HELP_MESSAGE 0x5fc
 #define NO_HELP 0xffff
 #define CLOSE RF_BUTTON_START /* run()'s result: the menu closes (the back button: to its list) */
 #define SOUND_MOVE 23         /* between Yes and No, as the game's */
@@ -86,27 +79,27 @@ static void quest_frame(u8 *q) {
   if (drawn) drawn--;
   live = RECENT;
   row = rf_quest_row ? rf_quest_row() : 0;
-  over = q[Q_STATE] == OVER;
-  if (!q[MENU_OPEN] || !(over || row)) chosen = 0;
+  over = q[HUD_QUEST + QUEST_STATE] == OVER;
+  if (!q[HUD_MENU_OPEN] || !(over || row)) chosen = 0;
   if (!over || row) {
     ending = 0;
     if (moved && q[MENU_CURSOR] == ABANDON) q[MENU_CURSOR] = cursor;
     moved = 0;
     return;
   }
-  if (!q[MENU_OPEN] && q[MENU_CURSOR] != ABANDON) {
+  if (!q[HUD_MENU_OPEN] && q[MENU_CURSOR] != ABANDON) {
     moved = 1;
     cursor = q[MENU_CURSOR];
     q[MENU_CURSOR] = ABANDON;
   }
-  const u8 step = q[Q_STEP];
+  const u8 step = q[HUD_QUEST + QUEST_STEP];
   if (step != BANNER && step != WAIT) return;
   if (ending) {
-    q[Q_STEP] = WAIT;
-    *(s32 *)(q + Q_COUNTDOWN) = 1;
+    q[HUD_QUEST + QUEST_STEP] = WAIT;
+    *(s32 *)(q + HUD_QUEST + QUEST_COUNTDOWN) = 1;
   } else if (step == BANNER && hud_on && !(*(const u32 *)(q + Q_FLAGS) & TREASURE_HUNTING)) {
-    q[Q_STEP] = WAIT;
-    *(s32 *)(q + Q_COUNTDOWN) += LONGEST - BANNER_TIME; /* what's left of the banner counts */
+    q[HUD_QUEST + QUEST_STEP] = WAIT;
+    *(s32 *)(q + HUD_QUEST + QUEST_COUNTDOWN) += LONGEST - BANNER_TIME; /* what's left of the banner counts */
   }
 }
 
@@ -176,7 +169,7 @@ static s32 answer(u8 *q, u32 b) {
   if (no != was) rf_call9(rf_sound, (u32)*rf_sound_object, 0, SOUND_MOVE, 0, 0, 0, 0, 0, 0);
   if (b & (u32)rf_menu_confirm) {
     if (no) return (s32)back;
-    if (row) row->yes(q + Q_STATE); /* the quest object: its state is its first byte */
+    if (row) row->yes(q + HUD_QUEST + QUEST_STATE); /* the quest object: its state is its first byte */
     else ending = 1;
     return CLOSE;
   }
@@ -188,7 +181,7 @@ static s32 answer(u8 *q, u32 b) {
  * of it, and ours drawn.
  */
 static void menu_draw(struct rf_menu *m, u8 *q) {
-  u16 *message = (u16 *)(q + HELP_MESSAGE);
+  u16 *message = (u16 *)(q + HUD_HELP_MESSAGE);
   const u16 was = *message;
   const u8 state = q[MENU_STATE];
   if (state && !chosen) return; /* another entry */
@@ -200,7 +193,7 @@ static void menu_draw(struct rf_menu *m, u8 *q) {
   q[MENU_STATE] = state;
   if (chosen) {
     question(q);
-  } else if (*(const u32 *)(q + HELP_SHOWS) & HELP_BAR) {
+  } else if (*(const u32 *)(q + HUD_HELP) & HELP_BAR) {
     ((void (*)(u8 *, const u8 *, const char *, u32))rf_window)(q, rf_help_rect,
                                                               row ? row->help : help, 0xff);
   }
@@ -219,13 +212,13 @@ static void menu(u8 *arg) {
   }
   u8 *q = (u8 *)m->args[0];
   if (call == RF_MENU_DRAW) {
-    if (q[MENU_OPEN] && q[MENU_CURSOR] == ABANDON) menu_draw(m, q);
+    if (q[HUD_MENU_OPEN] && q[MENU_CURSOR] == ABANDON) menu_draw(m, q);
     return;
   }
   if ((m->args[1] & 0xff) != ABANDON) return;
   if (call == RF_MENU_SELECT) {
     chosen = no = 1;
-    *(u32 *)(q + HELP_SHOWS) &= ~(u32)HELP_BAR;
+    *(u32 *)(q + HUD_HELP) &= ~(u32)HELP_BAR;
     m->result = 0; /* opens it: RF_MENU_RUN from the next frame */
   } else {
     if (!chosen) return; /* Abandon Quest's question, from before the quest ended: the game closes it */
@@ -255,8 +248,8 @@ static void prompt(u8 *q) {
   r.line_height = 16;
   ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(q, &r, 0, 0xff);
   print(X + PAD, Y + 5, "~B06 ~C05End Quest~C00");
-  if (q[Q_STEP] == WAIT) {
-    const s32 left = *(const s32 *)(q + Q_COUNTDOWN);
+  if (q[HUD_QUEST + QUEST_STEP] == WAIT) {
+    const s32 left = *(const s32 *)(q + HUD_QUEST + QUEST_COUNTDOWN);
     const u32 s = left > 0 ? ((u32)left + SECOND - 1) / SECOND : 0;
     char time[5];
     time[0] = (char)('0' + s / 60);
@@ -273,7 +266,7 @@ static void draw(u8 *q) {
   if (live) live--;
   if (gauges_hidden(q)) return;
   drawn = RECENT;
-  if (!quest || !over || ending || row || q[MENU_OPEN] || rf_paused(save)) return;
+  if (!quest || !over || ending || row || q[HUD_MENU_OPEN] || rf_paused(save)) return;
   if (rf_ratio_full) rf_ratio_full(); /* not part of the hunter's panel */
   prompt(q);
   if (rf_ratio_middle_done) rf_ratio_middle_done();

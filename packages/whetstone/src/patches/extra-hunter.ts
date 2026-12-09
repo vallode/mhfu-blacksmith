@@ -59,7 +59,8 @@ import {
   luiLwAddress,
   maskImmediates,
   word,
-  type Segment,
+  segmentOffset,
+  findAllInSegment,
 } from "./mips.js";
 
 /**
@@ -168,29 +169,12 @@ export interface ExtraHunterSites {
   externs: Record<string, number>;
 }
 
-/** Every match's address (`findUnique` wants one), each word passed through `mask` first. */
-function findAll(
-  elf: Buffer,
-  segment: Segment,
-  words: readonly number[],
-  mask: (w: number) => number = (w) => w,
-): number[] {
-  const found: number[] = [];
-  const end = segment.offset + segment.size;
-  for (let at = segment.offset; at + words.length * 4 <= end; at += 4) {
-    if (words.every((w, k) => mask(word(elf, at + k * 4)) === w)) {
-      found.push(segment.vaddr + (at - segment.offset));
-    }
-  }
-  return found;
-}
-
 export function findExtraHunter(game: GameData): ExtraHunterSites | string {
   const elf = game.eboot;
   const segment = codeSegment(elf);
   if (!segment) return "the EBOOT isn't an ELF";
-  const off = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
-  const loaders = findAll(elf, segment, LOADER);
+  const off = segmentOffset(segment);
+  const loaders = findAllInSegment(elf, segment, LOADER);
   if (loaders.length !== 2) return `${loaders.length} player loaders match, not 2`;
   const [first] = loaders as [number, number];
   const stepAt = first + STEP_AT * 4;
@@ -211,7 +195,7 @@ export function findExtraHunter(game: GameData): ExtraHunterSites | string {
     units = found;
   }
   if (!units) return "game_task doesn't call the player loader";
-  const textures = findAll(elf, segment, TEXTURE.map(maskImmediates), maskImmediates);
+  const textures = findAllInSegment(elf, segment, TEXTURE.map(maskImmediates), maskImmediates);
   if (textures.length !== 1) return `${textures.length} texture address functions match, not 1`;
   const pools = [game.lobbyTask, game.gameTask].map(findPool);
   for (const pool of pools) if (typeof pool === "string") return pool;

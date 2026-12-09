@@ -83,11 +83,16 @@ function income() {
 const TSX = ["pnpm", ["exec", "tsx"]] as const;
 
 /**
- * What a run depends on besides pact.c: the committed blob objects (Check
+ * What a run depends on besides pact.c's text: the C it includes (its
+ * `pact-*.c` parts and the headers), the committed blob objects (Check
  * rebuilds them), the harness and the simulator. Their times, as a key.
  */
 function simStamp() {
+  const blob = path.join(PKG, "blob");
   const files = [
+    ...readdirSync(blob)
+      .filter((f) => /\.[ch]$/.test(f))
+      .map((f) => path.join(blob, f)),
     ...readdirSync(path.join(PKG, "src/blob")).map((f) => path.join(PKG, "src/blob", f)),
     path.join(PKG, "test/pact-harness.ts"),
     path.join(HERE, "simulate.ts"),

@@ -17,7 +17,7 @@
  *   shown, it calls one of two views (EU 0x08842F70, 0x08843A7C). The
  *   normal view (the one all savestates use, HUD +0x576 0) places each
  *   monster's icon from its stage-local +0x260/+0x268: the map's zoom
- *   (`src/tables/map-layout.ts`'s per-map zoom, EU 0x08938A7C) and the
+ *   (`packages/mhfu-extract/src/tables/map-layout.ts`'s per-map zoom, EU 0x08938A7C) and the
  *   HUD's +0x564/+0x568 scale both axes, the icon landing at
  *   `x0 + local * 150 * zoom / size`, with
  *   `x0 = arg + 75 * (1 - zoom)`; the view draws it at 0x08844744. The
@@ -57,16 +57,11 @@ __attribute__((weak)) extern u8 *const rf_perks_surveys_quest[]; /* the global h
 extern const u8 rf_perks_charts[]; /* 1 when the Charts' code was found (blob/perks-charts.c) */
 
 /* The HUD's hunter and the two scales the minimap places icons with. */
-#define HUD_HUNTER 0x530
 #define HUD_SCALE_X 0x564
 #define HUD_SCALE_Z 0x568
 /* The save's quest map ID, and the hunter's stage (area). */
-#define SAVE_MAP 0x6af10
-#define HUNTER_STAGE 0x29a
 /* A gathering point, 24 bytes (src/patches/perks-gathering.ts). */
 #define NODE_STRIDE 24
-#define NODE_COUNT 0x12
-#define NODE_KIND 0x14
 #define NODE_X 0
 #define NODE_Z 8
 #define NODE_END 0xbf800000u /* x == -1.0 */
@@ -260,7 +255,7 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
   if (map >= 32 || !surveys_owned_map(map)) return;
   if (!surveys_chart(map) && !surveys_map_known(hud, hunter)) return;
 
-  u8 *node = ((u8 * (*)(u8 *, u32)) rf_perks_surveys_nodes)(quest, *(u16 *)(hunter + HUNTER_STAGE));
+  u8 *node = ((u8 * (*)(u8 *, u32)) rf_perks_surveys_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return;
   const u32 zoom = ((const u32 *)rf_perks_surveys_zooms)[map];
   if (zoomed) {

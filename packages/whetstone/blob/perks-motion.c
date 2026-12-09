@@ -47,6 +47,7 @@
  *   the animator bit at +0xBC, as the run's is.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-motion.ts). */
 extern const u8 rf_perks_motion_site[];       /* the first call: a carve's motion start */
@@ -66,10 +67,8 @@ void sceKernelIcacheInvalidateAll(void);
 #define MOTION_CALLS 3
 
 /* The hunter's action (a byte), its animator rates, item timer and motion bit. */
-#define MOTION_ACTION 0x299
 #define MOTION_RATE_A 0x94
 #define MOTION_RATE_B 0xd4
-#define MOTION_TIMER 0x414
 #define MOTION_RUNNING 0xbc /* bit 0: the animator is playing a motion */
 
 /* The actions: hand gather, carves (subtypes 3 and 7), running and sheathing. */
@@ -186,7 +185,7 @@ static u32 motion_carve_speedup(u8 *h) {
  * raised each quest frame from here. */
 static void motion_start(u8 *h) {
   if (!h) return;
-  const u8 action = h[MOTION_ACTION];
+  const u8 action = h[UNIT_ACTION];
   if (action != MOTION_CARVE_BODY && action != MOTION_CARVE_OTHER) {
     motion_clear();
     return;
@@ -199,21 +198,17 @@ static void motion_start(u8 *h) {
   motion_hunter = h;
   motion_action = action;
   motion_speedup = speedup;
-  *(u32 *)(h + MOTION_TIMER) =
+  *(u32 *)(h + HUNTER_TIMER) =
       (u32)(MOTION_TIMER_BASE * MOTION_HUNDRED + speedup / 2) / speedup;
 }
 
-static int motion_in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
 /* The hunter the renderer follows, or 0. */
 static u8 *motion_local_hunter(void) {
   if ((u32)rf_perks_motion != 1) return 0;
   u8 *r = *(u8 **)rf_perks_motion_camera;
-  if (!motion_in_ram(r)) return 0;
+  if (!rf_in_ram_words(r)) return 0;
   u8 *h = *(u8 **)(r + (u32)rf_perks_motion_hunter);
-  return motion_in_ram(h) ? h : 0;
+  return rf_in_ram_words(h) ? h : 0;
 }
 static int motion_owned(const char *name) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -236,7 +231,7 @@ static void motion_sprinter_code(void) {
   if (!(u32)rf_perks_motion_run_a || !(u32)rf_perks_motion_run_b) return;
   u32 *a = (u32 *)rf_perks_motion_run_a;
   u32 *b = (u32 *)rf_perks_motion_run_b;
-  if (!motion_in_ram(a) || !motion_in_ram(b)) return;
+  if (!rf_in_ram_words(a) || !rf_in_ram_words(b)) return;
   const u32 want = motion_owned("Sprinter") ? MOTION_RUN_STEP : MOTION_RUN_STEP_OFF;
   if (*a == want && *b == want) return;
   *a = want;
@@ -256,7 +251,7 @@ static void motion_quest_frame(u8 *hud) {
     motion_clear();
     return;
   }
-  const u8 action = h[MOTION_ACTION];
+  const u8 action = h[UNIT_ACTION];
   if (motion_hunter) {
     if (motion_hunter != h || action != motion_action) motion_clear();
     else if (motion_speedup > MOTION_HUNDRED) {
@@ -288,7 +283,7 @@ static int motion_call(struct rf_menu *m) {
   }
   /* A has_skill(hunter, 0x8B) call for a hand gather: 1 is the skill. */
   u8 *h = (u8 *)m->args[0];
-  if (h && h[MOTION_ACTION] == MOTION_GATHER && motion_owned("Forager")) {
+  if (h && h[UNIT_ACTION] == MOTION_GATHER && motion_owned("Forager")) {
     m->result = 1;
     m->handled = 1;
   }

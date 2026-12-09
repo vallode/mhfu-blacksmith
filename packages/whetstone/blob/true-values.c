@@ -13,6 +13,7 @@
  * on the START menu's hook. This makes the call and takes that 0 off.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 #define CLASSES 11
 #define TRUE_PERCENT 100
@@ -59,12 +60,6 @@ static const struct rf_setting true_values_setting = {
     set,
 };
 
-static u32 length(const char *s) {
-  u32 n = 0;
-  while (s[n]) n++;
-  return n;
-}
-
 /* The weapon window's element and status lines: its message ends in a literal 0. */
 static void print(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
@@ -75,14 +70,14 @@ static void print(u8 *arg) {
   if (!setting()) return;
   /* The literal 0 follows the last number: "...%3d0" or "...%3d0~C00". */
   const char *format = (const char *)a[1];
-  const u32 n = length(format);
+  const u32 n = rf_length(format);
   u32 at = n;
   for (u32 k = 0; k + 1 < n; k++) {
     if (format[k] == 'd' && format[k + 1] == '0') at = k + 1;
   }
   if (at == n) return;
   char *text = (char *)a[0];
-  const u32 shown = length(text);
+  const u32 shown = rf_length(text);
   const u32 after = n - at - 1; /* what the format has past that 0 */
   if (shown < after + 1) return;
   const u32 zero = shown - after - 1;

@@ -1,26 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import type { LoadedOverlay } from "../src/game/load.js";
-import {
-  FIRST_CALL_SITE,
-  MENU,
-  MENU_ENTRIES,
-  assembleHooks,
-  type MenuSites,
-} from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { helmetObjects, prepareHelmet } from "../src/patches/helmet.js";
 import { menuObjects, menuVersion } from "../src/patches/menu.js";
 import { jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, GAME_TASK, HUD, SAVE, bootBlob, elfWith as elf, overlayWith } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 /** `struct rf_save_data`'s helmet (`blob/rf.h`). */
-const SAVED = SAVE + 0x666e0 + 0x811;
-const HUD = 0x09a04ba0;
+const SAVED = saved("helmet");
 const PLAYERS = 0x09a40000;
 const QUEUE = 0x09b30000;
 const VILLAGE_IDS = 0x09b051a0;
@@ -81,7 +69,7 @@ const FIELDS = [
   { open: 0x52d, state: 0x57c, cursor: 0x57d },
   { open: 0x111d, state: 0x1118, cursor: 0x111c },
 ];
-const B = { right: 0x20, cross: 0x4000 };
+const B = BUTTON;
 /** The game's model(): a distinct ID per hunter and part. */
 const gameModel = (n: number, part: number) => 0x100 + n * 0x10 + part;
 /** The game's saved_model(): the same for the save's hunter. */
@@ -89,22 +77,30 @@ const savedModel = (part: number) => 0x200 + part;
 
 /** The blob with the START menu and Hide helmet, the disc's default `hidden`. */
 function game(hidden = false, loaded = true) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...menuObjects(), ...helmetObjects()],
-    BLOB,
-    { ...EXTERNS, rf_helmet_mode: hidden ? 2 : 1 },
-    Infinity,
-    { rf_version: menuVersion() },
-  );
-  const cpu = new Cpu();
-  if (loaded) cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, [
-    ...MODEL_CALLS.map((call) => ({ call, target: LOADER_CALL.target })),
-    ...TOWN_CALLS.map((call) => ({ call, target: SAVED_MODEL })),
-    ...HAS_MODEL_CALLS.map((call) => ({ call, target: HAS_MODEL })),
-  ]);
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const g = bootBlob({
+    objects: [...menuObjects(), ...helmetObjects()],
+    externs: { ...EXTERNS, rf_helmet_mode: hidden ? 2 : 1 },
+    data: { rf_version: menuVersion() },
+    load: loaded,
+    hooks: {
+      menus: SITES,
+      calls: [
+        ...MODEL_CALLS.map((call) => ({ call, target: LOADER_CALL.target })),
+        ...TOWN_CALLS.map((call) => ({ call, target: SAVED_MODEL })),
+        ...HAS_MODEL_CALLS.map((call) => ({ call, target: HAS_MODEL })),
+      ],
+    },
+    stubs: [
+      ...SITES.flatMap((s) => [s.select.target, s.run.target, s.draw.target]),
+      EXTERNS.rf_print,
+      EXTERNS.rf_box,
+      EXTERNS.rf_arrows,
+      EXTERNS.rf_window,
+    ],
+    names: { model: LOADER_CALL.target, saved_model: SAVED_MODEL, has_model: HAS_MODEL, RELOAD },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   cpu.native.set(LOADER_CALL.target, () => {
     assert.equal(arg(0), PLAYERS);
     return gameModel(arg(1), arg(2));
@@ -119,17 +115,10 @@ function game(hidden = false, loaded = true) {
   cpu.setU8(SAVED_HAIR, 7);
   const reloads: number[] = [];
   cpu.native.set(RELOAD, () => (reloads.push(arg(0)), 0));
-  for (const s of SITES) {
-    cpu.native.set(s.label.target, () => 0x09b00000);
-    cpu.native.set(s.select.target, () => 0);
-    cpu.native.set(s.run.target, () => 0);
-    cpu.native.set(s.draw.target, () => 0);
-  }
-  for (const fn of [EXTERNS.rf_print, EXTERNS.rf_box, EXTERNS.rf_arrows, EXTERNS.rf_window])
-    cpu.native.set(fn, () => 0);
+  for (const s of SITES) cpu.native.set(s.label.target, () => 0x09b00000);
   cpu.setU32(EXTERNS.rf_printer, 0x08b10000);
   cpu.setU32(EXTERNS.rf_helmet_queue, QUEUE);
-  if (loaded) cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  if (loaded) g.init();
 
   return {
     cpu,
@@ -256,24 +245,8 @@ test("in a quest, no rebuild: the hunter is built again back in town", () => {
 
 // --- The finder, on a stand-in EBOOT and lobby_task. ---
 
-const CODE = 0x100;
-const VADDR = 0x08804000;
-const LOBBY = 0x09a5f200;
-
-function elfWith(parts: [number, readonly number[]][]): Buffer {
-  const size = 0x100000;
-  const elf = Buffer.alloc(CODE + size);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(size, 0x44);
-  for (const [at, words] of parts)
-    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + at - VADDR + k * 4));
-  return elf;
-}
+const LOBBY = GAME_TASK;
+const elfWith = (parts: [number, readonly number[]][]) => elf(parts, { size: 0x100000 });
 
 /** EU's words: the part loader's call, model()'s start. */
 const LOADER = [
@@ -306,12 +279,8 @@ const OTHERS = OTHER_CALLS.map((at, k) => modelCall(at, k === 2 ? 0x02203021 : u
 /** A caller of model() for the face only, which is left alone: `li $a2, 1`. */
 const FACE_ONLY = modelCall(0x08852004, 0x24060001);
 const ARCADE = 0x09a5f200;
-function arcadeWith(parts: [number, readonly number[]][]): LoadedOverlay {
-  const buf = Buffer.alloc(0x10000);
-  for (const [at, words] of parts)
-    words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at - ARCADE + k * 4));
-  return { index: 1, ovl: { reader: { buf }, loadBase: ARCADE } } as unknown as LoadedOverlay;
-}
+const arcadeWith = (parts: [number, readonly number[]][]) =>
+  overlayWith(ARCADE, parts, { index: 1 });
 const arcade = arcadeWith([modelCall(ARCADE_CALL)]);
 /** saved_model()'s start. */
 const SAVED_WORDS = [0x2ca10006, 0x248304a0, 0x10200070, 0x2402ffff];
@@ -325,12 +294,8 @@ const TOWN: [number, readonly number[]][] = [
   townCall(TOWN_CALLS.at(-1)!, 0x24050002),
 ];
 
-function lobbyWith(parts: [number, readonly number[]][]): LoadedOverlay {
-  const buf = Buffer.alloc(0x40000);
-  for (const [at, words] of parts)
-    words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at - LOBBY + k * 4));
-  return { index: 0, ovl: { reader: { buf }, loadBase: LOBBY } } as unknown as LoadedOverlay;
-}
+const lobbyWith = (parts: [number, readonly number[]][]) =>
+  overlayWith(LOBBY, parts, { size: 0x40000 });
 
 /** reload(): its first words and its loop's limits; a caller `lui $v0; jal reload; lw $a0, queue($v0)`. */
 const RELOAD_FN: [number, readonly number[]] = [

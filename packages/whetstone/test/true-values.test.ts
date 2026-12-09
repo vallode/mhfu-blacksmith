@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import {
   ELEMENT_PRINT_SIGNATURE,
   SECOND_PRINT_SIGNATURE,
@@ -10,11 +8,8 @@ import {
   prepareTrueValues,
   trueValuesObjects,
 } from "../src/patches/true-values.js";
-import { Cpu } from "./mips-cpu.js";
+import { SAVE, VADDR, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 const MODS = 0x0893abbc;
 const PRINT = 0x0880e8f0;
@@ -26,28 +21,20 @@ const ORIGINAL = [480, 120, 520, 230, 140, 120, 140, 480, 520, 230, 120];
 function setup(on: boolean) {
   const original = Buffer.alloc(44);
   ORIGINAL.forEach((v, k) => original.writeUInt32LE(v, k * 4));
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...trueValuesObjects()],
-    BLOB,
-    { rf_true_mods: MODS, rf_true_print: PRINT, rf_true_values: on ? 2 : 1 },
-    Infinity,
-    { rf_true_original: original },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: 0x08823784, target: PRINT },
-      { call: 0x08823858, target: OTHER },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: trueValuesObjects(),
+    externs: { rf_true_mods: MODS, rf_true_print: PRINT, rf_true_values: on ? 2 : 1 },
+    data: { rf_true_original: original },
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: [
+        { call: 0x08823784, target: PRINT },
+        { call: 0x08823858, target: OTHER },
+      ],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   ORIGINAL.forEach((v, k) => cpu.setU32(MODS + k * 4, v));
   cpu.native.set(OTHER, () => 0x55);
   const text = (at: number) => {
@@ -63,7 +50,7 @@ function setup(on: boolean) {
     cpu.write(cpu.reg[4]! >>> 0, Buffer.from(out + "\0"));
     return out.length;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   const mods = () => ORIGINAL.map((_, k) => cpu.u32(MODS + k * 4));
   const print = (format: string, site = 0) => {
     cpu.write(FORMAT, Buffer.from(format + "\0"));
@@ -103,7 +90,6 @@ test("the format's literal 0 goes whatever text follows it, and the length with 
   assert.equal(result, 11);
 });
 
-const VADDR = 0x08804000;
 const jal = (target: number) => (0x0c000000 | ((target >>> 2) & 0x3ffffff)) >>> 0;
 
 /** An ELF of one code segment with the weapon window's two prints, each word as `edit` leaves it. */

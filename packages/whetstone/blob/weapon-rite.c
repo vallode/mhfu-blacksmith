@@ -15,16 +15,13 @@
  * the card is of, then the one that looks its name up.
  */
 #include "keyboard.h"
+#include "rf-util.h"
 #include "weapon-history.h"
 
 extern const u8 rf_tree_smithy[];    /* smithy(object): the smithy's task */
 extern const u8 rf_tree_draw[];      /* the first draw that ends its frame */
 extern const u8 rf_tree_draw_over[]; /* and the one over it */
 extern const u8 rf_tree_title_bar[]; /* title_bar(hud, x, y, w, h): a menu row's bar */
-extern const u8 rf_print[];          /* print(printer, x, y, format, ...) */
-extern const u8 rf_box[];            /* box(hud, list, title, cursor, alpha, names): a list window */
-extern const u8 rf_fill[];           /* fill(hud, x, y, w, h, r, g, b, [sp] a) */
-extern const u8 rf_equipment_icon[]; /* equipment_icon(hud, type, id, x, y, w, h, alpha, [sp] dim) */
 extern const u8 rf_tree_frame[];     /* frame(hud, x, y, w, h, alpha): a window's frame */
 extern const u8 rf_tree_zenny[];     /* zenny(hud): the zenny box, top right */
 extern const u8 rf_tree_pages[];     /* pages(hud, x, y, page, pages) */
@@ -34,7 +31,6 @@ extern const u8 rf_tree_trigger[];   /* trigger(pad): the buttons newly pressed 
 extern u8 *const rf_tree_pad[];
 extern const u8 rf_tree_sfx[];       /* sfx(town, event) */
 extern u8 *const rf_tree_hud[];
-extern u8 *const rf_printer[];
 extern const u8 rf_card_piece[];     /* the card's call with its piece as the second argument */
 extern const u8 rf_card_name[];      /* equipment_name(object, type, id) */
 extern u8 *const rf_card_name_object[];
@@ -51,23 +47,13 @@ extern const u8 rf_card_list_site[];  /* the site of that list's name lookup */
 extern const u8 rf_boon_weapons[];
 extern const u8 rf_boon_melee[]; /* how many of them are Blademasters' */
 extern const u16 rf_boon_materials[];
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
-__attribute__((weak)) extern const u8 rf_menu_back[];
 
-#define ITEM_BOX 0x3428
 #define ITEM_BOX_SLOTS 1000
-#define POUCH 0x43c8
 #define POUCH_SLOTS 24
 #define RARE_DROP 0x8000
 #define CHOICES (1 + BOONS)
 
 /* The smithy's object, and the town it's in. */
-#define S_TASK 0x20
-#define S_STEP 0x21
-#define S_SCREEN 0x23
-#define S_MENU1 0x24 /* 0 Weaponcraft */
-#define S_MENU2 0x25 /* the second menu's cursor */
-#define S_ROWS 0x27  /* a menu's rows */
 #define TASK_GREETING 1
 #define TASK_RUNNING 2
 /* The talk: a message is entries of {kind, offset of the text from the first entry}. */
@@ -81,7 +67,6 @@ __attribute__((weak)) extern const u8 rf_menu_back[];
 #define PAGE_LAST 0
 #define STEP_MENU1 1
 #define STEP_MENU2 2
-#define EQUIPPED_WEAPON 0x44c0
 #define GAME_ROWS 2 /* Create Weapon and Improve Weapon: Temper Weapon is the third */
 /* The menus' rows. */
 #define BAR_X 312
@@ -89,15 +74,9 @@ __attribute__((weak)) extern const u8 rf_menu_back[];
 #define BAR_W 140
 #define BAR_H 24
 #define BAR_STEP 36
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_COLOUR 0x12e
 #define SCREEN_DECORATIONS 3
-#define SMITHY_OBJECT 0x40
 
-#define HUD_LAYER 0x534
 #define TOP_LAYER 13
-#define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 4
 
 #define NAME_CHARS 12
@@ -178,15 +157,13 @@ static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
 static weapon_history *data(void) { return (weapon_history *)(save + HISTORY); }
-static u32 confirm_button(void) { return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS; }
-static u32 back_button(void) { return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE; }
 
 static void sound(u8 *object, u32 id) {
-  rf_call8(rf_tree_sfx, (u32)(object - SMITHY_OBJECT), id, 0, 0, 0, 0, 0, 0);
+  rf_call8(rf_tree_sfx, (u32)(object - TOWN_SMITHY), id, 0, 0, 0, 0, 0, 0);
 }
 
 static const u8 *piece_of(const weapon_record *r) {
-  return save + BOX + (r->slot - 1u) * SLOT_BYTES;
+  return save + SAVE_EQUIPMENT + (r->slot - 1u) * SLOT_BYTES;
 }
 
 static const char *game_name(const weapon_record *r) {
@@ -233,8 +210,8 @@ static int boon_open(const weapon_record *r) {
 
 static u32 zenny(void) { return *(const u32 *)(save + RF_SAVE_ZENNY); }
 
-static u16 *pouch(void) { return (u16 *)(save + POUCH); }
-static u16 *item_box(void) { return (u16 *)(save + ITEM_BOX); }
+static u16 *pouch(void) { return (u16 *)(save + SAVE_POUCH); }
+static u16 *item_box(void) { return (u16 *)(save + SAVE_ITEM_BOX); }
 
 static u32 held_in(const u16 *slots, u32 n, u32 id) {
   u32 total = 0;
@@ -436,7 +413,7 @@ static void draw_help(u8 *hud, u8 *printer, const weapon_record *r) {
     say_at(printer, LEFT_IN, y + 4 * ROW_H, RED, "Not enough zenny.");
   } else if (view == CONFIRM) {
     start();
-    put(confirm_button() == RF_BUTTON_CROSS ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
+    put(rf_confirm_button() == RF_BUTTON_CROSS ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
     print(printer, LEFT_IN, y + 4 * ROW_H, WHITE);
   }
 }
@@ -518,13 +495,13 @@ static void run_weapon(u8 *object, u32 buttons) {
     return;
   }
   weapon_record *r = &data()->records[order[cursor]];
-  if (buttons & back_button()) {
+  if (buttons & rf_back_button()) {
     view = view == CONFIRM ? CHOOSE : LIST;
     sound(object, SOUND_BACK);
     return;
   }
   if (view == CONFIRM) {
-    if (!(buttons & confirm_button())) return;
+    if (!(buttons & rf_confirm_button())) return;
     const u32 held = boons_held(r);
     if (!affordable(r)) {
       sound(object, SOUND_REFUSED);
@@ -543,7 +520,7 @@ static void run_weapon(u8 *object, u32 buttons) {
   if (buttons & RF_BUTTON_UP) choice = choice ? choice - 1 : choices - 1;
   if (buttons & RF_BUTTON_DOWN) choice = choice + 1 < choices ? choice + 1 : 0;
   if (choice != was) sound(object, SOUND_MOVE);
-  if (!(buttons & confirm_button())) return;
+  if (!(buttons & rf_confirm_button())) return;
   if (choice) {
     if (!affordable(r)) {
       sound(object, SOUND_REFUSED);
@@ -573,7 +550,7 @@ static void run(u8 *object, u32 buttons) {
     run_weapon(object, buttons);
     return;
   }
-  if (buttons & back_button()) {
+  if (buttons & rf_back_button()) {
     view = CLOSED;
     sound(object, SOUND_BACK);
     return;
@@ -583,7 +560,7 @@ static void run(u8 *object, u32 buttons) {
   if (buttons & RF_BUTTON_UP) cursor = cursor ? cursor - 1 : count - 1;
   if (buttons & RF_BUTTON_DOWN) cursor = cursor + 1 < count ? cursor + 1 : 0;
   if (cursor != was) sound(object, SOUND_MOVE);
-  if (buttons & confirm_button()) {
+  if (buttons & rf_confirm_button()) {
     choice = 0;
     find_offers(&data()->records[order[cursor]]);
     view = CHOOSE;
@@ -592,12 +569,12 @@ static void run(u8 *object, u32 buttons) {
 }
 
 static int at_step(const u8 *object, u32 step) {
-  return object[S_TASK] == TASK_RUNNING && object[S_SCREEN] != SCREEN_DECORATIONS &&
-         object[S_STEP] == step;
+  return object[SMITHY_TASK] == TASK_RUNNING && object[SMITHY_SCREEN] != SCREEN_DECORATIONS &&
+         object[SMITHY_STEP] == step;
 }
 
 static int weaponcraft(const u8 *object) {
-  return at_step(object, STEP_MENU2) && object[S_MENU1] == 0;
+  return at_step(object, STEP_MENU2) && object[SMITHY_MENU1] == 0;
 }
 
 /* For weapon-tree.c: Weaponcraft keeps its menu, and Create and Improve open the tree. */
@@ -651,7 +628,7 @@ static void say(u8 *talk) {
 static void greet(const u8 *object) {
   u8 *talk = *rf_talk;
   if (!talk) return;
-  if (object[S_TASK] == TASK_GREETING) {
+  if (object[SMITHY_TASK] == TASK_GREETING) {
     if (!greeting && untold()) say(talk);
   } else if (greeting) {
     *(u32 *)(talk + TALK_MESSAGE) = greeting;
@@ -663,7 +640,7 @@ static void greet(const u8 *object) {
 
 /* The name a card's piece was given: only a box slot's, which is what a record is of. */
 static const char *given_name(const u8 *piece) {
-  const u32 at = (u32)(piece - (save + BOX));
+  const u32 at = (u32)(piece - (save + SAVE_EQUIPMENT));
   if (at >= SLOTS * SLOT_BYTES || at % SLOT_BYTES) return 0;
   const u32 slot = at / SLOT_BYTES;
   for (u32 i = 0; i < RECORDS; i++) {
@@ -675,9 +652,9 @@ static const char *given_name(const u8 *piece) {
 
 /* The equipped weapon's given name, if it is of this type and ID. */
 static const char *equipped_name(u32 type, u32 id) {
-  const u32 slot = *(const u16 *)(save + EQUIPPED_WEAPON);
+  const u32 slot = *(const u16 *)(save + SAVE_EQUIPPED);
   if (slot >= SLOTS) return 0;
-  const u8 *piece = save + BOX + slot * SLOT_BYTES;
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
   if (!piece[0] || piece[1] != type || *(const u16 *)(piece + 2) != id) return 0;
   return given_name(piece);
 }
@@ -707,7 +684,7 @@ static void hook(u8 *arg) {
     if (card_piece) {
       /* Equipment Details' card is of a copy of what the hunter wears. */
       name = given_name(card_piece);
-      if (!name && card_equipped && (u32)(card_piece - (save + BOX)) >= SLOTS * SLOT_BYTES) {
+      if (!name && card_equipped && (u32)(card_piece - (save + SAVE_EQUIPMENT)) >= SLOTS * SLOT_BYTES) {
         name = equipped_name(card_piece[1], *(const u16 *)(card_piece + 2));
       }
     } else if (m->site == (u32)rf_card_list_site) {
@@ -724,7 +701,7 @@ static void hook(u8 *arg) {
   if (!object) return;
   if (m->game == rf_tree_draw || m->game == rf_tree_draw_over) {
     if (!weaponcraft(object)) return;
-    if (m->game == rf_tree_draw) object[S_ROWS] = GAME_ROWS;
+    if (m->game == rf_tree_draw) object[SMITHY_ROWS] = GAME_ROWS;
     if (view != CLOSED) {
       /* Nothing of the menu behind the windows. */
       m->handled = 1;
@@ -742,11 +719,11 @@ static void hook(u8 *arg) {
     view = CLOSED;
     return;
   }
-  object[S_ROWS] = GAME_ROWS + 1;
+  object[SMITHY_ROWS] = GAME_ROWS + 1;
   if (view == CLOSED) {
-    if (object[S_MENU2] == GAME_ROWS &&
+    if (object[SMITHY_MENU2] == GAME_ROWS &&
                rf_call8(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0, 0, 0, 0, 0, 0) &
-                   confirm_button()) {
+                   rf_confirm_button()) {
       view = LIST;
       cursor = 0;
       sound(object, SOUND_CHOOSE);

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findQuestInfo } from "../src/patches/endless-info.js";
+import { VADDR as BASE } from "./game.js";
 
-const BASE = 0x08804000;
 /** EU's goal line (0x0884A1B8), its calls' targets as on the disc. */
 const GOAL = [
   0x3c0208a6, 0x8c442c7c, 0x0e21cb71, 0x02402821, 0x3055ffff, 0x3c0209a4, 0x8c444c5c, 0x3c02089b,

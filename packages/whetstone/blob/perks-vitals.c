@@ -38,25 +38,15 @@ extern u8 *const rf_perks_vitals_quest[];       /* the global holding the quest 
 extern const u8 rf_perks_vitals_spawn_record[]; /* record(quest, monster): its spawn record, or 0 */
 
 /* The monster manager: 20 monsters in the hunter's area, large and small. */
-#define VITALS_MANAGER_SLOTS 0x1220
 #define VITALS_SLOTS 20
 /* A monster (the same entity layout as the hunter). */
-#define VITALS_FLAGS 0x4 /* bit 0: active in the hunter's area */
-#define VITALS_AREA 0x29a
-#define VITALS_EM_ID 0x1e8
-#define VITALS_HP 0x2e4
-#define VITALS_HP_MAX 0x41e
 /* game_task's species table: 0x1D0 bytes each, its stat set 0 for small monsters. */
-#define VITALS_CHUNK_BYTES 0x1d0
-#define VITALS_CHUNK_SET 0x14f
 #define VITALS_SPECIES 90
 /* A spawn record's state (s16): a capture sets 8 in it. */
 #define VITALS_RECORD_STATE 0x2e
 #define VITALS_RECORD_CAPTURED 8
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
-#define VITALS_HUD_FLAGS 0x1194
 #define VITALS_HUD_GAUGES_HIDDEN 2
-#define VITALS_HUD_HUNTER 0x530
 
 /*
  * The gauge: the stamina gauge's frame and cap (sprite 4 and 6), the cap
@@ -162,7 +152,7 @@ static int vitals_game_task_loaded(void) {
 
 static int vitals_is_large(u32 em) {
   return em > 0 && em < VITALS_SPECIES &&
-         (signed char)rf_perks_vitals_em_chunks[em * VITALS_CHUNK_BYTES + VITALS_CHUNK_SET] > 0;
+         (signed char)rf_perks_vitals_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
 typedef u8 *(*vitals_spawn_record_fn)(u8 *quest, u8 *m);
@@ -199,11 +189,11 @@ static int comrade_gauge_built(void) { return (u32)rf_perks_vitals == 1; }
 u32 rf_comrade_gauge(void) { return comrade_shown ? 4 : 0; } /* pixels */
 static u8 *comrade_gauge_entity(u8 *hud) {
   if (!felyne_has(FP_WATCHFUL)) return 0;
-  u8 *hunter = *(u8 **)(hud + VITALS_HUD_HUNTER);
+  u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!hunter) return 0;
   u8 *c = *(u8 **)(hunter + COMRADE_OF_HUNTER);
-  if (!c || (u32)c < 0x08800000 || (u32)c >= 0x0a000000) return 0;
-  if (c[VITALS_EM_ID] != FELYNE_COMRADE || !(c[VITALS_FLAGS] & 1)) return 0;
+  if (!rf_in_ram(c)) return 0;
+  if (c[UNIT_TYPE] != FELYNE_COMRADE || !(c[UNIT_FLAGS] & 1)) return 0;
   return c;
 }
 /* The line: the name plate's width (x 8 to 104), 2 pixels tall, just under it (the plate ends at y 91). */
@@ -231,8 +221,8 @@ static void comrade_gauge_draw(u8 *hud) {
     comrade_tracked = 0;
     return;
   }
-  s32 hp = *(s16 *)(c + VITALS_HP);
-  const u32 max = *(u16 *)(c + VITALS_HP_MAX);
+  s32 hp = *(s16 *)(c + UNIT_HP);
+  const u32 max = *(u16 *)(c + UNIT_HP_MAX);
   if (max == 0) return;
   if (hp < 0) hp = 0;
   if ((u32)hp > max) hp = (s32)max;
@@ -258,21 +248,21 @@ static void comrade_gauge_draw(u8 *hud) {
 static void vitals_draw(u8 *hud) {
   if ((u32)rf_perks_vitals != 1 || !hud) return;
   comrade_shown = 0;
-  if (*(u32 *)(hud + VITALS_HUD_FLAGS) & VITALS_HUD_GAUGES_HIDDEN) return;
+  if (*(u32 *)(hud + HUD_FLAGS) & VITALS_HUD_GAUGES_HIDDEN) return;
   if (!vitals_game_task_loaded()) return;
   comrade_gauge_draw(hud);
   u8 *manager = *rf_perks_vitals_monsters;
-  u8 *hunter = *(u8 **)(hud + VITALS_HUD_HUNTER);
+  u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!manager || !hunter) return;
-  const u16 area = *(u16 *)(hunter + VITALS_AREA);
+  const u16 area = *(u16 *)(hunter + UNIT_AREA);
   u32 row = 0;
   for (u32 slot = 0; slot < VITALS_SLOTS; slot++) {
-    u8 *m = *(u8 **)(manager + VITALS_MANAGER_SLOTS + slot * 4);
-    if (!m || !vitals_is_large(m[VITALS_EM_ID])) continue;
-    if (!(m[VITALS_FLAGS] & 1) || *(u16 *)(m + VITALS_AREA) != area) continue;
-    s32 hp = *(s16 *)(m + VITALS_HP);
-    u32 max = *(u16 *)(m + VITALS_HP_MAX);
-    if (max == 0 || hp <= 0 || !vitals_covers(m[VITALS_EM_ID]) || vitals_captured(m)) continue;
+    u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
+    if (!m || !vitals_is_large(m[UNIT_TYPE])) continue;
+    if (!(m[UNIT_FLAGS] & 1) || *(u16 *)(m + UNIT_AREA) != area) continue;
+    s32 hp = *(s16 *)(m + UNIT_HP);
+    u32 max = *(u16 *)(m + UNIT_HP_MAX);
+    if (max == 0 || hp <= 0 || !vitals_covers(m[UNIT_TYPE]) || vitals_captured(m)) continue;
     if (row == VITALS_ROWS) continue;
     if ((u32)hp > max) hp = (s32)max;
     const u32 w = ((u32)hp * VITALS_WIDTH + max - 1) / max;

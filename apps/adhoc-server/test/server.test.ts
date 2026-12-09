@@ -64,7 +64,9 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
   });
   try {
     const a = await player(server, 1);
-    assert.equal((await read(a.ctl, 7))[0], 6); // BSSID
+    const joined = await read(a.ctl, 139 + 7);
+    assert.equal(joined[0], 2); // the hub
+    assert.equal(joined[139], 6); // BSSID
     const heard = read(a.ctl, 139);
     const b = await player(server, 2);
     assert.equal((await heard)[0], 2); // B joined

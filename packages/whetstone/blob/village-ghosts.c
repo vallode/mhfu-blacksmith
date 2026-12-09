@@ -20,9 +20,10 @@
  * Gathering Hall does (bring-up, then the system's connect dialog), and
  * opens a PDP socket on PORT. Between the two it scans: Whetstone's server
  * lists a group of its own, the beacon (beacon.h), to a Whetstone disc, and on any other
- * server the row says REFUSED and the net goes down again. Each player broadcasts its self (every other
- * frame while it moves, twice a second while it stands) and reads everyone
- * else's; a peer is known by its MAC. Off leaves
+ * server the row says REFUSED and the net goes down again. Each player sends its self (every other
+ * frame while it moves, twice a second while it stands) and, now and then,
+ * its name and equipment to the server's hub, which passes them on to the
+ * others, and reads everyone else's; a peer is known by its MAC. Off leaves
  * the group and shuts the net down again. While it's on, the row's help
  * counts the others heard, and those of them in the local hunter's place.
  *
@@ -30,6 +31,7 @@
  * the beacon's MAC, which Whetstone's server announces in the group.
  */
 #include "beacon.h"
+#include "ghost-gear.h"
 
 /* Found per disc. */
 extern u8 *const rf_ghost_players[]; /* the players table's global */
@@ -64,12 +66,8 @@ void rf_link_frame(void);
 void rf_link_off(void);
 void rf_link_packet(const u8 *in, u32 size);
 
-#define PLAYERS 0x30 /* the first record, in the table */
-#define PLAYER_BYTES 0x8c
 #define OWN 0x28        /* the players table's own index (u32) */
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
-#define UNIT_SLOTS 0x0c
-#define STAGE 0x29a /* a hunter unit's place, a u16: 0x8B Pokke Village, 0x42 House, 0x0D Kitchen, 0x2E Farm, 0x55 Gathering Hall */
 #define ONLINE ((u32)rf_ghost_online) /* EU and US 0xF7A57C, JP 0xF7A3BC */
 
 /* A queue entry: +0 type, +4 player, +8.. the record's bytes from +0x10. */
@@ -85,6 +83,7 @@ void rf_link_packet(const u8 *in, u32 size);
 #define WEAPON 0x30 /* 12 bytes: class, id, ... */
 #define ARMOUR 0x3c /* five armour slots, to 0x78 */
 #define ARMOUR_END 0x78
+#define GEAR_BYTES (ARMOUR_END - WEAPON) /* a record's equipment: its weapon and armour */
 #define BARE_CLASS 5
 
 /*
@@ -104,11 +103,9 @@ void rf_link_packet(const u8 *in, u32 size);
 #define NAME_WORDS 10 /* u16s a name takes in the box and the packet, the end and a pad included */
 #define TAG_COLOUR 0x44bc /* the players table's byte the tag loop picks its text colour by, offline */
 #define TAG_HEAD 190.0f   /* the tag is this far above the unit's origin, its feet */
-#define TAG_PEN 0x12e     /* the printer's current colour, a byte; 1 is the shadow's */
 #define TAGS 8            /* copies named: the nearest drawn (a tag is two of the printer's 128 runs a layer) */
 
 /* A unit. */
-#define FLAGS 0x04
 #define HIDDEN 0x4
 #define QUEUED 0x2            /* FLAGS: queued to draw this frame */
 #define SEE_THROUGH_LAYER 7   /* the draw layer of see-through hunters */
@@ -144,7 +141,6 @@ static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats 
  * (even 10) leaves it running. So walk after run takes a frame of target on
  * the unit (distance 0) in between.
  */
-#define ACTION 0x299
 #define ACT_WALK 1
 #define ACT_RUN 2
 /* A peer's `move`: 0 unknown (a debugger's: go by speed), then the action. */
@@ -178,7 +174,8 @@ struct rf_ghost_self {
 
 /*
  * A debugger finds these by the magic and writes peers directly: self at +4,
- * net +0x24, want +0x28, peers +0x2C (0x20 each), names +0x80C (0x14 each).
+ * net +0x24, want +0x28, peers +0x2C (0x20 each), names +0x80C (0x14 each),
+ * gear +0xD14 (0x48 each), then the equipment's counters from +0x1ECC.
  */
 struct rf_ghost_box {
   u32 magic; /* 'GHST' */
@@ -192,9 +189,36 @@ struct rf_ghost_box {
   u32 frames;                   /* the crowd's draws */
   u32 seen, behind, room;       /* last frame: peers here, copies behind the camera, list words left */
   u32 fars;                     /* last frame: copies drawn with the far mesh */
+  u8 gear[PEERS][GEAR_BYTES];   /* each peer's equipment: its record's bytes +0x30 to +0x78 */
+  u32 worn;                     /* last frame: copies drawn in their equipment (+0x1ECC) */
+  struct rf_gear_stats cache;   /* the equipment's cache (ghost-gear.h) */
+  u32 cache_cap;                /* a debugger's: the cache takes this many bytes at most; 1 for none */
 };
+_Static_assert(sizeof(struct rf_ghost_peer) == 0x20, "peer");
+_Static_assert(sizeof(struct rf_ghost_self) == 0x20, "self");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, net) == 0x24, "net");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, peers) == 0x2c, "peers");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, names) == 0x80c, "names");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, copies) == 0xcf8, "copies");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, fars) == 0xd10, "fars");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, gear) == 0xd14, "gear");
+_Static_assert(GEAR_BYTES == 72, "gear");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, worn) == 0x1ecc, "worn");
 
 struct rf_ghost_box rf_ghost_box = {0x54534847};
+
+/* The cache's counters into the box. Word by word: a struct's copy would call memcpy, which the blob hasn't. */
+static void gear_stats(void) {
+  const volatile u32 *from = (const volatile u32 *)&rf_gear_stats;
+  u32 *to = (u32 *)&rf_ghost_box.cache;
+  for (u32 k = 0; k < sizeof rf_gear_stats / 4; k++) to[k] = from[k];
+}
+
+/* The cache's memory back to the game. */
+static void gear_drop(void) {
+  rf_gear_drop();
+  gear_stats();
+}
 
 /*
  * Photo mode has stopped the town, as of this frame's pad: the crowd stands
@@ -230,11 +254,11 @@ static const u8 places[] = {0x8b, 0x2e, 0x55, 0x42, 0x0d};
 static u32 my_stage = 0xffff; /* the local hunter's place; 0xffff while it's between places */
 static u32 settle;
 
-static u8 *record(u8 *table, u32 n) { return table + PLAYERS + n * PLAYER_BYTES; }
+static u8 *record(u8 *table, u32 n) { return table + PLAYERS_FIRST + n * PLAYER_BYTES; }
 
 static u8 *unit(u32 n) {
   u8 *units = *rf_ghost_units;
-  return units ? ((u8 **)(units + UNIT_SLOTS))[n] : 0;
+  return units ? ((u8 **)(units + UNITS_SLOTS))[n] : 0;
 }
 
 /* The local hunter's name, ended, into `to`. */
@@ -267,13 +291,14 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define TICK_FAILED 3
 #define TICK_DOWN 5
 #define WOULD_BLOCK 0x80410709
-#define PACKET_MAGIC 0x31534847 /* 'GHS1' */
-/* What a read takes: a ghost's packet or link.c's largest, LINKED (72). One
- * that doesn't fit stays first in PPSSPP's queue, and every read after it fails. */
-#define READ_BYTES 128
-#define SEND_EVERY 2      /* frames between packets while the hunter moves */
+#define STATE_MAGIC 0x32534847    /* 'GHS2' */
+#define IDENTITY_MAGIC 0x32494847 /* 'GHI2' */
+#define SEND_EVERY 2      /* frames between states while the hunter moves */
 #define IDLE_EVERY 15     /* ... and while it stands still */
+#define TELL_EVERY 120    /* frames between identities */
+#define TELL_GAP 15       /* ... and at least this many, when the name or equipment changes */
 #define READS 128         /* packets a frame, at most: every peer's, twice */
+#define INBOX 256         /* bytes read a packet: more than either, so a longer one doesn't stick in the queue */
 #define GIVE_UP 1800       /* frames for a step before it's dropped */
 #define SCAN_WAIT 600      /* frames for the scan to end */
 #define EVENT_ERROR 0      /* adhocctl handler events */
@@ -290,11 +315,40 @@ typedef s32 (*delete_fn)(s32, u32);
 typedef s32 (*call_fn)(void);
 typedef s32 (*handler_fn)(s32);
 
-struct packet {
-  u32 magic;
-  struct rf_ghost_self self;
-  u16 name[NAME_WORDS]; /* the sender's hunter name */
+/*
+ * The packets, little endian, as the server reads them too: a state, often,
+ * and an identity, every 4 seconds or so. `struct rf_ghost_self` and `struct
+ * rf_ghost_peer` stay as a debugger reads them; the wire's are smaller.
+ */
+#define IN_VILLAGE 1 /* a state's flags */
+#define FEMALE 2
+struct state {
+  u32 magic; /* 'GHS2' */
+  u16 seq;
+  u8 flags, stage, move;
+  s8 dx, dz;  /* the heading, x 127 */
+  u8 speed;   /* units a frame, x 16 */
+  float x, y, z;
 };
+struct identity {
+  u32 magic;            /* 'GHI2' */
+  u16 name[NAME_WORDS]; /* the sender's hunter name */
+  u8 gear[GEAR_BYTES];  /* its record's equipment */
+};
+_Static_assert(sizeof(struct state) == 24, "state");
+_Static_assert(__builtin_offsetof(struct state, seq) == 4, "seq");
+_Static_assert(__builtin_offsetof(struct state, flags) == 6, "flags");
+_Static_assert(__builtin_offsetof(struct state, stage) == 7, "stage");
+_Static_assert(__builtin_offsetof(struct state, move) == 8, "move");
+_Static_assert(__builtin_offsetof(struct state, dx) == 9, "dx");
+_Static_assert(__builtin_offsetof(struct state, dz) == 10, "dz");
+_Static_assert(__builtin_offsetof(struct state, speed) == 11, "speed");
+_Static_assert(__builtin_offsetof(struct state, x) == 12, "x");
+_Static_assert(__builtin_offsetof(struct state, y) == 16, "y");
+_Static_assert(__builtin_offsetof(struct state, z) == 20, "z");
+_Static_assert(sizeof(struct identity) == 96, "identity");
+_Static_assert(__builtin_offsetof(struct identity, name) == 4, "name");
+_Static_assert(__builtin_offsetof(struct identity, gear) == 24, "gear");
 
 enum { NET_OFF, NET_UP, NET_SCAN, NET_JOIN, NET_ON, NET_DOWN };
 /* Why the net went down by itself, for the row: none, not Whetstone's server, or no connection. */
@@ -313,7 +367,11 @@ static s32 handler;
 static s32 socket = -1;
 static u8 own_mac[6];
 static u8 macs[PEERS][6];
-static const u8 everyone[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+/*
+ * The server's hub, a peer of its own: what's sent to it goes on to everyone
+ * else in the group, once from the client (a broadcast is a send per peer).
+ */
+static const u8 hub[6] = {0x02, 0x57, 0x48, 0x53, 0x54, 0x00};
 
 static float root(float v) {
   float r;
@@ -366,7 +424,7 @@ static void despawn(u32 p) {
  * itself (queue_templates).
  */
 static void hold(u8 *g, u32 kind, const float *at) {
-  *(u32 *)(g + FLAGS) |= HIDDEN;
+  *(u32 *)(g + UNIT_FLAGS) |= HIDDEN;
   g[ALPHA] = GHOST_ALPHA - FADE_STEP; /* the game's fade adds a step before drawing */
   for (u32 k = 0; k < POSITIONS; k++) {
     float *to = (float *)(g + positions[k]);
@@ -376,7 +434,7 @@ static void hold(u8 *g, u32 kind, const float *at) {
   }
   float reach = kind == 0 ? 0.0f : kind == 1 ? WALK_REACH : RUN_REACH;
   /* The follow code never walks a running hunter (one spawned far off runs to it): it stops first. */
-  if (kind == 1 && g[ACTION] == ACT_RUN) reach = 0.0f;
+  if (kind == 1 && g[UNIT_ACTION] == ACT_RUN) reach = 0.0f;
   float *target = (float *)(g + TARGET);
   target[0] = at[0] + reach;
   target[1] = at[1];
@@ -388,11 +446,11 @@ static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 own = *(u32 *)(table + OWN);
   u8 *h = village ? unit(own) : 0;
-  if (h && !lobby_place(*(const u16 *)(h + STAGE) & 0xff)) h = 0; /* a quest's: not shared */
+  if (h && !lobby_place(*(const u16 *)(h + UNIT_AREA) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
   if (h) {
-    self->stage = (u8)*(const u16 *)(h + STAGE);
-    const float *at = (const float *)(h + 0x200);
+    self->stage = (u8)*(const u16 *)(h + UNIT_AREA);
+    const float *at = (const float *)(h + UNIT_POSITION);
     float dx = at[0] - last_x, dz = at[2] - last_z;
     float moved = root(dx * dx + dz * dz);
     if (moved > IDLE_BELOW) {
@@ -404,7 +462,7 @@ static void publish(u8 *table, u32 village) {
     last_x = at[0];
     last_z = at[2];
     self->sex = record(table, own)[SEX];
-    self->move = h[ACTION] == ACT_WALK ? MOVE_WALK : h[ACTION] == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
+    self->move = h[UNIT_ACTION] == ACT_WALK ? MOVE_WALK : h[UNIT_ACTION] == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
     self->x = at[0];
     self->y = at[1];
     self->z = at[2];
@@ -469,63 +527,151 @@ static void drop_peers(void) {
 }
 
 /*
- * A peer's packet: into its slot, or one nobody holds. A peer out of sight
- * has a slot too, to be counted, and gives it up to one to be seen when
- * every slot is held.
+ * How far peer `k` is from the local hunter, squared, to give its slot up to
+ * a nearer one: one in another place, or not in the village, is farther than
+ * anyone here, and one out of the village farthest of all.
  */
-static void heard(const u8 *mac, const struct packet *p) {
-  if (frozen || p->magic != PACKET_MAGIC || same_mac(mac, own_mac)) return;
-  const u32 gone = !p->self.in_village && p->self.move == MOVE_GONE;
-  s32 slot = -1, free = -1, unseen = -1;
+#define ELSEWHERE 1.0e30f
+#define AWAY 2.0e30f
+static float distance(u32 active, u32 stage, float x, float z) {
+  const struct rf_ghost_self *self = &rf_ghost_box.self;
+  if (!active) return AWAY;
+  if (!self->in_village || stage != self->stage) return ELSEWHERE;
+  float dx = x - self->x, dz = z - self->z;
+  return dx * dx + dz * dz;
+}
+
+static void unshow(u32 k);
+
+/*
+ * A peer's state: into its slot, or one nobody holds. When every slot is
+ * held, a newcomer in the village takes the farthest peer's, if it's nearer
+ * than that one: the nearest are the ones seen. A slot taken starts afresh,
+ * its name and equipment the next identity's.
+ */
+static void heard(const u8 *mac, const struct state *p) {
+  const u32 gone = !(p->flags & IN_VILLAGE) && p->move == MOVE_GONE;
+  const float x = p->x, z = p->z;
+  s32 slot = -1, free = -1, farthest = -1;
+  float far = 0.0f;
   for (u32 k = 0; k < PEERS; k++) {
-    if (same_mac(macs[k], mac)) slot = (s32)k;
-    else if (free < 0 && !live[k]) free = (s32)k;
-    else if (unseen < 0 && !rf_ghost_box.peers[k].active) unseen = (s32)k;
+    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+    if (same_mac(macs[k], mac)) {
+      slot = (s32)k;
+    } else if (!live[k]) {
+      if (free < 0) free = (s32)k;
+    } else {
+      float d = distance(peer->active, peer->stage, peer->x, peer->z);
+      if (farthest < 0 || d > far) {
+        farthest = (s32)k;
+        far = d;
+      }
+    }
   }
   if (slot < 0) {
-    if (free < 0 && p->self.in_village) free = unseen;
-    if (free < 0 || gone) return;
+    if (gone) return;
+    if (free < 0 && (p->flags & IN_VILLAGE) && farthest >= 0 &&
+        distance(1, p->stage, x, z) < far)
+      free = farthest;
+    if (free < 0) return;
     slot = free;
     for (u32 k = 0; k < 6; k++) macs[slot][k] = mac[k];
+    for (u32 k = 0; k < NAME_WORDS; k++) rf_ghost_box.names[slot][k] = 0;
+    for (u32 k = 0; k < GEAR_BYTES; k++) rf_ghost_box.gear[slot][k] = 0;
+    news[slot].seq = p->seq;
+    news[slot].quiet = 0;
+    unshow((u32)slot);
   }
   live[slot] = gone ? 0 : LIVE;
   struct rf_ghost_peer *peer = &rf_ghost_box.peers[slot];
-  peer->seq = p->self.seq;
-  peer->active = p->self.in_village;
-  peer->sex = p->self.sex;
-  peer->stage = p->self.stage;
-  peer->move = p->self.move;
-  peer->x = p->self.x;
-  peer->y = p->self.y;
-  peer->z = p->self.z;
-  peer->dx = p->self.dx;
-  peer->dz = p->self.dz;
-  peer->speed = p->self.speed;
-  take_name(rf_ghost_box.names[slot], p->name);
+  peer->seq = p->seq;
+  peer->active = p->flags & IN_VILLAGE;
+  peer->sex = (p->flags & FEMALE) ? 1 : 0;
+  peer->stage = p->stage;
+  peer->move = p->move;
+  peer->x = x;
+  peer->y = p->y;
+  peer->z = z;
+  peer->dx = p->dx * (1.0f / 127.0f);
+  peer->dz = p->dz * (1.0f / 127.0f);
+  peer->speed = p->speed * (1.0f / 16.0f);
 }
 
-/* The local hunter's self to everyone; `here` 0 says it's gone. */
-static void send(u32 here) {
-  struct packet out;
-  out.magic = PACKET_MAGIC;
-  const u32 *from = (const u32 *)&rf_ghost_box.self;
-  u32 *to = (u32 *)&out.self;
-  for (u32 k = 0; k < sizeof out.self / 4; k++) to[k] = from[k];
-  if (!here) {
-    out.self.in_village = 0;
-    out.self.move = MOVE_GONE;
+/* A peer's identity: its name and equipment, if it holds a slot (if not, the next one comes soon). */
+static void heard_identity(const u8 *mac, const struct identity *p) {
+  for (u32 k = 0; k < PEERS; k++) {
+    if (!same_mac(macs[k], mac)) continue;
+    take_name(rf_ghost_box.names[k], p->name);
+    for (u32 b = 0; b < GEAR_BYTES; b++) rf_ghost_box.gear[k][b] = p->gear[b];
+    return;
   }
-  own_name(out.name);
-  rf_call8(rf_ghost_pdp_send, (u32)socket, (u32)everyone, PORT, (u32)&out, sizeof out, 0, 1, 0);
+}
+
+static void post(const void *packet, u32 bytes) {
+  rf_call8(rf_ghost_pdp_send, (u32)socket, (u32)hub, PORT, (u32)packet, bytes, 0, 1, 0);
+}
+
+/* A heading (-1 to 1) or a speed, as the state carries it. */
+static s8 heading_byte(float v) {
+  v *= 127.0f;
+  v += v < 0 ? -0.5f : 0.5f;
+  return (s8)(v > 127.0f ? 127.0f : v < -127.0f ? -127.0f : v);
+}
+static u8 speed_byte(float v) {
+  v = v * 16.0f + 0.5f;
+  return (u8)(v > 255.0f ? 255.0f : v < 0.0f ? 0.0f : v);
+}
+
+/* The local hunter's self, to the hub; `here` 0 says it's gone. */
+static void send(u32 here) {
+  const struct rf_ghost_self *self = &rf_ghost_box.self;
+  struct state out;
+  out.magic = STATE_MAGIC;
+  out.seq = (u16)self->seq;
+  out.flags = (here && self->in_village ? IN_VILLAGE : 0) | (self->sex ? FEMALE : 0);
+  out.stage = self->stage;
+  out.move = here ? self->move : MOVE_GONE;
+  out.dx = heading_byte(self->dx);
+  out.dz = heading_byte(self->dz);
+  out.speed = speed_byte(self->speed);
+  out.x = self->x;
+  out.y = self->y;
+  out.z = self->z;
+  post(&out, sizeof out);
+}
+
+/* The identity last sent, and the frames since; TELL_EVERY sends the next at once. */
+static struct identity told;
+static u32 told_since;
+
+/* The local hunter's name and equipment, to the hub, now and then, and soon after they change. */
+static void tell(void) {
+  const u8 *table = *rf_ghost_players;
+  if (!table) return;
+  struct identity now;
+  now.magic = IDENTITY_MAGIC;
+  own_name(now.name);
+  const u8 *own = record((u8 *)table, *(const u32 *)(table + OWN));
+  for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[WEAPON + k];
+  const u32 *a = (const u32 *)&now, *b = (const u32 *)&told;
+  u32 changed = 0;
+  for (u32 k = 0; k < sizeof now / 4; k++) changed |= a[k] ^ b[k];
+  if (++told_since < TELL_EVERY && (!changed || told_since < TELL_GAP)) return;
+  post(&now, sizeof now);
+  u32 *to = (u32 *)&told;
+  for (u32 k = 0; k < sizeof now / 4; k++) to[k] = a[k];
+  told_since = 0;
 }
 
 /*
- * A packet every other frame while the hunter moves, and twice a second
- * while it stands (or when it stops or starts): 63 peers' packets are then
- * about 32 a frame at most, read until there are none.
+ * A state every other frame while the hunter moves, and twice a second
+ * while it stands (or when it stops or starts): 63 peers' are then about 32
+ * a frame at most, read until there are none. Anything but a whole state or
+ * identity is passed over.
  */
 static void talk(void) {
   static u32 since, last_state;
+  static u32 inbox[INBOX / 4];
   for (u32 k = 0; k < PEERS && !frozen; k++) { /* nothing times out under photo mode */
     if (live[k]) live[k]--;
   }
@@ -538,19 +684,24 @@ static void talk(void) {
     since = 0;
     last_state = state;
   }
+  tell();
   for (u32 n = 0; n < READS; n++) {
-    union {
-      struct packet ghost;
-      u8 bytes[READ_BYTES];
-    } in;
     u8 mac[6];
     u16 port;
-    s32 length = sizeof in;
-    s32 r = (s32)rf_call8(rf_ghost_pdp_recv, (u32)socket, (u32)mac, (u32)&port, (u32)&in,
+    s32 length = sizeof inbox;
+    s32 r = (s32)rf_call8(rf_ghost_pdp_recv, (u32)socket, (u32)mac, (u32)&port, (u32)inbox,
                           (u32)&length, 0, 1, 0);
     if (r < 0) return; /* WOULD_BLOCK: nothing more */
-    if (same_mac(mac, beacon)) rf_link_packet(in.bytes, (u32)length);
-    else if (length == sizeof in.ghost) heard(mac, &in.ghost);
+    if (same_mac(mac, beacon)) {
+      rf_link_packet((const u8 *)inbox, (u32)length);
+      continue;
+    }
+    if (frozen || same_mac(mac, own_mac)) continue;
+    if (length == sizeof(struct state) && inbox[0] == STATE_MAGIC) {
+      heard(mac, (const struct state *)inbox);
+    } else if (length == sizeof(struct identity) && inbox[0] == IDENTITY_MAGIC) {
+      heard_identity(mac, (const struct identity *)inbox);
+    }
   }
 }
 
@@ -575,6 +726,7 @@ static void hand_over(void) {
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
   drop_peers();
+  gear_drop(); /* the hall's net wants the memory */
 }
 
 /* Whether the scan listed the beacon. */
@@ -681,6 +833,7 @@ static void network(void) {
       }
       rf_ghost_box.net = NET_ON;
       net_frames = 0;
+      told_since = TELL_EVERY; /* the identity goes with the first state */
     } else if (r == TICK_FAILED || net_frames > GIVE_UP) {
       give_up(FAILED);
     }
@@ -797,10 +950,8 @@ extern u8 *const rf_ghost_camera[];     /* the camera's global; its view matrix 
 extern u8 *const rf_ghost_layers[];     /* the draw layers' global */
 extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, always): queue a unit to draw */
 
-#define UNIT_SLOT 0x1e4 /* a unit's slot, a u8 */
 #define MODEL 0x190
 #define JOINT_AT 0x90
-#define JOINT_BYTES 0x250
 #define JOINTS 21
 #define VIEW 0xbc0
 #define LIST_BYTES 0x40000
@@ -835,12 +986,15 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
 
 typedef void (*draw_fn)(u8 *);
 
-/* rf_ghost_meshes: a mesh a sex (male, female), then their far ones. */
+/*
+ * rf_ghost_meshes: a mesh a sex (male, female), then their far ones. The far
+ * strips index only the first far_verts records, which come first for that.
+ */
 struct mesh {
   u32 nv, nstrips, nindices, verts, lens, indices, inv, clut, tex;
 };
 struct lod {
-  u32 nstrips, nindices, lens, indices;
+  u32 nstrips, nindices, lens, indices, far_verts;
 };
 #define LOD_AT 18 /* words */
 
@@ -856,11 +1010,14 @@ static const u8 ring_at[TEMPLATES] = {0, 1, 17};
 #define RING_FRAMES 27
 static float ring[RING_FRAMES][JOINTS][12];
 
-/* A sex's mesh: its strips' calls (the whole mesh's, then the far one's), its indices drawn. */
+/*
+ * A sex's mesh: its strips' calls (the whole mesh's, then the far one's), its
+ * indices drawn, and the vertices the far one needs skinned.
+ */
 struct look {
   const struct mesh *mesh;
   u32 *full, *far;
-  u32 full_indices, far_indices;
+  u32 full_indices, far_indices, far_verts;
 };
 static struct look looks[SEXES];
 static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
@@ -902,6 +1059,17 @@ static u32 *strip_calls(u32 *to, u32 n, u32 lens_at, u32 indices_at) {
   return to;
 }
 
+/* Whether every vertex of `m` follows joints the skeleton has, so skin needn't ask each time. */
+static u32 joints_fit(const struct mesh *m) {
+  const u8 *joint = rf_ghost_meshes + m->verts + 22;
+  for (u32 i = 0; i < m->nv; i++, joint += RECORD_BYTES) {
+    for (u32 k = 0; k < 4; k++) {
+      if (joint[k] >= JOINTS) return 0;
+    }
+  }
+  return 1;
+}
+
 /* Both sexes' strip calls, and their vertex buffers' UVs, which don't change. */
 static void make_looks(void) {
   looks_made = 1;
@@ -911,11 +1079,13 @@ static void make_looks(void) {
     const struct lod *f = (const struct lod *)((const u32 *)rf_ghost_meshes + LOD_AT) + sex;
     l->mesh = 0;
     if (m->nv > MAX_VERTS || m->nstrips > MAX_STRIPS || f->nstrips > MAX_LOD_STRIPS) continue;
+    if (f->far_verts > m->nv || !joints_fit(m)) continue;
     l->full = calls[sex];
     l->far = strip_calls(l->full, m->nstrips, m->lens, m->indices);
     strip_calls(l->far, f->nstrips, f->lens, f->indices);
     l->full_indices = m->nindices;
     l->far_indices = f->nindices;
+    l->far_verts = f->far_verts;
     const u8 *from = rf_ghost_meshes + m->verts;
     for (u32 p = 0; p < POSES; p++) {
       for (u32 i = 0; i < m->nv; i++) {
@@ -950,16 +1120,21 @@ static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
   for (u32 k = 0; k < words; k++) seg[k] = 0; /* NOP */
 }
 
+/* A pose's joints: its template's, `delay` of its frames ago. */
+static float (*joints_of(const struct pose *pose))[12] {
+  const struct template *tp = &templates[pose->template];
+  u32 back = pose->delay < tp->frames ? pose->delay : tp->frames - 1;
+  u32 t = pose->template;
+  return ring[ring_at[t] + (tp->frames - 1 - back) % ring_size[t]];
+}
+
 /*
  * A pose's skinning matrices: each joint's inverse bind, then its pose (row
  * vectors). The templates are the local hunter's sex; the two sexes'
  * skeletons are the same to 2 units (the arms), so either mesh takes them.
  */
 static void skinning(const struct mesh *m, const struct pose *pose, float S[JOINTS][12]) {
-  const struct template *tp = &templates[pose->template];
-  u32 back = pose->delay < tp->frames ? pose->delay : tp->frames - 1;
-  u32 t = pose->template;
-  float(*W)[12] = ring[ring_at[t] + (tp->frames - 1 - back) % ring_size[t]];
+  float(*W)[12] = joints_of(pose);
   const float *inv = (const float *)(rf_ghost_meshes + m->inv);
   for (u32 j = 0; j < JOINTS; j++) {
     const float *a = inv + j * 16;
@@ -973,31 +1148,40 @@ static void skinning(const struct mesh *m, const struct pose *pose, float S[JOIN
   }
 }
 
+/*
+ * Clamped after the cut to a whole number, not before: integer compares, and
+ * the same result as the float clamps for any value under 2^31 either way,
+ * which a skinned hunter always is.
+ */
 static s8 to_s8(float v) {
-  v *= 127.0f / 32767.0f;
-  return (s8)(v > 127.0f ? 127.0f : v < -127.0f ? -127.0f : v);
+  s32 i = (s32)(v * (127.0f / 32767.0f));
+  return (s8)(i > 127 ? 127 : i < -127 ? -127 : i);
 }
 
 static s16 to_s16(float v) {
   v *= TO_S16;
   v += v < 0 ? -0.5f : 0.5f;
-  return (s16)(v > 32767.0f ? 32767.0f : v < -32767.0f ? -32767.0f : v);
+  s32 i = (s32)v;
+  return (s16)(i > 32767 ? 32767 : i < -32767 ? -32767 : i);
 }
 
-/* A mesh in a pose, into a vertex buffer. Most vertices follow one joint. */
-static void skin(const struct mesh *m, const struct pose *pose, u8 *vb) {
+/*
+ * A mesh's first `nv` vertices in a pose, into a vertex buffer. Most vertices
+ * follow one joint; every joint is one the skeleton has (make_looks saw to it).
+ */
+static void skin(const struct mesh *m, const struct pose *pose, u32 nv, u8 *vb) {
   float S[JOINTS][12];
   skinning(m, pose, S);
   const u8 *rec = rf_ghost_meshes + m->verts;
   u8 *o = vb;
-  for (u32 i = 0; i < m->nv; i++, rec += RECORD_BYTES, o += VERTEX_BYTES) {
+  for (u32 i = 0; i < nv; i++, rec += RECORD_BYTES, o += VERTEX_BYTES) {
     const float *p = (const float *)rec;
     const s16 *n = (const s16 *)(rec + 12);
     const u8 *joint = rec + 22, *weight = rec + 26;
     float px = p[0], py = p[1], pz = p[2], nx = n[0], ny = n[1], nz = n[2];
     float ox, oy, oz, mx, my, mz;
     if (weight[0] == 255) {
-      const float *a = S[joint[0] < JOINTS ? joint[0] : 0];
+      const float *a = S[joint[0]];
       ox = px * a[0] + py * a[3] + pz * a[6] + a[9];
       oy = px * a[1] + py * a[4] + pz * a[7] + a[10];
       oz = px * a[2] + py * a[5] + pz * a[8] + a[11];
@@ -1008,7 +1192,7 @@ static void skin(const struct mesh *m, const struct pose *pose, u8 *vb) {
       ox = oy = oz = mx = my = mz = 0;
       for (u32 k = 0; k < 4 && weight[k]; k++) {
         float w = weight[k] * (1.0f / 255.0f);
-        const float *a = S[joint[k] < JOINTS ? joint[k] : 0];
+        const float *a = S[joint[k]];
         ox += w * (px * a[0] + py * a[3] + pz * a[6] + a[9]);
         oy += w * (px * a[1] + py * a[4] + pz * a[7] + a[10]);
         oz += w * (px * a[2] + py * a[5] + pz * a[8] + a[11]);
@@ -1071,27 +1255,41 @@ static void ease(void) {
 struct copy {
   float t[3], ahead;
   u8 peer, sex, pose, far;
+  u8 worn; /* drawn in its equipment: its place in `sets`, from 1 */
 };
 static struct copy copies[PEERS];
+/*
+ * The nearest copies wear their players' equipment (ghost-gear.c) when its
+ * pieces are in the cache; a set is about 4,300 indices, a little more than
+ * the whole bare mesh.
+ */
+#define WORN_NEAR 12
+static struct rf_gear_set sets[WORN_NEAR];
 static u8 order[PEERS]; /* the copies, nearest first */
 
-/* Copy `c`'s world matrix (its heading, its place, the view), buffer and strips. */
-static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
+/* Copy `c`'s world matrix: its heading, its place and the view, a model unit `scale` long. */
+static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale) {
   const struct shown *s = &shown[c->peer];
   float dx = s->hx, dz = s->hz, l = root(dx * dx + dz * dz);
   if (l < 0.01f) {
     dx = 0;
-    dz = FROM_S16;
+    dz = scale;
   } else {
-    dx *= FROM_S16 / l;
-    dz *= FROM_S16 / l;
+    dx *= scale / l;
+    dz *= scale / l;
   }
-  /* Model +z faces the way the peer moves: rows x = (dz, 0, -dx), y, z = (dx, 0, dz), scaled from s16. */
+  /* Model +z faces the way the peer moves: rows x = (dz, 0, -dx), y, z = (dx, 0, dz). */
   *o++ = cmd(0x3a, 0);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dz * V[r] - dx * V[8 + r]);
-  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, FROM_S16 * V[4 + r]);
+  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, scale * V[4 + r]);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dx * V[r] + dz * V[8 + r]);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, c->t[r]);
+  return o;
+}
+
+/* Copy `c`'s world matrix (scaled from s16), buffer and strips. */
+static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
+  o = world_out(o, c, V, FROM_S16);
   const struct look *look = &looks[c->sex];
   *o++ = cmd(0x01, (u32)buffers[c->sex][c->pose]);          /* VADDR */
   *o++ = cmd(0x0a, (u32)(c->far ? look->far : look->full)); /* CALL */
@@ -1153,18 +1351,40 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     }
     order[at] = (u8)n++;
   }
-  /* Whole meshes for the nearest, far ones after, while the GE has time. */
-  u32 indices = 0, used = 0, fars = 0, drawn = 0;
+  /*
+   * Whole meshes for the nearest, far ones after, while the GE has time. A
+   * pose no whole mesh is drawn in is skinned only as far as the far one reaches.
+   */
+  u32 indices = 0, used = 0, whole = 0, fars = 0, drawn = 0, worn = 0, gear_words = 0;
+  /* The list's room for equipment, past what the bare copies and the state around them take. */
+  const u32 fixed = first + (tail_end - tail) + 128 + n * (COPY_WORDS + 8);
+  const u32 room = (u32)(end - out) > fixed ? (u32)(end - out) - fixed : 0;
+  rf_gear_begin(rf_ghost_box.frames);
   for (; drawn < n; drawn++) {
     struct copy *c = &copies[order[drawn]];
     const struct look *l = &looks[c->sex];
+    c->worn = 0;
+    /* A weapon says the peer's identity has come: every hunter has one. */
+    if (drawn < WORN_NEAR && rf_ghost_box.gear[c->peer][0] == 1) {
+      struct rf_gear_set *set = &sets[worn];
+      if (rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, drawn, set) &&
+          indices + set->indices <= INDEX_BUDGET && gear_words + set->words + COPY_WORDS <= room) {
+        c->worn = (u8)++worn;
+        c->far = 0;
+        indices += set->indices;
+        gear_words += set->words + COPY_WORDS;
+        continue;
+      }
+    }
     c->far = drawn >= FULL_NEAR || indices + l->full_indices > INDEX_BUDGET;
     u32 cost = c->far ? l->far_indices : l->full_indices;
     if (indices + cost > INDEX_BUDGET) break;
     indices += cost;
     fars += c->far;
     used |= 1u << (c->sex * POSES + c->pose);
+    if (!c->far) whole |= 1u << (c->sex * POSES + c->pose);
   }
+  rf_ghost_box.worn = worn;
   rf_ghost_box.seen = seen;
   rf_ghost_box.behind = behind;
   rf_ghost_box.poses = used;
@@ -1174,7 +1394,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   for (u32 i = 0; i < ntags; i++) tag_peer[i] = copies[order[i]].peer;
   if (!drawn) return;
   u32 *o = out;
-  if (o + first + (tail_end - tail) + 64 + drawn * (COPY_WORDS + 8) >= end) return;
+  if (o + fixed + gear_words >= end) return;
   /*
    * The game kicks a frame's list (its cache written back first) just before
    * the units' draw of the next. PPSSPP runs a list whole when it's kicked,
@@ -1185,7 +1405,10 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    * copies, and a second set of buffers doesn't fit the blob's room.
    */
   for (u32 b = 0; b < SEXES * POSES; b++) {
-    if (used & 1u << b) skin(looks[b / POSES].mesh, &poses[b % POSES], buffers[b / POSES][b % POSES]);
+    if (!(used & 1u << b)) continue;
+    const struct look *l = &looks[b / POSES];
+    u32 nv = whole & 1u << b ? l->mesh->nv : l->far_verts;
+    skin(l->mesh, &poses[b % POSES], nv, buffers[b / POSES][b % POSES]);
   }
   for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
   *o++ = base_of((u32)buffers);
@@ -1220,10 +1443,37 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     u32 any = 0;
     for (u32 k = drawn; k-- > 0;) {
       const struct copy *c = &copies[order[k]];
-      if (c->sex != sex) continue;
+      if (c->sex != sex || c->worn) continue;
       if (!any++) o = texture_out(o, looks[sex].mesh);
       o = copy_out(o, c, V);
     }
+  }
+  if (worn) {
+    /*
+     * The equipped copies, as the game draws a see-through hunter: back faces
+     * culled, and a texture's clear texels left out. The meshes set their own
+     * vertex type and front face.
+     */
+    u32 alpha_test = cmd(0xdb, 0xffc007); /* the game's, around the hunters: restored after */
+    for (u32 k = 0; k < words; k++) {
+      if (seg[k] >> 24 == 0xdb) alpha_test = seg[k];
+    }
+    *o++ = cmd(0x1d, 1);
+    *o++ = cmd(0x22, 1);
+    *o++ = cmd(0xdb, 0xff0006); /* alpha above 0 */
+    *o++ = cmd(0x55, RF_GEAR_AMBIENT);
+    *o++ = cmd(0x56, RF_GEAR_DIFFUSE);
+    for (u32 k = drawn; k-- > 0;) {
+      const struct copy *c = &copies[order[k]];
+      if (!c->worn) continue;
+      o = world_out(o, c, V, 1.0f);
+      o = rf_gear_draw(o, &sets[c->worn - 1], joints_of(&poses[c->pose]));
+    }
+    *o++ = alpha_test;
+    *o++ = cmd(0x22, 0);
+    *o++ = cmd(0x1d, 0);
+    *o++ = fcmd(0x48, 1.0f);
+    *o++ = fcmd(0x49, 1.0f);
   }
   /*
    * The game turns lights 0-2 on once, at boot (EU 0x0884B828), and no draw of
@@ -1251,9 +1501,9 @@ static void queue_templates(void) {
   for (u32 t = 0; t < TEMPLATES; t++) {
     u8 *g = unit(t + 1);
     if (!templates[t].spawned || !g) continue;
-    if (rf_call8(rf_ghost_layer_add, (u32)*rf_ghost_layers, SEE_THROUGH_LAYER, (u32)g, (u32)(g + 0x200),
+    if (rf_call8(rf_ghost_layer_add, (u32)*rf_ghost_layers, SEE_THROUGH_LAYER, (u32)g, (u32)(g + UNIT_POSITION),
                  1, 0, 0, 0) == 1) {
-      *(u32 *)(g + FLAGS) |= QUEUED; /* as the game marks the hunters it queues */
+      *(u32 *)(g + UNIT_FLAGS) |= QUEUED; /* as the game marks the hunters it queues */
     }
   }
 }
@@ -1318,7 +1568,7 @@ static void crowd_frame(u8 *table, u8 *own) {
   else if (wanted) wanted--;
   u32 sex = record(table, own_slot)[SEX];
   float at[3];
-  out_of_view((const float *)(own + 0x200), at);
+  out_of_view((const float *)(own + UNIT_POSITION), at);
   for (u32 t = 0; t < TEMPLATES; t++) {
     struct template *tp = &templates[t];
     u32 p = t + 1;
@@ -1371,10 +1621,22 @@ static void keep_drawn(u8 *own) {
   }
 }
 
+static void town(u8 *table);
+
+/* Equipped ghosts are wanted this frame: the crowd is up, with someone here. */
+static u32 gear_live;
+
 static void pad(u8 *ctrl) {
   (void)ctrl;
   u8 *table = *rf_ghost_players;
   if (!table) return;
+  gear_live = 0;
+  town(table);
+  rf_gear_frame(gear_live, rf_ghost_box.cache_cap);
+  gear_stats();
+}
+
+static void town(u8 *table) {
   frozen = rf_photo_on && rf_photo_on();
   keep_drawn(frozen && crowd ? unit(*(u32 *)(table + OWN)) : 0);
   u32 village = in_village(table);
@@ -1403,7 +1665,7 @@ static void pad(u8 *ctrl) {
   }
   was_village = 1;
   u8 *own = unit(*(u32 *)(table + OWN));
-  if (own && !lobby_place(*(const u16 *)(own + STAGE) & 0xff)) own = 0;
+  if (own && !lobby_place(*(const u16 *)(own + UNIT_AREA) & 0xff)) own = 0;
   if (!own) {
     /* Between places the game has taken every unit and record away, and queued despawns have nothing to act on. */
     if (my_stage != 0xffff) forget();
@@ -1411,7 +1673,7 @@ static void pad(u8 *ctrl) {
     settle = SETTLE;
     return;
   }
-  u32 stage = *(const u16 *)(own + STAGE) & 0xff;
+  u32 stage = *(const u16 *)(own + UNIT_AREA) & 0xff;
   if (stage != my_stage) {
     forget(); /* a new place: its units are not the old ones */
     my_stage = stage;
@@ -1431,6 +1693,7 @@ static void pad(u8 *ctrl) {
   }
   own_slot = *(u32 *)(table + OWN);
   crowd_frame(table, own);
+  gear_live = crowd && rf_ghost_box.net == NET_ON;
 }
 
 /*
@@ -1455,7 +1718,7 @@ static void copy_tags(u8 *hud) {
   static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
   const u32 pick = table[TAG_COLOUR];
   const u8 colour = pick < 9 ? colours[pick] : 1;
-  const u8 pen = hud[TAG_PEN];
+  const u8 pen = hud[PRINTER_COLOUR];
   float in[4] __attribute__((aligned(16)));
   float out[4] __attribute__((aligned(16)));
   for (u32 i = 0; i < n; i++) {
@@ -1473,12 +1736,12 @@ static void copy_tags(u8 *hud) {
         out[1] >= TAG_TO_Y)
       continue; /* behind the camera, or off the screen */
     const s32 x = (s32)out[0] - length * 4, y = (s32)out[1];
-    hud[TAG_PEN] = 1;
+    hud[PRINTER_COLOUR] = 1;
     rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
-    hud[TAG_PEN] = colour;
+    hud[PRINTER_COLOUR] = colour;
     rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
   }
-  hud[TAG_PEN] = pen;
+  hud[PRINTER_COLOUR] = pen;
 }
 
 /* Hook 8: the copies get name tags, and the templates' tags aren't printed. */
@@ -1504,7 +1767,11 @@ static void load(u8 *arg) {
     if (templates[k].spawned) record(table, k + 1)[0] = 0;
   }
   crowd = 0;
+  gear_drop(); /* the quest gets the memory back */
 }
+
+/* A slot taken by a new peer: it's drawn first where its own state says, not eased from the last one's. */
+static void unshow(u32 k) { shown[k].known = 0; }
 
 void rf_village_ghosts_init(u32 reason, u8 *save) {
   (void)reason;
@@ -1523,6 +1790,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   hall_online = 0;
   socket = -1;
   scan_handler = -1;
+  gear_drop();
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);
   rf_link_init(); /* its row, under this one */

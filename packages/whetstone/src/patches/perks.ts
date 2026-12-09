@@ -44,13 +44,22 @@ import { decodeObjects } from "../blob/link.js";
 import { PERKS_OBJECTS } from "../blob/perks-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
-import type { HookCall, HookSites } from "./game-hooks.js";
+import { type CallGroup, callTrack, type HookCall, type HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { MITHRIDATISM_OFF, prepareMithridatism } from "./perks-mithridatism.js";
 import { prepareClimate } from "./perks-climate.js";
-import { findUnique, hiLo, jalsTo, jumpTarget, masked, maskImmediates, word } from "./mips.js";
+import {
+  findUnique,
+  hiLo,
+  jalsTo,
+  jumpTarget,
+  masked,
+  maskImmediates,
+  word,
+  segmentOffset,
+} from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { CHARTS_OFF, prepareCharts } from "./perks-charts.js";
 import { FORTUNE_OFF, prepareFortune } from "./perks-fortune.js";
@@ -204,51 +213,20 @@ function argGlobal(buf: Buffer, at: number): number | null {
 export interface Perks {
   externs: Record<string, number>;
   /**
-   * Its calls of hook 8, in order: the chat talk's in `lobby_task`, the map
-   * draw's `has_map`, the reaction handlers' `has_skill` calls, then the
-   * carves-rewards track's `register_spot` calls when they went in.
+   * Its calls of hook 8, a group per track in their order on the disc, each
+   * naming the site its blob code knows it by: the chat talk's in
+   * `lobby_task`, the map draw's `has_map` and the reaction handlers'
+   * `has_skill` calls (`rf_perks_site`), the carves-rewards track's
+   * `register_spot` calls, then the other tracks'. A track that isn't in has
+   * no calls, and its site is `NO_SITE`.
    */
-  calls: HookCall[];
-  /** The monster HUD track's calls, which come after `calls` (`rf_perks_monster_hud_site`). */
-  monsterHudCalls: HookCall[];
-  /** The Vitals gauges' calls: none, as they draw on the HUD hook (`rf_perks_vitals_site`). */
-  vitals: HookCall[];
-  /** The gathering track's call, pushed after `calls` (so its site is known in `mods.ts`). */
-  gathering?: { calls: HookCall[] };
-  /** The area Surveys' call, after `calls`. */
-  surveys: HookCall[];
-  /** The Field Pouch's calls, after `calls` (the monster update's paint countdown, then the break). */
-  toolsPouch: HookCall[];
-  /** The Tactician's and Demolitionist's calls, and each one's site extern by its index. */
-  tacticianItems: { calls: HookCall[]; sites: { name: string; index: number }[] };
-  /** Provoker's, Hold the Line's and Long Roll's calls (`rf_perks_tactician_site`). */
-  tacticianMoves: HookCall[];
-  /** The Acclimation perks' calls (`rf_perks_acclimation_site`). */
-  acclimation: HookCall[];
-  /** Mithridatism's calls (`rf_perks_mithridatism_site`). */
-  mithridatism: HookCall[];
-  /** Quick Trapper's call (the trap tool's has_skill, `rf_perks_tactician_gear_site`). */
-  tacticianGear: HookCall[];
-  /** The Lores', the guides' and Forager's calls (`rf_perks_motion_site`). */
-  motion: HookCall[];
-  /** Pack Mule's calls, the carry drain's (`rf_perks_starter_site`). */
-  starter: HookCall[];
-  /** The Apothecary's calls, the flex's dispatcher call and rate check (`rf_perks_apothecary_site`). */
-  apothecary: HookCall[];
-  /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
-  bareIsle: HookCall[];
-  /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
-  felyne: HookCall[];
-  /** Second Comrade's calls (`rf_comrades_site`); none when its code wasn't found. */
-  comrades: HookCall[];
-  /** The kits' use-at-spot slots and the break consume (`rf_perks_kits_site`). */
-  kits: HookCall[];
-  /** The Fortune and Hoard calls (`rf_perks_fortune_site`). */
-  fortune: HookCall[];
+  calls: CallGroup[];
+  /** Whether the gathering track went in (its gather cue's art goes in with it). */
+  gathering: boolean;
+  /** Whether Second Comrade went in (its code is linked only then). */
+  comrades: boolean;
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
-  /** Where in `calls` the carves-rewards track's calls start, when they went in. */
-  carvesRewards?: number;
   /** Why a track's code wasn't found on this disc, for the report. */
   notes: string[];
 }
@@ -282,7 +260,7 @@ export function preparePerks(
   if (talkCalls.length !== 1) return mismatch;
 
   const { segment } = sites;
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   const [showMessage, hasMap] = findUnique(
     vanillaEboot,
     segment,
@@ -409,16 +387,15 @@ export function preparePerks(
 
   // The Trophy perks: one more carve, added before the game registers the spot.
   const carves = prepareCarvesRewards(vanillaEboot, segment, gameTask, gameSub);
-  let carvesRewards: number | undefined;
+  const carvesCalls: HookCall[] = [];
   let carvesData: Record<string, Buffer> | undefined;
   if (typeof carves === "string") {
     notes.push(`The Trophy perks aren't in: ${carves}.`);
     externs.rf_perks_carves_rewards = 0;
     externs.rf_perks_spoils_spots = 0;
   } else {
-    carvesRewards = calls.length;
     Object.assign(externs, carves.externs, { rf_perks_carves_rewards: 1 });
-    calls.push(...carves.calls);
+    carvesCalls.push(...carves.calls);
     carvesData = carves.data;
   }
 
@@ -647,13 +624,33 @@ export function preparePerks(
 
   return {
     externs,
-    calls,
-    monsterHudCalls,
-    vitals: vitalsCalls,
-    ...(gatheringCalls.length > 0 && { gathering: { calls: gatheringCalls } }),
-    surveys: surveysCalls,
-    toolsPouch,
-    carvesRewards,
+    // In this order on every disc: the blob knows each track's calls from its site on.
+    calls: [
+      callTrack("rf_perks_site", calls),
+      callTrack("rf_perks_carves_rewards_site", carvesCalls),
+      callTrack("rf_perks_monster_hud_site", monsterHudCalls),
+      callTrack("rf_perks_gathering_site", gatheringCalls),
+      callTrack("rf_perks_tools_pouch_site", toolsPouch),
+      callTrack("rf_perks_felyne_site", felyne),
+      callTrack("rf_perks_bare_isle_site", bareIsle),
+      callTrack("rf_perks_tactician_site", tacticianMoves),
+      callTrack("rf_perks_vitals_site", vitalsCalls),
+      // Tactician's and Demolitionist's calls each have a site of their own too.
+      callTrack("rf_perks_tactician_items_site", items.calls),
+      callTrack("rf_perks_kits_site", kitsCalls),
+      // The Fortune perks' carve and capture/break calls, and the Hoards'.
+      callTrack("rf_perks_fortune_site", fortuneCalls),
+      callTrack("rf_perks_surveys_site", surveysCalls),
+      callTrack("rf_perks_acclimation_site", acclimationCalls),
+      callTrack("rf_perks_mithridatism_site", mithridatismCalls),
+      callTrack("rf_perks_tactician_gear_site", tacticianGear),
+      callTrack("rf_perks_motion_site", motionCalls),
+      callTrack("rf_perks_starter_site", typeof starter === "string" ? [] : starter.calls),
+      callTrack("rf_perks_apothecary_site", typeof apothecary === "string" ? [] : apothecary.calls),
+      callTrack("rf_comrades_site", typeof comrades === "string" ? [] : comrades.calls),
+    ],
+    gathering: gatheringCalls.length > 0,
+    comrades: typeof comrades !== "string" && comrades.calls.length > 0,
     data: {
       ...carvesData,
       ...fortuneData,
@@ -662,20 +659,6 @@ export function preparePerks(
       ...(typeof motion === "string" ? {} : motion.data),
       ...felyneData,
     },
-    tacticianItems: { calls: items.calls, sites: items.sites },
-    tacticianMoves,
-    acclimation: acclimationCalls,
-    mithridatism: mithridatismCalls,
-    tacticianGear,
-    motion: motionCalls,
-    starter: typeof starter === "string" ? [] : starter.calls,
-    apothecary: typeof apothecary === "string" ? [] : apothecary.calls,
-    bareIsle,
-    felyne,
-    comrades: typeof comrades === "string" ? [] : comrades.calls,
-    kits: kitsCalls,
-    fortune: fortuneCalls,
-
     notes,
   };
 }

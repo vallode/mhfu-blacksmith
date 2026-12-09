@@ -11,13 +11,10 @@
  * the shapes are worked out into `strips` first, then drawn.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/hitboxes.ts). */
-extern const u8 rf_game_task[]; /* game_task.ovl's load address */
-extern u8 *const rf_monsters[]; /* the global holding the monster manager */
 extern u8 *const rf_attacks[];  /* the global holding the attack objects' pool */
-extern u8 *const rf_camera[];   /* the global holding the renderer: its view and projection */
-extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha): translucent */
 /* A constant, not an address: the disc's default, off 0 or on 1, + 1 (an extern's address is never 0). */
 extern const u8 rf_hitboxes_mode[];
 
@@ -58,18 +55,8 @@ static u32 on(void) {
 #define MAX_SHAPES 16
 
 /* Monsters (game_sub's shape placing, EU 0x09C37798, reads these). */
-#define MANAGER_SLOTS 0x1220
 #define SLOTS 20
-#define ENTITY_AREA 0x29a
-#define JOINTS 0x190
-#define JOINT_BYTES 0x250
-#define JOINT_MATRIX 0xd0
 #define SCALE 0x220
-#define HUD_HUNTER 0x530
-
-/* The renderer: the camera's view matrix and the 3D projection, 4×4, row vectors. */
-#define VIEW 0xb80
-#define PROJECTION 0xc00
 
 /* The screen, and the near plane in front of the camera. */
 #define WIDTH 480.0f
@@ -100,11 +87,6 @@ static float sqrt_f(float x) {
   float r;
   __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(x));
   return r;
-}
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
 }
 
 /* p · m, row vector times a 4×4 matrix's first three columns, w = 1. */
@@ -169,8 +151,8 @@ static void span_edge(float y, float x0, float y0, float x1, float y1, float *lo
  * non-16:9 aspect ratios.
  */
 static void capsule(const u8 *renderer, vec3 a, vec3 b, float radius) {
-  const float *view = (const float *)(renderer + VIEW);
-  const float *proj = (const float *)(renderer + PROJECTION);
+  const float *view = (const float *)(renderer + CAMERA_VIEW);
+  const float *proj = (const float *)(renderer + CAMERA_PROJECTION);
   vec3 va = transform(view, a), vb = transform(view, b);
   float wa = va.x * proj[3] + va.y * proj[7] + va.z * proj[11] + proj[15];
   float wb = vb.x * proj[3] + vb.y * proj[7] + vb.z * proj[11] + proj[15];
@@ -259,7 +241,7 @@ static void shape(const u8 *renderer, const u8 *attack, const u8 *m, const u8 *s
     vec3 at = load(attack + POSITION);
     capsule(renderer, add(at, start), add(at, end), radius);
   } else if (joint >= 0 && joint < JOINT_SWEPT) {
-    const u8 *joints = *(u8 *const *)(m + JOINTS);
+    const u8 *joints = *(u8 *const *)(m + UNIT_JOINTS);
     if (!joints) return;
     const float *matrix = (const float *)(joints + joint * JOINT_BYTES + JOINT_MATRIX);
     radius *= *(const float *)(m + SCALE);
@@ -269,18 +251,18 @@ static void shape(const u8 *renderer, const u8 *attack, const u8 *m, const u8 *s
 
 static void draw(u8 *hud) {
   if (on() != 1) return;
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   u8 *manager = *rf_monsters, *pool = *rf_attacks, *renderer = *rf_camera;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!manager || !pool || !renderer || !hunter) return;
-  u16 area = *(u16 *)(hunter + ENTITY_AREA);
+  u16 area = *(u16 *)(hunter + UNIT_AREA);
   strip_count = 0;
   u32 guard = 0;
   for (u8 *attack = *(u8 **)(pool + ATTACK_LIST); attack && guard < 64;
        attack = *(u8 **)(attack + NEXT), guard++) {
     if (attack[STATE] != STATE_LIVE || attack[OWNER_NONE] == 0xff || !attack[OWNER_MONSTER]) continue;
     if (*(u16 *)(attack + AREA) != area || attack[OWNER_SLOT] >= SLOTS) continue;
-    u8 *m = *(u8 **)(manager + MANAGER_SLOTS + attack[OWNER_SLOT] * 4);
+    u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + attack[OWNER_SLOT] * 4);
     const u8 *s = *(u8 **)(attack + SHAPES);
     if (!m || !s) continue;
     for (u32 k = 0; k < MAX_SHAPES && *(const s16 *)s != -1; k++, s += SHAPE_BYTES) {

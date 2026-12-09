@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 const CTRL = 0x09fff000;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x09b00000;
 const PAD = 0x09b01000;
 const SOUNDS = 0x09b02000;
@@ -56,7 +51,7 @@ const at = (name: string) => {
   return k;
 };
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 
 /** A pointer number to species table: four carves the test knows, and the rest none. */
 function speciesTable() {
@@ -71,35 +66,26 @@ function speciesTable() {
 
 /** The blob on the carves-rewards calls, with a game that registers the spot it is given. */
 function carves({ rewards = 1 } = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
-    BLOB,
-    { ...EXTERNS, rf_perks_carves_rewards: rewards },
-    Infinity,
-    { rf_perks_carves_species: speciesTable() },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    CALLS.map((call) => ({ call, target: REGISTER_SPOT })),
-  );
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[k]! >>> 0;
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, rf_perks_carves_rewards: rewards },
+    data: { rf_perks_carves_species: speciesTable() },
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: CALLS.map((call) => ({ call, target: REGISTER_SPOT })),
+    },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   cpu.native.set(PAD_READ, () => 1);
 
   let gameCalls = 0;
   let seenCount = -1;
   cpu.native.set(REGISTER_SPOT, () => {
     gameCalls++;
-    assert.equal(arg(4), QUEST);
-    assert.equal(arg(5), SPOT);
-    assert.equal(arg(6), POSITION);
+    assert.equal(arg(0), QUEST);
+    assert.equal(arg(1), SPOT);
+    assert.equal(arg(2), POSITION);
     seenCount = cpu.u16(SPOT + 0x12);
     return 0;
   });
@@ -107,7 +93,7 @@ function carves({ rewards = 1 } = {}) {
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU32(EXTERNS.rf_pad, PAD);
   cpu.setU32(EXTERNS.rf_sound_object, SOUNDS);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const own = (name: string) => {
     const k = at(name);
@@ -153,7 +139,7 @@ test("without the perk, or without the track, the spot is the game's own", () =>
 });
 
 /** `struct rf_save_data`'s starter_perks (`blob/rf.h`); Efficient Carving is bit 3 (`blob/perks.c`). */
-const STARTER_PERKS = SAVE + 0x666e0 + 0x8d6;
+const STARTER_PERKS = saved("starter_perks");
 
 test("Efficient Carving: one more carve from a small monster, on top of a Trophy's", () => {
   const c = carves();

@@ -21,11 +21,8 @@
  * proven.
  */
 import type { LoadedOverlay } from "../game/load.js";
-import type { HookCall, HookSites } from "./game-hooks.js";
-import { findUnique, jumpTarget, maskImmediates, word } from "./mips.js";
-
-/** A site no call has, for a track whose call didn't go in (`mods.ts`'s NO_SITE). */
-const NO_SITE = 0xffff;
+import { type HookSites, type LoaderCall, NO_SITE } from "./game-hooks.js";
+import { findUnique, jumpTarget, maskImmediates, word, segmentOffset } from "./mips.js";
 
 /** combine()'s start (EU 0x0885B82C), every immediate masked. */
 export const COMBINE_SIGNATURE = [
@@ -56,10 +53,8 @@ const BOMB_FLAG = 0xa283008a;
 
 export interface TacticianItems {
   externs: Record<string, number>;
-  /** Hook 8's calls, in order: the rate call, then the two Bombardier checks. */
-  calls: HookCall[];
-  /** Where each call's site extern goes, by its index in `calls`. */
-  sites: { name: string; index: number }[];
+  /** Hook 8's calls, in order: the rate call, then the two Bombardier checks, each with its site. */
+  calls: LoaderCall[];
   notes: string[];
 }
 
@@ -70,8 +65,7 @@ export function prepareTacticianItems(
   sites: HookSites,
 ): TacticianItems {
   const notes: string[] = [];
-  const calls: HookCall[] = [];
-  const sitesOut: { name: string; index: number }[] = [];
+  const calls: LoaderCall[] = [];
   const externs: Record<string, number> = {
     rf_perks_tactician_items: 0,
     rf_perks_tactician_items_tactician: 0,
@@ -84,7 +78,7 @@ export function prepareTacticianItems(
 
   // Tactician: combine()'s rate call.
   const [combine] = findUnique(vanillaEboot, sites.segment, [COMBINE_SIGNATURE], maskImmediates);
-  const ebootAt = (vaddr: number) => sites.segment.offset + (vaddr - sites.segment.vaddr);
+  const ebootAt = segmentOffset(sites.segment);
   if (combine == null) {
     notes.push("Tactician isn't in: this disc's combine code doesn't match.");
   } else {
@@ -93,9 +87,11 @@ export function prepareTacticianItems(
     if (jal >>> 26 !== 0x03 || word(vanillaEboot, ebootAt(call) + 4) !== COMBINE_RATE_DELAY) {
       notes.push("Tactician isn't in: this disc's combine rate call doesn't match.");
     } else {
-      const site = calls.length;
-      calls.push({ call, target: jumpTarget(jal, call) });
-      sitesOut.push({ name: "rf_perks_tactician_items_tactician_site", index: site });
+      calls.push({
+        call,
+        target: jumpTarget(jal, call),
+        site: "rf_perks_tactician_items_tactician_site",
+      });
       externs.rf_perks_tactician_items_tactician = 1;
     }
   }
@@ -134,18 +130,23 @@ export function prepareTacticianItems(
     ) {
       notes.push("Demolitionist isn't in: this disc's Bombardier checks don't match.");
     } else {
-      const site = calls.length;
-      calls.push({ call: first, target, overlay: gameTask });
-      calls.push({ call: second, target, overlay: gameTask });
-      sitesOut.push({ name: "rf_perks_tactician_items_bombs_site", index: site });
-      sitesOut.push({ name: "rf_perks_tactician_items_bombs_flag_site", index: site + 1 });
+      calls.push({
+        call: first,
+        target,
+        overlay: gameTask,
+        site: "rf_perks_tactician_items_bombs_site",
+      });
+      calls.push({
+        call: second,
+        target,
+        overlay: gameTask,
+        site: "rf_perks_tactician_items_bombs_flag_site",
+      });
       externs.rf_perks_tactician_items_bombs = 1;
     }
   }
 
-  if (calls.length) {
-    externs.rf_perks_tactician_items = 1;
-    sitesOut.unshift({ name: "rf_perks_tactician_items_site", index: 0 });
-  }
-  return { externs, calls, sites: sitesOut, notes };
+  // perks.ts gives the first call's number to rf_perks_tactician_items_site.
+  if (calls.length) externs.rf_perks_tactician_items = 1;
+  return { externs, calls, notes };
 }

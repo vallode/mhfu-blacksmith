@@ -21,8 +21,6 @@ extern u8 *const rf_chef_random[]; /* the global holding that generator */
 extern u8 *const rf_chef_save[];  /* the global holding the save */
 
 #define NPC_CHEF 0x1e6   /* u16: which chef */
-#define CHEFS 0x696fc    /* in the save */
-#define CHEF_BYTES 0x70
 #define CHEF_COUNT 5
 #define CHEF_TALK 0xe    /* u8: the talk's flags, but for MET cleared by a quest */
 #define MET 0x01         /* has introduced themselves */
@@ -40,7 +38,7 @@ static void hook(u8 *arg) {
   if (!(bubble & 0xff)) return;
   const u32 index = *(const u16 *)(npc + NPC_CHEF);
   if (index >= CHEF_COUNT) return;
-  u8 *talk = *rf_chef_save + CHEFS + index * CHEF_BYTES + CHEF_TALK;
+  u8 *talk = *rf_chef_save + SAVE_CHEFS + index * FELYNE_BYTES + CHEF_TALK;
   if (!(*talk & MET)) return;
   if (!(*talk & (CHATTED | PRESENT | ASKED | REWARD))) {
     /* The talk's own roll: 5 in 8 small talk, 2 a present, 1 a request. */

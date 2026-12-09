@@ -47,14 +47,11 @@
  * then filled.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/target-camera.ts). */
-extern u8 *const rf_camera[];  /* the global holding the renderer */
-extern u8 *const rf_monsters[]; /* game_task's monster manager global */
-extern const u8 rf_game_task[]; /* where game_task.ovl loads */
 extern const u8 rf_em_chunks[]; /* game_task's species table */
 extern const u8 rf_target_yaw[]; /* the game's read of the yaw (the hook's call): `lh $v0, 0x80($a0)` */
-extern const u8 rf_fill[];       /* fill(hud, x, y, w, h, r, g, b, alpha): the HUD's translucent fill */
 /* A constant, not an address: the disc's MODE_* + 1 (an extern's address is never 0). */
 extern const u8 rf_camera_target[];
 u32 sceKernelGetSystemTimeLow(void);
@@ -70,26 +67,12 @@ u32 sceKernelGetSystemTimeLow(void);
 #define YAW 0x82      /* s16: the yaw it has */
 #define HELD 0x84     /* u16: the camera's buttons, held */
 #define PRESSED 0x86  /* and pressed this frame */
-#define SUBJECT 0xa84 /* the entity the camera follows: the hunter */
-#define VIEW 0xb80       /* 4×4, row vectors */
-#define PROJECTION 0xc00
-#define HUD_HUNTER 0x530 /* the HUD object's hunter */
 
 /* The monster manager and its monsters (the hunter has the same layout). */
-#define MANAGER_SLOTS 0x1220
 #define SLOTS 20
-#define FLAGS 0x4 /* bit 0: active in the hunter's area */
 #define POSITION 0x40
-#define AREA 0x29a
-#define EM_ID 0x1e8
-#define HP 0x2e4
-#define JOINTS 0x190      /* the joints' array, JOINT_BYTES each */
 #define JOINT_COUNT 0x1a4 /* u32: how many (48 a Rathalos, 16 a Velocidrome) */
-#define JOINT_BYTES 0x250
-#define JOINT_MATRIX 0xd0 /* the joint's world matrix, row vectors: its place at [12..14] */
 #define MAX_JOINTS 96
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_SET 0x14f /* the species' stat set: 0 for small monsters */
 #define SPECIES 90
 
 #define L 0x100
@@ -122,16 +105,6 @@ static u32 mark(void) {
   return chosen && chosen <= MARKS ? chosen - 1 : MARK_BRACKETS;
 }
 
-static int in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
-
 static float absf(float x) { return x < 0 ? -x : x; }
 
 /* atan2(y, x) in radians, to about 0.005. */
@@ -158,14 +131,14 @@ static int yaw_to(const u8 *hunter, const u8 *monster, s16 *yaw) {
 
 static u8 *monster(u32 slot, const u8 *hunter) {
   u8 *manager = *rf_monsters;
-  if (!in_ram(manager)) return 0;
-  u8 *m = *(u8 **)(manager + MANAGER_SLOTS + slot * 4);
-  if (!in_ram(m)) return 0;
-  const u32 em = m[EM_ID];
-  if (em == 0 || em >= SPECIES || (signed char)rf_em_chunks[em * CHUNK_BYTES + CHUNK_SET] <= 0)
+  if (!rf_in_ram_words(manager)) return 0;
+  u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
+  if (!rf_in_ram_words(m)) return 0;
+  const u32 em = m[UNIT_TYPE];
+  if (em == 0 || em >= SPECIES || (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
     return 0;
-  if (!(m[FLAGS] & 1) || *(const u16 *)(m + AREA) != *(const u16 *)(hunter + AREA)) return 0;
-  return *(const s16 *)(m + HP) > 0 ? m : 0;
+  if (!(m[UNIT_FLAGS] & 1) || *(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) return 0;
+  return *(const s16 *)(m + UNIT_HP) > 0 ? m : 0;
 }
 
 #define NONE 0xff
@@ -218,13 +191,13 @@ static void yaw(u8 *arg) {
   u8 *r = *rf_camera;
   u8 *follow = (u8 *)call->args[0];
   const u32 how = mode();
-  if (!in_ram(r) || follow != r + FOLLOW || how == MODE_OFF || how >= MODES ||
-      !game_task_loaded()) {
+  if (!rf_in_ram_words(r) || follow != r + FOLLOW || how == MODE_OFF || how >= MODES ||
+      !rf_game_task_loaded()) {
     state = MODE_OFF;
     return;
   }
-  const u8 *hunter = *(u8 **)(r + SUBJECT);
-  if (!in_ram(hunter)) {
+  const u8 *hunter = *(u8 **)(r + CAMERA_SUBJECT);
+  if (!rf_in_ram_words(hunter)) {
     state = MODE_OFF;
     return;
   }
@@ -310,7 +283,7 @@ static void rect(s32 x, s32 y, s32 w, s32 h) {
 
 /* A world point on screen; 0 when it's behind the near plane. */
 static int project(const u8 *renderer, const float *p, float *sx, float *sy) {
-  const float *v = (const float *)(renderer + VIEW), *m = (const float *)(renderer + PROJECTION);
+  const float *v = (const float *)(renderer + CAMERA_VIEW), *m = (const float *)(renderer + CAMERA_PROJECTION);
   const float x = p[0] * v[0] + p[1] * v[4] + p[2] * v[8] + v[12];
   const float y = p[0] * v[1] + p[1] * v[5] + p[2] * v[9] + v[13];
   const float z = p[0] * v[2] + p[1] * v[6] + p[2] * v[10] + v[14];
@@ -333,11 +306,11 @@ static u32 lifted_at;
 static float lift;
 
 static float body_height(const u8 *m, u32 now) {
-  const u8 *joints = *(u8 *const *)(m + JOINTS);
+  const u8 *joints = *(u8 *const *)(m + UNIT_JOINTS);
   const u32 count = *(const u32 *)(m + JOINT_COUNT);
   const float ground = ((const float *)(m + POSITION))[1];
   float height = lift;
-  if (in_ram(joints) && count && count <= MAX_JOINTS) {
+  if (rf_in_ram_words(joints) && count && count <= MAX_JOINTS) {
     float sum = 0;
     for (u32 k = 0; k < count; k++) {
       sum += ((const float *)(joints + k * JOINT_BYTES + JOINT_MATRIX))[13];
@@ -385,13 +358,13 @@ static int reticle(const u8 *renderer, const u8 *m, u32 now, u32 shape) {
 
 static void draw(u8 *hud) {
   const u32 shape = mark();
-  if (shape == MARK_OFF || !game_task_loaded()) return;
+  if (shape == MARK_OFF || !rf_game_task_loaded()) return;
   const u32 now = sceKernelGetSystemTimeLow();
   const s32 left = (s32)(marked_until - now);
   if (left <= 0 || left > LINGER) return;
   u8 *renderer = *rf_camera;
   const u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
-  if (!in_ram(renderer) || !in_ram(hunter) || target == NONE) return;
+  if (!rf_in_ram_words(renderer) || !rf_in_ram_words(hunter) || target == NONE) return;
   const u8 *m = monster(target, hunter);
   if (!m || m != targeted || !reticle(renderer, m, now, shape)) return;
   /* Full while the camera has it, then fading. */

@@ -48,9 +48,9 @@
  * game calls.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/camera.ts). */
-extern u8 *const rf_camera[]; /* the global holding the renderer */
 extern u32 rf_fov_scale[];    /* the patched projection update's scale: a float */
 extern u32 rf_aspect_factor[]; /* and its factor on the aspect */
 /* Constants, not addresses: the disc's choices + 1 (an extern's address is never 0). */
@@ -60,7 +60,6 @@ extern const u8 rf_camera_distance[];
 extern const u8 rf_camera_tilt[];
 /* The renderer's tilt level's offset + 1; 1 where it isn't known (only EU's is), and tilt stays off. */
 extern const u8 rf_camera_level[];
-extern u8 *const rf_pad[]; /* the global holding the game's pad object */
 u32 sceKernelGetSystemTimeLow(void);
 
 #define CHOICES 4
@@ -94,8 +93,6 @@ static const float tilt_rates[CHOICES] = {0.0f, DEGREES_A_SECOND(30), DEGREES_A_
 
 /* The renderer. */
 #define BUILT_FOV 0x10 /* the field of view the projection was last built with */
-#define SUBJECT 0xa84  /* the entity the camera follows: the hunter */
-#define STAGE 0x29a    /* its stage ID (u16) */
 #define HOUSE 0x42     /* the Hunter's House (stage066.ovl) */
 #define LEVELS 5 /* the u32 at rf_camera_level - 1: the tilt step, 0 (the highest) to 4 */
 #define MIDDLE 2 /* preset 1, the usual camera */
@@ -133,7 +130,6 @@ static const float game_presets[WORDS] = {
 #define CTRL_BUTTONS 4
 #define UP 0x10
 #define DOWN 0x40
-#define PAD_LOCK 0x17 /* the pad object's: 1 while shops and dialogues have the buttons */
 
 static u32 choice_of(u8 chosen, const u8 *disc, u32 choices) {
   return chosen && chosen <= choices ? chosen - 1u : (u32)disc - 1u;
@@ -164,14 +160,9 @@ static float root(float x) {
   return r;
 }
 
-static int in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
 static u8 *renderer(void) {
   u8 *r = *rf_camera;
-  return in_ram(r) ? r : 0;
+  return rf_in_ram_words(r) ? r : 0;
 }
 
 static void write_float(u32 *at, float f) {
@@ -185,8 +176,8 @@ static void write_float(u32 *at, float f) {
 /* Whether the camera follows a hunter in the House. */
 static int in_house(void) {
   const u8 *r = renderer();
-  const u8 *h = r ? *(u8 *const *)(r + SUBJECT) : 0;
-  return in_ram(h) && *(const u16 *)(h + STAGE) == HOUSE;
+  const u8 *h = r ? *(u8 *const *)(r + CAMERA_SUBJECT) : 0;
+  return rf_in_ram_words(h) && *(const u16 *)(h + UNIT_AREA) == HOUSE;
 }
 static int housed; /* the projection's field of view is the game's own, for the House */
 
@@ -256,7 +247,7 @@ static void save_pitch(void) {
 
 static int locked(void) {
   const u8 *p = *rf_pad;
-  return in_ram(p) && p[PAD_LOCK];
+  return rf_in_ram_words(p) && p[PAD_LOCK];
 }
 
 /* The sine of the angle preset `k` of `presets` looks down at. */
@@ -302,7 +293,7 @@ static void follow(u8 *ctrl) {
     apply_projection();
   }
   u32 *b = *(u32 **)(r + BLOCK);
-  if (!in_ram(b)) return;
+  if (!rf_in_ram_words(b)) return;
   u32 *presets = b + 8;
   const u32 now = distance(), smooth = tilt();
   int changed = b != seen;

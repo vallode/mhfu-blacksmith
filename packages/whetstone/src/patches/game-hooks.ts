@@ -146,6 +146,8 @@ import {
   maskImmediates,
   type Segment,
   word,
+  segmentWords,
+  segmentOffset,
 } from "./mips.js";
 
 export const HOOK = {
@@ -196,6 +198,79 @@ export const CALL_SITE = { rewardLabel: 8 } as const;
 export const FIRST_CALL_SITE = 8;
 /** A call site no call has, for a feature whose call didn't go in. */
 export const NO_SITE = 0xffff;
+
+/** A call of the game's that goes through hook 8 (`blob/rf.h`'s `rf_hook8`). */
+export interface LoaderCall extends HookCall {
+  /** The extern given the call's number (`rf_menu`'s `site`), for blob code that tells it by that. */
+  site?: string;
+}
+
+/**
+ * Some of hook 8's calls, as one feature or track brings them. `numberCalls`
+ * numbers a list of groups in its order: that order is on the disc, and blob
+ * code that knows a call by its site depends on it.
+ */
+export interface CallGroup {
+  /** Its calls, in order: each call's `site` extern gets the call's number. */
+  calls: readonly LoaderCall[];
+  /** An extern given the first call's number, or `NO_SITE` when the group has no calls. */
+  site?: string;
+  /**
+   * Whether a call that an earlier one already took is shared rather than
+   * hooked again: when it's at the same address in the same `file` (the
+   * EBOOT or an overlay), given that one's number; or at the same `address`
+   * in any file, its site then left unset, as the START menu features' calls
+   * always were (Weapon names' `rf_history_site`, a weak extern, stays 0 where
+   * Favorites takes its call first). Left out, each of its calls is hooked.
+   */
+  share?: "address" | "file";
+  /**
+   * Whether it goes in (and out) with the START menu entry: a lean loader
+   * leaves it out, and every site it names is `NO_SITE` there.
+   */
+  optional?: boolean;
+}
+
+/** A group whose first call's number is `site` (`NO_SITE` when it has none). */
+export const callTrack = (site: string, calls: readonly LoaderCall[]): CallGroup => ({
+  calls,
+  site,
+});
+
+/**
+ * Hook 8's calls for `assembleHooks`, from `groups` in their order (each
+ * call's number is `FIRST_CALL_SITE` plus its place), and the site externs
+ * the groups name. A `lean` loader leaves out the groups that are
+ * `optional`.
+ */
+export function numberCalls(
+  groups: readonly CallGroup[],
+  lean = false,
+): { calls: LoaderCall[]; sites: Record<string, number> } {
+  const calls: LoaderCall[] = [];
+  const sites: Record<string, number> = {};
+  for (const group of groups) {
+    const left = lean && group.optional;
+    const numbers = group.calls.map((call): number | undefined => {
+      if (left) return NO_SITE;
+      const { share } = group;
+      const k = !share
+        ? -1
+        : calls.findIndex(
+            (other) =>
+              other.call === call.call &&
+              (share === "address" || other.overlay?.index === call.overlay?.index),
+          );
+      if (k < 0) return FIRST_CALL_SITE + calls.push(call) - 1;
+      return share === "address" ? undefined : FIRST_CALL_SITE + k;
+    });
+    if (group.site) sites[group.site] = numbers[0] ?? NO_SITE;
+    group.calls.forEach((call, k) => {
+      if (call.site && numbers[k] !== undefined) sites[call.site] = numbers[k];
+    });
+  }
+  return { calls, sites };
+}
 
 /** The game's picker (hook 5): its address and its first two words, which the stub runs instead. */
 export interface PickSite {
@@ -469,7 +544,7 @@ export interface MenuSites {
 
 /** Both START menus' calls for hook 8, or why they can't be found. */
 export function findMenuSites(vanillaEboot: Buffer, segment: Segment): MenuSites[] | string {
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const inSegment = (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size;
   const found = findUnique(
@@ -560,7 +635,7 @@ export function findHookSites(
   if (hudUpdate == null || gauges == null) return "this EBOOT's HUD code doesn't match";
   const rewardRoll = rewardWalk == null ? null : functionStart(vanillaEboot, segment, rewardWalk);
   if (rewardRoll == null) return "this EBOOT's quest reward code doesn't match";
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   if (word(vanillaEboot, offsetOf(gauges) + 0x14) !== 0x8c831194) {
     return "this EBOOT's HUD code doesn't match";
   }
@@ -910,7 +985,7 @@ export function writeMenuCalls(
   sites: MenuSites,
   stubs: MenuStubs,
 ): void {
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   for (const key of ["label", "select", "run", "draw"] as const) {
     eboot.writeUInt32LE(jalTo(stubs[key]), offsetOf(sites[key].call));
   }
@@ -959,7 +1034,7 @@ export function writeHookCalls(
   sites: PadSites | HookSites,
   stubs: readonly number[],
 ): void {
-  const offsetOf = (vaddr: number) => sites.segment.offset + (vaddr - sites.segment.vaddr);
+  const offsetOf = segmentOffset(sites.segment);
   if (!hasAllSites(sites)) {
     eboot.writeUInt32LE(jalTo(stubs[0]!), offsetOf(sites.ctrl));
     return;

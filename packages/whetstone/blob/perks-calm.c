@@ -18,10 +18,6 @@
  */
 #include "monsters.h"
 
-#define CALM_STAMINA 0x55a
-#define CALM_STAMINA_MAX 0x62e
-#define CALM_INDEX 0x1e6 /* u16: the hunter's player slot */
-#define CALM_ENGAGED 0x503
 
 static int at_ease(u32 p) {
   const char *a = perks[p].name, *b = "At Ease";
@@ -34,14 +30,14 @@ static int calm_built(u32 p) { return (u32)rf_perks_vitals == 1 && at_ease(p); }
 static int calm_spotted(const u8 *hunter) {
   const u8 *manager = *rf_perks_vitals_monsters;
   if (!manager) return 0;
-  const u32 bit = 1u << (*(const u16 *)(hunter + CALM_INDEX) & 7);
-  u8 **slots = (u8 **)(manager + VITALS_MANAGER_SLOTS);
+  const u32 bit = 1u << (*(const u16 *)(hunter + HUNTER_INDEX) & 7);
+  u8 **slots = (u8 **)(manager + MANAGER_MONSTERS);
   for (u32 k = 0; k < VITALS_SLOTS; k++) {
     u8 *m = slots[k];
-    if (!m || !(m[VITALS_FLAGS] & 1)) continue;
-    if (!(m[CALM_ENGAGED] & bit) && !rf_monster_is_siege(m)) continue;
-    if (*(const u16 *)(m + VITALS_AREA) != *(const u16 *)(hunter + VITALS_AREA)) continue;
-    if (vitals_is_large(m[VITALS_EM_ID]) && *(const s16 *)(m + VITALS_HP) > 0 &&
+    if (!m || !(m[UNIT_FLAGS] & 1)) continue;
+    if (!(m[MONSTER_ENGAGED] & bit) && !rf_monster_is_siege(m)) continue;
+    if (*(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) continue;
+    if (vitals_is_large(m[UNIT_TYPE]) && *(const s16 *)(m + UNIT_HP) > 0 &&
         !vitals_captured(m))
       return 1;
   }
@@ -50,10 +46,10 @@ static int calm_spotted(const u8 *hunter) {
 
 static void calm_frame(u8 *hud) {
   if ((u32)rf_perks_vitals != 1 || !data || !data->at_ease || !hud) return;
-  u8 *hunter = *(u8 **)(hud + VITALS_HUD_HUNTER);
+  u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!hunter || calm_spotted(hunter)) return;
-  const s16 max = *(const s16 *)(hunter + CALM_STAMINA_MAX);
-  if (*(s16 *)(hunter + CALM_STAMINA) < max) *(s16 *)(hunter + CALM_STAMINA) = max;
+  const s16 max = *(const s16 *)(hunter + HUNTER_STAMINA_MAX);
+  if (*(s16 *)(hunter + HUNTER_STAMINA) < max) *(s16 *)(hunter + HUNTER_STAMINA) = max;
 }
 
 static void calm_init(void) { rf_on(RF_HOOK_QUEST_FRAME, calm_frame); }

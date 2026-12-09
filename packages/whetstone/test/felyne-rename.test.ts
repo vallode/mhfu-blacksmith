@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { felyneRenameObjects } from "../src/patches/felyne-rename.js";
-import { Cpu } from "./mips-cpu.js";
+import { SAVE, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const ROSTER = SAVE + 0x69bec;
 const NAME = SAVE + 0x6a210;
 const LIST = 0x09b40000;
@@ -33,35 +28,33 @@ const CALLS = [0, 1].map((k) => ({ call: 0x09a60000 + k * 8, target: GAME + k * 
 const NAMES = ["Wanamaker", "Remy", "Satin"];
 
 function setup() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...felyneRenameObjects()], BLOB, {
-    rf_rename_list_site: FIRST_CALL_SITE,
-    rf_rename_row_site: FIRST_CALL_SITE + 1,
-    rf_rename_pressed: PRESSED,
-    rf_rename_messages: MESSAGES,
-    rf_rename_first: FIRST_MESSAGE,
-    rf_rename_files: FILES,
-    rf_rename_file: GET_FILE,
-    rf_rename_row_x: ROW,
-    rf_rename_row_w: ROW + 4,
-    rf_rename_row_text: ROW + 8,
-    sceKernelDcacheWritebackAll: FLUSH,
-    sceKernelIcacheInvalidateAll: FLUSH + 8,
-    rf_keyboard: OPEN,
-    rf_keyboard_object: HUD - 8,
-    rf_keyboard_busy: 0x74,
+  const g = bootBlob({
+    objects: felyneRenameObjects(),
+    externs: {
+      rf_rename_list_site: FIRST_CALL_SITE,
+      rf_rename_row_site: FIRST_CALL_SITE + 1,
+      rf_rename_pressed: PRESSED,
+      rf_rename_messages: MESSAGES,
+      rf_rename_first: FIRST_MESSAGE,
+      rf_rename_files: FILES,
+      rf_rename_file: GET_FILE,
+      rf_rename_row_x: ROW,
+      rf_rename_row_w: ROW + 4,
+      rf_rename_row_text: ROW + 8,
+      sceKernelDcacheWritebackAll: FLUSH,
+      sceKernelIcacheInvalidateAll: FLUSH + 8,
+      rf_keyboard: OPEN,
+      rf_keyboard_object: HUD - 8,
+      rf_keyboard_busy: 0x74,
+    },
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: CALLS,
+    },
+    stubs: [PAD_READ],
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    CALLS,
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const half = (a: number, v: number) => (cpu.setU8(a, v & 0xff), cpu.setU8(a + 1, v >> 8));
   const record = (i: number) => ROSTER + i * 0x70;
@@ -101,7 +94,6 @@ function setup() {
   cpu.native.set(PRESSED, () => buttons);
   cpu.native.set(FLUSH, () => 0);
   cpu.native.set(FLUSH + 8, () => 0);
-  cpu.native.set(PAD_READ, () => 0);
   cpu.native.set(OPEN, () => {
     opened = { text: ucs2(arg(3)), out: cpu.reg[8]! >>> 0 };
     cpu.setU8(KEYBOARD + 0x74, 1);
@@ -110,7 +102,7 @@ function setup() {
   cpu.native.set(CALLS[0]!.target, () => 7);
   cpu.native.set(CALLS[1]!.target, () => BUTTONS);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   NAMES.forEach((_, i) => {
     cpu.setU8(record(i), 0x48);
     cpu.setU8(record(i) + 1, i);
