@@ -12,9 +12,10 @@
  * FUComplete's loader rewrites.
  *
  * `--fit` makes only the discs with the defaults and, with `--all`, with
- * everything on.
+ * everything on. `--shard k/n` makes every nth of the discs it would, from the
+ * kth, so n processes share the work between them and the cores.
  *
- *   tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit] [--all]
+ *   tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit] [--all] [--shard k/n]
  */
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -48,7 +49,7 @@ const FUC_CLASH = /FUComplete rewrites words this disc changed/;
 const FIT = /^(whetstone: (defaults$|everything on,)|randomfu: everything on,)/;
 
 const {
-  values: { only, fit, all },
+  values: { only, fit, all, shard },
   positionals: [iso],
 } = parseArgs({
   allowPositionals: true,
@@ -56,10 +57,14 @@ const {
     only: { type: "string", default: "" },
     fit: { type: "boolean", default: false },
     all: { type: "boolean", default: false },
+    shard: { type: "string", default: "0/1" },
   },
 });
-if (!iso) {
-  console.error("usage: tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit] [--all]");
+const [shardIndex = 0, shardCount = 1] = shard.split("/").map(Number);
+if (!iso || !(shardIndex >= 0 && shardIndex < shardCount)) {
+  console.error(
+    "usage: tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit] [--all] [--shard k/n]",
+  );
   process.exit(2);
 }
 const source = new FileSource(iso);
@@ -202,8 +207,10 @@ try {
 }
 
 const out: Record<string, { disc: string; log: string; dropped?: string[] }> = {};
-for (const [name, run] of cases) {
-  if (!name.includes(only) || (!all && name !== DEFAULTS) || (fit && !FIT.test(name))) continue;
+const wanted = cases.filter(
+  ([name]) => name.includes(only) && (all || name === DEFAULTS) && (!fit || FIT.test(name)),
+);
+for (const [name, run] of wanted.filter((_, k) => k % shardCount === shardIndex)) {
   try {
     const { log, segments } = await run();
     const wrong = name === DEFAULTS ? LEFT_OUT : NO_ROOM;

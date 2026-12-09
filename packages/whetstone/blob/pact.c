@@ -203,7 +203,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define BREAK_LESS 25      /* percent of health it takes off, as far as that share allows */
 #define BREAK_GRACE 15     /* frames down with the part whole before the pact says so */
 #define BREAK_WAIT 90      /* and before the quest fails: the game hides the HUD, and the notice, once it does */
-/* The quest file's header (packages/randomfu/src/game/quest-fields.ts, spawns.ts). */
+/* The quest file's header (src/game/quest-fields.ts, spawns.ts). */
 #define H_SUPPLIES 0x08
 #define H_REWARDS 0x0c /* the reward tables: u16, u16, u32 items; until a u16 0xFFFF */
 #define H_LARGE 0x14 /* the large monster tables */
@@ -2354,7 +2354,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
   }
 }
 
-/* A symbol the game's font has (src/hints/style.ts). */
+/* A symbol the game's font has (packages/randomfu/src/hints/style.ts). */
 #define STAR "\xe2\x98\x85" /* ★ */
 
 static char listed[OFFERS * 2 * sizeof line];
@@ -3394,7 +3394,7 @@ static void hud_sprite(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 index) {
 }
 static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivity_on(); }
 
-/* The HUD's colours (src/hints/style.ts). */
+/* The HUD's colours (packages/randomfu/src/hints/style.ts). */
 #define C_WHITE "~C00"
 #define C_BLACK "~C01"
 #define C_SOFT_RED "~C02"

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { OverlaySource, PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
@@ -11,11 +11,12 @@ import {
   LOD_TRIANGLES,
 } from "../src/patches/ghost-mesh.js";
 import { memorySource } from "./fixtures.js";
+import { realDisc } from "./real-discs.js";
 
-const EU = "/Applications/Games/PSP/Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso";
+const EU = realDisc("EU");
 
-test("the bare hunters' meshes", { skip: !existsSync(EU) }, async () => {
-  const overlay = new OverlaySource(memorySource(readFileSync(EU)));
+test("the bare hunters' meshes", { skip: EU.skip }, async () => {
+  const overlay = new OverlaySource(memorySource(readFileSync(EU.path)));
   const game = await loadGame(overlay, new PatchableImage(overlay).iso);
   const build = buildGhostMeshes(game);
   assert.equal(typeof build, "function");
