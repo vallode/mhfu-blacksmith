@@ -1,0 +1,277 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Hub, type Link } from "../src/hub.js";
+import {
+  INIT_PDP,
+  OPCODE_CHAT,
+  OPCODE_CONNECT,
+  OPCODE_LOGIN,
+  BEACON_BSSID,
+} from "../src/protocol.js";
+import { siphash24 } from "../src/siphash.js";
+import {
+  Linker,
+  MemoryStore,
+  LINK_PORT,
+  LINK_MAGIC,
+  HEADER,
+  HELLO,
+  PROOF,
+  CHALLENGE,
+  FORGET,
+  ID_LEN,
+  NAME_CHARS,
+  type HunterRow,
+} from "../src/link.js";
+
+class FakeLink implements Link {
+  got: Uint8Array[] = [];
+  closedWith?: string;
+  send(data: Uint8Array) {
+    this.got.push(data);
+  }
+  close(reason: string) {
+    this.closedWith = reason;
+  }
+  take(): Uint8Array {
+    const all = Buffer.concat(this.got);
+    this.got = [];
+    return new Uint8Array(all);
+  }
+}
+
+function mac(n: number): Uint8Array {
+  return Uint8Array.of(0x02, 0, 0, 0, 0, n);
+}
+
+function login(m: Uint8Array, name: string, product = "ULES01213"): Uint8Array {
+  const out = new Uint8Array(144);
+  out[0] = OPCODE_LOGIN;
+  out.set(m, 1);
+  out.set(new TextEncoder().encode(name), 7);
+  out.set(new TextEncoder().encode(product), 135);
+  return out;
+}
+
+function connect(group: string): Uint8Array {
+  const out = new Uint8Array(9);
+  out[0] = OPCODE_CONNECT;
+  out.set(new TextEncoder().encode(group), 1);
+  return out;
+}
+
+function init(type: number, src: Uint8Array, sport: number): Uint8Array {
+  const out = new Uint8Array(24);
+  const view = new DataView(out.buffer);
+  view.setInt32(0, type, true);
+  out.set(src, 4);
+  view.setUint16(12, sport, true);
+  return out;
+}
+
+function pdp(dst: Uint8Array, dport: number, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(14 + payload.length);
+  const view = new DataView(out.buffer);
+  out.set(dst, 0);
+  view.setUint16(8, dport, true);
+  view.setUint32(10, payload.length, true);
+  out.set(payload, 14);
+  return out;
+}
+
+interface Datagram {
+  mac: Uint8Array;
+  port: number;
+  payload: Uint8Array;
+}
+
+function datagrams(bytes: Uint8Array): Datagram[] {
+  const out: Datagram[] = [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  for (let at = 0; at < bytes.length;) {
+    const size = view.getUint32(at + 10, true);
+    out.push({
+      mac: bytes.slice(at, at + 6),
+      port: view.getUint16(at + 8, true),
+      payload: bytes.slice(at + 14, at + 14 + size),
+    });
+    at += 14 + size;
+  }
+  return out;
+}
+
+function player(hub: Hub, n: number, group = "POKKE", port = LINK_PORT) {
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(n), `P${n}`));
+  hub.data(ctl, connect(group));
+  const po = new FakeLink();
+  hub.open("po", po);
+  hub.data(po, init(INIT_PDP, mac(n), port));
+  return { ctl, po };
+}
+
+function bytesOf(text: string): Uint8Array {
+  return Uint8Array.from(Buffer.from(text, "hex"));
+}
+
+function linkPacket(type: number, size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  new DataView(out.buffer).setUint32(0, LINK_MAGIC, true);
+  out[4] = type;
+  return out;
+}
+
+function hello(id: Uint8Array): Uint8Array {
+  const out = linkPacket(HELLO, HEADER + ID_LEN + NAME_CHARS * 2);
+  out.set(id, HEADER);
+  return out;
+}
+
+function proof(id: Uint8Array, tag: Uint8Array): Uint8Array {
+  const out = linkPacket(PROOF, HEADER + ID_LEN + 8);
+  out.set(id, HEADER);
+  out.set(tag, HEADER + ID_LEN);
+  return out;
+}
+
+function makeLinker() {
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => 1000,
+    random: (n) => new Uint8Array(n).fill(0x20),
+  });
+  return { store, linker };
+}
+
+function row(id: string, key: Uint8Array, discordName: string): HunterRow {
+  return { id, key, discordId: "1", saveName: "Save", discordName, linkedAt: 0, lastSeen: 0 };
+}
+
+/** HELLO and a PROOF for a stored hunter, from this PDP socket's MAC. */
+function prove(
+  hub: Hub,
+  po: FakeLink,
+  from: Uint8Array,
+  idHex: string,
+  key: Uint8Array,
+): Datagram[] {
+  const id = bytesOf(idHex);
+  hub.data(po, pdp(BEACON_BSSID, LINK_PORT, hello(id)));
+  const challenge = datagrams(po.take())[0];
+  assert.ok(challenge);
+  assert.equal(challenge!.payload[4], CHALLENGE);
+  const nonce = challenge!.payload.subarray(HEADER, HEADER + 16);
+  const message = new Uint8Array(16 + 6);
+  message.set(nonce);
+  message.set(from, 16);
+  hub.data(po, pdp(BEACON_BSSID, LINK_PORT, proof(id, siphash24(key, message))));
+  return datagrams(po.take());
+}
+
+test("a datagram to the beacon on the link port is answered by the beacon, never relayed", () => {
+  const { linker } = makeLinker();
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  a.ctl.take();
+  b.ctl.take();
+
+  const id = Uint8Array.from({ length: ID_LEN }, (_, k) => 0x11 + k);
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hello(id)));
+
+  const got = datagrams(a.po.take());
+  assert.equal(got.length, 1);
+  assert.deepEqual(got[0]!.mac, BEACON_BSSID);
+  assert.equal(got[0]!.port, LINK_PORT);
+  assert.equal(got[0]!.payload[4], FORGET); // the server doesn't know this hunter
+  assert.equal(b.po.take().length, 0);
+});
+
+test("with no linker, a datagram to the beacon goes nowhere", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  const id = Uint8Array.from({ length: ID_LEN }, (_, k) => 0x11 + k);
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hello(id)));
+  assert.equal(a.po.take().length, 0);
+  assert.equal(b.po.take().length, 0);
+});
+
+test("a datagram to the beacon on another port goes nowhere", () => {
+  const { linker } = makeLinker();
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  const id = Uint8Array.from({ length: ID_LEN }, (_, k) => 0x11 + k);
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT + 1, hello(id)));
+  assert.equal(a.po.take().length, 0);
+  assert.equal(b.po.take().length, 0);
+});
+
+test("two control logins on one MAC with different hunters both hear from Server", () => {
+  const { store, linker } = makeLinker();
+  const h1 = "a1".repeat(16);
+  const h2 = "b2".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  const key2 = Uint8Array.from({ length: 16 }, (_, k) => k + 101);
+  store.put(row(h1, key1, "Alice"));
+  store.put(row(h2, key2, "Bob"));
+  const hub = new Hub({ flushMs: 0, linker });
+
+  const ctlA = new FakeLink();
+  hub.open("ctl", ctlA);
+  hub.data(ctlA, login(mac(1), "P1"));
+  const poA = new FakeLink();
+  hub.open("po", poA);
+  hub.data(poA, init(INIT_PDP, mac(1), LINK_PORT));
+  prove(hub, poA, mac(1), h1, key1);
+
+  // A second PPSSPP logs in on the same MAC; its PDP socket replaces the first.
+  const ctlB = new FakeLink();
+  hub.open("ctl", ctlB);
+  hub.data(ctlB, login(mac(1), "P2"));
+  const poB = new FakeLink();
+  hub.open("po", poB);
+  hub.data(poB, init(INIT_PDP, mac(1), LINK_PORT));
+  ctlA.take();
+  ctlB.take();
+
+  prove(hub, poB, mac(1), h2, key2);
+
+  for (const ctl of [ctlA, ctlB]) {
+    const got = ctl.take();
+    assert.equal(got[0], OPCODE_CHAT);
+    assert.equal(new TextDecoder().decode(got.subarray(65, 71)), "Server");
+  }
+});
+
+test("two control logins on one MAC proving the same hunter hear no warning", () => {
+  const { store, linker } = makeLinker();
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(h1, key1, "Alice"));
+  const hub = new Hub({ flushMs: 0, linker });
+
+  const ctlA = new FakeLink();
+  hub.open("ctl", ctlA);
+  hub.data(ctlA, login(mac(1), "P1"));
+  const poA = new FakeLink();
+  hub.open("po", poA);
+  hub.data(poA, init(INIT_PDP, mac(1), LINK_PORT));
+  prove(hub, poA, mac(1), h1, key1);
+
+  const ctlB = new FakeLink();
+  hub.open("ctl", ctlB);
+  hub.data(ctlB, login(mac(1), "P2"));
+  const poB = new FakeLink();
+  hub.open("po", poB);
+  hub.data(poB, init(INIT_PDP, mac(1), LINK_PORT));
+  ctlA.take();
+  ctlB.take();
+
+  prove(hub, poB, mac(1), h1, key1);
+  assert.equal(ctlA.take().length, 0);
+  assert.equal(ctlB.take().length, 0);
+});
