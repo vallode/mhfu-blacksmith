@@ -505,6 +505,7 @@ export function applyMods(
     addStandalone("middle");
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
+    let pactPart: LoaderPart | undefined;
     // Online play (`src/patches/online.ts`), on every disc: both parts or
     // neither, and only with the START menu entry (`optional`), whose row
     // turns the village's on.
@@ -526,7 +527,10 @@ export function applyMods(
     ].filter(isOn)) {
       const part = addFeature(feature, objects);
       if (part) {
-        if (feature === pact) pactIn = true;
+        if (feature === pact) {
+          pactIn = true;
+          pactPart = part;
+        }
         parts.push(part);
       }
     }
@@ -884,6 +888,7 @@ export function applyMods(
         const entryHooks = [
           ...(withRatio ? ratio!.hooks : []),
           ...standalone.flatMap((part) => part.entryHooks ?? []),
+          ...(pactPart?.entryHooks ?? []),
         ];
         const hit = standalone.find((part) => part.hit)?.hit;
         // The START menus' calls, then the HUD's that the screen ratio pins it by,
@@ -915,6 +920,12 @@ export function applyMods(
           // Online play's calls, with the menu: its parts know them by their target.
           ...(lean ? [] : [...onlineParts.values()].flatMap((p) => p.calls ?? [])),
         ];
+        // The pact's calls (Dry's refusal), after the rest: each knows its site by its extern.
+        const pactExterns: Record<string, number> = {};
+        for (const call of pactPart?.calls ?? []) {
+          if (call.site) pactExterns[call.site] = FIRST_CALL_SITE + allCalls.length;
+          allCalls.push(call);
+        }
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
@@ -934,6 +945,7 @@ export function applyMods(
           },
           externs: {
             ...externs,
+            ...pactExterns,
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
             ...(rewardColors && {
               rf_reward_roll_site: rewardBase,

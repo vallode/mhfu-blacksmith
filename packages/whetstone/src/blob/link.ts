@@ -14,7 +14,7 @@
 import { fnv1a } from "../hash.js";
 
 /** The blob header: 16 words in front of the code. */
-export const BLOB_HEADER_BYTES = 0x40;
+export const BLOB_HEADER_BYTES = 0x50;
 /** "RFU1". */
 export const BLOB_MAGIC = 0x31554652;
 /** Header words: magic, build id, size in bytes, `rf_init`, then `rf_hook0`… */

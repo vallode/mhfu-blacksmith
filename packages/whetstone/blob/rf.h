@@ -434,6 +434,10 @@ struct rf_load {
 #define RF_HOOK_DRAW 9
 #define RF_HOOK_PROJECT 10
 #define RF_HOOK_FLASH 11
+/* The game's item icon routine, with its registers (pact.c's rf_hook12): `rf_hook12(const u32 r[10])`, $a0-$a3, $v0, $ra, $t0-$t3. */
+#define RF_HOOK_ICON 12
+/* The game's health change of a hunter (`rf_hook13(u32 r[10])`, as RF_HOOK_ICON's registers: $a0 the hunter, $a1 the change), which it may rewrite. */
+#define RF_HOOK_HEAL 13
 
 /*
  * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's

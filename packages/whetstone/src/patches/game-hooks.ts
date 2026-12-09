@@ -161,6 +161,8 @@ export const HOOK = {
   draw: 9,
   project: 10,
   flash: 11,
+  icon: 12,
+  heal: 13,
 } as const;
 
 /**
@@ -176,6 +178,12 @@ export interface EntryHook {
   words: 1 | 2;
   resume: readonly number[];
   caller?: boolean;
+  /**
+   * The blob's hook gets a pointer in `$a0` to the routine's registers saved
+   * by the stub, as `u32[10]`: `$a0`-`$a3`, `$v0`, `$ra`, `$t0`-`$t3`; for a
+   * routine of more than four arguments.
+   */
+  regs?: boolean;
 }
 
 /** `struct rf_menu`'s phase (`blob/rf.h`). */
@@ -811,11 +819,11 @@ export function assembleHooks(
 
   // An entry hook: the blob's own entry point with the game's arguments, then
   // what the game's words did.
-  for (const [k, { hook, resume, caller }] of entryHooks.entries()) {
-    const { a3 } = R;
-    const kept = [a0, a1, a2, a3, v0, RA];
+  for (const [k, { hook, resume, caller, regs }] of entryHooks.entries()) {
+    const { a3, t1, t2 } = R;
+    const kept = [a0, a1, a2, a3, v0, RA, t0, t1, t2, t3];
     a.label(`entry${k}`);
-    a.i(ADDIU, SP, SP, -48);
+    a.i(ADDIU, SP, SP, -64);
     for (const [n, reg] of kept.entries()) a.i(SW, SP, reg, 16 + n * 4);
     if (caller) a.r(RA, zero, a3, 0, 0x21);
     a.i(LUI, zero, t0, hi16(blob));
@@ -823,11 +831,16 @@ export function assembleHooks(
     a.i(LW, t0, t9, HEADER.hooks + hook * 4);
     a.branch(BEQ, t9, zero, `entry${k}done`);
     nop();
-    a.r(t9, zero, RA, 0, JALR);
-    nop();
+    if (regs) {
+      a.r(t9, zero, RA, 0, JALR);
+      a.i(ADDIU, SP, a0, 16);
+    } else {
+      a.r(t9, zero, RA, 0, JALR);
+      nop();
+    }
     a.label(`entry${k}done`);
     for (const [n, reg] of kept.entries()) a.i(LW, SP, reg, 16 + n * 4);
-    a.i(ADDIU, SP, SP, 48);
+    a.i(ADDIU, SP, SP, 64);
     for (const word of resume) a.emit(word);
   }
 

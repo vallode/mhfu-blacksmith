@@ -26,6 +26,9 @@ extern const u8 rf_window[];    /* window(hud, rect, text, alpha): the card's fr
 extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha) */
 /* item_icon(hud, item, x, y, w, h, marks, alpha): the item's icon in its colour, as the pouch's */
 extern const u8 rf_item_icon[];
+/* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
+extern const u8 rf_pact_dry[];
+extern const u8 rf_pact_dry_site[];
 /* equipment_icon(hud, type, id, x, y, w, h, alpha, dim): a piece's icon in its rarity's colour */
 extern const u8 rf_equipment_icon[];
 extern u8 *const rf_pad[];      /* the global holding the game's pad object */
@@ -396,7 +399,7 @@ enum {
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
 #define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
 #define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
-#define NEEDS_BAG 32768   /* the hunter's own copy of the pouch is found and holds something, and a healing item is to be had (u16 from here on) */
+#define NEEDS_BAG 32768   /* a healing item is to be had, and Dry's code is in (u16 from here on) */
 
 /* A bowgunner (u32 from here on; the hunter's weapon kind is 6). */
 #define NEEDS_CLIP 0x40000  /* a clip of more than one shot loaded */
@@ -627,9 +630,7 @@ static u32 rapid_was;         /* and what they were */
 #define TRAP_ITEMS 4
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
-/* Per pouch slot, item and amount: what stayed at the seal because the item box was full. */
-static u16 dry_keep[POUCH_SLOTS * 2];
-static u8 dry, dry_bar; /* Dry: no healing items in the pouch; the item bar's copy is found too */
+static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
 #define COMRADE_SLOTS 3
 static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
@@ -1030,19 +1031,16 @@ static int has_supplies(u8 *header) {
   return take && !(keep && header[H_SUPPLY_COND]);
 }
 
-static int is_healing(u32 item);
-
 /*
  * The supply box's slots `{ item, amount }` up to `slots` (or, with
- * `to_end`, an item of 0), keeping either key items (`!dry_only`) or
- * non-healing items (`dry_only`) in order at the front and emptying the rest;
- * returns how many were kept.
+ * `to_end`, an item of 0), keeping key items in order at the front and
+ * emptying the rest; returns how many were kept.
  */
-static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end, int dry_only) {
+static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end) {
   u32 kept = 0, k = 0;
   for (; k < slots && (!to_end || s[k * 2]); k++) {
     if (!s[k * 2]) continue;
-    if (dry_only ? is_healing(s[k * 2]) : !key_item(header, s[k * 2])) continue;
+    if (!key_item(header, s[k * 2])) continue;
     s[kept * 2] = s[k * 2];
     s[kept * 2 + 1] = s[k * 2 + 1];
     kept++;
@@ -1052,11 +1050,9 @@ static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end, int dry_only) {
 }
 
 /* Strip the supply box's copy in the save and the quest's own list (preserving its end marker). */
-static void strip_supplies(u8 *header, int dry_only) {
+static void strip_supplies(u8 *header) {
   if (!header) return;
-  if (save) filter_box(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0, dry_only);
-  /* With SupplyCond set, compacting the quest's list would shift later drops' slots; dry_frame still catches them. */
-  if (dry_only && header[H_SUPPLY_COND]) return;
+  if (save) filter_box(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0);
   /* The list ends at an item of 0, whose amount is the quest's ID. */
   u16 *s = supplies(header);
   if (!s) return;
@@ -1064,7 +1060,7 @@ static void strip_supplies(u8 *header, int dry_only) {
   for (u32 n = 0; n < MAX_SUPPLIES && end[0]; n++) end += 2;
   if (end[0]) return;
   const u16 id = end[1];
-  const u32 kept = filter_box(header, s, MAX_SUPPLIES, 1, dry_only);
+  const u32 kept = filter_box(header, s, MAX_SUPPLIES, 1);
   s[kept * 2] = 0;
   s[kept * 2 + 1] = id;
 }
@@ -1512,8 +1508,8 @@ static void forget(void) {
   rapid_at = 0;
   no_flash = no_traps = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
-  dry = dry_bar = 0;
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k++) dry_keep[k] = 0;
+  dry = 0;
+  dry_hunter = 0;
   for (u32 k = 0; k < COMRADE_SLOTS; k++) benched[k] = 0;
   gathers = 0;
   hp_seen = -1;
@@ -1639,8 +1635,8 @@ static void new_quest(u8 *q, u8 *header) {
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
   }
-  /* A pouch with something in it, so the copy's match means something, and a healing item that Dry would take. */
-  if (valid(hunter) && save && pouch_items() && live_pouch(hunter) && has_healing(header)) kinds |= NEEDS_BAG;
+  /* A healing item in the pouch or the supplies, for Dry to bar, and the code that bars it. */
+  if ((u32)rf_pact_dry && save && has_healing(header)) kinds |= NEEDS_BAG;
   if (valid(hunter) && bowgun(hunter)) {
     if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
     u32 halvable = 0, spread = 0;
@@ -2213,11 +2209,10 @@ static void toast(u32 kind, u32 item, u32 frames) {
 
 /*
  * Dry: Potions of every kind, Herbal Medicine, Lifepowder, Health Flute, Herbs,
- * and First-Aid Meds. At the seal, pouch healing items go to the item box as
- * Lost pouch's do; what the box has no room for stays, as much as there was in
- * that slot (dry_keep), and no more. Supply-box healing items are removed from
- * both the save's copy and the quest's list. After it, whatever the hunter
- * picks up or combines is gone as soon as it's in the pouch, with a notice.
+ * and First-Aid Meds can't be used. They stay where they are: the game's item
+ * use asks for the slot in hand (item_use's `pouch_slot` call, hook 8), and
+ * is answered with an empty one, so it refuses as it does an empty slot, and
+ * the blob puts a notice up. Every icon of one is crossed out (rf_hook12).
  */
 static const u16 healing[] = {7, 8, 30, 31, 32, 37, 157, 163, 864, 870};
 static int is_healing(u32 item) {
@@ -2226,42 +2221,33 @@ static int is_healing(u32 item) {
   }
   return 0;
 }
-static u16 dry_last; /* the item the sweep last deleted this frame, for the notice */
-/* The pouch `p`'s healing items beyond what stayed at the seal, gone. */
-static void dry_slots(u16 *p) {
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
-    if (!is_healing(p[k])) continue;
-    if (p[k] == dry_keep[k] && dry_keep[k + 1]) {
-      if (p[k + 1] <= dry_keep[k + 1]) continue;
-      dry_last = p[k];
-      p[k + 1] = dry_keep[k + 1];
-      continue;
-    }
-    dry_last = p[k];
-    p[k] = p[k + 1] = 0;
-  }
+static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
+#define HUNTER_HEALTH 0x2e4 /* s16 */
+/*
+ * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
+ * delta)`; `r` is the routine's saved registers, which it is run with again):
+ * under Dry no positive change lands on the hunter, so neither does a Hunting
+ * Horn's song, a Comrade's heal or another hunter's Health Flute. A hunter at
+ * 0 health (a faint's own refill) and every loss are the game's.
+ */
+void rf_hook13(u32 *r) {
+  if (!dry || !dry_hunter || r[0] != (u32)dry_hunter || (s16)r[1] <= 0) return;
+  if (*(s16 *)(dry_hunter + HUNTER_HEALTH) <= 0) return;
+  r[1] = 0;
+  toast(TOAST_DRY, 7, 60);
 }
-static void dry_seal(u8 *q, u8 *header, u8 *hunter) {
-  u16 *live = live_pouch(hunter); /* there: seal() checked */
-  u16 *bar = (u16 *)(q + HUD_POUCH);
-  dry_bar = pouch_items() >= BAR_MATCH && same_pouch(bar);
-  u16 *pouch = (u16 *)(save + SAVE_POUCH);
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
-    if (!is_healing(pouch[k])) continue;
-    if (pouch[k + 1]) stash(pouch + k);
-    else pouch[k] = 0;
-    dry_keep[k] = pouch[k], dry_keep[k + 1] = pouch[k + 1];
-    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
-    if (dry_bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
-  }
-  strip_supplies(header, 1);
-}
-static void dry_frame(u8 *q, u8 *hunter) {
-  dry_last = 0;
-  dry_slots((u16 *)(save + SAVE_POUCH));
-  dry_slots((u16 *)(hunter + HUNTER_POUCH));
-  if (dry_bar) dry_slots((u16 *)(q + HUD_POUCH));
-  if (dry_last) toast(TOAST_DRY, dry_last, 60);
+/* Hook 8: item_use's look at the slot in hand. */
+static void dry_call(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled || !dry || !save || m->site != (u32)rf_pact_dry_site) return;
+  const u32 slot = m->args[1] & 0xffff;
+  const u16 *pouch = (const u16 *)(save + SAVE_POUCH) + (slot < POUCH_SLOTS ? slot : 0) * 2;
+  if (!pouch[1] || !is_healing(pouch[0])) return;
+  dry_empty[0] = pouch[0];
+  dry_empty[1] = 0;
+  m->result = (s32)(u32)dry_empty;
+  m->handled = 1;
+  toast(TOAST_DRY, pouch[0], 60);
 }
 
 /* Whether the pouch, or the quest's supply box, has a healing item (Dry's cost). */
@@ -2520,7 +2506,7 @@ static void seal(u8 *q) {
      */
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
     /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
-    if ((offer[k].penalty == LOST_POUCH || offer[k].penalty == DRY) && !live_pouch(hunter)) continue;
+    if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
     /* The gunner pacts on a hunter who isn't a bowgunner: neither. Light pack and No rapid fire need the hunter's pouch. */
     if (offer[k].penalty == LIGHT_PACK || offer[k].penalty == JAMMED || offer[k].penalty == NO_SHOTS) {
       if (hunter && !bowgun(hunter)) continue;
@@ -2539,7 +2525,7 @@ static void seal(u8 *q) {
     case ATK_UP3: atk_up = 100; break;
     case HALF_TIME: *(s32 *)(q + Q_TIME) /= 2; break;
     case ONE_CART: one_cart = 1; break;
-    case NO_SUPPLIES: strip_supplies(header, 0); break;
+    case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
       if (header) deliver_more(q, header, 50);
       break;
@@ -2566,7 +2552,6 @@ static void seal(u8 *q) {
       break;
     case FUMBLE: fumble = 1; break;
     case DRY:
-      dry_seal(q, header, hunter);
       dry = 1;
       break;
     case NO_FLASH: no_flash = 1; break;
@@ -2720,12 +2705,12 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 static void keep(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) return;
+  dry_hunter = dry ? hunter : 0;
   if (frail) {
     clamp(hunter, HP_MAX, 50);
     clamp(hunter, HP, 50);
     clamp(hunter, HP_RED, 50);
   }
-  if (dry && save && !q[Q_STATE]) dry_frame(q, hunter);
   if (jammed) jam_frame(hunter);
   if (no_shots && save && !q[Q_STATE]) no_shots_frame(q, hunter);
   if (weary) {
@@ -3286,6 +3271,40 @@ static void fill(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
   rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff,
            alpha);
 }
+/*
+ * Entry hook on the game's item icon routine (EU 0x0882E0D0; `icon(hud, item,
+ * x, y, w, h, ..)`, which the item bar and the START menu's pouch draw with):
+ * under Dry a healing item's icon is crossed out. `r` is the routine's saved
+ * registers: $a0-$a3, $v0, $ra, $t0-$t3. It's drawn in the HUD's top layer,
+ * over what the icon's own layer draws after it, and in the call, so the
+ * item bar's size and place carry to it.
+ */
+#define DRY_RED 0xe83030
+#define DRY_MIN 8
+#define DRY_MAX 40
+void rf_hook12(const u32 *r) {
+  if (!dry || !is_healing(r[1] & 0xffff)) return;
+  u8 *hud = (u8 *)r[0];
+  const s32 x = (s32)r[2], y = (s32)r[3], w = (s32)r[6], h = (s32)r[7];
+  if (!valid(hud) || w < DRY_MIN || h < DRY_MIN || w > DRY_MAX || h > DRY_MAX) return;
+  const u8 layer = hud[HUD_LAYER];
+  const u32 used = fills;
+  const s32 n = w < h ? w : h;
+  hud[HUD_LAYER] = TOP_LAYER;
+  fills = 0;
+  /* A dark edge under the red, so it shows on a pale icon. */
+  for (s32 i = 0; i < n; i++) {
+    fill(hud, x + i - 1, y + i - 1, 4, 4, 0x000000, 0xc0);
+    fill(hud, x + n - 1 - i - 1, y + i - 1, 4, 4, 0x000000, 0xc0);
+  }
+  for (s32 i = 0; i < n; i++) {
+    fill(hud, x + i, y + i, 2, 2, DRY_RED, 0xff);
+    fill(hud, x + n - 1 - i, y + i, 2, 2, DRY_RED, 0xff);
+  }
+  fills = used;
+  hud[HUD_LAYER] = layer;
+}
+
 /* A frame `t` pixels thick inside the box. */
 static void frame(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 t, u32 rgb, u32 alpha) {
   fill(hud, x, y, w, t, rgb, alpha);
@@ -3806,5 +3825,6 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_MENU, dry_call);
   rf_add_booster(boost);
 }
