@@ -76,7 +76,6 @@ static const u8 *create(u32 entry) { return rf_new_armor_create + entry * CREATE
 /* --- What the hunter has, for the entries listed only once they can be made. --- */
 #define EQUIPMENT_DECORATIONS 0
 #define ITEM_BOX_SLOTS 1000
-#define POUCH_SLOTS 24
 #define MAX_ITEMS 1280
 static u8 counts[MAX_ITEMS];
 static void count_slots(const u16 *slot, u32 n) {

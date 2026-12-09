@@ -106,6 +106,15 @@ static u8 stale;
 #define STROBE 6   /* ticks a critical's number strobes red and yellow */
 #define HOP 10     /* ticks a critical's number hops up for */
 #define SPARKS 8   /* ticks a critical's sparks fly */
+/*
+ * Room kept over the start of a number that shows for `life` ticks: the most
+ * it fans up (6), its rise until it starts to shrink away (a critical's hop is
+ * over by then), and half the biggest settled number (11). A negative one
+ * rises only at first (12), then sinks. Under the start, room for a split's
+ * element number, set lower, or a negative one sunk.
+ */
+#define RISE_ROOM(life) (6 + 12 + ((s32)(life) - FADE) + 11)
+#define SINK_ROOM 24
 
 #define CRIT 1
 #define NEGATIVE 2
@@ -130,9 +139,14 @@ typedef struct {
   u8 bangs, sparks; /* how many "!" and sparks a critical has */
   u8 motion;        /* the crit it moves as: its own, or its raw number's */
   s8 dx, dy;
+  u8 lead; /* a split's element number: its raw number's place in pops + 1; else 0 */
 } __attribute__((aligned(16))) pop_t;
 static pop_t pops[POPS];
 static u32 spread;
+/* How far each number was moved this frame to keep it on screen, for its element number to follow. */
+static s16 moved_x[POPS], moved_y[POPS];
+/* The screen's top left corner, where text is printed (ratio.c's squash moves it). */
+static s32 edge_x, edge_y;
 
 static u32 screen[4] __attribute__((aligned(16)));
 
@@ -174,6 +188,7 @@ static pop_t *add_pop(u8 *m, u32 joint, u32 value, u32 colour, u32 size, u32 wea
   p->life = LIFE + (crit == CRIT ? LINGER : 0);
   p->age = 0;
   p->live = 1;
+  p->lead = 0;
   spread = (spread + 1) % 5; /* a few hits at one joint fan out */
   p->dx = (s8)(((s32)spread - 2) * 8);
   p->dy = (s8)(-(s32)(spread & 1) * 6);
@@ -238,6 +253,7 @@ static void hit(u8 *arg) {
       /* To the right of the raw number, its baseline a little lower. */
       q->dx = (s8)(p->dx + (s32)(chars(p) * p->size + digits(e) * esize) / 4 + 4);
       q->dy = (s8)(p->dy + (s32)(p->size - esize) / 2 + 4);
+      if (q != p) q->lead = (u8)(p - pops + 1);
     }
   } else {
     add_pop(m, joint, total, base, size_of(total, weak, crit), weak, crit, big);
@@ -281,7 +297,7 @@ static void pad(u8 *p) {
 
 /* --- Drawing (hook 1). --- */
 
-/* Where a world position shows on screen; 0 when it's behind or off it. */
+/* Where a world position shows on the screen, unsquashed; 0 when it's behind or off either side. */
 static int project(const u32 *at, s32 *x, s32 *y) {
   u8 *camera = *rf_camera;
   if (!camera) return 0;
@@ -292,10 +308,7 @@ static int project(const u32 *at, s32 *x, s32 *y) {
   if (!positive(screen[3]) || (screen[2] >> 31)) return 0;
   *x = ftoi(screen[0]);
   *y = ftoi(screen[1]);
-  if (*x <= -32 || *x >= SCREEN_W + 32 || *y <= -32 || *y >= SCREEN_H + 32) return 0;
-  /* Its text is drawn with the frame's, squashed towards the middle. */
-  if (rf_ratio_out) rf_ratio_out(x, y);
-  return 1;
+  return *x > -32 && *x < SCREEN_W + 32;
 }
 
 static const char percent_s[] = "%s";
@@ -318,7 +331,7 @@ static void print(u8 *printer, s32 x, s32 y, u32 size, u32 colour, const char *t
   printer[PRINTER_GLYPH_H] = printer[PRINTER_LINE_H] = (u8)size;
   x -= (s32)(n * w / 4);
   y -= (s32)size / 2;
-  if (!rf_ratio_out && (x < 0 || y < 0)) return;
+  if (x < edge_x || y < edge_y) return;
   const s32 drop = size >= 20 ? 2 : 1;
   for (s32 k = 0; k < 2; k++) print_at(printer, x + drop + k, y + drop, BLACK, text);
   for (s32 k = 0; k < 2; k++) print_at(printer, x + k, y, colour, text);
@@ -340,13 +353,31 @@ static void draw_sparks(u8 *printer, s32 x, s32 y, u32 size, u32 n, u32 age, u32
     const s32 sx = spark_dir[k][0], sy = spark_dir[k][1];
     const s32 at_x = x + (sx < 0 ? -half_w : sx ? half_w : 0) + sx * out / 3 - (s32)w / 4;
     const s32 at_y = y + (sy < 0 ? -half_h : half_h) + sy * out / 3 - (s32)spark_size / 2;
-    if (rf_ratio_out || (at_x >= 0 && at_y >= 0)) print_at(printer, at_x, at_y, colour, spark);
+    if (at_x >= edge_x && at_y >= edge_y) print_at(printer, at_x, at_y, colour, spark);
   }
 }
 
-static void draw_pop(u8 *printer, const pop_t *p) {
+/* A split's element number's raw number, while it shows. */
+static const pop_t *lead_of(const pop_t *p) {
+  if (!p->lead) return 0;
+  const pop_t *l = &pops[p->lead - 1];
+  return l != p && l->live && !l->lead && l->age == p->age ? l : 0;
+}
+
+static void draw_pop(u8 *printer, u32 k) {
+  const pop_t *p = &pops[k];
+  moved_x[k] = moved_y[k] = 0;
   s32 x, y;
   if (!project(p->at, &x, &y)) return;
+  /*
+   * A tall monster's part can be over the top (or under the bottom): the
+   * number starts on screen, with room to rise. A split's two share it.
+   */
+  const s32 room = RISE_ROOM(p->motion == NEGATIVE ? FADE : p->life);
+  if (y < room) y = room;
+  if (y > SCREEN_H - SINK_ROOM) y = SCREEN_H - SINK_ROOM;
+  /* Its text is drawn with the frame's, squashed towards the middle. */
+  if (rf_ratio_out) rf_ratio_out(&x, &y);
   const u32 age = p->age, crit = p->crit;
   s32 size = p->size;
   if (crit == CRIT) {
@@ -376,14 +407,17 @@ static void draw_pop(u8 *printer, const pop_t *p) {
   text[n] = 0;
   for (u32 k = digits(p->value); k < n; k++) text[k] = '!';
   for (u32 k = digits(p->value); k--; v /= 10) text[k] = (char)('0' + v % 10);
-  x += p->dx + sx;
-  y += p->dy + sy - rise;
-  if (crit == CRIT && !rf_ratio_out) {
-    /* Kept on screen: print() drops text past the left or top, and the slam is wide. */
-    const s32 left = (s32)(n * (u32)(size + size / 8) / 4), top = size / 2;
-    if (x < left) x = left;
-    if (y < top) y = top;
-  }
+  /* An element number moves as its raw number was moved, so the two stay apart. */
+  const pop_t *lead = lead_of(p);
+  s32 mx = lead ? moved_x[lead - pops] : 0, my = lead ? moved_y[lead - pops] : 0;
+  x += p->dx + sx + mx;
+  y += p->dy + sy - rise + my;
+  /* Kept on screen: print() drops text past the left or top, and a critical's slam is wide. */
+  const s32 left = edge_x + (s32)(n * (u32)(size + size / 8) / 4), top = edge_y + size / 2;
+  if (x < left) mx += left - x, x = left;
+  if (y < top) my += top - y, y = top;
+  moved_x[k] = (s16)mx;
+  moved_y[k] = (s16)my;
   print(printer, x, y, (u32)(size > 0 ? size : 0), colour, text, n);
   if (p->sparks && age < SPARKS) {
     draw_sparks(printer, x, y, (u32)size + (u32)size / 8, n, age, p->sparks);
@@ -402,8 +436,15 @@ static void draw(u8 *q) {
            layer = printer[PRINTER_LAYER], colour = printer[PRINTER_COLOUR];
   if (rf_ratio_full) rf_ratio_full(); /* over the world, not in the panel */
   printer[PRINTER_LAYER] = 0; /* under the rest of the HUD */
+  edge_x = edge_y = 0;
+  if (rf_ratio_out) rf_ratio_out(&edge_x, &edge_y);
+  /* An element number right after its raw number, to follow where that was moved. */
   for (u32 k = 0; k < POPS; k++) {
-    if (pops[k].live) draw_pop(printer, &pops[k]);
+    if (!pops[k].live || lead_of(&pops[k])) continue;
+    draw_pop(printer, k);
+    for (u32 j = 0; j < POPS; j++) {
+      if (pops[j].live && lead_of(&pops[j]) == &pops[k]) draw_pop(printer, j);
+    }
   }
   printer[PRINTER_GLYPH_W] = w;
   printer[PRINTER_GLYPH_H] = h;

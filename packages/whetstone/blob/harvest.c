@@ -231,8 +231,6 @@ typedef struct {
 #define NAME_COLUMNS 18
 #define PER_COLUMN 9
 #define SHOWN (2 * PER_COLUMN) /* kinds shown; the rest are counted */
-#define TOP_LAYER 14
-#define TOP_TEXT_LAYER 5
 #define BUTTON_CROSS 0x4000
 
 static u32 card_open;           /* a harvest's card is showing */

@@ -114,7 +114,7 @@ export const NIDS = {
 export type Imports = Record<keyof typeof NIDS, number>;
 
 /** The most the blob may take after the game's own memory. */
-export const BLOB_ROOM = 0x140000;
+export const BLOB_ROOM = 0x180000;
 /** The kernel hands out memory in 256-byte units. */
 const BLOCK_ALIGN = 0x100;
 
@@ -443,8 +443,6 @@ export function addCodeLoader(
     ...(hooks ? hookCode(hooks.sites) : []),
     ...(hooks?.questCard ? [{ hook: HOOK.questCard, target: hooks.questCard.card }] : []),
   ];
-  const questLoader = hooks?.questLoad?.sites.loader;
-  const hit = hooks?.hit?.target;
   const entryHooks = hooks?.entryHooks ?? [];
   // The hook code goes in the blob: the linker says where, and the game's
   // calls are pointed at its entries below.

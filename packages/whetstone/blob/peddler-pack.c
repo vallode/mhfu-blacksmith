@@ -14,6 +14,7 @@
  * rest.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/peddler-pack.ts). */
 extern const u8 rf_peddler_setup[]; /* setup(models, npc, model): a person's model and textures */
@@ -53,14 +54,10 @@ static u16 palette[COLOURS] __attribute__((aligned(16)));
 
 void sceKernelDcacheWritebackAll(void);
 
-static int in_ram(const void *p) {
-  return (u32)p >= 0x08800000 && (u32)p < 0x0c000000 && !((u32)p & 3);
-}
-
 /* The palette of the stock she has now. */
 static void colour(void) {
   const u8 *save = *rf_peddler_save;
-  if (!in_ram(save)) return;
+  if (!rf_in_ram_words(save)) return;
   /* As the shop reads it: past the five stocks is the second. */
   u32 stock = save[rf_peddler_pack.stock];
   if (stock >= STOCKS) stock = 1;
@@ -77,7 +74,7 @@ static void colour(void) {
 static void dress(const u8 *npc) {
   const u32 *textures = *(const u32 *const *)(npc + NPC_TEXTURES);
   u32 *words = *(u32 *const *)(npc + NPC_DESCRIPTORS);
-  if (!in_ram(textures) || !in_ram(words)) return;
+  if (!rf_in_ram_words(textures) || !rf_in_ram_words(words)) return;
   if (textures[0] != TMH_MAGIC || textures[2] != TMH_IMAGES) return;
   words += BACKPACK * 8;
   /* Still the file's own pixels. */

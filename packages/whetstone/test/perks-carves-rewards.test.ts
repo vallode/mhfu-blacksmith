@@ -8,12 +8,9 @@ import { HUD, bootBlob } from "./game.js";
 import { saved } from "./save-data.js";
 
 const PAD_READ = 0x0890e120;
-const CTRL = 0x09fff000;
 const PRINTER = 0x09b00000;
 const PAD = 0x09b01000;
 const SOUNDS = 0x09b02000;
-const TALK = 0x09b0ffc0;
-const HUNTER = 0x09b30000;
 const REGISTER_SPOT = 0x0886cc24;
 const QUEST = 0x09b50000;
 const POSITION = 0x09b51000;

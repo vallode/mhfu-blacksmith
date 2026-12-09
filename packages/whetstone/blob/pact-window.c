@@ -98,11 +98,7 @@ static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivit
 #define SHINE 0xfff4c0
 
 /* The menus' sounds (as the item sets and the perks use them). */
-#define SOUND_MOVE 9
-#define SOUND_CHOOSE 0x13
-#define SOUND_BACK 0x14
 #define SOUND_SEAL 25
-#define SOUND_REFUSED 21
 
 /*
  * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking

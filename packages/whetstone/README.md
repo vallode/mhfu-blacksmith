@@ -316,7 +316,7 @@ toolchain and what else was tried.
 - **Room.** The EBOOT's program header says how much memory the game gets at
   boot. The loader raises it by the blob's size, so the blob sits right after
   the game's own memory at a fixed address per region: EU `0x09D65500`. It can
-  be up to 1 MB (`BLOB_ROOM`).
+  be up to 1.5 MB (`BLOB_ROOM`).
 - **Cave.** The loader itself needs room in the EBOOT's code.
   `src/patches/guild-card-space.ts` rewrites the game's Guild Card compaction
   in 75 of its 351 words; the rest is a code cave (`allocateCave`).
@@ -399,9 +399,11 @@ rebuild it too after changing a header (`pnpm --filter randomfu blob`).
 A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes the
 disc players get, Whetstone's defaults, from each of your own disc images, in
 this checkout and in the commit the branch left `origin/main` at, and compares
-their hashes and logs. `--all` makes about 130 discs from each instead (each
-mod alone, everything on and off, randomfu's presets on two seeds), which
-takes several minutes. It writes no discs; `scripts/check-discs.mjs` has its
+their hashes and logs. That is the whole check: players get only the
+defaults, and randomfu isn't being worked on. `--all`, which makes about 130
+discs from each instead (each mod alone, everything on and off, randomfu's
+presets on two seeds) and takes several minutes, is run only when the user
+asks for it. It writes no discs; `scripts/check-discs.mjs` has its
 options. A change meant to alter the discs runs `pnpm check:discs --fit`
 instead, which only checks that the disc with the defaults (and with `--all`,
 with everything on) is made, with nothing left out.

@@ -175,16 +175,7 @@ static int lists_large(u8 *header, u32 em) {
  */
 static u32 map_areas(u16 *camp) {
   if ((u32)rf_pact_hunt < 2) return 0;
-  u8 *manager = *rf_pact_stage_manager;
-  if (!rf_in_ram_words(manager)) return 0;
-  const u32 map = *(u32 *)(manager + STAGE_MAP);
-  if (!map || map >= MAPS) return 0;
-  const u8 *list = rf_pact_stage_lists + map * 8;
-  const u16 *stages = *(u16 *const *)list;
-  const u32 n = *(const u32 *)(list - 4);
-  if (!rf_in_ram(stages) || n > 32) return 0;
-  *camp = stages[0];
-  return n;
+  return rf_map_stages(rf_quest_map(rf_pact_stage_manager), rf_pact_stage_lists, camp);
 }
 
 /* Whether any large monster the quest's tables list isn't a fortress siege's. */

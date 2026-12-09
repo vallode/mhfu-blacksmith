@@ -62,13 +62,11 @@ extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
 
 /* Input: the raw SceCtrlData (its stick's bytes after the buttons), and the pad object's input
  * lock. */
-#define CTRL_BUTTONS 4
 #define CTRL_STICK_X 8
 #define CTRL_STICK_Y 9
 #define B_TRIANGLE 0x1000
 
 #define SOUND_BOUGHT 25
-#define SOUND_REFUSED 21
 #define SOUND_REFUNDED 19
 
 /*
@@ -548,11 +546,6 @@ static void greeting(void) {
 }
 
 /* What window() sets on the printer, put back after. */
-/* The HUD's layers: shapes go to the HUD's +0x534 (9 to 14, drawn in order), text to 9 plus the
- * printer's +0x12F. The window goes in the last, its text with it. */
-#define TOP_LAYER 14
-#define TOP_TEXT_LAYER 5
-
 /* The rect window() reads. */
 typedef struct {
   u16 x, y, w, h;

@@ -22,8 +22,7 @@
  *   which the cursor's move sets to the cursor.
  */
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import type { HookSites, MenuSites } from "./game-hooks.js";
-import { MENU } from "./game-hooks.js";
+import { MENU, type HookSites, type MenuSites } from "./game-hooks.js";
 import { functionStart, hiLo, jumpTarget, op, segmentWordsOr0 } from "./mips.js";
 
 /** `li $a3, n`. */

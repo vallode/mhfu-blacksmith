@@ -46,7 +46,6 @@ extern const u8 rf_help_rect[];      /* the help bar's window rect */
 
 /* The game's sounds, as "Send to Item Box": sent, and refused (the box is full); End's. */
 #define SOUND_SENT 25
-#define SOUND_REFUSED 21
 #define SOUND_END 19
 
 /* While the screen shows: the label call counts this up each frame, the pad down. */

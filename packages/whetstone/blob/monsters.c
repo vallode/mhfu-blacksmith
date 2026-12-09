@@ -11,7 +11,7 @@ extern const u8 rf_em_chunks[]; /* game_task's per-species table */
 /*
  * Where each species' moves are past their last hit (src/patches/
  * aggression.ts, encodeMotionTails): u16 first entry of each species,
- * SPECIES + 1 of them, then u16 entries sorted by record, `record |
+ * EM_SPECIES + 1 of them, then u16 entries sorted by record, `record |
  * (frame / 4) << 8` (rounded up), frame 0 being the whole motion. Absent (0) when no
  * feature speeds monsters up.
  */
@@ -36,8 +36,6 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 /* Its body's first animation channel: the frame it's at (f32, two a game frame). */
 #define MOTION_FRAME 0x90
 /* u8: % added to its animation speed, read each frame; moves set and clear it. */
-/* game_task's species table: 0x1D0 bytes each; its stat set is 0 for small monsters. */
-#define SPECIES 90
 /* The HUD object hook 0 passes: its quest's clock, ticks left. */
 
 #define BOOSTERS 4
@@ -73,7 +71,7 @@ int rf_monster_is_new(u32 slot) { return slot < SLOTS && fresh[slot]; }
 
 int rf_monster_is_large(const u8 *m) {
   u32 em = m[UNIT_TYPE];
-  return em > 0 && em < SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
+  return em > 0 && em < EM_SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
 u32 rf_scale_float(u32 f, u32 percent) {
@@ -175,7 +173,7 @@ static u32 speed_pct(u32 f) {
 static int in_tail(const u8 *m, u32 bonus) {
   if (!rf_motion_tails || rf_monster_is_siege(m)) return 0;
   const u16 *index = (const u16 *)rf_motion_tails;
-  const u16 *entries = index + SPECIES + 1;
+  const u16 *entries = index + EM_SPECIES + 1;
   u32 em = m[UNIT_TYPE];
   u32 record = *(const u16 *)(m + UNIT_MOTION) - 1000u;
   for (u32 k = index[em]; k < index[em + 1]; k++) {

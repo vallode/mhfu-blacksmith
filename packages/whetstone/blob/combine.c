@@ -48,7 +48,6 @@ extern const u8 rf_box_take[];         /* take(0, item, amount, slot): from slot
 #define RECIPE 0x5a8  /* u8 *: +2 the result (s16), +5 its quantity class */
 #define PROBLEM 0x5ba /* nonzero: the pouch full, an ingredient gone */
 #define AMOUNT 0x5e5  /* combine()'s &amount */
-#define POUCH_SLOTS 24
 #define GARBAGE 0x9b
 #define MOST 99
 
@@ -70,8 +69,6 @@ extern const u8 rf_box_take[];         /* take(0, item, amount, slot): from slot
 static const struct {
   u16 open, state, cursor;
 } menus[2] = {{0x52d, 0x57c, 0x57d}, {0x111d, 0x1118, 0x111c}};
-#define TOP_LAYER 14
-#define TOP_TEXT_LAYER 5
 
 /*
  * The window's place: right of the pouch's Yes/No (248, 200, 80 x 48), and left of the

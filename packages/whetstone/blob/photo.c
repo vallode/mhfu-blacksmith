@@ -84,7 +84,6 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 #define VIEW_TARGET 0xb50
 
 /* The SceCtrlData the pad hook gets. */
-#define CTRL_BUTTONS 4
 #define CTRL_X 8
 #define CTRL_Y 9
 #define SELECT 0x0001
