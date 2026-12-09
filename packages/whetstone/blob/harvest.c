@@ -46,6 +46,12 @@ extern const u8 rf_harvest_hunter[]; /* hunter(players, index): the hunter the p
 extern u8 *const rf_harvest_players[];
 extern const u8 rf_box_count[] __attribute__((weak)); /* count(0, item): how many the Item Box holds */
 extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, slot): from slot, then any */
+/* The Casting Machine's (harvest.ts' findCastingMachine), 0 where it doesn't match. */
+extern const u8 rf_held_count[] __attribute__((weak)); /* count(items, list, n, out): {item, pouch, box} each held */
+extern const u8 rf_held_take[] __attribute__((weak));  /* take(machine): its Net, from the pouch, else the box */
+extern const u8 rf_flag_test[] __attribute__((weak));  /* test(save, flag) */
+extern const u8 rf_flag_set[] __attribute__((weak));   /* set(save, flag) */
+extern const u8 rf_cast_flag[] __attribute__((weak));  /* the machine's: used since the last quest */
 
 /* The farm, from rf_farm: what's there, then each spot's stock (harvest.ts). */
 #define FIELD_LEVEL 0
@@ -53,6 +59,10 @@ extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, sl
 #define INSECT_LEVEL 3
 #define MUSHROOM_LEVEL 4
 #define HONEY_LEVEL 5
+#define PIER_LEVEL 1 /* 0-2: the Fishing Pier, +1, +2 */
+#define FACILITIES 6
+#define PIER_BAIT 7 /* the pier's own bait, its two spots': the restock makes it 3, 6 or 9 */
+#define CASTING_MACHINE 1 /* in FACILITIES: the Fishing Pier's Casting Machine is built */
 #define MINING 0x08 /* 5 points of 4 items */
 #define INSECTS 0x30
 #define POINT_ITEMS 4
@@ -451,8 +461,11 @@ static void replant(void) {
 }
 
 /* The Fishing Pier's Casting Machine, as the game rolls a Net's catch: one cast draws once or
- * twice from the machine's 19 rows (item, chance in percent, amount), measured in game on EU/FUC. */
+ * twice from the machine's 19 rows (item, chance in percent, amount), measured in game on EU/FUC.
+ * The game's cast draws 8, 6, 4 or 1 times by its timing, then once more half the time: this is
+ * its worst. */
 #define NET 76
+#define MACHINE_ITEM 0xc /* where the machine keeps the Net count's record: u16 item, pouch, box */
 #define CASTER_ROWS 19
 static const struct {
   u16 item;
@@ -482,12 +495,28 @@ static u32 draw(void) {
   return 0;
 }
 
-/* One cast with a Net from the box: 1 or 2 draws, all kept or none (a box that can't take the
- * catch is put back as it was, and the Net stays). */
+static u8 machine[MACHINE_ITEM + 6] __attribute__((aligned(4)));
+static const u16 nets[1] = {NET};
+
+/* The Casting Machine can cast: it's built, unused since the last quest, and a Net is in the
+ * pouch or the box (counted into the machine's record, for its take). */
+static u32 can_cast(void) {
+  /* The box's take puts a catch back that didn't all fit. */
+  if (!(u32)rf_held_count || !(u32)rf_held_take || !(u32)rf_flag_test || !(u32)rf_flag_set ||
+      !(u32)rf_box_take) {
+    return 0;
+  }
+  if (!(save[(u32)rf_farm + FACILITIES] & CASTING_MACHINE)) return 0;
+  if (((u32(*)(u8 *, u32))rf_flag_test)(save, (u32)rf_cast_flag) & 0xff) return 0;
+  return ((u32(*)(u8 *, const u16 *, u32, u8 *))rf_held_count)(*rf_can_store_object, nets, 1,
+                                                              machine + MACHINE_ITEM);
+}
+
+/* One cast, as the machine's own: 1 or 2 draws, all kept or none (a box that can't take the
+ * catch is put back as it was, and the Net stays). The Net comes from the pouch first, then the
+ * box, and the machine is then under maintenance until the next quest. */
 static void cast(void) {
-  if (!(u32)rf_box_count || !(u32)rf_box_take || !boxed(NET)) return;
-  random_state = (frames + 1) * 2654435761u ^ (u32)save;
-  random_next();
+  if (!can_cast()) return;
   const u32 draws = 1 + (random_next() & 1);
   u32 rows[2];
   for (u32 d = 0; d < draws; d++) {
@@ -498,15 +527,54 @@ static void cast(void) {
                          ? ((add_fn)rf_add_to_box)(save, item, amount, 0xffff) & 0xffff
                          : amount;
     if (over) {
+      /* The catch so far goes back, and the card counts it as left. */
       if (over < amount) box_take(item, amount - over, ANY_SLOT);
-      while (d--) box_take(caster[rows[d]].item, caster[rows[d]].amount, ANY_SLOT);
+      left += amount;
+      while (d--) {
+        box_take(caster[rows[d]].item, caster[rows[d]].amount, ANY_SLOT);
+        left += caster[rows[d]].amount;
+      }
       return;
     }
   }
-  box_take(NET, 1, ANY_SLOT);
+  ((void (*)(u8 *))rf_held_take)(machine);
+  ((void (*)(u8 *, u32))rf_flag_set)(save, (u32)rf_cast_flag);
   for (u32 d = 0; d < draws; d++) {
     ((seen_fn)rf_item_seen)(save, caster[rows[d]].item);
     count(caster[rows[d]].item, caster[rows[d]].amount);
+  }
+}
+
+/* The Fishing Pier's fish, by its level: each fish's item and chance in percent (the farm stage's
+ * first three fish tables, the same on every disc). */
+#define PIER_LEVELS 3
+#define PIER_ROWS 8
+static const struct {
+  u16 item;
+  u8 chance, pad;
+} pier[PIER_LEVELS][PIER_ROWS] = {
+    {{229, 28}, {230, 30}, {231, 12}, {232, 13}, {233, 12}, {240, 3}, {244, 2}},
+    {{231, 16}, {232, 25}, {233, 25}, {234, 8}, {235, 8}, {236, 8}, {240, 5}, {244, 5}},
+    {{234, 30}, {235, 30}, {236, 29}, {240, 8}, {244, 3}},
+};
+
+static u32 can_fish(void) { return save[(u32)rf_farm + PIER_BAIT]; }
+
+/* The pier's two spots: a catch for each of the pier's own baits left, from the pier's table.
+ * Stops when the box is full, keeping the rest of the bait. */
+static void fish(void) {
+  u8 *farm = save + (u32)rf_farm;
+  const u32 level = at_most(farm[PIER_LEVEL], PIER_LEVELS);
+  while (farm[PIER_BAIT]) {
+    u32 roll = random_next() % 100, row = 0;
+    while (row + 1 < PIER_ROWS && pier[level][row + 1].item && roll >= pier[level][row].chance) {
+      roll -= pier[level][row++].chance;
+    }
+    if (send(pier[level][row].item, 1)) {
+      left += farm[PIER_BAIT];
+      return;
+    }
+    farm[PIER_BAIT]--;
   }
 }
 
@@ -515,6 +583,9 @@ static void harvest(void) {
   kinds = sent = left = 0;
   each(take, take_plot);
   replant();
+  random_state = (frames + 1) * 2654435761u ^ (u32)save;
+  random_next();
+  fish();
   cast();
   card_open = 1;
   if (sent) ((void (*)(u8 *, u32))rf_item_sound)(*rf_item_sound_object, items[0]);
@@ -539,7 +610,7 @@ static void menu(u8 *arg) {
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   if (!at_farm()) return;
-  const u32 holds = each(0, 0) || ((u32)rf_box_count && boxed(NET));
+  const u32 holds = each(0, 0) || can_fish() || can_cast();
   if (!holds && !card_open) return;
   u8 *hud = *rf_log_object, *printer = *rf_printer;
   if (!hud || !printer) return;
