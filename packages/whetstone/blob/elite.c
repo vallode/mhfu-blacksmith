@@ -366,9 +366,11 @@ static void chase(u8 *m, struct slot *s) {
   const int in_camp = goal == camp;
   /*
    * Once per change of area (going into camp and out again is two): its area
-   * time runs out, and the game's own sets it again in the next.
+   * time runs out, and the game's own sets it again in the next. While the
+   * hunter is in camp its own wandering is no change, so its engagement is
+   * held for one CHASE_FRAMES however often it moves.
    */
-  u32 key = (u32)*(u16 *)(m + UNIT_AREA) << 16 | goal;
+  u32 key = (in_camp ? 0xffffu : *(u16 *)(m + UNIT_AREA)) << 16 | goal;
   if (key != s->chase_key) {
     s->chase_key = key;
     s->chase_frames = 0;
