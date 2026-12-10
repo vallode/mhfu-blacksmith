@@ -27,8 +27,11 @@ const RELOAD = 0x09a7d290;
 /** has_model(players, part, ...) and its callers, for the equipped piece and the saved one (EU). */
 const HAS_MODEL = 0x08851d3c;
 const HAS_MODEL_CALLS = [0x08851ca8, 0x08851d1c];
-/** Hunter `n`'s hairstyle in players' records, and the save's. */
-const playerHair = (n: number) => PLAYERS + n * 0x8c + 0x44;
+/** Hunter `n`'s record in players, its hairstyle, and the save's. */
+const record = (n: number) => PLAYERS + 0x30 + n * 0x8c;
+const playerHair = (n: number) => record(n) + 0x14;
+/** players' byte (it's the save): the local hunter's index. */
+const OWN = PLAYERS + 0x28;
 const SAVED_HAIR = SAVE + 0x4b7;
 const EXTERNS = {
   rf_printer: 0x08a631a8,
@@ -75,8 +78,8 @@ const gameModel = (n: number, part: number) => 0x100 + n * 0x10 + part;
 /** The game's saved_model(): the same for the save's hunter. */
 const savedModel = (part: number) => 0x200 + part;
 
-/** The blob with the START menu and Hide helmet, the disc's default `hidden`. */
-function game(hidden = false, loaded = true) {
+/** The blob with the START menu and Hide helmet, the disc's default `hidden`, `own` the local hunter. */
+function game(hidden = false, loaded = true, own = 0) {
   const g = bootBlob({
     objects: [...menuObjects(), ...helmetObjects()],
     externs: { ...EXTERNS, rf_helmet_mode: hidden ? 2 : 1 },
@@ -112,7 +115,8 @@ function game(hidden = false, loaded = true) {
   cpu.native.set(HAS_MODEL, () => 1);
   cpu.setU8(playerHair(0), 7);
   cpu.setU8(playerHair(1), 9);
-  cpu.setU8(SAVED_HAIR, 7);
+  cpu.setU8(SAVED_HAIR, own === 1 ? 9 : 7);
+  cpu.setU8(OWN, own);
   const reloads: number[] = [];
   cpu.native.set(RELOAD, () => (reloads.push(arg(0)), 0));
   for (const s of SITES) cpu.native.set(s.label.target, () => 0x09b00000);
@@ -128,10 +132,22 @@ function game(hidden = false, loaded = true) {
     /** The town builder's `k`th call asking for `part`. */
     saved: (part: number, k = 0) =>
       cpu.call(hooks.calls[MODEL_CALLS.length + k]!, [SAVE, part]) >>> 0,
-    /** has_model() for `part`, from its `k`th caller. */
-    hasModel: (part: number, k = 0) =>
-      cpu.call(hooks.calls[MODEL_CALLS.length + TOWN_CALLS.length + k]!, [PLAYERS, part, 0, 5]) >>>
-      0,
+    /**
+     * has_model() for `part`, from its `k`th caller: the equipped piece's
+     * getter (0), with hunter `n`'s record in `$s0`, or the saved one's (1),
+     * with the save's character.
+     */
+    hasModel: (part: number, k = 0, n = 0) => {
+      cpu.reg[16] = k === 0 ? record(n) : PLAYERS + 0x4a0;
+      return (
+        cpu.call(hooks.calls[MODEL_CALLS.length + TOWN_CALLS.length + k]!, [
+          PLAYERS,
+          part,
+          0,
+          5,
+        ]) >>> 0
+      );
+    },
     /** In `menu`'s Whetstone window (its one setting, Helmet), a frame with `buttons`. */
     press: (menu: number, buttons: number) => {
       const stubs = hooks.menus[menu]!;
@@ -159,9 +175,10 @@ test("shown by default: every part is the game's model, in a quest and in town",
   const g = game();
   for (let part = 0; part < 6; part++) {
     for (let k = 0; k < MODEL_CALLS.length; k++)
-      assert.equal(g.model(part, 0, k), gameModel(0, part));
+      for (const n of [0, 1]) assert.equal(g.model(part, n, k), gameModel(n, part));
     for (let k = 0; k < TOWN_CALLS.length; k++) assert.equal(g.saved(part, k), savedModel(part));
-    for (let k = 0; k < HAS_MODEL_CALLS.length; k++) assert.equal(g.hasModel(part, k), 1);
+    for (let k = 0; k < HAS_MODEL_CALLS.length; k++)
+      for (const n of [0, 1]) assert.equal(g.hasModel(part, k, n), 1);
   }
 });
 
@@ -169,7 +186,7 @@ test("hidden: the head is the hairstyle with no model, the other parts the game'
   const g = game(true);
   for (let k = 0; k < MODEL_CALLS.length; k++) {
     assert.equal(g.model(HEAD, 0, k), 7, `model call ${k}`);
-    assert.equal(g.model(HEAD, 1, k), 9, "every hunter's own");
+    assert.equal(g.model(HEAD, 1, k), gameModel(1, HEAD), "another hunter's stays on");
     assert.equal(g.model(HEAD + 1, 0, k), gameModel(0, HEAD + 1));
   }
   for (let k = 0; k < TOWN_CALLS.length; k++) assert.equal(g.saved(HEAD, k), 7, `town call ${k}`);
@@ -177,11 +194,26 @@ test("hidden: the head is the hairstyle with no model, the other parts the game'
     assert.equal(g.hasModel(HEAD, k), 0, `has_model call ${k}`);
     assert.equal(g.hasModel(HEAD + 1, k), 1);
   }
+  assert.equal(g.hasModel(HEAD, 0, 1), 1, "another hunter's equipped helmet has its model");
   for (let part = 0; part < 6; part++) {
     if (part === HEAD) continue;
     assert.equal(g.model(part), gameModel(0, part), `part ${part}`);
     assert.equal(g.saved(part, 3), savedModel(part), `part ${part}`);
   }
+});
+
+test("hidden: only the local hunter's helmet, whichever player they are", () => {
+  const g = game(true, true, 1);
+  for (let k = 0; k < MODEL_CALLS.length; k++) {
+    assert.equal(g.model(HEAD, 1, k), 9, `the local hunter's, model call ${k}`);
+    assert.equal(g.model(HEAD, 0, k), gameModel(0, HEAD), `another's, model call ${k}`);
+    assert.equal(g.model(HEAD, 2, k), gameModel(2, HEAD));
+  }
+  assert.equal(g.hasModel(HEAD, 0, 1), 0, "the local hunter's equipped helmet: no model");
+  assert.equal(g.hasModel(HEAD, 0, 0), 1, "another's equipped helmet: the game's");
+  assert.equal(g.hasModel(HEAD, 0, 2), 1);
+  assert.equal(g.hasModel(HEAD, 1), 0, "the saved helmet is always the local hunter's");
+  for (let k = 0; k < TOWN_CALLS.length; k++) assert.equal(g.saved(HEAD, k), 9, `town call ${k}`);
 });
 
 test("without the blob, the game's model() answers", () => {
@@ -264,7 +296,10 @@ const LOADER = [
 const MODEL = [0x000518c0, 0x00652823, 0x00051880, 0x00a31821, 0x00031880, 0x00831821, 0x2cc10006];
 /** The loader's has_model question, 15 words after its model() call, and what it reaches. */
 const ASKS: [number, readonly number[]] = [0x088dbca0, [jalTo(0x08851c3c)]];
+/** The equipped getter's `addiu $s0, $v0, 0x30`: hunter n's record. */
+const RECORD_S0: [number, readonly number[]] = [0x08851c70, [0x24500030]];
 const CHECKS: [number, readonly number[]][] = [
+  RECORD_S0,
   [0x08851c74, [jalTo(0x08856d14)]],
   [HAS_MODEL_CALLS[0]!, [jalTo(HAS_MODEL)]],
   [0x08851cc0, [0x03e00008]],
@@ -345,6 +380,25 @@ test("the finder takes the part loader's call, reload() and its queue", () => {
   });
 });
 
+test("the finder puts the equipped getter's has_model() call first, wherever the other is", () => {
+  const eboot = elfWith([
+    [0x088dbc58, LOADER],
+    [0x0885187c, MODEL],
+    [SAVED_MODEL, SAVED_WORDS],
+    ASKS,
+    ...CHECKS.slice(0, -1),
+    [0x08851000, [jalTo(HAS_MODEL)]],
+    ...OTHERS,
+  ]);
+  const lobby = lobbyWith([RELOAD_FN, reloadCall(0x09a61000), ...TOWN]);
+  const found = prepareHelmet(eboot, lobby, arcade, false);
+  if (typeof found === "string") assert.fail(found);
+  assert.deepEqual(
+    found.calls.slice(-2).map((c) => c.call),
+    [HAS_MODEL_CALLS[0], 0x08851000],
+  );
+});
+
 test("the finder refuses a disc whose code doesn't match", () => {
   const lobby = lobbyWith([RELOAD_FN, reloadCall(0x09a61000), ...TOWN]);
   const noModel = elfWith([[0x088dbc58, LOADER]]);
@@ -422,5 +476,10 @@ test("the finder refuses a disc whose code doesn't match", () => {
       false,
     ),
     "this EBOOT's hunter model check doesn't match",
+  );
+  assert.equal(
+    prepareHelmet(elfWith([...model, ...OTHERS, ASKS, ...CHECKS.slice(1)]), lobby, arcade, false),
+    "this EBOOT's hunter model check doesn't match",
+    "the equipped getter doesn't keep the record in $s0",
   );
 });

@@ -10,13 +10,21 @@
  * one is no helmet, its ID the hunter's hairstyle. In a quest, the EBOOT's
  * part loader asks model(players, n, part); in town, lobby_task's builder
  * asks saved_model(save, part), from the save. Both, and the rest of the
- * game, ask has_model(players, part, ...) too. Parts are numbered 0 the legs,
- * 1 the face, 2 the head, 3 the chest, 4 the arms, 5 the waist. Hook 8 takes
- * all three: the model() calls (the loader's, rf_helmet_site, first), the town
- * builder's saved_model() calls and has_model()'s two. While the helmet is
+ * game, ask has_model(players, part, ...) too, through two getters: one for
+ * hunter n's equipped piece, one for the save's own. Parts are numbered 0
+ * the legs, 1 the face, 2 the head, 3 the chest, 4 the arms, 5 the waist.
+ * Hook 8 takes all three: the model() calls (the loader's, rf_helmet_site,
+ * first), the town builder's saved_model() calls and has_model()'s two
+ * (the equipped piece's getter's first). While the helmet is
  * hidden, they answer for the head as with nothing on it. All of model()'s
  * callers have to agree: the hunter keeps the head's ID, and without a model
  * the game looks up that hairstyle's moving strands and meshes by it.
+ *
+ * Only the local hunter's helmet is hidden: players is the save, whose
+ * SAVE_HUNTER byte is that hunter's index. model() is asked for hunter n;
+ * has_model() isn't told, but the equipped piece's getter keeps hunter n's
+ * record in $s0 when it asks (m->s0). The saved piece is always the save's
+ * own hunter, as is saved_model()'s.
  *
  * A change in the window takes effect when town next builds the hunter. Until
  * then the hooks keep answering as before: the hunter on screen has that
@@ -31,7 +39,7 @@
 extern const u8 rf_helmet_site[];    /* hook 8's site of the part loader's model() call, the first */
 extern const u8 rf_helmet_models[];  /* a count: the model() calls */
 extern const u8 rf_helmet_calls[];   /* a count: those and the town builder's saved_model() calls after them */
-/* has_model()'s HAS_MODEL_CALLS calls come after those. */
+/* has_model()'s HAS_MODEL_CALLS calls come after those: the equipped piece's getter's, then the saved one's. */
 extern const u8 rf_helmet_reload[];  /* reload(queue): rebuild the hunter from the save */
 extern u8 *const rf_helmet_queue[];  /* 8 requests of 0x84 bytes, each 0 while free */
 /* A constant, not an address: the disc's default, shown 0 or hidden 1, + 1 (an extern's address is never 0). */
@@ -43,7 +51,7 @@ extern const u8 rf_helmet_mode[];
 #define QUEUE_SLOT 0x84
 #define HAS_MODEL_CALLS 2
 /* The hairstyle: in players' record of hunter n (model()), and in the save's character (saved_model()). */
-#define PLAYER_HAIR (0x30 + 20)
+#define PLAYER_HAIR (PLAYERS_FIRST + 20)
 #define SAVED_HAIR (0x4a0 + 23)
 
 /* Shown 0 or hidden 1: as chosen in game (kept in Whetstone's save data), else the disc's. */
@@ -77,16 +85,20 @@ static void call(u8 *arg) {
     const int model = k < (u32)rf_helmet_models;
     const u32 part = model ? m->args[2] : m->args[1];
     if (!model && k < (u32)rf_helmet_calls) built = 0; /* town is building the hunter */
-    if (part == HEAD && drawn()) {
-      const u8 *from = (const u8 *)m->args[0];
-      if (model)
-        m->result = from[m->args[1] * PLAYER_BYTES + PLAYER_HAIR];
-      else if (k < (u32)rf_helmet_calls)
-        m->result = from[SAVED_HAIR];
-      else
-        m->result = 0;
-      m->handled = 1;
+    if (part != HEAD || !drawn()) return;
+    const u8 *from = (const u8 *)m->args[0];
+    const u32 own = from[SAVE_HUNTER];
+    if (model) {
+      if (m->args[1] != own) return; /* another hunter's: the game's */
+      m->result = from[own * PLAYER_BYTES + PLAYER_HAIR];
+    } else if (k < (u32)rf_helmet_calls) {
+      m->result = from[SAVED_HAIR];
+    } else {
+      /* The equipped piece's getter: its $s0 is the hunter's record. */
+      if (k == (u32)rf_helmet_calls && m->s0 != from + PLAYERS_FIRST + own * PLAYER_BYTES) return;
+      m->result = 0;
     }
+    m->handled = 1;
     return;
   }
   /* The START menus' own calls: the village's is lobby_task's, where reload() is. */

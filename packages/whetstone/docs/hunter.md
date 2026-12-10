@@ -200,8 +200,9 @@ the model changes. The option picks how a disc starts, and the START
 menu's Whetstone window switches it (Hide helmet: Off, On), kept in
 Whetstone's save data (`helmet`). In town the hunter is rebuilt as soon as
 it's switched; in a quest it changes the next time the hunter is built,
-back in town. It hides every hunter's helmet, and a hood or other head
-piece the same way. It's blob code (`blob/helmet.c`) on a call of the
+back in town. It hides only your own helmet: other hunters in the
+Gathering Hall and in online quests keep theirs. A hood or other head piece
+is hidden the same way. It's blob code (`blob/helmet.c`) on a call of the
 START menu's hook, so it goes in with the START menu entry, on or off.
 
 What it found (the EBOOT and `lobby_task.ovl`, EU, US, JP and FUC; EU
@@ -240,6 +241,16 @@ addresses, `src/patches/helmet.ts` has the details):
   0x08851D3C), called from one getter for the equipped piece and one for the
   saved one. The part loader, the town builder and the hunter object's
   per-helmet and per-hairstyle tables all ask it.
+- The players table is the save struct: its `+0x28` is the local hunter's
+  index, its records (0x8C bytes) start at `+0x30`. model() is asked for
+  hunter n, so the blob answers only when n is the local hunter. has_model()
+  isn't told which hunter: the equipped piece's getter (EU 0x08851C3C) has
+  hunter n's record (`players + 0x30 + n × 0x8C`) in `$s0` as it calls it,
+  which hook 8 passes on, and the finder checks the getter's
+  `addiu $s0, $v0, 0x30`. The saved piece's getter (EU 0x08851CC8) is always
+  the save's own hunter, as saved_model() is. Each hunter's two answers agree:
+  hiding only one of them would give another hunter a hairstyle's ID with a
+  helmet's file, or the reverse.
 - In town, `lobby_task` builds the hunter itself (EU 0x09A7D900 on), from
   the save rather than the hunter object: `saved_model(save, part)` (EU
   0x08851A68) gives the same IDs from the save's character (`+0x4A0`). The
@@ -254,7 +265,7 @@ addresses, `src/patches/helmet.ts` has the details):
 Hook 8 takes model()'s six calls (the loader's, four more in the EBOOT and
 `arcade_task`'s), the town builder's five saved_model() calls and
 has_model()'s two. While the helmet is hidden the
-blob answers for the head as with nothing on it: the hairstyle, and no
+blob answers for the local hunter's head as with nothing on it: the hairstyle, and no
 model. Answering model ID 0 alone loads an armor file, which shows another
 helmet. The loader builds Load Game's hunters too, before a save is loaded;
 the game answers then. A change in the window sets a flag, and the village START menu's next call asks for the
