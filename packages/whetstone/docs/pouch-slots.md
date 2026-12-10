@@ -128,8 +128,19 @@ The window goes back to 0 when the hunter is free again: the town's frame
 object, whose state (s32 at 0) is 0 with no menu, box or shop open. A list
 the box's grid covers for a moment (after Put In) keeps its window. Accepting
 a quest, its load, and Item Sets (`rf_pouch_home`, as the sets are the first
-24 slots) put it back too, so the departure's copy of P and a save both see
-the first 24.
+24 slots) put it back too, so the departure's copy of P sees the first 24.
+A save made with the window moved (a menu that saves without closing first)
+keeps where it was in `rf_save_data`'s `pouch_window`; loading copies P's
+slots back there and puts the window at 0.
+
+Screens that use only the box (its Combine, Arrange and Sell) don't touch the
+pouch. The START menu's Combine keeps its first ingredient by slot (HUD
+`+0x5B0`, with its item at `+0x5AC`, state `+0x5B8` 1 once it's picked) and
+drops it when that slot's item changes, so moving the window renumbers the
+slot while the window still has it (`combine_run`'s HUD, taken from the
+START menu's run call for its Combine entry). An ingredient the window
+leaves is dropped, so two ingredients 24 or more slots apart can't be
+combined directly.
 
 ## Testing option: pouchSlots
 
@@ -156,9 +167,10 @@ Left at 24 for now:
 - loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, the tidy
   at 0x08829350 and 0x088293FC), so SELECT's sort tidies the window (in
   town) or the first 24 (in a quest);
-- in town, whatever doesn't go through a list: buying, combining and taking
-  from the box fill the window (the first 24 unless a list moved it), and
-  the room left for an item is the window's;
+- in town, whatever doesn't go through a list: buying (the peddler's Buy),
+  combining and taking from the box fill the window (the first 24 unless a
+  list moved it), and the room left for an item is the window's, so a shop
+  says the pouch is full when the window is;
 - the stack copy of 24 in 0x08819810;
 - in game_task, the delivery list and the two random picks (a Melynx's
   steal), so those don't see the extension;

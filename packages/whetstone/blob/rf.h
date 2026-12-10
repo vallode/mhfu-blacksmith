@@ -208,6 +208,8 @@ struct rf_save_data {
    * pouch's extension: the game's copies of the pouch keep 24, and this keeps the rest
    */
   u16 pouch[RF_POUCH_ROOM][2];
+  /* and the town's window when the game saved: the first of `pouch`'s slots the save's pouch holds */
+  u8 pouch_window;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -296,6 +298,7 @@ RF_SAVE_AT(village_night, 3028);
 RF_SAVE_AT(discord_id, 3029);
 RF_SAVE_AT(discord_key, 3045);
 RF_SAVE_AT(pouch, 3466);
+RF_SAVE_AT(pouch_window, 3662);
 #undef RF_SAVE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new

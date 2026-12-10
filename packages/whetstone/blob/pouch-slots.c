@@ -29,7 +29,10 @@
  * where there are more, ◀ on its first back, and the header (rf_pouch_header_site,
  * hook 8) counts the window's pages in. The EBOOT's bounds are the game's
  * there; a quest has them at the slots, with the window back at 0, which it
- * is again once no list has been shown for a second.
+ * is again once the hunter is free in town, or Item Sets opens. A save
+ * keeps where the window was (pouch_window), so loading puts P's slots back
+ * there. Combine's first ingredient moves with the window while it's in it;
+ * the game drops it otherwise.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -58,12 +61,19 @@ static u16 stash[RF_POUCH_MAX - GAME_SLOTS][2];
 static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
 static u8 checked; /* this quest's stash test is done */
 static u8 *save_at;
-static u8 off;        /* the town's window: W's first slot that P holds */
+static u8 off;        /* the town's window: W's first slot that P holds (and the save's copy) */
 static u8 page;       /* the page of the window the last list header showed */
 static u8 shown;      /* a list header was drawn since the last pad read */
 static u8 roaming;       /* the town's frame last saw the hunter free */
 static u32 prev;      /* the buttons last frame */
 static u32 eaten;     /* a button kept from the game until it's let go */
+static u8 *combining; /* the START menu's HUD while its Combine ran since the last pad read */
+
+/* The START menus' Combine (combine.c's): its state, 1 with the first ingredient picked, and that slot. */
+#define COMBINE_ENTRY 1
+#define COMBINE_STATE 0x5b8
+#define COMBINE_PICKED 1
+#define COMBINE_SLOT1 0x5b0
 
 static u32 slots(void) {
   const u32 n = (u32)rf_pouch_slots;
@@ -122,7 +132,13 @@ static void point(u32 k) {
 static void shift(u32 to) {
   u16(*w)[2] = live(), (*p)[2] = saved();
   for (u32 k = 0; k < GAME_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
+  /* Combine's first ingredient, by its slot: the same item's, where the window still has it. */
+  if (combining && combining[COMBINE_STATE] == COMBINE_PICKED && combining[COMBINE_SLOT1] < GAME_SLOTS) {
+    const u32 at = off + combining[COMBINE_SLOT1];
+    if (at >= to && at < to + GAME_SLOTS) combining[COMBINE_SLOT1] = (u8)(at - to);
+  }
   off = to;
+  rf_save_data()->pouch_window = (u8)off;
   for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
   point(off);
   flush();
@@ -178,6 +194,9 @@ static void frame(u8 *hud) {
 /* The pouch list's page header: notes its page, and counts the window's in. */
 static void header(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->site >> 2 <= RF_MENU_VILLAGE && (m->site & 3) == RF_MENU_RUN && (m->args[1] & 0xff) == COMBINE_ENTRY) {
+    combining = (u8 *)m->args[0];
+  }
   if (m->handled) return;
   if (m->game == rf_pouch_town) {
     const u8 *town = (const u8 *)m->args[0];
@@ -194,6 +213,9 @@ static void pad(u8 *ctrl) {
   u32 *buttons = (u32 *)(ctrl + 4);
   const u32 now = *buttons, pressed = now & ~prev;
   prev = now;
+  /* The Combine seen since the last read, for the shifts below only. */
+  u8 *const hud = combining;
+  combining = 0;
   if (eaten) {
     if (now & eaten) *buttons &= ~eaten;
     else eaten = 0;
@@ -209,6 +231,7 @@ static void pad(u8 *ctrl) {
     if (off && roaming) shift(0);
     return;
   }
+  combining = hud;
   if ((pressed & RF_BUTTON_RIGHT) && page == GAME_PAGES - 1) {
     /* On the last page the game goes round to the first. */
     if (off < last) {
@@ -227,6 +250,7 @@ static void pad(u8 *ctrl) {
       shift(last);
     }
   }
+  combining = 0;
 }
 
 void rf_pouch_slots_init(u32 reason, u8 *save) {
@@ -234,19 +258,26 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   stashed = 0;
   checked = 0;
   save_at = save;
-  off = 0;
   shown = roaming = 0;
   prev = eaten = 0;
-  point(0);
+  combining = 0;
   /*
-   * A save loads in town, where W holds what P does: copy it, as rf_init may have just
-   * cleared rf_save_data (a save new to Whetstone) after the game's own copy.
+   * A save loads in town, where P holds W's window (its slots from pouch_window, which a
+   * menu that saves may have left moved): copy it, as rf_init may have just cleared
+   * rf_save_data (a save new to Whetstone) after the game's own copy. Then the window
+   * at 0.
    */
-  u16(*w)[2] = live();
-  const u16(*p)[2] = (const u16(*)[2])(save + SAVE_POUCH);
-  for (u32 k = 0; k < GAME_SLOTS; k++) w[k][0] = p[k][0], w[k][1] = p[k][1];
+  struct rf_save_data *d = rf_save_data();
+  u32 at = d->pouch_window;
+  if (at % 8 || at + GAME_SLOTS > slots()) at = 0;
+  u16(*w)[2] = live(), (*p)[2] = (u16(*)[2])(save + SAVE_POUCH);
+  for (u32 k = 0; k < GAME_SLOTS; k++) w[at + k][0] = p[k][0], w[at + k][1] = p[k][1];
   /* Past the marker: nothing, should the slots have been more before. */
   for (u32 k = slots() + 1; k < RF_POUCH_ROOM; k++) w[k][0] = w[k][1] = 0;
+  off = 0;
+  d->pouch_window = 0;
+  for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[k][0], p[k][1] = w[k][1];
+  point(0);
   /* Bounds in town (the game's), or a quest's. */
   write_bounds(rf_pouch_eboot, GAME_SLOTS);
   flush();

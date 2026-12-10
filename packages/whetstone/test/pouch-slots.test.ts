@@ -396,6 +396,80 @@ test("rf_pouch_home puts the window back at 0, and does nothing there", () => {
   assert.deepEqual(pItems(g), range(100, 24));
 });
 
+const WINDOW = saved("pouch_window");
+
+test("a save keeps the window's place, and loading puts P's slots back there", () => {
+  const g = town();
+  g.header(2);
+  g.pad(RIGHT);
+  assert.equal(g.cpu.u8(WINDOW), 8);
+  // Saved with the window on: P holds slots 8 to 31, the last of them changed since.
+  g.setSlot(POUCH, 23, 9, 9);
+  g.init(0, SAVE);
+  assert.equal(g.cpu.u8(WINDOW), 0);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+  assert.deepEqual(g.slot(W, 31), [9, 9]);
+  assert.deepEqual(pItems(g), range(100, 24));
+  for (let k = 24; k < 31; k++) assert.deepEqual(g.slot(W, k), [200 + k, 2]);
+});
+
+test("a window past the slots, or off a page, loads as 0", () => {
+  for (const at of [5, 16]) {
+    const g = town();
+    g.cpu.setU8(WINDOW, at);
+    g.setSlot(POUCH, 0, 7, 7);
+    g.init(0, SAVE);
+    assert.deepEqual(g.slot(W, 0), [7, 7], `window ${at}`);
+    assert.equal(g.cpu.u8(WINDOW), 0);
+  }
+});
+
+test("Combine's first ingredient keeps its item as the window moves, while the window has it", () => {
+  const COMBINE = { state: HUD + 0x5b8, slot: HUD + 0x5b0 };
+  const run = (cursor: number) => {
+    g.cpu.setU32(MENU, HUD);
+    g.cpu.setU32(MENU + 4, cursor);
+    g.cpu.setU32(MENU + 24, RF.RF_MENU_VILLAGE! * 4 + RF.RF_MENU_RUN!);
+    g.cpu.setU32(MENU + 28, 0x08900000);
+    g.cpu.setU32(MENU + 32, 0);
+    g.hook(8, MENU);
+  };
+  const g = town();
+  g.cpu.setU8(COMBINE.state, 1);
+  g.cpu.setU8(COMBINE.slot, 10);
+  run(1);
+  g.header(2);
+  g.pad(RIGHT);
+  assert.equal(g.cpu.u8(COMBINE.slot), 2, "slot 10, now the window's 2nd");
+  g.pad(0);
+  // Back: slot 2 + 8 is the window's 10 again; slot 3 + 8 too, but not without Combine.
+  run(1);
+  g.header(0);
+  g.pad(LEFT);
+  assert.equal(g.cpu.u8(COMBINE.slot), 10);
+  g.pad(0);
+  // Slot 3 leaves the window: the game's to drop.
+  g.cpu.setU8(COMBINE.slot, 3);
+  run(1);
+  g.header(2);
+  g.pad(RIGHT);
+  assert.equal(g.cpu.u8(COMBINE.slot), 3);
+  g.pad(0);
+  // No ingredient picked, or another entry: left alone.
+  g.cpu.setU8(COMBINE.slot, 12);
+  g.cpu.setU8(COMBINE.state, 0);
+  run(1);
+  g.header(0);
+  g.pad(LEFT);
+  assert.equal(g.cpu.u8(COMBINE.slot), 12);
+  g.pad(0);
+  g.cpu.setU8(COMBINE.state, 1);
+  run(0);
+  g.header(2);
+  g.pad(RIGHT);
+  assert.equal(g.cpu.u8(COMBINE.slot), 12);
+});
+
 // The finder, on code made up for it.
 
 const BASE = 0x09a60000;
