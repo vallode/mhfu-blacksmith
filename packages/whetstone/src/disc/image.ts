@@ -5,7 +5,9 @@
  * Files are rewritten where they are when they still fit in their sectors.
  * A file that has grown is moved to the end of the image, and its
  * directory record and the volume size are updated. Nothing else in the
- * image moves, so the ISO never needs a full rebuild.
+ * image moves, so the ISO never needs a full rebuild. The one other record
+ * rewritten is an empty file's that points past the image's end (FUComplete's
+ * update files), repointed at sector 0 (`repointEmptyFilesOutside`).
  */
 import { Iso9660Reader, type DirEntry } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
@@ -262,7 +264,9 @@ export class PatchableImage {
     // The data goes at the end of the image; nothing is written until the
     // directory is known to have room for its record.
     const end = Math.ceil(this.file.totalBytes / SECTOR_SIZE) * SECTOR_SIZE;
-    const lba = end / SECTOR_SIZE;
+    // An empty file has no sectors, so the image doesn't grow: sector 0 keeps
+    // its record inside the image (repointEmptyFilesOutside).
+    const lba = data.length === 0 ? 0 : end / SECTOR_SIZE;
 
     // Shaped like the directory's other files: UMD images name files without
     // the ";1" version (and PPSSPP matches names exactly), and give each an
@@ -302,6 +306,36 @@ export class PatchableImage {
     this.setVolumeSize((end + padded.length) / SECTOR_SIZE);
     this.file.write(dir.lba * SECTOR_SIZE, packed);
     return { path, moved: true, lba, size: data.length };
+  }
+
+  /**
+   * Points every empty file whose record starts past the end of the image
+   * at sector 0, and returns their paths. FUComplete's discs blank the
+   * update's files this way (`/PSP_GAME/SYSDIR/UPDATE/*`, sector
+   * 0xFFFFFFF0 on), and PPSSPP since late 2026 warns "ISO corrupt" for a
+   * file outside the image, even an empty one. An empty file has no data,
+   * so where it points reads nothing either way. A directory that is
+   * itself outside the image can't be read or moved: it's left as it is
+   * and returned in `skipped`, so PPSSPP still warns about it.
+   */
+  repointEmptyFilesOutside(): { repointed: string[]; skipped: string[] } {
+    const sectors = Math.floor(this.file.totalBytes / SECTOR_SIZE);
+    const fixed: string[] = [];
+    const skipped: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of this.iso.list(dir)) {
+        const path = `${dir === "/" ? "" : dir}/${entry.name}`;
+        if (entry.isDirectory) {
+          if (entry.lba + Math.ceil(entry.size / SECTOR_SIZE) <= sectors) walk(path);
+          else skipped.push(path);
+        } else if (entry.size === 0 && entry.lba >= sectors) {
+          this.file.write(entry.recordOffset + RECORD_LBA, Buffer.alloc(8)); // both-endian 0
+          fixed.push(path);
+        }
+      }
+    };
+    walk("/");
+    return { repointed: fixed, skipped };
   }
 
   /** A file's directory record, as it is on the image. */
