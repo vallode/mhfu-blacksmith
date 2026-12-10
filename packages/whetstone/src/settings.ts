@@ -64,6 +64,7 @@ export interface WhetstoneSettings {
   "pouch.itemSets": boolean;
   "pouch.easyGathering": boolean;
   "pouch.rareSound": boolean;
+  "pouch.supplyMark": boolean;
   "box.favorites": boolean;
   "box.quickEquip": boolean;
   "box.wardrobe": boolean;
@@ -608,6 +609,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item pouch",
     label: "Item sets",
     help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "pouch.supplyMark",
+    section: "Item pouch",
+    label: "Mark supply items",
+    help: "In the item pouch, items the quest takes back when it ends (the supply box's First-Aid Meds, Rations, Mini Whetstones and so on) have yellow names.",
     type: { kind: "boolean" },
     default: true,
   },

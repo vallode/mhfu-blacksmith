@@ -509,3 +509,23 @@ details):
   later. Without online play the calls aren't linked and a look
   reaches the others at the next join. Whetstone's ad hoc server relays the
   packets like any other and never answers them.
+
+## Supply items
+
+`pouch.supplyMark`: in the item pouch's list (the START menus' Items and
+Combine), the names of the items the quest takes back when it ends are yellow:
+the supply box's First-Aid Med, Ration, Mini Whetstone, Portable Spit, Map and
+the rest, the Paw Pass Tickets and the throwing knives. A greyed or picked row
+in Combine keeps the game's colour, and a count at the carry limit stays red.
+The item bar isn't marked. It's blob code (`blob/supply-mark.c`) on one call of
+the START menu's hook, so it goes in with the START menu entry.
+
+What it found (EU; the same code on US, JP and FUC;
+`src/patches/supply-mark.ts` has the details):
+
+- The test is the game's own: as a quest ends, a loop over the pouch (EBOOT,
+  0x088791F8) removes each item whose item table record has bit 2 of `+4`
+  set. A Potion or Paintball from a supply box hasn't it, and is kept.
+- The pouch list (0x088198E4) sets each row's colour before it prints the
+  name, with the row's slot (`u16` item, `s16` amount) in `$s0`; the blob takes
+  that call and gives a supply item's white row yellow (5) instead.
