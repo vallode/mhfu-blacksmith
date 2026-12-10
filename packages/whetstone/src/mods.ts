@@ -1056,8 +1056,13 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
         { calls: (scent ?? dung)?.calls ?? [] },
         // calm-smalls.c knows its call by its target.
         { calls: calmSites?.calls ?? [] },
-        // Online play's calls, with the menu: its parts know them by their target.
-        { calls: [...onlineParts.values()].flatMap((p) => p.calls ?? []), optional: true },
+        // Online play's calls, with the menu: its parts know them by their target, and both
+        // take the connect's dialog call, hooked once.
+        {
+          calls: [...onlineParts.values()].flatMap((p) => p.calls ?? []),
+          share: "address",
+          optional: true,
+        },
         // The pact's and a randomizer's features' calls, in a lean loader too.
         { calls: parts.flatMap((p) => p.calls ?? []), share: "file" },
       ],

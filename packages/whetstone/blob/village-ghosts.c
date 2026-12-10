@@ -302,14 +302,9 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define INBOX 256         /* bytes read a packet: more than either, so a longer one doesn't stick in the queue */
 #define GIVE_UP 1800       /* frames for a step before it's dropped */
 #define SCAN_WAIT 600      /* frames for the scan to end */
+#define JOIN_WAIT 600      /* frames for a JOIN_ADHOC, which takes 1.5 s to 2.5 s */
 #define EVENT_ERROR 0      /* adhocctl handler events */
 #define EVENT_SCAN 3
-/*
- * Scan entries read: the server lists the beacon, then the hall roster (every
- * hall, its header, two entries a hunter), then the other groups, GROUP among
- * them, as hall-marks.c's room. A GROUP past them is connected to as if unlisted.
- */
-#define SCAN_ENTRIES 160
 /* sceUtilityNetconfInitStart's params: the dialog's common part, then its action and the group. */
 #define NETCONF_ACTION 0x30
 #define NETCONF_ADHOC 0x34 /* pspUtilityNetconfAdhoc *: the group's name, 8 bytes */
@@ -370,9 +365,11 @@ static volatile u32 scanned;
 static s32 scan_handler = -1;
 /* The game is online (the Gathering Hall), as pad last read it: the ghosts' net stays off. */
 static u32 hall_online;
-static u32 scan_info[SCAN_ENTRIES * RF_SCAN_BYTES / 4];
 /* The scan listed GROUP: someone's in it, so the join is JOIN_ADHOC. */
 static u32 group_listed;
+/* This try's join is JOIN_ADHOC; should it fail (the group gone meanwhile), the next try connects. */
+static u32 joining;
+static u32 connect_next;
 static u32 net_frames;
 /* What the net code had up, kept each frame: the hall's bring-up clears it. */
 static u32 progress;
@@ -742,20 +739,27 @@ static void hand_over(void) {
   gear_drop(); /* the hall's net wants the memory */
 }
 
-/* Whether the scan listed the beacon; and GROUP, in `group_listed`. */
+/*
+ * Whether the scan listed the beacon; and GROUP, in `group_listed`. The
+ * server lists the beacon, then the hall roster, then the other groups, GROUP
+ * among them: one past the room is connected to as if unlisted.
+ */
 static u32 beacon_listed(void) {
-  s32 len = sizeof scan_info;
+  s32 len = sizeof rf_online_scan;
   group_listed = 0;
-  if (((s32(*)(s32 *, u32 *))rf_ghost_scan_info)(&len, scan_info) < 0) return 0;
-  if (len > (s32)sizeof scan_info) len = sizeof scan_info; /* never read past what it filled */
+  if (((s32(*)(s32 *, u8 *))rf_ghost_scan_info)(&len, rf_online_scan) < 0) return 0;
+  if (len > (s32)sizeof rf_online_scan) len = sizeof rf_online_scan; /* never read past what it filled */
   static const char group[8] = GROUP;
-  const u8 *e = (const u8 *)scan_info;
+  const u8 *e = rf_online_scan;
   for (s32 k = 0; k < len / RF_SCAN_BYTES; k++, e += RF_SCAN_BYTES) {
+    if (rf_scan_roster_like(e)) continue; /* a hunter's name, not a group's */
     u32 same = 1;
     for (u32 c = 0; c < 8; c++) same &= e[RF_SCAN_NAME + c] == (u8)group[c];
     group_listed |= same;
   }
-  return rf_beacon_listed((const u8 *)scan_info, len);
+  if (connect_next) group_listed = 0; /* the last JOIN_ADHOC failed */
+  connect_next = 0;
+  return rf_beacon_listed(rf_online_scan, len);
 }
 
 /*
@@ -767,7 +771,7 @@ static u32 beacon_listed(void) {
  */
 static void connecting(struct rf_menu *m) {
   u8 *params = (u8 *)m->args[0];
-  if (!group_listed || !params || *(u32 *)(params + NETCONF_ACTION) != CONNECT_ADHOC) return;
+  if (m->handled || !group_listed || !params || *(u32 *)(params + NETCONF_ACTION) != CONNECT_ADHOC) return;
   const u8 *name = *(const u8 **)(params + NETCONF_ADHOC);
   if (!name) return;
   static const char group[8] = GROUP;
@@ -775,6 +779,7 @@ static void connecting(struct rf_menu *m) {
     if (name[c] != (u8)group[c]) return;
   }
   group_listed = 0; /* this join's */
+  joining = 1;
   *(u32 *)(params + NETCONF_ACTION) = JOIN_ADHOC;
 }
 
@@ -807,6 +812,7 @@ static s32 start_scan(void) {
 static void give_up(u32 why) {
   drop_scan_handler();
   group_listed = 0;
+  joining = 0;
   if (rf_ghost_link[0] != PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
   trouble = why;
   rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
@@ -876,6 +882,11 @@ static void network(void) {
       rf_ghost_box.net = NET_ON;
       net_frames = 0;
       told_since = TELL_EVERY; /* the identity goes with the first state */
+    } else if (joining && (r == TICK_FAILED || net_frames > JOIN_WAIT)) {
+      /* The group went between the scan and the join: down, and up again to connect, which makes it. */
+      give_up(FINE);
+      connect_next = 1;
+      rf_ghost_box.want = 1;
     } else if (r == TICK_FAILED || net_frames > GIVE_UP) {
       give_up(FAILED);
     }

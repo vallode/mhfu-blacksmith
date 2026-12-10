@@ -76,7 +76,6 @@ extern const u8 rf_hall_legend_y[];
 #define PER_HALL 8            /* hunters a hall the server lists at most */
 #define NAME_CHARS 8          /* UTF-16 */
 #define ON_A_QUEST 5          /* a hunter's state: out on its quest (2 in the hall, 3 with one taken) */
-#define SCAN_ROOM 160         /* the blob's own scan: every hall, the header, the beacon, 64 hunters' two, and 6 more */
 
 /* A peer (SceNetAdhocctlPeerInfo): next, nickname[128], MAC, 2, flags, u64 last heard. */
 #define PEER_BYTES 152
@@ -109,7 +108,8 @@ static u8 states[HALLS][PER_HALL];
 static u16 names[HALLS][PER_HALL][NAME_CHARS];
 static u8 present[HALLS][PER_HALL]; /* a bit a half seen */
 static s32 cursor = -1;             /* the list's cursor, as last drawn */
-static u8 scan[SCAN_ROOM * RF_SCAN_BYTES] __attribute__((aligned(4)));
+/* The blob's own scan, village-ghosts.c's too (beacon.h). */
+u8 rf_online_scan[RF_SCAN_ROOM * RF_SCAN_BYTES] __attribute__((aligned(4)));
 static u8 peers[PEER_ROOM * PEER_BYTES] __attribute__((aligned(4)));
 static char heading[2 * (16 + PER_HALL * (3 * NAME_CHARS + 2))];
 
@@ -165,19 +165,19 @@ static void scanned(struct rf_menu *call) {
   s32 *length = (s32 *)call->args[0];
   u8 *entries = (u8 *)call->args[1];
   const s32 room = *length;
-  s32 got = sizeof scan;
+  s32 got = sizeof rf_online_scan;
   forget();
   call->handled = 1;
-  call->result = (s32)rf_call8(call->game, (u32)&got, (u32)scan, 0, 0, 0, 0, 0, 0);
+  call->result = (s32)rf_call8(call->game, (u32)&got, (u32)rf_online_scan, 0, 0, 0, 0, 0, 0);
   if (call->result < 0) {
     /* The game's own call, and its own error. */
     call->result = (s32)rf_call8(call->game, (u32)length, (u32)entries, 0, 0, 0, 0, 0, 0);
     return;
   }
-  const s32 n = (got < (s32)sizeof scan ? got : (s32)sizeof scan) / RF_SCAN_BYTES;
+  const s32 n = (got < (s32)sizeof rf_online_scan ? got : (s32)sizeof rf_online_scan) / RF_SCAN_BYTES;
   u32 listed_hunters = 0;
   for (s32 k = 0; k < n; k++) {
-    const u8 *e = scan + k * RF_SCAN_BYTES;
+    const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
     const s32 hall = hall_of(e + RF_SCAN_NAME);
     if (hall >= 0) {
       listed |= 1u << hall;
@@ -202,7 +202,7 @@ static void scanned(struct rf_menu *call) {
   /* What the game would get from a server without the roster. */
   s32 kept = 0;
   for (s32 k = 0; k < n && (kept + 1) * RF_SCAN_BYTES <= room; k++) {
-    const u8 *e = scan + k * RF_SCAN_BYTES;
+    const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
     const s32 hall = hall_of(e + RF_SCAN_NAME);
     if (hall < 0 && (is_header(e) || is_roster(e))) continue;
     if (hall >= 0 && rostered && !(occupied >> hall & 1)) continue;
