@@ -221,6 +221,7 @@ extern const u8 rf_wardrobe_pdp_send[];
 extern const u8 rf_wardrobe_pdp_recv[];
 extern const u8 rf_wardrobe_ether[];  /* sceNetGetLocalEtherAddr */
 extern u8 *const rf_wardrobe_state[]; /* the network state's global */
+extern const u8 rf_wardrobe_link[];   /* the game's net code's state: +0 its phase, +5 how far it's up */
 extern const u8 rf_wardrobe_online[]; /* its online word's offset, a number (bit 0 set online) */
 extern u8 *const rf_wardrobe_units[]; /* the unit manager's global */
 extern const u8 rf_wardrobe_lobby_draw[]; /* the lobby hunter class's draw, in its vtable (+0xC) */
@@ -262,26 +263,30 @@ static int unstamp(u8 *record, u16 *look) {
   return unpack(bits, look);
 }
 
-/* Another hunter's look: the one they last said, else their member's; 0 if there's none. */
-static int their_look(u8 *record, u16 *look) {
+/* The record a hunter with this ID was sent with, in the net manager's member lists; 0 if none. */
+static u8 *member_record(const u8 *id) {
   u8 *net = *rf_wardrobe_net;
-  u32 known = 0;
-  for (u32 k = 0; k < HUNTER_ID_BYTES; k++) known |= record[HUNTER_ID + k];
-  for (u32 h = 0; known && h < HEARD; h++) {
-    if (heard[h].used && same_id(heard[h].id, record + HUNTER_ID)) return unpack(heard[h].bits, look);
-  }
-  for (u32 l = 0; net && known && l < sizeof member_lists / sizeof *member_lists; l++) {
+  for (u32 l = 0; net && l < sizeof member_lists / sizeof *member_lists; l++) {
     for (u32 m = 0; m < MEMBERS; m++) {
       u8 *member = net + member_lists[l] + m * MEMBER_BYTES;
-      u8 *sent = member + MEMBER_RECORD; /* as the sender's record */
-      u32 k = 0;
-      while (k < HUNTER_ID_BYTES && sent[HUNTER_ID + k] == record[HUNTER_ID + k]) k++;
       u32 mac = 0; /* a member there at all */
       for (u32 b = 0; b < 6; b++) mac |= member[b];
-      if (k == HUNTER_ID_BYTES && mac) return unstamp(sent, look);
+      if (mac && same_id(member + MEMBER_RECORD + HUNTER_ID, id)) return member + MEMBER_RECORD;
     }
   }
   return 0;
+}
+
+/* Another hunter's look: the one they last said, else their member's; 0 if there's none. */
+static int their_look(u8 *record, u16 *look) {
+  u32 known = 0;
+  for (u32 k = 0; k < HUNTER_ID_BYTES; k++) known |= record[HUNTER_ID + k];
+  if (!known) return 0;
+  for (u32 h = 0; h < HEARD; h++) {
+    if (heard[h].used && same_id(heard[h].id, record + HUNTER_ID)) return unpack(heard[h].bits, look);
+  }
+  u8 *sent = member_record(record + HUNTER_ID);
+  return sent && unstamp(sent, look);
 }
 
 /* model(), has_model(players, n, part) and the row byte getter: $a0 players, $a1 n. */
@@ -318,8 +323,12 @@ void rf_hook15(u32 *r) {
 
 #define LOOK_PORT 20102     /* the village ghosts' is 20100, the game's 10000 and 20001 */
 #define LOOK_MAGIC 0x31445257 /* 'WRD1' */
-#define SAY_EVERY 120       /* frames between sayings of an unchanged look */
-#define OPEN_EVERY 30       /* frames between tries to open the socket */
+#define SAY_EVERY 60        /* frames (30 a second) between sayings of an unchanged look: 2 s */
+#define OPEN_EVERY 30       /* frames between tries to open the socket: 1 s */
+#define WOULD_BLOCK 0x80410709 /* a receive with nothing waiting */
+#define NET_UP 1               /* the net code's phase while it's up (2 going down) */
+#define NET_PROGRESS 5
+#define NET_ALL_UP 4           /* ... and how far: net, ad hoc, adhocctl and its handler */
 #define SOCKET_BUFFER 0x1000
 #define READS 16            /* packets read a frame, at most */
 #define Q_TYPE 0            /* the lobby's spawn queue (village-ghosts.c's) */
@@ -344,9 +353,17 @@ static u32 look_frames;
 static u8 said[LOOK_BYTES];
 static u8 said_any;
 
+/*
+ * Online, and the game's ad hoc net all up. A hall's net goes down and up
+ * again while the online bit stays set (leaving a hall for the list of halls:
+ * the phase goes to 2, then the game terms ad hoc and brings it up again), and
+ * a socket made before that is gone; the phase leaves NET_UP before the game
+ * terms anything, so the socket is closed in time.
+ */
 static u32 online(void) {
   const u8 *state = *rf_wardrobe_state;
-  return state && (*(const u32 *)(state + (u32)rf_wardrobe_online) & 1);
+  return state && (*(const u32 *)(state + (u32)rf_wardrobe_online) & 1) &&
+         rf_wardrobe_link[0] == NET_UP && rf_wardrobe_link[NET_PROGRESS] == NET_ALL_UP;
 }
 
 static u8 *unit(u32 n) {
@@ -365,16 +382,31 @@ static void close_socket(void) {
   said_any = 0;
 }
 
-/* The hall respawns each hunter whose look changed; in a quest nothing is redrawn. */
+/*
+ * The hall respawns each hunter whose look changed. A look waits while the
+ * local hunter or theirs is between units (a respawn of their own, a place
+ * changing) and is done with once queued, or when nobody here has that ID (a
+ * hunter who comes later spawns in it). In a quest nothing is respawned: its
+ * hunters were built from the looks heard.
+ */
 static void redraw(u8 *players) {
   u8 *queue = *rf_wardrobe_queue;
   const u32 own = players[OWN];
-  const int lobby = in_lobby(unit(own));
+  const u8 *me = unit(own);
   for (u32 h = 0; h < HEARD; h++) {
     if (!heard[h].redraw) continue;
-    for (u32 n = 0; lobby && n < RECORDS; n++) {
+    if (me && !in_lobby(me)) {
+      heard[h].redraw = 0; /* a quest */
+      continue;
+    }
+    u32 wait = !me;
+    for (u32 n = 0; me && n < RECORDS; n++) {
       u8 *record = players + PLAYERS_FIRST + n * PLAYER_BYTES;
-      if (n == own || !same_id(record + HUNTER_ID, heard[h].id) || !in_lobby(unit(n))) continue;
+      if (n == own || !same_id(record + HUNTER_ID, heard[h].id)) continue;
+      if (!in_lobby(unit(n))) {
+        wait = 1;
+        continue;
+      }
       if (!queue || *(u32 *)(queue + Q_TYPE)) return; /* the queue is busy: next frame */
       for (u32 b = RECORD_FROM; b < RECORD_TO; b += 4)
         *(u32 *)(queue + Q_RECORD + b - RECORD_FROM) = *(const u32 *)(record + b);
@@ -382,14 +414,14 @@ static void redraw(u8 *players) {
       *(u32 *)(queue + Q_STATE) = 0;
       *(u32 *)(queue + Q_TYPE) = Q_SPAWN;
     }
-    heard[h].redraw = 0;
+    if (!wait) heard[h].redraw = 0;
   }
 }
 
 /* The local hunter's look, said when it changes and every SAY_EVERY frames. */
 static void say_look(u8 *players, const u8 *own) {
-  struct look_packet out;
-  u8 record[PLAYER_BYTES];
+  static struct look_packet out;
+  static u8 record[PLAYER_BYTES]; /* static: the pad hook runs on the game's stack */
   stamp(record, worn(), players[CHARACTER + SAVED_SEX]);
   u32 changed = !said_any;
   out.magic = LOOK_MAGIC;
@@ -407,6 +439,11 @@ static void say_look(u8 *players, const u8 *own) {
   said_any = 1;
 }
 
+/* A look's byte k, all bits 0 when it says there's none: one way to say none. */
+static u8 worn_bits(const u8 *bits, u32 k) {
+  return bits[LOOK_BIT / 8] >> LOOK_BIT % 8 & 1 ? bits[k] : 0;
+}
+
 /* A look heard: kept by hunter ID (the oldest forgotten when full), marked to redraw if it changed. */
 static void hear(const struct look_packet *in) {
   u32 slot = HEARD;
@@ -422,14 +459,22 @@ static void hear(const struct look_packet *in) {
       if (heard[h].at < heard[slot].at) slot = h;
     }
   }
-  u32 same = heard[slot].used && same_id(heard[slot].id, in->id);
-  for (u32 k = 0; k < LOOK_BYTES; k++) same &= heard[slot].bits[k] == in->bits[k];
+  /* What they're drawn in now: the look last heard, or the one they joined with. */
+  u8 was[LOOK_BYTES] = {0};
+  if (heard[slot].used && same_id(heard[slot].id, in->id)) {
+    for (u32 k = 0; k < LOOK_BYTES; k++) was[k] = heard[slot].bits[k];
+  } else {
+    u8 *sent = member_record(in->id);
+    for (u32 k = 0; sent && k < LOOK_BYTES; k++) was[k] = *spare(sent, k);
+  }
+  u32 same = 1;
+  for (u32 k = 0; k < LOOK_BYTES; k++) same &= worn_bits(was, k) == worn_bits(in->bits, k);
   heard[slot].at = look_frames;
-  if (same) return;
+  if (same && heard[slot].used && same_id(heard[slot].id, in->id)) return;
   for (u32 k = 0; k < HUNTER_ID_BYTES; k++) heard[slot].id[k] = in->id[k];
   for (u32 k = 0; k < LOOK_BYTES; k++) heard[slot].bits[k] = in->bits[k];
   heard[slot].used = 1;
-  heard[slot].redraw = 1;
+  heard[slot].redraw = !same;
 }
 
 static void looks_online(u8 *ctrl) {
@@ -453,14 +498,19 @@ static void looks_online(u8 *ctrl) {
   u32 known = 0;
   for (u32 k = 0; k < HUNTER_ID_BYTES; k++) known |= own[HUNTER_ID + k];
   if (known) say_look(players, own);
+  /* Static: the pad hook runs on the game's stack. Longer than a packet, so a longer one doesn't stick in the queue. */
+  static u32 inbox[64];
   for (u32 n = 0; n < READS; n++) {
-    u32 inbox[64]; /* longer than a packet, so a longer one doesn't stick in the queue */
     u8 mac[6];
     u16 port;
     s32 length = sizeof inbox;
-    if ((s32)rf_call8(rf_wardrobe_pdp_recv, (u32)look_socket, (u32)mac, (u32)&port, (u32)inbox,
-                      (u32)&length, 0, 1, 0) < 0)
-      break; /* nothing more */
+    const u32 r = rf_call8(rf_wardrobe_pdp_recv, (u32)look_socket, (u32)mac, (u32)&port,
+                           (u32)inbox, (u32)&length, 0, 1, 0);
+    if (r == WOULD_BLOCK) break; /* nothing more */
+    if ((s32)r < 0) {
+      close_socket(); /* gone: opened again later */
+      break;
+    }
     const struct look_packet *in = (const struct look_packet *)inbox;
     if (length == sizeof *in && in->magic == LOOK_MAGIC && !same_id(in->id, own + HUNTER_ID)) hear(in);
   }

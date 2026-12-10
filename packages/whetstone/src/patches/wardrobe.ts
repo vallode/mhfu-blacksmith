@@ -38,7 +38,8 @@ import { TEXT_GROUPS } from "./game-sites.js";
 import { findNetManager } from "./hall-marks.js";
 import { prepareHelmet } from "./helmet.js";
 import { prepareItemSets } from "./item-sets.js";
-import { findVillageGhosts } from "./village-ghosts.js";
+import { findExtraHunter } from "./extra-hunter.js";
+import { findGhostNet, findLobbyDrawSlot } from "./village-ghosts.js";
 import {
   codeSegment,
   findUnique,
@@ -195,26 +196,58 @@ export function findWardrobeLook(
 
 export const wardrobeObjects = () => decodeObjects(WARDROBE_OBJECTS);
 
-/** The PDP calls and the rest that say a look during a session, or all 0 without them. */
+/**
+ * The PDP calls and the rest that say a look during a session, or why not
+ * (then the blob leaves the hall's looks as they were when each hunter joined).
+ */
+export function wardrobeNet(
+  game: FeatureContext["game"],
+  online: boolean,
+): Record<string, number> | string {
+  if (!online) return "online play is off";
+  const net = findGhostNet(game);
+  if (typeof net === "string") return net;
+  const extra = findExtraHunter(game);
+  if (typeof extra === "string") return extra;
+  const slot = findLobbyDrawSlot(game);
+  if (typeof slot === "string") return slot;
+  return {
+    rf_wardrobe_pdp_create: net.rf_ghost_pdp_create!,
+    rf_wardrobe_pdp_delete: net.rf_ghost_pdp_delete!,
+    rf_wardrobe_pdp_send: net.rf_ghost_pdp_send!,
+    rf_wardrobe_pdp_recv: net.rf_ghost_pdp_recv!,
+    rf_wardrobe_ether: net.rf_ghost_ether!,
+    rf_wardrobe_state: net.rf_ghost_net!,
+    rf_wardrobe_online: net.rf_ghost_online!,
+    rf_wardrobe_link: net.rf_ghost_link!,
+    rf_wardrobe_units: extra.externs.rf_extra_units!,
+    rf_wardrobe_lobby_draw: slot,
+  };
+}
+
+/** wardrobeNet's externs, or all 0 (the blob's weak create says it's off) with why. */
 export function wardrobeNetExterns(
   game: FeatureContext["game"],
   online: boolean,
-): Record<string, number> {
-  const ghosts = online ? findVillageGhosts(game) : "online play is off";
-  const found = typeof ghosts !== "string";
-  const from = (name: string) => (found ? ghosts[name]! : 0);
-  return {
-    rf_wardrobe_pdp_create: from("rf_ghost_pdp_create"),
-    rf_wardrobe_pdp_delete: from("rf_ghost_pdp_delete"),
-    rf_wardrobe_pdp_send: from("rf_ghost_pdp_send"),
-    rf_wardrobe_pdp_recv: from("rf_ghost_pdp_recv"),
-    rf_wardrobe_ether: from("rf_ghost_ether"),
-    rf_wardrobe_state: from("rf_ghost_net"),
-    rf_wardrobe_online: from("rf_ghost_online"),
-    rf_wardrobe_units: from("rf_ghost_units"),
-    rf_wardrobe_lobby_draw: from("rf_ghost_draw_slot"),
-  };
+): { externs: Record<string, number>; why?: string } {
+  const net = wardrobeNet(game, online);
+  if (typeof net !== "string") return { externs: net };
+  const off = Object.fromEntries(NET_EXTERN_NAMES.map((name) => [name, 0]));
+  return { externs: off, why: net };
 }
+
+const NET_EXTERN_NAMES = [
+  "rf_wardrobe_pdp_create",
+  "rf_wardrobe_pdp_delete",
+  "rf_wardrobe_pdp_send",
+  "rf_wardrobe_pdp_recv",
+  "rf_wardrobe_ether",
+  "rf_wardrobe_state",
+  "rf_wardrobe_online",
+  "rf_wardrobe_link",
+  "rf_wardrobe_units",
+  "rf_wardrobe_lobby_draw",
+];
 
 export const wardrobe: LoaderFeature = {
   title: "Wardrobe",
@@ -228,13 +261,12 @@ export const wardrobe: LoaderFeature = {
     const after = settings["pouch.itemSets"] ? "Item Sets" : "Sell Item";
     const [label, run, draw] = sets.calls;
     const net = wardrobeNetExterns(game, settings["online.play"]);
-    const live = net.rf_wardrobe_pdp_create !== 0;
     return {
       objects: wardrobeObjects(),
       externs: {
         ...sets.externs,
         ...look.externs,
-        ...net,
+        ...net.externs,
         rf_wardrobe_label: label!.target,
         rf_wardrobe_run: run!.target,
         rf_wardrobe_draw: draw!.target,
@@ -248,9 +280,9 @@ export const wardrobe: LoaderFeature = {
         title: "Wardrobe",
         notes: [
           `The Item Box's menu has a Wardrobe row after ${after}: 8 looks of layered armour. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one.`,
-          live
+          net.why === undefined
             ? "Other hunters online see the look, also when it changes in the Gathering Hall."
-            : "Other hunters online see the look worn when the hunter joined the Gathering Hall.",
+            : `Other hunters online see the look worn when the hunter joined the Gathering Hall (a change there reaches them when they join again: ${net.why}).`,
         ],
         lines: [],
         summary: "Wardrobe: 8 layered armour looks at the Item Box",

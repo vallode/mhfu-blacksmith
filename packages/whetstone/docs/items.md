@@ -459,8 +459,9 @@ details):
   hunter joins (a real Change Equipment in a hall doesn't reach the others
   either), and joining a posted quest sends nothing new, so the quest's
   records hold the look of the hall join. So while the game is online (the
-  network state's online word, EU `*0x08A631A0` +0xF7A57C, bit 0), the blob
-  opens a PDP socket of its own on port 20102, beside the game's in the
+  network state's online word, EU `*0x08A631A0` +0xF7A57C, bit 0) and its
+  ad hoc net is all up (the net code's state, EU 0x09A1DB60: phase +0 is 1,
+  progress +5 is 4), the blob opens a PDP socket of its own on port 20102, beside the game's in the
   hall's ad hoc group (online play meets only Whetstone discs, so every
   peer has one; the [village ghosts](multiplayer.md#village-ghosts) use 20100), with
   [Online](multiplayer.md#online)'s calls. Each hunter broadcasts 20 bytes, `WRD1`,
@@ -468,7 +469,9 @@ details):
   when the look changes and every 2 seconds for anyone who joined since.
   Each look heard is kept by hunter ID (8 at most, the longest unheard
   forgotten) and wins over the member lists; one said as none shows the
-  real armor. A changed look has the hall respawn that hunter: lobby_task's
+  real armor. A look that differs from the one the hunter is drawn in (the
+  last heard, else the member list's) has the hall respawn that hunter, so
+  entering a hall respawns nobody who hasn't changed: lobby_task's
   spawn queue (EU `*0x09B23690`, 0x84-byte requests, the one Hide helmet's
   rebuild uses) takes a spawn request (type 1, the player at +4, the record
   +0x10..+0x8B at +8, state +0x420) for a player whose unit exists as a
@@ -476,8 +479,15 @@ details):
   getters, where they stand. The whole record goes in: +0x88 is the hunter
   ID's last byte. A hall's hunters are the lobby hunter class (EU vtable
   0x089BAF3C; a quest's are 0x089BB2AC), the unit manager `*0x09A4F0C4`
-  (+0xC, a unit a player); in a quest nothing is respawned, and its hunters
-  are built from the looks heard. Going offline closes the socket and
-  forgets them. Without online play the calls aren't linked and a look
+  (+0xC, a unit a player). A respawn waits while either hunter's unit is
+  missing or another class (between places), and is dropped when nobody
+  present has the ID; in a quest nothing is respawned, and its hunters are
+  built from the looks heard. Going offline closes the socket and forgets
+  them, and so does the net going down: leaving a hall for the list of
+  halls terms ad hoc and starts it again with the online bit still set
+  (phase 2, then 0, then 1 again), and the socket closes as the phase
+  leaves 1, before the game terms anything. A receive error other than
+  nothing waiting (0x80410709) closes it too; it opens again a second
+  later. Without online play the calls aren't linked and a look
   reaches the others at the next join. Whetstone's ad hoc server relays the
   packets like any other and never answers them.

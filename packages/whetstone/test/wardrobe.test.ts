@@ -66,6 +66,7 @@ const EXTERNS = {
   rf_wardrobe_ether: 0,
   rf_wardrobe_state: 0,
   rf_wardrobe_online: 0,
+  rf_wardrobe_link: 0,
   rf_wardrobe_units: 0,
   rf_wardrobe_lobby_draw: 0,
 };
@@ -77,6 +78,7 @@ const NET_EXTERNS = {
   rf_wardrobe_ether: 0x0890e460,
   rf_wardrobe_state: 0x08a631a0,
   rf_wardrobe_online: 0x100,
+  rf_wardrobe_link: 0x09a1db60,
   rf_wardrobe_units: 0x09a4f0c4,
   rf_wardrobe_lobby_draw: 0x089baf48,
 };
@@ -724,6 +726,12 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
   cpu.setU32(NET_EXTERNS.rf_wardrobe_state, STATE);
   const setOnline = (on: boolean) => cpu.setU32(STATE + NET_EXTERNS.rf_wardrobe_online, on ? 3 : 2);
   setOnline(o.online ?? true);
+  /** The game's net code: its phase (1 up, 2 going down) and how far up it is (4 all). */
+  const setLink = (phase: number, progress: number) => {
+    cpu.setU8(NET_EXTERNS.rf_wardrobe_link, phase);
+    cpu.setU8(NET_EXTERNS.rf_wardrobe_link + 5, progress);
+  };
+  setLink(1, 4);
   cpu.setU32(NET_EXTERNS.rf_wardrobe_units, UNITS);
   for (const n of [1, 2]) {
     cpu.setU32(UNITS + 0xc + n * 4, UNIT(n));
@@ -756,10 +764,11 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
     });
     return 0;
   });
-  const inbox: Buffer[] = [];
+  const inbox: (Buffer | number)[] = [];
   cpu.native.set(NET_EXTERNS.rf_wardrobe_pdp_recv, () => {
     const next = inbox.shift();
-    if (!next) return 0x80410709;
+    if (next === undefined) return 0x80410709;
+    if (typeof next === "number") return next >>> 0; // an error
     const room = cpu.u32(cpu.reg[8]! >>> 0);
     assert.ok(room >= next.length, "the buffer takes a longer packet");
     cpu.write(arg(3), next);
@@ -779,10 +788,10 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
     player: cpu.u32(QUEUE + 4),
     record: cpu.bytes(QUEUE + 8, 0x7c),
   });
-  return { ...b, setOnline, created, deleted, sent, inbox, frames, shown, queue };
+  return { ...b, setOnline, setLink, created, deleted, sent, inbox, frames, shown, queue };
 }
 
-test("online, the socket opens on its own port, tried again every half second until it does", () => {
+test("online, the socket opens on its own port, tried again every second until it does", () => {
   const n = netBox({ open: [-1, SOCKET] });
   n.frames(29);
   assert.equal(n.created.length, 0, "not before the first try");
@@ -803,7 +812,7 @@ test("online, the socket opens on its own port, tried again every half second un
   assert.equal(n.sent.length, 1, "open: the look said at once");
 });
 
-test("the look worn is said to everyone when it changes and every 2 seconds, as the spare bytes pack it", () => {
+test("the look worn is said to everyone when it changes and every 2 seconds (60 frames), as the spare bytes pack it", () => {
   const n = netBox();
   n.setLook(0, MIXED);
   n.frames(30);
@@ -821,10 +830,10 @@ test("the look worn is said to everyone when it changes and every 2 seconds, as 
     packet(OWN_ID, [0, 252, 32, 20, 54]),
     "worn, Guardian Boots don't fit",
   );
-  n.frames(120 - 36 - 1);
+  n.frames(60 - 36 - 1);
   assert.equal(n.sent.length, 2);
   n.frames(1);
-  assert.equal(n.sent.length, 3, "said again at 120 frames");
+  assert.equal(n.sent.length, 3, "said again at 60 frames");
   assert.deepEqual(n.sent[2]!.data, n.sent[1]!.data);
 });
 
@@ -943,7 +952,106 @@ test("in a quest nothing is respawned, and its hunters are drawn in the looks he
   n.cpu.setU32(UNITS + 0xc + 4, 0);
   n.inbox.push(packet(THEIR_ID, MIXED));
   n.frames(1);
-  assert.equal(n.queue().type, 0, "no local unit: not a hall");
+  assert.equal(n.queue().type, 0, "no local unit: between places, it waits");
+  n.cpu.setU32(UNITS + 0xc + 4, UNIT(1));
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "back in a hall: respawned");
+});
+
+test("a first look heard that's the one they joined in respawns nothing; a different one does", () => {
+  const n = netBox();
+  const member = NET + 0x89c + 0xc8;
+  n.cpu.setU8(member + 5, 0x42);
+  THEIR_ID.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x81 + k, v));
+  const [low, high] = spares([0, 252, 0, 0, 0]);
+  low!.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x29 + k, v));
+  high!.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x89 + k, v));
+  n.frames(30);
+  n.inbox.push(packet(THEIR_ID, [0, 252, 0, 0, 0]));
+  n.frames(1);
+  assert.equal(n.queue().type, 0, "the member's look: entering a hall respawns nobody");
+  n.inbox.push(packet(THEIR_ID, [0, 0, 32, 0, 0]));
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "changed since");
+});
+
+test("a first look heard as none for a hunter who joined in none respawns nothing", () => {
+  const n = netBox();
+  n.frames(30);
+  n.inbox.push(packet(THEIR_ID, null));
+  n.frames(1);
+  assert.equal(n.queue().type, 0, "no member: joined in none");
+  n.inbox.push(packet(THEIR_ID, MIXED));
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "then a look: respawned");
+});
+
+test("a respawn waits while their unit is missing or not a hall hunter, then goes in", () => {
+  const n = netBox();
+  n.frames(30);
+  n.cpu.setU32(UNITS + 0xc + 2 * 4, 0);
+  n.inbox.push(packet(THEIR_ID, MIXED));
+  n.frames(3);
+  assert.equal(n.queue().type, 0, "no unit");
+  n.cpu.setU32(UNITS + 0xc + 2 * 4, UNIT(2));
+  n.cpu.setU32(UNIT(2), QUEST_CLASS);
+  n.frames(3);
+  assert.equal(n.queue().type, 0, "another class");
+  n.cpu.setU32(UNIT(2), LOBBY_CLASS);
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "their hall hunter: respawned");
+  assert.equal(n.queue().player, 2);
+  n.cpu.setU32(QUEUE, 0);
+  n.frames(5);
+  assert.equal(n.queue().type, 0, "once");
+});
+
+test("a look heard for nobody here is done with: a later hunter with the ID isn't respawned", () => {
+  const n = netBox();
+  n.frames(30);
+  const ID = [9, 9, 9, 9, 9, 9, 9, 9];
+  n.inbox.push(packet(ID, MIXED));
+  n.frames(1);
+  assert.equal(n.queue().type, 0);
+  ID.forEach((v, k) => n.cpu.setU8(RECORD(2) + 0x81 + k, v));
+  n.frames(5);
+  assert.equal(n.queue().type, 0, "they spawn in it: their_look has it");
+  assert.notEqual(n.shown(2), null);
+});
+
+test("the socket closes when the game's net goes down while online stays set, and opens again when it's up", () => {
+  const n = netBox();
+  n.frames(30);
+  n.inbox.push(packet(THEIR_ID, MIXED));
+  n.frames(1);
+  assert.notEqual(n.shown(2), null);
+  n.setLink(2, 4);
+  n.frames(1);
+  assert.deepEqual(n.deleted, [SOCKET], "going down: closed before the game terms ad hoc");
+  assert.equal(n.shown(2), null, "the looks heard forgotten");
+  n.setLink(0, 0);
+  n.frames(30);
+  n.setLink(1, 3);
+  n.frames(30);
+  assert.equal(n.created.length, 2, "not until it's all up");
+  n.setLink(1, 4);
+  n.frames(30);
+  assert.equal(n.created.length, 4, "up again: opened again");
+  assert.deepEqual(n.deleted, [SOCKET], "closed once");
+});
+
+test("a receive error other than nothing waiting closes the socket, opened again later", () => {
+  const n = netBox();
+  n.frames(30);
+  assert.equal(n.created.length, 2);
+  n.inbox.push(0x80410701, packet(THEIR_ID, MIXED));
+  n.frames(1);
+  assert.deepEqual(n.deleted, [SOCKET]);
+  assert.equal(n.queue().type, 0, "nothing read after it");
+  n.frames(30);
+  assert.equal(n.created.length, 4, "opened again");
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "and the packet waiting read");
 });
 
 test("8 looks are kept: a ninth hunter's takes the place of the longest unheard", () => {
@@ -996,8 +1104,8 @@ test("without the net's externs (online play off), the Wardrobe runs nothing on 
   const b = wardrobeBox();
   for (let k = 0; k < 60; k++) b.pad(); // strict: a call to 0 would throw
   assert.deepEqual(
-    Object.values(wardrobeNetExterns({} as never, false)),
-    Array(9).fill(0),
+    Object.values(wardrobeNetExterns({} as never, false).externs),
+    Array(10).fill(0),
     "online play off: all 0, and the game isn't searched",
   );
 });
@@ -1010,7 +1118,8 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
     async () => {
       const source = new OverlaySource(memorySource(readFileSync(disc.path)));
       const game = await loadGame(source, new PatchableImage(source).iso);
-      const net = wardrobeNetExterns(game, true);
+      const { externs: net, why } = wardrobeNetExterns(game, true);
+      assert.equal(why, undefined);
       for (const [k, v] of Object.entries(net)) assert.notEqual(v, 0, k);
       if (name === "EU") assert.deepEqual(net, { ...NET_EXTERNS, rf_wardrobe_online: 0xf7a57c });
     },
