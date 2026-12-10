@@ -69,6 +69,7 @@ __attribute__((weak)) void rf_hall_equipment_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_save_anywhere_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_contract_fee_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_shared_urgents_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_chef_bubble_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_peddler_pack_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_merchant_gear_init(u32 reason, u8 *save);
@@ -211,6 +212,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
   if (rf_save_anywhere_init) rf_save_anywhere_init(reason, save);
   if (rf_contract_fee_init) rf_contract_fee_init(reason, save);
+  if (rf_shared_urgents_init) rf_shared_urgents_init(reason, save);
   if (rf_chef_bubble_init) rf_chef_bubble_init(reason, save);
   if (rf_peddler_pack_init) rf_peddler_pack_init(reason, save);
   if (rf_merchant_gear_init) rf_merchant_gear_init(reason, save);

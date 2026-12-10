@@ -186,6 +186,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`quests.keyLabel`](docs/quests.md#key-quests)                        | on       | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                                                                                            |
 | [`quests.endless`](docs/quests.md#endless-hunts)                      | on       | Endless hunts on the Guild's 5★, 8★ and G★3 boards: monsters keep coming until you end it, the rewards paid in one pile; off in randomfu                                                                                       |
 | [`quests.liverOfLegend`](docs/quests.md#liver-of-legend)              | on       | The Village 2★ Liver of Legend! is no longer a key quest; Cephalos come at you instead of swimming off, and carve twice; off in randomfu                                                                                       |
+| [`quests.sharedUrgents`](docs/quests.md#shared-urgent-quests)         | on       | A Guild Urgent Quest cleared in another hunter's party counts for you too, once it's on your own board; off in randomfu                                                                                                        |
 | [`quests.overrun`](docs/quests.md#snappy-litter)                      | on       | Snappy Litter! on the Guild's 6★ board: eight High Rank Velocidromes out at once, all of them to hunt; off in randomfu                                                                                                         |
 | [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)              | on       | A Send All to Item Box row in the reward screen's menu                                                                                                                                                                         |
 | [`smithy.improvePips`](docs/smithy.md#improve-pips)                   | on       | A pip on each weapon the smithy's Improve can improve now (with `smithy.weaponTree` off)                                                                                                                                       |
@@ -253,7 +254,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
-- [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
+- [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)

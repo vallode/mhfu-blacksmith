@@ -1733,6 +1733,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "quests.endless": false,
   "quests.liverOfLegend": false,
   "quests.overrun": false,
+  "quests.sharedUrgents": false,
   "smithy.merchantGear": false,
   "smithy.weaponNames": false,
 };

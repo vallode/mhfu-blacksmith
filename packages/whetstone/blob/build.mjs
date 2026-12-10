@@ -54,6 +54,8 @@ const BLOBS = {
   saveAnywhere: [["save-anywhere.c"], "src/blob"],
   // The contract fee kept in a save made with a quest taken.
   contractFee: [["contract-fee.c"], "src/blob"],
+  // A guest's clear of a Guild Urgent Quest counts.
+  sharedUrgents: [["shared-urgents.c"], "src/blob"],
   // A speech bubble on a Felyne Kitchen chef with a present.
   chefBubble: [["chef-bubble.c"], "src/blob"],
   // The Peddling Granny's backpack in her stock's color.
