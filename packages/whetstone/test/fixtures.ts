@@ -1622,7 +1622,7 @@ export function buildFixtureDisc(options: FixtureDiscOptions = {}): Buffer {
   }
   const dataBin = buildDataBin(count, files, JP_RAW);
   return buildIso([
-    { path: "PSP_GAME/PARAM.SFO", data: buildSfo("ULJM05500") },
+    { path: "PSP_GAME/PARAM.SFO", data: buildSfo("ULJM05500", "MONSTER HUNTER PORTABLE 2nd G") },
     { path: "PSP_GAME/SYSDIR/EBOOT.BIN", data: fixtureEboot(options) },
     { path: "PSP_GAME/USRDIR/DATA.BIN", data: dataBin },
     // Every UMD has it at the root, where Whetstone's file goes.

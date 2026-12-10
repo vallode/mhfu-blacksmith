@@ -106,24 +106,34 @@ export function buildIso(files: IsoFile[], { umd = false } = {}): Buffer {
   return image;
 }
 
-export function buildSfo(discId: string): Buffer {
-  const key = Buffer.from("DISC_ID\0", "latin1");
-  const value = Buffer.alloc(16);
-  value.write(discId, 0, "utf8");
-  const keyTable = 0x14 + 16;
-  const dataTable = keyTable + 8;
-  const buf = Buffer.alloc(dataTable + value.length);
+export function buildSfo(discId: string, title?: string): Buffer {
+  // String fields as the retail discs have them: DISC_ID holds 16 bytes, TITLE 128.
+  const fields: [string, string, number][] = [["DISC_ID", discId, 16]];
+  if (title !== undefined) fields.push(["TITLE", title, 128]);
+  const keys = Buffer.concat(fields.map(([key]) => Buffer.from(`${key}\0`, "latin1")));
+  const keyTable = 0x14 + 16 * fields.length;
+  const dataTable = keyTable + Math.ceil(keys.length / 4) * 4;
+  const size = fields.reduce((sum, [, , max]) => sum + max, 0);
+  const buf = Buffer.alloc(dataTable + size);
   buf.writeUInt32LE(0x46535000, 0);
   buf.writeUInt32LE(0x101, 4);
   buf.writeUInt32LE(keyTable, 8);
   buf.writeUInt32LE(dataTable, 12);
-  buf.writeUInt32LE(1, 16);
-  buf.writeUInt16LE(0, 0x14);
-  buf.writeUInt16LE(0x0204, 0x16);
-  buf.writeUInt32LE(discId.length + 1, 0x18);
-  buf.writeUInt32LE(16, 0x1c);
-  buf.writeUInt32LE(0, 0x20);
-  key.copy(buf, keyTable);
-  value.copy(buf, dataTable);
+  buf.writeUInt32LE(fields.length, 16);
+  keys.copy(buf, keyTable);
+  let keyAt = 0;
+  let dataAt = 0;
+  fields.forEach(([key, value, max], i) => {
+    const entry = 0x14 + i * 16;
+    const bytes = Buffer.from(`${value}\0`, "utf8");
+    buf.writeUInt16LE(keyAt, entry);
+    buf.writeUInt16LE(0x0204, entry + 2);
+    buf.writeUInt32LE(bytes.length, entry + 4);
+    buf.writeUInt32LE(max, entry + 8);
+    buf.writeUInt32LE(dataAt, entry + 12);
+    bytes.copy(buf, dataTable + dataAt);
+    keyAt += key.length + 1;
+    dataAt += max;
+  });
   return buf;
 }

@@ -603,7 +603,17 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
   // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.
   { apply: ({ edits }) => patchCoverArt(edits) },
   // Every disc has a game ID of its own, so PPSSPP keeps its cheats and states apart.
-  { apply: ({ game, edits }) => discIdReport(patchDiscId(game.paramSfo, game.region, edits)) },
+  {
+    apply: ({ game, edits }) =>
+      discIdReport(
+        patchDiscId(
+          game.paramSfo,
+          game.region,
+          game.eboot ? isFuComplete(game.eboot) : false,
+          edits,
+        ),
+      ),
+  },
 ];
 
 /** The data patches that go last, after a randomizer's late patches. */
