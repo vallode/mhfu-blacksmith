@@ -12,6 +12,7 @@ import { UndoError } from "whetstone/src/disc/undo.js";
 import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
 import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
+import { BlockCache } from "./block-cache.js";
 import { provideFile } from "./shims/fs.js";
 import type { Request, Response, Segment } from "./protocol.js";
 
@@ -23,27 +24,25 @@ const scope = self as unknown as WorkerScope;
 const post = (message: Response, transfer: Transferable[] = []) =>
   scope.postMessage(message, transfer);
 
-/** The user's file, read in slices as the shared code asks for them. */
+/** The user's file, read in whole blocks (`BlockCache`) as the shared code asks for pieces. */
 class BlobSource implements RandomAccessSource {
   private readonly reader = new FileReaderSync();
+  private readonly cache: BlockCache;
 
-  constructor(private readonly blob: Blob) {}
+  constructor(private readonly blob: Blob) {
+    this.cache = new BlockCache(
+      blob.size,
+      (start, end) => new Uint8Array(this.reader.readAsArrayBuffer(this.blob.slice(start, end))),
+    );
+  }
 
   get totalBytes(): number {
     return this.blob.size;
   }
 
   read(offset: number, length: number): Buffer {
-    if (
-      !Number.isInteger(offset) ||
-      !Number.isInteger(length) ||
-      offset < 0 ||
-      length < 0 ||
-      offset + length > this.blob.size
-    ) {
-      throw new RangeError(`read past the end of the file at 0x${offset.toString(16)}`);
-    }
-    return Buffer.from(this.reader.readAsArrayBuffer(this.blob.slice(offset, offset + length)));
+    const bytes = this.cache.read(offset, length);
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
   close(): void {}
