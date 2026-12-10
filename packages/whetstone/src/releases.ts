@@ -35,6 +35,76 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.09.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Online Gathering Hall: the list now shows who is in each hall and who is out on a quest.",
+      },
+      {
+        kind: "feature",
+        text: "Game title: PPSSPP now lists Whetstone as Whetstone...",
+      },
+      {
+        kind: "feature",
+        text: "Shared Urgent Quests: an Urgent Quest cleared in another hunter's party now counts for you too.",
+      },
+      {
+        kind: "feature",
+        text: "Small monster bodies: every slain small monster can now be carved for at least a minute.",
+      },
+      { kind: "feature", text: "Item pouch: supply items are marked yellow." },
+      {
+        kind: "feature",
+        text: "Updating: a disc Whetstone made can be updated to a newer release, without the original disc.",
+      },
+      {
+        kind: "feature",
+        text: "Wardrobe: layered armor/transmog, 8 named looks, worn over your real armor and seen by other hunters online.",
+      },
+      {
+        kind: "change",
+        text: "Gathering cue: now slightly see-through.",
+      },
+      { kind: "change", text: "Online Gathering Hall: joining a hall is now quicker." },
+      {
+        kind: "change",
+        text: "Elite monsters: Low Rank quests rarely have elites (1%), and the Village's 1★ quests none. High and G Rank keep the usual chance.",
+      },
+      {
+        kind: "change",
+        text: "Pokke Village at night: no music plays, only the fires, the wind and the villagers.",
+      },
+      {
+        kind: "change",
+        text: "Quick equipment change: the d-pad moves faster when changing.",
+      },
+      {
+        kind: "change",
+        text: "Online in Pokke Village: going online is now quicker.",
+      },
+      { kind: "fix", text: 'FUComplete discs: PPSSPP no longer warns "ISO corrupt" on loading.' },
+      {
+        kind: "fix",
+        text: "Easier gathering: holding ○ now keeps gathering at Stone and Worm spots and other spots that never run out.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: holding ○ no longer starts another gather once a spot runs out.",
+      },
+      { kind: "fix", text: "Hide helmet: other hunters' helmets now stay on." },
+      {
+        kind: "fix",
+        text: "Pokke Village at night: the hunter asleep in bed is no longer too dark to see.",
+      },
+      {
+        kind: "fix",
+        text: "Sharpness edge: on a screen ratio other than 16:9, the bar covers the blade's white edge again at high render resolutions.",
+      },
+    ],
+  },
+  {
     version: "2026.12.09",
     savesCarryOver: true,
     changes: [
