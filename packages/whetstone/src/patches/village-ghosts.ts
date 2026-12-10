@@ -174,16 +174,13 @@ const LAYER_ADD_WORDS = [0x30a300ff, 0x04620075, 0x00001021] as const;
 const QUEUE_SET = site(0x09a7c828, 0x09a7c928, 0x09a77a98);
 const QUEUE_WORDS = [0x3c0209b2, 0, 0xac503690] as const;
 
-export function findVillageGhosts(game: GameData): Record<string, number> | string {
+/**
+ * The game's net code and the PDP calls, with the net code's state
+ * (`rf_ghost_link`) and the network state's online word: what a part that only
+ * talks over ad hoc needs (the Wardrobe's looks), without the ghosts' drawing.
+ */
+export function findGhostNet(game: GameData): Record<string, number> | string {
   const r = game.region;
-  const lobby = game.lobbyTask.ovl;
-  const lobbyWord = wordsOf(lobby.reader.buf, lobby.loadBase);
-  const queueAt = QUEUE_SET[r];
-  if (
-    !sameCode(lobbyWord, queueAt, [QUEUE_WORDS[0]]) ||
-    !sameCode(lobbyWord, queueAt + 8, [QUEUE_WORDS[2]])
-  )
-    return "lobby_task's spawn queue doesn't match";
   const elf = game.eboot;
   const segment = codeSegment(elf);
   if (!segment) return "the EBOOT isn't an ELF";
@@ -202,6 +199,40 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
   }
   const state = STATE_LOAD[r];
   if (!sameCode(word, state, STATE_WORDS)) return "the network state's online word doesn't match";
+  return {
+    ...code,
+    rf_ghost_link: luiLwAddress(word(leave + 4), word(leave + 8)),
+    rf_ghost_net: luiLwAddress(word(state), word(state + 4)),
+    // An offset, not an address: the blob reads it as a number.
+    rf_ghost_online: luiLwAddress(word(state + 12), word(state + 20)),
+  };
+}
+
+/** The lobby hunter class's draw slot, checked to hold the hunter's draw. */
+export function findLobbyDrawSlot(game: GameData): number | string {
+  const r = game.region;
+  const segment = codeSegment(game.eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const word = wordsOf(game.eboot.subarray(segment.offset), segment.vaddr);
+  if (word(DRAW_SLOT[r]) !== HUNTER_DRAW[r]) return "the hunter class's draw doesn't match";
+  return DRAW_SLOT[r];
+}
+
+export function findVillageGhosts(game: GameData): Record<string, number> | string {
+  const r = game.region;
+  const lobby = game.lobbyTask.ovl;
+  const lobbyWord = wordsOf(lobby.reader.buf, lobby.loadBase);
+  const queueAt = QUEUE_SET[r];
+  if (
+    !sameCode(lobbyWord, queueAt, [QUEUE_WORDS[0]]) ||
+    !sameCode(lobbyWord, queueAt + 8, [QUEUE_WORDS[2]])
+  )
+    return "lobby_task's spawn queue doesn't match";
+  const net = findGhostNet(game);
+  if (typeof net === "string") return net;
+  const elf = game.eboot;
+  const segment = codeSegment(elf)!;
+  const word = wordsOf(elf.subarray(segment.offset), segment.vaddr);
   if (!sameCode(word, PRINT[r], PRINT_WORDS)) return "the text print doesn't match";
   if (!sameCode(word, PROJECT[r], PROJECT_WORDS)) return "the camera's projection doesn't match";
   if (word(TAG_OWN[r]) !== TAG_OWN_WORD) return "the name tag's own name doesn't match";
@@ -210,7 +241,8 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
       return "the name tag's print calls don't match";
     }
   }
-  if (word(DRAW_SLOT[r]) !== HUNTER_DRAW[r]) return "the hunter class's draw doesn't match";
+  const slot = findLobbyDrawSlot(game);
+  if (typeof slot === "string") return slot;
   const engine = ENGINE_LOAD[r];
   if (!sameCode(word, engine, [ENGINE_WORDS[0]]) || !sameCode(word, engine + 8, [ENGINE_WORDS[2]]))
     return "the GE engine's code doesn't match";
@@ -223,14 +255,10 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
   const extra = findExtraHunter(game);
   if (typeof extra === "string") return extra;
   return {
-    ...code,
-    rf_ghost_link: luiLwAddress(word(leave + 4), word(leave + 8)),
+    ...net,
     rf_ghost_players: extra.externs.rf_extra_players!,
     rf_ghost_units: extra.externs.rf_extra_units!,
     rf_ghost_queue: luiLwAddress(lobbyWord(queueAt), lobbyWord(queueAt + 8)),
-    rf_ghost_net: luiLwAddress(word(state), word(state + 4)),
-    // An offset, not an address: the blob reads it as a number.
-    rf_ghost_online: luiLwAddress(word(state + 12), word(state + 20)),
     rf_ghost_print: PRINT[r],
     rf_ghost_project: PROJECT[r],
     rf_ghost_draw_slot: DRAW_SLOT[r],

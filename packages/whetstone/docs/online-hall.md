@@ -5,7 +5,10 @@ Part of [online play](multiplayer.md#online-play) (`src/patches/hall-marks.ts`,
 server; its list of halls puts "●" and a count after each hall with hunters
 in it, and "● Hunters inside" under the list; with the cursor on such a hall,
 the list's heading says who's in it: "In the hall:" and the hunters there,
-and "On a quest:" and those out on one. Joining a hall is quicker too.
+and "On a quest:" and those out on one. Joining a hall is quicker too. In a
+hall and its quests, the [Wardrobe](items.md#wardrobe) says each hunter's look
+on a PDP socket of its own, port 20102, so a look changed there reaches the
+others.
 
 ## What the game does
 
