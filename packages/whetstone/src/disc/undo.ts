@@ -133,7 +133,10 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
   at = HEADER_SIZE + align(4 + versionLength + settingsLength, 4);
   const entries: UndoRecord["entries"] = [];
   for (let i = 0; i < count; i++) {
-    entries.push({ sector: bytes.readUInt32LE(at + i * 8), hash: bytes.readUInt32LE(at + i * 8 + 4) });
+    entries.push({
+      sector: bytes.readUInt32LE(at + i * 8),
+      hash: bytes.readUInt32LE(at + i * 8 + 4),
+    });
   }
   const dataAt = align(at + count * 8, SECTOR_SIZE);
   if (bytes.length !== dataAt + count * SECTOR_SIZE) {
@@ -227,15 +230,25 @@ export class RestoredSource implements RandomAccessSource {
     if (record.originalSectors > record.patchedSectors) {
       throw new UndoError("the undo record's sizes don't fit together");
     }
-    record.entries.forEach(({ sector, hash }, i) => {
-      if (sector >= record.originalSectors) {
+    const { entries } = record;
+    // Read a run of consecutive sectors at once: the web app's reads are slow one by one.
+    for (let first = 0; first < entries.length;) {
+      let end = first + 1;
+      while (end < entries.length && entries[end]!.sector === entries[end - 1]!.sector + 1) end++;
+      const run = entries.slice(first, end);
+      if (run.some(({ sector }) => sector >= record.originalSectors)) {
         throw new UndoError("the undo record holds a sector past the original's end");
       }
-      if (sectorHash(file.read(sector * SECTOR_SIZE, SECTOR_SIZE)) !== hash) {
-        throw new UndoError("this disc was changed after Whetstone made it");
-      }
-      this.held.set(sector, i);
-    });
+      const bytes = file.read(run[0]!.sector * SECTOR_SIZE, run.length * SECTOR_SIZE);
+      run.forEach(({ sector, hash }, k) => {
+        const at = k * SECTOR_SIZE;
+        if (sectorHash(bytes.subarray(at, at + SECTOR_SIZE)) !== hash) {
+          throw new UndoError("this disc was changed after Whetstone made it");
+        }
+        this.held.set(sector, first + k);
+      });
+      first = end;
+    }
     this.totalBytes = record.originalSectors * SECTOR_SIZE;
   }
 
@@ -267,7 +280,11 @@ export class RestoredSource implements RandomAccessSource {
         const from = at - sector * SECTOR_SIZE;
         const n = Math.min(SECTOR_SIZE - from, end - at);
         const base = index * SECTOR_SIZE + from;
-        out.push({ kind: "data", data: this.record.originals.subarray(base, base + n), offset: at });
+        out.push({
+          kind: "data",
+          data: this.record.originals.subarray(base, base + n),
+          offset: at,
+        });
         at += n;
         continue;
       }

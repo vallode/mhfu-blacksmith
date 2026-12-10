@@ -9,7 +9,9 @@
  * A disc that leaves out something it shouldn't also has its log's lines on it
  * in `dropped`: anything on a disc with Whetstone's defaults, and on any disc
  * whatever didn't fit in the blob's room or the cave, or changed a word
- * FUComplete's loader rewrites.
+ * FUComplete's loader rewrites. The defaults disc is also made again from
+ * itself, as the web app updates a disc from an earlier release, and must come
+ * out the same, or it's an error.
  *
  * `--fit` makes only the discs with the defaults and, with `--all`, with
  * everything on. `--shard k/n` makes every nth of the discs it would, from the
@@ -20,6 +22,7 @@
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { FileSource } from "mhfu-extract/src/container/source.js";
+import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import type { ImageSegment } from "whetstone/src/disc/image.js";
 import type { OptionDef, OptionValue } from "whetstone/src/options.js";
 import { runWhetstone, type RunOptions } from "whetstone/src/run.js";
@@ -28,6 +31,7 @@ import {
   defaultWhetstoneSettings,
   EXTRA_MOD_OPTIONS,
   WHETSTONE_OPTIONS,
+  type WhetstoneSettings,
 } from "whetstone/src/settings.js";
 import { runRandomizer } from "../src/run.js";
 import { applySettings, defaultSettings, OPTIONS, PRESETS } from "../src/settings.js";
@@ -96,6 +100,59 @@ function hashImage(segments: ImageSegment[]): string {
   return hash.update(`=${at}`).digest("hex");
 }
 
+/** A finished image as a source, read through its segments without copying the original. */
+function imageSource(segments: ImageSegment[]): RandomAccessSource {
+  const parts: { at: number; segment: ImageSegment }[] = [];
+  let size = 0;
+  for (const segment of segments) {
+    parts.push({ at: size, segment });
+    size += segment.kind === "original" ? segment.end - segment.start : segment.data.length;
+  }
+  return {
+    totalBytes: size,
+    read(offset, length) {
+      const out = Buffer.alloc(length);
+      for (const { at, segment } of parts) {
+        const len = segment.kind === "original" ? segment.end - segment.start : segment.data.length;
+        const from = Math.max(offset, at);
+        const to = Math.min(offset + length, at + len);
+        if (from >= to) continue;
+        const piece =
+          segment.kind === "original"
+            ? source.read(segment.start + from - at, to - from)
+            : segment.data.subarray(from - at, to - at);
+        piece.copy(out, from - offset);
+      }
+      return out;
+    },
+    close() {},
+  };
+}
+
+/**
+ * Whether a disc Whetstone made comes out the same when it's made again from
+ * itself, as the web app updates a disc from an earlier release (its undo
+ * record, whetstone's `src/disc/undo.ts`).
+ */
+async function sameMadeAgain(segments: ImageSegment[], settings: WhetstoneSettings): Promise<void> {
+  const made = imageSource(segments);
+  const again = await runWhetstone(made, settings, {}, () => {});
+  let at = 0;
+  for (const segment of again.segments!) {
+    if (segment.kind === "original") {
+      if (segment.start !== at) throw new Error("made again, a range of it moved");
+      at = segment.end;
+      continue;
+    }
+    const kept = Math.max(0, Math.min(segment.data.length, made.totalBytes - at));
+    if (kept < segment.data.length || !segment.data.equals(made.read(at, kept))) {
+      throw new Error(`made again from itself, it differs at byte ${at}`);
+    }
+    at += segment.data.length;
+  }
+  if (at !== made.totalBytes) throw new Error("made again from itself, its size differs");
+}
+
 /** Every switch on, every number at its top, and every choice at its `nth`. */
 function allOn(options: readonly OptionDef[], nth: number): Changes {
   return Object.fromEntries(
@@ -140,6 +197,7 @@ function whetstone(name: string, changes: Changes, options: RunOptions = {}): Ca
     async () => {
       const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), changes);
       const { report, segments } = await runWhetstone(source, settings, options, () => {});
+      if (`whetstone: ${name}` === DEFAULTS) await sameMadeAgain(segments!, settings);
       return { log: report, segments };
     },
   ];
