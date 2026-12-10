@@ -7,8 +7,16 @@
  * Progress goes to `log`.
  */
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
+import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { OverlaySource, PatchableImage, type ImageSegment } from "./disc/image.js";
-import { loadGame, type GameData } from "./game/load.js";
+import {
+  openForPatching,
+  UndoError,
+  writeUndo,
+  type OpenedDisc,
+  type UndoMeta,
+} from "./disc/undo.js";
+import { checkDisc, loadGame, type DiscCheck, type GameData } from "./game/load.js";
 import { applyMods, type ModsResult, type TestingOptions } from "./mods.js";
 import { reportLogLine } from "./report.js";
 import {
@@ -33,6 +41,8 @@ export interface RunResult {
   report: string;
   /** The finished image; null for a dry run. */
   segments: ImageSegment[] | null;
+  /** The Whetstone that made the disc, when it was one of its own. */
+  previous: UndoMeta | null;
 }
 
 /** The log of what went in: settings, then each mod's notes and changes. */
@@ -68,15 +78,42 @@ export function formatReport(
   return out.join("\n");
 }
 
+/**
+ * Opens a disc to patch: an original as it is, a disc Whetstone made as the
+ * original it came from (`openForPatching`), which must read as a supported,
+ * unpatched disc. Throws `UndoError` for a Whetstone disc that can't be
+ * updated; the web app's check calls this too, so it and the run agree.
+ */
+export function openDisc(source: RandomAccessSource): OpenedDisc {
+  const opened = openForPatching(source, new Iso9660Reader(source));
+  if (!opened.previous) return opened;
+  let check: DiscCheck;
+  try {
+    check = checkDisc(new Iso9660Reader(opened.source));
+  } catch (error) {
+    throw new UndoError(
+      `its undo record gives back a disc that can't be read: ${(error as Error).message}`,
+    );
+  }
+  if (!check.supported || check.patched) {
+    throw new UndoError("its undo record doesn't give back an unpatched disc");
+  }
+  return opened;
+}
+
 export async function runWhetstone(
   source: RandomAccessSource,
   settings: WhetstoneSettings,
   options: RunOptions,
   log: Log,
 ): Promise<RunResult> {
-  const overlay = new OverlaySource(source);
-  const image = new PatchableImage(overlay);
   log("Reading the disc...");
+  const opened = openDisc(source);
+  if (opened.previous) {
+    log(`A Whetstone ${opened.previous.version} disc: made again from the disc it came from.`);
+  }
+  const overlay = new OverlaySource(opened.source);
+  const image = new PatchableImage(overlay);
   const game = await loadGame(overlay, image.iso);
   log(`${game.discId} (${game.region}).`);
   if (game.monsterNamesProblem) log(`Warning: ${game.monsterNamesProblem}`);
@@ -97,8 +134,14 @@ export async function runWhetstone(
       `Changed ${summary.files} DATA.BIN files${summary.discFiles ? `, added ${summary.discFiles} disc file${summary.discFiles === 1 ? "" : "s"}` : ""}; EBOOT ${summary.eboot}. Read-back check passed.`,
     );
     for (const line of repointedLines(summary)) log(line);
+    const noUndo = writeUndo(image, {
+      version: WHETSTONE_VERSION,
+      settings: encodeWhetstoneSettings(settings),
+    });
+    if (noUndo) log(`Warning: ${noUndo}`);
     segments = overlay.segments();
+    if (opened.restored) segments = opened.restored.resolveSegments(segments);
   }
   const report = [...result.testing, formatReport(game, settings, result)].join("\n");
-  return { report, segments };
+  return { report, segments, previous: opened.previous };
 }

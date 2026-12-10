@@ -8,8 +8,9 @@ import { Buffer } from "buffer";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { DataBin } from "whetstone/src/disc/databin.js";
+import { UndoError } from "whetstone/src/disc/undo.js";
 import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
-import { runWhetstone } from "whetstone/src/run.js";
+import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { provideFile } from "./shims/fs.js";
 import type { Request, Response, Segment } from "./protocol.js";
@@ -84,18 +85,39 @@ async function check(iso: File): Promise<Response> {
     // Not ISO 9660, or no PARAM.SFO: some other kind of file or disc.
     throw new Error(NOT_A_PSP_DISC);
   }
+  // A disc Whetstone made can be made again from its undo record, and is
+  // named by the disc it was made from.
+  let previous: { version: string; settings: string } | null = null;
+  let undoProblem: string | null = null;
+  let original: RandomAccessSource = source;
+  if (disc.patched) {
+    // The same test the run makes (`openDisc`), so the picker and the run agree.
+    try {
+      const opened = openDisc(source);
+      if (opened.previous) {
+        const restored = new Iso9660Reader(opened.source);
+        disc = { ...checkDisc(restored), patched: true };
+        reader = restored;
+        original = opened.source;
+        previous = opened.previous;
+      }
+    } catch (error) {
+      if (error instanceof UndoError) undoProblem = error.message;
+      else throw error;
+    }
+  }
   // FUComplete is the JP disc with its DATA.BIN stored without the cipher.
   let fuc = false;
   if (disc.region === "jp") {
     try {
       const entry = reader.stat(DATA_BIN_PATH);
       const base = entry.lba * 2048;
-      fuc = !new DataBin((o, n) => source.read(base + o, n), entry.size, "jp").encrypted;
+      fuc = !new DataBin((o, n) => original.read(base + o, n), entry.size, "jp").encrypted;
     } catch {
       // Left for the run to report: the check only names the disc.
     }
   }
-  return { type: "checked", ...disc, fuc };
+  return { type: "checked", ...disc, previous, undoProblem, fuc };
 }
 
 /** Fetches the build's cover art for the shared code, which reads it as a file. */

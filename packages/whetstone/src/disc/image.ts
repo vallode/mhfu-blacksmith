@@ -44,6 +44,16 @@ export class OverlaySource implements RandomAccessSource {
     return this.size;
   }
 
+  /** The source the writes are kept over, as it was. */
+  get original(): RandomAccessSource {
+    return this.base;
+  }
+
+  /** The sectors written so far, in order. */
+  changedSectorIndexes(): number[] {
+    return [...this.sectors.keys()].sort((a, b) => a - b);
+  }
+
   private baseSector(index: number): Buffer {
     const sector = Buffer.alloc(SECTOR_SIZE);
     const start = index * SECTOR_SIZE;
