@@ -1,8 +1,8 @@
 /*
  * Ending a quest when the player wants to: once a quest is over, the hunter
  * has up to two minutes to carve, mine and gather, and End Quest in the
- * START menu goes on to the rewards at once. A small window says so, with the
- * time left. See src/patches/quest-end.ts, which checks the game's code and
+ * START menu goes on to the rewards at once. A small window in the bottom left
+ * corner says so, with the time left. See src/patches/quest-end.ts, which checks the game's code and
  * finds the addresses below on each disc.
  *
  * The quest (in the HUD object, hooks 0 and 1's argument) is in state 1 from
@@ -228,14 +228,14 @@ static void menu(u8 *arg) {
 }
 
 /*
- * --- The prompt, under the top right corner: clear of the gauges, the map and the item bar.
- * It's in the gauges' layer, so boxes' windows cover it. ---
+ * --- The prompt, tucked in the bottom left corner: clear of the gauges, the map and the item
+ * bar. It's in the gauges' layer, so boxes' windows cover it. ---
  */
 
 #define W 182
 #define H 24
-#define X (480 - 6 - W)
-#define Y 32
+#define X 6
+#define Y (272 - 6 - H)
 #define PAD 10
 
 static void prompt(u8 *q) {

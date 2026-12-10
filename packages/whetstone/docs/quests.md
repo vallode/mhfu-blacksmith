@@ -298,8 +298,8 @@ spawn on the disc and adds the quest's board record.
 Once a quest is completed, the hunter has two minutes to carve, mine and
 gather, and the player ends it when they like: the START menu's Abandon Quest
 row, no use by then, is End Quest, which asks Yes or No (from No, as Abandon Quest
-does) and goes on to the rewards. The menu opens on it, and a window under the top
-right corner says "START End Quest" with the time left. It's on every disc with
+does) and goes on to the rewards. The menu opens on it, and a window in the bottom
+left corner says "START End Quest" with the time left. It's on every disc with
 the START menu entry, with no option; without the entry, the wait is the game's.
 It replaced `quest.endWait` and the START menu's After a quest setting (Normal,
 Short or Instant), which older settings may still carry (`RETIRED_OPTIONS`).
