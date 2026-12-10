@@ -8,8 +8,9 @@ holds anything. △ sends everything every spot holds (the field, the Mining
 Points, Insect Thickets, Mushroom Tree, Bee Hive and the farm's Dung) to the Item Box, clears
 the seed and fertiliser of each field plot it empties, as the game's own
 harvest does, replants each emptied field plot with its last planted seed from
-the Item Box (when one is there), puts each replanted plot's last fertiliser on it from the box,
-and shows a card (a game window) of the items
+the Item Box (when one is there, and with [Farm upgrades](#farm-upgrades)' Seed
+Shed built), puts each replanted plot's last fertiliser on it from the box (with
+the Fertilizer Shed built), and shows a card (a game window) of the items
 sent, in two columns with an icon, name and count for each kind (up to 18, then
 how many more); × closes it, and it goes when the hunter leaves the box. △ also fishes
 the Fishing Pier's two spots with the pier's own bait (3, 6 or 9 a quest by the pier's
@@ -86,6 +87,64 @@ is the farm's, draws its own line under the game's as an NPC's second choice
 is drawn, and on △ (the buttons the Item Box's menu reads, nothing while
 input is locked) sends it all with the reward screen's box calls. The finder
 matches the EU, US, JP and FUC discs.
+
+## Farm upgrades
+
+`farm.upgrades`: the farm's Renovate list (the farm Felyne's, paid in Pokke
+Points) gets two rows after the Field Rows:
+
+- **Seed Shed**, 1500 pts: [Harvest all](#harvest-all) replants each field
+  row it empties with that row's last seed from the Item Box, and the farm's
+  restock after every quest (and after resting, with
+  [Resting moves the village on](village.md#resting-moves-the-village-on)) first replants each row
+  emptied since, by hand or not, so it grows with the restock. A row without
+  its seed in the box stays bare.
+- **Fertilizer Shed**, 2500 pts: each replanted row also gets the
+  fertilizer last put on it, from the box. Without it, nothing is spent and
+  each row keeps what it last had, for when it's built.
+
+Without the sheds, Harvest all neither replants nor refertilizes. Farm
+upgrades needs Harvest all, which has the replanting; with Farm upgrades
+off, Harvest all replants and refertilizes as before, with no shed. It's
+blob code (`blob/farm-upgrades.c`) on calls of the START menu's hook, so it
+goes in with the START menu entry.
+
+What it found (`lobby_task`, EU addresses; US, JP and FUC have the same
+code elsewhere, which `src/patches/farm-upgrades.ts` finds):
+
+- The Renovate menu's object holds its rows from `+0x1C`, 12 bytes each
+  (`u32` price, `u32` status, `u16` kind), room for 27; `+0x10` is their
+  count, `+0xA` the pages (`(count + 7) / 8`), `+0xC` the cursor's row and
+  `+3` a locked mode that lists 8 locked rows and buys nothing. Status 0
+  can be bought, 1 is short of points, 2 is locked, 3 is done.
+- Its builder (EU 0x09A64840), called when the list opens and after each
+  purchase, walks a list of kinds (EU 0x09B02E78) and makes each row with a
+  helper: one gives the kind's price and status 0, or 1 when the points are
+  short (EU 0x09A659E8), one status 3 (EU 0x09A65A78). A kind's price and
+  icon are in a table (EU 0x09B02E08, `{ u8 icon, u8 colour, u16 price }`,
+  the icon one of the items').
+- The kinds are 2-26: the Field Rows, Fishing Pier, Casting Machine, Mining
+  Points, Mining Bomb, Insect Thickets, Bug Tree, Mushroom Tree, Bee Hive
+  and Trenya's Boat. 0, 1, 4, 8 and 14 have names ("Field Row", "Fishing
+  Pier" and the others' first levels, which a farm starts with) but are
+  never listed, and the purchase does nothing for them.
+- The purchase (EU 0x09A65578) takes the cursor's row's price from the
+  points, then switches on its kind: a level in the farm's bytes `+0` to
+  `+5`, or a bit in its `+6`: 1 the Casting Machine, 2 the Mining Bomb, 4 the
+  Bug Tree, 8 Trenya's Boat. Nothing in the game reads the other bits.
+- A row's name and description come from `text(object, table, kind)`
+  (EU 0x09A7B720) through a wrapper for each table, called once each by the
+  list (EU 0x09A66DC4, 0x09A670BC).
+- The farm's restock after a quest is `game_task`'s third call before the
+  village's roll ([Resting moves the village on](village.md#resting-moves-the-village-on) finds it). It
+  grows each plot that has a seed and no items.
+
+The sheds take kinds 1 and 4. The blob writes their icon (the seed's, the
+Dung's) and price into the table, adds their rows after the builder with its
+helpers, names them for the text calls, and after the purchase of one sets
+its bit in the farm's `+6`: 0x10 the Seed Shed, 0x20 the Fertilizer Shed.
+The bits travel in the game's save. Before the restock call it replants with
+Harvest all's code.
 
 ## Bulk combine
 

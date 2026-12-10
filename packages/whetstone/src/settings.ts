@@ -61,6 +61,7 @@ export interface WhetstoneSettings {
   "smithy.newGear": boolean;
   "smithy.weaponNames": boolean;
   "farm.harvestAll": boolean;
+  "farm.upgrades": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
   "pouch.easyGathering": boolean;
@@ -606,7 +607,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "farm.harvestAll",
     section: "Pokke Farm",
     label: "Harvest all",
-    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box, with the fertilizer last put on that plot if the box has it.",
+    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box. With Farm upgrades' sheds built, it also replants each emptied field row with its last seed from the Item Box, and puts on the fertilizer last used there if the box has it.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "farm.upgrades",
+    section: "Pokke Farm",
+    label: "Farm upgrades",
+    help: "The farm's Renovate list gets two upgrades bought with Pokke Points. The Seed Shed (1500 pts): Harvest all, and the farm's restock after each quest, resow each emptied field row with its last seed from the Item Box. The Fertilizer Shed (2500 pts): each resown row gets the fertilizer last used there from the box. Needs Harvest all.",
     type: { kind: "boolean" },
     default: true,
   },
