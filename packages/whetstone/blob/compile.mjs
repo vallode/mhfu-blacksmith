@@ -20,10 +20,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 // MIPS II is a subset Allegrex runs; no FPU, no $gp, no PIC, no libc. Nothing
 // of who packaged clang: no config file of theirs, no version string.
+// The game keeps $sp 16-byte aligned and spills VFPU quads to the stack with
+// sv.q, which needs it; o32's own 8 would leave game code the blob calls an
+// unaligned stack (PPSSPP's JIT without fast memory crashes on it).
 const FLAGS = [
   "--no-default-config",
   "--target=mipsel-unknown-none-elf",
   "-march=mips2",
+  "-mstack-alignment=16",
   "-msoft-float",
   "-mno-abicalls",
   "-fno-pic",

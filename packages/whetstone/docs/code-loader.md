@@ -742,8 +742,11 @@ Two routes were weighed:
   reviewed and run in the test interpreter. It's slow to write and hard to
   change beyond a few dozen instructions.
 - **C, compiled by clang** (chosen for blob code). Homebrew `llvm` (clang 23) has the Mips target. It compiles `--target=mipsel-unknown-none-elf
--march=mips2 -msoft-float -mno-abicalls -fno-pic -G0 -Os -ffreestanding`.
-  MIPS II is a subset Allegrex runs: no FPU, no `$gp`, no PIC. There is no
+-march=mips2 -mstack-alignment=16 -msoft-float -mno-abicalls -fno-pic -G0 -Os -ffreestanding`.
+  MIPS II is a subset Allegrex runs: no FPU, no `$gp`, no PIC. The game
+  keeps `$sp` 16-byte aligned for its VFPU `sv.q` spills, which O32's own 8
+  would break in game code the blob calls (PPSSPP's JIT with Fast Memory
+  off crashes on it as a quest starts). There is no
   `ld.lld`, and it isn't needed. `src/blob/link.ts` (about 300 lines)
   links the objects at a given address with the four relocations such
   code uses (`R_MIPS_32/26/HI16/LO16`). Undefined symbols resolve to game
