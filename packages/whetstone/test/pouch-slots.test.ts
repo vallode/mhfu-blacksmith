@@ -1,0 +1,391 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { decodeObjects } from "../src/blob/link.js";
+import { POUCH_SLOTS_OBJECTS } from "../src/blob/pouch-slots-object.js";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame, type GameData } from "../src/game/load.js";
+import { codeSegment, segmentOffset } from "../src/patches/mips.js";
+import {
+  findPouchSites,
+  findWLoads,
+  movePouch,
+  POUCH_AT,
+  POUCH_BOUNDS,
+  POUCH_LOADS,
+  pouchSlots,
+  type PouchSites,
+} from "../src/patches/pouch-slots.js";
+import { memorySource } from "./fixtures.js";
+import { bootBlob, elfWith, SAVE } from "./game.js";
+import { realDisc } from "./real-discs.js";
+import { RF, SAVE_DATA, saved, saveField } from "./save-data.js";
+
+const CACHE = 0x0890e070;
+const STASHING = 0x08855410;
+const POUCH = SAVE + 0x43c8;
+const W = saved("pouch");
+const MAGIC = saved("magic");
+const LOAD = 0x09f00000; // a struct rf_load
+const HUD = 0x09a04ba0;
+
+const slti = (rt: number, rs: number, imm: number) =>
+  (0x28000000 | (rs << 21) | (rt << 16) | imm) >>> 0;
+const li = (rt: number, imm: number) => (0x24000000 | (rt << 16) | imm) >>> 0;
+
+/** The EBOOT's sites: the game's word, and the one N = 32 slots gives. */
+const EBOOT = [
+  { at: 0x08856884, game: slti(2, 5, 0x19), want: slti(2, 5, 0x21) },
+  { at: 0x088568f8, game: slti(2, 17, 0x18), want: slti(2, 17, 0x20) },
+  { at: 0x088d8300, game: li(16, 0x17), want: li(16, 0x1f) },
+  { at: 0x088199e8, game: li(7, 3), want: li(7, 4) },
+];
+/** A site another patch already took (not the game's word), and one past any bound. */
+const TAKEN = { at: 0x08824f88, game: li(3, 0x18), now: 0x3c030004 };
+const PAST = { at: 0x0881db9c, game: slti(2, 2, 0x18), now: slti(2, 2, 0x18 + 25) };
+const BELOW = { at: 0x0881df68, game: slti(2, 16, 0x18), now: slti(2, 16, 0x10) };
+const QUEST = [
+  { at: 0x09a658a0, game: li(5, 0x18), want: li(5, 0x20) },
+  { at: 0x09a680ec, game: slti(3, 16, 0x18), want: slti(3, 16, 0x20) },
+];
+
+const table = (sites: readonly { at: number; game: number }[]) => {
+  const buf = Buffer.alloc((sites.length * 2 + 1) * 4);
+  sites.forEach(({ at, game }, k) => {
+    buf.writeUInt32LE(at, k * 8);
+    buf.writeUInt32LE(game, k * 8 + 4);
+  });
+  return buf;
+};
+
+function boot(o: { slots?: number; quest?: boolean } = {}) {
+  const g = bootBlob({
+    objects: decodeObjects(POUCH_SLOTS_OBJECTS),
+    externs: {
+      rf_pouch_slots: o.slots ?? 32,
+      rf_pouch_stashing: STASHING,
+      sceKernelDcacheWritebackAll: CACHE,
+      sceKernelIcacheInvalidateAll: CACHE,
+    },
+    data: {
+      rf_pouch_eboot: table([...EBOOT, TAKEN, PAST, BELOW]),
+      rf_pouch_quest: table(o.quest === false ? [] : QUEST),
+    },
+    stubs: [CACHE],
+  });
+  const { cpu } = g;
+  let stashing = 0;
+  cpu.native.set(STASHING, () => stashing);
+  for (const { at, game } of [...EBOOT, ...QUEST]) cpu.setU32(at, game);
+  cpu.setU32(TAKEN.at, TAKEN.now);
+  cpu.setU32(PAST.at, PAST.now);
+  cpu.setU32(BELOW.at, BELOW.now);
+  cpu.setU32(MAGIC, RF.RF_SAVE_DATA_MAGIC!);
+  const slot = (base: number, k: number) => [cpu.u16(base + k * 4), cpu.u16(base + k * 4 + 2)];
+  const setSlot = (base: number, k: number, item: number, amount: number) => {
+    cpu.setU16(base + k * 4, item);
+    cpu.setU16(base + k * 4 + 2, amount);
+  };
+  const flushes = () => cpu.calls.filter((c) => c.address === CACHE).length;
+  const load = (phase: number) => {
+    cpu.setU32(LOAD + 16, phase);
+    g.hook(3, LOAD);
+  };
+  return {
+    ...g,
+    slot,
+    setSlot,
+    flushes,
+    load,
+    frame: () => g.hook(0, HUD),
+    pad: () => g.hook(2, 0x09f01000),
+    stashCalls: () => cpu.calls.filter((c) => c.address === STASHING).length,
+    setStashing: (v: number) => (stashing = v),
+  };
+}
+
+test("W's place is rf_save_data's pouch", () => {
+  assert.equal(POUCH_AT, SAVE_DATA + saveField("pouch"));
+  assert.equal(RF.RF_POUCH_ROOM, RF.RF_POUCH_MAX! + 1);
+});
+
+test("a save loading copies the save's pouch into W and empties past the marker", () => {
+  const g = boot();
+  for (let k = 0; k < 24; k++) g.setSlot(POUCH, k, 100 + k, k + 1);
+  for (let k = 24; k < 49; k++) g.setSlot(W, k, 7, 9);
+  g.init(0, SAVE);
+  for (let k = 0; k < 24; k++) assert.deepEqual(g.slot(W, k), [100 + k, k + 1]);
+  for (let k = 24; k <= 32; k++) assert.deepEqual(g.slot(W, k), [7, 9], `slot ${k} kept`);
+  for (let k = 33; k < 49; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} emptied`);
+});
+
+test("the EBOOT's bounds are written for the slots, each by its kind, and flushed", () => {
+  const g = boot({ quest: false });
+  g.init(0, SAVE);
+  for (const { at, want } of EBOOT) assert.equal(g.cpu.u32(at) >>> 0, want, at.toString(16));
+  assert.equal(g.cpu.u32(TAKEN.at) >>> 0, TAKEN.now, "another patch's word is left");
+  assert.equal(g.cpu.u32(PAST.at) >>> 0, PAST.now, "a bound past any slots is left");
+  assert.equal(g.cpu.u32(BELOW.at) >>> 0, BELOW.now, "and one below the game's");
+  assert.equal(g.flushes(), 2);
+});
+
+test("the slots are 24 to 48: 24 leaves the game's words, without a flush", () => {
+  for (const [slots, bound] of [
+    [8, 0x18],
+    [24, 0x18],
+    [64, 0x30],
+  ] as const) {
+    const g = boot({ slots, quest: false });
+    g.init(0, SAVE);
+    assert.equal(g.cpu.u32(EBOOT[1]!.at) >>> 0, slti(2, 17, bound), `${slots} slots`);
+    assert.equal(g.flushes(), bound === 0x18 ? 0 : 2);
+  }
+});
+
+test("game_task's bounds are written while it's in, and not over lobby_task's code", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  for (const { at, want } of QUEST) assert.equal(g.cpu.u32(at) >>> 0, want);
+  // lobby_task in at the same address: nothing written into it.
+  g.cpu.setU32(QUEST[0]!.at, 0x27bdffe0);
+  g.cpu.setU32(QUEST[1]!.at, QUEST[1]!.game);
+  g.frame();
+  assert.equal(g.cpu.u32(QUEST[1]!.at) >>> 0, QUEST[1]!.game);
+  // game_task back: written on its first frame.
+  g.cpu.setU32(QUEST[0]!.at, QUEST[0]!.game);
+  const before = g.flushes();
+  g.frame();
+  for (const { at, want } of QUEST) assert.equal(g.cpu.u32(at) >>> 0, want);
+  assert.equal(g.flushes(), before + 2);
+  g.frame();
+  assert.equal(g.flushes(), before + 2, "nothing to write: no flush");
+});
+
+test("the quest loader's calls write game_task's bounds, but not accepting in town", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  for (const [phase, written] of [
+    [0, false], // RF_LOAD_ACCEPT
+    [1, true], // RF_LOAD_DEPART
+    [2, true], // RF_LOAD_AFTER
+  ] as const) {
+    for (const { at, game } of QUEST) g.cpu.setU32(at, game);
+    g.load(phase);
+    assert.equal(g.cpu.u32(QUEST[1]!.at) >>> 0, written ? QUEST[1]!.want : QUEST[1]!.game);
+  }
+});
+
+test("a quest with a pouch of its own stashes slots 24 on until game_task goes", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  for (let k = 24; k < 32; k++) g.setSlot(W, k, 200 + k, 3);
+  g.setSlot(W, 32, 0x80, 0xff);
+  g.setStashing(1);
+  g.load(1);
+  g.frame();
+  for (let k = 24; k < 32; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} stashed`);
+  assert.deepEqual(g.slot(W, 32), [0x80, 0xff], "the marker stays");
+  g.frame();
+  assert.equal(g.stashCalls(), 1, "tested once a quest");
+  // The quest's own items past 24, and a second departure without leaving: the stash is kept.
+  g.setSlot(W, 24, 5, 5);
+  g.load(1);
+  g.frame();
+  assert.equal(g.stashCalls(), 2);
+  assert.deepEqual(g.slot(W, 24), [5, 5]);
+  g.pad();
+  assert.deepEqual(g.slot(W, 24), [5, 5], "game_task still in");
+  g.cpu.setU32(QUEST[0]!.at, 0x27bdffe0); // lobby_task in
+  g.pad();
+  for (let k = 24; k < 32; k++) assert.deepEqual(g.slot(W, k), [200 + k, 3], `slot ${k} back`);
+  g.setSlot(W, 24, 9, 9);
+  g.pad();
+  assert.deepEqual(g.slot(W, 24), [9, 9], "given back once");
+});
+
+test("a quest with the hunter's own pouch leaves slots 24 on", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  g.setSlot(W, 25, 300, 4);
+  g.load(1);
+  g.frame();
+  g.cpu.setU32(QUEST[0]!.at, 0x27bdffe0);
+  g.pad();
+  assert.deepEqual(g.slot(W, 25), [300, 4]);
+  assert.equal(g.stashCalls(), 1);
+});
+
+test("without game_task's sites a stash is given back on the next pad read", () => {
+  const g = boot({ quest: false });
+  g.init(0, SAVE);
+  g.setSlot(W, 24, 300, 4);
+  g.setStashing(1);
+  g.frame();
+  assert.deepEqual(g.slot(W, 24), [0, 0]);
+  g.pad();
+  assert.deepEqual(g.slot(W, 24), [300, 4]);
+});
+
+// The finder, on code made up for it.
+
+const BASE = 0x09a60000;
+const lui = (rt: number, imm: number) => (0x3c000000 | (rt << 16) | imm) >>> 0;
+const addu = (rd: number, rs: number, rt: number) =>
+  ((rs << 21) | (rt << 16) | (rd << 11) | 0x21) >>> 0;
+const lhu = (rt: number, offset: number, base: number) =>
+  (0x94000000 | (base << 21) | (rt << 16) | (offset & 0xffff)) >>> 0;
+const lh = (rt: number, offset: number, base: number) =>
+  (0x84000000 | (base << 21) | (rt << 16) | (offset & 0xffff)) >>> 0;
+const addiu = (rt: number, rs: number, imm: number) =>
+  (0x24000000 | (rs << 21) | (rt << 16) | (imm & 0xffff)) >>> 0;
+
+const code = (words: number[]) => {
+  const buf = Buffer.alloc((words.length + 8) * 4);
+  words.forEach((w, k) => buf.writeUInt32LE(w, (k + 8) * 4));
+  return { buf, segment: { offset: 0, vaddr: BASE, size: buf.length } };
+};
+const at = (k: number) => BASE + (k + 8) * 4;
+
+test("findWLoads finds each load of W with its lui", () => {
+  const found = findWLoads(
+    code([
+      lui(2, 7),
+      addu(3, 4, 3),
+      addu(2, 3, 2),
+      lhu(3, -0x515a, 2),
+      lui(3, 7),
+      addu(3, 7, 3),
+      lh(2, -0x5158, 3),
+      lhu(3, -0x5100, 2), // another field
+    ]),
+  );
+  assert.deepEqual(found, [
+    { load: at(3), lui: at(0) },
+    { load: at(6), lui: at(4) },
+  ]);
+});
+
+test("findWLoads refuses a load it can't trace to its lui", () => {
+  const cases: [string, number[]][] = [
+    ["has no addu", [lhu(3, -0x515a, 2)]],
+    ["has no addu", [addu(2, 3, 2), addiu(2, 0, 1), lhu(3, -0x515a, 2)]],
+    ["has no lui 7", [lui(2, 6), addu(2, 3, 2), lhu(3, -0x515a, 2)]],
+    ["is read before its addu", [lui(2, 7), addiu(5, 2, 0), addu(2, 3, 2), lhu(3, -0x515a, 2)]],
+    ["is overwritten", [lui(2, 7), lui(2, 5), addu(2, 3, 2), lh(3, -0x5158, 2)]],
+  ];
+  for (const [why, words] of cases) {
+    const found = findWLoads(code(words));
+    assert.equal(typeof found, "string", why);
+    assert.match(found as string, new RegExp(why));
+  }
+});
+
+test("movePouch moves pouch_slot's offset and each load, once", () => {
+  const ORI = 0x088568a0;
+  const eboot = elfWith(
+    [
+      [ORI, 0x3421aea6],
+      [0x088d8148, lui(2, 7)],
+      [0x088d8154, lhu(3, -0x515a, 2)],
+    ],
+    { vaddr: 0x08850000, size: 0x90000 },
+  );
+  const task = Buffer.alloc(0x40);
+  task.writeUInt32LE(lui(3, 7), 0x10);
+  task.writeUInt32LE(lh(2, -0x5158, 3), 0x18);
+  const sites: PouchSites = {
+    ori: ORI,
+    eboot: { loads: [{ load: 0x088d8154, lui: 0x088d8148 }], bounds: [] },
+    gameTask: { loads: [{ load: BASE + 0x18, lui: BASE + 0x10 }], bounds: [] },
+    stashing: STASHING,
+  };
+  const word = (vaddr: number) => eboot.readUInt32LE(segmentOffset(codeSegment(eboot)!)(vaddr));
+  for (let pass = 0; pass < 2; pass++) {
+    movePouch(eboot, task, BASE, sites);
+    assert.equal(word(ORI), 0x34210000 | (POUCH_AT & 0xffff));
+    assert.equal(word(0x088d8148), lui(2, 6));
+    assert.equal(word(0x088d8154), lhu(3, POUCH_AT - 0x60000, 2));
+    assert.equal(task.readUInt32LE(0x10), lui(3, 6));
+    assert.equal(task.readUInt32LE(0x18), lh(2, POUCH_AT - 0x60000 + 2, 3));
+  }
+});
+
+test("pouchSlots takes a multiple of 8 from 24 to 48", () => {
+  for (const slots of [16, 28, 56]) {
+    const part = pouchSlots(slots).prepare({} as never);
+    assert.equal(typeof part, "string", String(slots));
+  }
+});
+
+// The finder on the EU disc.
+
+const EU = realDisc("EU");
+let eu: GameData | undefined;
+async function euGame(): Promise<GameData> {
+  if (!eu) {
+    const overlay = new OverlaySource(memorySource(readFileSync(EU.path)));
+    eu = await loadGame(overlay, new PatchableImage(overlay).iso);
+  }
+  return eu;
+}
+
+/** EU's game with an EBOOT word, or a game_task one, changed. */
+function changed(game: GameData, file: "eboot" | "gameTask", vaddr: number, w: number): GameData {
+  if (file === "eboot") {
+    const eboot = Buffer.from(game.eboot);
+    eboot.writeUInt32LE(w >>> 0, segmentOffset(codeSegment(eboot)!)(vaddr));
+    return { ...game, eboot };
+  }
+  const { ovl } = game.gameTask;
+  const buf = Buffer.from(ovl.reader.buf);
+  buf.writeUInt32LE(w >>> 0, vaddr - ovl.loadBase);
+  return {
+    ...game,
+    gameTask: { ...game.gameTask, ovl: { ...ovl, reader: { ...ovl.reader, buf } } as never },
+  };
+}
+
+test("findPouchSites finds EU's pouch code", { skip: EU.skip }, async () => {
+  const found = findPouchSites(await euGame());
+  assert.ok(typeof found !== "string", String(found));
+  assert.equal(found.ori, 0x088568a0);
+  assert.equal(found.stashing, 0x08855410);
+  assert.equal(found.eboot.loads.length, POUCH_LOADS.eboot);
+  assert.equal(found.gameTask.loads.length, POUCH_LOADS.gameTask);
+  assert.equal(found.eboot.bounds.length, POUCH_BOUNDS.eboot);
+  assert.equal(found.gameTask.bounds.length, POUCH_BOUNDS.gameTask);
+  for (const bound of [0x08856884, 0x088199e8, 0x08828aac, 0x088d7b64, 0x088d8300]) {
+    assert.ok(found.eboot.bounds.includes(bound), bound.toString(16));
+  }
+  assert.deepEqual(
+    found.gameTask.bounds,
+    [0x09a658a0, 0x09a658b8, 0x09a680ec, 0x09a76c48, 0x09a9a1e0, 0x09b61928],
+  );
+  // Left at 24: P as well as W, the 24-slot stack copy, the delivery list.
+  for (const left of [0x08817c40, 0x08829350, 0x08819810]) {
+    assert.ok(!found.eboot.bounds.includes(left), left.toString(16));
+  }
+  assert.ok(!found.gameTask.bounds.includes(0x09b61bf0));
+});
+
+test("findPouchSites says why on a game whose code differs", { skip: EU.skip }, async () => {
+  const game = await euGame();
+  const cases: [string, GameData][] = [
+    ["isn't an ELF", { ...game, eboot: Buffer.alloc(16) }],
+    ["pouch_slot doesn't match", changed(game, "eboot", 0x08856884, slti(2, 5, 0x1a))],
+    ["stash test doesn't match", changed(game, "eboot", 0x0885541c, 0x30420020)],
+    ["has no lui 7", changed(game, "eboot", 0x088d8148, lui(2, 5))],
+    ["has no lui 7", changed(game, "gameTask", 0x09a6594c, lui(2, 5))],
+    ["loads of the pouch don't match", changed(game, "eboot", 0x088d8154, lhu(3, -0x5100, 2))],
+    ["0x88568ac isn't found", changed(game, "eboot", 0x088568c0, addu(18, 5, 0))],
+    ["0x9a68028 isn't found", changed(game, "gameTask", 0x09a68048, addu(17, 5, 0))],
+    ["0x88568f8 isn't one", changed(game, "eboot", 0x088568f8, slti(2, 17, 0x30))],
+    ["pages don't match", changed(game, "eboot", 0x088199e8, li(7, 4))],
+    ["bounds don't match", changed(game, "eboot", 0x08828aac, li(7, 0x10))],
+  ];
+  for (const [why, g] of cases) {
+    const found = findPouchSites(g);
+    assert.equal(typeof found, "string", why);
+    assert.match(found as string, new RegExp(why), why);
+  }
+});

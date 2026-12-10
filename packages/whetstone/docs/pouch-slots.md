@@ -5,8 +5,9 @@ START menu's Items list), up to 48. The hunter reaches them with the game's
 own controls: the item bar scrolls on past slot 24, and every pouch search
 (supplies, combining, ammo, the Map, deliveries) sees them.
 
-Not built yet. This note holds the plan and what it rests on. Addresses are
-EU unless marked.
+Milestone 1 is built behind a testing option (below); the perks aren't.
+This note holds the plan and what it rests on. Addresses are EU unless
+marked.
 
 ## The pouch's copies
 
@@ -77,12 +78,16 @@ with one or two words changed:
 W isn't in the save file today, and in `rf_save_data` it's saved for nothing,
 which is harmless.
 
-**P, H and S stay as they are (24 slots) and get an extension** for slots 24
-on: P's in `rf_save_data` (saved), H's and S's in the blob. Code that walks
-them by address can't simply loop further, or it writes into what follows
-them, so those functions are replaced whole by blob C that walks both parts
-(a `j` over the first two words, as an entry hook). They're short leaf
-functions.
+**P, H and S stay as they are (24 slots).** Slots 24 on live only in W,
+which in `rf_save_data` is saved with the game. The departure build
+(0x088D6924) and the P↔W copies copy 24 slots, so they leave the rest of W
+alone and nothing needs replacing: the extension is simply never copied.
+The one place the game empties W is a quest that hands out its own pouch:
+quest start stashes P in S and clears it (0x08869904, when 0x08855410 is
+true), and quest end puts it back. The blob does the same for the extension:
+on the quest's first frame it asks the same function, and if it's true moves
+slots 24 on into a stash of its own and clears them; once the quest's
+overlay is gone it puts them back.
 
 **The bounds of loops over W** are listed per disc by a finder (as
 `perks-stun.ts` does) and written by the blob, which knows N from the perks
@@ -92,17 +97,50 @@ game_task's and lobby_task's whenever that overlay is in (they share an
 address), checked against the expected word first.
 
 **The fixed arrays** grow with their functions' frames, or those functions are
-replaced.
+replaced. Milestone 1 leaves them, and the loops below, at 24.
 
 **Town** keeps the game's 24 for its own screens at first. The Item Box and
 the Items page then get pages (L and R) that swap the shown 24 with the
 extension, which is fine in a menu, unlike the item bar.
 
+## Testing option: pouchSlots
+
+`pouchSlots` (a `ModsOptions` number, 24 to 48 in steps of 8; not a setting)
+gives every save that many slots until the perks set N (milestone 3). Its
+patch, `src/patches/pouch-slots.ts`, finds the sites by fingerprint (the
+masked words of each function from its start), which match on EU, US, JP
+and FUComplete:
+
+- `pouch_slot`'s address and the 2 EBOOT and 17 game_task loads of W, which
+  it moves into `rf_save_data` on the disc (W's place is fixed, so this
+  doesn't wait for N);
+- 42 EBOOT and 6 game_task bounds, which the blob writes from N: `0x18` → N,
+  `0x17` → N − 1, `0x19` → N + 1, and the START menu Items list's 3 pages →
+  N / 8. EBOOT words once a save loads; game_task's on each quest load and
+  frame, only while each site still holds the game's word (lobby_task shares
+  the address). With N = 24 every word is the game's own.
+
+Left at 24 for now:
+
+- loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, the tidy
+  at 0x08829350 and 0x088293FC), so the extension isn't sorted with the rest;
+- the stack copy of 24 in 0x08819810;
+- in game_task, the delivery list and the two random picks (a Melynx's
+  steal), so those don't see the extension;
+- Whetstone's own pouch loops: bulk combine, easy gathering, endless hunts,
+  item sets, and the pact keeping the bar's copy (which, with the move,
+  doesn't find W where it was).
+
+Seen in PPSSPP from the EU quest savestate with N = 32: the item bar scrolls
+to slots past 24 both ways, skipping empty slots; an item used from slot 26
+goes down by one; the Items list pages 1/4 to 4/4; a combine with the first
+24 slots full puts the result in slot 24.
+
 ## Milestones
 
-1. EU, in a quest: W moved, `pouch_slot` and the W loops at N, the item bar
+1. (Built, testing option.) EU, in a quest: W moved, `pouch_slot` and the W loops at N, the item bar
    scrolling through N, pick-ups filling slots past 24, the extension carried
-   to P at the quest's end. Checked headless from the EU quest savestate.
+   past the quest's end (kept in W, see above). Checked headless from the EU quest savestate.
 2. Town: P's helpers walking the extension, the Item Box and Items pages.
 3. The perks on the Guild chart (the Field Pouch island), N from them.
-4. US, JP and FUComplete: the finders on every disc, `check:discs`.
+4. US, JP and FUComplete: played on each (the finders already match all four), `check:discs`.

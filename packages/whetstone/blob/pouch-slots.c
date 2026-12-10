@@ -34,10 +34,9 @@ void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 
 #define GAME_SLOTS 24
-#define EXTRA (RF_POUCH_MAX - GAME_SLOTS)
 #define GAME_PAGES 3 /* of 8 slots */
 
-static u16 stash[EXTRA][2];
+static u16 stash[RF_POUCH_MAX - GAME_SLOTS][2];
 static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
 static u8 checked; /* this quest's stash test is done */
 
@@ -50,7 +49,7 @@ static u32 slots(void) {
 static int is_bound(const u32 *site) {
   const u32 now = *(const u32 *)site[0], game = site[1];
   const u32 bound = game & 0xffff, imm = now & 0xffff;
-  return (now & 0xffff0000) == (game & 0xffff0000) && imm >= bound && imm <= bound + EXTRA;
+  return (now & 0xffff0000) == (game & 0xffff0000) && imm >= bound && imm <= bound + RF_POUCH_MAX - GAME_SLOTS;
 }
 
 /* Writes each site's bound for `n` slots; whether any word changed. */
@@ -86,28 +85,24 @@ static void quest_bounds(void) {
   if (quest_in() && write_bounds(rf_pouch_quest, slots())) flush();
 }
 
-static u16 (*live(void))[2] {
-  struct rf_save_data *d = rf_save_data();
-  return d ? d->pouch : 0;
-}
+/* W: rf_init sets the save data up before any feature's init. */
+static u16 (*live(void))[2] { return rf_save_data()->pouch; }
 
+/* Moves slots 24 on to `stash`, empty, unless they're there already. */
 static void stash_extra(void) {
+  if (stashed) return;
   u16(*w)[2] = live();
-  if (!w || stashed) return;
-  for (u32 k = 0; k < EXTRA; k++) {
-    stash[k][0] = w[GAME_SLOTS + k][0];
-    stash[k][1] = w[GAME_SLOTS + k][1];
-    if (GAME_SLOTS + k < slots()) w[GAME_SLOTS + k][0] = w[GAME_SLOTS + k][1] = 0;
+  for (u32 k = GAME_SLOTS; k < slots(); k++) {
+    stash[k - GAME_SLOTS][0] = w[k][0], stash[k - GAME_SLOTS][1] = w[k][1];
+    w[k][0] = w[k][1] = 0;
   }
   stashed = 1;
 }
 
 static void unstash_extra(void) {
   u16(*w)[2] = live();
-  if (!w || !stashed) return;
-  for (u32 k = 0; k < EXTRA && GAME_SLOTS + k < slots(); k++) {
-    w[GAME_SLOTS + k][0] = stash[k][0];
-    w[GAME_SLOTS + k][1] = stash[k][1];
+  for (u32 k = GAME_SLOTS; k < slots(); k++) {
+    w[k][0] = stash[k - GAME_SLOTS][0], w[k][1] = stash[k - GAME_SLOTS][1];
   }
   stashed = 0;
 }
@@ -132,19 +127,18 @@ static void pad(u8 *ctrl) {
 }
 
 void rf_pouch_slots_init(u32 reason, u8 *save) {
+  (void)reason;
   stashed = 0;
   checked = 0;
+  /*
+   * A save loads in town, where W holds what P does: copy it, as rf_init may have just
+   * cleared rf_save_data (a save new to Whetstone) after the game's own copy.
+   */
   u16(*w)[2] = live();
-  if (w && (reason == RF_SAVE_LOADED || reason == RF_NEW_GAME)) {
-    /*
-     * In town W holds what P does: copy it, as rf_init may have just cleared rf_save_data
-     * (a save new to Whetstone) after the game's own copy.
-     */
-    const u16(*p)[2] = (const u16(*)[2])(save + SAVE_POUCH);
-    for (u32 k = 0; k < GAME_SLOTS; k++) w[k][0] = p[k][0], w[k][1] = p[k][1];
-    /* Past the marker: nothing, should the slots have been more before. */
-    for (u32 k = slots() + 1; k < RF_POUCH_ROOM; k++) w[k][0] = w[k][1] = 0;
-  }
+  const u16(*p)[2] = (const u16(*)[2])(save + SAVE_POUCH);
+  for (u32 k = 0; k < GAME_SLOTS; k++) w[k][0] = p[k][0], w[k][1] = p[k][1];
+  /* Past the marker: nothing, should the slots have been more before. */
+  for (u32 k = slots() + 1; k < RF_POUCH_ROOM; k++) w[k][0] = w[k][1] = 0;
   if (write_bounds(rf_pouch_eboot, slots())) flush();
   quest_bounds();
   rf_on(RF_HOOK_QUEST_LOAD, load);
