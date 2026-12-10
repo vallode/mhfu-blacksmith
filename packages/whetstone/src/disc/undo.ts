@@ -204,12 +204,17 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta): string | null 
   for (let s = 0; s < rootSectors; s++) held.add(rootLba + s);
   const sectors = [...held].filter((s) => s < originalSectors).sort((a, b) => a - b);
 
+  // A run of consecutive sectors in one read: the web app's reads are slow
+  // one by one, and a run holds thousands of sectors.
   const originals = Buffer.alloc(sectors.length * SECTOR_SIZE);
-  sectors.forEach((sector, i) => {
-    const start = sector * SECTOR_SIZE;
-    const n = Math.min(SECTOR_SIZE, original.totalBytes - start);
-    original.read(start, n).copy(originals, i * SECTOR_SIZE);
-  });
+  for (let first = 0; first < sectors.length;) {
+    let end = first + 1;
+    while (end < sectors.length && sectors[end] === sectors[end - 1]! + 1) end++;
+    const start = sectors[first]! * SECTOR_SIZE;
+    const n = Math.min((end - first) * SECTOR_SIZE, original.totalBytes - start);
+    original.read(start, n).copy(originals, first * SECTOR_SIZE);
+    first = end;
+  }
   const record: UndoRecord = {
     ...meta,
     originalBytes: original.totalBytes,

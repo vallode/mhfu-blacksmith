@@ -510,3 +510,46 @@ test("an original that isn't whole sectors is given back at its own size, byte f
   const again = await runWhetstone(memorySource(patched), defaultWhetstoneSettings(), {}, () => {});
   assert.ok(assemble(again.segments!, patched).equals(patched), "made again, the same disc");
 });
+
+test("writeUndo reads each run of held sectors in one read, up to the original's end", () => {
+  const original = Buffer.concat([buildFixtureDisc(), Buffer.alloc(100, 0x5a)]);
+  original.fill(0x33, original.length - 100 - 3 * SECTOR_SIZE, original.length - 100);
+  const reads: [number, number][] = [];
+  const base = memorySource(original);
+  const counted: RandomAccessSource = {
+    totalBytes: base.totalBytes,
+    read: (offset, length) => (reads.push([offset, length]), base.read(offset, length)),
+    close: () => {},
+  };
+  const image = new PatchableImage(new OverlaySource(counted));
+  // Two sectors in a row, a gap, then the last sector, which is 100 bytes.
+  const last = Math.floor(original.length / SECTOR_SIZE);
+  for (const sector of [last - 3, last - 2, last]) {
+    image.source.write(sector * SECTOR_SIZE, Buffer.alloc(16, 0xee));
+  }
+  reads.length = 0;
+  assert.equal(writeUndo(image, { version: WHETSTONE_VERSION, settings: "WS" }), null);
+
+  const run = (last - 3) * SECTOR_SIZE;
+  assert.deepEqual(
+    reads.filter(([offset]) => offset >= run),
+    [
+      [run, 2 * SECTOR_SIZE],
+      [last * SECTOR_SIZE, 100],
+    ],
+  );
+  const record = decodeUndo(image.iso.readFile(UNDO_ISO_PATH));
+  const at = (sector: number) =>
+    record.entries.findIndex((entry) => entry.sector === sector) * SECTOR_SIZE;
+  const held = (sector: number, n = SECTOR_SIZE) =>
+    record.originals.subarray(at(sector), at(sector) + n);
+  assert.ok(held(last - 3).equals(original.subarray(run, run + SECTOR_SIZE)));
+  assert.ok(held(last - 2).equals(original.subarray(run + SECTOR_SIZE, run + 2 * SECTOR_SIZE)));
+  assert.ok(held(last, 100).equals(original.subarray(last * SECTOR_SIZE)));
+  assert.ok(
+    held(last)
+      .subarray(100)
+      .equals(Buffer.alloc(SECTOR_SIZE - 100)),
+    "zeros past the end",
+  );
+});
