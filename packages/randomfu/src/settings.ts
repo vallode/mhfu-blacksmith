@@ -1730,6 +1730,7 @@ export const NOT_OFFERED: ReadonlySet<keyof WhetstoneSettings> = new Set(["onlin
 const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | string>> = {
   "camera.target": "off",
   "guild.perks": false,
+  "quests.alternativeGoals": false,
   "quests.endless": false,
   "quests.liverOfLegend": false,
   "quests.overrun": false,

@@ -43,31 +43,9 @@ export function addBoardRecord(file: Buffer, record: NewRecord): Buffer | string
   }
   if (file.readUInt32LE(tableEnd - 4) !== 0) return "the record table doesn't end in 0";
 
-  // Every offset in the file, and the last byte anything uses.
-  const langTables = new Set<number>();
-  const stringTables = new Set<number>();
-  let end = tableEnd;
-  for (const r of records) {
-    end = Math.max(end, r.offset + RECORD_HEADER_SIZE);
-    langTables.add(r.stringPtrTbl);
-  }
-  for (const lang of langTables) {
-    end = Math.max(end, lang + LANG_SLOTS.length * 4);
-    for (let k = 0; k < LANG_SLOTS.length; k++) {
-      const block = file.readUInt32LE(lang + k * 4);
-      if (block !== 0) stringTables.add(block);
-    }
-  }
-  for (const block of stringTables) {
-    end = Math.max(end, block + STRING_FIELDS * 4);
-    for (let k = 0; k < STRING_FIELDS; k++) {
-      const at = file.readUInt32LE(block + k * 4);
-      if (at === 0) continue;
-      const nul = file.indexOf(0, at);
-      if (nul < 0) return "a string runs off the file";
-      end = Math.max(end, nul + 1);
-    }
-  }
+  const used = usedEnd(file, records);
+  if (typeof used === "string") return used;
+  const { end, langTables, stringTables } = used;
 
   const strings = record.strings.map((s) => Buffer.from(`${s}\0`, "utf8"));
   const at = align(end + 4);
@@ -209,4 +187,37 @@ function relayout(
     }
   }
   return out;
+}
+
+/** The last byte a board file's records use (table, headers, `LangPTRs`, blocks, strings), and its tables; after it is padding. */
+export function usedEnd(
+  file: Buffer,
+  records: readonly BoardRecord[],
+): { end: number; langTables: Set<number>; stringTables: Set<number> } | string {
+  const tableEnd = file.readUInt32LE(0);
+  const langTables = new Set<number>();
+  const stringTables = new Set<number>();
+  let end = tableEnd;
+  for (const r of records) {
+    end = Math.max(end, r.offset + RECORD_HEADER_SIZE);
+    langTables.add(r.stringPtrTbl);
+  }
+  for (const lang of langTables) {
+    end = Math.max(end, lang + LANG_SLOTS.length * 4);
+    for (let k = 0; k < LANG_SLOTS.length; k++) {
+      const block = file.readUInt32LE(lang + k * 4);
+      if (block !== 0) stringTables.add(block);
+    }
+  }
+  for (const block of stringTables) {
+    end = Math.max(end, block + STRING_FIELDS * 4);
+    for (let k = 0; k < STRING_FIELDS; k++) {
+      const at = file.readUInt32LE(block + k * 4);
+      if (at === 0) continue;
+      const nul = file.indexOf(0, at);
+      if (nul < 0) return "a string runs off the file";
+      end = Math.max(end, nul + 1);
+    }
+  }
+  return { end, langTables, stringTables };
 }

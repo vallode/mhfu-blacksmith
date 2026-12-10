@@ -54,6 +54,7 @@ export interface WhetstoneSettings {
   "quests.sharedUrgents": boolean;
   "quests.endless": boolean;
   "quests.liverOfLegend": boolean;
+  "quests.alternativeGoals": boolean;
   "quests.overrun": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
@@ -571,6 +572,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Cephalos come at you from any distance instead of swimming off to other sand, on every quest, unless a large monster is in the area",
       "Cephalos carve twice",
     ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "quests.alternativeGoals",
+    section: "Key quests",
+    label: "Alternative goals",
+    help: "Some quests clear by either of two goals: Sinking Feeling (Village 1★) clears when you hunt its Tigrex as well as when you deliver the Popo Tongues.",
     type: { kind: "boolean" },
     default: true,
   },
