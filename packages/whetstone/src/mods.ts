@@ -75,6 +75,7 @@ import {
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
+import { farmUpgrades } from "./patches/farm-upgrades.js";
 import { perksReport, prepareGuildPerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
@@ -307,6 +308,7 @@ export const MENU_FEATURES = {
     favorites,
     weaponHistory,
     harvestAll,
+    farmUpgrades,
     bulkCombine,
     supplyMark,
     itemSets,
@@ -377,6 +379,8 @@ export const CALL_ORDER = [
   // peddler-pack.c knows its call by its target.
   peddlerPack,
   harvestAll,
+  // farm-upgrades.c knows its calls by their targets.
+  farmUpgrades,
   bulkCombine,
   supplyMark,
   // weapon-tree.c knows its calls by their target.

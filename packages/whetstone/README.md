@@ -196,6 +196,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`smithy.weaponNames`](docs/smithy.md#weapon-names)                          | on       | After ten hunts of their rank, weapons can be named and given small boons at the smithy                                                                                                                                        |
 | [`smithy.merchantGear`](docs/smithy.md#merchant-sells-more-gear)             | on       | The weapon merchant also sells Low and High Rank gear from monsters well behind you, at four times its list price                                                                                                              |
 | [`farm.harvestAll`](docs/items.md#harvest-all)                               | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                                                                                       |
+| [`farm.upgrades`](docs/items.md#farm-upgrades)                               | on       | The farm's Renovate list sells a Seed Shed and a Fertilizer Shed, which replant and refertilize the field                                                                                                                      |
 | [`pouch.bulkCombine`](docs/items.md#bulk-combine)                            | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                                                                                    |
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)                      | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                                                                                            |
 | [`box.favorites`](docs/items.md#favorite-equipment)                          | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S                                                                     |
@@ -264,7 +265,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Uncharted perks](docs/guild-perks-uncharted.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
-- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
+- [Items and the farm](docs/items.md): Harvest all; Farm upgrades; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest

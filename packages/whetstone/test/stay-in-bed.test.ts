@@ -94,6 +94,8 @@ test("bed cycle: the finder takes the quest end's village roll and the save's gl
     save: SAVE_GLOBAL,
     farm: FARM,
     farmObject: FARM_GLOBAL,
+    // The third call's jal: after two calls of three words and the third's `lui`.
+    farmCall: GAME_TASK + 0x40 + 7 * 4,
   });
   assert.equal(
     findVillageRoll({ index: 0, ovl: parseOvl(lobbyTask()) }),
