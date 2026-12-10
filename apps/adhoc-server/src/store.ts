@@ -46,11 +46,12 @@ export class SqliteStore implements LinkStore, PresenceStore {
         last_seen INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS hunters_discord ON hunters (discord_id);
-      -- Accounts that turned their live roles on (live.ts). A table of its
-      -- own, so it needs no change to hunters and adds to any other.
-      CREATE TABLE IF NOT EXISTS presence (
+      -- Accounts that turned their live roles off (live.ts); on is the
+      -- default. A table of its own, so it needs no change to hunters and
+      -- adds to any other.
+      CREATE TABLE IF NOT EXISTS presence_off (
         discord_id TEXT PRIMARY KEY,
-        on_at INTEGER NOT NULL
+        off_at INTEGER NOT NULL
       );
     `);
   }
@@ -81,7 +82,9 @@ export class SqliteStore implements LinkStore, PresenceStore {
     const gone = Number(this.db.prepare("DELETE FROM hunters WHERE id = ?").run(id).changes) > 0;
     // An account's last hunter takes its live roles choice with it, however it went.
     if (gone)
-      this.db.exec("DELETE FROM presence WHERE discord_id NOT IN (SELECT discord_id FROM hunters)");
+      this.db.exec(
+        "DELETE FROM presence_off WHERE discord_id NOT IN (SELECT discord_id FROM hunters)",
+      );
     return gone;
   }
 
@@ -106,15 +109,15 @@ export class SqliteStore implements LinkStore, PresenceStore {
   }
 
   presence(discordId: string): boolean {
-    return !!this.db.prepare("SELECT 1 FROM presence WHERE discord_id = ?").get(discordId);
+    return !this.db.prepare("SELECT 1 FROM presence_off WHERE discord_id = ?").get(discordId);
   }
 
   setPresence(discordId: string, on: boolean): void {
-    if (on)
+    if (on) this.db.prepare("DELETE FROM presence_off WHERE discord_id = ?").run(discordId);
+    else
       this.db
-        .prepare("INSERT OR IGNORE INTO presence (discord_id, on_at) VALUES (?, ?)")
+        .prepare("INSERT OR IGNORE INTO presence_off (discord_id, off_at) VALUES (?, ?)")
         .run(discordId, Date.now());
-    else this.db.prepare("DELETE FROM presence WHERE discord_id = ?").run(discordId);
   }
 
   close(): void {

@@ -280,8 +280,8 @@ Each of these is its own PR once linking ships.
 - **Friend pings:** `/notify @user` DMs you when their hunter goes online, at
   most once per few hours per friend.
 - **Live roles** (built, `apps/discord-bot/src/live-roles.ts`): Linked
-  Hunter for every linked account, and Online: In-game for those who turn
-  it on with `/liveroles`, added and removed by the status cron. Roles by
+  Hunter for every linked account, and Online: In-game unless they turn it
+  off with `/liveroles`, added and removed by the status cron. Roles by
   place can follow (see `docs/discord-bot.md`).
 - **Names in `/online`** and the status message, opt-in per account.
 - **Invites:** `/invite @friend` makes a window open in their game ("Bravo
@@ -302,7 +302,9 @@ Each of these is its own PR once linking ships.
   its live roles choice included.
 - Linking gives the account a visible Linked Hunter role in the Discord
   server; it names no hunter and says nothing about when they play.
-- Nothing named leaves the server unless the player turned that feature on.
+- Nothing named leaves the server unless the player turned that feature on,
+  except Online: In-game, which is on by default for now: a linked
+  player is shown online until they turn it off with `/liveroles show:off`.
 - The `/link` page, once it's a page, says all of this.
 
 ## Order

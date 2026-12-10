@@ -12,14 +12,14 @@
  * names no hunter and says nothing about who is online.
  *
  * /online lists the accounts that are online now with a proven hunter, and
- * where, but only those that turned their live roles on with /presence: the
- * plan's Privacy section says nothing named leaves the server unless the
- * player turned that feature on, so the choice is kept here, beside the
- * links, and an account that didn't make it never leaves the server. The
- * choice is per account and goes with the account's last hunter (store.ts).
+ * where, except those that turned their live roles off with /presence. Live
+ * roles are on by default for now (an opt-out); the choice is kept here,
+ * beside the links, so an account that turned them off never leaves the
+ * server. It is per account and goes with the account's last hunter
+ * (store.ts), so a new link starts on again.
  *
  * /presence turns it on or off (`on`), or only reads it; an account with no
- * linked hunter can't turn it on.
+ * linked hunter can't change it.
  */
 
 import type { ApiReply } from "./api.js";
@@ -35,7 +35,7 @@ export interface Account {
 export interface PresenceStore {
   /** Every account with a linked hunter. */
   accounts(): Account[];
-  /** Whether the account turned its live roles on. */
+  /** Whether the account's live roles are on: they are unless it turned them off. */
   presence(discordId: string): boolean;
   setPresence(discordId: string, on: boolean): void;
 }
@@ -68,7 +68,7 @@ export class Live {
     private readonly online: () => OnlineHunter[],
   ) {}
 
-  /** The accounts online now that turned live roles on, each once. */
+  /** The accounts online now that didn't turn live roles off, each once. */
   places(): Place[] {
     const byAccount = new Map<string, Place>();
     const shown = new Map<string, boolean>();
@@ -88,9 +88,9 @@ export class Live {
     return [...byAccount.values()];
   }
 
-  /** Turns the account's live roles on or off; false when it has no hunter to turn on. */
+  /** Turns the account's live roles on or off; false when it has no hunter. */
   setPresence(discordId: string, on: boolean): boolean {
-    if (on && this.store.byDiscord(discordId).length === 0) return false;
+    if (this.store.byDiscord(discordId).length === 0) return false;
     this.store.setPresence(discordId, on);
     return true;
   }

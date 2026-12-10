@@ -4,9 +4,9 @@
  *
  * - Linked Hunter (LINKED_ROLE_ID): every account with a linked hunter.
  * - Online: In-game (ONLINE_ROLE_ID): while a linked hunter is on the ad hoc
- *   server, for accounts that turned it on with /liveroles. That choice is
- *   kept on the server (apps/adhoc-server/src/live.ts), so the server never
- *   tells the bot about anyone else.
+ *   server, unless the account turned it off with /liveroles (on by default
+ *   for now). That choice is kept on the server (apps/adhoc-server/src/live.ts),
+ *   so the server never tells the bot about an account that turned it off.
  *
  * Every minute the cron asks the server who should have which (its signed
  * /linked and /online) and compares that with what it gave last time, which
@@ -77,7 +77,7 @@ export interface Account {
   discordId: string;
 }
 
-/** An opted-in account online, from /online (which also says where, unused here). */
+/** An account online that didn't opt out, from /online (which also says where, unused here). */
 export interface Place {
   discordId: string;
 }

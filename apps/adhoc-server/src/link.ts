@@ -113,8 +113,8 @@ export interface LinkStore {
 
 export class MemoryStore implements LinkStore, PresenceStore {
   readonly rows = new Map<string, HunterRow>();
-  /** Accounts that turned live roles on (live.ts). */
-  readonly shown = new Set<string>();
+  /** Accounts that turned live roles off (live.ts); on is the default. */
+  readonly hidden = new Set<string>();
   get(id: string) {
     return this.rows.get(id);
   }
@@ -124,7 +124,7 @@ export class MemoryStore implements LinkStore, PresenceStore {
   delete(id: string) {
     const row = this.rows.get(id);
     const gone = this.rows.delete(id);
-    if (row && !this.byDiscord(row.discordId).length) this.shown.delete(row.discordId);
+    if (row && !this.byDiscord(row.discordId).length) this.hidden.delete(row.discordId);
     return gone;
   }
   byDiscord(discordId: string) {
@@ -141,11 +141,11 @@ export class MemoryStore implements LinkStore, PresenceStore {
     return [...since].map(([discordId, at]) => ({ discordId, since: at }));
   }
   presence(discordId: string) {
-    return this.shown.has(discordId);
+    return !this.hidden.has(discordId);
   }
   setPresence(discordId: string, on: boolean) {
-    if (on) this.shown.add(discordId);
-    else this.shown.delete(discordId);
+    if (on) this.hidden.delete(discordId);
+    else this.hidden.add(discordId);
   }
 }
 

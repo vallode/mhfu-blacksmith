@@ -130,10 +130,10 @@ pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET
 
 The cron gives linked players roles (`src/live-roles.ts`), both optional:
 
-| Variable         | Role            | Who has it                                                               |
-| ---------------- | --------------- | ------------------------------------------------------------------------ |
-| `LINKED_ROLE_ID` | Linked Hunter   | Every account with a linked hunter                                       |
-| `ONLINE_ROLE_ID` | Online: In-game | While a linked hunter is online, if the account ran `/liveroles show:on` |
+| Variable         | Role            | Who has it                                                                    |
+| ---------------- | --------------- | ----------------------------------------------------------------------------- |
+| `LINKED_ROLE_ID` | Linked Hunter   | Every account with a linked hunter                                            |
+| `ONLINE_ROLE_ID` | Online: In-game | While a linked hunter is online, unless the account ran `/liveroles show:off` |
 
 Every minute the cron asks the ad hoc server, through its signed API, which
 accounts are linked (`POST /linked`) and which of those that turned live

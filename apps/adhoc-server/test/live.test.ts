@@ -44,14 +44,14 @@ test("hallOf: the 24 halls by number from 1, nothing else", () => {
   assert.equal(hallOf(undefined), undefined);
 });
 
-test("places: only accounts that turned live roles on", () => {
+test("places: every account but those that turned live roles off", () => {
   const { store, live } = setup([
     { hunter: "a", group: "POKKE" },
     { hunter: "b", group: "MHP2Q002" },
   ]);
   store.put(row("a", "1"));
   store.put(row("b", "2"));
-  store.setPresence("1", true);
+  store.setPresence("2", false);
   assert.deepEqual(live.places(), [{ discordId: "1", village: true, halls: [] }]);
   store.setPresence("2", true);
   assert.deepEqual(live.places(), [
@@ -87,16 +87,17 @@ test("places: online with no group or another group is online, nowhere in partic
   assert.deepEqual(live.places(), [{ discordId: "1", village: false, halls: [] }]);
 });
 
-test("setPresence: an account with no hunter can't turn it on, but can turn it off", () => {
+test("setPresence: on by default; an account with no hunter can't change it", () => {
   const { store, live } = setup();
+  assert.equal(live.setPresence("1", false), false);
   assert.equal(live.setPresence("1", true), false);
-  assert.equal(store.presence("1"), false);
-  assert.equal(live.setPresence("1", false), true);
+  assert.equal(store.presence("1"), true);
   store.put(row("a", "1"));
-  assert.equal(live.setPresence("1", true), true);
   assert.equal(store.presence("1"), true);
   assert.equal(live.setPresence("1", false), true);
   assert.equal(store.presence("1"), false);
+  assert.equal(live.setPresence("1", true), true);
+  assert.equal(store.presence("1"), true);
 });
 
 test("handleLive /linked: every account and its earliest link", () => {
@@ -116,15 +117,15 @@ test("handleLive /linked: every account and its earliest link", () => {
   );
 });
 
-test("handleLive /online: the opted-in places", () => {
+test("handleLive /online: places, but not of accounts that opted out", () => {
   const { store, live } = setup([{ hunter: "a", group: "POKKE" }]);
   store.put(row("a", "1"));
-  assert.deepEqual(handleLive(live, "/online", {}), { status: 200, json: { online: [] } });
-  store.setPresence("1", true);
   assert.deepEqual(handleLive(live, "/online", {}), {
     status: 200,
     json: { online: [{ discordId: "1", village: true, halls: [] }] },
   });
+  store.setPresence("1", false);
+  assert.deepEqual(handleLive(live, "/online", {}), { status: 200, json: { online: [] } });
 });
 
 test("handleLive /presence: guards and answers", () => {
@@ -137,24 +138,24 @@ test("handleLive /presence: guards and answers", () => {
     status: 400,
     json: { error: "on" },
   });
-  // No hunter: stays off.
-  assert.deepEqual(handleLive(live, "/presence", { discordId: "1", on: true }), {
+  // No hunter: nothing changes.
+  assert.deepEqual(handleLive(live, "/presence", { discordId: "1", on: false }), {
     status: 200,
-    json: { on: false, linked: false },
+    json: { on: true, linked: false },
   });
   store.put(row("a", "1"));
-  // Reading only.
+  // Reading only: on by default.
   assert.deepEqual(handleLive(live, "/presence", { discordId: "1" }), {
-    status: 200,
-    json: { on: false, linked: true },
-  });
-  assert.deepEqual(handleLive(live, "/presence", { discordId: "1", on: true }), {
     status: 200,
     json: { on: true, linked: true },
   });
   assert.deepEqual(handleLive(live, "/presence", { discordId: "1", on: false }), {
     status: 200,
     json: { on: false, linked: true },
+  });
+  assert.deepEqual(handleLive(live, "/presence", { discordId: "1", on: true }), {
+    status: 200,
+    json: { on: true, linked: true },
   });
 });
 
@@ -181,15 +182,16 @@ function storeRules(name: string, make: () => LinkStore & PresenceStore) {
     store.put(row("a", "1"));
     store.put(row("b", "1"));
     store.put(row("c", "2"));
-    store.setPresence("1", true);
-    store.setPresence("2", true);
+    store.setPresence("1", false);
+    store.setPresence("2", false);
     assert.equal(store.delete("a"), true);
-    assert.equal(store.presence("1"), true);
-    assert.equal(store.delete("b"), true);
     assert.equal(store.presence("1"), false);
+    assert.equal(store.delete("b"), true);
+    // Back to the default, for a link made later.
+    assert.equal(store.presence("1"), true);
     // A hunter that isn't there forgets nothing.
     assert.equal(store.delete("zz"), false);
-    assert.equal(store.presence("2"), true);
+    assert.equal(store.presence("2"), false);
   });
 
   test(`${name}: accounts lists each account once with its earliest link`, () => {
@@ -236,10 +238,11 @@ test("SqliteStore: opens a links file made before live roles, beside another bra
     old.close();
     const store = new SqliteStore(path);
     assert.deepEqual(store.accounts(), [{ discordId: "1", since: 5 }]);
-    store.setPresence("1", true);
+    assert.equal(store.presence("1"), true);
+    store.setPresence("1", false);
     store.close();
     const again = new SqliteStore(path);
-    assert.equal(again.presence("1"), true);
+    assert.equal(again.presence("1"), false);
     again.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
