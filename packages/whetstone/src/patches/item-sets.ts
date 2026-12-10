@@ -88,8 +88,9 @@ const NAMES_MESSAGES = 0x24090001; // li $t1, 1, in box()'s delay slot
 /** The template's top, rows and row IDs. */
 const TEMPLATE = { y: 0x2, rows: 0xa, names: 0xc } as const;
 /**
- * The list's top, and where the seventh row's 16 px move it to so that its
- * bottom stays above the house's control help (`item-sets.c`'s LIST_Y).
+ * The list's top, and where each new row's 16 px move it to so that its
+ * bottom stays above the house's control help (the blob's windows read it
+ * from the template).
  */
 const LIST_TOP = 0x18;
 const LIST_MOVED_TOP = [0x08, 0x00] as const;
@@ -138,11 +139,13 @@ export interface ItemSets {
   /** Hook 8's calls: the list's label lookup, Sell's run and Sell's draw, in that order. */
   calls: LoaderCall[];
   /**
-   * The lobby_task changes, once the loader is in, for `rows` new rows past
-   * Sell Item (Item Sets' and the Wardrobe's, `wardrobe.ts`, which write the
-   * same changes whichever goes first).
+   * The lobby_task changes, once the loader is in, for one more row past
+   * Sell Item than `lobbyTask` has: Item Sets' (row 6), then the Wardrobe's
+   * (`wardrobe.ts`), each from its own patch, so the rows are the features
+   * that went in. Item Sets' goes first (`MENU_FEATURES`' order). The blob
+   * reads the rows and the list's top from the template (`rf_box_template`).
    */
-  patch: (lobbyTask: Buffer, rows?: number) => void;
+  patch: (lobbyTask: Buffer) => void;
 }
 
 /** The game's keyboard (`blob/keyboard.h`'s externs), as a town name's edit uses it, or why not. */
@@ -448,6 +451,7 @@ export function prepareItemSets(
       rf_can_store_object: boxCalls.rf_can_store_object!,
       rf_item_sets_names: names,
       rf_item_sets_farm_names: farmNames,
+      rf_box_template: template,
       rf_box_confirm: confirm,
       rf_box_back: back,
       rf_box_exit: exit,
@@ -479,7 +483,8 @@ export function prepareItemSets(
         site: "rf_item_sets_draw_site",
       },
     ],
-    patch(file, rows = 1) {
+    patch(file) {
+      const rows = file.readUInt16LE(template + TEMPLATE.rows - base) - ROWS + 1;
       if (rows < 1 || rows > LIST_MOVED_TOP.length) throw new Error(`no room for ${rows} rows`);
       const write16 = (vaddr: number, v: number) => file.writeUInt16LE(v, vaddr - base);
       const write32 = (vaddr: number, v: number) => file.writeUInt32LE(v >>> 0, vaddr - base);
@@ -499,14 +504,13 @@ export const itemSetsObjects = () => decodeObjects(ITEM_SETS_OBJECTS);
 export const itemSets: LoaderFeature = {
   title: "Item sets",
   on: (settings) => settings["pouch.itemSets"],
-  prepare: ({ game, box, settings }) => {
+  prepare: ({ game, box }) => {
     const found = prepareItemSets(game.eboot!, game.lobbyTask, box);
     if (typeof found === "string") return found;
     return {
       ...found,
       objects: itemSetsObjects(),
-      patch: (edits) =>
-        found.patch(edits.overlay(game.lobbyTask), settings["box.wardrobe"] ? 2 : 1),
+      patch: (edits) => found.patch(edits.overlay(game.lobbyTask)),
       report: {
         title: "Item sets",
         notes: [

@@ -44,8 +44,6 @@ import {
 
 const ADDIU_SP = 0x27bd0000;
 const JR_RA = 0x03e00008;
-/** Sell Item's row; the new rows come after it, Item Sets' first. */
-const SELL_ROW = 5;
 /** The text getter's armour-name stubs, from its group 0's: `move $a2, $a1; j text; li $a1, group`. */
 const NAME_STUBS = {
   head: [7, 0x7c],
@@ -56,6 +54,23 @@ const NAME_STUBS = {
 } as const;
 /** model()'s table addresses, `lui; addiu` at these offsets into it. */
 const MODEL_TABLES = { legs: 0x54, head: 0xac, chest: 0x108, arms: 0x158, waist: 0x1a8 } as const;
+/**
+ * The tables' rows (`part_ids` in `blob/wardrobe.c`, which keeps a look's IDs
+ * under them): back to back in this order, each from the one before, and
+ * the legs' last (their count is the game data's, 0 to 419).
+ */
+const TABLE_ROWS = [
+  ["head", 436],
+  ["chest", 420],
+  ["arms", 411],
+  ["waist", 409],
+  ["legs", 420],
+] as const;
+const TABLE_ROW = 40;
+const LUI = 0x0f;
+const ADDIU = 0x09;
+const LW = 0x23;
+const JAL = 3;
 
 type Game = FeatureContext["game"];
 
@@ -73,10 +88,14 @@ export function findWardrobeLook(
   const loader = helmet.calls[0]!.call;
   const savedModel = helmet.calls[helmet.externs.rf_helmet_models!]!.target;
   const hasModel = helmet.calls[helmet.calls.length - 1]!.target;
+  if (op(at(loader + 15 * 4)) !== JAL) return "this EBOOT's armour part loader doesn't match";
   const equippedHas = jumpTarget(at(loader + 15 * 4), loader + 15 * 4);
-  // The function that holds a call: back to its `addiu $sp, $sp, -n`.
+  // The function that holds a call: back to its `addiu $sp, $sp, -n`, or undefined.
   const start = (pc: number) => {
-    while ((at(pc) & 0xffff0000) >>> 0 !== ADDIU_SP || (at(pc) & 0x8000) === 0) pc -= 4;
+    while ((at(pc) & 0xffff0000) >>> 0 !== ADDIU_SP || (at(pc) & 0x8000) === 0) {
+      pc -= 4;
+      if (pc < segment.vaddr) return undefined;
+    }
     return pc;
   };
   const callersOf = (target: number) => {
@@ -87,13 +106,13 @@ export function findWardrobeLook(
   };
   const savedHas = callersOf(hasModel)
     .map(start)
-    .find((f) => f !== equippedHas);
+    .find((f) => f !== undefined && f !== equippedHas);
   if (savedHas === undefined) return "this EBOOT's saved has_model() wasn't found";
   // The row byte getters: the function near each has_model() wrapper that calls it.
   const near = (target: number) =>
     callersOf(target)
       .map(start)
-      .filter((f) => Math.abs(f - target) < 0x400)[0];
+      .filter((f) => f !== undefined && Math.abs(f - target) < 0x400)[0];
   const equippedByte = near(equippedHas);
   const savedByte = near(savedHas);
   if (equippedByte === undefined || savedByte === undefined) {
@@ -130,6 +149,25 @@ export function findWardrobeLook(
     }
     names[`rf_wardrobe_${part}_name`] = stub;
   }
+  const tables: Record<string, number> = {};
+  for (const [part, k] of Object.entries(MODEL_TABLES)) {
+    const [hi, lo] = [at(model + k), at(model + k + 4)];
+    if (op(hi) !== LUI || op(lo) !== ADDIU || ((hi ^ lo) & 0x001f0000) !== 0) {
+      return "this EBOOT's armour model tables don't match";
+    }
+    tables[`rf_wardrobe_${part}`] = ((hi << 16) + ((lo << 16) >> 16)) >>> 0;
+  }
+  for (let k = 1; k < TABLE_ROWS.length; k++) {
+    const [before, rows] = TABLE_ROWS[k - 1]!;
+    if (
+      tables[`rf_wardrobe_${TABLE_ROWS[k]![0]}`] !==
+      tables[`rf_wardrobe_${before}`]! + rows * TABLE_ROW
+    )
+      return "this EBOOT's armour model tables aren't laid out as the blob expects";
+  }
+  const [playersHi, playersLo] = [at(loader - 12), at(loader - 8)];
+  if (op(playersHi) !== LUI || op(playersLo) !== LW)
+    return "this EBOOT's players table doesn't match";
   const net = findNetManager(game);
   if (typeof net === "string") return net;
   return {
@@ -138,16 +176,11 @@ export function findWardrobeLook(
       ...getters.slice(3).map((f) => hook(f, HOOK.wardrobeSave)),
     ],
     externs: {
-      rf_wardrobe_players: luiLwAddress(at(loader - 12), at(loader - 8)),
+      rf_wardrobe_players: luiLwAddress(playersHi, playersLo),
       rf_wardrobe_net: net,
       rf_wardrobe_reload: helmet.externs.rf_helmet_reload!,
       rf_wardrobe_queue: helmet.externs.rf_helmet_queue!,
-      ...Object.fromEntries(
-        Object.entries(MODEL_TABLES).map(([part, k]) => [
-          `rf_wardrobe_${part}`,
-          ((at(model + k) << 16) + ((at(model + k + 4) << 16) >> 16)) >>> 0,
-        ]),
-      ),
+      ...tables,
       ...names,
     },
   };
@@ -163,15 +196,14 @@ export const wardrobe: LoaderFeature = {
     if (typeof look === "string") return look;
     const sets = prepareItemSets(game.eboot!, game.lobbyTask, box);
     if (typeof sets === "string") return sets;
-    const rows = settings["pouch.itemSets"] ? 2 : 1;
+    // For the report: Item Sets goes in with the same finder, so it's in when it's on.
+    const after = settings["pouch.itemSets"] ? "Item Sets" : "Sell Item";
     const [label, run, draw] = sets.calls;
     return {
       objects: wardrobeObjects(),
       externs: {
         ...sets.externs,
         ...look.externs,
-        // Its row, + 1: the last of the new rows.
-        rf_wardrobe_row: SELL_ROW + rows + 1,
         rf_wardrobe_label: label!.target,
         rf_wardrobe_run: run!.target,
         rf_wardrobe_draw: draw!.target,
@@ -179,11 +211,12 @@ export const wardrobe: LoaderFeature = {
       // Item Sets' calls, which the loader hooks once when both rows are in.
       calls: sets.calls.map(({ site: _, ...call }) => call),
       entryHooks: look.hooks,
-      patch: (edits) => sets.patch(edits.overlay(game.lobbyTask), rows),
+      // One more row, after Item Sets' if it went in: the blob's is the last.
+      patch: (edits) => sets.patch(edits.overlay(game.lobbyTask)),
       report: {
         title: "Wardrobe",
         notes: [
-          `The Item Box's menu has a Wardrobe row after ${rows === 2 ? "Item Sets" : "Sell Item"}: 8 looks of layered armour. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one.`,
+          `The Item Box's menu has a Wardrobe row after ${after}: 8 looks of layered armour. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one.`,
         ],
         lines: [],
         summary: "Wardrobe: 8 layered armour looks at the Item Box",

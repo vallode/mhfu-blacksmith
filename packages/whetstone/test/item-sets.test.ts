@@ -10,6 +10,8 @@ const MENU_OBJECT = 0x09b0ac78;
 const PRINTER = 0x08b10000;
 const NAMES = 0x08b20000;
 const LIMITS = 0x0899d19b;
+/** The list's template: its top at +2, rows at +0xA (EU's). */
+const TEMPLATE = 0x09b0afa8;
 /** EU's addresses (src/patches/item-sets.ts on the EU disc). */
 const EXTERNS = {
   rf_item_sets_label_site: FIRST_CALL_SITE,
@@ -17,6 +19,7 @@ const EXTERNS = {
   rf_item_sets_draw_site: FIRST_CALL_SITE + 2,
   rf_item_sets_names: 0x09b05058,
   rf_item_sets_farm_names: 0x09b05068,
+  rf_box_template: TEMPLATE,
   rf_box_confirm: 0x4000,
   rf_box_back: 0x2000,
   rf_box_exit: 0x2000,
@@ -94,6 +97,8 @@ function itemBox(
   cpu.setU32(EXTERNS.rf_town_hud, HUD);
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU32(EXTERNS.rf_item_bar_object, 0x09a50000);
+  cpu.setU16(TEMPLATE + 2, 8); // moved up for the seventh row
+  cpu.setU16(TEMPLATE + 0xa, 7);
   cpu.setU8(SAVE + 0x28, 1);
   for (const [item, limit] of Object.entries(LIMIT)) cpu.setU8(LIMITS + Number(item) * 24, limit);
   let at = NAMES;
