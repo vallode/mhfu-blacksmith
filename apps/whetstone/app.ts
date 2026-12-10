@@ -8,6 +8,7 @@
  * image is never copied into memory.
  */
 import { formatOption, type OptionDef } from "whetstone/src/options.js";
+import { RELEASES } from "whetstone/src/releases.js";
 import {
   WHETSTONE_OPTIONS,
   SettingsError,
@@ -23,6 +24,7 @@ import {
 } from "whetstone/src/settings.js";
 import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
+import { checkedMessage, discName, discUsable } from "./update.js";
 import {
   EVERYTHING_ON,
   OPTION_STEPS,
@@ -71,17 +73,6 @@ let checking = false;
 let checkError: string | null = null;
 
 const urls: string[] = [];
-
-const discOk = () => disc?.supported === true && !disc.patched;
-
-const PATCHED_DISC =
-  "That disc is already patched. Choose your original, unpatched disc image instead.";
-
-/** The checked disc as players know it: "FUComplete (ULJM05500)", "ULES01213 (EU)". */
-function discName(d: Extract<Response, { type: "checked" }>): string {
-  if (d.fuc) return `FUComplete (${d.discId})`;
-  return `${d.discId ?? "This disc"}${d.region ? ` (${d.region.toUpperCase()})` : ""}`;
-}
 
 // ---------------------------------------------------------------- the worker
 
@@ -556,8 +547,9 @@ function blocker(step: string): string | null {
     if (!iso) return "Choose your disc image first.";
     if (checking) return "Still checking your disc…";
     if (checkError) return checkError;
-    if (disc?.patched) return PATCHED_DISC;
-    if (!discOk()) return "That disc isn't supported: use the EU, US, JP or FUC disc.";
+    if (disc && !discUsable(disc)) {
+      return checkedMessage(disc, WHETSTONE_VERSION, RELEASES).text;
+    }
   }
   return null;
 }
@@ -677,9 +669,8 @@ async function checkFiles(): Promise<void> {
   }
   if (r.type !== "checked") return;
   disc = r;
-  if (r.patched) checked(PATCHED_DISC, "err");
-  else if (r.supported) checked(`${discName(r)} is supported. Ready when you are!`, "ok");
-  else checked(`${discName(r)} isn't supported (the EU, US, JP and FUC discs are).`, "err");
+  const { text, tone } = checkedMessage(r, WHETSTONE_VERSION, RELEASES);
+  checked(text, tone);
   render();
 }
 
