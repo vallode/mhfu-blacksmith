@@ -2,9 +2,10 @@
  * Elite monsters (elites.enabled): now and then a large monster in a quest
  * is an elite, a stronger version of itself, in the spirit of World's
  * Tempered and Sunbreak's Afflicted monsters. Each large monster rolls once
- * when it shows up; an elite has more health, hits harder, moves faster,
- * pauses less between moves, recovers and turns faster, enrages sooner and
- * for longer, and is bigger, and its hide has a faint crimson pulse. The
+ * when it shows up (rarely in Low Rank, never in the Village's 1★); an elite
+ * has more health, hits harder, moves faster, pauses less between moves,
+ * recovers and turns faster, enrages sooner and for longer, and is bigger,
+ * and its hide has a faint crimson pulse. The
  * quest it's in pays out more.
  *
  * Health, attack, the pauses and the recoveries go through the shared
@@ -64,7 +65,21 @@ static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 /* The quest file's header. */
 #define FILE_POINTS 0x3c
 #define FILE_ZENNY 0x54
+#define FILE_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
 #define FILE_QUEST_ID 0x64
+#define FILE_STARS 0x66
+#define RANK_HIGH 2
+#define RANK_G 5
+/* Village quests' IDs (Low and High Rank alike): 10000 up to 11999. */
+#define VILLAGE_FIRST 10000
+#define VILLAGE_END 12000
+/*
+ * Low Rank's chance, in tenths of a percent, never above elites.chance: from
+ * the Village's 2★ and the Gathering Hall's 1★ (and every other Low Rank
+ * quest); the Village's 1★ has none.
+ */
+#define LOW_RANK_PERMILLE 10
+#define VILLAGE_LEAST_STARS 2
 /* A reward table: u16 kind, u8, u8 draws, u32 items (from the file's start). */
 #define TABLE_BYTES 8
 #define TABLE_MAIN 0x8000
@@ -160,6 +175,18 @@ static u32 random(u8 *m) {
   }
   if (!seed) seed = 1;
   return seed;
+}
+
+/* This quest's chance of an elite, in tenths of a percent: Low Rank's is far lower. */
+static u32 chance_permille(void) {
+  const u32 full = (u32)rf_elite_chance * 10;
+  u8 *file = quest.file;
+  if (!file) return full;
+  const u32 rank = file[FILE_RANK];
+  if (rank == RANK_HIGH || rank == RANK_G) return full;
+  const u32 id = *(u16 *)(file + FILE_QUEST_ID);
+  if (id >= VILLAGE_FIRST && id < VILLAGE_END && file[FILE_STARS] < VILLAGE_LEAST_STARS) return 0;
+  return full < LOW_RANK_PERMILLE ? full : LOW_RANK_PERMILLE;
 }
 
 static u16 *item_chance(u32 k) {
@@ -426,7 +453,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s16 max_hp = *(s16 *)(m + UNIT_HP_MAX);
     s16 cur_hp = *(s16 *)(m + UNIT_HP);
     if (max_hp > 0 && cur_hp > 0 && cur_hp >= max_hp && !rf_monster_is_siege(m)) {
-      s->elite = random(m) % 100 < (u32)rf_elite_chance;
+      s->elite = random(m) % 1000 < chance_permille();
       if (s->elite) {
         quest.elites++;
         reward();
