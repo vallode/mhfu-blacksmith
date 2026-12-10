@@ -49,6 +49,7 @@ import { hudSizeReport, hudSizesSet, prepareScreenRatio } from "./patches/ratio.
 import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
+import { supplyMark } from "./patches/supply-mark.js";
 import { felyneRename } from "./patches/felyne-rename.js";
 import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
@@ -306,6 +307,7 @@ export const MENU_FEATURES = {
     weaponHistory,
     harvestAll,
     bulkCombine,
+    supplyMark,
     itemSets,
     wardrobe,
     felyneRename,
@@ -375,6 +377,7 @@ export const CALL_ORDER = [
   peddlerPack,
   harvestAll,
   bulkCombine,
+  supplyMark,
   // weapon-tree.c knows its calls by their target.
   weaponTree,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
