@@ -303,3 +303,18 @@ test("a Whetstone player joining the village group is told of the beacon, for it
   assert.equal(announced({ linker }, "POKKE", "ULES01213"), false);
   assert.equal(announced({}, "POKKE", "WHST00001"), false);
 });
+
+test("linkedOnline: proven hunters and the group each is in, no one else", () => {
+  const { store, linker } = makeLinker();
+  const id = "c3".repeat(ID_LEN);
+  const key = Uint8Array.from({ length: 16 }, (_, k) => k + 7);
+  store.put(row(id, key, "Alice"));
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1, "MHP2Q003");
+  player(hub, 2);
+  assert.deepEqual(hub.linkedOnline(), []);
+  prove(hub, a.po, mac(1), id, key);
+  assert.deepEqual(hub.linkedOnline(), [{ hunter: id, group: "MHP2Q003" }]);
+  hub.closed(a.ctl);
+  assert.deepEqual(hub.linkedOnline(), []);
+});

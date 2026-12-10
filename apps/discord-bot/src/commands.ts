@@ -7,6 +7,7 @@ import { ONLINE_COMMAND } from "./adhoc-status.js";
 import { BUG_COMMAND } from "./bug-report.js";
 import { CommandType, OptionType } from "./discord.js";
 import { LINK_COMMAND, UNLINK_COMMAND } from "./link.js";
+import { LIVE_ROLES_COMMAND } from "./live-roles.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
 import { COLOR_COMMAND, COLOR_ROLES, PLAYTEST_COMMAND } from "./roles.js";
 
@@ -99,6 +100,21 @@ export const COMMANDS = [
   {
     name: UNLINK_COMMAND,
     description: "Unlink one of your Whetstone hunters from your Discord account",
+  },
+  {
+    name: LIVE_ROLES_COMMAND,
+    description: "Turn off (or back on) the Online: In-game role shown while you play",
+    options: [
+      {
+        type: OptionType.String,
+        name: "show",
+        description: "Turn it on or off; leave out to see whether it is on",
+        choices: [
+          { name: "on", value: "on" },
+          { name: "off", value: "off" },
+        ],
+      },
+    ],
   },
   {
     name: BUG_COMMAND,

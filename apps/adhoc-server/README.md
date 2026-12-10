@@ -78,6 +78,13 @@ can stand in for them. On top:
   (`X-Link-Signature: t=<seconds>,v1=<HMAC-SHA256 of "t\nMETHOD\npath\nbody">`,
   60 s of skew; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
   the bot's reply in Discord through the interaction's token.
+- **Live roles API** (`src/live.ts`), signed the same way, for the bot's
+  roles: `POST /linked` (every account with a linked hunter and when it
+  first linked), `POST /online` (linked accounts online now and where: Pokke
+  Village, hall numbers), and `POST /presence` (`{discordId, on?}`, an
+  account turning its live roles on or off). `/online` lists only accounts
+  that turned them on, a choice kept in the links file's `presence` table and
+  dropped with the account's last hunter.
 - **Welcome.** A Whetstone disc that logs in hears one chat line from Server,
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
