@@ -50,7 +50,13 @@
  *    flat pools of firelight on the ground at the campfire and outside each
  *    lit doorway at the same levels. Last, two sheets of pale ground mist over
  *    the square (`emit_mist`).
- * 3. Real 3D twinkling starfield + glowing silver moon drawn via PSP GE in
+ * 3. No music in Pokke Village at night: the stage's track starts on music
+ *    channel 0 at volume 0 (hook 8 on `lobby_task`'s `play(music, 0, track,
+ *    volume)` calls), and each frame there it is held at 0, so the game's own
+ *    fade back up to the stage's volume never sounds. The fire, wind and
+ *    villagers stay. Leaving for the House, the Farm or anywhere else, the
+ *    game brings the music back as it does by day.
+ * 4. Real 3D twinkling starfield + glowing silver moon drawn via PSP GE in
  *    Layer 5 at far sky distance (`62000`) with depth test ON and depth write
  *    OFF, so mountains, pine trees, roofs, and the Hunter's House window frame
  *    naturally occlude the stars and moon.
@@ -72,6 +78,10 @@ extern const u8 rf_night_school_ready[]; /* the first call once they are loaded 
 /* The game's two writers of lights 0-2 before a character's draw (EU 0x08860EC0, 0x08861184). */
 extern const u8 rf_night_lights_a[];
 extern const u8 rf_night_lights_b[];
+/* The town's music (lobby_task's stage tracks; 5 and 6 if not found). */
+extern u8 *const rf_night_music[];   /* global holding the music object */
+extern const u8 rf_night_play[];     /* play(music, channel, track, volume) */
+extern const u8 rf_night_volume[];   /* volume(music, channel, frames, volume) */
 
 #define SKY_LAYER 2
 #define SOLID 5
@@ -1610,8 +1620,20 @@ static void roll_after_quest(void) {
   rf_village_night_roll();
 }
 
+/* Whether Pokke Village (the stage being entered, as the save names it) is at night. */
+static u32 village_at_night(void) {
+  return game_save && get_u16(game_save + SAVE_STAGE) == POKKE_STAGE && is_night();
+}
+
 static void on_menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->game == rf_night_play) {
+    /* The village's track starts silent at night: playing, so the game doesn't start it again. */
+    if (m->handled || !village_at_night()) return;
+    m->handled = 1;
+    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], 0u);
+    return;
+  }
   if (m->game == rf_night_school_alloc) {
     u32 buf = rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
     school_pictures = (u8 *)buf;
@@ -1677,6 +1699,10 @@ static void on_menu(u8 *arg) {
   if (!is_night()) return;
   /* Not the Farm: nothing of these shows through its overcast sky, and it has no fire. */
   if (stage != POKKE_STAGE && stage != HOUSE_STAGE) return;
+  /* Held silent, over whatever brings the village's track back up. */
+  if (stage == POKKE_STAGE && rf_night_play != (const u8 *)5 && *rf_night_music) {
+    rf_call8(rf_night_volume, (u32)*rf_night_music, 0, 1, 0, 0, 0, 0, 0);
+  }
   lit_stage = stage;
   update_light_levels(stage);
 

@@ -472,6 +472,19 @@ after saving in bed or finishing a quest and returning to town, with zero
   two views outdoors (1.25). Both calls are found by the block between
   them (`findSchoolPictures`); a disc whose `arcade_task` doesn't match
   keeps the pictures as by day.
+- No music in Pokke Village at night; the fire, wind and villagers stay.
+  The town's music is an object (EU `*0x08A62D8C`) with two channels, 0 the
+  stage's own track. When channel 0 isn't playing the stage's track, a stage
+  starts it with `play(music, 0, track, volume)` (EU `0x08882E24`, five calls
+  in `lobby_task`), and when it already is, brings it back to the stage's
+  volume with `volume(music, 0, 16, volume)` (EU `0x08882C24`). Hook 8 takes
+  the five calls: while the save's stage (`+0x6AF0E`) is the village
+  (`0x8b`) at night, the track starts at volume 0, so it counts as playing
+  and the game doesn't start it again. Each frame in the village at night
+  the blob calls `volume(music, 0, 1, 0)`, over any fade back up. The House,
+  the Farm and the rest set their own volume as they load, as by day. Both
+  are found by their calls (`findStageMusic`); without them the night keeps
+  its music.
 - Rolling night/day: `rf_village_night_roll()` runs on any quest return
   (completed, failed, or abandoned via `RF_HOOK_QUEST_FRAME`) and when
   saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when

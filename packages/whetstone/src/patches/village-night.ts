@@ -49,7 +49,17 @@ import type { GameData, LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { prepareIntro } from "./intro.js";
-import { codeSegment, findUnique, jalsTo, jumpTarget, maskImmediates, masked, op } from "./mips.js";
+import {
+  codeSegment,
+  findAll,
+  findUnique,
+  jalsTo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  masked,
+  op,
+} from "./mips.js";
 import { prepareSilhouette } from "./silhouette.js";
 import { prepareStayInBed } from "./stay-in-bed.js";
 import {
@@ -247,6 +257,83 @@ export function findLightWriters(eboot: Buffer, lobbyTask: LoadedOverlay): Light
   return { a, b, calls };
 }
 
+/**
+ * The town's music (`lobby_task`, EU addresses): an object (`*0x08A62D8C`)
+ * with two channels, 0 the stage's own track. A stage starts its track on
+ * channel 0 when it isn't already playing, at the stage's volume:
+ *   move  a3, v0                     ; the stage's volume
+ *   lui   v0, hi(music)
+ *   lw    a0, lo(music)(v0)
+ *   move  a2, s1                     ; the stage's track
+ *   jal   play                       ; play(music, 0, track, volume), EU 0x08882E24
+ *   move  a1, zero
+ * and brings channel 0 back to that volume over 16 frames when it already is:
+ *   lui   v1, hi(music)
+ *   lw    a0, lo(music)(v1)
+ *   move  a1, zero
+ *   addiu a2, zero, 0x10
+ *   jal   volume                     ; volume(music, channel, frames, volume), EU 0x08882C24
+ *   move  a3, v0
+ */
+const STAGE_MUSIC_PLAY: readonly (number | null)[] = [
+  0x00403821,
+  0x3c020000,
+  0x8c440000,
+  0x02203021,
+  null,
+  0x00002821,
+];
+const STAGE_MUSIC_VOLUME: readonly (number | null)[] = [
+  0x3c030000,
+  0x8c640000,
+  0x00002821,
+  0x24060010,
+  null,
+  0x00403821,
+];
+const LUI_LW_MASK = (w: number, k: number) => (k === 1 || k === 2 ? (w & 0xffff0000) >>> 0 : w);
+
+export interface StageMusic {
+  /** The global holding the music object. */
+  music: number;
+  /** `volume(music, channel, frames, volume)`. */
+  volume: number;
+  /** Every stage's start of its own track on channel 0. */
+  calls: LoaderCall[];
+}
+
+/** Finds where the town starts each stage's music, and the music's volume, or why they don't match. */
+export function findStageMusic(lobbyTask: LoadedOverlay): StageMusic | string {
+  const why = "lobby_task's stage music doesn't match";
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  const at = (off: number) => code.readUInt32LE(off);
+  const plays = findAll(code, STAGE_MUSIC_PLAY, 0, code.length, LUI_LW_MASK);
+  const volumeMask = (w: number, k: number) => (k === 0 || k === 1 ? (w & 0xffff0000) >>> 0 : w);
+  const volumes = findAll(code, STAGE_MUSIC_VOLUME, 0, code.length, volumeMask);
+  if (plays.length === 0 || volumes.length === 0) return why;
+  const music = luiLwAddress(at(plays[0]! + 4), at(plays[0]! + 8));
+  const jal = (off: number) => {
+    const w = at(off);
+    return op(w) === 3 ? jumpTarget(w, (base + off) >>> 0) : null;
+  };
+  const play = jal(plays[0]! + 16);
+  const volume = jal(volumes[0]! + 16);
+  if (play === null || volume === null) return why;
+  for (const off of plays) {
+    if (luiLwAddress(at(off + 4), at(off + 8)) !== music || jal(off + 16) !== play) return why;
+  }
+  for (const off of volumes) {
+    if (luiLwAddress(at(off), at(off + 4)) !== music || jal(off + 16) !== volume) return why;
+  }
+  const calls = plays.map((off) => ({
+    call: (base + off + 16) >>> 0,
+    target: play,
+    overlay: lobbyTask,
+  }));
+  return { music, volume, calls };
+}
+
 /** Finds the Village ↔ House doors in `lobby_task` so walking out of the House reloads `st139.pac`. */
 export function findVillageNightDoors(game: GameData): HouseDoors | string {
   let ovlIndex = -1;
@@ -279,13 +366,19 @@ export function patchVillageNightDoors(
 
 export const villageNightObjects = () => decodeObjects(VILLAGE_NIGHT_OBJECTS);
 
-/** `school`: whether arcade_task's picture load was found and hooked. */
-export function villageNightReport(school: boolean): Report {
+/**
+ * `school`: whether arcade_task's picture load was found and hooked; `music`:
+ * whether the stage music's calls were.
+ */
+export function villageNightReport(school: boolean, music: boolean): Report {
   return {
     title: "Pokke Village at night",
     summary: "Pokke Village at night: random chance after resting in bed or finishing a quest",
     notes: [
       "After saving in bed or returning from a quest, Pokke Village has a 1-in-3 chance to appear at night under a midnight sky with dark fog, cool moonlight and warm pools of firelight on the snow; hunters and villagers are lit by the three nearest fires and lanterns, each flickering on its own.",
+      ...(music
+        ? ["No music plays in Pokke Village at night, only the fires, the wind and the villagers."]
+        : []),
       "The Village and House doors load each stage's own map pack so sleeping in bed can shift Pokke Village between day and night when you step outside, while the Hunter's House stays warm indoors.",
     ],
     lines: [
@@ -297,6 +390,14 @@ export function villageNightReport(school: boolean): Report {
         where: "EBOOT.BIN and overlay/lobby_task.ovl",
         text: "hooked the character light writers: each character's three nearest fires on GE lights 0, 1 and 3 at night",
       },
+      ...(music
+        ? [
+            {
+              where: "overlay/lobby_task.ovl",
+              text: "hooked the stage music's start: Pokke Village's track is silent at night",
+            },
+          ]
+        : []),
       ...(school
         ? [
             {
@@ -326,12 +427,15 @@ export const villageNight: LoaderFeature = {
     if (!townCall) return "this EBOOT's town HUD draw doesn't match";
     // Without the light writers, the night still comes; only the characters keep the moon's light.
     const lights = findLightWriters(game.eboot, game.lobbyTask);
+    // Without the stage music's calls, the night keeps the village's music.
+    const music = findStageMusic(game.lobbyTask);
 
     const calls: LoaderCall[] = [
       ...found.calls,
       townCall,
       { call: initPac.call, target: initPac.target, overlay: game.lobbyTask },
       ...(typeof lights === "string" ? [] : lights.calls),
+      ...(typeof music === "string" ? [] : music.calls),
     ];
     let bedPollTarget = 1;
     // If stay-in-bed is off, hook the bed poll directly so saving in bed still rolls night/day.
@@ -364,10 +468,13 @@ export const villageNight: LoaderFeature = {
         rf_night_school_ready: typeof school === "string" ? 2 : school.ready.target,
         rf_night_lights_a: typeof lights === "string" ? 3 : lights.a,
         rf_night_lights_b: typeof lights === "string" ? 4 : lights.b,
+        rf_night_music: typeof music === "string" ? 0 : music.music,
+        rf_night_play: typeof music === "string" ? 5 : music.calls[0]!.target,
+        rf_night_volume: typeof music === "string" ? 6 : music.volume,
       },
       calls,
       objects: villageNightObjects(),
-      report: villageNightReport(typeof school !== "string"),
+      report: villageNightReport(typeof school !== "string", typeof music !== "string"),
     };
   },
 };
