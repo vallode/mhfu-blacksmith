@@ -258,6 +258,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
+- [The monster pacts](docs/pact-monsters.md): Hunted; Frenzied; Unseen; Cloaked
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)

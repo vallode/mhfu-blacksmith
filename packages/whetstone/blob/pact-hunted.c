@@ -207,6 +207,7 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
+  cloak(m, slot);
   /*
    * Capture or nothing: a large monster that was alive and is dead (a
    * captured one keeps its health) loses the jackpot, while the quest is

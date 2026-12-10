@@ -228,6 +228,7 @@ static void forget(void) {
   atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
+  cloak_forget();
   frenzy_needs = 0;
   frenzy_longer = 0;
   frenzied = frenzy_seen = 0;

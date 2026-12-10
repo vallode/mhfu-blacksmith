@@ -23,7 +23,8 @@
  * includes, in order: pact-quest.c (reading the quest), pact-offers.c (the
  * cards' draw), pact-goals.c (Deliver more), pact-text.c (the cards' and the
  * details' text), pact-keep.c (sealing, the penalties, the rewards),
- * pact-hunted.c (the monster pacts) and pact-window.c (drawing the window).
+ * pact-hunted.c (the monster pacts), pact-cloak.c (Cloaked) and pact-window.c
+ * (drawing the window).
  */
 #include "monsters.h"
 #include "rf-util.h"
@@ -140,6 +141,11 @@ extern const u8 rf_pact_test[];
  * is 2 where they were found, else 1 and Hunted isn't offered.
  */
 extern const u8 rf_pact_hunt[];
+/* Cloaked's, found per disc (src/patches/pact.ts, findCloakExterns): 2 where all were found, else 1 and Cloaked isn't offered. */
+extern const u8 rf_pact_cloak[];
+extern u32 *rf_pact_ge_list[];        /* the global holding where the next GE command goes */
+extern const u8 rf_pact_scene_draw[]; /* the scene's draw, draw(scene): hook 8's `game` */
+extern const u8 rf_pact_map_test[];   /* the map's per-monster test, test(hud, monster): hook 8's `game` */
 extern u8 *const rf_pact_stage_manager[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOptionalFn): the address of the
@@ -328,6 +334,9 @@ enum {
   SOLO,
   CURSE,
   CURSE2,
+  CLOAKED,
+  CLOAKED2,
+  CLOAKED3,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -369,6 +378,14 @@ enum {
 /* A curse of weight 1 or 2 fits the hunter (curse_kinds). */
 #define NEEDS_CURSE1 0x800000
 #define NEEDS_CURSE2 0x1000000
+/*
+ * A large monster, and the scene's draw and the map's test found
+ * (pact-cloak.c): Cloaked, of the weight of the quest's hardest large
+ * monster (cloak_weight). Each is one more bit up.
+ */
+#define NEEDS_CLOAK1 0x2000000
+#define NEEDS_CLOAK2 0x4000000
+#define NEEDS_CLOAK3 0x8000000
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -417,6 +434,9 @@ static const struct {
     {"Solo: your Comrade stays home", 1, 19, NEEDS_COMRADE},
     {"Cursed", 1, 20, NEEDS_CURSE1}, /* put_penalty() names its skill */
     {"Cursed", 2, 20, NEEDS_CURSE2},
+    {"Cloaked: monsters turn invisible", 1, 21, NEEDS_CLOAK1},
+    {"Cloaked: monsters turn invisible", 2, 21, NEEDS_CLOAK2},
+    {"Cloaked: monsters turn invisible", 3, 21, NEEDS_CLOAK3},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -561,6 +581,10 @@ static u8 *save;
 static u8 atk_up, frail;
 static u8 hunted;
 static u8 unseen;
+/* Cloaked (pact-cloak.c, after the monster pacts it uses). */
+static void cloak(u8 *m, u32 slot);
+static void cloak_forget(void);
+static u8 cloaking;
 /* Frenzied: the percent of its rage meter's threshold a monster needs, and of its rage's length it keeps (0: off). */
 static u8 frenzy_needs;
 static u16 frenzy_longer;
@@ -790,6 +814,8 @@ static const struct {
 
 #include "pact-hunted.c"
 
+#include "pact-cloak.c"
+
 /*
  * The game stopped while the window is open, by its own pause (photo.c), and
  * the sound with it. The menus' sounds still play, as in the game's pauses.
@@ -983,5 +1009,6 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_REWARDS, rewards);
   rf_on(RF_HOOK_MENU, menu_hook);
   rf_on(RF_HOOK_MENU, dry_call);
+  rf_on(RF_HOOK_MENU, cloak_call);
   rf_add_booster(boost);
 }

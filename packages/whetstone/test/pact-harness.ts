@@ -74,6 +74,11 @@ export const EXTERNS = {
   rf_pact_stage_manager: 0x08a4f060,
   rf_pact_stage_lists: 0x09ce470c,
   rf_pact_combine_id: 111,
+  // Cloaked's: the scene's draw and the map's test (EU), and a stand-in for the GE list's global.
+  rf_pact_cloak: 1, // 2 offers Cloaked: its own tests do (pact-cloak.test.ts)
+  rf_pact_ge_list: 0x08a70200,
+  rf_pact_scene_draw: 0x0884bb58,
+  rf_pact_map_test: 0x08844578,
   // menu.c's, never called: there when the START menu's calls are.
   rf_menu_settings: 0x08a70100,
 };
@@ -515,9 +520,10 @@ export function quest(
    * makes it for a call that isn't a START menu's (its site from
    * FIRST_CALL_SITE on); whether it was handled.
    */
-  const call = (game: number, a0 = 0) => {
+  const call = (game: number, a0 = 0, a1 = 0) => {
     for (let k = 0; k < MENU_CALL_BYTES; k += 4) cpu.setU32(MENU_CALL + k, 0);
     cpu.setU32(MENU_CALL, a0);
+    cpu.setU32(MENU_CALL + 4, a1);
     cpu.setU32(MENU_CALL + 24, FIRST_CALL_SITE);
     cpu.setU32(MENU_CALL + 28, game);
     cpu.call(blob.symbols.get("rf_hook8")!, [MENU_CALL]);
@@ -527,6 +533,10 @@ export function quest(
     settle,
     cpu,
     call,
+    /** What the last `call` handled gave back. */
+    called: () => cpu.u32(MENU_CALL + 36) | 0,
+    /** A blob symbol's address. */
+    symbol: (name: string) => blob.symbols.get(name)!,
     frame,
     press,
     monster,

@@ -162,7 +162,8 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
 hunter, as the newer games' target camera does. In MH4U and Generations
 Ultimate, with Target Cam on, L turns to the monster and L twice resets
 the camera behind you; Rise locks on with a press of R3 and cycles with the
-next. Whetstone keeps the game's own buttons:
+next. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides can't be
+targeted while it's cloaked. Whetstone keeps the game's own buttons:
 
 - **L** faces the target: the large monster in the hunter's area nearest
   the middle of the screen (or the one already targeted). With no large

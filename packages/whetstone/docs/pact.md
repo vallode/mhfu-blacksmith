@@ -53,6 +53,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Deliver 50% more / twice as many      | 2/3    |
 | Hunted: monsters follow you           | 2      |
 | Unseen: being noticed fails           | 2      |
+| Cloaked: monsters turn invisible      | 1/2/3  |
 | Frenzied: rage comes sooner / at once | 2/3    |
 | Break a part, or fail                 | 2      |
 | Quota: N gathers, or no pay           | 2      |
@@ -183,41 +184,8 @@ in its slot first, still far off, so the game takes it out as without Solo.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
-Hunted keeps every large monster in the quest after the hunter: it knows of
-them without seeing them, comes to their area, quicker on the way, and stays
-while they're there. Base Camp is safe, from elites that follow too. A
-monster that hasn't reached them in a minute and a half (an area it can't get
-into) leaves off until they change area. It isn't offered on a map that's only
-a camp and one area, nor against the fortress siege monsters.
-
-While it's after the hunter, the game's calls for a monster to move on to
-another area are held off: its call priority (`+0x53D`) is kept at 0xFF,
-above the game's highest (0x90), so the check before its AI (EU 0x09AD0CF8)
-makes none, and a standing call (`+0x544`, reason `+0x545`) is cleared. The
-species' scripts answer a call by walking off (op `1b 00 01`, then a jump to
-an area). Without this, Bulldrome, which fights only in three areas of its
-own (`emChunk` `+0x1A8`: stages 0x60, 0x74, 0x9F) and is called away from
-any other once it limps, or any monster another calls away, walked off as
-soon as it reached the hunter, was sent back, and walked off again. So a
-Hunted monster doesn't limp off to rest while the hunter is about. The
-priority is given back once Hunted leaves the monster be (the hunter in Base
-Camp, after it gave up, the monster down, or the quest over), and kept while
-the hunter is between areas.
-
-Frenzied makes every large monster that enrages do so sooner and stay enraged
-longer, as an elite's rage does (`monsters.md`, "Elite monsters"): its rage
-meter needs half (2) or a quarter (3) of its usual threshold, and the rage
-lasts half again (2) or twice (3) as long. Monsters that don't enrage are
-unchanged, and it's only offered where one is in the quest. With an elite, the
-lower threshold stands and the rage lengths multiply. No window holds two
-Frenzied.
-
-Unseen fails the quest, as time over does, the moment a large monster knows
-of the hunter, by sight or a hit. It's only offered where the quest is won
-without one: a delivery or a slaying of other
-monsters, with a large monster about, starting in Base Camp, on a map of
-more than a camp and one area. No window holds it with Hunted, monsters'
-attack, or Capture or nothing.
+The penalties that change the large monsters (Hunted, Frenzied, Unseen and
+Cloaked) have [a page of their own](pact-monsters.md).
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap

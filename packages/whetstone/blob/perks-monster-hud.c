@@ -74,6 +74,8 @@ static int monster_hud_call(struct rf_menu *m) {
   if (m->site >= site && m->site < site + MAP_CALLS) {
     u8 *hud = (u8 *)m->args[0];
     u8 *monster = (u8 *)m->args[1];
+    /* Answered already: the Hunter's Pact's Cloaked hides it (pact-cloak.c). */
+    if (m->handled) return 1;
     if (hud && monster && monster_hud_on_map(hud, monster) &&
         monster_hud_shown(monster[UNIT_TYPE])) {
       m->result = 1;
