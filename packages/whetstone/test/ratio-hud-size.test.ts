@@ -71,7 +71,7 @@ test("what a HUD call draws at once is squashed towards its edge, and the middle
   const factor = 0.9;
   for (const [k, top] of [
     [0, 18],
-    [3, 45],
+    [3, 45.2],
   ] as const) {
     const g = game();
     g.load();
@@ -80,11 +80,30 @@ test("what a HUD call draws at once is squashed towards its edge, and the middle
     const b = block(g.cpu, SQUARE);
     // The routine itself stands in for a HUD call that draws.
     pinned(g, k, LINK, [LISTS, COMMANDS, b.commands.length, LAYER]);
-    assert.equal(b.read()[0]![1], top, `call ${k}`);
+    // To the fraction of a pixel, so what's filled over a sprite lands on its rows.
+    assert.ok(Math.abs(b.drawn()[0]![1]! - top) < 0.01, `call ${k}`);
     const after = block(g.cpu, SQUARE);
     after.link();
     assert.equal(after.read()[0]![1], 32);
   }
+});
+
+test("on a narrower screen only the HUD's parts take fractions of a pixel, not what's drawn apart", () => {
+  const floats = (k: number, about: boolean) => {
+    const g = game();
+    g.load();
+    g.set(0.9);
+    printer(g.cpu);
+    const b = block(g.cpu, SQUARE);
+    if (about) g.blobCall("rf_ratio_about", [100, 100]);
+    pinned(g, k, LINK, [LISTS, COMMANDS, b.commands.length, LAYER]);
+    if (about) g.blobCall("rf_ratio_done");
+    return (g.cpu.u32(COMMANDS) & 0x180) === 0x180;
+  };
+  assert.equal(floats(0, false), true, "the panel");
+  assert.equal(floats(3, false), true, "the item bar");
+  assert.equal(floats(4, false), false, "the names over the world");
+  assert.equal(floats(0, true), false, "drawn about a point of its own");
 });
 
 /** The first of the minimap's two calls, and its frame as the game draws it. */

@@ -39,10 +39,12 @@
  * panel's routine draws elsewhere keeps its size, and so do our own features'
  * draws over the world or with rf_ratio_middle or rf_ratio_full around them.
  *
- * A shrunk part's vertices become floats, in memory of their own: rounded to
- * whole pixels, a gauge's fill and its frame would each move by up to half of
- * one, which shows on an emulator that renders at several times the PSP's
- * resolution.
+ * A shrunk or squashed part's vertices become floats, in memory of their own:
+ * rounded to whole pixels, a gauge's fill and its frame would each move by up
+ * to half of one, which shows on an emulator that renders at several times the
+ * PSP's resolution. A sprite's own rows stay where the squash puts them, so
+ * what's filled over one (sharpness-edge.c's bar over the blade) would land
+ * between them.
  *
  * Built with the FPU (single precision only), like camera.c.
  */
@@ -113,12 +115,13 @@ static s32 shift;                    /* how far queued text moves to land by an 
 static s32 home_y = MIDDLE_Y;        /* what draws are squashed towards */
 /* How what's drawn now is placed: its edge, its size and the corner it shrinks towards. */
 struct place {
-  s32 edge; /* TOP, BOTTOM, or 0 for the middle */
+  s16 edge; /* TOP, BOTTOM, or 0 for the middle */
+  s16 part; /* one of the HUD's parts: its vertices take floats */
   u32 size;
   s32 x, y;
 };
-static const struct place middle = {MIDDLE, ONE, 0, 0};
-static struct place at = {MIDDLE, ONE, 0, 0};
+static const struct place middle = {MIDDLE, 0, ONE, 0, 0};
+static struct place at = {MIDDLE, 0, ONE, 0, 0};
 static u32 apart; /* rf_ratio_about: drawn at its own size */
 static u8 seen[2][LAYERS];           /* the queues' lengths at the last turn */
 
@@ -413,7 +416,7 @@ void rf_hook9(u32 lists, u32 *commands, u32 words) {
   struct bounds found = {32767, -32768, 32767, -32768};
   if (!walk(lists, commands, words, &found)) return;
   if (found.left <= 0 && found.top <= 0 && found.right >= WIDTH && found.bottom >= HEIGHT) return;
-  if (size() != ONE) {
+  if (size() != ONE || (at.part && !apart)) {
     const u32 bytes = refine(lists, commands, words, 0), to = bytes ? take(bytes) : 0;
     if (to) refine(lists, commands, words, to);
   }
@@ -545,6 +548,7 @@ static void pin(u8 *arg) {
     next.size = sizes[parts[part].size()];
     next.x = parts[part].x;
     next.y = parts[part].y;
+    next.part = 1;
   }
   turn(&next);
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
