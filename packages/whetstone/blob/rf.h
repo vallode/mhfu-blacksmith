@@ -53,6 +53,8 @@ typedef signed char s8;
 #define RF_POUCH_SLOTS 24
 #define RF_FELYNES 13     /* Comrade records */
 #define RF_FELYNE_NAME 20 /* as the game's own copy of a Comrade's name */
+#define RF_WARDROBE_LOOKS 8
+#define RF_WARDROBE_PARTS 5 /* legs, head, chest, arms, waist */
 #define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
 struct rf_save_data {
   u32 empty; /* always 0: an empty Guild Card slot to the game */
@@ -192,6 +194,11 @@ struct rf_save_data {
    * the cursor has found it out at sea, and once it's owned (not in `perks`) */
   u8 uncharted_found;
   u8 uncharted_perks;
+  /* Wardrobe (wardrobe.c): each look's armour IDs (legs, head, chest, arms, waist; 0 the real
+   * piece), its name (as item sets'), and the look worn + 1, 0 for none */
+  u16 wardrobe_looks[RF_WARDROBE_LOOKS][RF_WARDROBE_PARTS];
+  char wardrobe_names[RF_WARDROBE_LOOKS][RF_ITEM_SET_NAME];
+  u8 wardrobe_worn;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -555,7 +562,7 @@ struct rf_load {
 #define RF_HOOK_ICON 12
 /* The game's health change of a hunter (`rf_hook13(u32 r[10])`, as RF_HOOK_ICON's registers: $a0 the hunter, $a1 the change), which it may rewrite. */
 #define RF_HOOK_HEAL 13
-/* Wardrobe spike (wardrobe.c): the armour model getters by player record (`rf_hook14(u32 r[10])`) and by save (`rf_hook15`), whose $a0 it may point at a shadow copy. */
+/* Wardrobe (wardrobe.c): the armour model getters by player record (`rf_hook14(u32 r[10])`) and by save (`rf_hook15`), whose $a0 it may point at a shadow copy. */
 #define RF_HOOK_WARDROBE_PLAYERS 14
 #define RF_HOOK_WARDROBE_SAVE 15
 

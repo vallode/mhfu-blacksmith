@@ -33,6 +33,7 @@ const BLOBS = {
   harvest: [["harvest.c"], "src/blob"],
   perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
+  wardrobe: [["wardrobe.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
   felyneRename: [["felyne-rename.c"], "src/blob"],
   quickEquip: [["quick-equip.c"], "src/blob"],
@@ -85,7 +86,6 @@ const BLOBS = {
   silhouette: [["silhouette.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   villageNight: [["village-night.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   // For testing in game: a fifth hunter on a quest.
-  wardrobe: [["wardrobe.c"], "src/blob"],
   extraHunter: [["extra-hunter.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   villageGhosts: [
     ["village-ghosts.c", "link.c", "ghost-gear.c"],
