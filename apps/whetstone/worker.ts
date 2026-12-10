@@ -85,26 +85,34 @@ async function check(iso: File): Promise<Response> {
     // Not ISO 9660, or no PARAM.SFO: some other kind of file or disc.
     throw new Error(NOT_A_PSP_DISC);
   }
+  // A disc Whetstone made can be made again from its undo record, and is
+  // named by the disc it was made from.
+  let previous: { version: string; settings: string } | null = null;
+  let undoProblem: string | null = null;
+  let original: RandomAccessSource = source;
+  if (disc.patched) {
+    try {
+      const opened = openForPatching(source, reader);
+      previous = opened.previous;
+      original = opened.source;
+    } catch (error) {
+      if (error instanceof UndoError) undoProblem = error.message;
+      else throw error;
+    }
+  }
+  if (previous) {
+    reader = new Iso9660Reader(original);
+    disc = { ...checkDisc(reader), patched: true };
+  }
   // FUComplete is the JP disc with its DATA.BIN stored without the cipher.
   let fuc = false;
   if (disc.region === "jp") {
     try {
       const entry = reader.stat(DATA_BIN_PATH);
       const base = entry.lba * 2048;
-      fuc = !new DataBin((o, n) => source.read(base + o, n), entry.size, "jp").encrypted;
+      fuc = !new DataBin((o, n) => original.read(base + o, n), entry.size, "jp").encrypted;
     } catch {
       // Left for the run to report: the check only names the disc.
-    }
-  }
-  // A disc Whetstone made can be made again from its undo record.
-  let previous: { version: string; settings: string } | null = null;
-  let undoProblem: string | null = null;
-  if (disc.patched) {
-    try {
-      previous = openForPatching(source, reader).previous;
-    } catch (error) {
-      if (error instanceof UndoError) undoProblem = error.message;
-      else throw error;
     }
   }
   return { type: "checked", ...disc, previous, undoProblem, fuc };
