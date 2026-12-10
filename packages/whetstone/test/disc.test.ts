@@ -265,3 +265,51 @@ test("checkDisc spots a disc Whetstone or randomfu already patched", () => {
     assert.equal(patched([sfo("ULES01213"), { path, data: Buffer.alloc(4) }]), true, path);
   }
 });
+
+test("repointEmptyFilesOutside points empty files past the image's end at sector 0, and only those", () => {
+  const iso = buildIso([
+    { path: "D/E/GONE.BIN", data: Buffer.alloc(0) },
+    { path: "D/HERE.BIN", data: Buffer.alloc(0) },
+    { path: "D/LOST.BIN", data: Buffer.alloc(100, 3) },
+    { path: "D/KEEP.BIN", data: Buffer.alloc(100, 4) },
+  ]);
+  const image = patchInMemory(iso);
+  const setLba = (path: string, lba: number) => {
+    const field = Buffer.alloc(8);
+    field.writeUInt32LE(lba, 0);
+    field.writeUInt32BE(lba, 4);
+    image.source.write(image.stat(path).recordOffset + 2, field);
+  };
+  const past = iso.length / SECTOR;
+  setLba("/D/E/GONE.BIN", 0xfffffff0); // FUComplete's update files
+  setLba("/D/LOST.BIN", past); // has data: left for the warning to show
+  const here = image.stat("/D/HERE.BIN").lba;
+  const keep = image.stat("/D/KEEP.BIN").lba;
+
+  assert.deepEqual(image.repointEmptyFilesOutside(), {
+    repointed: ["/D/E/GONE.BIN"],
+    skipped: [],
+  });
+  const record = image.source.read(image.stat("/D/E/GONE.BIN").recordOffset, 10);
+  assert.equal(record.readUInt32LE(2), 0);
+  assert.equal(record.readUInt32BE(6), 0);
+  assert.equal(image.stat("/D/HERE.BIN").lba, here);
+  assert.equal(image.stat("/D/LOST.BIN").lba, past);
+  assert.equal(image.stat("/D/KEEP.BIN").lba, keep);
+  assert.ok(image.iso.readFile("/D/KEEP.BIN").equals(Buffer.alloc(100, 4)));
+  assert.deepEqual(image.repointEmptyFilesOutside(), { repointed: [], skipped: [] });
+});
+
+test("repointEmptyFilesOutside skips a directory outside the image, reads none of it, and says so", () => {
+  const iso = buildIso([
+    { path: "D/E/GONE.BIN", data: Buffer.alloc(0) },
+    { path: "D/KEEP.BIN", data: Buffer.alloc(100, 4) },
+  ]);
+  const image = patchInMemory(iso);
+  const field = Buffer.alloc(8);
+  field.writeUInt32LE(0xfffffff0, 0);
+  field.writeUInt32BE(0xfffffff0, 4);
+  image.source.write(image.stat("/D/E").recordOffset + 2, field);
+  assert.deepEqual(image.repointEmptyFilesOutside(), { repointed: [], skipped: ["/D/E"] });
+  assert.equal(image.stat("/D/E").lba, 0xfffffff0);
+});

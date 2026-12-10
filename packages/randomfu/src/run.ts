@@ -13,7 +13,7 @@ import { randomize } from "./randomize.js";
 import { describeSettings, encodeSettings, type Settings } from "./settings.js";
 import { reportLogLine } from "whetstone/src/report.js";
 import { formatSpoiler } from "./spoiler.js";
-import { writeEdits } from "whetstone/src/write.js";
+import { repointedLines, writeEdits } from "whetstone/src/write.js";
 
 export type Log = (line: string) => void;
 
@@ -80,6 +80,7 @@ export async function runRandomizer(
     log(
       `Changed ${summary.quests} quests and ${summary.files} other DATA.BIN files${summary.discFiles ? `, added ${summary.discFiles} disc file${summary.discFiles === 1 ? "" : "s"}` : ""}; EBOOT ${summary.eboot}. Read-back check passed.`,
     );
+    for (const line of repointedLines(summary)) log(line);
     segments = overlay.segments();
   }
   const spoiler = [...testing, formatSpoiler(game, settings, result)].join("\n");
