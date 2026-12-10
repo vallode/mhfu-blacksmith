@@ -41,6 +41,13 @@
  *   hunter, and runs the clock down to a tick. It's only for quests won
  *   without a large monster: deliveries and slayings of others, from Base
  *   Camp.
+ * - Cloaked fades every large monster to a shimmer (`blob/pact-cloak.c`):
+ *   Chameleos's own cloak is in its model (meshes whose draw callback,
+ *   vtable `+0x68`, scrolls their texture by its fade counter `+0x7EC`), so
+ *   the pact takes the scene's draw (hook 8's call, as the silhouette does)
+ *   and scales the alpha of each cloaked monster's GE commands. The map's
+ *   per-monster test (EU 0x08844578), its three calls taken as the Guild
+ *   perks' Sighting takes them, answers 0 for one.
  * - Break asks for a part of the quest's one hunted monster, as the game's
  *   own goals: the quest's second goal (HUD `+0x1950`, and as set `+0x1960`)
  *   takes flags `0x4004`, the emID and the break's number, and the goals to
@@ -116,13 +123,22 @@ import type { TableAddressResolver } from "mhfu-extract/src/tables/resolver.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
-import { findCaptureExterns, findMonsterExterns, findSpriteExterns } from "./monster-hp.js";
+import {
+  findCaptureExterns,
+  findMonsterExterns,
+  findSpriteExterns,
+  MAP_SHOWS_SIGNATURE,
+} from "./monster-hp.js";
+import { MONSTER_HUD_MAP_CALLS } from "./perks-monster-hud.js";
+import { prepareSilhouette } from "./silhouette.js";
 import { prepareCharts } from "./perks-charts.js";
 import { findMenuSites, HOOK, MENU, type EntryHook, type HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import {
+  codeSegment,
   findUnique,
+  jalsTo,
   jTo,
   jumpTarget,
   luiLwAddress,
@@ -376,6 +392,42 @@ export function findHuntExterns(
     rf_pact_stage_lists: charts.externs.rf_chart_stage_lists!,
   };
 }
+
+/**
+ * Cloaked's externs and hook 8 calls: the scene's draw and the list global
+ * (`prepareSilhouette`), and the map's per-monster test with its three calls.
+ * Where any isn't found, `rf_pact_cloak` is 1 and Cloaked isn't offered.
+ */
+export function findCloakSites(
+  vanillaEboot: Buffer,
+): { externs: Record<string, number>; calls: LoaderCall[] } | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const scene = prepareSilhouette(vanillaEboot, "off");
+  if (typeof scene === "string") return scene;
+  const [mapTest] = findUnique(vanillaEboot, segment, [MAP_SHOWS_SIGNATURE]);
+  const mapCalls = mapTest == null ? [] : jalsTo(vanillaEboot, segment, mapTest);
+  if (mapTest == null || mapCalls.length !== MONSTER_HUD_MAP_CALLS) {
+    return "this EBOOT's monster map code doesn't match";
+  }
+  return {
+    externs: {
+      rf_pact_cloak: 2,
+      rf_pact_ge_list: scene.externs.rf_silhouette_list!,
+      rf_pact_scene_draw: scene.externs.rf_silhouette_draw!,
+      rf_pact_map_test: mapTest,
+    },
+    calls: [...scene.calls, ...mapCalls.map((call) => ({ call, target: mapTest }))],
+  };
+}
+
+/** Cloaked's externs where its code wasn't found: never read, an extern's address just has to be one. */
+const NO_CLOAK = {
+  rf_pact_cloak: 1,
+  rf_pact_ge_list: 1,
+  rf_pact_scene_draw: 1,
+  rf_pact_map_test: 1,
+};
 
 /** The blob's externs for the pact (and the monster boosts it uses), or why they can't be found. */
 export function findPactExterns(
@@ -741,19 +793,25 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ? "this EBOOT's code isn't known"
           : findDryHooks(game.eboot!, sites.segment, game.gameTask);
       if (typeof dry === "string") reports.push(notApplied("Hunter's Pact Dry", dry));
+      // Cloaked's scene draw and map test; without them it isn't offered.
+      const cloak = findCloakSites(game.eboot!);
+      if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
+      const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
       return {
         objects: pactObjects(),
         externs: {
           ...found,
           rf_pact_test: options.test ? 2 : 1,
           rf_pact_dry: typeof dry === "string" ? 0 : 1,
+          ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
         },
         data,
         ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),
-        ...((units !== null || typeof dry !== "string") && {
+        ...((units !== null || typeof dry !== "string" || cloakCalls.length > 0) && {
           calls: [
             ...(units !== null ? [despawn!] : []),
             ...(typeof dry !== "string" ? dry.calls : []),
+            ...cloakCalls,
           ],
         }),
       };

@@ -8,7 +8,8 @@ three, stacked. It's drawn by the HUD's own routines, so it looks like the
 stamina gauge: the same frame, its end cap on both ends (the left one
 mirrored), a 2-pixel fill in the hunter's health red, and a yellow trail that
 drains a pixel a frame after a hit, as the hunter's red recoverable health
-does. It runs as blob code on the [code loader](../README.md#code-loader). Its code goes on every
+does. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides has no gauge
+while it's cloaked. It runs as blob code on the [code loader](../README.md#code-loader). Its code goes on every
 disc, off or not: the option picks the mode a disc starts in, and the START
 menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entry)) changes it in game.
 

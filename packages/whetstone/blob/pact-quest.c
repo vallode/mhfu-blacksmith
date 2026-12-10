@@ -481,6 +481,7 @@ static u32 kinds_of(u8 *header) {
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
+  if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;

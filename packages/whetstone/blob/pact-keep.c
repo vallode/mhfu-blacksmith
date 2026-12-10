@@ -379,6 +379,7 @@ static void seal(u8 *q) {
     case FRAIL: frail = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
+    case CLOAKED: cloaking = 1; break;
     case FRENZY: frenzy_needs = 50; frenzy_longer = 150; break;
     case FRENZY2: frenzy_needs = 25; frenzy_longer = 200; break;
     case BREAK:

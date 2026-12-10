@@ -54,6 +54,8 @@ extern const u8 rf_em_chunks[]; /* game_task's species table */
 extern const u8 rf_target_yaw[]; /* the game's read of the yaw (the hook's call): `lh $v0, 0x80($a0)` */
 /* A constant, not an address: the disc's MODE_* + 1 (an extern's address is never 0). */
 extern const u8 rf_camera_target[];
+/* The Hunter's Pact's Cloaked (pact-cloak.c), when the pact is in. */
+__attribute__((weak)) int rf_pact_cloaked(const u8 *monster);
 u32 sceKernelGetSystemTimeLow(void);
 
 #define MODE_OFF 0
@@ -137,6 +139,8 @@ static u8 *monster(u32 slot, const u8 *hunter) {
   if (em == 0 || em >= EM_SPECIES || (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
     return 0;
   if (!(m[UNIT_FLAGS] & 1) || *(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) return 0;
+  /* Cloaked by the Hunter's Pact (pact-cloak.c): the camera can't find it. */
+  if (rf_pact_cloaked && rf_pact_cloaked(m)) return 0;
   return *(const s16 *)(m + UNIT_HP) > 0 ? m : 0;
 }
 
