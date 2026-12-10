@@ -123,6 +123,7 @@ import { discIdReport, patchDiscId } from "./patches/disc-id.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
+import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
 import { bringCephalosCloser, easierLiverOfLegend } from "./patches/liver-of-legend.js";
@@ -632,6 +633,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => !!settings["paint.stays"],
     apply: ({ game, edits }) => paintReport(patchPaintStays(game.gameTask, edits)),
+  },
+  {
+    on: ({ settings }) => settings["monsterAi.smallBodies"],
+    apply: ({ game, edits }) => smallBodiesReport(patchSmallBodies(game.gameTask, edits)),
   },
   {
     on: ({ settings }) => settings["pouch.rareSound"],

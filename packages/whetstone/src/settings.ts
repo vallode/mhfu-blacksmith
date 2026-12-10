@@ -28,6 +28,7 @@ export interface WhetstoneSettings {
   "monsterAi.reach": "off" | "less" | "rarely";
   "monsterAi.scent": boolean;
   "monsterAi.dung": boolean;
+  "monsterAi.smallBodies": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
   "mods.colourBlind": "off" | "redGreen" | "blueYellow";
@@ -185,6 +186,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Works on nearly every large monster that moves between areas",
       "Hitting it gets its attention again",
       "Nothing in arenas, or against Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami, Akantor and Ukanlos",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "monsterAi.smallBodies",
+    section: "Monster stats",
+    label: "Small monster bodies stay longer",
+    help: "A slain small monster can be carved for at least a minute.",
+    points: [
+      "Velociprey, Genprey, Ioprey, Giaprey, Hermitaur, Ceanataur and Remobra: a minute instead of 10 seconds",
+      "Cephalos, Vespoids, Hornetaurs and Bullfango: a minute instead of 30 seconds",
+      "Blangos and Congas: a minute instead of 45 seconds",
     ],
     type: { kind: "boolean" },
     default: true,

@@ -210,6 +210,47 @@ with the blob, actions ending at once or after 1.5 seconds, not in a test
 (the tests have no game data). In the same runs without a bomb, most never
 left a fight.
 
+## Small monster bodies stay longer
+
+`monsterAi.smallBodies` (`src/patches/small-bodies.ts`) keeps every slain
+small monster's body for at least a minute, as long as the dromes'. The game
+gives some only 10 seconds, so in a pack of Giaprey the first bodies faded
+before the fight was over.
+
+| Monster                                            | The game     | With the option |
+| -------------------------------------------------- | ------------ | --------------- |
+| Velociprey, Genprey, Ioprey, Giaprey               | 10 s         | 60 s            |
+| Hermitaur, Ceanataur                               | 10 s         | 60 s            |
+| Remobra                                            | 10 s         | 60 s            |
+| Cephalos, Vespoid, Hornetaur, Bullfango            | 30 s         | 60 s            |
+| Blango, Conga (and Blangonga's other monsters)     | 45 s or 60 s | 60 s            |
+| The dromes, Bulldrome, Apceros                     | 60 s         | as the game     |
+| Kelbi, Anteka, Mosswine, Aptonoth, Popo, Shakalaka | 80 s         | as the game     |
+| Vespoid Queen                                      | 90 s         | as the game     |
+
+What the game does (`game_task`, EU addresses; the US and JP overlays
+match):
+
+- The monster factory's switch (EU 0x09AB15D8, jump table 0x09C0CCF8 by
+  emID) gives each species its class's vtable (EU 0x089BC074 + 0xFC a
+  class), and each class has its own death actions. Once the death motion
+  ends, they set the body's timer at `+0x414` (frames, 30 a second) and call
+  `death` (EU 0x09AC93D8), which registers the body's carve spot. Several
+  classes pick the time by emID (`+0x1E8`), the large monsters of a class
+  getting longer: Hermitaur and Ceanataur 300 frames against Daimyo's and
+  Shogun's 1800, say.
+- Each frame after, the action counts the timer down while the spot has
+  carves left (EU 0x09AC9558); at 0 it frees the spot (EU 0x09AC9608) and
+  the body fades. Carves not taken by then are lost.
+- The short times are 20 `li` instructions in 8 code patterns (`SITES` in
+  the patch, each with its EU addresses), found the same number of times
+  on every disc. The patch writes 1800 into each; the other branch of each
+  pick already sets 1800 or more. A class whose code doesn't match is left
+  as the game has it, and the report names it.
+
+The 20 carve spots are the game's (EU 0x0886CC24 registers them): with all
+20 taken, a new spot frees the oldest, as in the game.
+
 ## Elite monsters
 
 `elites.enabled` makes some large monsters elites, in the spirit of
