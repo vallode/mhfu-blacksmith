@@ -49,6 +49,8 @@ mhef/
 # game data. See packages/mhfu-extract/README.md.
 *.iso
 *.pbp
+# PPSSPP savestates hold game memory
+*.ppst
 packages/mhfu-extract/.cache
 packages/mhfu-extract/**/*.iso
 # randomfu and Whetstone web app build output
