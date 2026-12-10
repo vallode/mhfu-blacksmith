@@ -17,6 +17,8 @@ the response as the reply, so there's no gateway process to keep running.
 | `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                  |
 | `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                        |
 | `/liveroles show:`    | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                        |
+| `/leaderboard stat:`  | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md)) |
+| `/stats [user:]`      | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs     |
 | `/bug`                | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues |
 | Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                  |
 

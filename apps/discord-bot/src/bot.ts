@@ -14,6 +14,8 @@
  *   (roles.ts), /color a few times an hour for each user (COLOR_LIMITER);
  * - /link, the status message's Link my hunter button and /unlink, through
  *   the ad hoc server's signed API (link.ts);
+ * - /leaderboard, /stats and its name button, through the same API
+ *   (leaderboard.ts);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -47,7 +49,8 @@ import {
   parseMonsterComponent,
   type LookupKind,
 } from "./lookup.js";
-import { linkInteraction } from "./link.js";
+import { boardInteraction } from "./leaderboard.js";
+import { linkInteraction, type LinkEnv } from "./link.js";
 import {
   liveRolesInteraction,
   stateStore,
@@ -273,6 +276,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       options.fetcher,
     );
     if (live) return live;
+
+    const boards = await boardInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (boards) return boards;
 
     if (interaction.type === InteractionType.MessageComponent) {
       const asked = parseMonsterComponent(

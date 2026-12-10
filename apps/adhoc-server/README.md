@@ -82,9 +82,17 @@ can stand in for them. On top:
   roles: `POST /linked` (every account with a linked hunter and when it
   first linked), `POST /online` (linked accounts online now and where: Pokke
   Village, hall numbers), and `POST /presence` (`{discordId, on?}`, an
-  account turning its live roles on or off). `/online` lists only accounts
-  that turned them on, a choice kept in the links file's `presence` table and
-  dropped with the account's last hunter.
+  account turning its live roles on or off). `/online` leaves out accounts
+  that turned them off, a choice kept in the links file's `presence_off`
+  table and dropped with the account's last hunter.
+- **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
+  Once a minute, each proven hunter's day gets a minute online, in the
+  village or a hall, and with each hunter in the same hall (`src/stats.ts`);
+  games report their quests as HUNT link packets, kept if they hang together
+  and ranked once a party member's record matches or the server saw the
+  hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
+  sums and hall-with-others spans by hunter ID, in `links.db`, kept forever. The bot reads them signed: `POST
+/leaderboard`, `POST /stats` and `POST /stats/public` (`src/boards.ts`).
 - **Welcome.** A Whetstone disc that logs in hears one chat line from Server,
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.

@@ -292,6 +292,8 @@ Each of these is its own PR once linking ships.
 - **`/bug` with context:** disc region, Whetstone version, and the reporter's
   last session on the server (connects, drops, MAC clashes).
 - **Bans by hunter or Discord account** instead of MAC.
+- **Leaderboards** (`/leaderboard`, `/stats`): time online, halls, hunters
+  played with, and hunts the game reports. See [leaderboards](leaderboards.md).
 - **A ✔ on linked ghosts' name tags**, if the player wants it shown.
 
 ## Privacy
