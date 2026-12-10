@@ -17,6 +17,10 @@ export type Response =
       supported: boolean;
       /** Already patched by Whetstone or randomfu. */
       patched: boolean;
+      /** The Whetstone that made it, when its undo record says; null for an untouched disc. */
+      previous: { version: string; settings: string } | null;
+      /** Why the disc's undo record can't be used, or null if it has none or one that works. */
+      undoProblem: string | null;
       /** A JP disc patched by FUComplete. */
       fuc: boolean;
     }

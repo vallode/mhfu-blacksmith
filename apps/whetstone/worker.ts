@@ -8,6 +8,7 @@ import { Buffer } from "buffer";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { DataBin } from "whetstone/src/disc/databin.js";
+import { UndoError, openForPatching } from "whetstone/src/disc/undo.js";
 import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
 import { runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
@@ -95,7 +96,18 @@ async function check(iso: File): Promise<Response> {
       // Left for the run to report: the check only names the disc.
     }
   }
-  return { type: "checked", ...disc, fuc };
+  // A disc Whetstone made can be made again from its undo record.
+  let previous: { version: string; settings: string } | null = null;
+  let undoProblem: string | null = null;
+  if (disc.patched) {
+    try {
+      previous = openForPatching(source, reader).previous;
+    } catch (error) {
+      if (error instanceof UndoError) undoProblem = error.message;
+      else throw error;
+    }
+  }
+  return { type: "checked", ...disc, previous, undoProblem, fuc };
 }
 
 /** Fetches the build's cover art for the shared code, which reads it as a file. */
