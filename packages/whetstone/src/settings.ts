@@ -50,6 +50,7 @@ export interface WhetstoneSettings {
   "elites.chance": number;
   "pact.enabled": boolean;
   "quests.keyLabel": boolean;
+  "quests.sharedUrgents": boolean;
   "quests.endless": boolean;
   "quests.liverOfLegend": boolean;
   "quests.overrun": boolean;
@@ -553,6 +554,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "It's no longer a key quest: the 2★ Urgent Quest needs the other three",
       "Cephalos come at you from any distance instead of swimming off to other sand, on every quest, unless a large monster is in the area",
       "Cephalos carve twice",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "quests.sharedUrgents",
+    section: "Key quests",
+    label: "Shared Urgent Quests",
+    help: "A Guild Urgent Quest you clear in another hunter's party counts toward your own board and Hunter Rank too, once it's on your own board.",
+    points: [
+      "Only once your own Hunter Rank and key quests have reached it: no rank is skipped",
+      "Your Hunter Rank rises with it, as it does for the hunter who posted it",
     ],
     type: { kind: "boolean" },
     default: true,

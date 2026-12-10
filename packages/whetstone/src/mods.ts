@@ -80,6 +80,7 @@ import { hallSmithy } from "./patches/hall-smithy.js";
 import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
+import { sharedUrgents } from "./patches/shared-urgents.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
@@ -328,6 +329,7 @@ export const MENU_FEATURES = {
     stayInBed,
     saveAnywhere,
     contractFee,
+    sharedUrgents,
     chefBubbles,
     merchantGear,
     peddlerPack,
@@ -363,6 +365,8 @@ export const CALL_ORDER = [
   stayInBed,
   // contract-fee.c knows its calls by their target and size.
   contractFee,
+  // shared-urgents.c knows its call by its site.
+  sharedUrgents,
   // chef-bubble.c knows its call by its target.
   chefBubbles,
   // merchant-gear.c knows its calls by their targets.

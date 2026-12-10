@@ -83,6 +83,54 @@ data on US, JP and FUC):
 - A body carve spot's count is the u8 at `+0x2A` of the monster's 52-byte
   `bodytailshiny` row in `game_sub` (mhfu-extract `monsters/rewards.ts`).
 
+## Shared Urgent Quests
+
+`quests.sharedUrgents` (on by default; off in randomfu) counts a Guild Urgent
+Quest cleared in another hunter's party toward your own board and Hunter
+Rank, as it counts for the hunter who posted it (their reward money stays
+theirs), once your own Guild board would show it: your Hunter Rank has
+reached it and its key quests are cleared. A guest's Hunter Rank rises with
+it one step at a time, as on their own board. It runs as blob code
+on the [code loader](../README.md#code-loader) (`blob/shared-urgents.c`,
+`src/patches/shared-urgents.ts`).
+
+What it found (EU, from the EBOOT and `lobby_task`; US, JP and FUC have the
+same code elsewhere, found by its words):
+
+- At a clear, `set_cleared(save, id)` (EU 0x0884FE10, just before
+  `quest_cleared`) sets the quest's bit in the save's cleared-quest bitfield
+  (`+0x4428`), the ID from the save's `+0x6AF12` (the call at EU 0x088751CC).
+- Solo, every clear is kept. With other hunters (a session word's bit 0,
+  EU `*0x08A631A0 + 0xF7A57C`), it first asks `urgent(id)` (EU 0x08874190):
+  is it one of the Guild's 11 Urgent Quests, a list ending in -1 (EU
+  0x089A8564): 1104, 1201, 1218, 2120, 2201, 3009, 3103, 3228, 2225, 2226
+  and 3233? For one of them it asks `posted(end)` (EU 0x0887CA08, the call
+  at EU 0x088751AC), 1 only for the hunter who posted the quest
+  (`*0x09A0B544 + 0x12D6`). For the others its `beqz` skips the
+  `set_cleared()` call and nothing else: it lands where the `b` after that
+  call does. Hunter Rank is worked out from eight of those bits
+  ([Guild perks](guild-perks.md)), so a guest's never rose. `posted()`'s two
+  other callers are the posting hunter's reward money, left alone.
+- The Guild board (EU 0x09A899A0 on) shows one Urgent Quest by its level:
+  the save's cached HR index (`+0x44BC`, the HR routine's 0-8, rewritten
+  after the clear's bit is set) + 2, any other value none. A jump table (EU
+  0x09B0EA40) gives each level's: 1104 at level 2 (HR 1), then 1201, 1218,
+  2120 and 2201; at level 7 (HR 6) 2225, then 2226 once 2225 is cleared,
+  then 3009 once both are; then 3103, 3228 and, at level 10, 3233. It shows
+  it once that level's key quests are cleared (EU 0x09A89F50).
+- The key quests are the game's own lists, by level, in an EBOOT table of
+  eleven pointers (Guild EU 0x089B1EE8), each ending in 0, which
+  `keys_cleared(hub, level)` (`game_sub`, EU 0x09C1A820) reads too
+  ([Liver of Legend!](#liver-of-legend)). The table is found through that
+  function's `lui`/`addiu`.
+- Hook 8 takes that one `posted()` call. The blob answers 1 where the game
+  would, and also for an Urgent Quest the guest's own board would show: its
+  level reached by the board's own (the cached `+0x44BC`, which the clear
+  hasn't yet rewritten), the ones shown before it at that level cleared,
+  and the level's key quests cleared. A guest past the level skips nothing,
+  so that counts too. The finder checks the game's list holds the 11 IDs
+  the blob's table does, in its order.
+
 ## Endless hunts
 
 `quests.endless` adds an endless hunt to the Guild's boards for each rank:
