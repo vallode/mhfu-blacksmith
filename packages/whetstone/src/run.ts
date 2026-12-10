@@ -7,8 +7,10 @@
  * Progress goes to `log`.
  */
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
+import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { OverlaySource, PatchableImage, type ImageSegment } from "./disc/image.js";
-import { loadGame, type GameData } from "./game/load.js";
+import { openForPatching, UndoError, writeUndo, type UndoMeta } from "./disc/undo.js";
+import { checkDisc, loadGame, type GameData } from "./game/load.js";
 import { applyMods, type ModsResult, type TestingOptions } from "./mods.js";
 import { reportLogLine } from "./report.js";
 import {
@@ -33,6 +35,8 @@ export interface RunResult {
   report: string;
   /** The finished image; null for a dry run. */
   segments: ImageSegment[] | null;
+  /** The Whetstone that made the disc, when it was one of its own. */
+  previous: UndoMeta | null;
 }
 
 /** The log of what went in: settings, then each mod's notes and changes. */
@@ -74,9 +78,17 @@ export async function runWhetstone(
   options: RunOptions,
   log: Log,
 ): Promise<RunResult> {
-  const overlay = new OverlaySource(source);
-  const image = new PatchableImage(overlay);
   log("Reading the disc...");
+  const opened = openForPatching(source, new Iso9660Reader(source));
+  if (opened.previous) {
+    const check = checkDisc(new Iso9660Reader(opened.source));
+    if (!check.supported || check.patched) {
+      throw new UndoError("this disc's undo record doesn't give back an unpatched disc");
+    }
+    log(`A Whetstone ${opened.previous.version} disc: made again from the disc it came from.`);
+  }
+  const overlay = new OverlaySource(opened.source);
+  const image = new PatchableImage(overlay);
   const game = await loadGame(overlay, image.iso);
   log(`${game.discId} (${game.region}).`);
   if (game.monsterNamesProblem) log(`Warning: ${game.monsterNamesProblem}`);
@@ -96,8 +108,10 @@ export async function runWhetstone(
     log(
       `Changed ${summary.files} DATA.BIN files${summary.discFiles ? `, added ${summary.discFiles} disc file${summary.discFiles === 1 ? "" : "s"}` : ""}; EBOOT ${summary.eboot}. Read-back check passed.`,
     );
+    writeUndo(image, { version: WHETSTONE_VERSION, settings: encodeWhetstoneSettings(settings) });
     segments = overlay.segments();
+    if (opened.restored) segments = opened.restored.resolveSegments(segments);
   }
   const report = [...result.testing, formatReport(game, settings, result)].join("\n");
-  return { report, segments };
+  return { report, segments, previous: opened.previous };
 }

@@ -8,6 +8,8 @@ import {
   defaultWhetstoneSettings,
   encodeWhetstoneSettings,
 } from "../src/settings.js";
+import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
+import { UNDO_ISO_PATH } from "../src/disc/undo.js";
 import { WHETSTONE_VERSION } from "../src/version.js";
 import { assemble, buildFixtureDisc, memorySource } from "./fixtures.js";
 
@@ -28,9 +30,13 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
   assert.match(result.report, /== Online play ==/);
   assert.match(result.report, /Camera isn't in this image/);
   // The stand-in disc has no cover art, so it goes on the end; a real disc has some to replace.
+  // The undo record goes last.
   const icon =
     Math.ceil(statSync(new URL("../assets/ICON0.PNG", import.meta.url)).size / 2048) * 2048;
-  assert.equal(assemble(result.segments!, disc).length, disc.length + icon);
+  const finished = assemble(result.segments!, disc);
+  const undo = new Iso9660Reader(memorySource(finished)).stat(UNDO_ISO_PATH);
+  assert.equal(undo.lba * 2048, disc.length + icon);
+  assert.equal(finished.length, disc.length + icon + Math.ceil(undo.size / 2048) * 2048);
 
   const dry = await runWhetstone(memorySource(disc), settings, { dryRun: true }, () => {});
   assert.equal(dry.segments, null);

@@ -1,0 +1,330 @@
+/**
+ * The undo record: how a disc Whetstone made can be made again by a newer
+ * release without the player's original disc.
+ *
+ * Every write goes through `OverlaySource` in whole sectors, so when a run
+ * is done the sectors of the original it overwrote are known exactly.
+ * `writeUndo` keeps their original contents in a file of its own on the
+ * disc, `UNDO_ISO_PATH`, with a hash of each as patched. `RestoredSource`
+ * reads a patched disc as the original again: those sectors from the
+ * record, the rest from the file, cut to the original's size. A run over it
+ * is a run over the original, and makes the same disc.
+ *
+ * The record holds only bytes of the player's own disc, inside their own
+ * output: Whetstone still ships no game data.
+ *
+ * Format 1 (every number a little-endian u32 unless said):
+ *
+ *   0x00  "WHSTUNDO"
+ *   0x08  format (1)
+ *   0x0C  the original's size, in sectors
+ *   0x10  the patched disc's size, in sectors
+ *   0x14  N, the sectors held
+ *   0x18  FNV-1a of everything after the header
+ *   0x1C  u16 length + the Whetstone version that made it ("2026.12.09")
+ *         u16 length + its settings string ("WS…"), then zeros to 4 bytes
+ *         N × { sector, FNV-1a of that sector as patched }
+ *         zeros to a whole sector, then N × 2048 bytes: the originals, in
+ *         the table's order
+ *
+ * A later format takes the next number; every reader keeps reading the
+ * formats before it, since players keep their discs.
+ */
+import type { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
+import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
+import { fnv1a } from "../hash.js";
+import { SECTOR_SIZE, type ImageSegment, type PatchableImage } from "./image.js";
+
+/** The undo record's file, next to the blob's (`BLOB_ISO_PATH`). */
+export const UNDO_ISO_PATH = "/WHTSTN.UND";
+
+const MAGIC = "WHSTUNDO";
+const FORMAT = 1;
+const HEADER_SIZE = 0x1c;
+const PVD_SECTOR = 16;
+/** The root directory record in the primary volume descriptor: extent LBA and size. */
+const PVD_ROOT_LBA = 156 + 2;
+const PVD_ROOT_SIZE = 156 + 10;
+
+/** A disc's undo record is missing a part or doesn't match the disc. */
+export class UndoError extends Error {
+  override name = "UndoError";
+}
+
+/** Which Whetstone made a disc, from its undo record. */
+export interface UndoMeta {
+  version: string;
+  settings: string;
+}
+
+export interface UndoRecord extends UndoMeta {
+  originalSectors: number;
+  patchedSectors: number;
+  /** The sectors held, in order, each with its hash as patched. */
+  entries: { sector: number; hash: number }[];
+  /** The original sectors, `entries`' order, 2048 bytes each. */
+  originals: Buffer;
+}
+
+const align = (n: number, to: number) => Math.ceil(n / to) * to;
+
+function sectorHash(sector: Buffer): number {
+  return fnv1a(sector);
+}
+
+function metaBytes(meta: UndoMeta): Buffer {
+  const version = Buffer.from(meta.version, "latin1");
+  const settings = Buffer.from(meta.settings, "latin1");
+  const out = Buffer.alloc(align(4 + version.length + settings.length, 4));
+  out.writeUInt16LE(version.length, 0);
+  version.copy(out, 2);
+  out.writeUInt16LE(settings.length, 2 + version.length);
+  settings.copy(out, 4 + version.length);
+  return out;
+}
+
+/** The record's bytes. */
+export function encodeUndo(record: UndoRecord): Buffer {
+  const count = record.entries.length;
+  if (record.originals.length !== count * SECTOR_SIZE) {
+    throw new Error(`undo record: ${count} sectors but ${record.originals.length} bytes of them`);
+  }
+  const meta = metaBytes(record);
+  const table = Buffer.alloc(count * 8);
+  record.entries.forEach(({ sector, hash }, i) => {
+    table.writeUInt32LE(sector, i * 8);
+    table.writeUInt32LE(hash, i * 8 + 4);
+  });
+  const dataAt = align(HEADER_SIZE + meta.length + table.length, SECTOR_SIZE);
+  const out = Buffer.alloc(dataAt + record.originals.length);
+  out.write(MAGIC, 0, "latin1");
+  out.writeUInt32LE(FORMAT, 0x08);
+  out.writeUInt32LE(record.originalSectors, 0x0c);
+  out.writeUInt32LE(record.patchedSectors, 0x10);
+  out.writeUInt32LE(count, 0x14);
+  meta.copy(out, HEADER_SIZE);
+  table.copy(out, HEADER_SIZE + meta.length);
+  record.originals.copy(out, dataAt);
+  out.writeUInt32LE(fnv1a(out.subarray(HEADER_SIZE)), 0x18);
+  return out;
+}
+
+/** Reads a record's bytes; throws `UndoError` if they aren't one Whetstone can read. */
+export function decodeUndo(bytes: Buffer): UndoRecord {
+  if (bytes.length < HEADER_SIZE || bytes.toString("latin1", 0, 8) !== MAGIC) {
+    throw new UndoError("not a Whetstone undo record");
+  }
+  const format = bytes.readUInt32LE(0x08);
+  if (format !== FORMAT) {
+    throw new UndoError(`undo record format ${format} is newer than this Whetstone reads`);
+  }
+  if (fnv1a(bytes.subarray(HEADER_SIZE)) !== bytes.readUInt32LE(0x18)) {
+    throw new UndoError("the undo record is damaged");
+  }
+  const originalSectors = bytes.readUInt32LE(0x0c);
+  const patchedSectors = bytes.readUInt32LE(0x10);
+  const count = bytes.readUInt32LE(0x14);
+  let at = HEADER_SIZE;
+  const versionLength = bytes.readUInt16LE(at);
+  const version = bytes.toString("latin1", at + 2, at + 2 + versionLength);
+  at += 2 + versionLength;
+  const settingsLength = bytes.readUInt16LE(at);
+  const settings = bytes.toString("latin1", at + 2, at + 2 + settingsLength);
+  at = HEADER_SIZE + align(4 + versionLength + settingsLength, 4);
+  const entries: UndoRecord["entries"] = [];
+  for (let i = 0; i < count; i++) {
+    entries.push({ sector: bytes.readUInt32LE(at + i * 8), hash: bytes.readUInt32LE(at + i * 8 + 4) });
+  }
+  const dataAt = align(at + count * 8, SECTOR_SIZE);
+  if (bytes.length !== dataAt + count * SECTOR_SIZE) {
+    throw new UndoError("the undo record is the wrong size");
+  }
+  return {
+    version,
+    settings,
+    originalSectors,
+    patchedSectors,
+    entries,
+    originals: bytes.subarray(dataAt),
+  };
+}
+
+/** A disc's undo record, or null when it has none. Throws `UndoError` for one it can't read. */
+export function readUndo(iso: Iso9660Reader): UndoRecord | null {
+  try {
+    iso.stat(UNDO_ISO_PATH);
+  } catch {
+    return null;
+  }
+  return decodeUndo(iso.readFile(UNDO_ISO_PATH));
+}
+
+/**
+ * Adds the undo record to a finished image: the last write of a run, after
+ * every other. Throws if any sector of the original was written that the
+ * record doesn't hold.
+ */
+export function writeUndo(image: PatchableImage, meta: UndoMeta): void {
+  const overlay = image.source;
+  const original = overlay.original;
+  const originalSectors = Math.ceil(original.totalBytes / SECTOR_SIZE);
+  const inOriginal = (sectors: number[]) => sectors.filter((s) => s < originalSectors);
+
+  // The record's own write changes the volume size and the root directory.
+  const pvd = overlay.read(PVD_SECTOR * SECTOR_SIZE, SECTOR_SIZE);
+  const rootLba = pvd.readUInt32LE(PVD_ROOT_LBA);
+  const rootSectors = Math.ceil(pvd.readUInt32LE(PVD_ROOT_SIZE) / SECTOR_SIZE);
+  const held = new Set(inOriginal(overlay.changedSectorIndexes()));
+  held.add(PVD_SECTOR);
+  for (let s = 0; s < rootSectors; s++) held.add(rootLba + s);
+  const sectors = [...held].filter((s) => s < originalSectors).sort((a, b) => a - b);
+
+  const originals = Buffer.alloc(sectors.length * SECTOR_SIZE);
+  sectors.forEach((sector, i) => {
+    const start = sector * SECTOR_SIZE;
+    const n = Math.min(SECTOR_SIZE, original.totalBytes - start);
+    original.read(start, n).copy(originals, i * SECTOR_SIZE);
+  });
+  const record: UndoRecord = {
+    ...meta,
+    originalSectors,
+    patchedSectors: 0,
+    entries: sectors.map((sector) => ({ sector, hash: 0 })),
+    originals,
+  };
+  // Written once to place it, then again, the same size and in place, with
+  // the patched size and the hashes, which only then are final.
+  image.writeFile(UNDO_ISO_PATH, encodeUndo(record));
+  const missed = inOriginal(overlay.changedSectorIndexes()).filter((s) => !held.has(s));
+  if (missed.length) {
+    throw new Error(`undo record: sectors ${missed.join(", ")} were written but not held`);
+  }
+  record.patchedSectors = Math.ceil(overlay.totalBytes / SECTOR_SIZE);
+  for (const entry of record.entries) {
+    entry.hash = sectorHash(overlay.read(entry.sector * SECTOR_SIZE, SECTOR_SIZE));
+  }
+  const final = encodeUndo(record);
+  const result = image.replaceFile(UNDO_ISO_PATH, final);
+  if (result.moved) throw new Error("undo record: moved on its second write");
+}
+
+/**
+ * A disc Whetstone made, read as the original it was made from. Checks the
+ * disc first: throws `UndoError` if any sector the record restores isn't as
+ * Whetstone left it.
+ */
+export class RestoredSource implements RandomAccessSource {
+  private readonly held = new Map<number, number>();
+  readonly totalBytes: number;
+
+  constructor(
+    private readonly file: RandomAccessSource,
+    private readonly record: UndoRecord,
+  ) {
+    if (file.totalBytes !== record.patchedSectors * SECTOR_SIZE) {
+      throw new UndoError("this disc isn't the size Whetstone made it");
+    }
+    if (record.originalSectors > record.patchedSectors) {
+      throw new UndoError("the undo record's sizes don't fit together");
+    }
+    record.entries.forEach(({ sector, hash }, i) => {
+      if (sector >= record.originalSectors) {
+        throw new UndoError("the undo record holds a sector past the original's end");
+      }
+      if (sectorHash(file.read(sector * SECTOR_SIZE, SECTOR_SIZE)) !== hash) {
+        throw new UndoError("this disc was changed after Whetstone made it");
+      }
+      this.held.set(sector, i);
+    });
+    this.totalBytes = record.originalSectors * SECTOR_SIZE;
+  }
+
+  read(offset: number, length: number): Buffer {
+    if (offset < 0 || length < 0 || offset + length > this.totalBytes) {
+      throw new RangeError(`RestoredSource: read past the end at 0x${offset.toString(16)}`);
+    }
+    const out = Buffer.alloc(length);
+    for (const part of this.resolve(offset, offset + length)) {
+      const at = part.kind === "original" ? part.start : -1;
+      const data = part.kind === "original" ? this.file.read(at, part.end - at) : part.data;
+      data.copy(out, part.offset - offset);
+    }
+    return out;
+  }
+
+  /**
+   * A range of the original as pieces: ranges of the patched file where it
+   * still has the original's bytes, the record's bytes where it doesn't.
+   * Each piece's `offset` is where it starts in the original.
+   */
+  private resolve(start: number, end: number): (ImageSegment & { offset: number })[] {
+    const out: (ImageSegment & { offset: number })[] = [];
+    let at = start;
+    while (at < end) {
+      const sector = Math.floor(at / SECTOR_SIZE);
+      const index = this.held.get(sector);
+      if (index !== undefined) {
+        const from = at - sector * SECTOR_SIZE;
+        const n = Math.min(SECTOR_SIZE - from, end - at);
+        const base = index * SECTOR_SIZE + from;
+        out.push({ kind: "data", data: this.record.originals.subarray(base, base + n), offset: at });
+        at += n;
+        continue;
+      }
+      let stop = (sector + 1) * SECTOR_SIZE;
+      while (stop < end && !this.held.has(stop / SECTOR_SIZE)) stop += SECTOR_SIZE;
+      stop = Math.min(stop, end);
+      const last = out.at(-1);
+      if (last?.kind === "original" && last.end === at) last.end = stop;
+      else out.push({ kind: "original", start: at, end: stop, offset: at });
+      at = stop;
+    }
+    return out;
+  }
+
+  /**
+   * A finished image's segments over this source, as segments over the
+   * patched file: what the web app assembles from the player's file.
+   */
+  resolveSegments(segments: ImageSegment[]): ImageSegment[] {
+    const out: ImageSegment[] = [];
+    for (const segment of segments) {
+      if (segment.kind === "data") {
+        out.push(segment);
+        continue;
+      }
+      for (const { offset: _, ...part } of this.resolve(segment.start, segment.end)) {
+        out.push(part.kind === "data" ? { kind: "data", data: Buffer.from(part.data) } : part);
+      }
+    }
+    return out;
+  }
+
+  close(): void {
+    this.file.close();
+  }
+}
+
+/** What opening a disc for patching found: the disc to patch, and who made it before. */
+export interface OpenedDisc {
+  /** The disc to patch: the original, restored when the disc was Whetstone's. */
+  source: RandomAccessSource;
+  restored: RestoredSource | null;
+  previous: UndoMeta | null;
+}
+
+/**
+ * Opens a disc for patching: an original as it is, a Whetstone disc with an
+ * undo record as the original it was made from. Throws `UndoError` for a
+ * record that can't be read or doesn't match the disc.
+ */
+export function openForPatching(file: RandomAccessSource, iso: Iso9660Reader): OpenedDisc {
+  const record = readUndo(iso);
+  if (!record) return { source: file, restored: null, previous: null };
+  const restored = new RestoredSource(file, record);
+  return {
+    source: restored,
+    restored,
+    previous: { version: record.version, settings: record.settings },
+  };
+}
