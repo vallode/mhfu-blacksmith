@@ -28,6 +28,17 @@ const W = saved("pouch");
 const MAGIC = saved("magic");
 const LOAD = 0x09f00000; // a struct rf_load
 const HUD = 0x09a04ba0;
+const CTRL = 0x09f01000; // the SceCtrlData: buttons at +4
+const MENU = 0x09f02000; // a struct rf_menu
+const TOWN = 0x09f03000; // the town object: its state at 0
+const ORI = 0x088568a0;
+const HEADER_SITE = 9;
+const HEADER = 0x0882fb38;
+const TOWN_FRAME = 0x09a7a578;
+const RIGHT = 0x20;
+const LEFT = 0x80;
+/** pouch_slot's `ori` pointing at W's slot k. */
+const oriAt = (k: number) => (0x34210000 | (W - SAVE - 0x60000 + k * 4)) >>> 0;
 
 const slti = (rt: number, rs: number, imm: number) =>
   (0x28000000 | (rs << 21) | (rt << 16) | imm) >>> 0;
@@ -64,6 +75,9 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
     externs: {
       rf_pouch_slots: o.slots ?? 32,
       rf_pouch_stashing: STASHING,
+      rf_pouch_ori: ORI,
+      rf_pouch_header_site: HEADER_SITE,
+      rf_pouch_town: TOWN_FRAME,
       sceKernelDcacheWritebackAll: CACHE,
       sceKernelIcacheInvalidateAll: CACHE,
     },
@@ -81,6 +95,7 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
   cpu.setU32(PAST.at, PAST.now);
   cpu.setU32(BELOW.at, BELOW.now);
   cpu.setU32(MAGIC, RF.RF_SAVE_DATA_MAGIC!);
+  cpu.setU32(ORI, 0x3421aea6);
   const slot = (base: number, k: number) => [cpu.u16(base + k * 4), cpu.u16(base + k * 4 + 2)];
   const setSlot = (base: number, k: number, item: number, amount: number) => {
     cpu.setU16(base + k * 4, item);
@@ -98,7 +113,31 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
     flushes,
     load,
     frame: () => g.hook(0, HUD),
-    pad: () => g.hook(2, 0x09f01000),
+    /** A pad read with `buttons` held; the buttons the game then gets. */
+    pad: (buttons = 0) => {
+      cpu.setU32(CTRL + 4, buttons);
+      g.hook(2, CTRL);
+      return cpu.u32(CTRL + 4) >>> 0;
+    },
+    /** The pouch list's header drawn on `page` of the window; the page it then prints. */
+    header: (page: number, o: { site?: number; handled?: number } = {}) => {
+      cpu.setU32(MENU + 8, page);
+      cpu.setU32(MENU + 24, o.site ?? HEADER_SITE);
+      cpu.setU32(MENU + 28, HEADER);
+      cpu.setU32(MENU + 32, o.handled ?? 0);
+      g.hook(8, MENU);
+      return cpu.u32(MENU + 8);
+    },
+    /** The town's frame, with the town's state. */
+    town: (state: number) => {
+      cpu.setU32(TOWN, state);
+      cpu.setU32(MENU, TOWN);
+      cpu.setU32(MENU + 24, 10);
+      cpu.setU32(MENU + 28, TOWN_FRAME);
+      cpu.setU32(MENU + 32, 0);
+      g.hook(8, MENU);
+    },
+    lobby: () => cpu.setU32(QUEST[0]!.at, 0x27bdffe0),
     stashCalls: () => cpu.calls.filter((c) => c.address === STASHING).length,
     setStashing: (v: number) => (stashing = v),
   };
@@ -119,26 +158,43 @@ test("a save loading copies the save's pouch into W and empties past the marker"
   for (let k = 33; k < 49; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} emptied`);
 });
 
-test("the EBOOT's bounds are written for the slots, each by its kind, and flushed", () => {
-  const g = boot({ quest: false });
+test("a quest has the EBOOT's bounds at the slots, each by its kind", () => {
+  const g = boot();
   g.init(0, SAVE);
   for (const { at, want } of EBOOT) assert.equal(g.cpu.u32(at) >>> 0, want, at.toString(16));
   assert.equal(g.cpu.u32(TAKEN.at) >>> 0, TAKEN.now, "another patch's word is left");
   assert.equal(g.cpu.u32(PAST.at) >>> 0, PAST.now, "a bound past any slots is left");
   assert.equal(g.cpu.u32(BELOW.at) >>> 0, BELOW.now, "and one below the game's");
-  assert.equal(g.flushes(), 2);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "pouch_slot gives W");
 });
 
-test("the slots are 24 to 48: 24 leaves the game's words, without a flush", () => {
+test("in town the EBOOT's bounds are the game's but for the pages", () => {
+  const g = boot({ quest: false });
+  g.init(0, SAVE);
+  for (const { at, game, want } of EBOOT) {
+    assert.equal(g.cpu.u32(at) >>> 0, at === 0x088199e8 ? want : game, at.toString(16));
+  }
+  // Back from a quest: the pad read puts them back.
+  const g2 = boot();
+  g2.init(0, SAVE);
+  g2.lobby();
+  g2.pad();
+  for (const { at, game, want } of EBOOT) {
+    assert.equal(g2.cpu.u32(at) >>> 0, at === 0x088199e8 ? want : game, at.toString(16));
+  }
+});
+
+test("the slots are 24 to 48: 24 leaves the game's words", () => {
   for (const [slots, bound] of [
     [8, 0x18],
     [24, 0x18],
     [64, 0x30],
   ] as const) {
-    const g = boot({ slots, quest: false });
+    const g = boot({ slots });
     g.init(0, SAVE);
     assert.equal(g.cpu.u32(EBOOT[1]!.at) >>> 0, slti(2, 17, bound), `${slots} slots`);
-    assert.equal(g.flushes(), bound === 0x18 ? 0 : 2);
+    assert.equal(g.cpu.u32(0x088199e8) >>> 0, li(7, bound / 8));
+    assert.equal(g.flushes(), bound === 0x18 ? 2 : 4, "a flush more when a word changed");
   }
 });
 
@@ -195,7 +251,7 @@ test("a quest with a pouch of its own stashes slots 24 on until game_task goes",
   assert.deepEqual(g.slot(W, 24), [5, 5]);
   g.pad();
   assert.deepEqual(g.slot(W, 24), [5, 5], "game_task still in");
-  g.cpu.setU32(QUEST[0]!.at, 0x27bdffe0); // lobby_task in
+  g.lobby();
   g.pad();
   for (let k = 24; k < 32; k++) assert.deepEqual(g.slot(W, k), [200 + k, 3], `slot ${k} back`);
   g.setSlot(W, 24, 9, 9);
@@ -209,7 +265,7 @@ test("a quest with the hunter's own pouch leaves slots 24 on", () => {
   g.setSlot(W, 25, 300, 4);
   g.load(1);
   g.frame();
-  g.cpu.setU32(QUEST[0]!.at, 0x27bdffe0);
+  g.lobby();
   g.pad();
   assert.deepEqual(g.slot(W, 25), [300, 4]);
   assert.equal(g.stashCalls(), 1);
@@ -224,6 +280,120 @@ test("without game_task's sites a stash is given back on the next pad read", () 
   assert.deepEqual(g.slot(W, 24), [0, 0]);
   g.pad();
   assert.deepEqual(g.slot(W, 24), [300, 4]);
+});
+
+// The town's window.
+
+/** In town with 32 slots: P holds 100 + k, W's 24 to 31 hold 200 + k. */
+function town() {
+  const g = boot({ quest: false });
+  for (let k = 0; k < 24; k++) g.setSlot(POUCH, k, 100 + k, 1);
+  g.init(0, SAVE);
+  for (let k = 24; k < 32; k++) g.setSlot(W, k, 200 + k, 2);
+  return g;
+}
+const pItems = (g: ReturnType<typeof town>) =>
+  Array.from({ length: 24 }, (_, k) => g.cpu.u16(POUCH + k * 4));
+const range = (from: number, n: number) => Array.from({ length: n }, (_, k) => from + k);
+
+test("▶ on a list's third page moves the window on by 8, and is kept from the game", () => {
+  const g = town();
+  assert.equal(g.header(2), 2);
+  assert.equal(g.pad(RIGHT), 0, "kept from the game");
+  assert.deepEqual(pItems(g), [...range(108, 16), ...range(224, 8)]);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8));
+  assert.equal(g.header(2), 3, "the header counts the window's pages in");
+  assert.equal(g.pad(RIGHT), 0, "kept while it's held");
+  g.header(2);
+  assert.equal(g.pad(0), 0);
+  // At the last: the game goes round to the first page, the window back to 0.
+  g.header(2);
+  assert.equal(g.pad(RIGHT), RIGHT, "the game's");
+  assert.deepEqual(pItems(g), range(100, 24));
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+});
+
+test("◀ on a list's first page moves the window back, or round to the last", () => {
+  const g = town();
+  g.header(0);
+  assert.equal(g.pad(LEFT), LEFT, "the game goes round to its third page");
+  assert.deepEqual(pItems(g), [...range(108, 16), ...range(224, 8)]);
+  g.header(0);
+  g.pad(0);
+  g.header(0);
+  assert.equal(g.pad(LEFT), 0, "kept from the game");
+  assert.deepEqual(pItems(g), range(100, 24));
+  g.pad(0);
+  // ◀ elsewhere, ▶ elsewhere, and a page turn with no list: the game's.
+  g.header(1);
+  assert.equal(g.pad(LEFT | RIGHT), LEFT | RIGHT);
+  g.pad(0);
+  assert.equal(g.pad(RIGHT), RIGHT);
+  assert.deepEqual(pItems(g), range(100, 24));
+});
+
+test("what the game does to P in the window lands in W", () => {
+  const g = town();
+  g.header(2);
+  g.pad(RIGHT);
+  g.setSlot(POUCH, 20, 5, 5); // slot 28
+  g.setSlot(POUCH, 0, 0, 0); // slot 8
+  g.header(2);
+  g.pad(0);
+  g.header(2);
+  g.pad(RIGHT);
+  assert.deepEqual(g.slot(W, 28), [5, 5]);
+  assert.deepEqual(g.slot(W, 8), [0, 0]);
+  assert.deepEqual(g.slot(POUCH, 8), [0, 0]);
+});
+
+test("the window goes back to 0 once the hunter is free in town, or a quest loads", () => {
+  const g = town();
+  g.header(2);
+  g.pad(RIGHT);
+  g.town(0x17); // the box is open
+  g.pad(0);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "a list hidden by the box isn't closed");
+  g.town(0);
+  g.header(1);
+  g.pad(0);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "nor one still shown");
+  g.town(0);
+  g.pad(0);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+  assert.deepEqual(pItems(g), range(100, 24));
+  g.header(2);
+  g.pad(RIGHT);
+  g.load(0);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "accepting a quest");
+  assert.deepEqual(pItems(g), range(100, 24));
+  for (let k = 24; k < 32; k++) assert.deepEqual(g.slot(W, k), [200 + k, 2]);
+});
+
+test("the header takes only its own call, unhandled; 24 slots have no window", () => {
+  const g = town();
+  assert.equal(g.header(2, { site: 3 }), 2);
+  assert.equal(g.pad(RIGHT), RIGHT, "another call's isn't a list");
+  g.pad(0);
+  assert.equal(g.header(2, { handled: 1 }), 2);
+  assert.equal(g.pad(RIGHT), RIGHT);
+  const g24 = boot({ slots: 24, quest: false });
+  g24.init(0, SAVE);
+  g24.header(2);
+  assert.equal(g24.pad(RIGHT), RIGHT);
+  assert.equal(g24.cpu.u32(ORI) >>> 0, oriAt(0));
+});
+
+test("rf_pouch_home puts the window back at 0, and does nothing there", () => {
+  const g = town();
+  const home = () => g.cpu.call(g.symbol("rf_pouch_home"), []);
+  home();
+  assert.equal(g.flushes(), 2, "only init's flush");
+  g.header(2);
+  g.pad(RIGHT);
+  home();
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+  assert.deepEqual(pItems(g), range(100, 24));
 });
 
 // The finder, on code made up for it.
@@ -298,6 +468,7 @@ test("movePouch moves pouch_slot's offset and each load, once", () => {
     eboot: { loads: [{ load: 0x088d8154, lui: 0x088d8148 }], bounds: [] },
     gameTask: { loads: [{ load: BASE + 0x18, lui: BASE + 0x10 }], bounds: [] },
     stashing: STASHING,
+    header: { call: 0, target: 0 },
   };
   const word = (vaddr: number) => eboot.readUInt32LE(segmentOffset(codeSegment(eboot)!)(vaddr));
   for (let pass = 0; pass < 2; pass++) {
@@ -350,6 +521,7 @@ test("findPouchSites finds EU's pouch code", { skip: EU.skip }, async () => {
   assert.ok(typeof found !== "string", String(found));
   assert.equal(found.ori, 0x088568a0);
   assert.equal(found.stashing, 0x08855410);
+  assert.deepEqual(found.header, { call: 0x088199f0, target: HEADER });
   assert.equal(found.eboot.loads.length, POUCH_LOADS.eboot);
   assert.equal(found.gameTask.loads.length, POUCH_LOADS.gameTask);
   assert.equal(found.eboot.bounds.length, POUCH_BOUNDS.eboot);

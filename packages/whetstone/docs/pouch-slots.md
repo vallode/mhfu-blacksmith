@@ -5,7 +5,8 @@ START menu's Items list), up to 48. The hunter reaches them with the game's
 own controls: the item bar scrolls on past slot 24, and every pouch search
 (supplies, combining, ammo, the Map, deliveries) sees them.
 
-Milestone 1 is built behind a testing option (below); the perks aren't.
+Milestones 1 and 2 are built behind a testing option (below); the perks
+aren't.
 This note holds the plan and what it rests on. Addresses are EU unless
 marked.
 
@@ -99,9 +100,36 @@ address), checked against the expected word first.
 **The fixed arrays** grow with their functions' frames, or those functions are
 replaced. Milestone 1 leaves them, and the loops below, at 24.
 
-**Town** keeps the game's 24 for its own screens at first. The Item Box and
-the Items page then get pages (L and R) that swap the shown 24 with the
-extension, which is fine in a menu, unlike the item bar.
+**Town** keeps the game's 24. Its screens reach P by slot (the `0x3F28`
+sites, sharing a base register with the Item Box's), and P has no room to
+grow, so they see a window of 24 of W instead:
+
+- the window's first slot is `pouch_slot`'s `ori`, which the blob rewrites:
+  everything that reaches W through `pouch_slot` (the lists, and the P↔W
+  copies lobby_task makes after each change) sees the window;
+- P holds the window: moving it puts P's 24 back into W, then the new
+  window's into P;
+- the EBOOT's bounds are the game's in town, so nothing walks past the
+  window; a quest has them at N, with the window at 0.
+
+The pouch's lists with a page header ("Items 1/3", ◀ ▶) are one routine
+(EU 0x088197A0, its draw 0x088198E4), the Item Box's Put In and the START
+menu's Items page among them. Its header's call (0x088199F0,
+`print(window, rect, page, pages, …)`) goes through hook 8, which gives the
+page shown and prints the window's pages added in, out of N / 8 (the `li 3`
+before it). The lists' cursors keep to a page (up and down go round it) and
+◀ ▶ turn pages, round from the third to the first, so the blob takes the
+pad read: ▶ on the third page with more slots after the window moves it on
+by 8 and keeps the press from the game (until it's let go), ◀ on the first
+moves it back; at either end the game goes round and the window with it.
+
+The window goes back to 0 when the hunter is free again: the town's frame
+(`tick(town)`, the call photo mode takes, EU 0x09A7A578) gives the town
+object, whose state (s32 at 0) is 0 with no menu, box or shop open. A list
+the box's grid covers for a moment (after Put In) keeps its window. Accepting
+a quest, its load, and Item Sets (`rf_pouch_home`, as the sets are the first
+24 slots) put it back too, so the departure's copy of P and a save both see
+the first 24.
 
 ## Testing option: pouchSlots
 
@@ -115,32 +143,35 @@ and FUComplete:
   it moves into `rf_save_data` on the disc (W's place is fixed, so this
   doesn't wait for N);
 - 42 EBOOT and 6 game_task bounds, which the blob writes from N: `0x18` → N,
-  `0x17` → N − 1, `0x19` → N + 1, and the START menu Items list's 3 pages →
-  N / 8. EBOOT words once a save loads; game_task's on each quest load and
-  frame, only while each site still holds the game's word (lobby_task shares
-  the address). With N = 24 every word is the game's own.
+  `0x17` → N − 1, `0x19` → N + 1, and the pouch lists' 3 pages → N / 8. The
+  EBOOT's are N in a quest and 24 in town (the pages always N / 8);
+  game_task's are written on each quest load and frame, only while each site
+  still holds the game's word (lobby_task shares the address). With N = 24
+  every word is the game's own;
+- the pouch lists' header call and the town's frame, for hook 8 (town,
+  above).
 
 Left at 24 for now:
 
 - loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, the tidy
-  at 0x08829350 and 0x088293FC), so the extension isn't sorted with the rest;
+  at 0x08829350 and 0x088293FC), so SELECT's sort tidies the window (in
+  town) or the first 24 (in a quest);
+- in town, whatever doesn't go through a list: buying, combining and taking
+  from the box fill the window (the first 24 unless a list moved it), and
+  the room left for an item is the window's;
 - the stack copy of 24 in 0x08819810;
 - in game_task, the delivery list and the two random picks (a Melynx's
   steal), so those don't see the extension;
 - Whetstone's own pouch loops: bulk combine, easy gathering, endless hunts,
-  item sets, and the pact keeping the bar's copy (which, with the move,
-  doesn't find W where it was).
-
-Seen in PPSSPP from the EU quest savestate with N = 32: the item bar scrolls
-to slots past 24 both ways, skipping empty slots; an item used from slot 26
-goes down by one; the Items list pages 1/4 to 4/4; a combine with the first
-24 slots full puts the result in slot 24.
+  item sets (the first 24), and the pact keeping the bar's copy (which, with
+  the move, doesn't find W where it was).
 
 ## Milestones
 
-1. (Built, testing option.) EU, in a quest: W moved, `pouch_slot` and the W loops at N, the item bar
-   scrolling through N, pick-ups filling slots past 24, the extension carried
-   past the quest's end (kept in W, see above). Checked headless from the EU quest savestate.
-2. Town: P's helpers walking the extension, the Item Box and Items pages.
+1. (Built, testing option.) EU, in a quest: W moved, `pouch_slot` and the W
+   loops at N, the item bar scrolling through N, pick-ups filling slots past
+   24, the extension carried past the quest's end (kept in W, see above).
+2. (Built, testing option.) Town: the pouch's lists paging through N, a
+   window of W in P.
 3. The perks on the Guild chart (the Field Pouch island), N from them.
 4. US, JP and FUComplete: played on each (the finders already match all four), `check:discs`.

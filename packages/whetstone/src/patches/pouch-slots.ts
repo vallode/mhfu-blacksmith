@@ -29,6 +29,11 @@
  * array (0x088197A0) and, in `game_task`, the delivery list (0x09B61A80) and
  * the two random picks of a pouch slot (0x09AF4340, 0x09B38708), whose
  * arrays hold 24. Items past slot 24 can't be delivered or stolen yet.
+ *
+ * In town the game keeps 24 slots, a window of W the blob moves with
+ * `pouch_slot`'s `ori` as the pouch's lists turn their pages: it takes the
+ * lists' page header call and the town's frame (`findTownSites`) through
+ * hook 8 (`docs/pouch-slots.md`, "Town").
  */
 import { decodeObjects } from "../blob/link.js";
 import { POUCH_SLOTS_OBJECTS } from "../blob/pouch-slots-object.js";
@@ -36,6 +41,7 @@ import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { findQuestLoadSites } from "./game-hooks.js";
+import { findTownSites } from "./photo.js";
 import {
   ADDIU,
   ADDU,
@@ -43,6 +49,7 @@ import {
   functionStart,
   jalTo,
   JR_RA,
+  jumpTarget,
   LH,
   LHU,
   LUI,
@@ -313,12 +320,14 @@ function cursorCounts(code: Code): number[] {
 const PAGES = 3;
 
 /**
- * The Items list's draw (EU 0x088198E4) prints its page as "page/3":
+ * The pouch list's draw (EU 0x088198E4, the Items list's in a quest, the
+ * Item Box's Put In and the START menu's Items page in town) prints its page as "page/3":
  * `andi $a2, $s0, 0xFFFF; move $a0, $s5; addiu $a1, $sp, 0x58; li $a3, 3;
- * move $t0, $zero; jal print`. The `li`.
+ * move $t0, $zero; jal print`. The `li`, and the `jal` two words on.
  */
 const PAGE_COUNT = [0x3206ffff, 0x02a02021, 0x27a50058, 0x24070003, 0x00004021, 0x0c000000];
 const PAGE_COUNT_AT = 3;
+const HEADER_AT = 5;
 
 function pageCount(code: Code): number | null {
   let found: number | null = null;
@@ -342,6 +351,8 @@ export interface PouchSites {
   gameTask: { loads: WLoad[]; bounds: number[] };
   /** The game's stash test. */
   stashing: number;
+  /** The pouch list's call to print its page header. */
+  header: { call: number; target: number };
 }
 
 const overlayCode = (game: GameData): Code => {
@@ -398,6 +409,13 @@ export function findPouchSites(game: GameData): PouchSites | string {
     eboot: { loads: ebootLoads, bounds: allEboot },
     gameTask: { loads: taskLoads, bounds: allTask },
     stashing,
+    header: {
+      call: pages + (HEADER_AT - PAGE_COUNT_AT) * 4,
+      target: jumpTarget(
+        wordAt(eboot, pages + (HEADER_AT - PAGE_COUNT_AT) * 4),
+        pages + (HEADER_AT - PAGE_COUNT_AT) * 4,
+      ),
+    },
   };
 }
 
@@ -478,7 +496,7 @@ const report = (slots: number, applied: boolean, why?: string): Report => ({
   title: "More pouch slots (testing)",
   notes: [
     applied
-      ? `The item pouch has ${slots} slots in a quest: the item bar goes through them all.`
+      ? `The item pouch has ${slots} slots: the item bar goes through them all in a quest, and the pouch's lists page through them in town.`
       : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
   ],
   lines: [],
@@ -505,15 +523,25 @@ export function pouchSlots(slots: number): LoaderFeature {
         game.gameTask.ovl.loadBase,
       );
       if (typeof questLoad === "string") return questLoad;
+      // The town's frame, whose town object says when the hunter is free.
+      const town = findTownSites(game.lobbyTask);
+      if (typeof town === "string") return town;
+      const townFrame = town.calls[0]!;
       const segment = codeSegment(game.eboot)!;
       return {
         objects: decodeObjects(POUCH_SLOTS_OBJECTS),
-        externs: { rf_pouch_slots: slots, rf_pouch_stashing: found.stashing },
+        externs: {
+          rf_pouch_slots: slots,
+          rf_pouch_stashing: found.stashing,
+          rf_pouch_ori: found.ori,
+          rf_pouch_town: townFrame.target,
+        },
         data: {
           rf_pouch_eboot: boundTable({ buf: game.eboot, segment }, found.eboot.bounds),
           rf_pouch_quest: boundTable(overlayCode(game), found.gameTask.bounds),
         },
         questLoad,
+        calls: [{ ...found.header, site: "rf_pouch_header_site" }, townFrame],
         finish: (applied) => {
           if (applied) {
             movePouch(

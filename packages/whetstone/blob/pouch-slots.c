@@ -20,13 +20,30 @@
  * P in S (the game's test is rf_pouch_stashing) and gives it back at its
  * end; this stashes slots 24 on with it, and gives them back once game_task
  * has gone.
+ *
+ * In town the game keeps 24 slots: its screens reach P by slot, and P has no
+ * room for more. They see a window of W instead: pouch_slot's `ori`
+ * (rf_pouch_ori) gives W from slot `off` on, and P holds those 24. A list of
+ * the pouch with a page header (the Item Box's Put In, the Items page)
+ * pages through all of them: ▶ on its third page moves the window on by 8
+ * where there are more, ◀ on its first back, and the header (rf_pouch_header_site,
+ * hook 8) counts the window's pages in. The EBOOT's bounds are the game's
+ * there; a quest has them at the slots, with the window back at 0, which it
+ * is again once no list has been shown for a second.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Constant, not an address: the pouch's slots, 24 to RF_POUCH_MAX. */
 extern const u8 rf_pouch_slots[];
 extern const u32 rf_pouch_eboot[];
 extern const u32 rf_pouch_quest[];
+/* pouch_slot's `ori`, the low half of W's offset from the save past 0x60000. */
+extern u32 rf_pouch_ori[];
+/* Hook 8's site of the pouch list's page header (`print(window, rect, page, pages, …)`). */
+extern const u8 rf_pouch_header_site[];
+/* The town's frame, `tick(town)`: the town object, whose state (s32 at 0) is 0 with the hunter free. */
+extern const u8 rf_pouch_town[];
 /* The game's: nonzero when the quest starting hands out a pouch of its own. */
 u32 rf_pouch_stashing(void);
 
@@ -35,10 +52,18 @@ void sceKernelIcacheInvalidateAll(void);
 
 #define GAME_SLOTS 24
 #define GAME_PAGES 3 /* of 8 slots */
+#define TOWN_FREE 0
 
 static u16 stash[RF_POUCH_MAX - GAME_SLOTS][2];
 static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
 static u8 checked; /* this quest's stash test is done */
+static u8 *save_at;
+static u8 off;        /* the town's window: W's first slot that P holds */
+static u8 page;       /* the page of the window the last list header showed */
+static u8 shown;      /* a list header was drawn since the last pad read */
+static u8 roaming;       /* the town's frame last saw the hunter free */
+static u32 prev;      /* the buttons last frame */
+static u32 eaten;     /* a button kept from the game until it's let go */
 
 static u32 slots(void) {
   const u32 n = (u32)rf_pouch_slots;
@@ -52,14 +77,14 @@ static int is_bound(const u32 *site) {
   return (now & 0xffff0000) == (game & 0xffff0000) && imm >= bound && imm <= bound + RF_POUCH_MAX - GAME_SLOTS;
 }
 
-/* Writes each site's bound for `n` slots; whether any word changed. */
+/* Writes each site's bound for `n` slots (the pages are always the slots'); whether any word changed. */
 static int write_bounds(const u32 *site, u32 n) {
   int changed = 0;
   for (; site[0]; site += 2) {
     if (!is_bound(site)) continue;
     u32 *w = (u32 *)site[0];
     const u32 bound = site[1] & 0xffff;
-    const u32 want = bound == GAME_PAGES ? n / 8 : bound + n - GAME_SLOTS;
+    const u32 want = bound == GAME_PAGES ? slots() / 8 : bound + n - GAME_SLOTS;
     if ((*w & 0xffff) == want) continue;
     *w = (*w & 0xffff0000) | want;
     changed = 1;
@@ -81,12 +106,40 @@ static int quest_in(void) {
   return 1;
 }
 
-static void quest_bounds(void) {
-  if (quest_in() && write_bounds(rf_pouch_quest, slots())) flush();
-}
-
 /* W: rf_init sets the save data up before any feature's init. */
 static u16 (*live(void))[2] { return rf_save_data()->pouch; }
+
+/* P: the save's pouch. */
+static u16 (*saved(void))[2] { return (u16(*)[2])(save_at + SAVE_POUCH); }
+
+/* Points pouch_slot at W's slot `k`: `lui 6` and this `ori`. */
+static void point(u32 k) {
+  const u32 low = (u32)((u8 *)live() - save_at) - 0x60000 + k * 4;
+  *rf_pouch_ori = (*rf_pouch_ori & 0xffff0000) | (low & 0xffff);
+}
+
+/* Moves the town's window to slot `to`: P's 24 back into W, then W's from `to` into P. */
+static void shift(u32 to) {
+  u16(*w)[2] = live(), (*p)[2] = saved();
+  for (u32 k = 0; k < GAME_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
+  off = to;
+  for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
+  point(off);
+  flush();
+}
+
+/* The window back at 0, for code that takes P as the first 24 slots (item-sets.c). */
+void rf_pouch_home(void) {
+  if (off) shift(0);
+}
+
+/* A quest's bounds, the window back at 0 for it, when game_task is in. */
+static void quest_bounds(void) {
+  if (!quest_in()) return;
+  if (off) shift(0);
+  const int eboot = write_bounds(rf_pouch_eboot, slots());
+  if (write_bounds(rf_pouch_quest, slots()) | eboot) flush();
+}
 
 /* Moves slots 24 on to `stash`, empty, unless they're there already. */
 static void stash_extra(void) {
@@ -109,6 +162,7 @@ static void unstash_extra(void) {
 
 static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
+  if (off) shift(0);
   if (l->phase == RF_LOAD_DEPART) checked = 0;
   if (l->phase != RF_LOAD_ACCEPT) quest_bounds();
 }
@@ -121,15 +175,69 @@ static void frame(u8 *hud) {
   if (rf_pouch_stashing()) stash_extra();
 }
 
+/* The pouch list's page header: notes its page, and counts the window's in. */
+static void header(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled) return;
+  if (m->game == rf_pouch_town) {
+    const u8 *town = (const u8 *)m->args[0];
+    roaming = rf_in_ram_words(town) && *(const s32 *)town == TOWN_FREE;
+    return;
+  }
+  if (m->site != (u32)rf_pouch_header_site) return;
+  page = (u8)m->args[2];
+  shown = 1;
+  m->args[2] += off / 8;
+}
+
 static void pad(u8 *ctrl) {
-  (void)ctrl;
-  if (stashed && !quest_in()) unstash_extra();
+  u32 *buttons = (u32 *)(ctrl + 4);
+  const u32 now = *buttons, pressed = now & ~prev;
+  prev = now;
+  if (eaten) {
+    if (now & eaten) *buttons &= ~eaten;
+    else eaten = 0;
+  }
+  if (quest_in()) return;
+  if (stashed) unstash_extra();
+  if (write_bounds(rf_pouch_eboot, GAME_SLOTS)) flush();
+  const u32 last = slots() - GAME_SLOTS;
+  if (!last) return;
+  const u8 listed = shown;
+  shown = 0;
+  if (!listed) {
+    if (off && roaming) shift(0);
+    return;
+  }
+  if ((pressed & RF_BUTTON_RIGHT) && page == GAME_PAGES - 1) {
+    /* On the last page the game goes round to the first. */
+    if (off < last) {
+      shift(off + 8);
+      eaten = RF_BUTTON_RIGHT;
+      *buttons &= ~eaten;
+    } else {
+      shift(0);
+    }
+  } else if ((pressed & RF_BUTTON_LEFT) && page == 0) {
+    if (off) {
+      shift(off - 8);
+      eaten = RF_BUTTON_LEFT;
+      *buttons &= ~eaten;
+    } else {
+      shift(last);
+    }
+  }
 }
 
 void rf_pouch_slots_init(u32 reason, u8 *save) {
   (void)reason;
   stashed = 0;
   checked = 0;
+  save_at = save;
+  off = 0;
+  shown = roaming = 0;
+  prev = eaten = 0;
+  point(0);
   /*
    * A save loads in town, where W holds what P does: copy it, as rf_init may have just
    * cleared rf_save_data (a save new to Whetstone) after the game's own copy.
@@ -139,9 +247,12 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   for (u32 k = 0; k < GAME_SLOTS; k++) w[k][0] = p[k][0], w[k][1] = p[k][1];
   /* Past the marker: nothing, should the slots have been more before. */
   for (u32 k = slots() + 1; k < RF_POUCH_ROOM; k++) w[k][0] = w[k][1] = 0;
-  if (write_bounds(rf_pouch_eboot, slots())) flush();
+  /* Bounds in town (the game's), or a quest's. */
+  write_bounds(rf_pouch_eboot, GAME_SLOTS);
+  flush();
   quest_bounds();
   rf_on(RF_HOOK_QUEST_LOAD, load);
+  rf_on(RF_HOOK_MENU, header);
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_PAD, pad);
 }

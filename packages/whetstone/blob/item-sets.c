@@ -437,11 +437,16 @@ static void check(void) {
 }
 
 /* A frame of the open row: the buttons pressed; what the menu gets back. */
+/* More pouch slots' window in town back at the pouch's first slot (pouch-slots.c), when it's in. */
+__attribute__((weak)) void rf_pouch_home(void);
+
 static u32 run(u8 *q, u32 b) {
   u8 *hud = *rf_town_hud;
   if (hud) *(u32 *)(hud + HUD_HELP) &= ~(u32)HELP_BAR; /* the help is ours */
   if (!q[STEP]) {
     q[STEP] = 1;
+    /* The sets are the pouch's first 24 slots. */
+    if (rf_pouch_home) rf_pouch_home();
     view = LIST;
     message = 0;
     shown = 0;
