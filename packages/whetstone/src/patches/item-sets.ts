@@ -45,7 +45,8 @@
  *
  * The changes, in lobby_task: the template's rows and `nav`'s become 7 (and
  * the list moves up 16 px, to the top with the Wardrobe's row too, to stay clear of the
- * control help), each
+ * control help; that's only 8 px for the Wardrobe's, so the control help moves
+ * down the other 8), each
  * list's seventh ID is Sell's (the blob names the row), and both jump
  * tables' out-of-range branches go to Sell's case, whose run and draw calls
  * hook 8 takes. Without the blob the new row is a second Sell Item.
@@ -94,6 +95,17 @@ const TEMPLATE = { y: 0x2, rows: 0xa, names: 0xc } as const;
  */
 const LIST_TOP = 0x18;
 const LIST_MOVED_TOP = [0x08, 0x00] as const;
+/**
+ * The control help under the menu (Rotate, Menu OFF): the box's draw calls
+ * `help(menu, 0)` (`jal help; move $a1, $zero`) before its list, which draws
+ * the bar at rect 0 of a table of `x, y, w, h` halves, 10 bytes each (`lui
+ * $v0; addiu $v0`, then `addu $s0, $v0, $v1`). Only the box draws rect 0.
+ * Its top for each count of new rows: whatever of a row's 16 px the list
+ * can't move up (it stops at 0) moves the help down instead.
+ */
+const HELP_CALL_SLOT = 0x00002821; // move $a1, $zero
+const HELP_RECT = { x: 0, y: 140, w: 161, h: 32 } as const;
+const HELP_MOVED_Y = [140, 148] as const;
 /** Each list is six IDs, then two zeros. */
 const LIST_IDS = 8;
 /** box()'s names switch: `sltiu $at, $s6, 7`, then its table (`lui $v1; addiu $v1`). */
@@ -327,6 +339,28 @@ export function prepareItemSets(
   ) {
     return mismatch;
   }
+  // The control help: the call before the list, and its rect table.
+  let helpRect = 0;
+  for (let pc = listRow - 0x60; pc < listRow && !helpRect; pc += 4) {
+    if (op(at(pc)) !== 3 || at(pc + 4) !== HELP_CALL_SLOT) continue;
+    const help = jumpTarget(at(pc), pc);
+    for (let k = help; k < help + 0x40; k += 4) {
+      const lui = at(k);
+      const lo = at(k + 8);
+      if (op(lui) !== 0x0f || rt(lui) !== 2 || op(lo) !== 0x09 || rs(lo) !== 2 || rt(lo) !== 2)
+        continue;
+      if (at(k + 12) === 0x00438021) helpRect = hiLo(lui, lo); // addu $s0, $v0, $v1
+    }
+  }
+  const rect = (k: number) => (inOverlay(helpRect) ? code.readInt16LE(helpRect + k - base) : -1);
+  if (
+    rect(0) !== HELP_RECT.x ||
+    rect(2) !== HELP_RECT.y ||
+    rect(4) !== HELP_RECT.w ||
+    rect(6) !== HELP_RECT.h
+  ) {
+    return "this game's Item Box control help doesn't match";
+  }
   for (const list of [names, farmNames]) {
     if (half(list + ROWS * 2) !== 0 || half(list + (LIST_IDS - 1) * 2) !== 0) {
       return "this game's Item Box menu has no room for another row";
@@ -490,6 +524,7 @@ export function prepareItemSets(
       const write32 = (vaddr: number, v: number) => file.writeUInt32LE(v >>> 0, vaddr - base);
       write16(template + TEMPLATE.rows, ROWS + rows);
       write16(template + TEMPLATE.y, LIST_MOVED_TOP[rows - 1]!);
+      write16(helpRect + 2, HELP_MOVED_Y[rows - 1]!);
       for (const list of [names, farmNames])
         for (let k = 0; k < rows; k++) write16(list + (ROWS + k) * 2, half(list + SELL * 2));
       write32(cursor + 8, CURSOR_WORDS[2] + rows);
