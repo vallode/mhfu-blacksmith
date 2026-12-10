@@ -180,10 +180,7 @@ test("readUndo throws for a record someone damaged", async () => {
   const entry = new Iso9660Reader(memorySource(patched)).stat(UNDO_ISO_PATH);
   const damaged = Buffer.from(patched);
   flip(damaged, entry.lba * SECTOR_SIZE + 0x20);
-  assert.throws(
-    () => readUndo(new Iso9660Reader(memorySource(damaged))),
-    undoError(/damaged/),
-  );
+  assert.throws(() => readUndo(new Iso9660Reader(memorySource(damaged))), undoError(/damaged/));
 });
 
 // ---------------------------------------------------------------- RestoredSource
@@ -192,11 +189,13 @@ test("RestoredSource refuses a file that isn't the size Whetstone made", async (
   const { patched } = await patchedDisc();
   const record = recordOn(patched);
   assert.throws(
-    () => new RestoredSource(memorySource(patched.subarray(0, patched.length - SECTOR_SIZE)), record),
+    () =>
+      new RestoredSource(memorySource(patched.subarray(0, patched.length - SECTOR_SIZE)), record),
     undoError(/isn't the size/),
   );
   assert.throws(
-    () => new RestoredSource(memorySource(Buffer.concat([patched, Buffer.alloc(SECTOR_SIZE)])), record),
+    () =>
+      new RestoredSource(memorySource(Buffer.concat([patched, Buffer.alloc(SECTOR_SIZE)])), record),
     undoError(/isn't the size/),
   );
 });
@@ -243,14 +242,27 @@ function heldSectors(record: UndoRecord): Set<number> {
   return new Set(record.entries.map(({ sector }) => sector));
 }
 
-/** A held sector with the next sector free, both whole inside `original`. */
-function heldThenFree(record: UndoRecord, original: Buffer): { held: number; free: number } {
+/**
+ * A held sector the patch changed, with the next sector free, both whole
+ * inside `original`: a read of the whole sector that took the patched bytes
+ * would show.
+ */
+function heldThenFree(
+  record: UndoRecord,
+  original: Buffer,
+  patched: Buffer,
+): { held: number; free: number } {
   const held = heldSectors(record);
   const lastFull = Math.floor(original.length / SECTOR_SIZE) - 1;
+  const whole = (image: Buffer, sector: number) =>
+    image.subarray(sector * SECTOR_SIZE, (sector + 1) * SECTOR_SIZE);
   for (const sector of [...held].sort((a, b) => a - b)) {
-    if (sector + 1 <= lastFull && !held.has(sector + 1)) return { held: sector, free: sector + 1 };
+    if (sector + 1 > lastFull || held.has(sector + 1)) continue;
+    if (!whole(original, sector).equals(whole(patched, sector))) {
+      return { held: sector, free: sector + 1 };
+    }
   }
-  throw new Error("the fixture holds every sector up to its end");
+  throw new Error("the fixture has no changed held sector before a free one");
 }
 
 /** A whole sector inside `original` that's neither held nor the undo file's. */
@@ -289,9 +301,9 @@ test("RestoredSource.read returns the original's bytes across a held sector's ed
   const { original, patched } = await patchedDisc();
   const record = recordOn(patched);
   const restored = new RestoredSource(memorySource(patched), record);
-  const { held } = heldThenFree(record, original);
-  const start = held * SECTOR_SIZE + SECTOR_SIZE - 100;
-  const length = 200;
+  const { held } = heldThenFree(record, original, patched);
+  const start = held * SECTOR_SIZE;
+  const length = SECTOR_SIZE + 100;
   assert.ok(restored.read(start, length).equals(original.subarray(start, start + length)));
 });
 
@@ -315,10 +327,10 @@ test("resolveSegments keeps data segments and reads original ranges over the pat
     );
   };
 
-  const { held, free } = heldThenFree(record, original);
-  sameOverPatched(held * SECTOR_SIZE + 100, held * SECTOR_SIZE + 300); // inside one held sector
+  const { held, free } = heldThenFree(record, original, patched);
+  sameOverPatched(held * SECTOR_SIZE, (held + 1) * SECTOR_SIZE); // one whole held sector
   sameOverPatched(free * SECTOR_SIZE + 100, free * SECTOR_SIZE + 300); // inside one unheld sector
-  sameOverPatched(held * SECTOR_SIZE + 1000, free * SECTOR_SIZE + 100); // across their edge
+  sameOverPatched(held * SECTOR_SIZE, free * SECTOR_SIZE + 100); // across their edge
 });
 
 // ---------------------------------------------------------------- openForPatching
