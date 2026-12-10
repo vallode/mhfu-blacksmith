@@ -215,6 +215,9 @@
 #define SAVE_EQUIPPED 0x44c0
 #define SAVE_CAPTURED 0x44cc
 #define SAVE_SLAIN 0x46e8
+/* u16 by emID: the Guild Card's record sizes, in percent (0 for none) */
+#define SAVE_LARGEST 0x4580
+#define SAVE_SMALLEST 0x4634
 #define SAVE_CHEFS 0x696fc         /* the Felyne Kitchen's five chefs, FELYNE_BYTES each */
 #define SAVE_COMRADES 0x69bec      /* the Felyne Comrades' records, FELYNE_BYTES each */
 #define SAVE_COMRADE_NAME 0x6a210  /* the last chosen Comrade's name */
@@ -226,6 +229,25 @@
 
 /* Monster IDs (emIDs) are below this: game_task's species table has EM_CHUNK_BYTES for each. */
 #define EM_SPECIES 90
+
+/*
+ * The Guild Card's crown table (rf_crowns, EBOOT EU 0x08930BDC): 14-byte
+ * entries, u8 at +3 the emID whose group (rf_crown_groups: by emID, its
+ * group's emIDs ending CROWN_GROUP_END) the entry covers, then s16 silver,
+ * gold and mini thresholds in percent (all 0 without crowns). Its check is
+ * EBOOT EU 0x08853F84: at most mini is a mini crown, at least gold a gold
+ * one, at least silver a silver one. The HUD texture draws them as sprites
+ * 31 (silver) and 32 (gold), 16x12, and has no mini crown.
+ */
+#define CROWN_ENTRIES 62
+#define CROWN_BYTES 14
+#define CROWN_GROUP 3
+#define CROWN_SILVER 4
+#define CROWN_GOLD 6
+#define CROWN_MINI 8
+#define CROWN_GROUP_END 0xff
+#define SILVER_CROWN_SPRITE 31
+#define GOLD_CROWN_SPRITE 32
 
 /* The raw SceCtrlData (the pad hook's): its buttons. */
 #define CTRL_BUTTONS 4

@@ -10,7 +10,9 @@
  * - Overview: its name and family, the game's own description, its large
  *   stylized monster icon (36x36 cell of texture 0x8002 set 11 framed on
  *   0x8001 dark hide), how many the hunter slew and captured (the save's
- *   counts), what it's weak to (native 0x8001 gold stars), and its weak spot.
+ *   counts) beside the Guild Card's crowns for its group (the HUD's gold
+ *   and silver crowns, with the gold one smaller for a mini), what it's weak
+ *   to (native 0x8001 gold stars), and its weak spot.
  * - Hitzones: a cutaway of the monster seen side on, each part coloured by
  *   how well the chosen kind of damage goes in (cut, impact, shot or an
  *   element), and the table of every part's values.
@@ -41,6 +43,9 @@
 __attribute__((weak)) extern const u8 rf_window[];      /* window(hud, rect, text, alpha) */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): 0x8001 sprite */
 __attribute__((weak)) extern const u8 rf_hud_sprites[]; /* HUD sprite table */
+/* Weak: left out on a disc whose crown code isn't found (src/patches/monster-hp.ts), and then no crowns show. */
+__attribute__((weak)) extern const u8 rf_crowns[];              /* the Guild Card's crown table */
+__attribute__((weak)) extern const u8 *const rf_crown_groups[]; /* by emID: its group's emIDs */
 /* Built per disc (src/patches/bestiary.ts). */
 extern const u8 rf_bestiary[];
 /* Hook 8's site for the list's run call; its draw call's follows. */
@@ -229,8 +234,63 @@ static int has_sprites(void) { return rf_hud_sprite && rf_hud_sprites; }
 static u32 sprite_index(const void *record) {
   return (((u32)record - (u32)rf_hud_sprites) >> 2) * 0xaaaaaaabu;
 }
+static void hud_sprite_at(s32 x, s32 y, s32 w, s32 h, u32 index) {
+  if (w > 0 && h > 0) rf_call8(rf_hud_sprite, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, index, 0, 0);
+}
 static void hud_sprite(s32 x, s32 y, s32 w, s32 h, const void *record) {
-  if (w > 0 && h > 0) rf_call8(rf_hud_sprite, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, sprite_index(record), 0, 0);
+  hud_sprite_at(x, y, w, h, sprite_index(record));
+}
+
+/*
+ * A crown not yet won: its silhouette in dark ink, w×h (16×12 for the big
+ * crown, 12×9 for the mini): three points over a body and a band.
+ */
+static void crown_shadow(s32 x, s32 y, s32 w, s32 h) {
+  static const u8 parts[][4] = {
+      /* x, y, w, h on a 16×12 crown */
+      {1, 1, 3, 4}, {7, 0, 2, 5}, {12, 1, 3, 4}, {2, 4, 12, 4}, {1, 8, 14, 3},
+  };
+  for (u32 k = 0; k < sizeof parts / sizeof parts[0]; k++) {
+    const u8 *p = parts[k];
+    const s32 px = x + p[0] * w / 16, py = y + p[1] * h / 12;
+    const s32 pw = (p[0] + p[2]) * w / 16 - p[0] * w / 16, ph = (p[1] + p[3]) * h / 12 - p[1] * h / 12;
+    fill(px, py, pw, ph, 0x3b2c1e, 0xb0);
+  }
+}
+
+/*
+ * The Guild Card's crowns for em's group, as the card gives them: its
+ * largest record across the group against the gold and silver thresholds,
+ * its smallest against the mini one. *big is GOLD_CROWN_SPRITE,
+ * SILVER_CROWN_SPRITE or 0, *mini 1 for a mini crown. Returns 0 if the group
+ * has no crowns (or the table isn't linked).
+ */
+static u32 crowns(u32 em, u32 *big, u32 *mini) {
+  *big = *mini = 0;
+  if (!rf_crowns || !rf_crown_groups || !save) return 0;
+  for (u32 i = 0; i < CROWN_ENTRIES; i++) {
+    const u8 *c = rf_crowns + i * CROWN_BYTES;
+    const s32 silver = *(const s16 *)(c + CROWN_SILVER), gold = *(const s16 *)(c + CROWN_GOLD),
+              small = *(const s16 *)(c + CROWN_MINI);
+    if (!silver && !gold && !small) continue;
+    const u8 *group = rf_crown_groups[c[CROWN_GROUP]];
+    if (!group) continue;
+    u32 member = 0;
+    for (u32 k = 0; k < EM_SPECIES && group[k] != CROWN_GROUP_END; k++) member |= group[k] == em;
+    if (!member) continue;
+    s32 largest = 0, smallest = 0;
+    for (u32 k = 0; k < EM_SPECIES && group[k] != CROWN_GROUP_END; k++) {
+      const s32 l = *(const u16 *)(save + SAVE_LARGEST + group[k] * 2);
+      const s32 s = *(const u16 *)(save + SAVE_SMALLEST + group[k] * 2);
+      if (l > largest) largest = l;
+      if (s && (!smallest || s < smallest)) smallest = s;
+    }
+    if (largest && largest >= gold) *big = GOLD_CROWN_SPRITE;
+    else if (largest && largest >= silver) *big = SILVER_CROWN_SPRITE;
+    *mini = smallest && smallest <= small;
+    return 1;
+  }
+  return 0;
 }
 
 typedef struct {
@@ -613,6 +673,18 @@ static void draw_overview(const struct entry *e) {
   put(c_body);
   number(captured);
   print_shadow(PAGE_IN, y, label_c);
+  /*
+   * At the line's end, its crowns: gold or silver for the largest, the gold
+   * one smaller for the mini; a dark silhouette for each not yet won.
+   */
+  u32 big, mini;
+  if (spr && crowns(e->em, &big, &mini)) {
+    const s32 mx = PAGE_X + PAGE_W - 10 - 12, bx = mx - 4 - 16;
+    if (big) hud_sprite_at(bx, y - 1, 16, 12, big);
+    else crown_shadow(bx, y - 1, 16, 12);
+    if (mini) hud_sprite_at(mx, y + 1, 12, 9, GOLD_CROWN_SPRITE);
+    else crown_shadow(mx, y + 1, 12, 9);
+  }
   /* Weak to: the elements' stars, from the part each goes in best. */
   y += 16;
   put("Weak to");

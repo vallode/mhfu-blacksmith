@@ -246,6 +246,7 @@ function book(
         s16(rec),
         s16(rec + 2),
         cpu.u16(rec + 8),
+        arg(5),
       ]);
       return 0;
     });
@@ -259,6 +260,7 @@ function book(
   }
   g.init(0, SAVE);
   return {
+    cpu,
     /** A frame of the list open: its run with `buttons`, then its draw. */
     frame(buttons = 0) {
       prints.length = 0;
@@ -412,4 +414,85 @@ test("with window and HUD sprites linked, renders notched index, 0x8001 parchmen
     );
   }
   assert.ok(f.fills < 2500, `status fills: ${f.fills}`);
+});
+
+/** Where the crown test puts the Guild Card's crown table and groups (EU's own addresses). */
+const CROWNS = 0x08930bdc;
+const CROWN_GROUPS = 0x0899bf40;
+const GROUP_LISTS = 0x0899c200;
+const SAVE_LARGEST = 0x4580;
+const SAVE_SMALLEST = 0x4634;
+const SILVER = 31;
+const GOLD = 32;
+
+test("the Overview shows the Guild Card's crowns for the monster's group", () => {
+  const sprites = { rf_hud_sprite: 0x0882af70, rf_hud_sprites: 0x089391a8 };
+  // The page first shown: the first monster of the first family.
+  const data = (prepareBestiary(bestiaryGame()) as Bestiary).data;
+  const count = data.readUInt16LE(0);
+  const first = Array.from({ length: count }, (_, k) => bestiaryEntry(data, k)).find(
+    (e) => e.family === 0,
+  )!;
+  const em = first.em;
+  const kin = em === 1 ? 2 : 1; // another member of its group
+
+  /** The book with a crown table: entry 5 covers `[em, kin]` (silver 115, gold 123, mini 90) unless `thresholds` says otherwise. */
+  function crowned(
+    records: { largest?: [number, number]; smallest?: [number, number] },
+    { thresholds = [115, 123, 90], member = true } = {},
+  ) {
+    const g = book({ ...sprites, rf_crowns: CROWNS, rf_crown_groups: CROWN_GROUPS });
+    const { cpu } = g;
+    const entry = CROWNS + 5 * 14;
+    cpu.setU8(entry + 3, em);
+    thresholds.forEach((t, j) => cpu.setU16(entry + 4 + 2 * j, t));
+    cpu.setU32(CROWN_GROUPS + em * 4, GROUP_LISTS);
+    const list = member ? [em, kin, 0xff] : [kin, 0xff];
+    list.forEach((id, j) => cpu.setU8(GROUP_LISTS + j, id));
+    const [l0, l1] = records.largest ?? [0, 0];
+    const [s0, s1] = records.smallest ?? [0, 0];
+    cpu.setU16(SAVE + SAVE_LARGEST + em * 2, l0);
+    cpu.setU16(SAVE + SAVE_LARGEST + kin * 2, l1);
+    cpu.setU16(SAVE + SAVE_SMALLEST + em * 2, s0);
+    cpu.setU16(SAVE + SAVE_SMALLEST + kin * 2, s1);
+    /** The crowns drawn, as [sprite, width, height]. */
+    return g
+      .frame()
+      .sprites.filter((q) => q[7] === SILVER || q[7] === GOLD)
+      .map(([, , w, h, , , , index]) => [index, w, h]);
+  }
+  const big = (index: number) => [index, 16, 12];
+  const mini = [GOLD, 12, 9];
+
+  assert.deepEqual(crowned({ largest: [123, 0] }), [big(GOLD)], "at least gold: a gold crown");
+  assert.deepEqual(crowned({ largest: [122, 0] }), [big(SILVER)], "at least silver: a silver one");
+  assert.deepEqual(crowned({ largest: [114, 0] }), [], "below silver: none");
+  assert.deepEqual(crowned({ smallest: [90, 0] }), [mini], "at most mini: the small gold one");
+  assert.deepEqual(crowned({ smallest: [91, 0] }), [], "above mini: none");
+  assert.deepEqual(crowned({}), [], "no records, no crowns");
+  assert.deepEqual(
+    crowned({ largest: [100, 124], smallest: [100, 89] }),
+    [big(GOLD), mini],
+    "the group's records count together, as on the Guild Card",
+  );
+  assert.deepEqual(
+    crowned({ smallest: [0, 95] }),
+    [],
+    "a member without a record doesn't count as the smallest",
+  );
+  assert.deepEqual(
+    crowned({ largest: [200, 0], smallest: [50, 0] }, { thresholds: [0, 0, 0] }),
+    [],
+    "a group without crowns shows none",
+  );
+  assert.deepEqual(
+    crowned({ largest: [200, 0], smallest: [50, 0] }, { member: false }),
+    [],
+    "a monster in no crowned group shows none",
+  );
+
+  // Without the crown table (a disc whose crown code isn't found), none at all.
+  const plain = book(sprites);
+  plain.cpu.setU16(SAVE + SAVE_LARGEST + em * 2, 200);
+  assert.ok(!plain.frame().sprites.some((q) => q[7] === SILVER || q[7] === GOLD));
 });
