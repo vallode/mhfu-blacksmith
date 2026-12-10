@@ -486,6 +486,15 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
   }
 }
 
+/* A chef's XP for a meal: the first working chef's counts the meal eaten (the chef route's gate). */
+static void count_meal(u32 i) {
+  for (u32 c = 0; c < CHEFS; c++) {
+    if (chef(c)[0] != CHEF_WORKING) continue;
+    if (c == i && data->gate_meals < 0xffff) data->gate_meals++;
+    break;
+  }
+}
+
 /* The Kitchen's calls: the meal's clear at a quest's end, a chef's meal XP. */
 static void felyne_kitchen_call(struct rf_menu *m, u32 k) {
   const u32 *a = m->args;
@@ -501,15 +510,23 @@ static void felyne_kitchen_call(struct rf_menu *m, u32 k) {
     data->felyne_carried = 0;
   } else if (k == 1) {
     /* A working chef's XP for the meal: the first one's counts the meal. */
-    for (u32 i = 0; i < CHEFS; i++) {
-      if (chef(i)[0] != CHEF_WORKING) continue;
-      if (i == a[1] && data->gate_meals < 0xffff) data->gate_meals++;
-      break;
-    }
+    count_meal(a[1]);
     if (!felyne_has(FP_FAST_LEARNERS)) return;
     m->result = (s32)rf_forward(m, a[0], a[1], a[2] * 2, a[3]);
     m->handled = 1;
   }
+}
+
+/*
+ * A meal eaten at the Gathering Hall's table (hall-meals.c), which gives the chefs their XP itself,
+ * not at the Kitchen's call above: the XP chef `i` gets for it, and the meal counted as eaten as the
+ * Kitchen counts its own, on the first working chef's XP. Fast Learners doubles the XP. Both only
+ * where the Kitchen's code was found, as at the Kitchen.
+ */
+s32 rf_felyne_hall_meal_xp(u32 i, s32 xp) {
+  if (!data || (u32)rf_felyne_kitchen != 1) return xp;
+  count_meal(i);
+  return felyne_has(FP_FAST_LEARNERS) ? xp * 2 : xp;
 }
 
 /* The game_sub tables, each frame it's loaded: as owned perks want them, else as on the disc. */
