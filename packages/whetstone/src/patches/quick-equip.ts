@@ -41,7 +41,11 @@
  * hidden hunter is out of a frame's drawing before step 18 takes the model
  * apart. A rebuild with one new part then takes about five frames, most of
  * them the file's. And where the grid has just opened the confirmation for
- * putting a piece on, it runs the grid again with the confirm button.
+ * putting a piece on, it runs the grid again with the confirm button. While
+ * the grid waits in step 2 (no buttons until the queue is idle, `+0x3B` 1 once
+ * the stats are worked out again), the blob runs it as step 0 with only the
+ * d-pad, L and R, so the cursor moves while the piece loads; favorites.c
+ * steers its filtered list then too.
  */
 import { QUICK_EQUIP_OBJECTS } from "../blob/quick-equip-object.js";
 import { decodeObjects } from "../blob/link.js";
