@@ -22,7 +22,7 @@
  *
  *   0x00  "WHSTUNDO"
  *   0x08  format (1)
- *   0x0C  the original's size, in sectors
+ *   0x0C  the original's size, in bytes
  *   0x10  the patched disc's size, in sectors
  *   0x14  N, the sectors held
  *   0x18  FNV-1a of everything after the header
@@ -63,7 +63,8 @@ export interface UndoMeta {
 }
 
 export interface UndoRecord extends UndoMeta {
-  originalSectors: number;
+  /** The original's size in bytes: a disc needn't be whole sectors. */
+  originalBytes: number;
   patchedSectors: number;
   /** The sectors held, in order, each with its hash as patched. */
   entries: { sector: number; hash: number }[];
@@ -104,7 +105,7 @@ export function encodeUndo(record: UndoRecord): Buffer {
   const out = Buffer.alloc(dataAt + record.originals.length);
   out.write(MAGIC, 0, "latin1");
   out.writeUInt32LE(FORMAT, 0x08);
-  out.writeUInt32LE(record.originalSectors, 0x0c);
+  out.writeUInt32LE(record.originalBytes, 0x0c);
   out.writeUInt32LE(record.patchedSectors, 0x10);
   out.writeUInt32LE(count, 0x14);
   meta.copy(out, HEADER_SIZE);
@@ -126,7 +127,7 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
   if (fnv1a(bytes.subarray(HEADER_SIZE)) !== bytes.readUInt32LE(0x18)) {
     throw new UndoError("the undo record is damaged");
   }
-  const originalSectors = bytes.readUInt32LE(0x0c);
+  const originalBytes = bytes.readUInt32LE(0x0c);
   const patchedSectors = bytes.readUInt32LE(0x10);
   const count = bytes.readUInt32LE(0x14);
   const short = () => new UndoError("the undo record is the wrong size");
@@ -154,7 +155,7 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
   return {
     version,
     settings,
-    originalSectors,
+    originalBytes,
     patchedSectors,
     entries,
     originals: bytes.subarray(dataAt),
@@ -165,18 +166,30 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
 export function readUndo(iso: Iso9660Reader): UndoRecord | null {
   try {
     iso.stat(UNDO_ISO_PATH);
-  } catch {
-    return null;
+  } catch (error) {
+    // Only a disc without the file has no record; a directory that can't be
+    // read is a damaged disc, and saying "no record" would blame the wrong thing.
+    if ((error as Error).message.startsWith("Path not found")) return null;
+    throw new UndoError(`its files can't be read: ${(error as Error).message}`);
   }
-  return decodeUndo(iso.readFile(UNDO_ISO_PATH));
+  let bytes: Buffer;
+  try {
+    bytes = iso.readFile(UNDO_ISO_PATH);
+  } catch {
+    // Past the end of the file, most often: a copy or download that was cut short.
+    throw new UndoError("its undo record runs past the end of the disc, which may be cut short");
+  }
+  return decodeUndo(bytes);
 }
 
 /**
  * Adds the undo record to a finished image: the last write of a run, after
  * every other. Throws if any sector of the original was written that the
- * record doesn't hold.
+ * record doesn't hold. Returns why there's no record when the root
+ * directory has no room for one: the disc is still made, and can't be
+ * updated later.
  */
-export function writeUndo(image: PatchableImage, meta: UndoMeta): void {
+export function writeUndo(image: PatchableImage, meta: UndoMeta): string | null {
   const overlay = image.source;
   const original = overlay.original;
   const originalSectors = Math.ceil(original.totalBytes / SECTOR_SIZE);
@@ -199,14 +212,20 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta): void {
   });
   const record: UndoRecord = {
     ...meta,
-    originalSectors,
+    originalBytes: original.totalBytes,
     patchedSectors: 0,
     entries: sectors.map((sector) => ({ sector, hash: 0 })),
     originals,
   };
   // Written once to place it, then again, the same size and in place, with
   // the patched size and the hashes, which only then are final.
-  image.writeFile(UNDO_ISO_PATH, encodeUndo(record));
+  try {
+    image.writeFile(UNDO_ISO_PATH, encodeUndo(record));
+  } catch (error) {
+    // `writeFile` writes nothing until it knows the directory has room.
+    if (!/has no room for/.test((error as Error).message)) throw error;
+    return "No undo record: the disc's root directory has no room for it, so this disc can't be updated later. Keep your original.";
+  }
   const missed = inOriginal(overlay.changedSectorIndexes()).filter((s) => !held.has(s));
   if (missed.length) {
     throw new Error(`undo record: sectors ${missed.join(", ")} were written but not held`);
@@ -218,6 +237,7 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta): void {
   const final = encodeUndo(record);
   const result = image.replaceFile(UNDO_ISO_PATH, final);
   if (result.moved) throw new Error("undo record: moved on its second write");
+  return null;
 }
 
 /**
@@ -236,7 +256,8 @@ export class RestoredSource implements RandomAccessSource {
     if (file.totalBytes !== record.patchedSectors * SECTOR_SIZE) {
       throw new UndoError("this disc isn't the size Whetstone made it");
     }
-    if (record.originalSectors > record.patchedSectors) {
+    const originalSectors = Math.ceil(record.originalBytes / SECTOR_SIZE);
+    if (originalSectors > record.patchedSectors) {
       throw new UndoError("the undo record's sizes don't fit together");
     }
     const { entries } = record;
@@ -245,7 +266,7 @@ export class RestoredSource implements RandomAccessSource {
       let end = first + 1;
       while (end < entries.length && entries[end]!.sector === entries[end - 1]!.sector + 1) end++;
       const run = entries.slice(first, end);
-      if (run.some(({ sector }) => sector >= record.originalSectors)) {
+      if (run.some(({ sector }) => sector >= originalSectors)) {
         throw new UndoError("the undo record holds a sector past the original's end");
       }
       const bytes = file.read(run[0]!.sector * SECTOR_SIZE, run.length * SECTOR_SIZE);
@@ -258,7 +279,7 @@ export class RestoredSource implements RandomAccessSource {
       });
       first = end;
     }
-    this.totalBytes = record.originalSectors * SECTOR_SIZE;
+    this.totalBytes = record.originalBytes;
   }
 
   read(offset: number, length: number): Buffer {

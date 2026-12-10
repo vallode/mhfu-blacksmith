@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Release } from "whetstone/src/releases.js";
 import type { Response } from "../protocol.js";
-import { checkedMessage, discName, discUsable, outputName, releasesSince } from "../update.js";
+import {
+  checkedMessage,
+  compareVersions,
+  discName,
+  discUsable,
+  outputName,
+  releasesSince,
+} from "../update.js";
 
 type Checked = Extract<Response, { type: "checked" }>;
 
@@ -128,6 +135,24 @@ test("a disc from a Whetstone newer than the page says to reload it", () => {
       "Reload the page to get the newest Whetstone.",
     tone: "err",
   });
+});
+
+test("a disc from an older build that isn't a release is updated, with no saves warning", () => {
+  const r = disc({ patched: true, previous: { version: "2026.12.05", settings: "WSx" } });
+  const strict = [release(current), release("2026.12.08", false), release("2026.12.01")];
+  assert.deepEqual(checkedMessage(r, current, strict), {
+    text: `ULES01213 (EU) was made by Whetstone 2026.12.05. It'll be updated to ${current}.`,
+    tone: "ok",
+  });
+});
+
+test("compareVersions orders date versions by their parts as numbers", () => {
+  assert.ok(compareVersions("2026.12.09", "2026.12.10") < 0);
+  assert.ok(compareVersions("2026.12.10", "2026.12.09") > 0);
+  assert.ok(compareVersions("2026.12.09.2", "2026.12.09") > 0);
+  assert.ok(compareVersions("2026.12.09", "2026.12.09.2") < 0);
+  assert.ok(compareVersions("2026.12.09.10", "2026.12.09.9") > 0);
+  assert.equal(compareVersions("2026.12.09", "2026.12.09"), 0);
 });
 
 test("a Whetstone disc that restores to an unsupported one isn't supported", () => {

@@ -380,7 +380,8 @@ toolchain and what else was tried.
   `pnpm check:discs` checks that on the defaults disc. A disc whose
   Whetstone sectors were changed afterwards fails the hashes and isn't
   updated; changes elsewhere on it are kept, as they'd be in an original. Discs from before
-  the record still need the original. Its format is documented in the
+  the record still need the original, as does a disc whose root directory
+  had no room for the record (the run's log warns; the real discs have room). Its format is documented in the
   file; a new one takes the next format number and the old ones stay
   readable.
 

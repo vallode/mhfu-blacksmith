@@ -133,7 +133,11 @@ export async function runWhetstone(
     log(
       `Changed ${summary.files} DATA.BIN files${summary.discFiles ? `, added ${summary.discFiles} disc file${summary.discFiles === 1 ? "" : "s"}` : ""}; EBOOT ${summary.eboot}. Read-back check passed.`,
     );
-    writeUndo(image, { version: WHETSTONE_VERSION, settings: encodeWhetstoneSettings(settings) });
+    const noUndo = writeUndo(image, {
+      version: WHETSTONE_VERSION,
+      settings: encodeWhetstoneSettings(settings),
+    });
+    if (noUndo) log(`Warning: ${noUndo}`);
     segments = overlay.segments();
     if (opened.restored) segments = opened.restored.resolveSegments(segments);
   }

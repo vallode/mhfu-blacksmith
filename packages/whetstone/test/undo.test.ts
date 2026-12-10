@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
-import { SECTOR_SIZE } from "../src/disc/image.js";
+import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
+import { OverlaySource, PatchableImage, SECTOR_SIZE } from "../src/disc/image.js";
 import {
   decodeUndo,
   encodeUndo,
@@ -10,6 +11,7 @@ import {
   RestoredSource,
   UndoError,
   UNDO_ISO_PATH,
+  writeUndo,
   type UndoRecord,
 } from "../src/disc/undo.js";
 import { fnv1a } from "../src/hash.js";
@@ -61,7 +63,7 @@ function sampleRecord(): UndoRecord {
   return {
     version: "2026.12.09",
     settings: "WS1",
-    originalSectors: 30,
+    originalBytes: 30 * SECTOR_SIZE,
     patchedSectors: 31,
     entries: [{ sector: 5, hash: 0x12345678 }],
     originals,
@@ -83,7 +85,7 @@ test("encodeUndo and decodeUndo round-trip a record, padding and all", () => {
   const record: UndoRecord = {
     version: "2026.12.09",
     settings: "WSx",
-    originalSectors: 41,
+    originalBytes: 41 * SECTOR_SIZE - 100,
     patchedSectors: 43,
     entries: [
       { sector: 0, hash: 0xdeadbeef },
@@ -94,7 +96,7 @@ test("encodeUndo and decodeUndo round-trip a record, padding and all", () => {
   const decoded = decodeUndo(encodeUndo(record));
   assert.equal(decoded.version, record.version);
   assert.equal(decoded.settings, record.settings);
-  assert.equal(decoded.originalSectors, record.originalSectors);
+  assert.equal(decoded.originalBytes, record.originalBytes);
   assert.equal(decoded.patchedSectors, record.patchedSectors);
   assert.deepEqual(decoded.entries, record.entries);
   assert.ok(decoded.originals.equals(originals));
@@ -105,7 +107,7 @@ test("encodeUndo round-trips an empty list of held sectors", () => {
   const record: UndoRecord = {
     version: "v",
     settings: "",
-    originalSectors: 1,
+    originalBytes: SECTOR_SIZE,
     patchedSectors: 2,
     entries: [],
     originals: Buffer.alloc(0),
@@ -113,7 +115,7 @@ test("encodeUndo round-trips an empty list of held sectors", () => {
   const decoded = decodeUndo(encodeUndo(record));
   assert.equal(decoded.version, "v");
   assert.equal(decoded.settings, "");
-  assert.equal(decoded.originalSectors, 1);
+  assert.equal(decoded.originalBytes, SECTOR_SIZE);
   assert.equal(decoded.patchedSectors, 2);
   assert.deepEqual(decoded.entries, []);
   assert.equal(decoded.originals.length, 0);
@@ -230,7 +232,7 @@ test("RestoredSource refuses a file that isn't the size Whetstone made", async (
 test("RestoredSource refuses a record whose sizes don't fit together", async () => {
   const { patched } = await patchedDisc();
   const record = recordOn(patched);
-  const wrong = { ...record, originalSectors: record.patchedSectors + 1 };
+  const wrong = { ...record, originalBytes: (record.patchedSectors + 1) * SECTOR_SIZE };
   assert.throws(
     () => new RestoredSource(memorySource(patched), wrong),
     undoError(/sizes don't fit together/),
@@ -243,7 +245,7 @@ test("RestoredSource refuses a record that holds a sector past the original's en
   const wrong = {
     ...record,
     entries: [
-      { sector: record.originalSectors, hash: record.entries[0]!.hash },
+      { sector: Math.ceil(record.originalBytes / SECTOR_SIZE), hash: record.entries[0]!.hash },
       ...record.entries.slice(1),
     ],
   };
@@ -399,7 +401,7 @@ test("openDisc refuses a record that gives back a disc that's still patched", as
   // The patched sectors as their own "originals", and the size kept, gives the patched disc back.
   const same = withOriginals(patched, (_, bytes) => Buffer.from(bytes));
   const record = recordOn(same);
-  const sized = encodeUndo({ ...record, originalSectors: record.patchedSectors });
+  const sized = encodeUndo({ ...record, originalBytes: record.patchedSectors * SECTOR_SIZE });
   const entry = new Iso9660Reader(memorySource(same)).stat(UNDO_ISO_PATH);
   sized.copy(same, entry.lba * SECTOR_SIZE);
   assert.throws(() => openDisc(memorySource(same)), undoError(/unpatched/));
@@ -435,4 +437,76 @@ test("openForPatching restores a disc Whetstone made, and says who made it", asy
   assert.equal(opened.previous?.version, WHETSTONE_VERSION);
   assert.equal(opened.previous?.settings, recordOn(patched).settings);
   assert.equal(restored.totalBytes, Math.ceil(original.length / SECTOR_SIZE) * SECTOR_SIZE);
+});
+
+// ---------------------------------------------------------------- damaged and unusual discs
+
+/** A source over `image` that throws past its end, as the web app's file reader does. */
+function strictSource(image: Buffer): RandomAccessSource {
+  return {
+    totalBytes: image.length,
+    read: (offset, length) => {
+      if (offset < 0 || offset + length > image.length) throw new RangeError("read past the end");
+      return image.subarray(offset, offset + length);
+    },
+    close: () => {},
+  };
+}
+
+test("a Whetstone disc cut short in its undo record can't be updated, as an UndoError", async () => {
+  const { patched } = await patchedDisc();
+  const entry = new Iso9660Reader(memorySource(patched)).stat(UNDO_ISO_PATH);
+  const cut = patched.subarray(0, entry.lba * SECTOR_SIZE + SECTOR_SIZE);
+  assert.throws(() => openDisc(strictSource(cut)), undoError(/cut short/));
+});
+
+test("readUndo calls a directory it can't read a damaged disc, not one without a record", () => {
+  const broken = {
+    stat: () => {
+      throw new Error("bad directory record");
+    },
+  } as unknown as Iso9660Reader;
+  assert.throws(() => readUndo(broken), undoError(/can't be read: bad directory record/));
+});
+
+test("writeUndo leaves the record out when the root directory has no room, and says why", async () => {
+  const original = buildFixtureDisc();
+  class FullRoot extends PatchableImage {
+    override writeFile(path: string): never {
+      throw new Error(`/ has no room for ${path.slice(1)}`);
+    }
+  }
+  const image = new FullRoot(new OverlaySource(memorySource(original)));
+  const note = writeUndo(image, { version: WHETSTONE_VERSION, settings: "WS" });
+  assert.match(note ?? "", /no room for it, so this disc can't be updated later/);
+  assert.deepEqual(image.source.changedSectorIndexes(), [], "nothing was written");
+
+  class Broken extends PatchableImage {
+    override writeFile(): never {
+      throw new Error("something else");
+    }
+  }
+  const other = new Broken(new OverlaySource(memorySource(original)));
+  assert.throws(
+    () => writeUndo(other, { version: WHETSTONE_VERSION, settings: "WS" }),
+    /something else/,
+  );
+});
+
+test("an original that isn't whole sectors is given back at its own size, byte for byte", async () => {
+  const original = Buffer.concat([buildFixtureDisc(), Buffer.alloc(100, 0x5a)]);
+  const result = await runWhetstone(
+    memorySource(original),
+    defaultWhetstoneSettings(),
+    {},
+    () => {},
+  );
+  const patched = assemble(result.segments!, original);
+  const record = recordOn(patched);
+  assert.equal(record.originalBytes, original.length);
+  const restored = new RestoredSource(memorySource(patched), record);
+  assert.equal(restored.totalBytes, original.length);
+  assert.ok(restored.read(0, restored.totalBytes).equals(original));
+  const again = await runWhetstone(memorySource(patched), defaultWhetstoneSettings(), {}, () => {});
+  assert.ok(assemble(again.segments!, patched).equals(patched), "made again, the same disc");
 });

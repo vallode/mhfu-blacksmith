@@ -17,6 +17,21 @@ export function discName(d: Checked): string {
   return `${d.discId ?? "This disc"}${d.region ? ` (${d.region.toUpperCase()})` : ""}`;
 }
 
+/**
+ * Orders two date versions ("2026.12.09", "2026.12.09.2"): negative when `a`
+ * is older, positive when newer. Parts compare as numbers, and a missing
+ * part counts as 0, so "2026.12.09" < "2026.12.09.2".
+ */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
 /** The releases newer than `version`, newest first; none if it isn't one of them. */
 export function releasesSince(releases: readonly Release[], version: string): Release[] {
   const at = releases.findIndex((release) => release.version === version);
@@ -47,9 +62,10 @@ export function checkedMessage(
         tone: "ok",
       };
     }
-    // Undo records start with a release in the list, so a version that isn't
-    // there is newer than this page: a tab left open from before a release.
-    if (!releases.some((release) => release.version === r.previous!.version)) {
+    // Newer than this page: a tab left open from before a release. A version
+    // that's older but not in the list (a preview or local build) is updated
+    // as usual, with no saves warning, since its releases aren't known.
+    if (compareVersions(r.previous.version, current) > 0) {
       return {
         text: `${discName(r)} was made by Whetstone ${made}, newer than this page's ${formatWhetstoneVersion(current)}. Reload the page to get the newest Whetstone.`,
         tone: "err",
