@@ -78,7 +78,10 @@ const MARKED = 0x13;
 const REFUSED = 0x15;
 const GRID_RESULT = 0x77;
 
-function box(options: { pips?: boolean } = {}) {
+/** Where the test's stand-in for quick-equip.c's rf_quick_equip_loading is. */
+const QUICK_LOADING = 0x09a90000;
+
+function box(options: { pips?: boolean; quickEquip?: boolean } = {}) {
   const targets = Object.values(CALL).map((k) =>
     k === CALL.swap
       ? GAME.swap
@@ -94,7 +97,12 @@ function box(options: { pips?: boolean } = {}) {
   );
   const g = bootBlob({
     objects: [...favoritesObjects(), ...(options.pips ? improvePipsObjects() : [])],
-    externs: { ...EXTERNS, ...(options.pips ? PIPS : {}), rf_favorites_site: FIRST_SITE },
+    externs: {
+      ...EXTERNS,
+      ...(options.pips ? PIPS : {}),
+      ...(options.quickEquip ? { rf_quick_equip_loading: QUICK_LOADING } : {}),
+      rf_favorites_site: FIRST_SITE,
+    },
     hooks: {
       originals: [{ hook: HOOK.pad, target: PAD_READ }],
       calls: targets.map((target, k) => ({ call: 0x09a80000 + k * 0x100, target })),
@@ -653,4 +661,61 @@ test("with the improve pips on, Change Equipment still filters", () => {
   b.frame("change", CROSS);
   b.frame("change");
   assert.deepEqual(b.seen.at(-1)!.ids.slice(0, 2), [8, 0]);
+});
+
+test("while Quick equipment change loads a piece, the d-pad moves through the filter's pieces", () => {
+  const b = box({ quickEquip: true });
+  b.slot(0, 1, 1);
+  b.slot(1, 2, 3);
+  b.slot(5, 7, 5);
+  b.slot(905, 8, 6);
+  let loading = 0;
+  const asked: number[] = [];
+  b.cpu.native.set(QUICK_LOADING, () => {
+    asked.push(b.cpu.reg[4]! >>> 0);
+    return loading;
+  });
+  b.frame("change", SELECT);
+  b.frame("change", DOWN);
+  b.frame("change", CROSS);
+  assert.equal(b.cpu.u16(MENU + 0x42), 5);
+  // Equipping, and loading: the d-pad steers, and the game's grid doesn't get it.
+  b.cpu.setU8(MENU + 0x3a, 2);
+  loading = 1;
+  b.frame("change", RIGHT);
+  assert.equal(b.cpu.u16(MENU + 0x42), 905);
+  assert.equal(b.runs.at(-1), 0);
+  assert.equal(asked.at(-1), MENU);
+  // SELECT and the rest are left to the game's wait.
+  b.lists.length = 0;
+  b.frame("change", SELECT | CROSS);
+  assert.equal(b.runs.at(-1), SELECT | CROSS);
+  assert.deepEqual(b.lists, []);
+  // Equipping but not loading (Quick equipment change's wait isn't on): nothing moves.
+  loading = 0;
+  b.frame("change", LEFT);
+  assert.equal(b.cpu.u16(MENU + 0x42), 905);
+  assert.equal(b.runs.at(-1), LEFT);
+});
+
+test("without a filter, the d-pad while a piece loads is the game's", () => {
+  const b = box({ quickEquip: true });
+  b.slot(0, 1, 1);
+  b.slot(5, 7, 5);
+  b.cpu.native.set(QUICK_LOADING, () => 1);
+  b.cpu.setU8(MENU + 0x3a, 2);
+  b.frame("change", RIGHT);
+  assert.equal(b.cpu.u16(MENU + 0x42), 0);
+  assert.equal(b.runs.at(-1), RIGHT);
+});
+
+test("without Quick equipment change, a filtered list doesn't move while a piece is equipped", () => {
+  const b = mixed();
+  b.frame("change", SELECT);
+  b.frame("change", DOWN);
+  b.frame("change", CROSS);
+  b.cpu.setU8(MENU + 0x3a, 2);
+  b.frame("change", RIGHT);
+  assert.equal(b.cpu.u16(MENU + 0x42), 5);
+  assert.equal(b.runs.at(-1), RIGHT);
 });

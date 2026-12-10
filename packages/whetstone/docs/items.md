@@ -356,7 +356,9 @@ addresses; `src/patches/favorites.ts` has the details):
 it's chosen, without asking "Change Equipment." first. Taking a piece off (the
 cursor on what's worn) still asks, and so does a weapon of another kind, which
 takes the armor off. The hunter's new look then loads in a few frames rather
-than two thirds of a second, so "Equipping..." is gone almost at once. The
+than two thirds of a second, so "Equipping..." is gone almost at once, and
+the d-pad, L and R move the cursor while it loads (the other buttons wait for
+the new piece, so nothing else can be put on or closed meanwhile). The
 faster load is for every change of look that goes through the town's rebuild,
 Equipment Sets and Hair & Clothes too.
 
@@ -389,6 +391,21 @@ addresses; `src/patches/quick-equip.ts` has the details):
   Where the grid has just gone from 0 to 1 on a piece that isn't either of
   those, the blob runs the grid again with the confirm button (× on EU and
   US, ○ on JP and FUC, read from the grid's own test).
+- In step 2 the grid takes no buttons: its `+0x3B` is 0 until the rebuild
+  queue is idle, then it works out the hunter's stats again and sets it to 1,
+  and the frame after goes back to the grid (`+0x3A` 0). So the d-pad was
+  dropped for as long as the look loaded. While the game's wait still waits,
+  the blob runs the grid for the frame as step 0 with only the d-pad, L and R,
+  then puts the wait back (`+0x3A` 2 and its `+0x3B`), and gives Change
+  Equipment's run the wait's result. When the stats are done it runs the way
+  back and the grid in the same frame, again with only the d-pad, L and R:
+  Change Equipment's run (and [Favorite equipment](#favorite-equipment)'s, on
+  it) saw the wait this frame, so the other buttons wait for the next.
+  Favorites' filtered list steers with the d-pad during the load as it does
+  in the grid (quick-equip.c's `rf_quick_equip_loading` tells it), so the
+  cursor moves through the filter's pieces. Seen in PPSSPP on the EU disc
+  (the Item Box in Pokke): the cursor moved while `+0x3A` was still 2, every
+  press landed, and × or ○ during the load did nothing until it ended.
 
 ## Wardrobe
 

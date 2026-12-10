@@ -205,19 +205,36 @@ function game() {
   });
 
   // The grid: the confirm button opens the confirmation on a piece (falling
-  // into its code without the button); there it equips, ○ goes back.
+  // into its code without the button); there it equips, ○ goes back. Step 2
+  // waits for the queue, then works out the stats (+0x3B 1), and the frame
+  // after goes back to the grid. In the grid, ○ closes Change Equipment
+  // (step 7 here, standing for the parent's close).
   const equipped: number[] = [];
-  const pressed: number[] = [];
+  const pressed: { step: number; buttons: number }[] = [];
+  let busy = false;
+  let stats = 0;
   cpu.native.set(CALLS[1]!.target, () => {
     assert.equal(arg(0), MENU);
     const buttons = arg(1);
-    pressed.push(buttons);
     const step = cpu.u8(MENU + 0x3a);
+    pressed.push({ step, buttons });
     if (step === 0 && buttons & CONFIRM) cpu.setU8(MENU + 0x3a, 1);
+    else if (step === 0 && buttons & CIRCLE) cpu.setU8(MENU + 0x3a, 7);
     else if (step === 1 && buttons & CONFIRM) {
       equipped.push(cpu.u32(MENU + 0x50));
       cpu.setU8(MENU + 0x3a, 2);
+      cpu.setU8(MENU + 0x3b, 0);
     } else if (step === 1 && buttons & CIRCLE) cpu.setU8(MENU + 0x3a, 0);
+    else if (step === 2 && cpu.u8(MENU + 0x3b) === 0) {
+      if (!busy) {
+        stats++;
+        cpu.setU8(MENU + 0x3b, 1);
+      }
+      return 0;
+    } else if (step === 2) {
+      cpu.setU8(MENU + 0x3a, 0);
+      return 0;
+    }
     return RESULT;
   });
 
@@ -225,11 +242,14 @@ function game() {
 
   return {
     cpu,
+    symbol: g.symbol,
     ran,
     equipped,
     pressed,
     loading,
     setFileReady: (ready: boolean) => (fileReady = ready),
+    setBusy: (b: boolean) => (busy = b),
+    stats: () => stats,
     step: () => cpu.u32(stepAt),
     /** A frame of the rebuild queue. */
     rebuild: () => cpu.call(hooks.calls[0]!, [QUEUE, 0, 0, 0]) >>> 0,
@@ -240,6 +260,8 @@ function game() {
       return cpu.call(hooks.calls[1]!, [MENU, buttons, 0, 0]) >>> 0;
     },
     gridStep: () => cpu.u8(MENU + 0x3a),
+    /** The buttons each call of the grid saw, with its step. */
+    seen: () => pressed.map(({ step, buttons }) => [step, buttons]),
   };
 }
 
@@ -284,7 +306,10 @@ test("the confirm button on a piece puts it on in the same frame", () => {
   assert.equal(g.grid(CONFIRM, 7), RESULT);
   assert.deepEqual(g.equipped, [7]);
   assert.equal(g.gridStep(), 2);
-  assert.deepEqual(g.pressed, [CONFIRM, CONFIRM]);
+  assert.deepEqual(
+    g.pressed.map((p) => p.buttons),
+    [CONFIRM, CONFIRM],
+  );
 });
 
 test("taking a piece off still asks, and ○ goes back", () => {
@@ -294,7 +319,10 @@ test("taking a piece off still asks, and ○ goes back", () => {
   assert.deepEqual(g.equipped, []);
   g.grid(CIRCLE, 0);
   assert.equal(g.gridStep(), 0);
-  assert.deepEqual(g.pressed, [CONFIRM, CIRCLE]);
+  assert.deepEqual(
+    g.pressed.map((p) => p.buttons),
+    [CONFIRM, CIRCLE],
+  );
 });
 
 test("a weapon of another kind still asks", () => {
@@ -304,7 +332,10 @@ test("a weapon of another kind still asks", () => {
   assert.deepEqual(g.equipped, []);
   g.grid(CONFIRM, 7, 2);
   assert.deepEqual(g.equipped, [7]);
-  assert.deepEqual(g.pressed, [CONFIRM, CONFIRM]);
+  assert.deepEqual(
+    g.pressed.map((p) => p.buttons),
+    [CONFIRM, CONFIRM],
+  );
 });
 
 test("the grid runs once in a frame that opens nothing", () => {
@@ -312,5 +343,128 @@ test("the grid runs once in a frame that opens nothing", () => {
   g.grid(0);
   g.grid(0x10);
   assert.equal(g.gridStep(), 0);
-  assert.deepEqual(g.pressed, [0, 0x10]);
+  assert.deepEqual(
+    g.pressed.map((p) => p.buttons),
+    [0, 0x10],
+  );
+});
+
+const UP = 0x10;
+const NAVIGATION = 0x10 | 0x20 | 0x40 | 0x80 | 0x100 | 0x200;
+
+test("while the piece loads, the d-pad moves the grid's cursor and the wait stays", () => {
+  const g = game();
+  g.grid(CONFIRM, 7);
+  g.setBusy(true);
+  g.pressed.length = 0;
+  // Every button held: the wait runs as the game's, then the grid sees only the d-pad, L and R.
+  const all = 0xffff;
+  assert.equal(g.grid(all), 0, "the wait's result");
+  assert.deepEqual(g.seen(), [
+    [2, all],
+    [0, all & NAVIGATION],
+  ]);
+  assert.equal(g.gridStep(), 2);
+  assert.equal(g.stats(), 0);
+  assert.deepEqual(g.equipped, [7]);
+  // Nothing pressed: the same, and still waiting.
+  g.pressed.length = 0;
+  assert.equal(g.grid(0), 0);
+  assert.deepEqual(g.seen(), [
+    [2, 0],
+    [0, 0],
+  ]);
+  assert.equal(g.gridStep(), 2);
+});
+
+test("○ can't close Change Equipment while the piece loads", () => {
+  const g = game();
+  g.grid(CONFIRM, 7);
+  g.setBusy(true);
+  g.grid(CIRCLE);
+  assert.equal(g.gridStep(), 2);
+});
+
+test("a confirm button while the piece loads equips nothing", () => {
+  const g = game();
+  g.grid(CONFIRM, 7);
+  g.setBusy(true);
+  g.grid(CONFIRM, 9);
+  assert.deepEqual(g.equipped, [7]);
+  assert.equal(g.gridStep(), 2);
+});
+
+test("when the piece has loaded, the stats, the way back and the grid's cursor run in one frame", () => {
+  const g = game();
+  g.grid(CONFIRM, 7);
+  g.setBusy(false);
+  g.pressed.length = 0;
+  // The confirm button too: only the d-pad reaches the grid this frame.
+  assert.equal(g.grid(UP | CONFIRM), 0, "the wait's result");
+  assert.deepEqual(g.seen(), [
+    [2, UP | CONFIRM],
+    [2, UP | CONFIRM],
+    [0, UP],
+  ]);
+  assert.equal(g.stats(), 1);
+  assert.equal(g.gridStep(), 0);
+  assert.deepEqual(g.equipped, [7]);
+});
+
+test("after the piece has loaded, the confirm button puts the next piece on", () => {
+  const g = game();
+  g.grid(CONFIRM, 7);
+  g.grid(0);
+  g.grid(CONFIRM, 9);
+  assert.deepEqual(g.equipped, [7, 9]);
+  assert.equal(g.gridStep(), 2);
+});
+
+test("the wait's last frame, if the game left it, goes back to the grid and runs its cursor", () => {
+  const g = game();
+  g.cpu.setU8(MENU + 0x3a, 2);
+  g.cpu.setU8(MENU + 0x3b, 1);
+  g.grid(UP | CONFIRM);
+  assert.deepEqual(g.seen(), [
+    [2, UP | CONFIRM],
+    [0, UP],
+  ]);
+  assert.equal(g.gridStep(), 0);
+});
+
+test("whatever the grid does in the cursor's frame, the wait and its stats step stay", () => {
+  const g = game();
+  g.grid(CONFIRM, 7);
+  g.setBusy(true);
+  // A grid that changes its step and the wait's byte on the d-pad (none does).
+  g.cpu.native.set(CALLS[1]!.target, () => {
+    if (g.cpu.u8(MENU + 0x3a) === 0) {
+      g.cpu.setU8(MENU + 0x3a, 5);
+      g.cpu.setU8(MENU + 0x3b, 1);
+    }
+    return RESULT;
+  });
+  g.grid(UP);
+  assert.equal(g.gridStep(), 2);
+  assert.equal(g.cpu.u8(MENU + 0x3b), 0);
+});
+
+test("rf_quick_equip_loading says whether the grid is waiting for its piece", () => {
+  const g = game();
+  const loading = (menu = MENU) => g.cpu.call(g.symbol("rf_quick_equip_loading"), [menu]);
+  assert.equal(loading(), 0, "nothing equipped yet");
+  g.grid(CONFIRM, 7);
+  assert.equal(loading(), 1, "from the frame it's put on");
+  assert.equal(loading(MENU + 0x100), 0, "another menu");
+  g.setBusy(true);
+  g.grid(0);
+  assert.equal(loading(), 1, "still loading");
+  g.cpu.setU8(MENU + 0x3a, 0);
+  assert.equal(loading(), 0, "the grid no longer waits");
+  g.cpu.setU8(MENU + 0x3a, 2);
+  g.setBusy(false);
+  g.grid(0);
+  assert.equal(loading(), 0, "loaded");
+  g.grid(CONFIRM, 0);
+  assert.equal(loading(), 0, "a confirmation isn't a wait");
 });

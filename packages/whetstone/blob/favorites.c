@@ -116,6 +116,9 @@ typedef struct {
   u8 line_height, pad[3];
 } rf_rect;
 
+/* quick-equip.c, when it's in: whether Change Equipment's grid is waiting for a piece to load. */
+__attribute__((weak)) int rf_quick_equip_loading(const u8 *menu);
+
 static u8 *save;
 static u8 held;        /* △ is down, and nothing that turns a page has been */
 static u8 tapped;      /* counts down from a tap, for the grid's next draw */
@@ -509,6 +512,10 @@ static void run(struct rf_menu *call, u32 site) {
     }
   } else {
     choosing = 0;
+    /* Quick equipment change moves the cursor while a piece loads: through the filter's pieces. */
+    if (site == SITE_CHANGE && filter != ALL && rf_quick_equip_loading &&
+        rf_quick_equip_loading(menu))
+      b = steer(menu, b);
   }
   call->result = (s32)rf_forward(call, call->args[0], b, call->args[2], call->args[3]);
   call->handled = 1;
