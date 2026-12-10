@@ -19,6 +19,9 @@
  *   point, that has gathers left or never runs out, the gather starts over
  *   once its item has arrived, before the hunter gets up. A stack that breaks away is followed
  *   by the next best tool.
+ * - A gather that doesn't start over, with ○ held since before its item,
+ *   spends the press: hook 8 drops ○'s calls until ○ is let go, so the hunter
+ *   doesn't get down again at an empty point after getting up.
  *
  * What the game does (EU):
  * - The hunter's action update (game_task 0x09AA0D08) starts a gather at step
@@ -149,12 +152,22 @@ static u32 with_slot(const void *fn, u8 *hunter, int slot, u32 mode) {
   return result;
 }
 
+static u8 kept;  /* ○ held since before this gather's item */
+static u8 spent; /* that ○ starts nothing more until it's let go */
+
 /* ○'s call of use-at-spot(hunter, mode): at a mining or bug point, the tool's; at a fishing spot, a bait's. */
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || m->site - (u32)rf_gather_site >= (u32)rf_gather_calls) return;
   u8 *hunter = (u8 *)m->args[0];
-  if (!hunter || hunter[HUNTER_NO_ITEM] || (*(u32 *)(hunter + HUNTER_LOADED) & ITEM_BARRED)) return;
+  if (!hunter) return;
+  /* A spent ○ still carves. */
+  if (spent && !rf_carve_in_reach(hunter)) {
+    m->result = 0;
+    m->handled = 1;
+    return;
+  }
+  if (hunter[HUNTER_NO_ITEM] || (*(u32 *)(hunter + HUNTER_LOADED) & ITEM_BARRED)) return;
   if (blocked(hunter) || rf_carve_in_reach(hunter)) return;
   u32 found[8] __attribute__((aligned(16)));
   s16 *kind = (s16 *)&found[4];
@@ -196,6 +209,7 @@ static u32 motion_of(u32 action) {
 static void forget(void) {
   held_hunter = held_node = node_list = 0;
   wait = live = 0;
+  kept = spent = 0;
   tools_before = 0;
 }
 
@@ -265,9 +279,10 @@ static void again(u8 *hunter, u32 motion, int fast) {
 
 /*
  * Hold to gather: once a gather has given its item, with its button held and
- * gathers left at its point (or a point that never runs out), it starts over. A gather that took nothing from a
- * point is left to end, as is a mine or net whose last tool just broke. (A
- * kit's tool was never in the pouch.)
+ * gathers left at its point (or a point that never runs out), it starts over.
+ * A gather that took nothing from a point is left to end, as is a mine or net
+ * whose last tool just broke. (A kit's tool was never in the pouch.) Either
+ * way, and at a point just emptied, a ○ held through it is spent.
  */
 static void pad(u8 *ctrl) {
   u8 *hunter = held_hunter;
@@ -278,12 +293,15 @@ static void pad(u8 *ctrl) {
     return;
   }
   live--;
+  const int circle = (*(u32 *)(ctrl + 4) & RF_BUTTON_CIRCLE) != 0;
+  if (!circle) kept = spent = 0;
   const u32 motion = motion_of(hunter[UNIT_ACTION]);
   if (!motion) {
     held_node = 0;
     wait = 0;
     return;
   }
+  if (circle && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) kept = 1;
   const int hand = motion == MOTION_HAND;
   u16 *tool = (u16 *)(hunter + HUNTER_TOOL);
   if (!hand && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) tools_before = carried(*tool);
@@ -298,7 +316,10 @@ static void pad(u8 *ctrl) {
     return;
   }
   if (!held_node) held_node = endless_node(hunter, motion);
-  if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) return;
+  if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) {
+    spent = kept;
+    return;
+  }
   /* A carve that came into reach takes ○ from here, as a press would. */
   if (rf_carve_in_reach(hunter)) return;
   /* A tool is used with □ or ○. */
@@ -307,7 +328,10 @@ static void pad(u8 *ctrl) {
   if (!hand && tools_before > 0 && !carried(*tool)) {
     const u16 *kind = motion == MOTION_NET ? nets : picks;
     const int slot = best(kind, TOOLS);
-    if (slot < 0) return;
+    if (slot < 0) {
+      spent = kept;
+      return;
+    }
     *tool = pouch_at((u32)slot)[0];
   }
   again(hunter, motion, fast);
