@@ -404,9 +404,9 @@ game's keyboard, as [Item sets](#item-sets) do; registering over a look
 and deleting one ask first. A piece the hunter's sex can't wear is grey
 in the list and the real piece shows in its place. The look shows in
 town, in quests and in the Gathering Hall, and other players see it
-online: it goes with your hunter when you join a Gathering Hall, so a look
-worn or taken off in a hall shows to the others the next time you join
-one. [Hide helmet](hunter.md#hide-helmet)
+online: it goes with your hunter when you join a Gathering Hall, and a look
+worn or taken off in a hall shows to the others within moments, and on the
+quests you go on from it. [Hide helmet](hunter.md#hide-helmet)
 still hides the helmet under a look. The looks are in Whetstone's save
 data. It's blob code (`blob/wardrobe.c`) on the START menu's hook, so it
 goes in with the START menu entry.
@@ -454,7 +454,30 @@ details):
   read nothing of the players table but record n, so the shadow holds only
   that record. Seen on EU with
   two instances in an online Gathering Hall and on a quest posted and
-  joined from it. A change made in a hall isn't sent until the next join:
-  the game sends the whole record only then (a real Change Equipment in a
-  hall doesn't reach the others either), and joining a posted quest sends
-  nothing new, so the quest's records hold the look of the hall join.
+  joined from it.
+- A change made in a hall: the game sends the whole record only when a
+  hunter joins (a real Change Equipment in a hall doesn't reach the others
+  either), and joining a posted quest sends nothing new, so the quest's
+  records hold the look of the hall join. So while the game is online (the
+  network state's online word, EU `*0x08A631A0` +0xF7A57C, bit 0), the blob
+  opens a PDP socket of its own on port 20102, beside the game's in the
+  hall's ad hoc group (online play meets only Whetstone discs, so every
+  peer has one; the [village ghosts](multiplayer.md#village-ghosts) use 20100), with
+  [Online](multiplayer.md#online)'s calls. Each hunter broadcasts 20 bytes, `WRD1`,
+  the record's hunter ID and the look's 6 bytes as packed for the record,
+  when the look changes and every 2 seconds for anyone who joined since.
+  Each look heard is kept by hunter ID (8 at most, the longest unheard
+  forgotten) and wins over the member lists; one said as none shows the
+  real armor. A changed look has the hall respawn that hunter: lobby_task's
+  spawn queue (EU `*0x09B23690`, 0x84-byte requests, the one Hide helmet's
+  rebuild uses) takes a spawn request (type 1, the player at +4, the record
+  +0x10..+0x8B at +8, state +0x420) for a player whose unit exists as a
+  despawn first (EU 0x09A7D598), and their model loads again through the
+  getters, where they stand. The whole record goes in: +0x88 is the hunter
+  ID's last byte. A hall's hunters are the lobby hunter class (EU vtable
+  0x089BAF3C; a quest's are 0x089BB2AC), the unit manager `*0x09A4F0C4`
+  (+0xC, a unit a player); in a quest nothing is respawned, and its hunters
+  are built from the looks heard. Going offline closes the socket and
+  forgets them. Without online play the calls aren't linked and a look
+  reaches the others at the next join. Whetstone's ad hoc server relays the
+  packets like any other and never answers them.

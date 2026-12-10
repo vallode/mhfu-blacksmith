@@ -540,3 +540,23 @@ function makeLinker2() {
   const { store, linker } = makeLinker();
   return { store, hub: new Hub({ flushMs: 0, linker }) };
 }
+
+test("a Wardrobe look on port 20102 goes to the others in the hall; its copy to the beacon is never answered", () => {
+  // blob/wardrobe.c: 'WRD1', an 8-byte hunter ID, the look's 6 bytes and 2 zeros, broadcast.
+  const look = new Uint8Array(20);
+  look.set([0x57, 0x52, 0x44, 0x31]);
+  look.set([1, 2, 3, 4, 5, 6, 7, 8], 4);
+  const port = 20102 + 10000; // PPSSPP's offset port on the relay
+  const { linker } = makeLinker();
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1, "HALL0001", port);
+  const b = player(hub, 2, "HALL0001", port);
+  hub.data(a.po, pdp(new Uint8Array(6).fill(0xff), port, look));
+  assert.deepEqual(
+    datagrams(b.po.take()).map((d) => [d.port, [...d.payload]]),
+    [[port, [...look]]],
+  );
+  hub.data(a.po, pdp(BEACON_BSSID, port, look));
+  assert.equal(a.po.take().length, 0);
+  assert.equal(b.po.take().length, 0);
+});
