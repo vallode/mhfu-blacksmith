@@ -363,7 +363,11 @@ linked). The page is the chosen monster's, one of three:
   EU and US discs, built in for JP), its large stylized monster sprite
   (36×36 cell on cockpit texture `0x8002` set 11, framed on the `0x8001`
   dark hide plaque), how many the hunter slew and captured (the save's
-  counts above), what it's weak to (up to three native `0x8001` gold stars
+  counts above), the Guild Card's crowns for its group (its largest record
+  across the group against the gold and silver sizes, its smallest against
+  the mini, as the card checks; the HUD's gold and silver crowns, the gold
+  one smaller for a mini, and a dark silhouette of each not yet won; none for a
+  monster without crowns), what it's weak to (up to three native `0x8001` gold stars
   per element) and its weakest spot to cutting.
 - Hitzones: a cutaway of the monster seen side on inside a dark translucent
   inset, each part coloured from grey to red by how well the chosen kind of

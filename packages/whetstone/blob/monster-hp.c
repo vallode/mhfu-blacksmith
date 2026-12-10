@@ -96,20 +96,6 @@ static struct {
 #define CROWN_H 12
 #define MINI_W 12
 #define MINI_H 9
-#define SILVER_SPRITE 31
-#define GOLD_SPRITE 32
-
-/*
- * The crown table: 14-byte entries, u8 at +3 the emID whose group the entry
- * covers, then s16 silver, gold and mini thresholds (all 0 without crowns).
- */
-#define CROWN_ENTRIES 62
-#define CROWN_BYTES 14
-#define CROWN_GROUP 3
-#define CROWN_SILVER 4
-#define CROWN_GOLD 6
-#define CROWN_MINI 8
-#define GROUP_END 0xff
 
 #define NO_CROWN 0
 #define MINI 1
@@ -128,7 +114,7 @@ static u32 crown(u32 em, u32 size) {
     if (!silver && !gold && !mini) continue;
     const u8 *group = rf_crown_groups[entry[CROWN_GROUP]];
     if (!group) continue;
-    for (u32 k = 0; k < EM_SPECIES && group[k] != GROUP_END; k++) {
+    for (u32 k = 0; k < EM_SPECIES && group[k] != CROWN_GROUP_END; k++) {
       if (group[k] != em) continue;
       if ((s32)size <= mini) return MINI;
       if ((s32)size >= gold) return GOLD;
@@ -204,10 +190,10 @@ static void draw(u8 *hud) {
     const u32 c = crown(m[UNIT_TYPE], *(u16 *)(m + MONSTER_SIZE));
     if (c == MINI) {
       rf_call8(rf_hud_sprite, (u32)hud, CROWN_CENTRE_X - MINI_W / 2, y + CROWN_TOP(MINI_H), MINI_W, MINI_H,
-               GOLD_SPRITE, 0, 0);
+               GOLD_CROWN_SPRITE, 0, 0);
     } else if (c != NO_CROWN) {
       rf_call8(rf_hud_sprite, (u32)hud, CROWN_CENTRE_X - CROWN_W / 2, y + CROWN_TOP(CROWN_H), CROWN_W, CROWN_H,
-               c == GOLD ? GOLD_SPRITE : SILVER_SPRITE, 0, 0);
+               c == GOLD ? GOLD_CROWN_SPRITE : SILVER_CROWN_SPRITE, 0, 0);
     }
     if (trail[slot] > w) trail[slot]--;
     row++;

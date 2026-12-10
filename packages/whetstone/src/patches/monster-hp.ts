@@ -262,6 +262,32 @@ export function findSpriteExterns(
   return { rf_hud_sprite: sprite, rf_hud_sprites: sprites };
 }
 
+/**
+ * The Guild Card's crown table and groups (`rf_crowns`, `rf_crown_groups`),
+ * or none if this EBOOT's crown code doesn't match: the blobs that read them
+ * (monster HP, the Bestiary) take them as weak externs and then show no crowns.
+ */
+export function findCrownExterns(vanillaEboot: Buffer, segment: Segment): Record<string, number> {
+  const at32 = segmentWords(vanillaEboot, segment);
+  const [groups, check] = findUnique(
+    vanillaEboot,
+    segment,
+    [CROWN_GROUPS_SIGNATURE, CROWN_CHECK_SIGNATURE],
+    maskImmediates,
+  );
+  if (
+    groups == null ||
+    check == null ||
+    CROWN_CHECK_WORDS.some(([o, w]) => at32(check + o) !== w)
+  ) {
+    return {};
+  }
+  return {
+    rf_crowns: hiLo(at32(check + 4), at32(check + 8)),
+    rf_crown_groups: hiLo(at32(groups + 8), at32(groups + 12)),
+  };
+}
+
 /** The blob's externs for monster HP, or why they can't be found. */
 export function findMonsterHpExterns(
   vanillaEboot: Buffer,
@@ -287,19 +313,7 @@ export function findMonsterHpExterns(
   }
 
   // Crowns are extra: without their code the gauge links with no crowns (weak externs).
-  const [groups, check] = findUnique(
-    vanillaEboot,
-    segment,
-    [CROWN_GROUPS_SIGNATURE, CROWN_CHECK_SIGNATURE],
-    maskImmediates,
-  );
-  const crowns: Record<string, number> =
-    groups == null || check == null || CROWN_CHECK_WORDS.some(([o, w]) => at32(check + o) !== w)
-      ? {}
-      : {
-          rf_crowns: hiLo(at32(check + 4), at32(check + 8)),
-          rf_crown_groups: hiLo(at32(groups + 8), at32(groups + 12)),
-        };
+  const crowns = findCrownExterns(vanillaEboot, segment);
 
   const monsters = findMonsterExterns(gameTask, ovl);
   if (typeof monsters === "string") return monsters;

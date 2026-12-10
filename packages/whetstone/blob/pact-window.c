@@ -53,7 +53,6 @@ typedef struct {
   u16 texture, set;
 } rf_sprite;
 #define HUD_TEX 0x8001
-#define GOLD_CROWN_SPRITE 32
 static const rf_sprite spr_parchment __attribute__((aligned(4))) = {89, 97, 130, 126, HUD_TEX, 0};
 static const rf_sprite spr_dark_hide __attribute__((aligned(4))) = {140, 224, 80, 32, HUD_TEX, 0};
 static const rf_sprite spr_paw __attribute__((aligned(4))) = {0, 94, 58, 57, HUD_TEX, 0};

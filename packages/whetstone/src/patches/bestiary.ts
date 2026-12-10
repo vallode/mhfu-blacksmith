@@ -53,7 +53,12 @@ import {
   MONSTER_NAME_INDEXES_US,
 } from "mhfu-extract/src/strings/monster-names.js";
 import { JP_BASE_ADDRESS } from "mhfu-extract/src/tables/offsets.js";
-import { CROWN_CHECK_SIGNATURE, CROWN_GROUPS_SIGNATURE, findSpriteExterns } from "./monster-hp.js";
+import {
+  CROWN_CHECK_SIGNATURE,
+  CROWN_GROUPS_SIGNATURE,
+  findCrownExterns,
+  findSpriteExterns,
+} from "./monster-hp.js";
 import { BESTIARY_ART, BESTIARY_FAMILIES } from "../bestiary-art.js";
 import { BESTIARY_TEXT } from "../bestiary-text.js";
 import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
@@ -436,15 +441,16 @@ export const bestiary: LoaderFeature = {
     const { data, calls, monsters, described } = found;
     const sprites =
       typeof sites === "string" ? null : findSpriteExterns(game.eboot!, sites.segment);
+    const crowns = typeof sites === "string" ? {} : findCrownExterns(game.eboot!, sites.segment);
     return {
       objects: bestiaryObjects(),
-      externs: { ...(sprites ?? {}) },
+      externs: { ...(sprites ?? {}), ...crowns },
       data: { rf_bestiary: data },
       calls,
       report: {
         title: "Bestiary",
         notes: [
-          "The Monster List (START, Reference) becomes a Bestiary: a monster book, by family, with each monster's description, hunts, weaknesses, a cutaway of its hitzones and its status tolerances.",
+          "The Monster List (START, Reference) becomes a Bestiary: a monster book, by family, with each monster's description, hunts, Guild Card crowns, weaknesses, a cutaway of its hitzones and its status tolerances.",
         ],
         lines: [],
         summary: `Bestiary: ${monsters} monsters, ${described} with the game's description (${data.length} bytes)`,
