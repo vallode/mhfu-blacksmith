@@ -23,14 +23,18 @@ import { notApplied, type Report } from "../report.js";
 import { hallMarks } from "./hall-marks.js";
 import { villageGhosts } from "./village-ghosts.js";
 
-/** "WHST" and a version: a disc of one version only meets discs of the same version. */
-export const WHETSTONE_PRODUCT = "WHST00001";
+/**
+ * "WHST" and a version. The server keeps each version a game of its own unless
+ * its `CROSSLINKS` (`apps/adhoc-server/src/protocol.ts`) joins them: version 2
+ * plays with version 1.
+ */
+export const WHETSTONE_PRODUCT = "WHST00002";
 
 export function onlineReport(): Report {
   return {
     title: "Online play",
     notes: [
-      `The network is kept, as ${WHETSTONE_PRODUCT}: Online in the START menu's Whetstone window and the Online Gathering Hall work only on Whetstone's ad hoc server (adhoc.vallode.com), with other Whetstone discs of this version.`,
+      `The network is kept, as ${WHETSTONE_PRODUCT}: Online in the START menu's Whetstone window and the Online Gathering Hall work only on Whetstone's ad hoc server (adhoc.vallode.com), with other Whetstone discs.`,
     ],
     lines: [],
     summary: "Online play: Whetstone's server only",

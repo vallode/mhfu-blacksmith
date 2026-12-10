@@ -19,10 +19,18 @@ can stand in for them. On top:
 - **Groups per game.** A group belongs to its game, as on a stock PRO server;
   MHFU's EU, US and JP product codes (FUC uses the JP one) are one game, so
   their players meet. Whetstone's online discs log in as `WHST` and a version
-  (`WHST00001`), each a game of its own.
+  (`WHST00002`), each a game of its own, except that `CROSSLINKS` makes
+  version 2 one game with version 1 (`WHST00001`).
 - **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
   (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
   Gathering Hall go online only where a scan lists it, so only here.
+- **The hall roster** (`src/hall.ts`). To a version 2 disc a scan also lists
+  all 24 halls, two entries a hunter (the name in the group name, the hall,
+  place and quest state in the BSSID; whole halls, 64 hunters at most) and a
+  `WHSTHALL` header (the halls in use and how many hunters are listed), read
+  from the hall's packets the relay passes on. In a hall, such a disc is told of
+  the beacon as a peer, so a hunter alone still sends their packets here;
+  the beacon drops them.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
   peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining

@@ -1,0 +1,459 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeObjects } from "../src/blob/link.js";
+import { HALL_MARKS_OBJECTS } from "../src/blob/hall-marks-object.js";
+import { bootBlob } from "./game.js";
+
+// The EU disc's, as src/patches/hall-marks.ts finds them.
+const NAME = 0x08832884;
+const TABLE = 0x09a28950;
+const PRINT = 0x08891474;
+const PRINTER_GLOBAL = 0x08a631a8;
+const SCAN_INFO = 0x0890e4b0;
+const PEER_LIST = 0x0890e4c0;
+const NETCONF = 0x0890e370;
+const MESSAGE = 0x09a7b790;
+const HEADING_ID = 0x09b052f6;
+const NET_GLOBAL = 0x09a0b544;
+const BEGIN = 0x088acc60;
+const EXTERNS = {
+  rf_hall_name: NAME,
+  rf_hall_table: TABLE,
+  rf_hall_print: PRINT,
+  rf_hall_printer: PRINTER_GLOBAL,
+  rf_hall_scan_info: SCAN_INFO,
+  rf_hall_peer_list: PEER_LIST,
+  rf_hall_netconf: NETCONF,
+  rf_hall_message: MESSAGE,
+  rf_hall_heading_id: HEADING_ID,
+  rf_hall_net: NET_GLOBAL,
+  rf_hall_begin: BEGIN,
+  rf_hall_legend_x: 280,
+  rf_hall_legend_y: 249,
+};
+const CALLS = [NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, BEGIN] as const;
+
+const PRINTER = 0x08b10000;
+const COLOUR = PRINTER + 0x12e;
+const NET = 0x09a0c000;
+const NET_FAILED = NET + 0x1afc;
+/** The game's scan buffer (812 bytes), its length, and its peer list's. */
+const ENTRIES = 0x09a28534;
+const LENGTH = 0x09a20000;
+const ROOM = 0x32c;
+const PEERS = 0x09a30000;
+/** The connect's dialog params (EU 0x09A1DB0C) and their group (EU 0x09A1DB00). */
+const PARAMS = 0x09a1db0c;
+const GROUP = 0x09a1db00;
+const TEXT = 0x09a40000;
+const GAME_HEADING = 0x09b10000;
+const HEADING = 0x1234;
+const ERROR = 0x0077;
+
+const BEACON = ["WHTSTN01", [0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8]] as const;
+/** The roster's header: the halls in use, and how many hunters the roster lists. */
+function header(halls: number[], hunters: number): Entry {
+  const bits = halls.reduce((m, h) => m | (1 << h), 0);
+  return ["WHSTHALL", [0x06, 0xff, bits & 0xff, (bits >> 8) & 0xff, (bits >> 16) & 0xff, hunters]];
+}
+const hall = (n: number) => `MHP2Q0${String(n).padStart(2, "0")}`;
+
+type Entry = readonly [string | Buffer, readonly number[]];
+/** A hunter's two roster entries, as apps/adhoc-server/src/hall.ts lists them. */
+function hunter(h: number, slot: number, name: string, state: number): Entry[] {
+  const utf16 = Buffer.alloc(16);
+  utf16.write(name, "utf16le");
+  return [0, 1].map((half) => [
+    utf16.subarray(half * 8, half * 8 + 8),
+    [0x06, h, slot, half, state, 0x57],
+  ]);
+}
+
+/** A NUL-ended UTF-8 string in the CPU's memory. */
+function utf8(cpu: { u8(a: number): number }, at: number): string {
+  const bytes: number[] = [];
+  for (let c = cpu.u8(at); c !== 0; c = cpu.u8(++at)) bytes.push(c);
+  return Buffer.from(bytes).toString("utf8");
+}
+
+function game() {
+  const g = bootBlob({
+    objects: decodeObjects(HALL_MARKS_OBJECTS),
+    externs: EXTERNS,
+    hooks: { calls: CALLS.map((target, k) => ({ call: 0x08900000 + k * 8, target })) },
+    names: { NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
+  const stub = (target: number) => hooks.calls[CALLS.indexOf(target as (typeof CALLS)[number])]!;
+  let list: Entry[] = [];
+  let peers: number[][] = [];
+  let scanError = 0;
+  let peerError = 0;
+  const scanCalls: number[] = [];
+  const printed: string[] = [];
+  const actions: number[] = [];
+  /** PPSSPP's sceNetAdhocctlGetScanInfo and GetPeerList: the size with no buffer, else what fits. */
+  const fill = (size: number, items: Buffer[]) => {
+    const length = arg(0);
+    const buf = arg(1);
+    if (!buf) {
+      cpu.setU32(length, items.length * size);
+      return 0;
+    }
+    const n = Math.min(items.length, Math.floor(cpu.u32(length) / size));
+    for (let k = 0; k < n; k++) {
+      cpu.write(buf + k * size, items[k]!);
+      cpu.setU32(buf + k * size, k + 1 < n ? buf + (k + 1) * size : 0);
+    }
+    cpu.setU32(length, n * size);
+    return 0;
+  };
+  cpu.native.set(SCAN_INFO, () => {
+    scanCalls.push(arg(1));
+    if (scanError) return scanError;
+    return fill(
+      28,
+      list.map(([name, bssid]) => {
+        const e = Buffer.alloc(28);
+        if (typeof name === "string") e.write(name, 8, "latin1");
+        else name.copy(e, 8);
+        Buffer.from(bssid).copy(e, 16);
+        return e;
+      }),
+    );
+  });
+  cpu.native.set(PEER_LIST, () =>
+    peerError
+      ? (cpu.setU32(arg(0), 0), peerError)
+      : fill(
+          152,
+          peers.map((mac) => {
+            const e = Buffer.alloc(152);
+            Buffer.from(mac).copy(e, 132);
+            return e;
+          }),
+        ),
+  );
+  cpu.native.set(NAME, () => {
+    cpu.write(arg(2), Buffer.from(`Gathering Hall ${String(arg(1) + 1).padStart(2, "0")}\0`));
+    return 0;
+  });
+  cpu.native.set(MESSAGE, () => GAME_HEADING);
+  cpu.native.set(PRINT, () => (printed.push(utf8(cpu, arg(3))), 0));
+  cpu.native.set(NETCONF, () => (actions.push(cpu.u32(PARAMS + 0x30)), 0));
+  cpu.native.set(BEGIN, () => 0);
+  cpu.setU32(PRINTER_GLOBAL, PRINTER);
+  cpu.setU32(NET_GLOBAL, NET);
+  cpu.setU16(HEADING_ID, HEADING);
+  g.init();
+
+  return {
+    cpu,
+    /** The game's call of `target`, through the hook. */
+    call: (target: number, args: number[]) => cpu.call(stub(target), args),
+    printed,
+    actions,
+    scanCalls,
+    set list(entries: Entry[]) {
+      list = entries;
+    },
+    set peers(macs: number[][]) {
+      peers = macs;
+    },
+    set scanError(code: number) {
+      scanError = code;
+    },
+    set peerError(code: number) {
+      peerError = code;
+    },
+    /** The scan's end: the game's call with its 812 bytes. Returns the groups it got. */
+    scan(): string[] {
+      cpu.setU32(LENGTH, ROOM);
+      cpu.fill(ENTRIES, ROOM, 0xee);
+      cpu.call(stub(SCAN_INFO), [LENGTH, ENTRIES]);
+      const n = cpu.u32(LENGTH) / 28;
+      const out: string[] = [];
+      for (let k = 0; k < n; k++) {
+        const at = ENTRIES + k * 28;
+        assert.equal(cpu.u32(at), k + 1 < n ? at + 28 : 0, "next");
+        out.push(
+          cpu
+            .bytes(at + 8, 8)
+            .toString("latin1")
+            .replace(/\0+$/, ""),
+        );
+        // As the game's scan end does: the halls it got are found.
+        const h = /^MHP2Q0(\d\d)$/.exec(out[k]!);
+        if (h) cpu.setU8(TABLE + Number(h[1]) * 16 + 0xc, 1);
+      }
+      return out;
+    },
+    /** A frame of the list, the cursor on `cursor`: the heading, then each row's name. */
+    frame(cursor: number): { heading: string; rows: string[] } {
+      const at = cpu.call(stub(MESSAGE), [0x09b00000, HEADING]) >>> 0;
+      const heading = at === GAME_HEADING ? "(game's)" : utf8(cpu, at);
+      const rows: string[] = [];
+      for (let row = 0; row < 24; row++) {
+        cpu.setU8(COLOUR, row === cursor ? 2 : 0);
+        cpu.call(stub(NAME), [0x09a04ba0, row, TEXT]);
+        rows.push(Buffer.from(cpu.bytes(TEXT, 32)).toString("utf8").replace(/\0.*$/s, ""));
+      }
+      return { heading, rows };
+    },
+    /** The two frames it takes for the heading to follow the cursor. */
+    heading(cursor: number): string {
+      this.frame(cursor);
+      return this.frame(cursor).heading;
+    },
+    /** A frame's pad read (hook 2). */
+    pad: () => g.hook(2, 0x09fff800),
+    errorText: () => {
+      const at = cpu.call(stub(MESSAGE), [0x09b00000, ERROR]) >>> 0;
+      return at === GAME_HEADING ? "(game's)" : utf8(cpu, at);
+    },
+    /** The game's GetPeerList calls: the size, then the list with that much room. */
+    peerList(room?: number): number[] {
+      cpu.setU32(LENGTH, 0);
+      cpu.call(stub(PEER_LIST), [LENGTH, 0]);
+      const size = cpu.u32(LENGTH);
+      cpu.setU32(LENGTH, room ?? size);
+      cpu.call(stub(PEER_LIST), [LENGTH, PEERS]);
+      const n = cpu.u32(LENGTH) / 152;
+      const out: number[] = [];
+      for (let k = 0; k < n; k++) {
+        assert.equal(cpu.u32(PEERS + k * 152), k + 1 < n ? PEERS + (k + 1) * 152 : 0, "next");
+        out.push(cpu.u8(PEERS + k * 152 + 132 + 5));
+      }
+      return [size / 152, ...out];
+    },
+    /** The connect's dialog for `group` with `action`; the action it started with. */
+    connect(group: string, action = 2): number {
+      cpu.fill(GROUP, 8, 0);
+      cpu.write(GROUP, Buffer.from(group, "latin1"));
+      cpu.setU32(PARAMS + 0x34, GROUP);
+      cpu.setU32(PARAMS + 0x30, action);
+      cpu.call(stub(NETCONF), [PARAMS]);
+      return actions[actions.length - 1]!;
+    },
+  };
+}
+
+/** Whetstone's server with the roster: every hall, the header, the beacon, the hunters. */
+const ROSTERED: Entry[] = [
+  BEACON,
+  ...Array.from({ length: 24 }, (_, n): Entry => [hall(n), [0x02, 1, 2, 3, 4, n]]),
+  ["POKKE", [0x02, 9, 9, 9, 9, 9]],
+  header([0, 2, 5], 5),
+  ...hunter(0, 0, "ellis", 5),
+  ...hunter(2, 0, "Bravo", 2),
+  ...hunter(2, 1, "Carlotta", 0),
+  ...hunter(5, 0, "Dan", 3),
+  ...hunter(5, 1, "Eve", 5),
+];
+
+test("with the roster, the game gets the halls with hunters in and the other groups, as before", () => {
+  const g = game();
+  g.list = ROSTERED;
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000", "MHP2Q002", "MHP2Q005", "POKKE"]);
+  assert.equal(g.cpu.u8(NET_FAILED), 0);
+  // Its own call had room for all of it; the game's buffer isn't read.
+  assert.notEqual(g.scanCalls[0], ENTRIES);
+});
+
+test("the rows say how many hunters are in, and the legend is under them", () => {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  const { rows } = g.frame(1);
+  assert.equal(rows[0], "Gathering Hall 01 ●1");
+  assert.equal(rows[1], "Gathering Hall 02");
+  assert.equal(rows[2], "Gathering Hall 03 ●2");
+  assert.equal(rows[5], "Gathering Hall 06 ●2");
+  assert.deepEqual(g.printed.slice(0, 1), ["● Hunters inside"]);
+});
+
+test("the heading names the cursor's hall's hunters: in the hall, and out on a quest", () => {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  assert.equal(g.heading(0), "On a quest: ellis");
+  assert.equal(g.heading(2), "In the hall: Bravo, Carlotta");
+  // A quest taken isn't one under way: Dan's still in the hall.
+  assert.equal(g.heading(5), "In the hall: Dan\nOn a quest: Eve");
+  // An empty hall, or no hall at all, keeps the game's.
+  assert.equal(g.heading(1), "(game's)");
+  assert.equal(g.heading(30), "(game's)");
+});
+
+test("a name the game's font can't take in one byte goes as UTF-8", () => {
+  const g = game();
+  g.list = [BEACON, header([0], 1), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunter(0, 0, "Zoë★", 2)];
+  g.scan();
+  assert.equal(g.heading(0), "In the hall: Zoë★");
+});
+
+test("a roster short of what its header says: the halls in use marked, with no count or heading", () => {
+  const g = game();
+  const [, second] = hunter(0, 0, "Bravo", 2);
+  // Half a name is no hunter, so the roster lists 1 of the header's 2.
+  g.list = [
+    BEACON,
+    header([0, 1], 2),
+    [hall(0), [2, 0, 0, 0, 0, 1]],
+    [hall(1), [2, 0, 0, 0, 0, 2]],
+    second!,
+    ...hunter(1, 0, "Carlotta", 2),
+  ];
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000", "MHP2Q001"]);
+  const { rows } = g.frame(0);
+  assert.equal(rows[0], "Gathering Hall 01 ●");
+  assert.equal(rows[1], "Gathering Hall 02 ●");
+  assert.equal(g.heading(0), "(game's)");
+  assert.equal(g.heading(1), "(game's)");
+});
+
+test("a hall in use that the roster left out is still marked, without a count", () => {
+  const g = game();
+  g.list = [
+    BEACON,
+    header([0, 9], 1),
+    [hall(0), [2, 0, 0, 0, 0, 1]],
+    [hall(1), [2, 0, 0, 0, 0, 2]],
+    [hall(9), [2, 0, 0, 0, 0, 3]],
+    ...hunter(0, 0, "ellis", 2),
+  ];
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000", "MHP2Q009"]);
+  const { rows } = g.frame(0);
+  assert.equal(rows[0], "Gathering Hall 01 ●1");
+  assert.equal(rows[1], "Gathering Hall 02");
+  assert.equal(rows[9], "Gathering Hall 10 ●");
+  assert.equal(g.heading(9), "(game's)");
+});
+
+test("a name without its start shows ?", () => {
+  const g = game();
+  g.list = [BEACON, header([0], 1), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunter(0, 0, "", 2)];
+  g.scan();
+  assert.equal(g.frame(0).rows[0], "Gathering Hall 01 ●1");
+  assert.equal(g.heading(0), "In the hall: ?");
+});
+
+test("a server without the roster: the halls it lists are marked, with no count or heading", () => {
+  const g = game();
+  g.list = [BEACON, [hall(3), [2, 0, 0, 0, 0, 3]]];
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q003"]);
+  assert.equal(g.frame(3).rows[3], "Gathering Hall 04 ●");
+  assert.equal(g.heading(3), "(game's)");
+});
+
+test("roster entries that aren't one are left to the game", () => {
+  const g = game();
+  g.list = [
+    BEACON,
+    header([], 0),
+    ["BADHALL", [0x06, 24, 0, 0, 0, 0x57]], // hall 24
+    ["BADSLOT", [0x06, 0, 8, 0, 0, 0x57]], // hunter 8
+    ["BADHALF", [0x06, 0, 0, 2, 0, 0x57]], // half 2
+    ["BADEND", [0x06, 0, 0, 0, 0, 0x58]],
+  ];
+  assert.deepEqual(g.scan(), ["WHTSTN01", "BADHALL", "BADSLOT", "BADHALF", "BADEND"]);
+  assert.equal(g.heading(0), "(game's)");
+});
+
+test("the game's buffer takes what fits, the beacon first", () => {
+  const g = game();
+  g.list = [BEACON, ...Array.from({ length: 40 }, (_, n): Entry => [`G${n}`, [2, 0, 0, 0, 1, n]])];
+  const got = g.scan();
+  assert.equal(got.length, Math.floor(ROOM / 28));
+  assert.equal(got[0], "WHTSTN01");
+});
+
+test("a scan without the beacon refuses, once", () => {
+  const g = game();
+  g.list = [header([0], 1), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunter(0, 0, "ellis", 2)];
+  assert.deepEqual(g.scan(), []);
+  assert.equal(g.cpu.u8(NET_FAILED), 1);
+  assert.match(g.errorText(), /adhoc\.vallode\.com/);
+  assert.equal(g.errorText(), "(game's)");
+  // Nothing is joined as listed, and nothing is shown.
+  assert.equal(g.connect(hall(0)), 2);
+  assert.equal(g.heading(0), "(game's)");
+});
+
+test("a scan that fails is the game's own call, with its own error", () => {
+  const g = game();
+  g.scanError = -0x7fbef97e;
+  g.cpu.setU32(LENGTH, ROOM);
+  const result = g.call(SCAN_INFO, [LENGTH, ENTRIES]);
+  assert.equal(result | 0, -0x7fbef97e);
+  assert.deepEqual(g.scanCalls.slice(-1), [ENTRIES]);
+  assert.equal(g.cpu.u8(NET_FAILED), 0);
+});
+
+test("a scan that fails forgets the last one's halls and roster", () => {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  assert.equal(g.connect(hall(5)), 5);
+  g.scanError = -0x7fbef97e;
+  g.cpu.setU32(LENGTH, ROOM);
+  g.call(SCAN_INFO, [LENGTH, ENTRIES]);
+  assert.equal(g.connect(hall(5)), 2);
+  assert.equal(g.heading(5), "(game's)");
+});
+
+test("a hall the scan listed is joined, not looked for; anything else connects as it did", () => {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  assert.equal(g.connect(hall(5)), 5, "with hunters in");
+  assert.equal(g.connect(hall(7)), 5, "empty, but listed");
+  assert.equal(g.connect("POKKE"), 2);
+  assert.equal(g.connect(hall(7), 0), 0, "another action");
+  // A server without the roster lists only the halls with hunters in.
+  g.list = [BEACON, [hall(1), [2, 0, 0, 0, 0, 1]]];
+  g.scan();
+  assert.equal(g.connect(hall(1)), 5);
+  assert.equal(g.connect(hall(7)), 2);
+});
+
+test("the peer list leaves the beacon out, for the size and the list", () => {
+  const g = game();
+  const beacon = [...BEACON[1]];
+  const peer = (n: number) => [2, 0, 0, 0, 0, n];
+  g.peers = [peer(1), beacon, peer(2)];
+  assert.deepEqual(g.peerList(), [2, 1, 2]);
+  assert.deepEqual(g.peerList(152), [2, 1]);
+  g.peers = [beacon];
+  assert.deepEqual(g.peerList(), [0]);
+  g.peers = [peer(1), peer(2), peer(3)];
+  assert.deepEqual(g.peerList(), [3, 1, 2, 3]);
+});
+
+test("outside a group, the peer list is the game's own call and error", () => {
+  const g = game();
+  g.peerError = 0x80410682;
+  g.cpu.setU32(LENGTH, 0x1234);
+  assert.equal(g.call(PEER_LIST, [LENGTH, PEERS]) >>> 0, 0x80410682);
+  assert.equal(g.cpu.u32(LENGTH), 0);
+});
+
+test("a refusal not yet shown is forgotten once the net's teardown clears the failure byte", () => {
+  const g = game();
+  g.list = [];
+  g.scan();
+  assert.equal(g.cpu.u8(NET_FAILED), 1);
+  g.cpu.setU8(NET_FAILED, 0);
+  g.pad();
+  assert.equal(g.errorText(), "(game's)");
+});
+
+test("the hall's bring-up gets Whetstone's product code", () => {
+  const g = game();
+  let product = "";
+  g.cpu.native.set(BEGIN, () => ((product = g.cpu.string(g.cpu.reg[5]! >>> 0)), 0));
+  g.cpu.write(0x089b2840, Buffer.from("ULES01213\0"));
+  g.call(BEGIN, [1, 0x089b2840]);
+  assert.equal(product, "WHST00002");
+});

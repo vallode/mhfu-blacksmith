@@ -17,8 +17,9 @@ matters. Stock PPSSPP has relay mode from 1.20.
 `apps/adhoc-server` is both, as one Node process, on a Hetzner CX33. Players
 use any PPSSPP from 1.20 on, with `adhoc.vallode.com` added as an ad hoc
 server with relay mode ticked; no special build. A Whetstone disc online logs in as
-`WHST00001` ("WHST" and a version) rather than the game's own code, so it meets
-only Whetstone discs of the same online version; the server keeps each code's
+`WHST00002` ("WHST" and a version) rather than the game's own code, so it meets
+only Whetstone discs (the server crosslinks version 2 with version 1, which
+lacked only the hall's roster); the server keeps each code's
 groups apart (vanilla MHFU's EU, US and JP codes share theirs).
 
 Only this server lists the beacon: every scan by a `WHST` disc ends with a

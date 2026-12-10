@@ -1,0 +1,321 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Hub, type Link } from "../src/hub.js";
+import {
+  hallOf,
+  nicknameName,
+  readHallPacket,
+  readsRoster,
+  rosterEntries,
+  ROSTER_MAX,
+  ROSTER_PER_HALL,
+} from "../src/hall.js";
+import {
+  BEACON,
+  BEACON_BSSID,
+  INIT_PDP,
+  OPCODE_CONNECT,
+  OPCODE_CONNECT_BSSID,
+  OPCODE_LOGIN,
+  OPCODE_SCAN,
+  OPCODE_SCAN_COMPLETE,
+  gameKey,
+  groupBssid,
+} from "../src/protocol.js";
+
+class FakeLink implements Link {
+  got: Uint8Array[] = [];
+  closedWith?: string;
+  send(data: Uint8Array) {
+    this.got.push(data);
+  }
+  close(reason: string) {
+    this.closedWith = reason;
+  }
+  take(): Uint8Array {
+    const all = Buffer.concat(this.got);
+    this.got = [];
+    return new Uint8Array(all);
+  }
+}
+
+const mac = (n: number) => Uint8Array.of(0x02, 0, 0, 0, 0, n);
+const BROADCAST = new Uint8Array(6).fill(0xff);
+const utf16 = (text: string) => new Uint8Array(Buffer.from(text, "utf16le"));
+
+function login(m: Uint8Array, name: string, product: string): Uint8Array {
+  const out = new Uint8Array(144);
+  out[0] = OPCODE_LOGIN;
+  out.set(m, 1);
+  out.set(new TextEncoder().encode(name), 7);
+  out.set(new TextEncoder().encode(product), 135);
+  return out;
+}
+
+function connect(group: string): Uint8Array {
+  const out = new Uint8Array(9);
+  out[0] = OPCODE_CONNECT;
+  out.set(new TextEncoder().encode(group), 1);
+  return out;
+}
+
+function init(src: Uint8Array, port: number): Uint8Array {
+  const out = new Uint8Array(24);
+  const view = new DataView(out.buffer);
+  view.setInt32(0, INIT_PDP, true);
+  out.set(src, 4);
+  view.setUint16(12, port, true);
+  return out;
+}
+
+function pdp(dst: Uint8Array, dport: number, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(14 + payload.length);
+  const view = new DataView(out.buffer);
+  out.set(dst, 0);
+  view.setUint16(8, dport, true);
+  view.setUint32(10, payload.length, true);
+  out.set(payload, 14);
+  return out;
+}
+
+function player(hub: Hub, n: number, group: string, product = "WHST00002", nick = `P${n}`) {
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(n), nick, product));
+  hub.data(ctl, connect(group));
+  const po = new FakeLink();
+  hub.open("po", po);
+  hub.data(po, init(mac(n), 20000));
+  return { ctl, po };
+}
+
+/** A hall packet's 24-byte header (as the game's), then the payload. */
+function hallPacket(type: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(24 + body.length);
+  out.set([0, 0, 0, 0, 0x01, 0x10, type, 0x02], 0);
+  out[8] = body.length >> 8;
+  out[9] = body.length & 0xff;
+  out.set(BROADCAST, 14);
+  out.set(body, 24);
+  return out;
+}
+
+/** A card packet (0x64) with a hunter's name, as the EU disc sent it (74 bytes). */
+function card(name: string): Uint8Array {
+  const body = new Uint8Array(50);
+  body[1] = 0x12;
+  body.set(utf16(name), 2);
+  return hallPacket(0x64, body);
+}
+
+/** A state packet (0x61, 186 bytes) ending with `state`. */
+function state(value: number): Uint8Array {
+  const body = new Uint8Array(162);
+  body[161] = value;
+  return hallPacket(0x61, body);
+}
+
+/** The scan entries in what a control link got: [name as text or hex, BSSID]. */
+function scanEntries(bytes: Uint8Array): [Uint8Array, Uint8Array][] {
+  const out: [Uint8Array, Uint8Array][] = [];
+  for (let at = 0; at < bytes.length && bytes[at] === OPCODE_SCAN; at += 15)
+    out.push([bytes.slice(at + 1, at + 9), bytes.slice(at + 9, at + 15)]);
+  return out;
+}
+
+function scan(hub: Hub, product: string): Uint8Array {
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(99), "Scanner", product));
+  hub.data(ctl, Uint8Array.of(OPCODE_SCAN));
+  return ctl.take();
+}
+
+const text = (b: Uint8Array) => new TextDecoder().decode(b).replace(/\0+$/, "");
+
+/** The hunters a scan's roster lists: "hall:name:state". */
+function roster(bytes: Uint8Array): string[] {
+  const halves = new Map<string, string[]>();
+  for (const [name, bssid] of scanEntries(bytes)) {
+    if (bssid[0] !== 0x06 || bssid[5] !== 0x57 || bssid[1] === 0xff) continue;
+    const key = `${bssid[1]}:${bssid[2]}`;
+    const parts = halves.get(key) ?? ["", "", ""];
+    parts[bssid[3]] = Buffer.from(name).toString("utf16le").replace(/\0+$/, "");
+    parts[2] = String(bssid[4]);
+    halves.set(key, parts);
+  }
+  return [...halves].map(([key, [a, b, s]]) => `${key.split(":")[0]}:${a}${b}:${s}`);
+}
+
+test("hall packets: a card's or a newcomer's name, and a state's last byte", () => {
+  // The EU disc's card packet, as PPSSPP relayed it.
+  const eu = Buffer.from(
+    "0000000001106402003200040000ffffffffffff0000ffff001265006c006c00690073000000000000000000001c0a000000ffffffffffff0000001087450010b24500800b0000960000",
+    "hex",
+  );
+  const news = readHallPacket(new Uint8Array(eu));
+  assert.ok(news && "name" in news);
+  assert.equal(Buffer.from(news.name).toString("utf16le").replace(/\0+$/, ""), "ellis");
+  const hello = card("Bravo");
+  hello[6] = 0x62;
+  assert.deepEqual(readHallPacket(hello), { name: padded("Bravo") });
+  assert.deepEqual(readHallPacket(state(5)), { state: 5 });
+  assert.deepEqual(readHallPacket(state(2)), { state: 2 });
+});
+
+function padded(name: string): Uint8Array {
+  const out = new Uint8Array(16);
+  out.set(utf16(name));
+  return out;
+}
+
+test("hall packets: anything else says nothing", () => {
+  const good = card("Bravo");
+  const not = (p: Uint8Array) => assert.equal(readHallPacket(p), undefined);
+  not(new Uint8Array(10));
+  not(Uint8Array.from(good, (b, k) => (k === 5 ? 0x11 : b))); // not the game's mark
+  not(Uint8Array.from(good, (b, k) => (k === 9 ? b + 1 : b))); // its length is wrong
+  not(Uint8Array.from(good, (b, k) => (k === 6 ? 0x60 : b))); // another type
+  not(Uint8Array.from(good, (b, k) => (k === 25 ? 0x13 : b))); // no name there
+  not(card("")); // an empty name
+  not(state(5).subarray(0, 100)); // a state of another size
+  // A name of eight characters is kept whole, and only that.
+  const long = card("Abcdefghij");
+  const news = readHallPacket(long);
+  assert.ok(news && "name" in news);
+  assert.equal(Buffer.from(news.name).toString("utf16le"), "Abcdefgh");
+});
+
+test("halls are MHP2Q000-MHP2Q023, and version 2 reads the roster", () => {
+  assert.equal(hallOf("MHP2Q000"), 0);
+  assert.equal(hallOf("MHP2Q023"), 23);
+  assert.equal(hallOf("MHP2Q024"), -1);
+  assert.equal(hallOf("POKKE"), -1);
+  assert.equal(readsRoster("WHST00002"), true);
+  assert.equal(readsRoster("WHST00003"), true);
+  assert.equal(readsRoster("WHST00001"), false);
+  assert.equal(readsRoster("ULES01213"), false);
+  // Version 2 plays with version 1.
+  assert.equal(gameKey("WHST00002"), gameKey("WHST00001"));
+});
+
+test("a nickname stands in for a name: ASCII, eight bytes at most, the rest '?'", () => {
+  const nick = new Uint8Array(128);
+  nick.set(new TextEncoder().encode("Ünicode Hunter"));
+  // "Ü" is two UTF-8 bytes: two '?'.
+  assert.equal(Buffer.from(nicknameName(nick)).toString("utf16le"), "??nicode");
+  nick.fill(0);
+  nick.set(new TextEncoder().encode("Ana"));
+  assert.equal(Buffer.from(nicknameName(nick)).toString("utf16le"), "Ana\0\0\0\0\0");
+});
+
+test("roster entries: two a hunter, then the header, which says which halls are in use and how many are listed", () => {
+  const hunter = { name: padded("Bravo"), state: 5 };
+  const entries = rosterEntries([[], [hunter]]);
+  assert.equal(entries.length, 3);
+  assert.deepEqual([...entries[0][1]], [0x06, 1, 0, 0, 5, 0x57]);
+  assert.deepEqual([...entries[1][1]], [0x06, 1, 0, 1, 5, 0x57]);
+  assert.equal(Buffer.from(entries[0][0]).toString("utf16le"), "Brav");
+  assert.equal(Buffer.from(entries[1][0]).toString("utf16le"), "o\0\0\0");
+  assert.equal(text(entries[2][0]), "WHSTHALL");
+  assert.deepEqual([...entries[2][1]], [0x06, 0xff, 0b10, 0, 0, 1]);
+});
+
+test("roster entries: capped by whole halls, every hall in use still in the header", () => {
+  const hunter = { name: padded("Bravo"), state: 2 };
+  const halls = Array.from({ length: 24 }, (_, h) =>
+    Array.from({ length: h === 23 ? 1 : ROSTER_PER_HALL + 2 }, () => hunter),
+  );
+  // 5 hunters in hall 0, so 7 full halls (56) don't leave room for hall 8.
+  halls[0] = halls[0].slice(0, 5);
+  const entries = rosterEntries(halls);
+  const listed = entries.slice(0, -1).map(([, b]) => b);
+  const per = new Map<number, number>();
+  for (const b of listed) if (b[3] === 0) per.set(b[1], (per.get(b[1]) ?? 0) + 1);
+  // Halls go in whole: none cut part way.
+  for (const [hall, n] of per) assert.equal(n, hall === 0 ? 5 : hall === 23 ? 1 : ROSTER_PER_HALL);
+  const total = [...per.values()].reduce((a, b) => a + b, 0);
+  assert.ok(total <= ROSTER_MAX);
+  assert.ok(per.has(23)); // a small hall after a skipped one still fits
+  assert.ok(!per.has(8));
+  const header = entries[entries.length - 1][1];
+  assert.deepEqual([...header], [0x06, 0xff, 0xff, 0xff, 0xff, total]);
+  // Each BSSID once: PPSSPP keeps one group a BSSID.
+  const bssids = new Set(entries.map(([, b]) => Buffer.from(b).toString("hex")));
+  assert.equal(bssids.size, entries.length);
+});
+
+test("a version 2 disc in a hall is told of the beacon; version 1 and other halls' groups aren't", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const beacons = (bytes: Uint8Array) => {
+    let n = 0;
+    for (let at = 0; at < bytes.length;) {
+      if (bytes[at] === OPCODE_CONNECT) {
+        if (bytes.subarray(at + 129, at + 135).every((b, k) => b === BEACON_BSSID[k])) n++;
+        at += 139;
+      } else if (bytes[at] === OPCODE_CONNECT_BSSID) at += 7;
+      else throw new Error(`opcode ${bytes[at]}`);
+    }
+    return n;
+  };
+  assert.equal(beacons(player(hub, 1, "MHP2Q000").ctl.take()), 1);
+  assert.equal(beacons(player(hub, 2, "MHP2Q000", "WHST00001").ctl.take()), 0);
+  assert.equal(beacons(player(hub, 3, "MHP2Q024").ctl.take()), 0);
+  assert.equal(beacons(player(hub, 4, "TRAINING").ctl.take()), 0);
+});
+
+test("the roster: names and states from hall packets, to the beacon or a peer", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1, "MHP2Q000");
+  const b = player(hub, 2, "MHP2Q003", "WHST00001", "Nick");
+  const c = player(hub, 3, "MHP2Q003");
+  // Alone, A's packets go to the beacon, and nowhere else.
+  hub.data(a.po, pdp(BEACON_BSSID, 20000, card("ellis")));
+  hub.data(a.po, pdp(BEACON_BSSID, 20000, state(5)));
+  // B, a version 1 disc, sends to its peer C: C gets it, and the roster reads it.
+  hub.data(b.po, pdp(mac(3), 20000, state(3)));
+  assert.equal(c.po.take().length, 14 + 186);
+  assert.equal(a.po.take().length, 0);
+  assert.deepEqual(roster(scan(hub, "WHST00002")), ["0:ellis:5", "3:Nick:3", "3:P3:0"]);
+  // Leaving forgets the state, not the name.
+  hub.data(a.ctl, Uint8Array.of(3)); // DISCONNECT
+  hub.data(a.ctl, connect("MHP2Q001"));
+  assert.deepEqual(roster(scan(hub, "WHST00002")), ["1:ellis:0", "3:Nick:3", "3:P3:0"]);
+});
+
+test("a version 2 scan lists every hall, the roster, and the beacon first", () => {
+  const hub = new Hub({ flushMs: 0 });
+  player(hub, 1, "MHP2Q005");
+  player(hub, 2, "POKKE");
+  const got = scan(hub, "WHST00002");
+  const entries = scanEntries(got);
+  assert.equal(got[got.length - 1], OPCODE_SCAN_COMPLETE);
+  assert.equal(got.length, entries.length * 15 + 1);
+  const names = entries.map(([n]) => text(n));
+  // PPSSPP puts each in front, so the last sent is the first listed.
+  assert.equal(names[names.length - 1], BEACON);
+  assert.ok(names.includes("POKKE"));
+  const halls = entries.filter(([n]) => /^MHP2Q0\d\d$/.test(text(n)));
+  assert.equal(halls.length, 24);
+  // An empty hall gets the BSSID its group would have; a hall that's there, its own.
+  const key = (n: number) => `${gameKey("WHST00002")}/MHP2Q0${String(n).padStart(2, "0")}`;
+  for (const [name, bssid] of halls) {
+    const n = Number(text(name).slice(6));
+    assert.deepEqual(bssid, groupBssid(key(n)));
+  }
+  // From the front of the list: the beacon, the header, the roster, the halls, the rest.
+  assert.equal(names[names.length - 2], "WHSTHALL");
+  assert.ok(names.indexOf("POKKE") < names.indexOf("MHP2Q000"));
+  assert.ok(Math.max(...halls.map(([n]) => names.indexOf(text(n)))) < names.length - 4);
+  assert.deepEqual(roster(got), ["5:P1:0"]);
+});
+
+test("a version 1 scan is as it was: the groups there, then the beacon", () => {
+  const hub = new Hub({ flushMs: 0 });
+  player(hub, 1, "MHP2Q005");
+  const got = scan(hub, "WHST00001");
+  assert.deepEqual(
+    scanEntries(got).map(([n]) => text(n)),
+    ["MHP2Q005", BEACON],
+  );
+});
