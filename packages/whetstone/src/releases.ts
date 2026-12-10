@@ -35,6 +35,29 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.09.3",
+    savesCarryOver: true,
+    changes: [
+      { kind: "feature", text: "Bestiary: a monster's Overview now shows its Guild Card crowns." },
+      {
+        kind: "fix",
+        text: "Guild perks: meals eaten at the Gathering Hall's table now count toward the perks' Meals eaten.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Fast Learners now doubles the chefs' experience from a meal at the Gathering Hall's table too.",
+      },
+      {
+        kind: "fix",
+        text: "Website: patching a disc on mobile should be faster.",
+      },
+      {
+        kind: "fix",
+        text: "Quests: PPSSPP with Fast Memory no longer crashes as a quest starts.",
+      },
+    ],
+  },
+  {
     version: "2026.12.09.2",
     savesCarryOver: true,
     changes: [
