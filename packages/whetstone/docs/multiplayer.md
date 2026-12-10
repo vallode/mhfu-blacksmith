@@ -158,7 +158,9 @@ for the beacon (`sceNetAdhocctlScan`, with an adhocctl handler of the blob's
 own, `sceNetAdhocctlAddHandler`, that hears the scan's end: PPSSPP leaves the
 scanning state only with that event, about a second in, and a connect before
 it is refused as busy; then `sceNetAdhocctlGetScanInfo`, up to 10 seconds), then joins an ad hoc group of its own, `POKKE` (the
-system's connect dialog), opens a PDP socket on port 20100
+system's connect dialog: JOIN_ADHOC when the scan listed `POKKE`, as the
+[Online Gathering Hall](online-hall.md) joins a listed hall, else
+CONNECT_ADHOC, which looks for the group first and makes it), opens a PDP socket on port 20100
 and sends the hunter's state to the server's hub, a peer of the server's own
 (MAC `02:57:48:53:54:00`), which passes it on to everyone else in the group.
 A broadcast was a send per peer from each client (PPSSPP's relay mode sends

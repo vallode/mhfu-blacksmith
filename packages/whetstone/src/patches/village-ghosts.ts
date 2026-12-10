@@ -101,6 +101,8 @@ const IMPORTS = {
   rf_ghost_scan: 0x08fff7a0, // sceNetAdhocctlScan
   rf_ghost_scan_info: 0x81aee1be, // sceNetAdhocctlGetScanInfo
   rf_ghost_add_handler: 0x20b317a0, // sceNetAdhocctlAddHandler
+  // join's dialog, which the blob turns into JOIN_ADHOC for a listed group; hall-marks.ts hooks its call.
+  rf_ghost_netconf: 0x4db1e739, // sceUtilityNetconfInitStart
   // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads and a block of the game's free memory.
   rf_ghost_lseek: 0x27eb27b8, // sceIoLseek
   rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
