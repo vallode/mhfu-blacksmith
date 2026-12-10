@@ -24,7 +24,10 @@
  *
  * Entry hooks on all six (rf_hook14 for the first family, rf_hook15 for the
  * second) point the getter's first argument at a shadow copy of the record
- * or character with the look's IDs written in, so every caller (the EBOOT's
+ * or character with the look's IDs written in (the first family reads
+ * nothing of the players table but record n, and calls nothing that does,
+ * so a pointer that holds only record n's copy is enough; checked on EU),
+ * so every caller (the EBOOT's
  * part loader, the head ID cache's writers, lobby_task's town builder,
  * game_sub, arcade_task) sees the same look and nothing needs hooking per
  * call. A piece without a model for the hunter's sex is skipped: the real
@@ -58,7 +61,6 @@ extern const u8 rf_wardrobe_head_name[];
 extern const u8 rf_wardrobe_chest_name[];
 extern const u8 rf_wardrobe_arms_name[];
 extern const u8 rf_wardrobe_waist_name[];
-extern const u8 rf_wardrobe_row[];     /* a constant: the row's place in the menu, + 1 */
 extern const u8 rf_wardrobe_label[];   /* the label call's target, box()'s message lookup */
 extern const u8 rf_wardrobe_run[];     /* Sell's run, the update's call's target */
 extern const u8 rf_wardrobe_draw[];    /* Sell's draw, the draw's call's target */
@@ -66,6 +68,7 @@ extern const u8 rf_wardrobe_reload[];  /* reload(queue): rebuild the hunter from
 extern u8 *const rf_wardrobe_queue[];  /* 8 requests of 0x84 bytes, each 0 while free */
 extern const u8 rf_item_sets_names[];      /* the house box's list of row IDs */
 extern const u8 rf_item_sets_farm_names[]; /* the farm box's */
+extern const u8 rf_box_template[];         /* the list's template: its top at +2, rows at +0xA */
 extern const u8 rf_box_confirm[];
 extern const u8 rf_box_back[];
 extern const u8 rf_box_exit[];
@@ -92,11 +95,20 @@ extern const u8 rf_box_exit[];
 #define SAVED_SEX 0x13
 #define QUEUE_SLOTS 8
 #define QUEUE_SLOT 0x84
+/* The list's template: its top, and its rows, the Wardrobe's the last (item-sets.ts). */
+#define TEMPLATE_TOP 2
+#define TEMPLATE_ROWS 0xa
 
 /* Each part's armour ID in a player record and in the save's character, in a look's order. */
 static const u8 record_id[PARTS] = {0x3e, 0x4a, 0x56, 0x62, 0x6e};
 static const u8 saved_id[PARTS] = {0x2e, 0x3a, 0x46, 0x52, 0x5e};
 static const char *const part_names[PARTS] = {"Legs", "Head", "Chest", "Arms", "Waist"};
+/*
+ * Each part's armour model table's rows: an ID past them isn't armour (a
+ * record from another game, or garbage in its spare bytes), and model()
+ * doesn't check. wardrobe.ts checks the tables are laid out this way.
+ */
+static const u16 part_ids[PARTS] = {420, 436, 420, 411, 409};
 /* The order the pieces window lists them in, top to bottom. */
 static const u8 shown_parts[PARTS] = {1, 2, 3, 4, 0};
 
@@ -125,7 +137,7 @@ static const u8 *name_getter(u32 p) {
 
 /* Whether piece `id` of part `p` has a model for `sex` (0 male, 1 female). */
 static int fits(u32 p, u32 id, u32 sex) {
-  return id && *(const u16 *)(table(p) + id * ROW + (sex ? 2 : 0)) != 0;
+  return id && id < part_ids[p] && *(const u16 *)(table(p) + id * ROW + (sex ? 2 : 0)) != 0;
 }
 
 /* The look worn, or 0. */
@@ -150,9 +162,10 @@ static void layer(u8 *to, const u8 *ids, u32 sex, const u16 *look) {
  * the local hunter is record 0. Another hunter's look is read back from
  * the net manager's lists of members, where each one's record arrives as
  * sent (the Gathering Hall copies the record field by field, without the
- * spare bytes), told apart by the record's hunter ID (+0x81, 8 bytes); a
- * quest's records are copied whole, so a record not in the lists has its
- * own.
+ * spare bytes), told apart by the record's hunter ID (+0x81, 8 bytes). A
+ * hunter not in the lists shows their real armour: a record's own spare
+ * bytes aren't read, as a quest copies them whole and the hall never clears
+ * them, so they could be an earlier hunter's in that slot.
  */
 extern u8 *const rf_wardrobe_net[]; /* the net manager's global */
 #define SPARE_LOW 0x29
@@ -199,7 +212,7 @@ static int unstamp(u8 *record, u16 *look) {
   return 1;
 }
 
-/* Another hunter's look, from the member with their record's hunter ID, else from the record. */
+/* Another hunter's look, from the member with their record's hunter ID; 0 if there's none. */
 static int their_look(u8 *record, u16 *look) {
   u8 *net = *rf_wardrobe_net;
   u32 known = 0;
@@ -215,7 +228,7 @@ static int their_look(u8 *record, u16 *look) {
       if (k == HUNTER_ID_BYTES && mac) return unstamp(sent, look);
     }
   }
-  return unstamp(record, look);
+  return 0;
 }
 
 /* model(), has_model(players, n, part) and the row byte getter: $a0 players, $a1 n. */
@@ -256,6 +269,7 @@ static u8 *save;
 static u32 view;
 static u32 cursor;
 static u8 pending; /* the hunter waits to be rebuilt */
+static u8 leaving; /* back was pressed: the row closes once the rebuild is queued */
 static const char *message;
 static char message_line[RF_ITEM_SET_NAME + 40];
 static u16 keyboard_title[24];
@@ -376,8 +390,14 @@ static u32 run(u8 *q, u32 b) {
     q[STEP] = 1;
     view = LIST;
     message = 0;
+    leaving = 0;
   }
   const u32 confirm = (u32)rf_box_confirm, back = (u32)rf_box_back;
+  if (leaving) {
+    /* The look changed but the queue was full: wait for it, or the hunter keeps the old one. */
+    rebuild();
+    return pending ? 0 : (u32)rf_box_exit;
+  }
   if (view == NAMING) {
     naming();
   } else if (view != LIST) {
@@ -392,6 +412,10 @@ static u32 run(u8 *q, u32 b) {
     }
   } else if (b & back) {
     rebuild();
+    if (pending) {
+      leaving = 1;
+      return 0;
+    }
     return (u32)rf_box_exit;
   } else if (b & (RF_BUTTON_UP | RF_BUTTON_DOWN)) {
     cursor = (cursor + (b & RF_BUTTON_UP ? LOOKS - 1 : 1)) % LOOKS;
@@ -443,23 +467,23 @@ typedef struct {
 #define ALPHA 0xff
 #define NAMES_STRINGS 3
 #define LIST_X 16
-#define LIST_Y 8
 #define LIST_W 160
-#define HELP_Y (LIST_Y + LINE * (LOOKS + 1) + 0x10 + 4)
+#define HELP_Y(top) ((top) + LINE * (LOOKS + 1) + 0x10 + 4)
 #define PIECES_X 180
 #define PIECES_W 292
 #define PIECES_H (LINE * (PARTS + 1) + 0x10)
 #define PART_W (6 * ADVANCE)
 #define PIECE_COLUMNS 32
 
-static const rf_rect help_rect = {LIST_X, HELP_Y, LIST_W, LINE * 4 + 0x10, GLYPH, GLYPH, 0,
-                                  0, LIST_X + 8, HELP_Y + 9, LINE, {0}};
-static const rf_rect pieces_rect = {PIECES_X, LIST_Y, PIECES_W, PIECES_H, GLYPH, GLYPH, 0, 0,
-                                    PIECES_X + 8, LIST_Y + 9, LINE, {0}};
+/* Their tops follow the list's (draw). */
+static rf_rect help_rect = {LIST_X, 0, LIST_W, LINE * 4 + 0x10, GLYPH, GLYPH, 0, 0, LIST_X + 8, 0,
+                            LINE, {0}};
+static rf_rect pieces_rect = {PIECES_X, 0, PIECES_W, PIECES_H, GLYPH, GLYPH, 0, 0, PIECES_X + 8, 0,
+                              LINE, {0}};
 
 static char shown_names[LOOKS][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
 static const char *list_names[LOOKS];
-static char pieces_title[RF_ITEM_SET_NAME + 16];
+static char pieces_title[RF_ITEM_SET_NAME + 24]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
 static char piece[PIECE_COLUMNS * 3 + 16];
 static char help[160];
 
@@ -508,18 +532,21 @@ static void draw(void) {
     *name_of(shown_names[k], k) = 0;
     list_names[k] = shown_names[k];
   }
+  const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
+  pieces_rect.y = (u16)top, pieces_rect.text_y = (s16)(top + 9);
+  help_rect.y = (u16)HELP_Y(top), help_rect.text_y = (s16)(HELP_Y(top) + 9);
   rf_list l;
-  l.x = LIST_X, l.y = LIST_Y, l.w = LIST_W;
+  l.x = LIST_X, l.y = (u16)top, l.w = LIST_W;
   l.h = LINE * (LOOKS + 1) + 0x10;
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 5, l.style = 3;
-  l.text_x = LIST_X + 8, l.text_y = LIST_Y + 0x19;
+  l.text_x = LIST_X + 8, l.text_y = (s16)(top + 0x19);
   l.line_height = LINE, l.rows = LOOKS;
   l.names = list_names;
   l.flags = 0x8000c040;
   l.bar_x = LIST_X + 6, l.bar_y = (u16)(l.text_y - 2), l.bar_w = LIST_W - 12;
   l.bar_h = LINE + 1;
-  l.title_x = LIST_X + 8, l.title_y = LIST_Y + 7;
+  l.title_x = LIST_X + 8, l.title_y = (u16)(top + 7);
   rf_call8(rf_box, (u32)hud, (u32)&l, (u32)title, cursor, ALPHA, NAMES_STRINGS, 0, 0);
   for (u32 k = 0; k < LOOKS; k++) {
     const u32 y = (u32)(l.text_y + k * LINE);
@@ -537,11 +564,13 @@ static void draw(void) {
   const u16 *look = look_of(cursor);
   for (u32 line = 0; line < PARTS; line++) {
     const u32 p = shown_parts[line];
-    const u32 y = LIST_Y + 9 + LINE * (1 + line);
+    const u32 y = top + 9 + LINE * (1 + line);
     print(printer, PIECES_X + 8, y, part_names[p]);
     char *s = piece;
     if (!look[p]) {
       s = rf_copy(s, "~C10-~C00");
+    } else if (look[p] >= part_ids[p]) {
+      s = rf_copy(s, "~C10?~C00"); /* not armour: a damaged save */
     } else {
       const char *n = ((const char *(*)(u8 *, u32))name_getter(p))(save, look[p]);
       const int grey = !fits(p, look[p], sex());
@@ -570,7 +599,7 @@ static const char label[] = "Wardrobe";
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled) return;
-  const u32 row = (u32)rf_wardrobe_row - 1;
+  const u32 row = *(const u16 *)(rf_box_template + TEMPLATE_ROWS) - 1u; /* the last */
   if (m->game == rf_wardrobe_label) {
     const u32 names = m->args[2];
     if ((names != (u32)rf_item_sets_names && names != (u32)rf_item_sets_farm_names) ||
@@ -595,6 +624,7 @@ void rf_wardrobe_init(u32 reason, u8 *s) {
   view = LIST;
   cursor = 0;
   pending = 0;
+  leaving = 0;
   message = 0;
   if ((u32)rf_box_confirm == RF_BUTTON_CIRCLE && hints[3] == CONFIRM_ICON) {
     swap_icons(hints), swap_icons(ask_register), swap_icons(ask_replace), swap_icons(ask_delete);

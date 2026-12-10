@@ -429,10 +429,13 @@ details):
 - The armor model tables (40-byte rows, +0 the male model, +2 the female
   one, 0 for none) are model()'s; an armor's name is the text getter's
   group 7 (head), 9 (chest), 11 (arms), 13 (waist) or 15 (legs).
-- The row is Item Sets' menu change made for two rows: the template's rows,
-  `nav`'s and both lists' eighth ID, with the list at the top of the screen.
-  The Wardrobe shares Item Sets' three calls of hook 8, which the loader
-  hooks once, and knows them by their targets.
+- The row is Item Sets' menu change, one row more: each feature's patch
+  adds its own row (Item Sets' first), so the template's rows, `nav`'s and
+  both lists' eighth ID are there only when both went in, with the list at
+  the top of the screen. The blob reads its row (the last) and the list's
+  top from the template, and Item Sets' windows line up with it too. The
+  Wardrobe shares Item Sets' three calls of hook 8, which the loader hooks
+  once, and knows them by their targets.
 - Online, the game sends the local hunter's record (record 0, filled from
   the save) as is when a player joins, +0x10..+0x8B, and +0x29..+0x2B and
   +0x89..+0x8B are never written: 6 bytes that reach the other players.
@@ -444,7 +447,12 @@ details):
   4 members of 0xC8, the record from +0x10 at +0x20) by the record's
   hunter ID (+0x81, 8 bytes, copied from save +0x679A0): the Gathering
   Hall copies a joining hunter's record field by field, leaving the spare
-  bytes out, while a quest copies the list's records whole. Seen on EU with
+  bytes out, and a quest copies the list's records whole, so a record's own
+  spare bytes can be an earlier hunter's and aren't read. An armor ID past
+  its part's model table (head 436 rows, chest 420, arms 411, waist 409,
+  legs 420; the getters don't check) is left out. The player-record getters
+  read nothing of the players table but record n, so the shadow holds only
+  that record. Seen on EU with
   two instances in an online Gathering Hall and on a quest posted and
   joined from it. A change made in a hall isn't sent until the next join:
   the game sends the whole record only then (a real Change Equipment in a

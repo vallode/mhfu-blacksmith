@@ -18,6 +18,8 @@ const TABLES = 0x08b30000;
 const QUEUE = 0x09b40000;
 const REGS = 0x09b50000;
 const NET = 0x09997048;
+/** The list's template: its top at +2, rows at +0xA (EU's). */
+const TEMPLATE = 0x09b0afa8;
 const CHARACTER = SAVE + 0x4a0;
 /** The players' records: the save's +0x30, 0x8C each. */
 const RECORD = (n: number) => SAVE + 0x30 + n * 0x8c;
@@ -35,7 +37,7 @@ const EXTERNS = {
   rf_wardrobe_net: 0x09a0b544,
   ...Object.fromEntries(PART_TABLES.map((p, k) => [`rf_wardrobe_${p}`, TABLES + k * 0x8000])),
   ...Object.fromEntries(PART_TABLES.map((p, k) => [`rf_wardrobe_${p}_name`, 0x08851600 + k * 12])),
-  rf_wardrobe_row: 8, // the eighth row, after Item Sets
+  rf_box_template: TEMPLATE,
   rf_wardrobe_label: CALLS[0]!.target,
   rf_wardrobe_run: CALLS[1]!.target,
   rf_wardrobe_draw: CALLS[2]!.target,
@@ -89,7 +91,8 @@ const ARMOUR: Record<string, [string, number, number]> = {
 const NARGA = [402, 362, 401, 340, 393];
 const MIXED = [52, 252, 32, 20, 54];
 
-function wardrobeBox(o: { externs?: Partial<typeof EXTERNS> } = {}) {
+/** `rows`: the menu's, 8 with Item Sets' row and the Wardrobe's; `top`: the list's, 0 for 8 rows. */
+function wardrobeBox(o: { externs?: Partial<typeof EXTERNS>; rows?: number; top?: number } = {}) {
   const externs = { ...EXTERNS, ...o.externs };
   const g = bootBlob({
     objects: wardrobeObjects(),
@@ -104,6 +107,8 @@ function wardrobeBox(o: { externs?: Partial<typeof EXTERNS> } = {}) {
   cpu.setU32(EXTERNS.rf_wardrobe_players, SAVE);
   cpu.setU32(EXTERNS.rf_wardrobe_queue, QUEUE);
   cpu.setU32(EXTERNS.rf_wardrobe_net, NET);
+  cpu.setU16(TEMPLATE + 0xa, o.rows ?? 8);
+  cpu.setU16(TEMPLATE + 2, o.top ?? 0);
   let at = NAMES;
   const names = new Map<string, number>();
   for (const [key, [name, male, female]] of Object.entries(ARMOUR)) {
@@ -126,9 +131,15 @@ function wardrobeBox(o: { externs?: Partial<typeof EXTERNS> } = {}) {
   const sounds: number[] = [];
   cpu.native.set(EXTERNS.rf_sound, () => (sounds.push(arg(2)), 0));
   const drawn: string[] = [];
-  cpu.native.set(EXTERNS.rf_window, () => (drawn.push(cpu.string(arg(2))), 0));
+  /** Each window's and list's top, as drawn. */
+  const tops: number[] = [];
+  cpu.native.set(
+    EXTERNS.rf_window,
+    () => (drawn.push(cpu.string(arg(2))), tops.push(cpu.u16(arg(1) + 2)), 0),
+  );
   cpu.native.set(EXTERNS.rf_box, () => {
     const list = arg(1);
+    tops.push(cpu.u16(list + 2));
     const rows = cpu.u16(list + 0x12);
     const listNames = cpu.u32(list + 0x14);
     drawn.push(
@@ -201,8 +212,10 @@ function wardrobeBox(o: { externs?: Partial<typeof EXTERNS> } = {}) {
       cpu.setU8(MENU_OBJECT + 0x38, 1);
       cpu.setU8(MENU_OBJECT + 0x39, 0);
     },
+    tops,
     frame: (buttons = 0) => {
       drawn.length = 0;
+      tops.length = 0;
       const result = cpu.call(hooks.calls[1]!, [MENU_OBJECT, buttons]);
       cpu.call(hooks.calls[2]!, [MENU_OBJECT]);
       return result >>> 0;
@@ -231,7 +244,7 @@ test("the box menu's new row is named Wardrobe, at its own row of the house's an
 });
 
 test("without Item Sets the Wardrobe takes the seventh row", () => {
-  const b = wardrobeBox({ externs: { rf_wardrobe_row: 7 } });
+  const b = wardrobeBox({ rows: 7, top: 8 });
   assert.equal(b.cpu.string(b.label(EXTERNS.rf_item_sets_names, 6)), "Wardrobe");
   b.open(6);
   b.frame();
@@ -495,14 +508,90 @@ test("another hunter wears the look their record was sent with, found in the net
   const [qLow, qHigh] = spares([0, 0, 32, 0, 0]);
   qLow!.forEach((v, k) => b.cpu.setU8(them + 0x29 + k, v));
   qHigh!.forEach((v, k) => b.cpu.setU8(them + 0x89 + k, v));
-  assert.deepEqual(
-    shown(b.hook(14, SAVE, 2)),
-    [402, 362, 32, 340, 393],
-    "a quest's record keeps its own",
+  assert.equal(
+    b.hook(14, SAVE, 2),
+    SAVE,
+    "a record's own spare bytes aren't read: an earlier hunter's",
   );
   b.cpu.setU8(member + 0x10 + 0x81, 1);
+  assert.deepEqual(shown(b.hook(14, SAVE, 2)), [402, 252, 32, 20, 54], "the member again");
   b.cpu.setU8(member + 5, 0);
-  assert.deepEqual(shown(b.hook(14, SAVE, 2)), [402, 362, 32, 340, 393], "an empty member slot");
+  assert.equal(b.hook(14, SAVE, 2), SAVE, "an empty member slot");
+});
+
+test("an armour ID past its part's table is never drawn, sent or named", () => {
+  const b = wardrobeBox();
+  const them = RECORD(2);
+  RECORD_ID.forEach((o, p) => b.cpu.setU16(them + o, NARGA[p]!));
+  const id = [1, 2, 3, 4, 5, 6, 7, 8];
+  id.forEach((v, k) => b.cpu.setU8(them + 0x81 + k, v));
+  const member = NET + 0x57c;
+  b.cpu.setU8(member + 5, 0x42);
+  id.forEach((v, k) => b.cpu.setU8(member + 0x10 + 0x81 + k, v));
+  // The head 436, one past the head table's last row; the chest 419, its last.
+  const [low, high] = spares([0, 436, 419, 0, 0]);
+  low!.forEach((v, k) => b.cpu.setU8(member + 0x10 + 0x29 + k, v));
+  high!.forEach((v, k) => b.cpu.setU8(member + 0x10 + 0x89 + k, v));
+  b.cpu.setU16(TABLES + 2 * 0x8000 + 419 * 40, 0x1a3); // the chest has a model
+  b.cpu.setU16(TABLES + 1 * 0x8000 + 436 * 40, 0x1b4); // past the table: not looked at
+  const a0 = b.hook(14, SAVE, 2);
+  assert.deepEqual(
+    RECORD_ID.map((o) => b.cpu.u16(a0 + 0x30 + 2 * 0x8c + o)),
+    [402, 362, 419, 340, 393],
+    "the real head",
+  );
+
+  b.wear(NARGA);
+  b.setLook(0, [0, 436, 0, 0, 0]);
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  b.cpu.setU8(SAVE + 0x28, 0);
+  const character = b.hook(15, SAVE) + 0x4a0;
+  assert.equal(b.cpu.u16(character + SAVED_ID[1]!), 362, "the save's getters: the real head");
+  assert.deepEqual(
+    SPARES(RECORD(0)).map((a) => [0, 1, 2].map((k) => b.cpu.u8(a + k))),
+    spares([0, 0, 0, 0, 0]),
+    "nothing sent but the mark",
+  );
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes("~C10?~C00"), "the pieces window names no such piece");
+});
+
+test("the windows line up with the menu's list, which moves up with each new row", () => {
+  for (const top of [8, 0]) {
+    const b = wardrobeBox({ rows: top ? 7 : 8, top });
+    b.open(top ? 6 : 7);
+    b.frame();
+    const help = top + 16 * 9 + 0x10 + 4;
+    assert.deepEqual(b.tops, [top, top, help], `list, pieces, help at ${top}`);
+  }
+});
+
+test("backing out while the queue is full waits for the rebuild before the row closes", () => {
+  const b = wardrobeBox();
+  b.setLook(0, NARGA);
+  for (let k = 0; k < 8; k++) b.cpu.setU32(QUEUE + k * 0x84, 1);
+  b.open();
+  b.frame(B.confirm);
+  assert.equal(b.frame(B.back), 0, "still open");
+  assert.equal(b.frame(B.confirm), 0, "buttons wait too");
+  assert.equal(b.worn(), 1);
+  b.cpu.setU32(QUEUE + 5 * 0x84, 0);
+  assert.equal(b.frame(), EXTERNS.rf_box_exit, "closes once queued");
+  assert.deepEqual(b.reloads, [QUEUE]);
+  b.open();
+  assert.equal(b.frame(), 0, "opening it again starts afresh");
+});
+
+test("a 39-letter name fits the pieces window's title with the Worn mark", () => {
+  const b = wardrobeBox();
+  b.setLook(0, NARGA);
+  const name = "N".repeat(39);
+  b.cpu.write(saved("wardrobe_names"), Buffer.from(`${name}\0`, "latin1"));
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes(`~C05${name} ~C03(Worn)~C00`));
 });
 
 const FOUND: Partial<Record<Region, Record<string, number>>> = {
@@ -543,24 +632,31 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
 
 const eu = realDisc("EU");
 test(
-  "EU: Item Sets' patch makes room for both rows, the same whichever feature writes it",
+  "EU: each feature's patch adds its row, the list moving up 16 px a row",
   { skip: eu.skip },
   async () => {
     const source = new OverlaySource(memorySource(readFileSync(eu.path)));
     const game = await loadGame(source, new PatchableImage(source).iso);
     const sets = prepareItemSets(game.eboot!, game.lobbyTask, EXTERNS.rf_box);
     assert.notEqual(typeof sets, "string", String(sets));
-    const { patch } = sets as Exclude<typeof sets, string>;
+    const { patch, externs } = sets as Exclude<typeof sets, string>;
     const vanilla = game.lobbyTask.ovl.reader.buf;
-    const patched = (...rows: number[]) => {
+    const base = game.lobbyTask.ovl.loadBase;
+    const patched = (times: number) => {
       const buf = Buffer.from(vanilla);
-      for (const n of rows) patch(buf, n);
+      for (let k = 0; k < times; k++) patch(buf);
       return buf;
     };
-    const changed = (buf: Buffer) =>
-      [...buf.keys()].filter((k) => buf[k] !== vanilla[k]).map((k) => k);
-    assert.ok(changed(patched(2)).length > changed(patched(1)).length, "the second row's IDs");
-    assert.deepEqual(patched(2, 2), patched(2), "both features write the same");
+    const template = (buf: Buffer) =>
+      [2, 0xa].map((o) => buf.readUInt16LE(externs.rf_box_template! + o - base));
+    assert.deepEqual(
+      [0, 1, 2].map((n) => template(patched(n))),
+      [
+        [0x18, 6],
+        [8, 7],
+        [0, 8],
+      ],
+    );
     // The cursor's `li $a3, rows`: 6 + the new rows.
     const li = (buf: Buffer) => {
       for (let k = 0; k < buf.length; k += 4)
@@ -569,6 +665,6 @@ test(
       return -1;
     };
     assert.deepEqual([li(vanilla), li(patched(1)), li(patched(2))], [6, 7, 8]);
-    assert.throws(() => patch(Buffer.from(vanilla), 3));
+    assert.throws(() => patched(3), /no room/);
   },
 );
