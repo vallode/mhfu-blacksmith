@@ -7,6 +7,7 @@ import {
   findInitStagePac,
   findLightWriters,
   findSchoolPictures,
+  findStageMusic,
   LIGHT_WRITER_SIGNATURES,
   villageNightObjects,
 } from "../src/patches/village-night.js";
@@ -47,6 +48,12 @@ const LIGHTS_A_TARGET = 0x08860ec0;
 const LIGHTS_B_TARGET = 0x08861184;
 const CALL_LIGHTS_A = 0x088cecac;
 const CALL_LIGHTS_B = 0x09ab8750;
+// The town's music: its global, play(music, channel, track, volume) and a stage's call of it, and its volume.
+const MUSIC_GLOBAL = 0x08a62d8c;
+const MUSIC = 0x09300000;
+const PLAY_TARGET = 0x08882e24;
+const VOLUME_TARGET = 0x08882c24;
+const CALL_PLAY = 0x09a74920;
 /** What the stand-in writers put in the list, so a test can tell where theirs ends. */
 const GAME_LIGHTS = 0x5f000000;
 
@@ -241,6 +248,9 @@ function setupRuntime() {
       rf_night_school_ready: SCHOOL_READY_TARGET,
       rf_night_lights_a: LIGHTS_A_TARGET,
       rf_night_lights_b: LIGHTS_B_TARGET,
+      rf_night_music: MUSIC_GLOBAL,
+      rf_night_play: PLAY_TARGET,
+      rf_night_volume: VOLUME_TARGET,
     },
     hooks: {
       originals: [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
@@ -252,6 +262,7 @@ function setupRuntime() {
         { call: CALL_SCHOOL_READY, target: SCHOOL_READY_TARGET },
         { call: CALL_LIGHTS_A, target: LIGHTS_A_TARGET },
         { call: CALL_LIGHTS_B, target: LIGHTS_B_TARGET },
+        { call: CALL_PLAY, target: PLAY_TARGET },
       ],
     },
     stubs: [DRAW_TARGET, TOWN_TARGET, INIT_PAC_TARGET, QUEST_FRAME_TARGET, SCHOOL_READY_TARGET],
@@ -267,6 +278,15 @@ function setupRuntime() {
       return 0;
     });
   }
+  // The music's calls, as [target, $a0-$a3].
+  const music: number[][] = [];
+  for (const t of [PLAY_TARGET, VOLUME_TARGET]) {
+    cpu.native.set(t, (c) => {
+      music.push([t, ...[4, 5, 6, 7].map((r) => c.reg[r]! >>> 0)]);
+      return 0;
+    });
+  }
+  cpu.setU32(MUSIC_GLOBAL, MUSIC);
   cpu.setU32(LIST_GLOBAL, LIST);
   cpu.setU32(CAMERA_GLOBAL, RENDERER);
   // Identity 4x4 view matrix at RENDERER + 0xB80.
@@ -279,7 +299,7 @@ function setupRuntime() {
   g.init();
   const nightFlagOffset = blob.symbols.get("rf_village_night_roll") ? RF_SAVE_DATA : 0;
   assert.ok(nightFlagOffset > 0);
-  return { cpu, blob, hooks };
+  return { cpu, blob, hooks, music };
 }
 
 test("findInitStagePac finds lobby_task's stage pack init call across load bases", () => {
@@ -941,4 +961,67 @@ test("findLightWriters finds both writers and their calls in the EBOOT and lobby
   assert.equal(typeof findLightWriters(build(false), lobby), "string");
   assert.equal(typeof findLightWriters(build(), makeFakeLobbyTask(0x09a5f200, [0])), "string");
   assert.equal(typeof findLightWriters(Buffer.alloc(16), lobby), "string");
+});
+
+test("findStageMusic finds each stage's start of its track and the music's volume", () => {
+  const play = 0x08882e24;
+  const volume = 0x08882c24;
+  const start = [0x00403821, 0x3c0208a6, 0x8c442d8c, 0x02203021, jalTo(play), 0x00002821];
+  const back = [0x3c0308a6, 0x8c642d8c, 0x00002821, 0x24060010, jalTo(volume), 0x00403821];
+  const lobby = makeFakeLobbyTask(GAME_TASK, [...start, 0, ...back, 0, ...start]);
+  const found = findStageMusic(lobby);
+  assert.notEqual(typeof found, "string");
+  if (typeof found === "string") return;
+  assert.equal(found.music, 0x08a62d8c);
+  assert.equal(found.volume, volume);
+  assert.deepEqual(
+    found.calls.map((c) => [c.call, c.target, c.overlay]),
+    [
+      [GAME_TASK + 0x100 + 16, play, lobby],
+      [GAME_TASK + 0x100 + 14 * 4 + 16, play, lobby],
+    ],
+  );
+
+  const refuses = (words: number[]) =>
+    assert.equal(typeof findStageMusic(makeFakeLobbyTask(GAME_TASK, words)), "string");
+  refuses([...back]); // no start
+  refuses([...start]); // no volume
+  refuses([...start, 0, ...back.slice(0, 4), 0, back[5]!]); // the volume's call isn't a call
+  refuses([...start.slice(0, 4), 0, start[5]!, 0, ...back]); // the start's call isn't a call
+  // Two starts of different music, or of different calls; a volume of other music, or another call.
+  refuses([...start, 0, ...back, 0, ...start.slice(0, 2), 0x8c442d90, ...start.slice(3)]);
+  refuses([...start, 0, ...back, 0, ...start.slice(0, 4), jalTo(play + 8), start[5]!]);
+  refuses([...start, 0, ...back, 0, back[0]!, 0x8c642d90, ...back.slice(2)]);
+  refuses([...start, 0, ...back, 0, ...back.slice(0, 4), jalTo(volume + 8), back[5]!]);
+});
+
+test("village-night.c starts Pokke Village's music silent at night and holds it there", () => {
+  const { cpu, blob, hooks, music } = setupRuntime();
+  const play = hooks.calls[7]!;
+  const village = [10509, -700, 8600];
+  // By day the village's track plays at its volume, and nothing holds it.
+  cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+  cpu.call(play, [MUSIC, 0, 0x18f6, 100]);
+  frame(cpu, hooks, 0x8b, village);
+  assert.deepEqual(music.splice(0), [[PLAY_TARGET, MUSIC, 0, 0x18f6, 100]]);
+
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  cpu.call(play, [MUSIC, 0, 0x18f6, 100]);
+  frame(cpu, hooks, 0x8b, village);
+  assert.deepEqual(music.splice(0), [
+    [PLAY_TARGET, MUSIC, 0, 0x18f6, 0],
+    [VOLUME_TARGET, MUSIC, 0, 1, 0],
+  ]);
+
+  // The House, the Farm and the Kitchen keep theirs at night.
+  for (const stage of [0x42, 0x2e, 0x0d]) {
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(play, [MUSIC, 0, 0x18f7, 100]);
+    frame(cpu, hooks, stage, [0, 0, 0]);
+    assert.deepEqual(music.splice(0), [[PLAY_TARGET, MUSIC, 0, 0x18f7, 100]], `stage ${stage}`);
+  }
+  // No music object yet: nothing to hold.
+  cpu.setU32(MUSIC_GLOBAL, 0);
+  frame(cpu, hooks, 0x8b, village);
+  assert.deepEqual(music.splice(0), []);
 });
