@@ -131,6 +131,18 @@ a Whetstone disc still loads. `src/patches/disc-id.ts` rewrites the field
 in place; the save folder (above) is the game's own copy of the ID and is
 patched separately.
 
+The same patch gives `PARAM.SFO`'s `TITLE`, the name PPSSPP's game list
+shows, the game's name, `WHETSTONE` and Whetstone's version: `MONSTER
+HUNTER FREEDOM UNITE WHETSTONE <version>` (for example `… WHETSTONE
+2026.12.09`) on EU, US and FUComplete discs, `MONSTER HUNTER PORTABLE 2nd G
+WHETSTONE <version>` on a plain JP disc. The unmodified game says `MONSTER
+HUNTER FREEDOM UNITE™` (JP: `MONSTER HUNTER PORTABLE 2nd G`), FUComplete
+`MONSTER HUNTER FREEDOM UNITE COMPLETE v1.4.0`. Every disc's field holds 128
+bytes, a NUL-terminated string (format `0x0204`); the title is written in
+place and its length updated, and a field of another format is left alone.
+A title or game ID that doesn't fit is reported as "isn't in this image",
+so `pnpm check:discs` fails.
+
 ## No online play
 
 Every disc Whetstone writes is offline but for [online

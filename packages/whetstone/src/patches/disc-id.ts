@@ -10,6 +10,14 @@
  * Only PARAM.SFO changes. The game's own copies of its ID (the save's
  * folder, see `save-folder.ts`) are left to their patches.
  *
+ * Its TITLE, the name PPSSPP's game list shows, becomes the game's name,
+ * "WHETSTONE" and Whetstone's version ("MONSTER HUNTER FREEDOM UNITE
+ * WHETSTONE <version>"), in place of the retail name or FUComplete's
+ * ("... COMPLETE v1.4.0"). A plain JP disc keeps its own game's name
+ * ("MONSTER HUNTER PORTABLE 2nd G WHETSTONE <version>"); FUComplete, a JP
+ * disc in English, takes Freedom Unite's. Every disc's field holds 128
+ * bytes, a NUL-terminated string (format 0x0204).
+ *
  * The ID no longer says which game the disc was made from, so the region
  * ("eu", "us", "jp") goes in the DISC_ID field's spare bytes after the ID's
  * NUL (the field holds 16; a reader of the string stops at the NUL).
@@ -18,14 +26,24 @@
 import type { Region } from "mhfu-extract/src/container/sfo.js";
 import type { Edits } from "../edits.js";
 import type { Report } from "../report.js";
+import { WHETSTONE_VERSION, formatWhetstoneVersion } from "../version.js";
 
 export const WHETSTONE_DISC_ID = "WHST00001";
+
+/** The title PPSSPP lists a Whetstone disc by: the game it was made from, Whetstone and its version. */
+export function whetstoneTitle(region: Region, fuc: boolean): string {
+  const game =
+    region === "jp" && !fuc ? "MONSTER HUNTER PORTABLE 2nd G" : "MONSTER HUNTER FREEDOM UNITE";
+  return `${game} WHETSTONE ${formatWhetstoneVersion(WHETSTONE_VERSION)}`;
+}
 export const PARAM_SFO_PATH = "/PSP_GAME/PARAM.SFO";
 
 const MAGIC = 0x46535000;
+/** A string field's format: UTF-8, NUL-terminated. */
+const UTF8_NUL = 0x0204;
 
-/** Where the DISC_ID field's value is, and its room. */
-function discIdField(sfo: Buffer): { entry: number; at: number; max: number } | null {
+/** Where a string field's value is, and its room. */
+function stringField(sfo: Buffer, key: string): { entry: number; at: number; max: number } | null {
   if (sfo.length < 0x14 || sfo.readUInt32LE(0) !== MAGIC) return null;
   const keys = sfo.readUInt32LE(0x08);
   const data = sfo.readUInt32LE(0x0c);
@@ -33,12 +51,16 @@ function discIdField(sfo: Buffer): { entry: number; at: number; max: number } | 
   for (let i = 0; i < count; i++) {
     const entry = 0x14 + i * 16;
     const keyAt = keys + sfo.readUInt16LE(entry);
-    if (sfo.toString("latin1", keyAt, keyAt + 8) !== "DISC_ID\0") continue;
+    if (sfo.toString("latin1", keyAt, keyAt + key.length + 1) !== `${key}\0`) continue;
     const max = sfo.readUInt32LE(entry + 8);
     const at = data + sfo.readUInt32LE(entry + 12);
     return at + max <= sfo.length ? { entry, at, max } : null;
   }
   return null;
+}
+
+function discIdField(sfo: Buffer): { entry: number; at: number; max: number } | null {
+  return stringField(sfo, "DISC_ID");
 }
 
 const REGIONS: readonly Region[] = ["eu", "us", "jp"];
@@ -63,30 +85,61 @@ export function withDiscId(sfo: Buffer, id: string, region: Region): Buffer | nu
   return out;
 }
 
-/** Queues the new PARAM.SFO, or says why not. */
-export function patchDiscId(sfo: Buffer | undefined, region: Region, edits: Edits): string | null {
-  if (!sfo) return "PARAM.SFO wasn't loaded";
-  const out = withDiscId(sfo, WHETSTONE_DISC_ID, region);
-  if (!out) return "PARAM.SFO has no DISC_ID field that holds it";
-  edits.discFile(PARAM_SFO_PATH, out);
-  return null;
+/** The SFO with its TITLE replaced in place, or null when it can't be. */
+export function withTitle(sfo: Buffer, title: string): Buffer | null {
+  const field = stringField(sfo, "TITLE");
+  const bytes = Buffer.from(`${title}\0`, "utf8");
+  if (!field || sfo.readUInt16LE(field.entry + 2) !== UTF8_NUL || bytes.length > field.max) {
+    return null;
+  }
+  const out = Buffer.from(sfo);
+  out.fill(0, field.at, field.at + field.max);
+  bytes.copy(out, field.at);
+  out.writeUInt32LE(bytes.length, field.entry + 4);
+  return out;
 }
 
-export function discIdReport(problem: string | null): Report {
-  if (problem) {
-    return {
-      title: "Game ID",
-      notes: [`The disc keeps its own game ID: ${problem}.`],
-      lines: [],
-      summary: `Game ID: unchanged (${problem})`,
-    };
-  }
+/** What the PARAM.SFO patch did: the title written, and each problem, or null where it worked. */
+export interface DiscIdResult {
+  name: string;
+  id: string | null;
+  title: string | null;
+}
+
+/** Queues the new PARAM.SFO, or says why not. `fuc`: the disc is FUComplete's. */
+export function patchDiscId(
+  sfo: Buffer | undefined,
+  region: Region,
+  fuc: boolean,
+  edits: Edits,
+): DiscIdResult {
+  const name = whetstoneTitle(region, fuc);
+  if (!sfo) return { name, id: "PARAM.SFO wasn't loaded", title: "PARAM.SFO wasn't loaded" };
+  const withId = withDiscId(sfo, WHETSTONE_DISC_ID, region);
+  const out = withTitle(withId ?? sfo, name);
+  const patched = out ?? withId;
+  if (patched) edits.discFile(PARAM_SFO_PATH, patched);
+  return {
+    name,
+    id: withId ? null : "PARAM.SFO has no DISC_ID field that holds it",
+    title: out ? null : "PARAM.SFO has no TITLE field (a NUL-terminated string) that holds it",
+  };
+}
+
+/** Its notes word a part left out as "isn't in this image", which `pnpm check:discs` looks for. */
+export function discIdReport({ name, id, title }: DiscIdResult): Report {
+  const notes = [
+    id
+      ? `Whetstone's game ID isn't in this image: ${id}.`
+      : `The game ID is ${WHETSTONE_DISC_ID}, so PPSSPP keeps this disc's cheats, savestates and settings apart from the unmodified game's.`,
+    title
+      ? `Whetstone's title isn't in this image: ${title}.`
+      : `PPSSPP's game list names the disc "${name}".`,
+  ];
   return {
     title: "Game ID",
-    notes: [
-      `The game ID is ${WHETSTONE_DISC_ID}, so PPSSPP keeps this disc's cheats, savestates and settings apart from the unmodified game's.`,
-    ],
+    notes,
     lines: [],
-    summary: `Game ID: ${WHETSTONE_DISC_ID}`,
+    summary: `Game ID: ${id ? `unchanged (${id})` : WHETSTONE_DISC_ID}; title: ${title ? "unchanged" : "Whetstone's"}`,
   };
 }

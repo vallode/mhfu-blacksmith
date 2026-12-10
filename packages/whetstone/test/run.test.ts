@@ -9,6 +9,8 @@ import {
   encodeWhetstoneSettings,
 } from "../src/settings.js";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
+import { parseSfo } from "mhfu-extract/src/container/sfo.js";
+import { PARAM_SFO_PATH, WHETSTONE_DISC_ID, whetstoneTitle } from "../src/patches/disc-id.js";
 import { UNDO_ISO_PATH } from "../src/disc/undo.js";
 import { WHETSTONE_VERSION } from "../src/version.js";
 import { assemble, buildFixtureDisc, memorySource } from "./fixtures.js";
@@ -37,6 +39,10 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
   const undo = new Iso9660Reader(memorySource(finished)).stat(UNDO_ISO_PATH);
   assert.equal(undo.lba * 2048, disc.length + icon);
   assert.equal(finished.length, disc.length + icon + Math.ceil(undo.size / 2048) * 2048);
+  // The fixture is a plain JP disc, so its title is MHP2G's, with Whetstone's ID.
+  const sfo = parseSfo(new Iso9660Reader(memorySource(finished)).readFile(PARAM_SFO_PATH));
+  assert.equal(sfo.get("TITLE"), whetstoneTitle("jp", false));
+  assert.equal(sfo.get("DISC_ID"), WHETSTONE_DISC_ID);
 
   const dry = await runWhetstone(memorySource(disc), settings, { dryRun: true }, () => {});
   assert.equal(dry.segments, null);
