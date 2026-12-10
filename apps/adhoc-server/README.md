@@ -19,10 +19,18 @@ can stand in for them. On top:
 - **Groups per game.** A group belongs to its game, as on a stock PRO server;
   MHFU's EU, US and JP product codes (FUC uses the JP one) are one game, so
   their players meet. Whetstone's online discs log in as `WHST` and a version
-  (`WHST00001`), each a game of its own.
+  (`WHST00002`), each a game of its own, except that `CROSSLINKS` makes
+  version 2 one game with version 1 (`WHST00001`).
 - **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
   (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
   Gathering Hall go online only where a scan lists it, so only here.
+- **The hall roster** (`src/hall.ts`). To a version 2 disc a scan also lists
+  all 24 halls, two entries a hunter (the name in the group name, the hall,
+  place and quest state in the BSSID; whole halls, 64 hunters at most) and a
+  `WHSTHALL` header (the halls in use and how many hunters are listed), read
+  from the hall's packets the relay passes on. In a hall, such a disc is told of
+  the beacon as a peer, so a hunter alone still sends their packets here;
+  the beacon drops them.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
   peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining
@@ -78,6 +86,21 @@ can stand in for them. On top:
   (`X-Link-Signature: t=<seconds>,v1=<HMAC-SHA256 of "t\nMETHOD\npath\nbody">`,
   60 s of skew; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
   the bot's reply in Discord through the interaction's token.
+- **Live roles API** (`src/live.ts`), signed the same way, for the bot's
+  roles: `POST /linked` (every account with a linked hunter and when it
+  first linked), `POST /online` (linked accounts online now and where: Pokke
+  Village, hall numbers), and `POST /presence` (`{discordId, on?}`, an
+  account turning its live roles on or off). `/online` leaves out accounts
+  that turned them off, a choice kept in the links file's `presence_off`
+  table and dropped with the account's last hunter.
+- **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
+  Once a minute, each proven hunter's day gets a minute online, in the
+  village or a hall, and with each hunter in the same hall (`src/stats.ts`);
+  games report their quests as HUNT link packets, kept if they hang together
+  and ranked once a party member's record matches or the server saw the
+  hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
+  sums and hall-with-others spans by hunter ID, in `links.db`, kept forever. The bot reads them signed: `POST
+/leaderboard`, `POST /stats` and `POST /stats/public` (`src/boards.ts`).
 - **Welcome.** A Whetstone disc that logs in hears one chat line from Server,
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.

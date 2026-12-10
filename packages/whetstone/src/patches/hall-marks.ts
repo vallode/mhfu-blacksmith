@@ -1,9 +1,12 @@
 /**
  * The Online Gathering Hall, with the Online setting (`online.play`): it
  * opens only on Whetstone's ad hoc server, and its list of halls marks each
- * hall that has hunters in it with a "●" after its name, with a line under
- * the list saying what it means. The blob code is `blob/hall-marks.c`, on
- * calls of hook 8.
+ * hall that has hunters in it with a "●" and how many, with a line under
+ * the list saying what it means; the heading names the cursor's hall's
+ * hunters, in the hall and out on a quest, from the roster Whetstone's
+ * server adds to the scan; and joining a listed hall skips the connect's
+ * search (JOIN_ADHOC). `docs/online-hall.md` has the details. The blob code
+ * is `blob/hall-marks.c`, on calls of hook 8.
  *
  * What the game does (EU addresses):
  *
@@ -114,6 +117,21 @@ const WIDER = 13;
 const LEGEND_LEFT = 136;
 const LEGEND_UP = 17;
 
+/**
+ * The list's heading, `message(texts, id)` with the id's `lui $v0, hi` before
+ * and `lhu $a1, lo($v0)` in its slot, this far past the window's words (EU
+ * 0x09A78FD4, the id at EU 0x09B052F6). Its text goes to a centred,
+ * two-line print (EU 0x08827918).
+ */
+const HEADING_CALL = 0x54;
+const LUI_V0 = 0x3c020000;
+const LHU_A1_V0 = 0x94450000;
+/** `sceNetAdhocctlGetPeerList`: the game reads the peer list at two calls (EU 0x088B0628, 0x088B0674), for the size and then the list. */
+const PEER_LIST_NID = 0xe162cb14;
+const PEER_LIST_CALLS = 2;
+/** `sceUtilityNetconfInitStart`: the net code's one call (EU 0x088AC494) starts the dialog that connects. */
+const NETCONF_NID = 0x4db1e739;
+
 /** The scan's end's `jal sceNetAdhocctlGetScanInfo`. */
 const SCAN_INFO_CALL = site(0x088b07f8, 0x088b07f8, 0x088b3590);
 const SCAN_INFO_NID = 0x81aee1be;
@@ -142,6 +160,15 @@ interface Found {
   calls: HookCall[];
   /** The edits that widen the list: [lobby address, word or halfword, bytes]. */
   widen: [number, number, 2 | 4][];
+}
+
+/** The net manager's global (EU 0x09A0B544), from `lobby_task`'s check of its failure byte, or why not. */
+export function findNetManager(game: GameData): number | string {
+  const { reader, loadBase } = game.lobbyTask.ovl;
+  const lobby = wordsOf(reader.buf, loadBase);
+  const net = NET_FAILED[game.region];
+  if (!sameCode(lobby, net, NET_WORDS)) return "the hall's net check doesn't match";
+  return luiLwAddress(lobby(net), lobby(net + 4));
 }
 
 export function findHallMarks(game: GameData): Found | string {
@@ -186,9 +213,23 @@ export function findHallMarks(game: GameData): Found | string {
     number,
     number,
   ];
-  const scanInfo = findImports(elf, segment).get(SCAN_INFO_NID);
+  const imports = findImports(elf, segment);
+  const scanInfo = imports.get(SCAN_INFO_NID);
   if (scanInfo === undefined || word(at(SCAN_INFO_CALL)) !== jalTo(scanInfo))
     return "the scan's list call doesn't match";
+  const callsOf = (target: number) => {
+    const jal = jalTo(target);
+    const out: number[] = [];
+    for (let a = segment.vaddr; a < segment.vaddr + segment.size; a += 4)
+      if (word(a) === jal) out.push(a);
+    return out;
+  };
+  const peerList = imports.get(PEER_LIST_NID);
+  const peerListCalls = peerList === undefined ? [] : callsOf(peerList);
+  if (peerListCalls.length !== PEER_LIST_CALLS) return "the hall's peer list calls don't match";
+  const netconf = imports.get(NETCONF_NID);
+  const netconfCalls = netconf === undefined ? [] : callsOf(netconf);
+  if (netconfCalls.length !== 1) return "the connect's dialog call doesn't match";
   const begin = NET_CODE.rf_ghost_begin[0][r];
   const beginCall = at(BEGIN_CALL);
   if (
@@ -207,6 +248,13 @@ export function findHallMarks(game: GameData): Found | string {
     )
   )
     return "the hall's error message doesn't match";
+  const heading = window + HEADING_CALL;
+  if (
+    lobby(heading) !== jalTo(message) ||
+    (lobby(heading - 4) & 0xffff0000) >>> 0 !== LUI_V0 ||
+    (lobby(heading + 4) & 0xffff0000) >>> 0 !== LHU_A1_V0
+  )
+    return "the list's heading doesn't match";
   const left = x - WIDER;
   const wide = width + 2 * WIDER;
   return {
@@ -217,6 +265,9 @@ export function findHallMarks(game: GameData): Found | string {
       rf_hall_printer: luiLwAddress(lobby(printer), lobby(printer + 4)),
       rf_hall_scan_info: scanInfo,
       rf_hall_message: message,
+      rf_hall_heading_id: luiLwAddress(lobby(heading - 4), lobby(heading + 4)),
+      rf_hall_peer_list: peerList!,
+      rf_hall_netconf: netconf!,
       rf_hall_net: luiLwAddress(lobby(net), lobby(net + 4)),
       rf_hall_begin: begin,
       // Numbers, not addresses: the blob reads them as such.
@@ -228,6 +279,9 @@ export function findHallMarks(game: GameData): Found | string {
       { call: at(SCAN_INFO_CALL), target: scanInfo },
       { call: beginCall, target: begin },
       ...MESSAGE_CALLS[r].map((call) => ({ call, target: message, overlay: game.lobbyTask })),
+      { call: heading, target: message, overlay: game.lobbyTask },
+      ...peerListCalls.map((call) => ({ call, target: peerList! })),
+      { call: netconfCalls[0]!, target: netconf! },
     ],
     widen: [
       [window, ((lobby(window) & 0xffff0000) | left) >>> 0, 4],
@@ -268,7 +322,7 @@ export const hallMarks: LoaderFeature = {
         if (applied && inMenu) widen(game, edits, found);
         return onlinePartReport(
           TITLE,
-          "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list marks each hall with hunters in it with a ●.",
+          "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list shows who is in each hall and who is out on a quest.",
           applied,
           inMenu,
         );

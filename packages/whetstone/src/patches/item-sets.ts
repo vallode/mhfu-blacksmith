@@ -44,7 +44,8 @@
  *   keyboard's SceUtilityOskParams, whose data says whether the text changed.
  *
  * The changes, in lobby_task: the template's rows and `nav`'s become 7 (and
- * the list moves up 16 px, a row, to stay clear of the control help), each
+ * the list moves up 16 px, to the top with the Wardrobe's row too, to stay clear of the
+ * control help), each
  * list's seventh ID is Sell's (the blob names the row), and both jump
  * tables' out-of-range branches go to Sell's case, whose run and draw calls
  * hook 8 takes. Without the blob the new row is a second Sell Item.
@@ -87,11 +88,12 @@ const NAMES_MESSAGES = 0x24090001; // li $t1, 1, in box()'s delay slot
 /** The template's top, rows and row IDs. */
 const TEMPLATE = { y: 0x2, rows: 0xa, names: 0xc } as const;
 /**
- * The list's top, and where the seventh row's 16 px move it to so that its
- * bottom stays above the house's control help (`item-sets.c`'s LIST_Y).
+ * The list's top, and where each new row's 16 px move it to so that its
+ * bottom stays above the house's control help (the blob's windows read it
+ * from the template).
  */
 const LIST_TOP = 0x18;
-const LIST_MOVED_TOP = 0x08;
+const LIST_MOVED_TOP = [0x08, 0x00] as const;
 /** Each list is six IDs, then two zeros. */
 const LIST_IDS = 8;
 /** box()'s names switch: `sltiu $at, $s6, 7`, then its table (`lui $v1; addiu $v1`). */
@@ -136,7 +138,13 @@ export interface ItemSets {
   externs: Record<string, number>;
   /** Hook 8's calls: the list's label lookup, Sell's run and Sell's draw, in that order. */
   calls: LoaderCall[];
-  /** The lobby_task changes, once the loader is in. */
+  /**
+   * The lobby_task changes, once the loader is in, for one more row past
+   * Sell Item than `lobbyTask` has: Item Sets' (row 6), then the Wardrobe's
+   * (`wardrobe.ts`), each from its own patch, so the rows are the features
+   * that went in. Item Sets' goes first (`MENU_FEATURES`' order). The blob
+   * reads the rows and the list's top from the template (`rf_box_template`).
+   */
   patch: (lobbyTask: Buffer) => void;
 }
 
@@ -443,6 +451,7 @@ export function prepareItemSets(
       rf_can_store_object: boxCalls.rf_can_store_object!,
       rf_item_sets_names: names,
       rf_item_sets_farm_names: farmNames,
+      rf_box_template: template,
       rf_box_confirm: confirm,
       rf_box_back: back,
       rf_box_exit: exit,
@@ -475,12 +484,15 @@ export function prepareItemSets(
       },
     ],
     patch(file) {
+      const rows = file.readUInt16LE(template + TEMPLATE.rows - base) - ROWS + 1;
+      if (rows < 1 || rows > LIST_MOVED_TOP.length) throw new Error(`no room for ${rows} rows`);
       const write16 = (vaddr: number, v: number) => file.writeUInt16LE(v, vaddr - base);
       const write32 = (vaddr: number, v: number) => file.writeUInt32LE(v >>> 0, vaddr - base);
-      write16(template + TEMPLATE.rows, ROWS + 1);
-      write16(template + TEMPLATE.y, LIST_MOVED_TOP);
-      for (const list of [names, farmNames]) write16(list + ROWS * 2, half(list + SELL * 2));
-      write32(cursor + 8, CURSOR_WORDS[2] + 1);
+      write16(template + TEMPLATE.rows, ROWS + rows);
+      write16(template + TEMPLATE.y, LIST_MOVED_TOP[rows - 1]!);
+      for (const list of [names, farmNames])
+        for (let k = 0; k < rows; k++) write16(list + (ROWS + k) * 2, half(list + SELL * 2));
+      write32(cursor + 8, CURSOR_WORDS[2] + rows);
       write32(sw + 4, branchTo(sw + 4, sellRun, updateOut));
       write32(drawSwitch + 4, branchTo(drawSwitch + 4, sellDraw, drawOut));
     },

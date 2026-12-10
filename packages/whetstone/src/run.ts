@@ -26,7 +26,7 @@ import {
 } from "./settings.js";
 import { WHETSTONE_VERSION } from "./version.js";
 import { Edits } from "./edits.js";
-import { writeEdits } from "./write.js";
+import { repointedLines, writeEdits } from "./write.js";
 
 export type Log = (line: string) => void;
 
@@ -133,6 +133,7 @@ export async function runWhetstone(
     log(
       `Changed ${summary.files} DATA.BIN files${summary.discFiles ? `, added ${summary.discFiles} disc file${summary.discFiles === 1 ? "" : "s"}` : ""}; EBOOT ${summary.eboot}. Read-back check passed.`,
     );
+    for (const line of repointedLines(summary)) log(line);
     const noUndo = writeUndo(image, {
       version: WHETSTONE_VERSION,
       settings: encodeWhetstoneSettings(settings),

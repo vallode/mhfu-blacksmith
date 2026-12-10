@@ -13,17 +13,20 @@
  *   POST /link    {discordId, discordName, token}  → {buttons, expiresAt}
  *   POST /unlink  {discordId, hunterId}            → {removed}
  *   POST /hunters {discordId}                      → {hunters: [{id, name, linkedAt, lastSeen}]}
+ *
+ * and live.ts's /linked, /online and /presence, for live roles.
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Linker } from "./link.js";
+import { LIVE_PATHS, handleLive, type Live } from "./live.js";
 
 export const SIGNATURE_HEADER = "x-link-signature";
 export const MAX_SKEW_S = 60;
 /** The largest body the API reads. */
 export const MAX_BODY = 4096;
 
-export const API_PATHS = new Set(["/link", "/unlink", "/hunters"]);
+export const API_PATHS = new Set(["/link", "/unlink", "/hunters", ...LIVE_PATHS]);
 
 export function sign(
   secret: string,
@@ -64,7 +67,7 @@ const isText = (v: unknown, max: number): v is string =>
   typeof v === "string" && v.length > 0 && v.length <= max;
 
 /** A request that has passed `verify`. */
-export function handleApi(linker: Linker, path: string, body: string): ApiReply {
+export function handleApi(linker: Linker, path: string, body: string, live?: Live): ApiReply {
   let input: Record<string, unknown>;
   try {
     input = JSON.parse(body) as Record<string, unknown>;
@@ -72,6 +75,7 @@ export function handleApi(linker: Linker, path: string, body: string): ApiReply 
   } catch {
     return { status: 400, json: { error: "not JSON" } };
   }
+  if (LIVE_PATHS.has(path)) return live ? handleLive(live, path, input) : { status: 404 };
   if (!isId(input.discordId)) return { status: 400, json: { error: "discordId" } };
   switch (path) {
     case "/link": {

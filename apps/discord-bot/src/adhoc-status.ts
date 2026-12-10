@@ -113,13 +113,19 @@ export interface StatusNamespace {
   get(id: unknown): { fetch(url: string, init?: RequestInit): Promise<Response> };
 }
 
-/** The status message's ID: GET reads it, PUT sets it. */
+/**
+ * The status message's ID at "/": GET reads it, PUT sets it. Another path
+ * keeps another value the same way (live-roles.ts keeps its state at
+ * "/live-roles"), so the cron's other jobs need no binding of their own.
+ */
 export class StatusMessage {
   constructor(private readonly state: StatusState) {}
 
   async fetch(request: Request): Promise<Response> {
-    if (request.method === "PUT") await this.state.storage.put("id", await request.text());
-    return new Response((await this.state.storage.get<string>("id")) ?? "");
+    const path = new URL(request.url).pathname;
+    const key = path === "/" ? "id" : path.slice(1);
+    if (request.method === "PUT") await this.state.storage.put(key, await request.text());
+    return new Response((await this.state.storage.get<string>(key)) ?? "");
   }
 }
 

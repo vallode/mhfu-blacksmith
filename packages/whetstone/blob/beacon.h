@@ -15,7 +15,7 @@
  * whatever their region. "WHST" and a version: src/patches/online.ts's
  * WHETSTONE_PRODUCT.
  */
-#define RF_ONLINE_PRODUCT "WHST00001"
+#define RF_ONLINE_PRODUCT "WHST00002"
 
 #define RF_SCAN_BYTES 28 /* a scan entry: next, channel, the group's 8-byte name, BSSID (6 + 2), mode */
 #define RF_SCAN_NAME 8

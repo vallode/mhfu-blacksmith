@@ -27,6 +27,7 @@ extern const u8 rf_item_sets_run_site[];
 extern const u8 rf_item_sets_draw_site[];
 extern const u8 rf_item_sets_names[];      /* the house box's list of row IDs */
 extern const u8 rf_item_sets_farm_names[]; /* the farm box's */
+extern const u8 rf_box_template[];         /* the list's template: its top at +2, rows at +0xA */
 extern const u8 rf_box_confirm[];          /* the menu's confirm and back buttons */
 extern const u8 rf_box_back[];
 extern const u8 rf_box_exit[];       /* what a row's run returns to go back to the list */
@@ -549,9 +550,10 @@ typedef struct {
 #define ALPHA 0xff
 #define NAMES_STRINGS 3
 #define LIST_X 16
-#define LIST_Y 8 /* the Item Box's list, moved up for its seventh row (item-sets.ts) */
+/* The Item Box's list's top, which item-sets.ts moves up for the new rows: the windows line up with it. */
+#define TEMPLATE_TOP 2
 #define LIST_W 160
-#define HELP_Y (LIST_Y + LINE * (PAGE + 1) + 0x10 + 4)
+#define HELP_Y(top) ((top) + LINE * (PAGE + 1) + 0x10 + 4)
 #define ITEMS_X 180
 #define ITEMS_W 292 /* to 8 px from the screen's right edge */
 #define ITEMS_H (LINE * (SLOTS / 2 + 1) + 0x10)
@@ -560,15 +562,16 @@ typedef struct {
 #define NAME_X (ICON + 2)
 #define NAME_COLUMNS 13 /* then a gap and three digits */
 
-static const rf_rect help_rect = {LIST_X, HELP_Y, LIST_W, LINE * 4 + 0x10, GLYPH, GLYPH, 0,
-                                  0, LIST_X + 8, HELP_Y + 9, LINE, {0}};
-static const rf_rect items_rect = {ITEMS_X, LIST_Y, ITEMS_W, ITEMS_H, GLYPH, GLYPH, 0, 0,
-                                   ITEMS_X + 8, LIST_Y + 9, LINE, {0}};
+/* Their tops follow the list's (draw). */
+static rf_rect help_rect = {LIST_X, 0, LIST_W, LINE * 4 + 0x10, GLYPH, GLYPH, 0, 0, LIST_X + 8, 0,
+                            LINE, {0}};
+static rf_rect items_rect = {ITEMS_X, 0, ITEMS_W, ITEMS_H, GLYPH, GLYPH, 0, 0, ITEMS_X + 8, 0,
+                             LINE, {0}};
 
 static char shown_names[SETS][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
 static const char *page_names[PAGE];
 static char title[24];
-static char items_title[RF_ITEM_SET_NAME + 8];
+static char items_title[RF_ITEM_SET_NAME + 24]; /* ~C05, the name, " ~C03(Loaded)", ~C00 */
 static char name[NAME_COLUMNS * 3 + 1];
 static char amount[12];
 static char help[128];
@@ -640,18 +643,21 @@ static void draw(u8 *q) {
     else *name_of(n, set) = 0;
     page_names[k] = shown_names[set];
   }
+  const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
+  items_rect.y = (u16)top, items_rect.text_y = (s16)(top + 9);
+  help_rect.y = (u16)HELP_Y(top), help_rect.text_y = (s16)(HELP_Y(top) + 9);
   rf_list l;
-  l.x = LIST_X, l.y = LIST_Y, l.w = LIST_W;
+  l.x = LIST_X, l.y = (u16)top, l.w = LIST_W;
   l.h = LINE * (PAGE + 1) + 0x10;
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 5, l.style = 3;
-  l.text_x = LIST_X + 8, l.text_y = LIST_Y + 0x19;
+  l.text_x = LIST_X + 8, l.text_y = (s16)(top + 0x19);
   l.line_height = LINE, l.rows = PAGE;
   l.names = page_names;
   l.flags = 0x8000c040;
   l.bar_x = LIST_X + 6, l.bar_y = (u16)(l.text_y - 2), l.bar_w = LIST_W - 12;
   l.bar_h = LINE + 1;
-  l.title_x = LIST_X + 8, l.title_y = LIST_Y + 7;
+  l.title_x = LIST_X + 8, l.title_y = (u16)(top + 7);
   rf_call8(rf_box, (u32)hud, (u32)&l, (u32)title, cursor % PAGE, ALPHA, NAMES_STRINGS, 0, 0);
   for (u32 k = 0; k < PAGE; k++) {
     if (count(page * PAGE + k)) continue;
@@ -670,7 +676,7 @@ static void draw(u8 *q) {
   for (u32 k = 0; k < SLOTS; k++) {
     if (!items[k] || !amounts[k]) continue;
     const u32 x = ITEMS_X + 8 + (n / (SLOTS / 2)) * (COLUMN_W + 8);
-    const u32 y = LIST_Y + 9 + LINE * (1 + n % (SLOTS / 2));
+    const u32 y = top + 9 + LINE * (1 + n % (SLOTS / 2));
     n++;
     const char *text = ((const char *(*)(u8 *, u32))rf_item_name)(save, items[k]);
     icon(hud, items[k], x, y - 1);

@@ -266,8 +266,8 @@ against a local server. What changed from the plan while building:
 - The entry window is a panel over the Whetstone window (`rf_menu_panel` in
   `blob/menu.c`), not a window over the town: the START menu stays open
   under it.
-- `/hunters` is a signed `POST`, like the others, and `GET /online` isn't
-  built yet (it's for the features below).
+- `/hunters` is a signed `POST`, like the others. So is `/online`, built
+  for live roles with `/linked` and `/presence` (`apps/adhoc-server/src/live.ts`).
 - ACK isn't sent: a link that isn't saved is replaced the next time the same
   account links the same save name.
 - Sequences are d-pad directions only (see "D-pad only" above), after the
@@ -279,8 +279,10 @@ Each of these is its own PR once linking ships.
 
 - **Friend pings:** `/notify @user` DMs you when their hunter goes online, at
   most once per few hours per friend.
-- **Live roles:** "In Pokke", "In Hall 03", added and removed by the status
-  cron, for linked players who turn it on.
+- **Live roles** (built, `apps/discord-bot/src/live-roles.ts`): Linked
+  Hunter for every linked account, and Online: In-game unless they turn it
+  off with `/liveroles`, added and removed by the status cron. Roles by
+  place can follow (see `docs/discord-bot.md`).
 - **Names in `/online`** and the status message, opt-in per account.
 - **Invites:** `/invite @friend` makes a window open in their game ("Bravo
   invites you to Hall 03"), and an Invite row in game pings them on Discord.
@@ -290,14 +292,21 @@ Each of these is its own PR once linking ships.
 - **`/bug` with context:** disc region, Whetstone version, and the reporter's
   last session on the server (connects, drops, MAC clashes).
 - **Bans by hunter or Discord account** instead of MAC.
+- **Leaderboards** (`/leaderboard`, `/stats`): time online, halls, hunters
+  played with, and hunts the game reports. See [leaderboards](leaderboards.md).
 - **A ✔ on linked ghosts' name tags**, if the player wants it shown.
 
 ## Privacy
 
 - The server stores a random hunter ID, its key, a Discord user ID, the save's
   hunter name and the day it was last seen. Nothing else.
-- `/unlink` deletes the row. Unlinking the last hunter forgets the account.
-- Nothing named leaves the server unless the player turned that feature on.
+- `/unlink` deletes the row. Unlinking the last hunter forgets the account,
+  its live roles choice included.
+- Linking gives the account a visible Linked Hunter role in the Discord
+  server; it names no hunter and says nothing about when they play.
+- Nothing named leaves the server unless the player turned that feature on,
+  except Online: In-game, which is on by default for now: a linked
+  player is shown online until they turn it off with `/liveroles show:off`.
 - The `/link` page, once it's a page, says all of this.
 
 ## Order

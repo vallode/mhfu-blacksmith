@@ -541,6 +541,50 @@ test("unlink: only the account's own hunter goes, and hunters lists the account'
   );
 });
 
+test("live roles choice: kept by a relink, forgotten with an account's last hunter", () => {
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: makeRandom([
+      [1, 1, 1, 1, 1, 1],
+      [2, 2, 2, 2, 2, 2],
+      [3, 3, 3, 3, 3, 3],
+      [4, 4, 4, 4, 4, 4],
+    ]),
+  });
+  const from: Sender = { mac: mac(1) };
+  const link = (discordId: string, saveName: string, was?: Uint8Array) =>
+    linker.packet(from, enter(linker.start(discordId, "N", "tok")!.buttons, was, saveName));
+
+  link("42", "Alpha");
+  store.setPresence("42", false);
+  // The same save again: the old row goes before the new one, the choice stays.
+  link("42", "Alpha");
+  assert.equal(store.presence("42"), false);
+  // A second hunter, then unlinking one of two: still kept.
+  link("42", "Beta");
+  const [alpha, beta] = store.byDiscord("42");
+  assert.equal(linker.unlink("42", alpha!.id), true);
+  assert.equal(store.presence("42"), false);
+  // A hunter moving to another account was this one's last: forgotten.
+  link("7", "Beta", bytesOf(beta!.id));
+  assert.equal(store.byDiscord("42").length, 0);
+  assert.equal(store.presence("42"), true);
+});
+
+test("unlink: the account's last hunter forgets its choices, another doesn't", () => {
+  const store = new MemoryStore();
+  store.put(row(id32(0x61), { discordId: "A" }));
+  store.put(row(id32(0x62), { discordId: "A" }));
+  store.setPresence("A", false);
+  const linker = new Linker({ store, now: () => 0, random: (n) => new Uint8Array(n) });
+  linker.unlink("A", id32(0x61));
+  assert.equal(store.presence("A"), false);
+  linker.unlink("A", id32(0x62));
+  assert.equal(store.presence("A"), true);
+});
+
 test("printableName: ASCII only, no ~, one space, 31 characters, else a fallback", () => {
   assert.equal(printableName("Alpha"), "Alpha");
   assert.equal(printableName("Café ☕"), "Cafe");
@@ -609,4 +653,60 @@ test("start: refuses past MAX_WAITING, but an account asking again still gets on
   // Once they expire there's room again.
   now = SEQUENCE_MS;
   assert.ok(linker.start("new", "New", "tok"));
+});
+
+test("replaced: told of a relinked save's old ID, a moved hunter's, and an unlink", () => {
+  const store = new MemoryStore();
+  const seen: [string, string | undefined][] = [];
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: makeRandom([
+      [4, 4, 4, 4, 4, 4],
+      [5, 5, 5, 5, 5, 5],
+      [6, 6, 6, 6, 6, 6],
+    ]),
+    replaced: (from, to) => seen.push([from, to]),
+  });
+  const from: Sender = { mac: mac(1) };
+
+  linker.packet(from, enter(linker.start("42", "Alice", "tok")!.buttons, undefined, "Alpha"));
+  const first = store.byDiscord("42")[0]!;
+  assert.deepEqual(seen, []);
+
+  // The same save name again from the same account: the old ID is replaced.
+  linker.packet(from, enter(linker.start("42", "Alice", "tok")!.buttons, undefined, "Alpha"));
+  const second = store.byDiscord("42")[0]!;
+  assert.deepEqual(seen, [[first.id, second.id]]);
+
+  // The hunter moves to another account, sending the ID it had.
+  linker.packet(
+    from,
+    enter(linker.start("77", "Bob", "tok")!.buttons, bytesOf(second.id), "Alpha"),
+  );
+  const third = store.byDiscord("77")[0]!;
+  assert.deepEqual(seen.at(-1), [second.id, third.id]);
+
+  assert.equal(linker.unlink("42", third.id), false); // not theirs: nothing told
+  assert.equal(seen.length, 2);
+  assert.equal(linker.unlink("77", third.id), true);
+  assert.deepEqual(seen.at(-1), [third.id, undefined]);
+});
+
+test("a type the linker doesn't speak goes to `other`, with who sent it", () => {
+  const store = new MemoryStore();
+  const got: Sender[] = [];
+  const reply = new Uint8Array([1]);
+  const linker = new Linker({
+    store,
+    other: (sender) => {
+      got.push(sender);
+      return { replies: [reply] };
+    },
+  });
+  const from: Sender = { mac: mac(1), hunter: id32(3) };
+  assert.deepEqual(linker.packet(from, packet(99, HEADER + 4)), { replies: [reply] });
+  assert.deepEqual(got, [from]);
+  // Without one, silence.
+  assert.deepEqual(new Linker({ store }).packet(from, packet(99, HEADER + 4)), { replies: [] });
 });

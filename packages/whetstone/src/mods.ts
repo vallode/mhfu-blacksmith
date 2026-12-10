@@ -84,6 +84,7 @@ import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
+import { wardrobe } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
@@ -305,6 +306,7 @@ export const MENU_FEATURES = {
     harvestAll,
     bulkCombine,
     itemSets,
+    wardrobe,
     felyneRename,
     quickEquip,
     faceGender,
@@ -374,6 +376,8 @@ export const CALL_ORDER = [
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
   itemSets,
+  // wardrobe.c knows Item Sets' calls, which it shares, by their targets.
+  wardrobe,
   felyneRename,
   quickEquip,
   bestiary,
@@ -1026,6 +1030,8 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
       ...(withRatio ? ratio!.hooks : []),
       ...standalone.flatMap((part) => part.entryHooks ?? []),
       ...(pactPart?.entryHooks ?? []),
+      // The Wardrobe's getters, with the START menu entry.
+      ...(lean ? [] : [...menuParts.values()].flatMap((part) => part.entryHooks ?? [])),
     ];
     const hit = standalone.find((part) => part.hit)?.hit;
     // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward

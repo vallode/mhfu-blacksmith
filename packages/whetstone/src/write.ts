@@ -14,6 +14,28 @@ export interface WriteSummary {
   /** Files written outside DATA.BIN. */
   discFiles: number;
   eboot: "unchanged" | "in place" | "moved to the end of the image";
+  /** Empty files that pointed past the end of the image, now at sector 0. */
+  repointed: string[];
+  /** Folders outside the image, left as is (PPSSPP warns about them). */
+  outsideFolders: string[];
+}
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** The log lines for `repointed` and `outsideFolders`, none when both are empty. */
+export function repointedLines({ repointed, outsideFolders }: WriteSummary): string[] {
+  const lines: string[] = [];
+  if (repointed.length > 0) {
+    lines.push(
+      `Pointed ${count(repointed.length, "empty file")} inside the image: ${repointed.join(", ")}.`,
+    );
+  }
+  if (outsideFolders.length > 0) {
+    lines.push(
+      `Warning: ${count(outsideFolders.length, "folder")} outside the image, left as is (PPSSPP calls the ISO corrupt): ${outsideFolders.join(", ")}.`,
+    );
+  }
+  return lines;
 }
 
 export function writeEdits(image: PatchableImage, game: GameData, edits: Edits): WriteSummary {
@@ -49,13 +71,27 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
   }
 
   for (const [path, data] of edits.discFiles) image.writeFile(path, data);
+  // After the disc files: writing one rewrites its whole directory.
+  const { repointed, skipped } = image.repointEmptyFilesOutside();
 
-  verify(image, game, edits);
-  return { quests, files, discFiles: edits.discFiles.size, eboot };
+  verify(image, game, edits, repointed);
+  return {
+    quests,
+    files,
+    discFiles: edits.discFiles.size,
+    eboot,
+    repointed,
+    outsideFolders: skipped,
+  };
 }
 
 /** Re-reads the output image from scratch and compares every edited file. */
-function verify(image: PatchableImage, game: GameData, edits: Edits): void {
+function verify(
+  image: PatchableImage,
+  game: GameData,
+  edits: Edits,
+  repointed: readonly string[],
+): void {
   const entry = image.stat(DATA_BIN_PATH);
   const base = entry.lba * 2048;
   const written = new DataBin(
@@ -79,5 +115,8 @@ function verify(image: PatchableImage, game: GameData, edits: Edits): void {
   for (const [path, data] of edits.discFiles) {
     if (!image.iso.readFile(path).equals(data))
       throw new Error(`Read-back check failed for ${path}`);
+  }
+  for (const path of repointed) {
+    if (image.stat(path).lba !== 0) throw new Error(`Read-back check failed for ${path}'s record`);
   }
 }

@@ -25,6 +25,10 @@
  * - Ghost versions: released discs send v1 ghost packets a copy per peer,
  *   newer ones v2 to the hub (ghost.ts). Each PDP socket's version is what it
  *   last sent, and what it gets is translated to it.
+ * - The hall roster (hall.ts): who is in each Gathering Hall, with names and
+ *   quests read from the game's hall packets, in the scans of a disc that
+ *   reads it, which is also told of the beacon in a hall so a hunter alone in
+ *   one still sends its packets somewhere.
  */
 
 import {
@@ -87,6 +91,18 @@ import {
   v1ToState,
 } from "./ghost.js";
 import { type Linker } from "./link.js";
+import {
+  HALLS,
+  HALL_PORT,
+  type RosterHunter,
+  hallGroup,
+  hallOf,
+  nicknameName,
+  readHallPacket,
+  readsRoster,
+  rosterEntries,
+} from "./hall.js";
+import { type Presence } from "./stats.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
@@ -151,6 +167,8 @@ interface Group {
   text: string;
   bssid: Uint8Array;
   members: Set<Conn>;
+  /** The Gathering Hall it is, 0-23, or -1 (hall.ts). */
+  hall: number;
 }
 
 const EMPTY = new Uint8Array(0);
@@ -221,6 +239,10 @@ class Conn {
   lastChatAt = -Infinity;
   /** The linked hunter this player proved to be this session (link.ts), hex. */
   hunter?: string;
+  /** Its hunter's name, from its hall packets (hall.ts): UTF-16, 8 characters. */
+  hallName?: Uint8Array;
+  /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
+  hallState = 0;
   // po
   mode: PoMode = "init";
   port = 0;
@@ -392,17 +414,21 @@ export class Hub {
           if (!conn.group) return this.kick(conn, "not in a group");
           this.leave(conn);
           break;
-        case OPCODE_SCAN:
+        case OPCODE_SCAN: {
           if (conn.group) return this.kick(conn, "scan in a group");
+          const game = gameKey(conn.product!);
+          const roster = readsRoster(conn.product!);
           for (const group of this.groups.values()) {
-            if (group.game === gameKey(conn.product!))
+            if (group.game === game && !(roster && group.hall >= 0))
               this.queue(conn, scanPacket(group.name, group.bssid));
           }
+          if (roster) this.roster(conn, game);
           // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
           if (WHETSTONE_PRODUCT.test(conn.product!))
             this.queue(conn, scanPacket(new TextEncoder().encode(BEACON), BEACON_BSSID));
           this.queue(conn, Uint8Array.of(OPCODE_SCAN_COMPLETE));
           break;
+        }
         case OPCODE_CHAT:
           {
             // As the stock server: one message a second per client, answered
@@ -471,7 +497,15 @@ export class Hub {
     if (!group) {
       const name = new Uint8Array(GROUP_LEN);
       name.set(new TextEncoder().encode(text).subarray(0, GROUP_LEN));
-      group = { key, game, name, text, bssid: groupBssid(key), members: new Set() };
+      group = {
+        key,
+        game,
+        name,
+        text,
+        bssid: groupBssid(key),
+        members: new Set(),
+        hall: hallOf(text),
+      };
       this.groups.set(key, group);
     }
     // The hub first, as if it was there before anyone; it never leaves.
@@ -483,9 +517,55 @@ export class Hub {
     // The beacon, for link packets (link.ts) to reach it.
     if (this.options.linker && text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
       this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
+    // And in a hall, for its hall packets: only to a disc that hides it from the game.
+    if (group.hall >= 0 && readsRoster(conn.product!))
+      this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
+    conn.hallState = 0;
     group.members.add(conn);
     conn.group = group;
     this.queue(conn, bssidPacket(group.bssid));
+  }
+
+  /**
+   * A scan's hall roster (hall.ts): every hall, as if each was there, and who
+   * is in each. PPSSPP lists each new group in front, so the disc reads them
+   * in any order.
+   */
+  private roster(conn: Conn, game: string): void {
+    const halls: RosterHunter[][] = Array.from({ length: HALLS }, () => []);
+    const groups: (Group | undefined)[] = [];
+    for (let hall = 0; hall < HALLS; hall++) {
+      const group = this.groups.get(`${game}/${hallGroup(hall)}`);
+      groups.push(group);
+      for (const member of group?.members ?? []) {
+        halls[hall].push({
+          name: member.hallName ?? nicknameName(member.name!),
+          state: member.hallState,
+        });
+      }
+    }
+    // The halls, then the roster, its header last: PPSSPP puts each new group
+    // in front, so if the disc's buffer is short it loses the other groups
+    // (queued before these) first.
+    for (let hall = 0; hall < HALLS; hall++) {
+      const text = hallGroup(hall);
+      const group = groups[hall];
+      const name = group?.name ?? new TextEncoder().encode(text);
+      this.queue(conn, scanPacket(name, group?.bssid ?? groupBssid(`${game}/${text}`)));
+    }
+    for (const [name, bssid] of rosterEntries(halls)) this.queue(conn, scanPacket(name, bssid));
+  }
+
+  /** What a hall packet from a player's PDP socket says of its hunter. */
+  private hallPacket(conn: Conn, payload: Uint8Array): void {
+    const news = readHallPacket(payload);
+    if (!news) return;
+    if ("name" in news) {
+      const old = conn.hallName;
+      if (!old || !old.every((b, k) => b === news.name[k])) conn.hallName = news.name;
+    } else {
+      conn.hallState = news.state;
+    }
   }
 
   private leave(conn: Conn): void {
@@ -493,6 +573,7 @@ export class Hub {
     if (!group) return;
     group.members.delete(conn);
     conn.group = undefined;
+    conn.hallState = 0;
     for (const peer of group.members) this.queue(peer, disconnectPacket(conn.ip));
     if (group.members.size === 0) this.groups.delete(group.key);
   }
@@ -643,8 +724,17 @@ export class Hub {
       const payload = buf.subarray(at + PDP_HEADER, at + PDP_HEADER + size);
       at += PDP_HEADER + size;
       this.totals.pdpIn++;
+      // A hall's packets (hall.ts) say who its hunters are; a cheap look first, as most aren't.
+      let owner: Conn | undefined;
+      if (payload[5] === 0x10) {
+        owner = this.users.get(conn.mac!);
+        if (owner?.group && owner.group.hall >= 0) this.hallPacket(owner, payload);
+      }
       if (dmac === BEACON_NUMBER) {
-        // The server's own: no player has the beacon's MAC.
+        // The server's own: no player has the beacon's MAC. In a hall, the game's
+        // packets came to it only to be read, above; linking still goes to the linker.
+        const hall = (owner ?? this.users.get(conn.mac!))?.group?.hall ?? -1;
+        if (hall >= 0 && dport === HALL_PORT) continue;
         if (this.options.linker) this.link(conn, dport, payload);
         continue;
       }
@@ -796,13 +886,15 @@ export class Hub {
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
   private link(conn: Conn, port: number, payload: Uint8Array): void {
-    const answer = this.options.linker!.packet({ mac: conn.macRaw!, addr: conn.addr }, payload);
+    const ctl = this.users.get(conn.mac!);
+    const answer = this.options.linker!.packet(
+      { mac: conn.macRaw!, addr: conn.addr, hunter: ctl?.hunter },
+      payload,
+    );
     for (const reply of answer.replies) {
       if (!conn.closed) this.datagram(BEACON_BSSID, port, conn, reply);
     }
-    if (!answer.hunter) return;
-    const ctl = this.users.get(conn.mac!);
-    if (!ctl) return;
+    if (!answer.hunter || !ctl) return;
     ctl.hunter = answer.hunter;
     // An older login on the same MAC is still open with another hunter: two PPSSPPs that share
     // a MAC, which the relay can't tell apart (the newer one takes the other's packets).
@@ -1002,6 +1094,46 @@ export class Hub {
       village,
       halls: [...halls].sort(([a], [b]) => a - b).map(([hall, hunters]) => ({ hall, hunters })),
     };
+  }
+
+  /** Linked hunters proven this session, and the name of the group each is in (live.ts). */
+  linkedOnline(): { hunter: string; group?: string }[] {
+    const out: { hunter: string; group?: string }[] = [];
+    for (const conn of this.users.values()) {
+      if (!conn.hunter) continue;
+      const key = conn.group?.key;
+      out.push({ hunter: conn.hunter, group: key?.slice(key.indexOf("/") + 1) });
+    }
+    return out;
+  }
+
+  /**
+   * Each linked hunter logged in, the group it's in (its name, e.g. POKKE or
+   * MHP2Q003, and its key: groups are per game, so two games' MHP2Q003 are
+   * two groups), and how many other players are in that group, linked or not
+   * (its own other logins aside), for the leaderboards (stats.ts). A hunter
+   * on two logins is listed twice.
+   */
+  linkedPresence(): Presence[] {
+    const out: Presence[] = [];
+    for (const conn of this.users.values()) {
+      if (!conn.hunter) continue;
+      let others = 0;
+      for (const m of conn.group?.members ?? []) if (m.hunter !== conn.hunter) others++;
+      out.push({ hunter: conn.hunter, group: conn.group?.text, groupKey: conn.group?.key, others });
+    }
+    return out;
+  }
+
+  /**
+   * A hunter was unlinked, or replaced by a relink (link.ts's `replaced`):
+   * no connection is that hunter any more, so its time and its HUNTs stop
+   * counting. A relink's own connection is given the new ID by its answer;
+   * any other login with the old one has to prove itself again, which it
+   * can't with the old key.
+   */
+  forgetHunter(id: string): void {
+    for (const conn of this.conns.values()) if (conn.hunter === id) conn.hunter = undefined;
   }
 
   /** The running totals and connection count, without walking the connections: the dashboard's per-second read. */
