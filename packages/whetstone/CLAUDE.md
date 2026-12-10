@@ -182,6 +182,30 @@ Reading a failure from the CPU:
   pointer, often an extern passed as 0.
 - `<name> is undefined` from `linkBlob`: an extern the test didn't pass.
 
+## Savestates
+
+Before asking the user for a savestate, or working out which PPSSPP slot
+holds what, run `pnpm --filter whetstone states`: `savestates.json` lists the
+scenes testing needs, kept as named files outside the repo, with the build
+each was made on. PPSSPP's own slots are saved over all the time.
+
+- `pnpm -s --filter whetstone states path <name>` is the file for
+  `PPSSPPHeadless --state=`, with the matching disc (`eu` or `fuc`). The list
+  shows the PPSSPP that made each: a headless older than that prints "Failed to
+  load state" and boots the game instead.
+- `... states ram <name> <out>` writes its 32 MB of memory, offset 0 being
+  `0x08000000`.
+- A `no Whetstone` state has no blob or hooks in it, so inject yours into it.
+  A `Whetstone <version>` one carries that build's; use it only when no clean
+  one does the job.
+- When the user saves a scene for you, keep it:
+  `... states add <name> <slot as PPSSPP numbers it>`, then look at the
+  picture it names. A new scene gets a line in `savestates.json` first.
+  Ask for a scene one step before the screen you change (facing the box, not
+  in its menu), so the code you inject is there when the screen opens.
+- Headless presses on the EU disc: × (`0x4000`) talks to an NPC, □ (`0x8000`)
+  opens a box or departs, ○ (`0x2000`) backs out of a menu.
+
 ## Which check to run
 
 - `pnpm --filter whetstone typecheck`, `lint` and `test` (one file while
