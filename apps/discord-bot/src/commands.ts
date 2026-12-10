@@ -6,6 +6,12 @@
 import { ONLINE_COMMAND } from "./adhoc-status.js";
 import { BUG_COMMAND } from "./bug-report.js";
 import { CommandType, OptionType } from "./discord.js";
+import {
+  LEADERBOARD_COMMAND,
+  LEADERBOARD_OPTIONS,
+  STATS_COMMAND,
+  STATS_OPTIONS,
+} from "./leaderboard.js";
 import { LINK_COMMAND, UNLINK_COMMAND } from "./link.js";
 import { LIVE_ROLES_COMMAND } from "./live-roles.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
@@ -115,6 +121,16 @@ export const COMMANDS = [
         ],
       },
     ],
+  },
+  {
+    name: LEADERBOARD_COMMAND,
+    description: "Whetstone's linked hunters ranked by time online, hunts and more",
+    options: LEADERBOARD_OPTIONS,
+  },
+  {
+    name: STATS_COMMAND,
+    description: "Your linked hunters' numbers online, or someone else's unless they hid theirs",
+    options: STATS_OPTIONS,
   },
   {
     name: BUG_COMMAND,

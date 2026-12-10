@@ -9,6 +9,8 @@ import {
   BEACON_BSSID,
 } from "../src/protocol.js";
 import { siphash24 } from "../src/siphash.js";
+import { CLEARED, HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
+import { StatsStore } from "../src/stats.js";
 import {
   Linker,
   MemoryStore,
@@ -19,6 +21,7 @@ import {
   PROOF,
   CHALLENGE,
   FORGET,
+  ENTER,
   ID_LEN,
   NAME_CHARS,
   type HunterRow,
@@ -318,3 +321,222 @@ test("linkedOnline: proven hunters and the group each is in, no one else", () =>
   hub.closed(a.ctl);
   assert.deepEqual(hub.linkedOnline(), []);
 });
+
+test("a HUNT is answered only once the connection's hunter is proven, and only for that hunter", () => {
+  const stats = new StatsStore(":memory:");
+  const hunts = new HuntLog({ stats, now: () => 30 * 24 * 3600 * 1000 });
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => 1000,
+    random: (n) => new Uint8Array(n).fill(0x20),
+    other: (from, payload) => hunts.packet(from, payload),
+  });
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(h1, key1, "Alice"));
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  b.po.take();
+  const hunt = (hunter: string) =>
+    huntPacket({
+      hunter,
+      seq: 1,
+      ended: 1000,
+      sent: 1100,
+      clear: 60,
+      party: 0,
+      pact: 0,
+      version: 1,
+      quest: 1,
+      weapon: 1,
+      result: CLEARED,
+      carts: 0,
+      weaponClass: 0,
+      hunters: 1,
+      region: 0,
+      pactFlags: 0,
+      slain: 0,
+      captured: 0,
+      monsters: [],
+    });
+
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hunt(h1)));
+  assert.equal(datagrams(a.po.take()).length, 0, "not proven yet");
+
+  prove(hub, a.po, mac(1), h1, key1);
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hunt("b2".repeat(16))));
+  assert.equal(datagrams(a.po.take()).length, 0, "another hunter's");
+
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hunt(h1)));
+  const got = datagrams(a.po.take());
+  assert.equal(got.length, 1);
+  assert.deepEqual(got[0]!.mac, BEACON_BSSID);
+  assert.equal(got[0]!.payload[4], HUNT_ACK);
+  assert.equal(stats.hunts(h1).length, 1);
+  assert.equal(b.po.take().length, 0, "never relayed");
+});
+
+test("linkedPresence: each proven hunter logged in, with its group", () => {
+  const { store, linker } = makeLinker();
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(h1, key1, "Alice"));
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1);
+  player(hub, 2); // not linked, in the same group
+  assert.deepEqual(hub.linkedPresence(), []);
+  prove(hub, a.po, mac(1), h1, key1);
+  assert.deepEqual(hub.linkedPresence(), [
+    { hunter: h1, group: "POKKE", groupKey: "MHFU/POKKE", others: 1 },
+  ]);
+  // The same hunter on a second login: not another player.
+  const c = player(hub, 3);
+  prove(hub, c.po, mac(3), h1, key1);
+  assert.deepEqual(hub.linkedPresence(), [
+    { hunter: h1, group: "POKKE", groupKey: "MHFU/POKKE", others: 1 },
+    { hunter: h1, group: "POKKE", groupKey: "MHFU/POKKE", others: 1 },
+  ]);
+  hub.closed(c.ctl);
+  hub.closed(a.ctl);
+  assert.deepEqual(hub.linkedPresence(), []);
+});
+
+/** A hub, linker and hunt log wired as server.ts wires them. */
+function wired() {
+  const stats = new StatsStore(":memory:");
+  const store = new MemoryStore();
+  const hunts = new HuntLog({
+    stats,
+    now: () => 30 * 24 * 3600 * 1000,
+    known: (id) => !!store.get(id),
+  });
+  let hub: Hub | undefined;
+  const linker = new Linker({
+    store,
+    now: () => 1000,
+    random: (n) => new Uint8Array(n).fill(0x20),
+    other: (from, payload) => hunts.packet(from, payload),
+    replaced: (from, to) => {
+      stats.replace(from, to);
+      hub!.forgetHunter(from);
+    },
+  });
+  hub = new Hub({ flushMs: 0, linker });
+  return { stats, store, linker, hub };
+}
+
+function huntOf(hunter: string, seq: number): Uint8Array {
+  return huntPacket({
+    hunter,
+    seq,
+    ended: 1000 + seq * 1000,
+    sent: 100_000,
+    clear: 60,
+    party: 0,
+    pact: 0,
+    version: 1,
+    quest: 1,
+    weapon: 1,
+    result: CLEARED,
+    carts: 0,
+    weaponClass: 0,
+    hunters: 1,
+    region: 0,
+    pactFlags: 0,
+    slain: 0,
+    captured: 0,
+    monsters: [],
+  });
+}
+
+function enter(buttons: number[], was: Uint8Array, saveName: string): Uint8Array {
+  const out = linkPacket(ENTER, HEADER + 8 + ID_LEN + NAME_CHARS * 2);
+  out.set(buttons, HEADER);
+  out.set(was, HEADER + 8);
+  for (let k = 0; k < saveName.length; k++)
+    out[HEADER + 8 + ID_LEN + 2 * k] = saveName.charCodeAt(k);
+  return out;
+}
+
+test("unlinked while online: the login stops counting and its HUNTs go unanswered", () => {
+  const { stats, store, linker, hub } = wired();
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(h1, key1, "Alice"));
+  const a = player(hub, 1);
+  prove(hub, a.po, mac(1), h1, key1);
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, huntOf(h1, 1)));
+  assert.equal(datagrams(a.po.take()).length, 1, "answered while linked");
+  assert.equal(hub.linkedPresence().length, 1);
+
+  assert.equal(linker.unlink("1", h1), true);
+  assert.deepEqual(hub.linkedPresence(), [], "no longer tracked");
+  assert.equal(stats.hunts(h1).length, 0, "its rows went with it");
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, huntOf(h1, 2)));
+  assert.equal(datagrams(a.po.take()).length, 0, "not answered");
+  assert.equal(stats.hunts(h1).length, 0, "nor stored");
+});
+
+test("relinked while online: the relinking login is the new hunter, another login with the old ID is no one", () => {
+  const { stats, store, linker, hub } = wired();
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(h1, key1, "Alice"));
+  const a = player(hub, 1);
+  const c = player(hub, 3);
+  prove(hub, a.po, mac(1), h1, key1);
+  prove(hub, c.po, mac(3), h1, key1);
+  a.ctl.take();
+  c.ctl.take();
+  assert.equal(hub.linkedPresence().length, 2);
+
+  const started = linker.start("1", "Alice", "token")!;
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, enter(started.buttons, bytesOf(h1), "Save")));
+  const newId = "20".repeat(16);
+  assert.ok(store.get(newId));
+  assert.equal(store.get(h1), undefined);
+  assert.deepEqual(hub.linkedPresence(), [
+    { hunter: newId, group: "POKKE", groupKey: "MHFU/POKKE", others: 1 },
+  ]);
+
+  // The old ID's HUNT from the other login: unanswered, not stored under either ID.
+  hub.data(c.po, pdp(BEACON_BSSID, LINK_PORT, huntOf(h1, 5)));
+  assert.equal(datagrams(c.po.take()).length, 0);
+  assert.equal(stats.hunts(h1).length + stats.hunts(newId).length, 0);
+  // The relinked login's, under its new ID, is.
+  a.po.take();
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, huntOf(newId, 6)));
+  assert.equal(datagrams(a.po.take()).length, 1);
+  assert.equal(stats.hunts(newId).length, 1);
+});
+
+test("linkedPresence: the group's key tells two games' same-named groups apart", () => {
+  const { store, hub } = makeLinker2();
+  const h1 = "a1".repeat(16);
+  const h2 = "b2".repeat(16);
+  const key = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(h1, key, "Alice"));
+  store.put(row(h2, key, "Bob"));
+  const a = player(hub, 1, "MHP2Q003");
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(2), "P2", "ULES00851"));
+  hub.data(ctl, connect("MHP2Q003"));
+  const po = new FakeLink();
+  hub.open("po", po);
+  hub.data(po, init(INIT_PDP, mac(2), LINK_PORT));
+  prove(hub, a.po, mac(1), h1, key);
+  prove(hub, po, mac(2), h2, key);
+  const got = hub.linkedPresence();
+  assert.equal(got.length, 2);
+  const keys = new Set(got.map((p) => p.groupKey));
+  assert.equal(keys.size, 2, `two groups: ${[...keys].join(", ")}`);
+  assert.ok(got.every((p) => p.group === "MHP2Q003" && p.others === 0));
+});
+
+function makeLinker2() {
+  const { store, linker } = makeLinker();
+  return { store, hub: new Hub({ flushMs: 0, linker }) };
+}

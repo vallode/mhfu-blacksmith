@@ -654,3 +654,59 @@ test("start: refuses past MAX_WAITING, but an account asking again still gets on
   now = SEQUENCE_MS;
   assert.ok(linker.start("new", "New", "tok"));
 });
+
+test("replaced: told of a relinked save's old ID, a moved hunter's, and an unlink", () => {
+  const store = new MemoryStore();
+  const seen: [string, string | undefined][] = [];
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: makeRandom([
+      [4, 4, 4, 4, 4, 4],
+      [5, 5, 5, 5, 5, 5],
+      [6, 6, 6, 6, 6, 6],
+    ]),
+    replaced: (from, to) => seen.push([from, to]),
+  });
+  const from: Sender = { mac: mac(1) };
+
+  linker.packet(from, enter(linker.start("42", "Alice", "tok")!.buttons, undefined, "Alpha"));
+  const first = store.byDiscord("42")[0]!;
+  assert.deepEqual(seen, []);
+
+  // The same save name again from the same account: the old ID is replaced.
+  linker.packet(from, enter(linker.start("42", "Alice", "tok")!.buttons, undefined, "Alpha"));
+  const second = store.byDiscord("42")[0]!;
+  assert.deepEqual(seen, [[first.id, second.id]]);
+
+  // The hunter moves to another account, sending the ID it had.
+  linker.packet(
+    from,
+    enter(linker.start("77", "Bob", "tok")!.buttons, bytesOf(second.id), "Alpha"),
+  );
+  const third = store.byDiscord("77")[0]!;
+  assert.deepEqual(seen.at(-1), [second.id, third.id]);
+
+  assert.equal(linker.unlink("42", third.id), false); // not theirs: nothing told
+  assert.equal(seen.length, 2);
+  assert.equal(linker.unlink("77", third.id), true);
+  assert.deepEqual(seen.at(-1), [third.id, undefined]);
+});
+
+test("a type the linker doesn't speak goes to `other`, with who sent it", () => {
+  const store = new MemoryStore();
+  const got: Sender[] = [];
+  const reply = new Uint8Array([1]);
+  const linker = new Linker({
+    store,
+    other: (sender) => {
+      got.push(sender);
+      return { replies: [reply] };
+    },
+  });
+  const from: Sender = { mac: mac(1), hunter: id32(3) };
+  assert.deepEqual(linker.packet(from, packet(99, HEADER + 4)), { replies: [reply] });
+  assert.deepEqual(got, [from]);
+  // Without one, silence.
+  assert.deepEqual(new Linker({ store }).packet(from, packet(99, HEADER + 4)), { replies: [] });
+});

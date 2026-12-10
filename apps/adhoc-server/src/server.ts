@@ -33,7 +33,8 @@
  *                     per player (default: the Discord link; empty turns it off)
  *   LINK_SECRET       the Discord bot's API secret (api.ts); linking is off without it
  *   LINK_DB           the links' SQLite file (default $STATE_DIRECTORY/links.db,
- *                     which systemd's StateDirectory sets, else links.db)
+ *                     which systemd's StateDirectory sets, else links.db), which
+ *                     holds the leaderboards' tables too (stats.ts)
  *   DISCORD_APPLICATION_ID  the bot's application, to edit its reply once a
  *                     link is made (none without it)
  */
@@ -44,12 +45,15 @@ import net from "node:net";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify } from "./api.js";
+import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { type HistoryFile, openHistory } from "./history.js";
 import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
+import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { Live } from "./live.js";
 import { Monitor } from "./monitor.js";
+import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
 import { SqliteStore } from "./store.js";
 
 export interface ServerOptions extends HubOptions {
@@ -69,6 +73,8 @@ export interface ServerOptions extends HubOptions {
   linkDb?: string;
   /** The bot's application ID, to edit its reply once a link is made. */
   discordAppId?: string;
+  /** How often the leaderboards sample who's online (default SAMPLE_MS); 0: never. */
+  boardSampleMs?: number;
   /** For the tests: what edits the bot's reply. */
   fetcher?: typeof fetch;
   /** How often the dashboard samples the server (default 1000 ms). */
@@ -81,6 +87,8 @@ export interface ServerOptions extends HubOptions {
 
 export interface Server {
   hub: Hub;
+  /** The leaderboards' store; undefined without linking. */
+  stats?: StatsStore;
   /** The dashboard's samples; undefined without stats. */
   monitor?: Monitor;
   ctlPort: number;
@@ -167,20 +175,63 @@ export function eventSender(res: EventSink, limit = OUT_LIMIT) {
   };
 }
 
+/**
+ * Samples who's online into the leaderboards every `everyMs`, each sample
+ * counting for that long; `known` says whether a hunter is still linked.
+ */
+export function sampleBoards(
+  stats: StatsStore,
+  presence: () => Presence[],
+  everyMs: number,
+  known?: (hunter: string) => boolean,
+): ReturnType<typeof setInterval> {
+  const tracker = new Tracker(stats, Date.now, everyMs / 1000, known);
+  const timer = setInterval(() => {
+    try {
+      tracker.sample(presence());
+    } catch (error) {
+      console.error(`leaderboards: ${(error as Error).message}`);
+    }
+  }, everyMs);
+  timer.unref();
+  return timer;
+}
+
 export async function startServer(options: ServerOptions): Promise<Server> {
   let store: SqliteStore | undefined;
   let linker: Linker | undefined;
+  let statsStore: StatsStore | undefined;
   if (options.linkSecret) {
     store = new SqliteStore(options.linkDb ?? ":memory:");
+    statsStore = new StatsStore(options.linkDb ?? ":memory:");
+    const links = store;
+    const hunts = new HuntLog({ stats: statsStore, known: (id) => !!links.get(id) });
     linker = new Linker({
       store,
       linked: options.discordAppId
         ? discordEditor(options.discordAppId, options.fetcher)
         : undefined,
+      other: (from, payload) => hunts.packet(from, payload),
+      // Unlinked or relinked: the old ID's rows move or go, and no open login is it any more.
+      replaced: (from, to) => {
+        statsStore!.replace(from, to);
+        hub.forgetHunter(from);
+      },
     });
   }
   const hub = new Hub({ ...options, linker });
   const live = store && new Live(store, () => hub.linkedOnline());
+  let boardTimer: ReturnType<typeof setInterval> | undefined;
+  const boardEvery = options.boardSampleMs ?? SAMPLE_MS;
+  if (statsStore && store && boardEvery > 0) {
+    const links = store;
+    boardTimer = sampleBoards(
+      statsStore,
+      () => hub.linkedPresence(),
+      boardEvery,
+      (id) => !!links.get(id),
+    );
+  }
   const sockets = new Set<net.Socket>();
 
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
@@ -345,7 +396,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   if (options.statusPort !== undefined) {
     status = http.createServer((req, res) => {
       res.shouldKeepAlive = false;
-      if (req.method === "POST" && linker && API_PATHS.has(req.url ?? "")) {
+      const api = API_PATHS.has(req.url ?? "") || BOARD_PATHS.has(req.url ?? "");
+      if (req.method === "POST" && linker && api) {
         const path = req.url!;
         readBody(req, MAX_BODY).then(
           (body) => {
@@ -360,7 +412,9 @@ export async function startServer(options: ServerOptions): Promise<Server> {
               Math.floor(Date.now() / 1000),
             );
             if (!signed) return void res.writeHead(401).end();
-            const reply = handleApi(linker!, path, body, live);
+            const reply = BOARD_PATHS.has(path)
+              ? handleBoards(statsStore!, store!, path, body, Date.now())
+              : handleApi(linker!, path, body, live);
             res.writeHead(reply.status, { "Content-Type": "application/json" });
             res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
           },
@@ -382,6 +436,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
 
   return {
     hub,
+    stats: statsStore,
     monitor,
     ctlPort,
     poPort,
@@ -400,7 +455,9 @@ export async function startServer(options: ServerOptions): Promise<Server> {
           (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
         ),
       );
+      if (boardTimer) clearInterval(boardTimer);
       store?.close();
+      statsStore?.close();
     },
   };
 }

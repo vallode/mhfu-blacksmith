@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import net from "node:net";
 import { test } from "node:test";
+import { sign } from "../src/api.js";
 import { startServer, type Server } from "../src/server.js";
 
 function connect(port: number): Promise<net.Socket> {
@@ -115,5 +116,50 @@ test("the status page counts hunters by place, and says nothing else", async () 
     p.ctl.destroy();
     p.po.destroy();
   }
+  await server.close();
+});
+
+test("the leaderboards' API answers only signed, fresh requests, beside /status", async () => {
+  const secret = "board secret";
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statusPort: 0,
+    flushMs: 0,
+    linkSecret: secret,
+    boardSampleMs: 0,
+  });
+  const url = `http://127.0.0.1:${server.statusPort}`;
+  const body = JSON.stringify({ discordId: "42", stat: "playtime", period: "all" });
+  const post = (path: string, header?: string) =>
+    fetch(`${url}${path}`, {
+      method: "POST",
+      headers: header ? { "x-link-signature": header } : {},
+      body,
+    });
+  const t = Math.floor(Date.now() / 1000);
+  assert.equal((await post("/leaderboard")).status, 401, "unsigned");
+  assert.equal(
+    (await post("/leaderboard", sign("wrong", t, "POST", "/leaderboard", body))).status,
+    401,
+  );
+  assert.equal(
+    (await post("/leaderboard", sign(secret, t - 120, "POST", "/leaderboard", body))).status,
+    401,
+    "stale",
+  );
+  const ok = await post("/leaderboard", sign(secret, t, "POST", "/leaderboard", body));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), {
+    stat: "playtime",
+    period: "all",
+    hunters: 0,
+    top: [],
+    you: [],
+    public: true,
+  });
+  assert.ok(server.stats);
   await server.close();
 });
