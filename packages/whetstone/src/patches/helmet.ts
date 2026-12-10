@@ -41,12 +41,19 @@
  *   requests (0x84 bytes, each 0 while free).
  *
  * Hook 8 takes model()'s six calls, the town builder's five and has_model()'s
- * two, so the blob can answer for the head as the game does with nothing on
- * it: the hairstyle, and no model. Answering the ID alone isn't enough: the
- * game would still load it from the armor's files, which shows another
- * helmet. Nor is hooking only the call that loads the file: the hunter would
- * keep the helmet's ID and move the hair by another hairstyle's strands. The loader builds Load Game's hunters too, before a save is loaded:
- * then the game answers. After a change in the
+ * two (the equipped piece's getter's first), so the blob can answer for the
+ * local hunter's head as the game does with nothing on it: the hairstyle, and
+ * no model. Other hunters' heads (the Gathering Hall, online quests) are left
+ * to the game: `players` is the save, its `+0x28` the local hunter's index;
+ * model() is asked for hunter n, and the equipped getter (EU 0x08851C3C) has
+ * hunter n's record (`players + 0x30 + n × 0x8C`) in `$s0` when it calls
+ * has_model(). The saved getter's is always the save's own hunter.
+ *
+ * Answering the ID alone isn't enough: the game would still load it from
+ * the armor's files, which shows another helmet. Nor is hooking only the call
+ * that loads the file: the hunter would keep the helmet's ID and move the
+ * hair by another hairstyle's strands. The loader builds Load Game's hunters
+ * too, before a save is loaded: then the game answers. After a change in the
  * START menu's window in town, the blob asks for a rebuild; in a quest, the
  * next build is back in town.
  */
@@ -90,6 +97,12 @@ const MODEL_WORDS = [
 
 /** has_model()'s callers: for the equipped piece, and for the saved one. */
 const HAS_MODEL_CALLS = 2;
+/**
+ * The equipped piece's getter keeps hunter n's record in `$s0` as it asks
+ * has_model(): `addiu $s0, $vN, 0x30` (the players table's first record),
+ * any source register. The blob tells the local hunter's question by it.
+ */
+const ADDIU_S0_RECORD = 0x24100030;
 /**
  * The part loader's has_model() question, `jal` this many words after its
  * model() call.
@@ -186,15 +199,20 @@ export function prepareHelmet(
   if (op(ebootAt(asks)) !== 3) return "this EBOOT's hunter part loader doesn't match";
   const equipped = jumpTarget(ebootAt(asks), asks);
   let hasModel = 0;
-  for (let pc = equipped; pc < equipped + 0x100 && ebootAt(pc) !== JR_RA; pc += 4)
-    if (op(ebootAt(pc)) === 3) hasModel = jumpTarget(ebootAt(pc), pc);
-  const hasModelCalls: HookCall[] = [];
+  let equippedCall = 0;
+  let record = false;
+  for (let pc = equipped; pc < equipped + 0x100 && ebootAt(pc) !== JR_RA; pc += 4) {
+    const w = ebootAt(pc);
+    if (op(w) === 3) [hasModel, equippedCall] = [jumpTarget(w, pc), pc];
+    else if ((w & 0xfc1fffff) >>> 0 === ADDIU_S0_RECORD) record = true;
+  }
+  const hasModelCalls: HookCall[] = [{ call: equippedCall, target: hasModel }];
   for (let pc = segment.vaddr; pc + 4 <= segment.vaddr + segment.size; pc += 4) {
     const w = ebootAt(pc);
-    if (op(w) === 3 && jumpTarget(w, pc) === hasModel)
+    if (pc !== equippedCall && op(w) === 3 && jumpTarget(w, pc) === hasModel)
       hasModelCalls.push({ call: pc, target: hasModel });
   }
-  if (hasModelCalls.length !== HAS_MODEL_CALLS)
+  if (!record || hasModelCalls.length !== HAS_MODEL_CALLS)
     return "this EBOOT's hunter model check doesn't match";
 
   // reload(queue) in lobby_task, and the queue its callers pass: `lui; jal reload; lw $a0, queue`.
