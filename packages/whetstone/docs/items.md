@@ -159,7 +159,8 @@ in the list and over the set's items (an empty name goes back to "Set 1"
 and so on, and deleting a set clears its name). The help shows the
 disc's own confirm and back buttons. The menu's list moves up a row's
 height (16 px) so its seventh row stays clear of the control help under
-it (to the top of the screen with the [Wardrobe](#wardrobe)'s eighth). The sets are in Whetstone's save data, so
+it (to the top of the screen with the [Wardrobe](#wardrobe)'s eighth, which
+leaves 8 px, so the control help moves down 8 px instead). The sets are in Whetstone's save data, so
 they're saved with the game. It's blob code (`blob/item-sets.c`) on the
 START menu's hook, so it goes in with the START menu entry.
 
