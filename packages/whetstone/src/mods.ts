@@ -126,6 +126,7 @@ import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
+import { addAlternativeGoals } from "./patches/alternative-goals.js";
 import { bringCephalosCloser, easierLiverOfLegend } from "./patches/liver-of-legend.js";
 import {
   dimsPause,
@@ -649,6 +650,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
       if (blob.cephalos) report.notes.push(calmCephalosNote(blob.boosts.calmWhy));
       return report;
     },
+  },
+  {
+    on: ({ settings }) => settings["quests.alternativeGoals"],
+    apply: ({ game, edits }) => addAlternativeGoals(game, edits),
   },
   {
     on: ({ settings }) => settings["house.onQuest"],
