@@ -179,9 +179,14 @@ export const CROSSLINKS: Record<string, string> = {
   ULES01213: "MHFU",
   ULUS10391: "MHFU",
   ULJM05500: "MHFU",
+  // Version 2 only adds the hall roster (hall.ts): it plays with version 1.
+  WHST00002: "WHST00001",
 };
 
-/** Whetstone's product codes, "WHST" and a version (`packages/whetstone/docs/online-play.md`): each its own game. */
+/**
+ * Whetstone's product codes, "WHST" and a version (`packages/whetstone/docs/online-play.md`):
+ * each its own game, but for the versions CROSSLINKS joins.
+ */
 export const WHETSTONE_PRODUCT = /^WHST\d{5}$/;
 
 /**

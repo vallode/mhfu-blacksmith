@@ -13,7 +13,7 @@ keep the network, and say so in the report, even on a disc they don't go in on.
 other Whetstone discs, and only on Whetstone's ad hoc server
 (`adhoc.vallode.com`, [Online play](online-play.md)). It brings two parts,
 [Village ghosts](#village-ghosts) (the START menu's **Online** row) and the
-[Online Gathering Hall](#online-gathering-hall). Both are linked with the
+[Online Gathering Hall](online-hall.md). Both are linked with the
 START menu entry (left out with it when the blob is too big), and only
 together: if either isn't found on the disc, neither goes in. The network is
 kept only when both are in; otherwise the disc is offline as before. EU, US,
@@ -26,10 +26,12 @@ disc stays offline.
   (EU 0x089B2840, "ULES01213"; US "ULUS10391"; JP "ULJM05500"), passed by
   the hall's `begin(1, product)` (EU 0x088ACC60, called at EU 0x088ADD98);
   PPSSPP logs in to the ad hoc server with it, and servers keep each code's
-  groups apart. The blob passes `WHST00001` ("WHST" and a version,
+  groups apart. The blob passes `WHST00002` ("WHST" and a version,
   `blob/beacon.h`) instead, from that call (hook 8) and from the ghosts' own,
   so a Whetstone disc of any region meets every other and never a vanilla
-  disc, or one of another Whetstone online version, on any server. The string
+  disc, or one of another Whetstone online version, on any server. Version 2
+  only added the hall's roster ([Online Gathering Hall](online-hall.md)), so
+  Whetstone's server plays it with version 1 (its `CROSSLINKS`). The string
   isn't written over the game's: on FUC the boot copies the US and EU codes
   over JP's, the net's among them.
 - **The beacon.** Whetstone's server ends every scan by a `WHST` disc with a
@@ -63,7 +65,7 @@ net's teardown clears it, so the next try scans again); and the Training
 School's Group Training, whose scan is the same, showed the game's own
 "A communications error has occurred." and went back to the school's menu
 (its message isn't one of the four `lobby_task` calls the hall swaps). On
-`apps/adhoc-server` run locally, two instances joined `WHST00001/POKKE` and
+`apps/adhoc-server` run locally, two instances joined `WHST00001/POKKE` (version 1) and
 saw each other, and the hall's list opened and marked the hall one of them
 was in. The REFUSED row itself wasn't looked at.
 
@@ -515,68 +517,8 @@ hunters carry theirs:
 
 ## Online Gathering Hall
 
-Part of [online play](#online-play) (`src/patches/hall-marks.ts`,
-`blob/hall-marks.c`): the Online Gathering Hall opens only on Whetstone's
-server, and its list of halls puts a "●" after the name
-of each hall with hunters in it, and "● Hunters inside" under the list. It
-shows which halls are in use, not how many hunters each has: no ad hoc server
-tells a client that (below). What the game does (EU addresses):
-
-- Choosing Online Gathering Hall runs a state machine (`lobby_task`, EU
-  0x09A70730, state at `+0x1C`): the net's bring-up, a scan
-  (`sceNetAdhocctlScan`, an op of the net manager started by EU 0x08899874),
-  and only when that's done the list (state 5). The game doesn't scan again
-  while the list is up.
-- The scan's end (EU 0x088B0724) fills the table of the 24 halls (EU
-  0x09A28950, 16 bytes each): the group's name, "MHP2Q0" and the hall's
-  number from 00, then `+0xC` set for each group the scan listed. A group
-  exists while anyone is in it.
-- The list's draw (EU 0x09A78F30) gets each row's name with
-  `name(hud, row, text)` (EU 0x08832884, "%s %s" of the label and the number)
-  into a 32-byte buffer and prints it (EU 0x08891474). The window (x 0x4D, width 0x146) and
-  the columns' x (halfwords at EU 0x09B03E74-0x09B03E7E, read only by this
-  draw) leave no room after a left-column name before the right column's
-  cursor arrow.
-
-Each frame `lobby_task` checks the net manager's failure byte (`+0x1AFC` of
-`*0x09A0B544`, EU 0x09A707D4): set, with the WLAN switch on, it shows the
-communication error, its text from `message(texts, id)` (EU 0x09A7B790, called
-at EU 0x09A70814 with the id at EU 0x09B052F2; `lobby_task` has four such calls,
-at EU 0x09A6DEF0, 0x09A6FEBC, 0x09A70814 and 0x09A70A30), in a window that
-waits for ×, and walks the hunter back out into the offline hall. The net's
-teardown clears the byte (EU 0x08898904).
-
-The blob takes the scan's `sceNetAdhocctlGetScanInfo` call (EU 0x088B07F8)
-through hook 8: a list without the beacon becomes an empty one and sets the
-failure byte, and the error's text at the four calls becomes "This isn't
-Whetstone's ad hoc server", with where to set it (only after a scan that came
-back without the beacon: a failed call leaves the game's own error and text). A
-refusal lasts only for its own try: the hall asks for the text once, about
-27 ms after the scan, and the blob forgets the refusal then, or at the latest
-once the net's teardown clears the failure byte, so a later try that fails
-before it scans shows the game's own error. (The game's online flag isn't
-used for this: it's set while the game is online and 0 again once the hunter
-walks out, in the hall and in the village, but forgetting the refusal when it
-went on lost the first try's refusal headless, so it doesn't mark where a try
-starts.) The game's message window takes `\n` line
-breaks. It takes the draw's name call too, adds " ●" to the name of a
-hall the scan found, and prints the legend under the last row. The window
-grows 13 each way (EU, US and FUC to x 64-416; JP's list is narrower, x 0x70
-width 0x100, and grows from that) and the columns move 8 further apart each
-way; the legend sits 136 left of the window's right edge and 17 above its
-bottom.
-
-Counts: a scan entry (`SceNetAdhocctlScanInfo`) holds a group's name, a
-channel, a BSSID and a mode, and PPSSPP's ad hoc server (and the Whetstone
-server in `apps/adhoc-server`) sends only the name and a BSSID for it. A count
-would take a server change, such as carrying it in the BSSID, which PPSSPP
-passes to the game as it is and the game never reads (its one
-`GetScanInfo` reader compares names only).
-
-Seen on EU headless, three instances: with hunters in Halls 01 and 02 the
-third's list marked both; after the one in Hall 02 left, reopening the list
-marked only Hall 01; the right column's cursor clears the left column's marks,
-and joining from the list still works.
+Part of [online play](#online-play): the hall list, who's in each hall, and
+joining one, on a page of its own, [Online Gathering Hall](online-hall.md).
 
 ## Linking to Discord
 

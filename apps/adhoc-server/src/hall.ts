@@ -1,0 +1,149 @@
+/**
+ * Who is in each Gathering Hall, for the Online Gathering Hall's list on a
+ * Whetstone disc (packages/whetstone/blob/hall-marks.c), which shows the
+ * hunters in the hall under its cursor and which of them are out on a quest.
+ *
+ * The server knows who is in each hall's group; the hunters' names and
+ * whether they're on a quest it reads from the game's own hall packets, the
+ * PDP datagrams it relays between the hall's players (MHFU's, every region:
+ * EU, US and JP discs play together). Each starts with a 24-byte header:
+ *
+ *   +5   0x10
+ *   +6   type
+ *   +8   u16 big endian: the bytes after the header
+ *   +14  the MAC it's for (FF FF FF FF FF FF: everyone)
+ *
+ * and these types say what the list needs (seen in PPSSPP, EU and FUC):
+ *
+ *   0x62  a hunter coming into the hall, to everyone   +24 00 12, +26 name: UTF-16 [10]
+ *   0x64  a hunter's card and place, every 2/3 second  +24 00 12, +26 name: UTF-16 [10]
+ *   0x61  a hunter's state, every 2 seconds           last byte: 2 in the hall,
+ *                                                      3 with a quest taken, 5 out on it
+ *
+ * The game sends them as broadcasts, which PPSSPP's relay sends to each peer
+ * the server has told it of, so a hunter alone in a hall would send nothing:
+ * the server tells a disc that knows to ignore it (HALL_VERSION) of the
+ * beacon as a peer in a hall too, and reads what the disc sends it.
+ *
+ * The list's scan gets it all as extra scan entries (`rosterEntries`): every
+ * hall, even an empty one, so the disc can join one instead of looking for it
+ * first (faster); a header entry that says the rest follows; and two entries a
+ * hunter: the name's halves in the group name, which hall, which hunter, which
+ * half and the state in the BSSID.
+ */
+
+import { GROUP_LEN, NICKNAME_LEN } from "./protocol.js";
+
+/** The halls' groups: "MHP2Q0" and the hall's number from 00. */
+export const HALLS = 24;
+const HALL_GROUP = /^MHP2Q0(\d\d)$/;
+
+/** The hall a group is, 0-23, or -1. */
+export function hallOf(group: string): number {
+  const hall = HALL_GROUP.exec(group);
+  if (!hall) return -1;
+  const n = Number(hall[1]);
+  return n < HALLS ? n : -1;
+}
+
+/** A hall's group name. */
+export function hallGroup(hall: number): string {
+  return `MHP2Q0${String(hall).padStart(2, "0")}`;
+}
+
+/**
+ * The first Whetstone version ("WHST" and five digits) that hides the beacon
+ * in a hall and reads the roster: older discs are sent neither.
+ */
+export const HALL_VERSION = 2;
+
+/** Whether a Whetstone product code is one that reads the hall roster. */
+export function readsRoster(product: string): boolean {
+  return /^WHST\d{5}$/.test(product) && Number(product.slice(4)) >= HALL_VERSION;
+}
+
+/** A hunter's name in the roster: UTF-16, as the game keeps it. */
+export const NAME_CHARS = 8;
+const NAME_BYTES = NAME_CHARS * 2;
+
+/** What a hall packet says: the sender's name, or its state, or nothing. */
+export type HallNews = { name: Uint8Array } | { state: number } | undefined;
+
+const HEADER = 24;
+const MARK = 0x10;
+const HELLO = 0x62;
+const CARD = 0x64;
+const STATE = 0x61;
+const STATE_SIZE = 186;
+
+/** What a hall packet tells of its sender, if it's one of the three above. */
+export function readHallPacket(p: Uint8Array): HallNews {
+  if (p.length < HEADER + 2 || p[5] !== MARK) return undefined;
+  if (((p[8] << 8) | p[9]) !== p.length - HEADER) return undefined;
+  const type = p[6];
+  if (type === HELLO || type === CARD) {
+    if (p.length < HEADER + 2 + NAME_BYTES || p[24] !== 0 || p[25] !== 0x12) return undefined;
+    const name = p.slice(HEADER + 2, HEADER + 2 + NAME_BYTES);
+    // Up to its first NUL; the rest zero.
+    let end = 0;
+    while (end < NAME_CHARS && (name[2 * end] | name[2 * end + 1]) !== 0) end++;
+    name.fill(0, 2 * end);
+    return end ? { name } : undefined;
+  }
+  if (type === STATE && p.length === STATE_SIZE) return { state: p[p.length - 1] };
+  return undefined;
+}
+
+/** A PPSSPP nickname as a roster name, for a hunter whose own the server hasn't seen. */
+export function nicknameName(nickname: Uint8Array): Uint8Array {
+  const out = new Uint8Array(NAME_BYTES);
+  for (let k = 0; k < NAME_CHARS && k < NICKNAME_LEN && nickname[k] !== 0; k++) {
+    // ASCII as is; anything else as '?', which the game's font has.
+    out[2 * k] = nickname[k] < 0x80 ? nickname[k] : 0x3f;
+  }
+  return out;
+}
+
+/** One hunter in a hall, as the roster lists it. */
+export interface RosterHunter {
+  name: Uint8Array;
+  /** The game's state byte (above); 0 when unknown. */
+  state: number;
+}
+
+/** A roster entry's BSSID: locally administered and unicast, then hall, hunter, half, state, and 'W'. */
+const ENTRY = 0x06;
+const HEADER_NAME = new TextEncoder().encode("WHSTHALL");
+/** At most this many hunters a hall, and in all: an entry is 28 bytes of the disc's buffer. */
+export const ROSTER_PER_HALL = 8;
+export const ROSTER_MAX = 64;
+
+/**
+ * The roster's scan entries, as [group name, BSSID]: two a hunter, in hall
+ * order, then the header. A hall goes in whole or not at all, at most
+ * ROSTER_MAX hunters in all. The header's BSSID is ENTRY, 0xFF, a bit for
+ * each hall with anyone in it (halls 0-7 in the first byte), and how many
+ * hunters the roster lists, so the disc knows which halls are in use and
+ * whether it read every entry. The header goes last so it's at the front of
+ * the scan's list (PPSSPP puts each new group in front).
+ */
+export function rosterEntries(halls: RosterHunter[][]): [Uint8Array, Uint8Array][] {
+  const out: [Uint8Array, Uint8Array][] = [];
+  const occupied = new Uint8Array(3);
+  let count = 0;
+  for (let hall = 0; hall < halls.length && hall < HALLS; hall++) {
+    if (halls[hall].length) occupied[hall >> 3] |= 1 << (hall & 7);
+    const hunters = halls[hall].slice(0, ROSTER_PER_HALL);
+    if (count + hunters.length > ROSTER_MAX) continue;
+    for (let slot = 0; slot < hunters.length; slot++, count++) {
+      const { name, state } = hunters[slot];
+      for (let half = 0; half < 2; half++) {
+        const group = new Uint8Array(GROUP_LEN);
+        group.set(name.subarray(half * GROUP_LEN, half * GROUP_LEN + GROUP_LEN));
+        out.push([group, Uint8Array.of(ENTRY, hall, slot, half, state & 0xff, 0x57)]);
+      }
+    }
+  }
+  out.push([HEADER_NAME, Uint8Array.of(ENTRY, 0xff, ...occupied, count)]);
+  return out;
+}
