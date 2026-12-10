@@ -128,12 +128,19 @@ function quest(
     cpu.setU32(QUEST + 0x10, left);
     cpu.setU32(HUD + 0x1230, left);
   };
+  // The quest file's rank (+0x44), ID (+0x64) and stars (+0x66).
+  const header = ({ rank, id, stars }: { rank: number; id: number; stars: number }) => {
+    cpu.setU8(FILE + 0x44, rank);
+    cpu.setU16(FILE + 0x64, id);
+    cpu.setU8(FILE + 0x66, stars);
+  };
   const load = (left = 90000) => {
     clock(left);
     cpu.setU32(QUEST + 0x50, FILE);
     cpu.setU32(QUEST + 0x5c, FILE + 0x200);
     cpu.setU32(FILE + 0x3c, POINTS);
     cpu.setU32(FILE + 0x54, ZENNY);
+    header(HIGH_RANK);
     cpu.load(FILE + 0x200, [((DRAWS << 24) | 0x8000) >>> 0, 0x300, 0x00008001, 0x340, 0xffff]);
     CHANCES.forEach((c, k) => cpu.setU16(FILE + 0x300 + k * 6, c));
     cpu.setU16(FILE + 0x300 + CHANCES.length * 6, 0xffff);
@@ -168,7 +175,7 @@ function quest(
   g.init();
   const draws = () => cpu.u8(FILE + 0x203);
   const chances = () => CHANCES.map((_, k) => cpu.u16(FILE + 0x300 + k * 6));
-  return { cpu, frame, monster, load, clock, task, resized, draws, chances };
+  return { cpu, frame, monster, load, clock, task, resized, draws, chances, header };
 }
 
 test("an elite has more HP, attack, speed and size, and a shorter fuse for longer rage", () => {
@@ -336,6 +343,63 @@ test("about the chance's share of monsters are elites", () => {
     if (q.cpu.u16(m + 0x41e) === 720) elites++;
   }
   assert.ok(elites > runs * 0.07 && elites < runs * 0.17, `${elites} of ${runs}`);
+});
+
+const HIGH_RANK = { rank: 2, id: 2101, stars: 7 };
+
+/** How many of `runs` monsters roll elite at `chance`% in a quest with this header. */
+function eliteShare(
+  chance: number,
+  header: { rank: number; id: number; stars: number },
+  runs: number,
+) {
+  const q = quest(chance);
+  let elites = 0;
+  for (let k = 0; k < runs; k++) {
+    q.cpu.setU16(RNG + 0xf7a56c, (k * 7919) & 0xffff);
+    q.clock(200000 + k * 10);
+    q.header(header);
+    const m = q.monster(k % 20);
+    q.frame();
+    if (q.cpu.u16(m + 0x41e) === 720) elites++;
+  }
+  return elites;
+}
+
+test("High and G Rank roll at the full chance, Village and Guild alike", () => {
+  for (const header of [
+    HIGH_RANK,
+    { rank: 5, id: 3201, stars: 11 },
+    { rank: 2, id: 11001, stars: 7 },
+    { rank: 5, id: 11226, stars: 9 },
+  ]) {
+    assert.equal(eliteShare(100, header, 20), 20, JSON.stringify(header));
+  }
+});
+
+test("Low Rank rolls at 1%: the Village from 2★, the Gathering Hall from 1★", () => {
+  for (const header of [
+    { rank: 1, id: 10101, stars: 2 },
+    { rank: 1, id: 10501, stars: 6 },
+    { rank: 0, id: 1, stars: 1 },
+    { rank: 1, id: 1201, stars: 5 },
+  ]) {
+    const elites = eliteShare(100, header, 400);
+    assert.ok(elites >= 1 && elites <= 12, `${elites} of 400 for ${JSON.stringify(header)}`);
+  }
+});
+
+test("the Village's 1★ quests (the rank-0 Tigrex one too) never roll elite", () => {
+  for (const header of [
+    { rank: 1, id: 10001, stars: 1 },
+    { rank: 0, id: 10005, stars: 1 },
+  ]) {
+    assert.equal(eliteShare(100, header, 300), 0, JSON.stringify(header));
+  }
+});
+
+test("Low Rank's chance is never above elites.chance", () => {
+  assert.equal(eliteShare(0, { rank: 1, id: 1201, stars: 5 }, 300), 0);
 });
 
 test("an elite's own materials pulse a little redder; the game's alpha, textures and other monsters stay", () => {

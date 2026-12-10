@@ -256,7 +256,12 @@ The 20 carve spots are the game's (EU 0x0886CC24 registers them): with all
 `elites.enabled` makes some large monsters elites, in the spirit of
 World's Tempered and Sunbreak's Afflicted monsters. Each large monster
 rolls once, when it shows up in a quest, at `elites.chance` percent (12 by
-default), so the quest board never tells and a retried quest rolls again.
+default) in High and G Rank, so the quest board never tells and a retried
+quest rolls again. Low Rank's elites are rare: 1% (never more than
+`elites.chance`), from the Village's 2★ and the Gathering Hall's 1★, and
+none in the Village's 1★. The rank and stars are the quest file's own
+(`+0x44`: 2 High Rank, 5 G Rank, else Low; `+0x66` the stars), and a
+Village quest is one numbered 10000 to 11999.
 It runs as blob code on the code loader. An
 elite:
 
