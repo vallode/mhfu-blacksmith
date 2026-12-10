@@ -101,6 +101,8 @@ const IMPORTS = {
   rf_ghost_scan: 0x08fff7a0, // sceNetAdhocctlScan
   rf_ghost_scan_info: 0x81aee1be, // sceNetAdhocctlGetScanInfo
   rf_ghost_add_handler: 0x20b317a0, // sceNetAdhocctlAddHandler
+  // join's dialog, which the blob turns into JOIN_ADHOC for a listed group (`netconfCall`).
+  rf_ghost_netconf: 0x4db1e739, // sceUtilityNetconfInitStart
   // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads and a block of the game's free memory.
   rf_ghost_lseek: 0x27eb27b8, // sceIoLseek
   rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
@@ -271,6 +273,26 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
   };
 }
 
+/**
+ * The net code's one call of `sceUtilityNetconfInitStart` (EU 0x088AC494),
+ * which join's dialog starts from: hooked so the blob can make it JOIN_ADHOC.
+ * The Online Gathering Hall's part hooks it too (`hall-marks.ts`); the
+ * loader hooks it once.
+ */
+export function netconfCall(game: GameData): { call: number; target: number } | string {
+  const segment = codeSegment(game.eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const word = wordsOf(game.eboot.subarray(segment.offset), segment.vaddr);
+  const target = findImports(game.eboot, segment).get(IMPORTS.rf_ghost_netconf);
+  if (target === undefined) return "the EBOOT doesn't import sceUtilityNetconfInitStart";
+  const jal = jalTo(target);
+  const calls: number[] = [];
+  for (let a = segment.vaddr; a < segment.vaddr + segment.size; a += 4)
+    if (word(a) === jal) calls.push(a);
+  if (calls.length !== 1) return "the connect's dialog call doesn't match";
+  return { call: calls[0]!, target };
+}
+
 const TITLE = "Village ghosts";
 
 /** Online play's parts go in with the START menu entry, or not at all. */
@@ -307,13 +329,18 @@ export const villageGhosts: LoaderFeature = {
     if (typeof meshes === "string") return meshes;
     const gear = buildGhostGear(game);
     if (typeof gear === "string") return gear;
+    const netconf = netconfCall(game);
+    if (typeof netconf === "string") return netconf;
     return {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
       externs,
       data: { rf_ghost_meshes: meshes(0), rf_ghost_gear: gear },
       questLoad,
       // Appended to the loader's other calls, so none of their sites move: the blob knows these by their target.
-      calls: TAG_CALLS[game.region].map((call) => ({ call, target: PRINT[game.region] })),
+      calls: [
+        ...TAG_CALLS[game.region].map((call) => ({ call, target: PRINT[game.region] })),
+        netconf,
+      ],
       finish: (applied, inMenu) =>
         onlinePartReport(
           TITLE,

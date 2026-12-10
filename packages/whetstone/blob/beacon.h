@@ -20,6 +20,18 @@
 #define RF_SCAN_BYTES 28 /* a scan entry: next, channel, the group's 8-byte name, BSSID (6 + 2), mode */
 #define RF_SCAN_NAME 8
 #define RF_SCAN_BSSID 16
+/*
+ * The scan's room, which hall-marks.c's Online Gathering Hall and
+ * village-ghosts.c's Online share (online play links both, and their scans
+ * never overlap): every hall, the roster's header, the beacon, 64 hunters'
+ * two entries, and 6 more.
+ */
+#define RF_SCAN_ROOM 160
+extern u8 rf_online_scan[RF_SCAN_ROOM * RF_SCAN_BYTES];
+/* A roster entry (apps/adhoc-server/src/hall.ts): its BSSID starts 0x06 and ends 'W'; the name is a hunter's. */
+static inline u32 rf_scan_roster_like(const u8 *e) {
+  return e[RF_SCAN_BSSID] == 0x06 && e[RF_SCAN_BSSID + 5] == 0x57;
+}
 
 /* Whether `length` bytes of scan entries list the beacon. */
 /* The beacon's BSSID, which is also the MAC link.c's packets go to and come from. */
