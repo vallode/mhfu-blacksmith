@@ -10,6 +10,11 @@
  * record, the rest from the file, cut to the original's size. A run over it
  * is a run over the original, and makes the same disc.
  *
+ * The hashes cover only the sectors Whetstone wrote: those are checked, so
+ * another patcher run over them is caught. Bytes changed anywhere else are
+ * the player's own and are carried into the new disc, as they would be if
+ * the player had patched their own changed original.
+ *
  * The record holds only bytes of the player's own disc, inside their own
  * output: Whetstone still ships no game data.
  *
@@ -124,23 +129,27 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
   const originalSectors = bytes.readUInt32LE(0x0c);
   const patchedSectors = bytes.readUInt32LE(0x10);
   const count = bytes.readUInt32LE(0x14);
+  const short = () => new UndoError("the undo record is the wrong size");
+  // Every length is checked before it's read: a record that hashes right can
+  // still be cut short or claim too much.
   let at = HEADER_SIZE;
+  if (at + 2 > bytes.length) throw short();
   const versionLength = bytes.readUInt16LE(at);
+  if (at + 2 + versionLength + 2 > bytes.length) throw short();
   const version = bytes.toString("latin1", at + 2, at + 2 + versionLength);
   at += 2 + versionLength;
   const settingsLength = bytes.readUInt16LE(at);
+  if (at + 2 + settingsLength > bytes.length) throw short();
   const settings = bytes.toString("latin1", at + 2, at + 2 + settingsLength);
   at = HEADER_SIZE + align(4 + versionLength + settingsLength, 4);
+  const dataAt = align(at + count * 8, SECTOR_SIZE);
+  if (bytes.length !== dataAt + count * SECTOR_SIZE) throw short();
   const entries: UndoRecord["entries"] = [];
   for (let i = 0; i < count; i++) {
     entries.push({
       sector: bytes.readUInt32LE(at + i * 8),
       hash: bytes.readUInt32LE(at + i * 8 + 4),
     });
-  }
-  const dataAt = align(at + count * 8, SECTOR_SIZE);
-  if (bytes.length !== dataAt + count * SECTOR_SIZE) {
-    throw new UndoError("the undo record is the wrong size");
   }
   return {
     version,

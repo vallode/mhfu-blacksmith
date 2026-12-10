@@ -9,8 +9,14 @@
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { OverlaySource, PatchableImage, type ImageSegment } from "./disc/image.js";
-import { openForPatching, UndoError, writeUndo, type UndoMeta } from "./disc/undo.js";
-import { checkDisc, loadGame, type GameData } from "./game/load.js";
+import {
+  openForPatching,
+  UndoError,
+  writeUndo,
+  type OpenedDisc,
+  type UndoMeta,
+} from "./disc/undo.js";
+import { checkDisc, loadGame, type DiscCheck, type GameData } from "./game/load.js";
 import { applyMods, type ModsResult, type TestingOptions } from "./mods.js";
 import { reportLogLine } from "./report.js";
 import {
@@ -72,6 +78,29 @@ export function formatReport(
   return out.join("\n");
 }
 
+/**
+ * Opens a disc to patch: an original as it is, a disc Whetstone made as the
+ * original it came from (`openForPatching`), which must read as a supported,
+ * unpatched disc. Throws `UndoError` for a Whetstone disc that can't be
+ * updated; the web app's check calls this too, so it and the run agree.
+ */
+export function openDisc(source: RandomAccessSource): OpenedDisc {
+  const opened = openForPatching(source, new Iso9660Reader(source));
+  if (!opened.previous) return opened;
+  let check: DiscCheck;
+  try {
+    check = checkDisc(new Iso9660Reader(opened.source));
+  } catch (error) {
+    throw new UndoError(
+      `its undo record gives back a disc that can't be read: ${(error as Error).message}`,
+    );
+  }
+  if (!check.supported || check.patched) {
+    throw new UndoError("its undo record doesn't give back an unpatched disc");
+  }
+  return opened;
+}
+
 export async function runWhetstone(
   source: RandomAccessSource,
   settings: WhetstoneSettings,
@@ -79,12 +108,8 @@ export async function runWhetstone(
   log: Log,
 ): Promise<RunResult> {
   log("Reading the disc...");
-  const opened = openForPatching(source, new Iso9660Reader(source));
+  const opened = openDisc(source);
   if (opened.previous) {
-    const check = checkDisc(new Iso9660Reader(opened.source));
-    if (!check.supported || check.patched) {
-      throw new UndoError("this disc's undo record doesn't give back an unpatched disc");
-    }
     log(`A Whetstone ${opened.previous.version} disc: made again from the disc it came from.`);
   }
   const overlay = new OverlaySource(opened.source);

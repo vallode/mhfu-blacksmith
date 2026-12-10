@@ -23,18 +23,36 @@ export function releasesSince(releases: readonly Release[], version: string): Re
   return at === -1 ? [] : releases.slice(0, at);
 }
 
-/** What the disc picker says about a checked disc, and whether it reads as a pass. */
+/**
+ * What the disc picker says about a checked disc, and whether it reads as a
+ * pass: a disc is usable exactly when the tone is "ok" (`discUsable`).
+ */
 export function checkedMessage(
   r: Checked,
   current: string,
   releases: readonly Release[],
 ): { text: string; tone: "ok" | "err" } {
+  const unsupported = {
+    text: `${discName(r)} isn't supported (the EU, US, JP and FUC discs are).`,
+    tone: "err" as const,
+  };
   if (r.patched && r.previous) {
+    if (!r.supported) return unsupported;
     const made = formatWhetstoneVersion(r.previous.version);
+    // Between releases a build keeps the last release's version, so the same
+    // version can still mean newer patches: "made again with this page's".
     if (r.previous.version === current) {
       return {
-        text: `${discName(r)} was made by Whetstone ${made}. It'll be made again.`,
+        text: `${discName(r)} was made by Whetstone ${made}. It'll be made again with this page's Whetstone.`,
         tone: "ok",
+      };
+    }
+    // Undo records start with a release in the list, so a version that isn't
+    // there is newer than this page: a tab left open from before a release.
+    if (!releases.some((release) => release.version === r.previous!.version)) {
+      return {
+        text: `${discName(r)} was made by Whetstone ${made}, newer than this page's ${formatWhetstoneVersion(current)}. Reload the page to get the newest Whetstone.`,
+        tone: "err",
       };
     }
     const lost = releasesSince(releases, r.previous.version).some(
@@ -58,13 +76,19 @@ export function checkedMessage(
   if (r.supported) {
     return { text: `${discName(r)} is supported. Ready when you are!`, tone: "ok" };
   }
-  return {
-    text: `${discName(r)} isn't supported (the EU, US, JP and FUC discs are).`,
-    tone: "err",
-  };
+  return unsupported;
 }
 
-/** Whether the disc can be patched: supported, and either untouched or able to be restored. */
-export function discUsable(r: Checked): boolean {
-  return r.supported && (!r.patched || r.previous !== null);
+/** Whether the disc can be patched: what `checkedMessage` passes. */
+export function discUsable(r: Checked, current: string, releases: readonly Release[]): boolean {
+  return checkedMessage(r, current, releases).tone === "ok";
+}
+
+/**
+ * The downloaded disc's name: the chosen file's, marked as Whetstone's once,
+ * even when the file is an earlier Whetstone disc being updated.
+ */
+export function outputName(fileName: string): string {
+  const base = fileName.replace(/\.iso$/i, "").replace(/( \(Whetstone\))+$/, "");
+  return `${base} (Whetstone).iso`;
 }

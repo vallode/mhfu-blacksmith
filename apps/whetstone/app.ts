@@ -24,7 +24,7 @@ import {
 } from "whetstone/src/settings.js";
 import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
-import { checkedMessage, discName, discUsable } from "./update.js";
+import { checkedMessage, discName, discUsable, outputName as discFileName } from "./update.js";
 import {
   EVERYTHING_ON,
   OPTION_STEPS,
@@ -547,7 +547,8 @@ function blocker(step: string): string | null {
     if (!iso) return "Choose your disc image first.";
     if (checking) return "Still checking your disc…";
     if (checkError) return checkError;
-    if (disc && !discUsable(disc)) {
+    if (!disc) return "Choose your disc image again: it wasn't checked.";
+    if (!discUsable(disc, WHETSTONE_VERSION, RELEASES)) {
       return checkedMessage(disc, WHETSTONE_VERSION, RELEASES).text;
     }
   }
@@ -710,7 +711,7 @@ const testing = {
 };
 
 function outputName(file: File): string {
-  return `${file.name.replace(/\.iso$/i, "")} (Whetstone).iso`;
+  return discFileName(file.name);
 }
 
 /** The Play online block under a patched disc, with how many are on now. */

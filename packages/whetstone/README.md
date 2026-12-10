@@ -377,8 +377,9 @@ toolchain and what else was tried.
   A run over a disc that has one (`openForPatching`) reads it as the
   original (`RestoredSource`), so a newer release updates a Whetstone disc
   without the player's original and makes the same disc, byte for byte;
-  `pnpm check:discs` checks that on the defaults disc. A disc changed after
-  Whetstone made it fails the hashes and isn't updated. Discs from before
+  `pnpm check:discs` checks that on the defaults disc. A disc whose
+  Whetstone sectors were changed afterwards fails the hashes and isn't
+  updated; changes elsewhere on it are kept, as they'd be in an original. Discs from before
   the record still need the original. Its format is documented in the
   file; a new one takes the next format number and the old ones stay
   readable.

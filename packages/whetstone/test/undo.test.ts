@@ -13,7 +13,7 @@ import {
   type UndoRecord,
 } from "../src/disc/undo.js";
 import { fnv1a } from "../src/hash.js";
-import { runWhetstone } from "../src/run.js";
+import { openDisc, runWhetstone } from "../src/run.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { WHETSTONE_VERSION } from "../src/version.js";
 import { assemble, buildFixtureDisc, memorySource } from "./fixtures.js";
@@ -159,6 +159,33 @@ test("decodeUndo refuses a record the wrong size, with the hash kept good", () =
   const shorter = Buffer.from(encoded.subarray(0, encoded.length - 1));
   fixHash(shorter);
   assert.throws(() => decodeUndo(shorter), undoError(/wrong size/));
+});
+
+test("decodeUndo refuses lengths past the end, with the hash kept good, as an UndoError", () => {
+  const header = (count: number, tail: Buffer) => {
+    const head = Buffer.alloc(HEADER_SIZE);
+    head.write("WHSTUNDO", 0, "latin1");
+    head.writeUInt32LE(1, 0x08);
+    head.writeUInt32LE(count, 0x14);
+    return fixHash(Buffer.concat([head, tail]));
+  };
+  // No room for the version's length.
+  assert.throws(() => decodeUndo(header(0, Buffer.alloc(1))), undoError(/wrong size/));
+  // A version longer than the record.
+  assert.throws(
+    () => decodeUndo(header(0, Buffer.from([0xff, 0xff, 0, 0]))),
+    undoError(/wrong size/),
+  );
+  // Settings longer than the record.
+  assert.throws(
+    () => decodeUndo(header(0, Buffer.from([0, 0, 0xff, 0xff]))),
+    undoError(/wrong size/),
+  );
+  // More sectors than the record holds: refused before the table is read.
+  assert.throws(
+    () => decodeUndo(header(0x7fffffff, Buffer.from([0, 0, 0, 0]))),
+    undoError(/wrong size/),
+  );
 });
 
 // ---------------------------------------------------------------- readUndo
@@ -331,6 +358,60 @@ test("resolveSegments keeps data segments and reads original ranges over the pat
   sameOverPatched(held * SECTOR_SIZE, (held + 1) * SECTOR_SIZE); // one whole held sector
   sameOverPatched(free * SECTOR_SIZE + 100, free * SECTOR_SIZE + 300); // inside one unheld sector
   sameOverPatched(held * SECTOR_SIZE, free * SECTOR_SIZE + 100); // across their edge
+});
+
+// ---------------------------------------------------------------- openDisc
+
+/**
+ * The patched disc with its record rewritten in place: each held sector's
+ * original replaced by `original(sector, patchedBytes)`. The hashes still
+ * match, so only what the record gives back changes.
+ */
+function withOriginals(
+  patched: Buffer,
+  original: (sector: number, patchedBytes: Buffer) => Buffer,
+): Buffer {
+  const record = recordOn(patched);
+  const originals = Buffer.concat(
+    record.entries.map(({ sector }) =>
+      original(sector, patched.subarray(sector * SECTOR_SIZE, (sector + 1) * SECTOR_SIZE)),
+    ),
+  );
+  const encoded = encodeUndo({ ...record, originals });
+  const entry = new Iso9660Reader(memorySource(patched)).stat(UNDO_ISO_PATH);
+  assert.equal(encoded.length, entry.size, "the rewritten record keeps its size");
+  const out = Buffer.from(patched);
+  encoded.copy(out, entry.lba * SECTOR_SIZE);
+  return out;
+}
+
+test("openDisc opens an original as it is and a Whetstone disc as its original", async () => {
+  const { original, patched } = await patchedDisc();
+  const plain = memorySource(original);
+  assert.equal(openDisc(plain).source, plain);
+  const opened = openDisc(memorySource(patched));
+  assert.equal(opened.previous?.version, WHETSTONE_VERSION);
+  assert.ok(opened.source.read(0, opened.source.totalBytes).equals(original));
+});
+
+test("openDisc refuses a record that gives back a disc that's still patched", async () => {
+  const { patched } = await patchedDisc();
+  // The patched sectors as their own "originals", and the size kept, gives the patched disc back.
+  const same = withOriginals(patched, (_, bytes) => Buffer.from(bytes));
+  const record = recordOn(same);
+  const sized = encodeUndo({ ...record, originalSectors: record.patchedSectors });
+  const entry = new Iso9660Reader(memorySource(same)).stat(UNDO_ISO_PATH);
+  sized.copy(same, entry.lba * SECTOR_SIZE);
+  assert.throws(() => openDisc(memorySource(same)), undoError(/unpatched/));
+});
+
+test("openDisc refuses a record that gives back a disc it can't read", async () => {
+  const { patched } = await patchedDisc();
+  // A zeroed volume descriptor: no ISO 9660 to read.
+  const broken = withOriginals(patched, (sector, bytes) =>
+    sector === 16 ? Buffer.alloc(SECTOR_SIZE) : Buffer.from(bytes),
+  );
+  assert.throws(() => openDisc(memorySource(broken)), undoError(/can't be read/));
 });
 
 // ---------------------------------------------------------------- openForPatching

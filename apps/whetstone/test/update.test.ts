@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Release } from "whetstone/src/releases.js";
 import type { Response } from "../protocol.js";
-import { checkedMessage, discName, discUsable, releasesSince } from "../update.js";
+import { checkedMessage, discName, discUsable, outputName, releasesSince } from "../update.js";
 
 type Checked = Extract<Response, { type: "checked" }>;
 
@@ -59,7 +59,7 @@ test("releasesSince has nothing for the newest version or one not in the list", 
 test("a disc from this version is made again", () => {
   const r = disc({ patched: true, previous: { version: current, settings: "WSx" } });
   assert.deepEqual(checkedMessage(r, current, releases), {
-    text: `ULES01213 (EU) was made by Whetstone ${current}. It'll be made again.`,
+    text: `ULES01213 (EU) was made by Whetstone ${current}. It'll be made again with this page's Whetstone.`,
     tone: "ok",
   });
 });
@@ -120,10 +120,40 @@ test("an unsupported disc is named with the ones that work", () => {
   });
 });
 
-test("discUsable wants a supported disc that's untouched or can be restored", () => {
-  assert.equal(discUsable(disc()), true);
-  assert.equal(discUsable(disc({ supported: false })), false);
-  assert.equal(discUsable(disc({ patched: true, previous })), true);
-  assert.equal(discUsable(disc({ patched: true })), false);
-  assert.equal(discUsable(disc({ supported: false, patched: true, previous })), false);
+test("a disc from a Whetstone newer than the page says to reload it", () => {
+  const r = disc({ patched: true, previous: { version: "2026.12.15", settings: "WSx" } });
+  assert.deepEqual(checkedMessage(r, current, releases), {
+    text:
+      `ULES01213 (EU) was made by Whetstone 2026.12.15, newer than this page's ${current}. ` +
+      "Reload the page to get the newest Whetstone.",
+    tone: "err",
+  });
+});
+
+test("a Whetstone disc that restores to an unsupported one isn't supported", () => {
+  const r = disc({ supported: false, patched: true, previous });
+  assert.deepEqual(checkedMessage(r, current, releases), {
+    text: "ULES01213 (EU) isn't supported (the EU, US, JP and FUC discs are).",
+    tone: "err",
+  });
+});
+
+test("discUsable passes exactly what checkedMessage passes", () => {
+  const usable = (over: Partial<Checked>) => discUsable(disc(over), current, releases);
+  assert.equal(usable({}), true);
+  assert.equal(usable({ supported: false }), false);
+  assert.equal(usable({ patched: true, previous }), true);
+  assert.equal(usable({ patched: true, previous: { version: current, settings: "" } }), true);
+  assert.equal(usable({ patched: true, previous: { version: "2026.12.15", settings: "" } }), false);
+  assert.equal(usable({ patched: true }), false);
+  assert.equal(usable({ patched: true, undoProblem: "damaged" }), false);
+  assert.equal(usable({ supported: false, patched: true, previous }), false);
+});
+
+test("outputName marks the disc as Whetstone's once, even when updating one", () => {
+  assert.equal(outputName("MHFU.iso"), "MHFU (Whetstone).iso");
+  assert.equal(outputName("MHFU.ISO"), "MHFU (Whetstone).iso");
+  assert.equal(outputName("MHFU"), "MHFU (Whetstone).iso");
+  assert.equal(outputName("MHFU (Whetstone).iso"), "MHFU (Whetstone).iso");
+  assert.equal(outputName("MHFU (Whetstone) (Whetstone).iso"), "MHFU (Whetstone).iso");
 });

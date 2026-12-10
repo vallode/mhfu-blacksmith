@@ -8,9 +8,9 @@ import { Buffer } from "buffer";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { DataBin } from "whetstone/src/disc/databin.js";
-import { UndoError, openForPatching } from "whetstone/src/disc/undo.js";
+import { UndoError } from "whetstone/src/disc/undo.js";
 import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
-import { runWhetstone } from "whetstone/src/run.js";
+import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { provideFile } from "./shims/fs.js";
 import type { Request, Response, Segment } from "./protocol.js";
@@ -91,18 +91,20 @@ async function check(iso: File): Promise<Response> {
   let undoProblem: string | null = null;
   let original: RandomAccessSource = source;
   if (disc.patched) {
+    // The same test the run makes (`openDisc`), so the picker and the run agree.
     try {
-      const opened = openForPatching(source, reader);
-      previous = opened.previous;
-      original = opened.source;
+      const opened = openDisc(source);
+      if (opened.previous) {
+        const restored = new Iso9660Reader(opened.source);
+        disc = { ...checkDisc(restored), patched: true };
+        reader = restored;
+        original = opened.source;
+        previous = opened.previous;
+      }
     } catch (error) {
       if (error instanceof UndoError) undoProblem = error.message;
       else throw error;
     }
-  }
-  if (previous) {
-    reader = new Iso9660Reader(original);
-    disc = { ...checkDisc(reader), patched: true };
   }
   // FUComplete is the JP disc with its DATA.BIN stored without the cipher.
   let fuc = false;
