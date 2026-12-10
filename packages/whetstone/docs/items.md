@@ -211,7 +211,9 @@ a tool selected works as before. Holding ○ (or □ for a tool) keeps the hunte
 gathering until the point runs out or the last tool breaks, a broken stack
 followed by the next best. Hand gathers repeat without the hunter getting
 up in between, and points that never run out (Stone, Worm) keep giving
-while the button is held. It's blob code
+while the button is held. Once a point runs out or the last tool breaks, a ○
+still held does nothing until it's let go, so the hunter doesn't get down again
+after getting up. It's blob code
 (`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
 START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
 A carve in reach comes first, as in the game: there ○ carves, and a held

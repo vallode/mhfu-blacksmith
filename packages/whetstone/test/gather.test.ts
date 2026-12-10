@@ -346,6 +346,59 @@ test("nothing repeats once the quest frames stop or the rewards come", () => {
   assert.equal(timer(done), 0);
 });
 
+/** A hand gather with `buttons` held from before its item, which left `left`. */
+function heldThrough(left: number, buttons: number) {
+  const g = gathering();
+  g.node(left + 1);
+  g.frame();
+  g.at(KIND.hand);
+  g.cpu.setU8(HUNTER + 0x299, 71);
+  g.cpu.setU8(HUNTER + 0x1d5, 1);
+  g.frame();
+  g.pad(buttons);
+  g.node(left);
+  g.frame();
+  given(g, 0x195);
+  run(g, buttons);
+  return g;
+}
+/** The hunter back up, then ○'s call. */
+function pressedAfter(g: ReturnType<typeof gathering>, buttons = CIRCLE) {
+  g.cpu.setU8(HUNTER + 0x299, 0);
+  run(g, buttons);
+  const calls = g.used.length;
+  g.press(0);
+  return g.used.length > calls;
+}
+
+test("○ held through a point running out starts nothing until it's let go", () => {
+  const g = heldThrough(0, CIRCLE);
+  assert.equal(pressedAfter(g), false);
+  assert.equal(g.press(1, 2), 0, "every ○ call is dropped");
+  assert.equal(pressedAfter(g, 0), true, "let go");
+  assert.equal(pressedAfter(g), true, "and pressed again");
+});
+
+test("○ stays usable after a gather it wasn't held through", () => {
+  assert.equal(pressedAfter(heldThrough(0, 0)), true, "tapped and let go");
+  assert.equal(pressedAfter(heldThrough(0, SQUARE)), true, "another button");
+  assert.equal(pressedAfter(heldThrough(1, CIRCLE)), true, "the point had more");
+  // Let go and pressed again once the item had arrived.
+  const g = grabbed(0);
+  g.at(KIND.hand);
+  run(g, CIRCLE);
+  assert.equal(pressedAfter(g), true);
+});
+
+test("a spent ○ still carves, and the rewards forget it", () => {
+  const carving = heldThrough(0, CIRCLE);
+  carving.carve(0);
+  assert.equal(pressedAfter(carving), true);
+  const done = heldThrough(0, CIRCLE);
+  done.rewards();
+  assert.equal(pressedAfter(done), true);
+});
+
 /** A mine or net with an Iron tool: the pouch before the item, and after. */
 function swung(
   action: 81 | 82,
