@@ -33,6 +33,7 @@ const BLOBS = {
   harvest: [["harvest.c"], "src/blob"],
   perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
+  wardrobe: [["wardrobe.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
   felyneRename: [["felyne-rename.c"], "src/blob"],
   quickEquip: [["quick-equip.c"], "src/blob"],

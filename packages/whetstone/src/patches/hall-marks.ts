@@ -144,6 +144,15 @@ interface Found {
   widen: [number, number, 2 | 4][];
 }
 
+/** The net manager's global (EU 0x09A0B544), from `lobby_task`'s check of its failure byte, or why not. */
+export function findNetManager(game: GameData): number | string {
+  const { reader, loadBase } = game.lobbyTask.ovl;
+  const lobby = wordsOf(reader.buf, loadBase);
+  const net = NET_FAILED[game.region];
+  if (!sameCode(lobby, net, NET_WORDS)) return "the hall's net check doesn't match";
+  return luiLwAddress(lobby(net), lobby(net + 4));
+}
+
 export function findHallMarks(game: GameData): Found | string {
   const r = game.region;
   const at = (s: Sites) => s[r];

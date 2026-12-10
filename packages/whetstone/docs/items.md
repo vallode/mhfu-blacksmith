@@ -159,7 +159,7 @@ in the list and over the set's items (an empty name goes back to "Set 1"
 and so on, and deleting a set clears its name). The help shows the
 disc's own confirm and back buttons. The menu's list moves up a row's
 height (16 px) so its seventh row stays clear of the control help under
-it. The sets are in Whetstone's save data, so
+it (to the top of the screen with the [Wardrobe](#wardrobe)'s eighth). The sets are in Whetstone's save data, so
 they're saved with the game. It's blob code (`blob/item-sets.c`) on the
 START menu's hook, so it goes in with the START menu entry.
 
@@ -389,3 +389,64 @@ addresses; `src/patches/quick-equip.ts` has the details):
   Where the grid has just gone from 0 to 1 on a piece that isn't either of
   those, the blob runs the grid again with the confirm button (× on EU and
   US, ○ on JP and FUC, read from the grid's own test).
+
+## Wardrobe
+
+`box.wardrobe`: layered armor. The Item Box's menu gets a Wardrobe row,
+after Item Sets (or after Sell Item without them), with 8 looks beside the
+highlighted look's pieces, a part a line. A look is the armor worn when it
+was registered (△, or × on an empty look; a part with nothing on stays
+the real piece). × wears a look: the hunter is drawn in it at once (the
+game rebuilds the hunter, as Change Clothing does) and the list marks it
+Worn, while the real armor stays on, with its defense and skills; × on
+the look worn takes it off. □ deletes a look and SELECT names it with the
+game's keyboard, as [Item sets](#item-sets) do; registering over a look
+and deleting one ask first. A piece the hunter's sex can't wear is grey
+in the list and the real piece shows in its place. The look shows in
+town, in quests and in the Gathering Hall, and other players see it
+online: it goes with your hunter when you join a Gathering Hall, so a look
+worn or taken off in a hall shows to the others the next time you join
+one. [Hide helmet](hunter.md#hide-helmet)
+still hides the helmet under a look. The looks are in Whetstone's save
+data. It's blob code (`blob/wardrobe.c`) on the START menu's hook, so it
+goes in with the START menu entry.
+
+What it found (EU, US, JP and FUC; `src/patches/wardrobe.ts` has the
+details):
+
+- Every question the game asks about a hunter's armor model goes through
+  six EBOOT getters (EU addresses): by player record `(players, n, part)`,
+  model() 0x0885187C, has_model() 0x08851C3C and a row byte getter
+  0x08851DBC; by save `(save, part)`, saved_model() 0x08851A68, has_model()
+  0x08851CC8 and a row byte getter 0x08851E54 (JP and FUC 0x088517A8,
+  0x08851B68, 0x08851CE8, 0x08851994, 0x08851BF4, 0x08851D80). Entry hooks
+  on all six (hooks 14 and 15) point the first argument at a shadow copy of
+  the record or the save's character with the look's IDs written in, so
+  the part loader, the head ID cache (hunter +0x534..+0x53A), lobby_task's
+  town builder, game_sub and arcade_task all see the same look. The players
+  table is the save struct: records at +0x30, 0x8C each, the local
+  hunter's index at +0x28.
+- The armor model tables (40-byte rows, +0 the male model, +2 the female
+  one, 0 for none) are model()'s; an armor's name is the text getter's
+  group 7 (head), 9 (chest), 11 (arms), 13 (waist) or 15 (legs).
+- The row is Item Sets' menu change made for two rows: the template's rows,
+  `nav`'s and both lists' eighth ID, with the list at the top of the screen.
+  The Wardrobe shares Item Sets' three calls of hook 8, which the loader
+  hooks once, and knows them by their targets.
+- Online, the game sends the local hunter's record (record 0, filled from
+  the save) as is when a player joins, +0x10..+0x8B, and +0x29..+0x2B and
+  +0x89..+0x8B are never written: 6 bytes that reach the other players.
+  The blob stamps the look worn into them (each part's ID in 9 bits, from
+  the legs, and bit 47 set) whenever the town asks the save's getters. The
+  record's armor IDs stay real: other players' games read them for your
+  defense. The receiver finds a hunter's sent record in the net manager's
+  member lists (EU `*0x09A0B544` +0x57C, +0x89C and the quest's +0xBC0,
+  4 members of 0xC8, the record from +0x10 at +0x20) by the record's
+  hunter ID (+0x81, 8 bytes, copied from save +0x679A0): the Gathering
+  Hall copies a joining hunter's record field by field, leaving the spare
+  bytes out, while a quest copies the list's records whole. Seen on EU with
+  two instances in an online Gathering Hall and on a quest posted and
+  joined from it. A change made in a hall isn't sent until the next join:
+  the game sends the whole record only then (a real Change Equipment in a
+  hall doesn't reach the others either), and joining a posted quest sends
+  nothing new, so the quest's records hold the look of the hall join.

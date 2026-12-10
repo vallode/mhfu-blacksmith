@@ -65,6 +65,7 @@ export interface WhetstoneSettings {
   "pouch.rareSound": boolean;
   "box.favorites": boolean;
   "box.quickEquip": boolean;
+  "box.wardrobe": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "hunter.leftHanded": boolean;
@@ -634,6 +635,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item Box",
     label: "Quick equipment change",
     help: "Change Equipment puts a piece on without asking first (taking one off, or a weapon that takes your armor off, still asks), and your hunter's new look loads in a moment in town, after Equipment Sets and Hair & Clothes too.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "box.wardrobe",
+    section: "Item Box",
+    label: "Wardrobe",
+    help: "The Item Box gets a Wardrobe row: 8 looks of layered armor. Register the armor you wear as a look and name it, then wear it whenever you like: your hunter is drawn in the look while your real armor stays on, with its defense and skills. Other hunters see your look when you join their Gathering Hall.",
     type: { kind: "boolean" },
     default: true,
   },

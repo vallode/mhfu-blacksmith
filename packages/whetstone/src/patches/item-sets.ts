@@ -44,7 +44,8 @@
  *   keyboard's SceUtilityOskParams, whose data says whether the text changed.
  *
  * The changes, in lobby_task: the template's rows and `nav`'s become 7 (and
- * the list moves up 16 px, a row, to stay clear of the control help), each
+ * the list moves up 16 px, to the top with the Wardrobe's row too, to stay clear of the
+ * control help), each
  * list's seventh ID is Sell's (the blob names the row), and both jump
  * tables' out-of-range branches go to Sell's case, whose run and draw calls
  * hook 8 takes. Without the blob the new row is a second Sell Item.
@@ -91,7 +92,7 @@ const TEMPLATE = { y: 0x2, rows: 0xa, names: 0xc } as const;
  * bottom stays above the house's control help (`item-sets.c`'s LIST_Y).
  */
 const LIST_TOP = 0x18;
-const LIST_MOVED_TOP = 0x08;
+const LIST_MOVED_TOP = [0x08, 0x00] as const;
 /** Each list is six IDs, then two zeros. */
 const LIST_IDS = 8;
 /** box()'s names switch: `sltiu $at, $s6, 7`, then its table (`lui $v1; addiu $v1`). */
@@ -136,8 +137,12 @@ export interface ItemSets {
   externs: Record<string, number>;
   /** Hook 8's calls: the list's label lookup, Sell's run and Sell's draw, in that order. */
   calls: LoaderCall[];
-  /** The lobby_task changes, once the loader is in. */
-  patch: (lobbyTask: Buffer) => void;
+  /**
+   * The lobby_task changes, once the loader is in, for `rows` new rows past
+   * Sell Item (Item Sets' and the Wardrobe's, `wardrobe.ts`, which write the
+   * same changes whichever goes first).
+   */
+  patch: (lobbyTask: Buffer, rows?: number) => void;
 }
 
 /** The game's keyboard (`blob/keyboard.h`'s externs), as a town name's edit uses it, or why not. */
@@ -474,13 +479,15 @@ export function prepareItemSets(
         site: "rf_item_sets_draw_site",
       },
     ],
-    patch(file) {
+    patch(file, rows = 1) {
+      if (rows < 1 || rows > LIST_MOVED_TOP.length) throw new Error(`no room for ${rows} rows`);
       const write16 = (vaddr: number, v: number) => file.writeUInt16LE(v, vaddr - base);
       const write32 = (vaddr: number, v: number) => file.writeUInt32LE(v >>> 0, vaddr - base);
-      write16(template + TEMPLATE.rows, ROWS + 1);
-      write16(template + TEMPLATE.y, LIST_MOVED_TOP);
-      for (const list of [names, farmNames]) write16(list + ROWS * 2, half(list + SELL * 2));
-      write32(cursor + 8, CURSOR_WORDS[2] + 1);
+      write16(template + TEMPLATE.rows, ROWS + rows);
+      write16(template + TEMPLATE.y, LIST_MOVED_TOP[rows - 1]!);
+      for (const list of [names, farmNames])
+        for (let k = 0; k < rows; k++) write16(list + (ROWS + k) * 2, half(list + SELL * 2));
+      write32(cursor + 8, CURSOR_WORDS[2] + rows);
       write32(sw + 4, branchTo(sw + 4, sellRun, updateOut));
       write32(drawSwitch + 4, branchTo(drawSwitch + 4, sellDraw, drawOut));
     },
@@ -492,13 +499,14 @@ export const itemSetsObjects = () => decodeObjects(ITEM_SETS_OBJECTS);
 export const itemSets: LoaderFeature = {
   title: "Item sets",
   on: (settings) => settings["pouch.itemSets"],
-  prepare: ({ game, box }) => {
+  prepare: ({ game, box, settings }) => {
     const found = prepareItemSets(game.eboot!, game.lobbyTask, box);
     if (typeof found === "string") return found;
     return {
       ...found,
       objects: itemSetsObjects(),
-      patch: (edits) => found.patch(edits.overlay(game.lobbyTask)),
+      patch: (edits) =>
+        found.patch(edits.overlay(game.lobbyTask), settings["box.wardrobe"] ? 2 : 1),
       report: {
         title: "Item sets",
         notes: [

@@ -1,0 +1,574 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
+import { prepareItemSets } from "../src/patches/item-sets.js";
+import { findWardrobeLook, wardrobeObjects } from "../src/patches/wardrobe.js";
+import { memorySource } from "./fixtures.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
+import { type Region, realDisc } from "./real-discs.js";
+import { saved } from "./save-data.js";
+
+const MENU_OBJECT = 0x09b0ac78;
+const PRINTER = 0x08b10000;
+const NAMES = 0x08b20000;
+const TABLES = 0x08b30000;
+const QUEUE = 0x09b40000;
+const REGS = 0x09b50000;
+const NET = 0x09997048;
+const CHARACTER = SAVE + 0x4a0;
+/** The players' records: the save's +0x30, 0x8C each. */
+const RECORD = (n: number) => SAVE + 0x30 + n * 0x8c;
+/** A look's parts: legs, head, chest, arms, waist; in the character and in a record. */
+const SAVED_ID = [0x2e, 0x3a, 0x46, 0x52, 0x5e];
+const RECORD_ID = [0x3e, 0x4a, 0x56, 0x62, 0x6e];
+const PART_TABLES = ["legs", "head", "chest", "arms", "waist"] as const;
+const CALLS = [
+  { call: 0x0882f880, target: 0x09a7b790 },
+  { call: 0x09adcef8, target: 0x09ae2ff0 },
+  { call: 0x09ae3998, target: 0x09ae6458 },
+];
+const EXTERNS = {
+  rf_wardrobe_players: 0x089cc438,
+  rf_wardrobe_net: 0x09a0b544,
+  ...Object.fromEntries(PART_TABLES.map((p, k) => [`rf_wardrobe_${p}`, TABLES + k * 0x8000])),
+  ...Object.fromEntries(PART_TABLES.map((p, k) => [`rf_wardrobe_${p}_name`, 0x08851600 + k * 12])),
+  rf_wardrobe_row: 8, // the eighth row, after Item Sets
+  rf_wardrobe_label: CALLS[0]!.target,
+  rf_wardrobe_run: CALLS[1]!.target,
+  rf_wardrobe_draw: CALLS[2]!.target,
+  rf_wardrobe_reload: 0x09a7d000,
+  rf_wardrobe_queue: 0x09b23690,
+  rf_item_sets_names: 0x09b05058,
+  rf_item_sets_farm_names: 0x09b05068,
+  rf_box_confirm: 0x4000,
+  rf_box_back: 0x2000,
+  rf_box_exit: 0x2000,
+  rf_town_hud: 0x089cbbec,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_window: 0x0882fc50,
+  rf_box: 0x0882f580,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_keyboard: 0x08868c04,
+  rf_keyboard_object: 0x08a62c60,
+  rf_keyboard_busy: 0x74,
+};
+const KEYBOARD = 0x09a10000;
+const KEYBOARD_DATA = KEYBOARD + 0x40;
+const SITES: MenuSites[] = [
+  {
+    menu: MENU.quest,
+    entry: MENU_ENTRIES.quest - 1,
+    label: { call: 0x08818f14, target: 0x09a63198 },
+    placeholder: 0x78,
+    select: { call: 0x08848f58, target: 0x08849120 },
+    run: { call: 0x08849024, target: 0x08849214 },
+    draw: { call: 0x0883f854, target: 0x0883fad4 },
+  },
+];
+const B = { ...BUTTON, back: BUTTON.circle, confirm: BUTTON.cross, select: 0x0001 };
+const ROW = 7;
+
+/** Armour: [part, id] → [name, male model, female model]. */
+const ARMOUR: Record<string, [string, number, number]> = {
+  "0,402": ["Narga Greaves X", 0x190, 0x191],
+  "1,362": ["Kirin Horn X", 0x150, 0x151],
+  "2,401": ["Narga Mail X", 0x180, 0x181],
+  "3,340": ["Kirin Longarms X", 0x140, 0x141],
+  "4,393": ["Narga Tasset X", 0x170, 0x171],
+  "0,52": ["Guardian Boots", 0x34, 0], // male only
+  "1,252": ["Mafumofu Hood", 0xfc, 0xdf],
+  "2,32": ["Rathalos Mail", 0x20, 0x21],
+  "3,20": ["Kut-Ku Guards", 0x14, 0x15],
+  "4,54": ["Helper Skirt", 0, 0x36], // female only
+};
+const NARGA = [402, 362, 401, 340, 393];
+const MIXED = [52, 252, 32, 20, 54];
+
+function wardrobeBox(o: { externs?: Partial<typeof EXTERNS> } = {}) {
+  const externs = { ...EXTERNS, ...o.externs };
+  const g = bootBlob({
+    objects: wardrobeObjects(),
+    externs,
+    hooks: { menus: SITES, calls: CALLS },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  cpu.setU32(EXTERNS.rf_town_hud, HUD);
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  cpu.setU32(EXTERNS.rf_wardrobe_players, SAVE);
+  cpu.setU32(EXTERNS.rf_wardrobe_queue, QUEUE);
+  cpu.setU32(EXTERNS.rf_wardrobe_net, NET);
+  let at = NAMES;
+  const names = new Map<string, number>();
+  for (const [key, [name, male, female]] of Object.entries(ARMOUR)) {
+    const [part, id] = key.split(",").map(Number) as [number, number];
+    cpu.write(at, Buffer.from(`${name}\0`, "latin1"));
+    names.set(key, at);
+    at += 0x20;
+    const row = TABLES + part * 0x8000 + id * 40;
+    cpu.setU16(row, male);
+    cpu.setU16(row + 2, female);
+  }
+  PART_TABLES.forEach((p, part) =>
+    cpu.native.set(externs[`rf_wardrobe_${p}_name` as keyof typeof externs] as number, () => {
+      assert.equal(arg(0), SAVE);
+      return names.get(`${part},${arg(1)}`) ?? 0;
+    }),
+  );
+  const reloads: number[] = [];
+  cpu.native.set(EXTERNS.rf_wardrobe_reload, () => (reloads.push(arg(0)), 0));
+  const sounds: number[] = [];
+  cpu.native.set(EXTERNS.rf_sound, () => (sounds.push(arg(2)), 0));
+  const drawn: string[] = [];
+  cpu.native.set(EXTERNS.rf_window, () => (drawn.push(cpu.string(arg(2))), 0));
+  cpu.native.set(EXTERNS.rf_box, () => {
+    const list = arg(1);
+    const rows = cpu.u16(list + 0x12);
+    const listNames = cpu.u32(list + 0x14);
+    drawn.push(
+      `${cpu.string(arg(2))}: ${Array.from({ length: rows }, (_, k) => (k === arg(3) ? ">" : "") + cpu.string(cpu.u32(listNames + k * 4))).join(", ")}`,
+    );
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_print, () => {
+    const format = cpu.string(arg(3));
+    drawn.push(format === "%s" ? cpu.string(cpu.reg[8]! >>> 0) : format);
+    return 0;
+  });
+  cpu.setU32(EXTERNS.rf_keyboard_object, KEYBOARD);
+  cpu.setU32(KEYBOARD + 0x34, KEYBOARD_DATA);
+  const ucs2 = (a: number) => {
+    let s = "";
+    for (let c; (c = cpu.u16(a)); a += 2) s += String.fromCharCode(c);
+    return s;
+  };
+  const keyboards: string[] = [];
+  let keyboardOut = 0;
+  cpu.native.set(EXTERNS.rf_keyboard, () => {
+    keyboardOut = cpu.reg[8]! >>> 0;
+    keyboards.push(ucs2(arg(2)));
+    cpu.setU32(KEYBOARD_DATA + 0x2c, 0);
+    cpu.setU8(KEYBOARD + 0x74, 1);
+    return 0;
+  });
+  const finishKeyboard = (text: string) => {
+    for (let k = 0; k < text.length; k++) cpu.setU16(keyboardOut + k * 2, text.charCodeAt(k));
+    cpu.setU16(keyboardOut + text.length * 2, 0);
+    cpu.setU32(KEYBOARD_DATA + 0x2c, 2);
+    cpu.setU8(KEYBOARD + 0x74, 0);
+  };
+  const sells: string[] = [];
+  cpu.native.set(CALLS[1]!.target, () => (sells.push("run"), 0));
+  cpu.native.set(CALLS[2]!.target, () => (sells.push("draw"), 0));
+  cpu.native.set(CALLS[0]!.target, () => 0x08c00000);
+  g.init();
+  cpu.setU8(SAVE + 0x28, 1); // the local hunter is player 1
+
+  /** The armour worn, in the save's character (0: nothing on that part), and the sex. */
+  const wear = (ids: readonly number[], sex = 1) => {
+    cpu.setU8(CHARACTER + 0x13, sex);
+    ids.forEach((id, p) => {
+      cpu.setU8(CHARACTER + SAVED_ID[p]! - 2, id ? 1 : 0);
+      cpu.setU16(CHARACTER + SAVED_ID[p]!, id);
+    });
+  };
+  const look = (k: number) =>
+    Array.from({ length: 5 }, (_, p) => cpu.u16(saved("wardrobe_looks") + (k * 5 + p) * 2));
+  const setLook = (k: number, ids: readonly number[]) =>
+    ids.forEach((id, p) => cpu.setU16(saved("wardrobe_looks") + (k * 5 + p) * 2, id));
+  return {
+    cpu,
+    g,
+    reloads,
+    sounds,
+    drawn,
+    sells,
+    keyboards,
+    finishKeyboard,
+    wear,
+    look,
+    setLook,
+    worn: () => cpu.u8(saved("wardrobe_worn")),
+    name: (k: number) => cpu.string(saved("wardrobe_names") + k * 40),
+    open: (row = ROW) => {
+      cpu.setU8(MENU_OBJECT + 0x36, row);
+      cpu.setU8(MENU_OBJECT + 0x38, 1);
+      cpu.setU8(MENU_OBJECT + 0x39, 0);
+    },
+    frame: (buttons = 0) => {
+      drawn.length = 0;
+      const result = cpu.call(hooks.calls[1]!, [MENU_OBJECT, buttons]);
+      cpu.call(hooks.calls[2]!, [MENU_OBJECT]);
+      return result >>> 0;
+    },
+    label: (list: number, row: number) => {
+      cpu.reg[18] = row;
+      return cpu.call(hooks.calls[0]!, [0x09b22d70, 0x12b, list, 0]) >>> 0;
+    },
+    /** rf_hook`n` with these registers ($a0, $a1, ...); the $a0 it leaves. */
+    hook: (n: number, a0: number, a1 = 0) => {
+      cpu.setU32(REGS, a0);
+      cpu.setU32(REGS + 4, a1);
+      g.hook(n, REGS);
+      return cpu.u32(REGS);
+    },
+  };
+}
+
+test("the box menu's new row is named Wardrobe, at its own row of the house's and the farm's lists", () => {
+  const b = wardrobeBox();
+  for (const list of [EXTERNS.rf_item_sets_names, EXTERNS.rf_item_sets_farm_names]) {
+    assert.equal(b.cpu.string(b.label(list, ROW)), "Wardrobe");
+    assert.equal(b.label(list, ROW - 1), 0x08c00000, "Item Sets' row isn't the Wardrobe's");
+  }
+  assert.equal(b.label(0x09b05100, ROW), 0x08c00000, "another list's row");
+});
+
+test("without Item Sets the Wardrobe takes the seventh row", () => {
+  const b = wardrobeBox({ externs: { rf_wardrobe_row: 7 } });
+  assert.equal(b.cpu.string(b.label(EXTERNS.rf_item_sets_names, 6)), "Wardrobe");
+  b.open(6);
+  b.frame();
+  assert.deepEqual(b.sells, [], "the Wardrobe's run and draw, not Sell's");
+});
+
+test("Sell Item's run and draw (and another row's) stay the game's", () => {
+  const b = wardrobeBox();
+  for (const row of [5, 6]) {
+    b.open(row);
+    b.frame(B.confirm);
+  }
+  assert.deepEqual(b.sells, ["run", "draw", "run", "draw"]);
+  b.open();
+  b.frame();
+  assert.equal(b.sells.length, 4, "the Wardrobe's row isn't Sell's");
+});
+
+test("register the armour worn, then wear the look and take it off: the hunter is rebuilt each time", () => {
+  const b = wardrobeBox();
+  b.wear(NARGA);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.startsWith("~C05Wardrobe~C00: >Look 1, Look 2")));
+  b.frame(B.triangle);
+  assert.deepEqual(b.look(0), NARGA);
+  assert.ok(b.drawn.some((d) => d.includes("Registered.")));
+  assert.deepEqual(
+    b.drawn.filter((d) => /^(Head|Chest|Arms|Waist|Legs|Narga|Kirin)/.test(d)),
+    [
+      "Head",
+      "Kirin Horn X",
+      "Chest",
+      "Narga Mail X",
+      "Arms",
+      "Kirin Longarms X",
+      "Waist",
+      "Narga Tasset X",
+      "Legs",
+      "Narga Greaves X",
+    ],
+    "the pieces window names the look's pieces, from the head down",
+  );
+  assert.deepEqual(b.reloads, [], "registering a look not worn doesn't rebuild");
+
+  b.frame(B.confirm);
+  assert.equal(b.worn(), 1);
+  assert.deepEqual(b.reloads, [QUEUE]);
+  assert.ok(b.drawn.some((d) => d.includes("Worn.")));
+  assert.ok(b.drawn.includes("~C03Worn~C00"), "the list marks the look worn");
+  b.frame(B.confirm);
+  assert.equal(b.worn(), 0);
+  assert.deepEqual(b.reloads, [QUEUE, QUEUE]);
+  assert.ok(b.drawn.some((d) => d.includes("Taken off.")));
+  assert.equal(b.frame(B.back), EXTERNS.rf_box_exit, "back leaves the row");
+});
+
+test("the rebuild waits for a free request in the queue", () => {
+  const b = wardrobeBox();
+  b.setLook(0, NARGA);
+  for (let k = 0; k < 8; k++) b.cpu.setU32(QUEUE + k * 0x84, 1);
+  b.open();
+  b.frame(B.confirm);
+  assert.equal(b.worn(), 1);
+  assert.deepEqual(b.reloads, []);
+  b.frame();
+  assert.deepEqual(b.reloads, []);
+  b.cpu.setU32(QUEUE + 3 * 0x84, 0);
+  b.frame();
+  assert.deepEqual(b.reloads, [QUEUE]);
+  b.frame();
+  assert.equal(b.reloads.length, 1, "once");
+});
+
+test("with no armour worn, registering is refused; an empty look's confirm asks to register", () => {
+  const b = wardrobeBox();
+  b.wear([0, 0, 0, 0, 0]);
+  b.open();
+  b.frame(B.triangle);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 0, 0, 0, 0]);
+  assert.ok(b.drawn.some((d) => d.includes("No armor is worn.")));
+  assert.equal(b.sounds.filter((s) => s === 0x15).length, 2);
+  b.wear([0, 252, 0, 0, 0]);
+  b.frame(B.confirm);
+  assert.ok(b.drawn.some((d) => d.startsWith("Register the armor")));
+  b.frame(B.back);
+  assert.deepEqual(b.look(0), [0, 0, 0, 0, 0], "back cancels");
+  b.frame(B.confirm);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 252, 0, 0, 0], "a part with nothing on stays the real piece");
+});
+
+test("registering over a look and deleting one ask first; changing the look worn rebuilds", () => {
+  const b = wardrobeBox();
+  b.setLook(0, MIXED);
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  b.wear(NARGA);
+  b.open();
+  b.frame(B.triangle);
+  assert.ok(b.drawn.some((d) => d.startsWith("Replace this look")));
+  assert.deepEqual(b.look(0), MIXED);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), NARGA);
+  assert.deepEqual(b.reloads, [QUEUE], "the look worn changed");
+  b.frame(B.square);
+  assert.ok(b.drawn.some((d) => d.startsWith("Delete this look?")));
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 0, 0, 0, 0]);
+  assert.equal(b.worn(), 0, "deleting the look worn takes it off");
+  assert.deepEqual(b.reloads, [QUEUE, QUEUE]);
+  b.frame(B.square);
+  assert.equal(b.sounds.at(-1), 0x15, "nothing to delete");
+});
+
+test("up and down move through the 8 looks, wrapping", () => {
+  const b = wardrobeBox();
+  b.open();
+  b.frame(B.up);
+  assert.ok(b.drawn.some((d) => d.endsWith(">Look 8")));
+  b.frame(B.down);
+  b.frame(B.down);
+  assert.ok(b.drawn.some((d) => d.includes(">Look 2")));
+});
+
+test("SELECT names a look with the game's keyboard; deleting clears the name", () => {
+  const b = wardrobeBox();
+  b.wear(NARGA);
+  b.open();
+  b.frame(B.triangle);
+  b.frame(B.select);
+  assert.deepEqual(b.keyboards, ["Name Look 1"]);
+  b.frame();
+  assert.equal(b.name(0), "");
+  b.finishKeyboard("Narga");
+  b.frame();
+  assert.equal(b.name(0), "Narga");
+  assert.ok(b.drawn.some((d) => d.startsWith("~C05Wardrobe~C00: >Narga")));
+  b.frame(B.square);
+  b.frame(B.confirm);
+  assert.equal(b.name(0), "");
+});
+
+test("a piece the hunter's sex can't wear is grey in the pieces window", () => {
+  const b = wardrobeBox();
+  b.setLook(0, MIXED);
+  b.wear(NARGA, 1);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes("~C10Guardian Boots~C00"), "male only");
+  assert.ok(b.drawn.includes("Helper Skirt"));
+  b.wear(NARGA, 0);
+  b.frame();
+  assert.ok(b.drawn.includes("Guardian Boots"));
+  assert.ok(b.drawn.includes("~C10Helper Skirt~C00"), "female only");
+});
+
+test("on a disc whose confirm is ○, the help's icons swap", () => {
+  const b = wardrobeBox({ externs: { rf_box_confirm: 0x2000, rf_box_back: 0x4000 } });
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes("~B00Wear  ~B02Register\n~B03Delete  ~B07Name"));
+});
+
+test("the save's getters see the look worn, in a shadow of the character; a piece that doesn't fit stays", () => {
+  const b = wardrobeBox();
+  b.wear(NARGA, 1);
+  assert.equal(b.hook(15, SAVE), SAVE, "no look worn");
+  b.setLook(2, MIXED);
+  b.cpu.setU8(saved("wardrobe_worn"), 3);
+  const shadow = b.hook(15, SAVE);
+  assert.notEqual(shadow, SAVE);
+  const ids = SAVED_ID.map((o) => b.cpu.u16(shadow + 0x4a0 + o));
+  assert.deepEqual(ids, [402, 252, 32, 20, 54], "Guardian Boots is male only: the real legs");
+  assert.equal(b.cpu.u8(shadow + 0x4a0 + 0x13), 1, "the rest is the character's");
+  assert.deepEqual(
+    SAVED_ID.map((o) => b.cpu.u16(CHARACTER + o)),
+    NARGA,
+    "the save keeps the real armour",
+  );
+  assert.equal(b.hook(15, 0x09a00000), 0x09a00000, "another struct");
+  b.cpu.setU8(saved("wardrobe_worn"), 9);
+  assert.equal(b.hook(15, SAVE), SAVE, "a worn byte past the looks");
+});
+
+test("the players' getters see the look on the local hunter's record only", () => {
+  const b = wardrobeBox();
+  for (const n of [0, 1]) {
+    b.cpu.setU8(RECORD(n) + 0x10, 0); // male
+    RECORD_ID.forEach((o, p) => b.cpu.setU16(RECORD(n) + o, NARGA[p]!));
+  }
+  b.setLook(0, MIXED);
+  assert.equal(b.hook(14, SAVE, 1), SAVE, "no look worn");
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  assert.equal(b.hook(14, SAVE, 0), SAVE, "another hunter's record");
+  const shadow = b.hook(14, SAVE, 1);
+  assert.notEqual(shadow, SAVE);
+  const record = shadow + 0x30 + 0x8c;
+  assert.deepEqual(
+    RECORD_ID.map((o) => b.cpu.u16(record + o)),
+    [52, 252, 32, 20, 393],
+    "Helper Skirt is female only: the real waist",
+  );
+  assert.equal(b.hook(14, 0x09a00000, 1), 0x09a00000, "another table");
+});
+
+/** A look in a record's 6 spare bytes: 9 bits a part from the legs, bit 47 set. */
+const spares = (look: readonly number[]) => {
+  let v = 1n << 47n;
+  look.forEach((id, p) => (v |= BigInt(id) << BigInt(p * 9)));
+  const b = Array.from({ length: 6 }, (_, k) => Number((v >> BigInt(k * 8)) & 0xffn));
+  return [b.slice(0, 3), b.slice(3)];
+};
+const SPARES = (record: number) => [record + 0x29, record + 0x89];
+
+test("the town stamps the look worn into record 0's spare bytes, the ones the game sends", () => {
+  const b = wardrobeBox();
+  b.cpu.setU8(SAVE + 0x28, 0);
+  b.wear(NARGA, 1);
+  b.setLook(0, MIXED);
+  const read = () => SPARES(RECORD(0)).map((a) => [0, 1, 2].map((k) => b.cpu.u8(a + k)));
+  b.hook(15, SAVE);
+  assert.deepEqual(
+    read(),
+    [
+      [0, 0, 0],
+      [0, 0, 0],
+    ],
+    "no look worn",
+  );
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  b.hook(15, SAVE);
+  assert.deepEqual(read(), spares([0, 252, 32, 20, 54]), "Guardian Boots don't fit: the real legs");
+  b.cpu.setU8(SAVE + 0x28, 1);
+  b.cpu.setU8(saved("wardrobe_worn"), 0);
+  b.hook(15, SAVE);
+  assert.deepEqual(read(), spares([0, 252, 32, 20, 54]), "record 0 isn't the local hunter's");
+});
+
+test("another hunter wears the look their record was sent with, found in the net manager's lists by hunter ID", () => {
+  const b = wardrobeBox();
+  const them = RECORD(2);
+  b.cpu.setU8(them + 0x10, 1); // female
+  RECORD_ID.forEach((o, p) => b.cpu.setU16(them + o, NARGA[p]!));
+  const id = [1, 2, 3, 4, 5, 6, 7, 8];
+  id.forEach((v, k) => b.cpu.setU8(them + 0x81 + k, v));
+  const shown = (a0: number) => RECORD_ID.map((o) => b.cpu.u16(a0 + 0x30 + 2 * 0x8c + o));
+  assert.equal(b.hook(14, SAVE, 2), SAVE, "nothing sent");
+
+  // The hall's second list, member 1: MAC, then the record as sent from +0x10, at +0x20.
+  const member = NET + 0x89c + 0xc8;
+  b.cpu.setU8(member + 5, 0x42);
+  id.forEach((v, k) => b.cpu.setU8(member + 0x10 + 0x81 + k, v));
+  const [low, high] = spares([0, 252, 32, 20, 54]);
+  low!.forEach((v, k) => b.cpu.setU8(member + 0x10 + 0x29 + k, v));
+  high!.forEach((v, k) => b.cpu.setU8(member + 0x10 + 0x89 + k, v));
+  assert.deepEqual(shown(b.hook(14, SAVE, 2)), [402, 252, 32, 20, 54]);
+
+  b.cpu.setU8(member + 0x10 + 0x81, 9);
+  assert.equal(b.hook(14, SAVE, 2), SAVE, "another hunter's ID");
+  const [qLow, qHigh] = spares([0, 0, 32, 0, 0]);
+  qLow!.forEach((v, k) => b.cpu.setU8(them + 0x29 + k, v));
+  qHigh!.forEach((v, k) => b.cpu.setU8(them + 0x89 + k, v));
+  assert.deepEqual(
+    shown(b.hook(14, SAVE, 2)),
+    [402, 362, 32, 340, 393],
+    "a quest's record keeps its own",
+  );
+  b.cpu.setU8(member + 0x10 + 0x81, 1);
+  b.cpu.setU8(member + 5, 0);
+  assert.deepEqual(shown(b.hook(14, SAVE, 2)), [402, 362, 32, 340, 393], "an empty member slot");
+});
+
+const FOUND: Partial<Record<Region, Record<string, number>>> = {
+  EU: {
+    rf_wardrobe_head_name: 0x08851598,
+    rf_wardrobe_chest_name: 0x088515c4,
+    rf_wardrobe_arms_name: 0x088515f0,
+    rf_wardrobe_waist_name: 0x0885161c,
+    rf_wardrobe_legs_name: 0x08851648,
+    rf_wardrobe_legs: 0x08973834,
+    rf_wardrobe_head: 0x08963254,
+    rf_wardrobe_chest: 0x08967674,
+    rf_wardrobe_arms: 0x0896b814,
+    rf_wardrobe_waist: 0x0896f84c,
+  },
+};
+const HOOKED: Partial<Record<Region, number[]>> = {
+  EU: [0x0885187c, 0x08851c3c, 0x08851dbc, 0x08851a68, 0x08851cc8, 0x08851e54],
+  JP: [0x088517a8, 0x08851b68, 0x08851ce8, 0x08851994, 0x08851bf4, 0x08851d80],
+};
+for (const name of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(name);
+  test(`${name}: the Wardrobe's getters and names are found`, { skip: disc.skip }, async () => {
+    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const found = findWardrobeLook(game);
+    assert.notEqual(typeof found, "string", String(found));
+    const { hooks, externs } = found as Exclude<typeof found, string>;
+    assert.equal(hooks.length, 6);
+    if (HOOKED[name])
+      assert.deepEqual(
+        hooks.map((h) => h.site),
+        HOOKED[name],
+      );
+    for (const [k, v] of Object.entries(FOUND[name] ?? {})) assert.equal(externs[k], v, k);
+  });
+}
+
+const eu = realDisc("EU");
+test(
+  "EU: Item Sets' patch makes room for both rows, the same whichever feature writes it",
+  { skip: eu.skip },
+  async () => {
+    const source = new OverlaySource(memorySource(readFileSync(eu.path)));
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const sets = prepareItemSets(game.eboot!, game.lobbyTask, EXTERNS.rf_box);
+    assert.notEqual(typeof sets, "string", String(sets));
+    const { patch } = sets as Exclude<typeof sets, string>;
+    const vanilla = game.lobbyTask.ovl.reader.buf;
+    const patched = (...rows: number[]) => {
+      const buf = Buffer.from(vanilla);
+      for (const n of rows) patch(buf, n);
+      return buf;
+    };
+    const changed = (buf: Buffer) =>
+      [...buf.keys()].filter((k) => buf[k] !== vanilla[k]).map((k) => k);
+    assert.ok(changed(patched(2)).length > changed(patched(1)).length, "the second row's IDs");
+    assert.deepEqual(patched(2, 2), patched(2), "both features write the same");
+    // The cursor's `li $a3, rows`: 6 + the new rows.
+    const li = (buf: Buffer) => {
+      for (let k = 0; k < buf.length; k += 4)
+        if (buf.readUInt32LE(k) === 0x26450036 && buf.readUInt32LE(k + 8) >>> 16 === 0x2407)
+          return buf.readUInt32LE(k + 8) & 0xffff;
+      return -1;
+    };
+    assert.deepEqual([li(vanilla), li(patched(1)), li(patched(2))], [6, 7, 8]);
+    assert.throws(() => patch(Buffer.from(vanilla), 3));
+  },
+);
