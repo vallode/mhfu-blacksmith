@@ -12,7 +12,9 @@ import {
   changes,
   liveRoles,
   liveRolesInteraction,
+  ABSENT_MS,
   MAX_CHANGES,
+  RUN_BUDGET_MS,
   STALE_MS,
   stateStore,
   syncLiveRoles,
@@ -279,16 +281,91 @@ describe("syncLiveRoles", () => {
     }
   });
 
-  it("a member who left, or a role taken off that's gone, counts as done", async () => {
-    const store = memory({ given: { "2": [LINKED] } });
+  it("taking off from a member who left, or a role that's gone, counts as done", async () => {
+    const store = memory({ given: { "2": [LINKED], "3": [LINKED] } });
     const w = world({
-      accounts: [account("1")],
-      discord: (method) =>
-        method === "PUT" ? fail(404, 10007)(method, "", "") : fail(404, 10011)(method, "", ""),
+      accounts: [],
+      discord: (method, user) => fail(404, user === "2" ? 10007 : 10011)(method, "", ""),
     });
     const r = await syncLiveRoles(env(), store, w.fetcher, NOW);
     assert.equal(r?.stopped, undefined);
-    assert.deepEqual(store.state.given, { "1": [LINKED] });
+    assert.deepEqual(store.state.given, {});
+  });
+
+  it("a role for someone not in the server isn't recorded, and is tried again after an hour", async () => {
+    const store = memory();
+    const notThere = world({
+      accounts: [account("1"), account("2")],
+      discord: (m, user) => (user === "1" ? fail(404, 10007)(m, "", "") : ok(m, user, "")),
+    });
+    const r = await syncLiveRoles(env(), store, notThere.fetcher, NOW);
+    assert.equal(r?.stopped, undefined);
+    assert.equal(r?.left, 0);
+    assert.deepEqual(store.state.given, { "2": [LINKED] });
+    assert.deepEqual(store.state.absent, { "1": NOW });
+    // Within the hour: not tried, so it doesn't use up the run.
+    const soon = world({ accounts: [account("1"), account("2")] });
+    await syncLiveRoles(env(), store, soon.fetcher, NOW + ABSENT_MS - 1);
+    assert.deepEqual(soon.changed, []);
+    // After it, they've joined: given and no longer absent.
+    const later = world({ accounts: [account("1"), account("2")] });
+    await syncLiveRoles(env(), store, later.fetcher, NOW + ABSENT_MS);
+    assert.deepEqual(later.changed, [`PUT 1 ${LINKED}`]);
+    assert.deepEqual(store.state.given, { "2": [LINKED], "1": [LINKED] });
+    assert.equal(store.state.absent, undefined);
+  });
+
+  it("taking a role off someone absent isn't held back", async () => {
+    const store = memory({ given: { "1": [LINKED] }, absent: { "1": NOW } });
+    const w = world({ accounts: [] });
+    await syncLiveRoles(env(), store, w.fetcher, NOW);
+    assert.deepEqual(w.changed, [`DELETE 1 ${LINKED}`]);
+  });
+
+  it(`stops before ${RUN_BUDGET_MS / 1000} s, so runs never overlap`, async () => {
+    const accounts = [account("1"), account("2"), account("3")];
+    let t = 0;
+    const slow = world({
+      accounts,
+      discord: () => {
+        t += RUN_BUDGET_MS / 2;
+        return new Response(null, { status: 204 });
+      },
+    });
+    const store = memory();
+    const r = await syncLiveRoles(env(), store, slow.fetcher, NOW, () => t);
+    assert.equal(r?.stopped, "time");
+    assert.equal(slow.changed.length, 2);
+    assert.equal(r?.left, 1);
+    // A rate limit wait that would pass the budget isn't waited for.
+    let u = 0;
+    const waits = world({
+      accounts,
+      discord: () => {
+        u = RUN_BUDGET_MS - 1000;
+        return new Response(null, {
+          status: 204,
+          headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset-after": "2" },
+        });
+      },
+    });
+    const r2 = await syncLiveRoles(env(), memory(), waits.fetcher, NOW, () => u);
+    assert.equal(r2?.stopped, "time");
+    assert.equal(waits.changed.length, 1);
+  });
+
+  it("an empty bucket after the run's last change neither waits nor stops it", async () => {
+    const w = world({
+      accounts: [account("1")],
+      discord: () =>
+        new Response(null, {
+          status: 204,
+          headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset-after": "30" },
+        }),
+    });
+    const r = await syncLiveRoles(env(), memory(), w.fetcher, NOW);
+    assert.equal(r?.stopped, undefined);
+    assert.equal(r?.left, 0);
   });
 
   it("an empty rate limit bucket with a long wait leaves the rest for the next run", async () => {

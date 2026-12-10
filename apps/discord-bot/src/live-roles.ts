@@ -91,6 +91,12 @@ export interface LiveState {
   given: Holders;
   /** When the server last said who's online, ms. */
   onlineAt?: number;
+  /**
+   * Users Discord said aren't in the server when given a role, and when (ms):
+   * nothing is given them until ABSENT_MS has passed, then it's tried again,
+   * so someone who links before joining gets their roles within the hour.
+   */
+  absent?: Record<string, number>;
 }
 
 /** Changes to Discord a run makes at most; the rest wait for the next minute. */
@@ -103,6 +109,13 @@ export const MAX_CHANGES = 20;
 export const STALE_MS = 10 * 60 * 1000;
 /** The longest wait for a rate limit's bucket to fill again within a run. */
 const MAX_WAIT_MS = 5000;
+/**
+ * How long a run may take: well inside the cron's minute, so runs never
+ * overlap (two would load the same state and the last to save would win).
+ */
+export const RUN_BUDGET_MS = 40_000;
+/** How long before a user who wasn't in the server is given roles again. */
+export const ABSENT_MS = 60 * 60 * 1000;
 
 /** Who should have which role, from what the server said; undefined where it didn't answer. */
 export function wanted(
@@ -163,7 +176,11 @@ const UNKNOWN_MEMBER = 10007;
 const UNKNOWN_ROLE = 10011;
 
 /** Why a run ended before its changes were made. */
-export type Stopped = "forbidden" | "token" | "rate limit" | "no role" | "discord" | "unreachable";
+export type Stopped =
+  "forbidden" | "token" | "rate limit" | "time" | "no role" | "discord" | "unreachable";
+
+/** Stops that are flow control, not failures: logged, not as errors. */
+const ROUTINE: ReadonlySet<Stopped> = new Set(["rate limit", "time"]);
 
 export interface SyncResult {
   made: Change[];
@@ -177,7 +194,7 @@ async function apply(
   roles: LiveRoles,
   change: Change,
   fetcher: typeof fetch,
-): Promise<{ done: boolean; stopped?: Stopped; waitMs?: number }> {
+): Promise<{ done: boolean; stopped?: Stopped; waitMs?: number; absent?: boolean }> {
   let res: Response;
   try {
     res = await fetcher(
@@ -201,8 +218,10 @@ async function apply(
     remaining === "0" ? (resetMs > 0 && resetMs <= MAX_WAIT_MS ? resetMs : Infinity) : 0;
   if (res.ok) return { done: true, waitMs };
   const code = ((await res.json().catch(() => null)) as { code?: number } | null)?.code;
-  // Not in the server (left, or never joined): nothing to give or take.
-  if (res.status === 404 && code === UNKNOWN_MEMBER) return { done: true, waitMs };
+  // Not in the server (left, or never joined): nothing to take off; a role to
+  // give isn't given, and is tried again once they may have joined.
+  if (res.status === 404 && code === UNKNOWN_MEMBER)
+    return change.on ? { done: false, absent: true, waitMs } : { done: true, waitMs };
   // A role that's gone is off everyone already; one to give that's gone is set up wrong.
   if (res.status === 404 && code === UNKNOWN_ROLE)
     return change.on ? { done: false, stopped: "no role" } : { done: true, waitMs };
@@ -219,7 +238,7 @@ export interface StateStore {
   save(state: LiveState): Promise<void>;
 }
 
-/** The binding as the status message's own (one object, its own key). */
+/** A Durable Object of its own in the STATUS_MESSAGE namespace, named "live-roles". */
 export function stateStore(namespace: {
   idFromName(name: string): unknown;
   get(id: unknown): { fetch(url: string, init?: RequestInit): Promise<Response> };
@@ -251,7 +270,9 @@ export async function syncLiveRoles(
   store: StateStore,
   fetcher: typeof fetch = fetch,
   now = Date.now(),
+  clock: () => number = Date.now,
 ): Promise<SyncResult | undefined> {
+  const started = clock();
   const roles = liveRoles(env);
   if (!roles) return undefined;
   const ask = <T>(path: string, pick: (r: T) => unknown) =>
@@ -269,15 +290,29 @@ export async function syncLiveRoles(
   const state = await store.load();
   const before = JSON.stringify(state);
   if (online) state.onlineAt = now;
+  const absent = state.absent ?? {};
+  for (const [user, at] of Object.entries(absent)) if (now - at >= ABSENT_MS) delete absent[user];
   const todo = changes(
     roles,
     state.given,
     wanted(roles, accounts as Account[] | undefined, online as Place[] | undefined, state, now),
-  );
+  ).filter((c) => !(c.on && c.user in absent));
   const made: Change[] = [];
   let stopped: Stopped | undefined;
-  for (const change of todo.slice(0, MAX_CHANGES)) {
+  const batch = todo.slice(0, MAX_CHANGES);
+  let tried = 0;
+  let skipped = 0;
+  for (const change of batch) {
+    if (clock() - started >= RUN_BUDGET_MS) {
+      stopped = "time";
+      break;
+    }
     const result = await apply(roles, change, fetcher);
+    tried++;
+    if (result.absent) {
+      absent[change.user] = now;
+      skipped++;
+    }
     if (result.done) {
       made.push(change);
       const has = new Set(state.given[change.user] ?? []);
@@ -290,15 +325,27 @@ export async function syncLiveRoles(
       stopped = result.stopped;
       break;
     }
+    // The last change of the run needs no wait for the next.
+    if (tried === batch.length || !result.waitMs) continue;
     if (result.waitMs === Infinity) {
       stopped = "rate limit";
       break;
     }
-    if (result.waitMs) await sleep(result.waitMs);
+    if (clock() - started + result.waitMs >= RUN_BUDGET_MS) {
+      stopped = "time";
+      break;
+    }
+    await sleep(result.waitMs);
   }
-  if (stopped) console.error(`live roles: stopped (${stopped}) after ${made.length} changes`);
+  if (Object.keys(absent).length) state.absent = absent;
+  else delete state.absent;
+  if (stopped) {
+    const line = `live roles: stopped (${stopped}) after ${made.length} changes`;
+    if (ROUTINE.has(stopped)) console.log(line);
+    else console.error(line);
+  }
   if (JSON.stringify(state) !== before) await store.save(state);
-  return { made, left: todo.length - made.length, stopped };
+  return { made, left: todo.length - made.length - skipped, stopped };
 }
 
 const isAccount = (a: Account | Place) =>

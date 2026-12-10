@@ -541,6 +541,50 @@ test("unlink: only the account's own hunter goes, and hunters lists the account'
   );
 });
 
+test("live roles choice: kept by a relink, forgotten with an account's last hunter", () => {
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: makeRandom([
+      [1, 1, 1, 1, 1, 1],
+      [2, 2, 2, 2, 2, 2],
+      [3, 3, 3, 3, 3, 3],
+      [4, 4, 4, 4, 4, 4],
+    ]),
+  });
+  const from: Sender = { mac: mac(1) };
+  const link = (discordId: string, saveName: string, was?: Uint8Array) =>
+    linker.packet(from, enter(linker.start(discordId, "N", "tok")!.buttons, was, saveName));
+
+  link("42", "Alpha");
+  store.setPresence("42", false);
+  // The same save again: the old row goes before the new one, the choice stays.
+  link("42", "Alpha");
+  assert.equal(store.presence("42"), false);
+  // A second hunter, then unlinking one of two: still kept.
+  link("42", "Beta");
+  const [alpha, beta] = store.byDiscord("42");
+  assert.equal(linker.unlink("42", alpha!.id), true);
+  assert.equal(store.presence("42"), false);
+  // A hunter moving to another account was this one's last: forgotten.
+  link("7", "Beta", bytesOf(beta!.id));
+  assert.equal(store.byDiscord("42").length, 0);
+  assert.equal(store.presence("42"), true);
+});
+
+test("unlink: the account's last hunter forgets its choices, another doesn't", () => {
+  const store = new MemoryStore();
+  store.put(row(id32(0x61), { discordId: "A" }));
+  store.put(row(id32(0x62), { discordId: "A" }));
+  store.setPresence("A", false);
+  const linker = new Linker({ store, now: () => 0, random: (n) => new Uint8Array(n) });
+  linker.unlink("A", id32(0x61));
+  assert.equal(store.presence("A"), false);
+  linker.unlink("A", id32(0x62));
+  assert.equal(store.presence("A"), true);
+});
+
 test("printableName: ASCII only, no ~, one space, 31 characters, else a fallback", () => {
   assert.equal(printableName("Alpha"), "Alpha");
   assert.equal(printableName("Café ☕"), "Cafe");

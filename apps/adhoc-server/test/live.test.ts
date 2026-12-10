@@ -177,20 +177,17 @@ test("handleApi: live paths go to Live, need no discordId, and are 404s without 
 
 /** The same rules for both stores. */
 function storeRules(name: string, make: () => LinkStore & PresenceStore) {
-  test(`${name}: unlinking the last hunter forgets the live roles choice, another doesn't`, () => {
+  test(`${name}: delete keeps the live roles choice; forgetAccount drops only that account's`, () => {
     const store = make();
     store.put(row("a", "1"));
-    store.put(row("b", "1"));
     store.put(row("c", "2"));
     store.setPresence("1", false);
     store.setPresence("2", false);
+    // A relink deletes the old row before putting the new one.
     assert.equal(store.delete("a"), true);
     assert.equal(store.presence("1"), false);
-    assert.equal(store.delete("b"), true);
-    // Back to the default, for a link made later.
+    store.forgetAccount?.("1");
     assert.equal(store.presence("1"), true);
-    // A hunter that isn't there forgets nothing.
-    assert.equal(store.delete("zz"), false);
     assert.equal(store.presence("2"), false);
   });
 

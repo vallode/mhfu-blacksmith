@@ -139,17 +139,23 @@ Every minute the cron asks the ad hoc server, through its signed API, which
 accounts are linked (`POST /linked`) and which of those that turned live
 roles on are online (`POST /online`), and changes only what
 differs from what it gave last time, which it keeps in the `STATUS_MESSAGE`
-Durable Object. At most 20 changes go out a run, the rest the next minute.
+Durable Object. At most 20 changes go out a run, and a run stops after 40 s
+so the next minute's never overlaps it; the rest wait for the next minute.
 A change Discord refuses isn't remembered as made, so it's tried again the
 next minute: the roles catch up on their own once a permission or the role
 order is fixed. A missing permission, a role above the bot's, a bad token or
-a rate limit ends the run there and logs why. When the server doesn't answer
+a rate limit ends the run there and logs why. Someone who links before
+joining the Discord server isn't given a role then; it's tried again an hour
+later, and every hour until they've joined. When the server doesn't answer
 for 10 minutes, Online: In-game comes off. Whether an account turned live
-roles on is kept on the server, so it never tells the bot about anyone else; unlinking the last hunter forgets it.
+roles off is kept on the server, so it never tells the bot about that
+account; unlinking the account's last hunter forgets it, and a relink keeps
+it.
 
 The cron doesn't watch the roles for changes made by hand: a moderator who
 takes one off isn't overruled until the player's state changes, and a player
-who left the server and comes back gets the role at their next change.
+who leaves the server and comes back gets their roles back at their next
+change.
 
 To set them up:
 

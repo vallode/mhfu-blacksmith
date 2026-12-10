@@ -79,13 +79,11 @@ export class SqliteStore implements LinkStore, PresenceStore {
   }
 
   delete(id: string): boolean {
-    const gone = Number(this.db.prepare("DELETE FROM hunters WHERE id = ?").run(id).changes) > 0;
-    // An account's last hunter takes its live roles choice with it, however it went.
-    if (gone)
-      this.db.exec(
-        "DELETE FROM presence_off WHERE discord_id NOT IN (SELECT discord_id FROM hunters)",
-      );
-    return gone;
+    return Number(this.db.prepare("DELETE FROM hunters WHERE id = ?").run(id).changes) > 0;
+  }
+
+  forgetAccount(discordId: string): void {
+    this.db.prepare("DELETE FROM presence_off WHERE discord_id = ?").run(discordId);
   }
 
   byDiscord(discordId: string): HunterRow[] {

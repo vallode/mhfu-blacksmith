@@ -16,7 +16,7 @@
  * roles are on by default for now (an opt-out); the choice is kept here,
  * beside the links, so an account that turned them off never leaves the
  * server. It is per account and goes with the account's last hunter
- * (store.ts), so a new link starts on again.
+ * (Linker.unlink), so a new link starts on again; a relink keeps it.
  *
  * /presence turns it on or off (`on`), or only reads it; an account with no
  * linked hunter can't change it.

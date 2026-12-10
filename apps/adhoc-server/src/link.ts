@@ -109,6 +109,12 @@ export interface LinkStore {
   delete(id: string): boolean;
   byDiscord(discordId: string): HunterRow[];
   seen(id: string, day: number): void;
+  /**
+   * Forgets what an account chose beside its links (live roles, live.ts),
+   * once it has no hunter left. Not part of delete: a relink deletes the old
+   * row before it puts the new one, and must keep the account's choices.
+   */
+  forgetAccount?(discordId: string): void;
 }
 
 export class MemoryStore implements LinkStore, PresenceStore {
@@ -122,10 +128,7 @@ export class MemoryStore implements LinkStore, PresenceStore {
     this.rows.set(row.id, row);
   }
   delete(id: string) {
-    const row = this.rows.get(id);
-    const gone = this.rows.delete(id);
-    if (row && !this.byDiscord(row.discordId).length) this.hidden.delete(row.discordId);
-    return gone;
+    return this.rows.delete(id);
   }
   byDiscord(discordId: string) {
     return [...this.rows.values()].filter((r) => r.discordId === discordId);
@@ -142,6 +145,9 @@ export class MemoryStore implements LinkStore, PresenceStore {
   }
   presence(discordId: string) {
     return !this.hidden.has(discordId);
+  }
+  forgetAccount(discordId: string) {
+    this.hidden.delete(discordId);
   }
   setPresence(discordId: string, on: boolean) {
     if (on) this.hidden.delete(discordId);
@@ -304,7 +310,14 @@ export class Linker {
   unlink(discordId: string, id: string): boolean {
     const row = this.store.get(id);
     if (!row || row.discordId !== discordId) return false;
-    return this.store.delete(id);
+    const gone = this.store.delete(id);
+    this.forgetIfEmpty(discordId);
+    return gone;
+  }
+
+  /** An account with no hunter left forgets its choices (LinkStore.forgetAccount). */
+  private forgetIfEmpty(discordId: string): void {
+    if (!this.store.byDiscord(discordId).length) this.store.forgetAccount?.(discordId);
   }
 
   /** A packet a game sent to the beacon: what to answer, if anything. */
@@ -384,6 +397,7 @@ export class Linker {
     // The hunter it was (a linked hunter moving to this account), and this
     // account's old link of a save with the same name (a link that wasn't saved).
     const was = payload.subarray(HEADER + 8, HEADER + 8 + ID_LEN);
+    const movedFrom = isZero(was) ? undefined : this.store.get(hex(was))?.discordId;
     if (!isZero(was)) this.store.delete(hex(was));
     for (const row of this.store.byDiscord(waiting.discordId))
       if (row.saveName === saveName) this.store.delete(row.id);
@@ -399,6 +413,8 @@ export class Linker {
       lastSeen: Math.floor(now / DAY_MS),
     };
     this.store.put(row);
+    // A hunter that moved here may have been its old account's last.
+    if (movedFrom !== undefined && movedFrom !== waiting.discordId) this.forgetIfEmpty(movedFrom);
     this.options.linked?.(waiting, row);
     const { out } = packet(LINKED, HEADER + ID_LEN + KEY_LEN + DISCORD_NAME_LEN);
     out.set(idBytes, HEADER);
