@@ -31,11 +31,12 @@
  * there; a quest has them at the slots, with the window back at 0, which it
  * is again once the hunter is free in town, or Item Sets opens. A save
  * keeps where the window was (pouch_window), so loading puts P's slots back
- * there. Combine's first ingredient moves with the window while it's in it;
- * the game drops it otherwise. What a shop sells, or the town gives, goes
- * where the pouch has it or room: lobby_task's calls to the game's room,
- * has_free and (in the item panels) count move the window to the item's
- * slot, or a free one, first.
+ * there. The START menu's Combine has the window at 0 and the bounds at the
+ * slots while it runs, as a quest does. What a shop sells, the town gives
+ * or the Item Box's Take Out takes goes where the pouch has it or room:
+ * lobby_task's calls to the game's room, has_free, (in the item panels)
+ * count and Take Out's box slot check move the window to the item's slot,
+ * or a free one, first.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -58,6 +59,8 @@ extern const u8 rf_pouch_town[];
 extern const u8 rf_pouch_count[];
 extern const u8 rf_pouch_room_of[];
 extern const u8 rf_pouch_free[];
+/* lobby_task's check of a box slot the Item Box's Take Out takes from, `check(menu, slot)`. */
+extern const u8 rf_pouch_take[];
 /* The game's: nonzero when the quest starting hands out a pouch of its own. */
 u32 rf_pouch_stashing(void);
 
@@ -78,14 +81,14 @@ static u8 shown;      /* a list header was drawn since the last pad read */
 static u8 roaming;       /* the town's frame last saw the hunter free */
 static u32 prev;      /* the buttons last frame */
 static u32 eaten;     /* a button kept from the game until it's let go */
-static u8 *combining; /* the START menu's HUD while its Combine ran since the last pad read */
-static u8 sought;     /* seek moved the window since the last pad read */
+static u8 combining; /* the START menu's Combine ran since the last pad read */
+static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
+static u8 sought;    /* an item panel moved the window since the last pad read */
 
-/* The START menus' Combine (combine.c's): its state, 1 with the first ingredient picked, and that slot. */
+/* The START menus' Combine entry (combine.c's). */
 #define COMBINE_ENTRY 1
-#define COMBINE_STATE 0x5b8
-#define COMBINE_PICKED 1
-#define COMBINE_SLOT1 0x5b0
+/* The Item Box: {u16 item, s16 amount} a slot. */
+#define SAVE_BOX 0x3428
 
 static u32 slots(void) {
   const u32 n = (u32)rf_pouch_slots;
@@ -144,11 +147,6 @@ static void point(u32 k) {
 static void shift(u32 to) {
   u16(*w)[2] = live(), (*p)[2] = saved();
   for (u32 k = 0; k < GAME_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
-  /* Combine's first ingredient, by its slot: the same item's, where the window still has it. */
-  if (combining && combining[COMBINE_STATE] == COMBINE_PICKED && combining[COMBINE_SLOT1] < GAME_SLOTS) {
-    const u32 at = off + combining[COMBINE_SLOT1];
-    if (at >= to && at < to + GAME_SLOTS) combining[COMBINE_SLOT1] = (u8)(at - to);
-  }
   off = to;
   rf_save_data()->pouch_window = (u8)off;
   for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
@@ -176,18 +174,18 @@ static s32 find(u32 item) {
 /*
  * Moves the window to where `item` is, or failing that to a free slot (`item` 0: only
  * that), unless it's in the window already: what the town asks about it (a shop's
- * count and room, then its buy) sees all the slots. Once a frame at most, so two
- * asks can't pull the window to and fro.
+ * count and room, then its buy) sees all the slots. An item panel's (`once`) moves it
+ * once a frame at most, so two panels can't pull the window to and fro.
  */
-static void seek(u32 item) {
-  if (sought || slots() == GAME_SLOTS || quest_in()) return;
+static void seek(u32 item, int once) {
+  if ((once && sought) || wide || slots() == GAME_SLOTS || quest_in()) return;
   s32 at = find(item);
   if (at < 0 && item) at = find(0);
   if (at < 0 || (at >= off && at < off + GAME_SLOTS)) return;
   /* The nearest window with it: from its page down, or up to end with it. */
   const u32 to = at < off ? (u32)at / 8 * 8 : ((u32)at - GAME_SLOTS + 8) / 8 * 8;
   shift(to);
-  sought = 1;
+  if (once) sought = 1;
 }
 
 /* A quest's bounds, the window back at 0 for it, when game_task is in. */
@@ -236,11 +234,20 @@ static void frame(u8 *hud) {
 static void header(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->site >> 2 <= RF_MENU_VILLAGE && (m->site & 3) == RF_MENU_RUN && (m->args[1] & 0xff) == COMBINE_ENTRY) {
-    combining = (u8 *)m->args[0];
+    combining = 1;
   }
   if (m->handled) return;
-  if (m->game == rf_pouch_count || m->game == rf_pouch_room_of || m->game == rf_pouch_free) {
-    seek(m->game == rf_pouch_free ? 0 : m->args[1] & 0xffff);
+  if (m->game == rf_pouch_count || m->game == rf_pouch_room_of) {
+    seek(m->args[1] & 0xffff, m->game == rf_pouch_count);
+    return;
+  }
+  if (m->game == rf_pouch_free) {
+    seek(0, 0);
+    return;
+  }
+  if (m->game == rf_pouch_take) {
+    const u16 item = *(const u16 *)(save_at + SAVE_BOX + (m->args[1] & 0xffff) * 4);
+    if (item) seek(item, 0);
     return;
   }
   if (m->game == rf_pouch_town) {
@@ -258,8 +265,7 @@ static void pad(u8 *ctrl) {
   u32 *buttons = (u32 *)(ctrl + 4);
   const u32 now = *buttons, pressed = now & ~prev;
   prev = now;
-  /* The Combine seen since the last read, for the shifts below only. */
-  u8 *const hud = combining;
+  const u8 combine = combining;
   combining = 0;
   sought = 0;
   if (eaten) {
@@ -268,16 +274,25 @@ static void pad(u8 *ctrl) {
   }
   if (quest_in()) return;
   if (stashed) unstash_extra();
-  if (write_bounds(rf_pouch_eboot, GAME_SLOTS)) flush();
   const u32 last = slots() - GAME_SLOTS;
-  if (!last) return;
+  /*
+   * The START menu's Combine reaches the pouch through pouch_slot alone, as in a quest:
+   * the window at 0 and the bounds at the slots while it runs, so its ingredients and
+   * result can be anywhere.
+   */
+  wide = combine && last;
+  if (wide && off) shift(0);
+  if (write_bounds(rf_pouch_eboot, wide ? slots() : GAME_SLOTS)) flush();
+  if (!last || wide) {
+    shown = 0;
+    return;
+  }
   const u8 listed = shown;
   shown = 0;
   if (!listed) {
     if (off && roaming) shift(0);
     return;
   }
-  combining = hud;
   if ((pressed & RF_BUTTON_RIGHT) && page == GAME_PAGES - 1) {
     /* On the last page the game goes round to the first. */
     if (off < last) {
@@ -296,7 +311,6 @@ static void pad(u8 *ctrl) {
       shift(last);
     }
   }
-  combining = 0;
 }
 
 void rf_pouch_slots_init(u32 reason, u8 *save) {
@@ -306,8 +320,7 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   save_at = save;
   shown = roaming = 0;
   prev = eaten = 0;
-  combining = 0;
-  sought = 0;
+  combining = wide = sought = 0;
   /*
    * A save loads in town, where P holds W's window (its slots from pouch_window, which a
    * menu that saves may have left moved): copy it, as rf_init may have just cleared

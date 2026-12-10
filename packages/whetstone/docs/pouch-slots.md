@@ -133,14 +133,15 @@ A save made with the window moved (a menu that saves without closing first)
 keeps where it was in `rf_save_data`'s `pouch_window`; loading copies P's
 slots back there and puts the window at 0.
 
-Screens that use only the box (its Combine, Arrange and Sell) don't touch the
-pouch. The START menu's Combine keeps its first ingredient by slot (HUD
-`+0x5B0`, with its item at `+0x5AC`, state `+0x5B8` 1 once it's picked) and
-drops it when that slot's item changes, so moving the window renumbers the
-slot while the window still has it (`combine_run`'s HUD, taken from the
-START menu's run call for its Combine entry). An ingredient the window
-leaves is dropped, so two ingredients 24 or more slots apart can't be
-combined directly.
+Screens that use only the box (its Combine, Arrange and Sell, which sells
+from the box) don't touch the pouch. The START menu's Combine sees the whole
+pouch: while its entry runs (the START menu's run call with its Combine
+cursor) the window is at 0 and the EBOOT's bounds are N, as in a quest.
+Combining reaches the pouch only through `pouch_slot` and the EBOOT's
+helpers (`combine_run`, EU 0x0881DB5C, finds its ingredients again by item
+with 0x08857558 and asks 0x088569F8 for room for the result), so any two
+slots combine and the result stacks or lands anywhere in the pouch; P is
+synced from the first 24 when the entry closes.
 
 **Buying, and what the town gives,** goes where the pouch has the item or
 room, past the window too. The shops reach P through three of the EBOOT's
@@ -152,8 +153,12 @@ room, the 2 to has_free, and the 8 item panels' calls to count, each
 followed by the box's count) go through hook 8, which first moves the
 window to the item's slot, or else to a window with a free slot (has_free
 asks for that alone); the game's call, and its buy after, then find it in
-P. The window moves once a frame at most, and goes back to 0 once the shop
-closes.
+P. An item panel moves the window once a frame at most, and the window
+goes back to 0 once the shop closes. The Item Box's Take Out asks
+`0x09AE7E30(menu, box slot)` whether the pouch has the item or room before
+it takes one (2 calls, through hook 8 too), so the window moves to the
+box item's slot, or a free one, first. Buy (to Box) doesn't touch the
+pouch.
 
 ## Testing option: pouchSlots
 
@@ -173,15 +178,14 @@ and FUComplete:
   still holds the game's word (lobby_task shares the address). With N = 24
   every word is the game's own;
 - the pouch lists' header call, the town's frame, and lobby_task's calls to
-  count, room and has_free, for hook 8 (town, above).
+  count, room, has_free and Take Out's check, for hook 8 (town, above; the
+  START menu's run calls already go through it).
 
 Left at 24 for now:
 
 - loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, the tidy
   at 0x08829350 and 0x088293FC), so SELECT's sort tidies the window (in
   town) or the first 24 (in a quest);
-- in town, combining and taking from the box fill the window (the first 24
-  unless a list moved it), and the room they see is the window's;
 - the stack copy of 24 in 0x08819810;
 - in game_task, the delivery list and the two random picks (a Melynx's
   steal), so those don't see the extension;

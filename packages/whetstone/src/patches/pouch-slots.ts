@@ -427,6 +427,10 @@ export function findPouchSites(game: GameData): PouchSites | string {
 const COUNT = { first: 0x3c02, words: 22, hash: 0xc7efc93f };
 const ROOM = { first: 0x3c02, words: 30, hash: 0x88c7c5f2 };
 const HAS_FREE = { first: 0x2483, words: 14, hash: 0x689abe82 };
+/** lobby_task's check of a box slot that Take Out takes from, `check(menu, slot)` (`andi $v0, $a1, 0xffff`). */
+const TAKE_CHECK = { first: 0x30a2, words: 20, hash: 0x3c7745cd };
+/** Its calls: the Item Box's Take Out's two. */
+export const TAKE_CALLS = 2;
 /** lobby_task's calls to room: two shops' "How many?" and a gift's. */
 export const ROOM_CALLS = 3;
 /** And to has_free: two shops' Buy lists opening. */
@@ -439,6 +443,7 @@ export interface ShopSites {
   count: number;
   room: number;
   free: number;
+  take: number;
   /** The calls hook 8 takes, in lobby_task. */
   calls: { call: number; target: number }[];
 }
@@ -477,6 +482,9 @@ export function findShopSites(game: GameData): ShopSites | string {
   if (rooms.length !== ROOM_CALLS) return "this game's calls to the pouch's room don't match";
   const frees = callsOf(lobby, [free]);
   if (frees.length !== FREE_CALLS) return "this game's calls to the pouch's has_free don't match";
+  const take = leaf(lobby, TAKE_CHECK);
+  const takes = take === null ? [] : callsOf(lobby, [take]);
+  if (take === null || takes.length !== TAKE_CALLS) return "this game's Take Out doesn't match";
   // The panels: a count of the pouch, then the box's (the call most counts have after them).
   const after = (at: number) => {
     const targets: number[] = [];
@@ -497,9 +505,11 @@ export function findShopSites(game: GameData): ShopSites | string {
     count,
     room,
     free,
+    take,
     calls: [
       ...rooms.map((call) => ({ call, target: room })),
       ...frees.map((call) => ({ call, target: free })),
+      ...takes.map((call) => ({ call, target: take })),
       ...panels.map((call) => ({ call, target: count })),
     ],
   };
@@ -626,6 +636,7 @@ export function pouchSlots(slots: number): LoaderFeature {
           rf_pouch_count: shop.count,
           rf_pouch_room_of: shop.room,
           rf_pouch_free: shop.free,
+          rf_pouch_take: shop.take,
         },
         data: {
           rf_pouch_eboot: boundTable({ buf: game.eboot, segment }, found.eboot.bounds),

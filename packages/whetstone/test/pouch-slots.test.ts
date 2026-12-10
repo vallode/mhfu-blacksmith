@@ -39,6 +39,7 @@ const TOWN_FRAME = 0x09a7a578;
 const COUNT_FN = 0x0885aed0;
 const ROOM_FN = 0x0885af28;
 const FREE_FN = 0x08852df8;
+const TAKE_FN = 0x09ae7e30;
 const RIGHT = 0x20;
 const LEFT = 0x80;
 /** pouch_slot's `ori` pointing at W's slot k. */
@@ -85,6 +86,7 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       rf_pouch_count: COUNT_FN,
       rf_pouch_room_of: ROOM_FN,
       rf_pouch_free: FREE_FN,
+      rf_pouch_take: TAKE_FN,
       sceKernelDcacheWritebackAll: CACHE,
       sceKernelIcacheInvalidateAll: CACHE,
     },
@@ -440,9 +442,9 @@ test("a window past the slots, or off a page, loads as 0", () => {
   }
 });
 
-test("Combine's first ingredient keeps its item as the window moves, while the window has it", () => {
-  const COMBINE = { state: HUD + 0x5b8, slot: HUD + 0x5b0 };
-  const run = (cursor: number) => {
+test("the START menu's Combine has the window at 0 and the bounds at the slots while it runs", () => {
+  const g = town();
+  const runCombine = (cursor = 1) => {
     g.cpu.setU32(MENU, HUD);
     g.cpu.setU32(MENU + 4, cursor);
     g.cpu.setU32(MENU + 24, RF.RF_MENU_VILLAGE! * 4 + RF.RF_MENU_RUN!);
@@ -450,40 +452,48 @@ test("Combine's first ingredient keeps its item as the window moves, while the w
     g.cpu.setU32(MENU + 32, 0);
     g.hook(8, MENU);
   };
-  const g = town();
-  g.cpu.setU8(COMBINE.state, 1);
-  g.cpu.setU8(COMBINE.slot, 10);
-  run(1);
   g.header(2);
   g.pad(RIGHT);
-  assert.equal(g.cpu.u8(COMBINE.slot), 2, "slot 10, now the window's 2nd");
   g.pad(0);
-  // Back: slot 2 + 8 is the window's 10 again; slot 3 + 8 too, but not without Combine.
-  run(1);
-  g.header(0);
-  g.pad(LEFT);
-  assert.equal(g.cpu.u8(COMBINE.slot), 10);
+  runCombine();
   g.pad(0);
-  // Slot 3 leaves the window: the game's to drop.
-  g.cpu.setU8(COMBINE.slot, 3);
-  run(1);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "the window at 0");
+  for (const { at, game } of EBOOT) {
+    assert.notEqual(g.cpu.u32(at) >>> 0, game >>> 0, `0x${at.toString(16)} at the slots`);
+  }
+  // No paging or seeking meanwhile: the game's list pages through the slots itself.
+  runCombine();
   g.header(2);
-  g.pad(RIGHT);
-  assert.equal(g.cpu.u8(COMBINE.slot), 3);
+  assert.equal(g.pad(RIGHT), RIGHT);
+  g.ask(ROOM_FN, 230);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+  // Another entry, or none: back to the game's bounds.
+  runCombine(0);
   g.pad(0);
-  // No ingredient picked, or another entry: left alone.
-  g.cpu.setU8(COMBINE.slot, 12);
-  g.cpu.setU8(COMBINE.state, 0);
-  run(1);
-  g.header(0);
-  g.pad(LEFT);
-  assert.equal(g.cpu.u8(COMBINE.slot), 12);
-  g.pad(0);
-  g.cpu.setU8(COMBINE.state, 1);
-  run(0);
-  g.header(2);
-  g.pad(RIGHT);
-  assert.equal(g.cpu.u8(COMBINE.slot), 12);
+  for (const { at, game } of EBOOT) {
+    if ((game & 0xffff) !== 3) assert.equal(g.cpu.u32(at) >>> 0, game >>> 0);
+  }
+});
+
+test("Take Out's box slot moves the window to its item, or a free slot", () => {
+  const g = town(); // P 100 to 123, W 24 to 31 hold 224 to 231
+  const take = (slot: number) => {
+    g.cpu.setU32(MENU, 0x09f04000);
+    g.cpu.setU32(MENU + 4, slot);
+    g.cpu.setU32(MENU + 24, 12);
+    g.cpu.setU32(MENU + 28, TAKE_FN);
+    g.cpu.setU32(MENU + 32, 0);
+    g.hook(8, MENU);
+  };
+  g.setSlot(SAVE + 0x3428, 5, 229, 3);
+  take(5);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "item 229 is in slot 29");
+  g.setSlot(SAVE + 0x3428, 6, 0, 0);
+  take(6);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "an empty box slot: nothing");
+  g.setSlot(SAVE + 0x3428, 7, 104, 1);
+  take(7);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "item 104 is in slot 4");
 });
 
 test("a shop's count and room move the window to the item, or to a free slot", () => {
@@ -493,8 +503,8 @@ test("a shop's count and room move the window to the item, or to a free slot", (
   g.ask(COUNT_FN, 230);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "slot 30: the window from 8");
   assert.deepEqual(pItems(g), [...range(108, 16), ...range(224, 8)]);
-  g.ask(ROOM_FN, 103);
-  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "once a frame");
+  g.ask(COUNT_FN, 103);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "a panel's, once a frame");
   g.pad(0);
   g.ask(ROOM_FN, 103);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "slot 3: back to 0");
@@ -688,12 +698,15 @@ test(
     assert.equal(found.count, COUNT_FN);
     assert.equal(found.room, ROOM_FN);
     assert.equal(found.free, FREE_FN);
+    assert.equal(found.take, TAKE_FN);
     assert.deepEqual(found.calls, [
       { call: 0x09a65d64, target: ROOM_FN },
       { call: 0x09a7f994, target: ROOM_FN },
       { call: 0x09a9f8b0, target: ROOM_FN },
       { call: 0x09a65ae4, target: FREE_FN },
       { call: 0x09a7efb4, target: FREE_FN },
+      { call: 0x09adda10, target: TAKE_FN },
+      { call: 0x09ae3290, target: TAKE_FN },
       ...[
         0x09a67c68, 0x09a831b0, 0x09a84930, 0x09a8511c, 0x09a91e3c, 0x09a97eb0, 0x09a9e2ec,
         0x09aa4924,
@@ -720,6 +733,8 @@ test("findShopSites says why on a game whose code differs", { skip: EU.skip }, a
     ["count, room and has_free don't match", changed(game, "eboot", 0x08852e0c, 0)],
     ["calls to the pouch's room don't match", lobby(0x09a9f8b0, 0)],
     ["calls to the pouch's has_free don't match", lobby(0x09a7efb4, 0)],
+    ["Take Out doesn't match", lobby(0x09adda10, 0)],
+    ["Take Out doesn't match", lobby(0x09ae7e44, 0)],
     ["item panels don't match", lobby(0x09a67c68, 0)],
     ["item panels don't match", lobby(0x09a67c7c, 0)],
   ];
