@@ -335,6 +335,8 @@ enum {
   CURSE,
   CURSE2,
   CLOAKED,
+  CLOAKED2,
+  CLOAKED3,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -376,8 +378,14 @@ enum {
 /* A curse of weight 1 or 2 fits the hunter (curse_kinds). */
 #define NEEDS_CURSE1 0x800000
 #define NEEDS_CURSE2 0x1000000
-/* A large monster, and the scene's draw and the map's test found (pact-cloak.c): Cloaked */
-#define NEEDS_CLOAK 0x2000000
+/*
+ * A large monster, and the scene's draw and the map's test found
+ * (pact-cloak.c): Cloaked, of the weight of the quest's hardest large
+ * monster (cloak_weight). Each is one more bit up.
+ */
+#define NEEDS_CLOAK1 0x2000000
+#define NEEDS_CLOAK2 0x4000000
+#define NEEDS_CLOAK3 0x8000000
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -426,7 +434,9 @@ static const struct {
     {"Solo: your Comrade stays home", 1, 19, NEEDS_COMRADE},
     {"Cursed", 1, 20, NEEDS_CURSE1}, /* put_penalty() names its skill */
     {"Cursed", 2, 20, NEEDS_CURSE2},
-    {"Cloaked: monsters turn invisible", 2, 21, NEEDS_CLOAK},
+    {"Cloaked: monsters turn invisible", 1, 21, NEEDS_CLOAK1},
+    {"Cloaked: monsters turn invisible", 2, 21, NEEDS_CLOAK2},
+    {"Cloaked: monsters turn invisible", 3, 21, NEEDS_CLOAK3},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},

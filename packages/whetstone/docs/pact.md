@@ -53,7 +53,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Deliver 50% more / twice as many      | 2/3    |
 | Hunted: monsters follow you           | 2      |
 | Unseen: being noticed fails           | 2      |
-| Cloaked: monsters turn invisible      | 2      |
+| Cloaked: monsters turn invisible      | 1/2/3  |
 | Frenzied: rage comes sooner / at once | 2/3    |
 | Break a part, or fail                 | 2      |
 | Quota: N gathers, or no pay           | 2      |

@@ -57,7 +57,13 @@ dead or captured. A cloaked monster isn't on the map, painted or not (nor
 for the Bestiary's Sighting and Tracks), has no gauge or crown under
 [Monster health](hud.md#monster-health), and the
 [Target camera](camera.md#target-camera) can't turn to it. It's offered on
-any quest with a large monster.
+any quest with a large monster, at the weight of its hardest one, so a harder
+monster pays more: 1 for the dromes, Yian Kut-Ku, Bulldrome, King
+Shakalaka, Vespoid Queen, Daimyo Hermitaur, Gypceros, Hypnocatrice,
+Congalala and Blangonga; 3 for Rajang (and Furious), Tigrex, Nargacuga,
+Akantor, Ukanlos, Yian Garuga (and Scarred), Gold Rathian, Silver Rathalos,
+Black Diablos, White Monoblos and the elder dragons; 2 for the rest
+(`cloak_weight` in `blob/pact-quest.c`, by emID).
 
 Chameleos's own cloak can't be lent: it's in its model. Some of its meshes
 carry a draw callback (the EBOOT's per-mesh dispatcher, EU 0x088C7B68,

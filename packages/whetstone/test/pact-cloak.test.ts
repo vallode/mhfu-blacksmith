@@ -1,8 +1,8 @@
 /** The Hunter's Pact's Cloaked (blob/pact-cloak.c): the fade, the map and who asks. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EXTERNS, next, quest, take, QUEST, type Quest } from "./pact-harness.js";
-import { penalty, questOffering } from "./pact-helpers.js";
+import { EXTERNS, HEADER, next, offers, quest, take, QUEST, type Quest } from "./pact-harness.js";
+import { amount, penalty, questOffering } from "./pact-helpers.js";
 
 const CLOAKED = /^Cloaked/;
 const ON = { ...EXTERNS, rf_pact_cloak: 2 };
@@ -103,6 +103,31 @@ test("Cloaked is offered on a hunt where its code was found, and not where it wa
   for (let n = 1; n < 300; n++) assert.ok(!next(without, n).some(penalty(CLOAKED)), "not found");
   const { q } = questOffering(penalty(CLOAKED), 1, "hunt", quest(...defaults()));
   assert.ok(q);
+});
+
+test("Cloaked's weight is its quest's hardest large monster's, and its zenny with it", () => {
+  const q = quest(...defaults());
+  // Its offers on a Low Rank hunt of these monsters: a zenny card pays the rank's floor for its weight.
+  let n = 0; // each quest a new clock, or it's the last one again
+  const zenny = (...ems: number[]) => {
+    const paid = new Set<number>();
+    for (const end = n + 3000; n < end && paid.size === 0;) {
+      q.setUpQuest(90000 + ++n, 1, "hunt");
+      ems.forEach((em, k) => q.cpu.setU16(HEADER + 0x640 + k * 60, em));
+      q.cpu.setU16(HEADER + 0x640 + ems.length * 60, 0xffff);
+      q.settle();
+      for (const o of offers(q.frame())) {
+        if (CLOAKED.test(o.penalty) && /^Zenny/.test(o.reward)) paid.add(amount(o));
+      }
+    }
+    return [...paid];
+  };
+  assert.deepEqual(zenny(6), [600], "Yian Kut-Ku: easy");
+  assert.deepEqual(zenny(1), [1200], "Rathian");
+  assert.deepEqual(zenny(53), [2400], "Rajang: hard");
+  assert.deepEqual(zenny(6, 1), [1200], "the harder of two");
+  assert.deepEqual(zenny(6, 75), [2400], "Tigrex with a Kut-Ku");
+  assert.deepEqual(zenny(200), [1200], "one it doesn't know: 2");
 });
 
 test("Cloaked isn't offered on a quest without a large monster", () => {

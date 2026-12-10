@@ -213,6 +213,48 @@ static int has_enrager(u8 *header) {
 }
 
 /*
+ * Cloaked's weight on this quest: its hardest large monster's. Easy (1): the
+ * dromes, Yian Kut-Ku, Bulldrome, King Shakalaka, Vespoid Queen, Daimyo
+ * Hermitaur, Gypceros, Hypnocatrice, Congalala and Blangonga. Hard (3):
+ * Rajang (and Furious), Tigrex, Nargacuga, Akantor, Ukanlos, Yian Garuga
+ * (and Scarred), Gold Rathian, Silver Rathalos, Black Diablos, White
+ * Monoblos and the elder dragons. The rest, 2. By emID, a bit each.
+ */
+#define CLOAK_EMS 96
+#define EM_BIT(em) (1u << ((em) & 31))
+static const u32 cloak_easy[CLOAK_EMS / 32] = {
+    EM_BIT(6) | EM_BIT(8) | EM_BIT(20) | EM_BIT(27) | EM_BIT(28) | EM_BIT(31),
+    EM_BIT(48) | EM_BIT(51) | EM_BIT(52),
+    EM_BIT(68) | EM_BIT(77) | EM_BIT(79) | EM_BIT(80) | EM_BIT(82),
+};
+static const u32 cloak_hard[CLOAK_EMS / 32] = {
+    EM_BIT(2) | EM_BIT(7),
+    EM_BIT(33) | EM_BIT(36) | EM_BIT(40) | EM_BIT(41) | EM_BIT(42) | EM_BIT(43) | EM_BIT(44) | EM_BIT(50) |
+        EM_BIT(53) | EM_BIT(54) | EM_BIT(55) | EM_BIT(58) | EM_BIT(59) | EM_BIT(60),
+    EM_BIT(64) | EM_BIT(65) | EM_BIT(71) | EM_BIT(75) | EM_BIT(76) | EM_BIT(78) | EM_BIT(81) | EM_BIT(88) |
+        EM_BIT(89),
+};
+static u32 cloak_weight(u8 *header) {
+  u32 weight = 1;
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 2;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      const u32 em = *(const u16 *)m;
+      if (!em) continue;
+      if (em >= CLOAK_EMS) weight = 2;
+      else if (cloak_hard[em / 32] & EM_BIT(em)) return 3;
+      else if (!(cloak_easy[em / 32] & EM_BIT(em))) weight = 2;
+    }
+  }
+  return weight;
+}
+
+/*
  * Whether the quest can be won without a large monster: a delivery (but one
  * time over wins can't be failed by it), or a slaying of something none of
  * its large monsters is. Hunts name their monster in the header only.
@@ -481,7 +523,7 @@ static u32 kinds_of(u8 *header) {
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
-  if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK;
+  if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK1 << (cloak_weight(header) - 1);
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
