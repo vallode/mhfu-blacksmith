@@ -419,6 +419,92 @@ export function findPouchSites(game: GameData): PouchSites | string {
   };
 }
 
+/**
+ * The EBOOT's count(save, item), room(save, item) and has_free(save) over P: each
+ * function's first word (`lui $v0` for the save, or has_free's `addiu $v1, $a0, 0x4a0`)
+ * and the fingerprint of its first words.
+ */
+const COUNT = { first: 0x3c02, words: 22, hash: 0xc7efc93f };
+const ROOM = { first: 0x3c02, words: 30, hash: 0x88c7c5f2 };
+const HAS_FREE = { first: 0x2483, words: 14, hash: 0x689abe82 };
+/** lobby_task's calls to room: two shops' "How many?" and a gift's. */
+export const ROOM_CALLS = 3;
+/** And to has_free: two shops' Buy lists opening. */
+export const FREE_CALLS = 2;
+/** The item panels' calls to count, each with the box's count within this many words after. */
+export const PANEL_CALLS = 8;
+const PANEL_REACH = 8;
+
+export interface ShopSites {
+  count: number;
+  room: number;
+  free: number;
+  /** The calls hook 8 takes, in lobby_task. */
+  calls: { call: number; target: number }[];
+}
+
+/** The leaf function in `code` starting `fn.first` whose first words fingerprint to `fn.hash`, once; or null. */
+function leaf(code: Code, fn: { first: number; words: number; hash: number }): number | null {
+  let found: number | null = null;
+  const at = segmentOffset(code.segment);
+  const end = code.segment.vaddr + code.segment.size - fn.words * 4;
+  for (let pc = code.segment.vaddr; pc <= end; pc += 4) {
+    if (code.buf.readUInt32LE(at(pc)) >>> 16 !== fn.first) continue;
+    if (fingerprint(code.buf, at(pc), fn.words) !== fn.hash) continue;
+    if (found !== null) return null;
+    found = pc;
+  }
+  return found;
+}
+
+/** What the town asks of the pouch about an item: count, room, has_free and lobby_task's calls to them. */
+export function findShopSites(game: GameData): ShopSites | string {
+  const segment = codeSegment(game.eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const eboot: Code = { buf: game.eboot, segment };
+  const count = leaf(eboot, COUNT);
+  const room = leaf(eboot, ROOM);
+  const free = leaf(eboot, HAS_FREE);
+  if (count === null || room === null || free === null) {
+    return "this game's pouch count, room and has_free don't match";
+  }
+  const { ovl } = game.lobbyTask;
+  const lobby: Code = {
+    buf: ovl.reader.buf,
+    segment: { offset: 0, vaddr: ovl.loadBase, size: ovl.reader.buf.length & ~3 },
+  };
+  const rooms = callsOf(lobby, [room]);
+  if (rooms.length !== ROOM_CALLS) return "this game's calls to the pouch's room don't match";
+  const frees = callsOf(lobby, [free]);
+  if (frees.length !== FREE_CALLS) return "this game's calls to the pouch's has_free don't match";
+  // The panels: a count of the pouch, then the box's (the call most counts have after them).
+  const after = (at: number) => {
+    const targets: number[] = [];
+    for (let k = 1; k <= PANEL_REACH && inCode(lobby, at + k * 4); k++) {
+      const w = wordAt(lobby, at + k * 4);
+      if (w >>> 26 === 3) targets.push(jumpTarget(w, at + k * 4));
+    }
+    return targets;
+  };
+  const counts = callsOf(lobby, [count]);
+  const tally = new Map<number, number>();
+  for (const at of counts)
+    for (const t of new Set(after(at))) tally.set(t, (tally.get(t) ?? 0) + 1);
+  const box = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const panels = counts.filter((at) => box !== undefined && after(at).includes(box));
+  if (panels.length !== PANEL_CALLS) return "this game's item panels don't match";
+  return {
+    count,
+    room,
+    free,
+    calls: [
+      ...rooms.map((call) => ({ call, target: room })),
+      ...frees.map((call) => ({ call, target: free })),
+      ...panels.map((call) => ({ call, target: count })),
+    ],
+  };
+}
+
 /** Where `signature` (exact) is, once, in `code`; or null. */
 function callsOfSignature(code: Code, signature: readonly number[]): number | null {
   let found: number | null = null;
@@ -496,7 +582,7 @@ const report = (slots: number, applied: boolean, why?: string): Report => ({
   title: "More pouch slots (testing)",
   notes: [
     applied
-      ? `The item pouch has ${slots} slots: the item bar goes through them all in a quest, and the pouch's lists page through them in town.`
+      ? `The item pouch has ${slots} slots: the item bar goes through them all in a quest, the pouch's lists page through them in town, and shops sell into any of them.`
       : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
   ],
   lines: [],
@@ -527,6 +613,8 @@ export function pouchSlots(slots: number): LoaderFeature {
       const town = findTownSites(game.lobbyTask);
       if (typeof town === "string") return town;
       const townFrame = town.calls[0]!;
+      const shop = findShopSites(game);
+      if (typeof shop === "string") return shop;
       const segment = codeSegment(game.eboot)!;
       return {
         objects: decodeObjects(POUCH_SLOTS_OBJECTS),
@@ -535,13 +623,20 @@ export function pouchSlots(slots: number): LoaderFeature {
           rf_pouch_stashing: found.stashing,
           rf_pouch_ori: found.ori,
           rf_pouch_town: townFrame.target,
+          rf_pouch_count: shop.count,
+          rf_pouch_room_of: shop.room,
+          rf_pouch_free: shop.free,
         },
         data: {
           rf_pouch_eboot: boundTable({ buf: game.eboot, segment }, found.eboot.bounds),
           rf_pouch_quest: boundTable(overlayCode(game), found.gameTask.bounds),
         },
         questLoad,
-        calls: [{ ...found.header, site: "rf_pouch_header_site" }, townFrame],
+        calls: [
+          { ...found.header, site: "rf_pouch_header_site" },
+          townFrame,
+          ...shop.calls.map((c) => ({ ...c, overlay: game.lobbyTask })),
+        ],
         finish: (applied) => {
           if (applied) {
             movePouch(

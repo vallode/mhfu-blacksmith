@@ -8,6 +8,7 @@ import { loadGame, type GameData } from "../src/game/load.js";
 import { codeSegment, segmentOffset } from "../src/patches/mips.js";
 import {
   findPouchSites,
+  findShopSites,
   findWLoads,
   movePouch,
   POUCH_AT,
@@ -35,6 +36,9 @@ const ORI = 0x088568a0;
 const HEADER_SITE = 9;
 const HEADER = 0x0882fb38;
 const TOWN_FRAME = 0x09a7a578;
+const COUNT_FN = 0x0885aed0;
+const ROOM_FN = 0x0885af28;
+const FREE_FN = 0x08852df8;
 const RIGHT = 0x20;
 const LEFT = 0x80;
 /** pouch_slot's `ori` pointing at W's slot k. */
@@ -78,6 +82,9 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       rf_pouch_ori: ORI,
       rf_pouch_header_site: HEADER_SITE,
       rf_pouch_town: TOWN_FRAME,
+      rf_pouch_count: COUNT_FN,
+      rf_pouch_room_of: ROOM_FN,
+      rf_pouch_free: FREE_FN,
       sceKernelDcacheWritebackAll: CACHE,
       sceKernelIcacheInvalidateAll: CACHE,
     },
@@ -134,6 +141,15 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       cpu.setU32(MENU, TOWN);
       cpu.setU32(MENU + 24, 10);
       cpu.setU32(MENU + 28, TOWN_FRAME);
+      cpu.setU32(MENU + 32, 0);
+      g.hook(8, MENU);
+    },
+    /** The town asks the game's `fn` (count or room) about `item`. */
+    ask: (fn: number, item: number) => {
+      cpu.setU32(MENU, SAVE);
+      cpu.setU32(MENU + 4, item);
+      cpu.setU32(MENU + 24, 11);
+      cpu.setU32(MENU + 28, fn);
       cpu.setU32(MENU + 32, 0);
       g.hook(8, MENU);
     },
@@ -470,6 +486,55 @@ test("Combine's first ingredient keeps its item as the window moves, while the w
   assert.equal(g.cpu.u8(COMBINE.slot), 12);
 });
 
+test("a shop's count and room move the window to the item, or to a free slot", () => {
+  const g = town(); // P 100 to 123, W 24 to 31 hold 224 to 231
+  g.ask(ROOM_FN, 105);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "in the window: stays");
+  g.ask(COUNT_FN, 230);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "slot 30: the window from 8");
+  assert.deepEqual(pItems(g), [...range(108, 16), ...range(224, 8)]);
+  g.ask(ROOM_FN, 103);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "once a frame");
+  g.pad(0);
+  g.ask(ROOM_FN, 103);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "slot 3: back to 0");
+  // Not held, the window full: the first free slot, 26.
+  g.setSlot(W, 26, 0, 0);
+  g.pad(0);
+  g.ask(ROOM_FN, 77);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8));
+  assert.deepEqual(g.slot(POUCH, 18), [0, 0]);
+  // A free slot in the window, or nowhere free: stays.
+  g.setSlot(POUCH, 1, 0, 0);
+  g.ask(ROOM_FN, 78);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "slot 9 is free");
+  g.setSlot(POUCH, 1, 109, 1);
+  g.setSlot(POUCH, 18, 226, 1);
+  g.ask(ROOM_FN, 79);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "full");
+  // has_free with a free slot only outside the window: there; another function: nothing.
+  g.pad(0);
+  g.setSlot(POUCH, 18, 120, 1); // slot 26
+  g.setSlot(W, 2, 0, 0);
+  g.ask(0x08900000, 100);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8));
+  g.ask(FREE_FN, 0x09999999);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "slot 2 is free");
+  assert.deepEqual(g.slot(W, 26), [120, 1], "the window's edit kept");
+  const g24 = boot({ slots: 24, quest: false });
+  g24.init(0, SAVE);
+  g24.ask(ROOM_FN, 5);
+  assert.equal(g24.cpu.u32(ORI) >>> 0, oriAt(0));
+});
+
+test("in a quest the shop's calls leave the window", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  g.setSlot(W, 30, 55, 1);
+  g.ask(COUNT_FN, 55);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+});
+
 // The finder, on code made up for it.
 
 const BASE = 0x09a60000;
@@ -612,6 +677,57 @@ test("findPouchSites finds EU's pouch code", { skip: EU.skip }, async () => {
     assert.ok(!found.eboot.bounds.includes(left), left.toString(16));
   }
   assert.ok(!found.gameTask.bounds.includes(0x09b61bf0));
+});
+
+test(
+  "findShopSites finds EU's count, room, has_free and the town's calls to them",
+  { skip: EU.skip },
+  async () => {
+    const found = findShopSites(await euGame());
+    assert.ok(typeof found !== "string", String(found));
+    assert.equal(found.count, COUNT_FN);
+    assert.equal(found.room, ROOM_FN);
+    assert.equal(found.free, FREE_FN);
+    assert.deepEqual(found.calls, [
+      { call: 0x09a65d64, target: ROOM_FN },
+      { call: 0x09a7f994, target: ROOM_FN },
+      { call: 0x09a9f8b0, target: ROOM_FN },
+      { call: 0x09a65ae4, target: FREE_FN },
+      { call: 0x09a7efb4, target: FREE_FN },
+      ...[
+        0x09a67c68, 0x09a831b0, 0x09a84930, 0x09a8511c, 0x09a91e3c, 0x09a97eb0, 0x09a9e2ec,
+        0x09aa4924,
+      ].map((call) => ({ call, target: COUNT_FN })),
+    ]);
+  },
+);
+
+test("findShopSites says why on a game whose code differs", { skip: EU.skip }, async () => {
+  const game = await euGame();
+  const lobby = (vaddr: number, w: number): GameData => {
+    const { ovl } = game.lobbyTask;
+    const buf = Buffer.from(ovl.reader.buf);
+    buf.writeUInt32LE(w >>> 0, vaddr - ovl.loadBase);
+    return {
+      ...game,
+      lobbyTask: { ...game.lobbyTask, ovl: { ...ovl, reader: { ...ovl.reader, buf } } as never },
+    };
+  };
+  const cases: [string, GameData][] = [
+    ["isn't an ELF", { ...game, eboot: Buffer.alloc(16) }],
+    ["count, room and has_free don't match", changed(game, "eboot", 0x0885aef0, 0)],
+    ["count, room and has_free don't match", changed(game, "eboot", 0x0885af4c, 0)],
+    ["count, room and has_free don't match", changed(game, "eboot", 0x08852e0c, 0)],
+    ["calls to the pouch's room don't match", lobby(0x09a9f8b0, 0)],
+    ["calls to the pouch's has_free don't match", lobby(0x09a7efb4, 0)],
+    ["item panels don't match", lobby(0x09a67c68, 0)],
+    ["item panels don't match", lobby(0x09a67c7c, 0)],
+  ];
+  for (const [why, g] of cases) {
+    const found = findShopSites(g);
+    assert.equal(typeof found, "string", why);
+    assert.match(found as string, new RegExp(why), why);
+  }
 });
 
 test("findPouchSites says why on a game whose code differs", { skip: EU.skip }, async () => {

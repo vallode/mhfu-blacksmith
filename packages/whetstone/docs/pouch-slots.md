@@ -142,6 +142,19 @@ START menu's run call for its Combine entry). An ingredient the window
 leaves is dropped, so two ingredients 24 or more slots apart can't be
 combined directly.
 
+**Buying, and what the town gives,** goes where the pouch has the item or
+room, past the window too. The shops reach P through three of the EBOOT's
+functions, each over 24 slots: `count(save, item)` (EU 0x0885AED0, the
+"Amount" of an item panel), `room(save, item)` (0x0885AF28, how many a
+"How many?" allows, or a gift) and `has_free(save)` (0x08852DF8, whose 0 is
+the Buy list's "Item Bag is full"). lobby_task's calls to them (the 3 to
+room, the 2 to has_free, and the 8 item panels' calls to count, each
+followed by the box's count) go through hook 8, which first moves the
+window to the item's slot, or else to a window with a free slot (has_free
+asks for that alone); the game's call, and its buy after, then find it in
+P. The window moves once a frame at most, and goes back to 0 once the shop
+closes.
+
 ## Testing option: pouchSlots
 
 `pouchSlots` (a `ModsOptions` number, 24 to 48 in steps of 8; not a setting)
@@ -159,18 +172,16 @@ and FUComplete:
   game_task's are written on each quest load and frame, only while each site
   still holds the game's word (lobby_task shares the address). With N = 24
   every word is the game's own;
-- the pouch lists' header call and the town's frame, for hook 8 (town,
-  above).
+- the pouch lists' header call, the town's frame, and lobby_task's calls to
+  count, room and has_free, for hook 8 (town, above).
 
 Left at 24 for now:
 
 - loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, the tidy
   at 0x08829350 and 0x088293FC), so SELECT's sort tidies the window (in
   town) or the first 24 (in a quest);
-- in town, whatever doesn't go through a list: buying (the peddler's Buy),
-  combining and taking from the box fill the window (the first 24 unless a
-  list moved it), and the room left for an item is the window's, so a shop
-  says the pouch is full when the window is;
+- in town, combining and taking from the box fill the window (the first 24
+  unless a list moved it), and the room they see is the window's;
 - the stack copy of 24 in 0x08819810;
 - in game_task, the delivery list and the two random picks (a Melynx's
   steal), so those don't see the extension;

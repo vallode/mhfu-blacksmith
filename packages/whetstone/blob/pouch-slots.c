@@ -32,7 +32,10 @@
  * is again once the hunter is free in town, or Item Sets opens. A save
  * keeps where the window was (pouch_window), so loading puts P's slots back
  * there. Combine's first ingredient moves with the window while it's in it;
- * the game drops it otherwise.
+ * the game drops it otherwise. What a shop sells, or the town gives, goes
+ * where the pouch has it or room: lobby_task's calls to the game's room,
+ * has_free and (in the item panels) count move the window to the item's
+ * slot, or a free one, first.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -47,6 +50,14 @@ extern u32 rf_pouch_ori[];
 extern const u8 rf_pouch_header_site[];
 /* The town's frame, `tick(town)`: the town object, whose state (s32 at 0) is 0 with the hunter free. */
 extern const u8 rf_pouch_town[];
+/*
+ * The game's count(save, item), room(save, item) and has_free(save) over P: lobby_task's
+ * calls to room (a shop's "How many?", a gift), to has_free (a shop's Buy list opening)
+ * and its item panels' to count ("Amount", then the box's) come through hook 8.
+ */
+extern const u8 rf_pouch_count[];
+extern const u8 rf_pouch_room_of[];
+extern const u8 rf_pouch_free[];
 /* The game's: nonzero when the quest starting hands out a pouch of its own. */
 u32 rf_pouch_stashing(void);
 
@@ -68,6 +79,7 @@ static u8 roaming;       /* the town's frame last saw the hunter free */
 static u32 prev;      /* the buttons last frame */
 static u32 eaten;     /* a button kept from the game until it's let go */
 static u8 *combining; /* the START menu's HUD while its Combine ran since the last pad read */
+static u8 sought;     /* seek moved the window since the last pad read */
 
 /* The START menus' Combine (combine.c's): its state, 1 with the first ingredient picked, and that slot. */
 #define COMBINE_ENTRY 1
@@ -149,6 +161,35 @@ void rf_pouch_home(void) {
   if (off) shift(0);
 }
 
+/* The slot holding `item` (0: an empty one), the window's first; or -1. */
+static s32 find(u32 item) {
+  const u16(*w)[2] = live(), (*p)[2] = saved();
+  for (u32 k = 0; k < GAME_SLOTS; k++) {
+    if (p[k][0] == item) return (s32)(off + k);
+  }
+  for (u32 k = 0; k < slots(); k++) {
+    if ((k < off || k >= off + GAME_SLOTS) && w[k][0] == item) return (s32)k;
+  }
+  return -1;
+}
+
+/*
+ * Moves the window to where `item` is, or failing that to a free slot (`item` 0: only
+ * that), unless it's in the window already: what the town asks about it (a shop's
+ * count and room, then its buy) sees all the slots. Once a frame at most, so two
+ * asks can't pull the window to and fro.
+ */
+static void seek(u32 item) {
+  if (sought || slots() == GAME_SLOTS || quest_in()) return;
+  s32 at = find(item);
+  if (at < 0 && item) at = find(0);
+  if (at < 0 || (at >= off && at < off + GAME_SLOTS)) return;
+  /* The nearest window with it: from its page down, or up to end with it. */
+  const u32 to = at < off ? (u32)at / 8 * 8 : ((u32)at - GAME_SLOTS + 8) / 8 * 8;
+  shift(to);
+  sought = 1;
+}
+
 /* A quest's bounds, the window back at 0 for it, when game_task is in. */
 static void quest_bounds(void) {
   if (!quest_in()) return;
@@ -198,6 +239,10 @@ static void header(u8 *arg) {
     combining = (u8 *)m->args[0];
   }
   if (m->handled) return;
+  if (m->game == rf_pouch_count || m->game == rf_pouch_room_of || m->game == rf_pouch_free) {
+    seek(m->game == rf_pouch_free ? 0 : m->args[1] & 0xffff);
+    return;
+  }
   if (m->game == rf_pouch_town) {
     const u8 *town = (const u8 *)m->args[0];
     roaming = rf_in_ram_words(town) && *(const s32 *)town == TOWN_FREE;
@@ -216,6 +261,7 @@ static void pad(u8 *ctrl) {
   /* The Combine seen since the last read, for the shifts below only. */
   u8 *const hud = combining;
   combining = 0;
+  sought = 0;
   if (eaten) {
     if (now & eaten) *buttons &= ~eaten;
     else eaten = 0;
@@ -261,6 +307,7 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   shown = roaming = 0;
   prev = eaten = 0;
   combining = 0;
+  sought = 0;
   /*
    * A save loads in town, where P holds W's window (its slots from pouch_window, which a
    * menu that saves may have left moved): copy it, as rf_init may have just cleared
