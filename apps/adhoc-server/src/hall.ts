@@ -36,6 +36,8 @@ import { GROUP_LEN, NICKNAME_LEN } from "./protocol.js";
 
 /** The halls' groups: "MHP2Q0" and the hall's number from 00. */
 export const HALLS = 24;
+/** The PDP port the hall's game packets go to. */
+export const HALL_PORT = 20000;
 const HALL_GROUP = /^MHP2Q0(\d\d)$/;
 
 /** The hall a group is, 0-23, or -1. */

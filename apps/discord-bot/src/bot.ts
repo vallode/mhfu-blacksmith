@@ -14,6 +14,8 @@
  *   (roles.ts), /color a few times an hour for each user (COLOR_LIMITER);
  * - /link, the status message's Link my hunter button and /unlink, through
  *   the ad hoc server's signed API (link.ts);
+ * - /leaderboard, /stats and its name button, through the same API
+ *   (leaderboard.ts);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -47,7 +49,14 @@ import {
   parseMonsterComponent,
   type LookupKind,
 } from "./lookup.js";
+import { boardInteraction } from "./leaderboard.js";
 import { linkInteraction, type LinkEnv } from "./link.js";
+import {
+  liveRolesInteraction,
+  stateStore,
+  syncLiveRoles,
+  type LiveRolesEnv,
+} from "./live-roles.js";
 import { messageLookup } from "./message-lookup.js";
 import { roleCommand } from "./roles.js";
 import {
@@ -61,10 +70,10 @@ import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from ".
 import { settingsReply } from "./settings.js";
 import type { BotIndex } from "./types.js";
 
-export interface Env extends LinkEnv {
+export interface Env extends LiveRolesEnv {
   /** The application's public key (Developer Portal > General Information), hex. */
   DISCORD_PUBLIC_KEY: string;
-  /** The bot's token, a secret: /playtest and /color need it, nothing else does. */
+  /** The bot's token, a secret: /playtest, /color, /bug, the status message and live roles need it. */
   DISCORD_BOT_TOKEN?: string;
   /**
    * The /sets model: deepseek-v4.1-flash (the default) or a claude-* model. Its
@@ -260,6 +269,22 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     );
     if (linked) return linked;
 
+    const live = await liveRolesInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (live) return live;
+
+    const boards = await boardInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (boards) return boards;
+
     if (interaction.type === InteractionType.MessageComponent) {
       const asked = parseMonsterComponent(
         interaction.data?.custom_id ?? "",
@@ -338,12 +363,20 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     /** The cron (wrangler.jsonc), every minute. */
     async scheduled(_event: unknown, env: Env): Promise<void> {
       const { STATUS_CHANNEL_ID: channel, DISCORD_BOT_TOKEN: token, STATUS_MESSAGE: store } = env;
-      if (!channel || !token || !store) return;
+      if (!store) return;
       const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
-      await postStatus(
-        { url, channel, token, store, linkButton: Boolean(env.ADHOC_API_SECRET) },
-        options.fetcher,
-      );
+      // Each job on its own: one failing doesn't stop the other.
+      const jobs = [
+        channel && token
+          ? postStatus(
+              { url, channel, token, store, linkButton: Boolean(env.ADHOC_API_SECRET) },
+              options.fetcher,
+            )
+          : undefined,
+        syncLiveRoles(env, stateStore(store), options.fetcher),
+      ];
+      const failed = (await Promise.allSettled(jobs)).find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
     },
 
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

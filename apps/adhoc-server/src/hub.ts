@@ -93,6 +93,7 @@ import {
 import { type Linker } from "./link.js";
 import {
   HALLS,
+  HALL_PORT,
   type RosterHunter,
   hallGroup,
   hallOf,
@@ -101,6 +102,7 @@ import {
   readsRoster,
   rosterEntries,
 } from "./hall.js";
+import { type Presence } from "./stats.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
@@ -730,9 +732,9 @@ export class Hub {
       }
       if (dmac === BEACON_NUMBER) {
         // The server's own: no player has the beacon's MAC. In a hall, the game's
-        // packets came to it only to be read, above.
+        // packets came to it only to be read, above; linking still goes to the linker.
         const hall = (owner ?? this.users.get(conn.mac!))?.group?.hall ?? -1;
-        if (hall >= 0) continue;
+        if (hall >= 0 && dport === HALL_PORT) continue;
         if (this.options.linker) this.link(conn, dport, payload);
         continue;
       }
@@ -884,13 +886,15 @@ export class Hub {
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
   private link(conn: Conn, port: number, payload: Uint8Array): void {
-    const answer = this.options.linker!.packet({ mac: conn.macRaw!, addr: conn.addr }, payload);
+    const ctl = this.users.get(conn.mac!);
+    const answer = this.options.linker!.packet(
+      { mac: conn.macRaw!, addr: conn.addr, hunter: ctl?.hunter },
+      payload,
+    );
     for (const reply of answer.replies) {
       if (!conn.closed) this.datagram(BEACON_BSSID, port, conn, reply);
     }
-    if (!answer.hunter) return;
-    const ctl = this.users.get(conn.mac!);
-    if (!ctl) return;
+    if (!answer.hunter || !ctl) return;
     ctl.hunter = answer.hunter;
     // An older login on the same MAC is still open with another hunter: two PPSSPPs that share
     // a MAC, which the relay can't tell apart (the newer one takes the other's packets).
@@ -1090,6 +1094,46 @@ export class Hub {
       village,
       halls: [...halls].sort(([a], [b]) => a - b).map(([hall, hunters]) => ({ hall, hunters })),
     };
+  }
+
+  /** Linked hunters proven this session, and the name of the group each is in (live.ts). */
+  linkedOnline(): { hunter: string; group?: string }[] {
+    const out: { hunter: string; group?: string }[] = [];
+    for (const conn of this.users.values()) {
+      if (!conn.hunter) continue;
+      const key = conn.group?.key;
+      out.push({ hunter: conn.hunter, group: key?.slice(key.indexOf("/") + 1) });
+    }
+    return out;
+  }
+
+  /**
+   * Each linked hunter logged in, the group it's in (its name, e.g. POKKE or
+   * MHP2Q003, and its key: groups are per game, so two games' MHP2Q003 are
+   * two groups), and how many other players are in that group, linked or not
+   * (its own other logins aside), for the leaderboards (stats.ts). A hunter
+   * on two logins is listed twice.
+   */
+  linkedPresence(): Presence[] {
+    const out: Presence[] = [];
+    for (const conn of this.users.values()) {
+      if (!conn.hunter) continue;
+      let others = 0;
+      for (const m of conn.group?.members ?? []) if (m.hunter !== conn.hunter) others++;
+      out.push({ hunter: conn.hunter, group: conn.group?.text, groupKey: conn.group?.key, others });
+    }
+    return out;
+  }
+
+  /**
+   * A hunter was unlinked, or replaced by a relink (link.ts's `replaced`):
+   * no connection is that hunter any more, so its time and its HUNTs stop
+   * counting. A relink's own connection is given the new ID by its answer;
+   * any other login with the old one has to prove itself again, which it
+   * can't with the old key.
+   */
+  forgetHunter(id: string): void {
+    for (const conn of this.conns.values()) if (conn.hunter === id) conn.hunter = undefined;
   }
 
   /** The running totals and connection count, without walking the connections: the dashboard's per-second read. */

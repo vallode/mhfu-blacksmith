@@ -164,6 +164,8 @@ export const HOOK = {
   flash: 11,
   icon: 12,
   heal: 13,
+  wardrobePlayers: 14,
+  wardrobeSave: 15,
 } as const;
 
 /**
