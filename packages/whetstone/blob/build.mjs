@@ -90,6 +90,8 @@ const BLOBS = {
   villageNight: [["village-night.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   // For testing in game: a fifth hunter on a quest.
   extraHunter: [["extra-hunter.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  // For testing in game: more pouch slots (the Guild perks' later).
+  pouchSlots: [["pouch-slots.c"], "src/blob"],
   villageGhosts: [
     ["village-ghosts.c", "link.c", "ghost-gear.c"],
     "src/blob",

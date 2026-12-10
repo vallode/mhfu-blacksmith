@@ -86,6 +86,7 @@ import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
+import { pouchSlots } from "./patches/pouch-slots.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
@@ -483,6 +484,11 @@ export interface ModsOptions {
   overrunTest?: boolean;
   /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
   extraHunter?: boolean;
+  /**
+   * For testing in game: the item pouch has this many slots (a multiple of 8, 24 to 48), in a
+   * quest (`src/patches/pouch-slots.ts`); the Guild perks give them later.
+   */
+  pouchSlots?: number;
   /** For testing more than four hunters online: the network isn't cut off (`src/patches/no-online.ts`). */
   online?: boolean;
   /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
@@ -895,7 +901,7 @@ function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
 
 /**
  * A randomizer's own blob features (`ModsOptions.features`), the testing
- * hunter, and the Hunter's Pact after them, as it always has been.
+ * hunter and pouch slots, and the Hunter's Pact after them, as it always has been.
  */
 function prepareOwnFeatures(plan: LoaderPlan) {
   const { game, edits, settings, options } = plan.context;
@@ -905,6 +911,7 @@ function prepareOwnFeatures(plan: LoaderPlan) {
   for (const feature of [
     ...(options.features ?? []),
     ...(options.extraHunter ? [extraHunter] : []),
+    ...(options.pouchSlots ? [pouchSlots(options.pouchSlots)] : []),
     ...(pact ? [pact] : []),
   ].filter(plan.isOn)) {
     const part = addFeature(plan, feature, plan.objects);

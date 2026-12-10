@@ -54,6 +54,9 @@ typedef signed char s8;
 #define RF_FELYNES 13     /* Comrade records */
 #define RF_FELYNE_NAME 20 /* as the game's own copy of a Comrade's name */
 #define RF_WARDROBE_LOOKS 8
+/* The most item pouch slots (pouch-slots.c): the game's 24 and six pages of 8 more */
+#define RF_POUCH_MAX 48
+#define RF_POUCH_ROOM 49 /* RF_POUCH_MAX and the marker */
 #define RF_WARDROBE_PARTS 5 /* legs, head, chest, arms, waist */
 #define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
 struct rf_save_data {
@@ -199,6 +202,12 @@ struct rf_save_data {
   u16 wardrobe_looks[RF_WARDROBE_LOOKS][RF_WARDROBE_PARTS];
   char wardrobe_names[RF_WARDROBE_LOOKS][RF_ITEM_SET_NAME];
   u8 wardrobe_worn;
+  /*
+   * More pouch slots (pouch-slots.c): the live pouch, moved here from save +0x6AEA6 so it can
+   * grow (RF_POUCH_MAX slots and the bow's marker after them). Slots 24 on are the
+   * pouch's extension: the game's copies of the pouch keep 24, and this keeps the rest
+   */
+  u16 pouch[RF_POUCH_ROOM][2];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -286,6 +295,7 @@ RF_SAVE_AT(stun_perks, 3027);
 RF_SAVE_AT(village_night, 3028);
 RF_SAVE_AT(discord_id, 3029);
 RF_SAVE_AT(discord_key, 3045);
+RF_SAVE_AT(pouch, 3466);
 #undef RF_SAVE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
