@@ -128,6 +128,7 @@ function hall({
   cpu.setU8(SAVE + CHEFS + 112 + 8, 3);
   cpu.native.set(EXTERNS.rf_hall_xp, () => {
     assert.equal(reg(4), KITCHEN);
+    // Linked without the Guild perks (no rf_felyne_hall_meal_xp): the game's 10 XP.
     assert.equal(reg(6), 10);
     calls.push("xp");
     return reg(5) === 1 ? 1 : 0;

@@ -315,6 +315,10 @@ static u8 *local_hunter(struct rf_menu *call) {
 #define SAVE_SKILLS 0x69942 /* the kitchen skills taken for the next quest, a byte a chef */
 #define LINES 4             /* a message's lines, at most (the game's has five) */
 
+/* perks.c, linked with the Guild perks (weak: 0 otherwise): a chef's XP for a meal here, which
+ * also counts the meal toward the perks' Meals eaten and doubles with Fast Learners. */
+__attribute__((weak)) s32 rf_felyne_hall_meal_xp(u32 chef, s32 xp);
+
 static char page[160];
 static u32 page_len;
 static u32 page_lines;
@@ -369,7 +373,8 @@ static void eat(void) {
   for (s32 i = 0; i < CHEFS; i++) {
     u8 *chef = chefs + i * CHEF_SIZE;
     if (*(s8 *)(chef + CHEF_COOKED) != 3) continue;
-    const u32 up = ((u32(*)(u8 *, s32, s32))rf_hall_xp)(k, i, XP_PER_MEAL) & 0xFF;
+    const s32 xp = rf_felyne_hall_meal_xp ? rf_felyne_hall_meal_xp((u32)i, XP_PER_MEAL) : XP_PER_MEAL;
+    const u32 up = ((u32(*)(u8 *, s32, s32))rf_hall_xp)(k, i, xp) & 0xFF;
     if (up == 1) level_ups |= 1u << i;
     s16 *mood = (s16 *)(chef + CHEF_MOOD);
     if (*mood < MOOD_MAX) {

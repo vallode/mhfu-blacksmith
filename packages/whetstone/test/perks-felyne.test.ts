@@ -105,7 +105,7 @@ const FELYNE = [
  * The blob, its calls, and the game's own functions. `found` is the disc's
  * Felyne track; when it isn't, the comrade's and Kitchen's parts aren't either.
  */
-function felyne({ found = true } = {}) {
+function felyne({ found = true, init = true } = {}) {
   const data = {
     rf_felyne_rob_disc: Buffer.alloc(12 * 4),
     rf_kitchen_pantry_disc: Buffer.alloc(9),
@@ -227,7 +227,7 @@ function felyne({ found = true } = {}) {
   });
   cpu.native.set(PAD_READ, () => 1);
 
-  g.init();
+  if (init) g.init();
   /**
    * Owns the island's perks by their bit in felyne_perks. felyne_moved is set
    * first, so the old places' move doesn't run.
@@ -281,6 +281,9 @@ function felyne({ found = true } = {}) {
     update,
     clear,
     mealXp,
+    /** A meal at the Gathering Hall's table: the XP the chef gets for it (hall-meals.c). */
+    hallMealXp: (chef: number, amount: number) =>
+      cpu.call(g.symbol("rf_felyne_hall_meal_xp"), [chef, amount]) >>> 0,
     frame,
     rand: (value: number) => (rand = value),
     randCalls: () => randCalls,
@@ -572,6 +575,55 @@ test("Fast Learners doubles the meal's XP, and the first chef counts the meal", 
   plain.mealXp(1, 10);
   assert.equal(plain.gateMeals(), 1);
   assert.equal(plain.xpArgs.at(-1), 10, "without the perk the XP is as the game's");
+});
+
+test("a meal at the Gathering Hall's table counts as eaten, and Fast Learners doubles its XP", () => {
+  const f = felyne();
+  f.own("Fast Learners");
+  f.cpu.setU8(SAVE_CHEFS + 1 * RECORD_BYTES, 3);
+  f.cpu.setU8(SAVE_CHEFS + 2 * RECORD_BYTES, 3);
+  assert.equal(f.hallMealXp(1, 10), 20, "Fast Learners gives twice the XP");
+  assert.equal(f.gateMeals(), 1, "the first working chef counts the meal");
+  assert.equal(f.hallMealXp(2, 10), 20);
+  assert.equal(f.gateMeals(), 1, "the second working chef doesn't count it again");
+
+  const plain = felyne();
+  plain.cpu.setU8(SAVE_CHEFS + 1 * RECORD_BYTES, 3);
+  assert.equal(plain.hallMealXp(1, 10), 10, "without the perk the XP is as the game's");
+  assert.equal(plain.gateMeals(), 1);
+
+  // A chef who isn't working doesn't count it; the first working one does.
+  const late = felyne();
+  late.cpu.setU8(SAVE_CHEFS + 3 * RECORD_BYTES, 3);
+  late.hallMealXp(2, 10);
+  assert.equal(late.gateMeals(), 0, "a chef who isn't working doesn't count it");
+  late.hallMealXp(3, 10);
+  assert.equal(late.gateMeals(), 1);
+
+  // No working chef: nothing to count.
+  const none = felyne();
+  assert.equal(none.hallMealXp(0, 10), 10);
+  assert.equal(none.gateMeals(), 0);
+
+  // The count stops at its top.
+  const full = felyne();
+  full.cpu.setU8(SAVE_CHEFS, 3);
+  full.cpu.setU16(GATE_MEALS, 0xffff);
+  full.hallMealXp(0, 10);
+  assert.equal(full.gateMeals(), 0xffff, "the count stays at 0xffff");
+
+  // The Kitchen's code not found: no count and no doubling, as at the Kitchen.
+  const unfound = felyne({ found: false });
+  unfound.own("Fast Learners");
+  unfound.cpu.setU8(SAVE_CHEFS, 3);
+  assert.equal(unfound.hallMealXp(0, 10), 10, "Fast Learners isn't built");
+  assert.equal(unfound.gateMeals(), 0, "the meal isn't counted");
+
+  // Before the save data is set up: the XP as the game's, nothing counted.
+  const early = felyne({ init: false });
+  early.cpu.setU8(SAVE_CHEFS, 3);
+  assert.equal(early.hallMealXp(0, 10), 10);
+  assert.equal(early.gateMeals(), 0);
 });
 
 /** The disc's Kitchen tables, and the bytes a tier's best boost writes. */

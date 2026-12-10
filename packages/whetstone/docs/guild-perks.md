@@ -296,7 +296,8 @@ Chef and Head Chef answer that roll with one under 6,666, one under 5,000
 and 0, so the strongest of the three owned applies. Fast Learners doubles
 the 10 experience each working chef earns from a meal; the first working
 chef's meal also counts a meal eaten, and meals eaten are counted from now
-on (an old save starts at 0). Full Pantry writes 16 into each of the nine
+on (an old save starts at 0). A meal at the Gathering Hall's table (Hall
+meals) counts and doubles as one in the Kitchen does. Full Pantry writes 16 into each of the nine
 ingredient counts the menu offers by the first chef's level, so every
 ingredient is on offer. Banquet makes each meal's two effects the best each
 stat reaches in its tier, its negative effects too. Better BBQ moves each of
