@@ -367,7 +367,7 @@ enum {
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
 #define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's or High/G Rank's */
-#define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found (u16 from here on) */
+#define NEEDS_POUCH 128   /* what Lost pouch would take (lost_pouch_fits), and the hunter's copy found (u16 from here on) */
 #define NEEDS_BREAK 1024 /* one monster to hunt, with a part to break and the health for it */
 #define DULL_SHARE 8
 #define NEEDS_ROAM 256   /* a large monster that can follow, on a map with somewhere to follow to */

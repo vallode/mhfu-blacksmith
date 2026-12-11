@@ -388,7 +388,8 @@ static void new_quest(u8 *q, u8 *header) {
   kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
-  if (rf_in_ram_words(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
+  if (rf_in_ram_words(hunter) && save && lost_pouch_fits() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
   /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
   if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;

@@ -1,7 +1,8 @@
 /**
  * The pact's pouch penalties over the live pouch's slots past 24
  * (pouch-slots.c): every one that reads or changes the pouch reaches them.
- * Lost pouch's own tests are in pact.test.ts.
+ * Lost pouch's own tests are in pact.test.ts, and a bowgunner's in
+ * pact-kinds.test.ts.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -23,6 +24,7 @@ import {
   type Quest,
   offers,
   take,
+  next,
 } from "./pact-harness.js";
 import { questOffering, penalty } from "./pact-helpers.js";
 
@@ -230,6 +232,60 @@ test("with 24 slots Light pack leaves a stack past 24", () => {
   assert.equal(q.cpu.u16(POUCH + 2), 5);
   assert.equal(q.cpu.u16(MOVED + 25 * 4 + 2), 10, "slot 25 is past the 24");
   assert.deepEqual([q.cpu.u16(ITEM_BOX), q.cpu.u16(ITEM_BOX + 2)], [NORMAL_S, 5]);
+});
+
+test("Lost pouch leaves a bowgunner's shots in the live pouch's slot past 24", () => {
+  const lost = penalty(/^Lost pouch/);
+  const q = pouchQuest(32);
+  q.cpu.setU8(HUNTER + 0x4e9, BOWGUN);
+  // 10 Potions in slot 0; 10 Normal S Lv1 in slot 25, 3 Potions in 26, 2 Antidotes in 27.
+  loadPouch(
+    q,
+    [0x000a_0001],
+    [
+      [25, 0x000a_0060],
+      [26, 0x0003_0001],
+      [27, 0x0002_0003],
+    ],
+  );
+  questOffering(lost, 1, "hunt", q);
+  take(q, lost);
+  assert.equal(q.cpu.u32(MOVED + 25 * 4), 0x000a_0060, "the shots stay");
+  assert.equal(q.cpu.u32(MOVED + 26 * 4), 0, "the Potions go");
+  assert.equal(q.cpu.u32(MOVED + 27 * 4), 0, "the Antidotes go");
+  assert.deepEqual(readBox(q, 2), [
+    [1, 13],
+    [3, 2],
+  ]);
+});
+
+/** The item box's first `n` slots, as [item, amount]. */
+const readBox = (q: Quest, n: number) =>
+  Array.from({ length: n }, (_, k) => [
+    q.cpu.u16(ITEM_BOX + k * 4),
+    q.cpu.u16(ITEM_BOX + k * 4 + 2),
+  ]);
+
+test("Lost pouch counts a bowgunner's stacks past 24 towards the three it needs", () => {
+  const lost = penalty(/^Lost pouch/);
+  const offered = (slots: number) => {
+    const q = pouchQuest(slots);
+    q.cpu.setU8(HUNTER + 0x4e9, BOWGUN);
+    // Only shots in the first 24; Potions, Antidotes and Mega Potions in slots 25 to 27.
+    loadPouch(
+      q,
+      [0x000a_0060],
+      [
+        [25, 0x0003_0001],
+        [26, 0x0002_0003],
+        [27, 0x0001_0004],
+      ],
+    );
+    for (let n = 1; n < 100; n++) if (next(q, n).some(lost)) return true;
+    return false;
+  };
+  assert.ok(offered(32), "32 slots: the three past 24 count");
+  assert.ok(!offered(GAME), "24 slots: they're past the pouch");
 });
 
 test("No rapid fire, Crag or Clust takes Crag and Clust S from a slot past 24", () => {

@@ -379,6 +379,51 @@ static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
 static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SHOT_ITEMS; }
 static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
 static int bowgun(u8 *hunter) { return hunter && hunter[HUNTER_WEAPON_KIND] == BOWGUN; }
+/*
+ * Lost pouch leaves a bowgunner's shots in the pouch, which a gun can't hunt
+ * without (a bow fires without its coatings): set with the offers, from the
+ * hunter they were made for, for its card; the seal reads the hunter's
+ * weapon again and goes by that (seal).
+ */
+static u8 keeps_shots;
+/* What a bowgunner must lose besides shots for Lost pouch to cost them a jackpot's worth: stacks. */
+#define LOST_GUN_STACKS 3
+static u16 *pouch_extra(void);
+static u32 pouch_slots(void);
+/*
+ * Whether the item box takes some of a stack of `item`, as stash() would put
+ * it: onto a stack of it with room, else into a free slot, `free` of which
+ * are left (one used up here).
+ */
+static int box_takes(u32 item, u32 *free) {
+  const u16 *box = (const u16 *)(save + SAVE_ITEM_BOX);
+  for (u32 s = 0; s < BOX_SLOTS; s++) {
+    if (box[s * 2] == item && box[s * 2 + 1] < STACK) return 1;
+  }
+  if (!*free) return 0;
+  --*free;
+  return 1;
+}
+/* Whether Lost pouch takes the stack at `slot`: a bowgunner's shots stay, and so does what the box can't take. */
+static int losable(const u16 *slot, u32 *free) {
+  return slot[0] && slot[1] && !(keeps_shots && is_shot(slot[0])) && box_takes(slot[0], free);
+}
+/* The stacks Lost pouch would take; past slot 24 too, where the live pouch has more. */
+static u32 losable_items(void) {
+  const u16 *box = (const u16 *)(save + SAVE_ITEM_BOX);
+  u32 free = 0;
+  for (u32 s = 0; s < BOX_SLOTS; s++) free += !box[s * 2];
+  const u16 *p = (const u16 *)(save + SAVE_POUCH);
+  u32 n = 0;
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) n += losable(p + k, &free);
+  const u16 *w = pouch_extra();
+  if (w) {
+    for (u32 k = POUCH_SLOTS * 2; k < pouch_slots() * 2; k += 2) n += losable(w + k, &free);
+  }
+  return n;
+}
+/* Whether Lost pouch would cost this hunter enough: a stack, or LOST_GUN_STACKS for a bowgunner. */
+static int lost_pouch_fits(void) { return losable_items() >= (keeps_shots ? LOST_GUN_STACKS : 1); }
 
 /* Cursed (its skills are `curses` in pact.c): the window's draw, and what the seal wrote. */
 static u8 curse = NO_CURSE; /* the window's curse (one at most: they share a group), an index into curses */

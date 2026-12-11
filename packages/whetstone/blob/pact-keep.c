@@ -37,7 +37,8 @@ static u32 pouch_slots(void) { return pouch_extra() ? rf_pouch_size() : POUCH_SL
  * from the save's pouch, the hunter's copy, which the game uses in the
  * quest, and the HUD's, where it holds the same; what doesn't fit stays in
  * all three; then the slots past 24 more pouch slots add, which only the
- * HUD's has. Only where the hunter's copy is found (new_quest).
+ * live pouch has. A bowgunner keeps their shots (keeps_shots). Only where
+ * the hunter's copy is found (new_quest).
  */
 static void lose_pouch(u8 *q, u8 *hunter) {
   u16 *live = live_pouch(hunter); /* there: seal() checked */
@@ -47,7 +48,7 @@ static void lose_pouch(u8 *q, u8 *hunter) {
   u16 *pouch = (u16 *)(save + SAVE_POUCH);
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
     if (!pouch[k] || !pouch[k + 1]) pouch[k] = pouch[k + 1] = 0;
-    else stash(pouch + k);
+    else if (!(keeps_shots && is_shot(pouch[k]))) stash(pouch + k);
     live[k] = pouch[k], live[k + 1] = pouch[k + 1];
     if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
   }
@@ -56,7 +57,7 @@ static void lose_pouch(u8 *q, u8 *hunter) {
   if (!w) return;
   for (u32 k = POUCH_SLOTS * 2; k < pouch_slots() * 2; k += 2) {
     if (!w[k] || !w[k + 1]) w[k] = w[k + 1] = 0;
-    else stash(w + k);
+    else if (!(keeps_shots && is_shot(w[k]))) stash(w + k);
   }
 }
 
@@ -143,7 +144,8 @@ static void dry_call(u8 *arg) {
 
 /*
  * Whether the pouch, or the quest's supply box, has a healing item (Dry's
- * cost). The first 24 decide whether it's offered, as NEEDS_POUCH does.
+ * cost). The first 24 decide whether it's offered (NEEDS_POUCH counts past
+ * them too, as Lost pouch empties them).
  */
 static int has_healing(u8 *header) {
   const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
@@ -428,8 +430,15 @@ static void seal(u8 *q) {
      * offered) holds, and its penalty waits for the hunter (keep).
      */
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
-    /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
-    if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
+    /*
+     * Nor Lost pouch's, where the pouch the game uses isn't the one that was
+     * offered for, or it no longer costs enough: it goes by the weapon held
+     * now (keeps_shots), which the card may have been drawn before.
+     */
+    if (offer[k].penalty == LOST_POUCH) {
+      keeps_shots = hunter && bowgun(hunter);
+      if (!live_pouch(hunter) || !lost_pouch_fits()) continue;
+    }
     /* The gunner pacts on a hunter who isn't a bowgunner: neither. Light pack and No rapid fire need the hunter's pouch. */
     if (offer[k].penalty == LIGHT_PACK || offer[k].penalty == JAMMED || offer[k].penalty == NO_SHOTS) {
       if (hunter && !bowgun(hunter)) continue;

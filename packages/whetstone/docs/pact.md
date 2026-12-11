@@ -311,13 +311,22 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                        | What it does                                                                                                      | Zenny (× pay) | Rare item | Leaves out      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------- | --------- | --------------- |
-| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                  | 10×           | ×5        | One cart, Frail |
-| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home | 8×            | ×4        |                 |
-| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                         | 7×            | ×4        | Frail           |
-| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                          | 5×            | ×3        | Weary           |
-| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                     | 10×           | ×5        | Dull, Brittle   |
+| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- |
+| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail |
+| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                 |
+| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail           |
+| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary           |
+| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle   |
+
+A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
+them (items 96 to 127) in the pouch, past slot 24 too, and its card says
+"Lost pouch: all but your shots". It's offered to one only where it would
+take at least three stacks of something else (past slot 24 too), so the
+jackpot costs what it pays for; any other hunter needs one. Only stacks the
+item box can take count: onto a stack of the item with room, else into a free
+slot. The seal reads the weapon again and goes by the one held then: if that
+leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
 
 Glass, Lost pouch and Exhausted fit a quest with gathering points and no
 large monster too; the others need one.
@@ -379,7 +388,8 @@ EU (seen in a savestate), and the HUD keeps one more for the item bar, at
 the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
 of all three, leaving in each what the item box has no room for. The
 jackpot is offered only where the hunter's copy holds what the save's does
-and the pouch isn't empty, and if they differ by the time the pact is
+and it would take a stack the item box has room for (three for a
+bowgunner, above), and if they differ by the time the pact is
 sealed, it's neither held nor paid; the HUD's copy (seen on EU) is changed only
 where it matches too, with at least three filled slots, so a chance match
 elsewhere isn't written over.
