@@ -200,6 +200,21 @@ export function sampleBoards(
   return timer;
 }
 
+/**
+ * The linker's `linked`: the account's Early Tester, if it's due (marks.ts,
+ * given as the link is made), then the bot's reply edited. `marks` is read
+ * when a link is made, as it's made after the linker.
+ */
+export function onLinked(
+  marks: () => Marks | undefined,
+  edit?: (waiting: Waiting, row: HunterRow) => void,
+): (waiting: Waiting, row: HunterRow) => void {
+  return (waiting, row) => {
+    marks()?.linked(row.discordId, row.linkedAt);
+    edit?.(waiting, row);
+  };
+}
+
 export async function startServer(options: ServerOptions): Promise<Server> {
   let store: SqliteStore | undefined;
   let linker: Linker | undefined;
@@ -209,12 +224,13 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     store = new SqliteStore(options.linkDb ?? ":memory:");
     statsStore = new StatsStore(options.linkDb ?? ":memory:");
     const links = store;
+    const edit = options.discordAppId
+      ? discordEditor(options.discordAppId, options.fetcher)
+      : undefined;
     const hunts = new HuntLog({ stats: statsStore, known: (id) => !!links.get(id) });
     linker = new Linker({
       store,
-      linked: options.discordAppId
-        ? discordEditor(options.discordAppId, options.fetcher)
-        : undefined,
+      linked: onLinked(() => marks, edit),
       other: (from, payload) => hunts.packet(from, payload),
       // Unlinked or relinked: the old ID's rows move or go, and no open login is it any more.
       replaced: (from, to) => {

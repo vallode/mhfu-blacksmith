@@ -97,13 +97,17 @@ can stand in for them. On top:
   earns marks, small icons Whetstone draws on its hunters' name tags in the
   Online Gathering Hall in place of the weapon icon. They are the account's
   for good, kept in the links file's `marks` table even when it unlinks every
-  hunter. Early Tester goes to every account that first linked a hunter
-  before `EARLY_TESTER_UNTIL` (a date, `2027-01-31`); while that's unset,
-  every linked account gets it. An account shows the mark it picks with the
+  hunter. Early Tester goes to every account that links a hunter before
+  `EARLY_TESTER_UNTIL` (a date, `2027-01-31`), as the link is made, so
+  linking again later doesn't lose it (accounts linked before marks existed
+  get it on their first ask, by when they first linked); while that's unset,
+  every link gets it, and keeps it once the date is set. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103), and is answered
-  with the mark of each hunter in the hall who has one, by MAC.
+  with the mark of each hunter in the hall who has one, by MAC; at most once
+  a second a connection (`MARKS_ASK_GAP_MS`), as each answer looks its
+  hunters up.
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);

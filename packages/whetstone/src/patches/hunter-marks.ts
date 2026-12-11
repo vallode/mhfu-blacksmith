@@ -92,8 +92,8 @@ export const hunterMarks: LoaderFeature = {
         rf_marks_units: extra.externs.rf_extra_units!,
         rf_marks_members: members,
       },
-      // Known by its target in the blob.
-      calls: [{ call: icon.call, target: icon.cap }],
+      // Known by its site in the blob: other features may take cap's other calls.
+      calls: [{ call: icon.call, target: icon.cap, site: "rf_marks_site" }],
       finish: (applied) => report(applied),
     };
   },

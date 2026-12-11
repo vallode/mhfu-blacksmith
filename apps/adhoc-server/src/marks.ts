@@ -9,8 +9,10 @@
  * A mark's number is the disc's icon for it (packages/whetstone/assets/marks/).
  *
  * - Early Tester (1): every account that linked a hunter before
- *   `earlyTesterUntil`, given on the first ask after that. With no cutoff set
- *   yet, every linked account is still early and gets it.
+ *   `earlyTesterUntil`. Given as the link is made (`linked`), so linking the
+ *   hunter again later, which stamps it anew, can't lose it; accounts that
+ *   linked before marks existed get it on the first ask instead, from their
+ *   hunters' link times. With no cutoff set yet, every link is still early.
  *
  * An account shows the mark it chose (the bot's /mark, through api.ts's
  * /marks), or none; until it chooses, its lowest.
@@ -32,6 +34,9 @@ export const MARKS_ASK = 11;
 export const MARKS = 12;
 
 export const EARLY_TESTER = 1;
+
+/** The shortest time between two MARKS_ASKs the hub answers from one connection (the disc asks every 3 s). */
+export const MARKS_ASK_GAP_MS = 1000;
 
 /** Hunters listed in one MARKS, at most: a hall room holds six. */
 export const MARKS_MAX = 16;
@@ -83,6 +88,13 @@ export class Marks {
       return marks;
     store.give(discordId, EARLY_TESTER, this.now());
     return [...marks, EARLY_TESTER].sort((a, b) => a - b);
+  }
+
+  /** A hunter was linked to the account at `at` (ms): Early Tester, if that's before the cutoff. */
+  linked(discordId: string, at: number): void {
+    const { store, earlyTesterUntil } = this.options;
+    if (earlyTesterUntil !== undefined && at >= earlyTesterUntil) return;
+    if (!store.marks(discordId).includes(EARLY_TESTER)) store.give(discordId, EARLY_TESTER, at);
   }
 
   /** The mark the account shows: the one it chose, if it still has it, else its lowest; 0 for none. */

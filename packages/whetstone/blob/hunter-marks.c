@@ -18,7 +18,9 @@
  * The server knows whose mark is whose by the linked hunter each login has
  * proven (link.c's HELLO, CHALLENGE and PROOF), and the hall is a login of
  * its own, after the village's. So a linked hunter proves itself again on
- * this socket once it opens, as link.c does in the village.
+ * this socket once it opens, as link.c does in the village. FORGET (an
+ * unlinked save) clears the save's link here too; a wrong proof gets no
+ * answer, and WRONG only answers link.c's button entries.
  */
 #include "beacon.h"
 #include "game.h"
@@ -27,6 +29,7 @@
 
 /* Found per disc. */
 extern const u8 rf_marks_cap[];      /* cap(hud, x, y, sprite): the tag's weapon icon */
+extern const u8 rf_marks_site[];     /* hook 8's site for the tag's call to it */
 extern const u8 rf_fill[];           /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
 extern u8 *const rf_marks_state[];   /* the global holding the network state */
 extern const u8 rf_marks_link[];     /* the game's net code's state: +0 its phase, +5 how far it's up */
@@ -63,7 +66,7 @@ static const u16 member_lists[] = {0x57c, 0x89c, 0xbc0};
 #define MARKS_PORT 20103 /* the Wardrobe's is 20102 */
 #define MAGIC 0x314b4e4c /* 'LNK1' */
 #define HEADER 8
-enum { HELLO = 1, CHALLENGE, PROOF, KNOWN };
+enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define ID_LEN 16
 #define NONCE_LEN 16
 #define TAG_LEN 8
@@ -200,6 +203,15 @@ static void ask(u8 *ctrl) {
       proven = 1; /* our marks come with the next answer */
       continue;
     }
+    if (in[4] == FORGET) {
+      /* The server doesn't know this save's link (/unlink): forget it as link.c does, and stop. */
+      hellos = HELLOS;
+      struct rf_save_data *data = rf_save_data();
+      if (length >= HEADER + ID_LEN && linked() && same(in + HEADER, data->discord_id, ID_LEN)) {
+        for (u32 k = 0; k < ID_LEN; k++) data->discord_id[k] = data->discord_key[k] = 0;
+      }
+      continue;
+    }
     if (in[4] != MARKS_ANSWER || length < HEADER + 4) continue;
     const u32 count = in[HEADER];
     if (count > MARKS_MAX || (u32)length < HEADER + 4 + count * ENTRY) continue;
@@ -253,7 +265,8 @@ static void draw(u32 hud, u32 n, s32 x, s32 y) {
 
 static void tag(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->game != rf_marks_cap) return;
+  /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
+  if (m->handled || m->site != (u32)rf_marks_site) return;
   const u32 mark = mark_of(m->s2);
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];

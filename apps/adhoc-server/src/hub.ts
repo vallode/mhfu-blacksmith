@@ -91,7 +91,7 @@ import {
   v1ToState,
 } from "./ghost.js";
 import { type Linker } from "./link.js";
-import { isMarksAsk, type Marks } from "./marks.js";
+import { MARKS_ASK_GAP_MS, isMarksAsk, type Marks } from "./marks.js";
 import {
   HALLS,
   HALL_PORT,
@@ -219,6 +219,8 @@ function chatText(text: string): Uint8Array {
 
 class Conn {
   inbuf: Uint8Array = EMPTY;
+  /** When the hub last answered this connection's MARKS_ASK (marks.ts). */
+  marksAt?: number;
   /** What's waiting to be sent, in one buffer: out[0..outLen). */
   out?: Uint8Array;
   outLen = 0;
@@ -893,7 +895,11 @@ export class Hub {
     if (isMarksAsk(payload)) {
       // The hall's marks, its members' proven hunters looked up; nothing outside a hall.
       const group = ctl?.group;
+      // At most one answer a MARKS_ASK_GAP_MS a connection: each looks its members up.
+      const now = this.now();
+      if (conn.marksAt !== undefined && now - conn.marksAt < MARKS_ASK_GAP_MS) return;
       if (this.options.marks && group && group.hall >= 0 && !conn.closed) {
+        conn.marksAt = now;
         const members = [...group.members].map((m) => ({ mac: m.macRaw!, hunter: m.hunter }));
         this.datagram(BEACON_BSSID, port, conn, this.options.marks.packet(members));
       }

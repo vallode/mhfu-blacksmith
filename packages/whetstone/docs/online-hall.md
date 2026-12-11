@@ -132,7 +132,8 @@ and permanent; `/mark` in Discord picks which one shows, or none.
 
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
 y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
-  0x088357C8 (JP and FUC 0x088357F0); hook 8 takes that call. The loop's
+  0x088357C8 (JP and FUC 0x088357F0); hook 8 takes that call, and the blob
+  knows it by its site, as `cap` draws much of the HUD. The loop's
   `$s2` is the tag's unit slot: its unit's player number (+0x1E6) gives the
   player's record (players + 0x30 + n × 0x8C), whose hunter ID (+0x81) is
   matched against the net manager's members to give the hunter's MAC; the
@@ -149,7 +150,8 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   proven. So once the first MARKS comes back, a linked save sends HELLO on
   this socket (up to four times, 5 seconds apart, until answered) and answers the
   CHALLENGE as [linking](multiplayer.md#linking-to-discord) does; a MAC alone
-  proves nothing.
+  proves nothing. A FORGET (a save unlinked with `/unlink`) clears the save's
+  link there too and stops the HELLOs; a wrong proof gets no answer.
 
 Seen on EU, PPSSPP master, two instances on a local Whetstone server: the
 linked hunter's tag had the gem on both screens from the moment it came in,

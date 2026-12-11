@@ -424,7 +424,7 @@ export const CALL_ORDER = [
   questEnd,
   overrun,
   saveAnywhere,
-  // hunter-marks.c knows its call by its target.
+  // hunter-marks.c knows its call by its site.
   hunterMarks,
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
