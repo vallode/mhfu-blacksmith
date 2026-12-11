@@ -89,6 +89,10 @@ function game({ town = false } = {}) {
     rf_ambient_next: 0x09a4f080,
     rf_ambient_slot: 8,
     rf_photo_mode: 1,
+    // No scene draw or frame found: no looks.
+    rf_photo_scene_draw: 1,
+    rf_photo_ge_list: 1,
+    rf_photo_lists: 1,
   };
   const targets = Buffer.alloc(TOWN_SKIPPED.length * 4);
   if (town) targets.writeUInt32LE(0x09a7a578, 0);
@@ -99,6 +103,7 @@ function game({ town = false } = {}) {
       rf_version: menuVersion(),
       // Without the town's calls, photo mode has no row in the village.
       rf_photo_town: targets,
+      rf_photo_buffers: Buffer.alloc(8),
     },
     hooks: {
       originals: [

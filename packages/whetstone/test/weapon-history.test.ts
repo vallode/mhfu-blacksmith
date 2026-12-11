@@ -88,7 +88,13 @@ const SMITHY = {
   rf_card_name_object: 0x09a0030c,
 };
 
-function game(options: { favorites?: boolean; card?: boolean } = {}) {
+/** pouch-slots.c's, as native stubs: W at `LIVE` with `slots` slots, and its window's home. */
+const LIVE_FN = 0x09b60000;
+const SIZE_FN = 0x09b60010;
+const HOME_FN = 0x09b60020;
+const LIVE = 0x09b61000;
+
+function game(options: { favorites?: boolean; card?: boolean; pouch?: number } = {}) {
   const [large0, large1, large2] = largeMonsterBits([
     { largeMonsters: [{ monsterId: RATHALOS }, { monsterId: TIGREX }] },
     {
@@ -135,6 +141,9 @@ function game(options: { favorites?: boolean; card?: boolean } = {}) {
       rf_boon_raise: RAISE,
       rf_boon_game: 0x09a00400,
       rf_boon_melee: MELEE,
+      ...(options.pouch
+        ? { rf_pouch_live: LIVE_FN, rf_pouch_size: SIZE_FN, rf_pouch_home: HOME_FN }
+        : {}),
     },
     data: {
       rf_boon_vtables: Buffer.from(new Uint32Array([VTABLE, 0]).buffer),
@@ -167,6 +176,9 @@ function game(options: { favorites?: boolean; card?: boolean } = {}) {
     },
   });
   const { cpu } = g;
+  cpu.native.set(LIVE_FN, () => LIVE);
+  cpu.native.set(SIZE_FN, () => options.pouch ?? 24);
+  cpu.native.set(HOME_FN, () => 0);
   /** The game's sort, by ID here: the used slots, with their used byte, into the buffer. */
   cpu.native.set(SORTED, () => {
     const used: Buffer[] = [];
@@ -638,8 +650,8 @@ test("boons by rank, and a byte per weapon with whether it has an element", () =
 });
 
 /** A game at the chosen weapon's rows, with `hunts` on box slot 0's weapon `id`. */
-function offering(id: number, hunts: number) {
-  const g = game();
+function offering(id: number, hunts: number, pouch?: number) {
+  const g = game({ pouch });
   g.slot(0, id);
   g.equip(0);
   for (let n = 0; n < hunts; n++) g.clear({ [RATHALOS]: 1 });
@@ -711,6 +723,52 @@ test("an ore is asked in larger amounts, from the Item Box and then the pouch", 
   assert.equal(g.cpu.u16(ITEM_BOX + 6 * 4), 0);
   assert.equal(g.cpu.u16(POUCH + 2), 4);
   assert.match(g.shop(DOWN).text, /holds all the boons/);
+});
+
+test("with more pouch slots, the material counts and is taken past the save's 24 too", () => {
+  // 40 slots: 1 Machalite in the save's pouch, 1 in slot 30, 2 in the box; 3 asked.
+  const g = offering(8, 60, 40);
+  g.cpu.setU16(POUCH, MACHALITE);
+  g.cpu.setU16(POUCH + 2, 1);
+  g.cpu.setU16(LIVE + 30 * 4, MACHALITE);
+  g.cpu.setU16(LIVE + 30 * 4 + 2, 1);
+  g.shop(DOWN);
+  g.shop(CROSS);
+  assert.match(g.shop().text, /can't be undone/, "4 held: enough");
+  g.shop(CROSS);
+  assert.equal(g.cpu.u16(ITEM_BOX + 6 * 4), 0, "the box's first");
+  assert.equal(g.cpu.u16(POUCH), 0, "then the save's pouch");
+  assert.deepEqual(
+    [g.cpu.u16(LIVE + 30 * 4), g.cpu.u16(LIVE + 30 * 4 + 2)],
+    [MACHALITE, 1],
+    "slot 30's is left",
+  );
+  assert.ok(
+    g.cpu.calls.some((c) => c.address === HOME_FN),
+    "the window at 0 first",
+  );
+  // Short by the save's 24 alone, enough with slot 30's.
+  const h = offering(8, 60, 40);
+  h.cpu.setU16(LIVE + 30 * 4, MACHALITE);
+  h.cpu.setU16(LIVE + 30 * 4 + 2, 1);
+  h.shop(DOWN);
+  h.shop(CROSS);
+  assert.match(h.shop().text, /can't be undone/);
+  h.shop(CROSS);
+  assert.equal(h.cpu.u16(LIVE + 30 * 4), 0, "slot 30 emptied");
+  // 24 slots, or no pouch code: slot 30 isn't the pouch.
+  for (const pouch of [24, undefined]) {
+    const k = offering(8, 60, pouch);
+    k.cpu.setU16(LIVE + 30 * 4, MACHALITE);
+    k.cpu.setU16(LIVE + 30 * 4 + 2, 1);
+    k.shop(DOWN);
+    k.shop(CROSS);
+    assert.doesNotMatch(
+      k.shop().text,
+      /can't be undone/,
+      `short with ${pouch ?? "no"} pouch slots`,
+    );
+  }
 });
 
 test("no boon without the zenny or before its hunts", () => {

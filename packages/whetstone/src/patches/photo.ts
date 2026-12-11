@@ -52,16 +52,23 @@ import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
+import { findTextExterns } from "./hud-text.js";
+import { ARROWS_SIGNATURE, BOX_SIGNATURE } from "./menu.js";
 import {
   codeSegment,
   findUnique,
+  functionStart,
   hiLo,
+  jalsTo,
   jumpTarget,
   maskImmediates,
   maskWord,
   word,
   segmentWords,
+  segmentWordsOr0,
+  type Segment,
 } from "./mips.js";
+import { prepareSilhouette } from "./silhouette.js";
 
 /** `isPaused`, `pause` and `unpause`, one after another (EU 0x088567B4), masked. */
 export const PAUSE_SIGNATURE = [
@@ -111,6 +118,62 @@ export const AMBIENT_SET_SIGNATURE = [
   0x3c020000, 0x00821021, 0xac400000, 0x3c020000, 0x00821021, 0xac400000, 0x34020000, 0xa482028a,
   0x03e00008, 0x00801021,
 ];
+
+/**
+ * The main loop's frame start (EU 0x08859224, `swap(lists)`): the lists'
+ * `+4`, the frame buffer drawn into, turned over, and that buffer's clear
+ * list queued, from 0x30-byte lists one after another (EU 0x0899CD34, `lui
+ * v0; addiu v0`) whose first two commands set the frame buffer. Masked.
+ */
+export const FRAME_SWAP_SIGNATURE = [
+  0x27bdfff0, 0xafbf000c, 0xafb00008, 0x8c830004, 0x3c020000, 0x00808021, 0x38660001, 0x00061840,
+  0x00661821, 0xac860004, 0x24420000, 0x00031900,
+].map(maskImmediates);
+const CLEAR_LIST_BYTES = 0x30;
+/** VRAM's address for the CPU and the GE's textures; a frame buffer's is an offset into it. */
+const VRAM = 0x04000000;
+
+export interface FrameSites {
+  /** The global holding the main loop's lists object. */
+  lists: number;
+  /** The two frame buffers, as texture addresses. */
+  buffers: [number, number];
+}
+
+/**
+ * The global holding the lists object (EU 0x08A62C40): the frame start's
+ * callers are passed it, `lui v0; jal; lw a0, lo(v0)`, from the main loop
+ * (the function that calls one of them). And the frame buffers from the
+ * clear lists. Or why not.
+ */
+export function findFrameSites(vanillaEboot: Buffer, segment: Segment): FrameSites | string {
+  const noMatch = "this EBOOT's frame start doesn't match";
+  const [swap] = findUnique(vanillaEboot, segment, [FRAME_SWAP_SIGNATURE], maskImmediates);
+  if (swap == null) return noMatch;
+  const at = segmentWordsOr0(vanillaEboot, segment);
+  const clear = hiLo(at(swap + 16), at(swap + 40));
+  const buffers: number[] = [];
+  for (let k = 0; k < 2; k++) {
+    const [fbp, fbw] = [at(clear + k * CLEAR_LIST_BYTES), at(clear + k * CLEAR_LIST_BYTES + 4)];
+    if (fbp >>> 24 !== 0x9c || fbw >>> 24 !== 0x9d || (fbw & 0xffff) !== 512) {
+      return "this EBOOT's frame buffers don't match";
+    }
+    buffers.push((VRAM | (fbp & 0x1fffff)) >>> 0);
+  }
+  const globals = new Set<number>();
+  for (const call of jalsTo(vanillaEboot, segment, swap)) {
+    const start = functionStart(vanillaEboot, segment, call);
+    if (start == null) continue;
+    for (const outer of jalsTo(vanillaEboot, segment, start)) {
+      const [lui, lw] = [at(outer - 4), at(outer + 4)];
+      if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23 || ((lw >>> 16) & 31) !== 4) continue;
+      if (((lw >>> 21) & 31) !== ((lui >>> 16) & 31)) continue;
+      globals.add(hiLo(lui, lw));
+    }
+  }
+  if (globals.size !== 1) return noMatch;
+  return { lists: [...globals][0]!, buffers: [buffers[0]!, buffers[1]!] };
+}
 
 /** The town's play update (EU 0x09A6C180), whole, with `maskImmediates`. */
 export const TOWN_UPDATE_SIGNATURE = [
@@ -332,7 +395,7 @@ export function photoReport(linked: boolean, inMenu = true, town = inMenu): Repo
   const where = town ? "In a quest or in town (not online)" : "In a quest";
   const notes = linked
     ? [
-        `${where}, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, the D-pad turns it round what it looks at, △ and × raise and lower it, □ and ○ bring it nearer and further, L and R zoom, SELECT puts it back where it started; START again ends it.`,
+        `${where}, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, △ and × raise and lower it, □ and ○ bring it nearer and further. SELECT shows and hides the panel: its Camera page has the focal length, roll, camera speed, the hunter shown or hidden and a reset; Time runs the game slowed or a frame at a time; Effect has filters, exposure, contrast, highlights, a vignette, grain and letterbox bars. With the panel hidden the D-pad turns the camera round what it looks at and L and R zoom. START again ends it.`,
         inMenu
           ? "It can be turned off and on in game, from the START menu's Whetstone entry."
           : "It starts as this disc's setting, unless the save holds a choice from another disc's START menu: this disc has no START menu entry to change it.",
@@ -343,6 +406,50 @@ export function photoReport(linked: boolean, inMenu = true, town = inMenu): Repo
     notes,
     lines: [],
     summary: `Photo mode: ${linked ? `L+R+START in a quest${town ? " or town" : ""}` : "not applied"}`,
+  };
+}
+
+/** The panel's text and list window, or why not. */
+export function findPanelExterns(
+  vanillaEboot: Buffer,
+  sites: HookSites,
+): Record<string, number> | string {
+  const text = findTextExterns(vanillaEboot, sites);
+  if (typeof text === "string") return text;
+  const [box, arrows] = findUnique(
+    vanillaEboot,
+    sites.segment,
+    [BOX_SIGNATURE, ARROWS_SIGNATURE],
+    maskImmediates,
+  );
+  if (box == null || arrows == null) return "this EBOOT's list window code doesn't match";
+  return {
+    rf_printer: text.rf_printer!,
+    rf_print: text.rf_print!,
+    rf_window: text.rf_window!,
+    rf_box: box,
+    rf_arrows: arrows,
+  };
+}
+
+/** What the looks draw with: the scene's draw and its call, its command list, the frame. */
+export interface LookSites {
+  draw: number;
+  list: number;
+  calls: HookCall[];
+  frame: FrameSites;
+}
+
+export function findLookSites(vanillaEboot: Buffer, segment: Segment): LookSites | string {
+  const scene = prepareSilhouette(vanillaEboot, "off");
+  if (typeof scene === "string") return scene;
+  const frame = findFrameSites(vanillaEboot, segment);
+  if (typeof frame === "string") return frame;
+  return {
+    draw: scene.externs.rf_silhouette_draw!,
+    list: scene.externs.rf_silhouette_list!,
+    calls: scene.calls,
+    frame,
   };
 }
 
@@ -363,11 +470,32 @@ export const photoMode: LoaderFeature = {
       reports.push(notApplied("Photo mode in town", town));
     }
     const sitesInTown = typeof town === "string" ? null : town;
+    // Without the list window and the HUD's text, photo mode has no panel: SELECT resets the camera.
+    const panel = findPanelExterns(game.eboot!, sites);
+    if (typeof panel === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode's panel", panel));
+    }
+    const looks = findLookSites(game.eboot!, sites.segment);
+    if (typeof looks === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode's effects", looks));
+    }
+    const lookSites = typeof looks === "string" ? null : looks;
+    const buffers = Buffer.alloc(8);
+    lookSites?.frame.buffers.forEach((b, k) => buffers.writeUInt32LE(b, k * 4));
     return {
       objects: photoObjects(),
-      externs,
-      data: { rf_photo_town: sitesInTown?.targets ?? Buffer.alloc(TOWN_SKIPPED.length * 4) },
-      ...(sitesInTown && { calls: sitesInTown.calls }),
+      externs: {
+        ...externs,
+        ...(typeof panel === "string" ? {} : panel),
+        rf_photo_scene_draw: lookSites?.draw ?? 1,
+        rf_photo_ge_list: lookSites?.list ?? 1,
+        rf_photo_lists: lookSites?.frame.lists ?? 1,
+      },
+      data: {
+        rf_photo_town: sitesInTown?.targets ?? Buffer.alloc(TOWN_SKIPPED.length * 4),
+        rf_photo_buffers: buffers,
+      },
+      calls: [...(sitesInTown?.calls ?? []), ...(lookSites?.calls ?? [])],
       // Hook 8's calls go in with the START menu entry.
       finish: (linked, inMenu) => photoReport(linked, inMenu, inMenu && sitesInTown !== null),
     };

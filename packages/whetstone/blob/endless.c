@@ -50,6 +50,9 @@ extern u8 rf_endless_default_buf[]; /* where the loader decrypts with buf 0 */
 extern const u8 rf_endless_roll[]; /* roll(quest): the quest's rewards into the reward box */
 extern const u8 rf_endless_test[]; /* 2: testing: first on the Village Chief's board, rewards x4 */
 extern const u8 rf_pouch_slot[]; /* slot(save, k): the pouch's slot k, {u16 item, s16 amount} */
+/* pouch-slots.c's, where it's linked: the live pouch and its slots, 24 to 48. */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+__attribute__((weak)) u32 rf_pouch_size(void);
 extern u8 *const rf_save_object[];
 u32 sceKernelGetSystemTimeLow(void);
 
@@ -212,9 +215,12 @@ static struct {
 } run;
 static struct hunt hunts[MAX_HUNTS];
 static u8 logged; /* hunts noted */
-/* The pouch as the hunter brought it: what a restock tops up to. */
-static u16 pouch_items[POUCH_SLOTS];
-static s16 pouch_amounts[POUCH_SLOTS];
+/*
+ * The pouch as the hunter brought it: what a restock tops up to, every slot
+ * of it (slots 24 on are in the live pouch).
+ */
+static u16 pouch_items[RF_POUCH_MAX];
+static s16 pouch_amounts[RF_POUCH_MAX];
 
 static u32 rnd(u32 n) {
   seed ^= seed << 13;
@@ -473,11 +479,24 @@ typedef struct {
 
 static slot_t *pouch(void) { return ((slot_t * (*)(u8 *, u32)) rf_pouch_slot)(*rf_save_object, 0); }
 
+/* The live pouch past the game's 24 (pouch-slots.c), or 0 where it isn't linked or loaded. */
+static u16 *live_pouch(void) { return rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0; }
+/* The pouch's slots: the game's 24, and more where the live pouch has them. */
+static u32 pouch_slots(u16 *live) { return live ? rf_pouch_size() : POUCH_SLOTS; }
+
+/* Slot k: the game's 24 through `p`, the rest through the live pouch `w`, which holds them. */
+static slot_t *slot_at(slot_t *p, u16 *w, u32 k) {
+  return w && k >= POUCH_SLOTS ? (slot_t *)(w + k * 2) : p + k;
+}
+
 static void snapshot_pouch(void) {
-  const slot_t *p = pouch();
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
-    pouch_items[k] = p[k].item;
-    pouch_amounts[k] = p[k].item ? p[k].amount : 0;
+  slot_t *p = pouch();
+  u16 *w = live_pouch();
+  const u32 n = pouch_slots(w);
+  for (u32 k = 0; k < n; k++) {
+    const slot_t *s = slot_at(p, w, k);
+    pouch_items[k] = s->item;
+    pouch_amounts[k] = s->item ? s->amount : 0;
   }
 }
 
@@ -498,19 +517,22 @@ static s32 from_item_box(u32 item, s32 want) {
 /* Tops the pouch up from the Item Box towards what was brought (`half`: half the way). */
 static u32 restock(int half) {
   slot_t *p = pouch();
+  u16 *w = live_pouch();
+  const u32 n = pouch_slots(w);
   u32 any = 0;
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
+  for (u32 k = 0; k < n; k++) {
+    slot_t *s = slot_at(p, w, k);
     const u32 item = pouch_items[k];
     if (!item) continue;
-    if (p[k].item && p[k].item != item) continue; /* something else took the slot */
-    const s32 have = p[k].item ? p[k].amount : 0;
+    if (s->item && s->item != item) continue; /* something else took the slot */
+    const s32 have = s->item ? s->amount : 0;
     s32 want = pouch_amounts[k] - have;
     if (half) want = (want + 1) / 2;
     if (want <= 0) continue;
     const s32 got = from_item_box(item, want);
     if (!got) continue;
-    p[k].item = (u16)item;
-    p[k].amount = (s16)(have + got);
+    s->item = (u16)item;
+    s->amount = (s16)(have + got);
     any = 1;
   }
   return any;

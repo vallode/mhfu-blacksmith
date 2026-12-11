@@ -1110,7 +1110,7 @@ test("a jackpot's pile stops at the item's share of what recipes need", () => {
   ];
   const { q } = questOfferingIn(quest(capped), glass);
   const list = offers(q.frame());
-  assert.equal(list.find(glass)!.reward, "Dragonite Ore x5 +30000z");
+  assert.equal(list.find(glass)!.reward, "Dragonite Ore x5 +10000z");
   take(q, glass);
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 5]);
@@ -1365,13 +1365,13 @@ test("broken blade: a jackpot, sharpness held at red", () => {
   const q = bladeQuestOffering(broken);
   const list = take(q, broken);
   assert.equal(list.findIndex(broken), 2, "the last pact");
-  assert.equal(list[2]!.reward, "Dragonite Ore x10 +30000z", "as much as Glass");
+  assert.equal(list[2]!.reward, "Dragonite Ore x10 +10000z", "as much as Glass");
   assert.ok(!list.slice(0, 2).some(penalty(/^(Dull|Brittle) blade/)));
   assert.deepEqual(sharpness(q), [50, 50]);
   q.cpu.setU16(HUNTER + 0x10f2, 300);
   q.frame();
   assert.equal(sharpness(q)[0], 50);
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000);
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000);
 });
 
 /** level(hunter, sharpness) as the EU and FUC EBOOTs have it (EU 0x088DAB94, FUC 0x088DD4DC). */
@@ -1504,7 +1504,7 @@ test("names that share words are packed, and read the same on the cards", () => 
   const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
   q.perks(PERK.armory);
   const seen = new Set<string>();
-  for (let n = 1; n <= 300; n++) {
+  for (let n = 1; n <= 600; n++) {
     for (const o of next(q, n)) if (!/^(Zenny|Quest)|z$/.test(o.reward)) seen.add(o.reward);
   }
   assert.deepEqual([...seen].sort(), [...names].sort());

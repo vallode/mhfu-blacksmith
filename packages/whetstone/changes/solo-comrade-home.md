@@ -1,0 +1,1 @@
+fix: Pact: Solo: your Comrade really stays home now: the game takes it out of the quest as it would at the quest's end, so it no longer plays its healing, Demon or Armor horn for you from off the map.

@@ -155,9 +155,10 @@ extern u8 *const rf_pact_stage_manager[];
 extern const u32 rf_pact_units[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOptionalFn): the Comrade's
- * despawn, `despawn(units)`, whose call at the quest's end (game_task) comes
- * through hook 8; 0 where it wasn't found (no Solo). It reads slot 1's unit
- * without testing for one, so Solo puts the units back first.
+ * despawn, `despawn(units)`: Solo calls it, and the quest end's call
+ * (game_task) comes through hook 8; 0 where it wasn't found (no Solo). It reads
+ * slot 1's unit without testing for one, so that call is skipped once Solo
+ * has emptied the slot.
  */
 extern const u32 rf_pact_despawn[];
 extern const u8 rf_pact_stage_lists[];
@@ -223,6 +224,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 /* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
 #define TRAINING_FIRST 20000
 #define TRAINING_END 23000
+/* The Challenge quests (61001 on): of no rank, so their pacts pay a share of their own pay. */
+#define CHALLENGE_FIRST 61000
+#define CHALLENGE_END 62000
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -251,6 +255,14 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
  */
 #define HUNTER_POUCH 0x568
 #define HUD_POUCH (-0x9a)
+/* pouch-slots.c's, where it's linked: the item bar's pouch, moved there from the HUD's. */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+/* And its slots, 24 to 48: slots 24 on are only in that pouch. */
+__attribute__((weak)) u32 rf_pouch_size(void);
+static u16 *hud_pouch(u8 *q) {
+  u16 *w = rf_pouch_live ? rf_pouch_live() : 0;
+  return w ? w : (u16 *)(q + HUD_POUCH);
+}
 
 /* Entities (monsters and the hunter). */
 #define MELEE 5
@@ -337,11 +349,11 @@ enum {
   CLOAKED,
   CLOAKED2,
   CLOAKED3,
+  CAPTURE_ONLY,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
   BLEEDING,
-  CAPTURE_ONLY,
   LOST_POUCH,
   BROKEN,
   PENALTIES
@@ -351,11 +363,11 @@ enum {
 /* What a penalty needs of the quest to mean anything. */
 #define NEEDS_LARGE 1    /* a large monster */
 #define NEEDS_DELIVERY 2 /* an item to deliver */
-#define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
+#define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured, and no goal that asks for a capture */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
 #define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's or High/G Rank's */
-#define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found (u16 from here on) */
+#define NEEDS_POUCH 128   /* what Lost pouch would take (lost_pouch_fits), and the hunter's copy found (u16 from here on) */
 #define NEEDS_BREAK 1024 /* one monster to hunt, with a part to break and the health for it */
 #define DULL_SHARE 8
 #define NEEDS_ROAM 256   /* a large monster that can follow, on a map with somewhere to follow to */
@@ -437,24 +449,25 @@ static const struct {
     {"Cloaked: monsters turn invisible", 1, 21, NEEDS_CLOAK1},
     {"Cloaked: monsters turn invisible", 2, 21, NEEDS_CLOAK2},
     {"Cloaked: monsters turn invisible", 3, 21, NEEDS_CLOAK3},
+    {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
-    {"Capture or nothing: no kills", JACKPOT_WEIGHT, 8, NEEDS_CAPTURE},
     {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_FIELD | NEEDS_POUCH},
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
- * monsters' attack, idle on one never fought. Group 0 is free: it was the
- * monsters' health, which made hunts long rather than hard.
+ * monsters' attack and Capture or nothing, idle or free on one never
+ * fought. Group 0 is free: it was the monsters' health, which made hunts
+ * long rather than hard.
  */
-static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) : 0); }
+static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) : 0); }
 /*
- * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
- * jackpot floor, out of 1000), how many times a hard pact's amount of its
- * rare item it gives, and the penalties a window with it leaves out.
+ * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
+ * times a hard pact's amount of its rare item it gives, and the penalties a
+ * window with it leaves out.
  */
 static const struct {
   u16 percent;
@@ -464,7 +477,6 @@ static const struct {
     {1000, 5, BIT(ONE_CART) | BIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
     {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
     {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
-    {600, 3, BIT(UNSEEN)},                /* Capture or nothing costs nothing on a monster never fought */
     {800, 4, BIT(NO_FLASH) | BIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
@@ -476,13 +488,24 @@ enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
 /* The jackpot's item, when the rank has none to give. */
 #define NO_ITEM 0xffff
 /*
- * Zenny: a percent of what the quest pays, by weight, but at least a set
- * amount for its rank, so a quest that pays little is still worth it.
+ * Zenny: a percent of the rank's pay, by weight. The same for every quest of
+ * a rank and stars, so a gathering quest that pays 12z and a hunt that pays
+ * 60000z of the same stars pay alike.
  */
 static const u8 bonus_percent[4] = {0, 50, 100, 200};
-/* By weight; the last is the jackpots', at 1000 (Glass's), scaled by each one's percent. */
-static const u32 zenny_floor[3][4] = {
-    {600, 1200, 2400, 30000}, {2000, 4000, 8000, 100000}, {4000, 8000, 15000, 200000}};
+/*
+ * A rank's pay by the quest's stars (0 to 11; more count as 11): about what
+ * its quests of those stars pay. Stars the rank has none of take its nearest.
+ */
+#define PAY_STARS 12
+static const u32 rank_pay[3][PAY_STARS] = {
+    /* Low: 1 to 6 stars */
+    {1000, 1000, 1500, 2000, 3000, 4500, 6000, 6000, 6000, 6000, 6000, 6000},
+    /* High: 6 to 9 stars */
+    {5000, 5000, 5000, 5000, 5000, 5000, 5000, 7500, 10000, 12000, 12000, 12000},
+    /* G: 9 to 11 stars */
+    {12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 16000, 24000},
+};
 /* The most a quest pays with its pacts: six digits, as much as any disc quest shows. */
 #define ZENNY_MAX 999999
 
@@ -552,6 +575,8 @@ static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
 /* A Training School quest: its pacts pay its own zenny and rewards, its jackpots its tickets; no pieces. */
 static u8 training;
+/* The rank's pay for the quest's stars (rank_pay); 0 for a quest of no rank, which pays a share of its own. */
+static u32 star_pay;
 static u8 tokens; /* a training quest's jackpot is drawn: only tokens (rf_pact_tokens) fit */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
 static u32 kinds; /* what the quest has (NEEDS_*) */
@@ -619,7 +644,6 @@ static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
 #define COMRADE_SLOTS 3
-static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
@@ -628,15 +652,17 @@ static u8 fumble_wait;            /* frames until a hit drops another find */
 #define FUMBLE_WAIT 30
 /* The pouch at the seal: a find is what it holds more of now. */
 static u16 sealed_pouch[POUCH_SLOTS * 2];
+/* And the live pouch's slots past 24 at the seal (pouch-slots.c): sealed_pouch is the first 24. */
+static u16 sealed_extra[(RF_POUCH_MAX - POUCH_SLOTS) * 2];
 /* A small strip at the top, for what a gathering pact just did. */
-enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY };
+enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY, TOAST_KILLED };
 static u8 toast_kind, toast_frames;
 static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
 static s16 weary;  /* the stamina cap, or 0 */
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
-static u8 jackpot_lost;   /* a faint (or a kill) lost it */
+static u8 jackpot_lost;   /* a faint (or no pay) lost it */
 static u8 jackpot_timed;  /* the quest ended: the speed bonus was paid, or there was none */
 static u32 jackpot_zenny; /* the zenny it adds */
 static s32 jackpot_penalty; /* the faint's penalty without it */
@@ -645,7 +671,8 @@ static s32 reward_seen;     /* the reward as of the last frame: a faint's penalt
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
-static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive */
+static u8 capture_only;   /* Capture or nothing is sealed, and no kill yet */
+static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive while the quest was under way */
 static u8 *quest_seen;    /* the quest state the quest frame hook was last handed */
 static u8 edge_capped;    /* Dull or Broken blade: sharpness held at edge_cap */
 static s16 edge_cap;
@@ -870,7 +897,6 @@ static void quest_frame(u8 *q) {
     }
   }
   if (state == SEALED && taken) {
-    keep_home();
     keep(q);
     keep_gathering(q);
   }
@@ -971,12 +997,12 @@ static void pad(u8 *ctrl) {
 /*
  * No combines: the quest START menu's Combine, the only way to combine in a
  * quest, is greyed, and the game refuses it. Open already when the pact is
- * sealed, it closes the menu. Solo's put back (unbench) comes the same way.
+ * sealed, it closes the menu. Solo's skip of the quest end's despawn (skip_despawn) comes the same way.
  */
 #define MENU_COMBINE 1
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  unbench(arg);
+  skip_despawn(arg);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;

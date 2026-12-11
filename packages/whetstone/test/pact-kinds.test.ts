@@ -594,6 +594,111 @@ test("Light pack and No rapid fire on a pouch whose copy changed before the seal
   }
 });
 
+const LOST = /^Lost pouch/;
+
+/** Three stacks besides shots: 10 Potions, 5 Antidotes (3), 2 Mega Potions (4). */
+const KIT = [stack(1, 10), stack(3, 5), stack(4, 2)];
+
+test("Lost pouch is offered to a bowgunner only with three stacks besides shots to lose", () => {
+  const shots = [stack(NORMAL_1, 7), stack(PIERCE_1, 3)];
+  assert.ok(offersGun(gunQuest({ pouch: [...KIT, ...shots] }), LOST), "three stacks and shots");
+  assert.ok(
+    !offersGun(gunQuest({ pouch: [...KIT.slice(0, 2), ...shots] }), LOST, 100),
+    "two stacks: too little to lose for a jackpot",
+  );
+  assert.ok(!offersGun(gunQuest({ pouch: shots }), LOST, 100), "shots only");
+  assert.ok(
+    offersGun(gunQuest({ kind: 5, pouch: [stack(1, 10)] }), LOST),
+    "no bowgun: one stack is enough, as before",
+  );
+  assert.ok(
+    offersGun(gunQuest({ kind: 5, pouch: shots }), LOST),
+    "shots only, but no bowgun: they go",
+  );
+});
+
+test("Lost pouch counts only the stacks the item box can take", () => {
+  const pouch = [...KIT, stack(NORMAL_1, 7)];
+  /** A full box (99 Herbs, item 2, in every slot) but `own` at its start. */
+  const boxed = (own: number[], kind = BOWGUN) => {
+    const q = gunQuest({ kind, pouch });
+    q.cpu.load(
+      ITEM_BOX,
+      Array.from({ length: 1000 }, (_, k) => own[k] ?? stack(2, 99)),
+    );
+    return q;
+  };
+  assert.ok(!offersGun(boxed([]), LOST, 100), "a full box takes nothing");
+  assert.ok(!offersGun(boxed([], 5), LOST, 100), "nor from a hunter who isn't a bowgunner");
+  assert.ok(!offersGun(boxed([0, 0]), LOST, 100), "two free slots take two of the three stacks");
+  assert.ok(offersGun(boxed([0, 0, 0]), LOST), "three free slots take all three");
+  assert.ok(
+    offersGun(boxed([0, 0, stack(4, 98)]), LOST),
+    "or two, and a stack of Mega Potions with room",
+  );
+  assert.ok(
+    !offersGun(boxed([0, 0, stack(4, 99)]), LOST, 100),
+    "but not a stack of them that's full",
+  );
+  assert.ok(offersGun(boxed([0], 5), LOST), "one free slot is a stack lost, for another weapon");
+});
+
+test("Lost pouch: a bowgunner keeps their shots, and the card says so", () => {
+  const pouch = [...KIT, stack(NORMAL_1, 7), stack(FLAME, 4), stack(128, 5)];
+  const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ pouch }));
+  const card = offers(q.frame()).find(penalty(LOST))!;
+  assert.equal(card.penalty, "Lost pouch: all but your shots");
+  take(q, penalty(LOST));
+  const kept = [0, 0, 0, stack(NORMAL_1, 7), stack(FLAME, 4), 0];
+  assert.deepEqual(readPouch(q, POUCH, 6), kept, "the save's pouch");
+  assert.deepEqual(readPouch(q, HUNTER_POUCH, 6), kept, "the hunter's copy");
+  // The kit and the item next to the shots (128) are in the box.
+  assert.deepEqual(readPouch(q, ITEM_BOX, 5), [...KIT, stack(128, 5), 0]);
+});
+
+test("Lost pouch on a hunter that isn't a bowgunner takes the shots too", () => {
+  const pouch = [stack(1, 10), stack(NORMAL_1, 7)];
+  const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ kind: 5, pouch }));
+  const card = offers(q.frame()).find(penalty(LOST))!;
+  assert.equal(card.penalty, "Lost pouch: items to the box");
+  take(q, penalty(LOST));
+  assert.deepEqual(readPouch(q, POUCH, 2), [0, 0]);
+  assert.deepEqual(readPouch(q, HUNTER_POUCH, 2), [0, 0]);
+  assert.deepEqual(readPouch(q, ITEM_BOX, 2), pouch);
+});
+
+test("Lost pouch goes by the weapon held at the seal, not the one the card was drawn for", () => {
+  const pouch = [...KIT, stack(NORMAL_1, 7)];
+  // Drawn for a bowgunner, sealed with another weapon: the shots go too.
+  {
+    const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ pouch }));
+    q.cpu.setU8(HUNTER + 0x4e9, 5);
+    take(q, penalty(LOST));
+    assert.deepEqual(readPouch(q, POUCH, 4), [0, 0, 0, 0]);
+    assert.deepEqual(readPouch(q, ITEM_BOX, 4), pouch);
+    assert.ok(q.cpu.u32(QUEST + 0x14) > 900, "paid");
+  }
+  // Drawn for another weapon, sealed with a bowgun: the shots stay.
+  {
+    const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ kind: 5, pouch }));
+    q.cpu.setU8(HUNTER + 0x4e9, BOWGUN);
+    take(q, penalty(LOST));
+    assert.deepEqual(readPouch(q, POUCH, 4), [0, 0, 0, stack(NORMAL_1, 7)]);
+    assert.deepEqual(readPouch(q, HUNTER_POUCH, 4), [0, 0, 0, stack(NORMAL_1, 7)]);
+    assert.ok(q.cpu.u32(QUEST + 0x14) > 900, "paid");
+  }
+  // Drawn for another weapon with one stack besides shots, sealed with a bowgun: too little to lose.
+  {
+    const few = [stack(1, 10), stack(NORMAL_1, 7)];
+    const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ kind: 5, pouch: few }));
+    q.cpu.setU8(HUNTER + 0x4e9, BOWGUN);
+    take(q, penalty(LOST));
+    assert.deepEqual(readPouch(q, POUCH, 2), few, "nothing taken");
+    assert.equal(q.cpu.u32(ITEM_BOX), 0, "nothing in the box");
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900, "the quest's own zenny");
+  }
+});
+
 test("Light pack: each stack of shots keeps its upper half, the rest goes to the item box", () => {
   const pouch = [stack(1, 10), stack(NORMAL_1, 7), stack(PIERCE_1, 1), stack(FLAME, 4)];
   const { q } = questOffering(penalty(LIGHT), 1, "hunt", gunQuest({ pouch }));
@@ -752,9 +857,36 @@ test("No rapid fire without a table found takes only the shots; with a weapon th
   assert.deepEqual(rapidFlags(q), [5, 0, 0x100], "weapon 11 had none to take");
 });
 
-test("Solo: offered with a Comrade along, and takes its unit out of the table", () => {
+/** The despawns made, logged by despawnStub: their count, then each unit taken out. */
+const DESPAWN_LOG = 0x08a70200;
+/**
+ * The game's despawn(units) at DESPAWN, as far as Solo needs it: logs slot 1's
+ * unit, and empties slot 1 and slot 2 where it holds the same unit.
+ */
+const despawnStub = (q: ReturnType<typeof quest>) =>
+  q.cpu.load(DESPAWN, [
+    0x8c880010, // lw $t0, 0x10($a0)
+    0x3c0908a7, // lui $t1, 0x08a7
+    0x8d2a0200, // lw $t2, 0x200($t1)
+    0x000a5880, // sll $t3, $t2, 2
+    0x01695821, // addu $t3, $t3, $t1
+    0xad680204, // sw $t0, 0x204($t3)
+    0x254a0001, // addiu $t2, $t2, 1
+    0xad2a0200, // sw $t2, 0x200($t1)
+    0x8c8c0014, // lw $t4, 0x14($a0)
+    0x15880002, // bne $t4, $t0, past the store
+    0x00000000, // nop
+    0xac800014, // sw $zero, 0x14($a0)
+    0x03e00008, // jr $ra
+    0xac800010, // sw $zero, 0x10($a0)
+  ]);
+const despawned = (q: ReturnType<typeof quest>) =>
+  Array.from({ length: q.cpu.u32(DESPAWN_LOG) }, (_, k) => q.cpu.u32(DESPAWN_LOG + 4 + 4 * k));
+
+test("Solo: offered with a Comrade along, and despawns it with the game's own despawn", () => {
   const solo = penalty(/^Solo/);
   const q = quest();
+  despawnStub(q);
   // No Comrade in unit slot 1: never offered.
   for (let n = 1; n < 150; n++) assert.ok(!next(q, n, 1, "hunt").some(solo));
   // Not a Comrade's unit (type 12): nor.
@@ -767,79 +899,39 @@ test("Solo: offered with a Comrade along, and takes its unit out of the table", 
   let n = 1;
   while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
   assert.equal(q.cpu.u32(slot), COMRADE_UNIT, "offering it leaves the Comrade be");
+  assert.deepEqual(despawned(q), []);
   const list = take(q, solo);
   assert.equal(list.find(solo)!.penalty, "Solo: your Comrade stays home");
   q.frame();
-  assert.equal(q.cpu.u32(slot), 0, "the Comrade's slot is empty once sealed");
-  // It follows the hunter on its own list, so it is kept far off, each frame.
-  const bits = (f: number) => {
-    const b = Buffer.alloc(4);
-    b.writeFloatLE(f);
-    return b.readUInt32LE();
-  };
-  q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
-  q.frame();
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x204), bits(-30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x208), bits(30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x40), bits(30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x44), bits(-30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x210), bits(30000));
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "despawned once");
+  assert.equal(q.cpu.u32(slot), 0);
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER, "the hunter's stays");
-  // Another call of hook 8's leaves it benched.
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "and only once");
+  // Another call of hook 8's runs as it was.
   assert.equal(q.call(DESPAWN + 4, UNIT_MANAGER), false);
-  assert.equal(q.cpu.u32(slot), 0);
-  // The quest end's despawn reads slot 1's unit with no test: it's put back first.
-  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false, "the game's despawn still runs");
-  assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
-  // And no longer kept far off, nor put back again.
-  q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
-  q.cpu.setU32(slot, 0);
-  q.frame();
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(5));
-  assert.equal(q.cpu.u32(slot), 0);
+  // The quest end's despawn reads slot 1's unit with no test: with the slot empty, skipped.
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), true, "skipped");
+  assert.equal(q.called(), 0);
 });
 
-test("Solo's despawn call puts back no unit when none was benched, nor over one in the slot", () => {
-  const solo = penalty(/^Solo/);
+test("the quest end's despawn runs with a unit in slot 1, and is skipped with none", () => {
   const q = quest();
   const slot = UNIT_MANAGER + 0x10;
-  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  // With or without Solo: a unit in slot 1, the game's despawn runs.
   q.cpu.setU32(slot, COMRADE_UNIT);
-  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
-  let n = 1;
-  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
-  // Not taken: nothing benched, the slot as it is.
-  seal(q);
-  q.frame();
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false);
+  // None: it would read a unit at 0, so it's skipped.
   q.cpu.setU32(slot, 0);
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(slot), 0, "nothing benched");
-  // Taken, then the slot holds another unit by the quest's end: that one stays.
-  q.cpu.setU32(slot, COMRADE_UNIT);
-  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 800, "offered again");
-  take(q, solo);
-  q.frame();
-  assert.equal(q.cpu.u32(slot), 0);
-  q.cpu.setU32(slot, COMRADE_UNIT + 0x2000);
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(slot), COMRADE_UNIT + 0x2000);
-  // The unit manager gone by then: benched is forgotten, nothing written.
-  q.cpu.setU32(slot, COMRADE_UNIT);
-  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 1200, "offered a third time");
-  take(q, solo);
-  q.frame();
-  q.cpu.setU32(UNITS, 0);
-  q.call(DESPAWN, UNIT_MANAGER);
-  q.cpu.setU32(UNITS, UNIT_MANAGER);
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(slot), 0, "forgotten, not put back later");
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), true);
+  // A unit manager that isn't an address: skipped too.
+  assert.equal(q.call(DESPAWN, 0), true);
 });
 
 test("Solo leaves the Comrade where it is when the pact isn't taken", () => {
   const solo = penalty(/^Solo/);
   const q = quest();
+  despawnStub(q);
   const slot = UNIT_MANAGER + 0x10;
   q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
   q.cpu.setU32(slot, COMRADE_UNIT);
@@ -849,11 +941,14 @@ test("Solo leaves the Comrade where it is when the pact isn't taken", () => {
   seal(q);
   q.frame();
   assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
+  assert.deepEqual(despawned(q), []);
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false, "the quest end's despawn runs");
 });
 
-test("Solo benches a second Comrade too, and isn't offered without the unit manager", () => {
+test("Solo despawns a second Comrade too, and isn't offered without the unit manager", () => {
   const solo = penalty(/^Solo/);
   const q = quest();
+  despawnStub(q);
   const slots = [UNIT_MANAGER + 0x10, UNIT_MANAGER + 0x14];
   const units = [COMRADE_UNIT, COMRADE_UNIT + 0x1000];
   q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
@@ -865,11 +960,10 @@ test("Solo benches a second Comrade too, and isn't offered without the unit mana
   while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
   take(q, solo);
   q.frame();
+  assert.deepEqual(despawned(q), units, "each, through slot 1");
   for (const s of slots) assert.equal(q.cpu.u32(s), 0);
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER);
-  // The quest end's despawn: both go back, each in its own slot.
-  q.call(DESPAWN, UNIT_MANAGER);
-  for (const [k, s] of slots.entries()) assert.equal(q.cpu.u32(s), units[k]);
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), true, "the quest end's despawn skipped");
   // A manager pointer that isn't an address: no Comrade found, so never offered.
   const none = quest();
   none.cpu.setU32(UNITS, 0);
@@ -947,7 +1041,7 @@ test("Cursed names a skill from its weight's pool, and pays as its weight does",
       const curse = curseOf(o);
       assert.ok(curse, `${o.penalty} is in the pool`);
       seen.add(o.penalty);
-      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [600, 1200, 2400][curse.weight - 1]);
+      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [500, 1000, 2000][curse.weight - 1]);
     }
   }
   // A gunner who isn't a bowgunner: neither the whetstone's nor the reload's.

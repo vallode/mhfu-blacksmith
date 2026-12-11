@@ -229,9 +229,9 @@ and the others go in.
   after one pays a third of it, after two two thirds. The clock gets shorter: 50, 40, 32, 26, 20, 16, 13 and 10
   minutes, then 8.
 - Supplies shrink: for monsters 1 and 2 the pouch is topped up from the Item
-  Box (what it held at the start) and the supply box filled, half of each for
-  3 and 4, a small supply box for 5 and 6, nothing from the 7th but a 1 in 10
-  chance of a small box.
+  Box (what it held at the start, every slot of it) and the supply box filled,
+  half of each for 3 and 4, a small supply box for 5 and 6, nothing from the
+  7th but a 1 in 10 chance of a small box.
 - Three faints, Time Over or abandoning mid-fight end it as a failure,
   which keeps a third of the rewards. Before the first monster is hunted
   they're the game's own failure, with no rewards: the row is the game's own

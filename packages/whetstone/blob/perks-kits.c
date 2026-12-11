@@ -45,6 +45,9 @@
 extern const u8 rf_perks_kits[];       /* 1 when the use-at-spot and break code were found */
 extern const u8 rf_perks_kits_site[];  /* its first call's hook-8 site */
 extern const u8 rf_perks_kits_pouch[] __attribute__((weak)); /* the pouch in the save: 25 slots of u16 item, u16 count */
+/* More pouch slots (pouch-slots.c), where it's linked: W and its 24 to 48 slots. */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+__attribute__((weak)) u32 rf_pouch_size(void);
 
 /* Our calls, in the order src/mods.ts pushes them. */
 enum { KITS_PICK_TEST, KITS_PICK_SET, KITS_NET_TEST, KITS_NET_SET, KITS_BREAK, KITS_CALLS };
@@ -105,12 +108,27 @@ static int kits_is_net(u32 item) {
   return item == KITS_ID_OLD_NET || item == KITS_ID_IRON_NET || item == KITS_ID_MEGA_NET || item == KITS_ID_FISH_NET;
 }
 
+/* The pouch's slots: the game's 24, or as many as pouch-slots.c gives it. */
+static u32 kits_slots(void) {
+  const u32 n = rf_pouch_size ? rf_pouch_size() : KITS_POUCH_SLOTS - 1;
+  return n < KITS_POUCH_SLOTS - 1 ? KITS_POUCH_SLOTS - 1 : n;
+}
+
+/*
+ * The pouch's slot `k`: pouch-slots.c's W where it's linked, else the save's. The scan takes
+ * the slots and, past them, the one the bow's marker has there (the game's own 25-slot test).
+ */
+static const u16 *kits_at(u8 *s, u32 k) {
+  u16 *live = rf_pouch_live ? rf_pouch_live() : 0;
+  if (live) return live + k * 2;
+  return (const u16 *)(s + (u32)rf_perks_kits_pouch + k * KITS_POUCH_STRIDE);
+}
+
 /* Whether the pouch holds a pickaxe (or a bug net). */
 static int kits_in_pouch(u8 *s, int net) {
   if (!s || !(u32)rf_perks_kits_pouch) return 1;
-  const u8 *pouch = s + (u32)rf_perks_kits_pouch;
-  for (u32 k = 0; k < KITS_POUCH_SLOTS; k++) {
-    const u32 item = *(const u16 *)(pouch + k * KITS_POUCH_STRIDE);
+  for (u32 k = 0; k <= kits_slots(); k++) {
+    const u32 item = *kits_at(s, k);
     if (net ? kits_is_net(item) : kits_is_pick(item)) return 1;
   }
   return 0;
@@ -119,9 +137,8 @@ static int kits_in_pouch(u8 *s, int net) {
 /* Whether the pouch holds a bait, a Frog only if `frog` counts (the gather cue's). */
 static int kits_has_bait(u8 *s, int frog) {
   if (!s || !(u32)rf_perks_kits_pouch) return 1;
-  const u8 *pouch = s + (u32)rf_perks_kits_pouch;
-  for (u32 k = 0; k < KITS_POUCH_SLOTS; k++) {
-    const u16 *slot = (const u16 *)(pouch + k * KITS_POUCH_STRIDE);
+  for (u32 k = 0; k <= kits_slots(); k++) {
+    const u16 *slot = kits_at(s, k);
     if (slot[0] >= KITS_ID_FIRST_BAIT && slot[0] <= KITS_ID_LAST_BAIT && slot[1] &&
         (frog || slot[0] != KITS_ID_FROG)) {
       return 1;

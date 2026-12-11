@@ -209,12 +209,18 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
   cloak(m, slot);
   /*
-   * Capture or nothing: a large monster that was alive and is dead (a
-   * captured one keeps its health) loses the jackpot, while the quest is
-   * under way.
+   * Capture or nothing: a large monster seen alive while the quest was
+   * under way, and now dead (a captured one keeps its health), is a kill:
+   * no pay. The kill that completes the quest counts too, though the quest
+   * is over by the frame its health is read at 0.
    */
-  if (jackpot != CAPTURE_ONLY || state != SEALED || !quest_seen || slot >= 32) return;
+  if (!capture_only || state != SEALED || !quest_seen || slot >= 32) return;
   if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot);
-  if (*(s16 *)(m + UNIT_HP) > 0) seen_alive |= BIT(slot);
-  else if ((seen_alive & BIT(slot)) && !quest_seen[HUD_QUEST + QUEST_STATE]) lose_jackpot(quest_seen);
+  if (*(s16 *)(m + UNIT_HP) > 0) {
+    if (!quest_seen[HUD_QUEST + QUEST_STATE]) seen_alive |= BIT(slot);
+    else seen_alive &= ~BIT(slot); /* one left alive once the quest is over is no kill of the pact's */
+  } else if (seen_alive & BIT(slot)) {
+    capture_only = 0;
+    no_pay(quest_seen, TOAST_KILLED);
+  }
 }

@@ -2,17 +2,16 @@
  * The offers (included by pact.c): drawing each card's penalty and reward from
  * the pool, the jackpots, and redrawing a card (Gambler).
  */
-/* The zenny an offer adds: a percent of the quest's, at least the rank's floor. */
+/* The zenny an offer adds: a percent of the rank's pay for the quest's stars. */
 static u32 bonus(u8 *q, const rf_offer *o) {
   (void)q; /* its reward as the window opened (`pays`): sealing adds to it, and the window stays a moment */
   const u32 g = penalty[o->penalty].weight < JACKPOT_WEIGHT ? grade(o->penalty) : 0;
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
   const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[g] * twice(o->penalty);
-  /* A training quest's is a share of its own pay: it pays little, and is quick to play again. */
-  const u32 floor = training ? 0 : big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
-  const u32 n = base > 1000000 ? 0 : base * percent / 100;
-  u32 b = n > floor ? n : floor;
+  /* A quest of no rank's is a share of its own pay (a training quest's pays little, and is quick to play again). */
+  const u32 of = star_pay ? star_pay : base > 1000000 ? 0 : base;
+  u32 b = of * percent / 100;
   if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
   /* A jackpot's would pass six digits on a quest that pays well: as much as fits. */
   if (big && base + b > ZENNY_MAX) return base < ZENNY_MAX ? ZENNY_MAX - base : 0;
@@ -239,6 +238,7 @@ static void forget(void) {
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = 0;
+  capture_only = 0;
   seen_alive = 0;
   edge_capped = brittle = 0;
   blade_due = 0;
@@ -254,7 +254,6 @@ static void forget(void) {
   dry_hunter = 0;
   curse = NO_CURSE;
   uncurse();
-  for (u32 k = 0; k < COMRADE_SLOTS; k++) benched[k] = 0;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;
@@ -264,7 +263,7 @@ static void forget(void) {
 /*
  * The jackpot `p`, offer `k` (the last): a rare item no other offer gives,
  * from the rank's hardest grade (a gathering quest's own, from the one below
- * where it has none there), and many times the quest's zenny (bonus()).
+ * where it has none there), and many times the rank's pay for its stars (bonus()).
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
@@ -303,19 +302,20 @@ static int is_online(void) {
 
 /*
  * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
- * Second Comrade perk (slots 0 to 3 are the hunters', online). The game
- * updates and draws its units from a list of its own, so emptying the slot
- * only hides the Comrade from the monsters' choice of target, and it goes on
- * following the hunter. So the units are kept far off the map, each frame
- * (home, where the quest can't reach), out of the slots too. Nothing else of
- * the quest changes, the Comrade's bit in the save included, so the quest's
- * end still counts the roster's Comrade (its award and name). The units go
- * with the quest.
+ * Second Comrade perk (slots 0 to 3 are the hunters', online). Sealed, the
+ * pact takes each out with the game's own despawn, `despawn(units)` (EBOOT,
+ * EU 0x088DC8DC), the quest end's: it takes slot 1's unit out of the unit
+ * slots and the list the game updates and draws units from, runs its
+ * destructor and frees it, the reverse of the quest load's spawn. A second
+ * Comrade is moved to slot 1 for it. The save's roster is left as it is, so
+ * the quest's end still counts the roster's Comrades (their awards and names:
+ * its test reads the save, not the unit).
+ *
+ * The quest end then calls the despawn again, and it reads slot 1's unit with
+ * no test that there is one: with the slot empty, that call is skipped (hook 8).
  */
 #define FIRST_COMRADE_SLOT 1 /* slot 2 is the Second Comrade perk's; 3 is free offline */
 #define TYPE_COMRADE 12
-#define HOME 30000.0f
-static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
 /* Slot `i` (from 1) if it holds a Comrade's unit, else 0. */
 static u8 **comrade_slot(u32 i) {
   if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
@@ -330,42 +330,26 @@ static int comrade_along(void) {
   }
   return 0;
 }
-static void bench(void) {
-  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    u8 **slot = comrade_slot(FIRST_COMRADE_SLOT + i);
+static void send_home(void) {
+  u8 **first = comrade_slot(FIRST_COMRADE_SLOT);
+  if (!first) return;
+  u8 *units = *(u8 **)rf_pact_units[0];
+  void (*despawn)(u8 *) = (void (*)(u8 *))rf_pact_despawn[0];
+  for (u32 i = FIRST_COMRADE_SLOT; i < FIRST_COMRADE_SLOT + COMRADE_SLOTS; i++) {
+    u8 **slot = comrade_slot(i);
     if (!slot) continue;
-    benched[i] = *slot;
-    *slot = 0;
+    *first = *slot; /* the despawn takes slot 1's; it empties every slot holding the unit */
+    despawn(units);
   }
 }
-/*
- * The game's despawn at the quest's end (hook 8): the benched units go back
- * in their slots, still far off, so it takes them out as it would have.
- */
-static void unbench(u8 *arg) {
-  const struct rf_menu *c = (const struct rf_menu *)arg;
-  if (!rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
-  u8 *units = rf_pact_units[0] ? *(u8 **)rf_pact_units[0] : 0;
-  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!rf_in_ram_words(benched[i])) continue;
-    if (rf_in_ram_words(units)) {
-      u8 **slot = (u8 **)(units + UNITS_SLOTS) + FIRST_COMRADE_SLOT + i;
-      if (!*slot) *slot = benched[i];
-    }
-    benched[i] = 0;
-  }
-}
-/* Each frame, while the quest lasts. */
-static void keep_home(void) {
-  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!rf_in_ram_words(benched[i])) continue;
-    for (u32 k = 0; k < 3; k++) {
-      float *at = (float *)(benched[i] + unit_positions[k]);
-      at[0] = HOME;
-      at[1] = -HOME;
-      at[2] = HOME;
-    }
-  }
+/* The game's despawn (hook 8), the quest end's: skipped with slot 1 empty. */
+static void skip_despawn(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->handled || !rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
+  u8 *units = (u8 *)c->args[0];
+  if (rf_in_ram_words(units) && ((u8 **)(units + UNITS_SLOTS))[FIRST_COMRADE_SLOT]) return;
+  c->handled = 1;
+  c->result = 0;
 }
 
 /*
@@ -395,12 +379,17 @@ static void new_quest(u8 *q, u8 *header) {
   training = id >= TRAINING_FIRST && id < TRAINING_END;
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
+  /* Of no rank: the Training School, Treasure Hunting (rank 3), Subjugation Training (4) and the Challenge quests. */
+  const u32 rank = header[H_RANK];
+  const int unranked = training || rank == 3 || rank == 4 || (id >= CHALLENGE_FIRST && id < CHALLENGE_END);
+  star_pay = unranked ? 0 : rank_pay[band][stars < PAY_STARS ? stars : PAY_STARS - 1];
   tie_quest(header);
   find_had();
   kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
-  if (rf_in_ram_words(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
+  if (rf_in_ram_words(hunter) && save && lost_pouch_fits() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
   /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
   if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;

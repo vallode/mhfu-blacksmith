@@ -1077,6 +1077,8 @@ static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
 static u8 buffers[SEXES][POSES][MAX_VERTS * VERTEX_BYTES] __attribute__((aligned(16)));
 static u32 looks_made;
 static u32 crowd; /* the crowd is drawn this frame */
+/* Where the crowd's commands start in the local hunter's draw (photo mode hides the hunter's own). */
+u32 *rf_ghost_crowd_at;
 static u32 ntags; /* the nearest copies drawn this frame, for copy_tags to name */
 static u8 tag_peer[TAGS];
 static u32 own_slot;
@@ -1577,6 +1579,7 @@ static void draw(u8 *g) {
     keep(slot - 1, g, p0, p1);
   } else if (slot == own_slot) {
     queue_templates();
+    rf_ghost_crowd_at = (u32 *)p1;
     draw_crowd((const u32 *)p0, ((p1 - p0) & (LIST_BYTES - 1)) / 4, (u32 *)p1);
   }
 }
