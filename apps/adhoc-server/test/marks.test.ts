@@ -10,6 +10,7 @@ import {
   parseCutoff,
   MARKS_ASK,
 } from "../src/marks.js";
+import { onLinked } from "../src/server.js";
 import { SqliteStore } from "../src/store.js";
 
 const DAY = 24 * 3600 * 1000;
@@ -173,4 +174,54 @@ test("SqliteStore keeps marks per account, lowest first, a mark given twice once
   store.choose("1", 0, 500);
   assert.equal(store.chosen("1"), 0);
   store.close();
+});
+
+test("a link before the cutoff gives Early Tester for good: linking again later, stamped anew, keeps it", () => {
+  const store = new MemoryStore();
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 10 * DAY });
+  store.put(row("a", "1", 9 * DAY));
+  marks.linked("1", 9 * DAY);
+  // Linked again after the cutoff (a link that wasn't saved): the row's time is the new one.
+  store.delete("a");
+  store.put(row("a2", "1", 20 * DAY));
+  marks.linked("1", 20 * DAY);
+  assert.deepEqual(marks.marksOf("1"), [EARLY_TESTER]);
+  assert.equal(marks.markOf("a2"), EARLY_TESTER);
+});
+
+test("a link at or after the cutoff gives nothing; with no cutoff every link does", () => {
+  const store = new MemoryStore();
+  const cut = new Marks({ links: store, store, earlyTesterUntil: 10 * DAY });
+  cut.linked("1", 10 * DAY);
+  cut.linked("2", 11 * DAY);
+  assert.deepEqual([store.marks("1"), store.marks("2")], [[], []]);
+  const open = new Marks({ links: store, store });
+  open.linked("3", 100 * DAY);
+  assert.deepEqual(store.marks("3"), [EARLY_TESTER]);
+});
+
+test("a second early link doesn't give Early Tester again (its first time stays)", () => {
+  const store = new SqliteStore(":memory:");
+  const marks = new Marks({ links: store, store });
+  marks.linked("1", 1 * DAY);
+  marks.linked("1", 2 * DAY);
+  assert.deepEqual(store.marks("1"), [EARLY_TESTER]);
+  store.close();
+});
+
+test("server.ts's link callback gives Early Tester, then edits the bot's reply", () => {
+  const store = new MemoryStore();
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 10 * DAY });
+  const edited: string[] = [];
+  const linked = onLinked(
+    () => marks,
+    (_, r) => edited.push(r.id),
+  );
+  const waiting = { discordId: "1", discordName: "Name" } as Parameters<typeof linked>[0];
+  linked(waiting, row("a", "1", 9 * DAY));
+  assert.deepEqual(store.marks("1"), [EARLY_TESTER]);
+  assert.deepEqual(edited, ["a"]);
+  // No marks (no LINK_SECRET) or no bot: the rest still runs.
+  onLinked(() => undefined)(waiting, row("b", "2", 9 * DAY));
+  assert.deepEqual(store.marks("2"), []);
 });
