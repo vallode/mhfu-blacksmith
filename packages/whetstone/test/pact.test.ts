@@ -37,6 +37,7 @@ import {
   questText,
   glass,
   jackpot,
+  JACKPOT,
   JACKPOT_REWARDS,
   COIN_ITEM,
   PERK,
@@ -610,9 +611,9 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
     const left = { Glass: /^One cart|^Frail/, Exhausted: /^Weary/, Bleeding: /^Frail/ }[name];
     if (left) assert.ok(!others.some(penalty(left)), list.map((o) => o.penalty).join(", "));
   }
-  // About one window in 10, and each of the five comes up.
+  // About one window in 10, and each of the four comes up.
   assert.ok(windows > 90 && windows < 220, `${windows} of 1499`);
-  assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass", "Lost"]);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Exhausted", "Glass", "Lost"]);
   for (const kind of ["delivery"] as const) {
     for (let n = 1; n < 300; n++) {
       assert.ok(
@@ -795,31 +796,75 @@ test("bleeding drains a point of health every two seconds, down to 1, and takes 
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 50);
 });
 
-test("capture or nothing: a kill loses the jackpot, a capture keeps it", () => {
+test("capture or nothing: a weight-2 pact, never a jackpot", () => {
+  const capture = penalty(/^Capture or nothing: no kills$/);
+  const { q } = questOffering(capture);
+  const card = offers(q.frame()).find(capture)!;
+  assert.equal(weightOf(card), 2);
+  assert.ok(!JACKPOT.test(card.penalty));
+});
+
+test("capture or nothing: a kill is no pay, a capture keeps it", () => {
   const capture = penalty(/^Capture/);
   const { q } = questOffering(capture);
   const m = q.monster(0, 3000, 1);
   take(q, capture);
   q.frame();
+  const sealed = q.cpu.u32(QUEST + 0x14);
   // Captured: asleep, its health above 0, to the end of the quest.
   q.cpu.setU16(m + 0x2e4, 200);
   for (let k = 0; k < 5; k++) q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 6000);
-  // Killed.
+  assert.equal(q.cpu.u32(QUEST + 0x14), sealed);
+  // Killed: neither the quest's zenny nor the pact's reward.
   q.cpu.setU16(m + 0x2e4, 0);
-  q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900);
+  assert.ok(q.frame().includes("Killed, not captured: no pay"));
+  assert.equal(q.cpu.u32(QUEST + 0x14), 0);
   q.complete();
   // Nothing paid beyond the traps and bombs the box was stocked with.
   assert.equal(q.cpu.u16(REWARD_BOX + 8), 0);
 
   // A monster already dead when first seen isn't a kill of the hunter's.
   const again = questOffering(capture).q;
-  const dead = again.monster(1, 0, 1);
+  again.monster(1, 0, 1);
   take(again, capture);
+  const was = again.cpu.u32(QUEST + 0x14);
   again.frame();
-  assert.equal(again.cpu.u32(QUEST + 0x14), 900 + 6000);
-  assert.ok(dead);
+  assert.equal(again.cpu.u32(QUEST + 0x14), was);
+  assert.ok(was > 0);
+});
+
+test("capture or nothing: the kill that completes the quest is no pay; one after it is", () => {
+  const capture = penalty(/^Capture/);
+  // Its health read at 0 on the frame the quest is over.
+  const a = questOffering(capture).q;
+  const m = a.monster(0, 3000, 1);
+  take(a, capture);
+  a.frame();
+  a.cpu.setU16(m + 0x2e4, 0);
+  a.cpu.setU8(QUEST, 1);
+  a.frame();
+  assert.equal(a.cpu.u32(QUEST + 0x14), 0);
+  // Alive once the quest is over, then slain: no kill of the pact's.
+  const b = questOffering(capture).q;
+  const n = b.monster(0, 3000, 1);
+  take(b, capture);
+  b.frame();
+  const sealed = b.cpu.u32(QUEST + 0x14);
+  b.cpu.setU8(QUEST, 1);
+  b.frame();
+  b.cpu.setU16(n + 0x2e4, 0);
+  b.frame();
+  assert.equal(b.cpu.u32(QUEST + 0x14), sealed);
+});
+
+test("capture or nothing isn't offered where a goal asks for a capture already", () => {
+  const q = quest();
+  for (let n = 1; n < 1000; n++) {
+    q.setUpQuest(90000 + n, 1, "hunt", 50);
+    q.cpu.setU32(HEADER + 0x6c, 0x101);
+    q.settle();
+    assert.ok(!offers(q.frame()).some(penalty(/^Capture/)));
+  }
 });
 
 /** The supply copy's { item, amount } pairs that are filled. */

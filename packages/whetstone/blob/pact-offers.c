@@ -238,6 +238,7 @@ static void forget(void) {
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = 0;
+  capture_only = 0;
   seen_alive = 0;
   edge_capped = brittle = 0;
   blade_due = 0;

@@ -208,18 +208,22 @@ static void count_gathers(u32 took) {
 }
 
 /*
- * The quest ended (completed, or time over), short of the quota: no pay.
- * Neither the quest's zenny nor any pact's reward, and no marks.
+ * No pay: neither the quest's zenny nor any pact's reward, and no marks.
+ * The toast `why` says which pact took it.
  */
-static void judge_quota(u8 *q) {
-  quota_judged = 1;
-  if (gathers >= quota) return;
+static void no_pay(u8 *q, u32 why) {
   *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = 0;
   *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
   paying = 0;
   sealed = 0;
   jackpot_lost = 1;
-  toast(TOAST_MISSED, 0, 0xff);
+  toast(why, 0, 0xff);
+}
+
+/* The quest ended (completed, or time over), short of the quota: no pay. */
+static void judge_quota(u8 *q) {
+  quota_judged = 1;
+  if (gathers < quota) no_pay(q, TOAST_MISSED);
 }
 
 /*
@@ -495,7 +499,10 @@ static void seal(u8 *q) {
       lose_pouch(q, hunter);
       if (header && capture_goal(header)) stock = 1;
       break;
-    case CAPTURE_ONLY: stock = 1; break;
+    case CAPTURE_ONLY:
+      capture_only = 1;
+      stock = 1;
+      break;
     case DULL:
     case BROKEN:
     case BRITTLE:

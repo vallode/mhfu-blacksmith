@@ -1504,7 +1504,7 @@ test("names that share words are packed, and read the same on the cards", () => 
   const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
   q.perks(PERK.armory);
   const seen = new Set<string>();
-  for (let n = 1; n <= 300; n++) {
+  for (let n = 1; n <= 600; n++) {
     for (const o of next(q, n)) if (!/^(Zenny|Quest)|z$/.test(o.reward)) seen.add(o.reward);
   }
   assert.deepEqual([...seen].sort(), [...names].sort());

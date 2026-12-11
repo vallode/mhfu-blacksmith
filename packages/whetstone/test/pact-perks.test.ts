@@ -164,14 +164,18 @@ test("Deep Pockets: quest rewards one more draw, where they all fit", () => {
 });
 
 test("Armory: pieces come up more often; Master's Due leaves their odds alone", () => {
-  /** How many of 1500 windows' light, medium and hard pacts pay the piece. */
+  /** Of 1500 windows' light, medium and hard pacts, how many in 1000 pay the piece (a rate: how many of each weight are drawn varies). */
   const pieces = (mask: number) => {
     const q = perked(mask);
     const seen = [0, 0, 0];
+    const drawn = [0, 0, 0];
     for (let n = 1; n <= 1500; n++) {
-      for (const o of next(q, n).filter(reward(/^Bone Kris$/))) seen[weightOf(o) - 1]!++;
+      for (const o of next(q, n).filter((o) => !jackpot(o))) {
+        drawn[weightOf(o) - 1]!++;
+        if (reward(/^Bone Kris$/)(o)) seen[weightOf(o) - 1]!++;
+      }
     }
-    return seen as [number, number, number];
+    return seen.map((s, k) => Math.round((s * 1000) / drawn[k]!)) as [number, number, number];
   };
   const plain = pieces(0);
   const armory = pieces(PERK.armory);
@@ -359,7 +363,6 @@ const TRAINING_JACKPOTS: Record<string, string> = {
   Glass: "Blackbelt Ticket x5 +9000z",
   Exhausted: "Blackbelt Ticket x3 +4500z",
   Bleeding: "Blackbelt Ticket x4 +6300z",
-  Capture: "Blackbelt Ticket x3 +5400z",
 };
 
 test("a training quest's pacts pay its own zenny and rewards, no pieces or monster parts", () => {
@@ -423,7 +426,7 @@ test("a training quest's jackpots pay its tickets and its own zenny; Lost pouch 
     assert.match(again.reward, /^Blackbelt Ticket x\d \+\d+z$/);
   }
   assert.ok(redrawn > 200, `${redrawn} of 299`);
-  assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass"]);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Exhausted", "Glass"]);
 
   // A training quest that gives no ticket: the jackpot pays zenny alone, never a coin.
   for (let k = 1; k < 100; k++) {

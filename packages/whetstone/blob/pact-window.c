@@ -504,6 +504,7 @@ static void toast_strip(u8 *q, u8 *printer) {
   case TOAST_MET: put(C_YELLOW "Quota met"); break;
   case TOAST_MISSED: put(C_SOFT_RED "Quota missed: no pay"); break;
   case TOAST_DRY: put(C_SOFT_RED "Dry: no healing items"); break;
+  case TOAST_KILLED: put(C_SOFT_RED "Killed, not captured: no pay"); break;
   default: put(C_SOFT_RED "Butterfingers: dropped"); break;
   }
   const int icon = toast_kind == TOAST_DROPPED || toast_kind == TOAST_DRY;
