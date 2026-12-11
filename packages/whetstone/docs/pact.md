@@ -266,15 +266,20 @@ Master Surveyor reads the same), and Quota reads them there:
 | 2      | zenny (as much), quest rewards +2, 2 to 5 of an uncommon item |
 | 3      | zenny (twice), quest rewards +3, 1 to 3 of a rare item        |
 
-Zenny is a share of what the quest pays, but at least a set amount for its
-rank, so quests that pay little are still worth a pact. The window shows
-the amount:
+Zenny is a set amount for the quest's rank and stars (`rank_pay`), about
+what its quests of those stars pay, so a gathering quest that pays 12z and a
+hunt that pays 60000z of the same stars pay alike. Weight 2 pays it, weight 1
+half, weight 3 twice. The window shows the amount:
 
-| Rank | Zenny at least (weight 1/2/3) |
-| ---- | ----------------------------- |
-| Low  | 600 / 1200 / 2400             |
-| High | 2000 / 4000 / 8000            |
-| G    | 4000 / 8000 / 15000           |
+| Rank | Stars: weight 2 pays                                 |
+| ---- | ---------------------------------------------------- |
+| Low  | 1★ 1000, 2★ 1500, 3★ 2000, 4★ 3000, 5★ 4500, 6★ 6000 |
+| High | 6★ 5000, 7★ 7500, 8★ 10000, 9★ 12000                 |
+| G    | 9★ 12000, 10★ 16000, 11★ 24000                       |
+
+A quest of no rank (the Training School, Treasure Hunting, Subjugation
+Training and the Challenge quests) pays a share of its own pay instead:
+half, all or twice it.
 
 A piece of equipment is worth several hunts' materials, so it's rolled for
 first, at odds of its own (`piece_percent`), by the penalty's own weight,
@@ -306,13 +311,13 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                        | What it does                                                                                                      | Zenny (×, floor) | Rare item | Leaves out      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------- | --------- | --------------- |
-| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                  | 10×, 100%        | ×5        | One cart, Frail |
-| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home | 8×, 80%          | ×4        |                 |
-| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                         | 7×, 70%          | ×4        | Frail           |
-| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                          | 5×, 50%          | ×3        | Weary           |
-| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                     | 10×, 100%        | ×5        | Dull, Brittle   |
+| Jackpot                        | What it does                                                                                                      | Zenny (× pay) | Rare item | Leaves out      |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------- | --------- | --------------- |
+| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                  | 10×           | ×5        | One cart, Frail |
+| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home | 8×            | ×4        |                 |
+| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                         | 7×            | ×4        | Frail           |
+| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                          | 5×            | ×3        | Weary           |
+| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                     | 10×           | ×5        | Dull, Brittle   |
 
 Glass, Lost pouch and Exhausted fit a quest with gathering points and no
 large monster too; the others need one.
@@ -326,8 +331,8 @@ and go in a free slot; a full box gets nothing.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
-that many times the quest's zenny, at least its share of 30000 / 100000 /
-200000 (Low / High / G), up to a reward of 999999 (six digits, as much as
+that many times the rank's pay for its stars (Glass 10 times: 240000 on a G
+11★ quest), up to a reward of 999999 (six digits, as much as
 any disc quest shows; another zenny pact taken with it stays within that
 too); only zenny where the rank's pool has no such item. No other pact in
 the window gives its item.
@@ -458,8 +463,8 @@ its pacts pay only in what it's played for:
 
 - Items are its own reward tables' (Kut-Ku Coin, Legend Coin G, Small
   Goldenfish), never its monster's parts, and no equipment.
-- Zenny is the share of its own pay with no rank floor (half its 150z, not
-  600z), a jackpot's too (Glass 10 times its pay, not at least 30000z).
+- Zenny is a share of its own pay, not of the rank's (half its 150z, not
+  500z), a jackpot's too (Glass 10 times its pay).
 - Jackpots come as on any quest, and pay one of the tickets or pickaxes it
   gives (`rf_pact_tokens`: Blackbelt and Expert Ticket, the Veggie Elder's
   tickets, Expand Pickaxe), that jackpot's amount of them (Glass ×5,

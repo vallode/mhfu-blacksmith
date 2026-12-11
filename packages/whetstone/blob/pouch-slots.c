@@ -40,6 +40,11 @@
  * count and Take Out's box slot check move the window to the item's slot,
  * or a free one, first. The game's sort of the pouch (SELECT on a list) sorts
  * every slot: lobby_task's and the EBOOT's calls to it sort them all first.
+ * A count the town makes with the box's after it (the item panels' "Amount",
+ * the smithy's materials, which `creatable` and Improve's check count, and a
+ * material line's "pouch (box)") is of every slot, and the smithy's spend of
+ * a material takes what the save's 24 don't have from the other slots before
+ * the box.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -73,6 +78,11 @@ extern const u8 rf_pouch_take[];
  * empties squeezed out, then by item and the bigger stack first. Its calls come through hook 8.
  */
 extern const u8 rf_pouch_sort[];
+/*
+ * lobby_task's `spend(menu, item, amount)`, the smithy's take of a material: from the save's
+ * first stack of it (count, then add), and the rest from the box. Its calls come through hook 8.
+ */
+extern const u8 rf_pouch_spend[];
 /* The game's: nonzero when the quest starting hands out a pouch of its own. */
 u32 rf_pouch_stashing(void);
 
@@ -97,7 +107,6 @@ static u8 *hud_at;    /* the quest's HUD, from its frame */
 static u32 eaten;     /* a button kept from the game until it's let go */
 static u8 combining; /* the START menu's Combine ran since the last pad read */
 static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
-static u8 sought;    /* an item panel moved the window since the last pad read */
 
 /* A stack's most, and the Item Box's slots. */
 #define STACK 99
@@ -189,6 +198,45 @@ u32 rf_pouch_size(void) { return slots(); }
 
 /* A slot that holds items: an item and 1 to a stack (not the bow's marker, 0x80 with 255). */
 static int holds(const u16 *s) { return s[0] && (s16)s[1] > 0 && s[1] <= STACK; }
+
+/* In town, the pouch's slot `k` as the town has it: P for the window's, W for the rest. */
+static u16 *town_slot(u32 k) {
+  return k >= off && k < off + GAME_SLOTS ? saved()[k - off] : live()[k];
+}
+
+/* In town, how many of `item` every slot of the pouch holds. */
+static u32 total(u32 item) {
+  u32 n = 0;
+  for (u32 k = 0; k < slots(); k++) {
+    const u16 *s = town_slot(k);
+    if (s[0] == item && (s16)s[1] > 0) n += s[1];
+  }
+  return n;
+}
+
+/*
+ * The smithy's spend of `amount` of `item`: the game takes what the save's first stack of it
+ * has, then the box. What that stack lacks comes out of the pouch's other slots first; the
+ * game's call then takes the rest.
+ */
+static u32 spend(u32 item, u32 amount) {
+  s32 first = -1;
+  for (u32 k = 0; k < GAME_SLOTS && first < 0; k++) {
+    if (saved()[k][0] == item) first = (s32)(off + k);
+  }
+  const u32 has = first < 0 ? 0 : (u32)(s16)town_slot((u32)first)[1];
+  if (has >= amount) return amount;
+  u32 left = amount - has;
+  for (u32 k = 0; k < slots() && left; k++) {
+    u16 *s = town_slot(k);
+    if ((s32)k == first || s[0] != item || (s16)s[1] <= 0) continue;
+    const u32 took = s[1] < left ? s[1] : left;
+    s[1] = (u16)(s[1] - took);
+    if (!s[1]) s[0] = 0;
+    left -= took;
+  }
+  return has + left;
+}
 
 /* One slot into the Item Box: onto stacks of it first, then a free slot; what doesn't fit stays. */
 static void to_box(u16 *slot) {
@@ -340,18 +388,16 @@ static s32 find(u32 item) {
 /*
  * Moves the window to where `item` is, or failing that to a free slot (`item` 0: only
  * that), unless it's in the window already: what the town asks about it (a shop's
- * count and room, then its buy) sees all the slots. An item panel's (`once`) moves it
- * once a frame at most, so two panels can't pull the window to and fro.
+ * room, then its buy) sees all the slots.
  */
-static void seek(u32 item, int once) {
-  if ((once && sought) || wide || slots() == GAME_SLOTS || quest_in()) return;
+static void seek(u32 item) {
+  if (wide || slots() == GAME_SLOTS || quest_in()) return;
   s32 at = find(item);
   if (at < 0 && item) at = find(0);
   if (at < 0 || (at >= off && at < off + GAME_SLOTS)) return;
   /* The nearest window with it: from its page down, or up to end with it. */
   const u32 to = at < off ? (u32)at / 8 * 8 : ((u32)at - GAME_SLOTS + 8) / 8 * 8;
   shift(to);
-  if (once) sought = 1;
 }
 
 /* A quest's bounds, the window back at 0 for it, when game_task is in. */
@@ -403,12 +449,23 @@ static void header(u8 *arg) {
     combining = 1;
   }
   if (m->handled) return;
-  if (m->game == rf_pouch_count || m->game == rf_pouch_room_of) {
-    seek(m->args[1] & 0xffff, m->game == rf_pouch_count);
+  if (m->game == rf_pouch_count) {
+    if (slots() == GAME_SLOTS || quest_in()) return;
+    m->result = (s32)total(m->args[1] & 0xffff);
+    m->handled = 1;
+    return;
+  }
+  if (m->game == rf_pouch_spend) {
+    if (slots() == GAME_SLOTS || quest_in()) return;
+    m->args[2] = spend(m->args[1] & 0xffff, (u32)(s16)m->args[2]);
+    return;
+  }
+  if (m->game == rf_pouch_room_of) {
+    seek(m->args[1] & 0xffff);
     return;
   }
   if (m->game == rf_pouch_free) {
-    seek(0, 0);
+    seek(0);
     return;
   }
   if (m->game == rf_pouch_sort) {
@@ -417,7 +474,7 @@ static void header(u8 *arg) {
   }
   if (m->game == rf_pouch_take) {
     const u16 item = *(const u16 *)(save_at + SAVE_BOX + (m->args[1] & 0xffff) * 4);
-    if (item) seek(item, 0);
+    if (item) seek(item);
     return;
   }
   if (m->game == rf_pouch_town) {
@@ -437,7 +494,6 @@ static void pad(u8 *ctrl) {
   prev = now;
   const u8 combine = combining;
   combining = 0;
-  sought = 0;
   if (eaten) {
     if (now & eaten) *buttons &= ~eaten;
     else eaten = 0;
@@ -491,7 +547,7 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   save_at = save;
   shown = roaming = 0;
   prev = eaten = 0;
-  combining = wide = sought = 0;
+  combining = wide = 0;
   hud_at = 0;
   /*
    * A save loads in town, where P holds W's window (its slots from pouch_window, which a

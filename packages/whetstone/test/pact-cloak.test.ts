@@ -122,12 +122,12 @@ test("Cloaked's weight is its quest's hardest large monster's, and its zenny wit
     }
     return [...paid];
   };
-  assert.deepEqual(zenny(6), [600], "Yian Kut-Ku: easy");
-  assert.deepEqual(zenny(1), [1200], "Rathian");
-  assert.deepEqual(zenny(53), [2400], "Rajang: hard");
-  assert.deepEqual(zenny(6, 1), [1200], "the harder of two");
-  assert.deepEqual(zenny(6, 75), [2400], "Tigrex with a Kut-Ku");
-  assert.deepEqual(zenny(200), [1200], "one it doesn't know: 2");
+  assert.deepEqual(zenny(6), [500], "Yian Kut-Ku: easy");
+  assert.deepEqual(zenny(1), [1000], "Rathian");
+  assert.deepEqual(zenny(53), [2000], "Rajang: hard");
+  assert.deepEqual(zenny(6, 1), [1000], "the harder of two");
+  assert.deepEqual(zenny(6, 75), [2000], "Tigrex with a Kut-Ku");
+  assert.deepEqual(zenny(200), [1000], "one it doesn't know: 2");
 });
 
 test("Cloaked isn't offered on a quest without a large monster", () => {
