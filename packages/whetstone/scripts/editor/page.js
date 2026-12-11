@@ -1477,16 +1477,20 @@ function renderPact() {
     <p class="lede">The penalty table in <span class="mono">blob/pact.c</span>, in enum order (the order is the code's: it can't change here). A card prints the name in two lines of ${data.pact.cardColumns} columns. Needs: what a quest must have for the pact to be offered (hover a chip for its meaning).</p>
     <table class="grid"><tr><th>#</th><th>Id</th><th>Name</th><th>Weight</th><th>Group</th><th>Needs</th></tr>${rows}</table>
     <h2>Jackpots</h2>
-    <p class="lede">Zenny is per mille of the quest's pay (and of the rank's jackpot floor); the amount is how many times a heavy pact's amount of its rare item. Leaves out: pacts a window with this jackpot never offers beside it.</p>
+    <p class="lede">Zenny is a percent of the rank's pay for the quest's stars (rank_pay; 1000 is ten times); the amount is how many times a heavy pact's amount of its rare item. Leaves out: pacts a window with this jackpot never offers beside it.</p>
     <table class="grid"><tr><th>Jackpot</th><th>Zenny</th><th>Amount</th><th>Leaves out</th></tr>${jackRows}</table>
     <h2>Who meets whom</h2>
     <p class="lede">Each cell is a pair of pacts. Click a jackpot's cell to toggle whether it leaves that pact out.</p>
     <div class="legend"><span><i style="background:var(--faded)"></i>same group</span><span><i style="background:#b89870"></i>kept out by bars()</span><span><i style="background:repeating-linear-gradient(45deg,#d9c49a 0 3px,transparent 3px 6px)"></i>never the same quest</span><span><i style="background:#6a3a9a"></i>jackpot leaves out</span><span><i></i>can meet</span></div>
     ${matrix}
     <h2>Rewards and odds</h2>
-    <p class="lede">Zenny: a percent of what the quest pays, by weight, but at least the floor for the rank. Pieces: cards in 100 that pay a piece of equipment, without and with the Armory perk.</p>
+    <p class="lede">Zenny: a percent of the rank's pay for the quest's stars (rank_pay), by weight; a quest of no rank (Training School, Treasure Hunting, Subjugation, Challenge) pays a share of its own. Pieces: cards in 100 that pay a piece of equipment, without and with the Armory perk.</p>
     <h3>bonus_percent (by weight)</h3>${numGrid("bonus_percent", [""], ["0", "1", "2", "3"])}
-    <h3>zenny_floor</h3>${numGrid("zenny_floor", ["Low", "High", "G"], ["Light", "Medium", "Heavy", "Jackpot"])}
+    <h3>rank_pay (by stars)</h3>${numGrid(
+      "rank_pay",
+      ["Low", "High", "G"],
+      Array.from({ length: 12 }, (_, i) => `${i}★`),
+    )}
     <h3>piece_percent</h3>${numGrid("piece_percent", ["Without Armory", "With Armory"], ["Light", "Medium", "Heavy"])}
     <h3>Tuning</h3>
     <table class="grid">${cur.pact.tuning

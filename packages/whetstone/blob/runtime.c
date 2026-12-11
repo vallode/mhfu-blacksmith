@@ -108,6 +108,8 @@ __attribute__((weak)) void rf_hall_marks_init(u32 reason, u8 *save);
 static struct rf_save_data *save_data;
 
 struct rf_save_data *rf_save_data(void) { return save_data; }
+static struct rf_save_more *save_more;
+struct rf_save_more *rf_save_more(void) { return save_more; }
 
 /*
  * Received Guild Cards: 96 slots at save +0x4A58, each with a summary and a
@@ -128,6 +130,7 @@ struct rf_save_data *rf_save_data(void) { return save_data; }
  */
 #define CARDS_LAYOUT (RF_SAVE_DATA + RF_SAVE_DATA_BYTES - 4)
 #define CARDS_LAYOUT_MAGIC 0x31434652 /* "RFC1" */
+_Static_assert(RF_SAVE_MORE == CARDS + RF_SAVE_MORE_CARD * CARD_BYTES, "the card RF_SAVE_MORE is");
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES - 4,
                "the save data's last word is the cards layout mark");
 
@@ -170,6 +173,18 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
     save_data->magic = RF_SAVE_DATA_MAGIC;
     /* A save new to Whetstone: the welcome window shows (intro.c). */
     save_data->intro = RF_INTRO_DUE;
+  }
+  save_more = (struct rf_save_more *)(save + RF_SAVE_MORE);
+  if (save_more->magic != RF_SAVE_MORE_MAGIC) {
+    /*
+     * What the slots held were received cards (the game kept more before): this one and the
+     * spare ones before it, each with its summary and table entry.
+     */
+    const u32 slots = RF_SAVE_MORE_CARD + 1 - RF_SPARE_CARD;
+    clear_words(save + CARDS + RF_SPARE_CARD * CARD_BYTES, slots * CARD_BYTES);
+    clear_words(save + CARD_SUMMARIES + RF_SPARE_CARD * CARD_SUMMARY_BYTES, slots * CARD_SUMMARY_BYTES);
+    clear_words(save + CARD_TABLE + RF_SPARE_CARD * 4, slots * 4);
+    save_more->magic = RF_SAVE_MORE_MAGIC;
   }
   /* Before the menu, whose draw they make the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);

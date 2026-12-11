@@ -172,13 +172,25 @@ room, past the window too. The shops reach P through three of the EBOOT's
 functions, each over 24 slots: `count(save, item)` (EU 0x0885AED0, the
 "Amount" of an item panel), `room(save, item)` (0x0885AF28, how many a
 "How many?" allows, or a gift) and `has_free(save)` (0x08852DF8, whose 0 is
-the Buy list's "Item Bag is full"). lobby_task's calls to them (the 3 to
-room, the 2 to has_free, and the 8 item panels' calls to count, each
-followed by the box's count) go through hook 8, which first moves the
+the Buy list's "Item Bag is full"). lobby_task's calls to room and has_free
+(3 and 2) go through hook 8, which first moves the
 window to the item's slot, or else to a window with a free slot (has_free
 asks for that alone); the game's call, and its buy after, then find it in
-P. An item panel moves the window once a frame at most, and the window
-goes back to 0 once the shop closes. The Item Box's Take Out asks
+P. The window goes back to 0 once the shop closes. A count with the box's
+count after it (lobby_task's 8 item panels, and 4 in the EBOOT: the
+smithy's `creatable`, EU 0x0885DFA0, twice, a material line's "pouch
+(box)" and a count over a list of items) comes through hook 8 too, and in
+town is answered with what every slot holds, P for the window's; the window
+stays where it is.
+
+**The smithy** checks its materials with those counts (Improve's check,
+lobby_task EU 0x09AA48F8, is one of the item panels), and takes them with
+`spend(menu, item, amount)` (lobby_task EU 0x09AA5C80; 6 calls, a material
+each): what P's first stack of the item has (the game's count, then its
+add with minus that), the rest from the box (EU 0x0885B9E0). Hook 8 takes
+its calls: in town, what that first stack lacks comes out of the pouch's
+other slots first, and the game's call takes the rest. The weapon tree and
+New gear count the pouch's slots past 24 as well. The Item Box's Take Out asks
 `0x09AE7E30(menu, box slot)` whether the pouch has the item or room before
 it takes one (2 calls, through hook 8 too), so the window moves to the
 box item's slot, or a free one, first. Buy (to Box) doesn't touch the
@@ -226,17 +238,13 @@ Left at 24 for now:
   sort's tidy at 0x08829350 and 0x088293FC, which the blob's sort of every
   slot leaves with nothing to do);
 - the stack copy of 24 in 0x08819810;
-- the smithy's materials: the game's create counts the town's 24 (the
-  window, at 0 there), and the weapon tree's and New gear's marks count the
-  same, so they don't mark what the game won't make;
-- in Whetstone's own code, saving an item set (the first 24, as the game's
-  pouch the set copies), and what decides which pacts are offered (the
+- in Whetstone's own code, what decides which pacts are offered (the
   first 24, the hunter's copy).
 
 Whetstone's own pouch code walks the whole pouch through `rf_pouch_live` and
 `rf_pouch_size`: bulk combine, easy gathering, the Guild perks' kits, endless
-hunts' restock, a weapon rite's material, loading an item set (it takes from slots 24 on before the
-box, and empties them to the box), and the pact's penalties (Lost pouch,
+hunts' restock, a weapon rite's material, item sets (registering and
+loading every slot), and the pact's penalties (Lost pouch,
 Light pack, No rapid fire's Crag and Clust S, Dry and Butterfingers).
 
 ## Milestones
