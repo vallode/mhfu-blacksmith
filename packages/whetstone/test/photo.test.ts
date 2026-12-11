@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { HOOK } from "../src/patches/game-hooks.js";
-import { jalTo } from "../src/patches/mips.js";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { HOOK, findHookSites } from "../src/patches/game-hooks.js";
+import { codeSegment, jalTo } from "../src/patches/mips.js";
 import {
   AMBIENT_SET_SIGNATURE,
   LOOK_SIGNATURE,
@@ -13,6 +16,8 @@ import {
   dimsPause,
   findPauseSites,
   findPhotoSites,
+  findLookSites,
+  findPanelExterns,
   findTownSites,
   TOWN_SKIPPED,
   TOWN_UPDATE_SIGNATURE,
@@ -22,6 +27,8 @@ import {
 import { Cpu } from "./mips-cpu.js";
 import { GAME_TASK, HUD, SAVE, VADDR, bootBlob, elfWith as elf, overlayOf } from "./game.js";
 import { saved } from "./save-data.js";
+import { memorySource } from "./fixtures.js";
+import { realDisc } from "./real-discs.js";
 
 const CODE = 0x100;
 /** EU's addresses. */
@@ -194,6 +201,8 @@ const L = 0x100;
 const R = 0x200;
 const UP = 0x10;
 const RIGHT = 0x20;
+const DOWN = 0x40;
+const LEFT = 0x80;
 const CIRCLE = 0x2000;
 const FOV = 0.87266463;
 const EYE = [100, 300, 590];
@@ -214,9 +223,30 @@ const TOWN = 0x09b0ffc0;
 /** What the town's update calls that's skipped: its frame, then the rest. */
 const TOWN_CALLED = TOWN_SKIPPED.map((_, k) => 0x09a70000 + k * 0x20);
 
+const PRINTER_GLOBAL = 0x089cc100;
+const PRINTER = 0x09a10000;
+const PRINT = 0x08890000;
+const WINDOW = 0x08890100;
+const BOX = 0x0882f580;
+const ARROWS = 0x0882e6f0;
+const SCENE_DRAW = 0x0884bb58;
+const GE_LIST = 0x089cc000;
+const LISTS_GLOBAL = 0x08a62c40;
+const LISTS = 0x09a20000;
+const SCENE = 0x09a30000;
+const COMMANDS = 0x09a40000;
+/** village-ghosts.c's rf_ghost_crowd_at. */
+const CROWD_AT = 0x09a31300;
+
 /** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
-function game({ on = true, online = false } = {}) {
+function game({ on = true, online = false, panel = true, hudText = true } = {}) {
   const externs = {
+    ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
+    ...(panel && { rf_box: BOX, rf_arrows: ARROWS }),
+    rf_ghost_crowd_at: CROWD_AT,
+    rf_photo_scene_draw: SCENE_DRAW,
+    rf_photo_ge_list: GE_LIST,
+    rf_photo_lists: LISTS_GLOBAL,
     rf_camera: 0x089cbbe4,
     rf_pad: PAD_GLOBAL,
     rf_pause: 0x088567c8,
@@ -231,20 +261,115 @@ function game({ on = true, online = false } = {}) {
   };
   const targets = Buffer.alloc(TOWN_CALLED.length * 4);
   TOWN_CALLED.forEach((target, k) => targets.writeUInt32LE(target, k * 4));
+  const buffers = Buffer.alloc(8);
+  buffers.writeUInt32LE(0x04000000, 0);
+  buffers.writeUInt32LE(0x04044000, 4);
   const g = bootBlob({
     objects: photoObjects(),
     externs,
-    data: { rf_photo_town: targets },
+    data: { rf_photo_town: targets, rf_photo_buffers: buffers },
     hooks: {
       originals: [
         { hook: HOOK.questFrame, target: HUD_UPDATE },
         { hook: HOOK.pad, target: PAD_READ },
       ],
-      calls: TOWN_CALLED.map((target, k) => ({ call: 0x09a6c000 + k * 12, target })),
+      calls: [
+        ...TOWN_CALLED.map((target, k) => ({ call: 0x09a6c000 + k * 12, target })),
+        { call: 0x0888fdb0, target: SCENE_DRAW },
+      ],
     },
   });
   const { cpu } = g;
   const hooks = g.hooks!;
+  const townStubs = hooks.calls.slice(0, TOWN_CALLED.length);
+  const sceneStub = hooks.calls[TOWN_CALLED.length]!;
+  /** What the panel printed and drew. */
+  const drawn = { printed: [] as string[], boxes: [] as string[], windows: 0, arrows: 0 };
+  const text = (at: number) => {
+    let out = "";
+    for (let a = at; cpu.u8(a); a++) out += String.fromCharCode(cpu.u8(a));
+    return out;
+  };
+  cpu.native.set(PRINT, (c) => {
+    const format = text(c.reg[7]! >>> 0);
+    drawn.printed.push(format.includes("%s") ? text(c.reg[8]! >>> 0) : format);
+    return 0;
+  });
+  cpu.native.set(WINDOW, () => {
+    drawn.windows++;
+    return 0;
+  });
+  cpu.native.set(BOX, (c) => {
+    drawn.boxes.push(text(c.reg[6]! >>> 0));
+    return 0;
+  });
+  cpu.native.set(ARROWS, () => {
+    drawn.arrows++;
+    return 0;
+  });
+  cpu.setU32(PRINTER_GLOBAL, PRINTER);
+  cpu.setU32(LISTS_GLOBAL, LISTS);
+  cpu.setU32(GE_LIST, COMMANDS);
+  /**
+   * What the scene drew: the objects in its layers 5 and 9 have their draws called. The hunter
+   * writes a state command, a call and a primitive, then the village ghosts' crowd (`crowd`) its
+   * own primitive, noting where it starts.
+   */
+  const scene = {
+    looks: 0,
+    hunter: 0,
+    crowd: false,
+    commands: [] as number[],
+    hunterCommands: [] as number[],
+  };
+  const HUNTER_NODE = 0x09a31000;
+  const HUNTER_VTABLE = 0x09a31100;
+  const HUNTER_DRAW = 0x09a31200;
+  cpu.native.set(HUNTER_DRAW, (c) => {
+    scene.hunter++;
+    let at = c.u32(GE_LIST);
+    const put = (word: number) => {
+      c.setU32(at, word >>> 0);
+      at += 4;
+    };
+    put(0x12 << 24);
+    put((0x0a << 24) | 0x100);
+    put((0x04 << 24) | 0x30003);
+    if (scene.crowd) {
+      c.setU32(CROWD_AT, at);
+      put((0x04 << 24) | 0x60002);
+    }
+    c.setU32(GE_LIST, at);
+    return 0;
+  });
+  cpu.native.set(SCENE_DRAW, (c) => {
+    for (const layer of [5, 9]) {
+      const buckets = c.u32(SCENE + 0x1bc + layer * 4);
+      for (let node = c.u32(buckets); node; node = c.u32(node + 8)) {
+        const before = c.u32(GE_LIST);
+        c.call(c.u32(c.u32(node) + 12), [node]);
+        if (c.u32(GE_LIST) !== before) {
+          if (layer === 9) scene.looks++;
+          const into = layer === 9 ? scene.commands : scene.hunterCommands;
+          for (let a = before; a < c.u32(GE_LIST); a += 4) into.push(c.u32(a));
+          c.setU32(GE_LIST, COMMANDS);
+        }
+      }
+    }
+    return 0;
+  });
+  /** The scene's layers 5 and 9, each a bucket; the hunter in layer 5. */
+  const fillScene = () => {
+    cpu.setU32(SCENE + 0x1bc + 5 * 4, SCENE + 0x800);
+    cpu.setU32(SCENE + 0x800, HUNTER_NODE);
+    cpu.setU32(HUNTER_NODE, HUNTER_VTABLE);
+    cpu.setU32(HUNTER_NODE + 8, 0);
+    cpu.setU32(HUNTER_VTABLE + 12, HUNTER_DRAW);
+    cpu.setU32(SCENE + 0x1bc + 9 * 4, SCENE + 0x900);
+    cpu.setU32(SCENE + 0x900, 0);
+  };
+  fillScene();
+  cpu.setU32(HUD + 0x530, HUNTER_NODE);
   /** The town's calls that reached the game. */
   const ran: number[] = [];
   TOWN_CALLED.forEach((target, k) =>
@@ -325,16 +450,18 @@ function game({ on = true, online = false } = {}) {
     cpu.call(hooks.stubs[1]!, [CTRL]);
     const seen = { buttons: cpu.u32(CTRL + 4), x: cpu.u8(CTRL + 8), lock: cpu.u8(PAD + 0x17) };
     if (quest) cpu.call(hooks.stubs[0]!, [HUD]);
+    cpu.call(sceneStub, [SCENE]);
     return seen;
   };
   /** A frame in town: the pad read, then the town's update's calls. */
   const town = (buttons = 0, x = 128) => {
     const seen = frame(buttons, x, 128, false);
     ran.length = 0;
-    hooks.calls.forEach((stub) => cpu.call(stub, [TOWN]));
+    townStubs.forEach((stub, k) => cpu.call(stub, [k === 11 ? HUD : TOWN]));
     return { ...seen, ran: ran.length };
   };
-  return { cpu, frame, town, calls, looks, vec, ambient };
+  const hud = () => cpu.call(hooks.stubs[0]!, [HUD]);
+  return { cpu, frame, hud, town, calls, looks, vec, ambient, drawn, scene, fillScene };
 }
 
 const near = (got: number[], want: number[], message?: string) =>
@@ -359,6 +486,12 @@ test("L+R+START pauses the quest and hands over the camera; START puts it back",
   g.frame(L | R | START);
   near(g.looks.at(-1)!.eye, EYE, "held buttons");
   assert.ok(Math.abs(g.looks.at(-1)!.fov - FOV) < 1e-6);
+  // The panel opens with it, on its Camera page; SELECT hides it, for the D-pad and L and R.
+  assert.equal(g.drawn.boxes.at(-1), " Camera~C00");
+  g.frame(SELECT);
+  const boxes = g.drawn.boxes.length;
+  g.frame();
+  assert.equal(g.drawn.boxes.length, boxes, "hidden");
 
   // The D-pad turns it round what it looks at, at the same distance.
   for (let k = 0; k < 10; k++) g.frame(RIGHT);
@@ -389,8 +522,13 @@ test("L+R+START pauses the quest and hands over the camera; START puts it back",
   g.frame(L);
   assert.ok(g.looks.at(-1)!.fov < FOV);
 
-  // SELECT goes back to the start.
+  // The panel's Reset camera (its fifth row) goes back to the start.
   g.frame(SELECT);
+  for (let k = 0; k < 4; k++) {
+    g.frame(DOWN);
+    g.frame();
+  }
+  g.frame(RIGHT);
   near(g.looks.at(-1)!.eye, EYE, "reset");
   near(g.looks.at(-1)!.target, TARGET, "reset");
   assert.ok(Math.abs(g.looks.at(-1)!.fov - FOV) < 1e-6);
@@ -603,3 +741,266 @@ test("the town's calls are found in its update, the town's frame first", () => {
   code.writeUInt32LE(0, 0x100);
   assert.match(String(findTownSites(lobby)), /doesn't match/);
 });
+
+/** Photo mode started in a quest, its panel open. */
+function started(options?: Parameters<typeof game>[0]) {
+  const g = game(options);
+  g.frame();
+  g.frame(L | R | START);
+  g.frame();
+  return g;
+}
+/** A button pressed for a frame and let go. */
+const press = (g: ReturnType<typeof game>, buttons: number) => {
+  g.frame(buttons);
+  g.frame();
+};
+
+test("the Camera page: focal length in a lens's stops, and the roll turns the projection", () => {
+  const g = started();
+  // The game's 50° is a 22 mm lens; right is the next stop longer.
+  assert.ok(g.drawn.printed.includes("22 mm"), g.drawn.printed.join("|"));
+  press(g, RIGHT);
+  assert.ok(Math.abs(g.looks.at(-1)!.fov - 0.803741) < 1e-5, "24 mm");
+  press(g, LEFT);
+  assert.ok(Math.abs(g.looks.at(-1)!.fov - 1.031098) < 1e-5, "18 mm");
+  assert.ok(g.drawn.printed.includes("18 mm"));
+
+  // Roll: the projection's x and y turned about the screen's middle, once look() has built it.
+  const P = RENDERER + 0xc00;
+  g.cpu.setU32(P, bits(1.5));
+  g.cpu.setU32(P + 4, 0);
+  g.cpu.setU32(P + 16, 0);
+  g.cpu.setU32(P + 20, bits(2.6));
+  press(g, DOWN);
+  g.cpu.setU32(P, bits(1.5));
+  g.cpu.setU32(P + 4, 0);
+  g.frame(RIGHT); // +1°
+  const s = Math.sin(Math.PI / 180);
+  assert.ok(Math.abs(float(g.cpu.u32(P)) - 1.5 * Math.cos(Math.PI / 180)) < 1e-4);
+  assert.ok(Math.abs(float(g.cpu.u32(P + 4)) - 1.5 * s * (480 / 272)) < 1e-4);
+  assert.ok(g.drawn.printed.includes("+1"));
+  assert.equal(g.cpu.u32(RENDERER + 0x10), 0, "the projection is built again each frame");
+  // Held, it keeps turning.
+  for (let k = 0; k < 20; k++) g.frame(RIGHT);
+  assert.ok(g.drawn.printed.includes("+4"), g.drawn.printed.slice(-8).join("|"));
+
+  // L and R turn the pages; Time's first row is Stopped.
+  press(g, R);
+  assert.equal(g.drawn.boxes.at(-1), " Time~C00");
+  assert.ok(g.drawn.printed.includes("Stopped"));
+  press(g, R);
+  assert.equal(g.drawn.boxes.at(-1), " Effect~C00");
+  press(g, R);
+  assert.equal(g.drawn.boxes.at(-1), " Camera~C00");
+  press(g, L);
+  assert.equal(g.drawn.boxes.at(-1), " Effect~C00");
+  assert.ok(g.drawn.windows > 0, "the controls' help");
+});
+
+test("the Time page: a frame on, or the game slowed, with the camera kept", () => {
+  const g = started();
+  press(g, R); // Time
+  press(g, DOWN); // Next frame
+  const eye = g.looks.at(-1)!.eye;
+  // Right: the pad read lets the quest's frame run (the byte 0), hook 0 stops it again.
+  g.frame(RIGHT, 128, 128, false);
+  assert.equal(g.cpu.u8(PAUSE), 0, "the game's frame runs");
+  // The game's own camera update moves it meanwhile.
+  g.cpu.setU32(RENDERER + 0x20, bits(9999));
+  g.hud();
+  assert.equal(g.cpu.u8(PAUSE), 2);
+  near(g.vec(RENDERER + 0x20), eye, "the camera back where the player has it");
+  // One frame for one press.
+  g.frame();
+  assert.equal(g.cpu.u8(PAUSE), 2);
+
+  // 1/2: every other frame runs.
+  press(g, UP);
+  press(g, RIGHT);
+  press(g, RIGHT);
+  press(g, RIGHT);
+  assert.ok(g.drawn.printed.includes("1/2"));
+  let ran = 0;
+  for (let k = 0; k < 8; k++) {
+    g.frame(0, 128, 128, false);
+    if (g.cpu.u8(PAUSE) === 0) ran++;
+    g.hud();
+  }
+  assert.equal(ran, 4);
+
+  // A frame let run that was the quest's last (no quest frame after it): photo mode ends, with the
+  // game's unpause, and its 4 cleared, as game_task isn't there to.
+  const q = started();
+  press(q, R);
+  press(q, DOWN);
+  q.frame(RIGHT, 128, 128, false);
+  for (let k = 0; k < 4; k++) q.frame(0, 128, 128, false);
+  assert.deepEqual(q.calls, ["pause", "unpause"]);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+
+  // START ends it mid-frame: the game's unpause, the field of view back, and the camera left to the
+  // game's own update, as the frames it ran may have moved the hunter.
+  for (let k = 0; k < 3; k++) g.frame(0, 255);
+  const flown = g.looks.at(-1)!.eye;
+  assert.ok(distance(flown, EYE) > 1);
+  g.frame(START);
+  assert.deepEqual(g.calls, ["pause", "unpause"]);
+  near(g.vec(RENDERER + 0x20), flown, "not put back where it was");
+  assert.equal(g.looks.at(-1)!.fov, float(bits(FOV)));
+});
+
+test("a frame Time lets run that pauses or unpauses the game itself ends photo mode, the byte the game's", () => {
+  for (const own of [1, 4]) {
+    const g = started();
+    press(g, R); // Time
+    press(g, DOWN); // Next frame
+    g.frame(RIGHT, 128, 128, false);
+    assert.equal(g.cpu.u8(PAUSE), 0);
+    g.cpu.setU8(PAUSE, own); // the game's own pause, or its unpause, in that frame
+    g.hud();
+    assert.equal(g.cpu.u8(PAUSE), own, "not overwritten");
+    g.frame();
+    assert.deepEqual(g.calls, ["pause"], "ended without photo mode's unpause");
+    assert.equal(g.cpu.u8(PAUSE), own, "the game's to clear");
+  }
+});
+
+test("a D-pad held while the panel was hidden doesn't repeat when it's shown again", () => {
+  const g = started();
+  press(g, DOWN); // Roll
+  for (let k = 0; k < 20; k++) g.frame(RIGHT); // repeating
+  g.frame(SELECT | RIGHT); // hidden: the D-pad turns the camera
+  for (let k = 0; k < 20; k++) g.frame(RIGHT);
+  const roll = () => g.drawn.printed.filter((t) => /^[+-]\d+$/.test(t)).at(-1);
+  g.frame(SELECT | RIGHT); // shown, RIGHT still held
+  const shown = roll();
+  assert.ok(shown);
+  for (let k = 0; k < 6; k++) g.frame(RIGHT);
+  assert.equal(roll(), shown, "the hold counts afresh: no repeat yet");
+});
+
+test("in town a frame let run runs all but the camera's and the HUD's calls", () => {
+  const g = game();
+  g.town();
+  g.town(L | R | START);
+  g.town();
+  g.town(R);
+  g.town();
+  g.town(DOWN);
+  g.town();
+  assert.equal(g.town(RIGHT).ran, TOWN_CALLED.length - 4);
+  assert.equal(g.town().ran, 0);
+  assert.equal(g.cpu.u8(PAUSE), 2, "the town doesn't need the byte");
+});
+
+test("the Effect page draws its looks into the scene, and Hunter hides the hunter", () => {
+  const g = started();
+  assert.equal(g.scene.looks, 0, "nothing while every look is off");
+  assert.ok(g.scene.hunter > 0);
+  press(g, L); // Effect
+  press(g, RIGHT); // Filter: Warm
+  g.cpu.setU32(LISTS + 4, 0); // the swap cleared buffer 0: this frame's list draws into 1
+  g.scene.commands.length = 0;
+  g.frame();
+  assert.ok(g.scene.looks > 0, "drawn last in layer 9");
+  const cmds = g.scene.commands;
+  const has = (op: number, v?: number) =>
+    cmds.some((c) => c >>> 24 === op && (v === undefined || (c & 0xffffff) === v));
+  assert.ok(has(0xc3, 6), "the frame buffer as a 16-bit indexed texture");
+  assert.ok(has(0xa0, 0x044000) && has(0xa8, 0x040000 | 512), "the one the list will draw into");
+  assert.equal(cmds.filter((c) => c >>> 24 === 0x04).length, 3, "a pass a channel");
+  assert.ok(has(0xe8, 0xffff00) && has(0xe9, 0xff), "one channel at a time, the stencil kept");
+  assert.ok(has(0xc5, 3 | (0 << 2) | (0x1f << 8)));
+
+  // Mono: one pass, of red's top bits and green's.
+  for (let k = 0; k < 3; k++) press(g, RIGHT);
+  g.scene.commands.length = 0;
+  g.frame();
+  assert.equal(g.scene.commands.filter((c) => c >>> 24 === 0x04).length, 1);
+  assert.ok(g.scene.commands.some((c) => c === ((0xc5 << 24) | 3 | (2 << 2) | (0xff << 8)) >>> 0));
+
+  // Vignette, grain and bars add their sprites; the state is put back at the end.
+  press(g, DOWN);
+  for (const _ of [0, 1, 2]) press(g, DOWN);
+  press(g, RIGHT); // vignette 1
+  press(g, DOWN);
+  press(g, RIGHT); // grain 1
+  press(g, DOWN);
+  press(g, RIGHT); // 2.39:1
+  assert.ok(g.drawn.printed.includes("2.39:1"));
+  g.scene.commands.length = 0;
+  g.frame();
+  assert.equal(g.scene.commands.filter((c) => c >>> 24 === 0x04).length, 1 + 1 + 2 + 1);
+  assert.equal(g.scene.commands.at(-1), ((0xe1 << 24) | 0xffffff) >>> 0);
+  assert.equal(g.cpu.u32(GE_LIST) >= COMMANDS, true);
+
+  // Camera page, Hunter: Hidden; the hunter's draw runs, its call and primitive made NOPs, its
+  // state kept, the ghosts' crowd after it kept; shown again, nothing is taken back.
+  press(g, R);
+  for (let k = 0; k < 3; k++) press(g, DOWN);
+  press(g, RIGHT);
+  assert.ok(g.drawn.printed.includes("Hidden"));
+  g.fillScene();
+  g.scene.crowd = true;
+  g.scene.hunterCommands.length = 0;
+  g.frame();
+  assert.deepEqual(
+    g.scene.hunterCommands.map((w) => w >>> 24),
+    [0x12, 0, 0, 0x04],
+    "hidden, even with the scene kept from frame to frame",
+  );
+  g.scene.crowd = false;
+  g.scene.hunterCommands.length = 0;
+  g.frame();
+  assert.deepEqual(
+    g.scene.hunterCommands.map((w) => w >>> 24),
+    [0x12, 0, 0],
+    "no crowd: all of it",
+  );
+  press(g, LEFT);
+  g.scene.hunterCommands.length = 0;
+  g.frame();
+  assert.deepEqual(
+    g.scene.hunterCommands.map((w) => w >>> 24),
+    [0x12, 0x0a, 0x04],
+    "shown again",
+  );
+
+  // Ended, nothing of ours is drawn.
+  g.frame(START);
+  g.scene.commands.length = 0;
+  const looks = g.scene.looks;
+  g.frame();
+  assert.equal(g.scene.looks, looks);
+});
+
+test("without the game's list window or the HUD's text SELECT puts the camera back, as before the panel", () => {
+  for (const options of [{ panel: false }, { hudText: false }]) {
+    const g = started(options);
+    assert.equal(g.drawn.boxes.length, 0);
+    for (let k = 0; k < 5; k++) g.frame(RIGHT);
+    assert.ok(distance(g.looks.at(-1)!.eye, EYE) > 1, "the D-pad turns it");
+    press(g, SELECT);
+    near(g.looks.at(-1)!.eye, EYE, "reset");
+  }
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(`${region}: photo mode's panel and looks are found`, { skip: disc.skip }, async () => {
+    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const eboot = game.eboot!;
+    const segment = codeSegment(eboot)!;
+    const looks = findLookSites(eboot, segment);
+    assert.ok(typeof looks !== "string", String(looks));
+    assert.deepEqual(looks.frame.buffers, [0x04000000, 0x04044000]);
+    assert.equal(looks.calls.length, 1);
+    const ovl = game.gameTask.ovl;
+    const sites = findHookSites(eboot, ovl.reader.buf, ovl.loadBase);
+    assert.ok(typeof sites !== "string", String(sites));
+    const panel = findPanelExterns(eboot, sites);
+    assert.ok(typeof panel !== "string", String(panel));
+  });
+}
