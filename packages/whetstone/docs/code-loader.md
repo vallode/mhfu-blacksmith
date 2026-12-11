@@ -563,10 +563,11 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
   the quest starts and checks them every frame), its count left with it
   (`+0x728`), `+0x72` to match, and each language's goal line (a copy with
   the new number).
-- **Zenny and HRP** are a share of the quest's (quest `+0x14`, header
-  `+0x3C`) by weight, but at least a floor per rank and weight, worked
-  out when the window draws and again at the seal, from the same values.
-  No HRP is offered when the quest gives none.
+- **Zenny** is a share, by weight, of the rank's pay for the quest's stars
+  (`rank_pay`, header `+0x44` and `+0x66`); a quest of no rank (Training
+  School, Treasure Hunting, Subjugation, Challenge) pays a share of its own
+  (quest `+0x14`). It's worked out when the window draws and again at the
+  seal, from the same values. Pacts pay no HRP.
 - **Pool.** A header of spans (u16 first entry, u16 count) per rank and
   kind (items of grade 1, 2, 3, then equipment), then 8-byte entries (u16
   ID, u8 type: 0xFF an item, else the equipment box's; u8 amount; u16 name

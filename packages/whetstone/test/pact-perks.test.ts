@@ -71,10 +71,10 @@ test("Hunter's Pact, the island's head: a quarter more zenny", () => {
   const { q } = questOffering(reward(/^Zenny/), 1, "hunt", perked(PERK.head));
   const list = take(q, reward(/^Zenny/));
   const zenny = list.find(reward(/^Zenny/))!;
-  assert.equal(amount(zenny), [750, 1500, 3000][weightOf(zenny) - 1]);
+  assert.equal(amount(zenny), [625, 1250, 2500][weightOf(zenny) - 1]);
   assert.equal(q.cpu.u32(QUEST + 0x14), 900 + amount(zenny));
   const glassy = questOffering(glass, 1, "hunt", perked(PERK.head | PERK.fate)).q;
-  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x10 +37500z");
+  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x10 +12500z");
 });
 
 test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four-Leaf one in 6", () => {
@@ -100,11 +100,11 @@ test("Second Wind: the jackpot outlasts the first faint, but not its speed bonus
   q.cpu.setU16(HUNTER + 0x2e4, 0);
   q.frame();
   q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000, "the first faint keeps it");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000, "the first faint keeps it");
   q.cpu.setU8(QUEST, 1); // completed with time to spare
   q.frame();
   q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000, "no speed bonus");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000, "no speed bonus");
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 10]);
 
@@ -137,7 +137,7 @@ test("Heavy Haul: an item pact and a jackpot give one more", () => {
   }
   assert.equal(seen.size, 5);
   const glassy = questOffering(glass, 1, "hunt", perked(PERK.haul | PERK.fate)).q;
-  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x11 +30000z");
+  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x11 +10000z");
   // It's paid as shown.
   const ore = reward(/^Iron Ore x11$/);
   const n = offeringFrom(q, ore, 1000);
@@ -196,7 +196,7 @@ test("Master's Due: every pact pays a grade up, and a hard one twice over", () =
       if (/^Machalite/.test(o.reward)) assert.equal(amount(o), [5, 10, 20][w - 1]);
       if (/^Dragonite/.test(o.reward))
         assert.equal(o.reward, w === 3 ? "Dragonite Ore x4" : "Dragonite Ore x2");
-      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [1200, 2400, 4800][w - 1]);
+      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [1000, 2000, 4000][w - 1]);
       if (/^Quest rewards/.test(o.reward)) assert.equal(amount(o), Math.min(w + 1, 3));
     }
   }

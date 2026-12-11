@@ -1,0 +1,1 @@
+change: Pact: zenny pacts and jackpots pay a set amount for the quest's rank and stars, about what its quests pay, in place of a share of that quest's own reward: a 12z gathering quest's pacts pay as much as a hunt's of the same stars, and a G Rank jackpot no longer reaches several hundred thousand zenny on a quest that pays well.

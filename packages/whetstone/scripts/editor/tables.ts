@@ -353,7 +353,7 @@ export interface Pact {
   jackpotWeight: number;
 }
 /** The pact.c tables of plain numbers the editor offers. */
-export const PACT_NUMBER_TABLES = ["bonus_percent", "zenny_floor", "piece_percent"] as const;
+export const PACT_NUMBER_TABLES = ["bonus_percent", "rank_pay", "piece_percent"] as const;
 /** The pact.c #defines the editor offers. */
 export const PACT_TUNING = [
   "JACKPOT_ODDS",

@@ -224,6 +224,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 /* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
 #define TRAINING_FIRST 20000
 #define TRAINING_END 23000
+/* The Challenge quests (61001 on): of no rank, so their pacts pay a share of their own pay. */
+#define CHALLENGE_FIRST 61000
+#define CHALLENGE_END 62000
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -461,9 +464,9 @@ static const struct {
  */
 static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) : 0); }
 /*
- * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
- * jackpot floor, out of 1000), how many times a hard pact's amount of its
- * rare item it gives, and the penalties a window with it leaves out.
+ * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
+ * times a hard pact's amount of its rare item it gives, and the penalties a
+ * window with it leaves out.
  */
 static const struct {
   u16 percent;
@@ -485,13 +488,24 @@ enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
 /* The jackpot's item, when the rank has none to give. */
 #define NO_ITEM 0xffff
 /*
- * Zenny: a percent of what the quest pays, by weight, but at least a set
- * amount for its rank, so a quest that pays little is still worth it.
+ * Zenny: a percent of the rank's pay, by weight. The same for every quest of
+ * a rank and stars, so a gathering quest that pays 12z and a hunt that pays
+ * 60000z of the same stars pay alike.
  */
 static const u8 bonus_percent[4] = {0, 50, 100, 200};
-/* By weight; the last is the jackpots', at 1000 (Glass's), scaled by each one's percent. */
-static const u32 zenny_floor[3][4] = {
-    {600, 1200, 2400, 30000}, {2000, 4000, 8000, 100000}, {4000, 8000, 15000, 200000}};
+/*
+ * A rank's pay by the quest's stars (0 to 11; more count as 11): about what
+ * its quests of those stars pay. Stars the rank has none of take its nearest.
+ */
+#define PAY_STARS 12
+static const u32 rank_pay[3][PAY_STARS] = {
+    /* Low: 1 to 6 stars */
+    {1000, 1000, 1500, 2000, 3000, 4500, 6000, 6000, 6000, 6000, 6000, 6000},
+    /* High: 6 to 9 stars */
+    {5000, 5000, 5000, 5000, 5000, 5000, 5000, 7500, 10000, 12000, 12000, 12000},
+    /* G: 9 to 11 stars */
+    {12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 16000, 24000},
+};
 /* The most a quest pays with its pacts: six digits, as much as any disc quest shows. */
 #define ZENNY_MAX 999999
 
@@ -561,6 +575,8 @@ static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
 /* A Training School quest: its pacts pay its own zenny and rewards, its jackpots its tickets; no pieces. */
 static u8 training;
+/* The rank's pay for the quest's stars (rank_pay); 0 for a quest of no rank, which pays a share of its own. */
+static u32 star_pay;
 static u8 tokens; /* a training quest's jackpot is drawn: only tokens (rf_pact_tokens) fit */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
 static u32 kinds; /* what the quest has (NEEDS_*) */
