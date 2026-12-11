@@ -35,6 +35,8 @@ static int pouch_built(u32 p) { return rf_pouch_home && pouch_perk(p) >= 0; }
  * town's window is at 0, so slots 24 on are in the live pouch.
  */
 static int pouch_kept(u32 p) {
+  /* Without pouch-slots.c the pouch is the game's 24: its saved slots past them are left alone. */
+  if (!rf_pouch_home) return 0;
   const s32 k = pouch_perk(p);
   if (k < 0 || !data || !((data->pouch_perks >> k) & 1) || (data->pouch_perks >> (k + 1))) return 0;
   u32 owned_n = 0;

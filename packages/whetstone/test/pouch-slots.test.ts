@@ -168,14 +168,33 @@ test("W's place is rf_save_data's pouch", () => {
   assert.equal(RF.RF_POUCH_ROOM, RF.RF_POUCH_MAX! + 1);
 });
 
-test("a save loading copies the save's pouch into W and empties past the marker", () => {
-  const g = boot();
+test("a save loading copies the save's pouch into W; what's past the pouch comes in, the marker stays", () => {
+  const BOX = SAVE + 0x3428;
+  const g = boot(); // 32 slots
   for (let k = 0; k < 24; k++) g.setSlot(POUCH, k, 100 + k, k + 1);
-  for (let k = 24; k < 49; k++) g.setSlot(W, k, 7, 9);
+  for (let k = 24; k < 32; k++) g.setSlot(W, k, k === 27 ? 0 : 5, k === 27 ? 0 : 1);
+  g.setSlot(W, 32, 0x80, 0xff); // the bow's marker, at the slots
+  g.setSlot(W, 33, 7, 9); // past them (a build with more slots): into slot 27, free
+  g.setSlot(W, 40, 8, 4); // and into the box, with no slot free
+  g.setSlot(W, 45, 0x80, 0xff); // an old marker: cleared
+  g.setSlot(BOX, 0, 8, 98); // onto its stack first, the rest to a free box slot
   g.init(0, SAVE);
   for (let k = 0; k < 24; k++) assert.deepEqual(g.slot(W, k), [100 + k, k + 1]);
-  for (let k = 24; k <= 32; k++) assert.deepEqual(g.slot(W, k), [7, 9], `slot ${k} kept`);
+  assert.deepEqual(g.slot(W, 27), [7, 9]);
+  assert.deepEqual(g.slot(W, 32), [0x80, 0xff], "the marker's place left");
+  assert.deepEqual(g.slot(BOX, 0), [8, 99]);
+  assert.deepEqual(g.slot(BOX, 1), [8, 3]);
   for (let k = 33; k < 49; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} emptied`);
+});
+
+test("past the pouch, what fits in neither the pouch nor the box stays", () => {
+  const BOX = SAVE + 0x3428;
+  const g = boot({ slots: 24 });
+  for (let k = 0; k < 24; k++) g.setSlot(POUCH, k, 100 + k, 1);
+  for (let k = 0; k < 1000; k++) g.setSlot(BOX, k, 300, 99);
+  g.setSlot(W, 30, 9, 2);
+  g.init(0, SAVE);
+  assert.deepEqual(g.slot(W, 30), [9, 2], "kept, until the pouch grows");
 });
 
 test("a quest has the EBOOT's bounds at the slots, each by its kind", () => {
@@ -254,6 +273,26 @@ test("a pouch perk bought or refunded clears the slots between, leaving the mark
   g.pad();
   for (let k = 25; k <= 32; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} emptied`);
   assert.equal(g.cpu.u32(0x088199e8) >>> 0, li(7, 3));
+});
+
+test("a perk refunded with the window past the fewer slots moves it back inside them", () => {
+  const g = boot({ slots: 0, quest: false });
+  g.cpu.setU8(POUCH_PERKS, 3); // 40 slots
+  for (let k = 0; k < 24; k++) g.setSlot(POUCH, k, 100 + k, 1);
+  g.init(0, SAVE);
+  for (let k = 24; k < 32; k++) g.setSlot(W, k, 100 + k, 1);
+  for (const _ of [0, 1]) {
+    g.header(2);
+    g.pad(RIGHT);
+    g.pad(0);
+  }
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(16));
+  g.cpu.setU8(POUCH_PERKS, 1); // Field Satchel refunded: 32 slots, 32 to 39 empty
+  g.pad(0);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8));
+  assert.equal(g.cpu.u8(WINDOW), 8);
+  assert.deepEqual(pItems(g), range(108, 24));
+  for (let k = 0; k < 32; k++) assert.deepEqual(g.slot(W, k), [100 + k, 1], `slot ${k}`);
 });
 
 test("rf_pouch_live gives W, once a save has loaded", () => {
@@ -478,8 +517,8 @@ test("a save keeps the window's place, and loading puts P's slots back there", (
   for (let k = 24; k < 31; k++) assert.deepEqual(g.slot(W, k), [200 + k, 2]);
 });
 
-test("a window past the slots, or off a page, loads as 0", () => {
-  for (const at of [5, 16]) {
+test("a window off a page loads as 0", () => {
+  for (const at of [5, 32]) {
     const g = town();
     g.cpu.setU8(WINDOW, at);
     g.setSlot(POUCH, 0, 7, 7);
@@ -487,6 +526,22 @@ test("a window past the slots, or off a page, loads as 0", () => {
     assert.deepEqual(g.slot(W, 0), [7, 7], `window ${at}`);
     assert.equal(g.cpu.u8(WINDOW), 0);
   }
+});
+
+test("a window past fewer slots loads where it was, and what's past the pouch comes in", () => {
+  const BOX = SAVE + 0x3428;
+  // Saved with 48 slots and the window at 16 (P holds 16 to 39), loaded with 32.
+  const g = boot({ quest: false });
+  for (let k = 0; k < 48; k++) g.setSlot(W, k, 100 + k, 1);
+  for (let k = 0; k < 24; k++) g.setSlot(POUCH, k, 100 + 16 + k, 2);
+  g.cpu.setU8(WINDOW, 16);
+  g.init(0, SAVE);
+  for (let k = 0; k < 16; k++) assert.deepEqual(g.slot(W, k), [100 + k, 1], `slot ${k} left`);
+  for (let k = 16; k < 32; k++) assert.deepEqual(g.slot(W, k), [100 + k, 2], `slot ${k} from P`);
+  // 32 to 39 from P, then 40 to 47: none twice, all in the box.
+  const box = Array.from({ length: 16 }, (_, k) => g.slot(BOX, k));
+  assert.deepEqual(box, [...range(132, 8).map((i) => [i, 2]), ...range(140, 8).map((i) => [i, 1])]);
+  assert.deepEqual(pItems(g), range(100, 24));
 });
 
 test("the START menu's Combine has the window at 0 and the bounds at the slots while it runs", () => {
@@ -611,6 +666,21 @@ test("a sort in a quest sorts W, and the hunter's selected slots follow their it
   assert.equal(g.cpu.u16(HUNTER + 0x686), 2, "item 30 is now third");
   assert.equal(g.cpu.u8(HUNTER + 0x5f6), 0xff, "none stays none");
   assert.deepEqual(slots(g, POUCH, 24), p, "P, the pouch at departure, is left");
+});
+
+test("a sort squeezes out a slot with none of its item, as the game's tidy does", () => {
+  const g = boot({ quest: false });
+  g.init(0, SAVE);
+  g.pad();
+  g.setSlot(POUCH, 0, 30, 2);
+  g.setSlot(POUCH, 1, 16, 0); // none left
+  g.setSlot(W, 26, 3, 1);
+  sortCall(g, 1);
+  assert.deepEqual(slots(g, W, 3), [
+    [3, 1],
+    [30, 2],
+    [0, 0],
+  ]);
 });
 
 test("with 24 slots a sort is the game's alone", () => {

@@ -11,7 +11,9 @@ code goes in with `guild.perks`. Each owned perk is a bit of
 `rf_save_data`'s `pouch_perks`, and N is 24 and 8 for each. A refund
 takes the last 8 slots away, so it waits until they're empty; the slots
 between the old N and the new are cleared when it changes (only the bow's
-marker was there).
+marker was there). Should the pouch have fewer slots than a save's (a
+build with fewer), what's past them goes into its free slots, then the
+Item Box.
 This note holds the plan and what it rests on. Addresses are EU unless
 marked.
 
@@ -224,13 +226,16 @@ Left at 24 for now:
   sort's tidy at 0x08829350 and 0x088293FC, which the blob's sort of every
   slot leaves with nothing to do);
 - the stack copy of 24 in 0x08819810;
+- the smithy's materials: the game's create counts the town's 24 (the
+  window, at 0 there), and the weapon tree's and New gear's marks count the
+  same, so they don't mark what the game won't make;
 - in Whetstone's own code, saving an item set (the first 24, as the game's
   pouch the set copies), and what decides which pacts are offered (the
   first 24, the hunter's copy).
 
 Whetstone's own pouch code walks the whole pouch through `rf_pouch_live` and
 `rf_pouch_size`: bulk combine, easy gathering, the Guild perks' kits, endless
-hunts' restock, loading an item set (it takes from slots 24 on before the
+hunts' restock, a weapon rite's material, loading an item set (it takes from slots 24 on before the
 box, and empties them to the box), and the pact's penalties (Lost pouch,
 Light pack, No rapid fire's Crag and Clust S, Dry and Butterfingers).
 

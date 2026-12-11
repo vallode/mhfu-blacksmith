@@ -99,6 +99,10 @@ static u8 combining; /* the START menu's Combine ran since the last pad read */
 static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
 static u8 sought;    /* an item panel moved the window since the last pad read */
 
+/* A stack's most, and the Item Box's slots. */
+#define STACK 99
+#define BOX_SLOTS 1000
+
 /* The START menus' Combine entry (combine.c's). */
 #define COMBINE_ENTRY 1
 /* The Item Box: {u16 item, s16 amount} a slot. */
@@ -177,11 +181,51 @@ void rf_pouch_home(void) {
   if (off) shift(0);
 }
 
-/* W, for the pact's copies of the pouch (pact-keep.c), which were the HUD's before the move. */
+/* W, for Whetstone's code that walks the whole pouch (combine.c, gather.c, the pact and others). */
 u16 *rf_pouch_live(void) { return save_at ? &live()[0][0] : 0; }
 
-/* The pouch's slots, for the pact's Lost pouch (pact-keep.c). */
+/* The pouch's slots, for the same code: rf_pouch_live's first rf_pouch_size() slots are the pouch. */
 u32 rf_pouch_size(void) { return slots(); }
+
+/* A slot that holds items: an item and 1 to a stack (not the bow's marker, 0x80 with 255). */
+static int holds(const u16 *s) { return s[0] && (s16)s[1] > 0 && s[1] <= STACK; }
+
+/* One slot into the Item Box: onto stacks of it first, then a free slot; what doesn't fit stays. */
+static void to_box(u16 *slot) {
+  u16(*box)[2] = (u16(*)[2])(save_at + SAVE_BOX);
+  for (u32 pass = 0; pass < 2; pass++) {
+    for (u32 s = 0; s < BOX_SLOTS && slot[1]; s++) {
+      if (pass == 0 ? box[s][0] != slot[0] || box[s][1] >= STACK : box[s][0] != 0) continue;
+      if (!box[s][0]) box[s][1] = 0;
+      box[s][0] = slot[0];
+      const u32 n = STACK - box[s][1] < slot[1] ? STACK - box[s][1] : slot[1];
+      box[s][1] = (u16)(box[s][1] + n);
+      slot[1] = (u16)(slot[1] - n);
+    }
+  }
+  if (!slot[1]) slot[0] = 0;
+}
+
+/*
+ * Items in W past the pouch's `n` slots (it had more when they went there): into the pouch's
+ * free slots, then the Item Box. What fits nowhere stays where it is, past the pouch, until
+ * it grows again; anything else there (the bow's marker past slot `n`) is cleared.
+ */
+static void fold(u32 n) {
+  u16(*w)[2] = live();
+  for (u32 k = n; k < RF_POUCH_ROOM; k++) {
+    if (!holds(w[k])) {
+      if (k != n) w[k][0] = w[k][1] = 0;
+      continue;
+    }
+    for (u32 s = 0; s < n && w[k][0]; s++) {
+      if (w[s][0]) continue;
+      w[s][0] = w[k][0], w[s][1] = w[k][1];
+      w[k][0] = w[k][1] = 0;
+    }
+    if (w[k][0]) to_box(w[k]);
+  }
+}
 
 /* The hunter's slots of W the game's sort keeps selected (its item found again after). */
 #define HUD_HUNTER 0x530
@@ -223,7 +267,11 @@ static void sort_all(int from_p) {
   }
   u32 kept = 0;
   for (u32 k = 0; k < n; k++) {
-    if (!w[k][0]) continue;
+    /* Empty as the game's tidy has it: no item, or none of it. */
+    if (!w[k][0] || (s16)w[k][1] <= 0) {
+      w[k][0] = w[k][1] = 0;
+      continue;
+    }
     const u16 item = w[k][0], amount = w[k][1];
     w[k][0] = w[k][1] = 0;
     w[kept][0] = item, w[kept][1] = amount;
@@ -238,6 +286,10 @@ static void sort_all(int from_p) {
     }
     w[j][0] = item, w[j][1] = amount;
   }
+  /*
+   * The game's sort then reads these slots' items and finds them again, over the slots in a
+   * quest (its bounds are this pouch's there), so it keeps them.
+   */
   if (h) {
     const u32 slot = items[0] ? slot_of(w, n, items[0]) : n;
     const u32 bar = items[1] ? slot_of(w, n, items[1]) : n;
@@ -252,17 +304,23 @@ static void sort_all(int from_p) {
 }
 
 /*
- * The slots changed (a perk bought or refunded in the Guild Hall): the slots between the two
- * were past the pouch, where only the bow's marker is, and a refund waits for its slots to be
- * empty (perks-pouch.c), so they're cleared, the marker going where the next quest puts it.
+ * The slots changed (a perk bought or refunded in the Guild Hall). Fewer: the window comes back
+ * inside the pouch, and what was past it goes into the pouch's free slots or the box (a refund
+ * waits for its slots to be empty, perks-pouch.c, so there's only the bow's marker). More: the
+ * new slots were past the pouch, where only the marker is, so it's cleared, going where the
+ * next quest puts it; items left there by `fold` stay.
  */
 static void resized(void) {
   const u32 n = slots();
   if (n == had) return;
-  const u32 lo = n < had ? n : had, hi = n < had ? had : n;
-  u16(*w)[2] = live();
-  for (u32 k = lo; k <= hi && k < RF_POUCH_ROOM; k++) {
-    if (k >= GAME_SLOTS && k != n) w[k][0] = w[k][1] = 0;
+  if (n < had) {
+    if (off + GAME_SLOTS > n) shift(n - GAME_SLOTS);
+    fold(n);
+  } else {
+    u16(*w)[2] = live();
+    for (u32 k = had; k < n; k++) {
+      if (!holds(w[k])) w[k][0] = w[k][1] = 0;
+    }
   }
   had = (u8)n;
 }
@@ -442,12 +500,15 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
    * at 0.
    */
   struct rf_save_data *d = rf_save_data();
+  /*
+   * P's slots go back where they came from, even past the pouch (it had more slots when
+   * saved): `fold` brings those in.
+   */
   u32 at = d->pouch_window;
-  if (at % 8 || at + GAME_SLOTS > slots()) at = 0;
+  if (at % 8 || at + GAME_SLOTS > RF_POUCH_MAX) at = 0;
   u16(*w)[2] = live(), (*p)[2] = (u16(*)[2])(save + SAVE_POUCH);
   for (u32 k = 0; k < GAME_SLOTS; k++) w[at + k][0] = p[k][0], w[at + k][1] = p[k][1];
-  /* Past the marker: nothing, should the slots have been more before. */
-  for (u32 k = slots() + 1; k < RF_POUCH_ROOM; k++) w[k][0] = w[k][1] = 0;
+  fold(slots());
   had = (u8)slots();
   off = 0;
   d->pouch_window = 0;

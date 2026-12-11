@@ -1385,6 +1385,22 @@ test("the pouch perks are their own save bits; a refund waits for its 8 slots to
   assert.equal(bits(g), 1, "Belt Pouch's slot 24 holds something");
 });
 
+test("without the pouch's code a pouch perk owned refunds, whatever its old slots hold", () => {
+  const W = saved("pouch");
+  const h = hall({ pouch: false });
+  h.open();
+  h.press(CROSS);
+  h.own("Tool Belt");
+  h.cpu.setU8(saved("pouch_perks"), 1); // bought on a build with the pouch's code
+  // Saved there in slot 24: no pouch slot here, so nothing in game could empty it.
+  h.cpu.setU16(W + 24 * 4, 7);
+  h.cpu.setU16(W + 24 * 4 + 2, 1);
+  goTo(h, "Belt Pouch");
+  assert.ok(!h.shown().some((l) => l.includes("Empty its 8 slots to refund")));
+  h.press(TRIANGLE);
+  assert.equal(h.cpu.u8(saved("pouch_perks")), 0, "refunded");
+});
+
 test("every perk's effect fits the panel's one line", () => {
   // From x 22 to the window's edge at 472, 7 pixels a column (`tree` in blob/perks.c).
   const columns = 64;
