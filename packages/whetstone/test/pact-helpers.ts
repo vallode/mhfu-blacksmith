@@ -87,13 +87,13 @@ export const glass = penalty(/^Glass: 1 health, a faint fails$/);
 export const JACKPOT =
   /^(Glass: 1 health, a faint fails|Exhausted: a quarter stamina|Bleeding: health drains to 1|Capture or nothing: no kills|Lost pouch: items to the box)$/;
 export const jackpot = penalty(JACKPOT);
-/** Each jackpot's reward on the Low Rank test quest (900z): its share of the floor, its amount of Dragonite Ore (2 a hard pact). */
+/** Each jackpot's reward on the Low Rank test quest (900z): its share of the rank pay (1000z at 0 stars), its amount of Dragonite Ore (2 a hard pact). */
 export const JACKPOT_REWARDS: Record<string, string> = {
-  Glass: "Dragonite Ore x10 +30000z",
-  Exhausted: "Dragonite Ore x6 +15000z",
-  Bleeding: "Dragonite Ore x8 +21000z",
-  Capture: "Dragonite Ore x6 +18000z",
-  Lost: "Dragonite Ore x8 +24000z",
+  Glass: "Dragonite Ore x10 +10000z",
+  Exhausted: "Dragonite Ore x6 +5000z",
+  Bleeding: "Dragonite Ore x8 +7000z",
+  Capture: "Dragonite Ore x6 +6000z",
+  Lost: "Dragonite Ore x8 +8000z",
 };
 
 /** The game's coin (Tigrex Coin's icon, gold) for zenny, and its "?" (Khezu Whelp Ice Cream's, white) for more rewards. */
