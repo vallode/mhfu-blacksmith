@@ -37,6 +37,15 @@ extern const u8 rf_box_count[];        /* count(0, item): how many it holds */
 extern const u8 rf_box_room[];         /* room(0, item): how many more fit, 99 at most */
 extern const u8 rf_box_take[];         /* take(0, item, amount, slot): from slot, then any */
 
+/*
+ * More pouch slots (pouch-slots.c), where it's linked: W and its 24 to 48 slots. Slots 24 on
+ * are only in that pouch; the game's own copies keep 24.
+ */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+__attribute__((weak)) u32 rf_pouch_size(void);
+/* The town's window of W back to slot 0, so the pouch's first 24 are W's first 24. */
+__attribute__((weak)) void rf_pouch_home(void);
+
 #define COMBINE_ENTRY 1
 /* combine_run's HUD fields. */
 #define STATE 0x5b8 /* 2: "Combine?" */
@@ -101,11 +110,31 @@ typedef struct {
 static u8 *save(void) { return *rf_save_object; }
 static slot_t *pouch(void) { return ((slot_t * (*)(u8 *, u32)) rf_pouch_slot)(save(), 0); }
 
+/* The pouch's slots: the game's 24, or as many as pouch-slots.c gives it. */
+static u32 pouch_slots(void) {
+  const u32 n = rf_pouch_size ? rf_pouch_size() : POUCH_SLOTS;
+  return n < POUCH_SLOTS ? POUCH_SLOTS : n;
+}
+
+/* The pouch, its window back at slot 0 first (only pouch-slots.c's has one). */
+static const slot_t *pouch_all(void) {
+  if (pouch_slots() > POUCH_SLOTS && rf_pouch_home) rf_pouch_home();
+  return pouch();
+}
+
+/* W's slot `k`: through pouch_slot for the first 24, its own live pouch past them. */
+static const slot_t *slot_at(const slot_t *p, u32 k) {
+  if (k < POUCH_SLOTS) return &p[k];
+  u16 *w = rf_pouch_live ? rf_pouch_live() : 0;
+  return w ? (const slot_t *)(w + k * 2) : 0;
+}
+
 static u32 held(u32 item) {
-  const slot_t *p = pouch();
+  const slot_t *p = pouch_all();
   u32 n = 0;
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
-    if (p[k].item == item && p[k].amount > 0) n += (u32)p[k].amount;
+  for (u32 k = 0; k < pouch_slots(); k++) {
+    const slot_t *s = slot_at(p, k);
+    if (s && s->item == item && s->amount > 0) n += (u32)s->amount;
   }
   return n;
 }
@@ -204,12 +233,14 @@ static s32 combine(struct rf_menu *m, u8 *hud, u32 times) {
     const u32 more = result < 0 ? fails - 1 : fails;
     int can_garbage = 1;
     if (result >= 0 && more) {
-      const slot_t *p = pouch();
+      const slot_t *p = pouch_all();
       u32 free_slots = 0, has_result = 0, has_garbage = 0;
-      for (u32 k = 0; k < POUCH_SLOTS; k++) {
-        if (!p[k].item || p[k].amount <= 0) free_slots++;
-        else if (p[k].item == (u32)result) has_result = 1;
-        else if (p[k].item == GARBAGE) has_garbage = 1;
+      for (u32 k = 0; k < pouch_slots(); k++) {
+        const slot_t *s = slot_at(p, k);
+        if (!s) continue;
+        if (!s->item || s->amount <= 0) free_slots++;
+        else if (s->item == (u32)result) has_result = 1;
+        else if (s->item == GARBAGE) has_garbage = 1;
       }
       if (!has_garbage && !has_result && free_slots < 2) can_garbage = 0;
     }

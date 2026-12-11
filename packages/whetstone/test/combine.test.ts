@@ -12,6 +12,11 @@ import { jalTo } from "../src/patches/mips.js";
 import { BUTTON, GAME_TASK, HUD, SAVE, bootBlob, overlayOf } from "./game.js";
 
 const POUCH = SAVE + 0x6aea6;
+/** pouch-slots.c's pouch, moved into the save data, and its slot count. */
+const LIVE = SAVE + 0x6746a;
+const LIVE_FN = 0x0890e300;
+const SIZE_FN = 0x0890e310;
+const HOME_FN = 0x0890e320;
 const PRINTER = 0x08b10000;
 const OBJECT = 0x09c00000;
 const HUNTER = 0x09b00000;
@@ -66,16 +71,28 @@ const GARBAGE = 0x9b;
 
 const utf8 = (s: string) => Buffer.from(s, "latin1").toString("utf8");
 
-function pouch(o: { room?: number; each?: number } = {}) {
+function pouch(
+  o: { room?: number; each?: number; live?: number; size?: number; home?: boolean } = {},
+) {
   const g = bootBlob({
     objects: combineObjects(),
-    externs: EXTERNS,
+    externs: {
+      ...EXTERNS,
+      ...(o.live !== undefined && { rf_pouch_live: LIVE_FN, rf_pouch_size: SIZE_FN }),
+      ...(o.home && { rf_pouch_home: HOME_FN }),
+    },
     hooks: {
       menus: SITES,
       calls: [{ call: CALL, target: EXTERNS.rf_combine }],
     },
   });
   const { cpu, arg } = g;
+  let homes = 0;
+  if (o.live !== undefined) {
+    cpu.native.set(LIVE_FN, () => o.live!);
+    cpu.native.set(SIZE_FN, () => o.size ?? 24);
+  }
+  if (o.home) cpu.native.set(HOME_FN, () => (homes++, 0));
   const hooks = g.hooks!;
   const stubs = hooks.menus[MENU.quest]!;
   cpu.setU32(EXTERNS.rf_save_object, SAVE);
@@ -98,6 +115,12 @@ function pouch(o: { room?: number; each?: number } = {}) {
     slots[k] = [item, n];
     cpu.setU16(POUCH + k * 4, item);
     cpu.setU16(POUCH + k * 4 + 2, n);
+  };
+  /** A slot past the game's 24, in pouch-slots.c's own pouch. */
+  const putLive = (k: number, item: number, n: number) => {
+    assert.ok(o.live, "a live pouch");
+    cpu.setU16(o.live + k * 4, item);
+    cpu.setU16(o.live + k * 4 + 2, n);
   };
   const ingredients = (item1: number, n1: number, item2: number, n2: number) => {
     put(0, item1, n1);
@@ -123,7 +146,7 @@ function pouch(o: { room?: number; each?: number } = {}) {
     combines.push([arg(0), arg(2), arg(3), cpu.reg[8]! >>> 0, cpu.reg[9]! >>> 0]);
     for (const item of [arg(3), cpu.reg[8]! >>> 0]) {
       const k = slots.findIndex((s) => s?.[0] === item);
-      cpu.setU16(POUCH + k * 4 + 2, cpu.u16(POUCH + k * 4 + 2) - 1);
+      if (k >= 0) cpu.setU16(POUCH + k * 4 + 2, cpu.u16(POUCH + k * 4 + 2) - 1);
     }
     const ok = outcomes.shift() ?? true;
     cpu.setU8(arg(1), ok ? (o.each ?? 1) : 0);
@@ -153,6 +176,8 @@ function pouch(o: { room?: number; each?: number } = {}) {
   return {
     cpu,
     ingredients,
+    putLive,
+    homes: () => homes,
     outcomes,
     combines,
     added,
@@ -224,6 +249,45 @@ test("one at most: the game's own Combine, untouched", () => {
     assert.deepEqual(p.combine(), { result: POTION, amount: 1 });
     assert.equal(p.combines.length, 1);
   }
+});
+
+test("ingredients in the slots past 24 count, and the town's window moves home first", () => {
+  const p = pouch({ live: LIVE, size: 32, room: 99, home: true });
+  p.ingredients(HERB, 2, MUSHROOM, 5);
+  p.putLive(30, HERB, 7);
+  p.frame(B.left);
+  assert.deepEqual(p.drawn, ["How many?", "×5"], "2 in the pouch and 7 past 24 make 5");
+  assert.ok(p.homes() > 0, "the window is at slot 0");
+});
+
+test("the slots past 24 are free slots too, for the failures' Garbage", () => {
+  const p = pouch({ live: LIVE, size: 26, room: 99, home: true });
+  p.ingredients(HERB, 2, MUSHROOM, 2);
+  // The game's 24 full apart from the ingredients, slots 24 and 25 free.
+  for (let k = 0; k < 24; k++) {
+    if (k === 0 || k === 3) continue;
+    p.cpu.setU32(POUCH + k * 4, 0x0001_0001);
+  }
+  p.frame(B.left);
+  p.outcomes.push(true, false);
+  assert.deepEqual(p.combine(), { result: POTION, amount: 1 });
+  assert.deepEqual(p.added, [[HUNTER, GARBAGE, 1]], "the free slots past 24 leave Garbage room");
+  assert.deepEqual(p.log, ["1 of 2 combinations failed."]);
+});
+
+test("with the game's 24 slots the pouch is as it was: no window move, nothing past 24", () => {
+  const same = pouch({ live: LIVE, size: 24, home: true });
+  same.ingredients(HERB, 2, MUSHROOM, 5);
+  same.putLive(24, HERB, 20);
+  same.frame(B.left);
+  assert.deepEqual(same.drawn, ["How many?", "×2"], "20 past the game's 24 aren't the pouch's");
+  assert.equal(same.homes(), 0, "there's no window to move");
+
+  const unlinked = pouch();
+  unlinked.ingredients(HERB, 2, MUSHROOM, 5);
+  unlinked.cpu.setU32(POUCH + 24 * 4, 0x000e_0001); // where the bow's marker is
+  unlinked.frame(B.left);
+  assert.deepEqual(unlinked.drawn, ["How many?", "×2"], "without pouch-slots its 24 are all");
 });
 
 test("failures: their Garbage and a line in the log", () => {

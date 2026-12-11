@@ -916,6 +916,47 @@ test("lost pouch keeps what the item box has no room for, in every copy, and the
   );
 });
 
+test("lost pouch empties the moved pouch, its slots past 24 too (rf_pouch_live, rf_pouch_size)", () => {
+  const lost = penalty(/^Lost pouch/);
+  const LIVE_FN = 0x09b60000;
+  const SIZE_FN = 0x09b60010;
+  const MOVED = 0x09f40000; // the live pouch in Whetstone's save data
+  const q = quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, {
+    ...EXTERNS,
+    rf_pouch_live: LIVE_FN,
+    rf_pouch_size: SIZE_FN,
+  } as typeof EXTERNS);
+  q.cpu.native.set(LIVE_FN, () => MOVED);
+  q.cpu.native.set(SIZE_FN, () => 32);
+  questOffering(lost, 1, "hunt", q);
+  const pouch = [0x000a_0001, 0x0005_0003, 0x0002_0004];
+  q.cpu.load(POUCH, pouch);
+  q.cpu.load(HUNTER_POUCH, pouch);
+  q.cpu.load(MOVED, pouch);
+  // Slots 24 on: 3 Herbs (2) in 25, the bow's marker in 32 (past the slots), left.
+  q.cpu.setU32(MOVED + 25 * 4, 0x0003_0002);
+  q.cpu.setU32(MOVED + 32 * 4, 0x00ff_0080);
+  const HUD_POUCH = HUD - 0x9a;
+  [1, 10, 3, 5, 4, 2].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  take(q, lost);
+  for (const at of [POUCH, HUNTER_POUCH, MOVED]) {
+    assert.deepEqual(
+      [0, 1, 2].map((k) => q.cpu.u32(at + k * 4)),
+      [0, 0, 0],
+      at.toString(16),
+    );
+  }
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((k) => q.cpu.u16(HUD_POUCH + k * 2)),
+    [1, 10, 3, 5, 4, 2],
+    "the HUD's old place is left alone",
+  );
+  assert.equal(q.cpu.u32(MOVED + 25 * 4), 0, "slot 25's Herbs went to the box");
+  assert.equal(q.cpu.u32(MOVED + 32 * 4), 0x00ff_0080, "the marker stays");
+  const box = Array.from({ length: 8 }, (_, k) => q.cpu.u32(ITEM_BOX + k * 4));
+  assert.ok(box.includes(0x0003_0002), `the Herbs in the box: ${box.map((w) => w.toString(16))}`);
+});
+
 test("lost pouch leaves memory before the HUD alone where too few slots match to trust it", () => {
   const lost = penalty(/^Lost pouch/);
   const { q } = questOffering(lost);

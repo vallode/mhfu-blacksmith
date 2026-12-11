@@ -109,6 +109,8 @@ const REGIONS_SEEN = saved("regions_seen");
 const PACT_MARKS = saved("pact_marks");
 const PACT_JACKPOTS = PACT_MARKS + 2;
 const PACT_INIT = 0x09b50000;
+/** pouch-slots.c's rf_pouch_home, linked: the pouch perks are for sale (never called here). */
+const POUCH_HOME = 0x09b50100;
 /** Poogie's Pen's perks, in their bits' order in poogie_perks (blob/rf.h, RF_POOGIE_*). */
 const POOGIE_PERK_NAMES = [
   "Poogie's Pen",
@@ -168,6 +170,7 @@ function hall({
   pact = false,
   fog = false,
   tools = false,
+  pouch = false,
 } = {}) {
   const g = bootBlob({
     objects: [...perksObjects(), ...(poogie ? poogieObjects() : [])],
@@ -180,6 +183,7 @@ function hall({
       ...(poogie ? POOGIE_EXTERNS : {}),
       // randomfu's Hunter's Pact, linked: its init (a stub here) shows the Pact island.
       rf_pact_init: pact ? PACT_INIT : 0,
+      rf_pouch_home: pouch ? POUCH_HOME : 0,
     },
     // The stun tests' table, empty: linked, so the skull perks are for sale.
     data: { rf_perks_carves_species: Buffer.alloc(1088), rf_perks_stun_tests: Buffer.alloc(4) },
@@ -1327,6 +1331,74 @@ test("Iron Skull and Wyvern Skull are bought and refunded as their own save bits
   g.press(TRIANGLE);
   assert.equal(bits(g), 1);
   assert.equal(g.points(), 97000);
+});
+
+test("the pouch perks are their own save bits; a refund waits for its 8 slots to be empty", () => {
+  // `struct rf_save_data`'s pouch_perks, and the live pouch whose slots 24 on they add (blob/rf.h).
+  const bits = (h: ReturnType<typeof hall>) => h.cpu.u8(saved("pouch_perks"));
+  const W = saved("pouch");
+  // On a normal disc they're in only where the pouch's code is.
+  for (const pouch of [false, true]) {
+    const h = hall({ pouch });
+    h.open();
+    h.press(CROSS);
+    h.own("Tool Belt");
+    goTo(h, "Belt Pouch");
+    assert.equal(
+      h.shown().some((l) => l.includes("Not in yet")),
+      !pouch,
+      pouch ? "in with the pouch's code" : "not in without it",
+    );
+  }
+
+  const g = hall({ board: true, points: 100000, pouch: true });
+  g.open();
+  g.press(CROSS);
+  g.press(LEFT);
+  g.press(CROSS);
+  g.own("Tool Belt");
+  goTo(g, "Belt Pouch");
+  g.press(CROSS);
+  goTo(g, "Field Satchel", "Belt Pouch");
+  g.press(CROSS);
+  assert.equal(bits(g), 3);
+  assert.equal(g.points(), 55000);
+  // Something in slot 39, the last of the 8 Field Satchel added (32 to 39): its refund waits.
+  g.cpu.setU16(W + 39 * 4, 7);
+  g.cpu.setU16(W + 39 * 4 + 2, 1);
+  g.press(TRIANGLE);
+  assert.equal(bits(g), 3, "kept while its slots hold something");
+  assert.ok(
+    g.shown().some((l) => l.includes("Empty its 8 slots to refund")),
+    "the panel says why",
+  );
+  g.cpu.setU16(W + 39 * 4, 0);
+  g.cpu.setU16(W + 39 * 4 + 2, 0);
+  // Slot 24 is Belt Pouch's, not Field Satchel's: that refund goes ahead.
+  g.cpu.setU16(W + 24 * 4, 7);
+  g.cpu.setU16(W + 24 * 4 + 2, 1);
+  g.press(TRIANGLE);
+  assert.equal(bits(g), 1);
+  assert.equal(g.points(), 94000);
+  goTo(g, "Belt Pouch", "Field Satchel");
+  g.press(TRIANGLE);
+  assert.equal(bits(g), 1, "Belt Pouch's slot 24 holds something");
+});
+
+test("without the pouch's code a pouch perk owned refunds, whatever its old slots hold", () => {
+  const W = saved("pouch");
+  const h = hall({ pouch: false });
+  h.open();
+  h.press(CROSS);
+  h.own("Tool Belt");
+  h.cpu.setU8(saved("pouch_perks"), 1); // bought on a build with the pouch's code
+  // Saved there in slot 24: no pouch slot here, so nothing in game could empty it.
+  h.cpu.setU16(W + 24 * 4, 7);
+  h.cpu.setU16(W + 24 * 4 + 2, 1);
+  goTo(h, "Belt Pouch");
+  assert.ok(!h.shown().some((l) => l.includes("Empty its 8 slots to refund")));
+  h.press(TRIANGLE);
+  assert.equal(h.cpu.u8(saved("pouch_perks")), 0, "refunded");
 });
 
 test("every perk's effect fits the panel's one line", () => {

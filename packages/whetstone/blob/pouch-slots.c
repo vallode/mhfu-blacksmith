@@ -1,0 +1,525 @@
+/*
+ * More pouch slots: the item pouch grows from 24 slots by 8 with each of the
+ * Guild perks Belt Pouch, Field Satchel and Bottomless Pouch (perks-pouch.c,
+ * rf_save_data's pouch_perks), up to 48; for testing in game,
+ * ModsOptions.pouchSlots (rf_pouch_slots) gives every save that many.
+ *
+ * src/patches/pouch-slots.ts moves the live pouch (W, save +0x6AEA6) into
+ * rf_save_data's `pouch`, where it has room for RF_POUCH_MAX slots and the
+ * bow's marker after them, and lists the bounds of the game's loops over it:
+ * rf_pouch_eboot in the EBOOT, rf_pouch_quest in game_task, each an
+ * (address, the game's word) pair. A bound is 0x18 (the slots), 0x17 (the
+ * last one), 0x19 (the bow's bar, which takes the marker too) or 3 (the
+ * START menu Items list's pages of 8); this writes the same bound for the
+ * slots here. The EBOOT's are written once a
+ * save loads; game_task's whenever it's in, as lobby_task shares its
+ * address: each word is checked against the game's first.
+ *
+ * The game's other copies of the pouch (the save's P, the hunter's H, the
+ * stash S) keep their 24. Slots 24 on live only here, which the save keeps:
+ * departure and the quest's end copy the first 24 between P and W, and the
+ * rest stay as they are. A quest that hands out a pouch of its own stashes
+ * P in S (the game's test is rf_pouch_stashing) and gives it back at its
+ * end; this stashes slots 24 on with it, and gives them back once game_task
+ * has gone.
+ *
+ * In town the game keeps 24 slots: its screens reach P by slot, and P has no
+ * room for more. They see a window of W instead: pouch_slot's `ori`
+ * (rf_pouch_ori) gives W from slot `off` on, and P holds those 24. A list of
+ * the pouch with a page header (the Item Box's Put In, the Items page)
+ * pages through all of them: ▶ on its third page moves the window on by 8
+ * where there are more, ◀ on its first back, and the header (rf_pouch_header_site,
+ * hook 8) counts the window's pages in. The EBOOT's bounds are the game's
+ * there; a quest has them at the slots, with the window back at 0, which it
+ * is again once the hunter is free in town, or Item Sets opens. A save
+ * keeps where the window was (pouch_window), so loading puts P's slots back
+ * there. The START menu's Combine has the window at 0 and the bounds at the
+ * slots while it runs, as a quest does. What a shop sells, the town gives
+ * or the Item Box's Take Out takes goes where the pouch has it or room:
+ * lobby_task's calls to the game's room, has_free, (in the item panels)
+ * count and Take Out's box slot check move the window to the item's slot,
+ * or a free one, first. The game's sort of the pouch (SELECT on a list) sorts
+ * every slot: lobby_task's and the EBOOT's calls to it sort them all first.
+ */
+#include "rf.h"
+#include "rf-util.h"
+
+/*
+ * Constant, not an address: the pouch's slots for testing, 24 to RF_POUCH_MAX; 0 for the perks'.
+ * Weak, so the compiler keeps the test against 0 (it takes a plain extern's address to be nonzero).
+ */
+extern const u8 rf_pouch_slots[] __attribute__((weak));
+extern const u32 rf_pouch_eboot[];
+extern const u32 rf_pouch_quest[];
+/* pouch_slot's `ori`, the low half of W's offset from the save past 0x60000. */
+extern u32 rf_pouch_ori[];
+/* Hook 8's site of the pouch list's page header (`print(window, rect, page, pages, …)`). */
+extern const u8 rf_pouch_header_site[];
+/* The town's frame, `tick(town)`: the town object, whose state (s32 at 0) is 0 with the hunter free. */
+extern const u8 rf_pouch_town[];
+/*
+ * The game's count(save, item), room(save, item) and has_free(save) over P: lobby_task's
+ * calls to room (a shop's "How many?", a gift), to has_free (a shop's Buy list opening)
+ * and its item panels' to count ("Amount", then the box's) come through hook 8.
+ */
+extern const u8 rf_pouch_count[];
+extern const u8 rf_pouch_room_of[];
+extern const u8 rf_pouch_free[];
+/* lobby_task's check of a box slot the Item Box's Take Out takes from, `check(menu, slot)`. */
+extern const u8 rf_pouch_take[];
+/*
+ * The game's tidy and sort of the pouch, `sort(menu, from_save)`: 24 slots of W through
+ * pouch_slot (from_save 0: the START menu's Items list, Combine) or of P (lobby_task's lists),
+ * empties squeezed out, then by item and the bigger stack first. Its calls come through hook 8.
+ */
+extern const u8 rf_pouch_sort[];
+/* The game's: nonzero when the quest starting hands out a pouch of its own. */
+u32 rf_pouch_stashing(void);
+
+void sceKernelDcacheWritebackAll(void);
+void sceKernelIcacheInvalidateAll(void);
+
+#define GAME_SLOTS 24
+#define GAME_PAGES 3 /* of 8 slots */
+#define TOWN_FREE 0
+
+static u16 stash[RF_POUCH_MAX - GAME_SLOTS][2];
+static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
+static u8 checked; /* this quest's stash test is done */
+static u8 *save_at;
+static u8 off;        /* the town's window: W's first slot that P holds (and the save's copy) */
+static u8 page;       /* the page of the window the last list header showed */
+static u8 shown;      /* a list header was drawn since the last pad read */
+static u8 roaming;       /* the town's frame last saw the hunter free */
+static u32 prev;      /* the buttons last frame */
+static u8 had;        /* the slots when last seen */
+static u8 *hud_at;    /* the quest's HUD, from its frame */
+static u32 eaten;     /* a button kept from the game until it's let go */
+static u8 combining; /* the START menu's Combine ran since the last pad read */
+static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
+static u8 sought;    /* an item panel moved the window since the last pad read */
+
+/* A stack's most, and the Item Box's slots. */
+#define STACK 99
+#define BOX_SLOTS 1000
+
+/* The START menus' Combine entry (combine.c's). */
+#define COMBINE_ENTRY 1
+/* The Item Box: {u16 item, s16 amount} a slot. */
+#define SAVE_BOX 0x3428
+
+static u32 slots(void) {
+  u32 n = (u32)rf_pouch_slots;
+  if (!n) {
+    const u8 owned = rf_save_data()->pouch_perks;
+    n = GAME_SLOTS + 8 * ((owned & 1) + ((owned >> 1) & 1) + ((owned >> 2) & 1));
+  }
+  return n < GAME_SLOTS ? GAME_SLOTS : n > RF_POUCH_MAX ? RF_POUCH_MAX : n;
+}
+
+/* Whether a site holds the game's instruction, with its bound or one this wrote. */
+static int is_bound(const u32 *site) {
+  const u32 now = *(const u32 *)site[0], game = site[1];
+  const u32 bound = game & 0xffff, imm = now & 0xffff;
+  return (now & 0xffff0000) == (game & 0xffff0000) && imm >= bound && imm <= bound + RF_POUCH_MAX - GAME_SLOTS;
+}
+
+/* Writes each site's bound for `n` slots (the pages are always the slots'); whether any word changed. */
+static int write_bounds(const u32 *site, u32 n) {
+  int changed = 0;
+  for (; site[0]; site += 2) {
+    if (!is_bound(site)) continue;
+    u32 *w = (u32 *)site[0];
+    const u32 bound = site[1] & 0xffff;
+    const u32 want = bound == GAME_PAGES ? slots() / 8 : bound + n - GAME_SLOTS;
+    if ((*w & 0xffff) == want) continue;
+    *w = (*w & 0xffff0000) | want;
+    changed = 1;
+  }
+  return changed;
+}
+
+static void flush(void) {
+  sceKernelDcacheWritebackAll();
+  sceKernelIcacheInvalidateAll();
+}
+
+/* Whether game_task's code is in (lobby_task's shares its address). */
+static int quest_in(void) {
+  if (!rf_pouch_quest[0]) return 0;
+  for (const u32 *site = rf_pouch_quest; site[0]; site += 2) {
+    if (!is_bound(site)) return 0;
+  }
+  return 1;
+}
+
+/* W: rf_init sets the save data up before any feature's init. */
+static u16 (*live(void))[2] { return rf_save_data()->pouch; }
+
+/* P: the save's pouch. */
+static u16 (*saved(void))[2] { return (u16(*)[2])(save_at + SAVE_POUCH); }
+
+/* Points pouch_slot at W's slot `k`: `lui 6` and this `ori`. */
+static void point(u32 k) {
+  const u32 low = (u32)((u8 *)live() - save_at) - 0x60000 + k * 4;
+  *rf_pouch_ori = (*rf_pouch_ori & 0xffff0000) | (low & 0xffff);
+}
+
+/* Moves the town's window to slot `to`: P's 24 back into W, then W's from `to` into P. */
+static void shift(u32 to) {
+  u16(*w)[2] = live(), (*p)[2] = saved();
+  for (u32 k = 0; k < GAME_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
+  off = to;
+  rf_save_data()->pouch_window = (u8)off;
+  for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
+  point(off);
+  flush();
+}
+
+/* The window back at 0, for code that takes P as the first 24 slots (item-sets.c). */
+void rf_pouch_home(void) {
+  if (off) shift(0);
+}
+
+/* W, for Whetstone's code that walks the whole pouch (combine.c, gather.c, the pact and others). */
+u16 *rf_pouch_live(void) { return save_at ? &live()[0][0] : 0; }
+
+/* The pouch's slots, for the same code: rf_pouch_live's first rf_pouch_size() slots are the pouch. */
+u32 rf_pouch_size(void) { return slots(); }
+
+/* A slot that holds items: an item and 1 to a stack (not the bow's marker, 0x80 with 255). */
+static int holds(const u16 *s) { return s[0] && (s16)s[1] > 0 && s[1] <= STACK; }
+
+/* One slot into the Item Box: onto stacks of it first, then a free slot; what doesn't fit stays. */
+static void to_box(u16 *slot) {
+  u16(*box)[2] = (u16(*)[2])(save_at + SAVE_BOX);
+  for (u32 pass = 0; pass < 2; pass++) {
+    for (u32 s = 0; s < BOX_SLOTS && slot[1]; s++) {
+      if (pass == 0 ? box[s][0] != slot[0] || box[s][1] >= STACK : box[s][0] != 0) continue;
+      if (!box[s][0]) box[s][1] = 0;
+      box[s][0] = slot[0];
+      const u32 n = STACK - box[s][1] < slot[1] ? STACK - box[s][1] : slot[1];
+      box[s][1] = (u16)(box[s][1] + n);
+      slot[1] = (u16)(slot[1] - n);
+    }
+  }
+  if (!slot[1]) slot[0] = 0;
+}
+
+/*
+ * Items in W past the pouch's `n` slots (it had more when they went there): into the pouch's
+ * free slots, then the Item Box. What fits nowhere stays where it is, past the pouch, until
+ * it grows again; anything else there (the bow's marker past slot `n`) is cleared.
+ */
+static void fold(u32 n) {
+  u16(*w)[2] = live();
+  for (u32 k = n; k < RF_POUCH_ROOM; k++) {
+    if (!holds(w[k])) {
+      if (k != n) w[k][0] = w[k][1] = 0;
+      continue;
+    }
+    for (u32 s = 0; s < n && w[k][0]; s++) {
+      if (w[s][0]) continue;
+      w[s][0] = w[k][0], w[s][1] = w[k][1];
+      w[k][0] = w[k][1] = 0;
+    }
+    if (w[k][0]) to_box(w[k]);
+  }
+}
+
+/* The hunter's slots of W the game's sort keeps selected (its item found again after). */
+#define HUD_HUNTER 0x530
+#define HUNTER_SLOT 0x648 /* u16 */
+#define HUNTER_BAR 0x686  /* u16, 0xFF for none */
+#define HUNTER_PICK 0x5f6 /* u8, 0xFF for none */
+#define NO_SLOT 0xff
+
+/* The first slot of W's `n` holding `item`, or `n`. */
+static u32 slot_of(u16 (*w)[2], u32 n, u32 item) {
+  for (u32 k = 0; k < n; k++) {
+    if (w[k][0] == item) return k;
+  }
+  return n;
+}
+
+/*
+ * The whole pouch tidied and sorted as the game sorts its 24 (empties last, then by item and
+ * the bigger stack first), before the game's call, which then finds its slots in order. In
+ * town P is the window (W's from `off`): from P first when the game sorts P, and back to P
+ * after. In a quest the hunter's selected slots move with their items, as the game's sort
+ * keeps them (it reads each slot's item, then finds it again after).
+ */
+static void sort_all(int from_p) {
+  const u32 n = slots();
+  if (n == GAME_SLOTS) return;
+  u16(*w)[2] = live(), (*p)[2] = saved();
+  const int town = !quest_in();
+  if (town && from_p) {
+    for (u32 k = 0; k < GAME_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
+  }
+  u8 *h = 0;
+  u32 items[3] = {0, 0, 0};
+  if (!town && hud_at && rf_in_ram_words(hud_at)) h = *(u8 **)(hud_at + HUD_HUNTER);
+  if (h && !rf_in_ram_words(h)) h = 0;
+  if (h) {
+    const u32 at[3] = {*(u16 *)(h + HUNTER_SLOT), *(u16 *)(h + HUNTER_BAR) & 0xff, h[HUNTER_PICK]};
+    for (u32 k = 0; k < 3; k++) items[k] = at[k] < n ? w[at[k]][0] : 0;
+  }
+  u32 kept = 0;
+  for (u32 k = 0; k < n; k++) {
+    /* Empty as the game's tidy has it: no item, or none of it. */
+    if (!w[k][0] || (s16)w[k][1] <= 0) {
+      w[k][0] = w[k][1] = 0;
+      continue;
+    }
+    const u16 item = w[k][0], amount = w[k][1];
+    w[k][0] = w[k][1] = 0;
+    w[kept][0] = item, w[kept][1] = amount;
+    kept++;
+  }
+  for (u32 k = 1; k < kept; k++) {
+    const u16 item = w[k][0], amount = w[k][1];
+    u32 j = k;
+    while (j && (w[j - 1][0] > item || (w[j - 1][0] == item && (s16)w[j - 1][1] < (s16)amount))) {
+      w[j][0] = w[j - 1][0], w[j][1] = w[j - 1][1];
+      j--;
+    }
+    w[j][0] = item, w[j][1] = amount;
+  }
+  /*
+   * The game's sort then reads these slots' items and finds them again, over the slots in a
+   * quest (its bounds are this pouch's there), so it keeps them.
+   */
+  if (h) {
+    const u32 slot = items[0] ? slot_of(w, n, items[0]) : n;
+    const u32 bar = items[1] ? slot_of(w, n, items[1]) : n;
+    const u32 pick = items[2] ? slot_of(w, n, items[2]) : n;
+    if (slot < n) *(u16 *)(h + HUNTER_SLOT) = (u16)slot;
+    if (bar < n) *(u16 *)(h + HUNTER_BAR) = (u16)bar;
+    if (pick < n) h[HUNTER_PICK] = (u8)pick;
+  }
+  if (town) {
+    for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
+  }
+}
+
+/*
+ * The slots changed (a perk bought or refunded in the Guild Hall). Fewer: the window comes back
+ * inside the pouch, and what was past it goes into the pouch's free slots or the box (a refund
+ * waits for its slots to be empty, perks-pouch.c, so there's only the bow's marker). More: the
+ * new slots were past the pouch, where only the marker is, so it's cleared, going where the
+ * next quest puts it; items left there by `fold` stay.
+ */
+static void resized(void) {
+  const u32 n = slots();
+  if (n == had) return;
+  if (n < had) {
+    if (off + GAME_SLOTS > n) shift(n - GAME_SLOTS);
+    fold(n);
+  } else {
+    u16(*w)[2] = live();
+    for (u32 k = had; k < n; k++) {
+      if (!holds(w[k])) w[k][0] = w[k][1] = 0;
+    }
+  }
+  had = (u8)n;
+}
+
+/* The slot holding `item` (0: an empty one), the window's first; or -1. */
+static s32 find(u32 item) {
+  const u16(*w)[2] = live(), (*p)[2] = saved();
+  for (u32 k = 0; k < GAME_SLOTS; k++) {
+    if (p[k][0] == item) return (s32)(off + k);
+  }
+  for (u32 k = 0; k < slots(); k++) {
+    if ((k < off || k >= off + GAME_SLOTS) && w[k][0] == item) return (s32)k;
+  }
+  return -1;
+}
+
+/*
+ * Moves the window to where `item` is, or failing that to a free slot (`item` 0: only
+ * that), unless it's in the window already: what the town asks about it (a shop's
+ * count and room, then its buy) sees all the slots. An item panel's (`once`) moves it
+ * once a frame at most, so two panels can't pull the window to and fro.
+ */
+static void seek(u32 item, int once) {
+  if ((once && sought) || wide || slots() == GAME_SLOTS || quest_in()) return;
+  s32 at = find(item);
+  if (at < 0 && item) at = find(0);
+  if (at < 0 || (at >= off && at < off + GAME_SLOTS)) return;
+  /* The nearest window with it: from its page down, or up to end with it. */
+  const u32 to = at < off ? (u32)at / 8 * 8 : ((u32)at - GAME_SLOTS + 8) / 8 * 8;
+  shift(to);
+  if (once) sought = 1;
+}
+
+/* A quest's bounds, the window back at 0 for it, when game_task is in. */
+static void quest_bounds(void) {
+  if (!quest_in()) return;
+  if (off) shift(0);
+  const int eboot = write_bounds(rf_pouch_eboot, slots());
+  if (write_bounds(rf_pouch_quest, slots()) | eboot) flush();
+}
+
+/* Moves slots 24 on to `stash`, empty, unless they're there already. */
+static void stash_extra(void) {
+  if (stashed) return;
+  u16(*w)[2] = live();
+  for (u32 k = GAME_SLOTS; k < slots(); k++) {
+    stash[k - GAME_SLOTS][0] = w[k][0], stash[k - GAME_SLOTS][1] = w[k][1];
+    w[k][0] = w[k][1] = 0;
+  }
+  stashed = 1;
+}
+
+static void unstash_extra(void) {
+  u16(*w)[2] = live();
+  for (u32 k = GAME_SLOTS; k < slots(); k++) {
+    w[k][0] = stash[k - GAME_SLOTS][0], w[k][1] = stash[k - GAME_SLOTS][1];
+  }
+  stashed = 0;
+}
+
+static void load(u8 *arg) {
+  const struct rf_load *l = (const struct rf_load *)arg;
+  if (off) shift(0);
+  if (l->phase == RF_LOAD_DEPART) checked = 0;
+  if (l->phase != RF_LOAD_ACCEPT) quest_bounds();
+}
+
+static void frame(u8 *hud) {
+  hud_at = hud;
+  quest_bounds();
+  if (checked) return;
+  checked = 1;
+  if (rf_pouch_stashing()) stash_extra();
+}
+
+/* The pouch list's page header: notes its page, and counts the window's in. */
+static void header(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->site >> 2 <= RF_MENU_VILLAGE && (m->site & 3) == RF_MENU_RUN && (m->args[1] & 0xff) == COMBINE_ENTRY) {
+    combining = 1;
+  }
+  if (m->handled) return;
+  if (m->game == rf_pouch_count || m->game == rf_pouch_room_of) {
+    seek(m->args[1] & 0xffff, m->game == rf_pouch_count);
+    return;
+  }
+  if (m->game == rf_pouch_free) {
+    seek(0, 0);
+    return;
+  }
+  if (m->game == rf_pouch_sort) {
+    sort_all(m->args[1] & 0xff);
+    return;
+  }
+  if (m->game == rf_pouch_take) {
+    const u16 item = *(const u16 *)(save_at + SAVE_BOX + (m->args[1] & 0xffff) * 4);
+    if (item) seek(item, 0);
+    return;
+  }
+  if (m->game == rf_pouch_town) {
+    const u8 *town = (const u8 *)m->args[0];
+    roaming = rf_in_ram_words(town) && *(const s32 *)town == TOWN_FREE;
+    return;
+  }
+  if (m->site != (u32)rf_pouch_header_site) return;
+  page = (u8)m->args[2];
+  shown = 1;
+  m->args[2] += off / 8;
+}
+
+static void pad(u8 *ctrl) {
+  u32 *buttons = (u32 *)(ctrl + 4);
+  const u32 now = *buttons, pressed = now & ~prev;
+  prev = now;
+  const u8 combine = combining;
+  combining = 0;
+  sought = 0;
+  if (eaten) {
+    if (now & eaten) *buttons &= ~eaten;
+    else eaten = 0;
+  }
+  if (quest_in()) return;
+  if (stashed) unstash_extra();
+  resized();
+  const u32 last = slots() - GAME_SLOTS;
+  /*
+   * The START menu's Combine reaches the pouch through pouch_slot alone, as in a quest:
+   * the window at 0 and the bounds at the slots while it runs, so its ingredients and
+   * result can be anywhere.
+   */
+  wide = combine && last;
+  if (wide && off) shift(0);
+  if (write_bounds(rf_pouch_eboot, wide ? slots() : GAME_SLOTS)) flush();
+  if (!last || wide) {
+    shown = 0;
+    return;
+  }
+  const u8 listed = shown;
+  shown = 0;
+  if (!listed) {
+    if (off && roaming) shift(0);
+    return;
+  }
+  if ((pressed & RF_BUTTON_RIGHT) && page == GAME_PAGES - 1) {
+    /* On the last page the game goes round to the first. */
+    if (off < last) {
+      shift(off + 8);
+      eaten = RF_BUTTON_RIGHT;
+      *buttons &= ~eaten;
+    } else {
+      shift(0);
+    }
+  } else if ((pressed & RF_BUTTON_LEFT) && page == 0) {
+    if (off) {
+      shift(off - 8);
+      eaten = RF_BUTTON_LEFT;
+      *buttons &= ~eaten;
+    } else {
+      shift(last);
+    }
+  }
+}
+
+void rf_pouch_slots_init(u32 reason, u8 *save) {
+  (void)reason;
+  stashed = 0;
+  checked = 0;
+  save_at = save;
+  shown = roaming = 0;
+  prev = eaten = 0;
+  combining = wide = sought = 0;
+  hud_at = 0;
+  /*
+   * A save loads in town, where P holds W's window (its slots from pouch_window, which a
+   * menu that saves may have left moved): copy it, as rf_init may have just cleared
+   * rf_save_data (a save new to Whetstone) after the game's own copy. Then the window
+   * at 0.
+   */
+  struct rf_save_data *d = rf_save_data();
+  /*
+   * P's slots go back where they came from, even past the pouch (it had more slots when
+   * saved): `fold` brings those in.
+   */
+  u32 at = d->pouch_window;
+  if (at % 8 || at + GAME_SLOTS > RF_POUCH_MAX) at = 0;
+  u16(*w)[2] = live(), (*p)[2] = (u16(*)[2])(save + SAVE_POUCH);
+  for (u32 k = 0; k < GAME_SLOTS; k++) w[at + k][0] = p[k][0], w[at + k][1] = p[k][1];
+  fold(slots());
+  had = (u8)slots();
+  off = 0;
+  d->pouch_window = 0;
+  for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[k][0], p[k][1] = w[k][1];
+  point(0);
+  /* Bounds in town (the game's), or a quest's. */
+  write_bounds(rf_pouch_eboot, GAME_SLOTS);
+  flush();
+  quest_bounds();
+  rf_on(RF_HOOK_QUEST_LOAD, load);
+  rf_on(RF_HOOK_MENU, header);
+  rf_on(RF_HOOK_QUEST_FRAME, frame);
+  rf_on(RF_HOOK_PAD, pad);
+}
