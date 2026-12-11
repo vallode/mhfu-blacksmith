@@ -267,6 +267,9 @@ export function quest(
     }
   };
   cpu.native.set(HUD_UPDATE, () => 0);
+  // pouch-slots.c's live pouch, where a test links it: none until the test stubs it (the first quest settles before).
+  const live = (externs as Record<string, number>).rf_pouch_live;
+  if (live) cpu.native.set(live, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
   // The game's pause: noPause(save, 0), pause(save) (the byte 1), unpause(save) (4; the game clears it).
