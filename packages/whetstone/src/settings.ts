@@ -91,6 +91,7 @@ export interface WhetstoneSettings {
   "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
   "online.play": boolean;
+  "online.marks": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
 
@@ -876,6 +877,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Online",
     label: "Online",
     help: "An Online row in the START menu's Whetstone window: on, the other Whetstone players online run around Pokke Village as see-through hunters. The Online Gathering Hall opens too, and marks each hall with hunters in it. Both work only on Whetstone's ad hoc server: in PPSSPP's Settings, Networking, set the ad hoc server to adhoc.vallode.com, with relay mode on. Any other server is refused, so you only meet Whetstone players. Every disc, EU, US, JP or FUC, plays with every other.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "online.marks",
+    section: "Online",
+    label: "Hunter marks",
+    help: "In the Online Gathering Hall, a hunter whose Discord account has earned a mark, such as Early Tester, shows it on their name tag in place of the weapon icon. Marks come from Whetstone's server and need a hunter linked to Discord; /mark in Discord picks which one shows, or none. Only with Online on.",
     type: { kind: "boolean" },
     default: true,
   },

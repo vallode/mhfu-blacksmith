@@ -87,6 +87,7 @@ import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
+import { hunterMarks } from "./patches/hunter-marks.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
@@ -340,6 +341,7 @@ export const MENU_FEATURES = {
     merchantGear,
     peddlerPack,
     bestiary,
+    hunterMarks,
     buttonIconsFeature,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -422,6 +424,8 @@ export const CALL_ORDER = [
   questEnd,
   overrun,
   saveAnywhere,
+  // hunter-marks.c knows its call by its target.
+  hunterMarks,
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",

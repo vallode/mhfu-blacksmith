@@ -119,6 +119,42 @@ narrower, x 0x70 width 0x100, and grows from that) and the columns move 8
 further apart each way; the legend sits 136 left of the window's right edge
 and 17 above its bottom.
 
+## Hunter marks
+
+`online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
+`blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
+shows it on their name tag in the hall, in place of the weapon-class icon; a
+hunter with no mark, or not linked, keeps the icon. The first mark is Early
+Tester, a blue gem (`assets/marks/`, Jetrel's CC0 items, credited in its
+`README.md`), given to every account that linked a hunter before the server's
+`EARLY_TESTER_UNTIL` (or to all, while that's unset). Marks are the server's
+and permanent; `/mark` in Discord picks which one shows, or none.
+
+- **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
+y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
+  0x088357C8 (JP and FUC 0x088357F0); hook 8 takes that call. The loop's
+  `$s2` is the tag's unit slot: its unit's player number (+0x1E6) gives the
+  player's record (players + 0x30 + n × 0x8C), whose hunter ID (+0x81) is
+  matched against the net manager's members to give the hunter's MAC; the
+  local hunter's is `sceNetGetLocalEtherAddr`'s. A mark is drawn as filled
+  rectangles (`blob/mark-icons.h`, made from the PNGs by
+  `scripts/mark-icons.mjs`), 16 × 16, centred on the icon's 12 columns.
+- **Packets.** A PDP socket of its own, port 20103 (PPSSPP adds its offset),
+  to the beacon's MAC: MARKS_ASK (11) every 3 seconds, answered with MARKS
+  (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark
+  and a zero (`apps/adhoc-server/src/marks.ts`). The server answers only in a
+  hall group, for its members.
+- **Proof.** The hall is a server login of its own, after the village's, and
+  the server knows whose mark is whose by the linked hunter a login has
+  proven. So once the first MARKS comes back, a linked save sends HELLO on
+  this socket (up to four times, 5 seconds apart, until answered) and answers the
+  CHALLENGE as [linking](multiplayer.md#linking-to-discord) does; a MAC alone
+  proves nothing.
+
+Seen on EU, PPSSPP master, two instances on a local Whetstone server: the
+linked hunter's tag had the gem on both screens from the moment it came in,
+the unlinked one's kept its Dual Swords icon.
+
 ## Joining
 
 The blob takes `sceUtilityNetconfInitStart` too: a CONNECT_ADHOC to a hall the

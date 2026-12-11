@@ -91,6 +91,7 @@ import {
   v1ToState,
 } from "./ghost.js";
 import { type Linker } from "./link.js";
+import { isMarksAsk, type Marks } from "./marks.js";
 import {
   HALLS,
   HALL_PORT,
@@ -139,6 +140,8 @@ export interface HubOptions {
   welcome?: string;
   /** Links hunters to Discord accounts (link.ts); off when undefined. */
   linker?: Linker;
+  /** Answers a disc's MARKS_ASK in a hall with its hunters' marks (marks.ts); with `linker` only. */
+  marks?: Marks;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -887,6 +890,15 @@ export class Hub {
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
   private link(conn: Conn, port: number, payload: Uint8Array): void {
     const ctl = this.users.get(conn.mac!);
+    if (isMarksAsk(payload)) {
+      // The hall's marks, its members' proven hunters looked up; nothing outside a hall.
+      const group = ctl?.group;
+      if (this.options.marks && group && group.hall >= 0 && !conn.closed) {
+        const members = [...group.members].map((m) => ({ mac: m.macRaw!, hunter: m.hunter }));
+        this.datagram(BEACON_BSSID, port, conn, this.options.marks.packet(members));
+      }
+      return;
+    }
     const answer = this.options.linker!.packet(
       { mac: conn.macRaw!, addr: conn.addr, hunter: ctl?.hunter },
       payload,
