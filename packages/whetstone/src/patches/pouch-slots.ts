@@ -25,10 +25,14 @@
  * only in addresses; the START menu's item cursor's counts by the call.
  *
  * Left at 24: the loops that walk the save's pouch (P) as well as W (EU
- * 0x088172D8, 0x088292AC's tidy), the copy of the pouch to a 24-slot stack
- * array (0x088197A0) and, in `game_task`, the delivery list (0x09B61A80) and
- * the two random picks of a pouch slot (0x09AF4340, 0x09B38708), whose
- * arrays hold 24. Items past slot 24 can't be delivered or stolen yet.
+ * 0x088172D8, 0x088292AC's tidy) and the copy of the pouch to a 24-slot stack
+ * array (0x088197A0).
+ *
+ * In `game_task`, the delivery list (0x09B61A80) and the two random picks of
+ * a pouch slot (a Melynx's steal, 0x09AF4340 and 0x09B38708) keep their slots
+ * in arrays of 24: the list in its object at `+0x796`, the picks on the
+ * stack. They take `POUCH_MAX` (`findHandIns`): the list's table moves past
+ * the object's end, which grows by it, and the picks' frames grow.
  *
  * In town the game keeps 24 slots, a window of W the blob moves with
  * `pouch_slot`'s `ori` as the pouch's lists turn their pages: it takes the
@@ -111,6 +115,10 @@ export interface PouchFunction {
  * The functions with bounds over W, EU's. The cursor's counts aren't here,
  * nor are `pouch_slot`'s clamp and the Items list's pages.
  */
+const DELIVERY_BUILD = 0x09b61a80;
+const PICK_ITEM = 0x09af4340;
+const PICK_LISTED = 0x09b38708;
+
 export const FINGERPRINTS: {
   eboot: readonly PouchFunction[];
   gameTask: readonly PouchFunction[];
@@ -141,6 +149,10 @@ export const FINGERPRINTS: {
     { eu: 0x09a75a80, words: 1139, hash: 0x3ce3e793, bounds: [1138] },
     { eu: 0x09a99fd0, words: 133, hash: 0xaa963509, bounds: [132] },
     { eu: 0x09b61870, words: 47, hash: 0x7db002cd, bounds: [46] },
+    // The delivery list's build (its table's zeroing, then the scan), and the two picks.
+    { eu: DELIVERY_BUILD, words: 103, hash: 0x54d6e902, bounds: [34, 92] },
+    { eu: PICK_ITEM, words: 133, hash: 0x131fc452, bounds: [92] },
+    { eu: PICK_LISTED, words: 113, hash: 0xe5dca07b, bounds: [70] },
   ],
 };
 
@@ -148,7 +160,7 @@ export const FINGERPRINTS: {
  * How many bounds each file has: the EBOOT's with `pouch_slot`'s clamp, the
  * Items list's pages and the cursor's counts.
  */
-export const POUCH_BOUNDS = { eboot: 42, gameTask: 6 } as const;
+export const POUCH_BOUNDS = { eboot: 42, gameTask: 12 } as const;
 /** How many loads reach W by address. */
 export const POUCH_LOADS = { eboot: 2, gameTask: 17 } as const;
 
@@ -262,18 +274,22 @@ function callsOf(code: Code, targets: readonly number[]): number[] {
   return found;
 }
 
-/** The functions in `table` found in `code` from `anchors`' starts, as their bounds' addresses. */
+/**
+ * The functions in `table` found in `code` from `anchors`' starts: their bounds' addresses,
+ * and where each starts, by its EU address.
+ */
 function fingerprinted(
   code: Code,
   anchors: readonly number[],
   table: readonly PouchFunction[],
-): number[] | string {
+): { bounds: number[]; starts: Map<number, number> } | string {
   const starts = new Set<number>();
   for (const at of anchors) {
     const start = functionStart(code.buf, code.segment, at, 0x4000);
     if (start !== null) starts.add(start);
   }
   const bounds: number[] = [];
+  const found = new Map<number, number>();
   for (const fn of table) {
     const hits = [...starts].filter((start) => {
       const offset = segmentOffset(code.segment)(start);
@@ -284,8 +300,9 @@ function fingerprinted(
     });
     if (hits.length !== 1) return `the pouch function at EU 0x${fn.eu.toString(16)} isn't found`;
     bounds.push(...fn.bounds.map((k) => hits[0]! + k * 4));
+    found.set(fn.eu, hits[0]!);
   }
-  return bounds;
+  return { bounds, starts: found };
 }
 
 /** A bound's instruction: `slti`/`sltiu` against it, or `li` it, with 0x17-0x19 or 3 pages. */
@@ -349,6 +366,8 @@ export interface PouchSites {
   ori: number;
   eboot: { loads: WLoad[]; bounds: number[] };
   gameTask: { loads: WLoad[]; bounds: number[] };
+  /** Words in `game_task` that hold the delivery list and the picks to 24 (`findHandIns`). */
+  wide: Edit[];
   /** The game's stash test. */
   stashing: number;
   /** The pouch list's call to print its page header. */
@@ -384,10 +403,14 @@ export function findPouchSites(game: GameData): PouchSites | string {
     ...callsOf(code, [slot]),
     ...loads.map((l) => l.load),
   ];
-  const ebootBounds = fingerprinted(eboot, anchors(eboot, ebootLoads), FINGERPRINTS.eboot);
-  if (typeof ebootBounds === "string") return ebootBounds;
-  const taskBounds = fingerprinted(gameTask, anchors(gameTask, taskLoads), FINGERPRINTS.gameTask);
-  if (typeof taskBounds === "string") return taskBounds;
+  const ebootFound = fingerprinted(eboot, anchors(eboot, ebootLoads), FINGERPRINTS.eboot);
+  if (typeof ebootFound === "string") return ebootFound;
+  const ebootBounds = ebootFound.bounds;
+  const taskFound = fingerprinted(gameTask, anchors(gameTask, taskLoads), FINGERPRINTS.gameTask);
+  if (typeof taskFound === "string") return taskFound;
+  const handIns = findHandIns(gameTask, taskFound.starts);
+  if (typeof handIns === "string") return handIns;
+  const taskBounds = [...taskFound.bounds, ...handIns.bounds];
   const pages = pageCount(eboot);
   if (pages === null) return "this game's Items list's pages don't match";
   const allEboot = [...new Set([slot, pages, ...ebootBounds, ...cursorCounts(eboot)])].sort(
@@ -408,6 +431,7 @@ export function findPouchSites(game: GameData): PouchSites | string {
     ori: slot + POUCH_SLOT_ORI * 4,
     eboot: { loads: ebootLoads, bounds: allEboot },
     gameTask: { loads: taskLoads, bounds: allTask },
+    wide: handIns.edits,
     stashing,
     header: {
       call: pages + (HEADER_AT - PAGE_COUNT_AT) * 4,
@@ -563,6 +587,107 @@ function findStashing(code: Code): number | null {
   return found;
 }
 
+/** A word to write: at `at`, the game's `from` becomes `to`. */
+export interface Edit {
+  at: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * game_task's delivery list's tail (EU 0x09B62818): count(list) and value(list), each over
+ * the list's 24 entries, the reset of its page, and its class's destructor up to its load of
+ * the class's vtable.
+ */
+const LIST_TAIL = { first: 0x0000, words: 43, hash: 0xed9a67d6 };
+/** In it: the count's and value's bounds, their reads of the table, the vtable's lui. */
+const TAIL_BOUNDS = [7, 29];
+const TAIL_READS = [2, 16, 23];
+const TAIL_VTABLE = 43;
+/** The build's `move $s4, $a0` (in its fingerprint), the table's pointer: its zeroing's and its stores'. */
+const BUILD_BASE = 9;
+/** The draw's `addiu $s4, $v0, 0x796`: the page's first entry. */
+const DRAW_PAGE = 0x24540796;
+/** The list's table, at `+0x796` in the 0x810 bytes of its object, moved past them. */
+const LIST_AT = 0x796;
+const LIST_SIZE = 0x810;
+const LIST_MOVED = LIST_SIZE;
+const LIST_GROWN = LIST_SIZE + POUCH_MAX * 4;
+/** game_task's factory makes the object: alloc(heap, `li $a1, size`), memset(…, `li $a2, size`), ctor(`li $a0, size`). */
+const FACTORY_SIZES = [5, 6, 4].map((r) => (ADDIU << 26) | (r << 16));
+const FACTORY_REACH = 24;
+/** The picks' arrays grow from 24 words to `POUCH_MAX`. */
+const FRAME_GROWTH = (POUCH_MAX - POUCH_GAME_SLOTS) * 4;
+
+const withLow = (w: number, low: number) => ((w & 0xffff0000) | (low & 0xffff)) >>> 0;
+const low16 = (w: number) => (w << 16) >> 16;
+
+/**
+ * What lets the delivery list and the picks (a Melynx's steal) take `POUCH_MAX` slots: their
+ * bounds, which the blob writes, and the words that give their arrays room. The list's table
+ * moves from `+0x796` to `+0x810`, the object's old end, in the build (its pointer), the
+ * count, the value and the draw; its class allocates `LIST_GROWN` bytes. Each pick's frame
+ * grows by the array's 24 more words (the array is its frame's top; the saved registers
+ * are below it).
+ */
+function findHandIns(
+  code: Code,
+  starts: ReadonlyMap<number, number>,
+): { bounds: number[]; edits: Edit[] } | string {
+  const edits: Edit[] = [];
+  const edit = (at: number, to: number) => edits.push({ at, from: wordAt(code, at), to });
+  const build = starts.get(DELIVERY_BUILD)!;
+  const tail = leaf(code, LIST_TAIL);
+  const draws: number[] = [];
+  const end = code.segment.vaddr + code.segment.size;
+  for (let at = code.segment.vaddr; at < end; at += 4) {
+    if (wordAt(code, at) === DRAW_PAGE) draws.push(at);
+  }
+  if (tail === null || draws.length !== 1) {
+    return "this game's delivery list doesn't match";
+  }
+  const [hi, lo] = [wordAt(code, tail + TAIL_VTABLE * 4), wordAt(code, tail + TAIL_VTABLE * 4 + 4)];
+  if (hi >>> 16 !== 0x3c02 || lo >>> 16 !== 0x2442)
+    return "this game's delivery list doesn't match";
+  // The factory's branch for the list's class: its sizes, then the class's vtable.
+  const branches: number[][] = [];
+  for (let at = code.segment.vaddr; at < end - FACTORY_REACH * 4; at += 4) {
+    if (wordAt(code, at) !== (FACTORY_SIZES[0]! | LIST_SIZE)) continue;
+    const span = Array.from({ length: FACTORY_REACH }, (_, k) => at + k * 4);
+    const vt = span.findIndex((a) => wordAt(code, a) === hi && wordAt(code, a + 4) === lo);
+    if (vt < 0) continue;
+    const sizes = FACTORY_SIZES.map((w) =>
+      span.slice(0, vt).filter((a) => wordAt(code, a) === (w | LIST_SIZE)),
+    );
+    if (sizes.some((s) => s.length !== 1))
+      return "this game's delivery list's object doesn't match";
+    branches.push(sizes.map((s) => s[0]!));
+  }
+  if (branches.length !== 1) return "this game's delivery list's object doesn't match";
+  for (const at of branches[0]!) edit(at, withLow(wordAt(code, at), LIST_GROWN));
+  edit(build + BUILD_BASE * 4, (ADDIU << 26) | (4 << 21) | (20 << 16) | (LIST_MOVED - LIST_AT));
+  for (const k of TAIL_READS) {
+    const w = wordAt(code, tail + k * 4);
+    edit(tail + k * 4, withLow(w, (w & 0xffff) + LIST_MOVED - LIST_AT));
+  }
+  edit(draws[0]!, withLow(DRAW_PAGE, LIST_MOVED));
+  // The picks' frames: `addiu $sp, $sp, -size` first, `+size` last.
+  for (const [eu, words] of [
+    [PICK_ITEM, 133],
+    [PICK_LISTED, 113],
+  ] as const) {
+    const start = starts.get(eu)!;
+    const enter = wordAt(code, start);
+    const leave = wordAt(code, start + (words - 1) * 4);
+    if (enter >>> 16 !== 0x27bd || leave >>> 16 !== 0x27bd || low16(enter) !== -low16(leave)) {
+      return "this game's random picks of a pouch slot don't match";
+    }
+    edit(start, withLow(enter, low16(enter) - FRAME_GROWTH));
+    edit(start + (words - 1) * 4, withLow(leave, low16(leave) + FRAME_GROWTH));
+  }
+  return { bounds: TAIL_BOUNDS.map((k) => tail + k * 4), edits };
+}
+
 /** The bounds as the blob's table: (address, the game's word) pairs, 0 last. */
 function boundTable(code: Code, sites: readonly number[]): Buffer {
   const table = Buffer.alloc((sites.length * 2 + 1) * 4);
@@ -609,6 +734,10 @@ export function movePouch(
     { offset: 0, vaddr: gameTaskBase, size: gameTask.length },
     sites.gameTask.loads,
   );
+  for (const { at, from, to } of sites.wide) {
+    if (gameTask.readUInt32LE(at - gameTaskBase) === from)
+      gameTask.writeUInt32LE(to, at - gameTaskBase);
+  }
 }
 
 const title = (slots: number) => (slots ? "More pouch slots (testing)" : "More pouch slots");

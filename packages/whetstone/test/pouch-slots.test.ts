@@ -741,10 +741,12 @@ test("movePouch moves pouch_slot's offset and each load, once", () => {
   const task = Buffer.alloc(0x40);
   task.writeUInt32LE(lui(3, 7), 0x10);
   task.writeUInt32LE(lh(2, -0x5158, 3), 0x18);
+  task.writeUInt32LE(0x24050810, 0x20);
   const sites: PouchSites = {
     ori: ORI,
     eboot: { loads: [{ load: 0x088d8154, lui: 0x088d8148 }], bounds: [] },
     gameTask: { loads: [{ load: BASE + 0x18, lui: BASE + 0x10 }], bounds: [] },
+    wide: [{ at: BASE + 0x20, from: 0x24050810, to: 0x240508d0 }],
     stashing: STASHING,
     header: { call: 0, target: 0 },
   };
@@ -756,6 +758,7 @@ test("movePouch moves pouch_slot's offset and each load, once", () => {
     assert.equal(word(0x088d8154), lhu(3, POUCH_AT - 0x60000, 2));
     assert.equal(task.readUInt32LE(0x10), lui(3, 6));
     assert.equal(task.readUInt32LE(0x18), lh(2, POUCH_AT - 0x60000 + 2, 3));
+    assert.equal(task.readUInt32LE(0x20), 0x240508d0);
   }
 });
 
@@ -809,13 +812,34 @@ test("findPouchSites finds EU's pouch code", { skip: EU.skip }, async () => {
   }
   assert.deepEqual(
     found.gameTask.bounds,
-    [0x09a658a0, 0x09a658b8, 0x09a680ec, 0x09a76c48, 0x09a9a1e0, 0x09b61928],
+    [
+      0x09a658a0, 0x09a658b8, 0x09a680ec, 0x09a76c48, 0x09a9a1e0,
+      // The picks (a Melynx's steal), then the delivery list's check, build, count and value.
+      0x09af44b0, 0x09b38820, 0x09b61928, 0x09b61b08, 0x09b61bf0, 0x09b62834, 0x09b6288c,
+    ],
   );
-  // Left at 24: P as well as W, the 24-slot stack copy, the delivery list.
+  // Left at 24: P as well as W, the 24-slot stack copy.
   for (const left of [0x08817c40, 0x08829350, 0x08819810]) {
     assert.ok(!found.eboot.bounds.includes(left), left.toString(16));
   }
-  assert.ok(!found.gameTask.bounds.includes(0x09b61bf0));
+  // The delivery list's table moves to +0x810, its object grows to 0x8D0, the picks' frames by 0x60.
+  assert.deepEqual(
+    found.wide.map(({ at, from, to }) => [at, from, to]),
+    [
+      [0x09ab219c, 0x24050810, 0x240508d0],
+      [0x09ab21c4, 0x24060810, 0x240608d0],
+      [0x09ab21c8, 0x24040810, 0x240408d0],
+      [0x09b61aa4, 0x0080a021, 0x2494007a],
+      [0x09b62820, 0x94830796, 0x94830810],
+      [0x09b62858, 0x94870796, 0x94870810],
+      [0x09b62874, 0x84860798, 0x84860812],
+      [0x09b62534, 0x24540796, 0x24540810],
+      [0x09af4340, 0x27bdff80, 0x27bdff20],
+      [0x09af4550, 0x27bd0080, 0x27bd00e0],
+      [0x09b38708, 0x27bdff70, 0x27bdff10],
+      [0x09b388c8, 0x27bd0090, 0x27bd00f0],
+    ],
+  );
 });
 
 test(
@@ -901,6 +925,17 @@ test("findPouchSites says why on a game whose code differs", { skip: EU.skip }, 
     ["0x88568f8 isn't one", changed(game, "eboot", 0x088568f8, slti(2, 17, 0x30))],
     ["pages don't match", changed(game, "eboot", 0x088199e8, li(7, 4))],
     ["bounds don't match", changed(game, "eboot", 0x08828aac, li(7, 0x10))],
+    ["0x9b61a80 isn't found", changed(game, "gameTask", 0x09b61b50, addu(3, 18, 0))],
+    ["0x9af4340 isn't found", changed(game, "gameTask", 0x09af4474, addu(2, 2, 0))],
+    // The delivery list: its tail, its draw and the tail's vtable.
+    ["delivery list doesn't match", changed(game, "gameTask", 0x09b6282c, addu(2, 2, 0))],
+    ["delivery list doesn't match", changed(game, "gameTask", 0x09b62534, 0x24540798)],
+    ["delivery list doesn't match", changed(game, "gameTask", 0x09b628c4, lui(3, 0x89c))],
+    // Its class: the factory's vtable, or one of its sizes.
+    ["list's object doesn't match", changed(game, "gameTask", 0x09ab21e8, 0x24422000)],
+    ["list's object doesn't match", changed(game, "gameTask", 0x09ab21c4, 0x24060800)],
+    // A pick's frame that doesn't close as it opens.
+    ["random picks of a pouch slot don't match", changed(game, "gameTask", 0x09b388c8, 0x27bd0080)],
   ];
   for (const [why, g] of cases) {
     const found = findPouchSites(g);

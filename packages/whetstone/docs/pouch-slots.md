@@ -102,8 +102,25 @@ every word is the game's own. EBOOT words are written once a save loads;
 game_task's and lobby_task's whenever that overlay is in (they share an
 address), checked against the expected word first.
 
-**The fixed arrays** grow with their functions' frames, or those functions are
-replaced. Milestone 1 leaves them, and the loops below, at 24.
+**The fixed arrays** in game_task take 48 on every disc with the code, N or
+not; their loops' bounds are N, from the blob's table:
+
+- The **delivery list** (handing items in) is built by 0x09B61A80 from W's
+  deliverable items, each slot it takes emptied (0x088D839C), into a table of
+  24 `{ item, amount }` at `+0x796` of its 0x810-byte object, followed by
+  the list's state (`+0x7F6`–`+0x803`). The table moves past the object's
+  end, to `+0x810`, and the object grows to 0x8D0 bytes: the build's pointer
+  (`move $s4, $a0` becomes `addiu $s4, $a0, 0x7A`, so its zeroing and its
+  stores at `0x796($s4)` land at `+0x810`), the count (0x09B62818), the
+  value (0x09B62848) and the draw's page (0x09B62534) read it there, and the
+  factory's branch for the class (found by the vtable its destructor loads)
+  allocates, clears and constructs 0x8D0. The list draws 10 a page and pages
+  by its count, so 48 are 5 pages.
+- The **two random picks** of a pouch slot (a Melynx's steal, 0x09AF4340 and
+  0x09B38708) list the slots that qualify in a 24-word array at the top of
+  their frames, then take one at the hunter's random value modulo the count.
+  Each frame grows by 0x60 (the saved registers are below the array), and
+  the item goes from the pouch by id (0x088D72A4), whose bounds are N.
 
 **Town** keeps the game's 24. Its screens reach P by slot (the `0x3F28`
 sites, sharing a base register with the Item Box's), and P has no room to
@@ -188,7 +205,7 @@ and FUComplete:
 - `pouch_slot`'s address and the 2 EBOOT and 17 game_task loads of W, which
   it moves into `rf_save_data` on the disc (W's place is fixed, so this
   doesn't wait for N);
-- 42 EBOOT and 6 game_task bounds, which the blob writes from N: `0x18` → N,
+- 42 EBOOT and 12 game_task bounds, which the blob writes from N: `0x18` → N,
   `0x17` → N − 1, `0x19` → N + 1, and the pouch lists' 3 pages → N / 8. The
   EBOOT's are N in a quest and 24 in town (the pages always N / 8);
   game_task's are written on each quest load and frame, only while each site
@@ -197,7 +214,9 @@ and FUComplete:
 - the pouch lists' header call, the town's frame, lobby_task's calls to
   count, room, has_free, Take Out's check and the sort, and the EBOOT's to
   the sort, for hook 8 (above; the START menu's run calls already go
-  through it).
+  through it);
+- the delivery list's and the picks' words that give their arrays room for
+  48 (above), written on the disc.
 
 Left at 24 for now:
 
@@ -205,8 +224,6 @@ Left at 24 for now:
   sort's tidy at 0x08829350 and 0x088293FC, which the blob's sort of every
   slot leaves with nothing to do);
 - the stack copy of 24 in 0x08819810;
-- in game_task, the delivery list and the two random picks (a Melynx's
-  steal), so those don't see the extension;
 - in Whetstone's own code, saving an item set (the first 24, as the game's
   pouch the set copies), and what decides which pacts are offered (the
   first 24, the hunter's copy).
@@ -225,4 +242,6 @@ Light pack, No rapid fire's Crag and Clust S, Dry and Butterfingers).
 2. (Built, testing option.) Town: the pouch's lists paging through N, a
    window of W in P.
 3. (Built.) The perks on the Guild chart (the Field Pouch island), N from them.
-4. US, JP and FUComplete: played on each (the finders already match all four), `check:discs`.
+4. (Built.) The delivery list and a Melynx's steal take 48; Whetstone's own
+   pouch code walks all N.
+5. US, JP and FUComplete: played on each (the finders already match all four), `check:discs`.
