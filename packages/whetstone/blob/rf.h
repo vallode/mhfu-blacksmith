@@ -335,6 +335,14 @@ __attribute__((weak)) u32 rf_light_sensitivity_on(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
+/* harvest.c, when it's in the blob: before the farm's restock, the Seed Shed's replanting. */
+__attribute__((weak)) void rf_harvest_restock(void);
+/* farm-upgrades.c, when it's in the blob (weak: 0 otherwise): the sheds can be built. */
+extern const u8 rf_farm_sheds[] __attribute__((weak));
+/* The sheds' bits in the farm's +6, beside the game's (1 Casting Machine, 2 Mining Bomb, 4 Bug
+ * Tree, 8 Trenya's Boat). */
+#define RF_SEED_SHED 0x10
+#define RF_FERTILISER_SHED 0x20
 
 /*
  * colour-blind.c, when it's in the blob (weak: 0 otherwise): 0 for the game's

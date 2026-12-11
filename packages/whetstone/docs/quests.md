@@ -83,6 +83,44 @@ data on US, JP and FUC):
 - A body carve spot's count is the u8 at `+0x2A` of the monster's 52-byte
   `bodytailshiny` row in `game_sub` (mhfu-extract `monsters/rewards.ts`).
 
+## Alternative goals
+
+`quests.alternativeGoals` lets a few quests clear by either of two goals.
+Sinking Feeling (Village 1★, quest 10004: deliver 3 Popo Tongues in the
+Snowy Mountains) also clears when its Tigrex is hunted, slain or captured.
+Its goal line says so in every language ("Deliver 3 Popo Tongues or / Hunt
+the Tigrex"). The patch is data only (`src/patches/alternative-goals.ts`).
+
+- A quest has two goal slots (header `0x6C`, `0x74`) and a byte for how many
+  must be met (`0x6A`, kept at quest `+0x67C`). The game counts down and
+  marks (bit 0x20) every goal, whatever that byte says.
+- The clear check (EU `0x0886E828`) tests the met goals by that byte: 2,
+  both; 1, the first; anything else, never. The disc's quests need 1 with
+  one goal or 2 with two, none 1 with two, and so do the downloadable ones
+  (49 and 3). Whetstone makes any other value (0, and 3 and up) mean any
+  goal met, and its quests need 3. Its "anything else" branch (EU
+  `0x0886E8C8`) goes to the test the other two share, with "any goal met"
+  as the value.
+- `is_goal(quest, emID)` (EU `0x08870264`), which a kill or capture asks
+  (EU `0x0886AEEC`) before it notes the monster for the goal's "met"
+  event, walks the two goals. For a monster goal whose emID matches, it
+  says yes for 2, yes only for the first goal for 1, and passes it over
+  otherwise; any other value says yes, as 2 does (EU `0x088702BC`). The emID
+  is compared before the byte is read, so other monsters are never goals.
+- The quest file and its board records (whose header copy holds the goals)
+  get the second goal, a hunt of the monster (flags 1, the emID, 1), and
+  goals needed 3. Each language's goal line gets the alternative added on a
+  second line, as the game words two goals; Japanese on the JP disc,
+  English on US and FUComplete. Lines that don't fit among the quest's own
+  strings go after its end, the longest first. The file can grow only
+  within its sectors (212 bytes for Sinking Feeling) and the loader's
+  0x6800-byte buffer, and the quest is left alone where they'd pass that.
+  On its board they go in the board file's padding after the last byte its
+  records use, read from the file as earlier patches left it.
+- A quest is left alone unless it's still as the disc has it: one goal, a
+  delivery, and the monster among its large monsters (randomfu keeps the
+  option off).
+
 ## Shared Urgent Quests
 
 `quests.sharedUrgents` (on by default; off in randomfu) counts a Guild Urgent

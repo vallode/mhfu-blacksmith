@@ -11,6 +11,15 @@ import {
 import { siphash24 } from "../src/siphash.js";
 import { CLEARED, HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
 import { StatsStore } from "../src/stats.js";
+import { hallGroup } from "../src/hall.js";
+import {
+  EARLY_TESTER,
+  MARKS,
+  MARKS_ASK,
+  MARKS_ASK_GAP_MS,
+  MARKS_PORT,
+  Marks,
+} from "../src/marks.js";
 import {
   Linker,
   MemoryStore,
@@ -159,9 +168,10 @@ function prove(
   from: Uint8Array,
   idHex: string,
   key: Uint8Array,
+  port = LINK_PORT,
 ): Datagram[] {
   const id = bytesOf(idHex);
-  hub.data(po, pdp(BEACON_BSSID, LINK_PORT, hello(id)));
+  hub.data(po, pdp(BEACON_BSSID, port, hello(id)));
   const challenge = datagrams(po.take())[0];
   assert.ok(challenge);
   assert.equal(challenge!.payload[4], CHALLENGE);
@@ -169,7 +179,7 @@ function prove(
   const message = new Uint8Array(16 + 6);
   message.set(nonce);
   message.set(from, 16);
-  hub.data(po, pdp(BEACON_BSSID, LINK_PORT, proof(id, siphash24(key, message))));
+  hub.data(po, pdp(BEACON_BSSID, port, proof(id, siphash24(key, message))));
   return datagrams(po.take());
 }
 
@@ -559,4 +569,106 @@ test("a Wardrobe look on port 20102 goes to the others in the hall; its copy to 
   hub.data(a.po, pdp(BEACON_BSSID, port, look));
   assert.equal(a.po.take().length, 0);
   assert.equal(b.po.take().length, 0);
+});
+
+function marksAsk(): Uint8Array {
+  return linkPacket(MARKS_ASK, HEADER);
+}
+
+/** A hub with marks, as server.ts wires it, and two proven hunters' rows; `tick` moves its clock past the asks' gap. */
+function withMarks(earlyTesterUntil?: number) {
+  const { store, linker } = makeLinker();
+  const marks = new Marks({ links: store, store, earlyTesterUntil });
+  let clock = 1_000_000;
+  const tick = (ms = MARKS_ASK_GAP_MS) => void (clock += ms);
+  const hub = new Hub({ flushMs: 0, linker, marks, now: () => clock });
+  const keys = [1, 2].map((n) => Uint8Array.from({ length: 16 }, (_, k) => k + n));
+  store.put(row("a1".repeat(16), keys[0]!, "Alice"));
+  store.put({ ...row("b2".repeat(16), keys[1]!, "Bob"), discordId: "2", linkedAt: 5000 });
+  return { store, hub, keys, tick };
+}
+
+test("a MARKS_ASK in a hall is answered from the beacon with the hall's marks, the asker's too", () => {
+  const { hub, keys } = withMarks(2000); // Alice linked at 0, Bob at 5000: only Alice is early
+  const port = MARKS_PORT + 10000;
+  const hall = hallGroup(3);
+  const a = player(hub, 1, hall, port);
+  const b = player(hub, 2, hall, port);
+  const c = player(hub, 3, hall, port); // not linked
+  player(hub, 4, hallGroup(4), port); // another hall
+  prove(hub, a.po, mac(1), "a1".repeat(16), keys[0]!);
+  prove(hub, b.po, mac(2), "b2".repeat(16), keys[1]!);
+  for (const p of [a, b, c]) p.po.take();
+
+  hub.data(c.po, pdp(BEACON_BSSID, port, marksAsk()));
+  const got = datagrams(c.po.take());
+  assert.equal(got.length, 1);
+  assert.deepEqual(got[0]!.mac, BEACON_BSSID);
+  assert.equal(got[0]!.port, port);
+  const packet = got[0]!.payload;
+  assert.equal(packet[4], MARKS);
+  assert.equal(packet[HEADER], 1, "Alice only: Bob linked too late, the others aren't linked");
+  assert.deepEqual([...packet.subarray(HEADER + 4, HEADER + 10)], [...mac(1)]);
+  assert.equal(packet[HEADER + 10], EARLY_TESTER);
+  assert.equal(a.po.take().length + b.po.take().length, 0, "never relayed");
+
+  hub.data(a.po, pdp(BEACON_BSSID, port, marksAsk()));
+  assert.equal(datagrams(a.po.take())[0]!.payload[HEADER], 1, "the asker sees its own");
+});
+
+test("a MARKS_ASK outside a hall, or with no marks, goes unanswered", () => {
+  const { hub } = withMarks();
+  const a = player(hub, 1, "POKKE", MARKS_PORT);
+  hub.data(a.po, pdp(BEACON_BSSID, MARKS_PORT, marksAsk()));
+  assert.equal(a.po.take().length, 0, "the village");
+
+  const { linker } = makeLinker();
+  const bare = new Hub({ flushMs: 0, linker });
+  const b = player(bare, 1, hallGroup(0), MARKS_PORT);
+  bare.data(b.po, pdp(BEACON_BSSID, MARKS_PORT, marksAsk()));
+  assert.equal(b.po.take().length, 0, "no marks on the hub");
+});
+
+test("a hunter proven only in the village has no mark in a hall until it proves itself there", () => {
+  // The hall is a login of its own, after the village's (blob/hunter-marks.c proves again).
+  const { hub, keys, tick } = withMarks();
+  const id = "a1".repeat(16);
+  const village = player(hub, 1, "POKKE");
+  prove(hub, village.po, mac(1), id, keys[0]!);
+  hub.closed(village.ctl);
+  hub.closed(village.po);
+
+  const port = MARKS_PORT + 10000;
+  const a = player(hub, 1, hallGroup(0), port);
+  const count = () => {
+    tick();
+    hub.data(a.po, pdp(BEACON_BSSID, port, marksAsk()));
+    return datagrams(a.po.take()).at(-1)!.payload[HEADER];
+  };
+  a.po.take();
+  assert.equal(count(), 0);
+  // HELLO and PROOF on the marks socket's port, answered on it.
+  const known = prove(hub, a.po, mac(1), id, keys[0]!, port);
+  assert.equal(known[0]!.port, port);
+  assert.equal(count(), 1);
+});
+
+test("a connection's MARKS_ASKs are answered at most once a MARKS_ASK_GAP_MS; another's aren't held up", () => {
+  const { hub, tick } = withMarks();
+  const port = MARKS_PORT + 10000;
+  const a = player(hub, 1, hallGroup(0), port);
+  const b = player(hub, 2, hallGroup(0), port);
+  a.po.take();
+  b.po.take();
+  const answers = (p: typeof a) => {
+    hub.data(p.po, pdp(BEACON_BSSID, port, marksAsk()));
+    return datagrams(p.po.take()).length;
+  };
+  assert.equal(answers(a), 1);
+  assert.equal(answers(a), 0, "again at once");
+  tick(MARKS_ASK_GAP_MS - 1);
+  assert.equal(answers(a), 0, "just inside the gap");
+  assert.equal(answers(b), 1, "another connection");
+  tick(1);
+  assert.equal(answers(a), 1, "once the gap is up");
 });

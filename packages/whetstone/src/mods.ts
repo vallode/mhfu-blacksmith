@@ -75,6 +75,7 @@ import {
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
+import { farmUpgrades } from "./patches/farm-upgrades.js";
 import { perksReport, prepareGuildPerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
@@ -87,6 +88,7 @@ import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
 import { pouchSlots } from "./patches/pouch-slots.js";
+import { hunterMarks } from "./patches/hunter-marks.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
@@ -127,6 +129,7 @@ import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
+import { addAlternativeGoals } from "./patches/alternative-goals.js";
 import { bringCephalosCloser, easierLiverOfLegend } from "./patches/liver-of-legend.js";
 import {
   dimsPause,
@@ -308,6 +311,7 @@ export const MENU_FEATURES = {
     favorites,
     weaponHistory,
     harvestAll,
+    farmUpgrades,
     bulkCombine,
     supplyMark,
     itemSets,
@@ -338,6 +342,7 @@ export const MENU_FEATURES = {
     merchantGear,
     peddlerPack,
     bestiary,
+    hunterMarks,
     buttonIconsFeature,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -378,6 +383,8 @@ export const CALL_ORDER = [
   // peddler-pack.c knows its call by its target.
   peddlerPack,
   harvestAll,
+  // farm-upgrades.c knows its calls by their targets.
+  farmUpgrades,
   bulkCombine,
   supplyMark,
   // weapon-tree.c knows its calls by their target.
@@ -418,6 +425,8 @@ export const CALL_ORDER = [
   questEnd,
   overrun,
   saveAnywhere,
+  // hunter-marks.c knows its call by its site.
+  hunterMarks,
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",
@@ -655,6 +664,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
       if (blob.cephalos) report.notes.push(calmCephalosNote(blob.boosts.calmWhy));
       return report;
     },
+  },
+  {
+    on: ({ settings }) => settings["quests.alternativeGoals"],
+    apply: ({ game, edits }) => addAlternativeGoals(game, edits),
   },
   {
     on: ({ settings }) => settings["house.onQuest"],

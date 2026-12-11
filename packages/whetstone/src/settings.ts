@@ -54,6 +54,7 @@ export interface WhetstoneSettings {
   "quests.sharedUrgents": boolean;
   "quests.endless": boolean;
   "quests.liverOfLegend": boolean;
+  "quests.alternativeGoals": boolean;
   "quests.overrun": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
@@ -61,6 +62,7 @@ export interface WhetstoneSettings {
   "smithy.newGear": boolean;
   "smithy.weaponNames": boolean;
   "farm.harvestAll": boolean;
+  "farm.upgrades": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
   "pouch.easyGathering": boolean;
@@ -89,6 +91,7 @@ export interface WhetstoneSettings {
   "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
   "online.play": boolean;
+  "online.marks": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
 
@@ -574,6 +577,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "quests.alternativeGoals",
+    section: "Key quests",
+    label: "Alternative goals",
+    help: "Some quests clear by either of two goals: Sinking Feeling (Village 1★) clears when you hunt its Tigrex as well as when you deliver the Popo Tongues.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "quests.sharedUrgents",
     section: "Key quests",
     label: "Shared Urgent Quests",
@@ -606,7 +617,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "farm.harvestAll",
     section: "Pokke Farm",
     label: "Harvest all",
-    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box, with the fertilizer last put on that plot if the box has it.",
+    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box. It also replants each emptied field row with its last seed from the Item Box, and puts on the fertilizer last used there if the box has it; with Farm upgrades on, replanting needs its Seed Shed and refertilizing its Fertilizer Shed.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "farm.upgrades",
+    section: "Pokke Farm",
+    label: "Farm upgrades",
+    help: "The farm's Renovate list gets two upgrades bought with Pokke Points. The Seed Shed (1500 pts): Harvest all, and the farm's restock after each quest, resow each emptied field row with its last seed from the Item Box. The Fertilizer Shed (2500 pts): each resown row gets the fertilizer last used there from the box; it can be bought once the Seed Shed is built. Needs Harvest all.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -858,6 +877,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Online",
     label: "Online",
     help: "An Online row in the START menu's Whetstone window: on, the other Whetstone players online run around Pokke Village as see-through hunters. The Online Gathering Hall opens too, and marks each hall with hunters in it. Both work only on Whetstone's ad hoc server: in PPSSPP's Settings, Networking, set the ad hoc server to adhoc.vallode.com, with relay mode on. Any other server is refused, so you only meet Whetstone players. Every disc, EU, US, JP or FUC, plays with every other.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "online.marks",
+    section: "Online",
+    label: "Hunter marks",
+    help: "In the Online Gathering Hall, a hunter whose Discord account has earned a mark, such as Early Tester, shows it on their name tag in place of the weapon icon. Marks come from Whetstone's server and need a hunter linked to Discord; /mark in Discord picks which one shows, or none. Only with Online on.",
     type: { kind: "boolean" },
     default: true,
   },

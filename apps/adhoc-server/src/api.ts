@@ -13,12 +13,18 @@
  *   POST /link    {discordId, discordName, token}  → {buttons, expiresAt}
  *   POST /unlink  {discordId, hunterId}            → {removed}
  *   POST /hunters {discordId}                      → {hunters: [{id, name, linkedAt, lastSeen}]}
+ *   POST /marks   {discordId, show?}               → {linked, marks, shown, changed?}
+ *
+ * /marks (marks.ts): the account's marks and the one its hunters show; with
+ * `show`, a mark it has, or 0 for none, to show from now on (`changed` false
+ * when it doesn't have that mark).
  *
  * and live.ts's /linked, /online and /presence, for live roles.
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Linker } from "./link.js";
+import type { Marks } from "./marks.js";
 import { LIVE_PATHS, handleLive, type Live } from "./live.js";
 
 export const SIGNATURE_HEADER = "x-link-signature";
@@ -26,7 +32,7 @@ export const MAX_SKEW_S = 60;
 /** The largest body the API reads. */
 export const MAX_BODY = 4096;
 
-export const API_PATHS = new Set(["/link", "/unlink", "/hunters", ...LIVE_PATHS]);
+export const API_PATHS = new Set(["/link", "/unlink", "/hunters", "/marks", ...LIVE_PATHS]);
 
 export function sign(
   secret: string,
@@ -67,7 +73,13 @@ const isText = (v: unknown, max: number): v is string =>
   typeof v === "string" && v.length > 0 && v.length <= max;
 
 /** A request that has passed `verify`. */
-export function handleApi(linker: Linker, path: string, body: string, live?: Live): ApiReply {
+export function handleApi(
+  linker: Linker,
+  path: string,
+  body: string,
+  live?: Live,
+  marks?: Marks,
+): ApiReply {
   let input: Record<string, unknown>;
   try {
     input = JSON.parse(body) as Record<string, unknown>;
@@ -101,6 +113,25 @@ export function handleApi(linker: Linker, path: string, body: string, live?: Liv
           })),
         },
       };
+    case "/marks": {
+      if (!marks) return { status: 404 };
+      const show = input.show;
+      if (
+        show !== undefined &&
+        !(Number.isInteger(show) && (show as number) >= 0 && (show as number) < 256)
+      )
+        return { status: 400, json: { error: "show" } };
+      const changed = show === undefined ? undefined : marks.show(input.discordId, show as number);
+      return {
+        status: 200,
+        json: {
+          linked: linker.hunters(input.discordId).length > 0,
+          marks: marks.marksOf(input.discordId),
+          shown: marks.shownBy(input.discordId),
+          ...(changed === undefined ? {} : { changed }),
+        },
+      };
+    }
     default:
       return { status: 404 };
   }

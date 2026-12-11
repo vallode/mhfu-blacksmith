@@ -26,13 +26,15 @@
  *   LINKED     server  hunter ID [16], key [16], Discord name, ASCII [32]
  *   WRONG      server  tries left [1] (0: wait), 0 [3]
  *
- * Other types (hunts.ts's HUNT) go to `LinkerOptions.other`.
+ * Other types (hunts.ts's HUNT) go to `LinkerOptions.other`; marks.ts's
+ * MARKS_ASK is the hub's, which answers it with the hall's marks.
  *
  * The blob mirrors these in packages/whetstone/blob/link.c.
  */
 
 import { randomBytes } from "node:crypto";
 import type { Account, PresenceStore } from "./live.js";
+import type { MarkStore } from "./marks.js";
 import { siphash24 } from "./siphash.js";
 
 /** The port the game's link packets go to, on the beacon's MAC: the village ghosts' own. */
@@ -119,8 +121,11 @@ export interface LinkStore {
   forgetAccount?(discordId: string): void;
 }
 
-export class MemoryStore implements LinkStore, PresenceStore {
+export class MemoryStore implements LinkStore, PresenceStore, MarkStore {
   readonly rows = new Map<string, HunterRow>();
+  /** Each account's marks, and the one it chose to show (marks.ts). */
+  readonly given = new Map<string, Set<number>>();
+  readonly choices = new Map<string, number>();
   /** Accounts that turned live roles off (live.ts); on is the default. */
   readonly hidden = new Set<string>();
   get(id: string) {
@@ -154,6 +159,18 @@ export class MemoryStore implements LinkStore, PresenceStore {
   setPresence(discordId: string, on: boolean) {
     if (on) this.hidden.delete(discordId);
     else this.hidden.add(discordId);
+  }
+  marks(discordId: string) {
+    return [...(this.given.get(discordId) ?? [])].sort((a, b) => a - b);
+  }
+  give(discordId: string, mark: number) {
+    this.given.set(discordId, new Set(this.given.get(discordId)).add(mark));
+  }
+  chosen(discordId: string) {
+    return this.choices.get(discordId);
+  }
+  choose(discordId: string, mark: number) {
+    this.choices.set(discordId, mark);
   }
 }
 

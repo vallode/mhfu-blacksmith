@@ -352,6 +352,11 @@ static u32 spend(u32 item) {
   return 1;
 }
 
+/* A shed (farm-upgrades.c) is built, or the disc has none and Harvest all replants without. */
+static u32 shed(u32 bit) {
+  return !(u32)rf_farm_sheds || (save[(u32)rf_farm + FACILITIES] & bit);
+}
+
 static u32 level_of(u32 k) {
   return *(const u16 *)(save + (u32)rf_farm + FIELD + k * PLOT_BYTES + PLOT_FERTILISER);
 }
@@ -389,6 +394,8 @@ static void screen_fertilises(struct rf_menu *m) {
  */
 static void fertilise(u32 planted) {
   struct rf_save_data *data = rf_save_data();
+  /* Without the Fertilizer Shed nothing is spent, and each plot keeps what it last had. */
+  const u32 may = shed(RF_FERTILISER_SHED);
   u8 *field = save + (u32)rf_farm + FIELD;
   /* Put on the plot while it was empty: that's its level now. */
   for (u32 k = 0; k < PLOTS; k++) {
@@ -397,7 +404,7 @@ static void fertilise(u32 planted) {
   for (u32 k = 0; k < PLOTS; k++) {
     if (!(planted & 1u << k) || data->farm_fert[k] != DROPPINGS) continue;
     if (level_of(k) >= data->farm_levels[k]) continue;
-    if (!spend(DROPPINGS)) break;
+    if (!may || !spend(DROPPINGS)) break;
     for (u32 j = 0; j < PLOTS; j++) {
       u8 *plot = field + j * PLOT_BYTES;
       if (!*(u16 *)plot) continue;
@@ -410,8 +417,8 @@ static void fertilise(u32 planted) {
     if (!(planted & 1u << k)) continue;
     u8 *plot = field + k * PLOT_BYTES;
     const u32 item = data->farm_fert[k], want = data->farm_levels[k];
-    if (item == DUNG && level_of(k) < want && spend(DUNG)) raise(plot, 2);
-    while (item == WORM && level_of(k) < want && spend(WORM)) raise(plot, 1);
+    if (may && item == DUNG && level_of(k) < want && spend(DUNG)) raise(plot, 2);
+    while (may && item == WORM && level_of(k) < want && spend(WORM)) raise(plot, 1);
     /* Short of what it had, or more from another plot's Droppings: keep what it had. */
     if (level_of(k) != want) data->farm_held |= 1u << k;
     else data->farm_held &= ~(1u << k);
@@ -419,7 +426,7 @@ static void fertilise(u32 planted) {
 }
 
 static void replant(void) {
-  if (!(u32)rf_box_count || !(u32)rf_box_take) return;
+  if (!(u32)rf_box_count || !(u32)rf_box_take || !shed(RF_SEED_SHED)) return;
   u8 *farm = save + (u32)rf_farm;
   const struct rf_save_data *data = rf_save_data();
   const u32 last = at_most(farm[FIELD_LEVEL], PLOTS);
@@ -552,6 +559,14 @@ static void fish(void) {
     }
     farm[PIER_BAIT]--;
   }
+}
+
+/* Before the farm's restock (farm-upgrades.c): with the Seed Shed, the plots emptied since
+ * are replanted, by hand or not. Without the sheds on the disc, nothing. */
+void rf_harvest_restock(void) {
+  if (!save || !(u32)rf_farm_sheds) return;
+  record_seeds();
+  replant();
 }
 
 static void harvest(void) {

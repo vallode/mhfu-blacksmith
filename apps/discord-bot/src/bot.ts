@@ -57,6 +57,7 @@ import {
   syncLiveRoles,
   type LiveRolesEnv,
 } from "./live-roles.js";
+import { markInteraction } from "./marks.js";
 import { messageLookup } from "./message-lookup.js";
 import { roleCommand } from "./roles.js";
 import {
@@ -276,6 +277,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       options.fetcher,
     );
     if (live) return live;
+
+    const marked = await markInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (marked) return marked;
 
     const boards = await boardInteraction(
       interaction,
