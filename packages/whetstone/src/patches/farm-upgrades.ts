@@ -3,7 +3,9 @@
  * at the farm's Felyne) gets two rows, the Seed Shed and the Fertilizer
  * Shed. Harvest all (`blob/harvest.c`) replants and refertilizes the field
  * only with them built, and with the Seed Shed the farm's restock after a
- * quest replants too. The blob code is `blob/farm-upgrades.c`, on calls of
+ * quest replants too. The Fertilizer Shed is listed locked until the Seed
+ * Shed is built, and neither is listed when Harvest all isn't on the disc or
+ * found no Item Box stock, as they'd do nothing. The blob code is `blob/farm-upgrades.c`, on calls of
  * hook 8; this finds them per disc.
  *
  * What the game does (`lobby_task`, EU addresses; US, JP and FUC have the
@@ -39,6 +41,10 @@
  *   wrapper a table, `move $a2, $a1; j text; li $a1, table`: table 1 the
  *   kinds' names (one call, EU 0x09A66DC4), 2 their descriptions (one call,
  *   EU 0x09A670BC), lines split by '\n'.
+ *
+ * - Only the Renovate menu reads the price table (its row helpers, the list
+ *   and the description box): nothing in the EBOOT or `game_task` does, so
+ *   the sheds' kinds keep their icons and prices there.
  *
  * Hook 8 takes the builder's two calls, the purchase's and the two text
  * calls, and the quest end's restock of the farm (`game_task`, the village
@@ -103,7 +109,7 @@ export function prepareFarmUpgrades(
   const orders: number[] = [];
   const opens: number[] = [];
   const dones: number[] = [];
-  let wrappers = 0;
+  const wrappers: number[] = [];
   for (let pc = base; pc < end; pc += 4) {
     const w = at(pc);
     if (w === BUY_LOCKED) {
@@ -133,14 +139,15 @@ export function prepareFarmUpgrades(
       dones.push(pc);
     }
     if (
-      !wrappers &&
       w === WRAPPER_FIRST &&
       op(at(pc + 4)) === 2 &&
       at(pc + 8) === (0x24050000 | NAMES) &&
       at(pc + 16) === WRAPPER_FIRST &&
+      op(at(pc + 20)) === 2 &&
+      jumpTarget(at(pc + 20), pc + 20) === jumpTarget(at(pc + 4), pc + 4) &&
       at(pc + 24) === (0x24050000 | ABOUT)
     ) {
-      wrappers = pc;
+      wrappers.push(pc);
     }
   }
   if (
@@ -148,7 +155,7 @@ export function prepareFarmUpgrades(
     orders.length !== 1 ||
     opens.length !== 1 ||
     dones.length !== 1 ||
-    !wrappers
+    wrappers.length !== 1
   ) {
     return "this game's Renovate menu doesn't match";
   }
@@ -162,8 +169,8 @@ export function prepareFarmUpgrades(
     const lo = at(pc + 4);
     if (op(hi) === 0x0f && op(lo) === 0x09 && rt(lo) === rt(hi)) icons = hiLo(hi, lo) - 2;
   }
-  const name = wrappers;
-  const about = wrappers + 16;
+  const name = wrappers[0]!;
+  const about = name + 16;
   const builds = calls(build);
   const bought = calls(buy);
   const named = calls(name);

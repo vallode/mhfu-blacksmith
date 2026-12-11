@@ -15,7 +15,16 @@
  * The sheds' rows take kinds 1 and 4, which the game names but never lists
  * (a farm's first Field Row and Fishing Pier): the builder makes no row for
  * them and the purchase only takes their price. The game reads their icon and
- * price from its table by kind, so this writes theirs there.
+ * price from its table by kind, so this writes theirs there, for good: only
+ * the Renovate menu reads that table (its row helpers, the list and the
+ * description box, all in lobby_task; nothing in the EBOOT or game_task, on
+ * EU and JP), and it lists kinds 1 and 4 only as the sheds.
+ *
+ * The sheds are sold only where they do something: with Harvest all's
+ * restock and the Item Box's count and take on the disc (harvest.c's), and
+ * the Fertilizer Shed only once the Seed Shed is built, as it fertilizes
+ * only the rows the Seed Shed replants; until then it's listed locked (status
+ * 2), as the game lists an upgrade whose first level isn't built.
  */
 #include "rf.h"
 
@@ -29,6 +38,9 @@ extern const u8 rf_renovate_open[];   /* open(menu, row, kind): its price, statu
 extern const u8 rf_renovate_done[];   /* done(menu, row, kind): status 3 */
 extern u8 rf_renovate_icons[];        /* by kind: u8 icon, u8 colour, u16 price */
 extern const u8 rf_farm_restock[];    /* restock(object): the farm's, after a quest */
+/* Harvest all's (harvest.c), 0 when it isn't on the disc or found no Item Box stock. */
+extern const u8 rf_box_count[] __attribute__((weak));
+extern const u8 rf_box_take[] __attribute__((weak));
 
 /* What harvest.c looks for (rf.h): the sheds are on this disc. */
 const u8 rf_farm_sheds[4] = {1};
@@ -41,6 +53,8 @@ const u8 rf_farm_sheds[4] = {1};
 #define MENU_ROWS 0x1c
 #define ROW_BYTES 12
 #define ROW_KIND 8 /* u16 */
+#define ROW_STATUS 4 /* u32 */
+#define LOCKED 2
 #define MOST_ROWS 27
 #define PER_PAGE 8
 
@@ -78,6 +92,7 @@ static void build(struct rf_menu *m) {
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   if ((s8)menu[MENU_LOCKED]) return;
+  if (!rf_harvest_restock || !(u32)rf_box_count || !(u32)rf_box_take) return;
   u32 count = *(u32 *)(menu + MENU_COUNT);
   if (count + SHEDS > MOST_ROWS) return;
   u32 at = 0;
@@ -94,8 +109,12 @@ static void build(struct rf_menu *m) {
     icon[1] = sheds[k].colour;
     *(u16 *)(icon + 2) = sheds[k].price;
     u8 *row = menu + MENU_ROWS + (at + k) * ROW_BYTES;
-    const u8 *helper = farm()[FACILITIES] & sheds[k].bit ? rf_renovate_done : rf_renovate_open;
-    rf_call8(helper, (u32)menu, (u32)row, sheds[k].kind, 0, 0, 0, 0, 0);
+    const u32 built = farm()[FACILITIES] & sheds[k].bit;
+    rf_call8(built ? rf_renovate_done : rf_renovate_open, (u32)menu, (u32)row, sheds[k].kind, 0,
+             0, 0, 0, 0);
+    if (!built && sheds[k].bit == RF_FERTILISER_SHED && !(farm()[FACILITIES] & RF_SEED_SHED)) {
+      *(u32 *)(row + ROW_STATUS) = LOCKED;
+    }
   }
   count += SHEDS;
   *(u32 *)(menu + MENU_COUNT) = count;
