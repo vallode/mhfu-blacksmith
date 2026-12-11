@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { HEADER, LINK_MAGIC, MemoryStore, type HunterRow } from "../src/link.js";
+import {
+  EARLY_TESTER,
+  MARKS,
+  MARKS_MAX,
+  Marks,
+  isMarksAsk,
+  parseCutoff,
+  MARKS_ASK,
+} from "../src/marks.js";
+import { SqliteStore } from "../src/store.js";
+
+const DAY = 24 * 3600 * 1000;
+
+function row(id: string, discordId: string, linkedAt: number): HunterRow {
+  return {
+    id,
+    key: new Uint8Array(16),
+    discordId,
+    saveName: "Save",
+    discordName: "Name",
+    linkedAt,
+    lastSeen: 0,
+  };
+}
+
+const mac = (n: number) => Uint8Array.of(2, 0, 0, 0, 0, n);
+
+/** A MARKS packet's entries, as [last MAC byte, mark]. */
+function entries(packet: Uint8Array): [number, number][] {
+  assert.equal(new DataView(packet.buffer).getUint32(0, true), LINK_MAGIC);
+  assert.equal(packet[4], MARKS);
+  const count = packet[HEADER]!;
+  assert.equal(packet.length, HEADER + 4 + count * 8);
+  return Array.from({ length: count }, (_, k) => {
+    const at = HEADER + 4 + k * 8;
+    return [packet[at + 5]!, packet[at + 6]!];
+  });
+}
+
+test("with no cutoff set, every linked hunter is an Early Tester; an unlinked one has no mark", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", 10 * DAY));
+  const marks = new Marks({ links: store, store, now: () => 20 * DAY });
+  assert.equal(marks.markOf("a"), EARLY_TESTER);
+  assert.equal(marks.markOf("nobody"), 0);
+});
+
+test("the cutoff: an account that first linked before it is an Early Tester, after it isn't", () => {
+  const store = new MemoryStore();
+  store.put(row("early", "1", 9 * DAY));
+  store.put(row("late", "2", 11 * DAY));
+  // An account whose first hunter was early: its later hunters show the mark too.
+  store.put(row("first", "3", 5 * DAY));
+  store.put(row("second", "3", 30 * DAY));
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 10 * DAY });
+  assert.equal(marks.markOf("early"), EARLY_TESTER);
+  assert.equal(marks.markOf("late"), 0);
+  assert.equal(marks.markOf("second"), EARLY_TESTER);
+  // Exactly at the cutoff is too late.
+  store.put(row("edge", "4", 10 * DAY));
+  assert.equal(marks.markOf("edge"), 0);
+});
+
+test("a mark is the account's for good: unlinking its hunters and linking a new one keeps it", () => {
+  const store = new MemoryStore();
+  store.put(row("old", "1", 1 * DAY));
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 10 * DAY });
+  assert.equal(marks.markOf("old"), EARLY_TESTER);
+  store.delete("old");
+  store.put(row("new", "1", 50 * DAY)); // after the cutoff
+  assert.equal(marks.markOf("new"), EARLY_TESTER);
+});
+
+test("an account with several marks shows its lowest", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", 50 * DAY));
+  store.give("1", 7);
+  store.give("1", 3);
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 10 * DAY });
+  assert.equal(marks.markOf("a"), 3);
+  store.give("1", EARLY_TESTER);
+  assert.equal(marks.markOf("a"), EARLY_TESTER);
+});
+
+test("an account shows the mark it chose, or none; a mark it doesn't have can't be chosen", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", 1));
+  store.give("1", 4);
+  const marks = new Marks({ links: store, store });
+  assert.equal(marks.markOf("a"), EARLY_TESTER, "the lowest until it chooses");
+  assert.equal(marks.show("1", 4), true);
+  assert.equal(marks.markOf("a"), 4);
+  assert.equal(marks.show("1", 9), false);
+  assert.equal(marks.markOf("a"), 4, "unchanged");
+  assert.equal(marks.show("1", 0), true);
+  assert.equal(marks.markOf("a"), 0, "none: the weapon icon");
+  assert.deepEqual(marks.marksOf("1"), [EARLY_TESTER, 4], "still its marks");
+  // A choice of a mark the store no longer holds falls back to the lowest.
+  store.choose("1", 7);
+  assert.equal(marks.markOf("a"), EARLY_TESTER);
+});
+
+test("an account with no linked hunter keeps its marks but isn't given Early Tester", () => {
+  const store = new MemoryStore();
+  const marks = new Marks({ links: store, store });
+  assert.deepEqual(marks.marksOf("1"), []);
+  store.give("1", 3);
+  assert.deepEqual(marks.marksOf("1"), [3]);
+  assert.equal(marks.shownBy("1"), 3);
+});
+
+test("MARKS lists the members with a mark, by MAC, at most MARKS_MAX", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", 1));
+  store.put(row("b", "2", 1));
+  const marks = new Marks({ links: store, store });
+  const packet = marks.packet([
+    { mac: mac(1), hunter: "a" },
+    { mac: mac(2) }, // not linked
+    { mac: mac(3), hunter: "gone" }, // proven, then unlinked
+    { mac: mac(4), hunter: "b" },
+  ]);
+  assert.deepEqual(entries(packet), [
+    [1, EARLY_TESTER],
+    [4, EARLY_TESTER],
+  ]);
+  assert.deepEqual(entries(marks.packet([])), []);
+  const many = Array.from({ length: MARKS_MAX + 4 }, (_, k) => ({ mac: mac(k), hunter: "a" }));
+  assert.equal(entries(marks.packet(many)).length, MARKS_MAX);
+});
+
+test("isMarksAsk: a link packet of type MARKS_ASK, nothing else", () => {
+  const ask = new Uint8Array(HEADER);
+  new DataView(ask.buffer).setUint32(0, LINK_MAGIC, true);
+  ask[4] = MARKS_ASK;
+  assert.equal(isMarksAsk(ask), true);
+  assert.equal(isMarksAsk(ask.subarray(0, HEADER - 1)), false, "too short");
+  const other = ask.slice();
+  other[4] = MARKS_ASK + 1;
+  assert.equal(isMarksAsk(other), false, "another type");
+  const magic = ask.slice();
+  magic[0] = 0;
+  assert.equal(isMarksAsk(magic), false, "not a link packet");
+});
+
+test("parseCutoff: a date or a time, nothing when unset, an error when unreadable", () => {
+  assert.equal(parseCutoff(undefined), undefined);
+  assert.equal(parseCutoff(""), undefined);
+  assert.equal(parseCutoff("2027-01-31"), Date.UTC(2027, 0, 31));
+  assert.equal(parseCutoff("2027-01-31T12:00:00Z"), Date.UTC(2027, 0, 31, 12));
+  assert.throws(() => parseCutoff("soon"), /EARLY_TESTER_UNTIL/);
+});
+
+test("SqliteStore keeps marks per account, lowest first, a mark given twice once", () => {
+  const store = new SqliteStore(":memory:");
+  assert.deepEqual(store.marks("1"), []);
+  store.give("1", 5, 100);
+  store.give("1", EARLY_TESTER, 200);
+  store.give("1", 5, 300);
+  store.give("2", 9, 100);
+  assert.deepEqual(store.marks("1"), [EARLY_TESTER, 5]);
+  assert.deepEqual(store.marks("2"), [9]);
+  // Unlinking every hunter doesn't touch them.
+  store.put(row("a", "1", 1));
+  store.delete("a");
+  store.forgetAccount("1");
+  assert.deepEqual(store.marks("1"), [EARLY_TESTER, 5]);
+  assert.equal(store.chosen("1"), undefined);
+  store.choose("1", 5, 400);
+  store.choose("1", 0, 500);
+  assert.equal(store.chosen("1"), 0);
+  store.close();
+});

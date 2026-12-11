@@ -14,6 +14,7 @@ import {
 } from "./leaderboard.js";
 import { LINK_COMMAND, UNLINK_COMMAND } from "./link.js";
 import { LIVE_ROLES_COMMAND } from "./live-roles.js";
+import { MARK_COMMAND, MARK_OPTIONS } from "./marks.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
 import { COLOR_COMMAND, COLOR_ROLES, PLAYTEST_COMMAND } from "./roles.js";
 
@@ -121,6 +122,11 @@ export const COMMANDS = [
         ],
       },
     ],
+  },
+  {
+    name: MARK_COMMAND,
+    description: "Your marks, and which one your hunters show in the Online Gathering Hall",
+    options: MARK_OPTIONS,
   },
   {
     name: LEADERBOARD_COMMAND,

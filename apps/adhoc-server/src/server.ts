@@ -51,6 +51,7 @@ import { type HistoryFile, openHistory } from "./history.js";
 import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
+import { Marks, parseCutoff } from "./marks.js";
 import { Live } from "./live.js";
 import { Monitor } from "./monitor.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
@@ -73,6 +74,8 @@ export interface ServerOptions extends HubOptions {
   linkDb?: string;
   /** The bot's application ID, to edit its reply once a link is made. */
   discordAppId?: string;
+  /** Accounts that first linked before this (ms) are Early Testers (marks.ts); unset: all so far. */
+  earlyTesterUntil?: number;
   /** How often the leaderboards sample who's online (default SAMPLE_MS); 0: never. */
   boardSampleMs?: number;
   /** For the tests: what edits the bot's reply. */
@@ -200,6 +203,7 @@ export function sampleBoards(
 export async function startServer(options: ServerOptions): Promise<Server> {
   let store: SqliteStore | undefined;
   let linker: Linker | undefined;
+  let marks: Marks | undefined;
   let statsStore: StatsStore | undefined;
   if (options.linkSecret) {
     store = new SqliteStore(options.linkDb ?? ":memory:");
@@ -218,8 +222,9 @@ export async function startServer(options: ServerOptions): Promise<Server> {
         hub.forgetHunter(from);
       },
     });
+    marks = new Marks({ links, store, earlyTesterUntil: options.earlyTesterUntil });
   }
-  const hub = new Hub({ ...options, linker });
+  const hub = new Hub({ ...options, linker, marks });
   const live = store && new Live(store, () => hub.linkedOnline());
   let boardTimer: ReturnType<typeof setInterval> | undefined;
   const boardEvery = options.boardSampleMs ?? SAMPLE_MS;
@@ -414,7 +419,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
             if (!signed) return void res.writeHead(401).end();
             const reply = BOARD_PATHS.has(path)
               ? handleBoards(statsStore!, store!, path, body, Date.now())
-              : handleApi(linker!, path, body, live);
+              : handleApi(linker!, path, body, live, marks);
             res.writeHead(reply.status, { "Content-Type": "application/json" });
             res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
           },
@@ -498,6 +503,7 @@ function fromEnv(): ServerOptions {
       env.LINK_DB ??
       (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "links.db") : "links.db"),
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
+    earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL),
   };
 }
 

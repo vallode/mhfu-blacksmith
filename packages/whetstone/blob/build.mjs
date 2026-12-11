@@ -98,6 +98,8 @@ const BLOBS = {
     ["-mhard-float", "-msingle-float"],
   ],
   hallMarks: [["hall-marks.c"], "src/blob"],
+  // For testing in game: a mark on the hall's name tags.
+  hunterMarks: [["hunter-marks.c"], "src/blob"],
   linkTest: [["link-test.c"], "test"],
   demo: [["test/demo.c"], "test"],
   siphashTest: [["test/siphash.c"], "test"],
