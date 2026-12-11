@@ -45,8 +45,10 @@
  *   doesn't fade in or out and confirms its first frame, so the game keeps
  *   the PSP's language. The load step's next handler becomes Press START.
  * - `village`: the load step's own handler becomes a new one that puts the
- *   fade's state back (black) and ends task 2 with next = 5, so a cold boot
- *   reads the save once, in Load Game. While `save+0x494` is set (Load Game
+ *   fade's state back (black), switches the NOW LOADING display off (the
+ *   load step's job, which the first resource load's switching it on needs)
+ *   and ends task 2 with next = 5, so a cold boot reads the save once, in
+ *   Load Game. While `save+0x494` is set (Load Game
  *   came from boot, not from the title menu), Load Game doesn't fade in,
  *   and its poll adds confirm in states 3 to 5, so the slot saved last loads
  *   on a black screen. Holding L, SELECT or START in those states, or a
@@ -140,6 +142,7 @@ const AUTOLOAD_CALL = 15;
 export const END_TO_TITLE = [0x24030001, 0xa0830011, 0x24030003, JR_RA, 0xac830018];
 const NEXT_ID = 2; // the word with the next task's ID
 const LOAD_GAME = 5;
+const JR_RA_AT = 3; // END_TO_TITLE's `jr $ra`
 
 /** Press START's first word: `addiu $sp, $sp, -0x40`. */
 const PRESS_START_ENTRY = 0x27bdffc0;
@@ -339,6 +342,12 @@ export class Padding {
   }
 }
 
+/** The NOW LOADING display's pointer, and the function that switches it off. */
+export interface LoadingDisplay {
+  pointer: number;
+  reset: number;
+}
+
 export interface DemoTask {
   /** The handler the load step goes on to (EU 0x09A61BB0), and Press START. */
   next: number;
@@ -347,6 +356,11 @@ export interface DemoTask {
   loadEntry: number;
   /** The EBOOT function that applies the save's options after a load. */
   applyOptions: number;
+  /**
+   * The NOW LOADING display's pointer, and the function that switches it off:
+   * the first resource load switches it on, and the load step off.
+   */
+  loading: LoadingDisplay | string;
   /** The autoload's call and the autoload. */
   autoloadCall: number;
   autoload: number;
@@ -390,6 +404,28 @@ function findPad(o: Overlay): { pad: number; confirm: number } | string {
   return { pad: pad!, confirm: confirm! };
 }
 
+/**
+ * The load step's state 0 switches NOW LOADING off just before the step:
+ * `lui $v0, hi; jal reset; lw $a0, lo($v0)`, the reset in the EBOOT. Only
+ * `village` needs it, so a mismatch is left to it to report.
+ */
+function findLoading(o: Overlay, step: number): LoadingDisplay | string {
+  const words = [12, 8, 4].map((back) => word(o, step - back) ?? 0);
+  const [lui, jal, lw] = words as [number, number, number];
+  const reset = jumpTarget(jal, step - 8);
+  const ok =
+    lui >>> 16 === 0x3c02 && // lui $v0
+    OP(jal) === 0x03 &&
+    OP(lw) === 0x23 &&
+    ((lw >>> 21) & 31) === 2 && // base $v0
+    ((lw >>> 16) & 31) === 4 && // into $a0
+    reset >= 0x08800000 &&
+    reset < o.base; // a function of the EBOOT
+  return ok
+    ? { pointer: hiLo(lui, lw), reset }
+    : "its load step doesn't switch NOW LOADING off as expected";
+}
+
 export function findDemoTask(buf: Buffer): DemoTask | string {
   const o = overlayOf(buf);
   const step = findOne(o, LOAD_STEP);
@@ -413,6 +449,7 @@ export function findDemoTask(buf: Buffer): DemoTask | string {
   if (apply.length !== 1) return "its load step doesn't apply options as expected";
   const applyCall = apply[0]! + APPLY_CALL * 4;
   const applyOptions = jumpTarget(word(o, applyCall)!, applyCall);
+  const loading = findLoading(o, step);
   const idles = Array.from({ length: 0x80 }, (_, k) => word(o, pressStart + k * 4));
   if (!idles.includes(PRESS_START_IDLE)) return "its Press START doesn't match";
   if (findInOverlay(o, END_TO_TITLE, (w) => w).length === 0)
@@ -448,6 +485,7 @@ export function findDemoTask(buf: Buffer): DemoTask | string {
     sounds,
     loadEntry,
     applyOptions,
+    loading,
     autoloadCall,
     autoload,
     ...pad,
@@ -535,14 +573,16 @@ export function autoloadWords(
   ].map((w) => w >>> 0);
 }
 
-export const HANDLER_WORDS = 11;
+export const HANDLER_WORDS = 13;
 /**
  * Task 2's new handler in the load step's place: the save check before it
  * sets the fade's state to 0 and keeps the old one at `+0x30`, which the
- * load step puts back (the screen is black); so does this, then it ends the
- * task with next = Load Game.
+ * load step puts back (the screen is black); so does this. The load step
+ * also switches NOW LOADING off, which the first resource load switched on:
+ * left on, it stays over every screen after, so this does too. Then it ends
+ * the task with next = Load Game.
  */
-export function handlerWords(fadePointer: number): number[] {
+export function handlerWords(fadePointer: number, loading: LoadingDisplay): number[] {
   return [
     luiAt(fadePointer), // lui $at, hi(fade object)
     0x8c280000 | lo(fadePointer, fadePointer), // lw $t0, lo(fade object)($at)
@@ -550,7 +590,10 @@ export function handlerWords(fadePointer: number): number[] {
     0x8d0a0030, // lw $t2, 0x30($t0): the one kept
     0x0149480a, // movz $t1, $t2, $t1
     0xad09001c, // sw $t1, 0x1C($t0)
-    ...toLoadGame(),
+    ...toLoadGame().filter((_, k) => k !== JR_RA_AT), // li; sb 0x11; li next; sw 0x18: the task is done
+    luiAt(loading.pointer), // lui $at, hi(display)
+    jTo(loading.reset), // j reset: back to Load Game's caller
+    0x8c240000 | lo(loading.pointer, loading.pointer), // lw $a0, lo(display)($at)
   ].map((w) => w >>> 0);
 }
 
@@ -710,6 +753,8 @@ export function patchBoot(
 
   let cont: (() => void) | null = null;
   if (choice === "village") {
+    if (typeof d.loading === "string") return `demo_task.ovl: ${d.loading}`;
+    const loading = d.loading;
     const vanillaCont = contTask.ovl.reader.buf;
     const c = findContTask(vanillaCont);
     if (typeof c === "string") return `cont_task.ovl: ${c}`;
@@ -735,7 +780,7 @@ export function patchBoot(
       buf.writeUInt32LE(jalTo(fadeCave), at(co, c.loadedCall));
       buf.writeUInt32LE(jalTo(pollCave), at(co, c.call));
       buf.writeUInt32LE(jalTo(applyCave), at(co, c.postLoadCall));
-      writeWords(demo, o, handler, handlerWords(c.fadePointer));
+      writeWords(demo, o, handler, handlerWords(c.fadePointer, loading));
       demo.writeUInt32LE(handler, at(o, d.loadEntry + 8));
     };
   }
