@@ -24,7 +24,8 @@ static void stash(u16 *slot) {
  * Lost pouch: everything in it goes to the item box, as if left at home,
  * from the save's pouch, the hunter's copy, which the game uses in the
  * quest, and the HUD's, where it holds the same; what doesn't fit stays in
- * all three. Only where the hunter's copy is found (new_quest).
+ * all three; then the slots past 24 more pouch slots add, which only the
+ * HUD's has. Only where the hunter's copy is found (new_quest).
  */
 static void lose_pouch(u8 *q, u8 *hunter) {
   u16 *live = live_pouch(hunter); /* there: seal() checked */
@@ -37,6 +38,14 @@ static void lose_pouch(u8 *q, u8 *hunter) {
     else stash(pouch + k);
     live[k] = pouch[k], live[k + 1] = pouch[k + 1];
     if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+  }
+  /* More pouch slots (pouch-slots.c): slots 24 on are only in its pouch. */
+  u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
+  if (!w) return;
+  const u32 n = rf_pouch_size();
+  for (u32 k = POUCH_SLOTS * 2; k < n * 2; k += 2) {
+    if (!w[k] || !w[k + 1]) w[k] = w[k + 1] = 0;
+    else stash(w + k);
   }
 }
 

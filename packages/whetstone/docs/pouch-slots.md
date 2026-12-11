@@ -165,6 +165,18 @@ it takes one (2 calls, through hook 8 too), so the window moves to the
 box item's slot, or a free one, first. Buy (to Box) doesn't touch the
 pouch.
 
+**Sorting** (SELECT on a list of the pouch) sorts every slot. The game's
+sort is `sort(menu, from_save)` (EU 0x088292AC): it squeezes the empty
+slots out of 24, of W through `pouch_slot` (from_save 0: the START menu's
+Items list, and Combine after it combines) or of P (lobby_task's lists),
+then sorts them by item, the bigger stack first (a shell sort,
+0x0885C5DC), and finds the hunter's selected slots again by their items
+(hunter `+0x648`, `+0x686` and `+0x5F6`). Its calls (3 in the EBOOT, 4 in
+lobby_task) go through hook 8, which first sorts all of W the same way:
+in town P into the window before (from P) and the window back into P
+after; in a quest the hunter's selected slots move with their items. The
+game's sort then finds its 24 in order already.
+
 ## Testing option: pouchSlots
 
 `pouchSlots` (a `ModsOptions` number, 24 to 48 in steps of 8; not a setting)
@@ -182,21 +194,23 @@ and FUComplete:
   game_task's are written on each quest load and frame, only while each site
   still holds the game's word (lobby_task shares the address). With N = 24
   every word is the game's own;
-- the pouch lists' header call, the town's frame, and lobby_task's calls to
-  count, room, has_free and Take Out's check, for hook 8 (town, above; the
-  START menu's run calls already go through it).
+- the pouch lists' header call, the town's frame, lobby_task's calls to
+  count, room, has_free, Take Out's check and the sort, and the EBOOT's to
+  the sort, for hook 8 (above; the START menu's run calls already go
+  through it).
 
 Left at 24 for now:
 
-- loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, the tidy
-  at 0x08829350 and 0x088293FC), so SELECT's sort tidies the window (in
-  town) or the first 24 (in a quest);
+- loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, and the
+  sort's tidy at 0x08829350 and 0x088293FC, which the blob's sort of every
+  slot leaves with nothing to do);
 - the stack copy of 24 in 0x08819810;
 - in game_task, the delivery list and the two random picks (a Melynx's
   steal), so those don't see the extension;
 - Whetstone's own pouch loops: bulk combine, easy gathering, endless hunts,
-  item sets (the first 24), and the pact's penalties (the first 24: its
-  copy of the item bar's pouch is W, through `rf_pouch_live`).
+  item sets (the first 24), and the pact's penalties but Lost pouch (the
+  first 24: its copy of the item bar's pouch is W, through `rf_pouch_live`).
+  Lost pouch sends slots 24 on to the box too (`rf_pouch_size`).
 
 ## Milestones
 

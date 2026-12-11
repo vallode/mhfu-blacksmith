@@ -40,6 +40,7 @@ const COUNT_FN = 0x0885aed0;
 const ROOM_FN = 0x0885af28;
 const FREE_FN = 0x08852df8;
 const TAKE_FN = 0x09ae7e30;
+const SORT_FN = 0x088292ac;
 const RIGHT = 0x20;
 const LEFT = 0x80;
 /** pouch_slot's `ori` pointing at W's slot k. */
@@ -87,6 +88,7 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       rf_pouch_room_of: ROOM_FN,
       rf_pouch_free: FREE_FN,
       rf_pouch_take: TAKE_FN,
+      rf_pouch_sort: SORT_FN,
       sceKernelDcacheWritebackAll: CACHE,
       sceKernelIcacheInvalidateAll: CACHE,
     },
@@ -541,6 +543,88 @@ test("Take Out's box slot moves the window to its item, or a free slot", () => {
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "item 104 is in slot 4");
 });
 
+/** The game's sort called: `sort(menu, from_save)`. */
+const sortCall = (g: ReturnType<typeof boot>, fromSave: number) => {
+  g.cpu.setU32(MENU, 0x09f05000);
+  g.cpu.setU32(MENU + 4, fromSave);
+  g.cpu.setU32(MENU + 24, 12);
+  g.cpu.setU32(MENU + 28, SORT_FN);
+  g.cpu.setU32(MENU + 32, 0);
+  g.hook(8, MENU);
+};
+const slots = (g: ReturnType<typeof boot>, base: number, n: number) =>
+  Array.from({ length: n }, (_, k) => g.slot(base, k));
+
+test("a sort in town sorts every slot: from P where the game sorts P, and P from the window after", () => {
+  for (const fromSave of [1, 0]) {
+    const g = boot({ quest: false });
+    g.init(0, SAVE);
+    g.pad();
+    // P (the window at 0): a gap and items out of order; W's tail: more, with a gap.
+    g.setSlot(POUCH, 0, 30, 2);
+    g.setSlot(POUCH, 2, 7, 5);
+    g.setSlot(POUCH, 5, 30, 9);
+    g.setSlot(W, 26, 3, 1);
+    g.setSlot(W, 31, 7, 10);
+    // The game sorting W reads W, so it holds the window as P does.
+    if (!fromSave)
+      for (let k = 0; k < 24; k++) g.setSlot(W, k, ...(g.slot(POUCH, k) as [number, number]));
+    sortCall(g, fromSave);
+    const want = [
+      [3, 1],
+      [7, 10],
+      [7, 5],
+      [30, 9],
+      [30, 2],
+    ];
+    assert.deepEqual(
+      slots(g, W, 5),
+      want,
+      `from ${fromSave ? "P" : "W"}: by item, the bigger stack first`,
+    );
+    for (let k = 5; k < 33; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} empty`);
+    assert.deepEqual(slots(g, POUCH, 5), want, "P holds the window");
+  }
+});
+
+test("a sort in a quest sorts W, and the hunter's selected slots follow their items", () => {
+  const HUNTER = 0x09f06000;
+  const g = boot();
+  g.init(0, SAVE);
+  g.frame(); // the quest's HUD
+  g.cpu.setU32(HUD + 0x530, HUNTER);
+  g.setSlot(W, 0, 30, 2);
+  g.setSlot(W, 3, 7, 5);
+  g.setSlot(W, 28, 3, 1);
+  g.cpu.setU16(HUNTER + 0x648, 28); // on the item bar: slot 28's
+  g.cpu.setU16(HUNTER + 0x686, 0);
+  g.cpu.setU8(HUNTER + 0x5f6, 0xff); // none
+  const p = slots(g, POUCH, 24);
+  sortCall(g, 0);
+  assert.deepEqual(slots(g, W, 4), [
+    [3, 1],
+    [7, 5],
+    [30, 2],
+    [0, 0],
+  ]);
+  assert.equal(g.cpu.u16(HUNTER + 0x648), 0, "item 3 is now first");
+  assert.equal(g.cpu.u16(HUNTER + 0x686), 2, "item 30 is now third");
+  assert.equal(g.cpu.u8(HUNTER + 0x5f6), 0xff, "none stays none");
+  assert.deepEqual(slots(g, POUCH, 24), p, "P, the pouch at departure, is left");
+});
+
+test("with 24 slots a sort is the game's alone", () => {
+  const g = boot({ slots: 24, quest: false });
+  g.init(0, SAVE);
+  g.setSlot(POUCH, 0, 30, 2);
+  g.setSlot(POUCH, 1, 7, 5);
+  sortCall(g, 1);
+  assert.deepEqual(slots(g, POUCH, 2), [
+    [30, 2],
+    [7, 5],
+  ]);
+});
+
 test("a shop's count and room move the window to the item, or to a free slot", () => {
   const g = town(); // P 100 to 123, W 24 to 31 hold 224 to 231
   g.ask(ROOM_FN, 105);
@@ -744,7 +828,17 @@ test(
     assert.equal(found.room, ROOM_FN);
     assert.equal(found.free, FREE_FN);
     assert.equal(found.take, TAKE_FN);
+    assert.equal(found.sort, SORT_FN);
+    assert.deepEqual(found.ebootCalls, [
+      { call: 0x0881cc54, target: SORT_FN },
+      { call: 0x0881dc80, target: SORT_FN },
+      { call: 0x0881dee4, target: SORT_FN },
+    ]);
     assert.deepEqual(found.calls, [
+      ...[0x09a7f828, 0x09add150, 0x09addd5c, 0x09ade948].map((call) => ({
+        call,
+        target: SORT_FN,
+      })),
       { call: 0x09a65d64, target: ROOM_FN },
       { call: 0x09a7f994, target: ROOM_FN },
       { call: 0x09a9f8b0, target: ROOM_FN },
@@ -782,6 +876,9 @@ test("findShopSites says why on a game whose code differs", { skip: EU.skip }, a
     ["Take Out doesn't match", lobby(0x09ae7e44, 0)],
     ["item panels don't match", lobby(0x09a67c68, 0)],
     ["item panels don't match", lobby(0x09a67c7c, 0)],
+    ["sort of the pouch doesn't match", changed(game, "eboot", 0x088292b4, 0)],
+    ["sort of the pouch doesn't match", changed(game, "eboot", 0x0881dc80, 0)],
+    ["sort of the pouch doesn't match", lobby(0x09ade948, 0)],
   ];
   for (const [why, g] of cases) {
     const found = findShopSites(g);

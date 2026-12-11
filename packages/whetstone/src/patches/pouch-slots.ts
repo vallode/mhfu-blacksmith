@@ -429,6 +429,13 @@ const ROOM = { first: 0x3c02, words: 30, hash: 0x88c7c5f2 };
 const HAS_FREE = { first: 0x2483, words: 14, hash: 0x689abe82 };
 /** lobby_task's check of a box slot that Take Out takes from, `check(menu, slot)` (`andi $v0, $a1, 0xffff`). */
 const TAKE_CHECK = { first: 0x30a2, words: 20, hash: 0x3c7745cd };
+/**
+ * The EBOOT's tidy and sort of the pouch, `sort(menu, from_save)` (`addiu $sp`): SELECT's sort
+ * on a list of the pouch, and Combine's tidy after it combines.
+ */
+const SORT = { first: 0x27bd, words: 30, hash: 0xa81135bf };
+/** Its calls: the EBOOT's (the START menu's Items list and Combine) and lobby_task's lists'. */
+export const SORT_CALLS = { eboot: 3, lobby: 4 } as const;
 /** Its calls: the Item Box's Take Out's two. */
 export const TAKE_CALLS = 2;
 /** lobby_task's calls to room: two shops' "How many?" and a gift's. */
@@ -444,8 +451,11 @@ export interface ShopSites {
   room: number;
   free: number;
   take: number;
+  sort: number;
   /** The calls hook 8 takes, in lobby_task. */
   calls: { call: number; target: number }[];
+  /** And in the EBOOT. */
+  ebootCalls: { call: number; target: number }[];
 }
 
 /** The leaf function in `code` starting `fn.first` whose first words fingerprint to `fn.hash`, once; or null. */
@@ -485,6 +495,16 @@ export function findShopSites(game: GameData): ShopSites | string {
   const take = leaf(lobby, TAKE_CHECK);
   const takes = take === null ? [] : callsOf(lobby, [take]);
   if (take === null || takes.length !== TAKE_CALLS) return "this game's Take Out doesn't match";
+  const sort = leaf(eboot, SORT);
+  const sorts = sort === null ? [] : callsOf(eboot, [sort]);
+  const lobbySorts = sort === null ? [] : callsOf(lobby, [sort]);
+  if (
+    sort === null ||
+    sorts.length !== SORT_CALLS.eboot ||
+    lobbySorts.length !== SORT_CALLS.lobby
+  ) {
+    return "this game's sort of the pouch doesn't match";
+  }
   // The panels: a count of the pouch, then the box's (the call most counts have after them).
   const after = (at: number) => {
     const targets: number[] = [];
@@ -506,7 +526,10 @@ export function findShopSites(game: GameData): ShopSites | string {
     room,
     free,
     take,
+    sort,
+    ebootCalls: sorts.map((call) => ({ call, target: sort })),
     calls: [
+      ...lobbySorts.map((call) => ({ call, target: sort })),
       ...rooms.map((call) => ({ call, target: room })),
       ...frees.map((call) => ({ call, target: free })),
       ...takes.map((call) => ({ call, target: take })),
@@ -646,6 +669,7 @@ export function pouchSlots(slots: number): LoaderFeature {
           rf_pouch_room_of: shop.room,
           rf_pouch_free: shop.free,
           rf_pouch_take: shop.take,
+          rf_pouch_sort: shop.sort,
         },
         data: {
           rf_pouch_eboot: boundTable({ buf: game.eboot, segment }, found.eboot.bounds),
@@ -656,6 +680,7 @@ export function pouchSlots(slots: number): LoaderFeature {
           { ...found.header, site: "rf_pouch_header_site" },
           townFrame,
           ...shop.calls.map((c) => ({ ...c, overlay: game.lobbyTask })),
+          ...shop.ebootCalls,
         ],
         finish: (applied) => {
           if (applied) {

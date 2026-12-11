@@ -253,6 +253,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define HUD_POUCH (-0x9a)
 /* pouch-slots.c's, where it's linked: the item bar's pouch, moved there from the HUD's. */
 __attribute__((weak)) u16 *rf_pouch_live(void);
+/* And its slots, 24 to 48: slots 24 on are only in that pouch. */
+__attribute__((weak)) u32 rf_pouch_size(void);
 static u16 *hud_pouch(u8 *q) {
   u16 *w = rf_pouch_live ? rf_pouch_live() : 0;
   return w ? w : (u16 *)(q + HUD_POUCH);
