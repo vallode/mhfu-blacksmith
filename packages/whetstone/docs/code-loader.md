@@ -275,11 +275,18 @@ reloaded. It belongs in Whetstone's save data (below).
 ## Save data
 
 The save struct (0x6AF40 bytes) has no spare room, so Whetstone takes the last
-two of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
-`+0x666E0`; `SAVE_DATA`) for its save data, and slot 94 (`+0x65668`;
-`WEAPON_HISTORY`) for the [weapon histories](smithy.md#weapon-names). Every loop
+six of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
+`+0x666E0`; `SAVE_DATA`) for its save data, slot 94 (`+0x65668`;
+`WEAPON_HISTORY`) for the [weapon histories](smithy.md#weapon-names), and slot
+93 (`+0x645F0`; `SAVE_MORE`) for more save data, `struct rf_save_more`
+(`rf_save_more()`, its magic `RFS2`, cleared with its card's summary and table
+entry when the magic isn't there: until 2026-12 the game kept 94 cards, so a
+save with more than 90 received cards loses those past 90). Slots 90 to 92
+(`+0x61488`; `SPARE_CARDS`) are for later save data: they're cleared with
+slot 93, so on a save with `RFS2` they're empty until a feature takes one
+(with its own magic, which an older build's save won't have). Every loop
 over the cards (7 in the EBOOT, 1 in `game_sub.ovl`) and the "96 − used" count
-are bounded at 94 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
+are bounded at 90 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
 features keep there carries over to a disc from another seed or settings.
 `rf_init` checks its magic (`RFS1`) before any feature's init and
 clears the slot when it isn't there (old Guild Card bytes, or a first load), marking the

@@ -1,15 +1,17 @@
 /*
  * Item sets: the Item Box's menu gets an "Item Sets" row, after Sell Item,
  * with 16 sets of the item pouch, kept in Whetstone's save data. Each set is
- * a snapshot of the pouch: the first 24 slots' item and amount, in order. In
+ * a snapshot of the pouch: every slot's item and amount, in order (slots 24
+ * on, with more pouch slots, in rf_save_more). In
  * the list, the confirm button loads the highlighted set: everything in the
- * pouch the set doesn't have (its slots past 24 too) goes to the Item Box,
- * and the set's items come out of those slots or the box into their slots. △
- * registers the pouch's first 24 slots as the set, □
+ * pouch the set doesn't have goes to the Item Box, and the set's items come
+ * out of the pouch's other slots or the box into their slots. △
+ * registers the pouch as the set, □
  * deletes it (each asks first when it would lose a set) and SELECT names it
  * with the game's keyboard, the one it names things with in town. A set the
  * pouch and the box together can't fill is red in the list, and so are the
- * amounts it can't fill. See
+ * amounts it can't fill. L and R page the set's items when it has more than
+ * 24. See
  * src/patches/item-sets.ts, which finds the game's addresses below on each
  * disc and adds the row to the menu.
  *
@@ -50,7 +52,8 @@ extern const u8 rf_item_bar[]; /* bar(hunter): the item bar, after the pouch cha
 
 /*
  * More pouch slots (pouch-slots.c): the live pouch, where slots 24 on are, and
- * its slots N; and the town's window back at its first slot, the sets' 24.
+ * its slots N; and the town's window back at its first slot, so the save's 24
+ * are its first 24.
  */
 __attribute__((weak)) u16 *rf_pouch_live(void);
 __attribute__((weak)) u32 rf_pouch_size(void);
@@ -84,8 +87,10 @@ __attribute__((weak)) void rf_pouch_home(void);
 #define SOUND_MOVED 25
 
 #define SETS RF_ITEM_SETS
-#define SLOTS RF_POUCH_SLOTS
+#define SLOTS RF_POUCH_SLOTS /* the game's pouch, and a set's slots in rf_save_data */
+#define MAX RF_POUCH_MAX     /* a set's slots: those past SLOTS are in rf_save_more */
 #define PAGE 8
+#define ITEMS_PAGE SLOTS /* the items window's: two columns of 12 */
 
 typedef struct {
   u16 item;
@@ -98,9 +103,10 @@ static u8 *save;
 static u32 view;
 static u32 cursor; /* the set, 0 to 15 */
 static u32 shown;  /* the set `short_by` is about, + 1 */
-static u8 short_by[SLOTS]; /* after a load: the slots it filled short */
+static u32 items_page; /* the highlighted set's items window: 24 a page */
+static u8 short_by[MAX]; /* after a load: the slots it filled short */
 /* What the pouch and the box can't fill: each set's slots, and whether a set has any. */
-static u8 lacking[SETS][SLOTS];
+static u8 lacking[SETS][MAX];
 static u8 lacks[SETS];
 static u32 stale; /* the box, the pouch or a set changed since `lacking` */
 static const char *message;
@@ -111,15 +117,31 @@ static u16 keyboard_out[NAME_CHARS + 1];
 
 static slot_t *box_slots(void) { return (slot_t *)(save + SAVE_ITEM_BOX); }
 static slot_t *pouch(void) { return (slot_t *)(save + SAVE_POUCH); }
-static u16 *set_items(u32 set) { return rf_save_data()->item_set_items[set]; }
-static u8 *set_amounts(u32 set) { return rf_save_data()->item_set_amounts[set]; }
 static char *set_name(u32 set) { return rf_save_data()->item_set_names[set]; }
+
+/* A set's slot `k`: the first 24 in rf_save_data, the rest in rf_save_more. */
+static u16 *set_item(u32 set, u32 k) {
+  return k < SLOTS ? &rf_save_data()->item_set_items[set][k]
+                   : &rf_save_more()->item_set_items[set][k - SLOTS];
+}
+static u8 *set_amount(u32 set, u32 k) {
+  return k < SLOTS ? &rf_save_data()->item_set_amounts[set][k]
+                   : &rf_save_more()->item_set_amounts[set][k - SLOTS];
+}
+/* A set's slots, all MAX of them, into `items` and `amounts` (an amount 0 for an empty slot). */
+static void set_slots(u32 set, u16 *items, u8 *amounts) {
+  for (u32 k = 0; k < MAX; k++) {
+    items[k] = *set_item(set, k);
+    amounts[k] = items[k] ? *set_amount(set, k) : 0;
+    if (!amounts[k]) items[k] = 0;
+  }
+}
 
 static u32 limit(u32 item) { return item < ITEM_IDS ? rf_item_limits[item * ITEM_ROW] : 0; }
 
 static u32 count(u32 set) {
   u32 n = 0;
-  for (u32 k = 0; k < SLOTS; k++) n += set_items(set)[k] && set_amounts(set)[k];
+  for (u32 k = 0; k < MAX; k++) n += *set_item(set, k) && *set_amount(set, k);
   return n;
 }
 
@@ -172,44 +194,18 @@ static void put(slot_t *p, u32 amount) {
 }
 
 /*
- * The live pouch (pouch-slots.c), and its slots past the first 24, which only it
- * has: 0 when pouch-slots isn't in, or the pouch has the game's 24.
+ * The pouch's slots, into `p`; how many it has. With more pouch slots
+ * (pouch-slots.c) the town's window is home, so the save's 24 are the live
+ * pouch's first 24 and the rest are only in the live pouch.
  */
-static u16 *extra_pouch(u32 *slots) {
-  *slots = 0;
+static u32 pouch_slots(slot_t **p) {
+  slot_t *game = pouch();
   u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
-  if (!w) return 0;
-  const u32 n = rf_pouch_size();
-  if (n <= SLOTS) return 0;
-  *slots = n;
-  return w;
-}
-
-/* Takes up to `amount` of `item` out of the live pouch's slots past 24; how many it took. */
-static u32 take_extra(u16 *w, u32 n, u32 item, u32 amount) {
-  u32 took = 0;
-  for (u32 k = SLOTS; k < n && took < amount; k++) {
-    slot_t *s = (slot_t *)(w + k * 2);
-    if (s->item != item || s->amount <= 0) continue;
-    u32 got = (u32)s->amount;
-    if (got > amount - took) got = amount - took;
-    took += got;
-    s->amount -= (s16)got;
-    if (!s->amount) s->item = 0;
-  }
-  return took;
-}
-
-/* The live pouch's slots past 24, which no set holds, to the box; whether any stayed. */
-static int clear_extra(u16 *w, u32 n) {
-  int stayed = 0;
-  for (u32 k = SLOTS; k < n; k++) {
-    slot_t *s = (slot_t *)(w + k * 2);
-    if (!s->item || s->amount <= 0) continue;
-    put(s, (u32)s->amount);
-    if (s->item && s->amount > 0) stayed = 1;
-  }
-  return stayed;
+  u32 n = w ? rf_pouch_size() : SLOTS;
+  if (n > MAX) n = MAX;
+  if (n < SLOTS) n = SLOTS;
+  for (u32 k = 0; k < n; k++) p[k] = k < SLOTS ? &game[k] : (slot_t *)(w + k * 2);
+  return n;
 }
 
 static void item_bar(void) {
@@ -223,75 +219,65 @@ static void item_bar(void) {
  * The set into the pouch: first relocate/merge items already in the pouch into
  * their matching target slots (so reordering works even when the box is full),
  * then send excess/unwanted items to the box, then take what's still missing
- * from the pouch's slots past 24 (more pouch slots) or the box without
- * exceeding the item's carry limit across the whole pouch.
+ * from the box without exceeding the item's carry limit across the whole
+ * pouch. A set's slots past the pouch's (it had more when it was registered)
+ * are short.
  */
 static void load(u32 set) {
-  slot_t *p = pouch();
-  const u16 *items = set_items(set);
-  const u8 *amounts = set_amounts(set);
-  u32 extra = 0;
-  u16 *w = extra_pouch(&extra);
+  slot_t *p[MAX];
+  const u32 n = pouch_slots(p);
+  u16 items[MAX];
+  u8 amounts[MAX];
+  set_slots(set, items, amounts);
   u32 kept = 0, missing = 0;
-  for (u32 k = 0; k < SLOTS; k++) {
-    if (!p[k].item || p[k].amount <= 0) p[k].item = 0, p[k].amount = 0;
+  for (u32 k = 0; k < n; k++) {
+    if (!p[k]->item || p[k]->amount <= 0) p[k]->item = 0, p[k]->amount = 0;
   }
   /* Pass 0: move items already in the pouch to matching target slots before touching the box. */
-  for (u32 k = 0; k < SLOTS; k++) {
+  for (u32 k = 0; k < n; k++) {
     const u32 item = items[k];
-    if (!item || !amounts[k] || p[k].item == item) continue;
-    for (u32 j = 0; j < SLOTS; j++) {
-      if (j == k || p[j].item != item || p[j].item == items[j]) continue;
-      slot_t tmp = p[k];
-      p[k] = p[j];
-      p[j] = tmp;
+    if (!item || p[k]->item == item) continue;
+    for (u32 j = 0; j < n; j++) {
+      if (j == k || p[j]->item != item || p[j]->item == items[j]) continue;
+      slot_t tmp = *p[k];
+      *p[k] = *p[j];
+      *p[j] = tmp;
       break;
     }
   }
-  for (u32 k = 0; k < SLOTS; k++) {
-    if (!p[k].item || p[k].amount <= 0) {
-      p[k].item = 0, p[k].amount = 0;
-      continue;
-    }
-    const u32 keep = p[k].item == items[k] ? amounts[k] : 0;
-    if ((u32)p[k].amount > keep) put(&p[k], (u32)p[k].amount - keep);
-    if (p[k].item && (u32)p[k].amount > keep) kept++;
+  for (u32 k = 0; k < n; k++) {
+    if (!p[k]->item) continue;
+    const u32 keep = p[k]->item == items[k] ? amounts[k] : 0;
+    if ((u32)p[k]->amount > keep) put(p[k], (u32)p[k]->amount - keep);
+    if (p[k]->item && (u32)p[k]->amount > keep) kept++;
   }
-  for (u32 k = 0; k < SLOTS; k++) {
+  for (u32 k = 0; k < MAX; k++) {
     short_by[k] = 0;
     const u32 item = items[k];
-    if (!item || !amounts[k]) continue;
-    u32 cap = limit(item);
-    u32 want = amounts[k];
-    if (want > cap) want = cap;
-    if (p[k].item && p[k].item != item) {
+    if (!item) continue;
+    if (k >= n || (p[k]->item && p[k]->item != item)) {
       short_by[k] = 1;
       missing++;
       continue;
     }
+    u32 cap = limit(item);
+    u32 want = amounts[k];
+    if (want > cap) want = cap;
     /* Count what's stuck elsewhere in the pouch so we never exceed carry limit or duplicate stacks. */
     u32 elsewhere = 0;
-    for (u32 j = 0; j < SLOTS; j++) {
-      if (j != k && p[j].item == item && p[j].amount > 0) elsewhere += (u32)p[j].amount;
+    for (u32 j = 0; j < n; j++) {
+      if (j != k && p[j]->item == item && p[j]->amount > 0) elsewhere += (u32)p[j]->amount;
     }
-    const u32 have = p[k].item == item ? (u32)p[k].amount : 0;
+    const u32 have = p[k]->item == item ? (u32)p[k]->amount : 0;
     u32 max_here = cap > elsewhere ? cap - elsewhere : 0;
     u32 target = want < max_here ? want : max_here;
-    u32 got = 0;
-    /* Slots past 24 first: their items are the pouch's, and go on to the box otherwise. */
-    if (have < target) {
-      const u32 need = target - have;
-      got = extra ? take_extra(w, extra, item, need) : 0;
-      if (got < need) got += take(item, need - got);
-    }
-    if (have + got) p[k].item = (u16)item, p[k].amount = (s16)(have + got);
+    const u32 got = have < target ? take(item, target - have) : 0;
+    if (have + got) p[k]->item = (u16)item, p[k]->amount = (s16)(have + got);
     if (have + got < want) {
       short_by[k] = 1;
       missing++;
     }
   }
-  /* What the takes left in the live pouch's slots past 24: the box, or stays. */
-  if (extra && clear_extra(w, extra)) kept++;
   item_bar();
   shown = set + 1;
   stale = 1;
@@ -307,12 +293,14 @@ static void load(u32 set) {
   rf_play_sound(SOUND_MOVED);
 }
 
+/* The whole pouch, every slot it has, as the set. */
 static void save_pouch(u32 set) {
-  const slot_t *p = pouch();
-  for (u32 k = 0; k < SLOTS; k++) {
-    const int has = p[k].item && p[k].amount > 0;
-    set_items(set)[k] = has ? p[k].item : 0;
-    set_amounts(set)[k] = has ? (u8)(p[k].amount > 0xff ? 0xff : p[k].amount) : 0;
+  slot_t *p[MAX];
+  const u32 n = pouch_slots(p);
+  for (u32 k = 0; k < MAX; k++) {
+    const int has = k < n && p[k]->item && p[k]->amount > 0;
+    *set_item(set, k) = has ? p[k]->item : 0;
+    *set_amount(set, k) = has ? (u8)(p[k]->amount > 0xff ? 0xff : p[k]->amount) : 0;
   }
   shown = 0;
   stale = 1;
@@ -321,7 +309,7 @@ static void save_pouch(u32 set) {
 }
 
 static void delete_set(u32 set) {
-  for (u32 k = 0; k < SLOTS; k++) set_items(set)[k] = 0, set_amounts(set)[k] = 0;
+  for (u32 k = 0; k < MAX; k++) *set_item(set, k) = 0, *set_amount(set, k) = 0;
   shown = 0;
   stale = 1;
   say(set, "~C03", "Deleted.");
@@ -330,9 +318,10 @@ static void delete_set(u32 set) {
 }
 
 static int pouch_empty(void) {
-  const slot_t *p = pouch();
-  for (u32 k = 0; k < SLOTS; k++) {
-    if (p[k].item && p[k].amount > 0) return 0;
+  slot_t *p[MAX];
+  const u32 n = pouch_slots(p);
+  for (u32 k = 0; k < n; k++) {
+    if (p[k]->item && p[k]->amount > 0) return 0;
   }
   return 1;
 }
@@ -360,44 +349,47 @@ static void naming(void) {
  * Which slots of each set the pouch and the box together can't fill, as a
  * load would fill them (in slot order, each up to its stack limit). Run
  * when the row opens and after each change: only the sets change the box
- * and the pouch while it's open. The box and the pouch (slots 24 on too)
- * are counted once, by item. A load's sends to the box are played out in
- * slot order, using up the room in the box's stacks of each item and then
- * its free slots: a
+ * and the pouch while it's open. The box and the pouch are counted once, by
+ * item. A load's sends to the box are played out in slot order, using up the
+ * room in the box's stacks of each item and then its free slots: a
  * pouch stack the box can't take (can_store refuses it, or the room ran
  * out) stays where it is, so it blocks its slot unless it's the slot's
  * item, what stays isn't there for the set's other slots, and it counts
- * against what they can carry of its item.
+ * against what they can carry of its item. A set's slots past the pouch's
+ * can't be filled.
  */
 static u32 totals[ITEM_IDS];
+/* A set's play-through (static: too big for the game's stack). */
+static u16 sim_items[MAX];
+static u8 sim_amounts[MAX];
+static u32 left[MAX]; /* what the box has of each slot's item, at the set's first slot with it */
+static u8 first[MAX];
+static u32 room[MAX]; /* each pouch stack's room in the box's stacks of its item, as the sends use it */
+static u8 sim_storable[MAX];
+static slot_t sim[MAX];
+static u8 storable[MAX];
+static u32 stack_room[MAX];
 
 static void check(void) {
-  const slot_t *b = box_slots(), *p = pouch();
-  u32 extra = 0;
-  const u16 *w = extra_pouch(&extra);
+  const slot_t *b = box_slots();
+  slot_t *p[MAX];
+  const u32 n = pouch_slots(p);
   for (u32 k = 0; k < ITEM_IDS; k++) totals[k] = 0;
   u32 free_slots = 0;
-  for (u32 k = 0; k < BOX_SLOTS + SLOTS; k++) {
-    const slot_t *s = k < BOX_SLOTS ? &b[k] : &p[k - BOX_SLOTS];
+  for (u32 k = 0; k < BOX_SLOTS + n; k++) {
+    const slot_t *s = k < BOX_SLOTS ? &b[k] : p[k - BOX_SLOTS];
     if (!s->item || s->amount <= 0) {
       free_slots += k < BOX_SLOTS;
       continue;
     }
     if (s->item < ITEM_IDS) totals[s->item] += (u32)s->amount;
   }
-  /* Slots past 24 are the pouch's too: a load takes from them before the box. */
-  for (u32 k = SLOTS; k < extra; k++) {
-    const u16 *s = w + k * 2;
-    if (s[0] && (s16)s[1] > 0 && s[0] < ITEM_IDS) totals[s[0]] += s[1];
-  }
   /* Each pouch stack: whether the box takes its item, and the room in the box's stacks of it. */
-  u8 storable[SLOTS];
-  u32 stack_room[SLOTS];
-  for (u32 j = 0; j < SLOTS; j++) {
-    const u32 item = p[j].item;
+  for (u32 j = 0; j < n; j++) {
+    const u32 item = p[j]->item;
     storable[j] = 0;
     stack_room[j] = 0;
-    if (!item || p[j].amount <= 0) continue;
+    if (!item || p[j]->amount <= 0) continue;
     storable[j] = can_store(item) != 0;
     for (u32 k = 0; k < BOX_SLOTS; k++) {
       if (b[k].item == item && b[k].amount > 0 && b[k].amount < BOX_STACK) {
@@ -406,14 +398,10 @@ static void check(void) {
     }
   }
   for (u32 set = 0; set < SETS; set++) {
-    const u16 *items = set_items(set);
-    const u8 *amounts = set_amounts(set);
-    u32 left[SLOTS]; /* what the box has of each slot's item, at the set's first slot with it */
-    u8 first[SLOTS];
-    u32 room[SLOTS]; /* each pouch stack's room in the box's stacks of its item, as the sends use it */
-    u8 sim_storable[SLOTS];
-    slot_t sim[SLOTS];
-    for (u32 j = 0; j < SLOTS; j++) {
+    const u16 *items = sim_items;
+    const u8 *amounts = sim_amounts;
+    set_slots(set, sim_items, sim_amounts);
+    for (u32 j = 0; j < n; j++) {
       first[j] = (u8)j;
       for (u32 i = 0; i < j; i++) {
         if (items[i] == items[j]) {
@@ -423,14 +411,14 @@ static void check(void) {
       }
       room[j] = stack_room[j];
       sim_storable[j] = storable[j];
-      sim[j] = p[j];
+      sim[j] = *p[j];
       if (!sim[j].item || sim[j].amount <= 0) sim[j].item = 0, sim[j].amount = 0;
     }
     /* Pass 0 simulation: mirror load()'s in-pouch relocations before sending to the box. */
-    for (u32 k = 0; k < SLOTS; k++) {
+    for (u32 k = 0; k < n; k++) {
       const u32 item = items[k];
-      if (!item || !amounts[k] || sim[k].item == item) continue;
-      for (u32 j = 0; j < SLOTS; j++) {
+      if (!item || sim[k].item == item) continue;
+      for (u32 j = 0; j < n; j++) {
         if (j == k || sim[j].item != item || sim[j].item == items[j]) continue;
         slot_t tmp = sim[k];
         sim[k] = sim[j];
@@ -451,7 +439,7 @@ static void check(void) {
      * slot adds room. What doesn't go in stays in the pouch.
      */
     u32 free = free_slots;
-    for (u32 j = 0; j < SLOTS; j++) {
+    for (u32 j = 0; j < n; j++) {
       if (!sim[j].item || sim[j].amount <= 0) continue;
       const u32 keep = sim[j].item == items[j] ? amounts[j] : 0;
       if ((u32)sim[j].amount <= keep) continue;
@@ -461,7 +449,7 @@ static void check(void) {
         sent -= topped;
         s32 more = -(s32)topped;
         if (sent && free) free--, more += BOX_STACK - (s32)sent, sent = 0;
-        for (u32 i = j + 1; i < SLOTS; i++) {
+        for (u32 i = j + 1; i < n; i++) {
           if (sim[i].item == sim[j].item) room[i] = (u32)((s32)room[i] + more);
         }
       }
@@ -469,18 +457,22 @@ static void check(void) {
       if (!sim[j].amount) sim[j].item = 0;
     }
     /* The box then has all of an item but what's still in the pouch. */
-    for (u32 k = 0; k < SLOTS; k++) {
+    for (u32 k = 0; k < n; k++) {
       left[k] = first[k] == k && items[k] < ITEM_IDS ? totals[items[k]] : 0;
-      for (u32 j = 0; first[k] == k && j < SLOTS; j++) {
+      for (u32 j = 0; first[k] == k && j < n; j++) {
         if (sim[j].item != items[k] || !sim[j].amount) continue;
         left[k] -= (u32)sim[j].amount < left[k] ? (u32)sim[j].amount : left[k];
       }
     }
     /* The takes, as load() makes them. */
     lacks[set] = 0;
-    for (u32 j = 0; j < SLOTS; j++) {
+    for (u32 j = 0; j < MAX; j++) {
       lacking[set][j] = 0;
-      if (!items[j] || !amounts[j]) continue;
+      if (!items[j]) continue;
+      if (j >= n) {
+        lacking[set][j] = 1, lacks[set] = 1;
+        continue;
+      }
       const u32 cap = limit(items[j]);
       const u32 want = amounts[j] < cap ? amounts[j] : cap;
       if (sim[j].item && sim[j].item != items[j]) {
@@ -488,7 +480,7 @@ static void check(void) {
         continue;
       }
       u32 elsewhere = 0;
-      for (u32 i = 0; i < SLOTS; i++) {
+      for (u32 i = 0; i < n; i++) {
         if (i != j && sim[i].item == items[j]) elsewhere += (u32)sim[i].amount;
       }
       const u32 room_here = cap > elsewhere ? cap - elsewhere : 0;
@@ -511,8 +503,9 @@ static u32 run(u8 *q, u32 b) {
   if (hud) *(u32 *)(hud + HUD_HELP) &= ~(u32)HELP_BAR; /* the help is ours */
   if (!q[STEP]) {
     q[STEP] = 1;
-    /* The sets are the pouch's first 24 slots. */
+    /* The save's 24 slots are the live pouch's first 24 (pouch_slots). */
     if (rf_pouch_home) rf_pouch_home();
+    items_page = 0;
     view = LIST;
     message = 0;
     shown = 0;
@@ -546,11 +539,17 @@ static u32 run(u8 *q, u32 b) {
   else if (b & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) to = (cursor + PAGE) % SETS;
   if (to != cursor) {
     cursor = to;
+    items_page = 0;
     message = 0;
     rf_play_sound(SOUND_MOVE);
     return 0;
   }
   const int has = count(cursor) > 0;
+  if ((b & (RF_BUTTON_L | RF_BUTTON_R)) && count(cursor) > ITEMS_PAGE) {
+    items_page ^= 1;
+    rf_play_sound(SOUND_MOVE);
+    return 0;
+  }
   if (b & confirm) {
     if (has) {
       load(cursor);
@@ -627,7 +626,7 @@ typedef struct {
 #define HELP_Y(top) ((top) + LINE * (PAGE + 1) + 0x10 + 4)
 #define ITEMS_X 180
 #define ITEMS_W 292 /* to 8 px from the screen's right edge */
-#define ITEMS_H (LINE * (SLOTS / 2 + 1) + 0x10)
+#define ITEMS_H (LINE * (ITEMS_PAGE / 2 + 1) + 0x10)
 #define COLUMN_W ((ITEMS_W - 16 - 8) / 2) /* two, 8 px apart, inside the frame's 8 px */
 #define ICON 16 /* the game's small item icons, as the pouch's */
 #define NAME_X (ICON + 2)
@@ -735,20 +734,28 @@ static void draw(u8 *q) {
     print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (u32)(l.text_y + k * LINE), empty_set, 0);
   }
 
-  /* The highlighted set's items, in two columns, short ones (after a load) in red. */
+  /*
+   * The highlighted set's items, in two columns, short ones (after a load) in
+   * red; past 24 of them, a page each, which L and R turn.
+   */
+  const u32 pages = count(cursor) > ITEMS_PAGE ? 2 : 1;
+  if (items_page >= pages) items_page = 0;
   char *it = name_of(rf_copy(items_title, "~C05"), cursor);
   if (shown == cursor + 1) it = rf_copy(it, " ~C03(Loaded)");
+  if (pages > 1) it = rf_copy(rf_number(rf_copy(it, " ~C00~B04"), items_page + 1), "/2~B05");
   *rf_copy(it, "~C00") = 0;
   ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &items_rect, items_title,
                                                                   ALPHA);
-  const u16 *items = set_items(cursor);
-  const u8 *amounts = set_amounts(cursor);
+  u16 items[MAX];
+  u8 amounts[MAX];
+  set_slots(cursor, items, amounts);
   u32 n = 0;
-  for (u32 k = 0; k < SLOTS; k++) {
-    if (!items[k] || !amounts[k]) continue;
-    const u32 x = ITEMS_X + 8 + (n / (SLOTS / 2)) * (COLUMN_W + 8);
-    const u32 y = top + 9 + LINE * (1 + n % (SLOTS / 2));
-    n++;
+  for (u32 k = 0; k < MAX; k++) {
+    if (!items[k]) continue;
+    const u32 at = n++;
+    if (at / ITEMS_PAGE != items_page) continue;
+    const u32 x = ITEMS_X + 8 + (at % ITEMS_PAGE / (ITEMS_PAGE / 2)) * (COLUMN_W + 8);
+    const u32 y = top + 9 + LINE * (1 + at % (ITEMS_PAGE / 2));
     const char *text = ((const char *(*)(u8 *, u32))rf_item_name)(save, items[k]);
     icon(hud, items[k], x, y - 1);
     if (text) print(printer, x + NAME_X, y, text_format, cut(text, NAME_COLUMNS));
@@ -805,6 +812,7 @@ void rf_item_sets_init(u32 reason, u8 *s) {
   view = LIST;
   cursor = 0;
   shown = 0;
+  items_page = 0;
   stale = 1;
   message = 0;
   if ((u32)rf_box_confirm == RF_BUTTON_CIRCLE && hints[3] == CONFIRM_ICON) {
