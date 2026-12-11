@@ -102,7 +102,6 @@
  * attack and defense up (+0x3D4, +0x3D8).
  */
 #define CM_SKILLS 0x11e0
-#define CM_STEP 0x120c  /* u8: a horn's step: 0 starts it, 1 plays it, 2 played (its effect landed) */
 #define CM_OWNER 0x1214 /* its hunter */
 /* The Comrade's skills, by bit. */
 enum {
@@ -110,9 +109,6 @@ enum {
   CS_FIRE = 10, CS_WATER, CS_THUNDER, CS_ICE, CS_DRAGON, CS_PARALYSIS, CS_POISON, CS_SLEEP,
   CS_ELEMENT_UP, CS_STATUS_UP, CS_BIG_HEAL_HORN, CS_HEALTH_UP, CS_AFFINITY = 24, CS_BOMB_UP = 25
 };
-/* The horns' UNIT_ACTION: healing (small, large), Demon, Armor. */
-#define CM_HORN_FIRST 4
-#define CM_HORN_LAST 7
 
 /* A hunter unit. */
 #define HUNTER_STEP 0x1d5

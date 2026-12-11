@@ -752,9 +752,36 @@ test("No rapid fire without a table found takes only the shots; with a weapon th
   assert.deepEqual(rapidFlags(q), [5, 0, 0x100], "weapon 11 had none to take");
 });
 
-test("Solo: offered with a Comrade along, and takes its unit out of the table", () => {
+/** The despawns made, logged by despawnStub: their count, then each unit taken out. */
+const DESPAWN_LOG = 0x08a70200;
+/**
+ * The game's despawn(units) at DESPAWN, as far as Solo needs it: logs slot 1's
+ * unit, and empties slot 1 and slot 2 where it holds the same unit.
+ */
+const despawnStub = (q: ReturnType<typeof quest>) =>
+  q.cpu.load(DESPAWN, [
+    0x8c880010, // lw $t0, 0x10($a0)
+    0x3c0908a7, // lui $t1, 0x08a7
+    0x8d2a0200, // lw $t2, 0x200($t1)
+    0x000a5880, // sll $t3, $t2, 2
+    0x01695821, // addu $t3, $t3, $t1
+    0xad680204, // sw $t0, 0x204($t3)
+    0x254a0001, // addiu $t2, $t2, 1
+    0xad2a0200, // sw $t2, 0x200($t1)
+    0x8c8c0014, // lw $t4, 0x14($a0)
+    0x15880002, // bne $t4, $t0, past the store
+    0x00000000, // nop
+    0xac800014, // sw $zero, 0x14($a0)
+    0x03e00008, // jr $ra
+    0xac800010, // sw $zero, 0x10($a0)
+  ]);
+const despawned = (q: ReturnType<typeof quest>) =>
+  Array.from({ length: q.cpu.u32(DESPAWN_LOG) }, (_, k) => q.cpu.u32(DESPAWN_LOG + 4 + 4 * k));
+
+test("Solo: offered with a Comrade along, and despawns it with the game's own despawn", () => {
   const solo = penalty(/^Solo/);
   const q = quest();
+  despawnStub(q);
   // No Comrade in unit slot 1: never offered.
   for (let n = 1; n < 150; n++) assert.ok(!next(q, n, 1, "hunt").some(solo));
   // Not a Comrade's unit (type 12): nor.
@@ -767,116 +794,56 @@ test("Solo: offered with a Comrade along, and takes its unit out of the table", 
   let n = 1;
   while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
   assert.equal(q.cpu.u32(slot), COMRADE_UNIT, "offering it leaves the Comrade be");
+  assert.deepEqual(despawned(q), []);
   const list = take(q, solo);
   assert.equal(list.find(solo)!.penalty, "Solo: your Comrade stays home");
   q.frame();
-  assert.equal(q.cpu.u32(slot), 0, "the Comrade's slot is empty once sealed");
-  // It follows the hunter on its own list, so it is kept far off, each frame.
-  const bits = (f: number) => {
-    const b = Buffer.alloc(4);
-    b.writeFloatLE(f);
-    return b.readUInt32LE();
-  };
-  q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
-  // Its horns reach the hunter from anywhere: unlearned (+0x11E0), the other moves kept.
-  q.cpu.setU32(COMRADE_UNIT + 0x11e0, 0x10010f);
-  q.frame();
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x11e0), 0x101, "no healing, Demon or Armor horn");
-  // A horn being played (actions 4 to 7) is cut short: its step set to played (2), so it never lands.
-  for (const [move, step, after] of [
-    [3, 1, 1],
-    [4, 0, 2],
-    [5, 1, 2],
-    [6, 1, 2],
-    [7, 0, 2],
-    [8, 1, 1],
-  ]) {
-    q.cpu.setU8(COMRADE_UNIT + 0x299, move!);
-    q.cpu.setU8(COMRADE_UNIT + 0x120c, step!);
-    q.frame();
-    assert.equal(q.cpu.u8(COMRADE_UNIT + 0x120c), after, `action ${move}`);
-    assert.equal(q.cpu.u8(COMRADE_UNIT + 0x299), move, "the move itself is the game's to end");
-  }
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x204), bits(-30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x208), bits(30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x40), bits(30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x44), bits(-30000));
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x210), bits(30000));
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "despawned once");
+  assert.equal(q.cpu.u32(slot), 0);
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER, "the hunter's stays");
-  // Another call of hook 8's leaves it benched.
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "and only once");
+  // Another call of hook 8's runs as it was.
   assert.equal(q.call(DESPAWN + 4, UNIT_MANAGER), false);
-  assert.equal(q.cpu.u32(slot), 0);
-  // The quest end's despawn reads slot 1's unit with no test: it's put back first.
-  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false, "the game's despawn still runs");
-  assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
-  // And no longer kept far off, nor put back again.
-  q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
-  q.cpu.setU32(slot, 0);
-  q.frame();
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(5));
-  assert.equal(q.cpu.u32(slot), 0);
+  // The quest end's despawn reads slot 1's unit with no test: with the slot empty, skipped.
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), true, "skipped");
+  assert.equal(q.called(), 0);
 });
 
-test("Solo's despawn call puts back no unit when none was benched, nor over one in the slot", () => {
-  const solo = penalty(/^Solo/);
+test("the quest end's despawn runs with a unit in slot 1, and is skipped with none", () => {
   const q = quest();
   const slot = UNIT_MANAGER + 0x10;
-  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  // With or without Solo: a unit in slot 1, the game's despawn runs.
   q.cpu.setU32(slot, COMRADE_UNIT);
-  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
-  let n = 1;
-  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
-  // Not taken: nothing benched, the slot as it is.
-  seal(q);
-  q.frame();
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false);
+  // None: it would read a unit at 0, so it's skipped.
   q.cpu.setU32(slot, 0);
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(slot), 0, "nothing benched");
-  // Taken, then the slot holds another unit by the quest's end: that one stays.
-  q.cpu.setU32(slot, COMRADE_UNIT);
-  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 800, "offered again");
-  take(q, solo);
-  q.frame();
-  assert.equal(q.cpu.u32(slot), 0);
-  q.cpu.setU32(slot, COMRADE_UNIT + 0x2000);
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(slot), COMRADE_UNIT + 0x2000);
-  // The unit manager gone by then: benched is forgotten, nothing written.
-  q.cpu.setU32(slot, COMRADE_UNIT);
-  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 1200, "offered a third time");
-  take(q, solo);
-  q.frame();
-  q.cpu.setU32(UNITS, 0);
-  q.call(DESPAWN, UNIT_MANAGER);
-  q.cpu.setU32(UNITS, UNIT_MANAGER);
-  q.call(DESPAWN, UNIT_MANAGER);
-  assert.equal(q.cpu.u32(slot), 0, "forgotten, not put back later");
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), true);
+  // A unit manager that isn't an address: skipped too.
+  assert.equal(q.call(DESPAWN, 0), true);
 });
 
 test("Solo leaves the Comrade where it is when the pact isn't taken", () => {
   const solo = penalty(/^Solo/);
   const q = quest();
+  despawnStub(q);
   const slot = UNIT_MANAGER + 0x10;
   q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
   q.cpu.setU32(slot, COMRADE_UNIT);
   q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
   let n = 1;
   while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
-  q.cpu.setU32(COMRADE_UNIT + 0x11e0, 0x10010f);
-  q.cpu.setU8(COMRADE_UNIT + 0x299, 6);
-  q.cpu.setU8(COMRADE_UNIT + 0x120c, 1);
   seal(q);
   q.frame();
   assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
-  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x11e0), 0x10010f, "its horns too");
-  assert.equal(q.cpu.u8(COMRADE_UNIT + 0x120c), 1, "and the horn it's playing");
+  assert.deepEqual(despawned(q), []);
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false, "the quest end's despawn runs");
 });
 
-test("Solo benches a second Comrade too, and isn't offered without the unit manager", () => {
+test("Solo despawns a second Comrade too, and isn't offered without the unit manager", () => {
   const solo = penalty(/^Solo/);
   const q = quest();
+  despawnStub(q);
   const slots = [UNIT_MANAGER + 0x10, UNIT_MANAGER + 0x14];
   const units = [COMRADE_UNIT, COMRADE_UNIT + 0x1000];
   q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
@@ -886,19 +853,12 @@ test("Solo benches a second Comrade too, and isn't offered without the unit mana
   }
   let n = 1;
   while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
-  // The second unit sits 0x1000 on, so the first's +0x11E0 is its +0x1E0: the second's is checked.
-  q.cpu.setU32(units[1]! + 0x11e0, 0x10010f);
-  q.cpu.setU8(units[1]! + 0x299, 5);
-  q.cpu.setU8(units[1]! + 0x120c, 1);
   take(q, solo);
   q.frame();
+  assert.deepEqual(despawned(q), units, "each, through slot 1");
   for (const s of slots) assert.equal(q.cpu.u32(s), 0);
-  assert.equal(q.cpu.u32(units[1]! + 0x11e0), 0x101, "the second Comrade's horns too");
-  assert.equal(q.cpu.u8(units[1]! + 0x120c), 2, "and the horn it's playing");
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER);
-  // The quest end's despawn: both go back, each in its own slot.
-  q.call(DESPAWN, UNIT_MANAGER);
-  for (const [k, s] of slots.entries()) assert.equal(q.cpu.u32(s), units[k]);
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), true, "the quest end's despawn skipped");
   // A manager pointer that isn't an address: no Comrade found, so never offered.
   const none = quest();
   none.cpu.setU32(UNITS, 0);
