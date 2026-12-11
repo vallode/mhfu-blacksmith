@@ -173,8 +173,19 @@ offered with a Comrade along. The game updates and draws its units from a
 list of its own, so taking a Comrade out of the unit table (slot 1, and 2 with
 the perk; the hunters' are 0 to 3) only stops the monsters choosing it as a
 target, and it goes on following the hunter (seen in PPSSPP). So the pact does
-that and puts its unit far off the map every frame, where it can't be seen or
-reach anything. The save's roster is left as it is, so the quest's end counts
+that and puts its unit far off the map every frame, where it can't be seen.
+Out there it still picks its moves, and its horns reach its hunter wherever it
+stands: the healing horns call the hunter's health change, and the Demon and
+Armor horns write its attack and defense up (`+0x3D4`, `+0x3D8`; game_task EU
+0x09A79B00, 0x09A79CD0, 0x09A79E28). So every frame the pact also clears the
+horns from the moves the Comrade has learned (bits 1 to 3 and 20 of the u32 at
+`+0x11E0`, set as it spawns and tested by its move picker, EU 0x09A76D30 to
+0x09A7700C). It also cuts short a horn being played (action `+0x299` 4 to 7)
+by setting its step (`+0x120C`) to 2, played, so the move ends without its
+effect. These are the same on US, JP and FUC. A horn that landed before the
+seal keeps its buff, since the Demon and Armor horns' can't be told from the
+hunter's own flute's. The window opens, pausing the game, as the quest fades
+in, so a Comrade has 20 frames at most to play one. The save's roster is left as it is, so the quest's end counts
 the Comrades chosen as usual, awards included. At the quest's end `game_task`
 calls the Comrade's despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC; the call
 EU 0x09A61D6C), which reads slot 1's unit without testing for one, so an empty
