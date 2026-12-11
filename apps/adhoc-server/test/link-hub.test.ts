@@ -13,6 +13,17 @@ import { CLEARED, HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
 import { StatsStore } from "../src/stats.js";
 import { hallGroup } from "../src/hall.js";
 import {
+  EVENTS_ASK,
+  EVENTS_GET,
+  EVENTS_LIST,
+  EVENTS_PART,
+  EVENTS_PER_SECOND,
+  EVENTS_PORT,
+  EventQuests,
+  questVersion,
+} from "../src/events.js";
+import { questFile } from "./quest-file.js";
+import {
   EARLY_TESTER,
   MARKS,
   MARKS_ASK,
@@ -671,4 +682,124 @@ test("a connection's MARKS_ASKs are answered at most once a MARKS_ASK_GAP_MS; an
   assert.equal(answers(b), 1, "another connection");
   tick(1);
   assert.equal(answers(a), 1, "once the gap is up");
+});
+
+function eventsHub(withLinker = false) {
+  let clock = 5_000_000;
+  const data = questFile(60100, 1500);
+  const events = new EventQuests([
+    { id: 60100, version: questVersion(data), data, source: "a.mib" },
+  ]);
+  const hub = new Hub({
+    flushMs: 0,
+    events,
+    linker: withLinker ? makeLinker().linker : undefined,
+    now: () => clock,
+  });
+  return { hub, data, tick: (ms: number) => void (clock += ms) };
+}
+
+const eventsGet = (id: number, part: number) => {
+  const out = linkPacket(EVENTS_GET, HEADER + 4);
+  const view = new DataView(out.buffer);
+  view.setUint16(HEADER, id, true);
+  view.setUint16(HEADER + 2, part, true);
+  return out;
+};
+
+test("event quest packets are answered from the beacon wherever they come from, linked or not", () => {
+  for (const withLinker of [false, true]) {
+    const { hub, data } = eventsHub(withLinker);
+    const port = EVENTS_PORT + 10000;
+    for (const [n, group] of [
+      [1, "POKKE"],
+      [2, hallGroup(3)],
+    ] as const) {
+      const a = player(hub, n, group, port);
+      a.po.take();
+      hub.data(a.po, pdp(BEACON_BSSID, port, linkPacket(EVENTS_ASK, HEADER)));
+      const [list] = datagrams(a.po.take());
+      assert.deepEqual(list!.mac, BEACON_BSSID);
+      assert.equal(list!.port, port);
+      assert.equal(list!.payload[4], EVENTS_LIST);
+      assert.equal(list!.payload[HEADER], 1);
+      hub.data(a.po, pdp(BEACON_BSSID, port, eventsGet(60100, 1)));
+      const [part] = datagrams(a.po.take());
+      assert.equal(part!.payload[4], EVENTS_PART);
+      assert.deepEqual(part!.payload.subarray(HEADER + 8), data.subarray(1024));
+    }
+  }
+});
+
+test("a GET for nothing, or with no event quests on the hub, goes unanswered", () => {
+  const { hub } = eventsHub();
+  const a = player(hub, 1, "POKKE", EVENTS_PORT);
+  a.po.take();
+  hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60999, 0)));
+  assert.equal(a.po.take().length, 0);
+  const bare = new Hub({ flushMs: 0 });
+  const b = player(bare, 1, "POKKE", EVENTS_PORT);
+  b.po.take();
+  bare.data(b.po, pdp(BEACON_BSSID, EVENTS_PORT, linkPacket(EVENTS_ASK, HEADER)));
+  assert.equal(b.po.take().length, 0);
+});
+
+test("with no event quests on the hub, types 13 and 15 go to the linker like any other", () => {
+  const heard: number[] = [];
+  const linker = new Linker({
+    store: new MemoryStore(),
+    now: () => 1000,
+    random: (n) => new Uint8Array(n).fill(0x20),
+    other: (_from, payload) => (heard.push(payload[4]!), { replies: [] }),
+  });
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1, "POKKE", EVENTS_PORT);
+  a.po.take();
+  hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, linkPacket(EVENTS_ASK, HEADER)));
+  hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
+  assert.deepEqual(heard, [EVENTS_ASK, EVENTS_GET]);
+});
+
+test("a player's PDP connections share its EVENTS_PER_SECOND", () => {
+  const { hub } = eventsHub();
+  const a = player(hub, 1, "POKKE", EVENTS_PORT);
+  const second = new FakeLink();
+  hub.open("po", second);
+  hub.data(second, init(INIT_PDP, mac(1), EVENTS_PORT + 1));
+  a.po.take();
+  second.take();
+  for (let k = 0; k < EVENTS_PER_SECOND; k++) {
+    hub.data(k % 2 ? second : a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
+  }
+  assert.equal(datagrams(a.po.take()).length + datagrams(second.take()).length, EVENTS_PER_SECOND);
+  hub.data(second, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
+  assert.equal(second.take().length, 0, "the player's asks are used up, on any connection");
+});
+
+test("a GET that goes unanswered still counts against EVENTS_PER_SECOND", () => {
+  const { hub } = eventsHub();
+  const a = player(hub, 1, "POKKE", EVENTS_PORT);
+  a.po.take();
+  for (let k = 0; k < EVENTS_PER_SECOND; k++) {
+    hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60999, 0)));
+  }
+  hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
+  assert.equal(a.po.take().length, 0, "the second's asks are used up");
+});
+
+test("a connection gets at most EVENTS_PER_SECOND asks answered a second; another isn't held up", () => {
+  const { hub, tick } = eventsHub();
+  const a = player(hub, 1, "POKKE", EVENTS_PORT);
+  const b = player(hub, 2, "POKKE", EVENTS_PORT);
+  a.po.take();
+  b.po.take();
+  for (let k = 0; k < EVENTS_PER_SECOND + 5; k++) {
+    hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
+  }
+  assert.equal(datagrams(a.po.take()).length, EVENTS_PER_SECOND);
+  hub.data(b.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
+  assert.equal(datagrams(b.po.take()).length, 1);
+  tick(1000);
+  hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
+  assert.equal(datagrams(a.po.take()).length, 1, "the next second");
 });

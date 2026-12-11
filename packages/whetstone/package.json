@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint . --max-warnings 0",
     "editor": "tsx scripts/editor/server.ts",
-    "states": "node scripts/states.mjs"
+    "states": "node scripts/states.mjs",
+    "event-quest": "tsx scripts/event-quest.ts",
+    "quest-editor": "tsx scripts/quest-editor/server.ts"
   },
   "dependencies": {
     "mhfu-extract": "workspace:*"

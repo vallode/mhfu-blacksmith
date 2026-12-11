@@ -41,6 +41,12 @@
       "port": 4319
     },
     {
+      "name": "quest-editor",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "whetstone", "quest-editor"],
+      "port": 4320
+    },
+    {
       "name": "adhoc-server",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "adhoc-server", "start"],

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { test } from "node:test";
 import { sign } from "../src/api.js";
+import { EventQuests } from "../src/events.js";
+import type { HubOptions } from "../src/hub.js";
 import { startServer, type Server } from "../src/server.js";
 
 function connect(port: number): Promise<net.Socket> {
@@ -162,4 +164,22 @@ test("the leaderboards' API answers only signed, fresh requests, beside /status"
   });
   assert.ok(server.stats);
   await server.close();
+});
+
+test("event quests given ready-made, with no folder, reach the hub", async () => {
+  const events = new EventQuests();
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    flushMs: 2,
+    events,
+  });
+  try {
+    const options = (server.hub as unknown as { options: HubOptions }).options;
+    assert.equal(options.events, events);
+  } finally {
+    await server.close();
+  }
 });

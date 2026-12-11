@@ -565,6 +565,11 @@ test("nobody can log in as the hub, and a PTP connect to it fails at once", () =
   hub.open("ctl", ctl);
   hub.data(ctl, login(HUB_MAC, "Impostor"));
   assert.equal(ctl.closedWith, "bad login");
+  // Nor as the beacon, whose packets discs take as the server's (link answers, marks, event quests).
+  const beacon = new FakeLink();
+  hub.open("ctl", beacon);
+  hub.data(beacon, login(BEACON_BSSID, "Impostor", "WHST00001"));
+  assert.equal(beacon.closedWith, "bad login");
   logIn(hub, 1);
   const conn = new FakeLink();
   hub.open("po", conn);
