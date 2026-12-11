@@ -778,7 +778,25 @@ test("Solo: offered with a Comrade along, and takes its unit out of the table", 
     return b.readUInt32LE();
   };
   q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
+  // Its horns reach the hunter from anywhere: unlearned (+0x11E0), the other moves kept.
+  q.cpu.setU32(COMRADE_UNIT + 0x11e0, 0x10010f);
   q.frame();
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x11e0), 0x101, "no healing, Demon or Armor horn");
+  // A horn being played (actions 4 to 7) is cut short: its step set to played (2), so it never lands.
+  for (const [move, step, after] of [
+    [3, 1, 1],
+    [4, 0, 2],
+    [5, 1, 2],
+    [6, 1, 2],
+    [7, 0, 2],
+    [8, 1, 1],
+  ]) {
+    q.cpu.setU8(COMRADE_UNIT + 0x299, move!);
+    q.cpu.setU8(COMRADE_UNIT + 0x120c, step!);
+    q.frame();
+    assert.equal(q.cpu.u8(COMRADE_UNIT + 0x120c), after, `action ${move}`);
+    assert.equal(q.cpu.u8(COMRADE_UNIT + 0x299), move, "the move itself is the game's to end");
+  }
   assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(30000));
   assert.equal(q.cpu.u32(COMRADE_UNIT + 0x204), bits(-30000));
   assert.equal(q.cpu.u32(COMRADE_UNIT + 0x208), bits(30000));
@@ -846,9 +864,14 @@ test("Solo leaves the Comrade where it is when the pact isn't taken", () => {
   q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
   let n = 1;
   while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  q.cpu.setU32(COMRADE_UNIT + 0x11e0, 0x10010f);
+  q.cpu.setU8(COMRADE_UNIT + 0x299, 6);
+  q.cpu.setU8(COMRADE_UNIT + 0x120c, 1);
   seal(q);
   q.frame();
   assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x11e0), 0x10010f, "its horns too");
+  assert.equal(q.cpu.u8(COMRADE_UNIT + 0x120c), 1, "and the horn it's playing");
 });
 
 test("Solo benches a second Comrade too, and isn't offered without the unit manager", () => {
@@ -863,9 +886,15 @@ test("Solo benches a second Comrade too, and isn't offered without the unit mana
   }
   let n = 1;
   while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  // The second unit sits 0x1000 on, so the first's +0x11E0 is its +0x1E0: the second's is checked.
+  q.cpu.setU32(units[1]! + 0x11e0, 0x10010f);
+  q.cpu.setU8(units[1]! + 0x299, 5);
+  q.cpu.setU8(units[1]! + 0x120c, 1);
   take(q, solo);
   q.frame();
   for (const s of slots) assert.equal(q.cpu.u32(s), 0);
+  assert.equal(q.cpu.u32(units[1]! + 0x11e0), 0x101, "the second Comrade's horns too");
+  assert.equal(q.cpu.u8(units[1]! + 0x120c), 2, "and the horn it's playing");
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER);
   // The quest end's despawn: both go back, each in its own slot.
   q.call(DESPAWN, UNIT_MANAGER);

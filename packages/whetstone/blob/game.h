@@ -94,6 +94,26 @@
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
 
+/*
+ * A Felyne Comrade's unit. The moves it has learned are bits of a u32, set as it spawns (game_task
+ * EU 0x09A743CC). Its move picker (EU 0x09A76D30 to 0x09A7700C, the same on US, JP and FUC) tests
+ * the horns' bits and starts the horn as UNIT_ACTION 4 to 7. The horns reach the owner wherever
+ * it stands: the healing horns call its health change, and the Demon and Armor horns write its
+ * attack and defense up (+0x3D4, +0x3D8).
+ */
+#define CM_SKILLS 0x11e0
+#define CM_STEP 0x120c  /* u8: a horn's step: 0 starts it, 1 plays it, 2 played (its effect landed) */
+#define CM_OWNER 0x1214 /* its hunter */
+/* The Comrade's skills, by bit. */
+enum {
+  CS_HEAL_HORN = 1, CS_DEMON_HORN, CS_ARMOR_HORN, CS_BARREL, CS_ROB = 7, CS_HYPERDRIVE = 9,
+  CS_FIRE = 10, CS_WATER, CS_THUNDER, CS_ICE, CS_DRAGON, CS_PARALYSIS, CS_POISON, CS_SLEEP,
+  CS_ELEMENT_UP, CS_STATUS_UP, CS_BIG_HEAL_HORN, CS_HEALTH_UP, CS_AFFINITY = 24, CS_BOMB_UP = 25
+};
+/* The horns' UNIT_ACTION: healing (small, large), Demon, Armor. */
+#define CM_HORN_FIRST 4
+#define CM_HORN_LAST 7
+
 /* A hunter unit. */
 #define HUNTER_STEP 0x1d5
 #define HUNTER_INDEX 0x1e6          /* u16: the hunter's player slot */

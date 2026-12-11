@@ -108,17 +108,9 @@ enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 #define COMRADE_POINTS 0x30 /* u32, up to 9999 */
 #define COMRADE_SKILLS 0x34 /* u32: skills 0-31 learned */
 #define SAVE_EATEN 0x69936  /* 1 once a meal is eaten, until it's cleared */
-/* The comrade in a quest: its skills, owner, target and the targeted hitbox. */
-#define CM_SKILLS 0x11e0
-#define CM_OWNER 0x1214
+/* The comrade in a quest: its target and the targeted hitbox (CM_SKILLS and CM_OWNER: game.h). */
 #define CM_TARGET 0x1218 /* s16: the target's +0x4AC, -1 for none */
 #define CM_HITBOX 0x121c /* its collision record; the hitzone part is the s16 at +4 */
-/* The comrade's skills, by bit. */
-enum {
-  CS_BARREL = 4, CS_ROB = 7, CS_HYPERDRIVE = 9, CS_FIRE = 10, CS_WATER, CS_THUNDER, CS_ICE, CS_DRAGON,
-  CS_PARALYSIS, CS_POISON, CS_SLEEP, CS_ELEMENT_UP, CS_STATUS_UP, CS_HEALTH_UP = 21,
-  CS_AFFINITY = 24, CS_BOMB_UP = 25
-};
 #define CS_KINDS (0xffu << CS_FIRE) /* the element and status bits */
 /* The monster: its id, species, hitzone table, statuses (threshold, buildup) and those active. */
 #define MONSTERS 20
