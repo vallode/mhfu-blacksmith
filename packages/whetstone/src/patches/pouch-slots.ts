@@ -469,6 +469,18 @@ export const FREE_CALLS = 2;
 /** The item panels' calls to count, each with the box's count within this many words after. */
 export const PANEL_CALLS = 8;
 const PANEL_REACH = 8;
+/**
+ * The EBOOT's calls to count with the box's after them: the smithy's `creatable` (2, by
+ * `where`), a material line's "pouch (box)" and a count of a list of items.
+ */
+export const EBOOT_PANEL_CALLS = 4;
+/**
+ * lobby_task's `spend(menu, item, amount)` (`addiu $sp`): the smithy's take of a material,
+ * from the save's first stack of it (count, then add with minus that), then the box.
+ */
+const SPEND = { first: 0x27bd, words: 40, hash: 0x70944cd4 };
+/** Its calls, each a material of what the smithy makes or improves. */
+export const SPEND_CALLS = 6;
 
 export interface ShopSites {
   count: number;
@@ -476,6 +488,7 @@ export interface ShopSites {
   free: number;
   take: number;
   sort: number;
+  spend: number;
   /** The calls hook 8 takes, in lobby_task. */
   calls: { call: number; target: number }[];
   /** And in the EBOOT. */
@@ -545,19 +558,41 @@ export function findShopSites(game: GameData): ShopSites | string {
   const box = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0];
   const panels = counts.filter((at) => box !== undefined && after(at).includes(box));
   if (panels.length !== PANEL_CALLS) return "this game's item panels don't match";
+  const ebootAfter = (at: number) => {
+    const targets: number[] = [];
+    for (let k = 1; k <= PANEL_REACH && inCode(eboot, at + k * 4); k++) {
+      const w = wordAt(eboot, at + k * 4);
+      if (w >>> 26 === 3) targets.push(jumpTarget(w, at + k * 4));
+    }
+    return targets;
+  };
+  const ebootPanels = callsOf(eboot, [count]).filter(
+    (at) => box !== undefined && ebootAfter(at).includes(box),
+  );
+  if (ebootPanels.length !== EBOOT_PANEL_CALLS)
+    return "this game's counts with the box's don't match";
+  const spend = leaf(lobby, SPEND);
+  const spends = spend === null ? [] : callsOf(lobby, [spend]);
+  if (spend === null || spends.length !== SPEND_CALLS)
+    return "this game's smithy spend doesn't match";
   return {
     count,
     room,
     free,
     take,
     sort,
-    ebootCalls: sorts.map((call) => ({ call, target: sort })),
+    spend,
+    ebootCalls: [
+      ...sorts.map((call) => ({ call, target: sort })),
+      ...ebootPanels.map((call) => ({ call, target: count })),
+    ],
     calls: [
       ...lobbySorts.map((call) => ({ call, target: sort })),
       ...rooms.map((call) => ({ call, target: room })),
       ...frees.map((call) => ({ call, target: free })),
       ...takes.map((call) => ({ call, target: take })),
       ...panels.map((call) => ({ call, target: count })),
+      ...spends.map((call) => ({ call, target: spend })),
     ],
   };
 }
@@ -799,6 +834,7 @@ export function pouchSlots(slots: number): LoaderFeature {
           rf_pouch_free: shop.free,
           rf_pouch_take: shop.take,
           rf_pouch_sort: shop.sort,
+          rf_pouch_spend: shop.spend,
         },
         data: {
           rf_pouch_eboot: boundTable({ buf: game.eboot, segment }, found.eboot.bounds),

@@ -49,6 +49,18 @@ typedef signed char s8;
 #define RF_SAVE_DATA 0x666E0
 #define RF_SAVE_DATA_BYTES 4216
 #define RF_SAVE_DATA_MAGIC 0x31534652 /* "RFS1" */
+/*
+ * More of Whetstone's save data: the received Guild Card slot two before
+ * RF_SAVE_DATA (the weapon histories have the one between), the same size.
+ * rf_init clears it, with its card's summary and table entry, when its magic
+ * isn't there, and the spare card slots before it (RF_SPARE_CARD on) with it:
+ * with the magic there, they're Whetstone's and empty until a feature takes
+ * one. RF_SAVE_MORE must match SAVE_MORE in src/patches/guild-card-space.ts.
+ */
+#define RF_SAVE_MORE (RF_SAVE_DATA - 2 * RF_SAVE_DATA_BYTES)
+#define RF_SAVE_MORE_CARD 93 /* its card's number, for the summary and table entry */
+#define RF_SPARE_CARD 90     /* the first card slot the game no longer keeps: KEPT_CARDS */
+#define RF_SAVE_MORE_MAGIC 0x32534652 /* "RFS2" */
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24
 #define RF_FELYNES 13     /* Comrade records */
@@ -216,6 +228,18 @@ struct rf_save_data {
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
+ * The second slot of it (RF_SAVE_MORE), from rf_save_more(): as rf_save_data,
+ * its first word 0 and new fields at the end.
+ */
+struct rf_save_more {
+  u32 empty;
+  u32 magic;
+  /* Item sets (item-sets.c): each set's slots 24 on (more pouch slots), as item_set_items/amounts */
+  u16 item_set_items[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
+  u8 item_set_amounts[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
+};
+_Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
+/*
  * Where each field is: a save keeps them there, so a field put anywhere but
  * the end fails here (tests read some of them at these offsets too).
  */
@@ -304,6 +328,14 @@ RF_SAVE_AT(pouch, 3466);
 RF_SAVE_AT(pouch_window, 3662);
 RF_SAVE_AT(pouch_perks, 3663);
 #undef RF_SAVE_AT
+#define RF_MORE_AT(field, at)                                          \
+  _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
+                 "rf_save_more." #field " moved: add new fields at the end")
+RF_MORE_AT(empty, 0);
+RF_MORE_AT(magic, 4);
+RF_MORE_AT(item_set_items, 8);
+RF_MORE_AT(item_set_amounts, 776);
+#undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
  * character, or a save new to Whetstone), seen once closed. 0 is a save that
@@ -440,6 +472,7 @@ __attribute__((weak)) u32 rf_pact_perks(void);
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);
+struct rf_save_more *rf_save_more(void);
 
 /*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:
