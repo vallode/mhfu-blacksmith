@@ -155,9 +155,10 @@ extern u8 *const rf_pact_stage_manager[];
 extern const u32 rf_pact_units[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOptionalFn): the Comrade's
- * despawn, `despawn(units)`, whose call at the quest's end (game_task) comes
- * through hook 8; 0 where it wasn't found (no Solo). It reads slot 1's unit
- * without testing for one, so Solo puts the units back first.
+ * despawn, `despawn(units)`: Solo calls it, and the quest end's call
+ * (game_task) comes through hook 8; 0 where it wasn't found (no Solo). It reads
+ * slot 1's unit without testing for one, so that call is skipped once Solo
+ * has emptied the slot.
  */
 extern const u32 rf_pact_despawn[];
 extern const u8 rf_pact_stage_lists[];
@@ -627,7 +628,6 @@ static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
 #define COMRADE_SLOTS 3
-static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
@@ -880,7 +880,6 @@ static void quest_frame(u8 *q) {
     }
   }
   if (state == SEALED && taken) {
-    keep_home();
     keep(q);
     keep_gathering(q);
   }
@@ -981,12 +980,12 @@ static void pad(u8 *ctrl) {
 /*
  * No combines: the quest START menu's Combine, the only way to combine in a
  * quest, is greyed, and the game refuses it. Open already when the pact is
- * sealed, it closes the menu. Solo's put back (unbench) comes the same way.
+ * sealed, it closes the menu. Solo's skip of the quest end's despawn (skip_despawn) comes the same way.
  */
 #define MENU_COMBINE 1
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  unbench(arg);
+  skip_despawn(arg);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;

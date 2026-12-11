@@ -169,29 +169,19 @@ flags }`, to ID 999; EU 0x08979488, found from the sharpness table's address
   in the pouch.
 
 Solo keeps the Felyne Comrade home, both with Second Comrade: it's only
-offered with a Comrade along. The game updates and draws its units from a
-list of its own, so taking a Comrade out of the unit table (slot 1, and 2 with
-the perk; the hunters' are 0 to 3) only stops the monsters choosing it as a
-target, and it goes on following the hunter (seen in PPSSPP). So the pact does
-that and puts its unit far off the map every frame, where it can't be seen.
-Out there it still picks its moves, and its horns reach its hunter wherever it
-stands: the healing horns call the hunter's health change, and the Demon and
-Armor horns write its attack and defense up (`+0x3D4`, `+0x3D8`; game_task EU
-0x09A79B00, 0x09A79CD0, 0x09A79E28). So every frame the pact also clears the
-horns from the moves the Comrade has learned (bits 1 to 3 and 20 of the u32 at
-`+0x11E0`, set as it spawns and tested by its move picker, EU 0x09A76D30 to
-0x09A7700C). It also cuts short a horn being played (action `+0x299` 4 to 7)
-by setting its step (`+0x120C`) to 2, played, so the move ends without its
-effect. These are the same on US, JP and FUC. A horn that landed before the
-seal keeps its buff, since the Demon and Armor horns' can't be told from the
-hunter's own flute's. The window opens, pausing the game, as the quest fades
-in, so a Comrade has 20 frames at most to play one. The save's roster is left as it is, so the quest's end counts
-the Comrades chosen as usual, awards included. At the quest's end `game_task`
-calls the Comrade's despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC; the call
-EU 0x09A61D6C), which reads slot 1's unit without testing for one, so an empty
-slot crashed the game. That call comes through hook 8 (`findComradeDespawn`
-in `src/patches/two-comrades.ts`), and the pact puts each Comrade's unit back
-in its slot first, still far off, so the game takes it out as without Solo.
+offered with a Comrade along. Sealed, it takes each Comrade out of the quest
+with the game's own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the one
+`game_task` calls at the quest's end (EU 0x09A61D6C). It reverses the quest
+load's spawn: it takes slot 1's unit out of the unit table (the hunters' are
+slots 0 to 3) and out of the list the game updates and draws its units from,
+runs its destructor and frees it. A second Comrade is moved to slot 1 for it.
+The save's roster is left as it is, so the quest's end counts the Comrades
+chosen as usual, awards included (its test reads the save, not the unit). The
+quest end's despawn reads slot 1's unit without testing for one, so an empty
+slot would crash the game: that call comes through hook 8
+(`findComradeDespawn` in `src/patches/two-comrades.ts`) and is skipped while
+slot 1 is empty. The window opens, pausing the game, as the quest fades in, so
+a Comrade has had 20 frames at most before it goes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 

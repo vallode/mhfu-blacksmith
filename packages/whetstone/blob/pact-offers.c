@@ -254,7 +254,6 @@ static void forget(void) {
   dry_hunter = 0;
   curse = NO_CURSE;
   uncurse();
-  for (u32 k = 0; k < COMRADE_SLOTS; k++) benched[k] = 0;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;
@@ -303,30 +302,20 @@ static int is_online(void) {
 
 /*
  * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
- * Second Comrade perk (slots 0 to 3 are the hunters', online). The game
- * updates and draws its units from a list of its own, so emptying the slot
- * only hides the Comrade from the monsters' choice of target, and it goes on
- * following the hunter. So the units are kept far off the map, each frame
- * (home, where the quest can't reach), out of the slots too. Nothing else of
- * the quest changes, the Comrade's bit in the save included, so the quest's
- * end still counts the roster's Comrade (its award and name). The units go
- * with the quest.
+ * Second Comrade perk (slots 0 to 3 are the hunters', online). Sealed, the
+ * pact takes each out with the game's own despawn, `despawn(units)` (EBOOT,
+ * EU 0x088DC8DC), the quest end's: it takes slot 1's unit out of the unit
+ * slots and the list the game updates and draws units from, runs its
+ * destructor and frees it, the reverse of the quest load's spawn. A second
+ * Comrade is moved to slot 1 for it. The save's roster is left as it is, so
+ * the quest's end still counts the roster's Comrades (their awards and names:
+ * its test reads the save, not the unit).
  *
- * Far off, a Comrade still picks its moves, and its horns reach its hunter
- * wherever it stands (game.h, CM_SKILLS). So each frame, a benched Comrade's
- * horns are unlearned, and a horn it's playing is cut short before it lands:
- * its step is set to played, which only ends the move (each horn's handler, EU
- * 0x09A79B00, 0x09A79CD0 and 0x09A79E28, the same on US, JP and FUC). A horn
- * that landed before the seal keeps its buff: the Demon and Armor horns' can't
- * be told from the hunter's own flute's, and the window opens (pausing the
- * game) as the quest fades in, so a Comrade has had 20 frames at most.
+ * The quest end then calls the despawn again, and it reads slot 1's unit with
+ * no test that there is one: with the slot empty, that call is skipped (hook 8).
  */
 #define FIRST_COMRADE_SLOT 1 /* slot 2 is the Second Comrade perk's; 3 is free offline */
 #define TYPE_COMRADE 12
-#define HOME 30000.0f
-static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
-#define HORN_MOVES \
-  (1u << CS_HEAL_HORN | 1u << CS_BIG_HEAL_HORN | 1u << CS_DEMON_HORN | 1u << CS_ARMOR_HORN)
 /* Slot `i` (from 1) if it holds a Comrade's unit, else 0. */
 static u8 **comrade_slot(u32 i) {
   if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
@@ -341,46 +330,26 @@ static int comrade_along(void) {
   }
   return 0;
 }
-static void bench(void) {
-  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    u8 **slot = comrade_slot(FIRST_COMRADE_SLOT + i);
+static void send_home(void) {
+  u8 **first = comrade_slot(FIRST_COMRADE_SLOT);
+  if (!first) return;
+  u8 *units = *(u8 **)rf_pact_units[0];
+  void (*despawn)(u8 *) = (void (*)(u8 *))rf_pact_despawn[0];
+  for (u32 i = FIRST_COMRADE_SLOT; i < FIRST_COMRADE_SLOT + COMRADE_SLOTS; i++) {
+    u8 **slot = comrade_slot(i);
     if (!slot) continue;
-    benched[i] = *slot;
-    *slot = 0;
+    *first = *slot; /* the despawn takes slot 1's; it empties every slot holding the unit */
+    despawn(units);
   }
 }
-/*
- * The game's despawn at the quest's end (hook 8): the benched units go back
- * in their slots, still far off, so it takes them out as it would have.
- */
-static void unbench(u8 *arg) {
-  const struct rf_menu *c = (const struct rf_menu *)arg;
-  if (!rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
-  u8 *units = rf_pact_units[0] ? *(u8 **)rf_pact_units[0] : 0;
-  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!rf_in_ram_words(benched[i])) continue;
-    if (rf_in_ram_words(units)) {
-      u8 **slot = (u8 **)(units + UNITS_SLOTS) + FIRST_COMRADE_SLOT + i;
-      if (!*slot) *slot = benched[i];
-    }
-    benched[i] = 0;
-  }
-}
-/* Each frame, while the quest lasts. */
-static void keep_home(void) {
-  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!rf_in_ram_words(benched[i])) continue;
-    u8 *unit = benched[i];
-    *(u32 *)(unit + CM_SKILLS) &= ~HORN_MOVES;
-    const u32 move = unit[UNIT_ACTION];
-    if (move >= CM_HORN_FIRST && move <= CM_HORN_LAST) unit[CM_STEP] = 2;
-    for (u32 k = 0; k < 3; k++) {
-      float *at = (float *)(benched[i] + unit_positions[k]);
-      at[0] = HOME;
-      at[1] = -HOME;
-      at[2] = HOME;
-    }
-  }
+/* The game's despawn (hook 8), the quest end's: skipped with slot 1 empty. */
+static void skip_despawn(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->handled || !rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
+  u8 *units = (u8 *)c->args[0];
+  if (rf_in_ram_words(units) && ((u8 **)(units + UNITS_SLOTS))[FIRST_COMRADE_SLOT]) return;
+  c->handled = 1;
+  c->result = 0;
 }
 
 /*

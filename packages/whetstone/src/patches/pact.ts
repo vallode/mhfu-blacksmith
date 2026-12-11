@@ -759,8 +759,8 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
       // The unit manager, whose slot 1 is the Comrade's (Solo), and the quest
-      // end's despawn of it, before which Solo puts the units back; without
-      // both Solo isn't offered.
+      // end's despawn of it, which Solo calls itself and then skips at the
+      // quest's end; without both Solo isn't offered.
       const despawn = findComradeDespawn(game);
       const units = despawn ? findUnitManager(game.gameTask) : null;
       data.rf_pact_units = encodeOptionalFn(units);

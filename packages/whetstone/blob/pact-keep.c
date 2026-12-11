@@ -481,7 +481,7 @@ static void seal(u8 *q) {
     case LIGHT_PACK: light_pack(q, hunter); break;
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
-    case SOLO: bench(); break;
+    case SOLO: send_home(); break;
     case CURSE:
     case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;
