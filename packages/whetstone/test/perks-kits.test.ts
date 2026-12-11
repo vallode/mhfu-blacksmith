@@ -18,6 +18,10 @@ const TP_SITE = FIRST_CALL_SITE + 0x2000;
 const GATHER_SITE = FIRST_CALL_SITE + 0x3000;
 /** The pouch's offset in the save (EU and FUC), from pouch_slot's own constants. */
 const POUCH = 0x6aea6;
+/** pouch-slots.c's pouch, moved into the save data, and its slot count. */
+const LIVE = SAVE + 0x6746a;
+const LIVE_FN = 0x0890e300;
+const SIZE_FN = 0x0890e310;
 /** `struct rf_save_data`'s kit counters (`blob/rf.h`), from its start. */
 const GATE_PICKS = saved("gate_picks");
 const GATE_NETS = saved("gate_nets");
@@ -56,12 +60,20 @@ const EXTERNS = {
   rf_perks_board: 1,
 };
 
-function game(extra: Record<string, number> = {}) {
+function game(extra: Record<string, number> = {}, pouch?: { live: number; size: number }) {
   const g = bootBlob({
     objects: perksObjects(),
-    externs: { ...EXTERNS, ...extra },
+    externs: {
+      ...EXTERNS,
+      ...(pouch && { rf_pouch_live: LIVE_FN, rf_pouch_size: SIZE_FN }),
+      ...extra,
+    },
   });
   const { cpu } = g;
+  if (pouch) {
+    cpu.native.set(LIVE_FN, () => pouch.live);
+    cpu.native.set(SIZE_FN, () => pouch.size);
+  }
   for (let k = 0; k < 25; k++) cpu.setU16(SAVE + POUCH + k * 4, 0);
   let rngCalls = 0;
   cpu.native.set(RNG, () => {
@@ -129,6 +141,46 @@ test("the kits answer the use-at-spot slot with an Iron or Mega tool, only with 
   );
   g.own("Mega Bugnet Kit");
   assert.equal(g.cpu.u16(g.call(SITE + 3, [SAVE]).result), 0x96, "Mega Bugnet");
+});
+
+/** A tool in pouch-slots.c's pouch, `k` slots in. */
+function liveTool(cpu: ReturnType<typeof game>["cpu"], k: number, item: number) {
+  cpu.setU16(LIVE + k * 4, item);
+  cpu.setU16(LIVE + k * 4 + 2, item ? 1 : 0);
+}
+
+test("the slots past 24 stop the kits, and the scan still takes the marker's slot", () => {
+  const g = game({}, { live: LIVE, size: 32 });
+  g.own("Pickaxe Kit");
+  liveTool(g.cpu, 30, 0x90);
+  assert.equal(g.call(SITE, [SAVE]).handled, 0, "an Old Pickaxe in slot 30");
+  liveTool(g.cpu, 30, 0);
+  liveTool(g.cpu, 31, 0x90);
+  assert.equal(g.call(SITE, [SAVE]).handled, 0, "slot 31 too");
+  liveTool(g.cpu, 31, 0);
+  liveTool(g.cpu, 32, 0x90); // the bow's marker's slot, with 32 slots
+  assert.equal(g.call(SITE, [SAVE]).handled, 0, "the slot past the last is scanned, as before");
+  liveTool(g.cpu, 32, 0);
+  liveTool(g.cpu, 33, 0x90);
+  assert.equal(g.call(SITE, [SAVE]).handled, 1, "past the marker isn't");
+});
+
+test("with the game's 24 slots the scan ends at slot 24 whichever pouch holds it", () => {
+  const g = game({}, { live: LIVE, size: 24 });
+  g.own("Pickaxe Kit");
+  liveTool(g.cpu, 24, 0x90);
+  assert.equal(g.call(SITE, [SAVE]).handled, 0, "slot 24: the marker's, as before");
+  liveTool(g.cpu, 24, 0);
+  liveTool(g.cpu, 25, 0x90);
+  assert.equal(g.call(SITE, [SAVE]).handled, 1, "slot 25 isn't scanned");
+
+  const unlinked = game();
+  unlinked.own("Pickaxe Kit");
+  unlinked.cpu.setU16(SAVE + POUCH + 24 * 4, 0x90);
+  assert.equal(unlinked.call(SITE, [SAVE]).handled, 0, "the save's slot 24, without pouch-slots");
+  unlinked.cpu.setU16(SAVE + POUCH + 24 * 4, 0);
+  unlinked.cpu.setU16(SAVE + POUCH + 25 * 4, 0x90);
+  assert.equal(unlinked.call(SITE, [SAVE]).handled, 1, "and its slot 25 isn't");
 });
 
 test("a Mega kit's break roll is answered with a success; the game's roll only without the kit", () => {

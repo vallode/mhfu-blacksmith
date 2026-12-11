@@ -23,6 +23,9 @@ const CARVES = 0x09a40000;
 const FRAME_FN = 0x0890e000;
 const PAD_FN = 0x0890e120;
 const REWARDS_FN = 0x0890e200;
+/** pouch-slots.c's pouch, moved into the save data, and its slot count. */
+const LIVE_FN = 0x0890e300;
+const SIZE_FN = 0x0890e310;
 /** `use_at_spot` and ○'s calls of it (EU). */
 const SPOT = 0x09aa6d70;
 const CALLS = [0x09aa5384, 0x09aa5be8, 0x09aa9530];
@@ -32,8 +35,8 @@ const KIND = { hand: 0, mine: 3, bug: 4 };
 const USUAL = 0x400ccccd;
 const FAST = 0x40333333;
 
-/** The blob with Easier gathering on a small MIPS CPU. */
-function gathering({ carveTest = true } = {}) {
+/** The blob with Easier gathering on a small MIPS CPU, its pouch at `live` (pouch-slots.c) if given. */
+function gathering({ carveTest = true, live = 0, size = 24 } = {}) {
   const g = bootBlob({
     objects: gatherObjects(),
     externs: {
@@ -49,6 +52,7 @@ function gathering({ carveTest = true } = {}) {
       rf_gather_zone: ZONE,
       rf_gather_use: USE,
       ...(carveTest && { rf_carve_kind: CARVE, rf_carve_spots: CARVES_GLOBAL }),
+      ...(live && { rf_pouch_live: LIVE_FN, rf_pouch_size: SIZE_FN }),
     },
     hooks: {
       originals: [
@@ -63,11 +67,15 @@ function gathering({ carveTest = true } = {}) {
   const { cpu, arg } = g;
   const hooks = g.hooks!;
 
+  if (live) {
+    cpu.native.set(LIVE_FN, () => live);
+    cpu.native.set(SIZE_FN, () => size);
+  }
   let point = -1;
   let blocked = 0;
   /** `use_at_spot`'s calls: the mode, and the item in hand at the time. */
   const used: { mode: number; item: number }[] = [];
-  const slotItem = (k: number) => cpu.u16(SAVE + POUCH + k * 4);
+  const slotItem = (k: number) => cpu.u16((live || SAVE + POUCH) + k * 4);
   cpu.native.set(SPOT, () => {
     used.push({ mode: arg(1), item: slotItem(cpu.u16(HUNTER + 0x648)) });
     return 7;
@@ -109,12 +117,14 @@ function gathering({ carveTest = true } = {}) {
   cpu.setU32(HUD + 0x530, HUNTER);
   g.init();
 
+  const base = live || SAVE + POUCH;
+  const put = (k: number, item: number, count: number) => {
+    cpu.setU16(base + k * 4, item);
+    cpu.setU16(base + k * 4 + 2, count);
+  };
   const pouch = (...slots: [item: number, count: number][]) => {
-    cpu.fill(SAVE + POUCH, 25 * 4, 0);
-    slots.forEach(([item, count], k) => {
-      cpu.setU16(SAVE + POUCH + k * 4, item);
-      cpu.setU16(SAVE + POUCH + k * 4 + 2, count);
-    });
+    cpu.fill(base, (live ? 49 : 25) * 4, 0);
+    slots.forEach(([item, count], k) => put(k, item, count));
   };
   const frame = () => cpu.call(hooks.stubs[0]!, [HUD]);
   const pad = (buttons: number) => {
@@ -125,6 +135,7 @@ function gathering({ carveTest = true } = {}) {
   return {
     cpu,
     pouch,
+    put,
     frame,
     pad,
     used,
@@ -404,10 +415,10 @@ function swung(
   action: 81 | 82,
   before: [number, number][],
   after: [number, number][],
-  { rate = USUAL, button = SQUARE, carve = false } = {},
+  { rate = USUAL, button = SQUARE, carve = false, live = 0, size = 24 } = {},
 ) {
   const motion = action === 81 ? 0x19f : 0x1a2;
-  const g = gathering();
+  const g = gathering({ live, size });
   if (carve) g.carve(0);
   g.node(3);
   g.frame();
@@ -474,6 +485,45 @@ test("a broken stack is followed by the next best tool, until none is left", () 
   const kit = swung(81, [], []);
   assert.equal(timer(kit), 60, "a kit's tool was never in the pouch");
   assert.equal(kit.cpu.u16(HUNTER + 0x694), 0x91);
+});
+
+test("a tool in the slots past 24 is carried and used", () => {
+  const g = gathering({ live: SAVE + 0x6746a, size: 32 });
+  g.pouch([0x5, 3]);
+  g.put(30, 0x91, 2);
+  g.at(KIND.mine);
+  g.press(0);
+  assert.deepEqual(g.used.at(-1), { mode: 2, item: 0x91 });
+});
+
+test("a tool past 24 is one carried, so losing the last of it is noticed", () => {
+  const live = SAVE + 0x6746a;
+  const at30 = (item: number, n: number): [number, number][] => [
+    ...Array.from({ length: 30 }, (): [number, number] => [0, 0]),
+    [item, n],
+  ];
+  const keeps = swung(81, at30(0x91, 2), at30(0x91, 2), { live, size: 32 });
+  assert.equal(timer(keeps), 60, "a pickaxe still carried repeats");
+  const broke = swung(81, at30(0x91, 1), [], { live, size: 32 });
+  assert.equal(timer(broke), 0, "the last pickaxe broke");
+});
+
+test("with the game's 24 slots nothing past them is carried", () => {
+  const live = SAVE + 0x6746a;
+  const same = gathering({ live, size: 24 });
+  same.pouch([0x5, 3]);
+  same.put(24, 0x91, 1);
+  same.at(KIND.mine);
+  same.press(0);
+  assert.deepEqual(same.used.at(-1), { mode: 2, item: 0x5 }, "slot 24 isn't a slot");
+  assert.equal(same.cpu.u16(live + 24 * 4), 0x91, "it's left where it was");
+
+  const unlinked = gathering();
+  unlinked.pouch([0x5, 3]);
+  unlinked.cpu.setU16(SAVE + POUCH + 24 * 4, 0x91);
+  unlinked.at(KIND.mine);
+  unlinked.press(0);
+  assert.deepEqual(unlinked.used.at(-1), { mode: 2, item: 0x5 }, "without pouch-slots too");
 });
 
 /** A gather at a point whose count stays `count` (0xFF never runs out). */

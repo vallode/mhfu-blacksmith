@@ -369,6 +369,12 @@ sealed, it's neither held nor paid; the HUD's copy (seen on EU) is changed only
 where it matches too, with at least three filled slots, so a chance match
 elsewhere isn't written over.
 
+With the Belt Pouch, Field Satchel and Bottomless Pouch
+[Guild perks](guild-perks.md) the pouch has up to 48 slots ([More pouch slots](pouch-slots.md)); slots past 24 live
+only in the live pouch, so Lost pouch, Light pack, No rapid fire's Crag and
+Clust S, Dry and Butterfingers reach them too (a find carried in isn't
+dropped), while the checks on the other copies stay on the first 24.
+
 The blade pacts work on the hunter's sharpness (read from the code on the
 EU and FUC discs):
 
