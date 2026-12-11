@@ -346,11 +346,11 @@ enum {
   CLOAKED,
   CLOAKED2,
   CLOAKED3,
+  CAPTURE_ONLY,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
   BLEEDING,
-  CAPTURE_ONLY,
   LOST_POUCH,
   BROKEN,
   PENALTIES
@@ -360,7 +360,7 @@ enum {
 /* What a penalty needs of the quest to mean anything. */
 #define NEEDS_LARGE 1    /* a large monster */
 #define NEEDS_DELIVERY 2 /* an item to deliver */
-#define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
+#define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured, and no goal that asks for a capture */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
 #define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's or High/G Rank's */
@@ -446,20 +446,21 @@ static const struct {
     {"Cloaked: monsters turn invisible", 1, 21, NEEDS_CLOAK1},
     {"Cloaked: monsters turn invisible", 2, 21, NEEDS_CLOAK2},
     {"Cloaked: monsters turn invisible", 3, 21, NEEDS_CLOAK3},
+    {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
-    {"Capture or nothing: no kills", JACKPOT_WEIGHT, 8, NEEDS_CAPTURE},
     {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_FIELD | NEEDS_POUCH},
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
- * monsters' attack, idle on one never fought. Group 0 is free: it was the
- * monsters' health, which made hunts long rather than hard.
+ * monsters' attack and Capture or nothing, idle or free on one never
+ * fought. Group 0 is free: it was the monsters' health, which made hunts
+ * long rather than hard.
  */
-static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) : 0); }
+static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) : 0); }
 /*
  * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
  * jackpot floor, out of 1000), how many times a hard pact's amount of its
@@ -473,7 +474,6 @@ static const struct {
     {1000, 5, BIT(ONE_CART) | BIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
     {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
     {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
-    {600, 3, BIT(UNSEEN)},                /* Capture or nothing costs nothing on a monster never fought */
     {800, 4, BIT(NO_FLASH) | BIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
@@ -639,14 +639,14 @@ static u16 sealed_pouch[POUCH_SLOTS * 2];
 /* And the live pouch's slots past 24 at the seal (pouch-slots.c): sealed_pouch is the first 24. */
 static u16 sealed_extra[(RF_POUCH_MAX - POUCH_SLOTS) * 2];
 /* A small strip at the top, for what a gathering pact just did. */
-enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY };
+enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY, TOAST_KILLED };
 static u8 toast_kind, toast_frames;
 static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
 static s16 weary;  /* the stamina cap, or 0 */
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
-static u8 jackpot_lost;   /* a faint (or a kill) lost it */
+static u8 jackpot_lost;   /* a faint (or no pay) lost it */
 static u8 jackpot_timed;  /* the quest ended: the speed bonus was paid, or there was none */
 static u32 jackpot_zenny; /* the zenny it adds */
 static s32 jackpot_penalty; /* the faint's penalty without it */
@@ -655,7 +655,8 @@ static s32 reward_seen;     /* the reward as of the last frame: a faint's penalt
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
-static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive */
+static u8 capture_only;   /* Capture or nothing is sealed, and no kill yet */
+static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive while the quest was under way */
 static u8 *quest_seen;    /* the quest state the quest frame hook was last handed */
 static u8 edge_capped;    /* Dull or Broken blade: sharpness held at edge_cap */
 static s16 edge_cap;

@@ -61,6 +61,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Dry: no healing items                 | 3      |
 | No Flash: a flash bomb fails          | 2      |
 | No Traps: a trap fails                | 2      |
+| Capture or nothing: no kills          | 2      |
 | No combines: only what's crafted      | 2      |
 | Light pack: half the ammo             | 2      |
 | Jammed: a shot less a clip            | 2      |
@@ -194,6 +195,15 @@ throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
 offered on a quest with a large monster, to a hunter carrying one, and no
 window holds either with Lost pouch.
 
+Capture or nothing: a kill is no pay, as a missed Quota is: neither the
+quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
+pay"). A kill is a large monster seen alive while the quest was under way
+whose health reaches 0, the kill that completes the quest included; a
+monster still alive once it's over and slain after isn't one. It's offered
+only where every large monster can be captured, and not where a goal asks
+for a capture already (a kill fails that quest). No window holds it with
+Unseen, which leaves a monster never fought.
+
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
 time over does. It also takes up to 25% of the monster's health. It's only
@@ -301,7 +311,6 @@ the quest:
 | Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                  | 10×, 100%        | ×5        | One cart, Frail |
 | Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home | 8×, 80%          | ×4        |                 |
 | Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                         | 7×, 70%          | ×4        | Frail           |
-| Capture or nothing: no kills   | killing a large monster loses the jackpot; only where every large monster can be captured                         | 6×, 60%          | ×3        |                 |
 | Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                          | 5×, 50%          | ×3        | Weary           |
 | Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                     | 10×, 100%        | ×5        | Dull, Brittle   |
 
@@ -309,7 +318,7 @@ Glass, Lost pouch and Exhausted fit a quest with gathering points and no
 large monster too; the others need one.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
-with a capture goal (a kill fails it), add to the supply box (the game's copy
+with a capture goal, add to the supply box (the game's copy
 in the save, after No supply box has emptied it) a trap each large monster
 takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
 Tranq Bombs for each different large monster. They stack onto what's there, up to 99,

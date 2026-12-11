@@ -521,7 +521,8 @@ static u32 kinds_of(u8 *header) {
   /* Low Rank only: later ranks bring their own loadout, and the box costs them next to nothing. */
   if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
-  if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
+  /* Not where a goal asks for a capture already: a kill fails that quest. */
+  if ((k & NEEDS_LARGE) && all_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK1 << (cloak_weight(header) - 1);
   u16 camp;
