@@ -101,10 +101,14 @@ Points) gets two rows after the Field Rows:
   its seed in the box stays bare.
 - **Fertilizer Shed**, 2500 pts: each replanted row also gets the
   fertilizer last put on it, from the box. Without it, nothing is spent and
-  each row keeps what it last had, for when it's built.
+  each row keeps what it last had, for when it's built. It's listed locked
+  until the Seed Shed is built, as it fertilizes only the rows that one
+  replants.
 
 Without the sheds, Harvest all neither replants nor refertilizes. Farm
-upgrades needs Harvest all, which has the replanting; with Farm upgrades
+upgrades needs Harvest all, which has the replanting: the sheds aren't
+listed if Harvest all isn't on the disc or found no Item Box stock to
+replant from; with Farm upgrades
 off, Harvest all replants and refertilizes as before, with no shed. It's
 blob code (`blob/farm-upgrades.c`) on calls of the START menu's hook, so it
 goes in with the START menu entry.
@@ -120,9 +124,12 @@ code elsewhere, which `src/patches/farm-upgrades.ts` finds):
 - Its builder (EU 0x09A64840), called when the list opens and after each
   purchase, walks a list of kinds (EU 0x09B02E78) and makes each row with a
   helper: one gives the kind's price and status 0, or 1 when the points are
-  short (EU 0x09A659E8), one status 3 (EU 0x09A65A78). A kind's price and
+  short (EU 0x09A659E8), one status 2, for an upgrade whose first level
+  isn't built (EU 0x09A65A48), one status 3 (EU 0x09A65A78). A kind's price and
   icon are in a table (EU 0x09B02E08, `{ u8 icon, u8 colour, u16 price }`,
-  the icon one of the items').
+  the icon one of the items'). Only the Renovate menu reads it: its
+  helpers, the list and the description box (nothing in the EBOOT or
+  `game_task`, EU and JP).
 - The kinds are 2-26: the Field Rows, Fishing Pier, Casting Machine, Mining
   Points, Mining Bomb, Insect Thickets, Bug Tree, Mushroom Tree, Bee Hive
   and Trenya's Boat. 0, 1, 4, 8 and 14 have names ("Field Row", "Fishing

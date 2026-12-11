@@ -29,7 +29,8 @@ test("the sheds' rows go after the Field Rows, with their prices, icons and page
     [2, 3, SEED_SHED, FERTILIZER_SHED, ...GAME_KINDS.slice(2)],
   );
   assert.deepEqual(rows[SHED_ROWS[0]!], { price: 1500, status: 0, kind: SEED_SHED });
-  assert.deepEqual(rows[SHED_ROWS[1]!], { price: 2500, status: 0, kind: FERTILIZER_SHED });
+  // Locked until the Seed Shed is built.
+  assert.deepEqual(rows[SHED_ROWS[1]!], { price: 2500, status: 2, kind: FERTILIZER_SHED });
   assert.equal(f.menu.pages(), 3);
   // The seed icon in green, the Dung icon in its brown.
   assert.deepEqual(f.menu.icon(SEED_SHED), [18, 2]);
@@ -37,19 +38,47 @@ test("the sheds' rows go after the Field Rows, with their prices, icons and page
 });
 
 test("a shed the points can't pay for is listed short, as the game's rows are", () => {
-  const f = upgrades(2000);
+  const f = upgrades(1000);
+  assert.equal(f.menu.open()[SHED_ROWS[0]!]!.status, 1);
+  f.menu.points(2000);
+  f.facilities(SEED_BIT);
   const rows = f.menu.open();
-  assert.equal(rows[SHED_ROWS[0]!]!.status, 0);
+  assert.equal(rows[SHED_ROWS[0]!]!.status, 3);
   assert.equal(rows[SHED_ROWS[1]!]!.status, 1);
 });
 
-test("a built shed is listed as done", () => {
+test("the Fertilizer Shed is locked until the Seed Shed is built, short of points or not", () => {
+  const f = upgrades(1000);
+  assert.equal(f.menu.open()[SHED_ROWS[1]!]!.status, 2);
+  f.menu.points(20000);
+  f.facilities(1); // the Casting Machine's bit isn't the Seed Shed's
+  assert.equal(f.menu.open()[SHED_ROWS[1]!]!.status, 2);
+  f.facilities(1 | SEED_BIT);
+  assert.equal(f.menu.open()[SHED_ROWS[1]!]!.status, 0);
+});
+
+test("a built shed is listed as done, the Fertilizer Shed even without the Seed Shed", () => {
   const f = upgrades();
   f.facilities(1 | FERTILIZER_BIT);
-  const rows = f.menu.open();
+  let rows = f.menu.open();
   assert.equal(rows[SHED_ROWS[0]!]!.status, 0);
   assert.equal(rows[SHED_ROWS[1]!]!.status, 3);
+  f.facilities(SEED_BIT | FERTILIZER_BIT);
+  rows = f.menu.open();
+  assert.equal(rows[SHED_ROWS[0]!]!.status, 3);
+  assert.equal(rows[SHED_ROWS[1]!]!.status, 3);
 });
+
+for (const missing of ["rf_box_count", "rf_box_take"]) {
+  test(`without Harvest all's ${missing} (no Item Box stock found), no shed is listed`, () => {
+    const f = farm(Infinity, { [missing]: 0 }, { sheds: true });
+    const rows = f.renovate!.open();
+    assert.deepEqual(
+      rows.map((r) => r.kind),
+      GAME_KINDS,
+    );
+  });
+}
 
 test("the locked list is left as the game makes it", () => {
   const f = upgrades();
