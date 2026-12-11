@@ -5,8 +5,13 @@ START menu's Items list), up to 48. The hunter reaches them with the game's
 own controls: the item bar scrolls on past slot 24, and every pouch search
 (supplies, combining, ammo, the Map, deliveries) sees them.
 
-Milestones 1 and 2 are built behind a testing option (below); the perks
-aren't.
+The perks are Belt Pouch, Field Satchel and Bottomless Pouch, a road off
+Tool Belt in the [Field Pouch](guild-perks.md) (milestone 3); the pouch's
+code goes in with `guild.perks`. Each owned perk is a bit of
+`rf_save_data`'s `pouch_perks`, and N is 24 and 8 for each. A refund
+takes the last 8 slots away, so it waits until they're empty; the slots
+between the old N and the new are cleared when it changes (only the bow's
+marker was there).
 This note holds the plan and what it rests on. Addresses are EU unless
 marked.
 
@@ -163,7 +168,7 @@ pouch.
 ## Testing option: pouchSlots
 
 `pouchSlots` (a `ModsOptions` number, 24 to 48 in steps of 8; not a setting)
-gives every save that many slots until the perks set N (milestone 3). Its
+gives every save that many slots, in place of the perks' N. Its
 patch, `src/patches/pouch-slots.ts`, finds the sites by fingerprint (the
 masked words of each function from its start), which match on EU, US, JP
 and FUComplete:
@@ -190,8 +195,8 @@ Left at 24 for now:
 - in game_task, the delivery list and the two random picks (a Melynx's
   steal), so those don't see the extension;
 - Whetstone's own pouch loops: bulk combine, easy gathering, endless hunts,
-  item sets (the first 24), and the pact keeping the bar's copy (which, with
-  the move, doesn't find W where it was).
+  item sets (the first 24), and the pact's penalties (the first 24: its
+  copy of the item bar's pouch is W, through `rf_pouch_live`).
 
 ## Milestones
 
@@ -200,5 +205,5 @@ Left at 24 for now:
    24, the extension carried past the quest's end (kept in W, see above).
 2. (Built, testing option.) Town: the pouch's lists paging through N, a
    window of W in P.
-3. The perks on the Guild chart (the Field Pouch island), N from them.
+3. (Built.) The perks on the Guild chart (the Field Pouch island), N from them.
 4. US, JP and FUComplete: played on each (the finders already match all four), `check:discs`.

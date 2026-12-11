@@ -210,6 +210,9 @@ struct rf_save_data {
   u16 pouch[RF_POUCH_ROOM][2];
   /* and the town's window when the game saved: the first of `pouch`'s slots the save's pouch holds */
   u8 pouch_window;
+  /* Belt Pouch, Field Satchel and Bottomless Pouch (perks-pouch.c): bit 0, 1 and 2, each 8 more
+   * of the pouch's slots. Their places in the chart are past `perks`' bits */
+  u8 pouch_perks;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -299,6 +302,7 @@ RF_SAVE_AT(discord_id, 3029);
 RF_SAVE_AT(discord_key, 3045);
 RF_SAVE_AT(pouch, 3466);
 RF_SAVE_AT(pouch_window, 3662);
+RF_SAVE_AT(pouch_perks, 3663);
 #undef RF_SAVE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new

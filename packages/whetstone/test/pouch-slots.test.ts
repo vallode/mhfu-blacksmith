@@ -216,6 +216,51 @@ test("the slots are 24 to 48: 24 leaves the game's words", () => {
   }
 });
 
+/** `struct rf_save_data`'s pouch_perks: Belt Pouch, Field Satchel and Bottomless Pouch's bits. */
+const POUCH_PERKS = saved("pouch_perks");
+
+test("with no number for testing, the slots are 24 and 8 for each pouch perk owned", () => {
+  for (const [owned, bound] of [
+    [0, 0x18],
+    [1, 0x20],
+    [2, 0x20],
+    [3, 0x28],
+    [7, 0x30],
+  ] as const) {
+    const g = boot({ slots: 0 });
+    g.cpu.setU8(POUCH_PERKS, owned);
+    g.init(0, SAVE);
+    assert.equal(g.cpu.u32(EBOOT[1]!.at) >>> 0, slti(2, 17, bound), `perks ${owned}`);
+    assert.equal(g.cpu.u32(0x088199e8) >>> 0, li(7, bound / 8), `perks ${owned}: pages`);
+  }
+});
+
+test("a pouch perk bought or refunded clears the slots between, leaving the marker's place", () => {
+  const g = boot({ slots: 0, quest: false });
+  g.init(0, SAVE);
+  g.setSlot(W, 24, 0x80, 0xff); // the bow's marker past 24 slots
+  g.setSlot(W, 32, 7, 9); // nothing should be past it, but it's left
+  g.pad();
+  assert.deepEqual(g.slot(W, 24), [0x80, 0xff], "unchanged, nothing changed");
+  g.cpu.setU8(POUCH_PERKS, 1); // Belt Pouch bought: 32 slots
+  g.pad();
+  for (let k = 24; k < 32; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} emptied`);
+  assert.deepEqual(g.slot(W, 32), [7, 9], "the new marker's place left");
+  assert.equal(g.cpu.u32(0x088199e8) >>> 0, li(7, 4), "the lists page through 32");
+  g.setSlot(W, 32, 0x80, 0xff);
+  g.cpu.setU8(POUCH_PERKS, 0); // refunded, its slots empty
+  g.pad();
+  for (let k = 25; k <= 32; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} emptied`);
+  assert.equal(g.cpu.u32(0x088199e8) >>> 0, li(7, 3));
+});
+
+test("rf_pouch_live gives W, once a save has loaded", () => {
+  const g = boot();
+  assert.equal(g.cpu.call(g.symbol("rf_pouch_live"), []) >>> 0, 0, "no save yet");
+  g.init(0, SAVE);
+  assert.equal(g.cpu.call(g.symbol("rf_pouch_live"), []) >>> 0, W);
+});
+
 test("game_task's bounds are written while it's in, and not over lobby_task's code", () => {
   const g = boot();
   g.init(0, SAVE);
@@ -630,7 +675,7 @@ test("movePouch moves pouch_slot's offset and each load, once", () => {
   }
 });
 
-test("pouchSlots takes a multiple of 8 from 24 to 48", () => {
+test("pouchSlots takes a multiple of 8 from 24 to 48, or 0 for the perks'", () => {
   for (const slots of [16, 28, 56]) {
     const part = pouchSlots(slots).prepare({} as never);
     assert.equal(typeof part, "string", String(slots));

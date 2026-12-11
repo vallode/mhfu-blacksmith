@@ -588,23 +588,32 @@ export function movePouch(
   );
 }
 
+const title = (slots: number) => (slots ? "More pouch slots (testing)" : "More pouch slots");
+
 const report = (slots: number, applied: boolean, why?: string): Report => ({
-  title: "More pouch slots (testing)",
+  title: title(slots),
   notes: [
     applied
-      ? `The item pouch has ${slots} slots: the item bar goes through them all in a quest, the pouch's lists page through them in town, and shops sell into any of them.`
+      ? `${slots ? `The item pouch has ${slots} slots` : "The Guild perks Belt Pouch, Field Satchel and Bottomless Pouch give the item pouch 8 more slots each, up to 48"}: the item bar goes through them all in a quest, the pouch's lists page through them in town, and shops sell into any of them.`
       : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
   ],
   lines: [],
-  summary: applied ? `Pouch slots: ${slots} (testing)` : "Pouch slots: not applied",
+  summary: applied
+    ? slots
+      ? `Pouch slots: ${slots} (testing)`
+      : "Pouch slots: from the Guild perks"
+    : "Pouch slots: not applied",
 });
 
-/** The feature for `slots` slots (a multiple of 8, 24 to `POUCH_MAX`). */
+/**
+ * The feature: the pouch's slots from the Guild perks (`slots` 0), or for testing `slots`
+ * slots for every save (a multiple of 8, 24 to `POUCH_MAX`).
+ */
 export function pouchSlots(slots: number): LoaderFeature {
   return {
-    title: "More pouch slots (testing)",
+    title: title(slots),
     prepare: ({ game, edits, sites }) => {
-      if (slots % 8 !== 0 || slots < POUCH_GAME_SLOTS || slots > POUCH_MAX) {
+      if (slots && (slots % 8 !== 0 || slots < POUCH_GAME_SLOTS || slots > POUCH_MAX)) {
         return `${slots} isn't a multiple of 8 from ${POUCH_GAME_SLOTS} to ${POUCH_MAX}`;
       }
       const found = findPouchSites(game);

@@ -485,8 +485,8 @@ export interface ModsOptions {
   /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
   extraHunter?: boolean;
   /**
-   * For testing in game: the item pouch has this many slots (a multiple of 8, 24 to 48), in a
-   * quest (`src/patches/pouch-slots.ts`); the Guild perks give them later.
+   * For testing in game: the item pouch has this many slots (a multiple of 8, 24 to 48) on every
+   * save (`src/patches/pouch-slots.ts`), not the Guild perks' (Belt Pouch and on).
    */
   pouchSlots?: number;
   /** For testing more than four hunters online: the network isn't cut off (`src/patches/no-online.ts`). */
@@ -911,7 +911,8 @@ function prepareOwnFeatures(plan: LoaderPlan) {
   for (const feature of [
     ...(options.features ?? []),
     ...(options.extraHunter ? [extraHunter] : []),
-    ...(options.pouchSlots ? [pouchSlots(options.pouchSlots)] : []),
+    // The pouch's slots: the Guild perks' (perks-pouch.c), or for testing a number for every save.
+    ...(options.pouchSlots || settings["guild.perks"] ? [pouchSlots(options.pouchSlots ?? 0)] : []),
     ...(pact ? [pact] : []),
   ].filter(plan.isOn)) {
     const part = addFeature(plan, feature, plan.objects);

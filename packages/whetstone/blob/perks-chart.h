@@ -2,13 +2,13 @@
  * (scripts/editor; `pnpm --filter whetstone editor`); included by perks.c. */
 
 enum { CT_PICKS, CT_NETS, CT_NAKED, CT_CAPTURED, CT_KEYQUEST, CT_SURVEYS, CT_GATHERED, CT_HUNT_BULLDROME, CT_HUNT_CEPHADROME, CT_HUNT_DAIMYO_HERMITAUR, CT_HUNT_CONGALALA, CT_HUNT_YIAN_KUT_KU, CT_HUNT_GYPCEROS, CT_HUNT_KHEZU, CT_HUNT_PLESIOTH, CT_HUNT_BLANGONGA, CT_HUNT_RATHIAN, CT_HUNT_RATHALOS, CT_HUNT_BASARIOS, CT_HUNT_TIGREX, CT_HUNT_DIABLOS, CT_HUNT_GRAVIOS, CT_HUNT_KIRIN, CT_HUNT_TEOSTRA, CT_HUNT_CHAMELEOS, CT_HUNT_HYPNOCATRICE, CT_HUNT_RAJANG, CT_HUNT_NARGACUGA, CT_HUNT_KUSHALA_DAORA, CT_HUNT_AKANTOR, CT_HUNT_LAVASIOTH, CT_HUNT_UKANLOS, CT_AREA_FOREST, CT_AREA_DESERT, CT_AREA_SWAMP, CT_AREA_VOLCANO, CT_AREA_JUNGLE, CT_AREA_SNOWY, CT_AREA_GREAT_FOREST, CT_PACT_MARKS, CT_PACT_JACKPOTS, CT_POOGIE_BONDED, CT_MEALS, CT_CHEFS_MAX, CT_COMRADE_LEVEL, CT_DRINKS, CT_HEALS, CT_HUNTS, COUNTERS };
-#define PERKS 301
+#define PERKS 304
 /* Hunter's Pact's island (perks-pact.c): its perks are PACT_FIRST on; its land and marks come last. */
 #define PACT_FIRST 236
 #define PACT_PERKS 12
 /* The uncharted perks: out at sea, off every island and route, not drawn until the cursor passes
  * over one (perks.c). */
-#define UNCHARTED_FIRST 298
+#define UNCHARTED_FIRST 301
 #define UNCHARTED_PERKS 3
 static const perk_t perks[PERKS] = {
     {"Guild Hall", "", 0, 0, 0, -1, KEYSTONE, 0, 0,
@@ -607,6 +607,12 @@ static const perk_t perks[PERKS] = {
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Wyvern Skull", "Increase your stun threshold by 25.", 291, -129, 0, 296, NOTABLE, 0, 25000,
      {{G_HR, 4, 0, 0}, {0, 0, 0, 0}}, 0},
+    {"Belt Pouch", "Your item pouch has 32 slots, 8 more.", 305, 405, -108, 216, SMALL, 1, 6000,
+     {{G_HR, 2, 0, 0}, {0, 0, 0, 0}}, 0},
+    {"Field Satchel", "Your item pouch has 40 slots, 8 more.", 305, 482, -136, 298, NOTABLE, 1, 39000,
+     {{G_HR, 4, 0, 0}, {0, 0, 0, 0}}, 0},
+    {"Bottomless Pouch", "Your item pouch has 48 slots, 8 more.", 305, 560, -158, 299, KEYSTONE, 1, 78000,
+     {{G_HR, 7, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Message in a Bottle", "Demondrugs and Armorskins stack 2 higher.", 16, -135, -178, 0, NOTABLE, 1, 4000,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Smuggler's Cache", "Max Potions and Lifepowders: 1 higher.", 32, 781, 471, 0, NOTABLE, 1, 60000,
@@ -626,7 +632,7 @@ static const u8 land_styles[STYLES][3][3] = {
     {{0x68, 0x58, 0x4e}, {0xc0, 0xb2, 0x9e}, {0xb0, 0xa0, 0x8c}}, /* volcanic */
     {{0x7a, 0x48, 0x38}, {0xdc, 0xbc, 0xa4}, {0xce, 0xa8, 0x90}}, /* the pact's */
 };
-#define PACT_BLOBS_FIRST 625
+#define PACT_BLOBS_FIRST 631
 static const blob_t blobs[] = {
     {0, 0, 150, 150, S_HOME},
     {9, -92, 60, 71, S_HOME},
@@ -1253,6 +1259,12 @@ static const blob_t blobs[] = {
     {96, -2425, 83, 56, S_SNOW},
     {-13, -2485, 63, 63, S_SNOW},
     {19, -2468, 66, 50, S_SNOW},
+    {405, -108, 58, 54, S_HOME},
+    {442, -124, 40, 34, S_HOME},
+    {482, -136, 64, 56, S_HOME},
+    {520, -148, 44, 36, S_HOME},
+    {560, -160, 78, 66, S_HOME},
+    {588, -176, 40, 34, S_HOME},
     {105, 261, 69, 63, S_PACT},
     {84, 261, 37, 29, S_PACT},
     {360, 587, 52, 62, S_PACT},
@@ -1315,7 +1327,7 @@ static const u8 perk_region[PERKS] = {
     2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6,
     5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 0, 0, 0, 0, 0, 8, 0, 0, 3, 3,
-    3, 3, 3, 3, 3, 3, 8, 2, 0, 0, 0, 0, 0,
+    3, 3, 3, 3, 3, 3, 8, 2, 0, 0, 3, 3, 3, 0, 0, 0,
 };
 static const u8 mark_colours[][3] = {
     {0x7a, 0x5a, 0x38}, /* # */

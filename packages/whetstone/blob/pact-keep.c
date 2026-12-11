@@ -29,7 +29,7 @@ static void stash(u16 *slot) {
 static void lose_pouch(u8 *q, u8 *hunter) {
   u16 *live = live_pouch(hunter); /* there: seal() checked */
   /* The HUD's copy is found only on EU: trusted where enough slots match that it isn't chance. */
-  u16 *bar = (u16 *)(q + HUD_POUCH);
+  u16 *bar = hud_pouch(q);
   if (pouch_items() < BAR_MATCH || !same_pouch(bar)) bar = 0;
   u16 *pouch = (u16 *)(save + SAVE_POUCH);
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
@@ -122,7 +122,7 @@ static int has_healing(u8 *header) {
  * same slot (as lose_pouch).
  */
 static void take_one(u8 *q, u8 *hunter, u32 s) {
-  u16 *pouch = (u16 *)(save + SAVE_POUCH) + s * 2, *bar = (u16 *)(q + HUD_POUCH) + s * 2;
+  u16 *pouch = (u16 *)(save + SAVE_POUCH) + s * 2, *bar = hud_pouch(q) + s * 2;
   u16 *live = hunter ? (u16 *)(hunter + HUNTER_POUCH) + s * 2 : 0;
   const u16 item = pouch[0], n = pouch[1];
   if (!item || !n) return;
@@ -235,7 +235,7 @@ static void cap_edge(u8 *hunter, u32 below) {
 
 /* The HUD's copy of the pouch where it holds what the save's does (Lost pouch's rule), else 0. */
 static u16 *bar_copy(u8 *q) {
-  u16 *bar = (u16 *)(q + HUD_POUCH);
+  u16 *bar = hud_pouch(q);
   return pouch_items() >= BAR_MATCH && same_pouch(bar) ? bar : 0;
 }
 
@@ -293,7 +293,7 @@ static void no_shots_frame(u8 *q, u8 *hunter) {
   if (!bowgun(hunter)) return;
   drop_spread((u16 *)(save + SAVE_POUCH));
   drop_spread((u16 *)(hunter + HUNTER_POUCH));
-  if (shots_bar) drop_spread((u16 *)(q + HUD_POUCH));
+  if (shots_bar) drop_spread(hud_pouch(q));
   if (hunter[SHOT] >= CRAG_FIRST && hunter[SHOT] <= CLUST_LAST) {
     hunter[LOADED] = 0;
     *(s16 *)(hunter + RESERVE) = 0;

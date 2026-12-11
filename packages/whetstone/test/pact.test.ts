@@ -916,6 +916,37 @@ test("lost pouch keeps what the item box has no room for, in every copy, and the
   );
 });
 
+test("lost pouch empties the item bar's copy where more pouch slots moved it (rf_pouch_live)", () => {
+  const lost = penalty(/^Lost pouch/);
+  const LIVE_FN = 0x09b60000;
+  const MOVED = 0x09f40000; // the live pouch in Whetstone's save data
+  const q = quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, {
+    ...EXTERNS,
+    rf_pouch_live: LIVE_FN,
+  } as typeof EXTERNS);
+  q.cpu.native.set(LIVE_FN, () => MOVED);
+  questOffering(lost, 1, "hunt", q);
+  const pouch = [0x000a_0001, 0x0005_0003, 0x0002_0004];
+  q.cpu.load(POUCH, pouch);
+  q.cpu.load(HUNTER_POUCH, pouch);
+  q.cpu.load(MOVED, pouch);
+  const HUD_POUCH = HUD - 0x9a;
+  [1, 10, 3, 5, 4, 2].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  take(q, lost);
+  for (const at of [POUCH, HUNTER_POUCH, MOVED]) {
+    assert.deepEqual(
+      [0, 1, 2].map((k) => q.cpu.u32(at + k * 4)),
+      [0, 0, 0],
+      at.toString(16),
+    );
+  }
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((k) => q.cpu.u16(HUD_POUCH + k * 2)),
+    [1, 10, 3, 5, 4, 2],
+    "the HUD's old place is left alone",
+  );
+});
+
 test("lost pouch leaves memory before the HUD alone where too few slots match to trust it", () => {
   const lost = penalty(/^Lost pouch/);
   const { q } = questOffering(lost);

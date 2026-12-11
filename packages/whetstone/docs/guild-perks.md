@@ -50,7 +50,7 @@ notable, keystone) at the rank its gates ask. The early tree is cheaper, so a ne
 buys a first perk within a few quests: the hubs off the Guild Hall cost 500
 (Poogie's Pen 1,000), a road's first perk 1,500 and its second 4,000 to
 8,000, and the Bestiary's 1-star row a third of the rest's rate and its
-2-star row half. The whole tree costs about 6.7 million (7.1 million with
+2-star row half. The whole tree costs about 7.4 million (7.8 million with
 the Hunter's Pact), a monster's island 16,000 to 330,000 in hunt perks, so
 Guild Points run out long before the tree does. With `guild.perks` on, a
 cleared Village quest pays Guild Points too: half its Pokke points (the
@@ -71,7 +71,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 288 perks past the Guild Hall, 300 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
+The tree holds 291 perks past the Guild Hall, 303 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the
@@ -100,7 +100,8 @@ a stat:
   hunting with no armor (a weapon is fine), gated by quests done that way;
   its keystone, a true Evade +3, is secret.
 - The Field Pouch (east): stacks, paint (twice as long, then all quest),
-  tool belts (after the starter perks' Careful Hand), sturdier picks and nets
+  tool belts (after the starter perks' Careful Hand), more pouch slots on an
+  islet past Tool Belt, sturdier picks and nets
   and the gathering kits, gated by tools
   broken and deposits. The Forager, past them: gathering by hand, gated by
   points gathered that way (quicker, rarer finds, more gathers).
@@ -236,7 +237,12 @@ and Bone a true Evade +3, two frames more than Evade +2.
 The Field Pouch: its stack perks carry more: Field Pouch Potions, Mega
 Potions, Antidotes and Whetstones 5 more, Knife Belt throwing knives 10 more,
 Powder Kegs barrel bombs 2 more, Trapper's Pouch 2 of each trap, Tool Belt
-pickaxes and bug nets to 10, Chart Table Hot and Cool Drinks 5 more. Fresh
+pickaxes and bug nets to 10, Chart Table Hot and Cool Drinks 5 more. Belt
+Pouch (HR 2), Field Satchel (HR 4) and Bottomless Pouch (HR 7), a road off
+Tool Belt, each give the item pouch 8 more slots, from 24 to 32, 40 and 48:
+the item bar scrolls through them all in a quest, and in town the pouch's
+lists page through them (see [More pouch slots](pouch-slots.md)). A refund
+waits until the 8 slots it takes away are empty, and the panel says so. Fresh
 Paint makes paint last twice as long and Lasting Paint all quest. Sturdy
 Picks and Sturdy Nets break half as often. Early Delivery (HR 4) puts the
 supplies a quest hands out later in the box from the start. The Pickaxe Kit and Bugnet Kit

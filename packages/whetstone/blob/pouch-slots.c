@@ -1,6 +1,8 @@
 /*
- * More pouch slots (for testing in game, ModsOptions.pouchSlots; the Guild
- * perks later): the item pouch grows from 24 slots to rf_pouch_slots.
+ * More pouch slots: the item pouch grows from 24 slots by 8 with each of the
+ * Guild perks Belt Pouch, Field Satchel and Bottomless Pouch (perks-pouch.c,
+ * rf_save_data's pouch_perks), up to 48; for testing in game,
+ * ModsOptions.pouchSlots (rf_pouch_slots) gives every save that many.
  *
  * src/patches/pouch-slots.ts moves the live pouch (W, save +0x6AEA6) into
  * rf_save_data's `pouch`, where it has room for RF_POUCH_MAX slots and the
@@ -41,8 +43,11 @@
 #include "rf.h"
 #include "rf-util.h"
 
-/* Constant, not an address: the pouch's slots, 24 to RF_POUCH_MAX. */
-extern const u8 rf_pouch_slots[];
+/*
+ * Constant, not an address: the pouch's slots for testing, 24 to RF_POUCH_MAX; 0 for the perks'.
+ * Weak, so the compiler keeps the test against 0 (it takes a plain extern's address to be nonzero).
+ */
+extern const u8 rf_pouch_slots[] __attribute__((weak));
 extern const u32 rf_pouch_eboot[];
 extern const u32 rf_pouch_quest[];
 /* pouch_slot's `ori`, the low half of W's offset from the save past 0x60000. */
@@ -80,6 +85,7 @@ static u8 page;       /* the page of the window the last list header showed */
 static u8 shown;      /* a list header was drawn since the last pad read */
 static u8 roaming;       /* the town's frame last saw the hunter free */
 static u32 prev;      /* the buttons last frame */
+static u8 had;        /* the slots when last seen */
 static u32 eaten;     /* a button kept from the game until it's let go */
 static u8 combining; /* the START menu's Combine ran since the last pad read */
 static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
@@ -91,7 +97,11 @@ static u8 sought;    /* an item panel moved the window since the last pad read *
 #define SAVE_BOX 0x3428
 
 static u32 slots(void) {
-  const u32 n = (u32)rf_pouch_slots;
+  u32 n = (u32)rf_pouch_slots;
+  if (!n) {
+    const u8 owned = rf_save_data()->pouch_perks;
+    n = GAME_SLOTS + 8 * ((owned & 1) + ((owned >> 1) & 1) + ((owned >> 2) & 1));
+  }
   return n < GAME_SLOTS ? GAME_SLOTS : n > RF_POUCH_MAX ? RF_POUCH_MAX : n;
 }
 
@@ -157,6 +167,25 @@ static void shift(u32 to) {
 /* The window back at 0, for code that takes P as the first 24 slots (item-sets.c). */
 void rf_pouch_home(void) {
   if (off) shift(0);
+}
+
+/* W, for the pact's copies of the pouch (pact-keep.c), which were the HUD's before the move. */
+u16 *rf_pouch_live(void) { return save_at ? &live()[0][0] : 0; }
+
+/*
+ * The slots changed (a perk bought or refunded in the Guild Hall): the slots between the two
+ * were past the pouch, where only the bow's marker is, and a refund waits for its slots to be
+ * empty (perks-pouch.c), so they're cleared, the marker going where the next quest puts it.
+ */
+static void resized(void) {
+  const u32 n = slots();
+  if (n == had) return;
+  const u32 lo = n < had ? n : had, hi = n < had ? had : n;
+  u16(*w)[2] = live();
+  for (u32 k = lo; k <= hi && k < RF_POUCH_ROOM; k++) {
+    if (k >= GAME_SLOTS && k != n) w[k][0] = w[k][1] = 0;
+  }
+  had = (u8)n;
 }
 
 /* The slot holding `item` (0: an empty one), the window's first; or -1. */
@@ -274,6 +303,7 @@ static void pad(u8 *ctrl) {
   }
   if (quest_in()) return;
   if (stashed) unstash_extra();
+  resized();
   const u32 last = slots() - GAME_SLOTS;
   /*
    * The START menu's Combine reaches the pouch through pouch_slot alone, as in a quest:
@@ -334,6 +364,7 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   for (u32 k = 0; k < GAME_SLOTS; k++) w[at + k][0] = p[k][0], w[at + k][1] = p[k][1];
   /* Past the marker: nothing, should the slots have been more before. */
   for (u32 k = slots() + 1; k < RF_POUCH_ROOM; k++) w[k][0] = w[k][1] = 0;
+  had = (u8)slots();
   off = 0;
   d->pouch_window = 0;
   for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[k][0], p[k][1] = w[k][1];
