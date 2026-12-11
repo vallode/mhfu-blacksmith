@@ -57,6 +57,8 @@ packages/mhfu-extract/**/*.iso
 apps/randomfu/dist/
 apps/whetstone/dist/
 apps/adhoc-server/dist/
+# The event quest editor's saved quests (pnpm --filter whetstone quest-editor)
+packages/whetstone/event-quests/
 
 # Eval runs (apps/discord-bot/eval)
 .claude/hillclimb/

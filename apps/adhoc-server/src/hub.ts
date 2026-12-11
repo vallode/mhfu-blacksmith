@@ -92,6 +92,7 @@ import {
 } from "./ghost.js";
 import { type Linker } from "./link.js";
 import { MARKS_ASK_GAP_MS, isMarksAsk, type Marks } from "./marks.js";
+import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import {
   HALLS,
   HALL_PORT,
@@ -142,6 +143,8 @@ export interface HubOptions {
   linker?: Linker;
   /** Answers a disc's MARKS_ASK in a hall with its hunters' marks (marks.ts); with `linker` only. */
   marks?: Marks;
+  /** Hands out event quests to any disc that asks (events.ts); off when undefined. */
+  events?: EventQuests;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -207,6 +210,8 @@ const CHAT_SLOW_DOWN = chatText("You are sending messages too often, please slow
 /** Told to each of two players whose PPSSPPs share a MAC, once they're both linked. */
 const SHARED_MAC = chatText("Another PPSSPP here has your MAC: change it in Networking");
 const BEACON_NUMBER = macNumber(BEACON_BSSID);
+/** No player may log in as the beacon: discs take what comes from it as the server's. */
+const BEACON_MAC = macKey(BEACON_BSSID, 0);
 /** How long a player who was welcomed isn't welcomed again. */
 const WELCOME_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -221,6 +226,9 @@ class Conn {
   inbuf: Uint8Array = EMPTY;
   /** When the hub last answered this connection's MARKS_ASK (marks.ts). */
   marksAt?: number;
+  /** On a login: the second its player's event quest asks are counted in, and how many it has made. */
+  eventsSecond?: number;
+  eventsAsked?: number;
   /** What's waiting to be sent, in one buffer: out[0..outLen). */
   out?: Uint8Array;
   outLen = 0;
@@ -392,6 +400,7 @@ export class Hub {
             !/^[A-Z0-9]{9}$/.test(product) ||
             mac === BROADCAST ||
             mac === HUB ||
+            mac === BEACON_MAC ||
             mac === "000000000000" ||
             name[0] === 0
           ) {
@@ -740,7 +749,10 @@ export class Hub {
         // packets came to it only to be read, above; linking still goes to the linker.
         const hall = (owner ?? this.users.get(conn.mac!))?.group?.hall ?? -1;
         if (hall >= 0 && dport === HALL_PORT) continue;
-        if (this.options.linker) this.link(conn, dport, payload);
+        // The port can't tell: PPSSPP adds each player's own offset to it. With no
+        // event quests on the hub, types 13 and 15 are the linker's like any other.
+        if (this.options.events && isEventsPacket(payload)) this.eventQuests(conn, dport, payload);
+        else if (this.options.linker) this.link(conn, dport, payload);
         continue;
       }
       const kind = ghostKind(payload);
@@ -887,6 +899,28 @@ export class Hub {
     out[at + 13] = size >>> 24;
     out.set(payload, at + PDP_HEADER);
     this.schedule(to);
+  }
+
+  /**
+   * An event quest packet (events.ts): answered from the beacon, at most
+   * EVENTS_PER_SECOND asked a second a player (its login, by MAC), however
+   * many PDP connections it has.
+   */
+  private eventQuests(conn: Conn, port: number, payload: Uint8Array): void {
+    const events = this.options.events;
+    if (!events || conn.closed) return;
+    const who = (conn.mac !== undefined && this.users.get(conn.mac)) || conn;
+    const second = Math.floor(this.now() / 1000);
+    if (who.eventsSecond !== second) {
+      who.eventsSecond = second;
+      who.eventsAsked = 0;
+    }
+    // Every packet counts, answered or not: each costs a lookup.
+    if (who.eventsAsked! >= EVENTS_PER_SECOND) return;
+    who.eventsAsked!++;
+    const reply = events.answer(payload);
+    if (!reply) return;
+    this.datagram(BEACON_BSSID, port, conn, reply);
   }
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */

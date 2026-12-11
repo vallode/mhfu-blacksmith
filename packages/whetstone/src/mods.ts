@@ -89,6 +89,7 @@ import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
 import { pouchSlots } from "./patches/pouch-slots.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
+import { eventQuests } from "./patches/event-quests.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
@@ -343,6 +344,7 @@ export const MENU_FEATURES = {
     peddlerPack,
     bestiary,
     hunterMarks,
+    eventQuests,
     buttonIconsFeature,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -427,6 +429,8 @@ export const CALL_ORDER = [
   saveAnywhere,
   // hunter-marks.c knows its call by its site.
   hunterMarks,
+  // event-quests.c knows its call by its site.
+  eventQuests,
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",

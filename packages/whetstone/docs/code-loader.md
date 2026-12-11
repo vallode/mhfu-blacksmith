@@ -52,8 +52,9 @@ it. It's left out altogether if that's still too big, or if every part of the
 blob goes with the menu. Two checks catch it:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 448 KB to be left for what's built per disc (379 KB with the
-  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB).
+  requires 404 KB to be left for what's built per disc (379 KB with the
+  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
+  368 KB on EU with event quests in, when this was lowered from 448 KB).
   randomfu's test of the same name adds its own objects, and runs only with
   `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc with something that didn't fit, and on
