@@ -207,10 +207,15 @@ Left at 24 for now:
 - the stack copy of 24 in 0x08819810;
 - in game_task, the delivery list and the two random picks (a Melynx's
   steal), so those don't see the extension;
-- Whetstone's own pouch loops: bulk combine, easy gathering, endless hunts,
-  item sets (the first 24), and the pact's penalties but Lost pouch (the
-  first 24: its copy of the item bar's pouch is W, through `rf_pouch_live`).
-  Lost pouch sends slots 24 on to the box too (`rf_pouch_size`).
+- in Whetstone's own code, saving an item set (the first 24, as the game's
+  pouch the set copies), and what decides which pacts are offered (the
+  first 24, the hunter's copy).
+
+Whetstone's own pouch code walks the whole pouch through `rf_pouch_live` and
+`rf_pouch_size`: bulk combine, easy gathering, the Guild perks' kits, endless
+hunts' restock, loading an item set (it takes from slots 24 on before the
+box, and empties them to the box), and the pact's penalties (Lost pouch,
+Light pack, No rapid fire's Crag and Clust S, Dry and Butterfingers).
 
 ## Milestones
 

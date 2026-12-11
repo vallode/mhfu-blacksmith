@@ -636,6 +636,8 @@ static u8 fumble_wait;            /* frames until a hit drops another find */
 #define FUMBLE_WAIT 30
 /* The pouch at the seal: a find is what it holds more of now. */
 static u16 sealed_pouch[POUCH_SLOTS * 2];
+/* And the live pouch's slots past 24 at the seal (pouch-slots.c): sealed_pouch is the first 24. */
+static u16 sealed_extra[(RF_POUCH_MAX - POUCH_SLOTS) * 2];
 /* A small strip at the top, for what a gathering pact just did. */
 enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY };
 static u8 toast_kind, toast_frames;

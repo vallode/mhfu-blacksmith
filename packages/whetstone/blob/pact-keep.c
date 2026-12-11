@@ -21,6 +21,18 @@ static void stash(u16 *slot) {
 }
 
 /*
+ * The live pouch's slots past 24, where pouch-slots.c is linked and has more
+ * than the game's 24; else 0, so a loop over them does nothing. Slot N, the
+ * bow's marker, is past them.
+ */
+static u16 *pouch_extra(void) {
+  u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
+  return w && rf_pouch_size() > POUCH_SLOTS ? w : 0;
+}
+/* The slots the pouch has: the live pouch's N where it has more than 24, else the game's 24. */
+static u32 pouch_slots(void) { return pouch_extra() ? rf_pouch_size() : POUCH_SLOTS; }
+
+/*
  * Lost pouch: everything in it goes to the item box, as if left at home,
  * from the save's pouch, the hunter's copy, which the game uses in the
  * quest, and the HUD's, where it holds the same; what doesn't fit stays in
@@ -40,10 +52,9 @@ static void lose_pouch(u8 *q, u8 *hunter) {
     if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
   }
   /* More pouch slots (pouch-slots.c): slots 24 on are only in its pouch. */
-  u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
+  u16 *w = pouch_extra();
   if (!w) return;
-  const u32 n = rf_pouch_size();
-  for (u32 k = POUCH_SLOTS * 2; k < n * 2; k += 2) {
+  for (u32 k = POUCH_SLOTS * 2; k < pouch_slots() * 2; k += 2) {
     if (!w[k] || !w[k + 1]) w[k] = w[k + 1] = 0;
     else stash(w + k);
   }
@@ -53,6 +64,21 @@ static void lose_pouch(u8 *q, u8 *hunter) {
 static u32 held_in(const u16 *p, u32 item) {
   u32 n = 0;
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) n += p[k] == item ? p[k + 1] : 0;
+  return n;
+}
+
+/* How many of `item` the live pouch holds past slot 24 (pouch-slots.c), where it has more. */
+static u32 extra_held(u32 item) {
+  u16 *w = pouch_extra();
+  if (!w) return 0;
+  u32 n = 0;
+  for (u32 k = POUCH_SLOTS; k < pouch_slots(); k++) n += w[k * 2] == item ? w[k * 2 + 1] : 0;
+  return n;
+}
+/* And how many it held there at the seal: sealed_pouch is the first 24. */
+static u32 sealed_extra_held(u32 item) {
+  u32 n = 0;
+  for (u32 k = 0; k < (RF_POUCH_MAX - POUCH_SLOTS) * 2; k += 2) n += sealed_extra[k] == item ? sealed_extra[k + 1] : 0;
   return n;
 }
 
@@ -104,6 +130,9 @@ static void dry_call(u8 *arg) {
   if (m->handled || !dry || !save || m->site != (u32)rf_pact_dry_site) return;
   const u32 slot = m->args[1] & 0xffff;
   const u16 *pouch = (const u16 *)(save + SAVE_POUCH) + (slot < POUCH_SLOTS ? slot : 0) * 2;
+  /* Slots past 24 are only in the live pouch (pouch-slots.c), where it has more. */
+  u16 *w = pouch_extra();
+  if (w && slot >= POUCH_SLOTS && slot < pouch_slots()) pouch = w + slot * 2;
   if (!pouch[1] || !is_healing(pouch[0])) return;
   dry_empty[0] = pouch[0];
   dry_empty[1] = 0;
@@ -112,7 +141,10 @@ static void dry_call(u8 *arg) {
   toast(TOAST_DRY, pouch[0], 60);
 }
 
-/* Whether the pouch, or the quest's supply box, has a healing item (Dry's cost). */
+/*
+ * Whether the pouch, or the quest's supply box, has a healing item (Dry's
+ * cost). The first 24 decide whether it's offered, as NEEDS_POUCH does.
+ */
 static int has_healing(u8 *header) {
   const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
@@ -128,9 +160,17 @@ static int has_healing(u8 *header) {
 /*
  * One of the pouch's slot `s` gone: from the save's pouch, the hunter's
  * copy where it holds the same item, and the item bar's where it holds the
- * same slot (as lose_pouch).
+ * same slot (as lose_pouch). Slots past 24 are only in the live pouch.
  */
 static void take_one(u8 *q, u8 *hunter, u32 s) {
+  if (s >= POUCH_SLOTS) {
+    u16 *w = pouch_extra();
+    if (!w || s >= pouch_slots()) return;
+    u16 *at = w + s * 2;
+    if (!at[0] || !at[1]) return;
+    if (!--at[1]) at[0] = 0;
+    return;
+  }
   u16 *pouch = (u16 *)(save + SAVE_POUCH) + s * 2, *bar = hud_pouch(q) + s * 2;
   u16 *live = hunter ? (u16 *)(hunter + HUNTER_POUCH) + s * 2 : 0;
   const u16 item = pouch[0], n = pouch[1];
@@ -196,20 +236,24 @@ static void fumbles(u8 *q, u8 *hunter) {
   u8 *header = header_of(q);
   const u32 target = header ? *(u16 *)(header + H_TARGET_ID) : 0;
   const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
-  u32 pick = POUCH_SLOTS, n = 0;
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
-    const u32 item = pouch[k * 2];
-    if (!item || !pouch[k * 2 + 1] || !is_gathered(item)) continue;
-    if (held_in(pouch, item) <= held_in(sealed_pouch, item)) continue;
+  /* Slots 24 on are only in the live pouch (pouch-slots.c), where it has more. */
+  u16 *w = pouch_extra();
+  const u32 slots = pouch_slots();
+  u32 pick = slots, n = 0;
+  for (u32 k = 0; k < slots; k++) {
+    const u16 *at = k < POUCH_SLOTS ? pouch + k * 2 : w + k * 2;
+    const u32 item = at[0];
+    if (!item || !at[1] || !is_gathered(item)) continue;
+    if (held_in(pouch, item) + extra_held(item) <= held_in(sealed_pouch, item) + sealed_extra_held(item)) continue;
     if (item == target) {
       pick = k;
       break;
     }
     if (!random(++n)) pick = k;
   }
-  if (pick == POUCH_SLOTS) return;
+  if (pick == slots) return;
   fumble_wait = FUMBLE_WAIT;
-  toast(TOAST_DROPPED, pouch[pick * 2], 60);
+  toast(TOAST_DROPPED, pick < POUCH_SLOTS ? pouch[pick * 2] : w[pick * 2], 60);
   take_one(q, hunter, pick);
 }
 
@@ -266,6 +310,15 @@ static void light_pack(u8 *q, u8 *hunter) {
     live[k] = pouch[k], live[k + 1] = pouch[k + 1];
     if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
   }
+  /* Slots past 24 are only in the live pouch (pouch-slots.c). */
+  u16 *w = pouch_extra();
+  for (u32 k = POUCH_SLOTS * 2; w && k < pouch_slots() * 2; k += 2) {
+    if (!is_shot(w[k]) || w[k + 1] < 2) continue;
+    const u16 half = (u16)(w[k + 1] / 2);
+    u16 away[2] = {w[k], half};
+    stash(away);
+    w[k + 1] = (u16)(w[k + 1] - (half - away[1]));
+  }
 }
 
 /* The pouch `p`'s Crag and Clust S, gone. */
@@ -288,6 +341,13 @@ static void no_shots_seal(u8 *q, u8 *hunter) {
     live[k] = pouch[k], live[k + 1] = pouch[k + 1];
     if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
   }
+  /* Slots past 24 are only in the live pouch (pouch-slots.c). */
+  u16 *w = pouch_extra();
+  for (u32 k = POUCH_SLOTS * 2; w && k < pouch_slots() * 2; k += 2) {
+    if (!is_crag_clust(w[k])) continue;
+    if (w[k + 1]) stash(w + k);
+    else w[k] = 0;
+  }
   u32 *flags = rapid_at ? 0 : rapid_flags(hunter);
   if (flags) {
     rapid_at = flags;
@@ -303,6 +363,11 @@ static void no_shots_frame(u8 *q, u8 *hunter) {
   drop_spread((u16 *)(save + SAVE_POUCH));
   drop_spread((u16 *)(hunter + HUNTER_POUCH));
   if (shots_bar) drop_spread(hud_pouch(q));
+  /* Slots past 24 are only in the live pouch (pouch-slots.c). */
+  u16 *w = pouch_extra();
+  for (u32 k = POUCH_SLOTS * 2; w && k < pouch_slots() * 2; k += 2) {
+    if (is_crag_clust(w[k])) w[k] = w[k + 1] = 0;
+  }
   if (hunter[SHOT] >= CRAG_FIRST && hunter[SHOT] <= CLUST_LAST) {
     hunter[LOADED] = 0;
     *(s16 *)(hunter + RESERVE) = 0;
@@ -490,6 +555,12 @@ static void seal(u8 *q) {
   if (save) {
     const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
     for (u32 k = 0; k < POUCH_SLOTS * 2; k++) sealed_pouch[k] = pouch[k];
+  }
+  /* The live pouch's slots past 24 (pouch-slots.c), as Butterfingers finds them at the seal. */
+  u16 *w = pouch_extra();
+  for (u32 k = 0; k < (RF_POUCH_MAX - POUCH_SLOTS) * 2; k++) sealed_extra[k] = 0;
+  if (w) {
+    for (u32 k = POUCH_SLOTS * 2; k < pouch_slots() * 2; k++) sealed_extra[k - POUCH_SLOTS * 2] = w[k];
   }
   if (header) list_in_text(header);
   /* The quest file changed: have the loader read it again next time. */

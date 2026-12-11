@@ -1,10 +1,11 @@
 /*
  * Item sets: the Item Box's menu gets an "Item Sets" row, after Sell Item,
  * with 16 sets of the item pouch, kept in Whetstone's save data. Each set is
- * a snapshot of the pouch: every slot's item and amount, in order. In the
- * list, the confirm button loads the highlighted set: everything in the
- * pouch the set doesn't have goes to the Item Box, and the set's items come
- * out of the box into their slots. △ registers the pouch as the set, □
+ * a snapshot of the pouch: the first 24 slots' item and amount, in order. In
+ * the list, the confirm button loads the highlighted set: everything in the
+ * pouch the set doesn't have (its slots past 24 too) goes to the Item Box,
+ * and the set's items come out of those slots or the box into their slots. △
+ * registers the pouch's first 24 slots as the set, □
  * deletes it (each asks first when it would lose a set) and SELECT names it
  * with the game's keyboard, the one it names things with in town. A set the
  * pouch and the box together can't fill is red in the list, and so are the
@@ -46,6 +47,14 @@ extern const u8 rf_sprite_draw[];
 extern const u8 rf_item_bar_hunter[]; /* hunter(object, index) */
 extern u8 *const rf_item_bar_object[];
 extern const u8 rf_item_bar[]; /* bar(hunter): the item bar, after the pouch changed */
+
+/*
+ * More pouch slots (pouch-slots.c): the live pouch, where slots 24 on are, and
+ * its slots N; and the town's window back at its first slot, the sets' 24.
+ */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+__attribute__((weak)) u32 rf_pouch_size(void);
+__attribute__((weak)) void rf_pouch_home(void);
 
 /* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
 #define CURSOR 0x36
@@ -162,6 +171,47 @@ static void put(slot_t *p, u32 amount) {
   if (p->amount <= 0) p->item = 0, p->amount = 0;
 }
 
+/*
+ * The live pouch (pouch-slots.c), and its slots past the first 24, which only it
+ * has: 0 when pouch-slots isn't in, or the pouch has the game's 24.
+ */
+static u16 *extra_pouch(u32 *slots) {
+  *slots = 0;
+  u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
+  if (!w) return 0;
+  const u32 n = rf_pouch_size();
+  if (n <= SLOTS) return 0;
+  *slots = n;
+  return w;
+}
+
+/* Takes up to `amount` of `item` out of the live pouch's slots past 24; how many it took. */
+static u32 take_extra(u16 *w, u32 n, u32 item, u32 amount) {
+  u32 took = 0;
+  for (u32 k = SLOTS; k < n && took < amount; k++) {
+    slot_t *s = (slot_t *)(w + k * 2);
+    if (s->item != item || s->amount <= 0) continue;
+    u32 got = (u32)s->amount;
+    if (got > amount - took) got = amount - took;
+    took += got;
+    s->amount -= (s16)got;
+    if (!s->amount) s->item = 0;
+  }
+  return took;
+}
+
+/* The live pouch's slots past 24, which no set holds, to the box; whether any stayed. */
+static int clear_extra(u16 *w, u32 n) {
+  int stayed = 0;
+  for (u32 k = SLOTS; k < n; k++) {
+    slot_t *s = (slot_t *)(w + k * 2);
+    if (!s->item || s->amount <= 0) continue;
+    put(s, (u32)s->amount);
+    if (s->item && s->amount > 0) stayed = 1;
+  }
+  return stayed;
+}
+
 static void item_bar(void) {
   if (!*rf_item_bar_object) return;
   const u32 hunter =
@@ -173,12 +223,15 @@ static void item_bar(void) {
  * The set into the pouch: first relocate/merge items already in the pouch into
  * their matching target slots (so reordering works even when the box is full),
  * then send excess/unwanted items to the box, then take what's still missing
- * from the box without exceeding the item's carry limit across the whole pouch.
+ * from the pouch's slots past 24 (more pouch slots) or the box without
+ * exceeding the item's carry limit across the whole pouch.
  */
 static void load(u32 set) {
   slot_t *p = pouch();
   const u16 *items = set_items(set);
   const u8 *amounts = set_amounts(set);
+  u32 extra = 0;
+  u16 *w = extra_pouch(&extra);
   u32 kept = 0, missing = 0;
   for (u32 k = 0; k < SLOTS; k++) {
     if (!p[k].item || p[k].amount <= 0) p[k].item = 0, p[k].amount = 0;
@@ -224,13 +277,21 @@ static void load(u32 set) {
     const u32 have = p[k].item == item ? (u32)p[k].amount : 0;
     u32 max_here = cap > elsewhere ? cap - elsewhere : 0;
     u32 target = want < max_here ? want : max_here;
-    const u32 got = have < target ? take(item, target - have) : 0;
+    u32 got = 0;
+    /* Slots past 24 first: their items are the pouch's, and go on to the box otherwise. */
+    if (have < target) {
+      const u32 need = target - have;
+      got = extra ? take_extra(w, extra, item, need) : 0;
+      if (got < need) got += take(item, need - got);
+    }
     if (have + got) p[k].item = (u16)item, p[k].amount = (s16)(have + got);
     if (have + got < want) {
       short_by[k] = 1;
       missing++;
     }
   }
+  /* What the takes left in the live pouch's slots past 24: the box, or stays. */
+  if (extra && clear_extra(w, extra)) kept++;
   item_bar();
   shown = set + 1;
   stale = 1;
@@ -299,9 +360,10 @@ static void naming(void) {
  * Which slots of each set the pouch and the box together can't fill, as a
  * load would fill them (in slot order, each up to its stack limit). Run
  * when the row opens and after each change: only the sets change the box
- * and the pouch while it's open. The box and the pouch are counted once,
- * by item. A load's sends to the box are played out in slot order, using
- * up the room in the box's stacks of each item and then its free slots: a
+ * and the pouch while it's open. The box and the pouch (slots 24 on too)
+ * are counted once, by item. A load's sends to the box are played out in
+ * slot order, using up the room in the box's stacks of each item and then
+ * its free slots: a
  * pouch stack the box can't take (can_store refuses it, or the room ran
  * out) stays where it is, so it blocks its slot unless it's the slot's
  * item, what stays isn't there for the set's other slots, and it counts
@@ -311,6 +373,8 @@ static u32 totals[ITEM_IDS];
 
 static void check(void) {
   const slot_t *b = box_slots(), *p = pouch();
+  u32 extra = 0;
+  const u16 *w = extra_pouch(&extra);
   for (u32 k = 0; k < ITEM_IDS; k++) totals[k] = 0;
   u32 free_slots = 0;
   for (u32 k = 0; k < BOX_SLOTS + SLOTS; k++) {
@@ -320,6 +384,11 @@ static void check(void) {
       continue;
     }
     if (s->item < ITEM_IDS) totals[s->item] += (u32)s->amount;
+  }
+  /* Slots past 24 are the pouch's too: a load takes from them before the box. */
+  for (u32 k = SLOTS; k < extra; k++) {
+    const u16 *s = w + k * 2;
+    if (s[0] && (s16)s[1] > 0 && s[0] < ITEM_IDS) totals[s[0]] += s[1];
   }
   /* Each pouch stack: whether the box takes its item, and the room in the box's stacks of it. */
   u8 storable[SLOTS];
@@ -437,9 +506,6 @@ static void check(void) {
 }
 
 /* A frame of the open row: the buttons pressed; what the menu gets back. */
-/* More pouch slots' window in town back at the pouch's first slot (pouch-slots.c), when it's in. */
-__attribute__((weak)) void rf_pouch_home(void);
-
 static u32 run(u8 *q, u32 b) {
   u8 *hud = *rf_town_hud;
   if (hud) *(u32 *)(hud + HUD_HELP) &= ~(u32)HELP_BAR; /* the help is ours */

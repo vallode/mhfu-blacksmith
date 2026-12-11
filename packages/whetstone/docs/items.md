@@ -141,12 +141,16 @@ slots first. The finder matches the EU, US, JP and FUC discs.
 `pouch.itemSets`: the Item Box's menu (the house's and the farm's) gets an
 Item Sets row after Sell Item. It opens a list of 16 sets, 8 a page (left
 and right turn the page), with the highlighted set's items beside it. Each
-set is a snapshot of the item pouch: every slot's item and amount, in
-order, so the item bar's order comes back too, and its items show with
-the game's own icons, as the pouch shows them. The confirm button loads
+set is a snapshot of the item pouch: each of the first 24 slots' item and
+amount, in order, so the item bar's order comes back too, and its items show
+with the game's own icons, as the pouch shows them. The confirm button loads
 the set: what the pouch holds that the set doesn't (and anything over the
 set's amount) goes to the Item Box, then each slot takes its item out of
-the box, up to the set's amount and the item's stack limit. A set the
+the box, up to the set's amount and the item's stack limit. With [more pouch
+slots](pouch-slots.md) the whole pouch is loaded: the items in slots past 24
+go to the box like the rest, and a set's items are taken from those slots
+before the box (what the box can't take stays); registering still takes the
+first 24. A set the
 pouch and the box together can't fill is red in the list, and so is each
 amount they lack (worked out as a load would fill the slots, when the row
 opens and after each change); after a load, the help says how many were
