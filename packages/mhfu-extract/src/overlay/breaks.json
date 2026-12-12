@@ -12,8 +12,74 @@
     "event counter (monster +0x579), not a part's flinches, and the parts are the capsules of the",
     "hitzone part the break is named after. source: where the call is (vaddr, EU). Ceanataur shells:",
     "the shell's break type follows its skull (monster +0x4AE: 0 -> 1, 1 -> 2, 2 -> 3) for Shogun and",
-    "Terra alike, but Terra's only break reward is 2, its claw, so the shells are listed for Shogun only."
+    "Terra alike (no emID check at game_task 0x09B1F1CC). Terra wears skull 0, a Black Gravios skull",
+    "(its shell break gives Blk Gravios Skl), so its shell is break 1 and its claw break 2.",
+    "tail_cuts: what the tail cut needs besides its damage (the cut itself is the part 8 counter,",
+    "flinch_thresholds[8]), by emID; source as above.",
+    "damage 'unidentified': the part must carry a damage flag (+0x3B0 + part) whose damage isn't",
+    "identified yet (Akantor's chest: flag 0x1).",
+    "names: the name of a break no drop group of the monster or its species names, by species emID",
+    "and break type; it names the drop groups monsters/coverage.ts adds.",
+    "reviewed_calls: every other call to setBroken (game_task 0x09AD7F48) or queueBreak (0x09AD76E8),",
+    "read and found to set no break the entries above leave out (monsters/coverage.ts checks every",
+    "call is cited here or as a source)."
   ],
+  "names": {
+    "54": { "0": "horn", "1": "wings" },
+    "55": { "0": "shell", "1": "claw" }
+  },
+  "reviewed_calls": [
+    { "call": "game_task.ovl 0x09AD4AD0", "reason": "the break table walker (monsters/breaks.ts)" },
+    { "call": "game_task.ovl 0x09AD76AC", "reason": "applies breaks queued by queueBreak" },
+    {
+      "call": "em01.ovl 0x09D2F370",
+      "reason": "Rathian/Rathalos tail cut: break 3, which has no reward"
+    },
+    {
+      "call": "em14.ovl 0x09D1E6A4",
+      "reason": "Monoblos/Diablos tail cut: break 2, which has no reward"
+    },
+    {
+      "call": "em17.ovl 0x09D1D4F4",
+      "reason": "Gravios/Basarios tail cut: break 2, which has no reward"
+    },
+    {
+      "call": "em40.ovl 0x09D1C80C",
+      "reason": "Yian Garuga tail cut: break 5, which has no reward"
+    },
+    {
+      "call": "em54.ovl 0x09D203FC",
+      "reason": "Kushala/Lunastra/Teostra tail cut: break 2, which has no reward"
+    },
+    { "call": "em59.ovl 0x09D1D4A4", "reason": "Chameleos tail cut: break 1, which has no reward" },
+    {
+      "call": "em40.ovl 0x09D1AAFC",
+      "reason": "the wings break (4) on part 2, the other half of em40.ovl 0x09D1AAE0's"
+    },
+    {
+      "call": "em82.ovl 0x09D1BF2C",
+      "reason": "Hypnocatrice head: part 6's 2nd flinch, the break table's record"
+    },
+    {
+      "call": "em20.ovl 0x09D1C558",
+      "reason": "species event handler: break 1 again, the ears/head break listed"
+    },
+    {
+      "call": "em82.ovl 0x09D1D0C8",
+      "reason": "species event handler: break 1 again, the head break listed"
+    },
+    {
+      "call": "em21.ovl 0x09D1D4C0",
+      "reason": "species event handler: break 2, which has no Plesioth reward"
+    },
+    {
+      "call": "em83.ovl 0x09D1D8BC",
+      "reason": "species event handler: break 2 again, Lavasioth's fin, in the break table"
+    }
+  ],
+  "tail_cuts": {
+    "88": { "below_hp": 0.25, "source": "Ukanlos tail carve drop label (\"cut when hp < 25%\")" }
+  },
   "species": {
     "6": [{ "break": 1, "parts": [6], "flinches": 2, "source": "em20.ovl 0x09D1B148" }],
     "15": [
@@ -53,6 +119,17 @@
       }
     ],
     "53": [{ "break": 2, "parts": [4], "flinches": null, "source": "game_task.ovl 0x09B3189C" }],
+    "54": [
+      {
+        "break": 0,
+        "parts": [0],
+        "flinches": 2,
+        "below_hp": 0.6,
+        "source": "em54.ovl 0x09D21398"
+      },
+      { "break": 1, "parts": [5], "flinches": 2, "source": "em54.ovl 0x09D213BC" }
+    ],
+    "55": [{ "break": 1, "parts": [7], "flinches": null, "source": "em55.ovl 0x09D1A954" }],
     "59": [
       {
         "break": 0,
@@ -114,6 +191,13 @@
         "source": "game_task.ovl 0x09B1F248"
       },
       {
+        "break": 1,
+        "parts": [2],
+        "flinches": 2,
+        "only": [87],
+        "source": "game_task.ovl 0x09B1F1F4"
+      },
+      {
         "break": 2,
         "parts": [5, 6],
         "flinches": 1,
@@ -128,6 +212,13 @@
         "flinches": 4,
         "below_hp": 0.5,
         "source": "em75.ovl 0x09D3F438"
+      },
+      {
+        "break": 2,
+        "parts": [1],
+        "flinches": 2,
+        "damage": "unidentified",
+        "source": "em75.ovl 0x09D3F470"
       }
     ],
     "81": [{ "break": 3, "parts": [3], "flinches": 2, "source": "em75.ovl 0x09D3F56C" }],

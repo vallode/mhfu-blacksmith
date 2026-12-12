@@ -51,6 +51,22 @@
               "chance": "20%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 340,
+              "chance": "52%"
+            },
+            {
+              "item": 342,
+              "chance": "21%"
+            },
+            {
+              "item": 281,
+              "chance": "27%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -355,6 +371,26 @@
               "chance": "5%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 348,
+              "chance": "40%"
+            },
+            {
+              "item": 349,
+              "chance": "25%"
+            },
+            {
+              "item": 351,
+              "chance": "17%"
+            },
+            {
+              "item": 281,
+              "chance": "18%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -653,6 +689,26 @@
             {
               "item": 357,
               "chance": "15%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 357,
+              "chance": "40%"
+            },
+            {
+              "item": 358,
+              "chance": "27%"
+            },
+            {
+              "item": 360,
+              "chance": "15%"
+            },
+            {
+              "item": 281,
+              "chance": "18%"
             }
           ]
         }
@@ -957,6 +1013,26 @@
             {
               "item": 365,
               "chance": "5%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 365,
+              "chance": "40%"
+            },
+            {
+              "item": 366,
+              "chance": "27%"
+            },
+            {
+              "item": 368,
+              "chance": "15%"
+            },
+            {
+              "item": 281,
+              "chance": "18%"
             }
           ]
         }
@@ -2226,6 +2302,91 @@
               "amount": 2,
               "chance": "10%"
             }
+          ],
+          "body carves (x3)": [
+            {
+              "item": 410,
+              "chance": "50%"
+            },
+            {
+              "item": 413,
+              "chance": "25%"
+            },
+            {
+              "item": 412,
+              "chance": "15%"
+            },
+            {
+              "item": 423,
+              "chance": "8%"
+            },
+            {
+              "item": 419,
+              "chance": "2%"
+            }
+          ],
+          "tail carves (x1)": [
+            {
+              "item": 421,
+              "chance": "70%"
+            },
+            {
+              "item": 409,
+              "chance": "20%"
+            },
+            {
+              "item": 410,
+              "chance": "10%"
+            }
+          ],
+          "shiny drop": [
+            {
+              "item": 309,
+              "chance": "37%"
+            },
+            {
+              "item": 310,
+              "chance": "37%"
+            },
+            {
+              "item": 410,
+              "chance": "15%"
+            },
+            {
+              "item": 409,
+              "chance": "10%"
+            },
+            {
+              "item": 419,
+              "chance": "1%"
+            }
+          ],
+          "capture": [
+            {
+              "item": 413,
+              "amount": 2,
+              "chance": "54%"
+            },
+            {
+              "item": 412,
+              "amount": 3,
+              "chance": "30%"
+            },
+            {
+              "item": 418,
+              "amount": 1,
+              "chance": "3%"
+            },
+            {
+              "item": 417,
+              "amount": 1,
+              "chance": "8%"
+            },
+            {
+              "item": 415,
+              "amount": 1,
+              "chance": "5%"
+            }
           ]
         },
         "g rank": {
@@ -2503,6 +2664,15 @@
             2
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 140
         }
       ],
       "flinch_thresholds": [
@@ -2566,7 +2736,271 @@
       "id": 40,
       "type": "bird-wyvern",
       "icon": "yian-garuga",
-      "drops": {},
+      "drops": {
+        "high rank": {
+          "body carves (x3)": [
+            {
+              "item": 410,
+              "chance": "64%"
+            },
+            {
+              "item": 413,
+              "chance": "28%"
+            },
+            {
+              "item": 423,
+              "chance": "5%"
+            },
+            {
+              "item": 419,
+              "chance": "3%"
+            }
+          ],
+          "tail carves (x1)": [
+            {
+              "item": 421,
+              "chance": "70%"
+            },
+            {
+              "item": 409,
+              "chance": "10%"
+            },
+            {
+              "item": 410,
+              "chance": "20%"
+            }
+          ],
+          "shiny drop": [
+            {
+              "item": 309,
+              "chance": "37%"
+            },
+            {
+              "item": 310,
+              "chance": "37%"
+            },
+            {
+              "item": 410,
+              "chance": "25%"
+            },
+            {
+              "item": 419,
+              "chance": "1%"
+            }
+          ],
+          "capture": [
+            {
+              "item": 413,
+              "amount": 2,
+              "chance": "90%"
+            },
+            {
+              "item": 418,
+              "amount": 1,
+              "chance": "5%"
+            },
+            {
+              "item": 416,
+              "amount": 1,
+              "chance": "5%"
+            }
+          ],
+          "break beak": [
+            {
+              "item": 418,
+              "amount": 1,
+              "chance": "70%"
+            },
+            {
+              "item": 417,
+              "amount": 1,
+              "chance": "15%"
+            },
+            {
+              "item": 410,
+              "amount": 3,
+              "chance": "15%"
+            }
+          ],
+          "break ears": [
+            {
+              "item": 416,
+              "amount": 1,
+              "chance": "75%"
+            },
+            {
+              "item": 415,
+              "amount": 2,
+              "chance": "10%"
+            },
+            {
+              "item": 410,
+              "amount": 3,
+              "chance": "15%"
+            }
+          ],
+          "break back": [
+            {
+              "item": 423,
+              "amount": 3,
+              "chance": "70%"
+            },
+            {
+              "item": 412,
+              "amount": 5,
+              "chance": "10%"
+            },
+            {
+              "item": 413,
+              "amount": 3,
+              "chance": "20%"
+            }
+          ],
+          "break wings": [
+            {
+              "item": 419,
+              "amount": 1,
+              "chance": "50%"
+            },
+            {
+              "item": 419,
+              "amount": 2,
+              "chance": "35%"
+            },
+            {
+              "item": 413,
+              "amount": 2,
+              "chance": "15%"
+            }
+          ]
+        },
+        "g rank": {
+          "body carves (x3)": [
+            {
+              "item": 411,
+              "chance": "64%"
+            },
+            {
+              "item": 414,
+              "chance": "28%"
+            },
+            {
+              "item": 424,
+              "chance": "7%"
+            },
+            {
+              "item": 420,
+              "chance": "1%"
+            }
+          ],
+          "tail carves (x1)": [
+            {
+              "item": 422,
+              "chance": "80%"
+            },
+            {
+              "item": 410,
+              "chance": "10%"
+            },
+            {
+              "item": 411,
+              "chance": "10%"
+            }
+          ],
+          "shiny drop": [
+            {
+              "item": 309,
+              "chance": "25%"
+            },
+            {
+              "item": 310,
+              "chance": "49%"
+            },
+            {
+              "item": 410,
+              "chance": "10%"
+            },
+            {
+              "item": 411,
+              "chance": "15%"
+            },
+            {
+              "item": 420,
+              "chance": "1%"
+            }
+          ],
+          "capture": [
+            {
+              "item": 414,
+              "amount": 2,
+              "chance": "80%"
+            },
+            {
+              "item": 413,
+              "amount": 2,
+              "chance": "10%"
+            },
+            {
+              "item": 418,
+              "amount": 1,
+              "chance": "5%"
+            },
+            {
+              "item": 416,
+              "amount": 1,
+              "chance": "5%"
+            }
+          ],
+          "break beak": [
+            {
+              "item": 418,
+              "amount": 1,
+              "chance": "80%"
+            },
+            {
+              "item": 411,
+              "amount": 3,
+              "chance": "20%"
+            }
+          ],
+          "break ears": [
+            {
+              "item": 416,
+              "amount": 1,
+              "chance": "80%"
+            },
+            {
+              "item": 411,
+              "amount": 3,
+              "chance": "20%"
+            }
+          ],
+          "break back": [
+            {
+              "item": 424,
+              "amount": 2,
+              "chance": "80%"
+            },
+            {
+              "item": 414,
+              "amount": 4,
+              "chance": "20%"
+            }
+          ],
+          "break wings": [
+            {
+              "item": 420,
+              "amount": 1,
+              "chance": "80%"
+            },
+            {
+              "item": 414,
+              "amount": 2,
+              "chance": "20%"
+            }
+          ]
+        }
+      },
       "hitzones": {
         "head": {
           "cut": "65",
@@ -2703,7 +3137,47 @@
         },
         "sonic_bomb": null,
         "meat": null
-      }
+      },
+      "breaks": [
+        {
+          "name": "beak",
+          "parts": [
+            6
+          ],
+          "flinches": 2
+        },
+        {
+          "name": "ears",
+          "parts": [
+            6
+          ],
+          "flinches": 3
+        },
+        {
+          "name": "back",
+          "parts": [
+            0
+          ],
+          "flinches": 2
+        },
+        {
+          "name": "wings",
+          "parts": [
+            1,
+            2
+          ],
+          "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 140
+        }
+      ]
     },
     {
       "id": 20,

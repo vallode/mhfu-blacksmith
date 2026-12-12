@@ -452,6 +452,36 @@
               "chance": "5%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 194,
+              "chance": "49%"
+            },
+            {
+              "item": 195,
+              "chance": "49%"
+            },
+            {
+              "item": 944,
+              "chance": "2%"
+            }
+          ],
+          "shiny drop": [
+            {
+              "item": 161,
+              "chance": "80%"
+            },
+            {
+              "item": 223,
+              "chance": "10%"
+            },
+            {
+              "item": 944,
+              "chance": "10%"
+            }
+          ]
         }
       },
       "hitzones": {

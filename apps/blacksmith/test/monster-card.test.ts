@@ -89,7 +89,7 @@ describe("monster card", () => {
     );
     assert.match(alt, /Base HP 3200\./);
     assert.match(alt, /Cut Head 80/);
-    assert.match(alt, /Breaks: Head, Wing\./);
+    assert.match(alt, /Breaks: Head, Wing, Tail\./);
     // A break's condition is left off: Ukanlos's "chest - requires fire element".
     const ukanlos = monsterCardAlt(getMonster("flying-wyvern", "ukanlos")!, {});
     assert.match(ukanlos, /Breaks: [^.]*\bChest\b/);

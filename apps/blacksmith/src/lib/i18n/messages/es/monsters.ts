@@ -240,7 +240,13 @@ export const monsters: Messages["monsters"] = {
     alsoFlinched: (parts: string) =>
       parts ? `${parts} también con retroceso` : "otras partes también con retroceso",
     belowHp: (percent: number) => `por debajo del ${percent}% de vida`,
-    damage: { cut: "daño de corte", fire: "daño de fuego", dragon: "daño de dragón" },
+    damage: {
+      cut: "daño de corte",
+      fire: "daño de fuego",
+      dragon: "daño de dragón",
+      unidentified: "un tipo de daño aún sin identificar",
+    },
+    cut: (damage: number) => `se corta con ${damage} de daño de corte`,
     names: {
       ears: "Orejas",
       beak: "Pico",

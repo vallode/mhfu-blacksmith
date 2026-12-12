@@ -71,6 +71,22 @@
               "chance": "20%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 494,
+              "chance": "24%"
+            },
+            {
+              "item": 427,
+              "chance": "26%"
+            },
+            {
+              "item": 306,
+              "chance": "50%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -1776,6 +1792,38 @@
               "chance": "10%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x3)": [
+            {
+              "item": 945,
+              "chance": "100%"
+            }
+          ],
+          "shiny drop": [
+            {
+              "item": 8,
+              "chance": "100%"
+            }
+          ],
+          "capture": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ],
+          "break shell": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ],
+          "break claw": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -1850,6 +1898,13 @@
       "base_scale": 1,
       "breaks": [
         {
+          "name": "shell",
+          "parts": [
+            2
+          ],
+          "flinches": 2
+        },
+        {
           "name": "claw",
           "parts": [
             5,
@@ -1919,7 +1974,114 @@
     {
       "id": 55,
       "type": "carapaceon",
-      "drops": {},
+      "drops": {
+        "low rank": {
+          "break shell": [
+            {
+              "item": 287,
+              "amount": 2,
+              "chance": "50%"
+            },
+            {
+              "item": 698,
+              "amount": 1,
+              "chance": "35%"
+            },
+            {
+              "item": 692,
+              "amount": 1,
+              "chance": "15%"
+            }
+          ],
+          "break claw": [
+            {
+              "item": 711,
+              "chance": "7%"
+            },
+            {
+              "item": 712,
+              "chance": "93%"
+            }
+          ]
+        },
+        "high rank": {
+          "break shell": [
+            {
+              "item": 287,
+              "amount": 2,
+              "chance": "35%"
+            },
+            {
+              "item": 699,
+              "amount": 1,
+              "chance": "40%"
+            },
+            {
+              "item": 692,
+              "amount": 1,
+              "chance": "25%"
+            }
+          ],
+          "break claw": [
+            {
+              "item": 711,
+              "amount": 1,
+              "chance": "7%"
+            },
+            {
+              "item": 712,
+              "amount": 1,
+              "chance": "53%"
+            },
+            {
+              "item": 712,
+              "amount": 2,
+              "chance": "40%"
+            }
+          ]
+        },
+        "g rank": {
+          "break shell": [
+            {
+              "item": 288,
+              "amount": 2,
+              "chance": "45%"
+            },
+            {
+              "item": 700,
+              "amount": 1,
+              "chance": "35%"
+            },
+            {
+              "item": 707,
+              "amount": 1,
+              "chance": "5%"
+            },
+            {
+              "item": 695,
+              "amount": 1,
+              "chance": "15%"
+            }
+          ],
+          "break claw": [
+            {
+              "item": 712,
+              "amount": 2,
+              "chance": "7%"
+            },
+            {
+              "item": 713,
+              "amount": 1,
+              "chance": "83%"
+            },
+            {
+              "item": 713,
+              "amount": 2,
+              "chance": "10%"
+            }
+          ]
+        }
+      },
       "hitzones": {
         "head": {
           "cut": "38",
@@ -2025,7 +2187,23 @@
         "flash_bomb": null,
         "sonic_bomb": null,
         "meat": null
-      }
+      },
+      "breaks": [
+        {
+          "name": "shell",
+          "parts": [
+            2
+          ],
+          "flinches": 4
+        },
+        {
+          "name": "claw",
+          "parts": [
+            7
+          ],
+          "flinches": null
+        }
+      ]
     }
   ]
 }

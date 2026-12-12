@@ -71,6 +71,26 @@
               "chance": "7%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 43,
+              "chance": "32%"
+            },
+            {
+              "item": 330,
+              "chance": "18%"
+            },
+            {
+              "item": 329,
+              "chance": "40%"
+            },
+            {
+              "item": 303,
+              "chance": "10%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -133,7 +153,7 @@
       "type": "herbivore",
       "drops": {
         "low-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 304,
               "chance": "42%"
@@ -149,7 +169,7 @@
           ]
         },
         "high-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 304,
               "chance": "35%"
@@ -169,7 +189,7 @@
           ]
         },
         "g-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 304,
               "chance": "35%"
@@ -185,6 +205,22 @@
             {
               "item": 296,
               "chance": "10%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x2)": [
+            {
+              "item": 43,
+              "chance": "30%"
+            },
+            {
+              "item": 294,
+              "chance": "20%"
+            },
+            {
+              "item": 304,
+              "chance": "50%"
             }
           ]
         }
@@ -315,6 +351,26 @@
               "chance": "3%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 43,
+              "chance": "15%"
+            },
+            {
+              "item": 327,
+              "chance": "44%"
+            },
+            {
+              "item": 328,
+              "chance": "26%"
+            },
+            {
+              "item": 303,
+              "chance": "15%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -443,6 +499,22 @@
               "chance": "12%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 175,
+              "chance": "25%"
+            },
+            {
+              "item": 177,
+              "chance": "45%"
+            },
+            {
+              "item": 43,
+              "chance": "30%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -505,7 +577,7 @@
       "type": "herbivore",
       "drops": {
         "low-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "75%"
@@ -517,7 +589,7 @@
           ]
         },
         "high-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "75%"
@@ -529,7 +601,7 @@
           ]
         },
         "g-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "75%"
@@ -537,6 +609,18 @@
             {
               "item": 282,
               "chance": "25%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x2)": [
+            {
+              "item": 281,
+              "chance": "25%"
+            },
+            {
+              "item": 43,
+              "chance": "75%"
             }
           ]
         }
@@ -601,7 +685,7 @@
       "type": "herbivore",
       "drops": {
         "low-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "47%"
@@ -617,7 +701,7 @@
           ]
         },
         "high-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "43%"
@@ -637,7 +721,7 @@
           ]
         },
         "g-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "43%"
@@ -653,6 +737,22 @@
             {
               "item": 285,
               "chance": "2%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x2)": [
+            {
+              "item": 43,
+              "chance": "48%"
+            },
+            {
+              "item": 281,
+              "chance": "48%"
+            },
+            {
+              "item": 282,
+              "chance": "4%"
             }
           ]
         }
