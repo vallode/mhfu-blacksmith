@@ -186,7 +186,7 @@ export interface LoaderPart {
   data?: Record<string, Buffer>;
   /** Routines of the game's whose entry it hooks, for a feature of `STANDALONE_FEATURES`. */
   entryHooks?: readonly EntryHook[];
-  /** The hunter's hits (hook 7), for damage numbers and monster wounds: the same site. */
+  /** The hunter's hits (hook 7), for damage numbers, monster wounds and the pact: the same site. */
   hit?: HitSite;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
@@ -1089,10 +1089,13 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
       // The Wardrobe's getters, with the START menu entry.
       ...(lean ? [] : [...menuParts.values()].flatMap((part) => part.entryHooks ?? [])),
     ];
-    // Damage numbers' hits, else monster wounds' (with the START menu entry): the same site.
-    const hit = [...standalone, ...(lean ? [] : [...menuParts.values()])].find(
-      (part) => part.hit,
-    )?.hit;
+    // Damage numbers' hits, else monster wounds' (with the START menu entry), else the
+    // pact's (Bloodthirst): the same site.
+    const hit = [
+      ...standalone,
+      ...(lean ? [] : [...menuParts.values()]),
+      ...(pactPart ? [pactPart] : []),
+    ].find((part) => part.hit)?.hit;
     // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward
     // screen categories' calls: the capture/break pick is the Fortune perks' when they're in.
     const { calls, sites: callSites } = numberCalls(

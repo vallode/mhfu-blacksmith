@@ -469,6 +469,7 @@ static void seal(u8 *q) {
       if (header) deliver_more(q, header, 100);
       break;
     case FRAIL: frail = 1; break;
+    case THIRST: thirst = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
     case CLOAKED:
@@ -664,6 +665,92 @@ static void clamp(u8 *e, u32 field, s16 cap) {
   if (*(s16 *)(e + field) > cap) *(s16 *)(e + field) = cap;
 }
 
+/*
+ * Bloodthirst, every quest frame it's sealed: while the quest is under way
+ * its clock's ticks take a point of health each THIRST_FRAMES, down to 1
+ * (never a faint of its own: at 1, the next hit is one). The clock stands
+ * still in a pause, a cut scene and the pact's window, and so does the
+ * drain. The red health goes with it, as Bleeding's does: a wound heals by
+ * hits on a monster (thirst_hit), or items, not by itself.
+ */
+static void thirst_frame(u8 *q, u8 *hunter) {
+  const s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
+  /*
+   * A tick or two a frame: the clock running, not set at once (by the "A
+   * third of the time" pact) or refilled.
+   */
+  const s32 ticks = thirst_clock >= 0 && t < thirst_clock && thirst_clock - t <= 2 ? thirst_clock - t : 0;
+  thirst_clock = t;
+  if (q[HUD_QUEST + QUEST_STATE]) return;
+  s16 *hp = (s16 *)(hunter + UNIT_HP);
+  thirst_ticks = (u8)(thirst_ticks + ticks);
+  if (thirst_ticks >= THIRST_FRAMES) {
+    thirst_ticks -= THIRST_FRAMES;
+    if (*hp > 1) --*hp;
+  }
+  if (*hp > 0) clamp(hunter, UNIT_HP_RED, *hp);
+}
+
+/*
+ * The HP raw part damage n takes off monster m, as the monster's update
+ * works it out (rf_damage_taken, damage numbers' too); n where its defense
+ * isn't a number (an infinity, NaN), and as if 0 where it's negative.
+ */
+static u32 thirst_taken(const u8 *m, u32 n) {
+  const u32 f = *(const u32 *)(m + MONSTER_DEFENSE);
+  if (((f >> 23) & 0xff) == 0xff) return n > 0x7fff ? 0x7fff : n;
+  return rf_damage_taken(n, (f >> 31) ? 0 : f);
+}
+
+/* The monster's part damage this frame, all its parts (RF_HIT_PART_DAMAGE). */
+static s32 part_damage(const u8 *m) {
+  s32 sum = 0;
+  for (u32 k = 0; k < 8; k++) sum += *(const s16 *)(m + RF_HIT_PART_DAMAGE + k * 2);
+  return sum;
+}
+
+/* RF_HOOK_HIT, first of the hit callbacks: the part damage before the others add to the hit. */
+static void thirst_seen(u8 *arg) {
+  const struct rf_hit *h = (const struct rf_hit *)arg;
+  thirst_parts = thirst && rf_in_ram_words(h->monster) ? part_damage(h->monster) : 0;
+}
+
+/*
+ * RF_HOOK_HIT, last of the hit callbacks (rf_pact_hits_init), Bloodthirst:
+ * the hunter's own hits on a living large monster heal them a tenth of what
+ * they take off it, up to their health's top; the rest of a point is kept
+ * for the next hit, so a pellet's few HP count as much as a big hit's. What
+ * a hit takes is its damage, with what the other callbacks added to it since
+ * thirst_seen (a Guild perk's, an open wound's), as the game takes it off,
+ * and no more than the monster had left once this frame's earlier hits are
+ * taken. Not on small monsters, which would be a way round it.
+ */
+static void thirst_hit(u8 *arg) {
+  const struct rf_hit *h = (const struct rf_hit *)arg;
+  if (!thirst || state != SEALED || !quest_seen || quest_seen[HUD_QUEST + QUEST_STATE]) return;
+  u8 *hunter = *(u8 **)(quest_seen + HUD_HUNTER);
+  u8 *m = h->monster;
+  if (!h->hunter || h->hunter != hunter || !rf_in_ram_words(hunter) || !rf_in_ram_words(m)) return;
+  if (h->damage <= 0 || *(s16 *)(m + UNIT_HP) <= 0 || !rf_monster_is_large(m)) return;
+  s16 *hp = (s16 *)(hunter + UNIT_HP);
+  const s16 top = *(s16 *)(hunter + UNIT_HP_MAX);
+  if (*hp <= 0 || *hp >= top) return;
+  /* The frame's damage before this hit (the game added it before thirst_seen), and what came after. */
+  const s32 before = thirst_parts - h->damage;
+  const s32 added = part_damage(m) - thirst_parts;
+  const s32 queued = before > 0 ? (s32)thirst_taken(m, (u32)before) : 0;
+  const s32 left = *(s16 *)(m + UNIT_HP) - queued;
+  if (left <= 0) return;
+  u32 took = thirst_taken(m, (u32)h->damage + (u32)(added > 0 ? added : 0));
+  if (took > (u32)left) took = (u32)left;
+  const u32 owed = thirst_owed + took;
+  const u32 heal = owed / THIRST_SHARE;
+  thirst_owed = (u8)(owed % THIRST_SHARE);
+  if (!heal) return;
+  *hp = (s16)((u32)(top - *hp) < heal ? top : *hp + (s16)heal);
+  if (*(s16 *)(hunter + UNIT_HP_RED) < *hp) *(s16 *)(hunter + UNIT_HP_RED) = *hp;
+}
+
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
@@ -700,6 +787,7 @@ static void keep(u8 *q) {
   }
   edge_seen = *edge;
   if (cursed) curse_frame(q, hunter);
+  if (thirst) thirst_frame(q, hunter);
   if (!jackpot) return;
   const int under_way = !q[HUD_QUEST + QUEST_STATE];
   if (jackpot == GLASS) {

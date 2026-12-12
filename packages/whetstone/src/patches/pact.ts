@@ -132,7 +132,14 @@ import {
 import { MONSTER_HUD_MAP_CALLS } from "./perks-monster-hud.js";
 import { prepareSilhouette } from "./silhouette.js";
 import { prepareCharts } from "./perks-charts.js";
-import { findMenuSites, HOOK, MENU, type EntryHook, type HookSites } from "./game-hooks.js";
+import {
+  findHitSite,
+  findMenuSites,
+  HOOK,
+  MENU,
+  type EntryHook,
+  type HookSites,
+} from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import {
@@ -815,6 +822,9 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
       // The Added monster: the quest loader's hook, the per-frame track call, and the monsters each map takes.
       const added = typeof sites === "string" ? sites : prepareAdded(game, edits, sites.segment);
+      // Bloodthirst's heal: the hunter's hits (hook 7), the site damage numbers take; without it, it isn't offered.
+      const hit = findHitSite(game.gameSub.ovl.reader.buf, game.gameSub.ovl.loadBase);
+      if (typeof hit === "string") reports.push(notApplied("Hunter's Pact Bloodthirst", hit));
       if (typeof added === "string") reports.push(notApplied("Hunter's Pact Added monster", added));
       else Object.assign(data, added.data);
       return {
@@ -823,11 +833,13 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ...found,
           rf_pact_test: options.test ? 2 : 1,
           rf_pact_dry: typeof dry === "string" ? 0 : 1,
+          rf_pact_thirst: typeof hit === "string" ? 1 : 2,
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
         },
         data,
         ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),
+        ...(typeof hit !== "string" && { hit }),
         ...(typeof added !== "string" && { questLoad: added.questLoad }),
         ...((units !== null ||
           typeof dry !== "string" ||
