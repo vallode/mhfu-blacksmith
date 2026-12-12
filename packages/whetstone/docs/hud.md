@@ -126,7 +126,15 @@ enough to rise in full view until it shrinks away (a critical a little lower,
 as it shows longer), and no number's text goes past the left or top edge, on
 any screen ratio. `split`'s element number is moved with its raw number, so
 the two don't overlap by the edge. A part far off either side shows nothing.
-Other hunters' and Felynes' hits show nothing. The numbers are drawn with the
+With `hud.comradeNumbers` (Comrade numbers, off by default, also in the START
+menu entry), a Felyne Comrade's hits show too: the same number two pixels
+smaller and in green, and its element and status numbers as above, but never
+a weak point's orange, a critical's or a negative's, as a Comrade's attacks
+have no sharpness or affinity to tell (the hunter's weapon and skills aren't
+read for them). A Comrade's hits come through the game's monster hit function
+with the Comrade's unit as the attacker, told from a hunter's as Cat Overboard
+does (kind `+0x1E9` 0, type `+0x1E8` 12).
+Other hunters' hits show nothing. The numbers are drawn with the
 HUD, so they hide with it, under the map and the item bar. It runs as blob
 code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
 health, its code goes on every disc.

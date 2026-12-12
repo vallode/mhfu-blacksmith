@@ -30,6 +30,7 @@ const EXTERNS = {
   rf_status_buildup: 0x09c44f08,
   rf_kitchen_skill: 0x088d6a54,
   rf_damage_status: 1,
+  rf_damage_comrade: 1,
   rf_window: 0x0882fc50,
   rf_box: 0x0882f580,
   rf_arrows: 0x0882e6f0,
@@ -338,8 +339,9 @@ both("each feature's setting is a row; up and down move the arrows and the help"
   g.run(g.entry, 0);
   const names = g.prints.filter((p) => p === "Monster health" || p === "Damage numbers");
   assert.deepEqual(names, ["Monster health", "Damage numbers"], "in the web app's order");
-  assert.equal(g.rows.length, 4, "the tab's row, and status numbers");
+  assert.equal(g.rows.length, 5, "the tab's row, and status and Comrade numbers");
   assert.ok(g.prints.includes("Status numbers"));
+  assert.ok(g.prints.includes("Comrade numbers"));
   assert.deepEqual(g.arrows, [g.rows[1]]);
   assert.ok(
     g.prints.some((p) => p.startsWith("A health gauge")),
@@ -401,7 +403,7 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
   g.cpu.write(value, Buffer.from("ON\0"));
   g.cpu.setU32(value + 8, value);
   const rows = [
-    ...[0, 1, 2].map((k) => [`Cam ${k}`, 2] as const),
+    ...[0, 1].map((k) => [`Cam ${k}`, 2] as const),
     ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 3] as const),
   ];
   rows.forEach(([name, group], k) => {
@@ -414,7 +416,7 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
     g.cpu.call(add, [at]);
   });
   g.cpu.native.set(SETTING, () => 0);
-  const named = new Set(["Damage numbers", "Status numbers", ...rows.map(([n]) => n)]);
+  const named = new Set(["Damage numbers", "Comrade numbers", ...rows.map(([n]) => n)]);
   /** The tab, its page's first and last row names, and the arrows' row, after `buttons`. */
   const page = (buttons: number) => {
     g.run(g.entry, buttons);
@@ -422,11 +424,11 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
     const names = g.prints.filter((p) => named.has(p));
     return [tab, names[0], names.at(-1), g.rows.indexOf(g.arrows[0]!) - 1];
   };
-  assert.deepEqual(page(0), ["Numbers", "Damage numbers", "Status numbers", 0]);
+  assert.deepEqual(page(0), ["Numbers", "Damage numbers", "Comrade numbers", 0]);
   assert.ok(g.prints.includes("~B04") && g.prints.includes("~B05"), "L and R on the tab's row");
   assert.ok(!g.prints.some((p) => /^\d+\/\d+$/.test(p)), "a short tab has no page count");
-  assert.deepEqual(page(B.down), ["Numbers", "Damage numbers", "Status numbers", 1]);
-  assert.deepEqual(page(B.r), ["Camera", "Cam 0", "Cam 2", 1], "on the same line");
+  assert.deepEqual(page(B.down), ["Numbers", "Damage numbers", "Comrade numbers", 1]);
+  assert.deepEqual(page(B.r), ["Camera", "Cam 0", "Cam 1", 1], "on the same line");
   assert.deepEqual(page(B.r), ["Hunter", "Hunt 0", "Hunt 10", 1], "11 rows a page");
   assert.equal(g.rows.length, 12);
   assert.ok(g.prints.includes("1/2"), "the title bar counts a long tab's pages");
@@ -435,17 +437,14 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
   assert.ok(g.prints.includes("2/2"));
   assert.deepEqual(
     page(B.r),
-    ["Numbers", "Damage numbers", "Status numbers", 1],
-    "past empty tabs, round",
+    ["Numbers", "Damage numbers", "Comrade numbers", 2],
+    "past empty tabs, round, on the tab's last row",
   );
-  assert.deepEqual(page(B.l), ["Hunter", "Hunt 0", "Hunt 10", 1], "and back");
-  assert.deepEqual(page(B.l), ["Camera", "Cam 0", "Cam 2", 1]);
-  assert.deepEqual(page(B.down), ["Camera", "Cam 0", "Cam 2", 2]);
-  assert.deepEqual(
-    page(B.l),
-    ["Numbers", "Damage numbers", "Status numbers", 1],
-    "a short tab's last row",
-  );
+  assert.deepEqual(page(B.l), ["Hunter", "Hunt 0", "Hunt 10", 2], "and back");
+  assert.deepEqual(page(B.l), ["Camera", "Cam 0", "Cam 1", 1]);
+  assert.deepEqual(page(B.l), ["Numbers", "Damage numbers", "Comrade numbers", 1]);
+  assert.deepEqual(page(B.down), ["Numbers", "Damage numbers", "Comrade numbers", 2]);
+  assert.deepEqual(page(B.r), ["Camera", "Cam 0", "Cam 1", 1], "a short tab's last row");
 });
 
 both(

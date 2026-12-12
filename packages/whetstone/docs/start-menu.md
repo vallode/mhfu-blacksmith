@@ -14,7 +14,7 @@ camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
 Red), the true raw and element (Off, On), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
 The settings are in six tabs: HUD (HUD size, minimap size, HUD at edges,
-area exit glow, sharpness edge), Numbers (monster health, damage and status
+area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
 of view, camera distance and tilt, target camera and its mark, photo mode),
 Hunter (helmet, silhouette, left-handed), Accessibility (light sensitivity,
