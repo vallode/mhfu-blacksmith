@@ -69,7 +69,7 @@ test("the editor reads pact.c's tables and writes them back", () => {
   (pact.tables.bonus_percent as number[])[1] = 55;
   pact.tuning.find((d) => d.name === "JACKPOT_ODDS")!.value = 12;
   const out = writePact(pactSrc, pact);
-  assert.match(out, /\{1000, 5, BIT\(ONE_CART\)\}, \/\* Glass/);
+  assert.match(out, /\{1000, 5, PBIT\(ONE_CART\)\}, \/\* Glass/);
   assert.match(out, /\{"Monsters' attack \+30%", 1, 1, NEEDS_LARGE \| NEEDS_TIME\},/);
   assert.match(out, /bonus_percent\[4\] = \{0, 55, 100, 200\}/);
   assert.match(out, /^#define JACKPOT_ODDS 12$/m);

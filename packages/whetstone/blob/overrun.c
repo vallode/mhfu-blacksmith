@@ -319,6 +319,8 @@ static void quest_frame(u8 *hud) {
   }
 }
 
+u32 rf_overrun_on(void) { return run.phase != OFF; }
+
 void rf_overrun_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;

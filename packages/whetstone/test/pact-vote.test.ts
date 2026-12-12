@@ -1,0 +1,529 @@
+// The Hunter's Pact vote on an online quest: blob/pact-vote.c with blob/pact.c,
+// against a stand-in for Whetstone's server (apps/adhoc-server/src/pacts.ts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeObjects } from "../src/blob/link.js";
+import { PACT_VOTE_OBJECTS } from "../src/blob/pact-vote-object.js";
+import { pactObjects } from "../src/patches/pact.js";
+import { readFileSync } from "node:fs";
+import { apart, channels, seen } from "./colour-vision.js";
+import {
+  ANY_LEVEL,
+  B,
+  DEFAULT_DROPS,
+  EXTERNS,
+  FREE_SLOT_FN,
+  HEADER,
+  LARGE,
+  LEVEL_FN,
+  POOL,
+  FOOT_Y,
+  PRINTED,
+  QUEST,
+  setPartBreaks,
+  closeWindow,
+  offers,
+  quest,
+  type Quest,
+} from "./pact-harness.js";
+
+const BEACON = [0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8];
+const OWN_MAC = [0x02, 0, 0, 0, 0, 0x01];
+const OTHER_MAC = [0x02, 0, 0, 0, 0, 0x02];
+const THIRD_MAC = [0x02, 0, 0, 0, 0, 0x03];
+const MAGIC = 0x314b4e4c;
+const PACT = 17;
+const PACT_STATE = 18;
+const WOULD_BLOCK = 0x80410709;
+const PORT = 20105;
+enum Phase {
+  Gathering,
+  Voting,
+  Decided,
+  None,
+}
+const SEALED = 0x80;
+
+/** The net's state, as the pact's online test and the vote read it (the harness's network global). */
+const NET_GLOBAL = 0x08a631a0;
+const LINK = 0x08a70300;
+const FNS = {
+  create: 0x08a80000,
+  remove: 0x08a80010,
+  send: 0x08a80020,
+  recv: 0x08a80030,
+  ether: 0x08a80040,
+};
+const VOTE_EXTERNS = {
+  ...EXTERNS,
+  rf_vote_state: NET_GLOBAL,
+  rf_vote_online: 0x100,
+  rf_vote_link: LINK,
+  rf_vote_pdp_create: FNS.create,
+  rf_vote_pdp_delete: FNS.remove,
+  rf_vote_pdp_send: FNS.send,
+  rf_vote_pdp_recv: FNS.recv,
+  rf_vote_ether: FNS.ether,
+};
+
+interface Pact {
+  quest: number;
+  flags: number;
+  kinds: number;
+  votes: number;
+}
+
+/** A disc with the vote linked, online, and its socket's traffic. */
+function online(options: { mac?: number[]; cleared?: (id: number) => number } = {}) {
+  const q = quest(
+    POOL,
+    [LARGE],
+    ANY_LEVEL,
+    DEFAULT_DROPS,
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    VOTE_EXTERNS as typeof EXTERNS,
+    options.cleared ?? null,
+    { online: true },
+    [...pactObjects(), ...decodeObjects(PACT_VOTE_OBJECTS)],
+  );
+  const { cpu } = q;
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const bytes = (at: number, n: number) =>
+    Buffer.from(Array.from({ length: n }, (_, k) => cpu.u8(at + k)));
+  const sent: Pact[] = [];
+  const inbox: Buffer[] = [];
+  let sockets = 0;
+  let closed = 0;
+  cpu.native.set(FNS.ether, () => {
+    cpu.write(arg(0), Buffer.from(options.mac ?? OWN_MAC));
+    return 0;
+  });
+  cpu.native.set(FNS.create, () => {
+    assert.equal(arg(1), PORT);
+    sockets++;
+    return 1;
+  });
+  cpu.native.set(FNS.remove, () => {
+    closed++;
+    return 0;
+  });
+  cpu.native.set(FNS.send, () => {
+    assert.deepEqual([...bytes(arg(1), 6)], BEACON);
+    assert.equal(arg(2), PORT);
+    const p = bytes(arg(3), arg(4));
+    assert.equal(p.readUInt32LE(0), MAGIC);
+    assert.equal(p[4], PACT);
+    assert.equal(p.length, 20);
+    assert.equal(p[11], 1, "version");
+    sent.push({
+      quest: p.readUInt16LE(8),
+      flags: p[10]!,
+      kinds: p.readUInt32LE(12),
+      votes: p[16]!,
+    });
+    return 0;
+  });
+  cpu.native.set(FNS.recv, () => {
+    const p = inbox.shift();
+    if (!p) return WOULD_BLOCK;
+    cpu.write(arg(1), Buffer.from(BEACON));
+    cpu.write(arg(3), p);
+    cpu.setU32(arg(4), p.length);
+    return 0;
+  });
+  const goOnline = (on: boolean) => {
+    q.setOnline(on);
+    cpu.setU8(LINK, on ? 1 : 0);
+    cpu.setU8(LINK + 5, on ? 4 : 0);
+  };
+  goOnline(true);
+  return {
+    q,
+    sent,
+    goOnline,
+    sockets: () => sockets,
+    closed: () => closed,
+    /** The server's PACT_STATE, for the quest the disc last asked about. */
+    state: (
+      phase: Phase,
+      o: {
+        seed?: number;
+        kinds?: number;
+        left?: number;
+        taken?: number;
+        host?: number;
+        voters?: [number[], number, string?][];
+        quest?: number;
+      } = {},
+    ) => {
+      const voters = o.voters ?? [
+        [OWN_MAC, 0],
+        [OTHER_MAC, 0],
+      ];
+      const p = Buffer.alloc(8 + 16 + voters.length * 24);
+      p.writeUInt32LE(MAGIC, 0);
+      p[4] = PACT_STATE;
+      p.writeUInt16LE(o.quest ?? sent.at(-1)!.quest, 8);
+      p[10] = phase;
+      p[11] = voters.length;
+      p.writeUInt32LE(o.seed ?? 0x1234567, 12);
+      p.writeUInt32LE((o.kinds ?? sent.at(-1)!.kinds) >>> 0, 16);
+      p.writeUInt16LE(o.left ?? 200, 20);
+      p[22] = o.taken ?? 0;
+      p[23] = o.host ?? 0;
+      voters.forEach(([mac, votes, name], k) => {
+        Buffer.from(mac).copy(p, 24 + k * 24);
+        p[24 + k * 24 + 6] = votes;
+        Buffer.from(name ?? "", "utf16le").copy(p, 24 + k * 24 + 8, 0, 16);
+      });
+      inbox.push(p);
+    },
+  };
+}
+
+/** Starts a quest and runs frames until the disc has asked. */
+function begin(d: ReturnType<typeof online>, n = 1) {
+  d.q.setUpQuest(90000 + n);
+  d.q.cpu.setU16(HEADER + 0x64, 1000 + n); // its quest ID
+  d.q.settle();
+  for (let k = 0; k < 4 && d.sent.length === 0; k++) d.q.frame();
+}
+
+/** The card pacts' penalties, in order, once the window shows. */
+const penalties = (q: Quest) => offers(q.frame()).map((o) => o.penalty);
+
+test("online, the quest waits for the vote: a PACT for the quest, eligible and fresh, and no window yet", () => {
+  const d = online();
+  begin(d);
+  assert.ok(d.sent.length >= 1);
+  const ask = d.sent[0]!;
+  assert.equal(ask.quest, 1001);
+  assert.equal(ask.flags, 1 | 2);
+  assert.equal(ask.votes, 0);
+  // No penalty about one hunter alone: Hunted, Unseen, Solo, the curses.
+  const ONLINE_OUT = 0x100 | 0x200 | 0x200000 | 0x800000 | 0x1000000;
+  assert.equal(ask.kinds & ONLINE_OUT, 0);
+  assert.ok(ask.kinds & 1, "a large monster");
+  assert.deepEqual(offers(d.q.frame()), []);
+  assert.deepEqual(d.q.windows(), []);
+  // Asked again every second while it waits, not every frame.
+  const gaps: number[] = [];
+  let last = d.sent.length;
+  let since = 0;
+  for (let k = 0; k < 95; k++) {
+    d.q.frame();
+    since++;
+    if (d.sent.length === last) continue;
+    gaps.push(since);
+    last = d.sent.length;
+    since = 0;
+  }
+  assert.deepEqual(gaps.slice(1), [30, 30]);
+  // Still waiting: told it's gathering, nothing shows.
+  d.state(Phase.Gathering, { seed: 0, voters: [[OWN_MAC, 0]] });
+  d.q.frame();
+  d.q.frame();
+  assert.deepEqual(d.q.windows(), []);
+  for (let k = 0; k < 30; k++) d.q.frame();
+  assert.equal(d.sent.at(-1)!.flags, 1, "no longer fresh once the server's answered");
+});
+
+test("two discs given one seed and the same kinds draw the same penalties, whatever their own seeds", () => {
+  for (const seed of [1, 0xdeadbeef, 77777, 0x13572468]) {
+    const a = online();
+    const b = online({ mac: OTHER_MAC });
+    // Different frames before the quest: their own seeds differ.
+    for (let k = 0; k < 7; k++) b.q.frame();
+    begin(a);
+    begin(b);
+    const kinds = a.sent[0]!.kinds & b.sent[0]!.kinds;
+    a.state(Phase.Voting, { seed, kinds });
+    b.state(Phase.Voting, { seed, kinds });
+    a.q.frame();
+    b.q.frame();
+    const pa = penalties(a.q);
+    assert.equal(pa.length, 3);
+    assert.deepEqual(penalties(b.q), pa, `seed ${seed}`);
+  }
+});
+
+test("the window doesn't stop the game online; votes go to the server; the host's decision seals what it took", () => {
+  const d = online();
+  begin(d);
+  d.state(Phase.Voting, { host: 1 });
+  d.q.frame();
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3);
+  assert.deepEqual(d.q.pauses, [], "never paused online");
+  // Take the first card: sent at once.
+  d.q.press(B.cross);
+  assert.equal(d.sent.at(-1)!.votes, 0b001);
+  // Ready, at the foot: sent with SEALED, and the window stays open.
+  d.q.press(B.down);
+  d.q.press(B.cross);
+  assert.equal(d.sent.at(-1)!.votes, 0b001 | SEALED);
+  assert.ok(d.q.frame().some((l) => l.includes("Ready")));
+  assert.ok(d.q.frame().some((l) => l.includes("Host decides")));
+  assert.equal(offers(d.q.frame()).length, 3);
+  // Pressed again: not ready.
+  d.q.press(B.cross);
+  assert.equal(d.sent.at(-1)!.votes, 0b001);
+  // The host takes the second card and seals: that, and not ours, is sealed (the others fall away).
+  const cards = offers(d.q.frame());
+  d.state(Phase.Decided, { taken: 0b010, host: 1 });
+  d.q.frame();
+  const sealed = offers(d.q.frame());
+  assert.deepEqual(
+    sealed.map((o) => [o.penalty, o.taken]),
+    [[cards[1]!.penalty, true]],
+  );
+  closeWindow(d.q);
+  const sends = d.sent.length;
+  for (let k = 0; k < 60; k++) d.q.frame();
+  assert.equal(d.sent.length, sends, "decided: no more asking");
+  assert.ok(d.closed() >= 1, "and its socket closed");
+});
+
+test("the host is told it decides, and the others' votes show as paw prints on the cards", () => {
+  const d = online();
+  begin(d);
+  d.state(Phase.Voting, {
+    host: 0,
+    voters: [
+      [OWN_MAC, 0b001, "Ann"],
+      [OTHER_MAC, 0b100],
+      [THIRD_MAC, 0b100, "Cy"],
+    ],
+  });
+  d.q.frame();
+  const lines = d.q.frame();
+  const printed = PRINTED.get(lines)!;
+  assert.ok(lines.some((l) => l.includes("You decide")));
+  assert.ok(lines.some((l) => l.includes("0/3 ready")));
+  assert.ok(
+    lines.some((l) => l.includes(" 20s")),
+    "200 tenths",
+  );
+  for (let k = 0; k < 30; k++) d.q.frame();
+  assert.ok(
+    d.q.frame().some((l) => l.includes(" 19s")),
+    "counting down between answers",
+  );
+  const fills = d.q.fills();
+  const coloured = (rgb: number) =>
+    fills.filter(
+      (f) => f[4] === rgb >> 16 && f[5] === ((rgb >> 8) & 0xff) && f[6] === (rgb & 0xff),
+    );
+  const box = (runs: number[][]) => ({
+    x: Math.min(...runs.map((f) => f[0]!)),
+    y: Math.min(...runs.map((f) => f[1]!)),
+    right: Math.max(...runs.map((f) => f[0]! + f[2]!)),
+    bottom: Math.max(...runs.map((f) => f[1]! + f[3]!)),
+  });
+  // Each other hunter's print, in its colour, in the third card's top left; none for this hunter's own vote.
+  const third = 12 + 2 * 156;
+  const prints = [coloured(0xf0e442), coloured(0x0072b2)].map((runs) => ({
+    card: box(runs.filter((f) => f[1]! < FOOT_Y)),
+    legend: box(runs.filter((f) => f[1]! > FOOT_Y)),
+  }));
+  for (const { card, legend } of prints) {
+    assert.ok(card.x >= third && card.right <= third + 144 / 2 - 16, "left of the reward's icon");
+    assert.ok(card.bottom - card.y <= 14 && legend.bottom - legend.y <= 14, "a small print");
+  }
+  assert.equal(prints[0]!.card.y, prints[1]!.card.y, "side by side");
+  assert.ok(prints[1]!.card.x >= prints[0]!.card.right, "not over each other");
+  assert.equal(coloured(0x56b4e9).length, 0, "this hunter's own vote is its stamp");
+  // Each with a shadow: the black runs under them.
+  const shadows = fills.filter((f) => f[4] === 0 && f[5] === 0 && f[6] === 0 && f[7] === 0x90);
+  assert.equal(shadows.length, coloured(0xf0e442).length + coloured(0x0072b2).length);
+  // The legend names the others, a name the server sent, else "Hunter" and their place.
+  const names = printed.filter((p) => p.y > FOOT_Y + 28 && !p.raw.startsWith("~C01"));
+  assert.deepEqual(
+    names.map((p) => p.text),
+    ["Hunter 2", "Cy"],
+  );
+
+  // A guest's legend says which of the others is the host.
+  const guest = online();
+  begin(guest);
+  guest.state(Phase.Voting, {
+    host: 1,
+    voters: [
+      [OWN_MAC, 0],
+      [OTHER_MAC, 0, "Bo"],
+    ],
+  });
+  guest.q.frame();
+  const legend = PRINTED.get(guest.q.frame())!.filter(
+    (p) => p.y > FOOT_Y + 28 && !p.raw.startsWith("~C01"),
+  );
+  assert.deepEqual(
+    legend.map((p) => p.text),
+    ["Bo host"],
+  );
+});
+
+test("no pacts for the party, or no word from the server: no window", () => {
+  const none = online();
+  begin(none);
+  none.state(Phase.None, { seed: 0 });
+  for (let k = 0; k < 5; k++) none.q.frame();
+  assert.deepEqual(none.q.windows(), []);
+
+  const lost = online();
+  begin(lost);
+  for (let k = 0; k < 310; k++) lost.q.frame();
+  assert.deepEqual(lost.q.windows(), []);
+  const sends = lost.sent.length;
+  for (let k = 0; k < 60; k++) lost.q.frame();
+  assert.equal(lost.sent.length, sends, "lost: it stops asking");
+
+  // The net going down while it waits loses the vote too.
+  const down = online();
+  begin(down);
+  down.goOnline(false);
+  down.q.setOnline(true); // the pact still takes the quest for online; the vote's net is gone
+  for (let k = 0; k < 5; k++) down.q.frame();
+  assert.deepEqual(down.q.windows(), []);
+});
+
+test("a vote decided before this hunter saw it open shows the cards and seals them at once", () => {
+  const d = online();
+  begin(d);
+  d.state(Phase.Decided, { taken: 0b101 });
+  d.q.frame();
+  d.q.frame();
+  const list = offers(d.q.frame());
+  assert.equal(list.length, 2, "the first and third; the second falls away");
+  assert.ok(list.every((o) => o.taken));
+  closeWindow(d.q);
+});
+
+test("a PACT_STATE for another quest, or with more voters than it can hold, changes nothing", () => {
+  const d = online();
+  begin(d);
+  d.state(Phase.Voting, { quest: 4 });
+  d.state(Phase.Voting, {
+    voters: Array.from({ length: 9 }, () => [OWN_MAC, 0] as [number[], number]),
+  });
+  for (let k = 0; k < 3; k++) d.q.frame();
+  assert.deepEqual(d.q.windows(), []);
+});
+
+test("a hunter who hasn't earned pacts still asks, not eligible, so the party has none", () => {
+  const d = online({ cleared: () => 0 });
+  begin(d);
+  assert.equal(d.sent[0]!.flags & 1, 0);
+});
+
+test("Second Look's redraw is off online: the cards are the party's", () => {
+  const d = online();
+  d.q.perks(1 << 9); // RF_PACT_LOOK
+  begin(d);
+  d.state(Phase.Voting);
+  d.q.frame();
+  const before = penalties(d.q);
+  d.q.press(B.square);
+  assert.deepEqual(penalties(d.q), before);
+});
+
+test("leaving the quest ends the vote and closes its socket", () => {
+  const d = online();
+  begin(d);
+  d.q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task\0")); // the village's task where game_task was
+  d.q.frame();
+  assert.ok(d.closed() >= 1);
+  const sends = d.sent.length;
+  for (let k = 0; k < 40; k++) d.q.frame();
+  assert.equal(d.sent.length, sends);
+});
+
+test("the paw prints' colours: a party of four told apart with any colour blindness, all clear of the parchment", () => {
+  const source = readFileSync(new URL("../blob/pact-window.c", import.meta.url), "utf8");
+  const list = /track_colours\[RF_VOTE_VOTERS\] = \{([^}]*)\}/.exec(source)![1]!;
+  const colours = [...list.matchAll(/0x([0-9a-f]{6})/g)].map((m) => parseInt(m[1]!, 16));
+  assert.equal(colours.length, 8);
+  const PARCHMENT = 0xd8c49a;
+  for (const vision of ["normal", "protan", "deutan", "tritan"]) {
+    const at = (c: number) => seen(channels(c), vision);
+    for (let i = 0; i < 4; i++) {
+      for (let j = i + 1; j < 4; j++) {
+        const d = apart(at(colours[i]!), at(colours[j]!));
+        assert.ok(d >= 12, `${vision}: prints ${i + 1} and ${j + 1} ${d.toFixed(1)} apart`);
+      }
+    }
+    // Past four (six hunters in a room), the numbers tell them apart; each still stands out on the card.
+    for (const [k, c] of colours.entries()) {
+      const d = apart(at(c), at(PARCHMENT));
+      assert.ok(d >= 7, `${vision}: print ${k + 1} ${d.toFixed(1)} from the parchment`);
+    }
+  }
+});
+
+test("online, Break's part is the party's: drawn from the seed, the same on every disc", () => {
+  // A monster with two parts Break could name; each disc's own random would pick either.
+  setPartBreaks([
+    { emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" },
+    { emId: LARGE, bit: 2, flinches: 2, all: false, parts: [7], name: "tail" },
+  ]);
+  const discs = [online(), online()];
+  setPartBreaks([]);
+  for (let k = 0; k < 37; k++) discs[1]!.q.frame(); // another moment, so another own seed
+  const named = new Set<string>();
+  let breaks = 0;
+  for (let n = 1; n <= 24; n++) {
+    const parts = discs.map((d) => {
+      const { q } = d;
+      q.setUpQuest(90000 + n);
+      q.cpu.setU16(HEADER + 0x64, 1000 + n);
+      for (const at of [0x728, 0x738]) q.cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
+      q.cpu.setU8(QUEST + 0x67c, 1);
+      q.cpu.setU8(QUEST + 0x5c2 + LARGE, 0);
+      const m = q.monster(0, 3000, 1.5);
+      q.cpu.setU16(m + 0x580 + 6 * 8, 300);
+      q.cpu.setU16(m + 0x580 + 7 * 8, 300);
+      q.settle();
+      const before = d.sent.length;
+      for (let k = 0; k < 4 && d.sent.length === before; k++) q.frame();
+      d.state(Phase.Voting, { seed: 0x9e000 + n * 7919, kinds: 1 | 1024 });
+      q.frame();
+      return offers(q.frame()).find((o) => /^Break/.test(o.penalty))?.penalty;
+    });
+    assert.equal(parts[0], parts[1], `quest ${n}: the same on both discs`);
+    if (parts[0]) {
+      named.add(parts[0].split(" ")[1]!);
+      breaks++;
+    }
+  }
+  assert.ok(breaks >= 6, `Break dealt on ${breaks} quests`);
+  assert.deepEqual([...named].sort(), ["head", "tail"], "either part, by the seed");
+});
+
+test("a hunter not in the vote isn't its host, even with nobody hosting", () => {
+  for (const voters of [[], [[OTHER_MAC, 0]]] as [number[], number][][]) {
+    const d = online();
+    begin(d);
+    d.state(Phase.Voting, { host: 0xff, voters });
+    d.q.frame();
+    const lines = d.q.frame();
+    assert.ok(
+      lines.some((l) => l.includes("Host decides")),
+      `${voters.length} voters`,
+    );
+    assert.ok(!lines.some((l) => l.includes("You decide") || l.includes("Seal the pact")));
+  }
+  // Its own place as the host: it decides.
+  const d = online();
+  begin(d);
+  d.state(Phase.Voting, {
+    host: 1,
+    voters: [
+      [OTHER_MAC, 0],
+      [OWN_MAC, 0],
+    ],
+  });
+  d.q.frame();
+  assert.ok(d.q.frame().some((l) => l.includes("You decide")));
+});
