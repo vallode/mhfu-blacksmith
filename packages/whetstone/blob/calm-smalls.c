@@ -43,7 +43,7 @@ static const u32 near_bands[4] = {F300, F700, FAR, FAR};
 
 static int is_large(const u8 *m) {
   u32 em = m[UNIT_TYPE];
-  return em > 0 && em < EM_SPECIES && (s8)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
+  return rf_em_is_large(rf_em_chunks, em);
 }
 
 static int large_in(u32 area) {

@@ -121,6 +121,9 @@ export const calmCephalosNote = (why: string | null) =>
     ? "While a large monster is in the area, they swim off as in the game."
     : `Cephalos still come at you while a large monster is there: ${why}.`;
 
+/** Great Thunderbug's emID: a stat set as large monsters have, but a small monster (`EM_GREAT_THUNDERBUG`, `blob/game.h`). */
+const GREAT_THUNDERBUG = 56;
+
 /**
  * The choices a small monster can make whose weights differ between `calm`
  * (`game_task` without Aggression) and `raised` (as the disc will have it), as
@@ -136,7 +139,8 @@ export function calmChoiceTable(
 ): Buffer | null {
   const scripts = files.find((f) => f.file === gameTask);
   if (!scripts) return null;
-  const small = (emId: number) => raised.readInt8(tableAt + emId * MONSTER_CHUNK_SIZE + 0x14f) <= 0;
+  const small = (emId: number) =>
+    emId === GREAT_THUNDERBUG || raised.readInt8(tableAt + emId * MONSTER_CHUNK_SIZE + 0x14f) <= 0;
   const choices = new Map<number, Choice>();
   for (const emId of scripts.emIds.filter(small)) {
     for (const c of findChoices(gameTask.ovl, scripts.rootsBy.get(emId) ?? [])) {

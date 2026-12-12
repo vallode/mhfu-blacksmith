@@ -131,9 +131,7 @@ static u32 crown(u32 em, u32 size) {
 static u8 *seen[SLOTS];
 static u16 trail[SLOTS];
 
-static int is_large(u32 em) {
-  return em > 0 && em < EM_SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
-}
+static int is_large(u32 em) { return rf_em_is_large(rf_em_chunks, em); }
 
 typedef u32 (*map_shows_fn)(u8 *hud, u8 *m);
 typedef u8 *(*spawn_record_fn)(u8 *quest, u8 *m);

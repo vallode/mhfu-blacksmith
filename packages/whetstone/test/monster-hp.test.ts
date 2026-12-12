@@ -27,6 +27,7 @@ const EXTERNS = {
 const AREA = 0x64;
 const LARGE = 77;
 const SMALL = 35;
+const GREAT_THUNDERBUG = 56;
 /** Yian Kut-Ku and its subspecies share one crown entry; Rajang (a large monster) has an empty one. */
 const KUT_KU = 6;
 const BLUE_KUT_KU = 38;
@@ -242,6 +243,13 @@ test("small monsters, dead ones, inactive ones and ones in other areas get none"
   q.cpu.setU32(inactive + 4, 2);
   const away = q.monster(3, LARGE, 100, 480);
   q.cpu.setU16(away + 0x29a, AREA + 1);
+  assert.deepEqual(q.frame(), []);
+});
+
+test("Great Thunderbug gets none, though its species has a stat set", () => {
+  const q = quest("always");
+  q.cpu.setU8(EXTERNS.rf_em_chunks + GREAT_THUNDERBUG * 0x1d0 + 0x14f, 1);
+  q.monster(0, GREAT_THUNDERBUG, 40, 40);
   assert.deepEqual(q.frame(), []);
 });
 

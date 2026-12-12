@@ -42,7 +42,8 @@ What it found (EU and JP; `src/patches/monster-hp.ts` has the details):
   area stays in it, so the gauge checks the active bit and the area; a
   dead one's HP is 0.
 - A species is large when its multiplier set in `game_task`'s monster
-  table (`+0x14F`) isn't 0.
+  table (`+0x14F`) isn't 0, but Great Thunderbug (emID 56): it has one
+  (set 1, base HP 40) and is a small monster, so it gets no gauge.
 - The HUD draws the hunter's gauges in one EBOOT function, only when they
   show (not in cutscenes, nor with the HUD hidden). The monster gauges are
   drawn right after it, from a hook on that call, so they show and hide

@@ -71,7 +71,7 @@ int rf_monster_is_new(u32 slot) { return slot < SLOTS && fresh[slot]; }
 
 int rf_monster_is_large(const u8 *m) {
   u32 em = m[UNIT_TYPE];
-  return em > 0 && em < EM_SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
+  return rf_em_is_large(rf_em_chunks, em);
 }
 
 u32 rf_scale_float(u32 f, u32 percent) {
