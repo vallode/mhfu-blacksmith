@@ -137,6 +137,7 @@ import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import {
   codeSegment,
+  findAllInSegment,
   findUnique,
   jalsTo,
   jTo,
@@ -330,33 +331,47 @@ export function encodePause(pause: PauseSites | null): Buffer {
 /**
  * The network state's global (EU 0x08A631A0) and its online word's offset
  * (EU and US 0xF7A57C, JP 0xF7A3BC), as `village-ghosts.ts` (`STATE_LOAD`)
- * reads them: `lui v0, hi; lw a0, lo(v0); addiu v1, zero, 1; lui v0, hi;
- * addu v0, a0, v0; lw v0, lo(v0)`.
+ * reads them: `lui v0, hi; lw a0, lo(v0); addiu v1, zero, 1; lui v0, 0xF8;
+ * addu v0, a0, v0; lw v0, lo(v0)`. Other globals are read the same way with
+ * other offsets (EU 0x089CC438 + 0x6AF14), so the 1 and the offset's high
+ * half are matched as they are, a null in a masked word.
  */
 const ONLINE_STATE_SIGNATURE = [
   0x3c020000, // lui v0, hi(net)
   0x8c440000, // lw a0, lo(net)(v0)
   0x24030001, // addiu v1, zero, 1
-  0x3c020000, // lui v0, hi(online)
+  0x3c0200f8, // lui v0, hi(online)
   0x00821021, // addu v0, a0, v0
   0x8c420000, // lw v0, lo(online)(v0)
 ] as const;
+/** The signature's words matched as they are; the rest with `maskImmediates`. */
+const ONLINE_STATE_EXACT = new Set([2, 3]);
 
 export interface OnlineStateSite {
   net: number;
   online: number;
 }
 
-/** The network state's global and online-bit offset, or null where it isn't found. */
+/**
+ * The network state's global and online-bit offset, or null where it isn't
+ * found. The game checks it in about ten places; one or two read a word
+ * beside it (US + 0xF7A574) or were rewritten (FUComplete), so the pair most
+ * of them read is the one.
+ */
 export function findOnlineState(vanillaEboot: Buffer, segment: Segment): OnlineStateSite | null {
-  const [found] = findUnique(vanillaEboot, segment, [ONLINE_STATE_SIGNATURE], maskImmediates);
-  if (found == null) return null;
+  const hits = findAllInSegment(vanillaEboot, segment, ONLINE_STATE_SIGNATURE, (word, k) =>
+    ONLINE_STATE_EXACT.has(k) ? word : maskImmediates(word),
+  );
   const at = segmentWords(vanillaEboot, segment);
-  if (at(found + 8) !== ONLINE_STATE_SIGNATURE[2]) return null;
-  return {
+  const sites = hits.map((found) => ({
     net: luiLwAddress(at(found), at(found + 4)),
     online: luiLwAddress(at(found + 12), at(found + 20)),
-  };
+  }));
+  const counts = new Map<string, number>();
+  for (const { net, online } of sites)
+    counts.set(`${net}:${online}`, (counts.get(`${net}:${online}`) ?? 0) + 1);
+  const best = sites.find(({ net, online }) => counts.get(`${net}:${online}`)! * 2 > sites.length);
+  return best ?? null;
 }
 
 /** `rf_pact_online_state`: `{ netGlobal, onlineOffset }`, or 0s where it isn't found. */
@@ -774,7 +789,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const pause = typeof options.pause === "string" ? null : options.pause;
       data.rf_pact_pause_fns = encodePause(pause);
       if (!pause) reports.push(notApplied("Hunter's Pact pause", options.pause as string));
-      // Online quests skip pacts until multiplayer voting and shared effects are implemented.
+      // Whether the quest is online: then the party votes (pact-vote.ts), or without that there are no pacts.
       const onlineState =
         typeof sites === "string" ? null : findOnlineState(game.eboot!, sites.segment);
       data.rf_pact_online_state = encodeOnlineState(onlineState);

@@ -116,8 +116,8 @@ extern const u32 rf_pact_pause_fns[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOnlineState): the network state's
  * global and its online word's offset (village-ghosts.c); 0s where they weren't
- * found. Online quests skip pacts until multiplayer voting and shared effects
- * are implemented.
+ * found. An online quest's pacts are the party's, voted on (pact-vote.c); a
+ * disc without that has none online.
  */
 extern const u32 rf_pact_online_state[];
 /*
@@ -567,9 +567,10 @@ typedef struct {
  * IDLE: no quest. SETTLING: a quest began; wait a little before reading it,
  * so its file and HUD are surely in place. PENDING: offers drawn, the window
  * opens on the next HUD frame. SKIPPED: the hunter hasn't earned the pact yet,
- * so this quest has none.
+ * so this quest has none. VOTING: online, the quest and hunter are read, and
+ * the offers wait for the vote to open (pact-vote.c).
  */
-enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED };
+enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED, VOTING };
 #define SETTLE_FRAMES 20 /* the most it waits for the hunter */
 #define SETTLE_MIN 2     /* the fewest: the window opens during the quest's fade in from black */
 static u8 state;
@@ -603,6 +604,17 @@ static u8 closing;    /* the pact was sealed: its cards show it, then the window
 static u32 since;     /* frames since it was sealed */
 static u32 seed;
 static u8 *save;
+/*
+ * Online (pact-vote.c): this quest's pacts are the party's, voted on; the
+ * vote's state, kept up to date by pact-vote.c; the party's seed for the
+ * penalties' draw; and this hunter's seal (ready, or the host's decision).
+ */
+static u8 voted;
+static struct rf_vote *vote;
+static u32 deal;
+static u8 ready;
+/* The penalties never offered online: about one hunter alone (new_quest). */
+#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2)
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 atk_up, frail;
@@ -868,6 +880,32 @@ static void go_on(void) {
 
 static void draw(u8 *q);
 
+/*
+ * Online, until the vote opens: then the cards are drawn from its seed and
+ * the penalties that fit every hunter on the quest. A vote decided before
+ * this hunter saw it open draws them too, and its window seals at once with
+ * what was taken. No pacts for anyone, or no word from the server: none here.
+ */
+static void follow_vote(void) {
+  const u32 phase = vote->phase;
+  if (phase == RF_VOTE_ASKING) return;
+  if (phase == RF_VOTE_OPEN || (phase == RF_VOTE_DECIDED && vote->seed)) {
+    kinds = vote->kinds;
+    deal = vote->seed;
+    ready = 0;
+    /* Break's part again, from the seed: new_quest's was this hunter's own pick. */
+    break_deal = (deal ^ 0x9e3779b9u) | 1;
+    if ((kinds & NEEDS_BREAK) && quest_seen) find_break(quest_seen);
+    u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
+    draw_offers(rf_in_ram_words(hunter) ? hunter : 0);
+    state = PENDING;
+    return;
+  }
+  rf_vote_end();
+  voted = 0;
+  state = SKIPPED;
+}
+
 static void quest_frame(u8 *q) {
   if (!rf_game_task_loaded()) return;
   quest_seen = q;
@@ -887,7 +925,19 @@ static void quest_frame(u8 *q) {
     if (header && (rf_in_ram_words(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
     else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
-  if (state == OPEN || closing) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
+  if (state == VOTING) follow_vote();
+  /* Online the game goes on behind the window (the others play), so its clock does too. */
+  if ((state == OPEN || closing) && !voted) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
+  if (state == OPEN && voted && !sealing) {
+    /* Decided: what the vote took is taken here too. Lost: nothing is. */
+    if (vote->phase == RF_VOTE_DECIDED || vote->phase >= RF_VOTE_NONE) {
+      taken = vote->phase == RF_VOTE_DECIDED ? vote->taken : 0;
+      for (u32 k = 0; k < OFFERS; k++) {
+        if ((taken >> k) & 1) stamp_age[k] = 0;
+      }
+      sealing = 1;
+    }
+  }
   if (state == OPEN && sealing) {
     sealing = 0;
     seal(q);
@@ -905,7 +955,7 @@ static void quest_frame(u8 *q) {
   time_seen = t;
   /* The HUD hook opened and drew the window just now; stopped, the game skips that hook. */
   if (stopped) draw(q);
-  if (state == OPEN) stop();
+  if (state == OPEN && !voted) stop();
   else if (!closing) go_on();
 }
 
@@ -921,6 +971,8 @@ static void pad(u8 *ctrl) {
   now++;
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
   if (state != IDLE && !rf_game_task_loaded()) {
+    if (voted) rf_vote_end();
+    voted = 0;
     state = IDLE;
     uncurse();
     swallow = 0;
@@ -975,11 +1027,16 @@ static void pad(u8 *ctrl) {
         taken ^= 1u << cursor;
         if ((taken >> cursor) & 1) stamp_age[cursor] = 0;
         sound((taken >> cursor) & 1 ? SOUND_CHOOSE : SOUND_BACK);
+      } else if (voted) {
+        /* A vote: the host's seal decides it (the server's word comes back); the others' say they're ready. */
+        ready = !ready;
+        sound(ready ? SOUND_CHOOSE : SOUND_BACK);
       } else {
         sealing = 1;
         if (!taken) sound(SOUND_CHOOSE); /* a pact's cards make their own as they're sealed */
       }
     }
+    if (voted && !sealing) rf_vote_cast(taken | (ready ? RF_VOTE_SEALED : 0));
     swallow = 1;
   } else if (closing) {
     if (pressed) closing = 0; /* a press skips the rest of the sealing */

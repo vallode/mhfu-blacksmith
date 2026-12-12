@@ -127,6 +127,13 @@ can stand in for them. On top:
   from: first for the list (`EVENTS_ASK`, a link packet from its port
   20104), then each quest's 1 KB parts (`EVENTS_GET`), at most 40 asks a
   second a player.
+- **Hunter's Pact votes** (`src/pacts.ts`). On an online quest, each disc
+  sends PACT from its port 20105 to the beacon every second until the vote
+  is decided; the server waits for the hunters out on the quest, hands them
+  one seed and the penalties that fit them all, and sends each voter the
+  vote's state when it changes. The host (who took the quest) decides by
+  sealing, or after 20 seconds with what they had taken
+  ([docs](../../packages/whetstone/docs/pact-online.md)).
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);

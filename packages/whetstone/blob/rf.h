@@ -470,6 +470,36 @@ enum {
 };
 __attribute__((weak)) u32 rf_pact_perks(void);
 
+/*
+ * The Hunter's Pact vote on an online quest (pact-vote.c, with online play;
+ * weak: without it, online quests have no pacts). The server's word on it
+ * (apps/adhoc-server/src/pacts.ts): rf_vote_begin asks, and the vote's
+ * state is kept up to date in what it returns until rf_vote_end.
+ * rf_vote_cast sends this hunter's cards taken (bits 0-2) and RF_VOTE_SEALED.
+ */
+enum { RF_VOTE_ASKING, RF_VOTE_OPEN, RF_VOTE_DECIDED, RF_VOTE_NONE, RF_VOTE_LOST };
+#define RF_VOTE_ELIGIBLE 1
+#define RF_VOTE_SEALED 0x80
+#define RF_VOTE_VOTERS 8
+#define RF_VOTE_NOBODY 0xff
+#define RF_VOTE_NAME 8
+struct rf_vote {
+  u8 phase;  /* RF_VOTE_* */
+  u8 count;  /* voters */
+  u8 host;   /* the host's place among them, or RF_VOTE_NOBODY */
+  u8 me;     /* this hunter's, or RF_VOTE_NOBODY */
+  u8 taken;  /* decided: the cards taken */
+  u8 pad;
+  u16 left;  /* frames the vote has left, counted down as they pass */
+  u32 seed;  /* the penalties' draw */
+  u32 kinds; /* the penalties that fit every hunter (pact.c's NEEDS_*) */
+  u8 votes[RF_VOTE_VOTERS];
+  u16 names[RF_VOTE_VOTERS][RF_VOTE_NAME]; /* each voter's hunter, UTF-16, zeros if not known */
+};
+__attribute__((weak)) struct rf_vote *rf_vote_begin(u32 quest, u32 flags, u32 kinds);
+__attribute__((weak)) void rf_vote_cast(u32 votes);
+__attribute__((weak)) void rf_vote_end(void);
+
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);
 struct rf_save_more *rf_save_more(void);

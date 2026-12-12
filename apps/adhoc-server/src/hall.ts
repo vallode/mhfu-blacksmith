@@ -18,7 +18,11 @@
  *   0x62  a hunter coming into the hall, to everyone   +24 00 12, +26 name: UTF-16 [10]
  *   0x64  a hunter's card and place, every 2/3 second  +24 00 12, +26 name: UTF-16 [10]
  *   0x61  a hunter's state, every 2 seconds           last byte: 2 in the hall,
- *                                                      3 with a quest taken, 5 out on it
+ *                                                      3 with a quest taken, 4 at the
+ *                                                      gate, 5 out on it;
+ *                                                      the byte before it: 1 from the
+ *                                                      hunter who took the quest;
+ *                                                      the 6 before that: its MAC
  *
  * The game sends them as broadcasts, which PPSSPP's relay sends to each peer
  * the server has told it of, so a hunter alone in a hall would send nothing:
@@ -69,7 +73,7 @@ export const NAME_CHARS = 8;
 const NAME_BYTES = NAME_CHARS * 2;
 
 /** What a hall packet says: the sender's name, or its state, or nothing. */
-export type HallNews = { name: Uint8Array } | { state: number } | undefined;
+export type HallNews = { name: Uint8Array } | { state: number; taker: string } | undefined;
 
 const HEADER = 24;
 const MARK = 0x10;
@@ -92,7 +96,12 @@ export function readHallPacket(p: Uint8Array): HallNews {
     name.fill(0, 2 * end);
     return end ? { name } : undefined;
   }
-  if (type === STATE && p.length === STATE_SIZE) return { state: p[p.length - 1] };
+  if (type === STATE && p.length === STATE_SIZE) {
+    // The six bytes before the state and the taker's own flag: the MAC of the hunter who took the quest.
+    let taker = "";
+    for (let k = p.length - 8; k < p.length - 2; k++) taker += p[k].toString(16).padStart(2, "0");
+    return { state: p[p.length - 1], taker };
+  }
   return undefined;
 }
 
