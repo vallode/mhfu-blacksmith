@@ -193,6 +193,8 @@ const RAIN_ANGLES = 0x20001000;
 const OTHER_UPDATE = 0x09cbab90;
 const RENDERER = 0x09998d30;
 const CTRL = 0x09fff000;
+/** `rf_add_entry`, which the blob calls with each START menu's Photo mode. */
+const ADD_ENTRY = 0x09a71000;
 const PAD_GLOBAL = 0x08a62c64;
 const PAD = 0x09a00000;
 const START = 0x8;
@@ -257,6 +259,7 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
     rf_ambient_list: 0xa2e0,
     rf_ambient_next: 0x14,
     rf_ambient_slot: 0x1c,
+    rf_add_entry: ADD_ENTRY,
     rf_photo_mode: on ? 2 : 1,
   };
   const targets = Buffer.alloc(TOWN_CALLED.length * 4);
@@ -305,6 +308,12 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
   });
   cpu.native.set(ARROWS, () => {
     drawn.arrows++;
+    return 0;
+  });
+  /** The START menus' entries, by menu (0 the quest's, 1 the village's), as the blob added them. */
+  const entries: number[] = [];
+  cpu.native.set(ADD_ENTRY, (c) => {
+    entries[c.reg[4]!] = c.reg[5]!;
     return 0;
   });
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
@@ -461,7 +470,9 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
     return { ...seen, ran: ran.length };
   };
   const hud = () => cpu.call(hooks.stubs[0]!, [HUD]);
-  return { cpu, frame, hud, town, calls, looks, vec, ambient, drawn, scene, fillScene };
+  /** Choosing a START menu's Photo mode: the entry's run. */
+  const choose = (menu: number) => cpu.call(cpu.u32(entries[menu]! + 8));
+  return { cpu, frame, hud, town, choose, calls, looks, vec, ambient, drawn, scene, fillScene };
 }
 
 const near = (got: number[], want: number[], message?: string) =>
@@ -693,6 +704,53 @@ test("in town it starts only with the hunter free, and not online", () => {
   assert.equal(g.town(L | R | START).ran, TOWN_CALLED.length);
   assert.deepEqual(g.calls, ["pause"]);
   assert.equal(g.cpu.u8(PAUSE), 0);
+});
+
+test("in town it starts after the START menu, which leaves unpause's 4 in the byte", () => {
+  const g = game();
+  g.town();
+  g.cpu.setU8(PAUSE, 4); // the menu closed: nothing in town clears it
+  g.town();
+  assert.equal(g.cpu.u8(PAUSE), 0, "cleared as game_task would");
+  assert.equal(g.town(L | R | START).ran, 0, "the town stops");
+  assert.deepEqual(g.calls, ["pause"]);
+  assert.equal(g.cpu.u8(PAUSE), 2);
+});
+
+test("a 4 is left to game_task in a quest, and where the town isn't running", () => {
+  const q = game();
+  q.frame();
+  q.cpu.setU8(PAUSE, 4);
+  q.frame(L | R | START);
+  assert.equal(q.cpu.u8(PAUSE), 4);
+  assert.deepEqual(q.calls, []);
+
+  // The town's frame not seen for a while (a load, the hall's own task): the byte isn't ours.
+  const t = game();
+  t.town();
+  for (let k = 0; k < 3; k++) t.frame(0, 128, 128, false);
+  t.cpu.setU8(PAUSE, 4);
+  t.frame(L | R | START, 128, 128, false);
+  assert.equal(t.cpu.u8(PAUSE), 4);
+  assert.deepEqual(t.calls, []);
+});
+
+test("the village START menu's Photo mode starts once the menu has closed", () => {
+  const g = game();
+  g.town();
+  // The menu open: the byte 1, the town's state 12.
+  g.cpu.setU8(PAUSE, 1);
+  g.cpu.setU8(TOWN, 12);
+  g.town();
+  // Choosing the entry: it runs, and the game closes the menu, unpausing (4).
+  g.choose(1);
+  g.cpu.setU8(PAUSE, 4);
+  for (let k = 0; k < 5; k++) g.town();
+  assert.deepEqual(g.calls, [], "the state is still the menu's");
+  g.cpu.setU8(TOWN, 0);
+  assert.equal(g.town().ran, 0, "photo mode started");
+  assert.deepEqual(g.calls, ["pause"]);
+  assert.equal(g.cpu.u8(PAUSE), 2);
 });
 
 test("photo mode ends if the town's update stops, and a quest's skips nothing there", () => {

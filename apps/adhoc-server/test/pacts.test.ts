@@ -12,6 +12,7 @@ import {
   NONE,
   NO_HOST,
   PACT,
+  PARTY,
   PACT_SIZE,
   PACT_STATE,
   PACT_VERSION,
@@ -417,4 +418,19 @@ test("a slow load on the quest sees the decision once; asking afresh after that 
   assert.equal(slow.phase, DECIDED, "C was out on it: a slow load");
   const again = read(pacts.ask(HALL, out(A, B, C), C, ask({ flags: ELIGIBLE | FRESH }), A)!.packet);
   assert.equal(again.phase, GATHERING, "C has had it: the next departure");
+});
+
+test("a vote of one keeps the party's penalties (PARTY) out; of two, in", () => {
+  const one = setup();
+  const alone = read(
+    one.pacts.ask(HALL, out(A), A, ask({ kinds: (PARTY | 0b11) >>> 0 }), A)!.packet,
+  );
+  assert.equal(alone.phase, VOTING);
+  assert.equal(alone.kinds, 0b11);
+  const two = setup();
+  two.pacts.ask(HALL, out(A, B), A, ask({ kinds: (PARTY | 0b11) >>> 0 }), A);
+  const both = read(
+    two.pacts.ask(HALL, out(A, B), B, ask({ kinds: (PARTY | 0b01) >>> 0 }), A)!.packet,
+  );
+  assert.equal(both.kinds, (PARTY | 0b01) >>> 0);
 });

@@ -234,6 +234,8 @@ export interface Perks {
   data?: Record<string, Buffer>;
   /** Why a track's code wasn't found on this disc, for the report. */
   notes: string[];
+  /** Whether Out-of-reach carves (`rewards.carveRescue`) goes in with the perks. */
+  carveRescue?: boolean;
 }
 
 /**
@@ -698,10 +700,42 @@ export const perksReport = (notes: readonly string[] = []): Report => ({
   summary: "Guild perks: the tree of perks Guild Points will buy",
 });
 
+/** `rewards.carveRescue`'s title. It rides on Victory Spoils' spot tracking (`blob/perks-spoils.c`). */
+export const CARVE_RESCUE = "Out-of-reach carves";
+
+/** 1 when the blob can rescue carves: the carve spots and the Fortune perks' reward lists were found. */
+export const carveRescue = (externs: Record<string, number>): number =>
+  externs.rf_perks_fortune === 1 && externs.rf_perks_spoils_spots ? 1 : 0;
+
+/**
+ * Why Out-of-reach carves can't go in, or null if it can: it needs the Guild perks on (`perksOn`)
+ * and prepared (`perks`: their externs, why they weren't found, or undefined if never prepared).
+ */
+export function carveRescueMissing(
+  perksOn: boolean,
+  perks: { externs: Record<string, number> } | string | undefined,
+): string | null {
+  if (!perksOn) return "it goes in with the Guild perks, which are off";
+  if (perks === undefined || typeof perks === "string") {
+    return "it goes in with the Guild perks, which aren't in";
+  }
+  if (!carveRescue(perks.externs)) return "this game's carve spots or reward lists weren't found";
+  return null;
+}
+
 /** Guild perks: calls of the menu's hook, so they go in (and out) with them. */
 export function prepareGuildPerks(plan: LoaderPlan) {
   const { game, edits, settings, options } = plan.context;
-  if (!plan.menus || !settings["guild.perks"] || typeof plan.sites === "string") return;
+  const rescueWanted = settings["rewards.carveRescue"];
+  const rescueMissing = (perks: { externs: Record<string, number> } | string | undefined) => {
+    const why = rescueWanted ? carveRescueMissing(settings["guild.perks"], perks) : null;
+    if (why) plan.reports.push(notApplied(CARVE_RESCUE, why));
+    return rescueWanted && !why;
+  };
+  if (!plan.menus || !settings["guild.perks"] || typeof plan.sites === "string") {
+    rescueMissing(undefined);
+    return;
+  }
   // The EBOOT as the disc gets it: the stack perks put its carry limits back, randomfu's too.
   const found = preparePerks(
     game.eboot!,
@@ -713,12 +747,22 @@ export function prepareGuildPerks(plan: LoaderPlan) {
   );
   if (typeof found === "string") {
     plan.reports.push(notApplied("Guild perks", found));
+    rescueMissing(found);
     return;
   }
   plan.optional.push(...perksObjects());
   if (found.comrades) plan.optional.push(...twoComradesObjects());
   if (found.felyneFling) plan.optional.push(...felyneFlingObjects());
-  Object.assign(plan.externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
+  found.carveRescue = rescueMissing(found);
+  if (found.carveRescue) {
+    found.notes.push(
+      `${CARVE_RESCUE}: a large monster's carves the hunter never came close enough to take are added to a cleared quest's rewards.`,
+    );
+  }
+  Object.assign(plan.externs, found.externs, {
+    rf_perks_board: options.perksBoard ? 2 : 1,
+    rf_perks_spoils_rescue: found.carveRescue ? 1 : 0,
+  });
   Object.assign(plan.data, found.data ?? {});
   plan.perks = found;
 }

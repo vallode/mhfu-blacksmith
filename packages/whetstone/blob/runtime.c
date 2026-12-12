@@ -94,6 +94,7 @@ __attribute__((weak)) void rf_village_night_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_wounds_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_pact_hits_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_true_values_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
@@ -266,6 +267,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_village_night_init) rf_village_night_init(reason, save);
   if (rf_area_exits_init) rf_area_exits_init(reason, save);
   if (rf_wounds_init) rf_wounds_init(reason, save);
+  /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
+  if (rf_pact_hits_init) rf_pact_hits_init(reason, save);
   if (rf_true_values_init) rf_true_values_init(reason, save);
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   /* After the improve pips, which draw the smithy's grid first. */
