@@ -234,6 +234,7 @@ static int sneakable(u8 *header, u32 kinds) {
 #define LIMITED_PAW_PASS 928
 #define BALLISTA_S 873
 #define CANNON_S 874
+static int paw_pass(u32 item) { return item == PAW_PASS || item == LIMITED_PAW_PASS; }
 static int key_item(u8 *header, u32 item) {
   if (item == PAW_PASS || item == LIMITED_PAW_PASS || item == BALLISTA_S || item == CANNON_S) return 1;
   for (u32 k = 0; k < 2; k++) {
@@ -485,6 +486,7 @@ static u32 kinds_of(u8 *header) {
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
   if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
+  if (header[H_TYPE] != DELIVERY || ((k & NEEDS_DELIVERY) && !paw_pass(*(u16 *)(header + H_TARGET_ID)))) k |= NEEDS_CLOCK;
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   /* The gathering pacts (tie_gathered has read the points). */
   if (points) {

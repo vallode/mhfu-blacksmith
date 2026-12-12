@@ -385,10 +385,10 @@ test("a quest with none of the hard grade's items pays twice as many of the midd
   }
 });
 
-test("half the time", () => {
-  const { q, time } = questOffering(penalty(/^Half the time$/));
-  take(q, penalty(/^Half the time$/));
-  assert.equal(q.cpu.u32(QUEST + 0x10), Math.floor(time / 2));
+test("a third of the time", () => {
+  const { q, time } = questOffering(penalty(/^A third of the time$/));
+  take(q, penalty(/^A third of the time$/));
+  assert.equal(q.cpu.u32(QUEST + 0x10), Math.floor(time / 3));
   assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff, "the quest file is read again next time");
   assert.deepEqual(q.frame(), [], "sealed");
 });
