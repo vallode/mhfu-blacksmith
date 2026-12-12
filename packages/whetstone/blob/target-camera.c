@@ -136,8 +136,7 @@ static u8 *monster(u32 slot, const u8 *hunter) {
   u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
   if (!rf_in_ram_words(m)) return 0;
   const u32 em = m[UNIT_TYPE];
-  if (em == 0 || em >= EM_SPECIES || (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
-    return 0;
+  if (!rf_em_is_large(rf_em_chunks, em)) return 0;
   if (!(m[UNIT_FLAGS] & 1) || *(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) return 0;
   /* Cloaked by the Hunter's Pact (pact-cloak.c): the camera can't find it. */
   if (rf_pact_cloaked && rf_pact_cloaked(m)) return 0;

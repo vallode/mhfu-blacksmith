@@ -245,6 +245,14 @@ enum {
 
 /* Monster IDs (emIDs) are below this: game_task's species table has EM_CHUNK_BYTES for each. */
 #define EM_SPECIES 90
+/* Great Thunderbug: its species has a stat set, as large monsters' do (base HP 40), but it is a small monster. */
+#define EM_GREAT_THUNDERBUG 56
+
+/* A large monster's species: one with a stat set in game_task's species table (`chunks`), but Great Thunderbug. */
+static inline int rf_em_is_large(const u8 *chunks, u32 em) {
+  return em > 0 && em < EM_SPECIES && em != EM_GREAT_THUNDERBUG &&
+         (s8)chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
+}
 
 /*
  * The Guild Card's crown table (rf_crowns, EBOOT EU 0x08930BDC): 14-byte
