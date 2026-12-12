@@ -36,6 +36,7 @@ void rf_hook8(u8 *arg) { run(RF_HOOK_MENU, arg); }
 
 __attribute__((weak)) void rf_monster_hp_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_pact_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_pact_vote_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_monsters_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_elite_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
@@ -202,6 +203,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_ratio_init) rf_ratio_init(reason, save);
   if (rf_monster_hp_init) rf_monster_hp_init(reason, save);
   if (rf_pact_init) rf_pact_init(reason, save);
+  if (rf_pact_vote_init) rf_pact_vote_init(reason, save);
   if (rf_monsters_init) rf_monsters_init(reason, save);
   if (rf_elite_init) rf_elite_init(reason, save);
   if (rf_aggression_init) rf_aggression_init(reason, save);

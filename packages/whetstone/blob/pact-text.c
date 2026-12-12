@@ -122,7 +122,7 @@ static int find_break(u8 *q) {
   for (const u8 *b = rf_pact_breaks; b[0]; b += 8) {
     if (b[0] != em) continue;
     const u32 need = break_damage(m, b);
-    if (!need || need * BREAK_HP_SHARE > hp || random(++found)) continue;
+    if (!need || need * BREAK_HP_SHARE > hp || break_random(++found)) continue;
     pick = b;
     const u32 floor = (need * BREAK_HP_SHARE * 100 + hp - 1) / hp; /* percent of health it must keep */
     less = 100 - floor < BREAK_LESS ? 100 - floor : BREAK_LESS;

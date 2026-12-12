@@ -165,6 +165,7 @@ import {
   type StaticContext,
 } from "./loader-plan.js";
 import { pactFeature } from "./patches/pact.js";
+import { pactVote } from "./patches/pact-vote.js";
 import type { Rng } from "./rng.js";
 import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
@@ -932,6 +933,8 @@ function prepareOwnFeatures(plan: LoaderPlan) {
     // The pouch's slots: the Guild perks' (perks-pouch.c), or for testing a number for every save.
     ...(options.pouchSlots || settings["guild.perks"] ? [pouchSlots(options.pouchSlots ?? 0)] : []),
     ...(pact ? [pact] : []),
+    // Online quests' votes on the pact (its `on`: with online play).
+    ...(pact ? [pactVote] : []),
   ].filter(plan.isOn)) {
     const part = addFeature(plan, feature, plan.objects);
     if (part) {

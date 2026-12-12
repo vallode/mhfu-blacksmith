@@ -93,6 +93,14 @@ import {
 import { type Linker } from "./link.js";
 import { MARKS_ASK_GAP_MS, isMarksAsk, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
+import { isPact, readPact, type Pacts } from "./pacts.js";
+
+/**
+ * PACTs a player may send a second, however many connections it has: a disc
+ * sends one a second, and one each time its votes change. Each can reach
+ * every hunter in the vote.
+ */
+export const PACTS_PER_SECOND = 10;
 import {
   HALLS,
   HALL_PORT,
@@ -145,6 +153,8 @@ export interface HubOptions {
   marks?: Marks;
   /** Hands out event quests to any disc that asks (events.ts); off when undefined. */
   events?: EventQuests;
+  /** Runs the Hunter's Pact votes of online quests (pacts.ts); none when undefined. */
+  pacts?: Pacts;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -229,6 +239,9 @@ class Conn {
   /** On a login: the second its player's event quest asks are counted in, and how many it has made. */
   eventsSecond?: number;
   eventsAsked?: number;
+  /** The second its PACTs are counted in, and how many it has sent (PACTS_PER_SECOND). */
+  pactsSecond?: number;
+  pactsAsked?: number;
   /** What's waiting to be sent, in one buffer: out[0..outLen). */
   out?: Uint8Array;
   outLen = 0;
@@ -256,6 +269,10 @@ class Conn {
   hallName?: Uint8Array;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
   hallState = 0;
+  /** The MAC of the hunter who took its quest, from its hall packets (hall.ts). */
+  hallTaker?: string;
+  /** Its pact socket (pacts.ts): the relay socket its last PACT came from, and that socket's port. */
+  pactSocket?: { conn: Conn; port: number };
   // po
   mode: PoMode = "init";
   port = 0;
@@ -579,6 +596,7 @@ export class Hub {
       if (!old || !old.every((b, k) => b === news.name[k])) conn.hallName = news.name;
     } else {
       conn.hallState = news.state;
+      conn.hallTaker = news.taker;
     }
   }
 
@@ -588,8 +606,13 @@ export class Hub {
     group.members.delete(conn);
     conn.group = undefined;
     conn.hallState = 0;
+    conn.hallTaker = undefined;
+    conn.pactSocket = undefined;
     for (const peer of group.members) this.queue(peer, disconnectPacket(conn.ip));
-    if (group.members.size === 0) this.groups.delete(group.key);
+    if (group.members.size === 0) {
+      this.groups.delete(group.key);
+      this.options.pacts?.forget(group.key);
+    }
   }
 
   // aemu_postoffice's relay protocol.
@@ -752,6 +775,7 @@ export class Hub {
         // The port can't tell: PPSSPP adds each player's own offset to it. With no
         // event quests on the hub, types 13 and 15 are the linker's like any other.
         if (this.options.events && isEventsPacket(payload)) this.eventQuests(conn, dport, payload);
+        else if (isPact(payload)) this.pact(conn, dport, payload);
         else if (this.options.linker) this.link(conn, dport, payload);
         continue;
       }
@@ -921,6 +945,38 @@ export class Hub {
     const reply = events.answer(payload);
     if (!reply) return;
     this.datagram(BEACON_BSSID, port, conn, reply);
+  }
+
+  /**
+   * A PACT from a player's pact socket (pacts.ts): in a hall, the vote's
+   * state back to it, and to every voter when it changed.
+   */
+  private pact(conn: Conn, port: number, payload: Uint8Array): void {
+    const pacts = this.options.pacts;
+    const ctl = this.users.get(conn.mac!);
+    const group = ctl?.group;
+    const ask = readPact(payload);
+    if (!pacts || !ctl || !group || group.hall < 0 || !ask) return;
+    const second = Math.floor(this.now() / 1000);
+    if (ctl.pactsSecond !== second) {
+      ctl.pactsSecond = second;
+      ctl.pactsAsked = 0;
+    }
+    if (ctl.pactsAsked! >= PACTS_PER_SECOND) return;
+    ctl.pactsAsked!++;
+    ctl.pactSocket = { conn, port };
+    const members = [...group.members].map((m) => ({
+      mac: m.mac!,
+      state: m.hallState,
+      name: m.hallName ?? nicknameName(m.name!),
+    }));
+    const answer = pacts.ask(group.key, members, ctl.mac!, ask, questTaker(group.members));
+    if (!answer) return;
+    for (const mac of answer.to) {
+      const socket = this.users.get(mac)?.pactSocket;
+      if (socket && !socket.conn.closed)
+        this.datagram(BEACON_BSSID, socket.port, socket.conn, answer.packet);
+    }
   }
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
@@ -1223,4 +1279,19 @@ export class Hub {
       clients,
     };
   }
+}
+
+/**
+ * Who took the hall's quest, as most of its members' state packets say (each
+ * names the taker): one member's packets can be lost or stale.
+ */
+export function questTaker(members: Iterable<{ hallTaker?: string }>): string | undefined {
+  const counts = new Map<string, number>();
+  for (const { hallTaker } of members) {
+    if (hallTaker && hallTaker !== "000000000000")
+      counts.set(hallTaker, (counts.get(hallTaker) ?? 0) + 1);
+  }
+  let best: string | undefined;
+  for (const [mac, n] of counts) if (best === undefined || n > counts.get(best)!) best = mac;
+  return best;
 }

@@ -371,6 +371,100 @@ static void card_motifs(u8 *q, s32 x, s32 y, u32 weight, u32 jack) {
   }
 }
 
+/*
+ * Online, who else has taken card k: a small paw print for each other hunter
+ * on the quest who has, in that hunter's colour, in the card's top left (this
+ * hunter's own vote is the crimson stamp in the top right). The legend under
+ * the window names each colour. A quest holds four hunters, so three others
+ * at most, and the colours are Okabe and Ito's, in the order that keeps the
+ * first four furthest apart seen with any colour blindness
+ * (test/pact-vote.test.ts). Each print has a soft shadow down and right, to
+ * stand out on the parchment.
+ */
+#define TRACK_W 16
+#define TRACK_H 14
+#define TRACK_GAP 2
+#define TRACK_X 10 /* the first print, from the card's left edge */
+#define TRACK_Y 22 /* below the corner motifs, above the reward's name */
+#define TRACK_SHADOW 0x90
+#define LEGEND_Y (FOOT_Y + FOOT_H + 3)
+static const u32 track_colours[RF_VOTE_VOTERS] = {0x56b4e9, 0xf0e442, 0x0072b2, 0xd55e00,
+                                                0xe69f00, 0x009e73, 0xcc79a7, 0x999999};
+/* The print as runs of a row: {x, y, length}. Four toes over a pad. */
+static const u8 track_runs[][3] = {
+    {5, 0, 1},  {8, 0, 2},  {4, 1, 3},  {8, 1, 3},  {13, 1, 2}, {4, 2, 3},  {8, 2, 3},
+    {13, 2, 2}, {4, 3, 3},  {9, 3, 2},  {12, 3, 4}, {0, 4, 3},  {12, 4, 4}, {0, 5, 3},
+    {7, 5, 4},  {13, 5, 2}, {0, 6, 4},  {6, 6, 7},  {0, 7, 4},  {5, 7, 9},  {1, 8, 2},
+    {5, 8, 10}, {4, 9, 11}, {3, 10, 12}, {3, 11, 11}, {3, 12, 6}, {4, 13, 4}};
+#define TRACK_RUNS (sizeof track_runs / sizeof *track_runs)
+static void track(u8 *q, u32 v, s32 x, s32 y) {
+  for (u32 k = 0; k < TRACK_RUNS; k++) {
+    fill(q, x + track_runs[k][0] + 1, y + track_runs[k][1] + 1, track_runs[k][2], 1, 0x000000, TRACK_SHADOW);
+  }
+  for (u32 k = 0; k < TRACK_RUNS; k++) {
+    fill(q, x + track_runs[k][0], y + track_runs[k][1], track_runs[k][2], 1, track_colours[v], 0xff);
+  }
+}
+/* Two to a row: four fit left of the reward's icon. */
+/* This hunter decides the vote: it's a voter, and the host (both are NOBODY for a hunter not in the vote). */
+static int hosting(void) { return vote->me != RF_VOTE_NOBODY && vote->me == vote->host; }
+
+static void tracks(u8 *q, u32 k, s32 x, s32 y) {
+  u32 n = 0;
+  for (u32 v = 0; v < vote->count && n < 4; v++) {
+    if (v == vote->me || !((vote->votes[v] >> k) & 1)) continue;
+    track(q, v, x + TRACK_X + (s32)(n & 1) * (TRACK_W + TRACK_GAP),
+          y + TRACK_Y + (s32)(n >> 1) * (TRACK_H + TRACK_GAP));
+    n++;
+  }
+}
+
+/* `name` (UTF-16) as UTF-8, which the print takes (hall-marks.c's put_name), into `line`. */
+static void put_hunter(const u16 *name) {
+  for (u32 k = 0; k < RF_VOTE_NAME && name[k] && at + 3 < sizeof line; k++) {
+    const u32 c = name[k];
+    if (c < 0x80) {
+      line[at++] = (char)c;
+    } else if (c < 0x800) {
+      line[at++] = (char)(0xc0 | c >> 6);
+      line[at++] = (char)(0x80 | (c & 0x3f));
+    } else {
+      line[at++] = (char)(0xe0 | c >> 12);
+      line[at++] = (char)(0x80 | (c >> 6 & 0x3f));
+      line[at++] = (char)(0x80 | (c & 0x3f));
+    }
+  }
+  line[at] = 0;
+}
+
+/*
+ * Under the window, whose each colour is: their print, and their name (or
+ * "Hunter" and their place); the host's says so.
+ */
+static void legend(u8 *q) {
+  const u32 n = vote->count - (vote->me < vote->count);
+  if (!n) return;
+  const s32 slot = PW / (s32)n;
+  u32 shown = 0;
+  for (u32 v = 0; v < vote->count; v++) {
+    if (v == vote->me) continue;
+    const s32 x = PX + (s32)shown++ * slot + 4;
+    track(q, v, x, LEGEND_Y);
+    for (s32 shadow = 1; shadow >= 0; shadow--) {
+      put(shadow ? C_BLACK : C_WHITE);
+      if (vote->names[v][0]) {
+        put_hunter(vote->names[v]);
+      } else {
+        char unknown[] = "Hunter 1";
+        unknown[7] = (char)('1' + v);
+        put(unknown);
+      }
+      if (v == vote->host) put(shadow ? " host" : " " C_YELLOW "host" C_WHITE);
+      text(x + TRACK_W + 5 + shadow, LEGEND_Y + 1 + shadow);
+    }
+  }
+}
+
 static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
   const rf_offer *o = &offer[k];
   const u32 on = (taken >> k) & 1, jack = o->reward == R_JACKPOT;
@@ -462,6 +556,7 @@ static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
       gleam(q, x - 24 + (CARD_W + 24) * turn / SWEEP, x, y + 2, CARD_W, CARD_H - 4, SHINE, 25);
     }
   }
+  if (voted && !closing) tracks(q, k, x, y);
   if (cursor == k && !closing) cursor_frame(q, x, y, CARD_W, CARD_H);
 }
 
@@ -602,9 +697,17 @@ static void draw(u8 *q) {
   }
 
   window(q, PX, FOOT_Y, PW, FOOT_H, alpha);
+  if (voted && !closing) legend(q);
   if (!fading) {
     put(closing || taken ? C_YELLOW : C_WHITE);
-    put(closing ? "Pact sealed" : taken ? "Seal the pact" : "Hunt without a pact");
+    if (closing || !voted) {
+      put(closing ? "Pact sealed" : taken ? "Seal the pact" : "Hunt without a pact");
+    } else if (hosting()) {
+      /* The host decides: theirs is the offline window's choice, and the time left to make it. */
+      put(ready ? "Sealing..." : taken ? "Seal the pact" : "Hunt without a pact");
+    } else {
+      put(ready ? "Ready" : "Ready?");
+    }
     const s32 w = (s32)(columns() * COLUMN);
     text(PX + 16, FOOT_Y + 7);
     if (cursor == OFFERS && !closing) cursor_frame(q, PX + 8, FOOT_Y + TEXT_PAD, w + 16, 18);
@@ -618,10 +721,26 @@ static void draw(u8 *q) {
       put_number(redraws);
       put("  ");
     }
-    if (!terms_here && !(redraws && cursor < OFFERS)) put(I_DPAD C_GREY " Choose  ");
+    if (voted) {
+      /* The vote: whose call it is, how many are ready, and its seconds left. */
+      u32 sealed_n = 0;
+      for (u32 v = 0; v < vote->count; v++) sealed_n += (vote->votes[v] & RF_VOTE_SEALED) != 0;
+      put(C_GREY);
+      put(hosting() ? "You decide  " : "Host decides  ");
+      put_number(sealed_n);
+      put("/");
+      put_number(vote->count);
+      put(" ready  ");
+      put(C_WHITE);
+      put_number((vote->left + 29) / 30);
+      put("s  ");
+    } else if (!terms_here && !(redraws && cursor < OFFERS)) {
+      put(I_DPAD C_GREY " Choose  ");
+    }
     put(confirm_icon());
     put(C_WHITE);
-    put(cursor < OFFERS ? ((taken >> cursor) & 1 ? " Undo" : " Take") : taken ? " Seal" : " Hunt");
+    if (voted && cursor == OFFERS) put(hosting() ? (taken ? " Seal" : " Hunt") : ready ? " Not yet" : " Ready");
+    else put(cursor < OFFERS ? ((taken >> cursor) & 1 ? " Undo" : " Take") : taken ? " Seal" : " Hunt");
     text_right(PX + PW - 12, FOOT_Y + 7);
   }
 
