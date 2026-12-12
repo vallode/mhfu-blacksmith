@@ -37,8 +37,9 @@ who took the quest, as the hall's state packets say
 
 - **Penalties.** The server hands every disc one seed for the penalties'
   draw, and the penalties that fit every hunter on the quest: each disc
-  sends the ones that fit its own hunter (the blob's `NEEDS_*` bits), and
-  the server keeps those all have. Each disc then draws the same penalties.
+  sends the ones that fit its own hunter (the blob's `NEEDS_*` bits, the
+  low 32 of its 64: the bits above are penalties never offered online,
+  `NEEDS_OFFLINE`), and the server keeps those all have. Each disc then draws the same penalties.
   A penalty that has nothing left to pay a hunter pays zenny, rather than
   another being drawn, which would draw differently on each disc.
   Break's part is drawn from the seed too, so every disc names the same

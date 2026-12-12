@@ -237,6 +237,7 @@ enum {
 #define SAVE_CHEFS 0x696fc         /* the Felyne Kitchen's five chefs, FELYNE_BYTES each */
 #define SAVE_COMRADES 0x69bec      /* the Felyne Comrades' records, FELYNE_BYTES each */
 #define SAVE_COMRADE_NAME 0x6a210  /* the last chosen Comrade's name */
+#define SAVE_STAGE 0x6af0e         /* u16: the area the hunter is in */
 #define SAVE_MAP 0x6af10           /* u8: the quest's map */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
 

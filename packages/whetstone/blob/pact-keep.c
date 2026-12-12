@@ -451,6 +451,8 @@ static void seal(u8 *q) {
     /* Nor the Added monster's, where it isn't held for the pact any more. */
     if ((offer[k].penalty == ADDED || offer[k].penalty == ADDED2) && (added.phase != ADDED_HELD || !added_track(q + HUD_QUEST)))
       continue;
+    /* Nor Infested where the quest's file isn't there to copy. */
+    if (offer[k].penalty == INFESTED && !infest_ready(q)) continue;
     /* Nor a curse that names no skill. */
     if (is_curse(offer[k].penalty) && curse == NO_CURSE) continue;
     sealed |= (u8)(1u << k);
@@ -502,6 +504,7 @@ static void seal(u8 *q) {
     case SOLO: send_home(); break;
     case ADDED:
     case ADDED2: added_release(q); break;
+    case INFESTED: infest_seal(q); break;
     case CURSE:
     case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;
@@ -666,6 +669,7 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
+  infest_frame(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!rf_in_ram_words(hunter)) return;
   dry_hunter = dry ? hunter : 0;

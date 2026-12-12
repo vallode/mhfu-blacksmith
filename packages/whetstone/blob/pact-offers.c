@@ -228,6 +228,7 @@ static void forget(void) {
   hunted = 0;
   unseen = noticed = 0;
   cloak_forget();
+  infest_forget();
   frenzy_needs = 0;
   frenzy_longer = 0;
   frenzied = frenzy_seen = 0;
@@ -427,7 +428,7 @@ static void new_quest(u8 *q, u8 *header) {
   if (comrade_along()) kinds |= NEEDS_COMRADE;
   if (rf_menu_settings) kinds |= NEEDS_MENU;
   /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */
-  if (training) kinds &= ~(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
+  if (training) kinds &= ~(needs_t)(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   /* None on a gathering quest, which pays for what was gathered. */
@@ -438,9 +439,10 @@ static void new_quest(u8 *q, u8 *header) {
      * (Hunted and Unseen's monsters after "you", a curse's skill drawn for
      * each, Solo's Comrade), and no redraw of a card the others see.
      */
-    kinds &= ~(u32)ONLINE_OUT;
+    kinds &= ~(needs_t)ONLINE_OUT;
     redraws = 0;
-    vote = rf_vote_begin(*(u16 *)(header + H_QUEST_ID), eligible ? RF_VOTE_ELIGIBLE : 0, kinds);
+    /* What's left fits the vote's 32 bits: the bits above are offline penalties', cleared above. */
+    vote = rf_vote_begin(*(u16 *)(header + H_QUEST_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds);
     state = VOTING;
     return;
   }

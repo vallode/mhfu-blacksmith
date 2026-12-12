@@ -352,6 +352,7 @@ enum {
   CAPTURE_ONLY,
   ADDED,
   ADDED2,
+  INFESTED,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -362,7 +363,12 @@ enum {
 };
 #define FIRST_JACKPOT GLASS
 #define JACKPOTS (PENALTIES - FIRST_JACKPOT)
-/* What a penalty needs of the quest to mean anything. */
+/*
+ * What a penalty needs of the quest to mean anything. 64 bits: a vote
+ * (pact-vote.c, apps/adhoc-server) carries only the low 32, so every bit
+ * from 32 up is an offline penalty's (NEEDS_OFFLINE, in ONLINE_OUT).
+ */
+typedef unsigned long long needs_t;
 #define NEEDS_LARGE 1    /* a large monster */
 #define NEEDS_DELIVERY 2 /* an item to deliver */
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured, and no goal that asks for a capture */
@@ -405,6 +411,10 @@ enum {
 /* The Added monster's, by its weight: one was picked and is held as the quest loaded (pact-added.c). */
 #define NEEDS_ADDED2 0x20000000
 #define NEEDS_ADDED3 0x40000000
+/* Small monsters in two areas or more, the map's added, and no goal a small monster's (pact-infest.c). */
+/* From here, past what a vote carries: offline penalties only, each in NEEDS_OFFLINE. 0x80000000 is free. */
+#define NEEDS_INFEST 0x100000000 /* small monsters somewhere, the table and the spawn found (pact-infest.c) */
+#define NEEDS_OFFLINE NEEDS_INFEST
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -422,7 +432,7 @@ static const struct {
   const char *name;
   u8 weight;
   u8 group; /* one penalty per group in an offer */
-  u32 needs;
+  needs_t needs;
 } penalty[PENALTIES] = {
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
@@ -459,6 +469,7 @@ static const struct {
     {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
     {"Added monster", 2, 23, NEEDS_ADDED2}, /* put_penalty() names it */
     {"Added monster", 3, 23, NEEDS_ADDED3},
+    {"Infested: small monsters keep coming", 2, 24, NEEDS_INFEST},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -599,7 +610,7 @@ static u8 training;
 static u32 star_pay;
 static u8 tokens; /* a training quest's jackpot is drawn: only tokens (rf_pact_tokens) fit */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
-static u32 kinds; /* what the quest has (NEEDS_*) */
+static needs_t kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
@@ -631,7 +642,8 @@ static struct rf_vote *vote;
 static u32 deal;
 static u8 ready;
 /* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
-#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3)
+#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3 | NEEDS_OFFLINE)
+_Static_assert((NEEDS_OFFLINE & 0xffffffffull) == 0, "an offline-only bit is one a vote can't carry: 32 and up");
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 atk_up, frail;
@@ -863,6 +875,8 @@ static const struct {
 #include "pact-added.c"
 
 #include "pact-quest.c"
+
+#include "pact-infest.c"
 
 #include "pact-offers.c"
 

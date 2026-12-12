@@ -187,6 +187,17 @@ export const setAdded = (setup: typeof addedSetup) => {
   addedSetup = setup;
 };
 
+/** Infested's table and spawn for the quests built next; none by default. */
+let infestSetup: {
+  data: Buffer;
+  spawn: number;
+  /** endless.c's and overrun.c's "is it under way", as addresses a test stubs. */
+  others?: { rf_endless_on?: number; rf_overrun_on?: number };
+} | null = null;
+export const setInfest = (setup: typeof infestSetup) => {
+  infestSetup = setup;
+};
+
 /** The parts Break may ask for in the next quests built. */
 let partBreakList: PartBreak[] = [];
 /** The parts Break may ask for in the quests built next. */
@@ -219,7 +230,9 @@ export function quest(
     objects,
     externs: addedSetup
       ? { ...externs, ...addedSetup.others, rf_pact_default_buf: addedSetup.buf }
-      : externs,
+      : infestSetup?.others
+        ? { ...externs, ...infestSetup.others }
+        : externs,
     hooks: {
       originals: [
         { hook: HOOK.questFrame, target: HUD_UPDATE },
@@ -252,6 +265,10 @@ export function quest(
       ...(addedSetup && {
         rf_pact_added: addedSetup.data,
         rf_pact_tracks_fn: encodeOptionalFn(addedSetup.tracks),
+      }),
+      ...(infestSetup && {
+        rf_pact_infest: infestSetup.data,
+        rf_pact_spawn_fn: encodeOptionalFn(infestSetup.spawn),
       }),
     },
   });
@@ -286,7 +303,8 @@ export function quest(
   };
   cpu.native.set(HUD_UPDATE, () => 0);
   // The other features' "under way": off until a test switches one on.
-  for (const fn of Object.values(addedSetup?.others ?? {})) cpu.native.set(fn, () => 0);
+  for (const fn of Object.values({ ...addedSetup?.others, ...infestSetup?.others }))
+    cpu.native.set(fn, () => 0);
   // pouch-slots.c's live pouch, where a test links it: none until the test stubs it (the first quest settles before).
   const live = (externs as Record<string, number>).rf_pouch_live;
   if (live) cpu.native.set(live, () => 0);
