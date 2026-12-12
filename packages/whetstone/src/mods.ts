@@ -98,6 +98,7 @@ import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
 import { mitigation } from "./patches/mitigation.js";
+import { questTime } from "./patches/quest-time.js";
 import { trueValues } from "./patches/true-values.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { keyQuests } from "./patches/key-quests.js";
@@ -327,6 +328,7 @@ export const MENU_FEATURES = {
     faceGender,
     hideHelmet,
     mitigation,
+    questTime,
     trueValues,
     silhouette,
     villageNight,
@@ -408,6 +410,8 @@ export const CALL_ORDER = [
   faceGender,
   hideHelmet,
   mitigation,
+  // quest-time.c knows its call by its target.
+  questTime,
   // true-values.c knows its calls by their target.
   trueValues,
   // silhouette.c knows its call by its target.
