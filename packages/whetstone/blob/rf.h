@@ -225,6 +225,8 @@ struct rf_save_data {
   /* Belt Pouch, Field Satchel and Bottomless Pouch (perks-pouch.c): bit 0, 1 and 2, each 8 more
    * of the pouch's slots. Their places in the chart are past `perks`' bits */
   u8 pouch_perks;
+  /* Status numbers (damage.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 damage_status;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -327,6 +329,7 @@ RF_SAVE_AT(discord_key, 3045);
 RF_SAVE_AT(pouch, 3466);
 RF_SAVE_AT(pouch_window, 3662);
 RF_SAVE_AT(pouch_perks, 3663);
+RF_SAVE_AT(damage_status, 3664);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

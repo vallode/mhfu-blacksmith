@@ -10,9 +10,14 @@
  * in: bigger, with a "!", strobing red and yellow as it squashes and
  * bounces, hopping up with sparks bursting from it, and stays a little
  * longer (a big one has "!!" and a little more of it all); a negative one
- * sinks away in grey. It only reads game state. The mode can be changed in
- * game, in Whetstone's START menu entry (menu.c), and is kept in
- * Whetstone's save data; until then it's the disc's.
+ * sinks away in grey. With status numbers on (hud.statusNumbers), the
+ * poison, paralysis, sleep and KO the hit builds follow it, as "+" and the
+ * amount in the status's colour, as an element number does. It only reads
+ * game state (it runs the game's status buildup on the monster's counters
+ * to see what it adds, and puts them back, and works KO out as the game
+ * does). The mode and status numbers can be changed in game, in Whetstone's
+ * START menu entry (menu.c), and are kept in Whetstone's save data; until
+ * then they're the disc's.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -20,8 +25,11 @@
 /* Found per disc (src/patches/damage.ts). */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
 extern const u8 rf_joint_pos[];      /* joint_pos(entity, out vec3, joint) */
-/* A constant, not an address: the disc's default MODE_* + 1 (an extern's address is never 0). */
+extern const u8 rf_status_buildup[]; /* buildup(monster, attack): the call hook 7 takes */
+/* Constants, not addresses: the disc's default MODE_* + 1 (an extern's address is never 0), and
+ * whether status numbers show, off 1 or on 2. */
 extern const u8 rf_damage_mode[];
+extern const u8 rf_damage_status[];
 
 #define MODE_OFF 0
 #define MODE_TOTAL 1
@@ -33,6 +41,13 @@ static u32 mode(void) {
   const struct rf_save_data *d = rf_save_data();
   u32 chosen = d ? d->damage_numbers : 0;
   return chosen && chosen <= MODES ? chosen - 1 : (u32)rf_damage_mode - 1;
+}
+
+/* Whether status numbers show: as chosen in game, else the disc's. */
+static u32 status_on(void) {
+  const struct rf_save_data *d = rf_save_data();
+  u32 chosen = d ? d->damage_status : 0;
+  return (chosen && chosen <= 2 ? chosen : (u32)rf_damage_status) == 2;
 }
 
 /* Monsters. */
@@ -53,8 +68,39 @@ static u32 mode(void) {
 #define SCREEN_H 272
 
 /* Colours (packages/randomfu/src/hints/style.ts). */
-enum { WHITE, ORANGE, FIRE, WATER, ICE, THUNDER, DRAGON, BLACK, FLASH, RED, GREY };
-static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9};
+enum { WHITE, ORANGE, FIRE, WATER, ICE, THUNDER, DRAGON, BLACK, FLASH, RED, GREY, LAVENDER, AMBER,
+       LIGHT_BLUE, PEACH };
+static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9, 23, 24, 22, 6};
+
+/*
+ * Statuses. The status buildup adds the attack's value to a counter for each
+ * status flag it has (+0x28: 1 sleep, 2 poison, 4 paralysis, 8 tranquilizer),
+ * which the monster's update takes in, as it does its part damage. KO isn't
+ * one of them: the hit function adds it to its own counter after the
+ * buildup (ko_built). A status whose threshold is below 1 is one the
+ * monster is immune to, as the update skips it.
+ */
+#define MONSTER_CLASS 0x1e9 /* u8: 0 for a hunter, whose statuses the buildup puts elsewhere */
+#define STATUS_FLAGS 0x07   /* sleep, poison, paralysis; not the tranquilizer (8) */
+#define STATUSES 4
+#define COUNTERS 0x38c /* s16 sleep, tranquilizer, poison, paralysis */
+#define COUNTED 4
+#define KO 3
+static const struct {
+  u16 counter, threshold; /* KO's counter is 0: it isn't the buildup's */
+  u8 colour;
+} statuses[STATUSES] = {
+    {0x390, 0x450, LAVENDER},
+    {0x392, 0x456, AMBER},
+    {0x38c, 0x444, LIGHT_BLUE},
+    {0, 0x566, PEACH},
+};
+/* KO: the attack's KO value, its hitzone's, and the skill that adds a tenth (the hunter's 6). */
+#define ATTACK_NO_KO 0x0f /* u8: no KO when set */
+#define ATTACK_KO 0x30    /* u8 */
+#define ZONE_KO 9
+#define HUNTER_SKILLS 0x676
+#define SKILL_KO 48
 
 /* --- Floats, without an FPU. --- */
 
@@ -87,6 +133,38 @@ static u32 fmul(u32 n, u32 f) {
 }
 
 static int positive(u32 f) { return !(f >> 31) && (f & 0x7fffffff); }
+
+/* A positive m x 2^e (m under 2^60) as a float's bits, rounded to nearest even as the FPU does. */
+static u32 to_float(unsigned long long m, s32 e) {
+  if (!m) return 0;
+  while (m < (1ULL << 26)) m <<= 1, e--;
+  u32 sticky = 0;
+  while (m >= (1ULL << 27)) sticky |= (u32)m & 1, m >>= 1, e++;
+  const u32 low = ((u32)m & 7) | sticky;
+  m >>= 3;
+  e += 3;
+  if (low > 4 || (low == 4 && (m & 1))) m++;
+  if (m == (1ULL << 24)) m >>= 1, e++;
+  return (u32)(e + 23 + 127) << 23 | ((u32)m & 0x7fffff);
+}
+
+/* Two positive floats' product, and two whole numbers' quotient (under 2^16), as the FPU's. */
+static u32 mul_f(u32 a, u32 b) {
+  if (!a || !b) return 0;
+  const unsigned long long m = (unsigned long long)((a & 0x7fffff) | 0x800000) * ((b & 0x7fffff) | 0x800000);
+  return to_float(m, (s32)((a >> 23) & 0xff) + (s32)((b >> 23) & 0xff) - 2 * (127 + 23));
+}
+static u32 div_n(u32 a, u32 b) {
+  unsigned long long q = a / b;
+  u32 r = a % b;
+  for (u32 k = 0; k < 40; k++) { /* long division: no 64-bit divide in the blob */
+    r <<= 1;
+    q <<= 1;
+    if (r >= b) r -= b, q |= 1;
+  }
+  return to_float(q << 1 | (r != 0), -41);
+}
+static u32 float_n(u32 n) { return to_float(n, 0); }
 
 /* --- State. --- */
 
@@ -139,7 +217,8 @@ typedef struct {
   u8 bangs, sparks; /* how many "!" and sparks a critical has */
   u8 motion;        /* the crit it moves as: its own, or its raw number's */
   s8 dx, dy;
-  u8 lead; /* a split's element number: its raw number's place in pops + 1; else 0 */
+  u8 lead; /* an element or status number: its raw number's place in pops + 1; else 0 */
+  u8 tag;  /* a status number: its place in statuses + 1; else 0 */
 } __attribute__((aligned(16))) pop_t;
 static pop_t pops[POPS];
 static u32 spread;
@@ -189,6 +268,7 @@ static pop_t *add_pop(u8 *m, u32 joint, u32 value, u32 colour, u32 size, u32 wea
   p->age = 0;
   p->live = 1;
   p->lead = 0;
+  p->tag = 0;
   spread = (spread + 1) % 5; /* a few hits at one joint fan out */
   p->dx = (s8)(((s32)spread - 2) * 8);
   p->dy = (s8)(-(s32)(spread & 1) * 6);
@@ -201,8 +281,8 @@ static u32 digits(u32 n) {
   return k;
 }
 
-/* Its text's length, "!"s and all. */
-static u32 chars(const pop_t *p) { return digits(p->value) + p->bangs; }
+/* Its text's length: a status number's "+", the digits and the "!"s. */
+static u32 chars(const pop_t *p) { return (p->tag ? 1 : 0) + digits(p->value) + p->bangs; }
 
 /* Bigger numbers, bigger text; a weak point's and a critical's bigger still. */
 static u32 size_of(u32 value, u32 weak, u32 crit) {
@@ -218,6 +298,40 @@ static u32 element_colour(const u8 *attack) {
          : e & E_THUNDER ? THUNDER
          : e & E_DRAGON  ? DRAGON
                          : WHITE;
+}
+
+/*
+ * What the hit's status buildup will add to each status, as the game works
+ * it out (Element by motion value's scaling and all): it runs on the
+ * monster's counters, which are put back for the game's own call after.
+ */
+static void status_built(u8 *m, u8 *attack, s32 *built) {
+  for (u32 k = 0; k < STATUSES; k++) built[k] = 0;
+  if (!m[MONSTER_CLASS] || !(*(const u16 *)(attack + ATTACK_ELEMENT) & STATUS_FLAGS)) return;
+  s16 before[COUNTED];
+  for (u32 k = 0; k < COUNTED; k++) before[k] = *(s16 *)(m + COUNTERS + k * 2);
+  ((void (*)(u8 *, u8 *))rf_status_buildup)(m, attack);
+  for (u32 k = 0; k < STATUSES; k++) {
+    if (!statuses[k].counter) continue;
+    s16 *c = (s16 *)(m + statuses[k].counter);
+    built[k] = *c - before[(statuses[k].counter - COUNTERS) / 2];
+  }
+  for (u32 k = 0; k < COUNTED; k++) *(s16 *)(m + COUNTERS + k * 2) = before[k];
+}
+
+/*
+ * The KO the hit function adds after the buildup, as it works it out: the
+ * attack's KO value times the hitzone's over 100, in floats and cut to a
+ * whole s16, then a tenth more (cut again) with the KO skill.
+ */
+static s32 ko_built(const struct rf_hit *h) {
+  if (h->attack[ATTACK_NO_KO]) return 0;
+  s32 ko = (s16)ftoi(mul_f(float_n(h->attack[ATTACK_KO]), div_n(h->zone[ZONE_KO], 100)));
+  if (ko <= 0) return 0;
+  for (u32 k = 0; k < 6; k++) {
+    if (h->hunter[HUNTER_SKILLS + k] == SKILL_KO) return (s16)ftoi(mul_f(0x3f8ccccd, float_n((u32)ko)));
+  }
+  return ko;
 }
 
 static void hit(u8 *arg) {
@@ -241,22 +355,43 @@ static void hit(u8 *arg) {
   s32 element = ftoi(h->element);
   if (element < 0 || (u32)element > damage) element = 0;
   const u32 total = fmul(damage, defense), big = total >= BIG;
+  s32 built[STATUSES] = {0};
+  if (status_on() && m[MONSTER_CLASS]) {
+    status_built(m, h->attack, built);
+    built[KO] = ko_built(h);
+  }
+  pop_t *p, *q = 0;
   if (shown == MODE_SPLIT && element) {
     u32 r = fmul(damage - (u32)element, defense), e = fmul((u32)element, defense);
-    pop_t *p = add_pop(m, joint, r, base, size_of(r, weak, crit), weak, crit, big);
-    u32 esize = size_of(e, 0, 0) - 2;
+    p = add_pop(m, joint, r, base, size_of(r, weak, crit), weak, crit, big);
     /* The element's share doesn't grow on a critical, so it doesn't celebrate. */
-    pop_t *q = add_pop(m, joint, e, element_colour(h->attack), esize, 0, 0, 0);
-    if (p && q) {
-      q->life = p->life; /* they move and go together */
-      q->motion = p->motion;
-      /* To the right of the raw number, its baseline a little lower. */
-      q->dx = (s8)(p->dx + (s32)(chars(p) * p->size + digits(e) * esize) / 4 + 4);
-      q->dy = (s8)(p->dy + (s32)(p->size - esize) / 2 + 4);
-      if (q != p) q->lead = (u8)(p - pops + 1);
-    }
+    q = add_pop(m, joint, e, element_colour(h->attack), size_of(e, 0, 0) - 2, 0, 0, 0);
   } else {
-    add_pop(m, joint, total, base, size_of(total, weak, crit), weak, crit, big);
+    p = add_pop(m, joint, total, base, size_of(total, weak, crit), weak, crit, big);
+  }
+  if (!p) return;
+  /*
+   * Right of it, one after another, each smaller with its baseline a little
+   * lower: a split's element number, then each status the hit builds (not
+   * one the monster is immune to).
+   */
+  pop_t *last = p;
+  for (s32 k = q ? -1 : 0; k < STATUSES; k++) {
+    if (k >= 0) {
+      if (built[k] <= 0) continue;
+      if (*(const s16 *)(m + statuses[k].threshold) <= 0) continue; /* immune */
+      const u32 v = (u32)built[k];
+      q = add_pop(m, joint, v, statuses[k].colour, size_of(v, 0, 0) - 2, 0, 0, 0);
+      if (!q) continue;
+      q->tag = (u8)(k + 1);
+    }
+    if (q == p || q == last) break; /* made way for */
+    q->life = p->life; /* they move and go together */
+    q->motion = p->motion;
+    q->dx = (s8)(last->dx + (s32)(chars(last) * last->size + chars(q) * q->size) / 4 + 4);
+    q->dy = (s8)(p->dy + (s32)(p->size - q->size) / 2 + 4);
+    q->lead = (u8)(p - pops + 1);
+    last = q;
   }
 }
 
@@ -357,7 +492,7 @@ static void draw_sparks(u8 *printer, s32 x, s32 y, u32 size, u32 n, u32 age, u32
   }
 }
 
-/* A split's element number's raw number, while it shows. */
+/* An element or status number's raw number, while it shows. */
 static const pop_t *lead_of(const pop_t *p) {
   if (!p->lead) return 0;
   const pop_t *l = &pops[p->lead - 1];
@@ -402,12 +537,14 @@ static void draw_pop(u8 *printer, u32 k) {
   s32 rise = 12 + (s32)age;
   if (p->motion == CRIT && age < HOP) rise += (s32)(age * (HOP - age)) / 3;
   if (p->motion == NEGATIVE) rise = 12 - (s32)age / 2;
-  char text[7];
-  u32 n = chars(p), v = p->value;
+  char text[8];
+  const u32 at = p->tag ? 1 : 0, d = digits(p->value), n = chars(p);
+  u32 v = p->value;
   text[n] = 0;
-  for (u32 k = digits(p->value); k < n; k++) text[k] = '!';
-  for (u32 k = digits(p->value); k--; v /= 10) text[k] = (char)('0' + v % 10);
-  /* An element number moves as its raw number was moved, so the two stay apart. */
+  if (at) text[0] = '+';
+  for (u32 k = at + d; k < n; k++) text[k] = '!';
+  for (u32 k = d; k--; v /= 10) text[at + k] = (char)('0' + v % 10);
+  /* An element or status number moves as its raw number was moved, so they stay apart. */
   const pop_t *lead = lead_of(p);
   s32 mx = lead ? moved_x[lead - pops] : 0, my = lead ? moved_y[lead - pops] : 0;
   x += p->dx + sx + mx;
@@ -438,7 +575,7 @@ static void draw(u8 *q) {
   printer[PRINTER_LAYER] = 0; /* under the rest of the HUD */
   edge_x = edge_y = 0;
   if (rf_ratio_out) rf_ratio_out(&edge_x, &edge_y);
-  /* An element number right after its raw number, to follow where that was moved. */
+  /* Element and status numbers right after their raw number, to follow where that was moved. */
   for (u32 k = 0; k < POPS; k++) {
     if (!pops[k].live || lead_of(&pops[k])) continue;
     draw_pop(printer, k);
@@ -483,6 +620,21 @@ static const struct rf_setting setting = {
     set_mode,
 };
 
+static const char *const status_names[2] = {"OFF", "ON"};
+static u32 get_status(void) { return status_on(); }
+static void set_status(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < 2) d->damage_status = (u8)(choice + 1);
+}
+static const struct rf_setting status_setting = {
+    "Status numbers",
+    "With damage numbers, show\nthe poison, paralysis,\nsleep and KO each hit\nbuilds, after its number.",
+    status_names,
+    2,
+    get_status,
+    set_status,
+};
+
 void rf_damage_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
@@ -490,7 +642,10 @@ void rf_damage_init(u32 reason, u8 *save) {
   quest_over = 1;
   ticked = 0;
   stale = 0;
-  if (rf_add_setting) rf_add_setting(&setting);
+  if (rf_add_setting) {
+    rf_add_setting(&setting);
+    rf_add_setting(&status_setting);
+  }
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_HUD, draw);
   rf_on(RF_HOOK_PAD, pad);

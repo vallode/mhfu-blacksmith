@@ -24,7 +24,17 @@ const EXTERNS = {
   rf_camera: 0x089cbbe4,
   rf_project: 0x08814674,
   rf_joint_pos: 0x08865f24,
+  rf_status_buildup: STATUS_BUILDUP,
 };
+/** The status buildup's counters (s16), by the attack's flag: sleep, poison, paralysis, tranquilizer. */
+const COUNTERS: [flag: number, at: number][] = [
+  [1, 0x38c],
+  [2, 0x390],
+  [4, 0x392],
+  [8, 0x38e],
+];
+/** The monster's thresholds: sleep, poison, paralysis, KO. */
+const THRESHOLDS = { sleep: 0x444, poison: 0x450, paralysis: 0x456, ko: 0x566 };
 const JOINT = 3;
 const PART = 2;
 
@@ -53,8 +63,9 @@ const PIN_SITE = 8;
 /**
  * The blob, the hooks and a quest with a monster in a CPU; `light` links light sensitivity, off 1 or on 2.
  * With a HUD `size`, the hook runs inside the panel's call, and what's printed is as the call leaves it queued.
+ * `status`: status numbers, off 1 or on 2.
  */
-function quest(mode: number, light = 0, size?: number) {
+function quest(mode: number, light = 0, size?: number, status = 1) {
   const objects = [...damageObjects()];
   if (light) objects.push(...lightSensitivityObjects());
   if (size !== undefined) objects.push(...ratioObjects());
@@ -70,6 +81,7 @@ function quest(mode: number, light = 0, size?: number) {
         rf_hud_size: size + 1,
       }),
       rf_damage_mode: mode,
+      rf_damage_status: status,
       ...(light && { rf_light_sensitivity: light }),
     },
     hooks: {
@@ -89,8 +101,15 @@ function quest(mode: number, light = 0, size?: number) {
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const float = (at: number) => cpu.bytes(at, 4).readFloatLE();
+  const buildups = { calls: 0 };
+  // As the game's: the attack's value into the counter of each status flag it has.
   cpu.native.set(STATUS_BUILDUP, () => {
     assert.deepEqual([arg(0), arg(1)], [MONSTER, ATTACK], "the call keeps its arguments");
+    buildups.calls++;
+    const flags = cpu.u16(ATTACK + 0x28);
+    for (const [flag, at] of COUNTERS) {
+      if (flags & flag) cpu.setU16(MONSTER + at, cpu.u16(MONSTER + at) + cpu.u8(ATTACK + 0x2a));
+    }
     return 0x77;
   });
   // A joint sits 10 units along x per joint number; the screen is the world, flipped in y.
@@ -141,6 +160,8 @@ function quest(mode: number, light = 0, size?: number) {
   cpu.setU32(HUD + 0x1230, 90000);
   cpu.setU16(MONSTER + 0x2e4, 1000);
   cpu.setU32(MONSTER + 0x384, f32(1));
+  cpu.setU8(MONSTER + 0x1e9, 1); // a monster's class, not a hunter's 0
+  for (const at of Object.values(THRESHOLDS)) cpu.setU16(MONSTER + at, 150);
   cpu.setU16(HITBOX, JOINT);
   cpu.setU16(HITBOX + 6, 8 + PART); // only the low three bits are the part
   const acc = () => (cpu.u16(MONSTER + 0x3b8 + PART * 2) << 16) >> 16;
@@ -158,12 +179,22 @@ function quest(mode: number, light = 0, size?: number) {
       by?: number;
       /** Affinity's roll, the attack's `+0x2B`: 0x80 a critical, 0x40 a negative one. */
       crit?: number;
+      /** The attack's value (`+0x2A`), which the buildup adds for each status flag. */
+      value?: number;
+      /** The attack's KO value (`+0x30`), the hitzone's KO (`+9`), and the attack's no-KO byte (`+0xF`). */
+      ko?: number;
+      koZone?: number;
+      noKo?: number;
     } = {},
   ) => {
+    cpu.setU8(ATTACK + 0x30, o.ko ?? 0);
+    cpu.setU8(ZONE + 9, o.koZone ?? 100);
+    cpu.setU8(ATTACK + 0xf, o.noKo ?? 0);
     cpu.setU16(MONSTER + 0x3b8 + PART * 2, damage);
     cpu.setU8(ATTACK + 0x74, o.quality ?? 1);
     cpu.setU8(ATTACK + 0x2b, o.crit ?? 0);
     cpu.setU16(ATTACK + 0x28, o.flags ?? 0);
+    cpu.setU8(ATTACK + 0x2a, o.value ?? 0);
     cpu.setU8(ZONE + 3, o.shot ?? 0);
     const regs: [number, number][] = [
       [16, ZONE],
@@ -221,7 +252,7 @@ function quest(mode: number, light = 0, size?: number) {
     cpu.f[12] = factor;
     cpu.call(g.symbol("rf_ratio_set"), []);
   };
-  return { cpu, hit, frame, prints, ratio };
+  return { cpu, hit, frame, prints, ratio, buildups };
 }
 
 test("a hit pops its damage at the joint it struck, big, then settling and rising", () => {
@@ -664,4 +695,166 @@ test("in light sensitivity mode a critical doesn't strobe", () => {
   };
   assert.deepEqual(colours(2), new Set(["~C18"]), "on: one colour, sparks too");
   assert.deepEqual(colours(1), new Set(["~C18", "~C19", "~C00"]), "off: it strobes");
+});
+
+/** A counter's value, signed. */
+const counter = (q: ReturnType<typeof quest>, at: number) => (q.cpu.u16(MONSTER + at) << 16) >> 16;
+
+/** A quest with status numbers on. */
+const statusQuest = (mode: number) => quest(mode, 0, undefined, 2);
+
+test("status numbers are off unless the disc or the game turns them on", () => {
+  const q = quest(MODE.total);
+  q.hit(40, { flags: 2, value: 25, ko: 30 });
+  assert.deepEqual(
+    q.frame(5).map((p) => p.text),
+    ["~C0040"],
+  );
+  assert.equal(q.buildups.calls, 1, "only the game's call");
+  q.cpu.setU8(saved("damage_status"), 2); // ON in the START menu
+  q.hit(40, { flags: 2, value: 25 });
+  assert.deepEqual(
+    q.frame(5).map((p) => p.text),
+    ["~C0040", "~C0040", "~C23+25"],
+  );
+  const on = statusQuest(MODE.total);
+  on.cpu.setU8(saved("damage_status"), 1); // OFF
+  on.hit(40, { flags: 2, value: 25 });
+  assert.deepEqual(
+    on.frame(5).map((p) => p.text),
+    ["~C0040"],
+  );
+});
+
+test("a status the hit builds follows its number, as + and the amount in its colour", () => {
+  const q = statusQuest(MODE.total);
+  q.hit(40, { flags: 2, value: 25 }); // poison
+  const [number, status] = q.frame(5);
+  assert.equal(number!.text, "~C0040");
+  assert.equal(status!.text, "~C23+25");
+  assert.equal(status!.size, 12, "an element number's size for its amount");
+  assert.ok(status!.x > number!.x + number!.size, "right of it");
+  assert.equal(q.buildups.calls, 2, "the blob's run, then the game's own");
+  assert.equal(counter(q, 0x390), 25, "the counters are put back for the game's call");
+  for (const [, at] of COUNTERS.filter(([flag]) => flag !== 2)) assert.equal(counter(q, at), 0);
+});
+
+test("a status goes where an element number of its amount would", () => {
+  const split = statusQuest(MODE.split);
+  split.hit(65, { element: 25.5, flags: 0x10 }); // 40 raw, 25 fire
+  const [, element] = split.frame(5);
+  const total = statusQuest(MODE.total);
+  total.hit(40, { flags: 2, value: 25 });
+  const [, status] = total.frame(5);
+  assert.equal(element!.text, "~C1925");
+  assert.equal(status!.size, element!.size);
+  assert.equal(status!.y, element!.y, "the same baseline");
+  assert.ok(Math.abs(status!.x - element!.x) <= 2, "starting where it starts");
+});
+
+test("each status gets its own colour, one after another", () => {
+  const q = statusQuest(MODE.total);
+  q.hit(40, { flags: 1, value: 30 });
+  q.hit(40, { flags: 4, value: 12 });
+  q.hit(40, { flags: 2, value: 20, ko: 40, koZone: 50 }); // a poison hammer on the head
+  const texts = q.frame(3).map((p) => p.text);
+  assert.deepEqual(texts, [
+    "~C0040",
+    "~C22+30",
+    "~C0040",
+    "~C24+12",
+    "~C0040",
+    "~C23+20",
+    "~C06+20",
+  ]);
+  const prints = q.frame(0);
+  assert.ok(prints[6]!.x > prints[5]!.x + prints[5]!.size, "the second status right of the first");
+  assert.equal(prints[6]!.y, prints[5]!.y);
+});
+
+test("KO is the attack's KO times the hitzone's over 100, as the game's floats round it", () => {
+  const ko = (o: { ko: number; koZone: number; noKo?: number }, skills: number[] = []) => {
+    const q = statusQuest(MODE.total);
+    skills.forEach((skill, k) => q.cpu.setU8(HUNTER + 0x676 + k, skill));
+    q.hit(40, o);
+    return q.frame(5).map((p) => p.text);
+  };
+  assert.deepEqual(ko({ ko: 40, koZone: 75 }), ["~C0040", "~C06+30"]);
+  // 0.29 as a float is under 0.29, but 100 times it rounds to 29, as the FPU gives.
+  assert.equal(Math.trunc(Math.fround(100 * Math.fround(29 / 100))), 29);
+  assert.deepEqual(ko({ ko: 100, koZone: 29 }), ["~C0040", "~C06+29"]);
+  assert.deepEqual(ko({ ko: 7, koZone: 10 }), ["~C0040"], "under 1 is none");
+  assert.deepEqual(ko({ ko: 40, koZone: 75, noKo: 1 }), ["~C0040"], "an attack that can't KO");
+  // The KO skill (48) among the hunter's six adds a tenth, cut to a whole number.
+  assert.deepEqual(ko({ ko: 40, koZone: 75 }, [0, 0, 0, 0, 0, 48]), ["~C0040", "~C06+33"]);
+  assert.deepEqual(ko({ ko: 29, koZone: 100 }, [48]), ["~C0040", "~C06+31"]);
+  assert.deepEqual(
+    ko({ ko: 40, koZone: 75 }, [0, 0, 0, 0, 0, 0, 48]),
+    ["~C0040", "~C06+30"],
+    "only six",
+  );
+});
+
+test("a status the monster is immune to shows nothing, KO too", () => {
+  const q = statusQuest(MODE.total);
+  for (const at of Object.values(THRESHOLDS)) q.cpu.setU16(MONSTER + at, 0xffff);
+  q.hit(40, { flags: 1 | 2 | 4, value: 10, ko: 10 });
+  assert.deepEqual(
+    q.frame(3).map((p) => p.text),
+    ["~C0040"],
+  );
+  q.cpu.setU16(MONSTER + THRESHOLDS.paralysis, 0);
+  q.cpu.setU16(MONSTER + THRESHOLDS.sleep, 1);
+  q.cpu.setU16(MONSTER + THRESHOLDS.ko, 1);
+  q.hit(40, { flags: 1 | 4, value: 10, ko: 10 });
+  assert.deepEqual(
+    q
+      .frame(3)
+      .slice(1)
+      .map((p) => p.text),
+    ["~C0040", "~C22+10", "~C06+10"],
+    "a threshold of 0 is immune, of 1 not",
+  );
+});
+
+test("no status flag, or a hunter's counters, and the buildup isn't run by the blob", () => {
+  const q = statusQuest(MODE.total);
+  q.hit(40, { flags: 0x10, value: 25 }); // fire only
+  assert.equal(q.buildups.calls, 1, "only the game's call");
+  q.hit(40, { flags: 8, value: 80 }); // a tranquilizer, which doesn't show
+  assert.equal(q.buildups.calls, 2);
+  q.cpu.setU8(MONSTER + 0x1e9, 0);
+  q.hit(40, { flags: 2, value: 25, ko: 40 });
+  assert.equal(q.buildups.calls, 3);
+  assert.deepEqual(
+    q.frame(3).map((p) => p.text),
+    ["~C0040", "~C0040", "~C0040"],
+  );
+});
+
+test("a status of 0 shows nothing", () => {
+  const q = statusQuest(MODE.total);
+  q.hit(40, { flags: 2, value: 0 });
+  assert.deepEqual(
+    q.frame(3).map((p) => p.text),
+    ["~C0040"],
+  );
+});
+
+test("split, a status follows the element number, and goes with the raw one", () => {
+  const q = statusQuest(MODE.split);
+  q.hit(50, { element: 12.7, flags: 0x10 | 4, value: 15, crit: 0x80 }); // fire, paralysis
+  q.frame(4);
+  const [raw, element, status] = q.frame(4); // past its strobe (a frame moves the clock 4 at most)
+  assert.deepEqual([raw!.text, element!.text, status!.text], ["~C0038!", "~C1912", "~C24+15"]);
+  assert.ok(status!.x > element!.x + element!.size, "right of the element number");
+  assert.equal(
+    status!.y,
+    element!.y + Math.floor(element!.size / 2) - Math.floor(status!.size / 2),
+  );
+  let frames = 8;
+  while (q.frame().length === 3) frames++;
+  assert.ok(frames > 40, "the status shows as long as the critical's number");
+  // The smaller texts shrink past printing a tick before it.
+  assert.equal(q.frame().length, 0, "all three go together");
 });

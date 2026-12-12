@@ -101,6 +101,17 @@ game's printer keeps 128 runs of text a layer a frame. Light sensitivity mode
 holds the strobe at yellow. A negative critical's is light grey (`~C09`),
 doesn't flash and sinks instead of rising. In `split`, only the raw number
 celebrates, as a critical doesn't grow the element, but the two move together.
+With `hud.statusNumbers` (Status numbers, off by default, also in the START
+menu entry), a hit that builds a status shows how much right of its number
+(after a split's element number), as `+` and the amount, sized and placed as
+an element number of that amount would be, one after another: poison
+lavender, paralysis amber, sleep light blue, KO peach. The amount is what
+the hit adds to the monster's buildup, in the units of the
+[Bestiary](monsters.md#bestiary)'s tolerances. A status the monster is
+immune to shows nothing (a threshold below 1, as for KO on the small
+monsters that have none). Status numbers move and go with their number.
+Seen in PPSSPPHeadless on EU, with poison and paralysis forced onto a Yian
+Kut-Ku fight's hits.
 A number starts on screen even when the part it struck is over the top of it
 (a tall monster's head, seen from below) or under the bottom: it starts low
 enough to rise in full view until it shrinks away (a critical a little lower,
@@ -130,6 +141,27 @@ What it found (EU, and the same code on JP; `src/patches/damage.ts` and
 - Affinity's roll is on the attack too (`+0x2B`: 0x80 a critical, 0x40 a
   negative one; see [Element by motion value](hunter.md#element-by-motion-value)). Fixed-damage attacks
   (type 0xB at `+0x1F`) never show one.
+- The status buildup (`game_sub`, EU 0x09C44F08, `(monster, attack)`, the
+  call the hook takes) adds the attack's `+0x2A` to the monster's s16
+  counter for each status flag in `+0x28`: 1 sleep (`+0x38C`), 2 poison
+  (`+0x390`), 4 paralysis (`+0x392`), 8 tranquilizer (`+0x38E`). The blob
+  runs it on those counters to read what the hit builds, then puts them
+  back for the game's own call. Tranquilizers don't show.
+- KO isn't a status flag. Right after that call the hit function adds the
+  attack's KO value (`+0x30`) times the hitzone's KO (the row's tenth byte)
+  over 100, in floats and cut to a whole number, to `+0x394`; a tenth more
+  (cut again) with the KO skill (48) among the hunter's skills at `+0x676`,
+  and none when the attack's `+0x0F` is set. The blob works it out the same
+  way, rounding as the FPU does.
+- The monster's update (`game_task`, EU 0x09AC84A8) takes each counter into
+  a meter against a threshold its record gave it at the quest's start
+  (EU 0x09ACC03C): sleep `+0x444`, tranquilizer `+0x44A`, poison `+0x450`,
+  paralysis `+0x456`, KO `+0x566` (the record's `+0x124`, `+0x12E`,
+  `+0x138`, `+0x110`, `+0x11A`: the extractor's sleep, fourth, poison,
+  paralysis and KO tolerances). A threshold below 1 is skipped: the monster
+  is immune. Seen in an EU savestate: a Yian Kut-Ku's sleep, tranquilizer,
+  poison, paralysis and KO thresholds match its record's (110, 100, 100,
+  100, 100), and the small monsters beside it have -1 for the tranquilizer.
 - The number goes at the hitbox's joint (a game function gives its world
   position), put on screen by the game's projection with the camera its
   name tags use, and printed with the code-aware print at the size set in
