@@ -71,6 +71,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Cursed: a negative armor skill          | 1/2    |
 | Added monster: another to hunt          | 2/3    |
 | Soullink: Comrade / party shares health | 2      |
+| Bloodthirst: drains, hits heal          | 2      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -103,8 +104,8 @@ Hunter's attack before Attack Down, Emboldened before Worry). Sharpening
 Half is a Blademaster's, Reloading Speed a bowgunner's, Faint Duration
 needs a large monster, and Taunt a large monster and a Comrade along, as it
 only sways which of them a monster goes for; it never comes with Solo.
-Recovery Speed never comes with Glass or Bleeding, which leave no red
-health to recover. No window holds two curses. A quest left before it's
+Recovery Speed never comes with Glass, Bleeding or Bloodthirst, which
+leave no red health to recover. No window holds two curses. A quest left before it's
 over (abandoned) takes the curse out as well.
 
 No combines disables the START menu's Combine, the only way to combine in a
@@ -188,6 +189,26 @@ slot 1 is empty. The window opens, pausing the game, as the quest fades in, so
 a Comrade has had 20 frames at most before it goes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
+
+Bloodthirst drains the hunter's health a point a second, down to 1 (never a
+faint of its own: at 1, the next hit is one), and takes the red health down
+with it, so wounds don't heal by themselves. The drain counts the quest
+clock's ticks, so it stands still in a pause, a cut scene and the pact's
+window, and stops once the quest is over. The hunter's own hits on a living
+large monster heal a tenth of the health they take off it, up to the top of
+their health; the rest of a point is kept for the next hit, so a pellet's
+few HP count as much as a big hit's. What a hit takes is worked out as the
+game does it (and as damage numbers show it, with the same float rounding):
+its damage, with what a Guild perk or an open wound adds to it, times the
+monster's defense, at least 1, and no more than the monster had left once
+the frame's earlier hits are taken. Hits on small monsters heal nothing.
+Items heal as usual, and Dry doesn't stop the hits' healing. The hits come
+from the hit hook damage numbers and monster wounds use (hook 7,
+`findHitSite`): a first callback notes the monster's part damage before the
+others add to the hit, and the heal is the last callback
+(`rf_pact_hits_init`, called after the perks' and wounds' in `rf_init`), so
+it sees what they added. Where the hook isn't found, Bloodthirst isn't
+offered. It needs a large monster, and never comes with Glass or Bleeding.
 
 ### Soullink
 
@@ -355,13 +376,13 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | ------------------------- |
-| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink |
-| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                           |
-| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink           |
-| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary                     |
-| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle             |
+| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | -------------------------------------- |
+| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                                        |
+| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink, Bloodthirst           |
+| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary                                  |
+| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle                          |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says

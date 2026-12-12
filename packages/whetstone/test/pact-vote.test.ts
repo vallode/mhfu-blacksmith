@@ -39,7 +39,7 @@ const PACT_STATE = 18;
 const SOUL = 19;
 const SOUL_STATE = 20;
 const FULL = 0x10000;
-const PARTY = 0x80000000;
+const PARTY = 4;
 const WOULD_BLOCK = 0x80410709;
 const PORT = 20105;
 enum Phase {

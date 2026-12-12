@@ -61,7 +61,7 @@ export const NO_HOST = 0xff;
  * In `kinds`: a penalty for two hunters or more (Soullink, souls.ts). A vote
  * opened with fewer keeps it out.
  */
-export const PARTY = 0x80000000;
+export const PARTY = 4;
 
 /** How long after the first PACT the vote waits for the rest of the party. */
 export const GATHER_MS = 4000;

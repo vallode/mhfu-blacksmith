@@ -86,7 +86,7 @@ Soullink online ("Soullink: party shares health", weight 2) is the party's
 health: every hunter on the quest shares one, as the Comrades do offline
 ([Soullink](pact.md#soullink): shares of each hunter's own most health, red
 health, the faint). A disc offers it only with its talk linked, by a bit
-of the penalties that fit (`NEEDS_PARTY`, the top one); the server keeps that
+of the penalties that fit (`NEEDS_PARTY`, 4); the server keeps that
 bit only where two hunters or more vote, so a hunter alone online never has
 it.
 
