@@ -58,6 +58,7 @@ import {
 import { multiplierRow } from "../monsters/multipliers.js";
 import { readMonsterTables } from "../monsters/read.js";
 import { SPECIES_SCALED } from "../monsters/species-scales.js";
+import { huntedSlots } from "../monsters/coverage.js";
 import { readSizeTables, type SizeTables } from "../monsters/sizes.js";
 import {
   BESTIARY_MESSAGE_TABLE,
@@ -827,6 +828,7 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
       monsters.capBreak.length,
     );
   }
+  monsters.hunted = huntedSlots(quests);
   Object.assign(output, emitMonsters(monsters));
 
   await writeEmitOutput(options.out, output);

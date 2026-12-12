@@ -12,7 +12,9 @@
  * rf_hook5 replaces the game's weighted picker (rf.h, RF_HOOK_PICK). It does
  * what the game's does: roll the game's random number modulo the list's total
  * chance, and walk the list. On a lucky pick it rolls more than once and
- * keeps the entry with the lowest chance.
+ * keeps the entry with the lowest chance. Each pick is told to the reward
+ * screen (rf_reward_picked, reward-colors.c), which stamps a snout on the
+ * rewards the luck made rarer.
  *
  * Poogie's Pen (with guild.perks): the Guild perks chart's Poogie island,
  * whose perks this file does (rf.h, RF_POOGIE_*), read from their bits in the
@@ -122,7 +124,7 @@ u32 rf_hook5(const u16 *list, u16 *quantity) {
     if (*e && *e < least) least = *e;
     count++;
   }
-  const u16 *best = 0;
+  const u16 *best = 0, *first = 0;
   if (total) {
     u32 rolls = hunt_rolls();
     /* Rare Scent: the entries within 1.25 times the least chance weigh double. */
@@ -142,10 +144,18 @@ u32 rf_hook5(const u16 *list, u16 *quantity) {
         if (roll < 0) break;
         e += stride;
       }
+      if (!first) first = e;
       if (!best || *e < *best) best = e;
     }
   }
   if (quantity) *quantity = best ? best[2] : 0;
+  /*
+   * Only a rarer entry replaces the best, so a best that isn't the first roll's is the luck's;
+   * it changed the reward only if it's another item (a list can hold one item twice).
+   */
+  if (rf_reward_picked) {
+    rf_reward_picked(quantity, best ? best[1] : NONE, best != first && best[1] != first[1]);
+  }
   return best ? best[1] : NONE;
 }
 

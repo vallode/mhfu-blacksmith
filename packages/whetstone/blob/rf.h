@@ -673,6 +673,21 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
 __attribute__((weak)) u8 rf_reward_category(u32 slot);
 /*
+ * Poogie's luck (poogie.c) tells reward-colors.c of every pick its picker
+ * makes: `quantity` as the picker was given it (a reward box slot's amount
+ * for a quest, capture or break reward), the item, and whether the luck
+ * changed it to a rarer item than the first roll drew. The reward screen
+ * stamps a snout on the slots the luck upgraded.
+ */
+__attribute__((weak)) void rf_reward_picked(const u16 *quantity, u32 item, u32 lucky);
+/*
+ * As rf_reward_tag, for a reward placed straight after the one pick it came
+ * from, made with a quantity in no slot (Elder Hoard's): the slot takes that
+ * pick's luck if it holds the pick's item. A reward made of several picks
+ * (Victory Spoils' stacks) tags with rf_reward_tag, which takes no luck.
+ */
+__attribute__((weak)) void rf_reward_tag_pick(u32 slot, u8 category);
+/*
  * rf_reward_tint (reward-colors.c): tints a reward grid's cells by their
  * categories (`cats`, one a cell; `slots` the item and amount pairs) and
  * draws the hovered cell's source label, for a grid laid out as `g` says.
@@ -808,7 +823,15 @@ struct rf_hit {
   u8 *zone;   /* its hitzone row: lead, cut, bash, shot, fire, water, ice, thunder, dragon, KO */
   s32 damage; /* added to the part's damage: raw and element, before defense */
   u32 element; /* the element's share of it, a float's bits */
+  /*
+   * The hit function's $s6. Its low byte 1, on a hit on breakable rocks
+   * (RF_EM_ROCKS) by a hunter with Felyne Constructor (rf_kitchen_skill),
+   * makes `damage` ten times raw and element.
+   */
+  u32 s6;
 };
+#define RF_EM_ROCKS 0x1d                /* unit +0x1E8: breakable rocks */
+#define RF_KITCHEN_CONSTRUCTOR 43       /* Felyne Constructor */
 #define RF_HIT_PART_DAMAGE 0x3b8 /* s16[8], by hitbox part & 7 */
 #define RF_HITBOX_JOINT 0x0      /* u16 */
 #define RF_HITBOX_PART 0x6       /* u16 */

@@ -714,6 +714,15 @@
             2
           ],
           "flinches": 1
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 140
         }
       ],
       "flinch_thresholds": [
@@ -1269,6 +1278,15 @@
             2
           ],
           "flinches": 1
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 140
         }
       ],
       "flinch_thresholds": [
@@ -1701,6 +1719,15 @@
             2
           ],
           "flinches": 1
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 140
         }
       ],
       "flinch_thresholds": [
@@ -2342,6 +2369,15 @@
             2
           ],
           "flinches": 1
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 150
         }
       ],
       "flinch_thresholds": [
@@ -2895,6 +2931,15 @@
             2
           ],
           "flinches": 1
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 150
         }
       ],
       "flinch_thresholds": [
@@ -3324,6 +3369,15 @@
             2
           ],
           "flinches": 1
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 150
         }
       ],
       "flinch_thresholds": [
@@ -4650,6 +4704,15 @@
             6
           ],
           "flinches": 1
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 140
         }
       ],
       "flinch_thresholds": [
@@ -5107,6 +5170,15 @@
             6
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 200
         }
       ],
       "flinch_thresholds": [
@@ -5566,6 +5638,15 @@
             6
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 200
         }
       ],
       "flinch_thresholds": [
@@ -5871,6 +5952,15 @@
             6
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 180
         }
       ],
       "flinch_thresholds": [
@@ -6177,6 +6267,15 @@
             6
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 180
         }
       ],
       "flinch_thresholds": [
@@ -6590,6 +6689,15 @@
             6
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 180
         }
       ],
       "flinch_thresholds": [
@@ -6922,6 +7030,22 @@
               "chance": "40%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x3)": [
+            {
+              "item": 645,
+              "chance": "30%"
+            },
+            {
+              "item": 648,
+              "chance": "50%"
+            },
+            {
+              "item": 283,
+              "chance": "20%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -7023,6 +7147,15 @@
             6
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 180
         }
       ],
       "flinch_thresholds": [
@@ -7596,6 +7729,15 @@
             0
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 340
         }
       ],
       "flinch_thresholds": [
@@ -7958,6 +8100,50 @@
               "chance": "8%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x3)": [
+            {
+              "item": 282,
+              "chance": "100%"
+            }
+          ],
+          "tail carves (x1)": [
+            {
+              "item": 8,
+              "chance": "100%"
+            }
+          ],
+          "shiny drop": [
+            {
+              "item": 8,
+              "chance": "100%"
+            }
+          ],
+          "capture": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ],
+          "break wings": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ],
+          "break head": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ],
+          "break tail": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -8074,6 +8260,15 @@
             3
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 600
         }
       ],
       "flinch_thresholds": [
@@ -8257,6 +8452,112 @@
               "chance": "20%"
             }
           ]
+        },
+        "g rank": {
+          "body carves (x4)": [
+            {
+              "item": 803,
+              "chance": "40%"
+            },
+            {
+              "item": 804,
+              "chance": "35%"
+            },
+            {
+              "item": 806,
+              "chance": "10%"
+            },
+            {
+              "item": 807,
+              "chance": "5%"
+            },
+            {
+              "item": 211,
+              "chance": "10%"
+            }
+          ],
+          "tail carves (x2)": [
+            {
+              "item": 805,
+              "chance": "80%"
+            },
+            {
+              "item": 803,
+              "chance": "20%"
+            }
+          ],
+          "shiny drop": [
+            {
+              "item": 310,
+              "chance": "50%"
+            },
+            {
+              "item": 808,
+              "chance": "15%"
+            },
+            {
+              "item": 804,
+              "chance": "20%"
+            },
+            {
+              "item": 211,
+              "chance": "15%"
+            }
+          ],
+          "break claws": [
+            {
+              "item": 806,
+              "amount": 1,
+              "chance": "80%"
+            },
+            {
+              "item": 806,
+              "amount": 2,
+              "chance": "10%"
+            },
+            {
+              "item": 804,
+              "amount": 1,
+              "chance": "10%"
+            }
+          ],
+          "break fangs": [
+            {
+              "item": 807,
+              "chance": "80%"
+            },
+            {
+              "item": 803,
+              "chance": "20%"
+            }
+          ],
+          "break chest": [
+            {
+              "item": 803,
+              "amount": 1,
+              "chance": "60%"
+            },
+            {
+              "item": 804,
+              "amount": 1,
+              "chance": "30%"
+            },
+            {
+              "item": 211,
+              "amount": 2,
+              "chance": "10%"
+            }
+          ],
+          "break spikes - back": [
+            {
+              "item": 808,
+              "chance": "80%"
+            },
+            {
+              "item": 804,
+              "chance": "20%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -8358,11 +8659,28 @@
           "below_hp": 0.5
         },
         {
+          "name": "chest",
+          "parts": [
+            1
+          ],
+          "flinches": 2,
+          "damage": "unidentified"
+        },
+        {
           "name": "spikes - back",
           "parts": [
             2
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "damage": "cut",
+          "cut": 400
         }
       ],
       "flinch_thresholds": [
@@ -8641,6 +8959,16 @@
             1
           ],
           "flinches": 2
+        },
+        {
+          "name": "tail",
+          "parts": [
+            8
+          ],
+          "flinches": null,
+          "below_hp": 0.25,
+          "damage": "cut",
+          "cut": 400
         }
       ],
       "flinch_thresholds": [

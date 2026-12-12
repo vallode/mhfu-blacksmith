@@ -1106,6 +1106,7 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
                   rewardColors.calls.roll,
                   rewardColors.calls.capBreak,
                   rewardColors.calls.grid,
+                  rewardColors.calls.gridEnd,
                 ],
               },
               { calls: [rewardColors.calls.capPick], share: "file" as const },

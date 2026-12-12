@@ -182,3 +182,67 @@ test("the monster overlay parses drop slots", () => {
   assert.deepEqual(parseDropSlot("break:2/g"), { kind: "break", breakType: 2, rank: "g" });
   assert.deepEqual(parseDropSlot("carve:1007"), { kind: "carve", pointer: 1007 });
 });
+
+test("drops toSite appends groups the disc has after the committed ones", () => {
+  const body = [{ name: "Giaprey Scale", chance: "100%" }];
+  const committed = { "low rank": { "body carves (x1)": body } };
+  const disc = {
+    "low rank": {
+      "body carves (x1)": [
+        { itemId: GIAPREY_SCALE, name: "Giaprey Scale", chance: 100, amount: 1 },
+      ],
+      "tail carves (x1)": [{ itemId: GIAPREY_HIDE, name: "Giaprey Hide", chance: 50, amount: 1 }],
+    },
+  };
+  const after = toSite(DROPS, disc, site({}, committed), ctx) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  // The unchanged group keeps its committed object; the new one follows it.
+  assert.deepEqual(Object.keys(after["low rank"]!), ["body carves (x1)", "tail carves (x1)"]);
+  assert.equal(after["low rank"]!["body carves (x1)"], body);
+  assert.deepEqual(after["low rank"]!["tail carves (x1)"], [
+    { name: "Giaprey Hide", chance: "50%" },
+  ]);
+});
+
+test("drops toSite adds ranks only the disc has", () => {
+  const committed = {
+    "low rank": { "body carves (x1)": [{ name: "Giaprey Scale", chance: "100%" }] },
+  };
+  const disc = {
+    "low rank": {
+      "body carves (x1)": [
+        { itemId: GIAPREY_SCALE, name: "Giaprey Scale", chance: 100, amount: 1 },
+      ],
+    },
+    "high rank": { capture: [{ itemId: SCREAMER, name: "Screamer", chance: 100, amount: 1 }] },
+  };
+  const after = toSite(DROPS, disc, site({}, committed), ctx) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  assert.deepEqual(Object.keys(after), ["low rank", "high rank"]);
+  assert.deepEqual(after["high rank"], { capture: [{ name: "Screamer", chance: "100%" }] });
+});
+
+test("drops toSite writes the disc's groups when nothing is committed", () => {
+  const disc = {
+    "g rank": {
+      "body carves (x4)": [{ itemId: GIAPREY_SCALE, name: "Giaprey Scale", chance: 60, amount: 1 }],
+      capture: [{ itemId: SCREAMER, name: "Screamer", chance: 100, amount: 2 }],
+    },
+  };
+  const after = toSite(DROPS, disc, site({}), ctx) as Record<string, Record<string, unknown>>;
+  assert.deepEqual(after, {
+    "g rank": {
+      "body carves (x4)": [{ name: "Giaprey Scale", chance: "60%" }],
+      capture: [{ name: "Screamer x2", chance: "100%" }],
+    },
+  });
+});
+
+test("drops toSite keeps the committed drops when the disc has none", () => {
+  const committed = { "low rank": { capture: [{ name: "Screamer", chance: "100%" }] } };
+  assert.equal(toSite(DROPS, undefined, site({}, committed), ctx), committed);
+});

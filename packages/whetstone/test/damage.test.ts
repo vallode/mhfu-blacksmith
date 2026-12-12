@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { damageObjects, MODE } from "../src/patches/damage.js";
-import { HOOK } from "../src/patches/game-hooks.js";
+import { readFileSync } from "node:fs";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { damageObjects, findKitchenSkill, MODE, NO_KITCHEN_SKILL } from "../src/patches/damage.js";
+import { ELEMENT_ADD_SIGNATURE, findHitSite, HOOK } from "../src/patches/game-hooks.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
 import { HUD_SIZES, ratioObjects } from "../src/patches/ratio.js";
 import { GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
+import { memorySource } from "./fixtures.js";
+import { realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0883f270;
@@ -25,6 +30,7 @@ const EXTERNS = {
   rf_project: 0x08814674,
   rf_joint_pos: 0x08865f24,
   rf_status_buildup: STATUS_BUILDUP,
+  rf_kitchen_skill: 0x088d6a54,
 };
 /** The status buildup's counters (s16), by the attack's flag: sleep, poison, paralysis, tranquilizer. */
 const COUNTERS: [flag: number, at: number][] = [
@@ -63,9 +69,15 @@ const PIN_SITE = 8;
 /**
  * The blob, the hooks and a quest with a monster in a CPU; `light` links light sensitivity, off 1 or on 2.
  * With a HUD `size`, the hook runs inside the panel's call, and what's printed is as the call leaves it queued.
- * `status`: status numbers, off 1 or on 2.
+ * `status`: status numbers, off 1 or on 2. `kitchenSkill`: the check's extern, 1 where it wasn't found.
  */
-function quest(mode: number, light = 0, size?: number, status = 1) {
+function quest(
+  mode: number,
+  light = 0,
+  size?: number,
+  status = 1,
+  kitchenSkill = EXTERNS.rf_kitchen_skill,
+) {
   const objects = [...damageObjects()];
   if (light) objects.push(...lightSensitivityObjects());
   if (size !== undefined) objects.push(...ratioObjects());
@@ -73,6 +85,7 @@ function quest(mode: number, light = 0, size?: number, status = 1) {
     objects,
     externs: {
       ...EXTERNS,
+      rf_kitchen_skill: kitchenSkill,
       ...(size !== undefined && {
         rf_ratio_sound: 0x08884f74,
         rf_ratio_pins: PIN_SITE,
@@ -111,6 +124,12 @@ function quest(mode: number, light = 0, size?: number, status = 1) {
       if (flags & flag) cpu.setU16(MONSTER + at, cpu.u16(MONSTER + at) + cpu.u8(ATTACK + 0x2a));
     }
     return 0x77;
+  });
+  // The kitchen skills the hunter's meal gave.
+  const kitchen = new Set<number>();
+  cpu.native.set(EXTERNS.rf_kitchen_skill, () => {
+    assert.equal(arg(0), HUNTER, "the check is on the hunter");
+    return kitchen.has(arg(1)) ? 1 : 0;
   });
   // A joint sits 10 units along x per joint number; the screen is the world, flipped in y.
   cpu.native.set(EXTERNS.rf_joint_pos, () => {
@@ -185,6 +204,8 @@ function quest(mode: number, light = 0, size?: number, status = 1) {
       ko?: number;
       koZone?: number;
       noKo?: number;
+      /** The hit function's `$s6`, whose low byte 1 lets Felyne Constructor's ×10 apply. */
+      s6?: number;
     } = {},
   ) => {
     cpu.setU8(ATTACK + 0x30, o.ko ?? 0);
@@ -203,6 +224,7 @@ function quest(mode: number, light = 0, size?: number, status = 1) {
       [19, MONSTER],
       [20, o.by ?? HUNTER],
       [21, ATTACK],
+      [22, o.s6 ?? 1],
     ];
     for (const [r, v] of regs) cpu.reg[r] = v;
     cpu.fbits[26] = f32(o.element ?? 0);
@@ -252,7 +274,7 @@ function quest(mode: number, light = 0, size?: number, status = 1) {
     cpu.f[12] = factor;
     cpu.call(g.symbol("rf_ratio_set"), []);
   };
-  return { cpu, hit, frame, prints, ratio, buildups };
+  return { cpu, hit, frame, prints, ratio, buildups, kitchen };
 }
 
 test("a hit pops its damage at the joint it struck, big, then settling and rising", () => {
@@ -322,6 +344,67 @@ test("total shows one number a hit", () => {
     q.frame(3).map((p) => p.text),
     ["~C0050"],
   );
+});
+
+test("the defense multiplier is taken as the game takes it: float product, cut, at least 1", () => {
+  const texts = (mode: number, defense: number, ...hits: [number, number?][]) => {
+    const q = quest(mode);
+    q.cpu.setU32(MONSTER + 0x384, f32(defense));
+    for (const [damage, element] of hits) q.hit(damage, { element: element ?? 0, flags: 0x10 });
+    return q.frame(3).map((p) => p.text);
+  };
+  // 10 × 0.7 (a float a hair under 0.7) rounds to 7.0 before it's cut, as the FPU does.
+  assert.deepEqual(texts(MODE.total, 0.7, [10]), ["~C007"]);
+  assert.deepEqual(texts(MODE.total, 0.9, [20]), ["~C0018"]);
+  // A hit the multiplier cuts to nothing still takes 1.
+  assert.deepEqual(texts(MODE.total, 0.5, [1]), ["~C001"]);
+});
+
+test("split: the two numbers add up to the HP the hit takes", () => {
+  const texts = (defense: number, damage: number, element: number) => {
+    const q = quest(MODE.split);
+    q.cpu.setU32(MONSTER + 0x384, f32(defense));
+    q.hit(damage, { element, flags: 0x10 });
+    return q.frame(3).map((p) => p.text);
+  };
+  // 30 × 0.75 takes 22: element 7 × 0.75 is 5, raw the other 17.
+  assert.deepEqual(texts(0.75, 30, 7), ["~C0017", "~C195"]);
+  // 6 × 0.5 takes 3: element 3 × 0.5 is 1, raw the other 2 (cut apart, 1 and 1).
+  assert.deepEqual(texts(0.5, 6, 3), ["~C002", "~C191"]);
+  // An element share cut to nothing shows the hit as one number.
+  assert.deepEqual(texts(0.5, 10, 1), ["~C005"]);
+  // An element share that leaves raw nothing does too.
+  assert.deepEqual(texts(0.5, 4, 4), ["~C002"]);
+  // No element: one number.
+  assert.deepEqual(texts(0.5, 4, 0), ["~C002"]);
+});
+
+test("split: Felyne Constructor's ×10 on breakable rocks grows the element's share too", () => {
+  const texts = (o: {
+    rocks?: boolean;
+    skill?: boolean;
+    s6?: number;
+    large?: boolean;
+    found?: boolean;
+  }) => {
+    const q = quest(MODE.split, 0, undefined, 1, o.found === false ? NO_KITCHEN_SKILL : undefined);
+    q.cpu.setU8(MONSTER + 0x1e8, o.rocks === false ? 0x1c : 0x1d);
+    q.cpu.setU8(MONSTER + 0x1e9, o.large === false ? 0 : 1);
+    if (o.skill !== false) q.kitchen.add(43);
+    // Raw 3 and element 2, ten times: 50, of which the element's 20.
+    q.hit(50, { element: 2.5, flags: 0x10, s6: o.s6 ?? 0x101 });
+    return q.frame(3).map((p) => p.text);
+  };
+  assert.deepEqual(texts({}), ["~C0030", "~C1920"], "the low byte of $s6 is what counts");
+  // Without any one of the game's checks, the 50 is raw 48 and element 2.
+  const plain = ["~C0048", "~C192"];
+  assert.deepEqual(texts({ s6: 0x100 }), plain, "$s6's low byte isn't 1");
+  assert.deepEqual(texts({ skill: false }), plain, "no Felyne Constructor");
+  assert.deepEqual(texts({ rocks: false }), plain, "not rocks");
+  // A class 0 unit is a hunter: no statuses, but the numbers show.
+  assert.deepEqual(texts({ large: false }), plain, "not class 1");
+  // A disc whose check wasn't found shows the numbers, unscaled.
+  assert.deepEqual(texts({ found: false }), plain, "no check found");
 });
 
 test("other hunters' hits show nothing, and nothing shows off screen or behind", () => {
@@ -858,3 +941,65 @@ test("split, a status follows the element number, and goes with the raw one", ()
   // The smaller texts shrink past printing a tick before it.
   assert.equal(q.frame().length, 0, "all three go together");
 });
+
+test("the Felyne Constructor check is the jal with 43 in its delay slot, shortly after the element's add", () => {
+  const BASE = 0x09c19000;
+  const JAL = 0x0c000000 | ((0x088d6a54 >>> 2) & 0x3ffffff);
+  const ARG = 0x2405002b; // addiu $a1, $zero, 43
+  const nop = 0;
+  // Two words, the element's add, the words given, then the hit call at 0x100.
+  const HIT_CALL = 0x100;
+  const code = (...words: number[]) => {
+    const buf = Buffer.alloc(0x200);
+    [0, 0, ...ELEMENT_ADD_SIGNATURE, ...words].forEach((w, k) => buf.writeUInt32LE(w >>> 0, k * 4));
+    return buf;
+  };
+  const find = (buf: Buffer, hitCall = HIT_CALL) => findKitchenSkill(buf, BASE, hitCall);
+  assert.equal(find(code(nop, JAL, ARG)), 0x088d6a54);
+  assert.match(String(find(Buffer.alloc(0x200))), /hit code doesn't match/, "no element add");
+  assert.match(
+    String(find(code(nop, JAL, ARG), 8)),
+    /hit code doesn't match/,
+    "hit call before it",
+  );
+  assert.match(String(find(code(JAL, nop))), /wasn't found/, "another argument");
+  assert.match(String(find(code(...Array(32).fill(nop), JAL, ARG))), /wasn't found/, "too far");
+  assert.match(String(find(code(JAL, ARG), 0x1c)), /wasn't found/, "past the hit call");
+  assert.match(String(find(code(JAL, ARG, JAL, ARG))), /wasn't found/, "two");
+  // Anything that writes $s6 between the add and the hook.
+  const writers: [string, number][] = [
+    ["addu $s6", 0x0000b021],
+    ["mul $s6 (SPECIAL2)", 0x7000b002],
+    ["seh $s6 (SPECIAL3, rd)", 0x7c00b620],
+    ["ext $s6 (SPECIAL3, rt)", 0x7c160000],
+    ["addiu $s6", 0x24160001],
+    ["lw $s6", 0x8fb60060],
+    ["mfc1 $s6", 0x44160000],
+  ];
+  for (const [name, w] of writers) {
+    assert.match(String(find(code(JAL, ARG, w))), /reuses \$s6/, name);
+  }
+  // Reading it, storing it, or a coprocessor move into the FPU doesn't count.
+  for (const w of [
+    0x32c300ff /* andi $v1, $s6 */, 0xafb60060 /* sw $s6 */, 0x44960000 /* mtc1 $s6 */,
+  ]) {
+    assert.equal(find(code(JAL, ARG, w)), 0x088d6a54, w.toString(16));
+  }
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(
+    `${region}: the Felyne Constructor check is found, with $s6 kept to the hook`,
+    { skip: disc.skip },
+    async () => {
+      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const sub = game.gameSub.ovl;
+      const hit = findHitSite(sub.reader.buf, sub.loadBase);
+      assert.equal(typeof hit, "object", String(hit));
+      const found = findKitchenSkill(sub.reader.buf, sub.loadBase, (hit as { call: number }).call);
+      assert.equal(typeof found, "number", String(found));
+    },
+  );
+}

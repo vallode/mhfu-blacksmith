@@ -287,14 +287,14 @@ static void draw_card(u8 *hud, u8 *printer) {
     }
     char *p = rf_copy(counts[k], "~C05\xc3\x97");
     p = rf_number(p, amounts[k]);
-    rf_copy(p, "~C00");
+    *rf_copy(p, "~C00") = 0;
     const u32 digits = amounts[k] >= 1000 ? 4 : amounts[k] >= 100 ? 3 : amounts[k] >= 10 ? 2 : 1;
     rf_call8(rf_print, (u32)printer, x + COLUMN_W - 16 - (digits + 2) * ADVANCE, ry,
              (u32)text_format, (u32)counts[k], 0, 0, 0);
   }
   if (more) {
     char *p = rf_number(rf_copy(more_line, "...and "), more);
-    rf_copy(p, more == 1 ? " more kind" : " more kinds");
+    *rf_copy(p, more == 1 ? " more kind" : " more kinds") = 0;
   }
   if (apart) {
     rf_call8(rf_print, (u32)printer, CARD_X + 8, y + 9 + (rows + 1) * ROW, (u32)text_format,
@@ -305,7 +305,7 @@ static void draw_card(u8 *hud, u8 *printer) {
   rf_call8(rf_print, (u32)printer, CARD_X + 8, fy, (u32)text_format, (u32)close_text, 0, 0, 0);
   if (left) {
     char *p = rf_number(rf_copy(full_line, "~C02Item Box full, "), left);
-    rf_copy(p, " left~C00");
+    *rf_copy(p, " left~C00") = 0;
   }
   if (left || more) {
     rf_call8(rf_print, (u32)printer, CARD_X + 8 + COLUMN_W, fy, (u32)text_format,

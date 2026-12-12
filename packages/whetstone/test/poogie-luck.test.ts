@@ -162,6 +162,8 @@ const LIST = 0x09100000;
 const LIST_HEADER = 0x09100400;
 const QTY = 0x09100800;
 const GAME_PICK = 0x1234;
+/** A stand-in for reward-colors.c's rf_reward_picked, which the picker tells each pick. */
+const REWARD_PICKED = 0x08806000;
 /** The stand-in: the game's prologue, then `lw $ra; li $v0, GAME_PICK; jr $ra; addiu $sp`. */
 const GAME_PICKER_CODE = [
   0x27bdffe0,
@@ -218,6 +220,7 @@ function machine(
       rf_poogie_pet_word: options.pet ? PET_WORD : 0,
       rf_poogie_hunter: options.pet ? HUNTER_FN : 0,
       rf_poogie_hunters: options.pet ? HUNTERS_VAR : 0,
+      rf_reward_picked: REWARD_PICKED,
     },
     hooks: { at: HOOK_CODE, pick: site },
     load: false,
@@ -238,6 +241,12 @@ function machine(
 
   let rolls: readonly number[] = [0];
   let rngCalls = 0;
+  /** What the picker told the reward screen: `[quantity pointer, item, lucky]` a pick. */
+  const told: [number, number, number][] = [];
+  cpu.native.set(REWARD_PICKED, (c) => {
+    told.push([c.reg[4]! >>> 0, c.reg[5]! >>> 0, c.reg[6]! >>> 0]);
+    return 0;
+  });
   cpu.native.set(RNG, (c) => {
     assert.equal(c.reg[4]! >>> 0, RNG_STATE);
     assert.equal(c.reg[5], 0);
@@ -319,6 +328,7 @@ function machine(
   return {
     cpu,
     blob,
+    told,
     init,
     frame,
     pick,
@@ -594,6 +604,54 @@ test("with a happy pet, quest rewards keep the rarer entry; a forced first entry
   assert.equal(lucky([10, 90]).rngCalls, 2);
   assert.deepEqual([lucky([90, 95], 0x8000, 0).item, lucky([90, 95], 0x8000, 0).amount], [A, 1]);
   assert.equal(lucky([90, 95], 0x8000, 1).item, C);
+});
+
+test("each pick tells the reward screen its slot, item and whether the luck made it rarer", () => {
+  const m = machine();
+  m.init();
+  const ENTRIES = [
+    [50, A, 1],
+    [35, B, 2],
+    [15, C, 3],
+  ];
+  const told = (rolls: number[]) => {
+    m.told.length = 0;
+    m.reward(ENTRIES, { rolls });
+    assert.equal(m.told.length, 1);
+    return m.told[0]!;
+  };
+  const amount = SAVE_STRUCT + 0x390 + BOX_SLOT * 4 + 2;
+  // Without a happy pet: one roll, never lucky.
+  assert.deepEqual(told([90]), [amount, C, 0]);
+  m.setFlag(HAPPY_FLAG, true);
+  // The second roll rarer: lucky. The first already the rarer, or as rare: not.
+  assert.deepEqual(told([10, 90]), [amount, C, 1]);
+  assert.deepEqual(told([90, 10]), [amount, C, 0]);
+  assert.deepEqual(told([10, 20]), [amount, A, 0]);
+  // A rarer entry of the same item (another amount) didn't change the reward: not lucky.
+  m.told.length = 0;
+  m.reward(
+    [
+      [30, A, 1],
+      [10, A, 2],
+      [60, B, 1],
+    ],
+    { rolls: [5, 35] },
+  );
+  assert.deepEqual(m.told, [[amount, A, 0]]);
+  // A carve, with no quantity: told with 0. An empty list: 0xFFFF, not lucky.
+  m.told.length = 0;
+  m.pick(
+    [
+      [60, A],
+      [40, B],
+    ],
+    { rolls: [10, 70] },
+  );
+  assert.deepEqual(m.told, [[0, B, 1]]);
+  m.told.length = 0;
+  m.pick([]);
+  assert.deepEqual(m.told, [[0, 0xffff, 0]]);
 });
 
 test("the forced first entry skips zero-chance entries, and an item 0 pick clears the slot", () => {
