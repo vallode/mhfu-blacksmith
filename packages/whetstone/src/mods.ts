@@ -141,6 +141,7 @@ import {
   photoMode,
 } from "./patches/photo.js";
 import { lightSensitivity } from "./patches/light-sensitivity.js";
+import { swapConfirm } from "./patches/swap-confirm.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { peddlerPack } from "./patches/peddler-pack.js";
 import { poogieLuck } from "./patches/poogie-luck.js";
@@ -207,9 +208,10 @@ export interface LoaderPart {
   report?: Report;
   /**
    * Its report, for any other feature that's on, once it's known whether the
-   * loader went in, and whether the START menu entry did with it.
+   * loader went in, and whether the START menu entry did with it. A standalone
+   * feature also gets the features prepared, to tell which others went in with it.
    */
-  finish?: (applied: boolean, inMenu: boolean) => Report;
+  finish?: (applied: boolean, inMenu: boolean, prepared: ReadonlySet<LoaderFeature>) => Report;
 }
 
 /** What `applyMods` has found on the disc when it prepares a feature. */
@@ -277,7 +279,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, colourBlind],
+  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -1201,7 +1203,7 @@ function reportLoader(
   const { isOn, menuParts, standaloneParts, fixedParts, onlineParts, perks, ratio } = plan;
   const finish = (feature: LoaderFeature) => {
     const part = fixedParts.get(feature);
-    if (part?.finish) reports.push(part.finish(loader.applied, inMenu));
+    if (part?.finish) reports.push(part.finish(loader.applied, inMenu, plan.prepared));
   };
   const leftOut = (title: string) =>
     notApplied(
@@ -1274,7 +1276,9 @@ function reportLoader(
   });
   if (dim && typeof plan.pause !== "string") patchDim(edits.eboot(), plan.pause);
   for (const [feature, part] of standaloneParts) {
-    if (isOn(feature) && part.finish) reports.push(part.finish(loader.applied, inMenu));
+    if (isOn(feature) && part.finish) {
+      reports.push(part.finish(loader.applied, inMenu, plan.prepared));
+    }
   }
   let targetPatch: TargetCamera | null = null;
   if (plan.targetCamera) {
@@ -1282,8 +1286,10 @@ function reportLoader(
     if (loader.applied && !wentLean) targetPatch = plan.targetCamera;
     else if (plan.targetOn) reports.push(leftOut("Target camera"));
   }
-  for (const part of plan.parts) if (part.finish) reports.push(part.finish(loader.applied, inMenu));
-  for (const part of onlineParts.values()) reports.push(part.finish!(loader.applied, inMenu));
+  for (const part of plan.parts)
+    if (part.finish) reports.push(part.finish(loader.applied, inMenu, plan.prepared));
+  for (const part of onlineParts.values())
+    reports.push(part.finish!(loader.applied, inMenu, plan.prepared));
   finish(keyQuests);
   finish(poogieLuck);
   return {

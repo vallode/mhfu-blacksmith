@@ -165,6 +165,38 @@ in game from the START menu's Whetstone entry.
 - `RF_HOOK_FLASH` (`11`) hooks the entry of that draw routine and clears
   `+0x3A0` when the setting is on.
 
+## Swap × and ○
+
+**Swap × and ○** (`mods.swapConfirm`, `src/patches/swap-confirm.ts`,
+`blob/swap-confirm.c`) trades the two buttons: a European disc confirms on ×
+and backs out on ○, a Japanese one the other way round, and this lets a player
+have the one the disc doesn't. It can be switched in game from the START
+menu's Whetstone entry and is off unless the disc's option or the save says
+otherwise.
+
+- The game has no setting for it. Each menu and prompt tests the pad's bits
+  with an immediate (`andi v0, v1, 0x4000` for × on EU and US, `0x2000` for
+  ○ on JP) in the EBOOT and every overlay: some 230 in EU's EBOOT alone, a mix
+  of confirm, back and a quest's actions, so there is no one place to flip.
+- The pad hook (`RF_HOOK_PAD`) gets the system's `SceCtrlData` before the game
+  copies its buttons, so swapping its bits `0x2000` and `0x4000` swaps them
+  for the game's menus and actions and for every feature that reads the pad.
+  The callback is the first on the hook (`rf_init` runs it first).
+- The icons in the game's text (`~B00` ○, `~B01` ×) and HUD are cells of the
+  HUD sheet, one texture (see [Button icons](#button-icons)). The HUD sprite
+  table's rows 50 and 51 name those cells, but the text doesn't read them, so
+  swapping the rows leaves a prompt's icon as it was (seen in game).
+  `blob/button-icons.c` writes each icon set into that texture; with this on it
+  writes the set with its circle and cross cells traded, and follows the setting
+  as it changes. That code goes in with the START menu, so a disc without the
+  menu, or where Button icons can't be applied (a HUD sheet that isn't the
+  PSP's art), swaps the buttons and not their icons. The title screen's copy
+  of the faces (`system/demo.tmh`) isn't in that texture and stays as it is.
+- The setting is in the save, and the blob registers its hooks once a save is
+  loaded (`rf_init` returns early on `RF_BOOT`), so the swap starts then: the
+  boot notice and the title screen have the disc's own buttons.
+- Photo mode's △ ×, □ ○ and the like are the game's buttons, so they swap too.
+
 ## Colour-blind mode
 
 **Colour-blind mode** (`mods.colourBlind`, `src/patches/colour-blind.ts`,
