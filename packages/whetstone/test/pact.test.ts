@@ -37,6 +37,7 @@ import {
   questText,
   glass,
   jackpot,
+  JACKPOT,
   JACKPOT_REWARDS,
   COIN_ITEM,
   PERK,
@@ -138,11 +139,69 @@ test("a zenny reward pays the amount it shows", () => {
   const { q } = questOffering(reward(/^Zenny/));
   const list = take(q, reward(/^Zenny/));
   const zenny = list.find(reward(/^Zenny/))!;
-  // Low Rank: half, all or twice the quest's 900z, but at least 600, 1200 or 2400.
-  assert.equal(amount(zenny), [600, 1200, 2400][weightOf(zenny) - 1]);
+  // Low Rank 0 stars: half, all or twice the rank pay, 1000z.
+  assert.equal(amount(zenny), [500, 1000, 2000][weightOf(zenny) - 1]);
   assert.equal(q.cpu.u32(QUEST + 0x14), 900 + amount(zenny));
   assert.equal(q.cpu.u32(QUEST + 0x18), Math.floor((300 * (900 + amount(zenny))) / 900));
   assert.equal(q.cpu.u32(HEADER + 0x3c), 50, "HRP as it was");
+});
+
+test("a zenny pact pays its rank's pay for the quest's stars, whatever the quest pays", () => {
+  // [rank, stars, the weight 2 pay]: Low 3★, High 8★, G 11★, and stars past the table as its last.
+  for (const [rank, stars, pay] of [
+    [1, 3, 2000],
+    [2, 8, 10000],
+    [5, 11, 24000],
+    [5, 15, 24000],
+  ] as const) {
+    for (const questPay of [12, 60000]) {
+      const q = quest();
+      const paid = new Set<string>();
+      for (let n = 1; n < 400; n++) {
+        q.setUpQuest(90000 + n, rank);
+        q.cpu.setU8(HEADER + 0x66, stars);
+        q.cpu.setU32(QUEST + 0x14, questPay);
+        q.settle();
+        for (const o of offers(q.frame())) {
+          if (!jackpot(o) && /^Zenny/.test(o.reward)) paid.add(`${weightOf(o)} ${amount(o)}`);
+        }
+      }
+      assert.deepEqual(
+        [...paid].sort(),
+        [`1 ${pay / 2}`, `2 ${pay}`, `3 ${pay * 2}`],
+        `rank ${rank}, ${stars}★, quest ${questPay}z`,
+      );
+    }
+  }
+});
+
+test("a quest of no rank's zenny pact pays a share of its own pay", () => {
+  // [rank byte, quest ID]: Treasure Hunting, Subjugation Training, a Challenge quest; and a Low Rank one beside them.
+  for (const [rank, id, pay] of [
+    [3, 4001, 6000],
+    [4, 22001, 6000],
+    [0, 61003, 6000],
+    [0, 61999, 6000],
+    [0, 62000, 1000],
+    [1, 10001, 1000],
+  ] as const) {
+    const q = quest();
+    const paid = new Set<string>();
+    for (let n = 1; n < 400; n++) {
+      q.setUpQuest(90000 + n, rank);
+      q.cpu.setU16(HEADER + 0x64, id);
+      q.cpu.setU32(QUEST + 0x14, 6000);
+      q.settle();
+      for (const o of offers(q.frame())) {
+        if (!jackpot(o) && /^Zenny/.test(o.reward)) paid.add(`${weightOf(o)} ${amount(o)}`);
+      }
+    }
+    assert.deepEqual(
+      [...paid].sort(),
+      [`1 ${pay / 2}`, `2 ${pay}`, `3 ${pay * 2}`],
+      `rank ${rank}, quest ${id}`,
+    );
+  }
 });
 
 test("no HRP, and no two pacts in a window give the same thing", () => {
@@ -552,9 +611,9 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
     const left = { Glass: /^One cart|^Frail/, Exhausted: /^Weary/, Bleeding: /^Frail/ }[name];
     if (left) assert.ok(!others.some(penalty(left)), list.map((o) => o.penalty).join(", "));
   }
-  // About one window in 10, and each of the five comes up.
+  // About one window in 10, and each of the four comes up.
   assert.ok(windows > 90 && windows < 220, `${windows} of 1499`);
-  assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass", "Lost"]);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Exhausted", "Glass", "Lost"]);
   for (const kind of ["delivery"] as const) {
     for (let n = 1; n < 300; n++) {
       assert.ok(
@@ -588,10 +647,10 @@ test("a jackpot shows its item's icon and no more words; zenny alone where the r
     "faints only in penalties",
   );
   assert.ok(on.at(-1)!.includes("Choose"), "the controls, last");
-  // High Rank's pool has no items: 100000z, as 900z ten times is less.
+  // High Rank's pool has no items: ten times its pay, 50000z.
   const high = questOffering(glass, 2).q;
   const list = offers(high.frame());
-  assert.equal(list.find(glass)!.reward, "Zenny +100000z");
+  assert.equal(list.find(glass)!.reward, "Zenny +50000z");
   assert.ok(
     high.icons().some(([id]) => id === COIN_ITEM),
     "the game's coin",
@@ -607,7 +666,7 @@ test("Glass holds health at 1, one cart, and pays its jackpot for a completed qu
   q.cpu.setU16(HUNTER + 0x2e4, 80);
   q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 1);
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000);
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000);
   assert.equal(q.cpu.u32(QUEST + 0x18), q.cpu.u32(QUEST + 0x14), "a faint fails");
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 10]);
@@ -678,8 +737,8 @@ test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's sha
 
 test("the speed bonus: the jackpot's zenny again, times the share of the time left", () => {
   for (const [left, extra] of [
-    [0.5, 15000],
-    [0.25, 7500],
+    [0.5, 5000],
+    [0.25, 2500],
     [0, 0],
   ] as const) {
     const { q } = questOffering(glass);
@@ -687,14 +746,14 @@ test("the speed bonus: the jackpot's zenny again, times the share of the time le
     const start = q.cpu.u32(QUEST + 0x10);
     q.cpu.setU32(QUEST + 0x10, Math.floor(start * left));
     q.frame();
-    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000, "nothing while it's under way");
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000, "nothing while it's under way");
     q.cpu.setU8(QUEST, 1); // completed (or, with no time left, timed out)
     q.frame();
     q.frame();
-    // A share in whole percents of 30000z: 49% of the clock is 14700z.
+    // A share in whole percents of 10000z: 49% of the clock is 4900z.
     const share = Math.floor((Math.floor(start * left) * 100) / start);
-    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000 + 300 * share, `${left} left`);
-    assert.ok(Math.abs(300 * share - extra) <= 300);
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000 + 100 * share, `${left} left`);
+    assert.ok(Math.abs(100 * share - extra) <= 100);
   }
 });
 
@@ -729,7 +788,7 @@ test("bleeding drains a point of health every two seconds, down to 1, and takes 
   assert.equal(q.cpu.u16(HUNTER + 0x41c), 4, "no red health to win back");
   for (let k = 0; k < 600; k++) q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 1, "never to a faint");
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 21000, "the jackpot holds");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 7000, "the jackpot holds");
   // Once the quest is completed, it stops.
   q.cpu.setU16(HUNTER + 0x2e4, 50);
   q.cpu.setU8(QUEST, 1);
@@ -737,31 +796,75 @@ test("bleeding drains a point of health every two seconds, down to 1, and takes 
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 50);
 });
 
-test("capture or nothing: a kill loses the jackpot, a capture keeps it", () => {
+test("capture or nothing: a weight-2 pact, never a jackpot", () => {
+  const capture = penalty(/^Capture or nothing: no kills$/);
+  const { q } = questOffering(capture);
+  const card = offers(q.frame()).find(capture)!;
+  assert.equal(weightOf(card), 2);
+  assert.ok(!JACKPOT.test(card.penalty));
+});
+
+test("capture or nothing: a kill is no pay, a capture keeps it", () => {
   const capture = penalty(/^Capture/);
   const { q } = questOffering(capture);
   const m = q.monster(0, 3000, 1);
   take(q, capture);
   q.frame();
+  const sealed = q.cpu.u32(QUEST + 0x14);
   // Captured: asleep, its health above 0, to the end of the quest.
   q.cpu.setU16(m + 0x2e4, 200);
   for (let k = 0; k < 5; k++) q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 18000);
-  // Killed.
+  assert.equal(q.cpu.u32(QUEST + 0x14), sealed);
+  // Killed: neither the quest's zenny nor the pact's reward.
   q.cpu.setU16(m + 0x2e4, 0);
-  q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900);
+  assert.ok(q.frame().includes("Killed, not captured: no pay"));
+  assert.equal(q.cpu.u32(QUEST + 0x14), 0);
   q.complete();
   // Nothing paid beyond the traps and bombs the box was stocked with.
   assert.equal(q.cpu.u16(REWARD_BOX + 8), 0);
 
   // A monster already dead when first seen isn't a kill of the hunter's.
   const again = questOffering(capture).q;
-  const dead = again.monster(1, 0, 1);
+  again.monster(1, 0, 1);
   take(again, capture);
+  const was = again.cpu.u32(QUEST + 0x14);
   again.frame();
-  assert.equal(again.cpu.u32(QUEST + 0x14), 900 + 18000);
-  assert.ok(dead);
+  assert.equal(again.cpu.u32(QUEST + 0x14), was);
+  assert.ok(was > 0);
+});
+
+test("capture or nothing: the kill that completes the quest is no pay; one after it is", () => {
+  const capture = penalty(/^Capture/);
+  // Its health read at 0 on the frame the quest is over.
+  const a = questOffering(capture).q;
+  const m = a.monster(0, 3000, 1);
+  take(a, capture);
+  a.frame();
+  a.cpu.setU16(m + 0x2e4, 0);
+  a.cpu.setU8(QUEST, 1);
+  a.frame();
+  assert.equal(a.cpu.u32(QUEST + 0x14), 0);
+  // Alive once the quest is over, then slain: no kill of the pact's.
+  const b = questOffering(capture).q;
+  const n = b.monster(0, 3000, 1);
+  take(b, capture);
+  b.frame();
+  const sealed = b.cpu.u32(QUEST + 0x14);
+  b.cpu.setU8(QUEST, 1);
+  b.frame();
+  b.cpu.setU16(n + 0x2e4, 0);
+  b.frame();
+  assert.equal(b.cpu.u32(QUEST + 0x14), sealed);
+});
+
+test("capture or nothing isn't offered where a goal asks for a capture already", () => {
+  const q = quest();
+  for (let n = 1; n < 1000; n++) {
+    q.setUpQuest(90000 + n, 1, "hunt", 50);
+    q.cpu.setU32(HEADER + 0x6c, 0x101);
+    q.settle();
+    assert.ok(!offers(q.frame()).some(penalty(/^Capture/)));
+  }
 });
 
 /** The supply copy's { item, amount } pairs that are filled. */
@@ -916,6 +1019,47 @@ test("lost pouch keeps what the item box has no room for, in every copy, and the
   );
 });
 
+test("lost pouch empties the moved pouch, its slots past 24 too (rf_pouch_live, rf_pouch_size)", () => {
+  const lost = penalty(/^Lost pouch/);
+  const LIVE_FN = 0x09b60000;
+  const SIZE_FN = 0x09b60010;
+  const MOVED = 0x09f40000; // the live pouch in Whetstone's save data
+  const q = quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, {
+    ...EXTERNS,
+    rf_pouch_live: LIVE_FN,
+    rf_pouch_size: SIZE_FN,
+  } as typeof EXTERNS);
+  q.cpu.native.set(LIVE_FN, () => MOVED);
+  q.cpu.native.set(SIZE_FN, () => 32);
+  questOffering(lost, 1, "hunt", q);
+  const pouch = [0x000a_0001, 0x0005_0003, 0x0002_0004];
+  q.cpu.load(POUCH, pouch);
+  q.cpu.load(HUNTER_POUCH, pouch);
+  q.cpu.load(MOVED, pouch);
+  // Slots 24 on: 3 Herbs (2) in 25, the bow's marker in 32 (past the slots), left.
+  q.cpu.setU32(MOVED + 25 * 4, 0x0003_0002);
+  q.cpu.setU32(MOVED + 32 * 4, 0x00ff_0080);
+  const HUD_POUCH = HUD - 0x9a;
+  [1, 10, 3, 5, 4, 2].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  take(q, lost);
+  for (const at of [POUCH, HUNTER_POUCH, MOVED]) {
+    assert.deepEqual(
+      [0, 1, 2].map((k) => q.cpu.u32(at + k * 4)),
+      [0, 0, 0],
+      at.toString(16),
+    );
+  }
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((k) => q.cpu.u16(HUD_POUCH + k * 2)),
+    [1, 10, 3, 5, 4, 2],
+    "the HUD's old place is left alone",
+  );
+  assert.equal(q.cpu.u32(MOVED + 25 * 4), 0, "slot 25's Herbs went to the box");
+  assert.equal(q.cpu.u32(MOVED + 32 * 4), 0x00ff_0080, "the marker stays");
+  const box = Array.from({ length: 8 }, (_, k) => q.cpu.u32(ITEM_BOX + k * 4));
+  assert.ok(box.includes(0x0003_0002), `the Herbs in the box: ${box.map((w) => w.toString(16))}`);
+});
+
 test("lost pouch leaves memory before the HUD alone where too few slots match to trust it", () => {
   const lost = penalty(/^Lost pouch/);
   const { q } = questOffering(lost);
@@ -958,13 +1102,13 @@ test("the jackpot's zenny keeps the reward within six digits, the speed bonus to
   let list: ReturnType<typeof offers> = [];
   for (let n = 1; n < 3000 && !list.some(glass); n++) {
     q.setUpQuest(90000 + n, 5);
-    q.cpu.setU32(QUEST + 0x14, 150000);
+    q.cpu.setU32(QUEST + 0x14, 950000);
     q.cpu.setU32(QUEST + 0x18, 50000);
     q.settle();
     list = offers(q.frame());
   }
-  // G Rank, 150000z: ten times would be 1500000z; 849999z brings it to 999999z.
-  assert.equal(list.find(glass)!.reward, "Zenny +849999z");
+  // G Rank 0 stars, 950000z: ten times its pay would be 120000z; 49999z brings it to 999999z.
+  assert.equal(list.find(glass)!.reward, "Zenny +49999z");
   take(q, (o) => glass(o) || /^Zenny/.test(o.reward));
   assert.equal(q.cpu.u32(QUEST + 0x14), 999999);
   q.cpu.setU8(QUEST, 1);

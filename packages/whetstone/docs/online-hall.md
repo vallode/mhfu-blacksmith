@@ -119,6 +119,279 @@ narrower, x 0x70 width 0x100, and grows from that) and the columns move 8
 further apart each way; the legend sits 136 left of the window's right edge
 and 17 above its bottom.
 
+## Hunter marks
+
+`online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
+`blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
+shows it on their name tag in the hall, in place of the weapon-class icon; a
+hunter with no mark, or not linked, keeps the icon. The first mark is Early
+Tester, a blue gem (`assets/marks/`, Jetrel's CC0 items, credited in its
+`README.md`), given to every account that linked a hunter before the server's
+`EARLY_TESTER_UNTIL` (or to all, while that's unset). Marks are the server's
+and permanent; `/mark` in Discord picks which one shows, or none.
+
+- **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
+y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
+  0x088357C8 (JP and FUC 0x088357F0); hook 8 takes that call, and the blob
+  knows it by its site, as `cap` draws much of the HUD. The loop's
+  `$s2` is the tag's unit slot: its unit's player number (+0x1E6) gives the
+  player's record (players + 0x30 + n × 0x8C), whose hunter ID (+0x81) is
+  matched against the net manager's members to give the hunter's MAC; the
+  local hunter's is `sceNetGetLocalEtherAddr`'s. A mark is drawn as filled
+  rectangles (`blob/mark-icons.h`, made from the PNGs by
+  `scripts/mark-icons.mjs`), 16 × 16, centred on the icon's 12 columns.
+- **Packets.** A PDP socket of its own, port 20103 (PPSSPP adds its offset),
+  to the beacon's MAC: MARKS_ASK (11) every 3 seconds, answered with MARKS
+  (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark
+  and a zero (`apps/adhoc-server/src/marks.ts`). The server answers only in a
+  hall group, for its members.
+- **Proof.** The hall is a server login of its own, after the village's, and
+  the server knows whose mark is whose by the linked hunter a login has
+  proven. So once the first MARKS comes back, a linked save sends HELLO on
+  this socket (up to four times, 5 seconds apart, until answered) and answers the
+  CHALLENGE as [linking](multiplayer.md#linking-to-discord) does; a MAC alone
+  proves nothing. A FORGET (a save unlinked with `/unlink`) clears the save's
+  link there too and stops the HELLOs; a wrong proof gets no answer.
+
+Seen on EU, PPSSPP master, two instances on a local Whetstone server: the
+linked hunter's tag had the gem on both screens from the moment it came in,
+the unlinked one's kept its Dual Swords icon.
+
+## Event quests from the server
+
+`online.eventQuests` (on, with `online.play`; `src/patches/event-quests.ts`,
+`blob/event-quests.c`): the Event Quest board at the Gathering Hall's counter
+also lists the quests Whetstone's server hands out, such as weekly
+challenges. They come in the Online Gathering Hall (the game's own online
+state, as hunter marks; the village's ghosts' net doesn't fetch them), linked
+to Discord or not, and stay until the game is turned off; they're never
+written to the save. A quest is a whole quest file, so it can be anything a quest
+can be: a disc quest remixed, new monsters and rewards, its own text.
+
+- **The download slots.** The save keeps six downloaded Event Quests from
+  +0x142300, 0x6810 bytes a slot, each in QuestCipher; FUComplete's EBOOT
+  makes them 18 slots of 0x22B0 in the same room (its `slti` and `addiu`).
+  Opening the Event Quest board reads the save file again, into a scratch
+  image of it (EU 0x0976C600), and the save task calls `load(task, image,
+noCopy)` (EU 0x088C022C, called once, from EU 0x088C3028; JP and FUC
+  0x088C2B80 from 0x088C5970). It checks the whole save's hash ("Game data
+  is corrupted" if it fails), then for each slot whose first word isn't 0:
+  `decrypt(task, buffer, slot)` (QuestCipher and its SHA-1; the size, or 0),
+  `title(task, buffer, n)` (EU 0x088C03CC, JP and FUC 0x088C2D20), which
+  copies the quest's title into the task's table at +0x9B0, 0x28 bytes a
+  slot, and, unless `noCopy`, copies the plain quest back over the slot. The
+  hall's board lists the slots with a title and finds a quest by its ID
+  (u16 at the header's +0x18, file +100), and accepting and departing read
+  it there.
+- **The hook.** Hook 8 takes the save task's call to `load` and makes it;
+  when it passed and the slots are plain, each of the server's quests the
+  blob has in full goes into a slot (one holding a quest with its ID, then
+  an empty one from the last, else the last ones) and `title` is called
+  for it. Since the image is a scratch copy, the save never sees them, and
+  the save's own downloads keep the slots left: with all six full, the last
+  ones are off the board while online. They needn't be in QuestCipher: the check is over by then.
+- **FUComplete's board.** FUComplete's loader points the lobby's
+  `slot_get(ctx, n)` (EU 0x09A88370) at a stub of its own, which its
+  PRELOAD.BIN puts at 0x08A35FF0 at boot, so it's on no disc. With its event
+  quest byte (0x09A0077E) clear, as FUComplete ships, the board lists its 38
+  bundled quests (plain quests 0x22B0 apart from 0x08CD3EC0) and never the
+  save's slots; set, it lists the 18 slots, with a title, that `load` fills
+  (above). For the bundled board the blob changes the stub as the game runs,
+  once its words are the ones it knows: the two loops that count to 38 (the
+  board's list, and finding a quest by its ID) count to 44, and the bundled
+  branch goes by a few words in the blob that hand quest 38 + k back as the
+  blob's quest k, kept 0x22B0 apart as the stub expects. The server's quests
+  come after FUComplete's 38, which all stay. As the board reads the
+  blob's quests where they stand, they change only where it can't catch
+  one half way: a quest goes into an empty place whole, its first word
+  last (a first word of 0 the lobby skips), and a new version, or a quest
+  the server drops, changes the board only in `load`, as the save is read
+  again for it.
+- **Packets.** A PDP socket of its own, port 20104 (PPSSPP adds its offset),
+  to the beacon's MAC, with linking's 8-byte header
+  (`apps/adhoc-server/src/events.ts`): EVENTS_ASK (13) every 5 seconds until
+  the list comes, then every 5 minutes, answered with EVENTS_LIST (14): a
+  count, 3 zero bytes, then each quest's ID, size and version (8 bytes).
+  The blob keeps up to six, each up to 0x22B0 bytes (a FUComplete slot,
+  which every official event quest fits), and one more for the quest
+  coming (61 KB in all). It asks for each part it lacks with EVENTS_GET
+  (15: ID, part), one every 2 frames, one quest at a time, into that
+  buffer; EVENTS_PART (16) carries 1024 bytes of the quest after
+  its ID, part and version. A quest is put on the board once every part of
+  its listed version is in, its first word is the header offset (0x4C) and
+  its ID is the listed one, in 60000-60999; a version that isn't a quest
+  isn't fetched again, and the version on the board stays. A part of
+  another version than the one being fetched means the server's file
+  changed: the list is asked for at once, and no parts until it comes. A
+  list that doesn't add up is asked for again in 5 seconds. The server is the only beacon:
+  it refuses a player who logs in with the beacon's MAC, so nothing else can
+  send a disc a quest. A new list keeps the quests
+  still listed at the same version and fetches the rest; until the board is
+  next opened, it keeps showing an old version and a quest the server
+  dropped. Only FUComplete's bundled board reads the blob's quests where
+  they stand, so only there does a new version that replaces one on the
+  board wait in the fetch buffer until it's opened, and the next quest is
+  fetched after that; elsewhere each goes in as it comes, as the board
+  sees them only through `load`.
+
+Seen headless (PPSSPP 2.0, a local server serving "Weekly: Zero!",
+Absolute Zero's file with a new title and ID 60051): on EU the board listed
+it as 06/06, and a host posted it, a second hunter joined from the Quest
+Board and both departed on Ukanlos's quest; on FUComplete the bundled board
+listed it as 39/39 and departing on it loaded the same quest. A guest the
+server never answered still joined the host's posted quest and departed
+on it: the game sends the posted quest's file to the guest itself, as it
+does for downloads.
+
+### Making an event quest
+
+The quest editor is the easy way: a local page that makes both kinds
+below, from a disc quest or from nothing, with the disc's choices to pick
+from (its quests, each map's monsters and areas, the items), and the quest
+built as you type, shown as its sheet with what changed or why it can't be
+made.
+
+```bash
+pnpm --filter whetstone quest-editor   # then open http://localhost:4320/
+```
+
+The disc is `--disc <iso>`, else `MHFU_DISC`, else the one mhfu-extract's
+cache was unpacked from. **Save** writes `<name>.json` (the spec, which the
+command below also builds from) and `<name>.mib` (the quest) into
+`--dir`, by default `packages/whetstone/event-quests/`, which git ignores.
+The list of saved quests says what the server would make of each: which
+six it hands out, and why it would leave one out. Copy the `.mib` files to
+the server's `EVENT_QUESTS_DIR` (`scripts/quest-editor/`).
+
+`pnpm --filter whetstone event-quest <spec.json> <out.mib>`
+(`scripts/event-quest.ts`, `src/event-quest.ts`) makes a quest file for the
+server's `EVENT_QUESTS_DIR` from a quest the game already has, changed by a
+JSON spec. The spec's `base` is a quest on a disc image
+(`{ "disc": "path.iso", "quest": 3225 }`, by its quest ID; a key quest's
+part, such as Apex Gathering, isn't a file of its own) or a plain quest file
+(`{ "file": "path.mib" }`), with paths from the spec's folder. Everything
+else is `EventQuestSpec`, and only `id` is needed:
+
+```json
+{
+  "base": { "disc": "../MHFU (EU).iso", "quest": 3225 },
+  "id": 60100,
+  "text": {
+    "title": "Weekly: Emperor Rush!",
+    "details": "This week's Guild challenge:\nthe Emperor of Flame,\nstronger than ever.",
+    "client": "Whetstone"
+  },
+  "fee": 3000,
+  "reward": 45000,
+  "minutes": 40,
+  "monsters": { "size": 130, "sizeVariation": 4, "power": [31] },
+  "rewards": [
+    { "item": 1, "amount": 2, "chance": 50 },
+    { "item": 2, "amount": 1, "chance": 50 }
+  ]
+}
+```
+
+- `id`: 60000-60999, not the game's own downloads (60001-60038), as the
+  server takes.
+- `text`: any of `title`, `goal`, `fail`, `details`, `monsters`, `client`,
+  shown in every language; the rest are the base's in its first language,
+  so make English quests from an EU or US disc. Plain ASCII, `\n` between lines, at most as many
+  lines and characters a line as the disc's own quests use, since the
+  windows cut the rest: the title 1 × 28, goal, fail and monsters 2 × 28,
+  details 7 × 28, client 1 × 20.
+- `fee`, `reward`, `penalty`: zenny, 0-999999. `minutes`: 1-50.
+- `monsters`: `size`, the size roll's centre in percent (25-250);
+  `sizeVariation`, how far it strays (0-4) and so which crowns can come;
+  `statTable` (0-2); `power`, each large monster's stat row (0-31) in the
+  quest's order, `null` keeping one.
+- `rewards`: the main reward list in place of the base's: item IDs
+  (`data/`), amounts 1-99 and chances that add up to 100.
+
+The tool refuses a spec it can't make into a quest that fits a FUComplete
+slot (0x22B0 bytes), and prints what changed. New text and rewards go at the
+file's end and the header points at them, so the base's own stay unread;
+which monsters come and the goal are the base's.
+
+#### A quest from nothing
+
+A spec with a `map`, a `rank` and `large` instead of a `base` makes a quest
+from nothing but its monsters (`src/quest-compose.ts`), such as two that no
+quest on the disc puts together. `disc` is the disc image whose quests give
+the map's parts:
+
+```json
+{
+  "disc": "../MHFU (EU).iso",
+  "id": 60201,
+  "map": "Volcano (Night)",
+  "rank": "g",
+  "large": [["Teostra"], [{ "monster": "Lunastra", "area": 79 }]],
+  "text": {
+    "title": "Weekly: Royal Couple",
+    "details": "The Emperor of Flame and\nhis Queen were seen together\nin the Volcano. Slay both\nbefore they burn it down!",
+    "client": "Whetstone"
+  },
+  "reward": 60000
+}
+```
+
+- `map`: its ID or its name as in `MAP_NAMES` (mhfu-extract
+  `src/tables/quest-maps.ts`); day and night are two maps. `rank`: `low`,
+  `high` or `g`.
+- `large`: one or two queues, of one to five monsters each; the second no
+  longer than the first. Both queues' first monsters are out from the start,
+  and a queue's next one comes once the one before it is gone. A monster is
+  its English name or emID, or `{ "monster", "power", "area", "quantity" }`:
+  `power` is its stat row (0-31; by default the one the disc's quests at
+  this rank give it, or its kin, in the quest's stat table), `area` the
+  area it starts in, `quantity` how many come one after another (1-5).
+- `goals`: up to two `{ "kind", "monster", "count" }`, `kind` being `hunt`,
+  `slay` or `capture`, all of which must be met. By default each kind of
+  monster in the quest is one (so at most two kinds): hunted if the disc's
+  quests ever hunt it, else slain, every one of it.
+- `text`: `title` and `details` are needed; the goal and monster lines are
+  made from the monsters unless given, and the fail and client lines are
+  the donor's.
+- The rest is as above (terms, `monsters`, `rewards`); `monsters.power` is
+  left out, `power` being on each monster.
+
+What it takes from where:
+
+- **The donor**: the smallest Hunt or Slay quest on the map at the rank with
+  large monsters and no objectives (the header's triggers, which switch
+  small monsters on a kill of the donor's own monsters) gives the gathering
+  points and items, small monsters, supplies, script and the header's
+  other bytes.
+- **Where a monster starts**: a point where the disc's quests start it or
+  its kin (variants: Lunastra is Teostra's) on this map, two never at one.
+  A monster no quest starts on the map isn't offered it. With `area`, any
+  point a large monster starts at in that area will do once its kin's are
+  taken. Each record is a disc record of that monster with its own
+  quest's timers and flags cleared.
+- **Stat table**: the one the quests at this rank with these monsters use
+  most, unless `monsters.statTable` says.
+- **Rewards**: the main list of a quest at this rank whose first goal is the
+  first goal's monster (a hunt or slay before an elder dragon's repel), else
+  the donor's, unless `rewards` gives one. Only the main list is kept: a
+  quest's extra list and lists paid on a condition (a sub-goal, say) are
+  left out, so a two-goal quest pays the one list.
+
+**What can be out at once.** All 17 large monster overlays (`emNN.ovl`)
+load at one address, so two monsters out together must need the same one,
+or one of them none (`OVERLAY_GROUPS`, `src/game/monster-families.ts`):
+Teostra with Lunastra or Kushala Daora, Tigrex with Nargacuga, or any of
+them with a Rajang, a Blangonga or a -drome, but not Tigrex with Rathalos.
+With a monster that needs one in the second queue, every monster of both
+queues must share it; a single queue may change overlays from monster to
+monster, as 21 quests on the disc do. Two different overlays at once would
+need one of them moved, which no part of Whetstone does yet.
+
+Seen headless on EU: "Weekly: Royal Couple" above, Teostra and Lunastra
+together, which no quest on the disc has, came to the board as a Slaying
+Quest, and departing on it put both out at once (monster slots 0 and 1,
+full HP), moving about the Volcano.
+
 ## Joining
 
 The blob takes `sceUtilityNetconfInitStart` too: a CONNECT_ADHOC to a hall the

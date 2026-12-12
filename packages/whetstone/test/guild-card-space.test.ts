@@ -11,6 +11,9 @@ import {
   GAME_CARDS,
   KEPT_CARDS,
   SAVE_DATA,
+  SAVE_MORE,
+  SPARE_CARDS,
+  WEAPON_HISTORY,
   GuildCardSpace,
   assembleCompaction,
   findCardBounds,
@@ -42,7 +45,7 @@ test("the compaction frees most of the game's 351 words", () => {
 for (const kept of [10, KEPT_CARDS]) {
   test(`compaction packs used cards, summaries and table entries into the first ${kept} slots`, () => {
     const { cpu } = machine(kept);
-    const used = kept === 10 ? [1, 4, 5, 9] : [0, 1, 4, 40, 93];
+    const used = kept === 10 ? [1, 4, 5, 9] : [0, 1, 4, 40, KEPT_CARDS - 1];
     for (const slot of used) {
       cpu.fill(card(slot), CARD_BYTES, slot + 1);
       cpu.fill(summary(slot), CARD_SUMMARY_BYTES, slot + 101);
@@ -116,7 +119,10 @@ test("the cave is handed out in order, and never twice", () => {
   assert.throws(() => space.writeCave(caveEnd, [0]));
 });
 
-test("Whetstone's save data is the last slot, the only one not kept", () => {
-  assert.equal(KEPT_CARDS, GAME_CARDS - 2);
+test("Whetstone's save data is in the last three slots, the ones not kept", () => {
+  assert.equal(KEPT_CARDS, GAME_CARDS - 6);
+  assert.equal(KEPT_CARDS + SPARE_CARDS, GAME_CARDS - 3, "the spare slots end at SAVE_MORE's");
   assert.equal(SAVE_DATA, 0x666e0, "RF_SAVE_DATA in blob/rf.h");
+  assert.equal(WEAPON_HISTORY, SAVE_DATA - CARD_BYTES);
+  assert.equal(SAVE_MORE, SAVE_DATA - 2 * CARD_BYTES, "RF_SAVE_MORE in blob/rf.h");
 });

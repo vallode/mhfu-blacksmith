@@ -206,6 +206,21 @@ static int boon_open(const weapon_record *r) {
 static u32 zenny(void) { return *(const u32 *)(save + RF_SAVE_ZENNY); }
 
 static u16 *pouch(void) { return (u16 *)(save + SAVE_POUCH); }
+
+/*
+ * More pouch slots (pouch-slots.c, where linked): the live pouch, whose slots from 24 on are
+ * the pouch's past the save's 24, with the town's window at 0 so the save's are its first 24.
+ */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+__attribute__((weak)) u32 rf_pouch_size(void);
+__attribute__((weak)) void rf_pouch_home(void);
+static u16 *pouch_extra(void) {
+  if (!rf_pouch_live || !rf_pouch_size || !rf_pouch_home || rf_pouch_size() <= POUCH_SLOTS) return 0;
+  rf_pouch_home();
+  u16 *w = rf_pouch_live();
+  return w ? w + POUCH_SLOTS * 2 : 0;
+}
+static u32 extra_slots(void) { return pouch_extra() ? rf_pouch_size() - POUCH_SLOTS : 0; }
 static u16 *item_box(void) { return (u16 *)(save + SAVE_ITEM_BOX); }
 
 static u32 held_in(const u16 *slots, u32 n, u32 id) {
@@ -218,7 +233,9 @@ static u32 held_in(const u16 *slots, u32 n, u32 id) {
 
 /* The Item Box's and the pouch's, as the material's row counts them. */
 static u32 have(u32 id) {
-  return held_in(item_box(), ITEM_BOX_SLOTS, id) + held_in(pouch(), POUCH_SLOTS, id);
+  u16 *extra = pouch_extra();
+  return held_in(item_box(), ITEM_BOX_SLOTS, id) + held_in(pouch(), POUCH_SLOTS, id) +
+         (extra ? held_in(extra, extra_slots(), id) : 0);
 }
 
 static u32 take_from(u16 *slots, u32 n, u32 id, u32 amount) {
@@ -504,7 +521,9 @@ static void run_weapon(u8 *object, u32 buttons) {
     }
     *(u32 *)(save + RF_SAVE_ZENNY) -= boon_price[held];
     const u32 left = take_from(item_box(), ITEM_BOX_SLOTS, material(r), amount(r));
-    take_from(pouch(), POUCH_SLOTS, material(r), left);
+    u16 *extra = pouch_extra();
+    const u32 rest = take_from(pouch(), POUCH_SLOTS, material(r), left);
+    if (extra) take_from(extra, extra_slots(), material(r), rest);
     r->boons[held] = offers[choice];
     choice = 0;
     view = CHOOSE;

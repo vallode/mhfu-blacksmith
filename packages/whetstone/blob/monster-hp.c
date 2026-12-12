@@ -21,6 +21,8 @@ __attribute__((weak)) extern const u8 *const rf_crown_groups[]; /* by emID: its 
 /* Weak: left out on a disc whose capture code isn't found, and then a captured monster keeps its gauge. */
 __attribute__((weak)) extern u8 *const rf_quest[];         /* the global holding the quest object */
 __attribute__((weak)) extern const u8 rf_spawn_record[];  /* record(quest, m): the quest's record of m, or 0 */
+/* The Hunter's Pact's Cloaked (pact-cloak.c): its gauge and crown hide with the monster. */
+__attribute__((weak)) int rf_pact_cloaked(const u8 *monster);
 /* A constant, not an address: the disc's default MODE_* + 1 (an extern's address is never 0). */
 extern const u8 rf_monster_hp_mode[];
 
@@ -175,6 +177,7 @@ static void draw(u8 *hud) {
     s32 hp = *(short *)(m + UNIT_HP);
     u32 max = *(u16 *)(m + UNIT_HP_MAX);
     if (max == 0 || hp <= 0 || captured(m)) continue;
+    if (rf_pact_cloaked && rf_pact_cloaked(m)) continue; /* the Hunter's Pact's Cloaked hides it */
     if (!always && !(u8)((map_shows_fn)rf_map_shows)(hud, m)) continue;
     if ((u32)hp > max) hp = (s32)max;
     u32 w = ((u32)hp * WIDTH + max - 1) / max;

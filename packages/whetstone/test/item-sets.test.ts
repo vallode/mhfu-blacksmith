@@ -3,6 +3,10 @@ import { test } from "node:test";
 import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { itemSetsObjects } from "../src/patches/item-sets.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
+import { RF } from "./save-data.js";
+
+/** rf.h's RF_SAVE_MORE, the received card slot two before the save data. */
+const MORE = SAVE + RF.RF_SAVE_DATA! - 2 * RF.RF_SAVE_DATA_BYTES!;
 
 const BOX = SAVE + 0x3428;
 const POUCH = SAVE + 0x43c8;
@@ -47,6 +51,11 @@ const EXTERNS = {
 };
 const KEYBOARD = 0x09a10000;
 const KEYBOARD_DATA = KEYBOARD + 0x40;
+/** pouch-slots.c's live pouch and its slot count, as native stubs. */
+const POUCH_LIVE = 0x09b64000;
+const POUCH_SIZE = 0x09b64010;
+/** The live pouch's slots past 24, in Whetstone's save data. */
+const EXTRA_POUCH = 0x09f40000;
 const SITES: MenuSites[] = [
   {
     menu: MENU.quest,
@@ -83,15 +92,30 @@ const LIMIT: Record<number, number> = {
 };
 
 function itemBox(
-  o: { boxSlots?: number; externs?: Partial<typeof EXTERNS>; refused?: number[] } = {},
+  o: {
+    boxSlots?: number;
+    externs?: Partial<typeof EXTERNS>;
+    refused?: number[];
+    /** pouch-slots.c's slots, when its code is linked (none otherwise). */
+    slots?: number;
+  } = {},
 ) {
-  const externs = { ...EXTERNS, ...o.externs };
+  const externs: Record<string, number> = { ...EXTERNS, ...o.externs };
+  if (o.slots !== undefined) {
+    externs.rf_pouch_live = POUCH_LIVE;
+    externs.rf_pouch_size = POUCH_SIZE;
+  }
   const g = bootBlob({
     objects: itemSetsObjects(),
     externs,
     hooks: { menus: SITES, calls: CALLS },
   });
   const { cpu } = g;
+  const slots = o.slots;
+  if (slots !== undefined) {
+    cpu.native.set(POUCH_LIVE, () => EXTRA_POUCH);
+    cpu.native.set(POUCH_SIZE, () => slots);
+  }
   const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   cpu.setU32(EXTERNS.rf_town_hud, HUD);
@@ -244,6 +268,7 @@ function itemBox(
       cpu.u16(POUCH + k * 4 + 2),
     ]).filter(([item]) => item);
   const slot = (k: number) => [cpu.u16(POUCH + k * 4), cpu.u16(POUCH + k * 4 + 2)];
+  const extra = (k: number) => [cpu.u16(EXTRA_POUCH + k * 4), cpu.u16(EXTRA_POUCH + k * 4 + 2)];
   const boxed = (item: number) => {
     let n = 0;
     for (let k = 0; k < 1000; k++) if (cpu.u16(BOX + k * 4) === item) n += cpu.u16(BOX + k * 4 + 2);
@@ -261,10 +286,15 @@ function itemBox(
     icons,
     pouch,
     slot,
+    extra,
     boxed,
     put: (k: number, item: number, n: number) => {
       cpu.setU16(POUCH + k * 4, item);
       cpu.setU16(POUCH + k * 4 + 2, n);
+    },
+    putExtra: (k: number, item: number, n: number) => {
+      cpu.setU16(EXTRA_POUCH + k * 4, item);
+      cpu.setU16(EXTRA_POUCH + k * 4 + 2, n);
     },
     store: (k: number, item: number, n: number) => {
       cpu.setU16(BOX + k * 4, item);
@@ -764,4 +794,177 @@ test("a load says items stay when the box can't take the excess of a slot's own 
   b.frame(B.confirm);
   assert.deepEqual(b.slot(0), [POTION, 10]);
   assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nSome items stay.~C00")));
+});
+
+test("more pouch slots: a load draws the set's items from slots past 24 before the box", () => {
+  const b = itemBox({ slots: 32 });
+  b.put(0, POTION, 5);
+  b.open();
+  b.frame(B.triangle); // Set 1: slot 0, five potions
+  b.put(0, 0, 0);
+  b.putExtra(24, POTION, 3);
+  b.putExtra(25, POTION, 2);
+  b.putExtra(30, HERB, 6);
+  b.putExtra(32, 0x80, 0xff); // the bow's marker, in W's slot 32
+  b.store(0, POTION, 20);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 5]);
+  assert.deepEqual(b.extra(24), [0, 0]);
+  assert.deepEqual(b.extra(25), [0, 0]);
+  assert.equal(b.boxed(POTION), 20, "all five came from slots past 24");
+  assert.equal(b.boxed(HERB), 6, "the herbs went on to the box");
+  assert.deepEqual(b.extra(30), [0, 0]);
+  assert.deepEqual(b.extra(32), [0x80, 0xff], "the bow's marker is left alone");
+});
+
+test("more pouch slots: an extra slot's spare goes on to the box", () => {
+  const b = itemBox({ slots: 32 });
+  b.put(0, POTION, 5);
+  b.open();
+  b.frame(B.triangle); // Set 1: slot 0, five potions
+  b.put(0, 0, 0);
+  b.putExtra(24, POTION, 8);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 5]);
+  assert.deepEqual(b.extra(24), [0, 0]);
+  assert.equal(b.boxed(POTION), 3, "the three the set didn't want went to the box");
+});
+
+test("more pouch slots: with 24 slots, nothing past 24 is read", () => {
+  const b = itemBox({ slots: 24 });
+  b.put(0, POTION, 5);
+  b.putExtra(24, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, 0, 0);
+  b.store(0, POTION, 5);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 5], "the box fills it");
+  assert.deepEqual(b.extra(24), [HERB, 4], "the slot past 24 is left alone");
+  assert.equal(b.boxed(HERB), 0);
+});
+
+test("without the later pouch's code, a load takes the pouch and the box as before", () => {
+  const b = itemBox(); // rf_pouch_live and rf_pouch_size aren't linked
+  b.put(0, POTION, 5);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, 0, 0);
+  b.store(0, POTION, 5);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 5]);
+  assert.equal(b.boxed(POTION), 0);
+});
+
+test("more pouch slots: a full box leaves the rest of the later slots where they are", () => {
+  const b = itemBox({ slots: 32, boxSlots: 1 });
+  b.put(0, POTION, 5);
+  b.open();
+  b.frame(B.triangle); // Set 1: slot 0, five potions
+  b.put(0, 0, 0);
+  b.putExtra(25, POTION, 5);
+  b.putExtra(30, HERB, 4);
+  b.store(0, MEGA_POTION, 99); // the box's only slot, full
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 5], "the later slots had the set's potions");
+  assert.deepEqual(b.extra(25), [0, 0]);
+  assert.deepEqual(b.extra(30), [HERB, 4], "nowhere to go: the herbs stay");
+  assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nSome items stay.~C00")));
+});
+
+test("more pouch slots: registering a set takes every slot, the later ones into rf_save_more", () => {
+  const b = itemBox({ slots: 32 });
+  b.put(0, POTION, 5);
+  b.putExtra(25, HERB, 4);
+  b.putExtra(32, 0x80, 0xff); // the bow's marker, past the pouch's 32
+  b.open();
+  b.frame(B.triangle);
+  assert.ok(b.drawn.includes("Potion") && b.drawn.includes("Herb"), "slot 25 is in the set");
+  assert.equal(b.cpu.u32(MORE + 4), RF.RF_SAVE_MORE_MAGIC, "rf_init set its magic");
+  assert.equal(b.cpu.u16(MORE + 8 + 1 * 2), HERB, "set 1's slot 25");
+  assert.equal(b.cpu.u8(MORE + 8 + RF.RF_ITEM_SETS! * 24 * 2 + 1), 4);
+  assert.equal(b.cpu.u16(MORE + 8 + 8 * 2), 0, "the marker isn't a slot");
+});
+
+test("more pouch slots: a load puts a later slot's items back in that slot", () => {
+  const b = itemBox({ slots: 32 });
+  b.put(0, POTION, 5);
+  b.putExtra(30, HERB, 6);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, 0, 0);
+  b.putExtra(30, 0, 0);
+  b.putExtra(26, MEGA_POTION, 2); // not in the set: to the box
+  b.store(0, POTION, 10);
+  b.store(1, HERB, 10);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 5]);
+  assert.deepEqual(b.extra(30), [HERB, 6]);
+  assert.deepEqual(b.extra(26), [0, 0]);
+  assert.equal(b.boxed(MEGA_POTION), 2);
+  assert.ok(b.drawn.some((d) => d.endsWith("~C03Set 1\nLoaded.~C00")));
+});
+
+test("more pouch slots: a set's slots past the pouch's are short and red", () => {
+  const big = itemBox({ slots: 40 });
+  big.putExtra(36, HERB, 3);
+  big.open();
+  big.frame(B.triangle);
+  const set = big.cpu.bytes(MORE, RF.RF_SAVE_DATA_BYTES!);
+  // The same save with 32 slots (a perk refunded).
+  const b = itemBox({ slots: 32 });
+  b.cpu.write(MORE, set);
+  b.cpu.write(SAVE + RF.RF_SAVE_DATA! + 194, big.cpu.bytes(SAVE + RF.RF_SAVE_DATA! + 194, 1152));
+  b.store(0, HERB, 10);
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes("~C02Set 1")),
+    "red: slot 36 can't be filled",
+  );
+  b.frame(B.confirm);
+  assert.deepEqual(b.extra(36), [0, 0], "past the pouch: left alone");
+  assert.equal(b.boxed(HERB), 10);
+  assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nLoaded, 1 short.~C00")));
+});
+
+test("more pouch slots: a set of more than 24 stacks pages its items with L and R", () => {
+  const b = itemBox({ slots: 48 });
+  for (let k = 0; k < 24; k++) b.put(k, 100 + k, 1);
+  for (let k = 24; k < 30; k++) b.putExtra(k, 100 + k, 1);
+  b.open();
+  b.frame(B.triangle);
+  b.frame();
+  assert.equal(b.icons.length, 24, "the first page");
+  assert.ok(b.drawn.includes("~C05Set 1 ~C00~B041/2~B05~C00"));
+  b.frame(0x0200); // R
+  assert.equal(b.icons.length, 6, "the second page");
+  assert.ok(b.drawn.includes("~C05Set 1 ~C00~B042/2~B05~C00"));
+  b.frame(B.down);
+  assert.ok(!b.drawn.some((d) => d.includes("2/2")), "another set: one page");
+  b.frame(B.up);
+  assert.equal(b.icons.length, 24, "back on the first page");
+  b.frame(0x0100); // L: only with more than 24
+  b.frame(B.down);
+  b.frame(0x0100);
+  assert.ok(!b.drawn.some((d) => d.includes("/2~B05")));
+});
+
+test("more pouch slots: a set the later slots can fill isn't red", () => {
+  const b = itemBox({ slots: 32 });
+  b.put(0, POTION, 5);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, 0, 0);
+  b.putExtra(25, POTION, 5);
+  b.open();
+  b.frame(0);
+  assert.ok(
+    b.drawn.some((d) => d.includes(">Set 1")),
+    "not red: the later slot has them",
+  );
+  assert.ok(!b.drawn.some((d) => d.includes("~C02Set 1")), "no red amount");
+  assert.ok(b.drawn.includes("5"));
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 5]);
 });

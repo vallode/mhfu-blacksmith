@@ -49,12 +49,16 @@ mhef/
 # game data. See packages/mhfu-extract/README.md.
 *.iso
 *.pbp
+# PPSSPP savestates hold game memory
+*.ppst
 packages/mhfu-extract/.cache
 packages/mhfu-extract/**/*.iso
 # randomfu and Whetstone web app build output
 apps/randomfu/dist/
 apps/whetstone/dist/
 apps/adhoc-server/dist/
+# The event quest editor's saved quests (pnpm --filter whetstone quest-editor)
+packages/whetstone/event-quests/
 
 # Eval runs (apps/discord-bot/eval)
 .claude/hillclimb/

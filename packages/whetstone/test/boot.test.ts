@@ -78,7 +78,14 @@ const jal = (target: number) => ((0x03 << 26) | ((target >>> 2) & 0x03ffffff)) >
 const handler = (f: number) => [0, 0xffffffff, f, 0];
 
 /** A demo_task in EU's layout; `confirm` is × (EU) or ○ (JP), and JP has no language choice. */
-function demoTask({ confirm = 0x4000, pad = EU_PAD, language = true } = {}): Buffer {
+const LOADING = { pointer: 0x089cc434, reset: 0x088b97a0 };
+const LOADING_WORDS = [0x3c02089d, jal(LOADING.reset), 0x8c44c434];
+function demoTask({
+  confirm = 0x4000,
+  pad = EU_PAD,
+  language = true,
+  loading = LOADING_WORDS,
+} = {}): Buffer {
   const handlers = [0x09a5f420, 0x09a5f670, PRESS_START, 0x09a5f860, 0x09a5fb10, PRESS_START];
   const languageWords: Words = [
     [
@@ -116,6 +123,8 @@ function demoTask({ confirm = 0x4000, pad = EU_PAD, language = true } = {}): Buf
     [LANGUAGE_FADE_OUT, [0x3c02089d, 0x8c44c01c, 0x24050010, jal(FADE), 0x24060001]],
   ];
   return overlay("demo_task.ovl", DEMO_END - BASE, [
+    // The load step's state 0 switches NOW LOADING off, just before it.
+    [LOAD_STEP_AT - 12, loading],
     [
       LOAD_STEP_AT,
       [
@@ -235,6 +244,7 @@ test("the title screens are found in EU's layout, with its pad and confirm", () 
     sounds: null, // the fixture's notice has no sound loads
     loadEntry: LOAD_ENTRY,
     applyOptions: APPLY,
+    loading: LOADING,
     autoloadCall: AUTOLOAD_CALL,
     autoload: AUTOLOAD,
     pad: EU_PAD,
@@ -262,6 +272,42 @@ test("the title screens are found in EU's layout, with its pad and confirm", () 
   assert.equal(jp.pad, JP_PAD);
   assert.equal(jp.confirm, 0x2000);
   assert.equal(jp.language, null);
+});
+
+test("village needs the NOW LOADING switch-off to match exactly; the other modes don't", () => {
+  const why = "its load step doesn't switch NOW LOADING off as expected";
+  const [lui, jalWord, lw] = LOADING_WORDS as [number, number, number];
+  const bad: [string, number[]][] = [
+    ["a lui into another register", [lui | (3 << 16), jalWord, lw]],
+    ["no jal", [lui, 0, lw]],
+    ["a lw that isn't one", [lui, jalWord, 0x00001021]],
+    ["a lw from another register", [lui, jalWord, (lw & ~(31 << 21)) | (3 << 21)]],
+    ["a lw into another register", [lui, jalWord, (lw & ~(31 << 16)) | (5 << 16)]],
+    ["a reset inside the overlay", [lui, jal(LOAD_STEP_AT), lw]],
+    ["nothing", [0, 0, 0]],
+  ];
+  for (const [name, words] of bad) {
+    const found = findDemoTask(demoTask({ loading: words }));
+    assert.ok(typeof found !== "string", name);
+    assert.equal(found.loading, why, name);
+    const village = patchBoot(
+      "village",
+      loaded(demoTask({ loading: words }), 1),
+      loaded(contTask(), 2),
+      eboot(),
+      edits(),
+    );
+    assert.equal(village, `demo_task.ovl: ${why}`, name);
+    // Title mode never replaces the load step.
+    const title = patchBoot(
+      "title",
+      loaded(demoTask({ loading: words }), 1),
+      loaded(contTask(), 2),
+      eboot(),
+      edits(),
+    );
+    assert.deepEqual(title, { language: true }, name);
+  }
 });
 
 test("padding is zeros after a function or a pointer into the code, a word kept clear after", () => {
@@ -336,7 +382,7 @@ test("village: a cold boot skips the autoload for Load Game, whose calls go thro
   assert.equal(wordAt(demo, NEXT + 8), PRESS_START);
   assert.deepEqual(
     Array.from({ length: HANDLER_WORDS }, (_, k) => wordAt(demo, HANDLER_AT + k * 4)),
-    handlerWords(FADE_POINTER),
+    handlerWords(FADE_POINTER, LOADING),
   );
   const cont = e.files.get(2)!;
   assert.equal(wordAt(cont, CONT_FADE_AT + 12), jal(FADE_CAVE));
@@ -353,7 +399,7 @@ test("village: a cold boot skips the autoload for Load Game, whose calls go thro
   );
 });
 
-test("the new handler puts the kept fade back and ends its task with next = 5", () => {
+test("the new handler puts the kept fade back, switches NOW LOADING off and ends its task with next = 5", () => {
   for (const [state, kept, after] of [
     [0, 3, 3],
     [2, 3, 2],
@@ -361,11 +407,18 @@ test("the new handler puts the kept fade back and ends its task with next = 5", 
     const cpu = new Cpu();
     const task = 0x09200000;
     const fade = 0x09500000;
-    cpu.load(HANDLER_AT, handlerWords(FADE_POINTER));
+    const display = 0x09500400;
+    cpu.load(HANDLER_AT, handlerWords(FADE_POINTER, LOADING));
     cpu.setU32(FADE_POINTER, fade);
+    cpu.setU32(LOADING.pointer, display);
+    cpu.native.set(LOADING.reset, () => 0);
     cpu.setU32(fade + 0x1c, state);
     cpu.setU32(fade + 0x30, kept);
     cpu.call(HANDLER_AT, [task]);
+    assert.deepEqual(
+      cpu.calls.filter((c) => c.address === LOADING.reset).map((c) => c.args[0]),
+      [display],
+    );
     assert.equal(cpu.u32(fade + 0x1c), after);
     assert.equal(cpu.u8(task + 0x11), 1);
     assert.equal(cpu.u32(task + 0x18), 5);

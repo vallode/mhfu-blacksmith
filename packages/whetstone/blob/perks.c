@@ -220,6 +220,7 @@ enum {
 };
 static int mithridatism_perk(u32 p);
 static s32 stun_perk(u32 p); /* blob/perks-stun.c */
+static s32 pouch_perk(u32 p); /* blob/perks-pouch.c */
 /* An uncharted perk's bit in uncharted_found and uncharted_perks, or -1 for the rest. */
 static s32 uncharted_perk(u32 p) {
   return p >= UNCHARTED_FIRST && p < UNCHARTED_FIRST + UNCHARTED_PERKS ? (s32)(p - UNCHARTED_FIRST) : -1;
@@ -239,6 +240,8 @@ static int owned(u32 p) {
   if (mithridatism_perk(p)) return data->mithridatism;
   const s32 s = stun_perk(p);
   if (s >= 0) return (data->stun_perks >> s) & 1;
+  const s32 po = pouch_perk(p);
+  if (po >= 0) return (data->pouch_perks >> po) & 1;
   const s32 st = starter_perk(p);
   if (st >= 0) return (data->starter_perks >> st) & 1;
   const s32 k = poogie_perk(p);
@@ -270,6 +273,12 @@ static void set_owned(u32 p, int on) {
   if (s >= 0) {
     if (on) data->stun_perks |= (u8)(1u << s);
     else data->stun_perks &= (u8)~(1u << s);
+    return;
+  }
+  const s32 po = pouch_perk(p);
+  if (po >= 0) {
+    if (on) data->pouch_perks |= (u8)(1u << po);
+    else data->pouch_perks &= (u8)~(1u << po);
     return;
   }
   const s32 st = starter_perk(p);
@@ -344,6 +353,7 @@ static int starter_built(u32 p); /* blob/perks-starter.c */
 static int apothecary_built(u32 p); /* blob/perks-apothecary.c */
 static int mithridatism_built(u32 p); /* blob/perks-mithridatism.c */
 static int stun_built(u32 p); /* blob/perks-stun.c */
+static int pouch_built(u32 p); /* blob/perks-pouch.c */
 static void starter_resilience(u8 *h, s16 *dmg);
 static int starter_has(u32 bit);
 static int built(u32 p) {
@@ -354,7 +364,7 @@ static int built(u32 p) {
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
          pact_built(p) || calm_built(p) || spoils_built(p) ||
          poogie_built(p) || starter_built(p) || apothecary_built(p) || mithridatism_built(p) ||
-         stun_built(p);
+         stun_built(p) || pouch_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -393,6 +403,7 @@ static int nerve_covers(u32 species) {
 #include "perks-apothecary.c"
 #include "perks-mithridatism.c"
 #include "perks-stun.c"
+#include "perks-pouch.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -418,8 +429,9 @@ static u32 owned_count(void) {
 static int open_to_buy(u32 p) { return !owned(p) && owned((u32)perks[p].from); }
 /* At the tree's edge: owned, and no owned perk links from it. */
 static int surveys_kept(u32 p);
+static int pouch_kept(u32 p); /* blob/perks-pouch.c */
 static int at_edge(u32 p) {
-  if (p == ROOT || !owned(p) || surveys_kept(p)) return 0;
+  if (p == ROOT || !owned(p) || surveys_kept(p) || pouch_kept(p)) return 0;
   for (u32 q = 1; q < PERKS; q++) {
     if (perks[q].from == (s16)p && owned(q)) return 0;
   }
@@ -1997,6 +2009,8 @@ static void tree(u8 *hud, int opened) {
     line_put(I_TRIANGLE C_WHITE " Refund ");
     line_number(perks[p].cost);
     line_put(deposit_of(p) ? " GP, not the deposit  " : " GP  ");
+  } else if (pouch_kept(p)) {
+    line_put(C_MUTED "Empty its 8 slots to refund  ");
   }
   line_put(back_icon());
   line_put(C_WHITE " Leave");

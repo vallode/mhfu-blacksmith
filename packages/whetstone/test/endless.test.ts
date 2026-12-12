@@ -13,6 +13,7 @@ import {
   type Species,
 } from "../src/patches/endless.js";
 import { bootBlob } from "./game.js";
+import type { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d00000;
 const SAVE = 0x09000000;
@@ -35,6 +36,25 @@ const FUNCTIONS = [
   "sceKernelDcacheWritebackAll",
   "sceKernelIcacheInvalidateAll",
 ];
+
+/** The pouch: the game's `rf_pouch_slot`, and pouch-slots.c's live pouch past its 24 slots. */
+const POUCH_AT = 0x09460000;
+const LIVE_AT = 0x09470000;
+const POUCH_FN = FN + 0x1000;
+const LIVE_FN = FN + 0x1010;
+const SIZE_FN = FN + 0x1020;
+const ITEM_BOX = SAVE + 0x3428;
+
+/**
+ * The pouch the endless hunts' snapshot sees: the game's 24 slots as `rf_pouch_slot` answers,
+ * and, where pouch-slots.c is linked, the live pouch that holds slots 24 on.
+ */
+interface PouchHarness {
+  at: number;
+  game: [number, number][];
+  /** `at` 0: linked but not loaded, so `rf_pouch_live` answers 0. */
+  live?: { at: number; size: number; slots: [number, number][] };
+}
 
 /** The template: a 0x400-byte quest, its large monster table at 0x300, its text room from 0x80. */
 const TEMPLATE_ID = 51234;
@@ -103,7 +123,12 @@ const CARD_EXTERNS = [
   "rf_endless_sprite_table",
 ];
 
-function harness(testMode = false, card = true, quests: readonly EndlessQuest[] = QUESTS) {
+function harness(
+  testMode = false,
+  card = true,
+  quests: readonly EndlessQuest[] = QUESTS,
+  pouch: PouchHarness | null = null,
+) {
   const ts = quests.map(tables);
   // Testing puts them all on one list.
   const listOf = (k: number) => (testMode ? 0 : k);
@@ -137,6 +162,13 @@ function harness(testMode = false, card = true, quests: readonly EndlessQuest[] 
   };
   FUNCTIONS.forEach((name, k) => (externs[name] = FN + k * 0x100));
   if (!card) for (const name of CARD_EXTERNS) delete externs[name];
+  if (pouch) {
+    externs.rf_pouch_slot = POUCH_FN;
+    if (pouch.live) {
+      externs.rf_pouch_live = LIVE_FN;
+      externs.rf_pouch_size = SIZE_FN;
+    }
+  }
   const { cpu, blob } = bootBlob({
     objects: endlessObjects(),
     base: BLOB,
@@ -147,6 +179,24 @@ function harness(testMode = false, card = true, quests: readonly EndlessQuest[] 
   FUNCTIONS.forEach((name) =>
     cpu.native.set(externs[name]!, () => (name === "sceKernelGetSystemTimeLow" ? 12345 : 0)),
   );
+  if (pouch) {
+    cpu.native.set(POUCH_FN, () => pouch.at);
+    pouch.game.forEach(([item, amount], k) => {
+      cpu.setU16(pouch.at + k * 4, item);
+      cpu.setU16(pouch.at + k * 4 + 2, amount);
+    });
+    if (pouch.live) {
+      const { at, size, slots } = pouch.live;
+      cpu.native.set(LIVE_FN, () => at);
+      cpu.native.set(SIZE_FN, () => size);
+      if (at) {
+        slots.forEach(([item, amount], k) => {
+          cpu.setU16(at + k * 4, item);
+          cpu.setU16(at + k * 4 + 2, amount);
+        });
+      }
+    }
+  }
   LIST_INDEXES.forEach((index, k) => {
     BOARD_IDS.forEach((id, n) => cpu.setU16(boardAt(k) + n * 2, id));
     cpu.setU32(LISTS + index * 4, boardAt(k));
@@ -404,8 +454,8 @@ test("rewards added after the roll fill the box, and past 32 kinds go on the big
 });
 
 /** An endless run under way: the quest's frames, its track and its one large monster. */
-function run() {
-  const h = harness();
+function run(pouch: PouchHarness | null = null) {
+  const h = harness(false, true, QUESTS, pouch);
   const { cpu, t, load, symbol } = h;
   const HUD = QUEST - 0x1220;
   const TRACK = QUEST + 0x768;
@@ -563,4 +613,86 @@ test("the quest info screen: Large Monsters, the monsters hunted and the run's m
   r.choose();
   assert.equal(name(), null, "the run's over: the game's own");
   assert.equal(call(0x79, [INFO, 322, 112, 5]).handled, false);
+});
+
+/** A pouch slot: item, then amount. */
+const pouchSlot = (cpu: Cpu, at: number, k: number) => [
+  cpu.u16(at + k * 4),
+  cpu.u16(at + k * 4 + 2),
+];
+/** Puts a stack in Item Box slot k. */
+const boxSlot = (cpu: Cpu, k: number, item: number, amount: number) => {
+  cpu.setU16(ITEM_BOX + k * 4, item);
+  cpu.setU16(ITEM_BOX + k * 4 + 2, amount);
+};
+
+test("without pouch-slots, the snapshot and restock are the game's 24", () => {
+  const r = run({
+    at: POUCH_AT,
+    game: [
+      [1, 5],
+      [0, 0],
+      [3, 2],
+    ],
+  });
+  assert.equal(r.externs.rf_pouch_live, undefined, "pouch-slots isn't linked");
+  boxSlot(r.cpu, 0, 1, 1); // not enough Potions for all that was used
+  boxSlot(r.cpu, 1, 3, 1); // nor Antidotes
+  // Three of the five Potions and both Antidotes used.
+  r.cpu.setU16(POUCH_AT + 2, 2);
+  r.cpu.setU16(POUCH_AT + 2 * 4, 0);
+  r.cpu.setU16(POUCH_AT + 2 * 4 + 2, 0);
+  r.kill(false);
+  assert.deepEqual(pouchSlot(r.cpu, POUCH_AT, 0), [1, 3], "topped up with what the box had");
+  assert.deepEqual(pouchSlot(r.cpu, POUCH_AT, 2), [3, 1]);
+});
+
+test("with pouch-slots linked at 24, the game's 24 are the pouch", () => {
+  const live: [number, number][] = Array.from({ length: 24 }, () => [0, 0]);
+  live[0] = [2, 1]; // not slot 0's item: the game's 24 come from rf_pouch_slot
+  const r = run({ at: POUCH_AT, game: [[1, 5]], live: { at: LIVE_AT, size: 24, slots: live } });
+  r.cpu.setU32(LIVE_AT + 30 * 4, 0x0007_0007); // past N: never read
+  boxSlot(r.cpu, 0, 1, 3);
+  r.cpu.setU16(POUCH_AT + 2, 2); // three used
+  r.kill(false);
+  assert.deepEqual(pouchSlot(r.cpu, POUCH_AT, 0), [1, 5]);
+  assert.deepEqual(pouchSlot(r.cpu, LIVE_AT, 0), [2, 1], "slots 0-23 aren't the live pouch's");
+  assert.equal(r.cpu.u32(LIVE_AT + 30 * 4), 0x0007_0007);
+});
+
+test("with pouch-slots linked but not loaded, the game's 24 are the pouch", () => {
+  const r = run({ at: POUCH_AT, game: [[1, 5]], live: { at: 0, size: 48, slots: [] } });
+  boxSlot(r.cpu, 0, 1, 2);
+  r.cpu.setU16(POUCH_AT + 2, 3); // two used
+  r.kill(false);
+  assert.deepEqual(pouchSlot(r.cpu, POUCH_AT, 0), [1, 5]);
+});
+
+test("with pouch-slots, a restock tops up every slot, slots 24 on through rf_pouch_live", () => {
+  const slots: [number, number][] = Array.from({ length: 48 }, () => [0, 0]);
+  slots[0] = [99, 99]; // slot 0's item is the game's: this isn't read
+  slots[25] = [2, 3]; // 2 Herbs
+  slots[30] = [4, 2]; // the Mega Potions
+  slots[33] = [6, 1]; // taken by something else after the snapshot
+  slots[40] = [12, 1]; // nothing used
+  const r = run({ at: POUCH_AT, game: [[1, 10]], live: { at: LIVE_AT, size: 48, slots } });
+  r.cpu.setU32(LIVE_AT + 48 * 4, 0x0080_00ff); // the bow's marker, past N
+  boxSlot(r.cpu, 0, 1, 6); // all six Potions
+  boxSlot(r.cpu, 1, 2, 1); // one Herb: not both
+  boxSlot(r.cpu, 2, 4, 1); // one Mega Potion: not both
+  // Six Potions, two Herbs and both Mega Potions used; slot 33 took another item.
+  r.cpu.setU16(POUCH_AT + 2, 4);
+  r.cpu.setU16(LIVE_AT + 25 * 4 + 2, 1);
+  r.cpu.setU16(LIVE_AT + 30 * 4, 0);
+  r.cpu.setU16(LIVE_AT + 30 * 4 + 2, 0);
+  r.cpu.setU16(LIVE_AT + 33 * 4, 7);
+  r.cpu.setU16(LIVE_AT + 33 * 4 + 2, 5);
+  r.kill(false);
+  assert.deepEqual(pouchSlot(r.cpu, POUCH_AT, 0), [1, 10], "the game's 24, topped up in full");
+  assert.deepEqual(pouchSlot(r.cpu, LIVE_AT, 25), [2, 2], "as far as the box goes");
+  assert.deepEqual(pouchSlot(r.cpu, LIVE_AT, 30), [4, 1], "a slot used up is filled again");
+  assert.deepEqual(pouchSlot(r.cpu, LIVE_AT, 33), [7, 5], "a slot taken is left alone");
+  assert.deepEqual(pouchSlot(r.cpu, LIVE_AT, 40), [12, 1]);
+  assert.deepEqual(pouchSlot(r.cpu, LIVE_AT, 0), [99, 99], "slot 0 isn't the live pouch's");
+  assert.equal(r.cpu.u32(LIVE_AT + 48 * 4), 0x0080_00ff, "the bow's marker stays");
 });

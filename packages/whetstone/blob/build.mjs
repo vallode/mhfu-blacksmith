@@ -31,6 +31,8 @@ const BLOBS = {
   favorites: [["favorites.c"], "src/blob"],
   weaponHistory: [["weapon-history.c", "weapon-rite.c", "weapon-boon.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
+  // The Seed Shed and Fertilizer Shed in the farm's Renovate list.
+  farmUpgrades: [["farm-upgrades.c"], "src/blob"],
   perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
   supplyMark: [["supply-mark.c"], "src/blob"],
@@ -90,12 +92,17 @@ const BLOBS = {
   villageNight: [["village-night.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   // For testing in game: a fifth hunter on a quest.
   extraHunter: [["extra-hunter.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  // More pouch slots: the Guild perks' (linked with guild.perks), or ModsOptions.pouchSlots for testing.
+  pouchSlots: [["pouch-slots.c"], "src/blob"],
   villageGhosts: [
     ["village-ghosts.c", "link.c", "ghost-gear.c"],
     "src/blob",
     ["-mhard-float", "-msingle-float"],
   ],
   hallMarks: [["hall-marks.c"], "src/blob"],
+  // For testing in game: a mark on the hall's name tags.
+  hunterMarks: [["hunter-marks.c"], "src/blob"],
+  eventQuests: [["event-quests.c"], "src/blob"],
   linkTest: [["link-test.c"], "test"],
   demo: [["test/demo.c"], "test"],
   siphashTest: [["test/siphash.c"], "test"],

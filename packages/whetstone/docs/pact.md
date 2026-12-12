@@ -53,6 +53,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Deliver 50% more / twice as many      | 2/3    |
 | Hunted: monsters follow you           | 2      |
 | Unseen: being noticed fails           | 2      |
+| Cloaked: monsters turn invisible      | 1/2/3  |
 | Frenzied: rage comes sooner / at once | 2/3    |
 | Break a part, or fail                 | 2      |
 | Quota: N gathers, or no pay           | 2      |
@@ -60,6 +61,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Dry: no healing items                 | 3      |
 | No Flash: a flash bomb fails          | 2      |
 | No Traps: a trap fails                | 2      |
+| Capture or nothing: no kills          | 2      |
 | No combines: only what's crafted      | 2      |
 | Light pack: half the ammo             | 2      |
 | Jammed: a shot less a clip            | 2      |
@@ -168,62 +170,39 @@ flags }`, to ID 999; EU 0x08979488, found from the sharpness table's address
   in the pouch.
 
 Solo keeps the Felyne Comrade home, both with Second Comrade: it's only
-offered with a Comrade along. The game updates and draws its units from a
-list of its own, so taking a Comrade out of the unit table (slot 1, and 2 with
-the perk; the hunters' are 0 to 3) only stops the monsters choosing it as a
-target, and it goes on following the hunter (seen in PPSSPP). So the pact does
-that and puts its unit far off the map every frame, where it can't be seen or
-reach anything. The save's roster is left as it is, so the quest's end counts
-the Comrades chosen as usual, awards included. At the quest's end `game_task`
-calls the Comrade's despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC; the call
-EU 0x09A61D6C), which reads slot 1's unit without testing for one, so an empty
-slot crashed the game. That call comes through hook 8 (`findComradeDespawn`
-in `src/patches/two-comrades.ts`), and the pact puts each Comrade's unit back
-in its slot first, still far off, so the game takes it out as without Solo.
+offered with a Comrade along. Sealed, it takes each Comrade out of the quest
+with the game's own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the one
+`game_task` calls at the quest's end (EU 0x09A61D6C). It reverses the quest
+load's spawn: it takes slot 1's unit out of the unit table (the hunters' are
+slots 0 to 3) and out of the list the game updates and draws its units from,
+runs its destructor and frees it. A second Comrade is moved to slot 1 for it.
+The save's roster is left as it is, so the quest's end counts the Comrades
+chosen as usual, awards included (its test reads the save, not the unit). The
+quest end's despawn reads slot 1's unit without testing for one, so an empty
+slot would crash the game: that call comes through hook 8
+(`findComradeDespawn` in `src/patches/two-comrades.ts`) and is skipped while
+slot 1 is empty. The window opens, pausing the game, as the quest fades in, so
+a Comrade has had 20 frames at most before it goes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
-Hunted keeps every large monster in the quest after the hunter: it knows of
-them without seeing them, comes to their area, quicker on the way, and stays
-while they're there. Base Camp is safe, from elites that follow too. A
-monster that hasn't reached them in a minute and a half (an area it can't get
-into) leaves off until they change area. It isn't offered on a map that's only
-a camp and one area, nor against the fortress siege monsters.
-
-While it's after the hunter, the game's calls for a monster to move on to
-another area are held off: its call priority (`+0x53D`) is kept at 0xFF,
-above the game's highest (0x90), so the check before its AI (EU 0x09AD0CF8)
-makes none, and a standing call (`+0x544`, reason `+0x545`) is cleared. The
-species' scripts answer a call by walking off (op `1b 00 01`, then a jump to
-an area). Without this, Bulldrome, which fights only in three areas of its
-own (`emChunk` `+0x1A8`: stages 0x60, 0x74, 0x9F) and is called away from
-any other once it limps, or any monster another calls away, walked off as
-soon as it reached the hunter, was sent back, and walked off again. So a
-Hunted monster doesn't limp off to rest while the hunter is about. The
-priority is given back once Hunted leaves the monster be (the hunter in Base
-Camp, after it gave up, the monster down, or the quest over), and kept while
-the hunter is between areas.
-
-Frenzied makes every large monster that enrages do so sooner and stay enraged
-longer, as an elite's rage does (`monsters.md`, "Elite monsters"): its rage
-meter needs half (2) or a quarter (3) of its usual threshold, and the rage
-lasts half again (2) or twice (3) as long. Monsters that don't enrage are
-unchanged, and it's only offered where one is in the quest. With an elite, the
-lower threshold stands and the rage lengths multiply. No window holds two
-Frenzied.
-
-Unseen fails the quest, as time over does, the moment a large monster knows
-of the hunter, by sight or a hit. It's only offered where the quest is won
-without one: a delivery or a slaying of other
-monsters, with a large monster about, starting in Base Camp, on a map of
-more than a camp and one area. No window holds it with Hunted, monsters'
-attack, or Capture or nothing.
+The penalties that change the large monsters (Hunted, Frenzied, Unseen and
+Cloaked) have [a page of their own](pact-monsters.md).
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
 (or a supply box's): one fewer in the pouch than a frame before. They're only
 offered on a quest with a large monster, to a hunter carrying one, and no
 window holds either with Lost pouch.
+
+Capture or nothing: a kill is no pay, as a missed Quota is: neither the
+quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
+pay"). A kill is a large monster seen alive while the quest was under way
+whose health reaches 0, the kill that completes the quest included; a
+monster still alive once it's over and slain after isn't one. It's offered
+only where every large monster can be captured, and not where a goal asks
+for a capture already (a kill fails that quest). No window holds it with
+Unseen, which leaves a monster never fought.
 
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
@@ -289,15 +268,20 @@ Master Surveyor reads the same), and Quota reads them there:
 | 2      | zenny (as much), quest rewards +2, 2 to 5 of an uncommon item |
 | 3      | zenny (twice), quest rewards +3, 1 to 3 of a rare item        |
 
-Zenny is a share of what the quest pays, but at least a set amount for its
-rank, so quests that pay little are still worth a pact. The window shows
-the amount:
+Zenny is a set amount for the quest's rank and stars (`rank_pay`), about
+what its quests of those stars pay, so a gathering quest that pays 12z and a
+hunt that pays 60000z of the same stars pay alike. Weight 2 pays it, weight 1
+half, weight 3 twice. The window shows the amount:
 
-| Rank | Zenny at least (weight 1/2/3) |
-| ---- | ----------------------------- |
-| Low  | 600 / 1200 / 2400             |
-| High | 2000 / 4000 / 8000            |
-| G    | 4000 / 8000 / 15000           |
+| Rank | Stars: weight 2 pays                                 |
+| ---- | ---------------------------------------------------- |
+| Low  | 1★ 1000, 2★ 1500, 3★ 2000, 4★ 3000, 5★ 4500, 6★ 6000 |
+| High | 6★ 5000, 7★ 7500, 8★ 10000, 9★ 12000                 |
+| G    | 9★ 12000, 10★ 16000, 11★ 24000                       |
+
+A quest of no rank (the Training School, Treasure Hunting, Subjugation
+Training and the Challenge quests) pays a share of its own pay instead:
+half, all or twice it.
 
 A piece of equipment is worth several hunts' materials, so it's rolled for
 first, at odds of its own (`piece_percent`), by the penalty's own weight,
@@ -329,20 +313,28 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                        | What it does                                                                                                      | Zenny (×, floor) | Rare item | Leaves out      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------- | --------- | --------------- |
-| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                  | 10×, 100%        | ×5        | One cart, Frail |
-| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home | 8×, 80%          | ×4        |                 |
-| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                         | 7×, 70%          | ×4        | Frail           |
-| Capture or nothing: no kills   | killing a large monster loses the jackpot; only where every large monster can be captured                         | 6×, 60%          | ×3        |                 |
-| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                          | 5×, 50%          | ×3        | Weary           |
-| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                     | 10×, 100%        | ×5        | Dull, Brittle   |
+| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- |
+| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail |
+| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                 |
+| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail           |
+| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary           |
+| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle   |
+
+A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
+them (items 96 to 127) in the pouch, past slot 24 too, and its card says
+"Lost pouch: all but your shots". It's offered to one only where it would
+take at least three stacks of something else (past slot 24 too), so the
+jackpot costs what it pays for; any other hunter needs one. Only stacks the
+item box can take count: onto a stack of the item with room, else into a free
+slot. The seal reads the weapon again and goes by the one held then: if that
+leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
 
 Glass, Lost pouch and Exhausted fit a quest with gathering points and no
 large monster too; the others need one.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
-with a capture goal (a kill fails it), add to the supply box (the game's copy
+with a capture goal, add to the supply box (the game's copy
 in the save, after No supply box has emptied it) a trap each large monster
 takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
 Tranq Bombs for each different large monster. They stack onto what's there, up to 99,
@@ -350,8 +342,8 @@ and go in a free slot; a full box gets nothing.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
-that many times the quest's zenny, at least its share of 30000 / 100000 /
-200000 (Low / High / G), up to a reward of 999999 (six digits, as much as
+that many times the rank's pay for its stars (Glass 10 times: 240000 on a G
+11★ quest), up to a reward of 999999 (six digits, as much as
 any disc quest shows; another zenny pact taken with it stays within that
 too); only zenny where the rank's pool has no such item. No other pact in
 the window gives its item.
@@ -398,10 +390,17 @@ EU (seen in a savestate), and the HUD keeps one more for the item bar, at
 the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
 of all three, leaving in each what the item box has no room for. The
 jackpot is offered only where the hunter's copy holds what the save's does
-and the pouch isn't empty, and if they differ by the time the pact is
+and it would take a stack the item box has room for (three for a
+bowgunner, above), and if they differ by the time the pact is
 sealed, it's neither held nor paid; the HUD's copy (seen on EU) is changed only
 where it matches too, with at least three filled slots, so a chance match
 elsewhere isn't written over.
+
+With the Belt Pouch, Field Satchel and Bottomless Pouch
+[Guild perks](guild-perks.md) the pouch has up to 48 slots ([More pouch slots](pouch-slots.md)); slots past 24 live
+only in the live pouch, so Lost pouch, Light pack, No rapid fire's Crag and
+Clust S, Dry and Butterfingers reach them too (a find carried in isn't
+dropped), while the checks on the other copies stay on the first 24.
 
 The blade pacts work on the hunter's sharpness (read from the code on the
 EU and FUC discs):
@@ -476,8 +475,8 @@ its pacts pay only in what it's played for:
 
 - Items are its own reward tables' (Kut-Ku Coin, Legend Coin G, Small
   Goldenfish), never its monster's parts, and no equipment.
-- Zenny is the share of its own pay with no rank floor (half its 150z, not
-  600z), a jackpot's too (Glass 10 times its pay, not at least 30000z).
+- Zenny is a share of its own pay, not of the rank's (half its 150z, not
+  500z), a jackpot's too (Glass 10 times its pay).
 - Jackpots come as on any quest, and pay one of the tickets or pickaxes it
   gives (`rf_pact_tokens`: Blackbelt and Expert Ticket, the Veggie Elder's
   tickets, Expand Pickaxe), that jackpot's amount of them (Glass ×5,

@@ -1,0 +1,230 @@
+[
+  {
+    "name": "eu-village",
+    "disc": "eu",
+    "scene": "Pokke village, near the house",
+    "for": "village options, START menu, walking to any NPC or door"
+  },
+  {
+    "name": "eu-house",
+    "disc": "eu",
+    "scene": "Hunter's House",
+    "for": "bed, Hair & Clothes, Comrades, item box"
+  },
+  {
+    "name": "eu-kitchen-meals",
+    "disc": "eu",
+    "scene": "Felyne Kitchen, meal list open",
+    "for": "meals and chefs"
+  },
+  {
+    "name": "eu-hall",
+    "disc": "eu",
+    "scene": "Gathering Hall",
+    "for": "hall options"
+  },
+  {
+    "name": "eu-smithy",
+    "disc": "eu",
+    "scene": "smithy Create Weapon list open (○ backs out to the weapon types)",
+    "for": "weapon tree, create and improve screens, decorations"
+  },
+  {
+    "name": "eu-quest",
+    "disc": "eu",
+    "scene": "in a quest, blademaster, standing in the open",
+    "for": "HUD, camera, items, injecting a blob"
+  },
+  {
+    "name": "eu-quest-monster",
+    "disc": "eu",
+    "scene": "fighting one large monster, which is in view",
+    "for": "monster AI, hitboxes, damage, target camera, monster HUD"
+  },
+  {
+    "name": "eu-quest-gather",
+    "disc": "eu",
+    "scene": "at a mining vein with a pickaxe selected",
+    "for": "gathering, rare sound, pacts on gathering"
+  },
+  {
+    "name": "eu-quest-gunner",
+    "disc": "eu",
+    "scene": "in a quest with a bowgun or bow",
+    "for": "ammo HUD, shots, crits"
+  },
+  {
+    "name": "eu-itembox",
+    "disc": "eu",
+    "scene": "in the house, facing the Item Box, menu not open",
+    "for": "favorites, Wardrobe, item sets, quick equipment change"
+  },
+  {
+    "name": "eu-quest-accepted",
+    "disc": "eu",
+    "scene": "village, quest accepted, at the gate and not departed",
+    "for": "pacts, elites, anything that runs as a quest loads"
+  },
+  {
+    "name": "eu-quest-menu",
+    "disc": "eu",
+    "scene": "in a quest, START menu open, items in the pouch",
+    "for": "pouch, bulk combine, supply items, End Quest"
+  },
+  {
+    "name": "eu-quest-carve",
+    "disc": "eu",
+    "scene": "a large monster slain and not yet carved",
+    "for": "carving, body time, perks on carves"
+  },
+  {
+    "name": "eu-rewards",
+    "disc": "eu",
+    "scene": "a quest's reward screen",
+    "for": "Send All to Item Box, reward changes"
+  },
+  {
+    "name": "eu-quest-counter",
+    "disc": "eu",
+    "scene": "Village Chief's quest list, a quest's card shown",
+    "for": "key quest star, village quest changes"
+  },
+  {
+    "name": "eu-hall-counter",
+    "disc": "eu",
+    "scene": "Guild quest list in the Gathering Hall",
+    "for": "endless hunts, Snappy Litter, shared urgents"
+  },
+  {
+    "name": "eu-guild-felyne",
+    "disc": "eu",
+    "scene": "facing the Guild Hall Felyne, not talking yet",
+    "for": "Guild perks chart"
+  },
+  {
+    "name": "eu-farm",
+    "disc": "eu",
+    "scene": "Pokke Farm, facing its Item Box",
+    "for": "harvest all, farm upgrades"
+  },
+  {
+    "name": "eu-merchant",
+    "disc": "eu",
+    "scene": "facing the weapon merchant, shop not open",
+    "for": "merchant gear"
+  },
+  {
+    "name": "eu-monster-list",
+    "disc": "eu",
+    "scene": "Monster List open (○ backs out to the Reference menu, before it opens)",
+    "for": "Bestiary"
+  },
+  {
+    "name": "eu-status",
+    "disc": "eu",
+    "scene": "village START menu open",
+    "for": "Status values, Save anywhere, Whetstone's settings"
+  },
+  {
+    "name": "eu-comrade-list",
+    "disc": "eu",
+    "scene": "facing the Felyne Comrade list, a Comrade at full Fondness",
+    "for": "renaming"
+  },
+  {
+    "name": "eu-quest-bowgun",
+    "disc": "eu",
+    "scene": "in a quest with a bowgun, loaded",
+    "for": "reloading, ammo and aiming"
+  },
+  {
+    "name": "eu-quest-comrade",
+    "disc": "eu",
+    "scene": "in a quest, a Felyne Comrade beside you",
+    "for": "Comrade behaviour"
+  },
+  {
+    "name": "eu-quest-smalls",
+    "disc": "eu",
+    "scene": "in a quest, among a pack of small monsters",
+    "for": "small monster AI, crowds"
+  },
+  {
+    "name": "eu-quest-flyer",
+    "disc": "eu",
+    "scene": "a large monster in the air",
+    "for": "flight, flash bombs, roars"
+  },
+  {
+    "name": "eu-quest-capture",
+    "disc": "eu",
+    "scene": "a large monster limping, with a trap and tranquilisers",
+    "for": "traps, capture, the capture clear"
+  },
+  {
+    "name": "eu-quest-hurt",
+    "disc": "eu",
+    "scene": "nearly out of health beside a large monster",
+    "for": "taking hits, carting, quest failure"
+  },
+  {
+    "name": "eu-quest-hot",
+    "disc": "eu",
+    "scene": "in the heat of the Desert or Volcano, no Cool Drink active",
+    "for": "climate, drinks, stamina"
+  },
+  {
+    "name": "eu-quest-egg",
+    "disc": "eu",
+    "scene": "carrying an egg",
+    "for": "delivery quests, movement"
+  },
+  {
+    "name": "eu-shop",
+    "disc": "eu",
+    "scene": "facing the village's item seller, shop not open",
+    "for": "shops and prices"
+  },
+  {
+    "name": "eu-training",
+    "disc": "eu",
+    "scene": "facing the Training School's instructor",
+    "for": "training quests"
+  },
+  {
+    "name": "eu-guild-card",
+    "disc": "eu",
+    "scene": "your Guild Card open",
+    "for": "Guild Card, awards, hunt records"
+  },
+  {
+    "name": "fuc-quest-gunner",
+    "disc": "fuc",
+    "scene": "in a quest with a bowgun (FUComplete disc)",
+    "for": "ammo HUD, shots, crits"
+  },
+  {
+    "name": "fuc-village",
+    "disc": "fuc",
+    "scene": "Pokke village (FUComplete disc)",
+    "for": "checking a village option on FUComplete"
+  },
+  {
+    "name": "fuc-hall",
+    "disc": "fuc",
+    "scene": "Gathering Hall (FUComplete disc)",
+    "for": "checking a hall option on FUComplete"
+  },
+  {
+    "name": "fuc-smithy-create",
+    "disc": "fuc",
+    "scene": "smithy Create Weapon list (FUComplete disc)",
+    "for": "smithy screens on FUComplete"
+  },
+  {
+    "name": "fuc-quest",
+    "disc": "fuc",
+    "scene": "in a quest (FUComplete disc)",
+    "for": "checking a quest option on FUComplete"
+  }
+]

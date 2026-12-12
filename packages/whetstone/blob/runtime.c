@@ -57,6 +57,7 @@ __attribute__((weak)) void rf_photo_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_target_camera_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_improve_pips_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_harvest_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_farm_upgrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_supply_mark_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
@@ -99,12 +100,17 @@ __attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_endless_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_overrun_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_extra_hunter_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_pouch_slots_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hunter_marks_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_event_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_village_ghosts_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_marks_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
 struct rf_save_data *rf_save_data(void) { return save_data; }
+static struct rf_save_more *save_more;
+struct rf_save_more *rf_save_more(void) { return save_more; }
 
 /*
  * Received Guild Cards: 96 slots at save +0x4A58, each with a summary and a
@@ -125,6 +131,7 @@ struct rf_save_data *rf_save_data(void) { return save_data; }
  */
 #define CARDS_LAYOUT (RF_SAVE_DATA + RF_SAVE_DATA_BYTES - 4)
 #define CARDS_LAYOUT_MAGIC 0x31434652 /* "RFC1" */
+_Static_assert(RF_SAVE_MORE == CARDS + RF_SAVE_MORE_CARD * CARD_BYTES, "the card RF_SAVE_MORE is");
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES - 4,
                "the save data's last word is the cards layout mark");
 
@@ -168,6 +175,18 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
     /* A save new to Whetstone: the welcome window shows (intro.c). */
     save_data->intro = RF_INTRO_DUE;
   }
+  save_more = (struct rf_save_more *)(save + RF_SAVE_MORE);
+  if (save_more->magic != RF_SAVE_MORE_MAGIC) {
+    /*
+     * What the slots held were received cards (the game kept more before): this one and the
+     * spare ones before it, each with its summary and table entry.
+     */
+    const u32 slots = RF_SAVE_MORE_CARD + 1 - RF_SPARE_CARD;
+    clear_words(save + CARDS + RF_SPARE_CARD * CARD_BYTES, slots * CARD_BYTES);
+    clear_words(save + CARD_SUMMARIES + RF_SPARE_CARD * CARD_SUMMARY_BYTES, slots * CARD_SUMMARY_BYTES);
+    clear_words(save + CARD_TABLE + RF_SPARE_CARD * 4, slots * 4);
+    save_more->magic = RF_SAVE_MORE_MAGIC;
+  }
   /* Before the menu, whose draw they make the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
   if (rf_quest_end_init) rf_quest_end_init(reason, save);
@@ -198,6 +217,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_photo_init) rf_photo_init(reason, save);
   if (rf_improve_pips_init) rf_improve_pips_init(reason, save);
   if (rf_harvest_init) rf_harvest_init(reason, save);
+  if (rf_farm_upgrades_init) rf_farm_upgrades_init(reason, save);
   if (rf_perks_init) rf_perks_init(reason, save);
   /* After send-all and the menu, which make the menus' draw call first. */
   if (rf_combine_init) rf_combine_init(reason, save);
@@ -243,6 +263,9 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_weapon_boon_init) rf_weapon_boon_init(reason, save);
   if (rf_intro_init) rf_intro_init(reason, save);
   if (rf_extra_hunter_init) rf_extra_hunter_init(reason, save);
+  if (rf_pouch_slots_init) rf_pouch_slots_init(reason, save);
   if (rf_village_ghosts_init) rf_village_ghosts_init(reason, save);
   if (rf_hall_marks_init) rf_hall_marks_init(reason, save);
+  if (rf_hunter_marks_init) rf_hunter_marks_init(reason, save);
+  if (rf_event_quests_init) rf_event_quests_init(reason, save);
 }

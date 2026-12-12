@@ -46,10 +46,51 @@
  * open the menu on START); after, it lets the lock go at once but keeps the
  * buttons cleared until every one is up.
  *
+ * The panel (SELECT shows and hides it; it opens with photo mode): the game's
+ * list window, as Whetstone's settings are drawn (menu.c), a page each for
+ * Camera, Time and Effect, L and R turning them, the D-pad choosing a row
+ * and its value, with the controls' help under it. While it shows the D-pad
+ * and L and R are its own; hidden, they turn and zoom the camera as before.
+ * In a quest it's drawn from hook 0, which runs while paused; in town in the
+ * place of the town HUD's update, which photo mode skips.
+ *
+ * - Camera: the focal length, in millimetres as a 35 mm camera's of the same
+ *   view across (the field of view is the vertical's; the screen is 480 x
+ *   272), in a lens's stops; the roll, the projection turned about the
+ *   screen's middle once look() has built it (so the culling turns with it);
+ *   how fast the camera flies; the hunter shown or hidden (photo-look.c);
+ *   and the camera back where it started.
+ * - Time: stopped, or the game let run one frame in 8, 4 or 2, or every
+ *   frame, the camera staying the player's; or one frame on. In a quest a
+ *   frame runs by the pause byte being 0 from the pad read until hook 0,
+ *   which puts photo mode's 2 back (before the HUD's layers test it, so they
+ *   still don't draw), and the camera, which the game's own update moved,
+ *   back where the player has it. In town the skipped calls run for the
+ *   frame, but for the camera's and the HUD's.
+ * - Effect: a filter, exposure, contrast, highlights, a vignette, grain and
+ *   letterbox bars, drawn into the scene (photo-look.c).
+ *
  * Built with the FPU (single precision only), like camera.c.
  */
 #include "rf.h"
 #include "rf-util.h"
+
+/* The HUD's text and windows, the game's list window and its ◀ ▶ (hud-text.ts, menu.ts); weak:
+ * 0 where not found, and there's no panel. */
+__attribute__((weak)) extern u8 *const rf_printer[];
+__attribute__((weak)) extern const u8 rf_print[];
+__attribute__((weak)) extern const u8 rf_window[];
+__attribute__((weak)) extern const u8 rf_box[];
+__attribute__((weak)) extern const u8 rf_arrows[];
+/* Where village-ghosts.c's crowd starts in the local hunter's draw, that frame (0: none); weak. */
+__attribute__((weak)) extern u32 *rf_ghost_crowd_at;
+/* The scene's draw (hook 8's `game`; 1 where not found), where its GE commands go, the global
+ * holding the main loop's lists (+4: the frame buffer its swap last cleared, 0 or 1; 1 where not
+ * found), and the two frame buffers' VRAM addresses (data). */
+extern const u8 rf_photo_scene_draw[];
+extern u32 *rf_photo_ge_list[];
+extern u8 *const rf_photo_lists[];
+extern const u32 rf_photo_buffers[2];
 
 /* Found per disc (src/patches/photo.ts). */
 extern const u8 rf_pause[];    /* pause(save): the pause byte 1 and the sound stopped, alone */
@@ -70,6 +111,9 @@ extern const u8 rf_photo_mode[];
 extern const void *const rf_photo_town[TOWN_CALLS];
 /* The town's state, at its start: 0 with the hunter free (12 its START menu). */
 #define TOWN_FREE 0
+/* Of them, the camera's update and the HUD's (the name tags and one more after it). */
+#define TOWN_CAMERA 7
+#define TOWN_HUD 11
 
 #define PAUSE RF_SAVE_PAUSE
 #define PAUSED RF_PAUSED
@@ -78,6 +122,7 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 
 /* The renderer. */
 #define FOV 0x0c    /* vertical, radians: the projection is rebuilt when it differs from +0x10 */
+#define FOV_BUILT 0x10
 #define EYE 0x20    /* vec4s: the camera, then what it looks at */
 #define TARGET 0x30
 #define VIEW_EYE 0xb40 /* the copies the view is built from */
@@ -109,8 +154,10 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 #define MIN_DISTANCE 25.0f
 #define MAX_DISTANCE 5000.0f
 #define MAX_UP 0.97f /* the sine of the steepest angle above or below what it looks at */
-#define MIN_FOV 0.1f
+#define MIN_FOV 0.05f
 #define MAX_FOV 1.6f
+#define WIDE (480.0f / 272.0f) /* the screen's width over its height */
+#define PI 3.14159265f
 
 static u8 *save;
 static u8 *hud;      /* the HUD, as hook 0 last passed it */
@@ -133,6 +180,25 @@ static float focus[3];   /* what the camera looks at */
 static float offset[3];  /* the camera, from there */
 static float fov;
 static float start_focus[3], start_offset[3], start_fov;
+
+/* The panel's settings. The looks and the speed stay from one photo to the next. */
+static struct {
+  s8 filter, exposure, contrast, highlights, vignette, grain, bars, hunter_hidden;
+} looks;
+static s8 roll;          /* degrees */
+static u8 speed = 1;     /* Slow, Normal, Fast */
+static u8 rate;          /* Stopped, 1/8, 1/4, 1/2, Normal */
+static u8 panel;         /* shown */
+static u8 tab;
+static u8 row_at[3];     /* each page's row */
+static u32 held;         /* frames the D-pad's direction has been held */
+static u32 ticks;        /* frames photo mode has been on */
+static u32 step_wanted;  /* Next frame */
+static u32 running;      /* the game runs this frame */
+static u32 played_frames; /* the game's frames run in photo mode */
+static u32 played_at;     /* played_frames when this photo began */
+static u32 scene_seen;   /* the scene's draw comes through hook 8: the looks can be drawn */
+static u8 *scene_hunter; /* the hunter the HUD shows */
 
 static u8 *renderer(void) {
   u8 *r = *rf_camera;
@@ -170,6 +236,53 @@ static float axis(u8 raw) {
   float f = (float)(v - DEAD) / (float)(127 - DEAD);
   if (f > 1.0f) f = 1.0f;
   return (float)sign * f;
+}
+
+/* sin and cos of `a` (at most a quarter turn), by their series. */
+static void sine(float a, float *s, float *c) {
+  const float a2 = a * a;
+  *s = a * (1.0f - a2 / 6.0f * (1.0f - a2 / 20.0f * (1.0f - a2 / 42.0f)));
+  *c = 1.0f - a2 / 2.0f * (1.0f - a2 / 12.0f * (1.0f - a2 / 30.0f * (1.0f - a2 / 56.0f)));
+}
+
+/* The focal length, in mm on a 35 mm camera, for a vertical field of view: 18 / tan(across / 2). */
+static u32 focal_mm(float v) {
+  float s, c;
+  sine(v * 0.5f, &s, &c);
+  const float t = s / c * WIDE;
+  return t > 0.0f ? (u32)(18.0f / t + 0.5f) : 0;
+}
+
+/* A lens's stops, and their vertical fields of view: 2 atan(18 / (mm × WIDE)). */
+#define STOPS 14
+static const u16 stop_mm[STOPS] = {10, 14, 18, 24, 28, 35, 50, 70, 85, 105, 135, 200, 300, 400};
+static const float stop_fov[STOPS] = {1.590598f, 1.259290f, 1.031098f, 0.803741f, 0.698689f,
+                                      0.567149f, 0.402477f, 0.289392f, 0.238858f, 0.193678f,
+                                      0.150825f, 0.101912f, 0.067974f, 0.050989f};
+
+/* The next stop longer (by 1) or shorter (by -1) than the field of view now. */
+static float next_stop(s32 by) {
+  const u32 mm = focal_mm(fov);
+  if (by > 0) {
+    for (u32 k = 0; k < STOPS; k++)
+      if (stop_mm[k] > mm) return stop_fov[k];
+    return stop_fov[STOPS - 1];
+  }
+  for (u32 k = STOPS; k-- > 0;)
+    if (stop_mm[k] < mm) return stop_fov[k];
+  return stop_fov[0];
+}
+
+/* The roll: the projection's x and y turned about the screen's middle, as pixels. */
+static void roll_projection(u8 *r) {
+  float s, c;
+  sine((float)roll * (PI / 180.0f), &s, &c);
+  float *p = (float *)(r + CAMERA_PROJECTION);
+  for (u32 i = 0; i < 4; i++) {
+    const float x = p[i * 4], y = p[i * 4 + 1];
+    p[i * 4] = x * c - y * s / WIDE;
+    p[i * 4 + 1] = x * s * WIDE + y * c;
+  }
 }
 
 /* An ambient effect: its type, and for type 0xD (at the camera) its textures' scroll. */
@@ -233,8 +346,14 @@ static void write_camera(u8 *r) {
     t[k] = vt[k] = focus[k];
   }
   *(float *)(r + FOV) = fov;
+  /* The projection built again each frame, so the roll turns the one look() makes. */
+  *(u32 *)(r + FOV_BUILT) = 0;
   ((void (*)(u8 *))rf_look)(r);
+  if (roll) roll_projection(r);
 }
+
+/* Whether the disc has what the panel draws with. */
+static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows; }
 
 static void begin(u8 *r, u8 *p, u32 buttons) {
   if (((u32(*)(u8 *, u32))rf_no_pause)(save, 0)) return;
@@ -263,21 +382,36 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
   start_fov = fov;
   kept_count = 0;
   at_camera(keep_angles);
+  panel = has_panel();
+  played_at = played_frames;
+  tab = 0;
+  row_at[0] = row_at[1] = row_at[2] = 0;
+  roll = 0;
+  rate = 0;
+  looks.hunter_hidden = 0;
+  held = ticks = step_wanted = running = 0;
   on = 1;
   ignored = buttons;
   last = 0;
   if (!p[PAD_LOCK]) locking = 1;
 }
 
-/* The camera (when there's still a renderer) and the game back as they were. */
+/*
+ * The camera (when there's still a renderer) and the game back as they were. If Time let the
+ * game run, where the camera was is stale (the hunter may have moved): the game's own camera
+ * update puts it where it should be, so only the field of view goes back.
+ */
 static void end(u8 *r, u8 *p) {
   on = 0;
   if (r) {
-    u32 *words = (u32 *)(r + EYE);
-    for (u32 k = 0; k < 8; k++) words[k] = kept[k];
-    words = (u32 *)(r + VIEW_EYE);
-    for (u32 k = 0; k < 8; k++) words[k] = kept[8 + k];
+    if (played_frames == played_at) {
+      u32 *words = (u32 *)(r + EYE);
+      for (u32 k = 0; k < 8; k++) words[k] = kept[k];
+      words = (u32 *)(r + VIEW_EYE);
+      for (u32 k = 0; k < 8; k++) words[k] = kept[8 + k];
+    }
     *(float *)(r + FOV) = kept_fov;
+    *(u32 *)(r + FOV_BUILT) = 0; /* without the roll */
     ((void (*)(u8 *))rf_look)(r);
   }
   at_camera(put_back_angles);
@@ -287,76 +421,44 @@ static void end(u8 *r, u8 *p) {
    * cleared until then, so the START that ended it doesn't reach the game.
    */
   if (p && locking) p[PAD_LOCK] = 0;
-  /* Unless the game unpaused by itself. */
-  if (save[PAUSE] == PHOTO) {
+  /* Unless the game unpaused by itself; or a frame it ran was its last in the quest. */
+  if (save[PAUSE] == PHOTO || (running && !in_town && !save[PAUSE])) {
     save[PAUSE] = PAUSED;
     ((void (*)(u8 *))rf_unpause)(save);
   }
   /* Only game_task turns unpause's 4 into 0. */
-  if (in_town && save[PAUSE] == UNPAUSING) save[PAUSE] = 0;
+  if (save[PAUSE] == UNPAUSING && (in_town || frames - quest_at > 2)) save[PAUSE] = 0;
+  running = 0;
 }
 
-static void fly(u8 *ctrl, u32 buttons) {
-  ignored &= buttons;
-  const u32 b = buttons & ~ignored, pressed = b & ~last;
-  last = b;
-  if (pressed & SELECT) {
-    for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
-    fov = start_fov;
-  }
-
-  /* The D-pad turns the camera round what it looks at: across, then up and down. */
-  const float tx = (b & RIGHT ? 1.0f : 0.0f) - (b & LEFT ? 1.0f : 0.0f);
-  const float ty = (b & DOWN ? 1.0f : 0.0f) - (b & UP ? 1.0f : 0.0f);
-  if (tx != 0.0f) turn(&offset[0], &offset[2], tx * TURN);
-  float d = length(offset);
-  float h = root(offset[0] * offset[0] + offset[2] * offset[2]);
-  if (ty != 0.0f && h > 0.001f) {
-    float nh = h, ny = offset[1];
-    turn(&nh, &ny, ty * TURN);
-    if (nh > 0.0f && ny <= d * MAX_UP && ny >= -d * MAX_UP) {
-      offset[0] *= nh / h;
-      offset[2] *= nh / h;
-      offset[1] = ny;
-      h = nh;
-    }
-  }
-
-  /* □ and ○ bring it nearer and take it further. */
-  float scale = 1.0f;
-  if (b & SQUARE) scale /= NEAR_FAR;
-  if (b & CIRCLE) scale *= NEAR_FAR;
-  if (d * scale < MIN_DISTANCE) scale = MIN_DISTANCE / d;
-  if (d * scale > MAX_DISTANCE) scale = MAX_DISTANCE / d;
-  for (u32 k = 0; k < 3; k++) offset[k] *= scale;
-  d *= scale;
-  h *= scale;
-
-  /* The stick moves it along the ground as it faces, as far as it's pushed; △ and × up and down. */
-  const float step = MOVE_MIN + d * MOVE;
-  if (h > 0.001f) {
-    const float fx = -offset[0] / h, fz = -offset[2] / h;
-    const float ahead = -axis(ctrl[CTRL_Y]) * step, across = axis(ctrl[CTRL_X]) * step;
-    focus[0] += fx * ahead - fz * across;
-    focus[2] += fz * ahead + fx * across;
-  }
-  if (b & TRIANGLE) focus[1] += step;
-  if (b & CROSS) focus[1] -= step;
-
-  /* L narrows the view, R widens it. */
-  if (b & L) fov /= ZOOM;
-  if (b & R) fov *= ZOOM;
-  if (fov < MIN_FOV) fov = MIN_FOV;
-  if (fov > MAX_FOV) fov = MAX_FOV;
-}
+#include "photo-look.c"
+#include "photo-panel.c"
 
 static u32 setting(void);
 
 u32 rf_photo_on(void) { return on != 0; }
 
+/* The frame the game ran is over: photo mode's 2 back before the HUD's layers test it, and the
+ * camera as the player has it. If the game paused or unpaused itself in that frame, the byte is
+ * its own: the pad hook ends photo mode. */
+static void ran(void) {
+  running = 0;
+  if (save[PAUSE]) return;
+  save[PAUSE] = PHOTO;
+  u8 *r = renderer();
+  if (r) {
+    write_camera(r);
+    at_camera(to_camera);
+  }
+}
+
 static void quest_frame(u8 *arg) {
   hud = arg;
   quest_at = frames;
+  if (!on) return;
+  if (rf_in_ram_words(arg)) scene_hunter = *(u8 **)(arg + HUD_HUNTER);
+  if (running && !in_town) ran();
+  if (panel) draw_panel(arg);
 }
 
 /* The START menus' Photo mode (menu.c's third page). */
@@ -379,7 +481,12 @@ static void town_call(u8 *arg) {
       town = (u8 *)call->args[0];
       town_at = frames;
     }
-    if (on && in_town) {
+    if (k == TOWN_HUD && rf_in_ram_words((void *)call->args[0])) {
+      if (on) scene_hunter = *(u8 **)((u8 *)call->args[0] + HUD_HUNTER);
+      if (on && in_town && panel) draw_panel((u8 *)call->args[0]);
+    }
+    /* A frame let run: all but the camera's and the HUD's. */
+    if (on && in_town && (!running || k == TOWN_CAMERA || k >= TOWN_HUD)) {
       call->handled = 1;
       call->result = 0;
     }
@@ -396,6 +503,7 @@ static int ready(const u8 *r, const u8 *p) {
 
 static void pad_hook(u8 *ctrl) {
   frames++;
+  if (in_town) running = 0; /* the town's calls ran, or didn't */
   /* Once every feature has started, so the village's Save game keeps the top row. */
   if (!listed) {
     listed = 1;
@@ -406,7 +514,9 @@ static void pad_hook(u8 *ctrl) {
   const u32 now = *buttons;
   u8 *r = renderer(), *p = pad();
   if (on) {
-    if (!r || !p || save[PAUSE] != PHOTO || (in_town && frames - town_at > 2) ||
+    /* A quest frame let run that hook 0 hasn't stopped yet: it will, unless the quest is over. */
+    const int waiting = running && !in_town && !save[PAUSE] && frames - quest_at <= 2;
+    if (!r || !p || (save[PAUSE] != PHOTO && !waiting) || (in_town && frames - town_at > 2) ||
         ((now & ~ignored & ~last) & START)) {
       end(r, p);
     } else {
@@ -414,6 +524,7 @@ static void pad_hook(u8 *ctrl) {
       write_camera(r);
       /* The rain to the camera just built, whichever of the two hooks runs first. */
       at_camera(to_camera);
+      play(r);
     }
   } else if (want) {
     /* From a START menu's third page: when the menu has closed and nothing has the game. */
@@ -463,8 +574,8 @@ static void set(u32 c) {
 
 static const struct rf_setting photo_setting = {
     "Photo mode",
-    "Hold L+R, press START:\ntime stops and the\ncamera flies. Stick moves,\nD-pad "
-    "turns, ~B02~B01 height,\n~B03~B00 distance, L R zoom,\nSELECT resets, START ends.",
+    "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\n"
+    "effects; START ends it.",
     names,
     CHOICES,
     setting,
@@ -486,6 +597,9 @@ void rf_photo_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_PAD, pad_hook);
   rf_on(RF_HOOK_MENU, town_call);
+  rf_on(RF_HOOK_MENU, scene_call);
+  scene_seen = 0;
+  scene_hunter = 0;
   if (rf_add_setting) rf_add_setting(&photo_setting);
   if (rf_add_entry) rf_add_entry(RF_MENU_QUEST, &photo_entry);
   listed = 0;

@@ -49,11 +49,26 @@ typedef signed char s8;
 #define RF_SAVE_DATA 0x666E0
 #define RF_SAVE_DATA_BYTES 4216
 #define RF_SAVE_DATA_MAGIC 0x31534652 /* "RFS1" */
+/*
+ * More of Whetstone's save data: the received Guild Card slot two before
+ * RF_SAVE_DATA (the weapon histories have the one between), the same size.
+ * rf_init clears it, with its card's summary and table entry, when its magic
+ * isn't there, and the spare card slots before it (RF_SPARE_CARD on) with it:
+ * with the magic there, they're Whetstone's and empty until a feature takes
+ * one. RF_SAVE_MORE must match SAVE_MORE in src/patches/guild-card-space.ts.
+ */
+#define RF_SAVE_MORE (RF_SAVE_DATA - 2 * RF_SAVE_DATA_BYTES)
+#define RF_SAVE_MORE_CARD 93 /* its card's number, for the summary and table entry */
+#define RF_SPARE_CARD 90     /* the first card slot the game no longer keeps: KEPT_CARDS */
+#define RF_SAVE_MORE_MAGIC 0x32534652 /* "RFS2" */
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24
 #define RF_FELYNES 13     /* Comrade records */
 #define RF_FELYNE_NAME 20 /* as the game's own copy of a Comrade's name */
 #define RF_WARDROBE_LOOKS 8
+/* The most item pouch slots (pouch-slots.c): the game's 24 and six pages of 8 more */
+#define RF_POUCH_MAX 48
+#define RF_POUCH_ROOM 49 /* RF_POUCH_MAX and the marker */
 #define RF_WARDROBE_PARTS 5 /* legs, head, chest, arms, waist */
 #define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
 struct rf_save_data {
@@ -199,8 +214,31 @@ struct rf_save_data {
   u16 wardrobe_looks[RF_WARDROBE_LOOKS][RF_WARDROBE_PARTS];
   char wardrobe_names[RF_WARDROBE_LOOKS][RF_ITEM_SET_NAME];
   u8 wardrobe_worn;
+  /*
+   * More pouch slots (pouch-slots.c): the live pouch, moved here from save +0x6AEA6 so it can
+   * grow (RF_POUCH_MAX slots and the bow's marker after them). Slots 24 on are the
+   * pouch's extension: the game's copies of the pouch keep 24, and this keeps the rest
+   */
+  u16 pouch[RF_POUCH_ROOM][2];
+  /* and the town's window when the game saved: the first of `pouch`'s slots the save's pouch holds */
+  u8 pouch_window;
+  /* Belt Pouch, Field Satchel and Bottomless Pouch (perks-pouch.c): bit 0, 1 and 2, each 8 more
+   * of the pouch's slots. Their places in the chart are past `perks`' bits */
+  u8 pouch_perks;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
+/*
+ * The second slot of it (RF_SAVE_MORE), from rf_save_more(): as rf_save_data,
+ * its first word 0 and new fields at the end.
+ */
+struct rf_save_more {
+  u32 empty;
+  u32 magic;
+  /* Item sets (item-sets.c): each set's slots 24 on (more pouch slots), as item_set_items/amounts */
+  u16 item_set_items[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
+  u8 item_set_amounts[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
+};
+_Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
  * Where each field is: a save keeps them there, so a field put anywhere but
  * the end fails here (tests read some of them at these offsets too).
@@ -286,7 +324,18 @@ RF_SAVE_AT(stun_perks, 3027);
 RF_SAVE_AT(village_night, 3028);
 RF_SAVE_AT(discord_id, 3029);
 RF_SAVE_AT(discord_key, 3045);
+RF_SAVE_AT(pouch, 3466);
+RF_SAVE_AT(pouch_window, 3662);
+RF_SAVE_AT(pouch_perks, 3663);
 #undef RF_SAVE_AT
+#define RF_MORE_AT(field, at)                                          \
+  _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
+                 "rf_save_more." #field " moved: add new fields at the end")
+RF_MORE_AT(empty, 0);
+RF_MORE_AT(magic, 4);
+RF_MORE_AT(item_set_items, 8);
+RF_MORE_AT(item_set_amounts, 776);
+#undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
  * character, or a save new to Whetstone), seen once closed. 0 is a save that
@@ -318,6 +367,14 @@ __attribute__((weak)) u32 rf_light_sensitivity_on(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
+/* harvest.c, when it's in the blob: before the farm's restock, the Seed Shed's replanting. */
+__attribute__((weak)) void rf_harvest_restock(void);
+/* farm-upgrades.c, when it's in the blob (weak: 0 otherwise): the sheds can be built. */
+extern const u8 rf_farm_sheds[] __attribute__((weak));
+/* The sheds' bits in the farm's +6, beside the game's (1 Casting Machine, 2 Mining Bomb, 4 Bug
+ * Tree, 8 Trenya's Boat). */
+#define RF_SEED_SHED 0x10
+#define RF_FERTILISER_SHED 0x20
 
 /*
  * colour-blind.c, when it's in the blob (weak: 0 otherwise): 0 for the game's
@@ -415,6 +472,7 @@ __attribute__((weak)) u32 rf_pact_perks(void);
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);
+struct rf_save_more *rf_save_more(void);
 
 /*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleApi, sign, verify, MAX_SKEW_S } from "../src/api.js";
 import { Linker, MemoryStore, SEQUENCE_MS, type HunterRow } from "../src/link.js";
+import { EARLY_TESTER, Marks } from "../src/marks.js";
 
 const SECRET = "a shared secret";
 const BODY = '{"discordId":"42"}';
@@ -165,4 +166,34 @@ test("handleApi /hunters: lists the account's hunters", () => {
 test("handleApi: an unknown path is a 404", () => {
   const { linker } = makeLinker();
   assert.deepEqual(handleApi(linker, "/nope", json({ discordId: "42" })), { status: 404 });
+});
+
+test("handleApi /marks: the account's marks and the one shown; `show` picks one it has, or none", () => {
+  const { store, linker } = makeLinker();
+  const marks = new Marks({ links: store, store });
+  const ask = (input: Record<string, unknown>) =>
+    handleApi(linker, "/marks", json({ discordId: "42", ...input }), undefined, marks);
+
+  assert.equal(handleApi(linker, "/marks", json({ discordId: "42" })).status, 404, "no marks");
+  assert.deepEqual(ask({}), { status: 200, json: { linked: false, marks: [], shown: 0 } });
+
+  store.put(row("aa".repeat(16)));
+  store.give("42", 5);
+  assert.deepEqual(ask({}), {
+    status: 200,
+    json: { linked: true, marks: [EARLY_TESTER, 5], shown: EARLY_TESTER },
+  });
+  assert.deepEqual(ask({ show: 5 }), {
+    status: 200,
+    json: { linked: true, marks: [EARLY_TESTER, 5], shown: 5, changed: true },
+  });
+  assert.deepEqual(ask({ show: 9 }).json, {
+    linked: true,
+    marks: [EARLY_TESTER, 5],
+    shown: 5,
+    changed: false,
+  });
+  assert.equal((ask({ show: 0 }).json as { shown: number }).shown, 0, "none");
+  for (const show of [-1, 1.5, 256, "1", null])
+    assert.equal(ask({ show }).status, 400, JSON.stringify(show));
 });

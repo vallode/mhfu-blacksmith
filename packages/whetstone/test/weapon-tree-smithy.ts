@@ -200,6 +200,14 @@ export const RANGED: Weapon[] = [
 ];
 
 /** The blob with the tree, its hook, and the town's call of the smithy's task, in a CPU. */
+/** pouch-slots.c's functions, when it's linked, and the live pouch they give. */
+const POUCH_EXTERNS = {
+  rf_pouch_live: 0x09b64000,
+  rf_pouch_size: 0x09b64010,
+  rf_pouch_home: 0x09b64020,
+};
+const POUCH_LIVE = 0x09f60000;
+
 export function smithy(
   options: {
     melee?: Weapon[];
@@ -219,6 +227,8 @@ export function smithy(
     seen?: number[];
     /** Create entries the game doesn't list (yet), by table (0 armor, 1 weapons). */
     unlisted?: (table: number, entry: number) => boolean;
+    /** More pouch slots (pouch-slots.c) linked, 32 slots: what slots 24 on hold. */
+    tail?: [number, number][];
   } = {},
 ) {
   const MELEE_TABLE = options.melee ?? MELEE;
@@ -236,10 +246,20 @@ export function smithy(
       ...EXTERNS,
       ...(options.colourBlind == null ? {} : { rf_colour_blind: COLOUR_BLIND }),
       ...(options.newGear ? NEW_GEAR_EXTERNS : {}),
+      ...(options.tail ? POUCH_EXTERNS : {}),
     },
     hooks: { calls },
   });
   const { cpu, arg } = g;
+  if (options.tail) {
+    cpu.native.set(POUCH_EXTERNS.rf_pouch_live, () => POUCH_LIVE);
+    cpu.native.set(POUCH_EXTERNS.rf_pouch_size, () => 32);
+    cpu.native.set(POUCH_EXTERNS.rf_pouch_home, () => 0);
+    options.tail.forEach(([item, n], k) => {
+      cpu.setU16(POUCH_LIVE + (24 + k) * 4, item);
+      cpu.setU16(POUCH_LIVE + (24 + k) * 4 + 2, n);
+    });
+  }
   const hooks = g.hooks!;
   cpu.native.set(COLOUR_BLIND, () => options.colourBlind!);
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
@@ -482,12 +502,13 @@ export function smithy(
       return 0;
     });
   }
+  // The box's first two slots, and (as the game's hooked counts have them) the pouch's past 24.
   const held = (item: number) =>
-    cpu.u16(SAVE + 0x3428) === item
+    (cpu.u16(SAVE + 0x3428) === item
       ? cpu.u16(SAVE + 0x342a)
       : cpu.u16(SAVE + 0x342c) === item
         ? cpu.u16(SAVE + 0x342e)
-        : 0;
+        : 0) + (options.tail ?? []).reduce((n, [i, a]) => n + (i === item ? a : 0), 0);
   const creatable = (entry: number) => {
     const w = creates.get(entry);
     return !!w && w.create.every(([item, n]) => held(item) >= n) && !options.locked?.(w.kind, w.id);

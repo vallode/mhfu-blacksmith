@@ -75,6 +75,7 @@ import {
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
+import { farmUpgrades } from "./patches/farm-upgrades.js";
 import { perksReport, prepareGuildPerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
@@ -86,6 +87,9 @@ import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
+import { pouchSlots } from "./patches/pouch-slots.js";
+import { hunterMarks } from "./patches/hunter-marks.js";
+import { eventQuests } from "./patches/event-quests.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
@@ -126,6 +130,7 @@ import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
+import { addAlternativeGoals } from "./patches/alternative-goals.js";
 import { bringCephalosCloser, easierLiverOfLegend } from "./patches/liver-of-legend.js";
 import {
   dimsPause,
@@ -307,6 +312,7 @@ export const MENU_FEATURES = {
     favorites,
     weaponHistory,
     harvestAll,
+    farmUpgrades,
     bulkCombine,
     supplyMark,
     itemSets,
@@ -337,6 +343,8 @@ export const MENU_FEATURES = {
     merchantGear,
     peddlerPack,
     bestiary,
+    hunterMarks,
+    eventQuests,
     buttonIconsFeature,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -377,6 +385,8 @@ export const CALL_ORDER = [
   // peddler-pack.c knows its call by its target.
   peddlerPack,
   harvestAll,
+  // farm-upgrades.c knows its calls by their targets.
+  farmUpgrades,
   bulkCombine,
   supplyMark,
   // weapon-tree.c knows its calls by their target.
@@ -417,6 +427,10 @@ export const CALL_ORDER = [
   questEnd,
   overrun,
   saveAnywhere,
+  // hunter-marks.c knows its call by its site.
+  hunterMarks,
+  // event-quests.c knows its call by its site.
+  eventQuests,
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",
@@ -483,6 +497,11 @@ export interface ModsOptions {
   overrunTest?: boolean;
   /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
   extraHunter?: boolean;
+  /**
+   * For testing in game: the item pouch has this many slots (a multiple of 8, 24 to 48) on every
+   * save (`src/patches/pouch-slots.ts`), not the Guild perks' (Belt Pouch and on).
+   */
+  pouchSlots?: number;
   /** For testing more than four hunters online: the network isn't cut off (`src/patches/no-online.ts`). */
   online?: boolean;
   /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
@@ -649,6 +668,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
       if (blob.cephalos) report.notes.push(calmCephalosNote(blob.boosts.calmWhy));
       return report;
     },
+  },
+  {
+    on: ({ settings }) => settings["quests.alternativeGoals"],
+    apply: ({ game, edits }) => addAlternativeGoals(game, edits),
   },
   {
     on: ({ settings }) => settings["house.onQuest"],
@@ -895,7 +918,7 @@ function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
 
 /**
  * A randomizer's own blob features (`ModsOptions.features`), the testing
- * hunter, and the Hunter's Pact after them, as it always has been.
+ * hunter and pouch slots, and the Hunter's Pact after them, as it always has been.
  */
 function prepareOwnFeatures(plan: LoaderPlan) {
   const { game, edits, settings, options } = plan.context;
@@ -905,6 +928,8 @@ function prepareOwnFeatures(plan: LoaderPlan) {
   for (const feature of [
     ...(options.features ?? []),
     ...(options.extraHunter ? [extraHunter] : []),
+    // The pouch's slots: the Guild perks' (perks-pouch.c), or for testing a number for every save.
+    ...(options.pouchSlots || settings["guild.perks"] ? [pouchSlots(options.pouchSlots ?? 0)] : []),
     ...(pact ? [pact] : []),
   ].filter(plan.isOn)) {
     const part = addFeature(plan, feature, plan.objects);

@@ -55,6 +55,9 @@ extern const u8 rf_gather_nodes[];   /* get_area_nodes(quest, stage) */
 extern u8 *const rf_gather_quest[];  /* the global holding the quest object */
 extern const u8 rf_gather_zone[];    /* zone(hunter, float *at, u16 *id, u8 *): the kind of the zone stood in */
 extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in hand */
+/* More pouch slots (pouch-slots.c), where it's linked: W, moved into the save data, and its slots. */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+__attribute__((weak)) u32 rf_pouch_size(void);
 
 #define ACTION_HAND 71
 #define ACTION_MINE 81
@@ -112,15 +115,24 @@ static const u16 nets[TOOLS] = {0x96, 0x95, 0x94, 0x4ca};
 #define BAITS 7
 static const u16 baits[BAITS] = {0x8e, 0x8f, 0x8d, 0x8c, 0x8a, 0x89, 0x88};
 
+/* The pouch's slots: the game's 24, or as many as pouch-slots.c gives it. */
+static u32 slots(void) {
+  const u32 n = rf_pouch_size ? rf_pouch_size() : POUCH_SLOTS;
+  return n < POUCH_SLOTS ? POUCH_SLOTS : n;
+}
+
 static u16 *pouch_at(u32 slot) {
   u8 *s = *rf_gather_save;
-  return s ? (u16 *)(s + (u32)rf_gather_pouch + slot * 4) : 0;
+  if (!s) return 0;
+  /* Slots 24 on are only in pouch-slots.c's W, which it moves into the save data. */
+  u16 *w = rf_pouch_live ? rf_pouch_live() : 0;
+  return w ? w + slot * 2 : (u16 *)(s + (u32)rf_gather_pouch + slot * 4);
 }
 
 /* The pouch slot of the best tool carried, or -1. */
 static int best(const u16 *tools, u32 n) {
   for (u32 t = 0; t < n; t++) {
-    for (u32 k = 0; k < POUCH_SLOTS; k++) {
+    for (u32 k = 0; k < slots(); k++) {
       const u16 *slot = pouch_at(k);
       if (slot && slot[0] == tools[t] && slot[1]) return (int)k;
     }
@@ -130,7 +142,7 @@ static int best(const u16 *tools, u32 n) {
 
 static int carried(u32 item) {
   int n = 0;
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
+  for (u32 k = 0; k < slots(); k++) {
     const u16 *slot = pouch_at(k);
     if (slot && slot[0] == item) n += slot[1];
   }

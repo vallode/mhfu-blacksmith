@@ -58,6 +58,8 @@ export interface VillageRoll {
   /** The third call: the farm's restock, and the global holding its object. */
   farm: number;
   farmObject: number;
+  /** That call's own address, in `game_task`. */
+  farmCall: number;
 }
 
 export function findVillageRoll(gameTask: LoadedOverlay): VillageRoll | string {
@@ -83,6 +85,7 @@ export function findVillageRoll(gameTask: LoadedOverlay): VillageRoll | string {
       save: global(last),
       farm: target(pc + 24),
       farmObject: global(pc + 24),
+      farmCall: pc + 28,
     });
   }
   return found.length === 1 ? found[0]! : "this game's village roll doesn't match";
@@ -148,7 +151,7 @@ export const stayInBed: LoaderFeature = {
     if (typeof found === "string") return found;
     const stay = settings["house.stayInBed"];
     let cycle = settings["house.bedCycle"];
-    let roll = { roll: 1, save: 1, farm: 1, farmObject: 1 };
+    let roll = { roll: 1, save: 1, farm: 1, farmObject: 1, farmCall: 1 };
     let missed: string | undefined;
     if (cycle) {
       const village = findVillageRoll(game.gameTask);

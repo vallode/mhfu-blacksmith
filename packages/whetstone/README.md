@@ -171,7 +171,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`camera.fov`](docs/camera.md)                                               | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                                                                                                                           |
 | [`camera.distance`](docs/camera.md)                                          | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                                                                                                                    |
 | [`camera.tilt`](docs/camera.md)                                              | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                                                                                                                  |
-| [`camera.photoMode`](docs/camera.md#photo-mode)                              | off      | L+R+START in a quest or town stops the game and hides the HUD; the camera flies free                                                                                                                                           |
+| [`camera.photoMode`](docs/camera.md#photo-mode)                              | off      | L+R+START in a quest or town stops the game and hides the HUD; the camera flies free, with a panel for focal length, roll, frame-by-frame time and colour looks                                                                |
 | [`camera.target`](docs/camera.md#target-camera)                              | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                                                                                                                          |
 | [`hud.monsterHp`](docs/hud.md#monster-health)                                | off      | Large monsters' health under your name plate: `painted` or `always`                                                                                                                                                            |
 | [`hud.damageNumbers`](docs/hud.md#damage-numbers)                            | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                                                                                                                      |
@@ -187,6 +187,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`quests.keyLabel`](docs/quests.md#key-quests)                               | on       | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                                                                                            |
 | [`quests.endless`](docs/quests.md#endless-hunts)                             | on       | Endless hunts on the Guild's 5★, 8★ and G★3 boards: monsters keep coming until you end it, the rewards paid in one pile; off in randomfu                                                                                       |
 | [`quests.liverOfLegend`](docs/quests.md#liver-of-legend)                     | on       | The Village 2★ Liver of Legend! is no longer a key quest; Cephalos come at you instead of swimming off, and carve twice; off in randomfu                                                                                       |
+| [`quests.alternativeGoals`](docs/quests.md#alternative-goals)                | on       | Sinking Feeling (Village 1★) clears when its Tigrex is hunted as well as by its delivery; off in randomfu                                                                                                                      |
 | [`quests.sharedUrgents`](docs/quests.md#shared-urgent-quests)                | on       | A Guild Urgent Quest cleared in another hunter's party counts for you too, once it's on your own board; off in randomfu                                                                                                        |
 | [`quests.overrun`](docs/quests.md#snappy-litter)                             | on       | Snappy Litter! on the Guild's 6★ board: eight High Rank Velocidromes out at once, all of them to hunt; off in randomfu                                                                                                         |
 | [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)                     | on       | A Send All to Item Box row in the reward screen's menu                                                                                                                                                                         |
@@ -196,6 +197,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`smithy.weaponNames`](docs/smithy.md#weapon-names)                          | on       | After ten hunts of their rank, weapons can be named and given small boons at the smithy                                                                                                                                        |
 | [`smithy.merchantGear`](docs/smithy.md#merchant-sells-more-gear)             | on       | The weapon merchant also sells Low and High Rank gear from monsters well behind you, at four times its list price                                                                                                              |
 | [`farm.harvestAll`](docs/items.md#harvest-all)                               | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                                                                                       |
+| [`farm.upgrades`](docs/items.md#farm-upgrades)                               | on       | The farm's Renovate list sells a Seed Shed and a Fertilizer Shed, which replant and refertilize the field                                                                                                                      |
 | [`pouch.bulkCombine`](docs/items.md#bulk-combine)                            | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                                                                                    |
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)                      | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                                                                                            |
 | [`box.favorites`](docs/items.md#favorite-equipment)                          | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S                                                                     |
@@ -223,6 +225,8 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hall.smithy`](docs/village.md#hall-smithy)                                 | on       | The Gathering Hall's front crate opens the smithy's menu (Weaponcraft, Armorcraft, Decorations)                                                                                                                                |
 | [`monsterList.bestiary`](docs/monsters.md#bestiary)                          | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                                                                                                  |
 | [`online.play`](docs/multiplayer.md#online-play)                             | on       | An Online row: other Whetstone players run around the village; the Online Gathering Hall; Whetstone's server only; every disc plays with every other                                                                           |
+| [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                                  |
+| [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)     | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                        |
 | [`boot.skip`](docs/boot.md#faster-start)                                     | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
 | [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)         | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                                                                                      |
 | [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)                   | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                                                                                                |
@@ -258,17 +262,25 @@ was found in the game files for it. The pages, and the sections on them:
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
+- [The monster pacts](docs/pact-monsters.md): Hunted; Frenzied; Unseen; Cloaked
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Uncharted perks](docs/guild-perks-uncharted.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
-- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
+- [Items and the farm](docs/items.md): Harvest all; Farm upgrades; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
+- [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
-- [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, joining
+- [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
+
+## Making event quests
+
+`pnpm --filter whetstone quest-editor` opens a local page for the quests
+Whetstone's server hands out (`online.eventQuests`): see
+[Making an event quest](docs/online-hall.md#making-an-event-quest).
 
 ## Editing Guild perks and pacts
 

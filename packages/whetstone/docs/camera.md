@@ -162,7 +162,8 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
 hunter, as the newer games' target camera does. In MH4U and Generations
 Ultimate, with Target Cam on, L turns to the monster and L twice resets
 the camera behind you; Rise locks on with a press of R3 and cycles with the
-next. Whetstone keeps the game's own buttons:
+next. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides can't be
+targeted while it's cloaked. Whetstone keeps the game's own buttons:
 
 - **L** faces the target: the large monster in the hunter's area nearest
   the middle of the screen (or the one already targeted). With no large
@@ -236,27 +237,54 @@ always goes in with the camera's EBOOT patch.
 Photo mode setting in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). In a quest or in town, hold L and R and press START: the game stops as it does
 for its own pause, but with no dimming and no PAUSE box, the HUD and
 Whetstone's HUD drawing go, and the camera is the player's. The stick moves it
-along the ground as it faces, as fast as it's pushed; the D-pad turns it round
-what it looks at (left and right orbit, up and down pitch); △ and × raise and
-lower it, □ and ○ bring it nearer and further, L and R narrow and widen the
-field of view, and SELECT puts it back where it started. START again ends it:
-the camera, its field of view and the game go back exactly as they were, and
-the buttons stay cleared until they're all let go, so the START doesn't open
-the menu. The rain stays still round the camera, as everything else does. The
-camera goes through walls and the ground. The option picks what a disc starts
-with; the menu changes it in game, and the save keeps it (`photo_mode`). It's
-blob code. It doesn't start online, with a menu open, while the game is
-paused or the pad is locked (shops, dialogues), or in town while anything but
-walking about is going on. In town the camera can turn to where a stage has
-nothing built, which the game's own camera never shows. Town needs the START
-menu entry on the disc; without it photo mode is the quests' alone.
+along the ground as it faces, as fast as it's pushed; △ and × raise and lower
+it, □ and ○ bring it nearer and further. START again ends it: the camera, its
+field of view and the game go back exactly as they were (if Time let the game
+run, the game's own camera takes over where it is now), and the buttons stay
+cleared until they're all let go, so the START doesn't open the menu. The rain
+stays still round the camera, as everything else does. The camera goes
+through walls and the ground. The option picks what a disc starts with; the
+menu changes it in game, and the save keeps it (`photo_mode`). It's blob
+code. It doesn't start online, with a menu open, while the game is paused or
+the pad is locked (shops, dialogues), or in town while anything but walking
+about is going on. In town the camera can turn to where a stage has nothing
+built, which the game's own camera never shows. Town needs the START menu
+entry on the disc; without it photo mode is the quests' alone.
 
-Tried on EU in PPSSPP (2026-11-21), with input sent through the debugger:
-entering stops the quest's clock, hides the HUD and doesn't dim; the stick orbits round the hunter as the scene draws again; SELECT
-resets; START ends with the eye back to the bit and the HUD back, and the
-menu stays shut; the game's own pause still dims. Not yet played by hand,
-with a monster in view, mid-attack, or on JP (it builds; its code is found
-by the same signatures).
+A panel opens with it, in the game's list window as Whetstone's settings are
+drawn, with the controls under it. L and R turn its pages, the D-pad picks a
+row and changes its value (held, Roll, Exposure, Contrast, Highlights and Next
+frame repeat), and SELECT hides it and shows it again; hidden, the D-pad
+turns the camera round what it looks at (left and right orbit, up and down
+pitch), and L and R narrow and widen the field of view. Reset camera, on the
+Camera page, puts the camera back where it started. On a disc where the list
+window or the HUD's text isn't found there's no panel, and SELECT puts the
+camera back instead (reported as "Photo mode's panel: not applied").
+
+| Page   | Row          | Values                                                                                                          |
+| ------ | ------------ | --------------------------------------------------------------------------------------------------------------- |
+| Camera | Focal length | 10 to 400 mm in a lens's stops, as a 35 mm camera's of the same view across                                     |
+|        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                       |
+|        | Camera speed | Slow, Normal, Fast: how fast the stick and buttons fly it                                                       |
+|        | Hunter       | Shown or Hidden (the village's online ghosts stay)                                                              |
+|        | Reset camera | where it started, its focal length and no roll                                                                  |
+| Time   | Time         | Stopped, 1/8, 1/4, 1/2 or Normal: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's |
+|        | Next frame   | one frame on                                                                                                    |
+| Effect | Filter       | Normal, Warm, Cool, Faded, Mono, Sepia, Noir                                                                    |
+|        | Exposure     | -5 to 5, a fifth of a stop each                                                                                 |
+|        | Contrast     | -5 to 5                                                                                                         |
+|        | Highlights   | -5 to 5, the brighter half only                                                                                 |
+|        | Vignette     | Off, 1 to 5                                                                                                     |
+|        | Grain        | Off, 1 to 5, moving as the game's frames run                                                                    |
+|        | Frame        | Off, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                          |
+
+Hunter and the Effect page are there only where the disc's scene draw was found
+(every disc so far). The looks and the camera speed stay set for the next
+photo; the camera, roll, Hunter and Time start afresh.
+
+Seen on EU in PPSSPP (headless, 2026-12-11): in town, the panel's three
+pages and their help, Sepia with a vignette, grain and 2.39:1 bars, a 35 mm
+focal length, roll, and the hunter hidden.
 
 What the game does (EU addresses):
 
@@ -333,6 +361,51 @@ state (its first word) is 0 while the hunter walks about (12 in the START
 menu): photo mode starts only then. It still calls `pause`, for the sound and
 for the refusal online, and on leaving writes 0 over `unpause`'s 4, which only
 `game_task` clears.
+
+The panel's time and looks (`blob/photo-panel.c`, `blob/photo-look.c`):
+
+- Focal length is the field of view (the renderer's `+0xC`, vertical, in
+  radians) as `18 / tan(fov / 2)` over the screen's 480/272: a 35 mm
+  frame's 36 mm across. `look` rebuilds the projection only when `+0xC`
+  differs from the one it last built from (`+0x10`), so the blob zeroes
+  `+0x10` first; roll then turns the projection's first two columns (`+0xC00`,
+  row vectors) about the screen's middle, so the clipping turns with it.
+- Time, in a quest: the pause byte goes to 0 from the pad read until hook 0,
+  which runs before the HUD's layers test the byte, so the play update runs
+  one frame and the HUD still doesn't draw; then 2 again, and the camera,
+  which the game's update moved, back to the player's. In town the skipped
+  calls run for that frame, but the camera's and the HUD's. A frame that ends
+  the quest (the byte left at 0 after hook 0) ends photo mode.
+- The main loop (EU 0x0888FD38) calls a frame function with the lists object
+  (EU `*0x08A62C40`) that shows the last frame and calls the swap (EU
+  0x08859224): it flips `+4` and queues that frame buffer's clear list
+  (EU 0x0899CD34, 0x30 bytes each: frame buffer 0x04000000 or 0x04044000,
+  512 wide, 16 bits a pixel 5551, depth 0x04088000). The scene's list is
+  built after (`*0x089CC000` is where it's being written, valid only inside
+  the scene's draw, EU 0x0884BB58) and runs in the next frame, after the
+  next swap: it draws into the frame buffer `+4` doesn't name. Found as a
+  shifted copy that read `+4`'s buffer smearing frame after frame and the
+  other's staying put, in town and in a quest.
+- The scene draws its layers 0 to 19, each a list of buckets of objects
+  (vtable `+0xC` the draw); layer 9's end comes after every 3D draw and
+  before the map and item bar. The looks are an object last in layer 9:
+  the frame buffer read back as a 16-bit indexed texture, through palettes
+  of the filter, exposure, contrast and highlights (a pass a channel, the
+  pixel mask keeping the others and the alpha bit, which is the stencil; one
+  pass of red's top 3 bits and green's 5 for the black and white filters),
+  then the vignette (a 32 x 32 alpha texture stretched), the grain (a 64 x 64
+  noise texture added and taken away) and the bars, then the GE state put
+  back as the HUD expects it (with the palette's whole index). The hunter is
+  layer 5's object at the HUD's `+0x530`: a stand-in takes its place that
+  calls its draw and, while Hidden, turns the primitives and calls it wrote
+  into NOPs (past the data a JUMP skips). The village's online ghosts' crowd
+  is drawn from that draw too, after the hunter's own commands;
+  `village-ghosts.c` notes where it starts (`rf_ghost_crowd_at`) and those
+  are kept.
+- If a frame Time let run pauses or unpauses the game by itself, photo mode
+  leaves the byte as the game set it and ends.
+- The HUD's text draws 10 button icons a frame, so the panel's help keeps to
+  8 with the page title's L and R.
 
 The village's online ghosts ([Village ghosts](multiplayer.md#village-ghosts)) stand still too:
 `blob/village-ghosts.c` drops their packets and holds their places and poses.

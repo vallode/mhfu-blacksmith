@@ -213,6 +213,48 @@ static int has_enrager(u8 *header) {
 }
 
 /*
+ * Cloaked's weight on this quest: its hardest large monster's. Easy (1): the
+ * dromes, Yian Kut-Ku, Bulldrome, King Shakalaka, Vespoid Queen, Daimyo
+ * Hermitaur, Gypceros, Hypnocatrice, Congalala and Blangonga. Hard (3):
+ * Rajang (and Furious), Tigrex, Nargacuga, Akantor, Ukanlos, Yian Garuga
+ * (and Scarred), Gold Rathian, Silver Rathalos, Black Diablos, White
+ * Monoblos and the elder dragons. The rest, 2. By emID, a bit each.
+ */
+#define CLOAK_EMS 96
+#define EM_BIT(em) (1u << ((em) & 31))
+static const u32 cloak_easy[CLOAK_EMS / 32] = {
+    EM_BIT(6) | EM_BIT(8) | EM_BIT(20) | EM_BIT(27) | EM_BIT(28) | EM_BIT(31),
+    EM_BIT(48) | EM_BIT(51) | EM_BIT(52),
+    EM_BIT(68) | EM_BIT(77) | EM_BIT(79) | EM_BIT(80) | EM_BIT(82),
+};
+static const u32 cloak_hard[CLOAK_EMS / 32] = {
+    EM_BIT(2) | EM_BIT(7),
+    EM_BIT(33) | EM_BIT(36) | EM_BIT(40) | EM_BIT(41) | EM_BIT(42) | EM_BIT(43) | EM_BIT(44) | EM_BIT(50) |
+        EM_BIT(53) | EM_BIT(54) | EM_BIT(55) | EM_BIT(58) | EM_BIT(59) | EM_BIT(60),
+    EM_BIT(64) | EM_BIT(65) | EM_BIT(71) | EM_BIT(75) | EM_BIT(76) | EM_BIT(78) | EM_BIT(81) | EM_BIT(88) |
+        EM_BIT(89),
+};
+static u32 cloak_weight(u8 *header) {
+  u32 weight = 1;
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 2;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      const u32 em = *(const u16 *)m;
+      if (!em) continue;
+      if (em >= CLOAK_EMS) weight = 2;
+      else if (cloak_hard[em / 32] & EM_BIT(em)) return 3;
+      else if (!(cloak_easy[em / 32] & EM_BIT(em))) weight = 2;
+    }
+  }
+  return weight;
+}
+
+/*
  * Whether the quest can be won without a large monster: a delivery (but one
  * time over wins can't be failed by it), or a slaying of something none of
  * its large monsters is. Hunts name their monster in the header only.
@@ -338,6 +380,51 @@ static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
 static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SHOT_ITEMS; }
 static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
 static int bowgun(u8 *hunter) { return hunter && hunter[HUNTER_WEAPON_KIND] == BOWGUN; }
+/*
+ * Lost pouch leaves a bowgunner's shots in the pouch, which a gun can't hunt
+ * without (a bow fires without its coatings): set with the offers, from the
+ * hunter they were made for, for its card; the seal reads the hunter's
+ * weapon again and goes by that (seal).
+ */
+static u8 keeps_shots;
+/* What a bowgunner must lose besides shots for Lost pouch to cost them a jackpot's worth: stacks. */
+#define LOST_GUN_STACKS 3
+static u16 *pouch_extra(void);
+static u32 pouch_slots(void);
+/*
+ * Whether the item box takes some of a stack of `item`, as stash() would put
+ * it: onto a stack of it with room, else into a free slot, `free` of which
+ * are left (one used up here).
+ */
+static int box_takes(u32 item, u32 *free) {
+  const u16 *box = (const u16 *)(save + SAVE_ITEM_BOX);
+  for (u32 s = 0; s < BOX_SLOTS; s++) {
+    if (box[s * 2] == item && box[s * 2 + 1] < STACK) return 1;
+  }
+  if (!*free) return 0;
+  --*free;
+  return 1;
+}
+/* Whether Lost pouch takes the stack at `slot`: a bowgunner's shots stay, and so does what the box can't take. */
+static int losable(const u16 *slot, u32 *free) {
+  return slot[0] && slot[1] && !(keeps_shots && is_shot(slot[0])) && box_takes(slot[0], free);
+}
+/* The stacks Lost pouch would take; past slot 24 too, where the live pouch has more. */
+static u32 losable_items(void) {
+  const u16 *box = (const u16 *)(save + SAVE_ITEM_BOX);
+  u32 free = 0;
+  for (u32 s = 0; s < BOX_SLOTS; s++) free += !box[s * 2];
+  const u16 *p = (const u16 *)(save + SAVE_POUCH);
+  u32 n = 0;
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) n += losable(p + k, &free);
+  const u16 *w = pouch_extra();
+  if (w) {
+    for (u32 k = POUCH_SLOTS * 2; k < pouch_slots() * 2; k += 2) n += losable(w + k, &free);
+  }
+  return n;
+}
+/* Whether Lost pouch would cost this hunter enough: a stack, or LOST_GUN_STACKS for a bowgunner. */
+static int lost_pouch_fits(void) { return losable_items() >= (keeps_shots ? LOST_GUN_STACKS : 1); }
 
 /* Cursed (its skills are `curses` in pact.c): the window's draw, and what the seal wrote. */
 static u8 curse = NO_CURSE; /* the window's curse (one at most: they share a group), an index into curses */
@@ -480,8 +567,10 @@ static u32 kinds_of(u8 *header) {
   /* Low Rank only: later ranks bring their own loadout, and the box costs them next to nothing. */
   if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
-  if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
+  /* Not where a goal asks for a capture already: a kill fails that quest. */
+  if ((k & NEEDS_LARGE) && all_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
+  if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK1 << (cloak_weight(header) - 1);
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;

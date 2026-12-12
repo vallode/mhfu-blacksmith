@@ -7,6 +7,7 @@
 import { DatabaseSync } from "node:sqlite";
 import type { HunterRow, LinkStore } from "./link.js";
 import type { Account, PresenceStore } from "./live.js";
+import type { MarkStore } from "./marks.js";
 
 interface Stored {
   id: string;
@@ -28,7 +29,7 @@ const toRow = (r: Stored): HunterRow => ({
   lastSeen: r.last_seen,
 });
 
-export class SqliteStore implements LinkStore, PresenceStore {
+export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
   private readonly db: DatabaseSync;
 
   /** `path` ":memory:" for a store that lasts as long as the process. */
@@ -52,6 +53,20 @@ export class SqliteStore implements LinkStore, PresenceStore {
       CREATE TABLE IF NOT EXISTS presence_off (
         discord_id TEXT PRIMARY KEY,
         off_at INTEGER NOT NULL
+      );
+      -- Marks an account has (marks.ts), kept when it unlinks its last
+      -- hunter: they are its for good.
+      CREATE TABLE IF NOT EXISTS marks (
+        discord_id TEXT NOT NULL,
+        mark INTEGER NOT NULL,
+        given_at INTEGER NOT NULL,
+        PRIMARY KEY (discord_id, mark)
+      );
+      -- The mark each account chose to show, 0 for none (marks.ts).
+      CREATE TABLE IF NOT EXISTS mark_choice (
+        discord_id TEXT PRIMARY KEY,
+        mark INTEGER NOT NULL,
+        chosen_at INTEGER NOT NULL
       );
     `);
   }
@@ -116,6 +131,32 @@ export class SqliteStore implements LinkStore, PresenceStore {
       this.db
         .prepare("INSERT OR IGNORE INTO presence_off (discord_id, off_at) VALUES (?, ?)")
         .run(discordId, Date.now());
+  }
+
+  marks(discordId: string): number[] {
+    const rows = this.db
+      .prepare("SELECT mark FROM marks WHERE discord_id = ? ORDER BY mark")
+      .all(discordId) as unknown as { mark: number }[];
+    return rows.map((r) => r.mark);
+  }
+
+  give(discordId: string, mark: number, at: number): void {
+    this.db
+      .prepare("INSERT OR IGNORE INTO marks (discord_id, mark, given_at) VALUES (?, ?, ?)")
+      .run(discordId, mark, at);
+  }
+
+  chosen(discordId: string): number | undefined {
+    const r = this.db
+      .prepare("SELECT mark FROM mark_choice WHERE discord_id = ?")
+      .get(discordId) as { mark: number } | undefined;
+    return r?.mark;
+  }
+
+  choose(discordId: string, mark: number, at: number): void {
+    this.db
+      .prepare("INSERT OR REPLACE INTO mark_choice (discord_id, mark, chosen_at) VALUES (?, ?, ?)")
+      .run(discordId, mark, at);
   }
 
   close(): void {
