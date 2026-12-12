@@ -48,6 +48,15 @@
  *   when it's met (1, 2, 4, 8, 0x10 in that order: tranquilizer, sleep,
  *   poison, paralysis, KO).
  *
+ * - Felyne Constructor (kitchen skill 43): right after adding the element's
+ *   share, the hit function (EU 0x09C44A64) multiplies raw and element by
+ *   ten when its `$s6` low byte is 1, the hunter has the skill (the kitchen
+ *   skill check, EBOOT EU 0x088D6A54, `(hunter, skill)`), and the monster is
+ *   breakable rocks (class `+0x1E9` 1, type `+0x1E8` 0x1D). The hook passes
+ *   `$s6`; the blob calls the check the game calls there. Where the check
+ *   isn't found, or the hit code writes `$s6` before the hook, the blob
+ *   leaves the element's share as it is; the numbers still show.
+ *
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * discs.
  */
@@ -55,7 +64,7 @@ import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { DAMAGE_OBJECTS } from "../blob/damage-object.js";
 import { decodeObjects } from "../blob/link.js";
 import type { LoaderFeature } from "../mods.js";
-import { findHitSite, type HookSites } from "./game-hooks.js";
+import { ELEMENT_ADD_SIGNATURE, findHitSite, type HookSites } from "./game-hooks.js";
 import { findUnique, hiLo, jumpTarget, word } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { findTextExterns } from "./hud-text.js";
@@ -75,6 +84,59 @@ export const JOINT_POS_SIGNATURE = [
   0x27bdfff0, 0xafbf0000, 0xafb00000, 0x00a08021, 0x7c062e20, 0x0c000000, 0x24840080, 0xc4400100,
   0xe6000000, 0xc4400104, 0xe6000004, 0xc4400108, 0xe6000008, 0x8fbf0000, 0x8fb00000, 0x03e00008,
 ];
+
+/** `addiu $a1, $zero, 43`: Felyne Constructor, the kitchen skill check's argument. */
+const CONSTRUCTOR_ARGUMENT = 0x2405002b;
+/** How far past the element's add the check's `jal` is looked for (EU 0x34 bytes). */
+const CONSTRUCTOR_REACH = 0x80;
+/** `$s6`, the flag the hit function tests before the check. */
+const S6 = 22;
+
+/** Whether an instruction can write `reg`: conservative, any field naming it as a destination. */
+function writes(w: number, reg: number): boolean {
+  const op = w >>> 26;
+  const rt = (w >>> 16) & 31;
+  const rd = (w >>> 11) & 31;
+  if (op === 0x00 || op === 0x1c) return rd === reg; // SPECIAL, SPECIAL2
+  if (op === 0x1f) return rd === reg || rt === reg; // SPECIAL3: ext/ins write rt, seb/seh rd
+  if ((op >= 0x08 && op <= 0x0f) || (op >= 0x20 && op <= 0x26)) return rt === reg; // ALU immediates, loads
+  if (op === 0x11) return ((w >>> 21) & 31) === 0 && rt === reg; // mfc1
+  return false;
+}
+
+/**
+ * The kitchen skill check the hit function calls for Felyne Constructor
+ * (EU 0x09C44A80: `jal` with `addiu $a1, $zero, 43` in its delay slot,
+ * shortly after the element's add), or why it can't be used. Hook 7 reads
+ * `$s6` at the hit call (`hitCall`, a file offset), so nothing from the
+ * element's add to there may write it (EU writes it nowhere).
+ */
+export function findKitchenSkill(
+  gameSub: Buffer,
+  gameSubBase: number,
+  hitCall: number,
+): number | string {
+  const segment = { offset: 0, vaddr: gameSubBase, size: gameSub.length & ~3 };
+  const [element] = findUnique(gameSub, segment, [ELEMENT_ADD_SIGNATURE]);
+  if (element == null) return "this game's monster hit code doesn't match";
+  const from = element - gameSubBase;
+  if (hitCall <= from) return "this game's monster hit code doesn't match";
+  const found: number[] = [];
+  for (let at = from; at < from + CONSTRUCTOR_REACH && at + 8 <= hitCall; at += 4) {
+    const w = word(gameSub, at);
+    if (w >>> 26 === 0x03 && word(gameSub, at + 4) === CONSTRUCTOR_ARGUMENT) {
+      found.push(jumpTarget(w, gameSubBase + at));
+    }
+  }
+  if (found.length !== 1) return "this game's Felyne Constructor check wasn't found";
+  for (let at = from; at < hitCall; at += 4) {
+    if (writes(word(gameSub, at), S6)) return "this game's hit code reuses $s6 before the hook";
+  }
+  return found[0]!;
+}
+
+/** The blob's `rf_kitchen_skill` when the check can't be used: no Felyne Constructor scaling. */
+export const NO_KITCHEN_SKILL = 1;
 
 /** The camera's global: what `lui r, hi; lw $a0, lo(r)` loads just before the `jal project`s. */
 function findCamera(vanillaEboot: Buffer, sites: HookSites, project: number): number | null {
@@ -105,6 +167,7 @@ export function findDamageExterns(
   mode: DamageNumbers,
   statusBuildup: number,
   status: boolean,
+  kitchenSkill: number,
 ): Record<string, number> | string {
   const [project, jointPos] = findUnique(vanillaEboot, sites.segment, [
     PROJECT_SIGNATURE,
@@ -128,6 +191,7 @@ export function findDamageExterns(
     rf_damage_mode: MODE[mode],
     rf_status_buildup: statusBuildup,
     rf_damage_status: status ? 2 : 1,
+    rf_kitchen_skill: kitchenSkill,
   };
 }
 
@@ -142,6 +206,9 @@ export const damageNumbers: LoaderFeature = {
     const sub = game.gameSub.ovl;
     const hit = findHitSite(sub.reader.buf, sub.loadBase);
     if (typeof hit === "string") return hit;
+    // Only Felyne Constructor on rocks needs it: without it, the rest still shows.
+    const constructor = findKitchenSkill(sub.reader.buf, sub.loadBase, hit.call);
+    const kitchenSkill = typeof constructor === "string" ? NO_KITCHEN_SKILL : constructor;
     const { ovl } = game.gameTask;
     const externs = findDamageExterns(
       game.eboot!,
@@ -151,6 +218,7 @@ export const damageNumbers: LoaderFeature = {
       settings["hud.damageNumbers"],
       hit.target,
       settings["hud.statusNumbers"],
+      kitchenSkill,
     );
     return typeof externs === "string" ? externs : { objects: damageObjects(), externs, hit };
   },

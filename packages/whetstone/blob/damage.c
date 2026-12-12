@@ -26,6 +26,7 @@
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
 extern const u8 rf_joint_pos[];      /* joint_pos(entity, out vec3, joint) */
 extern const u8 rf_status_buildup[]; /* buildup(monster, attack): the call hook 7 takes */
+extern const u8 rf_kitchen_skill[];  /* kitchen_skill(hunter, skill): 1 if the meal gave it; 1 if not found */
 /* Constants, not addresses: the disc's default MODE_* + 1 (an extern's address is never 0), and
  * whether status numbers show, off 1 or on 2. */
 extern const u8 rf_damage_mode[];
@@ -116,22 +117,6 @@ static s32 ftoi(u32 f) {
   return (f >> 31) ? -(s32)v : (s32)v;
 }
 
-/* n (under 0x8000) times a positive float, truncated with full 24-bit mantissa precision. */
-static u32 fmul(u32 n, u32 f) {
-  u32 e = (f >> 23) & 0xff;
-  if ((f >> 31) || e == 0) return 0;
-  unsigned long long v = (unsigned long long)n * ((f & 0x7fffff) | 0x800000);
-  s32 shift = (s32)e - 127 - 23;
-  if (shift >= 0) {
-    if (shift > 15) return 0x7fff;
-    v <<= shift;
-  } else {
-    if (-shift >= 64) return 0;
-    v >>= -shift;
-  }
-  return v > 0x7fff ? 0x7fff : (u32)v;
-}
-
 static int positive(u32 f) { return !(f >> 31) && (f & 0x7fffffff); }
 
 /* A positive m x 2^e (m under 2^60) as a float's bits, rounded to nearest even as the FPU does. */
@@ -165,6 +150,17 @@ static u32 div_n(u32 a, u32 b) {
   return to_float(q << 1 | (r != 0), -41);
 }
 static u32 float_n(u32 n) { return to_float(n, 0); }
+
+/*
+ * The HP n part damage takes, as the monster's update works it out: n as a
+ * float times the defense multiplier, rounded to a float, cut to a whole
+ * number, and at least 1 (so 10 at 0.7, a float a hair under it, takes 7).
+ */
+static u32 taken(u32 n, u32 defense) {
+  if (!n) return 0;
+  const s32 v = ftoi(mul_f(float_n(n), defense));
+  return v < 1 ? 1 : v > 0x7fff ? 0x7fff : (u32)v;
+}
 
 /* --- State. --- */
 
@@ -353,19 +349,39 @@ static void hit(u8 *arg) {
   const u32 base = crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
   const u32 damage = (u32)h->damage;
   s32 element = ftoi(h->element);
+  /*
+   * Felyne Constructor: on breakable rocks, the hit function makes raw and
+   * element ten times what they were, after adding them, so the element's
+   * share of the damage is ten times $f26's too. The checks are the game's;
+   * the game calls the skill check before it looks at the unit, but the
+   * blob looks first, so the call is made only on rocks. With no check
+   * found (the extern 1), the share is left as it is.
+   */
+  if ((u32)rf_kitchen_skill > 1 && (h->s6 & 0xff) == 1 && m[MONSTER_CLASS] == 1 &&
+      m[UNIT_TYPE] == RF_EM_ROCKS &&
+      (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, RF_KITCHEN_CONSTRUCTOR) & 0xff) == 1) {
+    element *= 10;
+  }
   if (element < 0 || (u32)element > damage) element = 0;
-  const u32 total = fmul(damage, defense), big = total >= BIG;
+  const u32 total = taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
   if (status_on() && m[MONSTER_CLASS]) {
     status_built(m, h->attack, built);
     built[KO] = ko_built(h);
   }
   pop_t *p, *q = 0;
-  if (shown == MODE_SPLIT && element) {
-    u32 r = fmul(damage - (u32)element, defense), e = fmul((u32)element, defense);
+  /*
+   * The game takes defense off the hit as a whole, so the element's share is
+   * cut on its own and the raw number is the rest: the two add up to the HP
+   * taken. A share that comes to nothing, or leaves raw nothing, shows the
+   * hit as one number.
+   */
+  const u32 e = shown == MODE_SPLIT && element ? ftoi(mul_f(float_n((u32)element), defense)) : 0;
+  if (e && e < total) {
+    const u32 r = total - e;
     p = add_pop(m, joint, r, base, size_of(r, weak, crit), weak, crit, big);
     /* The element's share doesn't grow on a critical, so it doesn't celebrate. */
-    q = add_pop(m, joint, e, element_colour(h->attack), size_of(e, 0, 0) - 2, 0, 0, 0);
+    if (p) q = add_pop(m, joint, e, element_colour(h->attack), size_of(e, 0, 0) - 2, 0, 0, 0);
   } else {
     p = add_pop(m, joint, total, base, size_of(total, weak, crit), weak, crit, big);
   }
