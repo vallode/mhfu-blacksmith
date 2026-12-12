@@ -29,16 +29,11 @@ static int in_supplies(u8 *header, u32 item) {
 
 /* Whether the quest has a large monster: its tables (16 bytes, until a u16 0) list them. */
 static int has_large(u8 *header) {
-  const u32 at = *(u32 *)(header + H_LARGE);
-  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
-  const u8 *table = header + at;
-  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-    const u32 data = *(const u32 *)(table + 12);
-    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
-    const u8 *m = header + data;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-      if (*(const u16 *)m) return 1;
-    }
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  for (u32 i = 0; i < n; i++) {
+    const u8 *m = r[i];
+    if (*(const u16 *)m) return 1;
   }
   return 0;
 }
@@ -67,16 +62,11 @@ static int capture_goal(u8 *header) {
 
 /* Whether every large monster the quest's tables list can be captured. */
 static int all_capturable(u8 *header) {
-  const u32 at = *(u32 *)(header + H_LARGE);
-  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
-  const u8 *table = header + at;
-  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-    const u32 data = *(const u32 *)(table + 12);
-    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
-    const u8 *m = header + data;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-      if (*(const u16 *)m && !capturable(*(const u16 *)m)) return 0;
-    }
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  for (u32 i = 0; i < n; i++) {
+    const u8 *m = r[i];
+    if (*(const u16 *)m && !capturable(*(const u16 *)m)) return 0;
   }
   return 1;
 }
@@ -108,22 +98,18 @@ static void add_supply(u32 item, u32 amount) {
 }
 
 static void stock_capture(u8 *header) {
-  const u32 at = *(u32 *)(header + H_LARGE);
-  if (!save || at < 0x80 || at >= 0x10000 || (at & 3)) return;
-  const u8 *table = header + at;
+  if (!save) return;
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
   u32 pit = 0, shock = 0, monsters = 0, seen[3] = {0, 0, 0}; /* a monster listed twice counts once */
-  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-    const u32 data = *(const u32 *)(table + 12);
-    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
-    const u8 *m = header + data;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-      const u32 em = *(const u16 *)m;
-      if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
-      seen[em >> 5] |= 1u << (em & 31);
-      monsters++;
-      pit |= trap_works(em, 0);
-      shock |= trap_works(em, 1);
-    }
+  for (u32 i = 0; i < n; i++) {
+    const u8 *m = r[i];
+    const u32 em = *(const u16 *)m;
+    if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
+    seen[em >> 5] |= 1u << (em & 31);
+    monsters++;
+    pit |= trap_works(em, 0);
+    shock |= trap_works(em, 1);
   }
   if (!monsters) return;
   /* Neither works on a monster the table doesn't know: both. */
@@ -155,16 +141,11 @@ static s16 top_below(u8 *hunter, u32 below) {
 
 /* Whether the quest's large monster tables list `em`. */
 static int lists_large(u8 *header, u32 em) {
-  const u32 at = *(u32 *)(header + H_LARGE);
-  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
-  const u8 *table = header + at;
-  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-    const u32 data = *(const u32 *)(table + 12);
-    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
-    const u8 *m = header + data;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-      if (*(const u16 *)m == em) return 1;
-    }
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  for (u32 i = 0; i < n; i++) {
+    const u8 *m = r[i];
+    if (*(const u16 *)m == em) return 1;
   }
   return 0;
 }
@@ -180,34 +161,24 @@ static u32 map_areas(u16 *camp) {
 
 /* Whether any large monster the quest's tables list isn't a fortress siege's. */
 static int has_follower(u8 *header) {
-  const u32 at = *(u32 *)(header + H_LARGE);
-  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
-  const u8 *table = header + at;
-  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-    const u32 data = *(const u32 *)(table + 12);
-    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
-    const u8 *m = header + data;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-      const u32 em = *(const u16 *)m;
-      if (em && em != 7 && em != 50 && em != 55) return 1;
-    }
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  for (u32 i = 0; i < n; i++) {
+    const u8 *m = r[i];
+    const u32 em = *(const u16 *)m;
+    if (em && em != 7 && em != 50 && em != 55) return 1;
   }
   return 0;
 }
 
 /* Whether any large monster the quest's tables list is of a species that enrages (a rage chunk). */
 static int has_enrager(u8 *header) {
-  const u32 at = *(u32 *)(header + H_LARGE);
-  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
-  const u8 *table = header + at;
-  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-    const u32 data = *(const u32 *)(table + 12);
-    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
-    const u8 *m = header + data;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-      const u32 em = *(const u16 *)m;
-      if (em && *(const u32 *)(rf_em_chunks + em * EM_CHUNK_BYTES + EM_CHUNK_RAGE)) return 1;
-    }
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  for (u32 i = 0; i < n; i++) {
+    const u8 *m = r[i];
+    const u32 em = *(const u16 *)m;
+    if (em && *(const u32 *)(rf_em_chunks + em * EM_CHUNK_BYTES + EM_CHUNK_RAGE)) return 1;
   }
   return 0;
 }
@@ -234,22 +205,20 @@ static const u32 cloak_hard[CLOAK_EMS / 32] = {
     EM_BIT(64) | EM_BIT(65) | EM_BIT(71) | EM_BIT(75) | EM_BIT(76) | EM_BIT(78) | EM_BIT(81) | EM_BIT(88) |
         EM_BIT(89),
 };
+/* A monster's: 1 easy, 3 hard, else 2 (the Added monster's tiers too). */
+static u32 tier_of(u32 em) {
+  if (em >= CLOAK_EMS) return 2;
+  if (cloak_hard[em / 32] & EM_BIT(em)) return 3;
+  return cloak_easy[em / 32] & EM_BIT(em) ? 1 : 2;
+}
 static u32 cloak_weight(u8 *header) {
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  if (!n) return 2;
   u32 weight = 1;
-  const u32 at = *(u32 *)(header + H_LARGE);
-  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 2;
-  const u8 *table = header + at;
-  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-    const u32 data = *(const u32 *)(table + 12);
-    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
-    const u8 *m = header + data;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-      const u32 em = *(const u16 *)m;
-      if (!em) continue;
-      if (em >= CLOAK_EMS) weight = 2;
-      else if (cloak_hard[em / 32] & EM_BIT(em)) return 3;
-      else if (!(cloak_easy[em / 32] & EM_BIT(em))) weight = 2;
-    }
+  for (u32 i = 0; i < n; i++) {
+    const u32 em = *(const u16 *)r[i];
+    if (em && tier_of(em) > weight) weight = tier_of(em);
   }
   return weight;
 }
@@ -659,24 +628,19 @@ static void tie_quest(u8 *header) {
   piles = gathering;
   /* A slaying of something else isn't about the large monster that happens to be there. */
   const int hunt = header[H_TYPE] != DELIVERY && !sneakable(header, 0);
-  const u32 at = *(u32 *)(header + H_LARGE);
   /* A training quest's are its rewards alone: what it's played for, not its monster's parts. */
-  if (!training && in_file(at) && !(at & 3)) {
-    const u8 *table = header + at;
-    for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
-      const u32 data = *(const u32 *)(table + 12);
-      if (!in_file(data) || (data & 1)) continue;
-      const u8 *m = header + data;
-      for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
-        const u32 em = *(const u16 *)m;
-        if (!em || em >= SPECIES) continue;
-        const rf_span *s = (const rf_span *)rf_pact_drops + band * SPECIES + em;
-        const u16 *items = (const u16 *)(rf_pact_drops + BANDS * SPECIES * sizeof(rf_span));
-        for (u32 j = 0; j < s->count; j++) {
-          const u32 item = items[s->first + j] & ~OWN;
-          tie(item);
-          if (hunt && (items[s->first + j] & OWN)) own[item >> 5] |= 1u << (item & 31);
-        }
+  if (!training) {
+    const u8 *r[LARGE_MAX];
+    const u32 n = large_records(header, r);
+    for (u32 i = 0; i < n; i++) {
+      const u32 em = *(const u16 *)r[i];
+      if (!em || em >= SPECIES) continue;
+      const rf_span *s = (const rf_span *)rf_pact_drops + band * SPECIES + em;
+      const u16 *items = (const u16 *)(rf_pact_drops + BANDS * SPECIES * sizeof(rf_span));
+      for (u32 j = 0; j < s->count; j++) {
+        const u32 item = items[s->first + j] & ~OWN;
+        tie(item);
+        if (hunt && (items[s->first + j] & OWN)) own[item >> 5] |= 1u << (item & 31);
       }
     }
   }

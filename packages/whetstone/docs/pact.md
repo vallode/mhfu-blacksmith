@@ -69,6 +69,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | No rapid fire, Crag or Clust          | 2      |
 | Solo: your Comrade stays home         | 1      |
 | Cursed: a negative armor skill        | 1/2    |
+| Added monster: another to hunt        | 2/3    |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -187,8 +188,8 @@ a Comrade has had 20 frames at most before it goes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
-The penalties that change the large monsters (Hunted, Frenzied, Unseen and
-Cloaked) have [a page of their own](pact-monsters.md).
+The penalties that change the large monsters (Hunted, Frenzied, Unseen,
+Cloaked and Added monster) have [a page of their own](pact-monsters.md).
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap

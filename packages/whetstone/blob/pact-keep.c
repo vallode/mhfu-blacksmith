@@ -444,8 +444,13 @@ static void seal(u8 *q) {
       if (hunter && !bowgun(hunter)) continue;
       if (offer[k].penalty != JAMMED && !live_pouch(hunter)) continue;
     }
-    /* Nor Break's, where the goal it would take is no longer free. */
-    if (offer[k].penalty == BREAK && *(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8)) continue;
+    /* Nor Break's or the Added monster's, where the goal it would take is no longer free. */
+    if ((offer[k].penalty == BREAK || offer[k].penalty == ADDED || offer[k].penalty == ADDED2) &&
+        *(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8))
+      continue;
+    /* Nor the Added monster's, where it isn't held for the pact any more. */
+    if ((offer[k].penalty == ADDED || offer[k].penalty == ADDED2) && (added.phase != ADDED_HELD || !added_track(q + HUD_QUEST)))
+      continue;
     /* Nor a curse that names no skill. */
     if (is_curse(offer[k].penalty) && curse == NO_CURSE) continue;
     sealed |= (u8)(1u << k);
@@ -495,6 +500,8 @@ static void seal(u8 *q) {
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
     case SOLO: send_home(); break;
+    case ADDED:
+    case ADDED2: added_release(q); break;
     case CURSE:
     case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;

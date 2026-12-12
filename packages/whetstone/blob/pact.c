@@ -350,6 +350,8 @@ enum {
   CLOAKED2,
   CLOAKED3,
   CAPTURE_ONLY,
+  ADDED,
+  ADDED2,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -400,6 +402,9 @@ enum {
 #define NEEDS_CLOAK3 0x8000000
 /* A clock that can fail the quest: not a gathering quest, which time over wins (a delivery of none, or of a Paw Pass). */
 #define NEEDS_CLOCK 0x10000000
+/* The Added monster's, by its weight: one was picked and is held as the quest loaded (pact-added.c). */
+#define NEEDS_ADDED2 0x20000000
+#define NEEDS_ADDED3 0x40000000
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -452,6 +457,8 @@ static const struct {
     {"Cloaked: monsters turn invisible", 2, 21, NEEDS_CLOAK2},
     {"Cloaked: monsters turn invisible", 3, 21, NEEDS_CLOAK3},
     {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
+    {"Added monster", 2, 23, NEEDS_ADDED2}, /* put_penalty() names it */
+    {"Added monster", 3, 23, NEEDS_ADDED3},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -459,13 +466,23 @@ static const struct {
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
+/* A set of penalties: there are more than 32. */
+typedef unsigned long long penalties_t;
+#define PBIT(p) ((penalties_t)1 << (p))
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
  * monsters' attack and Capture or nothing, idle or free on one never
- * fought. Group 0 is free: it was the monsters' health, which made hunts
- * long rather than hard.
+ * fought, and the Added monster, which is to be hunted; the Added monster
+ * Break, whose goal it takes, and Capture or nothing where it can't be
+ * captured (added_bars, pact-added.c). Group 0 is free: it was the monsters'
+ * health, which made hunts long rather than hard.
  */
-static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) : 0); }
+#define ADDED_GROUP 23
+static u32 added_bars(void);
+static u32 bars(u32 p) {
+  if (p == ADDED || p == ADDED2) return BIT(ADDED_GROUP) | added_bars();
+  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) : 0);
+}
 /*
  * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
  * times a hard pact's amount of its rare item it gives, and the penalties a
@@ -474,13 +491,13 @@ static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | 
 static const struct {
   u16 percent;
   u8 amount;
-  u32 leaves_out;
+  penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, BIT(ONE_CART) | BIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
-    {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
-    {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
-    {800, 4, BIT(NO_FLASH) | BIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
-    {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
+    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
+    {500, 3, PBIT(WEARY)},                  /* Exhausted is Weary, worse */
+    {700, 4, PBIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
+    {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
+    {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
@@ -613,8 +630,8 @@ static u8 voted;
 static struct rf_vote *vote;
 static u32 deal;
 static u8 ready;
-/* The penalties never offered online: about one hunter alone (new_quest). */
-#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2)
+/* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
+#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3)
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 atk_up, frail;
@@ -843,6 +860,8 @@ static const struct {
 #define COLUMN 7 /* pixels a column at GLYPH */
 #define CARD_W 144
 
+#include "pact-added.c"
+
 #include "pact-quest.c"
 
 #include "pact-offers.c"
@@ -1056,12 +1075,14 @@ static void pad(u8 *ctrl) {
 /*
  * No combines: the quest START menu's Combine, the only way to combine in a
  * quest, is greyed, and the game refuses it. Open already when the pact is
- * sealed, it closes the menu. Solo's skip of the quest end's despawn (skip_despawn) comes the same way.
+ * sealed, it closes the menu. Solo's skip of the quest end's despawn (skip_despawn) and the Added
+ * monster's hold of the per-frame track call (added_call) come the same way.
  */
 #define MENU_COMBINE 1
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   skip_despawn(arg);
+  added_call(arg);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;
@@ -1092,6 +1113,7 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_QUEST_LOAD, added_load);
   rf_on(RF_HOOK_MENU, menu_hook);
   rf_on(RF_HOOK_MENU, dry_call);
   rf_on(RF_HOOK_MENU, cloak_call);
