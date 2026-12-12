@@ -84,6 +84,7 @@ __attribute__((weak)) void rf_swap_confirm_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_swap_confirm_menu_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_quest_time_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_felyne_fling_init(u32 reason, u8 *save);
@@ -254,6 +255,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_light_sensitivity_init) rf_light_sensitivity_init(reason, save);
   if (rf_helmet_init) rf_helmet_init(reason, save);
   if (rf_mitigation_init) rf_mitigation_init(reason, save);
+  if (rf_quest_time_init) rf_quest_time_init(reason, save);
   if (rf_two_comrades_init) rf_two_comrades_init(reason, save);
   if (rf_felyne_fling_init) rf_felyne_fling_init(reason, save);
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
