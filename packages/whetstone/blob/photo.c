@@ -504,6 +504,15 @@ static int ready(const u8 *r, const u8 *p) {
 static void pad_hook(u8 *ctrl) {
   frames++;
   if (in_town) running = 0; /* the town's calls ran, or didn't */
+  /*
+   * The village's START menu pauses the game as it opens and unpauses as it closes, which
+   * leaves the byte at 4 for game_task to clear, and the town never runs it. Cleared here, as
+   * game_task would the next frame, so photo mode (the menu's entry or the chord) and anything
+   * else that tests the byte sees the game running. Not in a quest, which has game_task.
+   */
+  if (!on && save[PAUSE] == UNPAUSING && frames - quest_at > 2 && frames - town_at <= 2) {
+    save[PAUSE] = 0;
+  }
   /* Once every feature has started, so the village's Save game keeps the top row. */
   if (!listed) {
     listed = 1;

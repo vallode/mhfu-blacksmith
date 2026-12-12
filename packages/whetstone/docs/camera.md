@@ -361,7 +361,12 @@ Hook 8 takes the skipped calls. The town's frame gets the town object, whose
 state (its first word) is 0 while the hunter walks about (12 in the START
 menu): photo mode starts only then. It still calls `pause`, for the sound and
 for the refusal online, and on leaving writes 0 over `unpause`'s 4, which only
-`game_task` clears.
+`game_task` clears. The village's START menu calls `pause` as it opens (EU
+0x08849350) and `unpause` as it closes (0x088493DC), so after it the byte stays
+4 for as long as the town runs, and a start that needs the byte at 0 (the
+menu's Photo mode entry, or the chord) was refused every time. The pad hook
+writes that 0 itself, in town only (the town's frame seen in the last two
+frames, no quest frame); in a quest it's `game_task`'s.
 
 The panel's time and looks (`blob/photo-panel.c`, `blob/photo-look.c`):
 
