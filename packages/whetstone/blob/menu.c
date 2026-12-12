@@ -421,6 +421,8 @@ static void draw(u8 *q) {
   l.bar_x = (u16)(l.x + 6), l.bar_y = (u16)(l.text_y - 2), l.bar_w = (u16)(l.w - 12);
   l.bar_h = (u16)(line + 1);
   l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
+  /* On a wider screen with HUD width (ratio.c): the list goes right and its help left. */
+  if (rf_ratio_side) rf_ratio_side(RF_RATIO_RIGHT);
   rf_call8(rf_box, (u32)q, (u32)&l, (u32)title, (u32)-1, ALPHA, NAMES_STRINGS, 0, 0);
   /* The disc's version at the title bar's right end. */
   const u32 right = l.x + l.w - 8;
@@ -463,10 +465,12 @@ static void draw(u8 *q) {
   }
   rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X),
            (u32)(l.text_y + (row - top + 1) * line), ARROWS_W, ARROWS_ALPHA, 0, 0, 0);
+  if (rf_ratio_side) rf_ratio_side(RF_RATIO_LEFT);
   if (shown_tab[row]->help) {
     ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &help_rect,
                                                                     shown_tab[row]->help, ALPHA);
   }
+  if (rf_ratio_side) rf_ratio_side(RF_RATIO_AUTO);
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
