@@ -352,6 +352,8 @@ enum {
   CAPTURE_ONLY,
   ADDED,
   ADDED2,
+  SOULLINK,
+  SOULLINK2,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -406,6 +408,12 @@ enum {
 #define NEEDS_ADDED2 0x20000000
 #define NEEDS_ADDED3 0x40000000
 /*
+ * Online, two hunters on the quest or more, and Soullink's talk with the
+ * server linked (pact-vote.c). The server keeps this bit only where two or
+ * more vote (apps/adhoc-server/src/pacts.ts, PARTY).
+ */
+#define NEEDS_PARTY 0x80000000u
+/*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
  * any other. A faint while the quest is under way loses it; finishing
@@ -459,6 +467,8 @@ static const struct {
     {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
     {"Added monster", 2, 23, NEEDS_ADDED2}, /* put_penalty() names it */
     {"Added monster", 3, 23, NEEDS_ADDED3},
+    {"Soullink: Comrade shares health", 2, 19, NEEDS_COMRADE},
+    {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -493,9 +503,9 @@ static const struct {
   u8 amount;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
+    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2)}, /* Glass holds one cart already, its health below Frail's; with Soullink, any hit fails */
     {500, 3, PBIT(WEARY)},                  /* Exhausted is Weary, worse */
-    {700, 4, PBIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
+    {700, 4, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2)}, /* Bleeding takes health down further than Frail; with Soullink, everyone bleeds */
     {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
@@ -718,6 +728,11 @@ static u32 perked;    /* the pact's Guild perks owned (bit RF_PACT_*), read as t
 static u8 redraws;    /* Second Look: a card to draw again this quest */
 static u8 winded;     /* Second Wind: the jackpot outlasted a faint, and lost its speed bonus */
 static u8 down;       /* the hunter was at 0 health last frame */
+/* Soullink (pact-soul.c): SOULLINK (with the Comrades) or SOULLINK2 (the party, online) sealed; 0 for none. */
+static u8 souled;
+static void soul_forget(void);
+static void soul_seal(u32 p);
+static void soul_frame(u8 *hunter);
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
@@ -876,6 +891,8 @@ static const struct {
 
 #include "pact-cloak.c"
 
+#include "pact-soul.c"
+
 /*
  * The game stopped while the window is open, by its own pause (photo.c), and
  * the sound with it. The menus' sounds still play, as in the game's pauses.
@@ -991,6 +1008,7 @@ static void pad(u8 *ctrl) {
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
   if (state != IDLE && !rf_game_task_loaded()) {
     if (voted) rf_vote_end();
+    soul_forget();
     voted = 0;
     state = IDLE;
     uncurse();

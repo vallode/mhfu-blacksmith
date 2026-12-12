@@ -500,6 +500,8 @@ static void seal(u8 *q) {
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
     case SOLO: send_home(); break;
+    case SOULLINK:
+    case SOULLINK2: soul_seal(offer[k].penalty); break;
     case ADDED:
     case ADDED2: added_release(q); break;
     case CURSE:
@@ -700,8 +702,9 @@ static void keep(u8 *q) {
   }
   edge_seen = *edge;
   if (cursed) curse_frame(q, hunter);
-  if (!jackpot) return;
   const int under_way = !q[HUD_QUEST + QUEST_STATE];
+  if (souled && under_way) soul_frame(hunter);
+  if (!jackpot) return;
   if (jackpot == GLASS) {
     clamp(hunter, UNIT_HP_MAX, 1);
     clamp(hunter, UNIT_HP, 1);

@@ -46,8 +46,9 @@ who took the quest, as the hall's state packets say
 - **Rewards.** Each disc draws its own, from its own pool: a reward fits its
   own hunter (pieces new to them, items for its weapon).
 - **Left out online:** the penalties about one hunter alone: Hunted and
-  Unseen (monsters after "you"), Cursed (a skill drawn for each hunter) and
-  Solo. The jackpot odds are the window's own: the jackpot perks
+  Unseen (monsters after "you"), Cursed (a skill drawn for each hunter),
+  Solo and the Comrades' Soullink (no Comrades come online; the party's own
+  Soullink takes its place). The jackpot odds are the window's own: the jackpot perks
   are one hunter's. Second Look's redraw is off. Your Terms still changes a
   card's reward, which is the hunter's own.
 
@@ -78,3 +79,50 @@ decision), and sends it to every voter when anything changes.
   quest, asking afresh about the same quest (the party went out on it
   again) starts a new vote.
 - A player's PACTs are answered at most 10 a second.
+
+## Soullink
+
+Soullink online ("Soullink: party shares health", weight 2) is the party's
+health: every hunter on the quest shares one, as the Comrades do offline
+([Soullink](pact.md#soullink): shares of each hunter's own most health, red
+health, the faint). A disc offers it only with its talk linked, by a bit
+of the penalties that fit (`NEEDS_PARTY`, the top one); the server keeps that
+bit only where two hunters or more vote, so a hunter alone online never has
+it.
+
+The whole is the server's (`apps/adhoc-server/src/souls.ts`), as one disc
+can't tell another hunter's own hits from the changes it was handed. Once
+sealed, the disc sends SOUL from the vote's socket (port 20105): the vote's
+seed, which names the quest, and its own hunter's changes since the seal as a
+running sum of shares (a hit down, a heal up) and its hunter's faints as
+the disc counts them, at most ten a second while
+it changes and every half second while it doesn't. The server adds each
+sum's growth to the whole, at most full, and answers with SOUL_STATE: the
+whole, how much of that hunter's sum it has counted, and how many times the
+whole ran out on that hunter's change. It sends the state to every hunter of
+the quest when the whole changes.
+
+- The disc shows the whole with what of its own sum the server hasn't
+  counted yet, so a hit shows at once. While the whole is at 0 waiting
+  for the server's word on whose faint it is, the hunter keeps 1 health.
+- **Running out** is one faint, of the hunter whose change it was: their
+  count goes up, they faint (as offline) and the whole is full again for
+  everyone. Online, the quest's three faints are the party's, so the
+  others don't faint with them.
+- The game's own faint (a hit past the health shown) is one more faint in
+  the disc's count, sent. The server takes a count ahead of its own as the
+  whole run out (full again for everyone), and the disc takes the server's
+  count when it's ahead, so a faint both sides saw is counted once. The
+  hunter takes no part until they're back from the cart, and keeps their
+  own health until the server has caught up; a cart's refill isn't a heal.
+- With no word from the server for 10 seconds, the hunter's health is their
+  own until it answers again; 20 seconds more, and the pact isn't held: no
+  more link, and no reward or marks for it. A state for another quest's
+  seed, or with a whole out of range, is ignored. Leaving the quest, or the
+  net going down, closes the socket. The vote's socket stays open for 3
+  seconds after it's decided, for the seal to take it up.
+- A player's SOULs are answered at most 15 a second; a quest holds 8 hunters
+  at most. A hall keeps 4 quests' at once (two parties, or a disc still on
+  the last quest), the least lately heard from going first, until the hall's
+  group is gone. A hunter's first SOUL to a quest sets where their sum and
+  faints start, so a server restarted mid-quest counts nothing twice.

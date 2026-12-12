@@ -7,6 +7,7 @@ import { PACT_VOTE_OBJECTS } from "../src/blob/pact-vote-object.js";
 import { pactObjects } from "../src/patches/pact.js";
 import { readFileSync } from "node:fs";
 import { apart, channels, seen } from "./colour-vision.js";
+import { saved } from "./save-data.js";
 import {
   ANY_LEVEL,
   B,
@@ -14,6 +15,7 @@ import {
   EXTERNS,
   FREE_SLOT_FN,
   HEADER,
+  HUNTER,
   LARGE,
   LEVEL_FN,
   POOL,
@@ -34,6 +36,10 @@ const THIRD_MAC = [0x02, 0, 0, 0, 0, 0x03];
 const MAGIC = 0x314b4e4c;
 const PACT = 17;
 const PACT_STATE = 18;
+const SOUL = 19;
+const SOUL_STATE = 20;
+const FULL = 0x10000;
+const PARTY = 0x80000000;
 const WOULD_BLOCK = 0x80410709;
 const PORT = 20105;
 enum Phase {
@@ -93,6 +99,8 @@ function online(options: { mac?: number[]; cleared?: (id: number) => number } = 
   const bytes = (at: number, n: number) =>
     Buffer.from(Array.from({ length: n }, (_, k) => cpu.u8(at + k)));
   const sent: Pact[] = [];
+  const souls: { seed: number; sum: number; faints: number }[] = [];
+  let lastSeed = 0x1234567;
   const inbox: Buffer[] = [];
   let sockets = 0;
   let closed = 0;
@@ -114,6 +122,12 @@ function online(options: { mac?: number[]; cleared?: (id: number) => number } = 
     assert.equal(arg(2), PORT);
     const p = bytes(arg(3), arg(4));
     assert.equal(p.readUInt32LE(0), MAGIC);
+    if (p[4] === SOUL) {
+      assert.equal(p.length, 20);
+      assert.equal(p[16], 1, "version");
+      souls.push({ seed: p.readUInt32LE(8), sum: p.readInt32LE(12), faints: p.readUInt16LE(18) });
+      return 0;
+    }
     assert.equal(p[4], PACT);
     assert.equal(p.length, 20);
     assert.equal(p[11], 1, "version");
@@ -142,6 +156,19 @@ function online(options: { mac?: number[]; cleared?: (id: number) => number } = 
   return {
     q,
     sent,
+    souls,
+    seed: () => lastSeed,
+    /** The server's SOUL_STATE. */
+    soul: (pool: number, counted: number, faints = 0, seed = lastSeed) => {
+      const p = Buffer.alloc(24);
+      p.writeUInt32LE(MAGIC, 0);
+      p[4] = SOUL_STATE;
+      p.writeUInt32LE(seed, 8);
+      p.writeInt32LE(pool, 12);
+      p.writeInt32LE(counted, 16);
+      p.writeUInt16LE(faints, 20);
+      inbox.push(p);
+    },
     goOnline,
     sockets: () => sockets,
     closed: () => closed,
@@ -168,7 +195,8 @@ function online(options: { mac?: number[]; cleared?: (id: number) => number } = 
       p.writeUInt16LE(o.quest ?? sent.at(-1)!.quest, 8);
       p[10] = phase;
       p[11] = voters.length;
-      p.writeUInt32LE(o.seed ?? 0x1234567, 12);
+      if (o.seed) lastSeed = o.seed;
+      p.writeUInt32LE(o.seed ?? lastSeed, 12);
       p.writeUInt32LE((o.kinds ?? sent.at(-1)!.kinds) >>> 0, 16);
       p.writeUInt16LE(o.left ?? 200, 20);
       p[22] = o.taken ?? 0;
@@ -281,9 +309,9 @@ test("the window doesn't stop the game online; votes go to the server; the host'
   );
   closeWindow(d.q);
   const sends = d.sent.length;
-  for (let k = 0; k < 60; k++) d.q.frame();
+  for (let k = 0; k < 100; k++) d.q.frame();
   assert.equal(d.sent.length, sends, "decided: no more asking");
-  assert.ok(d.closed() >= 1, "and its socket closed");
+  assert.ok(d.closed() >= 1, "and its socket closed, once no Soullink takes it up");
 });
 
 test("the host is told it decides, and the others' votes show as paw prints on the cards", () => {
@@ -526,4 +554,229 @@ test("a hunter not in the vote isn't its host, even with nobody hosting", () => 
   });
   d.q.frame();
   assert.ok(d.q.frame().some((l) => l.includes("You decide")));
+});
+
+// ---------------------------------------------------------------------------
+// Soullink online: the party's health, kept by the server (apps/adhoc-server/src/souls.ts).
+
+const HP = 0x2e4;
+const RED = 0x41c;
+const MOST = 0x41e;
+const HIT = 0x285;
+const soullink = (o: { penalty: string }) => o.penalty === "Soullink: party shares health";
+
+/** Online with Soullink decided: the hunter at 100 health, its socket's SOULs from the seal on. */
+function souled() {
+  for (let n = 1; n < 400; n++) {
+    const d = online();
+    begin(d, n);
+    assert.ok(d.sent[0]!.kinds & PARTY, "a disc with Soullink's talk says so");
+    const seed = Math.imul(n, 0x9e3779b1) >>> 0 || 1;
+    d.state(Phase.Voting, { kinds: d.sent[0]!.kinds, seed });
+    d.q.frame();
+    const list = offers(d.q.frame());
+    const k = list.findIndex(soullink);
+    if (k < 0) continue;
+    d.q.cpu.setU16(HUNTER + MOST, 100);
+    d.q.cpu.setU16(HUNTER + HP, 100);
+    d.q.cpu.setU16(HUNTER + RED, 100);
+    d.state(Phase.Decided, { kinds: d.sent[0]!.kinds, taken: 1 << k });
+    d.q.frame();
+    closeWindow(d.q);
+    return d;
+  }
+  throw new Error("Soullink never offered");
+}
+const hp = (d: { q: Quest }) => (d.q.cpu.u16(HUNTER + HP) << 16) >> 16;
+
+test("Soullink for the party only where the server keeps PARTY: a party of two or more", () => {
+  for (let n = 1; n < 200; n++) {
+    const d = online();
+    begin(d, n);
+    d.state(Phase.Voting, {
+      kinds: d.sent[0]!.kinds & ~PARTY,
+      seed: Math.imul(n, 0x9e3779b1) >>> 0 || 1,
+    });
+    d.q.frame();
+    assert.ok(!offers(d.q.frame()).some(soullink));
+  }
+  souled();
+});
+
+test("Soullink online: the hunter's changes go to the server, and their health is the server's whole", () => {
+  const d = souled();
+  for (let k = 0; k < 20; k++) d.q.frame();
+  assert.equal(d.souls.at(-1)!.seed, d.seed(), "the vote's seed");
+  assert.equal(d.souls.at(-1)!.sum, 0);
+  // Nothing heard yet: their health is their own.
+  d.q.cpu.setU16(HUNTER + HP, 75);
+  d.q.frame();
+  assert.equal(hp(d), 75);
+  const quarter = d.souls.length;
+  for (let k = 0; k < 4; k++) d.q.frame();
+  assert.equal(d.souls.at(-1)!.sum, -FULL / 4, "sent soon after the change");
+  assert.ok(d.souls.length > quarter);
+  // The server counted it, and another hunter's quarter too.
+  d.soul(FULL / 2, -FULL / 4);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 50);
+  assert.equal(
+    d.q.cpu.u16(HUNTER + RED),
+    75,
+    "their own hit's red stays; another's isn't red to win back",
+  );
+  // A hit the server hasn't counted yet shows at once.
+  d.q.cpu.setU16(HUNTER + HP, 40);
+  d.q.frame();
+  assert.equal(hp(d), 40);
+  // Its counting changes nothing more.
+  d.soul(FULL * 0.4, (-FULL * 0.35) | 0);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 40);
+  // A heal past full: at most full.
+  d.q.cpu.setU16(HUNTER + HP, 100);
+  d.soul(FULL, 0);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 100);
+  // Every half second with nothing new.
+  const before = d.souls.length;
+  for (let k = 0; k < 31; k++) d.q.frame();
+  assert.ok(d.souls.length - before >= 2 && d.souls.length - before <= 3);
+});
+
+test("Soullink online: the whole run out on this hunter's change is their faint; on another's, it's full", () => {
+  const d = souled();
+  d.soul(FULL, 0);
+  d.q.frame();
+  // Another hunter's change ran it out: full again, no faint here.
+  d.soul(FULL, 0, 0);
+  d.q.cpu.setU16(HUNTER + HP, 90);
+  d.q.frame();
+  d.soul(FULL, -FULL / 10, 0);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 100);
+  // This hunter's: the game's faint, asked for once.
+  d.soul(FULL, -FULL / 10, 1);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 0);
+  assert.equal(d.q.cpu.u8(HUNTER + HIT), 2);
+  d.q.cpu.setU8(HUNTER + HIT, 0);
+  for (let k = 0; k < 5; k++) d.q.frame();
+  assert.equal(d.q.cpu.u8(HUNTER + HIT), 0);
+  // Back from the cart: the refill isn't a heal, and isn't sent.
+  const sum = d.souls.at(-1)!.sum;
+  d.q.cpu.setU16(HUNTER + HP, 100);
+  d.soul(FULL, sum, 1);
+  for (let k = 0; k < 20; k++) d.q.frame();
+  assert.equal(d.souls.at(-1)!.sum, sum);
+  assert.equal(hp(d), 100);
+});
+
+test("Soullink online: the game's own faint is one more of this hunter's, sent, and counted once", () => {
+  const d = souled();
+  assert.equal(d.closed(), 0, "the vote's socket stays Soullink's");
+  d.soul(FULL, 0);
+  d.q.frame();
+  d.q.cpu.setU16(HUNTER + HP, 0);
+  for (let k = 0; k < 5; k++) d.q.frame();
+  assert.deepEqual(
+    { sum: d.souls.at(-1)!.sum, faints: d.souls.at(-1)!.faints },
+    { sum: 0, faints: 1 },
+    "the faint said, not a hit to the whole",
+  );
+  assert.equal(d.q.cpu.u8(HUNTER + HIT), 0, "no hit added to the game's own");
+  // Back before the server's caught up: their health is their own, and no faint.
+  d.q.cpu.setU16(HUNTER + HP, 100);
+  d.soul(FULL / 2, 0, 0);
+  for (let k = 0; k < 5; k++) d.q.frame();
+  assert.equal(hp(d), 100);
+  // Caught up: no second faint.
+  d.soul(FULL, 0, 1);
+  for (let k = 0; k < 5; k++) d.q.frame();
+  assert.equal(d.q.cpu.u8(HUNTER + HIT), 0);
+  assert.equal(hp(d), 100);
+  assert.equal(d.souls.at(-1)!.faints, 1);
+});
+
+test("Soullink online: the server counting the faint first, then the game's own, is one faint", () => {
+  const d = souled();
+  d.soul(FULL, 0, 1);
+  d.q.cpu.setU16(HUNTER + HP, 0); // the same hit, fainting them in the game
+  for (let k = 0; k < 5; k++) d.q.frame();
+  assert.equal(d.souls.at(-1)!.faints, 1);
+  d.q.cpu.setU16(HUNTER + HP, 100);
+  for (let k = 0; k < 5; k++) d.q.frame();
+  assert.equal(d.q.cpu.u8(HUNTER + HIT), 0);
+  assert.equal(hp(d), 100);
+});
+
+test("Soullink online: no word from the server for long, and the pact isn't held", () => {
+  const d = souled();
+  for (let k = 0; k < 300 + 600 + 5; k++) d.q.frame();
+  const sends = d.souls.length;
+  assert.ok(d.closed() >= 1, "the socket closed");
+  for (let k = 0; k < 40; k++) d.q.frame();
+  assert.equal(d.souls.length, sends, "no more SOULs");
+  // An answer now changes nothing.
+  d.soul(FULL / 2, 0);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 100);
+  d.q.complete();
+  d.q.frame();
+  assert.equal(d.q.cpu.u16(saved("pact_marks")), 0, "no marks for a pact not held");
+});
+
+test("Soullink online: a pact held to the end pays its marks", () => {
+  const d = souled();
+  for (let k = 0; k < 20; k++) d.q.frame();
+  d.soul(FULL, 0);
+  d.q.frame();
+  d.q.complete();
+  d.q.frame();
+  assert.ok(d.q.cpu.u16(saved("pact_marks")) >= 2);
+});
+
+test("Soullink online: a state for another seed, or a whole out of range, changes nothing; no word lately leaves the health its own", () => {
+  const d = souled();
+  d.soul(FULL / 2, 0, 0, 0x7654321);
+  d.soul(FULL + 1, 0);
+  d.soul(-1, 0);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 100);
+  d.soul(FULL / 2, 0);
+  d.q.frame();
+  d.q.frame();
+  assert.equal(hp(d), 50);
+  for (let k = 0; k < 310; k++) d.q.frame();
+  d.q.cpu.setU16(HUNTER + HP, 45);
+  d.q.frame();
+  assert.equal(hp(d), 45, "the server's gone quiet: their own");
+});
+
+test("Soullink online: leaving the quest stops the SOULs and closes the socket; offline closes it too", () => {
+  const d = souled();
+  for (let k = 0; k < 20; k++) d.q.frame();
+  d.q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task\0"));
+  d.q.frame();
+  const sends = d.souls.length;
+  const closed = d.closed();
+  for (let k = 0; k < 40; k++) d.q.frame();
+  assert.equal(d.souls.length, sends);
+  assert.ok(closed >= 1);
+  const e = souled();
+  for (let k = 0; k < 20; k++) e.q.frame();
+  const before = e.closed();
+  e.goOnline(false);
+  e.q.frame();
+  assert.equal(e.closed(), before + 1);
+  const sends2 = e.souls.length;
+  for (let k = 0; k < 20; k++) e.q.frame();
+  assert.equal(e.souls.length, sends2, "nothing sent offline");
 });
