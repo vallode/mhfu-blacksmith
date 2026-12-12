@@ -27,6 +27,18 @@
  * the group and shuts the net down again. While it's on, the row's help
  * counts the others heard, and those of them in the local hunter's place.
  *
+ * The connect dialog only starts in the village with no quest taken. A
+ * quest holds the system's volatile memory (sceKernelVolatileMemLock, from
+ * its departure to its end), which the dialog takes before it runs: started
+ * in a quest, it waits until the quest ends, and a dialog nobody runs any
+ * more keeps the game's save dialog from starting ("Checking for Memory
+ * Stick Duo" for good, or a save error). So Online set in a quest, or with
+ * one taken, joins once the hunter is back in the village with none. And a
+ * join that's given up on (its time is up, or the row is set OFF) while its
+ * dialog is open runs the dialog to its end first (NET_SHUT): the system has
+ * no way to stop one, but the player can cancel it, and PPSSPP's gives up
+ * by itself after 15 s and waits for Back.
+ *
  * The socket also carries link.c's packets (Link to Discord), to and from
  * the beacon's MAC, which Whetstone's server announces in the group.
  */
@@ -58,6 +70,10 @@ extern const u8 rf_ghost_scan[];       /* sceNetAdhocctlScan */
 extern const u8 rf_ghost_scan_info[];  /* sceNetAdhocctlGetScanInfo */
 extern const u8 rf_ghost_add_handler[]; /* sceNetAdhocctlAddHandler */
 extern const u8 rf_ghost_netconf[];    /* sceUtilityNetconfInitStart: join's dialog, a call hall-marks.c's part hooks */
+extern const u8 rf_ghost_netconf_status[]; /* sceUtilityNetconfGetStatus: 0 once no dialog is open */
+extern const u8 rf_ghost_netconf_update[]; /* sceUtilityNetconfUpdate */
+extern const u8 rf_ghost_netconf_shut[];   /* sceUtilityNetconfShutdownStart */
+extern u8 *const rf_ghost_town[];          /* the global holding the town object, with the quest-taken flag */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
@@ -69,6 +85,11 @@ void rf_link_packet(const u8 *in, u32 size);
 
 #define OWN 0x28        /* the players table's own index (u32) */
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
+#define TOWN_TAKEN 0x12d91 /* the town object's u8: a quest is taken (contract-fee.c's) */
+/* sceUtilityNetconfGetStatus: the dialog's steps. */
+#define DIALOG_RUNNING 2
+#define DIALOG_FINISHED 3
+#define DIALOG_SPEED 2 /* sceUtilityNetconfUpdate's argument, as the net code passes it */
 #define ONLINE ((u32)rf_ghost_online) /* EU and US 0xF7A57C, JP 0xF7A3BC */
 
 /* A queue entry: +0 type, +4 player, +8.. the record's bytes from +0x10. */
@@ -356,7 +377,10 @@ _Static_assert(sizeof(struct identity) == 96, "identity");
 _Static_assert(__builtin_offsetof(struct identity, name) == 4, "name");
 _Static_assert(__builtin_offsetof(struct identity, gear) == 24, "gear");
 
-enum { NET_OFF, NET_UP, NET_SCAN, NET_JOIN, NET_ON, NET_DOWN };
+enum { NET_OFF, NET_UP, NET_SCAN, NET_JOIN, NET_ON, NET_DOWN, NET_SHUT };
+/* What a join given up on with its dialog open does once NET_SHUT has run the dialog to its end. */
+enum { THEN_OFF, THEN_FAILED, THEN_CONNECT };
+static u32 shut_then;
 /* Why the net went down by itself, for the row: none, not Whetstone's server, or no connection. */
 enum { FINE, BAD_SERVER, FAILED };
 static u32 trouble;
@@ -365,6 +389,8 @@ static volatile u32 scanned;
 static s32 scan_handler = -1;
 /* The game is online (the Gathering Hall), as pad last read it: the ghosts' net stays off. */
 static u32 hall_online;
+/* In the village with no quest taken, as pad last read it: join's dialog may start. */
+static u32 town_now;
 /* The scan listed GROUP: someone's in it, so the join is JOIN_ADHOC. */
 static u32 group_listed;
 /* This try's join is JOIN_ADHOC; should it fail (the group gone meanwhile), the next try connects. */
@@ -808,20 +834,78 @@ static s32 start_scan(void) {
   return ((call_fn)rf_ghost_scan)();
 }
 
-/* The net goes down by itself: why, for the row. */
-static void give_up(u32 why) {
+/* The net goes down: why, for the row; `want` stays as the row has it. */
+static void go_down(u32 why) {
   drop_scan_handler();
   group_listed = 0;
   joining = 0;
   if (rf_ghost_link[0] != PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
   trouble = why;
-  rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
   rf_ghost_box.net = NET_DOWN;
   net_frames = 0;
 }
 
-/* The net, a step a frame: up, scan, join, on, and down again. */
-static void network(void) {
+/* The net goes down by itself: why, for the row. */
+static void give_up(u32 why) {
+  go_down(why);
+  rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
+}
+
+/* Back up again at once, connecting: the group went between the scan and the join. */
+static void reconnect(void) {
+  give_up(FINE);
+  connect_next = 1;
+  rf_ghost_box.want = 1;
+}
+
+static void join_over(u32 then) {
+  if (then == THEN_CONNECT) {
+    reconnect();
+  } else if (then == THEN_FAILED) {
+    give_up(FAILED);
+  } else {
+    go_down(FINE);
+  }
+}
+
+static s32 dialog_status(void) { return ((s32(*)(void))rf_ghost_netconf_status)(); }
+
+/*
+ * A join given up on: down now, or once its dialog is shut. Left open with
+ * nothing to run it, the dialog would keep every other system dialog (the
+ * game's saves) from starting.
+ */
+static void end_join(u32 then) {
+  if (dialog_status() > 0) {
+    shut_then = then;
+    rf_ghost_box.net = NET_SHUT;
+    net_frames = 0;
+    return;
+  }
+  join_over(then);
+}
+
+/* NET_SHUT: the dialog runs, and is shut once it's finished, as the net code's own error step does. */
+static void shut_dialog(void) {
+  const s32 status = dialog_status();
+  if (status == DIALOG_RUNNING) {
+    ((s32(*)(s32))rf_ghost_netconf_update)(DIALOG_SPEED);
+  } else if (status == DIALOG_FINISHED) {
+    ((s32(*)(void))rf_ghost_netconf_shut)();
+  } else if (status <= 0) {
+    join_over(shut_then);
+  }
+}
+
+/* Whether join's dialog may start: in the village (not on a quest, nor in the school) with no quest taken. */
+static u32 may_join(u8 *table) {
+  if (*(u32 *)(table + VILLAGE) != 1) return 0;
+  const u8 *town = *rf_ghost_town;
+  return !town || !town[TOWN_TAKEN];
+}
+
+/* The net, a step a frame: up, scan, join, on, and down again; `town`: join's dialog may start. */
+static void network(u32 town) {
   net_frames++;
   switch (rf_ghost_box.net) {
   case NET_OFF:
@@ -830,6 +914,7 @@ static void network(void) {
       rf_ghost_box.want = 0; /* the hall's net is the game's: the row waits for the village */
       return;
     }
+    if (!town) return; /* the row waits for the village, with no quest taken */
     ((begin_fn)rf_ghost_begin)(AD_HOC, (const u8 *)product);
     rf_ghost_box.net = NET_UP;
     net_frames = 0;
@@ -837,6 +922,11 @@ static void network(void) {
   case NET_UP: {
     s32 r = ((tick_fn)rf_ghost_tick)();
     if (r == TICK_UP) {
+      if (!town) {
+        /* Off to a quest meanwhile: down, and up again in the village. */
+        go_down(FINE);
+        return;
+      }
       if (start_scan() < 0) {
         give_up(FAILED);
         return;
@@ -866,11 +956,19 @@ static void network(void) {
       give_up(BAD_SERVER);
       return;
     }
+    if (!town) {
+      go_down(FINE); /* off to a quest meanwhile: up again in the village */
+      return;
+    }
     ((join_fn)rf_ghost_join)(GROUP "\0\0");
     rf_ghost_box.net = NET_JOIN;
     net_frames = 0;
     return;
   case NET_JOIN: {
+    if (!rf_ghost_box.want) {
+      end_join(THEN_OFF);
+      return;
+    }
     s32 r = ((tick_fn)rf_ghost_tick)();
     if (r == TICK_JOINED) {
       ((ether_fn)rf_ghost_ether)(own_mac);
@@ -882,16 +980,20 @@ static void network(void) {
       rf_ghost_box.net = NET_ON;
       net_frames = 0;
       told_since = TELL_EVERY; /* the identity goes with the first state */
-    } else if (joining && (r == TICK_FAILED || net_frames > JOIN_WAIT)) {
-      /* The group went between the scan and the join: down, and up again to connect, which makes it. */
-      give_up(FINE);
-      connect_next = 1;
-      rf_ghost_box.want = 1;
-    } else if (r == TICK_FAILED || net_frames > GIVE_UP) {
+    } else if (joining && r == TICK_FAILED) {
+      reconnect(); /* the net code shut the dialog: it fails only once it's shut */
+    } else if (joining && net_frames > JOIN_WAIT) {
+      end_join(THEN_CONNECT);
+    } else if (r == TICK_FAILED) {
       give_up(FAILED);
+    } else if (net_frames > GIVE_UP) {
+      end_join(THEN_FAILED);
     }
     return;
   }
+  case NET_SHUT:
+    shut_dialog();
+    return;
   case NET_ON:
     if (!rf_ghost_box.want) {
       send(0);
@@ -921,6 +1023,7 @@ static void network(void) {
 static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
 static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
+static const char help_wait[] = "Joins in the village, with\nno quest taken.";
 static const char help_failed[] = "Couldn't connect. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
@@ -964,6 +1067,7 @@ static u32 get_on(void) {
   setting.help = trouble == BAD_SERVER ? help_bad
                  : trouble == FAILED   ? help_failed
                  : net == NET_ON && rf_ghost_box.want ? help_on
+                 : net != NET_ON && rf_ghost_box.want && !town_now ? help_wait
                                                       : help_off;
   return rf_ghost_box.want || trouble != FINE;
 }
@@ -1685,7 +1789,10 @@ static u32 gear_live;
 static void pad(u8 *ctrl) {
   (void)ctrl;
   u8 *table = *rf_ghost_players;
-  if (!table) return;
+  if (!table) {
+    town_now = 0;
+    return;
+  }
   gear_live = 0;
   town(table);
   rf_gear_frame(gear_live, rf_ghost_box.cache_cap);
@@ -1712,7 +1819,8 @@ static void town(u8 *table) {
       handler = *(s32 *)(rf_ghost_link + HANDLER);
     }
   }
-  network();
+  town_now = may_join(table);
+  network(town_now);
   crowd = 0;
   if (!village) {
     if (was_village) leave(table); /* the village's units went with it */
