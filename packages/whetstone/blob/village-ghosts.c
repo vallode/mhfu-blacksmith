@@ -1056,6 +1056,7 @@ static struct rf_setting setting = {
     2,
     get_on,
     set_on,
+    RF_GROUP_ONLINE,
 };
 static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;

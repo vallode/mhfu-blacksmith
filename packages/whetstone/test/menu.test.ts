@@ -30,6 +30,7 @@ const EXTERNS = {
   rf_status_buildup: 0x09c44f08,
   rf_kitchen_skill: 0x088d6a54,
   rf_damage_status: 1,
+  rf_damage_comrade: 1,
   rf_window: 0x0882fc50,
   rf_box: 0x0882f580,
   rf_arrows: 0x0882e6f0,
@@ -268,7 +269,9 @@ both("the entry opens a window of settings; ○ goes back and START closes", (me
   g.open();
   assert.equal(g.run(g.entry, 0), 0, "it stays open");
   assert.deepEqual(g.windows, [3, 0], "the START menu's frame, and the help's");
-  assert.deepEqual(g.arrows, [g.rows[0]], "arrows on the setting's row");
+  assert.ok(g.prints.includes("Numbers"), "its tab's name on the first row");
+  assert.ok(!g.prints.includes("~B04"), "one tab: no L and R");
+  assert.deepEqual(g.arrows, [g.rows[1]], "arrows on the setting's row, under the tab's");
   assert.ok(
     g.prints.some((p) => p.startsWith("Show the damage")),
     "its help",
@@ -336,9 +339,10 @@ both("each feature's setting is a row; up and down move the arrows and the help"
   g.run(g.entry, 0);
   const names = g.prints.filter((p) => p === "Monster health" || p === "Damage numbers");
   assert.deepEqual(names, ["Monster health", "Damage numbers"], "in the web app's order");
-  assert.equal(g.rows.length, 3, "and status numbers");
+  assert.equal(g.rows.length, 5, "the tab's row, and status and Comrade numbers");
   assert.ok(g.prints.includes("Status numbers"));
-  assert.deepEqual(g.arrows, [g.rows[0]]);
+  assert.ok(g.prints.includes("Comrade numbers"));
+  assert.deepEqual(g.arrows, [g.rows[1]]);
   assert.ok(
     g.prints.some((p) => p.startsWith("A health gauge")),
     "with its help",
@@ -349,7 +353,7 @@ both("each feature's setting is a row; up and down move the arrows and the help"
   assert.equal(g.cpu.u8(SAVED_MODE), 0, "damage numbers untouched");
   assert.ok(g.prints.includes("ON MAP"));
   g.run(g.entry, B.down);
-  assert.deepEqual(g.arrows, [g.rows[1]], "on damage numbers");
+  assert.deepEqual(g.arrows, [g.rows[2]], "on damage numbers");
   assert.ok(
     g.prints.some((p) => p.startsWith("Show the damage")),
     "with its help",
@@ -387,36 +391,101 @@ both("closing the window puts the help bar back for the list only", (menu) => {
   assert.equal(close(0x5, B.start), 0x1, "the menu's closing");
 });
 
-both("settings past 12 go on a second page, turned with L and R", (menu) => {
+both("settings go in tabs by group, turned with L and R; a long tab has pages", (menu) => {
   const g = game(menu);
-  // Fill to 18 settings with copies of the blob's two (damage numbers and status numbers).
+  // Damage and status numbers (Numbers), then 3 Camera settings and 13 Hunter ones.
   const add = g.blob.symbols.get("rf_add_setting")!;
   g.select(g.entry);
   g.open();
   g.run(g.entry, 0);
   const SETTING = 0x09b10000;
-  const name = SETTING + 0x40;
-  for (let k = 2; k < 18; k++) {
+  const value = SETTING + 0x40;
+  g.cpu.write(value, Buffer.from("ON\0"));
+  g.cpu.setU32(value + 8, value);
+  const rows = [
+    ...[0, 1].map((k) => [`Cam ${k}`, 2] as const),
+    ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 3] as const),
+  ];
+  rows.forEach(([name, group], k) => {
     const at = SETTING + 0x100 + k * 0x40;
-    g.cpu.write(at + 0x20, Buffer.from(`Row ${k}\0`));
-    g.cpu.write(name, Buffer.from("ON\0"));
-    g.cpu.setU32(name + 8, name);
-    // struct rf_setting: name, help, choices, count, get, set.
-    [at + 0x20, 0, name + 8, 1, SETTING, SETTING].forEach((v, i) => g.cpu.setU32(at + i * 4, v));
+    g.cpu.write(at + 0x20, Buffer.from(`${name}\0`));
+    // struct rf_setting: name, help, choices, count, get, set, group.
+    [at + 0x20, 0, value + 8, 1, SETTING, SETTING, group].forEach((v, i) =>
+      g.cpu.setU32(at + i * 4, v),
+    );
     g.cpu.call(add, [at]);
-  }
+  });
   g.cpu.native.set(SETTING, () => 0);
-  /** The page's first and last row names, and the arrows' row, after `buttons`. */
+  const named = new Set(["Damage numbers", "Comrade numbers", ...rows.map(([n]) => n)]);
+  /** The tab, its page's first and last row names, and the arrows' row, after `buttons`. */
   const page = (buttons: number) => {
     g.run(g.entry, buttons);
-    const names = g.prints.filter((p) => p === "Damage numbers" || p.startsWith("Row "));
-    return [names[0], names.at(-1), g.rows.indexOf(g.arrows[0]!)];
+    const tab = g.prints.find((p) => ["Numbers", "Camera", "Hunter"].includes(p));
+    const names = g.prints.filter((p) => named.has(p));
+    return [tab, names[0], names.at(-1), g.rows.indexOf(g.arrows[0]!) - 1];
   };
-  assert.deepEqual(page(0), ["Damage numbers", "Row 11", 0]);
-  assert.deepEqual(page(B.r), ["Row 12", "Row 17", 0]);
-  assert.deepEqual(page(B.l), ["Damage numbers", "Row 11", 0]);
-  assert.deepEqual(page(B.up), ["Row 12", "Row 17", 5], "up wraps to the last");
-  assert.deepEqual(page(B.down), ["Damage numbers", "Row 11", 0]);
-  for (let k = 0; k < 9; k++) page(B.down);
-  assert.deepEqual(page(B.r), ["Row 12", "Row 17", 5], "a short page's last row");
+  assert.deepEqual(page(0), ["Numbers", "Damage numbers", "Comrade numbers", 0]);
+  assert.ok(g.prints.includes("~B04") && g.prints.includes("~B05"), "L and R on the tab's row");
+  assert.ok(!g.prints.some((p) => /^\d+\/\d+$/.test(p)), "a short tab has no page count");
+  assert.deepEqual(page(B.down), ["Numbers", "Damage numbers", "Comrade numbers", 1]);
+  assert.deepEqual(page(B.r), ["Camera", "Cam 0", "Cam 1", 1], "on the same line");
+  assert.deepEqual(page(B.r), ["Hunter", "Hunt 0", "Hunt 10", 1], "11 rows a page");
+  assert.equal(g.rows.length, 12);
+  assert.ok(g.prints.includes("1/2"), "the title bar counts a long tab's pages");
+  assert.deepEqual(page(B.up), ["Hunter", "Hunt 0", "Hunt 10", 0]);
+  assert.deepEqual(page(B.up), ["Hunter", "Hunt 11", "Hunt 12", 1], "up wraps to the last");
+  assert.ok(g.prints.includes("2/2"));
+  assert.deepEqual(
+    page(B.r),
+    ["Numbers", "Damage numbers", "Comrade numbers", 2],
+    "past empty tabs, round, on the tab's last row",
+  );
+  assert.deepEqual(page(B.l), ["Hunter", "Hunt 0", "Hunt 10", 2], "and back");
+  assert.deepEqual(page(B.l), ["Camera", "Cam 0", "Cam 1", 1]);
+  assert.deepEqual(page(B.l), ["Numbers", "Damage numbers", "Comrade numbers", 1]);
+  assert.deepEqual(page(B.down), ["Numbers", "Damage numbers", "Comrade numbers", 2]);
+  assert.deepEqual(page(B.r), ["Camera", "Cam 0", "Cam 1", 1], "a short tab's last row");
 });
+
+both(
+  "the window opens again on the tab last open, on its first row, until the game loads",
+  (menu) => {
+    const g = game(menu, { hp: true });
+    // Monster health, damage and status numbers (Numbers), and a Camera setting.
+    const SETTING = 0x09b10000;
+    const value = SETTING + 0x40;
+    g.cpu.write(value, Buffer.from("ON\0"));
+    g.cpu.setU32(value + 8, value);
+    const at = SETTING + 0x100;
+    g.cpu.write(at + 0x20, Buffer.from("Cam\0"));
+    g.cpu.write(at + 0x30, Buffer.from("Its help\0"));
+    g.cpu.native.set(SETTING, () => 0);
+    const addCamera = () => g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+    [at + 0x20, at + 0x30, value + 8, 1, SETTING, SETTING, 2].forEach((v, i) =>
+      g.cpu.setU32(at + i * 4, v),
+    );
+    addCamera();
+    const tab = () => g.prints.find((p) => p === "Numbers" || p === "Camera");
+    g.select(g.entry);
+    g.open();
+    g.run(g.entry, B.down);
+    assert.equal(tab(), "Numbers");
+    assert.deepEqual(g.arrows, [g.rows[2]]);
+    g.run(g.entry, B.r);
+    assert.equal(tab(), "Camera");
+    assert.equal(g.run(g.entry, B.circle), 0x2000, "back to the menu");
+    g.select(g.entry);
+    g.open();
+    g.run(g.entry, 0);
+    assert.equal(tab(), "Camera", "the same tab");
+    assert.deepEqual(g.arrows, [g.rows[1]], "on its first row");
+    // The game loaded again: the features add their settings again, and the first tab opens.
+    g.init();
+    addCamera();
+    g.select(g.entry);
+    g.open();
+    g.run(g.entry, 0);
+    assert.equal(tab(), "Numbers");
+    assert.deepEqual(g.arrows, [g.rows[1]]);
+  },
+);

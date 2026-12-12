@@ -1,7 +1,7 @@
 # Hunter's Pact: the monster pacts
 
-The [Hunter's Pact](pact.md) penalties that change the quest's large
-monsters: Hunted, Frenzied, Unseen, Cloaked and Added monster. Their weights
+The [Hunter's Pact](pact.md) penalties that change the quest's monsters:
+Hunted, Frenzied, Unseen, Cloaked, Added monster and Infested. Their weights
 are in the pact page's table. An online quest's pacts are voted on: see
 [Online quests](pact-online.md).
 
@@ -142,3 +142,90 @@ none comes. And the two tracks' largest models (DATA.BIN `emmodel/emNN.pac`)
 and second sound files are no larger than the largest of that map's quests
 with both tracks in use take; a map with no such quest (the arenas) takes no
 Added monster. The finder and the tables work on EU, US, JP and FUC.
+
+## Infested
+
+Infested ("Infested: small monsters keep coming", weight 2) keeps the quest's
+small monsters coming. One killed is back 20 seconds of quest time later,
+where it first came out, while the hunter stays in its area; leaving and
+coming back lets out all of the area's again, as the game does. None runs
+out, however many are killed; where an area has groups that follow one
+another, the earlier ones run out as they would, so the next comes, and the
+last never does. And every area the map has small monsters in,
+in any of the disc's quests, has them in this one, but the Base Camp: an
+area the quest leaves empty gets the group the map's quests put there most
+(`src/patches/pact-infest.ts`), 24 areas a map at most. The map's
+herbivores (Kelbi, Mosswine, Aptonoth, Apceros, Anteka, Popo) become its
+most common small monster that attacks: a raptor or pelagus where the map
+has one (Velociprey, Genprey, Ioprey, Giaprey, Bullfango, Blango, Conga),
+else Hornetaur, Hermitaur, Ceanataur, Vespoid or Remobra. Not where a goal
+is a delivery, which may ask for what only the herbivores give (Kelbi
+Horns, say). It isn't offered
+online, on a Training School, Challenge or Treasure quest (IDs 20000–22999
+and 61000–61999, header ranks 3 and 4), where a goal is to hunt a small
+monster or one of the header's two triggers (`+0x28`, `+0x30`) counts a
+small monster's kills (more would only help: quests 10 and 1018 deliver
+what such a trigger lets out), on Snappy Litter! or an endless hunt (whose
+own monsters need the free slots, as Added monster leaves them be), nor
+where small monsters would be in one area at most.
+
+How the game runs them (EU EBOOT):
+
+- The quest object's `+0x718` points at the file's three spawn sets, `+0x20`
+  is the one in use. Loading the quest (0x08869D84) sets it to the file
+  plus header `+0x18`, so the file's own start where that's 0 (the pact
+  then starts from no sets); nothing else writes it. `+0x71C` is another
+  list, of record groups the setup and a kill's lookup read too
+  (`overrun.c` adds its pack there), not a copy of `+0x718`'s. A set is a list of areas, each
+  `{ u32 stage, u32 0, preload list, records }` (offsets from the file),
+  until a stage of 0 (0x088697D4 finds an area's, through `+0x718`, as the
+  kill's lookup, the leave's reset and the group chain all do). A record
+  whose emID is 0xFFFE starts another group. An area's entry points at its
+  current group: going in (0x0886D374), if every record of it is killed or
+  slain (`+0x2E` & 5) and a 0xFFFE follows, the entry is moved on to the next
+  group and the next preload list.
+- Going into an area loads the species its preload list names (0x08870E88)
+  into the model slots the two tracks of large monsters leave: four in all,
+  so an area takes two species at most beside two tracks. Then every record
+  not slain is let out with the game's spawn (0x088714F8, spawn(monsters,
+  record), game_task 0x09AB2958), which sets its `+8` to the area. Nothing
+  comes out while the hunter stays.
+- A kill (0x0886AB7C) counts the record's `+4` down: with some left its
+  state (`+0x2E`) is 4, killed with more to come, else 1, slain for good.
+  Leaving the area (0x088718F4, 0x0886D2E4) turns 4 back into 2 with its
+  health (`+0x32`) unset, so it's out again next time. A record out keeps
+  its state, 2, and its slot (`+0x34`).
+- The quest's setup (0x0886DC68, 0x0886D5E4) gives each record state 2,
+  health -1, slot 0xFF, an index (`+0x2C`, by which and the slot a kill
+  finds its record, 0x0886DD3C), size 100 (`+0x30`) and a flag from its
+  species (`+0x35`, bit 2 of game_task's species table `+0x5C`). The spawn
+  copies the index to the monster as a halfword (`+0x4AC`, 0x09AB2CC8) and
+  the lookup compares the two as halfwords.
+- The game tallies the quest's small monsters by species (0x08873554, from
+  the quest's load and game_task): it walks every set's records through
+  `+0x718`, marking each index in a 512-bit map at the quest object's
+  `+0x56C` so a record listed in several sets counts once. Past it are the
+  quest's own fields, so no index may reach 512.
+
+Sealed, the pact copies the sets into the blob's memory, with each donor
+area set up as the quest's setup would (indexes from 0x100 to 0x15F: past
+any quest's, which has 70 records at most, and Snappy Litter!'s pack, from
+0x40, and inside the tally's map), and points
+`+0x718` at the copy; the last group's counts go to 99 and back up whenever
+they're under 50. The copy is made only where the quest's file is in memory;
+where it isn't, the pact isn't sealed or paid for.
+
+The swap is the emID: a record is the same for every species but that
+and the halfword after it (0 on most aggressive ones; the herbivores' 1–3
+aren't kept), with the species' flag (`+0x35`) given again. Each group's
+preload list (the area's `+8`, then 16 bytes on for each group after)
+names the hunter once in the herbivores' place, so an area never names more
+species than it did and still fits beside the large monsters. The quest
+file is changed where it's loaded, which the sealed pact already has read
+again for the next quest. The area the hunter is in when it's sealed has
+its herbivores' models loaded and maybe out, so it's swapped only once
+they've left it, before the game loads it again on their way back. Each quest frame it looks at the hunter's area: a record
+killed (state 4) is noted with the clock, and 600 ticks later (20 s) its
+state is 2 and health unset again and it's spawned; with no free slot it
+tries again a second later. The Base Camp is the map's first stage
+(Hunted's stage lists): without them no area is added.

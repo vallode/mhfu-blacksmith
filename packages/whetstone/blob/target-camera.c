@@ -406,6 +406,7 @@ static const struct rf_setting mark_setting = {
     MARKS,
     mark,
     set_mark,
+    RF_GROUP_CAMERA,
 };
 
 static const struct rf_setting setting = {
@@ -415,6 +416,7 @@ static const struct rf_setting setting = {
     MODES,
     mode,
     set,
+    RF_GROUP_CAMERA,
 };
 
 void rf_target_camera_init(u32 reason, u8 *save) {

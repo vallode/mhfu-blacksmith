@@ -227,7 +227,11 @@ struct rf_save_data {
   u8 pouch_perks;
   /* Status numbers (damage.c): off 0 or on 1, + 1; 0 for the disc's default */
   u8 damage_status;
-  /* The quest HUD's width on a wider screen (ratio.c): its step chosen in game + 1 */
+  /* Comrade numbers (damage.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 damage_comrade;
+  /* Swap × and ○ (swap-confirm.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 swap_confirm;
+  /* The HUD's and menus' width on a wider screen (ratio.c): its step chosen in game + 1 */
   u8 hud_width;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
@@ -332,7 +336,9 @@ RF_SAVE_AT(pouch, 3466);
 RF_SAVE_AT(pouch_window, 3662);
 RF_SAVE_AT(pouch_perks, 3663);
 RF_SAVE_AT(damage_status, 3664);
-RF_SAVE_AT(hud_width, 3665);
+RF_SAVE_AT(damage_comrade, 3665);
+RF_SAVE_AT(swap_confirm, 3666);
+RF_SAVE_AT(hud_width, 3667);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -370,6 +376,10 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+/* swap-confirm.c, when it's in the blob (weak: 0 otherwise): whether × and ○ are swapped. */
+__attribute__((weak)) u32 rf_swap_confirm_on(void);
+/* button-icons.c, when it's in the blob (weak: 0 otherwise): redraws the icons for a new swap choice. */
+__attribute__((weak)) void rf_button_icons_refresh(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
@@ -507,6 +517,27 @@ struct rf_vote {
 __attribute__((weak)) struct rf_vote *rf_vote_begin(u32 quest, u32 flags, u32 kinds);
 __attribute__((weak)) void rf_vote_cast(u32 votes);
 __attribute__((weak)) void rf_vote_end(void);
+/*
+ * Soullink on an online quest (pact-vote.c, with the vote): the hunters on it
+ * share one health, which the server keeps (apps/adhoc-server/src/souls.ts).
+ * rf_soul_begin starts this hunter's part, for the vote's seed (the same on
+ * every disc of the party, so the server knows them for one quest);
+ * rf_soul_post hands it this hunter's own changes to its health since,
+ * a running sum in shares of RF_SOUL_FULL (a hit down, a heal up), and its
+ * faints (the server's and the game's own). What the server last said is
+ * kept in what rf_soul_begin returns, until rf_soul_end.
+ */
+#define RF_SOUL_FULL 0x10000
+struct rf_soul {
+  u8 heard;    /* the server has answered, lately */
+  u8 pad;
+  u16 faints;  /* the times the shared health ran out on this hunter's change: theirs to faint */
+  s32 pool;    /* the shared health, 0 to RF_SOUL_FULL */
+  s32 counted; /* how much of this hunter's sum is in it */
+};
+__attribute__((weak)) struct rf_soul *rf_soul_begin(u32 seed);
+__attribute__((weak)) void rf_soul_post(s32 sum, u32 faints);
+__attribute__((weak)) void rf_soul_end(void);
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);
@@ -798,7 +829,16 @@ struct rf_setting {
   u32 count;
   u32 (*get)(void);
   void (*set)(u32 choice);
+  u32 group; /* its tab in the window: RF_GROUP_* */
 };
+/* The Whetstone window's tabs, in order (menu.c names them). */
+#define RF_GROUP_HUD 0
+#define RF_GROUP_NUMBERS 1
+#define RF_GROUP_CAMERA 2
+#define RF_GROUP_HUNTER 3
+#define RF_GROUP_ACCESS 4
+#define RF_GROUP_ONLINE 5
+#define RF_GROUPS 6
 void rf_add_setting(const struct rf_setting *setting);
 
 /*

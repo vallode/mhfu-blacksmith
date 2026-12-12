@@ -16,6 +16,7 @@ const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const STATUS_BUILDUP = 0x09c44f08;
 const OTHER_HUNTER = 0x090b8000;
+const COMRADE = 0x090b9000;
 const MONSTER = 0x090bd2e0;
 const ATTACK = 0x090c0000;
 const HITBOX = 0x090c1000;
@@ -77,6 +78,7 @@ function quest(
   size?: number,
   status = 1,
   kitchenSkill = EXTERNS.rf_kitchen_skill,
+  comrade = 1,
 ) {
   const objects = [...damageObjects()];
   if (light) objects.push(...lightSensitivityObjects());
@@ -96,6 +98,7 @@ function quest(
       }),
       rf_damage_mode: mode,
       rf_damage_status: status,
+      rf_damage_comrade: comrade,
       ...(light && { rf_light_sensitivity: light }),
     },
     hooks: {
@@ -129,7 +132,7 @@ function quest(
   // The kitchen skills the hunter's meal gave.
   const kitchen = new Set<number>();
   cpu.native.set(EXTERNS.rf_kitchen_skill, () => {
-    assert.equal(arg(0), HUNTER, "the check is on the hunter");
+    assert.ok([HUNTER, COMRADE].includes(arg(0)), "the check is on whoever hit");
     return kitchen.has(arg(1)) ? 1 : 0;
   });
   // A joint sits 10 units along x per joint number; the screen is the world, flipped in y.
@@ -176,6 +179,7 @@ function quest(
   cpu.setU8(PRINTER + 0x15f, 16);
   cpu.setU8(PRINTER + 0x12f, 3);
   cpu.setU8(PRINTER + 0x12e, 5);
+  cpu.setU8(COMRADE + 0x1e8, 12); // a Comrade: kind 0, type 12
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU32(HUD + 0x1230, 90000);
   cpu.setU16(MONSTER + 0x2e4, 1000);
@@ -1004,3 +1008,50 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     },
   );
 }
+
+/** A quest with Comrade numbers on, as the disc's default. */
+const comradeQuest = (mode: number, status = 1) =>
+  quest(mode, 0, undefined, status, EXTERNS.rf_kitchen_skill, 2);
+
+test("Comrade numbers are off unless the disc or the game turns them on", () => {
+  const q = quest(MODE.total);
+  q.hit(40, { by: COMRADE });
+  assert.deepEqual(q.frame(0), []);
+  q.cpu.setU8(saved("damage_comrade"), 2); // ON in the START menu
+  q.hit(40, { by: COMRADE });
+  assert.equal(q.frame(0).length, 1);
+  const on = comradeQuest(MODE.total);
+  on.cpu.setU8(saved("damage_comrade"), 1); // OFF
+  on.hit(40, { by: COMRADE });
+  assert.deepEqual(on.frame(0), []);
+});
+
+test("a Comrade's hit is a smaller number in green, with no weak point or critical", () => {
+  const q = comradeQuest(MODE.total);
+  q.hit(40);
+  q.hit(40, { by: COMRADE, quality: 3, crit: 0x80 }); // the Comrade has no sharpness or affinity
+  assert.equal(q.frame(0)[1]!.text, "~C0040", "it lands in the same white flash as any");
+  const [own, comrade, ...rest] = q.frame(5);
+  assert.equal(own!.text, "~C0040");
+  assert.equal(comrade!.text, "~C2040");
+  assert.equal(comrade!.size, own!.size - 2);
+  assert.deepEqual(rest, [], "and no sparks");
+});
+
+test("a Comrade's split hit, status and KO read its attack, not the hunter's skills", () => {
+  const q = comradeQuest(MODE.split, 2);
+  q.cpu.setU8(COMRADE + 0x676, 48); // not a hunter's skill list: nothing to read
+  q.hit(65, { by: COMRADE, element: 25.5, flags: 0x10 | 2, value: 12, ko: 50 });
+  assert.deepEqual(
+    q.frame(5).map((p) => p.text),
+    ["~C2040", "~C1925", "~C23+12", "~C06+50"],
+  );
+});
+
+test("other units and other hunters' Comrades-by-type don't show; only a Comrade does", () => {
+  const q = comradeQuest(MODE.total);
+  q.hit(40, { by: OTHER_HUNTER });
+  q.cpu.setU8(COMRADE + 0x1e9, 1); // a monster's kind
+  q.hit(40, { by: COMRADE });
+  assert.deepEqual(q.frame(0), []);
+});

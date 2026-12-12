@@ -986,7 +986,8 @@ bit 2), whose text for the placeholder is empty, the draw prints a
 description in it, at (224, 213), where the bar's rect (EU 0x08938654) puts
 text. It takes the entry (clearing the bar's bit, and setting it back on
 the way back to the list), moves its cursor, changes settings and turns
-their pages (12 rows each, L and R) from the buttons, and returns
+its tabs (a setting's `group`, `RF_GROUP_*`, with L and R; a tab's pages of 11
+rows run on with up and down) from the buttons, and returns
 `buttons & 0x2008` like Options. The game draws
 nothing for an entry it has no draw for, so the window is drawn on the
 menu's draw while that menu has the entry open, in the HUD's top layer (14)

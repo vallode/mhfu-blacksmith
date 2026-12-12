@@ -355,7 +355,10 @@ enum {
   CAPTURE_ONLY,
   ADDED,
   ADDED2,
+  SOULLINK,
+  SOULLINK2,
   THIRST,
+  INFESTED,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -366,7 +369,12 @@ enum {
 };
 #define FIRST_JACKPOT GLASS
 #define JACKPOTS (PENALTIES - FIRST_JACKPOT)
-/* What a penalty needs of the quest to mean anything. */
+/*
+ * What a penalty needs of the quest to mean anything. 64 bits: a vote
+ * (pact-vote.c, apps/adhoc-server) carries only the low 32, so every bit
+ * from 32 up is an offline penalty's (NEEDS_OFFLINE, in ONLINE_OUT).
+ */
+typedef unsigned long long needs_t;
 #define NEEDS_LARGE 1    /* a large monster */
 #define NEEDS_DELIVERY 2 /* an item to deliver */
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured, and no goal that asks for a capture */
@@ -412,6 +420,15 @@ enum {
 /* A large monster, and the hit hook in (rf_pact_thirst): Bloodthirst. */
 #define NEEDS_THIRST 0x80000000u
 /*
+ * Online, two hunters on the quest or more, and Soullink's talk with the
+ * server linked (pact-vote.c). The server keeps this bit only where two or
+ * more vote (apps/adhoc-server/src/pacts.ts, PARTY).
+ */
+#define NEEDS_PARTY 4
+/* From here, past what a vote carries: offline penalties only, each in NEEDS_OFFLINE. */
+#define NEEDS_INFEST 0x100000000 /* small monsters somewhere, the table and the spawn found (pact-infest.c) */
+#define NEEDS_OFFLINE NEEDS_INFEST
+/*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
  * any other. A faint while the quest is under way loses it; finishing
@@ -428,7 +445,7 @@ static const struct {
   const char *name;
   u8 weight;
   u8 group; /* one penalty per group in an offer */
-  u32 needs;
+  needs_t needs;
 } penalty[PENALTIES] = {
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
@@ -465,7 +482,10 @@ static const struct {
     {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
     {"Added monster", 2, 23, NEEDS_ADDED2}, /* put_penalty() names it */
     {"Added monster", 3, 23, NEEDS_ADDED3},
+    {"Soullink: Comrade shares health", 2, 19, NEEDS_COMRADE},
+    {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
     {"Bloodthirst: drains, hits heal", 2, 24, NEEDS_THIRST},
+    {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -500,9 +520,9 @@ static const struct {
   u8 amount;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's */
+    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
     {500, 3, PBIT(WEARY)},                  /* Exhausted is Weary, worse */
-    {700, 4, PBIT(FRAIL) | PBIT(THIRST)},   /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does */
+    {700, 4, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
     {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
@@ -614,7 +634,7 @@ static u8 training;
 static u32 star_pay;
 static u8 tokens; /* a training quest's jackpot is drawn: only tokens (rf_pact_tokens) fit */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
-static u32 kinds; /* what the quest has (NEEDS_*) */
+static needs_t kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
@@ -646,7 +666,8 @@ static struct rf_vote *vote;
 static u32 deal;
 static u8 ready;
 /* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
-#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3)
+#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3 | NEEDS_OFFLINE)
+_Static_assert((NEEDS_OFFLINE & 0xffffffffull) == 0, "an offline-only bit is one a vote can't carry: 32 and up");
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 atk_up, frail;
@@ -738,6 +759,11 @@ static u32 perked;    /* the pact's Guild perks owned (bit RF_PACT_*), read as t
 static u8 redraws;    /* Second Look: a card to draw again this quest */
 static u8 winded;     /* Second Wind: the jackpot outlasted a faint, and lost its speed bonus */
 static u8 down;       /* the hunter was at 0 health last frame */
+/* Soullink (pact-soul.c): SOULLINK (with the Comrades) or SOULLINK2 (the party, online) sealed; 0 for none. */
+static u8 souled;
+static void soul_forget(void);
+static void soul_seal(u32 p);
+static void soul_frame(u8 *hunter);
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
@@ -884,6 +910,8 @@ static const struct {
 
 #include "pact-quest.c"
 
+#include "pact-infest.c"
+
 #include "pact-offers.c"
 
 #include "pact-goals.c"
@@ -895,6 +923,8 @@ static const struct {
 #include "pact-hunted.c"
 
 #include "pact-cloak.c"
+
+#include "pact-soul.c"
 
 /*
  * The game stopped while the window is open, by its own pause (photo.c), and
@@ -1011,6 +1041,7 @@ static void pad(u8 *ctrl) {
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
   if (state != IDLE && !rf_game_task_loaded()) {
     if (voted) rf_vote_end();
+    soul_forget();
     voted = 0;
     state = IDLE;
     uncurse();

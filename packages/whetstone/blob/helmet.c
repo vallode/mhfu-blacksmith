@@ -133,6 +133,7 @@ static const struct rf_setting setting = {
     MODES,
     hidden,
     set_mode,
+    RF_GROUP_HUNTER,
 };
 
 void rf_helmet_init(u32 reason, u8 *save) {

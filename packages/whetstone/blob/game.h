@@ -78,6 +78,14 @@
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
 #define UNIT_TYPE 0x1e8          /* its kind: a monster's emID */
 /*
+ * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or
+ * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was, and
+ * UNIT_REACTION the attack's reaction
+ */
+#define UNIT_HIT 0x285
+#define UNIT_HIT_BY 0x2f4
+#define UNIT_REACTION 0x3ca      /* u16 */
+/*
  * u8: the running action's group: 0 standing (turning in place and the like), 1 movement, 2
  * posture (take-off, landing)
  */
@@ -237,6 +245,7 @@ enum {
 #define SAVE_CHEFS 0x696fc         /* the Felyne Kitchen's five chefs, FELYNE_BYTES each */
 #define SAVE_COMRADES 0x69bec      /* the Felyne Comrades' records, FELYNE_BYTES each */
 #define SAVE_COMRADE_NAME 0x6a210  /* the last chosen Comrade's name */
+#define SAVE_STAGE 0x6af0e         /* u16: the area the hunter is in */
 #define SAVE_MAP 0x6af10           /* u8: the quest's map */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
 

@@ -65,6 +65,7 @@ test("Recommended turns on every mod the page offers, and the harder monsters", 
     "hunter.leftHanded",
     "hunter.trueValues",
     "mods.lightSensitivity",
+    "mods.swapConfirm",
   ]);
   for (const o of PAGE_OPTIONS.filter((o) => o.type.kind === "boolean")) {
     assert.equal(recommended[o.key], !preferences.has(o.key), o.key);

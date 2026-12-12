@@ -12,10 +12,15 @@
  * command block. When a block binds a 256x256 8-bit texture whose icon cells
  * match one of the five sets' FNV-1a hashes, it caches that texture's address
  * and writes the chosen set's swizzled pixels into it if needed.
+ *
+ * With Swap X and O on (swap-confirm.c) the circle and cross cells trade pixels,
+ * so the icon the game draws for a button is the other one's: every set has a
+ * swapped variant, 10 in all, told apart by hash the same way.
  */
 #include "rf.h"
 
 #define CHOICES 5
+#define VARIANTS (CHOICES * 2)
 #define TOP_W 104
 #define BOT_W 40
 #define ICON_H 16
@@ -41,24 +46,31 @@ extern const u8 rf_button_icons_data[]; /* CHOICES * SET_BYTES, row-major per re
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 void sceKernelDcacheWritebackAll(void);
 
-static u32 set_hashes[CHOICES];
-static u32 set_w0[CHOICES];
-static u32 set_w1[CHOICES];
+static u32 set_hashes[VARIANTS];
+static u32 set_w0[VARIANTS];
+static u32 set_w1[VARIANTS];
 static u8 *cached_tbp0;
 
 static u32 swizzle_off(u32 x, u32 y) {
   return ((y >> 3) * 16u + (x >> 4)) * 128u + (y & 7u) * 16u + (x & 15u);
 }
 
-static u32 read_le32(const u8 *p) {
-  return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
-}
-
 static u32 fnv1a_step(u32 h, u8 b) { return (h ^ b) * 0x01000193u; }
 
-static u32 hash_set_data(const u8 *src) {
+/* A set's pixel at (x, y); swapped, the circle (x 0-15) and cross (16-31) cells trade places. */
+static u8 set_pixel(const u8 *src, u32 x, u32 y, u32 swapped) {
+  if (swapped && y < ICON_H && x < 32u) x ^= 16u;
+  return y < ICON_H ? src[y * TOP_W + x] : src[TOP_BYTES + (y - ICON_H) * BOT_W + x];
+}
+
+static u32 hash_set_data(const u8 *src, u32 swapped) {
   u32 h = 0x811c9dc5u;
-  for (u32 i = 0; i < SET_BYTES; i++) h = fnv1a_step(h, src[i]);
+  for (u32 y = 0; y < ICON_H; y++) {
+    for (u32 x = 0; x < TOP_W; x++) h = fnv1a_step(h, set_pixel(src, x, y, swapped));
+  }
+  for (u32 y = ICON_H; y < ICON_H * 2; y++) {
+    for (u32 x = 0; x < BOT_W; x++) h = fnv1a_step(h, set_pixel(src, x, y, swapped));
+  }
   return h;
 }
 
@@ -73,13 +85,14 @@ static u32 hash_swizzled(const u8 *tex) {
   return h;
 }
 
-static void write_icons(u8 *tex, u32 choice) {
-  const u8 *src = rf_button_icons_data + choice * SET_BYTES;
+static void write_icons(u8 *tex, u32 variant) {
+  const u8 *src = rf_button_icons_data + (variant % CHOICES) * SET_BYTES;
+  const u32 swapped = variant >= CHOICES;
   for (u32 y = 0; y < ICON_H; y++) {
-    for (u32 x = 0; x < TOP_W; x++) tex[swizzle_off(x, y)] = *src++;
+    for (u32 x = 0; x < TOP_W; x++) tex[swizzle_off(x, y)] = set_pixel(src, x, y, swapped);
   }
   for (u32 y = ICON_H; y < ICON_H * 2; y++) {
-    for (u32 x = 0; x < BOT_W; x++) tex[swizzle_off(x, y)] = *src++;
+    for (u32 x = 0; x < BOT_W; x++) tex[swizzle_off(x, y)] = set_pixel(src, x, y, swapped);
   }
   sceKernelDcacheWritebackAll();
 }
@@ -90,11 +103,19 @@ static u32 chosen(void) {
   return c && c <= CHOICES ? c - 1u : (u32)rf_button_icons_mode - 1u;
 }
 
+/* What the texture should hold: the chosen set, swapped when Swap X and O is on. */
+static u32 wanted(void) { return chosen() + (rf_swap_confirm_on && rf_swap_confirm_on() ? CHOICES : 0u); }
+
 static void set(u32 choice) {
   struct rf_save_data *d = rf_save_data();
   if (!d || choice >= CHOICES) return;
   d->button_icons = (u8)(choice + 1);
-  if (cached_tbp0) write_icons(cached_tbp0, choice);
+  if (cached_tbp0) write_icons(cached_tbp0, wanted());
+}
+
+/* For swap-confirm.c: its setting changed, so the texture follows. */
+void rf_button_icons_refresh(void) {
+  if (cached_tbp0) write_icons(cached_tbp0, wanted());
 }
 
 static const char *const names[CHOICES] = {"PSP", "XBOX", "NINTENDO", "PS", "KEYBOARD"};
@@ -105,6 +126,7 @@ static const struct rf_setting setting = {
     CHOICES,
     chosen,
     set,
+    RF_GROUP_ACCESS,
 };
 
 static void check_texture(u32 tbp0_lo, u32 tbw0, u32 tsize0, int has_tsize0, u32 tpsm, int has_tpsm) {
@@ -117,13 +139,13 @@ static void check_texture(u32 tbp0_lo, u32 tbw0, u32 tsize0, int has_tsize0, u32
   }
   if (addr & 15u) return;
   u8 *tex = (u8 *)addr;
-  const u32 want = chosen();
+  const u32 want = wanted();
   if (tex == cached_tbp0 && *(const u32 *)(tex + OFF_8_8) == set_w0[want] &&
       *(const u32 *)(tex + OFF_24_8) == set_w1[want]) {
     return;
   }
   const u32 h = hash_swizzled(tex);
-  for (u32 s = 0; s < CHOICES; s++) {
+  for (u32 s = 0; s < VARIANTS; s++) {
     if (h != set_hashes[s]) continue;
     cached_tbp0 = tex;
     if (s != want) write_icons(tex, want);
@@ -164,11 +186,17 @@ void rf_button_icons_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   cached_tbp0 = 0;
-  for (u32 s = 0; s < CHOICES; s++) {
-    const u8 *src = rf_button_icons_data + s * SET_BYTES;
-    set_hashes[s] = hash_set_data(src);
-    set_w0[s] = read_le32(src + 8u * TOP_W + 8u);
-    set_w1[s] = read_le32(src + 8u * TOP_W + 24u);
+  for (u32 s = 0; s < VARIANTS; s++) {
+    const u8 *src = rf_button_icons_data + (s % CHOICES) * SET_BYTES;
+    const u32 swapped = s >= CHOICES;
+    set_hashes[s] = hash_set_data(src, swapped);
+    u32 w0 = 0, w1 = 0;
+    for (u32 k = 0; k < 4; k++) {
+      w0 |= (u32)set_pixel(src, 8u + k, 8u, swapped) << (8u * k);
+      w1 |= (u32)set_pixel(src, 24u + k, 8u, swapped) << (8u * k);
+    }
+    set_w0[s] = w0;
+    set_w1[s] = w1;
   }
   if (rf_add_setting) rf_add_setting(&setting);
 }

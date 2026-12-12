@@ -134,6 +134,13 @@ can stand in for them. On top:
   vote's state when it changes. The host (who took the quest) decides by
   sealing, or after 20 seconds with what they had taken
   ([docs](../../packages/whetstone/docs/pact-online.md)).
+- **Soullink** (`src/souls.ts`). With the party's Soullink pact sealed, each
+  disc sends SOUL from the same port: its hunter's own changes to their
+  health, as a running sum, and their faints. The server keeps the party's
+  one health for each quest's seed, adds each change to it, and when it runs
+  out (or a disc counts a faint of its own) counts a faint for that hunter;
+  each hunter hears the health whenever it changes
+  ([docs](../../packages/whetstone/docs/pact-online.md#soullink)).
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);

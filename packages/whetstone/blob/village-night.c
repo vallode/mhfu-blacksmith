@@ -86,7 +86,6 @@ extern const u8 rf_night_volume[];   /* volume(music, channel, frames, volume) *
 #define SKY_LAYER 2
 #define SOLID 5
 #define BUCKETS 32
-#define SAVE_STAGE 0x6af0e
 #define POKKE_STAGE 0x8b
 #define HOUSE_STAGE 0x42
 #define FARM_STAGE 0x2e

@@ -228,7 +228,7 @@ static u32 cloak_weight(u8 *header) {
  * time over wins can't be failed by it), or a slaying of something none of
  * its large monsters is. Hunts name their monster in the header only.
  */
-static int sneakable(u8 *header, u32 kinds) {
+static int sneakable(u8 *header, needs_t kinds) {
   if (header[H_TYPE] == DELIVERY) return (kinds & NEEDS_DELIVERY) != 0;
   if (header[H_TYPE] != SLAY || *(u32 *)(header + H_OBJECTIVES) != OBJECTIVE_MONSTER) return 0;
   for (u32 k = 0; k < 2; k++) {
@@ -533,8 +533,9 @@ static void pouch_shots(u32 *halvable, u32 *spread) {
 }
 
 static u32 rank_band(u8 *header);
-static u32 kinds_of(u8 *header) {
-  u32 k = 0;
+static int infest_fits(u8 *header);
+static needs_t kinds_of(u8 *header) {
+  needs_t k = 0;
   /* Low Rank only: later ranks bring their own loadout, and the box costs them next to nothing. */
   if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
@@ -555,6 +556,7 @@ static u32 kinds_of(u8 *header) {
     if (quota >= QUOTA_LEAST) k |= NEEDS_QUOTA;
   }
   if (k & (NEEDS_LARGE | NEEDS_GATHER)) k |= NEEDS_FIELD;
+  if (infest_fits(header)) k |= NEEDS_INFEST;
   return k;
 }
 
