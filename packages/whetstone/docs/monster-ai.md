@@ -490,6 +490,85 @@ Listed areas run from 1800 (Swamp area 6 for several) to 18000 (Forest and
 Hills area 2 for Rathalos and Kushala) and 32000 (Lunastra and Teostra in
 a Tower area). `areatimes.py` in the notes folder dumps them.
 
+## Areas on another map
+
+A species' AI root names areas by their stage IDs, and only those of the
+maps it was written for, so on any other map (as an event quest can put it)
+nothing in it matches. EU disc, `game_task`:
+
+- The AI (0x09AB4B68) hands each op to its function from a chain of compares
+  (`li v1,N; beql v0,v1,case; move a0,s3`); each case calls the op's
+  function `(monster, pc)` once (op `15` at 0x09AB5580, for one).
+- Op `7A` tests the map: the save's `+0x6AF10`, a night map as its day twin
+  (game_sub's per-map table, EU 0x09CE4808). Ops `0E` and `15` test the
+  area the monster is in (`+0x29A`), `3D` and `3E` the one it came from
+  (`+0x53E`). Op `06` mode 3 and op `1A` name an area to set off for
+  (`+0x504`/`+0x508`); ops `17`/`18`/`19` walk one of the root's lists of
+  areas (root `+0x14`), `18` taking each at the map's time of day
+  (per-stage tables EU 0x09CE5008, time, and 0x09CE5220, twin).
+- Tigrex's way out of an area (state 2, the root's first table) is
+  `7A`: on the Desert, then `15`/`0E` per area and `06 03` to the next; on
+  the Snowy Mountains likewise. In the Swamp no branch is taken: it stays
+  in state 2 with no course, standing where it is, its attacks still
+  reaching a hunter who comes close.
+- Rathalos has no root for the Swamp; the game gives it the Forest and
+  Hills' (root 3), whose first move names Forest area 32: it flies there
+  and stays in the air over the Swamp.
+- Stepping to the next area (0x09AB94D0, the neighbour towards `+0x2E0`)
+  and arriving (0x09ACFE38) are outside the AI and use the map's own areas.
+
+The blob goes around those ops' calls (the loader's hook 8). For a monster
+whose AI doesn't know the map, while the op runs the map is the one its
+route lists name and each area of this map (Base Camp aside) is one of the
+areas they name, in turn; an area the op names is turned back into one of
+the areas of this map that stand for it. Played on EU (headless, an event
+quest in slot 6): Tigrex in the Swamp leaves its area when its time is out,
+flies 156 → 154 → 157 → 158, lands in the hunter's area on the floor and
+charges; Rathalos in the Swamp walks area 156 and flies between 157 and
+154; Nargacuga goes 156 → 152 → 153 → 157. A run of the disc's own
+AI over every species and map found about 530 pairs a quest could place that
+this covers, and 266 it can't, whose species don't move by route lists.
+
+Diablos (em14, Monoblos too) has no walks between areas at all (its
+species' entry `+0x15C`, per map, is 0, so the neighbour lookup
+0x09ABE400 finds none) and leaves only by digging:
+
+- Its leave state (table 0 entry 5) switches on the area (`15`, `3D`) to
+  op `16 n`, which saves where it is (`+0x4EC`) and runs table 9's script
+  `n`. That digs in (action 2.0) and runs op `3F area speed`, the dig path.
+- The dig (2.0, Diablos's group 2 starter 0x09D1EE08) is refused, as action
+  0.3, while its area is the stage loaded (the save's `+0x6AF0E`, the
+  hunter's area): it only leaves an area the hunter isn't in.
+- Op `3F` (0x09ABBC90) looks the species' movement table up by the area
+  it's in: the species' data (its entry `+0x158`, in its overlay) `+0x18`,
+  records `{s16 area, s16 count, entries}` to 0xFFFF, by 0x09AD1BB8
+  `(monster, table, area)`. An entry is 24 bytes: `u16 to`, `u16 points`,
+  the points (20 bytes each: f32 x, y, z, reach, two u16s), then f32 x, y,
+  z where it comes up (y −1000, underground) and `u16` facing. Coordinates
+  are the areas' own frames (each area 0 to its width and depth, game_sub's
+  per-stage table EU 0x09CDEF40, 32 bytes a stage, f32 width at `+0x10`,
+  depth at `+0x14`).
+- `3F` sets the destination (`+0x2E0`), the entry and point (`+0x568`,
+  `+0x569`, also in `+0x508` and `+0x504`, which hold indexes and not
+  areas in this mode, 9 in `+0x506`), keeps where its script goes on in
+  `+0x4FC` and jumps to a move script (root `+0x30`). Underground, the AI
+  looks the record up again by the area it's in (0x09AB67D8), walks the
+  points backwards and on the last one takes the destination as its area
+  and its place from the entry.
+
+Its records are the Desert's (and the Old Desert's), so in the Swamp the
+first lookup finds none: the dig starts, the path is dropped and it stays
+underground in the same area. For such a species the blob also goes around
+every call of 0x09AD1BB8 with that species' table, giving a table made for
+this map instead (from every area to every other, one point where the
+monster is, coming up at the middle of the area's frame), and runs `3F`
+on this map's areas with the area it names turned into one of this map's
+(on a copy of the op, with `+0x4FC` and its answer put back to the
+script). Played on EU with a prototype of this code (headless, an event
+quest in the Swamp, the hunter in 156): Diablos digs out of 157 when its
+time is out and comes up in 155, then 153, 154 and area 10 (stage 9), each
+at the area's middle.
+
 ## Senses
 
 A monster's update settles what it senses before its AI runs, each a bit or

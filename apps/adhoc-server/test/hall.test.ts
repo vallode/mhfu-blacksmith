@@ -159,8 +159,14 @@ test("hall packets: a card's or a newcomer's name, and a state's last byte", () 
   const hello = card("Bravo");
   hello[6] = 0x62;
   assert.deepEqual(readHallPacket(hello), { name: padded("Bravo") });
-  assert.deepEqual(readHallPacket(state(5)), { state: 5 });
-  assert.deepEqual(readHallPacket(state(2)), { state: 2 });
+  assert.deepEqual(readHallPacket(state(5)), { state: 5, taker: "000000000000" });
+  assert.deepEqual(readHallPacket(state(2)), { state: 2, taker: "000000000000" });
+  // The six bytes before the state and the taker's flag: who took the quest (as the EU disc sends it).
+  const taken = state(3);
+  taken.set([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0x01], taken.length - 8);
+  assert.deepEqual(readHallPacket(taken), { state: 3, taker: "123456789abc" });
+  taken[taken.length - 2] = 0;
+  assert.deepEqual(readHallPacket(taken), { state: 3, taker: "123456789abc" }, "from a guest");
 });
 
 function padded(name: string): Uint8Array {

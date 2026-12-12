@@ -210,6 +210,36 @@ with the blob, actions ending at once or after 1.5 seconds, not in a test
 (the tests have no game data). In the same runs without a bomb, most never
 left a fight.
 
+## Monsters roam any map
+
+**Monsters roam any map** (`monsterAi.roam`, `src/patches/roam.ts` and
+`blob/roam.c`) lets a large monster that a quest puts on a map it never
+appears on in the game (an event quest's Tigrex in the Swamp) move between
+that map's areas as it would on its own. It's blob code.
+
+- Without it, a monster whose AI has no part for the map either stands in
+  one spot once its time in an area runs out, hitting only what comes into
+  reach (Tigrex in the Swamp), or flies off at the start to an area of
+  another map and stays in the sky for the whole quest (Rathalos in the
+  Swamp).
+- A species that a quest on the disc puts on the map, or on its day or night
+  twin, is left alone, as is one whose AI names an area of the map. So
+  are Lao-Shan Lung, Shen Gaoren and Yama Tsukami, whose scripts wait on
+  their own quests.
+- Diablos and Monoblos, which only burrow between areas, dig from area to
+  area of the map, coming up in the middle of the area they go to. They dig
+  only out of an area the hunter isn't in, as on their own maps.
+- Otherwise it needs the species' AI to move by route lists. Species that
+  don't (Gravios, Basarios, the Blangongas, the Rajangs, the Plesioths, the
+  dromes) still stand where they are once their time is out; single-area
+  maps never needed it.
+
+How it works is in [Areas on another map](monster-ai.md#areas-on-another-map).
+Checked on the EU disc in PPSSPP, with an event quest in the Swamp: Tigrex,
+Rathalos and Nargacuga move between its areas, and Diablos burrows between
+them. The middle of an area is where it comes up on any map, and isn't
+checked against each area's ground: only the Swamp has been played.
+
 ## Small monster bodies stay longer
 
 `monsterAi.smallBodies` (`src/patches/small-bodies.ts`) keeps every slain

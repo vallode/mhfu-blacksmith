@@ -77,7 +77,7 @@ const GATE_SIGNATURE = [
   0xa6030778,
 ];
 /** The AI's start (EU 0x09AB4B68): its frame, then `lbu a1,0x298(a0)`, the move's group. */
-const THINK_SIGNATURE = [
+export const THINK_SIGNATURE = [
   0x27bdffe0, 0xafbf001c, 0xafb30018, 0xafb20014, 0xafb10010, 0xafb0000c, 0x90850298,
 ];
 

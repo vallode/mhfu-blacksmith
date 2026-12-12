@@ -2,7 +2,8 @@
 
 `pact.enabled` (Monsters → Hunter's Pact in the web app) offers pacts at the
 start of every quest, as Hades' Pact of Punishment does: penalties taken
-for rewards. In base camp the screen darkens and three parchment warrants
+for rewards. Online, the party votes on one set of pacts
+([Online quests](pact-online.md)). In base camp the screen darkens and three parchment warrants
 (using the HUD's own quest-parchment texture on `0x8001`, or its dark
 weathered hide edged in gold for a jackpot) open above the rest of the HUD,
 under the hunter's gauges, under a floating title and live payout row and
@@ -43,7 +44,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Penalty                               | Weight |
 | ------------------------------------- | ------ |
 | Monsters' attack +30% / +60% / +100%  | 1/2/3  |
-| Half the time                         | 2      |
+| A third of the time                   | 2      |
 | One cart: a faint fails               | 3      |
 | No supply box                         | 1      |
 | Frail: health capped at 50            | 2      |
@@ -68,6 +69,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | No rapid fire, Crag or Clust          | 2      |
 | Solo: your Comrade stays home         | 1      |
 | Cursed: a negative armor skill        | 1/2    |
+| Added monster: another to hunt        | 2/3    |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -186,8 +188,8 @@ a Comrade has had 20 frames at most before it goes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
-The penalties that change the large monsters (Hunted, Frenzied, Unseen and
-Cloaked) have [a page of their own](pact-monsters.md).
+The penalties that change the large monsters (Hunted, Frenzied, Unseen,
+Cloaked and Added monster) have [a page of their own](pact-monsters.md).
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
@@ -224,7 +226,9 @@ Two of the same kind (attack +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
-the number to deliver, rounding up, and the goal line shows the new one).
+the number to deliver, rounding up, and the goal line shows the new one). A third of the time
+needs a clock that can fail the quest, so a gathering quest (a delivery of
+nothing, or of a Paw Pass), which time over wins, never offers it.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both

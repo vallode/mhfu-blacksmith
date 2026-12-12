@@ -164,6 +164,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`monsterAi.reach`](docs/monsters.md#monster-reach)                          | `less`   | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                                                                                    |
 | [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)                   | on       | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                                                                                            |
 | [`monsterAi.dung`](docs/monsters.md#dung-bombs-drive-monsters-off)           | on       | A Dung Bomb makes a large monster leave the area, even mid-fight                                                                                                                                                               |
+| [`monsterAi.roam`](docs/monsters.md#monsters-roam-any-map)                   | on       | A large monster an event quest puts on a map it never appears on moves between that map's areas                                                                                                                                |
 | [`monsterAi.smallBodies`](docs/monsters.md#small-monster-bodies-stay-longer) | on       | Every slain small monster can be carved for at least a minute (raptors, Hermitaur, Ceanataur and Remobra had 10 seconds)                                                                                                       |
 | [`mods.buttonIcons`](docs/start-menu.md#button-icons)                        | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                                                                                         |
 | [`camera.aspect`](docs/camera.md)                                            | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it                                                                                               |
@@ -264,6 +265,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [The monster pacts](docs/pact-monsters.md): Hunted; Frenzied; Unseen; Cloaked
+- [Online quests' pacts](docs/pact-online.md): The vote; The cards; The server
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)

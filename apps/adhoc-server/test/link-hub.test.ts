@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, type Link } from "../src/hub.js";
+import { Hub, PACTS_PER_SECOND, questTaker, type Link } from "../src/hub.js";
 import {
   INIT_PDP,
   OPCODE_CHAT,
@@ -23,6 +23,16 @@ import {
   questVersion,
 } from "../src/events.js";
 import { questFile } from "./quest-file.js";
+import {
+  ELIGIBLE,
+  PACT,
+  PACT_PORT,
+  PACT_SIZE,
+  PACT_STATE,
+  PACT_VERSION,
+  Pacts,
+  VOTING,
+} from "../src/pacts.js";
 import {
   EARLY_TESTER,
   MARKS,
@@ -802,4 +812,113 @@ test("a connection gets at most EVENTS_PER_SECOND asks answered a second; anothe
   tick(1000);
   hub.data(a.po, pdp(BEACON_BSSID, EVENTS_PORT, eventsGet(60100, 0)));
   assert.equal(datagrams(a.po.take()).length, 1, "the next second");
+});
+
+function pactPacket(votes = 0): Uint8Array {
+  const out = linkPacket(PACT, PACT_SIZE);
+  const view = new DataView(out.buffer);
+  view.setUint16(HEADER, 1234, true);
+  out[HEADER + 2] = ELIGIBLE;
+  out[HEADER + 3] = PACT_VERSION;
+  view.setUint32(HEADER + 4, 0xff, true);
+  out[HEADER + 8] = votes;
+  return out;
+}
+
+test("a PACT in a hall is answered from the beacon, and a change goes to every voter on their own port", () => {
+  const hub = new Hub({ flushMs: 0, pacts: new Pacts({ random: () => 77 }) });
+  const hall = hallGroup(2);
+  const a = player(hub, 1, hall, PACT_PORT + 100);
+  const b = player(hub, 2, hall, PACT_PORT + 200);
+  player(hub, 3, hallGroup(3), PACT_PORT); // another hall: not waited for
+  for (const p of [a, b]) p.po.take();
+
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT + 100, pactPacket()));
+  const first = datagrams(a.po.take());
+  assert.equal(first.length, 1);
+  assert.deepEqual(first[0]!.mac, BEACON_BSSID);
+  assert.equal(first[0]!.port, PACT_PORT + 100);
+  assert.equal(first[0]!.payload[4], PACT_STATE);
+  assert.equal(b.po.take().length, 0, "B hasn't asked: no socket known, and never relayed");
+
+  hub.data(b.po, pdp(BEACON_BSSID, PACT_PORT + 200, pactPacket()));
+  for (const [p, port] of [
+    [a, PACT_PORT + 100],
+    [b, PACT_PORT + 200],
+  ] as const) {
+    const got = datagrams(p.po.take());
+    assert.equal(got.length, 1);
+    assert.equal(got[0]!.port, port);
+    assert.equal(got[0]!.payload[HEADER + 2], VOTING);
+    // Each voter's name: its PPSSPP nickname, as no hall packet gave one.
+    const names = [0, 1].map((k) => {
+      const at = HEADER + 16 + k * 24 + 8;
+      return Buffer.from(got[0]!.payload.subarray(at, at + 16))
+        .toString("utf16le")
+        .replace(/\0+$/, "");
+    });
+    assert.deepEqual(names, ["P1", "P2"]);
+  }
+});
+
+test("a PACT outside a hall, from a player not logged in, or with no pacts on the hub, goes unanswered", () => {
+  const hub = new Hub({ flushMs: 0, pacts: new Pacts() });
+  const a = player(hub, 1, "POKKE", PACT_PORT);
+  a.po.take();
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, pactPacket()));
+  assert.equal(a.po.take().length, 0, "the village");
+
+  const stray = new FakeLink();
+  hub.open("po", stray);
+  hub.data(stray, init(INIT_PDP, mac(9), PACT_PORT));
+  hub.data(stray, pdp(BEACON_BSSID, PACT_PORT, pactPacket()));
+  assert.equal(stray.take().length, 0, "no login");
+
+  const bare = new Hub({ flushMs: 0 });
+  const b = player(bare, 1, hallGroup(0), PACT_PORT);
+  b.po.take();
+  bare.data(b.po, pdp(BEACON_BSSID, PACT_PORT, pactPacket()));
+  assert.equal(b.po.take().length, 0, "no pacts on the hub");
+
+  const c = player(hub, 2, hallGroup(0), PACT_PORT);
+  c.po.take();
+  const bad = pactPacket();
+  bad[HEADER + 3] = PACT_VERSION + 1;
+  hub.data(c.po, pdp(BEACON_BSSID, PACT_PORT, bad));
+  assert.equal(c.po.take().length, 0, "a PACT it can't read");
+});
+
+test("the last hunter leaving a hall forgets its round", () => {
+  const pacts = new Pacts();
+  const hub = new Hub({ flushMs: 0, pacts });
+  const a = player(hub, 1, hallGroup(1), PACT_PORT);
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, pactPacket()));
+  assert.equal(pacts.size, 1);
+  hub.closed(a.ctl);
+  assert.equal(pacts.size, 0);
+});
+
+test("a player's PACTs are answered at most PACTS_PER_SECOND a second", () => {
+  let clock = 5000;
+  const hub = new Hub({ flushMs: 0, pacts: new Pacts(), now: () => clock });
+  const a = player(hub, 1, hallGroup(1), PACT_PORT);
+  a.po.take();
+  for (let k = 0; k <= PACTS_PER_SECOND; k++)
+    hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, pactPacket(k & 7)));
+  assert.equal(datagrams(a.po.take()).length, PACTS_PER_SECOND);
+  clock += 1000;
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, pactPacket()));
+  assert.equal(datagrams(a.po.take()).length, 1, "the next second");
+});
+
+test("the quest's taker is the one most members' state packets name, ignoring none and zeros", () => {
+  const B = "020000000002";
+  const C = "020000000003";
+  assert.equal(questTaker([{ hallTaker: B }, { hallTaker: B }, { hallTaker: C }]), B);
+  assert.equal(
+    questTaker([{}, { hallTaker: "000000000000" }, { hallTaker: C }]),
+    C,
+    "one is enough",
+  );
+  assert.equal(questTaker([{}, { hallTaker: "000000000000" }]), undefined);
 });

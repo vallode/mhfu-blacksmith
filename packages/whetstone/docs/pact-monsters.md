@@ -1,8 +1,9 @@
 # Hunter's Pact: the monster pacts
 
 The [Hunter's Pact](pact.md) penalties that change the quest's large
-monsters: Hunted, Frenzied, Unseen and Cloaked. Their weights are in the
-pact page's table.
+monsters: Hunted, Frenzied, Unseen, Cloaked and Added monster. Their weights
+are in the pact page's table. An online quest's pacts are voted on: see
+[Online quests](pact-online.md).
 
 ## Hunted
 
@@ -88,3 +89,56 @@ written) where it set none. Commands it can't rewrite (a jump, a branch or
 a list's end among them, or more than 0x4000 words) are drawn as they are.
 The map hides it through its per-monster test (EU 0x08844578), whose
 three calls the pact takes, as Sighting does.
+
+## Added monster
+
+Added monster ("Added monster: Rathalos") puts another large monster in the
+quest, out from the start beside the quest's own, and the quest then needs
+it hunted (slain or captured) too: it's the quest's second goal, and both
+must be met. At weight 2 it's of the quest's tier, the tiers Cloaked weighs
+by (its hardest monster's: easy, middling or hard); at weight 3, of the tier
+above. A window offers one of the two, never both.
+
+It's only a monster the disc's own quests put on that map at that rank,
+with a start of its own there (not one drawn from the quest's list), so it
+knows its way about; it starts where that quest starts it, at the quest's
+own level. It's never the quest's own species, nor Fatalis or a siege
+monster (Lao-Shan Lung, Ashen, Shen Gaoren, Yama Tsukami). It isn't offered
+on a Training School, Challenge, Treasure or Subjugation quest, online, nor
+where the quest's second goal is taken or a monster is already out beside
+the first (a quest of two at once). No window holds it with Break (whose goal
+it takes) or Unseen, nor with Capture or nothing where it can't be captured.
+
+The game runs a quest's large monsters as two tracks (quest `+0x768` and
+`+0x794`, 44 bytes each): each table of the file's large monsters (a wave)
+gives its first record to track 0 and its second to track 1. As the quest
+starts (EU 0x08869904, after the departing load), the tracks are cleared and
+filled from the tables (0x0886DB0C); the memory for each track's models and
+sounds is set aside, sized for its largest (0x08870D40, 0x08871DCC); and the
+overlay that the first wave's preload list names is loaded (0x08871444).
+Every frame (0x0886A648, called from 0x0886B2F4), a track whose unit slot is
+empty and whose current wave isn't loaded yet (its "load requested" byte,
+`+0x25` + the wave, still 0) has that wave's species loaded and spawned: both
+tracks' first monsters come out that way.
+
+So the monster has to be in the file before the quest starts, which is
+before the window opens. It's picked when the quest is departed on (the
+quest load hook), and goes on track 1 of a quest whose tables never use it:
+the file's tables point at a copy whose first wave has a second record (the
+offsets wrap round to the blob's memory, as the details' do), and its
+preload list names it too. Until the pact is sealed it's held: the per-frame
+call comes through hook 8, which keeps track 1's "load requested" byte set.
+Sealed with the pact, the byte is cleared, and the game loads and spawns it
+as it would any second monster, in under a second. Without the pact, or on a
+quest whose window doesn't open, the track is emptied. The pact's own
+readings of the quest's monsters (Cloaked's weight, the rewards, Capture or
+nothing) leave it out until it's out.
+
+What the game can hold at once comes from the disc's own quests
+(`src/patches/pact-added.ts`). Two monsters out together need the same
+`emNN.ovl`, or one of them none (`OVERLAY_GROUPS`); beside a quest whose
+first track changes overlays from monster to monster, only one that needs
+none comes. And the two tracks' largest models (DATA.BIN `emmodel/emNN.pac`)
+and second sound files are no larger than the largest of that map's quests
+with both tracks in use take; a map with no such quest (the arenas) takes no
+Added monster. The finder and the tables work on EU, US, JP and FUC.

@@ -53,6 +53,7 @@ import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { Marks, parseCutoff } from "./marks.js";
 import { EventQuests, questDirReader } from "./events.js";
+import { Pacts } from "./pacts.js";
 import { Live } from "./live.js";
 import { Monitor } from "./monitor.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
@@ -253,7 +254,13 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     eventsTimer = setInterval(reload, 60_000);
     eventsTimer.unref?.();
   }
-  const hub = new Hub({ ...options, linker, marks, events: events ?? options.events });
+  const hub = new Hub({
+    ...options,
+    linker,
+    marks,
+    events: events ?? options.events,
+    pacts: new Pacts(),
+  });
   const live = store && new Live(store, () => hub.linkedOnline());
   let boardTimer: ReturnType<typeof setInterval> | undefined;
   const boardEvery = options.boardSampleMs ?? SAMPLE_MS;

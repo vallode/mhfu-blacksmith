@@ -362,14 +362,23 @@ static int has_ticket(u8 *header) {
   return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && in_supplies(header, target);
 }
 
+static void draw_offers(u8 *hunter);
+
 static void new_quest(u8 *q, u8 *header) {
-  /* An endless hunt's pay is its own (endless.c), and multiplayer has no shared pacts yet. */
-  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on()) || has_ticket(header)) {
+  added.seen = 1;
+  /*
+   * An endless hunt's pay is its own (endless.c). Online, the hunters on the
+   * quest vote (pact-vote.c): one who can't have pacts says so, and then
+   * nobody has them; a disc without the vote's code has none online.
+   */
+  const int eligible = unlocked() && !(rf_endless_on && rf_endless_on()) && !has_ticket(header);
+  voted = is_online();
+  if (voted ? !rf_vote_begin : !eligible) {
+    voted = 0;
     state = SKIPPED;
     return;
   }
   seed ^= now;
-  state = PENDING;
   offer[OFFERS - 1].reward = REWARDS; /* no jackpot, until one's drawn */
   drawn_mask = 0;
   perked = rf_pact_perks ? rf_pact_perks() : 0;
@@ -386,6 +395,8 @@ static void new_quest(u8 *q, u8 *header) {
   tie_quest(header);
   find_had();
   kinds = kinds_of(header);
+  /* The Added monster picked as the quest loaded, still held on track 1. */
+  if (added.phase == ADDED_HELD && added_track(q + HUD_QUEST)) kinds |= added.weight == 3 ? NEEDS_ADDED3 : NEEDS_ADDED2;
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
@@ -421,39 +432,87 @@ static void new_quest(u8 *q, u8 *header) {
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   /* None on a gathering quest, which pays for what was gathered. */
   room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
+  if (voted) {
+    /*
+     * The cards are the party's: no penalty that's about one hunter alone
+     * (Hunted and Unseen's monsters after "you", a curse's skill drawn for
+     * each, Solo's Comrade), and no redraw of a card the others see.
+     */
+    kinds &= ~(u32)ONLINE_OUT;
+    redraws = 0;
+    vote = rf_vote_begin(*(u16 *)(header + H_QUEST_ID), eligible ? RF_VOTE_ELIGIBLE : 0, kinds);
+    state = VOTING;
+    return;
+  }
+  draw_offers(hunter);
+  state = PENDING;
+}
+
+/*
+ * The penalties' draw: from the party's seed online (`deal`, the same on
+ * every disc), else from the hunter's own. The rewards are always the hunter's own.
+ */
+static u32 deal_random(u32 n) {
+  if (!voted) return random(n);
+  deal ^= deal << 13;
+  deal ^= deal >> 17;
+  deal ^= deal << 5;
+  return deal % n;
+}
+
+/*
+ * Break's part: online, from the party's seed, so every disc names the same
+ * part; a stream of its own, so the penalties' draw is the same on every disc
+ * whatever Break's search does. Offline, the hunter's own.
+ */
+static u32 break_deal;
+static u32 break_random(u32 n) {
+  if (!voted) return random(n);
+  break_deal ^= break_deal << 13;
+  break_deal ^= break_deal >> 17;
+  break_deal ^= break_deal << 5;
+  return break_deal % n;
+}
+
+/* The three cards, from what new_quest read of the quest and the hunter (and online, the vote's). */
+static void draw_offers(u8 *hunter) {
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
-  u32 rare = 0, leaves_out = 0;
-  if ((kinds & NEEDS_FIELD) && !random(jackpot_odds())) {
+  u32 rare = 0;
+  penalties_t leaves_out = 0, fit = 0;
+  /* The jackpot perks are one hunter's: online, the window's odds are everyone's. */
+  if ((kinds & NEEDS_FIELD) && !deal_random(voted ? JACKPOT_ODDS : jackpot_odds())) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
       if ((penalty[p].needs & kinds) == penalty[p].needs) fits[m++] = (u8)p;
     }
-    const u32 p = fits[random(m)]; /* Glass, at least: it needs only a large monster or points */
+    const u32 p = fits[deal_random(m)]; /* Glass, at least: it needs only a large monster or points */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
     offer[OFFERS - 1] = draw_jackpot(0, p);
     drawn_mask = 1u << (OFFERS - 1);
     rare = 1;
   }
   /* The curses that fit the hunter, beside the jackpot. */
-  kinds |= curse_kinds(hunter, OFFERS);
+  if (!voted) kinds |= curse_kinds(hunter, OFFERS);
   /* Three penalties from different groups that fit the quest, each with its reward. */
   u8 can[PENALTIES];
-  u32 n = 0, used = 0, fit = 0, groups = 0;
+  u32 n = 0, used = 0, groups = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
-    if (leaves_out & BIT(p)) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p, fit |= BIT(p);
+    if (leaves_out & PBIT(p)) continue;
+    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p, fit |= PBIT(p);
   }
   for (u32 k = 0; k < OFFERS - rare; k++) {
     /* A penalty with nothing left to pay gives way to another; with none left, one no card has. */
     u32 p = 0;
-    while (!n && p < WEARY && (!(fit & BIT(p)) || (groups & bars(p)))) p++;
+    while (!n && p < WEARY && (!(fit & PBIT(p)) || (groups & bars(p)))) p++;
     rf_offer o = {(u8)p, REWARDS, 0};
     roll_pieces();
     while (n && o.reward == REWARDS) {
-      const u32 j = random(n);
+      const u32 j = deal_random(n);
       p = can[j];
       o = pick(k, p, &used);
+      /* Online, every disc must draw the same penalties: this one pays zenny, below, rather than another being drawn. */
+      if (o.reward == REWARDS && voted) break;
       if (o.reward == REWARDS) can[j] = can[--n];
     }
     /* Every penalty left has nothing to pay (an empty pool): zenny, if again. */
@@ -471,9 +530,10 @@ static void new_quest(u8 *q, u8 *header) {
 }
 
 /* The zenny and draws the other offers pay (pick()'s `used`), and their groups and jackpot. */
-static u32 others(u32 k, u32 *groups, u32 *leaves_out, u32 *jack) {
+static u32 others(u32 k, u32 *groups, penalties_t *leaves_out, u32 *jack) {
   u32 used = 0;
-  *groups = *leaves_out = *jack = 0;
+  *groups = *jack = 0;
+  *leaves_out = 0;
   for (u32 j = 0; j < OFFERS; j++) {
     if (j == k || !((drawn_mask >> j) & 1)) continue;
     const rf_offer *o = &offer[j];
@@ -499,7 +559,8 @@ static int terms(u32 k);
  */
 static int redraw(u32 k) {
   const rf_offer old = offer[k];
-  u32 groups, leaves_out, jack;
+  u32 groups, jack;
+  penalties_t leaves_out;
   u32 used = others(k, &groups, &leaves_out, &jack);
   drawn_mask &= (u8) ~(1u << k);
   if (HAS(RF_PACT_GAMBLER) && !jack && (kinds & NEEDS_LARGE) && !random(jackpot_odds())) {
@@ -507,9 +568,9 @@ static int redraw(u32 k) {
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
       if (p == old.penalty || (penalty[p].needs & kinds) != penalty[p].needs) continue;
-      u32 clash = 0;
+      penalties_t clash = 0;
       for (u32 j = 0; j < OFFERS; j++) {
-        if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & BIT(offer[j].penalty);
+        if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & PBIT(offer[j].penalty);
         /* A curse of Recovery Speed means nothing beside Glass or Bleeding. */
         if (j != k && ((drawn_mask >> j) & 1) && is_curse(offer[j].penalty) && curse != NO_CURSE &&
             curses[curse].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING))
@@ -528,7 +589,7 @@ static int redraw(u32 k) {
   u32 n = 0;
   u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
-    if (p == old.penalty || (leaves_out & BIT(p)) || (groups & bars(p))) continue;
+    if (p == old.penalty || (leaves_out & PBIT(p)) || (groups & bars(p))) continue;
     if ((penalty[p].needs & kinds) == penalty[p].needs && curse_allows(p, hunter, k)) can[n++] = (u8)p;
   }
   roll_pieces();
@@ -558,7 +619,8 @@ static int redraw(u32 k) {
  */
 static int terms(u32 k) {
   if (offer[k].reward >= R_JACKPOT) return 0;
-  u32 groups, leaves_out, jack;
+  u32 groups, jack;
+  penalties_t leaves_out;
   const u32 used = others(k, &groups, &leaves_out, &jack);
   roll_pieces();
   afresh = 1;
