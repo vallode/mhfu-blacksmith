@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Event quest editor</title>
+    <link rel="stylesheet" href="/page.css" />
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Event quests</h1>
+      <span id="where" class="muted"></span>
+      <span class="grow"></span>
+      <button
+        id="new-remix"
+        title="Start from one of the disc's quests: its map, monsters and gathering"
+      >
+        New from a disc quest
+      </button>
+      <button id="new-compose" title="Pick a map and its large monsters">New from nothing</button>
+    </header>
+    <main>
+      <aside id="folder">
+        <h2>Saved</h2>
+        <p class="muted small">
+          The server hands out the first six <code>.mib</code> files by name. Copy them to its
+          <code>EVENT_QUESTS_DIR</code>.
+        </p>
+        <ol id="quests"></ol>
+      </aside>
+      <section id="form"></section>
+      <aside id="side">
+        <div id="preview"></div>
+        <div id="result"></div>
+        <div class="actions">
+          <button id="remove" title="Delete this quest's spec and .mib">Delete</button>
+          <span class="grow"></span>
+          <button id="save" class="primary" title="Write the spec and the .mib (Ctrl+S)">
+            Save
+          </button>
+        </div>
+        <div id="saved" class="muted small"></div>
+      </aside>
+    </main>
+  </body>
+</html>

@@ -42,6 +42,10 @@ static void put_penalty(u32 p) {
     put(curses[curse].name);
     return;
   }
+  if (p == LOST_POUCH && keeps_shots) {
+    put("Lost pouch: all but your shots");
+    return;
+  }
   if (p != QUOTA) {
     put(penalty_name(p));
     return;

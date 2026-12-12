@@ -45,7 +45,10 @@ What the game does (EU addresses; JP's in brackets where they matter):
   Press START (EU 0x09A60258). The second resource load goes on to the load
   step on a cold boot only (else to Press START), and sets the fade's state
   (`*0x089CC01C` +0x1C) to 0, keeping the old one, black, at +0x30 for the
-  load step to put back. The load step autoloads with the select object
+  load step to put back. That load also switches the NOW LOADING display
+  (`*0x089CC434`) on, which the load step switches off (EU 0x088B97A0: it
+  clears the display's flags, at +0x30000-0x6CF8 on); nothing after does, so
+  a screen that skips the load step shows it over everything. The load step autoloads with the select object
   (EU 0x088BE550; "Auto-loaded Game data." is its state 5, a 90-frame
   countdown or confirm), fades out, and applies the save's options to their
   working copy (EU 0x088572E8, JP 0x08857210: `save+0x6ADD8` on to
@@ -73,8 +76,9 @@ padding:
   pressed buttons in its state 5. On EU the language choice's fade-in and
   fade-out calls and its wait for confirm are taken out. The load step's
   next handler becomes Press START.
-- `village`: the load step's own table entry gets an 11-word handler that
-  puts the fade's state back and ends task 2 with next = 5. In Load Game:
+- `village`: the load step's own table entry gets a 13-word handler that
+  puts the fade's state back, switches NOW LOADING off and ends task 2 with
+  next = 5. In Load Game:
   - its fade-in and its fade-out after a load go through 8 words that skip
     them while +0x494 is set;
   - its poll goes through 26 words: while +0x494 is set and a flag word of

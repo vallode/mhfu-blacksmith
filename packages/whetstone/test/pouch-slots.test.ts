@@ -41,6 +41,7 @@ const ROOM_FN = 0x0885af28;
 const FREE_FN = 0x08852df8;
 const TAKE_FN = 0x09ae7e30;
 const SORT_FN = 0x088292ac;
+const SPEND_FN = 0x09aa5c80;
 const RIGHT = 0x20;
 const LEFT = 0x80;
 /** pouch_slot's `ori` pointing at W's slot k. */
@@ -89,6 +90,7 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       rf_pouch_free: FREE_FN,
       rf_pouch_take: TAKE_FN,
       rf_pouch_sort: SORT_FN,
+      rf_pouch_spend: SPEND_FN,
       sceKernelDcacheWritebackAll: CACHE,
       sceKernelIcacheInvalidateAll: CACHE,
     },
@@ -148,14 +150,23 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       cpu.setU32(MENU + 32, 0);
       g.hook(8, MENU);
     },
-    /** The town asks the game's `fn` (count or room) about `item`. */
-    ask: (fn: number, item: number) => {
+    /**
+     * The town asks the game's `fn` (count or room, or the smithy's spend of `amount`) about
+     * `item`: whether the blob handled it, its result, and the amount the game's call then gets.
+     */
+    ask: (fn: number, item: number, amount = 0) => {
       cpu.setU32(MENU, SAVE);
       cpu.setU32(MENU + 4, item);
+      cpu.setU32(MENU + 8, amount);
       cpu.setU32(MENU + 24, 11);
       cpu.setU32(MENU + 28, fn);
       cpu.setU32(MENU + 32, 0);
       g.hook(8, MENU);
+      return {
+        handled: cpu.u32(MENU + 32),
+        result: cpu.u32(MENU + 36),
+        amount: cpu.u32(MENU + 8),
+      };
     },
     lobby: () => cpu.setU32(QUEST[0]!.at, 0x27bdffe0),
     stashCalls: () => cpu.calls.filter((c) => c.address === STASHING).length,
@@ -695,16 +706,13 @@ test("with 24 slots a sort is the game's alone", () => {
   ]);
 });
 
-test("a shop's count and room move the window to the item, or to a free slot", () => {
+test("a shop's room moves the window to the item, or to a free slot", () => {
   const g = town(); // P 100 to 123, W 24 to 31 hold 224 to 231
   g.ask(ROOM_FN, 105);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "in the window: stays");
-  g.ask(COUNT_FN, 230);
+  g.ask(ROOM_FN, 230);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "slot 30: the window from 8");
   assert.deepEqual(pItems(g), [...range(108, 16), ...range(224, 8)]);
-  g.ask(COUNT_FN, 103);
-  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8), "a panel's, once a frame");
-  g.pad(0);
   g.ask(ROOM_FN, 103);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "slot 3: back to 0");
   // Not held, the window full: the first free slot, 26.
@@ -736,12 +744,58 @@ test("a shop's count and room move the window to the item, or to a free slot", (
   assert.equal(g24.cpu.u32(ORI) >>> 0, oriAt(0));
 });
 
-test("in a quest the shop's calls leave the window", () => {
+test("in a quest the shop's calls leave the window, and count and spend are the game's", () => {
   const g = boot();
   g.init(0, SAVE);
   g.setSlot(W, 30, 55, 1);
-  g.ask(COUNT_FN, 55);
+  assert.equal(g.ask(COUNT_FN, 55).handled, 0);
+  g.ask(ROOM_FN, 55);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+  assert.deepEqual(g.ask(SPEND_FN, 55, 1), { handled: 0, result: 0, amount: 1 });
+  assert.deepEqual(g.slot(W, 30), [55, 1]);
+});
+
+test("in town a count with the box's after it is of every slot, and leaves the window", () => {
+  const g = town(); // P 100 to 123, W 24 to 31 hold 224 to 231 (2 each)
+  g.setSlot(W, 29, 105, 7); // a second stack of 105, outside the window
+  g.setSlot(POUCH, 6, 230, 3); // slot 6 in the window, of 230 too
+  assert.deepEqual(g.ask(COUNT_FN, 105), { handled: 1, result: 8, amount: 0 });
+  assert.deepEqual(g.ask(COUNT_FN, 230), { handled: 1, result: 5, amount: 0 });
+  assert.deepEqual(g.ask(COUNT_FN, 77), { handled: 1, result: 0, amount: 0 });
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "the window stays");
+  // With the window moved on, its slots are read from P.
+  g.ask(ROOM_FN, 231);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(8));
+  g.setSlot(POUCH, 22, 230, 4); // P's 22 is slot 30
+  assert.deepEqual(g.ask(COUNT_FN, 230), { handled: 1, result: 7, amount: 0 });
+  // 24 slots: the game's.
+  const g24 = boot({ slots: 24, quest: false });
+  g24.init(0, SAVE);
+  assert.equal(g24.ask(COUNT_FN, 5).handled, 0);
+});
+
+test("the smithy's spend takes what the save's first stack lacks from the other slots, then the box", () => {
+  const g = town(); // P 100 to 123 (1 each), W 24 to 31 hold 224 to 231 (2 each)
+  g.setSlot(POUCH, 4, 104, 3);
+  // Enough in the first stack: the game's call as it was.
+  assert.deepEqual(g.ask(SPEND_FN, 104, 2), { handled: 0, result: 0, amount: 2 });
+  // Short: the rest from the other stacks, P's later one and W's past the window.
+  g.setSlot(POUCH, 9, 104, 2);
+  g.setSlot(W, 25, 104, 4);
+  assert.deepEqual(g.ask(SPEND_FN, 104, 7), { handled: 0, result: 0, amount: 3 });
+  assert.deepEqual(g.slot(POUCH, 4), [104, 3], "the game takes the first stack's");
+  assert.deepEqual(g.slot(POUCH, 9), [0, 0]);
+  assert.deepEqual(g.slot(W, 25), [104, 2]);
+  // More than the pouch has: the game takes the first stack's, the box the rest.
+  assert.deepEqual(g.ask(SPEND_FN, 104, 9), { handled: 0, result: 0, amount: 7 });
+  assert.deepEqual(g.slot(W, 25), [0, 0]);
+  // None in the save's 24: all from past the window, the game then taking nothing.
+  assert.deepEqual(g.ask(SPEND_FN, 230, 1), { handled: 0, result: 0, amount: 0 });
+  assert.deepEqual(g.slot(W, 30), [230, 1]);
+  // 24 slots: the game's.
+  const g24 = boot({ slots: 24, quest: false });
+  g24.init(0, SAVE);
+  assert.deepEqual(g24.ask(SPEND_FN, 5, 4), { handled: 0, result: 0, amount: 4 });
 });
 
 // The finder, on code made up for it.
@@ -923,10 +977,15 @@ test(
     assert.equal(found.free, FREE_FN);
     assert.equal(found.take, TAKE_FN);
     assert.equal(found.sort, SORT_FN);
+    assert.equal(found.spend, SPEND_FN);
     assert.deepEqual(found.ebootCalls, [
       { call: 0x0881cc54, target: SORT_FN },
       { call: 0x0881dc80, target: SORT_FN },
       { call: 0x0881dee4, target: SORT_FN },
+      ...[0x08838164, 0x0885c79c, 0x0885e0ec, 0x0885e114].map((call) => ({
+        call,
+        target: COUNT_FN,
+      })),
     ]);
     assert.deepEqual(found.calls, [
       ...[0x09a7f828, 0x09add150, 0x09addd5c, 0x09ade948].map((call) => ({
@@ -944,6 +1003,10 @@ test(
         0x09a67c68, 0x09a831b0, 0x09a84930, 0x09a8511c, 0x09a91e3c, 0x09a97eb0, 0x09a9e2ec,
         0x09aa4924,
       ].map((call) => ({ call, target: COUNT_FN })),
+      ...[0x09aa5b10, 0x09aa5bac, 0x09aa5c20, 0x09aa5c5c, 0x09aa840c, 0x09aa849c].map((call) => ({
+        call,
+        target: SPEND_FN,
+      })),
     ]);
   },
 );
@@ -970,6 +1033,9 @@ test("findShopSites says why on a game whose code differs", { skip: EU.skip }, a
     ["Take Out doesn't match", lobby(0x09ae7e44, 0)],
     ["item panels don't match", lobby(0x09a67c68, 0)],
     ["item panels don't match", lobby(0x09a67c7c, 0)],
+    ["counts with the box's don't match", changed(game, "eboot", 0x0885e100, 0)],
+    ["smithy spend doesn't match", lobby(0x09aa5cec, 0)],
+    ["smithy spend doesn't match", lobby(0x09aa5c5c, 0)],
     ["sort of the pouch doesn't match", changed(game, "eboot", 0x088292b4, 0)],
     ["sort of the pouch doesn't match", changed(game, "eboot", 0x0881dc80, 0)],
     ["sort of the pouch doesn't match", lobby(0x09ade948, 0)],

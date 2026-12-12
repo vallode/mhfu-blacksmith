@@ -1,0 +1,329 @@
+/*
+ * Photo mode's controls and its panel (photo.c's header says what each page
+ * does). Included by photo.c, whose state it reads and writes.
+ */
+
+/* The rows, on their pages. */
+enum {
+  FOCAL,
+  ROLL,
+  SPEED,
+  HUNTER,
+  RESET,
+  TIME,
+  STEP,
+  FILTER,
+  EXPOSURE,
+  CONTRAST,
+  HIGHLIGHTS,
+  VIGNETTE,
+  GRAIN,
+  FRAME,
+  ROWS
+};
+#define PAGES 3
+#define PAGE_ROWS 7
+static const char *const page_titles[PAGES] = {" Camera~C00", " Time~C00", " Effect~C00"};
+static const u8 page_rows[PAGES][PAGE_ROWS + 1] = {
+    {FOCAL, ROLL, SPEED, HUNTER, RESET, ROWS},
+    {TIME, STEP, ROWS},
+    {FILTER, EXPOSURE, CONTRAST, HIGHLIGHTS, VIGNETTE, GRAIN, FRAME, ROWS},
+};
+static const char *const row_names[ROWS] = {
+    "Focal length", "Roll", "Camera speed", "Hunter", "Reset camera", "Time", "Next frame",
+    "Filter", "Exposure", "Contrast", "Highlights", "Vignette", "Grain", "Frame",
+};
+static const char *const speed_names[3] = {"Slow", "Normal", "Fast"};
+static const float speed_scale[3] = {0.35f, 1.0f, 2.5f};
+static const char *const rate_names[5] = {"Stopped", "1/8", "1/4", "1/2", "Normal"};
+static const u8 rate_period[5] = {0, 8, 4, 2, 1};
+static const char *const filter_names[FILTERS] = {"Normal", "Warm", "Cool", "Faded",
+                                                  "Mono", "Sepia", "Noir"};
+static const char *const bar_names[BARS] = {"Off", "2.39:1", "2:1", "4:3", "1:1"};
+#define MAX_ROLL 45
+#define LEVELS 5 /* exposure, contrast, highlights: -5 to 5; vignette and grain: 0 to 5 */
+
+/* Whether the looks can be drawn: the scene's draw comes through hook 8 and the frame is known. */
+static int looks_ready(void) { return scene_seen && (u32)rf_photo_lists > 1; }
+
+static u32 pages(void) { return looks_ready() ? PAGES : PAGES - 1; }
+
+/* The page's rows, into `out`; how many. Hunter only where the scene's draw is ours. */
+static u32 rows_of(u32 page, u8 *out) {
+  u32 n = 0;
+  for (const u8 *r = page_rows[page]; *r != ROWS; r++)
+    if (*r != HUNTER || scene_seen) out[n++] = *r;
+  return n;
+}
+
+static s8 step_in(s8 v, s32 by, s32 lo, s32 hi) {
+  s32 n = v + by;
+  return (s8)(n < lo ? lo : n > hi ? hi : n);
+}
+
+/* Left (-1) or right (1) on a row. */
+static void change(u32 row, s32 by) {
+  switch (row) {
+    case FOCAL: fov = next_stop(by); break;
+    case ROLL: roll = step_in(roll, by, -MAX_ROLL, MAX_ROLL); break;
+    case SPEED: speed = (u8)step_in((s8)speed, by, 0, 2); break;
+    case HUNTER: looks.hunter_hidden = by > 0; break;
+    case RESET:
+      for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
+      fov = start_fov;
+      roll = 0;
+      break;
+    case TIME: rate = (u8)step_in((s8)rate, by, 0, 4); break;
+    case STEP:
+      if (by > 0) step_wanted = 1;
+      break;
+    case FILTER: looks.filter = step_in(looks.filter, by, 0, FILTERS - 1); break;
+    case EXPOSURE: looks.exposure = step_in(looks.exposure, by, -LEVELS, LEVELS); break;
+    case CONTRAST: looks.contrast = step_in(looks.contrast, by, -LEVELS, LEVELS); break;
+    case HIGHLIGHTS: looks.highlights = step_in(looks.highlights, by, -LEVELS, LEVELS); break;
+    case VIGNETTE: looks.vignette = step_in(looks.vignette, by, 0, LEVELS); break;
+    case GRAIN: looks.grain = step_in(looks.grain, by, 0, LEVELS); break;
+    case FRAME: looks.bars = step_in(looks.bars, by, 0, BARS - 1); break;
+  }
+}
+
+/* Rows a held direction repeats on (the actions and choices don't). */
+static int repeats(u32 row) {
+  return row == ROLL || row == EXPOSURE || row == CONTRAST || row == HIGHLIGHTS || row == STEP;
+}
+
+#define REPEAT_AFTER 12
+#define REPEAT_EVERY 3
+
+/* The panel's buttons: the D-pad's rows and values, L and R its pages. */
+static void panel_buttons(u32 b, u32 pressed) {
+  if (tab >= pages()) tab = 0;
+  if (pressed & L) tab = tab ? tab - 1 : (u8)(pages() - 1);
+  if (pressed & R) tab = tab + 1 < pages() ? tab + 1 : 0;
+  u8 rows[PAGE_ROWS];
+  const u32 n = rows_of(tab, rows);
+  if (row_at[tab] >= n) row_at[tab] = 0;
+  const u32 dir = b & (UP | DOWN | LEFT | RIGHT);
+  held = dir ? held + 1 : 0;
+  const int again = held > REPEAT_AFTER && (held - REPEAT_AFTER) % REPEAT_EVERY == 0;
+  const u32 go = (pressed & dir) | (again ? dir : 0);
+  if (go & UP) row_at[tab] = row_at[tab] ? row_at[tab] - 1 : (u8)(n - 1);
+  if (go & DOWN) row_at[tab] = row_at[tab] + 1 < n ? row_at[tab] + 1 : 0;
+  const u32 row = rows[row_at[tab]];
+  const u32 sideways = (pressed & (LEFT | RIGHT)) | (again && repeats(row) ? dir & (LEFT | RIGHT) : 0);
+  if (sideways & RIGHT) change(row, 1);
+  if (sideways & LEFT) change(row, -1);
+}
+
+static void fly(u8 *ctrl, u32 buttons) {
+  ignored &= buttons;
+  const u32 b = buttons & ~ignored, pressed = b & ~last;
+  last = b;
+  if (pressed & SELECT) {
+    if (has_panel()) {
+      panel = !panel;
+    } else {
+      /* No panel on this disc: SELECT puts the camera back. */
+      for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
+      fov = start_fov;
+    }
+  }
+  if (panel) panel_buttons(b, pressed);
+  else held = 0; /* the D-pad's hold counts only while the panel has it */
+  const float fast = speed_scale[speed];
+
+  /* Hidden, the D-pad turns the camera round what it looks at: across, then up and down. */
+  const u32 pad_b = panel ? 0 : b;
+  const float tx = (pad_b & RIGHT ? 1.0f : 0.0f) - (pad_b & LEFT ? 1.0f : 0.0f);
+  const float ty = (pad_b & DOWN ? 1.0f : 0.0f) - (pad_b & UP ? 1.0f : 0.0f);
+  if (tx != 0.0f) turn(&offset[0], &offset[2], tx * TURN * fast);
+  float d = length(offset);
+  float h = root(offset[0] * offset[0] + offset[2] * offset[2]);
+  if (ty != 0.0f && h > 0.001f) {
+    float nh = h, ny = offset[1];
+    turn(&nh, &ny, ty * TURN * fast);
+    if (nh > 0.0f && ny <= d * MAX_UP && ny >= -d * MAX_UP) {
+      offset[0] *= nh / h;
+      offset[2] *= nh / h;
+      offset[1] = ny;
+      h = nh;
+    }
+  }
+
+  /* □ and ○ bring it nearer and take it further. */
+  float scale = 1.0f;
+  if (b & SQUARE) scale /= NEAR_FAR;
+  if (b & CIRCLE) scale *= NEAR_FAR;
+  if (d * scale < MIN_DISTANCE) scale = MIN_DISTANCE / d;
+  if (d * scale > MAX_DISTANCE) scale = MAX_DISTANCE / d;
+  for (u32 k = 0; k < 3; k++) offset[k] *= scale;
+  d *= scale;
+  h *= scale;
+
+  /* The stick moves it along the ground as it faces, as far as it's pushed; △ and × up and down. */
+  const float step = (MOVE_MIN + d * MOVE) * fast;
+  if (h > 0.001f) {
+    const float fx = -offset[0] / h, fz = -offset[2] / h;
+    const float ahead = -axis(ctrl[CTRL_Y]) * step, across = axis(ctrl[CTRL_X]) * step;
+    focus[0] += fx * ahead - fz * across;
+    focus[2] += fz * ahead + fx * across;
+  }
+  if (b & TRIANGLE) focus[1] += step;
+  if (b & CROSS) focus[1] -= step;
+
+  /* Hidden, L narrows the view and R widens it. */
+  if (!panel) {
+    if (b & L) fov /= ZOOM;
+    if (b & R) fov *= ZOOM;
+  }
+  if (fov < MIN_FOV) fov = MIN_FOV;
+  if (fov > MAX_FOV) fov = MAX_FOV;
+}
+
+/* Time: whether the game runs this frame, and if so, let it. */
+static void play(u8 *r) {
+  (void)r;
+  ticks++;
+  const u32 period = rate_period[rate];
+  if (!step_wanted && !(period && ticks % period == 0)) return;
+  step_wanted = 0;
+  running = 1;
+  played_frames++;
+  if (!in_town) save[PAUSE] = 0; /* game_task's frame runs; hook 0 stops it again */
+}
+
+/* --- The panel, drawn like Whetstone's settings (menu.c). --- */
+
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u8 line_height, pad[3];
+} rf_rect;
+
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u16 line_height, rows;
+  const char *const *names;
+  u32 flags;
+  u16 bar_x, bar_y, bar_w, bar_h;
+  u16 title_x, title_y;
+} rf_list;
+
+#define GLYPH 14
+#define LINE (GLYPH + 2)
+#define LIST_X 232
+#define LIST_Y 8
+#define LIST_COLUMNS 32
+#define VALUE_X 0xc4
+#define ARROWS_X 0x92
+#define ARROWS_W 0x46
+#define ARROWS_ALPHA 0xf0
+#define ADVANCE 7
+#define NAMES_STRINGS 3
+#define NAME_ROOM 16
+#define HELP_LINES 3
+
+static char row_text[PAGE_ROWS][NAME_ROOM] __attribute__((aligned(4)));
+static const char *name_list[PAGE_ROWS];
+static char value[16];
+static const char value_format[] = "~C05%s~C00";
+static const char pages_format[] = "~B04%d/%d~B05";
+/* The HUD draws 10 button icons a frame, the title's two among them: the help keeps to 8. */
+static const char help[] = "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End";
+
+/* `n` as text, with its sign if `sign`. */
+static const char *number(s32 n, int sign) {
+  char *p = value;
+  if (n < 0) *p++ = '-', n = -n;
+  else if (sign && n > 0) *p++ = '+';
+  p = rf_number(p, (u32)n);
+  *p = 0;
+  return value;
+}
+
+static const char *value_of(u32 row) {
+  switch (row) {
+    case FOCAL: {
+      char *p = rf_number(value, focal_mm(fov));
+      p = rf_copy(p, " mm");
+      *p = 0;
+      return value;
+    }
+    case ROLL: return number(roll, 1);
+    case SPEED: return speed_names[speed];
+    case HUNTER: return looks.hunter_hidden ? "Hidden" : "Shown";
+    case RESET: return "Reset";
+    case TIME: return rate_names[rate];
+    case STEP: return "Step";
+    case FILTER: return filter_names[looks.filter];
+    case EXPOSURE: return number(looks.exposure, 1);
+    case CONTRAST: return number(looks.contrast, 1);
+    case HIGHLIGHTS: return number(looks.highlights, 1);
+    case VIGNETTE: return looks.vignette ? number(looks.vignette, 0) : "Off";
+    case GRAIN: return looks.grain ? number(looks.grain, 0) : "Off";
+    default: return bar_names[looks.bars];
+  }
+}
+
+static void draw_panel(u8 *q) {
+  u8 *printer = *rf_printer;
+  if (!rf_box || !rf_arrows || !rf_in_ram_words(printer) || !rf_in_ram_words(q)) return;
+  if (tab >= pages()) tab = 0;
+  u8 rows[PAGE_ROWS];
+  const u32 n = rows_of(tab, rows);
+  if (row_at[tab] >= n) row_at[tab] = 0;
+  /* The window keeps its height from page to page. */
+  u32 tall = 0;
+  for (u32 p = 0; p < pages(); p++) {
+    u8 others[PAGE_ROWS];
+    const u32 m = rows_of(p, others);
+    if (m > tall) tall = m;
+  }
+  for (u32 k = 0; k < n; k++) {
+    const char *from = row_names[rows[k]];
+    u32 c = 0;
+    while (from[c] && c < NAME_ROOM - 1) row_text[k][c] = from[c], c++;
+    row_text[k][c] = 0;
+    name_list[k] = row_text[k];
+  }
+
+  if (rf_ratio_middle) rf_ratio_middle();
+  const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  q[HUD_LAYER] = TOP_LAYER;
+  printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+
+  rf_list l;
+  l.x = LIST_X, l.y = LIST_Y;
+  l.glyph_w = l.glyph_h = GLYPH;
+  l.colour = 5, l.style = 3;
+  l.w = (u16)(((GLYPH * LIST_COLUMNS) / 2 + 0x17) & 0x7ff8);
+  l.h = (u16)(LINE * (tall + 1) + 0x10);
+  l.text_x = (s16)(l.x + 8), l.text_y = (s16)(l.y + 0x19);
+  l.line_height = LINE, l.rows = (u16)n;
+  l.names = name_list;
+  l.flags = 0x8000c040;
+  l.bar_x = (u16)(l.x + 6), l.bar_y = (u16)(l.text_y - 2), l.bar_w = (u16)(l.w - 12);
+  l.bar_h = (u16)(LINE + 1);
+  l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
+  rf_call8(rf_box, (u32)q, (u32)&l, (u32)page_titles[tab], (u32)-1, 0xff, NAMES_STRINGS, 0, 0);
+  rf_call8(rf_print, (u32)printer, (u32)(l.x + l.w - 8 - 5 * ADVANCE - 2 * GLYPH), l.title_y,
+           (u32)pages_format, tab + 1, pages(), 0, 0);
+  for (u32 k = 0; k < n; k++) {
+    const char *v = value_of(rows[k]);
+    const u32 x = l.x + VALUE_X - rf_length(v) * ADVANCE / 2;
+    rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + k * LINE), (u32)value_format, (u32)v, 0, 0, 0);
+  }
+  rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X), (u32)(l.text_y + row_at[tab] * LINE), ARROWS_W,
+           ARROWS_ALPHA, 0, 0, 0);
+
+  const rf_rect help_rect = {LIST_X, (u16)(l.y + l.h + 4), l.w, (u16)(HELP_LINES * LINE + 18), GLYPH, GLYPH,
+                             0, 0, (s16)(LIST_X + 8), (s16)(l.y + l.h + 4 + 9), LINE, {0}};
+  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &help_rect, help, 0xff);
+
+  q[HUD_LAYER] = hud_layer;
+  printer[PRINTER_LAYER] = text_layer;
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
+}

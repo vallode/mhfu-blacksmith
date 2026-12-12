@@ -594,6 +594,111 @@ test("Light pack and No rapid fire on a pouch whose copy changed before the seal
   }
 });
 
+const LOST = /^Lost pouch/;
+
+/** Three stacks besides shots: 10 Potions, 5 Antidotes (3), 2 Mega Potions (4). */
+const KIT = [stack(1, 10), stack(3, 5), stack(4, 2)];
+
+test("Lost pouch is offered to a bowgunner only with three stacks besides shots to lose", () => {
+  const shots = [stack(NORMAL_1, 7), stack(PIERCE_1, 3)];
+  assert.ok(offersGun(gunQuest({ pouch: [...KIT, ...shots] }), LOST), "three stacks and shots");
+  assert.ok(
+    !offersGun(gunQuest({ pouch: [...KIT.slice(0, 2), ...shots] }), LOST, 100),
+    "two stacks: too little to lose for a jackpot",
+  );
+  assert.ok(!offersGun(gunQuest({ pouch: shots }), LOST, 100), "shots only");
+  assert.ok(
+    offersGun(gunQuest({ kind: 5, pouch: [stack(1, 10)] }), LOST),
+    "no bowgun: one stack is enough, as before",
+  );
+  assert.ok(
+    offersGun(gunQuest({ kind: 5, pouch: shots }), LOST),
+    "shots only, but no bowgun: they go",
+  );
+});
+
+test("Lost pouch counts only the stacks the item box can take", () => {
+  const pouch = [...KIT, stack(NORMAL_1, 7)];
+  /** A full box (99 Herbs, item 2, in every slot) but `own` at its start. */
+  const boxed = (own: number[], kind = BOWGUN) => {
+    const q = gunQuest({ kind, pouch });
+    q.cpu.load(
+      ITEM_BOX,
+      Array.from({ length: 1000 }, (_, k) => own[k] ?? stack(2, 99)),
+    );
+    return q;
+  };
+  assert.ok(!offersGun(boxed([]), LOST, 100), "a full box takes nothing");
+  assert.ok(!offersGun(boxed([], 5), LOST, 100), "nor from a hunter who isn't a bowgunner");
+  assert.ok(!offersGun(boxed([0, 0]), LOST, 100), "two free slots take two of the three stacks");
+  assert.ok(offersGun(boxed([0, 0, 0]), LOST), "three free slots take all three");
+  assert.ok(
+    offersGun(boxed([0, 0, stack(4, 98)]), LOST),
+    "or two, and a stack of Mega Potions with room",
+  );
+  assert.ok(
+    !offersGun(boxed([0, 0, stack(4, 99)]), LOST, 100),
+    "but not a stack of them that's full",
+  );
+  assert.ok(offersGun(boxed([0], 5), LOST), "one free slot is a stack lost, for another weapon");
+});
+
+test("Lost pouch: a bowgunner keeps their shots, and the card says so", () => {
+  const pouch = [...KIT, stack(NORMAL_1, 7), stack(FLAME, 4), stack(128, 5)];
+  const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ pouch }));
+  const card = offers(q.frame()).find(penalty(LOST))!;
+  assert.equal(card.penalty, "Lost pouch: all but your shots");
+  take(q, penalty(LOST));
+  const kept = [0, 0, 0, stack(NORMAL_1, 7), stack(FLAME, 4), 0];
+  assert.deepEqual(readPouch(q, POUCH, 6), kept, "the save's pouch");
+  assert.deepEqual(readPouch(q, HUNTER_POUCH, 6), kept, "the hunter's copy");
+  // The kit and the item next to the shots (128) are in the box.
+  assert.deepEqual(readPouch(q, ITEM_BOX, 5), [...KIT, stack(128, 5), 0]);
+});
+
+test("Lost pouch on a hunter that isn't a bowgunner takes the shots too", () => {
+  const pouch = [stack(1, 10), stack(NORMAL_1, 7)];
+  const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ kind: 5, pouch }));
+  const card = offers(q.frame()).find(penalty(LOST))!;
+  assert.equal(card.penalty, "Lost pouch: items to the box");
+  take(q, penalty(LOST));
+  assert.deepEqual(readPouch(q, POUCH, 2), [0, 0]);
+  assert.deepEqual(readPouch(q, HUNTER_POUCH, 2), [0, 0]);
+  assert.deepEqual(readPouch(q, ITEM_BOX, 2), pouch);
+});
+
+test("Lost pouch goes by the weapon held at the seal, not the one the card was drawn for", () => {
+  const pouch = [...KIT, stack(NORMAL_1, 7)];
+  // Drawn for a bowgunner, sealed with another weapon: the shots go too.
+  {
+    const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ pouch }));
+    q.cpu.setU8(HUNTER + 0x4e9, 5);
+    take(q, penalty(LOST));
+    assert.deepEqual(readPouch(q, POUCH, 4), [0, 0, 0, 0]);
+    assert.deepEqual(readPouch(q, ITEM_BOX, 4), pouch);
+    assert.ok(q.cpu.u32(QUEST + 0x14) > 900, "paid");
+  }
+  // Drawn for another weapon, sealed with a bowgun: the shots stay.
+  {
+    const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ kind: 5, pouch }));
+    q.cpu.setU8(HUNTER + 0x4e9, BOWGUN);
+    take(q, penalty(LOST));
+    assert.deepEqual(readPouch(q, POUCH, 4), [0, 0, 0, stack(NORMAL_1, 7)]);
+    assert.deepEqual(readPouch(q, HUNTER_POUCH, 4), [0, 0, 0, stack(NORMAL_1, 7)]);
+    assert.ok(q.cpu.u32(QUEST + 0x14) > 900, "paid");
+  }
+  // Drawn for another weapon with one stack besides shots, sealed with a bowgun: too little to lose.
+  {
+    const few = [stack(1, 10), stack(NORMAL_1, 7)];
+    const { q } = questOffering(penalty(LOST), 1, "hunt", gunQuest({ kind: 5, pouch: few }));
+    q.cpu.setU8(HUNTER + 0x4e9, BOWGUN);
+    take(q, penalty(LOST));
+    assert.deepEqual(readPouch(q, POUCH, 2), few, "nothing taken");
+    assert.equal(q.cpu.u32(ITEM_BOX), 0, "nothing in the box");
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900, "the quest's own zenny");
+  }
+});
+
 test("Light pack: each stack of shots keeps its upper half, the rest goes to the item box", () => {
   const pouch = [stack(1, 10), stack(NORMAL_1, 7), stack(PIERCE_1, 1), stack(FLAME, 4)];
   const { q } = questOffering(penalty(LIGHT), 1, "hunt", gunQuest({ pouch }));
@@ -936,7 +1041,7 @@ test("Cursed names a skill from its weight's pool, and pays as its weight does",
       const curse = curseOf(o);
       assert.ok(curse, `${o.penalty} is in the pool`);
       seen.add(o.penalty);
-      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [600, 1200, 2400][curse.weight - 1]);
+      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [500, 1000, 2000][curse.weight - 1]);
     }
   }
   // A gunner who isn't a bowgunner: neither the whetstone's nor the reload's.

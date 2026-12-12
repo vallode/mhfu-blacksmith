@@ -2,17 +2,16 @@
  * The offers (included by pact.c): drawing each card's penalty and reward from
  * the pool, the jackpots, and redrawing a card (Gambler).
  */
-/* The zenny an offer adds: a percent of the quest's, at least the rank's floor. */
+/* The zenny an offer adds: a percent of the rank's pay for the quest's stars. */
 static u32 bonus(u8 *q, const rf_offer *o) {
   (void)q; /* its reward as the window opened (`pays`): sealing adds to it, and the window stays a moment */
   const u32 g = penalty[o->penalty].weight < JACKPOT_WEIGHT ? grade(o->penalty) : 0;
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
   const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[g] * twice(o->penalty);
-  /* A training quest's is a share of its own pay: it pays little, and is quick to play again. */
-  const u32 floor = training ? 0 : big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
-  const u32 n = base > 1000000 ? 0 : base * percent / 100;
-  u32 b = n > floor ? n : floor;
+  /* A quest of no rank's is a share of its own pay (a training quest's pays little, and is quick to play again). */
+  const u32 of = star_pay ? star_pay : base > 1000000 ? 0 : base;
+  u32 b = of * percent / 100;
   if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
   /* A jackpot's would pass six digits on a quest that pays well: as much as fits. */
   if (big && base + b > ZENNY_MAX) return base < ZENNY_MAX ? ZENNY_MAX - base : 0;
@@ -239,6 +238,7 @@ static void forget(void) {
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = 0;
+  capture_only = 0;
   seen_alive = 0;
   edge_capped = brittle = 0;
   blade_due = 0;
@@ -263,7 +263,7 @@ static void forget(void) {
 /*
  * The jackpot `p`, offer `k` (the last): a rare item no other offer gives,
  * from the rank's hardest grade (a gathering quest's own, from the one below
- * where it has none there), and many times the quest's zenny (bonus()).
+ * where it has none there), and many times the rank's pay for its stars (bonus()).
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
@@ -379,12 +379,17 @@ static void new_quest(u8 *q, u8 *header) {
   training = id >= TRAINING_FIRST && id < TRAINING_END;
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
+  /* Of no rank: the Training School, Treasure Hunting (rank 3), Subjugation Training (4) and the Challenge quests. */
+  const u32 rank = header[H_RANK];
+  const int unranked = training || rank == 3 || rank == 4 || (id >= CHALLENGE_FIRST && id < CHALLENGE_END);
+  star_pay = unranked ? 0 : rank_pay[band][stars < PAY_STARS ? stars : PAY_STARS - 1];
   tie_quest(header);
   find_had();
   kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
-  if (rf_in_ram_words(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
+  if (rf_in_ram_words(hunter) && save && lost_pouch_fits() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
   /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
   if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;

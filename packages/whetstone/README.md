@@ -172,7 +172,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`camera.fov`](docs/camera.md)                                               | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                                                                                                                           |
 | [`camera.distance`](docs/camera.md)                                          | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                                                                                                                    |
 | [`camera.tilt`](docs/camera.md)                                              | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                                                                                                                  |
-| [`camera.photoMode`](docs/camera.md#photo-mode)                              | off      | L+R+START in a quest or town stops the game and hides the HUD; the camera flies free                                                                                                                                           |
+| [`camera.photoMode`](docs/camera.md#photo-mode)                              | off      | L+R+START in a quest or town stops the game and hides the HUD; the camera flies free, with a panel for focal length, roll, frame-by-frame time and colour looks                                                                |
 | [`camera.target`](docs/camera.md#target-camera)                              | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                                                                                                                          |
 | [`hud.monsterHp`](docs/hud.md#monster-health)                                | off      | Large monsters' health under your name plate: `painted` or `always`                                                                                                                                                            |
 | [`hud.damageNumbers`](docs/hud.md#damage-numbers)                            | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                                                                                                                      |
@@ -227,6 +227,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`monsterList.bestiary`](docs/monsters.md#bestiary)                          | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                                                                                                  |
 | [`online.play`](docs/multiplayer.md#online-play)                             | on       | An Online row: other Whetstone players run around the village; the Online Gathering Hall; Whetstone's server only; every disc plays with every other                                                                           |
 | [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                                  |
+| [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)     | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                        |
 | [`boot.skip`](docs/boot.md#faster-start)                                     | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
 | [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)         | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                                                                                      |
 | [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)                   | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                                                                                                |
@@ -274,7 +275,13 @@ was found in the game files for it. The pages, and the sections on them:
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
-- [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, joining
+- [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
+
+## Making event quests
+
+`pnpm --filter whetstone quest-editor` opens a local page for the quests
+Whetstone's server hands out (`online.eventQuests`): see
+[Making an event quest](docs/online-hall.md#making-an-event-quest).
 
 ## Editing Guild perks and pacts
 

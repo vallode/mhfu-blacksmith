@@ -417,6 +417,30 @@ test("△ changes how a weapon's made: improved, created, or created of other ma
   assert.deepEqual(needs(), [200], "back to the first that can be made");
 });
 
+test("materials in the pouch's slots past 24 count: what they make can be made", () => {
+  const recipe = MELEE.map((w) =>
+    w.id === 4 ? { ...w, create: [[100, 2]] as [number, number][] } : w,
+  );
+  const short = smithy({ melee: recipe, tail: [[100, 1]] });
+  short.frame(CROSS);
+  short.frame(B.down); // Buster Sword
+  short.frame(TRIANGLE); // created, of 100
+  assert.deepEqual(short.frame(CROSS).sounds, [7], "one short");
+  const s = smithy({
+    melee: recipe,
+    tail: [
+      [0, 0],
+      [100, 2],
+    ],
+  });
+  s.frame(CROSS);
+  s.frame(B.down);
+  s.frame(TRIANGLE);
+  s.frame(CROSS);
+  s.frame(CROSS);
+  assert.deepEqual(s.made, [4], "slot 25's two are enough");
+});
+
 test("shards are polished from the end of their class's tree", () => {
   const s = smithy({
     creates: [

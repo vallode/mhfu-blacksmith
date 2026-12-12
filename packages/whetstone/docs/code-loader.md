@@ -52,8 +52,9 @@ it. It's left out altogether if that's still too big, or if every part of the
 blob goes with the menu. Two checks catch it:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 448 KB to be left for what's built per disc (379 KB with the
-  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB).
+  requires 404 KB to be left for what's built per disc (379 KB with the
+  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
+  368 KB on EU with event quests in, when this was lowered from 448 KB).
   randomfu's test of the same name adds its own objects, and runs only with
   `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc with something that didn't fit, and on
@@ -275,11 +276,18 @@ reloaded. It belongs in Whetstone's save data (below).
 ## Save data
 
 The save struct (0x6AF40 bytes) has no spare room, so Whetstone takes the last
-two of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
-`+0x666E0`; `SAVE_DATA`) for its save data, and slot 94 (`+0x65668`;
-`WEAPON_HISTORY`) for the [weapon histories](smithy.md#weapon-names). Every loop
+six of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
+`+0x666E0`; `SAVE_DATA`) for its save data, slot 94 (`+0x65668`;
+`WEAPON_HISTORY`) for the [weapon histories](smithy.md#weapon-names), and slot
+93 (`+0x645F0`; `SAVE_MORE`) for more save data, `struct rf_save_more`
+(`rf_save_more()`, its magic `RFS2`, cleared with its card's summary and table
+entry when the magic isn't there: until 2026-12 the game kept 94 cards, so a
+save with more than 90 received cards loses those past 90). Slots 90 to 92
+(`+0x61488`; `SPARE_CARDS`) are for later save data: they're cleared with
+slot 93, so on a save with `RFS2` they're empty until a feature takes one
+(with its own magic, which an older build's save won't have). Every loop
 over the cards (7 in the EBOOT, 1 in `game_sub.ovl`) and the "96 − used" count
-are bounded at 94 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
+are bounded at 90 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
 features keep there carries over to a disc from another seed or settings.
 `rf_init` checks its magic (`RFS1`) before any feature's init and
 clears the slot when it isn't there (old Guild Card bytes, or a first load), marking the
@@ -556,10 +564,11 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
   the quest starts and checks them every frame), its count left with it
   (`+0x728`), `+0x72` to match, and each language's goal line (a copy with
   the new number).
-- **Zenny and HRP** are a share of the quest's (quest `+0x14`, header
-  `+0x3C`) by weight, but at least a floor per rank and weight, worked
-  out when the window draws and again at the seal, from the same values.
-  No HRP is offered when the quest gives none.
+- **Zenny** is a share, by weight, of the rank's pay for the quest's stars
+  (`rank_pay`, header `+0x44` and `+0x66`); a quest of no rank (Training
+  School, Treasure Hunting, Subjugation, Challenge) pays a share of its own
+  (quest `+0x14`). It's worked out when the window draws and again at the
+  seal, from the same values. Pacts pay no HRP.
 - **Pool.** A header of spans (u16 first entry, u16 count) per rank and
   kind (items of grade 1, 2, 3, then equipment), then 8-byte entries (u16
   ID, u8 type: 0xFF an item, else the equipment box's; u8 amount; u16 name

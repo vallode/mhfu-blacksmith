@@ -78,6 +78,13 @@ static const u8 *create(u32 entry) { return rf_new_armor_create + entry * CREATE
 #define ITEM_BOX_SLOTS 1000
 #define MAX_ITEMS 1280
 static u8 counts[MAX_ITEMS];
+/*
+ * More pouch slots (pouch-slots.c, where linked): the live pouch, whose slots from 24 on are
+ * the pouch's past the save's 24, with the town's window at 0 so the save's are its first 24.
+ */
+__attribute__((weak)) u16 *rf_pouch_live(void);
+__attribute__((weak)) u32 rf_pouch_size(void);
+__attribute__((weak)) void rf_pouch_home(void);
 static void count_slots(const u16 *slot, u32 n) {
   for (; n--; slot += 2) {
     const u32 item = slot[0];
@@ -91,6 +98,12 @@ static void count_items(void) {
   for (u32 k = 0; k < MAX_ITEMS; k++) counts[k] = 0;
   count_slots((const u16 *)(save + SAVE_ITEM_BOX), ITEM_BOX_SLOTS);
   count_slots((const u16 *)(save + SAVE_POUCH), POUCH_SLOTS);
+  /* The pouch's slots past the save's 24, with the town's window at 0 (the smithy counts them too). */
+  if (rf_pouch_live && rf_pouch_size && rf_pouch_home && rf_pouch_size() > POUCH_SLOTS) {
+    rf_pouch_home();
+    const u16 *w = rf_pouch_live();
+    if (w) count_slots(w + POUCH_SLOTS * 2, rf_pouch_size() - POUCH_SLOTS);
+  }
 }
 static u32 enough(u32 entry) {
   const u16 *m = (const u16 *)(create(entry) + 4);

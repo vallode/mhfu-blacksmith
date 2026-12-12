@@ -207,16 +207,19 @@ slots first. The finder matches the EU, US, JP and FUC discs.
 `pouch.itemSets`: the Item Box's menu (the house's and the farm's) gets an
 Item Sets row after Sell Item. It opens a list of 16 sets, 8 a page (left
 and right turn the page), with the highlighted set's items beside it. Each
-set is a snapshot of the item pouch: each of the first 24 slots' item and
-amount, in order, so the item bar's order comes back too, and its items show
+set is a snapshot of the item pouch: each slot's item and amount, in order,
+so the item bar's order comes back too, and its items show
 with the game's own icons, as the pouch shows them. The confirm button loads
-the set: what the pouch holds that the set doesn't (and anything over the
+the set: an item already in the pouch moves to the slot the set has it in,
+what the pouch holds that the set doesn't (and anything over the
 set's amount) goes to the Item Box, then each slot takes its item out of
 the box, up to the set's amount and the item's stack limit. With [more pouch
-slots](pouch-slots.md) the whole pouch is loaded: the items in slots past 24
-go to the box like the rest, and a set's items are taken from those slots
-before the box (what the box can't take stays); registering still takes the
-first 24. A set the
+slots](pouch-slots.md) a set keeps every slot the pouch has, up to 48: the
+first 24 in Whetstone's save data, the rest in `rf_save_more` (a received
+Guild Card slot, [Save data](code-loader.md#save-data)). A set registered
+with more slots than the pouch has now is short the slots past it. The
+items window shows 24 of a set's items; past that, L and R turn its two
+pages (its title shows the page between the L and R icons). A set the
 pouch and the box together can't fill is red in the list, and so is each
 amount they lack (worked out as a load would fill the slots, when the row
 opens and after each change); after a load, the help says how many were
