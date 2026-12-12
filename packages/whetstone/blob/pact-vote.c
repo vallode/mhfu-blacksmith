@@ -13,6 +13,16 @@
  * votes change, until the vote is decided; each PACT_STATE that comes back
  * is kept in `vote`. With no answer for LOST_FRAMES (no server, or one
  * without pacts), the vote is lost, and the quest has no pacts.
+ *
+ * Soullink, once sealed (rf_soul_begin to rf_soul_end): the same socket
+ * (kept open for LINGER frames after the vote, for the seal to take it up)
+ * sends SOUL, this hunter's own changes to its health so far and its
+ * faints, every
+ * SOUL_EVERY frames, and within SOUL_SOON of a change; each SOUL_STATE that
+ * comes back (the shared health, how much of this hunter's changes it has
+ * counted, and the times it ran out on them) is kept in `soul`. With no
+ * answer for LOST_FRAMES, `soul.heard` is cleared until one comes, and
+ * pact.c leaves the hunter's health its own.
  */
 #include "beacon.h"
 #include "game.h"
@@ -34,6 +44,12 @@ extern const u8 rf_vote_online[]; /* the network state's online word's offset (b
 #define HEADER 8
 #define PACT 17 /* event quests' are 13 to 16 */
 #define PACT_STATE 18
+#define SOUL 19
+#define SOUL_STATE 20
+#define SOUL_BODY 12
+#define SOUL_STATE_BODY 16
+#define SOUL_EVERY 15 /* frames between SOULs with nothing new: half a second */
+#define SOUL_SOON 3   /* and at most this often with a change: ten a second */
 #define VERSION 1
 #define FRESH 2 /* PACT's flags: no PACT_STATE for this quest yet */
 #define BODY 12
@@ -42,6 +58,7 @@ extern const u8 rf_vote_online[]; /* the network state's online word's offset (b
 #define SEND_EVERY 30   /* frames (30 a second) between PACTs: 1 s */
 #define LOST_FRAMES 300 /* frames with no answer before the vote's lost: 10 s */
 #define OPEN_EVERY 15   /* frames between tries to open the socket */
+#define LINGER 90       /* frames the socket stays open after the vote, for Soullink: 3 s */
 #define WOULD_BLOCK 0x80410709
 #define NET_UP 1
 #define NET_PROGRESS 5
@@ -61,6 +78,14 @@ static u32 frames; /* since the last PACT */
 static u32 quiet;  /* since the last PACT_STATE */
 static s32 sock = -1;
 static u8 own_mac[6];
+/* Soullink's part. */
+static struct rf_soul soul;
+static u8 souling; /* between rf_soul_begin and rf_soul_end */
+static u8 soul_due;
+static u32 soul_seed;
+static s32 soul_sum;
+static u16 soul_faints;
+static u8 linger; /* frames left before the decided vote's socket closes */
 
 /* Online, and the game's ad hoc net all up (hunter-marks.c's `online`). */
 static int online(void) {
@@ -95,6 +120,7 @@ struct rf_vote *rf_vote_begin(u32 q, u32 f, u32 k) {
   vote.left = 0;
   vote.seed = vote.kinds = 0;
   asking = 1;
+  linger = 0;
   return &vote;
 }
 
@@ -106,7 +132,34 @@ void rf_vote_cast(u32 votes) {
 
 void rf_vote_end(void) {
   asking = 0;
-  close_socket();
+  if (!souling) close_socket();
+}
+
+struct rf_soul *rf_soul_begin(u32 seed) {
+  soul_seed = seed;
+  soul_sum = 0;
+  soul_faints = 0;
+  linger = 0;
+  soul.heard = 0;
+  soul.faints = 0;
+  soul.pool = RF_SOUL_FULL;
+  soul.counted = 0;
+  souling = soul_due = 1;
+  frames = quiet = 0;
+  return &soul;
+}
+
+void rf_soul_post(s32 sum, u32 faints) {
+  if (sum == soul_sum && (u16)faints == soul_faints) return;
+  soul_sum = sum;
+  soul_faints = (u16)faints;
+  soul_due = 1;
+}
+
+void rf_soul_end(void) {
+  souling = 0;
+  soul.heard = 0;
+  if (!asking) close_socket();
 }
 
 static void send(void) {
@@ -124,6 +177,33 @@ static void send(void) {
   rf_call8(rf_vote_pdp_send, (u32)sock, (u32)beacon, PACT_PORT, (u32)out, HEADER + BODY, 0, 1, 0);
   frames = 0;
   due = 0;
+}
+
+static u32 get32(const u8 *p) { return p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
+
+static void send_soul(void) {
+  static const u8 beacon[6] = RF_BEACON_BSSID;
+  static u32 out[(HEADER + SOUL_BODY) / 4];
+  out[0] = MAGIC;
+  out[1] = SOUL;
+  out[HEADER / 4] = soul_seed;
+  out[(HEADER + 4) / 4] = (u32)soul_sum;
+  out[(HEADER + 8) / 4] = VERSION | (u32)soul_faints << 16;
+  rf_call8(rf_vote_pdp_send, (u32)sock, (u32)beacon, PACT_PORT, (u32)out, HEADER + SOUL_BODY, 0, 1, 0);
+  frames = 0;
+  soul_due = 0;
+}
+
+/* A SOUL_STATE for this quest's Soullink, into `soul`. */
+static void take_soul(const u8 *in, s32 length) {
+  if (!souling || length < HEADER + SOUL_STATE_BODY || get32(in + HEADER) != soul_seed) return;
+  const s32 pool = (s32)get32(in + HEADER + 4);
+  if (pool < 0 || pool > RF_SOUL_FULL) return;
+  quiet = 0;
+  soul.pool = pool;
+  soul.counted = (s32)get32(in + HEADER + 8);
+  soul.faints = (u16)(in[HEADER + 12] | (u32)in[HEADER + 13] << 8);
+  soul.heard = 1;
 }
 
 /* A PACT_STATE for this quest, into `vote`. */
@@ -168,29 +248,59 @@ static void receive(void) {
       break;
     }
     const u8 *in = (const u8 *)inbox;
-    if (!same(mac, beacon, 6) || length < HEADER + STATE_HEAD || inbox[0] != MAGIC || in[4] != PACT_STATE) continue;
-    take(in, length);
+    if (!same(mac, beacon, 6) || length < HEADER || inbox[0] != MAGIC) continue;
+    if (in[4] == SOUL_STATE) take_soul(in, length);
+    else if (in[4] == PACT_STATE && asking && length >= HEADER + STATE_HEAD) take(in, length);
   }
+}
+
+/* Opens the socket, every OPEN_EVERY frames while it's closed; whether it's open. */
+static int open_socket(void) {
+  if (sock >= 0) return 1;
+  if (quiet % OPEN_EVERY != 1) return 0;
+  ((s32(*)(u8 *))rf_vote_ether)(own_mac);
+  sock = ((s32(*)(const u8 *, u32, u32, u32))rf_vote_pdp_create)(own_mac, PACT_PORT, SOCKET_BUFFER, 0);
+  return sock >= 0;
+}
+
+/* Soullink's talk, after the vote. */
+static void soul_tick(void) {
+  if (!online()) {
+    soul.heard = 0;
+    close_socket();
+    return;
+  }
+  if (++quiet > LOST_FRAMES) soul.heard = 0;
+  if (sock < 0) {
+    if (!open_socket()) return;
+    soul_due = 1;
+    frames = SOUL_SOON;
+  }
+  ++frames;
+  if ((soul_due && frames >= SOUL_SOON) || frames >= SOUL_EVERY) send_soul();
+  receive();
 }
 
 static void tick(u8 *ctrl) {
   (void)ctrl;
-  if (!asking) return;
-  if (vote.left) vote.left--;
-  if (over()) {
-    close_socket();
+  /* Decided: the vote's done with the socket, which Soullink keeps if it's sealed, or soon is. */
+  if (asking && over()) {
+    asking = 0;
+    if (!souling) linger = LINGER;
+  }
+  if (!asking) {
+    if (souling) soul_tick();
+    else if (linger && !--linger) close_socket();
     return;
   }
+  if (vote.left) vote.left--;
   if (++quiet > LOST_FRAMES || !online()) {
     vote.phase = RF_VOTE_LOST;
     close_socket();
     return;
   }
   if (sock < 0) {
-    if (quiet % OPEN_EVERY != 1) return;
-    ((s32(*)(u8 *))rf_vote_ether)(own_mac);
-    sock = ((s32(*)(const u8 *, u32, u32, u32))rf_vote_pdp_create)(own_mac, PACT_PORT, SOCKET_BUFFER, 0);
-    if (sock < 0) return;
+    if (!open_socket()) return;
     due = 1;
   }
   if (due || ++frames >= SEND_EVERY) send();

@@ -94,6 +94,7 @@ import { type Linker } from "./link.js";
 import { MARKS_ASK_GAP_MS, isMarksAsk, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
+import { isSoul, readSoul, type Souls } from "./souls.js";
 
 /**
  * PACTs a player may send a second, however many connections it has: a disc
@@ -101,6 +102,8 @@ import { isPact, readPact, type Pacts } from "./pacts.js";
  * every hunter in the vote.
  */
 export const PACTS_PER_SECOND = 10;
+/** SOULs a player may send a second: a disc sends at most ten. */
+export const SOULS_PER_SECOND = 15;
 import {
   HALLS,
   HALL_PORT,
@@ -155,6 +158,8 @@ export interface HubOptions {
   events?: EventQuests;
   /** Runs the Hunter's Pact votes of online quests (pacts.ts); none when undefined. */
   pacts?: Pacts;
+  /** Keeps Soullink's shared health on online quests (souls.ts); none when undefined. */
+  souls?: Souls;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -242,6 +247,9 @@ class Conn {
   /** The second its PACTs are counted in, and how many it has sent (PACTS_PER_SECOND). */
   pactsSecond?: number;
   pactsAsked?: number;
+  /** The second its SOULs are counted in, and how many it has sent (SOULS_PER_SECOND). */
+  soulsSecond?: number;
+  soulsAsked?: number;
   /** What's waiting to be sent, in one buffer: out[0..outLen). */
   out?: Uint8Array;
   outLen = 0;
@@ -612,6 +620,7 @@ export class Hub {
     if (group.members.size === 0) {
       this.groups.delete(group.key);
       this.options.pacts?.forget(group.key);
+      this.options.souls?.forget(group.key);
     }
   }
 
@@ -776,6 +785,7 @@ export class Hub {
         // event quests on the hub, types 13 and 15 are the linker's like any other.
         if (this.options.events && isEventsPacket(payload)) this.eventQuests(conn, dport, payload);
         else if (isPact(payload)) this.pact(conn, dport, payload);
+        else if (isSoul(payload)) this.soul(conn, dport, payload);
         else if (this.options.linker) this.link(conn, dport, payload);
         continue;
       }
@@ -976,6 +986,33 @@ export class Hub {
       const socket = this.users.get(mac)?.pactSocket;
       if (socket && !socket.conn.closed)
         this.datagram(BEACON_BSSID, socket.port, socket.conn, answer.packet);
+    }
+  }
+
+  /**
+   * A SOUL from a player's pact socket (souls.ts): in a hall, the shared
+   * health back to it, and to every hunter on the quest when it changed.
+   */
+  private soul(conn: Conn, port: number, payload: Uint8Array): void {
+    const souls = this.options.souls;
+    const ctl = this.users.get(conn.mac!);
+    const group = ctl?.group;
+    const ask = readSoul(payload);
+    if (!souls || !ctl || !group || group.hall < 0 || !ask) return;
+    const second = Math.floor(this.now() / 1000);
+    if (ctl.soulsSecond !== second) {
+      ctl.soulsSecond = second;
+      ctl.soulsAsked = 0;
+    }
+    if (ctl.soulsAsked! >= SOULS_PER_SECOND) return;
+    ctl.soulsAsked!++;
+    ctl.pactSocket = { conn, port };
+    const answer = souls.ask(group.key, ctl.mac!, ask);
+    if (!answer) return;
+    for (const { mac, packet } of answer.to) {
+      const socket = this.users.get(mac)?.pactSocket;
+      if (socket && !socket.conn.closed)
+        this.datagram(BEACON_BSSID, socket.port, socket.conn, packet);
     }
   }
 

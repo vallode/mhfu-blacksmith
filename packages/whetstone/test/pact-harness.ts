@@ -76,6 +76,7 @@ export const EXTERNS = {
   rf_pact_combine_id: 111,
   // Cloaked's: the scene's draw and the map's test (EU), and a stand-in for the GE list's global.
   rf_pact_cloak: 1, // 2 offers Cloaked: its own tests do (pact-cloak.test.ts)
+  rf_pact_thirst: 1, // 2 offers Bloodthirst: its own tests do (pact-thirst.test.ts)
   rf_pact_ge_list: 0x08a70200,
   rf_pact_scene_draw: 0x0884bb58,
   rf_pact_map_test: 0x08844578,

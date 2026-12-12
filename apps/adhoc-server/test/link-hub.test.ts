@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, PACTS_PER_SECOND, questTaker, type Link } from "../src/hub.js";
+import { Hub, PACTS_PER_SECOND, SOULS_PER_SECOND, questTaker, type Link } from "../src/hub.js";
+import { FULL, SOUL, SOUL_SIZE, SOUL_STATE, SOUL_VERSION, Souls } from "../src/souls.js";
 import {
   INIT_PDP,
   OPCODE_CHAT,
@@ -921,4 +922,59 @@ test("the quest's taker is the one most members' state packets name, ignoring no
     "one is enough",
   );
   assert.equal(questTaker([{}, { hallTaker: "000000000000" }]), undefined);
+});
+
+function soulPacket(sum: number, seed = 99): Uint8Array {
+  const out = linkPacket(SOUL, SOUL_SIZE);
+  const view = new DataView(out.buffer);
+  view.setUint32(HEADER, seed, true);
+  view.setInt32(HEADER + 4, sum, true);
+  out[HEADER + 8] = SOUL_VERSION;
+  return out;
+}
+
+test("a SOUL in a hall is answered from the beacon, and a change goes to every hunter on their own port", () => {
+  const souls = new Souls();
+  const hub = new Hub({ flushMs: 0, souls });
+  const hall = hallGroup(2);
+  const a = player(hub, 1, hall, PACT_PORT + 100);
+  const b = player(hub, 2, hall, PACT_PORT + 200);
+  for (const p of [a, b]) p.po.take();
+  hub.data(b.po, pdp(BEACON_BSSID, PACT_PORT + 200, soulPacket(0)));
+  assert.equal(datagrams(b.po.take()).length, 1);
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT + 100, soulPacket(0)));
+  for (const p of [a, b]) p.po.take();
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT + 100, soulPacket(-FULL / 4)));
+  for (const [p, port] of [
+    [a, PACT_PORT + 100],
+    [b, PACT_PORT + 200],
+  ] as const) {
+    const got = datagrams(p.po.take());
+    assert.equal(got.length, 1);
+    assert.deepEqual(got[0]!.mac, BEACON_BSSID);
+    assert.equal(got[0]!.port, port);
+    assert.equal(got[0]!.payload[4], SOUL_STATE);
+    assert.equal(new DataView(got[0]!.payload.buffer).getInt32(HEADER + 4, true), (FULL * 3) / 4);
+  }
+  hub.closed(a.ctl);
+  hub.closed(b.ctl);
+  assert.equal(souls.size, 0, "the hall gone: its quest with it");
+});
+
+test("a SOUL outside a hall, or with no souls on the hub, goes unanswered; at most SOULS_PER_SECOND a second", () => {
+  const hub = new Hub({ flushMs: 0, souls: new Souls() });
+  const v = player(hub, 1, "POKKE", PACT_PORT);
+  v.po.take();
+  hub.data(v.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
+  assert.equal(v.po.take().length, 0, "the village");
+  const bare = new Hub({ flushMs: 0 });
+  const b = player(bare, 1, hallGroup(0), PACT_PORT);
+  b.po.take();
+  bare.data(b.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
+  assert.equal(b.po.take().length, 0, "no souls on the hub");
+  const a = player(hub, 2, hallGroup(1), PACT_PORT);
+  a.po.take();
+  for (let k = 0; k < SOULS_PER_SECOND + 5; k++)
+    hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
+  assert.equal(datagrams(a.po.take()).length, SOULS_PER_SECOND);
 });

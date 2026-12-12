@@ -23,6 +23,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "soft-float.h"
 
 /* Found per disc (src/patches/damage.ts). */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
@@ -120,60 +121,7 @@ static const struct {
 
 static const u32 ONE = 0x3f800000;
 
-/* A float's bits to an int, toward zero. */
-static s32 ftoi(u32 f) {
-  s32 e = (s32)((f >> 23) & 0xff) - 127;
-  if (e < 0) return 0;
-  if (e > 30) e = 30;
-  u32 m = (f & 0x7fffff) | 0x800000;
-  u32 v = e >= 23 ? m << (e - 23) : m >> (23 - e);
-  return (f >> 31) ? -(s32)v : (s32)v;
-}
-
 static int positive(u32 f) { return !(f >> 31) && (f & 0x7fffffff); }
-
-/* A positive m x 2^e (m under 2^60) as a float's bits, rounded to nearest even as the FPU does. */
-static u32 to_float(unsigned long long m, s32 e) {
-  if (!m) return 0;
-  while (m < (1ULL << 26)) m <<= 1, e--;
-  u32 sticky = 0;
-  while (m >= (1ULL << 27)) sticky |= (u32)m & 1, m >>= 1, e++;
-  const u32 low = ((u32)m & 7) | sticky;
-  m >>= 3;
-  e += 3;
-  if (low > 4 || (low == 4 && (m & 1))) m++;
-  if (m == (1ULL << 24)) m >>= 1, e++;
-  return (u32)(e + 23 + 127) << 23 | ((u32)m & 0x7fffff);
-}
-
-/* Two positive floats' product, and two whole numbers' quotient (under 2^16), as the FPU's. */
-static u32 mul_f(u32 a, u32 b) {
-  if (!a || !b) return 0;
-  const unsigned long long m = (unsigned long long)((a & 0x7fffff) | 0x800000) * ((b & 0x7fffff) | 0x800000);
-  return to_float(m, (s32)((a >> 23) & 0xff) + (s32)((b >> 23) & 0xff) - 2 * (127 + 23));
-}
-static u32 div_n(u32 a, u32 b) {
-  unsigned long long q = a / b;
-  u32 r = a % b;
-  for (u32 k = 0; k < 40; k++) { /* long division: no 64-bit divide in the blob */
-    r <<= 1;
-    q <<= 1;
-    if (r >= b) r -= b, q |= 1;
-  }
-  return to_float(q << 1 | (r != 0), -41);
-}
-static u32 float_n(u32 n) { return to_float(n, 0); }
-
-/*
- * The HP n part damage takes, as the monster's update works it out: n as a
- * float times the defense multiplier, rounded to a float, cut to a whole
- * number, and at least 1 (so 10 at 0.7, a float a hair under it, takes 7).
- */
-static u32 taken(u32 n, u32 defense) {
-  if (!n) return 0;
-  const s32 v = ftoi(mul_f(float_n(n), defense));
-  return v < 1 ? 1 : v > 0x7fff ? 0x7fff : (u32)v;
-}
 
 /* --- State. --- */
 
@@ -335,10 +283,10 @@ static void status_built(u8 *m, u8 *attack, s32 *built) {
  */
 static s32 ko_built(const struct rf_hit *h, u32 comrade) {
   if (h->attack[ATTACK_NO_KO]) return 0;
-  s32 ko = (s16)ftoi(mul_f(float_n(h->attack[ATTACK_KO]), div_n(h->zone[ZONE_KO], 100)));
+  s32 ko = (s16)rf_ftoi(rf_mul_f(rf_float_n(h->attack[ATTACK_KO]), rf_div_n(h->zone[ZONE_KO], 100)));
   if (ko <= 0) return 0;
   for (u32 k = 0; k < 6 && !comrade; k++) { /* a Comrade has no skills to read */
-    if (h->hunter[HUNTER_SKILLS + k] == SKILL_KO) return (s16)ftoi(mul_f(0x3f8ccccd, float_n((u32)ko)));
+    if (h->hunter[HUNTER_SKILLS + k] == SKILL_KO) return (s16)rf_ftoi(rf_mul_f(0x3f8ccccd, rf_float_n((u32)ko)));
   }
   return ko;
 }
@@ -368,7 +316,7 @@ static void hit(u8 *arg) {
   const u32 base = comrade ? GREEN : crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
   const u32 lessen = comrade ? 2 : 0; /* a Comrade's numbers are smaller */
   const u32 damage = (u32)h->damage;
-  s32 element = ftoi(h->element);
+  s32 element = rf_ftoi(h->element);
   /*
    * Felyne Constructor: on breakable rocks, the hit function makes raw and
    * element ten times what they were, after adding them, so the element's
@@ -383,7 +331,7 @@ static void hit(u8 *arg) {
     element *= 10;
   }
   if (element < 0 || (u32)element > damage) element = 0;
-  const u32 total = taken(damage, defense), big = total >= BIG;
+  const u32 total = rf_damage_taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
   if (status_on() && m[MONSTER_CLASS]) {
     status_built(m, h->attack, built);
@@ -396,7 +344,7 @@ static void hit(u8 *arg) {
    * taken. A share that comes to nothing, or leaves raw nothing, shows the
    * hit as one number.
    */
-  const u32 e = shown == MODE_SPLIT && element ? ftoi(mul_f(float_n((u32)element), defense)) : 0;
+  const u32 e = shown == MODE_SPLIT && element ? rf_ftoi(rf_mul_f(rf_float_n((u32)element), defense)) : 0;
   if (e && e < total) {
     const u32 r = total - e;
     p = add_pop(m, joint, r, base, size_of(r, weak, crit) - lessen, weak, crit, big);
@@ -477,8 +425,8 @@ static int project(const u32 *at, s32 *x, s32 *y) {
   ((void (*)(u8 *, u32 *, const u32 *))rf_project)(camera, screen, at);
   if (rf_ratio_done) rf_ratio_done();
   if (!positive(screen[3]) || (screen[2] >> 31)) return 0;
-  *x = ftoi(screen[0]);
-  *y = ftoi(screen[1]);
+  *x = rf_ftoi(screen[0]);
+  *y = rf_ftoi(screen[1]);
   return *x > -32 && *x < SCREEN_W + 32;
 }
 
