@@ -78,38 +78,9 @@ import { questLabel, type MonsterNames } from "whetstone/src/names.js";
 import type { Rng } from "../rng.js";
 import { getOrInsert, median } from "./shuffle.js";
 import type { Report } from "whetstone/src/report.js";
+import { MONSTER_FAMILIES, familyOf, habitat } from "whetstone/src/game/monster-families.js";
 
-/** Variants that share their base species' skeleton, moves and overlay, by emID. */
-export const MONSTER_FAMILIES: readonly (readonly number[])[] = [
-  [1, 37, 42], // Rathian, Pink, Gold
-  [11, 41, 49], // Rathalos, Silver, Azure
-  [2, 36, 71], // Fatalis, Crimson, White
-  [6, 38], // Yian Kut-Ku, Blue
-  [20, 39], // Gypceros, Purple
-  [78, 40], // Yian Garuga, Scarred
-  [14, 43], // Diablos, Black
-  [26, 44], // Monoblos, White
-  [15, 45], // Khezu, Red
-  [21, 46], // Plesioth, Green
-  [17, 47], // Gravios, Black
-  [48, 86], // Daimyo Hermitaur, Plum
-  [67, 87], // Shogun Ceanataur, Terra
-  [7, 50], // Lao-Shan Lung, Ash
-  [51, 84], // Blangonga, Copper
-  [52, 85], // Congalala, Emerald
-  [53, 89], // Rajang, Furious
-  [54, 60], // Kushala Daora, Rusted
-  [65, 64], // Teostra, Lunastra
-  [27, 28, 31, 77], // Velocidrome, Gendrome, Iodrome, Giadrome
-];
-
-const FAMILY = new Map<number, readonly number[]>();
-for (const family of MONSTER_FAMILIES) for (const id of family) FAMILY.set(id, family);
-
-/** A monster's family (itself and its variants), by emID. */
-export function familyOf(emId: number): readonly number[] {
-  return FAMILY.get(emId) ?? [emId];
-}
+export { MONSTER_FAMILIES, familyOf, habitat };
 
 /** A large monster starting point on a map, and the monster the disc starts there. */
 export interface Start {
@@ -206,13 +177,6 @@ export function collectStartPoints(quests: readonly LoadedQuest[]): Map<number, 
     }
   }
   return out;
-}
-
-/** `questHeader.Map`: night versions share their day map's monsters. */
-const NIGHT_TO_DAY: Record<number, number> = { 16: 2, 17: 3, 18: 4, 19: 5, 20: 6, 21: 11, 31: 30 };
-
-export function habitat(map: number): number {
-  return NIGHT_TO_DAY[map] ?? map;
 }
 
 /** The stat multiplier table sets, as `emChunk +0x14F` numbers them. */
@@ -385,7 +349,7 @@ export function swapSpecies(
       const occupied = occupiedBy(old);
       const options = (
         pool === "variants"
-          ? (FAMILY.get(old) ?? [old]).filter((id) => id === old || here.has(id))
+          ? familyOf(old).filter((id) => id === old || here.has(id))
           : [...here].filter(
               (id) =>
                 pool === "any" ||

@@ -164,6 +164,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`monsterAi.reach`](docs/monsters.md#monster-reach)                          | `less`   | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                                                                                    |
 | [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)                   | on       | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                                                                                            |
 | [`monsterAi.dung`](docs/monsters.md#dung-bombs-drive-monsters-off)           | on       | A Dung Bomb makes a large monster leave the area, even mid-fight                                                                                                                                                               |
+| [`monsterAi.roam`](docs/monsters.md#monsters-roam-any-map)                   | on       | A large monster an event quest puts on a map it never appears on moves between that map's areas                                                                                                                                |
 | [`monsterAi.smallBodies`](docs/monsters.md#small-monster-bodies-stay-longer) | on       | Every slain small monster can be carved for at least a minute (raptors, Hermitaur, Ceanataur and Remobra had 10 seconds)                                                                                                       |
 | [`monsterAi.wounds`](docs/monsters.md#monster-wounds)                        | on       | A large monster's part that flinches three times is wounded, scored or cracked; hits there do 15% more and its next flinch bursts it for bonus damage, with no flinch of its own                                               |
 | [`mods.buttonIcons`](docs/start-menu.md#button-icons)                        | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                                                                                         |
@@ -176,6 +177,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`camera.target`](docs/camera.md#target-camera)                              | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                                                                                                                          |
 | [`hud.monsterHp`](docs/hud.md#monster-health)                                | off      | Large monsters' health under your name plate: `painted` or `always`                                                                                                                                                            |
 | [`hud.damageNumbers`](docs/hud.md#damage-numbers)                            | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                                                                                                                      |
+| [`hud.statusNumbers`](docs/hud.md#damage-numbers)                            | `false`  | With damage numbers, the poison, paralysis, sleep and KO each hit builds, as `+` amounts after its number                                                                                                                      |
 | [`hud.attackHitboxes`](docs/hud.md#attack-hitboxes)                          | off      | Shade every monster attack that can hit right now, over the scene                                                                                                                                                              |
 | [`hud.silhouette`](docs/hud.md#hunter-silhouette)                            | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                                                                                                                          |
 | [`hud.areaExits`](docs/hud.md#area-exit-glow)                                | `false`  | The ground glows where you pass into the next area                                                                                                                                                                             |
@@ -227,6 +229,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`monsterList.bestiary`](docs/monsters.md#bestiary)                          | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                                                                                                  |
 | [`online.play`](docs/multiplayer.md#online-play)                             | on       | An Online row: other Whetstone players run around the village; the Online Gathering Hall; Whetstone's server only; every disc plays with every other                                                                           |
 | [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                                  |
+| [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)     | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                        |
 | [`boot.skip`](docs/boot.md#faster-start)                                     | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
 | [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)         | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                                                                                      |
 | [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)                   | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                                                                                                |
@@ -263,6 +266,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [The monster pacts](docs/pact-monsters.md): Hunted; Frenzied; Unseen; Cloaked
+- [Online quests' pacts](docs/pact-online.md): The vote; The cards; The server
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
@@ -274,7 +278,13 @@ was found in the game files for it. The pages, and the sections on them:
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
-- [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, joining
+- [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
+
+## Making event quests
+
+`pnpm --filter whetstone quest-editor` opens a local page for the quests
+Whetstone's server hands out (`online.eventQuests`): see
+[Making an event quest](docs/online-hall.md#making-an-event-quest).
 
 ## Editing Guild perks and pacts
 

@@ -157,7 +157,7 @@ const flags = (n: Node | undefined): string[] =>
         .text.split("|")
         .map((s) => s.trim());
 const bits = (n: Node | undefined): string[] =>
-  flags(n).map((s) => s.replace(/^BIT\((\w+)\)$/, "$1"));
+  flags(n).map((s) => s.replace(/^P?BIT\((\w+)\)$/, "$1"));
 const numbers = (n: Node): unknown => (n.kind === "list" ? n.items.map(numbers) : num(n));
 
 // ---------------------------------------------------------------------------
@@ -582,7 +582,7 @@ export function writePact(
     const e = list(n).items;
     w.num(e[0], j.percent);
     w.num(e[1], j.amount);
-    w.flags(e[2], j.leavesOut, (s) => `BIT(${s})`);
+    w.flags(e[2], j.leavesOut, (s) => `PBIT(${s})`);
   });
   for (const t of PACT_NUMBER_TABLES) {
     if (t in pact.tables) w.numbers(table(src, t), pact.tables[t]);

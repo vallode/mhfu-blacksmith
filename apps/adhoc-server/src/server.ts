@@ -52,6 +52,8 @@ import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { Marks, parseCutoff } from "./marks.js";
+import { EventQuests, questDirReader } from "./events.js";
+import { Pacts } from "./pacts.js";
 import { Live } from "./live.js";
 import { Monitor } from "./monitor.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
@@ -76,6 +78,8 @@ export interface ServerOptions extends HubOptions {
   discordAppId?: string;
   /** Accounts that first linked before this (ms) are Early Testers (marks.ts); unset: all so far. */
   earlyTesterUntil?: number;
+  /** The folder of event quests to hand out (events.ts), read again every minute; none: no event quests. */
+  eventQuestsDir?: string;
   /** How often the leaderboards sample who's online (default SAMPLE_MS); 0: never. */
   boardSampleMs?: number;
   /** For the tests: what edits the bot's reply. */
@@ -240,7 +244,23 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     });
     marks = new Marks({ links, store, earlyTesterUntil: options.earlyTesterUntil });
   }
-  const hub = new Hub({ ...options, linker, marks });
+  let events: EventQuests | undefined;
+  let eventsTimer: ReturnType<typeof setInterval> | undefined;
+  if (options.eventQuestsDir) {
+    const dir = options.eventQuestsDir;
+    events = new EventQuests();
+    const reload = questDirReader(dir, events);
+    reload();
+    eventsTimer = setInterval(reload, 60_000);
+    eventsTimer.unref?.();
+  }
+  const hub = new Hub({
+    ...options,
+    linker,
+    marks,
+    events: events ?? options.events,
+    pacts: new Pacts(),
+  });
   const live = store && new Live(store, () => hub.linkedOnline());
   let boardTimer: ReturnType<typeof setInterval> | undefined;
   const boardEvery = options.boardSampleMs ?? SAMPLE_MS;
@@ -477,6 +497,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
         ),
       );
       if (boardTimer) clearInterval(boardTimer);
+      if (eventsTimer) clearInterval(eventsTimer);
       store?.close();
       statsStore?.close();
     },
@@ -520,6 +541,7 @@ function fromEnv(): ServerOptions {
       (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "links.db") : "links.db"),
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
     earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL),
+    eventQuestsDir: env.EVENT_QUESTS_DIR || undefined,
   };
 }
 

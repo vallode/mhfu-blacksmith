@@ -108,6 +108,32 @@ can stand in for them. On top:
   with the mark of each hunter in the hall who has one, by MAC; at most once
   a second a connection (`MARKS_ASK_GAP_MS`), as each answer looks its
   hunters up.
+- **Event quests** (with `EVENT_QUESTS_DIR`; `src/events.ts`). The plain
+  quest files (`.mib`, QuestCipher off) in that folder, the first six by
+  name, go to every Whetstone disc that asks, linked or not, and its Event
+  Quest board lists them as if downloaded (the disc's `online.eventQuests`).
+  The folder is read again every minute, so a week's quests change by
+  changing its files; the log says what's handed out when that changes, and
+  why a file is skipped. A quest's ID must be in 60000-60999 and not one of
+  the game's own downloads (60001-60038), and it must fit a FUComplete
+  download slot (0x22B0 bytes); Whetstone's `event-quest` script makes one
+  ([docs](../../packages/whetstone/docs/online-hall.md#making-an-event-quest)).
+  A file changed in the last few seconds waits for the next reading, as
+  it may be half copied: write a quest elsewhere and rename it in. One
+  that was handed out goes on being handed out as it was until then, so
+  replacing a quest never drops it from the list. A disc
+  asks only while it's in the Online Gathering Hall (the game's own online
+  state, not the village's), though the hub answers wherever it asks
+  from: first for the list (`EVENTS_ASK`, a link packet from its port
+  20104), then each quest's 1 KB parts (`EVENTS_GET`), at most 40 asks a
+  second a player.
+- **Hunter's Pact votes** (`src/pacts.ts`). On an online quest, each disc
+  sends PACT from its port 20105 to the beacon every second until the vote
+  is decided; the server waits for the hunters out on the quest, hands them
+  one seed and the penalties that fit them all, and sends each voter the
+  vote's state when it changes. The host (who took the quest) decides by
+  sealing, or after 20 seconds with what they had taken
+  ([docs](../../packages/whetstone/docs/pact-online.md)).
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);

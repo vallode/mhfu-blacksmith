@@ -49,6 +49,18 @@ disc stays offline.
   relay mode on, until the row is set again. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
+- **Not in a quest.** The join's connect dialog needs the system's volatile
+  memory, which a quest holds from its departure to its end
+  (`sceKernelVolatileMemLock`): a dialog started then waits out the quest,
+  and once the quest lets go of the memory it runs with nothing to run it,
+  so the game's own save dialog can't start ("Checking for Memory Stick Duo"
+  for good). Set in a quest, or with one taken (the town's quest-taken flag,
+  as [contract fees in saves](village.md#contract-fees-in-saves) read it), the row says JOINING and joins once
+  the hunter is in the village with no quest taken. A join given up on (its
+  time is up, or the row is set OFF) while its dialog is open runs the
+  dialog to its end before the net goes down: the system can't stop one,
+  but the player can cancel it, and PPSSPP's gives up by itself after 15 s
+  and waits for Back.
 - **Link to Discord.** The row under Online links the save's hunter to a
   Discord account, over the ghosts' network ([Linking to
   Discord](#linking-to-discord)).
@@ -328,7 +340,7 @@ is a world matrix and a call.
   theirs, and both meshes' indices renumbered to match; each far entry gives
   their count (`far_verts`). The table is
   198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,349 KB of its
-  1.5 MB (`BLOB_ROOM`) with the defaults.
+  1.625 MB (`BLOB_ROOM`) with the defaults.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
   `+0x198` and `+0x40198`; the blob stops adding copies short of the list's
   end (the game doesn't check it there). The village uses about 20% of a list,

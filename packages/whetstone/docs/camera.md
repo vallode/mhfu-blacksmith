@@ -219,7 +219,8 @@ What the game does (EU; JP's code is the same words):
   monster's +4 bit 0 is set while it's active in the hunter's area, +0x29A
   is its area (the hunter's is at the same place), +0x1E8 its species and
   +0x2E4 its HP. A species is large when its stat set in `game_task`'s
-  table (+0x14F of its 0x1D0-byte entry) isn't 0.
+  table (+0x14F of its 0x1D0-byte entry) isn't 0, but Great Thunderbug
+  (emID 56), which has one and is a small monster.
 
 How Whetstone does it (`src/patches/target-camera.ts`,
 `blob/target-camera.c`): the ease's read of +0x80 becomes a call through

@@ -35,6 +35,7 @@ import {
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
+import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
@@ -89,6 +90,7 @@ import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
 import { pouchSlots } from "./patches/pouch-slots.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
+import { eventQuests } from "./patches/event-quests.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
@@ -164,6 +166,7 @@ import {
   type StaticContext,
 } from "./loader-plan.js";
 import { pactFeature } from "./patches/pact.js";
+import { pactVote } from "./patches/pact-vote.js";
 import type { Rng } from "./rng.js";
 import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
@@ -286,7 +289,7 @@ const STANDALONE_FEATURES = {
  */
 const FIXED_FEATURES = {
   /** On the monsters' update, after Aggression's pauses and before calm small monsters. */
-  monsters: [khezuScent, dungBombs],
+  monsters: [khezuScent, dungBombs, roamAnyMap],
   /** On the pad hook alone, after calm small monsters. */
   lobby: [poogieLuck, keyQuests],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -345,6 +348,7 @@ export const MENU_FEATURES = {
     peddlerPack,
     bestiary,
     hunterMarks,
+    eventQuests,
     buttonIconsFeature,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -431,6 +435,8 @@ export const CALL_ORDER = [
   saveAnywhere,
   // hunter-marks.c knows its call by its site.
   hunterMarks,
+  // event-quests.c knows its call by its site.
+  eventQuests,
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",
@@ -931,6 +937,8 @@ function prepareOwnFeatures(plan: LoaderPlan) {
     // The pouch's slots: the Guild perks' (perks-pouch.c), or for testing a number for every save.
     ...(options.pouchSlots || settings["guild.perks"] ? [pouchSlots(options.pouchSlots ?? 0)] : []),
     ...(pact ? [pact] : []),
+    // Online quests' votes on the pact (its `on`: with online play).
+    ...(pact ? [pactVote] : []),
   ].filter(plan.isOn)) {
     const part = addFeature(plan, feature, plan.objects);
     if (part) {
@@ -1044,6 +1052,7 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
   }
   const scent = fixedParts.get(khezuScent);
   const dung = fixedParts.get(dungBombs);
+  const roam = fixedParts.get(roamAnyMap);
   const luck = fixedParts.get(poogieLuck);
   const keys = fixedParts.get(keyQuests)?.questCard;
   if (perks?.gathering) {
@@ -1106,6 +1115,8 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
         { calls: (scent ?? dung)?.calls ?? [] },
         // calm-smalls.c knows its call by its target.
         { calls: calmSites?.calls ?? [] },
+        // roam.c knows its calls by their targets.
+        { calls: roam?.calls ?? [] },
         // Online play's calls, with the menu: its parts know them by their target, and both
         // take the connect's dialog call, hooked once.
         {
@@ -1218,6 +1229,7 @@ function reportLoader(
   if (plan.aggressionIdle && loader.applied) plan.boosts.pausesWhy = null;
   if (plan.calmSites && loader.applied) plan.boosts.calmWhy = null;
   finish(dungBombs);
+  finish(roamAnyMap);
   finish(khezuScent);
   if (plan.rewardColors) {
     reports.push(

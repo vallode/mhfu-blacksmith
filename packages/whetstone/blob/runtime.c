@@ -36,12 +36,14 @@ void rf_hook8(u8 *arg) { run(RF_HOOK_MENU, arg); }
 
 __attribute__((weak)) void rf_monster_hp_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_pact_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_pact_vote_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_monsters_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_elite_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_calm_smalls_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_scent_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_dung_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_roam_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_poogie_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_key_quests_init(u32 reason, u8 *save);
@@ -103,6 +105,7 @@ __attribute__((weak)) void rf_overrun_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_extra_hunter_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_pouch_slots_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hunter_marks_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_event_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_village_ghosts_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_marks_init(u32 reason, u8 *save);
 
@@ -201,12 +204,14 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_ratio_init) rf_ratio_init(reason, save);
   if (rf_monster_hp_init) rf_monster_hp_init(reason, save);
   if (rf_pact_init) rf_pact_init(reason, save);
+  if (rf_pact_vote_init) rf_pact_vote_init(reason, save);
   if (rf_monsters_init) rf_monsters_init(reason, save);
   if (rf_elite_init) rf_elite_init(reason, save);
   if (rf_aggression_init) rf_aggression_init(reason, save);
   if (rf_calm_smalls_init) rf_calm_smalls_init(reason, save);
   if (rf_scent_init) rf_scent_init(reason, save);
   if (rf_dung_init) rf_dung_init(reason, save);
+  if (rf_roam_init) rf_roam_init(reason, save);
   if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
   if (rf_poogie_init) rf_poogie_init(reason, save);
   if (rf_key_quests_init) rf_key_quests_init(reason, save);
@@ -268,4 +273,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_village_ghosts_init) rf_village_ghosts_init(reason, save);
   if (rf_hall_marks_init) rf_hall_marks_init(reason, save);
   if (rf_hunter_marks_init) rf_hunter_marks_init(reason, save);
+  if (rf_event_quests_init) rf_event_quests_init(reason, save);
 }

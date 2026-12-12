@@ -30,13 +30,14 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1.5 MB (`BLOB_ROOM`; it was
+reads the blob into it at boot. A blob can be up to 1.625 MB (`BLOB_ROOM`; it was
 512 KB until every option on outgrew it, 1 MB until online play's village
 ghosts went in with the defaults, then 1.25 MB until every option was on by
-default and the ghosts wore armor: 1,349 KB). The memory only grows by the blob's
-own size, and a 1.5 MB blob would end at 0x09EE5500 on EU, inside the free
+default and the ghosts wore armor: 1,349 KB, then 1.5 MB until event quests
+and monsters roaming any map filled it). The memory only grows by the blob's
+own size, and a 1.625 MB blob would end at 0x09F05500 on EU, inside the free
 block the [PRX alternative](#prx-alternative-not-built) found in a PPSSPP
-savestate (up to 0x09FE1C00), with about 1 MB left above it. What the blob
+savestate (up to 0x09FE1C00), with about 880 KB left above it. What the blob
 doesn't take stays the system's: the village ghosts' armor cache asks for its
 block from it and leaves 192 KB free
 ([Multiplayer](multiplayer.md), "Memory"), so a bigger blob means a smaller
@@ -52,8 +53,9 @@ it. It's left out altogether if that's still too big, or if every part of the
 blob goes with the menu. Two checks catch it:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 448 KB to be left for what's built per disc (379 KB with the
-  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB).
+  requires 404 KB to be left for what's built per disc (379 KB with the
+  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
+  368 KB on EU with event quests in, when this was lowered from 448 KB).
   randomfu's test of the same name adds its own objects, and runs only with
   `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc with something that didn't fit, and on
@@ -556,8 +558,10 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
   monster tables (header `+0x14`; 16 bytes each until a u16 0, `+12` the
   list of 60-byte records until emID 0xFFFF) name one; a delivery if the
   quest type (`+0x4C`) is 2 and its item (`+0x70`, amount `+0x72`) isn't
-  in the supply box; otherwise a type-2 quest is a Paw Pass gathering
-  quest, which time over wins, so half the time isn't offered. Delivering
+  in the supply box. A delivery of what the supply box holds (the
+  gathering quests' Paw Pass Ticket) has no pact window. A third of the
+  time needs a clock that can fail the quest: never on a type-2 quest
+  with nothing to deliver or a Paw Pass to deliver, which time over wins. Delivering
   more raises the delivery goal's count as set in the quest object (quest
   `+0x738` + 8 × goal, `+6`; the game copies the file's goals there when
   the quest starts and checks them every frame), its count left with it

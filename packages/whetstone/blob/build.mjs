@@ -20,6 +20,7 @@ const BLOBS = {
   calmSmalls: [["calm-smalls.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   dung: [["dung.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  roam: [["roam.c"], "src/blob"],
   felyneFling: [["felyne-fling.c"], "src/blob"],
   poogie: [["poogie.c"], "src/blob"],
   keyQuests: [["key-quests.c"], "src/blob"],
@@ -73,6 +74,8 @@ const BLOBS = {
   newGear: [["new-gear.c"], "src/blob"],
   // The Hunter's Pact: its window, pacts and jackpots.
   pact: [["pact.c"], "src/blob"],
+  // The pact's vote on an online quest, with online play.
+  pactVote: [["pact-vote.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.
   hitboxes: [["hitboxes.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   camera: [["camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
@@ -103,6 +106,7 @@ const BLOBS = {
   hallMarks: [["hall-marks.c"], "src/blob"],
   // For testing in game: a mark on the hall's name tags.
   hunterMarks: [["hunter-marks.c"], "src/blob"],
+  eventQuests: [["event-quests.c"], "src/blob"],
   linkTest: [["link-test.c"], "test"],
   demo: [["test/demo.c"], "test"],
   siphashTest: [["test/siphash.c"], "test"],

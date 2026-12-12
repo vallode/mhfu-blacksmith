@@ -1,0 +1,420 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { HEADER, LINK_MAGIC } from "../src/link.js";
+import {
+  DECIDED,
+  ELIGIBLE,
+  FRESH,
+  GATHERING,
+  GATHER_MS,
+  KEEP_MS,
+  MAX_VOTERS,
+  NONE,
+  NO_HOST,
+  PACT,
+  PACT_SIZE,
+  PACT_STATE,
+  PACT_VERSION,
+  Pacts,
+  SEALED,
+  VOTE_MS,
+  VOTING,
+  isPact,
+  readPact,
+  type PactAsk,
+  type PartyMember,
+} from "../src/pacts.js";
+
+const A = "020000000001";
+const B = "020000000002";
+const C = "020000000003";
+const HALL = "WHST00001/MHP2Q000";
+
+function ask(over: Partial<PactAsk> = {}): PactAsk {
+  return { quest: 1234, flags: ELIGIBLE, kinds: 0xff, votes: 0, ...over };
+}
+
+function out(...macs: string[]): PartyMember[] {
+  return macs.map((mac) => ({ mac, state: 5 }));
+}
+
+interface State {
+  quest: number;
+  phase: number;
+  seed: number;
+  kinds: number;
+  left: number;
+  taken: number;
+  host: number;
+  voters: { mac: string; votes: number }[];
+  /** Each voter's name, as text. */
+  names: string[];
+}
+
+function read(packet: Uint8Array): State {
+  const view = new DataView(packet.buffer, packet.byteOffset, packet.length);
+  assert.equal(view.getUint32(0, true), LINK_MAGIC);
+  assert.equal(packet[4], PACT_STATE);
+  const n = packet[HEADER + 3]!;
+  assert.equal(packet.length, HEADER + 16 + n * 24);
+  return {
+    quest: view.getUint16(HEADER, true),
+    phase: packet[HEADER + 2]!,
+    seed: view.getUint32(HEADER + 4, true),
+    kinds: view.getUint32(HEADER + 8, true),
+    left: view.getUint16(HEADER + 12, true),
+    taken: packet[HEADER + 14]!,
+    host: packet[HEADER + 15]!,
+    voters: Array.from({ length: n }, (_, k) => {
+      const at = HEADER + 16 + k * 24;
+      assert.equal(packet[at + 7], 0);
+      return {
+        mac: Buffer.from(packet.subarray(at, at + 6)).toString("hex"),
+        votes: packet[at + 6]!,
+      };
+    }),
+    names: Array.from({ length: n }, (_, k) => {
+      const at = HEADER + 16 + k * 24 + 8;
+      return Buffer.from(packet.subarray(at, at + 16))
+        .toString("utf16le")
+        .replace(/\0+$/, "");
+    }),
+  };
+}
+
+function setup(seed = 0x1234) {
+  let clock = 1_000_000;
+  const pacts = new Pacts({ now: () => clock, random: () => seed });
+  const tick = (ms: number) => void (clock += ms);
+  return { pacts, tick };
+}
+
+/** A and B out on quest 1234, both asked: the vote's open, A the host. */
+function voting() {
+  const s = setup();
+  s.pacts.ask(HALL, out(A, B), A, ask({ kinds: 0b1011 }), A);
+  const answer = s.pacts.ask(HALL, out(A, B), B, ask({ kinds: 0b0111 }), A)!;
+  return { ...s, answer };
+}
+
+test("readPact reads a PACT, and nothing else", () => {
+  const packet = new Uint8Array(PACT_SIZE);
+  const view = new DataView(packet.buffer);
+  view.setUint32(0, LINK_MAGIC, true);
+  packet[4] = PACT;
+  view.setUint16(HEADER, 2001, true);
+  packet[HEADER + 2] = ELIGIBLE | FRESH;
+  packet[HEADER + 3] = PACT_VERSION;
+  view.setUint32(HEADER + 4, 0xdeadbeef, true);
+  packet[HEADER + 8] = 0x7f; // bits 3-6 aren't votes
+  assert.ok(isPact(packet));
+  assert.deepEqual(readPact(packet), {
+    quest: 2001,
+    flags: ELIGIBLE | FRESH,
+    kinds: 0xdeadbeef,
+    votes: 0x07,
+  });
+
+  assert.equal(readPact(packet.subarray(0, PACT_SIZE - 1)), undefined, "short");
+  const version = packet.slice();
+  version[HEADER + 3] = PACT_VERSION + 1;
+  assert.equal(readPact(version), undefined, "another version");
+  const type = packet.slice();
+  type[4] = PACT_STATE;
+  assert.ok(!isPact(type));
+  assert.equal(readPact(type), undefined, "another type");
+  const magic = packet.slice();
+  magic[0] ^= 1;
+  assert.ok(!isPact(magic));
+  assert.equal(readPact(magic), undefined, "not a link packet");
+  assert.ok(!isPact(packet.subarray(0, HEADER - 1)), "shorter than the header");
+});
+
+test("the vote opens once everyone out on the quest has asked: one seed, the kinds that fit all, the taker the host", () => {
+  const { pacts } = setup(0xabcd);
+  const first = read(pacts.ask(HALL, out(A, B), A, ask({ kinds: 0b1011 }), B)!.packet);
+  assert.equal(first.phase, GATHERING);
+  assert.equal(first.host, NO_HOST);
+  assert.equal(first.seed, 0);
+
+  const answer = pacts.ask(HALL, out(A, B), B, ask({ kinds: 0b0111 }), B)!;
+  const state = read(answer.packet);
+  assert.equal(state.phase, VOTING);
+  assert.equal(state.quest, 1234);
+  assert.equal(state.seed, 0xabcd);
+  assert.equal(state.kinds, 0b0011);
+  assert.equal(state.left, VOTE_MS / 100);
+  assert.equal(state.host, 1, "B took the quest");
+  assert.deepEqual(
+    state.voters.map((v) => v.mac),
+    [A, B],
+  );
+  assert.deepEqual(answer.to, [A, B], "a change goes to every voter");
+});
+
+test("the members still in the hall aren't waited for; with no states known, every member is", () => {
+  const { pacts } = setup();
+  const members = [...out(A, B), { mac: C, state: 2 }];
+  pacts.ask(HALL, members, A, ask(), A);
+  assert.equal(read(pacts.ask(HALL, members, B, ask(), A)!.packet).phase, VOTING);
+
+  // A hunter at the gate (4) or with the quest taken (3) is on it: waited for.
+  for (const state of [3, 4]) {
+    const gate = setup();
+    const party = [...out(A), { mac: B, state }];
+    assert.equal(
+      read(gate.pacts.ask(HALL, party, A, ask(), A)!.packet).phase,
+      GATHERING,
+      `state ${state}`,
+    );
+    assert.equal(
+      read(gate.pacts.ask(HALL, party, B, ask(), A)!.packet).phase,
+      VOTING,
+      `state ${state}`,
+    );
+  }
+
+  const other = setup();
+  const unknown = [A, B].map((mac) => ({ mac, state: 0 }));
+  assert.equal(read(other.pacts.ask(HALL, unknown, A, ask())!.packet).phase, GATHERING);
+  assert.equal(read(other.pacts.ask(HALL, unknown, B, ask())!.packet).phase, VOTING);
+});
+
+test("past GATHER_MS the vote opens with those who asked, the first the host when the taker didn't", () => {
+  const { pacts, tick } = setup();
+  pacts.ask(HALL, out(A, B, C), B, ask());
+  tick(GATHER_MS - 1);
+  assert.equal(read(pacts.ask(HALL, out(A, B, C), B, ask())!.packet).phase, GATHERING);
+  tick(1);
+  const state = read(pacts.ask(HALL, out(A, B, C), B, ask(), C)!.packet);
+  assert.equal(state.phase, VOTING);
+  assert.deepEqual(
+    state.voters.map((v) => v.mac),
+    [B],
+  );
+  assert.equal(state.host, 0, "C took it, but isn't voting");
+  // Late, while the vote is open: in it, and everyone told.
+  const late = pacts.ask(HALL, out(A, B, C), A, ask({ votes: 1 }))!;
+  assert.deepEqual(late.to, [B, A]);
+  assert.deepEqual(
+    read(late.packet).voters.map((v) => v.mac),
+    [B, A],
+  );
+  assert.equal(read(late.packet).host, 0, "the host stays");
+});
+
+test("a late hunter who can't have pacts, or lacks what the penalties need, has none; the vote goes on", () => {
+  for (const phase of [VOTING, DECIDED]) {
+    for (const late of [ask({ flags: 0 }), ask({ kinds: 0b0001 })]) {
+      const { pacts } = voting(); // kinds 0b0011
+      if (phase === DECIDED) pacts.ask(HALL, out(A, B, C), A, ask({ votes: SEALED }), A);
+      const answer = pacts.ask(HALL, out(A, B, C), C, late, A)!;
+      assert.deepEqual(answer.to, [C], "only the late hunter");
+      const state = read(answer.packet);
+      assert.equal(state.phase, NONE);
+      assert.equal(state.seed, 0);
+      assert.equal(state.voters.length, 0);
+      const others = read(pacts.ask(HALL, out(A, B, C), A, ask(), A)!.packet);
+      assert.equal(others.phase, phase, "the others' round is as it was");
+      assert.equal(others.voters.length, 2);
+    }
+  }
+});
+
+test("a late hunter who fits sees a decided vote, and isn't put in it; one the hub hasn't in the group joins nothing", () => {
+  const { pacts } = voting();
+  pacts.ask(HALL, out(A, B, C), A, ask({ votes: 0b010 | SEALED }), A);
+  const decided = read(pacts.ask(HALL, out(A, B, C), C, ask(), A)!.packet);
+  assert.equal(decided.phase, DECIDED);
+  assert.equal(decided.taken, 0b010);
+  assert.equal(decided.voters.length, 2);
+
+  const other = voting();
+  const stray = read(other.pacts.ask(HALL, out(A, B), C, ask(), A)!.packet);
+  assert.equal(stray.phase, VOTING);
+  assert.equal(stray.voters.length, 2);
+});
+
+test("with every voter gone, a late hunter hosts; with nobody to host, time's up decides nothing taken", () => {
+  const { pacts } = voting();
+  pacts.ask(HALL, [], A, ask(), A); // every voter out
+  const joined = read(pacts.ask(HALL, out(C), C, ask({ votes: 0b100 | SEALED }))!.packet);
+  assert.deepEqual(
+    joined.voters.map((v) => v.mac),
+    [C],
+  );
+  assert.equal(joined.host, 0);
+  assert.equal(joined.phase, DECIDED, "its seal decides");
+  assert.equal(joined.taken, 0b100);
+
+  const other = voting();
+  other.pacts.ask(HALL, [], A, ask(), A);
+  other.tick(VOTE_MS);
+  const late = read(other.pacts.ask(HALL, [], A, ask(), A)!.packet);
+  assert.equal(late.phase, DECIDED);
+  assert.equal(late.taken, 0);
+});
+
+test("a hunter who can't have pacts means no pacts for anyone", () => {
+  const { pacts } = setup();
+  pacts.ask(HALL, out(A, B), A, ask());
+  const state = read(pacts.ask(HALL, out(A, B), B, ask({ flags: 0 }))!.packet);
+  assert.equal(state.phase, NONE);
+  assert.equal(state.seed, 0);
+});
+
+test("the host's seal decides with their cards; another's doesn't", () => {
+  const { pacts } = voting();
+  const b = pacts.ask(HALL, out(A, B), B, ask({ votes: 0b001 | SEALED }), A)!;
+  assert.equal(read(b.packet).phase, VOTING);
+  assert.deepEqual(read(b.packet).voters[1], { mac: B, votes: 0b001 | SEALED });
+  assert.deepEqual(b.to, [A, B], "a vote changed: everyone sees it");
+
+  const again = pacts.ask(HALL, out(A, B), B, ask({ votes: 0b001 | SEALED }), A)!;
+  assert.deepEqual(again.to, [B], "nothing changed: only the asker");
+
+  const a = read(pacts.ask(HALL, out(A, B), A, ask({ votes: 0b110 | SEALED }), A)!.packet);
+  assert.equal(a.phase, DECIDED);
+  assert.equal(a.taken, 0b110);
+  assert.equal(a.left, 0);
+
+  // Decided: a vote changes nothing.
+  const after = read(pacts.ask(HALL, out(A, B), B, ask({ votes: 0b111 }), A)!.packet);
+  assert.equal(after.taken, 0b110);
+  assert.equal(after.voters[1]!.votes, 0b001 | SEALED);
+});
+
+test("when the time's up, the host's cards then are decided", () => {
+  const { pacts, tick } = voting();
+  pacts.ask(HALL, out(A, B), A, ask({ votes: 0b010 }), A);
+  tick(VOTE_MS - 100);
+  assert.equal(read(pacts.ask(HALL, out(A, B), B, ask(), A)!.packet).left, 1);
+  tick(100);
+  const state = read(pacts.ask(HALL, out(A, B), B, ask(), A)!.packet);
+  assert.equal(state.phase, DECIDED);
+  assert.equal(state.taken, 0b010);
+});
+
+test("a voter who leaves the hall is out of the vote, and a host who leaves passes it on", () => {
+  const { pacts } = voting();
+  pacts.ask(HALL, out(A, B, C), B, ask({ votes: 0b100 }), A);
+  const state = read(pacts.ask(HALL, out(B), B, ask({ votes: 0b100 }), A)!.packet);
+  assert.deepEqual(
+    state.voters.map((v) => v.mac),
+    [B],
+  );
+  assert.equal(state.host, 0);
+  assert.equal(
+    read(pacts.ask(HALL, out(B), B, ask({ votes: 0b100 | SEALED }))!.packet).taken,
+    0b100,
+  );
+
+  // A voter who isn't the host leaving keeps the host.
+  const other = voting();
+  const kept = read(other.pacts.ask(HALL, out(A), A, ask(), A)!.packet);
+  assert.equal(kept.voters.length, 1);
+  assert.equal(kept.host, 0);
+  assert.equal(kept.voters[0]!.mac, A);
+});
+
+test("a host who leaves passes it on, and the new host's seal decides; with every voter gone, nobody hosts", () => {
+  const { pacts } = setup();
+  pacts.ask(HALL, out(A, B, C), A, ask(), A);
+  pacts.ask(HALL, out(A, B, C), B, ask(), A);
+  pacts.ask(HALL, out(A, B, C), C, ask(), A);
+  const state = read(pacts.ask(HALL, out(C), C, ask({ votes: 0b001 | SEALED }), A)!.packet);
+  assert.equal(state.host, 0);
+  assert.equal(state.phase, DECIDED);
+  assert.equal(state.taken, 0b001);
+
+  // An ask from a hunter the hub no longer has in the group (a race): every voter out.
+  const other = voting();
+  const empty = read(other.pacts.ask(HALL, [], A, ask({ votes: SEALED }), A)!.packet);
+  assert.equal(empty.voters.length, 0);
+  assert.equal(empty.host, NO_HOST);
+  assert.equal(empty.phase, VOTING);
+});
+
+test("a round ends with another quest, a voter asking afresh once it's decided, or KEEP_MS", () => {
+  const { pacts, tick } = voting();
+  pacts.ask(HALL, out(A, B), A, ask({ votes: SEALED }), A);
+  // Someone who wasn't on the quest asking afresh: the party went out again, with them.
+  const newcomer = voting();
+  newcomer.pacts.ask(HALL, out(A, B), A, ask({ votes: SEALED }), A);
+  assert.equal(
+    read(newcomer.pacts.ask(HALL, out(A, B, C), C, ask({ flags: ELIGIBLE | FRESH }))!.packet).phase,
+    GATHERING,
+  );
+  // FRESH while voting is only a slow first ask: nothing ends.
+  const other = voting();
+  assert.equal(
+    read(other.pacts.ask(HALL, out(A, B), A, ask({ flags: ELIGIBLE | FRESH }), A)!.packet).phase,
+    VOTING,
+  );
+  // A voter asking afresh: the party went out again.
+  assert.equal(
+    read(pacts.ask(HALL, out(A, B), A, ask({ flags: ELIGIBLE | FRESH }), A)!.packet).phase,
+    GATHERING,
+  );
+
+  assert.equal(read(pacts.ask(HALL, out(A, B), A, ask({ quest: 999 }), A)!.packet).quest, 999);
+  pacts.ask(HALL, out(A, B), B, ask({ quest: 999 }), A);
+  tick(KEEP_MS);
+  const fresh = read(pacts.ask(HALL, out(A, B), A, ask({ quest: 999 }), A)!.packet);
+  assert.equal(fresh.phase, GATHERING, "kept too long");
+});
+
+test("forget drops a hall's round", () => {
+  const { pacts } = voting();
+  assert.equal(pacts.size, 1);
+  pacts.forget(HALL);
+  assert.equal(pacts.size, 0);
+  assert.equal(read(pacts.ask(HALL, out(A, B), A, ask(), A)!.packet).phase, GATHERING);
+});
+
+test("at most MAX_VOTERS vote", () => {
+  const { pacts } = setup();
+  const macs = Array.from(
+    { length: MAX_VOTERS + 1 },
+    (_, k) => `0200000001${k.toString(16).padStart(2, "0")}`,
+  );
+  for (const mac of macs) pacts.ask(HALL, out(...macs), mac, ask());
+  const state = read(pacts.ask(HALL, out(...macs), macs[0]!, ask())!.packet);
+  assert.equal(state.voters.length, MAX_VOTERS);
+  assert.equal(
+    state.phase,
+    GATHERING,
+    "the last one is out on it but can't vote: wait out GATHER_MS",
+  );
+});
+
+test("each voter's name goes with its vote, as the hall's roster has it; none where it isn't known", () => {
+  const { pacts } = setup();
+  const name = (text: string) => {
+    const out = new Uint8Array(16);
+    out.set(Buffer.from(text, "utf16le"));
+    return out;
+  };
+  const members: PartyMember[] = [
+    { mac: A, state: 5, name: name("Alice") },
+    { mac: B, state: 5 },
+  ];
+  pacts.ask(HALL, members, A, ask(), A);
+  const state = read(pacts.ask(HALL, members, B, ask(), A)!.packet);
+  assert.deepEqual(state.names, ["Alice", ""]);
+});
+
+test("a slow load on the quest sees the decision once; asking afresh after that is the next departure", () => {
+  const { pacts, tick } = setup();
+  // C is out on the quest, but loads too slowly to vote.
+  pacts.ask(HALL, out(A, B, C), A, ask(), A);
+  pacts.ask(HALL, out(A, B, C), B, ask(), A);
+  tick(GATHER_MS);
+  pacts.ask(HALL, out(A, B, C), B, ask(), A);
+  tick(VOTE_MS);
+  assert.equal(read(pacts.ask(HALL, out(A, B, C), A, ask(), A)!.packet).phase, DECIDED);
+  const slow = read(pacts.ask(HALL, out(A, B, C), C, ask({ flags: ELIGIBLE | FRESH }), A)!.packet);
+  assert.equal(slow.phase, DECIDED, "C was out on it: a slow load");
+  const again = read(pacts.ask(HALL, out(A, B, C), C, ask({ flags: ELIGIBLE | FRESH }), A)!.packet);
+  assert.equal(again.phase, GATHERING, "C has had it: the next departure");
+});

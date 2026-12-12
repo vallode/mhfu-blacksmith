@@ -28,6 +28,7 @@ export interface WhetstoneSettings {
   "monsterAi.reach": "off" | "less" | "rarely";
   "monsterAi.scent": boolean;
   "monsterAi.dung": boolean;
+  "monsterAi.roam": boolean;
   "monsterAi.smallBodies": boolean;
   "monsterAi.wounds": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
@@ -42,6 +43,7 @@ export interface WhetstoneSettings {
   "camera.target": "off" | "tap" | "follow";
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
+  "hud.statusNumbers": boolean;
   "hud.attackHitboxes": boolean;
   "hud.sharpnessEdge": boolean;
   "hud.areaExits": boolean;
@@ -93,6 +95,7 @@ export interface WhetstoneSettings {
   "monsterList.bestiary": boolean;
   "online.play": boolean;
   "online.marks": boolean;
+  "online.eventQuests": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
 
@@ -190,6 +193,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Works on nearly every large monster that moves between areas",
       "Hitting it gets its attention again",
       "Nothing in arenas, or against Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami, Akantor and Ukanlos",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "monsterAi.roam",
+    section: "Monster stats",
+    label: "Monsters roam any map",
+    help: "A large monster an event quest puts on a map it never appears on moves between that map's areas.",
+    points: [
+      "Without it, one stands in a single spot once its time in an area is up, or flies off and never lands",
+      "Monsters on maps the game's own quests use them on behave as in the game",
+      "Not Lao-Shan Lung, Shen Gaoren or Yama Tsukami",
     ],
     type: { kind: "boolean" },
     default: true,
@@ -439,6 +455,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: "off",
   },
   {
+    key: "hud.statusNumbers",
+    section: "HUD",
+    label: "Status numbers",
+    help: 'With damage numbers on, each hit also shows the poison, paralysis, sleep and KO it builds, as "+" amounts after its number in their colors. A monster immune to one shows none.',
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "hud.attackHitboxes",
     section: "HUD",
     label: "Attack hitboxes",
@@ -553,7 +578,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Hunter's Pact",
     help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none. Starts once you clear your first urgent quest (Hunter Rank 2, or Village 2★).",
     points: [
-      "Penalties like tougher monsters, half the time, one cart or no supplies",
+      "Penalties like tougher monsters, a third of the time, one cart or no supplies",
       "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
     ],
     type: { kind: "boolean" },
@@ -901,6 +926,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Online",
     label: "Hunter marks",
     help: "In the Online Gathering Hall, a hunter whose Discord account has earned a mark, such as Early Tester, shows it on their name tag in place of the weapon icon. Marks come from Whetstone's server and need a hunter linked to Discord; /mark in Discord picks which one shows, or none. Only with Online on.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "online.eventQuests",
+    section: "Online",
+    label: "Event quests from the server",
+    help: "The Event Quest board in the Gathering Hall also lists the quests Whetstone's server hands out, such as weekly challenges. They come while you're in the Online Gathering Hall and stay until the game is turned off; they're never written to the save. They take the board's empty slots first, then the last ones; on FUComplete they come after its own 38.",
     type: { kind: "boolean" },
     default: true,
   },

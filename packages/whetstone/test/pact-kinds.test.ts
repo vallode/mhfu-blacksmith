@@ -110,6 +110,25 @@ test("gathering points bring the gathering pacts, and the jackpots that need no 
   assert.ok(!seen([HAND(6), HAND(6)]).has("Quota"));
 });
 
+test("a gathering quest that time over wins never offers A third of the time; a delivery does", () => {
+  const seen = (target: number, count: number) => {
+    const q = quest();
+    let third = 0;
+    for (let n = 1; n < 400; n++) {
+      q.setUpQuest(90000 + n, 1, "delivery");
+      q.cpu.setU16(HEADER + 0x70, target);
+      q.cpu.setU16(HEADER + 0x72, count);
+      q.settle();
+      if (offers(q.frame()).some(penalty(/^A third of the time$/))) third++;
+    }
+    return third;
+  };
+  assert.equal(seen(301, 0), 0, "nothing to deliver");
+  assert.equal(seen(927, 1), 0, "a Paw Pass Ticket the box doesn't hold");
+  assert.equal(seen(928, 1), 0, "a Limited Paw Pass the box doesn't hold");
+  assert.ok(seen(300, 10) > 0, "a delivery of 10");
+});
+
 test("Quota asks for a third of the points' gathers, in fives, and says so on its card", () => {
   const q = gatheringOffering(penalty(/^Quota/));
   const card = offers(q.frame()).find(penalty(/^Quota/))!;
@@ -984,7 +1003,7 @@ test("Solo isn't offered where the quest end's despawn wasn't found", () => {
   }
 });
 
-test("online quests skip pacts until multiplayer voting and shared effects exist", () => {
+test("without the vote's code (online play off), online quests have no pacts", () => {
   const q = quest();
   q.setOnline(true);
   assert.deepEqual(next(q, 1), []);

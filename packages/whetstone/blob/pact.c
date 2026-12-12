@@ -116,8 +116,8 @@ extern const u32 rf_pact_pause_fns[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOnlineState): the network state's
  * global and its online word's offset (village-ghosts.c); 0s where they weren't
- * found. Online quests skip pacts until multiplayer voting and shared effects
- * are implemented.
+ * found. An online quest's pacts are the party's, voted on (pact-vote.c); a
+ * disc without that has none online.
  */
 extern const u32 rf_pact_online_state[];
 /*
@@ -320,7 +320,7 @@ enum {
   ATK_UP,
   ATK_UP2,
   ATK_UP3,
-  HALF_TIME,
+  THIRD_TIME,
   ONE_CART,
   NO_SUPPLIES,
   FRAIL,
@@ -350,6 +350,8 @@ enum {
   CLOAKED2,
   CLOAKED3,
   CAPTURE_ONLY,
+  ADDED,
+  ADDED2,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -398,6 +400,11 @@ enum {
 #define NEEDS_CLOAK1 0x2000000
 #define NEEDS_CLOAK2 0x4000000
 #define NEEDS_CLOAK3 0x8000000
+/* A clock that can fail the quest: not a gathering quest, which time over wins (a delivery of none, or of a Paw Pass). */
+#define NEEDS_CLOCK 0x10000000
+/* The Added monster's, by its weight: one was picked and is held as the quest loaded (pact-added.c). */
+#define NEEDS_ADDED2 0x20000000
+#define NEEDS_ADDED3 0x40000000
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -420,7 +427,7 @@ static const struct {
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
-    {"Half the time", 2, 2, 0},
+    {"A third of the time", 2, 2, NEEDS_CLOCK},
     {"One cart: a faint fails", 3, 3, 0},
     {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
@@ -450,6 +457,8 @@ static const struct {
     {"Cloaked: monsters turn invisible", 2, 21, NEEDS_CLOAK2},
     {"Cloaked: monsters turn invisible", 3, 21, NEEDS_CLOAK3},
     {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
+    {"Added monster", 2, 23, NEEDS_ADDED2}, /* put_penalty() names it */
+    {"Added monster", 3, 23, NEEDS_ADDED3},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -457,13 +466,23 @@ static const struct {
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
+/* A set of penalties: there are more than 32. */
+typedef unsigned long long penalties_t;
+#define PBIT(p) ((penalties_t)1 << (p))
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
  * monsters' attack and Capture or nothing, idle or free on one never
- * fought. Group 0 is free: it was the monsters' health, which made hunts
- * long rather than hard.
+ * fought, and the Added monster, which is to be hunted; the Added monster
+ * Break, whose goal it takes, and Capture or nothing where it can't be
+ * captured (added_bars, pact-added.c). Group 0 is free: it was the monsters'
+ * health, which made hunts long rather than hard.
  */
-static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) : 0); }
+#define ADDED_GROUP 23
+static u32 added_bars(void);
+static u32 bars(u32 p) {
+  if (p == ADDED || p == ADDED2) return BIT(ADDED_GROUP) | added_bars();
+  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) : 0);
+}
 /*
  * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
  * times a hard pact's amount of its rare item it gives, and the penalties a
@@ -472,13 +491,13 @@ static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | 
 static const struct {
   u16 percent;
   u8 amount;
-  u32 leaves_out;
+  penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, BIT(ONE_CART) | BIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
-    {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
-    {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
-    {800, 4, BIT(NO_FLASH) | BIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
-    {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
+    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
+    {500, 3, PBIT(WEARY)},                  /* Exhausted is Weary, worse */
+    {700, 4, PBIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
+    {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
+    {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
@@ -565,9 +584,10 @@ typedef struct {
  * IDLE: no quest. SETTLING: a quest began; wait a little before reading it,
  * so its file and HUD are surely in place. PENDING: offers drawn, the window
  * opens on the next HUD frame. SKIPPED: the hunter hasn't earned the pact yet,
- * so this quest has none.
+ * so this quest has none. VOTING: online, the quest and hunter are read, and
+ * the offers wait for the vote to open (pact-vote.c).
  */
-enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED };
+enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED, VOTING };
 #define SETTLE_FRAMES 20 /* the most it waits for the hunter */
 #define SETTLE_MIN 2     /* the fewest: the window opens during the quest's fade in from black */
 static u8 state;
@@ -601,6 +621,17 @@ static u8 closing;    /* the pact was sealed: its cards show it, then the window
 static u32 since;     /* frames since it was sealed */
 static u32 seed;
 static u8 *save;
+/*
+ * Online (pact-vote.c): this quest's pacts are the party's, voted on; the
+ * vote's state, kept up to date by pact-vote.c; the party's seed for the
+ * penalties' draw; and this hunter's seal (ready, or the host's decision).
+ */
+static u8 voted;
+static struct rf_vote *vote;
+static u32 deal;
+static u8 ready;
+/* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
+#define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3)
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 atk_up, frail;
@@ -829,6 +860,8 @@ static const struct {
 #define COLUMN 7 /* pixels a column at GLYPH */
 #define CARD_W 144
 
+#include "pact-added.c"
+
 #include "pact-quest.c"
 
 #include "pact-offers.c"
@@ -866,6 +899,32 @@ static void go_on(void) {
 
 static void draw(u8 *q);
 
+/*
+ * Online, until the vote opens: then the cards are drawn from its seed and
+ * the penalties that fit every hunter on the quest. A vote decided before
+ * this hunter saw it open draws them too, and its window seals at once with
+ * what was taken. No pacts for anyone, or no word from the server: none here.
+ */
+static void follow_vote(void) {
+  const u32 phase = vote->phase;
+  if (phase == RF_VOTE_ASKING) return;
+  if (phase == RF_VOTE_OPEN || (phase == RF_VOTE_DECIDED && vote->seed)) {
+    kinds = vote->kinds;
+    deal = vote->seed;
+    ready = 0;
+    /* Break's part again, from the seed: new_quest's was this hunter's own pick. */
+    break_deal = (deal ^ 0x9e3779b9u) | 1;
+    if ((kinds & NEEDS_BREAK) && quest_seen) find_break(quest_seen);
+    u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
+    draw_offers(rf_in_ram_words(hunter) ? hunter : 0);
+    state = PENDING;
+    return;
+  }
+  rf_vote_end();
+  voted = 0;
+  state = SKIPPED;
+}
+
 static void quest_frame(u8 *q) {
   if (!rf_game_task_loaded()) return;
   quest_seen = q;
@@ -885,7 +944,19 @@ static void quest_frame(u8 *q) {
     if (header && (rf_in_ram_words(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
     else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
-  if (state == OPEN || closing) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
+  if (state == VOTING) follow_vote();
+  /* Online the game goes on behind the window (the others play), so its clock does too. */
+  if ((state == OPEN || closing) && !voted) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
+  if (state == OPEN && voted && !sealing) {
+    /* Decided: what the vote took is taken here too. Lost: nothing is. */
+    if (vote->phase == RF_VOTE_DECIDED || vote->phase >= RF_VOTE_NONE) {
+      taken = vote->phase == RF_VOTE_DECIDED ? vote->taken : 0;
+      for (u32 k = 0; k < OFFERS; k++) {
+        if ((taken >> k) & 1) stamp_age[k] = 0;
+      }
+      sealing = 1;
+    }
+  }
   if (state == OPEN && sealing) {
     sealing = 0;
     seal(q);
@@ -903,7 +974,7 @@ static void quest_frame(u8 *q) {
   time_seen = t;
   /* The HUD hook opened and drew the window just now; stopped, the game skips that hook. */
   if (stopped) draw(q);
-  if (state == OPEN) stop();
+  if (state == OPEN && !voted) stop();
   else if (!closing) go_on();
 }
 
@@ -919,6 +990,8 @@ static void pad(u8 *ctrl) {
   now++;
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
   if (state != IDLE && !rf_game_task_loaded()) {
+    if (voted) rf_vote_end();
+    voted = 0;
     state = IDLE;
     uncurse();
     swallow = 0;
@@ -973,11 +1046,16 @@ static void pad(u8 *ctrl) {
         taken ^= 1u << cursor;
         if ((taken >> cursor) & 1) stamp_age[cursor] = 0;
         sound((taken >> cursor) & 1 ? SOUND_CHOOSE : SOUND_BACK);
+      } else if (voted) {
+        /* A vote: the host's seal decides it (the server's word comes back); the others' say they're ready. */
+        ready = !ready;
+        sound(ready ? SOUND_CHOOSE : SOUND_BACK);
       } else {
         sealing = 1;
         if (!taken) sound(SOUND_CHOOSE); /* a pact's cards make their own as they're sealed */
       }
     }
+    if (voted && !sealing) rf_vote_cast(taken | (ready ? RF_VOTE_SEALED : 0));
     swallow = 1;
   } else if (closing) {
     if (pressed) closing = 0; /* a press skips the rest of the sealing */
@@ -997,12 +1075,14 @@ static void pad(u8 *ctrl) {
 /*
  * No combines: the quest START menu's Combine, the only way to combine in a
  * quest, is greyed, and the game refuses it. Open already when the pact is
- * sealed, it closes the menu. Solo's skip of the quest end's despawn (skip_despawn) comes the same way.
+ * sealed, it closes the menu. Solo's skip of the quest end's despawn (skip_despawn) and the Added
+ * monster's hold of the per-frame track call (added_call) come the same way.
  */
 #define MENU_COMBINE 1
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   skip_despawn(arg);
+  added_call(arg);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;
@@ -1033,6 +1113,7 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_QUEST_LOAD, added_load);
   rf_on(RF_HOOK_MENU, menu_hook);
   rf_on(RF_HOOK_MENU, dry_call);
   rf_on(RF_HOOK_MENU, cloak_call);

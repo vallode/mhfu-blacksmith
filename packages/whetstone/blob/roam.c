@@ -1,0 +1,418 @@
+/*
+ * Monsters roam any map (monsterAi.roam): a large monster in a quest on a
+ * map its species' AI wasn't written for (an event quest's Tigrex in the
+ * Swamp) moves between that map's areas as it would on its own.
+ *
+ * A species' AI root names areas by their stage IDs, and only those of its
+ * own maps: it branches on the map (op 7A), on the area it's in (ops 0E, 15,
+ * 18, 3D, 3E) and sets off for an area it names (ops 06, 1A, and the route
+ * lists 17 and 18 walk). On another map nothing matches, so a monster whose
+ * time in its area is out stands where it is for the rest of the quest, and
+ * one whose first move names an area sets off for that stage on another map
+ * and is lost in the sky.
+ *
+ * So around each of those ops, for such a monster only, the map is its
+ * root's own map and each area of this map is one of its areas there; what
+ * the op names afterwards is an area of this map again. Stepping between
+ * areas and arriving (outside the AI) see the real areas. The root's own map
+ * is the one its route lists name, and its areas are the ones they name, so
+ * a species with no route lists is left alone.
+ *
+ * A species that only burrows between areas (Diablos, Monoblos: no walks in
+ * its species' entry) leaves by its dig paths instead: op 3F picks one from its species' movement table, an entry per
+ * area it can go to from each area, with points in that area's own frame,
+ * and the game walks it there underground, looking the table up by the area
+ * it's in. Its areas are the table's (by day, on its own map), and such a
+ * monster's table on this map is one made here: from each area to every
+ * other, a single point where it is, and up again at the middle of the
+ * other area. Op 3F takes this map's areas, only the one it names being
+ * the root's.
+ *
+ * A species a quest on the disc puts on the map (or on its day or night
+ * twin) is never touched: src/patches/roam.ts lists those per species, and
+ * finds the rest.
+ */
+#include "monsters.h"
+#include "rf-util.h"
+
+extern u8 rf_em_chunks[];                 /* game_task's per-species table */
+extern u8 *const rf_roam_stage_manager[]; /* the global holding the stage manager */
+/* game_sub's stage-list table, at the map's pointer: {count, u16 *stages} per map. */
+extern const u8 rf_roam_stage_lists[];
+extern u8 *const rf_roam_save[]; /* the global holding the save, whose +0x6AF10 the AI reads as the map */
+/* game_task's tables, u16s: per map, its day twin (0xFFFF for a day map); per stage, 1 at night; per stage, its twin. */
+extern const u16 rf_roam_night_maps[];
+extern const u16 rf_roam_stage_times[];
+extern const u16 rf_roam_stage_twins[];
+/* The AI ops' functions this goes around, 0 last; the map test first. */
+extern const u32 rf_roam_ops[];
+/* Per emID, a bit per map a quest on the disc puts that species on (twins too). */
+extern const u32 rf_roam_native[];
+/* game_task's lookup of a movement table's record for an area: (monster, table, area). */
+extern u8 rf_roam_lookup[];
+/* Per stage, 32 bytes: f32 width and depth of its frame at +0x10 and +0x14. */
+extern const u8 rf_roam_stage_bounds[];
+
+#define ROAM_SPECIES 96
+#define ROAM_MAPS 32 /* map IDs are below this: a bit each in rf_roam_native */
+#define YAMA_TSUKAMI 58 /* the Fortress's other siege monster, whose script waits on its quest */
+#define MAX_STAGE 268
+#define ROOT_ROUTES 0x14 /* the AI root's route lists: u16 stages each, 0 or 0xFFFF... ends one */
+#define ROOT_EXITS 0x18  /* its exits: {u16 stage, s16 count, ...} 8 bytes each, 0xFFFF last */
+#define MAX_LISTS 32
+#define MAX_LIST 16
+#define MAX_EXITS 64
+#define ROLL 0x322 /* u16: its AI's roll for this move */
+#define OP_DIG 1   /* rf_roam_ops: op 3F, the dig path */
+#define EM_CHUNK_DATA 0x158 /* the species' data in its overlay */
+#define EM_CHUNK_WALKS 0x15c /* its walks between areas, per map; 0 for one that only burrows */
+#define DATA_MOVES 0x18  /* its movement table: {s16 area, s16 count, entries} each, 0xFFFF last */
+#define RESUME 0x4fc     /* u32: where its script goes on once there */
+#define BOUNDS_WIDTH 0x10
+#define BOUNDS_DEPTH 0x14
+#define BELOW 0xc47a0000u /* -1000.0f: underground, as the game's own paths arrive */
+#define REACH 0x43fa0000u /* 500.0f: how near a path's point is reached */
+
+/* The fields an op may read an area from, or name one in. */
+#define FIELDS 4
+static const u16 FIELD[FIELDS] = {MONSTER_ROUTE_GOAL, MONSTER_ROUTE_AREA, MONSTER_ROUTE_AREA2,
+                                  MONSTER_DEST_AREA};
+#define CAME_FROM 0x53e /* u16: the area it came from */
+
+#define CACHE 8
+#define MAX_REFS 24
+static struct roamer {
+  u8 *m;
+  u8 *root;
+  u32 map;
+  u8 em;
+  u8 foreign;
+  u8 nrefs, nareas;
+  u8 home; /* the root's own map */
+  u8 digs;  /* its areas are its dig paths' */
+  u16 last_area, seed;
+  u16 refs[MAX_REFS];          /* its root's areas on its own map */
+  u16 areas[RF_MAP_STAGES];    /* this map's, Base Camp left out */
+} cache[CACHE] __attribute__((aligned(4)));
+static u32 next;
+
+static u32 quest_map(void) { return rf_quest_map(rf_roam_stage_manager); }
+
+static u32 stages_of(u32 map, const u16 **stages) {
+  u16 camp;
+  u32 n = rf_map_stages(map, rf_roam_stage_lists, &camp);
+  if (n) *stages = *(const u16 *const *)(rf_roam_stage_lists + map * 8);
+  return n;
+}
+
+static int on_map(u16 stage, u32 map) {
+  const u16 *s;
+  u32 n = stages_of(map, &s);
+  for (u32 i = 0; i < n; i++)
+    if (s[i] == stage) return 1;
+  return 0;
+}
+
+static u16 twin(u16 stage) {
+  if (stage >= MAX_STAGE) return stage;
+  u16 t = rf_roam_stage_twins[stage];
+  return t == 0xffff ? stage : t;
+}
+
+/* `stage` at this map's time of day, as the AI's ops take one. */
+static u16 at_this_time(u16 stage, u32 map) {
+  if (stage >= MAX_STAGE || map >= ROAM_MAPS) return stage;
+  u16 night = rf_roam_night_maps[map] != 0xffff;
+  return rf_roam_stage_times[stage] == night ? stage : twin(stage);
+}
+
+/* The map a stage is an area of (not Base Camp), 0 for none. */
+static u32 map_of(u16 stage) {
+  for (u32 map = 1; map < RF_MAPS; map++) {
+    const u16 *s;
+    u32 n = stages_of(map, &s);
+    for (u32 i = 1; i < n; i++)
+      if (s[i] == stage) return map;
+  }
+  return 0;
+}
+
+static int in_code(const u8 *p) { return rf_in_ram(p) && !((u32)p & 1); }
+
+/* A species' movement table, or 0; for one that also walks between areas, 0. */
+static const u8 *moves_of(u32 em) {
+  if (em >= ROAM_SPECIES || *(const u32 *)(rf_em_chunks + em * EM_CHUNK_BYTES + EM_CHUNK_WALKS)) return 0;
+  const u8 *data = *(u8 *const *)(rf_em_chunks + em * EM_CHUNK_BYTES + EM_CHUNK_DATA);
+  if (!in_code(data)) return 0;
+  const u8 *moves = *(u8 *const *)(data + DATA_MOVES);
+  return in_code(moves) ? moves : 0;
+}
+
+/* Whether `r` is a monster this is for, and its areas both ways if so. */
+static void learn(struct roamer *r, u8 *m) {
+  r->m = m;
+  r->root = *(u8 **)(m + MONSTER_AI_ROOT);
+  r->map = quest_map();
+  r->em = m[UNIT_TYPE];
+  r->foreign = 0;
+  r->nrefs = 0;
+  r->nareas = 0;
+  r->home = 0;
+  r->digs = 0;
+  r->seed = 0;
+  r->last_area = *(u16 *)(m + UNIT_AREA);
+  if (r->em >= ROAM_SPECIES || r->map >= ROAM_MAPS || (rf_roam_native[r->em] >> r->map) & 1) return;
+  if (!rf_em_is_large(rf_em_chunks, r->em) || rf_monster_is_siege(m) || r->em == YAMA_TSUKAMI)
+    return;
+  if (!rf_in_ram_words(r->root)) return;
+  const u16 *s;
+  u32 n = stages_of(r->map, &s);
+  for (u32 i = 1; i < n; i++) r->areas[r->nareas++] = s[i];
+  if (r->nareas < 2) return;
+  /* An exit of this map's: the root does know it. */
+  const u8 *exits = *(u8 *const *)(r->root + ROOT_EXITS);
+  if (in_code(exits)) {
+    for (u32 i = 0; i < MAX_EXITS; i++) {
+      u16 st = *(const u16 *)(exits + i * 8);
+      if (st >= MAX_STAGE) break;
+      if (on_map(st, r->map) || on_map(twin(st), r->map)) return;
+    }
+  }
+  /* Its dig paths' areas, by day, on the map of the first. */
+  u16 dug[MAX_REFS];
+  u32 ndug = 0, dug_home = 0;
+  const u8 *moves = moves_of(r->em);
+  for (u32 i = 0; moves && i < MAX_EXITS; i++) {
+    u16 st = *(const u16 *)(moves + i * 8);
+    if (st >= MAX_STAGE) break;
+    if (on_map(st, r->map) || on_map(twin(st), r->map)) return;
+    const u16 day = rf_roam_stage_times[st] ? twin(st) : st;
+    if (!dug_home) dug_home = map_of(day);
+    if (!dug_home || !on_map(day, dug_home)) continue;
+    u32 j = 0;
+    while (j < ndug && dug[j] != day) j++;
+    if (j == ndug && ndug < MAX_REFS) dug[ndug++] = day;
+  }
+  const u8 *lists = *(u8 *const *)(r->root + ROOT_ROUTES);
+  u32 home = 0;
+  for (u32 i = 0; in_code(lists) && i < MAX_LISTS; i++) {
+    const u16 *list = *(const u16 *const *)(lists + i * 4);
+    if (!in_code((const u8 *)list)) break;
+    for (u32 k = 0; k < MAX_LIST; k++) {
+      u16 st = list[k];
+      if (st == 0 || st >= MAX_STAGE) break;
+      if (on_map(st, r->map) || on_map(twin(st), r->map)) return;
+      if (!home) home = map_of(st);
+      if (!home || !on_map(st, home)) continue;
+      u32 j = 0;
+      while (j < r->nrefs && r->refs[j] != st) j++;
+      if (j == r->nrefs && r->nrefs < MAX_REFS) r->refs[r->nrefs++] = st;
+    }
+  }
+  if (ndug >= 2) {
+    for (u32 j = 0; j < ndug; j++) r->refs[j] = dug[j];
+    r->nrefs = (u8)ndug;
+    home = dug_home;
+    r->digs = 1;
+  }
+  r->home = (u8)home;
+  r->foreign = r->nrefs >= 2;
+}
+
+static struct roamer *roamer(u8 *m) {
+  for (u32 i = 0; i < CACHE; i++) {
+    struct roamer *r = &cache[i];
+    if (r->m != m) continue;
+    if (r->root != *(u8 **)(m + MONSTER_AI_ROOT) || r->map != quest_map() || r->em != m[UNIT_TYPE])
+      learn(r, m);
+    return r;
+  }
+  struct roamer *r = &cache[next++ % CACHE];
+  learn(r, m);
+  return r;
+}
+
+/* An area of this map as the root has it: the i-th area is its (i mod its count)-th. */
+static u16 to_home(const struct roamer *r, u16 area) {
+  for (u32 i = 0; i < r->nareas; i++)
+    if (r->areas[i] == area) return at_this_time(r->refs[i % r->nrefs], r->map);
+  return area;
+}
+
+/*
+ * An area the root named, as one of this map's: one of the areas standing
+ * for it, the same one until the monster moves on; never the one it's in.
+ */
+static u16 to_here(const struct roamer *r, u16 area) {
+  if (area >= MAX_STAGE || on_map(area, r->map)) return area;
+  u32 j = 0;
+  while (j < r->nrefs && r->refs[j] != area && at_this_time(r->refs[j], r->map) != area &&
+         twin(r->refs[j]) != area)
+    j++;
+  u32 first, step;
+  if (j < r->nrefs) {
+    first = j;
+    step = r->nrefs;
+  } else {
+    first = area % r->nareas;
+    step = r->nareas;
+  }
+  u32 count = first < r->nareas ? (r->nareas - first + step - 1) / step : 1;
+  u32 i = first + (r->seed % count) * step;
+  if (i >= r->nareas) i = first % r->nareas;
+  u16 here = r->areas[i];
+  if (here == *(const u16 *)(r->m + UNIT_AREA)) here = r->areas[(i + 1) % r->nareas];
+  return here;
+}
+
+static int ours(const void *fn) {
+  for (const u32 *op = rf_roam_ops; *op; op++)
+    if ((const void *)*op == fn) return 1;
+  return 0;
+}
+
+/* The movement table made for this map (see the top): a record per area, each to every area. */
+static struct {
+  s16 area, count;
+  const void *to;
+} records[RF_MAP_STAGES + 1];
+static struct {
+  u16 area, points;
+  const void *point;
+  u32 x, y, z; /* f32s, where it comes up: the middle of the area's frame, underground */
+  u16 facing, pad;
+} paths[RF_MAP_STAGES];
+static struct {
+  u32 x, y, z, reach; /* f32s */
+  u16 a, b;           /* as the game's own points have them */
+} point;
+static u32 made_for; /* the map they're for, 0 for none */
+
+/* An f32 halved, by its exponent (the blob has no float maths). */
+static u32 half(u32 f) { return (f & 0x7f800000) ? f - (1u << 23) : f; }
+
+static void make_paths(const struct roamer *r) {
+  if (made_for == r->map) return;
+  for (u32 i = 0; i < r->nareas; i++) {
+    const u8 *b = rf_roam_stage_bounds + r->areas[i] * 32;
+    paths[i].area = r->areas[i];
+    paths[i].points = 1;
+    paths[i].point = &point;
+    paths[i].x = half(*(const u32 *)(b + BOUNDS_WIDTH));
+    paths[i].y = BELOW;
+    paths[i].z = half(*(const u32 *)(b + BOUNDS_DEPTH));
+    paths[i].facing = 0;
+    records[i].area = (s16)r->areas[i];
+    records[i].count = (s16)r->nareas;
+    records[i].to = paths;
+  }
+  records[r->nareas].area = -1;
+  records[r->nareas].count = 0;
+  records[r->nareas].to = 0;
+  made_for = r->map;
+}
+
+/* The game looking up a record: for a burrower here, in this map's table, its one point where it is. */
+static void lookup(struct rf_menu *c) {
+  u8 *m = (u8 *)c->args[0];
+  if (!rf_in_ram_words(m)) return;
+  const u8 *moves = moves_of(m[UNIT_TYPE]);
+  if (!moves || (const u8 *)c->args[1] != moves) return;
+  struct roamer *r = roamer(m);
+  if (!r->foreign || !r->digs) return;
+  make_paths(r);
+  const u32 *at = (const u32 *)(m + UNIT_POSITION);
+  point.x = at[0];
+  point.y = at[1];
+  point.z = at[2];
+  point.reach = REACH;
+  point.a = 1;
+  point.b = 0;
+  c->result = (s32)rf_forward(c, c->args[0], (u32)records, c->args[2], c->args[3]);
+  c->handled = 1;
+}
+
+/*
+ * Op 3F (`3F area.hi area.lo speed`) with the area it names as one of this
+ * map's, by a copy of it; where its script goes on is the script's again.
+ */
+static void dig(struct rf_menu *c, const struct roamer *r) {
+  const u8 *pc = (const u8 *)c->args[1];
+  u8 copy[4];
+  u16 area = (u16)(pc[0] << 8 | pc[1]);
+  if (area != 0xffff) area = to_here(r, area);
+  copy[0] = (u8)(area >> 8);
+  copy[1] = (u8)area;
+  copy[2] = pc[2];
+  copy[3] = pc[3];
+  u8 *m = (u8 *)c->args[0];
+  const u8 *next = (const u8 *)rf_forward(c, c->args[0], (u32)copy, c->args[2], c->args[3]);
+  u32 *resume = (u32 *)(m + RESUME);
+  if (*resume >= (u32)copy && *resume <= (u32)copy + sizeof copy) *resume = (u32)pc + (*resume - (u32)copy);
+  /* Past the op, or the move script it jumps to. */
+  if (next >= copy && next <= copy + sizeof copy) next = pc + (next - copy);
+  c->result = (s32)next;
+  c->handled = 1;
+}
+
+static void call(u8 *p) {
+  struct rf_menu *c = (struct rf_menu *)p;
+  if (c->game == rf_roam_lookup) {
+    lookup(c);
+    return;
+  }
+  if (!ours(c->game)) return;
+  u8 *m = (u8 *)c->args[0];
+  if (!rf_in_ram_words(m)) return;
+  struct roamer *r = roamer(m);
+  if (!r->foreign) return;
+  u16 *area = (u16 *)(m + UNIT_AREA);
+  u16 *came = (u16 *)(m + CAME_FROM);
+  if (*area != r->last_area) {
+    r->last_area = *area;
+    r->seed = (u16)(r->seed * 5 + 3 + *(const u16 *)(m + ROLL));
+  }
+  if (r->digs && c->game == (const void *)rf_roam_ops[OP_DIG]) {
+    dig(c, r);
+    return;
+  }
+  const u16 real = *area, real_came = *came;
+  u16 was[FIELDS], wrote[FIELDS];
+  for (u32 i = 0; i < FIELDS; i++) {
+    u16 *f = (u16 *)(m + FIELD[i]);
+    was[i] = *f;
+    *f = wrote[i] = to_home(r, *f);
+  }
+  const u16 home_area = to_home(r, real);
+  *area = home_area;
+  *came = to_home(r, real_came);
+  u8 *save = *rf_roam_save;
+  const u8 map = save ? save[SAVE_MAP] : 0;
+  if (save && c->game == (const void *)rf_roam_ops[0]) save[SAVE_MAP] = r->home;
+  c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
+  c->handled = 1;
+  if (save) save[SAVE_MAP] = map;
+  if (*area == home_area) *area = real;
+  *came = real_came;
+  for (u32 i = 0; i < FIELDS; i++) {
+    u16 *f = (u16 *)(m + FIELD[i]);
+    *f = *f == wrote[i] ? was[i] : to_here(r, *f);
+  }
+}
+
+/* Every frame: the village loads lobby_task where game_task was, so a quest ended. */
+static void pad(u8 *p) {
+  (void)p;
+  if (rf_game_task_loaded()) return;
+  for (u32 i = 0; i < CACHE; i++) cache[i].m = 0;
+  made_for = 0;
+}
+
+void rf_roam_init(u32 reason, u8 *save) {
+  (void)reason;
+  (void)save;
+  for (u32 i = 0; i < CACHE; i++) cache[i].m = 0;
+  made_for = 0;
+  rf_on(RF_HOOK_MENU, call);
+  rf_on(RF_HOOK_PAD, pad);
+}

@@ -40,8 +40,6 @@ extern const u8 rf_perks_vitals_spawn_record[]; /* record(quest, monster): its s
 /* The monster manager: 20 monsters in the hunter's area, large and small. */
 #define VITALS_SLOTS 20
 /* A monster (the same entity layout as the hunter). */
-/* game_task's species table: 0x1D0 bytes each, its stat set 0 for small monsters. */
-#define VITALS_SPECIES 90
 /* A spawn record's state (s16): a capture sets 8 in it. */
 #define VITALS_RECORD_STATE 0x2e
 #define VITALS_RECORD_CAPTURED 8
@@ -150,10 +148,7 @@ static int vitals_game_task_loaded(void) {
   return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
 }
 
-static int vitals_is_large(u32 em) {
-  return em > 0 && em < VITALS_SPECIES &&
-         (signed char)rf_perks_vitals_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
-}
+static int vitals_is_large(u32 em) { return rf_em_is_large(rf_perks_vitals_em_chunks, em); }
 
 typedef u8 *(*vitals_spawn_record_fn)(u8 *quest, u8 *m);
 

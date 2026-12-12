@@ -1,0 +1,311 @@
+:root {
+  --paper: #efe0bc;
+  --paper-2: #e6d6ac;
+  --ink: #3a2a18;
+  --faded: #7a5a38;
+  --rule: #c4ac80;
+  --wax: #a0281c;
+  --warn: #b8741a;
+  --error: #b0281c;
+  --ok: #3a7a3a;
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: #f6eedb;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+h1 {
+  font-size: 16px;
+  margin: 0;
+}
+h2 {
+  font-size: 13px;
+  margin: 0 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faded);
+}
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 260px minmax(420px, 1fr) 360px;
+  min-height: 0;
+}
+main > * {
+  overflow: auto;
+  padding: 12px 14px;
+}
+#folder,
+#side {
+  background: #f1e6cb;
+}
+#folder {
+  border-right: 1px solid var(--rule);
+}
+#side {
+  border-left: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.grow {
+  flex: 1;
+}
+.muted {
+  color: var(--faded);
+}
+.small {
+  font-size: 12px;
+}
+button {
+  font: inherit;
+  padding: 3px 10px;
+  border: 1px solid var(--faded);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 3px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary {
+  background: var(--wax);
+  color: #fff;
+  border-color: #6a1810;
+}
+button.primary:disabled {
+  background: var(--paper);
+  color: var(--ink);
+}
+button.link {
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--faded);
+}
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--rule);
+  background: #fffaf0;
+  border-radius: 3px;
+  padding: 3px 5px;
+}
+input[type="number"] {
+  width: 80px;
+}
+textarea {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+  width: calc(28ch + 14px);
+}
+input::placeholder,
+textarea::placeholder {
+  color: #b49a74;
+}
+.bad {
+  border-color: var(--error);
+  background: #fbe9e4;
+}
+
+#quests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#quests li {
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#quests li:hover {
+  background: var(--paper);
+}
+#quests li.on {
+  background: var(--paper);
+  border-color: var(--rule);
+}
+#quests li.out {
+  opacity: 0.6;
+}
+#quests .title {
+  font-weight: 600;
+}
+#quests .problem {
+  color: var(--warn);
+  font-size: 12px;
+}
+
+fieldset {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  margin: 0 0 12px;
+  padding: 8px 12px 10px;
+}
+legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 4px 0;
+}
+.row > label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.field {
+  display: grid;
+  grid-template-columns: 90px auto 1fr;
+  gap: 4px 10px;
+  align-items: start;
+  margin: 6px 0;
+}
+.field > span:first-child {
+  padding-top: 4px;
+}
+.count {
+  font-size: 11px;
+  color: var(--faded);
+  padding-top: 4px;
+}
+.count.over {
+  color: var(--error);
+  font-weight: 600;
+}
+.queue {
+  margin: 6px 0 10px;
+}
+.queue h3 {
+  font-size: 12px;
+  margin: 0 0 4px;
+}
+table {
+  border-collapse: collapse;
+}
+td,
+th {
+  padding: 2px 6px 2px 0;
+  text-align: left;
+  font-weight: normal;
+}
+th {
+  color: var(--faded);
+  font-size: 12px;
+}
+.hint {
+  font-size: 12px;
+  color: var(--faded);
+  margin: 2px 0 6px;
+}
+.icon {
+  position: relative;
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+}
+.icon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--tint);
+  -webkit-mask-image: var(--mask);
+  mask-image: var(--mask);
+  mask-size: 100% 100%;
+  -webkit-mask-size: 100% 100%;
+  mix-blend-mode: multiply;
+}
+
+/* The quest as its sheet in the game shows it: 28 characters a line. */
+.sheet {
+  background: #2b2418;
+  color: #f2e7cf;
+  border-radius: 6px;
+  padding: 12px 14px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.sheet .t {
+  color: #ffd877;
+  font-weight: 600;
+  white-space: pre;
+}
+.sheet dl {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: 9ch auto;
+  gap: 2px 8px;
+}
+.sheet dt {
+  color: #b9a682;
+}
+.sheet dd {
+  margin: 0;
+  white-space: pre;
+}
+.sheet .details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #5a4a30;
+  white-space: pre;
+}
+.sheet .from-base {
+  color: #a8987a;
+}
+#result .ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+#result .error {
+  color: var(--error);
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+#result ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.empty {
+  color: var(--faded);
+  padding: 40px 0;
+  text-align: center;
+}

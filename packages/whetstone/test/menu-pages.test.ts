@@ -53,6 +53,8 @@ function game({ town = false } = {}) {
     rf_camera: 0x089cbbe4,
     rf_project: 0x08814674,
     rf_joint_pos: 0x08865f24,
+    rf_status_buildup: 0x09c44f08,
+    rf_damage_status: 1,
     rf_window: 0x0882fc50,
     rf_box: 0x0882f580,
     rf_arrows: 0x0882e6f0,
