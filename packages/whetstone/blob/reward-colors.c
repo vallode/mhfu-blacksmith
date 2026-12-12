@@ -17,6 +17,9 @@
  * - reward_grid's call right between the 32 black cell fills and the 32 item
  *   icons: draws the tinted cell backgrounds underneath the icons and the
  *   source label box beside the Zenny box for the hovered slot.
+ * - reward_grid's last call, after the icons and the cursor (the same
+ *   function with 0): stamps a snout over the rewards Poogie's luck made
+ *   rarer (rf_reward_picked, from poogie.c's picker).
  *
  * Mod-added rewards (Elder Hoard in perks-fortune.c, Hunter's Pact in pact.c)
  * run in RF_HOOK_REWARDS after the sort and tag their slots via rf_reward_tag.
@@ -31,6 +34,7 @@ extern const u8 rf_reward_roll_site[];      /* hook 8 site: rewardRoll's draw-ch
 extern const u8 rf_reward_cap_break_site[]; /* hook 8 site: rewardRoll's call to cap_break */
 extern const u8 rf_reward_cap_pick_site[];  /* hook 8 site: cap_break's call to picker */
 extern const u8 rf_reward_grid_site[];      /* hook 8 site: reward_grid's call before icons */
+extern const u8 rf_reward_grid_end_site[];  /* hook 8 site: reward_grid's last call, after them */
 
 /* Save's reward box: 32 slots of { u16 item, s16 amount }. */
 #define SLOTS 32
@@ -93,6 +97,44 @@ static const u8 tints[3][6][3] = {
     {{0, 0, 0}, {0x2c, 0x58, 0xe0}, {0xff, 0xd8, 0x50}, {0x50, 0xc8, 0x70}, {0xe0, 0x40, 0x10}, {0xc8, 0x78, 0xf0}},
 };
 
+/*
+ * Poogie's snout, stamped on a cell's bottom-right corner over the icon: an
+ * 8x6 wide oval with two nostrils, as runs of one colour {x, y, width, colour}:
+ *
+ *   .OOOOOO.
+ *   OHHPPPPO
+ *   OPNPPNPO
+ *   OPNPPNPO
+ *   OSPPPPSO
+ *   .OOOOOO.
+ */
+#define STAMP_W 8
+#define STAMP_H 6
+#define STAMP_X (GRID_CELL - STAMP_W)
+#define STAMP_Y (GRID_CELL - STAMP_H)
+enum { SNOUT_OUTLINE, SNOUT_PINK, SNOUT_LIGHT, SNOUT_NOSTRIL, SNOUT_SHADE };
+static const u8 snout_colours[5][3] = {
+    {0x50, 0x1c, 0x2c}, {0xf0, 0x90, 0xa8}, {0xff, 0xd0, 0xdc}, {0x6c, 0x24, 0x38}, {0xc8, 0x68, 0x84},
+};
+#define O SNOUT_OUTLINE
+#define P SNOUT_PINK
+#define H SNOUT_LIGHT
+#define N SNOUT_NOSTRIL
+#define S SNOUT_SHADE
+static const u8 snout[][4] = {
+    {1, 0, 6, O},                                                                 /* .OOOOOO. */
+    {0, 1, 1, O}, {1, 1, 2, H}, {3, 1, 4, P}, {7, 1, 1, O},                       /* OHHPPPPO */
+    {0, 2, 1, O}, {1, 2, 1, P}, {2, 2, 1, N}, {3, 2, 2, P}, {5, 2, 1, N}, {6, 2, 1, P}, {7, 2, 1, O},
+    {0, 3, 1, O}, {1, 3, 1, P}, {2, 3, 1, N}, {3, 3, 2, P}, {5, 3, 1, N}, {6, 3, 1, P}, {7, 3, 1, O},
+    {0, 4, 1, O}, {1, 4, 1, S}, {2, 4, 4, P}, {6, 4, 1, S}, {7, 4, 1, O},         /* OSPPPPSO */
+    {1, 5, 6, O},                                                                 /* .OOOOOO. */
+};
+#undef O
+#undef P
+#undef H
+#undef N
+#undef S
+
 static const char *const labels[6] = {
     0,
     "~C22Quest Reward~C00",
@@ -104,7 +146,14 @@ static const char *const labels[6] = {
 
 static u8 *save;
 static u8 cat[SLOTS];
+static u8 lucky[SLOTS]; /* Poogie's luck made the slot's reward rarer */
 static u16 slot_item[SLOTS];
+/* The main table's first draw: its slot's pick is replaced by the list's forced first entry. */
+#define NO_SLOT 0xff
+static u8 forced_first; /* the quest has a main table whose forced pick isn't made yet */
+static u8 forced_slot;  /* that pick's slot, once its draw passed; else NO_SLOT */
+static u8 pending_lucky; /* the last pick into no slot was lucky, for rf_reward_tag_pick */
+static u16 pending_item;
 static u8 active;
 static u8 rolling;
 static u8 main_done;
@@ -112,10 +161,12 @@ static u8 main_done;
 static void reset_roll(void) {
   for (u32 k = 0; k < SLOTS; k++) {
     cat[k] = 0;
+    lucky[k] = 0;
     slot_item[k] = 0;
   }
   rolling = 1;
   main_done = 1;
+  pending_lucky = 0;
   if (rf_in_ram(rf_reward_quest)) {
     const u8 *q = *rf_reward_quest;
     if (rf_in_ram(q)) {
@@ -123,6 +174,8 @@ static void reset_roll(void) {
       if (rf_in_ram(tables) && tables[0] == TABLE_MAIN) main_done = 0;
     }
   }
+  forced_first = !main_done;
+  forced_slot = NO_SLOT;
 }
 
 /* Matches rewardRoll's exact selection sort (EU 0x0887004C..0x08870160). */
@@ -137,16 +190,44 @@ static void mirror_sort(u16 *items, u32 from, u32 to) {
         const u8 tc = cat[i];
         cat[i] = cat[j];
         cat[j] = tc;
+        const u8 tl = lucky[i];
+        lucky[i] = lucky[j];
+        lucky[j] = tl;
       }
     }
   }
 }
 
-void rf_reward_tag(u32 slot, u8 category) {
+static void tag(u32 slot, u8 category, int take_luck) {
   if (slot >= SLOTS || category > RF_REWARD_PACT || !save) return;
   cat[slot] = category;
   slot_item[slot] = *(const u16 *)(save + SAVE_REWARDS + slot * 4);
+  lucky[slot] = take_luck && pending_lucky && pending_item == slot_item[slot];
+  pending_lucky = 0;
   active = 1;
+}
+
+void rf_reward_tag(u32 slot, u8 category) { tag(slot, category, 0); }
+void rf_reward_tag_pick(u32 slot, u8 category) { tag(slot, category, 1); }
+
+void rf_reward_picked(const u16 *quantity, u32 item, u32 is_lucky) {
+  if (!save) return;
+  const u32 base = (u32)save + SAVE_REWARDS + 2;
+  const u32 addr = (u32)quantity;
+  const int found = item && item != 0xffff;
+  pending_lucky = 0;
+  if (addr < base || addr >= base + SLOTS * 4 || ((addr - base) & 3)) {
+    /* Into no slot: a carve, or a mod's reward that rf_reward_tag places next. */
+    pending_lucky = found && is_lucky;
+    pending_item = (u16)item;
+    return;
+  }
+  if (!rolling) reset_roll();
+  const u32 slot = (addr - base) >> 2;
+  /* The main table's first entry replaces its first pick, so that pick's luck doesn't count. */
+  const int forced = forced_first && slot == forced_slot;
+  if (forced) forced_first = 0;
+  lucky[slot] = found && is_lucky && !forced;
 }
 
 u8 rf_reward_category(u32 slot) { return slot < SLOTS ? cat[slot] : 0; }
@@ -176,19 +257,49 @@ void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats, con
            tint_rgb[c][1], tint_rgb[c][2], la);
 }
 
-static void draw_grid(u8 *hud) {
-  if (!active || !save || !hud) return;
+/*
+ * The reward box, while the hunter's own reward screen shows tags; else 0.
+ * A tag (and a snout) holds while its slot keeps the item it was given.
+ */
+static const u16 *shown_box(const u8 *hud) {
+  if (!active || !save || !hud) return 0;
   if (!rf_game_task_loaded()) {
     active = 0;
-    return;
+    return 0;
   }
-  if (hud[HUD_COMRADE]) return;
+  if (hud[HUD_COMRADE]) return 0;
   const u16 *box = (const u16 *)(save + SAVE_REWARDS);
-  /* A tag holds while its slot keeps the item it was given. */
   for (u32 k = 0; k < SLOTS; k++) {
-    if (box[k * 2] && slot_item[k] && box[k * 2] != slot_item[k]) cat[k] = 0;
+    if (box[k * 2] && slot_item[k] && box[k * 2] != slot_item[k]) {
+      cat[k] = 0;
+      lucky[k] = 0;
+    }
   }
+  return box;
+}
+
+static void draw_grid(u8 *hud) {
+  const u16 *box = shown_box(hud);
+  if (!box) return;
   rf_reward_tint(hud, &stock_grid, cat, box, SLOTS, hud[HUD_CURSOR]);
+}
+
+/* Poogie's snout on each reward its luck made rarer, over the icons and the cursor. */
+static void draw_stamps(u8 *hud) {
+  const u16 *box = shown_box(hud);
+  if (!box) return;
+  const u32 alpha = hud[HUD_STATE] == STATE_SWAP ? LABEL_ALPHA_DIM : LABEL_ALPHA;
+  for (u32 k = 0; k < SLOTS; k++) {
+    if (!lucky[k] || !box[k * 2]) continue;
+    const u32 x = GRID_X + (k % 8) * GRID_STEP_X + STAMP_X;
+    const u32 y = GRID_Y + (k / 8) * GRID_STEP_Y + STAMP_Y;
+    for (u32 r = 0; r < sizeof snout / sizeof snout[0]; r++) {
+      const u8 *run = snout[r];
+      const u8 *rgb = snout_colours[run[3]];
+      rf_call9(rf_fill, (u32)hud, x + run[0], y + run[1], run[2], 1, rgb[0], rgb[1], rgb[2],
+               alpha);
+    }
+  }
 }
 
 static void menu(u8 *arg) {
@@ -206,8 +317,14 @@ static void menu(u8 *arg) {
     if (roll < threshold) {
       const u32 slot = m->s2 >> 2;
       if (slot < QUEST_SLOTS) cat[slot] = main_done ? RF_REWARD_BONUS : RF_REWARD_QUEST;
+      /* The main table's first passing draw is its forced pick's. */
+      if (forced_first && forced_slot == NO_SLOT && !main_done && slot < QUEST_SLOTS) {
+        forced_slot = (u8)slot;
+      }
     } else {
       main_done = 1;
+      /* Over before any draw passed: no forced pick to wait for. */
+      if (forced_slot == NO_SLOT) forced_first = 0;
     }
     return;
   }
@@ -249,6 +366,15 @@ static void menu(u8 *arg) {
     if (m->handled) return;
     draw_grid((u8 *)m->args[0]);
     /* Let the stub make the game's 0x08832b98(hud, 1) call right after. */
+    return;
+  }
+
+  if (site == (u32)rf_reward_grid_end_site) {
+    if (m->handled) return;
+    /* The game's 0x08832b98(hud, 0) first, then the stamps over what it finished. */
+    m->result = (s32)((u32 (*)(u32, u32))m->game)(m->args[0], m->args[1]);
+    m->handled = 1;
+    draw_stamps((u8 *)m->args[0]);
   }
 }
 
@@ -266,8 +392,12 @@ void rf_reward_colors_init(u32 reason, u8 *s) {
   active = 0;
   rolling = 0;
   main_done = 0;
+  forced_first = 0;
+  forced_slot = NO_SLOT;
+  pending_lucky = 0;
   for (u32 k = 0; k < SLOTS; k++) {
     cat[k] = 0;
+    lucky[k] = 0;
     slot_item[k] = 0;
   }
   rf_on(RF_HOOK_MENU, menu);

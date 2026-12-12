@@ -462,7 +462,7 @@ and JP, which builds (its code matches) but hasn't been played.
 
 ## Reward screen categories
 
-Baked into every disc whose EBOOT matches (no setting; four hook 8
+Baked into every disc whose EBOOT matches (no setting; five hook 8
 calls). On the
 quest reward screen, each occupied 22 × 22 slot's black background is tinted by
 where the reward came from — blue **Quest** (main table `0x8000`), gold
@@ -470,6 +470,11 @@ where the reward came from — blue **Quest** (main table `0x8000`), gold
 **Capture**, orange **Break**, and purple **Pact** (Hunter's Pact) — and a
 matching source label box with a colour swatch sits above the reward box beside
 the Zenny box (`x = 216, y = 4, w = 140, h = 24`) for the hovered item.
+A pig snout stamped on a slot's bottom-right corner marks a reward
+[Poogie's luck](poogie.md#poogies-luck) made rarer: one of its rolls drew a
+rarer item than the first roll did, so without the luck the reward would
+have been a commoner one. A lucky roll that drew nothing rarer, or only the
+same item at another amount, gets no stamp.
 
 What it found (EU; matched by signature in `src/patches/reward-colors.ts`,
 blob `blob/reward-colors.c`):
@@ -490,3 +495,23 @@ blob `blob/reward-colors.c`):
   draws the item icons and cursor on top. Hooking `+0x248` draws the tints
   underneath the icons and the source label box when a slot is hovered, dimming
   in pouch-swap state 3 and skipping the Felyne comrade's and town screens.
+- `reward_grid` ends with `0x08832b98(hud, 0)` at `+0x648` on every path,
+  after the icons, the cursor frame and the item's lines. Hooking it (the
+  game's call first) draws the snouts on top, as 1-pixel-high fills of an
+  8 × 6 pattern. A cell holds only its icon (one 22 × 22 sprite); the
+  amount is in the line under the grid, so the snout covers nothing but the
+  icon's corner.
+- Poogie's picker (`rf_hook5`, `blob/poogie.c`) tells `rf_reward_picked`
+  the quantity pointer, the item and whether a later roll beat the first.
+  A quest, capture or break reward's quantity pointer is its reward box
+  slot (`save + 0x392 + slot * 4`), so the stamp goes on that slot and the
+  sort mirror moves it like the categories. The main table's forced pick
+  doesn't count: the quest reward walk calls the picker for it, then puts
+  the list's first entry over it. That pick's slot is the one the main
+  table's first passing draw names, so a pick into another slot doesn't
+  take its place. Elder Hoard places its one pick with `rf_reward_tag_pick`,
+  which stamps the slot if the last pick into no slot was lucky and of the
+  same item; `rf_reward_tag` (Victory Spoils' stacks of carves, the Hunter's
+  Pact, the endless hunts) takes no luck. A stamp goes with its tag when the
+  slot's item changes. The endless hunts' merged pile (more than 32 kinds)
+  has no stamps.
