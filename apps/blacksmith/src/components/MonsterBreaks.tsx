@@ -9,7 +9,7 @@ import type { MonsterBreak } from "@/lib/types";
 
 /**
  * What it takes to break a part, in the site's language: "2nd flinch",
- * "under 50% HP", "dragon damage" (`breakConditions` in lib/monster-breaks
+ * "under 50% HP", "dragon damage", "cut off by 150 cutting damage" (`breakConditions` in lib/monster-breaks
  * is the English original). Empty when an event breaks it.
  */
 function conditions(t: Messages["monsters"]["breaks"], b: MonsterBreak, also: string): string[] {
@@ -17,7 +17,8 @@ function conditions(t: Messages["monsters"]["breaks"], b: MonsterBreak, also: st
   if (b.flinches !== null) out.push(t.flinch(b.flinches, !!b.all_parts && b.parts.length > 1));
   if (b.also_flinched?.length) out.push(t.alsoFlinched(also));
   if (b.below_hp !== undefined) out.push(t.belowHp(Math.round(b.below_hp * 100)));
-  if (b.damage) out.push(t.damage[b.damage]);
+  if (b.cut !== undefined) out.push(t.cut(b.cut));
+  else if (b.damage) out.push(t.damage[b.damage]);
   return out;
 }
 

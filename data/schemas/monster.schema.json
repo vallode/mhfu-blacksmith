@@ -190,7 +190,12 @@
         "all_parts": { "type": "boolean" },
         "also_flinched": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 },
         "below_hp":  { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-        "damage":    { "enum": ["cut", "fire", "dragon"] }
+        "damage":    { "enum": ["cut", "fire", "dragon", "unidentified"], "description": "Damage the part must have taken; unidentified: a damage flag on the part not yet identified." },
+        "cut": {
+          "description": "A tail cut: the cutting damage the tail takes before it comes off (flinch counter 8, the one part listed). Absent for other breaks.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     }
   }

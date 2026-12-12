@@ -146,8 +146,9 @@ test("monsterBreaks adds the species' code-set breaks from overlay/breaks.json",
     { name: "head", parts: [0], flinches: 4, below_hp: 0.5 },
     { name: "chest - requires fire element", parts: [2], flinches: 2, damage: "fire" },
   ]);
-  // Terra Shogun gets only the entries limited to it.
+  // Terra Shogun gets only the entries limited to it: its skull-0 shell and its claw.
   assert.deepEqual(monsterBreaks(tables([], species), 87, drops(87)), [
+    { name: "shell", parts: [2], flinches: 2 },
     { name: "claw", parts: [5, 6], flinches: 1 },
   ]);
   // Khezu's head/back break needs the head flinched too.
@@ -156,6 +157,45 @@ test("monsterBreaks adds the species' code-set breaks from overlay/breaks.json",
   ]);
   // No break table, no breaks.
   assert.deepEqual(monsterBreaks({ ...tables([]), breaks: undefined }, 88, drops(88)), []);
+});
+
+test("monsterBreaks adds the tail cut from flinch counter 8 when the monster has tail carves", () => {
+  const rathalos = [160, 100, 100, 160, 160, 100, 180, 150, 150];
+  const records = [rec(11, 6, 2, 1), rec(11, 1, 1, 2), rec(11, 2, 1, 2)];
+  const tail = { name: "tail", parts: [8], flinches: null, damage: "cut", cut: 150 };
+  assert.deepEqual(monsterBreaks(tables(records), 11, drops(11), rathalos), [
+    { name: "head", parts: [6], flinches: 2 },
+    { name: "wing", parts: [1, 2], flinches: 1 },
+    tail,
+  ]);
+  // No counter 8, or none read: no tail cut.
+  assert.deepEqual(monsterBreaks(tables(records), 11, drops(11), rathalos.slice(0, 8)).length, 2);
+  assert.deepEqual(monsterBreaks(tables(records), 11, drops(11)).length, 2);
+  assert.deepEqual(
+    monsterBreaks(tables(records), 11, drops(11), [...rathalos.slice(0, 8), null]).length,
+    2,
+  );
+  // A counter 8 without tail carves isn't a tail cut (Rajang's is its tail break's).
+  const rajang = [...rathalos.slice(0, 8), 1000];
+  assert.ok(!monsterBreaks(tables([]), 53, drops(53), rajang).some((b) => b.cut));
+  // With no break table, or no break drops, the tail cut still shows.
+  assert.deepEqual(monsterBreaks({ ...tables([]), breaks: undefined }, 11, drops(11), rathalos), [
+    tail,
+  ]);
+  assert.deepEqual(
+    monsterBreaks(tables([]), 11, { "low rank": { "tail carves (x1)": "tail/low" } }, rathalos),
+    [tail],
+  );
+  // Ukanlos' tail only comes off under 25% HP.
+  const ukanlos = [...rathalos.slice(0, 8), 400];
+  assert.deepEqual(monsterBreaks(tables([]), 88, drops(88), ukanlos).at(-1), {
+    name: "tail",
+    parts: [8],
+    flinches: null,
+    below_hp: 0.25,
+    damage: "cut",
+    cut: 400,
+  });
 });
 
 test("readFlinchThresholds reads a part per u16 up to the record's count", () => {

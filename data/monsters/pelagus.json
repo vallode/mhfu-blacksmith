@@ -71,6 +71,18 @@
               "chance": "10%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 43,
+              "chance": "36%"
+            },
+            {
+              "item": 321,
+              "chance": "64%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -431,6 +443,22 @@
             {
               "item": 442,
               "chance": "5%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 442,
+              "chance": "38%"
+            },
+            {
+              "item": 427,
+              "chance": "32%"
+            },
+            {
+              "item": 294,
+              "chance": "30%"
             }
           ]
         }
@@ -1215,6 +1243,26 @@
               "chance": "25%"
             }
           ]
+        },
+        "1-2 star": {
+          "capture": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ],
+          "break head": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ],
+          "break claw": [
+            {
+              "item": 43,
+              "chance": "100%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -1417,6 +1465,22 @@
             {
               "item": 425,
               "chance": "5%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 425,
+              "chance": "38%"
+            },
+            {
+              "item": 427,
+              "chance": "32%"
+            },
+            {
+              "item": 294,
+              "chance": "30%"
             }
           ]
         }
@@ -2583,7 +2647,76 @@
       "id": 89,
       "type": "pelagus",
       "icon": "rajang",
-      "drops": {},
+      "drops": {
+        "g rank": {
+          "body carves (x3)": [
+            {
+              "item": 461,
+              "chance": "18%"
+            },
+            {
+              "item": 459,
+              "chance": "42%"
+            },
+            {
+              "item": 463,
+              "chance": "20%"
+            },
+            {
+              "item": 467,
+              "chance": "10%"
+            },
+            {
+              "item": 466,
+              "chance": "10%"
+            }
+          ],
+          "capture": [
+            {
+              "item": 461,
+              "amount": 1,
+              "chance": "34%"
+            },
+            {
+              "item": 459,
+              "amount": 1,
+              "chance": "24%"
+            },
+            {
+              "item": 463,
+              "amount": 1,
+              "chance": "16%"
+            },
+            {
+              "item": 467,
+              "amount": 1,
+              "chance": "12%"
+            },
+            {
+              "item": 466,
+              "amount": 1,
+              "chance": "10%"
+            },
+            {
+              "item": 466,
+              "amount": 2,
+              "chance": "4%"
+            }
+          ],
+          "break horn": [
+            {
+              "item": 456,
+              "amount": 2,
+              "chance": "10%"
+            },
+            {
+              "item": 457,
+              "amount": 1,
+              "chance": "90%"
+            }
+          ]
+        }
+      },
       "hitzones": {
         "head": {
           "cut": "60",
@@ -2705,7 +2838,16 @@
         },
         "sonic_bomb": null,
         "meat": null
-      }
+      },
+      "breaks": [
+        {
+          "name": "horn",
+          "parts": [
+            0
+          ],
+          "flinches": 2
+        }
+      ]
     }
   ]
 }

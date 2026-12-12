@@ -503,13 +503,15 @@ function hitzonesToSite(disc: unknown, committed: unknown): unknown {
  * The committed drops with each group the disc has rewritten from it when it
  * differs, keeping the committed entry order. Items take their game name
  * (`data/items.json`); amounts are written as an ` xN` suffix in groups
- * whose committed entries have one.
- * Groups the disc lacks stay as they are, and no group is added.
+ * whose committed entries have one. Groups the disc lacks stay as they are;
+ * groups and ranks only the disc has (those `monsters/coverage.ts` adds)
+ * follow the committed ones, in the disc's order.
  */
 function dropsToSite(disc: unknown, committed: unknown, ctx: FieldContext): unknown {
-  if (!isObject(committed) || !isObject(disc)) return committed;
+  if (!isObject(disc)) return committed;
+  const base: Nested = isObject(committed) ? committed : {};
   const out: Nested = {};
-  for (const [rank, groups] of Object.entries(committed)) {
+  for (const [rank, groups] of Object.entries(base)) {
     const discGroups = disc[rank];
     if (!isObject(groups) || !isObject(discGroups)) {
       out[rank] = groups;
@@ -522,43 +524,52 @@ function dropsToSite(disc: unknown, committed: unknown, ctx: FieldContext): unkn
         discEntries === undefined ||
         JSON.stringify(dropKeys({ r: { g: entries } }, "site", ctx)) ===
           JSON.stringify(dropKeys({ r: { g: discEntries } }, "disc", ctx));
-      if (same) {
-        nextGroups[label] = entries;
-        continue;
-      }
-      const committedEntries = list(entries) as { name: string; chance: string }[];
-      const discList = list(discEntries) as {
-        itemId: number;
-        name: string;
-        chance: number;
-        amount?: number;
-      }[];
-      // Amounts the site's convention can't show (no suffix) still need one.
-      const withAmount =
-        committedEntries.some((e) => /\sx\d+$/i.test(e.name.trim())) ||
-        discList.some((e) => (e.amount ?? 1) !== 1);
-      const format = (e: (typeof discList)[number]) => {
-        const base = ctx.site.items.get(e.itemId)?.name ?? e.name;
-        return { name: withAmount ? `${base} x${e.amount ?? 1}` : base, chance: `${e.chance}%` };
-      };
-      // Committed order: each committed entry takes the first unused disc
-      // entry for its item (same amount first), entries the disc lacks are
-      // dropped, and new disc entries follow in the disc's order.
-      const unused = discList.map((_, i) => i);
-      const take = (id: number | null, amount: number) => {
-        const at =
-          unused.find((i) => discList[i]!.itemId === id && (discList[i]!.amount ?? 1) === amount) ??
-          unused.find((i) => discList[i]!.itemId === id);
-        if (at === undefined) return undefined;
-        unused.splice(unused.indexOf(at), 1);
-        return discList[at]!;
-      };
-      const ordered = committedEntries
-        .map((e) => take(ctx.site.itemIdOf(e.name), siteAmount(e.name)))
-        .filter((e): e is (typeof discList)[number] => e !== undefined);
-      nextGroups[label] = [...ordered, ...unused.map((i) => discList[i]!)].map(format);
+      nextGroups[label] = same ? entries : discGroupToSite(discEntries, entries, ctx);
     }
     out[rank] = nextGroups;
   }
+  for (const [rank, discGroups] of Object.entries(disc)) {
+    if (!isObject(discGroups)) continue;
+    const groups = (out[rank] ??= {}) as Nested;
+    for (const [label, discEntries] of Object.entries(discGroups))
+      if (!(label in groups)) groups[label] = discGroupToSite(discEntries, [], ctx);
+  }
   return out;
+}
+
+/**
+ * One disc drop group as the site writes it: the committed entries' order
+ * (each takes the first unused disc entry for its item, same amount first;
+ * entries the disc lacks are dropped), then the disc's new entries in its
+ * order.
+ */
+function discGroupToSite(discEntries: unknown, committed: unknown, ctx: FieldContext): unknown {
+  const committedEntries = list(committed) as { name: string; chance: string }[];
+  const discList = list(discEntries) as {
+    itemId: number;
+    name: string;
+    chance: number;
+    amount?: number;
+  }[];
+  // Amounts the site's convention can't show (no suffix) still need one.
+  const withAmount =
+    committedEntries.some((e) => /\sx\d+$/i.test(e.name.trim())) ||
+    discList.some((e) => (e.amount ?? 1) !== 1);
+  const format = (e: (typeof discList)[number]) => {
+    const base = ctx.site.items.get(e.itemId)?.name ?? e.name;
+    return { name: withAmount ? `${base} x${e.amount ?? 1}` : base, chance: `${e.chance}%` };
+  };
+  const unused = discList.map((_, i) => i);
+  const take = (id: number | null, amount: number) => {
+    const at =
+      unused.find((i) => discList[i]!.itemId === id && (discList[i]!.amount ?? 1) === amount) ??
+      unused.find((i) => discList[i]!.itemId === id);
+    if (at === undefined) return undefined;
+    unused.splice(unused.indexOf(at), 1);
+    return discList[at]!;
+  };
+  const ordered = committedEntries
+    .map((e) => take(ctx.site.itemIdOf(e.name), siteAmount(e.name)))
+    .filter((e): e is (typeof discList)[number] => e !== undefined);
+  return [...ordered, ...unused.map((i) => discList[i]!)].map(format);
 }

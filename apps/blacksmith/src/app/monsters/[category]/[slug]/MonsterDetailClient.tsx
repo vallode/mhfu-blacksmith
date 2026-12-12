@@ -17,7 +17,7 @@ import MonsterStatus from "@/components/MonsterStatus";
 import SmallMonsterQuests from "@/components/SmallMonsterQuests";
 import type { Tab } from "@/components/Tabs";
 import MonsterTabs, { type MonsterTab } from "@/components/MonsterTabs";
-import { breakIndex, breakKey } from "@/lib/monster-breaks";
+import { breakIndex, breakKey, breakOnCapsule } from "@/lib/monster-breaks";
 import { canCapture, formatRank } from "@/lib/monster-drops";
 import { monsterRecordFor } from "@/lib/monster-ids";
 import {
@@ -85,7 +85,7 @@ function capsuleMatches(capsule: HitboxCapsule, key: string, breaks: MonsterBrea
   const index = breakIndex(key);
   if (index === null) return capsule.parts.includes(key);
   const b = breaks[index];
-  return !!b && (b.parts.includes(capsule.part) || !!b.also_flinched?.includes(capsule.part));
+  return !!b && (breakOnCapsule(b, capsule) || !!b.also_flinched?.includes(capsule.part));
 }
 
 const NO_BREAKS: MonsterBreak[] = [];
@@ -237,9 +237,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
     if (!hitboxes || !monster?.hitzones) return [];
     const order = Object.keys(monster.hitzones);
     return breaks.map((b) =>
-      order.filter((name) =>
-        hitboxes.some((c) => b.parts.includes(c.part) && c.parts.includes(name)),
-      ),
+      order.filter((name) => hitboxes.some((c) => breakOnCapsule(b, c) && c.parts.includes(name))),
     );
   }, [hitboxes, monster?.hitzones, breaks]);
 

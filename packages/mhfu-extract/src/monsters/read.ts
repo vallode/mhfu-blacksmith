@@ -11,6 +11,7 @@ import type { MonsterOverlays } from "./overlays.js";
 import {
   locateRewardTables,
   readCapBreakTables,
+  readCarveCounts,
   readCarveTables,
   readUnindexedCarves,
   type RewardTableLocation,
@@ -54,6 +55,7 @@ export function readMonsterTables(
     carves: readCarveTables(overlays.gameSub, rewards.carves),
     unindexedCarves: readUnindexedCarves(overlays.gameSub, rewards.carves),
     capBreak: readCapBreakTables(overlays.gameSub, rewards.capBreak),
+    carveCounts: readCarveCounts(overlays.gameSub, rewards.carves),
     multipliers: locateMultiplierTables(overlays.gameTask),
     locations: { chunks: chunksAt, rewards, breaks: breaks ? breakTable : null },
   };

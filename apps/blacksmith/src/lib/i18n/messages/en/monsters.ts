@@ -318,7 +318,14 @@ export const monsters = {
     /** Parts that must also have flinched once, named by their hitzone parts if known. */
     alsoFlinched: (parts: string) => (parts ? `${parts} flinched too` : "other parts flinched too"),
     belowHp: (percent: number) => `under ${percent}% HP`,
-    damage: { cut: "cutting damage", fire: "fire damage", dragon: "dragon damage" },
+    damage: {
+      cut: "cutting damage",
+      fire: "fire damage",
+      dragon: "dragon damage",
+      unidentified: "a not yet identified kind of damage",
+    },
+    /** A tail cut: the cutting damage that takes the tail off. */
+    cut: (damage: number) => `cut off by ${damage} cutting damage`,
     /** Break reward names, by the data's name ("1st horn"). Others use the hitzone part names. */
     names: {
       ears: "Ears",

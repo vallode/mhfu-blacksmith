@@ -34,12 +34,19 @@ import type {
   StatusTolerance,
   Tolerances,
 } from "../monsters/hitzones.js";
-import { codeBreaks, type BreakDamage } from "../overlay/breaks.js";
-import type { CapBreakTable, CarveTables, RewardEntry, RewardRank } from "../monsters/rewards.js";
+import { breakName, codeBreaks, tailCut, type BreakDamage } from "../overlay/breaks.js";
+import { missingDropGroups, type DropGap, type SiteRank } from "../monsters/coverage.js";
+import type {
+  CapBreakTable,
+  CarveCounts,
+  CarveTables,
+  RewardEntry,
+  RewardRank,
+} from "../monsters/rewards.js";
 import type { Roar, SiteEffects, Wind } from "../monsters/effects.js";
 import type { ItemEffects } from "../monsters/item-effects.js";
 import { crownsFor, type Crowns, type SizeTables } from "../monsters/sizes.js";
-import { MONSTER_OVERLAY, parseDropSlot } from "../overlay/monsters.js";
+import { MONSTER_OVERLAY, parseDropSlot, type MonsterOverlayEntry } from "../overlay/monsters.js";
 import { getNameResolver } from "../strings/names.js";
 import type { EmitOutput } from "./index.js";
 
@@ -190,7 +197,16 @@ export interface EmittedBreak {
   below_hp?: number;
   /** Damage the part must have taken. */
   damage?: BreakDamage;
+  /** A tail cut: the cutting damage that cuts it off (`TAIL_CUT_PART`). */
+  cut?: number;
 }
+
+/**
+ * Flinch counter 8 (`flinch_thresholds[8]`) has no hitbox capsules: run
+ * out, it calls the species' own code instead of flinching. On every
+ * monster with tail carves it is the tail cut.
+ */
+export const TAIL_CUT_PART = 8;
 
 export interface MonsterTables {
   chunks: MonsterChunk[];
@@ -198,6 +214,13 @@ export interface MonsterTables {
   /** Carve lists only code reaches, by pointer number (`rewards.ts` `readUnindexedCarves`); absent, `carve:` slots emit nothing. */
   unindexedCarves?: Record<number, RewardEntry[]>;
   capBreak: CapBreakTable[];
+  /** Body and tail carve counts (`rewards.ts` `readCarveCounts`), for the labels of added drop groups. */
+  carveCounts?: CarveCounts[];
+  /**
+   * Reward slots each emID is hunted in (`coverage.ts` `huntedSlots`).
+   * Absent, monsters get only the drop groups `overlay/monsters.json` lists.
+   */
+  hunted?: Map<number, Set<RewardRank>>;
   /** The break table; absent, no breaks are emitted. */
   breaks?: BreakRecord[];
   /** Species of each emID (EBOOT); absent, each monster is its own. */
@@ -228,16 +251,19 @@ function breakLabels(drops: Record<string, Record<string, string>>): Map<number,
 
 /**
  * The parts behind each of a monster's break rewards: the break table's
- * records for its species, then its species' code-set breaks. Records of
- * one break with the same flinch count merge into one entry.
+ * records for its species, then its species' code-set breaks, then the
+ * tail cut (`tailCutBreak`). Records of one break with the same flinch
+ * count merge into one entry.
  */
 export function monsterBreaks(
   tables: MonsterTables,
   emId: number,
   drops: Record<string, Record<string, string>>,
+  flinchThresholds?: (number | null)[] | null,
 ): EmittedBreak[] {
   const labels = breakLabels(drops);
-  if (labels.size === 0 || !tables.breaks) return [];
+  const cut = tailCutBreak(emId, drops, flinchThresholds);
+  if (labels.size === 0 || !tables.breaks) return cut ? [cut] : [];
   const species = tables.species?.[emId] ?? emId;
   const out: EmittedBreak[] = [];
   const add = (entry: EmittedBreak) => {
@@ -271,7 +297,106 @@ export function monsterBreaks(
           ...(c.damage ? { damage: c.damage } : {}),
         });
   }
+  if (cut) out.push(cut);
   return out;
+}
+
+/**
+ * The tail cut, as a break named "tail" on `TAIL_CUT_PART`: for a monster
+ * whose drops have tail carves and whose counter 8 has a value.
+ */
+function tailCutBreak(
+  emId: number,
+  drops: Record<string, Record<string, string>>,
+  flinchThresholds?: (number | null)[] | null,
+): EmittedBreak | null {
+  const damage = flinchThresholds?.[TAIL_CUT_PART];
+  if (damage == null) return null;
+  const tail = Object.values(drops).some((groups) =>
+    Object.values(groups).some((slot) => parseDropSlot(slot).kind === "tail"),
+  );
+  if (!tail) return null;
+  const extra = tailCut(emId);
+  return {
+    name: "tail",
+    parts: [TAIL_CUT_PART],
+    flinches: null,
+    ...(extra?.below_hp !== undefined ? { below_hp: extra.below_hp } : {}),
+    damage: "cut",
+    cut: damage,
+  };
+}
+
+/** The rank label an added drop group goes under when the monster has none for its slot. */
+const RANK_LABELS: Record<SiteRank, string> = {
+  unranked: "1-2 star",
+  low: "low rank",
+  high: "high rank",
+  g: "g rank",
+};
+
+/**
+ * A break type's name: the monster's own `break …` label for it at another
+ * rank, then one of its species' (Scarred Yian Garuga takes Yian Garuga's),
+ * then `breaks.json`'s `names`.
+ */
+function breakTypeName(
+  tables: MonsterTables,
+  emId: number,
+  drops: Record<string, Record<string, string>>,
+  type: number,
+): string | undefined {
+  const species = tables.species?.[emId] ?? emId;
+  const own = breakLabels(drops).get(type);
+  if (own) return own;
+  for (const other of MONSTER_OVERLAY) {
+    if (other.id === emId || (tables.species?.[other.id] ?? other.id) !== species) continue;
+    const name = breakLabels(other.drops ?? {}).get(type);
+    if (name) return name;
+  }
+  return breakName(species, type);
+}
+
+function gapLabel(
+  tables: MonsterTables,
+  emId: number,
+  drops: Record<string, Record<string, string>>,
+  gap: DropGap,
+): string | undefined {
+  const counts = tables.carveCounts?.find((c) => c.emId === emId);
+  const count = (n: number | undefined) => (n ? ` (x${n})` : "");
+  if (gap.kind === "body") return `body carves${count(counts?.body)}`;
+  if (gap.kind === "tail") return `tail carves${count(counts?.tail)}`;
+  if (gap.kind === "shiny") return "shiny drop";
+  if (gap.kind === "capture") return "capture";
+  const name = breakTypeName(tables, emId, drops, Number(gap.kind.slice("break:".length)));
+  return name && `break ${name}`;
+}
+
+/**
+ * A monster's drop groups: `overlay/monsters.json`'s, plus a group for each
+ * list the disc gives in a slot the monster is hunted in that those leave
+ * out (`coverage.ts` `missingDropGroups`). An added group goes under the
+ * monster's own label for its rank, or `RANK_LABELS`'s. A break no label
+ * names is left out; the coverage test reports it.
+ */
+export function monsterDropSlots(
+  tables: MonsterTables,
+  entry: Pick<MonsterOverlayEntry, "id" | "drops">,
+): Record<string, Record<string, string>> {
+  const drops: Record<string, Record<string, string>> = Object.fromEntries(
+    Object.entries(entry.drops ?? {}).map(([rank, groups]) => [rank, { ...groups }]),
+  );
+  for (const gap of missingDropGroups(tables, entry.id, entry.drops)) {
+    const label = gapLabel(tables, entry.id, drops, gap);
+    if (!label) continue;
+    const rank =
+      Object.keys(drops).find((r) =>
+        Object.values(drops[r]!).some((slot) => parseDropSlot(slot).rank === gap.rank),
+      ) ?? RANK_LABELS[gap.rank];
+    (drops[rank] ??= {})[label] = `${gap.kind}/${gap.rank}`;
+  }
+  return drops;
 }
 
 function dropList(tables: MonsterTables, emId: number, slot: string): RewardEntry[] | undefined {
@@ -333,9 +458,10 @@ export function emitMonsters(tables: MonsterTables): EmitOutput {
       monster.hitzones = hitzones;
     }
 
-    if (entry.drops) {
+    const slots = monsterDropSlots(tables, entry);
+    if (entry.drops || Object.keys(slots).length > 0) {
       const drops: Record<string, Record<string, EmittedDrop[]>> = {};
-      for (const [rank, groups] of Object.entries(entry.drops)) {
+      for (const [rank, groups] of Object.entries(slots)) {
         for (const [label, slot] of Object.entries(groups)) {
           const list = dropList(tables, entry.id, slot);
           if (!list) continue;
@@ -348,7 +474,7 @@ export function emitMonsters(tables: MonsterTables): EmitOutput {
         }
       }
       monster.drops = drops;
-      const breaks = monsterBreaks(tables, entry.id, entry.drops);
+      const breaks = monsterBreaks(tables, entry.id, slots, chunk.flinchThresholds);
       if (breaks.length > 0) monster.breaks = breaks;
     }
 

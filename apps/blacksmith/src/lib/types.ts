@@ -203,8 +203,14 @@ export interface MonsterBreak {
   also_flinched?: number[];
   /** Fraction of max HP the monster must be under. */
   below_hp?: number;
-  /** Damage the part must have taken. */
-  damage?: "cut" | "fire" | "dragon";
+  /** Damage the part must have taken; "unidentified" when the game's flag for it isn't known yet. */
+  damage?: "cut" | "fire" | "dragon" | "unidentified";
+  /**
+   * A tail cut: the cutting damage the tail takes before it comes off. Its
+   * one part is flinch counter 8, which has no hitboxes; the tail hitzone's
+   * stand in for them (`breakOnCapsule`).
+   */
+  cut?: number;
 }
 
 export interface Monster {

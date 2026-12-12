@@ -71,6 +71,22 @@
               "chance": "5%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 308,
+              "chance": "60%"
+            },
+            {
+              "item": 482,
+              "chance": "25%"
+            },
+            {
+              "item": 468,
+              "chance": "15%"
+            }
+          ]
         }
       },
       "hitzones": {

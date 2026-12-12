@@ -1,9 +1,11 @@
+import type { HitboxCapsule } from "./models";
 import type { MonsterBreak } from "./types";
 
 const DAMAGE: Record<NonNullable<MonsterBreak["damage"]>, string> = {
   cut: "cutting",
   fire: "fire",
   dragon: "dragon",
+  unidentified: "a not yet identified kind of",
 };
 
 const SUFFIX: Record<number, string> = { 1: "st", 2: "nd", 3: "rd" };
@@ -26,8 +28,21 @@ export function breakConditions(b: MonsterBreak, also?: string): string[] {
   }
   if (b.also_flinched?.length) out.push(also ? `${also} flinched too` : "other parts flinched too");
   if (b.below_hp !== undefined) out.push(`under ${Math.round(b.below_hp * 100)}% HP`);
-  if (b.damage) out.push(`${DAMAGE[b.damage]} damage`);
+  if (b.cut !== undefined) out.push(`cut off by ${b.cut} cutting damage`);
+  else if (b.damage) out.push(`${DAMAGE[b.damage]} damage`);
   return out;
+}
+
+/** The hitzone a tail cut's hitboxes are drawn from: counter 8 has none of its own. */
+export const TAIL_HITZONE = "tail";
+
+/**
+ * Whether a hitbox capsule is one of a break's: its body part is the
+ * break's, or for a tail cut, the capsule is in the tail hitzone.
+ */
+export function breakOnCapsule(b: MonsterBreak, capsule: HitboxCapsule): boolean {
+  if (b.cut !== undefined) return capsule.parts.includes(TAIL_HITZONE);
+  return b.parts.includes(capsule.part);
 }
 
 /** Key of a break in the highlight state, distinct from hitzone part names. */

@@ -67,6 +67,22 @@
               "chance": "17%"
             }
           ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 25,
+              "chance": "10%"
+            },
+            {
+              "item": 658,
+              "chance": "50%"
+            },
+            {
+              "item": 660,
+              "chance": "40%"
+            }
+          ]
         }
       },
       "hitzones": {
@@ -128,7 +144,36 @@
       "id": 80,
       "type": "neopteron",
       "icon": "vespoid",
-      "drops": {},
+      "drops": {
+        "high rank": {
+          "body carves (x2)": [
+            {
+              "item": 656,
+              "chance": "80%"
+            },
+            {
+              "item": 26,
+              "chance": "20%"
+            }
+          ]
+        },
+        "g rank": {
+          "body carves (x2)": [
+            {
+              "item": 656,
+              "chance": "20%"
+            },
+            {
+              "item": 657,
+              "chance": "50%"
+            },
+            {
+              "item": 27,
+              "chance": "30%"
+            }
+          ]
+        }
+      },
       "hitzones": {
         "all": {
           "cut": "100",
@@ -256,6 +301,22 @@
             {
               "item": 665,
               "chance": "5%"
+            }
+          ]
+        },
+        "1-2 star": {
+          "body carves (x1)": [
+            {
+              "item": 25,
+              "chance": "15%"
+            },
+            {
+              "item": 663,
+              "chance": "45%"
+            },
+            {
+              "item": 666,
+              "chance": "40%"
             }
           ]
         }
