@@ -83,7 +83,7 @@
         }
       },
       "base_hp": 40,
-      "base_scale": 1,
+      "base_scale": 0.8,
       "flinch_thresholds": [
         60
       ],
@@ -274,7 +274,7 @@
         }
       },
       "base_hp": 50,
-      "base_scale": 1.5,
+      "base_scale": 0.8,
       "flinch_thresholds": [
         60
       ],

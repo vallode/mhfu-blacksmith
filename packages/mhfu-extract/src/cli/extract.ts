@@ -57,6 +57,7 @@ import {
 } from "../monsters/overlays.js";
 import { multiplierRow } from "../monsters/multipliers.js";
 import { readMonsterTables } from "../monsters/read.js";
+import { SPECIES_SCALED } from "../monsters/species-scales.js";
 import { readSizeTables, type SizeTables } from "../monsters/sizes.js";
 import {
   BESTIARY_MESSAGE_TABLE,
@@ -583,6 +584,11 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
   console.log(
     `Monster chunks at 0x${monsters.locations.chunks.offset.toString(16)}, reward tables at 0x${monsters.locations.rewards.carves.pointers.toString(16)} / 0x${monsters.locations.rewards.capBreak.pointers.toString(16)}.`,
   );
+  const missingScales = SPECIES_SCALED.filter((id) => !monsters.speciesScales?.has(id));
+  if (missingScales.length > 0)
+    console.warn(
+      `Warning: species scale setup not found for emID ${missingScales.join(", ")}; they take their chunk's base_scale.`,
+    );
   const multipliers = monsters.multipliers;
   if (!multipliers)
     console.warn("Warning: quest stat multiplier tables not found; quests get none.");

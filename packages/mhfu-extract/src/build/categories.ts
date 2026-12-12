@@ -124,7 +124,8 @@ const MONSTERS: Category = {
   // rank's list pasted in).
   // `base_hp` (chunk +0x100) is new to the site: it has no committed value
   // to disagree with, and is the HP before a quest's multiplier.
-  // `base_scale` (chunk +0x40) is new too.
+  // `base_scale` (chunk +0x40, or a species' own scale from
+  // monsters/species-scales.ts: Vespoid, Hornetaur, King Shakalaka) is new too.
   // `breaks` (monsters/breaks.ts, overlay/breaks.json) and
   // `flinch_thresholds` and `tolerances` (hitzones.ts) are new too, as are
   // `base_size` and `crowns` (monsters/sizes.ts). `small` (the chunk's
