@@ -589,6 +589,7 @@ static const struct rf_setting photo_setting = {
     CHOICES,
     setting,
     set,
+    RF_GROUP_CAMERA,
 };
 
 void rf_photo_init(u32 reason, u8 *s) {

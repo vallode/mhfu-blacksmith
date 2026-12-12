@@ -51,6 +51,7 @@ static const struct rf_setting swap_confirm_setting = {
     CHOICES,
     setting,
     set,
+    RF_GROUP_ACCESS,
 };
 
 /* First of all the features, so every pad callback after it sees the buttons as the game will. */

@@ -67,6 +67,7 @@ static const struct rf_setting setting = {
     CHOICES,
     rf_colour_blind,
     set,
+    RF_GROUP_ACCESS,
 };
 
 /* --- The sharpness's letter, between the blade and what some weapons have right of it. --- */

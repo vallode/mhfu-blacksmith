@@ -570,6 +570,7 @@ const struct rf_setting rf_ratio_edges_setting = {
     2,
     edges_on,
     set_edges,
+    RF_GROUP_HUD,
 };
 
 static const char *const size_names[SIZES] = {"100%", "75%", "50%"};
@@ -588,6 +589,7 @@ static const struct rf_setting hud_setting = {
     SIZES,
     hud_size,
     set_hud,
+    RF_GROUP_HUD,
 };
 static const struct rf_setting map_setting = {
     "Minimap size",
@@ -596,6 +598,7 @@ static const struct rf_setting map_setting = {
     SIZES,
     map_size,
     set_map,
+    RF_GROUP_HUD,
 };
 
 void rf_ratio_init(u32 reason, u8 *save) {

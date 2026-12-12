@@ -398,6 +398,7 @@ static const struct rf_setting setting = {
     CHOICES,
     chosen,
     set,
+    RF_GROUP_HUNTER,
 };
 
 /* Left-handed's own row. */
@@ -413,6 +414,7 @@ static const struct rf_setting hand_setting = {
     HANDS,
     left_handed,
     set_hand,
+    RF_GROUP_HUNTER,
 };
 
 void rf_silhouette_init(u32 reason, u8 *save) {

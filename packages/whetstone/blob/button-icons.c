@@ -126,6 +126,7 @@ static const struct rf_setting setting = {
     CHOICES,
     chosen,
     set,
+    RF_GROUP_ACCESS,
 };
 
 static void check_texture(u32 tbp0_lo, u32 tbw0, u32 tsize0, int has_tsize0, u32 tpsm, int has_tpsm) {

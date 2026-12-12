@@ -34,6 +34,7 @@ static const struct rf_setting light_sensitivity_setting = {
     CHOICES,
     setting,
     set,
+    RF_GROUP_ACCESS,
 };
 
 /* Entry hook on the stage flashbang draw: clear its active state when enabled. */

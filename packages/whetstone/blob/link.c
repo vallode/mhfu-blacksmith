@@ -303,7 +303,8 @@ static void set(u32 choice) {
   rf_menu_panel(&panel);
 }
 
-static const struct rf_setting setting = {"Link to Discord", help, choices, 2, get, set};
+static const struct rf_setting setting = {"Link to Discord", help, choices, 2, get, set,
+                                         RF_GROUP_ONLINE};
 
 /* --- village-ghosts.c's calls. --- */
 

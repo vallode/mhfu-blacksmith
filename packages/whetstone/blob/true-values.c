@@ -58,6 +58,7 @@ static const struct rf_setting true_values_setting = {
     CHOICES,
     setting,
     set,
+    RF_GROUP_NUMBERS,
 };
 
 /* The weapon window's element and status lines: its message ends in a literal 0. */
