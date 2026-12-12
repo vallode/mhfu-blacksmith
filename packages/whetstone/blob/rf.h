@@ -227,6 +227,8 @@ struct rf_save_data {
   u8 pouch_perks;
   /* Status numbers (damage.c): off 0 or on 1, + 1; 0 for the disc's default */
   u8 damage_status;
+  /* Swap × and ○ (swap-confirm.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 swap_confirm;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -330,6 +332,7 @@ RF_SAVE_AT(pouch, 3466);
 RF_SAVE_AT(pouch_window, 3662);
 RF_SAVE_AT(pouch_perks, 3663);
 RF_SAVE_AT(damage_status, 3664);
+RF_SAVE_AT(swap_confirm, 3665);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -367,6 +370,10 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+/* swap-confirm.c, when it's in the blob (weak: 0 otherwise): whether × and ○ are swapped. */
+__attribute__((weak)) u32 rf_swap_confirm_on(void);
+/* button-icons.c, when it's in the blob (weak: 0 otherwise): redraws the icons for a new swap choice. */
+__attribute__((weak)) void rf_button_icons_refresh(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
 __attribute__((weak)) u32 rf_true_values_on(void);

@@ -206,3 +206,67 @@ test("button-icons.c switches the 256x256 swizzled texture in RAM and VRAM and p
     assert.deepEqual(readIconPixels(cpu, VRAM_TEX), packed[choice]);
   }
 });
+
+test("button-icons.c draws the circle and cross cells traded while Swap X and O is on", () => {
+  const base = makeHudSheet();
+  const { data, packed } = buildAllSetsData(base);
+  // swap-confirm.c's answer, as the blob asks it (weak: 0 when that isn't linked).
+  const SWAP_ON = 0x08900020;
+  const g = bootBlob({
+    objects: buttonIconsObjects(),
+    externs: {
+      sceKernelDcacheWritebackAll: DCACHE_WB,
+      rf_add_setting: ADD_SETTING,
+      rf_swap_confirm_on: SWAP_ON,
+      rf_button_icons_mode: 2, // xbox as disc default
+    },
+    data: { rf_button_icons_data: data },
+  });
+  const { cpu } = g;
+  cpu.native.set(DCACHE_WB, () => 0);
+  let settingPtr = 0;
+  cpu.native.set(ADD_SETTING, (c) => {
+    settingPtr = c.reg[4]! >>> 0;
+    return 0;
+  });
+  let swapped = 1;
+  cpu.native.set(SWAP_ON, () => swapped);
+
+  /** A set's pixels with the circle (x 0-15) and cross (16-31) cells exchanged, as a blob writes them. */
+  const traded = (set: Buffer): Buffer => {
+    const out = Buffer.from(set);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 32; x++) out[y * 104 + x] = set[y * 104 + (x ^ 16)]!;
+    }
+    return out;
+  };
+  assert.notDeepEqual(traded(packed[1]!), packed[1]);
+
+  cpu.write(TEX, swizzle(base.pixels, 256, 256));
+  g.init(0, SAVE);
+  const drawFn = g.symbol("rf_button_icons_draw");
+  const cmds = geCommands(TEX);
+  writeCmds(cpu, CMDS, cmds);
+
+  // The PSP's art is drawn as the disc's set (Xbox), the two cells traded.
+  cpu.call(drawFn, [CMDS, cmds.length]);
+  assert.deepEqual(readIconPixels(cpu, TEX), traded(packed[1]!));
+
+  // Choosing another set keeps them traded.
+  const setFn = cpu.u32(settingPtr + 20);
+  cpu.call(setFn, [3]);
+  assert.deepEqual(readIconPixels(cpu, TEX), traded(packed[3]!));
+
+  // A texture already holding a swapped set is told from a plain one: turned off, it's redrawn plain.
+  swapped = 0;
+  cpu.call(drawFn, [CMDS, cmds.length]);
+  assert.deepEqual(readIconPixels(cpu, TEX), packed[3]);
+  swapped = 1;
+  cpu.call(drawFn, [CMDS, cmds.length]);
+  assert.deepEqual(readIconPixels(cpu, TEX), traded(packed[3]!));
+
+  // A scene reload restores the PSP art: the next draw swaps it again.
+  cpu.write(TEX, swizzle(base.pixels, 256, 256));
+  cpu.call(drawFn, [CMDS, cmds.length]);
+  assert.deepEqual(readIconPixels(cpu, TEX), traded(packed[3]!));
+});

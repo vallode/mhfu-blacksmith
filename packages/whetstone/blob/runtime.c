@@ -80,6 +80,8 @@ __attribute__((weak)) void rf_merchant_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_swap_confirm_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_swap_confirm_menu_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
@@ -190,6 +192,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
     clear_words(save + CARD_TABLE + RF_SPARE_CARD * 4, slots * 4);
     save_more->magic = RF_SAVE_MORE_MAGIC;
   }
+  /* First: every pad callback after it sees the buttons as the game will. */
+  if (rf_swap_confirm_init) rf_swap_confirm_init(reason, save);
   /* Before the menu, whose draw they make the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
   if (rf_quest_end_init) rf_quest_end_init(reason, save);
@@ -201,6 +205,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_overrun_init) rf_overrun_init(reason, save);
   /* Before the features, which add their settings to it. */
   if (rf_menu_init) rf_menu_init(reason, save);
+  /* Its setting, which the menu's init would have emptied: its pad callback is registered first of all. */
+  if (rf_swap_confirm_menu_init) rf_swap_confirm_menu_init(reason, save);
   if (rf_ratio_init) rf_ratio_init(reason, save);
   if (rf_monster_hp_init) rf_monster_hp_init(reason, save);
   if (rf_pact_init) rf_pact_init(reason, save);

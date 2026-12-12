@@ -32,6 +32,7 @@ export interface WhetstoneSettings {
   "monsterAi.smallBodies": boolean;
   "monsterAi.wounds": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
+  "mods.swapConfirm": boolean;
   "mods.lightSensitivity": boolean;
   "mods.colourBlind": "off" | "redGreen" | "blueYellow";
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
@@ -971,6 +972,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "title",
+  },
+  {
+    key: "mods.swapConfirm",
+    section: "Buttons",
+    label: "Swap × and ○",
+    help: "Trades the × and ○ buttons: the game confirms on the other one, and its actions on them swap too. The button icons in its text and HUD follow. It starts once the save is loaded: the boot notice and the title screen keep the disc's buttons.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "mods.lightSensitivity",

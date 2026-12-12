@@ -1,0 +1,1 @@
+feature: Swap × and ○: a new option trades the two buttons, so a European disc can confirm on ○ and a Japanese one on ×; the icons in the game's text and HUD follow, and START → Whetstone switches it.
