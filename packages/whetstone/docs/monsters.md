@@ -251,6 +251,150 @@ match):
 The 20 carve spots are the game's (EU 0x0886CC24 registers them): with all
 20 taken, a new spot frees the oldest, as in the game.
 
+## Monster wounds
+
+`monsterAi.wounds` (`src/patches/wounds.ts`, `blob/wounds.c`) rewards
+hitting one part of a large monster, after Monster Hunter Wilds' wounds, but
+without what players there most often complain of: monsters "constantly
+staggered and tripped" by wounds bursting.
+
+- **A wound opens** at a part's third flinch since its last wound. Spread
+  hits never open one, and a monster has one wound at a time: another part's
+  flinches meanwhile still count towards its own. None opens while a burst
+  still bleeds (18 frames): the next flinch after opens it.
+- **While it's open** the hunter's hits on that part do 15% more. Like the
+  burst, that extra brings no flinch closer.
+- **It bursts** at the wounded part's next flinch: the monster takes that
+  part's flinch threshold more. The burst adds no flinch, trip or
+  knockdown of its own. It only rides on the flinch the hit already earned.
+- **It heals** after a minute without a burst, fading over its last three
+  seconds. A part slow to flinch keeps it longer: 30 seconds more for each
+  100 of its threshold over 200 (Gravios' tail, 700: three and a half
+  minutes), so it lasts until its next flinch at a steady pace. A slain or
+  captured monster's wound goes.
+- What it's worth: a wound takes four thresholds of damage on one part
+  (three to open it, one more to burst it) and gives back a threshold, plus
+  15% of the last. That's about 29% more on the part being focused, whatever
+  the monster or rank, as thresholds and health scale together over a hunt.
+  Focusing one part with about half the damage ends a hunt about an eighth
+  sooner; spread hits gain little. On Yian Kut-Ku a burst is 5 to 8% of its
+  base health.
+- Only large monsters with a flinch counter for each part (mode 8 or 9
+  below), parts 0 to 7. Monsters with one counter for the whole body (small
+  monsters, some large ones) aren't wounded.
+- With other hunters, only the hunter whose hit was the last on the part
+  adds the burst's damage, so it isn't counted once per player. Only another
+  hunter's hit takes the last hit from this one: a Felyne Comrade's, a
+  monster's or one with no attacker leaves it as it was. Hunters and
+  Comrades are told apart as Cat Overboard does (the unit's kind `+0x1E9` 0,
+  and its type `+0x1E8` 12 for a Comrade).
+
+What it reads (EU addresses; `mhfu-extract`'s `src/monsters/hitzones.ts` describes the counters):
+
+- The flinch counters (monster `+0x580`, 8 bytes a part: the s16 damage
+  until the next flinch, then the u8 flinch count at `+0x582`), and the
+  mode at `+0x4C2`. Once a quest frame, a count that went up by 1 to 15 is
+  a flinch. A count that went down is a new monster in the slot, and every
+  wound is forgotten outside a quest, so one quest's never carries into the
+  next at the same address.
+- The burst and the open wound's extra go in as the part's damage for the
+  frame (`RF_HIT_PART_DAMAGE`, monster `+0x3B8`, s16 a part), as a hit's
+  does: the monster's next update takes it off its health times its defense
+  multiplier (`+0x384`) and kills it if that's the end of it. The same
+  update takes it off the part's counter too, so the counter is first
+  raised by as much (capped at the game's 4000). The burst is the counter
+  just after the flinch refilled it: the game takes a frame's part damage
+  off it once a frame and this reads it once a frame, so nothing comes off
+  between. That's the threshold, so it scales as the thresholds do (G
+  rank's multiplier, the species' marked parts); the heal time is read from
+  it too, as the wound opens.
+- Whose hit was last on a part, where its hunter stood, and the open
+  wound's extra come from the hit hook (hook 7, the same site damage
+  numbers use: `mods.ts` installs it for either). The extra is 15% of the
+  hit's damage before defense (the hook's `damage`), only for this game's
+  own hunter: each player's game adds their own.
+
+**The marks.** A wound is drawn into the monster's hide. It isn't text, an
+icon or a glow.
+
+- What: on a part of hide, four claw rakes side by side; on a part of shell,
+  a jagged crack with three branches. Each is a 64 × 64 texture of four
+  bits a texel (2 KB each), made as the blob starts, whose palette is a
+  pale rim, a dark lip and red flesh down the middle. Its colours multiply
+  the hide (blend `0x0A`, the source times the scene), so the hide's own
+  texture and light show through. The palette is faded toward white (which
+  multiplies by nothing) as a wound opens over 12 frames and heals, and a
+  burst shows it at full for 18 frames, bleeding, then closes. A part is
+  shell when the softest cut hitzone among its hitboxes is under 35
+  (Rathalos' back, wings and tail; none of Yian Kut-Ku's). The rows are the
+  species' hitzone table the monster uses (`emChunk +0x10C`, picked by the
+  s8 at monster `+0x481`, 10 bytes a row, cut the second), the row a
+  hitbox's u16 at `+4`, as the [Bestiary](#bestiary) reads them.
+- Which side: the one the hit that opened it came from. Each hit remembers
+  where its hunter stood (`+0x40`, raised 90 to the chest), a part each; as
+  the wound opens, the way from the part's biggest hitbox capsule to there
+  is kept in that capsule joint's own terms. The capsules are the species'
+  (`emChunk +0x50`, game_task's table at EU 0x09BB89B0, 0x1D0 a species;
+  `+6` the flinch part), their ends placed on their joints (`+0x190`, 0x250
+  a joint, the matrix at `+0xD0`), radii times the model's size (`+0x220`),
+  leaving out the body's collision records (flags 5 and 0x300) and those
+  placed by code (joint 0x7D and up). A hit with no hunter to remember
+  leaves the side that faces the camera as it's first drawn.
+- Where on the hide, baked: as it's first drawn, the blob reads the
+  monster's mesh as the GE would draw it and finds where a ray from outside
+  that side of the capsule (twice its radius out) meets hide facing it. It
+  then keeps the wound in the UV space of the texture drawn there: the GE
+  makes the wound texture's coordinates from each vertex's own UV (`TMAP`
+  `0xC0000101`, the texgen matrix on the unscaled UV) by a matrix fixed for
+  the wound's life. So the wound rides the hide exactly as the monster's own
+  texture does, whatever its bones, the camera or the frame. The matrix
+  comes from the hit triangle: its corners' places and UVs give how far a
+  step in u and in v goes across the hide, and the wound is 260 units
+  across times the model's size, turned up to 0.35 radians and mirrored by
+  a seed taken as it opens. A wound whose ray meets no hide (a thin wing
+  seen edge on) is projected from the model's positions every frame
+  instead, which can slide a little as the monster moves.
+- Reading the mesh (Yian Kut-Ku on EU): the monster's draw sets the world
+  matrix (`0x3A`/`0x3B`, model to camera: the GE's view is the identity),
+  the texture (`0xA0`/`0xA8`), up to 8 bone matrices (`0x2A`, then 12
+  `0x2B` each) and calls a list in VRAM for each piece (`BASE 0x04`). That
+  list sets `ORIGIN`, then `IADDR` and `VADDR` from it, a `VTYPE` (Kut-Ku's
+  `0x018B22`: 16-bit UVs, 8-bit normals, 16-bit positions, 8-bit weights,
+  3 to 7 of them, 8-bit indices) and draws strips. Positions are skinned on
+  the CPU as the GE does (the sum of each weight times the position by its
+  bone), then taken by the world matrix; normals the same way, without the
+  moves, to keep only hide facing the ray. It's done once a wound, a few
+  thousand vertices.
+- How it's drawn: for the frame, the wounded monster's object table (its
+  first word) is swapped for a copy whose draw (the fourth entry) records
+  the GE commands the game's own draw adds, then given back. An object of
+  ours goes last among the scene's solid things (layer 5, as the [Area exit
+  glow](hud.md#area-exit-glow)'s does) and draws the mesh again from them:
+  only what places and draws it (bones, world matrix, `BASE`, `OFFSET`, the
+  calls, vertex type and address, cull), and only the pieces drawn with the
+  texture the wound is in, with depth test equal (GE `DE:2`) and no depth
+  writes, so the marks land only on the hide the monster left in front.
+  The pass sets `OFFSET` to 0 before its own drawing and again after the
+  copy. The frame's GE list is 0x40000 bytes, a few tens of KB of it used
+  in a quest: a monster whose draw is over 0x2000 words, or passes over
+  0x4000 words in all, has no wound drawn that frame.
+- A box round the wound keeps it to its side of the part: from 0.4 of the
+  capsule's radius inside its middle out past its hide, 0.6 of the wound's
+  width each way. Its far faces mark the stencil where something is in front
+  of them (`DE:6`), its near faces unmark what's in front of them, the wound
+  draws only where marked, and the far faces clear it after. The stencil is
+  the framebuffer's alpha: the pass writes only its top bit (GE `0xE9`
+  keeps the other seven) and leaves it 0, as the game clears it. So a wound
+  can't show through on the far side, or where the texture is used again
+  (mirrored halves share one).
+- Blood drops fall now and then from where the ray met the hide, kept in
+  the joint's terms, while that side faces the camera; a burst sheds three.
+- Seen headless on EU (`eu-quest-monster`, Yian Kut-Ku), the flinches and
+  hits written by hand: rakes on the chest that stay put on the hide from
+  frame to frame as it rears and turns, and hits from the left and the right
+  wounding those flanks. Drawn again this way, a wounded monster costs its
+  mesh's drawing twice.
+
 ## Elite monsters
 
 `elites.enabled` makes some large monsters elites, in the spirit of

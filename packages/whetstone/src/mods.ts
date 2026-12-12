@@ -145,6 +145,7 @@ import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { areaExits } from "./patches/area-exits.js";
+import { monsterWounds } from "./patches/wounds.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
@@ -182,7 +183,7 @@ export interface LoaderPart {
   data?: Record<string, Buffer>;
   /** Routines of the game's whose entry it hooks, for a feature of `STANDALONE_FEATURES`. */
   entryHooks?: readonly EntryHook[];
-  /** The hunter's hits, for the one feature of `STANDALONE_FEATURES` that hooks them (hook 7). */
+  /** The hunter's hits (hook 7), for damage numbers and monster wounds: the same site. */
   hit?: HitSite;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
@@ -325,6 +326,7 @@ export const MENU_FEATURES = {
     silhouette,
     villageNight,
     areaExits,
+    monsterWounds,
     easyGathering,
     sharpnessEdge,
     intro,
@@ -410,6 +412,8 @@ export const CALL_ORDER = [
   villageNight,
   // area-exits.c knows it by its target too: the same call.
   areaExits,
+  // wounds.c knows it by its target too: the same call.
+  monsterWounds,
   easyGathering,
   // sharpness-edge.c knows its call by its target.
   sharpnessEdge,
@@ -1076,7 +1080,10 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
       // The Wardrobe's getters, with the START menu entry.
       ...(lean ? [] : [...menuParts.values()].flatMap((part) => part.entryHooks ?? [])),
     ];
-    const hit = standalone.find((part) => part.hit)?.hit;
+    // Damage numbers' hits, else monster wounds' (with the START menu entry): the same site.
+    const hit = [...standalone, ...(lean ? [] : [...menuParts.values()])].find(
+      (part) => part.hit,
+    )?.hit;
     // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward
     // screen categories' calls: the capture/break pick is the Fortune perks' when they're in.
     const { calls, sites: callSites } = numberCalls(
