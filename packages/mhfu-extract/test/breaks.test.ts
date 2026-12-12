@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BinaryReader } from "../src/binary/reader.js";
 import { OVL_HEADER_SIZE, parseOvl } from "../src/container/ovl.js";
-import { monsterBreaks, type MonsterTables } from "../src/emit/monsters.js";
+import { monsterBreaks, monsterDropSlots, type MonsterTables } from "../src/emit/monsters.js";
 import {
   BREAK_RECORD_SIZE,
   PART_DURABILITY_POINTER_OFFSET,
@@ -17,6 +17,15 @@ import {
   MONSTER_CHUNK_SIZE,
   readFlinchThresholds,
 } from "../src/monsters/hitzones.js";
+import {
+  CAPTURE_TYPE,
+  type CapBreakTable,
+  type CarveCounts,
+  type CarveTables,
+  type RankLists,
+  type RewardEntry,
+  type RewardRank,
+} from "../src/monsters/rewards.js";
 import { MONSTER_OVERLAY } from "../src/overlay/monsters.js";
 
 const LOAD_BASE = 0x09a5a580;
@@ -230,4 +239,138 @@ test("readFlinchThresholds reads a part per u16 up to the record's count", () =>
   buf.writeUInt16LE(10, at + 18);
   assert.equal(readFlinchThresholds(ovl, LOAD_BASE + at), null);
   assert.equal(readFlinchThresholds(ovl, 0x08900000), null);
+});
+
+const reward = (itemId: number): RewardEntry[] => [{ chance: 100, itemId }];
+
+const carveTable = (
+  emId: number,
+  lists: Partial<Record<"body" | "tail" | "shiny", RankLists>>,
+): CarveTables => ({
+  emId,
+  body: lists.body ?? {},
+  tail: lists.tail ?? {},
+  shiny: lists.shiny ?? {},
+});
+
+const capTable = (emId: number, type: number, ranks: RankLists): CapBreakTable => ({
+  emId,
+  type,
+  ranks,
+});
+
+const huntedIn = (emId: number, ...ranks: RewardRank[]): Map<number, Set<RewardRank>> =>
+  new Map([[emId, new Set(ranks)]]);
+
+const slotTables = (
+  carves: CarveTables[] = [],
+  capBreak: CapBreakTable[] = [],
+  extra: Partial<MonsterTables> = {},
+): MonsterTables => ({ chunks: [], carves, capBreak, ...extra });
+
+test("monsterDropSlots copies the overlay's drops when no slot is hunted", () => {
+  const overlayDrops = { "low rank": { "body carves (x1)": "body/low" } };
+  const out = monsterDropSlots(slotTables(), { id: 1, drops: overlayDrops });
+  assert.deepEqual(out, overlayDrops);
+  assert.notStrictEqual(out, overlayDrops);
+  assert.notStrictEqual(out["low rank"], overlayDrops["low rank"]);
+  assert.deepEqual(monsterDropSlots(slotTables(), { id: 1 }), {});
+});
+
+test("monsterDropSlots labels added carve groups with the monster's carve counts", () => {
+  const lists = carveTable(1, { body: { low: reward(2) }, tail: { low: reward(3) } });
+  const counts: CarveCounts[] = [{ emId: 1, offset: 0, body: 3, tail: 1 }];
+  const out = monsterDropSlots(
+    slotTables([lists], [], { hunted: huntedIn(1, "low"), carveCounts: counts }),
+    { id: 1 },
+  );
+  assert.deepEqual(out["low rank"], {
+    "body carves (x3)": "body/low",
+    "tail carves (x1)": "tail/low",
+  });
+  // No counts read: no "(xN)".
+  const uncounted = monsterDropSlots(slotTables([lists], [], { hunted: huntedIn(1, "low") }), {
+    id: 1,
+  });
+  assert.deepEqual(uncounted["low rank"], {
+    "body carves": "body/low",
+    "tail carves": "tail/low",
+  });
+});
+
+test("monsterDropSlots names the shiny drop and capture groups", () => {
+  const out = monsterDropSlots(
+    slotTables(
+      [carveTable(1, { shiny: { low: reward(2) } })],
+      [capTable(1, CAPTURE_TYPE, { low: reward(3) })],
+      { hunted: huntedIn(1, "low") },
+    ),
+    { id: 1 },
+  );
+  assert.deepEqual(out["low rank"], { "shiny drop": "shiny/low", capture: "capture/low" });
+});
+
+test("monsterDropSlots names a break after the monster's own label at another rank", () => {
+  const out = monsterDropSlots(
+    slotTables([], [capTable(1, 1, { low: reward(2) })], { hunted: huntedIn(1, "low") }),
+    {
+      id: 1,
+      drops: {
+        "1-2 star": { "break head": "break:1/unranked" },
+        "low rank": { "body carves (x1)": "body/low" },
+      },
+    },
+  );
+  // The group goes under the monster's own "low rank" label for that slot.
+  assert.deepEqual(out["low rank"], {
+    "body carves (x1)": "body/low",
+    "break head": "break:1/low",
+  });
+});
+
+test("monsterDropSlots takes a break label from a species sibling", () => {
+  const species = Array.from({ length: MONSTER_CHUNK_COUNT }, (_, i) =>
+    i === 40 || i === 78 ? 40 : i,
+  );
+  const out = monsterDropSlots(
+    slotTables([], [capTable(40, 1, { low: reward(2) })], {
+      hunted: huntedIn(40, "low"),
+      species,
+    }),
+    { id: 40 },
+  );
+  assert.deepEqual(out["low rank"], { "break beak": "break:1/low" });
+});
+
+test("monsterDropSlots names a break from overlay/breaks.json", () => {
+  const out = monsterDropSlots(
+    slotTables([], [capTable(54, 0, { low: reward(2) })], { hunted: huntedIn(54, "low") }),
+    { id: 54 },
+  );
+  assert.deepEqual(out["low rank"], { "break horn": "break:0/low" });
+});
+
+test("monsterDropSlots leaves out a break no label names", () => {
+  const out = monsterDropSlots(
+    slotTables([], [capTable(88, 9, { low: reward(2) })], { hunted: huntedIn(88, "low") }),
+    { id: 88 },
+  );
+  assert.deepEqual(out, {});
+});
+
+test("monsterDropSlots puts an added group under the default rank label", () => {
+  for (const [rank, label] of [
+    ["unranked", "1-2 star"],
+    ["low", "low rank"],
+    ["high", "high rank"],
+    ["g", "g rank"],
+  ] as const) {
+    const out = monsterDropSlots(
+      slotTables([carveTable(1, { body: { [rank]: reward(2) } })], [], {
+        hunted: huntedIn(1, rank),
+      }),
+      { id: 1 },
+    );
+    assert.deepEqual(out, { [label]: { "body carves": `body/${rank}` } });
+  }
 });
