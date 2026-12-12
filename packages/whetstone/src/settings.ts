@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "camera.target": "off" | "tap" | "follow";
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
+  "hud.statusNumbers": boolean;
   "hud.attackHitboxes": boolean;
   "hud.sharpnessEdge": boolean;
   "hud.areaExits": boolean;
@@ -423,6 +424,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "off",
+  },
+  {
+    key: "hud.statusNumbers",
+    section: "HUD",
+    label: "Status numbers",
+    help: 'With damage numbers on, each hit also shows the poison, paralysis, sleep and KO it builds, as "+" amounts after its number in their colors. A monster immune to one shows none.',
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "hud.attackHitboxes",

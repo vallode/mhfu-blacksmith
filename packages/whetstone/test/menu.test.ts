@@ -27,6 +27,8 @@ const EXTERNS = {
   rf_camera: 0x089cbbe4,
   rf_project: 0x08814674,
   rf_joint_pos: 0x08865f24,
+  rf_status_buildup: 0x09c44f08,
+  rf_damage_status: 1,
   rf_window: 0x0882fc50,
   rf_box: 0x0882f580,
   rf_arrows: 0x0882e6f0,
@@ -333,7 +335,8 @@ both("each feature's setting is a row; up and down move the arrows and the help"
   g.run(g.entry, 0);
   const names = g.prints.filter((p) => p === "Monster health" || p === "Damage numbers");
   assert.deepEqual(names, ["Monster health", "Damage numbers"], "in the web app's order");
-  assert.equal(g.rows.length, 2);
+  assert.equal(g.rows.length, 3, "and status numbers");
+  assert.ok(g.prints.includes("Status numbers"));
   assert.deepEqual(g.arrows, [g.rows[0]]);
   assert.ok(
     g.prints.some((p) => p.startsWith("A health gauge")),
@@ -385,14 +388,14 @@ both("closing the window puts the help bar back for the list only", (menu) => {
 
 both("settings past 12 go on a second page, turned with L and R", (menu) => {
   const g = game(menu);
-  // Fill to 18 settings with copies of the one the blob has.
+  // Fill to 18 settings with copies of the blob's two (damage numbers and status numbers).
   const add = g.blob.symbols.get("rf_add_setting")!;
   g.select(g.entry);
   g.open();
   g.run(g.entry, 0);
   const SETTING = 0x09b10000;
   const name = SETTING + 0x40;
-  for (let k = 1; k < 18; k++) {
+  for (let k = 2; k < 18; k++) {
     const at = SETTING + 0x100 + k * 0x40;
     g.cpu.write(at + 0x20, Buffer.from(`Row ${k}\0`));
     g.cpu.write(name, Buffer.from("ON\0"));
