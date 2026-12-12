@@ -460,6 +460,42 @@ EBOOT and the overlays. Tried in PPSSPP on EU: the row, the layout, sending
 and ending, and a town screen keeping its three rows. Not yet seen in game: the help bar's text on the new row and End,
 and JP, which builds (its code matches) but hasn't been played.
 
+## Out-of-reach carves
+
+`rewards.carveRescue` is for a large monster that died where the hunter can't
+carve it: past an area's edge, in lava or water, or out of bounds. When a
+quest is cleared, the body and severed tail carves left on any large monster
+the hunter never came close enough to carve are rolled with the game's picker
+on the monster's own list and added to the rewards, tagged as bonus rewards,
+as [Victory Spoils](guild-perks-starter.md#victory-spoils) does. Bodies gone
+before the quest ended count too.
+
+The rule is whether the hunter ever came close enough, not whether they could
+have: telling the two apart would mean knowing which floor the hunter can
+walk to, and the stage collision doesn't say. So a body the hunter never
+walked over to is paid too, whether it died far off or while they were in
+another area. A body the hunter came close enough to carve, and left, pays
+nothing; that is Victory Spoils', which pays every body, reached or not.
+
+"Close enough" is the game's own test, the one that decides whether ○ carves
+(EU 0x0886CEA8, a carve spot record of 0x20 bytes):
+
+- the spot's area (u16 at `+0x18`) is the hunter's (`+0x29A`);
+- the hunter's height is no more than 200 below the spot's (`+4`) and under
+  100 above it;
+- seen from above, the hunter is within the spot's radius (f32 at `+0xC`, 427.5
+  for a Yian Kut-Ku) of its x and z (`+0`, `+8`).
+
+The hunter the HUD shows is checked against every large monster's spot each
+quest frame; once it passes, the body counts as reached for the rest of the
+quest. A slot whose body moves further than its radius between two frames is
+taken to hold another body, which starts unreached. Bodies gone are kept by
+list, their carves summed apart for those reached and those not.
+
+It rides on Victory Spoils' tracking of the 20 spots (`blob/perks-spoils.c`),
+so it goes in with the Guild perks, owned perk or not. With them off, or left
+out of the disc, it's reported as not applied.
+
 ## Reward screen categories
 
 Baked into every disc whose EBOOT matches (no setting; five hook 8

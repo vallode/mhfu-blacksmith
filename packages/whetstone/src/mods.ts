@@ -77,7 +77,7 @@ import {
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
 import { farmUpgrades } from "./patches/farm-upgrades.js";
-import { perksReport, prepareGuildPerks } from "./patches/perks.js";
+import { CARVE_RESCUE, perksReport, prepareGuildPerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
 import { menuPages } from "./patches/menu-pages.js";
@@ -1264,6 +1264,7 @@ function reportLoader(
   }
   const perksIn = perks !== null && loader.applied && !wentLean;
   if (perks) reports.push(perksIn ? perksReport(perks.notes) : leftOut("Guild perks"));
+  if (perks?.carveRescue && !perksIn) reports.push(leftOut(CARVE_RESCUE));
   const dim = dimsPause({
     loader: loader.applied,
     lean: wentLean,

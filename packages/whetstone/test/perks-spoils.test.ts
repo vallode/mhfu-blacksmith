@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
-import { perksObjects } from "../src/patches/perks.js";
-import { HUD, QUEST, SAVE, bootBlob } from "./game.js";
+import { carveRescue, carveRescueMissing, perksObjects } from "../src/patches/perks.js";
+import { HUD, HUNTER, QUEST, SAVE, bootBlob } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { saved } from "./save-data.js";
 
@@ -22,10 +22,12 @@ const RATHALOS = 11;
 const VELOCIPREY = 4; // small
 const FREE = 0xffff;
 
-function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
+function harness({ owned = true, spots = SPOTS_GLOBAL, rescue = 0 } = {}) {
   const species = Buffer.alloc(1088);
   species[100] = RATHALOS;
   species[101] = VELOCIPREY;
+  // More Rathalos lists, for the bodies gone kept by list.
+  for (let n = 102; n < 140; n++) species[n] = RATHALOS;
   const g = bootBlob({
     objects: perksObjects(),
     externs: {
@@ -48,6 +50,7 @@ function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
       rf_perks_fortune_carve_pointers: CARVE_POINTERS,
       rf_perks_fortune_picker: PICKER,
       rf_perks_spoils_spots: spots,
+      rf_perks_spoils_rescue: rescue,
     },
     data: { rf_perks_fortune_carve_species: species, rf_perks_spoils_species: species },
     hooks: {
@@ -67,6 +70,7 @@ function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
   cpu.setU32(SPOTS_GLOBAL, BLOCK);
   cpu.setU32(CARVE_POINTERS + 100 * 4, CARVE_LIST);
   cpu.setU32(CARVE_POINTERS + 101 * 4, CARVE_LIST);
+  for (let n = 102; n < 140; n++) cpu.setU32(CARVE_POINTERS + n * 4, CARVE_LIST);
   cpu.setU16(CARVE_LIST, 100);
   cpu.setU16(CARVE_LIST + 2, 7);
   cpu.setU16(CARVE_LIST + 4, FREE);
@@ -91,7 +95,29 @@ function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
       ([item]) => item,
     );
   const total = () => box().reduce((n, [, amount]) => n + amount!, 0);
-  return { spot, frame, rewards, box, total, rolls: () => rolls, cpu };
+  const f32 = (at: number, v: number) => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(v);
+    cpu.write(at, b);
+  };
+  /** A spot's place, the radius the game carves within and its area (`blob/perks-spoils.c`). */
+  const place = (k: number, x: number, y: number, z: number, radius = 400, area = 3) => {
+    const at = BLOCK + 4 + k * 0x20;
+    f32(at, x);
+    f32(at + 4, y);
+    f32(at + 8, z);
+    f32(at + 0xc, radius);
+    cpu.setU16(at + 0x18, area);
+  };
+  /** The hunter the HUD shows, at a place in an area; 0 for none. */
+  const hunter = (x: number, y: number, z: number, area = 3) => {
+    cpu.setU32(HUD + 0x530, HUNTER);
+    f32(HUNTER + 0x200, x);
+    f32(HUNTER + 0x204, y);
+    f32(HUNTER + 0x208, z);
+    cpu.setU16(HUNTER + 0x29a, area);
+  };
+  return { spot, place, hunter, frame, rewards, box, total, rolls: () => rolls, cpu };
 }
 
 test("the carves left on a large monster's body are rolled into the rewards", () => {
@@ -128,13 +154,27 @@ test("a body that's gone, or whose slot went to a bigger one, is remembered", ()
 test("a spot that moves keeps its count, and a retaken slot with the same list is a new body", () => {
   const h = harness();
   h.spot(0, 100, 4);
+  h.place(0, 1000, 500, 1000);
   h.frame();
-  h.spot(0, 100, 3, 7777); // moved, one carved
+  h.spot(0, 100, 3);
+  h.place(0, 1300, 500, 1000); // moved within its radius, one carved
   h.frame();
-  h.spot(0, 100, 5, 8888); // another body of the same list takes the slot unseen
+  h.spot(0, 100, 5); // another body of the same list takes the slot unseen
   h.frame();
   h.rewards();
   assert.equal(h.total(), 3 + 5);
+});
+
+test("a slot whose body is suddenly further off than its radius holds another body", () => {
+  const h = harness();
+  h.spot(0, 100, 4);
+  h.place(0, 1000, 500, 1000);
+  h.frame();
+  h.spot(0, 100, 2);
+  h.place(0, 1000, 500, 1500); // 500 off, past its 400: a new body with fewer carves
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 4 + 2);
 });
 
 test("bodies gone are summed by list, so there's no cap on how many", () => {
@@ -196,4 +236,175 @@ test("Victory Spoils acts on no spots when the spots global wasn't found", () =>
   h.rewards();
   assert.equal(h.total(), 0, "nothing is added to the rewards");
   assert.equal(h.rolls(), 0, "no carve is rolled");
+});
+
+/** A body at (1000, 500, 1000) in area 3, carvable within 400, with 3 carves left; the hunter at `at`. */
+function rescued(at: [number, number, number, number?], { owned = false, rescue = 1 } = {}) {
+  const h = harness({ owned, rescue });
+  h.spot(0, 100, 3);
+  h.place(0, 1000, 500, 1000);
+  h.hunter(...at);
+  h.frame();
+  h.rewards();
+  return h.total();
+}
+
+test("Out-of-reach carves: a body the hunter never reached pays its carves without the perk", () => {
+  assert.equal(rescued([5000, 500, 5000]), 3, "far away");
+  assert.equal(rescued([1000, 500, 1000, 4]), 3, "on top of it, but in another area");
+  assert.equal(rescued([1000, 299, 1000]), 3, "more than 200 below it");
+  assert.equal(rescued([1000, 600, 1000]), 3, "100 or more above it");
+  assert.equal(rescued([1300, 500, 1300]), 3, "past its radius, seen from above");
+});
+
+test("Out-of-reach carves: a body the hunter could carve isn't rescued", () => {
+  assert.equal(rescued([1000, 500, 1000]), 0, "standing on it");
+  assert.equal(rescued([1000, 300, 1000]), 0, "200 below it");
+  assert.equal(rescued([1000, 599, 1000]), 0, "just under 100 above it");
+  assert.equal(rescued([1250, 500, 1250]), 0, "inside its radius");
+});
+
+test("Out-of-reach carves: off, a body never reached pays nothing without the perk", () => {
+  assert.equal(rescued([5000, 500, 5000], { rescue: 0 }), 0);
+});
+
+test("Out-of-reach carves: no hunter in the HUD reaches nothing", () => {
+  const h = harness({ owned: false, rescue: 1 });
+  h.spot(0, 100, 3);
+  h.place(0, 1000, 500, 1000);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 3);
+});
+
+test("Out-of-reach carves: once reached, a body stays reached after the hunter leaves", () => {
+  const h = harness({ owned: false, rescue: 1 });
+  h.spot(0, 100, 3);
+  h.place(0, 1000, 500, 1000);
+  h.hunter(1000, 500, 1000);
+  h.frame();
+  h.hunter(9000, 500, 9000, 5);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 0);
+});
+
+test("Out-of-reach carves: bodies gone are kept apart by whether they were reached", () => {
+  const h = harness({ owned: false, rescue: 1 });
+  h.hunter(1000, 500, 1000);
+  h.spot(0, 100, 2);
+  h.place(0, 1000, 500, 1000); // reached
+  h.spot(1, 100, 4);
+  h.place(1, 8000, 500, 8000); // never reached
+  h.frame();
+  h.spot(0, FREE, 2);
+  h.spot(1, FREE, 4);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 4, "only the unreached body's carves");
+});
+
+test("Out-of-reach carves: a new body in a reached body's slot starts unreached", () => {
+  const h = harness({ owned: false, rescue: 1 });
+  h.hunter(1000, 500, 1000);
+  h.spot(0, 100, 2);
+  h.place(0, 1000, 500, 1000);
+  h.frame(); // reached
+  h.hunter(9000, 500, 9000, 5);
+  h.spot(0, 100, 5, 1000); // a bigger count: another body took the slot
+  h.place(0, 1000, 500, 1000);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 5);
+});
+
+test("Victory Spoils still pays every body, reached or not", () => {
+  const h = harness({ owned: true, rescue: 1 });
+  h.hunter(1000, 500, 1000);
+  h.spot(0, 100, 2);
+  h.place(0, 1000, 500, 1000);
+  h.spot(1, 100, 4);
+  h.place(1, 8000, 500, 8000);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 6);
+});
+
+test("Out-of-reach carves go in only with the carve spots and the Fortune perks' lists found", () => {
+  assert.equal(carveRescue({ rf_perks_fortune: 1, rf_perks_spoils_spots: 0x09a4f060 }), 1);
+  assert.equal(carveRescue({ rf_perks_fortune: 0, rf_perks_spoils_spots: 0x09a4f060 }), 0);
+  assert.equal(carveRescue({ rf_perks_fortune: 1, rf_perks_spoils_spots: 0 }), 0);
+  assert.equal(carveRescue({}), 0);
+});
+
+test("Out-of-reach carves: a new body far off in a reached body's slot starts unreached", () => {
+  const h = harness({ owned: false, rescue: 1 });
+  h.hunter(1000, 500, 1000);
+  h.spot(0, 100, 4);
+  h.place(0, 1000, 500, 1000);
+  h.frame(); // reached
+  h.hunter(9000, 500, 9000, 5);
+  h.spot(0, 100, 3); // fewer carves, but far off: in lava, say
+  h.place(0, 1000, 500, 3000);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 3, "the new body's carves, not the reached one's");
+});
+
+test("Out-of-reach carves: a body that moves within its radius stays reached", () => {
+  const h = harness({ owned: false, rescue: 1 });
+  h.hunter(1000, 500, 1000);
+  h.spot(0, 100, 4);
+  h.place(0, 1000, 500, 1000);
+  h.frame();
+  h.hunter(9000, 500, 9000, 5);
+  h.place(0, 1200, 500, 1200);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 0);
+});
+
+test("bodies gone take one row a list, reached or not, so 32 lists all pay", () => {
+  const h = harness({ owned: true, rescue: 1 });
+  h.hunter(1000, 500, 1000);
+  for (let n = 0; n < 32; n++) {
+    h.spot(0, 102 + n, 1);
+    h.place(0, 1000, 500, 1000); // reached
+    h.spot(1, 102 + n, 2);
+    h.place(1, 8000, 500, 8000); // not
+    h.frame();
+    h.spot(0, FREE, 1);
+    h.spot(1, FREE, 2);
+    h.frame();
+  }
+  h.rewards();
+  assert.equal(h.total(), 32 * 3);
+});
+
+test("bodies gone sum past 255 carves, and an infinite spot gone pays nothing", () => {
+  const h = harness();
+  for (let n = 0; n < 130; n++) {
+    h.spot(0, 100, 2, 1000 + n);
+    h.frame();
+    h.spot(0, FREE, 2, 1000 + n);
+    h.frame();
+  }
+  h.spot(1, 102, 0xff);
+  h.frame();
+  h.spot(1, FREE, 0xff);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 260);
+});
+
+test("Out-of-reach carves says why it can't go in", () => {
+  const found = { externs: { rf_perks_fortune: 1, rf_perks_spoils_spots: 0x09a4f060 } };
+  assert.equal(carveRescueMissing(true, found), null);
+  assert.match(carveRescueMissing(false, found)!, /Guild perks, which are off/);
+  assert.match(carveRescueMissing(true, undefined)!, /Guild perks, which aren't in/);
+  assert.match(carveRescueMissing(true, "no menu")!, /Guild perks, which aren't in/);
+  assert.match(
+    carveRescueMissing(true, { externs: { rf_perks_fortune: 0, rf_perks_spoils_spots: 1 } })!,
+    /carve spots or reward lists/,
+  );
 });
