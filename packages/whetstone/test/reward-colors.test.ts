@@ -33,6 +33,7 @@ const ROLL_SITE = FIRST_CALL_SITE;
 const CAP_BREAK_SITE = FIRST_CALL_SITE + 1;
 const CAP_PICK_SITE = FIRST_CALL_SITE + 2;
 const GRID_SITE = FIRST_CALL_SITE + 3;
+const GRID_END_SITE = FIRST_CALL_SITE + 4;
 
 const EXTERNS = {
   rf_game_task: GAME_TASK,
@@ -44,6 +45,7 @@ const EXTERNS = {
   rf_reward_cap_break_site: CAP_BREAK_SITE,
   rf_reward_cap_pick_site: CAP_PICK_SITE,
   rf_reward_grid_site: GRID_SITE,
+  rf_reward_grid_end_site: GRID_END_SITE,
 };
 
 interface FillCall {
@@ -112,6 +114,7 @@ function harness() {
         { call: 0x08870044, target: CAP_BREAK },
         { call: 0x088725f4, target: PICKER },
         { call: 0x088256a4, target: ICON_BATCH },
+        { call: 0x08825aa4, target: ICON_BATCH },
       ],
     },
     stubs: [HUD_UPDATE, GAUGES],
@@ -123,8 +126,11 @@ function harness() {
   const fills: FillCall[] = [];
   const windows: WindowCall[] = [];
   let randQueue: number[] = [];
-  let capDraws: { slot: number; item: number; qty: number; capture: boolean }[] = [];
+  let capDraws: { slot: number; item: number; qty: number; capture: boolean; lucky?: boolean }[] =
+    [];
   let iconBatchCalls = 0;
+  /** Every fill and icon batch call, in order, to see what's drawn over what. */
+  const order: string[] = [];
 
   cpu.native.set(CTRL_READ, () => 1);
   cpu.native.set(RAND, () => randQueue.shift() ?? 0);
@@ -134,6 +140,7 @@ function harness() {
     for (const d of capDraws) {
       cpu.reg[S2] = d.capture ? CAP_PROB : BREAK_PROB;
       cpu.call(hooks.calls[2]!, [0x09ce0000, REWARDS + d.slot * 4 + 2]);
+      if (d.lucky !== undefined) picked(d.slot, d.item, d.lucky);
       cpu.setU16(REWARDS + d.slot * 4, d.item);
       cpu.setU16(REWARDS + d.slot * 4 + 2, d.qty);
     }
@@ -142,6 +149,7 @@ function harness() {
   });
   cpu.native.set(ICON_BATCH, () => {
     iconBatchCalls++;
+    order.push(`batch ${arg(1)}`);
     return 0;
   });
   cpu.native.set(FILL, () => {
@@ -157,6 +165,7 @@ function harness() {
       b: cpu.reg[11]! >>> 0,
       alpha: cpu.u32(sp),
     });
+    order.push("fill");
     return 0;
   });
   cpu.native.set(WINDOW, () => {
@@ -209,13 +218,37 @@ function harness() {
     cpu.call(g.symbol("rf_reward_tag"), [slot, category]);
   };
 
+  /** rf_reward_tag_pick: a reward placed straight after the pick it came from. */
+  const tagPick = (slot: number, item: number, category: number) => {
+    cpu.setU16(REWARDS + slot * 4, item);
+    cpu.setU16(REWARDS + slot * 4 + 2, 1);
+    cpu.call(g.symbol("rf_reward_tag_pick"), [slot, category]);
+  };
+
   const drawGrid = (state: number, cursor: number, comrade = 0) => {
     fills.length = 0;
     windows.length = 0;
+    order.length = 0;
     cpu.setU8(HUD + 0x120a, state);
     cpu.setU8(HUD + 0x120c, cursor);
     cpu.setU8(HUD + 0x1218, comrade);
     cpu.call(hooks.calls[3]!, [HUD, 1]);
+    cpu.call(hooks.calls[4]!, [HUD, 0]);
+  };
+
+  /** Only the grid's last call, as on a frame where the tints' call didn't reach the blob. */
+  const drawEnd = (state: number, cursor: number) => {
+    fills.length = 0;
+    cpu.setU8(HUD + 0x120a, state);
+    cpu.setU8(HUD + 0x120c, cursor);
+    cpu.setU8(HUD + 0x1218, 0);
+    cpu.call(hooks.calls[4]!, [HUD, 0]);
+  };
+
+  /** Poogie's picker telling the blob of a pick into `slot`'s amount (or into no slot). */
+  const picked = (slot: number | null, item: number, lucky: boolean) => {
+    const quantity = slot === null ? 0x09ff0000 : REWARDS + slot * 4 + 2;
+    cpu.call(g.symbol("rf_reward_picked"), [quantity, item, lucky ? 1 : 0]);
   };
 
   const stepPad = () => cpu.call(hooks.stubs[2]!, [CTRL, 1]);
@@ -224,10 +257,14 @@ function harness() {
     cpu,
     fills,
     windows,
+    order,
+    picked,
     rollDraw,
     finishRoll,
     tag,
+    tagPick,
     drawGrid,
+    drawEnd,
     stepPad,
     setGameTask,
     iconBatchCalls: () => iconBatchCalls,
@@ -259,7 +296,7 @@ test("tints Quest, Bonus, Capture, Break and Pact slots accurately across sortin
   // Slots 0..4: 100(Quest), 100(Bonus), 200(Bonus), 300(Quest), 600(Pact)
   // Slots 16..18: 400(Capture), 400(Break), 500(Break)
   h.drawGrid(1, 16); // state 1 (Take reward), hovering slot 16 (Capture)
-  assert.equal(h.iconBatchCalls(), 1, "game's icon batch setup still runs");
+  assert.equal(h.iconBatchCalls(), 2, "the game's icon batch calls still run");
 
   // 8 cell fills + 1 swatch fill for the hovered label box.
   const cellFills = h.fills.filter((f) => f.w === 22 && f.h === 22);
@@ -304,6 +341,9 @@ test("tints Quest, Bonus, Capture, Break and Pact slots accurately across sortin
     alpha: 0xff,
   });
 
+  // Nothing was lucky: no stamps after the icons.
+  assert.deepEqual(h.order.slice(h.order.indexOf("batch 0")), ["batch 0"]);
+
   // Hovering slot 4 (Pact) in state 3 (pouch swap) dims both cells and label.
   h.drawGrid(3, 4);
   assert.equal(h.fills.find((f) => f.w === 22)!.alpha, 0x28);
@@ -339,6 +379,161 @@ test("tints Quest, Bonus, Capture, Break and Pact slots accurately across sortin
   h.drawGrid(1, 0, 0);
   assert.equal(h.fills.length, 0);
   assert.equal(h.windows.length, 0);
+});
+
+/** The runs of one snout: an 8x6 stamp, each run 1 high. */
+const SNOUT_RUNS = 25;
+
+/** The cells with Poogie's snout on them: each stamp's runs at the cell's bottom-right corner. */
+function stampedSlots(fills: FillCall[]) {
+  const runs = fills.filter((f) => f.h === 1);
+  const slots = new Set<number>();
+  for (const f of runs) {
+    const col = Math.floor((f.x - 0xe8) / 0x1c);
+    const row = Math.floor((f.y - 0x2c) / 0x18);
+    const dx = f.x - (0xe8 + col * 0x1c);
+    const dy = f.y - (0x2c + row * 0x18);
+    assert.ok(dx >= 14 && dx + f.w <= 22 && dy >= 16 && dy < 22, `run in the corner: ${dx}, ${dy}`);
+    slots.add(row * 8 + col);
+  }
+  for (const slot of slots) {
+    const cell = runs.filter(
+      (f) =>
+        Math.floor((f.x - 0xe8) / 0x1c) === slot % 8 &&
+        Math.floor((f.y - 0x2c) / 0x18) === Math.floor(slot / 8),
+    );
+    assert.equal(cell.length, SNOUT_RUNS, `slot ${slot}: the whole snout`);
+  }
+  return [...slots].sort((a, b) => a - b);
+}
+
+test("Poogie's snout marks the rewards its luck made rarer, follows them through the sort and draws over the icons", () => {
+  const h = harness();
+  // Main table: its forced first pick (slot 0) doesn't count, slot 1's lucky pick does.
+  h.rollDraw(0, 32, 5);
+  h.picked(0, 300, true);
+  h.rollDraw(0, 32, 5, 300);
+  h.rollDraw(1, 32, 7);
+  h.picked(1, 250, true);
+  h.cpu.setU16(REWARDS + 4, 250);
+  h.cpu.setU16(REWARDS + 6, 1);
+  h.rollDraw(2, 0, 0);
+  // Extra table: slot 2 unlucky, slot 3 lucky but nothing (0xFFFF), slot 3 again lucky.
+  h.rollDraw(2, 32, 1);
+  h.picked(2, 200, false);
+  h.cpu.setU16(REWARDS + 8, 200);
+  h.rollDraw(3, 32, 1);
+  h.picked(3, 0xffff, true);
+  h.picked(3, 100, true);
+  h.cpu.setU16(REWARDS + 12, 100);
+  h.rollDraw(4, 0, 0);
+  // Captures and breaks: slot 17 lucky.
+  h.finishRoll([
+    { slot: 16, item: 500, qty: 1, capture: false, lucky: false },
+    { slot: 17, item: 400, qty: 1, capture: true, lucky: true },
+  ]);
+  // Sorted: 100 (lucky), 200, 250 (lucky), 300 (forced); 400 (lucky), 500.
+  h.drawGrid(1, 0);
+  assert.deepEqual(stampedSlots(h.fills), [0, 2, 16]);
+  // The stamps come after the game's closing icon batch call, over the icons and cursor.
+  const end = h.order.indexOf("batch 0");
+  assert.ok(end > h.order.indexOf("batch 1"));
+  assert.equal(h.order.slice(end + 1).length, 3 * SNOUT_RUNS);
+  assert.ok(h.fills.filter((f) => f.h === 1).every((f) => f.alpha === 0xff));
+
+  // Pouch swap dims them; a swapped-out reward loses its stamp; taken, it's gone.
+  h.drawGrid(3, 0);
+  assert.ok(h.fills.filter((f) => f.h === 1).every((f) => f.alpha === 0x60));
+  h.cpu.setU16(REWARDS + 2 * 4, 999);
+  h.cpu.setU16(REWARDS + 16 * 4, 0);
+  h.drawGrid(1, 0);
+  assert.deepEqual(stampedSlots(h.fills), [0]);
+
+  // The Comrade's screen and the village get none.
+  h.drawGrid(1, 0, 1);
+  assert.equal(h.fills.length, 0);
+  h.setGameTask(false);
+  h.stepPad();
+  h.drawGrid(1, 0);
+  assert.equal(h.fills.length, 0);
+});
+
+test("only a reward placed straight after its one lucky pick takes the snout (Elder Hoard), not stacks of picks", () => {
+  const h = harness();
+  // A lucky carve during the hunt is forgotten when the rewards roll.
+  h.picked(null, 600, true);
+  h.rollDraw(0, 32, 0, 300);
+  h.rollDraw(1, 0, 0);
+  h.finishRoll([]);
+  h.tagPick(1, 600, 2);
+  // Elder Hoard: picked into no slot, then placed with rf_reward_tag_pick.
+  h.picked(null, 700, true);
+  h.tagPick(2, 700, 2);
+  // A lucky pick of another item, then an unlucky one of the item placed.
+  h.picked(null, 800, true);
+  h.tagPick(3, 801, 2);
+  h.picked(null, 900, false);
+  h.tagPick(4, 900, 2);
+  // A placement takes the pick: the next of the same item isn't lucky.
+  h.picked(null, 950, true);
+  h.tagPick(5, 950, 2);
+  h.tagPick(6, 950, 2);
+  // Victory Spoils: many picks added into stacks, tagged with rf_reward_tag: no luck.
+  h.picked(null, 960, true);
+  h.picked(null, 961, false);
+  h.picked(null, 960, true);
+  h.tag(7, 960, 2);
+  // A Pact reward after a pick that was never placed takes none either.
+  h.picked(null, 970, true);
+  h.tag(8, 970, 5);
+  h.drawGrid(1, 0);
+  assert.deepEqual(stampedSlots(h.fills), [2, 5]);
+});
+
+test("a pick into another slot before the main table's forced pick doesn't use up its exemption", () => {
+  const h = harness();
+  h.rollDraw(0, 32, 5); // the main table's first draw passes: slot 0's pick is the forced one
+  h.picked(3, 400, true); // another path rolls into slot 3 first
+  h.cpu.setU16(REWARDS + 12, 400);
+  h.picked(0, 300, true); // the forced pick, replaced by the list's first entry
+  h.cpu.setU16(REWARDS, 300);
+  h.rollDraw(1, 32, 5);
+  h.picked(1, 350, true);
+  h.cpu.setU16(REWARDS + 4, 350);
+  h.rollDraw(2, 0, 0);
+  h.finishRoll([]);
+  h.drawGrid(1, 0);
+  // Sorted: 300 (forced, no stamp), 350, slot 2 still empty, 400.
+  assert.deepEqual(stampedSlots(h.fills), [1, 3]);
+});
+
+test("a stamp goes when its slot's item changes, even on a frame without the cell tints", () => {
+  const h = harness();
+  h.rollDraw(0, 0, 0);
+  h.rollDraw(0, 32, 1);
+  h.picked(0, 150, true);
+  h.cpu.setU16(REWARDS, 150);
+  h.cpu.setU16(REWARDS + 2, 1);
+  h.rollDraw(1, 0, 0);
+  h.finishRoll([]);
+  h.drawEnd(1, 0);
+  assert.deepEqual(stampedSlots(h.fills), [0]);
+  h.cpu.setU16(REWARDS, 151);
+  h.drawEnd(1, 0);
+  assert.deepEqual(stampedSlots(h.fills), []);
+});
+
+test("a main table whose first draw fails has no forced pick: the next table's first lucky pick counts", () => {
+  const h = harness();
+  h.rollDraw(0, 0, 0); // main table over at once
+  h.rollDraw(0, 32, 1);
+  h.picked(0, 150, true);
+  h.cpu.setU16(REWARDS, 150);
+  h.cpu.setU16(REWARDS + 2, 1);
+  h.rollDraw(1, 0, 0);
+  h.finishRoll([]);
+  h.drawGrid(1, 0);
+  assert.deepEqual(stampedSlots(h.fills), [0]);
 });
 
 test("Treasure Hunting quests (no 0x8000 main table) tag quest slots as Bonus", () => {
@@ -390,6 +585,8 @@ function syntheticEboot() {
   write(gridAt + 0x234, 0x26c20018);
   write(gridAt + 0x248, jalTo(iconBatchAt));
   write(gridAt + 0x24c, 0x24050001);
+  write(gridAt + 0x648, jalTo(iconBatchAt));
+  write(gridAt + 0x64c, 0x00002821);
 
   writeSeq(rewardWalkAt, QUEST_REWARD_SIGNATURE);
   const luiV0 = (addr: number) => ((LUI << 26) | (2 << 16) | hi16(addr)) >>> 0;
@@ -458,6 +655,7 @@ test("prepareRewardColors finds all externs and calls, and rejects mismatched EB
     },
     capPick: { call: s.capBreakAt + 0x1b0, target: s.pickerAt, site: "rf_reward_cap_pick_site" },
     grid: { call: s.gridAt + 0x248, target: s.iconBatchAt, site: "rf_reward_grid_site" },
+    gridEnd: { call: s.gridAt + 0x648, target: s.iconBatchAt, site: "rf_reward_grid_end_site" },
   });
 
   // Corrupting a checked grid layout constant rejects cleanly.
@@ -470,4 +668,17 @@ test("prepareRewardColors finds all externs and calls, and rejects mismatched EB
     String(prepareRewardColors(broken, s.sites, { loadBase: GAME_TASK })),
     /reward grid layout/,
   );
+
+  // The grid's last call must be the icon batch's again, with 0.
+  for (const [offset, word] of [
+    [0x64c, 0x24050001],
+    [0x648, jalTo(s.fillAt)],
+  ] as const) {
+    const other = Buffer.from(s.elf);
+    other.writeUInt32LE(word >>> 0, s.sites.segment.offset + (s.gridAt + offset - VADDR));
+    assert.match(
+      String(prepareRewardColors(other, s.sites, { loadBase: GAME_TASK })),
+      /reward grid layout/,
+    );
+  }
 });

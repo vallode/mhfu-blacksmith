@@ -30,6 +30,9 @@ How Whetstone does it (`src/patches/poogie-luck.ts`, `blob/poogie.c`):
   stays 0, so a disc without the loader sees an empty Guild Card slot there;
   that game can still write a 96th card over it or clear it when it compacts
   the cards.
+- Each pick is told to the reward screen, which stamps a pig snout on the
+  rewards the luck made rarer ([Reward screen
+  categories](quests.md#reward-screen-categories)).
 - `?poogie-test` in randomfu's web app's address (`apps/randomfu`) builds a test disc where a happy
   pick rolls 1025 times, all but guaranteeing the rarest entry.
 

@@ -25,6 +25,10 @@
  *   draws the 32 item icons and cursor on top. Hooking that call paints the
  *   tinted cell backgrounds underneath the icons and draws the hovered slot's
  *   source label box beside the Zenny box (`x = 216, y = 4, w = 140, h = 24`).
+ * - `reward_grid` ends with the same call with 0 (`0x08832b98(hud, 0)` at
+ *   `grid + 0x648`), after the icons, the cursor and the item's lines, on
+ *   every path. Hooking it stamps Poogie's snout over the rewards its luck
+ *   made rarer (`blob/poogie.c` tells the blob each pick).
  */
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
@@ -114,6 +118,8 @@ const GRID = {
   stepY: 0x234, // addiu $v0, $s6, 0x18
   iconsCall: 0x248, // jal 0x08832b98(hud, 1)
   iconsArg: 0x24c, // li $a1, 1
+  endCall: 0x648, // jal 0x08832b98(hud, 0)
+  endArg: 0x64c, // move $a1, $zero
 } as const;
 
 const GRID_EXACT: readonly [number, number][] = [
@@ -126,6 +132,7 @@ const GRID_EXACT: readonly [number, number][] = [
   [GRID.stepX, 0x2622001c],
   [GRID.stepY, 0x26c20018],
   [GRID.iconsArg, 0x24050001],
+  [GRID.endArg, 0x00002821],
 ];
 
 export interface RewardColors {
@@ -136,6 +143,7 @@ export interface RewardColors {
     capBreak: LoaderCall;
     capPick: LoaderCall;
     grid: LoaderCall;
+    gridEnd: LoaderCall;
   };
 }
 
@@ -207,6 +215,7 @@ export function prepareRewardColors(
   const { grid } = found;
 
   const gridCall = grid + GRID.iconsCall;
+  const gridEndCall = grid + GRID.endCall;
   return {
     externs: {
       rf_game_task: gameTask.loadBase,
@@ -227,6 +236,11 @@ export function prepareRewardColors(
         call: gridCall,
         target: jumpTarget(at(gridCall), gridCall),
         site: "rf_reward_grid_site",
+      },
+      gridEnd: {
+        call: gridEndCall,
+        target: jumpTarget(at(gridEndCall), gridEndCall),
+        site: "rf_reward_grid_end_site",
       },
     },
   };
@@ -255,14 +269,17 @@ export function findRewardGrid(
     grid == null ||
     gridTargets.some((t) => t !== grid) ||
     !inSegment(grid) ||
-    !inSegment(grid + GRID.iconsArg)
+    !inSegment(grid + GRID.endArg)
   ) {
     return "this EBOOT's reward grid doesn't match";
   }
   if (
     !GRID_EXACT.every(([off, w]) => at(grid + off) === w) ||
     at(grid + GRID.fillCall) >>> 26 !== 0x03 ||
-    at(grid + GRID.iconsCall) >>> 26 !== 0x03
+    at(grid + GRID.iconsCall) >>> 26 !== 0x03 ||
+    at(grid + GRID.endCall) >>> 26 !== 0x03 ||
+    jumpTarget(at(grid + GRID.endCall), grid + GRID.endCall) !==
+      jumpTarget(at(grid + GRID.iconsCall), grid + GRID.iconsCall)
   ) {
     return "this EBOOT's reward grid layout doesn't match";
   }
@@ -275,6 +292,7 @@ export const rewardColorsReport = (): Report => ({
   title: "Reward screen categories",
   notes: [
     "Quest reward cells are tinted by source (blue Quest, gold Bonus, green Capture, orange Break, purple Pact), with a matching source label above the reward box for the hovered item.",
+    "A pig snout stamped on a reward's corner marks one Poogie's luck made rarer.",
   ],
   lines: [],
   summary: "Reward screen categories: on",
