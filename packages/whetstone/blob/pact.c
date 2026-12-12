@@ -28,6 +28,7 @@
  */
 #include "monsters.h"
 #include "rf-util.h"
+#include "soft-float.h"
 
 /* Found per disc (src/patches/pact.ts). */
 /* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
@@ -143,6 +144,8 @@ extern const u8 rf_pact_test[];
 extern const u8 rf_pact_hunt[];
 /* Cloaked's, found per disc (src/patches/pact.ts, findCloakExterns): 2 where all were found, else 1 and Cloaked isn't offered. */
 extern const u8 rf_pact_cloak[];
+/* Bloodthirst's: 2 where the hit hook (RF_HOOK_HIT) went in, else 1 and Bloodthirst isn't offered. */
+extern const u8 rf_pact_thirst[];
 extern u32 *rf_pact_ge_list[];        /* the global holding where the next GE command goes */
 extern const u8 rf_pact_scene_draw[]; /* the scene's draw, draw(scene): hook 8's `game` */
 extern const u8 rf_pact_map_test[];   /* the map's per-monster test, test(hud, monster): hook 8's `game` */
@@ -352,6 +355,7 @@ enum {
   CAPTURE_ONLY,
   ADDED,
   ADDED2,
+  THIRST,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -405,6 +409,8 @@ enum {
 /* The Added monster's, by its weight: one was picked and is held as the quest loaded (pact-added.c). */
 #define NEEDS_ADDED2 0x20000000
 #define NEEDS_ADDED3 0x40000000
+/* A large monster, and the hit hook in (rf_pact_thirst): Bloodthirst. */
+#define NEEDS_THIRST 0x80000000u
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -459,6 +465,7 @@ static const struct {
     {"Capture or nothing: no kills", 2, 22, NEEDS_CAPTURE},
     {"Added monster", 2, 23, NEEDS_ADDED2}, /* put_penalty() names it */
     {"Added monster", 3, 23, NEEDS_ADDED3},
+    {"Bloodthirst: drains, hits heal", 2, 24, NEEDS_THIRST},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -493,14 +500,22 @@ static const struct {
   u8 amount;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
+    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's */
     {500, 3, PBIT(WEARY)},                  /* Exhausted is Weary, worse */
-    {700, 4, PBIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
+    {700, 4, PBIT(FRAIL) | PBIT(THIRST)},   /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does */
     {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
+/*
+ * Bloodthirst: a point of health every this many ticks of the quest's clock
+ * (30 a second), and the hunter's hits on a large monster give back this
+ * share (1/n) of the health they take off it, the rest of a point kept
+ * for the next hit's.
+ */
+#define THIRST_FRAMES 30
+#define THIRST_SHARE 10
 
 /* The rewards. */
 enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
@@ -702,6 +717,11 @@ static s32 reward_seen;     /* the reward as of the last frame: a faint's penalt
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
+static u8 thirst;         /* Bloodthirst is sealed */
+static u8 thirst_ticks;   /* clock ticks since it last took health */
+static s32 thirst_clock;  /* the quest's clock as of the last frame; -1 not yet read */
+static s32 thirst_parts;  /* the hit's monster's part damage this frame, before the other hit callbacks added to it */
+static u8 thirst_owed;    /* health taken off monsters since the last point healed, under THIRST_SHARE */
 static u8 capture_only;   /* Capture or nothing is sealed, and no kill yet */
 static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive while the quest was under way */
 static u8 *quest_seen;    /* the quest state the quest frame hook was last handed */
@@ -1096,6 +1116,13 @@ static void menu_hook(u8 *arg) {
   }
 }
 
+/* Bloodthirst's heal, after the hit callbacks that add to the hit's damage (runtime.c's order). */
+void rf_pact_hits_init(u32 reason, u8 *s) {
+  (void)reason;
+  (void)s;
+  rf_on(RF_HOOK_HIT, thirst_hit);
+}
+
 void rf_pact_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
@@ -1117,5 +1144,6 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_MENU, menu_hook);
   rf_on(RF_HOOK_MENU, dry_call);
   rf_on(RF_HOOK_MENU, cloak_call);
+  rf_on(RF_HOOK_HIT, thirst_seen);
   rf_add_booster(boost);
 }
