@@ -153,7 +153,7 @@
       "type": "herbivore",
       "drops": {
         "low-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 304,
               "chance": "42%"
@@ -169,7 +169,7 @@
           ]
         },
         "high-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 304,
               "chance": "35%"
@@ -189,7 +189,7 @@
           ]
         },
         "g-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 304,
               "chance": "35%"
@@ -577,7 +577,7 @@
       "type": "herbivore",
       "drops": {
         "low-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "75%"
@@ -589,7 +589,7 @@
           ]
         },
         "high-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "75%"
@@ -601,7 +601,7 @@
           ]
         },
         "g-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "75%"
@@ -685,7 +685,7 @@
       "type": "herbivore",
       "drops": {
         "low-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "47%"
@@ -701,7 +701,7 @@
           ]
         },
         "high-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "43%"
@@ -721,7 +721,7 @@
           ]
         },
         "g-rank": {
-          "body carves (x1)": [
+          "body carves (x2)": [
             {
               "item": 43,
               "chance": "43%"

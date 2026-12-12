@@ -28,7 +28,7 @@ import { loadMonsterOverlays, OVERLAY_DIR } from "../src/monsters/overlays.js";
 import { readMonsterTables } from "../src/monsters/read.js";
 import { readDlcQuests, readJapanOnlyQuests } from "../src/quests/dlc.js";
 import { JP_BASE_ADDRESS } from "../src/tables/offsets.js";
-import { MONSTER_OVERLAY } from "../src/overlay/monsters.js";
+import { MONSTER_OVERLAY, parseDropSlot } from "../src/overlay/monsters.js";
 
 const paths = cachePaths();
 const skip = existsSync(path.join(paths.unpacked, "eboot.bin"))
@@ -84,4 +84,21 @@ test("every call that sets a break is cited in overlay/breaks.json", { skip }, a
   const calls = findBreakCalls(overlays);
   assert.ok(calls.length > 0, "found no calls: has setBroken moved?");
   assert.deepEqual(uncitedBreakCalls(calls), []);
+});
+
+test("every drop group's carve count is the disc's", { skip }, async () => {
+  const tables = await discTables();
+  const wrong: string[] = [];
+  for (const entry of MONSTER_OVERLAY) {
+    const counts = tables.carveCounts?.find((c) => c.emId === entry.id);
+    for (const groups of Object.values(entry.drops ?? {}))
+      for (const [label, slot] of Object.entries(groups)) {
+        const { kind } = parseDropSlot(slot);
+        const count = /\(x(\d+)\)/.exec(label)?.[1];
+        if (!count || (kind !== "body" && kind !== "tail")) continue;
+        if (Number(count) !== counts?.[kind])
+          wrong.push(`${entry.name}: "${label}", disc ${counts?.[kind]}`);
+      }
+  }
+  assert.deepEqual(wrong, []);
 });

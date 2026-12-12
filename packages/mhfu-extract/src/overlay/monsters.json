@@ -1647,13 +1647,13 @@
       },
       "drops": {
         "low-rank": {
-          "body carves (x1)": "body/low"
+          "body carves (x2)": "body/low"
         },
         "high-rank": {
-          "body carves (x1)": "body/high"
+          "body carves (x2)": "body/high"
         },
         "g-rank": {
-          "body carves (x1)": "body/g"
+          "body carves (x2)": "body/g"
         }
       }
     },
@@ -1704,13 +1704,13 @@
       },
       "drops": {
         "low-rank": {
-          "body carves (x1)": "body/low"
+          "body carves (x2)": "body/low"
         },
         "high-rank": {
-          "body carves (x1)": "body/high"
+          "body carves (x2)": "body/high"
         },
         "g-rank": {
-          "body carves (x1)": "body/g"
+          "body carves (x2)": "body/g"
         }
       }
     },
@@ -1724,13 +1724,13 @@
       },
       "drops": {
         "low-rank": {
-          "body carves (x1)": "body/low"
+          "body carves (x2)": "body/low"
         },
         "high-rank": {
-          "body carves (x1)": "body/high"
+          "body carves (x2)": "body/high"
         },
         "g-rank": {
-          "body carves (x1)": "body/g"
+          "body carves (x2)": "body/g"
         }
       }
     },
