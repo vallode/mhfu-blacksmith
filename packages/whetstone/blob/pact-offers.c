@@ -258,6 +258,7 @@ static void forget(void) {
   uncurse();
   gathers = 0;
   hp_seen = -1;
+  soul_forget();
   fumble_wait = 0;
   toast_frames = tally_due = 0;
 }
@@ -441,6 +442,7 @@ static void new_quest(u8 *q, u8 *header) {
      * each, Solo's Comrade), and no redraw of a card the others see.
      */
     kinds &= ~(u32)ONLINE_OUT;
+    if (rf_soul_begin) kinds |= NEEDS_PARTY;
     redraws = 0;
     vote = rf_vote_begin(*(u16 *)(header + H_QUEST_ID), eligible ? RF_VOTE_ELIGIBLE : 0, kinds);
     state = VOTING;
