@@ -454,6 +454,7 @@ static const struct rf_setting aspect_setting = {
     RATIOS,
     aspect_in_menu,
     set_aspect,
+    RF_GROUP_CAMERA,
 };
 static const struct rf_setting fov_setting = {
     "Field of view",
@@ -462,6 +463,7 @@ static const struct rf_setting fov_setting = {
     CHOICES,
     fov,
     set_fov,
+    RF_GROUP_CAMERA,
 };
 static const struct rf_setting distance_setting = {
     "Camera distance",
@@ -470,6 +472,7 @@ static const struct rf_setting distance_setting = {
     CHOICES,
     distance,
     set_distance,
+    RF_GROUP_CAMERA,
 };
 
 static const struct rf_setting tilt_setting = {
@@ -479,9 +482,10 @@ static const struct rf_setting tilt_setting = {
     CHOICES,
     tilt,
     set_tilt,
+    RF_GROUP_CAMERA,
 };
 
-/* ratio.c's, which goes right under the ratio. */
+/* ratio.c's HUD at edges, added after the ratio; it shows in the HUD tab. */
 extern const struct rf_setting rf_ratio_edges_setting __attribute__((weak));
 
 void rf_camera_init(u32 reason, u8 *save) {
