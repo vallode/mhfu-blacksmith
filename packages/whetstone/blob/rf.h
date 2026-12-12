@@ -670,6 +670,21 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
 __attribute__((weak)) u8 rf_reward_category(u32 slot);
 /*
+ * Poogie's luck (poogie.c) tells reward-colors.c of every pick its picker
+ * makes: `quantity` as the picker was given it (a reward box slot's amount
+ * for a quest, capture or break reward), the item, and whether the luck
+ * changed it to a rarer item than the first roll drew. The reward screen
+ * stamps a snout on the slots the luck upgraded.
+ */
+__attribute__((weak)) void rf_reward_picked(const u16 *quantity, u32 item, u32 lucky);
+/*
+ * As rf_reward_tag, for a reward placed straight after the one pick it came
+ * from, made with a quantity in no slot (Elder Hoard's): the slot takes that
+ * pick's luck if it holds the pick's item. A reward made of several picks
+ * (Victory Spoils' stacks) tags with rf_reward_tag, which takes no luck.
+ */
+__attribute__((weak)) void rf_reward_tag_pick(u32 slot, u8 category);
+/*
  * rf_reward_tint (reward-colors.c): tints a reward grid's cells by their
  * categories (`cats`, one a cell; `slots` the item and amount pairs) and
  * draws the hovered cell's source label, for a grid laid out as `g` says.
