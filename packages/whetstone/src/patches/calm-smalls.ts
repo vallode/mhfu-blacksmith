@@ -35,6 +35,7 @@ import {
 import type { AttackData } from "./monster-attacks.js";
 import { MONSTER_REACH } from "./monster-reach.js";
 import { findMonsterExterns } from "./monster-hp.js";
+import { GREAT_THUNDERBUG } from "../game/species.js";
 
 /**
  * The weighted choice's roll (EU 0x09AB8AB8), as `findUnique` masks it: `lhu v0,0x322(s4); move s2,zero;
@@ -120,9 +121,6 @@ export const calmCephalosNote = (why: string | null) =>
   why === null
     ? "While a large monster is in the area, they swim off as in the game."
     : `Cephalos still come at you while a large monster is there: ${why}.`;
-
-/** Great Thunderbug's emID: a stat set as large monsters have, but a small monster (`EM_GREAT_THUNDERBUG`, `blob/game.h`). */
-const GREAT_THUNDERBUG = 56;
 
 /**
  * The choices a small monster can make whose weights differ between `calm`
