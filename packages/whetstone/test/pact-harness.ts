@@ -175,6 +175,18 @@ export const setRapidFound = (found: boolean) => {
   rapidFound = found;
 };
 
+/** The Added monster's tables, track call and default buffer for the quests built next; none by default. */
+let addedSetup: {
+  data: Buffer;
+  tracks: number;
+  buf: number;
+  /** endless.c's and overrun.c's "is it under way", as addresses a test stubs. */
+  others?: { rf_endless_on?: number; rf_overrun_on?: number };
+} | null = null;
+export const setAdded = (setup: typeof addedSetup) => {
+  addedSetup = setup;
+};
+
 /** The parts Break may ask for in the next quests built. */
 let partBreakList: PartBreak[] = [];
 /** The parts Break may ask for in the quests built next. */
@@ -205,7 +217,9 @@ export function quest(
     hooks: assembled,
   } = bootBlob({
     objects,
-    externs,
+    externs: addedSetup
+      ? { ...externs, ...addedSetup.others, rf_pact_default_buf: addedSetup.buf }
+      : externs,
     hooks: {
       originals: [
         { hook: HOOK.questFrame, target: HUD_UPDATE },
@@ -235,6 +249,10 @@ export function quest(
       rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
       rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
       rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
+      ...(addedSetup && {
+        rf_pact_added: addedSetup.data,
+        rf_pact_tracks_fn: encodeOptionalFn(addedSetup.tracks),
+      }),
     },
   });
   const hooks = assembled!;
@@ -267,6 +285,8 @@ export function quest(
     }
   };
   cpu.native.set(HUD_UPDATE, () => 0);
+  // The other features' "under way": off until a test switches one on.
+  for (const fn of Object.values(addedSetup?.others ?? {})) cpu.native.set(fn, () => 0);
   // pouch-slots.c's live pouch, where a test links it: none until the test stubs it (the first quest settles before).
   const live = (externs as Record<string, number>).rf_pouch_live;
   if (live) cpu.native.set(live, () => 0);

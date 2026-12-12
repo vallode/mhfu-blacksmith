@@ -365,6 +365,7 @@ static int has_ticket(u8 *header) {
 static void draw_offers(u8 *hunter);
 
 static void new_quest(u8 *q, u8 *header) {
+  added.seen = 1;
   /*
    * An endless hunt's pay is its own (endless.c). Online, the hunters on the
    * quest vote (pact-vote.c): one who can't have pacts says so, and then
@@ -394,6 +395,8 @@ static void new_quest(u8 *q, u8 *header) {
   tie_quest(header);
   find_had();
   kinds = kinds_of(header);
+  /* The Added monster picked as the quest loaded, still held on track 1. */
+  if (added.phase == ADDED_HELD && added_track(q + HUD_QUEST)) kinds |= added.weight == 3 ? NEEDS_ADDED3 : NEEDS_ADDED2;
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
@@ -474,7 +477,8 @@ static u32 break_random(u32 n) {
 /* The three cards, from what new_quest read of the quest and the hunter (and online, the vote's). */
 static void draw_offers(u8 *hunter) {
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
-  u32 rare = 0, leaves_out = 0;
+  u32 rare = 0;
+  penalties_t leaves_out = 0, fit = 0;
   /* The jackpot perks are one hunter's: online, the window's odds are everyone's. */
   if ((kinds & NEEDS_FIELD) && !deal_random(voted ? JACKPOT_ODDS : jackpot_odds())) {
     u8 fits[JACKPOTS];
@@ -492,15 +496,15 @@ static void draw_offers(u8 *hunter) {
   if (!voted) kinds |= curse_kinds(hunter, OFFERS);
   /* Three penalties from different groups that fit the quest, each with its reward. */
   u8 can[PENALTIES];
-  u32 n = 0, used = 0, fit = 0, groups = 0;
+  u32 n = 0, used = 0, groups = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
-    if (leaves_out & BIT(p)) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p, fit |= BIT(p);
+    if (leaves_out & PBIT(p)) continue;
+    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p, fit |= PBIT(p);
   }
   for (u32 k = 0; k < OFFERS - rare; k++) {
     /* A penalty with nothing left to pay gives way to another; with none left, one no card has. */
     u32 p = 0;
-    while (!n && p < WEARY && (!(fit & BIT(p)) || (groups & bars(p)))) p++;
+    while (!n && p < WEARY && (!(fit & PBIT(p)) || (groups & bars(p)))) p++;
     rf_offer o = {(u8)p, REWARDS, 0};
     roll_pieces();
     while (n && o.reward == REWARDS) {
@@ -526,9 +530,10 @@ static void draw_offers(u8 *hunter) {
 }
 
 /* The zenny and draws the other offers pay (pick()'s `used`), and their groups and jackpot. */
-static u32 others(u32 k, u32 *groups, u32 *leaves_out, u32 *jack) {
+static u32 others(u32 k, u32 *groups, penalties_t *leaves_out, u32 *jack) {
   u32 used = 0;
-  *groups = *leaves_out = *jack = 0;
+  *groups = *jack = 0;
+  *leaves_out = 0;
   for (u32 j = 0; j < OFFERS; j++) {
     if (j == k || !((drawn_mask >> j) & 1)) continue;
     const rf_offer *o = &offer[j];
@@ -554,7 +559,8 @@ static int terms(u32 k);
  */
 static int redraw(u32 k) {
   const rf_offer old = offer[k];
-  u32 groups, leaves_out, jack;
+  u32 groups, jack;
+  penalties_t leaves_out;
   u32 used = others(k, &groups, &leaves_out, &jack);
   drawn_mask &= (u8) ~(1u << k);
   if (HAS(RF_PACT_GAMBLER) && !jack && (kinds & NEEDS_LARGE) && !random(jackpot_odds())) {
@@ -562,9 +568,9 @@ static int redraw(u32 k) {
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
       if (p == old.penalty || (penalty[p].needs & kinds) != penalty[p].needs) continue;
-      u32 clash = 0;
+      penalties_t clash = 0;
       for (u32 j = 0; j < OFFERS; j++) {
-        if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & BIT(offer[j].penalty);
+        if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & PBIT(offer[j].penalty);
         /* A curse of Recovery Speed means nothing beside Glass or Bleeding. */
         if (j != k && ((drawn_mask >> j) & 1) && is_curse(offer[j].penalty) && curse != NO_CURSE &&
             curses[curse].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING))
@@ -583,7 +589,7 @@ static int redraw(u32 k) {
   u32 n = 0;
   u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
-    if (p == old.penalty || (leaves_out & BIT(p)) || (groups & bars(p))) continue;
+    if (p == old.penalty || (leaves_out & PBIT(p)) || (groups & bars(p))) continue;
     if ((penalty[p].needs & kinds) == penalty[p].needs && curse_allows(p, hunter, k)) can[n++] = (u8)p;
   }
   roll_pieces();
@@ -613,7 +619,8 @@ static int redraw(u32 k) {
  */
 static int terms(u32 k) {
   if (offer[k].reward >= R_JACKPOT) return 0;
-  u32 groups, leaves_out, jack;
+  u32 groups, jack;
+  penalties_t leaves_out;
   const u32 used = others(k, &groups, &leaves_out, &jack);
   roll_pieces();
   afresh = 1;
