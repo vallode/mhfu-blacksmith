@@ -823,7 +823,15 @@ struct rf_hit {
   u8 *zone;   /* its hitzone row: lead, cut, bash, shot, fire, water, ice, thunder, dragon, KO */
   s32 damage; /* added to the part's damage: raw and element, before defense */
   u32 element; /* the element's share of it, a float's bits */
+  /*
+   * The hit function's $s6. Its low byte 1, on a hit on breakable rocks
+   * (RF_EM_ROCKS) by a hunter with Felyne Constructor (rf_kitchen_skill),
+   * makes `damage` ten times raw and element.
+   */
+  u32 s6;
 };
+#define RF_EM_ROCKS 0x1d                /* unit +0x1E8: breakable rocks */
+#define RF_KITCHEN_CONSTRUCTOR 43       /* Felyne Constructor */
 #define RF_HIT_PART_DAMAGE 0x3b8 /* s16[8], by hitbox part & 7 */
 #define RF_HITBOX_JOINT 0x0      /* u16 */
 #define RF_HITBOX_PART 0x6       /* u16 */

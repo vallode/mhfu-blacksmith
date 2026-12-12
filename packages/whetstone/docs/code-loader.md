@@ -836,13 +836,28 @@ pos)`, keeping the attack in `$s5`, the hunter in `$s4`, the monster in
 per hitbox part (`hitbox+6` & 7). The next call, with that store in its
 delay slot, is the status buildup `(monster, attack)` (EU 0x09C44F08), and
 hook 7 takes it (`HIT_SITE_SIGNATURE`, with `ELEMENT_ADD_SIGNATURE` at most
-0x400 bytes before). The stub, a 64-byte frame and 21 words, stores `{$s3,
-$s5, $s4, $s2, $s0, $s1, mfc1 $f26}` at `sp+16` as a `struct rf_hit`,
+0x400 bytes before). The stub, a 64-byte frame and 22 words, stores `{$s3,
+$s5, $s4, $s2, $s0, $s1, mfc1 $f26, $s6}` at `sp+16` as a `struct rf_hit`,
 dispatches, then makes the call with `$a0`/`$a1` reloaded and passes its
-`$v0` back. The monster's update (`game_task` EU 0x09AC8350) takes the sum
-of the part damage times the defense multiplier `+0x384` (at least 1) off
-its HP, so damage a callback adds there would be taken like the game's
-own (damage numbers only read it).
+`$v0` back. The monster's update (`game_task` EU 0x09AC8350) takes each
+part's damage times the defense multiplier `+0x384` off its HP: the damage
+as a float times the multiplier, rounded to a float, cut to a whole number,
+and at least 1 for a part with damage (EU 0x09AC8378). A multiplier such as
+0.7, a float a hair under it, takes 7 from 10, where the exact product would
+cut to 6. Damage numbers do the same per hit, where the game does it once a
+frame for all of a part's hits, so several hits on one part in one frame can
+show a little more or less than they take. The element's share (EU
+0x09C44714) is the hit's element values, each times its hitzone (row bytes
+4 to 8) over 100, summed and times one factor, and is cut and added to raw
+after raw's own adjustments, so `$f26` is exactly what the hit adds. Then
+Felyne Constructor (kitchen skill 43) makes the whole sum ten times on
+breakable rocks (EU 0x09C44A64 to 0x09C44AC0): when `$s6`'s low byte is 1,
+the kitchen skill check (EBOOT EU 0x088D6A54, `(hunter, 43)`) gives 1, and
+the unit's class `+0x1E9` is 1 and its type `+0x1E8` 0x1D. The stub passes
+`$s6` and damage numbers call the check, to grow the element's share with
+it. Damage a
+callback adds to the part's would be taken like the game's own (damage
+numbers only read it).
 
 For melee hits the function writes the hit's quality, hitzone × sharpness,
 to `attack+0x74` (and the hunter's `+0x397`): 3 at 1.0 and up, 2 at 0.45,

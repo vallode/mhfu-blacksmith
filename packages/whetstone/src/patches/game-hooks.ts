@@ -769,9 +769,9 @@ export function assembleHooks(
 
   if (hit !== undefined) {
     // The hit: `struct rf_hit` at sp+16 from the hit function's registers
-    // (monster, attack, hunter, hitbox, zone, damage, element), dispatched
-    // before the status buildup call it replaces.
-    const frame = { hit: 16, ra: 44, a0: 48, a1: 52, size: 64 } as const;
+    // (monster, attack, hunter, hitbox, zone, damage, element, $s6),
+    // dispatched before the status buildup call it replaces.
+    const frame = { hit: 16, ra: 48, a0: 52, a1: 56, size: 64 } as const;
     const [s0, s1, s2, s3, s4, s5] = S;
     a.label("hit");
     a.i(ADDIU, SP, SP, -frame.size);
@@ -781,6 +781,7 @@ export function assembleHooks(
     for (const [k, reg] of [s3, s5, s4, s2, s0, s1].entries()) a.i(SW, SP, reg, frame.hit + k * 4);
     a.emit(MFC1 | (t0 << 16) | (26 << 11)); // mfc1 $t0, $f26
     a.i(SW, SP, t0, frame.hit + 24);
+    a.i(SW, SP, 22, frame.hit + 28); // $s6
     a.i(ADDIU, SP, a0, frame.hit);
     a.jalLabel("dispatch");
     a.i(ADDIU, zero, a1, HOOK.hit);

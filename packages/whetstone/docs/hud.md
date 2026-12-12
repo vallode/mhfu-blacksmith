@@ -89,7 +89,14 @@ defense multiplier. It's white, or orange on a weak point: a melee hit whose
 hitzone × sharpness is 0.45 or more (the test the game itself uses to pick its
 bigger hit sparks), or a shot at a part whose shot hitzone is 45 or more.
 `split` shows the element's share as a second, smaller number beside it, in
-its colour: red fire, blue water, yellow thunder, cyan ice, magenta dragon. A
+its colour: red fire, blue water, yellow thunder, cyan ice, magenta dragon.
+The game takes defense off the hit as a whole, so the element's share is
+scaled and cut on its own and the raw number is the rest: the two add up to
+the health taken. A share that comes to nothing shows the hit as one number.
+The game scales a part's damage once a frame, for all of that frame's hits
+on it together, and the numbers scale each hit alone, so two hits on one
+part in the same frame can show a little more or less between them than
+they take. A
 critical hit's number is one size (2 pixels) bigger and ends in a "!": it
 slams in far bigger, squashes under its size, bounces back, strobes bright
 yellow and red for six frames, hops up and comes back down, throws four "+"
