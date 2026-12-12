@@ -28,6 +28,7 @@ export interface WhetstoneSettings {
   "monsterAi.reach": "off" | "less" | "rarely";
   "monsterAi.scent": boolean;
   "monsterAi.dung": boolean;
+  "monsterAi.roam": boolean;
   "monsterAi.smallBodies": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
@@ -190,6 +191,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Works on nearly every large monster that moves between areas",
       "Hitting it gets its attention again",
       "Nothing in arenas, or against Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami, Akantor and Ukanlos",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "monsterAi.roam",
+    section: "Monster stats",
+    label: "Monsters roam any map",
+    help: "A large monster an event quest puts on a map it never appears on moves between that map's areas.",
+    points: [
+      "Without it, one stands in a single spot once its time in an area is up, or flies off and never lands",
+      "Monsters on maps the game's own quests use them on behave as in the game",
+      "Not Lao-Shan Lung, Shen Gaoren or Yama Tsukami",
     ],
     type: { kind: "boolean" },
     default: true,

@@ -35,6 +35,7 @@ import {
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
+import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
@@ -286,7 +287,7 @@ const STANDALONE_FEATURES = {
  */
 const FIXED_FEATURES = {
   /** On the monsters' update, after Aggression's pauses and before calm small monsters. */
-  monsters: [khezuScent, dungBombs],
+  monsters: [khezuScent, dungBombs, roamAnyMap],
   /** On the pad hook alone, after calm small monsters. */
   lobby: [poogieLuck, keyQuests],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -1044,6 +1045,7 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
   }
   const scent = fixedParts.get(khezuScent);
   const dung = fixedParts.get(dungBombs);
+  const roam = fixedParts.get(roamAnyMap);
   const luck = fixedParts.get(poogieLuck);
   const keys = fixedParts.get(keyQuests)?.questCard;
   if (perks?.gathering) {
@@ -1103,6 +1105,8 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
         { calls: (scent ?? dung)?.calls ?? [] },
         // calm-smalls.c knows its call by its target.
         { calls: calmSites?.calls ?? [] },
+        // roam.c knows its calls by their targets.
+        { calls: roam?.calls ?? [] },
         // Online play's calls, with the menu: its parts know them by their target, and both
         // take the connect's dialog call, hooked once.
         {
@@ -1215,6 +1219,7 @@ function reportLoader(
   if (plan.aggressionIdle && loader.applied) plan.boosts.pausesWhy = null;
   if (plan.calmSites && loader.applied) plan.boosts.calmWhy = null;
   finish(dungBombs);
+  finish(roamAnyMap);
   finish(khezuScent);
   if (plan.rewardColors) {
     reports.push(
