@@ -320,7 +320,7 @@ enum {
   ATK_UP,
   ATK_UP2,
   ATK_UP3,
-  HALF_TIME,
+  THIRD_TIME,
   ONE_CART,
   NO_SUPPLIES,
   FRAIL,
@@ -398,6 +398,8 @@ enum {
 #define NEEDS_CLOAK1 0x2000000
 #define NEEDS_CLOAK2 0x4000000
 #define NEEDS_CLOAK3 0x8000000
+/* A clock that can fail the quest: not a gathering quest, which time over wins (a delivery of none, or of a Paw Pass). */
+#define NEEDS_CLOCK 0x10000000
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -420,7 +422,7 @@ static const struct {
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
-    {"Half the time", 2, 2, 0},
+    {"A third of the time", 2, 2, NEEDS_CLOCK},
     {"One cart: a faint fails", 3, 3, 0},
     {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},

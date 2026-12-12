@@ -43,7 +43,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Penalty                               | Weight |
 | ------------------------------------- | ------ |
 | Monsters' attack +30% / +60% / +100%  | 1/2/3  |
-| Half the time                         | 2      |
+| A third of the time                   | 2      |
 | One cart: a faint fails               | 3      |
 | No supply box                         | 1      |
 | Frail: health capped at 50            | 2      |
@@ -224,7 +224,9 @@ Two of the same kind (attack +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
-the number to deliver, rounding up, and the goal line shows the new one).
+the number to deliver, rounding up, and the goal line shows the new one). A third of the time
+needs a clock that can fail the quest, so a gathering quest (a delivery of
+nothing, or of a Paw Pass), which time over wins, never offers it.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both

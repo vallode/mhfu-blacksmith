@@ -454,7 +454,7 @@ static void seal(u8 *q) {
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
-    case HALF_TIME: *(s32 *)(q + HUD_QUEST + QUEST_TIME) /= 2; break;
+    case THIRD_TIME: *(s32 *)(q + HUD_QUEST + QUEST_TIME) /= 3; break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
@@ -565,7 +565,7 @@ static void seal(u8 *q) {
     const u32 n = main[TABLE_DRAWS] + draws;
     main[TABLE_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
-  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* after Half the time */
+  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: A third of the time cuts it first */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
   see_points();
   if (save) {
