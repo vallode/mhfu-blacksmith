@@ -57,6 +57,11 @@ export const DECIDED = 2;
 export const NONE = 3;
 
 export const NO_HOST = 0xff;
+/**
+ * In `kinds`: a penalty for two hunters or more (Soullink, souls.ts). A vote
+ * opened with fewer keeps it out.
+ */
+export const PARTY = 4;
 
 /** How long after the first PACT the vote waits for the rest of the party. */
 export const GATHER_MS = 4000;
@@ -296,6 +301,7 @@ export class Pacts {
     round.phase = VOTING;
     round.seed = this.random() >>> 0 || 1;
     round.kinds = round.voters.reduce((k, v) => k & v.kinds, 0xffffffff) >>> 0;
+    if (round.voters.length < 2) round.kinds = (round.kinds & ~PARTY) >>> 0;
     const at = taker ? round.voters.findIndex((v) => v.mac === taker) : -1;
     round.host = at >= 0 ? at : 0;
   }
