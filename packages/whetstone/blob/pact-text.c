@@ -42,6 +42,11 @@ static void put_penalty(u32 p) {
     put(curses[curse].name);
     return;
   }
+  if (p == ADDED || p == ADDED2) {
+    put("Added monster: ");
+    put(added_name());
+    return;
+  }
   if (p == LOST_POUCH && keeps_shots) {
     put("Lost pouch: all but your shots");
     return;
