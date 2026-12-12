@@ -256,6 +256,11 @@ export function cameraReport(
     if (hud === null && settings["camera.hudEdges"] && aspectFactor(ratio) < 1) {
       notes.push("In a quest, the HUD sits at the top and bottom of the screen.");
     }
+    if (hud === null && settings["camera.hudWidth"] > 0 && aspectFactor(ratio) > 1) {
+      notes.push(
+        `In a quest, the HUD sits ${settings["camera.hudWidth"]}% of the way out from 16:9's sides to the screen's.`,
+      );
+    }
   }
   if (fov !== 1) notes.push(`Field of view ×${fov}: ${high.toFixed(1)}° high.`);
   const blob = (what: string) =>

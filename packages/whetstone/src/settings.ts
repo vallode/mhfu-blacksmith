@@ -36,6 +36,7 @@ export interface WhetstoneSettings {
   "mods.colourBlind": "off" | "redGreen" | "blueYellow";
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
   "camera.hudEdges": boolean;
+  "camera.hudWidth": number;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
@@ -310,6 +311,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     inGame: true,
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "camera.hudWidth",
+    section: "Camera",
+    label: "HUD width",
+    help: "On a screen wider than 16:9, how far out the HUD and menus sit: at 0% they stay within 16:9's sides, at 100% they reach the screen's. In game, the START menu's HUD width row shows where it will sit while D-pad left and right move it.",
+    points: [
+      "The hunter's panel goes towards the left, the minimap and the item bar towards the right",
+      "Each menu window goes towards the side it's on; ones across the middle stay there",
+    ],
+    inGame: true,
+    type: { kind: "number", min: 0, max: 100, step: 10, chance: true },
+    default: 0,
   },
   {
     key: "camera.fov",

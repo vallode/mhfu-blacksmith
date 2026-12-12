@@ -481,8 +481,9 @@ static const struct rf_setting tilt_setting = {
     set_tilt,
 };
 
-/* ratio.c's, which goes right under the ratio. */
+/* ratio.c's, which go right under the ratio. */
 extern const struct rf_setting rf_ratio_edges_setting __attribute__((weak));
+extern const struct rf_setting rf_ratio_width_setting __attribute__((weak));
 
 void rf_camera_init(u32 reason, u8 *save) {
   (void)reason;
@@ -500,6 +501,7 @@ void rf_camera_init(u32 reason, u8 *save) {
   if (rf_add_setting) {
     rf_add_setting(&aspect_setting);
     if (&rf_ratio_edges_setting) rf_add_setting(&rf_ratio_edges_setting);
+    if (&rf_ratio_width_setting) rf_add_setting(&rf_ratio_width_setting);
     rf_add_setting(&fov_setting);
     rf_add_setting(&distance_setting);
     if (tilt_known()) rf_add_setting(&tilt_setting);

@@ -32,6 +32,30 @@
  * only queued then, and drawn at the end of the frame, so what a call queued
  * is moved so that the squash towards the middle lands it by the edge too.
  *
+ * On a wider screen the same parts can sit further out than 16:9's sides
+ * (camera.hudWidth): the hunter's panel towards the left, the minimap and
+ * the item bar towards the right. Their flat draws are squashed across
+ * towards a point between the middle and that side, so what was at 16:9's
+ * edge lands that part of the way to the screen's. The START menu's HUD
+ * width row opens a panel that shows where they'll sit while D-pad left and
+ * right move them.
+ *
+ * The rest of what's drawn flat in the HUD's menu layers (10 to 14: the START
+ * menu, Whetstone's settings, dialogues, shops, the weapon tree) goes out with
+ * the same width, a window at a time. A window comes as pieces, its corners,
+ * edges and fill each a block, so pieces that touch, one after another in one
+ * layer, are taken as one window, and it goes towards the side its middle is
+ * on (one in the middle stays there), or with the window it opened beside, as
+ * a submenu opens by its row. Each piece is placed as it comes, and a
+ * window that turns out to be centred once more of it is in has its pieces so
+ * far moved back. What's drawn inside a window drawn before goes with it, and
+ * so does text: the printer draws a block a glyph at the end of the frame, and
+ * a glyph goes with the window round the string it belongs to in the queue.
+ * Text placed on purpose (by a pinned call, or round rf_ratio_hold or
+ * rf_ratio_about) stays where it was put, and so do the windows our features
+ * keep in the middle with rf_ratio_middle. Layer 9 holds the names over the
+ * world in town, which stay with what they name.
+ *
  * The quest HUD can be drawn smaller, on any screen: the minimap
  * (hud.minimapSize), and the hunter's panel and the item bar (hud.size). Flat
  * draws made during their calls shrink towards the part's own corner, before
@@ -89,6 +113,8 @@
 #define TOP (-1)
 #define MIDDLE 0
 #define BOTTOM 1
+#define LEFT (-1) /* and the side it goes towards, on a wider screen */
+#define RIGHT 1
 #define HUD_SCOPE 0x57b /* s8: 0 while the ammo is drawn in the scope */
 
 /* GE commands, by their top byte. */
@@ -113,15 +139,21 @@ static u32 held;
 static s32 out_x = ONE, out_y = ONE; /* the inverse, 16.16 */
 static s32 shift;                    /* how far queued text moves to land by an edge */
 static s32 home_y = MIDDLE_Y;        /* what draws are squashed towards */
+static s32 home_x = MIDDLE_X;
+static s32 shift_x; /* how far queued text moves to land towards a side */
 /* How what's drawn now is placed: its edge, its size and the corner it shrinks towards. */
 struct place {
-  s16 edge; /* TOP, BOTTOM, or 0 for the middle */
-  s16 part; /* one of the HUD's parts: its vertices take floats */
+  s8 edge;  /* TOP, BOTTOM, or 0 for the middle */
+  s8 side;  /* LEFT, RIGHT, or 0 for the middle, on a wider screen */
+  s8 part;  /* one of the HUD's parts: its vertices take floats */
+  s8 fixed; /* placed on purpose: menus' windows don't go out (a pinned call, rf_ratio_middle) */
   u32 size;
   s32 x, y;
-};
-static const struct place middle = {MIDDLE, 0, ONE, 0, 0};
-static struct place at = {MIDDLE, 0, ONE, 0, 0};
+}; /* 16 bytes, copied inline: the blob has no memcpy */
+static const struct place middle = {MIDDLE, 0, 0, 0, ONE, 0, 0};
+static const struct place kept = {MIDDLE, 0, 0, 1, ONE, 0, 0};
+static struct place at = {MIDDLE, 0, 0, 0, ONE, 0, 0};
+static u8 holding; /* between rf_ratio_hold or rf_ratio_about and rf_ratio_done */
 static u32 apart; /* rf_ratio_about: drawn at its own size */
 static u8 seen[2][LAYERS];           /* the queues' lengths at the last turn */
 
@@ -132,8 +164,13 @@ extern const u8 rf_ratio_pins[];
 extern const u8 rf_ratio_edges[];
 extern const u8 rf_minimap_size[]; /* its minimap's size, a place in sizes + 1, */
 extern const u8 rf_hud_size[];     /* and the rest of its HUD's, the same */
+extern const u8 rf_hud_width[];    /* how far out its HUD sits on a wider screen, a step + 1 */
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+/* The menu's (src/patches/menu.ts): only there with it. */
+__attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
+__attribute__((weak)) extern const u8 rf_fill[];
+__attribute__((weak)) extern const u8 rf_window[];
 
 void rf_ratio_set(float factor) {
   if (!(factor > 0.0f)) factor = 1.0f;
@@ -147,16 +184,26 @@ void rf_ratio_set(float factor) {
   shift = (s32)((float)MIDDLE_Y * (back_y - 1.0f) + 0.5f);
 }
 
+static void settle_text(void);
+
 void rf_ratio_about(s32 x, s32 y) {
+  settle_text();
+  holding = 1;
   about_x = x;
   about_y = y;
   apart = 1;
 }
 
-void rf_ratio_hold(void) { held = 1; }
+void rf_ratio_hold(void) {
+  settle_text();
+  holding = 1;
+  held = 1;
+}
 
 void rf_ratio_done(void) {
-  about_x = MIDDLE_X;
+  settle_text(); /* what was queued meanwhile is placed already */
+  holding = 0;
+  about_x = home_x;
   about_y = home_y;
   held = 0;
   apart = 0;
@@ -165,7 +212,7 @@ void rf_ratio_done(void) {
 static s32 grow(s32 v, s32 middle, s32 k) { return middle + (((v - middle) * k + ONE / 2) >> 16); }
 
 void rf_ratio_out(s32 *x, s32 *y) {
-  *x = grow(*x, MIDDLE_X, out_x);
+  *x = grow(*x, MIDDLE_X, out_x) - shift_x;
   /* Queued by a pinned call, it'd be moved with the HUD: not this. */
   *y = grow(*y, MIDDLE_Y, out_y) - at.edge * shift;
 }
@@ -229,9 +276,10 @@ static int note(struct done *d, u32 from, u32 to) {
 
 /*
  * Walks a block's commands. With `found`, measures its vertices into it and
- * returns 0 if it draws into another frame buffer; without, squashes them.
+ * returns 0 if it draws into another frame buffer; without, squashes them, or
+ * with `by` moves them (and its scissor) that far across.
  */
-static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
+static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found, s32 by) {
   const u32 buffer = lists + LISTS_BUFFERS + *(const u32 *)(lists + LISTS_BUFFER) * BUFFER_BYTES;
   u32 base = lists & 0x0f000000, vertices = 0, type = 0, known = 0;
   struct done done;
@@ -251,8 +299,12 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
       const s32 end = op == GE_SCISSOR_TO; /* the last pixel inside */
       s32 x = c & 0x3ff, y = (c >> 10) & 0x3ff;
       if (end ? x >= WIDTH - 1 && y >= HEIGHT - 1 : !x && !y) continue;
-      x = placed_x(x + end) - end;
-      y = placed_y(y + end) - end;
+      if (by) {
+        x += by;
+      } else {
+        x = placed_x(x + end) - end;
+        y = placed_y(y + end) - end;
+      }
       if (x < 0) x = 0;
       if (x > WIDTH - 1) x = WIDTH - 1;
       if (y < 0) y = 0;
@@ -277,6 +329,8 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
           if (p[0] > found->right) found->right = p[0];
           if (p[1] < found->top) found->top = p[1];
           if (p[1] > found->bottom) found->bottom = p[1];
+        } else if (by) {
+          p[0] = (s16)(p[0] + by);
         } else {
           p[0] = (s16)placed_x(p[0]);
           p[1] = (s16)placed_y(p[1]);
@@ -298,13 +352,14 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
  */
 #define SPARE_BYTES 0x4000
 u8 rf_ratio_spare[2][SPARE_BYTES] __attribute__((aligned(16)));
+static u32 group_count, member_count; /* the menus' windows this frame (below) */
 static u32 spare_buffer, spare_used, spare_filled;
 
 /* A frame starts over in the other buffer, or in the same one from its start. */
 static void follow(u32 lists) {
   const u32 buffer = *(const u32 *)(lists + LISTS_BUFFER) & 1;
   const u32 filled = *(const u32 *)(lists + LISTS_FILLED);
-  if (buffer != spare_buffer || filled < spare_filled) spare_used = 0;
+  if (buffer != spare_buffer || filled < spare_filled) spare_used = group_count = member_count = 0;
   spare_buffer = buffer;
   spare_filled = filled;
 }
@@ -409,19 +464,25 @@ static u32 refine(u32 lists, u32 *commands, u32 words, u32 to) {
 __attribute__((weak)) void rf_button_icons_draw(const u32 *commands, u32 words);
 
 /* The hooks' own entry points: the loader's stubs call them with the game's arguments. */
-void rf_hook9(u32 lists, u32 *commands, u32 words) {
+static s32 menu_side(u32 lists, u32 *commands, u32 words, const struct bounds *b, u32 layer);
+static s32 slide(s32 side);
+
+void rf_hook9(u32 lists, u32 *commands, u32 words, u32 layer) {
   if (rf_button_icons_draw) rf_button_icons_draw(commands, words);
   follow(lists);
   if (held || as_drawn() || words > MAX_WORDS) return;
   struct bounds found = {32767, -32768, 32767, -32768};
-  if (!walk(lists, commands, words, &found)) return;
+  if (!walk(lists, commands, words, &found, 0)) return;
   if (found.left <= 0 && found.top <= 0 && found.right >= WIDTH && found.bottom >= HEIGHT) return;
   if (size() != ONE || (at.part && !apart)) {
     const u32 bytes = refine(lists, commands, words, 0), to = bytes ? take(bytes) : 0;
     if (to) refine(lists, commands, words, to);
   }
+  /* A menu's window, in its own place: which side it goes to, before it's squashed. */
+  const s32 side = menu_side(lists, commands, words, &found, layer);
   /* The scissor, and whatever still has whole pixels. */
-  walk(lists, commands, words, 0);
+  walk(lists, commands, words, 0, 0);
+  if (side) walk(lists, commands, words, 0, slide(side));
 }
 
 /* Whether a character is half as wide as its glyph (EU 0x08894874, for what the HUD prints). */
@@ -452,47 +513,302 @@ static void shrink_icon(u8 *icon) {
   *(s16 *)(icon + ICON_SIZE) = (s16)squash(*(s16 *)(icon + ICON_SIZE), 0, at.size);
 }
 
+/* Where a queued string or icon covers, as the printer will draw it. */
+static void queued_box(const u8 *queued, int text, struct bounds *b) {
+  const s16 *p = (const s16 *)queued;
+  s32 wide = 0, tall = 0;
+  if (text) {
+    const u16 *c = *(const u16 *const *)(queued + TEXT_CHARS);
+    const s32 half = queued[TEXT_W] >> 1;
+    s32 halves = 0, lines = 0;
+    for (u32 k = 0; c && rf_in_ram(c) && k < 256 && c[k]; k++) {
+      if (c[k] == '\n') {
+        lines++;
+        halves = 0;
+        continue;
+      }
+      halves += narrow(c[k]) ? 1 : 2;
+      if (halves * half > wide) wide = halves * half;
+    }
+    tall = lines * queued[TEXT_LINE] + queued[TEXT_H];
+  } else {
+    wide = tall = *(const s16 *)(queued + ICON_SIZE);
+  }
+  b->left = p[0];
+  b->top = p[1];
+  b->right = p[0] + wide;
+  b->bottom = p[1] + tall;
+}
+
+/*
+ * Text placed on purpose this frame: a string or icon by its place in its
+ * queue, and where it was when it was placed. One that's still there is drawn
+ * as it is, not moved with a menu's window.
+ */
+#define KEPT 64
+static struct {
+  u8 list, layer, index, pad;
+  s16 x, y;
+} kept_text[KEPT];
+static u32 kept_count;
+
 /* Shrinks and moves what's been queued on one list since the last turn. */
-static void settle_list(u8 *list, u32 bytes, u8 *from, u32 count, void (*shrink)(u8 *)) {
+static void settle_list(u8 *list, u32 bytes, u8 *from, u32 count, void (*shrink)(u8 *),
+                        u32 which, u32 layer) {
+  /* The queues start again each frame: so does what was kept. */
+  if (count < *from) kept_count = 0;
   const s32 by = at.edge * shift;
-  if (list && (by || at.size != ONE)) {
+  if (list && (by || shift_x || at.size != ONE)) {
     for (u32 k = *from; k < count; k++) {
       u8 *queued = list + k * bytes;
       if (at.size != ONE) shrink(queued);
+      *(s16 *)queued += (s16)shift_x;
       *(s16 *)(queued + 2) += (s16)by;
+    }
+  }
+  if (list && (at.fixed || holding)) {
+    for (u32 k = *from; k < count && kept_count < KEPT; k++) {
+      kept_text[kept_count].list = (u8)which;
+      kept_text[kept_count].layer = (u8)layer;
+      kept_text[kept_count].index = (u8)k;
+      kept_text[kept_count].x = *(s16 *)(list + k * bytes);
+      kept_text[kept_count++].y = *(s16 *)(list + k * bytes + 2);
     }
   }
   *from = (u8)count;
 }
 
-/* Ends one part of the frame, placed one way, and starts another's. */
-static void turn(const struct place *to) {
+static u32 width_choice(void);
+
+/* How far towards a side its part's draws are squashed: a tenth of the half screen a step. */
+static s32 reach(void) { return (s32)width_choice() * MIDDLE_X / 10; }
+
+static s32 rounded(float v) { return v < 0.0f ? -(s32)(0.5f - v) : (s32)(v + 0.5f); }
+
+/* Places what's been queued since the last turn as the part being drawn says. */
+static void settle_text(void) {
   u8 *printer = *rf_printer;
   if (printer) {
     for (u32 layer = 0; layer < LAYERS; layer++) {
       settle_list(*(u8 **)(printer + TEXT_LIST + layer * 4), TEXT_BYTES, &seen[0][layer],
-                  printer[TEXT_COUNT + layer], shrink_text);
+                  printer[TEXT_COUNT + layer], shrink_text, 0, layer);
       settle_list(printer + ICON_LIST + layer * ICON_LAYER, ICON_BYTES, &seen[1][layer],
-                  printer[ICON_COUNT + layer], shrink_icon);
+                  printer[ICON_COUNT + layer], shrink_icon, 1, layer);
     }
   }
+}
+
+/* Ends one part of the frame, placed one way, and starts another's. */
+static void turn(const struct place *to) {
+  settle_text();
   at = *to;
   home_y = at.edge == TOP ? 0 : at.edge == BOTTOM ? HEIGHT : MIDDLE_Y;
   about_y = home_y;
+  home_x = MIDDLE_X + at.side * reach();
+  about_x = home_x;
+  /* Drawn at the end of the frame, squashed towards the middle: x + (home - middle)(1/k - 1). */
+  shift_x = rounded((float)(home_x - MIDDLE_X) * (back_x - 1.0f));
 }
 
 static struct place outer; /* how rf_ratio_middle or rf_ratio_full found it */
 
 void rf_ratio_middle(void) {
   outer = at;
-  turn(&middle);
+  turn(&kept);
 }
 
 void rf_ratio_full(void) {
   struct place full = at;
   outer = at;
   full.size = ONE;
+  full.fixed = 1;
   turn(&full);
+}
+
+/* --- Menus' windows towards the sides on a wider screen (see the top). --- */
+
+#define MENU_LAYER 10 /* the HUD's layers from here on are its menus' */
+#define GROUPS 48
+#define MEMBERS 320
+#define NEAR 2 /* pieces this close are one window */
+#define DEAD 24 /* a window whose middle is this near the screen's stays in the middle */
+#define BESIDE 24 /* a submenu opens no further than this from the side of the window it's from */
+
+static struct {
+  struct bounds b;
+  s8 side;
+  u8 layer;
+  s8 parent; /* the window it opened beside (a submenu), whose side it takes; -1 none */
+  s8 pinned; /* its side is rf_ratio_side's */
+} groups[GROUPS];
+static struct {
+  u32 *commands;
+  u16 words;
+  u8 group;
+} members[MEMBERS];
+static s32 open_group = -1; /* the window whose pieces are coming */
+static s32 forced = RF_RATIO_AUTO; /* rf_ratio_side's */
+
+void rf_ratio_side(s32 side) {
+  forced = side == RF_RATIO_LEFT || side == RF_RATIO_RIGHT || side == 0 ? side : RF_RATIO_AUTO;
+  open_group = -1; /* what comes next is another window */
+}
+static u32 group_lists;     /* the lists object they're in */
+
+/* How far a side's draws move once squashed towards the middle: (about - middle)(1 - k). */
+static s32 slide(s32 side) {
+  return rounded((float)(side * reach()) * (1.0f - (float)kx / (float)ONE));
+}
+
+static s32 side_of(const struct bounds *b) {
+  const s32 middle2 = b->left + b->right; /* twice its middle */
+  return middle2 < 2 * (MIDDLE_X - DEAD) ? LEFT : middle2 > 2 * (MIDDLE_X + DEAD) ? RIGHT : 0;
+}
+
+static int inside(const struct bounds *in, const struct bounds *b) {
+  return b->left >= in->left - NEAR && b->right <= in->right + NEAR && b->top >= in->top - NEAR &&
+         b->bottom <= in->bottom + NEAR;
+}
+
+/* The smallest window drawn so far that `b` is inside, or -1. */
+static s32 around(const struct bounds *b) {
+  s32 best = -1, area = 0x7fffffff;
+  for (u32 g = 0; g < group_count; g++) {
+    const struct bounds *w = &groups[g].b;
+    const s32 a = (w->right - w->left) * (w->bottom - w->top);
+    if (inside(w, b) && a < area) best = (s32)g, area = a;
+  }
+  return best;
+}
+
+/* Which side queued text goes to: the window round it, else its own middle's. */
+static s32 text_side(const struct bounds *b) {
+  const s32 g = around(b);
+  return g >= 0 ? groups[g].side : side_of(b);
+}
+
+/* Whether a block is a glyph or icon the printer queued, and if so the side it goes to. */
+static int queued_side(const struct bounds *b, s32 *side) {
+  u8 *printer = *rf_printer;
+  if (!printer) return 0;
+  for (u32 layer = 0; layer < LAYERS; layer++) {
+    for (u32 which = 0; which < 2; which++) {
+      const u32 count = printer[(which ? ICON_COUNT : TEXT_COUNT) + layer];
+      u8 *list = which ? printer + ICON_LIST + layer * ICON_LAYER
+                       : *(u8 **)(printer + TEXT_LIST + layer * 4);
+      const u32 bytes = which ? ICON_BYTES : TEXT_BYTES;
+      if (!list || !rf_in_ram(list)) continue;
+      for (u32 k = 0; k < count; k++) {
+        const u8 *queued = list + k * bytes;
+        struct bounds q;
+        queued_box(queued, !which, &q);
+        if (!inside(&q, b)) continue;
+        *side = text_side(&q);
+        for (u32 n = 0; n < kept_count; n++) {
+          if (kept_text[n].list == which && kept_text[n].layer == layer && kept_text[n].index == k &&
+              kept_text[n].x == q.left && kept_text[n].y == q.top) {
+            *side = 0;
+          }
+        }
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+/*
+ * Whether window `b` sits beside window `w` as a submenu does by the row it
+ * opened from: its top within the other's height, and at its side. The game draws a submenu
+ * before the window it's from (the Item Box's Arrange Items: the submenu at x
+ * 176 to 264, then the menu at 16 to 176), so either can come first.
+ */
+static int beside(const struct bounds *b, const struct bounds *w) {
+  /* Its top by one of the rows: it may run on below (Change Equipment's six rows do). */
+  if (b->top < w->top - NEAR || b->top > w->bottom) return 0;
+  return (b->left >= w->right - BESIDE && b->left <= w->right + BESIDE) ||
+         (b->right <= w->left + BESIDE && b->right >= w->left - BESIDE);
+}
+
+/* Moves a window to a side, and the submenus that go with it. */
+static void place(u32 g, s32 side, u32 depth) {
+  const s32 by = slide(side) - slide(groups[g].side);
+  groups[g].side = (s8)side;
+  if (by) {
+    for (u32 m = 0; m < member_count; m++) {
+      if (members[m].group == g) walk(group_lists, members[m].commands, members[m].words, 0, by);
+    }
+  }
+  if (depth >= 4) return;
+  for (u32 c = 0; c < group_count; c++) {
+    if (c != g && groups[c].parent == (s8)g && groups[c].side != side) place(c, side, depth + 1);
+  }
+}
+
+/* After a window found from its pieces grows: what it's a submenu of, its side, and its submenus. */
+static void settle_group(u32 o) {
+  if (groups[o].pinned) return;
+  const struct bounds *b = &groups[o].b;
+  s32 p = groups[o].parent;
+  if (p >= 0 && !beside(b, &groups[p].b)) p = -1;
+  for (u32 g = 0; p < 0 && g < group_count; g++) {
+    if (g != o && groups[g].layer == groups[o].layer && groups[g].parent != (s8)o &&
+        beside(b, &groups[g].b)) {
+      p = (s32)g;
+    }
+  }
+  groups[o].parent = (s8)p;
+  const s32 side = p >= 0 ? groups[p].side : side_of(b);
+  if (side != groups[o].side) place(o, side, 0);
+  for (u32 g = 0; g < group_count; g++) {
+    if (g == o || (s32)g == p || groups[g].parent >= 0 || groups[g].pinned ||
+        groups[g].layer != groups[o].layer || !beside(&groups[g].b, b)) {
+      continue;
+    }
+    groups[g].parent = (s8)o;
+    if (groups[g].side != groups[o].side) place(g, groups[o].side, 0);
+  }
+}
+
+static s32 menu_side(u32 lists, u32 *commands, u32 words, const struct bounds *b, u32 layer) {
+  if (group_count == 0) open_group = -1;
+  if (layer < MENU_LAYER || at.fixed || holding || apart || kx == ONE || !reach()) return 0;
+  s32 side;
+  if (queued_side(b, &side)) return side;
+  const s32 g = forced != RF_RATIO_AUTO ? -1 : around(b);
+  if (g >= 0 && g != open_group) return groups[g].side;
+  /* A piece of the window coming, or the first of another; a forced window takes all that comes. */
+  const struct bounds *w = open_group >= 0 ? &groups[open_group].b : 0;
+  const int joins = w && (forced != RF_RATIO_AUTO ||
+                          (groups[open_group].layer == layer && b->left <= w->right + NEAR &&
+                           b->right >= w->left - NEAR && b->top <= w->bottom + NEAR &&
+                           b->bottom >= w->top - NEAR));
+  if (!joins) {
+    if (group_count == GROUPS) return side_of(b);
+    open_group = (s32)group_count++;
+    groups[open_group].b = *b;
+    groups[open_group].layer = (u8)layer;
+    groups[open_group].parent = -1;
+    groups[open_group].pinned = forced != RF_RATIO_AUTO;
+    groups[open_group].side = (s8)(forced != RF_RATIO_AUTO ? forced : side_of(b));
+    group_lists = lists;
+    settle_group((u32)open_group);
+  } else {
+    struct bounds *w = &groups[open_group].b;
+    if (b->left < w->left) w->left = b->left;
+    if (b->right > w->right) w->right = b->right;
+    if (b->top < w->top) w->top = b->top;
+    if (b->bottom > w->bottom) w->bottom = b->bottom;
+    group_lists = lists;
+    settle_group((u32)open_group);
+  }
+  group_lists = lists;
+  if (member_count < MEMBERS) {
+    members[member_count].commands = commands;
+    members[member_count].words = (u16)words;
+    members[member_count++].group = (u8)open_group;
+  }
+  return groups[open_group].side;
 }
 
 void rf_ratio_middle_done(void) { turn(&outer); }
@@ -520,16 +836,30 @@ static u32 hud_size(void) {
   return chosen_size(d ? d->hud_size : 0, rf_hud_size);
 }
 
-/* The HUD's parts: the edge each goes to, the corner it shrinks towards and its size's setting. */
+/* How far out the HUD sits on a wider screen: from 16:9's sides (0) to the screen's (10). */
+#define WIDTHS 11
+static u32 width_choice(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u32 saved = d ? d->hud_width : 0;
+  const u32 c = saved && saved <= WIDTHS ? saved - 1 : (u32)rf_hud_width - 1;
+  return c < WIDTHS ? c : 0;
+}
+
+/*
+ * The HUD's parts: the edge each goes to, the corner it shrinks towards, its
+ * size's setting, the side it goes towards, and a box round where the game
+ * draws it, for the width's panel to show.
+ */
 enum { PANEL, MAP, ITEMS, REST, AMMO };
 static const struct {
-  signed char edge;
+  signed char edge, side;
   s16 x, y;
   u32 (*size)(void);
+  s16 left, top, right, bottom;
 } parts[] = {
-    [PANEL] = {TOP, 8, 8, hud_size},
-    [MAP] = {TOP, 468, 32, map_size}, /* drawn 152 x 152 at (316, 32) */
-    [ITEMS] = {BOTTOM, 472, 260, hud_size},
+    [PANEL] = {TOP, LEFT, 8, 8, hud_size, 8, 6, 200, 46},
+    [MAP] = {TOP, RIGHT, 468, 32, map_size, 316, 32, 468, 184}, /* drawn 152 x 152 at (316, 32) */
+    [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 384, 222, 472, 260},
 };
 
 static void pin(u8 *arg) {
@@ -548,8 +878,10 @@ static void pin(u8 *arg) {
     next.size = sizes[parts[part].size()];
     next.x = parts[part].x;
     next.y = parts[part].y;
+    next.side = parts[part].side;
     next.part = 1;
   }
+  next.fixed = 1;
   turn(&next);
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   turn(&was);
@@ -598,11 +930,130 @@ static const struct rf_setting map_setting = {
     set_map,
 };
 
+/* --- The HUD's width on a wider screen, and the panel that shows it as it's moved. --- */
+
+static const char *const width_names[WIDTHS] = {"16:9", "10%", "20%", "30%", "40%", "50%",
+                                                "60%", "70%", "80%", "90%", "FULL"};
+static u8 width_was; /* the save's choice when the panel opened, for a cancel */
+
+static void set_width(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < WIDTHS) d->hud_width = (u8)(choice + 1);
+}
+
+/* The window's rect, as menu.c's and link.c's: window() reads it. */
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u8 line_height, pad[3];
+} width_rect;
+
+#define WINDOW_W 256
+#define WINDOW_LINES 3
+#define WINDOW_ROW 16
+#define LINE_W 2 /* the bounds' lines, in the frame's pixels */
+static char width_text[128];
+
+/* Where a part's x lands in the frame on this screen: shrunk, then squashed towards its side. */
+static s32 part_x(u32 part, s32 x) {
+  return squash(squash(x, parts[part].x, sizes[parts[part].size()]), MIDDLE_X + parts[part].side * reach(), kx);
+}
+static s32 part_y(u32 part, s32 y) { return squash(y, parts[part].y, sizes[parts[part].size()]); }
+
+static void fill(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
+  rf_call9(rf_fill, (u32)hud, (u32)x & 0xffff, (u32)y & 0xffff, (u32)w, (u32)h, rgb >> 16,
+           (rgb >> 8) & 0xff, rgb & 0xff, alpha);
+}
+
+static void draw_width(u8 *hud, u8 *printer) {
+  (void)printer;
+  const int wider = kx != ONE;
+  /* In the frame's own pixels: the stretch puts its sides on the screen's. */
+  rf_ratio_hold();
+  fill(hud, 0, 0, WIDTH, HEIGHT, 0x000000, 0x90);
+  /* 16:9's sides, dim, and where the HUD's sides are now, bright. */
+  const s32 inner = squash(0, MIDDLE_X, kx), outer_x = squash(0, MIDDLE_X - reach(), kx);
+  if (wider) {
+    fill(hud, inner - LINE_W / 2, 0, LINE_W, HEIGHT, 0x808080, 0xa0);
+    fill(hud, WIDTH - inner - LINE_W / 2, 0, LINE_W, HEIGHT, 0x808080, 0xa0);
+  }
+  fill(hud, outer_x, 0, LINE_W, HEIGHT, 0xf0b040, 0xff);
+  fill(hud, WIDTH - outer_x - LINE_W, 0, LINE_W, HEIGHT, 0xf0b040, 0xff);
+  for (u32 k = PANEL; k <= ITEMS; k++) {
+    const s32 left = part_x(k, parts[k].left), right = part_x(k, parts[k].right);
+    const s32 top = part_y(k, parts[k].top), bottom = part_y(k, parts[k].bottom);
+    fill(hud, left, top, right - left, bottom - top, 0xf0b040, 0x70);
+  }
+  rf_ratio_done();
+
+  char *p = rf_copy(width_text, "~C05HUD width~C00   ");
+  p = rf_copy(p, width_names[width_choice()]);
+  p = rf_copy(p, "\n");
+  const int cross = rf_confirm_button() == RF_BUTTON_CROSS;
+  p = rf_copy(p, cross ? "~B09 Move   ~B01 OK   ~B00 Cancel\n" : "~B09 Move   ~B00 OK   ~B01 Cancel\n");
+  if (!wider) p = rf_copy(p, "Only on screens wider than 16:9.");
+  *p = 0;
+  /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
+  static width_rect box;
+  box.w = WINDOW_W, box.h = 18 + WINDOW_LINES * WINDOW_ROW;
+  box.x = (WIDTH - WINDOW_W) / 2, box.y = (u16)(HEIGHT - 8 - box.h);
+  box.glyph_w = box.glyph_h = 14;
+  box.colour = box.style = 0;
+  box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
+  box.line_height = WINDOW_ROW;
+  ((void (*)(u8 *, const width_rect *, const char *, u32))rf_window)(hud, &box, width_text, 0xff);
+}
+
+/* Left and right move the sides; confirm or START keeps them, back puts them as they were. */
+static u32 width_buttons(u32 pressed) {
+  struct rf_save_data *d = rf_save_data();
+  if (!d) return 1;
+  const u32 c = width_choice();
+  if ((pressed & RF_BUTTON_LEFT) && c) set_width(c - 1);
+  if ((pressed & RF_BUTTON_RIGHT) && c + 1 < WIDTHS) set_width(c + 1);
+  if (pressed & (rf_confirm_button() | RF_BUTTON_START)) return 1;
+  if (pressed & rf_back_button()) {
+    d->hud_width = width_was;
+    return 1;
+  }
+  return 0;
+}
+
+/* Global for the tests, which press its buttons and draw it. */
+const struct rf_panel rf_ratio_width_panel = {draw_width, width_buttons};
+
+/* The row opens the panel, whichever button changed it; without one it steps. */
+static void open_width(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (!rf_menu_panel || !rf_fill || !rf_window) {
+    set_width(choice);
+    return;
+  }
+  width_was = d ? d->hud_width : 0;
+  rf_menu_panel(&rf_ratio_width_panel);
+}
+
+const struct rf_setting rf_ratio_width_setting = {
+    "HUD width",
+    "On a screen wider than\n16:9, how far out to its\nsides the HUD and menus\nsit. Press to move them\nand see where they go.",
+    width_names,
+    WIDTHS,
+    width_choice,
+    open_width,
+};
+
 void rf_ratio_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   at = middle;
   home_y = MIDDLE_Y;
+  home_x = MIDDLE_X;
+  shift_x = 0;
+  holding = 0;
+  group_count = member_count = kept_count = 0;
+  open_group = -1;
+  forced = RF_RATIO_AUTO;
   apart = 0;
   spare_buffer = spare_used = spare_filled = 0;
   rf_on(RF_HOOK_MENU, pin);
