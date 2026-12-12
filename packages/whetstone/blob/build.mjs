@@ -20,6 +20,7 @@ const BLOBS = {
   calmSmalls: [["calm-smalls.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   dung: [["dung.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  roam: [["roam.c"], "src/blob"],
   felyneFling: [["felyne-fling.c"], "src/blob"],
   poogie: [["poogie.c"], "src/blob"],
   keyQuests: [["key-quests.c"], "src/blob"],
