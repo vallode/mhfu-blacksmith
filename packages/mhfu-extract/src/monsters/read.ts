@@ -16,6 +16,7 @@ import {
   readUnindexedCarves,
   type RewardTableLocation,
 } from "./rewards.js";
+import { readSpeciesScales } from "./species-scales.js";
 import type { MonsterTables } from "../emit/monsters.js";
 
 export interface MonsterTablesWithLocations extends MonsterTables {
@@ -57,6 +58,7 @@ export function readMonsterTables(
     capBreak: readCapBreakTables(overlays.gameSub, rewards.capBreak),
     carveCounts: readCarveCounts(overlays.gameSub, rewards.carves),
     multipliers: locateMultiplierTables(overlays.gameTask),
+    speciesScales: readSpeciesScales(overlays.gameTask),
     locations: { chunks: chunksAt, rewards, breaks: breaks ? breakTable : null },
   };
 }

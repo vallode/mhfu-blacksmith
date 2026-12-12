@@ -328,6 +328,32 @@ test("readRewardList rejects lists that run on or leave the overlay", () => {
   assert.equal(readRewardList(ovl, 0x08900000, false), null);
 });
 
+test("emitMonsters takes a species' own draw scale over its chunk's", () => {
+  const task = buildGameTask();
+  const sub = buildGameSub();
+  const rewards = locateRewardTables(sub)!;
+  const tables = {
+    chunks: readMonsterChunks(task, EU_CHUNKS),
+    carves: readCarveTables(sub, rewards.carves),
+    unindexedCarves: readUnindexedCarves(sub, rewards.carves),
+    capBreak: readCapBreakTables(sub, rewards.capBreak),
+  };
+  const scaleOf = (output: ReturnType<typeof emitMonsters>, name: string) =>
+    (output as Record<string, { monsters: Record<string, unknown>[] }>)[
+      "monsters/flying-wyvern.json"
+    ]!.monsters.find((m) => m.name === name)!.base_scale;
+  const rathianId = 1;
+  assert.equal(scaleOf(emitMonsters(tables), "Rathian"), 1);
+  assert.equal(
+    scaleOf(emitMonsters({ ...tables, speciesScales: new Map([[rathianId, 0.8]]) }), "Rathian"),
+    0.8,
+  );
+  assert.equal(
+    scaleOf(emitMonsters({ ...tables, speciesScales: new Map([[24, 0.8]]) }), "Rathian"),
+    1,
+  );
+});
+
 test("emitMonsters names parts and groups through overlay/monsters.json", () => {
   const task = buildGameTask();
   const sub = buildGameSub();

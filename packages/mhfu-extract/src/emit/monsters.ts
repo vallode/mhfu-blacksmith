@@ -9,7 +9,8 @@
  * overlay maps are emitted. Values stay numeric: hitzones as numbers under
  * the site's column keys, drops as `{ itemId, name, chance, amount }` with
  * the item's name (`strings/names.ts`). `base_hp` is the chunk's base HP, `base_scale`
- * the size the game draws the model at; `tolerances` its status tolerances (`siteTolerances`). `breaks` lists the parts behind each
+ * the size the game draws the model at: the chunk's, or the one a species'
+ * own setup puts in its place (`monsters/species-scales.ts`); `tolerances` its status tolerances (`siteTolerances`). `breaks` lists the parts behind each
  * of the monster's break rewards (`monsters/breaks.ts`, `overlay/breaks.ts`),
  * named after its `break …` drop group. `flinch_thresholds` is each body
  * part's flinch threshold (`hitzones.ts` `readFlinchThresholds`).
@@ -80,8 +81,9 @@ export interface EmittedMonster {
   base_hp: number;
   /**
    * The size the game draws the model at, against the model's own units, at
-   * size 100 (`emChunk` +0x40, BaseScale): the site's viewer sizes the hunter
-   * against it.
+   * size 100 (`emChunk` +0x40, BaseScale, or the species' own scale where its
+   * setup replaces it, `monsters/species-scales.ts`): the site's viewer sizes
+   * the hunter against it.
    */
   base_scale: number;
   hitzones?: Record<string, Record<string, number>>;
@@ -233,6 +235,11 @@ export interface MonsterTables {
   effects?: Map<number, SiteEffects> | null;
   /** Trap, bomb and meat effects by emID (EU only); absent, monsters get none. */
   itemEffects?: Map<number, ItemEffects> | null;
+  /**
+   * Draw scales a species' own setup puts in place of its chunk's, by emID
+   * (`monsters/species-scales.ts`); absent, every monster takes its chunk's.
+   */
+  speciesScales?: Map<number, number> | null;
 }
 
 const BREAK_LABEL = /^break\s+/i;
@@ -426,7 +433,7 @@ export function emitMonsters(tables: MonsterTables): EmitOutput {
       ...(description ? { description } : {}),
       base_hp: chunk.baseHp,
       // An f32: 0.95 reads as 0.949999988.
-      base_scale: Math.round(chunk.baseScale * 1e4) / 1e4,
+      base_scale: Math.round((tables.speciesScales?.get(entry.id) ?? chunk.baseScale) * 1e4) / 1e4,
       tolerances: siteTolerances(chunk.tolerances),
     };
     if (chunk.multiplierSet === 0) monster.small = true;
