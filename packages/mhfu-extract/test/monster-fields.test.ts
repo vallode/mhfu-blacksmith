@@ -241,3 +241,8 @@ test("drops toSite writes the disc's groups when nothing is committed", () => {
     },
   });
 });
+
+test("drops toSite keeps the committed drops when the disc has none", () => {
+  const committed = { "low rank": { capture: [{ name: "Screamer", chance: "100%" }] } };
+  assert.equal(toSite(DROPS, undefined, site({}, committed), ctx), committed);
+});
