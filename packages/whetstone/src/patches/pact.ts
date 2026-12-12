@@ -160,6 +160,7 @@ import {
 import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { prepareAdded } from "./pact-added.js";
+import { prepareInfest } from "./pact-infest.js";
 import { findSoundExterns } from "./send-all.js";
 import { isPlayable, questTier } from "../game/tiers.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
@@ -827,6 +828,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       if (typeof hit === "string") reports.push(notApplied("Hunter's Pact Bloodthirst", hit));
       if (typeof added === "string") reports.push(notApplied("Hunter's Pact Added monster", added));
       else Object.assign(data, added.data);
+      // Infested: each map's small monster areas, and the game's spawn.
+      const infest = prepareInfest(game, edits);
+      if (typeof infest === "string") reports.push(notApplied("Hunter's Pact Infested", infest));
+      else Object.assign(data, infest.data);
       return {
         objects: pactObjects(),
         externs: {

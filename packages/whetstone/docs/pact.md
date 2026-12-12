@@ -72,6 +72,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Added monster: another to hunt          | 2/3    |
 | Soullink: Comrade / party shares health | 2      |
 | Bloodthirst: drains, hits heal          | 2      |
+| Infested: small monsters keep coming    | 2      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -249,8 +250,8 @@ nor Bleeding, whose drain would take everyone's health down with it.
 - Nothing is changed once the quest is over, or on a member with no most
   health.
 
-The penalties that change the large monsters (Hunted, Frenzied, Unseen,
-Cloaked and Added monster) have [a page of their own](pact-monsters.md).
+The penalties that change the monsters (Hunted, Frenzied, Unseen, Cloaked,
+Added monster and Infested) have [a page of their own](pact-monsters.md).
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
