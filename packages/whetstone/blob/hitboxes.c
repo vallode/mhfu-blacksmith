@@ -294,6 +294,7 @@ static const struct rf_setting setting = {
     MODES,
     on,
     set_on,
+    RF_GROUP_NUMBERS,
 };
 
 void rf_hitboxes_init(u32 reason, u8 *save) {

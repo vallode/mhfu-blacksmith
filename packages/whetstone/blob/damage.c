@@ -582,6 +582,7 @@ static const struct rf_setting setting = {
     MODES,
     get_mode,
     set_mode,
+    RF_GROUP_NUMBERS,
 };
 
 static const char *const status_names[2] = {"OFF", "ON"};
@@ -597,6 +598,7 @@ static const struct rf_setting status_setting = {
     2,
     get_status,
     set_status,
+    RF_GROUP_NUMBERS,
 };
 
 void rf_damage_init(u32 reason, u8 *save) {

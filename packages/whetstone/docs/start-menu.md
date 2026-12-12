@@ -13,10 +13,23 @@ Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
 Red), the true raw and element (Off, On), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
-Up and down pick a setting; left, right and × change it; ○ goes back to the
-menu and START closes it. A page holds 12 settings, and the window has room for 36 (three pages): L and R turn the pages,
-up and down run on into them, and the title bar shows which one is open
-(L 1/2 R). The choice is kept in Whetstone's save data, so it
+The settings are in six tabs: HUD (HUD size, minimap size, HUD at edges,
+area exit glow, sharpness edge), Numbers (monster health, damage and status
+numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
+of view, camera distance and tilt, target camera and its mark, photo mode),
+Hunter (helmet, silhouette, left-handed), Accessibility (light sensitivity,
+color-blind mode, button icons) and Online (Online, Link to Discord). The
+row under the title bar names the tab, which of how many it is, and L and R
+either side: L and R turn the tabs, round, skipping any with nothing in it,
+and keep the cursor on the same line (or the tab's last). Up and down pick a
+setting in the tab, round; left, right and × change it; ○ goes back to the
+menu and START closes it. The window is as tall as the tallest tab, so it
+doesn't change size from tab to tab, and the tab stays the one last open
+until the game is loaded again. A tab holds 11 rows a page; one with more
+goes on into a second page as up and down reach it. The window has room for
+36 settings in all. A setting names its tab in its `group` (`RF_GROUP_*`,
+`struct rf_setting` in `blob/rf.h`), and its tab lists them in the order
+they were added. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,

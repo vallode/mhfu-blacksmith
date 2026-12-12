@@ -804,7 +804,16 @@ struct rf_setting {
   u32 count;
   u32 (*get)(void);
   void (*set)(u32 choice);
+  u32 group; /* its tab in the window: RF_GROUP_* */
 };
+/* The Whetstone window's tabs, in order (menu.c names them). */
+#define RF_GROUP_HUD 0
+#define RF_GROUP_NUMBERS 1
+#define RF_GROUP_CAMERA 2
+#define RF_GROUP_HUNTER 3
+#define RF_GROUP_ACCESS 4
+#define RF_GROUP_ONLINE 5
+#define RF_GROUPS 6
 void rf_add_setting(const struct rf_setting *setting);
 
 /*

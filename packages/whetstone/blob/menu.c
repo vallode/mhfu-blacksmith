@@ -6,10 +6,12 @@
  * back to the menu and START closes it, as the game's Options do. A setting
  * can open a panel over the window (rf_menu_panel): it then gets every button
  * and is drawn alone until it closes. Settings
- * past a window's rows go on further pages: L and R turn them, and the title
- * bar counts them. On the entry, the menu's help bar says what it is. A
- * setting keeps its choice in Whetstone's save data, through its own get and
- * set. See ../docs/code-loader.md (hook 8) and src/patches/menu.ts, which
+ * are grouped in tabs by their group (RF_GROUP_*): the tab's row under the
+ * title bar names the one shown, and L and R turn them. A tab with more
+ * settings than the window's rows goes on to further pages, which up and down
+ * run on into, and the title bar counts them. On the entry, the menu's help
+ * bar says what it is. A setting keeps its choice in Whetstone's save data,
+ * through its own get and set. See ../docs/code-loader.md (hook 8) and src/patches/menu.ts, which
  * finds the game's addresses below on each disc.
  *
  * Hooks: the menu hook (RF_HOOK_MENU) has each menu's label, choose, run
@@ -47,12 +49,16 @@ static const struct {
 
 /* test/blob-link.test.ts checks the features' settings fit. */
 #define MAX_SETTINGS 36
-#define PAGE_ROWS 12 /* the window fits 12 rows above the screen's bottom */
+#define PAGE_ROWS 11 /* the window fits the tab's row and 11 more above the screen's bottom */
 static const struct rf_setting *settings[MAX_SETTINGS];
 static u32 count;
 static u8 *hud; /* while the window is open */
 static u32 which; /* its menu */
-static u8 row; /* its page is the one shown */
+static u8 tab;  /* the group shown: kept while the game runs */
+static u8 row;  /* in the tab; its page is the one shown */
+static const struct rf_setting *shown_tab[MAX_SETTINGS]; /* the tab's settings */
+static const char *const tab_names[RF_GROUPS] = {"HUD",    "Numbers",       "Camera",
+                                                 "Hunter", "Accessibility", "Online"};
 static u8 helped; /* the help bar's bit when the window opened */
 static const struct rf_panel *panel; /* open over the window: it has the buttons */
 
@@ -78,13 +84,35 @@ static int showing(const u8 *q) {
 static void draw(u8 *q);
 static void describe(const u8 *q, u32 menu);
 
-static u32 pages(void) { return (count + PAGE_ROWS - 1) / PAGE_ROWS; }
+static u32 group_of(const struct rf_setting *s) { return s->group < RF_GROUPS ? s->group : 0; }
 
-/* To the page `by` on, round, on the same line or the last page's last. */
+/* Group `g`'s settings, in the order they were added, into `out` (if given): how many. */
+static u32 in_group(u32 g, const struct rf_setting **out) {
+  u32 n = 0;
+  for (u32 k = 0; k < count; k++) {
+    if (group_of(settings[k]) != g) continue;
+    if (out) out[n] = settings[k];
+    n++;
+  }
+  return n;
+}
+
+/* To the tab `by` on that has settings, round, on the same line or its last. */
 static void turn(s32 by) {
-  const u32 page = (row / PAGE_ROWS + pages() + (u32)by) % pages();
-  const u32 to = page * PAGE_ROWS + row % PAGE_ROWS;
-  row = (u8)(to < count ? to : count - 1);
+  u32 g = tab;
+  for (u32 k = 0; k < RF_GROUPS; k++) {
+    g = (g + RF_GROUPS + (u32)by) % RF_GROUPS;
+    if (in_group(g, 0)) break;
+  }
+  tab = (u8)g;
+  const u32 n = in_group(g, 0);
+  if (row >= n) row = (u8)(n - 1);
+}
+
+/* The tab's settings into shown_tab, moving off a tab with none: how many. */
+static u32 current(void) {
+  if (!in_group(tab, 0)) row = 0, turn(1);
+  return in_group(tab, shown_tab);
 }
 
 static void step(const struct rf_setting *s, s32 by) {
@@ -222,12 +250,15 @@ static void menu(u8 *arg) {
         if (!(b & RF_BUTTON_START)) hud[HUD_HELP] |= helped;
         hud = 0;
       } else {
-        if (b & RF_BUTTON_UP) row = row ? row - 1 : (u8)(count - 1);
-        if (b & RF_BUTTON_DOWN) row = row + 1 < count ? row + 1 : 0;
-        if (b & RF_BUTTON_L) turn(-1);
-        if (b & RF_BUTTON_R) turn(1);
-        if (b & (RF_BUTTON_RIGHT | confirm)) step(settings[row], 1);
-        if (b & RF_BUTTON_LEFT) step(settings[row], -1);
+        u32 n = current();
+        if (b & RF_BUTTON_UP) row = row ? row - 1 : (u8)(n - 1);
+        if (b & RF_BUTTON_DOWN) row = row + 1 < n ? row + 1 : 0;
+        if (b & (RF_BUTTON_L | RF_BUTTON_R)) {
+          turn((b & RF_BUTTON_R) ? 1 : -1);
+          n = current();
+        }
+        if (b & (RF_BUTTON_RIGHT | confirm)) step(shown_tab[row], 1);
+        if (b & RF_BUTTON_LEFT) step(shown_tab[row], -1);
       }
     }
   }
@@ -281,15 +312,20 @@ typedef struct {
  */
 static const rf_rect help_rect = {8, LIST_Y, 216, 112, GLYPH, GLYPH, 0, 0, 16, LIST_Y + 9, 16, {0}};
 
-#define PAGES_W 56 /* the page count's width and the gap after it, left of the version */
+#define BUTTON_W 14 /* a ~B button icon's width */
 #define NAME_ROOM 24
 /* Names copied 4-aligned: box() stops at a u16 0xFFFF in the pointer array. */
-static char names[MAX_SETTINGS][NAME_ROOM] __attribute__((aligned(4)));
-static const char *name_list[MAX_SETTINGS];
+static char names[PAGE_ROWS + 1][NAME_ROOM] __attribute__((aligned(4)));
+static const char *name_list[PAGE_ROWS + 1];
 static const char title[] = " Whetstone~C00";
 static const char value_format[] = "~C05%s~C00";
-static const char version_format[] = "%s";
-static const char pages_format[] = "~B04%d/%d~B05";
+static const char version_format[] = "%s"; /* and the tab row's buttons */
+static const char tab_format[] = "~C05%s~C00  %d/%d"; /* the tab's name, and which of how many */
+#define TAB_EXTRA 5 /* the columns after the name: "  3/6" */
+#define PAGE_GAP 2 /* columns between a long tab's page count and the version */
+static char page_text[8]; /* that count, "2/2" */
+static const char button_l[] = "~B04";
+static const char button_r[] = "~B05";
 
 /* The entry's help, in the bar under the START menu (its rect is EU 0x08938654). */
 #define ENTRY_HELP_X 224
@@ -348,16 +384,28 @@ static void draw(u8 *q) {
     return;
   }
 
-  /* The window keeps its height from page to page. */
+  /* The window keeps its height from tab to tab and page to page: the tallest tab's. */
+  const u32 n = current();
+  u32 tall = 0, tabs = 0, place = 0;
+  for (u32 g = 0; g < RF_GROUPS; g++) {
+    const u32 k = in_group(g, 0);
+    if (!k) continue;
+    if (k > tall) tall = k;
+    tabs++;
+    if (g == tab) place = tabs;
+  }
+  if (tall > PAGE_ROWS) tall = PAGE_ROWS;
   const u32 top = row - row % PAGE_ROWS;
-  const u32 tall = count > PAGE_ROWS ? PAGE_ROWS : count;
-  const u32 shown = count - top > PAGE_ROWS ? PAGE_ROWS : count - top;
+  const u32 shown = n - top > PAGE_ROWS ? PAGE_ROWS : n - top;
+  /* Row 0 is the tab's, printed over an empty name. */
+  names[0][0] = 0;
+  name_list[0] = names[0];
   for (u32 k = 0; k < shown; k++) {
-    const char *from = settings[top + k]->name;
-    u32 n = 0;
-    while (from[n] && n < NAME_ROOM - 1) names[k][n] = from[n], n++;
-    names[k][n] = 0;
-    name_list[k] = names[k];
+    const char *from = shown_tab[top + k]->name;
+    u32 c = 0;
+    while (from[c] && c < NAME_ROOM - 1) names[k + 1][c] = from[c], c++;
+    names[k + 1][c] = 0;
+    name_list[k + 1] = names[k + 1];
   }
   rf_list l;
   const u16 line = GLYPH + 2;
@@ -365,9 +413,9 @@ static void draw(u8 *q) {
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 5, l.style = 3;
   l.w = (u16)(((GLYPH * LIST_COLUMNS) / 2 + 0x17) & 0x7ff8);
-  l.h = (u16)(line * (tall + 1) + 0x10);
+  l.h = (u16)(line * (tall + 2) + 0x10);
   l.text_x = (s16)(l.x + 8), l.text_y = (s16)(l.y + 0x19);
-  l.line_height = line, l.rows = (u16)shown;
+  l.line_height = line, l.rows = (u16)(shown + 1);
   l.names = name_list;
   l.flags = 0x8000c040;
   l.bar_x = (u16)(l.x + 6), l.bar_y = (u16)(l.text_y - 2), l.bar_w = (u16)(l.w - 12);
@@ -375,28 +423,49 @@ static void draw(u8 *q) {
   l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
   rf_call8(rf_box, (u32)q, (u32)&l, (u32)title, (u32)-1, ALPHA, NAMES_STRINGS, 0, 0);
   /* The disc's version at the title bar's right end. */
-  const u32 version_x = l.x + l.w - 8 - rf_length(rf_version) * GLYPH_ADVANCE;
-  rf_call8(rf_print, (u32)printer, version_x,
+  const u32 right = l.x + l.w - 8;
+  rf_call8(rf_print, (u32)printer, right - rf_length(rf_version) * GLYPH_ADVANCE,
            l.title_y, (u32)version_format, (u32)rf_version, 0, 0, 0);
-  if (pages() > 1) {
-    rf_call8(rf_print, (u32)printer, version_x - PAGES_W, l.title_y, (u32)pages_format,
-             top / PAGE_ROWS + 1, pages(), 0, 0);
+
+  /* A long tab's page, left of the version. */
+  if (n > PAGE_ROWS) {
+    char *p = page_text;
+    p = rf_number(p, top / PAGE_ROWS + 1);
+    *p++ = '/';
+    p = rf_number(p, (n + PAGE_ROWS - 1) / PAGE_ROWS);
+    *p = 0;
+    rf_call8(rf_print, (u32)printer,
+             right - (rf_length(rf_version) + PAGE_GAP + rf_length(page_text)) * GLYPH_ADVANCE,
+             l.title_y, (u32)version_format, (u32)page_text, 0, 0, 0);
   }
 
+  /* The tab's row: L, its name in the middle and which it is, R. */
+  if (tabs > 1) {
+    rf_call8(rf_print, (u32)printer, (u32)l.text_x, (u32)l.text_y, (u32)version_format,
+             (u32)button_l, 0, 0, 0);
+    rf_call8(rf_print, (u32)printer, right - BUTTON_W, (u32)l.text_y, (u32)version_format,
+             (u32)button_r, 0, 0, 0);
+  }
+  const char *tab_name = tab_names[tab];
+  const u32 tab_x =
+      l.x + l.w / 2 - (rf_length(tab_name) + (tabs > 1 ? TAB_EXTRA : 0)) * GLYPH_ADVANCE / 2;
+  rf_call8(rf_print, (u32)printer, tab_x, (u32)l.text_y,
+           (u32)(tabs > 1 ? tab_format : value_format), (u32)tab_name, place, tabs, 0);
+
   for (u32 k = 0; k < shown; k++) {
-    const struct rf_setting *s = settings[top + k];
+    const struct rf_setting *s = shown_tab[top + k];
     u32 choice = s->get();
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
     const u32 x = l.x + VALUE_X - rf_length(value) * GLYPH_ADVANCE / 2;
-    rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + k * line), (u32)value_format, (u32)value,
-             0, 0, 0);
+    rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + (k + 1) * line), (u32)value_format,
+             (u32)value, 0, 0, 0);
   }
-  rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X), (u32)(l.text_y + (row - top) * line),
-           ARROWS_W, ARROWS_ALPHA, 0, 0, 0);
-  if (settings[row]->help) {
+  rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X),
+           (u32)(l.text_y + (row - top + 1) * line), ARROWS_W, ARROWS_ALPHA, 0, 0, 0);
+  if (shown_tab[row]->help) {
     ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &help_rect,
-                                                                    settings[row]->help, ALPHA);
+                                                                    shown_tab[row]->help, ALPHA);
   }
 
   q[HUD_LAYER] = hud_layer;
@@ -407,6 +476,8 @@ void rf_menu_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   count = 0;
+  tab = 0;
+  row = 0;
   hud = 0;
   panel = 0;
   entry_count[0] = entry_count[1] = 0;
