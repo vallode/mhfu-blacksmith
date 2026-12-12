@@ -39,7 +39,7 @@
  *   (types 0 to 3 at `+0x1F`, owner kind 0 at `+0x0F`, owner `+0x4E9 == 5`)
  *   above `threshold`, or `threshold` otherwise.
  * - `ELEMENT_READS` scales elements as `value × f × √f` (`f = mv / threshold`).
- * - `STATUS_BUILDUP` calls `baseMv` for Poison (1), Paralysis (2) and Sleep (4)
+ * - `STATUS_BUILDUP` calls `baseMv` for Sleep (1), Poison (2) and Paralysis (4)
  *   and adds `round(value × mv / threshold)` directly into the s16 buildup
  *   counters, leaving KO (8), hunter-targeted statuses, kicks, Felyne comrades
  *   and Gunner shots unchanged. `game_task`'s affinity code is untouched.
@@ -99,8 +99,8 @@ export const ELEMENT_READS = [
 
 /**
  * `game_sub`'s status buildup function (EU 0x09C44F08, `(monster=$a0, attack=$a1)`):
- * adds `+0x2A` into the target's s16 counters for Paralysis (`+0x390` or hunter
- * `+0x1118`), Sleep (`+0x392`), Poison (`+0x38C`), KO (`+0x38E`), and hunter
+ * adds `+0x2A` into the target's s16 counters for Poison (`+0x390`, or a hunter's
+ * `+0x1118`), Paralysis (`+0x392`), Sleep (`+0x38C`), the tranquilizer (`+0x38E`), and hunter
  * statuses (`0x200`..`0x1000`). Pure register/offset code, identical across discs.
  */
 export const STATUS_BUILDUP = [
@@ -329,7 +329,7 @@ export function assembleStatusBuildup(threshold: number, baseMvVaddr: number): n
 
   // Apply all status flags identically to vanilla STATUS_BUILDUP.
   a.label("apply");
-  // Paralysis (0x02): hunter special (+0x2D bit 0x80) when target[0x1E9] == 0, else +0x390.
+  // Poison (0x02; labelled "para" below): hunter special (+0x2D bit 0x80) when target[0x1E9] == 0, else +0x390.
   a.i(ANDI, t0, t1, 2);
   a.branch(BEQ, t1, zero, "sleep");
   a.i(LBU, a0, t2, 0x1e9); // delay slot: always loads target[0x1E9] (0 = hunter)
@@ -348,7 +348,8 @@ export function assembleStatusBuildup(threshold: number, baseMvVaddr: number): n
   a.r(t3, a3, t3, 0, ADDU);
   a.i(SH, a0, t3, 0x390);
 
-  // Sleep (0x04 -> +0x392), Poison (0x01 -> +0x38C), KO (0x08 -> +0x38E, unscaled).
+  // Paralysis (0x04 -> +0x392), Sleep (0x01 -> +0x38C) and the tranquilizer (0x08 -> +0x38E,
+  // unscaled), under the labels "sleep", "poison" and "ko".
   const addStatus = (name: string, next: string, flag: number, offset: number, valReg: number) => {
     a.label(name);
     a.i(ANDI, t0, t1, flag);

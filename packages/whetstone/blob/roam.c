@@ -162,7 +162,7 @@ static void learn(struct roamer *r, u8 *m) {
   r->seed = 0;
   r->last_area = *(u16 *)(m + UNIT_AREA);
   if (r->em >= ROAM_SPECIES || r->map >= ROAM_MAPS || (rf_roam_native[r->em] >> r->map) & 1) return;
-  if ((s8)rf_em_chunks[r->em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0 || rf_monster_is_siege(m) || r->em == YAMA_TSUKAMI)
+  if (!rf_em_is_large(rf_em_chunks, r->em) || rf_monster_is_siege(m) || r->em == YAMA_TSUKAMI)
     return;
   if (!rf_in_ram_words(r->root)) return;
   const u16 *s;

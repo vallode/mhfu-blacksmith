@@ -30,6 +30,7 @@ export interface WhetstoneSettings {
   "monsterAi.dung": boolean;
   "monsterAi.roam": boolean;
   "monsterAi.smallBodies": boolean;
+  "monsterAi.wounds": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
   "mods.colourBlind": "off" | "redGreen" | "blueYellow";
@@ -42,6 +43,7 @@ export interface WhetstoneSettings {
   "camera.target": "off" | "tap" | "follow";
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
+  "hud.statusNumbers": boolean;
   "hud.attackHitboxes": boolean;
   "hud.sharpnessEdge": boolean;
   "hud.areaExits": boolean;
@@ -217,6 +219,20 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Velociprey, Genprey, Ioprey, Giaprey, Hermitaur, Ceanataur and Remobra: a minute instead of 10 seconds",
       "Cephalos, Vespoids, Hornetaurs and Bullfango: a minute instead of 30 seconds",
       "Blangos and Congas: a minute instead of 45 seconds",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "monsterAi.wounds",
+    section: "Monster stats",
+    label: "Monster wounds",
+    help: "Hitting one part of a large monster pays off: flinch it three times and it's wounded, its hide scored or its shell cracked on the side you hit it from. Hits there do more, and the next flinch bursts the wound for bonus damage. Neither ever flinches or trips the monster again, so fights don't turn into a stagger-lock.",
+    points: [
+      "A large monster's part that flinches three times is wounded: claw rakes score its hide, or its shell cracks, on the side the hit came from, and it bleeds a little",
+      "While it's open, your hits on that part do 15% more",
+      "Its next flinch there bursts the wound for as much again as that flinch took, and adds no flinch of its own",
+      "One wound on a monster at a time; one left alone heals after a minute, longer on a part slow to flinch",
     ],
     type: { kind: "boolean" },
     default: true,
@@ -437,6 +453,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "off",
+  },
+  {
+    key: "hud.statusNumbers",
+    section: "HUD",
+    label: "Status numbers",
+    help: 'With damage numbers on, each hit also shows the poison, paralysis, sleep and KO it builds, as "+" amounts after its number in their colors. A monster immune to one shows none.',
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "hud.attackHitboxes",

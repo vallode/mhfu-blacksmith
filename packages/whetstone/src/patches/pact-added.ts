@@ -37,6 +37,7 @@ import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import { overlayOf } from "../game/monster-families.js";
+import { GREAT_THUNDERBUG } from "../game/species.js";
 import { questTier } from "../game/tiers.js";
 import type { LoaderCall } from "../mods.js";
 import { builtInMonsterNames } from "../names.js";
@@ -131,6 +132,7 @@ export function addedTables(
     em > 0 &&
     em < SPECIES &&
     !SIEGE.has(em) &&
+    em !== GREAT_THUNDERBUG &&
     setOf(em) === LARGE_SET &&
     sizes[em]!.model !== UNKNOWN &&
     sizes[em]!.sound !== UNKNOWN;

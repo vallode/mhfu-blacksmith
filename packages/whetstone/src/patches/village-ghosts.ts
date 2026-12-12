@@ -55,6 +55,7 @@ import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
 import { findImports } from "./code-loader.js";
+import { findQuestTown } from "./contract-fee.js";
 import { findQuestLoadSites } from "./game-hooks.js";
 import { codeSegment, jalTo, luiLwAddress, maskImmediates } from "./mips.js";
 import { findExtraHunter } from "./extra-hunter.js";
@@ -103,6 +104,9 @@ const IMPORTS = {
   rf_ghost_add_handler: 0x20b317a0, // sceNetAdhocctlAddHandler
   // join's dialog, which the blob turns into JOIN_ADHOC for a listed group (`netconfCall`).
   rf_ghost_netconf: 0x4db1e739, // sceUtilityNetconfInitStart
+  rf_ghost_netconf_status: 0x6332aa39, // sceUtilityNetconfGetStatus: whether join's dialog is still open
+  rf_ghost_netconf_update: 0x91e70e35, // sceUtilityNetconfUpdate: a join given up on runs its dialog to its end
+  rf_ghost_netconf_shut: 0xf88155f6, // sceUtilityNetconfShutdownStart
   // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads and a block of the game's free memory.
   rf_ghost_lseek: 0x27eb27b8, // sceIoLseek
   rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
@@ -256,8 +260,12 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
   if (!sameCode(word, LAYER_ADD[r], LAYER_ADD_WORDS)) return "the draw layers' add doesn't match";
   const extra = findExtraHunter(game);
   if (typeof extra === "string") return extra;
+  // Join's dialog waits for the village with no quest taken (blob/village-ghosts.c).
+  const town = findQuestTown(game.lobbyTask);
+  if (typeof town === "string") return town;
   return {
     ...net,
+    rf_ghost_town: town,
     rf_ghost_players: extra.externs.rf_extra_players!,
     rf_ghost_units: extra.externs.rf_extra_units!,
     rf_ghost_queue: luiLwAddress(lobbyWord(queueAt), lobbyWord(queueAt + 8)),
