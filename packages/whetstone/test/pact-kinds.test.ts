@@ -1003,7 +1003,7 @@ test("Solo isn't offered where the quest end's despawn wasn't found", () => {
   }
 });
 
-test("online quests skip pacts until multiplayer voting and shared effects exist", () => {
+test("without the vote's code (online play off), online quests have no pacts", () => {
   const q = quest();
   q.setOnline(true);
   assert.deepEqual(next(q, 1), []);

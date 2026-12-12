@@ -362,15 +362,23 @@ static int has_ticket(u8 *header) {
   return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && in_supplies(header, target);
 }
 
+static void draw_offers(u8 *hunter);
+
 static void new_quest(u8 *q, u8 *header) {
   added.seen = 1;
-  /* An endless hunt's pay is its own (endless.c), and multiplayer has no shared pacts yet. */
-  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on()) || has_ticket(header)) {
+  /*
+   * An endless hunt's pay is its own (endless.c). Online, the hunters on the
+   * quest vote (pact-vote.c): one who can't have pacts says so, and then
+   * nobody has them; a disc without the vote's code has none online.
+   */
+  const int eligible = unlocked() && !(rf_endless_on && rf_endless_on()) && !has_ticket(header);
+  voted = is_online();
+  if (voted ? !rf_vote_begin : !eligible) {
+    voted = 0;
     state = SKIPPED;
     return;
   }
   seed ^= now;
-  state = PENDING;
   offer[OFFERS - 1].reward = REWARDS; /* no jackpot, until one's drawn */
   drawn_mask = 0;
   perked = rf_pact_perks ? rf_pact_perks() : 0;
@@ -424,23 +432,68 @@ static void new_quest(u8 *q, u8 *header) {
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   /* None on a gathering quest, which pays for what was gathered. */
   room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
+  if (voted) {
+    /*
+     * The cards are the party's: no penalty that's about one hunter alone
+     * (Hunted and Unseen's monsters after "you", a curse's skill drawn for
+     * each, Solo's Comrade), and no redraw of a card the others see.
+     */
+    kinds &= ~(u32)ONLINE_OUT;
+    redraws = 0;
+    vote = rf_vote_begin(*(u16 *)(header + H_QUEST_ID), eligible ? RF_VOTE_ELIGIBLE : 0, kinds);
+    state = VOTING;
+    return;
+  }
+  draw_offers(hunter);
+  state = PENDING;
+}
+
+/*
+ * The penalties' draw: from the party's seed online (`deal`, the same on
+ * every disc), else from the hunter's own. The rewards are always the hunter's own.
+ */
+static u32 deal_random(u32 n) {
+  if (!voted) return random(n);
+  deal ^= deal << 13;
+  deal ^= deal >> 17;
+  deal ^= deal << 5;
+  return deal % n;
+}
+
+/*
+ * Break's part: online, from the party's seed, so every disc names the same
+ * part; a stream of its own, so the penalties' draw is the same on every disc
+ * whatever Break's search does. Offline, the hunter's own.
+ */
+static u32 break_deal;
+static u32 break_random(u32 n) {
+  if (!voted) return random(n);
+  break_deal ^= break_deal << 13;
+  break_deal ^= break_deal >> 17;
+  break_deal ^= break_deal << 5;
+  return break_deal % n;
+}
+
+/* The three cards, from what new_quest read of the quest and the hunter (and online, the vote's). */
+static void draw_offers(u8 *hunter) {
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
   u32 rare = 0;
   penalties_t leaves_out = 0, fit = 0;
-  if ((kinds & NEEDS_FIELD) && !random(jackpot_odds())) {
+  /* The jackpot perks are one hunter's: online, the window's odds are everyone's. */
+  if ((kinds & NEEDS_FIELD) && !deal_random(voted ? JACKPOT_ODDS : jackpot_odds())) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
       if ((penalty[p].needs & kinds) == penalty[p].needs) fits[m++] = (u8)p;
     }
-    const u32 p = fits[random(m)]; /* Glass, at least: it needs only a large monster or points */
+    const u32 p = fits[deal_random(m)]; /* Glass, at least: it needs only a large monster or points */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
     offer[OFFERS - 1] = draw_jackpot(0, p);
     drawn_mask = 1u << (OFFERS - 1);
     rare = 1;
   }
   /* The curses that fit the hunter, beside the jackpot. */
-  kinds |= curse_kinds(hunter, OFFERS);
+  if (!voted) kinds |= curse_kinds(hunter, OFFERS);
   /* Three penalties from different groups that fit the quest, each with its reward. */
   u8 can[PENALTIES];
   u32 n = 0, used = 0, groups = 0;
@@ -455,9 +508,11 @@ static void new_quest(u8 *q, u8 *header) {
     rf_offer o = {(u8)p, REWARDS, 0};
     roll_pieces();
     while (n && o.reward == REWARDS) {
-      const u32 j = random(n);
+      const u32 j = deal_random(n);
       p = can[j];
       o = pick(k, p, &used);
+      /* Online, every disc must draw the same penalties: this one pays zenny, below, rather than another being drawn. */
+      if (o.reward == REWARDS && voted) break;
       if (o.reward == REWARDS) can[j] = can[--n];
     }
     /* Every penalty left has nothing to pay (an empty pool): zenny, if again. */

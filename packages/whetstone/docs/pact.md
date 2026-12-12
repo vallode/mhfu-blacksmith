@@ -2,7 +2,8 @@
 
 `pact.enabled` (Monsters → Hunter's Pact in the web app) offers pacts at the
 start of every quest, as Hades' Pact of Punishment does: penalties taken
-for rewards. In base camp the screen darkens and three parchment warrants
+for rewards. Online, the party votes on one set of pacts
+([Online quests](pact-online.md)). In base camp the screen darkens and three parchment warrants
 (using the HUD's own quest-parchment texture on `0x8001`, or its dark
 weathered hide edged in gold for a jackpot) open above the rest of the HUD,
 under the hunter's gauges, under a floating title and live payout row and

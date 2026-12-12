@@ -1,8 +1,9 @@
 # Hunter's Pact: the monster pacts
 
 The [Hunter's Pact](pact.md) penalties that change the quest's large
-monsters: Hunted, Frenzied, Unseen, Cloaked and Added monster. Their weights are in the
-pact page's table.
+monsters: Hunted, Frenzied, Unseen, Cloaked and Added monster. Their weights
+are in the pact page's table. An online quest's pacts are voted on: see
+[Online quests](pact-online.md).
 
 ## Hunted
 

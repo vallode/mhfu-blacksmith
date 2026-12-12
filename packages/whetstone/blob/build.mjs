@@ -74,6 +74,8 @@ const BLOBS = {
   newGear: [["new-gear.c"], "src/blob"],
   // The Hunter's Pact: its window, pacts and jackpots.
   pact: [["pact.c"], "src/blob"],
+  // The pact's vote on an online quest, with online play.
+  pactVote: [["pact-vote.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.
   hitboxes: [["hitboxes.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   camera: [["camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
