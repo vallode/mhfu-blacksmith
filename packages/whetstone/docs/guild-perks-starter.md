@@ -77,7 +77,9 @@ carves of a living monster and Shen Gaoren's second carve don't, nor do
 Treasure Hunting and training school lists. Past the reward screen's 32 kinds,
 the rewards go on the [endless hunts'](quests.md#endless-hunts) grid of smaller
 cells, which goes in with the Guild perks even with the endless hunts off; a
-lost endless hunt gets none.
+lost endless hunt gets none. Without the perk, [Out-of-reach
+carves](quests.md#out-of-reach-carves) still pays a body the hunter never came
+close enough to carve.
 
 How (`blob/perks-spoils.c`, owned by the save's `victory_spoils`):
 

@@ -41,36 +41,38 @@ show the item icons) take the place of the quest's description, in every languag
 Quest Details, page 4, "Quest Details:") shows them for the rest of the
 quest. Page 3's fail conditions have room for one more line only.
 
-| Penalty                               | Weight |
-| ------------------------------------- | ------ |
-| Monsters' attack +30% / +60% / +100%  | 1/2/3  |
-| A third of the time                   | 2      |
-| One cart: a faint fails               | 3      |
-| No supply box                         | 1      |
-| Frail: health capped at 50            | 2      |
-| Weary: stamina capped at half         | 1      |
-| Dull blade: a colour lower            | 2      |
-| Brittle blade: twice the wear         | 1      |
-| Deliver 50% more / twice as many      | 2/3    |
-| Hunted: monsters follow you           | 2      |
-| Unseen: being noticed fails           | 2      |
-| Cloaked: monsters turn invisible      | 1/2/3  |
-| Frenzied: rage comes sooner / at once | 2/3    |
-| Break a part, or fail                 | 2      |
-| Quota: N gathers, or no pay           | 2      |
-| Butterfingers: a hit drops a find     | 2      |
-| Dry: no healing items                 | 3      |
-| No Flash: a flash bomb fails          | 2      |
-| No Traps: a trap fails                | 2      |
-| Capture or nothing: no kills          | 2      |
-| No combines: only what's crafted      | 2      |
-| Light pack: half the ammo             | 2      |
-| Jammed: a shot less a clip            | 2      |
-| No rapid fire, Crag or Clust          | 2      |
-| Solo: your Comrade stays home         | 1      |
-| Cursed: a negative armor skill        | 1/2    |
-| Added monster: another to hunt        | 2/3    |
-| Infested: small monsters keep coming  | 2      |
+| Penalty                                 | Weight |
+| --------------------------------------- | ------ |
+| Monsters' attack +30% / +60% / +100%    | 1/2/3  |
+| A third of the time                     | 2      |
+| One cart: a faint fails                 | 3      |
+| No supply box                           | 1      |
+| Frail: health capped at 50              | 2      |
+| Weary: stamina capped at half           | 1      |
+| Dull blade: a colour lower              | 2      |
+| Brittle blade: twice the wear           | 1      |
+| Deliver 50% more / twice as many        | 2/3    |
+| Hunted: monsters follow you             | 2      |
+| Unseen: being noticed fails             | 2      |
+| Cloaked: monsters turn invisible        | 1/2/3  |
+| Frenzied: rage comes sooner / at once   | 2/3    |
+| Break a part, or fail                   | 2      |
+| Quota: N gathers, or no pay             | 2      |
+| Butterfingers: a hit drops a find       | 2      |
+| Dry: no healing items                   | 3      |
+| No Flash: a flash bomb fails            | 2      |
+| No Traps: a trap fails                  | 2      |
+| Capture or nothing: no kills            | 2      |
+| No combines: only what's crafted        | 2      |
+| Light pack: half the ammo               | 2      |
+| Jammed: a shot less a clip              | 2      |
+| No rapid fire, Crag or Clust            | 2      |
+| Solo: your Comrade stays home           | 1      |
+| Cursed: a negative armor skill          | 1/2    |
+| Added monster: another to hunt          | 2/3    |
+| Soullink: Comrade / party shares health | 2      |
+| Bloodthirst: drains, hits heal          | 2      |
+| Infested: small monsters keep coming    | 2      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -103,8 +105,8 @@ Hunter's attack before Attack Down, Emboldened before Worry). Sharpening
 Half is a Blademaster's, Reloading Speed a bowgunner's, Faint Duration
 needs a large monster, and Taunt a large monster and a Comrade along, as it
 only sways which of them a monster goes for; it never comes with Solo.
-Recovery Speed never comes with Glass or Bleeding, which leave no red
-health to recover. No window holds two curses. A quest left before it's
+Recovery Speed never comes with Glass, Bleeding or Bloodthirst, which
+leave no red health to recover. No window holds two curses. A quest left before it's
 over (abandoned) takes the curse out as well.
 
 No combines disables the START menu's Combine, the only way to combine in a
@@ -188,6 +190,65 @@ slot 1 is empty. The window opens, pausing the game, as the quest fades in, so
 a Comrade has had 20 frames at most before it goes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
+
+Bloodthirst drains the hunter's health a point a second, down to 1 (never a
+faint of its own: at 1, the next hit is one), and takes the red health down
+with it, so wounds don't heal by themselves. The drain counts the quest
+clock's ticks, so it stands still in a pause, a cut scene and the pact's
+window, and stops once the quest is over. The hunter's own hits on a living
+large monster heal a tenth of the health they take off it, up to the top of
+their health; the rest of a point is kept for the next hit, so a pellet's
+few HP count as much as a big hit's. What a hit takes is worked out as the
+game does it (and as damage numbers show it, with the same float rounding):
+its damage, with what a Guild perk or an open wound adds to it, times the
+monster's defense, at least 1, and no more than the monster had left once
+the frame's earlier hits are taken. Hits on small monsters heal nothing.
+Items heal as usual, and Dry doesn't stop the hits' healing. The hits come
+from the hit hook damage numbers and monster wounds use (hook 7,
+`findHitSite`): a first callback notes the monster's part damage before the
+others add to the hit, and the heal is the last callback
+(`rf_pact_hits_init`, called after the perks' and wounds' in `rf_init`), so
+it sees what they added. Where the hook isn't found, Bloodthirst isn't
+offered. It needs a large monster, and never comes with Glass or Bleeding.
+
+### Soullink
+
+Soullink (`blob/pact-soul.c`) makes one health of the hunter's and their
+Felyne Comrades' (one or two, unit slots 1 to 3), offered with a Comrade
+along; online it's the party's, the hunters on the quest
+([Online quests](pact-online.md#soullink)). It never comes with Solo or Dry
+(one group), nor beside Glass, whose 1 health would make any hit a fail,
+nor Bleeding, whose drain would take everyone's health down with it.
+
+- **One health, as shares.** The health is a share of a whole, and each
+  member shows the same share of its own most health. Every quest frame,
+  each member's change since the last (a monster's hit, poison, a Potion, a
+  Comrade's horn) is taken as a share of its own most and added to the
+  whole, at most full; each member is then set to the whole's share,
+  rounded, and never to 0 while any is left. A hit that takes a third of a
+  Comrade's health takes a third of the hunter's; a Potion heals the
+  Comrades as well.
+- **Red health.** A hunter's loss by another member's change takes their red
+  health down as much, so the red left is their own hits', to win back as
+  ever; a heal raises it with the health, as the game's own heal does.
+- **Running out is one faint,** the hunter's, whoever's change it was: a
+  member taken to 0, or changes in one frame that take more than is left.
+  The Comrades fall with them (their health at 0, which they answer by
+  burrowing away as they do when beaten). The faint is the game's own: the
+  hunter's health at 0 and a hit waiting (unit `+0x285` = 2, `+0x2F4` the
+  hunter, reaction `+0x3CA` = 1), which the hunter's next step answers with
+  the faint, its message, the reward's cut and the cart, as for any hit at 0
+  health. The health at 0 alone isn't enough: the game checks it only as a
+  hit lands (seen on EU headless from the `eu-quest-comrade` savestate: at 0
+  health and nothing more the hunter stands on; with the hit waiting they
+  faint, with an attacker of the hunter themselves, of none, or of a
+  Comrade, and while they can't be hit, `+0x35E`). A Comrade at 0 health
+  falls by itself.
+- **After the faint.** Nothing is linked while the hunter is down; once
+  they're back from the cart the whole is full again, and a Comrade that
+  was down comes back to the whole's share.
+- Nothing is changed once the quest is over, or on a member with no most
+  health.
 
 The penalties that change the monsters (Hunted, Frenzied, Unseen, Cloaked,
 Added monster and Infested) have [a page of their own](pact-monsters.md).
@@ -316,13 +377,13 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- |
-| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail |
-| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                 |
-| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail           |
-| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary           |
-| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle   |
+| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | -------------------------------------- |
+| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                                        |
+| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink, Bloodthirst           |
+| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary                                  |
+| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle                          |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says

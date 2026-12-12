@@ -44,6 +44,7 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.statusNumbers": boolean;
+  "hud.comradeNumbers": boolean;
   "hud.attackHitboxes": boolean;
   "hud.sharpnessEdge": boolean;
   "hud.areaExits": boolean;
@@ -60,6 +61,7 @@ export interface WhetstoneSettings {
   "quests.alternativeGoals": boolean;
   "quests.overrun": boolean;
   "rewards.sendAll": boolean;
+  "rewards.carveRescue": boolean;
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
   "smithy.newGear": boolean;
@@ -464,6 +466,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: false,
   },
   {
+    key: "hud.comradeNumbers",
+    section: "HUD",
+    label: "Comrade numbers",
+    help: "With damage numbers on, your Felyne Comrade's hits pop their damage too, smaller and in green.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "hud.attackHitboxes",
     section: "HUD",
     label: "Attack hitboxes",
@@ -651,6 +662,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Reward screen",
     label: "Send All to Item Box",
     help: "The reward screen gets a Send All to Item Box row: every reward that fits, the comrade's too, in one go.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "rewards.carveRescue",
+    section: "Reward screen",
+    label: "Out-of-reach carves",
+    help: "Carves left on a large monster you never got close enough to carve, such as one that died past an area's edge, in lava or water or out of bounds, are added to the rewards when the quest is cleared.",
     type: { kind: "boolean" },
     default: true,
   },

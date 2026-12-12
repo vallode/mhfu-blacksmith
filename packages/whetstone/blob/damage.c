@@ -15,12 +15,15 @@
  * amount in the status's colour, as an element number does. It only reads
  * game state (it runs the game's status buildup on the monster's counters
  * to see what it adds, and puts them back, and works KO out as the game
- * does). The mode and status numbers can be changed in game, in Whetstone's
- * START menu entry (menu.c), and are kept in Whetstone's save data; until
- * then they're the disc's.
+ * does). With Comrade numbers on (hud.comradeNumbers), the hunter's Felyne
+ * Comrade's hits show too, smaller and in green, with no weak point or
+ * critical (a Comrade has no affinity or sharpness to tell). The mode, status numbers and Comrade numbers can be changed in game,
+ * in Whetstone's START menu entry (menu.c), and are kept in Whetstone's save
+ * data; until then they're the disc's.
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "soft-float.h"
 
 /* Found per disc (src/patches/damage.ts). */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
@@ -31,6 +34,7 @@ extern const u8 rf_kitchen_skill[];  /* kitchen_skill(hunter, skill): 1 if the m
  * whether status numbers show, off 1 or on 2. */
 extern const u8 rf_damage_mode[];
 extern const u8 rf_damage_status[];
+extern const u8 rf_damage_comrade[];
 
 #define MODE_OFF 0
 #define MODE_TOTAL 1
@@ -49,6 +53,13 @@ static u32 status_on(void) {
   const struct rf_save_data *d = rf_save_data();
   u32 chosen = d ? d->damage_status : 0;
   return (chosen && chosen <= 2 ? chosen : (u32)rf_damage_status) == 2;
+}
+
+/* Whether the Comrade's hits show: as chosen in game, else the disc's. */
+static u32 comrade_on(void) {
+  const struct rf_save_data *d = rf_save_data();
+  u32 chosen = d ? d->damage_comrade : 0;
+  return (chosen && chosen <= 2 ? chosen : (u32)rf_damage_comrade) == 2;
 }
 
 /* Monsters. */
@@ -70,8 +81,8 @@ static u32 status_on(void) {
 
 /* Colours (packages/randomfu/src/hints/style.ts). */
 enum { WHITE, ORANGE, FIRE, WATER, ICE, THUNDER, DRAGON, BLACK, FLASH, RED, GREY, LAVENDER, AMBER,
-       LIGHT_BLUE, PEACH };
-static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9, 23, 24, 22, 6};
+       LIGHT_BLUE, PEACH, GREEN };
+static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9, 23, 24, 22, 6, 20};
 
 /*
  * Statuses. The status buildup adds the attack's value to a counter for each
@@ -102,65 +113,15 @@ static const struct {
 #define ZONE_KO 9
 #define HUNTER_SKILLS 0x676
 #define SKILL_KO 48
+/* A hunter's or Comrade's unit: its kind 0; a Comrade's type is 12 (as felyne-fling.c tells them apart). */
+#define UNIT_KIND 0x1e9 /* u8 */
+#define TYPE_COMRADE 12
 
 /* --- Floats, without an FPU. --- */
 
 static const u32 ONE = 0x3f800000;
 
-/* A float's bits to an int, toward zero. */
-static s32 ftoi(u32 f) {
-  s32 e = (s32)((f >> 23) & 0xff) - 127;
-  if (e < 0) return 0;
-  if (e > 30) e = 30;
-  u32 m = (f & 0x7fffff) | 0x800000;
-  u32 v = e >= 23 ? m << (e - 23) : m >> (23 - e);
-  return (f >> 31) ? -(s32)v : (s32)v;
-}
-
 static int positive(u32 f) { return !(f >> 31) && (f & 0x7fffffff); }
-
-/* A positive m x 2^e (m under 2^60) as a float's bits, rounded to nearest even as the FPU does. */
-static u32 to_float(unsigned long long m, s32 e) {
-  if (!m) return 0;
-  while (m < (1ULL << 26)) m <<= 1, e--;
-  u32 sticky = 0;
-  while (m >= (1ULL << 27)) sticky |= (u32)m & 1, m >>= 1, e++;
-  const u32 low = ((u32)m & 7) | sticky;
-  m >>= 3;
-  e += 3;
-  if (low > 4 || (low == 4 && (m & 1))) m++;
-  if (m == (1ULL << 24)) m >>= 1, e++;
-  return (u32)(e + 23 + 127) << 23 | ((u32)m & 0x7fffff);
-}
-
-/* Two positive floats' product, and two whole numbers' quotient (under 2^16), as the FPU's. */
-static u32 mul_f(u32 a, u32 b) {
-  if (!a || !b) return 0;
-  const unsigned long long m = (unsigned long long)((a & 0x7fffff) | 0x800000) * ((b & 0x7fffff) | 0x800000);
-  return to_float(m, (s32)((a >> 23) & 0xff) + (s32)((b >> 23) & 0xff) - 2 * (127 + 23));
-}
-static u32 div_n(u32 a, u32 b) {
-  unsigned long long q = a / b;
-  u32 r = a % b;
-  for (u32 k = 0; k < 40; k++) { /* long division: no 64-bit divide in the blob */
-    r <<= 1;
-    q <<= 1;
-    if (r >= b) r -= b, q |= 1;
-  }
-  return to_float(q << 1 | (r != 0), -41);
-}
-static u32 float_n(u32 n) { return to_float(n, 0); }
-
-/*
- * The HP n part damage takes, as the monster's update works it out: n as a
- * float times the defense multiplier, rounded to a float, cut to a whole
- * number, and at least 1 (so 10 at 0.7, a float a hair under it, takes 7).
- */
-static u32 taken(u32 n, u32 defense) {
-  if (!n) return 0;
-  const s32 v = ftoi(mul_f(float_n(n), defense));
-  return v < 1 ? 1 : v > 0x7fff ? 0x7fff : (u32)v;
-}
 
 /* --- State. --- */
 
@@ -320,12 +281,12 @@ static void status_built(u8 *m, u8 *attack, s32 *built) {
  * attack's KO value times the hitzone's over 100, in floats and cut to a
  * whole s16, then a tenth more (cut again) with the KO skill.
  */
-static s32 ko_built(const struct rf_hit *h) {
+static s32 ko_built(const struct rf_hit *h, u32 comrade) {
   if (h->attack[ATTACK_NO_KO]) return 0;
-  s32 ko = (s16)ftoi(mul_f(float_n(h->attack[ATTACK_KO]), div_n(h->zone[ZONE_KO], 100)));
+  s32 ko = (s16)rf_ftoi(rf_mul_f(rf_float_n(h->attack[ATTACK_KO]), rf_div_n(h->zone[ZONE_KO], 100)));
   if (ko <= 0) return 0;
-  for (u32 k = 0; k < 6; k++) {
-    if (h->hunter[HUNTER_SKILLS + k] == SKILL_KO) return (s16)ftoi(mul_f(0x3f8ccccd, float_n((u32)ko)));
+  for (u32 k = 0; k < 6 && !comrade; k++) { /* a Comrade has no skills to read */
+    if (h->hunter[HUNTER_SKILLS + k] == SKILL_KO) return (s16)rf_ftoi(rf_mul_f(0x3f8ccccd, rf_float_n((u32)ko)));
   }
   return ko;
 }
@@ -335,20 +296,27 @@ static void hit(u8 *arg) {
   u8 *m = h->monster;
   const u32 shown = mode();
   if (shown == MODE_OFF || !hud || !m || h->damage <= 0 || *(s16 *)(m + UNIT_HP) <= 0) return;
-  if (!h->hunter || h->hunter != *(u8 **)(hud + HUD_HUNTER)) return; /* only the hunter's own */
+  if (!h->hunter) return;
+  /* Only the hunter's own, and their Comrade's when that's on. */
+  const u32 comrade = h->hunter != *(u8 **)(hud + HUD_HUNTER);
+  if (comrade && !(comrade_on() && h->hunter[UNIT_KIND] == 0 && h->hunter[UNIT_TYPE] == TYPE_COMRADE)) {
+    return;
+  }
   if (!h->attack || !h->hitbox || !h->zone) return;
   const u32 joint = *(u16 *)(h->hitbox + RF_HITBOX_JOINT);
   const u32 defense = *(u32 *)(m + MONSTER_DEFENSE);
   const u32 quality = h->attack[RF_ATTACK_QUALITY];
   /* Only Gunner shots (not Blademaster bounces or fixed-damage shells/bombs) use ZONE_SHOT. */
-  const u32 melee = h->hunter[HUNTER_WEAPON_KIND] == 5;
+  const u32 melee = !comrade && h->hunter[HUNTER_WEAPON_KIND] == 5;
   const u32 fixed = h->attack[0x1f] == 0x0b;
-  const u32 weak = !fixed && (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
+  const u32 weak = !comrade && !fixed &&
+                   (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
   const u32 roll = h->attack[ATTACK_CRIT];
-  const u32 crit = fixed ? 0 : roll & A_CRIT ? CRIT : roll & A_NEGATIVE ? NEGATIVE : 0;
-  const u32 base = crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
+  const u32 crit = comrade || fixed ? 0 : roll & A_CRIT ? CRIT : roll & A_NEGATIVE ? NEGATIVE : 0;
+  const u32 base = comrade ? GREEN : crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
+  const u32 lessen = comrade ? 2 : 0; /* a Comrade's numbers are smaller */
   const u32 damage = (u32)h->damage;
-  s32 element = ftoi(h->element);
+  s32 element = rf_ftoi(h->element);
   /*
    * Felyne Constructor: on breakable rocks, the hit function makes raw and
    * element ten times what they were, after adding them, so the element's
@@ -363,11 +331,11 @@ static void hit(u8 *arg) {
     element *= 10;
   }
   if (element < 0 || (u32)element > damage) element = 0;
-  const u32 total = taken(damage, defense), big = total >= BIG;
+  const u32 total = rf_damage_taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
   if (status_on() && m[MONSTER_CLASS]) {
     status_built(m, h->attack, built);
-    built[KO] = ko_built(h);
+    built[KO] = ko_built(h, comrade);
   }
   pop_t *p, *q = 0;
   /*
@@ -376,14 +344,14 @@ static void hit(u8 *arg) {
    * taken. A share that comes to nothing, or leaves raw nothing, shows the
    * hit as one number.
    */
-  const u32 e = shown == MODE_SPLIT && element ? ftoi(mul_f(float_n((u32)element), defense)) : 0;
+  const u32 e = shown == MODE_SPLIT && element ? rf_ftoi(rf_mul_f(rf_float_n((u32)element), defense)) : 0;
   if (e && e < total) {
     const u32 r = total - e;
-    p = add_pop(m, joint, r, base, size_of(r, weak, crit), weak, crit, big);
+    p = add_pop(m, joint, r, base, size_of(r, weak, crit) - lessen, weak, crit, big);
     /* The element's share doesn't grow on a critical, so it doesn't celebrate. */
-    if (p) q = add_pop(m, joint, e, element_colour(h->attack), size_of(e, 0, 0) - 2, 0, 0, 0);
+    if (p) q = add_pop(m, joint, e, element_colour(h->attack), size_of(e, 0, 0) - 2 - lessen, 0, 0, 0);
   } else {
-    p = add_pop(m, joint, total, base, size_of(total, weak, crit), weak, crit, big);
+    p = add_pop(m, joint, total, base, size_of(total, weak, crit) - lessen, weak, crit, big);
   }
   if (!p) return;
   /*
@@ -397,7 +365,7 @@ static void hit(u8 *arg) {
       if (built[k] <= 0) continue;
       if (*(const s16 *)(m + statuses[k].threshold) <= 0) continue; /* immune */
       const u32 v = (u32)built[k];
-      q = add_pop(m, joint, v, statuses[k].colour, size_of(v, 0, 0) - 2, 0, 0, 0);
+      q = add_pop(m, joint, v, statuses[k].colour, size_of(v, 0, 0) - 2 - lessen, 0, 0, 0);
       if (!q) continue;
       q->tag = (u8)(k + 1);
     }
@@ -457,8 +425,8 @@ static int project(const u32 *at, s32 *x, s32 *y) {
   ((void (*)(u8 *, u32 *, const u32 *))rf_project)(camera, screen, at);
   if (rf_ratio_done) rf_ratio_done();
   if (!positive(screen[3]) || (screen[2] >> 31)) return 0;
-  *x = ftoi(screen[0]);
-  *y = ftoi(screen[1]);
+  *x = rf_ftoi(screen[0]);
+  *y = rf_ftoi(screen[1]);
   return *x > -32 && *x < SCREEN_W + 32;
 }
 
@@ -651,6 +619,21 @@ static const struct rf_setting status_setting = {
     set_status,
 };
 
+static const char *const comrade_names[2] = {"OFF", "ON"};
+static u32 get_comrade(void) { return comrade_on(); }
+static void set_comrade(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < 2) d->damage_comrade = (u8)(choice + 1);
+}
+static const struct rf_setting comrade_setting = {
+    "Comrade numbers",
+    "With damage numbers, show\nyour Felyne Comrade's hits\ntoo, smaller and in green.",
+    comrade_names,
+    2,
+    get_comrade,
+    set_comrade,
+};
+
 void rf_damage_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
@@ -661,6 +644,7 @@ void rf_damage_init(u32 reason, u8 *save) {
   if (rf_add_setting) {
     rf_add_setting(&setting);
     rf_add_setting(&status_setting);
+    rf_add_setting(&comrade_setting);
   }
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_HUD, draw);

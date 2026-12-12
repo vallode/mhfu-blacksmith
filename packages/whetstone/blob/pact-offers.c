@@ -239,6 +239,8 @@ static void forget(void) {
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = 0;
+  thirst = thirst_ticks = thirst_owed = 0;
+  thirst_clock = -1;
   capture_only = 0;
   seen_alive = 0;
   edge_capped = brittle = 0;
@@ -257,6 +259,7 @@ static void forget(void) {
   uncurse();
   gathers = 0;
   hp_seen = -1;
+  soul_forget();
   fumble_wait = 0;
   toast_frames = tally_due = 0;
 }
@@ -440,6 +443,7 @@ static void new_quest(u8 *q, u8 *header) {
      * each, Solo's Comrade), and no redraw of a card the others see.
      */
     kinds &= ~(needs_t)ONLINE_OUT;
+    if (rf_soul_begin) kinds |= NEEDS_PARTY;
     redraws = 0;
     /* What's left fits the vote's 32 bits: the bits above are offline penalties', cleared above. */
     vote = rf_vote_begin(*(u16 *)(header + H_QUEST_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds);

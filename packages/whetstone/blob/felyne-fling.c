@@ -30,12 +30,9 @@ u32 rf_felyne_fling_built(void) { return 1; }
 #define UNIT_TYPE 0x1e8 /* u8: 12 for a Comrade */
 #define UNIT_KIND 0x1e9 /* u8: 0 for hunters and Comrades */
 #define TYPE_COMRADE 12
-#define HIT 0x285 /* u8: a hit waiting for its reaction */
 #define ACTION 0x299 /* u8 */
 #define FLYING 0x1f /* sent flying, as by a monster's blow */
-#define HIT_BY 0x2f4 /* the unit whose attack it was */
 #define GUARDED 0x35e /* u16: frames it can't be hit */
-#define REACTION 0x3ca /* u16: the hit's reaction, from the attack */
 /* The reactions the game answers with a stagger (or, stunned, dizzy): 0, 1, 8-10, 12, 13, 17, 18. */
 #define STAGGERS 0x63703u
 #define SENT_FLYING 2 /* a reaction answered with FLYING (src/patches/felyne-fling.ts checks) */
@@ -56,9 +53,9 @@ static void call(u8 *arg) {
   for (u32 k = 0; k < SLOTS; k++) {
     u8 *unit = slots[k];
     if (!unit || unit[UNIT_KIND] != 0 || unit[UNIT_TYPE] != TYPE_COMRADE) continue;
-    if (!unit[HIT] || unit[ACTION] == FLYING || *(u16 *)(unit + GUARDED)) continue;
-    if (!is_hunter(slots, *(u8 **)(unit + HIT_BY))) continue;
-    u16 *reaction = (u16 *)(unit + REACTION);
+    if (!unit[UNIT_HIT] || unit[ACTION] == FLYING || *(u16 *)(unit + GUARDED)) continue;
+    if (!is_hunter(slots, *(u8 **)(unit + UNIT_HIT_BY))) continue;
+    u16 *reaction = (u16 *)(unit + UNIT_REACTION);
     if (*reaction < 32 && (STAGGERS >> *reaction) & 1) *reaction = SENT_FLYING;
   }
 }

@@ -57,6 +57,10 @@
  *   isn't found, or the hit code writes `$s6` before the hook, the blob
  *   leaves the element's share as it is; the numbers still show.
  *
+ * - A Felyne Comrade's hits come through the same function with the Comrade's
+ *   unit as the hunter (kind `+0x1E9` 0, type `+0x1E8` 12, as Cat Overboard
+ *   tells them apart); `hud.comradeNumbers` shows them.
+ *
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * discs.
  */
@@ -167,6 +171,7 @@ export function findDamageExterns(
   mode: DamageNumbers,
   statusBuildup: number,
   status: boolean,
+  comrade: boolean,
   kitchenSkill: number,
 ): Record<string, number> | string {
   const [project, jointPos] = findUnique(vanillaEboot, sites.segment, [
@@ -191,6 +196,7 @@ export function findDamageExterns(
     rf_damage_mode: MODE[mode],
     rf_status_buildup: statusBuildup,
     rf_damage_status: status ? 2 : 1,
+    rf_damage_comrade: comrade ? 2 : 1,
     rf_kitchen_skill: kitchenSkill,
   };
 }
@@ -218,6 +224,7 @@ export const damageNumbers: LoaderFeature = {
       settings["hud.damageNumbers"],
       hit.target,
       settings["hud.statusNumbers"],
+      settings["hud.comradeNumbers"],
       kitchenSkill,
     );
     return typeof externs === "string" ? externs : { objects: damageObjects(), externs, hit };

@@ -416,7 +416,7 @@ static int skill_slot(const u8 *list, u32 skill) {
 
 /*
  * Curse c means something for this hunter and quest, and nothing else drawn
- * makes it moot: Glass and Bleeding leave no red health to recover, and Solo
+ * makes it moot: Glass, Bleeding and Bloodthirst leave no red health to recover, and Solo
  * no Comrade to turn from.
  */
 static int curse_fits(u32 c, u8 *hunter, u32 k) {
@@ -433,7 +433,7 @@ static int curse_fits(u32 c, u8 *hunter, u32 k) {
   for (u32 j = 0; j < OFFERS; j++) {
     if (j == k || !((drawn_mask >> j) & 1)) continue;
     const u32 p = offer[j].penalty;
-    if (curses[c].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING)) return 0;
+    if (curses[c].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING || p == THIRST)) return 0;
     if ((needs & CURSE_COMRADE) && p == SOLO) return 0;
   }
   return 1;
@@ -450,14 +450,16 @@ static u32 curse_kinds(u8 *hunter, u32 k) {
 
 /*
  * Penalty p can still be drawn for offer k beside the cards drawn: a curse
- * has a skill of its weight that fits, and Solo isn't beside a Taunt.
+ * has a skill of its weight that fits, Solo isn't beside a Taunt, and
+ * Bloodthirst isn't beside a Recovery Speed curse, which it makes moot.
  */
 static int curse_allows(u32 p, u8 *hunter, u32 k) {
   if (is_curse(p)) return (curse_kinds(hunter, k) & penalty[p].needs) != 0;
-  if (p != SOLO) return 1;
+  if (p != SOLO && p != THIRST) return 1;
+  const u32 barred_skill = p == SOLO ? TAUNT : RECOVERY_DOWN;
   for (u32 j = 0; j < OFFERS; j++) {
     if (j != k && ((drawn_mask >> j) & 1) && is_curse(offer[j].penalty) && curse != NO_CURSE &&
-        curses[curse].skill == TAUNT)
+        curses[curse].skill == barred_skill)
       return 0;
   }
   return 1;
@@ -541,6 +543,7 @@ static needs_t kinds_of(u8 *header) {
   if ((k & NEEDS_LARGE) && all_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK1 << (cloak_weight(header) - 1);
+  if ((k & NEEDS_LARGE) && (u32)rf_pact_thirst == 2) k |= NEEDS_THIRST;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
