@@ -44,6 +44,7 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.statusNumbers": boolean;
+  "hud.comradeNumbers": boolean;
   "hud.attackHitboxes": boolean;
   "hud.sharpnessEdge": boolean;
   "hud.areaExits": boolean;
@@ -459,6 +460,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "HUD",
     label: "Status numbers",
     help: 'With damage numbers on, each hit also shows the poison, paralysis, sleep and KO it builds, as "+" amounts after its number in their colors. A monster immune to one shows none.',
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "hud.comradeNumbers",
+    section: "HUD",
+    label: "Comrade numbers",
+    help: "With damage numbers on, your Felyne Comrade's hits pop their damage too, smaller and in green.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,

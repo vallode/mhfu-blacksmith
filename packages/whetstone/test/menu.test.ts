@@ -30,6 +30,7 @@ const EXTERNS = {
   rf_status_buildup: 0x09c44f08,
   rf_kitchen_skill: 0x088d6a54,
   rf_damage_status: 1,
+  rf_damage_comrade: 1,
   rf_window: 0x0882fc50,
   rf_box: 0x0882f580,
   rf_arrows: 0x0882e6f0,
@@ -336,8 +337,9 @@ both("each feature's setting is a row; up and down move the arrows and the help"
   g.run(g.entry, 0);
   const names = g.prints.filter((p) => p === "Monster health" || p === "Damage numbers");
   assert.deepEqual(names, ["Monster health", "Damage numbers"], "in the web app's order");
-  assert.equal(g.rows.length, 3, "and status numbers");
+  assert.equal(g.rows.length, 4, "and status and Comrade numbers");
   assert.ok(g.prints.includes("Status numbers"));
+  assert.ok(g.prints.includes("Comrade numbers"));
   assert.deepEqual(g.arrows, [g.rows[0]]);
   assert.ok(
     g.prints.some((p) => p.startsWith("A health gauge")),
@@ -396,7 +398,7 @@ both("settings past 12 go on a second page, turned with L and R", (menu) => {
   g.run(g.entry, 0);
   const SETTING = 0x09b10000;
   const name = SETTING + 0x40;
-  for (let k = 2; k < 18; k++) {
+  for (let k = 3; k < 18; k++) {
     const at = SETTING + 0x100 + k * 0x40;
     g.cpu.write(at + 0x20, Buffer.from(`Row ${k}\0`));
     g.cpu.write(name, Buffer.from("ON\0"));

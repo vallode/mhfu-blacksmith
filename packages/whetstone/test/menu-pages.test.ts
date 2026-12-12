@@ -56,6 +56,7 @@ function game({ town = false } = {}) {
     rf_status_buildup: 0x09c44f08,
     rf_kitchen_skill: 0x088d6a54,
     rf_damage_status: 1,
+    rf_damage_comrade: 1,
     rf_window: 0x0882fc50,
     rf_box: 0x0882f580,
     rf_arrows: 0x0882e6f0,
