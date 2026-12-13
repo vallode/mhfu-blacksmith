@@ -63,6 +63,13 @@ can stand in for them. On top:
   forgets them. Set alone, the nearest `INTEREST_MAX` get every packet. It
   reads Whetstone's ghost packets, either version, and nothing else. It cuts
   what each player downloads, not what they upload; the hub cuts uploads.
+- **Away.** A player whose own last ghost state says they're out of the
+  village (on a quest) draws no ghosts, so, always on, they get a peer's state
+  only when the peer changes place, leaves the village or goes offline, and otherwise one
+  every 3 s, enough for the disc to keep counting the peer online (it counts
+  one for 10 s after its last state); no identities. Back in the village,
+  their first state turns everything on again, and each peer's next state
+  comes with its current identity.
 - **Status.** `GET /status` is counts only, with no names or addresses:
   `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
   bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
