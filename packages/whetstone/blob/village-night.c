@@ -50,6 +50,9 @@
  *    flat pools of firelight on the ground at the campfire and outside each
  *    lit doorway at the same levels. Last, two sheets of pale ground mist over
  *    the square (`emit_mist`).
+ *    On Pokke Farm the Layer 5 tail draws fireflies instead (`emit_fireflies`),
+ *    and through Layer 5 GE light 3 is a small green point light at the fly
+ *    that lights each character the most (`choose_fly`); the moon keeps 0-2.
  * 3. No music in Pokke Village at night: the stage's track starts on music
  *    channel 0 at volume 0 (hook 8 on `lobby_task`'s `play(music, 0, track,
  *    volume)` calls), and each frame there it is held at 0, so the game's own
@@ -286,6 +289,8 @@ static u32 frame_tick;
 static u32 rng_state;
 /* This frame's stage when its fires light the characters (Pokke Village or the House at night), or 0. */
 static u16 lit_stage;
+/* Whether the fireflies light the characters this frame (Pokke Farm at night). */
+static u8 fly_lit;
 
 /* Alignment-safe little-endian helpers (entry[3] floats are 2-byte aligned on MIPS). */
 static u16 get_u16(const u8 *p) { return (u16)((u32)p[0] | ((u32)p[1] << 8)); }
@@ -542,17 +547,33 @@ static void place_sources(void) {
 
 /* GE light n as point light `k` of `s` (dark if it has no such light): always LIGHT_WORDS words. */
 #define LIGHT_WORDS 10u
-static u32 *emit_light(u32 *out, u32 n, const struct slots *s, u32 k) {
+static const float fire_atten[3] = {ATTEN_C, ATTEN_L, ATTEN_Q};
+static u32 *emit_light_atten(u32 *out, u32 n, const struct slots *s, u32 k, const float *atten) {
   u32 lit = k < s->count;
   *out++ = cmd(GE_LT(n), GE_POINT_LIGHT);
   for (u32 c = 0; c < 3u; c++) *out++ = fcmd(GE_LXP(n) + c, lit ? s->pos[k][c] : 0.0f);
-  *out++ = fcmd(GE_LCA(n), ATTEN_C);
-  *out++ = fcmd(GE_LCA(n) + 1u, ATTEN_L);
-  *out++ = fcmd(GE_LCA(n) + 2u, ATTEN_Q);
+  *out++ = fcmd(GE_LCA(n), atten[0]);
+  *out++ = fcmd(GE_LCA(n) + 1u, atten[1]);
+  *out++ = fcmd(GE_LCA(n) + 2u, atten[2]);
   *out++ = cmd(GE_LAC(n), lit ? s->ambient[k] : 0u);
   *out++ = cmd(GE_LAC(n) + 1u, lit ? s->diffuse[k] : 0u);
   *out++ = cmd(GE_LAC(n) + 2u, 0u);
   return out;
+}
+
+static u32 *emit_light(u32 *out, u32 n, const struct slots *s, u32 k) {
+  return emit_light_atten(out, n, s, k, fire_atten);
+}
+
+/*
+ * A firefly's light, on GE light 3 alone (the game's moon keeps 0-2): bright
+ * on what it hovers by, half as strong 80 units off, gone within a few metres.
+ */
+static const float fly_atten[3] = {1.0f, 0.0f, 1.0f / (80.0f * 80.0f)};
+static void choose_fly(const float *at, struct slots *s); /* with the fireflies, below */
+static struct slots hunter_fly;
+static u32 *emit_fly_light(u32 *out, const struct slots *s) {
+  return emit_light_atten(out, 3u, s, 0u, fly_atten);
 }
 
 /* Lights 0, 1 and 3 as the three of `s`. */
@@ -593,15 +614,20 @@ static void resolve_pending(void) {
    * list is 0x40000 bytes away.
    */
   if (end <= at || end - at > 0x4000) return;
-  const u32 *p = at + CHARACTER_WORDS;
+  const u32 *p = at + (fly_lit ? LIGHT_WORDS : CHARACTER_WORDS);
   for (u32 k = 0; k < 16u && p + 13 <= end; k++, p++) {
     if ((*p >> 24) != GE_WORLD_NUM) continue;
     for (u32 j = 1; j <= 12u; j++)
       if ((p[j] >> 24) != GE_WORLD_DATA) return;
     float where[3] = {f24(p[10]), f24(p[11]), f24(p[12])};
     struct slots own;
-    choose_slots(where, &own);
-    emit_character_lights(at, &own);
+    if (fly_lit) {
+      choose_fly(where, &own);
+      emit_fly_light(at, &own);
+    } else {
+      choose_slots(where, &own);
+      emit_character_lights(at, &own);
+    }
     return;
   }
 }
@@ -1554,6 +1580,238 @@ static void emit_lantern_halos(void) {
   *rf_night_list = out;
 }
 
+/*
+ * Fireflies on Pokke Farm at night: small yellow-green glows that drift over
+ * the grass and flash one at a time, each on its own beat. They sit in the
+ * world, in a square 2 * FLY_RANGE across that wraps around the hunter, so
+ * walking passes them by; one leaving the far edge comes back on the near
+ * side, faded out at the rim so it is never seen to jump. Their height is
+ * over the hunter's feet, eased so a step up or down doesn't lift them all.
+ */
+#define FLY_COUNT 48u
+#define FLY_SEGMENTS 6u
+#define FLY_RANGE 1600.0f
+#define FLY_RADIUS 30.0f
+#define FLY_CORE 0.22f /* the hot core's share of the glow's radius */
+/* A fly: its middle, a ring at the core's edge and a ring at the glow's. */
+#define FLY_STRIDE (1u + 2u * FLY_SEGMENTS)
+#define FLY_VERTS (FLY_COUNT * FLY_STRIDE)
+#define FLY_INDICES (FLY_COUNT * FLY_SEGMENTS * 9u)
+static struct sky_vert fly_verts[FLY_VERTS] __attribute__((aligned(16)));
+static u16 fly_index[FLY_INDICES] __attribute__((aligned(4)));
+static float fly_x[FLY_COUNT], fly_z[FLY_COUNT];
+static u8 fly_lift[FLY_COUNT], fly_phase[FLY_COUNT], fly_speed[FLY_COUNT];
+static u8 fly_built;
+static u8 fly_ground_set;
+static float fly_ground;
+/* This frame's flies: where each is from (hunter x, fly_ground, hunter z), and how bright. */
+static u32 fly_frame = 0xffffffffu;
+static float fly_rel[FLY_COUNT][3];
+static float fly_glow[FLY_COUNT];
+/* And in view space, for the characters' light. */
+static u32 fly_view_frame = 0xffffffffu;
+static float fly_view[FLY_COUNT][3];
+
+static void build_fireflies(void) {
+  sky_seed = 0x466c7973u; /* "Flys" */
+  for (u32 i = 0; i < FLY_COUNT; i++) {
+    fly_x[i] = (float)(s32)(sky_rand() & 0xffffu) * (2.0f * FLY_RANGE / 65536.0f);
+    fly_z[i] = (float)(s32)(sky_rand() & 0xffffu) * (2.0f * FLY_RANGE / 65536.0f);
+    fly_lift[i] = (u8)(20u + (sky_rand() & 0x7fu)); /* 20..147 units above the ground */
+    fly_phase[i] = (u8)sky_rand();
+    fly_speed[i] = (u8)(26u + (sky_rand() & 15u)); /* a flash every 3 to 5 seconds */
+  }
+  u16 *ix = fly_index;
+  for (u32 i = 0; i < FLY_COUNT; i++) {
+    u32 c = i * FLY_STRIDE;
+    for (u32 k = 0; k < FLY_SEGMENTS; k++) {
+      u32 k1 = (k + 1u) % FLY_SEGMENTS;
+      u32 a = c + 1u + k, b = c + 1u + k1; /* the core's ring */
+      u32 oa = a + FLY_SEGMENTS, ob = b + FLY_SEGMENTS; /* the glow's */
+      *ix++ = (u16)c;
+      *ix++ = (u16)a;
+      *ix++ = (u16)b;
+      *ix++ = (u16)a;
+      *ix++ = (u16)oa;
+      *ix++ = (u16)b;
+      *ix++ = (u16)b;
+      *ix++ = (u16)oa;
+      *ix++ = (u16)ob;
+    }
+  }
+  fly_built = 1u;
+}
+
+/* v moved by whole steps of 2 * FLY_RANGE into -FLY_RANGE..FLY_RANGE. */
+static float fly_wrap(float v) {
+  float n = (v + FLY_RANGE) * (1.0f / (2.0f * FLY_RANGE));
+  s32 k = (s32)n;
+  if ((float)k > n) k--;
+  return v - (float)k * (2.0f * FLY_RANGE);
+}
+
+/* How bright a fly is this frame: a short swell and fade, then a long dark wait with a faint ember. */
+static float fly_level(u32 i) {
+  u32 t = ((frame_tick * fly_speed[i]) >> 4) + fly_phase[i];
+  t &= 255u;
+  if (t >= 56u) return 0.06f;
+  float b = (float)(s32)t * (1.0f / 56.0f);
+  float l = 4.0f * b * (1.0f - b);
+  return 0.06f + 0.94f * l * l;
+}
+
+/* Once a frame: where each fly has wandered to, and how bright it is. */
+static void update_flies(void) {
+  if (fly_frame == frame_tick) return;
+  fly_frame = frame_tick;
+  if (!fly_built) build_fireflies();
+  float hx = hunter_pos[0], hz = hunter_pos[2];
+  for (u32 i = 0; i < FLY_COUNT; i++) {
+    u32 seed = i * 0x68e31da4u + 0x17u;
+    /* Each wanders on two paces of smooth noise. */
+    float wx = 160.0f * (drift(frame_tick, 7, seed) - 0.5f) + 50.0f * (drift(frame_tick, 5, seed + 1u) - 0.5f);
+    float wz = 160.0f * (drift(frame_tick, 7, seed + 2u) - 0.5f) + 50.0f * (drift(frame_tick, 5, seed + 3u) - 0.5f);
+    float wy = 60.0f * (drift(frame_tick, 6, seed + 4u) - 0.5f);
+    float x = fly_wrap(fly_x[i] + wx - hx);
+    float z = fly_wrap(fly_z[i] + wz - hz);
+    float y = (float)fly_lift[i] + wy;
+    float d = (x * x + z * z) * (1.0f / (FLY_RANGE * FLY_RANGE));
+    float fade = d < 1.0f ? 1.0f - d : 0.0f;
+    fly_rel[i][0] = x;
+    fly_rel[i][1] = y;
+    fly_rel[i][2] = z;
+    fly_glow[i] = fly_level(i) * fade;
+  }
+}
+
+/* The fly's colour at full: a pale yellow-green. */
+#define FLY_R 0.45f
+#define FLY_G 0.90f
+#define FLY_B 0.22f
+
+/*
+ * Into `s` (one light, or none), the fly that lights `at` (view space) the
+ * most. The choice changes only where two light it the same, so the light on
+ * a character never jumps in strength, only in where it comes from.
+ */
+static void choose_fly(const float *at, struct slots *s) {
+  s->count = 0u;
+  const u8 *cam = *rf_night_camera;
+  if (!cam) return;
+  update_flies();
+  if (fly_view_frame != frame_tick) {
+    fly_view_frame = frame_tick;
+    const float *V = (const float *)(cam + CAMERA_VIEW);
+    for (u32 i = 0; i < FLY_COUNT; i++) {
+      float wx = hunter_pos[0] + fly_rel[i][0];
+      float wy = fly_ground + fly_rel[i][1];
+      float wz = hunter_pos[2] + fly_rel[i][2];
+      for (u32 c = 0; c < 3u; c++) fly_view[i][c] = wx * V[c] + wy * V[4u + c] + wz * V[8u + c] + V[12u + c];
+    }
+  }
+  float best = 0.0f;
+  u32 pick = FLY_COUNT;
+  for (u32 i = 0; i < FLY_COUNT; i++) {
+    float dx = at[0] - fly_view[i][0], dy = at[1] - fly_view[i][1], dz = at[2] - fly_view[i][2];
+    float d2 = dx * dx + dy * dy + dz * dz;
+    float lit = fly_glow[i] / (fly_atten[0] + fly_atten[2] * d2);
+    if (lit > best) {
+      best = lit;
+      pick = i;
+    }
+  }
+  if (pick == FLY_COUNT) return;
+  float l = fly_glow[pick];
+  s->diffuse[0] = colour_word(FLY_R * l, FLY_G * l, FLY_B * l);
+  l *= 0.12f;
+  s->ambient[0] = colour_word(FLY_R * l, FLY_G * l, FLY_B * l);
+  for (u32 c = 0; c < 3u; c++) s->pos[0][c] = fly_view[pick][c];
+  s->count = 1u;
+}
+
+/* The hunter's fly, as the head of Layer 5 lights everything with it. */
+static void place_hunter_fly(void) {
+  const u8 *cam = *rf_night_camera;
+  hunter_fly.count = 0u;
+  if (!cam) return;
+  const float *V = (const float *)(cam + CAMERA_VIEW);
+  float h[3];
+  for (u32 c = 0; c < 3u; c++)
+    h[c] = hunter_pos[0] * V[c] + (hunter_pos[1] + 90.0f) * V[4u + c] + hunter_pos[2] * V[8u + c] + V[12u + c];
+  choose_fly(h, &hunter_fly);
+}
+
+static void emit_fireflies(void) {
+  static const float cx[FLY_SEGMENTS] = {1.0f, 0.5f, -0.5f, -1.0f, -0.5f, 0.5f};
+  static const float sy[FLY_SEGMENTS] = {0.0f, 0.866f, 0.866f, 0.0f, -0.866f, -0.866f};
+  const u8 *cam = *rf_night_camera;
+  if (!cam) return;
+  update_flies();
+  const float *V = (const float *)(cam + CAMERA_VIEW);
+  float rx = V[0], ry = V[4], rz = V[8];
+  float ux = V[1], uy = V[5], uz = V[9];
+  float hx = hunter_pos[0], hz = hunter_pos[2];
+
+  struct sky_vert *fv = (struct sky_vert *)((u32)fly_verts | UNCACHED);
+  for (u32 i = 0; i < FLY_COUNT; i++) {
+    float x = fly_rel[i][0], y = fly_rel[i][1], z = fly_rel[i][2];
+    float l = fly_glow[i];
+    struct sky_vert *v = &fv[i * FLY_STRIDE];
+    /* A pale hot core, and around it a soft green glow that widens as the fly brightens. */
+    v[0].colour = 0xff000000u | colour_word(0.95f * l, 1.0f * l, 0.55f * l);
+    v[0].x = clamp_s16(x);
+    v[0].y = clamp_s16(y);
+    v[0].z = clamp_s16(z);
+    v[0].pad = 0u;
+    u32 ring = 0xff000000u | colour_word(0.42f * l, 0.62f * l, 0.10f * l);
+    float rad = FLY_RADIUS * (0.5f + 0.5f * l);
+    for (u32 k = 0; k < 2u * FLY_SEGMENTS; k++) {
+      u32 n = k % FLY_SEGMENTS;
+      float r = k < FLY_SEGMENTS ? rad * FLY_CORE : rad;
+      struct sky_vert *e = &v[1u + k];
+      e->colour = k < FLY_SEGMENTS ? ring : 0xff000000u;
+      e->x = clamp_s16(x + (rx * cx[n] + ux * sy[n]) * r);
+      e->y = clamp_s16(y + (ry * cx[n] + uy * sy[n]) * r);
+      e->z = clamp_s16(z + (rz * cx[n] + uz * sy[n]) * r);
+      e->pad = 0u;
+    }
+  }
+
+  u32 *out = *rf_night_list;
+  *out++ = cmd(GE_OFFSET, 0u);
+  *out++ = cmd(GE_VTYPE, 0x00111cu); /* ABGR8888 colour, s16 xyz, u16 indices */
+  *out++ = cmd(GE_LIGHTING, 0u);
+  *out++ = cmd(GE_TEXTURE, 0u);
+  *out++ = cmd(GE_ALPHA_TEST, 0u);
+  *out++ = cmd(GE_CULL, 0u);
+  *out++ = cmd(GE_FOG, 0u);
+  *out++ = cmd(GE_SHADE, 1u);
+  *out++ = cmd(GE_BLEND, 1u);
+  *out++ = cmd(GE_BLEND_MODE, 0x0000aau);
+  *out++ = cmd(GE_BLEND_SRC, 0xffffffu);
+  *out++ = cmd(GE_BLEND_DST, 0xffffffu);
+  *out++ = cmd(GE_DEPTH_TEST, 1u);
+  *out++ = cmd(GE_DEPTH_FUNC, 5u);
+  *out++ = cmd(GE_DEPTH_KEEP, 1u);
+  out = emit_world(out, V, hx, fly_ground, hz);
+  u32 vat = (u32)fly_verts, iat = (u32)fly_index;
+  *out++ = cmd(GE_BASE, (vat >> 8) & 0x0f0000u);
+  *out++ = cmd(GE_VADDR, vat & 0xffffffu);
+  *out++ = cmd(GE_BASE, (iat >> 8) & 0x0f0000u);
+  *out++ = cmd(GE_IADDR, iat & 0xffffffu);
+  *out++ = cmd(GE_PRIM, (3u << 16) | FLY_INDICES);
+  *out++ = cmd(GE_LIGHTING, 1u);
+  *out++ = cmd(GE_TEXTURE, 1u);
+  *out++ = cmd(GE_ALPHA_TEST, 1u);
+  *out++ = cmd(GE_FOG, 1u);
+  *out++ = cmd(GE_BLEND, 0u);
+  *out++ = cmd(GE_BLEND_MODE, 0x000032u);
+  *out++ = cmd(GE_BLEND_SRC, 0xffffffu);
+  *out++ = cmd(GE_BLEND_DST, 0xffffffu);
+  *out++ = cmd(GE_DEPTH_KEEP, 0u);
+  *rf_night_list = out;
+}
+
 /* --- The third-nearest source on GE light 3, which the game never uses, through Layer 5 --- */
 
 static void draw_fire_on(struct node *self) {
@@ -1579,12 +1837,34 @@ static void draw_stars_only(struct node *self) {
   emit_stars();
 }
 
+/* Layer 5's head on the Farm: light 3 on, as the fly nearest the hunter, until a character's own. */
+static void draw_fly_light_on(struct node *self) {
+  (void)self;
+  place_hunter_fly();
+  u32 *out = emit_fly_light(*rf_night_list, &hunter_fly);
+  *out++ = cmd(GE_LTE3, 1u);
+  *rf_night_list = out;
+}
+
+static void draw_fireflies(struct node *self) {
+  (void)self;
+  resolve_pending();
+  u32 *out = *rf_night_list;
+  *out++ = cmd(GE_LTE3, 0u);
+  *rf_night_list = out;
+  emit_fireflies();
+}
+
 static const void *const on_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_fire_on};
 static const void *const off_halos_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_fire_off_and_halos};
 static const void *const stars_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_stars_only};
 static struct node fire_on = {on_vtable, 0, 0, 0.0f};
 static struct node fire_off_halos = {off_halos_vtable, 0, 0, 0.0f};
 static struct node stars_only = {stars_vtable, 0, 0, 0.0f};
+static const void *const fireflies_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_fireflies};
+static struct node fireflies = {fireflies_vtable, 0, 0, 0.0f};
+static const void *const fly_light_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_fly_light_on};
+static struct node fly_light_on = {fly_light_vtable, 0, 0, 0.0f};
 
 /*
  * The Training School isn't a stage: behind its menus are five pictures, 256
@@ -1679,13 +1959,19 @@ static void on_menu(u8 *arg) {
      * After the game's lights 0-2 for a character, lights 0, 1 and 3 become
      * the nearest fires: the hunter's until the character's own are found.
      */
-    if (!lit_stage || m->handled) return;
+    if ((!lit_stage && !fly_lit) || m->handled) return;
     resolve_pending();
     m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
     m->handled = 1;
-    place_sources();
     u32 *at = *rf_night_list;
-    *rf_night_list = emit_character_lights(at, &hunter_slots);
+    if (fly_lit) {
+      /* On the Farm only light 3, a firefly's: the moon keeps the game's 0-2. */
+      place_hunter_fly();
+      *rf_night_list = emit_fly_light(at, &hunter_fly);
+    } else {
+      place_sources();
+      *rf_night_list = emit_character_lights(at, &hunter_slots);
+    }
     if (m->game == rf_night_lights_a) pending_lights = at;
     return;
   }
@@ -1695,8 +1981,26 @@ static void on_menu(u8 *arg) {
   u16 stage = town_stage;
   town_stage = 0u;
   lit_stage = 0u;
+  fly_lit = 0u;
+  if (stage != FARM_STAGE) fly_ground_set = 0u;
   if (!is_night()) return;
-  /* Not the Farm: nothing of these shows through its overcast sky, and it has no fire. */
+  if (stage == FARM_STAGE) {
+    /* The Farm has no fire, and nothing of the sky shows through its clouds: only the fireflies. */
+    if (!fly_ground_set) fly_ground = hunter_pos[1];
+    fly_ground += (hunter_pos[1] - fly_ground) * 0.03f;
+    fly_ground_set = 1u;
+    struct node **fb = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
+    if (!fb) return;
+    struct node **ft = &fb[BUCKETS - 1];
+    while (*ft) ft = &(*ft)->next;
+    /* And they light the characters on GE light 3, through Layer 5. */
+    fly_lit = 1u;
+    fly_light_on.next = fb[0];
+    fb[0] = &fly_light_on;
+    fireflies.next = 0;
+    *ft = &fireflies;
+    return;
+  }
   if (stage != POKKE_STAGE && stage != HOUSE_STAGE) return;
   /* Held silent, over whatever brings the village's track back up. */
   if (stage == POKKE_STAGE && rf_night_play != (const u8 *)5 && *rf_night_music) {
@@ -1730,6 +2034,7 @@ static void on_menu(u8 *arg) {
 static void on_quest_frame(u8 *arg) {
   (void)arg;
   lit_stage = 0u;
+  fly_lit = 0u;
   pending_lights = 0;
   was_in_quest = 1;
   frame_tick++;
@@ -1745,6 +2050,11 @@ void rf_village_night_init(u32 reason, u8 *save) {
   was_in_quest = 0u;
   sky_built = 0u;
   mist_built = 0u;
+  fly_built = 0u;
+  fly_ground_set = 0u;
+  fly_lit = 0u;
+  fly_frame = 0xffffffffu;
+  fly_view_frame = 0xffffffffu;
   rf_on(RF_HOOK_MENU, on_menu);
   rf_on(RF_HOOK_QUEST_FRAME, on_quest_frame);
 }
