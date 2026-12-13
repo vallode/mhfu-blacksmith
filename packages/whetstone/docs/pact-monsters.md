@@ -116,21 +116,27 @@ starts (EU 0x08869904, after the departing load), the tracks are cleared and
 filled from the tables (0x0886DB0C); the memory for each track's models and
 sounds is set aside, sized for its largest (0x08870D40, 0x08871DCC); and the
 overlay that the first wave's preload list names is loaded (0x08871444).
-Every frame (0x0886A648, called from 0x0886B2F4), a track whose unit slot is
-empty and whose current wave isn't loaded yet (its "load requested" byte,
-`+0x25` + the wave, still 0) has that wave's species loaded and spawned: both
-tracks' first monsters come out that way.
+As the quest's opening fades in, the quest start's spawn (0x08871BC4, called
+from `game_task`) spawns every record on the first wave's list at once: both
+tracks' first monsters come out that way. Every frame after (0x0886A648,
+called from 0x0886B2F4), a track whose unit slot is empty and whose
+current wave isn't loaded yet (its "load requested" byte, `+0x25` + the
+wave, still 0) has that wave's species loaded and spawned: the waves after
+the first.
 
 So the monster has to be in the file before the quest starts, which is
 before the window opens. It's picked when the quest is departed on (the
 quest load hook), and goes on track 1 of a quest whose tables never use it:
 the file's tables point at a copy whose first wave has a second record (the
 offsets wrap round to the blob's memory, as the details' do), and its
-preload list names it too. Until the pact is sealed it's held: the per-frame
-call comes through hook 8, which keeps track 1's "load requested" byte set.
-Sealed with the pact, the byte is cleared, and the game loads and spawns it
-as it would any second monster, in under a second. Without the pact, or on a
-quest whose window doesn't open, the track is emptied. The pact's own
+preload list names it too. Until the pact is sealed it's held, at both
+calls, which come through hook 8: the quest start's spawn runs with the
+copy's list ended after the quest's own record (and the record put back for
+track 1 after), and the per-frame call with track 1's "load requested" byte
+set. Sealed with the pact, the byte is cleared, and the game loads and
+spawns it as it would a second wave's monster, a second or two later.
+Without the pact, or on a quest whose window doesn't open, the track is
+emptied. The pact's own
 readings of the quest's monsters (Cloaked's weight, the rewards, Capture or
 nothing) leave it out until it's out.
 
