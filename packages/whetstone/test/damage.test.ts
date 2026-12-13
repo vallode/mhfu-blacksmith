@@ -118,14 +118,22 @@ function quest(
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const float = (at: number) => cpu.bytes(at, 4).readFloatLE();
-  const buildups = { calls: 0 };
+  /**
+   * `attackers`: the hit function's `$s4` at each call. `scaled`: as Element
+   * by motion value's buildup, which reads who attacked from `$s4`, the
+   * hunter's statuses build double (a heavy swing's scaling).
+   */
+  const buildups = { calls: 0, attackers: [] as number[], scaled: false };
   // As the game's: the attack's value into the counter of each status flag it has.
   cpu.native.set(STATUS_BUILDUP, () => {
     assert.deepEqual([arg(0), arg(1)], [MONSTER, ATTACK], "the call keeps its arguments");
     buildups.calls++;
+    const attacker = cpu.reg[20]! >>> 0;
+    buildups.attackers.push(attacker);
+    const value = cpu.u8(ATTACK + 0x2a) * (buildups.scaled && attacker === HUNTER ? 2 : 1);
     const flags = cpu.u16(ATTACK + 0x28);
     for (const [flag, at] of COUNTERS) {
-      if (flags & flag) cpu.setU16(MONSTER + at, cpu.u16(MONSTER + at) + cpu.u8(ATTACK + 0x2a));
+      if (flags & flag) cpu.setU16(MONSTER + at, cpu.u16(MONSTER + at) + value);
     }
     return 0x77;
   });
@@ -825,6 +833,24 @@ test("a status the hit builds follows its number, as + and the amount in its col
   assert.equal(q.buildups.calls, 2, "the blob's run, then the game's own");
   assert.equal(counter(q, 0x390), 25, "the counters are put back for the game's call");
   for (const [, at] of COUNTERS.filter(([flag]) => flag !== 2)) assert.equal(counter(q, at), 0);
+});
+
+test("a status is what the buildup adds as the game calls it, the attacker in $s4 (Element by motion value)", () => {
+  const q = statusQuest(MODE.total);
+  q.buildups.scaled = true;
+  q.hit(40, { flags: 4, value: 36 }); // paralysis, a heavy swing's double
+  assert.equal(q.frame(5)[1]!.text, "~C24+72");
+  assert.deepEqual(
+    q.buildups.attackers,
+    [HUNTER, HUNTER],
+    "the blob's run sees who hit, as the game's does",
+  );
+  assert.equal(counter(q, 0x392), 72, "the counters are put back for the game's call");
+  const c = comradeQuest(MODE.total, 2);
+  c.buildups.scaled = true;
+  c.hit(40, { by: COMRADE, flags: 4, value: 36 });
+  assert.equal(c.frame(5)[1]!.text, "~C24+36", "a Comrade's isn't scaled");
+  assert.deepEqual(c.buildups.attackers, [COMRADE, COMRADE]);
 });
 
 test("a status goes where an element number of its amount would", () => {
