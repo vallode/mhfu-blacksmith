@@ -977,3 +977,156 @@ test("welcome: none when it isn't set, and a long line is cut at 63 bytes", () =
   const got = long.take();
   assert.equal(got.subarray(1, 65).indexOf(0), 63);
 });
+
+// The log.
+
+test("log: a refused connection names its kind and address", () => {
+  const lines: string[] = [];
+  const hub = new Hub({
+    flushMs: 0,
+    limits: { conns: 1, perIp: 100, perMac: 20 },
+    log: (l) => lines.push(l),
+  });
+  hub.open("ctl", new FakeLink());
+  hub.open("ctl", new FakeLink());
+  assert.ok(lines.some((l) => l === "refused ctl from ?: too many connections"));
+
+  // The per-address limit is a refusal of its own.
+  const byIp: string[] = [];
+  const perIp = new Hub({
+    flushMs: 0,
+    limits: { conns: 100, perIp: 1, perMac: 20 },
+    log: (l) => byIp.push(l),
+  });
+  const at = (ip: string) => {
+    const link = new FakeLink() as FakeLink & { ip?: string };
+    link.ip = ip;
+    perIp.open("ctl", link);
+  };
+  at("1.1.1.1");
+  at("1.1.1.1");
+  assert.ok(byIp.some((l) => l === "refused ctl from 1.1.1.1: too many connections"));
+});
+
+test("log: a login, and one that leaves another on its MAC open", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  const first = new FakeLink();
+  hub.open("ctl", first);
+  hub.data(first, login(mac(1), "P1"));
+  assert.ok(lines.some((l) => l === 'login 020000000001 "P1" ULES01213 from ?'));
+
+  const second = new FakeLink();
+  hub.open("ctl", second);
+  hub.data(second, login(mac(1), "P2"));
+  assert.ok(
+    lines.some(
+      (l) =>
+        l ===
+        'login 020000000001 "P2" ULES01213 from ? (another login on this MAC is still open: a shared MAC?)',
+    ),
+  );
+});
+
+test("log: a group joined, with its member count", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  player(hub, 1, "HALL01");
+  assert.ok(lines.some((l) => l === 'join 020000000001 "P1" HALL01 (1 in it)'));
+  player(hub, 2, "HALL01");
+  assert.ok(lines.some((l) => l === 'join 020000000002 "P2" HALL01 (2 in it)'));
+});
+
+test("log: only a player's first relay socket is noted", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  logIn(hub, 1);
+  const first = new FakeLink();
+  hub.open("po", first);
+  hub.data(first, init(INIT_PDP, mac(1), 20100));
+  const relay = lines.filter((l) => l.startsWith("relay "));
+  assert.equal(relay.length, 1);
+  assert.equal(relay[0], 'relay 020000000001 "P1": first socket, port 20100');
+
+  const second = new FakeLink();
+  hub.open("po", second);
+  hub.data(second, init(INIT_PDP, mac(1), 20101));
+  assert.equal(lines.filter((l) => l.startsWith("relay ")).length, 1);
+});
+
+test("log: a relay socket dropped before its init is through says why", () => {
+  const timers: (() => void)[] = [];
+  const lines: string[] = [];
+  const hub = new Hub({
+    flushMs: 0,
+    setTimer: (fn) => timers.push(fn),
+    clearTimer: () => {},
+    log: (l) => lines.push(l),
+  });
+  const quiet = new FakeLink();
+  hub.open("po", quiet); // never sends its init
+  const early = new FakeLink();
+  hub.open("po", early);
+  hub.data(early, init(INIT_PDP, mac(9), 20100)); // its player never logs in
+  timers.splice(0).forEach((fn) => fn());
+  assert.equal(quiet.closedWith, "no init");
+  assert.equal(early.closedWith, "not logged in");
+  assert.ok(lines.some((l) => l === "relay from ? (MAC ?) dropped: no init"));
+  assert.ok(lines.some((l) => l === "relay from ? (MAC 020000000009) dropped: not logged in"));
+});
+
+test("log: a PDP socket replaced by a new one on its port says nothing", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  logIn(hub, 1);
+  const first = new FakeLink();
+  hub.open("po", first);
+  hub.data(first, init(INIT_PDP, mac(1), 20100));
+  lines.length = 0;
+  const again = new FakeLink();
+  hub.open("po", again);
+  hub.data(again, init(INIT_PDP, mac(1), 20100));
+  assert.equal(first.closedWith, "replaced");
+  assert.equal(again.closedWith, undefined);
+  assert.deepEqual(lines, []);
+});
+
+test("log: a control connection dropped before login says where and why", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, now: () => 0, log: (l) => lines.push(l) });
+  const ctl = new FakeLink() as FakeLink & { ip?: string };
+  ctl.ip = "1.2.3.4";
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(1), "X", "ules01213")); // a lowercase product: bad login
+  assert.equal(ctl.closedWith, "bad login");
+  assert.ok(
+    lines.some((l) => l === "control from 1.2.3.4 dropped before login after 0 s: bad login"),
+  );
+});
+
+test("log: a logout says its group, relay sockets, hunter and the reason given", () => {
+  const lines: string[] = [];
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now, log: (l) => lines.push(l) });
+  const p = player(hub, 1, "HALL01");
+  now = 60_000;
+  hub.closed(p.ctl, "silent for 60 s");
+  assert.ok(
+    lines.some(
+      (l) =>
+        l ===
+        'logout 020000000001 "P1" after 60 s: silent for 60 s; group HALL01, relay sockets 1, hunter not proven',
+    ),
+  );
+});
+
+test("log: a hub with no log runs every logged path all the same", () => {
+  const hub = new Hub({ flushMs: 0, limits: { conns: 3, perIp: 100, perMac: 20 } });
+  const p = player(hub, 1);
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, connect("POKKE")); // not logged in
+  assert.equal(ctl.closedWith, "not logged in");
+  hub.closed(p.ctl, "silent for 60 s");
+  assert.equal(hub.stats().users, 0);
+});
