@@ -44,6 +44,7 @@ const BLOBS = {
   faceGender: [["face-gender.c"], "src/blob"],
   helmet: [["helmet.c"], "src/blob"],
   mitigation: [["mitigation.c"], "src/blob"],
+  questTime: [["quest-time.c"], "src/blob"],
   trueValues: [["true-values.c"], "src/blob"],
   intro: [["intro.c"], "src/blob"],
   gather: [["gather.c"], "src/blob"],

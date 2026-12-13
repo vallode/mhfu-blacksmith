@@ -148,10 +148,11 @@ it in `whetstone`; `pnpm release:whetstone` writes it.
 
 All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
-online play, ending a quest from the START menu, the damage mitigation in
-Status and the welcome window aren't options: every disc gets the first, and
-every disc with the START menu entry the other three (see [No online
-play](docs/boot.md#no-online-play), [Quest end](docs/quests.md#quest-end),
+online play, ending a quest from the START menu, the time spent on Quest
+Info, the damage mitigation in Status and the welcome window aren't options:
+every disc gets the first, and every disc with the START menu entry the other
+four (see [No online play](docs/boot.md#no-online-play), [Quest
+end](docs/quests.md#quest-end), [Time spent](docs/quests.md#time-spent),
 [Damage mitigation](docs/hunter.md#damage-mitigation) and [Welcome
 window](docs/start-menu.md#welcome-window)).
 Several mods run as blob code on the code loader (see "Code loader").
@@ -170,6 +171,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`mods.buttonIcons`](docs/start-menu.md#button-icons)                        | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                                                                                         |
 | [`camera.aspect`](docs/camera.md)                                            | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it                                                                                               |
 | [`camera.hudEdges`](docs/camera.md)                                          | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                                                                                                                          |
+| [`camera.hudWidth`](docs/camera.md#hud-width)                                | `0`      | On a wider screen, how far out from 16:9's sides the HUD and menus sit, 0 to 100%                                                                                                                                              |
 | [`camera.fov`](docs/camera.md)                                               | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                                                                                                                           |
 | [`camera.distance`](docs/camera.md)                                          | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                                                                                                                    |
 | [`camera.tilt`](docs/camera.md)                                              | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                                                                                                                  |
@@ -266,7 +268,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
-- [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Send All to Item Box; Out-of-reach carves; Reward screen categories
+- [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Time spent; Send All to Item Box; Out-of-reach carves; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [The monster pacts](docs/pact-monsters.md): Hunted; Frenzied; Unseen; Cloaked; Added monster; Infested
 - [Online quests' pacts](docs/pact-online.md): The vote; The cards; The server

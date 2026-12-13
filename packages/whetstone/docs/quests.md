@@ -414,6 +414,30 @@ the EBOOT's steps as they are:
   is hidden. It's drawn in the gauges' layer, under the
   boxes' windows.
 
+## Time spent
+
+A quest's Quest Info (START → Quest Info) shows how long the quest has run
+under its time left, as "TimeSpent:07:46". It's blob code
+(`blob/quest-time.c`) on the START menu's hook, so every disc with the START
+menu entry has it, with no option. An endless hunt, whose clock is set again
+for each monster, shows only the time left.
+
+What it found (EBOOT, EU; `src/patches/quest-time.ts` finds it on EU, US, JP
+and FUC, whose code differs: JP's makes the digits full width):
+
+- Quest Info's first page (0x08849D7C) prints "TimeRmain:" with
+  `label(printer, 0xFC, 0xE0, 5, "%s", text)` (0x088915B0), 5 its yellow,
+  sets the printer's colour, then calls `time(hud, 0x142 + dx, 0xE0, 0)`
+  (0x08849E74), `dx` the label's extra width in the game's language.
+- `time` (0x0881A8F8) reads `quest_time(quest, which)` (0x0886A35C): with 0
+  the ticks left (quest +0x10, at least 0), with 1 the quest's limit (`+0x10`
+  of what quest +0x68 points to: 90000 for 50 minutes). It prints minutes
+  and seconds. The quest card calls it with 1 for the time limit.
+- The screen's call goes through hook 8. The blob makes it, then a row
+  further down prints its label with the screen's label print and calls
+  `time` again with the quest's clock set to the limit less what's left for
+  that call, so the value is in the game's own digits on every disc.
+
 ## Send All to Item Box
 
 `rewards.sendAll` adds a row to the reward screen's menu after a quest,

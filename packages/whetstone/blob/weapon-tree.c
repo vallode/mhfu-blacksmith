@@ -1583,14 +1583,22 @@ static void draw_help(void) {
 #define TREE_LAYER 13
 #define TREE_TEXT_LAYER 4
 
+/* On a wider screen with HUD width (ratio.c): its windows touch, so it says which side each goes to. */
+static void side(s32 to) {
+  if (rf_ratio_side) rf_ratio_side(to);
+}
+
 static void draw_windows(void) {
   const u32 more = info && shown_count;
   list_x = more ? INFO_X + MORE_W : INFO_X + INFO_W;
+  side(RF_RATIO_RIGHT);
   draw_top();
   draw_list();
+  side(RF_RATIO_LEFT);
   if (more) draw_more();
   else draw_info();
   draw_help();
+  side(RF_RATIO_AUTO);
 }
 /* Draws the tree on its layer of the HUD and the printer's, their state as it was after. */
 static void draw_tree(void) {

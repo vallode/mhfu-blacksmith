@@ -115,7 +115,77 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   (the printer's strings and button icons, a list a layer) and drawn at the
   end of the frame, so what the call queued is moved to land by the edge too.
   Menus, messages and the village's prompts stay in the middle. Wider screens
-  keep the HUD within 16:9.
+  keep the HUD within 16:9 unless [HUD width](#hud-width) moves it out.
+
+## HUD width
+
+`camera.hudWidth` (0 to 100 in steps of 10, 0 by default), and the HUD width
+row in Whetstone's START menu entry, under Screen ratio: on a screen wider
+than 16:9, how far out the quest HUD sits. At 0 (16:9 in the menu) it stays
+within 16:9's sides, as before; at 100 (FULL) it reaches the screen's. The
+hunter's panel goes towards the left, the minimap and the item bar towards
+the right; menus, messages, the names over the world, a bowgun's scope and
+the Hunter's Pact's window stay in the middle. On 16:9 and narrower screens
+it changes nothing.
+
+Menus go out the same way, a window at a time: the START menu, Whetstone's
+settings, shops, the smithy and the weapon tree, in the HUD's menu layers (10
+to 14). Each window goes towards the side its middle is on; one whose middle
+is within 24 pixels of the screen's (a dialogue across the bottom, the memory
+stick's messages) stays in the middle. A window beside another, no
+more than 24 pixels from its side, with its top within the other's height (it
+may run on below, as Change Equipment's six rows do),, is taken as its
+submenu and goes with it. The game draws a submenu before the window it's
+from: logged on EU, the Item Box's Arrange Items draws its Item and Equipment
+window (x 176 to 264, y 72 to 120), the controls' panel, then the menu (x 16
+to 176, y 24 to 136). So a window takes the submenus drawn before it as it
+grows, and moves them with it. Layer 9, which holds the names over the
+world in town, stays as it was.
+
+Pressing left, right or the confirm button on the row opens a panel over the
+menu instead of stepping the value: the screen dims, 16:9's sides show as grey
+lines, the HUD's sides as amber ones, with a box where each of the panel, the
+minimap and the item bar will sit (at the HUD size and minimap size chosen).
+D-pad left and right move the sides a step, the confirm button or START keeps
+them, the back button puts them back as they were. A single player's quest
+pauses under the START menu and doesn't draw its HUD, so the boxes stand in
+for it. The save keeps the step (`hud_width`, + 1).
+
+How (`blob/ratio.c`): the same calls HUD at the edges (above)
+takes. While one runs, its flat draws are squashed across towards a point
+between the screen's middle and its side instead of the middle: 24 pixels out
+a step, so at 100 the point is the side itself and what the game drew at 0
+lands at the screen's edge. What the call queued as text is moved by that
+point's offset times (the aspect factor − 1), so the squash towards the middle
+at the end of the frame lands it with the rest of the part. The panel draws its
+lines and boxes inside `rf_ratio_hold`, in the frame's own pixels.
+
+The menus (`blob/ratio.c`'s `menu_side`), from what the game was seen
+drawing on EU (a log of the linking routine's calls with the START menu open):
+a window comes as pieces, its corners, edges and fill each a block of its own
+in layer 10, and the text is a block a glyph, drawn after every window at the
+end of the frame. So pieces that touch, one after another in one layer, are
+one window, which goes to the side its middle is on; a piece is placed as it
+comes, and if the window's middle crosses into the middle band once more of it
+is in, its pieces so far are moved back (they're still in the frame's list,
+which the GE runs after the swap). A block inside a window drawn before goes
+with that window. A glyph is matched to the string it belongs to in the
+printer's queue, which still holds the frame's strings, and goes with the
+window round that string, or by the string's own middle. Strings and icons
+queued during a pinned call, or between `rf_ratio_hold` or `rf_ratio_about`
+and `rf_ratio_done`, are noted where they were placed and drawn as they are,
+and the windows our features keep in the middle (`rf_ratio_middle`) aren't
+moved. Two windows that touch side by side look like one centred window, so
+the weapon tree, whose information panel and list touch, says which side each
+goes to with `rf_ratio_side`, as Whetstone's settings window does (its help
+sits beside its list as a submenu would).
+
+Seen on EU (PPSSPP headless, 32:9): the village START menu and its help bar at
+the right edge, Whetstone's settings list at the right and its help at the
+left, the memory stick's message in the middle, and the HUD width panel at
+FULL and 50%. Not seen: shops, dialogues, the smithy, the weapon tree, a
+quest's HUD.
+
 - **Distance:** once a frame, on the pad hook (the village too), the blob
   checks the block the camera uses. A block it hasn't scaled, or one the
   game loaded again, is copied, then written back with each preset's

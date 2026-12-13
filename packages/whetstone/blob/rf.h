@@ -231,6 +231,8 @@ struct rf_save_data {
   u8 damage_comrade;
   /* Swap × and ○ (swap-confirm.c): off 0 or on 1, + 1; 0 for the disc's default */
   u8 swap_confirm;
+  /* The HUD's and menus' width on a wider screen (ratio.c): its step chosen in game + 1 */
+  u8 hud_width;
   /* 1 once Bulldrome's old seven perks (perks-bulldrome.c) were refunded and cleared */
   u8 bulldrome_island;
 };
@@ -338,7 +340,8 @@ RF_SAVE_AT(pouch_perks, 3663);
 RF_SAVE_AT(damage_status, 3664);
 RF_SAVE_AT(damage_comrade, 3665);
 RF_SAVE_AT(swap_confirm, 3666);
-RF_SAVE_AT(bulldrome_island, 3667);
+RF_SAVE_AT(hud_width, 3667);
+RF_SAVE_AT(bulldrome_island, 3668);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -763,6 +766,18 @@ __attribute__((weak)) void rf_ratio_out(s32 *x, s32 *y);
 __attribute__((weak)) void rf_ratio_middle(void);
 __attribute__((weak)) void rf_ratio_full(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
+/*
+ * On a wider screen with HUD width, a menu's windows go out towards the
+ * screen's sides, each towards the side its middle is on, found from its
+ * pieces. A screen of ours whose windows touch (and so would be taken as one
+ * centred window) says instead: what it draws after rf_ratio_side(side) is one
+ * window going to that side (RF_RATIO_LEFT, RF_RATIO_RIGHT, or 0 for the
+ * middle), until the next call; RF_RATIO_AUTO goes back to finding them.
+ */
+#define RF_RATIO_LEFT (-1)
+#define RF_RATIO_RIGHT 1
+#define RF_RATIO_AUTO 2
+__attribute__((weak)) void rf_ratio_side(s32 side);
 
 #define RF_MENU_LABEL 0
 #define RF_MENU_SELECT 1

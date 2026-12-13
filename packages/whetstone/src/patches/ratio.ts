@@ -299,6 +299,10 @@ export function hudSizeReport({ title, size, note }: HudSizeSet, inGame: boolean
   };
 }
 
+/** `camera.hudWidth`'s step in `blob/ratio.c`: a tenth of the way from 16:9's sides to the screen's. */
+export const hudWidthStep = (percent: number) =>
+  Math.min(10, Math.max(0, Math.round(percent / 10)));
+
 /** The screen ratio's HUD, and the HUD's and the minimap's sizes: one object's. */
 export function prepareScreenRatio(plan: LoaderPlan) {
   const { game, settings } = plan.context;
@@ -317,6 +321,7 @@ export function prepareScreenRatio(plan: LoaderPlan) {
   Object.assign(externs, found.externs);
   // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
   externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
+  externs.rf_hud_width = hudWidthStep(settings["camera.hudWidth"]) + 1;
   externs.rf_minimap_size = hudSizeChoice(settings["hud.minimapSize"]) + 1;
   externs.rf_hud_size = hudSizeChoice(settings["hud.size"]) + 1;
   (plan.ratioWanted ? plan.objects : plan.optional).push(...ratioObjects());
