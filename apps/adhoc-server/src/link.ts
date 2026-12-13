@@ -212,6 +212,8 @@ export interface LinkerOptions {
    * what's kept by hunter ID elsewhere (stats.ts).
    */
   replaced?: (from: string, to: string | undefined) => void;
+  /** A line for the server's log: each link asked for, entered or left to expire, and each proof. */
+  log?: (line: string) => void;
 }
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
@@ -318,7 +320,10 @@ export class Linker {
       this.waiting.delete(old);
       this.waitingFor.delete(discordId);
     }
-    if (this.waiting.size >= MAX_WAITING) return undefined;
+    if (this.waiting.size >= MAX_WAITING) {
+      this.options.log?.(`link for ${quoted(discordName)} refused: ${MAX_WAITING} already waiting`);
+      return undefined;
+    }
     let buttons: number[];
     do {
       buttons = Array.from(this.random(SEQUENCE_LEN), (b) => DPAD_FIRST + (b & 3));
@@ -327,6 +332,10 @@ export class Linker {
     const key = sequenceKey(buttons);
     this.waiting.set(key, { discordId, discordName: printableName(discordName), token, expiresAt });
     this.waitingFor.set(discordId, key);
+    this.options.log?.(
+      `link asked by ${quoted(discordName)}` +
+        (old !== undefined ? " (in place of their last)" : ""),
+    );
     return { buttons, expiresAt };
   }
 
@@ -371,7 +380,12 @@ export class Linker {
     const idBytes = payload.subarray(HEADER, HEADER + ID_LEN);
     if (isZero(idBytes)) return { replies: [] };
     const id = hex(idBytes);
-    if (!this.store.get(id)) return { replies: [this.forget(idBytes)] };
+    if (!this.store.get(id)) {
+      this.options.log?.(
+        `hello ${hex(from.mac)}: hunter ${id.slice(0, 8)} isn't linked, sent FORGET`,
+      );
+      return { replies: [this.forget(idBytes)] };
+    }
     const nonce = this.random(NONCE_LEN);
     this.challenges.set(hex(from.mac), { id, nonce, at: this.now() });
     const { out } = packet(CHALLENGE, HEADER + NONCE_LEN);
@@ -384,17 +398,23 @@ export class Linker {
     const challenge = this.challenges.get(who);
     this.challenges.delete(who);
     const id = hex(payload.subarray(HEADER, HEADER + ID_LEN));
-    if (!challenge || challenge.id !== id || this.now() - challenge.at > CHALLENGE_MS)
+    const failed = (why: string): Answer => {
+      this.options.log?.(`proof ${who}: ${why}`);
       return { replies: [] };
+    };
+    if (!challenge) return failed("no challenge sent");
+    if (challenge.id !== id) return failed("for another hunter than its hello");
+    if (this.now() - challenge.at > CHALLENGE_MS) return failed("too late");
     const row = this.store.get(id);
-    if (!row) return { replies: [] };
+    if (!row) return failed(`hunter ${id.slice(0, 8)} isn't linked`);
     const message = new Uint8Array(NONCE_LEN + 6);
     message.set(challenge.nonce);
     message.set(from.mac, NONCE_LEN);
     const want = siphash24(row.key, message);
     const got = payload.subarray(HEADER + ID_LEN, HEADER + ID_LEN + TAG_LEN);
-    if (!want.every((b, k) => b === got[k])) return { replies: [] };
+    if (!want.every((b, k) => b === got[k])) return failed("wrong key (a shared MAC?)");
     this.store.seen(id, Math.floor(this.now() / DAY_MS));
+    this.options.log?.(`proof ${who}: hunter ${id.slice(0, 8)}, ${quoted(row.discordName)}`);
     const { out } = packet(KNOWN, HEADER + DISCORD_NAME_LEN);
     ascii(out, HEADER, row.discordName);
     return { replies: [out], hunter: id };
@@ -412,8 +432,16 @@ export class Linker {
     const buttons = payload.subarray(HEADER, HEADER + SEQUENCE_LEN);
     const key = sequenceKey(buttons);
     const waiting = buttons.every((b) => b < 8) ? this.waiting.get(key) : undefined;
-    if (left <= 0) return { replies: [this.wrongPacket(0)] };
+    const mac = hex(from.mac);
+    if (left <= 0) {
+      this.options.log?.(`enter ${mac}: locked out, too many wrong tries`);
+      return { replies: [this.wrongPacket(0)] };
+    }
     if (!waiting) {
+      this.options.log?.(
+        `enter ${mac}: no link waits for that sequence (${left - 1} tries left)` +
+          (buttons.every((b) => b < 8) ? "" : ", bad buttons"),
+      );
       for (const k of keys) {
         const w = this.wrong.get(k);
         if (w && now - w.since < TRIES_MS) w.count++;
@@ -448,6 +476,10 @@ export class Linker {
     if (movedFrom !== undefined && movedFrom !== waiting.discordId) this.forgetIfEmpty(movedFrom);
     for (const id of replaced) this.options.replaced?.(id, row.id);
     this.options.linked?.(waiting, row);
+    this.options.log?.(
+      `enter ${mac}: linked ${quoted(saveName)} to ${quoted(waiting.discordName)}` +
+        (replaced.length ? `, replacing ${replaced.length}` : ""),
+    );
     const { out } = packet(LINKED, HEADER + ID_LEN + KEY_LEN + DISCORD_NAME_LEN);
     out.set(idBytes, HEADER);
     out.set(keyBytes, HEADER + ID_LEN);
@@ -479,6 +511,7 @@ export class Linker {
     const now = this.now();
     for (const [key, w] of this.waiting) {
       if (w.expiresAt <= now) {
+        this.options.log?.(`link for ${quoted(w.discordName)} expired, never entered`);
         this.waiting.delete(key);
         if (this.waitingFor.get(w.discordId) === key) this.waitingFor.delete(w.discordId);
       }
@@ -487,4 +520,9 @@ export class Linker {
       if (now - c.at > CHALLENGE_MS) this.challenges.delete(who);
     for (const [key, w] of this.wrong) if (now - w.since >= TRIES_MS) this.wrong.delete(key);
   }
+}
+
+/** A name for the log, quoted, with control characters made safe. */
+function quoted(text: string): string {
+  return `"${text.replace(/[\x00-\x1f"\\]/g, "?")}"`;
 }
