@@ -16,6 +16,7 @@ import {
   route,
   step,
   unchartedPerk,
+  retiredPerk,
 } from "./perks-route.js";
 
 const PAD_READ = 0x0890e120;
@@ -547,7 +548,7 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   h.press(UP);
   assert.deepEqual(
     h.shown().slice(-4, -2),
-    ["Field Guide: 1 Star", "5,000 GP"],
+    ["Field Guide: Village 1-2", "5,000 GP"],
     "one it links from not owned: its price faded",
   );
   assert.equal(h.raw().at(-3), "~C105,000 GP~C00");
@@ -735,7 +736,7 @@ test("the camera glides: it speeds up, slows down, and settles without overshoot
   const start = bestiary()!;
   // Up, out of the view's box: the view glides north, so the Bestiary's icon slides south.
   h.frame(UP);
-  assert.equal(h.chosen(), "Field Guide: 1 Star");
+  assert.equal(h.chosen(), "Field Guide: Village 1-2");
   const xs = [start, bestiary()!];
   for (let k = 0; k < 40; k++) (h.frame(), xs.push(bestiary() ?? -999));
   const steps = xs
@@ -958,8 +959,8 @@ test("the D-pad keeps to a region; past its last perk that way, off the coast, t
       if (q >= 0 && !seen.has(q)) (seen.add(q), queue.push(q));
     }
   }
-  const missed = CHART.filter((_, q) => !seen.has(q)).map((p) => p.name);
-  assert.deepEqual(missed, UNCHARTED, "every perk reached but the uncharted");
+  const missed = CHART.filter((_, q) => !seen.has(q) && !retiredPerk(q)).map((p) => p.name);
+  assert.deepEqual(missed, UNCHARTED, "every perk reached but the uncharted and the retired");
 });
 
 test("SELECT lists the islands; ○ or × goes to one's first perk, back closes the list", () => {
@@ -974,7 +975,7 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
     "Guild Hall",
     "0/9",
     "Bestiary",
-    `0/${REGION_OF.filter((r) => r === 1).length}`,
+    `0/${REGION_OF.filter((r, q) => r === 1 && !retiredPerk(q)).length}`,
   ]);
   assert.ok(!s.includes("Hunter's Pact"), "the Pact's only with Hunter's Pact");
   assert.ok(s.includes("Quest Rewards"));

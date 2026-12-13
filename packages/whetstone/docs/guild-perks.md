@@ -49,9 +49,10 @@ in, an area's by its quests there, the rest 15, 30 or 60 quests (small,
 notable, keystone) at the rank its gates ask. The early tree is cheaper, so a new hunter
 buys a first perk within a few quests: the hubs off the Guild Hall cost 500
 (Poogie's Pen 1,000), a road's first perk 1,500 and its second 4,000 to
-8,000, and the Bestiary's 1-star row a third of the rest's rate and its
-2-star row half. The whole tree costs about 7.4 million (7.8 million with
-the Hunter's Pact), a monster's island 16,000 to 330,000 in hunt perks, so
+8,000, and the Bestiary's Village 1-2 row a third of the rest's rate and
+its Village 3-4 row half (Bulldrome, a monster hunted a few times and then
+left, less still). The whole tree costs about 7.6 million (8 million with
+the Hunter's Pact), a monster's island 2,550 to 330,000 in hunt perks, so
 Guild Points run out long before the tree does. With `guild.perks` on, a
 cleared Village quest pays Guild Points too: half its Pokke points (the
 quest file's clear points, `+0x3C`), on top of them, at the rewards hook. On the Guild Hall the panel is
@@ -71,20 +72,24 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 291 perks past the Guild Hall, 303 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
+The tree holds 287 perks past the Guild Hall, 299 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
 a stat:
 
-- The Bestiary (north): five field guides up a spine, in the order the
-  Guild's quests bring the monsters (1 star, 2 stars, 3 to 5 stars, High
-  Rank from HR 4, G Rank from HR 7), each with a row of islands, one a
-  monster, no two the same shape. A monster's perks open as that monster is
-  hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15 (5
-  on the 1-star row, 8 on the 2-star row),
+- The Bestiary (north): five field guides up a spine, in the order a new
+  hunter meets the monsters, the Village's quests first (Village 1-2 stars,
+  Village 3-4 stars, Village 5-6 stars, then High Rank from HR 4, with
+  Tigrex, whom the Village never sends you after, and G Rank from HR 7),
+  each with a row of islands, one a monster, no two the same shape, the
+  earlier monsters nearer the spine. A monster's perks open as that monster
+  is hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15 (5
+  on the Village 1-2 row, 8 on the Village 3-4 row),
   Captor (its map icon pulses when it can be captured) at 30, Tracks (Psychoserum
   all quest) and Nerve (its roars, wind and tremors don't stop you) at 50,
   Fortune (its rare rewards more common) at 75 and its Trophy (one more
   carve) at 100; rarer monsters sooner. Vitals (its health under the name
-  plate) wants Tracks and a large fee instead of more hunts. Elder dragons
+  plate) wants Tracks and a large fee instead of more hunts. Bulldrome's
+  island is three perks of its own instead ([below](#bulldromes-island)).
+  Elder dragons
   get no Psychoserum: Lore (quicker carves), Nerve, Fortune, Trophy and
   Hoard (one more quest reward) at 10 to 80 hunts.
 - The Chart Room (west): an island per area. Its Chart (the map there, no
@@ -148,11 +153,12 @@ it's been slain or captured there (with Poogie's luck too, both apply).
 An elder's Hoard adds one more main quest reward when it was slain or
 captured in that quest, and its Lore speeds carving it as High Speed
 Gathering speeds a gather (animation rate 2.6, the item timer to match). A
-Field Guide speeds carving the monsters on its row half as much (2.3): 1
-Star Bulldrome, Cephadrome, Daimyo Hermitaur and Congalala; 2 Stars Yian
-Kut-Ku, Gypceros, Khezu, Plesioth, Blangonga, Rathian and Rathalos; 3 to 5
-Stars Basarios, Tigrex, Diablos and Gravios; High Rank Hypnoc, Rajang,
-Nargacuga and Akantor; G Rank Lavasioth and Ukanlos. The faster of a Lore
+Field Guide speeds carving the monsters on its row half as much (2.3):
+Village 1-2 Bulldrome, Cephadrome, Yian Kut-Ku and Congalala; Village 3-4
+Daimyo Hermitaur, Gypceros, Khezu, Plesioth, Blangonga and Basarios (and
+Kushala Daora's Lore); Village 5-6 Rathian, Rathalos, Diablos and Gravios
+(and the Lores of Kirin, Teostra and Chameleos); High Rank Hypnoc, Rajang,
+Nargacuga, Tigrex and Akantor; G Rank Lavasioth and Ukanlos. The faster of a Lore
 and a guide wins, and a faster rate the game set is never lowered. Each
 covers the monster's subspecies and rare species too.
 
@@ -252,7 +258,8 @@ kits mine and net as a Mega tool and never break.
 
 The Forager: Bone Picker, Honey Hands and Green Thumb give one more hand
 gather from a bone pile, a honey or berry point, or any hand point, once a
-point each quest. Keen Eye makes rare herbs and mushrooms twice as common,
+point each quest; Bulldrome's Truffle Snout does the same at a mushroom
+point ([Bulldrome's island](#bulldromes-island)). Keen Eye makes rare herbs and mushrooms twice as common,
 and Forager's Luck every rare find. Forager makes a hand gather ask High
 Speed Gathering's own check, so it runs at that skill's speed; picks and
 nets aren't changed.
@@ -592,6 +599,40 @@ back, and otherwise makes the game's call. The stacks, the Natives,
 Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
 run and sheathe rates and the gates' counts run on the pad, HUD, quest
 frame, hit and rewards hooks.
+
+## Bulldrome's island
+
+Bulldrome is hunted a few times and left, so its island is short and its
+perks are its own: Bulldrome Stand (300 GP, 1 hunt) keeps a limping
+Bulldrome from running off, Herd Breaker (750, 3 hunts) makes a
+Bullfango's knockback or knockdown only a flinch, and Truffle Snout (2,000,
+15 hunts), the keystone, gives mushroom points one more gather by hand, as
+boars root out mushrooms.
+
+- Stand: a limping monster leaves by the game's call to move on (`+0x544`,
+  its priority `+0x53D`), which the game skips while the priority is 0x80
+  or more; the limp is `+0x546`. Each quest frame, a living Bulldrome
+  (emID 68) in the monster manager with the limp set has the call cleared
+  and the priority held at 0xFE, given back (0) when the limp ends or the
+  perk isn't owned. Hunted (Hunter's Pact) holds at 0xFF and is left alone.
+  It needs the manager Vitals finds.
+- Herd Breaker: on Cat Overboard's call ahead of the quest's step (EU
+  `game_task` 0x09A6B0F8's caller), a hit waiting on the hunter (`+0x285`)
+  from a Bullfango (emID 5) in the monster manager with reaction (`+0x3CA`)
+  2, 3 or 4, the game's knockback and knockdown, is made 1, the flinch. It
+  needs Cat Overboard's call and the monster manager found.
+- Truffle Snout: one of the Forager tree's extra gathers (Bone Picker,
+  Honey Hands), in the gathering track: a hand point whose likeliest item
+  is a mushroom (the one the gather cue shows) gets one more gather when it
+  runs out, once a point. A herb point with a mushroom in its table isn't
+  one. It needs the gathering code found.
+
+Before these the island had seven perks (Sighting, Captor, Tracks, Vitals,
+Nerve, Fortune, Trophy), whose bits are places 7 to 13 of `perks`. A save
+from then gets back the price of any it owned and loses them, once, on
+load (`struct rf_save_data`'s `bulldrome_island`, 0 until done). Places
+7 to 9 hold the three new perks; 10 to 13 are retired (`RETIRED_FIRST`,
+`RETIRED_PERKS`): never drawn, owned or sold, and hidden in the editor.
 
 ## Fog of war
 
