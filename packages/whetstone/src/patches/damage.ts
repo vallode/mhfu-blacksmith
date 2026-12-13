@@ -30,7 +30,9 @@
  *   setter (EU 0x08890DE8) shows. The numbers set them per number and put
  *   them back.
  * - The hit function's next call, which hook 7 takes, is the status buildup
- *   `(monster, attack)` (EU 0x09C44F08, see `element-motion.ts`): for each
+ *   `(monster, attack)` (EU 0x09C44F08, see `element-motion.ts`; with
+ *   `weapons.elementMotion` it also reads the attacker from the hit
+ *   function's `$s4`, which the blob sets for its own call): for each
  *   status flag in the attack's `+0x28` (1 sleep, 2 poison, 4 paralysis,
  *   8 tranquilizer) it adds the attack's value to the monster's s16
  *   counter for it (`+0x38C` sleep, `+0x38E` tranquilizer, `+0x390`
