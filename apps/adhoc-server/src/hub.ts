@@ -161,6 +161,12 @@ export interface HubOptions {
   events?: EventQuests;
   /** Runs the Hunter's Pact votes of online quests (pacts.ts); none when undefined. */
   pacts?: Pacts;
+  /**
+   * A line for the server's log (journald stamps the time): each login, group
+   * joined, kick and control connection's end, for working out why a player
+   * can't get online. None when undefined.
+   */
+  log?: (line: string) => void;
   /** Keeps Soullink's shared health on online quests (souls.ts); none when undefined. */
   souls?: Souls;
   now?: () => number;
@@ -283,6 +289,10 @@ class Conn {
   lastChatAt = -Infinity;
   /** The linked hunter this player proved to be this session (link.ts), hex. */
   hunter?: string;
+  /** When it was opened (hub clock), for the log. */
+  openedAt = 0;
+  /** Relay sockets its player opened while it was logged in, for the log. */
+  relaySockets = 0;
   /** Its hunter's name, from its hall packets (hall.ts): UTF-16, 8 characters. */
   hallName?: Uint8Array;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
@@ -380,6 +390,7 @@ export class Hub {
       (addr !== undefined && (this.perIp.get(addr) ?? 0) >= limits.perIp)
     ) {
       this.totals.refused++;
+      this.options.log?.(`refused ${kind} from ${addr ?? "?"}: too many connections`);
       try {
         link.close("too many connections");
       } catch {
@@ -388,6 +399,7 @@ export class Hub {
       return;
     }
     const conn = new Conn(kind, link);
+    conn.openedAt = this.now();
     if (addr !== undefined) {
       conn.addr = addr;
       this.perIp.set(addr, (this.perIp.get(addr) ?? 0) + 1);
@@ -412,10 +424,10 @@ export class Hub {
     else this.po(conn);
   }
 
-  /** The other end closed it. */
-  closed(link: Link): void {
+  /** The other end closed it, or server.ts did (`reason`, such as an idle timeout). */
+  closed(link: Link, reason = "closed by the player"): void {
     const conn = this.conns.get(link);
-    if (conn) this.drop(conn);
+    if (conn) this.drop(conn, reason);
   }
 
   // The PRO ad hoc control protocol.
@@ -520,7 +532,12 @@ export class Hub {
     do conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     while (conn.ip === HUB_IP || (conn.ip & 0xffffff) === 0 || (conn.ip & 0xffffff) === 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
+    const old = this.users.get(mac);
     this.users.set(mac, conn);
+    this.options.log?.(
+      `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
+        (old && !old.closed ? " (another login on this MAC is still open: a shared MAC?)" : ""),
+    );
     if (this.options.welcome && WHETSTONE_PRODUCT.test(product)) this.welcome(conn);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
     const waiting = this.waiting.get(mac);
@@ -579,6 +596,7 @@ export class Hub {
     conn.hallState = 0;
     group.members.add(conn);
     conn.group = group;
+    this.options.log?.(`join ${who(conn)} ${text} (${group.members.size} in it)`);
     this.queue(conn, bssidPacket(group.bssid));
   }
 
@@ -680,6 +698,10 @@ export class Hub {
         return this.kick(conn, "too many sockets for one player");
       this.perMac.set(conn.mac, sockets);
       conn.counted = true;
+      // The first says PPSSPP's relay is on: without it no ghost or link packet reaches us.
+      const ctl = this.users.get(conn.mac);
+      if (ctl && ctl.relaySockets++ === 0)
+        this.options.log?.(`relay ${who(ctl)}: first socket, port ${conn.port}`);
       switch (type) {
         case INIT_PDP:
         case INIT_PDP_UNRELIABLE: {
@@ -1208,15 +1230,43 @@ export class Hub {
     try {
       conn.link.send(message);
     } catch {
-      this.drop(conn);
+      this.drop(conn, "couldn't send");
     }
   }
 
   // Closing.
 
+  /**
+   * A control connection's end, with what it got to (a player who never
+   * joins a group, or never opens a relay socket, can't be seen); a relay
+   * socket's only when it ends before its init is through. Others (a PDP
+   * socket replaced, a PTP connection closing) are everyday.
+   */
+  private logDrop(conn: Conn, reason: string): void {
+    const log = this.options.log;
+    if (!log) return;
+    if (conn.kind === "po") {
+      if (conn.mode === "init")
+        log(
+          `relay from ${conn.addr ?? "?"} (MAC ${conn.mac ?? conn.waitingFor ?? "?"}) dropped: ${reason}`,
+        );
+      return;
+    }
+    const seconds = Math.round((this.now() - conn.openedAt) / 1000);
+    if (!conn.mac) {
+      log(`control from ${conn.addr ?? "?"} dropped before login after ${seconds} s: ${reason}`);
+      return;
+    }
+    log(
+      `logout ${who(conn)} after ${seconds} s: ${reason}; ` +
+        `group ${conn.group?.text ?? "none"}, relay sockets ${conn.relaySockets}, ` +
+        `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
+    );
+  }
+
   private kick(conn: Conn, reason: string): void {
     this.flush(conn);
-    this.drop(conn);
+    this.drop(conn, reason);
     try {
       conn.link.close(reason);
     } catch {
@@ -1224,8 +1274,9 @@ export class Hub {
     }
   }
 
-  private drop(conn: Conn): void {
+  private drop(conn: Conn, reason: string): void {
     if (conn.closed) return;
+    this.logDrop(conn, reason);
     conn.closed = true;
     this.conns.delete(conn.link);
     this.pending.delete(conn);
@@ -1382,4 +1433,11 @@ export function questTaker(members: Iterable<{ hallTaker?: string }>): string | 
   let best: string | undefined;
   for (const [mac, n] of counts) if (best === undefined || n > counts.get(best)!) best = mac;
   return best;
+}
+
+/** A player for the log: MAC and PPSSPP nickname. */
+function who(conn: Conn): string {
+  const name = conn.name ? conn.name.subarray(0, Math.max(0, conn.name.indexOf(0))) : undefined;
+  const text = name ? new TextDecoder().decode(name).replace(/[\x00-\x1f"]/g, "?") : "";
+  return `${conn.mac ?? "?"} "${text}"`;
 }
