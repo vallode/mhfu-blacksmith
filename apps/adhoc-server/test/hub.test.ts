@@ -1120,13 +1120,13 @@ test("log: a logout says its group, relay sockets, hunter and the reason given",
   );
 });
 
-test("log: no line at all when the hub has no log", () => {
-  const lines: string[] = [];
-  const hub = new Hub({ flushMs: 0, log: undefined });
+test("log: a hub with no log runs every logged path all the same", () => {
+  const hub = new Hub({ flushMs: 0, limits: { conns: 3, perIp: 100, perMac: 20 } });
   const p = player(hub, 1);
-  hub.closed(p.ctl, "silent for 60 s");
   const ctl = new FakeLink();
   hub.open("ctl", ctl);
   hub.data(ctl, connect("POKKE")); // not logged in
-  assert.deepEqual(lines, []);
+  assert.equal(ctl.closedWith, "not logged in");
+  hub.closed(p.ctl, "silent for 60 s");
+  assert.equal(hub.stats().users, 0);
 });
