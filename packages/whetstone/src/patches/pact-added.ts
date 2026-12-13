@@ -17,6 +17,10 @@
  * - The per-frame call that loads and spawns each track's next monster
  *   (EU 0x0886A648, from 0x0886B2F4), which the blob holds the monster back
  *   at through hook 8.
+ * - The quest start's spawn of the first wave (EU 0x08871BC4, from
+ *   `game_task`), which spawns every record of its list at once, both
+ *   tracks' first monsters: the blob takes the Added monster's record off
+ *   the list while it runs, through hook 8 too.
  *
  * The table (`rf_pact_added`), little-endian:
  *
@@ -35,7 +39,7 @@ import {
 } from "mhfu-extract/src/monsters/hitzones.js";
 import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import type { Edits } from "../edits.js";
-import type { GameData } from "../game/load.js";
+import type { GameData, LoadedOverlay } from "../game/load.js";
 import { overlayOf } from "../game/monster-families.js";
 import { GREAT_THUNDERBUG } from "../game/species.js";
 import { questTier } from "../game/tiers.js";
@@ -247,12 +251,41 @@ export function findTrackCall(eboot: Buffer, segment: Segment): LoaderCall | str
   return { call: calls[0]!, target };
 }
 
-/** Everything the Added monster takes on this disc: its data, the quest loader's sites and the track call; or why not. */
+/**
+ * The quest start's spawn of the first wave (EU 0x08871BC4, called once from
+ * `game_task`, EU 0x09A5FDE4): `spawn(quest)` takes the first wave's record
+ * list (the table at the quest object's `+0x71C`, its `+0xC`) and spawns
+ * every record on it, up to the one whose species is negative. That's how
+ * both tracks' first monsters come out; the per-frame call only spawns the
+ * waves after them.
+ */
+export const START_SPAWN_SIGNATURE = [
+  0x27bdffe0, 0xafbf001c, 0xafb50018, 0xafb40014, 0xafb30010, 0xafb2000c, 0xafb10008, 0x0080a821,
+  0x24050001, 0x0e21a5dd, 0xafb00004, 0x0040a021, 0x00008021, 0x00008821, 0x00009021, 0x12800066,
+  0x00009821, 0x86820000, 0x04400063, 0x00000000, 0x3c0209c1, 0x8c4421b0, 0x0e6aca56, 0x02802821,
+].map((w) => maskTracks(w));
+
+/** `game_task`'s one call of the quest start's spawn, for hook 8; or why it can't be had. */
+export function findStartSpawnCall(
+  eboot: Buffer,
+  segment: Segment,
+  gameTask: LoadedOverlay,
+): LoaderCall | string {
+  const [target] = findUnique(eboot, segment, [START_SPAWN_SIGNATURE], maskTracks);
+  if (target == null) return "this EBOOT's quest start spawn doesn't match";
+  const { reader, loadBase } = gameTask.ovl;
+  const code = reader.buf;
+  const calls = jalsTo(code, { offset: 0, vaddr: loadBase, size: code.length }, target);
+  if (calls.length !== 1) return `this game calls its quest start spawn ${calls.length} times`;
+  return { call: calls[0]!, target, overlay: gameTask };
+}
+
+/** Everything the Added monster takes on this disc: its data, the quest loader's sites and the two calls it holds the monster at; or why not. */
 export function prepareAdded(
   game: GameData,
   edits: Pick<Edits, "questNow">,
   segment: Segment,
-): { data: Record<string, Buffer>; questLoad: QuestLoadSites; call: LoaderCall } | string {
+): { data: Record<string, Buffer>; questLoad: QuestLoadSites; calls: LoaderCall[] } | string {
   const eboot = game.eboot;
   if (!eboot) return "the disc has no EBOOT";
   const questLoad = findQuestLoadSites(
@@ -266,11 +299,24 @@ export function prepareAdded(
   if (typeof questLoad === "string") return questLoad;
   const call = findTrackCall(eboot, segment);
   if (typeof call === "string") return call;
+  const start = findStartSpawnCall(eboot, segment, game.gameTask);
+  if (typeof start === "string") return start;
   const sound = findSoundTable(eboot, segment);
   if (typeof sound === "string") return sound;
   const tables = addedTables(game, edits, sound);
   if (typeof tables === "string") return tables;
-  const out = Buffer.alloc(4);
-  out.writeUInt32LE(call.target);
-  return { data: { rf_pact_added: encodeAdded(tables), rf_pact_tracks_fn: out }, questLoad, call };
+  const fn = (target: number) => {
+    const out = Buffer.alloc(4);
+    out.writeUInt32LE(target);
+    return out;
+  };
+  return {
+    data: {
+      rf_pact_added: encodeAdded(tables),
+      rf_pact_tracks_fn: fn(call.target),
+      rf_pact_start_fn: fn(start.target),
+    },
+    questLoad,
+    calls: [call, start],
+  };
 }

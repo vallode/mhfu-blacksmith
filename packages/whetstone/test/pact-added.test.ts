@@ -27,6 +27,8 @@ import { penalty } from "./pact-helpers.js";
 const ADDED = /^Added monster/;
 /** The per-frame track call's target, as findTrackCall gives it on EU. */
 const TRACKS = 0x0886a648;
+/** The quest start's spawn, as findStartSpawnCall gives it on EU. */
+const START = 0x08871bc4;
 const BUF = 0x09e80000;
 const LOAD = 0x09c50000;
 /** The quest object's tracks: track 1's record pointers, species, count, current and "load requested". */
@@ -72,7 +74,7 @@ function addedQuest(
   t: AddedTables | null = tables(),
   others?: { rf_endless_on?: number; rf_overrun_on?: number },
 ) {
-  setAdded(t && { data: encodeAdded(t), tracks: TRACKS, buf: BUF, others });
+  setAdded(t && { data: encodeAdded(t), tracks: TRACKS, start: START, buf: BUF, others });
   const q = quest();
   setAdded(null);
   return q;
@@ -167,6 +169,27 @@ function neverAdded(q: Quest, s: Setup = {}) {
 
 const trackCall = (q: Quest) => q.call(TRACKS, QUEST);
 
+/**
+ * The quest start's spawn, through hook 8: the game's spawns every record on
+ * the first wave's list, up to a negative species. The species it spawned,
+ * and whether the call was the blob's.
+ */
+function startSpawn(q: Quest, target = START) {
+  const spawned: number[] = [];
+  q.cpu.native.set(target, () => {
+    const tablesAt = (HEADER + q.cpu.u32(HEADER + 0x14)) >>> 0;
+    for (let rec = (HEADER + q.cpu.u32(tablesAt + 12)) >>> 0; ; rec += RECORD) {
+      const em = q.cpu.u16(rec);
+      if (em & 0x8000) break;
+      spawned.push(em);
+    }
+    return spawned.length;
+  });
+  const handled = q.call(target, QUEST);
+  q.cpu.native.delete(target);
+  return { spawned, handled };
+}
+
 test("tracksOf gives each table's first record to track 0 and its second to track 1", () => {
   const p = Buffer.alloc(0x400);
   p.writeUInt16LE(1, 0x100);
@@ -236,6 +259,48 @@ test("departing puts a monster of the quest's tier, or one up, on track 1, held 
     if (card) seen.add(card.penalty);
   }
   assert.deepEqual([...seen].sort(), ["Added monster: Rathalos", "Added monster: Yian Kut-Ku"]);
+});
+
+test("the quest start's spawn leaves the Added monster out, and track 1 keeps it", () => {
+  const q = addedQuest();
+  offering(q);
+  const em = q.cpu.u8(T1 + 0x14);
+  const { spawned, handled } = startSpawn(q);
+  assert.ok(handled, "the blob made the game's call");
+  assert.deepEqual(spawned, [LARGE], "the quest's own monster alone");
+  assert.equal(q.called(), 1, "the game's result");
+  assert.equal(q.cpu.u16(q.cpu.u32(T1)), em, "its record is back for track 1");
+  // Sealed with the pact, the per-frame call lets it out.
+  take(q, penalty(ADDED));
+  trackCall(q);
+  assert.equal(q.cpu.u8(T1_REQUESTED), 0);
+});
+
+test("not taken before the quest start's spawn, the Added monster is still left out", () => {
+  const q = addedQuest();
+  offering(q);
+  take(q, () => false);
+  trackCall(q);
+  assert.equal(q.cpu.u8(T1_COUNT), 0, "dropped first");
+  const { spawned, handled } = startSpawn(q);
+  assert.ok(handled);
+  assert.deepEqual(spawned, [LARGE], "the quest's own monster alone");
+});
+
+test("the quest start's spawn is the game's own where no Added monster is held", () => {
+  // None added: the quest's tables are the file's.
+  const none = addedQuest(null);
+  depart(none, 1);
+  assert.equal(startSpawn(none).handled, false);
+  // Added, then let out with the pact: the game's call as it was.
+  const q = addedQuest();
+  offering(q);
+  take(q, penalty(ADDED));
+  trackCall(q);
+  assert.equal(startSpawn(q).handled, false);
+  // Added and held: another call of hook 8's is left alone.
+  offering(q);
+  assert.equal(startSpawn(q, 0x08871000).handled, false);
 });
 
 test("the Added monster sealed is let out and joins the goals", () => {
@@ -329,12 +394,17 @@ test("Capture or nothing comes beside it only where it can be captured", () => {
   }
 });
 
-test("no Added monster without its tables, or its track call", () => {
+test("no Added monster without its tables, its track call or its start spawn", () => {
   neverAdded(addedQuest(null));
-  setAdded({ data: encodeAdded(tables()), tracks: 0, buf: BUF });
+  setAdded({ data: encodeAdded(tables()), tracks: 0, start: START, buf: BUF });
   const q = quest();
   setAdded(null);
   neverAdded(q);
+  // Nor without the quest start's spawn, where it would come out unheld.
+  setAdded({ data: encodeAdded(tables()), tracks: TRACKS, start: 0, buf: BUF });
+  const r = quest();
+  setAdded(null);
+  neverAdded(r);
 });
 
 test("no Added monster on a training, Challenge or unranked quest", () => {

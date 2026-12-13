@@ -821,7 +821,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const cloak = findCloakSites(game.eboot!);
       if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
       const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
-      // The Added monster: the quest loader's hook, the per-frame track call, and the monsters each map takes.
+      // The Added monster: the quest loader's hook, the per-frame track call, the quest start's spawn, and the monsters each map takes.
       const added = typeof sites === "string" ? sites : prepareAdded(game, edits, sites.segment);
       // Bloodthirst's heal: the hunter's hits (hook 7), the site damage numbers take; without it, it isn't offered.
       const hit = findHitSite(game.gameSub.ovl.reader.buf, game.gameSub.ovl.loadBase);
@@ -854,7 +854,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
             ...(units !== null ? [despawn!] : []),
             ...(typeof dry !== "string" ? dry.calls : []),
             ...cloakCalls,
-            ...(typeof added !== "string" ? [added.call] : []),
+            ...(typeof added !== "string" ? added.calls : []),
           ],
         }),
       };
