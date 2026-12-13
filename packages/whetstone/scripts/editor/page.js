@@ -123,6 +123,9 @@ const isPact = (i) => i >= data.chart.pactFirst && i < data.chart.pactFirst + da
 /** An uncharted perk: alone at sea, no route drawn, unseen in the game until the cursor finds it. */
 const isUncharted = (i) =>
   i >= data.chart.unchartedFirst && i < data.chart.unchartedFirst + data.chart.unchartedPerks;
+/** A retired place: an old save's bit, not in the game's chart, so not drawn here. */
+const isRetired = (i) =>
+  i >= data.chart.retiredFirst && i < data.chart.retiredFirst + data.chart.retiredPerks;
 const sealSize = (p, i) =>
   i === ROOT ? 36 : data.chart.designs[p.kind === "KEYSTONE" ? 0 : p.kind === "SMALL" ? 1 : 2].size;
 const KINDS = { SMALL: "Small", NOTABLE: "Notable", KEYSTONE: "Keystone" };
@@ -245,6 +248,7 @@ function chartIssues() {
   // Seals overlapping.
   for (let i = 0; i < perks.length; i++) {
     for (let j = i + 1; j < perks.length; j++) {
+      if (isRetired(i) || isRetired(j)) continue;
       const a = perks[i];
       const b = perks[j];
       const room = (sealSize(a, i) + sealSize(b, j)) / 2 + 2;
@@ -602,7 +606,7 @@ function routesHtml() {
   const perks = cur.chart.perks;
   return perks
     .map((p, i) => {
-      if (i === ROOT || isUncharted(i)) return ""; // the game draws none to an uncharted perk
+      if (i === ROOT || isUncharted(i) || isRetired(i)) return ""; // the game draws none to these
       const f = perks[p.from];
       if (!f) return "";
       const on = sel.has(`p:${i}`) || sel.has(`p:${p.from}`);
@@ -616,6 +620,7 @@ function routesHtml() {
 function sealsHtml() {
   return cur.chart.perks
     .map((p, i) => {
+      if (isRetired(i)) return "";
       const s = sealSize(p, i);
       const c = SEAL_COLOURS[i === ROOT ? "ROOT" : p.kind];
       const item = itemsById.get(p.icon);

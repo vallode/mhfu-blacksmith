@@ -214,7 +214,7 @@ test("Kirin Lore speeds a Kirin carve: rates and timer together", () => {
 test("a Field Guide is half as much faster as a Lore", () => {
   const w = world();
   w.spot({ pointer: 101 });
-  w.own("Field Guide: 1 Star");
+  w.own("Field Guide: Village 1-2");
   w.action(124);
   assert.equal(w.motionStart(TAIL), 1);
   assert.equal(w.timer(), 52, "60 / 1.15");
@@ -226,14 +226,14 @@ test("a Field Guide is half as much faster as a Lore", () => {
 test("a guide's Sighting row names the monster, not the Lore that hangs off it", () => {
   const w = world();
   w.spot({ pointer: 102 });
-  w.own("Field Guide: 2 Stars");
+  w.own("Field Guide: Village 5-6");
   w.action(74);
   w.motionStart(BODY);
-  assert.equal(w.timer(), 52, "Rathian is a 2-star island");
+  assert.equal(w.timer(), 52, "Rathian is an island on the Village 5-6 row");
   w.frame();
   assert.ok(Math.abs(w.rateA() - 2.3) < 1e-6);
 
-  // Kirin is only a Lore, not an island on the 3-to-5-star row.
+  // Kirin is only a Lore on the same row, not an island with a Sighting.
   w.spot({ pointer: 100 });
   w.action(74);
   w.cpu.setU32(HUNTER + 0x414, 60);
