@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { hitzoneBest, hitzoneTable, hitzoneZero } from "@/styles/tables";
 import type { MonsterCategory } from "@/lib/constants";
 import { useMonster, useQuests } from "@/lib/client-data";
+import { bestElement, isElementColumn } from "@/lib/hitzone-best";
 import ModelViewer, { type ModelAttack, type ModelCapsule } from "@/components/ModelViewer";
 import { HitzoneLegend, type HitzonePart, HitzoneSwitches } from "@/components/HitzoneControls";
 import MonsterBreaks from "@/components/MonsterBreaks";
@@ -270,9 +271,12 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   // Each hitzone row's flinch threshold, worked out by the data build; no
   // column for a monster without hitboxes or thresholds.
   const flinchByRow = monster.hitzone_flinch;
-  // The most effective part per column, to highlight it
+  // The most effective part per column, to highlight it. Elements are the
+  // exception: there the best element in each part's row is highlighted (see
+  // `bestElement`, which unlike this needs no second part to compare with).
   const bestHitzone: Partial<Record<(typeof HITZONE_COLS)[number], number>> = {};
   for (const col of HITZONE_COLS) {
+    if (isElementColumn(col)) continue;
     const values = hitzoneEntries.map(([, v]) => Number(v[col])).filter((n) => n > 0);
     if (values.length > 1) bestHitzone[col] = Math.max(...values);
   }
@@ -311,56 +315,66 @@ export default function MonsterDetailClient({ category, slug }: Props) {
                     </tr>
                   </thead>
                   <tbody>
-                    {hitzoneEntries.map(([part, values]) => (
-                      <tr
-                        key={part}
-                        // With the model open, hovering a part highlights its hitboxes.
-                        onPointerEnter={(e) =>
-                          modelOpen && e.pointerType === "mouse" && setHoveredPart(part)
-                        }
-                        onPointerLeave={() => setHoveredPart(null)}
-                        className={cn(modelOpen && hoveredPart === part && "bg-white/10")}
-                      >
-                        <td style={{ color: partColor(part) }}>
-                          {/* The table capitalises each word of a part id; the
-                              label is already cased as the language writes it. */}
-                          <span className="normal-case">{partLabel(t, part)}</span>
-                          {breakable.has(part) && (
-                            <span
-                              className="ml-[0.4rem] text-fine text-gold"
-                              title={t.monsters.breaks.breakable}
-                            >
-                              ◆<span className="sr-only">{t.monsters.breaks.breakableSr}</span>
-                            </span>
+                    {hitzoneEntries.map(([part, values]) => {
+                      const rowBestElement = bestElement(values);
+                      return (
+                        <tr
+                          key={part}
+                          // With the model open, hovering a part highlights its hitboxes.
+                          onPointerEnter={(e) =>
+                            modelOpen && e.pointerType === "mouse" && setHoveredPart(part)
+                          }
+                          onPointerLeave={() => setHoveredPart(null)}
+                          className={cn(modelOpen && hoveredPart === part && "bg-white/10")}
+                        >
+                          <td style={{ color: partColor(part) }}>
+                            {/* The table capitalises each word of a part id; the
+                                label is already cased as the language writes it. */}
+                            <span className="normal-case">{partLabel(t, part)}</span>
+                            {breakable.has(part) && (
+                              <span
+                                className="ml-[0.4rem] text-fine text-gold"
+                                title={t.monsters.breaks.breakable}
+                              >
+                                ◆<span className="sr-only">{t.monsters.breaks.breakableSr}</span>
+                              </span>
+                            )}
+                            {flinchByRow?.[part] && (
+                              <span className={flinchBelow}>{flinchByRow[part]}</span>
+                            )}
+                          </td>
+                          {HITZONE_COLS.map((col) => {
+                            const value = values[col];
+                            const n = Number(value);
+                            return (
+                              <td
+                                key={col}
+                                className={cn(
+                                  value !== undefined && n === 0 && hitzoneZero,
+                                  value !== undefined &&
+                                    (isElementColumn(col)
+                                      ? n === rowBestElement
+                                      : n === bestHitzone[col]) &&
+                                    hitzoneBest,
+                                  // On a phone KO ends the row (the flinch column is hidden).
+                                  col === "ko" && flinchByRow && "mobile:after:hidden",
+                                )}
+                              >
+                                {value ?? "—"}
+                              </td>
+                            );
+                          })}
+                          {flinchByRow && (
+                            <td className={flinchColumn}>{flinchByRow[part] ?? "—"}</td>
                           )}
-                          {flinchByRow?.[part] && (
-                            <span className={flinchBelow}>{flinchByRow[part]}</span>
-                          )}
-                        </td>
-                        {HITZONE_COLS.map((col) => {
-                          const value = values[col];
-                          const n = Number(value);
-                          return (
-                            <td
-                              key={col}
-                              className={cn(
-                                value !== undefined && n === 0 && hitzoneZero,
-                                value !== undefined && n === bestHitzone[col] && hitzoneBest,
-                                // On a phone KO ends the row (the flinch column is hidden).
-                                col === "ko" && flinchByRow && "mobile:after:hidden",
-                              )}
-                            >
-                              {value ?? "—"}
-                            </td>
-                          );
-                        })}
-                        {flinchByRow && (
-                          <td className={flinchColumn}>{flinchByRow[part] ?? "—"}</td>
-                        )}
-                      </tr>
-                    ))}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
+                <p className="text-fine leading-[1.4] whitespace-normal text-white/60">
+                  {t.monsters.hitzones.highlights}
+                </p>
                 {monster.flinch_shared && hitzoneEntries.length > 1 && (
                   <p className="text-fine leading-[1.4] whitespace-normal text-white/60">
                     {t.monsters.hitzones.flinchShared}

@@ -300,6 +300,44 @@ test("Bone Picker and Honey Hands read the point's table, and only theirs", () =
   assert.equal(h.count(1), 0, "a bone point doesn't");
 });
 
+test("Truffle Snout gives one more gather at a point whose likeliest item is a mushroom", () => {
+  const g = gathering({ owned: ["Truffle Snout"] });
+  g.setNodes([
+    { count: 1, kind: KIND_HAND, index: 0 },
+    { count: 1, kind: KIND_HAND, index: 1 },
+    { count: 1, kind: KIND_HAND, index: 2 },
+    { count: 1, kind: KIND_MINE, index: 3 },
+  ]);
+  g.setTable(0, [
+    [30, 163], // Herb
+    [70, 177], // Blue Mushroom
+  ]);
+  g.setTable(1, [
+    [70, 163], // Herb
+    [30, 175], // Special Mushroom: there, but not the point's likeliest
+  ]);
+  g.setTable(2, [[100, 1200]]); // Wyvernshroom
+  g.setTable(3, [[100, 177]]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 1, "a mushroom point gives one more");
+  g.gather(0);
+  assert.equal(g.count(0), 0, "only one more");
+  g.gather(1);
+  assert.equal(g.count(1), 0, "a herb point with a mushroom in it doesn't");
+  g.gather(2);
+  assert.equal(g.count(2), 1, "G Rank's mushrooms count");
+  g.gather(3);
+  assert.equal(g.count(3), 0, "not a hand point");
+
+  const unowned = gathering({ owned: ["Bone Picker"] });
+  unowned.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+  unowned.setTable(0, [[100, 177]]);
+  unowned.frame();
+  unowned.gather(0);
+  assert.equal(unowned.count(0), 0, "unowned");
+});
+
 test("Keen Eye doubles rare herbs and mushrooms only, and puts the table back", () => {
   const g = gathering({ owned: ["Keen Eye"] });
   g.setNodes([{ count: 3, kind: KIND_HAND, index: 0 }]);

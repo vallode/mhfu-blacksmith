@@ -130,11 +130,12 @@ static int motion_row_has(const u8 *row, u32 species) {
   }
   return 0;
 }
-/* A guide's monster islands: the Sighting perks on its row, by their hunt counter. */
+/* A guide's monster islands: the perks off it gated by a monster's hunts (a Lore aside), by
+ * that counter. */
 static int motion_guide_covers(u32 guide, u32 species) {
   for (u32 q = 1; q < PERKS; q++) {
     if (perks[q].from != (s16)guide) continue;
-    if (!ends_with(perks[q].name, " Sighting")) continue;
+    if (ends_with(perks[q].name, " Lore")) continue;
     const gate_t *g = &perks[q].gate[0];
     if (g->kind != G_MILESTONE || g->what < CT_HUNT_BULLDROME || g->what > CT_HUNT_UKANLOS)
       continue;

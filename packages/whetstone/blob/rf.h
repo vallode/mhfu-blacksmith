@@ -233,6 +233,8 @@ struct rf_save_data {
   u8 swap_confirm;
   /* The HUD's and menus' width on a wider screen (ratio.c): its step chosen in game + 1 */
   u8 hud_width;
+  /* 1 once Bulldrome's old seven perks (perks-bulldrome.c) were refunded and cleared */
+  u8 bulldrome_island;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -339,6 +341,7 @@ RF_SAVE_AT(damage_status, 3664);
 RF_SAVE_AT(damage_comrade, 3665);
 RF_SAVE_AT(swap_confirm, 3666);
 RF_SAVE_AT(hud_width, 3667);
+RF_SAVE_AT(bulldrome_island, 3668);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

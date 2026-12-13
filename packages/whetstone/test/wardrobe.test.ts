@@ -479,6 +479,43 @@ test("the players' getters see the look on the local hunter's record only", () =
   assert.equal(b.hook(14, 0x09a00000, 1), 0x09a00000, "another table");
 });
 
+test("the village's ghosts are sent the equipment dressed in the look worn", () => {
+  const b = wardrobeBox();
+  const dress = (sex: number, gear: number[]) => {
+    const at = 0x09a10000;
+    gear.forEach((v, k) => b.cpu.setU8(at + k, v));
+    b.cpu.call(b.g.symbol("rf_wardrobe_dress"), [at, sex]);
+    return Array.from({ length: gear.length }, (_, k) => b.cpu.u8(at + k));
+  };
+  /** 72 bytes: the weapon, then legs, head, chest, arms, waist, each present, kind, id (u16). */
+  const gearOf = (ids: number[], kinds = [3, 4, 0, 1, 2]) => {
+    const g = new Array(72).fill(0);
+    g[0] = 1;
+    ids.forEach((id, p) => {
+      if (!id) return;
+      g[12 * (p + 1)] = 1;
+      g[12 * (p + 1) + 1] = kinds[p]!;
+      g[12 * (p + 1) + 2] = id & 0xff;
+      g[12 * (p + 1) + 3] = id >> 8;
+    });
+    return g;
+  };
+  const real = gearOf(NARGA);
+  assert.deepEqual(dress(0, real), real, "no look worn");
+  b.setLook(0, MIXED);
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  assert.deepEqual(
+    dress(0, real),
+    gearOf([52, 252, 32, 20, 393]),
+    "Helper Skirt is female only: the real waist stays",
+  );
+  assert.deepEqual(
+    dress(1, gearOf([0, 0, 0, 0, 0])),
+    gearOf([0, 252, 32, 20, 54]),
+    "empty slots get the pieces' kinds; Guardian Boots is male only",
+  );
+});
+
 /** A look in a record's 6 spare bytes: 9 bits a part from the legs, bit 47 set. */
 const spares = (look: readonly number[]) => {
   let v = 1n << 47n;
