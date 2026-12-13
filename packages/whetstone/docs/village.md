@@ -142,6 +142,56 @@ ran the box's menu without it and the game jumped to 0 (the farm's and the
 hall's boxes, on a FUComplete disc with that option). With the hook, either
 way the box opens, and in the hall both pass `farm` 0.
 
+### Online: a change reaches the records
+
+The game never expects equipment to change in an online hall, so a change
+there (Change Equipment, or the [Hall smithy](#hall-smithy) improving what's
+worn) reached only the save and the town's hunter. A hunter's record in the
+players table (`+0x10` to `+0x8B`) is sent when they join a hall and kept
+in the net manager's member lists (`*0x09A0B544` `+0x57C`, `+0x89C`,
+`+0xBC0`, 0xC8 a member, the record's `+0x10` on at the member's `+0x20`),
+and a quest builds every hunter, the local one too, from those lists. So the
+quest's hunter got the old weapon's class with the new one's model: a player
+who changed from a Long Sword to a Heavy Bowgun had the spirit gauge and a
+sharpness bar on a bowgun, and the others' games kept the Long Sword.
+
+The record's equipment, `+0x2C` to `+0x77` (a word, then the weapon and the
+five armour pieces, 12 bytes each), is the save character's `+0x1C` to
+`+0x67` byte for byte, as the game's fill of record 0 copies it (EU
+0x08852A60). With [online play](multiplayer.md#online-play) on, each frame
+in an online hall the blob puts the save's into the local hunter's record
+when they differ, and into that hunter's members (found by the record's
+hunter ID, `+0x81`, 8 bytes), and says it on a PDP socket of its own (port
+20106, beside the game's and the [Wardrobe](items.md#wardrobe)'s 20102):
+broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
+(a broadcast isn't answered, and one could be lost) and then every 2 s for
+anyone who joined since. A hunter hearing a change checks it's the game's
+(each piece absent, or present with its part's box type, armour 0 to 4 by
+part, 5 a Blademaster's weapon, 6 a Gunner's, and an ID inside its table,
+the largest in `data/` plus one), writes it into that hunter's members and
+record and has the hall respawn them with the lobby's spawn request (the
+Wardrobe's), so their new weapon and armour are drawn. In a quest only the
+members take it; while the local hunter is between units in the hall (its
+own respawn) the record takes it and the respawn waits.
+
+Members are told apart by their MAC (the member's `+0`, the packet's
+sender) as well as the hunter ID, which two players share when they play
+copies of one save.
+
+A change made and departed on within a few frames, with all five packets
+lost, still reaches the others' quest with the old equipment: the repeat
+every 2 s stops once the quest starts, and a quest takes no changes.
+
+Seen on EU with two headless instances on a local server, Hall 01: the
+second instance's weapon changed from a Blademaster's to a gun (save only, as
+Change Equipment writes it); its own record and members took it, the first
+instance's record, members and respawned hunter took it, and in the posted
+G quest both games built it with the gun (no sharpness bar, a bowgun's
+icon in the party list). Again with both instances on one save (one
+hunter ID): each game changed only the changer's members and record, told
+apart by MAC (the packet's sender is the member's `+0`), and respawned them
+with the gun.
+
 ## Hall smithy
 
 `hall.smithy`: the crate at the front of the Gathering Hall (towards the

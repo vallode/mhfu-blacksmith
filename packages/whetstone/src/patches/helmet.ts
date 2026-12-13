@@ -140,6 +140,41 @@ export interface Helmet {
 }
 
 /** The model() calls, town's reload() and its queue, or why they can't be found. */
+/**
+ * reload(queue) in `lobby_task`, which rebuilds the hunter from the save, and
+ * the global holding the queue its callers pass (the lobby's spawn queue): `lui;
+ * jal reload; lw $a0, queue`. Or why not.
+ */
+export function findTownReload(
+  lobbyTask: LoadedOverlay,
+): { reload: number; queue: number } | string {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  const at = codeWordsOr0(code, base);
+  const reloads: number[] = [];
+  for (let pc = base; pc + RELOAD_WORDS.length * 4 <= base + code.length; pc += 4) {
+    if (!RELOAD_WORDS.every((w, k) => at(pc + k * 4) === w)) continue;
+    const near = (w: number) => {
+      for (let k = pc; k < pc + 0x40; k += 4) if (at(k) === w) return true;
+      return false;
+    };
+    if (RELOAD_LIMITS.every(near)) reloads.push(pc);
+  }
+  if (reloads.length !== 1) return "this game's hunter rebuild in town doesn't match";
+  const reload = reloads[0]!;
+  const queues = new Set<number>();
+  for (let pc = base + 4; pc + 8 <= base + code.length; pc += 4) {
+    const w = at(pc);
+    if (op(w) !== 3 || jumpTarget(w, pc) !== reload) continue;
+    const lw = at(pc + 4);
+    const lui = at(pc - 4);
+    if (op(lw) === 0x23 && rt(lw) === 4 && op(lui) === 0x0f && rt(lui) === rs(lw))
+      queues.add(luiLwAddress(lui, lw));
+  }
+  if (queues.size !== 1) return "this game's hunter rebuild in town doesn't match";
+  return { reload, queue: [...queues][0]! };
+}
+
 export function prepareHelmet(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
@@ -215,31 +250,11 @@ export function prepareHelmet(
   if (!record || hasModelCalls.length !== HAS_MODEL_CALLS)
     return "this EBOOT's hunter model check doesn't match";
 
-  // reload(queue) in lobby_task, and the queue its callers pass: `lui; jal reload; lw $a0, queue`.
+  const town = findTownReload(lobbyTask);
+  if (typeof town === "string") return town;
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const at = codeWordsOr0(code, base);
-  const reloads: number[] = [];
-  for (let pc = base; pc + RELOAD_WORDS.length * 4 <= base + code.length; pc += 4) {
-    if (!RELOAD_WORDS.every((w, k) => at(pc + k * 4) === w)) continue;
-    const near = (w: number) => {
-      for (let k = pc; k < pc + 0x40; k += 4) if (at(k) === w) return true;
-      return false;
-    };
-    if (RELOAD_LIMITS.every(near)) reloads.push(pc);
-  }
-  if (reloads.length !== 1) return "this game's hunter rebuild in town doesn't match";
-  const reload = reloads[0]!;
-  const queues = new Set<number>();
-  for (let pc = base + 4; pc + 8 <= base + code.length; pc += 4) {
-    const w = at(pc);
-    if (op(w) !== 3 || jumpTarget(w, pc) !== reload) continue;
-    const lw = at(pc + 4);
-    const lui = at(pc - 4);
-    if (op(lw) === 0x23 && rt(lw) === 4 && op(lui) === 0x0f && rt(lui) === rs(lw))
-      queues.add(luiLwAddress(lui, lw));
-  }
-  if (queues.size !== 1) return "this game's hunter rebuild in town doesn't match";
   // The town builder's saved_model() calls.
   const townCalls: HookCall[] = [];
   for (let pc = base; pc + 8 <= base + code.length; pc += 4) {
@@ -251,8 +266,8 @@ export function prepareHelmet(
 
   return {
     externs: {
-      rf_helmet_reload: reload,
-      rf_helmet_queue: [...queues][0]!,
+      rf_helmet_reload: town.reload,
+      rf_helmet_queue: town.queue,
       // Shown or hidden, + 1: an extern's address is never 0 (`blob/helmet.c`).
       rf_helmet_mode: hidden ? 2 : 1,
       rf_helmet_models: modelCalls.length,

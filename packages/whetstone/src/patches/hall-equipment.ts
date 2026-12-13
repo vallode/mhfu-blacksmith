@@ -36,13 +36,25 @@
  * The farm's box stays as it was. It works in an online hall too (Whetstone's
  * online play keeps the network, `no-online.ts`): unlike FUComplete's check,
  * which is offline only, the hook doesn't look.
+ *
+ * Online, the blob also brings the game's records up to date after a change
+ * in the hall, its own and the others' (`blob/hall-equipment.c`), or a quest
+ * builds the hunter from the equipment worn when they joined. It takes the
+ * lobby net the Wardrobe uses (`lobbyNetExterns`: the village ghosts' PDP calls, the
+ * online word, the unit manager and the lobby hunter class), the net
+ * manager's global (`hall-marks.ts`) and the lobby's spawn queue (Hide
+ * helmet's `findTownReload`); with online play off, or any of them not found,
+ * they're 0 and the blob syncs nothing.
  */
 import { decodeObjects } from "../blob/link.js";
 import { HALL_EQUIPMENT_OBJECTS } from "../blob/hall-equipment-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { LoaderCall, LoaderFeature } from "../mods.js";
+import type { FeatureContext, LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
+import { findNetManager } from "./hall-marks.js";
 import { findPromptHunter } from "./harvest.js";
+import { findTownReload } from "./helmet.js";
+import { lobbyNetExterns, ONLINE_OFF } from "./wardrobe.js";
 import { hiLo, imm, jumpTarget, op, rs, rt } from "./mips.js";
 
 /** The hunter's point: `lw $x, 0x554($hunter)`, then `lhu $y, 2($x)` and `sltiu $at, $y, n`. */
@@ -136,12 +148,57 @@ export function prepareHallEquipment(
   };
 }
 
+/**
+ * What the blob needs to sync equipment changed in an online hall: the lobby
+ * net (`wardrobe.ts`), the net manager's global and the lobby's spawn queue;
+ * or all 0, with why.
+ */
+export function hallSyncExterns(
+  game: FeatureContext["game"],
+  online: boolean,
+): { externs: Record<string, number>; why?: string } {
+  const more = {
+    keys: ["manager", "queue"] as const,
+    find: () => {
+      const manager = findNetManager(game);
+      if (typeof manager === "string") return manager;
+      const town = findTownReload(game.lobbyTask);
+      if (typeof town === "string") return town;
+      return { manager, queue: town.queue };
+    },
+  };
+  return lobbyNetExterns(
+    game,
+    online,
+    (net) => ({
+      rf_hall_sync_pdp_create: net.pdp_create,
+      rf_hall_sync_pdp_delete: net.pdp_delete,
+      rf_hall_sync_pdp_send: net.pdp_send,
+      rf_hall_sync_pdp_recv: net.pdp_recv,
+      rf_hall_sync_ether: net.ether,
+      rf_hall_sync_state: net.state,
+      rf_hall_sync_online: net.online,
+      rf_hall_sync_link: net.link,
+      rf_hall_sync_units: net.units,
+      rf_hall_sync_lobby_draw: net.lobby_draw,
+      rf_hall_sync_net: net.manager,
+      rf_hall_sync_queue: net.queue,
+    }),
+    more,
+  );
+}
+
 export const hallEquipmentObjects = () => decodeObjects(HALL_EQUIPMENT_OBJECTS);
 
-export const hallEquipmentReport = (): Report => ({
+export const hallEquipmentReport = (syncWhy?: string): Report => ({
   title: "Hall equipment",
   notes: [
     "The Gathering Hall's Item Box opens as the house's, with Change Equipment: weapon and armor can be changed in the hall.",
+    ...(syncWhy === undefined
+      ? ["Online, a change in the hall reaches the hunter's quests and the other hunters."]
+      : syncWhy === ONLINE_OFF
+        ? []
+        : [`Online, a change in the hall isn't sent to the game's records (${syncWhy}).`]),
   ],
   lines: [],
   summary: "Hall equipment: Change Equipment at the Gathering Hall's Item Box",
@@ -150,9 +207,15 @@ export const hallEquipmentReport = (): Report => ({
 export const hallEquipment: LoaderFeature = {
   title: "Hall equipment",
   on: (settings) => settings["hall.equipment"],
-  prepare: ({ game }) => {
+  prepare: ({ game, settings }) => {
     const found = prepareHallEquipment(game.eboot!, game.lobbyTask);
     if (typeof found === "string") return found;
-    return { ...found, objects: hallEquipmentObjects(), report: hallEquipmentReport() };
+    const sync = hallSyncExterns(game, settings["online.play"]);
+    return {
+      ...found,
+      externs: { ...found.externs, ...sync.externs },
+      objects: hallEquipmentObjects(),
+      report: hallEquipmentReport(sync.why),
+    };
   },
 };
