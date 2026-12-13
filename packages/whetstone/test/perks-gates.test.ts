@@ -269,17 +269,17 @@ test("G_VILLAGE is each star's key quests, found from the Village urgents", () =
 
 test("hunts are the save's lifetime captures plus kills for a monster and its variants", () => {
   const h = hall();
-  // Bulldrome (68): 4 alive, then one more kill.
-  h.cpu.setU16(CAPTURED + 68 * 2, 3);
-  h.cpu.setU16(SLAIN + 68 * 2, 1);
+  // Bulldrome (68): 14 hunts, then one more kill.
+  h.cpu.setU16(CAPTURED + 68 * 2, 5);
+  h.cpu.setU16(SLAIN + 68 * 2, 9);
   h.open();
   h.press(CROSS);
-  h.go(pathTo("Bulldrome Sighting")); // Hunted 5
-  assert.equal(h.chosen(), "Bulldrome Sighting");
-  assert.match(h.shown().at(-3)!, /^Hunted 4\/5  /);
-  h.cpu.setU16(SLAIN + 68 * 2, 2);
+  h.go(pathTo("Truffle Snout")); // Hunted 15
+  assert.equal(h.chosen(), "Truffle Snout");
+  assert.match(h.shown().at(-3)!, /^Hunted 14\/15  /);
+  h.cpu.setU16(SLAIN + 68 * 2, 10);
   h.press(0);
-  assert.match(h.shown().at(-3)!, /^Hunted 5\/5  /);
+  assert.match(h.shown().at(-3)!, /^Hunted 15\/15  /);
 });
 
 test("CT_CAPTURED sums every species' captures", () => {

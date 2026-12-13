@@ -225,6 +225,9 @@ export interface Chart {
   /** The uncharted perks: out at sea, unseen until the cursor finds one (perks.c). */
   unchartedFirst: number;
   unchartedPerks: number;
+  /** Retired places: old saves' bits, never drawn, owned or sold (perks.c). */
+  retiredFirst: number;
+  retiredPerks: number;
   pactBlobsFirst: number;
   pactMarksFirst: number;
 }
@@ -322,6 +325,8 @@ export function readChart(src: string): Chart {
     pactPerks: def("PACT_PERKS"),
     unchartedFirst: def("UNCHARTED_FIRST"),
     unchartedPerks: def("UNCHARTED_PERKS"),
+    retiredFirst: def("RETIRED_FIRST"),
+    retiredPerks: def("RETIRED_PERKS"),
     pactBlobsFirst: def("PACT_BLOBS_FIRST"),
     pactMarksFirst: def("PACT_MARKS_FIRST"),
   };
