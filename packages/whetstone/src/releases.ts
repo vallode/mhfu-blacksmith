@@ -35,6 +35,156 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.13",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "New pact: Added monster, another large monster joins the hunt.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Bloodthirst, your health keeps draining but each hit on the monster heals you.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Cloaked, large monsters fade to a faint shimmer.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Infested: small monsters keep respawning and fill areas of the map.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Soullink: you and your Felyne Comrades share one health; online, the whole party does.",
+      },
+      { kind: "feature", text: "Sinking Feeling: hunting its Tigrex now clears the quest too." },
+      {
+        kind: "feature",
+        text: "New guild perk: Truffle Snout gives mushroom points one more gather by hand.",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: Belt Pouch, Field Satchel, Bottomless Pouch upgrade your item pouch with 8 more slots each.",
+      },
+      {
+        kind: "feature",
+        text: "Comrade numbers: your Felyne Comrade's hits pop their damage too, with damage numbers on.",
+      },
+      {
+        kind: "feature",
+        text: 'Status numbers: a new option shows the poison, paralysis, sleep and KO each hit builds as "+" amounts after its damage number.',
+      },
+      {
+        kind: "feature",
+        text: "Server Quest board: Whetstone can publish daily/weekly challenge quests.",
+      },
+      {
+        kind: "feature",
+        text: "Pokke Farm at night: fireflies.",
+      },
+      {
+        kind: "feature",
+        text: "Farm upgrades: the Renovate list now sells a Seed Shed (1500 pts) and a Fertilizer Shed (2500 pts).",
+      },
+      {
+        kind: "feature",
+        text: "HUD width: on screens wider than 16:9, the HUD and menus can now sit further out, set from the START menu.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter marks: a linked hunter's mark, Early Tester first, shows on their name tag in the Online Gathering Hall.",
+      },
+      {
+        kind: "feature",
+        text: "Monster wounds: a large monster's part that flinches three times is wounded; hits there do more, and its next flinch bursts the wound for bonus damage.",
+      },
+      {
+        kind: "feature",
+        text: "Out-of-reach carves: a large monster that dies where you can't carve it now pays its carves in the quest's rewards.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter's Pact: on an online quest the party now votes on one set of pacts, the host deciding.",
+      },
+      {
+        kind: "feature",
+        text: "Photo mode: a panel now sets the focal length, roll, frame-by-frame time and filters, vignette, grain and bars.",
+      },
+      {
+        kind: "feature",
+        text: "Poogie's luck: a pig snout on the reward screen now marks each reward the luck made rarer.",
+      },
+      { kind: "feature", text: "Quest Info: now shows the time spent under the time left." },
+      {
+        kind: "feature",
+        text: "Whetstone settings: the window's settings are now organized in tabs (HUD, Numbers, Camera, Hunter, Accessibility, Online).",
+      },
+      {
+        kind: "feature",
+        text: "Swap × and ○: a new option trades the two buttons.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: Bulldrome's old seven perks are gone, and their Guild Points are given back.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Capture or nothing is no longer a jackpot: it's a weight 2 pact, and a kill means no pay.",
+      },
+      { kind: "change", text: "Pact: Lost pouch: a bowgunner now keeps their shots." },
+      {
+        kind: "change",
+        text: "Pact: Break: it can now ask for Terra Shogun Ceanataur's shell and Kushala Daora's wings.",
+      },
+      { kind: "change", text: "Pact: Half the time is now A third of the time." },
+      {
+        kind: "change",
+        text: "Pact: zenny pacts and jackpots pay a set amount for the quest's rank and stars, about what its quests pay, in place of a share of that quest's own reward: a 12z gathering quest's pacts pay as much as a hunt's of the same stars, and a G Rank jackpot no longer reaches several hundred thousand zenny on a quest that pays well.",
+      },
+      {
+        kind: "change",
+        text: "Harvest all: replanting now needs the Seed Shed, and refertilizing the Fertilizer Shed.",
+      },
+      {
+        kind: "fix",
+        text: "Damage numbers: numbers now round as the game does, and in Split the two numbers add up to the hit's.",
+      },
+      {
+        kind: "fix",
+        text: "Monster health: Great Thunderbug no longer gets a gauge, and the target camera no longer locks on to it.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Solo: your Comrade really stays home now: the game takes it out of the quest as it would at the quest's end, so it no longer plays its healing, Demon or Armor horn for you from off the map.",
+      },
+      {
+        kind: "fix",
+        text: "Change Equipment in the hall: gear changed in an online Gathering Hall is now the gear taken on the quest, and others see it.",
+      },
+      {
+        kind: "fix",
+        text: "Harvest all: the card no longer shows stray characters after its counts and footer.",
+      },
+      {
+        kind: "fix",
+        text: "Online: turning it on during a quest, or with one taken, no longer stops you saving: it now joins once you are in the village with no quest taken.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: now starts in Pokke Village after the START menu has been opened, from its entry or L+R+START.",
+      },
+      {
+        kind: "fix",
+        text: 'Faster start: booting to the village with no saved hunter no longer leaves NOW LOADING over the "no Game data" message.',
+      },
+      {
+        kind: "fix",
+        text: "Wardrobe: village hunters now show the look worn, not the armour underneath.",
+      },
+    ],
+  },
+  {
     version: "2026.12.09.3",
     savesCarryOver: true,
     changes: [
