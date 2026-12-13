@@ -498,6 +498,24 @@ after saving in bed or finishing a quest and returning to town, with zero
     `tex[36]` (gone by night). The rainbow's alpha goes too, since it is
     alpha blended. It has no fire, so no glows or mist, and no stars or
     moon: its sky is overcast, and they don't show through it.
+    Fireflies take their place (`emit_fireflies`, Layer 5's tail): 48
+    additive glows, a pale hot core in a soft green halo that widens as the
+    fly brightens, a few dozen units to about 150 above the ground, each drifting on smooth noise and flashing on its own beat
+    every three to five seconds, with a faint ember between flashes. They
+    keep their place in the world within a square 3200 units across that
+    wraps around the hunter, so walking passes them by; they fade out
+    towards its edge, where one leaving comes back on the far side. Their
+    height is taken over the hunter's feet, eased so a step up or down
+    doesn't lift them all at once. They light the characters too, on GE light 3, which
+    the game never uses (the moon keeps lights 0-2): Layer 5's head turns it
+    on as a green point light at the fly that lights the hunter the most,
+    and after each of the game's light writers it is that fly again until
+    the character's world matrix is in the list, when it becomes the fly
+    that lights that character the most (`choose_fly`), as the village's
+    fires do. The choice changes only where two flies light a character the
+    same, so the light never jumps in strength. It is half as strong 80
+    units from the fly and gone within a few metres, so only a fly close by
+    shows on armour. Layer 5's tail turns it off before drawing the flies.
   - The Kitchen keeps its fire and stays the warmest room. Only the view
     through its windows is graded (static `mesh[0..1]`: the mountain
     backdrop `tex[13]` and `tex[20..28]`), the sunbeams `tex[42]` go, the

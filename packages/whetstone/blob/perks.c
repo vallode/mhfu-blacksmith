@@ -232,7 +232,11 @@ static int uncharted(u32 p) {
   const s32 u = uncharted_perk(p);
   return u >= 0 && !((data->uncharted_found >> u) & 1) && !board_disc();
 }
+/* A retired place (RETIRED_FIRST, perks-chart.h): kept for old saves' bits, never drawn, owned
+ * or sold. */
+static int retired(u32 p) { return p >= RETIRED_FIRST && p < RETIRED_FIRST + RETIRED_PERKS; }
 static int owned(u32 p) {
+  if (retired(p)) return 0;
   if (at_ease(p)) return data->at_ease;
   const s32 u = uncharted_perk(p);
   if (u >= 0) return (data->uncharted_perks >> u) & 1;
@@ -251,6 +255,7 @@ static int owned(u32 p) {
   return p == ROOT || (data->perks[p >> 5] >> (p & 31)) & 1;
 }
 static void set_owned(u32 p, int on) {
+  if (retired(p)) return;
   if (at_ease(p)) {
     data->at_ease = (u8)on;
     return;
@@ -354,6 +359,7 @@ static int apothecary_built(u32 p); /* blob/perks-apothecary.c */
 static int mithridatism_built(u32 p); /* blob/perks-mithridatism.c */
 static int stun_built(u32 p); /* blob/perks-stun.c */
 static int pouch_built(u32 p); /* blob/perks-pouch.c */
+static int bulldrome_built(u32 p); /* blob/perks-bulldrome.c */
 static void starter_resilience(u8 *h, s16 *dmg);
 static int starter_has(u32 bit);
 static int built(u32 p) {
@@ -364,7 +370,7 @@ static int built(u32 p) {
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
          pact_built(p) || calm_built(p) || spoils_built(p) ||
          poogie_built(p) || starter_built(p) || apothecary_built(p) || mithridatism_built(p) ||
-         stun_built(p) || pouch_built(p);
+         stun_built(p) || pouch_built(p) || bulldrome_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -389,6 +395,7 @@ static int nerve_covers(u32 species) {
 #include "perks-felyne.c"
 #include "perks-gates.c"
 #include "perks-vitals.c"
+#include "perks-bulldrome.c"
 #include "perks-kits.c"
 #include "perks-fortune.c"
 #include "perks-surveys.c"
@@ -420,7 +427,9 @@ static u8 fog[REGIONS];
 static u8 reveal_wait; /* frames until the next region's fog lifts */
 static int fogged(u32 r) { return r != NO_REGION && fog[r] == FOG; }
 /* Whether the chart shows perk `p`. */
-static int shown(u32 p) { return pact_shown(p) && !fogged(perk_region[p]) && !uncharted(p); }
+static int shown(u32 p) {
+  return pact_shown(p) && !fogged(perk_region[p]) && !uncharted(p) && !retired(p);
+}
 static u32 owned_count(void) {
   u32 n = 0;
   for (u32 p = 1; p < PERKS; p++) n += owned(p);
@@ -2296,6 +2305,7 @@ static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   /* First: its rate check needs a rate even when another feature took the call. */
   if (apothecary_call(m)) return;
+  if (save) bulldrome_call(m); /* changes the hit, never takes the call */
   if (m->handled || !save) return;
   if (gathering_call(arg)) return;
   if (surveys_call(m)) return;
@@ -2379,6 +2389,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   climate_init();
   tactician_moves_init();
   fortune_init();
+  bulldrome_init();
   tactician_gear_init();
   motion_init();
   calm_init();

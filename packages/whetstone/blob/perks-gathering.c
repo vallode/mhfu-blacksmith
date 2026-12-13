@@ -11,7 +11,9 @@
  *   Hands (honey and berry points) and Green Thumb (every hand point) put one
  *   more gather back when the node runs out, once for that node. The node's
  *   kind (+0x14, 0 is hand) and its weighted item table say whether a point
- *   is a bone, honey or berry one.
+ *   is a bone, honey or berry one. Bulldrome's Truffle Snout does the same
+ *   for a mushroom point: one whose likeliest item is a mushroom, as the
+ *   gather cue's icon shows it.
  * - Keen Eye and Forager's Luck bias the hand gather's roll: its call is
  *   hook 8's site, and the blob doubles rare entries' chances in the node's
  *   table ({u16 chance, u16 item}, ending 0xFFFF) for the game's own roll,
@@ -64,6 +66,9 @@ void kits_gathered(void);                 /* perks-kits.c: the gates' gather cou
 static const u16 bone_items[] = {94, 95, 289, 290, 292};
 /* Honey and berry points: Honey, Huskberry, Needleberry, Bomberry, Tropical Berry. */
 static const u16 berry_items[] = {93, 161, 190, 191, 192};
+/* Mushrooms: Truffle Snout's points, by their likeliest item. */
+static const u16 mushroom_items[] = {175, 176, 177, 178, 179,  180,  181,  182,  183,  184,
+                                     1191, 1193, 1195, 1196, 1197, 1198, 1199, 1200};
 /* Herbs and mushrooms the rare finds are: Keen Eye's entries. */
 static const u16 herb_items[] = {162, 163, 164, 165, 167, 173, 175, 176, 177, 178,
                                  179, 180, 181, 182, 183, 184, 318, 1193, 1195, 1196};
@@ -108,12 +113,23 @@ static u16 *node_table(u8 *quest, u8 *node) {
   const u32 index = *(u16 *)(node + NODE_INDEX) & 0x7fff;
   return ((u16 * (*)(u8 *, u32)) rf_gathering_table)(quest, index);
 }
-/* Whether this hand point gives one more gather for an owned Forager perk. */
+/* The table's likeliest item, or 0. */
+static u16 likeliest(const u16 *table) {
+  u16 best = 0, chance = 0;
+  if (!table) return 0;
+  for (u32 e = 0; e < MAX_TABLE && table[e * 2] != 0xffff; e++) {
+    if (table[e * 2] > chance) chance = table[e * 2], best = table[e * 2 + 1];
+  }
+  return best;
+}
+/* Whether this hand point gives one more gather for an owned Forager perk, or Truffle Snout. */
 static int extra_gather(u8 *quest, u8 *node) {
   if (*(u16 *)(node + NODE_KIND) != KIND_HAND) return 0;
   if (gathering_owned("Green Thumb")) return 1;
-  if (!gathering_owned("Bone Picker") && !gathering_owned("Honey Hands")) return 0;
+  const int truffle = gathering_owned("Truffle Snout");
+  if (!gathering_owned("Bone Picker") && !gathering_owned("Honey Hands") && !truffle) return 0;
   u16 *table = node_table(quest, node);
+  if (truffle && in_list(likeliest(table), mushroom_items, sizeof mushroom_items / 2)) return 1;
   if (gathering_owned("Bone Picker") && table_has(table, bone_items, sizeof bone_items / 2)) {
     return 1;
   }
@@ -295,11 +311,7 @@ static const u8 cue_actions[] = {0,  1,  3,  7,  8,  18, 19, 26, 29, 31,  32,
 /* A hand point's icon: its likeliest item's when that's a herb or mushroom, a Bone for a bone pile,
  * else the Herb. */
 static u32 cue_hand_item(u16 *table) {
-  u16 best = 0, chance = 0;
-  if (!table) return CUE_ITEM_HAND;
-  for (u32 e = 0; e < MAX_TABLE && table[e * 2] != 0xffff; e++) {
-    if (table[e * 2] > chance) chance = table[e * 2], best = table[e * 2 + 1];
-  }
+  const u16 best = likeliest(table);
   if (in_list(best, bone_items, sizeof bone_items / 2)) return CUE_ITEM_BONE;
   if (in_list(best, herb_items, sizeof herb_items / 2)) return best;
   return CUE_ITEM_HAND;
@@ -501,7 +513,7 @@ static int gathering_built(u32 p) {
   const char *name = perks[p].name;
   return gathering_same(name, "Master Surveyor") || gathering_same(name, "Keen Eye") || gathering_same(name, "Bone Picker") ||
          gathering_same(name, "Honey Hands") || gathering_same(name, "Green Thumb") ||
-         gathering_same(name, "Forager's Luck");
+         gathering_same(name, "Forager's Luck") || gathering_same(name, "Truffle Snout");
 }
 
 static void gathering_init(void) {

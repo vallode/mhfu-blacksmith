@@ -676,6 +676,9 @@ static void send(u32 here) {
   post(&out, sizeof out);
 }
 
+/* Wardrobe's (wardrobe.c): the equipment dressed in the look worn. */
+extern void rf_wardrobe_dress(u8 *gear, u32 sex) __attribute__((weak));
+
 /* The identity last sent, and the frames since; TELL_EVERY sends the next at once. */
 static struct identity told;
 static u32 told_since;
@@ -689,6 +692,7 @@ static void tell(void) {
   own_name(now.name);
   const u8 *own = record((u8 *)table, *(const u32 *)(table + OWN));
   for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[WEAPON + k];
+  if (rf_wardrobe_dress) rf_wardrobe_dress(now.gear, own[SEX]); /* in the look worn, if Wardrobe has one */
   const u32 *a = (const u32 *)&now, *b = (const u32 *)&told;
   u32 changed = 0;
   for (u32 k = 0; k < sizeof now / 4; k++) changed |= a[k] ^ b[k];

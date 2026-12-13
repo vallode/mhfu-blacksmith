@@ -212,10 +212,10 @@ test("nothing is drawn without an owned Vitals, and other tracks' gauges stay of
 
 test("two owned monsters stack, and a third waits below the two rows", () => {
   const q = quest();
-  q.own("Rathian Vitals", "Kut-Ku Vitals", "Bulldrome Vitals");
+  q.own("Rathian Vitals", "Kut-Ku Vitals", "Rathalos Vitals");
   q.monster(0, RATHIAN);
   q.monster(1, KUT_KU);
-  q.monster(2, BULLDROME);
+  q.monster(2, RATHALOS);
   const frames = q.frame().filter((d) => d.what === "frame");
   assert.deepEqual(frames, [
     { what: "frame", x: 28, y: 92, w: 80 },
