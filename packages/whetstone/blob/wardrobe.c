@@ -289,6 +289,31 @@ static int their_look(u8 *record, u16 *look) {
   return sent && unstamp(sent, look);
 }
 
+/*
+ * The village's ghosts: village-ghosts.c sends the equipment of the local
+ * hunter's record (its weapon and five armour slots, 12 bytes each from the
+ * weapon, as the record has them) to the others, who draw the ghosts nearest
+ * them in it (ghost-gear.c). `gear` is that copy, here dressed in the look
+ * worn: the worn pieces go in their slots (a slot with nothing in it gets
+ * the piece's kind, in the order the ghosts' gear reads them: chest, arms,
+ * waist, legs, head). Pieces that don't fit `sex` stay as they were.
+ */
+#define GEAR_FROM 0x30 /* the record's weapon, where `gear` starts */
+static const u8 part_kinds[PARTS] = {3, 4, 0, 1, 2};
+void rf_wardrobe_dress(u8 *gear, u32 sex) {
+  const u16 *look = worn();
+  if (!look) return;
+  for (u32 p = 0; p < PARTS; p++) {
+    if (!fits(p, look[p], sex)) continue;
+    u8 *slot = gear + (record_id[p] - 2 - GEAR_FROM);
+    if (!slot[0]) {
+      slot[0] = 1;
+      slot[1] = part_kinds[p];
+    }
+    *(u16 *)(slot + 2) = look[p];
+  }
+}
+
 /* model(), has_model(players, n, part) and the row byte getter: $a0 players, $a1 n. */
 void rf_hook14(u32 *r) {
   u8 *players = *rf_wardrobe_players;
