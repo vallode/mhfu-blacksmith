@@ -31,6 +31,10 @@
  *   goal's monster at this rank, unless the spec gives its own. Its other
  *   lists aren't kept: an extra list (0x8001) or one paid on a condition,
  *   whose conditions aren't known well enough to carry to another goal.
+ *   `rewardLists` writes every list instead (`RewardListSpec`), as many
+ *   main lists as it likes: the game's reward roll (EU 0x0886F894) walks the
+ *   tables in order and rolls each main list the same way, until the
+ *   reward box's 16 quest slots are full.
  *
  * Text, terms and the rest are then `buildEventQuest`'s, so the result is a
  * plain quest with an event quest's ID.
@@ -47,6 +51,7 @@ import {
   checkRewards,
   TEXT_LINES,
   type EventQuest,
+  type EventQuestReward,
   type EventQuestSpec,
 } from "./event-quest.js";
 import {
@@ -74,6 +79,19 @@ const POWER_MAX = 31;
 /** `RewardTBL.Unkn1` of the main list. */
 const REWARD_MAIN = 0x8000;
 const QUANTITY_MAX = 5;
+/** `RewardTBL.Unkn1` of an extra list (one pick) and of the elder dragons' Slay bonus. */
+const REWARD_EXTRA = 0x8001;
+const REWARD_SLAY = 1;
+/**
+ * The reward roll's draws (EU 0x0886F894): a main list's chance string is
+ * ten bytes, its `draws` sure picks and then Luck's chances of more; a Slay
+ * list's is EU 0x089A7F84, four sure picks and two at 22/32; an extra
+ * list's one sure pick. Every pick goes in the next of the reward box's 16
+ * quest slots, and the roll stops when they're full.
+ */
+export const MAIN_DRAWS_MAX = 10;
+const SURE_PICKS = { main: 0, extra: 1, slay: 4 } as const;
+export const QUEST_REWARD_SLOTS = 16;
 
 export interface LargeMonster {
   /** An emID, or the monster's English name. */
@@ -84,6 +102,23 @@ export interface LargeMonster {
   area?: number;
   /** How many come, one after another, before the queue moves on (1-5; default 1). */
   quantity?: number;
+}
+
+/** A reward list `rewardLists` writes, in the order the game rolls them. */
+export interface RewardListSpec {
+  /**
+   * - `main`: `draws` picks, the first always its first item, and Luck
+   *   skills' chances of more, up to ten (0x8000). The first list must be one.
+   * - `extra`: one pick (0x8001), as the disc's multi-monster hunts give a
+   *   monster's material.
+   * - `slay`: four picks and two chances of more once one of the quest's
+   *   large monsters is slain: the elder dragon Slay quests' bonus list
+   *   (condition 1).
+   */
+  kind: "main" | "extra" | "slay";
+  /** A main list's sure picks (1-10). */
+  draws?: number;
+  items: EventQuestReward[];
 }
 
 export interface ComposeGoal {
@@ -101,6 +136,8 @@ export interface ComposeSpec extends Omit<EventQuestSpec, "text"> {
   /** One or two queues of large monsters; a bare name or emID is the monster with its defaults. */
   large: (LargeMonster | number | string)[][];
   goals?: ComposeGoal[];
+  /** Every reward list, in place of the one main list `rewards` sets. */
+  rewardLists?: RewardListSpec[];
   /** As `EventQuestSpec.text`; `title` and `details` are needed, and the rest default from the monsters and the donor. */
   text: EventQuestSpec["text"] & { title: string; details: string };
 }
@@ -427,11 +464,16 @@ export function composeQuest(
     named.find((d) => [HUNT_FLAGS, SLAY_FLAGS].includes(goalFlags(d.header))) ?? named[0];
   const main = (source ?? donor).rewards.find((r) => r.kind === REWARD_MAIN);
   if (!main) throw new Error("no main reward list to start from");
-  doc.rewards = [
-    spec.rewards === undefined
-      ? structuredClone(main)
-      : { ...main, items: checkRewards(spec.rewards).map((r) => ({ ...r })) },
-  ];
+  if (spec.rewardLists !== undefined) {
+    if (spec.rewards !== undefined) throw new Error("give rewards or rewardLists, not both");
+    doc.rewards = rewardTables(spec.rewardLists);
+  } else {
+    doc.rewards = [
+      spec.rewards === undefined
+        ? structuredClone(main)
+        : { ...main, items: checkRewards(spec.rewards).map((r) => ({ ...r })) },
+    ];
+  }
 
   // Text: the goal and monster lines from the monsters unless the spec has
   // its own, the fail and client lines the donor's unless it does.
@@ -462,7 +504,15 @@ export function composeQuest(
     blocks: [[text.title, goal, donorText[2] ?? "", text.details, monsters, donorText[5] ?? ""]],
   };
 
-  const { large: _, goals: __, map: ___, rank: ____, rewards: _____, ...rest } = spec;
+  const {
+    large: _,
+    goals: __,
+    map: ___,
+    rank: ____,
+    rewards: _____,
+    rewardLists: ______,
+    ...rest
+  } = spec;
   const built = buildEventQuest(serializeQuest(doc), { ...rest, text });
   return {
     ...built,
@@ -471,10 +521,59 @@ export function composeQuest(
       `${mapName}, ${spec.rank} rank, stat table ${table}, from quest ${donor.header.questId}`,
       ...changes,
       `goals: ${goals.map((g) => `${g.verb.toLowerCase()} ${g.count} ${names(g.em)}`).join(", ")}`,
-      `rewards: quest ${(source ?? donor).header.questId}'s main list${spec.rewards ? ", then the spec's" : ""}`,
+      spec.rewardLists
+        ? `rewards: the spec's ${spec.rewardLists.length} lists (${spec.rewardLists
+            .map((l) => (l.kind === "main" ? `main ×${l.draws}` : l.kind))
+            .join(
+              ", ",
+            )}), ${sureSlots(spec.rewardLists)} of the box's ${QUEST_REWARD_SLOTS} quest slots sure; picks past ${QUEST_REWARD_SLOTS} are lost`
+        : `rewards: quest ${(source ?? donor).header.questId}'s main list${spec.rewards ? ", then the spec's" : ""}`,
       ...built.changes.slice(1),
     ],
   };
+}
+
+const sureSlots = (lists: RewardListSpec[]) =>
+  lists.reduce((n, l) => n + (l.kind === "main" ? (l.draws ?? 0) : SURE_PICKS[l.kind]), 0);
+
+/** `lists` as the quest's reward tables; throws why they aren't lists a quest can have. */
+function rewardTables(lists: RewardListSpec[]): QuestDoc["rewards"] {
+  if (!Array.isArray(lists) || lists.length === 0) throw new Error("rewardLists: none given");
+  if (lists[0]!.kind !== "main") throw new Error("rewardLists: the first list must be a main one");
+  const tables = lists.map((l, k) => {
+    const what = `rewardLists[${k}]`;
+    if (!(l?.kind in SURE_PICKS)) {
+      throw new Error(`${what}.kind must be main, extra or slay, not ${JSON.stringify(l?.kind)}`);
+    }
+    if (l.kind === "main") {
+      const d = l.draws;
+      if (typeof d !== "number" || !Number.isInteger(d) || d < 1 || d > MAIN_DRAWS_MAX) {
+        throw new Error(
+          `${what}.draws must be a whole number from 1 to ${MAIN_DRAWS_MAX}, not ${JSON.stringify(d)}`,
+        );
+      }
+    } else if (l.draws !== undefined) {
+      throw new Error(`${what}.draws: only a main list has draws`);
+    }
+    let items;
+    try {
+      items = checkRewards(l.items);
+    } catch (error) {
+      throw new Error(`${what}: ${(error as Error).message}`);
+    }
+    return {
+      kind: l.kind === "main" ? REWARD_MAIN : l.kind === "extra" ? REWARD_EXTRA : REWARD_SLAY,
+      param: l.kind === "main" ? l.draws! << 8 : 0,
+      items: items.map((r) => ({ ...r })),
+    };
+  });
+  const sure = sureSlots(lists);
+  if (sure > QUEST_REWARD_SLOTS) {
+    throw new Error(
+      `rewardLists: ${sure} sure picks, more than the reward box's ${QUEST_REWARD_SLOTS} quest slots`,
+    );
+  }
+  return tables;
 }
 
 /** What `composeQuest` offers on a map, for a form that picks from it (the quest editor). */
