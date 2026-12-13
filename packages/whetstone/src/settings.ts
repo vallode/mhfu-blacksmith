@@ -1010,7 +1010,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "mods.swapConfirm",
     section: "Buttons",
     label: "Swap × and ○",
-    help: "Trades the × and ○ buttons: the game confirms on the other one, and its actions on them swap too. The button icons in its text and HUD follow. It starts once the save is loaded: the boot notice and the title screen keep the disc's buttons.",
+    help: "Trades confirm and back between × and ○ in menus, prompts and talking to people. Fighting, gathering and carving keep their buttons. The button icons in its text and HUD follow. It starts once the save is loaded: the boot notice and the title screen keep the disc's buttons.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,

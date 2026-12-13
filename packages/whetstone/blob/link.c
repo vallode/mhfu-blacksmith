@@ -126,8 +126,14 @@ static const u16 masks[8] = {RF_BUTTON_TRIANGLE, RF_BUTTON_CIRCLE, RF_BUTTON_CRO
 static const char *const glyphs[8] = {"~B02", "~B00", "~B01", "~B03",
                                       "\xe2\x86\x91", "\xe2\x86\x92", "\xe2\x86\x93", "\xe2\x86\x90"};
 
+/* The press's icon: ○ and × as they are, past Swap × and ○'s traded icons. */
+static const char *glyph(u32 k) {
+  const u32 mask = masks[k];
+  return mask == RF_BUTTON_CIRCLE || mask == RF_BUTTON_CROSS ? rf_face_glyph(mask) : glyphs[k];
+}
+
 static const char *confirm_glyph(void) {
-  return rf_confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00";
+  return rf_confirm_is_cross() ? "~B01" : "~B00";
 }
 
 static void enter(void) {
@@ -203,7 +209,7 @@ static void draw(u8 *hud, u8 *printer) {
     if (state == DONE_LINKED || state == DONE_LOCKED || state == OFFLINE || state == NO_ANSWER)
       p = put(p, "  ");
     else if (k < pressed)
-      p = put(p, glyphs[presses[k]]);
+      p = put(p, glyph(presses[k]));
     else
       p = put(p, "~C09__~C00");
     if (k + 1 < PRESSES) p = put(p, "  ");

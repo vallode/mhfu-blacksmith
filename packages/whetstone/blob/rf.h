@@ -818,6 +818,14 @@ struct rf_menu {
 #define RF_BUTTON_R 0x0200
 
 /*
+ * A menu's buttons as the player presses them: `mask` with × and ○ traded while Swap × and ○
+ * is on (swap-confirm.c), as it trades the game's menus'. Tests of confirm and back go through
+ * it; the hunter's actions and their icons don't. The icons stay the disc's: ~B00 and ~B01
+ * draw the traded buttons while it's on (button-icons.c).
+ */
+u32 rf_swap_mask(u32 mask); /* runtime.c */
+
+/*
  * A setting in Whetstone's START menu entry (menu.c): a name, its help
  * (lines of up to 28 columns, split by '\n', at most 6) and its choices,
  * which left, right and × step through. `get` and `set` keep the

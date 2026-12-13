@@ -247,7 +247,7 @@ static void before_task(u8 *object) {
     return;
   }
   const u32 b = call(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0) & 0xffff;
-  const u32 confirm = rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
+  const u32 confirm = rf_confirm_button();
   if (b & confirm) {
     /* The game opens Helmet's list; the draw puts New Armor's in its place. */
     object[S_PART] = 0;

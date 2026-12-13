@@ -993,7 +993,7 @@ static void draw_width(u8 *hud, u8 *printer) {
   char *p = rf_copy(width_text, "~C05HUD width~C00   ");
   p = rf_copy(p, width_names[width_choice()]);
   p = rf_copy(p, "\n");
-  const int cross = rf_confirm_button() == RF_BUTTON_CROSS;
+  const int cross = rf_confirm_is_cross();
   p = rf_copy(p, cross ? "~B09 Move   ~B01 OK   ~B00 Cancel\n" : "~B09 Move   ~B00 OK   ~B01 Cancel\n");
   if (!wider) p = rf_copy(p, "Only on screens wider than 16:9.");
   *p = 0;

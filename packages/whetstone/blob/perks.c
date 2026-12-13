@@ -187,7 +187,7 @@ static u8 locked;
 enum { GREET, TREE, BOARD };
 
 static u32 *guild_points(void) { return (u32 *)(save + RF_SAVE_GUILD_POINTS); }
-static u32 confirm_button(void) { return (u32)rf_reward_confirm; }
+static u32 confirm_button(void) { return rf_swap_mask((u32)rf_reward_confirm); }
 static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_BUTTON_CIRCLE : RF_BUTTON_CROSS; }
 
 /* Poogie's Pen's perks are owned by their bit in poogie_perks (perks-poogie.c), the Felyne
@@ -547,8 +547,10 @@ static void append_number(char *buf, u32 *len, u32 cap, u32 n) {
 /* Colours (packages/randomfu/src/hints/style.ts) and button icons. */
 #define C_WHITE "~C00"
 #define C_TITLE "~C05"
-static const char *confirm_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00"; }
-static const char *back_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B00" : "~B01"; }
+/* The disc's icons: ~B00 and ~B01 draw the traded buttons while Swap × and ○ is on. */
+static int cross_confirms(void) { return (u32)rf_reward_confirm == RF_BUTTON_CROSS; }
+static const char *confirm_icon(void) { return cross_confirms() ? "~B01" : "~B00"; }
+static const char *back_icon(void) { return cross_confirms() ? "~B00" : "~B01"; }
 #define I_TRIANGLE "~B02"
 #define I_L "~B04"
 #define I_R "~B05"

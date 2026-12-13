@@ -1091,8 +1091,8 @@ static void pad(u8 *ctrl) {
         sound(SOUND_REFUSED);
       }
     }
-    /* Only the disc's confirm button (× EU, ○ JP) takes, puts back and seals; the other does nothing here. */
-    if (pressed & (u32)rf_reward_confirm) {
+    /* Only confirm (the disc's, × EU and ○ JP, traded by Swap × and ○) takes, puts back and seals; the other does nothing here. */
+    if (pressed & rf_swap_mask((u32)rf_reward_confirm)) {
       if (cursor < OFFERS) {
         taken ^= 1u << cursor;
         if ((taken >> cursor) & 1) stamp_age[cursor] = 0;
