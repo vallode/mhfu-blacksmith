@@ -85,7 +85,10 @@ function toSpec(f) {
     }),
   };
   if (Object.keys(text).length || f.kind === "new") spec.text = text;
-  if (f.rewardsOwn) {
+  if (f.rewardLists) {
+    // Written in the spec's JSON; the form keeps them as they are.
+    spec.rewardLists = f.rewardLists;
+  } else if (f.rewardsOwn) {
     spec.rewards = f.rewards.map((r) => ({
       item: r.item,
       amount: num(r.amount),
@@ -136,6 +139,7 @@ function fromSpec(name, spec) {
     sizeVariation: str(spec.monsters?.sizeVariation),
     statTable: str(spec.monsters?.statTable),
     text: { ...blankText(), ...spec.text },
+    rewardLists: Array.isArray(spec.rewardLists) ? spec.rewardLists : undefined,
     rewardsOwn: Array.isArray(spec.rewards),
     rewards: (spec.rewards ?? []).map((r) => ({
       item: r.item,
@@ -374,7 +378,30 @@ function termsSection(f) {
   }</fieldset>`;
 }
 
+function rewardListsSection(lists) {
+  const kind = {
+    main: "Main",
+    extra: "Extra (one pick)",
+    slay: "Slay bonus (4 picks, 2 chances more)",
+  };
+  const rows = lists
+    .map((l) => {
+      const items = (l.items ?? [])
+        .map(
+          (r) =>
+            `${itemIcon(r.item)} ${esc(itemById.get(r.item)?.name ?? r.item)} ×${esc(r.amount)} ${esc(r.chance)}%`,
+        )
+        .join("<br>");
+      return `<tr><td>${esc(kind[l.kind] ?? l.kind)}${l.kind === "main" ? ` ×${esc(l.draws)}` : ""}</td><td>${items}</td></tr>`;
+    })
+    .join("");
+  return `<fieldset><legend>Rewards</legend>
+    <p class="hint">This quest's reward lists are written in its <code>.json</code> (<code>rewardLists</code>), rolled in this order into the reward box's 16 quest slots; edit them there.</p>
+    <table>${rows}</table></fieldset>`;
+}
+
 function rewardsSection(f) {
+  if (f.rewardLists) return rewardListsSection(f.rewardLists);
   const from =
     f.kind === "remix"
       ? "the base quest's"

@@ -355,6 +355,22 @@ the map's parts:
   the donor's.
 - The rest is as above (terms, `monsters`, `rewards`); `monsters.power` is
   left out, `power` being on each monster.
+- `rewardLists`: every reward list, in place of `rewards`' one main list,
+  so a two-monster quest can pay each monster's rewards. Each is
+  `{ "kind", "draws", "items" }`, `items` as `rewards`:
+  - `main`: `draws` sure picks (1-10), the first always its first item,
+    then Luck skills' chances of more, up to ten. The first list must be
+    one; more main lists are rolled the same way.
+  - `slay`: four sure picks and two chances of more once one of the quest's
+    large monsters is slain, the elder dragon Slay quests' bonus list.
+  - `extra`: one sure pick, as the disc's multi-monster hunts give each
+    monster's material.
+
+  The game rolls the lists in order into the reward box's 16 quest slots
+  and stops when they're full, so picks past 16 (often a Luck skill's
+  extras) are lost from the last lists. The tool refuses lists whose sure
+  picks alone come to more than 16. The quest editor shows a spec's
+  `rewardLists` and keeps them; they're edited in its `.json`.
 
 What it takes from where:
 
@@ -375,7 +391,18 @@ What it takes from where:
   first goal's monster (a hunt or slay before an elder dragon's repel), else
   the donor's, unless `rewards` gives one. Only the main list is kept: a
   quest's extra list and lists paid on a condition (a sub-goal, say) are
-  left out, so a two-goal quest pays the one list.
+  left out, so a two-goal quest pays the one list, unless `rewardLists`
+  gives them all.
+
+The reward roll (EU 0x0886F894) walks the quest's tables until 0xFFFF, the
+same code for each table of a kind: a main list's chance string is built
+afresh at quest `+0x7C1` (`draws` × 32/32, then Luck's chance of more, ten
+at most), a Slay list's is EU 0x089A7F84 (32, 32, 32, 32, 22, 22) after
+0x088701D8(quest) counts a slain monster of the quest, and an extra list's
+EU 0x089A7F64 (32). Every passing pick fills the next of 16 slots.
+Whetstone's reward hooks that change a main list (pact, elites, Hoard)
+change the first one only, and the reward colours label the lists after it
+Bonus.
 
 **What can be out at once.** All 17 large monster overlays (`emNN.ovl`)
 load at one address, so two monsters out together must need the same one,
