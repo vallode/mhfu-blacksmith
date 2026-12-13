@@ -28,7 +28,7 @@
 /* Found per disc (src/patches/damage.ts). */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
 extern const u8 rf_joint_pos[];      /* joint_pos(entity, out vec3, joint) */
-extern const u8 rf_status_buildup[]; /* buildup(monster, attack): the call hook 7 takes */
+extern const u8 rf_status_buildup[]; /* buildup(monster, attack), attacker in $s4: the call hook 7 takes */
 extern const u8 rf_kitchen_skill[];  /* kitchen_skill(hunter, skill): 1 if the meal gave it; 1 if not found */
 /* Constants, not addresses: the disc's default MODE_* + 1 (an extern's address is never 0), and
  * whether status numbers show, off 1 or on 2. */
@@ -258,16 +258,38 @@ static u32 element_colour(const u8 *attack) {
 }
 
 /*
+ * The status buildup, called as the hit function calls it: Element by
+ * motion value's buildup (weapons.elementMotion) reads who attacked from the
+ * hit function's $s4, not an argument, so it is set to the attacker here.
+ * Left as the blob had it, the attacker is never a Blademaster and every hit
+ * shows the unscaled value. The clobbers leave out $at and the FPU's
+ * registers, which Element by motion value's code also writes: that holds
+ * only while clang keeps $at to itself and the blob is built soft-float
+ * (blob/compile.mjs).
+ */
+static void status_buildup(u8 *m, u8 *attack, u8 *attacker) {
+  register u8 *a0 __asm__("$4") = m;
+  register u8 *a1 __asm__("$5") = attack;
+  register u8 *s4 __asm__("$20") = attacker;
+  register const u8 *t9 __asm__("$25") = rf_status_buildup;
+  __asm__ volatile(".set push\n.set noreorder\njalr $25\nnop\n.set pop"
+                   : "+r"(a0), "+r"(a1), "+r"(t9)
+                   : "r"(s4)
+                   : "$2", "$3", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15",
+                     "$24", "$31", "hi", "lo", "memory");
+}
+
+/*
  * What the hit's status buildup will add to each status, as the game works
  * it out (Element by motion value's scaling and all): it runs on the
  * monster's counters, which are put back for the game's own call after.
  */
-static void status_built(u8 *m, u8 *attack, s32 *built) {
+static void status_built(u8 *m, u8 *attack, u8 *attacker, s32 *built) {
   for (u32 k = 0; k < STATUSES; k++) built[k] = 0;
   if (!m[MONSTER_CLASS] || !(*(const u16 *)(attack + ATTACK_ELEMENT) & STATUS_FLAGS)) return;
   s16 before[COUNTED];
   for (u32 k = 0; k < COUNTED; k++) before[k] = *(s16 *)(m + COUNTERS + k * 2);
-  ((void (*)(u8 *, u8 *))rf_status_buildup)(m, attack);
+  status_buildup(m, attack, attacker);
   for (u32 k = 0; k < STATUSES; k++) {
     if (!statuses[k].counter) continue;
     s16 *c = (s16 *)(m + statuses[k].counter);
@@ -334,7 +356,7 @@ static void hit(u8 *arg) {
   const u32 total = rf_damage_taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
   if (status_on() && m[MONSTER_CLASS]) {
-    status_built(m, h->attack, built);
+    status_built(m, h->attack, h->hunter, built);
     built[KO] = ko_built(h, comrade);
   }
   pop_t *p, *q = 0;

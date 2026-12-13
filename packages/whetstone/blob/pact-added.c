@@ -13,18 +13,23 @@
  * and filled from the tables (0x0886DB0C); then the memory for each track's
  * models and sounds is set aside, sized for its largest (0x08870D40,
  * 0x08871DCC), and the overlay the first wave's preload list names is
- * loaded (0x08871444). Every frame (0x0886A648, called from 0x0886B2F4) a
- * track whose unit slot is empty and whose current wave isn't loaded yet
- * (its "load requested" byte 0) has that wave's species loaded and spawned:
- * that's how both tracks' first monsters come out.
+ * loaded (0x08871444). A little later, as the quest's opening fades in,
+ * the quest start's spawn (0x08871BC4, called from game_task) spawns every
+ * record on the first wave's list at once: that's how both tracks' first
+ * monsters come out. Every frame after (0x0886A648, called from
+ * 0x0886B2F4) a track whose unit slot is empty and whose current wave isn't
+ * loaded yet (its "load requested" byte 0) has that wave's species loaded
+ * and spawned: the waves after the first.
  *
  * So the monster has to be in the file before the quest starts, which is
  * before the window is drawn: it's picked when the quest is departed on (the
  * quest load hook), and put on track 1 of a quest whose tables never use it,
  * by pointing the file's tables at a copy (the offsets wrap round to the
  * blob's memory, as the details do) whose first wave has a second record.
- * Until the pact is sealed it's held: the per-frame call comes through hook
- * 8, which keeps track 1's "load requested" byte set. Sealed with the pact,
+ * Until the pact is sealed it's held, at both calls, which come through
+ * hook 8: the quest start's spawn runs with the copy's list ended after the
+ * quest's own record, and the per-frame call with track 1's "load
+ * requested" byte set. Sealed with the pact,
  * the byte is cleared and the game loads and spawns it as it would any
  * second monster; without, the track is emptied. The pact's own readings of
  * the quest's monsters leave it out until it's out (large_records).
@@ -41,6 +46,8 @@
 __attribute__((weak)) extern const u8 rf_pact_added[];
 /* The per-frame track call's target (src/patches/pact-added.ts, findTrackCall), or 0 where it wasn't found. */
 __attribute__((weak)) extern const u32 rf_pact_tracks_fn[];
+/* The quest start's spawn of the first wave (src/patches/pact-added.ts, findStartSpawnCall), or 0 where it wasn't found. */
+__attribute__((weak)) extern const u32 rf_pact_start_fn[];
 /* Where the quest loader decrypts with buffer 0. */
 __attribute__((weak)) extern u8 rf_pact_default_buf[];
 
@@ -280,7 +287,8 @@ static void added_load(u8 *arg) {
   if (l->quest[RF_QUEST_LOADER_STEP]) return; /* a load under way */
   added.phase = ADDED_NONE;
   added.seen = 0;
-  added.pending = l->phase == RF_LOAD_DEPART && added_data() && rf_pact_tracks_fn && rf_pact_tracks_fn[0] && rf_pact_default_buf;
+  added.pending = l->phase == RF_LOAD_DEPART && added_data() && rf_pact_tracks_fn && rf_pact_tracks_fn[0] &&
+                  rf_pact_start_fn && rf_pact_start_fn[0] && rf_pact_default_buf;
 }
 
 /* Track 1 is the Added monster's, still to come. */
@@ -311,10 +319,31 @@ static void added_drop(u8 *quest) {
   quest[T1_EM] = 0;
 }
 
-/* The per-frame track call (hook 8): held until the pact is sealed. */
+/*
+ * The quest start's spawn (hook 8): it spawns the first wave's whole list,
+ * so the Added monster's record is taken off its end while the game's call
+ * runs, and put back for track 1 after. Dropped already (the per-frame call
+ * can come first), it stays on the list, so it's taken off then too.
+ */
+static void added_start(struct rf_menu *c) {
+  if (added.phase != ADDED_HELD && added.phase != ADDED_DROPPED) return;
+  u16 *em = (u16 *)ADDED_RECORD;
+  const u16 was = *em;
+  *em = 0xffff;
+  c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
+  c->handled = 1;
+  *em = was;
+}
+
+/* The per-frame track call and the quest start's spawn (hook 8): held until the pact is sealed. */
 static void added_call(u8 *arg) {
   struct rf_menu *c = (struct rf_menu *)arg;
-  if (c->handled || !rf_pact_tracks_fn || !rf_pact_tracks_fn[0] || c->game != (const void *)rf_pact_tracks_fn[0]) return;
+  if (c->handled) return;
+  if (rf_pact_start_fn && rf_pact_start_fn[0] && c->game == (const void *)rf_pact_start_fn[0]) {
+    added_start(c);
+    return;
+  }
+  if (!rf_pact_tracks_fn || !rf_pact_tracks_fn[0] || c->game != (const void *)rf_pact_tracks_fn[0]) return;
   if (added.phase != ADDED_HELD) return;
   u8 *quest = (u8 *)c->args[0];
   if (!rf_in_ram_words(quest) || !added_track(quest)) {

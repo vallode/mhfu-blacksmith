@@ -10,6 +10,9 @@
  *   tells the disc it's on Whetstone's server; it won't go online elsewhere.
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
+ * - Away: a player out of the village (on a quest) draws no ghosts, so it's
+ *   sent each peer's state only when the peer changes place, and every
+ *   AWAY_EVERY_MS to keep the peer counted online; no identities.
  * - Batching: what a connection is sent within flushMs goes out in one write.
  * - Linking (optional): PDP datagrams a Whetstone disc sends to the beacon's
  *   MAC go to link.ts, never to a player, and its answers come back as
@@ -158,6 +161,12 @@ export interface HubOptions {
   events?: EventQuests;
   /** Runs the Hunter's Pact votes of online quests (pacts.ts); none when undefined. */
   pacts?: Pacts;
+  /**
+   * A line for the server's log (journald stamps the time): each login, group
+   * joined, kick and control connection's end, for working out why a player
+   * can't get online. None when undefined.
+   */
+  log?: (line: string) => void;
   /** Keeps Soullink's shared health on online quests (souls.ts); none when undefined. */
   souls?: Souls;
   now?: () => number;
@@ -208,6 +217,13 @@ const PTP_EARLY_MAX = 64 * 1024;
 const RADIUS_MS = 250;
 /** A sender's identity goes to a player at most this often, unless it changes. */
 const IDENTITY_EVERY_MS = 2000;
+/**
+ * A player out of the village is sent a peer's state at most this often, unless
+ * the peer changes place: the disc counts a peer online for 10 s after its last.
+ */
+const AWAY_EVERY_MS = 3000;
+/** A ghost state's move when Online is going off (with in_village 0), in either version. */
+const MOVE_GONE = 4;
 
 /** The stock server's default chat interval and its slow-down line. */
 const CHAT_MIN_INTERVAL_MS = 1000;
@@ -273,6 +289,10 @@ class Conn {
   lastChatAt = -Infinity;
   /** The linked hunter this player proved to be this session (link.ts), hex. */
   hunter?: string;
+  /** When it was opened (hub clock), for the log. */
+  openedAt = 0;
+  /** Relay sockets its player opened while it was logged in, for the log. */
+  relaySockets = 0;
   /** Its hunter's name, from its hall packets (hall.ts): UTF-16, 8 characters. */
   hallName?: Uint8Array;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
@@ -307,11 +327,18 @@ class Conn {
   max2 = Infinity;
   radiusAt = -Infinity;
   sentAt?: Map<Conn, { at: number; sig: number }>;
+  /** What of each sender's state it was last given while away from the village (awayDue). */
+  awaySent?: WeakMap<Conn, { at: number; sig: number }>;
 
   constructor(
     readonly kind: "ctl" | "po",
     readonly link: Link,
   ) {}
+}
+
+/** A PDP socket whose own last ghost state says it's out of the village: on a quest. */
+function away(conn: Conn): boolean {
+  return conn.ghost !== undefined && !conn.ghost.inVillage;
 }
 
 export class Hub {
@@ -363,6 +390,7 @@ export class Hub {
       (addr !== undefined && (this.perIp.get(addr) ?? 0) >= limits.perIp)
     ) {
       this.totals.refused++;
+      this.options.log?.(`refused ${kind} from ${addr ?? "?"}: too many connections`);
       try {
         link.close("too many connections");
       } catch {
@@ -371,6 +399,7 @@ export class Hub {
       return;
     }
     const conn = new Conn(kind, link);
+    conn.openedAt = this.now();
     if (addr !== undefined) {
       conn.addr = addr;
       this.perIp.set(addr, (this.perIp.get(addr) ?? 0) + 1);
@@ -395,10 +424,10 @@ export class Hub {
     else this.po(conn);
   }
 
-  /** The other end closed it. */
-  closed(link: Link): void {
+  /** The other end closed it, or server.ts did (`reason`, such as an idle timeout). */
+  closed(link: Link, reason = "closed by the player"): void {
     const conn = this.conns.get(link);
-    if (conn) this.drop(conn);
+    if (conn) this.drop(conn, reason);
   }
 
   // The PRO ad hoc control protocol.
@@ -503,7 +532,12 @@ export class Hub {
     do conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     while (conn.ip === HUB_IP || (conn.ip & 0xffffff) === 0 || (conn.ip & 0xffffff) === 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
+    const old = this.users.get(mac);
     this.users.set(mac, conn);
+    this.options.log?.(
+      `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
+        (old && !old.closed ? " (another login on this MAC is still open: a shared MAC?)" : ""),
+    );
     if (this.options.welcome && WHETSTONE_PRODUCT.test(product)) this.welcome(conn);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
     const waiting = this.waiting.get(mac);
@@ -562,6 +596,7 @@ export class Hub {
     conn.hallState = 0;
     group.members.add(conn);
     conn.group = group;
+    this.options.log?.(`join ${who(conn)} ${text} (${group.members.size} in it)`);
     this.queue(conn, bssidPacket(group.bssid));
   }
 
@@ -663,6 +698,10 @@ export class Hub {
         return this.kick(conn, "too many sockets for one player");
       this.perMac.set(conn.mac, sockets);
       conn.counted = true;
+      // The first says PPSSPP's relay is on: without it no ghost or link packet reaches us.
+      const ctl = this.users.get(conn.mac);
+      if (ctl && ctl.relaySockets++ === 0)
+        this.options.log?.(`relay ${who(ctl)}: first socket, port ${conn.port}`);
       switch (type) {
         case INIT_PDP:
         case INIT_PDP_UNRELIABLE: {
@@ -790,9 +829,8 @@ export class Hub {
         continue;
       }
       const kind = ghostKind(payload);
-      // Where it is matters only to interest.
-      const ghost =
-        this.options.interest && (kind === V1 || kind === STATE) ? readGhost(payload) : undefined;
+      // Where it is matters to interest, and to whether the player is away.
+      const ghost = kind === V1 || kind === STATE ? readGhost(payload) : undefined;
       if (kind !== OPAQUE) this.heard(conn, payload, kind, ghost);
       if (dmac === BROADCAST_NUMBER) {
         this.totals.pdpBroadcasts++;
@@ -815,7 +853,16 @@ export class Hub {
   /** What a PDP socket's ghost packet says of it: its version, place and identity. */
   private heard(conn: Conn, payload: Uint8Array, kind: Kind, ghost: Ghost | undefined): void {
     conn.version = kind === V1 ? 1 : 2;
-    if (ghost) conn.ghost = ghost;
+    if (ghost) {
+      const was = away(conn);
+      conn.ghost = ghost;
+      // Off to a quest or back: what it was given before goes, so on its return each
+      // sender's current identity comes with that sender's next state.
+      if (away(conn) !== was) {
+        conn.identities = undefined;
+        conn.awaySent = undefined;
+      }
+    }
     if (kind === V1) {
       if (conn.identity && sameV1Name(payload, conn.identity)) return;
       conn.identity = v1ToIdentity(payload);
@@ -860,26 +907,52 @@ export class Hub {
     if (kind === IDENTITY) {
       // A v1 disc reads names from the state packets it's sent, and its read stops at a packet
       // of another size: only a socket that has spoken v2 is sent one.
-      if (to.version !== 2 || this.capped(from, to) || !this.identityDue(from, to)) {
+      if (to.version !== 2 || away(to) || this.capped(from, to) || !this.identityDue(from, to)) {
         this.totals.pdpSkipped++;
         return;
       }
       return this.deliver(from, to, payload);
     }
-    if (this.options.interest && to.ghost && !this.interested(from, to, ghost!)) {
+    // Away: no identities either; back in the village, the next ones come through again.
+    if (away(to)) {
+      if (ghost && this.awayDue(from, to, ghost)) this.state(from, to, payload, kind);
+      else this.totals.pdpSkipped++;
+      return;
+    }
+    if (this.options.interest && to.ghost && ghost && !this.interested(from, to, ghost)) {
       this.totals.pdpSkipped++;
-    } else if (kind === V1 && to.version === 2) {
-      this.deliver(from, to, v1ToState(payload));
-    } else if (kind === STATE && to.version === 1) {
-      this.deliver(from, to, stateToV1(payload, from.identity));
     } else {
-      this.deliver(from, to, payload);
+      this.state(from, to, payload, kind);
     }
     // A v1 sender's identity, made from its name, goes with its state; a v2 sender's own are
     // seconds apart, so a player who hasn't had it yet gets the last one with a state too.
     if (to.version !== 2 || !from.identity) return;
     if (kind === STATE && to.identities?.has(from)) return;
     if (!this.capped(from, to) && this.identityDue(from, to)) this.deliver(from, to, from.identity);
+  }
+
+  /** A ghost state, in the version `to` speaks. */
+  private state(from: Conn, to: Conn, payload: Uint8Array, kind: Kind): void {
+    if (kind === V1 && to.version === 2) this.deliver(from, to, v1ToState(payload));
+    else if (kind === STATE && to.version === 1)
+      this.deliver(from, to, stateToV1(payload, from.identity));
+    else this.deliver(from, to, payload);
+  }
+
+  /**
+   * Whether `to`, away from the village, should be given this state of `from`'s
+   * now: when `from` changes place (or leaves or comes back, or goes offline),
+   * or AWAY_EVERY_MS after the last. If so, it's noted as given.
+   */
+  private awayDue(from: Conn, to: Conn, ghost: Ghost): boolean {
+    const now = this.now();
+    const gone = !ghost.inVillage && ghost.move === MOVE_GONE;
+    const sig = (ghost.inVillage ? 1 : 0) | (ghost.stage << 1) | (gone ? 1 << 9 : 0);
+    to.awaySent ??= new WeakMap();
+    const last = to.awaySent.get(from);
+    if (last && last.sig === sig && now - last.at < AWAY_EVERY_MS) return false;
+    to.awaySent.set(from, { at: now, sig });
+    return true;
   }
 
   /** Whether `to` should be given `from`'s identity now; if so, it's noted as given. */
@@ -1157,15 +1230,43 @@ export class Hub {
     try {
       conn.link.send(message);
     } catch {
-      this.drop(conn);
+      this.drop(conn, "couldn't send");
     }
   }
 
   // Closing.
 
+  /**
+   * A control connection's end, with what it got to (a player who never
+   * joins a group, or never opens a relay socket, can't be seen); a relay
+   * socket's only when it ends before its init is through. Others (a PDP
+   * socket replaced, a PTP connection closing) are everyday.
+   */
+  private logDrop(conn: Conn, reason: string): void {
+    const log = this.options.log;
+    if (!log) return;
+    if (conn.kind === "po") {
+      if (conn.mode === "init")
+        log(
+          `relay from ${conn.addr ?? "?"} (MAC ${conn.mac ?? conn.waitingFor ?? "?"}) dropped: ${reason}`,
+        );
+      return;
+    }
+    const seconds = Math.round((this.now() - conn.openedAt) / 1000);
+    if (!conn.mac) {
+      log(`control from ${conn.addr ?? "?"} dropped before login after ${seconds} s: ${reason}`);
+      return;
+    }
+    log(
+      `logout ${who(conn)} after ${seconds} s: ${reason}; ` +
+        `group ${conn.group?.text ?? "none"}, relay sockets ${conn.relaySockets}, ` +
+        `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
+    );
+  }
+
   private kick(conn: Conn, reason: string): void {
     this.flush(conn);
-    this.drop(conn);
+    this.drop(conn, reason);
     try {
       conn.link.close(reason);
     } catch {
@@ -1173,8 +1274,9 @@ export class Hub {
     }
   }
 
-  private drop(conn: Conn): void {
+  private drop(conn: Conn, reason: string): void {
     if (conn.closed) return;
+    this.logDrop(conn, reason);
     conn.closed = true;
     this.conns.delete(conn.link);
     this.pending.delete(conn);
@@ -1331,4 +1433,11 @@ export function questTaker(members: Iterable<{ hallTaker?: string }>): string | 
   let best: string | undefined;
   for (const [mac, n] of counts) if (best === undefined || n > counts.get(best)!) best = mac;
   return best;
+}
+
+/** A player for the log: MAC and PPSSPP nickname. */
+function who(conn: Conn): string {
+  const name = conn.name ? conn.name.subarray(0, Math.max(0, conn.name.indexOf(0))) : undefined;
+  const text = name ? new TextDecoder().decode(name).replace(/[\x00-\x1f"]/g, "?") : "";
+  return `${conn.mac ?? "?"} "${text}"`;
 }

@@ -1127,7 +1127,7 @@ static void pad(u8 *ctrl) {
  * No combines: the quest START menu's Combine, the only way to combine in a
  * quest, is greyed, and the game refuses it. Open already when the pact is
  * sealed, it closes the menu. Solo's skip of the quest end's despawn (skip_despawn) and the Added
- * monster's hold of the per-frame track call (added_call) come the same way.
+ * monster's hold at the quest start's spawn and the per-frame track call (added_call) come the same way.
  */
 #define MENU_COMBINE 1
 static void menu_hook(u8 *arg) {

@@ -242,6 +242,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
         statsStore!.replace(from, to);
         hub.forgetHunter(from);
       },
+      log: options.log,
     });
     marks = new Marks({ links, store, earlyTesterUntil: options.earlyTesterUntil });
   }
@@ -281,7 +282,12 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     sockets.add(socket);
     socket.setNoDelay(true);
     socket.setKeepAlive(true, 30_000);
-    if (kind === "ctl") socket.setTimeout(CTL_IDLE_MS, () => socket.destroy());
+    let idle = false;
+    if (kind === "ctl")
+      socket.setTimeout(CTL_IDLE_MS, () => {
+        idle = true;
+        socket.destroy();
+      });
     const link: Link = {
       ip: socket.remoteAddress,
       send(data) {
@@ -301,7 +307,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     socket.on("error", () => {});
     socket.on("close", () => {
       sockets.delete(socket);
-      hub.closed(link);
+      hub.closed(link, idle ? `silent for ${CTL_IDLE_MS / 1000} s` : undefined);
     });
   };
 
@@ -454,10 +460,15 @@ export async function startServer(options: ServerOptions): Promise<Server> {
               body,
               Math.floor(Date.now() / 1000),
             );
-            if (!signed) return void res.writeHead(401).end();
+            if (!signed) {
+              // The bot shows any failure as the server not answering: a wrong secret or a clock off.
+              options.log?.(`api ${path}: refused, bad signature`);
+              return void res.writeHead(401).end();
+            }
             const reply = BOARD_PATHS.has(path)
               ? handleBoards(statsStore!, store!, path, body, Date.now())
               : handleApi(linker!, path, body, live, marks);
+            if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
             res.writeHead(reply.status, { "Content-Type": "application/json" });
             res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
           },
@@ -549,7 +560,7 @@ function fromEnv(): ServerOptions {
 
 // Run as the entry point (tsx src/server.ts, or node server.mjs through the release symlink).
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const options = fromEnv();
+  const options = { ...fromEnv(), log: (line: string) => console.log(line) };
   const server = await startServer(options);
   console.log(
     `ad hoc server on ${options.host}: control ${server.ctlPort}, relay ${server.poPort}` +

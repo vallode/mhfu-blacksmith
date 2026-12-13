@@ -63,6 +63,13 @@ can stand in for them. On top:
   forgets them. Set alone, the nearest `INTEREST_MAX` get every packet. It
   reads Whetstone's ghost packets, either version, and nothing else. It cuts
   what each player downloads, not what they upload; the hub cuts uploads.
+- **Away.** A player whose own last ghost state says they're out of the
+  village (on a quest) draws no ghosts, so, always on, they get a peer's state
+  only when the peer changes place, leaves the village or goes offline, and otherwise one
+  every 3 s, enough for the disc to keep counting the peer online (it counts
+  one for 10 s after its last state); no identities. Back in the village,
+  their first state turns everything on again, and each peer's next state
+  comes with its current identity.
 - **Status.** `GET /status` is counts only, with no names or addresses:
   `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
   bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
@@ -305,7 +312,28 @@ run setup.sh again for that. Back `links.db` up off the machine.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl restart adhoc-server`. `journalctl -u adhoc-server`
-shows its log; `ssh -i adhoc-server-deploy deploy@<server> status`, with the
+shows its log (`sudo journalctl -u adhoc-server --since -1h | grep <MAC>` for
+one player), a line for each step a player takes getting online:
+
+- `login <MAC> "<nickname>" <product> from <address>`: PPSSPP reached the
+  control port. "Another login on this MAC is still open" is two PPSSPPs
+  sharing a MAC, which can't both be reached.
+- `join <MAC> ... POKKE`: Online came on in the village (a hall is `HALL..`).
+- `relay <MAC>: first socket`: PPSSPP's relay is on. A player with no such
+  line (`relay sockets 0` when they leave) has it off, so no ghost or link
+  packet reaches the server.
+- `logout <MAC> after N s: <reason>; group, relay sockets, hunter`, and
+  `relay from ... dropped` / `control from ... dropped before login`: why a
+  connection ended.
+- `link asked by "<Discord name>"`, then `enter <MAC>: linked`, `no link
+waits` (wrong sequence) or `locked out`, or `link ... expired, never
+entered`: a link asked for with no `enter` line never reached the server
+  from the game. `hello`/`proof` lines are a linked hunter proving itself.
+- `api <path>: refused, bad signature` or a status: the bot's call failed,
+  which the bot shows as the server not answering (a secret that differs from
+  the bot's, or a clock more than a minute off).
+
+`ssh -i adhoc-server-deploy deploy@<server> status`, with the
 deploy key, shows the running release and its stats. Running setup.sh again
 is safe, and is how a changed `receive.sh` or unit, or a new key, gets there.
 
