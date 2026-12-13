@@ -161,12 +161,12 @@ static void question(u8 *q) {
 
 /* The question's frame with `b` pressed: run()'s result, 0 while it's still up. */
 static s32 answer(u8 *q, u32 b) {
-  const u32 back = (u32)rf_menu_back;
+  const u32 back = rf_swap_mask((u32)rf_menu_back);
   const u8 was = no;
   if (b & (RF_BUTTON_RIGHT | RF_BUTTON_DOWN)) no = 1;
   else if (b & (RF_BUTTON_LEFT | RF_BUTTON_UP)) no = 0;
   if (no != was) rf_call9(rf_sound, (u32)*rf_sound_object, 0, SOUND_MENU_MOVE, 0, 0, 0, 0, 0, 0);
-  if (b & (u32)rf_menu_confirm) {
+  if (b & rf_swap_mask((u32)rf_menu_confirm)) {
     if (no) return (s32)back;
     if (row) row->yes(q + HUD_QUEST + QUEST_STATE); /* the quest object: its state is its first byte */
     else ending = 1;
