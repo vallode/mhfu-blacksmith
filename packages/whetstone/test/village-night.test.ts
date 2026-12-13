@@ -678,7 +678,7 @@ function listWords(cpu: Cpu): number[] {
 
 const f24 = (w: number) => {
   const b = Buffer.alloc(4);
-  b.writeUInt32LE((w & 0xffffff) << 8);
+  b.writeUInt32LE(((w & 0xffffff) << 8) >>> 0);
   return b.readFloatLE(0);
 };
 
@@ -850,21 +850,18 @@ test("village-night.c lights each character by the fires nearest it, once its wo
   assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10509) < 2, "a new frame drops it");
 });
 
-test("village-night.c leaves the game's lights alone by day, on the Farm and in quests", () => {
+test("village-night.c leaves the game's lights alone by day and in quests", () => {
   const { cpu, blob, hooks } = setupRuntime();
   const lights = hooks.calls[5]!;
-  // By day: never rolled night.
-  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
-  cpu.setU32(LIST_GLOBAL, LIST);
-  cpu.call(lights, [0, 0]);
-  assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
+  // By day: never rolled night, in the village or on the Farm.
+  for (const stage of [0x8b, 0x2e]) {
+    frame(cpu, hooks, stage, [10509, -700, 8600]);
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(lights, [0, 0]);
+    assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
+  }
 
   nightVillage(cpu, blob, hooks.calls[2]!);
-  // The Farm at night has no fires.
-  frame(cpu, hooks, 0x2e, [0, 0, 0]);
-  cpu.setU32(LIST_GLOBAL, LIST);
-  cpu.call(lights, [0, 0]);
-  assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
 
   // In the village, then off on a quest: its frames, and a scene drawn outside town, end it.
   frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
@@ -880,6 +877,134 @@ test("village-night.c leaves the game's lights alone by day, on the Farm and in 
   cpu.setU32(LIST_GLOBAL, LIST);
   cpu.call(lights, [0, 0]);
   assert.deepEqual(listWords(cpu), [GAME_LIGHTS], "not outside town");
+});
+
+test("village-night.c sprinkles blinking fireflies over the Farm at night, and none by day", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  // By day the Farm's Layer 5 is left alone.
+  frame(cpu, hooks, 0x2e, [3000, -200, 4000]);
+  assert.equal(cpu.u32(BUCKETS + 31 * 4), 0, "no fireflies by day");
+
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  let verts = 0;
+  const centres = (): { x: number; y: number; z: number; r: number; g: number; b: number }[] => {
+    const out = [];
+    for (let i = 0; i < 48; i++) {
+      const at = verts + i * 13 * 12;
+      const c = cpu.u32(at);
+      const s16 = (o: number) => (cpu.u16(at + o) << 16) >> 16;
+      out.push({
+        x: s16(4),
+        y: s16(6),
+        z: s16(8),
+        r: c & 0xff,
+        g: (c >>> 8) & 0xff,
+        b: (c >>> 16) & 0xff,
+      });
+    }
+    return out;
+  };
+  const levels: number[][] = [];
+  for (let f = 0; f < 200; f++) {
+    frame(cpu, hooks, 0x2e, [3000, -200, 4000]);
+    assert.equal(cpu.u32(SKY_BUCKETS), 0, "no stars over the Farm's clouds");
+    const node = cpu.u32(BUCKETS + 31 * 4);
+    assert.ok(node !== 0, "fireflies at Layer 5's tail");
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(cpu.u32(cpu.u32(node) + 12), [node]);
+    const cmds = listWords(cpu);
+    assert.ok(cmds.includes(0x1200111c), "drawn with u16 indices");
+    assert.ok(cmds.includes(0x04030a20), "48 flies of 18 triangles");
+    assert.ok(!cmds.includes(0x1b000001), "no fire light on the Farm");
+    // The world matrix is moved to the hunter.
+    const vaddr = cmds.findIndex((c) => c >>> 24 === 0x01);
+    // Written through the uncached mirror, as the GE reads them.
+    verts = (0x40000000 | ((cmds[vaddr - 1]! & 0x0f0000) << 8) | (cmds[vaddr]! & 0xffffff)) >>> 0;
+    const wn = cmds.indexOf(0x3a000000);
+    assert.ok(Math.abs(f24(cmds[wn + 10]!) - 3000) < 1);
+    assert.ok(Math.abs(f24(cmds[wn + 12]!) - 4000) < 1);
+    const cs = centres();
+    for (const c of cs) {
+      assert.ok(
+        Math.abs(c.x) <= 1600 && Math.abs(c.z) <= 1600,
+        "within the square around the hunter",
+      );
+      assert.ok(c.y >= -30 && c.y <= 180, "hovering over the ground");
+      assert.ok(c.g >= c.r && c.r >= c.b, "pale yellow-green");
+    }
+    levels.push(cs.map((c) => c.g));
+  }
+  // Each fly flashes and goes dark again, a tenth as bright or less between flashes.
+  const flashed = levels[0]!.filter((_, i) => {
+    const g = levels.map((l) => l[i]!);
+    return Math.max(...g) >= 40 && Math.min(...g) * 10 <= Math.max(...g);
+  });
+  assert.ok(flashed.length >= 24, `most flies flash within 200 frames (${flashed.length})`);
+
+  // Back in the village, the Farm's fireflies are gone.
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  const tail = cpu.u32(BUCKETS + 31 * 4);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
+  assert.ok(!listWords(cpu).includes(0x04030a20), "no fireflies in the village");
+});
+
+test("village-night.c lights each character on the Farm by the firefly that lights it most, on light 3 alone", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  const [lightsA, lightsB] = [hooks.calls[5]!, hooks.calls[6]!];
+  const hunter = [3000, -200, 4000];
+  // Some frames in, so the flies are flashing.
+  for (let f = 0; f < 30; f++) frame(cpu, hooks, 0x2e, hunter);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  const words = listWords(cpu);
+  assert.equal(words.length, 11, "the game's lights, then one of ours");
+  assert.equal(words[1], 0x62000100, "light 3 is a point light");
+  const light = (at: number[]) => ({
+    x: f24(at[1]!),
+    y: f24(at[2]!),
+    z: f24(at[3]!),
+    diffuse: at[8]! & 0xffffff,
+  });
+  const own = light(words.slice(1));
+  const [r, g, b] = [own.diffuse & 0xff, (own.diffuse >> 8) & 0xff, own.diffuse >> 16];
+  assert.ok(g > 0 && g >= r && r >= b, "green, as the flies are");
+  assert.ok(Math.hypot(own.x - hunter[0]!, own.z - hunter[2]!) < 1600, "a fly around the hunter");
+
+  // A Felyne right by that fly keeps it; one far across the Farm gets a fly nearer it.
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, [own.x, own.y - 20, own.z]);
+  cpu.call(lightsB, [0, 1]);
+  const near = light(listWords(cpu).slice(1));
+  assert.ok(Math.abs(near.x - own.x) < 1 && Math.abs(near.z - own.z) < 1, "the same fly");
+  const far = [own.x + 900, own.y, own.z - 700];
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, far);
+  cpu.call(lightsB, [0, 1]);
+  const other = light(listWords(cpu).slice(1));
+  assert.ok(
+    Math.hypot(other.x - far[0]!, other.z - far[2]!) < Math.hypot(own.x - far[0]!, own.z - far[2]!),
+    "a fly nearer the far Felyne",
+  );
+
+  // Light 3 is on through Layer 5, and off again at its tail, where the flies are drawn.
+  frame(cpu, hooks, 0x2e, hunter);
+  const head = cpu.u32(BUCKETS);
+  const tail = cpu.u32(BUCKETS + 31 * 4);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(cpu.u32(cpu.u32(head) + 12), [head]);
+  cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
+  const layer = listWords(cpu);
+  assert.ok(
+    layer.indexOf(0x1b000001) >= 0 && layer.indexOf(0x1b000001) < layer.indexOf(0x1b000000),
+  );
+  assert.ok(layer.indexOf(0x62000100) < layer.indexOf(0x1b000001), "the hunter's fly before it");
+  assert.ok(layer.indexOf(0x1b000000) < layer.indexOf(0x04030a20), "off before the flies");
+  // Lights 0 and 1 stay the game's moon and fill.
+  assert.ok(!layer.includes(0x5f000100) && !layer.includes(0x60000100));
 });
 
 test("village-night.c fades a fire's light out before it gives its place to the next", () => {
