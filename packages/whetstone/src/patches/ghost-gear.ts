@@ -29,7 +29,9 @@
  *   left 4 for a woman.
  *
  * A file number of `NO_FILE` is a piece with no model on this disc: nothing
- * is drawn for it.
+ * is drawn for it. Any other is written with its size: the file's number in
+ * the low `FILE_BITS` bits, and its sectors less one above them, so the
+ * blob knows what a hunter's set takes before it reads any of it.
  */
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { DATA_CIPHER_DECODE_TABLE } from "mhfu-extract/src/container/data-cipher-tables.js";
@@ -57,6 +59,10 @@ import type { GameData } from "../game/load.js";
 
 export const NO_FILE = 0xffff;
 export const NO_TYPE = 0xff;
+/** A written file number's bits; its sectors less one are the four above them. */
+export const FILE_BITS = 12;
+/** The most sectors a file may have to be written: four bits' worth. */
+export const MOST_SECTORS = 0x10000 >> FILE_BITS;
 /** The armor kinds, as a record's equipment has them (its byte 1). */
 export const GEAR_ARMOR_KINDS: readonly SiteArmorSlot[] = [
   "plate",
@@ -94,9 +100,28 @@ export interface GhostGear {
   ];
   /** A helmet (kind 4) its face masks: male, then female. */
   masks: readonly (readonly [number, number])[];
+  /** Each file's size in sectors, for every file above but `NO_FILE`. */
+  sectors: ReadonlyMap<number, number>;
 }
 
+/**
+ * `file` as the table has it: its number, and its sectors above them. One
+ * that doesn't fit (a number past `FILE_BITS`, a size not 1 to
+ * `MOST_SECTORS`) is `NO_FILE`, so only that piece is drawn bare.
+ */
+export function fileWord(file: number, sectors: ReadonlyMap<number, number>): number {
+  if (file === NO_FILE || file >= (1 << FILE_BITS) - 1) return NO_FILE;
+  const size = sectors.get(file);
+  if (size === undefined || !Number.isInteger(size) || size < 1 || size > MOST_SECTORS)
+    return NO_FILE;
+  return file | ((size - 1) << FILE_BITS);
+}
+
+/** A disc whose hunter's own files the table can't hold: a reason to leave the ghosts out, not a bug. */
+export class GearFitError extends RangeError {}
+
 const SEXES = ["m", "f"] as const;
+const SECTOR = 2048;
 
 /** The table for `gear`. */
 export function layoutGhostGear(gear: GhostGear): Buffer {
@@ -110,6 +135,7 @@ export function layoutGhostGear(gear: GhostGear): Buffer {
   }
   if (gear.armor.length !== GEAR_ARMOR_KINDS.length)
     throw new RangeError(`${gear.armor.length} kinds of armor, not ${GEAR_ARMOR_KINDS.length}`);
+  const at = (file: number) => fileWord(file, gear.sectors);
   const parts: Buffer[] = [];
   let cursor = HEADER_BYTES;
   const put = (data: Buffer): number => {
@@ -124,14 +150,19 @@ export function layoutGhostGear(gear: GhostGear): Buffer {
   header.writeUInt32LE(gear.encrypted ? 1 : 0, 0);
   header.writeUInt32LE(gear.encrypted ? put(Buffer.from(DATA_CIPHER_DECODE_TABLE)) : 0, 4);
   gear.looks.forEach((look, sex) => {
+    // Every hunter is drawn with these: without them the table is no use.
+    for (const file of [look.hair, look.face, look.skin, look.clothes[3]!]) {
+      if (at(file) === NO_FILE)
+        throw new GearFitError(`the ${SEXES[sex]} hunter's file ${file} doesn't fit the table`);
+    }
     const files = [look.hair, look.face, look.skin, ...look.clothes, NO_FILE];
-    files.forEach((file, k) => header.writeUInt16LE(file, 8 + (sex * GEAR_SEX_FILES + k) * 2));
+    files.forEach((file, k) => header.writeUInt16LE(at(file), 8 + (sex * GEAR_SEX_FILES + k) * 2));
   });
   gear.armor.forEach((pieces, kind) => {
     const files = Buffer.alloc(pieces.length * 4);
     pieces.forEach(([male, female], id) => {
-      files.writeUInt16LE(male, id * 4);
-      files.writeUInt16LE(female, id * 4 + 2);
+      files.writeUInt16LE(at(male), id * 4);
+      files.writeUInt16LE(at(female), id * 4 + 2);
     });
     header.writeUInt32LE(pieces.length, GEAR_KINDS_AT + kind * 8);
     header.writeUInt32LE(put(files), GEAR_KINDS_AT + kind * 8 + 4);
@@ -140,7 +171,7 @@ export function layoutGhostGear(gear: GhostGear): Buffer {
     const kind = GEAR_ARMOR_KINDS.length + k;
     const files = Buffer.alloc(pieces.length * 4);
     pieces.forEach(([file, type], id) => {
-      files.writeUInt16LE(file, id * 4);
+      files.writeUInt16LE(at(file), id * 4);
       files.writeUInt8(type, id * 4 + 2);
     });
     header.writeUInt32LE(pieces.length, GEAR_KINDS_AT + kind * 8);
@@ -202,26 +233,47 @@ export function ghostGear(game: GameData): GhostGear | string {
       if ([look.hair, look.face, look.skin, look.clothes[3]].includes(NO_FILE))
         return `the disc has no ${SEXES[sex]} hunter's hair, face, skin or legs`;
     }
+    const weapons: GhostGear["weapons"] = [
+      readBlademasterWeapons(reader, game.resolver).map((w) => weapon(w.modelId)),
+      readGunnerWeapons(reader, game.resolver).map((w) => weapon(w.modelId)),
+    ];
+    const sectors = new Map<number, number>();
+    for (const file of [
+      ...looks.flatMap((l) => [l.hair, l.face, l.skin, ...l.clothes]),
+      ...armor.flat(2),
+      ...weapons.flat().map(([file]) => file),
+    ]) {
+      if (file !== NO_FILE && !sectors.has(file))
+        sectors.set(file, Math.ceil(game.dataBin.lengthOf(file) / SECTOR));
+    }
     return {
       encrypted: game.dataBin.encrypted,
       looks,
       armor,
-      weapons: [
-        readBlademasterWeapons(reader, game.resolver).map((w) => weapon(w.modelId)),
-        readGunnerWeapons(reader, game.resolver).map((w) => weapon(w.modelId)),
-      ],
+      weapons,
       masks: models.helmet.map(
         ({ maleId, femaleId }) =>
           [FACE_MASKS.m[maleId] ?? 0, FACE_MASKS.f[femaleId] ?? 0] as [number, number],
       ),
+      sectors,
     };
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
 }
 
+/** `gear`'s table, or why the disc can't have one: a hunter's own file the table can't hold. */
+export function layoutOrReason(gear: GhostGear): Buffer | string {
+  try {
+    return layoutGhostGear(gear);
+  } catch (error) {
+    if (error instanceof GearFitError) return error.message;
+    throw error; // a table made wrong is a bug, not the disc's
+  }
+}
+
 /** The blob's equipment table for `game`'s disc, or why it can't be built. */
 export function buildGhostGear(game: GameData): Buffer | string {
   const gear = ghostGear(game);
-  return typeof gear === "string" ? gear : layoutGhostGear(gear);
+  return typeof gear === "string" ? gear : layoutOrReason(gear);
 }
