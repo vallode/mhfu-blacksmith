@@ -824,51 +824,37 @@ static float luma(const u8 *p) { return 0.299f * p[0] + 0.587f * p[1] + 0.114f *
 
 /*
  * A palette entry as RGBA8888, whichever of the GE's four palette formats it
- * is kept in (0: 565, 1: 5551, 2: 4444, 3: 8888), and back. Most stage
- * textures are 8888; the Kitchen's snowy greenery outside (`tex[22]`) is 5551.
+ * is kept in (0: 565, 1: 5551, 2: 4444, 3: 8888), and back: each channel's
+ * shift and width in the entry, a width of 0 being no alpha (read as opaque).
+ * Most stage textures are 8888; the Kitchen's snowy greenery outside
+ * (`tex[22]`) is 5551.
  */
+static const u8 entry_bits[4][4][2] = {
+    {{0, 5}, {5, 6}, {11, 5}, {0, 0}},
+    {{0, 5}, {5, 5}, {10, 5}, {15, 1}},
+    {{0, 4}, {4, 4}, {8, 4}, {12, 4}},
+    {{0, 8}, {8, 8}, {16, 8}, {24, 8}},
+};
+
 static void read_entry(const u8 *pal, u32 fmt, u32 c, u8 out[4]) {
-  if (fmt == 3u) {
-    for (u32 k = 0; k < 4u; k++) out[k] = pal[c * 4u + k];
-    return;
-  }
-  u32 v = get_u16(pal + c * 2u);
-  if (fmt == 0u) {
-    out[0] = (u8)((v & 31u) * 255u / 31u);
-    out[1] = (u8)(((v >> 5) & 63u) * 255u / 63u);
-    out[2] = (u8)(((v >> 11) & 31u) * 255u / 31u);
-    out[3] = 255u;
-  } else if (fmt == 1u) {
-    out[0] = (u8)((v & 31u) * 255u / 31u);
-    out[1] = (u8)(((v >> 5) & 31u) * 255u / 31u);
-    out[2] = (u8)(((v >> 10) & 31u) * 255u / 31u);
-    out[3] = (v >> 15) ? 255u : 0u;
-  } else {
-    out[0] = (u8)((v & 15u) * 17u);
-    out[1] = (u8)(((v >> 4) & 15u) * 17u);
-    out[2] = (u8)(((v >> 8) & 15u) * 17u);
-    out[3] = (u8)(((v >> 12) & 15u) * 17u);
+  u32 v = fmt == 3u ? get_u32(pal + c * 4u) : get_u16(pal + c * 2u);
+  for (u32 k = 0; k < 4u; k++) {
+    u32 mask = (1u << entry_bits[fmt][k][1]) - 1u;
+    out[k] = mask ? (u8)(((v >> entry_bits[fmt][k][0]) & mask) * 255u / mask) : 255u;
   }
 }
 
+/* To the nearest step, so an entry read and written back is the entry it was. */
 static void write_entry(u8 *pal, u32 fmt, u32 c, const u8 in[4]) {
-  if (fmt == 3u) {
-    for (u32 k = 0; k < 4u; k++) pal[c * 4u + k] = in[k];
-    return;
+  u32 v = 0;
+  for (u32 k = 0; k < 4u; k++) {
+    u32 mask = (1u << entry_bits[fmt][k][1]) - 1u;
+    v |= ((in[k] * mask + 127u) / 255u) << entry_bits[fmt][k][0];
   }
-  /* To the nearest step, so an entry read and written back is the entry it was. */
-  u32 r5 = ((u32)in[0] * 31u + 127u) / 255u, g5 = ((u32)in[1] * 31u + 127u) / 255u;
-  u32 b5 = ((u32)in[2] * 31u + 127u) / 255u;
-  u32 v;
-  if (fmt == 0u) {
-    v = r5 | (((u32)in[1] * 63u + 127u) / 255u) << 5 | b5 << 11;
-  } else if (fmt == 1u) {
-    v = r5 | g5 << 5 | b5 << 10 | (in[3] >= 128u ? 0x8000u : 0u);
-  } else {
-    v = ((u32)in[0] + 8u) / 17u | (((u32)in[1] + 8u) / 17u) << 4 | (((u32)in[2] + 8u) / 17u) << 8 |
-        (((u32)in[3] + 8u) / 17u) << 12;
-  }
-  put_u16(pal + c * 2u, (u16)v);
+  if (fmt == 3u)
+    put_u32(pal + c * 4u, v);
+  else
+    put_u16(pal + c * 2u, (u16)v);
 }
 
 static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
@@ -1155,7 +1141,6 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
               float warmth = 0.0f, mottle = 1.0f;
               u32 house_interior = mode == MESH_HOUSE;
               u32 baked = mode == MESH_SHADE || mode == MESH_VILLAGE;
-              u32 room = mode == MESH_ROOM;
               if ((mode == MESH_VILLAGE || house_interior) && p_s == 2u && vert_at + p_off + 6u <= pmo_len) {
                 float x = (float)get_s16(pmo + vert_at + p_off) * (1.0f / 32768.0f) * sx;
                 float y = (float)get_s16(pmo + vert_at + p_off + 2u) * (1.0f / 32768.0f) * sy;
@@ -1183,31 +1168,28 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
                 kg = 0.58f;
                 kb = 0.54f;
               }
-              if (c_fmt == 6u) {
-                if (col_at + 2u > pmo_len) break;
-                u16 val = get_u16(pmo + col_at);
-                float rc = (float)(val & 0xfu), gc = (float)((val >> 4) & 0xfu);
-                float bc = (float)((val >> 8) & 0xfu);
-                if (baked) baked_shade(rc, gc, bc, 1.0f / 15.0f, &kr, &kg, &kb);
-                if (room) room_shade(&rc, &gc, &bc, 1.0f / 15.0f);
-                float add[3];
-                fire_light(warmth, mottle, &kr, &kg, &kb, add);
-                u32 r = clamp_nibble(rc * kr + add[0] * 15.0f);
-                u32 gr = clamp_nibble(gc * kg + add[1] * 15.0f);
-                u32 b = clamp_nibble(bc * kb + add[2] * 15.0f);
-                u32 a = (val >> 12) & 0xfu;
-                put_u16(pmo + col_at, (u16)(r | (gr << 4) | (b << 8) | (a << 12)));
+              /* 4444 (format 6) or 8888: the same shading, a channel's full step apart. */
+              u32 nib = c_fmt == 6u;
+              if (col_at + (nib ? 2u : 4u) > pmo_len) break;
+              u16 val = get_u16(pmo + col_at);
+              float full = nib ? 15.0f : 255.0f;
+              float rc = (float)(nib ? val & 0xfu : pmo[col_at]);
+              float gc = (float)(nib ? (val >> 4) & 0xfu : pmo[col_at + 1u]);
+              float bc = (float)(nib ? (val >> 8) & 0xfu : pmo[col_at + 2u]);
+              if (baked) baked_shade(rc, gc, bc, 1.0f / full, &kr, &kg, &kb);
+              if (mode == MESH_ROOM) room_shade(&rc, &gc, &bc, 1.0f / full);
+              float add[3];
+              fire_light(warmth, mottle, &kr, &kg, &kb, add);
+              rc = rc * kr + add[0] * full;
+              gc = gc * kg + add[1] * full;
+              bc = bc * kb + add[2] * full;
+              if (nib) {
+                put_u16(pmo + col_at, (u16)(clamp_nibble(rc) | (clamp_nibble(gc) << 4) |
+                                            (clamp_nibble(bc) << 8) | (val & 0xf000u)));
               } else {
-                if (col_at + 4u > pmo_len) break;
-                float rc = (float)pmo[col_at], gc = (float)pmo[col_at + 1u];
-                float bc = (float)pmo[col_at + 2u];
-                if (baked) baked_shade(rc, gc, bc, 1.0f / 255.0f, &kr, &kg, &kb);
-                if (room) room_shade(&rc, &gc, &bc, 1.0f / 255.0f);
-                float add[3];
-                fire_light(warmth, mottle, &kr, &kg, &kb, add);
-                pmo[col_at] = clamp_u8(rc * kr + add[0] * 255.0f);
-                pmo[col_at + 1u] = clamp_u8(gc * kg + add[1] * 255.0f);
-                pmo[col_at + 2u] = clamp_u8(bc * kb + add[2] * 255.0f);
+                pmo[col_at] = clamp_u8(rc);
+                pmo[col_at + 1u] = clamp_u8(gc);
+                pmo[col_at + 2u] = clamp_u8(bc);
               }
             }
           }
