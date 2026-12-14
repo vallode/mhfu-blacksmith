@@ -810,14 +810,66 @@ static u32 texture_role(u32 stage, u32 i) {
     if (i == 27u || i == 28u) return ROLE_BLACK;
     return ROLE_KEEP;
   }
-  /* The Felyne Kitchen: the view through its windows (13 is the mountain backdrop), and the sunbeams. */
+  /*
+   * The Felyne Kitchen: the view through its windows (13 is the mountain backdrop), the icicles
+   * hanging outside them (18), and the sunbeams.
+   */
   if (i == 13u) return ROLE_FAR;
-  if (i >= 20u && i <= 28u) return ROLE_GRADE;
+  if (i == 18u || (i >= 20u && i <= 28u)) return ROLE_GRADE;
   if (i == 42u) return ROLE_BLACK;
   return ROLE_KEEP;
 }
 
 static float luma(const u8 *p) { return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]; }
+
+/*
+ * A palette entry as RGBA8888, whichever of the GE's four palette formats it
+ * is kept in (0: 565, 1: 5551, 2: 4444, 3: 8888), and back. Most stage
+ * textures are 8888; the Kitchen's snowy greenery outside (`tex[22]`) is 5551.
+ */
+static void read_entry(const u8 *pal, u32 fmt, u32 c, u8 out[4]) {
+  if (fmt == 3u) {
+    for (u32 k = 0; k < 4u; k++) out[k] = pal[c * 4u + k];
+    return;
+  }
+  u32 v = get_u16(pal + c * 2u);
+  if (fmt == 0u) {
+    out[0] = (u8)((v & 31u) * 255u / 31u);
+    out[1] = (u8)(((v >> 5) & 63u) * 255u / 63u);
+    out[2] = (u8)(((v >> 11) & 31u) * 255u / 31u);
+    out[3] = 255u;
+  } else if (fmt == 1u) {
+    out[0] = (u8)((v & 31u) * 255u / 31u);
+    out[1] = (u8)(((v >> 5) & 31u) * 255u / 31u);
+    out[2] = (u8)(((v >> 10) & 31u) * 255u / 31u);
+    out[3] = (v >> 15) ? 255u : 0u;
+  } else {
+    out[0] = (u8)((v & 15u) * 17u);
+    out[1] = (u8)(((v >> 4) & 15u) * 17u);
+    out[2] = (u8)(((v >> 8) & 15u) * 17u);
+    out[3] = (u8)(((v >> 12) & 15u) * 17u);
+  }
+}
+
+static void write_entry(u8 *pal, u32 fmt, u32 c, const u8 in[4]) {
+  if (fmt == 3u) {
+    for (u32 k = 0; k < 4u; k++) pal[c * 4u + k] = in[k];
+    return;
+  }
+  /* To the nearest step, so an entry read and written back is the entry it was. */
+  u32 r5 = ((u32)in[0] * 31u + 127u) / 255u, g5 = ((u32)in[1] * 31u + 127u) / 255u;
+  u32 b5 = ((u32)in[2] * 31u + 127u) / 255u;
+  u32 v;
+  if (fmt == 0u) {
+    v = r5 | (((u32)in[1] * 63u + 127u) / 255u) << 5 | b5 << 11;
+  } else if (fmt == 1u) {
+    v = r5 | g5 << 5 | b5 << 10 | (in[3] >= 128u ? 0x8000u : 0u);
+  } else {
+    v = ((u32)in[0] + 8u) / 17u | (((u32)in[1] + 8u) / 17u) << 4 | (((u32)in[2] + 8u) / 17u) << 8 |
+        (((u32)in[3] + 8u) / 17u) << 12;
+  }
+  put_u16(pal + c * 2u, (u16)v);
+}
 
 static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
   u32 count = get_u32(tmh + 8u);
@@ -832,24 +884,36 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
     u32 pal_off = pix_off + get_u32(tmh + pix_off);
     pos += total;
     if (!has_pal || role == ROLE_KEEP) continue;
-    if (pal_off + 16u > pos || get_u32(tmh + pal_off + 8u) != 3u) continue;
+    if (pal_off < pix_off || pal_off + 16u > pos) continue;
+    u32 fmt = get_u32(tmh + pal_off + 8u);
+    /*
+     * In a 16-bit palette the sky's few dark steps, the shadows' faint alpha and the cleared
+     * alpha of what goes black don't survive 5 bits or a 1-bit alpha (or none), so those are left.
+     * None of the stages keeps one of them in 16 bits: their only 16-bit palettes are the
+     * Kitchen's tex[22], the Farm's tex[39] and the Hall's tex[6], tex[7] and tex[23].
+     */
+    if (fmt > 3u) continue;
+    if (fmt != 3u && (role == ROLE_SKY || role == ROLE_SHADOW || role == ROLE_BLACK)) continue;
     u32 entries = get_u32(tmh + pal_off + 12u);
     u8 *pal = tmh + pal_off + 16u;
-    if (pal_off + 16u + entries * 4u > pos) continue;
+    if (entries > (pos - pal_off - 16u) / (fmt == 3u ? 4u : 2u)) continue;
 
     /* The sky keeps its shapes but not its brightness: its own range, onto a few dark steps. */
     float min_l = 255.0f, span = 1.0f;
+    u8 e[4];
     if (role == ROLE_SKY) {
       float max_l = 0.0f;
       for (u32 c = 0; c < entries; c++) {
-        float l = luma(pal + c * 4u);
+        read_entry(pal, fmt, c, e);
+        float l = luma(e);
         if (l < min_l) min_l = l;
         if (l > max_l) max_l = l;
       }
       if (max_l - min_l > 1.0f) span = max_l - min_l;
     }
     for (u32 c = 0; c < entries; c++) {
-      u8 *p = pal + c * 4u;
+      u8 *p = e;
+      read_entry(pal, fmt, c, p);
       float l = luma(p);
       if (role == ROLE_SKY) {
         float t = (l - min_l) / span;
@@ -889,6 +953,7 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
       } else if (role != ROLE_EMBERS || !is_ember(p[0], p[1], p[2])) {
         night_grade(p, 1.0f);
       }
+      write_entry(pal, fmt, c, p);
     }
   }
 }
@@ -935,6 +1000,29 @@ static void baked_shade(float r, float g, float b, float unit, float *kr, float 
   *kr = k * 0.92f;
   *kg = k * 0.96f;
   *kb = k;
+}
+
+/*
+ * The Kitchen's room by night, before its flat dimming. By day the snow light
+ * falling in at its openings is baked into the vertex colours near them:
+ * bright and blue. By night that light is gone, so a vertex bluer than red
+ * loses its blue and is pulled down towards the level of the room's shade.
+ * Most of that light is a single 4-bit step bluer than red (three vertices in
+ * four of it), so one step already takes most of the change. The fire's side,
+ * warm by day, is left as it was.
+ */
+static void room_shade(float *r, float *g, float *b, float unit) {
+  float rr = *r * unit, gg = *g * unit, bb = *b * unit;
+  float cool = (bb - rr) * (1.0f / 0.08f);
+  if (cool <= 0.0f) return;
+  if (cool > 1.0f) cool = 1.0f;
+  float l = 0.299f * rr + 0.587f * gg + 0.114f * bb;
+  float k = l > 0.35f ? (0.35f + (l - 0.35f) * 0.25f) / l : 1.0f;
+  k = 1.0f + (k - 1.0f) * cool;
+  bb += (rr - bb) * cool;
+  *r = rr * k / unit;
+  *g = gg * k / unit;
+  *b = bb * k / unit;
 }
 
 /*
@@ -1067,6 +1155,7 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
               float warmth = 0.0f, mottle = 1.0f;
               u32 house_interior = mode == MESH_HOUSE;
               u32 baked = mode == MESH_SHADE || mode == MESH_VILLAGE;
+              u32 room = mode == MESH_ROOM;
               if ((mode == MESH_VILLAGE || house_interior) && p_s == 2u && vert_at + p_off + 6u <= pmo_len) {
                 float x = (float)get_s16(pmo + vert_at + p_off) * (1.0f / 32768.0f) * sx;
                 float y = (float)get_s16(pmo + vert_at + p_off + 2u) * (1.0f / 32768.0f) * sy;
@@ -1100,6 +1189,7 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
                 float rc = (float)(val & 0xfu), gc = (float)((val >> 4) & 0xfu);
                 float bc = (float)((val >> 8) & 0xfu);
                 if (baked) baked_shade(rc, gc, bc, 1.0f / 15.0f, &kr, &kg, &kb);
+                if (room) room_shade(&rc, &gc, &bc, 1.0f / 15.0f);
                 float add[3];
                 fire_light(warmth, mottle, &kr, &kg, &kb, add);
                 u32 r = clamp_nibble(rc * kr + add[0] * 15.0f);
@@ -1112,6 +1202,7 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
                 float rc = (float)pmo[col_at], gc = (float)pmo[col_at + 1u];
                 float bc = (float)pmo[col_at + 2u];
                 if (baked) baked_shade(rc, gc, bc, 1.0f / 255.0f, &kr, &kg, &kb);
+                if (room) room_shade(&rc, &gc, &bc, 1.0f / 255.0f);
                 float add[3];
                 fire_light(warmth, mottle, &kr, &kg, &kb, add);
                 pmo[col_at] = clamp_u8(rc * kr + add[0] * 255.0f);
