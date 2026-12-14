@@ -13,9 +13,12 @@
  *   less HEADROOM, which stays the game's. Without a block, ghosts stay bare.
  * - A piece is read from the disc by the blob itself (the file's sectors
  *   from the table of contents, through the game's cipher where the disc has
- *   it), one a frame, and kept as its bones, its mesh as the file has it,
- *   and its texture. When the cache is full, the piece of the farthest
- *   hunter gives way to a nearer one's.
+ *   it), one every few frames, with DATA.BIN kept open and the last 256
+ *   files' part of the table of contents kept, and kept as its bones, its mesh as
+ *   the file has it, and its texture. A hunter's pieces are read only if its
+ *   whole set fits. When the cache is full, a piece gives way only to a
+ *   hunter well nearer than every hunter wearing it, once it has been here a
+ *   while, so hunters passing each other don't trade pieces back and forth.
  * - A mesh is drawn as the game draws it: its own display lists, which hold
  *   their vertices and are placed by where they are (ORIGIN), skinned by
  *   the GE with a bone matrix a palette entry. A piece's bones follow the
@@ -33,6 +36,8 @@ extern const u8 rf_ghost_free[];  /* sceKernelFreePartitionMemory */
 
 /* rf_ghost_gear. */
 #define NO_FILE 0xffff
+#define FILE_BITS 12 /* a file's number; its sectors less one above them */
+#define FILE_MASK ((1u << FILE_BITS) - 1)
 #define SEX_FILES 8 /* u16s a sex: hair, face, skin, then the clothes under no plate, gauntlets, waist, leggings */
 #define SEX_AT 8
 #define KINDS_AT 40
@@ -55,14 +60,19 @@ extern const u8 rf_ghost_free[];  /* sceKernelFreePartitionMemory */
 #define RETRY 600         /* frames before asking again */
 #define IDLE 90           /* frames without ghosts before the memory goes back */
 #define SECTOR 2048
-#define MAX_SECTORS 16    /* a piece's file: 15 at most on the disc */
+#define MAX_SECTORS 16    /* a piece's file: 16 at most on the disc */
 #define ENTRIES 96
 #define BONES 32
 #define BONE_BYTES 16
 #define JOINTS 21
 #define MAX_COMMANDS 1024 /* a display list's: 100 or so */
-#define WANTS 8
+#define WANTS 24
+#define HUNTERS RF_GEAR_HUNTERS
 #define LOAD_EVERY 3      /* frames between reads: a read holds the frame up */
+#define GRACE 90          /* frames a piece no one has asked for keeps its hunter's distance */
+#define HOLD 150          /* frames a piece read stays, whoever is nearer: what it cost isn't thrown away at once */
+#define FAR 0xffff        /* a piece's distance when no one near asks for it */
+#define STARVE 300        /* frames the nearest hunter waits before it may take a piece from any farther one */
 #define HAIR 0x20304a      /* the hair colour every ghost has, as the GE has it (blue, green, red) */
 
 struct bone {
@@ -86,25 +96,41 @@ struct entry {
   u16 file;
   u16 indices;
   u16 words;
-  u8 state, kind, nbones, rank;
+  u16 near; /* the nearest hunter's distance that asked for it lately */
+  u8 state, kind, nbones;
+  u32 read; /* the frame it was read */
 };
 static struct entry entries[ENTRIES];
 static u8 *arena;
 static u32 arena_bytes, arena_top;
 static s32 arena_uid = -1;
 static u32 retry, idle, now, wait;
+static u32 io_failed; /* a read from the disc failed, not a file the crowd can't draw */
+/* The nearest hunter's first missing piece, and how many frames it has been waiting for it. */
+static u16 starved_file = NO_FILE;
+static u32 starved_for;
+static s32 disc = -1; /* DATA.BIN, open while the cache lives */
 struct rf_gear_stats rf_gear_stats;
 
 /* Pieces asked for this frame and not in the cache, nearest hunter's first. */
 struct want {
-  u16 file;
-  u8 kind, rank;
+  u16 file, near;
+  u8 kind, who;
 };
 static struct want wants[WANTS];
 static u32 nwants;
+/* The hunters asking this frame, nearest first: how far, and what their missing pieces take at most. */
+static struct {
+  u16 near;
+  u8 asked; /* it has a want of its own */
+  u32 need;
+} hunters[HUNTERS];
+static u32 nhunters;
 static const struct tex *bound; /* the texture the list has set */
 
-static u32 words_at[2 * SECTOR / 4];
+#define TOC_FILES 256 /* the table of contents' window kept: its files' first sectors, and the next's */
+static u32 words_at[TOC_FILES + 1];
+static u32 toc_at; /* the window's first file, from 1: 0 for none */
 
 /* The hunter's joint a piece's bone follows, by the piece's kind: the game's own joint map. */
 static const s8 map_plate[] = {-1, 2, 9, 10, 11, 12, 15, 16, 19, 20};
@@ -213,30 +239,61 @@ static void decrypt(u32 *words, u32 n, u32 sector, u32 skip) {
   }
 }
 
-static u32 seek_read(s32 fd, u32 sector, void *to, u32 sectors) {
+/* `bytes` from byte `at` (DATA.BIN is under 4 GB). */
+static u32 seek_read(s32 fd, u32 at, void *to, u32 bytes) {
   /* The offset is 64 bits, which the PSP passes in $a2 and $a3. */
-  rf_call8(rf_ghost_lseek, (u32)fd, 0, sector << 11, sector >> 21, 0, 0, 0, 0);
-  return sceIoRead(fd, to, sectors * SECTOR) == (s32)(sectors * SECTOR);
+  rf_call8(rf_ghost_lseek, (u32)fd, 0, at, 0, 0, 0, 0, 0);
+  return sceIoRead(fd, to, bytes) == (s32)bytes;
 }
 
-/* DATA.BIN's file `file` to `to` (room for `room` bytes): its bytes, or 0. */
-static u32 read_file(u32 file, u8 *to, u32 room) {
-  s32 fd = sceIoOpen("disc0:/PSP_GAME/USRDIR/DATA.BIN", 1, 0);
-  if (fd < 0) return 0;
-  u32 bytes = 0;
-  /* The table of contents: each file's first sector, from the start; the two sectors with this file's and the next's. */
-  const u32 first = file * 4 / SECTOR;
-  if (seek_read(fd, first, words_at, 2)) {
-    decrypt(words_at, sizeof words_at / 4, 0, first * (SECTOR / 4));
-    const u32 start = words_at[file - first * (SECTOR / 4)], end = words_at[file + 1 - first * (SECTOR / 4)];
-    if (end > start && end - start <= MAX_SECTORS && (end - start) * SECTOR <= room &&
-        seek_read(fd, start, to, end - start)) {
-      bytes = (end - start) * SECTOR;
-      decrypt((u32 *)to, bytes / 4, start, 0);
-    }
+static void disc_close(void) {
+  if (disc >= 0) sceIoClose(disc);
+  disc = -1;
+  toc_at = 0;
+}
+
+/*
+ * A read that fails on DATA.BIN kept open is tried again on it opened anew
+ * (the handle can be stale after the PSP sleeps), so only a read that fails
+ * on a fresh handle fails.
+ */
+static u32 disc_read(u32 at, void *to, u32 bytes) {
+  for (;;) {
+    const u32 kept = disc >= 0;
+    if (!kept) disc = sceIoOpen("disc0:/PSP_GAME/USRDIR/DATA.BIN", 1, 0);
+    if (disc < 0) return io_failed = 1, 0;
+    if (seek_read(disc, at, to, bytes)) return 1;
+    disc_close();
+    if (!kept) return io_failed = 1, 0;
   }
-  sceIoClose(fd);
-  return bytes;
+}
+
+/*
+ * Where DATA.BIN's file `file` is: its first sector, and its sectors' count
+ * (0 if it can't be read). The table of contents holds each file's first
+ * sector, from the start; the 256 files' part of it with this file's, and
+ * the next's, is kept, as a piece's files are near each other.
+ */
+static u32 locate(u32 file, u32 *start) {
+  file &= FILE_MASK;
+  const u32 first = file & ~(TOC_FILES - 1);
+  if (toc_at != first + 1) {
+    toc_at = 0;
+    if (!disc_read(first * 4, words_at, sizeof words_at)) return 0;
+    decrypt(words_at, TOC_FILES + 1, 0, first);
+    toc_at = first + 1;
+  }
+  const u32 from = words_at[file - first], end = words_at[file + 1 - first];
+  if (end <= from || end - from > MAX_SECTORS) return 0;
+  *start = from;
+  return end - from;
+}
+
+/* `sectors` from `start` to `to`, through the cipher: their bytes, or 0. */
+static u32 read_file(u32 start, u32 sectors, u8 *to) {
+  if (!disc_read(start * SECTOR, to, sectors * SECTOR)) return 0;
+  decrypt((u32 *)to, sectors * SECTOR / 4, start, 0);
+  return sectors * SECTOR;
 }
 
 static void system_free(void) {
@@ -244,12 +301,15 @@ static void system_free(void) {
   arena_uid = -1;
 }
 
+void rf_gear_quiet(void) { disc_close(); }
+
 void rf_gear_drop(void) {
   system_free();
+  disc_close();
   arena = 0;
   arena_bytes = arena_top = 0;
   for (u32 k = 0; k < ENTRIES; k++) entries[k].state = FREE;
-  nwants = 0;
+  nwants = nhunters = 0;
   rf_gear_stats.bytes = rf_gear_stats.used = rf_gear_stats.entries = 0;
 }
 
@@ -306,15 +366,49 @@ static void evict(struct entry *e) {
   rf_gear_stats.evictions++;
 }
 
-/* The entry a hunter of `rank` may take: one no nearer hunter's, the farthest's first, then the longest unused. */
-static struct entry *victim(u32 rank) {
+/* A piece's distance: its nearest hunter's lately, or FAR when no one has asked for it in GRACE frames. */
+static u32 near_of(const struct entry *e) { return now - e->used > GRACE ? FAR : e->near; }
+
+/*
+ * Whether a hunter `near` away may take `e`: no one has asked for it lately,
+ * or it has been here HOLD frames and its hunters are all a quarter farther
+ * and more. The margin keeps two hunters about as near from taking each
+ * other's pieces in turn as they pass. The nearest hunter, once it has
+ * waited STARVE frames, needs only to be nearer: two hunters standing about
+ * as near don't leave the nearer bare for good.
+ */
+static u32 takes(const struct entry *e, u32 near, u32 hungry) {
+  const u32 d = near_of(e);
+  return d == FAR || (now - e->read >= HOLD && d > near + (hungry ? 0 : near / 4));
+}
+
+/* Whether hunter `who` is the nearest, and has waited STARVE frames. */
+static u32 starved(u32 who) { return who == 0 && starved_for >= STARVE; }
+
+/* The entry hunter `who` may take: the farthest's first, then the longest unused. */
+static struct entry *victim(u32 who) {
+  const u32 near = hunters[who].near, hungry = starved(who);
   struct entry *pick = 0;
+  u32 pick_near = 0;
   for (u32 k = 0; k < ENTRIES; k++) {
     struct entry *e = &entries[k];
-    if (e->state == FREE || e->rank <= rank) continue;
-    if (!pick || e->rank > pick->rank || (e->rank == pick->rank && e->used < pick->used)) pick = e;
+    if (e->state == FREE || !takes(e, near, hungry)) continue;
+    const u32 d = near_of(e);
+    if (!pick || d > pick_near || (d == pick_near && e->used < pick->used)) pick = e, pick_near = d;
   }
   return pick;
+}
+
+/* Whether all a hunter's missing pieces fit, in what's free and what it may take, with an entry to hold the next. */
+static u32 fits(u32 who) {
+  const u32 near = hunters[who].near, hungry = starved(who);
+  u32 room = arena_bytes - arena_top, slot = 0;
+  for (u32 k = 0; k < ENTRIES && (room < hunters[who].need || !slot); k++) {
+    const struct entry *e = &entries[k];
+    if (e->state == FREE) slot = 1;
+    else if (takes(e, near, hungry)) room += e->bytes, slot = 1;
+  }
+  return slot && room >= hunters[who].need;
 }
 
 static float flat(float f) { return f < 0 ? -f : f; }
@@ -534,8 +628,15 @@ static u32 make_entry(struct entry *e, u8 *raw, u32 bytes) {
   return 1;
 }
 
-/* The nearest hunter's missing piece, read into the cache: a file a frame. */
-static void load(const struct want *w) {
+/*
+ * The nearest hunter's missing piece, read into the cache: 0 when the disc
+ * couldn't be read, which leaves the piece to be asked for again later.
+ */
+static u32 load(const struct want *w) {
+  u32 start = 0;
+  io_failed = 0;
+  const u32 sectors = locate(w->file, &start);
+  if (io_failed) return 0;
   struct entry *e = 0;
   for (;;) {
     e = 0;
@@ -543,29 +644,32 @@ static void load(const struct want *w) {
       if (entries[k].state == FREE) e = &entries[k];
     }
     /* Room for the file as it's read, past where the bones will go. */
-    if (e && arena_top + BONES * BONE_BYTES + MAX_SECTORS * SECTOR <= arena_bytes) break;
-    struct entry *out = victim(w->rank);
-    if (!out) return;
+    if (e && arena_top + BONES * BONE_BYTES + sectors * SECTOR <= arena_bytes) break;
+    struct entry *out = victim(w->who);
+    if (!out) return 1;
     evict(out);
   }
   u8 *raw = arena + arena_top + BONES * BONE_BYTES;
   e->file = w->file;
   e->kind = w->kind;
-  e->rank = w->rank;
-  e->used = now;
+  e->near = w->near;
+  e->used = e->read = now;
   e->bytes = 0;
-  const u32 bytes = read_file(w->file, raw, MAX_SECTORS * SECTOR);
+  const u32 bytes = sectors ? read_file(start, sectors, raw) : 0;
+  if (io_failed) return 0; /* the entry is still FREE */
   rf_gear_stats.loads++;
   /* A file the crowd can't draw is kept, as nothing, so it isn't read again. */
   e->state = bytes && make_entry(e, raw, bytes) ? LOADED : BAD;
   if (e->state == BAD) e->bytes = 0;
   arena_top += e->bytes;
+  return 1;
 }
 
 void rf_gear_frame(u32 live, u32 cap) {
   if (retry) retry--;
   if (!live) {
     nwants = 0;
+    disc_close(); /* nothing is read until ghosts are back */
     if (arena_uid >= 0 && ++idle > IDLE) rf_gear_drop();
     return;
   }
@@ -576,11 +680,27 @@ void rf_gear_frame(u32 live, u32 cap) {
     if (!arena) return;
   }
   if (wait) wait--;
-  if (nwants && !wait) {
-    load(&wants[0]);
-    wait = LOAD_EVERY - 1;
+  /* How long the nearest hunter has waited for the same piece. */
+  if (nwants && wants[0].who == 0 && wants[0].file == starved_file) {
+    if (starved_for < STARVE) starved_for++;
+  } else {
+    starved_file = nwants && wants[0].who == 0 ? wants[0].file : NO_FILE;
+    starved_for = 0;
   }
-  nwants = 0;
+  if (nwants && !wait) {
+    /*
+     * The nearest hunter's first missing piece whose whole set fits: a piece
+     * of a set that can't be finished would only be read to be given up.
+     */
+    for (u32 k = 0; k < nwants; k++) {
+      if (k && wants[k].who == wants[k - 1].who) continue;
+      if (!fits(wants[k].who)) continue;
+      /* A disc that can't be read (a PSP waking, its disc spinning up) is tried again later. */
+      wait = load(&wants[k]) ? LOAD_EVERY - 1 : RETRY;
+      break;
+    }
+  }
+  nwants = nhunters = 0;
   u32 held = 0;
   for (u32 k = 0; k < ENTRIES; k++) held += entries[k].state != FREE;
   rf_gear_stats.entries = held;
@@ -590,32 +710,47 @@ void rf_gear_frame(u32 live, u32 cap) {
 void rf_gear_begin(u32 frame) {
   now = frame;
   bound = 0;
-  nwants = 0;
-  for (u32 k = 0; k < ENTRIES; k++) entries[k].rank = 0xff;
+  nwants = nhunters = 0;
 }
 
-/* The entry of `file`, for the `rank`th hunter: 0 when it isn't in the cache, and then it's asked for. */
-static struct entry *need(u32 file, u32 kind, u32 rank) {
+/* The entry of `file`, for a hunter `near` away: 0 when it isn't in the cache, and then it's asked for. */
+static struct entry *need(u32 file, u32 kind, u32 near) {
   struct entry *e = find(file);
   if (e) {
-    if (rank < e->rank) e->rank = (u8)rank;
+    if (e->used != now || near < e->near) e->near = (u16)near;
     e->used = now;
     return e;
   }
-  for (u32 k = 0; k < nwants; k++) {
-    if (wants[k].file == file) return 0;
-  }
+  /*
+   * What it takes at most: its file (a piece kept is smaller: its bones are
+   * fewer bytes than the skeleton's file, its texture's headers are left
+   * out), and the 16-byte boundaries it keeps its parts on.
+   */
+  hunters[nhunters].need += ((file >> FILE_BITS) + 1) * SECTOR + 3 * 16;
+  /*
+   * Asked for once; but a hunter whose pieces a nearer one has all asked
+   * for gets one want of its own, as its set may fit where the nearer's doesn't.
+   */
+  u32 k = 0;
+  while (k < nwants && wants[k].file != file) k++;
+  if (k < nwants && hunters[nhunters].asked) return 0;
   if (nwants < WANTS) {
+    hunters[nhunters].asked = 1;
     wants[nwants].file = (u16)file;
     wants[nwants].kind = (u8)kind;
-    wants[nwants].rank = (u8)rank;
+    wants[nwants].near = (u16)near;
+    wants[nwants].who = (u8)nhunters;
     nwants++;
   }
   return 0;
 }
 
-u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 rank, struct rf_gear_set *set) {
-  if (!arena) return 0;
+u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *set) {
+  if (!arena || nhunters == HUNTERS) return 0;
+  const u32 near = ahead <= 0.0f ? 0 : ahead >= (float)(FAR - 1) ? FAR - 1 : (u32)ahead;
+  hunters[nhunters].near = (u16)near;
+  hunters[nhunters].need = BONES * BONE_BYTES;
+  hunters[nhunters].asked = 0; /* the last piece's bones, as its file is read */
   const u16 *look = (const u16 *)(rf_ghost_gear + SEX_AT) + (sex ? SEX_FILES : 0);
   u16 files[ARMOR_KINDS + 1];
   for (u32 k = 0; k < 4; k++) files[k] = look[3 + k];
@@ -641,12 +776,12 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 rank, struct rf_gear_set *set) 
   set->indices = 0;
   set->words = 0;
   set->skin = 0xff;
-  const struct entry *skin = need(look[2], KIND_SKIN, rank);
+  const struct entry *skin = need(look[2], KIND_SKIN, near);
   if (!skin) missing++;
   else set->skin = skin->state == LOADED ? (u8)(skin - entries) : 0xff;
   for (u32 kind = 0; kind <= KIND_FACE; kind++) {
     if (files[kind] == NO_FILE) continue;
-    const struct entry *e = need(files[kind], kind, rank);
+    const struct entry *e = need(files[kind], kind, near);
     if (!e) {
       missing++;
       continue;
@@ -663,7 +798,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 rank, struct rf_gear_set *set) 
     const u32 id = half(gear + 2);
     const u8 *row = rf_ghost_gear + word(table + 4) + id * 4;
     if (id < word(table) && half(row) != NO_FILE && row[2] < CLASSES) {
-      const struct entry *e = need(half(row), KIND_WEAPON + row[2], rank);
+      const struct entry *e = need(half(row), KIND_WEAPON + row[2], near);
       if (!e) missing++;
       else if (e->state == LOADED) {
         set->piece[set->n++] = (u8)(e - entries);
@@ -672,6 +807,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 rank, struct rf_gear_set *set) 
       }
     }
   }
+  nhunters++;
   return !missing;
 }
 
