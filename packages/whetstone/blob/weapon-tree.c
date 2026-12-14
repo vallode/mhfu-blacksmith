@@ -1558,7 +1558,7 @@ static void draw_info(void) {
 }
 
 static void draw_help(void) {
-  const u32 back = rf_back_button() == RF_BUTTON_CROSS;
+  const u32 back = !rf_confirm_is_cross();
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
   put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page, weapon" : "~B09 Weapon");
   put("  ~B04~B05 Class");

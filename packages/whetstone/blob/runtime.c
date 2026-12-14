@@ -116,6 +116,13 @@ __attribute__((weak)) void rf_hall_marks_init(u32 reason, u8 *save);
 static struct rf_save_data *save_data;
 
 struct rf_save_data *rf_save_data(void) { return save_data; }
+
+/* rf.h: a menu's mask as the player presses it, × and ○ traded while Swap × and ○ is on. */
+u32 rf_swap_mask(u32 mask) {
+  if (!rf_swap_confirm_on || !rf_swap_confirm_on()) return mask;
+  return (mask & ~(u32)(RF_BUTTON_CIRCLE | RF_BUTTON_CROSS)) | ((mask & RF_BUTTON_CIRCLE) << 1) |
+         ((mask & RF_BUTTON_CROSS) >> 1);
+}
 static struct rf_save_more *save_more;
 struct rf_save_more *rf_save_more(void) { return save_more; }
 
@@ -194,7 +201,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
     clear_words(save + CARD_TABLE + RF_SPARE_CARD * 4, slots * 4);
     save_more->magic = RF_SAVE_MORE_MAGIC;
   }
-  /* First: every pad callback after it sees the buttons as the game will. */
+  /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
   if (rf_swap_confirm_init) rf_swap_confirm_init(reason, save);
   /* Before the menu, whose draw they make the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
