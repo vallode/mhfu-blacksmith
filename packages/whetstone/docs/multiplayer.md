@@ -446,10 +446,10 @@ How a piece is read and kept:
   between places). A read that fails on it is tried once more on DATA.BIN
   opened anew, as the handle can be stale after the PSP sleeps; if that fails
   too, nothing is kept for the piece and no file is read for 600 frames
-  (`RETRY`), as a disc spinning up can take that long. The
-  two sectors of the table of contents last read are kept, decrypted: they
-  cover 512 files, and a set's files are mostly in a few folders, so most
-  reads are of the file alone. The game's EBOOT has no asynchronous reads,
+  (`RETRY`), as a disc spinning up can take that long. The part of the
+  table of contents last read is kept, decrypted: 256 files' first sectors
+  and the next's (1 KB, read at its own byte, not a whole sector), and a set's
+  files are mostly in a few folders, so most reads are of the file alone. The game's EBOOT has no asynchronous reads,
   so the reads are on the game's thread.
 - It reads one file every 3 frames, since a read holds the frame up, the
   nearest hunter's piece first whose whole set fits (below), at most 24
@@ -545,7 +545,7 @@ changing), over 20 s:
 
 | Cache                             | Before                           | After                          |
 | --------------------------------- | -------------------------------- | ------------------------------ |
-| 192 KB (the defaults)             | 165 reads, 159 evictions, 1 worn | 17 reads, 11 evictions, 1 worn |
+| 192 KB (the defaults)             | 165 reads, 159 evictions, 1 worn | 14 reads, 8 evictions, 1 worn  |
 | 384 KB (`HEADROOM` 32 KB, a test) | 164 reads, 145 evictions, 3 worn | 59 reads, 38 evictions, 3 worn |
 
 No frame was lost in any of them.

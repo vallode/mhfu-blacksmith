@@ -13,8 +13,8 @@
  *   less HEADROOM, which stays the game's. Without a block, ghosts stay bare.
  * - A piece is read from the disc by the blob itself (the file's sectors
  *   from the table of contents, through the game's cipher where the disc has
- *   it), one every few frames, with DATA.BIN kept open and the last two
- *   sectors of the table of contents kept, and kept as its bones, its mesh as
+ *   it), one every few frames, with DATA.BIN kept open and the last 256
+ *   files' part of the table of contents kept, and kept as its bones, its mesh as
  *   the file has it, and its texture. A hunter's pieces are read only if its
  *   whole set fits. When the cache is full, a piece gives way only to a
  *   hunter well nearer than every hunter wearing it, once it has been here a
@@ -128,8 +128,9 @@ static struct {
 static u32 nhunters;
 static const struct tex *bound; /* the texture the list has set */
 
-static u32 words_at[2 * SECTOR / 4];
-static u32 toc_at; /* the table of contents' sector in words_at, from 1: 0 for none */
+#define TOC_FILES 256 /* the table of contents' window kept: its files' first sectors, and the next's */
+static u32 words_at[TOC_FILES + 1];
+static u32 toc_at; /* the window's first file, from 1: 0 for none */
 
 /* The hunter's joint a piece's bone follows, by the piece's kind: the game's own joint map. */
 static const s8 map_plate[] = {-1, 2, 9, 10, 11, 12, 15, 16, 19, 20};
@@ -238,10 +239,11 @@ static void decrypt(u32 *words, u32 n, u32 sector, u32 skip) {
   }
 }
 
-static u32 seek_read(s32 fd, u32 sector, void *to, u32 sectors) {
+/* `bytes` from byte `at` (DATA.BIN is under 4 GB). */
+static u32 seek_read(s32 fd, u32 at, void *to, u32 bytes) {
   /* The offset is 64 bits, which the PSP passes in $a2 and $a3. */
-  rf_call8(rf_ghost_lseek, (u32)fd, 0, sector << 11, sector >> 21, 0, 0, 0, 0);
-  return sceIoRead(fd, to, sectors * SECTOR) == (s32)(sectors * SECTOR);
+  rf_call8(rf_ghost_lseek, (u32)fd, 0, at, 0, 0, 0, 0, 0);
+  return sceIoRead(fd, to, bytes) == (s32)bytes;
 }
 
 static void disc_close(void) {
@@ -255,12 +257,12 @@ static void disc_close(void) {
  * (the handle can be stale after the PSP sleeps), so only a read that fails
  * on a fresh handle fails.
  */
-static u32 disc_read(u32 sector, void *to, u32 sectors) {
+static u32 disc_read(u32 at, void *to, u32 bytes) {
   for (;;) {
     const u32 kept = disc >= 0;
     if (!kept) disc = sceIoOpen("disc0:/PSP_GAME/USRDIR/DATA.BIN", 1, 0);
     if (disc < 0) return io_failed = 1, 0;
-    if (seek_read(disc, sector, to, sectors)) return 1;
+    if (seek_read(disc, at, to, bytes)) return 1;
     disc_close();
     if (!kept) return io_failed = 1, 0;
   }
@@ -269,19 +271,19 @@ static u32 disc_read(u32 sector, void *to, u32 sectors) {
 /*
  * Where DATA.BIN's file `file` is: its first sector, and its sectors' count
  * (0 if it can't be read). The table of contents holds each file's first
- * sector, from the start; the two sectors with this file's and the next's
- * are kept, as a piece's files are near each other.
+ * sector, from the start; the 256 files' part of it with this file's, and
+ * the next's, is kept, as a piece's files are near each other.
  */
 static u32 locate(u32 file, u32 *start) {
   file &= FILE_MASK;
-  const u32 first = file * 4 / SECTOR;
+  const u32 first = file & ~(TOC_FILES - 1);
   if (toc_at != first + 1) {
     toc_at = 0;
-    if (!disc_read(first, words_at, 2)) return 0;
-    decrypt(words_at, sizeof words_at / 4, 0, first * (SECTOR / 4));
+    if (!disc_read(first * 4, words_at, sizeof words_at)) return 0;
+    decrypt(words_at, TOC_FILES + 1, 0, first);
     toc_at = first + 1;
   }
-  const u32 from = words_at[file - first * (SECTOR / 4)], end = words_at[file + 1 - first * (SECTOR / 4)];
+  const u32 from = words_at[file - first], end = words_at[file + 1 - first];
   if (end <= from || end - from > MAX_SECTORS) return 0;
   *start = from;
   return end - from;
@@ -289,7 +291,7 @@ static u32 locate(u32 file, u32 *start) {
 
 /* `sectors` from `start` to `to`, through the cipher: their bytes, or 0. */
 static u32 read_file(u32 start, u32 sectors, u8 *to) {
-  if (!disc_read(start, to, sectors)) return 0;
+  if (!disc_read(start * SECTOR, to, sectors * SECTOR)) return 0;
   decrypt((u32 *)to, sectors * SECTOR / 4, start, 0);
   return sectors * SECTOR;
 }
