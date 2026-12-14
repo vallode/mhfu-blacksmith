@@ -810,14 +810,52 @@ static u32 texture_role(u32 stage, u32 i) {
     if (i == 27u || i == 28u) return ROLE_BLACK;
     return ROLE_KEEP;
   }
-  /* The Felyne Kitchen: the view through its windows (13 is the mountain backdrop), and the sunbeams. */
+  /*
+   * The Felyne Kitchen: the view through its windows (13 is the mountain backdrop), the icicles
+   * hanging outside them (18), and the sunbeams.
+   */
   if (i == 13u) return ROLE_FAR;
-  if (i >= 20u && i <= 28u) return ROLE_GRADE;
+  if (i == 18u || (i >= 20u && i <= 28u)) return ROLE_GRADE;
   if (i == 42u) return ROLE_BLACK;
   return ROLE_KEEP;
 }
 
 static float luma(const u8 *p) { return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]; }
+
+/*
+ * A palette entry as RGBA8888, whichever of the GE's four palette formats it
+ * is kept in (0: 565, 1: 5551, 2: 4444, 3: 8888), and back: each channel's
+ * shift and width in the entry, a width of 0 being no alpha (read as opaque).
+ * Most stage textures are 8888; the Kitchen's snowy greenery outside
+ * (`tex[22]`) is 5551.
+ */
+static const u8 entry_bits[4][4][2] = {
+    {{0, 5}, {5, 6}, {11, 5}, {0, 0}},
+    {{0, 5}, {5, 5}, {10, 5}, {15, 1}},
+    {{0, 4}, {4, 4}, {8, 4}, {12, 4}},
+    {{0, 8}, {8, 8}, {16, 8}, {24, 8}},
+};
+
+static void read_entry(const u8 *pal, u32 fmt, u32 c, u8 out[4]) {
+  u32 v = fmt == 3u ? get_u32(pal + c * 4u) : get_u16(pal + c * 2u);
+  for (u32 k = 0; k < 4u; k++) {
+    u32 mask = (1u << entry_bits[fmt][k][1]) - 1u;
+    out[k] = mask ? (u8)(((v >> entry_bits[fmt][k][0]) & mask) * 255u / mask) : 255u;
+  }
+}
+
+/* To the nearest step, so an entry read and written back is the entry it was. */
+static void write_entry(u8 *pal, u32 fmt, u32 c, const u8 in[4]) {
+  u32 v = 0;
+  for (u32 k = 0; k < 4u; k++) {
+    u32 mask = (1u << entry_bits[fmt][k][1]) - 1u;
+    v |= ((in[k] * mask + 127u) / 255u) << entry_bits[fmt][k][0];
+  }
+  if (fmt == 3u)
+    put_u32(pal + c * 4u, v);
+  else
+    put_u16(pal + c * 2u, (u16)v);
+}
 
 static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
   u32 count = get_u32(tmh + 8u);
@@ -832,24 +870,36 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
     u32 pal_off = pix_off + get_u32(tmh + pix_off);
     pos += total;
     if (!has_pal || role == ROLE_KEEP) continue;
-    if (pal_off + 16u > pos || get_u32(tmh + pal_off + 8u) != 3u) continue;
+    if (pal_off < pix_off || pal_off + 16u > pos) continue;
+    u32 fmt = get_u32(tmh + pal_off + 8u);
+    /*
+     * In a 16-bit palette the sky's few dark steps, the shadows' faint alpha and the cleared
+     * alpha of what goes black don't survive 5 bits or a 1-bit alpha (or none), so those are left.
+     * None of the stages keeps one of them in 16 bits: their only 16-bit palettes are the
+     * Kitchen's tex[22], the Farm's tex[39] and the Hall's tex[6], tex[7] and tex[23].
+     */
+    if (fmt > 3u) continue;
+    if (fmt != 3u && (role == ROLE_SKY || role == ROLE_SHADOW || role == ROLE_BLACK)) continue;
     u32 entries = get_u32(tmh + pal_off + 12u);
     u8 *pal = tmh + pal_off + 16u;
-    if (pal_off + 16u + entries * 4u > pos) continue;
+    if (entries > (pos - pal_off - 16u) / (fmt == 3u ? 4u : 2u)) continue;
 
     /* The sky keeps its shapes but not its brightness: its own range, onto a few dark steps. */
     float min_l = 255.0f, span = 1.0f;
+    u8 e[4];
     if (role == ROLE_SKY) {
       float max_l = 0.0f;
       for (u32 c = 0; c < entries; c++) {
-        float l = luma(pal + c * 4u);
+        read_entry(pal, fmt, c, e);
+        float l = luma(e);
         if (l < min_l) min_l = l;
         if (l > max_l) max_l = l;
       }
       if (max_l - min_l > 1.0f) span = max_l - min_l;
     }
     for (u32 c = 0; c < entries; c++) {
-      u8 *p = pal + c * 4u;
+      u8 *p = e;
+      read_entry(pal, fmt, c, p);
       float l = luma(p);
       if (role == ROLE_SKY) {
         float t = (l - min_l) / span;
@@ -889,6 +939,7 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
       } else if (role != ROLE_EMBERS || !is_ember(p[0], p[1], p[2])) {
         night_grade(p, 1.0f);
       }
+      write_entry(pal, fmt, c, p);
     }
   }
 }
@@ -935,6 +986,29 @@ static void baked_shade(float r, float g, float b, float unit, float *kr, float 
   *kr = k * 0.92f;
   *kg = k * 0.96f;
   *kb = k;
+}
+
+/*
+ * The Kitchen's room by night, before its flat dimming. By day the snow light
+ * falling in at its openings is baked into the vertex colours near them:
+ * bright and blue. By night that light is gone, so a vertex bluer than red
+ * loses its blue and is pulled down towards the level of the room's shade.
+ * Most of that light is a single 4-bit step bluer than red (three vertices in
+ * four of it), so one step already takes most of the change. The fire's side,
+ * warm by day, is left as it was.
+ */
+static void room_shade(float *r, float *g, float *b, float unit) {
+  float rr = *r * unit, gg = *g * unit, bb = *b * unit;
+  float cool = (bb - rr) * (1.0f / 0.08f);
+  if (cool <= 0.0f) return;
+  if (cool > 1.0f) cool = 1.0f;
+  float l = 0.299f * rr + 0.587f * gg + 0.114f * bb;
+  float k = l > 0.35f ? (0.35f + (l - 0.35f) * 0.25f) / l : 1.0f;
+  k = 1.0f + (k - 1.0f) * cool;
+  bb += (rr - bb) * cool;
+  *r = rr * k / unit;
+  *g = gg * k / unit;
+  *b = bb * k / unit;
 }
 
 /*
@@ -1094,29 +1168,28 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
                 kg = 0.58f;
                 kb = 0.54f;
               }
-              if (c_fmt == 6u) {
-                if (col_at + 2u > pmo_len) break;
-                u16 val = get_u16(pmo + col_at);
-                float rc = (float)(val & 0xfu), gc = (float)((val >> 4) & 0xfu);
-                float bc = (float)((val >> 8) & 0xfu);
-                if (baked) baked_shade(rc, gc, bc, 1.0f / 15.0f, &kr, &kg, &kb);
-                float add[3];
-                fire_light(warmth, mottle, &kr, &kg, &kb, add);
-                u32 r = clamp_nibble(rc * kr + add[0] * 15.0f);
-                u32 gr = clamp_nibble(gc * kg + add[1] * 15.0f);
-                u32 b = clamp_nibble(bc * kb + add[2] * 15.0f);
-                u32 a = (val >> 12) & 0xfu;
-                put_u16(pmo + col_at, (u16)(r | (gr << 4) | (b << 8) | (a << 12)));
+              /* 4444 (format 6) or 8888: the same shading, a channel's full step apart. */
+              u32 nib = c_fmt == 6u;
+              if (col_at + (nib ? 2u : 4u) > pmo_len) break;
+              u16 val = get_u16(pmo + col_at);
+              float full = nib ? 15.0f : 255.0f;
+              float rc = (float)(nib ? val & 0xfu : pmo[col_at]);
+              float gc = (float)(nib ? (val >> 4) & 0xfu : pmo[col_at + 1u]);
+              float bc = (float)(nib ? (val >> 8) & 0xfu : pmo[col_at + 2u]);
+              if (baked) baked_shade(rc, gc, bc, 1.0f / full, &kr, &kg, &kb);
+              if (mode == MESH_ROOM) room_shade(&rc, &gc, &bc, 1.0f / full);
+              float add[3];
+              fire_light(warmth, mottle, &kr, &kg, &kb, add);
+              rc = rc * kr + add[0] * full;
+              gc = gc * kg + add[1] * full;
+              bc = bc * kb + add[2] * full;
+              if (nib) {
+                put_u16(pmo + col_at, (u16)(clamp_nibble(rc) | (clamp_nibble(gc) << 4) |
+                                            (clamp_nibble(bc) << 8) | (val & 0xf000u)));
               } else {
-                if (col_at + 4u > pmo_len) break;
-                float rc = (float)pmo[col_at], gc = (float)pmo[col_at + 1u];
-                float bc = (float)pmo[col_at + 2u];
-                if (baked) baked_shade(rc, gc, bc, 1.0f / 255.0f, &kr, &kg, &kb);
-                float add[3];
-                fire_light(warmth, mottle, &kr, &kg, &kb, add);
-                pmo[col_at] = clamp_u8(rc * kr + add[0] * 255.0f);
-                pmo[col_at + 1u] = clamp_u8(gc * kg + add[1] * 255.0f);
-                pmo[col_at + 2u] = clamp_u8(bc * kb + add[2] * 255.0f);
+                pmo[col_at] = clamp_u8(rc);
+                pmo[col_at + 1u] = clamp_u8(gc);
+                pmo[col_at + 2u] = clamp_u8(bc);
               }
             }
           }
