@@ -800,6 +800,89 @@ test("identities: the first time, at once on a change, otherwise at most every 2
   void quiet;
 });
 
+test("away on a quest: a peer's state only when it changes place, or every 3 s; no identities", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const me = player(hub, 1);
+  const peer = player(hub, 2);
+  const from = () => datagrams(me.po.take()).map(([n, , data]) => [n, data.length]);
+  const say = (x: number, stage = 0x8b, inVillage = true) =>
+    hub.data(peer.po, pdp(HUB_MAC, 20100, statePacket(now, stage, 2, x, 0, { inVillage })));
+  hub.data(peer.po, pdp(HUB_MAC, 20100, identityPacket("Peer")));
+  // In the village: every state, and the identity.
+  hub.data(me.po, pdp(HUB_MAC, 20100, statePacket(now, 0x8b, 1, 0, 0)));
+  say(10);
+  say(20);
+  assert.deepEqual(from(), [
+    [2, 24],
+    [2, 96],
+    [2, 24],
+  ]);
+  // On a quest: the first, then nothing until 3 s on.
+  hub.data(me.po, pdp(HUB_MAC, 20100, statePacket(now, 0x8b, 1, 0, 0, { inVillage: false })));
+  say(30);
+  now = 100;
+  say(40);
+  hub.data(peer.po, pdp(HUB_MAC, 20100, identityPacket("Peer2")));
+  now = 2900;
+  say(50);
+  assert.deepEqual(from(), [[2, 24]]);
+  now = 3000;
+  say(60);
+  assert.deepEqual(from(), [[2, 24]]);
+  // A change of place comes through at once, and so does leaving the village.
+  now = 3100;
+  say(70, 0x2e);
+  now = 3200;
+  say(80, 0x2e, false);
+  now = 3300;
+  say(90, 0x2e, false);
+  assert.deepEqual(from(), [
+    [2, 24],
+    [2, 24],
+  ]);
+  // Back in the village: everything again, and the identity that changed meanwhile, at once.
+  hub.data(me.po, pdp(HUB_MAC, 20100, statePacket(now, 0x8b, 1, 0, 0)));
+  say(100);
+  say(110);
+  const back = datagrams(me.po.take());
+  assert.deepEqual(
+    back.map(([n, , data]) => [n, data.length]),
+    [
+      [2, 24],
+      [2, 96],
+      [2, 24],
+    ],
+  );
+  assert.deepEqual([...back[1]![2]], [...identityPacket("Peer2")]);
+  // Off again at once: the last trip's timings don't hold the first state back.
+  hub.data(me.po, pdp(HUB_MAC, 20100, statePacket(now, 0x8b, 1, 0, 0, { inVillage: false })));
+  say(120);
+  assert.deepEqual(from(), [[2, 24]]);
+});
+
+test("away: a peer going offline comes through at once, even in the same place", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const me = player(hub, 1);
+  const peer = player(hub, 2);
+  hub.data(me.po, pdp(HUB_MAC, 20100, statePacket(now, 0x8b, 1, 0, 0, { inVillage: false })));
+  const say = (move: number) =>
+    hub.data(
+      peer.po,
+      pdp(HUB_MAC, 20100, statePacket(now, 0x8b, move, 0, 0, { inVillage: false })),
+    );
+  say(1);
+  now = 1000;
+  say(1);
+  now = 1100;
+  say(4); // Online going off
+  assert.deepEqual(
+    datagrams(me.po.take()).map(([, , data]) => data[8]),
+    [1, 4],
+  );
+});
+
 test("interest works on v2 state, and identities pass it unless capped", () => {
   let now = 0;
   const hub = new Hub({ flushMs: 0, interest: { nearest: 1, farEveryMs: 500 }, now: () => now });

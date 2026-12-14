@@ -233,6 +233,9 @@ static const char value_format[] = "~C05%s~C00";
 static const char pages_format[] = "~B04%d/%d~B05";
 /* The HUD draws 10 button icons a frame, the title's two among them: the help keeps to 8. */
 static const char help[] = "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End";
+/* The same while Swap × and ○ is on: the buttons stay, and ~B00 and ~B01 draw each other. */
+static const char help_swapped[] =
+    "~B09 Choose        ~B08 Move\n~B02~B00 Height    ~B03~B01 Distance\n~B07 Hide panel    ~B06 End";
 
 /* `n` as text, with its sign if `sign`. */
 static const char *number(s32 n, int sign) {
@@ -321,7 +324,8 @@ static void draw_panel(u8 *q) {
 
   const rf_rect help_rect = {LIST_X, (u16)(l.y + l.h + 4), l.w, (u16)(HELP_LINES * LINE + 18), GLYPH, GLYPH,
                              0, 0, (s16)(LIST_X + 8), (s16)(l.y + l.h + 4 + 9), LINE, {0}};
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &help_rect, help, 0xff);
+  const char *text = rf_swap_mask(RF_BUTTON_CROSS) == RF_BUTTON_CROSS ? help : help_swapped;
+  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &help_rect, text, 0xff);
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;

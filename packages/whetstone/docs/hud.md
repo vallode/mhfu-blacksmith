@@ -158,7 +158,9 @@ What it found (EU, and the same code on JP; `src/patches/damage.ts` and
   negative one; see [Element by motion value](hunter.md#element-by-motion-value)). Fixed-damage attacks
   (type 0xB at `+0x1F`) never show one.
 - The status buildup (`game_sub`, EU 0x09C44F08, `(monster, attack)`, the
-  call the hook takes) adds the attack's `+0x2A` to the monster's s16
+  call the hook takes; Element by motion value's replacement also reads who
+  attacked from the hit function's `$s4`, so the blob calls it with `$s4`
+  set to the hit's hunter, as the game does) adds the attack's `+0x2A` to the monster's s16
   counter for each status flag in `+0x28`: 1 sleep (`+0x38C`), 2 poison
   (`+0x390`), 4 paralysis (`+0x392`), 8 tranquilizer (`+0x38E`). The blob
   runs it on those counters to read what the hit builds, then puts them

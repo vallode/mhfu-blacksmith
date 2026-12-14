@@ -94,7 +94,7 @@ static void compose(void) {
     p = line(p, "your savefile.");
   }
   p[-1] = 0; /* no '\n' after the last */
-  char *f = put(footer, rf_confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00");
+  char *f = put(footer, rf_confirm_is_cross() ? "~B01" : "~B00");
   put(f, " :Close");
 }
 

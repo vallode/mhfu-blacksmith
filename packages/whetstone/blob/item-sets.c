@@ -511,7 +511,7 @@ static u32 run(u8 *q, u32 b) {
     shown = 0;
     stale = 1;
   }
-  const u32 confirm = (u32)rf_box_confirm, back = (u32)rf_box_back;
+  const u32 confirm = rf_swap_mask((u32)rf_box_confirm), back = rf_swap_mask((u32)rf_box_back);
   if (view == NAMING) {
     naming();
     return 0;
