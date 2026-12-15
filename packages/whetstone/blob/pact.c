@@ -503,13 +503,15 @@ typedef unsigned long long penalties_t;
  * monsters' attack and Capture or nothing, idle or free on one never
  * fought, and the Added monster, which is to be hunted; the Added monster
  * Break, whose goal it takes, and Capture or nothing where it can't be
- * captured (added_bars, pact-added.c). Group 0 is free: it was the monsters'
+ * captured (added_bars, pact-added.c); No Traps Capture or nothing, which
+ * it would make all but impossible. Group 0 is free: it was the monsters'
  * health, which made hunts long rather than hard.
  */
 #define ADDED_GROUP 23
 static u32 added_bars(void);
 static u32 bars(u32 p) {
   if (p == ADDED || p == ADDED2) return BIT(ADDED_GROUP) | added_bars();
+  if (p == NO_TRAPS) return BIT(penalty[p].group) | BIT(penalty[CAPTURE_ONLY].group);
   return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) : 0);
 }
 /*

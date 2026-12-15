@@ -257,7 +257,8 @@ No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
 (or a supply box's): one fewer in the pouch than a frame before. They're only
 offered on a quest with a large monster, to a hunter carrying one, and no
-window holds either with Lost pouch.
+window holds either with Lost pouch. No Traps isn't offered where a goal
+asks for a capture.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
 quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
@@ -266,7 +267,8 @@ whose health reaches 0, the kill that completes the quest included; a
 monster still alive once it's over and slain after isn't one. It's offered
 only where every large monster can be captured, and not where a goal asks
 for a capture already (a kill fails that quest). No window holds it with
-Unseen, which leaves a monster never fought.
+Unseen, which leaves a monster never fought, nor with No Traps, which leaves
+no way to capture one.
 
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
