@@ -1047,11 +1047,17 @@ static void pad(u8 *ctrl) {
     if (voted) rf_vote_end();
     soul_forget();
     voted = 0;
+    home_due = 0;
     state = IDLE;
     uncurse();
     swallow = 0;
     closing = 0;
     go_on();
+  }
+  /* Solo's Comrades, once the game runs again (still in the quest: just above) */
+  if (home_due && !rf_paused(save)) {
+    home_due = 0;
+    send_home();
   }
   const u16 buttons = (u16)(*(u32 *)(ctrl + CTRL_BUTTONS) | stick(ctrl));
   if (now - drawn > 2) { /* the HUD went: let go */
