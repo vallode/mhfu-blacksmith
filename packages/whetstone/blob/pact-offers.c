@@ -250,6 +250,7 @@ static void forget(void) {
   edge_capped = brittle = 0;
   blade_due = 0;
   sealed = counted = 0;
+  arena_draws = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
   jammed = jam_clip = no_shots = shots_bar = 0;
@@ -450,7 +451,8 @@ static void new_quest(u8 *q, u8 *header) {
   /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */
   if (training) kinds &= ~(needs_t)(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
-  const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
+  /* An arena quest's roll draws its main table ARENA_DRAWS times, whatever the table says (21016's says 0). */
+  const u32 draws = !rewards_main ? MAX_DRAWS : *(u32 *)(header + H_ARENA) ? ARENA_DRAWS : rewards_main[TABLE_DRAWS];
   /* None on a gathering quest, which pays for what was gathered. */
   room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   if (voted) {
