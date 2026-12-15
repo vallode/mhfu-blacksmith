@@ -215,12 +215,11 @@ static rf_offer pick(u32 k, u32 p, u32 *used) {
   return (rf_offer){(u8)p, REWARDS, 0};
 }
 
-/* What the last quest's pact did ends with it. */
-/* Solo was sealed, and its Comrades go home once the game runs (send_home_due). */
+/* Solo was sealed, and its Comrades go home once the game runs again (pad). */
 static u8 home_due;
 
+/* What the last quest's pact did ends with it. */
 static void forget(void) {
-  home_due = 0;
   sealing = 0;
   closing = 0;
   taken = 0;
@@ -311,8 +310,9 @@ static int is_online(void) {
 /*
  * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
  * Second Comrade perk (slots 0 to 3 are the hunters', online). Once the game
- * runs again after the seal (below), the pact takes each out with the game's own despawn, `despawn(units)` (EBOOT,
- * EU 0x088DC8DC), the quest end's: it takes slot 1's unit out of the unit
+ * runs again after the seal (below), the pact takes each out with the game's
+ * own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the quest end's: it
+ * takes slot 1's unit out of the unit
  * slots and the list the game updates and draws units from, runs its
  * destructor and frees it, the reverse of the quest load's spawn. A second
  * Comrade is moved to slot 1 for it. The save's roster is left as it is, so
@@ -327,7 +327,8 @@ static int is_online(void) {
  * Comrade's model included, and drawing the freed unit crashed the game
  * (EBOOT EU 0x0886171C), which looked like a freeze. The seal sets `home_due`,
  * and the first pad read with the game running again (the window closed),
- * before the game's task runs, sends it home.
+ * before the game's task runs, sends it home. Leaving the quest first clears
+ * it (pad), so it is never sent into the village or the next quest.
  */
 #define FIRST_COMRADE_SLOT 1 /* slot 2 is the Second Comrade perk's; 3 is free offline */
 #define TYPE_COMRADE 12
@@ -356,11 +357,6 @@ static void send_home(void) {
     *first = *slot; /* the despawn takes slot 1's; it empties every slot holding the unit */
     despawn(units);
   }
-}
-static void send_home_due(void) {
-  if (!home_due || rf_paused(save)) return;
-  home_due = 0;
-  if (rf_game_task_loaded()) send_home();
 }
 /* The game's despawn (hook 8), the quest end's: skipped with slot 1 empty. */
 static void skip_despawn(u8 *arg) {
