@@ -617,7 +617,10 @@ static void seal(u8 *q) {
   if (one_cart) *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /* More draws from the main reward table (offered only where they fit). */
   u8 *main = draws ? rewards_main : 0;
-  if (main) {
+  /* An arena quest's roll doesn't read the byte: the rewards hook draws them (arena_rewards). */
+  if (main && header && *(u32 *)(header + H_ARENA)) {
+    arena_draws = (u8)draws;
+  } else if (main) {
     const u32 n = main[TABLE_DRAWS] + draws;
     main[TABLE_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
@@ -657,11 +660,43 @@ static void count_kept(void) {
   d->pact_jackpots = (u16)(jackpots > 0xffff ? 0xffff : jackpots);
 }
 
+/*
+ * An arena quest's more quest rewards, which its roll doesn't make: drawn
+ * from its main table as the roll draws (each item by its chance, item 0
+ * nothing), into the quest's own slots after its rewards.
+ */
+static void arena_rewards(void) {
+  const u32 n = arena_draws;
+  arena_draws = 0;
+  u8 *file = quest_seen ? *(u8 **)(quest_seen + HUD_QUEST + QUEST_FILE) : 0;
+  if (!rf_in_ram_words(file) || !rf_in_ram_words(rewards_main)) return;
+  const u16 *items = (const u16 *)(file + *(u32 *)(rewards_main + TABLE_ITEMS));
+  if (!rf_in_ram_words(items)) return;
+  u32 total = 0, count = 0;
+  for (; count < TABLE_ITEMS_MAX && items[count * 3] != 0xffff; count++) total += items[count * 3];
+  if (!total) return;
+  u16 *box = (u16 *)(save + SAVE_REWARDS);
+  u32 s = 0;
+  for (u32 d = 0; d < n; d++) {
+    const u32 r = random(total);
+    u32 k = 0, sum = items[0];
+    while (r >= sum) sum += items[++k * 3];
+    const u16 *e = items + k * 3;
+    if (!e[1]) continue;
+    while (s < QUEST_SLOTS && box[s * 2]) s++;
+    if (s == QUEST_SLOTS) return;
+    box[s * 2] = e[1];
+    box[s * 2 + 1] = e[2];
+    if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_QUEST);
+  }
+}
+
 /* The completed quest's rewards are in the box: add the pact's. */
 static void rewards(u8 *arg) {
   (void)arg;
   if (state != SEALED) return;
   if (!counted) count_kept();
+  if (arena_draws && save) arena_rewards();
   if (!paying || !save) return;
   for (u32 k = 0; k < OFFERS; k++) {
     if (!(paying & (1u << k))) continue;
