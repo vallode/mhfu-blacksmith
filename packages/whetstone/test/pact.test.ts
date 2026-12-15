@@ -15,6 +15,7 @@ import {
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
+  makeLarge,
   LEVEL_FN,
   SETTLE,
   B,
@@ -657,11 +658,97 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
   }
 });
 
-test("capture or nothing only where every large monster can be captured", () => {
+test("capture or nothing only where the quest's target can be captured", () => {
   const q = quest(POOL, []);
   for (let n = 1; n < 1000; n++) {
     assert.ok(!next(q, n).some(penalty(/^Capture/)));
   }
+});
+
+/** A large monster that isn't the harness's target, and can't be captured there (Rathalos); a small one (Kelbi). */
+const RATHALOS = 11;
+const KELBI = 3;
+
+/** A hunt quest whose tables list Rathalos beside the target; the clocks (up to 20) it offers Capture or nothing at. */
+let captureClocks: number[] | undefined;
+function withRathalos(q: Quest, n: number) {
+  q.setUpQuest(90000 + n);
+  q.cpu.setU16(HEADER + 0x640 + 60, RATHALOS);
+  q.cpu.setU16(HEADER + 0x640 + 120, 0xffff);
+}
+function clocksOfferingCapture() {
+  if (captureClocks) return captureClocks;
+  const q = quest();
+  makeLarge(q.cpu, RATHALOS);
+  captureClocks = [];
+  for (let n = 1; n < 400 && captureClocks.length < 20; n++) {
+    withRathalos(q, n);
+    q.settle();
+    if (offers(q.frame()).some(penalty(/^Capture/))) captureClocks.push(n);
+  }
+  return captureClocks;
+}
+
+test("capture or nothing goes by the quest's targets: another monster there that can't be captured doesn't keep it out", () => {
+  assert.ok(clocksOfferingCapture().length > 0);
+});
+
+test("capture or nothing isn't offered without a large monster to hunt in the goals, nor where one there can't be captured", () => {
+  const q = quest();
+  makeLarge(q.cpu, RATHALOS);
+  const cases: [string, number[]][] = [
+    ["no goal", [0, 0, 0, 0]],
+    ["a delivery", [2, 300 | (10 << 16), 0, 0]],
+    ["a small monster's hunt", [1, KELBI | (10 << 16), 0, 0]],
+    ["a hunt of one that can't be captured", [1, RATHALOS | (1 << 16), 0, 0]],
+    ["a second goal that can't be captured", [1, LARGE | (1 << 16), 1, RATHALOS | (1 << 16)]],
+  ];
+  // Only at clocks where the quest as it is offers it.
+  for (const [name, goals] of cases) {
+    for (const n of clocksOfferingCapture()) {
+      withRathalos(q, n);
+      q.cpu.load(HEADER + 0x6c, goals);
+      q.settle();
+      assert.ok(!offers(q.frame()).some(penalty(/^Capture/)), name);
+    }
+  }
+});
+
+test("capture or nothing: only the quest's targets are kills, the Added monster's goal among them", () => {
+  const capture = penalty(/^Capture/);
+  /** Capture or nothing sealed, Rathalos killed, with `second` as the quest's second goal (left and as set). */
+  const kill = (second: number[] | null) => {
+    const { q } = questOffering(capture);
+    makeLarge(q.cpu, RATHALOS);
+    const m = q.monster(1, 3000, 1);
+    q.cpu.setU8(m + 0x1e8, RATHALOS);
+    take(q, capture);
+    q.frame();
+    if (second) for (const at of [0x730, 0x740]) q.cpu.load(QUEST + at, second);
+    q.frame();
+    const sealed = q.cpu.u32(QUEST + 0x14);
+    q.cpu.setU16(m + 0x2e4, 0);
+    const lines = q.frame();
+    return {
+      sealed,
+      now: q.cpu.u32(QUEST + 0x14),
+      toast: lines.includes("Killed, not captured: no pay"),
+    };
+  };
+  // In no goal: it wandered in, and its kill keeps the pay.
+  const stray = kill(null);
+  assert.ok(stray.sealed > 0);
+  assert.equal(stray.now, stray.sealed);
+  assert.ok(!stray.toast);
+  // Named by a goal that isn't a hunt (Break's part): still no kill of the pact's.
+  const part = kill([0x4014, RATHALOS | (1 << 16)]);
+  assert.equal(part.now, part.sealed);
+  assert.ok(!part.toast);
+  // The second goal hunts it, as the Added monster's does once it's out: a kill.
+  const added = kill([0x11, RATHALOS | (1 << 16)]);
+  assert.ok(added.sealed > 0);
+  assert.equal(added.now, 0);
+  assert.ok(added.toast);
 });
 
 test("a jackpot shows its item's icon and no more words; zenny alone where the rank has no rare item", () => {

@@ -274,11 +274,15 @@ quest's end.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
 quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
-pay"). A kill is a large monster seen alive while the quest was under way
-whose health reaches 0, the kill that completes the quest included; a
-monster still alive once it's over and slain after isn't one. It's offered
-only where every large monster can be captured, and not where a goal asks
-for a capture already (a kill fails that quest). No window holds it with
+pay"). A kill is one of the quest's targets seen alive while the quest was
+under way whose health reaches 0, the kill that completes the quest
+included; a monster still alive once it's over and slain after isn't one.
+The targets are the large monsters its goals hunt, the Added monster's
+included once it's out ([Added monster](pact-monsters.md)); a monster no
+goal names (one that wanders in) can be slain freely. It's offered only
+where a goal hunts a large monster and every large monster the goals name
+can be captured, and not where a goal asks for a capture already (a kill
+fails that quest). No window holds it with
 Unseen, which leaves a monster never fought, nor with No Traps, which leaves
 no way to capture one.
 
@@ -468,8 +472,10 @@ every pact perk.
 The quest's state (its object's `+0` byte: 0 under way, 1 completed or
 timed out, 2 rewards) tells the two apart. Capture or nothing's monsters are
 those the disc's own quests hunt (`capturableMonsters`; elder dragons,
-Akantor, Ukanlos and the like aren't); a kill is a large monster seen alive
-whose health reaches 0, as a captured one keeps its health. The pouch and
+Akantor, Ukanlos and the like aren't); a kill is a target seen alive
+whose health reaches 0, as a captured one keeps its health. The targets are
+read from the quest object's goals as set (`+0x738`: flags `0x11`, a hunt in
+use, and the emID), which the Added monster's release writes its hunt into. The pouch and
 item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
 item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
 quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
