@@ -743,7 +743,7 @@ test("an engaged elite walks off to the hunter's area, and stays engaged while t
   for (const at of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + at), 3);
   assert.equal(q.cpu.u16(m + 0x540), 0xffff);
   assert.equal(q.cpu.u16(m + 0x514), 1800);
-  assert.equal(q.cpu.u16(m + 0x550), 0, "it leaves at once");
+  assert.equal(q.cpu.u16(m + 0x550), 60, "it leaves in 2 s");
   assert.equal(q.cpu.u8(m + 0x769), 60, "and moves quicker");
 
   // Stepping (mode 2) is left to the game's own path.
@@ -827,7 +827,7 @@ test("the chase leaves alone what it shouldn't: bad areas, moves with their own 
   assert.equal(q.cpu.u16(m + 0x550), 5000);
 });
 
-test("the area time runs out once per change of area, and the engagement is held for a while", () => {
+test("the area time is cut to 2 s once per change of area, and the engagement is held for a while", () => {
   const q = quest(100);
   const m = q.monster(0);
   q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
@@ -839,7 +839,7 @@ test("the area time runs out once per change of area, and the engagement is held
   };
   apart(4);
   q.frame();
-  assert.equal(q.cpu.u16(m + 0x550), 0);
+  assert.equal(q.cpu.u16(m + 0x550), 60);
   // The game sets it again: it's left alone while the areas stay the same.
   apart(4);
   q.frame();
@@ -847,7 +847,7 @@ test("the area time runs out once per change of area, and the engagement is held
   // A new area is a new chase.
   apart(5);
   q.frame();
-  assert.equal(q.cpu.u16(m + 0x550), 0);
+  assert.equal(q.cpu.u16(m + 0x550), 60);
 
   // The engagement is held for 1800 frames at most, then runs down as the game has it.
   q.cpu.setU16(m + 0x514, 7);
@@ -859,7 +859,165 @@ test("the area time runs out once per change of area, and the engagement is held
   q.cpu.setU16(HUNTER + 0x29a, 267);
   apart(5);
   q.frame();
-  assert.equal(q.cpu.u16(m + 0x550), 0);
+  assert.equal(q.cpu.u16(m + 0x550), 60);
+});
+
+test("a hunter who walks in before the elite has left gives back the area time that was cut", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
+  q.frame();
+  // It arrives in area 4 on its way, with the game's 5000 frames there; the hunter is in area 3.
+  const arrive = (area: number) => {
+    q.cpu.setU16(m + 0x29a, area);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x550, 5000);
+  };
+  const hunterIn = (area: number) => q.cpu.setU16(HUNTER + 0x29a, area);
+  hunterIn(3);
+  arrive(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 60, "cut while they're apart");
+
+  // The hunter walks in while it's still there: the cut time is given back, once.
+  q.cpu.setU16(m + 0x550, 30);
+  hunterIn(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 5000, "given back");
+  q.cpu.setU16(m + 0x550, 30);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 30, "only once");
+
+  // Arriving where the hunter is: the game's own time stands, the cut from before isn't brought back.
+  hunterIn(3);
+  arrive(4);
+  q.frame();
+  arrive(5);
+  q.cpu.setU16(m + 0x550, 4000);
+  hunterIn(5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 4000, "its own time where it arrived");
+
+  // A time above the linger is the game's (set anew): left alone.
+  hunterIn(3);
+  arrive(4);
+  q.frame();
+  q.cpu.setU16(m + 0x550, 61);
+  hunterIn(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 61, "a time the game set since");
+
+  // A time at or under the linger to begin with isn't cut, so nothing is given back.
+  hunterIn(3);
+  arrive(5);
+  q.cpu.setU16(m + 0x550, 40);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 40, "not cut");
+  hunterIn(5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 40, "nothing to give back");
+
+  // Cut in one area, then in another the hunter comes to: not the first area's time.
+  hunterIn(3);
+  arrive(4);
+  q.frame();
+  q.cpu.setU16(m + 0x29a, 5);
+  q.cpu.setU16(m + 0x550, 20);
+  hunterIn(5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 20, "a cut in another area");
+
+  // The hunter changing area while it waits keeps the cut it had, and its time isn't cut again.
+  hunterIn(3);
+  arrive(4);
+  q.frame();
+  q.cpu.setU16(m + 0x550, 45);
+  hunterIn(2);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 45, "not cut again");
+  hunterIn(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 5000, "still given back");
+
+  // Together, then the hunter goes back the way they came: cut again, so it follows.
+  hunterIn(3);
+  q.cpu.setU16(m + 0x550, 5000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 60, "follows back the way they came");
+
+  // No longer engaged when the hunter walks in: the game's time stands.
+  hunterIn(3);
+  arrive(5);
+  q.frame();
+  q.cpu.setU8(m + 0x503, 0);
+  q.cpu.setU16(m + 0x550, 30);
+  hunterIn(5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 30, "not engaged");
+  // Engaged again later in that area, with the hunter there: the cut went with the engagement.
+  q.cpu.setU8(m + 0x503, 1);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 30, "a cut from an engagement that ended");
+
+  // Its time run down to 0 (on its way out) when the hunter walks in: left to go.
+  hunterIn(3);
+  arrive(4);
+  q.frame();
+  q.cpu.setU16(m + 0x550, 0);
+  hunterIn(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0, "already leaving");
+
+  // Cut in 4, on to 5 (no time there yet, so no cut), back into 4 where the hunter is: not 4's old time.
+  hunterIn(3);
+  arrive(4);
+  q.frame();
+  q.cpu.setU16(m + 0x29a, 5);
+  q.cpu.setU16(m + 0x550, 0);
+  q.frame();
+  q.cpu.setU16(m + 0x29a, 4);
+  q.cpu.setU16(m + 0x550, 30);
+  hunterIn(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 30, "a cut from an earlier stay in the area");
+});
+
+test("an area time the game sets after the elite arrives is still cut", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+  q.cpu.setU16(m + 0x29a, 4);
+  q.cpu.setU8(m + 0x503, 1);
+  q.cpu.setU16(m + 0x550, 0);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0, "nothing to cut yet");
+  q.cpu.setU16(m + 0x550, 5000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 60, "cut once the game sets it");
+  q.cpu.setU16(m + 0x550, 5000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 5000, "once only");
+});
+
+test("stepping in and out of the elite's area doesn't renew how long it's held engaged", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  q.cpu.setU16(m + 0x29a, 3);
+  q.cpu.setU8(m + 0x503, 1);
+  for (let k = 0; k < 1800; k++) q.frame();
+  // In, and out again the same way: its time is cut so it follows, but the hold has run out.
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  q.cpu.setU16(m + 0x514, 7);
+  q.cpu.setU16(m + 0x550, 5000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x514), 7, "not held again");
+  assert.equal(q.cpu.u16(m + 0x550), 60, "but it follows");
 });
 
 test("an elite doesn't follow the hunter into Base Camp, but stays after them and follows them out", () => {
@@ -887,23 +1045,23 @@ test("an elite doesn't follow the hunter into Base Camp, but stays after them an
     assert.equal(q.cpu.u8(m + 0x769), 10, why);
   };
 
-  // The hunter in area 3: it leaves at once; the game then sets its area time again.
+  // The hunter in area 3: it leaves in 2 s; the game then sets its area time again.
   route();
   q.frame();
-  assert.equal(q.cpu.u16(m + 0x550), 0);
+  assert.equal(q.cpu.u16(m + 0x550), 60);
 
   // The hunter in Base Camp: not sent there, nor its area time run out, but still engaged.
   q.cpu.setU16(HUNTER + 0x29a, CAMP);
   route();
   notSent("the hunter in Base Camp", 1800);
 
-  // Back out into area 3, where they were before: a new change of area, so it leaves at once.
+  // Back out into area 3, where they were before: a new change of area, so it leaves in 2 s.
   q.cpu.setU16(HUNTER + 0x29a, 3);
   route();
   q.frame();
   assert.equal(q.cpu.u16(m + 0x504), 3);
   assert.equal(q.cpu.u16(m + 0x514), 1800);
-  assert.equal(q.cpu.u16(m + 0x550), 0, "out of camp: it leaves at once");
+  assert.equal(q.cpu.u16(m + 0x550), 60, "out of camp: it leaves in 2 s");
 
   // A long stay in camp: engaged for 1800 frames, however often it changes area meanwhile.
   q.cpu.setU16(HUNTER + 0x29a, CAMP);
@@ -926,7 +1084,7 @@ test("an elite doesn't follow the hunter into Base Camp, but stays after them an
   route();
   q.frame();
   assert.equal(q.cpu.u16(m + 0x504), 3);
-  assert.equal(q.cpu.u16(m + 0x550), 0);
+  assert.equal(q.cpu.u16(m + 0x550), 60);
 
   // Out of camp after the game's engagement ran down (its bit cleared): it doesn't.
   q.cpu.setU16(HUNTER + 0x29a, CAMP);
@@ -988,7 +1146,7 @@ test("the chase stops while Base Camp can't be told", () => {
   route();
   q.frame();
   assert.equal(q.cpu.u16(m + 0x504), 3);
-  assert.equal(q.cpu.u16(m + 0x550), 0);
+  assert.equal(q.cpu.u16(m + 0x550), 60);
 });
 
 test("elites follow only where both the renderer and the stage lists were found", () => {

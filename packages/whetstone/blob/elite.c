@@ -45,6 +45,12 @@ extern const u8 rf_elite_idle[];
 #define MAX_AREA 268
 /* Frames (30 a second) an elite stays engaged with a hunter it can't get to, per change of area. */
 #define CHASE_FRAMES 1800
+/*
+ * Frames (30 a second) an elite waits in an area on its way before leaving
+ * for the hunter's: long enough for a hunter walking in as it arrives to
+ * keep it there.
+ */
+#define CHASE_LINGER 60
 
 /* A monster. */
 #define SLOTS 20
@@ -127,6 +133,16 @@ static struct slot {
   /* The chase: the areas (monster's, hunter's) it started for, and frames since. */
   u32 chase_key;
   u32 chase_frames;
+  /* The area time the chase cut to CHASE_LINGER, 0 for none, and the area it was cut in. */
+  s16 cut_stay;
+  u16 cut_area;
+  /*
+   * A cut still to make while they're apart: set at each change of area and
+   * each time they're together, made once its area time is above CHASE_LINGER
+   * (the game may set it a frame or more after it arrives).
+   */
+  u8 cut_owed;
+  u8 pad2[3];
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
@@ -369,8 +385,12 @@ static void boost(u8 *m, struct slot *s) {
  * +0x504 and +0x508, the walk's destination in +0x2E0, the remembered goal
  * +0x540 cleared) and steps there through the neighbours. When it names one,
  * the hunter's area is named instead, and its engagement doesn't run out
- * while they're apart. It also leaves the moment the hunter does (its area
- * time, which makes it leave at 0, is run out) and moves quicker on the way.
+ * while they're apart. It also leaves soon after the hunter does (its area
+ * time, which makes it leave at 0, is cut to CHASE_LINGER) and moves quicker
+ * on the way. A hunter who walks into its area before it has left gives it
+ * back the time that was cut: otherwise it walks off in front of them, and
+ * the game's step between areas, which won't go back the way it came unless
+ * the goal is next door, can take it right round the map to them.
  * Base Camp is safe: it isn't followed there (nor anywhere while the camp
  * can't be told), but it stays engaged, so it follows once they come out.
  */
@@ -381,10 +401,25 @@ static void chase(u8 *m, struct slot *s) {
   u8 *h = *(u8 **)(r + CAMERA_SUBJECT);
   if (!rf_in_ram(h)) return;
   u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  if (!(m[MONSTER_ENGAGED] & (1u << hi))) return;
+  const u16 area = *(u16 *)(m + UNIT_AREA);
+  /* A cut belongs to its area and its engagement: gone once either is. */
+  if (area != s->cut_area) s->cut_stay = 0;
+  if (!(m[MONSTER_ENGAGED] & (1u << hi))) {
+    s->cut_stay = 0;
+    return;
+  }
   u16 goal = *(u16 *)(h + UNIT_AREA);
   if (goal >= MAX_AREA) return;
-  if (*(u16 *)(m + UNIT_AREA) == goal) {
+  s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
+  if (area == goal) {
+    /*
+     * Only a cut still running: at 0 it's on its way out, and above the
+     * linger the game set a time of its own.
+     */
+    if (s->cut_stay && *stay > 0 && *stay <= CHASE_LINGER) *stay = s->cut_stay;
+    s->cut_stay = 0;
+    /* The hunter leaving again, even back the way they came, is cut for. */
+    s->cut_owed = 1;
     rf_monster_to_floor(m, h);
     return;
   }
@@ -393,15 +428,21 @@ static void chase(u8 *m, struct slot *s) {
   const int in_camp = goal == camp;
   /*
    * Once per change of area (going into camp and out again is two): its area
-   * time runs out, and the game's own sets it again in the next. While the
+   * time is cut short, and the game's own sets it again in the next. While the
    * hunter is in camp its own wandering is no change, so its engagement is
    * held for one CHASE_FRAMES however often it moves.
    */
-  u32 key = (in_camp ? 0xffffu : *(u16 *)(m + UNIT_AREA)) << 16 | goal;
+  u32 key = (in_camp ? 0xffffu : area) << 16 | goal;
   if (key != s->chase_key) {
     s->chase_key = key;
     s->chase_frames = 0;
-    if (!in_camp && *(s16 *)(m + MONSTER_AREA_TIMER) > 0) *(s16 *)(m + MONSTER_AREA_TIMER) = 0;
+    s->cut_owed = 1;
+  }
+  if (!in_camp && s->cut_owed && *stay > CHASE_LINGER) {
+    s->cut_owed = 0;
+    s->cut_stay = *stay;
+    s->cut_area = area;
+    *stay = CHASE_LINGER;
   }
   /*
    * Engaged only for so long, so a hunter it can't get to (or who stays in
@@ -439,6 +480,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->enraged = 0;
     s->chase_key = ~0u;
     s->chase_frames = 0;
+    s->cut_stay = 0;
+    s->cut_owed = 0;
     s->base_scale = 0;
     s->written_scale = 0;
     /* Nothing written yet: whatever the materials hold is the base. */
