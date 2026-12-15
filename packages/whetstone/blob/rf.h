@@ -235,6 +235,14 @@ struct rf_save_data {
   u8 hud_width;
   /* 1 once Bulldrome's old seven perks (perks-bulldrome.c) were refunded and cleared */
   u8 bulldrome_island;
+  /* Guild perks (perks.c): 1 once `points_spent` holds what the owned perks cost */
+  u8 points_counted;
+  /*
+   * and the Guild Points spent on perks. The game's own count
+   * (RF_SAVE_GUILD_POINTS) only grows, as the Village board's elder dragon
+   * quests read it; the perks' balance is that less this.
+   */
+  u32 points_spent;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -342,6 +350,8 @@ RF_SAVE_AT(damage_comrade, 3665);
 RF_SAVE_AT(swap_confirm, 3666);
 RF_SAVE_AT(hud_width, 3667);
 RF_SAVE_AT(bulldrome_island, 3668);
+RF_SAVE_AT(points_counted, 3669);
+RF_SAVE_AT(points_spent, 3672);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -474,7 +484,13 @@ __attribute__((weak)) void rf_endless_add_rewards(const u16 *items, u32 n, u8 ca
 /* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
 __attribute__((weak)) u32 rf_poogie_can(void);
 
-/* The save's Guild Points (u32). */
+/*
+ * The save's Guild Points (u32): what the quest end's tally has added up, never
+ * spent by the game. Its Village board shows Kushala Daora, Lunastra,
+ * Chameleos and Teostra only past 5,000, 10,000, 15,000 and 20,000 of it
+ * (`lobby_task`'s board filter, EU 0x09A8A778), so Guild perks spend from
+ * `points_spent` (perks.c, guild_balance), never from this.
+ */
 #define RF_SAVE_GUILD_POINTS 0x696EC
 
 /*

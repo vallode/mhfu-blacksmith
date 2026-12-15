@@ -394,6 +394,9 @@ test("the island's old places move to felyne_perks when it's first read", () => 
     const at = PERKS + (place >> 5) * 4;
     f.cpu.setU32(at, (f.cpu.u32(at) | (1 << (place & 31))) >>> 0);
   }
+  // The load's count of what owned perks cost (perks.c, count_points) reads the island
+  // already; not yet moved, as a save from before the move.
+  f.cpu.setU8(FELYNE_MOVED, 0);
   assert.equal(f.moved(), 0);
   f.skill(0);
   assert.equal(f.hasSkill(0), 1, "Comrade Attack Up moved along with the rest");
