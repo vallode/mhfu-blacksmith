@@ -40,6 +40,15 @@ export const KNOWN_STACKS: readonly [number, number][] = [
 ];
 /** Offset of the u8 carry limit within a record. */
 export const STACK_FIELD = 3;
+/**
+ * The record's u8 of flags at +4 (`iconDeco` in `mhfu-extract`'s
+ * `tables/items.ts`), and its bit for an Account Item: an item the Guild
+ * takes for Pokke Points, whose description ends "(Account Item)". On the
+ * EU disc the bit is set on exactly those 36 items (Mountain Herbs, Royal
+ * Rhino, Dragon Treasure, the eggs and ores carried in quests) and no other.
+ */
+export const FLAGS_FIELD = 4;
+export const ACCOUNT_ITEM_BIT = 0x2;
 
 /**
  * Finds the item table and its buy-price field: the one u32 field that

@@ -659,11 +659,11 @@ static void tie_quest(u8 *header) {
   if (!in_file(rewards) || (rewards & 3)) return;
   const u8 *t = header + rewards;
   for (u32 k = 0; k < MAX_TABLES && *(const u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
-    const u32 items = *(const u32 *)(t + 4);
+    const u32 items = *(const u32 *)(t + TABLE_ITEMS);
     if (!in_file(items) || (items & 1)) continue;
     /* { u16 chance, u16 item, u16 amount }, until a chance of 0xFFFF */
     const u16 *i = (const u16 *)(header + items);
-    for (u32 j = 0; j < 64 && in_file(items + j * 6 + 6) && i[0] != 0xffff; j++, i += 3) {
+    for (u32 j = 0; j < TABLE_ITEMS_MAX && in_file(items + j * 6 + 6) && i[0] != 0xffff; j++, i += 3) {
       tie(i[1]);
     }
   }

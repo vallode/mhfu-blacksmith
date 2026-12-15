@@ -227,6 +227,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
 #define H_QUEST_ID 0x64
+/* The arena sets (the School's own gear): an offset, 0 on a quest the hunter brings their own to. */
+#define H_ARENA 0x7c
 /* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
 #define TRAINING_FIRST 20000
 #define TRAINING_END 23000
@@ -240,6 +242,16 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define TABLE_DRAWS 3
 #define MAX_TABLES 16
 #define MAX_DRAWS 9
+/*
+ * On an arena quest (the Training School's and the Challenge quests, which
+ * have arena sets) the roll draws the main table this many times, whatever
+ * its draws byte says, and no more for Luck (EU 0x0886FC1C: the players
+ * table's flags word +0x6AF14, bit 4). The pact makes its own draws there.
+ */
+#define ARENA_DRAWS 4
+#define TABLE_ITEMS 4    /* the table's items: an offset in the file, { u16 chance, u16 item, u16 amount } until a chance of 0xFFFF */
+#define TABLE_ITEMS_MAX 64
+#define QUEST_SLOTS 16   /* the reward box's slots for the quest's own rewards */
 
 /*
  * The save: reward box (32 slots of item and amount, u16 each; the quest's
@@ -642,6 +654,7 @@ static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact
 static needs_t kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
+static u8 arena_draws;   /* more quest rewards on an arena quest, which the rewards hook draws */
 static rf_offer offer[OFFERS];
 static u8 stamp_age[OFFERS]; /* frames since offer[k] was stamped (0xff = idle) */
 static u8 flash_age[OFFERS]; /* frames since offer[k] was redrawn / retargeted (0xff = idle) */
