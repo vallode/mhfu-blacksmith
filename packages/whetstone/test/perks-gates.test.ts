@@ -243,12 +243,14 @@ test("At Ease is bought into its own save byte, past the perks' bits, and refund
   const before = perks();
   h.press(CROSS);
   assert.equal(h.cpu.u8(AT_EASE), 1);
-  assert.equal(h.cpu.u32(GUILD_POINTS), 440000);
+  assert.equal(h.cpu.u32(GUILD_POINTS) - h.cpu.u32(saved("points_spent")), 440000);
+  assert.equal(h.cpu.u32(GUILD_POINTS), 500000, "the game's count isn't spent");
   assert.deepEqual(perks(), before);
   assert.equal(h.cpu.u16(GATE_AREA), 0, "nothing written past perks[8]");
   h.press(TRIANGLE);
   assert.equal(h.cpu.u8(AT_EASE), 0);
   assert.equal(h.cpu.u32(GUILD_POINTS), 500000);
+  assert.equal(h.cpu.u32(saved("points_spent")), 0);
 });
 
 test("G_VILLAGE is each star's key quests, found from the Village urgents", () => {

@@ -186,7 +186,13 @@ static u8 swallow;
 static u8 locked;
 enum { GREET, TREE, BOARD };
 
+/* The game's count of Guild Points: only ever added to (rf.h, RF_SAVE_GUILD_POINTS). */
 static u32 *guild_points(void) { return (u32 *)(save + RF_SAVE_GUILD_POINTS); }
+/* What's left to spend on perks: the game's count less what perks cost. */
+static u32 guild_balance(void) {
+  const u32 total = *guild_points();
+  return total > data->points_spent ? total - data->points_spent : 0;
+}
 static u32 confirm_button(void) { return rf_swap_mask((u32)rf_reward_confirm); }
 static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_BUTTON_CIRCLE : RF_BUTTON_CROSS; }
 
@@ -429,6 +435,33 @@ static int fogged(u32 r) { return r != NO_REGION && fog[r] == FOG; }
 /* Whether the chart shows perk `p`. */
 static int shown(u32 p) {
   return pact_shown(p) && !fogged(perk_region[p]) && !uncharted(p) && !retired(p);
+}
+/*
+ * Once per save: until 2026-12 a perk took its price off the game's own
+ * count, which the Village board reads for its elder dragon quests (rf.h,
+ * RF_SAVE_GUILD_POINTS). What the owned perks cost goes back on the count and
+ * into `points_spent`, so the balance stays as it was. After Bulldrome's
+ * refund (perks-bulldrome.c), which still pays into the count.
+ */
+/* A refund's price back on the balance: off what was spent, and past that (a perk never paid
+ * for) on the game's count. */
+static void refund_points(u32 cost) {
+  if (data->points_spent >= cost) {
+    data->points_spent -= cost;
+    return;
+  }
+  *guild_points() += cost - data->points_spent;
+  data->points_spent = 0;
+}
+static void count_points(void) {
+  if (data->points_counted) return;
+  u32 spent = 0;
+  for (u32 p = 1; p < PERKS; p++)
+    if (owned(p)) spent += perks[p].cost;
+  u32 *total = guild_points();
+  *total = *total + spent < *total ? 0xffffffffu : *total + spent;
+  data->points_spent = spent;
+  data->points_counted = 1;
 }
 static u32 owned_count(void) {
   u32 n = 0;
@@ -1774,7 +1807,7 @@ static void status(u32 p) {
     line_put(C_MUTED "Not in yet");
   } else {
     /* Muted until one it links from is owned: the routes say which. */
-    line_put(!open_to_buy(p) ? C_MUTED : *guild_points() >= cost ? C_WHITE : C_SOFT_RED);
+    line_put(!open_to_buy(p) ? C_MUTED : guild_balance() >= cost ? C_WHITE : C_SOFT_RED);
     line_number(cost);
     line_put(" GP");
   }
@@ -1977,7 +2010,7 @@ static void tree(u8 *hud, int opened) {
   line_put(C_GOLD "Guild Perks");
   line_print_shadow(x, BY + 6);
   line_put(C_MUTED "Guild Points " C_WHITE);
-  line_number(*guild_points());
+  line_number(guild_balance());
   line_print_shadow_right(RIGHT, BY + 6);
   line_put(I_L I_R C_MUTED " Zoom  " I_SELECT C_MUTED " Islands");
   line_print_shadow(x + 112, BY + 6);
@@ -2201,7 +2234,7 @@ static void zoom_input(u32 p) {
 }
 
 static void buy(void) {
-  *guild_points() -= perks[cursor].cost;
+  data->points_spent += perks[cursor].cost;
   set_owned(cursor, 1);
   sound(SOUND_BOUGHT);
   reveal_wait = 40;
@@ -2241,7 +2274,7 @@ static void tree_input(u32 p) {
       return;
     }
     const u32 cost = perks[cursor].cost;
-    if (!open_to_buy(cursor) || !for_sale(cursor) || *guild_points() < cost || !gates_met(cursor)) {
+    if (!open_to_buy(cursor) || !for_sale(cursor) || guild_balance() < cost || !gates_met(cursor)) {
       sound(SOUND_REFUSED);
       return;
     }
@@ -2256,7 +2289,7 @@ static void tree_input(u32 p) {
       return;
     }
     set_owned(cursor, 0);
-    *guild_points() += perks[cursor].cost; /* what it cost; a deposit stays paid */
+    refund_points(perks[cursor].cost); /* what it cost; a deposit stays paid */
     sound(SOUND_REFUNDED);
   }
 }
@@ -2392,6 +2425,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   tactician_moves_init();
   fortune_init();
   bulldrome_init();
+  count_points();
   tactician_gear_init();
   motion_init();
   calm_init();

@@ -29,12 +29,20 @@ const PERKS = saved("perks");
 const ISLAND = saved("bulldrome_island");
 /** `struct rf_save_data`'s magic (`RF_SAVE_DATA_MAGIC`): a save Whetstone has seen, kept on load. */
 const MAGIC = saved("magic");
+const SPENT = saved("points_spent");
+const COUNTED = saved("points_counted");
 
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
     /^ {4}\{"([^"]+)"/gm,
   ),
 ].map((m) => m[1]!);
+/** Each perk's price, by its place in the chart. */
+const COSTS = [
+  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
+    /^ {4}\{"[^"]+", "(?:[^"\\]|\\.)*", -?\d+, -?\d+, -?\d+, -?\d+, \w+, \d+, (\d+)/gm,
+  ),
+].map((m) => Number(m[1]));
 const at = (name: string) => {
   const k = NAMES.indexOf(name);
   assert.ok(k > 0, name);
@@ -143,7 +151,9 @@ test("an old save's Bulldrome perks are refunded at their price and cleared, onc
 
 test("an old save with none of the old perks only marks the island done", () => {
   const q = quest({ island: 0, perks: [6, 14], points: 100 });
-  assert.equal(q.cpu.u32(GUILD_POINTS), 100);
+  // What the two owned perks cost goes back on the game's count, as spent (perks.c, count_points).
+  assert.equal(q.cpu.u32(SPENT), COSTS[6]! + COSTS[14]!);
+  assert.equal(q.cpu.u32(GUILD_POINTS), 100 + COSTS[6]! + COSTS[14]!);
   assert.equal(q.bit(6), 1, "the Field Guide before it kept");
   assert.equal(q.bit(14), 1, "Cephadrome's first perk after it kept");
   assert.equal(q.cpu.u8(ISLAND), 1);
@@ -151,8 +161,30 @@ test("an old save with none of the old perks only marks the island done", () => 
 
 test("a save past the change keeps its Bulldrome perks", () => {
   const q = quest({ island: 1, perks: [7, 8, 9], points: 100 });
-  assert.equal(q.cpu.u32(GUILD_POINTS), 100);
+  const cost = COSTS[7]! + COSTS[8]! + COSTS[9]!;
+  assert.equal(q.cpu.u32(GUILD_POINTS) - q.cpu.u32(SPENT), 100, "the balance as it was");
+  assert.equal(q.cpu.u32(GUILD_POINTS), 100 + cost);
   assert.deepEqual([7, 8, 9].map(q.bit), [1, 1, 1]);
+});
+
+test("an old save's owned perks go back on the game's count once, as spent", () => {
+  // A save from before the spent count: Bulldrome Stand (7) bought, its price taken off the count.
+  const q = quest({ island: 1, perks: [6, 7], points: 15000 - COSTS[6]! - COSTS[7]! });
+  assert.equal(q.cpu.u8(COUNTED), 1);
+  assert.equal(q.cpu.u32(GUILD_POINTS), 15000, "the Village board's elder dragons are back");
+  assert.equal(q.cpu.u32(SPENT), COSTS[6]! + COSTS[7]!);
+  // Loaded again, or with another perk owned since: counted already, nothing changes.
+  q.own("Bulldrome Stand");
+  q.g.init();
+  assert.equal(q.cpu.u32(GUILD_POINTS), 15000);
+  assert.equal(q.cpu.u32(SPENT), COSTS[6]! + COSTS[7]!);
+});
+
+test("a save with no perks owned is counted with nothing spent", () => {
+  const q = quest({ island: 1, perks: [], points: 2500 });
+  assert.equal(q.cpu.u8(COUNTED), 1);
+  assert.equal(q.cpu.u32(SPENT), 0);
+  assert.equal(q.cpu.u32(GUILD_POINTS), 2500);
 });
 
 test("Bulldrome Stand holds a limping Bulldrome's call to move on, and lets go after", () => {

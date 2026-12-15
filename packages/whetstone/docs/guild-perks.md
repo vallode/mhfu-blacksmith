@@ -1,7 +1,7 @@
 # Guild perks
 
-`guild.perks`: Guild Points, which the game otherwise only counts towards
-an award, buy perks that last. The Guild Hall Felyne keeps them: talking to
+`guild.perks`: Guild Points, which the game otherwise only counts (towards
+an award, and the Village board's elder dragon quests), buy perks that last. The Guild Hall Felyne keeps them: talking to
 her, she greets the hunter in her dialogue box ("× See the perks", "○
 Leave"; ○ and × swap on JP), then opens the tree, drawn as an azure sea chart
 framed underneath MHFU's crenellated card border (0x8001 window-border sprites),
@@ -416,7 +416,23 @@ What it found (EU and JP (FUC), the same code at other addresses;
   `+0x39` to 1. Its pages go through the EBOOT's `show_message(hud, text,
 progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   and `~B` button icons, `progress` -1 for the whole text at once.
-- Guild Points are the save's u32 at `+0x696EC`.
+- Guild Points are the save's u32 at `+0x696EC`: the quest end's tally adds
+  each quest's points to it (EU 0x0885058C, header `+0x3C` on a clear, `+0x40`
+  on a fail), up to 9,999,999, and the game never takes from it. Its Village
+  board reads it (`lobby_task`'s board filter, EU 0x09A8A778, through
+  `game_sub`'s conditions, EU 0x09C19580): Kushala Daora's 4★ quests show
+  once The Ruler of the Snow (10302) is cleared and it's 5,000 or more,
+  Lunastra's and Chameleos's 5★ once Absolute Power (10401) is cleared and
+  it's 10,000 and 15,000, Teostra's 6★ once A Troublesome Pair (10501) is
+  cleared and it's 20,000. Once the first quest of a pair is cleared, the
+  pair takes turns by save flags and the count isn't read again. So perks
+  never take from it: the save's Whetstone data keeps what they cost
+  (`points_spent`), the chart shows and spends the count less that, and a
+  refund gives it back there (past it, for a perk never paid for, onto the
+  count). Until 2026-12 perks took their price off the count, which could
+  keep those quests off the board; a save from then gets what its owned perks
+  cost back on the count, as spent, the first time it loads (`count_points`,
+  after Bulldrome's refund).
 - The HUD draws about 3,600 fills a frame (`fill`, EU 0x0882D8DC): 3,588
   drew on the design board's fill page and 3,838 crashed the game. Text and
   the game's own HUD share the list, so the tree stops at 2,500; its busiest
