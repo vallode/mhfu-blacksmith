@@ -418,7 +418,10 @@ function hall({
       carriesSkill = answer;
     },
     skillChecks: () => skillChecks,
-    points: () => cpu.u32(GUILD_POINTS),
+    /** The perks' balance: the game's count less what perks cost (blob/perks.c). */
+    points: () => cpu.u32(GUILD_POINTS) - cpu.u32(saved("points_spent")),
+    /** The game's own count, which perks never take from. */
+    total: () => cpu.u32(GUILD_POINTS),
     perks: () => NAMES.filter((n, k) => k > 0 && owns(n)),
     own,
     /** The chosen perk's name on the panel. */
@@ -637,6 +640,18 @@ test("an owned Nerve answers for its monster and its variants; others run the ga
   assert.equal(g.skillChecks(), 1);
 });
 
+test("the chart shows the game's count less what perks cost, and none past it", () => {
+  const h = hall({ points: 9000 });
+  h.cpu.setU32(saved("points_spent"), 4000);
+  h.open();
+  h.press(CROSS);
+  assert.equal(h.shown()[1], "Guild Points 5,000");
+  h.cpu.setU32(saved("points_spent"), 12000);
+  h.press(0);
+  assert.equal(h.shown()[1], "Guild Points 0");
+  assert.equal(h.total(), 9000);
+});
+
 test("Master Surveyor wants every survey; bought, a refund gives its price back", () => {
   const h = hall({ board: true, points: 250000 });
   h.own("Chart Room", "Chart Table", ...SURVEYS.slice(1));
@@ -664,6 +679,7 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
   assert.equal(h.shown().at(-1), " Buy   Leave");
   h.press(CROSS);
   assert.equal(h.points(), 50000);
+  assert.equal(h.total(), 250000, "the game's count isn't spent: the Village board reads it");
   assert.ok(h.perks().includes("Master Surveyor"));
   assert.deepEqual(h.sounds, [21, 25]);
   const s = h.shown();
@@ -698,6 +714,7 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
   walk(h, RIGHT, "Volcano Survey");
   h.press(TRIANGLE);
   assert.equal(h.points(), 254000, "at the tree's edge again: its own price back");
+  assert.equal(h.total(), 254000, "never paid for here: its price goes on the game's count");
   assert.equal(h.press(CIRCLE), 0);
 });
 

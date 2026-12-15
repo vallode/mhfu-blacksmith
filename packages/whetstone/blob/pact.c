@@ -1189,8 +1189,9 @@ void rf_pact_init(u32 reason, u8 *s) {
     struct rf_save_data *d = rf_save_data();
     if (d->pact_marks < TEST_MARKS) d->pact_marks = TEST_MARKS;
     if (d->pact_jackpots < TEST_JACKPOTS) d->pact_jackpots = TEST_JACKPOTS;
+    /* The perks' balance (perks.c): the game's count less what perks cost */
     u32 *points = (u32 *)(s + RF_SAVE_GUILD_POINTS);
-    if (*points < TEST_POINTS) *points = TEST_POINTS;
+    if (*points < TEST_POINTS + d->points_spent) *points = TEST_POINTS + d->points_spent;
   }
   seed = (u32)s ^ 0x9e3779b9;
   state = IDLE;
