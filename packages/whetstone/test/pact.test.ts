@@ -900,8 +900,8 @@ test("capture or nothing isn't offered where a goal asks for a capture already",
   }
 });
 
-/** The supply copy's { item, amount } pairs that are filled. */
-const supplyBox = (q: Quest) =>
+/** The reward box's filled { item, amount } pairs (during a quest, the supply box's copy). */
+const rewardBox = (q: Quest) =>
   Array.from({ length: 32 }, (_, k) => [
     q.cpu.u16(REWARD_BOX + k * 4),
     q.cpu.u16(REWARD_BOX + k * 4 + 2),
@@ -927,7 +927,7 @@ test("capture or nothing stocks the supply box with the trap its monster takes a
     q.cpu.setU16(HEADER + 0x640 + ems.length * 60, 0xffff);
     q.cpu.load(REWARD_BOX, [0x0002_0064]);
     take(q, capture);
-    assert.deepEqual(supplyBox(q), [
+    assert.deepEqual(rewardBox(q), [
       [100, 2],
       ...want.map((i) => [i, 1]),
       [TRANQ_BOMB, 2 * ems.length],
@@ -945,7 +945,7 @@ test("capture or nothing counts a monster listed in two tables once", () => {
   q.cpu.setU16(HEADER + 0x680 + 60, 0xffff);
   take(q, capture);
   assert.deepEqual(
-    supplyBox(q).find(([item]) => item === TRANQ_BOMB),
+    rewardBox(q).find(([item]) => item === TRANQ_BOMB),
     [TRANQ_BOMB, 2],
   );
 });
@@ -955,7 +955,7 @@ test("capture or nothing stacks onto what the box has, up to 99, and leaves a fu
   const a = questOffering(capture).q;
   a.cpu.load(REWARD_BOX, [(98 << 16) | PRTBL_SHOCK, (1 << 16) | TRANQ_BOMB]);
   take(a, capture);
-  assert.deepEqual(supplyBox(a), [
+  assert.deepEqual(rewardBox(a), [
     [PRTBL_SHOCK, 99],
     [TRANQ_BOMB, 3],
   ]);
@@ -966,8 +966,8 @@ test("capture or nothing stacks onto what the box has, up to 99, and leaves a fu
     Array.from({ length: 32 }, (_, k) => (1 << 16) | (200 + k)),
   );
   take(b, capture);
-  assert.equal(supplyBox(b).length, 32);
-  assert.ok(supplyBox(b).every(([item]) => item! >= 200));
+  assert.equal(rewardBox(b).length, 32);
+  assert.ok(rewardBox(b).every(([item]) => item! >= 200));
 });
 
 test("lost pouch on a quest that asks for a capture stocks the traps; on any other it doesn't", () => {
@@ -980,7 +980,7 @@ test("lost pouch on a quest that asks for a capture stocks the traps; on any oth
     q.cpu.load(REWARD_BOX, [0x0002_0064]);
     take(q, lost);
     assert.deepEqual(
-      supplyBox(q).map(([item]) => item),
+      rewardBox(q).map(([item]) => item),
       goal === 0x101 ? [100, PRTBL_SHOCK, TRANQ_BOMB] : [100],
     );
   }
@@ -991,7 +991,7 @@ test("lost pouch on a quest that asks for a capture stocks the traps; on any oth
   q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
   take(q, lost);
   assert.deepEqual(
-    supplyBox(q).map(([item]) => item),
+    rewardBox(q).map(([item]) => item),
     [PRTBL_SHOCK, TRANQ_BOMB],
   );
 });
@@ -1149,14 +1149,16 @@ test("the jackpot's zenny keeps the reward within six digits, the speed bonus to
   assert.equal(q.cpu.u32(QUEST + 0x14), 999999);
 });
 
+const moreDraws = reward(/^Quest rewards/);
+
 test("more quest rewards: the main table draws as many more times", () => {
-  const draws = reward(/^Quest rewards/);
-  const { q } = questOffering(draws);
-  const list = take(q, draws);
-  const more = list.find(draws)!;
+  const { q } = questOffering(moreDraws);
+  const more = take(q, moreDraws).find(moreDraws)!;
   assert.equal(amount(more), weightOf(more), "one more draw per weight");
   assert.equal(q.cpu.u8(TABLES + 3), 3 + amount(more));
   assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff, "the file is read afresh next time");
+  q.complete();
+  assert.deepEqual(rewardBox(q), [], "the game's roll makes them, not the pact");
 });
 
 test("more quest rewards are offered only where all of them fit in 9 draws", () => {
@@ -1168,17 +1170,95 @@ test("more quest rewards are offered only where all of them fit in 9 draws", () 
       q.setUpQuest(90000 + base * 1000 + n);
       q.cpu.setU8(TABLES + 3, base);
       q.settle();
-      for (const o of offers(q.frame()).filter(reward(/^Quest rewards/))) seen.add(amount(o));
+      for (const o of offers(q.frame()).filter(moreDraws)) seen.add(amount(o));
     }
     // 7 draws: room for +1 and +2, not +3; 9: none.
     assert.deepEqual([...seen].sort(), base === 7 ? [1, 2] : []);
   }
 });
 
-test("a quest with no reward tables offers no more of them", () => {
+/** A main table's { chance, item, amount } entries, written to the file at +0x7A0 where the test tables point. */
+function setItems(q: Quest, items: number[][]) {
+  [...items.flat(), 0xffff].forEach((w, k) => q.cpu.setU16(HEADER + 0x7a0 + k * 2, w));
+}
+
+/**
+ * An arena quest (the Training School's, a Challenge quest: arena sets at
+ * header +0x7C), its main table's draws byte `byte`: Kut-Ku Coin ×1 by 60,
+ * Blackbelt Ticket ×2 by 40. Its offers.
+ */
+function arenaQuest(q: Quest, n: number, byte = 4) {
+  q.setUpQuest(90000 + n);
+  q.cpu.setU32(HEADER + 0x7c, 0x880);
+  q.cpu.setU32(QUEST + 0x50, HEADER);
+  q.cpu.setU8(TABLES + 3, byte);
+  setItems(q, [
+    [60, 884, 1],
+    [40, 925, 2],
+  ]);
+  q.settle();
+  return offers(q.frame());
+}
+
+/** An arena quest offering more quest rewards, taken; the roll's own 4 (Potions) in the box. */
+function arenaDraws() {
+  const q = quest();
+  for (let n = 1; n < 2000; n++) {
+    if (!arenaQuest(q, n).some(moreDraws)) continue;
+    const more = take(q, moreDraws).find(moreDraws)!;
+    for (let k = 0; k < 4; k++) q.cpu.load(REWARD_BOX + k * 4, [0x0001_0007]);
+    return { q, more: amount(more) };
+  }
+  throw new Error("no offer matched");
+}
+
+test("more quest rewards on an arena quest: drawn from its main table after its own 4, its byte left", () => {
+  const { q, more } = arenaDraws();
+  assert.equal(q.cpu.u8(TABLES + 3), 4, "the roll doesn't read it there");
+  q.complete();
+  const box = rewardBox(q);
+  assert.deepEqual(box.slice(0, 4), Array(4).fill([7, 1]), "the quest's own first");
+  assert.equal(box.length, 4 + more);
+  for (const [id, n] of box.slice(4))
+    assert.ok((id === 884 && n === 1) || (id === 925 && n === 2), `${id} x${n}`);
+  q.complete();
+  assert.equal(rewardBox(q).length, 4 + more, "drawn once");
+});
+
+test("more quest rewards on an arena quest fit in its 4 draws, whatever its byte says", () => {
+  const q = quest();
+  for (const byte of [0, 9]) {
+    const seen = new Set<number>();
+    for (let n = 1; n < 100; n++)
+      for (const o of arenaQuest(q, byte * 1000 + n, byte).filter(moreDraws)) seen.add(amount(o));
+    assert.deepEqual([...seen].sort(), [1, 2, 3], `byte ${byte}`);
+  }
+});
+
+test("an arena quest's draws stop at the quest's 16 slots, need the quest file, and give nothing for an item 0", () => {
+  const full = arenaDraws().q;
+  for (let k = 0; k < 16; k++) full.cpu.load(REWARD_BOX + k * 4, [0x0001_0007]);
+  full.complete();
+  assert.equal(rewardBox(full).length, 16, "none past the quest's slots");
+
+  const cases: [string, (q: Quest) => void][] = [
+    ["no quest file", (q) => q.cpu.setU32(QUEST + 0x50, 0)],
+    ["item 0", (q) => setItems(q, [[100, 0, 1]])],
+    ["no chances", (q) => setItems(q, [[0, 884, 1]])],
+  ];
+  for (const [why, change] of cases) {
+    const { q } = arenaDraws();
+    change(q);
+    q.complete();
+    assert.equal(rewardBox(q).length, 4, why);
+  }
+});
+
+test("a quest with no reward tables offers no more of them, an arena quest too", () => {
   const q = quest();
   for (let n = 1; n < 100; n++) {
     q.setUpQuest(90000 + n);
+    if (n & 1) q.cpu.setU32(HEADER + 0x7c, 0x880);
     q.cpu.setU32(QUEST + 0x5c, 0);
     q.settle();
     for (const o of offers(q.frame())) assert.doesNotMatch(o.reward, /^Quest rewards/);
