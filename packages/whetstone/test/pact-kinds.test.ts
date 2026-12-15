@@ -372,6 +372,59 @@ test("No Flash and No Traps are only offered to a hunter carrying one", () => {
   carrying(/^No Traps/, [0x0001_0000 | PITFALL]);
 });
 
+const TRAPS = /^No Traps/;
+const CAPTURE = /^Capture or nothing/;
+const carryTrap = (q: Quest) => {
+  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, 0x0001_0000 | PITFALL]);
+};
+const together = (list: ReturnType<typeof next>) =>
+  list.some(penalty(TRAPS)) && list.some(penalty(CAPTURE));
+
+test("No Traps and Capture or nothing are never offered together", () => {
+  const q = quest();
+  const seen = { traps: 0, capture: 0 };
+  for (let n = 1; n < 2000 && (seen.traps < 10 || seen.capture < 10); n++) {
+    carryTrap(q);
+    const list = next(q, n);
+    assert.ok(!together(list), list.map((o) => o.penalty).join(", "));
+    seen.traps += +list.some(penalty(TRAPS));
+    seen.capture += +list.some(penalty(CAPTURE));
+  }
+  assert.ok(seen.traps >= 10 && seen.capture >= 10, "both are offered on this quest");
+});
+
+test("Second Look never draws No Traps beside Capture or nothing, nor the other way", () => {
+  const q = perked(PERK.look);
+  let redrawn = 0;
+  for (let n = 1; n < 3000 && redrawn < 20; n++) {
+    carryTrap(q);
+    const before = next(q, n);
+    const at = before.findIndex((o) => TRAPS.test(o.penalty) || CAPTURE.test(o.penalty));
+    if (at < 0) continue;
+    // Another card drawn again, beside the one already in the window.
+    const k = at === 0 ? 1 : 0;
+    for (let j = 0; j < k; j++) q.press(B.right);
+    q.frame(B.square);
+    const after = offers(q.frame());
+    redrawn++;
+    assert.ok(!together(after), `quest ${n}: ${after.map((o) => o.penalty).join(", ")}`);
+  }
+  assert.ok(redrawn >= 20);
+});
+
+test("No Traps isn't offered where a goal asks for a capture", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) {
+    carryTrap(q);
+    q.setUpQuest(90000 + n, 1, "hunt", 50);
+    q.cpu.setU32(HEADER + 0x6c, 0x101);
+    q.settle();
+    assert.ok(!offers(q.frame()).some(penalty(TRAPS)));
+  }
+  // The same hunter on a hunt gets it.
+  carrying(TRAPS, [0x0001_0000 | PITFALL]);
+});
+
 test("No Flash: a flash bomb used fails the quest; other items don't", () => {
   const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
   take(q, penalty(/^No Flash/));
