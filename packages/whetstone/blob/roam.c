@@ -55,7 +55,6 @@ extern const u8 rf_roam_stage_bounds[];
 
 #define ROAM_SPECIES 96
 #define ROAM_MAPS 32 /* map IDs are below this: a bit each in rf_roam_native */
-#define YAMA_TSUKAMI 58 /* the Fortress's other siege monster, whose script waits on its quest */
 #define MAX_STAGE 268
 #define ROOT_ROUTES 0x14 /* the AI root's route lists: u16 stages each, 0 or 0xFFFF... ends one */
 #define ROOT_EXITS 0x18  /* its exits: {u16 stage, s16 count, ...} 8 bytes each, 0xFFFF last */
@@ -162,7 +161,7 @@ static void learn(struct roamer *r, u8 *m) {
   r->seed = 0;
   r->last_area = *(u16 *)(m + UNIT_AREA);
   if (r->em >= ROAM_SPECIES || r->map >= ROAM_MAPS || (rf_roam_native[r->em] >> r->map) & 1) return;
-  if (!rf_em_is_large(rf_em_chunks, r->em) || rf_monster_is_siege(m) || r->em == YAMA_TSUKAMI)
+  if (!rf_em_is_large(rf_em_chunks, r->em) || rf_monster_is_siege(m) || r->em == EM_YAMA_TSUKAMI)
     return;
   if (!rf_in_ram_words(r->root)) return;
   const u16 *s;

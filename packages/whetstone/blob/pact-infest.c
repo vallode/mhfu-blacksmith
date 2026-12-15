@@ -161,12 +161,23 @@ static u32 infest_camp(u32 map) {
   return camp;
 }
 
-/* Whether a set's list (the file's, or none) has an area for `stage`. */
-static int lists_stage(u8 *file, u32 list, u32 stage) {
+/*
+ * Whether an area's entry has small monsters: some record before the end
+ * (an entry may list none). `bound`, where not 0, is the most its records'
+ * offset may be: the header's own, read before the quest's file is loaded.
+ */
+static int smalls_in(u8 *file, const u32 *entry, u32 bound) {
+  if (bound && (entry[3] >= bound - 1 || (entry[3] & 1))) return 0;
+  const u8 *rec = area_records(file, entry);
+  return rf_in_ram(rec) && *(const u16 *)rec != SMALL_END;
+}
+
+/* Whether a set's list (the file's, or none) has small monsters in `stage`; `bound` as smalls_in's. */
+static int lists_stage(u8 *file, u32 list, u32 stage, u32 bound) {
   if (!list) return 0;
   const u32 *e = (const u32 *)at_file(file, list);
   for (u32 a = 0; a < INFEST_AREAS && rf_in_ram_words(e) && e[0]; a++, e += 4) {
-    if ((e[0] & 0xffff) == stage) return 1;
+    if ((e[0] & 0xffff) == stage && smalls_in(file, e, bound)) return 1;
   }
   return 0;
 }
@@ -188,10 +199,30 @@ static u32 file_sets(u8 *q, const u8 *header, u32 *sets) {
   return n;
 }
 
+/* The siege maps (header +0x68): no quest on them has small monsters but in one area, so there are none to copy. */
+#define MAP_FORTRESS 1
+#define MAP_TOWER_2 14
+
+/*
+ * Whether the quest is a siege's: on the Fortress or Tower 2, or a large
+ * monster its tables list is Lao-Shan Lung (and Ashen), Shen Gaoren or Yama
+ * Tsukami.
+ */
+static int is_siege(u8 *header) {
+  if (header[H_MAP] == MAP_FORTRESS || header[H_MAP] == MAP_TOWER_2) return 1;
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  for (u32 i = 0; i < n; i++) {
+    const u32 em = *(const u16 *)r[i];
+    if (rf_em_is_siege(em) || em == EM_YAMA_TSUKAMI) return 1;
+  }
+  return 0;
+}
+
 /*
  * Whether Infested means anything on the quest: small monsters in two areas
- * or more once the map's are added, and no goal of the quest's a small
- * monster's (more of them would only help).
+ * or more once the map's are added, no goal of the quest's a small
+ * monster's (more of them would only help), and no siege.
  */
 static int infest_fits(u8 *header) {
   if (!infest_spawn_found() || !infest_data()) return 0;
@@ -200,6 +231,7 @@ static int infest_fits(u8 *header) {
   if ((id >= TRAINING_FIRST && id < TRAINING_END) || (id >= CHALLENGE_FIRST && id < CHALLENGE_END) || rank == 3 || rank == 4) return 0;
   /* Nor Snappy Litter!, whose pack needs the free slots, nor an endless hunt, as Added monster leaves them be. */
   if ((rf_endless_on && rf_endless_on()) || (rf_overrun_on && rf_overrun_on())) return 0;
+  if (is_siege(header)) return 0;
   for (u32 g = 0; g < 2; g++) {
     const u32 flags = *(u32 *)(header + H_GOALS + g * 8), em = *(u16 *)(header + H_GOALS + g * 8 + 4);
     if ((flags & 3) == GOAL_HUNT && em > 0 && em < SPECIES && !rf_em_is_large(rf_em_chunks, em)) return 0;
@@ -218,13 +250,13 @@ static int infest_fits(u8 *header) {
   if (first && (first >= QUEST_BYTES || (first & 3))) first = 0;
   if (first) {
     const u32 *e = (const u32 *)(header + first);
-    for (u32 a = 0; a < INFEST_AREAS && (u32)(e + 4) <= (u32)(header + QUEST_BYTES) && e[0]; a++, e += 4) areas++;
+    for (u32 a = 0; a < INFEST_AREAS && (u32)(e + 4) <= (u32)(header + QUEST_BYTES) && e[0]; a++, e += 4) areas += smalls_in(header, e, QUEST_BYTES);
   }
   if (camp) {
     const u8 *entry = donors;
     for (u32 d = 0; d < count; d++, entry = infest_next(entry)) {
       const u32 stage = *(const u16 *)entry;
-      if (stage != camp && !lists_stage(header, first, stage)) areas++;
+      if (stage != camp && !lists_stage(header, first, stage, QUEST_BYTES)) areas++;
     }
   }
   return areas >= 2;
@@ -346,18 +378,21 @@ static void infest_seal(u8 *q) {
     u32 *list = infest_lists[s], a = 0;
     if (sets[s]) {
       const u32 *e = (const u32 *)at_file(file, sets[s]);
-      for (; a < INFEST_AREAS && rf_in_ram_words(e) && e[0]; a++, e += 4) {
+      for (u32 i = 0; i < INFEST_WALK && a < INFEST_AREAS && rf_in_ram_words(e) && e[0]; i++, e += 4) {
+        /* An area listed with none: left out, so the map's donor fills it (the game finds the first entry for a stage). */
+        if (!smalls_in(file, e, 0)) continue;
         for (u32 w = 0; w < 4; w++) list[a * 4 + w] = e[w];
         each_record(file, e, top_up, stage);
         /* The hunter's area has its species loaded: swapped once they leave. */
         if ((e[0] & 0xffff) == stage) infest_later = (u16)stage;
         else swap_area(file, e);
+        a++;
       }
     }
     const u8 *entry = donors;
     for (u32 d = 0; d < count && a < INFEST_AREAS; d++, entry = infest_next(entry)) {
       const u32 area = *(const u16 *)entry;
-      if (area == camp || lists_stage(file, sets[s], area)) continue;
+      if (area == camp || lists_stage(file, sets[s], area, 0)) continue;
       /* One copy a donor, whichever sets take it, as the game shares an area's group. */
       if (taken[d] < 0) taken[d] = (s8)infest_take(entry, copies++);
       list[a * 4] = area;
