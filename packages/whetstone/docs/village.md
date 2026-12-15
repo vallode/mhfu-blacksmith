@@ -518,11 +518,28 @@ after saving in bed or finishing a quest and returning to town, with zero
     same, so the light never jumps in strength. It is half as strong 80
     units from the fly and gone within a few metres, so only a fly close by
     shows on armour. Layer 5's tail turns it off before drawing the flies.
-  - The Kitchen keeps its fire and stays the warmest room. Only the view
+  - The Kitchen keeps its fire and stays the warmest room. The view
     through its windows is graded (static `mesh[0..1]`: the mountain
-    backdrop `tex[13]` and `tex[20..28]`), the sunbeams `tex[42]` go, the
-    room's vertex colours dim a little towards warm, and the light on the
-    hunter and the chefs dims and turns to firelight.
+    backdrop `tex[13]` and `tex[20..28]`), as are the icicles hanging
+    outside them (`tex[18]`), the sunbeams `tex[42]` go, the room's vertex
+    colours dim a little towards warm, and the light on the hunter and the
+    chefs dims and turns to firelight. The room's vertex colours (static
+    `mesh[2..6]`) hold the snow light falling in at its openings by day,
+    bright and blue, which a flat dimming left looking like day behind the
+    notice board. A vertex bluer than red loses its blue and its
+    brightness above the room's shade first (`room_shade`); the rest, the
+    fire's side among it, only dims. Three in four of those vertices are a
+    single 4-bit step bluer than red, so one step takes most of the change.
+  - Palettes are graded in whichever of the GE's four formats they are
+    kept in (`read_entry`, `write_entry`). Most are RGBA8888, but a few are
+    RGBA5551: the Kitchen's snowy greenery outside, `tex[22]`, which shows
+    as a strip beside the notice board, and the Farm's `tex[39]`, the wood
+    of two of its props (dynamic `mesh[9]` and `mesh[68]`). The Hall's
+    three (`tex[6]`, `tex[7]`, `tex[23]`) are kept as by day. Those are the
+    only 16-bit palettes in the stage packs. In 16 bits the sky, the baked
+    shadows and what goes black are left: their few dark steps or faint
+    alpha would not survive 5 bits or a 1-bit alpha. An entry is written
+    back to its nearest step, so it isn't darkened by the rounding.
   - The Gathering Hall is torchlit by day already, so its fog and lights
     stay. What goes dark is the daylight: the mountains past its doorways
     (`tex[1]`, static `mesh[0]`), the snow outside (`tex[20]`), the light

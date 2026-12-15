@@ -110,12 +110,22 @@ static inline void rf_play_sound(u32 id) {
   rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
-/* The START menu's confirm and back buttons, × and ○ where the disc has none. */
-static inline u32 rf_confirm_button(void) {
+/* The START menu's confirm on this disc, × where the disc has none: for choosing its icon. */
+static inline u32 rf_disc_confirm(void) {
   return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
 }
+/* Whether the disc confirms on ×: ~B01 is confirm's icon, ~B00 back's (swapped or not). */
+static inline int rf_confirm_is_cross(void) { return rf_disc_confirm() == RF_BUTTON_CROSS; }
+
+/* The START menu's confirm and back buttons, as pressed (rf_swap_mask). */
+static inline u32 rf_confirm_button(void) { return rf_swap_mask(rf_disc_confirm()); }
 static inline u32 rf_back_button(void) {
-  return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
+  return rf_swap_mask(rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE);
+}
+
+/* The text code that draws the face button `mask` (○ or ×) as it is, past the swap's icons. */
+static inline const char *rf_face_glyph(u32 mask) {
+  return rf_swap_mask(mask) == RF_BUTTON_CIRCLE ? "~B00" : "~B01";
 }
 
 /* Text: a string's length; and writing `s`, or `n` in decimal, at `p`, unterminated, to after it. */

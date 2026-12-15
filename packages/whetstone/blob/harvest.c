@@ -606,7 +606,7 @@ static void menu(u8 *arg) {
   u8 *hud = *rf_log_object, *printer = *rf_printer;
   if (!hud || !printer) return;
   const u32 pressed = ((u32(*)(u8 *))rf_buttons)(save);
-  if (card_open && (pressed & BUTTON_CROSS)) card_open = 0;
+  if (card_open && (pressed & rf_swap_mask(BUTTON_CROSS))) card_open = 0;
   if (holds) {
     /* The game's " :" after the button, from the same messages. */
     const u32 prefix = rf_call8(m->game, m->args[0], *(const u16 *)rf_prompt_prefix, 0, 0, 0, 0, 0, 0);

@@ -169,7 +169,11 @@ function makeMinimalTmh(count: number): Buffer {
   return Buffer.concat([hdr, ...imgs]);
 }
 
-function makeSyntheticSt139Pac(shape = { staticMeshes: 22, dynamicMeshes: 20, textures: 42 }): {
+function makeSyntheticSt139Pac(
+  shape = { staticMeshes: 22, dynamicMeshes: 20, textures: 42 },
+  /** Static mesh 4's vertices, in place of the Item Shop's two. */
+  roomVertices?: { color: number; pos: [number, number, number] }[],
+): {
   pac: Buffer;
   shopVertOff: number;
   roofVertOff: number;
@@ -184,7 +188,7 @@ function makeSyntheticSt139Pac(shape = { staticMeshes: 22, dynamicMeshes: 20, te
         4,
         {
           blend: 0xdf000032,
-          vertices: [
+          vertices: roomVertices ?? [
             { color: 0xfccc, pos: [10960, -600, 9208] }, // Item Shop interior (below max_y -480)
             { color: 0xfccc, pos: [10960, -250, 9208] }, // Shop roof (above max_y -480)
           ],
@@ -510,8 +514,8 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   const { cpu, blob, hooks } = setupRuntime();
   const initPacStub = hooks.calls[2]!;
   const rollFn = blob.symbols.get("rf_village_night_roll")!;
-  const load = (stage: number, shape?: Parameters<typeof makeSyntheticSt139Pac>[0]) => {
-    const sample = makeSyntheticSt139Pac(shape);
+  const load = (stage: number, ...args: Parameters<typeof makeSyntheticSt139Pac>) => {
+    const sample = makeSyntheticSt139Pac(...args);
     cpu.write(PAC_ADDR, sample.pac);
     cpu.setU16(SAVE + SAVE_STAGE, stage);
     cpu.call(initPacStub, [0, PAC_ADDR, 1]);
@@ -545,7 +549,38 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   );
 
   // The Kitchen (0x0d): indoors, so only the view through the windows is graded.
-  const kitchen = load(0x0d, { staticMeshes: 7, dynamicMeshes: 47, textures: 49 });
+  const kitchen = load(0x0d, { staticMeshes: 7, dynamicMeshes: 47, textures: 49 }, [
+    { color: 0xffdd, pos: [4300, 100, 5800] }, // by the far wall, in the snow light falling in by day
+    { color: 0xf666, pos: [4300, 100, 5900] }, // by the far wall, in shade
+    { color: 0xfcdf, pos: [5324, 58, 5250] }, // by the oven, warm by day
+    { color: 0xfdcc, pos: [4300, 100, 5700] }, // a step bluer than red, in the snow light
+    { color: 0xfccc, pos: [4300, 100, 5600] }, // as bright, but neutral
+    { color: 0xf633, pos: [4300, 100, 5500] }, // bluer than red, but dim
+    { color: 0xf333, pos: [4300, 100, 5400] }, // as dim, but neutral
+  ]);
+  const nibbles = (n: number) => {
+    const c = cpu.u16(PAC_ADDR + kitchen.shopVertOff + n * 12);
+    return [c & 0xf, (c >> 4) & 0xf, (c >> 8) & 0xf];
+  };
+  const [daylit, shade, oven] = [nibbles(0), nibbles(1), nibbles(2)];
+  assert.ok(daylit[2]! <= daylit[0]!, "the snow light's blue is gone");
+  assert.ok(daylit[0]! <= 6, "and its brightness");
+  assert.ok(daylit[0]! / shade[0]! < 0xd / 0x6, "the daylit side sinks towards the shade");
+  assert.deepEqual(
+    [shade, oven],
+    [
+      [4, 3, 3],
+      [10, 8, 6],
+    ],
+    "the rest of the room only dims, as before",
+  );
+  const [step, neutral, dimStep, dimNeutral] = [nibbles(3), nibbles(4), nibbles(5), nibbles(6)];
+  assert.ok(
+    step[2]! < step[0]! && step[0]! < neutral[0]!,
+    "a step of blue is most of the snow light: it sinks",
+  );
+  assert.ok(step[2]! > 0, "but not to black");
+  assert.deepEqual(dimStep, dimNeutral, "a dim vertex loses its blue too, but no brightness");
   assert.equal(cpu.u8(PAC_ADDR + kitchen.lgtOff + 2), NIGHT_FOG_RED);
   assert.equal(f32(PAC_ADDR + kitchen.lgtOff + 0x0a), 100000, "the Kitchen's fog range stays");
   assert.ok(
@@ -555,6 +590,77 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   assert.deepEqual(pal(kitchen, 5, 15), day, "food and furniture keep their colours");
   assert.ok(pal(kitchen, 13, 15)[1]! < 60, "the mountains outside are dark");
   assert.ok(pal(kitchen, 24, 15)[0]! < 120, "the trees outside are graded");
+
+  // 16-bit palettes: the greenery outside the Kitchen's windows (tex[22]) is RGBA5551. Each format
+  // is graded as its colours would be in 8888 (tex[23], also graded), to the nearest step.
+  const tex = (s: { tmhOff: number }, image: number) =>
+    s.tmhOff + 16 + image * IMAGE_BYTES + PALETTE_AT;
+  const kitchenShape = { staticMeshes: 7, dynamicMeshes: 47, textures: 49 };
+  const formats = [
+    { fmt: 0, bits: [5, 6, 5, 0], words: [0xffff, 0x07e0, 0x201f, 0x0841] },
+    { fmt: 1, bits: [5, 5, 5, 1], words: [0xffff, 0x83e0, 0xfc1f, 0x8421, 0x7fff] },
+    { fmt: 2, bits: [4, 4, 4, 4], words: [0xffff, 0xf0f0, 0x8f0f, 0xf111] },
+  ];
+  const decode = (word: number, bits: number[]) => {
+    let shift = 0;
+    return bits.map((n, k) => {
+      if (n === 0) return 255;
+      const v = (word >> shift) & ((1 << n) - 1);
+      shift += n;
+      return k === 3 && n === 1 ? v * 255 : Math.floor((v * 255) / ((1 << n) - 1));
+    });
+  };
+  for (const { fmt, bits, words } of formats) {
+    const sample = makeSyntheticSt139Pac(kitchenShape);
+    sample.pac.writeUInt32LE(fmt, tex(sample, 22) - 8);
+    words.forEach((w, c) => {
+      sample.pac.writeUInt16LE(w, tex(sample, 22) + c * 2);
+      sample.pac.set(decode(w, bits), tex(sample, 23) + c * 4);
+    });
+    cpu.write(PAC_ADDR, sample.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x0d);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    words.forEach((w, c) => {
+      const got = decode(cpu.u16(PAC_ADDR + tex(sample, 22) + c * 2), bits);
+      const want = cpu.bytes(PAC_ADDR + tex(sample, 23) + c * 4, 4);
+      bits.forEach((n, k) => {
+        if (n === 0) return;
+        const half = n === 1 ? 0 : Math.ceil(255 / ((1 << n) - 1) / 2) + 1;
+        const expect = n === 1 ? (w >> 15) * 255 : want[k]!;
+        assert.ok(
+          Math.abs(got[k]! - expect) <= half,
+          `format ${fmt}, entry ${c}, channel ${k}: ${got[k]} is ${expect} to the nearest step`,
+        );
+      });
+    });
+    assert.ok(
+      decode(cpu.u16(PAC_ADDR + tex(sample, 22)), bits)[0]! < 128,
+      `format ${fmt}: the snow is dark by night`,
+    );
+  }
+  // Left as they are: a 16-bit palette whose role needs more than 16 bits (the sunbeams, tex[42],
+  // go black by their alpha), a format past the GE's four, and palettes whose entries run past their
+  // image, also by so many that counting their bytes overflows.
+  for (const [image, fmt, entries] of [
+    [42, 1, 16],
+    [22, 4, 16],
+    [22, 1, 1000],
+    [22, 1, 0x80000001],
+    [22, 3, 0x40000001],
+  ] as const) {
+    const sample = makeSyntheticSt139Pac(kitchenShape);
+    sample.pac.writeUInt32LE(fmt, tex(sample, image) - 8);
+    sample.pac.writeUInt32LE(entries, tex(sample, image) - 4);
+    const before = Buffer.from(sample.pac.subarray(tex(sample, image), tex(sample, image) + 64));
+    cpu.write(PAC_ADDR, sample.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x0d);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    assert.deepEqual(
+      [...cpu.bytes(PAC_ADDR + tex(sample, image), 64)],
+      [...before],
+      `tex[${image}], format ${fmt}, ${entries} entries: left as it was`,
+    );
+  }
 
   // The Gathering Hall (0x55): its fog and torchlight stay; the mountains past the doorway and the
   // daylight go dark.

@@ -10,6 +10,9 @@
  *   tells the disc it's on Whetstone's server; it won't go online elsewhere.
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
+ * - Away: a player out of the village (on a quest) draws no ghosts, so it's
+ *   sent each peer's state only when the peer changes place, and every
+ *   AWAY_EVERY_MS to keep the peer counted online; no identities.
  * - Batching: what a connection is sent within flushMs goes out in one write.
  * - Linking (optional): PDP datagrams a Whetstone disc sends to the beacon's
  *   MAC go to link.ts, never to a player, and its answers come back as
@@ -214,6 +217,13 @@ const PTP_EARLY_MAX = 64 * 1024;
 const RADIUS_MS = 250;
 /** A sender's identity goes to a player at most this often, unless it changes. */
 const IDENTITY_EVERY_MS = 2000;
+/**
+ * A player out of the village is sent a peer's state at most this often, unless
+ * the peer changes place: the disc counts a peer online for 10 s after its last.
+ */
+const AWAY_EVERY_MS = 3000;
+/** A ghost state's move when Online is going off (with in_village 0), in either version. */
+const MOVE_GONE = 4;
 
 /** The stock server's default chat interval and its slow-down line. */
 const CHAT_MIN_INTERVAL_MS = 1000;
@@ -317,11 +327,18 @@ class Conn {
   max2 = Infinity;
   radiusAt = -Infinity;
   sentAt?: Map<Conn, { at: number; sig: number }>;
+  /** What of each sender's state it was last given while away from the village (awayDue). */
+  awaySent?: WeakMap<Conn, { at: number; sig: number }>;
 
   constructor(
     readonly kind: "ctl" | "po",
     readonly link: Link,
   ) {}
+}
+
+/** A PDP socket whose own last ghost state says it's out of the village: on a quest. */
+function away(conn: Conn): boolean {
+  return conn.ghost !== undefined && !conn.ghost.inVillage;
 }
 
 export class Hub {
@@ -812,9 +829,8 @@ export class Hub {
         continue;
       }
       const kind = ghostKind(payload);
-      // Where it is matters only to interest.
-      const ghost =
-        this.options.interest && (kind === V1 || kind === STATE) ? readGhost(payload) : undefined;
+      // Where it is matters to interest, and to whether the player is away.
+      const ghost = kind === V1 || kind === STATE ? readGhost(payload) : undefined;
       if (kind !== OPAQUE) this.heard(conn, payload, kind, ghost);
       if (dmac === BROADCAST_NUMBER) {
         this.totals.pdpBroadcasts++;
@@ -837,7 +853,16 @@ export class Hub {
   /** What a PDP socket's ghost packet says of it: its version, place and identity. */
   private heard(conn: Conn, payload: Uint8Array, kind: Kind, ghost: Ghost | undefined): void {
     conn.version = kind === V1 ? 1 : 2;
-    if (ghost) conn.ghost = ghost;
+    if (ghost) {
+      const was = away(conn);
+      conn.ghost = ghost;
+      // Off to a quest or back: what it was given before goes, so on its return each
+      // sender's current identity comes with that sender's next state.
+      if (away(conn) !== was) {
+        conn.identities = undefined;
+        conn.awaySent = undefined;
+      }
+    }
     if (kind === V1) {
       if (conn.identity && sameV1Name(payload, conn.identity)) return;
       conn.identity = v1ToIdentity(payload);
@@ -882,26 +907,52 @@ export class Hub {
     if (kind === IDENTITY) {
       // A v1 disc reads names from the state packets it's sent, and its read stops at a packet
       // of another size: only a socket that has spoken v2 is sent one.
-      if (to.version !== 2 || this.capped(from, to) || !this.identityDue(from, to)) {
+      if (to.version !== 2 || away(to) || this.capped(from, to) || !this.identityDue(from, to)) {
         this.totals.pdpSkipped++;
         return;
       }
       return this.deliver(from, to, payload);
     }
-    if (this.options.interest && to.ghost && !this.interested(from, to, ghost!)) {
+    // Away: no identities either; back in the village, the next ones come through again.
+    if (away(to)) {
+      if (ghost && this.awayDue(from, to, ghost)) this.state(from, to, payload, kind);
+      else this.totals.pdpSkipped++;
+      return;
+    }
+    if (this.options.interest && to.ghost && ghost && !this.interested(from, to, ghost)) {
       this.totals.pdpSkipped++;
-    } else if (kind === V1 && to.version === 2) {
-      this.deliver(from, to, v1ToState(payload));
-    } else if (kind === STATE && to.version === 1) {
-      this.deliver(from, to, stateToV1(payload, from.identity));
     } else {
-      this.deliver(from, to, payload);
+      this.state(from, to, payload, kind);
     }
     // A v1 sender's identity, made from its name, goes with its state; a v2 sender's own are
     // seconds apart, so a player who hasn't had it yet gets the last one with a state too.
     if (to.version !== 2 || !from.identity) return;
     if (kind === STATE && to.identities?.has(from)) return;
     if (!this.capped(from, to) && this.identityDue(from, to)) this.deliver(from, to, from.identity);
+  }
+
+  /** A ghost state, in the version `to` speaks. */
+  private state(from: Conn, to: Conn, payload: Uint8Array, kind: Kind): void {
+    if (kind === V1 && to.version === 2) this.deliver(from, to, v1ToState(payload));
+    else if (kind === STATE && to.version === 1)
+      this.deliver(from, to, stateToV1(payload, from.identity));
+    else this.deliver(from, to, payload);
+  }
+
+  /**
+   * Whether `to`, away from the village, should be given this state of `from`'s
+   * now: when `from` changes place (or leaves or comes back, or goes offline),
+   * or AWAY_EVERY_MS after the last. If so, it's noted as given.
+   */
+  private awayDue(from: Conn, to: Conn, ghost: Ghost): boolean {
+    const now = this.now();
+    const gone = !ghost.inVillage && ghost.move === MOVE_GONE;
+    const sig = (ghost.inVillage ? 1 : 0) | (ghost.stage << 1) | (gone ? 1 << 9 : 0);
+    to.awaySent ??= new WeakMap();
+    const last = to.awaySent.get(from);
+    if (last && last.sig === sig && now - last.at < AWAY_EVERY_MS) return false;
+    to.awaySent.set(from, { at: now, sig });
+    return true;
   }
 
   /** Whether `to` should be given `from`'s identity now; if so, it's noted as given. */

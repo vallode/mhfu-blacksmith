@@ -168,20 +168,44 @@ in game from the START menu's Whetstone entry.
 ## Swap × and ○
 
 **Swap × and ○** (`mods.swapConfirm`, `src/patches/swap-confirm.ts`,
-`blob/swap-confirm.c`) trades the two buttons: a European disc confirms on ×
+`blob/swap-confirm.c`) trades confirm and back: a European disc confirms on ×
 and backs out on ○, a Japanese one the other way round, and this lets a player
-have the one the disc doesn't. It can be switched in game from the START
+have the one the disc doesn't. Menus, prompts and talking to people swap; the
+hunter's actions (attacks, rolls, gathering, carving, the Supply Box, the item
+bar) keep the disc's buttons. It can be switched in game from the START
 menu's Whetstone entry and is off unless the disc's option or the save says
 otherwise.
 
 - The game has no setting for it. Each menu and prompt tests the pad's bits
   with an immediate (`andi v0, v1, 0x4000` for × on EU and US, `0x2000` for
-  ○ on JP) in the EBOOT and every overlay: some 230 in EU's EBOOT alone, a mix
-  of confirm, back and a quest's actions, so there is no one place to flip.
-- The pad hook (`RF_HOOK_PAD`) gets the system's `SceCtrlData` before the game
-  copies its buttons, so swapping its bits `0x2000` and `0x4000` swaps them
-  for the game's menus and actions and for every feature that reads the pad.
-  The callback is the first on the hook (`rf_init` runs it first).
+  ○ on JP) in the EBOOT and every overlay, and the hunter's actions test the
+  same bits. The EU release traded confirm and back test by test and left the
+  actions as JP has them, so trading the bits in the pad read (as this first
+  did) traded the actions too.
+- So this trades what the EU release traded. `src/patches/swap-confirm-sites.ts`
+  lists those tests (generated): every instruction with an immediate holding
+  one of the two bits (`andi`, `ori`, `xori`, `addiu` from `$zero`), lined up
+  with the other disc's by the code around it, where the other disc's has the
+  bits traded. Each disc has 676: 261 in the EBOOT, 262 in `lobby_task` (the
+  town, talking to people included), 40 in `game_sub`, 8 in `game_task`
+  (against its 67 the two discs share, the hunter's), 29 in `edit_task` and
+  76 in `arcade_task`. EU and US have them at the same offsets, and JP and
+  FUComplete likewise. The title screen's (`demo_task`) are left out.
+- The blob gets each site's address and which button the disc has in it
+  (`rf_swap_sites`, about 1.4 KB: a file's first address, then two bytes a
+  site). On the pad hook, every frame before the game reads the pad, it
+  writes each with its bits traded while this is on, and the disc's button
+  while it's off, then writes back the data cache and drops the code cache.
+  An overlay loaded again has the disc's words, and gets traded on the next
+  frame. The overlays share their load address, so a file whose sites aren't
+  at least three in four tests (`andi` and the like, with one of the bits) is
+  another overlay's code, and is left alone, as is a single site another
+  feature changed.
+- Whetstone's own menus test the confirm and back masks the patches found on
+  the disc; they trade them through `rf_swap_mask` (`blob/runtime.c`), and choose
+  their icons by the disc's, which the texture trades (below). Its controls
+  that aren't menus (photo mode's △ ×, □ ○, Easy gathering's hold) keep the
+  buttons, and the icons in their help follow (`rf_face_glyph`).
 - The icons in the game's text (`~B00` ○, `~B01` ×) and HUD are cells of the
   HUD sheet, one texture (see [Button icons](#button-icons)). The HUD sprite
   table's rows 50 and 51 name those cells, but the text doesn't read them, so
@@ -192,10 +216,10 @@ otherwise.
   menu, or where Button icons can't be applied (a HUD sheet that isn't the
   PSP's art), swaps the buttons and not their icons. The title screen's copy
   of the faces (`system/demo.tmh`) isn't in that texture and stays as it is.
+- Training and tips text that names ○ or × for an action shows the traded icon.
 - The setting is in the save, and the blob registers its hooks once a save is
   loaded (`rf_init` returns early on `RF_BOOT`), so the swap starts then: the
   boot notice and the title screen have the disc's own buttons.
-- Photo mode's △ ×, □ ○ and the like are the game's buttons, so they swap too.
 
 ## Colour-blind mode
 

@@ -673,7 +673,7 @@ static u32 run(u8 *q, u32 b) {
     message = 0;
     leaving = 0;
   }
-  const u32 confirm = (u32)rf_box_confirm, back = (u32)rf_box_back;
+  const u32 confirm = rf_swap_mask((u32)rf_box_confirm), back = rf_swap_mask((u32)rf_box_back);
   if (leaving) {
     /* The look changed but the queue was full: wait for it, or the hunter keeps the old one. */
     rebuild();

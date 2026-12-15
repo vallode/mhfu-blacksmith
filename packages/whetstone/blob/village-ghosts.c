@@ -1427,7 +1427,7 @@ static struct copy copies[PEERS];
  * pieces are in the cache; a set is about 4,300 indices, a little more than
  * the whole bare mesh.
  */
-#define WORN_NEAR 12
+#define WORN_NEAR RF_GEAR_HUNTERS
 static struct rf_gear_set sets[WORN_NEAR];
 static u8 order[PEERS]; /* the copies, nearest first */
 
@@ -1531,7 +1531,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     /* A weapon says the peer's identity has come: every hunter has one. */
     if (drawn < WORN_NEAR && rf_ghost_box.gear[c->peer][0] == 1) {
       struct rf_gear_set *set = &sets[worn];
-      if (rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, drawn, set) &&
+      if (rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, c->ahead, set) &&
           indices + set->indices <= INDEX_BUDGET && gear_words + set->words + COPY_WORDS <= room) {
         c->worn = (u8)++worn;
         c->far = 0;
@@ -1796,6 +1796,7 @@ static void pad(u8 *ctrl) {
   u8 *table = *rf_ghost_players;
   if (!table) {
     town_now = 0;
+    rf_gear_quiet(); /* DATA.BIN isn't kept open meanwhile; the cache is, for the House and back */
     return;
   }
   gear_live = 0;

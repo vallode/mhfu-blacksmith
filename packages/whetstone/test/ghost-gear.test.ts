@@ -9,6 +9,10 @@ import { OverlaySource, PatchableImage } from "../src/disc/image.js";
 import { loadGame, type GameData } from "../src/game/load.js";
 import {
   buildGhostGear,
+  GearFitError,
+  layoutOrReason,
+  FILE_BITS,
+  fileWord,
   GEAR_ARMOR_KINDS,
   GEAR_KINDS,
   GEAR_KINDS_AT,
@@ -18,6 +22,7 @@ import {
   type GhostGear,
   ghostGear,
   layoutGhostGear,
+  MOST_SECTORS,
   NO_FILE,
   NO_TYPE,
 } from "../src/patches/ghost-gear.js";
@@ -35,8 +40,26 @@ const look = (base: number): GearLook => ({
   clothes: [base + 4, base + 5, base + 6, base + 7],
 });
 
-/** A valid hand-made table: pieces of every kind, three helmets, masks for four. */
-function makeGear(over: Partial<GhostGear> = {}): GhostGear {
+/** A hand-made file's size in sectors: 1 to 16, by its number. */
+const size = (file: number) => (file % MOST_SECTORS) + 1;
+/** A hand-made file as the table writes it. */
+const enc = (file: number) => (file === NO_FILE ? file : file | ((size(file) - 1) << FILE_BITS));
+/** Every file `gear` names, but NO_FILE. */
+const filesOf = (gear: Omit<GhostGear, "sectors">) =>
+  [
+    ...gear.looks.flatMap((l) => [l.hair, l.face, l.skin, ...l.clothes]),
+    ...gear.armor.flat(2),
+    ...gear.weapons.flat().map(([file]) => file),
+  ].filter((file) => file !== NO_FILE);
+/** `gear`'s table, its files given their hand-made sizes unless it has sizes of its own. */
+const lay = (gear: Omit<GhostGear, "sectors"> & { sectors?: GhostGear["sectors"] }) =>
+  layoutGhostGear({
+    ...gear,
+    sectors: gear.sectors ?? new Map(filesOf(gear).map((file) => [file, size(file)])),
+  });
+
+/** A valid hand-made table but for its sizes: pieces of every kind, three helmets, masks for four. */
+function makeGear(over: Partial<GhostGear> = {}): Omit<GhostGear, "sectors"> {
   return {
     encrypted: true,
     looks: [look(100), look(200)],
@@ -96,7 +119,7 @@ test("the layout's constants fit together", () => {
 });
 
 test("layoutGhostGear writes the flag and the cipher table when encrypted", () => {
-  const t = layoutGhostGear(makeGear({ encrypted: true }));
+  const t = lay(makeGear({ encrypted: true }));
   assert.equal(word(t, 0), 1);
   const at = word(t, 1);
   assert.notEqual(at, 0);
@@ -106,51 +129,51 @@ test("layoutGhostGear writes the flag and the cipher table when encrypted", () =
 });
 
 test("layoutGhostGear writes neither flag nor cipher table when not encrypted", () => {
-  const t = layoutGhostGear(makeGear({ encrypted: false }));
+  const t = lay(makeGear({ encrypted: false }));
   assert.equal(word(t, 0), 0);
   assert.equal(word(t, 1), 0);
-  assert.ok(t.length < layoutGhostGear(makeGear({ encrypted: true })).length);
+  assert.ok(t.length < lay(makeGear({ encrypted: true })).length);
 });
 
 test("layoutGhostGear writes each sex's files, padded with NO_FILE", () => {
   const gear = makeGear();
-  const t = layoutGhostGear(gear);
+  const t = lay(gear);
   for (const [sex, l] of gear.looks.entries()) {
     const files = Array.from({ length: GEAR_SEX_FILES }, (_, k) =>
       t.readUInt16LE(8 + (sex * GEAR_SEX_FILES + k) * 2),
     );
-    assert.deepEqual(files, [l.hair, l.face, l.skin, ...l.clothes, NO_FILE]);
+    assert.deepEqual(files, [l.hair, l.face, l.skin, ...l.clothes, NO_FILE].map(enc));
   }
 });
 
 test("layoutGhostGear writes every armor kind's count and rows", () => {
   const gear = makeGear();
-  const t = layoutGhostGear(gear);
+  const t = lay(gear);
   for (const [kind, pieces] of gear.armor.entries()) {
     const { count, offset } = kindAt(t, kind);
     assert.equal(count, pieces.length);
     for (const [id, [male, female]] of pieces.entries()) {
-      assert.equal(t.readUInt16LE(offset + id * 4), male);
-      assert.equal(t.readUInt16LE(offset + id * 4 + 2), female);
+      assert.equal(t.readUInt16LE(offset + id * 4), enc(male));
+      assert.equal(t.readUInt16LE(offset + id * 4 + 2), enc(female));
     }
   }
 });
 
 test("layoutGhostGear writes each weapon kind's count, files and types", () => {
   const gear = makeGear();
-  const t = layoutGhostGear(gear);
+  const t = lay(gear);
   for (const [k, pieces] of gear.weapons.entries()) {
     const { count, offset } = kindAt(t, GEAR_ARMOR_KINDS.length + k);
     assert.equal(count, pieces.length);
     for (const [id, [file, type]] of pieces.entries()) {
-      assert.equal(t.readUInt16LE(offset + id * 4), file);
+      assert.equal(t.readUInt16LE(offset + id * 4), enc(file));
       assert.equal(t.readUInt8(offset + id * 4 + 2), type);
     }
   }
 });
 
 test("layoutGhostGear writes a mask byte a helmet and ignores extra masks", () => {
-  const t = layoutGhostGear(makeGear());
+  const t = lay(makeGear());
   const at = word(t, GEAR_MASKS_WORD);
   assert.equal(at % 4, 0);
   assert.equal(t[at], 0);
@@ -158,23 +181,23 @@ test("layoutGhostGear writes a mask byte a helmet and ignores extra masks", () =
   assert.equal(t[at + 2], 0xf | (3 << 4)); // each sex keeps its low nibble
   // The fourth mask has no helmet: three bytes were written, and the padding is zero.
   assert.equal(t[at + 3], 0);
-  const extra = layoutGhostGear(makeGear({ masks: [...makeGear().masks, [1, 1], [2, 2]] }));
+  const extra = lay(makeGear({ masks: [...makeGear().masks, [1, 1], [2, 2]] }));
   assert.deepEqual(extra, t);
 });
 
 test("layoutGhostGear leaves a missing mask 0", () => {
-  const t = layoutGhostGear(makeGear({ masks: [[5, 6]] }));
+  const t = lay(makeGear({ masks: [[5, 6]] }));
   const at = word(t, GEAR_MASKS_WORD);
   assert.equal(t[at], 5 | (6 << 4));
   assert.equal(t[at + 1], 0);
   assert.equal(t[at + 2], 0);
-  const none = layoutGhostGear(makeGear({ masks: [] }));
+  const none = lay(makeGear({ masks: [] }));
   assert.equal(none[word(none, GEAR_MASKS_WORD)], 0);
 });
 
 test("layoutGhostGear's offsets are aligned and inside the buffer", () => {
   for (const encrypted of [true, false]) {
-    const t = layoutGhostGear(makeGear({ encrypted }));
+    const t = lay(makeGear({ encrypted }));
     assert.equal(t.length % 4, 0);
     const offsets = [word(t, GEAR_MASKS_WORD)];
     if (encrypted) offsets.push(word(t, 1));
@@ -192,7 +215,7 @@ test("layoutGhostGear's offsets are aligned and inside the buffer", () => {
 });
 
 test("layoutGhostGear lays out a kind with no pieces", () => {
-  const t = layoutGhostGear(makeGear({ weapons: [[], []] }));
+  const t = lay(makeGear({ weapons: [[], []] }));
   for (const kind of [5, 6]) {
     const { count, offset } = kindAt(t, kind);
     assert.equal(count, 0);
@@ -203,20 +226,20 @@ test("layoutGhostGear lays out a kind with no pieces", () => {
 });
 
 /** `gear` with `file` as the armor piece at kind 1, id 0, in `side`. */
-const armorFile = (file: number, side: 0 | 1): GhostGear => {
+const armorFile = (file: number, side: 0 | 1) => {
   const gear = makeGear();
   const piece: [number, number] = [...gear.armor[1]![0]!];
   piece[side] = file;
   return { ...gear, armor: gear.armor.map((k, i) => (i === 1 ? [piece, ...k.slice(1)] : k)) };
 };
-const weaponFile = (file: number, kind: 0 | 1): GhostGear => {
+const weaponFile = (file: number, kind: 0 | 1) => {
   const gear = makeGear();
   const lists = gear.weapons.map((list, k) =>
     k === kind ? [[file, list[0]![1]] as Pair, ...list.slice(1)] : list,
   ) as unknown as GhostGear["weapons"];
   return { ...gear, weapons: lists };
 };
-const weaponType = (type: number, kind: 0 | 1): GhostGear => {
+const weaponType = (type: number, kind: 0 | 1) => {
   const gear = makeGear();
   const lists = gear.weapons.map((list, k) =>
     k === kind ? [[list[0]![0], type] as Pair, ...list.slice(1)] : list,
@@ -237,12 +260,12 @@ for (const side of [0, 1] as const) {
   const sex = side === 0 ? "male" : "female";
   test(`layoutGhostGear refuses a bad ${sex} armor file number`, () => {
     for (const [, file] of BAD_FILES)
-      assert.throws(() => layoutGhostGear(armorFile(file, side)), FILE_MESSAGE, String(file));
+      assert.throws(() => lay(armorFile(file, side)), FILE_MESSAGE, String(file));
   });
   test(`layoutGhostGear accepts 0 and NO_FILE as a ${sex} armor file number`, () => {
     for (const file of [0, NO_FILE]) {
-      const t = layoutGhostGear(armorFile(file, side));
-      assert.equal(t.readUInt16LE(kindAt(t, 1).offset + side * 2), file);
+      const t = lay(armorFile(file, side));
+      assert.equal(t.readUInt16LE(kindAt(t, 1).offset + side * 2), enc(file));
     }
   });
 }
@@ -251,38 +274,106 @@ for (const kind of [0, 1] as const) {
   const name = kind === 0 ? "Blademaster" : "Gunner";
   test(`layoutGhostGear refuses a bad ${name} weapon file number`, () => {
     for (const [, file] of BAD_FILES)
-      assert.throws(() => layoutGhostGear(weaponFile(file, kind)), FILE_MESSAGE, String(file));
+      assert.throws(() => lay(weaponFile(file, kind)), FILE_MESSAGE, String(file));
   });
   test(`layoutGhostGear accepts 0 and NO_FILE as a ${name} weapon file number`, () => {
     for (const file of [0, NO_FILE]) {
-      const t = layoutGhostGear(weaponFile(file, kind));
-      assert.equal(t.readUInt16LE(kindAt(t, 5 + kind).offset), file);
+      const t = lay(weaponFile(file, kind));
+      assert.equal(t.readUInt16LE(kindAt(t, 5 + kind).offset), enc(file));
     }
   });
   test(`layoutGhostGear refuses a bad ${name} weapon type`, () => {
     for (const type of [-1, 1.5, NO_TYPE + 1, Number.NaN])
-      assert.throws(() => layoutGhostGear(weaponType(type, kind)), TYPE_MESSAGE, String(type));
+      assert.throws(() => lay(weaponType(type, kind)), TYPE_MESSAGE, String(type));
   });
   test(`layoutGhostGear accepts 0 and NO_TYPE as a ${name} weapon type`, () => {
     for (const type of [0, NO_TYPE]) {
-      const t = layoutGhostGear(weaponType(type, kind));
+      const t = lay(weaponType(type, kind));
       assert.equal(t.readUInt8(kindAt(t, 5 + kind).offset + 2), type);
     }
   });
 }
 
+test("fileWord leaves NO_FILE as it is, whatever the sizes", () => {
+  assert.equal(fileWord(NO_FILE, new Map()), NO_FILE);
+});
+
+test("fileWord puts a file's sectors less one above its number", () => {
+  const sizes = new Map([
+    [0, 1],
+    [7, 16],
+    [0xffe, 9],
+  ]);
+  assert.equal(fileWord(0, sizes), 0);
+  assert.equal(fileWord(7, sizes), 7 | (15 << FILE_BITS));
+  assert.equal(fileWord(0xffe, sizes), 0xffe | (8 << FILE_BITS));
+  assert.notEqual(fileWord(0xffe, new Map([[0xffe, MOST_SECTORS]])), NO_FILE);
+});
+
+test("fileWord makes a file whose number reaches the top of its bits NO_FILE", () => {
+  for (const file of [0xfff, 0x1000, 6000])
+    assert.equal(fileWord(file, new Map([[file, 1]])), NO_FILE, String(file));
+});
+
+test("fileWord makes a file without a size, or with one that isn't 1 to 16 whole sectors, NO_FILE", () => {
+  assert.equal(fileWord(5, new Map()), NO_FILE);
+  for (const sectors of [0, -1, 1.5, MOST_SECTORS + 1, Number.NaN])
+    assert.equal(fileWord(5, new Map([[5, sectors]])), NO_FILE, String(sectors));
+});
+
+/** `gear`'s hand-made sizes, less `file`'s. */
+const sizesWithout = (gear: Omit<GhostGear, "sectors">, file: number) =>
+  new Map(
+    filesOf(gear)
+      .filter((f) => f !== file)
+      .map((f) => [f, size(f)]),
+  );
+
+for (const [sex, base] of [
+  ["m", 100],
+  ["f", 200],
+] as const) {
+  const gear = makeGear();
+  for (const [name, file] of [
+    ["hair", base + 1],
+    ["face", base + 2],
+    ["skin", base + 3],
+    ["legs", base + 7],
+  ] as const) {
+    test(`layoutGhostGear refuses a ${sex} hunter's ${name} file the table can't hold`, () => {
+      assert.throws(
+        () => layoutGhostGear({ ...gear, sectors: sizesWithout(gear, file) }),
+        new RegExp(`the ${sex} hunter's file ${file} doesn't fit the table`),
+      );
+    });
+  }
+  test(`layoutGhostGear writes a ${sex} hunter's plate under no armor it can't hold as NO_FILE`, () => {
+    const t = layoutGhostGear({ ...gear, sectors: sizesWithout(gear, base + 4) });
+    assert.equal(t.readUInt16LE(8 + (sex === "m" ? 0 : 8) * 2 + 3 * 2), NO_FILE);
+    assert.equal(t.readUInt16LE(8 + (sex === "m" ? 0 : 8) * 2), enc(base + 1));
+  });
+}
+
+test("layoutGhostGear writes an armor piece or weapon it can't hold as NO_FILE, the rest as they are", () => {
+  const gear = makeGear();
+  const armor = layoutGhostGear({ ...gear, sectors: sizesWithout(gear, 22) });
+  assert.equal(armor.readUInt16LE(kindAt(armor, 1).offset + 4), NO_FILE);
+  assert.equal(armor.readUInt16LE(kindAt(armor, 1).offset + 6), enc(23));
+  const weapon = layoutGhostGear({ ...gear, sectors: sizesWithout(gear, 61) });
+  assert.equal(weapon.readUInt16LE(kindAt(weapon, 5).offset + 4), NO_FILE);
+  assert.equal(weapon.readUInt8(kindAt(weapon, 5).offset + 6), 10);
+  assert.equal(weapon.readUInt16LE(kindAt(weapon, 5).offset), enc(60));
+});
+
 test("layoutGhostGear refuses too few or too many armor kinds", () => {
   const gear = makeGear();
-  assert.throws(() => layoutGhostGear({ ...gear, armor: [] }), /0 kinds of armor, not 5/);
+  assert.throws(() => lay({ ...gear, armor: [] }), /0 kinds of armor, not 5/);
+  assert.throws(() => lay({ ...gear, armor: gear.armor.slice(0, 4) }), /4 kinds of armor, not 5/);
   assert.throws(
-    () => layoutGhostGear({ ...gear, armor: gear.armor.slice(0, 4) }),
-    /4 kinds of armor, not 5/,
-  );
-  assert.throws(
-    () => layoutGhostGear({ ...gear, armor: [...gear.armor, [[1, 2]]] }),
+    () => lay({ ...gear, armor: [...gear.armor, [[1, 2]]] }),
     /6 kinds of armor, not 5/,
   );
-  assert.doesNotThrow(() => layoutGhostGear(gear));
+  assert.doesNotThrow(() => lay(gear));
 });
 
 // ---- ghostGear on stubs -------------------------------------------------------------------
@@ -313,7 +404,11 @@ const TABLES: Record<string, number> = {
  * - Blademaster weapon 1: model 5 with type byte 0xff, 2: model 600 (past the type table),
  *   3: model 6 (a hammer); Gunner weapon 1: model 6.
  */
-function stubGame(over: Partial<GameData> = {}, dataBinFiles = 7000): GameData {
+function stubGame(
+  over: Partial<GameData> = {},
+  dataBinFiles = 7000,
+  lengthOf = (file: number) => size(file) * 2048,
+): GameData {
   const eboot = Buffer.alloc(0x400000);
   eboot.writeUInt16LE(0, HEAD_AT + ARMOR_ROW);
   eboot.writeUInt16LE(7777, HEAD_AT + ARMOR_ROW + 2);
@@ -329,7 +424,7 @@ function stubGame(over: Partial<GameData> = {}, dataBinFiles = 7000): GameData {
   return {
     region: "jp",
     eboot,
-    dataBin: { fileCount: dataBinFiles, encrypted: false },
+    dataBin: { fileCount: dataBinFiles, encrypted: false, lengthOf },
     resolver: { resolve: (table: string) => TABLES[table] ?? 0 },
     ...over,
   } as unknown as GameData;
@@ -362,6 +457,53 @@ test("buildGhostGear lays out what ghostGear found", () => {
   const gear = ghostGear(game);
   assert.equal(typeof gear, "object");
   assert.deepEqual(buildGhostGear(game), layoutGhostGear(gear as GhostGear));
+});
+
+test("layoutOrReason gives the reason a hunter's own file doesn't fit the table", () => {
+  const gear = makeGear();
+  assert.match(
+    layoutOrReason({ ...gear, sectors: sizesWithout(gear, 103) }) as string,
+    /the m hunter's file 103 doesn't fit the table/,
+  );
+  assert.throws(() => layoutGhostGear({ ...gear, sectors: sizesWithout(gear, 103) }), GearFitError);
+});
+
+test("layoutOrReason throws a table made wrong, as a bug, not a reason", () => {
+  const gear = makeGear();
+  const sectors = new Map(filesOf(gear).map((file) => [file, size(file)]));
+  assert.throws(() => layoutOrReason({ ...gear, armor: [], sectors }), /0 kinds of armor, not 5/);
+  assert.throws(
+    () => layoutOrReason({ ...gear, sectors, weapons: [[[60, NO_TYPE + 1]], []] }),
+    /a weapon type 256 doesn't fit a byte/,
+  );
+});
+
+test("layoutOrReason lays out a table that fits", () => {
+  const gear = makeGear();
+  const sectors = new Map(filesOf(gear).map((file) => [file, size(file)]));
+  assert.deepEqual(layoutOrReason({ ...gear, sectors }), layoutGhostGear({ ...gear, sectors }));
+});
+
+test("buildGhostGear returns the layout's reason when a hunter's own file doesn't fit the table", () => {
+  const big = stubGame({}, 7000, () => (MOST_SECTORS + 1) * 2048);
+  assert.equal(typeof ghostGear(big), "object");
+  assert.match(buildGhostGear(big) as string, /the m hunter's file \d+ doesn't fit the table/);
+});
+
+test("ghostGear sizes each file it names once, in whole sectors, and never NO_FILE", () => {
+  const asked: number[] = [];
+  const gear = ghostGear(
+    stubGame({}, 7000, (file) => {
+      asked.push(file);
+      return 3 * 2048 + 1;
+    }),
+  ) as GhostGear;
+  const files = new Set(filesOf(gear));
+  assert.deepEqual(new Set(asked), files);
+  assert.equal(asked.length, files.size);
+  assert.ok(!gear.sectors.has(NO_FILE));
+  assert.deepEqual([...gear.sectors.keys()].sort(), [...files].sort());
+  for (const sectors of gear.sectors.values()) assert.equal(sectors, 4);
 });
 
 test("ghostGear returns a reader failure as a string", () => {
@@ -510,6 +652,14 @@ test("the EU disc's gear table", { skip: EU.skip }, async (t) => {
       [...new Set(types.filter((type) => type !== NO_TYPE))].sort((a, b) => a - b),
       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     );
+  });
+
+  await t.test("sizes every file it names, as DATA.BIN has them", () => {
+    for (const file of filesOf(g)) {
+      const sectors = g.sectors.get(file)!;
+      assert.equal(sectors, game.dataBin.lengthOf(file) / 2048, String(file));
+      assert.ok(sectors >= 1 && sectors <= MOST_SECTORS, `${file}: ${sectors}`);
+    }
   });
 
   await t.test("builds the table from what it found, within the blob's room", () => {

@@ -425,7 +425,7 @@ static void draw_help(u8 *hud, u8 *printer, const weapon_record *r) {
     say_at(printer, LEFT_IN, y + 4 * ROW_H, RED, "Not enough zenny.");
   } else if (view == CONFIRM) {
     start();
-    put(rf_confirm_button() == RF_BUTTON_CROSS ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
+    put(rf_confirm_is_cross() ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
     print(printer, LEFT_IN, y + 4 * ROW_H, WHITE);
   }
 }
