@@ -22,13 +22,13 @@ test("only revealed weapons are in the tree: listed, in the box, or one improvem
 
 test("a revealed weapon past one that isn't goes under the one above, or at the top", () => {
   const chain: Weapon[] = [
-    { id: 1, name: "First", type: GS, rarity: 0, into: [3], create: [[100, 1]] },
+    { id: 1, name: "First", type: GS, rarity: 0, into: [3], create: [[101, 1]] },
     { id: 3, name: "Second", type: GS, rarity: 1, into: [4] },
     { id: 4, name: "Third", type: GS, rarity: 2, create: [[100, 1]] },
   ];
   // The Iron Sword in the box is ID 1, so take it out: "Second" is hidden.
-  const open = (unlisted?: (table: number, entry: number) => boolean) => {
-    const s = smithy({ melee: chain, seen: [], unlisted });
+  const open = (unfound?: (item: number) => boolean) => {
+    const s = smithy({ melee: chain, seen: [], unfound });
     s.cpu.setU8(SAVE + 0x548, 0);
     return s.frame(CROSS);
   };
@@ -40,8 +40,8 @@ test("a revealed weapon past one that isn't goes under the one above, or at the 
     [1, 226],
     [4, 236],
   ]);
-  // Nothing above it revealed: at the top.
-  const last = open((_, entry) => entry === 0);
+  // Nothing above it revealed (First's key material not found): at the top.
+  const last = open((item) => item === 101);
   assert.deepEqual(treeRows(last.prints, chain), ["Third"]);
   assert.deepEqual(icons(last)[0], [4, 226]);
 });
@@ -67,8 +67,11 @@ test("a shard the game doesn't list isn't in the tree", () => {
   ];
   const listed = smithy({ creates });
   assert.ok(listed.frame(CROSS).prints.includes("Item 820"));
-  // Its entry follows the six weapons' with one.
-  const unlisted = smithy({ creates, unlisted: (table, entry) => table === 1 && entry === 5 });
+  // Its key material not found.
+  const unlisted = smithy({
+    creates: [{ ...creates[0]!, create: [[103, 1]] }],
+    unfound: (item) => item === 103,
+  });
   assert.ok(!unlisted.frame(CROSS).prints.includes("Item 820"));
 });
 
