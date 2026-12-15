@@ -1038,11 +1038,13 @@ static u32 stick(const u8 *ctrl) {
 
 static void pad(u8 *ctrl) {
   now++;
+  send_home_due(); /* Solo's Comrade, once the game runs again */
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
   if (state != IDLE && !rf_game_task_loaded()) {
     if (voted) rf_vote_end();
     soul_forget();
     voted = 0;
+    home_due = 0;
     state = IDLE;
     uncurse();
     swallow = 0;

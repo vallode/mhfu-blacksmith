@@ -502,7 +502,7 @@ static void seal(u8 *q) {
     case LIGHT_PACK: light_pack(q, hunter); break;
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
-    case SOLO: send_home(); break;
+    case SOLO: home_due = 1; break;
     case SOULLINK:
     case SOULLINK2: soul_seal(offer[k].penalty); break;
     case ADDED:
