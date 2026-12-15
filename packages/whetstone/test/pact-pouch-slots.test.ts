@@ -13,6 +13,7 @@ import {
   POUCH,
   ITEM_BOX,
   HUNTER_POUCH,
+  LIVE_POUCH,
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
@@ -49,6 +50,8 @@ function pouchQuest(slots: number) {
   } as typeof EXTERNS);
   q.cpu.native.set(LIVE_FN, () => MOVED);
   q.cpu.native.set(SIZE_FN, () => slots);
+  // pouch_slot reaches W where pouch-slots.c moved it, to the bound it wrote.
+  q.setLivePouch(MOVED, slots);
   return q;
 }
 
@@ -117,7 +120,7 @@ test("with 24 slots Dry doesn't read the live pouch's slot past 24", () => {
 test("without pouch-slots Dry doesn't read a slot past 24 either", () => {
   const dry = penalty(/^Dry/);
   const q = quest();
-  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0, 0, 0, 0, 0, 0x0003_0007]);
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) q.cpu.load(at, [0, 0, 0, 0, 0, 0x0003_0007]);
   questOffering(dry, 1, "hunt", q);
   take(q, dry);
   assert.equal(q.useSlot(25), null, "slot 0 (empty)");

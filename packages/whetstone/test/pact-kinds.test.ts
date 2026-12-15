@@ -10,6 +10,8 @@ import {
   POUCH,
   ITEM_BOX,
   HUNTER_POUCH,
+  LIVE_POUCH,
+  REFILL_RETURNS,
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
@@ -217,11 +219,10 @@ test("Butterfingers: a hit drops a find; never what was carried in, nor at a scr
   assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
 });
 
-/** A quest on which Dry is offered, its pouch (in the save and the hunter's copy) as given. */
+/** A quest on which Dry is offered, its pouch (in the save's, the hunter's and the live copy) as given. */
 function dryQuest(pouch: number[], box: number[] = []) {
   const q = quest();
-  q.cpu.load(POUCH, pouch);
-  q.cpu.load(HUNTER_POUCH, pouch);
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) q.cpu.load(at, pouch);
   q.cpu.load(ITEM_BOX, box);
   return questOffering(penalty(/^Dry/), 1, "hunt", q).q;
 }
@@ -253,15 +254,31 @@ test("Dry: healing items stay in the pouch, and the game's use of one is refused
     q.icons().some((i) => i[0] === 37),
     "with the icon of the last one refused (the Lifepowder)",
   );
-  // What is picked up or combined later is just as unusable.
-  q.cpu.setU32(POUCH + 4 * 5, 0x0001_0008);
+  // What is picked up or combined later is just as unusable: it lands in the live pouch alone.
+  q.cpu.setU32(LIVE_POUCH + 4 * 5, 0x0001_0008);
   assert.deepEqual(q.useSlot(5), { item: 8, count: 0 }, "a Mega Potion");
   for (const id of [864, 157, 30, 31, 32, 870]) {
-    q.cpu.setU32(POUCH + 4 * 5, (1 << 16) | id);
+    q.cpu.setU32(LIVE_POUCH + 4 * 5, (1 << 16) | id);
     assert.deepEqual(q.useSlot(5), { item: id, count: 0 }, `item ${id}`);
   }
   // An item that is out of the pouch's range reads the first slot, as the game's own lookup does.
   assert.deepEqual(q.useSlot(0xffff), { item: 7, count: 0 });
+});
+
+test("Dry goes by the live pouch the game uses, not the save's, which the quest leaves behind", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  take(q, dry);
+  // A First-Aid Med from the supply box: in the live pouch only.
+  q.cpu.setU32(LIVE_POUCH + 4 * 6, 0x0002_0360);
+  assert.deepEqual(q.useSlot(6), { item: 864, count: 0 }, "refused");
+  // The Potions drunk before the seal, the slot refilled with Paintballs: the save still has Potions.
+  q.cpu.setU32(LIVE_POUCH, 0x0003_00b9);
+  assert.equal(q.cpu.u16(POUCH), 7);
+  assert.equal(q.useSlot(0), null, "the Paintballs are the game's");
+  // The last of a stack used: the save's count is stale.
+  q.cpu.setU32(LIVE_POUCH + 4 * 2, 0);
+  assert.equal(q.useSlot(2), null, "an empty slot is the game's own refusal");
 });
 
 test("Dry crosses out a healing item's icon, in the HUD's top layer", () => {
@@ -296,6 +313,18 @@ test("Dry: no heal lands on the hunter, whatever gives it, and every loss and a 
   assert.ok(q.frame().includes("Dry: no healing items"), "with its notice");
   q.cpu.setU16(HUNTER + 0x2e4, 0);
   assert.equal(q.healHook(100), 100, "a faint's refill");
+});
+
+test("Dry: the red bar still comes back, and without its notice", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  take(q, dry);
+  for (let k = 0; k < 120; k++) q.frame(); // the seal's notices gone
+  assert.equal(q.healHook(1, HUNTER, REFILL_RETURNS[0]), 1, "its call of one");
+  assert.equal(q.healHook(3, HUNTER, REFILL_RETURNS[1]), 3, "and its call of the gap");
+  assert.ok(!q.frame().includes("Dry: no healing items"), "no notice");
+  assert.equal(q.healHook(1, HUNTER, REFILL_RETURNS[0] + 4), 0, "a heal from elsewhere isn't");
+  assert.equal(q.healHook(1, HUNTER, REFILL_RETURNS[1] - 4), 0);
 });
 
 test("Dry isn't offered with an empty pouch or without healing items to bar", () => {
@@ -343,8 +372,8 @@ test("Dry is offered when only the supply box has healing items, which it leaves
     Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
   assert.deepEqual(words(HEADER + 0x700, 5), [...supplies, 0x01f4_0000].slice(0, 5));
   assert.deepEqual(words(REWARD_BOX, 4), supplies);
-  // One handed out into the pouch is as unusable as the rest.
-  q.cpu.setU32(POUCH + 4 * 3, (1 << 16) | 864);
+  // One handed out into the pouch (the live one) is as unusable as the rest.
+  q.cpu.setU32(LIVE_POUCH + 4 * 3, (1 << 16) | 864);
   assert.deepEqual(q.useSlot(3), { item: 864, count: 0 });
 });
 
