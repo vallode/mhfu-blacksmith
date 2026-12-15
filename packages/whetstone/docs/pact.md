@@ -537,7 +537,14 @@ Rewards are paid only for a completed quest:
 - quest rewards as more draws from the quest's main reward table: the
   reward screen lists that many more of the quest's own rewards. The game
   draws at most 9 times, so quest rewards +N is offered only where all N
-  fit (+3 on a quest that draws 6 times or fewer);
+  fit (+3 on a quest that draws 6 times or fewer) On an arena
+  quest (one with arena sets, header `+0x7C`: the Training School's and the
+  Challenge quests) the roll ignores the table's draws byte: it draws the
+  main table 4 times, with no more for Luck (EU 0x0886FC1C, bit 4 of the
+  players table's flags word `+0x6AF14`), so 21016's table, which says 0,
+  still pays 4. There the pact offers up to +5 and makes its draws itself
+  as the quest's rewards are put in the box: each item by its chance, as
+  the roll picks, into the quest's own 16 slots after the roll's;
 - items in the reward box, after the quest's own, on the reward screen;
 - equipment in the equipment box's first free slot.
 
@@ -583,8 +590,8 @@ its pacts pay only in what it's played for:
 - Lost pouch, Dry and Light pack aren't offered: they put the pouch's items in
   the item box, and a training pouch is the School's loadout.
 
-More quest rewards are offered as on any quest, and kept pacts count their
-marks. The blob reads these quests as Low Rank (their rank is 0, or 4 for
+More quest rewards are offered as on any quest (from its fixed 4 draws, so
+up to +5; see the rewards above), and kept pacts count their marks. The blob reads these quests as Low Rank (their rank is 0, or 4 for
 Subjugation Training), so their reward items are in Low Rank's pool
 (`trainingRewards`) and graded as any other: Kut-Ku Coin ×3 for a light
 penalty, Tigrex Coin ×3 or Legend Coin G ×1 for a hard one. What they give
