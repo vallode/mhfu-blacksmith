@@ -290,7 +290,16 @@ loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
 the number to deliver, rounding up, and the goal line shows the new one). A third of the time
 needs a clock that can fail the quest, so a gathering quest (a delivery of
-nothing, or of a Paw Pass), which time over wins, never offers it.
+nothing, or of a Paw Pass), which time over wins, never offers it. It makes the
+loaded quest file's time limit (`+0x5C`, which the quest object's `+0x68`
+points into) a third of itself, and the clock that third less the time
+played before the seal (little: the window holds the clock). The game reads
+the limit only there, through `quest_time(quest, 1)` (EU 0x0886A35C, 8
+calls) and one direct read (EU 0x0887D338), on every disc; it measures the
+time played as the limit less the time left. So Quest Info's quest card
+shows the third, and its time spent the time actually played. Where a third
+of the limit has already gone, the clock keeps a third of what's left and
+the limit loses the same ticks.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
