@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { codeSegment } from "../src/patches/mips.js";
 import { findFreeSlot, findSharpnessLevel } from "../src/patches/pact.js";
@@ -10,6 +11,7 @@ import {
   pactLevels,
   pactPool,
   RANK_PIECES,
+  readItemValues,
   RELATED_PIECES,
   tiedItems,
   trainingTokens,
@@ -32,6 +34,17 @@ import {
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
 import { Rng } from "../src/rng.js";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import {
+  ACCOUNT_ITEM_BIT,
+  FLAGS_FIELD,
+  STACK_FIELD,
+  findItemTable,
+} from "../src/game/item-table.js";
+import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
+import { memorySource } from "./fixtures.js";
+import { realDisc } from "./real-discs.js";
 import {
   HUD,
   QUEST,
@@ -1544,3 +1557,57 @@ test("the pool keeps every tied item, and stays within its u16 offsets", () => {
   const pieces = huge.slice(0, RANK_PIECES + 1).map((e) => ({ ...e, type: 5 }));
   assert.throws(() => encodePactPool([[[], [], [], pieces]]), /past its 256/);
 });
+
+test("an item's record marks it an Account Item by its flag bit alone", () => {
+  const table = { base: 0, count: 4, priceField: 12 };
+  const eboot = Buffer.alloc(table.count * ITEM_ENTRY_SIZE);
+  const record = (id: number, flags: number) => {
+    const at = id * ITEM_ENTRY_SIZE;
+    eboot.writeUInt8(10, at + STACK_FIELD);
+    eboot.writeUInt32LE(2000, at + table.priceField);
+    eboot.writeUInt8(flags, at + FLAGS_FIELD);
+  };
+  record(1, ACCOUNT_ITEM_BIT); // Royal Rhino's
+  record(2, 0);
+  record(3, 0xff & ~ACCOUNT_ITEM_BIT); // every other bit
+  const values = readItemValues(eboot, table);
+  assert.deepEqual(values.get(1), { price: 2000, carry: 10, account: true });
+  assert.deepEqual(values.get(2), { price: 2000, carry: 10, account: false });
+  assert.equal(values.get(3)!.account, false);
+});
+
+test("an Account Item is never in the pool, at any grade, so no reward or jackpot pays one", () => {
+  const values = new Map([
+    [261, { price: 2000, carry: 10, account: true }], // Royal Rhino: worth a grade
+    [262, { price: 2500, carry: 99 }], // as much, not one
+  ]);
+  const tied = tiedItems([261, 262].map((itemId) => ({ band: "low" as const, itemId })));
+  const pool = pactPool(values, [], new Rng("account"), new Map(), tied);
+  const items = pool[0]!
+    .slice(0, 3)
+    .flat()
+    .map((e) => e.id);
+  assert.ok(items.includes(262), "the other item is drawn");
+  assert.ok(!items.includes(261), "the Account Item isn't");
+});
+
+/** The items whose description ends "(Account Item)": the same IDs on every disc. */
+const ACCOUNT_ITEMS = [
+  173, 175, 176, 192, 197, 212, 213, 214, 241, 242, 261, 262, 303, 304, 305, 306, 307, 308, 309,
+  310, 311, 312, 313, 314, 315, 316, 317, 318, 876, 877, 878, 879, 880, 881, 882, 883,
+];
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(
+    `${region}: the item table marks exactly the Account Items`,
+    { skip: disc.skip },
+    async () => {
+      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const values = readItemValues(game.eboot, findItemTable(game)!);
+      const marked = [...values].filter(([, v]) => v.account).map(([id]) => id);
+      assert.deepEqual(marked, ACCOUNT_ITEMS);
+    },
+  );
+}
