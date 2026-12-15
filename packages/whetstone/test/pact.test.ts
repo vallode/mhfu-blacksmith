@@ -444,12 +444,45 @@ test("a quest with none of the hard grade's items pays twice as many of the midd
   }
 });
 
-test("a third of the time", () => {
+test("a third of the time: the limit becomes a third, the clock that less the time played", () => {
   const { q, time } = questOffering(penalty(/^A third of the time$/));
+  // The file's limit: the clock has 600 ticks (20 s) gone.
+  const limit = time + 600;
+  q.cpu.setU32(HEADER + 0x5c, limit);
   take(q, penalty(/^A third of the time$/));
-  assert.equal(q.cpu.u32(QUEST + 0x10), Math.floor(time / 3));
+  const third = Math.floor(limit / 3);
+  assert.equal(q.cpu.u32(HEADER + 0x5c), third, "the quest card shows a third of the limit");
+  assert.equal(q.cpu.u32(QUEST + 0x10), third - 600, "time spent (limit less clock) stays 20 s");
   assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff, "the quest file is read again next time");
   assert.deepEqual(q.frame(), [], "sealed");
+});
+
+test("a third of the time: a third of the limit already played cuts the clock to a third, the limit by as much", () => {
+  const { q, time } = questOffering(penalty(/^A third of the time$/));
+  q.cpu.setU32(HEADER + 0x5c, time * 3);
+  take(q, penalty(/^A third of the time$/));
+  const left = Math.floor(time / 3);
+  assert.equal(q.cpu.u32(QUEST + 0x10), left);
+  assert.equal(q.cpu.u32(HEADER + 0x5c), time * 3 - (time - left), "time spent as it was");
+});
+
+test("a third of the time: a limit under the clock becomes a third, the clock with it", () => {
+  const { q } = questOffering(penalty(/^A third of the time$/));
+  q.cpu.setU32(HEADER + 0x5c, 1000);
+  take(q, penalty(/^A third of the time$/));
+  assert.equal(q.cpu.u32(HEADER + 0x5c), 333);
+  assert.equal(q.cpu.u32(QUEST + 0x10), 333);
+});
+
+test("a third of the time: with no limit, or no file, the clock keeps a third and nothing else changes", () => {
+  for (const file of [true, false]) {
+    const { q, time } = questOffering(penalty(/^A third of the time$/));
+    q.cpu.setU32(HEADER + 0x5c, file ? 0 : 90000);
+    if (!file) q.cpu.setU32(QUEST + 0x4c, 0);
+    take(q, penalty(/^A third of the time$/));
+    assert.equal(q.cpu.u32(QUEST + 0x10), Math.floor(time / 3), `file ${file}`);
+    assert.equal(q.cpu.u32(HEADER + 0x5c), file ? 0 : 90000, `file ${file}: the limit as it was`);
+  }
 });
 
 test("one cart: the first faint takes the whole reward", () => {

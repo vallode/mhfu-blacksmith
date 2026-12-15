@@ -170,8 +170,9 @@ item, amount)` (0x088380B4).
 - The list at `+0x10` has 16 bytes a weapon: u32 zenny, its name, s16 0 when
   it can be picked (none can with a full box), u16 kind, ID and create
   entry. `creatable(_, 1, entry, 0)` (EU 0x0885DFA0) is 2 when the hunter
-  can make an entry; it holds back G rank's, so the tree asks it too. 31
-  weapons have two create entries, of different materials.
+  can make an entry; it holds back G rank's, so the tree checks that too
+  (as new gear does, below, without calling it). 31 weapons have two create
+  entries, of different materials.
 - The confirm's title is the class list's row if the flags at `+0x4C` have
   2, else the second menu's (Create Weapon, Improve Weapon) if they have 1.
 - The equipment box has 1,000 slots, each with its decorations in three u16s
@@ -236,11 +237,22 @@ the signature):
   weapons, 2 decorations) is 2 when the hunter has the materials, 1 when
   it's only listed and 0 when it isn't. An entry is listed when its byte at
   `+1` is set (2 adds G rank's gate), or when the hunter has found each
-  material its bytes at `+20` to `+23` flag as key. `where` picks the
-  materials counted: 0 the pouch and Item Box, 1 the pouch only, 2 the box
-  only. The blob asks with 1, which doesn't walk the box, and with 0 only
-  for an entry the pouch and box hold enough for (one listed only once it
-  can be made).
+  material its bytes at `+20` to `+23` flag as key (`found(_, item)`, EU
+  0x0885C5CC; the gate is `gate(save, 14)`, EU 0x08857A80). `where` picks
+  the materials counted: 0 the pouch and Item Box, 1 the pouch only, 2 the
+  box only. It counts the pouch for each material, about a thousand
+  instructions an entry, and with more pouch slots each count goes through
+  hook 8: asked of all 2,972 armor and weapon entries whenever a menu
+  showed, that was a lag spike on opening the smithy. So the blob doesn't
+  call it: `blob/smithy-check.h` gives its answer from the entry's bytes,
+  `found`, the gate and the blob's own counts, about 250,000 instructions
+  for every entry. It follows `creatable`'s code: G rank's gate first, then
+  enough of every material, then every key material found, then the byte
+  at `+1` (which an entry with a key not yet found falls back to). On an EU
+  save it gave the game's answer for every entry, though that save had no
+  entry with both an unfound key and the byte set. `findSmithyCheck`
+  (`src/patches/weapon-tree.ts`) checks `creatable`'s code word for word,
+  but for the addresses that move between discs.
 - The armor's create entries are 2,156 of 26 bytes in the EBOOT, the box
   kind at `+0` (0 legs, 1 head, 2 chest, 3 arms, 4 waist), the ID at `+2`,
   four materials at `+4`.

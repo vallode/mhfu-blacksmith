@@ -205,6 +205,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_OBJECTIVES 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot } */
 #define H_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
 #define H_STARS 0x66
+/* s32: the time limit in ticks, which the game's clock and Quest Info's time spent measure from */
+#define H_TIME 0x5c
 #define H_TYPE 0x4c /* 2: a delivery */
 #define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
@@ -1045,11 +1047,17 @@ static void pad(u8 *ctrl) {
     if (voted) rf_vote_end();
     soul_forget();
     voted = 0;
+    home_due = 0;
     state = IDLE;
     uncurse();
     swallow = 0;
     closing = 0;
     go_on();
+  }
+  /* Solo's Comrades, once the game runs again (still in the quest: just above) */
+  if (home_due && !rf_paused(save)) {
+    home_due = 0;
+    send_home();
   }
   const u16 buttons = (u16)(*(u32 *)(ctrl + CTRL_BUTTONS) | stick(ctrl));
   if (now - drawn > 2) { /* the HUD went: let go */

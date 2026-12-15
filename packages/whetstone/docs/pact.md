@@ -175,8 +175,8 @@ flags }`, to ID 999; EU 0x08979488, found from the sharpness table's address
   in the pouch.
 
 Solo keeps the Felyne Comrade home, both with Second Comrade: it's only
-offered with a Comrade along. Sealed, it takes each Comrade out of the quest
-with the game's own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the one
+offered with a Comrade along. Once the game runs again after the seal, it
+takes each Comrade out of the quest with the game's own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the one
 `game_task` calls at the quest's end (EU 0x09A61D6C). It reverses the quest
 load's spawn: it takes slot 1's unit out of the unit table (the hunters' are
 slots 0 to 3) and out of the list the game updates and draws its units from,
@@ -186,8 +186,13 @@ chosen as usual, awards included (its test reads the save, not the unit). The
 quest end's despawn reads slot 1's unit without testing for one, so an empty
 slot would crash the game: that call comes through hook 8
 (`findComradeDespawn` in `src/patches/two-comrades.ts`) and is skipped while
-slot 1 is empty. The window opens, pausing the game, as the quest fades in, so
-a Comrade has had 20 frames at most before it goes.
+slot 1 is empty. The despawn waits for the window to close and the game to
+run again (the first pad read without the pause, before the game's task
+runs): paused, the game goes on drawing the scene as its last running frame
+set it up, the Comrade included, and drawing the freed unit crashed it (EBOOT
+EU 0x0886171C). The window opens, pausing the game, as the quest fades in, so
+a Comrade has had 20 frames at most before the window, and stays in sight
+behind it until it closes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
@@ -292,7 +297,16 @@ loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
 the number to deliver, rounding up, and the goal line shows the new one). A third of the time
 needs a clock that can fail the quest, so a gathering quest (a delivery of
-nothing, or of a Paw Pass), which time over wins, never offers it.
+nothing, or of a Paw Pass), which time over wins, never offers it. It makes the
+loaded quest file's time limit (`+0x5C`, which the quest object's `+0x68`
+points into) a third of itself, and the clock that third less the time
+played before the seal (little: the window holds the clock). The game reads
+the limit only there, through `quest_time(quest, 1)` (EU 0x0886A35C, 8
+calls) and one direct read (EU 0x0887D338), on every disc; it measures the
+time played as the limit less the time left. So Quest Info's quest card
+shows the third, and its time spent the time actually played. Where a third
+of the limit has already gone, the clock keeps a third of what's left and
+the limit loses the same ticks.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both

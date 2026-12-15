@@ -405,6 +405,36 @@ static void blade_penalty(u8 *hunter, u32 p) {
   }
 }
 
+/*
+ * A third of the time: the loaded file's time limit becomes a third of
+ * itself, and the clock that third less the time played before the seal
+ * (the window holds the clock, so little). What the game measures from the
+ * limit then holds: the quest card in Quest Info shows the third, and the
+ * time played (the limit less what's left: Quest Info's time spent, and the
+ * game's own reads of the two) counts only the time played. The file is
+ * read again next time. With no limit to read, the clock keeps a third of
+ * what's left; so does it where a third of the limit is already played, and
+ * the limit loses the same ticks.
+ */
+static void third_time(u8 *q, u8 *header) {
+  s32 *clock = (s32 *)(q + HUD_QUEST + QUEST_TIME);
+  const s32 left = *clock;
+  s32 *limit = header ? (s32 *)(header + H_TIME) : 0;
+  if (!limit || *limit <= 0) {
+    *clock = left / 3;
+    return;
+  }
+  const s32 played = *limit > left ? *limit - left : 0;
+  const s32 third = *limit / 3;
+  if (played < third) {
+    *limit = third;
+    *clock = third - played;
+  } else {
+    *clock = left / 3;
+    *limit -= left - *clock;
+  }
+}
+
 /* a * b / c, without the product passing 32 bits (the ratio keeps to within a part in 2^16). */
 static u32 scale(u32 a, u32 b, u32 c) {
   while (b && a > 0xFFFFFFFFu / b) {
@@ -461,7 +491,7 @@ static void seal(u8 *q) {
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
-    case THIRD_TIME: *(s32 *)(q + HUD_QUEST + QUEST_TIME) /= 3; break;
+    case THIRD_TIME: third_time(q, header); break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
@@ -502,7 +532,7 @@ static void seal(u8 *q) {
     case LIGHT_PACK: light_pack(q, hunter); break;
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
-    case SOLO: send_home(); break;
+    case SOLO: home_due = 1; break;
     case SOULLINK:
     case SOULLINK2: soul_seal(offer[k].penalty); break;
     case ADDED:

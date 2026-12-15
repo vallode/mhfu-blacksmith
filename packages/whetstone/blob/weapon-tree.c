@@ -38,6 +38,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "smithy-check.h"
 
 /* Found per disc (src/patches/weapon-tree.ts, menu.ts). */
 extern const u8 rf_tree_smithy[];  /* smithy(object): the smithy's task */
@@ -51,7 +52,6 @@ extern const u8 rf_tree_list[];      /* list(object): fills Create's or Improve'
 extern const u8 rf_tree_viewer[];    /* viewer(object): puts the weapon viewer's model away */
 extern const u8 rf_tree_choose[];    /* choose(object): × on the list's weapon */
 extern const u8 rf_tree_target[];    /* target(object): × on what one improves into */
-extern const u8 rf_tree_creatable[]; /* creatable(_, 1, entry, 0): 2 when the hunter can make it */
 extern const u8 rf_tree_class[];     /* class(_, kind, id): its class, a shard's entry's too */
 /* What the steps draw with at the end of their frame: draw(object, layer), and what goes over it. */
 extern const u8 rf_tree_draw[];
@@ -315,7 +315,7 @@ static u32 enough(const u16 *materials) {
 /* Whether the game lets the hunter create an entry now (it has rules of its own: the rank). */
 static u32 creatable(s32 entry) {
   return entry >= 0 && enough(create_materials(entry)) &&
-         call(rf_tree_creatable, 0, 1, (u32)entry) == 2;
+         smithy_check(rf_tree_create + entry * CREATE_BYTES, 1) == CHECK_CAN_MAKE;
 }
 /* The create entries of the class's table: its first, and the one past its last. */
 static s32 creates_from(void) { return ranged ? MELEE_CREATES : 0; }
@@ -390,10 +390,9 @@ static u32 is_new(u32 id) {
   const u32 k = seen_index(id);
   return bit_at(available, k) && !bit_at(seen_bits(), k) && !bit(tree.owned_bits, id);
 }
-/* Whether the game lists a create entry: the pouch's count is enough to know, but for an entry it lists only once it can be made. */
+/* Whether the game lists a create entry. */
 static u32 listed(s32 entry) {
-  if (rf_call8(rf_tree_creatable, 0, 1, (u32)entry, 1, 0, 0, 0, 0)) return 1;
-  return enough(create_materials(entry)) && call(rf_tree_creatable, 0, 1, (u32)entry) != 0;
+  return smithy_check(rf_tree_create + entry * CREATE_BYTES, enough(create_materials(entry))) != 0;
 }
 static u32 class_index(u32 type) {
   u32 k = 0;

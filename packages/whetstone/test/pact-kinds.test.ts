@@ -31,6 +31,7 @@ import {
   UNITS,
   COMRADE_UNIT,
   DESPAWN,
+  PAUSE,
   setDespawnFound,
   setSkillsFound,
   SKILL_LIST,
@@ -985,6 +986,120 @@ test("Solo: offered with a Comrade along, and despawns it with the game's own de
   // The quest end's despawn reads slot 1's unit with no test: with the slot empty, skipped.
   assert.equal(q.call(DESPAWN, UNIT_MANAGER), true, "skipped");
   assert.equal(q.called(), 0);
+});
+
+test("Solo's despawn waits for the game to go on: paused, it draws the Comrade still", () => {
+  const solo = penalty(/^Solo/);
+  const q = quest(
+    POOL,
+    [LARGE],
+    ANY_LEVEL,
+    DEFAULT_DROPS,
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    EXTERNS,
+    null,
+    {
+      online: false,
+    },
+  );
+  despawnStub(q);
+  const slot = UNIT_MANAGER + 0x10;
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  assert.ok(q.cpu.u8(PAUSE), "the window stops the game");
+  offers(q.frame()).forEach((o, k) => {
+    if (k > 0) q.press(B.right);
+    if (solo(o)) q.press(B.cross);
+  });
+  seal(q);
+  let frames = 0;
+  while (q.cpu.u8(PAUSE)) {
+    assert.deepEqual(despawned(q), [], "not while the game is stopped");
+    assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
+    assert.ok(++frames < 100, "the game goes on");
+    q.frame();
+  }
+  q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "once it runs again");
+  assert.equal(q.cpu.u32(slot), 0);
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "and only once");
+});
+
+/** A quest with a Felyne Comrade in unit slot 1, Solo's window open; the despawn stubbed. */
+function soloQuest(q: Quest) {
+  const solo = penalty(/^Solo/);
+  despawnStub(q);
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(UNIT_MANAGER + 0x10, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  return n;
+}
+
+/** Takes Solo and seals, the last press's frame the seal's. */
+function sealSolo(q: Quest) {
+  const solo = penalty(/^Solo/);
+  offers(q.frame()).forEach((o, k) => {
+    if (k > 0) q.press(B.right);
+    if (solo(o)) q.press(B.cross);
+  });
+  q.press(B.down);
+  q.frame(B.cross);
+}
+
+test("Solo's despawn waits out any pause, the player's own too", () => {
+  const q = quest();
+  soloQuest(q);
+  sealSolo(q);
+  // The player pauses (the game's pause byte) before the next frame.
+  q.cpu.setU8(PAUSE, 1);
+  for (let k = 0; k < 10; k++) q.frame();
+  assert.deepEqual(despawned(q), [], "not while paused");
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0x10), COMRADE_UNIT);
+  q.cpu.setU8(PAUSE, 0);
+  q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "once the game goes on");
+});
+
+test("a Solo due when the quest is left isn't carried into the next quest", () => {
+  const q = quest();
+  const n = soloQuest(q);
+  sealSolo(q);
+  q.cpu.setU8(PAUSE, 1);
+  q.frame();
+  // Left still paused: back to the village, where lobby_task loads in game_task's place.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+  q.frame(0, false);
+  assert.deepEqual(despawned(q), [], "not out of a quest");
+  // The next quest, with its own Comrade and no Solo taken, the pause lifted only there.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+  next(q, n + 1, 1, "hunt");
+  q.cpu.setU8(PAUSE, 0);
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.deepEqual(despawned(q), []);
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0x10), COMRADE_UNIT);
+});
+
+test("a Solo due as the quest is left, the game running again, despawns nothing", () => {
+  const q = quest();
+  soloQuest(q);
+  sealSolo(q);
+  q.cpu.setU8(PAUSE, 1);
+  q.frame();
+  // The pause ends in the frame the village's task loads.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+  q.cpu.setU8(PAUSE, 0);
+  q.frame(0, false);
+  assert.deepEqual(despawned(q), []);
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0x10), COMRADE_UNIT, "slot left alone");
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
 });
 
 test("the quest end's despawn runs with a unit in slot 1, and is skipped with none", () => {

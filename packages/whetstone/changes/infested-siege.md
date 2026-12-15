@@ -1,0 +1,1 @@
+fix: Pact: Infested: no longer offered against Lao-Shan Lung, Shen Gaoren or Yama Tsukami, whose maps have no small monsters to bring; and fills every area a quest leaves without small monsters, also those it lists empty.
