@@ -205,6 +205,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_OBJECTIVES 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot } */
 #define H_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
 #define H_STARS 0x66
+/* s32: the time limit in ticks, which the game's clock and Quest Info's time spent measure from */
+#define H_TIME 0x5c
 #define H_TYPE 0x4c /* 2: a delivery */
 #define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
@@ -501,13 +503,15 @@ typedef unsigned long long penalties_t;
  * monsters' attack and Capture or nothing, idle or free on one never
  * fought, and the Added monster, which is to be hunted; the Added monster
  * Break, whose goal it takes, and Capture or nothing where it can't be
- * captured (added_bars, pact-added.c). Group 0 is free: it was the monsters'
+ * captured (added_bars, pact-added.c); No Traps Capture or nothing, which
+ * it would make all but impossible. Group 0 is free: it was the monsters'
  * health, which made hunts long rather than hard.
  */
 #define ADDED_GROUP 23
 static u32 added_bars(void);
 static u32 bars(u32 p) {
   if (p == ADDED || p == ADDED2) return BIT(ADDED_GROUP) | added_bars();
+  if (p == NO_TRAPS) return BIT(penalty[p].group) | BIT(penalty[CAPTURE_ONLY].group);
   return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) : 0);
 }
 /*

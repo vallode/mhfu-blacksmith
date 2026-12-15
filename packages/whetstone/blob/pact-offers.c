@@ -421,10 +421,14 @@ static void new_quest(u8 *q, u8 *header) {
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
   if (rf_in_ram_words(hunter) && save && lost_pouch_fits() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
-  /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
+  /*
+   * No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up.
+   * No Traps not where a goal asks for a capture, which it would leave all but impossible.
+   */
   if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
-    if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
+    if (!capture_goal(header) && held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS))
+      kinds |= NEEDS_TRAPS;
   }
   if (rf_in_ram_words(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);

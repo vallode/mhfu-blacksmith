@@ -262,7 +262,8 @@ No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
 (or a supply box's): one fewer in the pouch than a frame before. They're only
 offered on a quest with a large monster, to a hunter carrying one, and no
-window holds either with Lost pouch.
+window holds either with Lost pouch. No Traps isn't offered where a goal
+asks for a capture.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
 quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
@@ -271,7 +272,8 @@ whose health reaches 0, the kill that completes the quest included; a
 monster still alive once it's over and slain after isn't one. It's offered
 only where every large monster can be captured, and not where a goal asks
 for a capture already (a kill fails that quest). No window holds it with
-Unseen, which leaves a monster never fought.
+Unseen, which leaves a monster never fought, nor with No Traps, which leaves
+no way to capture one.
 
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
@@ -295,7 +297,16 @@ loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
 the number to deliver, rounding up, and the goal line shows the new one). A third of the time
 needs a clock that can fail the quest, so a gathering quest (a delivery of
-nothing, or of a Paw Pass), which time over wins, never offers it.
+nothing, or of a Paw Pass), which time over wins, never offers it. It makes the
+loaded quest file's time limit (`+0x5C`, which the quest object's `+0x68`
+points into) a third of itself, and the clock that third less the time
+played before the seal (little: the window holds the clock). The game reads
+the limit only there, through `quest_time(quest, 1)` (EU 0x0886A35C, 8
+calls) and one direct read (EU 0x0887D338), on every disc; it measures the
+time played as the limit less the time left. So Quest Info's quest card
+shows the third, and its time spent the time actually played. Where a third
+of the limit has already gone, the clock keeps a third of what's left and
+the limit loses the same ticks.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
