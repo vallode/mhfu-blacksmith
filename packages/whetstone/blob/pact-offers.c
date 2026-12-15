@@ -238,7 +238,7 @@ static void forget(void) {
   breaking = whole_for = 0;
   failed_spent = -1;
   for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
-  weary = 0;
+  rest = rest_seen = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
@@ -497,6 +497,9 @@ static u32 break_random(u32 n) {
   return break_deal % n;
 }
 
+/* Winded and Exhausted only where the stamina recovery was found. */
+static int rest_fits(u32 p) { return (p != WEARY && p != EXHAUSTED) || (u32)rf_pact_rest; }
+
 /* The three cards, from what new_quest read of the quest and the hunter (and online, the vote's). */
 static void draw_offers(u8 *hunter) {
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
@@ -507,7 +510,7 @@ static void draw_offers(u8 *hunter) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
-      if ((penalty[p].needs & kinds) == penalty[p].needs) fits[m++] = (u8)p;
+      if ((penalty[p].needs & kinds) == penalty[p].needs && rest_fits(p)) fits[m++] = (u8)p;
     }
     const u32 p = fits[deal_random(m)]; /* Glass, at least: it needs only a large monster or points */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
@@ -522,7 +525,7 @@ static void draw_offers(u8 *hunter) {
   u32 n = 0, used = 0, groups = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (leaves_out & PBIT(p)) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p, fit |= PBIT(p);
+    if ((penalty[p].needs & kinds) == penalty[p].needs && rest_fits(p)) can[n++] = (u8)p, fit |= PBIT(p);
   }
   for (u32 k = 0; k < OFFERS - rare; k++) {
     /* A penalty with nothing left to pay gives way to another; with none left, one no card has. */
