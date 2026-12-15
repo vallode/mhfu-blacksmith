@@ -500,7 +500,9 @@ after saving in bed or finishing a quest and returning to town, with zero
     moon: its sky is overcast, and they don't show through it.
     Fireflies take their place (`emit_fireflies`, Layer 5's tail): 48
     additive glows, a pale hot core in a soft green halo that widens as the
-    fly brightens, a few dozen units to about 150 above the ground, each drifting on smooth noise and flashing on its own beat
+    fly brightens, most of them about the hunter's head, many floating
+    higher, up to about twice the hunter's height, and a few low over the
+    grass, each drifting on smooth noise and flashing on its own beat
     every three to five seconds, with a faint ember between flashes. They
     keep their place in the world within a square 3200 units across that
     wraps around the hunter, so walking passes them by; they fade out

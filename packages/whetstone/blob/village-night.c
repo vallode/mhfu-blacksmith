@@ -1585,13 +1585,18 @@ static void emit_lantern_halos(void) {
  * the grass and flash one at a time, each on its own beat. They sit in the
  * world, in a square 2 * FLY_RANGE across that wraps around the hunter, so
  * walking passes them by; one leaving the far edge comes back on the near
- * side, faded out at the rim so it is never seen to jump. Their height is
- * over the hunter's feet, eased so a step up or down doesn't lift them all.
+ * side, faded out at the rim so it is never seen to jump. Most hang about
+ * the hunter's head, many float higher and a few keep low over the grass.
+ * Their height is over the hunter's feet, eased so a step up or down doesn't
+ * lift them all.
  */
 #define FLY_COUNT 48u
 #define FLY_SEGMENTS 6u
 #define FLY_RANGE 1600.0f
 #define FLY_RADIUS 30.0f
+/* Which of each 16 flies float above the hunter's head, spread through the 16. */
+#define FLY_BANDS 0x1249u
+_Static_assert(FLY_COUNT % 16u == 0u, "each 16 flies keep the bands' shares");
 #define FLY_CORE 0.22f /* the hot core's share of the glow's radius */
 /* A fly: its middle, a ring at the core's edge and a ring at the glow's. */
 #define FLY_STRIDE (1u + 2u * FLY_SEGMENTS)
@@ -1600,7 +1605,8 @@ static void emit_lantern_halos(void) {
 static struct sky_vert fly_verts[FLY_VERTS] __attribute__((aligned(16)));
 static u16 fly_index[FLY_INDICES] __attribute__((aligned(4)));
 static float fly_x[FLY_COUNT], fly_z[FLY_COUNT];
-static u8 fly_lift[FLY_COUNT], fly_phase[FLY_COUNT], fly_speed[FLY_COUNT];
+static u16 fly_lift[FLY_COUNT];
+static u8 fly_phase[FLY_COUNT], fly_speed[FLY_COUNT];
 static u8 fly_built;
 static u8 fly_ground_set;
 static float fly_ground;
@@ -1617,7 +1623,16 @@ static void build_fireflies(void) {
   for (u32 i = 0; i < FLY_COUNT; i++) {
     fly_x[i] = (float)(s32)(sky_rand() & 0xffffu) * (2.0f * FLY_RANGE / 65536.0f);
     fly_z[i] = (float)(s32)(sky_rand() & 0xffffu) * (2.0f * FLY_RANGE / 65536.0f);
-    fly_lift[i] = (u8)(20u + (sky_rand() & 0x7fu)); /* 20..147 units above the ground */
+    /*
+     * Units above the ground, the hunter being 176 tall: most hang about the
+     * head, many float higher up, and a few keep low over the grass: of each
+     * 16, 9 about the head, 5 above (FLY_BANDS) and the last 2 low.
+     */
+    u32 r = sky_rand();
+    u32 band = i & 15u;
+    if (band >= 14u) fly_lift[i] = (u16)(25u + (r & 63u)); /* 25..88 */
+    else if ((FLY_BANDS >> band) & 1u) fly_lift[i] = (u16)(220u + (r & 127u)); /* 220..347 */
+    else fly_lift[i] = (u16)(140u + (r & 63u)); /* 140..203 */
     fly_phase[i] = (u8)sky_rand();
     fly_speed[i] = (u8)(26u + (sky_rand() & 15u)); /* a flash every 3 to 5 seconds */
   }

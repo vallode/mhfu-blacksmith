@@ -929,10 +929,22 @@ test("village-night.c sprinkles blinking fireflies over the Farm at night, and n
         Math.abs(c.x) <= 1600 && Math.abs(c.z) <= 1600,
         "within the square around the hunter",
       );
-      assert.ok(c.y >= -30 && c.y <= 180, "hovering over the ground");
       assert.ok(c.g >= c.r && c.r >= c.b, "pale yellow-green");
     }
     levels.push(cs.map((c) => c.g));
+    // The hunter is 176 tall. Of each 16 flies, 9 hang about the head, 5
+    // (FLY_BANDS 0x1249) float above it and the last 2 keep low, each
+    // drifting up to 30 either way.
+    cs.forEach((c, i) => {
+      const band = i & 15;
+      const [lo, hi, what] =
+        band >= 14
+          ? [25, 88, "low over the grass"]
+          : (0x1249 >> band) & 1
+            ? [220, 347, "above the head"]
+            : [140, 203, "about the head"];
+      assert.ok(c.y >= lo - 30 && c.y <= hi + 30, `fly ${i} ${what} (${c.y})`);
+    });
   }
   // Each fly flashes and goes dark again, a tenth as bright or less between flashes.
   const flashed = levels[0]!.filter((_, i) => {
