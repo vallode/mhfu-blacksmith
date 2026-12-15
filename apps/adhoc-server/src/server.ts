@@ -48,7 +48,7 @@ import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify } from "./api.
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { type HistoryFile, openHistory } from "./history.js";
-import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
+import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { Marks, parseCutoff } from "./marks.js";
@@ -155,8 +155,6 @@ function readBody(req: http.IncomingMessage, max: number): Promise<string | unde
   });
 }
 
-/** A control connection that says nothing for this long is dropped (PPSSPP pings every few seconds). */
-const CTL_IDLE_MS = 60_000;
 /** A connection that won't read what it's sent is dropped past this much. */
 const OUT_LIMIT = 1 << 20;
 
@@ -277,17 +275,14 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     );
   }
   const sockets = new Set<net.Socket>();
+  // Silent connections go (Hub.sweep).
+  const sweepTimer = setInterval(() => hub.sweep(), 1000);
+  sweepTimer.unref();
 
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
     sockets.add(socket);
     socket.setNoDelay(true);
     socket.setKeepAlive(true, 30_000);
-    let idle = false;
-    if (kind === "ctl")
-      socket.setTimeout(CTL_IDLE_MS, () => {
-        idle = true;
-        socket.destroy();
-      });
     const link: Link = {
       ip: socket.remoteAddress,
       send(data) {
@@ -300,6 +295,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       close() {
         socket.end();
         socket.destroySoon();
+        // One that won't read what's left (a frozen PPSSPP) doesn't stay for its keepalive.
+        setTimeout(() => socket.destroy(), 5000).unref();
       },
     };
     hub.open(kind, link);
@@ -307,7 +304,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     socket.on("error", () => {});
     socket.on("close", () => {
       sockets.delete(socket);
-      hub.closed(link, idle ? `silent for ${CTL_IDLE_MS / 1000} s` : undefined);
+      hub.closed(link);
     });
   };
 
@@ -509,6 +506,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
           (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
         ),
       );
+      clearInterval(sweepTimer);
       if (boardTimer) clearInterval(boardTimer);
       if (eventsTimer) clearInterval(eventsTimer);
       store?.close();
@@ -534,6 +532,7 @@ function fromEnv(): ServerOptions {
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
+    aliveEvery: ALIVE_EVERY,
     limits: {
       conns: Number(env.MAX_CONNS ?? DEFAULT_LIMITS.conns),
       perIp: Number(env.MAX_PER_IP ?? DEFAULT_LIMITS.perIp),

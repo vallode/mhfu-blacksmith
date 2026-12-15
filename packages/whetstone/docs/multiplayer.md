@@ -61,6 +61,24 @@ disc stays offline.
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
   and waits for Back.
+- **Back after a session lost.** Whetstone's server answers every 4th
+  state sent to its hub with a 4-byte `GHA2` from the hub
+  (`apps/adhoc-server`'s `ALIVE_PACKET`), so at least every 60 frames at
+  any emulation speed. Once it has answered, 240 frames (8 s) without an
+  answer takes the session for lost, whatever else comes from other
+  hunters: a gone state goes out, in case only what comes in stopped, and
+  the net goes down with the row still ON (JOINING) and joins again. The
+  frames are counted in the village with no quest taken only, as joining
+  waits for it: on a quest, or with one taken, the net stays as it is. This is for PPSSPP back from
+  Android's background: the server has logged the player out (after 3
+  minutes of silence, or the connection was cut), and PPSSPP neither logs
+  in again by itself nor tells the game; it opens the relay socket again,
+  which the server holds without a login (PPSSPP would only open another,
+  the game stuttering at each try). A server that has never answered is
+  never taken for gone, and one that doesn't answer three sessions in a
+  row after a silence is taken for an older one and isn't either. Seen headless on EU
+  against a local server stopped and started again: the net went down
+  after the silence and was ON again 6 s later, and stayed ON.
 - **Link to Discord.** The row under Online links the save's hunter to a
   Discord account, over the ghosts' network ([Linking to
   Discord](#linking-to-discord)).

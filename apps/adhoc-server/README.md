@@ -41,6 +41,25 @@ can stand in for them. On top:
   sends the hub a copy too, which is dropped (the others got theirs). The
   hub is not a user in `/stats` or `/status`, can't be logged in as, and a
   PTP connect to it fails at once.
+- **Alive.** Every 4th `GHS2` state a relay socket sends to the hub (the
+  first at once) is answered from the hub, on the port it went to, with the
+  4 bytes `GHA2` (`ALIVE_PACKET`): counted in states, so it keeps pace with
+  the disc at any emulation speed. A disc that has had one and then has
+  none for 8 s takes its session for lost and joins again (in the
+  village with no quest taken). A control connection is dropped after 3
+  minutes with nothing from it (1 minute in a Gathering Hall's group),
+  counting only what comes in: PPSSPP pings every 2 s even with the game
+  paused, but Android freezes the app soon after it leaves the screen; a
+  frozen player's ghost goes from the others' villages after 4 s without
+  states all the same. A login on a MAC whose older login has said nothing
+  for 10 s takes its place (the same PPSSPP back); a live one is still a
+  shared MAC. A PDP relay socket whose player isn't logged in by the init
+  limit (5 s) is held, its datagrams let go, until it has said nothing for
+  3 minutes: PPSSPP opens another as soon as one is dropped, each a
+  stutter in the game. A player may have 8 held (the newest taking the
+  oldest's place), an address 64 and the server 1000; past those, and for
+  PTP, it's dropped as before. A held one is replaced by one opened again
+  from the same address on the same port.
 - **Ghost versions.** Released discs send 56-byte `GHS1` ghost packets, a
   copy per peer; newer ones send `GHS2` state (24 bytes) and `GHI2` identity
   (96 bytes: name and equipment) to the hub (`src/ghost.ts` has the

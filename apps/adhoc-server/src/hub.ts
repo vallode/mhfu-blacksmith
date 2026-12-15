@@ -149,6 +149,14 @@ export interface HubOptions {
   /** Village ghost interest management; off when undefined. */
   interest?: InterestOptions;
   /**
+   * Answer every this many of a v2 disc's ghost states to the hub (the first
+   * at once) with ALIVE_PACKET from the hub: a disc that hears nothing at all
+   * for a while knows its session is gone and joins again. Counted in states,
+   * not time, so it keeps pace with the disc's frames at any emulation speed.
+   * Off when undefined or 0.
+   */
+  aliveEvery?: number;
+  /**
    * A chat line from Server to a Whetstone disc as it logs in, at most once a
    * day per player (MAC); none when undefined. At most 63 bytes.
    */
@@ -211,6 +219,46 @@ const PTP_CONNECT_LIMIT_MS = 5000;
 const PTP_CONNECT_RETRY_MS = 250;
 /** A relay socket has this long to send its init (aemu_postoffice: `session_init_time_limit_ms`). */
 const INIT_LIMIT_MS = 5000;
+/**
+ * PDP sockets one player (MAC) may have held past the init limit for a
+ * login that hasn't come (Hub.hold); a newer one takes the oldest's place.
+ * Under the relay sockets it may have logged in (DEFAULT_LIMITS.perMac).
+ */
+const HELD_PER_MAC = 8;
+/**
+ * ... and one address, and everyone: past these, one isn't held but
+ * dropped (a client names any MAC it likes). Enough for a carrier's NAT
+ * with several players back from the background at once.
+ */
+const HELD_PER_IP = 64;
+const HELD_MAX = 1000;
+/**
+ * A held socket that has sent nothing for this long is dropped (Hub.sweep):
+ * a frozen or gone PPSSPP. A disc's ghost socket sends a state every half second.
+ */
+const HELD_IDLE_MS = 3 * 60_000;
+/**
+ * A control connection that says nothing for this long is dropped (Hub.sweep).
+ * PPSSPP pings every 2 s, even with the game paused, but Android freezes the
+ * whole app soon after it leaves the screen: a player who switches away for a
+ * minute or two should find the session still there. It's also how long a
+ * player whose connection died without a word (a killed app, a lost network)
+ * stays listed: the socket's keepalive takes the OS's default probes, which
+ * on Linux is longer. Its village ghost goes sooner: discs drop one after 4 s
+ * without its states.
+ */
+export const CTL_IDLE_MS = 3 * 60_000;
+/**
+ * ... and in a Gathering Hall's group, this: a hall's slot, roster entry
+ * and mark aren't held as long for a hunter who may not be back.
+ */
+export const CTL_HALL_IDLE_MS = 60_000;
+/**
+ * A login on a MAC whose older login has said nothing for this long takes
+ * its place: the same PPSSPP back (PPSSPP pings every 2 s), not another
+ * that shares the MAC.
+ */
+const STALE_LOGIN_MS = 10_000;
 /** What a relay socket may have sent that nothing is reading yet: a PTP connect's bytes before its accept. */
 const PTP_EARLY_MAX = 64 * 1024;
 /** How often a player's nearest-peers radius is worked out again. */
@@ -243,6 +291,14 @@ const SHARED_MAC = chatText("Another PPSSPP here has your MAC: change it in Netw
 const BEACON_NUMBER = macNumber(BEACON_BSSID);
 /** No player may log in as the beacon: discs take what comes from it as the server's. */
 const BEACON_MAC = macKey(BEACON_BSSID, 0);
+/** What the hub answers a disc's state with (aliveEvery): 'GHA2', a size no ghost packet has. */
+export const ALIVE_PACKET = Uint8Array.of(0x47, 0x48, 0x41, 0x32);
+/**
+ * Every how many of a disc's states the hub answers (HubOptions.aliveEvery): a
+ * protocol constant, as discs take 240 frames without an answer (SILENT in
+ * village-ghosts.c) for a lost session, and send a state at least every 15.
+ */
+export const ALIVE_EVERY = 4;
 /** How long a player who was welcomed isn't welcomed again. */
 const WELCOME_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -272,6 +328,8 @@ class Conn {
   /** How big the last flush was, to size the next buffer. */
   outHint = 1024;
   counters: Counters = { msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0 };
+  /** When it last sent anything (hub clock). */
+  heardAt = 0;
   closed = false;
   // ctl
   mac?: string;
@@ -310,7 +368,7 @@ class Conn {
   /** When a PTP connect began (hub clock). */
   connectAt?: number;
   timer?: unknown;
-  /** Drops a relay socket that never sends its init, or whose player never logs in. */
+  /** Drops a relay socket that never sends its init, or holds one whose player hasn't logged in. */
   initTimer?: unknown;
   /** The MAC a relay socket's init names, while its player has not logged in yet. */
   waitingFor?: string;
@@ -329,6 +387,8 @@ class Conn {
   sentAt?: Map<Conn, { at: number; sig: number }>;
   /** What of each sender's state it was last given while away from the village (awayDue). */
   awaySent?: WeakMap<Conn, { at: number; sig: number }>;
+  /** States to the hub until the next ALIVE_PACKET. */
+  aliveIn = 0;
 
   constructor(
     readonly kind: "ctl" | "po",
@@ -353,6 +413,9 @@ export class Hub {
   /** Relay sockets whose init came before their player's control login, by MAC. */
   private waiting = new Map<string, Set<Conn>>();
   private perIp = new Map<string, number>();
+  /** Relay sockets held past the init limit for their player's login (Hub.hold): their datagrams are let go. */
+  private held = new Set<Conn>();
+  private heldPerIp = new Map<string, number>();
   private perMac = new Map<string, number>();
   private flushTimer: unknown;
   private nextIp = 1;
@@ -400,6 +463,7 @@ export class Hub {
     }
     const conn = new Conn(kind, link);
     conn.openedAt = this.now();
+    conn.heardAt = conn.openedAt;
     if (addr !== undefined) {
       conn.addr = addr;
       this.perIp.set(addr, (this.perIp.get(addr) ?? 0) + 1);
@@ -407,7 +471,10 @@ export class Hub {
     this.conns.set(link, conn);
     if (kind === "po") {
       conn.initTimer = this.setTimer(() => {
-        if (conn.mode === "init") this.kick(conn, conn.waitingFor ? "not logged in" : "no init");
+        conn.initTimer = undefined;
+        if (conn.closed || conn.mode !== "init") return;
+        if (!conn.waitingFor) this.kick(conn, "no init");
+        else this.hold(conn);
       }, INIT_LIMIT_MS);
     }
   }
@@ -415,6 +482,7 @@ export class Hub {
   data(link: Link, data: Uint8Array): void {
     const conn = this.conns.get(link);
     if (!conn || conn.closed) return;
+    conn.heardAt = this.now();
     conn.counters.msgsIn++;
     conn.counters.bytesIn += data.length;
     this.totals.msgsIn++;
@@ -422,6 +490,28 @@ export class Hub {
     conn.inbuf = conn.inbuf.length ? concat([conn.inbuf, data]) : data;
     if (conn.kind === "ctl") this.ctl(conn);
     else this.po(conn);
+  }
+
+  /**
+   * Drops what has said nothing for too long: control connections (CTL_IDLE_MS, or
+   * CTL_HALL_IDLE_MS in a hall) and held relay sockets (HELD_IDLE_MS). By what came in
+   * only: a busy group's news to a frozen player isn't a sign of life. server.ts calls it
+   * every second.
+   */
+  sweep(): void {
+    const now = this.now();
+    for (const conn of this.conns.values()) {
+      const limit =
+        conn.kind === "ctl"
+          ? (conn.group?.hall ?? -1) >= 0
+            ? CTL_HALL_IDLE_MS
+            : CTL_IDLE_MS
+          : this.held.has(conn)
+            ? HELD_IDLE_MS
+            : Infinity;
+      const quiet = now - conn.heardAt;
+      if (quiet >= limit) this.kick(conn, `silent for ${Math.round(quiet / 1000)} s`);
+    }
   }
 
   /** The other end closed it, or server.ts did (`reason`, such as an idle timeout). */
@@ -532,6 +622,9 @@ export class Hub {
     do conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     while (conn.ip === HUB_IP || (conn.ip & 0xffffff) === 0 || (conn.ip & 0xffffff) === 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
+    for (const other of this.conns.values())
+      if (other !== conn && other.kind === "ctl" && other.mac === mac && !other.closed)
+        if (this.now() - other.heardAt >= STALE_LOGIN_MS) this.kick(other, "logged in again");
     const old = this.users.get(mac);
     this.users.set(mac, conn);
     this.options.log?.(
@@ -545,6 +638,7 @@ export class Hub {
       this.waiting.delete(mac);
       for (const socket of waiting) {
         socket.waitingFor = undefined;
+        this.unhold(socket);
         if (!socket.closed) this.po(socket);
       }
     }
@@ -668,7 +762,29 @@ export class Hub {
       // the stock relay waits for a login that is on its way, and so do we, within the init limit.
       const wanted = macKey(conn.inbuf, 4);
       if (!this.users.has(wanted)) {
+        if (this.held.has(conn)) {
+          // Its datagrams reach nobody without a login, nor are they news by the time one comes.
+          const kept = withoutDatagrams(conn.inbuf);
+          if (!kept) return this.kick(conn, "datagram too big");
+          conn.inbuf = kept;
+          return;
+        }
         if (conn.inbuf.length > PTP_EARLY_MAX) return this.kick(conn, "too much before login");
+        if (conn.waitingFor) return;
+        // A PDP socket PPSSPP opened again on the same port takes the place of a held one
+        // before, which it has given up on; not one from another address, nor one still in
+        // its init limit (a shared MAC: two PPSSPPs logging in at once).
+        const type = initType(conn.inbuf);
+        const port = initPort(conn.inbuf);
+        if (isPdp(type))
+          for (const old of this.waiting.get(wanted) ?? [])
+            if (
+              this.held.has(old) &&
+              old.addr === conn.addr &&
+              initType(old.inbuf) === type &&
+              initPort(old.inbuf) === port
+            )
+              this.kick(old, "replaced");
         conn.waitingFor = wanted;
         let sockets = this.waiting.get(wanted);
         if (!sockets) this.waiting.set(wanted, (sockets = new Set()));
@@ -678,11 +794,11 @@ export class Hub {
       const init = conn.inbuf.subarray(0, INIT_SIZE);
       conn.inbuf = conn.inbuf.subarray(INIT_SIZE);
       const view = new DataView(init.buffer, init.byteOffset, INIT_SIZE);
-      const type = view.getInt32(0, true);
+      const type = initType(init);
       conn.mac = macKey(init, 4);
       conn.macRaw = macBytes(conn.mac);
       conn.macNum = macNumber(init, 4);
-      conn.port = view.getUint16(12, true);
+      conn.port = initPort(init);
       conn.dmac = macKey(init, 14);
       conn.dport = view.getUint16(22, true);
       if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
@@ -690,8 +806,7 @@ export class Hub {
       const key = `${conn.mac}:${conn.port}`;
       // A socket that takes the place of one the player already has needs no room.
       const replaces =
-        ((type === INIT_PDP || type === INIT_PDP_UNRELIABLE) &&
-          this.pdps.get(conn.macNum)?.has(conn.port)) ||
+        (isPdp(type) && this.pdps.get(conn.macNum)?.has(conn.port)) ||
         (type === INIT_PTP_LISTEN && this.listeners.has(key));
       const sockets = (this.perMac.get(conn.mac) ?? 0) + 1;
       if (sockets > (this.options.limits ?? DEFAULT_LIMITS).perMac && !replaces)
@@ -795,13 +910,34 @@ export class Hub {
     }
   }
 
+  /**
+   * A PDP socket whose player hasn't logged in by the init limit is held, not dropped,
+   * for as long as it's open: PPSSPP opens a relay socket again only when one is
+   * dropped, each time a blocking connect on the game's thread, and after its login is
+   * lost (back from Android's background) it opens one at once; dropping that would make
+   * the game stutter again and again until the disc joins again. A PTP one still goes.
+   */
+  private hold(conn: Conn): void {
+    if (!isPdp(initType(conn.inbuf))) return this.kick(conn, "not logged in");
+    const mine = [...this.waiting.get(conn.waitingFor!)!].filter((s) => this.held.has(s));
+    if (mine.length >= HELD_PER_MAC) this.kick(mine[0], "replaced"); // the oldest
+    const here = conn.addr === undefined ? 0 : (this.heldPerIp.get(conn.addr) ?? 0);
+    if (here >= HELD_PER_IP || this.held.size >= HELD_MAX) return this.kick(conn, "not logged in");
+    this.held.add(conn);
+    if (conn.addr !== undefined) this.heldPerIp.set(conn.addr, here + 1);
+    this.po(conn); // lets go of what came before
+  }
+
+  private unhold(conn: Conn): void {
+    if (!this.held.delete(conn)) return;
+    if (conn.addr !== undefined) decrement(this.heldPerIp, conn.addr);
+  }
+
   private pdp(conn: Conn): void {
     let buf = conn.inbuf;
     let at = 0;
     while (buf.length - at >= PDP_HEADER && !conn.closed) {
-      // The header, read by hand: this runs for every datagram.
-      const size =
-        (buf[at + 10] | (buf[at + 11] << 8) | (buf[at + 12] << 16) | (buf[at + 13] << 24)) >>> 0;
+      const size = pdpSize(buf, at);
       if (size > PDP_BLOCK_MAX * 2) return this.kick(conn, `datagram of ${size} bytes`);
       if (buf.length - at < PDP_HEADER + size) break;
       const dmac = macNumber(buf, at);
@@ -841,6 +977,7 @@ export class Hub {
         const group = this.users.get(conn.mac!)?.group;
         if (group?.text !== HUB_GROUP) continue;
         this.totals.pdpHub++;
+        if (kind === STATE) this.alive(conn, dport);
         this.fanOut(conn, dport, payload, kind, ghost);
       } else {
         const target = this.pdps.get(dmac)?.get(dport);
@@ -848,6 +985,15 @@ export class Hub {
       }
     }
     conn.inbuf = at === buf.length ? EMPTY : buf.subarray(at);
+  }
+
+  /** ALIVE_PACKET back to a disc's PDP socket, from the hub on the port it sent to, if due. */
+  private alive(conn: Conn, port: number): void {
+    const every = this.options.aliveEvery;
+    if (!every) return;
+    if (conn.aliveIn-- > 0) return;
+    conn.aliveIn = every - 1;
+    this.datagram(HUB_MAC, port, conn, ALIVE_PACKET);
   }
 
   /** What a PDP socket's ghost packet says of it: its version, place and identity. */
@@ -1280,17 +1426,10 @@ export class Hub {
     conn.closed = true;
     this.conns.delete(conn.link);
     this.pending.delete(conn);
-    if (conn.addr !== undefined) {
-      const n = (this.perIp.get(conn.addr) ?? 1) - 1;
-      if (n > 0) this.perIp.set(conn.addr, n);
-      else this.perIp.delete(conn.addr);
-    }
-    if (conn.counted && conn.mac) {
-      const n = (this.perMac.get(conn.mac) ?? 1) - 1;
-      if (n > 0) this.perMac.set(conn.mac, n);
-      else this.perMac.delete(conn.mac);
-    }
+    if (conn.addr !== undefined) decrement(this.perIp, conn.addr);
+    if (conn.counted && conn.mac) decrement(this.perMac, conn.mac);
     if (conn.timer !== undefined) this.clearTimer(conn.timer);
+    this.unhold(conn);
     if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
     if (conn.waitingFor) {
       const sockets = this.waiting.get(conn.waitingFor);
@@ -1440,4 +1579,44 @@ function who(conn: Conn): string {
   const name = conn.name ? conn.name.subarray(0, Math.max(0, conn.name.indexOf(0))) : undefined;
   const text = name ? new TextDecoder().decode(name).replace(/[\x00-\x1f"]/g, "?") : "";
   return `${conn.mac ?? "?"} "${text}"`;
+}
+
+/**
+ * A waiting PDP socket's bytes with its datagrams let go: the init, and the start of a
+ * datagram still on its way, if any; undefined if one is bigger than any datagram can be.
+ */
+export function withoutDatagrams(buf: Uint8Array): Uint8Array | undefined {
+  let at = INIT_SIZE;
+  while (buf.length - at >= PDP_HEADER) {
+    const size = pdpSize(buf, at);
+    if (size > PDP_BLOCK_MAX * 2) return undefined;
+    if (buf.length - at < PDP_HEADER + size) break;
+    at += PDP_HEADER + size;
+  }
+  if (at === INIT_SIZE) return buf;
+  if (at === buf.length) return buf.subarray(0, INIT_SIZE);
+  return concat([buf.subarray(0, INIT_SIZE), buf.subarray(at)]);
+}
+
+/** A relay socket's init type and its own port, from bytes holding the init. */
+function initType(buf: Uint8Array): number {
+  return buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24);
+}
+function initPort(buf: Uint8Array): number {
+  return buf[12] | (buf[13] << 8);
+}
+function isPdp(type: number): boolean {
+  return type === INIT_PDP || type === INIT_PDP_UNRELIABLE;
+}
+
+/** The payload size in the PDP datagram header at `at`, read by hand: this runs for every datagram. */
+function pdpSize(buf: Uint8Array, at: number): number {
+  return (buf[at + 10] | (buf[at + 11] << 8) | (buf[at + 12] << 16) | (buf[at + 13] << 24)) >>> 0;
+}
+
+/** Counts one fewer under `key`, forgetting it at none. */
+function decrement(map: Map<string, number>, key: string): void {
+  const n = (map.get(key) ?? 1) - 1;
+  if (n > 0) map.set(key, n);
+  else map.delete(key);
 }

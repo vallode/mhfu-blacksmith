@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, type Link } from "../src/hub.js";
+import { ALIVE_PACKET, Hub, type Link, withoutDatagrams } from "../src/hub.js";
 import {
   ghostPacket,
   identityPacket,
@@ -28,6 +28,7 @@ import {
 } from "../src/protocol.js";
 
 class FakeLink implements Link {
+  ip?: string;
   got: Uint8Array[] = [];
   closedWith?: string;
   send(data: Uint8Array) {
@@ -388,9 +389,21 @@ test("chat: text ends at its first NUL, one message a second, a slow-down line f
   assert.equal(c.take().length, 0);
 });
 
-test("a relay socket waits for its player's login, and is dropped if none comes", () => {
-  const timers: (() => void)[] = [];
-  const hub = new Hub({ flushMs: 0, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
+test("a relay socket waits for its player's login for as long as it's open", () => {
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  let next = 0;
+  const hub = new Hub({
+    flushMs: 0,
+    setTimer: (fn, ms) => (timers.set(++next, { fn, ms }), next),
+    clearTimer: (h) => timers.delete(h as number),
+  });
+  const fire = (upTo: number) => {
+    for (const [h, t] of [...timers]) {
+      if (t.ms > upTo) continue;
+      timers.delete(h);
+      t.fn();
+    }
+  };
   logIn(hub, 2);
   const early = new FakeLink();
   hub.open("po", early);
@@ -406,12 +419,193 @@ test("a relay socket waits for its player's login, and is dropped if none comes"
     datagrams(early.take()).map((d) => [...d[2]]),
     [[2]],
   );
-  // A player that never logs in loses its socket when the init limit passes.
+  // A socket that never sends its init goes when the init limit passes.
+  const mute = new FakeLink();
+  hub.open("po", mute);
+  // A PDP socket whose player hasn't logged in by the init limit is held for as long as
+  // it's open (PPSSPP would only open another, a stutter each time); a PTP one goes.
   const stranger = new FakeLink();
   hub.open("po", stranger);
   hub.data(stranger, init(INIT_PDP, mac(9), 20100));
-  for (const fire of timers.splice(0)) fire();
-  assert.equal(stranger.closedWith, "not logged in");
+  hub.data(stranger, pdp(mac(2), 20100, Uint8Array.of(1))); // more bytes: still the one wait
+  const ptp = new FakeLink();
+  hub.open("po", ptp);
+  hub.data(ptp, init(INIT_PTP_CONNECT, mac(8), 20100, mac(1), 20100));
+  fire(5000);
+  assert.equal(mute.closedWith, "no init");
+  assert.equal(ptp.closedWith, "not logged in");
+  assert.equal(stranger.closedWith, undefined);
+  assert.equal(timers.size, 0);
+  // Held, its datagrams are let go: by the time a login comes they aren't news.
+  const big = pdp(mac(2), 20100, new Uint8Array(1000));
+  for (let i = 0; i < 200; i++) hub.data(stranger, big);
+  assert.equal(stranger.closedWith, undefined);
+  logIn(hub, 9);
+  assert.equal(bp.take().length, 0); // nothing held came through
+  hub.data(stranger, pdp(mac(2), 20100, Uint8Array.of(3))); // promoted: it's sent now
+  assert.deepEqual(
+    datagrams(bp.take()).map((d) => [...d[2]]),
+    [[3]],
+  );
+  // Before the init limit, a PTP socket's early bytes still have their limit.
+  const ptp2 = new FakeLink();
+  hub.open("po", ptp2);
+  hub.data(ptp2, init(INIT_PTP_CONNECT, mac(8), 20100, mac(1), 20100));
+  for (let i = 0; i < 70; i++) hub.data(ptp2, new Uint8Array(1000));
+  assert.equal(ptp2.closedWith, "too much before login");
+  fire(5000);
+  assert.equal(timers.size, 0);
+});
+
+test("held relay sockets: the same port from the same address replaces a held one, and a player may hold 8", () => {
+  const timers: (() => void)[] = [];
+  const hub = new Hub({
+    flushMs: 0,
+    setTimer: (fn) => timers.push(fn),
+    clearTimer: () => {},
+  });
+  const open = (n: number, port: number, ip = "1.2.3.4", type = INIT_PDP) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open("po", link);
+    hub.data(link, init(type, mac(n), port));
+    return link;
+  };
+  const settle = () => timers.splice(0).forEach((fn) => fn());
+  // Within its init limit, one isn't replaced: two PPSSPPs that share a MAC, logging in at once.
+  const sharedA = open(9, 20100);
+  const sharedB = open(9, 20100);
+  assert.ok([sharedA, sharedB].every((l) => l.closedWith === undefined));
+  settle();
+  // Held, one is: PPSSPP opened it again, having given up on it; from another address it isn't.
+  const again = open(9, 20100);
+  assert.equal(sharedA.closedWith, "replaced");
+  assert.equal(sharedB.closedWith, "replaced");
+  const elsewhere = open(9, 20100, "5.6.7.8");
+  assert.equal(again.closedWith, undefined);
+  // PTP sockets on one port may wait for different peers, and go at the init limit.
+  const ptp1 = open(9, 4000, "1.2.3.4", INIT_PTP_CONNECT);
+  const ptp2 = open(9, 4000, "1.2.3.4", INIT_PTP_CONNECT);
+  assert.ok([ptp1, ptp2].every((l) => l.closedWith === undefined));
+  settle();
+  assert.equal(ptp1.closedWith, "not logged in");
+  assert.equal(ptp2.closedWith, "not logged in");
+  // Up to 8 held for one MAC, then the newest takes the oldest's place; other MACs aren't counted.
+  const more = [];
+  for (let port = 20101; port < 20107; port++) more.push(open(9, port));
+  const stranger = open(10, 20100);
+  settle();
+  assert.ok([again, elsewhere, ...more, stranger].every((l) => l.closedWith === undefined));
+  const ninth = open(9, 20107);
+  settle();
+  assert.equal(again.closedWith, "replaced");
+  assert.ok([elsewhere, ...more, ninth, stranger].every((l) => l.closedWith === undefined));
+  // The login takes them all.
+  logIn(hub, 9);
+  assert.ok([elsewhere, ...more, ninth].every((l) => l.closedWith === undefined));
+});
+
+test("held relay sockets: 64 an address and 1000 in all, each swept after 3 minutes of silence", () => {
+  let now = 0;
+  const timers: (() => void)[] = [];
+  const hub = new Hub({
+    flushMs: 0,
+    now: () => now,
+    setTimer: (fn) => timers.push(fn),
+    clearTimer: () => {},
+  });
+  const settle = () => timers.splice(0).forEach((fn) => fn());
+  let n = 0;
+  const open = (ip: string) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open("po", link);
+    hub.data(link, init(INIT_PDP, mac(1000 + n++), 20100)); // a MAC each
+    return link;
+  };
+  const here = Array.from({ length: 65 }, () => open("1.2.3.4"));
+  settle();
+  assert.equal(here.filter((l) => l.closedWith === undefined).length, 64);
+  assert.equal(here[64].closedWith, "not logged in");
+  const many: FakeLink[] = [];
+  for (let k = 0; many.length < 940; k++) many.push(open(`10.0.${k >> 6}.${k & 63}`));
+  settle();
+  assert.equal(many.filter((l) => l.closedWith === undefined).length, 936); // 64 + 936 = 1000
+  // Silence: one that keeps sending stays; the others go 3 minutes after they last sent.
+  const talker = here[0];
+  now = 100_000;
+  hub.data(talker, pdp(mac(2), 20100, Uint8Array.of(1)));
+  now = 179_999;
+  hub.sweep();
+  assert.equal(here[1].closedWith, undefined);
+  now = 180_000;
+  hub.sweep();
+  assert.equal(here[1].closedWith, "silent for 180 s");
+  assert.equal(talker.closedWith, undefined);
+  // A waiting one, within its init limit, isn't swept; a logged-in relay socket never is.
+  const fresh = open("1.2.3.4");
+  now = 1_000_000;
+  hub.sweep();
+  assert.equal(talker.closedWith, "silent for 900 s");
+  assert.equal(fresh.closedWith, undefined);
+  settle();
+  assert.equal(fresh.closedWith, undefined); // room again: held
+});
+
+test("sweep: a control connection goes after 3 minutes of silence, 1 in a hall; what's sent to it doesn't count", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const [village, hall] = logIn(hub, 1, 2);
+  hub.data(village, connect("POKKE"));
+  hub.data(hall, connect("MHP2Q000"));
+  now = 59_999;
+  const [third] = logIn(hub, 3);
+  hub.data(third, connect("MHP2Q000")); // news to the hall's player meanwhile
+  assert.ok(hall.take().length > 0);
+  hub.sweep();
+  assert.equal(hall.closedWith, undefined);
+  now = 60_000;
+  hub.sweep();
+  assert.equal(hall.closedWith, "silent for 60 s");
+  now = 179_999;
+  hub.sweep();
+  assert.equal(village.closedWith, undefined);
+  now = 180_000;
+  hub.sweep();
+  assert.equal(village.closedWith, "silent for 180 s");
+});
+
+test("withoutDatagrams: keeps the init and a datagram on its way, copying only when it lets one go", () => {
+  const head = init(INIT_PDP, mac(1), 20100);
+  const whole = pdp(mac(2), 20100, Uint8Array.of(1, 2, 3));
+  const part = whole.subarray(0, 5);
+  const one = new Uint8Array([...head, ...part]);
+  assert.equal(withoutDatagrams(one), one); // nothing whole: the same bytes
+  const two = new Uint8Array([...head, ...whole]);
+  const cut = withoutDatagrams(two)!;
+  assert.equal(cut.buffer, two.buffer); // only the init: a view
+  assert.deepEqual([...cut], [...head]);
+  assert.deepEqual(
+    [...withoutDatagrams(new Uint8Array([...head, ...whole, ...part]))!],
+    [...head, ...part],
+  );
+});
+
+test("a login on a MAC whose older login has been silent 10 s takes its place; a live one is a shared MAC", () => {
+  let now = 0;
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, now: () => now, log: (l) => lines.push(l) });
+  const [old] = logIn(hub, 1);
+  now = 9_999;
+  const live = logIn(hub, 1)[0];
+  assert.equal(old.closedWith, undefined);
+  assert.ok(lines.some((l) => l.includes("still open: a shared MAC?")));
+  lines.length = 0;
+  now = 19_998;
+  logIn(hub, 1);
+  assert.equal(old.closedWith, "logged in again");
+  assert.equal(live.closedWith, undefined); // heard at 9 999: not yet 10 s
+  assert.ok(lines.some((l) => l.includes("still open: a shared MAC?")));
 });
 
 test("one player may hold 20 relay sockets, and closing one makes room", () => {
@@ -433,7 +627,7 @@ test("one player may hold 20 relay sockets, and closing one makes room", () => {
 test("connections are limited in all and per address, and a closed one frees its place", () => {
   const hub = new Hub({ flushMs: 0, limits: { conns: 5, perIp: 2, perMac: 20 } });
   const at = (ip: string) => {
-    const link = new FakeLink() as FakeLink & { ip?: string };
+    const link = new FakeLink();
     link.ip = ip;
     hub.open("ctl", link);
     return link;
@@ -622,6 +816,58 @@ test("a datagram to the hub, on any port, goes to the rest of the group, as a br
   hub.data(lone, pdp(BROADCAST, 3000, Uint8Array.of(6)));
   for (const p of [a, b, c]) assert.equal(p.po.take().length, 0);
   assert.equal(hub.totals.pdpHub, 1);
+});
+
+test("alive: every aliveEvery-th v2 state to the hub is answered from the hub, the first at once, and nothing else is", () => {
+  const hub = new Hub({ flushMs: 0, aliveEvery: 3 });
+  const a = player(hub, 1);
+  const alive = [[0, 20100, ALIVE_PACKET]];
+  const state = (port = 20100) => hub.data(a.po, pdp(HUB_MAC, port, statePacket(1, 0x8b, 1, 0, 0)));
+  state(); // the first, at once
+  assert.deepEqual(datagrams(a.po.take()), alive);
+  state();
+  state();
+  assert.equal(a.po.take().length, 0);
+  state(); // the third after
+  assert.deepEqual(datagrams(a.po.take()), alive);
+  // From the hub's MAC, on the port the state went to.
+  state(3000);
+  state(3000);
+  assert.equal(a.po.take().length, 0);
+  state(3000);
+  const [[last, port]] = datagrams(a.po.take());
+  assert.equal(last, 0);
+  assert.equal(port, 3000);
+  // An identity, a v1 copy and an opaque datagram to the hub get no answer.
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("A")));
+  hub.data(a.po, pdp(HUB_MAC, 20100, ghostPacket(1, 0x8b, 1, 0, 0, "A")));
+  hub.data(a.po, pdp(HUB_MAC, 20100, Uint8Array.of(1, 2, 3)));
+  assert.equal(a.po.take().length, 0);
+  // Nor does a state broadcast or sent to a peer, rather than to the hub.
+  const b = player(hub, 2);
+  hub.data(a.po, pdp(BROADCAST, 20100, statePacket(2, 0x8b, 1, 0, 0)));
+  hub.data(a.po, pdp(mac(2), 20100, statePacket(3, 0x8b, 1, 0, 0)));
+  assert.equal(a.po.take().length, 0);
+  b.po.take();
+  // None of those counted: still three states to the next answer.
+  state();
+  state();
+  assert.equal(a.po.take().length, 0);
+  state();
+  assert.deepEqual(datagrams(a.po.take()), alive);
+  // Nor a state to the hub outside POKKE, where there is no hub.
+  const other = player(hub, 3, "ELSE");
+  hub.data(other.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  assert.equal(other.po.take().length, 0);
+});
+
+test("alive: off unless aliveEvery is set", () => {
+  for (const aliveEvery of [undefined, 0]) {
+    const hub = new Hub({ flushMs: 0, aliveEvery });
+    const a = player(hub, 1);
+    hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+    assert.equal(a.po.take().length, 0);
+  }
 });
 
 test("a released disc's broadcast copy to the hub is dropped; its copies to peers go as before", () => {
@@ -1082,7 +1328,7 @@ test("log: a refused connection names its kind and address", () => {
     log: (l) => byIp.push(l),
   });
   const at = (ip: string) => {
-    const link = new FakeLink() as FakeLink & { ip?: string };
+    const link = new FakeLink();
     link.ip = ip;
     perIp.open("ctl", link);
   };
@@ -1150,12 +1396,19 @@ test("log: a relay socket dropped before its init is through says why", () => {
   hub.open("po", quiet); // never sends its init
   const early = new FakeLink();
   hub.open("po", early);
-  hub.data(early, init(INIT_PDP, mac(9), 20100)); // its player never logs in
+  hub.data(early, init(INIT_PDP, mac(9), 20100)); // its player never logs in: it waits
   timers.splice(0).forEach((fn) => fn());
   assert.equal(quiet.closedWith, "no init");
-  assert.equal(early.closedWith, "not logged in");
+  assert.equal(early.closedWith, undefined);
+  // One that says it's bigger than any datagram can be still goes.
+  hub.data(
+    early,
+    Uint8Array.of(...pdp(mac(1), 20100, Uint8Array.of(1)).subarray(0, 10), 0xff, 0xff, 0xff, 0x7f),
+  );
+  for (let i = 0; i < 70; i++) hub.data(early, new Uint8Array(1000));
+  assert.equal(early.closedWith, "datagram too big");
   assert.ok(lines.some((l) => l === "relay from ? (MAC ?) dropped: no init"));
-  assert.ok(lines.some((l) => l === "relay from ? (MAC 020000000009) dropped: not logged in"));
+  assert.ok(lines.some((l) => l === "relay from ? (MAC 020000000009) dropped: datagram too big"));
 });
 
 test("log: a PDP socket replaced by a new one on its port says nothing", () => {
@@ -1177,7 +1430,7 @@ test("log: a PDP socket replaced by a new one on its port says nothing", () => {
 test("log: a control connection dropped before login says where and why", () => {
   const lines: string[] = [];
   const hub = new Hub({ flushMs: 0, now: () => 0, log: (l) => lines.push(l) });
-  const ctl = new FakeLink() as FakeLink & { ip?: string };
+  const ctl = new FakeLink();
   ctl.ip = "1.2.3.4";
   hub.open("ctl", ctl);
   hub.data(ctl, login(mac(1), "X", "ules01213")); // a lowercase product: bad login

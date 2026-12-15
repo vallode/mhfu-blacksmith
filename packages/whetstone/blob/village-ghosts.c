@@ -315,6 +315,8 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define WOULD_BLOCK 0x80410709
 #define STATE_MAGIC 0x32534847    /* 'GHS2' */
 #define IDENTITY_MAGIC 0x32494847 /* 'GHI2' */
+#define ALIVE_MAGIC 0x32414847    /* 'GHA2': the hub's answer to a state (adhoc-server's ALIVE_PACKET) */
+#define ALIVE_SIZE 4
 #define SEND_EVERY 2      /* frames between states while the hunter moves */
 #define IDLE_EVERY 15     /* ... and while it stands still */
 #define TELL_EVERY 120    /* frames between identities */
@@ -322,6 +324,11 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define READS 128         /* packets a frame, at most: every peer's, twice */
 #define INBOX 256         /* bytes read a packet: more than either, so a longer one doesn't stick in the queue */
 #define GIVE_UP 1800       /* frames for a step before it's dropped */
+/*
+ * Frames without the server's answer, once it has answered, before joining
+ * again: it answers every 4th state, at least every 60 frames (IDLE_EVERY).
+ */
+#define SILENT 240
 #define SCAN_WAIT 600      /* frames for the scan to end */
 #define JOIN_WAIT 600      /* frames for a JOIN_ADHOC, which takes 1.5 s to 2.5 s */
 #define EVENT_ERROR 0      /* adhocctl handler events */
@@ -397,6 +404,22 @@ static u32 group_listed;
 static u32 joining;
 static u32 connect_next;
 static u32 net_frames;
+/*
+ * Sessions in a row the server hasn't answered (ALIVE_MAGIC) after a
+ * silence, MISSES until it first does; whether it has this session; and
+ * the frames in the village since its last answer. Back from Android's
+ * background, the server may have logged the player out, and PPSSPP won't
+ * log in again by itself, nor tell the game; packets from others may still
+ * come, but the server no longer answers. Silence from a server that
+ * answers is that, and the net goes down and joins again, in the village
+ * with no quest taken (on a quest it waits). One that never answers (an
+ * older one) is never taken for gone, nor is one that didn't answer
+ * MISSES sessions in a row after a silence (it's taken for older).
+ */
+#define MISSES 3
+static u32 misses = MISSES;
+static u32 answered_now;
+static u32 silent_frames;
 /* What the net code had up, kept each frame: the hall's bring-up clears it. */
 static u32 progress;
 static s32 handler;
@@ -732,6 +755,12 @@ static void talk(void) {
     s32 r = (s32)rf_call8(rf_ghost_pdp_recv, (u32)socket, (u32)mac, (u32)&port, (u32)inbox,
                           (u32)&length, 0, 1, 0);
     if (r < 0) return; /* WOULD_BLOCK: nothing more */
+    if (length == ALIVE_SIZE && inbox[0] == ALIVE_MAGIC && same_mac(mac, hub)) {
+      answered_now = 1;
+      misses = 0;
+      silent_frames = 0;
+      continue;
+    }
     if (same_mac(mac, beacon)) {
       rf_link_packet((const u8 *)inbox, (u32)length);
       continue;
@@ -983,6 +1012,8 @@ static void network(u32 town) {
       }
       rf_ghost_box.net = NET_ON;
       net_frames = 0;
+      answered_now = 0;
+      silent_frames = 0;
       told_since = TELL_EVERY; /* the identity goes with the first state */
     } else if (joining && r == TICK_FAILED) {
       reconnect(); /* the net code shut the dialog: it fails only once it's shut */
@@ -1005,6 +1036,15 @@ static void network(u32 town) {
       ((leave_fn)rf_ghost_leave)();
       rf_ghost_box.net = NET_DOWN;
       net_frames = 0;
+      return;
+    }
+    if (!town) silent_frames = 0; /* counted in the village only: away, the hub may not answer */
+    else if (misses < MISSES && ++silent_frames > SILENT) {
+      /* The session's gone: down, `want` kept, and up again. */
+      if (!answered_now) misses++;
+      send(0); /* in case only what comes in stopped: the others see the hunter go */
+      close_socket();
+      go_down(FINE);
       return;
     }
     talk();
