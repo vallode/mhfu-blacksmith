@@ -654,6 +654,8 @@ static u32 now;       /* frames, counted by the pad hook */
 static u32 drawn;     /* the frame the window was last drawn on */
 static s32 time_seen; /* the clock when the quest frame hook last ran */
 static s32 held_time; /* the clock while the window is open */
+/* The time played when a pact failed the quest (Quest Info's time spent from then on), or -1. */
+static s32 failed_spent = -1;
 static u8 stopped;    /* the pact paused the game */
 static s32 pays;      /* the quest's reward zenny when the window opened, before any pact */
 static u8 closing;    /* the pact was sealed: its cards show it, then the window closes */

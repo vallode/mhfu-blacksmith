@@ -440,7 +440,9 @@ __attribute__((weak)) u32 rf_photo_on(void);
  * leaves the end of the quest to it). rf_endless_pile: the merged rewards
  * while their screen shows more kinds than the game's 32 slots, `*slots`
  * pointing at them ({u16 item, s16 amount} each); 0 otherwise (send-all.c).
- * rf_endless_pile_changed: send-all.c sent from it.
+ * rf_endless_pile_changed: send-all.c sent from it. rf_endless_spent: the
+ * ticks the clock has run in the run's hunts (each its own clock and limit),
+ * for Quest Info's time spent (quest-time.c).
  */
 struct rf_quest_row {
   const char *label; /* the row */
@@ -455,6 +457,12 @@ __attribute__((weak)) u32 rf_overrun_on(void);
 __attribute__((weak)) const struct rf_quest_row *rf_quest_row(void);
 __attribute__((weak)) u32 rf_endless_pile(u16 **slots);
 __attribute__((weak)) void rf_endless_pile_changed(void);
+__attribute__((weak)) s32 rf_endless_spent(void);
+/*
+ * pact.c, when it's in the blob (weak: 0 otherwise): the time played when a
+ * pact failed the quest by running its clock down, or -1 (quest-time.c).
+ */
+__attribute__((weak)) s32 rf_pact_spent(void);
 /*
  * Rewards added after the roll, `n` {u16 item, u16 amount} pairs tagged
  * `category`: into the reward box's free slots, and past its 32 into the

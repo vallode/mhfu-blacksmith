@@ -10,8 +10,11 @@
  * print and the time spent with `time` again, the quest's clock set to it for
  * the call: the game's own digits on every disc (JP's are full width). The
  * time spent is the quest's time limit less its time left, both from the
- * game's own `quest_time(quest, which)` (1 the limit, 0 what's left). An
- * endless hunt sets the clock for each monster, so it gets no line.
+ * game's own `quest_time(quest, which)` (1 the limit, 0 what's left), so
+ * whatever cuts the limit or the clock keeps the two in step (the pact A
+ * third of the time). A pact that fails the quest runs the clock down, and
+ * keeps the time played until then for this; an endless hunt sets the clock
+ * and limit again for each monster, and counts the time of them all.
  */
 #include "rf.h"
 
@@ -38,14 +41,22 @@ static void time_left(u8 *arg) {
   const u8 colour = printer ? printer[PRINTER_COLOUR] : 0;
   m->result = (s32)rf_call8(rf_quest_time_draw, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
   m->handled = 1;
-  if (a[3] != LEFT || (rf_endless_on && rf_endless_on())) return;
+  if (a[3] != LEFT) return;
   u8 *quest = *rf_quest_time_quest;
   if (!printer || !quest) return;
 
-  const s32 limit = (s32)rf_call8(rf_quest_time_get, (u32)quest, LIMIT, 0, 0, 0, 0, 0, 0);
-  const s32 left = (s32)rf_call8(rf_quest_time_get, (u32)quest, LEFT, 0, 0, 0, 0, 0, 0);
-  if (limit <= 0) return;
-  const s32 spent = limit > left ? limit - left : 0;
+  s32 spent;
+  if (rf_endless_on && rf_endless_on()) {
+    if (!rf_endless_spent) return;
+    spent = rf_endless_spent();
+  } else if (rf_pact_spent && rf_pact_spent() >= 0) {
+    spent = rf_pact_spent();
+  } else {
+    const s32 limit = (s32)rf_call8(rf_quest_time_get, (u32)quest, LIMIT, 0, 0, 0, 0, 0, 0);
+    const s32 left = (s32)rf_call8(rf_quest_time_get, (u32)quest, LEFT, 0, 0, 0, 0, 0, 0);
+    if (limit <= 0) return;
+    spent = limit > left ? limit - left : 0;
+  }
 
   const u32 y = a[2] + ROW;
   rf_call8(rf_quest_time_label, (u32)printer, LABEL_X, y, YELLOW, (u32)rf_quest_time_format,
