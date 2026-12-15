@@ -12,7 +12,7 @@ import { isNeverDrawn } from "../game/quest-fields.js";
 import { type Band, type Tier } from "../game/tiers.js";
 import { itemName } from "../names.js";
 import { Rng } from "../rng.js";
-import { STACK_FIELD, type ItemTable } from "../game/item-table.js";
+import { ACCOUNT_ITEM_BIT, FLAGS_FIELD, STACK_FIELD, type ItemTable } from "../game/item-table.js";
 
 /** Somewhere in the pool: items by grade (1 to 3), or equipment. */
 export const POOL_KINDS = 4;
@@ -133,6 +133,8 @@ export interface PactQuest extends Tier {
 export interface ItemValue {
   price: number;
   carry: number;
+  /** An Account Item (`ACCOUNT_ITEM_BIT`): the Guild's turn-in, never a pact's reward (`pactPool`). */
+  account?: boolean;
   /** The most one reward gives (`demandCaps`); none when no recipe needs it. */
   most?: number;
 }
@@ -152,7 +154,7 @@ export function demandCaps(
   return new Map([...total].map(([id, n]) => [id, Math.max(1, Math.ceil(n / DEMAND_SHARE))]));
 }
 
-/** Every item's price and carry limit, from the disc's item table. */
+/** Every item's price, carry limit and whether it's an Account Item, from the disc's item table. */
 export function readItemValues(eboot: Buffer, table: ItemTable): Map<number, ItemValue> {
   const values = new Map<number, ItemValue>();
   for (let id = 1; id < table.count; id++) {
@@ -160,6 +162,7 @@ export function readItemValues(eboot: Buffer, table: ItemTable): Map<number, Ite
     values.set(id, {
       price: eboot.readUInt32LE(at + table.priceField),
       carry: eboot.readUInt8(at + STACK_FIELD),
+      account: (eboot.readUInt8(at + FLAGS_FIELD) & ACCOUNT_ITEM_BIT) !== 0,
     });
   }
   return values;
@@ -342,8 +345,9 @@ function relatedPieces<T extends { rarity: number; materials: readonly number[];
  * rarity: pieces made from what each of `quests` gives (`relatedPieces`),
  * and some of each rarity whatever they're made from (the blob offers those
  * that fit the quest's stars, `pactLevels`, and mostly the related ones).
- * `dropped` is every item monsters drop: a piece that takes one no gathering
- * quest gives isn't a gathering quest's. An item can be in more than one grade, in different
+ * Account Items (`ItemValue.account`) are never in it, so no reward or
+ * jackpot pays one. `dropped` is every item monsters drop: a piece that
+ * takes one no gathering quest gives isn't a gathering quest's. An item can be in more than one grade, in different
  * amounts. The blob offers only the current quest's own tied items
  * (`blob/pact.c`, `tie_quest`), never another quest's nor one no quest is
  * tied to. `tokens` (`trainingTokens`) are in Low Rank's hardest grade, one
@@ -363,7 +367,11 @@ export function pactPool(
   const levels = pactLevels(quests);
   const { male, female } = HUNTER_TYPE_BITS;
   const drawable = (id: number) =>
-    id > 0 && id < TIED_ITEMS && !isNeverDrawn(id) && itemName(id) !== `Item ${id}`;
+    id > 0 &&
+    id < TIED_ITEMS &&
+    !isNeverDrawn(id) &&
+    !itemValues.get(id)?.account &&
+    itemName(id) !== `Item ${id}`;
   return POOL_BANDS.map((band) => {
     const items = [...(tied.get(band) ?? [])].filter(drawable).sort((a, b) => a - b);
     const ranked = quests.filter((q) => q.band === band);
