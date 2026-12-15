@@ -128,10 +128,21 @@ static void say(const char *why) {
   noticed = NOTICE_FRAMES;
 }
 
-/* Ends the quest: its clock is run down to its last tick, so it fails as time over does. */
+/*
+ * Ends the quest: its clock is run down to its last tick, so it fails as time
+ * over does. The time played so far (the limit less what's left) is kept for
+ * Quest Info's time spent, which the clock no longer shows.
+ */
 static void run_out(void) {
-  if (*(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) > 1) *(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) = 1;
+  s32 *clock = (s32 *)(quest_seen + HUD_QUEST + QUEST_TIME);
+  if (*clock <= 1) return;
+  u8 *header = header_of(quest_seen);
+  const s32 limit = header ? *(s32 *)(header + H_TIME) : 0;
+  if (failed_spent < 0 && limit > 0) failed_spent = limit > *clock ? limit - *clock : 0;
+  *clock = 1;
 }
+
+s32 rf_pact_spent(void) { return failed_spent; }
 
 /*
  * Break: its monster is down, slain or captured, and the part still whole.

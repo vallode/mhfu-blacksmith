@@ -227,7 +227,12 @@ and the others go in.
   monsters 1 and 2, twice for 3 and 4, three times for 5 and 6, four times
   from the 7th. The money is paid in full from the 3rd monster: a run ended
   after one pays a third of it, after two two thirds. The clock gets shorter: 50, 40, 32, 26, 20, 16, 13 and 10
-  minutes, then 8.
+  minutes, then 8. The loaded file's time limit (`+0x5C`) goes with it, so
+  Quest Info's quest card and the HUD's clock dial show the monster's, and
+  its time spent is the time of every hunt so far, the breaks left out.
+  When the run ends, the limit becomes the run's time plus what's left, so
+  what the game measures from it after (limit less time left) is the whole
+  run's.
 - Supplies shrink: for monsters 1 and 2 the pouch is topped up from the Item
   Box (what it held at the start, every slot of it) and the supply box filled,
   half of each for 3 and 4, a small supply box for 5 and 6, nothing from the
@@ -419,8 +424,14 @@ the EBOOT's steps as they are:
 A quest's Quest Info (START → Quest Info) shows how long the quest has run
 under its time left, as "TimeSpent:07:46". It's blob code
 (`blob/quest-time.c`) on the START menu's hook, so every disc with the START
-menu entry has it, with no option. An endless hunt, whose clock is set again
-for each monster, shows only the time left.
+menu entry has it, with no option. It's the quest's time limit less its
+time left, as the game measures the time played, so the pact A third of the
+time, which cuts both, keeps it right. A pact that fails the quest runs the
+clock down, and keeps the time played until then for this line (the blob's
+`rf_pact_spent`). An endless hunt sets the clock and the loaded file's limit
+again for each monster (the quest card and the HUD's clock dial show the
+monster's), and counts the time of every hunt so far, not the breaks
+(`rf_endless_spent`).
 
 What it found (EBOOT, EU; `src/patches/quest-time.ts` finds it on EU, US, JP
 and FUC, whose code differs: JP's makes the digits full width):
@@ -433,6 +444,13 @@ and FUC, whose code differs: JP's makes the digits full width):
   the ticks left (quest +0x10, at least 0), with 1 the quest's limit (`+0x10`
   of what quest +0x68 points to: 90000 for 50 minutes). It prints minutes
   and seconds. The quest card calls it with 1 for the time limit.
+- Its other calls of `quest_time(quest, 1)`: the clock set to the limit at
+  the quest's start (0x08869CFC), the HUD keeping both for its clock dial
+  (0x08816EA0, 0x08840364), a goal flag that checks half the limit has gone
+  (0x0886E478), and five that take the limit less what's left as the time
+  played: minutes against tables of thresholds (0x0886FE58, 0x0887D370),
+  seconds (0x0887EB94), under 30 seconds (0x088CB3E0) and the card's
+  minutes (0x0886F190).
 - The screen's call goes through hook 8. The blob makes it, then a row
   further down prints its label with the screen's label print and calls
   `time` again with the quest's clock set to the limit less what's left for

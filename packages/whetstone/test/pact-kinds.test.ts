@@ -440,6 +440,34 @@ test("No Flash: a flash bomb used fails the quest; other items don't", () => {
   assert.ok(lines.some((l) => /flash bomb was used/.test(l)));
 });
 
+test("a pact failing the quest keeps the time played for time spent, the limit as it was", () => {
+  for (const [name, limit, spent] of [
+    ["600 ticks played", 600, 600],
+    ["a limit under the clock: none played", -1, 0],
+    ["no limit: nothing kept", null, -1],
+  ] as const) {
+    const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+    take(q, penalty(/^No Flash/));
+    for (let k = 0; k < 40; k++) q.frame();
+    const kept = () => q.cpu.call(q.symbol("rf_pact_spent"), []) | 0;
+    assert.equal(kept(), -1, `${name}: nothing kept before the quest fails`);
+    const file = limit === null ? 0 : q.cpu.u32(QUEST + 0x10) + limit;
+    q.cpu.setU32(HEADER + 0x5c, file);
+    q.cpu.setU16(HUNTER_POUCH + 6, 2);
+    q.frame();
+    assert.equal(q.cpu.u32(QUEST + 0x10), 1, name);
+    assert.equal(kept(), spent, name);
+    assert.equal(q.cpu.u32(HEADER + 0x5c), file, `${name}: the limit as it was`);
+    // Back to the village, then another quest.
+    q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+    q.frame(0, false);
+    q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+    q.setUpQuest();
+    q.settle();
+    assert.equal(kept(), -1, `${name}: the next quest forgets it`);
+  }
+});
+
 test("No Traps: a trap set fails the quest; flash bombs don't", () => {
   const q = carrying(/^No Traps/, [0x0001_0000 | PITFALL, 0x0002_0000 | FLASH_BOMB]);
   take(q, penalty(/^No Traps/));

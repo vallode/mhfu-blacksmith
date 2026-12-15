@@ -265,6 +265,13 @@ offered on a quest with a large monster, to a hunter carrying one, and no
 window holds either with Lost pouch. No Traps isn't offered where a goal
 asks for a capture.
 
+A pact that fails the quest (No Flash, No Traps, Break, Unseen) runs its
+clock down to its last tick, and keeps the time played until then (the
+loaded file's time limit, `+0x5C`, less the time left) for Quest Info's
+time spent. The limit is left alone: the game measures from it too (the
+HUD's clock dial, the quest card), and the clock run down already shows the
+quest's end.
+
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
 quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
 pay"). A kill is a large monster seen alive while the quest was under way
