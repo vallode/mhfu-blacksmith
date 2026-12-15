@@ -159,7 +159,7 @@ out, however many are killed; where an area has groups that follow one
 another, the earlier ones run out as they would, so the next comes, and the
 last never does. And every area the map has small monsters in,
 in any of the disc's quests, has them in this one, but the Base Camp: an
-area the quest leaves empty gets the group the map's quests put there most
+area the quest leaves empty (or lists with none in it) gets the group the map's quests put there most
 (`src/patches/pact-infest.ts`), 24 areas a map at most. The map's
 herbivores (Kelbi, Mosswine, Aptonoth, Apceros, Anteka, Popo) become its
 most common small monster that attacks: a raptor or pelagus where the map
@@ -172,8 +172,11 @@ and 61000–61999, header ranks 3 and 4), where a goal is to hunt a small
 monster or one of the header's two triggers (`+0x28`, `+0x30`) counts a
 small monster's kills (more would only help: quests 10 and 1018 deliver
 what such a trigger lets out), on Snappy Litter! or an endless hunt (whose
-own monsters need the free slots, as Added monster leaves them be), nor
-where small monsters would be in one area at most.
+own monsters need the free slots, as Added monster leaves them be), against
+a siege monster (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren, Yama
+Tsukami) or on their maps, the Fortress and Tower 2 (no quest there has small
+monsters in more than one area, so there are none to copy), nor where small monsters would be in
+one area at most.
 
 How the game runs them (EU EBOOT):
 
