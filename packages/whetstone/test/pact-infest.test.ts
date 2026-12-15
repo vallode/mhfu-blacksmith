@@ -42,6 +42,10 @@ const HORNETAUR = 24;
 /** A second area of the quest's own, with a herd: its preload list and records. */
 const HERD_PRELOAD = HEADER + 0xa00;
 const HERD = HEADER + 0xa20;
+/** An area's records that are only the end. */
+const EMPTY = HEADER + 0xc00;
+/** Past the quest file's 0x6800 bytes, the most the loader reads. */
+const FAR = HEADER + 0x7000;
 const STAGE = SAVE + 0x6af0e;
 const SETS = HEADER + 0x800;
 const RECS = HEADER + 0x860;
@@ -106,6 +110,15 @@ interface Setup {
   sets?: number;
   /** The set in use (0). */
   set?: number;
+  /** The quest's large monster (77). */
+  large?: number;
+  /**
+   * Area 2 listed with no small monsters: its records just the end, or no records at all; or
+   * "far", a Velociprey at an offset past the quest's file.
+   */
+  empty?: "end" | "none" | "far";
+  /** The quest's map (2). */
+  map?: number;
 }
 
 /**
@@ -116,8 +129,9 @@ interface Setup {
 function start(q: Quest, n: number, s: Setup = {}) {
   q.setUpQuest(90000 + n, s.rank ?? 1);
   const { cpu } = q;
+  if (s.large) cpu.setU16(HEADER + 0x640, s.large);
   cpu.setU16(HEADER + 0x64, s.id ?? 1001);
-  cpu.setU8(HEADER + 0x68, MAP);
+  cpu.setU8(HEADER + 0x68, s.map ?? MAP);
   cpu.setU32(QUEST + 0x50, HEADER);
   cpu.load(
     HEADER + 0x6c,
@@ -141,6 +155,13 @@ function start(q: Quest, n: number, s: Setup = {}) {
           cpu.setU16(HERD + k * RECORD + 2, 2);
         }
       });
+    }
+    if (s.empty) {
+      const off = { end: 0xc00, none: 0, far: FAR - HEADER }[s.empty];
+      cpu.load(SETS + 0x20, [CAMP + 2, 0, 0x850, off]);
+      cpu.setU16(EMPTY, 0xffff);
+      cpu.write(FAR, smallRecord(VELOCIPREY, 2));
+      cpu.setU16(FAR + RECORD, 0xffff);
     }
     cpu.load(SETS + 0x50, [VELOCIPREY, 0xffffffff, 0xffffffff, 0xffffffff]);
     const many = s.many ?? 1;
@@ -685,6 +706,59 @@ test("no Infested where small monsters would be in one area only", () => {
   const q = infestQuest();
   q.cpu.setU32(EXTERNS.rf_pact_stage_lists + MAP * 8 - 4, 0);
   never(q);
+});
+
+test("no Infested on a siege quest: Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren, Yama Tsukami", () => {
+  const q = infestQuest();
+  for (const large of [7, 50, 55, 58]) never(q, { large });
+  offering(q, { large: 77 });
+});
+
+test("no Infested on the Fortress or Tower 2, whatever their large monsters", () => {
+  const donors = DONORS.get(MAP)!;
+  const q = infestQuest(SPAWN, new Map([1, 14, 3].map((m) => [m, donors])));
+  // The maps' stages, as `roam` gives map 2's.
+  for (const m of [1, 14, 3]) {
+    q.cpu.setU32(
+      EXTERNS.rf_pact_stage_lists + m * 8 - 4,
+      q.cpu.u32(EXTERNS.rf_pact_stage_lists + 2 * 8 - 4),
+    );
+    q.cpu.setU32(
+      EXTERNS.rf_pact_stage_lists + m * 8,
+      q.cpu.u32(EXTERNS.rf_pact_stage_lists + 2 * 8),
+    );
+  }
+  never(q, { map: 1 });
+  never(q, { map: 14 });
+  offering(q, { map: 3 });
+});
+
+test("an area listed with no small monsters doesn't count towards two", () => {
+  // Area 1's own and area 2 listed empty, the map's only donor the camp's: one area.
+  // "far": records past the quest's file, which aren't its.
+  for (const empty of ["end", "none", "far"] as const) {
+    never(infestQuest(SPAWN, new Map([[MAP, [donor(CAMP)]]])), { empty });
+  }
+});
+
+test("sealed, an area the quest lists with no small monsters gets the map's", () => {
+  for (const empty of ["end", "none"] as const) {
+    const q = infestQuest();
+    offering(q, { empty });
+    stubSpawn(q);
+    take(q, penalty(INFESTED));
+    for (const set of [0, 1, 2]) {
+      const list = areas(q, set);
+      assert.deepEqual(
+        list.map((a) => a.stage),
+        [CAMP + 1, CAMP + 2],
+        `${empty}: area 2 once, the donor's`,
+      );
+      assert.notEqual(list[1]!.records, EMPTY);
+      assert.equal(q.cpu.u16(list[1]!.records), BULLFANGO, empty);
+      assert.equal(q.cpu.u32(list[1]!.preload), BULLFANGO, empty);
+    }
+  }
 });
 
 test("every NEEDS_ bit past 31, which a vote can't carry, is an offline penalty's", () => {

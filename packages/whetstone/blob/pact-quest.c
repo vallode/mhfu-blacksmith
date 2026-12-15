@@ -166,7 +166,7 @@ static int has_follower(u8 *header) {
   for (u32 i = 0; i < n; i++) {
     const u8 *m = r[i];
     const u32 em = *(const u16 *)m;
-    if (em && em != 7 && em != 50 && em != 55) return 1;
+    if (em && !rf_em_is_siege(em)) return 1;
   }
   return 0;
 }

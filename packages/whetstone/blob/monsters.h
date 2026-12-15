@@ -70,11 +70,16 @@ static inline void rf_boost_speed(rf_boost *b, u32 percent) {
 
 /* A monster whose species has a stat set: large, not small. */
 int rf_monster_is_large(const u8 *monster);
-/* Fortress siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren). */
-static inline int rf_monster_is_siege(const u8 *monster) {
-  u32 em = monster[UNIT_TYPE];
-  return em == 7 || em == 50 || em == 55;
-}
+/*
+ * The Fortress's siege species (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen
+ * Gaoren), which walk through it. Yama Tsukami, Tower 2's, isn't one: its
+ * script waits on its quest rather than walking a path, and the code that
+ * leaves siege monsters be (elites, idles, Hunted) handles it on its own
+ * where it needs to (roam.c, pact-infest.c).
+ */
+#define EM_YAMA_TSUKAMI 58
+static inline int rf_em_is_siege(u32 em) { return em == 7 || em == 50 || em == 55; }
+static inline int rf_monster_is_siege(const u8 *monster) { return rf_em_is_siege(monster[UNIT_TYPE]); }
 /*
  * For a monster a chase brought to `hunter`'s area (elites, the Hunted pact),
  * once a frame: in the air over no floor, it's slid towards the hunter until
