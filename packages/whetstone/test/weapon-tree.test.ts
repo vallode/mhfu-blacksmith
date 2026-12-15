@@ -572,7 +572,8 @@ test("the pips on what a weapon takes follow colour-blind mode", () => {
 });
 
 test("a weapon the game holds back says so, when the hunter has what it takes", () => {
-  const s = smithy({ locked: (kind, id) => kind === KIND_MELEE && id === 9 });
+  // G rank's, which the game doesn't list before it opens: in the tree as it's been seen.
+  const s = smithy({ locked: (kind, id) => kind === KIND_MELEE && id === 9, seen: [8, 9] });
   s.frame(CROSS);
   s.frame(B.up); // Lone Blade, with none of its material
   let f = s.frame(CROSS);

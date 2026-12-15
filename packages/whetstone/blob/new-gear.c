@@ -24,6 +24,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "smithy-check.h"
 
 /* Found per disc (src/patches/weapon-tree.ts, new-gear.ts). */
 extern const u8 rf_tree_smithy[];
@@ -34,7 +35,6 @@ extern u8 *const rf_tree_pad[];
 extern const u8 rf_tree_sfx[];
 extern u8 *const rf_tree_hud[];
 extern const u8 rf_tree_list[];      /* list(object): fills the list for the part menu's row */
-extern const u8 rf_tree_creatable[]; /* creatable(_, table, entry, where): 0 not listed, 2 can be made */
 extern const u8 rf_tree_title_bar[]; /* title_bar(hud, x, y, w, h): a menu row's bar */
 extern const u8 rf_new_armor_create[]; /* the armor's create entries, 26 bytes each */
 extern const u8 rf_new_armor_flags[];  /* armor_flags(_, piece): who wears it, 1 and 2 the sexes, 4 and 8 Blademaster and Gunner */
@@ -69,7 +69,6 @@ static struct rf_save_data *data(void) { return (struct rf_save_data *)(save + R
 /* The armor's create entries. */
 #define ARMOR_ENTRIES 2156
 #define CREATE_BYTES 26
-#define TABLE_ARMOR 0
 _Static_assert(ARMOR_ENTRIES <= sizeof(((struct rf_save_data *)0)->new_armor) * 8, "new_armor is too small");
 static const u8 *create(u32 entry) { return rf_new_armor_create + entry * CREATE_BYTES; }
 
@@ -112,11 +111,8 @@ static u32 enough(u32 entry) {
   }
   return 1;
 }
-/* As the list asks, but with the pouch's count only (the box's is slow): enough, but for the entries listed only once they can be made. */
-static u32 listed(u32 entry) {
-  if (rf_call8(rf_tree_creatable, 0, TABLE_ARMOR, entry, 1, 0, 0, 0, 0)) return 1;
-  return enough(entry) && call(rf_tree_creatable, 0, TABLE_ARMOR, entry) != 0;
-}
+/* Whether the list has it. */
+static u32 listed(u32 entry) { return smithy_check(create(entry), enough(entry)) != 0; }
 static u32 seen(u32 entry) { return entry >= ARMOR_ENTRIES || ((data()->new_armor[entry >> 3] >> (entry & 7)) & 1); }
 static void see(u32 entry) {
   if (entry < ARMOR_ENTRIES) data()->new_armor[entry >> 3] |= (u8)(1 << (entry & 7));

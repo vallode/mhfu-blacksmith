@@ -11,6 +11,7 @@ import {
   CROSS,
   EXTERNS,
   GS,
+  MELEE,
   NAMED,
   NEW_GEAR_EXTERNS,
   NEW_SEEDED,
@@ -44,8 +45,12 @@ test("new gear: what's listed on the first visit is taken as seen", () => {
 });
 
 test("new gear: a weapon newly listed has a badge in the first menu and the tree, and SELECT lists only it", () => {
-  const hidden = new Set([2]); // Lone Blade's create entry
-  const s = smithy({ newGear: {}, unlisted: (table, entry) => table === 1 && hidden.has(entry) });
+  // Lone Blade's key material, not yet found.
+  const hidden = new Set([102]);
+  const melee = MELEE.map((w) =>
+    w.id === 9 ? { ...w, create: [[102, 1]] as [number, number][] } : w,
+  );
+  const s = smithy({ newGear: {}, melee, unfound: (item) => hidden.has(item) });
   s.frame();
   hidden.clear();
   // Into the tree and back: counted again.
