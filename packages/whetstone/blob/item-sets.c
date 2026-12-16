@@ -33,7 +33,12 @@ extern const u8 rf_item_sets_farm_names[]; /* the farm box's */
 extern const u8 rf_box_template[];         /* the list's template: its top at +2, rows at +0xA */
 extern const u8 rf_box_confirm[];          /* the menu's confirm and back buttons */
 extern const u8 rf_box_back[];
-extern const u8 rf_box_exit[];       /* what a row's run returns to go back to the list */
+/*
+ * What a row's run returns to go back to the list: the bit the menu tests the
+ * result for, which Swap × and ○ trades with the menu's other tests, so it goes
+ * through rf_swap_mask as the buttons do.
+ */
+extern const u8 rf_box_exit[];
 extern const u8 rf_item_name[];      /* name(save, item): its name, in the game's text */
 extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_ROW bytes */
 /*
@@ -530,7 +535,7 @@ static u32 run(u8 *q, u32 b) {
   }
   if (b & back) {
     view = LIST;
-    return (u32)rf_box_exit;
+    return rf_swap_mask((u32)rf_box_exit);
   }
   const u32 page = cursor / PAGE * PAGE, row = cursor % PAGE;
   u32 to = cursor;

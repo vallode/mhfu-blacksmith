@@ -5,6 +5,7 @@ import { OverlaySource, PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { prepareItemSets } from "../src/patches/item-sets.js";
+import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/patches/wardrobe.js";
 import { memorySource } from "./fixtures.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
@@ -97,6 +98,15 @@ const SITES: MenuSites[] = [
     draw: { call: 0x0883f854, target: 0x0883fad4 },
   },
 ];
+/** Swap × and ○'s blob, on by default, with no game sites of its own to trade. */
+const SWAPPED = {
+  externs: {
+    rf_swap_confirm: 2,
+    sceKernelDcacheWritebackAll: 0x08800100,
+    sceKernelIcacheInvalidateAll: 0x08800100,
+  },
+  data: { rf_swap_sites: Buffer.alloc(4) },
+};
 const B = { ...BUTTON, back: BUTTON.circle, confirm: BUTTON.cross, select: 0x0001 };
 const ROW = 7;
 
@@ -117,11 +127,20 @@ const NARGA = [402, 362, 401, 340, 393];
 const MIXED = [52, 252, 32, 20, 54];
 
 /** `rows`: the menu's, 8 with Item Sets' row and the Wardrobe's; `top`: the list's, 0 for 8 rows. */
-function wardrobeBox(o: { externs?: Partial<typeof EXTERNS>; rows?: number; top?: number } = {}) {
+function wardrobeBox(
+  o: {
+    externs?: Partial<typeof EXTERNS>;
+    rows?: number;
+    top?: number;
+    /** With Swap × and ○ linked and on. */
+    swapped?: boolean;
+  } = {},
+) {
   const externs = { ...EXTERNS, ...o.externs };
   const g = bootBlob({
-    objects: wardrobeObjects(),
-    externs,
+    objects: o.swapped ? [...wardrobeObjects(), ...swapConfirmObjects()] : wardrobeObjects(),
+    externs: o.swapped ? { ...externs, ...SWAPPED.externs } : externs,
+    data: o.swapped ? SWAPPED.data : undefined,
     hooks: { menus: SITES, calls: CALLS, originals: [{ hook: HOOK.pad, target: PAD_READ }] },
     stubs: [PAD_READ],
   });
@@ -428,6 +447,12 @@ test("a piece the hunter's sex can't wear is grey in the pieces window", () => {
   b.frame();
   assert.ok(b.drawn.includes("Guardian Boots"));
   assert.ok(b.drawn.includes("~C10Helper Skirt~C00"), "female only");
+});
+
+test("with Swap × and ○ on, × leaves the list with the exit bit the menu's traded test wants", () => {
+  const b = wardrobeBox({ swapped: true });
+  b.open();
+  assert.equal(b.frame(B.confirm), BUTTON.cross, "× goes back, returning the traded exit bit");
 });
 
 test("on a disc whose confirm is ○, the help's icons swap", () => {
