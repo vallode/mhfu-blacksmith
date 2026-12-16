@@ -112,7 +112,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "weapons.elementMotion",
     section: "Weapons",
     label: "Heavy hits carry more element",
-    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing without turning top-end charges into elemental nukes: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, and its heaviest charges 4 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
+    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing: at the default strength, a Great Sword's side slash carries 1.6 times its element and its draw slash 2.5 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. A Great Sword's charges build up to the last level: 2.5 times at level 1, 3.25 times at level 2 and 4 times at level 3. A Bow's arrows carry half as much element again at every charge level. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
     type: { kind: "boolean" },
     default: true,
   },
