@@ -252,6 +252,39 @@ test("a quest won by turning in the box's ticket offers no pacts", () => {
   assert.equal(next(q, 100, 1, "delivery").length, 3, "a delivery of what's gathered does");
 });
 
+/**
+ * A horde quest: a hunt by its type, won by its Paw Pass Ticket, which the box
+ * holds once its supplies come (SupplyCond). `n` a new quest's (a fuller clock).
+ */
+const horde = (q: Quest, n: number, cond: number) => {
+  q.setUpQuest(90000 + n);
+  q.cpu.load(HEADER + 0x6c, [2, 927 | (1 << 16)]);
+  q.cpu.load(HEADER + 0x700, [0x0002_0064, 0x0001_039f, 0x01f4_0000]);
+  q.cpu.setU8(HEADER + 0x46, cond);
+  q.settle();
+  return offers(q.frame());
+};
+
+test("a horde quest, whose ticket comes with its later supplies, offers pacts; one with the ticket from the start doesn't", () => {
+  const q = quest();
+  const seen = new Set<string>();
+  for (let n = 1; n < 300; n++) {
+    assert.deepEqual(horde(q, 2 * n, 0), [], "the ticket in the box from the start");
+    const list = horde(q, 2 * n + 1, 2);
+    assert.equal(list.length, 3);
+    for (const o of list) seen.add(o.penalty);
+  }
+  // Time over wins it: no A third of the time; and no Added monster beside its ticket.
+  assert.ok(
+    ![...seen].some((p) => /^A third of the time$|^Added monster/.test(p)),
+    [...seen].join(", "),
+  );
+  assert.ok(
+    [...seen].some((p) => /^Monsters' attack/.test(p)),
+    "its monsters' pacts",
+  );
+});
+
 /** The quest's goals: [flags, id, count] left (quest +0x728) and as set (+0x738). */
 const goals = (q: Quest) =>
   [0x728, 0x738].map((at) =>

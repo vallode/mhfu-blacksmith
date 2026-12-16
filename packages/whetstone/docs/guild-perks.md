@@ -257,7 +257,9 @@ lists page through them (see [More pouch slots](pouch-slots.md)). A refund
 waits until the 8 slots it takes away are empty, and the panel says so. Fresh
 Paint makes paint last twice as long and Lasting Paint all quest. Sturdy
 Picks and Sturdy Nets break half as often. Early Delivery (HR 4) puts the
-supplies a quest hands out later in the box from the start. The Pickaxe Kit and Bugnet Kit
+supplies a quest hands out later in the box from the start, except on a
+quest won by turning in one of them (the horde quests' Paw Pass Ticket,
+which comes once enough of their monsters are down). The Pickaxe Kit and Bugnet Kit
 let the gather button mine or net with no tool in the pouch, as an Iron
 pickaxe or bug net would (a break takes nothing from the pouch); the Mega
 kits mine and net as a Mega tool and never break.

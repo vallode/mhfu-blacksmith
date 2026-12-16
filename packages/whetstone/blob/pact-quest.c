@@ -252,6 +252,10 @@ static int sneakable(u8 *header, needs_t kinds) {
 #define BALLISTA_S 873
 #define CANNON_S 874
 static int paw_pass(u32 item) { return item == PAW_PASS || item == LIMITED_PAW_PASS; }
+/* Whether the quest's first goal is a Paw Pass's delivery: time over wins it, as on the gathering and horde quests. */
+static int pass_goal(u8 *header) {
+  return (*(u32 *)(header + H_GOALS) & 3) == GOAL_DELIVERY_FILE && paw_pass(*(u16 *)(header + H_TARGET_ID));
+}
 static int key_item(u8 *header, u32 item) {
   if (item == PAW_PASS || item == LIMITED_PAW_PASS || item == BALLISTA_S || item == CANNON_S) return 1;
   for (u32 k = 0; k < 2; k++) {
@@ -554,7 +558,8 @@ static needs_t kinds_of(u8 *header) {
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
   if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
-  if (header[H_TYPE] != DELIVERY || ((k & NEEDS_DELIVERY) && !paw_pass(*(u16 *)(header + H_TARGET_ID)))) k |= NEEDS_CLOCK;
+  /* A horde quest is a hunt by its type, but a Paw Pass's delivery by its goal: time over wins it too. */
+  if ((header[H_TYPE] != DELIVERY || ((k & NEEDS_DELIVERY) && !paw_pass(*(u16 *)(header + H_TARGET_ID)))) && !pass_goal(header)) k |= NEEDS_CLOCK;
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   /* The gathering pacts (tie_gathered has read the points). */
   if (points) {
