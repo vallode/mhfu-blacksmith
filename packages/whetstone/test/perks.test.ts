@@ -1414,7 +1414,10 @@ test("the climate Natives are not built, so they aren't for sale", () => {
   let from = "Guild Hall";
   for (const name of natives) {
     goTo(h, name, from);
-    assert.ok(h.shown().some((l) => l.includes("Not in yet")), `${name} shows Not in yet`);
+    assert.ok(
+      h.shown().some((l) => l.includes("Not in yet")),
+      `${name} shows Not in yet`,
+    );
     assert.ok(!h.shown().some((l) => l.includes(" Buy")), `${name}: no Buy`);
     h.press(CROSS);
     assert.ok(!h.perks().includes(name), `${name}: not bought`);

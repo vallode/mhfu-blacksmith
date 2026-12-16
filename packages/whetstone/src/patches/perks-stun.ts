@@ -59,10 +59,7 @@ export function prepareStun(gameTask: LoadedOverlay): { data: Record<string, Buf
     const w = at(i);
     const reg = rt(w);
     if (w >>> 26 !== SLTI || (w & 0xffff) !== STUN_DIZZY || ((w >>> 21) & 31) !== reg) continue;
-    if (
-      loaded(i, reg) ||
-      landings.some((l) => l.reg === reg && l.to <= i && l.to >= i - 3)
-    ) {
+    if (loaded(i, reg) || landings.some((l) => l.reg === reg && l.to <= i && l.to >= i - 3)) {
       tests.push(gameTask.ovl.loadBase + i * 4);
     }
   }

@@ -173,8 +173,7 @@ function gathering({
     cpu.setU32(base + list.length * 24, 0xbf800000); // x == -1.0
   };
   const count = (k = 0, base = NODES) => cpu.u16(base + k * 24 + 0x12);
-  const setCount = (value: number, k = 0, base = NODES) =>
-    cpu.setU16(base + k * 24 + 0x12, value);
+  const setCount = (value: number, k = 0, base = NODES) => cpu.setU16(base + k * 24 + 0x12, value);
 
   const setTable = (index: number, entries: Entry[]) => {
     const base = TABLES + index * 0x100;

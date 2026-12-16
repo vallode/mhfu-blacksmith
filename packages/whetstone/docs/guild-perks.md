@@ -336,8 +336,7 @@ Burglar Rob 'em Blind, and Comrade's Bell grants the faint recovery skill
 (bit 0x20). Comrade Attack Up and Defense Up answer the game's
 `has_skill(owner, 0xC0)` and `has_skill(owner, 0xC1)`, so the game adds +40
 attack and +60 defense as for the armor skills. Comrade's Bell shortens a
-faint: the comrade's heal timer (its +0x15FC, in the state machine's state
-4) ticks every 14 frames instead of 20 while skill bit 0x20 is set, so a
+faint: the comrade's heal timer (its +0x15FC, in the state machine's state 4) ticks every 14 frames instead of 20 while skill bit 0x20 is set, so a
 fainted comrade recovers faster. Drill Sergeant
 notes each at-home comrade's XP and Comrade Points, makes the game's
 post-quest training call, adds the gain again, and runs the game's level-ups
