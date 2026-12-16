@@ -68,7 +68,7 @@ function siteTokens() {
   return tokens;
 }
 
-/** The image of one of the site's `@utility` rules (its in-game frames and divider). */
+/** The image of one of the site's `@utility` rules (its in-game frames). */
 function utilityImage(name) {
   let url;
   globals.walkAtRules("utility", (rule) => {
@@ -84,7 +84,6 @@ function utilityImage(name) {
 const images = {
   "--image-card-frame": utilityImage("card-frame"),
   "--image-card-frame-teal": utilityImage("card-frame-teal"),
-  "--image-divider": utilityImage("divider-tile"),
 };
 const rootRule = [
   ":root {",
