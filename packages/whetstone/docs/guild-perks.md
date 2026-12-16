@@ -259,7 +259,8 @@ kits mine and net as a Mega tool and never break.
 
 The Forager: Bone Picker, Honey Hands and Green Thumb give one more hand
 gather from a bone pile, a honey or berry point, or any hand point, once a
-point each quest; Bulldrome's Truffle Snout does the same at a mushroom
+point each quest, and a new quest starts fresh whether the last was cleared,
+failed or abandoned; Bulldrome's Truffle Snout does the same at a mushroom
 point ([Bulldrome's island](#bulldromes-island)). Keen Eye makes rare herbs and mushrooms twice as common,
 and Forager's Luck every rare find. Forager makes a hand gather ask High
 Speed Gathering's own check, so it runs at that skill's speed; picks and
