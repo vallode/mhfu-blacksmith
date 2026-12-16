@@ -164,7 +164,8 @@ covers the monster's subspecies and rare species too.
 
 The Chart Room: the Chart Room and the seven area Charts draw the quest's
 minimap with no Map skill or Map in the pouch, an area Chart on its map (day
-or night) and the Chart Room in every Base Camp. The Natives take the heat or
+or night; the Snowy Mountains' Chart covers its peak too) and the Chart Room
+in every Base Camp. The Natives take the heat or
 cold off their map (Desert and Volcano day and night, Snowy Mountains day,
 night and the peak), so no drink is needed. Master Surveyor puts a gathering
 point back once each quest when it runs out. The seven Surveys mark their
@@ -432,7 +433,7 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   count). Until 2026-12 perks took their price off the count, which could
   keep those quests off the board; a save from then gets what its owned perks
   cost back on the count, as spent, the first time it loads (`count_points`,
-  after Bulldrome's refund).
+  after Bulldrome's refund), up to the game's cap of 99,999,999.
 - The HUD draws about 3,600 fills a frame (`fill`, EU 0x0882D8DC): 3,588
   drew on the design board's fill page and 3,838 crashed the game. Text and
   the game's own HUD share the list, so the tree stops at 2,500; its busiest
