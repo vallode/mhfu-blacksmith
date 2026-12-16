@@ -62,9 +62,10 @@ The Faint skills work as before, Faint Prob Halved's roll at the new mark.
 They're owned by their bit in the save's `stun_perks`. How
 (`blob/perks-stun.c`): the stun gauge is the hunter's `+0x440`
 ([Dizzy](../../mhfu-extract/docs/dizzy.md)), and `game_task` tests it with
-`slti reg, reg, 50` in 13 places (`src/patches/perks-stun.ts`). The blob
-writes the owned threshold into them each quest frame, and 50 back with
-neither owned.
+`slti reg, reg, 50` in 14 places (`src/patches/perks-stun.ts`). One is the
+gate that gets the hunter up quickly after a knockdown (EU 0x09A90DB8),
+which the raised threshold covers too. The blob writes the owned threshold
+into them each quest frame, and 50 back with neither owned.
 
 ## Victory Spoils
 

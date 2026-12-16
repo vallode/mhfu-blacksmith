@@ -491,9 +491,12 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   s16 per hunter at `+0x554`, and bit 0x400 of `+0x638` asks its AI for a
   rage.
 - The game asks `has_skill` for Runner (0xA8) in the stamina code (EU
-  0x09A6A2B8, 0x09A6A3DC, 0x09A99248 and 0x09AA9BB8), Adrenaline +1 (0xA3)
+  0x09A6A2F0, 0x09A6A40C, 0x09A99248 and 0x09AA9BB8), Adrenaline +1 (0xA3)
   in the potential code (EU 0x088D94BC) and Evade +2 (0xA2) in the roll's
-  (EU 0x09A8B630). The roll's invincibility (EU 0x09A8B618, called from five
+  (EU 0x09A8B630). The stamina code's first two have a nop in their own
+  delay slot, their `$a1` set earlier at 0x09A6A2B4 and 0x09A6A3D8 in the
+  delay slot of a branch-likely (`src/patches/perks-bare-isle.ts` reads it
+  from there). The roll's invincibility (EU 0x09A8B618, called from five
   places) sets the hunter's `+0x35E` to its base plus 6 with Evade +2; a
   true Evade +3 is base + 8. The hunter's armor is five 12-byte records at
   its `+0x4F4`, each piece's ID the u16 at `+2` (0 none).

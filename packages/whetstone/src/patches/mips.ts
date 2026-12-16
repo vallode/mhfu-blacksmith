@@ -163,6 +163,28 @@ export const imm = (w: number): number => w & 0xffff;
 
 export const signed16 = (value: number): number => (value << 16) >> 16;
 
+/** Opcodes whose I-type word writes its `rt`: arithmetic and logic with an
+ * immediate, and loads. */
+const WRITES_RT = new Set([
+  0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
+]);
+
+/**
+ * Whether the word writes register `reg`: the register its kind writes — an
+ * R-type's `rd`, a load's or immediate op's `rt`, `mfc1`'s `rt`, `jal`'s
+ * `$ra`. Branches and stores write nothing; what a call makes a callee write
+ * isn't modelled.
+ */
+export function writesReg(w: number, reg: number): boolean {
+  if (reg === 0) return false;
+  const kind = w >>> 26;
+  if (kind === 0x00 || kind === 0x1c) return ((w >>> 11) & 31) === reg; // SPECIAL, SPECIAL2: rd
+  if (kind === 0x1f) return ((w >>> 16) & 31) === reg; // SPECIAL3 (ext, ins, seb, seh): rt
+  if (kind === 0x11) return ((w >>> 21) & 31) === 0x00 && ((w >>> 16) & 31) === reg; // mfc1: rt
+  if (kind === 0x03) return reg === RA;
+  return WRITES_RT.has(kind) && ((w >>> 16) & 31) === reg;
+}
+
 /** The address a `lui reg, hi` + `lw reg2, lo(reg)` pair loads from. */
 export function luiLwAddress(lui: number, lw: number): number {
   return ((lui & 0xffff) * 0x10000 + signed16(lw & 0xffff)) >>> 0;
