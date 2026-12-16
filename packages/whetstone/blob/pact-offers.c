@@ -371,13 +371,15 @@ static void skip_despawn(u8 *arg) {
 }
 
 /*
- * A delivery of what the supply box holds (the gathering quests' Paw Pass
- * Ticket, Treasure Hunting's Limited Paw Pass): turned in at once, it would
- * pay a pact for nothing.
+ * A delivery of what the supply box holds from the start (the gathering
+ * quests' Paw Pass Ticket, Treasure Hunting's Limited Paw Pass): turned in at
+ * once, it would pay a pact for nothing. Where the box comes later
+ * (SupplyCond: the horde quests, whose ticket comes once enough of the
+ * monsters are down), the ticket has to be earned, so the pact stays.
  */
 static int has_ticket(u8 *header) {
   const u32 target = *(u16 *)(header + H_TARGET_ID);
-  return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && in_supplies(header, target);
+  return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && !header[H_SUPPLY_COND] && in_supplies(header, target);
 }
 
 static void draw_offers(u8 *hunter);

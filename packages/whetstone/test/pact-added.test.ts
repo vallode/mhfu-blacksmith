@@ -86,6 +86,8 @@ interface Setup {
   map?: number;
   em?: number;
   secondGoal?: boolean;
+  /** A horde quest's goal: its Paw Pass Ticket, which comes with the box later. */
+  passGoal?: boolean;
   twoRecords?: boolean;
   listFull?: boolean;
   online?: boolean;
@@ -168,6 +170,11 @@ function depart(q: Quest, n: number, s: Setup = {}) {
     cpu.setU16(HEADER + 0x640 + 2 * RECORD, 0xffff);
   }
   if (s.secondGoal) cpu.load(HEADER + 0x74, [1, KUT_KU | (1 << 16)]);
+  if (s.passGoal) {
+    cpu.load(HEADER + 0x6c, [2, 927 | (1 << 16)]);
+    cpu.load(HEADER + 0x700, [0x0001_039f, 0x01f4_0000]);
+    cpu.setU8(HEADER + 0x46, 2);
+  }
   if (s.smalls) smallMonsters(q, s.smalls);
   // The game's goals: a hunt of one, which alone completes it.
   for (const at of [0x728, 0x738]) cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
@@ -450,6 +457,11 @@ test("no Added monster on a training, Challenge or unranked quest", () => {
 
 test("no Added monster where the second goal is taken", () => {
   neverAdded(addedQuest(), { secondGoal: true });
+});
+
+test("no Added monster beside a Paw Pass's goal, which time over wins anyway", () => {
+  neverAdded(addedQuest(), { passGoal: true });
+  assert.ok(offering(addedQuest()), "the same quest as a hunt offers it");
 });
 
 test("no Added monster where a wave already has a second monster, or the preload list is full", () => {

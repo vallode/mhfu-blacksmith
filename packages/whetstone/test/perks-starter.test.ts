@@ -149,6 +149,29 @@ test("Early Delivery: supplies that come later are in the box from the start", (
   assert.equal(g.cpu.u8(LATE), 0);
 });
 
+test("Early Delivery leaves a quest won by delivering what its box holds: the horde quests' Paw Pass Ticket", () => {
+  const g = game();
+  g.own(BIT.early);
+  const PAW_PASS = 927;
+  // The supply list at +0x700: 1 Ration, then a Paw Pass Ticket, then the end.
+  g.cpu.setU32(HEADER + 0x08, 0x700);
+  g.cpu.load(HEADER + 0x700, [(1 << 16) | RATION, (1 << 16) | PAW_PASS, 0]);
+  const late = (goal: number, target: number) => {
+    g.cpu.setU32(HEADER + 0x6c, goal);
+    g.cpu.setU16(HEADER + 0x70, target);
+    g.depart({ cond: 2 });
+    return g.cpu.u8(LATE);
+  };
+  assert.equal(late(2, PAW_PASS), 2, "a delivery of the box's ticket: it still comes later");
+  assert.equal(late(2, 300), 0, "a delivery of something the box doesn't hold");
+  assert.equal(late(1, PAW_PASS), 0, "a hunt, its target the ticket's ID by chance");
+  g.cpu.setU32(HEADER + 0x08, 0);
+  assert.equal(late(2, PAW_PASS), 0, "no supply list to read");
+  g.cpu.setU32(HEADER + 0x08, 0x700);
+  g.cpu.setU32(HEADER + 0x700, 0);
+  assert.equal(late(2, PAW_PASS), 0, "an empty box");
+});
+
 test("Connections: a tenth more zenny, the faint's share the same", () => {
   const g = game();
   g.own(BIT.connections);
