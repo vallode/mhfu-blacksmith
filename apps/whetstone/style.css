@@ -1408,6 +1408,11 @@ input[type="range"] {
   color: rgb(255 255 255 / 0.7);
 }
 
+.footer a {
+  color: var(--color-gold);
+  text-underline-offset: 0.25em;
+}
+
 /* ─── About and FAQ pages ──────────────────────────────────────────────────── */
 
 .wordmark-link {
@@ -1861,8 +1866,9 @@ a.button {
   box-shadow: 0.2rem 0.2rem 0 black;
 }
 
-/* A release's own page: the title and the day share the page's header bar, the pills under them. */
-.release-head-row {
+/* A title and its day sharing the page's header bar (a release's own page, the
+   roadmap), and on a release's page its pills under them. */
+.page-head-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1874,7 +1880,7 @@ a.button {
   }
 }
 
-.release-date {
+.page-date {
   margin: 0 calc(-1 * var(--trail)) 0 auto;
   font-size: var(--text-small);
   color: var(--color-parchment);
@@ -2055,6 +2061,137 @@ a.button {
   & .text-input {
     padding: 0.9rem 1.2rem;
     font-size: var(--text-sub);
+  }
+}
+
+/* ─── Roadmap page ─────────────────────────────────────────────────────────── */
+
+/* Three columns (roadmap.ts), each in its colour (--kind): its header bar as
+   the patch notes' release head, then its items as rows. They stack on a
+   narrow screen, Now first. */
+.column-now {
+  --kind: var(--color-positive);
+}
+
+.column-next {
+  --kind: var(--color-gold);
+}
+
+.column-exploring {
+  --kind: var(--color-gem-cyan);
+}
+
+.roadmap {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.6rem;
+  align-items: start;
+}
+
+.roadmap-column {
+  border: 1px solid rgb(110 144 95 / 0.5);
+  background: rgb(0 0 0 / 0.3);
+}
+
+/* The column's header bar, its sprite in its colour. */
+.roadmap-column-title {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 0;
+  padding: 0.8rem 1.2rem;
+  border-bottom: 3px solid var(--kind);
+  background: var(--color-selector);
+  font-size: var(--text-sub);
+  font-weight: normal;
+  letter-spacing: 0.2em;
+  --trail: 0.2em;
+  text-transform: uppercase;
+  color: var(--kind);
+  text-shadow: 0.15rem 0.15rem 0 black;
+
+  & .icon {
+    width: 2.8rem;
+    height: 2.8rem;
+    --tint: var(--kind);
+  }
+}
+
+.roadmap-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row of a column, after a small box in its colour as a release's notes. */
+.roadmap-item {
+  position: relative;
+  padding: 1rem 1.2rem 1rem 3.2rem;
+  font-size: var(--text-small);
+  line-height: 1.5;
+  color: rgb(255 255 255 / 0.9);
+
+  & + .roadmap-item {
+    border-top: 1px solid rgb(110 144 95 / 0.5);
+  }
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: calc(1rem + 0.5em);
+    left: 1.4rem;
+    width: 0.8rem;
+    height: 0.8rem;
+    background: var(--kind);
+    box-shadow: 0.2rem 0.2rem 0 black;
+  }
+
+  &.empty {
+    color: rgb(255 255 255 / 0.6);
+
+    &::before {
+      content: none;
+    }
+  }
+}
+
+/* An item that moved since the last update, and the asks from #suggestions. */
+.roadmap-was,
+.roadmap-asks {
+  display: inline-block;
+  margin-left: 0.8rem;
+  padding: 0 0.6rem;
+  background: rgb(0 0 0 / 0.4);
+  font-size: var(--text-fine);
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: 0.1em;
+}
+
+.roadmap-was {
+  color: var(--color-parchment);
+}
+
+.roadmap-asks {
+  border-left: 3px solid var(--color-gem-orange);
+  color: var(--color-gem-orange);
+  text-decoration: none;
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+  }
+}
+
+@media screen and (max-width: 899px) {
+  .roadmap {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

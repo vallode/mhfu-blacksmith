@@ -71,7 +71,7 @@ extern const u8 rf_item_sets_farm_names[]; /* the farm box's */
 extern const u8 rf_box_template[];         /* the list's template: its top at +2, rows at +0xA */
 extern const u8 rf_box_confirm[];
 extern const u8 rf_box_back[];
-extern const u8 rf_box_exit[];
+extern const u8 rf_box_exit[]; /* traded by Swap × and ○ with the menu's tests (item-sets.c) */
 
 /* The Item Box menu's object (item-sets.c's). */
 #define CURSOR 0x36
@@ -677,7 +677,7 @@ static u32 run(u8 *q, u32 b) {
   if (leaving) {
     /* The look changed but the queue was full: wait for it, or the hunter keeps the old one. */
     rebuild();
-    return pending ? 0 : (u32)rf_box_exit;
+    return pending ? 0 : rf_swap_mask((u32)rf_box_exit);
   }
   if (view == NAMING) {
     naming();
@@ -697,7 +697,7 @@ static u32 run(u8 *q, u32 b) {
       leaving = 1;
       return 0;
     }
-    return (u32)rf_box_exit;
+    return rf_swap_mask((u32)rf_box_exit);
   } else if (b & (RF_BUTTON_UP | RF_BUTTON_DOWN)) {
     cursor = (cursor + (b & RF_BUTTON_UP ? LOOKS - 1 : 1)) % LOOKS;
     message = 0;

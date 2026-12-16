@@ -1,7 +1,7 @@
 /**
  * Builds the Whetstone web app into dist/: its pages (index.html, the about
  * page; faq.html; patch-notes.html, the releases' notes, from whetstone's
- * RELEASES; and build.html, the builder), each with style.css inlined,
+ * RELEASES; roadmap.html, from roadmap.ts; and build.html, the builder), each with style.css inlined,
  * the builder's app.js and worker.js, and the few images and the font it
  * shares with the MHFU Blacksmith site. The masthead's wordmark
  * (whetstone.png) spells WHETSTONE from the game's title-screen alphabet, and
@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { shimmed } from "./bundle.ts";
 import { patchNoteReleases, patchNotesHtml, releasePage, releaseTitleHtml } from "./patch-notes.ts";
+import { roadmapHtml, roadmapUpdatedHtml } from "./roadmap.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
@@ -114,7 +115,7 @@ const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 
 /**
- * The pages: the about page, the FAQ, the patch notes, the builder, and the invite gate the
+ * The pages: the about page, the FAQ, the patch notes, the roadmap, the builder, and the invite gate the
  * Worker serves in place of the builder until a visitor unlocks it. Each gets
  * head.html and masthead.html in place of its <!--HEAD--> and <!--MASTHEAD-->,
  * and its own link in the masthead marked as the current page. They sit side
@@ -124,8 +125,20 @@ const pages = {
   "index.html": "./",
   "faq.html": "faq.html",
   "patch-notes.html": "patch-notes.html",
+  "roadmap.html": "roadmap.html",
   "build.html": "build.html",
   "invite.html": "build.html",
+};
+/**
+ * What's written out at build time, by source page: each mark it must have
+ * and what goes in its place, given the release a release's page is for.
+ */
+const generated = {
+  "patch-notes.html": { "<!--RELEASES-->": (version) => patchNotesHtml(RELEASES, version) },
+  "roadmap.html": {
+    "<!--ROADMAP-->": () => roadmapHtml(),
+    "<!--UPDATED-->": () => roadmapUpdatedHtml(),
+  },
 };
 /** One more page per release, from the patch notes page: [file, its release's version]. */
 const releasePages = patchNoteReleases(RELEASES).map((r) => [releasePage(r.version), r.version]);
@@ -177,11 +190,14 @@ for (const [page, href, version] of [
   if (page === "invite.html" || page === "build.html" || !production) {
     pageHead += '\n<meta name="robots" content="noindex" />';
   }
-  // The patch notes page's releases, written out at build time (patch-notes.ts).
-  if (page.startsWith("patch-notes") && !source.includes("<!--RELEASES-->"))
-    throw new Error(`${page} has no <!--RELEASES-->`);
-  const html = source
-    .replace("<!--RELEASES-->", () => patchNotesHtml(RELEASES, version))
+  let html = source;
+  for (const [mark, render] of Object.entries(
+    generated[version ? "patch-notes.html" : page] ?? {},
+  )) {
+    if (!html.includes(mark)) throw new Error(`${page} has no ${mark}`);
+    html = html.replace(mark, () => render(version));
+  }
+  html = html
     .replace("<!--HEAD-->", pageHead)
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
@@ -247,7 +263,7 @@ copyFileSync(
 // The link-preview picture (og:image), drawn by social-card.mts.
 copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
-// What crawlers may fetch: the about page, FAQ and patch notes. The builder sits behind the invite gate.
+// What crawlers may fetch: the about page, FAQ, patch notes and roadmap. The builder sits behind the invite gate.
 writeFileSync(
   path.join(dist, "robots.txt"),
   production
@@ -260,6 +276,7 @@ writeFileSync(
     "/",
     "/faq",
     "/patch-notes",
+    "/roadmap",
     ...releasePages.map(([page]) => `/${page.replace(/\.html$/, "")}`),
   ]
     .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
