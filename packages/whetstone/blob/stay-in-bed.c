@@ -29,6 +29,7 @@ static u32 before; /* the last resting frame's */
 
 static void rested(void) {
   if (rf_village_night_roll) rf_village_night_roll();
+  if (rf_elite_rested) rf_elite_rested();
   if ((u32)rf_bed_cycle != 2) return;
   rf_call8(rf_bed_roll, (u32)*rf_bed_save, 0, 0, 0, 0, 0, 0, 0);
   /* The Seed Shed replants first, as before the quest end's restock (farm-upgrades.c). */

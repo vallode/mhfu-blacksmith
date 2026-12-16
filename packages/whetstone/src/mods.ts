@@ -1060,7 +1060,7 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
   const dung = fixedParts.get(dungBombs);
   const roam = fixedParts.get(roamAnyMap);
   const luck = fixedParts.get(poogieLuck);
-  const keys = fixedParts.get(keyQuests)?.questCard;
+  const keys = fixedParts.get(keyQuests)?.questCard ?? plan.questCard;
   if (perks?.gathering) {
     if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
     // The cue places itself with damage numbers' projection.

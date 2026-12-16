@@ -3,7 +3,14 @@ import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
-import { chaseExterns, eliteObjects } from "../src/patches/elite.js";
+import { PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import {
+  chaseExterns,
+  eliteObjects,
+  encodeEliteQuests,
+  findEliteCard,
+} from "../src/patches/elite.js";
 import {
   aggressionExterns,
   aggressionObjects,
@@ -13,7 +20,9 @@ import {
 } from "../src/patches/aggression.js";
 import { MOTION_TAILS } from "../src/patches/monster-motions.js";
 import { monsterHpObjects } from "../src/patches/monster-hp.js";
+import { rewardColorsObjects } from "../src/patches/reward-colors.js";
 import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const HUD_UPDATE = 0x0883f270;
 const PAD_READ = 0x08868f50;
@@ -40,6 +49,57 @@ const EXTERNS = {
   rf_elite_stage_manager: 0x09a4f060,
   rf_elite_stage_lists: 0x09ce470c,
   rf_elite_chase: 2,
+  rf_spawn_record: 0x0886d000,
+  rf_card_record: 0x09b03f40,
+  rf_card_hud: 0x089cbbec,
+  rf_fill: 0x0882d8dc,
+  rf_elite_band_x: 236,
+  rf_elite_band_y: 59,
+  rf_elite_band_w: 232,
+  rf_elite_card: 2,
+};
+/* The quest counter's card, the town's HUD and the counter object it's drawn for. */
+const CARD = 0x09a8ca40;
+const TOWN_HUD = 0x09a04ba0;
+const COUNTER = 0x09b0ffc0;
+/** Where monster slot k's spawn record is in the quest file: one a slot. */
+const RECORDS = 0x400;
+const RECORD_BYTES = 60;
+const recordOf = (slot: number) => RECORDS + slot * RECORD_BYTES;
+/** A quest whose only large monster is slot 0's, to see the card and the hunt agree. */
+const ONE_MONSTER = { rank: 2, id: 2102, stars: 7 };
+/** The quests the tests play, each with a record for every slot. */
+const TABLE_QUESTS = [
+  { rank: 2, id: 2101, stars: 7 },
+  { rank: 5, id: 3201, stars: 11 },
+  { rank: 2, id: 11001, stars: 7 },
+  { rank: 5, id: 11226, stars: 9 },
+  { rank: 1, id: 10101, stars: 2 },
+  { rank: 1, id: 10501, stars: 6 },
+  { rank: 0, id: 1, stars: 1 },
+  { rank: 1, id: 1201, stars: 5 },
+  { rank: 1, id: 10001, stars: 1 },
+  { rank: 0, id: 10005, stars: 1 },
+  { rank: 2, id: 60001, stars: 7 },
+];
+const ELITE_QUESTS = encodeEliteQuests([
+  ...TABLE_QUESTS.map((q) => ({
+    ...q,
+    records: Array.from({ length: 20 }, (_, k) => recordOf(k)),
+  })),
+  { ...ONE_MONSTER, records: [recordOf(0)] },
+]);
+/* reward-colors.c's: only rf_reward_elite_draws is reached here. */
+const REWARD_COLORS_EXTERNS = {
+  rf_fill: 0x0882d8dc,
+  rf_window: 0x0882fc50,
+  rf_reward_quest: 0x08a62c7c,
+  rf_reward_cap_prob: 0x089a7f74,
+  rf_reward_roll_site: 0x100,
+  rf_reward_cap_break_site: 0x101,
+  rf_reward_cap_pick_site: 0x102,
+  rf_reward_grid_site: 0x103,
+  rf_reward_grid_end_site: 0x104,
 };
 const LARGE = 77;
 const CALM = 11; // a large monster with no rage parameters
@@ -68,14 +128,18 @@ function quest(
     eliteIdle = 20,
     aggression,
     tails,
+    rewardColors,
   }: {
     eliteIdle?: number;
     aggression?: "more" | "relentless";
     tails?: Record<number, string>;
+    /** Link the reward screen's categories, to see what elites tell it. */
+    rewardColors?: boolean;
   } = {},
 ) {
   const objects = [...decodeObjects(RUNTIME_OBJECTS), ...eliteObjects()];
   if (aggression) objects.push(...aggressionObjects());
+  if (rewardColors) objects.push(...rewardColorsObjects());
   const g = bootBlob({
     runtime: false,
     objects: objects.filter((o, k) => objects.findIndex((x) => x.name === o.name) === k),
@@ -84,15 +148,20 @@ function quest(
       rf_elite_chance: chance,
       rf_elite_idle: eliteIdle + 1,
       ...(aggression && aggressionExterns(aggression)),
+      ...(rewardColors && REWARD_COLORS_EXTERNS),
     },
-    data: tails ? { rf_motion_tails: encodeMotionTails(tails) } : {},
+    data: {
+      rf_elite_quests: ELITE_QUESTS,
+      ...(tails && { rf_motion_tails: encodeMotionTails(tails) }),
+    },
     hooks: {
       originals: [
         { hook: HOOK.questFrame, target: HUD_UPDATE },
         { hook: HOOK.pad, target: PAD_READ },
+        { hook: HOOK.questCard, target: CARD },
       ],
     },
-    stubs: [HUD_UPDATE, PAD_READ],
+    stubs: [HUD_UPDATE, PAD_READ, CARD],
   });
   const { cpu } = g;
   const hooks = g.hooks!;
@@ -101,6 +170,20 @@ function quest(
   // The game's size function: the model's scale from the size (here just a record of the call).
   const resized: number[] = [];
   cpu.native.set(EXTERNS.rf_apply_size, () => (resized.push(arg(0)), 0));
+  // The quest's record of a monster: one a manager slot.
+  cpu.native.set(EXTERNS.rf_spawn_record, () => {
+    assert.equal(arg(0), QUEST);
+    return FILE + recordOf((arg(1) - 0x090bd2e0) / 0x53b0);
+  });
+  // The card's band: what the fill draws, on the town's HUD.
+  const bands: number[][] = [];
+  cpu.native.set(EXTERNS.rf_fill, () => {
+    const sp = cpu.reg[29]! >>> 0;
+    const regs = [4, 5, 6, 7, 8, 9, 10, 11].map((r) => cpu.reg[r]! >>> 0);
+    bands.push([...regs, cpu.u32(sp)]);
+    return 0;
+  });
+  cpu.setU32(EXTERNS.rf_card_hud, TOWN_HUD);
 
   const task = (name: string) => cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from(`${name}\0`));
   task("game_task");
@@ -175,7 +258,24 @@ function quest(
   g.init();
   const draws = () => cpu.u8(FILE + 0x203);
   const chances = () => CHANCES.map((_, k) => cpu.u16(FILE + 0x300 + k * 6));
-  return { cpu, frame, monster, load, clock, task, resized, draws, chances, header };
+  /** The card drawn for quest `id`: the band's fills. */
+  const card = (id: number) => {
+    bands.length = 0;
+    cpu.setU16(EXTERNS.rf_card_record + 0x18, id);
+    cpu.call(hooks.stubs[2]!, [COUNTER]);
+    return [...bands];
+  };
+  /** Back to the village after a quest, as its end is: the next round. */
+  const village = () => {
+    task("lobby_task");
+    frame();
+    task("game_task");
+  };
+  const rested = () => cpu.call(g.symbol("rf_elite_rested"), []);
+  return {
+    ...{ cpu, g, frame, monster, load, clock, task, resized, draws, chances, header },
+    ...{ card, village, rested },
+  };
 }
 
 test("an elite has more HP, attack, speed and size, and a shorter fuse for longer rage", () => {
@@ -237,6 +337,48 @@ test("elites' quests pay more: a draw, zenny and points each, rarer items once",
   assert.equal(q.draws(), DRAWS + 2);
   assert.deepEqual(q.chances(), [40, 30, 20, 12, 3]);
   assert.equal(q.cpu.u32(FILE + 0x208), 0x8001, "other tables are left alone");
+});
+
+test("the reward screen is told which of the main table's draws the elites added", () => {
+  const q = quest(100, { rewardColors: true });
+  const told: number[] = [];
+  q.cpu.native.set(q.g.symbol("rf_reward_elite_draws"), (cpu) => (told.push(cpu.reg[4]! >>> 0), 0));
+  q.monster(0);
+  q.frame();
+  // A new quest says none, then the elite's draw is the table's sixth (after its own 5).
+  assert.deepEqual(told, [0, 1 << DRAWS]);
+  // Say the Hunter's Pact is sealed now, with 2 more draws: the next elite's is the eighth.
+  q.cpu.setU8(FILE + 0x203, DRAWS + 3);
+  q.monster(1);
+  q.frame();
+  assert.deepEqual(told.at(-1), (1 << DRAWS) | (1 << (DRAWS + 3)));
+  // A full table (9 draws) takes no more, so none is marked.
+  q.cpu.setU8(FILE + 0x203, 9);
+  q.monster(2);
+  q.frame();
+  assert.equal(q.draws(), 9);
+  assert.deepEqual(told.at(-1), (1 << DRAWS) | (1 << (DRAWS + 3)));
+  // A new quest starts afresh.
+  const before = told.length;
+  q.task("lobby_task");
+  q.frame();
+  q.task("game_task");
+  q.load();
+  q.monster(0, CALM);
+  q.frame();
+  // (Its monsters, still in their slots, roll again: the first one's draw is the sixth again.)
+  assert.deepEqual(told.slice(before, before + 2), [0, 1 << DRAWS]);
+});
+
+test("an arena quest's elites mark no draws, as its roll doesn't read the byte", () => {
+  const q = quest(100, { rewardColors: true });
+  const told: number[] = [];
+  q.cpu.native.set(q.g.symbol("rf_reward_elite_draws"), (cpu) => (told.push(cpu.reg[4]! >>> 0), 0));
+  q.cpu.setU32(FILE + 0x7c, 0x400);
+  q.monster(0);
+  q.frame();
+  assert.equal(q.draws(), DRAWS + 1);
+  assert.deepEqual(told, [0, 0]);
 });
 
 test("elites add to zenny and points, keeping what another feature added", () => {
@@ -336,7 +478,7 @@ test("about the chance's share of monsters are elites", () => {
   let elites = 0;
   const runs = 300;
   for (let k = 0; k < runs; k++) {
-    q.cpu.setU16(RNG + 0xf7a56c, (k * 7919) & 0xffff); // the game's generator moves on
+    q.village(); // each quest in a round of its own
     q.clock(200000 + k * 10);
     const m = q.monster(k % 20);
     q.frame();
@@ -356,7 +498,7 @@ function eliteShare(
   const q = quest(chance);
   let elites = 0;
   for (let k = 0; k < runs; k++) {
-    q.cpu.setU16(RNG + 0xf7a56c, (k * 7919) & 0xffff);
+    q.village();
     q.clock(200000 + k * 10);
     q.header(header);
     const m = q.monster(k % 20);
@@ -365,6 +507,53 @@ function eliteShare(
   }
   return elites;
 }
+
+test("a quest with an elite has a faint purple band behind its name on the quest card", () => {
+  const q = quest(100);
+  assert.deepEqual(q.card(2101), [[TOWN_HUD, 236, 59, 232, 20, 0xb8, 0x38, 0xd8, 0x28]]);
+  // Quests that can't have one: not in the table, and the Village's 1★.
+  assert.deepEqual(q.card(4242), []);
+  assert.deepEqual(q.card(10001), []);
+  assert.deepEqual(quest(0).card(2101), []);
+});
+
+test("the card and the hunt agree, and both hold until a quest ends or the hunter sleeps", () => {
+  const q = quest(50);
+  const seen = { elite: 0, plain: 0 };
+  for (let round = 0; round < 40; round++) {
+    const shown = q.card(ONE_MONSTER.id).length > 0;
+    assert.equal(q.card(ONE_MONSTER.id).length > 0, shown, "the card holds");
+    q.clock(200000 + round * 10);
+    q.header(ONE_MONSTER);
+    const m = q.monster(0);
+    q.frame();
+    const elite = q.cpu.u16(m + 0x41e) === 720;
+    assert.equal(elite, shown, `round ${round}: the card said ${shown}`);
+    seen[elite ? "elite" : "plain"]++;
+    assert.equal(q.card(ONE_MONSTER.id).length > 0, shown, "and says the same during it");
+    q.village();
+  }
+  assert.ok(seen.elite > 5 && seen.plain > 5, JSON.stringify(seen));
+
+  // Sleeping moves the round on as well.
+  const shown = Array.from({ length: 20 }, () => (q.rested(), q.card(ONE_MONSTER.id).length));
+  assert.equal(new Set(shown).size, 2, "sleeping rolls the board anew");
+});
+
+test("a large monster whose record isn't the quest's in the table is never an elite", () => {
+  const q = quest(100);
+  q.header(ONE_MONSTER);
+  q.clock(300000);
+  const other = q.monster(1);
+  q.frame();
+  assert.equal(q.cpu.u16(other + 0x41e), 480);
+  q.village();
+  q.header({ rank: 2, id: 4242, stars: 7 });
+  q.clock(400000);
+  const m = q.monster(0);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 480);
+});
 
 test("High and G Rank roll at the full chance, Village and Guild alike", () => {
   for (const header of [
@@ -402,7 +591,7 @@ test("Low Rank's chance is never above elites.chance", () => {
   assert.equal(eliteShare(0, { rank: 1, id: 1201, stars: 5 }, 300), 0);
 });
 
-test("an elite's own materials pulse a little redder; the game's alpha, textures and other monsters stay", () => {
+test("an elite's own materials pulse a little purple; the game's alpha, textures and other monsters stay", () => {
   const q = quest(100);
   const m = q.monster(0);
   const other = q.monster(1, SMALL, 50, 50);
@@ -421,6 +610,8 @@ test("an elite's own materials pulse a little redder; the game's alpha, textures
   assert.ok(Math.min(...greens) < 200 && Math.max(...greens) > 220, `greens ${greens}`);
   const ambient = seen.map((c) => c[3]!);
   assert.ok(Math.max(...ambient) > 140, "the ambient red brightens");
+  assert.ok(Math.max(...seen.map((c) => c[5]!)) > 140, "and its blue");
+  assert.ok(Math.min(...seen.map((c) => c[4]!)) < 0x7f * 0.8, "and its green darkens");
   for (let k = 0; k < 12; k++) {
     const at = m + 0x830 + k * 16;
     assert.equal(q.cpu.u8(at + 3), 0xff, "alpha");
@@ -655,18 +846,22 @@ test("recoveries are sped up only where game_task's speed code is the one they w
   assert.match(tailSpeedProblem(task(speed, speed)) ?? "", /speed code/);
 });
 
-test("siege and repel-damaged monsters are excluded from elites and aggression", () => {
+test("siege monsters are excluded from elites and aggression; one that starts hurt rolls as any other", () => {
   const q = quest(100, {
     aggression: "relentless",
     tails: { 7: "2:0 5:100", [LARGE]: "2:0 5:100" },
   });
   q.cpu.setU8(EXTERNS.rf_em_chunks + 7 * 0x1d0 + 0x14f, 1); // Lao-Shan Lung
   const lao = q.monster(0, 7, 1000, 1000);
-  const repelled = q.monster(1, LARGE, 300, 480); // carried damage from a prior repel
+  const hurt = q.monster(1, LARGE, 300, 480); // starting the quest hurt
   idle(q, lao);
   q.frame();
   assert.equal(q.cpu.u16(lao + 0x41e), 1000, "siege monster never becomes elite");
-  assert.equal(q.cpu.u16(repelled + 0x41e), 480, "repel-damaged monster never becomes elite");
+  assert.equal(
+    q.cpu.u16(hurt + 0x41e),
+    720,
+    "a monster that starts hurt is an elite, as the card says",
+  );
   assert.equal(framesToThink(q, lao, 40), null, "siege monster keeps its idle");
   play(q, lao, 5, 150);
   q.frame();
@@ -1146,3 +1341,19 @@ test("elites follow only where both the renderer and the stage lists were found"
   assert.deepEqual(chaseExterns(0x089cbbe4, "no map code", 7), off, "stage lists missing");
   assert.deepEqual(chaseExterns("no renderer", "no map code", 7), off, "both missing");
 });
+
+/* The card's town HUD and layout, on each disc: JP's loads the HUD earlier in the card. */
+const CARD_HUDS = { EU: 0x089cbbec, US: 0x089cbd0c, JP: 0x089c6cbc, FUC: 0x089c6cbc };
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(`${region}: the quest card's band is found`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const { ovl } = game.lobbyTask;
+    const card = findEliteCard(ovl.reader.buf, ovl.loadBase, game.eboot!);
+    assert.ok(typeof card !== "string", String(card));
+    assert.equal(card.externs.rf_card_hud, CARD_HUDS[region]);
+    const { rf_elite_band_x: x, rf_elite_band_y: y, rf_elite_band_w: w } = card.externs;
+    assert.deepEqual([x, y, w], [236, 59, 232]);
+  });
+}

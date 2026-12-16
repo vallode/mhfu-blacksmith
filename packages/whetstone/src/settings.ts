@@ -580,7 +580,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "elites.enabled",
     section: "Elite monsters",
     label: "Elite monsters",
-    help: "Now and then a large monster is an elite, with a faint crimson pulse. The quest board doesn't tell.",
+    help: "Now and then a large monster is an elite, with a faint purple pulse. Its quest has a faint purple band on the quest card.",
     points: [
       "+50% health, +30% damage, +10% speed, longer rages",
       "Shorter pauses between moves, quicker turns and recoveries",
