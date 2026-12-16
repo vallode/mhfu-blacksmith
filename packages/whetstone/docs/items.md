@@ -274,6 +274,10 @@ row 7 is open and calls Sell's otherwise) and box()'s message lookup (the
 new row's name). Without the blob the row is a second Sell Item. The finder
 matches the EU, US and FUC discs.
 
+The set last loaded or registered is remembered in Whetstone's save data
+(`item_set_loaded`, cleared when that set is deleted): [Put all](item-box.md#put-all)
+at the house's Item Box loads it again rather than emptying the pouch.
+
 ## Easier gathering
 
 `pouch.easyGathering`: ○ at a mining or bug point mines or nets without the

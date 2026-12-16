@@ -18,19 +18,13 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "box-prompt.h"
 
 /* Found per disc (src/patches/harvest.ts, send-all.ts' findBoxCalls). */
 extern const u8 rf_farm[];       /* the farm's offset in the save */
 extern const u8 rf_harvest_site[]; /* the prompt call's site */
 extern const u8 rf_fertilise_site[]; /* the fertiliser calls' sites */
 extern const u8 rf_fertilise_picked_site[];
-extern const u8 rf_buttons[];      /* buttons(save): this frame's presses, 0 while input is locked */
-extern const u8 rf_prompt_prefix[]; /* u16: the prompt's " :" after the button, a message ID */
-extern const u8 rf_prompt_print[];  /* print(printer, x, y, format, a, b) */
-extern const u8 rf_prompt_format[]; /* "%s%s" */
-extern const u8 rf_prompt_width[];  /* width(printer, text): its columns */
-extern const u8 rf_prompt_banner[]; /* banner(hud, 0, y, w, h, colour, 0) */
-extern const u8 rf_prompt_icon[];   /* icon(hud, x, y, sprite, blink, 0x14): its button */
 extern const u8 rf_item_seen[];  /* item_seen(save, item), as the game after a send */
 extern u8 *const rf_log_object[]; /* the town's HUD */
 extern const u8 rf_item_name[];  /* name(save, item): its name, in the game's text */
@@ -90,16 +84,8 @@ extern const u8 rf_cast_flag[] __attribute__((weak));  /* the machine's: used si
 /* Where the hunter is: the save's player index (u8), the hunter's stage (u16). */
 #define FARM_STAGE 0x2e /* Pokke Farm; the Gathering Hall's is 0x55 */
 
-/* The prompt, as the game draws an NPC's second choice under the first. */
+/* The prompt's second line is box-prompt.h's. */
 #define BUTTON_TRIANGLE 0x1000
-#define TRIANGLE_SPRITE 0x34 /* the HUD's button sprites: 50 ○, 51 ×, 52 △, 53 □ */
-#define LINE 0x10
-#define BANNER_X 0x10
-#define BANNER_Y (0x10 + LINE)
-#define TEXT_X 0x24
-#define TEXT_Y (0x12 + LINE)
-#define BANNER_COLOUR 0x801d3905
-#define HUD_BLINK 0x535 /* s8 */
 
 #define KEPT 48 /* kinds of item one harvest can list */
 
@@ -598,9 +584,10 @@ static void menu(u8 *arg) {
   /* The card goes when the prompt was away (the hunter walked off) for a few frames. */
   if (frames - last_frame > 3) card_open = 0;
   last_frame = frames;
+  /* Only the farm's: on FUComplete the house box's prompt (put-all.c) is this call too. */
+  if (!at_farm()) return;
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
-  if (!at_farm()) return;
   const u32 holds = each(0, 0) || can_fish() || can_cast();
   if (!holds && !card_open) return;
   u8 *hud = *rf_log_object, *printer = *rf_printer;
@@ -613,7 +600,7 @@ static void menu(u8 *arg) {
     rf_call8(rf_prompt_print, (u32)printer, TEXT_X, TEXT_Y, (u32)rf_prompt_format, prefix,
              (u32)prompt, 0, 0);
     const u32 columns = ((u32(*)(u8 *, const char *))rf_prompt_width)(printer, prompt);
-    rf_call8(rf_prompt_banner, (u32)hud, 0, BANNER_Y, (columns + 4) * 7 + 0x24, LINE, BANNER_COLOUR,
+    rf_call8(rf_prompt_banner, (u32)hud, 0, BANNER_Y, BANNER_WIDTH(columns), LINE, BANNER_COLOUR,
              0, 0);
     rf_call8(rf_prompt_icon, (u32)hud, BANNER_X, BANNER_Y, TRIANGLE_SPRITE,
              (u32)(s32)(s8)hud[HUD_BLINK], 0x14, 0, 0);
