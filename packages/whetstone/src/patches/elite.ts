@@ -1,10 +1,16 @@
 /**
  * Elite monsters (`elites.enabled`): now and then a large monster in a quest is a
  * stronger version of itself, and its quest pays more. Blob code
- * (`blob/elite.c`) rolls each large monster once when it shows up, on the
- * shared monster boosts (`blob/monsters.c`, on the code loader's quest
- * frame hook), which scale its health and attack; the rest it writes into
- * the game's own per-monster state.
+ * (`blob/elite.c`) runs on the shared monster boosts (`blob/monsters.c`, on
+ * the code loader's quest frame hook), which scale its health and attack;
+ * the rest it writes into the game's own per-monster state.
+ *
+ * Whether a monster is an elite is a roll made from its quest's ID, its spawn
+ * record's offset in the quest file and a round kept in the save, which moves
+ * on when the hunter sleeps or a quest ends. The quest counter's card makes
+ * the same rolls from a table of each quest's large monster records
+ * (`eliteQuests`), so it can show a faint purple band behind the name of a
+ * quest that has an elite, and be right.
  *
  * What the game does (found on the EU disc, the same offsets on JP):
  *
@@ -64,7 +70,12 @@ import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import type { LoaderPlan } from "../loader-plan.js";
 import { notApplied } from "../report.js";
 import { ELITE_IDLE_FRAMES, idleCapProblem, tailSpeedProblem } from "./aggression.js";
-import { findMonsterExterns } from "./monster-hp.js";
+import type { Edits } from "../edits.js";
+import type { GameData, LoadedQuest } from "../game/load.js";
+import { readSpawns } from "../game/spawns.js";
+import { findTextExterns } from "./hud-text.js";
+import { findKeyQuestSites } from "./key-quests.js";
+import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { findStageGlobals } from "./perks-charts.js";
 import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
@@ -162,6 +173,108 @@ export function findEliteExterns(
   };
 }
 
+/** The siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren), which are never elites. */
+const SIEGE = new Set([7, 50, 55]);
+
+/** A quest that can have elites: its ID, rank and stars, and its large monsters' spawn records. */
+export interface EliteQuest {
+  id: number;
+  rank: number;
+  stars: number;
+  /** Each record's offset in the quest file. */
+  records: number[];
+}
+
+/** The quests whose large monsters can be elites, as the game will have them. */
+export function eliteQuests(game: GameData, edits: Edits): EliteQuest[] {
+  const seen = new Set<number>();
+  return game.quests.flatMap((quest: LoadedQuest) => {
+    const { header } = quest.parsed;
+    if (seen.has(header.questId)) return [];
+    seen.add(header.questId);
+    const payload = edits.questNow(quest);
+    const records = readSpawns(payload, header)
+      .large.filter((s) => !SIEGE.has(s.monsterId) && s.offset <= 0xffff)
+      .map((s) => s.offset);
+    if (records.length === 0 || header.questId === 0) return [];
+    return [{ id: header.questId, rank: header.rank, stars: header.questStars, records }];
+  });
+}
+
+/**
+ * The blob's `rf_elite_quests`: per quest, u16s of its ID, rank << 8 |
+ * stars, its records' count and their offsets; an ID of 0 ends it.
+ */
+export function encodeEliteQuests(quests: readonly EliteQuest[]): Buffer {
+  const words = quests.flatMap((q) => [
+    q.id,
+    ((q.rank & 0xff) << 8) | (q.stars & 0xff),
+    q.records.length,
+    ...q.records,
+  ]);
+  words.push(0);
+  const out = Buffer.alloc(words.length * 2);
+  words.forEach((w, k) => out.writeUInt16LE(w, k * 2));
+  return out;
+}
+
+/** The card's layout fields: its left and width, and its quest name's row. */
+const LAYOUT_CARD_LEFT = 0x18;
+const LAYOUT_CARD_WIDTH = 0x1c;
+const LAYOUT_CLEAR_Y = 0x3e;
+const LAYOUT_TITLE_Y = 0xde;
+/** The band: this far in from the card's sides, and above the name's top. */
+const BAND_INSET = 4;
+const BAND_ABOVE = 3;
+/**
+ * The town's HUD the card's frame is drawn on: its first
+ * `lui $v0, hi; lw $a0, lo($v0)` that is followed by `lui $v0` and
+ * `lhu $a1, ($v0)`, the frame's x from the layout table (EU at the card's
+ * +0x84, `*0x089CBBEC`; JP at +0x70, `*0x089C6CBC`). The printer's is
+ * loaded the same way, but followed by a call.
+ */
+const CARD_HUD_WITHIN = 0x100;
+
+/** What the card's band needs, or why it can't be drawn. */
+export function findEliteCard(
+  lobbyTask: Buffer,
+  base: number,
+  eboot: Buffer,
+): { call: number; card: number; externs: Record<string, number> } | string {
+  const found = findKeyQuestSites(lobbyTask, base, eboot);
+  if (typeof found === "string") return found;
+  const why = "this game's quest card doesn't match";
+  const at = (vaddr: number) => word(lobbyTask, vaddr - base);
+  let lui = 0;
+  let lw = 0;
+  for (let k = 0; k < CARD_HUD_WITHIN && !lw; k += 4) {
+    const [a, b, c, d] = [0, 4, 8, 12].map((d) => at(found.card + k + d) >>> 16);
+    if (a === 0x3c02 && b === 0x8c44 && c === 0x3c02 && d === 0x9445) {
+      lui = at(found.card + k);
+      lw = at(found.card + k + 4);
+    }
+  }
+  if (!lw) return why;
+  const field = (offset: number) => lobbyTask.readInt16LE(found.layout - base + offset);
+  const left = field(LAYOUT_CARD_LEFT);
+  const width = field(LAYOUT_CARD_WIDTH);
+  const titleY = field(LAYOUT_TITLE_Y);
+  const clearY = field(LAYOUT_CLEAR_Y);
+  if (width <= 2 * BAND_INSET || titleY <= clearY || titleY > clearY + 40) return why;
+  return {
+    call: found.call,
+    card: found.card,
+    externs: {
+      rf_card_record: found.externs.rf_card_record!,
+      rf_card_hud: hiLo(lui, lw),
+      rf_elite_band_x: left + BAND_INSET,
+      rf_elite_band_y: titleY - BAND_ABOVE,
+      rf_elite_band_w: width - 2 * BAND_INSET,
+      rf_elite_card: 2,
+    },
+  };
+}
+
 /** Why elites don't follow the hunter, where `chaseExterns` turned it off. */
 export const CHASE_PROBLEM = "this game's renderer or map code doesn't match";
 
@@ -222,12 +335,45 @@ export function prepareElites(
   let found: Record<string, number> | string = base!;
   if (typeof sites !== "string" && typeof found !== "string") {
     const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
-    found = typeof elite === "string" ? elite : { ...found, ...elite };
+    const spawn = findCaptureExterns(game.eboot!, sites.segment, ovl.reader.buf, ovl);
+    found =
+      typeof elite === "string"
+        ? elite
+        : spawn.rf_spawn_record === undefined
+          ? "this game's spawn record lookup wasn't found"
+          : { ...found, ...elite, rf_spawn_record: spawn.rf_spawn_record };
   }
   if (typeof found === "string") {
     reports.push(notApplied("Elite monsters", found));
     return false;
   }
+  // The quest counter's card: a band behind the name of a quest with an elite.
+  const { ovl: lobby } = game.lobbyTask;
+  const card = findEliteCard(lobby.reader.buf, lobby.loadBase, game.eboot!);
+  const text = typeof sites === "string" ? sites : findTextExterns(game.eboot!, sites);
+  if (typeof card === "string" || typeof text === "string") {
+    reports.push(
+      notApplied(
+        "Elite monsters on the quest card",
+        typeof card === "string" ? card : String(text),
+      ),
+    );
+    // Never read without the card: any address will do.
+    const fallback = found.rf_quest!;
+    Object.assign(found, {
+      rf_card_hud: fallback,
+      rf_fill: fallback,
+      rf_elite_band_x: 1,
+      rf_elite_band_y: 1,
+      rf_elite_band_w: 1,
+      rf_elite_card: 1,
+    });
+    if (plan.externs.rf_card_record === undefined) found.rf_card_record = fallback;
+  } else {
+    Object.assign(found, card.externs, { rf_fill: text.rf_fill! });
+    plan.questCard = { call: card.call, card: card.card };
+  }
+  plan.data.rf_elite_quests = encodeEliteQuests(eliteQuests(game, plan.context.edits));
   plan.objects.push(...eliteObjects());
   Object.assign(plan.externs, found);
   plan.elites = true;

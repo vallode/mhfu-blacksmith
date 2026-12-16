@@ -79,6 +79,8 @@ export interface LoaderPlan {
   ratioWanted: boolean;
   hudSizes: ReturnType<typeof hudSizesSet>;
   elites: boolean;
+  /** The quest counter's card and its call, where elites mark it and key quests don't. */
+  questCard?: { call: number; card: number };
   aggressionIdle: boolean;
   calmSites: CalmSites | null;
   boosts: MonsterBoosts;

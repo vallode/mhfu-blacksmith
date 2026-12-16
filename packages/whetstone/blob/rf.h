@@ -243,6 +243,12 @@ struct rf_save_data {
    * quests read it; the perks' balance is that less this.
    */
   u32 points_spent;
+  /*
+   * Elite monsters (elite.c): the round their rolls are made in, which moves
+   * on when the hunter sleeps in the House's bed or a quest ends, so the
+   * quest cards show what the quests will hold until then. 0 before the first
+   */
+  u32 elite_round;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -352,6 +358,7 @@ RF_SAVE_AT(hud_width, 3667);
 RF_SAVE_AT(bulldrome_island, 3668);
 RF_SAVE_AT(points_counted, 3669);
 RF_SAVE_AT(points_spent, 3672);
+RF_SAVE_AT(elite_round, 3676);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -730,7 +737,16 @@ struct rf_load {
 #define RF_REWARD_CAPTURE 3
 #define RF_REWARD_BREAK 4
 #define RF_REWARD_PACT 5
+#define RF_REWARD_ELITE 6
 __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
+/*
+ * Elite monsters (elite.c) tell reward-colors.c which of the main reward
+ * table's draws they added: bit k for the table's kth draw (from 0). The
+ * quest's reward roll tags those slots Elite, and clears it.
+ */
+__attribute__((weak)) void rf_reward_elite_draws(u32 draws);
+/* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
+__attribute__((weak)) void rf_elite_rested(void);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
 __attribute__((weak)) u8 rf_reward_category(u32 slot);
 /*

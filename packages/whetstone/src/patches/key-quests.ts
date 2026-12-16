@@ -109,6 +109,8 @@ export interface KeyQuestSites {
   card: number;
   /** File offset in `lobby_task.ovl` of its one call. */
   call: number;
+  /** The card's layout table's vaddr: (x, y) pairs and sizes, as `LAYOUT_*` read. */
+  layout: number;
   /** The blob's externs (`blob/key-quests.c`). */
   externs: Record<string, number>;
 }
@@ -201,6 +203,7 @@ export function findKeyQuestSites(
   return {
     card,
     call: offsetOf(calls[0]!),
+    layout,
     externs: {
       rf_card_record: record,
       rf_card_printer: glyph.global,
