@@ -102,6 +102,7 @@ static struct wound {
   u8 local;         /* a bit a part: this hunter's hit was the last on it */
   u8 shell;         /* the wound is a crack, not rakes */
   u8 aimed;         /* facing is set */
+  u8 slain;         /* the monster died: its wound stays, healing no more */
   u8 baked;         /* 0: not yet; 1: its place is in `texture`'s UV space; 2: no hide found */
   u32 texture;      /* the texture of the hide it's on */
   float uv[6];      /* the wound texture's u and v from that texture's: u = uv[0] u + uv[1] v + uv[2] */
@@ -156,12 +157,24 @@ static int counts_fell(const struct wound *w, const u8 *m) {
   return 0;
 }
 
+static int slain(const u8 *m) { return *(const s16 *)(m + UNIT_HP) <= 0; }
+
 static void forget(void) {
   for (u32 k = 0; k < SLOTS; k++) wounds[k].monster = 0;
 }
 
+/*
+ * A slain monster keeps the wound it had, for good, at its fullest (see
+ * openness()). Its dying frame is counted as any other, but a flinch of the
+ * wounded part (the killing hit's) only bleeds, and a wound that burst just
+ * before (its burst, or the hit that set it off, killed the monster) comes
+ * back, so a wound that kills is left on the carcass too. After that its
+ * flinch counts no longer count.
+ */
 static void track(struct wound *w, u8 *m) {
-  if (w->monster != m || counts_fell(w, m)) {
+  const int dead = slain(m);
+  /* A carcass's counts may do as they like; it's another monster only once it has health. */
+  if (w->monster != m || (w->slain ? !dead : counts_fell(w, m))) {
     w->monster = m;
     for (u32 p = 0; p < PARTS; p++) {
       w->counts[p] = m[FLINCH_COUNT + p * PART_BYTES];
@@ -171,43 +184,58 @@ static void track(struct wound *w, u8 *m) {
     w->flash = w->local = 0;
     w->age = 0;
     w->from_set = 0;
+    w->slain = 0;
   }
   if (w->flash) w->flash--;
-  if (!wounding(m)) {
-    w->part = NONE;
-    return;
-  }
-  for (u32 p = 0; p < PARTS; p++) {
-    const u8 count = m[FLINCH_COUNT + p * PART_BYTES];
-    const u8 more = (u8)(count - w->counts[p]);
-    w->counts[p] = count;
-    if (!more || more > 15) continue; /* 15: the game's most; anything else isn't a flinch */
-    if (w->part == p) {
-      if (w->local & (1 << p)) burst(m, p);
+  if (!w->slain) {
+    if (!dead && !wounding(m)) {
       w->part = NONE;
-      w->flash_part = (u8)p;
-      w->flash = FLASH;
-      w->since[p] = 0;
-      continue;
+      return;
     }
-    w->since[p] = (u8)(w->since[p] + more);
-    /* Not while a burst still bleeds: its mark is drawn in the wound's place. */
-    if (w->part == NONE && !w->flash && w->since[p] >= OPEN_AFTER) {
-      w->part = (u8)p;
-      w->age = 0;
-      w->shell = (u8)shell(m, p);
-      aim(w, m, p);
-      {
-        const s32 over = *(const s16 *)(m + FLINCH_COUNTER + p * PART_BYTES) - HEAL_FROM;
-        const s32 heal = HEAL + (over > 0 ? over * HEAL_MORE : 0);
-        w->heal = (u16)(heal > 0xffff ? 0xffff : heal);
+    for (u32 p = 0; p < PARTS; p++) {
+      const u8 count = m[FLINCH_COUNT + p * PART_BYTES];
+      const u8 more = (u8)(count - w->counts[p]);
+      w->counts[p] = count;
+      if (!more || more > 15) continue; /* 15: the game's most; anything else isn't a flinch */
+      if (w->part == p) {
+        if (!dead) {
+          if (w->local & (1 << p)) burst(m, p);
+          w->part = NONE;
+        }
+        w->flash_part = (u8)p;
+        w->flash = FLASH;
+        w->since[p] = 0;
+        continue;
       }
-      w->baked = 0;
-      w->seed = ticks * 2654435761u + p;
-      w->since[p] = 0;
+      if (dead) continue;
+      w->since[p] = (u8)(w->since[p] + more);
+      /* Not while a burst still bleeds: its mark is drawn in the wound's place. */
+      if (w->part == NONE && !w->flash && w->since[p] >= OPEN_AFTER) {
+        w->part = (u8)p;
+        w->age = 0;
+        w->shell = (u8)shell(m, p);
+        aim(w, m, p);
+        {
+          const s32 over = *(const s16 *)(m + FLINCH_COUNTER + p * PART_BYTES) - HEAL_FROM;
+          const s32 heal = HEAL + (over > 0 ? over * HEAL_MORE : 0);
+          w->heal = (u16)(heal > 0xffff ? 0xffff : heal);
+        }
+        w->baked = 0;
+        w->seed = ticks * 2654435761u + p;
+        w->since[p] = 0;
+      }
+    }
+    if (dead) {
+      w->slain = 1;
+      if (w->part == NONE && w->flash && w->flash_part != NONE) w->part = w->flash_part;
     }
   }
-  if (w->part != NONE && ++w->age >= w->heal) w->part = NONE;
+  if (w->part == NONE) return;
+  if (!w->slain) {
+    if (++w->age >= w->heal) w->part = NONE;
+  } else if (w->age < GROW) {
+    w->age++;
+  }
 }
 
 /* Every frame of a quest. */
@@ -652,11 +680,11 @@ static u32 toward_white(u32 c, float k) {
   return out;
 }
 
-/* How far open a wound is now, 0 to 1: up as it opens, down as it heals. */
+/* How far open a wound is now, 0 to 1: up as it opens, down as it heals (a slain monster's doesn't). */
 static float openness(const struct wound *w) {
   float level = 1.0f;
   if (w->age < GROW) level = (float)(w->age + 1) / (float)GROW;
-  if (w->age + FADE > w->heal) level = (float)(w->heal - w->age) / (float)FADE;
+  if (!w->slain && w->age + FADE > w->heal) level = (float)(w->heal - w->age) / (float)FADE;
   return level;
 }
 
@@ -1061,8 +1089,13 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
     }
   }
 
-  /* The palette: the shades, faded toward white as it opens and heals; a burst bleeds hard, then closes. */
-  const float deep = flashing ? (float)w->flash / (float)FLASH : openness(w) * 0.9f;
+  /*
+   * The palette: the shades, faded toward white as it opens and heals; a burst bleeds hard, then
+   * closes, or settles back to the wound a slain monster keeps.
+   */
+  const float open = w->part == part ? openness(w) * 0.9f : 0.0f;
+  const float bleed = flashing ? (float)w->flash / (float)FLASH : 0.0f;
+  const float deep = bleed > open ? bleed : open;
   u32 *palette = (u32 *)((u32)palettes[k] | UNCACHED);
   for (u32 s = 0; s < SHADES; s++) palette[s] = toward_white(shade_colour[s < 4 ? s : 0], deep);
 

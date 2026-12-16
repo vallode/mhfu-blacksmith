@@ -251,7 +251,9 @@ function quest({ mesh = true, pad = 0 } = {}) {
     const texgen = c.slice(gen + 1, gen + 13).map(geFloat);
     const baked = c.includes(0xc0000101);
     const calls = c.filter((w) => w >>> 24 === 0x0a);
-    return { commands: c, at, texture, texgen, baked, calls };
+    const load = c.findIndex((w) => w >>> 24 === 0xb0);
+    const clut = ((c[load]! & 0xffffff) | ((c[load + 1]! & 0x0f0000) << 8)) >>> 0;
+    return { commands: c, at, texture, texgen, baked, calls, clut };
   };
   const woundAt = () => drawn()?.at ?? null;
   /** The species' hitzone table: the monster's is `table`; each hitbox's row its part's, cut as given. */
@@ -513,10 +515,89 @@ test("monsters with one counter for the whole body, or none, aren't wounded", ()
   assert.equal(q.woundAt(), 0, "mode 9 has a counter a part too");
 });
 
-test("a dead monster's wound goes", () => {
+test("a slain monster keeps its wound, healing no more, and its flinches no longer count", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.hit(1);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.woundAt(), 1000);
+  q.wait(5000);
+  assert.equal(q.woundAt(), 1000, "past when it would have healed");
+  q.flinch(1, 1);
+  assert.equal(q.damage(1), 0, "no burst on a carcass");
+  assert.equal(q.woundAt(), 1000);
+  q.cpu.setU8(MONSTER + 0x582 + 8, 0);
+  q.frame();
+  assert.equal(q.woundAt(), 1000, "its flinch counts falling don't make it another monster");
+});
+
+test("a wound fading as the monster dies comes back to its fullest", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.wait(2690); // 10 frames from healing: 1800 + 900 for a threshold of 300
+  /** Its palette's darkest shade's red: 255 is no mark, lower is deeper. */
+  const red = () => {
+    const d = q.drawn();
+    assert.ok(d, "drawn");
+    return q.cpu.u32((d.clut | 0x40000000) + 2 * 4) & 0xff;
+  };
+  const fading = red();
+  assert.ok(fading > 200, `nearly healed: ${fading}`);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.wait(100);
+  const kept = red();
+  assert.equal(kept, 80, "at its fullest: 0x3c, 90% of the way from white");
+});
+
+test("a slain monster with no wound has none, and no flinch opens one", () => {
+  const q = quest();
+  q.flinch(1, 2);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.flinch(1, 3);
+  assert.equal(q.woundAt(), null);
+});
+
+test("a burst that kills leaves the wound on the carcass", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.hit(1);
+  q.frame(1); // the burst
+  assert.equal(q.damage(1), 400);
+  q.cpu.setU16(MONSTER + 0x2e4, 0); // its damage killed it
+  q.frame();
+  q.wait(40);
+  assert.equal(q.woundAt(), 1000, "after the burst's bleed too");
+});
+
+test("a burst that doesn't kill closes the wound, though the monster dies later", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.frame(1);
+  q.wait(20);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.woundAt(), null);
+});
+
+test("a killing hit that flinches the wounded part bleeds it, and the wound stays", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.hit(1);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame(1); // dies and flinches the same frame
+  assert.equal(q.damage(1), 0, "no burst damage on the dead");
+  assert.equal(q.woundAt(), 1000);
+  q.wait(40);
+  assert.equal(q.woundAt(), 1000);
+});
+
+test("a slain monster's slot taken by one with health starts afresh", () => {
   const q = quest();
   q.flinch(1, 3);
   q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame();
+  q.cpu.setU16(MONSTER + 0x2e4, 1000);
   q.frame();
   assert.equal(q.woundAt(), null);
 });
