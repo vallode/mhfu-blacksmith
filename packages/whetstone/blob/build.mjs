@@ -89,6 +89,7 @@ const BLOBS = {
   overrun: [["overrun.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   lightSensitivity: [["light-sensitivity.c"], "src/blob"],
+  loadPacing: [["load-pacing.c"], "src/blob"],
   twoComrades: [["two-comrades.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   colourBlind: [["colour-blind.c"], "src/blob"],
   buttonIcons: [["button-icons.c"], "src/blob"],

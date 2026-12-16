@@ -103,6 +103,7 @@ export interface WhetstoneSettings {
   "online.marks": boolean;
   "online.eventQuests": boolean;
   "boot.skip": "normal" | "title" | "village";
+  "boot.loadPacing": boolean;
 }
 
 export type WhetstoneKey = keyof WhetstoneSettings;
@@ -1037,6 +1038,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "title",
+  },
+  {
+    key: "boot.loadPacing",
+    section: "Boot",
+    label: "Load pacing",
+    help: "Quest departures, area changes and trips between the village, the house, the farm and the Gathering Hall wait fewer frames between the files they read.",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "mods.swapConfirm",

@@ -37,6 +37,7 @@ import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
+import { loadPacing } from "./patches/load-pacing.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
@@ -296,6 +297,8 @@ const FIXED_FEATURES = {
   monsters: [khezuScent, dungBombs, roamAnyMap],
   /** On the pad hook alone, after calm small monsters. */
   lobby: [poogieLuck, keyQuests],
+  /** On the load step's call and the pad hook. */
+  loading: [loadPacing],
 } satisfies Record<string, readonly LoaderFeature[]>;
 
 /**
@@ -843,6 +846,7 @@ function prepareLoader(
   prepareCalmSmalls(plan, ai.calmChoices, cephalos);
   if (eliteTails || aggressionTails) plan.data.rf_motion_tails = encodeMotionTails();
   addFixed(plan, "lobby");
+  addFixed(plan, "loading");
   addStandalone(plan, "last");
   // The START menu entry, and what goes in (and out) with it.
   prepareStartMenu(plan);
@@ -1064,6 +1068,7 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
   const dung = fixedParts.get(dungBombs);
   const roam = fixedParts.get(roamAnyMap);
   const luck = fixedParts.get(poogieLuck);
+  const loads = fixedParts.get(loadPacing);
   const keys = fixedParts.get(keyQuests)?.questCard ?? plan.questCard;
   if (perks?.gathering) {
     if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
@@ -1131,6 +1136,8 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
         { calls: calmSites?.calls ?? [] },
         // roam.c knows its calls by their targets.
         { calls: roam?.calls ?? [] },
+        // load-pacing.c knows its call by its target.
+        { calls: loads?.calls ?? [] },
         // Online play's calls, with the menu: its parts know them by their target, and both
         // take the connect's dialog call, hooked once.
         {
@@ -1300,6 +1307,7 @@ function reportLoader(
     reports.push(part.finish!(loader.applied, inMenu, plan.prepared));
   finish(keyQuests);
   finish(poogieLuck);
+  finish(loadPacing);
   return {
     applied: loader.applied,
     lean: wentLean,

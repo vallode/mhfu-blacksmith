@@ -47,6 +47,7 @@ __attribute__((weak)) void rf_roam_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_poogie_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_key_quests_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_load_pacing_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_damage_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_menu_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_ratio_init(u32 reason, u8 *save);
@@ -231,6 +232,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
   if (rf_poogie_init) rf_poogie_init(reason, save);
   if (rf_key_quests_init) rf_key_quests_init(reason, save);
+  /* Load pacing takes the load step's call alone, so its place is free. */
+  if (rf_load_pacing_init) rf_load_pacing_init(reason, save);
   if (rf_damage_init) rf_damage_init(reason, save);
   if (rf_hitboxes_init) rf_hitboxes_init(reason, save);
   if (rf_camera_init) rf_camera_init(reason, save);
