@@ -74,7 +74,10 @@ const FLEX = 0x75;
 const ITEMS = { potion: 7, megaPotion: 8, maxPotion: 0x1f, demondrug: 0xf, energyDrink: 0x22 };
 const ITEMS_COOL_DRINK = 0x15;
 const ANTIDOTE = 0xb;
-const F = { base: 0x40000000, eating: 0x4059999a, quick: 0x40400000, quickEating: 0x40a33333 };
+/** The rates the blob answers with: Quick Eating's have a low byte of 1, as has_skill's answer. */
+const F = { base: 0x40000000, eating: 0x40599901, quick: 0x40400000, quickEating: 0x40a33301 };
+/** What PPSSPP before 2.0 leaves in memory over the first word of a block it has compiled. */
+const EMUHACK = 0x68001234;
 
 function game(externs: Record<string, number> = {}) {
   const g = bootBlob({
@@ -140,9 +143,12 @@ function game(externs: Record<string, number> = {}) {
   return { cpu, own, call, frame, drink, flexFrame, states, setEating };
 }
 
-test("the rate check's code is the blob's from the first quest frame, the game's answer before", () => {
+test("the rate check's code is the blob's from the first quest frame, a rate the game's code reads before", () => {
   const g = game();
-  assert.equal(g.flexFrame().result, 0, "the game's code: the game's answer");
+  assert.equal(g.flexFrame().result, F.base, "the game's code: a low byte of 0, its 2.0");
+  g.setEating(true);
+  assert.equal(g.flexFrame().result & 0xff, 1, "with Quick Eating, a low byte of 1, its 3.4");
+  g.setEating(false);
   g.frame();
   assert.deepEqual(
     BLOB_CODE.map((_, k) => g.cpu.u32(RATE + k * 4)),
@@ -154,10 +160,77 @@ test("the rate check's code is the blob's from the first quest frame, the game's
   assert.equal(g.flexFrame(true).result, F.base, "a rate, even when another callback took it");
   g.setEating(true);
   assert.equal(g.flexFrame().result, F.eating, "3.4 with Quick Eating");
-  // Code that isn't the game's (another overlay) is left alone.
-  g.cpu.load(RATE, [0, 0, 0, 0, 0]);
+  // Code that isn't the game's (another overlay) is left alone, whichever of the words that
+  // tell the game's code differs.
+  for (const k of [1, 2, 3]) {
+    const code = [...GAME_CODE];
+    code[k] = 0;
+    g.cpu.load(RATE, code);
+    g.frame();
+    assert.deepEqual(
+      code.map((_, j) => g.cpu.u32(RATE + j * 4)),
+      code,
+      `word ${k}`,
+    );
+  }
+});
+
+test("a JIT's emuhack over a block's first word: the code is still told apart, every frame", () => {
+  const g = game();
+  // The game's code, compiled before the first quest frame: blocks start at its words 0 and 4.
+  g.cpu.load(RATE, [EMUHACK, ...GAME_CODE.slice(1, 4), EMUHACK]);
   g.frame();
-  assert.equal(g.cpu.u32(RATE + 8), 0);
+  assert.deepEqual(
+    BLOB_CODE.map((_, k) => g.cpu.u32(RATE + k * 4)),
+    BLOB_CODE,
+    "rewritten",
+  );
+  // The blob's, compiled after the first flex frame: blocks start at its words 0 and 2.
+  const compiled = [EMUHACK, BLOB_CODE[1]!, EMUHACK, BLOB_CODE[3]!, BLOB_CODE[4]!];
+  g.cpu.load(RATE, compiled);
+  g.frame();
+  assert.deepEqual(
+    compiled.map((_, k) => g.cpu.u32(RATE + k * 4)),
+    compiled,
+    "left as it is",
+  );
+  g.own(BIT.potions, BIT.potionRoll);
+  for (let drink = 0; drink < 2; drink++) {
+    g.drink(ITEMS.potion);
+    g.setEating(false);
+    g.cpu.setU32(PRESSED, 0);
+    assert.equal(g.flexFrame().result, F.quick, `drink ${drink}: Quick Potions`);
+    g.setEating(true);
+    assert.equal(g.flexFrame().result, F.quickEating, `drink ${drink}: with Quick Eating`);
+    assert.equal(g.flexFrame().result, F.quickEating, `drink ${drink}: and on the next frame`);
+    g.cpu.setU32(PRESSED, 0x4000);
+    assert.equal(g.flexFrame().result, 0, `drink ${drink}: rolled on a later frame`);
+    assert.deepEqual(g.states, [[STATE, 0, 8, 0]]);
+  }
+  // Quick Eating with no perk owned: a float, never has_skill's 1.
+  g.own();
+  g.drink(ITEMS.potion);
+  g.cpu.setU32(PRESSED, 0);
+  assert.equal(g.flexFrame().result, F.eating);
+});
+
+test("no roll unless the blob's code is there, whichever of the words that tell it differs", () => {
+  for (const k of [-1, 1, 3]) {
+    const g = game();
+    g.frame();
+    if (k >= 0) g.cpu.setU32(RATE + k * 4, GAME_CODE[k]!);
+    g.own(BIT.potions, BIT.potionRoll);
+    g.drink(ITEMS.potion);
+    g.cpu.setU32(PRESSED, 0x4000);
+    const { result } = g.flexFrame();
+    if (k < 0) {
+      assert.equal(result, 0, "the blob's code: rolled");
+      assert.deepEqual(g.states, [[STATE, 0, 8, 0]]);
+    } else {
+      assert.equal(result, F.quick, `word ${k}: a rate, no roll`);
+      assert.equal(g.states.length, 0, `word ${k}`);
+    }
+  }
 });
 
 test("no site (a lean loader): the game's code and answers", () => {
