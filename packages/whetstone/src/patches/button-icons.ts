@@ -22,6 +22,9 @@
  *   palette. Files keep their size.
  * - A sheet is drawn on only if its icons are the PSP art this was made from
  *   (`PSP_ART`), so another release's different art is left alone.
+ * - In game (`blob/button-icons.c`) the sheet is found through the global
+ *   holding the base of the game's table of resident texture files
+ *   (`RESIDENT_SETS_WORDS`).
  */
 import { createHash } from "node:crypto";
 import { isTmh, locateIndexedImage, swizzle, unswizzle } from "mhfu-extract/src/models/tmh.js";
@@ -32,8 +35,7 @@ import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
-import { findUnique, maskWord } from "./mips.js";
-import { LINK_SIGNATURE } from "./ratio.js";
+import { findUnique, luiLwAddress, maskImmediates, segmentWords, type Segment } from "./mips.js";
 
 type Icon = "circle" | "cross" | "triangle" | "square" | "l" | "r" | "start" | "select";
 
@@ -761,20 +763,54 @@ export function buildButtonIconData(game: GameData): Buffer | null {
 
 export const buttonIconsObjects = () => decodeObjects(BUTTON_ICONS_OBJECTS);
 
+/**
+ * The texture lookup's resident path (EU 0x088314DC): an ID with 0x8000 set
+ * is a resident texture, whose file it finds in the table the global holds
+ * (`lui`/`lw`), by its set. The branch, the global and the call differ by
+ * disc (EU global 0x09A0B540, US 0x09A0B680, JP and FUC 0x09A07280), so
+ * immediates are masked, but the `andi`'s 0x8000 is what marks this code.
+ */
+export const RESIDENT_SETS_WORDS = [
+  0x32028000, // andi $v0, $s0, 0x8000
+  0x00809821, // move $s3, $a0
+  0x1040004d, // beqz $v0, (the scene's textures)
+  0xafa00050, // sw $zero, 0x50($sp)
+  0x3c0209a1, // lui $v0, (the global's high half)
+  0x8c44b540, // lw $a0, (its low half)($v0)
+  0x0e226226, // jal (the set's file)
+  0x00c02821, // move $a1, $a2: the set
+];
+const LUI_AT = 4;
+const LW_AT = 5;
+const ANDI = 0x0c;
+const maskResident = (word: number): number =>
+  word >>> 26 === ANDI ? word >>> 0 : maskImmediates(word);
+
+/** The global holding the base of the resident texture table, or null if the code doesn't match once. */
+export function findResidentSets(eboot: Buffer, segment: Segment): number | null {
+  const [found] = findUnique(eboot, segment, [RESIDENT_SETS_WORDS.map(maskResident)], maskResident);
+  if (found == null) return null;
+  const at32 = segmentWords(eboot, segment);
+  return luiLwAddress(at32(found + LUI_AT * 4), at32(found + LW_AT * 4));
+}
+
 export const buttonIconsFeature: LoaderFeature = {
   title: "Button icons",
   on: () => false,
   inGame: true,
   prepare: ({ game, settings, sites }) => {
     if (typeof sites === "string") return sites;
-    const [link] = findUnique(game.eboot!, sites.segment, [LINK_SIGNATURE.map(maskWord)]);
-    if (link == null) return "this EBOOT's draw code doesn't match";
+    const residentSets = findResidentSets(game.eboot!, sites.segment);
+    if (residentSets == null) return "this EBOOT's texture code doesn't match";
     const data = buildButtonIconData(game);
     if (!data) return "no texture has the PSP button icons this knows";
     const choice = BUTTON_ICON_SETS.indexOf(settings["mods.buttonIcons"]);
     return {
       objects: buttonIconsObjects(),
-      externs: { rf_button_icons_mode: (choice >= 0 ? choice : 0) + 1 },
+      externs: {
+        rf_button_icons_mode: (choice >= 0 ? choice : 0) + 1,
+        rf_button_icons_sets: residentSets,
+      },
       data: { rf_button_icons_data: data },
     };
   },
