@@ -592,19 +592,30 @@ details):
 ## Supply items
 
 `pouch.supplyMark`: in the item pouch's list (the START menus' Items and
-Combine), the names of the items the quest takes back when it ends are yellow:
-the supply box's First-Aid Med, Ration, Mini Whetstone, Portable Spit, Map and
-the rest, the Paw Pass Tickets and the throwing knives. A greyed or picked row
-in Combine keeps the game's colour, and a count at the carry limit stays red.
-The item bar isn't marked. It's blob code (`blob/supply-mark.c`) on one call of
-the START menu's hook, so it goes in with the START menu entry.
+Combine), a small yellow tab left of a row marks an item the quest takes back
+when it ends: the supply box's First-Aid Med, Ration, Mini Whetstone, Portable
+Spit, Map and the rest, the Paw Pass Tickets and the throwing knives. A cyan
+tab marks an Account Item, one the Guild takes for Pokke Points and gathering
+quests ask for (Mountain Herbs, Special Mushroom, Goldenfish, Popo Tongue,
+Wyvern Egg and the rest). The names keep the game's colours, and a greyed or
+picked row in Combine has no tab. The item bar isn't marked. It's blob code
+(`blob/supply-mark.c`) on two calls of the START menu's hook, so it goes in
+with the START menu entry.
 
 What it found (EU; the same code on US, JP and FUC;
 `src/patches/supply-mark.ts` has the details):
 
 - The test is the game's own: as a quest ends, a loop over the pouch (EBOOT,
   0x088791F8) removes each item whose item table record has bit 2 of `+4`
-  set. A Potion or Paintball from a supply box hasn't it, and is kept.
-- The pouch list (0x088198E4) sets each row's colour before it prints the
-  name, with the row's slot (`u16` item, `s16` amount) in `$s0`; the blob takes
-  that call and gives a supply item's white row yellow (5) instead.
+  set. A Potion or Paintball from a supply box hasn't it, and is kept. Bit 1
+  of `+4` is set on exactly the 36 items whose description ends "(Account
+  Item)".
+- The pouch list (0x088198E4) sets each row's colour (`$s2`: 0 white, 0xA
+  grey), then places its name with `place(printer, x, y)`, with the row's slot
+  (`u16` item, `s16` amount) in `$s0`. The blob takes the place call and draws
+  the tab 8 pixels left of the name with the HUD's fill (0x0882D8DC), on a
+  white row only.
+- The list draws with the HUD it's given, which isn't kept anywhere the blob
+  can read in both town and quests. Its one caller (0x088198BC, a wrapper just
+  before it) passes it, so the blob takes that call too and keeps the HUD
+  while the list draws.

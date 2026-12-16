@@ -755,8 +755,8 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
   {
     key: "pouch.supplyMark",
     section: "Item pouch",
-    label: "Mark supply items",
-    help: "In the item pouch, items the quest takes back when it ends (the supply box's First-Aid Meds, Rations, Mini Whetstones and so on) have yellow names.",
+    label: "Mark supply and Account Items",
+    help: "In the item pouch, items the quest takes back when it ends (the supply box's First-Aid Meds, Rations, Mini Whetstones and so on) are marked by a yellow tab, and Account Items the Guild takes for Pokke Points (Mountain Herbs, Special Mushrooms and so on) by a cyan one.",
     type: { kind: "boolean" },
     default: true,
   },
