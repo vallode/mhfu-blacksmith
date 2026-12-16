@@ -363,7 +363,8 @@ static void draw(u8 *object) {
     if (new_weapons) row_badge(0);
     if (new_armor) row_badge(1);
   } else if (step == STEP_MENU2) {
-    if (object[SMITHY_MENU1] == 1 && new_armor) row_badge(0);
+    /* Create Weapon (the tree) and Create Armor. */
+    if (object[SMITHY_MENU1] == 0 ? new_weapons : new_armor) row_badge(0);
   } else if (step == STEP_PARTS && armor_create(object)) {
     for (u32 r = 0; r < PARTS; r++) {
       if (new_parts[r]) row_badge(r);

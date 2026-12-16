@@ -10,7 +10,29 @@ into has every material in the pouch and box together, and the zenny. It's
 blob code (`blob/improve-pips.c`) on the START menu's hook (a call in
 `lobby_task`) and the pad hook, so it goes in with the START menu entry; a
 disc whose loader only fits without the menu leaves it out. The weapon tree
-replaces Improve, so the pips are left out of a disc it goes on.
+leaves Improve Weapon as it is, so the pips go in with it.
+
+Improve's box gets Change Equipment's "SELECT Sort" on its window, and
+SELECT opens the same list ("Show", drawn with `box()` as [favorite
+equipment](items.md)'s is): All, Can improve (the weapons with a pip) and Can
+temper (those with ten notches, when [weapon names](#weapon-names) is on). A
+filter with nothing in it is refused. The weapons it keeps are packed from
+the first cell, as the Item Box's filters are, and the window says which
+filter shows.
+
+- While the list is open every button is its own, and one held when it
+  closes stays kept from the game until it's let go, so the × that chose
+  doesn't also pick a weapon.
+- The game's cursor (`+0x40`, the box slot) stays the real slot: the blob
+  keeps its own place in the list, takes the d-pad, L and R from the pad
+  hook while a filter is on, and sets `+0x40` to the slot under it each
+  frame, so × and △ act on the weapon shown.
+- For the draw, `grid` gets the listed slots copied into the page it reads,
+  the equipped pieces' marks moved with them, and the picker's cursor
+  (`+0x42`) at the list's place; all of it is put back after.
+- The filter goes back to All once the smithy leaves Improve, and its list is
+  made again when the box shows after another screen (improving can change
+  what's in it).
 
 What it found (`lobby_task.ovl`, from RAM on FUC with the picker open, and
 matched on EU; `src/patches/improve-pips.ts` has the addresses):
@@ -34,10 +56,12 @@ or the picker's been closed. Not yet seen in game.
 
 ## Weapon tree
 
-`smithy.weaponTree` makes the smithy's Weaponcraft a weapon tree, laid out
-as the website's weapon trees are, in place of its menu of Create and
-Improve. × on Weaponcraft opens it and ○ goes back to the smithy's first
-menu. It's drawn as the game's Create screen with its own routines: the title
+`smithy.weaponTree` makes the smithy's Create Weapon a weapon tree, laid out
+as the website's weapon trees are, in place of the game's Create screen. ×
+on Create Weapon, in Weaponcraft's menu, opens it and ○ goes back to that
+menu. Improve Weapon stays the game's own: the equipment box, where a
+weapon is picked to improve, and a Light or Heavy Bowgun is levelled up and
+fitted with parts. The tree is drawn as the game's Create screen with its own routines: the title
 bar, the zenny box, the list window with its green cursor bar and page
 indicator (the class, 1 to 11), the weapons' icons and the window on the left.
 
@@ -100,9 +124,10 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   equipment box is full, or when the hunter has what it takes but the game
   holds the weapon back (G rank's).
 - A Light or Heavy Bowgun in the box has no improvements to go to: they're
-  levelled up and fitted with parts. × on it opens the smithy's own Improve
-  list for that bowgun, as × on it in the Improve box does, and ○ there comes
-  back to the tree. △ goes to Create, as for other weapons. Not yet seen in game.
+  levelled up and fitted with parts. × on it makes another when the hunter
+  can, and else opens the smithy's own Improve list for that bowgun, as × on
+  it in Improve Weapon's box does, and ○ there comes back to the tree. △ goes
+  from one to the other (Upgrade, Create).
 - A weapon that can be both improved and created, or created of two lots of
   materials, shows what can be done now first, improving before creating. △
   goes to the next way, named beside it in the help line (Create, Improve, or
@@ -129,11 +154,9 @@ JP and FUC; `src/patches/weapon-tree.ts` has the signatures):
   `+0x21`, the screen at `+0x23`, the first menu's choice at `+0x24`
   (Weaponcraft 0) and the second's at `+0x25` (Create 0, Improve 1). The
   town is the object minus 0x40, which the sound call takes.
-- × on the first menu sets the second's rows and goes to step 2, then the
-  step's frame is drawn. The blob opens the tree at that drawing, so the
-  menu is never seen. ○ does what it does on step 2: `first(object)` (EU
-  0x09AA23F0) sets the first menu's rows, the flags at `+0x4C` lose 1, and
-  the step is 1.
+- × on the first menu sets the second's rows and goes to step 2,
+  Weaponcraft's menu. × there on Create Weapon opens the tree in place of
+  the task, from that frame, and ○ in the tree leaves the menu as it was.
 - The info window is `cardWindow(hud, piece, x, y, flags, other, size)` (EU
   0x08830078; a piece is a box slot's 12 bytes, so any weapon can be shown),
   its page the flags' low three bits, of `cardPages(hud, piece, flags,
@@ -202,8 +225,8 @@ in with the START menu entry.
 once the hunter has found each of its key materials, so a new monster's
 materials bring new gear, and the badges show where:
 
-- On the first menu's Weaponcraft and Armorcraft, Armorcraft's Create Armor,
-  and each part (Helmet to Leggings), while something there is new.
+- On the first menu's Weaponcraft and Armorcraft, Weaponcraft's Create
+  Weapon (with the tree), Armorcraft's Create Armor, and each part (Helmet to Leggings), while something there is new.
 - In the armor lists, on each new piece, left of its price (after the name
   when that's long). It's seen once
   the cursor has been on it and moved off (or left the list).
@@ -320,9 +343,10 @@ takes 1,260 rows; a disc whose stock wouldn't fit leaves the option out.
 `smithy.weaponNames`: a weapon keeps a record of the large monsters hunted
 with it, and earns a notch for each cleared quest with one slain or captured
 whose rank is at least its own. Rarity 1 to 3 weapons are Low Rank, 4 to 7
-High and 8 to 10 G. Weaponcraft's menu has a third row, Temper Weapon, drawn
-as Improve Weapon was: it lists the weapons with ten notches, and names one
-with the game's keyboard or gives it a boon
+High and 8 to 10 G. In Improve Weapon's box, △ on a weapon with ten notches
+tempers it, and a "△ Temper" hint on the box's window says when it can; ×
+improves it as ever. Tempering names it with the game's keyboard or gives it
+a boon
 (`src/patches/weapon-history.ts`, `blob/weapon-history.c`,
 `blob/weapon-rite.c`). The hunts and monsters are recorded, but no screen
 shows them.
@@ -349,12 +373,12 @@ shows them.
   data](code-loader.md#save-data), each with its name and its 24 most hunted
   monsters (up to 255 each). When all are in use, a new weapon takes the one
   with the fewest hunts among those under ten notches, and none if all have ten.
-- The smithy screen is on the weapon tree's calls of the smithy's task and of
-  its two draws. Its callback is before the tree's, which takes every call of
-  the task.
-- The third row is added as [New gear](#new-gear) adds one. With it, the
-  [weapon tree](#weapon-tree) keeps Weaponcraft's menu: Create Weapon and
-  Improve Weapon open the tree, and its back returns to the menu.
+- Temper's windows are on the weapon tree's call of the smithy's task,
+  before the tree's callback, and take it while they're open. Improve's box
+  is step 6 with the second menu's choice 1, its cursor (`+0x40`) the box
+  slot, and its windows slid in (`+0x18` 6). △ there is the blob's alone:
+  the game does nothing with it in that step. While Temper's windows are
+  open the blob makes the task's two draws itself.
 - The weapon card (EU 0x0881EE84) keeps its piece in `$s3`, and looks the name
   up with `equipment_name(object, type, id)` (EU 0x0885C968), which has no
   slot. The blob takes the card's call before that, whose second argument is
@@ -363,7 +387,7 @@ shows them.
 
 ### Boons
 
-At ten notches a weapon can also take boons from Temper Weapon: a material and
+At ten notches a weapon can also take boons from Temper: a material and
 zenny for good (`src/patches/weapon-boon.ts`, `blob/weapon-rite.c`,
 `blob/weapon-boon.c`).
 

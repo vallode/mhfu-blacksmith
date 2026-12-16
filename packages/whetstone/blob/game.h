@@ -218,6 +218,8 @@ enum {
 #define SMITHY_MENU1 0x24      /* the first menu's cursor: 0 Weaponcraft, 1 Armorcraft */
 #define SMITHY_MENU2 0x25      /* the second's: 0 Create, 1 Improve */
 #define SMITHY_ROWS 0x27       /* a menu's rows */
+#define SMITHY_FLAGS 0x4c      /* u32: 4 Improve's box shows, not its list */
+#define SMITHY_FLAG_BOX 4
 #define SMITHY_LIST_PAGE 0x32
 #define SMITHY_LIST_ROW 0x3c
 #define SMITHY_CURSOR 0x40     /* into the list */

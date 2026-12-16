@@ -56,7 +56,6 @@ test("the finder: the smithy's task, its one call, the pad, sound and HUD", () =
     [task, EXTERNS.rf_tree_draw, EXTERNS.rf_tree_draw_over],
   );
   for (const name of [
-    "rf_tree_first",
     "rf_tree_class",
     "rf_tree_list",
     "rf_tree_viewer",
@@ -116,17 +115,18 @@ test("a class's tree, as the site lays it out: roots by rarity, branches, aliase
   assert.deepEqual(rows(f.prints), ["Steel Sword", "Dark Long", "Long Iron"]);
 });
 
-test("Weaponcraft opens the tree, and ○ goes back to the first menu", () => {
+test("Create Weapon opens the tree, and ○ goes back to Weaponcraft's menu", () => {
   const s = smithy();
   let f = s.frame();
-  assert.ok(f.ran && f.drew === 2, "the smithy's first menu");
+  assert.ok(f.ran && f.drew === 2, "Weaponcraft's menu, the game's own");
   assert.deepEqual(f.prints, []);
-  const first = s.menu();
+  const menu = s.menu();
 
-  // The game goes to its second menu and the tree's drawn in that menu's place, from that frame.
+  // × on Create Weapon: the tree, in place of the smithy, from that frame.
   f = s.frame(CROSS);
-  assert.ok(f.ran);
-  assert.equal(f.drew, 0, "Create and Improve aren't seen");
+  assert.ok(!f.ran);
+  assert.equal(f.drew, 0, "the menu isn't seen");
+  assert.deepEqual(f.sounds, [0]);
   assert.ok(f.prints.includes("Iron Sword"), "the tree");
   f = s.frame();
   assert.ok(!f.ran && f.prints.includes("Iron Sword"));
@@ -137,11 +137,31 @@ test("Weaponcraft opens the tree, and ○ goes back to the first menu", () => {
     !f.ran && f.prints.includes("Iron Sword"),
     "still drawn: the menu's from the next frame",
   );
-  assert.deepEqual(s.menu(), first);
+  assert.deepEqual(s.menu(), menu);
   f = s.frame();
   assert.ok(f.ran && f.drew === 2);
   assert.deepEqual(f.prints, []);
   assert.ok(s.frame(CROSS).prints.includes("Iron Sword"), "and open it again");
+});
+
+test("Improve Weapon is the game's own box, and Weaponcraft's ○ the game's", () => {
+  const s = smithy();
+  s.cpu.setU8(OBJECT + 0x25, 1);
+  let f = s.frame(CROSS);
+  assert.ok(f.ran && f.drew === 2, "the smithy runs and draws");
+  assert.deepEqual(f.prints, []);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 6, "Improve's box");
+  f = s.frame(CIRCLE);
+  assert.ok(f.ran);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 2);
+  s.cpu.setU8(OBJECT + 0x25, 0);
+  f = s.frame(CIRCLE);
+  assert.ok(f.ran && f.drew === 2);
+  assert.deepEqual(f.prints, []);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 1, "the first menu");
+  f = s.frame(CROSS);
+  assert.ok(f.ran && f.drew === 2);
+  assert.deepEqual(f.prints, [], "× on Weaponcraft is its menu, not the tree");
 });
 
 test("the tree runs in place of the smithy", () => {
@@ -660,9 +680,35 @@ test("× on a bowgun in the box runs the smithy's own Improve for it, and the tr
   assert.ok(f.prints.includes("Cross Bowgun"));
   assert.deepEqual(s.menu(), menu);
   assert.deepEqual(s.made, []);
-  // The tree takes ○ again to close.
+  // The tree takes ○ again to close, to Weaponcraft's menu.
+  f = s.frame(CIRCLE);
+  assert.ok(!f.ran);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 2);
+  assert.ok(s.frame().ran);
+});
+
+test("× on a bowgun in the box that can be made again makes another; △ goes to its Improve list", () => {
+  const s = smithy();
+  s.cpu.setU8(SAVE + 0x548 + 12, 1);
+  s.cpu.setU8(SAVE + 0x548 + 12 + 1, KIND_RANGED);
+  s.cpu.setU16(SAVE + 0x548 + 12 + 2, 1);
+  // Cross Bowgun's material.
+  s.cpu.setU16(SAVE + 0x342c, 100);
+  s.cpu.setU16(SAVE + 0x342e, 1);
+  s.frame(CROSS);
+  s.frame(B.l);
+  s.frame(B.l);
+  let f = s.frame(B.l);
+  assert.ok(f.prints.includes("In your box"));
+  assert.ok(f.prints.at(-1)!.includes("~B02 Upgrade"), "△ to its Improve list");
+  f = s.frame(CROSS);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 8, "make this?");
+  assert.equal(s.cpu.u8(OBJECT + 0x25), 0, "Create");
   s.frame(CIRCLE);
-  assert.equal(s.cpu.u8(OBJECT + 0x21), 1);
+  s.frame(TRIANGLE);
+  s.frame(CROSS);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 7, "what Improve shows for it");
+  assert.equal(s.cpu.u8(OBJECT + 0x25), 1);
 });
 
 test("□ shows the weapon's info beside the tree: its pages, and what it takes by name", () => {
@@ -825,8 +871,9 @@ test("Japanese names are cut between characters, two columns each", () => {
 
 test("the first menu's other rows are the game's", () => {
   const s = smithy();
+  s.cpu.setU8(OBJECT + 0x21, 1);
   s.cpu.setU8(OBJECT + 0x24, 1); // Armorcraft
-  for (const pressed of [CROSS, 0, CROSS]) {
+  for (const pressed of [CROSS, 0]) {
     const f = s.frame(pressed);
     assert.ok(f.ran && f.drew === 2);
     assert.deepEqual(f.prints, []);

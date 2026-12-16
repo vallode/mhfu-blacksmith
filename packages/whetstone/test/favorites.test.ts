@@ -46,6 +46,8 @@ const PIPS = {
   rf_pip_cost: 0x09aa65d0,
   rf_pip_afford: 0x09a800e0,
   rf_pip_listed: 0x09aa65f8,
+  rf_tree_smithy: 0x09aa1a18,
+  rf_tree_sfx: 0x09a7ba50,
 };
 const FIRST_SITE = 8;
 const BOX = SAVE + 0x548;

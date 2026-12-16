@@ -442,10 +442,14 @@ __attribute__((weak)) void rf_history_tag(void);
 __attribute__((weak)) void rf_history_follow(u8 *list, int apply);
 
 /*
- * weapon-rite.c, when it's in the blob (weak: 0 otherwise): its presence adds
- * Weapon Records to Weaponcraft's menu, which the weapon tree then keeps.
+ * The smithy's Improve, when they're in the blob (weak: 0 otherwise):
+ * favorites.c says a filter's pages on the box's page number; weapon-rite.c
+ * says whether a box slot's weapon can be tempered, and whether its windows
+ * are open over the box.
  */
-__attribute__((weak)) u32 rf_weapon_temper(void);
+__attribute__((weak)) void rf_favorites_filtered_pages(u32 pages);
+__attribute__((weak)) u32 rf_weapon_temperable(u32 slot);
+__attribute__((weak)) u32 rf_weapon_rite_open(void);
 
 /* photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode has the game stopped. */
 __attribute__((weak)) u32 rf_photo_on(void);
@@ -1036,5 +1040,44 @@ static inline u32 rf_call10(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 
                      "memory" RF_CALL_FPU_CLOBBERS);
   return r2;
 }
+
+/*
+ * A list window as the game's menus draw it (runtime.c): at x, y, w wide,
+ * tall rows high, with `rows` names, its title, and the bar on `cursor`
+ * (-1 for none). Glyphs 14, lines 16; the title is at y + 7.
+ */
+#define RF_LIST_GLYPH 14
+#define RF_LIST_TITLE_Y 7
+#define RF_LIST_WIDTH(columns) ((u32)((RF_LIST_GLYPH * (columns)) / 2 + 0x17) & 0x7ff8)
+void rf_list_window(u8 *hud, u32 x, u32 y, u32 w, u32 tall, u32 rows, const char *const *names,
+                    const char *title, u32 cursor);
+/*
+ * A button and what it does, as the game's own hints ("□Info"): the icon
+ * at 16 and the word at 14, `text_x` on (18 after a round button, as the
+ * game's; 22 after SELECT's wider one), both at the printer's colour
+ * (runtime.c). The printer's glyph size is left at 14.
+ */
+#define RF_HINT_TEXT_X 18
+/*
+ * A page of the equipment box (100 slots of 12 bytes), for a grid's draw that
+ * shows other slots in its place: kept here while it draws, and put back
+ * before it returns (favorites.c, improve-pips.c). Nothing keeps it longer.
+ */
+#define RF_BOX_PAGE_BYTES 1200
+extern u8 rf_box_page[RF_BOX_PAGE_BYTES];
+/* A box grid's cursor after the d-pad, L or R in a list of `last` + 1 cells (runtime.c). */
+u32 rf_grid_step(u32 view, u32 last, u32 buttons);
+/*
+ * The smithy's Improve Weapon box (Weaponcraft's), shown with its windows
+ * slid in: task 2, step 6 (its list), second menu 1, the box's flag.
+ */
+static inline int rf_smithy_improve_box(const u8 *smithy) {
+  return smithy[SMITHY_TASK] == 2 && smithy[SMITHY_SCREEN] != 3 && smithy[SMITHY_STEP] == 6 &&
+         smithy[SMITHY_MENU1] == 0 && smithy[SMITHY_MENU2] == 1 &&
+         (*(const u32 *)(smithy + SMITHY_FLAGS) & SMITHY_FLAG_BOX) &&
+         *(const u32 *)(smithy + SMITHY_SLIDE) == 6;
+}
+#define RF_HINT_TEXT_X_SELECT 22
+void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text);
 
 #endif

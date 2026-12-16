@@ -607,23 +607,10 @@ typedef struct {
   u8 line_height, pad[3];
 } rf_rect;
 
-/* The list window box() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} rf_list;
-
 #define GLYPH 14
 #define ADVANCE 7 /* a column: half the glyph, as the game centres text */
 #define LINE 16
 #define ALPHA 0xff
-#define NAMES_STRINGS 3
 #define LIST_X 16
 /* The Item Box's list's top, which item-sets.ts moves up for the new rows: the windows line up with it. */
 #define TEMPLATE_TOP 2
@@ -721,22 +708,10 @@ static void draw(u8 *q) {
   const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
   items_rect.y = (u16)top, items_rect.text_y = (s16)(top + 9);
   help_rect.y = (u16)HELP_Y(top), help_rect.text_y = (s16)(HELP_Y(top) + 9);
-  rf_list l;
-  l.x = LIST_X, l.y = (u16)top, l.w = LIST_W;
-  l.h = LINE * (PAGE + 1) + 0x10;
-  l.glyph_w = l.glyph_h = GLYPH;
-  l.colour = 5, l.style = 3;
-  l.text_x = LIST_X + 8, l.text_y = (s16)(top + 0x19);
-  l.line_height = LINE, l.rows = PAGE;
-  l.names = page_names;
-  l.flags = 0x8000c040;
-  l.bar_x = LIST_X + 6, l.bar_y = (u16)(l.text_y - 2), l.bar_w = LIST_W - 12;
-  l.bar_h = LINE + 1;
-  l.title_x = LIST_X + 8, l.title_y = (u16)(top + 7);
-  rf_call8(rf_box, (u32)hud, (u32)&l, (u32)title, cursor % PAGE, ALPHA, NAMES_STRINGS, 0, 0);
+  rf_list_window(hud, LIST_X, top, LIST_W, PAGE, PAGE, page_names, title, cursor % PAGE);
   for (u32 k = 0; k < PAGE; k++) {
     if (count(page * PAGE + k)) continue;
-    print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (u32)(l.text_y + k * LINE), empty_set, 0);
+    print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (top + 0x19 + k * LINE), empty_set, 0);
   }
 
   /*

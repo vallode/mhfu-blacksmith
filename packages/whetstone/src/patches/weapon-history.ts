@@ -2,8 +2,8 @@
  * Weapon names (`smithy.weaponNames`): each quest cleared with a large monster
  * hunted is a notch on the weapon carried, with which monsters and how many,
  * kept through the Item Box's Arrange and Sort and the smithy's Improve
- * (`blob/weapon-history.c`). Under the smithy's Weaponcraft, Temper Weapon
- * names one with ten notches, which its card then shows, and gives it boons
+ * (`blob/weapon-history.c`). In the smithy's Improve Weapon, × on one with ten
+ * notches asks Improve or Temper, which names it, which its card then shows, and gives it boons
  * (`blob/weapon-rite.c`). The calls it follows slots by are favorite
  * equipment's (`favorites.ts`), the smithy's the weapon tree's
  * (`weapon-tree.ts`) and the keyboard item sets' (`item-sets.ts`).
@@ -236,10 +236,10 @@ export const weaponHistory: LoaderFeature = {
       report: {
         title: "Weapon names",
         notes: [
-          "A weapon with ten hunts of its rank or higher can be named at Temper Weapon, under the smithy's Weaponcraft, and its info card shows the name. It can also take boons: a material it's made from and zenny for a little attack, affinity or element.",
+          "A weapon with ten hunts of its rank or higher can be named at the smithy (Temper, when it's picked in Improve Weapon), and its info card shows the name. It can also take boons: a material it's made from and zenny for a little attack, affinity or element.",
         ],
         lines: [],
-        summary: "Weapon names: naming and boons at the smithy's Temper Weapon",
+        summary: "Weapon names: naming and boons at the smithy's Improve Weapon",
       },
     };
   },

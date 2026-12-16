@@ -201,17 +201,6 @@ typedef struct {
   u8 line_height, pad[3];
 } rf_rect;
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} rf_list;
-
 #define GLYPH 14
 #define LINE (GLYPH + 2)
 #define LIST_X 232
@@ -222,7 +211,6 @@ typedef struct {
 #define ARROWS_W 0x46
 #define ARROWS_ALPHA 0xf0
 #define ADVANCE 7
-#define NAMES_STRINGS 3
 #define NAME_ROOM 16
 #define HELP_LINES 3
 
@@ -298,20 +286,11 @@ static void draw_panel(u8 *q) {
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
 
-  rf_list l;
-  l.x = LIST_X, l.y = LIST_Y;
-  l.glyph_w = l.glyph_h = GLYPH;
-  l.colour = 5, l.style = 3;
-  l.w = (u16)(((GLYPH * LIST_COLUMNS) / 2 + 0x17) & 0x7ff8);
-  l.h = (u16)(LINE * (tall + 1) + 0x10);
-  l.text_x = (s16)(l.x + 8), l.text_y = (s16)(l.y + 0x19);
-  l.line_height = LINE, l.rows = (u16)n;
-  l.names = name_list;
-  l.flags = 0x8000c040;
-  l.bar_x = (u16)(l.x + 6), l.bar_y = (u16)(l.text_y - 2), l.bar_w = (u16)(l.w - 12);
-  l.bar_h = (u16)(LINE + 1);
-  l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
-  rf_call8(rf_box, (u32)q, (u32)&l, (u32)page_titles[tab], (u32)-1, 0xff, NAMES_STRINGS, 0, 0);
+  const struct {
+    u32 x, y, w, h, text_x, text_y, title_y;
+  } l = {LIST_X,     LIST_Y,        RF_LIST_WIDTH(LIST_COLUMNS), LINE * (tall + 1) + 0x10,
+         LIST_X + 8, LIST_Y + 0x19, LIST_Y + RF_LIST_TITLE_Y};
+  rf_list_window(q, l.x, l.y, l.w, tall, n, name_list, page_titles[tab], (u32)-1);
   rf_call8(rf_print, (u32)printer, (u32)(l.x + l.w - 8 - 5 * ADVANCE - 2 * GLYPH), l.title_y,
            (u32)pages_format, tab + 1, pages(), 0, 0);
   for (u32 k = 0; k < n; k++) {

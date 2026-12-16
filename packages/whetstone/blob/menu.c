@@ -277,23 +277,7 @@ typedef struct {
   u8 line_height, pad[3];
 } rf_rect;
 
-/*
- * The list window box() reads: window()'s rect, then its rows and their
- * names, and where its title and cursor bar go (EU 0x0882FA24 makes one
- * from a template; the village's Options has x 232, 32 columns, title).
- */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style; /* colour is the title's; style 3 the START menu's */
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names; /* box()'s names 3: string pointers */
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} rf_list;
-
-#define NAMES_STRINGS 3
+/* The list: the village's Options' place and width (rf_list_window, runtime.c). */
 #define ALPHA 0xff
 #define LIST_X 232
 #define LIST_Y 40
@@ -407,24 +391,16 @@ static void draw(u8 *q) {
     names[k + 1][c] = 0;
     name_list[k + 1] = names[k + 1];
   }
-  rf_list l;
-  const u16 line = GLYPH + 2;
-  l.x = LIST_X, l.y = LIST_Y;
-  l.glyph_w = l.glyph_h = GLYPH;
-  l.colour = 5, l.style = 3;
-  l.w = (u16)(((GLYPH * LIST_COLUMNS) / 2 + 0x17) & 0x7ff8);
-  l.h = (u16)(line * (tall + 2) + 0x10);
-  l.text_x = (s16)(l.x + 8), l.text_y = (s16)(l.y + 0x19);
-  l.line_height = line, l.rows = (u16)(shown + 1);
-  l.names = name_list;
-  l.flags = 0x8000c040;
-  l.bar_x = (u16)(l.x + 6), l.bar_y = (u16)(l.text_y - 2), l.bar_w = (u16)(l.w - 12);
-  l.bar_h = (u16)(line + 1);
-  l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
+  const u32 width = RF_LIST_WIDTH(LIST_COLUMNS);
   /* On a wider screen with HUD width (ratio.c): the list goes right and its help left. */
   if (rf_ratio_side) rf_ratio_side(RF_RATIO_RIGHT);
-  rf_call8(rf_box, (u32)q, (u32)&l, (u32)title, (u32)-1, ALPHA, NAMES_STRINGS, 0, 0);
+  rf_list_window(q, LIST_X, LIST_Y, width, tall + 1, shown + 1, name_list, title, (u32)-1);
   /* The disc's version at the title bar's right end. */
+  const u16 line = GLYPH + 2;
+  /* Where the window put what's drawn over it. */
+  const struct {
+    u32 x, w, text_x, text_y, title_y;
+  } l = {LIST_X, width, LIST_X + 8, LIST_Y + 0x19, LIST_Y + RF_LIST_TITLE_Y};
   const u32 right = l.x + l.w - 8;
   rf_call8(rf_print, (u32)printer, right - rf_length(rf_version) * GLYPH_ADVANCE,
            l.title_y, (u32)version_format, (u32)rf_version, 0, 0, 0);
