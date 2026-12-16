@@ -446,7 +446,14 @@ area doesn't follow (watched live on the EU disc): it drops its target
 (`+0x511` 0xFF) and walks off to areas of its own. Route op mode 3 (state 2
 or 4) names the area in `+0x504`/`+0x508` and sets the walk's destination
 `+0x2E0`, clearing `+0x540`; mode 2 is the step. Elites are given the
-hunter's area there (`chase` in `blob/elite.c`).
+hunter's area there (`chase` in `blob/elite.c`). While they're together
+and engaged, an elite's `+0x550` is held at 90 or more, so its area time
+never runs out mid-fight; one the game set to 0 is left to go. A limping
+monster (`+0x546`) is left to the game, held and followed neither: limping
+off to rest, it names its next area again in each area it passes through,
+and renaming those sent a wounded elite back to the hunter, it limped off
+again, and it went round the map (reported for Congalala and Daimyo
+Hermitaur; worked out from the code, not yet watched live).
 
 ### Off the floor
 

@@ -162,6 +162,7 @@ enum {
 /* s16 by hunter: frames until it gives up if it can't see them */
 #define MONSTER_ENGAGE_TIMER 0x514
 #define MONSTER_ROUTE_GOAL 0x540    /* u16: the step op's remembered goal, 0xFFFF none */
+#define MONSTER_LIMP 0x546          /* u8: limping, which the game sends off to rest */
 /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define MONSTER_AREA_TIMER 0x550
 /* s32 by hunter: at 9000 it stays engaged */
