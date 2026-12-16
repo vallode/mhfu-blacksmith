@@ -2373,6 +2373,7 @@ static void call(u8 *arg) {
   felyne_call(m);
   if (acclimation_call(m)) return;
   if (mithridatism_call(m)) return;
+  if (climate_call(m)) return;
   if (m->site != site || m->game != rf_chat_talk) return;
   u8 *t = (u8 *)m->args[0];
   if (open && t[TALK_NPC] == FELYNE && t[TALK_STEP] == 1) {

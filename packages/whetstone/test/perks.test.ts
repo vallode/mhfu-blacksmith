@@ -1405,23 +1405,24 @@ test("the pouch perks are their own save bits; a refund waits for its 8 slots to
   assert.equal(bits(g), 1, "Belt Pouch's slot 24 holds something");
 });
 
-test("the climate Natives are not built, so they aren't for sale", () => {
-  const h = hall({ points: 1000000, climate: true });
-  h.open();
-  h.press(CROSS);
-  h.own("Desert Acclimation", "Volcano Acclimation", "Snowy Mountains Acclimation");
+test("the climate Natives are on sale when their checks were found, and not otherwise", () => {
   const natives = ["Desert Native", "Volcano Native", "Snowy Mountains Native"];
-  let from = "Guild Hall";
-  for (const name of natives) {
-    goTo(h, name, from);
-    assert.ok(
-      h.shown().some((l) => l.includes("Not in yet")),
-      `${name} shows Not in yet`,
-    );
-    assert.ok(!h.shown().some((l) => l.includes(" Buy")), `${name}: no Buy`);
+  for (const climate of [true, false]) {
+    const h = hall({ points: 1000000, climate });
+    h.open();
     h.press(CROSS);
-    assert.ok(!h.perks().includes(name), `${name}: not bought`);
-    from = name;
+    h.own("Desert Acclimation", "Volcano Acclimation", "Snowy Mountains Acclimation");
+    let from = "Guild Hall";
+    for (const name of natives) {
+      goTo(h, name, from);
+      const notIn = h.shown().some((l) => l.includes("Not in yet"));
+      assert.equal(notIn, !climate, `${name}, found ${climate}: Not in yet`);
+      const buy = h.shown().some((l) => l.includes(" Buy"));
+      assert.equal(buy, climate, `${name}, found ${climate}: Buy`);
+      h.press(CROSS);
+      assert.ok(!h.perks().includes(name), `${name}: its 50 quests aren't done, so not bought`);
+      from = name;
+    }
   }
 });
 

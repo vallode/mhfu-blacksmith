@@ -131,8 +131,7 @@ a stat:
   by drinks and heals taken. See [The Apothecary](guild-perks-apothecary.md).
 
 Notables are larger seals, keystones larger still. A perk that isn't in
-yet shows "Not in yet" and can't be bought; every perk is in now except the
-three Natives, which aren't built yet. The Bestiary's keystone is
+yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
 a gateway: its planned effect (a large monster's name when it's first seen)
 isn't built, so its panel says it opens the Bestiary, which all 173 of the
 Bestiary's perks lead from, and it does nothing else. The rest:
@@ -167,8 +166,12 @@ covers the monster's subspecies and rare species too.
 The Chart Room: the Chart Room and the seven area Charts draw the quest's
 minimap with no Map skill or Map in the pouch, an area Chart on its map (day
 or night; the Snowy Mountains' Chart covers its peak too) and the Chart Room
-in every Base Camp. The Natives (Desert, Volcano and Snowy Mountains) are
-not built yet. Master Surveyor puts a
+in every Base Camp. The Natives take the heat and cold off their map
+(Desert day and night and the Old Desert, Volcano day and night and the Old
+Volcano, Snowy Mountains day, night and the peak), as Heat Cancel and Cold
+Elimination [Hi] would: no health lost in the heat, red health recovers
+there, the maximum stamina falls no faster in the cold, the gauges aren't
+tinted and no drink is needed. Master Surveyor puts a
 gathering point back once each quest when it runs out. The seven Surveys
 mark their map's gathering points on the minimap while it shows (a Chart or
 a Map makes it show): hand gathers green, mining orange and bugs yellow, 3×3
@@ -478,8 +481,23 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   Snowy Mountains 11/21 (its peak 23) and Great Forest 30/31.
 - The hunter's `+0x55C` is the gunner's loaded shot/coating type, `+0x67C`
   the shots loaded in its clip and `+0x67D` the clip's size, not climate
-  ([Hunter's Pact](pact.md)). The Natives' heat and cold
-  effect isn't known.
+  ([Hunter's Pact](pact.md)).
+- An area's climate is the byte at `+0x3C` of the record the stage's area
+  object returns (vtable `+0x28` of `**0x09A4F060`): 1 mild heat (the Desert
+  by day), 2 strong heat (the Volcano), 3 mild cold (the Desert by night, the
+  Snowy Mountains), 4 strong cold, 0 none. In heat, with no Cool Drink
+  running (hunter `+0x624`), `game_task` (EU 0x09A6D7F0) counts the
+  hunter's `+0x696` down and takes 1 health each time it runs out, and red
+  health doesn't recover (EU 0x09A697B0); in cold, with no Hot Drink
+  (`+0x626`), it runs the stamina timer `+0x632` faster (EU 0x09A69F50), so
+  the maximum stamina falls sooner. All of them, and the sweating and
+  shivering motions, ask `has_skill(hunter, 0x7B)` (Heat Cancel [Hi]) or
+  `has_skill(hunter, 0x7F)` (Cold Elimination [Hi]), the skill in the call's
+  delay slot: 11 and 9 calls in `game_task` on every disc. The HUD tints the
+  health gauge in heat and the stamina gauge in cold (EBOOT EU 0x08840C24
+  and 0x08840F30) unless `skill_of_tree(hunter, 0x30)` (Heat Res, EU
+  0x088D6AC8) answers 0x7B, or `skill_of_tree(hunter, 0x31)` (Cold Res)
+  0x7F. The Natives answer those 22 calls for the local hunter on their map.
 - A hand gather completes in one `game_task` function (EU 0x09AAAA40): it
   finds the area's nearest gathering point, rolls its item and counts it
   down. A point is 24 bytes: position and radius, its item table at `+0x10`,
