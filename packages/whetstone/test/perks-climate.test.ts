@@ -10,9 +10,9 @@ import { saved } from "./save-data.js";
 const STAGE = 0x09a4f060;
 const MANAGER = 0x09c10f20;
 const GAUGES = 0x088405e4;
-const CLIMATE_CLASS = 0x55c;
-const CLIMATE_CURRENT = 0x67c;
-const CLIMATE_TARGET = 0x67d;
+const SHOT = 0x55c;
+const LOADED = 0x67c;
+const CLIP = 0x67d;
 
 /** The climate perks' externs, and every other the blob's perks code needs. */
 const EXTERNS = {
@@ -46,7 +46,7 @@ const at = (name: string) => {
   return k;
 };
 
-/** A quest on `map`, the HUD's hunter, and the climate fields the area set. */
+/** A quest on `map`, the HUD's hunter, and the gunner's shot fields. */
 function quest({ map = 3, climate = 1 } = {}) {
   const g = bootBlob({
     objects: perksObjects(),
@@ -68,68 +68,54 @@ function quest({ map = 3, climate = 1 } = {}) {
       cpu.setU32(word, cpu.u32(word) | (1 << (k & 31)));
     }
   };
-  /** What the area's climate handlers left: class, current strength, target. */
-  const climateNow = () => [
-    cpu.u8(HUNTER + CLIMATE_CLASS),
-    cpu.u8(HUNTER + CLIMATE_CURRENT),
-    cpu.u8(HUNTER + CLIMATE_TARGET),
-  ];
-  /** A frame with the area's climate as the game set it, then the HUD hook. */
-  const frame = (class_ = 2, current = 3, target = 2) => {
-    cpu.setU8(HUNTER + CLIMATE_CLASS, class_);
-    cpu.setU8(HUNTER + CLIMATE_CURRENT, current);
-    cpu.setU8(HUNTER + CLIMATE_TARGET, target);
+  /** The gunner's loaded shot type, rounds in the clip and clip capacity. */
+  const shotNow = () => [cpu.u8(HUNTER + SHOT), cpu.u8(HUNTER + LOADED), cpu.u8(HUNTER + CLIP)];
+  /** A frame with a loaded bowgun, then the HUD hook. */
+  const frame = (shot = 2, loaded = 3, clip = 5) => {
+    cpu.setU8(HUNTER + SHOT, shot);
+    cpu.setU8(HUNTER + LOADED, loaded);
+    cpu.setU8(HUNTER + CLIP, clip);
     cpu.call(hooks.stubs[0]!, [HUD]);
-    return climateNow();
+    return shotNow();
   };
   return { cpu, own, frame };
 }
 
-test("an owned Desert Native leaves Desert day and night neutral", () => {
-  const day = quest({ map: 3 });
-  day.own("Desert Native");
-  assert.deepEqual(day.frame(), [0, 0, 0], "day");
-  const night = quest({ map: 17 });
-  night.own("Desert Native");
-  assert.deepEqual(night.frame(), [0, 0, 0], "night");
-});
-
-test("Volcano Native covers day and night", () => {
-  const day = quest({ map: 5 });
-  day.own("Volcano Native");
-  assert.deepEqual(day.frame(), [0, 0, 0], "day");
-  const night = quest({ map: 19 });
-  night.own("Volcano Native");
-  assert.deepEqual(night.frame(), [0, 0, 0], "night");
-});
-
-test("Snowy Mountains Native covers day, night and the peak", () => {
-  for (const map of [11, 21, 23]) {
+test("an owned Desert Native leaves the gunner's shot fields alone in the Desert", () => {
+  for (const map of [3, 17, 27]) {
     const q = quest({ map });
-    q.own("Snowy Mountains Native");
-    assert.deepEqual(q.frame(), [0, 0, 0], `map ${map}`);
+    q.own("Desert Native");
+    assert.deepEqual(q.frame(), [2, 3, 5], `map ${map}`);
   }
 });
 
-test("another map's Native, and a Native not owned, leave the climate alone", () => {
-  const desert = quest({ map: 3 });
-  desert.own("Volcano Native", "Snowy Mountains Native");
-  assert.deepEqual(desert.frame(), [2, 3, 2], "no Desert Native owned");
-  const unowned = quest({ map: 5 });
-  assert.deepEqual(unowned.frame(), [2, 3, 2], "Volcano Native not owned");
+test("an owned Volcano Native leaves the gunner's shot fields alone in the Volcano", () => {
+  for (const map of [5, 19, 29]) {
+    const q = quest({ map });
+    q.own("Volcano Native");
+    assert.deepEqual(q.frame(), [2, 3, 5], `map ${map}`);
+  }
 });
 
-test("an Acclimation perk is not built, and a town map has no climate", () => {
-  const q = quest({ map: 3 });
-  q.own("Desert Acclimation");
-  assert.deepEqual(q.frame(2, 3, 2), [2, 3, 2], "Acclimation alone leaves it alone");
+test("an owned Snowy Mountains Native leaves the gunner's shot fields alone", () => {
+  for (const map of [11, 21, 23]) {
+    const q = quest({ map });
+    q.own("Snowy Mountains Native");
+    assert.deepEqual(q.frame(), [2, 3, 5], `map ${map}`);
+  }
+});
+
+test("owning other Natives or an Acclimation perk leaves the shot fields alone", () => {
+  const desert = quest({ map: 3 });
+  desert.own("Volcano Native", "Snowy Mountains Native", "Desert Acclimation");
+  assert.deepEqual(desert.frame(), [2, 3, 5], "other perks");
   const town = quest({ map: 0 });
   town.own("Desert Native");
-  assert.deepEqual(town.frame(), [2, 3, 2], "town has no map");
+  assert.deepEqual(town.frame(), [2, 3, 5], "town");
 });
 
-test("when the stage manager wasn't found, no Native is built or acts", () => {
+test("when the stage manager wasn't found, an owned Native still leaves the shot fields alone", () => {
   const q = quest({ map: 3, climate: 0 });
   q.own("Desert Native");
-  assert.deepEqual(q.frame(), [2, 3, 2]);
+  assert.deepEqual(q.frame(), [2, 3, 5]);
 });

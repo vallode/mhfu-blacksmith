@@ -1,9 +1,11 @@
 /*
  * Guild perks Iron Skull and Wyvern Skull (guild.perks): the hunter takes 10,
- * then 25, more stun before they're dizzy.
+ * then 25, more stun before they're dizzy, and the raised threshold also
+ * gets them up quickly after a knockdown.
  *
  * The game tests the stun gauge (hunter +0x440) with slti reg, reg, 50 in
- * game_task; src/patches/perks-stun.ts lists those instructions per disc.
+ * game_task, in 14 places (one of them the knockdown quick-recovery gate);
+ * src/patches/perks-stun.ts lists those instructions per disc.
  * Each quest frame writes the threshold the perks owned give into them, 50
  * with neither, so another save loaded gets the game's again.
  */
