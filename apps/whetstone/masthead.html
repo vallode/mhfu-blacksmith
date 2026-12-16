@@ -1,8 +1,11 @@
 <!-- Every page's header: build.mjs puts it in place of the MASTHEAD mark. -->
 <header class="masthead">
+  <!-- The logomark repeats the home link for the pointer only: the wordmark's link is the one in the tab order. -->
+  <a href="./" class="logomark-link" tabindex="-1" aria-hidden="true">
+    <img class="logomark" src="images/whetstone-icon.png" alt="" width="17" height="17" />
+  </a>
   <h1 class="masthead-title">
     <a href="./" class="wordmark-link">
-      <img class="logomark" src="images/whetstone-icon.png" alt="" width="17" height="17" />
       <img class="wordmark" src="images/whetstone.png" alt="Whetstone" width="224" height="24" />
     </a>
   </h1>
@@ -13,7 +16,6 @@
     <a href="patch-notes.html">Patch notes</a>
     <a href="roadmap.html">Roadmap</a>
     <a href="link">Discord</a>
-    <a href="build.html">Patch your disc</a>
+    <a href="build.html">Patch<span class="visually-hidden"> your disc</span></a>
   </nav>
 </header>
-<hr class="divider" />

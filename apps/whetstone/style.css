@@ -127,9 +127,28 @@ code {
 
 /* ─── Masthead ─────────────────────────────────────────────────────────────── */
 
+/* Left-aligned to the card's width: the logomark (the Whetstone item sprite at
+   four times its size) beside the wordmark and tagline, the pages on a ruled
+   line under them. */
 .masthead {
-  text-align: center;
-  padding: 0.6rem 0 0.4rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 1.6rem;
+  max-width: 96rem;
+  margin: 0 auto 1.6rem;
+  padding: 0.6rem 0.4rem 0;
+}
+
+.logomark-link {
+  grid-row: 1 / 3;
+  line-height: 0;
+}
+
+.logomark {
+  width: 6.8rem;
+  height: 6.8rem;
+  image-rendering: pixelated;
 }
 
 .masthead-title {
@@ -137,39 +156,22 @@ code {
   line-height: 0;
 }
 
-/* The wordmark (WHETSTONE in the game's title-screen lettering) at twice its
-   pixel size, after the logomark (the Whetstone item sprite) at three times. */
+/* WHETSTONE in the game's title-screen lettering, at twice its pixel size. */
 .wordmark {
-  flex: 0 1 auto;
   width: 44.8rem;
-  min-width: 0;
+  max-width: 100%;
   height: auto;
   image-rendering: pixelated;
 }
 
-.logomark {
-  flex: none;
-  width: 5.1rem;
-  height: 5.1rem;
-  image-rendering: pixelated;
-}
-
 .masthead-sub {
-  margin: 0.4rem 0 0;
-  padding-inline-start: var(--trail);
-  font-size: var(--text-small);
+  margin: 0.6rem 0 0;
+  font-size: var(--text-fine);
+  letter-spacing: 0.3em;
+  --trail: 0.3em;
+  text-transform: uppercase;
   color: var(--color-parchment);
   text-shadow: 0.15rem 0.15rem 0 black;
-}
-
-/* The site's tiled page-header divider, bled out to the window's edges. */
-.divider {
-  width: 100vw;
-  height: 1.6rem;
-  margin: 1rem calc(50% - 50vw) 1.6rem;
-  border: 0;
-  background: var(--image-divider) left center / 3.2rem 1.6rem repeat-x;
-  image-rendering: pixelated;
 }
 
 /* ─── The card ─────────────────────────────────────────────────────────────── */
@@ -1414,11 +1416,8 @@ input[type="range"] {
 /* ─── About and FAQ pages ──────────────────────────────────────────────────── */
 
 .wordmark-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 1.2rem;
+  display: inline-block;
   max-width: 100%;
-  text-decoration: none;
 
   &:focus-visible {
     outline: 2px solid white;
@@ -1426,18 +1425,23 @@ input[type="range"] {
   }
 }
 
-/* The pages' links under the masthead; the page's own is gold. */
+/* The pages' links under the masthead, as a game menu: the page's own is gold,
+   with the game's arrow cursor in the room every link keeps before it. */
 .site-nav {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.4rem 2.4rem;
-  margin-top: 1rem;
+  align-items: center;
+  gap: 0.4rem 1.6rem;
+  margin-top: 1.2rem;
+  padding-top: 0.8rem;
+  border-top: 2px solid var(--color-hr);
   font-size: var(--text-small);
   text-shadow: 0.15rem 0.15rem 0 black;
 
   & a {
-    margin-inline-end: calc(-1 * var(--trail));
+    position: relative;
+    padding-inline-start: 2.2rem;
     color: rgb(255 255 255 / 0.75);
     text-decoration: none;
 
@@ -1450,6 +1454,62 @@ input[type="range"] {
 
     &[aria-current="page"] {
       color: var(--color-gold);
+
+      &::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 50%;
+        width: 1.6rem;
+        height: 1.7rem;
+        translate: 0 -50%;
+        background: url("images/arrow.png") center / contain no-repeat;
+        transform: scaleX(-1);
+        image-rendering: pixelated;
+      }
+    }
+
+    /* The builder, the site's one action: a small green button at the line's
+       end, the game's arrow inside it in white. On the builder itself the
+       label turns yellow, as the selected row's would. */
+    &[href="build.html"] {
+      margin-inline-start: auto;
+      padding: 0.2rem calc(1.2rem - var(--trail)) 0.2rem 3rem;
+      border: 2px solid var(--color-positive);
+      background: var(--color-accent);
+      color: white;
+      box-shadow: 0.2rem 0.2rem 0 black;
+
+      &::before,
+      &[aria-current="page"]::before {
+        content: "";
+        position: absolute;
+        left: 0.9rem;
+        top: 50%;
+        width: 1.4rem;
+        height: 1.5rem;
+        translate: 0 -50%;
+        background: white;
+        mask: url("images/arrow.png") center / contain no-repeat;
+        transform: scaleX(-1);
+      }
+
+      @media (hover: hover) {
+        &:hover {
+          background: #0a920a;
+          color: white;
+          text-decoration: none;
+        }
+      }
+
+      &[aria-current="page"] {
+        color: var(--color-stat);
+      }
+
+      &:focus-visible {
+        outline: 2px solid white;
+        outline-offset: 2px;
+      }
     }
   }
 }
@@ -2192,10 +2252,26 @@ a.button {
     padding: 2rem;
   }
 
-  /* At twice its size, to stay in step with the shrunk wordmark. */
+  /* At three times its size, to stay in step with the shrunk wordmark. */
+  .masthead {
+    column-gap: 1.2rem;
+  }
+
   .logomark {
-    width: 3.4rem;
-    height: 3.4rem;
+    width: 5.1rem;
+    height: 5.1rem;
+  }
+
+  /* The tagline under both, tracked tighter, so it stays on one line on a
+     360px-wide phone. */
+  .logomark-link {
+    grid-row: 1;
+  }
+
+  .masthead-sub {
+    grid-column: 1 / -1;
+    letter-spacing: 0.1em;
+    --trail: 0.1em;
   }
 
   .feature-head,
