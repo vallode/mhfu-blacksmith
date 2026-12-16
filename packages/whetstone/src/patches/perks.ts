@@ -461,7 +461,7 @@ export function preparePerks(
     if (tools.note) notes.push(tools.note);
   }
 
-  // The climate Natives: no heat or cold on their map.
+  // The climate track's stage manager; the Natives aren't built for now.
   if (typeof climate === "string") {
     notes.push(
       `The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`,
@@ -580,7 +580,7 @@ export function preparePerks(
   if (typeof bare === "string") notes.push(`The Bare Isle perks aren't in: ${bare}.`);
   Object.assign(externs, typeof bare === "string" ? BARE_ISLE_OFF : bare.externs);
 
-  // The Felyne island: the first part's four calls, then the comrade's three and the Kitchen's
+  // The Felyne island: the first part's three calls, then the comrade's three and the Kitchen's
   // two, each part only when its code was found (the blob counts its sites in that order).
   const felyne: HookCall[] = [];
   const felyneData: Record<string, Buffer> = {};

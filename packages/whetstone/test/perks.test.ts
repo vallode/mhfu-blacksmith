@@ -172,11 +172,13 @@ function hall({
   fog = false,
   tools = false,
   pouch = false,
+  climate = false,
 } = {}) {
   const g = bootBlob({
     objects: [...perksObjects(), ...(poogie ? poogieObjects() : [])],
     externs: {
       ...EXTERNS,
+      rf_perks_climate: climate ? 1 : 0,
       rf_perks_board: board ? 2 : 1,
       // The Field Pouch's code found (the uncharted perks' stacks), its item table not.
       rf_perks_tools_pouch: tools ? 1 : 0,
@@ -1401,6 +1403,26 @@ test("the pouch perks are their own save bits; a refund waits for its 8 slots to
   goTo(g, "Belt Pouch", "Field Satchel");
   g.press(TRIANGLE);
   assert.equal(bits(g), 1, "Belt Pouch's slot 24 holds something");
+});
+
+test("the climate Natives are not built, so they aren't for sale", () => {
+  const h = hall({ points: 1000000, climate: true });
+  h.open();
+  h.press(CROSS);
+  h.own("Desert Acclimation", "Volcano Acclimation", "Snowy Mountains Acclimation");
+  const natives = ["Desert Native", "Volcano Native", "Snowy Mountains Native"];
+  let from = "Guild Hall";
+  for (const name of natives) {
+    goTo(h, name, from);
+    assert.ok(
+      h.shown().some((l) => l.includes("Not in yet")),
+      `${name} shows Not in yet`,
+    );
+    assert.ok(!h.shown().some((l) => l.includes(" Buy")), `${name}: no Buy`);
+    h.press(CROSS);
+    assert.ok(!h.perks().includes(name), `${name}: not bought`);
+    from = name;
+  }
 });
 
 test("without the pouch's code a pouch perk owned refunds, whatever its old slots hold", () => {

@@ -10,6 +10,8 @@ import { saved } from "./save-data.js";
 const HUNTER = 0x09b30000;
 const MANAGER = 0x09b60000;
 const MANAGER_GLOBAL = 0x08a62c80;
+const UNITS = 0x09b90000;
+const UNITS_GLOBAL = 0x08a62c84;
 const EM_CHUNKS = 0x09b80000;
 const QUEST = 0x09a05dc0;
 const QUEST_GLOBAL = 0x08a62c7c;
@@ -65,6 +67,7 @@ const EXTERNS = {
   rf_perks_vitals_hud_sprites: 0x089391a8,
   rf_perks_vitals_quest: QUEST_GLOBAL,
   rf_perks_vitals_spawn_record: 0x0886dd3c,
+  rf_felyne_units: UNITS_GLOBAL,
 };
 
 interface Draw {
@@ -78,10 +81,12 @@ interface Draw {
 }
 
 /** The blob, the HUD hook and a quest: the gauge routines record what they draw. */
-function quest({ found = true } = {}) {
+function quest({ found = true, units = true } = {}) {
   const g = bootBlob({
     objects: perksObjects(),
-    externs: found ? EXTERNS : { ...EXTERNS, rf_perks_vitals: 0 },
+    externs: found
+      ? { ...EXTERNS, ...(units ? {} : { rf_felyne_units: 0 }) }
+      : { ...EXTERNS, rf_perks_vitals: 0 },
     hooks: { originals: [{ hook: HOOK.hud, target: GAUGES }] },
     stubs: new Map([[GAUGES, 0x5678]]),
   });
@@ -123,6 +128,7 @@ function quest({ found = true } = {}) {
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU16(HUNTER + 0x29a, AREA);
   cpu.setU32(MANAGER_GLOBAL, MANAGER);
+  cpu.setU32(UNITS_GLOBAL, UNITS);
   for (const em of [RATHIAN, PINK_RATHIAN, GOLD_RATHIAN, KUT_KU, RATHALOS, BULLDROME]) {
     cpu.setU8(EM_CHUNKS + em * 0x1d0 + 0x14f, 1);
   }
@@ -131,10 +137,10 @@ function quest({ found = true } = {}) {
   g.init();
   /** Watchful Eye, by its bit in felyne_perks (`blob/perks-felyne.c`). */
   const watchful = () => cpu.setU32(saved("felyne_perks"), (1 << 25) >>> 0);
-  /** The comrade the hunter keeps at +0x1c4: a Felyne, active, with health. */
-  const comrade = ({ hp = 65, max = 130, species = 0x0c, active = true } = {}) => {
+  /** The comrade in the units table's slot 1: a Felyne, active, with health. */
+  const comrade = ({ hp = 65, max = 130, species = 0x0c, active = true, present = true } = {}) => {
     const c = 0x09b50000;
-    cpu.setU32(HUNTER + 0x1c4, c);
+    cpu.setU32(UNITS + 0xc + 4, present ? c : 0);
     cpu.setU8(c + 0x1e8, species);
     cpu.setU8(c + 0x4, active ? 1 : 0);
     cpu.setU16(c + 0x2e4, hp);
@@ -304,14 +310,32 @@ test("Watchful Eye's green slides to the health, over the health just lost in re
   assert.deepEqual(q.frame(), [line(49, GREEN)], "healing slides up");
 });
 
-test("Watchful Eye shows nothing for a missing or inactive comrade, or another species", () => {
+test("Watchful Eye shows nothing for an empty slot, or an inactive comrade, or another species", () => {
   const q = quest();
   q.watchful();
-  assert.deepEqual(q.frame(), [], "no comrade");
+  assert.deepEqual(q.frame(), [], "the slot is empty");
+  q.comrade({ hp: 96, max: 96 });
+  assert.deepEqual(q.frame(), [line(96, GREEN)], "the comrade is in the units slot");
+  q.comrade({ present: false });
+  assert.deepEqual(q.frame(), [], "the slot is emptied");
   q.comrade({ active: false });
   assert.deepEqual(q.frame(), []);
   q.comrade({ species: 6 });
   assert.deepEqual(q.frame(), []);
   q.comrade({ hp: 0, max: 130 });
   assert.deepEqual(q.frame(), [], "no fill at 0 HP");
+
+  q.comrade({ hp: 96, max: 96 });
+  q.cpu.setU32(UNITS_GLOBAL, 0);
+  assert.deepEqual(q.frame(), [], "no unit manager");
+  q.cpu.setU32(UNITS_GLOBAL, UNITS);
+  q.cpu.setU32(HUD + 0x530, 0);
+  assert.deepEqual(q.frame(), [], "no hunter in the HUD");
+  q.cpu.setU32(HUD + 0x530, HUNTER);
+  assert.deepEqual(q.frame(), [line(96, GREEN)], "back with its health");
+
+  const noUnits = quest({ units: false });
+  noUnits.watchful();
+  noUnits.comrade({ hp: 96, max: 96 });
+  assert.deepEqual(noUnits.frame(), [], "no unit manager extern");
 });

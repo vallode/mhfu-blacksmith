@@ -188,6 +188,8 @@ enum { GREET, TREE, BOARD };
 
 /* The game's count of Guild Points: only ever added to (rf.h, RF_SAVE_GUILD_POINTS). */
 static u32 *guild_points(void) { return (u32 *)(save + RF_SAVE_GUILD_POINTS); }
+/* The most Guild Points the count holds (the game's cap and perks-starter.c's). */
+#define ST_POINTS_MAX 99999999u
 /* What's left to spend on perks: the game's count less what perks cost. */
 static u32 guild_balance(void) {
   const u32 total = *guild_points();
@@ -459,7 +461,8 @@ static void count_points(void) {
   for (u32 p = 1; p < PERKS; p++)
     if (owned(p)) spent += perks[p].cost;
   u32 *total = guild_points();
-  *total = *total + spent < *total ? 0xffffffffu : *total + spent;
+  const u32 sum = *total + spent;
+  *total = sum < *total || sum > ST_POINTS_MAX ? ST_POINTS_MAX : sum;
   data->points_spent = spent;
   data->points_counted = 1;
 }
@@ -2421,7 +2424,6 @@ void rf_perks_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
   gathering_init();
-  climate_init();
   tactician_moves_init();
   fortune_init();
   bulldrome_init();

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, type HookSites } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { bootBlob } from "./game.js";
+import { prepareBareIsle, type BareIsle } from "../src/patches/perks-bare-isle.js";
+import { codeSegment, jalTo, JR_RA, li, ORI, R } from "../src/patches/mips.js";
+import { bootBlob, elfWith, GAME_TASK, overlayWith } from "./game.js";
 import { saved } from "./save-data.js";
 
 const HUNTER = 0x09b30000;
@@ -177,4 +179,130 @@ test("Skin and Bone raises the roll's invincibility to base + 8; others don't", 
 
   h.wear(2, 371); // vambraces
   assert.equal(h.roll(0, 0x10), 0x16, "armored: no extra frames");
+});
+
+// The finder (src/patches/perks-bare-isle.ts) on a synthetic EU: the real
+// addresses, the code in the shapes it reads. The stamina code's two Runner
+// calls have a nop in their own delay slot, their $a1 set in a bnel's.
+const ADRENALINE_CALL = 0x088d94bc;
+const STAMINA_USE = 0x09a6a270;
+const STAMINA_BNEL = 0x09a6a2b0;
+const STAMINA_LI = 0x09a6a2b4;
+const STAMINA_CALL = 0x09a6a2f0;
+const DRAIN_LI = 0x09a6a3d8;
+const DRAIN_CALL = 0x09a6a40c;
+const CARRY_CALL = 0x09a99248;
+const ROLL_CALL_SITES = [0x09a8b700, 0x09a8b710];
+/** `addiu $sp, $sp, -16`: a function's prologue. */
+const PROLOGUE = 0x27bdfff0;
+/** `bnel $v1, $zero, +offset`. */
+const bnel = (offset: number) => (0x54600000 | offset) >>> 0;
+/** `ori $a1, imm`: the other `li` the finder reads. */
+const oriA1 = (imm: number) => ((ORI << 26) | (R.a1 << 16) | (imm & 0xffff)) >>> 0;
+/** `move $a1, $v0`. */
+const MOVE_A1_V0 = 0x00402821;
+const nops = (count: number): number[] => Array.from({ length: count }, () => 0);
+/** has_skill itself, word for word (its signature in the patch, before masking). */
+const HAS_SKILL_WORDS = [
+  0x30a300ff, 0x00002821, 0x00851021, 0x90420676, 0x54430003, 0x24a50001, 0x10000005, 0x24020001,
+  0x28a20006, 0x5440fff9, 0x00851021, 0x00001021, 0x03e00008, 0x00000000,
+];
+/** The roll's invincibility, word for word: its Evade +2 call at +0x18 is the
+ * usual shape, the `li $a1` in its own delay slot. */
+const ROLL_WORDS = [
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x30b1ffff, 0x00808021, 0x0e235a87, 0x240500a2,
+  0x304400ff, 0x24030001, 0x54830004, 0x02002021, 0x26230006, 0x10000009, 0x3071ffff,
+];
+
+/** The finder on the synthetic EU, with stamina_use's Runner check varied:
+ * `skill` (0xA8, Runner) is its distant `li $a1`, `between` the words from
+ * that `li` to the call, `carryDelay` the carry drain's call's delay slot. */
+function findBareIsle(
+  stamina: { skill?: number; between?: readonly number[]; carryDelay?: number } = {},
+): BareIsle | string {
+  const { skill = 0xa8, between = nops(14), carryDelay = li(R.a1, 0xa8) } = stamina;
+  assert.equal(between.length, (STAMINA_CALL - STAMINA_LI - 4) / 4);
+  const eboot = elfWith(
+    [
+      [HAS_SKILL, HAS_SKILL_WORDS],
+      // The potential code's Adrenaline check: the usual shape.
+      [ADRENALINE_CALL, [jalTo(HAS_SKILL), li(R.a1, 0xa3)]],
+    ],
+    { size: 0xe0000 },
+  );
+  const gameTask = overlayWith(
+    GAME_TASK,
+    [
+      // stamina_use and the every-other-frame drain: the `li $a1, Runner` in
+      // a bnel's delay slot, the call's own delay slot a nop.
+      [STAMINA_USE, [PROLOGUE]],
+      [STAMINA_BNEL, [bnel(2)]],
+      [STAMINA_LI, [li(R.a1, skill)]],
+      [STAMINA_LI + 4, between],
+      [STAMINA_CALL, [jalTo(HAS_SKILL), 0]],
+      [0x09a6a380, [PROLOGUE]],
+      [DRAIN_LI - 4, [bnel(2)]],
+      [DRAIN_LI, [li(R.a1, 0xa8)]],
+      [DRAIN_LI + 4, nops((DRAIN_CALL - DRAIN_LI - 4) / 4)],
+      [DRAIN_CALL, [jalTo(HAS_SKILL), 0]],
+      [ROLL, ROLL_WORDS],
+      // The carry drain's Runner check: the usual shape again.
+      [CARRY_CALL, [jalTo(HAS_SKILL), carryDelay]],
+      [ROLL_CALL_SITES[0]!, [jalTo(ROLL), li(R.a1, 0x10)]],
+      [ROLL_CALL_SITES[1]!, [jalTo(ROLL), li(R.a1, 6)]],
+    ],
+    { size: 0x40000 },
+  );
+  const sites = { segment: codeSegment(eboot)! } as unknown as HookSites;
+  return prepareBareIsle(eboot, gameTask, sites);
+}
+
+test("prepareBareIsle finds the stamina code's Runner calls, their $a1 in a bnel's delay slot", () => {
+  const found = findBareIsle();
+  assert.ok(typeof found !== "string", String(found));
+  // The Adrenaline call in the EBOOT, then game_task's in address order: the
+  // two bnel cases, the roll's Evade call and the carry drain's, then the
+  // roll's own calls.
+  assert.deepEqual(
+    found.calls.map((call) => call.call),
+    [ADRENALINE_CALL, STAMINA_CALL, DRAIN_CALL, ROLL + 0x18, CARRY_CALL, ...ROLL_CALL_SITES],
+  );
+  assert.equal(found.externs.rf_perks_bare_isle_skills, 5);
+  assert.equal(found.externs.rf_perks_bare_isle_rolls, 2);
+  assert.equal(found.externs.rf_has_skill, HAS_SKILL);
+  assert.equal(found.externs.rf_roll, ROLL);
+  assert.equal(found.externs.rf_perks_bare_isle, 1);
+});
+
+test("a stamina call whose $a1 asks another skill isn't found", () => {
+  // 0x45 is Bombardier's, no Bare Isle skill's.
+  const found = findBareIsle({ skill: 0x45 });
+  assert.ok(typeof found !== "string", String(found));
+  assert.ok(!found.calls.some((call) => call.call === STAMINA_CALL));
+  assert.equal(found.externs.rf_perks_bare_isle_skills, 4);
+});
+
+test("a stamina call whose $a1 is set another way isn't found", () => {
+  // `move $a1, $v0` as the nearest write of $a1 before the call.
+  const found = findBareIsle({ between: [...nops(13), MOVE_A1_V0] });
+  assert.ok(typeof found !== "string", String(found));
+  assert.ok(!found.calls.some((call) => call.call === STAMINA_CALL));
+});
+
+test("a stamina call whose $a1 was set in an earlier function isn't found", () => {
+  // A `jr $ra` between the `li` and the call: the `li` is the function before's.
+  const returned = findBareIsle({ between: [...nops(12), JR_RA, 0] });
+  assert.ok(typeof returned !== "string", String(returned));
+  assert.ok(!returned.calls.some((call) => call.call === STAMINA_CALL));
+  // And a prologue: the call's own function starts after the `li`.
+  const after = findBareIsle({ between: [...nops(13), PROLOGUE] });
+  assert.ok(typeof after !== "string", String(after));
+  assert.ok(!after.calls.some((call) => call.call === STAMINA_CALL));
+});
+
+test("an `ori` li in a delay slot is found too", () => {
+  const found = findBareIsle({ carryDelay: oriA1(0xa8) });
+  assert.ok(typeof found !== "string", String(found));
+  assert.ok(found.calls.some((call) => call.call === CARRY_CALL));
+  assert.equal(found.externs.rf_perks_bare_isle_skills, 5);
 });

@@ -254,7 +254,6 @@ static int starter_call(struct rf_menu *m) {
 #define ST_QUEST_HEADER 0x68 /* the quest object's pointer to header + 0x4C */
 #define ST_QUEST_ID 0x18     /* header + 0x64 */
 #define ST_CLEAR_POINTS -0x10 /* header + 0x3C */
-#define ST_POINTS_MAX 99999999u
 static void starter_rewards(u8 *quest) {
   if (!save || !quest) return;
   const u8 *h = *(u8 *const *)(quest + ST_QUEST_HEADER);
