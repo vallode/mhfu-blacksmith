@@ -35,6 +35,7 @@
  * - the town's sound events, sfx(town, event): in the smithy the cursor's
  *   makes the Item Box menu's sound.
  */
+/* @fpu */
 #include "rf.h"
 
 /* Found per disc (src/patches/hall-smithy.ts). */

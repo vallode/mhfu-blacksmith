@@ -1,6 +1,5 @@
 /** The Hunter's Pact's Bloodthirst (blob/pact-keep.c): health drains, the hunter's hits give it back. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   EXTERNS,
@@ -13,6 +12,7 @@ import {
   take,
   type Quest,
 } from "./pact-harness.js";
+import { readInits } from "./inits.js";
 import { JACKPOT, penalty, questOffering, weightOf } from "./pact-helpers.js";
 
 const THIRST = /^Bloodthirst/;
@@ -263,11 +263,11 @@ test("bloodthirst counts what other hits this frame put on the parts as theirs, 
 });
 
 test("bloodthirst's heal runs after the hit callbacks that add to a hit's damage", () => {
-  const runtime = readFileSync(new URL("../blob/runtime.c", import.meta.url), "utf8");
-  const at = (init: string) => runtime.indexOf(`if (${init}) ${init}(reason, save);`);
+  const inits = readInits();
+  const at = (init: string) => inits.indexOf(init);
   const heal = at("rf_pact_hits_init");
-  assert.ok(heal > 0);
+  assert.ok(heal >= 0);
   for (const before of ["rf_pact_init", "rf_damage_init", "rf_perks_init", "rf_wounds_init"]) {
-    assert.ok(at(before) > 0 && at(before) < heal, before);
+    assert.ok(at(before) >= 0 && at(before) < heal, before);
   }
 });
