@@ -35,6 +35,96 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.15",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "change",
+        text: "Pokke Farm: nighttime fireflies improved",
+      },
+      {
+        kind: "change",
+        text: "Pact: Winded replaces Weary, stamina comes back at half speed while a large monster sees you.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Exhausted, stamina no longer comes back while a large monster sees you, rather than the bar capped at a quarter.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Added monster: no longer comes out on a quest where it wasn't taken.",
+      },
+      { kind: "fix", text: "Pact: Capture or nothing: no longer offered beside No Traps." },
+      {
+        kind: "fix",
+        text: "Pact: Capture or nothing: only the quest's actual targets count.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Dry: healing items picked up during the quest, such as First-Aid Meds, can no longer be used.",
+      },
+      { kind: "fix", text: "Pact: Dry: the red health bar now comes back." },
+      {
+        kind: "fix",
+        text: "Pact: Infested: no longer offered against Lao-Shan Lung, Shen Gaoren or Yama Tsukami.",
+      },
+      { kind: "fix", text: "Pact: No Traps: no longer offered on a capture quest." },
+      {
+        kind: "fix",
+        text: "Pact: rewards and jackpots no longer pay Account Items.",
+      },
+      { kind: "fix", text: "Pact: Solo: no longer crashes the game." },
+      {
+        kind: "fix",
+        text: "Pact: A third of the time: Quest Info's time spent now counts only the time played.",
+      },
+      {
+        kind: "fix",
+        text: "Button icons: menus full of text, such as quest lists and the smithy, no longer slow the game.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: buying perks no longer keeps elder dragon quests off the board.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: an elite that follows you no longer walks off as you come into its area and laps the map.",
+      },
+      {
+        kind: "fix",
+        text: "Pokke Farm: by night, the wood of two of its props now darkens with the rest of the Farm.",
+      },
+      {
+        kind: "fix",
+        text: "Online: back in PPSSPP after switching apps, the online village rejoins by itself.",
+      },
+      {
+        kind: "fix",
+        text: "Online: other hunters in the village now keep their equipment on, instead of the game reloading it from the disc over and over.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: more quest rewards now actually pay on Training School and Challenge quests.",
+      },
+      { kind: "fix", text: "Hunter's Pact: a pact failing the quest keeps the time spent." },
+      {
+        kind: "fix",
+        text: "Quest counters: a quest's card no longer slows the game while it shows.",
+      },
+      { kind: "fix", text: "Endless hunts: Quest Info now shows the time spent." },
+      { kind: "fix", text: "Endless hunts: Quest Info's time limit is now the monster's." },
+      {
+        kind: "fix",
+        text: "Smithy: opening the smithy and moving between its menus no longer stutters.",
+      },
+      { kind: "fix", text: "Status numbers: heavy hits now show the extra status they build." },
+      {
+        kind: "fix",
+        text: "Swap × and ○: only menus and talking swap now; fighting, gathering and carving keep their buttons.",
+      },
+    ],
+  },
+  {
     version: "2026.12.13",
     savesCarryOver: true,
     changes: [
