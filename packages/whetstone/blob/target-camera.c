@@ -46,6 +46,7 @@
  * never live across a game call: the mark is worked out into `rects` first,
  * then filled.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 

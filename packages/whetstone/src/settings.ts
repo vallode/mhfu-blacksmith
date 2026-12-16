@@ -16,98 +16,13 @@ import {
   parseSettingsJson,
   SettingsError,
   type OptionDef,
+  type SettingsOf,
 } from "./options.js";
 import { WHETSTONE_VERSION } from "./version.js";
 
 export { SettingsError };
 
-export interface WhetstoneSettings {
-  "weapons.elementMotion": boolean;
-  "weapons.elementMotionFrom": number;
-  "monsterAi.aggression": "off" | "more" | "relentless";
-  "monsterAi.reach": "off" | "less" | "rarely";
-  "monsterAi.scent": boolean;
-  "monsterAi.dung": boolean;
-  "monsterAi.roam": boolean;
-  "monsterAi.smallBodies": boolean;
-  "monsterAi.wounds": boolean;
-  "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
-  "mods.swapConfirm": boolean;
-  "mods.lightSensitivity": boolean;
-  "mods.colourBlind": "off" | "redGreen" | "blueYellow";
-  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
-  "camera.hudEdges": boolean;
-  "camera.hudWidth": number;
-  "camera.fov": "normal" | "wide" | "wider" | "widest";
-  "camera.distance": "normal" | "far" | "farther" | "farthest";
-  "camera.tilt": "steps" | "slow" | "smooth" | "fast";
-  "camera.startTilt": "overhead" | "high" | "raised" | "level" | "low";
-  "camera.photoMode": boolean;
-  "camera.target": "off" | "tap" | "follow";
-  "hud.monsterHp": "off" | "painted" | "always";
-  "hud.damageNumbers": "off" | "total" | "split";
-  "hud.statusNumbers": boolean;
-  "hud.comradeNumbers": boolean;
-  "hud.attackHitboxes": boolean;
-  "hud.sharpnessEdge": boolean;
-  "hud.areaExits": boolean;
-  "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
-  "hud.size": "100" | "75" | "50";
-  "hud.minimapSize": "100" | "75" | "50";
-  "elites.enabled": boolean;
-  "elites.chance": number;
-  "pact.enabled": boolean;
-  "quests.keyLabel": boolean;
-  "quests.sharedUrgents": boolean;
-  "quests.endless": boolean;
-  "quests.liverOfLegend": boolean;
-  "quests.alternativeGoals": boolean;
-  "quests.overrun": boolean;
-  "rewards.sendAll": boolean;
-  "rewards.carveRescue": boolean;
-  "smithy.improvePips": boolean;
-  "smithy.weaponTree": boolean;
-  "smithy.newGear": boolean;
-  "smithy.weaponNames": boolean;
-  "farm.harvestAll": boolean;
-  "farm.upgrades": boolean;
-  "pouch.bulkCombine": boolean;
-  "pouch.itemSets": boolean;
-  "pouch.putAll": boolean;
-  "pouch.easyGathering": boolean;
-  "pouch.rareSound": boolean;
-  "pouch.supplyMark": boolean;
-  "box.favorites": boolean;
-  "box.quickEquip": boolean;
-  "box.wardrobe": boolean;
-  "house.look": boolean;
-  "hunter.hideHelmet": boolean;
-  "hunter.leftHanded": boolean;
-  "hunter.trueValues": boolean;
-  "house.onQuest": boolean;
-  "village.chest": boolean;
-  "village.night": boolean;
-  "village.peddlerStraps": boolean;
-  "guild.perks": boolean;
-  "hall.meals": boolean;
-  "hall.equipment": boolean;
-  "hall.smithy": boolean;
-  "house.stayInBed": boolean;
-  "house.bedCycle": boolean;
-  "village.saveAnywhere": boolean;
-  "house.chefBubbles": boolean;
-  "house.renameComrades": boolean;
-  "smithy.merchantGear": boolean;
-  "monsterList.bestiary": boolean;
-  "online.play": boolean;
-  "online.marks": boolean;
-  "online.eventQuests": boolean;
-  "boot.skip": "normal" | "title" | "village";
-}
-
-export type WhetstoneKey = keyof WhetstoneSettings;
-
-export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
+const OPTIONS = [
   {
     key: "weapons.elementMotion",
     section: "Weapons",
@@ -1080,7 +995,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     },
     default: "off",
   },
-];
+] as const satisfies readonly OptionDef[];
+
+/** Every option's value, by its key. */
+export type WhetstoneSettings = SettingsOf<typeof OPTIONS>;
+
+export type WhetstoneKey = keyof WhetstoneSettings;
+
+export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = OPTIONS;
 
 /**
  * Mods Whetstone's own discs don't offer as options: gathering nodes on the
