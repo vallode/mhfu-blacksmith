@@ -111,17 +111,19 @@ test("bloodthirst never shares a window with Glass, Bleeding or a Recovery Speed
   assert.ok(seen > 10);
 });
 
-test("bloodthirst drains a point a second of the clock, down to 1, and takes the red with it", () => {
+test("bloodthirst drains a point every two seconds of the clock, down to 1, and takes the red with it", () => {
   const { q } = thirsty(10);
   q.cpu.setU16(RED, 60);
-  run(q, 30);
+  run(q, 59);
+  assert.equal(q.cpu.u16(HP), 10);
+  run(q, 1);
   assert.equal(q.cpu.u16(HP), 9);
   assert.equal(q.cpu.u16(RED), 9, "no red health to win back");
-  run(q, 29);
+  run(q, 59);
   assert.equal(q.cpu.u16(HP), 9);
   run(q, 1);
   assert.equal(q.cpu.u16(HP), 8);
-  run(q, 30 * 20);
+  run(q, 60 * 20);
   assert.equal(q.cpu.u16(HP), 1, "never to a faint");
 });
 
@@ -132,7 +134,7 @@ test("bloodthirst stands still with the clock: a pause, or the clock set at once
   run(q, 10, 1000);
   assert.equal(q.cpu.u16(HP), 100, "the clock set, not ticking");
   run(q, 30, 2);
-  assert.equal(q.cpu.u16(HP), 98, "two ticks a frame: each tick counts");
+  assert.equal(q.cpu.u16(HP), 99, "two ticks a frame: each tick counts");
 });
 
 test("bloodthirst stops once the quest is over", () => {
