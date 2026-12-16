@@ -153,6 +153,16 @@ can stand in for them. On top:
   from: first for the list (`EVENTS_ASK`, a link packet from its port
   20104), then each quest's 1 KB parts (`EVENTS_GET`), at most 40 asks a
   second a player.
+- **New release notices** (`src/releases.ts`). The server reads the
+  Whetstone site's `releases.json` (each release's version, written by
+  `apps/whetstone/build.mjs`) at start and every 10 minutes, from
+  `RELEASES_URL` (default `https://whetstone.vallode.com/releases.json`; empty
+  turns notices off), and logs the newest when it changes. A failed reading
+  keeps the last good one. When a disc's village Online comes on, it names
+  its version (`RELEASE_ASK`, a link packet from the ghosts' port 20100); if a
+  newer release is out, the hub answers with the newest version, and the disc
+  shows a window in town saying so, once a session. At most one answer a
+  second a player.
 - **Hunter's Pact votes** (`src/pacts.ts`). On an online quest, each disc
   sends PACT from its port 20105 to the beacon every second until the vote
   is decided; the server waits for the hunters out on the quest, hands them

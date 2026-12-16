@@ -101,7 +101,7 @@ const BLOBS = {
   // More pouch slots: the Guild perks' (linked with guild.perks), or ModsOptions.pouchSlots for testing.
   pouchSlots: [["pouch-slots.c"], "src/blob"],
   villageGhosts: [
-    ["village-ghosts.c", "link.c", "ghost-gear.c"],
+    ["village-ghosts.c", "link.c", "release-notice.c", "ghost-gear.c"],
     "src/blob",
     ["-mhard-float", "-msingle-float"],
   ],
@@ -110,6 +110,8 @@ const BLOBS = {
   hunterMarks: [["hunter-marks.c"], "src/blob"],
   eventQuests: [["event-quests.c"], "src/blob"],
   linkTest: [["link-test.c"], "test"],
+  // release-notice.c alone, which the village ghosts' object links in, for test/intro.test.ts.
+  releaseNoticeTest: [["release-notice.c"], "test"],
   demo: [["test/demo.c"], "test"],
   siphashTest: [["test/siphash.c"], "test"],
   commonTest: [["test/common-a.c", "test/common-b.c"], "test", ["-fcommon"]],

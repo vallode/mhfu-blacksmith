@@ -23,6 +23,7 @@
  * (apps/adhoc-server/src/link.ts): an 8-byte header, the magic 'LNK1', a
  * type byte and three zeros, then the body.
  */
+#include "beacon.h"
 #include "rf.h"
 #include "rf-util.h"
 #include "siphash.h"
@@ -36,8 +37,8 @@ void rf_ghost_save_name(u16 *to);
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 __attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
 
-#define MAGIC 0x314b4e4c /* 'LNK1' */
-#define HEADER 8
+#define MAGIC RF_LINK_MAGIC
+#define HEADER RF_LINK_HEADER
 enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET, ENTER, LINKED, WRONG };
 #define ID_LEN 16
 #define KEY_LEN 16
@@ -68,12 +69,6 @@ static u32 nonzero(const u8 *p, u32 n) {
 
 static u32 linked(void) { return data && nonzero(data->discord_id, ID_LEN); }
 
-static void header(u8 *out, u32 type) {
-  *(u32 *)out = MAGIC;
-  out[4] = (u8)type;
-  out[5] = out[6] = out[7] = 0;
-}
-
 static void copy(u8 *to, const u8 *from, u32 n) {
   for (u32 k = 0; k < n; k++) to[k] = from[k];
 }
@@ -91,7 +86,7 @@ static void take_name(const u8 *from) {
 static void hello(void) {
   u32 out[(HEADER + ID_LEN + NAME_WORDS * 2) / 4];
   u8 *p = (u8 *)out;
-  header(p, HELLO);
+  rf_link_header(p, HELLO);
   copy(p + HEADER, data->discord_id, ID_LEN);
   rf_ghost_save_name((u16 *)(p + HEADER + ID_LEN));
   rf_ghost_to_beacon(out, sizeof out);
@@ -103,7 +98,7 @@ static void prove(const u8 *nonce) {
   copy(message + NONCE_LEN, rf_ghost_own_mac(), 6);
   u32 out[(HEADER + ID_LEN + TAG_LEN) / 4];
   u8 *p = (u8 *)out;
-  header(p, PROOF);
+  rf_link_header(p, PROOF);
   copy(p + HEADER, data->discord_id, ID_LEN);
   rf_siphash24(data->discord_key, message, sizeof message, p + HEADER + ID_LEN);
   rf_ghost_to_beacon(out, sizeof out);
@@ -139,7 +134,7 @@ static const char *confirm_glyph(void) {
 static void enter(void) {
   u32 out[(HEADER + 8 + ID_LEN + NAME_WORDS * 2) / 4];
   u8 *p = (u8 *)out;
-  header(p, ENTER);
+  rf_link_header(p, ENTER);
   copy(p + HEADER, presses, PRESSES);
   p[HEADER + 6] = p[HEADER + 7] = 0;
   copy(p + HEADER + 8, data->discord_id, ID_LEN);
