@@ -593,11 +593,34 @@ const DRY_HEAL_SIGNATURE = masked([
 ]);
 /** The `jal pouch_slot` in `DRY_USE_SIGNATURE`, in bytes from its start; its delay slot is `lhu $a1, 0x648($s2)`. */
 const DRY_USE_POUCH_CALL = 15 * 4;
+/**
+ * The red bar coming back, in the hunter's frame (game_task, EU 0x09A69A20):
+ * every 60 frames (15 to 240 with the recovery skills), where the health is
+ * under the red bar, `add_health(hunter, n)` through `vtable[0x68]`, n the
+ * gap or 1 to 3, whichever is less. Its two calls' return addresses are what
+ * Dry lets heal. Masked: 52 words, to the word after the second call.
+ */
+const DRY_REFILL_SIGNATURE = masked([
+  0x3c02089d, 0x8c42c438, 0x7c111e20, 0x9442001c, 0x0043001a, 0x00001010, 0x1440002c, 0x00000000,
+  0x8603041c, 0x860202e4, 0x0043082a, 0x10200027, 0x00000000, 0x00621023, 0x7c029620, 0x96020628,
+  0x10400003, 0x24110001, 0x26220001, 0x7c028e20, 0x02002021, 0x0e236ba6, 0x24050020, 0x304300ff,
+  0x24020001, 0x5462000a, 0x7c121e20, 0x920205fe, 0x28410003, 0x50200004, 0x26220002, 0x26220001,
+  0x10000002, 0x7c028e20, 0x7c028e20, 0x7c121e20, 0x7c111620, 0x0062102a, 0x54400008, 0x8e190000,
+  0x8e190000, 0x02202821, 0x8f390068, 0x0320f809, 0x02002021, 0x10000005, 0x00000000, 0x02402821,
+  0x8f390068, 0x0320f809, 0x02002021, 0x86020442,
+]);
+/** Where `DRY_REFILL_SIGNATURE`'s two `add_health` calls return to, in bytes from its start. */
+export const DRY_REFILL_RETURNS = [45 * 4, 51 * 4] as const;
 
 export interface DryHooks {
   entryHooks: EntryHook[];
   calls: LoaderCall[];
+  /** The red bar's refill calls' return addresses, the heals Dry lets through. */
+  externs: { rf_pact_refill: number; rf_pact_refill_more: number };
 }
+
+/** Dry's externs where its hooks weren't found: never read, an extern's address just has to be one. */
+const NO_DRY = { rf_pact_refill: 1, rf_pact_refill_more: 1 };
 
 /** Dry's hooks on this disc, or why they can't be had. */
 export function findDryHooks(
@@ -616,13 +639,14 @@ export function findDryHooks(
   const at = segmentWords(eboot, segment);
   const { reader, loadBase } = gameTask.ovl;
   const game = reader.buf;
-  const [use] = findUnique(
+  const [use, refill] = findUnique(
     game,
     { offset: 0, vaddr: loadBase, size: game.length },
-    [DRY_USE_SIGNATURE],
+    [DRY_USE_SIGNATURE, DRY_REFILL_SIGNATURE],
     maskImmediates,
   );
   if (use == null) return "this game's item use code doesn't match";
+  if (refill == null) return "this game's red health code doesn't match";
   const call = use + DRY_USE_POUCH_CALL;
   const jal = word(game, call - loadBase);
   if (jal >>> 26 !== 0x03) return "this game's item use code doesn't match";
@@ -644,6 +668,10 @@ export function findDryHooks(
       },
     ],
     calls: [{ call, target: jumpTarget(jal, call), overlay: gameTask, site: "rf_pact_dry_site" }],
+    externs: {
+      rf_pact_refill: refill + DRY_REFILL_RETURNS[0],
+      rf_pact_refill_more: refill + DRY_REFILL_RETURNS[1],
+    },
   };
 }
 
@@ -847,6 +875,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           rf_pact_rest: typeof rest === "string" ? 0 : rest.target,
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
+          ...(typeof dry === "string" ? NO_DRY : dry.externs),
         },
         data,
         ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),

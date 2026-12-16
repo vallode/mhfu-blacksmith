@@ -133,9 +133,13 @@ What it hooks (`findDryHooks`, found by signature on every disc):
 - **Use:** item use `item_use(hunter, mode)` (EU 0x09AA7480) looks up the slot
   in hand with `pouch_slot(save, hunter+0x648)` first; a count of 0 takes the
   game's own refusal (sound 0x15, and in mode 1 the hunter's `end` call). Hook 8
-  takes that call and answers a healing item's slot with an empty one. Every
-  use goes through it: drinking and eating (action `+0x299`), and the effect
-  lands later, in the dispatcher (EU 0x09AAB210).
+  takes that call, makes it itself, and answers a healing item's slot with an
+  empty one. Every use goes through it: drinking and eating (action `+0x299`),
+  and the effect lands later, in the dispatcher (EU 0x09AAB210). The slot is
+  the live pouch's (save `+0x6AEA6`, or where More pouch slots moved it), not
+  the save's `+0x43C8`: the game copies one to the other only as the quest
+  starts and ends, so what the quest hands out (a supply box's First-Aid Meds)
+  and uses is only in the live one.
 - **Icon:** the item icon routine (EU 0x0882E0D0, `icon(hud, item, x, y, w, h,
 ..)`, whose last arguments are in `$t0`, `$t1`) draws the item bar's icon and
   the START menu's pouch. An entry hook (with the ten registers its
@@ -147,6 +151,12 @@ s16 delta)`, `vtable[0x68]` of the hunter class; items' effects call it with
   delta to 0 when it's positive on the quest's hunter with health left. The
   Hunting Horn's songs, a Comrade's heal (also `vtable[0x68]`, with 20 or 40)
   and another hunter's items reach it. Not seen in game yet for the Horn.
+- **Red bar:** its refill (game_task EU 0x09A69A20, in the hunter's frame:
+  every 60 frames, 15 to 240 with the recovery skills, where the health is
+  under the red bar) heals through the same `vtable[0x68]`, by the gap or 1
+  to 3, whichever is less. The heal hook lets a call through when its `$ra`
+  is one of the refill's two calls' (EU 0x09A69AD4 and 0x09A69AEC), found by
+  signature; without it Dry isn't offered.
 
 The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
 has no clip, and shoots from coatings), one of them a window (one group), and a pact

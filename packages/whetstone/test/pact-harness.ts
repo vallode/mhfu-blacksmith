@@ -9,6 +9,7 @@ import {
   pactObjects,
 } from "../src/patches/pact.js";
 import { type PactPool } from "../src/patches/pact-pool.js";
+import { POUCH_GAME_AT } from "../src/patches/pouch-slots.js";
 import {
   encodeCapturable,
   encodeDrops,
@@ -50,6 +51,15 @@ export const POUCH = SAVE + 0x43c8;
 export const ITEM_BOX = SAVE + 0x3428;
 /** The hunter's copy of the pouch, which the game uses in a quest. */
 export const HUNTER_POUCH = HUNTER + 0x568;
+/**
+ * The live pouch (W), which item use reaches through `pouch_slot`, without
+ * pouch-slots.c: the quest's pickups and uses change it, not the save's.
+ */
+export const LIVE_POUCH = SAVE + POUCH_GAME_AT;
+/** The game's `pouch_slot(save, slot)` (EU 0x08856884): W's slot, the first past its bound. */
+export const POUCH_SLOT_FN = 0x08856884;
+/** Where the red bar's two refill calls of add_health return to (EU, game_task). */
+export const REFILL_RETURNS = [0x09a69ad4, 0x09a69aec] as const;
 export const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -69,6 +79,8 @@ export const EXTERNS = {
   rf_pact_test: 1,
   rf_pact_dry: 1,
   rf_pact_dry_site: 20,
+  rf_pact_refill: REFILL_RETURNS[0],
+  rf_pact_refill_more: REFILL_RETURNS[1],
   rf_pact_rest: 0x09a6a1d0, // stamina_add (EU): Winded and Exhausted
   rf_pact_perks: 0x08a70000,
   rf_pact_hunt: 2,
@@ -286,6 +298,11 @@ export function quest(
   // The game's own free-slot routine, over a box of `boxSlots`.
   cpu.load(FREE_SLOT_FN, FREE_SLOT_EU);
   cpu.native.set(BOX_SLOTS_FN, () => boxSlots);
+  // pouch_slot(save, slot): W's slot, slot 0 past the bound (25: the 24 and the bow's marker).
+  let livePouch = LIVE_POUCH;
+  let bound = 25;
+  const slotAt = (slot: number) => livePouch + (slot < bound ? slot : 0) * 4;
+  cpu.native.set(POUCH_SLOT_FN, () => slotAt(cpu.reg[5]! >>> 0));
   // quest_cleared(save, id), where a test gives it.
   if (cleared) cpu.native.set(CLEARED_FN, () => cleared(cpu.reg[5]! >>> 0));
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
@@ -628,17 +645,29 @@ export function quest(
       for (let k = 0; k < areas; k++) cpu.setU16(stages + k * 2, CAMP + k);
     },
     /**
+     * Where `pouch_slot` finds the live pouch, `at`, and its bound: pouch-slots.c moves W and
+     * writes the bound for its slots (and the bow's marker).
+     */
+    setLivePouch: (at: number, slots = 24) => {
+      livePouch = at;
+      bound = slots + 1;
+    },
+    /**
      * The game's item use looking at the pouch slot in hand (hook 8, the site Dry's call has):
-     * what the blob answered with, or null where it left the game's own call to run.
+     * what the blob answered with, or null where the game's own slot is what it gets (the
+     * blob's call of it, or the game's own call).
      */
     useSlot: (slot: number) => {
       const m = 0x09b20000;
       cpu.write(m, Buffer.alloc(0x38));
+      cpu.setU32(m, SAVE);
       cpu.setU32(m + 4, slot);
       cpu.setU32(m + 24, EXTERNS.rf_pact_dry_site);
+      cpu.setU32(m + 28, POUCH_SLOT_FN);
       cpu.call(blob.symbols.get("rf_hook8")!, [m]);
       if (!cpu.u32(m + 32)) return null;
       const at = cpu.u32(m + 36);
+      if (at === slotAt(slot)) return null;
       return { item: cpu.u16(at), count: cpu.u16(at + 2) };
     },
     /**
@@ -655,12 +684,13 @@ export function quest(
       return { fills: fills.map((f) => f.slice(0, 8)), layer: cpu.u8(HUD + 0x534) };
     },
     /**
-     * The hunter's health change (hook 13) of `delta` on `hunter` (the quest's own by default):
-     * the change the game goes on with.
+     * The hunter's health change (hook 13) of `delta` on `hunter` (the quest's own by default),
+     * called from `ra` (some other code than the red bar's refill by default): the change the
+     * game goes on with.
      */
-    healHook: (delta: number, hunter = HUNTER) => {
+    healHook: (delta: number, hunter = HUNTER, ra = 0x09a70000) => {
       const regs = 0x09b22000;
-      cpu.load(regs, [hunter, delta >>> 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      cpu.load(regs, [hunter, delta >>> 0, 0, 0, 0, ra, 0, 0, 0, 0]);
       cpu.call(blob.symbols.get("rf_hook13")!, [regs]);
       return (cpu.u32(regs + 4) << 16) >> 16;
     },

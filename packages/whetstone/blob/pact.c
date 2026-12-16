@@ -34,6 +34,9 @@
 /* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
 extern const u8 rf_pact_dry[];
 extern const u8 rf_pact_dry_site[];
+/* Dry: where the red bar's refill calls add_health return to, the heals it lets through (rf_hook13) */
+extern const u8 rf_pact_refill[];
+extern const u8 rf_pact_refill_more[];
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
 extern const u8 rf_pact_combine_id[]; /* the quest START menu's Combine's label ID */
