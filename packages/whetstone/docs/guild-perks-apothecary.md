@@ -50,6 +50,14 @@ What it goes by (EU addresses; found by signature on every disc):
   the blob rewrites the five words after it (from the quest frame, only
   while they're still the game's) to store its answer as both rates, so it
   answers 2.0, 3.4, or with a Quick perk 3.0 or 5.1.
+- The blob tells which code is there by reading it back, but never a word
+  that starts a JIT block: the return address of the hooked call does, and
+  PPSSPP before 2.0 (its builds before 2026-10-11) writes its own word (an
+  emuhack, `0x68xxxxxx`) over the first instruction of every block it has
+  compiled. Reading that word left the perks working on a quest's first
+  drink only. Its answers with Quick Eating are floats with a low byte of 1
+  (3.39998, 5.09998), which the game's code would read as has_skill's 1, so
+  no answer is wrong whichever code is there.
 - A roll perk does what × does with the weapon sheathed (EU 0x09A9A474):
   with the run held (`+0x49E` at least 0x55) and 75 stamina (`+0x55A`),
   set_state(hunter, 0, 0x1C, 4), else set_state(hunter, 0, 8, 0)
