@@ -34,10 +34,20 @@
  *   frame, only while it's still the game's) to store the call's result as
  *   both rates, or skip the store on 0. The blob then answers with the rate:
  *   the game's 2.0 or 3.4, half as fast again with a Quick perk (3.0 or
- *   5.1, so it stacks with Quick Eating). With a Roll perk, a × press does
- *   what × does with the weapon sheathed (the game's own branch, EU
- *   0x09A9A474): with the run held and 75 stamina, set_state(hunter, 0,
- *   0x1C, 4), else set_state(hunter, 0, 8, 0); the answer is then 0.
+ *   5.1, so it stacks with Quick Eating). With a Roll perk, a × press on any
+ *   frame of the flex does what × does with the weapon sheathed (the game's
+ *   own branch, EU 0x09A9A474): with the run held and 75 stamina,
+ *   set_state(hunter, 0, 0x1C, 4), else set_state(hunter, 0, 8, 0); the
+ *   answer is then 0.
+ *
+ * Reading the rewritten code back: the code after the rate check is the
+ * return address of a call, so an emulator's JIT starts a block there, and
+ * PPSSPP before 2.0 writes its own word (an emuhack, 0x68xxxxxx) over a
+ * block's first instruction in PSP memory once it has compiled it. So the
+ * blob never reads a word that starts a block, in either code: the game's
+ * starts blocks at its first and fifth words (the bnel's fall-through), the
+ * blob's at its first and third (the beqz's). Its second to fourth words
+ * tell the game's code, its second and fourth the blob's.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -127,9 +137,11 @@ static u32 ap_stage(u32 item) {
 #define AP_ROLL_STAMINA 75
 /* The flex's rates: the game's, without and with Quick Eating, and half as fast again. */
 #define AP_RATE 0x40000000       /* 2.0f */
-#define AP_RATE_EATING 0x4059999a /* 3.4f */
+/* The answers with Quick Eating have a low byte of 1, as has_skill's has, and the others don't,
+ * so that even the game's code, which reads only that byte, would take the right rate. */
+#define AP_RATE_EATING 0x40599901 /* 3.39998f */
 #define AP_RATE_QUICK 0x40400000  /* 3.0f */
-#define AP_RATE_QUICK_EATING 0x40a33333 /* 5.1f */
+#define AP_RATE_QUICK_EATING 0x40a33301 /* 5.09998f */
 #define AP_DRIP_FRAMES 3
 
 /* The code after the rate check: the game's five words, and the blob's, which store the call's
@@ -149,16 +161,20 @@ static const u32 ap_blob_code[AP_REWRITE] = {
     0x10000007, /* b exit */
     0xae0200d4, /* sw $v0, 0xd4($s0) */
 };
-static int ap_code_is(const u32 *code) {
+/* Which words tell each code: none starts a JIT block (see the header). */
+#define AP_GAME_WORDS 0x0e /* words 1, 2 and 3 */
+#define AP_BLOB_WORDS 0x0a /* words 1 and 3 */
+static int ap_code_is(const u32 *code, u32 words) {
   const u32 *w = (const u32 *)rf_perks_apothecary_rate;
   for (u32 k = 0; k < AP_REWRITE; k++) {
-    if (w[k] != code[k]) return 0;
+    if ((words >> k & 1) && w[k] != code[k]) return 0;
   }
   return 1;
 }
+static int ap_rewritten(void) { return ap_code_is(ap_blob_code, AP_BLOB_WORDS); }
 /* The game_task overlay can be loaded again, so this checks every quest frame. */
 static void ap_code(void) {
-  if (!ap_code_is(ap_game_code)) return;
+  if (!ap_code_is(ap_game_code, AP_GAME_WORDS)) return;
   u32 *w = (u32 *)rf_perks_apothecary_rate;
   for (u32 k = 0; k < AP_REWRITE; k++) w[k] = ap_blob_code[k];
   sceKernelDcacheWritebackAll();
@@ -205,19 +221,18 @@ static void ap_effect(struct rf_menu *m) {
   rf_call8(rf_perks_apothecary_end, (u32)h, 0, 4, 0, 0, 0, 0, 0);
 }
 
-/* The rate check: the rate, or a roll out and 0. */
+/* The rate check: the rate, or a roll out and 0. The rate is a float whichever code is there
+ * (see AP_RATE_EATING); the roll only with the blob's, which skips the store on 0. */
 static void ap_rate(struct rf_menu *m) {
   u8 *h = (u8 *)m->args[0];
   const u32 *a = m->args;
   const s32 skill = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
   m->handled = 1;
-  m->result = skill;
-  if (!ap_code_is(ap_blob_code)) return;
   const int eating = (skill & 0xff) == 1;
   const u32 stage = h[UNIT_ACTION_GROUP] == 0 && h[UNIT_ACTION] == AP_FLEX ? ap_stage(*(const u16 *)(h + HUNTER_TOOL)) : 0;
   m->result = (s32)(stage ? (eating ? AP_RATE_QUICK_EATING : AP_RATE_QUICK)
                           : (eating ? AP_RATE_EATING : AP_RATE));
-  if (stage < 2 || !(*(const u32 *)(h + AP_PRESSED) & AP_CROSS)) return;
+  if (stage < 2 || !(*(const u32 *)(h + AP_PRESSED) & AP_CROSS) || !ap_rewritten()) return;
   if (*(const u16 *)(h + AP_RUN) >= AP_RUN_HELD) {
     if (*(const s16 *)(h + HUNTER_STAMINA) < AP_ROLL_STAMINA) return;
     rf_call8(rf_perks_apothecary_state, (u32)h, 0, 0x1c, 4, 0, 0, 0, 0);
