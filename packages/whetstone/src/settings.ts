@@ -954,6 +954,14 @@ const OPTIONS = [
     default: "title",
   },
   {
+    key: "boot.loadPacing",
+    section: "Boot",
+    label: "Load pacing",
+    help: "Quest departures, area changes and trips between the village, the house, the farm and the Gathering Hall wait fewer frames between the files they read.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.swapConfirm",
     section: "Buttons",
     label: "Swap × and ○",
