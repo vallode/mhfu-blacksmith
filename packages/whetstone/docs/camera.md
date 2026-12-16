@@ -1,8 +1,9 @@
 # Camera
 
-`camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt` and
-`camera.target` (Modifications → Camera in randomfu's web app), and the Screen
-ratio, Field of view, Camera distance, Camera tilt and Target camera settings
+`camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt`,
+`camera.startTilt` and `camera.target` (Modifications → Camera in randomfu's
+web app), and the Screen ratio, Field of view, Camera distance, Camera tilt,
+Starting tilt and Target camera settings
 in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). The option
 picks what a disc starts with; the menu changes it in game, and the save keeps
 it. Like the HUD options, the code goes on every disc. Played on EU at `wider`
@@ -45,6 +46,13 @@ What the game does:
   read: 201 have the EBOOT's presets with preset 2's first word -501.3, 50
   the EBOOT's with preset 4 200 back, and preset 1 is 270, 490, 170 in all
   but st227.
+- Setting the camera up (EU 0x08812A08, JP 0x088137C8, called from two
+  places in the EBOOT) puts the level back on 3, preset 2, with
+  `addiu v1, zero, 3; sb v1, 0x14(s0)` (EU 0x08812AFC, JP and FUC
+  0x088138BC); vanilla EU savestates in the Hall, the Kitchen and a quest
+  all had level 3. FUComplete's vertical camera setting writes
+  CONFIG.BIN's +0x16 into that immediate as it boots (`VertCamSet` in
+  `modloader/preloader_exec.asm`).
 
 How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
 
@@ -225,6 +233,24 @@ quest's HUD.
   at +0x14 (`rf_camera_level`) was seen in EU's RAM; the code that steps it
   and picks the preset from it, in the EBOOT and game_task, is the same on
   the US and JP discs, struct offsets and all, so tilt is on every disc.
+- **Starting tilt** (`camera.startTilt`, `level` by default; "Starting tilt"
+  in the START menu): the step the camera starts on, as FUComplete's
+  setting picks it: `overhead`, `high`, `raised`, `level` (the game's own)
+  or `low`, the levels 0 to 4. The blob writes the step into the setup's
+  immediate (found by its code and the three words after it, the immediate
+  masked) when it loads and when the setting changes, then flushes the data
+  cache and invalidates the instruction cache. It writes only once a step is
+  chosen, in game (`camera_start`, + 1) or for the disc, and only over a
+  word of that shape, so a FUC disc keeps the step its CONFIG.BIN gave until
+  one is chosen. Choosing one in game also moves the camera there: the
+  game's level with its steps, or smooth tilt's angle (that step's pitch,
+  kept in the save) with smooth tilt, where the level stays on the middle.
+  Only quests use the steps: in town the camera stays on preset 2
+  whatever the level (seen on EU, the level 0 and the camera walking with
+  its usual offset). Seen on EU (PPSSPP headless, 2026-12-16): a disc made
+  with `overhead` enters Pokke with level 0 and the word written, one with
+  `level` has level 3 and the game's word, and departing on a quest with
+  the word written starts at camp on the overhead step.
 
 ## Target camera
 

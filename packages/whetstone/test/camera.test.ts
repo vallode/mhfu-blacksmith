@@ -8,13 +8,16 @@ import {
   SCALE_WORD,
   SCREEN_RATIOS,
   TILT_RATES,
+  START_TILTS,
   aspectFactor,
   cameraObjects,
+  findCameraStart,
   fovScale,
   patchProjection,
   projectionWords,
 } from "../src/patches/camera.js";
 import { READ_WORD, READ_WORDS } from "../src/patches/target-camera.js";
+import { codeSegment } from "../src/patches/mips.js";
 import { HUNTER, SAVE, VADDR, bootBlob, elfWith as elf } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 import { saved } from "./save-data.js";
@@ -148,6 +151,8 @@ const SAVED_ASPECT = saved("camera_aspect");
 const SAVED_TILT = saved("camera_tilt");
 const SAVED_PITCHED = saved("camera_pitched");
 const SAVED_PITCH = saved("camera_pitch");
+/** camera_start: the starting tilt step chosen in game + 1. */
+const SAVED_START = saved("camera_start");
 /** The renderer's tilt step (0 the highest, preset 4, to 4); the pad hook's SceCtrlData. */
 const LEVEL = RENDERER + 0x14;
 const CTRL = 0x09fff000;
@@ -170,6 +175,12 @@ const PRESETS = [
   [0, 400, 220, 195, 80],
 ];
 
+/** EU's camera setup: `addiu v1, zero, 3` (the step it starts on), and the words after it. */
+const START = 0x08812afc;
+const START_WORDS = [0x24030003, 0xa2030014, 0xa2000a80, 0xae000a7c];
+const ADD_SETTING = 0x08870000;
+const CACHE = 0x08870100;
+
 /** The blob linked, with a renderer whose camera uses a stage's block; the disc's choices given. */
 function game(
   fov: number,
@@ -178,8 +189,14 @@ function game(
   tilt = 0,
   level = 0x14 + 1,
   ratio = 0,
+  start: { at?: number; tilt?: number; word?: number } = {},
 ) {
   const externs = {
+    rf_add_setting: ADD_SETTING,
+    rf_camera_start: start.at ?? START,
+    rf_camera_start_tilt: (start.tilt ?? 3) + 1,
+    sceKernelDcacheWritebackAll: CACHE,
+    sceKernelIcacheInvalidateAll: CACHE,
     rf_camera: 0x089cbbe4,
     rf_fov_scale: SCALE,
     rf_aspect_factor: ASPECT,
@@ -198,6 +215,15 @@ function game(
   });
   const { cpu } = g;
   const hooks = g.hooks!;
+  const settings = new Map<string, number>();
+  const flushes = { count: 0 };
+  cpu.native.set(ADD_SETTING, (c) => {
+    const at = c.reg[4]! >>> 0;
+    settings.set(cpu.string(cpu.u32(at)), at);
+    return 0;
+  });
+  cpu.native.set(CACHE, () => (flushes.count++, 0));
+  cpu.setU32(START, start.word ?? START_WORDS[0]!);
   cpu.native.set(PAD_READ, () => 0);
   const clock = { now: 0x10000000, step: FRAME_US };
   cpu.native.set(TIME, () => (clock.now = (clock.now + clock.step) >>> 0));
@@ -224,13 +250,25 @@ function game(
       const at = BLOCK + 0x20 + k * 0x20;
       return [1, 2, 4].map((i) => float(cpu.u32(at + i * 4)));
     });
-  const init = () => g.init(0, SAVE);
+  const init = () => {
+    settings.clear();
+    g.init(0, SAVE);
+  };
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
     cpu.call(hooks.stubs[0]!, [CTRL]);
   };
+  /** A setting of the START menu entry's, by name: its choice now, and choosing one. */
+  const setting = (name: string) => {
+    const at = settings.get(name);
+    if (at === undefined) return undefined;
+    return {
+      get: () => cpu.call(cpu.u32(at + 16)),
+      set: (choice: number) => cpu.call(cpu.u32(at + 20), [choice]),
+    };
+  };
   init();
-  return { cpu, clock, frame, init, presets, writeBlock };
+  return { cpu, clock, flushes, frame, init, presets, setting, writeBlock };
 }
 
 /** The presets `scale` times as far back: eye height, distance, look height. */
@@ -627,4 +665,105 @@ test("tilt stays off where the renderer's level isn't known", () => {
   g.frame(DOWN);
   assert.equal(g.cpu.u32(LEVEL), 0);
   near(g.presets(), expected(1));
+});
+
+// --- Starting tilt ---
+
+test("the camera setup is found by its code, whatever step FUComplete gave it", () => {
+  const find = (eboot: Buffer) => findCameraStart(eboot, codeSegment(eboot)!);
+  assert.equal(find(elfWith(START, START_WORDS)), START);
+  const fuc = [0x24030001, ...START_WORDS.slice(1)];
+  assert.equal(find(elfWith(0x088138bc, fuc)), 0x088138bc);
+  assert.equal(find(elfWith(START, [0x24030003, 0xa2030015])), null);
+});
+
+test("the game's own starting step leaves the setup's word as the disc has it", () => {
+  // A FUComplete disc: its CONFIG.BIN gave the word step 1 at boot.
+  const g = game(0, 0, FOV, 0, 0x14 + 1, 0, { word: 0x24030001 });
+  g.frame();
+  assert.equal(g.cpu.u32(START), 0x24030001);
+  assert.equal(g.flushes.count, 0);
+  assert.equal(g.setting("Starting tilt")!.get(), 3, "the disc's choice");
+});
+
+test("a disc's starting step goes into the setup's word, with the caches flushed", () => {
+  START_TILTS.forEach((name, step) => {
+    if (name === "level") return;
+    const g = game(0, 0, FOV, 0, 0x14 + 1, 0, { tilt: step });
+    assert.equal(g.cpu.u32(START), (0x24030000 | step) >>> 0, name);
+    assert.equal(g.flushes.count, 2, `${name}: the data cache, then the instructions`);
+    // Loaded again: already written, nothing to flush.
+    g.init();
+    assert.equal(g.flushes.count, 2);
+  });
+});
+
+test("a step chosen in game wins over the disc's, the game's own step included", () => {
+  const g = game(0, 0, FOV, 0, 0x14 + 1, 0, { tilt: 0 });
+  g.cpu.setU32(START, 0x24030001);
+  g.cpu.setU8(SAVED_START, 3 + 1);
+  g.init();
+  assert.equal(g.cpu.u32(START), 0x24030003, "LEVEL chosen: written, over FUComplete's");
+  assert.equal(g.setting("Starting tilt")!.get(), 3);
+});
+
+test("a word that isn't the setup's is left alone", () => {
+  const g = game(0, 0, FOV, 0, 0x14 + 1, 0, { tilt: 0, word: 0x24040003 });
+  assert.equal(g.cpu.u32(START), 0x24040003);
+  assert.equal(g.flushes.count, 0);
+});
+
+test("choosing a step in game keeps it and moves the camera there with the game's steps", () => {
+  const g = game(0, 0);
+  g.frame();
+  const start = g.setting("Starting tilt")!;
+  start.set(0);
+  assert.equal(g.cpu.u8(SAVED_START), 1);
+  assert.equal(g.cpu.u32(START), 0x24030000);
+  assert.equal(g.cpu.u32(LEVEL), 0, "the overhead step now");
+  assert.equal(start.get(), 0);
+  // Out of range: nothing.
+  start.set(5);
+  assert.equal(g.cpu.u8(SAVED_START), 1);
+  assert.equal(g.cpu.u32(LEVEL), 0);
+});
+
+test("with smooth tilt, choosing a step turns the camera to that step's angle and keeps it", () => {
+  const g = game(0, 0, FOV, smooth);
+  g.frame();
+  near(g.presets(), tilted(sineOf([270, 490, 170])), "the usual camera");
+  g.setting("Starting tilt")!.set(1); // preset 0, close and looking down
+  assert.equal(g.cpu.u32(LEVEL), 2, "smooth tilt keeps the level on the middle");
+  g.frame();
+  const high = sineOf([300, 160, 184]);
+  near(g.presets(), tilted(high), "the high step's angle");
+  assert.equal(g.cpu.u8(SAVED_PITCHED), 1);
+  assert.ok(Math.abs(savedPitch(g.cpu) - high) < 1e-4);
+});
+
+test("with smooth tilt, a step chosen before any block is seen only keeps the choice", () => {
+  const g = game(0, 0, FOV, smooth);
+  g.setting("Starting tilt")!.set(0);
+  assert.equal(g.cpu.u8(SAVED_START), 1);
+  assert.equal(g.cpu.u8(SAVED_PITCHED), 0);
+  assert.equal(g.cpu.u32(START), 0x24030000);
+});
+
+test("choosing a step with no renderer only keeps the choice", () => {
+  const g = game(0, 0);
+  g.cpu.setU32(0x089cbbe4, 0);
+  g.setting("Starting tilt")!.set(1);
+  assert.equal(g.cpu.u8(SAVED_START), 2);
+  assert.equal(g.cpu.u32(START), 0x24030001);
+  assert.equal(g.cpu.u32(LEVEL), 2);
+});
+
+test("no starting tilt where the setup or the renderer's level isn't known", () => {
+  const unfound = game(0, 0, FOV, 0, 0x14 + 1, 0, { at: 1, tilt: 0 });
+  assert.equal(unfound.setting("Starting tilt"), undefined);
+  assert.equal(unfound.cpu.u32(START), 0x24030003);
+  assert.ok(unfound.setting("Camera tilt"), "tilt itself stays");
+  const noLevel = game(0, 0, FOV, 0, 1, 0, { tilt: 0 });
+  assert.equal(noLevel.setting("Starting tilt"), undefined);
+  assert.equal(noLevel.cpu.u32(START), 0x24030003);
 });

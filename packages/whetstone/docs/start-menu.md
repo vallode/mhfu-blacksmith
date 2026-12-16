@@ -32,7 +32,7 @@ goes on into a second page as up and down reach it. The window has room for
 they were added. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
-`camera_fov`, `camera_distance`, `camera_tilt`,
+`camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
 `left_handed`, `true_values`, `area_exits`, `sharpness_edge` and `button_icons` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window

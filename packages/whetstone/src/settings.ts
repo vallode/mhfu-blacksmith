@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
+  "camera.startTilt": "overhead" | "high" | "raised" | "level" | "low";
   "camera.photoMode": boolean;
   "camera.target": "off" | "tap" | "follow";
   "hud.monsterHp": "off" | "painted" | "always";
@@ -383,6 +384,28 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "steps",
+  },
+  {
+    key: "camera.startTilt",
+    section: "Camera",
+    label: "Starting tilt",
+    help: "Which of the five D-pad up and down steps the camera starts on in a quest, like FUComplete's vertical camera setting.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        {
+          value: "overhead",
+          label: "Overhead",
+          help: "The highest step: close, looking well down.",
+        },
+        { value: "high", label: "High", help: "Close behind, looking down." },
+        { value: "raised", label: "Raised", help: "A little above, looking slightly down." },
+        { value: "level", label: "Level", help: "The game's own: about level with your hunter." },
+        { value: "low", label: "Low", help: "The lowest step: looking up." },
+      ],
+    },
+    default: "level",
   },
   {
     key: "camera.photoMode",
