@@ -9,6 +9,8 @@ import { saved } from "./save-data.js";
 
 const HUNTER = 0x09b30000;
 const MONSTER = 0x09b40000;
+/** `struct rf_load` (`blob/rf.h`), for the quest-load hook. */
+const LOAD = 0x09b50000;
 /** The game's pause: 1 its own, 2 stopped (the pact's window, photo mode), 4 unpausing. */
 const PAUSE = SAVE + 0x6af1a;
 const GUILD_POINTS = SAVE + 0x696ec;
@@ -98,6 +100,11 @@ function quest({ found = true } = {}) {
     cpu.setU32(HUD + 0x1230, time);
     g.hook(0, HUD);
   };
+  /** A quest load: the quest-load hook (the blob's hook 3). */
+  const load = (phase = 1) => {
+    cpu.setU32(LOAD + 16, phase); // RF_LOAD_DEPART
+    g.hook(3, LOAD);
+  };
   /** Each map view's answer for the monster. */
   const map = (species: number, opts = {}) => {
     monster(species, opts);
@@ -115,6 +122,7 @@ function quest({ found = true } = {}) {
     cpu,
     own,
     frame,
+    load,
     map,
     captor,
     mapChecks: () => mapChecks,
@@ -131,10 +139,13 @@ test("Sighting shows its monster on every map view for the quest's first 10 seco
   assert.deepEqual(q.map(42), [1, 1, 1], "Gold Rathian, its rare species");
   assert.equal(q.mapChecks(), 0, "the game's test didn't run");
 
-  // Another monster, a monster not in the area, and an inactive one: the game's own test.
+  // Another monster, an inactive one and one with no hunter in the HUD: the game's own test.
   assert.deepEqual(q.map(11), [0, 0, 0], "Rathalos");
-  assert.deepEqual(q.map(1, { area: 101 }), [0, 0, 0], "in another area");
+  assert.deepEqual(q.map(1, { area: 101 }), [1, 1, 1], "in another area");
   assert.deepEqual(q.map(1, { active: false }), [0, 0, 0], "not active");
+  q.cpu.setU32(HUD + 0x530, 0);
+  assert.deepEqual(q.map(1), [0, 0, 0], "no hunter in the HUD");
+  q.cpu.setU32(HUD + 0x530, HUNTER);
   assert.equal(q.mapChecks(), 9);
 
   // The 300th frame ends Sighting's 10 seconds.
@@ -175,7 +186,23 @@ test("Tracks shows its monster for the whole quest, and a new quest starts Sight
   t.frame();
   for (let k = 1; k < 400; k++) t.frame();
   assert.deepEqual(t.map(1), [1, 1, 1], "Tracks after Sighting's time");
+  assert.deepEqual(t.map(1, { area: 101 }), [1, 1, 1], "Tracks in another area");
+  assert.deepEqual(t.map(1, { active: false }), [0, 0, 0], "inactive");
   assert.deepEqual(t.map(11), [0, 0, 0], "Rathalos isn't covered");
+});
+
+test("a quest load starts Sighting over, even when the new quest's clock is lower", () => {
+  const q = quest();
+  q.own("Rathian Sighting");
+  q.frame(100000);
+  for (let k = 1; k < 400; k++) q.frame(100000);
+  assert.deepEqual(q.map(1), [0, 0, 0], "Sighting ended");
+  q.load();
+  q.frame(50000);
+  assert.deepEqual(q.map(1), [1, 1, 1], "the next quest, with less time");
+  assert.deepEqual(q.map(11), [0, 0, 0], "Rathalos isn't covered");
+  for (let k = 1; k < 300; k++) q.frame(50000);
+  assert.deepEqual(q.map(1), [0, 0, 0], "the next quest's 10 seconds end");
 });
 
 test("Captor shows when the game says the monster can be captured, for its species only", () => {

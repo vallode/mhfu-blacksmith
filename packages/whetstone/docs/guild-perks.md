@@ -136,8 +136,9 @@ a gateway: its planned effect (a large monster's name when it's first seen)
 isn't built, so its panel says it opens the Bestiary, which all 173 of the
 Bestiary's perks lead from, and it does nothing else. The rest:
 
-The Bestiary: a monster's Sighting puts its icon on the map for the quest's
-first 10 seconds, as Psychoserum would, and Tracks for the whole quest. Its
+The Bestiary: a monster's Sighting puts its icon on the map, in any area, for
+the quest's first 10 seconds, as Psychoserum would, and Tracks for the whole
+quest. Its
 Captor pulses its map icon when it can be captured, exactly when Capture
 Guru would. Its Nerve keeps its roars, wind pressure and tremors from
 stopping the hunter, exactly as the skills that block them would (HG
@@ -452,8 +453,9 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   wind handler's 0xD5 check is left alone.
 - The map draws each monster through one test, `(hud, monster)` (EU
   0x08844578), from each of three map views (EU 0x08843100, 0x088437E4 and
-  0x08843F28): whether it's active and in the hunter's area, then whether
-  the map always shows it or Psychoserum, Detect or Autotracker reveals it.
+  0x08843F28): whether it's active and its area on the map's floor, then
+  whether the map always shows it or Psychoserum, Detect or Autotracker
+  reveals it.
   The icon's colour routine (EU 0x08844A78) asks the game's capture test,
   and only if it can be captured asks for Capture Guru (the call at EU
   0x08844B90); a yes builds the pulsing colour.
