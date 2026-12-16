@@ -122,6 +122,9 @@ export const FREE_SLOT_EU = [
   0x00a3102a, 0x1440fff7, 0x2484000c, 0x3402ffff, 0x8fbf000c, 0x8fb00008, 0x03e00008, 0x27bd0010,
 ];
 export const LARGE = 77;
+/** Marks `em` a large monster's species, as game_task's species table does. */
+export const makeLarge = (cpu: { setU8(at: number, v: number): void }, em: number) =>
+  cpu.setU8(EXTERNS.rf_em_chunks + em * 0x1d0 + 0x14f, 1);
 /** The EBOOT's sharpness level function, and the test weapon's bar: red to 50, orange to 100 ... white to 400. */
 export const LEVEL_FN = 0x088dab94;
 export const CURVE = [50, 100, 150, 200, 250, 400, 400];
@@ -453,7 +456,7 @@ export function quest(
   cpu.setU32(EXTERNS.rf_sound_object, SOUND_OBJECT);
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
   cpu.setU32(UNITS, UNIT_MANAGER); // its slots empty: no Comrade along
-  cpu.setU8(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x14f, 1);
+  makeLarge(cpu, LARGE);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU8(HUD + 0x534, 9);
   cpu.setU8(PRINTER + 0x12f, 1);
@@ -504,6 +507,9 @@ export function quest(
       cpu.setU16(HEADER + 0x640, LARGE);
       cpu.setU16(HEADER + 0x640 + 60, 0xffff);
       cpu.setU8(HEADER + 0x4c, 4);
+      // The goal: hunt it; and in the quest object, left and as set.
+      cpu.load(HEADER + 0x6c, [1, LARGE | (1 << 16)]);
+      for (const at of [0x728, 0x738]) cpu.load(QUEST + at, [0x11, LARGE | (1 << 16)]);
     } else {
       const item = kind === "delivery" ? 300 : 101;
       const count = kind === "delivery" ? 10 : 1;

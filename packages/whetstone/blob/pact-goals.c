@@ -14,7 +14,6 @@ static u32 more(u32 n, u32 percent) { return (n * (100 + percent) + 99) / 100; }
  * less what's been delivered, and the goal is met at 0; the quest's
  * progress shows both. So the count as set is what a delivery asks for.
  */
-#define GOALS 2
 #define GOAL_DELIVERY 0x12 /* in use (0x10), and a delivery (2) */
 #define S_GOAL 4 /* the goal line's offset in a StringPTRs block */
 

@@ -10,7 +10,8 @@
  *
  * `rf_hook9` (ratio.c) calls `rf_button_icons_draw` on each flat draw's GE
  * command block. When a block binds a 256x256 8-bit texture whose icon cells
- * match one of the five sets' FNV-1a hashes, it caches that texture's address
+ * match one of the five sets' FNV-1a hashes (hashed only when two sample
+ * words of its icons are a set's), it caches that texture's address
  * and writes the chosen set's swizzled pixels into it if needed.
  *
  * With Swap X and O on (swap-confirm.c) the circle and cross cells trade pixels,
@@ -139,13 +140,19 @@ static void check_texture(u32 tbp0_lo, u32 tbw0, u32 tsize0, int has_tsize0, u32
   }
   if (addr & 15u) return;
   u8 *tex = (u8 *)addr;
+  const u32 w0 = *(const u32 *)(tex + OFF_8_8), w1 = *(const u32 *)(tex + OFF_24_8);
   const u32 want = wanted();
-  if (tex == cached_tbp0 && *(const u32 *)(tex + OFF_8_8) == set_w0[want] &&
-      *(const u32 *)(tex + OFF_24_8) == set_w1[want]) {
-    return;
-  }
+  if (tex == cached_tbp0 && w0 == set_w0[want] && w1 == set_w1[want]) return;
+  /*
+   * Other sheets of this shape (the quest card's stgicon.tmh) are
+   * drawn every frame, so hashing each would cost ~35k instructions a draw:
+   * only a sheet whose two sample words are a set's can hash as one.
+   */
+  u32 s = 0;
+  while (s < VARIANTS && (w0 != set_w0[s] || w1 != set_w1[s])) s++;
+  if (s == VARIANTS) return;
   const u32 h = hash_swizzled(tex);
-  for (u32 s = 0; s < VARIANTS; s++) {
+  for (s = 0; s < VARIANTS; s++) {
     if (h != set_hashes[s]) continue;
     cached_tbp0 = tex;
     if (s != want) write_icons(tex, want);

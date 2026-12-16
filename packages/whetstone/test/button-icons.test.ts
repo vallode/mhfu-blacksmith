@@ -270,3 +270,76 @@ test("button-icons.c draws the circle and cross cells traded while Swap X and O 
   cpu.call(drawFn, [CMDS, cmds.length]);
   assert.deepEqual(readIconPixels(cpu, TEX), traded(packed[3]!));
 });
+
+test("button-icons.c hashes a 256x256 8-bit texture only when its sample pixels are a set's", () => {
+  const base = makeHudSheet();
+  const { data } = buildAllSetsData(base);
+  const g = bootBlob({
+    objects: buttonIconsObjects(),
+    externs: {
+      sceKernelDcacheWritebackAll: DCACHE_WB,
+      rf_add_setting: ADD_SETTING,
+      rf_button_icons_mode: 2, // xbox as disc default
+    },
+    data: { rf_button_icons_data: data },
+  });
+  const { cpu } = g;
+  let wbCount = 0;
+  cpu.native.set(DCACHE_WB, () => {
+    wbCount++;
+    return 0;
+  });
+  cpu.native.set(ADD_SETTING, () => 0);
+  g.init(0, SAVE);
+  const drawFn = g.symbol("rf_button_icons_draw");
+  /** A draw of `tex` that fails as a runaway past `limit` steps: a hash takes tens of thousands. */
+  const draw = (tex: number, limit: number) => {
+    const cmds = geCommands(tex);
+    writeCmds(cpu, CMDS, cmds);
+    cpu.call(drawFn, [CMDS, cmds.length], limit);
+  };
+  const QUICK = 2_000;
+  const sheet = (edit: (img: SheetImage) => void) => {
+    const img = new SheetImage(Buffer.from(base.pixels), base.width, base.palette);
+    edit(img);
+    return swizzle(img.pixels, 256, 256);
+  };
+
+  // Neither sample word a set's (another sheet, as the quest card's): no hash, untouched.
+  cpu.write(OTHER_TEX, Buffer.alloc(256 * 256, 123));
+  draw(OTHER_TEX, QUICK);
+  assert.equal(wbCount, 0);
+  assert.ok(cpu.bytes(OTHER_TEX, 256 * 256).every((b) => b === 123));
+
+  // The first sample word a set's, the second not: no hash.
+  cpu.write(
+    OTHER_TEX,
+    sheet((img) => img.set(25, 8, 200)),
+  );
+  draw(OTHER_TEX, QUICK);
+  assert.equal(wbCount, 0);
+
+  // The second a set's, the first not: no hash.
+  cpu.write(
+    OTHER_TEX,
+    sheet((img) => img.set(9, 8, 200)),
+  );
+  draw(OTHER_TEX, QUICK);
+  assert.equal(wbCount, 0);
+
+  // Both a set's but the sheet isn't one (a pixel elsewhere differs): hashed, and left alone.
+  const lookalike = sheet((img) => img.set(40, 4, 200));
+  cpu.write(OTHER_TEX, lookalike);
+  assert.throws(() => draw(OTHER_TEX, QUICK), /runaway/);
+  draw(OTHER_TEX, 50_000_000);
+  assert.equal(wbCount, 0);
+  assert.deepEqual(cpu.bytes(OTHER_TEX, 256 * 256), lookalike);
+
+  // The PSP's own sheet: hashed, found and drawn as the disc's set.
+  cpu.write(TEX, swizzle(base.pixels, 256, 256));
+  draw(TEX, 50_000_000);
+  assert.equal(wbCount, 1);
+  // Once it holds the set, a draw of it is quick again.
+  draw(TEX, QUICK);
+  assert.equal(wbCount, 1);
+});
