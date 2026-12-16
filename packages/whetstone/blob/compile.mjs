@@ -122,7 +122,7 @@ export async function buildBlobs(packageDir, blobs) {
     .filter((file) => file.endsWith("-object.ts") && !targets.has(file))
     .map((file) => path.relative(process.cwd(), file));
   if (check && strays.length) {
-    console.error(`No BLOBS entry in blob/build.mjs writes:\n  ${strays.join("\n  ")}`);
+    console.error(`Nothing blob/build.mjs builds writes:\n  ${strays.join("\n  ")}`);
     process.exitCode = 1;
   }
   if (stale.length) {

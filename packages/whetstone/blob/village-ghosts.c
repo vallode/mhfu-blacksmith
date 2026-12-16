@@ -42,6 +42,7 @@
  * The socket also carries link.c's packets (Link to Discord), to and from
  * the beacon's MAC, which Whetstone's server announces in the group.
  */
+/* @fpu */
 #include "beacon.h"
 #include "ghost-gear.h"
 
