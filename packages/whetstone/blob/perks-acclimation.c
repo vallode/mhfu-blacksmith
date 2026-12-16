@@ -14,9 +14,9 @@
  * modifiers, and doubles what it returned while the perk owns the quest's
  * map. That is the same store the game makes, only twice the time.
  *
- * The map is the stage manager's u32 at +0x284, as the Natives use it; the
- * stage manager global is found per disc and handed in here, rather than
- * reusing the climate track's extern.
+ * The map is the stage manager's u32 at +0x284; the stage manager global is
+ * found per disc and handed in here, rather than reusing another track's
+ * extern.
  *
  * Hot and Cool Drinks are the same two calls whichever drink they are: the
  * call sites are known by their order (the first is the Hot Drink's, the
@@ -58,9 +58,11 @@ static int acclimation_area(u32 map) {
   switch (map) {
     case 3:
     case 17:
+    case 27: /* Old Desert */
       return 0;
     case 5:
     case 19:
+    case 29: /* Old Volcano */
       return 1;
     case 11:
     case 21:

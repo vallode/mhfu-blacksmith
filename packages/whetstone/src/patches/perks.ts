@@ -461,7 +461,7 @@ export function preparePerks(
     if (tools.note) notes.push(tools.note);
   }
 
-  // The climate Natives: no heat or cold on their map.
+  // The climate track's stage manager; the Natives aren't built for now.
   if (typeof climate === "string") {
     notes.push(
       `The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`,
