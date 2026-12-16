@@ -37,7 +37,8 @@ What they go by (EU addresses):
 - Efficient Carving adds a carve to a body or tail carve spot whose list
   belongs to a small monster (the Trophy perks' spot hook and species
   table). Field Sharpening raises the sharpening action's (97) animation
-  rates to 2.5, as Quick Sheathe does the sheathe's.
+  rates to 2.5; the animator keeps a rate above 2.0 for its motion, 0x19D
+  ([Guild perks](guild-perks.md)).
 - Connections raises the reward zenny (quest `+0x14`) a tenth and the faint
   penalty (`+0x18`) by the same share, as the pacts' zenny does. Insurance:
   a frame where the reward drops by more than the penalty did is a faint; the
