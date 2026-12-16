@@ -20,6 +20,7 @@
  *   flies off to another area. While its nose is gone, the AI is put back to
  *   the start of that search after each move, so it stays.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 
