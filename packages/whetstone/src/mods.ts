@@ -92,6 +92,7 @@ import { pouchSlots } from "./patches/pouch-slots.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { eventQuests } from "./patches/event-quests.js";
 import { wardrobe } from "./patches/wardrobe.js";
+import { putAll } from "./patches/put-all.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
@@ -323,6 +324,7 @@ export const MENU_FEATURES = {
     supplyMark,
     itemSets,
     wardrobe,
+    putAll,
     felyneRename,
     quickEquip,
     faceGender,
@@ -404,6 +406,8 @@ export const CALL_ORDER = [
   itemSets,
   // wardrobe.c knows Item Sets' calls, which it shares, by their targets.
   wardrobe,
+  // put-all.c knows its call by its site.
+  putAll,
   felyneRename,
   quickEquip,
   bestiary,
