@@ -1,0 +1,49 @@
+# Dependabot version updates, kept to a few pull requests a month.
+#
+# - The pnpm workspace is read from the root (package.json, pnpm-workspace.yaml
+#   and pnpm-lock.yaml), so one pull request covers every app and package.
+#   Minor and patch updates go together in one grouped pull request a month.
+#   Major updates are ignored here (they need a deliberate upgrade, such as
+#   Next.js 16); remove the ignore entry to have them offered one by one.
+# - GitHub Actions: one grouped pull request a month.
+# - A cooldown leaves a new release a week before it is offered, as pnpm's
+#   minimumReleaseAge does for installs.
+#
+# Security updates, when turned on in the repository's settings, come
+# separately and as soon as an advisory is published: the schedule, cooldown,
+# groups and ignore below apply only to version updates.
+#
+# Merging an update to main runs CI, and the ad hoc server's deploy when it
+# changes apps/adhoc-server (its package.json), which restarts the server.
+# The Cloudflare deploys only run on demand.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: deps
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
