@@ -1,0 +1,104 @@
+/*
+ * Every feature's init, in the order rf_init calls them: INIT(name) is
+ * `void rf_<name>_init(u32 reason, u8 *save)`, called when its object is
+ * linked. runtime.c includes this twice, to declare them and to call them, so
+ * there's no include guard.
+ *
+ * The order matters: a callback registered first sees the game's call first.
+ * A new feature goes after whatever must hook a shared call before it; say
+ * so in a comment when its place matters.
+ */
+/* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
+INIT(swap_confirm)
+/* Before the menu, whose draw they make the game's call ahead of. */
+INIT(send_all)
+INIT(quest_end)
+/* Before perks, whose capture/break picker call it observes without handling. */
+INIT(reward_colors)
+/* Before the Hunter's Pact and the Guild perks, whose rewards hooks add to what it rolls. */
+INIT(endless)
+/* After the endless hunts, whose board copy it keeps when testing puts both first on one. */
+INIT(overrun)
+/* Before the features, which add their settings to it. */
+INIT(menu)
+/* Its setting, which the menu's init would have emptied: its pad callback is registered first of all. */
+INIT(swap_confirm_menu)
+INIT(ratio)
+INIT(monster_hp)
+INIT(pact)
+INIT(pact_vote)
+INIT(monsters)
+INIT(elite)
+INIT(aggression)
+INIT(calm_smalls)
+INIT(scent)
+INIT(dung)
+INIT(roam)
+INIT(unknown_quests)
+INIT(poogie)
+INIT(key_quests)
+/* Load pacing takes the load step's call alone, so its place is free. */
+INIT(load_pacing)
+INIT(damage)
+INIT(hitboxes)
+INIT(camera)
+INIT(target_camera)
+INIT(photo)
+INIT(improve_pips)
+INIT(harvest)
+INIT(farm_upgrades)
+INIT(perks)
+/* After send-all and the menu, which make the menus' draw call first. */
+INIT(combine)
+INIT(supply_mark)
+INIT(item_sets)
+INIT(wardrobe)
+INIT(put_all)
+INIT(felyne_rename)
+INIT(quick_equip)
+INIT(face_gender)
+INIT(gather)
+INIT(hall_meals)
+INIT(hall_smithy)
+INIT(hall_equipment)
+INIT(stay_in_bed)
+INIT(save_anywhere)
+INIT(contract_fee)
+INIT(shared_urgents)
+INIT(chef_bubble)
+INIT(peddler_pack)
+INIT(merchant_gear)
+INIT(bestiary)
+INIT(light_sensitivity)
+INIT(helmet)
+INIT(mitigation)
+INIT(quest_time)
+INIT(two_comrades)
+INIT(felyne_fling)
+INIT(colour_blind)
+INIT(button_icons)
+/* Before the weapon tree, whose callbacks take the smithy's calls. */
+INIT(new_gear)
+/* Before the weapon tree, which takes every call of the smithy's task. */
+INIT(weapon_rite)
+INIT(weapon_tree)
+INIT(silhouette)
+INIT(village_night)
+INIT(area_exits)
+INIT(wounds)
+/* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
+INIT(pact_hits)
+INIT(true_values)
+INIT(sharpness_edge)
+/* After the improve pips, which draw the smithy's grid first. */
+INIT(favorites)
+/* After favorites, which makes Sort's call first. */
+INIT(weapon_history)
+INIT(weapon_boon)
+INIT(intro)
+INIT(extra_hunter)
+INIT(pouch_slots)
+INIT(village_ghosts)
+INIT(hall_marks)
+INIT(hunter_marks)
+INIT(event_quests)

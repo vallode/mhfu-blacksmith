@@ -232,6 +232,12 @@ static int infest_fits(u8 *header) {
   /* Nor Snappy Litter!, whose pack needs the free slots, nor an endless hunt, as Added monster leaves them be. */
   if ((rf_endless_on && rf_endless_on()) || (rf_overrun_on && rf_overrun_on())) return 0;
   if (is_siege(header)) return 0;
+  /*
+   * Not beside a held Added monster, whose model and sound are loaded taken
+   * or not: its room was measured against the quest's own small monsters
+   * (pact-added.c, tracks_room), and Infested's are others, and more.
+   */
+  if (added.phase == ADDED_HELD) return 0;
   for (u32 g = 0; g < 2; g++) {
     const u32 flags = *(u32 *)(header + H_GOALS + g * 8), em = *(u16 *)(header + H_GOALS + g * 8 + 4);
     if ((flags & 3) == GOAL_HUNT && em > 0 && em < SPECIES && !rf_em_is_large(rf_em_chunks, em)) return 0;
