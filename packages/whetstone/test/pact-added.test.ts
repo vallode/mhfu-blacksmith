@@ -89,6 +89,38 @@ interface Setup {
   twoRecords?: boolean;
   listFull?: boolean;
   online?: boolean;
+  /** The file's small monsters (`smallMonsters`). */
+  smalls?: Smalls;
+}
+
+/** One area's small monsters: each group's preload list (species, -1 for none), and where the offsets point instead. */
+interface Smalls {
+  groups: number[][];
+  /** The records' offset: 0 or -1 for none, or one past the file. */
+  records?: number;
+  /** The preload lists' offset: 0 or -1 for none. */
+  preload?: number;
+}
+
+/** The small monster sets: offsets at 0x780, the area at 0x790, its preload lists at 0x7b0, its records at 0x7d0. */
+function smallMonsters(q: Quest, s: Smalls) {
+  const { cpu } = q;
+  cpu.setU32(HEADER + 0x18, 0x780);
+  cpu.load(HEADER + 0x780, [0x790, 0]);
+  cpu.load(HEADER + 0x790, [3, 0, s.preload ?? 0x7b0, s.records ?? 0x7d0, 0, 0, 0, 0]);
+  s.groups.forEach((list, g) => {
+    cpu.load(
+      HEADER + 0x7b0 + g * 16,
+      [0, 1, 2, 3].map((k) => list[k] ?? 0xffffffff),
+    );
+  });
+  // A record of each group's first species, a 0xFFFE before each later group, then the end.
+  let rec = HEADER + 0x7d0;
+  s.groups.forEach((list, g) => {
+    if (g) (cpu.setU16(rec, 0xfffe), (rec += RECORD));
+    (cpu.setU16(rec, list[0]!), (rec += RECORD));
+  });
+  cpu.setU16(rec, 0xffff);
 }
 
 /** The quest load hook, as the game's departing call runs it. */
@@ -136,6 +168,7 @@ function depart(q: Quest, n: number, s: Setup = {}) {
     cpu.setU16(HEADER + 0x640 + 2 * RECORD, 0xffff);
   }
   if (s.secondGoal) cpu.load(HEADER + 0x74, [1, KUT_KU | (1 << 16)]);
+  if (s.smalls) smallMonsters(q, s.smalls);
   // The game's goals: a hunt of one, which alone completes it.
   for (const at of [0x728, 0x738]) cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
   cpu.setU8(GOAL_COUNT, 1);
@@ -423,6 +456,27 @@ test("no Added monster where a wave already has a second monster, or the preload
   const q = addedQuest();
   neverAdded(q, { twoRecords: true });
   neverAdded(q, { listFull: true });
+});
+
+test("no Added monster where an area's small monsters need more than the two model slots its track leaves", () => {
+  const q = addedQuest();
+  const VELOCIPREY = 16,
+    VESPOID = 19,
+    HERMITAUR = 66;
+  // Jungle Menace's area: three species, which only fit beside one large monster.
+  neverAdded(q, { smalls: { groups: [[VESPOID, HERMITAUR, 9]] } });
+  // A later group's list counts too.
+  neverAdded(q, { smalls: { groups: [[VELOCIPREY], [VESPOID, HERMITAUR, VELOCIPREY]] } });
+  // Records that can't be read: none added, rather than a guess.
+  neverAdded(q, { smalls: { groups: [[VELOCIPREY]], records: 0x6800 } });
+  // Two species fit, a species named twice and the -1s counted once.
+  offering(q, { smalls: { groups: [[VESPOID, HERMITAUR | (1 << 16), VESPOID]] } });
+  offering(q, { smalls: { groups: [[VELOCIPREY], [VESPOID, HERMITAUR]] } });
+  // An area with no records or no preload list loads none.
+  for (const none of [0, 0xffffffff]) {
+    offering(q, { smalls: { groups: [[VESPOID, HERMITAUR, 9]], records: none } });
+    offering(q, { smalls: { groups: [[VESPOID, HERMITAUR, 9]], preload: none } });
+  }
 });
 
 test("no Added monster on an endless hunt or Snappy Litter!, whose tables are their own", () => {
