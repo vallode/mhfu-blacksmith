@@ -37,8 +37,9 @@
  * What the game can hold at once is the disc's own quests on the map: two
  * monsters out at once need the same overlay or one of them none, and the
  * two tracks' models and sounds no more than the largest of that map's
- * quests with both tracks in use; and its track's model takes one of the
- * small monsters' model slots (smalls_fit).
+ * quests with both tracks in use; its track's model takes one of the small
+ * monsters' model slots; and in no area more is loaded than the disc's own
+ * quests load there (tracks_room).
  */
 /*
  * Made per disc (src/patches/pact-added.ts, encodeAdded): see that file for
@@ -52,17 +53,25 @@ __attribute__((weak)) extern const u32 rf_pact_start_fn[];
 /* Where the quest loader decrypts with buffer 0. */
 __attribute__((weak)) extern u8 rf_pact_default_buf[];
 
-#define ADDED_MAGIC 0x31444150 /* "PAD1" */
+#define ADDED_MAGIC 0x32444150 /* "PAD2" */
 #define ADDED_MAPS 64
 #define ADDED_ENTRY 64 /* u8 em, u8 band bits, u16 0, the record */
 #define NO_OVERLAY 0xff
 struct added_head {
   u32 magic;
   u32 maps;
-  u32 sizes;   /* SPECIES of { u32 model, u32 sound } */
+  u32 sizes;   /* SPECIES of { u16 model, u16 sound }, in KB, 0xFFFF where unknown */
   u32 overlay; /* SPECIES of u8: its overlay group, NO_OVERLAY for none */
   u32 names;   /* SPECIES of u16 offsets of their names (0 for none) */
-  u32 map_dir; /* maps of { u32 model room, u32 sound room, u32 entries, u16 count, u16 0 } */
+  /*
+   * maps of { u16 model room, u16 sound room (KB), u16 entries, u8 count, u8 stages }:
+   * the entries, then the stages' rooms, { u16 stage, u16 room (KB) } each
+   */
+  u32 map_dir;
+};
+struct added_map {
+  u16 model, sound, entries;
+  u8 count, stages;
 };
 #define TIER_EMS 96
 
@@ -155,9 +164,13 @@ static u32 large_records(u8 *header, const u8 **out) {
   return n;
 }
 
-/* Its size, model and sound, from the table. */
+/* Its size in KB, model and sound, from the table; 0xFFFFFFFF where unknown. */
 static u32 added_size(const struct added_head *h, u32 em, u32 sound) {
-  return em < SPECIES ? ((const u32 *)(rf_pact_added + h->sizes))[em * 2 + sound] : 0xffffffff;
+  const u32 kb = em < SPECIES ? ((const u16 *)(rf_pact_added + h->sizes))[em * 2 + sound] : 0xffff;
+  return kb == 0xffff ? 0xffffffff : kb;
+}
+static const struct added_map *added_dir(const struct added_head *h, u32 map) {
+  return (const struct added_map *)(rf_pact_added + h->map_dir) + map;
 }
 static u32 added_overlay(const struct added_head *h, u32 em) {
   return em < SPECIES ? rf_pact_added[h->overlay + em] : NO_OVERLAY;
@@ -174,9 +187,7 @@ static const char *added_name(void) {
  * preload list into them as the hunter goes in): four, less one for each
  * track with a large monster. The Added monster's track has its model
  * loaded from the quest's start, held or not, so beside the quest's own
- * monster two are left. A small monster whose species found no slot can't be
- * spawned: the game's spawn reads its model through a null pointer (US
- * 0x09AB3DB0), a crash as the hunter goes in.
+ * monster two are left.
  */
 #define MODEL_SLOTS 4
 #define SMALL_SETS 3
@@ -189,26 +200,59 @@ static const u8 *file_span(const u8 *header, u32 off, u32 bytes, u32 align) {
   return off >= 0x80 && off <= QUEST_BYTES - bytes && !(off & align) ? header + off : 0;
 }
 
-/* How many species a preload list names: its entries but -1, each species once. */
-static u32 species_in(const u32 *list) {
-  u32 n = 0;
+/*
+ * What a preload list loads: how many species it names (its entries but -1,
+ * each species once) into `species`, and their models' size in KB,
+ * 0xFFFFFFFF where one isn't known.
+ */
+static u32 list_bytes(const struct added_head *h, const u32 *list, u32 *species) {
+  u32 n = 0, bytes = 0;
   for (u32 k = 0; k < LIST_ENTRIES; k++) {
     if (list[k] == 0xffffffff) continue;
     u32 seen = 0;
     for (u32 j = 0; j < k; j++) seen |= list[j] != 0xffffffff && (list[j] & 0xffff) == (list[k] & 0xffff);
-    n += !seen;
+    if (seen) continue;
+    n++;
+    const u32 b = added_size(h, list[k] & 0xffff, 0);
+    bytes = b == 0xffffffff || bytes == 0xffffffff ? 0xffffffff : bytes + b;
   }
-  return n;
+  *species = n;
+  return bytes;
 }
 
 /*
- * Whether every group of small monsters the quest's file lists, in each of
- * its spawn sets and areas, has no more species than `slots`; 0 where one
- * can't be read.
+ * A stage's room on the map: the most the disc's own quests load while the
+ * hunter is in it, both tracks' rooms and a group of its small monsters
+ * (src/patches/pact-added.ts, stageRooms); 0 where none of them goes there.
  */
-static int smalls_fit(const u8 *header, u32 slots) {
+static u32 stage_room(const struct added_head *h, u32 map, u32 stage) {
+  const struct added_map *m = added_dir(h, map);
+  const u16 *s = (const u16 *)(rf_pact_added + m->entries + m->count * ADDED_ENTRY);
+  for (u32 k = 0; k < m->stages; k++) {
+    if (s[k * 2] == stage) return s[k * 2 + 1];
+  }
+  return 0;
+}
+
+/*
+ * The room (KB) the quest's areas leave its large monsters' tracks: in each of
+ * its spawn sets and areas, the stage's room less what its largest group of
+ * small monsters loads, the least of them. 0 where an area has none, a group
+ * of small monsters has more species than `slots`, or the file can't be read.
+ *
+ * The models and sounds of both tracks, the stage and the area's small
+ * monsters all share the game's load arena, with little to spare: about
+ * 580 KB in a quest with small monsters. The Added monster's model and
+ * sound load from the quest's start, held or not, so in an area whose small
+ * monsters are large (the Desert's Cephalos, the Swamp's Conga) they ran out
+ * of it, and the game froze or crashed as the hunter went in. So no more
+ * goes into an area than the disc's own quests put there. (Infested, which
+ * changes an area's small monsters, isn't offered beside it: infest_fits.)
+ */
+static u32 tracks_room(const struct added_head *h, const u8 *header, u32 map, u32 slots) {
   const u32 *sets = (const u32 *)file_span(header, *(const u32 *)(header + H_SMALL_SETS), 4, 3);
-  if (!sets) return 1; /* no small monsters */
+  if (!sets) return 0;
+  u32 room = 0xffffffff;
   for (u32 s = 0; s < SMALL_SETS; s++) {
     if (!file_span(header, (u32)((const u8 *)&sets[s] - header), 4, 3)) return 0;
     if (!sets[s]) break;
@@ -216,26 +260,34 @@ static int smalls_fit(const u8 *header, u32 slots) {
     for (u32 a = 0;; a++, e += 4) {
       if (a == SMALL_AREAS || !file_span(header, (u32)((const u8 *)e - header), 16, 3)) return 0;
       if (!e[0]) break;
-      /* An area with no records (offset 0 or -1) loads nothing. */
-      if (e[3] + 1 < 2) continue;
-      const u8 *rec = file_span(header, e[3], 2, 1);
-      if (!rec) return 0;
-      u32 groups = 1, k = 0;
-      for (; k < SMALL_RECORDS; k++, rec += REC_BYTES) {
-        if (!file_span(header, (u32)(rec - header), 2, 1)) return 0;
-        const u32 em = *(const u16 *)rec;
-        if (em == 0xffff) break;
-        groups += em == 0xfffe;
+      u32 most = 0;
+      /* An area with no records (offset 0 or -1), or no preload lists, loads no small monsters. */
+      if (e[3] + 1 >= 2 && e[2] + 1 >= 2) {
+        const u8 *rec = file_span(header, e[3], 2, 1);
+        if (!rec) return 0;
+        u32 groups = 1, k = 0;
+        for (; k < SMALL_RECORDS; k++, rec += REC_BYTES) {
+          if (!file_span(header, (u32)(rec - header), 2, 1)) return 0;
+          const u32 em = *(const u16 *)rec;
+          if (em == 0xffff) break;
+          groups += em == 0xfffe;
+        }
+        if (k == SMALL_RECORDS) return 0;
+        for (u32 g = 0; g < groups; g++) {
+          const u32 *list = (const u32 *)file_span(header, e[2] + g * 16, 16, 3);
+          if (!list) return 0;
+          u32 species;
+          const u32 bytes = list_bytes(h, list, &species);
+          if (species > slots || bytes == 0xffffffff) return 0;
+          if (bytes > most) most = bytes;
+        }
       }
-      if (k == SMALL_RECORDS) return 0;
-      if (e[2] + 1 < 2) continue;
-      for (u32 g = 0; g < groups; g++) {
-        const u32 *list = (const u32 *)file_span(header, e[2] + g * 16, 16, 3);
-        if (!list || species_in(list) > slots) return 0;
-      }
+      const u32 stage = stage_room(h, map, e[0]);
+      if (stage <= most) return 0;
+      if (stage - most < room) room = stage - most;
     }
   }
-  return 1;
+  return room == 0xffffffff ? 0 : room;
 }
 
 /*
@@ -287,12 +339,13 @@ static int add_monster(u8 *header) {
     if (*(const s16 *)(header + list + k * 4) == -1) free = k;
   }
   if (free == LIST_ENTRIES) return 0;
-  /* Its track's model takes a slot the small monsters' areas may need. */
-  if (!smalls_fit(header, MODEL_SLOTS - 2)) return 0;
+  /* Its track's model takes a slot the small monsters' areas may need, and room in the load arena. */
+  const u32 room = tracks_room(h, header, map, MODEL_SLOTS - 2);
+  if (!room) return 0;
   /* What fits: of the quest's tier (2) or the one above (3), on the map at the rank, in room. */
-  const u32 *dir = (const u32 *)(rf_pact_added + h->map_dir) + map * 4;
-  const u8 *entries = rf_pact_added + dir[2];
-  const u32 count = dir[3] & 0xffff;
+  const struct added_map *dir = added_dir(h, map);
+  const u8 *entries = rf_pact_added + dir->entries;
+  const u32 count = dir->count;
   u32 fits[2] = {0, 0};
   u8 pool[2][32];
   for (u32 e = 0; e < count; e++) {
@@ -307,7 +360,8 @@ static int add_monster(u8 *header) {
     const u32 o = added_overlay(h, em);
     /* One with an overlay only beside a track whose monsters need that one or none. */
     if (o != NO_OVERLAY && (mixed || (overlay != NO_OVERLAY && o != overlay))) continue;
-    if (model + added_size(h, em, 0) > dir[0] || sound + added_size(h, em, 1) > dir[1]) continue;
+    if (model + added_size(h, em, 0) > dir->model || sound + added_size(h, em, 1) > dir->sound) continue;
+    if (model + sound + added_size(h, em, 0) + added_size(h, em, 1) > room) continue;
     const u32 k = t != tier;
     if (fits[k] < sizeof pool[0]) pool[k][fits[k]++] = (u8)e;
   }
