@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { itemSetsObjects } from "../src/patches/item-sets.js";
+import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 import { RF } from "./save-data.js";
 
@@ -72,6 +73,15 @@ const CALLS = [
   { call: 0x09adcef8, target: 0x09ae2ff0 },
   { call: 0x09ae3998, target: 0x09ae6458 },
 ];
+/** Swap × and ○'s blob, on by default, with no game sites of its own to trade. */
+const SWAPPED = {
+  externs: {
+    rf_swap_confirm: 2,
+    sceKernelDcacheWritebackAll: 0x08800100,
+    sceKernelIcacheInvalidateAll: 0x08800100,
+  },
+  data: { rf_swap_sites: Buffer.alloc(4) },
+};
 const B = { ...BUTTON, back: BUTTON.circle, confirm: BUTTON.cross, select: 0x0001 };
 const POTION = 7;
 const MEGA_POTION = 8;
@@ -98,6 +108,8 @@ function itemBox(
     refused?: number[];
     /** pouch-slots.c's slots, when its code is linked (none otherwise). */
     slots?: number;
+    /** With Swap × and ○ linked and on. */
+    swapped?: boolean;
   } = {},
 ) {
   const externs: Record<string, number> = { ...EXTERNS, ...o.externs };
@@ -106,8 +118,9 @@ function itemBox(
     externs.rf_pouch_size = POUCH_SIZE;
   }
   const g = bootBlob({
-    objects: itemSetsObjects(),
-    externs,
+    objects: o.swapped ? [...itemSetsObjects(), ...swapConfirmObjects()] : itemSetsObjects(),
+    externs: o.swapped ? { ...externs, ...SWAPPED.externs } : externs,
+    data: o.swapped ? SWAPPED.data : undefined,
     hooks: { menus: SITES, calls: CALLS },
   });
   const { cpu } = g;
@@ -494,6 +507,13 @@ test("SELECT names a set with the game's keyboard; cancel keeps the name, delete
     b.drawn.some((d) => d.includes(">Set 1,")),
     "deleted with its set",
   );
+});
+
+test("with Swap × and ○ on, × leaves the list with the exit bit the menu's traded test wants", () => {
+  const b = itemBox({ swapped: true });
+  b.open();
+  assert.equal(b.frame(B.back), 0, "○ is confirm now: an empty pouch and set, refused");
+  assert.equal(b.frame(B.confirm), BUTTON.cross, "× goes back, returning the traded exit bit");
 });
 
 test("on a disc whose confirm is ○, the help's icons swap", () => {
