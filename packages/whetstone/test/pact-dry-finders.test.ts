@@ -1,13 +1,11 @@
 /** Dry's hooks on the user's discs: `findDryHooks` (pact.ts), the red bar's refill among them. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { DRY_REFILL_RETURNS, findDryHooks } from "../src/patches/pact.js";
-import { memorySource } from "./fixtures.js";
-import { type Region, realDisc } from "./real-discs.js";
+import { type Region, openDisc, realDisc } from "./real-discs.js";
 
 /** Where the red bar's two refill calls of add_health return to, per disc. */
 const REFILL: Record<Region, [number, number]> = {
@@ -23,7 +21,7 @@ for (const name of Object.keys(REFILL) as Region[]) {
     `${name}: Dry's hooks are found, with the red bar's refill`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const found = findDryHooks(game.eboot!, codeSegment(game.eboot!)!, game.gameTask);
       assert.notEqual(typeof found, "string", String(found));

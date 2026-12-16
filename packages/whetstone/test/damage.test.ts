@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { damageObjects, findKitchenSkill, MODE, NO_KITCHEN_SKILL } from "../src/patches/damage.js";
 import { ELEMENT_ADD_SIGNATURE, findHitSite, HOOK } from "../src/patches/game-hooks.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
 import { HUD_SIZES, ratioObjects } from "../src/patches/ratio.js";
 import { GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0883f270;
@@ -1024,7 +1022,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     `${region}: the Felyne Constructor check is found, with $s6 kept to the hook`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const sub = game.gameSub.ovl;
       const hit = findHitSite(sub.reader.buf, sub.loadBase);

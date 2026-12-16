@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import {
   buildGhostMeshes,
@@ -15,13 +14,12 @@ import {
   layoutGhostMeshes,
   LOD_TRIANGLES,
 } from "../src/patches/ghost-mesh.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const EU = realDisc("EU");
 
 test("the bare hunters' meshes", { skip: EU.skip }, async () => {
-  const overlay = new OverlaySource(memorySource(readFileSync(EU.path)));
+  const overlay = openDisc(EU.path);
   const game = await loadGame(overlay, new PatchableImage(overlay).iso);
   const build = buildGhostMeshes(game);
   assert.equal(typeof build, "function");
@@ -107,7 +105,7 @@ test(
   "far vertices first leaves both meshes' triangles as they were",
   { skip: EU.skip },
   async () => {
-    const overlay = new OverlaySource(memorySource(readFileSync(EU.path)));
+    const overlay = openDisc(EU.path);
     const game = await loadGame(overlay, new PatchableImage(overlay).iso);
     const raw = ghostMeshes(game, false);
     const ordered = ghostMeshes(game);

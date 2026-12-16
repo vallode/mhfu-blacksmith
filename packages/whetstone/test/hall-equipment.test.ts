@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import {
@@ -15,9 +14,8 @@ import {
 } from "../src/patches/hall-equipment.js";
 import { hi16, jalTo, jTo } from "../src/patches/mips.js";
 import { BLOB, GAME_TASK, HUNTER, SAVE, bootBlob } from "./game.js";
-import { memorySource } from "./fixtures.js";
 import type { Cpu } from "./mips-cpu.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const LOBBY = GAME_TASK;
 const SWITCH = LOBBY + 0x400;
@@ -584,7 +582,7 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
     `${name}: with online play on, the hall sync's externs are found`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const { externs, why } = hallSyncExterns(game, true);
       assert.equal(why, undefined);

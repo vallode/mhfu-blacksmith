@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { codeSegment } from "../src/patches/mips.js";
 import { findFreeSlot, findSharpnessLevel } from "../src/patches/pact.js";
@@ -34,7 +33,7 @@ import {
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
 import { Rng } from "../src/rng.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import {
   ACCOUNT_ITEM_BIT,
@@ -43,8 +42,7 @@ import {
   findItemTable,
 } from "../src/game/item-table.js";
 import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 import {
   HUD,
   QUEST,
@@ -1603,7 +1601,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     `${region}: the item table marks exactly the Account Items`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const values = readItemValues(game.eboot, findItemTable(game)!);
       const marked = [...values].filter(([, v]) => v.account).map(([id]) => id);

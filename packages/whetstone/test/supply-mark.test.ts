@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { findSupplyMark, supplyMarkObjects } from "../src/patches/supply-mark.js";
 import { loadGame } from "../src/game/load.js";
 import { findItemTable } from "../src/game/item-table.js";
-import { memorySource } from "./fixtures.js";
 import { bootBlob } from "./game.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 /** EU's addresses: the row's colour call, the colour routine and the item table. */
 const CALL = 0x08819b38;
@@ -58,7 +56,7 @@ test("other items, empty slots and greyed rows keep the game's colour", () => {
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(`${region}: the pouch list and item table are found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const found = findSupplyMark(game.eboot!);
     assert.equal(typeof found, "object", String(found));

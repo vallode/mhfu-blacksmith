@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { Edits } from "../src/edits.js";
 import { loadGame } from "../src/game/load.js";
 import { applyMods } from "../src/mods.js";
 import { findHitSite } from "../src/patches/game-hooks.js";
 import { woundObjects } from "../src/patches/wounds.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
-import { memorySource } from "./fixtures.js";
 import { HUD, HUNTER, bootBlob } from "./game.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const GAME_TASK = 0x09a5f200;
 const RENDERER = 0x09998d30;
@@ -628,7 +626,7 @@ test("a scene draw that isn't the game's own is left alone, and ours goes in onc
 
 const eu = realDisc("EU");
 test("EU: monster wounds go in, with the hits through hook 7", { skip: eu.skip }, async () => {
-  const source = new OverlaySource(memorySource(readFileSync(eu.path)));
+  const source = openDisc(eu.path);
   const game = await loadGame(source, new PatchableImage(source).iso);
   const sub = game.gameSub.ovl;
   const site = findHitSite(sub.reader.buf, sub.loadBase);

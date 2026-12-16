@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PERKS_OFF } from "./perks-externs.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { RUN_WORDS, findRun } from "../src/patches/perks-motion.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 import { HUD, bootBlob } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
 import { saved } from "./save-data.js";
@@ -457,7 +456,7 @@ test("Sprinter with the run outside RAM writes nothing", () => {
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(`${region}: the run's words Sprinter writes are found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const run = findRun(game.gameTask);
     assert.notEqual(run, 0);

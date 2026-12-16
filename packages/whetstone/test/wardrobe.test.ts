@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { prepareItemSets } from "../src/patches/item-sets.js";
 import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/patches/wardrobe.js";
-import { memorySource } from "./fixtures.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
-import { type Region, realDisc } from "./real-discs.js";
+import { type Region, openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 const MENU_OBJECT = 0x09b0ac78;
@@ -705,7 +703,7 @@ const HOOKED: Partial<Record<Region, number[]>> = {
 for (const name of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(name);
   test(`${name}: the Wardrobe's getters and names are found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const found = findWardrobeLook(game);
     assert.notEqual(typeof found, "string", String(found));
@@ -725,7 +723,7 @@ test(
   "EU: each feature's patch adds its row, the list moving up 16 px a row",
   { skip: eu.skip },
   async () => {
-    const source = new OverlaySource(memorySource(readFileSync(eu.path)));
+    const source = openDisc(eu.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const sets = prepareItemSets(game.eboot!, game.lobbyTask, EXTERNS.rf_box);
     assert.notEqual(typeof sets, "string", String(sets));
@@ -1178,7 +1176,7 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
     `${name}: with online play on, the net's externs are found`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const { externs: net, why } = wardrobeNetExterns(game, true);
       assert.equal(why, undefined);

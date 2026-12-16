@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { decodeObjects } from "../src/blob/link.js";
 import { EVENT_QUESTS_OBJECTS } from "../src/blob/event-quests-object.js";
@@ -11,9 +10,8 @@ import {
   findDownloadSlots,
   type DownloadSlots,
 } from "../src/patches/event-quests.js";
-import { memorySource } from "./fixtures.js";
 import { SAVE, bootBlob } from "./game.js";
-import { realDisc, type Region } from "./real-discs.js";
+import { openDisc, realDisc, type Region } from "./real-discs.js";
 
 /** `load`, its call, `title` and the slots on each disc (`blob/event-quests.c`). */
 const EXPECTED: Record<Region, DownloadSlots> = {
@@ -29,7 +27,7 @@ for (const region of Object.keys(EXPECTED) as Region[]) {
     `the download slots' loader is found on the ${region} disc`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       assert.deepEqual(findDownloadSlots(game), EXPECTED[region]);
     },

@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { decodeObjects } from "../src/blob/link.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { findIconCall } from "../src/patches/hunter-marks.js";
-import { memorySource } from "./fixtures.js";
 import { HUD, SAVE, bootBlob } from "./game.js";
-import { realDisc, type Region } from "./real-discs.js";
+import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 /** The weapon icon's call and `cap` on each disc (`blob/hunter-marks.c`). */
@@ -26,7 +24,7 @@ for (const region of Object.keys(EXPECTED) as Region[]) {
     `the name tags' weapon icon call is found on the ${region} disc`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       assert.deepEqual(findIconCall(game), EXPECTED[region]);
     },

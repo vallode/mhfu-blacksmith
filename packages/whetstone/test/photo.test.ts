@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { HOOK, findHookSites } from "../src/patches/game-hooks.js";
 import { codeSegment, jalTo } from "../src/patches/mips.js";
@@ -27,8 +26,7 @@ import {
 import { Cpu } from "./mips-cpu.js";
 import { GAME_TASK, HUD, SAVE, VADDR, bootBlob, elfWith as elf, overlayOf } from "./game.js";
 import { saved } from "./save-data.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const CODE = 0x100;
 /** EU's addresses. */
@@ -1047,7 +1045,7 @@ test("without the game's list window or the HUD's text SELECT puts the camera ba
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(`${region}: photo mode's panel and looks are found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const eboot = game.eboot!;
     const segment = codeSegment(eboot)!;
