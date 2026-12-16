@@ -30,14 +30,23 @@ const plain = [lh(2), slti(2)];
 const gap = [lh(3), 0x24020001, slti(3)];
 /** The load in a branch-likely's delay slot, the branch landing a word before the test. */
 const likely = [bnezl(3), lh(4), 0, 0, 0x24030001, slti(4)];
+/** The knockdown quick-recovery gate's shape (EU 0x09A90DAC and 0x09A90DB8):
+ * the load 3 words before the test, nothing writing its register between. */
+const far = [lh(2), 0x24030001, 0x24030002, slti(2)];
+/** An unrelated earlier load: its register is overwritten before the test. */
+const overwritten = [lh(2), 0x24020001, 0, slti(2)];
+/** A load 4 words before its test: past the finder's reach. */
+const tooFar = [lh(2), 0, 0, 0, slti(2)];
 
 test("prepareStun lists every test of the stun gauge against 50", () => {
-  const blocks = [gap, likely, ...Array.from({ length: STUN_TESTS - 2 }, () => plain)];
+  const blocks = [gap, likely, far, ...Array.from({ length: STUN_TESTS - 3 }, () => plain)];
   const { task, starts } = overlay([
     ...blocks,
     [lh(2, 0x394), slti(2)], // another field
     [lh(2), slti(2, 0x31)], // another number
     [lh(2), slti(3)], // another register
+    overwritten, // the load's register overwritten in between
+    tooFar, // a load 4 words before the test
   ]);
   const found = prepareStun(task);
   assert.ok(typeof found !== "string", String(found));

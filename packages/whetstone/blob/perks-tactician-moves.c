@@ -11,7 +11,7 @@
  *   the one hook 8's calls take from an overlay.
  * - Provoker: each quest frame, every active large monster in the hunter's
  *   area is made to go for the hunter: the target index (+0x511), its
- *   engagement bit (+0x503) and its aggro (+0x554) are set. After it has
+ *   engagement bit (+0x503) and its aggro (+0x554, s32 per hunter) are set. After it has
  *   gone for the hunter for 5 seconds, the rage is requested (+0x638 bit
  *   0x400), which the game's own AI turns into a rage, sooner than the
  *   script's own gauge would have it.
@@ -124,7 +124,7 @@ static void provoke(u8 *h) {
     }
     m[TARGET] = (u8)hi;
     m[MONSTER_ENGAGED] |= (u8)(1u << hi);
-    *(s16 *)(m + MONSTER_AGGRO + hi * 2) = AGGRO_KEEP;
+    *(s32 *)(m + MONSTER_AGGRO + hi * 4) = AGGRO_KEEP;
     u32 flags = *(u32 *)(m + MONSTER_FLAGS);
     if (flags & MONSTER_ENRAGED) {
       went[slot] = 0;

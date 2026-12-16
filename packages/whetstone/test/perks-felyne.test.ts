@@ -17,10 +17,9 @@ const SAVE_CHEFS = SAVE + 0x696fc;
 const SAVE_COMRADES = SAVE + 0x69bec;
 const SAVE_EATEN = SAVE + 0x69936;
 const RECORD_BYTES = 0x70;
-/** The calls' game functions (EU): rand, has_skill, the faint's motion check. */
+/** The calls' game functions (EU): rand and has_skill. */
 const RAND = 0x089a0000;
 const HAS_SKILL = 0x088d6a1c;
-const ANIM = 0x08864348;
 /** The comrade and Kitchen calls' game functions, made up. */
 const FETCH = 0x088a1000;
 const ELEMENT = 0x088a2000;
@@ -29,20 +28,18 @@ const CLEAR = 0x088a4000;
 const XP = 0x088a5000;
 /**
  * The Felyne track's calls, in `blob/perks-felyne.c`'s order: the first part's
- * four, then the comrade's three and the Kitchen's two.
+ * three, then the comrade's three and the Kitchen's two.
  */
 const CALLS = [
   { call: 0x09c1dcd8, target: RAND },
   { call: 0x09a86ab0, target: HAS_SKILL },
   { call: 0x09a86cd8, target: HAS_SKILL },
-  { call: 0x09a87154, target: ANIM },
   { call: 0x09a87500, target: FETCH },
   { call: 0x09a87a00, target: ELEMENT },
   { call: 0x09a87c00, target: UPDATE },
   { call: 0x09c1e000, target: CLEAR },
   { call: 0x09c1e400, target: XP },
 ];
-const ENTITY = 0x09b40000;
 const HUNTER = 0x09b30000;
 /** The data the blob looks at, made up: the monster manager, chunks and the tables. */
 const MONSTERS = 0x09c00000;
@@ -172,12 +169,6 @@ function felyne({ found = true, init = true } = {}) {
     assert.equal(arg(4), HUNTER);
     return skill;
   });
-  let motion = 0;
-  let animCalls = 0;
-  cpu.native.set(ANIM, () => {
-    animCalls++;
-    return motion;
-  });
   let fetched = 0;
   let fetchCalls = 0;
   cpu.native.set(FETCH, () => {
@@ -246,23 +237,18 @@ function felyne({ found = true, init = true } = {}) {
   /** A comrade's has_skill(owner, skill). */
   const hasSkill = (which = 0) =>
     cpu.call(hooks.calls[1 + which]!, [HUNTER, which ? 0xc1 : 0xc0]) >>> 0;
-  /** The faint check: the comrade's downed motion, or another actor's. */
-  const faint = (species = 0x0c) => {
-    cpu.setU8(ENTITY + 0x1e8, species);
-    return cpu.call(hooks.calls[3]!, [ENTITY + 0x80, 0]) >>> 0;
-  };
   /** The comrade's record fetch at its init. */
-  const record = () => cpu.call(hooks.calls[4]!, [0x09b10000, 0, 0, 0]) >>> 0;
+  const record = () => cpu.call(hooks.calls[3]!, [0x09b10000, 0, 0, 0]) >>> 0;
   /** The comrade's attack's element(comrade, &type, &value). */
   const element = (c: number, type: number, value: number) =>
-    cpu.call(hooks.calls[5]!, [c, type, value, 0]) >>> 0;
+    cpu.call(hooks.calls[4]!, [c, type, value, 0]) >>> 0;
   /** The post-quest comrade update. */
-  const update = () => cpu.call(hooks.calls[6]!, [0x09b20000, 0, 0, 0]) >>> 0;
+  const update = () => cpu.call(hooks.calls[5]!, [0x09b20000, 0, 0, 0]) >>> 0;
   /** The meal's clear at a quest's end. */
-  const clear = () => cpu.call(hooks.calls[7]!, [0x09b20000, 0, 0, 0]) >>> 0;
+  const clear = () => cpu.call(hooks.calls[6]!, [0x09b20000, 0, 0, 0]) >>> 0;
   /** A working chef's meal XP. */
   const mealXp = (chef: number, amount: number) =>
-    cpu.call(hooks.calls[8]!, [0x09b20000, chef, amount, 0]) >>> 0;
+    cpu.call(hooks.calls[7]!, [0x09b20000, chef, amount, 0]) >>> 0;
   /** A frame of the pad hook, which writes the Kitchen's tables. */
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -275,7 +261,6 @@ function felyne({ found = true, init = true } = {}) {
     own,
     kitchen,
     hasSkill,
-    faint,
     record,
     element,
     update,
@@ -290,8 +275,7 @@ function felyne({ found = true, init = true } = {}) {
     skill: (value: number) => (skill = value),
     skillCalls: () => skillCalls,
     skillArgs,
-    motion: (value: number) => (motion = value),
-    animCalls: () => animCalls,
+    callCount: () => hooks.calls.length,
     fetchResult: (value: number) => (fetched = value),
     fetchCalls: () => fetchCalls,
     elementCalls,
@@ -346,10 +330,6 @@ test("unowned: the meal and the comrade run the game's own calls", () => {
   assert.equal(f.hasSkill(1), 0);
   assert.deepEqual(f.skillArgs, [0xc0, 0xc1]);
   assert.equal(f.skillCalls(), 2);
-
-  f.motion(0);
-  assert.equal(f.faint(), 0, "the game's faint check");
-  assert.equal(f.animCalls(), 1);
 });
 
 test("the Kitchen scales the meal's roll, or always triggers", () => {
@@ -377,14 +357,48 @@ test("the comrade's Attack and Defense answer its own skill checks", () => {
   assert.equal(f.skillCalls(), 1);
 });
 
-test("the Comrade's Bell ends a comrade's faint, not another actor's", () => {
+test("the Comrade's Bell grants the comrade skill that shortens its faint", () => {
+  const record = 0x09c82000;
   const f = felyne();
-  f.motion(0);
+  f.cpu.setU32(record + 0x34, 0);
+  f.fetchResult(record);
   f.own("Comrade's Bell");
-  assert.equal(f.faint(0x0c), 1, "a comrade: the downed motion is done");
-  assert.equal(f.animCalls(), 0, "the game's check didn't run");
-  assert.equal(f.faint(0x0a), 0, "another actor: the game's answer");
-  assert.equal(f.animCalls(), 1);
+  const got = f.record();
+  assert.notEqual(got, record, "a copy, not the game's pointer");
+  assert.equal(f.cpu.u32(got + 0x34), 0x20, "skill bit 0x20 with the perk");
+  assert.equal(f.cpu.u32(record + 0x34), 0, "the game's record is untouched");
+
+  const plain = felyne();
+  plain.fetchResult(record);
+  assert.equal(plain.record(), record, "without the perk: the game's result, no bit 0x20");
+  assert.equal(plain.fetchCalls(), 1);
+});
+
+test("the Felyne track's eight calls stay in the blob's order", () => {
+  const f = felyne();
+  assert.equal(f.callCount(), 8, "three, then three, then two");
+  f.rand(0x4d2);
+  assert.equal(f.kitchen(), 0x4d2);
+  f.skill(0);
+  assert.equal(f.hasSkill(0), 0);
+  assert.equal(f.hasSkill(1), 0);
+  const record = 0x09c83000;
+  f.fetchResult(record);
+  f.cpu.setU32(record + 0x34, 0);
+  f.own("Comrade's Bell");
+  assert.notEqual(f.record(), record);
+  f.cpu.setU32(COMRADE + CM_SKILLS, 0);
+  f.element(COMRADE, 0x09c90000, 0x09c90004);
+  f.update();
+  f.clear();
+  f.mealXp(0, 10);
+  assert.equal(f.randCalls(), 1);
+  assert.equal(f.skillCalls(), 2);
+  assert.equal(f.fetchCalls(), 1);
+  assert.equal(f.elementCalls.length, 1);
+  assert.equal(f.updateCalls(), 1);
+  assert.equal(f.clearCalls(), 1);
+  assert.deepEqual(f.xpArgs, [10]);
 });
 
 test("the island's old places move to felyne_perks when it's first read", () => {
@@ -721,7 +735,4 @@ test("without the disc's code the Felyne perks leave every call alone", () => {
   assert.equal(f.hasSkill(0), 0);
   assert.equal(f.hasSkill(1), 0);
   assert.equal(f.skillCalls(), 2);
-  f.motion(0);
-  assert.equal(f.faint(), 0);
-  assert.equal(f.animCalls(), 1);
 });
