@@ -18,6 +18,8 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_spoils_rescue: 0,
   rf_perks_carves_rewards_site: NO_SITE,
   rf_perks_climate: 0,
+  rf_perks_climate_site: NO_SITE,
+  rf_perks_climate_calls: 0,
   rf_stage: 0,
   ...GATHERING_OFF,
   rf_perks_gathering_site: NO_SITE,

@@ -2370,6 +2370,7 @@ static void call(u8 *arg) {
   felyne_call(m);
   if (acclimation_call(m)) return;
   if (mithridatism_call(m)) return;
+  if (climate_call(m)) return;
   if (m->site != site || m->game != rf_chat_talk) return;
   u8 *t = (u8 *)m->args[0];
   if (open && t[TALK_NPC] == FELYNE && t[TALK_STEP] == 1) {
@@ -2421,7 +2422,6 @@ void rf_perks_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
   gathering_init();
-  climate_init();
   tactician_moves_init();
   fortune_init();
   bulldrome_init();

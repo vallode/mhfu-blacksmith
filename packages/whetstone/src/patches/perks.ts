@@ -52,7 +52,7 @@ import { findTextExterns, RGBA_SPRITE_TABLE } from "./hud-text.js";
 import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { MITHRIDATISM_OFF, prepareMithridatism } from "./perks-mithridatism.js";
-import { prepareClimate } from "./perks-climate.js";
+import { CLIMATE_OFF, prepareClimate } from "./perks-climate.js";
 import {
   findUnique,
   hiLo,
@@ -313,8 +313,6 @@ export function preparePerks(
     nerveCalls.push({ call, target: hasSkill, overlay: gameTask });
   }
 
-  const climate = prepareClimate(vanillaEboot);
-
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
   const sound = findSoundExterns(vanillaEboot, segment);
@@ -461,13 +459,14 @@ export function preparePerks(
     if (tools.note) notes.push(tools.note);
   }
 
-  // The climate Natives: no heat or cold on their map.
+  // The climate Natives: Heat Cancel and Cold Elimination on their map.
+  const climate = prepareClimate(vanillaEboot, gameTask, gameSub, segment, hasSkill);
+  const climateCalls = typeof climate === "string" ? [] : climate.calls;
   if (typeof climate === "string") {
     notes.push(
       `The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`,
     );
-    externs.rf_stage = 0;
-    externs.rf_perks_climate = 0;
+    Object.assign(externs, CLIMATE_OFF);
   } else {
     Object.assign(externs, climate.externs);
   }
@@ -667,6 +666,7 @@ export function preparePerks(
       callTrack("rf_perks_surveys_site", surveysCalls),
       callTrack("rf_perks_acclimation_site", acclimationCalls),
       callTrack("rf_perks_mithridatism_site", mithridatismCalls),
+      callTrack("rf_perks_climate_site", climateCalls),
       callTrack("rf_perks_tactician_gear_site", tacticianGear),
       callTrack("rf_perks_motion_site", motionCalls),
       callTrack("rf_perks_starter_site", typeof starter === "string" ? [] : starter.calls),
