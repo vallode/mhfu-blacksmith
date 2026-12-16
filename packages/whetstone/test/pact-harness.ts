@@ -81,6 +81,7 @@ export const EXTERNS = {
   rf_pact_dry_site: 20,
   rf_pact_refill: REFILL_RETURNS[0],
   rf_pact_refill_more: REFILL_RETURNS[1],
+  rf_pact_rest: 0x09a6a1d0, // stamina_add (EU): Winded and Exhausted
   rf_pact_perks: 0x08a70000,
   rf_pact_hunt: 2,
   rf_pact_stage_manager: 0x08a4f060,

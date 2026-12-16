@@ -129,6 +129,21 @@ void rf_hook13(u32 *r) {
   toast(TOAST_DRY, 7, 60);
 }
 /*
+ * Hook 8: the hunter's frame's stamina recovery, stamina_add(hunter, 2)
+ * (src/patches/pact-rest.ts). While a large monster sees the hunter,
+ * Winded gives half of it and Exhausted none; a drink's or a rest's gain
+ * is another call, left alone.
+ */
+static void rest_call(struct rf_menu *m) {
+  if (m->handled || !rest || !rest_seen || !(u32)rf_pact_rest || m->game != (const void *)rf_pact_rest) return;
+  const s32 gain = (s32)m->args[1];
+  if (gain <= 0) return;
+  m->handled = 1;
+  m->result = 0;
+  if (rest == REST_HALF && gain / 2 > 0) ((void (*)(u32, s32))m->game)(m->args[0], gain / 2);
+}
+
+/*
  * Hook 8: item_use's look at the slot in hand. The game's own call answers
  * it: the slot of the live pouch W (pouch-slots.c's, or save +0x6AEA6), which
  * the quest's pickups and uses change, and the save's pouch doesn't see
@@ -146,6 +161,12 @@ static void dry_call(u8 *arg) {
     slot = dry_empty;
   }
   m->result = (s32)(u32)slot;
+}
+
+/* Hook 8, the sealed pact's calls: Dry's and the stamina recovery's. */
+static void keep_calls(u8 *arg) {
+  dry_call(arg);
+  rest_call((struct rf_menu *)arg);
 }
 
 /*
@@ -547,12 +568,7 @@ static void seal(u8 *q) {
     case CURSE:
     case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;
-    case EXHAUSTED: {
-      if (!hunter) break;
-      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
-      weary = (s16)((a > b ? a : b) / 4);
-      break;
-    }
+    case EXHAUSTED: rest = REST_NONE; break;
     case LOST_POUCH:
       lose_pouch(q, hunter);
       if (header && capture_goal(header)) stock = 1;
@@ -567,12 +583,9 @@ static void seal(u8 *q) {
       if (hunter) blade_penalty(hunter, offer[k].penalty);
       else blade_due |= BIT(offer[k].penalty - DULL);
       break;
-    case WEARY: {
-      if (!hunter) break;
-      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
-      weary = (s16)((a > b ? a : b) / 2);
+    case WEARY:
+      if (rest < REST_HALF) rest = REST_HALF;
       break;
-    }
     }
     switch (offer[k].reward) {
     case R_ZENNY: zenny += bonus(q, &offer[k]); break;
@@ -840,10 +853,7 @@ static void keep(u8 *q) {
   }
   if (jammed) jam_frame(hunter);
   if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(q, hunter);
-  if (weary) {
-    clamp(hunter, HUNTER_STAMINA_MAX, weary);
-    clamp(hunter, HUNTER_STAMINA, weary);
-  }
+  if (rest_seen) rest_seen--;
   for (u32 p = 0; blade_due; p++) {
     if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
     blade_due &= ~BIT(p);
