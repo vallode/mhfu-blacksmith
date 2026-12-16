@@ -149,6 +149,16 @@ and second sound files are no larger than the largest of that map's quests
 with both tracks in use take; a map with no such quest (the arenas) takes no
 Added monster. The finder and the tables work on EU, US, JP and FUC.
 
+Its track's model also takes one of the four model slots the game shares
+between the large monsters and an area's small monsters (EU 0x08870E88
+loads an area's preload list into the slots the tracks leave), from the
+quest's start, whether the pact is taken or not. So it's only added where
+every group of small monsters the quest's file lists, in each spawn set and
+area, names two species or fewer. An area that needed a third (Jungle
+Menace's area of Vespoids, Hermitaurs and Felynes) loaded one species
+too few, and the game's spawn, which doesn't check, crashed reading its
+model as the hunter went in.
+
 ## Infested
 
 Infested ("Infested: small monsters keep coming", weight 2) keeps the quest's
