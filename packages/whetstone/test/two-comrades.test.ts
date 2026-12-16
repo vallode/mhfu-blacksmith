@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { jalTo } from "../src/patches/mips.js";
 import { findComradeDespawn, twoComradesObjects } from "../src/patches/two-comrades.js";
-import { memorySource } from "./fixtures.js";
 import { BLOB, SAVE, bootBlob } from "./game.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const ROSTER = SAVE + 0x69bec;
 const NAME = SAVE + 0x6a210;
@@ -317,7 +315,7 @@ const DESPAWNS = {
 } as const;
 
 const loadDisc = async (path: string) => {
-  const source = new OverlaySource(memorySource(readFileSync(path)));
+  const source = openDisc(path);
   return loadGame(source, new PatchableImage(source).iso);
 };
 

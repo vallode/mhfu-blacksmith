@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { FileSource } from "mhfu-extract/src/container/source.js";
+import { OverlaySource } from "../src/disc/image.js";
 
 export type Region = "EU" | "US" | "JP" | "FUC";
 
@@ -53,4 +55,12 @@ export function realDisc(region: Region): { path: string; skip?: string } {
     path: "",
     skip: `no ${region} disc image: set MHFU_DISCS to the folder of your discs (or MHFU_DISC), or run pnpm link:cache`,
   };
+}
+
+/**
+ * A disc image read from its file as the game is loaded, rather than the
+ * whole ~1 GB read into memory first: a test needs only a few of its files.
+ */
+export function openDisc(file: string): OverlaySource {
+  return new OverlaySource(new FileSource(file));
 }

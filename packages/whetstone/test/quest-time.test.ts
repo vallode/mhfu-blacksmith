@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { LABEL_SIGNATURE, prepareQuestTime, questTimeObjects } from "../src/patches/quest-time.js";
-import { memorySource } from "./fixtures.js";
 import { HUD, VADDR, bootBlob } from "./game.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const PAD_READ = 0x0890e120;
 const PRINTER = 0x09a20000;
@@ -237,7 +235,7 @@ test("an EBOOT whose screen or time is another is left alone", () => {
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(`${region}: Quest Info's time is found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const found = prepareQuestTime(game.eboot!);
     assert.notEqual(typeof found, "string", String(found));

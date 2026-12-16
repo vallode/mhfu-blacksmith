@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame, type GameData } from "../src/game/load.js";
 import {
   isSwapSite,
@@ -13,9 +13,8 @@ import {
   swapSites,
 } from "../src/patches/swap-confirm.js";
 import { SWAP_SITE_FILES, SWAP_SITES } from "../src/patches/swap-confirm-sites.js";
-import { memorySource } from "./fixtures.js";
 import { bootBlob, elfWith, overlayOf } from "./game.js";
-import { realDisc, type Region } from "./real-discs.js";
+import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 /* --- The sites' table and the patch (src/patches/swap-confirm.ts). --- */
@@ -173,7 +172,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
     `swap × and ○'s sites are all there on the ${region} disc`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const table = swapSites(game);
       assert.ok(Buffer.isBuffer(table), String(table));

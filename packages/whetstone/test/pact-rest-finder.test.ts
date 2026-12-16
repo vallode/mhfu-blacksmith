@@ -1,13 +1,11 @@
 /** Winded and Exhausted's calls in the game (src/patches/pact-rest.ts): the hunter's stamina recovery. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame, type LoadedOverlay } from "../src/game/load.js";
 import { jalTo } from "../src/patches/mips.js";
 import { findRecovery } from "../src/patches/pact-rest.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const BASE = 0x09a5f200;
 const START = 0x09a694e0;
@@ -87,7 +85,7 @@ const EXPECTED = { EU: 0x09a6a1d0, US: 0x09a6a2d0, JP: 0x09a654d0, FUC: 0x09a654
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(`${region}: the stamina recovery is found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const found = findRecovery(game.gameTask);
     assert.ok(typeof found !== "string", String(found));

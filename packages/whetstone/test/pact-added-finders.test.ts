@@ -1,9 +1,8 @@
 /** Where the Added monster is held: the game's calls `prepareAdded` finds (pact-added.ts). */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { codeSegment, jalTo } from "../src/patches/mips.js";
 import {
@@ -11,8 +10,7 @@ import {
   findTrackCall,
   START_SPAWN_SIGNATURE,
 } from "../src/patches/pact-added.js";
-import { memorySource } from "./fixtures.js";
-import { type Region, realDisc } from "./real-discs.js";
+import { type Region, openDisc, realDisc } from "./real-discs.js";
 
 const VADDR = 0x08804000;
 const SPAWN = VADDR + 0x400;
@@ -74,7 +72,7 @@ for (const name of Object.keys(CALLS) as Region[]) {
     `${name}: the track call and the quest start's spawn are found`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const segment = codeSegment(game.eboot!)!;
       const track = findTrackCall(game.eboot!, segment);

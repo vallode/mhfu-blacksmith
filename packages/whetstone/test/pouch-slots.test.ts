@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { decodeObjects } from "../src/blob/link.js";
 import { POUCH_SLOTS_OBJECTS } from "../src/blob/pouch-slots-object.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame, type GameData } from "../src/game/load.js";
 import { codeSegment, segmentOffset } from "../src/patches/mips.js";
 import {
@@ -17,9 +16,8 @@ import {
   pouchSlots,
   type PouchSites,
 } from "../src/patches/pouch-slots.js";
-import { memorySource } from "./fixtures.js";
 import { bootBlob, elfWith, SAVE } from "./game.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 import { RF, SAVE_DATA, saved, saveField } from "./save-data.js";
 
 const CACHE = 0x0890e070;
@@ -899,7 +897,7 @@ const EU = realDisc("EU");
 let eu: GameData | undefined;
 async function euGame(): Promise<GameData> {
   if (!eu) {
-    const overlay = new OverlaySource(memorySource(readFileSync(EU.path)));
+    const overlay = openDisc(EU.path);
     eu = await loadGame(overlay, new PatchableImage(overlay).iso);
   }
   return eu;

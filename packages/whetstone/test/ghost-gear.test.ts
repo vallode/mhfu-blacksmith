@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { DATA_CIPHER_DECODE_TABLE } from "mhfu-extract/src/container/data-cipher-tables.js";
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { readArmorModelIds } from "mhfu-extract/src/tables/armor-models.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame, type GameData } from "../src/game/load.js";
 import {
   buildGhostGear,
@@ -26,8 +25,7 @@ import {
   NO_FILE,
   NO_TYPE,
 } from "../src/patches/ghost-gear.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const EU = realDisc("EU");
 
@@ -599,7 +597,7 @@ test("ghostGear reads a stub's armor, weapons and masks", () => {
 let loading: Promise<GameData> | undefined;
 const eu = () =>
   (loading ??= (async () => {
-    const overlay = new OverlaySource(memorySource(readFileSync(EU.path)));
+    const overlay = openDisc(EU.path);
     return loadGame(overlay, new PatchableImage(overlay).iso);
   })());
 

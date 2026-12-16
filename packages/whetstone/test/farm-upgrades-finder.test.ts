@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { type GameData, type LoadedOverlay, loadGame } from "../src/game/load.js";
 import { prepareFarmUpgrades } from "../src/patches/farm-upgrades.js";
-import { memorySource } from "./fixtures.js";
 import { RENOVATE } from "./farm-harness.js";
-import { type Region, realDisc } from "./real-discs.js";
+import { type Region, openDisc, realDisc } from "./real-discs.js";
 
 function load(region: Region) {
-  const overlay = new OverlaySource(memorySource(readFileSync(realDisc(region).path)));
+  const overlay = openDisc(realDisc(region).path);
   return loadGame(overlay, new PatchableImage(overlay).iso);
 }
 /** EU's, kept for the tests that edit it; the other discs are let go after their test. */
