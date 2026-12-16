@@ -46,7 +46,7 @@ import {
   maskWord,
 } from "./mips.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
-import { weaponTree } from "./weapon-tree.js";
+import { prepareWeaponTree } from "./weapon-tree.js";
 
 /** The grid's first 40 words (JP 0x09AE74D8), masked. */
 export const GRID_SIGNATURE = [
@@ -186,18 +186,24 @@ export const improvePipsObjects = () => decodeObjects(IMPROVE_PIPS_OBJECTS);
 export const improvePips: LoaderFeature = {
   title: "Improve pips",
   on: (settings) => settings["smithy.improvePips"],
-  // Improve can't be reached with the tree in its place.
-  replacedBy: weaponTree,
   prepare: ({ game }) => {
     const found = prepareImprovePips(game.eboot!, game.lobbyTask);
     if (typeof found === "string") return found;
+    // The smithy's task (the weapon tree's call, shared), for the box's filter.
+    const smithy = prepareWeaponTree(game);
+    if (typeof smithy === "string") return smithy;
     return {
-      ...found,
+      externs: {
+        ...found.externs,
+        rf_tree_smithy: smithy.externs.rf_tree_smithy!,
+        rf_tree_sfx: smithy.externs.rf_tree_sfx!,
+      },
+      calls: [...found.calls, smithy.calls[0]!],
       objects: improvePipsObjects(),
       report: {
         title: "Improve pips",
         notes: [
-          "The smithy's Improve marks each weapon in the box you can improve right now (the materials and zenny for at least one of the weapons it improves into) with a small orange pip in its top left corner.",
+          "The smithy's Improve marks each weapon in the box you can improve right now (the materials and zenny for at least one of the weapons it improves into) with a small orange pip in its top left corner. SELECT there shows only those weapons, or only those that can be tempered.",
         ],
         lines: [],
         summary: "Improve pips: on the smithy's Improve",

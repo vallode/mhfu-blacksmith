@@ -1,7 +1,7 @@
 /*
- * The weapon tree (setting smithy.weaponTree): the smithy's Weaponcraft opens
- * a tree of a class's weapons in place of its menu (Create Weapon, Improve
- * Weapon), laid out as the Blacksmith site's weapon trees (each weapon under
+ * The weapon tree (setting smithy.weaponTree): Create Weapon, under the
+ * smithy's Weaponcraft, opens a tree of a class's weapons in place of the
+ * game's Create screen (Improve Weapon stays the game's box), laid out as the Blacksmith site's weapon trees (each weapon under
  * the one it improves from), with only the weapons revealed to the hunter, and
  * drawn as the game's Create screen: its
  * title bar and zenny box, the list window with the class as its title and
@@ -21,7 +21,7 @@
  * the weapon had been picked from its menus, so the game takes the zenny and
  * materials and gives the weapon; after Yes or No the tree is back. A weapon
  * that can be made in more than one way (improved or created, or created of
- * other materials) goes to the next with △. ○ goes back to the smithy's first
+ * other materials) goes to the next with △. ○ goes back to Weaponcraft's
  * menu. (JP discs swap × and ○, as their menus do.)
  *
  * Create also polishes the Ancient and Rusted shards into a weapon the game
@@ -47,7 +47,6 @@ extern u8 *const rf_tree_pad[];    /* the global holding the pad */
 extern const u8 rf_tree_sfx[];     /* sfx(town, event): the town's menu sounds */
 extern u8 *const rf_tree_hud[];    /* the global holding the town's HUD */
 /* What the smithy's steps call to make a weapon (src/patches/weapon-tree.ts). */
-extern const u8 rf_tree_first[];     /* first(object): ○ on the second menu, the first one's rows */
 extern const u8 rf_tree_list[];      /* list(object): fills Create's or Improve's list */
 extern const u8 rf_tree_viewer[];    /* viewer(object): puts the weapon viewer's model away */
 extern const u8 rf_tree_choose[];    /* choose(object): × on the list's weapon */
@@ -98,12 +97,10 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define S_VIEWER 0x2b    /* the viewer's state, two bytes */
 #define S_FLAGS 0x4c
 #define S_END 0x52   /* where they end */
-#define FLAG_MENU2 1 /* the second menu's, whose choice is the screens' title */
 #define FLAG_BOX 4 /* Improve's box */
 #define FLAG_ASKING 8
 #define FLAG_SKILLS 16
 #define TASK_RUNNING 2
-#define STEP_MENU1 1
 #define STEP_MENU2 2
 #define STEP_LIST 6
 #define STEP_TARGETS 7
@@ -706,9 +703,10 @@ static u32 gunner_owned(u32 id) {
 }
 static s32 way_of(const struct row *row) {
   if (picked != NO_WAY) return picked;
-  if (gunner_owned(row->id)) return UPGRADE;
   if (row->flags & ROW_CAN_IMPROVE) return IMPROVE;
   if (row->flags & ROW_CAN_CREATE) return create_entry(row->id);
+  /* Another of a bowgun in the box is made before its own Improve list, which Improve Weapon has too. */
+  if (gunner_owned(row->id)) return UPGRADE;
   if (row->flags & ROW_IMPROVE) return IMPROVE;
   const s32 entry = next_entry(row->id, -1);
   if (entry >= 0) return entry;
@@ -843,7 +841,7 @@ static u32 ask(u8 *object, u32 r, s32 way) {
   *(s32 *)(object + S_SLOT) = slot;
   *(s32 *)(object + SMITHY_CURSOR) = 0;
   *(s16 *)(object + SMITHY_LIST_PAGE) = 0;
-  /* FLAG_MENU2 stays on: the title is Create or Improve Weapon. */
+  /* The flags' 1, the second menu's, stays on: the title is Create or Improve Weapon. */
   *flags &= ~(u32)FLAG_SKILLS;
   step(rf_tree_list, object);
   step(rf_tree_viewer, object);
@@ -965,17 +963,8 @@ u32 rf_weapon_tree_new(void) {
   return new_classes != 0;
 }
 u32 rf_weapon_tree_open(void) { return open; }
-/*
- * Back to the smithy's first menu, as ○ on its second does; with Weapon
- * Records there, the second menu stays, which the tree was opened from.
- */
-static void close_tree(u8 *object) {
-  open = 0;
-  if (rf_weapon_temper) return;
-  step(rf_tree_first, object);
-  *(u32 *)(object + S_FLAGS) &= ~(u32)FLAG_MENU2;
-  object[SMITHY_STEP] = STEP_MENU1;
-}
+/* Back to Weaponcraft's menu, which the tree was opened from. */
+static void close_tree(void) { open = 0; }
 
 static void press(u8 *object, u32 b) {
   if (info && (b & (rf_back_button() | RF_BUTTON_SQUARE))) {
@@ -985,7 +974,7 @@ static void press(u8 *object, u32 b) {
   }
   if (b & rf_back_button()) {
     sound(SFX_BACK);
-    close_tree(object);
+    close_tree();
     return;
   }
   if (new_on() && (b & RF_BUTTON_SELECT)) {
@@ -1636,11 +1625,6 @@ static void hook(u8 *arg) {
   u8 *object = (u8 *)m->args[0];
   if (!object || !save) return;
   if (m->game == rf_tree_draw || m->game == rf_tree_draw_over) {
-    /* × on Weaponcraft has just gone to its menu: the tree, from this frame. */
-    if (!open && !rf_weapon_temper && weaponcraft(object)) {
-      open_tree();
-      draw_tree();
-    }
     /* The steps' drawing: not of that menu, nor of the list they've gone back to from making a weapon. */
     if (open && (!making || back_at_list(object))) {
       m->handled = 1;
@@ -1663,9 +1647,8 @@ static void hook(u8 *arg) {
     }
     return;
   }
-  /* Weaponcraft kept its menu (weapon-rite.c): its Create and Improve open the tree. */
-  if (!open && rf_weapon_temper && weaponcraft(object) && object[SMITHY_MENU2] < 2 &&
-      buttons() & rf_confirm_button()) {
+  /* Create Weapon, on Weaponcraft's menu, opens the tree; Improve Weapon is the game's. */
+  if (!open && weaponcraft(object) && object[SMITHY_MENU2] == 0 && buttons() & rf_confirm_button()) {
     sound(SFX_CONFIRM);
     open_tree();
     draw_tree();

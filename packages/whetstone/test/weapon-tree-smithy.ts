@@ -87,7 +87,6 @@ export const EXTERNS = {
   rf_tree_gate_save: 0x089cc438, // the pad's, as on the disc
   rf_tree_draw: 0x09a80560,
   rf_tree_draw_over: 0x09a80968,
-  rf_tree_first: 0x09aa23f0,
   rf_tree_class: 0x0885cd18,
   rf_tree_create: TABLES,
   rf_tree_melee_upgrade: TABLES + 0x10000,
@@ -365,12 +364,14 @@ export function smithy(
   cpu.setU16(SAVE + 0x3428, 200);
   cpu.setU16(SAVE + 0x3428 + 2, 3);
   cpu.setU32(SAVE + 0x696f0, 5000);
-  // The smithy's object: running, the first menu's cursor on Weaponcraft.
+  // The smithy's object: running, in Weaponcraft's menu with its cursor on Create Weapon.
   cpu.setU8(OBJECT + 0x20, 2);
-  cpu.setU8(OBJECT + 0x21, 1);
+  cpu.setU8(OBJECT + 0x21, 2);
   cpu.setU8(OBJECT + 0x23, 1);
   cpu.setU8(OBJECT + 0x24, 0);
-  cpu.setU8(OBJECT + 0x27, 3);
+  cpu.setU8(OBJECT + 0x25, 0);
+  cpu.setU8(OBJECT + 0x27, 2);
+  cpu.setU32(OBJECT + 0x4c, 1);
   // The hunter, a man, as the object's first word has it.
   cpu.setU32(OBJECT, HUNTER);
   const armor = options.newGear?.armor ?? [];
@@ -415,10 +416,6 @@ export function smithy(
     const w = [...creates.values()].find((c) => c.kind === arg(1) && c.id === arg(2));
     assert.ok(w, "asked of a create entry's");
     return w.type;
-  });
-  cpu.native.set(EXTERNS.rf_tree_first, () => {
-    cpu.setU8(OBJECT + 0x27, 3);
-    return 0;
   });
 
   let buttons = 0;
@@ -638,8 +635,16 @@ export function smithy(
       cpu.setU8(OBJECT + 0x25, 0);
       cpu.setU8(OBJECT + 0x27, 2);
       cpu.setU32(OBJECT + 0x4c, cpu.u32(OBJECT + 0x4c) | 1);
-    } else if (at === 2) {
-      assert.notEqual(cpu.u8(OBJECT + 0x24), 0, "Weaponcraft's is the tree's");
+    } else if (at === 2 && buttons & CIRCLE) {
+      cpu.setU8(OBJECT + 0x21, 1);
+      cpu.setU8(OBJECT + 0x27, 3);
+      cpu.setU32(OBJECT + 0x4c, cpu.u32(OBJECT + 0x4c) & ~1);
+    } else if (at === 2 && buttons & CROSS) {
+      assert.ok(
+        cpu.u8(OBJECT + 0x24) !== 0 || cpu.u8(OBJECT + 0x25) !== 0,
+        "Create Weapon's is the tree's",
+      );
+      cpu.setU8(OBJECT + 0x21, cpu.u8(OBJECT + 0x24) === 0 ? 6 : 3);
     } else if (at === 3 && buttons & CROSS) {
       // A part's list: its windows slide in.
       assert.ok(cpu.u8(OBJECT + 0x26) < 5, "a part the game has");

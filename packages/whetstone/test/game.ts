@@ -31,6 +31,7 @@ export const GAME_TASK = 0x09a5f200;
 
 /** The pad's buttons. */
 export const BUTTON = {
+  select: 0x1,
   start: 0x8,
   up: 0x10,
   right: 0x20,

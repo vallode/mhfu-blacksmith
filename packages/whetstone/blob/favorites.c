@@ -374,22 +374,6 @@ static void show_hint(u32 site) {
 
 /* --- SELECT's list. --- */
 
-/* The list window box() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} rf_list;
-
-#define NAMES_STRINGS 3
-#define LIST_COLUMNS 12
-#define LIST_FLAGS 0x8000c040
-
 static const char *const plain_rows[CHOICES] = {"Sort", "Weapons", "Armor", "Favorites"};
 /* The filter shown now, in the colour of a setting's value. */
 static const char *const current_rows[CHOICES] = {"Sort", "~C05Weapons~C00", "~C05Armor~C00",
@@ -402,21 +386,8 @@ static void draw_choices(u32 layout) {
   if (!hud) return;
   const s16 *g = (const s16 *)(rf_grid_layouts + layout * LAYOUT_BYTES);
   for (u32 k = 0; k < CHOICES; k++) rows[k] = k == filter && filter != ALL ? current_rows[k] : plain_rows[k];
-  rf_list l;
-  const u16 line = GLYPH + 2;
-  l.x = (u16)(g[0] + g[4] * 2), l.y = (u16)(g[1] + g[5]);
-  l.glyph_w = l.glyph_h = GLYPH;
-  l.colour = 5, l.style = 3;
-  l.w = (u16)(((GLYPH * LIST_COLUMNS) / 2 + 0x17) & 0x7ff8);
-  l.h = (u16)(line * (CHOICES + 1) + 0x10);
-  l.text_x = (s16)(l.x + 8), l.text_y = (s16)(l.y + 0x19);
-  l.line_height = line, l.rows = CHOICES;
-  l.names = rows;
-  l.flags = LIST_FLAGS;
-  l.bar_x = (u16)(l.x + 6), l.bar_y = (u16)(l.text_y - 2), l.bar_w = (u16)(l.w - 12);
-  l.bar_h = (u16)(line + 1);
-  l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
-  rf_call8(rf_box, (u32)hud, (u32)&l, (u32)list_title, choice, 0xff, NAMES_STRINGS, 0, 0);
+  rf_list_window(hud, (u32)(g[0] + g[4] * 2), (u32)(g[1] + g[5]), RF_LIST_WIDTH(12), CHOICES, CHOICES,
+                 rows, list_title, choice);
 }
 
 /* A frame of the open list: what the game gets of the buttons. */
@@ -464,22 +435,7 @@ static u32 steer(u8 *menu, u32 b) {
     return b;
   }
   if (view >= n) view = (u16)(n - 1);
-  const u32 last = n - 1, col = view % COLUMNS;
-  u32 to = view;
-  if (b & RF_BUTTON_RIGHT) to = view < last ? view + 1u : 0;
-  else if (b & RF_BUTTON_LEFT) to = view ? view - 1u : last;
-  else if (b & RF_BUTTON_DOWN) {
-    if (view + COLUMNS <= last) to = view + COLUMNS;
-    else to = view / COLUMNS == last / COLUMNS ? col : last;
-  } else if (b & RF_BUTTON_UP) {
-    if (view >= COLUMNS) to = view - COLUMNS;
-    else to = last / COLUMNS * COLUMNS + col <= last ? last / COLUMNS * COLUMNS + col : last;
-  } else if (b & RF_BUTTON_L) {
-    to = view >= CELLS ? view - CELLS : view;
-  } else if (b & RF_BUTTON_R) {
-    if (view + CELLS <= last) to = view + CELLS;
-    else if (view / CELLS < last / CELLS) to = last;
-  }
+  const u32 to = rf_grid_step(view, n - 1, b);
   if (to != view) {
     view = (u16)to;
     sound(SOUND_MOVED);
@@ -563,6 +519,9 @@ static s32 filtered_grid(const u32 *a, u32 n) {
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
   return result;
 }
+
+/* For improve-pips.c's filter of the smithy's Improve: the pages the grid's page number says, 0 for the box's. */
+void rf_favorites_filtered_pages(u32 pages) { filtered_pages = pages; }
 
 static void grid(struct rf_menu *call) {
   const u32 *a = call->args;

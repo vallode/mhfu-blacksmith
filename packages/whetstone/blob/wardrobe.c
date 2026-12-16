@@ -731,22 +731,10 @@ typedef struct {
   u8 line_height, pad[3];
 } rf_rect;
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} rf_list;
-
 #define GLYPH 14
 #define ADVANCE 7 /* a column: half the glyph, as the game centres text */
 #define LINE 16
 #define ALPHA 0xff
-#define NAMES_STRINGS 3
 #define LIST_X 16
 #define LIST_W 160
 #define HELP_Y(top) ((top) + LINE * (LOOKS + 1) + 0x10 + 4)
@@ -816,21 +804,9 @@ static void draw(void) {
   const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
   pieces_rect.y = (u16)top, pieces_rect.text_y = (s16)(top + 9);
   help_rect.y = (u16)HELP_Y(top), help_rect.text_y = (s16)(HELP_Y(top) + 9);
-  rf_list l;
-  l.x = LIST_X, l.y = (u16)top, l.w = LIST_W;
-  l.h = LINE * (LOOKS + 1) + 0x10;
-  l.glyph_w = l.glyph_h = GLYPH;
-  l.colour = 5, l.style = 3;
-  l.text_x = LIST_X + 8, l.text_y = (s16)(top + 0x19);
-  l.line_height = LINE, l.rows = LOOKS;
-  l.names = list_names;
-  l.flags = 0x8000c040;
-  l.bar_x = LIST_X + 6, l.bar_y = (u16)(l.text_y - 2), l.bar_w = LIST_W - 12;
-  l.bar_h = LINE + 1;
-  l.title_x = LIST_X + 8, l.title_y = (u16)(top + 7);
-  rf_call8(rf_box, (u32)hud, (u32)&l, (u32)title, cursor, ALPHA, NAMES_STRINGS, 0, 0);
+  rf_list_window(hud, LIST_X, top, LIST_W, LOOKS, LOOKS, list_names, title, cursor);
   for (u32 k = 0; k < LOOKS; k++) {
-    const u32 y = (u32)(l.text_y + k * LINE);
+    const u32 y = (top + 0x19 + k * LINE);
     if (none(look_of(k))) print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, y, empty_look);
     else if (on == k + 1) print(printer, LIST_X + LIST_W - 8 - 4 * ADVANCE, y, worn_mark);
   }
