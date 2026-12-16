@@ -229,9 +229,9 @@ Quick Trapper sets Pitfall and Shock Traps (the supply ones too) as fast as
 Trap Master does. Remote Detonation sets off every Small or Large Barrel-Bomb
 (and the + ones) the hunter has placed when SELECT is pressed twice. SELECT
 is the kick too: while a bomb is down, two quick presses set them off with
-no kick, and a single press still kicks, a moment late. Sprinter runs 25% faster (the run's step
+no kick, and a single press still kicks, a moment late. Sprinter dashes 25% faster (the dash's step
 5.0 to 6.25 a frame, its animation 2.5 to 3.125), and Quick Sheathe plays
-the sheathe at 2.6 rather than 2.0, so it ends sooner.
+the sheathe at 2.6 rather than 2.0, so it ends sooner (22 frames, not 28).
 
 At Ease keeps the hunter's stamina full until a large monster in their area
 has spotted them (the game's own engagement, `+0x503`); leaving the area or
@@ -564,16 +564,33 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   then 16 capture and break, and Hoard rolls the main table once more into
   the first free quest slot (none when all 16 are full).
 - The hunter's action is a byte at `+0x299` (71 hand gather, 74 and 124
-  carving, 31 running, 5 sheathing). `game_task`'s action update (EU
+  carving, 31 dashing, 5 sheathing; all of group 0, the byte at `+0x298`). `game_task`'s action update (EU
   0x09AA0D08) sets the item timer `+0x414` to 60 and starts the carve
   motions at two calls; the hunter is released when the timer has run out
   and the motion ended, so a Lore changes the timer and the animator's rates
-  (`+0x94`, `+0xD4`) together. The run (EU 0x09A9E188) sets its rates to 2.5
-  and steps a constant 5.0 along the hunter's facing, built by two `lui`
-  words (EU 0x09A9E374 and 0x09A9E3B4) that Sprinter rewrites while owned,
-  dropping the caches after. The sheathe (EU 0x09A9C060) waits on the
-  animator's running bit (`+0xBC` bit 0). A hand gather asks High Speed
-  Gathering (`has_skill` 0x8B, EU 0x09AA0DE4).
+  (`+0x94`, `+0xD4`) together. The EBOOT's animator step (EU 0x088D5C7C)
+  runs after the action update each frame and rewrites those rates: it
+  leaves them for motions 3 (the dash's), 0x22, 0x23 and 0x731, clamps them
+  to at least 2.0 for 0x195-0x1A7 (gathers, carves, sharpening), and sets
+  them to 2.0 times the hunter's speed (`+0x69C`, f32) for every other
+  motion. The action change (EU 0x09A67530) sets that speed to 1.0.
+- The dash (action 31, EU 0x09A9E188, R held) writes its rates as 2.5 every
+  frame and steps a constant 5.0 along the hunter's facing, on top of the
+  ordinary movement. Sprinter rewrites the four `lui` words of the 2.5
+  (`+0x3C`, `+0x80`, `+0xAC`, `+0xD8`) to 3.125 and the two of the 5.0 (EU
+  0x09A9E374 and 0x09A9E3B4) to 6.25 while owned, and drops the caches.
+  Several are branch targets, where PPSSPP before 2.0 shows its own word
+  in place of compiled code, so the blob never reads them back: it writes
+  them on the first quest frame after a quest load and when the perk is
+  gained or lost. Headless on EU (2.0 and 1.20.4), the dash's first 20
+  frames covered 221 units without it and 277 with it.
+- The sheathe (action 5, EU 0x09A9C060) plays motions 0x3EA and 0x3EB
+  (0x3E9 or 0x3F2 for some weapons) and waits on the animator's running bit
+  (`+0xBC` bit 0). The animator sets these motions' rates itself, so Quick
+  Sheathe sets the hunter's speed to 1.3 while the sheathe runs (a higher
+  one stays), which the animator turns into 2.6; nothing else in the
+  sheathe reads the speed. A hand gather asks High Speed Gathering
+  (`has_skill` 0x8B, EU 0x09AA0DE4).
 - The minimap's HUD dispatch (EU 0x08842EE8) calls the normal view (EU
   0x08842F70) with the map at (0x13C, 0x20), scale 1.0. It places a
   monster's icon from its stage-local `+0x260`/`+0x268` as
