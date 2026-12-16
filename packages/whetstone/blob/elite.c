@@ -51,6 +51,11 @@ extern const u8 rf_elite_idle[];
  * keep it there.
  */
 #define CHASE_LINGER 60
+/*
+ * Frames (30 a second) its area time is held at, at least, while it fights
+ * the hunter in its area, so it never runs out.
+ */
+#define FIGHT_HOLD 90
 
 /* A monster. */
 #define SLOTS 20
@@ -133,9 +138,6 @@ static struct slot {
   /* The chase: the areas (monster's, hunter's) it started for, and frames since. */
   u32 chase_key;
   u32 chase_frames;
-  /* The area time the chase cut to CHASE_LINGER, 0 for none, and the area it was cut in. */
-  s16 cut_stay;
-  u16 cut_area;
   /*
    * A cut still to make while they're apart: set at each change of area and
    * each time they're together, made once its area time is above CHASE_LINGER
@@ -387,10 +389,15 @@ static void boost(u8 *m, struct slot *s) {
  * the hunter's area is named instead, and its engagement doesn't run out
  * while they're apart. It also leaves soon after the hunter does (its area
  * time, which makes it leave at 0, is cut to CHASE_LINGER) and moves quicker
- * on the way. A hunter who walks into its area before it has left gives it
- * back the time that was cut: otherwise it walks off in front of them, and
- * the game's step between areas, which won't go back the way it came unless
- * the goal is next door, can take it right round the map to them.
+ * on the way. It never walks out of a fight: while the hunter is in its area
+ * its area time is held above 0, so a hunter who walks in while it waits
+ * there keeps it (otherwise it walks off in front of them, and the game's
+ * step between areas, which won't go back the way it came unless the goal
+ * is next door, can take it right round the map to them).
+ * A limping elite is left to the game: it limps off to rest and isn't
+ * followed or held. Otherwise each area it limps through names the next on
+ * its way, the chase sends it back to the hunter, it limps off again, and
+ * it circles the map.
  * Base Camp is safe: it isn't followed there (nor anywhere while the camp
  * can't be told), but it stays engaged, so it follows once they come out.
  */
@@ -402,27 +409,20 @@ static void chase(u8 *m, struct slot *s) {
   if (!rf_in_ram(h)) return;
   u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   const u16 area = *(u16 *)(m + UNIT_AREA);
-  /* A cut belongs to its area and its engagement: gone once either is. */
-  if (area != s->cut_area) s->cut_stay = 0;
-  if (!(m[MONSTER_ENGAGED] & (1u << hi))) {
-    s->cut_stay = 0;
-    return;
-  }
+  if (!(m[MONSTER_ENGAGED] & (1u << hi))) return;
   u16 goal = *(u16 *)(h + UNIT_AREA);
   if (goal >= MAX_AREA) return;
   s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
+  const u8 limping = m[MONSTER_LIMP];
   if (area == goal) {
-    /*
-     * Only a cut still running: at 0 it's on its way out, and above the
-     * linger the game set a time of its own.
-     */
-    if (s->cut_stay && *stay > 0 && *stay <= CHASE_LINGER) *stay = s->cut_stay;
-    s->cut_stay = 0;
+    /* In a fight it doesn't run out; at 0 the game already has it leaving. */
+    if (!limping && *stay > 0 && *stay < FIGHT_HOLD) *stay = FIGHT_HOLD;
     /* The hunter leaving again, even back the way they came, is cut for. */
     s->cut_owed = 1;
     rf_monster_to_floor(m, h);
     return;
   }
+  if (limping) return;
   u16 camp;
   if (!rf_map_stages(rf_quest_map(rf_elite_stage_manager), rf_elite_stage_lists, &camp)) return;
   const int in_camp = goal == camp;
@@ -440,8 +440,6 @@ static void chase(u8 *m, struct slot *s) {
   }
   if (!in_camp && s->cut_owed && *stay > CHASE_LINGER) {
     s->cut_owed = 0;
-    s->cut_stay = *stay;
-    s->cut_area = area;
     *stay = CHASE_LINGER;
   }
   /*
@@ -480,7 +478,6 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->enraged = 0;
     s->chase_key = ~0u;
     s->chase_frames = 0;
-    s->cut_stay = 0;
     s->cut_owed = 0;
     s->base_scale = 0;
     s->written_scale = 0;

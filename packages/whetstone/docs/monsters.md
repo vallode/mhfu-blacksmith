@@ -460,7 +460,10 @@ elite:
   hunter it has lost (a minute for most). Base Camp is safe: it never
   follows you there, but it's still after you for that time, wherever it
   wanders meanwhile, so it follows you out if you're back before it gives
-  up;
+  up. Once it's limping it's left alone: it limps off to rest, as any
+  monster would, and doesn't follow you;
+- never walks out of a fight: while it's after you in its area, its time
+  there doesn't run out, so it leaves only when it's limping;
 - is 15% bigger than the quest made it (at most 250%), which the Guild
   Card doesn't record: its size records stay what the quest rolled;
 - has a faint crimson pulse: its hide turns a little redder and darker
