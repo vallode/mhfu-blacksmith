@@ -1,6 +1,7 @@
 /**
  * The camera's screen ratio (`camera.aspect`), field of view (`camera.fov`),
- * distance (`camera.distance`) and tilt (`camera.tilt`), and their settings in
+ * distance (`camera.distance`), tilt (`camera.tilt`) and starting tilt
+ * (`camera.startTilt`), and their settings in
  * Whetstone's START menu entry: an EBOOT patch and blob code (`blob/camera.c`). This patches the EBOOT and
  * finds the addresses the blob uses, per disc.
  *
@@ -25,6 +26,10 @@
  *   The renderer keeps the step at +0x14 as a level, 0 (the highest:
  *   preset 4) to 4 (the lowest: preset 3), the levels being presets 4, 0,
  *   1, 2, 3; a level written there sticks.
+ * - Setting the camera up (EU 0x08812A08, JP 0x088137C8) puts the level
+ *   back on 3 with `addiu v1, zero, 3; sb v1, 0x14(s0)`. FUComplete's
+ *   vertical camera setting writes CONFIG.BIN's choice into that immediate
+ *   at boot.
  *
  * How Whetstone changes them:
  *
@@ -48,6 +53,8 @@
  * - The blob scales the presets of whatever block the camera uses, once a
  *   frame on the pad hook (`blob/camera.c`), and for smooth tilt writes
  *   them all as one camera at the save's pitch, which a held step moves.
+ * - The blob writes the starting tilt into the setup's immediate, once a
+ *   step is chosen (`write_start` in `blob/camera.c`).
  */
 import { decodeObjects } from "../blob/link.js";
 import { CAMERA_OBJECTS } from "../blob/camera-object.js";
@@ -57,11 +64,25 @@ import { notApplied, type Report } from "../report.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { codeSegment, findUnique, hi16, hiLo, maskWord, segmentWords, floatBits } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hi16,
+  hiLo,
+  maskWord,
+  segmentWords,
+  floatBits,
+  type CodeSegment,
+} from "./mips.js";
 
 /** The scales of each choice, as `blob/camera.c` has them. */
 export const FOV_SCALES = { normal: 1, wide: 1.15, wider: 1.25, widest: 1.4 } as const;
 export const DISTANCE_SCALES = { normal: 1, far: 1.15, farther: 1.3, farthest: 1.5 } as const;
+/**
+ * The steps the camera can start on, highest to lowest: the renderer's levels
+ * 0 to 4, `level` being the game's own (3).
+ */
+export const START_TILTS = ["overhead", "high", "raised", "level", "low"] as const;
 /** Smooth tilt's speed, degrees a second; 0 for the game's steps. */
 export const TILT_RATES = { steps: 0, slow: 30, smooth: 50, fast: 80 } as const;
 /** The game's own aspect: its 480 × 272 frame. */
@@ -113,12 +134,23 @@ const TILT_CHOICES = Object.keys(TILT_RATES);
  */
 const LEVEL_OFFSET = 0x14;
 
+/**
+ * Setting the camera up (EU 0x08812A08): the level back on 3, with two
+ * fields after it. The immediate is masked: FUComplete changes it.
+ */
+const START_SIGNATURE = [0x24030003, 0xa2030014, 0xa2000a80, 0xae000a7c].map(maskWord);
+
+/** The camera setup's `addiu v1, zero, 3` in `eboot`'s code `segment`, or null. */
+export const findCameraStart = (eboot: Buffer, segment: CodeSegment): number | null =>
+  findUnique(eboot, segment, [START_SIGNATURE])[0] ?? null;
+
 /** Whether any camera option is off the game's own. */
 export const cameraOn = (settings: WhetstoneSettings) =>
   settings["camera.aspect"] !== "16:9" ||
   settings["camera.fov"] !== "normal" ||
   settings["camera.distance"] !== "normal" ||
-  settings["camera.tilt"] !== "steps";
+  settings["camera.tilt"] !== "steps" ||
+  settings["camera.startTilt"] !== "level";
 
 /**
  * The projection update, `updateProjection(renderer)` (EU 0x08815348, JP
@@ -228,6 +260,9 @@ export function prepareCamera(
     rf_camera_fov: FOV_CHOICES.indexOf(settings["camera.fov"]) + 1,
     rf_camera_distance: DISTANCE_CHOICES.indexOf(settings["camera.distance"]) + 1,
     rf_camera_tilt: TILT_CHOICES.indexOf(settings["camera.tilt"]) + 1,
+    // 1 where the setup isn't found: the starting tilt stays off.
+    rf_camera_start: findCameraStart(vanillaEboot, segment) ?? 1,
+    rf_camera_start_tilt: START_TILTS.indexOf(settings["camera.startTilt"]) + 1,
   };
 }
 
@@ -267,6 +302,10 @@ export function cameraReport(
     `${what} isn't in this image: it's blob code, and the code loader isn't on this disc.`;
   if (distance !== 1) {
     notes.push(linked ? `Camera ×${distance} as far back.` : blob("Camera distance"));
+  }
+  const start = settings["camera.startTilt"];
+  if (start !== "level") {
+    notes.push(linked ? `The camera starts on the ${start} tilt step.` : blob("Starting tilt"));
   }
   if (tilt) {
     notes.push(
