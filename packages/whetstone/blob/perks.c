@@ -2421,7 +2421,6 @@ void rf_perks_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
   gathering_init();
-  climate_init();
   tactician_moves_init();
   fortune_init();
   bulldrome_init();
