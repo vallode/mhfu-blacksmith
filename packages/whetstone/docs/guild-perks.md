@@ -488,7 +488,7 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   its `+0x3B8` in `game_sub` (EU 0x09C42F00), with the store in the delay
   slot of a `has_skill` call (EU 0x09C43268). A monster's target hunter is
   its `+0x511`, its engagement a bit per hunter at `+0x503`, its aggro an
-  s16 per hunter at `+0x554`, and bit 0x400 of `+0x638` asks its AI for a
+  s32 per hunter at `+0x554`, and bit 0x400 of `+0x638` asks its AI for a
   rage.
 - The game asks `has_skill` for Runner (0xA8) in the stamina code (EU
   0x09A6A2B8, 0x09A6A3DC, 0x09A99248 and 0x09AA9BB8), Adrenaline +1 (0xA3)
