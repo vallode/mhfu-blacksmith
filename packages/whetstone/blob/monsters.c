@@ -4,6 +4,7 @@
  * and this applies them all once, so two features compose instead of
  * fighting over the same fields. See monsters.h.
  */
+/* @fpu: a chased monster is slid back over the floor */
 #include "monsters.h"
 #include "rf-util.h"
 

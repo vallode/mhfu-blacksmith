@@ -10,6 +10,7 @@
  * nothing here may use a double. Floats are never live across a game call:
  * the shapes are worked out into `strips` first, then drawn.
  */
+/* @fpu: projects 3D shapes */
 #include "rf.h"
 #include "rf-util.h"
 

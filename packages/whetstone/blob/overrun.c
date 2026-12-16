@@ -27,6 +27,7 @@
  * Each of the others takes the first one's difficulty row and health, which
  * the spawn doesn't set from the record.
  */
+/* @fpu: the pack's ring of start points takes floats */
 #include "rf.h"
 #include "rf-util.h"
 
