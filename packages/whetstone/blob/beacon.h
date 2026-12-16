@@ -37,6 +37,18 @@ static inline u32 rf_scan_roster_like(const u8 *e) {
 /* The beacon's BSSID, which is also the MAC link.c's packets go to and come from. */
 #define RF_BEACON_BSSID {0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8}
 
+/*
+ * A link packet, to or from the beacon (apps/adhoc-server/src/link.ts): an
+ * 8-byte header, the magic 'LNK1', a type byte and three zeros, then the body.
+ */
+#define RF_LINK_MAGIC 0x314b4e4c
+#define RF_LINK_HEADER 8
+static inline void rf_link_header(u8 *out, u32 type) {
+  *(u32 *)out = RF_LINK_MAGIC;
+  out[4] = (u8)type;
+  out[5] = out[6] = out[7] = 0;
+}
+
 static inline u32 rf_beacon_listed(const u8 *entries, s32 length) {
   static const u8 name[8] = {'W', 'H', 'T', 'S', 'T', 'N', '0', '1'};
   static const u8 bssid[6] = RF_BEACON_BSSID;

@@ -82,6 +82,8 @@ disc stays offline.
 - **Link to Discord.** The row under Online links the save's hunter to a
   Discord account, over the ghosts' network ([Linking to
   Discord](#linking-to-discord)).
+- **New release notices.** When a newer Whetstone is out, a window in
+  town says so once Online is on ([New release notices](#new-release-notices)).
 
 Seen headless across discs, on a local copy of Whetstone's server: an EU and
 a FUC disc each showed the other's ghost and name in the village; FUC's
@@ -664,3 +666,35 @@ to _name_"; a wrong sequence emptied the slots; Online off showed "Linked to
 Discord." and back on, after the proof, "Linked to Discord as _name_";
 linking the same save again replaced its row. Not seen: a FUC disc, Xbox
 icons, a save reloaded after linking, or the Discord edit.
+
+## New release notices
+
+Part of `online.play`, not an option. When Online comes on, the disc names its
+version (`rf_version`, the START menu window's) to Whetstone's server in a
+`RELEASE_ASK`, 90, 300 and 900 frames after, over the ghosts' socket to the
+beacon as linking's packets go (`blob/release-notice.c`, linked into the
+village ghosts' object). The server reads the Whetstone site's
+`releases.json`, written by `apps/whetstone/build.mjs` from `RELEASES`, every
+10 minutes, so it knows a release once the site can make discs of it
+(`apps/adhoc-server/src/releases.ts`, README "New release notices"). It
+answers only a disc that's behind, with `RELEASE`: the newest version. A disc
+that hears one stops asking for the session.
+
+The welcome window's code (`blob/intro.c`) then shows it, in the same window
+and on the same calm wait, after the welcome when both are due:
+
+```text
+Whetstone 2026.12.20 is out
+Update this disc at whetstone.vallode.com
+```
+
+Saves aren't mentioned: the site says whether they carry over when it updates
+the disc. Closing it hides it for the session, until a newer release than the
+one it named. It isn't kept in the save: Online starts off at each boot, so it
+shows once a session that goes online, while the disc is behind. The version
+must be digits and dots, so the server can't send colour codes. Only the
+village's Online asks; the Gathering Hall's own net doesn't.
+
+Tested on the CPU (`test/intro.test.ts`). Seen headless on EU (a defaults
+disc with `boot.skip: village`, a local server reading a `releases.json` that
+listed newer releases, Online switched on), after the welcome was closed.
