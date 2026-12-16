@@ -8,7 +8,7 @@
  * Three parts, each found on its own (`rf_perks_felyne`, `rf_felyne_comrade`,
  * `rf_felyne_kitchen`), their calls in that order from rf_perks_felyne_site:
  *
- * The first part (four calls):
+ * The first part (three calls):
  * - The Kitchen's three steps make a meal's Felyne skills trigger more often.
  *   The game rolls each working chef once: chance = base * level multiplier,
  *   and the skill triggers when chance >= rand() % 10000. We answer that
@@ -17,9 +17,6 @@
  * - Comrade Attack Up and Defense Up answer the comrade's stat refresh's
  *   has_skill(owner, 0xC0 / 0xC1) with 1: the hunter's armor skills of those
  *   names, which give the comrade +40 attack and +60 defense.
- * - Comrade's Bell answers the check that ends a comrade's faint (when its
- *   downed motion, +0x324 == 0x44C, has finished) with 1, so the game clears
- *   the fainted flag and revive latch and it gets up then instead.
  *
  * The comrade (three calls, all in game_task):
  * - The comrade's init gets the first Active comrade going on the quest from
@@ -28,8 +25,10 @@
  *   from then on. We give the init a copy of the record with the skills
  *   owned perks grant ORed in: Health Up (Thick Fur), Affinity Attack (Sharp
  *   Claws), Hyperdrive, Bomb Strength Up (Blast Paws), Large Barrel-Bomb (Big
- *   Barrel), Element Attack Up, Abn Status Atk Up (Abnormal Status Up) and
- *   Rob 'em Blind (Sticky Paws, Cat Burglar). Rob 'em Blind's steal is rolled
+ *   Barrel), Element Attack Up, Abn Status Atk Up (Abnormal Status Up),
+ *   Rob 'em Blind (Sticky Paws, Cat Burglar) and the faint recovery skill
+ *   (Comrade's Bell, bit 0x20), which makes the comrade's faint heal timer
+ *   tick every 14 frames instead of 20. Rob 'em Blind's steal is rolled
  *   at the quest's end against two EBOOT tables of chances by Fondness tier;
  *   at the init we write them doubled (up to 90%) for Cat Burglar, or back as
  *   the disc has them.
@@ -62,9 +61,6 @@
  *   tier (chefs working), its downs too. Each frame game_sub is loaded (its
  *   menu's first words are there) the three tables are written as owned
  *   perks want them, or back from the disc's own (rf_kitchen_*_disc).
- *
- * The comrade's species (comrade + 0x1E8) is 0x0C; the faint check gets
- * comrade + 0x80.
  */
 extern const u8 rf_perks_felyne_site[]; /* our first call's site */
 extern const u8 rf_perks_felyne[];      /* 1 when the first part's code was found */
@@ -89,10 +85,8 @@ extern const u8 rf_kitchen_pantry_disc[] __attribute__((weak)); /* and as the di
 extern const u8 rf_kitchen_gifts_disc[] __attribute__((weak));
 extern const u8 rf_kitchen_meals_disc[] __attribute__((weak));
 
-/* The comrade's species (comrade + 0x1E8) and the faint check's argument (comrade + 0x80). */
+/* The comrade's species (comrade + 0x1E8). */
 #define FELYNE_COMRADE 0x0c
-#define FELYNE_FAINT_ARG 0x80
-#define FELYNE_FAINT_SPECIES (0x1e8 - FELYNE_FAINT_ARG)
 /* The Kitchen perks' scale: 1.5, 2, always. */
 enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 
@@ -269,7 +263,7 @@ static int felyne_progress(const gate_t *g, u32 *out) {
   return 1;
 }
 
-/* The first part's calls: the meal roll's rand(), has_skill(0xC0), has_skill(0xC1), the faint. */
+/* The first part's calls: the meal roll's rand(), has_skill(0xC0), has_skill(0xC1). */
 static void felyne_first(struct rf_menu *m, u32 k) {
   if (k == 0) {
     /* The meal's per-chef roll: chance < rand() % 10000 triggers. A smaller roll scales the
@@ -289,13 +283,6 @@ static void felyne_first(struct rf_menu *m, u32 k) {
   } else if (k == 2 && m->args[1] == 0xc1) {
     /* Comrade Defense Up: the game adds its +60 to the comrade's defense. */
     if (felyne_has(FP_DEFENSE)) m->result = 1, m->handled = 1;
-  } else if (k == 3) {
-    /* The faint's downed-motion check: say it has finished, so the game clears the faint and
-     * gets the comrade up (once it isn't a comrade, the game's own answer stands). */
-    u8 *a = (u8 *)m->args[0];
-    if (!felyne_has(FP_BELL) || !a || a[FELYNE_FAINT_SPECIES] != FELYNE_COMRADE) return;
-    m->result = 1;
-    m->handled = 1;
   }
 }
 
@@ -310,6 +297,8 @@ static u32 granted(void) {
   for (u32 k = 0; k < sizeof grants / sizeof grants[0]; k++) {
     if (felyne_has(grants[k][0])) bits |= 1u << grants[k][1];
   }
+  /* Comrade's Bell: the skill bit that shortens the comrade's faint heal timer. */
+  if (felyne_has(FP_BELL)) bits |= 0x20;
   return bits;
 }
 /* Rob 'em Blind's chances: doubled (up to 90) for Cat Burglar, else as on the disc. */
@@ -570,18 +559,18 @@ static void felyne_tables(void) {
 }
 
 /*
- * Our sites, from rf_perks_felyne_site: the first part's four calls, then the comrade's three
+ * Our sites, from rf_perks_felyne_site: the first part's three calls, then the comrade's three
  * and the Kitchen's two, each part's only when its code was found.
  */
 static void felyne_call(struct rf_menu *m) {
   if (m->handled) return;
   u32 k = m->site - (u32)rf_perks_felyne_site;
   if ((u32)rf_perks_felyne == 1) {
-    if (k < 4) {
+    if (k < 3) {
       felyne_first(m, k);
       return;
     }
-    k -= 4;
+    k -= 3;
   }
   if ((u32)rf_felyne_comrade == 1) {
     if (k < 3) {

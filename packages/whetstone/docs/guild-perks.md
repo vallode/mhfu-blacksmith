@@ -283,7 +283,7 @@ Sticky Paws, Cat Burglar, Blast Paws, Big Barrel, Watchful Eye and Second Comrad
 | Second Helpings    | 150 meals, HR 7                   |       78,000 | A meal's boosts and skills last two more quests                  |
 | Full Pantry        | 3 max-level chefs, HR 6           |       78,000 | Every ingredient is on offer, whatever the chefs' levels         |
 | Banquet            | 5 max-level chefs, 200 meals      |      120,000 | A meal's boosts are the best its tier can cook                   |
-| Comrade's Bell     | Village 2 stars                   |        1,500 | A fainted comrade gets up at once                                |
+| Comrade's Bell     | Village 2 stars                   |        1,500 | A fainted comrade recovers faster                                |
 | Drill Sergeant     | Comrade level 5, Village 3 stars  |        6,000 | At-home comrades earn twice the training's XP and Comrade Points |
 | Comrade Attack Up  | Village 4 stars                   |        1,500 | The comrade has +40 attack                                       |
 | Sharp Claws        | Comrade level 8                   |        1,500 | The comrade lands critical hits more often                       |
@@ -327,11 +327,14 @@ The comrade route works through the comrade's own skills. Its init copies
 them from the save record's bitset, and Whetstone gives it a copy with the
 perks' skills set in its bits: Thick Fur the Health Up skill, Sharp Claws
 Affinity Attack, Hyperdrive, Blast Paws Bomb Strength Up, Big Barrel Large
-Barrel-Bomb, Element Attack Up, Abnormal Status Up, and Sticky Paws and Cat
-Burglar Rob 'em Blind. Comrade Attack Up and Defense Up answer the game's
+Barrel-Bomb, Element Attack Up, Abnormal Status Up, Sticky Paws and Cat
+Burglar Rob 'em Blind, and Comrade's Bell grants the faint recovery skill
+(bit 0x20). Comrade Attack Up and Defense Up answer the game's
 `has_skill(owner, 0xC0)` and `has_skill(owner, 0xC1)`, so the game adds +40
-attack and +60 defense as for the armor skills. Comrade's Bell answers the
-check that ends a faint, so the comrade gets up at once. Drill Sergeant
+attack and +60 defense as for the armor skills. Comrade's Bell shortens a
+faint: the comrade's heal timer (its +0x15FC, in the state machine's state
+4) ticks every 14 frames instead of 20 while skill bit 0x20 is set, so a
+fainted comrade recovers faster. Drill Sergeant
 notes each at-home comrade's XP and Comrade Points, makes the game's
 post-quest training call, adds the gain again, and runs the game's level-ups
 and unlocks again so the extra experience counts now. Elemental Claws asks
@@ -523,8 +526,10 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   post-quest update is EU 0x09A61C54 → 0x09C1F6B8, with training
   0x09C25EE8, level-ups 0x09C26390 and unlocks 0x09C271A8. Comrade Attack Up
   and Defense Up answer `has_skill(owner, 0xC0)` and `0xC1` (EU 0x09A86AB0
-  and 0x09A86CD8), and Comrade's Bell the faint's downed-motion check (EU
-  0x09A87118, its call at 0x09A87154). Rob 'em Blind's chances are six u32
+  and 0x09A86CD8). Comrade's Bell sets bit 0x20 of its skills; the comrade
+  state machine (EU 0x09A77DF8, state 4 at 0x09A7826C) resets its faint heal
+  timer (+0x15FC) to 20 frames a tick, or 14 when that bit is set (tested at
+  EU 0x09A77FBC and 0x09A782A4). Rob 'em Blind's chances are six u32
   by Fondness tier at EU 0x0893162C and 0x08931644, rolled at the quest's
   end (EU 0x08873CC0). Partner in Arms asks the EBOOT weapon getter (EU
   0x088DA398). Elemental and Status Claws find the target through the monster
