@@ -337,6 +337,10 @@ one player), a line for each step a player takes getting online:
 - `login <MAC> "<nickname>" <product> from <address>`: PPSSPP reached the
   control port. "Another login on this MAC is still open" is two PPSSPPs
   sharing a MAC, which can't both be reached.
+- `offset <MAC>: PPSSPP port offset N`: the offset read from its relay
+  sockets' ports (`src/ports.ts`). PPSSPP adds it to every port, and the
+  server translates ports between players whose offsets differ, so a player
+  on 0 and one on PPSSPP's default 10000 still reach each other.
 - `join <MAC> ... POKKE`: Online came on in the village (a hall is `HALL..`).
 - `relay <MAC>: first socket`: PPSSPP's relay is on. A player with no such
   line (`relay sockets 0` when they leave) has it off, so no ghost or link
