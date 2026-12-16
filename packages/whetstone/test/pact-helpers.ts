@@ -35,7 +35,7 @@ export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0
 export const weightOf = (o: { penalty: string }) =>
   JACKPOT.test(o.penalty)
     ? 4
-    : /\+30%|No supply|Weary|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
+    : /\+30%|No supply|^Winded|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
           o.penalty,
         )
       ? 1
@@ -85,7 +85,7 @@ export function questText(q: Quest) {
 
 export const glass = penalty(/^Glass: 1 health, a faint fails$/);
 export const JACKPOT =
-  /^(Glass: 1 health, a faint fails|Exhausted: a quarter stamina|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots)$/;
+  /^(Glass: 1 health, a faint fails|Exhausted: seen, no stamina back|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots)$/;
 export const jackpot = penalty(JACKPOT);
 /** Each jackpot's reward on the Low Rank test quest (900z): its share of the rank pay (1000z at 0 stars), its amount of Dragonite Ore (2 a hard pact). */
 export const JACKPOT_REWARDS: Record<string, string> = {

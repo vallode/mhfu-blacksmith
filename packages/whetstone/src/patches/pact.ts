@@ -161,6 +161,7 @@ import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { prepareAdded } from "./pact-added.js";
 import { prepareInfest } from "./pact-infest.js";
+import { findRecovery } from "./pact-rest.js";
 import { findSoundExterns } from "./send-all.js";
 import { isPlayable, questTier } from "../game/tiers.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
@@ -832,6 +833,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const infest = prepareInfest(game, edits);
       if (typeof infest === "string") reports.push(notApplied("Hunter's Pact Infested", infest));
       else Object.assign(data, infest.data);
+      // Winded and Exhausted: the hunter's stamina recovery; without it, neither is offered.
+      const rest = findRecovery(game.gameTask);
+      if (typeof rest === "string")
+        reports.push(notApplied("Hunter's Pact Winded and Exhausted", rest));
       return {
         objects: pactObjects(),
         externs: {
@@ -839,6 +844,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           rf_pact_test: options.test ? 2 : 1,
           rf_pact_dry: typeof dry === "string" ? 0 : 1,
           rf_pact_thirst: typeof hit === "string" ? 1 : 2,
+          rf_pact_rest: typeof rest === "string" ? 0 : rest.target,
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
         },
@@ -849,12 +855,14 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         ...((units !== null ||
           typeof dry !== "string" ||
           cloakCalls.length > 0 ||
-          typeof added !== "string") && {
+          typeof added !== "string" ||
+          typeof rest !== "string") && {
           calls: [
             ...(units !== null ? [despawn!] : []),
             ...(typeof dry !== "string" ? dry.calls : []),
             ...cloakCalls,
             ...(typeof added !== "string" ? added.calls : []),
+            ...(typeof rest !== "string" ? rest.calls : []),
           ],
         }),
       };

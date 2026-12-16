@@ -611,8 +611,7 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
   the whole reward), the loaded quest file's supplies (`+0x08`, emptied by
   moving the end marker to the first entry), and the loader's last-file
   index (quest `+0x714`) set to 0xFFFF so the edited file is read again
-  next time. Frail and Weary clamp the hunter's health and stamina each
-  frame after. Zenny and HRP rewards are added to the quest's (`+0x14`,
+  next time. Frail clamps the hunter's health each frame after. Zenny and HRP rewards are added to the quest's (`+0x14`,
   header `+0x3C`; the faint penalty `+0x18` keeps its share), which the
   game pays only on completion; luck goes in the hunter's skill ids for
   the reward roll.
