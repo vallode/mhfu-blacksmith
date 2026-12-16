@@ -73,6 +73,7 @@ export interface WhetstoneSettings {
   "farm.upgrades": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
+  "pouch.putAll": boolean;
   "pouch.easyGathering": boolean;
   "pouch.rareSound": boolean;
   "pouch.supplyMark": boolean;
@@ -740,6 +741,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item pouch",
     label: "Item sets",
     help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "pouch.putAll",
+    section: "Item pouch",
+    label: "Put all in Item Box",
+    help: "At your house's Item Box, △ puts everything in your item pouch in the box. With an Item Set chosen (the one you last loaded or registered), it loads that set again instead: the rest goes in the box and the set's items are topped up. What doesn't fit stays in the pouch.",
     type: { kind: "boolean" },
     default: true,
   },

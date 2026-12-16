@@ -552,11 +552,11 @@ static const struct {
 #define BLEED_FRAMES 60
 /*
  * Bloodthirst: a point of health every this many ticks of the quest's clock
- * (30 a second), and the hunter's hits on a large monster give back this
+ * (30 a second; two seconds, as Bleeding drains), and the hunter's hits on a large monster give back this
  * share (1/n) of the health they take off it, the rest of a point kept
  * for the next hit's.
  */
-#define THIRST_FRAMES 30
+#define THIRST_FRAMES 60
 #define THIRST_SHARE 10
 
 /* The rewards. */

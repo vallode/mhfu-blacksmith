@@ -206,7 +206,8 @@ behind it until it closes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
-Bloodthirst drains the hunter's health a point a second, down to 1 (never a
+Bloodthirst drains the hunter's health a point every two seconds (as
+Bleeding does), down to 1 (never a
 faint of its own: at 1, the next hit is one), and takes the red health down
 with it, so wounds don't heal by themselves. The drain counts the quest
 clock's ticks, so it stands still in a pause, a cut scene and the pact's

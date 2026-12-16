@@ -64,6 +64,7 @@ __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_supply_mark_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_wardrobe_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_put_all_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_felyne_rename_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_quick_equip_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
@@ -244,6 +245,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_supply_mark_init) rf_supply_mark_init(reason, save);
   if (rf_item_sets_init) rf_item_sets_init(reason, save);
   if (rf_wardrobe_init) rf_wardrobe_init(reason, save);
+  if (rf_put_all_init) rf_put_all_init(reason, save);
   if (rf_felyne_rename_init) rf_felyne_rename_init(reason, save);
   if (rf_quick_equip_init) rf_quick_equip_init(reason, save);
   if (rf_face_gender_init) rf_face_gender_init(reason, save);
