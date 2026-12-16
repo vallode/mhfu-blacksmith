@@ -66,6 +66,7 @@
  *
  * Built with the FPU (single precision only), like silhouette.c and area-exits.c.
  */
+/* @fpu */
 #include "rf.h"
 
 /* Found per disc (src/patches/village-night.ts). */

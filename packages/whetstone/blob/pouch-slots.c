@@ -92,6 +92,8 @@ void sceKernelIcacheInvalidateAll(void);
 #define GAME_SLOTS 24
 #define GAME_PAGES 3 /* of 8 slots */
 #define TOWN_FREE 0
+/* pouch_slot's `ori $at, $at, …` (its whole code is matched), less its offset. */
+#define ORI_AT 0x34210000
 
 static u16 stash[RF_POUCH_MAX - GAME_SLOTS][2];
 static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
@@ -107,6 +109,8 @@ static u8 *hud_at;    /* the quest's HUD, from its frame */
 static u32 eaten;     /* a button kept from the game until it's let go */
 static u8 combining; /* the START menu's Combine ran since the last pad read */
 static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
+static u32 eboot_at; /* the slots and the pages the EBOOT's bounds have, 0 for not known */
+static u32 quest_at; /* the same for game_task's, this time it's in */
 
 /* A stack's most, and the Item Box's slots. */
 #define STACK 99
@@ -126,6 +130,13 @@ static u32 slots(void) {
   return n < GAME_SLOTS ? GAME_SLOTS : n > RF_POUCH_MAX ? RF_POUCH_MAX : n;
 }
 
+/*
+ * A word PPSSPP's JIT put in the game's code: before 2026-10-11 (every Android build players
+ * run) it writes one over the first word of each block it compiles, so a bound at a loop's head
+ * or a function's start reads back as one once the game has run it.
+ */
+static int emuhack(u32 word) { return (word & 0xfc000000) == 0x68000000; }
+
 /* Whether a site holds the game's instruction, with its bound or one this wrote. */
 static int is_bound(const u32 *site) {
   const u32 now = *(const u32 *)site[0], game = site[1];
@@ -133,16 +144,24 @@ static int is_bound(const u32 *site) {
   return (now & 0xffff0000) == (game & 0xffff0000) && imm >= bound && imm <= bound + RF_POUCH_MAX - GAME_SLOTS;
 }
 
-/* Writes each site's bound for `n` slots (the pages are always the slots'); whether any word changed. */
-static int write_bounds(const u32 *site, u32 n) {
+/*
+ * Writes each site's bound for `n` slots (the pages are always the slots'), unless `*done`
+ * says they're written already; whether any word changed. A JIT's word stands for whatever
+ * is under it, so that site is written from the game's, and counts as changed.
+ */
+static int write_bounds(const u32 *site, u32 n, u32 *done) {
+  const u32 key = n | slots() << 8;
+  if (*done == key) return 0;
+  *done = key;
   int changed = 0;
   for (; site[0]; site += 2) {
-    if (!is_bound(site)) continue;
     u32 *w = (u32 *)site[0];
+    if (!is_bound(site) && !emuhack(*w)) continue;
     const u32 bound = site[1] & 0xffff;
     const u32 want = bound == GAME_PAGES ? slots() / 8 : bound + n - GAME_SLOTS;
-    if ((*w & 0xffff) == want) continue;
-    *w = (*w & 0xffff0000) | want;
+    const u32 word = (site[1] & 0xffff0000) | want;
+    if (*w == word) continue;
+    *w = word;
     changed = 1;
   }
   return changed;
@@ -153,13 +172,18 @@ static void flush(void) {
   sceKernelIcacheInvalidateAll();
 }
 
-/* Whether game_task's code is in (lobby_task's shares its address). */
+/*
+ * Whether game_task's code is in (lobby_task's shares its address): each site the game's or
+ * a JIT's word, and one at least the game's.
+ */
 static int quest_in(void) {
   if (!rf_pouch_quest[0]) return 0;
+  int seen = 0;
   for (const u32 *site = rf_pouch_quest; site[0]; site += 2) {
-    if (!is_bound(site)) return 0;
+    if (is_bound(site)) seen = 1;
+    else if (!emuhack(*(const u32 *)site[0])) return 0;
   }
-  return 1;
+  return seen;
 }
 
 /* W: rf_init sets the save data up before any feature's init. */
@@ -171,7 +195,7 @@ static u16 (*saved(void))[2] { return (u16(*)[2])(save_at + SAVE_POUCH); }
 /* Points pouch_slot at W's slot `k`: `lui 6` and this `ori`. */
 static void point(u32 k) {
   const u32 low = (u32)((u8 *)live() - save_at) - 0x60000 + k * 4;
-  *rf_pouch_ori = (*rf_pouch_ori & 0xffff0000) | (low & 0xffff);
+  *rf_pouch_ori = ORI_AT | (low & 0xffff);
 }
 
 /* Moves the town's window to slot `to`: P's 24 back into W, then W's from `to` into P. */
@@ -402,10 +426,13 @@ static void seek(u32 item) {
 
 /* A quest's bounds, the window back at 0 for it, when game_task is in. */
 static void quest_bounds(void) {
-  if (!quest_in()) return;
+  if (!quest_in()) {
+    quest_at = 0;
+    return;
+  }
   if (off) shift(0);
-  const int eboot = write_bounds(rf_pouch_eboot, slots());
-  if (write_bounds(rf_pouch_quest, slots()) | eboot) flush();
+  const int eboot = write_bounds(rf_pouch_eboot, slots(), &eboot_at);
+  if (write_bounds(rf_pouch_quest, slots(), &quest_at) | eboot) flush();
 }
 
 /* Moves slots 24 on to `stash`, empty, unless they're there already. */
@@ -431,7 +458,11 @@ static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
   if (off) shift(0);
   if (l->phase == RF_LOAD_DEPART) checked = 0;
-  if (l->phase != RF_LOAD_ACCEPT) quest_bounds();
+  /* game_task's code may be new from the disc, with the game's bounds. */
+  if (l->phase != RF_LOAD_ACCEPT) {
+    quest_at = 0;
+    quest_bounds();
+  }
 }
 
 static void frame(u8 *hud) {
@@ -499,6 +530,7 @@ static void pad(u8 *ctrl) {
     else eaten = 0;
   }
   if (quest_in()) return;
+  quest_at = 0;
   if (stashed) unstash_extra();
   resized();
   const u32 last = slots() - GAME_SLOTS;
@@ -509,7 +541,7 @@ static void pad(u8 *ctrl) {
    */
   wide = combine && last;
   if (wide && off) shift(0);
-  if (write_bounds(rf_pouch_eboot, wide ? slots() : GAME_SLOTS)) flush();
+  if (write_bounds(rf_pouch_eboot, wide ? slots() : GAME_SLOTS, &eboot_at)) flush();
   if (!last || wide) {
     shown = 0;
     return;
@@ -571,7 +603,8 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[k][0], p[k][1] = w[k][1];
   point(0);
   /* Bounds in town (the game's), or a quest's. */
-  write_bounds(rf_pouch_eboot, GAME_SLOTS);
+  eboot_at = quest_at = 0;
+  write_bounds(rf_pouch_eboot, GAME_SLOTS, &eboot_at);
   flush();
   quest_bounds();
   rf_on(RF_HOOK_QUEST_LOAD, load);

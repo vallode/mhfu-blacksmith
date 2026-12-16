@@ -237,6 +237,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                                  |
 | [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)     | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                        |
 | [`boot.skip`](docs/boot.md#faster-start)                                     | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
+| [`boot.loadPacing`](docs/loading.md#load-pacing)                             | on       | Quest departures, area changes and trips between the house, the farm and the Gathering Hall wait fewer frames between the files they read                                                                                      |
 | [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)         | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                                                                                      |
 | [`mods.swapConfirm`](docs/start-menu.md#swap--and-)                          | off      | Trades confirm and back between × and ○ in menus and talk, icons included; actions keep theirs; switchable in game (START → Whetstone)                                                                                         |
 | [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)                   | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                                                                                                |
@@ -285,6 +286,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
+- [Loading](docs/loading.md): Load pacing
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
 - [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
 

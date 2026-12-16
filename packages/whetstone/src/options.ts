@@ -22,7 +22,7 @@ export type OptionType =
     }
   | {
       kind: "choice";
-      choices: { value: string; label: string; help: string; action?: Action }[];
+      choices: readonly { value: string; label: string; help: string; action?: Action }[];
     };
 
 /**
@@ -56,6 +56,20 @@ export interface OptionDef<K extends string = string> {
   /** The discs it works on, when that isn't all of them ("EU", "EU and JP"). */
   discs?: string;
 }
+
+/** The values an option of type `T` takes. */
+type ValueOf<T> = T extends { kind: "boolean" }
+  ? boolean
+  : T extends { kind: "number" }
+    ? number
+    : T extends { kind: "choice"; choices: readonly { value: infer V }[] }
+      ? V
+      : never;
+
+/** The settings a list of options (`as const`) describes: each key with its option's values. */
+export type SettingsOf<Options extends readonly OptionDef[]> = {
+  [O in Options[number] as O["key"]]: ValueOf<O["type"]>;
+};
 
 export class SettingsError extends Error {}
 
