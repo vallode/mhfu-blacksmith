@@ -14,7 +14,7 @@
  *
  * The map IDs themselves are game data (data/strings/en.json): Forest and
  * Hills 2/16, Desert 3/17, Swamp 4/18, Volcano 5/19, Jungle 6/20, Snowy
- * Mountains 11/21 and Great Forest 30/31, day and night.
+ * Mountains 11/21 (its peak 23) and Great Forest 30/31, day and night.
  */
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findUnique, hiLo, maskImmediates, type Segment } from "./mips.js";
