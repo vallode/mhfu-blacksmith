@@ -211,6 +211,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_TIME 0x5c
 #define H_TYPE 0x4c /* 2: a delivery */
 #define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
+#define GOALS 2 /* the file's and the quest object's */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
@@ -393,7 +394,7 @@ enum {
 typedef unsigned long long needs_t;
 #define NEEDS_LARGE 1    /* a large monster */
 #define NEEDS_DELIVERY 2 /* an item to deliver */
-#define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured, and no goal that asks for a capture */
+#define NEEDS_CAPTURE 8  /* a goal hunts a large monster, every one the goals name can be captured, and none asks for a capture */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
 #define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's or High/G Rank's */
@@ -1195,8 +1196,9 @@ void rf_pact_init(u32 reason, u8 *s) {
     struct rf_save_data *d = rf_save_data();
     if (d->pact_marks < TEST_MARKS) d->pact_marks = TEST_MARKS;
     if (d->pact_jackpots < TEST_JACKPOTS) d->pact_jackpots = TEST_JACKPOTS;
+    /* The perks' balance (perks.c): the game's count less what perks cost */
     u32 *points = (u32 *)(s + RF_SAVE_GUILD_POINTS);
-    if (*points < TEST_POINTS) *points = TEST_POINTS;
+    if (*points < TEST_POINTS + d->points_spent) *points = TEST_POINTS + d->points_spent;
   }
   seed = (u32)s ^ 0x9e3779b9;
   state = IDLE;

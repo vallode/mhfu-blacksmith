@@ -11,6 +11,7 @@ import {
   CAMP,
   TABLES,
   SAVE,
+  BLOB,
   REWARD_BOX,
   HUNTER_POUCH,
   EXTERNS,
@@ -559,6 +560,11 @@ test("a test disc starts with marks, jackpots and Guild Points for every pact pe
     [q.cpu.u16(MARKS), q.cpu.u16(JACKPOTS_KEPT), q.cpu.u32(GUILD_POINTS)],
     [600, 10, 1000000],
   );
+  // Guild Points already spent on perks come off the balance (perks.c): the count keeps them too.
+  q.cpu.setU32(GUILD_POINTS, 1000000);
+  q.cpu.setU32(saved("points_spent"), 50000);
+  q.cpu.call(q.symbol("rf_init"), [0, SAVE, BLOB]);
+  assert.equal(q.cpu.u32(GUILD_POINTS), 1050000);
 });
 
 const HUNTED = /^Hunted/;

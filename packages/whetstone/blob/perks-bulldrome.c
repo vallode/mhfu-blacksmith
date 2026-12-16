@@ -116,7 +116,11 @@ static int bulldrome_built(u32 p) {
   return 0;
 }
 
-/* Once per save: the old island's perks refunded and cleared. */
+/*
+ * Once per save: the old island's perks refunded and cleared. It runs before
+ * count_points (perks.c) and pays into the game's count, as purchases then
+ * took from it.
+ */
 static void bulldrome_refund(void) {
   if (data->bulldrome_island) return;
   for (u32 k = 0; k < BULLDROME_OLD; k++) {
