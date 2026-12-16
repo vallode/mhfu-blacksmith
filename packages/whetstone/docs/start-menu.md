@@ -143,9 +143,18 @@ letters take the palette's nearest green, red, blue and yellow. A sheet is
 drawn on only if its icons hash to the EU or FUC art (`PSP_ART`). The EU
 file list's best fit for the system files (`filelist-eu.json`) names EU
 33 and 34 `connect` and `demo`, but both hold `resides.tmh`, like 30-32.
-At run time, `rf_hook9` (`blob/ratio.c`) watches flat draws for the 256x256
-8-bit swizzled HUD sheet matching one of the five sets' FNV-1a hashes and
-rewrites the 8 icon cells in place when the chosen set differs.
+At run time the blob finds the HUD sheet the way the game does. The sheet is
+resident: `resides.tmh` is set 0 of the game's table of resident texture
+files, whose base the EBOOT keeps in a global (EU 0x09A0B540, US 0x09A0B680,
+JP and FUC 0x09A07280). The texture lookup (EU 0x088314A0) loads it for an
+ID with 0x8000 set, which is how it's found (`RESIDENT_SETS_WORDS`). The
+table holds 512 entries of u32 set, file, size from base + 0x83C030; the
+sheet's pixels are 0x20 into the file's second image, which follows the
+first (at +0x10) by the first's size (EU 0x09156A60, FUC 0x091527A0). The
+game works this out on every draw and keeps no pointer to the pixels. Once a
+frame (the pad hook) the blob compares two words of the icons with the
+chosen set's and writes the 8 icon cells when they differ; the START menu
+and Swap × and ○ write them at once.
 Not yet seen in game.
 
 ## Light sensitivity mode

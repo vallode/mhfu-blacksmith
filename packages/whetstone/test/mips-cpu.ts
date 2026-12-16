@@ -11,7 +11,7 @@ export type CpuOptions = {
 
 /** The game's memory starts here: anything lower is a null or stray pointer. */
 export const USER_MEMORY = 0x08000000;
-/** VRAM, which the game's code does read and write (button-icons.c swaps a texture there). */
+/** VRAM, which the game's code does read and write. */
 export const VRAM = 0x04000000;
 export const VRAM_END = 0x04200000;
 /** Zero words in a row that mean the code ran off into memory nothing wrote. */
