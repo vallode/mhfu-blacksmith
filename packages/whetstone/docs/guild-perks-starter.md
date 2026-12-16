@@ -72,7 +72,8 @@ Winning is enough: when a quest is cleared, whether by End Quest or the time
 running out, every body and severed tail carve still on its large monsters is
 rolled and added to the rewards (tagged as bonus rewards), with the game's
 picker on the monster's own list, Fortune's better odds and any extra carves
-included. Bodies gone before the quest ended count too. Shiny drops, the
+included. Bodies gone before the quest ended count too, including those from
+earlier waves of an endless hunt. Shiny drops, the
 carves of a living monster and Shen Gaoren's second carve don't, nor do
 Treasure Hunting and training school lists. Past the reward screen's 32 kinds,
 the rewards go on the [endless hunts'](quests.md#endless-hunts) grid of smaller

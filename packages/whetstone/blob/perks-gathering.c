@@ -13,7 +13,8 @@
  *   kind (+0x14, 0 is hand) and its weighted item table say whether a point
  *   is a bone, honey or berry one. Bulldrome's Truffle Snout does the same
  *   for a mushroom point: one whose likeliest item is a mushroom, as the
- *   gather cue's icon shows it.
+ *   gather cue's icon shows it. The tracked nodes are cleared on each quest
+ *   load and quest end, so a failed or abandoned quest starts fresh.
  * - Keen Eye and Forager's Luck bias the hand gather's roll: its call is
  *   hook 8's site, and the blob doubles rare entries' chances in the node's
  *   table ({u16 chance, u16 item}, ending 0xFFFF) for the game's own roll,
@@ -154,7 +155,7 @@ static track_t *tracked_node(u8 *node) {
 /*
  * The current area's nodes, each frame: a count that just reached 0 is
  * refilled (Master Surveyor) or given its extra gather (the Forager tree),
- * once for that node. A count that went up is a new quest's setup.
+ * once for that node. A count that went up resets the node's tracking.
  */
 static void gather_frame(u8 *hud) {
   if (!(u32)rf_perks_gathering || !hud) return;
@@ -185,8 +186,8 @@ static void gather_frame(u8 *hud) {
   }
 }
 
-/* The quest ended: the next one's counts are fresh. */
-static void rewards(u8 *arg) {
+/* A quest ended or a new one is loading: the next one's counts are fresh, however the last ended. */
+static void reset(u8 *arg) {
   (void)arg;
   tracked = 0;
 }
@@ -519,6 +520,7 @@ static int gathering_built(u32 p) {
 static void gathering_init(void) {
   if (!(u32)rf_perks_gathering) return;
   rf_on(RF_HOOK_QUEST_FRAME, gather_frame);
-  rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_QUEST_LOAD, reset);
+  rf_on(RF_HOOK_REWARDS, reset);
   rf_on(RF_HOOK_HUD, gather_cue);
 }
