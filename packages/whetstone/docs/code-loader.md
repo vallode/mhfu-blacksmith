@@ -30,15 +30,16 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1,680 KB (`BLOB_ROOM`; it was
+reads the blob into it at boot. A blob can be up to 1,684 KB (`BLOB_ROOM`; it was
 512 KB until every option on outgrew it, 1 MB until online play's village
 ghosts went in with the defaults, then 1.25 MB until every option was on by
 default and the ghosts wore armor: 1,349 KB, then 1.5 MB until event quests
 and monsters roaming any map filled it, then 1.625 MB until the smithy's own
-check of what it lists filled the last bytes). The memory only grows by the
-blob's own size, and a 1,680 KB blob would end at 0x09F09500 on EU, inside
+check of what it lists filled the last bytes, then 1,680 KB until Put all
+filled it). The memory only grows by the
+blob's own size, and a 1,684 KB blob would end at 0x09F0A500 on EU, inside
 the free block the [PRX alternative](#prx-alternative-not-built) found in a
-PPSSPP savestate (up to 0x09FE1C00), with about 865 KB left above it. What the blob
+PPSSPP savestate (up to 0x09FE1C00), with about 861 KB left above it. What the blob
 doesn't take stays the system's: the village ghosts' armor cache asks for its
 block from it and leaves 192 KB free
 ([Multiplayer](multiplayer.md), "Memory"), so a bigger blob means a smaller

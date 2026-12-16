@@ -38,6 +38,7 @@ const BLOBS = {
   combine: [["combine.c"], "src/blob"],
   supplyMark: [["supply-mark.c"], "src/blob"],
   wardrobe: [["wardrobe.c"], "src/blob"],
+  putAll: [["put-all.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
   felyneRename: [["felyne-rename.c"], "src/blob"],
   quickEquip: [["quick-equip.c"], "src/blob"],
