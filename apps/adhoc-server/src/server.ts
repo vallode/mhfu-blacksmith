@@ -53,6 +53,7 @@ import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { Marks, parseCutoff } from "./marks.js";
 import { EventQuests, questDirReader } from "./events.js";
+import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } from "./releases.js";
 import { Pacts } from "./pacts.js";
 import { Souls } from "./souls.js";
 import { Live } from "./live.js";
@@ -81,6 +82,12 @@ export interface ServerOptions extends HubOptions {
   earlyTesterUntil?: number;
   /** The folder of event quests to hand out (events.ts), read again every minute; none: no event quests. */
   eventQuestsDir?: string;
+  /**
+   * The Whetstone site's releases.json (releases.ts), read again every
+   * RELEASES_EVERY_MS, to tell older discs a newer release is out; none: no
+   * notices.
+   */
+  releasesUrl?: string;
   /** How often the leaderboards sample who's online (default SAMPLE_MS); 0: never. */
   boardSampleMs?: number;
   /** For the tests: what edits the bot's reply. */
@@ -254,11 +261,21 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     eventsTimer = setInterval(reload, 60_000);
     eventsTimer.unref?.();
   }
+  let releases: Releases | undefined;
+  let releasesTimer: ReturnType<typeof setInterval> | undefined;
+  if (options.releasesUrl) {
+    releases = new Releases();
+    const reload = releasesReader(options.releasesUrl, releases, options.log);
+    void reload();
+    releasesTimer = setInterval(() => void reload(), RELEASES_EVERY_MS);
+    releasesTimer.unref?.();
+  }
   const hub = new Hub({
     ...options,
     linker,
     marks,
     events: events ?? options.events,
+    releases: releases ?? options.releases,
     pacts: new Pacts(),
     souls: new Souls(),
   });
@@ -509,6 +526,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       clearInterval(sweepTimer);
       if (boardTimer) clearInterval(boardTimer);
       if (eventsTimer) clearInterval(eventsTimer);
+      if (releasesTimer) clearInterval(releasesTimer);
       store?.close();
       statsStore?.close();
     },
@@ -554,6 +572,8 @@ function fromEnv(): ServerOptions {
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
     earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL),
     eventQuestsDir: env.EVENT_QUESTS_DIR || undefined,
+    // Empty: no release notices.
+    releasesUrl: (env.RELEASES_URL ?? DEFAULT_RELEASES_URL) || undefined,
   };
 }
 

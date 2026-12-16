@@ -603,11 +603,15 @@ static void cutaway(const struct entry *e, s32 x0, s32 y0) {
   }
 }
 
-/* A star per tier above 1, for the overview's weaknesses: the part that takes it best. */
+/*
+ * A star per tier above 1, for the overview's weaknesses: the named part that
+ * takes it best. Not every zone row: the Hermitaurs' and Ceanataurs' tables
+ * end in a row of 100s that no part is, which gave every element 3 stars.
+ */
 static u32 stars(const struct entry *e, u32 column) {
   u32 best = 0;
-  for (u32 r = 0; r < e->rows && r < ZONE_ROWS; r++) {
-    if (e->zone[r][column] > best) best = e->zone[r][column];
+  for (u32 p = 0; p < e->parts && p < MAX_PARTS; p++) {
+    if (e->part[p].values[column] > best) best = e->part[p].values[column];
   }
   const u32 t = tier(column, best);
   return t > 1 ? t - 1 : 0;

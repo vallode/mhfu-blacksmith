@@ -578,7 +578,9 @@ linked). The page is the chosen monster's, one of three:
   the mini, as the card checks; the HUD's gold and silver crowns, the gold
   one smaller for a mini, and a dark silhouette of each not yet won; none for a
   monster without crowns), what it's weak to (up to three native `0x8001` gold stars
-  per element) and its weakest spot to cutting.
+  per element, from its named part that takes the element best: the
+  Hermitaurs' and Ceanataurs' tables end in a row of 100s that no part is) and
+  its weakest spot to cutting.
 - Hitzones: a cutaway of the monster seen side on inside a dark translucent
   inset, each part coloured from grey to red by how well the chosen kind of
   damage goes in (cut, impact, shot or an element), and every part's values

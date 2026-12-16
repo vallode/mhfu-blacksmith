@@ -282,6 +282,14 @@ writeFileSync(
     .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
     .join("")}</urlset>\n`,
 );
+// The releases, which Whetstone's ad hoc server reads to tell a disc that a newer one is out
+// (apps/adhoc-server/src/releases.ts): their versions, newest first.
+writeFileSync(
+  path.join(dist, "releases.json"),
+  JSON.stringify({
+    releases: RELEASES.map((release) => release.version),
+  }),
+);
 // Response headers and redirects for Cloudflare (see the files).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));
 copyFileSync(path.join(web, "_redirects"), path.join(dist, "_redirects"));

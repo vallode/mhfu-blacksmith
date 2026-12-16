@@ -98,6 +98,8 @@ export function bootBlob(o: BootOptions) {
     o.data ?? {},
   );
   const cpu = new Cpu({ strict: o.strict ?? true });
+  // A game's stack isn't zeroed: text the blob builds there must end itself.
+  cpu.fill(Cpu.STACK - 0x4000, 0x4000, 0x41);
   cpu.nameAll(blob.symbols);
   cpu.nameAll(Object.fromEntries(Object.entries(externs).filter(([, v]) => v >= 0x08000000)));
   if (o.names) cpu.nameAll(o.names);

@@ -82,6 +82,10 @@ void rf_link_init(void);
 void rf_link_frame(void);
 void rf_link_off(void);
 void rf_link_packet(const u8 *in, u32 size);
+/* release-notice.c's. */
+void rf_release_frame(void);
+void rf_release_off(void);
+void rf_release_packet(const u8 *in, u32 size);
 
 #define OWN 0x28        /* the players table's own index (u32) */
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
@@ -558,6 +562,7 @@ static void close_socket(void) {
   if (socket >= 0) ((delete_fn)rf_ghost_pdp_delete)(socket, 0);
   socket = -1;
   rf_link_off();
+  rf_release_off();
 }
 
 /* For link.c: whether the net is on, and its packets to the beacon. */
@@ -739,6 +744,7 @@ static void talk(void) {
     if (live[k]) live[k]--;
   }
   rf_link_frame();
+  rf_release_frame();
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
   u32 state = self->move | self->stage << 8 | self->in_village << 16;
@@ -763,6 +769,7 @@ static void talk(void) {
     }
     if (same_mac(mac, beacon)) {
       rf_link_packet((const u8 *)inbox, (u32)length);
+      rf_release_packet((const u8 *)inbox, (u32)length);
       continue;
     }
     if (frozen || same_mac(mac, own_mac)) continue;

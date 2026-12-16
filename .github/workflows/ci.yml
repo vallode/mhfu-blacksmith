@@ -61,7 +61,37 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm test
+      # Whetstone's tests are most of the time, so they run in their own
+      # shards (test-whetstone) and don't share this runner's cores.
+      - run: pnpm -r --filter '!randomfu' --filter '!randomfu-web' --filter '!whetstone' test
+
+  test-whetstone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: test-whetstone (${{ matrix.shard }}/4)
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The shards split the files by how long each takes (scripts/test-shard.ts).
+      - working-directory: packages/whetstone
+        run: |
+          files="$(pnpm -s exec tsx scripts/test-shard.ts ${{ matrix.shard }}/4)"
+          pnpm exec tsx --test $files
 
   blob:
     runs-on: ubuntu-latest

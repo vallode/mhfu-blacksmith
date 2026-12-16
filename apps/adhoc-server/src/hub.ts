@@ -98,6 +98,7 @@ import {
 import { type Linker } from "./link.js";
 import { MARKS_ASK_GAP_MS, isMarksAsk, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
+import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
 import { gamePort, offsetOf, relayPort } from "./ports.js";
@@ -170,6 +171,8 @@ export interface HubOptions {
   marks?: Marks;
   /** Hands out event quests to any disc that asks (events.ts); off when undefined. */
   events?: EventQuests;
+  /** Tells a disc that asks when a newer Whetstone is out (releases.ts); off when undefined. */
+  releases?: Releases;
   /** Runs the Hunter's Pact votes of online quests (pacts.ts); none when undefined. */
   pacts?: Pacts;
   /**
@@ -281,7 +284,7 @@ const CHAT_MIN_INTERVAL_MS = 1000;
 const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
 /**
  * The village ghosts' group (packages/whetstone/blob/village-ghosts.c, GROUP),
- * where Whetstone players link their hunters: the beacon is announced in it as
+ * where Whetstone discs talk to the server: the beacon is announced in it as
  * a peer, since PPSSPP sends a datagram only to a MAC it has been told of.
  */
 const LINK_GROUP = "POKKE";
@@ -319,6 +322,8 @@ class Conn {
   /** On a login: the second its player's event quest asks are counted in, and how many it has made. */
   eventsSecond?: number;
   eventsAsked?: number;
+  /** On a login: when the hub last answered its player's RELEASE_ASK (releases.ts). */
+  releaseAt?: number;
   /** The second its PACTs are counted in, and how many it has sent (PACTS_PER_SECOND). */
   pactsSecond?: number;
   pactsAsked?: number;
@@ -688,8 +693,8 @@ export class Hub {
       this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
       this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
     }
-    // The beacon, for link packets (link.ts) to reach it.
-    if (this.options.linker && text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
+    // The beacon, for any packet to it (link.ts, releases.ts and the rest) to reach it.
+    if (text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
       this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
     // And in a hall, for its hall packets: only to a disc that hides it from the game.
     if (group.hall >= 0 && readsRoster(conn.product!))
@@ -1006,6 +1011,7 @@ export class Hub {
         // Told apart by what they hold, not their port: a player's offset may not be known yet. With no
         // event quests on the hub, types 13 and 15 are the linker's like any other.
         if (this.options.events && isEventsPacket(payload)) this.eventQuests(conn, dport, payload);
+        else if (this.options.releases && isReleaseAsk(payload)) this.release(conn, dport, payload);
         else if (isPact(payload)) this.pact(conn, dport, payload);
         else if (isSoul(payload)) this.soul(conn, dport, payload);
         else if (this.options.linker) this.link(conn, dport, payload);
@@ -1221,6 +1227,21 @@ export class Hub {
     const reply = events.answer(payload);
     if (!reply) return;
     this.datagram(BEACON_BSSID, port, conn, reply);
+  }
+
+  /**
+   * A RELEASE_ASK (releases.ts): answered from the beacon when a newer
+   * Whetstone is out, once a second a player at most (the disc asks a few
+   * times as Online comes on).
+   */
+  private release(conn: Conn, port: number, payload: Uint8Array): void {
+    if (conn.closed) return;
+    const who = (conn.mac !== undefined && this.users.get(conn.mac)) || conn;
+    const now = this.now();
+    if (who.releaseAt !== undefined && now - who.releaseAt < 1000) return;
+    who.releaseAt = now;
+    const reply = this.options.releases!.answer(payload);
+    if (reply) this.datagram(BEACON_BSSID, port, conn, reply);
   }
 
   /**
