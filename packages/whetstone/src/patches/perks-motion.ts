@@ -27,20 +27,24 @@
  *   the hunter's area (`+0x29A`), height band and distance. A carve spot's
  *   kind is 2 (`+0x14`) and its reward pointer number (`+0x10`) names its
  *   monster through the same tables the Trophy perks read.
- * - The run action (EU 0x09A9E188, action 31) sets its rates to 2.5 and
- *   moves the hunter by a constant 5.0 a frame along the hunter's matrix, not
- *   by animation root motion: two `lui $v1, 0x40A0` instructions build the
- *   vector (EU 0x09A9E374 and 0x09A9E3B4). Raising the rates alone would only
- *   spin the legs; Sprinter rewrites those two constants to 6.25 when it's
- *   owned. The sheathe action (EU 0x09A9C060, action 5) plays motions 0x3EA
- *   and 0x3EB at the rates and, on the next frame, starts the next action
- *   once the animator's running bit (`hunter + 0xBC` bit 0) clears, so a
- *   higher rate ends it sooner.
+ * - The run action (EU 0x09A9E188, action 31) writes its rates as 2.5 every
+ *   frame (`lui $v0, 0x4020` at `+0x3C`, `+0x80`, `+0xAC` and `+0xD8`; the
+ *   animator leaves the run's motion 3 alone) and moves the hunter by a
+ *   constant 5.0 a frame along the hunter's matrix, not by animation root
+ *   motion: two `lui $v1, 0x40A0` instructions build the vector (EU
+ *   0x09A9E374 and 0x09A9E3B4). Sprinter rewrites all six words, the rate to
+ *   3.125 and the step to 6.25, when it's owned.
+ * - The sheathe action (EU 0x09A9C060, action 5) plays motions 0x3EA and
+ *   0x3EB and, on the next frame, starts the next action once the animator's
+ *   running bit (`hunter + 0xBC` bit 0) clears. The EBOOT's animator step
+ *   sets these motions' rates every frame, after the action update, as 2.0
+ *   times the hunter's speed (`hunter + 0x69C`, which the action change sets
+ *   to 1.0), so Quick Sheathe sets that speed to 1.3 instead.
  *
  * The three hooks are calls in `game_task`. The
  * blob sets the timer at the carve's motion start, answers High Speed
  * Gathering's check for Forager, and each quest frame raises the rates while
- * the carve, sheathe or run runs.
+ * the carve or sharpening runs and the speed while the sheathe runs.
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
@@ -89,10 +93,19 @@ export const RUN_ACTION_SIGNATURE = [
   0x27bdffd0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x8c830614, 0x24020001, 0x00a08021, 0x34630004,
   0xac830614, 0x908301d5, 0x1062002b, 0x00808821,
 ].map(maskWord);
-/** The two `lui $v1, 0x40A0` sites that build the run's 5.0-a-frame step. */
-const RUN_SPEED_A = 0x1ec;
-const RUN_SPEED_B = 0x22c;
-const RUN_SPEED_WORD = 0x3c0340a0;
+/**
+ * The run's words Sprinter writes, and the game's word at each: the four
+ * `lui $v0, 0x4020` that set its 2.5 rates, then the two `lui $v1, 0x40A0`
+ * that build its 5.0-a-frame step (`blob/perks-motion.c` has the same list).
+ */
+export const RUN_WORDS: readonly (readonly [number, number])[] = [
+  [0x3c, 0x3c024020],
+  [0x80, 0x3c024020],
+  [0xac, 0x3c024020],
+  [0xd8, 0x3c024020],
+  [0x1ec, 0x3c0340a0],
+  [0x22c, 0x3c0340a0],
+];
 /** The renderer's followed hunter (`+0xA84`), as the tactician track reads it. */
 const RENDERER_HUNTER = 0xa84;
 
@@ -151,29 +164,13 @@ export function prepareMotion(
   const table = speciesTable(gameSub.ovl);
   if (typeof table === "string") return table;
 
-  // Sprinter and Quick Sheathe read the hunter from the renderer each frame.
+  // Quick Sheathe reads the hunter from the renderer each frame.
   const notes: string[] = [];
-  let runA = 0;
-  let runB = 0;
-  const [run] = findUnique(
-    task,
-    { offset: 0, vaddr: base, size: task.length },
-    [RUN_ACTION_SIGNATURE],
-    maskWord,
-  );
-  if (
-    run != null &&
-    at(run + RUN_SPEED_A) === RUN_SPEED_WORD &&
-    at(run + RUN_SPEED_B) === RUN_SPEED_WORD
-  ) {
-    runA = run + RUN_SPEED_A;
-    runB = run + RUN_SPEED_B;
-  } else {
-    notes.push("Sprinter isn't in: this game's run code doesn't match.");
-  }
+  const run = findRun(gameTask);
+  if (run === 0) notes.push("Sprinter isn't in: this game's run code doesn't match.");
   const renderer = findRendererGlobal(vanillaEboot, segment);
   if (typeof renderer === "string") {
-    notes.push(`Sprinter and Quick Sheathe aren't in: ${renderer}.`);
+    notes.push(`Quick Sheathe and Field Sharpening aren't in: ${renderer}.`);
   }
 
   return {
@@ -185,12 +182,26 @@ export function prepareMotion(
     externs: {
       rf_perks_motion: 1,
       rf_perks_motion_find_spot: spot,
-      rf_perks_motion_run_a: runA,
-      rf_perks_motion_run_b: runB,
+      rf_perks_motion_run: run,
       rf_perks_motion_camera: typeof renderer === "string" ? 0 : renderer,
       rf_perks_motion_hunter: RENDERER_HUNTER,
     },
     data: { rf_perks_motion_species: table },
     notes,
   };
+}
+
+/** The run action's address, if every word Sprinter writes is the game's there; else 0. */
+export function findRun(gameTask: LoadedOverlay): number {
+  const task = gameTask.ovl.reader.buf;
+  const base = gameTask.ovl.loadBase;
+  const [run] = findUnique(
+    task,
+    { offset: 0, vaddr: base, size: task.length },
+    [RUN_ACTION_SIGNATURE],
+    maskWord,
+  );
+  if (run == null) return 0;
+  const ok = RUN_WORDS.every(([at, word]) => task.readUInt32LE(run - base + at) === word);
+  return ok ? run : 0;
 }
