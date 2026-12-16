@@ -334,10 +334,16 @@ and that damage is health too. Breaks that need dragon damage, low health or
 an event aren't asked for, nor are Shogun Ceanataur's shells or severed
 tails.
 
-A quest won by turning in what its supply box holds (the gathering quests'
-Paw Pass Ticket, Treasure Hunting's Limited Paw Pass: the file's first goal
-is a delivery of a supply item) has no pact window, since it can be turned in
-at once.
+A quest won by turning in what its supply box holds from the start (the
+gathering quests' Paw Pass Ticket, Treasure Hunting's Limited Paw Pass: the
+file's first goal is a delivery of a supply item) has no pact window, since
+it can be turned in at once. The horde quests (The Meeting of Daimyo, A Horde
+of Congalalas, Kut-Ku Calamity! and the others that send 5 or 10 of a
+monster) are hunts by their type, but won by a Paw Pass Ticket too, which
+comes with the rest of their supply box (header `+0x46`, SupplyCond) only
+once enough of the monsters are down. Their pacts are offered: the
+monster ones, but not A third of the time (time over wins them) or the Added
+monster.
 
 Monsters' health isn't a pact: more health made a hunt longer, not harder.
 Two of the same kind (attack +30% and +60%) are never offered together,
@@ -346,7 +352,8 @@ loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
 the number to deliver, rounding up, and the goal line shows the new one). A third of the time
 needs a clock that can fail the quest, so a gathering quest (a delivery of
-nothing, or of a Paw Pass), which time over wins, never offers it. It makes the
+nothing, or of a Paw Pass) or a horde quest, which time over wins, never
+offers it. It makes the
 loaded quest file's time limit (`+0x5C`, which the quest object's `+0x68`
 points into) a third of itself, and the clock that third less the time
 played before the seal (little: the window holds the clock). The game reads

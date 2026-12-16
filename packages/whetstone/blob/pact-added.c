@@ -97,6 +97,7 @@ static u8 added_records[2 * REC_BYTES + 4] __attribute__((aligned(4)));
 #define ADDED_RECORD (added_records + REC_BYTES)
 
 static int unlocked(void);
+static int pass_goal(u8 *header);
 static int is_online(void);
 static u32 rank_band(u8 *header);
 static int capturable(u32 em);
@@ -247,8 +248,8 @@ static int add_monster(u8 *header) {
   const u32 id = *(u16 *)(header + H_QUEST_ID), rank = header[H_RANK];
   /* The Training School's and the Challenge quests' own setups, and the quests of no rank. */
   if ((id >= TRAINING_FIRST && id < TRAINING_END) || (id >= CHALLENGE_FIRST && id < CHALLENGE_END) || rank == 3 || rank == 4) return 0;
-  /* Its goal goes in the second slot. */
-  if (*(u32 *)(header + H_GOALS + 8)) return 0;
+  /* Its goal goes in the second slot; not beside a Paw Pass's, which time over wins anyway. */
+  if (*(u32 *)(header + H_GOALS + 8) || pass_goal(header)) return 0;
   const u32 map = header[H_MAP];
   if (map >= h->maps) return 0;
   const u32 band = rank_band(header);
