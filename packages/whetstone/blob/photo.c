@@ -72,6 +72,7 @@
  *
  * Built with the FPU (single precision only), like camera.c.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 

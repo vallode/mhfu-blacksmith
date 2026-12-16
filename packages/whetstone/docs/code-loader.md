@@ -387,8 +387,8 @@ An entry hook with `regs` (hooks 12 and 13, the Hunter's Pact's Dry: `blob/pact-
 
 In the blob, `blob/runtime.c` defines `rf_init` and `rf_hook0`…, and
 features register callbacks with `rf_on(RF_HOOK_*, fn)` from their init
-(`blob/rf.h`). Each feature's init is a weak symbol that the linker
-resolves to 0 when the feature isn't linked, so the runtime calls only the
+(`blob/rf.h`). Each feature's init, a line in `blob/inits.h`, is a weak
+symbol that the linker resolves to 0 when the feature isn't linked, so the runtime calls only the
 ones chosen. A feature's settings are link-time constants: an extern
 symbol whose "address" is the value (never 0, which clang assumes no
 object has). An extern that can be 0, such as a track's "found" flag or a
