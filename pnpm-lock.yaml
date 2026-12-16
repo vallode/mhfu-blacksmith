@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      eslint:
+        specifier: ^9.39.4
+        version: 9.39.4(jiti@2.7.0)
       prettier:
         specifier: ^3.9.10
         version: 3.9.10
@@ -17,6 +20,9 @@ importers:
       tailwindcss:
         specifier: ^4.3.3
         version: 4.3.3
+      typescript-eslint:
+        specifier: ^8.75.0
+        version: 8.75.0(eslint@9.39.4(jiti@2.7.0))(typescript@5.9.3)
 
   apps/adhoc-server:
     devDependencies:
@@ -201,9 +207,6 @@ importers:
       esbuild:
         specifier: 0.25.10
         version: 0.25.10
-      eslint:
-        specifier: ^9.39.4
-        version: 9.39.4(jiti@2.7.0)
       postcss:
         specifier: ^8.5.25
         version: 8.5.25
@@ -213,9 +216,6 @@ importers:
       typescript:
         specifier: ^5
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.75.0
-        version: 8.75.0(eslint@9.39.4(jiti@2.7.0))(typescript@5.9.3)
 
   packages/game-data:
     dependencies:
@@ -280,9 +280,6 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.19.19
-      eslint:
-        specifier: ^9.39.4
-        version: 9.39.4(jiti@2.7.0)
       game-data:
         specifier: workspace:*
         version: link:../game-data
@@ -298,9 +295,6 @@ importers:
       typescript:
         specifier: ^5
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.75.0
-        version: 8.75.0(eslint@9.39.4(jiti@2.7.0))(typescript@5.9.3)
 
 packages:
 

@@ -111,7 +111,7 @@ const asciiAt = (bytes: Uint8Array, at: number, len: number) =>
     .replace(/\0+$/, "");
 
 test("start: six d-pad directions, and a sequence that lasts 10 minutes", () => {
-  let now = 1234;
+  const now = 1234;
   const store = new MemoryStore();
   const linker = new Linker({
     store,
@@ -135,7 +135,7 @@ test("start: any random byte becomes a d-pad direction, never a face button", ()
 });
 
 test("start: the same account asking again replaces its waiting sequence", () => {
-  let now = 0;
+  const now = 0;
   const store = new MemoryStore();
   const linker = new Linker({
     store,
@@ -156,7 +156,7 @@ test("start: the same account asking again replaces its waiting sequence", () =>
 });
 
 test("start: two accounts never get the same sequence, retrying on a collision", () => {
-  let now = 0;
+  const now = 0;
   const store = new MemoryStore();
   const seq = [5, 5, 5, 5, 5, 5];
   const other = [6, 6, 6, 6, 6, 6];
@@ -177,7 +177,7 @@ test("start: two accounts never get the same sequence, retrying on a collision",
 });
 
 test("ENTER: a waiting sequence sends one LINKED, stores the row and tells Discord", () => {
-  let now = 1000;
+  const now = 1000;
   const store = new MemoryStore();
   const events: Array<{ waiting: unknown; row: HunterRow }> = [];
   const linker = new Linker({
@@ -221,7 +221,7 @@ test("ENTER: a waiting sequence sends one LINKED, stores the row and tells Disco
 
 test("ENTER: a sequence can only be used once", () => {
   const store = new MemoryStore();
-  let now = 0;
+  const now = 0;
   const linker = new Linker({
     store,
     now: () => now,
@@ -251,7 +251,7 @@ test("ENTER: an expired sequence gets WRONG", () => {
 
 test("WRONG: tries left counts down per player", () => {
   const store = new MemoryStore();
-  let now = 0;
+  const now = 0;
   const linker = new Linker({ store, now: () => now, random: makeRandom() });
   const from: Sender = { mac: mac(1), addr: "10.0.0.1" };
   const wrong = [7, 7, 7, 7, 7, 7];
@@ -268,7 +268,7 @@ test("WRONG: tries left counts down per player", () => {
 
 test("WRONG: two MACs on one address share the address count", () => {
   const store = new MemoryStore();
-  let now = 0;
+  const now = 0;
   const linker = new Linker({ store, now: () => now, random: makeRandom() });
   const wrong = [7, 7, 7, 7, 7, 7];
   const left = (from: Sender) => linker.packet(from, enter(wrong)).replies[0]![HEADER];
@@ -309,7 +309,7 @@ test("WRONG: five bad entries lock out even a correct sequence, until the count 
 
 test("ENTER: a button value of 8 or more never matches", () => {
   const store = new MemoryStore();
-  let now = 0;
+  const now = 0;
   const linker = new Linker({
     store,
     now: () => now,
@@ -325,7 +325,7 @@ test("ENTER: a button value of 8 or more never matches", () => {
 
 test("ENTER: a linked hunter's old row is deleted, but a zero ID deletes nothing", () => {
   const store = new MemoryStore();
-  let now = 0;
+  const now = 0;
   const keep = row(id32(0x0a), { discordId: "other", saveName: "Keep" });
   const old = row(id32(0x0b), { discordId: "other", saveName: "Old" });
   store.put(keep);
@@ -352,7 +352,7 @@ test("ENTER: a linked hunter's old row is deleted, but a zero ID deletes nothing
 
 test("ENTER: the same save name from one account replaces its row, another name keeps both", () => {
   const store = new MemoryStore();
-  let now = 0;
+  const now = 0;
   const linker = new Linker({
     store,
     now: () => now,
@@ -419,7 +419,7 @@ test("PROOF: the right tag gets KNOWN, the name, the hunter and a new lastSeen",
   const id = id32(0x22);
   const key = Uint8Array.from({ length: KEY_LEN }, (_, k) => k + 1);
   store.put(row(id, { key, discordName: "Alice" }));
-  let now = 3 * DAY_MS + 5;
+  const now = 3 * DAY_MS + 5;
   const nonce = Uint8Array.from({ length: NONCE_LEN }, (_, k) => 0x20 + k);
   const linker = new Linker({
     store,
@@ -739,7 +739,7 @@ test("log: each link asked for, in place of the last, refused past MAX_WAITING a
 test("log: enter says no link waits (with bad buttons), linked and replacing", () => {
   const lines: string[] = [];
   const store = new MemoryStore();
-  let now = 0;
+  const now = 0;
   const linker = new Linker({
     store,
     now: () => now,

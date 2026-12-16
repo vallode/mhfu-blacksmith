@@ -96,7 +96,6 @@ import {
 } from "./shuffles/monster-stats.js";
 import { readScripts } from "whetstone/src/patches/monster-ai.js";
 import { applyMods, type LoaderFeature } from "whetstone/src/mods.js";
-import { notApplied } from "whetstone/src/report.js";
 import { randomizeMonsterAi } from "./shuffles/monster-ai.js";
 import { writeGuides } from "./hints/guides.js";
 import { prepareUnknownQuests, unknownQuestsObjects } from "./patches/unknown-quests.js";
