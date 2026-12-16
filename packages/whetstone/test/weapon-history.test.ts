@@ -567,7 +567,11 @@ test("△ in Improve's box tempers a weapon with ten notches; × is the game's",
   g.box(0);
   let f = g.shop();
   assert.equal(f.took, false, "the box is the game's");
-  assert.equal(g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]) && g.rows.length, 0, "no hint below ten");
+  assert.equal(
+    g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]) && g.rows.length,
+    0,
+    "no hint below ten",
+  );
   assert.equal(g.shop(TRIANGLE).took, false, "under ten: the game's △");
   assert.equal(g.cpu.u32(ARGS + 32), 0);
   g.clear({ [RATHALOS]: 1 });
@@ -576,7 +580,11 @@ test("△ in Improve's box tempers a weapon with ten notches; × is the game's",
   g.rows.length = 0;
   g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]);
   assert.equal(g.cpu.u32(ARGS + 32), 0, "the game's draw still runs");
-  assert.deepEqual(g.rows, ["~B02", "Temper"], "the icon at 16 and the word at 14, as the game's own");
+  assert.deepEqual(
+    g.rows,
+    ["~B02", "Temper"],
+    "the icon at 16 and the word at 14, as the game's own",
+  );
   g.box(1);
   g.rows.length = 0;
   g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]);

@@ -366,3 +366,5 @@ u32 rf_grid_step(u32 view, u32 last, u32 b) {
   }
   return view;
 }
+
+u8 rf_box_page[RF_BOX_PAGE_BYTES];

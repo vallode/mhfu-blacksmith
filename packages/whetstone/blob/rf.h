@@ -1058,6 +1058,13 @@ void rf_list_window(u8 *hud, u32 x, u32 y, u32 w, u32 tall, u32 rows, const char
  * (runtime.c). The printer's glyph size is left at 14.
  */
 #define RF_HINT_TEXT_X 18
+/*
+ * A page of the equipment box (100 slots of 12 bytes), for a grid's draw that
+ * shows other slots in its place: kept here while it draws, and put back
+ * before it returns (favorites.c, improve-pips.c). Nothing keeps it longer.
+ */
+#define RF_BOX_PAGE_BYTES 1200
+extern u8 rf_box_page[RF_BOX_PAGE_BYTES];
 /* A box grid's cursor after the d-pad, L or R in a list of `last` + 1 cells (runtime.c). */
 u32 rf_grid_step(u32 view, u32 last, u32 buttons);
 /*

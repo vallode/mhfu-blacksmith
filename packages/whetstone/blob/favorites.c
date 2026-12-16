@@ -477,7 +477,7 @@ static void run(struct rf_menu *call, u32 site) {
   call->handled = 1;
 }
 
-static u8 kept_page[CELLS * SLOT_BYTES], shown_page[CELLS * SLOT_BYTES];
+static u8 shown_page[CELLS * SLOT_BYTES];
 
 /* The grid's draw of the filtered page `view` is on; `cells` says what's where. */
 static s32 filtered_grid(const u32 *a, u32 n) {
@@ -506,7 +506,7 @@ static s32 filtered_grid(const u32 *a, u32 n) {
     equipped[j] = moved;
   }
   for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) {
-    kept_page[j] = page[j];
+    rf_box_page[j] = page[j];
     page[j] = shown_page[j];
   }
   const u16 kept_cursor = *(u16 *)(menu + CURSOR);
@@ -515,7 +515,7 @@ static s32 filtered_grid(const u32 *a, u32 n) {
   const s32 result = (s32)rf_call8(rf_grid, a[0], view, a[2], a[3], 0, 0, 0, 0);
   filtered_pages = 0;
   *(u16 *)(menu + CURSOR) = kept_cursor;
-  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) page[j] = kept_page[j];
+  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) page[j] = rf_box_page[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
   return result;
 }

@@ -273,11 +273,10 @@ static void task(u8 *object) {
 }
 
 /* The filtered list's page that holds its cursor, drawn from the box: its slots hold the weapons for the draw. */
-static u8 kept_page[CELLS * SLOT_BYTES];
 static s32 filtered_grid(const u32 *a) {
   const u32 first = view / CELLS * CELLS;
   u8 *page = save + SAVE_EQUIPMENT + first * SLOT_BYTES;
-  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) kept_page[j] = page[j];
+  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) rf_box_page[j] = page[j];
   s16 cells[CELLS];
   for (u32 k = 0; k < CELLS; k++) {
     cells[k] = first + k < count ? (s16)listed[first + k] : -1;
@@ -289,7 +288,7 @@ static s32 filtered_grid(const u32 *a) {
     /* A listed slot on this page is read from what was kept. */
     const u32 slot = (u32)cells[k];
     const u8 *from = slot >= first && slot < first + CELLS
-                         ? kept_page + (slot - first) * SLOT_BYTES
+                         ? rf_box_page + (slot - first) * SLOT_BYTES
                          : save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
     for (u32 j = 0; j < SLOT_BYTES; j++) to[j] = from[j];
   }
@@ -311,7 +310,7 @@ static s32 filtered_grid(const u32 *a) {
   if (*rf_pip_hud) pips(view, a[3]);
   if (rf_favorites_filtered_pages) rf_favorites_filtered_pages(0);
   *picker = kept_cursor;
-  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) page[j] = kept_page[j];
+  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) page[j] = rf_box_page[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
   return result;
 }
