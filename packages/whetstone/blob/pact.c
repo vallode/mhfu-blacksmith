@@ -34,6 +34,11 @@
 /* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
 extern const u8 rf_pact_dry[];
 extern const u8 rf_pact_dry_site[];
+/* Dry: where the red bar's refill calls add_health return to, the heals it lets through (rf_hook13) */
+extern const u8 rf_pact_refill[];
+extern const u8 rf_pact_refill_more[];
+/* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
+__attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
 extern const u8 rf_pact_combine_id[]; /* the quest START menu's Combine's label ID */
 __attribute__((weak)) u32 rf_menu_settings(void);
 #define GREYED 0xa /* a menu row's colour byte */
@@ -209,6 +214,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_TIME 0x5c
 #define H_TYPE 0x4c /* 2: a delivery */
 #define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
+#define GOALS 2 /* the file's and the quest object's */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
@@ -391,7 +397,7 @@ enum {
 typedef unsigned long long needs_t;
 #define NEEDS_LARGE 1    /* a large monster */
 #define NEEDS_DELIVERY 2 /* an item to deliver */
-#define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured, and no goal that asks for a capture */
+#define NEEDS_CAPTURE 8  /* a goal hunts a large monster, every one the goals name can be captured, and none asks for a capture */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
 #define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's or High/G Rank's */
@@ -468,7 +474,7 @@ static const struct {
     {"One cart: a faint fails", 3, 3, 0},
     {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
-    {"Weary: stamina capped at half", 1, 6, 0},
+    {"Winded: seen, half stamina back", 1, 6, NEEDS_LARGE},
     {"Dull blade: a color lower", 2, 9, NEEDS_BLADE | NEEDS_TOP},
     {"Brittle blade: twice the wear", 1, 9, NEEDS_BLADE},
     {"Deliver 50% more", 2, 7, NEEDS_DELIVERY},
@@ -501,7 +507,7 @@ static const struct {
     {"Bloodthirst: drains, hits heal", 2, 24, NEEDS_THIRST},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
-    {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
+    {"Exhausted: seen, no stamina back", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_FIELD | NEEDS_POUCH},
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
@@ -537,7 +543,7 @@ static const struct {
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
     {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
-    {500, 3, PBIT(WEARY)},                  /* Exhausted is Weary, worse */
+    {500, 3, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
     {700, 4, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
     {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
@@ -745,7 +751,14 @@ enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY, TOAST
 static u8 toast_kind, toast_frames;
 static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
-static s16 weary;  /* the stamina cap, or 0 */
+/*
+ * Winded (REST_HALF) and Exhausted (REST_NONE): the hunter's stamina
+ * recovery while a large monster sees them (rest_call), and the frames
+ * left of being seen (boost sets it, keep counts it down).
+ */
+enum { REST_FULL, REST_HALF, REST_NONE };
+static u8 rest, rest_seen;
+#define REST_SEEN_FRAMES 3
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
 static u8 jackpot_lost;   /* a faint (or no pay) lost it */
@@ -1186,8 +1199,9 @@ void rf_pact_init(u32 reason, u8 *s) {
     struct rf_save_data *d = rf_save_data();
     if (d->pact_marks < TEST_MARKS) d->pact_marks = TEST_MARKS;
     if (d->pact_jackpots < TEST_JACKPOTS) d->pact_jackpots = TEST_JACKPOTS;
+    /* The perks' balance (perks.c): the game's count less what perks cost */
     u32 *points = (u32 *)(s + RF_SAVE_GUILD_POINTS);
-    if (*points < TEST_POINTS) *points = TEST_POINTS;
+    if (*points < TEST_POINTS + d->points_spent) *points = TEST_POINTS + d->points_spent;
   }
   seed = (u32)s ^ 0x9e3779b9;
   state = IDLE;
@@ -1198,7 +1212,7 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_REWARDS, rewards);
   rf_on(RF_HOOK_QUEST_LOAD, added_load);
   rf_on(RF_HOOK_MENU, menu_hook);
-  rf_on(RF_HOOK_MENU, dry_call);
+  rf_on(RF_HOOK_MENU, keep_calls);
   rf_on(RF_HOOK_MENU, cloak_call);
   rf_on(RF_HOOK_HIT, thirst_seen);
   rf_add_booster(boost);

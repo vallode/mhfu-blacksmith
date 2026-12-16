@@ -23,7 +23,9 @@
  *   `progress` counts the characters typed (-1 shows them all). The box is
  *   22 columns a line and reads `~C` colours and `~B` button icons. The HUD
  *   is a global (EU 0x089CBBEC) the talk loads before its call.
- * - Guild Points are the save's u32 at `+0x696EC`.
+ * - Guild Points are the save's u32 at `+0x696EC`. The Village board reads it
+ *   for its elder dragon quests, so perks keep what they spend apart
+ *   (`points_spent`, docs/guild-perks.md).
  * - The quest's minimap asks `has_map(_, hunter)` (EBOOT, EU 0x08844654)
  *   from one place (EU 0x08843260) whether to draw: the Map skill (skill
  *   value 0x33 at 0x85) or a Map (item 0x35F) in the pouch.

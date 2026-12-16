@@ -15,6 +15,7 @@ import {
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
+  makeLarge,
   LEVEL_FN,
   SETTLE,
   B,
@@ -618,9 +619,9 @@ test("no supply box isn't offered in High or G Rank", () => {
   }
 });
 
-test("frail and weary cap the hunter's health and stamina", () => {
+test("frail caps the hunter's health", () => {
   const { q } = questOffering(penalty(/^Frail/));
-  take(q, penalty(/^Frail|^Weary/));
+  take(q, penalty(/^Frail/));
   assert.equal(q.cpu.u16(HUNTER + 0x41e), 50);
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 50);
 });
@@ -641,7 +642,7 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
     assert.equal(list[2]!.reward, JACKPOT_REWARDS[name]);
     const others = list.slice(0, 2);
     assert.ok(!others.some(reward(/^Dragonite/)), "its item no other pact gives");
-    const left = { Glass: /^One cart|^Frail/, Exhausted: /^Weary/, Bleeding: /^Frail/ }[name];
+    const left = { Glass: /^One cart|^Frail/, Exhausted: /^Winded/, Bleeding: /^Frail/ }[name];
     if (left) assert.ok(!others.some(penalty(left)), list.map((o) => o.penalty).join(", "));
   }
   // About one window in 10, and each of the four comes up.
@@ -657,11 +658,97 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
   }
 });
 
-test("capture or nothing only where every large monster can be captured", () => {
+test("capture or nothing only where the quest's target can be captured", () => {
   const q = quest(POOL, []);
   for (let n = 1; n < 1000; n++) {
     assert.ok(!next(q, n).some(penalty(/^Capture/)));
   }
+});
+
+/** A large monster that isn't the harness's target, and can't be captured there (Rathalos); a small one (Kelbi). */
+const RATHALOS = 11;
+const KELBI = 3;
+
+/** A hunt quest whose tables list Rathalos beside the target; the clocks (up to 20) it offers Capture or nothing at. */
+let captureClocks: number[] | undefined;
+function withRathalos(q: Quest, n: number) {
+  q.setUpQuest(90000 + n);
+  q.cpu.setU16(HEADER + 0x640 + 60, RATHALOS);
+  q.cpu.setU16(HEADER + 0x640 + 120, 0xffff);
+}
+function clocksOfferingCapture() {
+  if (captureClocks) return captureClocks;
+  const q = quest();
+  makeLarge(q.cpu, RATHALOS);
+  captureClocks = [];
+  for (let n = 1; n < 400 && captureClocks.length < 20; n++) {
+    withRathalos(q, n);
+    q.settle();
+    if (offers(q.frame()).some(penalty(/^Capture/))) captureClocks.push(n);
+  }
+  return captureClocks;
+}
+
+test("capture or nothing goes by the quest's targets: another monster there that can't be captured doesn't keep it out", () => {
+  assert.ok(clocksOfferingCapture().length > 0);
+});
+
+test("capture or nothing isn't offered without a large monster to hunt in the goals, nor where one there can't be captured", () => {
+  const q = quest();
+  makeLarge(q.cpu, RATHALOS);
+  const cases: [string, number[]][] = [
+    ["no goal", [0, 0, 0, 0]],
+    ["a delivery", [2, 300 | (10 << 16), 0, 0]],
+    ["a small monster's hunt", [1, KELBI | (10 << 16), 0, 0]],
+    ["a hunt of one that can't be captured", [1, RATHALOS | (1 << 16), 0, 0]],
+    ["a second goal that can't be captured", [1, LARGE | (1 << 16), 1, RATHALOS | (1 << 16)]],
+  ];
+  // Only at clocks where the quest as it is offers it.
+  for (const [name, goals] of cases) {
+    for (const n of clocksOfferingCapture()) {
+      withRathalos(q, n);
+      q.cpu.load(HEADER + 0x6c, goals);
+      q.settle();
+      assert.ok(!offers(q.frame()).some(penalty(/^Capture/)), name);
+    }
+  }
+});
+
+test("capture or nothing: only the quest's targets are kills, the Added monster's goal among them", () => {
+  const capture = penalty(/^Capture/);
+  /** Capture or nothing sealed, Rathalos killed, with `second` as the quest's second goal (left and as set). */
+  const kill = (second: number[] | null) => {
+    const { q } = questOffering(capture);
+    makeLarge(q.cpu, RATHALOS);
+    const m = q.monster(1, 3000, 1);
+    q.cpu.setU8(m + 0x1e8, RATHALOS);
+    take(q, capture);
+    q.frame();
+    if (second) for (const at of [0x730, 0x740]) q.cpu.load(QUEST + at, second);
+    q.frame();
+    const sealed = q.cpu.u32(QUEST + 0x14);
+    q.cpu.setU16(m + 0x2e4, 0);
+    const lines = q.frame();
+    return {
+      sealed,
+      now: q.cpu.u32(QUEST + 0x14),
+      toast: lines.includes("Killed, not captured: no pay"),
+    };
+  };
+  // In no goal: it wandered in, and its kill keeps the pay.
+  const stray = kill(null);
+  assert.ok(stray.sealed > 0);
+  assert.equal(stray.now, stray.sealed);
+  assert.ok(!stray.toast);
+  // Named by a goal that isn't a hunt (Break's part): still no kill of the pact's.
+  const part = kill([0x4014, RATHALOS | (1 << 16)]);
+  assert.equal(part.now, part.sealed);
+  assert.ok(!part.toast);
+  // The second goal hunts it, as the Added monster's does once it's out: a kill.
+  const added = kill([0x11, RATHALOS | (1 << 16)]);
+  assert.ok(added.sealed > 0);
+  assert.equal(added.now, 0);
+  assert.ok(added.toast);
 });
 
 test("a jackpot shows its item's icon and no more words; zenny alone where the rank has no rare item", () => {
@@ -722,7 +809,7 @@ test("a faint loses the jackpot: no item, its zenny off the reward, and no speed
 });
 
 test("a cart that loses a jackpot costs the ordinary penalty, not the quest's reward", () => {
-  const exhausted = penalty(/^Exhausted: a quarter stamina$/);
+  const exhausted = penalty(/^Exhausted: seen, no stamina back$/);
   // The game's own cart takes the penalty off the reward: not yet, in the frame health reaches 0, or a frame before.
   for (const when of ["later", "same frame", "frame before"] as const) {
     const { q } = questOffering(exhausted);
@@ -748,7 +835,7 @@ test("a cart that loses a jackpot costs the ordinary penalty, not the quest's re
 });
 
 test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's share when a second one loses it", () => {
-  const exhausted = penalty(/^Exhausted: a quarter stamina$/);
+  const exhausted = penalty(/^Exhausted: seen, no stamina back$/);
   const { q } = questOffering(exhausted, 1, "hunt", perked(PERK.wind | PERK.fate));
   const plain = q.cpu.u32(QUEST + 0x14);
   const third = q.cpu.u32(QUEST + 0x18);
@@ -801,14 +888,6 @@ test("a faint after the quest is completed keeps the jackpot", () => {
   assert.equal(q.cpu.u32(QUEST + 0x14), paid);
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 10]);
-});
-
-test("exhausted holds stamina at a quarter", () => {
-  const { q } = questOffering(penalty(/^Exhausted/));
-  take(q, penalty(/^Exhausted/));
-  q.frame();
-  assert.equal(q.cpu.u16(HUNTER + 0x55a), 75);
-  assert.equal(q.cpu.u16(HUNTER + 0x62e), 75);
 });
 
 test("bleeding drains a point of health every two seconds, down to 1, and takes the red with it", () => {

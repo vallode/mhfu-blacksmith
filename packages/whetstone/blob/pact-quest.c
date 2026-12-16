@@ -54,21 +54,27 @@ static int trap_works(u32 em, u32 kind) { return em < 96 && (rf_pact_capturable[
 
 /* Whether a goal asks for a capture: a kill fails the quest. */
 static int capture_goal(u8 *header) {
-  for (u32 k = 0; k < 2; k++) {
+  for (u32 k = 0; k < GOALS; k++) {
     if (*(u32 *)(header + H_GOALS + k * 8) & GOAL_CAPTURE) return 1;
   }
   return 0;
 }
 
-/* Whether every large monster the quest's tables list can be captured. */
-static int all_capturable(u8 *header) {
-  const u8 *r[LARGE_MAX];
-  const u32 n = large_records(header, r);
-  for (u32 i = 0; i < n; i++) {
-    const u8 *m = r[i];
-    if (*(const u16 *)m && !capturable(*(const u16 *)m)) return 0;
+/*
+ * Whether the quest's goals hunt a large monster, and every large monster
+ * they name can be captured: Capture or nothing's kills are of those alone,
+ * so a quest with none would pay it for nothing.
+ */
+static int targets_capturable(u8 *header) {
+  int any = 0;
+  for (u32 k = 0; k < GOALS; k++) {
+    const u8 *g = header + H_GOALS + k * 8;
+    const u32 em = *(const u16 *)(g + 4);
+    if ((*(const u32 *)g & 3) != GOAL_HUNT || !rf_em_is_large(rf_em_chunks, em)) continue;
+    if (!capturable(em)) return 0;
+    any = 1;
   }
-  return 1;
+  return any;
 }
 
 /*
@@ -540,7 +546,7 @@ static needs_t kinds_of(u8 *header) {
   if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   /* Not where a goal asks for a capture already: a kill fails that quest. */
-  if ((k & NEEDS_LARGE) && all_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
+  if ((k & NEEDS_LARGE) && targets_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK1 << (cloak_weight(header) - 1);
   if ((k & NEEDS_LARGE) && (u32)rf_pact_thirst == 2) k |= NEEDS_THIRST;

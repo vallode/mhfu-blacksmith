@@ -48,7 +48,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | One cart: a faint fails                 | 3      |
 | No supply box                           | 1      |
 | Frail: health capped at 50              | 2      |
-| Weary: stamina capped at half           | 1      |
+| Winded: seen, half stamina back         | 1      |
 | Dull blade: a colour lower              | 2      |
 | Brittle blade: twice the wear           | 1      |
 | Deliver 50% more / twice as many        | 2/3    |
@@ -133,9 +133,13 @@ What it hooks (`findDryHooks`, found by signature on every disc):
 - **Use:** item use `item_use(hunter, mode)` (EU 0x09AA7480) looks up the slot
   in hand with `pouch_slot(save, hunter+0x648)` first; a count of 0 takes the
   game's own refusal (sound 0x15, and in mode 1 the hunter's `end` call). Hook 8
-  takes that call and answers a healing item's slot with an empty one. Every
-  use goes through it: drinking and eating (action `+0x299`), and the effect
-  lands later, in the dispatcher (EU 0x09AAB210).
+  takes that call, makes it itself, and answers a healing item's slot with an
+  empty one. Every use goes through it: drinking and eating (action `+0x299`),
+  and the effect lands later, in the dispatcher (EU 0x09AAB210). The slot is
+  the live pouch's (save `+0x6AEA6`, or where More pouch slots moved it), not
+  the save's `+0x43C8`: the game copies one to the other only as the quest
+  starts and ends, so what the quest hands out (a supply box's First-Aid Meds)
+  and uses is only in the live one.
 - **Icon:** the item icon routine (EU 0x0882E0D0, `icon(hud, item, x, y, w, h,
 ..)`, whose last arguments are in `$t0`, `$t1`) draws the item bar's icon and
   the START menu's pouch. An entry hook (with the ten registers its
@@ -147,6 +151,12 @@ s16 delta)`, `vtable[0x68]` of the hunter class; items' effects call it with
   delta to 0 when it's positive on the quest's hunter with health left. The
   Hunting Horn's songs, a Comrade's heal (also `vtable[0x68]`, with 20 or 40)
   and another hunter's items reach it. Not seen in game yet for the Horn.
+- **Red bar:** its refill (game_task EU 0x09A69A20, in the hunter's frame:
+  every 60 frames, 15 to 240 with the recovery skills, where the health is
+  under the red bar) heals through the same `vtable[0x68]`, by the gap or 1
+  to 3, whichever is less. The heal hook lets a call through when its `$ra`
+  is one of the refill's two calls' (EU 0x09A69AD4 and 0x09A69AEC), found by
+  signature; without it Dry isn't offered.
 
 The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
 has no clip, and shoots from coatings), one of them a window (one group), and a pact
@@ -216,6 +226,34 @@ others add to the hit, and the heal is the last callback
 it sees what they added. Where the hook isn't found, Bloodthirst isn't
 offered. It needs a large monster, and never comes with Glass or Bleeding.
 
+### Winded and Exhausted
+
+Winded (weight 1) halves the hunter's stamina recovery, and the Exhausted
+jackpot stops it, while a large monster sees the hunter: one alive and not
+captured whose engagement bits (`+0x503`) have the hunter's, as Unseen
+reads them, or a siege monster in the hunter's area (whether one ever
+engages a hunter isn't known). The bar keeps its length, so a roll, a
+sprint or a guard still costs what it does; the stamina comes back once
+the monster loses the hunter, a few frames after, and an Energy Drink's or
+a rest's gain is the game's as ever. Both need a large monster, and only
+one comes in a window.
+
+Each frame the hunter's update in `game_task` (EU 0x09A694E0) looks at the
+hunter's state (`+0x298`, `+0x299`) and, unless it's one that keeps the
+stamina where it is, calls `stamina_add(hunter, 2)` (EU 0x09A6A1D0; US
+0x09A6A2D0, JP and FUComplete 0x09A654D0), which adds to the stamina
+(`+0x55A`) and holds it between 0 and the bar's length (`+0x62E`): 60 a
+second. There are seven calls, one for each branch of the state; the block
+ends with the run's drain, `stamina_use(hunter, -1)` (EU 0x09A6A270). The
+pact takes the seven through hook 8 (`src/patches/pact-rest.ts`): while
+the hunter is seen, Exhausted answers each without calling the game, and
+Winded calls it with half the gain. The other gains are other calls, which
+it leaves alone. Where the block isn't found, neither is offered.
+
+They were first caps on the bar (half, and a quarter, of its length at the
+seal), which held a hunter at 25 stamina for the whole quest whatever they
+did: no sprint, and nothing to play around.
+
 ### Soullink
 
 Soullink (`blob/pact-soul.c`) makes one health of the hunter's and their
@@ -274,11 +312,15 @@ quest's end.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
 quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
-pay"). A kill is a large monster seen alive while the quest was under way
-whose health reaches 0, the kill that completes the quest included; a
-monster still alive once it's over and slain after isn't one. It's offered
-only where every large monster can be captured, and not where a goal asks
-for a capture already (a kill fails that quest). No window holds it with
+pay"). A kill is one of the quest's targets seen alive while the quest was
+under way whose health reaches 0, the kill that completes the quest
+included; a monster still alive once it's over and slain after isn't one.
+The targets are the large monsters its goals hunt, the Added monster's
+included once it's out ([Added monster](pact-monsters.md)); a monster no
+goal names (one that wanders in) can be slain freely. It's offered only
+where a goal hunts a large monster and every large monster the goals name
+can be captured, and not where a goal asks for a capture already (a kill
+fails that quest). No window holds it with
 Unseen, which leaves a monster never fought, nor with No Traps, which leaves
 no way to capture one.
 
@@ -400,13 +442,13 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | -------------------------------------- |
-| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                                        |
-| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink, Bloodthirst           |
-| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary                                  |
-| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle                          |
+| Jackpot                          | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | -------------------------------------- |
+| Glass: 1 health, a faint fails   | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box     | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                                        |
+| Bleeding: health drains to 1     | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, no stamina back | no stamina comes back while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 5×            | ×3        | Winded                                 |
+| Broken blade: red sharpness      | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle                          |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -417,8 +459,8 @@ item box can take count: onto a stack of the item with room, else into a free
 slot. The seal reads the weapon again and goes by the one held then: if that
 leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
 
-Glass, Lost pouch and Exhausted fit a quest with gathering points and no
-large monster too; the others need one.
+Glass and Lost pouch fit a quest with gathering points and no large
+monster too; the others need one.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
@@ -468,8 +510,10 @@ every pact perk.
 The quest's state (its object's `+0` byte: 0 under way, 1 completed or
 timed out, 2 rewards) tells the two apart. Capture or nothing's monsters are
 those the disc's own quests hunt (`capturableMonsters`; elder dragons,
-Akantor, Ukanlos and the like aren't); a kill is a large monster seen alive
-whose health reaches 0, as a captured one keeps its health. The pouch and
+Akantor, Ukanlos and the like aren't); a kill is a target seen alive
+whose health reaches 0, as a captured one keeps its health. The targets are
+read from the quest object's goals as set (`+0x738`: flags `0x11`, a hunt in
+use, and the emID), which the Added monster's release writes its hunt into. The pouch and
 item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
 item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
 quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
@@ -716,5 +760,4 @@ where they ran out of the box, so they go in the details.
 Some quest starts crashed on the EU disc before the window showed (cause
 not found yet); the pact now waits for the quest to settle and checks the
 game's pointers before it reads or writes through them. Open: whether a faint takes the
-quest's penalty off the reward and fails at 0 (one cart relies on it), and
-which of the two stamina fields is the current one (Weary caps both).
+quest's penalty off the reward and fails at 0 (one cart relies on it).

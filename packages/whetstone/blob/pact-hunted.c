@@ -178,6 +178,19 @@ static void watch(u8 *m) {
 }
 
 /*
+ * Winded and Exhausted: a living large monster engaged with the hunter (as
+ * Unseen's), or a siege monster in their area (whether one ever engages a
+ * hunter isn't known), holds the stamina recovery back for a few frames.
+ */
+static void rest_watch(u8 *m) {
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  const int engaged = m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1)));
+  const int siege = rf_monster_is_siege(m) && *(u16 *)(m + UNIT_AREA) == *(u16 *)(h + UNIT_AREA);
+  if (engaged || siege) rest_seen = REST_SEEN_FRAMES;
+}
+
+/*
  * No Flash and No Traps: one fewer of them in the hunter's pouch than the
  * frame before is one thrown or set, and ends the quest as Unseen does.
  */
@@ -203,6 +216,19 @@ static void watch_items(u8 *q, u8 *hunter) {
   run_out();
 }
 
+/*
+ * Whether `em` is one of the quest's hunts, in its goals as set (the Added
+ * monster's too, once it's out): Capture or nothing's kills are of those
+ * alone, not of a monster that wandered in.
+ */
+static int quest_target(u8 *q, u32 em) {
+  for (u32 k = 0; k < GOALS; k++) {
+    const u8 *g = q + Q_GOALS_SET + k * 8;
+    if ((*(const u32 *)g & (GOAL_USED | 3)) == (GOAL_USED | GOAL_HUNT) && *(const u16 *)(g + 4) == em) return 1;
+  }
+  return 0;
+}
+
 /* The pact's share of the monster boosts (monsters.c). */
 static void boost(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_by(&b->attack, atk_up);
@@ -218,15 +244,17 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
+  if (rest && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) rest_watch(m);
   cloak(m, slot);
   /*
-   * Capture or nothing: a large monster seen alive while the quest was
-   * under way, and now dead (a captured one keeps its health), is a kill:
-   * no pay. The kill that completes the quest counts too, though the quest
-   * is over by the frame its health is read at 0.
+   * Capture or nothing: one of the quest's targets seen alive while the
+   * quest was under way, and now dead (a captured one keeps its health), is
+   * a kill: no pay. The kill that completes the quest counts too, though
+   * the quest is over by the frame its health is read at 0.
    */
   if (!capture_only || state != SEALED || !quest_seen || slot >= 32) return;
   if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot);
+  if (!quest_target(quest_seen, m[UNIT_TYPE])) return;
   if (*(s16 *)(m + UNIT_HP) > 0) {
     if (!quest_seen[HUD_QUEST + QUEST_STATE]) seen_alive |= BIT(slot);
     else seen_alive &= ~BIT(slot); /* one left alive once the quest is over is no kill of the pact's */
