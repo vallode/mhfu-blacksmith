@@ -344,6 +344,66 @@ test("the quest loader's calls write game_task's bounds, but not accepting in to
   }
 });
 
+/** A word PPSSPP's JIT (before 2026-10-11) leaves over a compiled block's first word. */
+const EMUHACK = 0x68001234;
+
+test("a site the JIT compiled is written from the game's word, once", () => {
+  const g = boot();
+  g.cpu.setU32(EBOOT[0]!.at, EMUHACK);
+  g.cpu.setU32(QUEST[1]!.at, EMUHACK);
+  g.init(0, SAVE);
+  assert.equal(g.cpu.u32(EBOOT[0]!.at) >>> 0, EBOOT[0]!.want, "pouch_slot's clamp");
+  assert.equal(g.cpu.u32(QUEST[1]!.at) >>> 0, QUEST[1]!.want, "game_task's");
+  assert.equal(g.cpu.u32(TAKEN.at) >>> 0, TAKEN.now, "another patch's word is still left");
+  // Run again, the JIT's words are back: they stand for what was written.
+  g.cpu.setU32(EBOOT[0]!.at, EMUHACK);
+  g.cpu.setU32(QUEST[1]!.at, EMUHACK);
+  const before = g.flushes();
+  g.frame();
+  g.pad();
+  assert.equal(g.cpu.u32(EBOOT[0]!.at) >>> 0, EMUHACK, "not written again");
+  assert.equal(g.cpu.u32(QUEST[1]!.at) >>> 0, EMUHACK);
+  assert.equal(g.flushes(), before, "no flush a frame");
+});
+
+test("game_task with JIT words over its sites is still in; with only JIT words it isn't", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  g.setSlot(W, 24, 300, 4);
+  g.setStashing(1);
+  g.cpu.setU32(QUEST[0]!.at, EMUHACK);
+  g.load(1);
+  g.frame();
+  assert.deepEqual(g.slot(W, 24), [0, 0], "stashed");
+  g.pad();
+  assert.deepEqual(g.slot(W, 24), [0, 0], "a pad read in the quest gives nothing back");
+  assert.equal(g.cpu.u32(EBOOT[1]!.at) >>> 0, EBOOT[1]!.want, "nor puts the town's bounds back");
+  assert.equal(g.cpu.u32(QUEST[0]!.at) >>> 0, QUEST[0]!.want, "the JIT's word was written over");
+  // Nothing of the game's left to tell it by.
+  for (const { at } of QUEST) g.cpu.setU32(at, EMUHACK);
+  g.pad();
+  assert.deepEqual(g.slot(W, 24), [300, 4]);
+  assert.equal(g.cpu.u32(EBOOT[1]!.at) >>> 0, EBOOT[1]!.game);
+});
+
+test("a quest after town writes game_task's bounds again", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  g.lobby();
+  g.pad();
+  // game_task new from the disc, its first frame before the loader's calls.
+  for (const { at, game } of QUEST) g.cpu.setU32(at, game);
+  g.frame();
+  for (const { at, want } of QUEST) assert.equal(g.cpu.u32(at) >>> 0, want);
+});
+
+test("pouch_slot's ori is written whole, whatever it reads", () => {
+  const g = boot();
+  g.cpu.setU32(ORI, EMUHACK);
+  g.init(0, SAVE);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+});
+
 test("a quest with a pouch of its own stashes slots 24 on until game_task goes", () => {
   const g = boot();
   g.init(0, SAVE);

@@ -37,6 +37,8 @@ INIT(roam)
 INIT(unknown_quests)
 INIT(poogie)
 INIT(key_quests)
+/* Load pacing takes the load step's call alone, so its place is free. */
+INIT(load_pacing)
 INIT(damage)
 INIT(hitboxes)
 INIT(camera)

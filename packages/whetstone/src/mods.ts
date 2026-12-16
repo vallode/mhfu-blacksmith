@@ -37,6 +37,7 @@ import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
+import { loadPacing } from "./patches/load-pacing.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
@@ -305,6 +306,8 @@ const FIXED_FEATURES = {
   monsters: [khezuScent, dungBombs, roamAnyMap],
   /** On the pad hook alone, after calm small monsters. */
   lobby: [poogieLuck, keyQuests],
+  /** On the load step's call and the pad hook. */
+  loading: [loadPacing],
 } satisfies Record<string, readonly LoaderFeature[]>;
 
 /**
@@ -852,6 +855,7 @@ function prepareLoader(
   prepareCalmSmalls(plan, ai.calmChoices, cephalos);
   if (eliteTails || aggressionTails) plan.data.rf_motion_tails = encodeMotionTails();
   addFixed(plan, "lobby");
+  addFixed(plan, "loading");
   addStandalone(plan, "last");
   // The START menu entry, and what goes in (and out) with it.
   prepareStartMenu(plan);
@@ -1224,6 +1228,7 @@ function hookEightCalls(
   const scent = fixedParts.get(khezuScent);
   const dung = fixedParts.get(dungBombs);
   const roam = fixedParts.get(roamAnyMap);
+  const loads = fixedParts.get(loadPacing);
   // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward
   // screen categories' calls.
   return [
@@ -1236,6 +1241,8 @@ function hookEightCalls(
     { calls: calmSites?.calls ?? [] },
     // roam.c knows its calls by their targets.
     { calls: roam?.calls ?? [] },
+    // load-pacing.c knows its call by its target.
+    { calls: loads?.calls ?? [] },
     // Online play's calls, with the menu: its parts know them by their target, and both
     // take the connect's dialog call, hooked once.
     {
@@ -1388,6 +1395,7 @@ function pushLoaderReports(
   }
   finish(fixedParts.get(keyQuests));
   finish(fixedParts.get(poogieLuck));
+  finish(fixedParts.get(loadPacing));
 }
 
 /** The camera's EBOOT patch, with the blob or without, and the target camera's after it. */
