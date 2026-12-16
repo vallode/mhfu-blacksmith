@@ -18,6 +18,12 @@
  * The record holds only bytes of the player's own disc, inside their own
  * output: Whetstone still ships no game data.
  *
+ * A disc with DATA.BIN stored plain (Faster loading) has every one of its
+ * sectors changed, far too many to hold. The record says where it is
+ * instead, and `RestoredSource` puts the cipher back on as it reads them
+ * (`DataBinCipher`, from the plain table of contents): the cipher is the
+ * same every time, so this gives back the original's bytes exactly.
+ *
  * Format 1 (every number a little-endian u32 unless said):
  *
  *   0x00  "WHSTUNDO"
@@ -32,19 +38,40 @@
  *         zeros to a whole sector, then N × 2048 bytes: the originals, in
  *         the table's order
  *
+ * Format 2 is format 1 with DATA.BIN stored plain: after the settings
+ * string's padding, three u32s, its first sector and the sector after its
+ * last, and the disc's region (0 EU, 1 US, 2 JP), which says which files
+ * the cipher leaves raw. Only such discs are written as format 2.
+ *
  * A later format takes the next number; every reader keeps reading the
  * formats before it, since players keep their discs.
  */
 import type { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
+import type { Region } from "mhfu-extract/src/container/sfo.js";
 import { fnv1a } from "../hash.js";
-import { SECTOR_SIZE, type ImageSegment, type PatchableImage } from "./image.js";
+import { DataBinCipher, plainStarts } from "./databin.js";
+import {
+  SECTOR_SIZE,
+  readTransformed,
+  type ImageSegment,
+  type PatchableImage,
+  type TransformedRange,
+} from "./image.js";
 
 /** The undo record's file, next to the blob's (`BLOB_ISO_PATH`). */
 export const UNDO_ISO_PATH = "/WHTSTN.UND";
 
 const MAGIC = "WHSTUNDO";
-const FORMAT = 1;
+/** The newest format this writes and reads. */
+const FORMAT = 2;
+const REGIONS: readonly Region[] = ["eu", "us", "jp"];
+/**
+ * The `id` of the range `RestoredSource` puts back on the cipher: a
+ * transform that takes it off again (`cancels` it) gives the patched
+ * disc's own bytes.
+ */
+export const RESTORED_CIPHER = "DATA.BIN cipher put back";
 const HEADER_SIZE = 0x1c;
 const PVD_SECTOR = 16;
 /** The root directory record in the primary volume descriptor: extent LBA and size. */
@@ -70,6 +97,15 @@ export interface UndoRecord extends UndoMeta {
   entries: { sector: number; hash: number }[];
   /** The original sectors, `entries`' order, 2048 bytes each. */
   originals: Buffer;
+  /** Where DATA.BIN is stored plain, in sectors (format 2); null when it isn't. */
+  plain: PlainDataBin | null;
+}
+
+/** A DATA.BIN stored plain: sectors `[start, end)` of the disc, and the disc's region. */
+export interface PlainDataBin {
+  start: number;
+  end: number;
+  region: Region;
 }
 
 const align = (n: number, to: number) => Math.ceil(n / to) * to;
@@ -95,7 +131,14 @@ export function encodeUndo(record: UndoRecord): Buffer {
   if (record.originals.length !== count * SECTOR_SIZE) {
     throw new Error(`undo record: ${count} sectors but ${record.originals.length} bytes of them`);
   }
-  const meta = metaBytes(record);
+  let meta = metaBytes(record);
+  if (record.plain) {
+    const plain = Buffer.alloc(12);
+    plain.writeUInt32LE(record.plain.start, 0);
+    plain.writeUInt32LE(record.plain.end, 4);
+    plain.writeUInt32LE(REGIONS.indexOf(record.plain.region), 8);
+    meta = Buffer.concat([meta, plain]);
+  }
   const table = Buffer.alloc(count * 8);
   record.entries.forEach(({ sector, hash }, i) => {
     table.writeUInt32LE(sector, i * 8);
@@ -104,7 +147,7 @@ export function encodeUndo(record: UndoRecord): Buffer {
   const dataAt = align(HEADER_SIZE + meta.length + table.length, SECTOR_SIZE);
   const out = Buffer.alloc(dataAt + record.originals.length);
   out.write(MAGIC, 0, "latin1");
-  out.writeUInt32LE(FORMAT, 0x08);
+  out.writeUInt32LE(record.plain ? 2 : 1, 0x08);
   out.writeUInt32LE(record.originalBytes, 0x0c);
   out.writeUInt32LE(record.patchedSectors, 0x10);
   out.writeUInt32LE(count, 0x14);
@@ -121,7 +164,7 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
     throw new UndoError("not a Whetstone undo record");
   }
   const format = bytes.readUInt32LE(0x08);
-  if (format !== FORMAT) {
+  if (format < 1 || format > FORMAT) {
     throw new UndoError(`undo record format ${format} is newer than this Whetstone reads`);
   }
   if (fnv1a(bytes.subarray(HEADER_SIZE)) !== bytes.readUInt32LE(0x18)) {
@@ -143,6 +186,16 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
   if (at + 2 + settingsLength > bytes.length) throw short();
   const settings = bytes.toString("latin1", at + 2, at + 2 + settingsLength);
   at = HEADER_SIZE + align(4 + versionLength + settingsLength, 4);
+  let plain: PlainDataBin | null = null;
+  if (format >= 2) {
+    if (at + 12 > bytes.length) throw short();
+    const region = REGIONS[bytes.readUInt32LE(at + 8)];
+    plain = { start: bytes.readUInt32LE(at), end: bytes.readUInt32LE(at + 4), region: region! };
+    if (!region || plain.end <= plain.start) {
+      throw new UndoError("the undo record's plain DATA.BIN doesn't make sense");
+    }
+    at += 12;
+  }
   const dataAt = align(at + count * 8, SECTOR_SIZE);
   if (bytes.length !== dataAt + count * SECTOR_SIZE) throw short();
   const entries: UndoRecord["entries"] = [];
@@ -159,6 +212,7 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
     patchedSectors,
     entries,
     originals: bytes.subarray(dataAt),
+    plain,
   };
 }
 
@@ -187,10 +241,17 @@ export function readUndo(iso: Iso9660Reader): UndoRecord | null {
  * every other. Throws if any sector of the original was written that the
  * record doesn't hold. Returns why there's no record when the root
  * directory has no room for one: the disc is still made, and can't be
- * updated later.
+ * updated later. `region` is the disc's, which a DATA.BIN stored plain
+ * (the overlay's transformed range) needs.
  */
-export function writeUndo(image: PatchableImage, meta: UndoMeta): string | null {
+export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region): string | null {
   const overlay = image.source;
+  let plain: PlainDataBin | null = null;
+  if (overlay.transformed) {
+    if (!region) throw new Error("undo record: a plain DATA.BIN needs the disc's region");
+    const { start, end } = overlay.transformed;
+    plain = { start: start / SECTOR_SIZE, end: end / SECTOR_SIZE, region };
+  }
   const original = overlay.original;
   const originalSectors = Math.ceil(original.totalBytes / SECTOR_SIZE);
   const inOriginal = (sectors: number[]) => sectors.filter((s) => s < originalSectors);
@@ -221,6 +282,7 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta): string | null 
     patchedSectors: 0,
     entries: sectors.map((sector) => ({ sector, hash: 0 })),
     originals,
+    plain,
   };
   // Written once to place it, then again, the same size and in place, with
   // the patched size and the hashes, which only then are final.
@@ -252,6 +314,8 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta): string | null 
  */
 export class RestoredSource implements RandomAccessSource {
   private readonly held = new Map<number, number>();
+  /** DATA.BIN, stored plain on the patched disc: read back through its cipher. */
+  private readonly encrypted: TransformedRange | null = null;
   readonly totalBytes: number;
 
   constructor(
@@ -285,6 +349,28 @@ export class RestoredSource implements RandomAccessSource {
       first = end;
     }
     this.totalBytes = record.originalBytes;
+    if (record.plain) this.encrypted = this.cipherRange(record.plain, originalSectors);
+  }
+
+  /** The range of the patched disc that `plain` says is DATA.BIN stored plain, with its cipher put back. */
+  private cipherRange(plain: PlainDataBin, originalSectors: number): TransformedRange {
+    if (plain.end > originalSectors) {
+      throw new UndoError("the undo record's plain DATA.BIN runs past the original's end");
+    }
+    const start = plain.start * SECTOR_SIZE;
+    const end = plain.end * SECTOR_SIZE;
+    // The table of contents is read as the patched disc has it, where it
+    // isn't held (a run that wrote over it holds its original).
+    const starts = plainStarts((o, n) => this.file.read(start + o, n), end - start);
+    if (!starts)
+      throw new UndoError("this disc's DATA.BIN isn't stored plain as its undo record says");
+    const cipher = new DataBinCipher(starts, plain.region);
+    return {
+      start,
+      end,
+      transform: (bytes, offset) => cipher.encrypt(bytes, offset - start),
+      id: RESTORED_CIPHER,
+    };
   }
 
   read(offset: number, length: number): Buffer {
@@ -293,8 +379,10 @@ export class RestoredSource implements RandomAccessSource {
     }
     const out = Buffer.alloc(length);
     for (const part of this.resolve(offset, offset + length)) {
-      const at = part.kind === "original" ? part.start : -1;
-      const data = part.kind === "original" ? this.file.read(at, part.end - at) : part.data;
+      let data: Buffer;
+      if (part.kind === "data") data = part.data;
+      else if (part.kind === "original") data = this.file.read(part.start, part.end - part.start);
+      else data = readTransformed(this.file, part, part.start, part.end);
       data.copy(out, part.offset - offset);
     }
     return out;
@@ -302,8 +390,9 @@ export class RestoredSource implements RandomAccessSource {
 
   /**
    * A range of the original as pieces: ranges of the patched file where it
-   * still has the original's bytes, the record's bytes where it doesn't.
-   * Each piece's `offset` is where it starts in the original.
+   * still has the original's bytes, the record's bytes where it doesn't,
+   * and ranges of the patched file put back on the cipher where DATA.BIN is
+   * stored plain. Each piece's `offset` is where it starts in the original.
    */
   private resolve(start: number, end: number): (ImageSegment & { offset: number })[] {
     const out: (ImageSegment & { offset: number })[] = [];
@@ -323,11 +412,24 @@ export class RestoredSource implements RandomAccessSource {
         at += n;
         continue;
       }
+      // Pieces end where DATA.BIN stored plain starts or ends.
+      const range = this.encrypted;
+      const inRange = !!range && at >= range.start && at < range.end;
+      const limit = !range
+        ? end
+        : inRange
+          ? Math.min(end, range.end)
+          : at < range.start
+            ? Math.min(end, range.start)
+            : end;
       let stop = (sector + 1) * SECTOR_SIZE;
-      while (stop < end && !this.held.has(stop / SECTOR_SIZE)) stop += SECTOR_SIZE;
-      stop = Math.min(stop, end);
+      while (stop < limit && !this.held.has(stop / SECTOR_SIZE)) stop += SECTOR_SIZE;
+      stop = Math.min(stop, limit);
       const last = out.at(-1);
-      if (last?.kind === "original" && last.end === at) last.end = stop;
+      if (inRange) {
+        if (last?.kind === "transformed" && last.end === at) last.end = stop;
+        else out.push({ kind: "transformed", ...range, start: at, end: stop, offset: at });
+      } else if (last?.kind === "original" && last.end === at) last.end = stop;
       else out.push({ kind: "original", start: at, end: stop, offset: at });
       at = stop;
     }
@@ -345,8 +447,28 @@ export class RestoredSource implements RandomAccessSource {
         out.push(segment);
         continue;
       }
-      for (const { offset: _, ...part } of this.resolve(segment.start, segment.end)) {
-        out.push(part.kind === "data" ? { kind: "data", data: Buffer.from(part.data) } : part);
+      for (const { offset, ...part } of this.resolve(segment.start, segment.end)) {
+        if (segment.kind === "original") {
+          out.push(part.kind === "data" ? { kind: "data", data: Buffer.from(part.data) } : part);
+        } else if (part.kind === "data") {
+          // A held sector, taken through the new run's transform (whole sectors).
+          out.push({ kind: "data", data: segment.transform(Buffer.from(part.data), offset) });
+        } else if (part.kind === "transformed" && segment.cancels === part.id) {
+          // DATA.BIN, plain on the patched disc and plain again: its own bytes.
+          out.push({ kind: "original", start: part.start, end: part.end });
+        } else if (part.kind === "original") {
+          // The same offsets in the patched file, so the same transform.
+          out.push({ ...segment, start: part.start, end: part.end });
+        } else {
+          const outer = segment.transform;
+          const inner = part.transform;
+          out.push({
+            kind: "transformed",
+            start: part.start,
+            end: part.end,
+            transform: (bytes, offset) => outer(inner(bytes, offset), offset),
+          });
+        }
       }
     }
     return out;

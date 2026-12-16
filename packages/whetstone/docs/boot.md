@@ -91,6 +91,78 @@ padding:
   menu's case and JP's ○, and traced in PPSSPP from the task slots, the
   select object, the fade and the options.
 
+## Faster loading
+
+`boot.fastLoads`, on by default. Every DATA.BIN file loads without being
+deciphered: the disc stores DATA.BIN without its cipher, and the game is
+patched to read it as it is, as FUComplete's disc does. A data install on
+the memory stick isn't used. `src/patches/plain-data.ts` does it; FUComplete's
+disc is left as it is, as it does all this already.
+
+Measured headless on EU (PPSSPP 2.0, a disc with only this patch against
+the original, from the same savestates): a quest's departure, from □ at the
+gate to the camp's HUD, takes 4.3 s instead of 5.1 s with instant reads,
+and 7.3 s instead of 8.2 s with PPSSPP's simulated UMD timing; ending a
+quest's reward screens to standing in Pokke takes 0.8 s less. A PSP's
+CPU is slower than PPSSPP's, so it should save more there. The patched disc
+boots, loads the village and the game's screens the same as the original on
+EU, US and JP (and a full Whetstone EU disc boots into Pokke with its blob).
+Area changes go through the same loader; not timed.
+
+What the game does (EU addresses; US has the same, JP's are in
+`PLAIN_DATA_SITES`; FUComplete's patches were read from its EBOOT):
+
+- The loader (its object is `*0x089CC434`) reads DATA.BIN 128 KB at a time
+  on one thread, and a second thread takes each chunk off the cipher
+  (`jal 0x0884EA1C` at 0x0884E9F8) before the next read starts. Only when
+  the request's "encrypted" byte is set, copied from the loader's
+  (`loader + 0x30000 - 0x434`, set to 1 at 0x0884DB70 as it starts).
+- The same byte turns on an integrity check: 5% of requests (a random
+  number mod 100 under 5, 0x0884EFA4) SHA-1 the file once it's off the
+  cipher and compare it with the EBOOT's table of every file's hash
+  (0x08979804, 20 bytes a file; 5,832 of EU's 6,657 entries match its
+  disc, the rest are zero). A file that doesn't match sends the loader back
+  to the disc (state 7) and is read again. The files Whetstone edits never
+  match, so before this they were re-read now and then.
+- Three more calls take bytes off the cipher whatever the byte says: the
+  table of contents and a table after it, as the loader starts (0x0884D964,
+  0x0884D9B4), and a synchronous read (0x0884EEC8).
+- The data install (Install Data on the title menu) copies DATA.BIN's files
+  into `ms0:/PSP/SAVEDATA/ULES01213DAT/%08d`, and the loader reads them from
+  there instead of the disc while the byte at `*0x089CC438 + 0x70000 -
+0x5222` (read at 0x0884DEE4) says the install is there. An install holds
+  the files of the disc it was made from, so an unpatched game's install
+  would also have given a Whetstone disc the original of every file it edits.
+
+The patch stores 0 in the "encrypted" byte, which skips the chunks' cipher
+and the hash check; NOPs the four calls (as FUComplete does); and reads the
+install's byte as 0 (FUComplete's own word, `ori $v0, $zero, 0`), so every
+file comes from the disc. All six words are checked before any is written;
+if one isn't the game's, nothing changes and DATA.BIN keeps its cipher.
+
+How the disc is written (`src/write.ts`, `src/disc/databin.ts`,
+`src/disc/image.ts`):
+
+- `DataBinCipher` takes the cipher off, or puts it back on, any run of
+  whole sectors: the table of contents and each file are their own stream,
+  seeded from their start sector, and a run starting mid-file jumps the
+  keystream ahead (each key times its multiplier to the word's power,
+  modulo its prime). The files a disc stores raw stay raw.
+- DATA.BIN is never held in memory: the output image marks it a
+  transformed range of the original (`OverlaySource.transformOriginal`, an
+  `ImageSegment` of kind `transformed`), made as it's read. The edited
+  files are written plain over it, as anywhere else. EU's 773 MB come off
+  the cipher in under a second on a desktop.
+- The web app's worker makes that range a Blob 8 MB at a time
+  (`apps/whetstone/segments.ts`), which the browser keeps, on disk past what
+  it keeps in memory; the page puts the Blobs in the download with the
+  user's file and the changed bytes.
+- The undo record can't hold every sector of DATA.BIN, so a disc stored
+  plain has a format 2 record, which says where DATA.BIN is and the disc's
+  region. `RestoredSource` puts the cipher back on as it reads it, which
+  gives the original's bytes exactly; made again plain, DATA.BIN's bytes
+  come from the player's disc as they are (the two transforms cancel).
+
 ## Save folder
 
 Every disc Whetstone writes saves in a folder of its own (not an option;

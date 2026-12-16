@@ -4,7 +4,8 @@
  * of option sections (steps.ts), a review, and the run.
  *
  * Runs happen in a worker. The finished ISO is assembled as a Blob from
- * slices of the user's own file plus the changed bytes, so a whole disc
+ * slices of the user's own file plus the changed bytes (and DATA.BIN off its
+ * cipher, as Blobs the worker made a chunk at a time), so a whole disc
  * image is never copied into memory.
  */
 import { formatOption, type OptionDef } from "whetstone/src/options.js";
@@ -760,7 +761,7 @@ async function run(): Promise<void> {
     const links: HTMLElement[] = [];
     if (r.segments) {
       const parts = r.segments.map((s: Segment) =>
-        "data" in s ? s.data : file.slice(s.start, s.end),
+        "data" in s ? s.data : "blob" in s ? s.blob : file.slice(s.start, s.end),
       );
       const blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
       const link = download(outputName(file), blob, "Download patched ISO");

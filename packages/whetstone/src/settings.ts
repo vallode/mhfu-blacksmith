@@ -103,6 +103,7 @@ export interface WhetstoneSettings {
   "online.marks": boolean;
   "online.eventQuests": boolean;
   "boot.skip": "normal" | "title" | "village";
+  "boot.fastLoads": boolean;
 }
 
 export type WhetstoneKey = keyof WhetstoneSettings;
@@ -1037,6 +1038,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "title",
+  },
+  {
+    key: "boot.fastLoads",
+    section: "Boot",
+    label: "Faster loading",
+    help: "Quests, areas and the village load sooner: the game's files are stored without the cipher the game spends time undoing as each one loads, as FUComplete does. A data install on the memory stick isn't used.",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "mods.swapConfirm",
