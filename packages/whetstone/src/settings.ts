@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
+  "camera.startTilt": "overhead" | "high" | "raised" | "level" | "low";
   "camera.photoMode": boolean;
   "camera.target": "off" | "tap" | "follow";
   "hud.monsterHp": "off" | "painted" | "always";
@@ -72,6 +73,7 @@ export interface WhetstoneSettings {
   "farm.upgrades": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
+  "pouch.putAll": boolean;
   "pouch.easyGathering": boolean;
   "pouch.rareSound": boolean;
   "pouch.supplyMark": boolean;
@@ -382,6 +384,28 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "steps",
+  },
+  {
+    key: "camera.startTilt",
+    section: "Camera",
+    label: "Starting tilt",
+    help: "Which of the five D-pad up and down steps the camera starts on in a quest, like FUComplete's vertical camera setting.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        {
+          value: "overhead",
+          label: "Overhead",
+          help: "The highest step: close, looking well down.",
+        },
+        { value: "high", label: "High", help: "Close behind, looking down." },
+        { value: "raised", label: "Raised", help: "A little above, looking slightly down." },
+        { value: "level", label: "Level", help: "The game's own: about level with your hunter." },
+        { value: "low", label: "Low", help: "The lowest step: looking up." },
+      ],
+    },
+    default: "level",
   },
   {
     key: "camera.photoMode",
@@ -721,10 +745,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "pouch.putAll",
+    section: "Item pouch",
+    label: "Put all in Item Box",
+    help: "At your house's Item Box, △ puts everything in your item pouch in the box. With an Item Set chosen (the one you last loaded or registered), it loads that set again instead: the rest goes in the box and the set's items are topped up. What doesn't fit stays in the pouch.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "pouch.supplyMark",
     section: "Item pouch",
-    label: "Mark supply items",
-    help: "In the item pouch, items the quest takes back when it ends (the supply box's First-Aid Meds, Rations, Mini Whetstones and so on) have yellow names.",
+    label: "Mark supply and Account Items",
+    help: "In the item pouch, items the quest takes back when it ends (the supply box's First-Aid Meds, Rations, Mini Whetstones and so on) are marked by a yellow tab, and Account Items the Guild takes for Pokke Points (Mountain Herbs, Special Mushrooms and so on) by a cyan one.",
     type: { kind: "boolean" },
     default: true,
   },

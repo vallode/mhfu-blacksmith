@@ -1,7 +1,7 @@
 /*
- * The camera's screen ratio, field of view, distance and tilt (the
- * camera.aspect, camera.fov, camera.distance and camera.tilt options, and four
- * settings in Whetstone's START menu entry). See src/patches/camera.ts, which patches the EBOOT and finds the
+ * The camera's screen ratio, field of view, distance, tilt and starting tilt
+ * (the camera.aspect, camera.fov, camera.distance, camera.tilt and
+ * camera.startTilt options, and five settings in Whetstone's START menu entry). See src/patches/camera.ts, which patches the EBOOT and finds the
  * addresses below on each disc.
  *
  * Screen ratio and field of view: the EBOOT's projection update is patched
@@ -44,6 +44,14 @@
  * the game loads the block again. The renderer keeps the level at
  * rf_camera_level - 1; an rf_camera_level of 1 turns tilt off.
  *
+ * Starting tilt: when the game sets the camera up it puts the level back on
+ * a step its code holds, `addiu v1, zero, 3` (rf_camera_start), as
+ * FUComplete's own setting does. This writes the chosen step into that word,
+ * and only once one is chosen (in game, or for the disc): until then a FUC
+ * disc keeps the step its CONFIG.BIN gave the word at boot. Choosing one in
+ * game also moves the camera there at once: the game's level with its steps,
+ * smooth tilt's angle with smooth tilt.
+ *
  * Built with the FPU (single precision only), like hitboxes.c. It makes no
  * game calls.
  */
@@ -60,7 +68,16 @@ extern const u8 rf_camera_distance[];
 extern const u8 rf_camera_tilt[];
 /* The renderer's tilt level's offset + 1; 1 where it isn't known (only EU's is), and tilt stays off. */
 extern const u8 rf_camera_level[];
+/*
+ * The camera setup's `addiu v1, zero, step` (EU 0x08812AFC); 1 where it isn't found. A byte
+ * array: a word array's address is known to be aligned, and the test for 1 would go.
+ */
+extern u8 rf_camera_start[];
+/* Constant: the disc's starting step + 1. */
+extern const u8 rf_camera_start_tilt[];
 u32 sceKernelGetSystemTimeLow(void);
+void sceKernelDcacheWritebackAll(void);
+void sceKernelIcacheInvalidateAll(void);
 
 #define CHOICES 4
 /*
@@ -97,6 +114,8 @@ static const float tilt_rates[CHOICES] = {0.0f, DEGREES_A_SECOND(30), DEGREES_A_
 #define LEVELS 5 /* the u32 at rf_camera_level - 1: the tilt step, 0 (the highest) to 4 */
 #define MIDDLE 2 /* preset 1, the usual camera */
 static const u8 level_presets[LEVELS] = {4, 0, 1, 2, 3};
+#define GAME_START 3 /* the level the game sets the camera up on: preset 2 */
+#define START_WORD 0x24030000u /* addiu v1, zero, the level */
 #define BLOCK 0x1bc    /* the camera's block of presets */
 /*
  * A block: the field of view in radians (most stages 50°, 20 of them 50° or
@@ -151,6 +170,28 @@ static u32 tilt(void) {
   if (!tilt_known()) return 0;
   const struct rf_save_data *d = rf_save_data();
   return choice(d ? d->camera_tilt : 0, rf_camera_tilt);
+}
+static int start_known(void) { return tilt_known() && (u32)rf_camera_start > 1; }
+static u32 start_tilt(void) {
+  const struct rf_save_data *d = rf_save_data();
+  return choice_of(d ? d->camera_start : 0, rf_camera_start_tilt, LEVELS);
+}
+
+/*
+ * The step the game sets the camera up on, into its code: once one is chosen, in game or
+ * for the disc, and only over the word's own shape.
+ */
+static void write_start(void) {
+  if (!start_known()) return;
+  const struct rf_save_data *d = rf_save_data();
+  const u8 chosen = d ? d->camera_start : 0;
+  const u32 level = choice_of(chosen, rf_camera_start_tilt, LEVELS);
+  if (!chosen && level == GAME_START) return;
+  volatile u32 *word = (volatile u32 *)rf_camera_start;
+  if ((*word & 0xffff0000u) != START_WORD || *word == (START_WORD | level)) return;
+  *word = START_WORD | level;
+  sceKernelDcacheWritebackAll();
+  sceKernelIcacheInvalidateAll();
 }
 
 static float root(float x) {
@@ -268,6 +309,12 @@ static float clamp_pitch(float p, const float *usual, float s) {
   return p;
 }
 
+/* The pitch of D-pad step `l` (the usual one past the steps), at distance scale `s`. */
+static float level_pitch(u32 l, float s) {
+  return clamp_pitch(pitch_of(original, l < LEVELS ? level_presets[l] : USUAL),
+                     (const float *)original + USUAL * PRESET_WORDS, s);
+}
+
 /* Every preset of `presets` (the game's, scaled) as preset 1, at the pitch, kept in range. */
 static void tilt_all(u32 *presets, const float *usual, float s) {
   const float look = usual[LOOK], up = usual[EYE] - look;
@@ -359,8 +406,7 @@ static void follow(u8 *ctrl) {
         pitch = pitch_saved = clamp_pitch((float)d->camera_pitch / 32000.0f, usual, distance_scales[now]);
       } else if (!pitched) {
         /* From the step the game is on, so the camera doesn't move. */
-        pitch = clamp_pitch(pitch_of(original, l < LEVELS ? level_presets[l] : USUAL), usual,
-                            distance_scales[now]);
+        pitch = level_pitch(l, distance_scales[now]);
       }
       pitched = 1;
       loaded = d != 0;
@@ -421,6 +467,7 @@ static const char *const aspect_names[RATIOS] = {"16:9", "16:10", "3:2",  "4:3",
 static const char *const fov_names[CHOICES] = {"NORMAL", "WIDE", "WIDER", "WIDEST"};
 static const char *const distance_names[CHOICES] = {"NORMAL", "FAR", "FARTHER", "FARTHEST"};
 static const char *const tilt_names[CHOICES] = {"STEPS", "SLOW", "SMOOTH", "FAST"};
+static const char *const start_names[LEVELS] = {"OVERHEAD", "HIGH", "RAISED", "LEVEL", "LOW"};
 
 static u32 aspect_in_menu(void) {
   const u32 r = aspect();
@@ -445,6 +492,22 @@ static void set_distance(u32 c) {
 static void set_tilt(u32 c) {
   struct rf_save_data *d = rf_save_data();
   if (d && c < CHOICES) d->camera_tilt = (u8)(c + 1);
+}
+/* The step, for the game to set the camera up on, and the camera there now. */
+static void set_start(u32 c) {
+  struct rf_save_data *d = rf_save_data();
+  if (!d || c >= LEVELS) return;
+  d->camera_start = (u8)(c + 1);
+  write_start();
+  u8 *r = renderer();
+  if (!r) return;
+  if (!tilt()) {
+    *(u32 *)(r + (u32)rf_camera_level - 1) = c;
+  } else if (seen) {
+    pitch = level_pitch(c, distance_scales[distance()]);
+    pitched = 1;
+    save_pitch();
+  }
 }
 
 static const struct rf_setting aspect_setting = {
@@ -485,6 +548,16 @@ static const struct rf_setting tilt_setting = {
     RF_GROUP_CAMERA,
 };
 
+static const struct rf_setting start_setting = {
+    "Starting tilt",
+    "Which of the five D-pad\nsteps the camera starts\non in a quest, highest to\nlowest. LEVEL is the\ngame's own.",
+    start_names,
+    LEVELS,
+    start_tilt,
+    set_start,
+    RF_GROUP_CAMERA,
+};
+
 /* ratio.c's HUD at edges, added after the ratio; it shows in the HUD tab. */
 extern const struct rf_setting rf_ratio_edges_setting __attribute__((weak));
 extern const struct rf_setting rf_ratio_width_setting __attribute__((weak));
@@ -501,6 +574,7 @@ void rf_camera_init(u32 reason, u8 *save) {
   last_time = sceKernelGetSystemTimeLow() - FRAME;
   housed = in_house();
   apply_projection();
+  write_start();
   rf_on(RF_HOOK_PAD, follow);
   if (rf_add_setting) {
     rf_add_setting(&aspect_setting);
@@ -509,5 +583,6 @@ void rf_camera_init(u32 reason, u8 *save) {
     rf_add_setting(&fov_setting);
     rf_add_setting(&distance_setting);
     if (tilt_known()) rf_add_setting(&tilt_setting);
+    if (start_known()) rf_add_setting(&start_setting);
   }
 }

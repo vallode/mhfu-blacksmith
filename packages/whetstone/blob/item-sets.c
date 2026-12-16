@@ -23,6 +23,7 @@
  */
 #include "keyboard.h"
 #include "rf-util.h"
+#include "pouch.h"
 
 /* Found per disc (src/patches/item-sets.ts). */
 extern const u8 rf_item_sets_label_site[];
@@ -51,18 +52,6 @@ extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_RO
 extern const u8 rf_item_sprite[];
 extern const u8 rf_item_colours[];
 extern const u8 rf_sprite_draw[];
-extern const u8 rf_item_bar_hunter[]; /* hunter(object, index) */
-extern u8 *const rf_item_bar_object[];
-extern const u8 rf_item_bar[]; /* bar(hunter): the item bar, after the pouch changed */
-
-/*
- * More pouch slots (pouch-slots.c): the live pouch, where slots 24 on are, and
- * its slots N; and the town's window back at its first slot, so the save's 24
- * are its first 24.
- */
-__attribute__((weak)) u16 *rf_pouch_live(void);
-__attribute__((weak)) u32 rf_pouch_size(void);
-__attribute__((weak)) void rf_pouch_home(void);
 
 /* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
 #define CURSOR 0x36
@@ -97,11 +86,6 @@ __attribute__((weak)) void rf_pouch_home(void);
 #define PAGE 8
 #define ITEMS_PAGE SLOTS /* the items window's: two columns of 12 */
 
-typedef struct {
-  u16 item;
-  s16 amount;
-} slot_t;
-
 enum { LIST, ASK_REGISTER, ASK_DELETE, NAMING };
 
 static u8 *save;
@@ -121,7 +105,6 @@ static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
 static slot_t *box_slots(void) { return (slot_t *)(save + SAVE_ITEM_BOX); }
-static slot_t *pouch(void) { return (slot_t *)(save + SAVE_POUCH); }
 static char *set_name(u32 set) { return rf_save_data()->item_set_names[set]; }
 
 /* A set's slot `k`: the first 24 in rf_save_data, the rest in rf_save_more. */
@@ -198,27 +181,9 @@ static void put(slot_t *p, u32 amount) {
   if (p->amount <= 0) p->item = 0, p->amount = 0;
 }
 
-/*
- * The pouch's slots, into `p`; how many it has. With more pouch slots
- * (pouch-slots.c) the town's window is home, so the save's 24 are the live
- * pouch's first 24 and the rest are only in the live pouch.
- */
-static u32 pouch_slots(slot_t **p) {
-  slot_t *game = pouch();
-  u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
-  u32 n = w ? rf_pouch_size() : SLOTS;
-  if (n > MAX) n = MAX;
-  if (n < SLOTS) n = SLOTS;
-  for (u32 k = 0; k < n; k++) p[k] = k < SLOTS ? &game[k] : (slot_t *)(w + k * 2);
-  return n;
-}
+static u32 pouch_slots(slot_t **p) { return rf_pouch_slots(save, p); }
 
-static void item_bar(void) {
-  if (!*rf_item_bar_object) return;
-  const u32 hunter =
-      ((u32(*)(u8 *, u32))rf_item_bar_hunter)(*rf_item_bar_object, save[SAVE_HUNTER]);
-  if (hunter) ((void (*)(u32))rf_item_bar)(hunter);
-}
+static void item_bar(void) { rf_pouch_bar(save); }
 
 /*
  * The set into the pouch: first relocate/merge items already in the pouch into
@@ -286,6 +251,7 @@ static void load(u32 set) {
   item_bar();
   shown = set + 1;
   stale = 1;
+  rf_save_data()->item_set_loaded = (u8)(set + 1);
   if (kept) {
     say(set, "~C02", "Some items stay.");
   } else if (missing) {
@@ -309,6 +275,7 @@ static void save_pouch(u32 set) {
   }
   shown = 0;
   stale = 1;
+  rf_save_data()->item_set_loaded = (u8)(set + 1);
   say(set, "~C03", "Registered.");
   rf_play_sound(SOUND_MOVED);
 }
@@ -317,6 +284,7 @@ static void delete_set(u32 set) {
   for (u32 k = 0; k < MAX; k++) *set_item(set, k) = 0, *set_amount(set, k) = 0;
   shown = 0;
   stale = 1;
+  if (rf_save_data()->item_set_loaded == set + 1) rf_save_data()->item_set_loaded = 0;
   say(set, "~C03", "Deleted.");
   set_name(set)[0] = 0;
   rf_play_sound(SOUND_MOVED);
@@ -595,6 +563,18 @@ static u32 run(u8 *q, u32 b) {
     }
   }
   return 0;
+}
+
+/*
+ * Put all (put-all.c): the set last loaded or registered, loaded again, with the town's
+ * window home; what it says (its name, then how it went), or 0 with no such set.
+ */
+const char *rf_item_sets_reload(void) {
+  const u32 set = rf_save_data()->item_set_loaded;
+  if (!set || set > SETS || !count(set - 1)) return 0;
+  if (rf_pouch_home) rf_pouch_home();
+  load(set - 1);
+  return message;
 }
 
 /* --- Drawing: the list of sets, the highlighted one's items, and the help. --- */

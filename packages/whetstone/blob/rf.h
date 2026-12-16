@@ -249,6 +249,13 @@ struct rf_save_data {
    * quest cards show what the quests will hold until then. 0 before the first
    */
   u32 elite_round;
+  /*
+   * Item sets (item-sets.c): the set last loaded or registered, + 1; 0 for none (or
+   * deleted since). Put all (put-all.c) loads it again rather than emptying the pouch.
+   */
+  u8 item_set_loaded;
+  /* The camera's starting tilt (camera.c): its step chosen in game + 1; 0 for the disc's */
+  u8 camera_start;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -359,6 +366,8 @@ RF_SAVE_AT(bulldrome_island, 3668);
 RF_SAVE_AT(points_counted, 3669);
 RF_SAVE_AT(points_spent, 3672);
 RF_SAVE_AT(elite_round, 3676);
+RF_SAVE_AT(item_set_loaded, 3680);
+RF_SAVE_AT(camera_start, 3681);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
