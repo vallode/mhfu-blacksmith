@@ -138,28 +138,34 @@ test("with no chart owned, the map draw is the game's own check", () => {
   assert.equal(h.checks(), 2, "the game's has_map ran each time");
 });
 
-test("an area Chart draws the minimap on its map, day and night, and nowhere else", () => {
-  const areas: [string, number, number][] = [
-    ["Forest and Hills Chart", 2, 16],
-    ["Desert Chart", 3, 17],
-    ["Swamp Chart", 4, 18],
-    ["Volcano Chart", 5, 19],
-    ["Jungle Chart", 6, 20],
-    ["Snowy Mountains Chart", 11, 21],
-    ["Great Forest Chart", 30, 31],
+test("an area Chart draws the minimap on its maps, day and night, and nowhere else", () => {
+  const areas: [string, number[]][] = [
+    ["Forest and Hills Chart", [2, 16]],
+    ["Desert Chart", [3, 17]],
+    ["Swamp Chart", [4, 18]],
+    ["Volcano Chart", [5, 19]],
+    ["Jungle Chart", [6, 20]],
+    ["Snowy Mountains Chart", [11, 21, 23]],
+    ["Great Forest Chart", [30, 31]],
   ];
   const h = charts();
-  for (const [name, day, night] of areas) {
+  for (const [name, maps] of areas) {
     h.clear();
     h.only(name);
-    assert.equal(h.map(day, 9, 0), 1, `${name}: day`);
-    assert.equal(h.map(night, 9, 0), 1, `${name}: night`);
+    for (const map of maps) assert.equal(h.map(map, 9, 0), 1, `${name}: map ${map}`);
     assert.equal(h.checks(), 0, `${name}: the game's check didn't run`);
     // Another chart's map, and an uncharted one, are the game's check.
-    const other = areas.find(([, d]) => d !== day)!;
-    assert.equal(h.map(other[1], 9, 0), 0, `${name}: ${other[0]}'s map`);
+    const other = areas.find(([, m]) => !m.includes(maps[0]!))!;
+    assert.equal(h.map(other[1][0]!, 9, 0), 0, `${name}: ${other[0]}'s map`);
     assert.equal(h.checks(), 1);
   }
+});
+
+test("Snowy Mountains Chart covers the mountain's peak", () => {
+  const h = charts();
+  h.only("Snowy Mountains Chart");
+  assert.equal(h.map(23, 9, 0), 1);
+  assert.equal(h.checks(), 0);
 });
 
 test("the Chart Room draws the minimap in every Base Camp, and only there", () => {

@@ -19,18 +19,19 @@
  *
  * The seven charted areas' day and night map IDs are game data
  * (data/strings/en.json), not addresses: Forest and Hills 2/16, Desert
- * 3/17, Swamp 4/18, Volcano 5/19, Jungle 6/20, Snowy Mountains 11/21 and
- * Great Forest 30/31.
+ * 3/17, Swamp 4/18, Volcano 5/19, Jungle 6/20, Snowy Mountains 11/21 (its
+ * peak 23) and Great Forest 30/31.
  */
 extern const u8 rf_perks_charts[];        /* 1 when the disc's stage manager was found, else 0 */
 extern u8 *const rf_chart_stage_manager[]; /* the global holding the stage manager */
 /* game_sub's stage-list table, at the map's pointer: {count, u16 *stages} per map. */
 extern const u8 rf_chart_stage_lists[];
 
-/* The seven charted areas, in CT_AREA_* order: their day and night map IDs. */
+/* The seven charted areas, in CT_AREA_* order: their day and night map IDs,
+ * and the Snowy Mountains' peak (0 none). */
 #define CHART_AREAS 7
-static const u8 chart_maps[CHART_AREAS][2] = {
-    {2, 16}, {3, 17}, {4, 18}, {5, 19}, {6, 20}, {11, 21}, {30, 31},
+static const u8 chart_maps[CHART_AREAS][3] = {
+    {2, 16, 0}, {3, 17, 0}, {4, 18, 0}, {5, 19, 0}, {6, 20, 0}, {11, 21, 23}, {30, 31, 0},
 };
 
 static int same(const char *a, const char *b) {
@@ -61,7 +62,7 @@ static int charts_call(struct rf_menu *m, u32 site) {
       if (chart_area(p)) {
         const u32 row = perks[p].gate[0].what - CT_AREA_FOREST;
         const u8 *ids = chart_maps[row];
-        if (ids[0] == map || ids[1] == map) {
+        if (map && (ids[0] == map || ids[1] == map || ids[2] == map)) {
           m->result = 1;
           m->handled = 1;
         }

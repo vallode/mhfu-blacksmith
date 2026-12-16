@@ -164,10 +164,7 @@ enum {
 #define MONSTER_ROUTE_GOAL 0x540    /* u16: the step op's remembered goal, 0xFFFF none */
 /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define MONSTER_AREA_TIMER 0x550
-/*
- * by hunter: s32 to dung.c and scent.c, s16 to perks-tactician-moves.c (at 9000 it stays
- * engaged)
- */
+/* s32 by hunter: at 9000 it stays engaged */
 #define MONSTER_AGGRO 0x554
 #define MONSTER_RAGE_LEFT 0x56c     /* s16: frames of rage left */
 #define MONSTER_RAGE_NEEDED 0x570   /* s16: the rage meter's threshold */

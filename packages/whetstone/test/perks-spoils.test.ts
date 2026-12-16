@@ -85,11 +85,13 @@ function harness({ owned = true, spots = SPOTS_GLOBAL, rescue = 0 } = {}) {
   g.init();
   if (owned) cpu.setU8(OWNED, 1);
   let clock = 90000;
-  const frame = () => {
+  const frame = (at?: number) => {
+    if (at !== undefined) clock = at;
     cpu.setU32(CLOCK, --clock);
     cpu.call(hooks.stubs[1]!, [HUD]);
   };
   const rewards = () => cpu.call(hooks.stubs[0]!, [QUEST]);
+  const load = () => g.hook(3, 0);
   const box = () =>
     Array.from({ length: 32 }, (_, k) => [cpu.u16(BOX + k * 4), cpu.u16(BOX + k * 4 + 2)]).filter(
       ([item]) => item,
@@ -117,7 +119,7 @@ function harness({ owned = true, spots = SPOTS_GLOBAL, rescue = 0 } = {}) {
     f32(HUNTER + 0x208, z);
     cpu.setU16(HUNTER + 0x29a, area);
   };
-  return { spot, place, hunter, frame, rewards, box, total, rolls: () => rolls, cpu };
+  return { spot, place, hunter, frame, rewards, load, box, total, rolls: () => rolls, cpu };
 }
 
 test("the carves left on a large monster's body are rolled into the rewards", () => {
@@ -225,6 +227,30 @@ test("the next quest starts with nothing noted", () => {
   h.frame();
   h.rewards();
   assert.equal(h.total(), 3);
+});
+
+test("a clock rise mid-quest keeps bodies gone, as an endless hunt's next wave does", () => {
+  const h = harness();
+  h.spot(0, 100, 3);
+  h.frame();
+  h.spot(0, FREE, 3); // the body went, with its carves left
+  h.frame();
+  h.frame(500000); // the next wave raises the clock
+  h.rewards();
+  assert.equal(h.total(), 3);
+});
+
+test("a quest load clears bodies gone", () => {
+  const h = harness();
+  h.spot(0, 100, 3);
+  h.frame();
+  h.spot(0, FREE, 3);
+  h.frame();
+  h.load();
+  h.spot(0, FREE);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 0);
 });
 
 test("Victory Spoils acts on no spots when the spots global wasn't found", () => {

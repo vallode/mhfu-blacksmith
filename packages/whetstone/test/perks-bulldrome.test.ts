@@ -187,6 +187,18 @@ test("a save with no perks owned is counted with nothing spent", () => {
   assert.equal(q.cpu.u32(GUILD_POINTS), 2500);
 });
 
+test("an old save's count stops at 99,999,999 Guild Points", () => {
+  const q = quest({ island: 1, perks: [6], points: 99_999_998 });
+  assert.equal(q.cpu.u32(GUILD_POINTS), 99_999_999);
+  assert.equal(q.cpu.u32(SPENT), COSTS[6]!);
+});
+
+test("an old save's count doesn't wrap past the game's cap", () => {
+  const q = quest({ island: 1, perks: [6], points: 0xffff_ffff });
+  assert.equal(q.cpu.u32(GUILD_POINTS), 99_999_999);
+  assert.equal(q.cpu.u32(SPENT), COSTS[6]!);
+});
+
 test("Bulldrome Stand holds a limping Bulldrome's call to move on, and lets go after", () => {
   const q = quest();
   q.own("Bulldrome Stand");

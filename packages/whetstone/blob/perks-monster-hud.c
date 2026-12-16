@@ -6,16 +6,17 @@
  *   as if Psychoserum were drunk. Tracks: the same for the whole quest.
  *   Both answer the map's per-monster test (EBOOT, (hud, monster)) with 1
  *   for the species while the perk is owned, leaving the game's own test
- *   alone otherwise (the monster must be active, in the hunter's area).
+ *   alone otherwise (the monster must be active; it shows in any area, as
+ *   Psychoserum does).
  * - Captor: the monster's map icon pulses when it can be captured, as
  *   Capture Guru makes it, for the species whose perk is owned. The game
  *   only asks the Capture Guru skill test (has_skill(hunter, 0x5A)) once
  *   its own capture check said yes, so answering 1 there shows exactly when
  *   it can be captured; the monster is the calling routine's $s0.
  *
- * The quest's clock (the HUD's +0x1230, ticks left) tells a new quest: it
- * jumps up. The first SIGHTING_FRAMES quest frames the game isn't paused
- * are Sighting's.
+ * The quest's clock (the HUD's +0x1230, ticks left) tells a new quest when
+ * it jumps up, and a quest load starts Sighting over too. The first
+ * SIGHTING_FRAMES quest frames the game isn't paused are Sighting's.
  *
  * Vitals and the Bestiary's name are not built: a name per species needs a
  * table of names the blob doesn't have yet, and Vitals would draw its own
@@ -29,10 +30,12 @@ __attribute__((weak)) extern const u8 rf_perks_monster_hud[];      /* 1 when the
 
 /* The map's per-monster test, called for each monster by each map view. */
 #define MAP_CALLS 3
-/* A monster: active in the hunter's area, its area and species. */
+/* A monster: active, its area and species. */
 /* The HUD's hunter and the quest's clock (ticks left). */
 /* 10 seconds, at the quest's 30 frames a second. */
 #define SIGHTING_FRAMES 300
+/* The lowest s32 a quest clock can be: every quest's time is above it. */
+#define QUEST_TIME_LOWEST ((s32)0x80000000u)
 
 static u32 quest_frame;
 static s32 last_time;
@@ -59,12 +62,11 @@ static int monster_hud_shown(u32 species) {
   if (monster_hud_covers(species, " Tracks")) return 1;
   return quest_frame < SIGHTING_FRAMES && monster_hud_covers(species, " Sighting");
 }
-/* The game's own precondition: the monster is active in the hunter's area. */
+/* The map's condition: the monster is active and the HUD shows a hunter. */
 static int monster_hud_on_map(u8 *hud, u8 *monster) {
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!hunter) return 0;
-  if (!(monster[UNIT_FLAGS] & 1)) return 0;
-  return *(u16 *)(monster + UNIT_AREA) == *(u16 *)(hunter + UNIT_AREA);
+  return (monster[UNIT_FLAGS] & 1) != 0;
 }
 
 /* The map's test and the capture icon's skill check, when their sites come. */
@@ -102,6 +104,13 @@ static int monster_hud_built(u32 p) {
          monster_hud_named(p, " Captor");
 }
 
+/* A quest load starts Sighting's 10 seconds over, whatever the quest's clock. */
+static void monster_hud_loaded(u8 *arg) {
+  (void)arg;
+  quest_frame = 0;
+  last_time = QUEST_TIME_LOWEST;
+}
+
 /*
  * Every quest frame: a new quest's clock jumped up, and the frame it is on.
  * Paused (the Hunter's Pact's window too), the map is hidden, so those don't count.
@@ -116,4 +125,5 @@ static void monster_hud_frame(u8 *hud) {
 
 static void monster_hud_init(void) {
   rf_on(RF_HOOK_QUEST_FRAME, monster_hud_frame);
+  rf_on(RF_HOOK_QUEST_LOAD, monster_hud_loaded);
 }

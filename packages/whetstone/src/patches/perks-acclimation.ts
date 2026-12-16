@@ -17,8 +17,8 @@
  *   hunter update counts those down and plays the ending sound.
  * - The perk takes those two calls, calls the helper with the game's own
  *   arguments, and doubles its answer when the owned perk's map is current.
- *   The map is the stage manager's u32 at +0x284 (the Natives' stage global;
- *   found by the EBOOT's stage set-up, as `perks-climate.ts` does).
+ *   The map is the stage manager's u32 at +0x284 (the stage global from
+ *   `perks-climate.ts`, found by the EBOOT's stage set-up).
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
