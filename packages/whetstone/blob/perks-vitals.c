@@ -36,6 +36,7 @@ extern const u8 rf_perks_vitals_hud_sprite[] __attribute__((weak)); /* sprite(hu
 extern const u8 rf_perks_vitals_hud_sprites[];  /* the HUD's sprite table that `sprite` indexes */
 extern u8 *const rf_perks_vitals_quest[];       /* the global holding the quest object */
 extern const u8 rf_perks_vitals_spawn_record[]; /* record(quest, monster): its spawn record, or 0 */
+__attribute__((weak)) extern u8 *const rf_felyne_units[]; /* felyne-fling.ts: the unit manager */
 
 /* The monster manager: 20 monsters in the hunter's area, large and small. */
 #define VITALS_SLOTS 20
@@ -167,16 +168,17 @@ static u32 vitals_sprite_index(const void *record) {
 
 /*
  * Watchful Eye (the Felyne island): the comrade's health, as a line under its name plate,
- * which sits under the hunter's. The hunter keeps its comrade at +0x1C4 (the HUD's hunter is
- * at +0x530); it's the same entity layout, so its health is the hunter's offsets. The monster
- * gauges start 4 pixels lower while it shows (rf_comrade_gauge, for hud.monsterHp's).
+ * which sits under the hunter's. The comrade is the first Comrade's unit in the quest's
+ * units table (slot 1, as two-comrades.c reads it; felyne-fling.ts finds the table's global);
+ * it's the same entity layout, so its health is the hunter's offsets. The monster gauges
+ * start 4 pixels lower while it shows (rf_comrade_gauge, for hud.monsterHp's).
  *
  * It behaves as the hunter's health bar does (EU 0x088405E4, its update at 0x0883F3F8): green,
  * sliding a point a frame towards the health either way, over red. The hunter's red is the
  * health it can win back (+0x41C), which a comrade doesn't keep, so the comrade's red is the
  * health just lost: it holds for a moment after a hit, then drains away.
  */
-#define COMRADE_OF_HUNTER 0x1c4
+#define COMRADE_SLOT 1 /* the first Comrade's unit in the quest's units table */
 static u32 comrade_shown;
 static u8 *comrade_tracked; /* whose health the line is following; 0 to start afresh */
 static u32 comrade_max, comrade_green, comrade_red, comrade_last, comrade_hold;
@@ -186,7 +188,10 @@ static u8 *comrade_gauge_entity(u8 *hud) {
   if (!felyne_has(FP_WATCHFUL)) return 0;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!hunter) return 0;
-  u8 *c = *(u8 **)(hunter + COMRADE_OF_HUNTER);
+  if ((u32)rf_felyne_units == 0) return 0;
+  u8 *units = *rf_felyne_units;
+  if (!rf_in_ram_words(units)) return 0;
+  u8 *c = ((u8 **)(units + UNITS_SLOTS))[COMRADE_SLOT];
   if (!rf_in_ram(c)) return 0;
   if (c[UNIT_TYPE] != FELYNE_COMRADE || !(c[UNIT_FLAGS] & 1)) return 0;
   return c;
