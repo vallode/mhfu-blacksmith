@@ -35,6 +35,122 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.16",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Reward screen: labelled Elite Reward and marked with a gem.",
+      },
+      {
+        kind: "feature",
+        text: "Elite monsters: a quest with an elite now has a purple band on its quest card.",
+      },
+      { kind: "change", text: "Hunter's Pact: its rewards are now crimson on the reward screen." },
+      { kind: "change", text: "Elite monsters: pulse is now purple." },
+      {
+        kind: "change",
+        text: "Monster wounds: a slain monster now keeps its wounds.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Added monster: no longer crashses the game into an area with multiple small monsters.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Quick Potions: now shortens every flex in a quest, not only the first.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Potion Roll: × now rolls out of the flex after every drink.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Quick Swig: now shortens every flex in a quest, not only the first.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Swig and Roll: × now rolls out of the flex after every drink.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Desert Acclimation: Hot and Cool Drinks last twice as long in the Old Desert.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Volcano Acclimation: Cool Drinks last twice as long in the Old Volcano.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Desert Native: the Desert's heat and cold, the Old Desert's included, no longer drain health or stamina, and a bowgun's clip no longer empties there.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Volcano Native: the Volcano's heat, the Old Volcano's included, no longer drains health, and a bowgun's clip no longer empties there.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Snowy Mountains Native: the cold no longer lowers your maximum stamina, and a bowgun's clip no longer empties there.",
+      },
+      { kind: "fix", text: "Guild perk: Comrade's Bell: a fainted Felyne now recovers faster." },
+      {
+        kind: "fix",
+        text: "Guild perk: Watchful Eye shows your comrade's health under its name plate.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Master Surveyor now works after a failed or abandoned quest.",
+      },
+      { kind: "fix", text: "Guild perk: Bone Picker now works after a failed or abandoned quest." },
+      { kind: "fix", text: "Guild perk: Honey Hands now works after a failed or abandoned quest." },
+      { kind: "fix", text: "Guild perk: Green Thumb now works after a failed or abandoned quest." },
+      { kind: "fix", text: "Guild perk: Victory Spoils now counts every wave of an endless hunt." },
+      {
+        kind: "fix",
+        text: "Guild perk: Early Delivery no longer hands out a horde quest's Paw Pass Ticket at the start.",
+      },
+      { kind: "fix", text: "Guild perk: Provoker now works for every hunter in an online quest." },
+      { kind: "fix", text: "Guild perk: Quick Sheathe: the weapon is now put away faster." },
+      {
+        kind: "fix",
+        text: "Guild perk: Sprinter: the hunter's legs now keep pace with the faster dash.",
+      },
+      { kind: "fix", text: "Guild perk: Snowy Mountains Chart now covers the mountain's peak." },
+      {
+        kind: "fix",
+        text: "Guild perk: Iron Skull: now also covers getting up quickly after a knockdown.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Wyvern Skull: now also covers getting up quickly after a knockdown.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Light Feet: Runner now also covers the run's stamina drain.",
+      },
+      {
+        kind: "fix",
+        text: "Quick Eating: the flex after a drink no longer drags on after the first drink of a quest.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: elites now stay and fight until they limp.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: Sighting and Tracks show the monster in every area, and Sighting works in every quest.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: now offered on the horde quests won by a Paw Pass Ticket, such as Kut-Ku Calamity! and The Meeting of Daimyo.",
+      },
+      {
+        kind: "fix",
+        text: "Swap × and ○: × now backs out of Item Sets and the Wardrobe in the Item Box.",
+      },
+    ],
+  },
+  {
     version: "2026.12.15",
     savesCarryOver: true,
     changes: [
