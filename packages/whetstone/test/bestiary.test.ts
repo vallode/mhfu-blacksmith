@@ -187,8 +187,10 @@ function book(
   externs: Record<string, number> = {},
   infoBooks: readonly number[] = ALL_INFO,
   iconUv?: readonly [number, number],
+  edit?: (data: Buffer) => void,
 ) {
   const bestiary = prepareBestiary(bestiaryGame()) as Bestiary;
+  edit?.(bestiary.data);
   if (iconUv) {
     // Populate icon UV on every entry so the Overview page draws the stylized monster sprite.
     const count = bestiary.data.readUInt16LE(0);
@@ -356,6 +358,39 @@ test("each monster's books are Info items of its kind", () => {
   for (const { id } of BESTIARY_ART) {
     assert.ok(BESTIARY_BOOKS[id], `${id} has a book`);
   }
+});
+
+test("the Overview's weakness stars come from the named parts, not a zone row no part is", () => {
+  // Every zone row all 100s, as the Hermitaurs' last row is; the parts weak
+  // only to fire (best 35 of 15 and 35: 3 stars) and thunder (20: 2 stars).
+  const FIRE = 3,
+    THUNDER = 6;
+  const g = book(
+    { rf_window: 0x0882fc50, rf_hud_sprite: 0x0882af70, rf_hud_sprites: 0x089391a8 },
+    ALL_INFO,
+    [180, 36],
+    (data) => {
+      const count = data.readUInt16LE(0);
+      for (let k = 0; k < count; k++) {
+        const at = 4 + 4 * BESTIARY_FAMILIES.length + k * ENTRY_SIZE;
+        data.fill(100, at + 42, at + 42 + 8 * 9);
+        const parts = data[at + 14]!;
+        for (let p = 0; p < parts; p++) {
+          const values = at + 120 + p * 16 + 6;
+          data.fill(0, values + 3, values + 8);
+          data[values + FIRE] = p === 1 ? 35 : 15;
+          if (p === 0) data[values + THUNDER] = 20;
+        }
+      }
+    },
+  );
+  const stars = g
+    .frame()
+    .sprites.filter(([, , , , u, v, tex]) => tex === 0x8001 && u === 122 && v === 1);
+  // Fire's three, then (Water's none) Thunder's two, left to right on the first line.
+  assert.equal(stars.length, 5, "3 for fire, 2 for thunder");
+  const xs = stars.map(([x]) => x!).sort((a, b) => a - b);
+  assert.ok(xs[2]! + 9 < xs[3]!, "fire's and thunder's stars apart");
 });
 
 test("with window and HUD sprites linked, renders notched index, 0x8001 parchment, stylized monster icon, stars and status icons", () => {
