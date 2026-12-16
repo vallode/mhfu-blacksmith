@@ -242,7 +242,8 @@ function saveNameAt(bytes: Uint8Array, at: number): string {
   return s;
 }
 
-function packet(type: number, size: number): { out: Uint8Array; view: DataView } {
+/** A link packet of `size` bytes: its header written, the body zero. */
+export function packet(type: number, size: number): { out: Uint8Array; view: DataView } {
   const out = new Uint8Array(size);
   const view = new DataView(out.buffer);
   view.setUint32(0, LINK_MAGIC, true);

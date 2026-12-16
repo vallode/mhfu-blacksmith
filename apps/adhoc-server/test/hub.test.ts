@@ -748,7 +748,8 @@ test("the hub is announced in POKKE, first, to the first joiner and later ones, 
   const hall = player(hub, 4, "HALL01");
   assert.deepEqual(connects(hall.ctl.take()), []);
   const other = player(hub, 5, "POKKE", 20100, "WHST00001");
-  assert.deepEqual(connects(other.ctl.take()), ["hub"]);
+  // A Whetstone disc is told of the beacon too (its MAC ends 0xD8), after the hub.
+  assert.deepEqual(connects(other.ctl.take()), ["hub", 0xd8]);
   const near = player(hub, 6, "POKKEX");
   assert.deepEqual(connects(near.ctl.take()), []);
 });

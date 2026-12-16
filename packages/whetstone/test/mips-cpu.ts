@@ -150,11 +150,14 @@ export class Cpu {
     return out;
   }
 
+  /** Where `call` puts the stack when `$sp` is unset; it grows down. */
+  static readonly STACK = 0x09fff000;
+
   /** Calls `entry` with `args` in `$a0`… and runs until it returns; returns `$v0`. */
   call(entry: number, args: readonly number[] = [], limit = 50_000_000): number {
     const RETURN = 0x0bad0000;
     args.forEach((value, k) => (this.reg[4 + k] = value));
-    this.reg[29] ||= 0x09fff000;
+    this.reg[29] ||= Cpu.STACK;
     this.reg[31] = RETURN;
     let pc = entry >>> 0;
     let next = pc + 4;
