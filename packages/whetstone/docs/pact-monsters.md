@@ -105,8 +105,9 @@ knows its way about; it starts where that quest starts it, at the quest's
 own level. It's never the quest's own species, nor Fatalis or a siege
 monster (Lao-Shan Lung, Ashen, Shen Gaoren, Yama Tsukami). It isn't offered
 on a Training School, Challenge, Treasure or Subjugation quest, online, nor
-where the quest's second goal is taken or a monster is already out beside
-the first (a quest of two at once). No window holds it with Break (whose goal
+where the quest's second goal is taken, a monster is already out beside
+the first (a quest of two at once), or the first goal is a Paw Pass Ticket's
+(a horde quest, which time over wins). No window holds it with Break (whose goal
 it takes) or Unseen, nor with Capture or nothing where it can't be captured.
 
 The game runs a quest's large monsters as two tracks (quest `+0x768` and

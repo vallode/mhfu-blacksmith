@@ -18,7 +18,8 @@
  *     quest start (EU 0x08869E20). The supply box shows nothing and refuses
  *     to hand out while it isn't 0, and the deliver code (EU 0x0886B940)
  *     clears it when its condition (time, a monster) is met. Early Delivery
- *     clears it at the start.
+ *     clears it at the start, but not where the quest is won by delivering
+ *     what the box holds (the horde quests' Paw Pass Ticket).
  *   - The reward zenny (quest + 0x14) is what a cleared quest pays; a faint
  *     takes the penalty (quest + 0x18) off it, and at 0 the quest fails.
  *     Connections raises the reward a tenth, and the penalty by the same
@@ -100,6 +101,11 @@ static int starter_built(u32 p) {
 /* The HUD-relative quest fields (the quest object is HUD + 0x1220). */
 #define ST_LATE 0x134d    /* u8: quest + 0x12D, the supplies' SupplyCond while they wait */
 #define ST_SUPPLY_COND 0x46
+#define ST_SUPPLIES 0x08 /* the supply list's offset: { u16 item, u16 amount } until an item of 0 */
+#define ST_GOAL 0x6c     /* u32: the first goal's flags, 2 for a delivery */
+#define ST_TARGET 0x70   /* u16: the item it asks for */
+#define ST_DELIVERY 2
+#define ST_SUPPLIES_MAX 64
 #define ST_ZENNY_MAX 999999
 #define ST_BOX_SLOTS 32
 #define ST_RATION 865
@@ -129,6 +135,23 @@ static void st_supply(u32 item, u32 n) {
   box[free * 2 + 1] = (u16)n;
 }
 
+/*
+ * Whether the quest is won by delivering something its supply box holds: the
+ * horde quests' Paw Pass Ticket, which comes with the rest once enough of the
+ * monsters are down. Early Delivery would hand it out at the start, a quest
+ * won as it begins.
+ */
+static int st_won_by_supply(const u8 *header) {
+  if ((*(const u32 *)(header + ST_GOAL) & 3) != ST_DELIVERY) return 0;
+  const u32 at = *(const u32 *)(header + ST_SUPPLIES), item = *(const u16 *)(header + ST_TARGET);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u16 *s = (const u16 *)(header + at);
+  for (u32 k = 0; k < ST_SUPPLIES_MAX && s[0]; k++, s += 2) {
+    if (s[0] == item) return 1;
+  }
+  return 0;
+}
+
 /* Once, STARTER_SETTLE frames into a quest. */
 static void st_start(u8 *hud) {
   u8 *header = *(u8 **)(hud + HUD_QUEST + QUEST_HEADER);
@@ -141,7 +164,7 @@ static void st_start(u8 *hud) {
       st_supply(ST_FIRST_AID, 2);
     }
   }
-  if (starter_has(ST_EARLY) && hud[ST_LATE] && rf_in_ram(header) && header[ST_SUPPLY_COND]) {
+  if (starter_has(ST_EARLY) && hud[ST_LATE] && rf_in_ram(header) && header[ST_SUPPLY_COND] && !st_won_by_supply(header)) {
     hud[ST_LATE] = 0;
   }
   if (starter_has(ST_CONNECTIONS)) {
