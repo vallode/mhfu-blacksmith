@@ -2,15 +2,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ADDED_ENTRY,
   ADDED_MAGIC,
   encodeAdded,
   RECORD,
   SPECIES,
+  smallAreas,
+  stageRooms,
   tracksOf,
   type AddedMonster,
   type AddedTables,
 } from "../src/patches/pact-added.js";
+import { encodeInfest } from "../src/patches/pact-infest.js";
 import {
+  CAMP,
+  setInfest,
   HEADER,
   LARGE,
   QUEST,
@@ -39,6 +45,10 @@ const T1_REQUESTED = T1 + 0x25;
 const GOAL_COUNT = QUEST + 0x67c;
 
 const MAP = 3;
+/** A map past the Added monster's table (ADDED_MAPS). */
+const ADDED_MAPS_PAST = 64;
+/** The stage of the quest's one area (`smallMonsters`). */
+const STAGE = 3;
 const KUT_KU = 6; // easy, as Giadrome (LARGE) is: the quest's tier
 const GYPCEROS = 20; // easy, Kut-Ku's overlay
 const RATHIAN = 1; // a tier up, an overlay of its own
@@ -59,14 +69,30 @@ function record(em: number, mode = 0): Buffer {
 
 const monster = (em: number, ranks = 1): AddedMonster => ({ em, ranks, record: record(em) });
 
+/** The tables, of sizes and rooms in KB, as the table holds them (0xFFFFFFFF where unknown). */
 function tables(
   monsters: AddedMonster[] = [monster(KUT_KU), monster(RATHALOS), monster(TIGREX)],
   room = { model: 1000, sound: 100 },
   sizes: (em: number) => { model: number; sound: number } = () => ({ model: 100, sound: 10 }),
+  stages = new Map([[STAGE, 100_000]]),
 ): AddedTables {
+  const kb = (n: number) => (n === 0xffffffff ? n : n * 1024);
   return {
-    sizes: Array.from({ length: SPECIES }, (_, em) => sizes(em)),
-    maps: new Map([[MAP, { ...room, monsters }]]),
+    sizes: Array.from({ length: SPECIES }, (_, em) => {
+      const s = sizes(em);
+      return { model: kb(s.model), sound: kb(s.sound) };
+    }),
+    maps: new Map([
+      [
+        MAP,
+        {
+          model: kb(room.model),
+          sound: kb(room.sound),
+          monsters,
+          stages: new Map([...stages].map(([stage, n]) => [stage, kb(n)])),
+        },
+      ],
+    ]),
   };
 }
 
@@ -91,8 +117,8 @@ interface Setup {
   twoRecords?: boolean;
   listFull?: boolean;
   online?: boolean;
-  /** The file's small monsters (`smallMonsters`). */
-  smalls?: Smalls;
+  /** The file's small monsters (`smallMonsters`); by default one area with none. */
+  smalls?: Smalls | null;
 }
 
 /** One area's small monsters: each group's preload list (species, -1 for none), and where the offsets point instead. */
@@ -104,12 +130,13 @@ interface Smalls {
   preload?: number;
 }
 
-/** The small monster sets: offsets at 0x780, the area at 0x790, its preload lists at 0x7b0, its records at 0x7d0. */
-function smallMonsters(q: Quest, s: Smalls) {
+/** The small monster sets: offsets at 0x780, the area at 0x790, its preload lists at 0x7b0, its records at 0x7d0; `null`, no sets. */
+function smallMonsters(q: Quest, s: Smalls | null) {
   const { cpu } = q;
+  if (!s) return cpu.setU32(HEADER + 0x18, 0);
   cpu.setU32(HEADER + 0x18, 0x780);
   cpu.load(HEADER + 0x780, [0x790, 0]);
-  cpu.load(HEADER + 0x790, [3, 0, s.preload ?? 0x7b0, s.records ?? 0x7d0, 0, 0, 0, 0]);
+  cpu.load(HEADER + 0x790, [STAGE, 0, s.preload ?? 0x7b0, s.records ?? 0x7d0, 0, 0, 0, 0]);
   s.groups.forEach((list, g) => {
     cpu.load(
       HEADER + 0x7b0 + g * 16,
@@ -175,7 +202,7 @@ function depart(q: Quest, n: number, s: Setup = {}) {
     cpu.load(HEADER + 0x700, [0x0001_039f, 0x01f4_0000]);
     cpu.setU8(HEADER + 0x46, 2);
   }
-  if (s.smalls) smallMonsters(q, s.smalls);
+  smallMonsters(q, s.smalls === undefined ? { groups: [], records: 0xffffffff } : s.smalls);
   // The game's goals: a hunt of one, which alone completes it.
   for (const at of [0x728, 0x738]) cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
   cpu.setU8(GOAL_COUNT, 1);
@@ -256,22 +283,22 @@ test("encodeAdded lays out sizes, overlays, names and each map's monsters", () =
   const out = encodeAdded(tables([monster(RATHALOS, 6)]));
   assert.equal(out.readUInt32LE(0), ADDED_MAGIC);
   const [sizes, overlays, names, dir] = [8, 12, 16, 20].map((at) => out.readUInt32LE(at));
-  assert.equal(out.readUInt32LE(sizes! + RATHALOS * 8), 100);
-  assert.equal(out.readUInt32LE(sizes! + RATHALOS * 8 + 4), 10);
+  assert.equal(out.readUInt16LE(sizes! + RATHALOS * 4), 100);
+  assert.equal(out.readUInt16LE(sizes! + RATHALOS * 4 + 2), 10);
   assert.equal(out[overlays! + RATHALOS], 0, "the Rathian group");
   assert.equal(out[overlays! + LARGE], 0xff, "Giadrome has none");
   const name = out.readUInt16LE(names! + RATHALOS * 2);
   assert.equal(out.toString("latin1", name, out.indexOf(0, name)), "Rathalos");
   assert.equal(out.readUInt16LE(names! + KUT_KU * 2), 0, "no name for a monster no map has");
-  const at = dir! + MAP * 16;
+  const at = dir! + MAP * 8;
   assert.deepEqual(
-    [out.readUInt32LE(at), out.readUInt32LE(at + 4), out.readUInt16LE(at + 12)],
-    [1000, 100, 1],
+    [out.readUInt16LE(at), out.readUInt16LE(at + 2), out[at + 6], out[at + 7]],
+    [1000, 100, 1, 1],
   );
-  const entry = out.readUInt32LE(at + 8);
+  const entry = out.readUInt16LE(at + 4);
   assert.deepEqual([out[entry], out[entry + 1]], [RATHALOS, 6]);
   assert.ok(out.subarray(entry + 4, entry + 4 + RECORD).equals(record(RATHALOS)));
-  assert.equal(out.readUInt16LE(dir! + 4 * 16 + 12), 0, "a map with none");
+  assert.equal(out[dir! + 4 * 8 + 6], 0, "a map with none");
 });
 
 test("departing puts a monster of the quest's tier, or one up, on track 1, held until the pact is sealed", () => {
@@ -392,6 +419,7 @@ test("held until the window is decided: a quest with no pacts empties the track"
     q.cpu.setU8(HEADER + 0x68, MAP);
     q.cpu.setU32(HEADER + 0x608, 0x680);
     q.cpu.load(HEADER + 0x680, [LARGE, 0xffffffff, 0xffffffff, 0xffffffff]);
+    smallMonsters(q, { groups: [], records: 0xffffffff });
     load(q, 1);
     load(q, 2, 1);
     fillTracks(q);
@@ -489,6 +517,204 @@ test("no Added monster where an area's small monsters need more than the two mod
     offering(q, { smalls: { groups: [[VESPOID, HERMITAUR, 9]], records: none } });
     offering(q, { smalls: { groups: [[VESPOID, HERMITAUR, 9]], preload: none } });
   }
+});
+
+test("no Added monster where an area's small monsters leave its stage too little room", () => {
+  const VESPOID = 19,
+    HERMITAUR = 66;
+  // Each species 100 + 10: the quest's own and the Added monster 220, the area's small monsters' models 200.
+  const room = (n: number, stage = STAGE) =>
+    addedQuest(tables(undefined, undefined, undefined, new Map([[stage, n]])));
+  const smalls: Smalls = { groups: [[VESPOID, HERMITAUR]] };
+  offering(room(420), { smalls });
+  neverAdded(room(419), { smalls });
+  // The largest of the area's groups counts.
+  neverAdded(room(419), { smalls: { groups: [[VESPOID], [VESPOID, HERMITAUR]] } });
+  offering(room(320), { smalls: { groups: [[VESPOID], [HERMITAUR]] } });
+  // An area of no small monsters still needs its stage's room for the two tracks.
+  offering(room(220));
+  neverAdded(room(219));
+  // A stage the disc's quests never load, or no areas at all: none added.
+  neverAdded(room(100_000, STAGE + 1), { smalls });
+  neverAdded(room(100_000), { smalls: null });
+  // A small monster whose model isn't known: none added.
+  const unknown = addedQuest(
+    tables(undefined, undefined, (em) =>
+      em === HERMITAUR ? { model: 0xffffffff, sound: 10 } : { model: 100, sound: 10 },
+    ),
+  );
+  neverAdded(unknown, { smalls });
+  offering(unknown, { smalls: { groups: [[VESPOID]] } });
+});
+
+test("Infested isn't offered beside a held Added monster, whose room its small monsters may take", () => {
+  const ROAM_MAP = 2; // the map the harness's roam puts the quest on
+  const VESPOID = 19,
+    BULLFANGO = 5;
+  const t = tables();
+  t.maps = new Map([[ROAM_MAP, t.maps.get(MAP)!]]);
+  const donor = (stage: number) => {
+    const r = Buffer.alloc(RECORD);
+    r.writeUInt16LE(BULLFANGO, 0);
+    r[4] = 3;
+    return { stage, species: [BULLFANGO], records: [r] };
+  };
+  setAdded({ data: encodeAdded(t), tracks: TRACKS, start: START, buf: BUF });
+  setInfest({
+    data: encodeInfest(new Map([[ROAM_MAP, [donor(CAMP + 1), donor(CAMP + 2)]]]), new Map()),
+    spawn: 0x09ab2958,
+  });
+  const q = quest();
+  setAdded(null);
+  setInfest(null);
+  q.roam(4);
+  const s: Setup = { map: ROAM_MAP, smalls: { groups: [[VESPOID]] } };
+  const INFESTED = /^Infested/;
+  for (let n = 1; n < 150; n++) {
+    const list = depart(q, n, s);
+    assert.equal(q.cpu.u8(T1_COUNT), 1, "an Added monster held");
+    assert.ok(!list.some(penalty(INFESTED)), `quest ${n} offered Infested`);
+  }
+  // Without one (the preload list full), Infested is offered.
+  for (let n = 1; ; n++) {
+    assert.ok(n < 2000, "Infested never offered");
+    const list = depart(q, n, { ...s, listFull: true });
+    assert.equal(q.cpu.u8(T1_COUNT), 0, "none held");
+    if (list.some(penalty(INFESTED))) break;
+  }
+});
+
+test("smallAreas reads each set's areas and each group's species, once each", () => {
+  const p = Buffer.alloc(0x800);
+  p.writeUInt32LE(0x100, 0x18);
+  p.writeUInt32LE(0x110, 0x100);
+  p.writeUInt32LE(0x110, 0x104); // a second set, the same areas
+  // Two areas: stage 5 of two groups, stage 6 of no records; then the end.
+  [5, 0, 0x200, 0x300, 6, 0, 0x200, 0xffffffff].forEach((v, k) =>
+    p.writeUInt32LE(v, 0x110 + k * 4),
+  );
+  [19, 66 | (1 << 16), 19, 0xffffffff, 16, 0xffffffff, 0xffffffff, 0xffffffff].forEach((v, k) =>
+    p.writeUInt32LE(v >>> 0, 0x200 + k * 4),
+  );
+  [19, 0xfffe, 16, 0xffff].forEach((em, k) => p.writeUInt16LE(em, 0x300 + k * RECORD));
+  const areas = [
+    { stage: 5, groups: [[19, 66], [16]] },
+    { stage: 6, groups: [] },
+  ];
+  assert.deepEqual(smallAreas(p), [...areas, ...areas]);
+  // Unreadable: the sets, an area past the file, records with no end.
+  const bad = Buffer.from(p);
+  bad.writeUInt32LE(0x7ff0, 0x18);
+  assert.equal(smallAreas(bad), null);
+  const past = Buffer.from(p);
+  past.writeUInt32LE(0x7f8, 0x100);
+  assert.equal(smallAreas(past), null);
+  const noEnd = Buffer.alloc(0x2000);
+  p.copy(noEnd);
+  for (let k = 0; k < 64; k++) noEnd.writeUInt16LE(19, 0x300 + k * RECORD);
+  assert.equal(smallAreas(noEnd), null);
+  // No sets at all: no areas.
+  const none = Buffer.from(p);
+  none.writeUInt32LE(0x140, 0x18);
+  assert.deepEqual(smallAreas(none), []);
+});
+
+test("stageRooms takes the most the disc's quests load in each stage", () => {
+  const sizes = Array.from({ length: SPECIES }, (_, em) =>
+    em === TIGREX ? { model: 0xffffffff, sound: 10 } : { model: em * 100, sound: em },
+  );
+  /** A quest on `map` of `large` (a wave each, its records) with one area, stage 5, of `smalls`' groups. */
+  const file = (map: number, large: number[][], smalls: number[][]) => {
+    const p = Buffer.alloc(0x1000);
+    large.forEach((wave, w) => {
+      p.writeUInt16LE(1, 0x100 + w * 16);
+      p.writeUInt32LE(0x400 + w * 0x100, 0x10c + w * 16);
+      wave.forEach((em, k) => p.writeUInt16LE(em, 0x400 + w * 0x100 + k * RECORD));
+      p.writeUInt16LE(0xffff, 0x400 + w * 0x100 + wave.length * RECORD);
+    });
+    p.writeUInt32LE(0x200, 0x18);
+    p.writeUInt32LE(0x210, 0x200);
+    [5, 0, 0x300, 0x800].forEach((v, k) => p.writeUInt32LE(v, 0x210 + k * 4));
+    smalls.forEach((g, n) => {
+      [0, 1, 2, 3].forEach((k) =>
+        p.writeUInt32LE((g[k] ?? 0xffffffff) >>> 0, 0x300 + n * 16 + k * 4),
+      );
+      p.writeUInt16LE(n ? 0xfffe : 3, 0x800 + n * RECORD);
+    });
+    p.writeUInt16LE(0xffff, 0x800 + Math.max(1, smalls.length) * RECORD);
+    return { payload: p, map, largeMonPtr: large.length ? 0x100 : 0 };
+  };
+  const rooms = stageRooms(
+    [
+      // Two tracks: track 0 Rathian then Fatalis (2, the larger), track 1 Rathalos (11).
+      file(MAP, [[1, 11], [2]], [[3]]),
+      // One track, but larger small monsters: the largest group counts.
+      file(MAP, [[6]], [[4, 5], [3]]),
+      // Sizes not known: no room from it.
+      file(MAP, [[TIGREX]], [[90]]),
+      // No large monster: only its small monsters.
+      file(4, [], [[3]]),
+    ],
+    sizes,
+  );
+  // Track 0's largest model and sound (2: 200 + 2) and track 1's (11: 1100 + 11), and Kelbi's model (300).
+  const twoTracks = 202 + 1111 + 300;
+  // Kut-Ku's (6: 600 + 6), Mosswine's and Bullfango's models (400 + 500).
+  const largerSmalls = 606 + 900;
+  assert.equal(rooms.get(MAP)!.get(5), Math.max(twoTracks, largerSmalls));
+  assert.deepEqual([...rooms.get(4)!], [[5, 300]]);
+  // A small monster whose model isn't known counts nothing.
+  const unknown = stageRooms([file(MAP, [[1]], [[TIGREX, 3]])], sizes);
+  assert.equal(unknown.get(MAP)!.get(5), 101 + 300);
+  // A map past the table, or a file whose areas can't be read: no room.
+  assert.equal(stageRooms([file(ADDED_MAPS_PAST, [[1]], [[3]])], sizes).size, 0);
+  const bad = file(MAP, [[1]], [[3]]);
+  bad.payload.writeUInt32LE(0xfff0, 0x18);
+  assert.equal(stageRooms([bad], sizes).size, 0);
+});
+
+test("encodeAdded lays out each map's stages' rooms after its monsters, in KB", () => {
+  // Sizes in bytes: rounded up to KB; rooms rounded down.
+  const t: AddedTables = {
+    sizes: Array.from({ length: SPECIES }, (_, em) => ({
+      model: em === RATHALOS ? 1024 * 1024 + 1 : 0xffffffff,
+      sound: 10 * 1024,
+    })),
+    maps: new Map([
+      [
+        MAP,
+        {
+          model: 2048 * 1024 + 1023,
+          sound: 100 * 1024,
+          monsters: [monster(RATHALOS)],
+          stages: new Map([
+            [9, 900 * 1024 + 1023],
+            [STAGE, 300 * 1024],
+          ]),
+        },
+      ],
+    ]),
+  };
+  const out = encodeAdded(t);
+  const sizes = out.readUInt32LE(8);
+  assert.equal(out.readUInt16LE(sizes + RATHALOS * 4), 1025, "rounded up");
+  assert.equal(out.readUInt16LE(sizes + KUT_KU * 4), 0xffff, "unknown");
+  const at = out.readUInt32LE(20) + MAP * 8;
+  assert.equal(out.readUInt16LE(at), 2048, "rounded down");
+  assert.equal(out[at + 7], 2);
+  const stages = out.readUInt16LE(at + 4) + out[at + 6]! * ADDED_ENTRY;
+  assert.deepEqual(
+    [0, 1, 2, 3].map((k) => out.readUInt16LE(stages + k * 2)),
+    [STAGE, 300, 9, 900],
+    "by stage, rounded down",
+  );
+  // Past what the entry holds: an error rather than a wrong table.
+  const many = new Map(Array.from({ length: 256 }, (_, k) => [k + 1, 100]));
+  assert.throws(() => encodeAdded(tables(undefined, undefined, undefined, many)), /too large/);
+  assert.throws(
+    () => encodeAdded(tables(undefined, undefined, undefined, new Map([[0x10000, 100]]))),
+    /past 16 bits/,
+  );
 });
 
 test("no Added monster on an endless hunt or Snappy Litter!, whose tables are their own", () => {
