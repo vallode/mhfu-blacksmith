@@ -1,1 +1,0 @@
-fix: Pact: Added monster: no longer drawn on a quest with an area of three kinds of small monster (Jungle Menace, say), where its model, loaded whether it is taken or not, left one of them without and the game crashed going into that area.
