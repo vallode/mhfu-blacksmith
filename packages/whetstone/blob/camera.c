@@ -55,6 +55,7 @@
  * Built with the FPU (single precision only), like hitboxes.c. It makes no
  * game calls.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 
