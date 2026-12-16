@@ -39,10 +39,29 @@ jobs:
       # Each runs even if one before it failed, so one run shows every problem.
       - run: pnpm format:check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-      - run: pnpm lint
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: pnpm typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+
+  # Lint reads types (no-floating-promises), which makes it as slow as
+  # typecheck: its own runner keeps it beside checks rather than after them.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
 
   test:
     runs-on: ubuntu-latest

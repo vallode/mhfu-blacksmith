@@ -61,7 +61,7 @@ export function useInputColumn(ready: boolean) {
     const observer = new ResizeObserver(measure);
     observer.observe(b);
     observer.observe(t);
-    document.fonts?.ready.then(() => live && measure());
+    void document.fonts?.ready.then(() => live && measure());
     return () => {
       live = false;
       observer.disconnect();
