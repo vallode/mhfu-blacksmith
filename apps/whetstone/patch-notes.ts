@@ -14,6 +14,7 @@
  */
 import { CHANGE_HEADINGS, CHANGE_KINDS, noteSubject } from "whetstone/scripts/changes.js";
 import type { ChangeKind, Release } from "whetstone/src/releases.js";
+import { escape, longDate, sprite } from "./html.js";
 
 /** Each kind's sprite from images/ and its tint (a site colour token), as the option sections'. */
 const KIND_ICONS: Record<ChangeKind, { icon: string; tint?: string }> = {
@@ -46,13 +47,9 @@ export function releasePage(version: string): string {
   return `patch-notes-${version.replaceAll(".", "-")}.html`;
 }
 
-const escape = (text: string) =>
-  text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
-function sprite(kind: ChangeKind): string {
+function kindSprite(kind: ChangeKind): string {
   const { icon, tint } = KIND_ICONS[kind];
-  const style = `--icon: url(images/${icon}.png)${tint ? `; --tint: ${tint}` : ""}`;
-  return `<span class="icon" style="${style}" aria-hidden="true"></span>`;
+  return sprite(icon, tint);
 }
 
 /**
@@ -72,12 +69,7 @@ function noteHtml(note: string, before: string | undefined): string {
 /** A release's day, long ("8 December 2026"), and its counts by kind, as the head's date and pills. */
 function dateAndCounts(release: Release): string {
   const day = releaseDay(release.version);
-  const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  const date = longDate(day);
   const counts = CHANGE_KINDS.map((kind) => ({
     kind,
     n: release.changes.filter((c) => c.kind === kind).length,
@@ -89,7 +81,7 @@ function dateAndCounts(release: Release): string {
     )
     .join("");
   return (
-    `<p class="release-date"><time datetime="${day}">${date}</time></p>` +
+    `<p class="page-date"><time datetime="${day}">${date}</time></p>` +
     `<ul class="release-counts" aria-label="In this release">${counts}</ul>`
   );
 }
@@ -115,7 +107,7 @@ function releaseHtml(release: Release, latest: boolean, single = false): string 
     .map(
       (g) =>
         `<section class="release-group kind-${g.kind}" aria-labelledby="${id}-${g.kind}">` +
-        `<h${single ? 3 : 4} class="release-group-title" id="${id}-${g.kind}">${sprite(g.kind)}${CHANGE_HEADINGS[g.kind]}</h${single ? 3 : 4}>` +
+        `<h${single ? 3 : 4} class="release-group-title" id="${id}-${g.kind}">${kindSprite(g.kind)}${CHANGE_HEADINGS[g.kind]}</h${single ? 3 : 4}>` +
         `<ul class="release-notes">${g.notes.map((n, i) => noteHtml(n, g.notes[i - 1])).join("")}</ul>` +
         `</section>`,
     )
@@ -157,7 +149,7 @@ export function releaseTitleHtml(releases: readonly Release[], version: string):
   if (!release) throw new Error(`no patch notes for ${version}`);
   const latest = listed[0] === release;
   return (
-    `<div class="release-head-row">` +
+    `<div class="page-head-row">` +
     `<h2 class="page-title" id="page-title">${escape(version)}${latest ? `<span class="release-latest">Latest</span>` : ""}</h2>` +
     dateAndCounts(release) +
     `</div>`
