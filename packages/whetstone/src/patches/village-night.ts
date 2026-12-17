@@ -31,10 +31,13 @@
  * 3. `rf_village_night_roll()` rolls a 1-in-3 chance for night on quest finish
  *    (`RF_HOOK_REWARDS`) and when resting in bed (`stay-in-bed.c`'s `rested()`,
  *    or `rf_night_bed_poll` when `stay-in-bed` is off).
- * 4. `lobby_task`'s Village ↔ House door entries (`DOOR_KEEP_MAP_PACK`) are
- *    cleared via `findHouseDoors` / `applyHouseDoors` so sleeping in the House
- *    and walking back outside reloads `stage/st139.pac` fresh from `DATA.BIN`
- *    (letting Day ↔ Night switch immediately) while the House stays warm.
+ * 4. `lobby_task`'s Village ↔ House door entries keep the shared map pack
+ *    (`DOOR_KEEP_MAP_PACK`) by day, as on a plain disc. The blob clears that
+ *    bit in memory while the loaded pack is graded for night or a night is
+ *    rolled (`night_doors`), so each stage loads its own pack and is graded
+ *    as itself, and walking out after sleeping switches Day ↔ Night at once.
+ *    `lobby_task` loads again with the bit set, and the next pack's load
+ *    decides again.
  * 5. The Training School isn't a stage: `arcade_task.ovl` loads five pictures
  *    into a buffer it allocates. `findSchoolPictures` hooks that allocation
  *    and the first call after the file is loaded, where the blob grades the
@@ -44,7 +47,6 @@
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { decodeObjects } from "../blob/link.js";
 import { VILLAGE_NIGHT_OBJECTS } from "../blob/village-night-object.js";
-import type { Edits } from "../edits.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
@@ -63,7 +65,6 @@ import {
 import { prepareSilhouette } from "./silhouette.js";
 import { prepareStayInBed } from "./stay-in-bed.js";
 import {
-  applyHouseDoors,
   findHouseDoors,
   STAGE066_OVL_PATH,
   STAGE139_OVL_PATH,
@@ -334,7 +335,7 @@ export function findStageMusic(lobbyTask: LoadedOverlay): StageMusic | string {
   return { music, volume, calls };
 }
 
-/** Finds the Village ↔ House doors in `lobby_task` so walking out of the House reloads `st139.pac`. */
+/** Finds the Village ↔ House doors in `lobby_task`, whose "keep the map pack" bit the blob sets by day only. */
 export function findVillageNightDoors(game: GameData): HouseDoors | string {
   let ovlIndex = -1;
   let houseOvlIndex = -1;
@@ -355,15 +356,6 @@ export function findVillageNightDoors(game: GameData): HouseDoors | string {
   );
 }
 
-/** Clears `DOOR_KEEP_MAP_PACK` on the Village ↔ House doors so Day ↔ Night updates on exit. */
-export function patchVillageNightDoors(
-  edits: Edits,
-  doors: HouseDoors,
-  lobbyTask: LoadedOverlay,
-): void {
-  applyHouseDoors(edits.overlay(lobbyTask), doors);
-}
-
 export const villageNightObjects = () => decodeObjects(VILLAGE_NIGHT_OBJECTS);
 
 /**
@@ -379,12 +371,12 @@ export function villageNightReport(school: boolean, music: boolean): Report {
       ...(music
         ? ["No music plays in Pokke Village at night, only the fires, the wind and the villagers."]
         : []),
-      "The Village and House doors load each stage's own map pack so sleeping in bed can shift Pokke Village between day and night when you step outside, while the Hunter's House stays warm indoors.",
+      "By night the Village and House doors load each stage's own map pack, so the Hunter's House stays warm indoors and sleeping in bed can shift Pokke Village between day and night when you step outside. By day they share one, as they do without Whetstone.",
     ],
     lines: [
       {
         where: "overlay/lobby_task.ovl",
-        text: "hooked stage pack load for runtime night grading and decoupled Village ↔ House map packs",
+        text: "hooked stage pack load for runtime night grading; the Village ↔ House doors share the map pack by day only",
       },
       {
         where: "EBOOT.BIN and overlay/lobby_task.ovl",
@@ -414,7 +406,7 @@ export function villageNightReport(school: boolean, music: boolean): Report {
 export const villageNight: LoaderFeature = {
   title: "Pokke Village at night",
   on: (settings) => settings["village.night"],
-  prepare: ({ game, settings, sites, menus, edits }) => {
+  prepare: ({ game, settings, sites, menus }) => {
     if (!game.eboot) return "no EBOOT on this disc";
     const initPac = findInitStagePac(game.lobbyTask);
     if (typeof initPac === "string") return initPac;
@@ -455,7 +447,7 @@ export const villageNight: LoaderFeature = {
       );
     }
 
-    patchVillageNightDoors(edits, doors, game.lobbyTask);
+    const doorAt = (i: number) => (game.lobbyTask.ovl.loadBase + doors.flagOffsets[i]!) >>> 0;
     return {
       externs: {
         rf_night_list: found.externs.rf_silhouette_list!,
@@ -471,6 +463,8 @@ export const villageNight: LoaderFeature = {
         rf_night_music: typeof music === "string" ? 0 : music.music,
         rf_night_play: typeof music === "string" ? 5 : music.calls[0]!.target,
         rf_night_volume: typeof music === "string" ? 6 : music.volume,
+        rf_night_door_a: doorAt(0),
+        rf_night_door_b: doorAt(1),
       },
       calls,
       objects: villageNightObjects(),

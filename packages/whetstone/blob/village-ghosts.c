@@ -42,6 +42,7 @@
  * The socket also carries link.c's packets (Link to Discord), to and from
  * the beacon's MAC, which Whetstone's server announces in the group.
  */
+/* @fpu */
 #include "beacon.h"
 #include "ghost-gear.h"
 
@@ -264,10 +265,16 @@ static u16 live[PEERS];
 /* A template: player `slot + 1`, idle, walking or running where the local hunter is. */
 struct template {
   u32 waiting; /* frames since the spawn was queued, while there's no unit yet */
-  u32 frames;  /* its draws whose joints are kept, so far */
   u8 spawned;
 };
 static struct template templates[TEMPLATES];
+/*
+ * Each template's draws whose joints are kept in the ring, so far: in the
+ * town bank with the ring (below), so a bank read in anew starts both at 0.
+ */
+RF_TOWN_BEGIN
+static u32 kept[TEMPLATES];
+RF_TOWN_END
 static u32 wanted; /* frames the crowd is still wanted for, after its last peer */
 static float last_x, last_z, last_dx, last_dz = 1.0f, last_speed;
 static u32 was_village;
@@ -537,9 +544,11 @@ static void publish(u8 *table, u32 village) {
 }
 
 static void forget(void) {
+  /* Without the bank the count isn't there to reset: the next read zeroes it. */
+  const u32 bank = rf_town_ready();
   for (u32 k = 0; k < TEMPLATES; k++) {
     templates[k].spawned = 0;
-    templates[k].frames = 0;
+    if (bank) kept[k] = 0;
   }
 }
 
@@ -1149,6 +1158,15 @@ static u32 here(u32 k) {
  *   the camera's view), then a call of the mesh's strips, the whole mesh's
  *   for the nearest and the far one's for the rest. The poses drawn are
  *   skinned on the CPU first, once a frame.
+ *
+ * The meshes, the equipment's table (ghost-gear.c), the ring, the strip calls
+ * and the vertex buffers are in the town bank (rf.h), as is what says
+ * they're made (looks_made, kept): none of it is touched unless
+ * rf_town_ready(), checked in the pad hook before the crowd is wanted, and
+ * again in the draw. The GE reads the buffers and calls a frame later, from
+ * the list kicked at the start of the next one; an overlay that loads over
+ * the bank does so only after the town has stopped drawing, at the earliest
+ * in the wait for the frame after it (src/patches/town-bank.ts).
  */
 extern const u8 rf_ghost_meshes[];      /* the bare hunters, male and female (src/patches/ghost-mesh.ts) */
 extern u32 rf_ghost_draw_slot[];         /* the lobby hunter class's draw, in its vtable */
@@ -1217,6 +1235,7 @@ static const struct pose poses[POSES] = {{0, 0}, {1, 0}, {1, 15}, {2, 0}, {2, 9}
 static const u8 ring_size[TEMPLATES] = {1, 16, 10};
 static const u8 ring_at[TEMPLATES] = {0, 1, 17};
 #define RING_FRAMES 27
+RF_TOWN_BEGIN
 static float ring[RING_FRAMES][JOINTS][12];
 
 /*
@@ -1232,6 +1251,7 @@ static struct look looks[SEXES];
 static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
 static u8 buffers[SEXES][POSES][MAX_VERTS * VERTEX_BYTES] __attribute__((aligned(16)));
 static u32 looks_made;
+RF_TOWN_END
 static u32 crowd; /* the crowd is drawn this frame */
 /* Where the crowd's commands start in the local hunter's draw (photo mode hides the hunter's own). */
 u32 *rf_ghost_crowd_at;
@@ -1314,17 +1334,16 @@ static void make_looks(void) {
 static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
   const u8 *model = *(const u8 **)(g + MODEL);
   if (!model) return;
-  struct template *tp = &templates[t];
   /* Frozen, the poses kept stay apart: the same joints each frame would make them one. */
-  if (!frozen || !tp->frames) {
-    float(*to)[12] = ring[ring_at[t] + tp->frames % ring_size[t]];
+  if (!frozen || !kept[t]) {
+    float(*to)[12] = ring[ring_at[t] + kept[t] % ring_size[t]];
     for (u32 j = 0; j < JOINTS; j++) {
       const float *w = (const float *)(model + JOINT_AT + j * JOINT_BYTES);
       for (u32 r = 0; r < 4; r++) {
         for (u32 c = 0; c < 3; c++) to[j][r * 3 + c] = w[r * 4 + c];
       }
     }
-    tp->frames++;
+    kept[t]++;
   }
   u32 *seg = (u32 *)p0;
   u32 words = ((p1 - p0) & (LIST_BYTES - 1)) / 4;
@@ -1333,10 +1352,9 @@ static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
 
 /* A pose's joints: its template's, `delay` of its frames ago. */
 static float (*joints_of(const struct pose *pose))[12] {
-  const struct template *tp = &templates[pose->template];
-  u32 back = pose->delay < tp->frames ? pose->delay : tp->frames - 1;
-  u32 t = pose->template;
-  return ring[ring_at[t] + (tp->frames - 1 - back) % ring_size[t]];
+  const u32 t = pose->template, frames = kept[t];
+  u32 back = pose->delay < frames ? pose->delay : frames - 1;
+  return ring[ring_at[t] + (frames - 1 - back) % ring_size[t]];
 }
 
 /*
@@ -1542,7 +1560,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     seen++;
     const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
     u32 sex = peer->sex ? 1 : 0, pose = pose_of(k);
-    if (!looks[sex].mesh || !templates[poses[pose].template].frames) continue;
+    if (!looks[sex].mesh || !kept[poses[pose].template]) continue;
     const struct shown *s = &shown[k];
     struct copy *c = &copies[n];
     for (u32 r = 0; r < 3; r++) c->t[r] = s->x * V[r] + s->y * V[4 + r] + s->z * V[8 + r] + V[12 + r];
@@ -1722,7 +1740,7 @@ static void queue_templates(void) {
 /* The hunter class's draw, for every hunter unit in the village. */
 static void draw(u8 *g) {
   draw_fn game = (draw_fn)rf_ghost_hunter_draw;
-  if (!crowd) {
+  if (!crowd || !rf_town_ready()) {
     ntags = 0;
     game(g);
     return;
@@ -1772,11 +1790,15 @@ static void out_of_view(const float *own, float *at) {
   at[2] += back_z / l * BEHIND;
 }
 
-/* The templates, while anyone is here; they go some time after the last. */
-static void crowd_frame(u8 *table, u8 *own) {
+/*
+ * The templates, while anyone is here; they go some time after the last,
+ * and at once while the town bank isn't there to draw them from.
+ */
+static void crowd_frame(u8 *table, u8 *own, u32 bank) {
   u32 any = 0;
   for (u32 k = 0; k < PEERS; k++) any |= here(k);
-  if (any) wanted = TIMEOUT;
+  if (!bank) wanted = 0;
+  else if (any) wanted = TIMEOUT;
   else if (wanted) wanted--;
   u32 sex = record(table, own_slot)[SEX];
   float at[3];
@@ -1790,7 +1812,7 @@ static void crowd_frame(u8 *table, u8 *own) {
       if (g && queue_free()) despawn(p);
       if (g || !tp->spawned) {
         tp->spawned = 0;
-        tp->frames = 0;
+        if (bank) kept[t] = 0;
       }
       continue;
     }
@@ -1799,13 +1821,13 @@ static void crowd_frame(u8 *table, u8 *own) {
         spawn(table, p, (u8)sex);
         tp->spawned = 1;
         tp->waiting = 0;
-        tp->frames = 0;
+        kept[t] = 0;
       }
       continue;
     }
     hold(g, t, at);
   }
-  if (!looks_made) make_looks();
+  if (bank && !looks_made) make_looks();
   if (!frozen) ease();
   crowd = wanted != 0;
 }
@@ -1909,7 +1931,7 @@ static void town(u8 *table) {
     }
   }
   own_slot = *(u32 *)(table + OWN);
-  crowd_frame(table, own);
+  crowd_frame(table, own, rf_town_ready());
   gear_live = crowd && rf_ghost_box.net == NET_ON;
 }
 

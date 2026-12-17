@@ -359,8 +359,10 @@ is a world matrix and a call.
   are moved to the front of the table, in their order, then the rest in
   theirs, and both meshes' indices renumbered to match; each far entry gives
   their count (`far_verts`). The table is
-  198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,349 KB of its
-  1,684 KB (`BLOB_ROOM`) with the defaults.
+  198 KB. It, the equipment's table, the vertex buffers (252 KB) and the
+  strip calls, about 517 KB, are in the [town bank](code-loader.md#the-town-bank),
+  read in each time the town loads, not in the blob's room, and nothing
+  touches them unless `rf_town_ready()`.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
   `+0x198` and `+0x40198`; the blob stops adding copies short of the list's
   end (the game doesn't check it there). The village uses about 20% of a list,
@@ -513,11 +515,14 @@ Memory:
   Measured on EU headless in the village with Online on, on 2026-12-09
   (#743): about 974 KB of the user partition free, in one block (about 1.12
   MB with Online off: the net's pool takes 128 KB), and the cache got 704 KB.
-  On 2026-12-13, with Whetstone's defaults (everything on), the blob is
+  On 2026-12-13, with Whetstone's defaults (everything on), the blob was
   1,700,000 bytes, against 1,347,000 for everything on at #743, and between
-  384 and 448 KB are free: the cache gets 192 KB. That holds one hunter's
-  set and part of another, so it's the nearest hunter that is drawn
-  equipped. 32 KB of `HEADROOM` would give it 384 KB, three sets.
+  384 and 448 KB were free: the cache got 192 KB, one hunter's set and part
+  of another. On 2026-12-16 the ghosts' 517 KB went to the town bank and the
+  blob to 1,208,832 bytes (EU). Measured on EU headless with the net up, the
+  largest free block before the cache went from 400 KB to 904 KB and the cache
+  from 192 KB to 704 KB: of six peers in six different sets, six were drawn
+  equipped, against two before.
 - A piece is about 16 KB, its mesh and one 64 × 64 texture. A whole armor set that
   no one else wears took about 100 KB. A piece two hunters share is held once.
   With 14 hunters in 14 different sets, 8 were drawn equipped and the rest

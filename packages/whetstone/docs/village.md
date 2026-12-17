@@ -342,26 +342,52 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   destination stage, `+2` flags; EU 0x09B03F78, entries 2 and 3 on every
   disc; a stage overlay's door point names its entry at `+0x16`) skips both
   unloading the old pack (EU 0x09A71614) and loading the new one
-  (EU 0x09A6D1DC). So after walking in from the village, the House draws
-  from `st139.pac`. The patch clears that bit on both doors, so each stage
-  loads its own pack like the Gathering Hall and Pokke Farm doors do, and
-  the House meshes and walls in `st139.pac` are free to change. Without
-  this, the House lost its Item Box, a wall's textures and its collision
-  once the hunter came in from the village (seen on FUC, 2026-12-01).
-- The patch narrows `mesh[19]` to draw only group 1, rotates and translates
-  its vertices to the village square, mirrors its wood-textured front/side
-  body panels plus a back lid closure into `mesh[19]` group 0's unused
-  display-list space (`193` vertices, `119` triangles) so every side is
-  solid, and repurposes 6 unused House wall triangles and 2 unused House
-  spatial-grid donor cells in `HITS` into a 3-sided solid collision box in
-  cells `(20, 17)` and `(20, 18)`.
-- `overlay/stage139.ovl` shifts its 4 emitters, dynamic PMO transforms and
-  5 dynamic render entries into the 96-byte zero slack before the static
-  constructor (`+0x7A0..+0x7FF`), leaving `.text`, `StageInfo` and
-  `RenderInfo` in place, to add a 7th interaction point (`type = 6` at
-  `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
-  static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
-  PPSSPP on the EU disc.
+  (EU 0x09A6D1DC). So after walking in from the village the House draws
+  from `st139.pac`, and after the Gathering Hall or the Farm the village
+  draws from `st066.pac`. The patch keeps the bit, so there's no load
+  between them, and gives both packs the same edits, none of them to
+  anything either stage draws. (Its first version moved the House's own
+  chest and walls, which took them from the House once the hunter came in
+  from the village, seen on FUC, 2026-12-01; until 2026-12-16 the patch
+  cleared the bit instead.)
+- The stage renderer (EU 0x088C7914 static list, 0x088C7CDC dynamic list)
+  draws its static list from `entry[0]` and its dynamic list from
+  `entry[2]`. A list entry is `[0]` type, `[1]` flags, `[2]` alpha-test
+  reference, `[3]` mesh, then a pointer to the type's parameters. Type 5
+  (EU 0x088C859C) draws a mesh scaled, turned about one axis and moved:
+  `{u16 axes (2 = Y), f32 angle in radians at +4, position at +0x10, scale
+at +0x20}`, with the turn `x' = x cos + z sin`, `z' = -x sin + z cos` and
+  the move not turned. Traced headless, the village draws `entry[2]`'s
+  meshes 0-10, 18 and 19 and the House 9 and 13-17: meshes 11 and 12
+  (House-coordinate props, 2,288 bytes of display lists and data, each
+  with a material nothing else uses) are drawn by neither.
+- At stage load each model copies its display lists, from `dlBase` to its
+  end, into VRAM, `entry[2]`'s straight after `entry[0]`'s, and the GE
+  draws from those copies. So a group in `entry[2]` reaches `entry[0]`'s
+  display lists at `offset - entry[0]'s length` (negative).
+- `entry[2]`'s mesh 11 becomes the chest: group 0 points at the House
+  chest's display list in `entry[0]` (`mesh[19]` group 1, 168 vertices,
+  105 triangles, unchanged), and group 1, mesh 12's, holds new back and
+  side panels (mirrored from its wood-textured front and sides, plus a back
+  lid closure) in meshes 11 and 12's own bytes, which the House never
+  needed. Both their materials take the chest's (texture already in the
+  pack's `.TMH`).
+- `HITS` (`entry[5]`'s first sub-file) is one grid of 501-unit cells for
+  both stages, each slot holding its list of triangles, every empty cell
+  with its own 4-byte end mark. Giving the empty cells one shared end mark
+  frees about 5 KB, so the triangles move up and 6 more go after them: a
+  3-sided box (front, north, south; its back is the village wall) listed
+  in cells `(20, 17)` and `(20, 18)`. Every other cell keeps its triangles.
+- `overlay/stage139.ovl` moves its 4 emitters, its dynamic draw parameters
+  and its 5 dynamic draw entries (their only references are `StageInfo`
+  and `RenderInfo`), using the 96-byte zero slack before the static
+  constructor (`+0x7A0..+0x7FF`), to add a 7th interaction point (`type = 6`
+  at `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 6th
+  dynamic draw entry (`0x0B800005`: type 5, `entry[2]`'s mesh 11) scaled by
+  `entry[0]`'s scale over `entry[2]`'s, turned by 3π/4 and moved to the
+  square. Checked headless on the EU disc (2026-12-16): the chest draws as
+  before, and the House, entered from the village with the pack kept, has
+  its own Item Box and walls.
 
 ## Pokke Village at night
 
@@ -577,11 +603,16 @@ after saving in bed or finishing a quest and returning to town, with zero
   saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when
   `stay-in-bed` is off), rolling a 1-in-3 chance stored in
   `rf_save_data()->village_night`.
-- `overlay/lobby_task.ovl`: clears `DOOR_KEEP_MAP_PACK` (`0x08`) on the
-  Village ↔ House doors (reusing `village-chest.ts`'s `findHouseDoors` /
-  `applyHouseDoors`) so stepping outside after sleeping in bed reloads
-  `stage/st139.pac` fresh from `DATA.BIN` and immediately reflects a
-  Day ↔ Night transition, while entering the Hunter's House (`stage == 0x42`)
+- `lobby_task`'s Village ↔ House doors keep the shared map pack
+  (`DOOR_KEEP_MAP_PACK`, `0x08`, found by `village-chest.ts`'s
+  `findHouseDoors`) by day, as on a plain disc. The blob clears the bit in
+  memory (`night_doors`, externs `rf_night_door_a` and `_b`) while the
+  loaded pack was graded for night or once a night is rolled, and sets it
+  again otherwise, each time a pack loads and at each roll, only while the
+  entry still names its stage (`lobby_task` is loaded). So by night each
+  stage loads its own pack and is graded as itself, stepping outside after
+  sleeping in bed shows Day ↔ Night at once, and entering the Hunter's
+  House (`stage == 0x42`)
   at night keeps the interior warm, darkens only the outdoor window view
   (`tex[14, 15, 17, 40]` and `mesh[15..17]`), clears daytime window
   sunrays (`tex[37]`), and draws the 3D starfield through the window.

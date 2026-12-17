@@ -64,7 +64,8 @@ function useHunterExists(sex: Sex): boolean | undefined {
         });
       hunterChecks.set(url, check);
     }
-    check.then(() => {
+    // Never rejects: the check turns a failed fetch into false.
+    void check.then(() => {
       if (!cancelled) setChecked((n) => n + 1);
     });
     return () => {
@@ -82,7 +83,8 @@ function useLookData(): LookData | null | undefined {
   const [data, setData] = useState<LookData | null | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
-    fetchLookData().then((loaded) => {
+    // Never rejects: a failed fetch gives null.
+    void fetchLookData().then((loaded) => {
       if (!cancelled) setData(loaded);
     });
     return () => {

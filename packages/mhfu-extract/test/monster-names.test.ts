@@ -3,8 +3,6 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { StringTable } from "game-data";
 import { renameMonsters } from "../src/build/monster-names.js";
 import type { MessageTable } from "../src/strings/messages.js";
 import {

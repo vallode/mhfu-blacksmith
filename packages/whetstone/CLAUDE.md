@@ -17,19 +17,19 @@ the README's list of pages.
 
 ## Adding a mod
 
-Three shapes; copy the smallest example of yours. Every step is a hand list:
-nothing finds a file by its name. `test/blob-files.test.ts` checks the
-blob's lists against each other: every `blob/*.c` in `BLOBS` (or
-`#include`d by a file that is), every `rf_<name>_init` declared weak and
-called in `rf_init`, and every object committed and imported. Patches find the game's code by masked
+Three shapes; copy the smallest example of yours. The build finds each
+`blob/*.c` by itself (`blob/blobs.mjs`); the rest are hand lists, as their
+order matters. `test/blob-files.test.ts` checks that every `rf_<name>_init`
+has its line in `blob/inits.h`, and every object is committed and imported.
+Patches find the game's code by masked
 signatures (`findUnique`, `maskWord`/`maskImmediates`, `src/patches/mips.ts`)
 and return what they found or a `string` saying why not, which `applyMods`
 reports as "<title>: not applied (why)" (`notApplied`, `src/report.ts`).
 
 **Every shape**, first and last:
 
-1. The option: its key's type in `WhetstoneSettings` and its entry in
-   `WHETSTONE_OPTIONS` (`src/settings.ts`). A new `section` also needs a
+1. The option: its entry in `OPTIONS` (`src/settings.ts`), which its key's
+   type in `WhetstoneSettings` comes from. A new `section` also needs a
    step and an icon in `apps/whetstone/steps.ts` (its `steps.test.ts`
    checks).
 2. … the shape's own steps, below …
@@ -41,14 +41,15 @@ reports as "<title>: not applied (why)" (`notApplied`, `src/report.ts`).
 
 1. `blob/<name>.c` with `void rf_<name>_init(u32 reason, u8 *save)`, which
    registers with `rf_on(RF_HOOK_MENU, …)` and, if it can be switched in
-   game, `rf_add_setting` (declared weak, as `blob/helmet.c` does).
-2. `BLOBS` in `blob/build.mjs`; then `pnpm --filter whetstone blob`, which
-   writes `src/blob/<name>-object.ts` (`<NAME>_OBJECTS`). Commit it.
-3. `blob/runtime.c`: a weak declaration of the init and an
-   `if (rf_<name>_init) …` call in `rf_init`. The order is load-bearing (a
-   callback registered first sees the game's call first) and is explained
-   only by the comments there: put yours after whatever must hook a shared
-   call before it.
+   game, `rf_add_setting` (declared weak, as `blob/helmet.c` does). One that
+   needs the FPU says so in a line before its first `#include`
+   (`/* @fpu: why */`).
+2. `blob/inits.h`: `INIT(<name>)`, which declares the init and has `rf_init`
+   call it. The order is load-bearing (a callback registered first sees the
+   game's call first) and is explained only by the comments there: put yours
+   after whatever must hook a shared call before it.
+3. `pnpm --filter whetstone blob`, which writes `src/blob/<name>-object.ts`
+   (`<NAME>_OBJECTS`). Commit it, and `runtime-object.ts` with it.
 4. The patch file exports a `LoaderFeature` (`title`, `on`, `inGame` if the
    window switches it, `replacedBy`, `prepare` returning a `LoaderPart` with
    `objects`, `externs`, `calls` and `report`).
@@ -81,19 +82,21 @@ every disc gets. Order matters only where patches read what another wrote
 
 ## Limits
 
-Each is fixed; past most of them something is dropped without a word. The
-tests count the calls in `blob/*.c` against the define.
+Each is fixed; past most of them something is dropped without a word, but
+past the blob's room, the town bank's or the cave no disc is made. The tests count the calls
+in `blob/*.c` against the define.
 
-| Budget                             | Defined                                                            | Past it                                                                 | Shown by                                               |
-| ---------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| Callbacks per `rf_on` hook         | `PER_HOOK`, `blob/runtime.c`                                       | the callback is dropped                                                 | `test/blob-link.test.ts`                               |
-| In-game settings                   | `MAX_SETTINGS`, `blob/menu.c`                                      | `rf_add_setting` drops it                                               | `test/blob-link.test.ts`                               |
-| START menu entries (third page)    | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                               |
-| Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)         |
-| Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header, so `linkBlob` throws          | `test/hooks-header.test.ts`                            |
-| Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | the loader goes in without the START menu entry, or not at all          | the log; `pnpm check:discs --fit`                      |
-| Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts`                 | the loader isn't applied                                                | the log; `docs/code-loader.md`, "If the cave runs out" |
-| Save data                          | `RF_SAVE_DATA_BYTES`, `blob/rf.h`                                  | the blob doesn't compile (`_Static_assert`); add fields at the end only | `pnpm --filter whetstone blob`                         |
+| Budget                             | Defined                                                            | Past it                                                                 | Shown by                                                                |
+| ---------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Callbacks per `rf_on` hook         | `PER_HOOK`, `blob/runtime.c`                                       | the callback is dropped                                                 | `test/blob-link.test.ts`                                                |
+| In-game settings                   | `MAX_SETTINGS`, `blob/menu.c`                                      | `rf_add_setting` drops it                                               | `test/blob-link.test.ts`                                                |
+| START menu entries (third page)    | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                                                |
+| Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                          |
+| Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header, so `linkBlob` throws          | `test/hooks-header.test.ts`                                             |
+| Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | no disc: `LoaderRoomError`                                              | `test/blob-room.test.ts` (an estimate); `pnpm check:discs --fit`        |
+| Town bank (`.town…`, town tables)  | its room, `townRoom`, `src/patches/town-bank.ts`                   | no disc: `LoaderRoomError`                                              | `test/blob-room.test.ts` (an estimate); `pnpm check:discs --fit`        |
+| Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts`                 | no disc: `LoaderRoomError`                                              | `pnpm check:discs --fit`; `docs/code-loader.md`, "If the cave runs out" |
+| Save data                          | `RF_SAVE_DATA_BYTES`, `blob/rf.h`                                  | the blob doesn't compile (`_Static_assert`); add fields at the end only | `pnpm --filter whetstone blob`                                          |
 
 ## Finding the code for an option
 

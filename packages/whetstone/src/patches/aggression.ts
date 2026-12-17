@@ -126,11 +126,69 @@ export const aggressionExterns = (
 const SPECIES = 90;
 /** Fortress siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren): never sped up. */
 const SIEGE_SPECIES = new Set([7, 50, 55]);
+/**
+ * Moves the attack sweep lists where the game's code does something after
+ * the listed frame that the speed-up breaks: never sped up, by species.
+ * Found on the EU disc by running every action function of each class in
+ * the attack sandbox (mhfu-extract's `action-attacks.ts`) and logging every
+ * frame the code checks, 2026-12-16.
+ *
+ * The code waits on a motion frame with FRAME_AT (EU 0x08864348): true while
+ * the frame is in [frame, frame + speed), with the speed the update stored
+ * the tick before. The update stores the new speed after the moves' code
+ * and then advances by it, so on the tick the blob raises `+0x769` the
+ * frames from frame + old speed to frame + new speed are never checked:
+ * at 1.0x, listed frame + 2 (and + 3 at `relentless`). A spawn there is
+ * lost; rage (`+0x4B0`) moves the band, so it's lost only sometimes.
+ *
+ * Lost at the listed frame + 2:
+ * - Plesioth, Green Plesioth (21, 46) 47: the land beam's jet, at 78 of 76
+ *   (a player's savestate on FUC: with the record left out the jet fires).
+ * - Cephadrome, Cephalos (8, 34) 47: the sand spit, at 78 of 76.
+ * - Khezu, Red Khezu (15, 45) 47: the projectile, at 176 of 174.
+ * - Lavasioth (83) 47: the projectile, at 78 of 76.
+ * - Kushala Daora, Rusted (54, 60) 46: the breath's hit, at 78 of 76.
+ * - Rajang, Furious Rajang (53, 89) 80: the beam, at 84 of 82.
+ * - The Fatalis (2, 36, 71) 3 and 4: the effect at 94 of 92.
+ *
+ * Hits the action code makes after the listed frame (the sweep sees only
+ * the per-frame spawner's), whose wind-up or hit the speed-up would cut:
+ * - Cephadrome, Cephalos 112: a sand spit at 58 of 36.
+ * - Kirin (33) 24: the bolt, hitting 32 to 36 of 22.
+ * - Kushala, Rusted, Lunastra, Teostra (54, 60, 64, 65) 47: hitting 104
+ *   to 302 of 108; Lunastra and Teostra 43, to 178 of 172.
+ * - The Fatalis 13 and 14, from 98 and 102 of 98; White Fatalis 10, from
+ *   64 of 64.
+ * - Rajang 80 again, its other variant's hit from 116.
+ * - Akantor (76) 55, from 168 of 46; Ukanlos (88) 55, from 122 of 46.
+ */
+export const CODE_SPAWNED_TAILS: Readonly<Record<number, readonly number[]>> = {
+  2: [3, 4, 13, 14],
+  8: [47, 112],
+  15: [47],
+  21: [47],
+  33: [24],
+  34: [47, 112],
+  36: [3, 4, 13, 14],
+  45: [47],
+  46: [47],
+  53: [80],
+  54: [46, 47],
+  60: [46, 47],
+  64: [43, 47],
+  65: [43, 47],
+  71: [3, 4, 10, 13, 14],
+  76: [55],
+  83: [47],
+  88: [55],
+  89: [80],
+};
 
 /**
  * `MOTION_TAILS` as `blob/monsters.c` reads it (`rf_motion_tails`): u16 first
  * entry of each species, SPECIES + 1 of them, then u16 `record | (frame / 4)
- * << 8` entries (rounded up) sorted by record.
+ * << 8` entries (rounded up) sorted by record, leaving out
+ * `CODE_SPAWNED_TAILS`.
  */
 export function encodeMotionTails(tails: Readonly<Record<number, string>> = MOTION_TAILS): Buffer {
   const entries: number[] = [];
@@ -142,6 +200,7 @@ export function encodeMotionTails(tails: Readonly<Record<number, string>> = MOTI
       .split(" ")
       .filter(Boolean)
       .map((p) => p.split(":").map(Number) as [number, number])
+      .filter(([record]) => !CODE_SPAWNED_TAILS[em]?.includes(record))
       .sort((a, b) => a[0] - b[0]);
     for (const [record, frame] of list) {
       if (record > 0xff || frame > 0x3fc)

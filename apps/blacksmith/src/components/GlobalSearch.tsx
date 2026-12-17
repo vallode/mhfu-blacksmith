@@ -167,6 +167,7 @@ export default function GlobalSearch() {
     }
   }, [nameOf, includeLocal]);
 
+  // Never rejects: loadIndex warns about a failed load itself.
   const open = useCallback(async () => {
     await loadIndex();
     setIsOpen(true);
@@ -191,7 +192,7 @@ export default function GlobalSearch() {
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
         e.preventDefault();
         if (isOpen) close();
-        else open();
+        else void open();
         return;
       }
 
@@ -200,7 +201,7 @@ export default function GlobalSearch() {
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (!isOpen && e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        open();
+        void open();
         return;
       }
 
@@ -208,7 +209,7 @@ export default function GlobalSearch() {
     };
 
     const handleClick = (e: MouseEvent) => {
-      if ((e.target as Element).closest(".search-trigger")) open();
+      if ((e.target as Element).closest(".search-trigger")) void open();
     };
 
     document.addEventListener("keydown", handleKeydown);

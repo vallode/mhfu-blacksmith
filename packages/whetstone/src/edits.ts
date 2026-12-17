@@ -12,6 +12,11 @@ export class Edits {
   readonly files = new Map<number, Buffer>();
   /** Files added to the disc, or replacing ones on it, by ISO path. */
   readonly discFiles = new Map<string, Buffer>();
+  /**
+   * DATA.BIN is written without its cipher: the EBOOT was patched to read
+   * it so (Faster loading, `src/patches/plain-data.ts`).
+   */
+  plainDataBin = false;
   private ebootCopy: Buffer | null = null;
 
   constructor(private readonly game: GameData) {}

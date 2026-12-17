@@ -16,106 +16,18 @@ import {
   parseSettingsJson,
   SettingsError,
   type OptionDef,
+  type SettingsOf,
 } from "./options.js";
 import { WHETSTONE_VERSION } from "./version.js";
 
 export { SettingsError };
 
-export interface WhetstoneSettings {
-  "weapons.elementMotion": boolean;
-  "weapons.elementMotionFrom": number;
-  "monsterAi.aggression": "off" | "more" | "relentless";
-  "monsterAi.reach": "off" | "less" | "rarely";
-  "monsterAi.scent": boolean;
-  "monsterAi.dung": boolean;
-  "monsterAi.roam": boolean;
-  "monsterAi.smallBodies": boolean;
-  "monsterAi.wounds": boolean;
-  "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
-  "mods.swapConfirm": boolean;
-  "mods.fastRepeat": boolean;
-  "mods.instantText": boolean;
-  "mods.lightSensitivity": boolean;
-  "mods.colourBlind": "off" | "redGreen" | "blueYellow";
-  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
-  "camera.hudEdges": boolean;
-  "camera.hudWidth": number;
-  "camera.fov": "normal" | "wide" | "wider" | "widest";
-  "camera.distance": "normal" | "far" | "farther" | "farthest";
-  "camera.tilt": "steps" | "slow" | "smooth" | "fast";
-  "camera.startTilt": "overhead" | "high" | "raised" | "level" | "low";
-  "camera.photoMode": boolean;
-  "camera.target": "off" | "tap" | "follow";
-  "hud.monsterHp": "off" | "painted" | "always";
-  "hud.damageNumbers": "off" | "total" | "split";
-  "hud.statusNumbers": boolean;
-  "hud.comradeNumbers": boolean;
-  "hud.attackHitboxes": boolean;
-  "hud.sharpnessEdge": boolean;
-  "hud.areaExits": boolean;
-  "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
-  "hud.size": "100" | "75" | "50";
-  "hud.minimapSize": "100" | "75" | "50";
-  "elites.enabled": boolean;
-  "elites.chance": number;
-  "pact.enabled": boolean;
-  "quests.keyLabel": boolean;
-  "quests.sharedUrgents": boolean;
-  "quests.endless": boolean;
-  "quests.liverOfLegend": boolean;
-  "quests.alternativeGoals": boolean;
-  "quests.overrun": boolean;
-  "rewards.sendAll": boolean;
-  "rewards.carveRescue": boolean;
-  "smithy.improvePips": boolean;
-  "smithy.weaponTree": boolean;
-  "smithy.newGear": boolean;
-  "smithy.weaponNames": boolean;
-  "farm.harvestAll": boolean;
-  "farm.upgrades": boolean;
-  "pouch.bulkCombine": boolean;
-  "pouch.itemSets": boolean;
-  "pouch.putAll": boolean;
-  "pouch.easyGathering": boolean;
-  "pouch.rareSound": boolean;
-  "pouch.supplyMark": boolean;
-  "box.favorites": boolean;
-  "box.quickEquip": boolean;
-  "box.quickPutIn": boolean;
-  "box.wardrobe": boolean;
-  "house.look": boolean;
-  "hunter.hideHelmet": boolean;
-  "hunter.leftHanded": boolean;
-  "hunter.trueValues": boolean;
-  "house.onQuest": boolean;
-  "village.chest": boolean;
-  "village.night": boolean;
-  "village.peddlerStraps": boolean;
-  "guild.perks": boolean;
-  "hall.meals": boolean;
-  "hall.equipment": boolean;
-  "hall.smithy": boolean;
-  "house.stayInBed": boolean;
-  "house.bedCycle": boolean;
-  "village.saveAnywhere": boolean;
-  "house.chefBubbles": boolean;
-  "house.renameComrades": boolean;
-  "smithy.merchantGear": boolean;
-  "monsterList.bestiary": boolean;
-  "online.play": boolean;
-  "online.marks": boolean;
-  "online.eventQuests": boolean;
-  "boot.skip": "normal" | "title" | "village";
-}
-
-export type WhetstoneKey = keyof WhetstoneSettings;
-
-export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
+const OPTIONS = [
   {
     key: "weapons.elementMotion",
     section: "Weapons",
     label: "Heavy hits carry more element",
-    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing without turning top-end charges into elemental nukes: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, and its heaviest charges 4 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
+    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing: at the default strength, a Great Sword's side slash carries 1.6 times its element and its draw slash 2.5 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. A Great Sword's charges build up to the last level: 2.5 times at level 1, 3.25 times at level 2 and 4 times at level 3. A Bow's arrows carry half as much element again at every charge level. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -1050,6 +962,22 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: "title",
   },
   {
+    key: "boot.loadPacing",
+    section: "Boot",
+    label: "Load pacing",
+    help: "Quest departures, area changes and trips between the village, the house, the farm and the Gathering Hall wait fewer frames between the files they read.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "boot.fastLoads",
+    section: "Boot",
+    label: "Faster loading",
+    help: "Quests, areas and the village load sooner: the game's files are stored without the cipher the game spends time undoing as each one loads, as FUComplete does. A data install on the memory stick isn't used.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.swapConfirm",
     section: "Buttons",
     label: "Swap × and ○",
@@ -1107,7 +1035,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     },
     default: "off",
   },
-];
+] as const satisfies readonly OptionDef[];
+
+/** Every option's value, by its key. */
+export type WhetstoneSettings = SettingsOf<typeof OPTIONS>;
+
+export type WhetstoneKey = keyof WhetstoneSettings;
+
+export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = OPTIONS;
 
 /**
  * Mods Whetstone's own discs don't offer as options: gathering nodes on the

@@ -160,6 +160,18 @@ Menace's area of Vespoids, Hermitaurs and Felynes) loaded one species
 too few, and the game's spawn, which doesn't check, crashed reading its
 model as the hunter went in.
 
+Its model and sound, loaded from the quest's start, also take room in the
+game's load arena, which the stage and an area's small monsters share, with
+little to spare: about 580 KB in a quest with small monsters. So no area
+loads more than the disc's own quests load there. A stage's room is the most
+any of them loads while the hunter is in it: both tracks' largest model and
+sound, and the models of the area's largest group of small monsters. The
+monster is only added where, in every spawn set and area of the quest, the
+quest's own monster, the Added monster and that area's small monsters stay
+within the stage's room. Without it (2026.12.16), a quest whose areas hold
+large small monsters, like the Desert's Cephalos or the Swamp's Conga, froze
+or crashed as the hunter went into one, the pact taken or not.
+
 ## Infested
 
 Infested ("Infested: small monsters keep coming", weight 2) keeps the quest's
@@ -187,7 +199,10 @@ own monsters need the free slots, as Added monster leaves them be), against
 a siege monster (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren, Yama
 Tsukami) or on their maps, the Fortress and Tower 2 (no quest there has small
 monsters in more than one area, so there are none to copy), nor where small monsters would be in
-one area at most.
+one area at most. Nor beside an Added monster the quest holds (see Added
+monster): its model and sound are loaded whether its pact is taken or not,
+and its room was measured against the quest's own small monsters, which
+Infested swaps for others and adds to.
 
 How the game runs them (EU EBOOT):
 

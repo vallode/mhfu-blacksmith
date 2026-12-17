@@ -12,6 +12,7 @@
  * where it's put: beside the hunter, on the quest's first frame. A second
  * out of the quest, the record is taken away again, so town never sees it.
  */
+/* @fpu */
 #include "rf.h"
 
 /* Found per disc. */

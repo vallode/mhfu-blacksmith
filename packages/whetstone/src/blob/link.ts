@@ -10,6 +10,12 @@
  * (game functions and data, found per disc); a weak one that neither
  * defines is 0, so code can test for an optional feature. This runs in the
  * browser too, so the same object links at each region's address.
+ *
+ * Sections named `.town…` and the town tables go in the town bank instead,
+ * when the link is given one (`TownBank`): memory of the game's that's free
+ * while the town is loaded, which the blob fills from the file itself
+ * (`docs/code-loader.md`, "The town bank"). Without one they're linked with
+ * the rest.
  */
 import { fnv1a } from "../hash.js";
 
@@ -20,6 +26,19 @@ export const BLOB_MAGIC = 0x31554652;
 /** Header words: magic, build id, size in bytes, `rf_init`, then `rf_hook0`… */
 export const HEADER = { magic: 0, build: 4, size: 8, init: 12, hooks: 16 } as const;
 export const MAX_HOOKS = (BLOB_HEADER_BYTES - HEADER.hooks) / 4;
+
+/** The town bank's header: 4 words in front of its tables. */
+export const TOWN_HEADER_BYTES = 0x10;
+/** "RFT1". */
+export const TOWN_MAGIC = 0x31544652;
+/** Header words: magic, the main image's build id, bytes stored in the file, bytes in memory. */
+export const TOWN_HEADER = { magic: 0, build: 4, stored: 8, bytes: 12 } as const;
+/** The file's main image ends on this boundary when a bank follows it: the loader reads whole units. */
+export const TOWN_FILE_ALIGN = 0x100;
+/** The bank's tables start on a 16-byte boundary, as the GE wants a texture's. */
+const TOWN_TABLE_ALIGN = 16;
+/** Where a section goes in the bank, by its name. */
+const TOWN_SECTION = /^\.town(\.|$)/;
 
 const SHT_PROGBITS = 1;
 const SHT_SYMTAB = 2;
@@ -120,22 +139,65 @@ function rank(section: Section): number {
   return 2;
 }
 
+/** A table built per disc: its bytes, or built from the address it's linked at. */
+export type BlobTable = Buffer | ((at: number) => Buffer);
+
+/** Where the town bank goes, for `linkBlob`. */
+export interface TownBank {
+  /** Its address: the bank's header goes here. */
+  at: number;
+  /** The most it may take in memory, its zeroed part too. */
+  room: number;
+  /** Tables built per disc that go in it, before its zeroed sections. */
+  tables?: Readonly<Record<string, BlobTable>>;
+}
+
 export interface LinkedBlob {
-  /** The file the loader reads: header, then the code and data. */
+  /**
+   * What the loader reads: header, then the code and data; padded to
+   * `TOWN_FILE_ALIGN` when a bank follows, so the header's size is what it reads.
+   */
   image: Buffer;
+  /** The disc's file: the image, then the bank's stored part. */
+  file: Buffer;
   /** Global symbols' addresses. */
   symbols: Map<string, number>;
   build: number;
+  /** The town bank, when anything went in it. */
+  town?: {
+    at: number;
+    /** Its header and tables: what's read from the file. */
+    stored: Buffer;
+    /** What it takes in memory, its zeroed sections too. */
+    bytes: number;
+    /** Where `stored` starts in the file. */
+    offset: number;
+  };
 }
 
-/** FNV-1a over the image with its build field zero; never 0. */
-function buildId(image: Buffer): number {
+/** The town bank past its room: the caller treats it as a blob too big for its own. */
+export class TownRoomError extends Error {}
+
+/** FNV-1a over the image, then the bank's stored part, each with its build field zero; never 0. */
+function buildId(image: Buffer, bank?: Buffer): number {
   const bytes = function* () {
-    for (let k = 0; k < image.length; k++) {
-      yield k >= HEADER.build && k < HEADER.build + 4 ? 0 : image[k]!;
+    for (const [buf, field] of [
+      [image, HEADER.build],
+      [bank ?? Buffer.alloc(0), TOWN_HEADER.build],
+    ] as const) {
+      for (let k = 0; k < buf.length; k++) yield k >= field && k < field + 4 ? 0 : buf[k]!;
     }
   };
   return fnv1a(bytes()) || 1;
+}
+
+/** Whether any of `objects` has a section for the town bank. */
+export function hasTownSections(objects: readonly { name: string; data: Buffer }[]): boolean {
+  return objects.some((o) =>
+    parse(o.name, o.data).sections.some(
+      (s) => s.flags & SHF_ALLOC && s.size > 0 && TOWN_SECTION.test(s.name),
+    ),
+  );
 }
 
 /** Objects as `blob/build.mjs` writes them (base64), ready to link. */
@@ -152,13 +214,20 @@ export function decodeObjects(
  * tables built per disc after everything else, each word-aligned and named
  * by a global symbol the objects can declare `extern`. A table given as a
  * function is built from the address it's linked at (code assembled for it).
+ *
+ * With `town`, the `.town…` sections and `town.tables` go in the bank at
+ * `town.at` (tables, then sections with bytes, then zeroed ones), and the
+ * symbols `rf_town_at`, `rf_town_stored`, `rf_town_bytes` and `rf_town_file`
+ * say where it is, what's read from the file and where in it; a blob linked
+ * without one sees them as 0 (weak). A bank nothing goes in isn't made.
  */
 export function linkBlob(
   objects: readonly { name: string; data: Buffer }[],
   base: number,
   externs: Readonly<Record<string, number>> = {},
   maxBytes = Infinity,
-  data: Readonly<Record<string, Buffer | ((at: number) => Buffer)>> = {},
+  data: Readonly<Record<string, BlobTable>> = {},
+  town?: TownBank,
 ): LinkedBlob {
   const files = objects.map((o) => parse(o.name, o.data));
 
@@ -172,9 +241,16 @@ export function linkBlob(
           section.flags & SHF_ALLOC,
       ),
   );
-  pieces.sort((x, y) => rank(x.section) - rank(y.section));
+  const banked = (section: Section) => town !== undefined && TOWN_SECTION.test(section.name);
+  const resident = pieces.filter(({ section }) => !banked(section));
+  // The bank's: what has bytes first, so only that is read from the file.
+  const inBank = pieces.filter(({ section }) => banked(section));
+  resident.sort((x, y) => rank(x.section) - rank(y.section));
+  inBank.sort(
+    (x, y) => Number(x.section.type === SHT_NOBITS) - Number(y.section.type === SHT_NOBITS),
+  );
   let cursor = base + BLOB_HEADER_BYTES;
-  for (const { file, section, index } of pieces) {
+  for (const { file, section, index } of resident) {
     if (section.size > 0) cursor = Math.ceil(cursor / section.align) * section.align;
     file.placed.set(index, cursor);
     cursor += section.size;
@@ -214,27 +290,68 @@ export function linkBlob(
     return { name, bytes, at };
   });
   const end = Math.ceil(cursor / 4) * 4;
-  const image = Buffer.alloc(end - base);
+
+  // The bank: its header, its tables, its sections with bytes (the stored
+  // part ends there), then its zeroed ones.
+  const townTables = Object.entries(town?.tables ?? {});
+  const bank = town && (inBank.length > 0 || townTables.length > 0) ? town : undefined;
+  let bankCursor = bank ? bank.at + TOWN_HEADER_BYTES : 0;
+  const bankTables = townTables.map(([name, table]) => {
+    bankCursor = Math.ceil(bankCursor / TOWN_TABLE_ALIGN) * TOWN_TABLE_ALIGN;
+    const at = bankCursor;
+    const bytes = typeof table === "function" ? table(at) : table;
+    bankCursor += bytes.length;
+    return { name, bytes, at };
+  });
+  let storedEnd = bankCursor;
+  for (const { file, section, index } of inBank) {
+    if (section.size > 0) bankCursor = Math.ceil(bankCursor / section.align) * section.align;
+    file.placed.set(index, bankCursor);
+    bankCursor += section.size;
+    if (section.type !== SHT_NOBITS) storedEnd = bankCursor;
+  }
+  const bankStored = bank ? Buffer.alloc(Math.ceil((storedEnd - bank.at) / 4) * 4) : null;
+  const bankBytes = bank ? Math.ceil((bankCursor - bank.at) / 4) * 4 : 0;
+  if (bank && bankBytes > bank.room) {
+    throw new TownRoomError(`The town bank is ${bankBytes} bytes, room for ${bank.room}`);
+  }
+
+  const image = Buffer.alloc(
+    bank ? Math.ceil((end - base) / TOWN_FILE_ALIGN) * TOWN_FILE_ALIGN : end - base,
+  );
   if (image.length > maxBytes) {
     throw new Error(`The blob is ${image.length} bytes, room for ${maxBytes}`);
   }
+  /** The buffer an address's bytes are in, and where. */
+  const bytesAt = (address: number): [Buffer, number] =>
+    bank && bankStored && address >= bank.at && address < bank.at + bankBytes
+      ? [bankStored, address - bank.at]
+      : [image, address - base];
 
   for (const { file, section, index } of pieces) {
     if (section.type === SHT_NOBITS) continue;
-    file.data.copy(
-      image,
-      file.placed.get(index)! - base,
-      section.offset,
-      section.offset + section.size,
-    );
+    const [to, at] = bytesAt(file.placed.get(index)!);
+    file.data.copy(to, at, section.offset, section.offset + section.size);
   }
 
   for (const { bytes, at } of tables) bytes.copy(image, at - base);
+  for (const { bytes, at } of bankTables) bytes.copy(bankStored!, at - bank!.at);
 
   const globals = new Map<string, number>(commons);
-  const strong = new Set<string>(tables.map((t) => t.name));
+  const strong = new Set<string>([...tables, ...bankTables].map((t) => t.name));
   const weakDefined = new Set<string>();
-  for (const { name, at } of tables) globals.set(name, at);
+  for (const { name, at } of [...tables, ...bankTables]) globals.set(name, at);
+  if (bank) {
+    for (const [name, value] of [
+      ["rf_town_at", bank.at],
+      ["rf_town_stored", bankStored!.length],
+      ["rf_town_bytes", bankBytes],
+      ["rf_town_file", image.length],
+    ] as const) {
+      strong.add(name);
+      globals.set(name, value);
+    }
+  }
   const valueOf = (file: ObjectFile, sym: Sym): number | null => {
     if (sym.shndx === SHN_ABS) return sym.value;
     if (sym.shndx === SHN_COMMON) return commons.get(sym.name) ?? null;
@@ -277,6 +394,7 @@ export function linkBlob(
       if (rel.type !== SHT_REL) continue;
       const target = file.placed.get(rel.info);
       if (target === undefined) continue; // relocations for sections not loaded (debug info)
+      const [buf, from] = bytesAt(target);
       const entries = Array.from({ length: rel.size / 8 }, (_, k) => {
         const info = file.data.readUInt32LE(rel.offset + k * 8 + 4);
         return {
@@ -288,9 +406,9 @@ export function linkBlob(
       entries.forEach((entry, k) => {
         const sym = file.symbols[entry.sym];
         if (!sym) throw new Error(`${file.name}: bad symbol index ${entry.sym}`);
-        const at = target - base + entry.offset;
+        const at = from + entry.offset;
         const p = target + entry.offset;
-        const instr = image.readUInt32LE(at);
+        const instr = buf.readUInt32LE(at);
         const resolved = entry.type === R_MIPS_NONE ? 0 : resolve(file, sym);
         const s = resolved ?? 0;
         let out: number;
@@ -316,7 +434,7 @@ export function linkBlob(
               if (e.type === R_MIPS_LO16 && e.sym === entry.sym) lo = e;
             }
             if (!lo) throw new Error(`${file.name}: HI16 against ${sym.name} without a LO16`);
-            const loInstr = image.readUInt32LE(target - base + lo.offset);
+            const loInstr = buf.readUInt32LE(from + lo.offset);
             const addend = ((instr & 0xffff) << 16) + ((loInstr << 16) >> 16);
             const value = (s + addend) >>> 0;
             out = ((instr & 0xffff0000) | (((value + 0x8000) >>> 16) & 0xffff)) >>> 0;
@@ -330,7 +448,7 @@ export function linkBlob(
           default:
             throw new Error(`${file.name}: relocation type ${entry.type} isn't supported`);
         }
-        image.writeUInt32LE(out, at);
+        buf.writeUInt32LE(out, at);
       });
     }
   }
@@ -349,7 +467,22 @@ export function linkBlob(
   for (let k = 0; k < MAX_HOOKS; k++) {
     image.writeUInt32LE(globals.get(`rf_hook${k}`) ?? 0, HEADER.hooks + k * 4);
   }
-  const build = buildId(image);
+  if (bankStored) {
+    bankStored.writeUInt32LE(TOWN_MAGIC, TOWN_HEADER.magic);
+    bankStored.writeUInt32LE(bankStored.length, TOWN_HEADER.stored);
+    bankStored.writeUInt32LE(bankBytes, TOWN_HEADER.bytes);
+  }
+  const build = buildId(image, bankStored ?? undefined);
   image.writeUInt32LE(build, HEADER.build);
-  return { image, symbols: globals, build };
+  bankStored?.writeUInt32LE(build, TOWN_HEADER.build);
+  return {
+    image,
+    file: bankStored ? Buffer.concat([image, bankStored]) : image,
+    symbols: globals,
+    build,
+    ...(bank &&
+      bankStored && {
+        town: { at: bank.at, stored: bankStored, bytes: bankBytes, offset: image.length },
+      }),
+  };
 }

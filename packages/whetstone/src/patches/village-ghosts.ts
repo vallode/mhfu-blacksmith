@@ -342,7 +342,8 @@ export const villageGhosts: LoaderFeature = {
     return {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
       externs,
-      data: { rf_ghost_meshes: meshes(0), rf_ghost_gear: gear },
+      // Only the town draws them: in the town bank, where it goes in.
+      town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear },
       questLoad,
       // Appended to the loader's other calls, so none of their sites move: the blob knows these by their target.
       calls: [
