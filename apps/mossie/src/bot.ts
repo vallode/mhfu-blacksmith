@@ -411,7 +411,7 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
       if (request.method !== "POST") {
         return new Response(
-          "The MHFU Blacksmith's Discord bot. Discord posts its interactions here.",
+          "Mossie, the MHFU Blacksmith's Discord bot. Discord posts its interactions here.",
         );
       }
       const body = await request.text();

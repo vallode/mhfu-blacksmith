@@ -1,5 +1,5 @@
 /**
- * The Discord bot's API for linking (link.ts), on the status port beside
+ * Mossie's API for linking (link.ts), on the status port beside
  * /status. Every request is signed with a secret the bot and the server
  * share (`LINK_SECRET`): the header
  *

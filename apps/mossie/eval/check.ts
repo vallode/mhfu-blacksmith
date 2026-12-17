@@ -1,7 +1,7 @@
 /**
  * The eval's offline checks, with no API call: the oracle (the expected
  * answers) must score 1 on every metric, and the keyword stub shows the
- * floor. `pnpm --filter discord-bot eval:check`
+ * floor. `pnpm --filter mossie eval:check`
  */
 import { METRICS, gradeCase, loadCases, runCase } from "./sets.js";
 

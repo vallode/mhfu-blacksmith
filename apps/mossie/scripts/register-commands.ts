@@ -2,7 +2,7 @@
  * Sends the bot's slash commands (src/commands.ts) to Discord, replacing
  * the ones it has. Run it after changing a command:
  *
- *   DISCORD_APPLICATION_ID=… DISCORD_BOT_TOKEN=… pnpm --filter discord-bot register
+ *   DISCORD_APPLICATION_ID=… DISCORD_BOT_TOKEN=… pnpm --filter mossie register
  *
  * With DISCORD_GUILD_ID the commands go to that one server, where they
  * show up at once (for trying them out); without it they're global, which

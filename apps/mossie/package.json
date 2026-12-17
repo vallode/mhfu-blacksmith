@@ -1,8 +1,8 @@
 {
-  "name": "discord-bot",
+  "name": "mossie",
   "version": "0.1.0",
   "private": true,
-  "description": "A Discord bot for the MHFU Blacksmith site's data: a Cloudflare Worker on Discord's HTTP interactions endpoint.",
+  "description": "Mossie, the Discord bot for the MHFU Blacksmith site's data: a Cloudflare Worker on Discord's HTTP interactions endpoint.",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {

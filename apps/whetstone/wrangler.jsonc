@@ -33,7 +33,7 @@
   // Invite attempts per minute from one address, per Cloudflare location
   // (approximate): stops brute-forcing codes while allowing typos and shared
   // addresses. The namespace_id must be unique on the account (randomfu uses
-  // 417001, discord-bot uses 417002).
+  // 417001, Mossie uses 417002).
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "417003", "simple": { "limit": 20, "period": 60 } },
   ],

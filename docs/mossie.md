@@ -1,6 +1,6 @@
-# The Discord bot: design and model choice
+# Mossie, the Discord bot: design and model choice
 
-The bot (`apps/discord-bot`) answers questions in chat from the Blacksmith's
+Mossie (`apps/mossie`) answers questions in chat from the Blacksmith's
 data, and turns plain-English set requests into set builder searches. This
 is why it's built the way it is.
 
@@ -102,7 +102,7 @@ broken answer becomes a short "try again" reply with the set builder's link.
 
 ## How the models compare
 
-`apps/discord-bot/eval/` runs 36 requests through each model and grades what
+`apps/mossie/eval/` runs 36 requests through each model and grades what
 the set builder would get: skills, rank, hunter type, slots, the pieces left
 out and locked, and the monster. The requests cover other names for skills,
 Japanese, nicknames, armor named differently from its monster (Nargacuga's is
