@@ -190,7 +190,14 @@ enum {
  * Guild Card crowns
  */
 #define MONSTER_SIZE 0x274
-#define MONSTER_POSTURE 0x280       /* u8: 0 on the ground, 2 in the air */
+/*
+ * u8: 0 on the ground, 2 in the air, 4 under the surface (game_task's Cephadrome and Cephalos, em14,
+ * em21, em75 and em83: in sand, water, lava or the ground). Other species burrow without it.
+ */
+#define MONSTER_POSTURE 0x280
+#define POSTURE_AIR 2
+#define POSTURE_UNDER 4
+#define MONSTER_SURFACE 0x2a0       /* f32: the height of the floor over or under it */
 #define MONSTER_DEST_AREA 0x2e0     /* u16: the area it's walking or flying to */
 #define MONSTER_DEFENSE 0x384       /* f32: the part damage's multiplier */
 #define MONSTER_PAINTED 0x3d0
