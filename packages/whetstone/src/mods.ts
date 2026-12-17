@@ -133,6 +133,7 @@ import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
+import { patchPlainData, plainDataReport } from "./patches/plain-data.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
@@ -648,6 +649,22 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
     apply: ({ game, edits }) =>
       saveFolderReport(
         game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
+      ),
+  },
+  // DATA.BIN stored plain, read without its cipher.
+  {
+    on: ({ settings }) => !!settings["boot.fastLoads"],
+    apply: ({ game, edits }) =>
+      plainDataReport(
+        game.eboot
+          ? patchPlainData(
+              game.eboot,
+              game.region,
+              isFuComplete(game.eboot),
+              game.dataBin.encrypted,
+              edits,
+            )
+          : { applied: false, why: "the EBOOT wasn't loaded" },
       ),
   },
   // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.

@@ -6,8 +6,11 @@ export type Request =
   | { type: "check"; iso: File }
   | { type: "run"; iso: File; settings: WhetstoneSettings; options: RunOptions };
 
-/** A piece of the finished image: a range of the user's own file, or new bytes. */
-export type Segment = { start: number; end: number } | { data: Uint8Array };
+/**
+ * A piece of the finished image: a range of the user's own file, new bytes,
+ * or new bytes the worker made a Blob (DATA.BIN taken off its cipher, a chunk at a time).
+ */
+export type Segment = { start: number; end: number } | { data: Uint8Array } | { blob: Blob };
 
 export type Response =
   | {

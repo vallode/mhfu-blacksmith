@@ -14,7 +14,8 @@ import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { BlockCache } from "./block-cache.js";
 import { provideFile } from "./shims/fs.js";
-import type { Request, Response, Segment } from "./protocol.js";
+import type { Request, Response } from "./protocol.js";
+import { toSegments } from "./segments.js";
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<Request>) => void) | null;
@@ -126,41 +127,34 @@ async function loadCoverArt(): Promise<void> {
   provideFile("assets/ICON0.PNG", new Uint8Array(await response.arrayBuffer()));
 }
 
-async function run(request: Extract<Request, { type: "run" }>): Promise<Response> {
+async function run(
+  request: Extract<Request, { type: "run" }>,
+): Promise<{ response: Response; transfer: ArrayBuffer[] }> {
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
   await loadCoverArt();
-  const result = await runWhetstone(
-    new BlobSource(request.iso),
-    settings,
-    request.options,
-    (line) => post({ type: "log", line }),
+  // Kept for DATA.BIN's chunks, which are read from it as they're made.
+  const source = new BlobSource(request.iso);
+  const result = await runWhetstone(source, settings, request.options, (line) =>
+    post({ type: "log", line }),
   );
-  const seenBuffers = new Set<ArrayBufferLike>();
-  const segments: Segment[] | null =
-    result.segments?.map((s) => {
-      if (s.kind === "original") return { start: s.start, end: s.end };
-      const ownBuffer =
-        s.data.byteOffset === 0 &&
-        s.data.byteLength === s.data.buffer.byteLength &&
-        !seenBuffers.has(s.data.buffer);
-      if (ownBuffer) {
-        seenBuffers.add(s.data.buffer);
-        return { data: new Uint8Array(s.data.buffer, 0, s.data.byteLength) };
-      }
-      return { data: new Uint8Array(s.data) };
-    }) ?? null;
-  return { type: "done", report: result.report, segments };
+  if (!result.segments) {
+    return { response: { type: "done", report: result.report, segments: null }, transfer: [] };
+  }
+  if (result.segments.some((s) => s.kind === "transformed")) {
+    post({ type: "log", line: "Writing DATA.BIN without its cipher..." });
+  }
+  const { segments, transfer } = toSegments(result.segments, source);
+  return { response: { type: "done", report: result.report, segments }, transfer };
 }
 
 scope.onmessage = (event) => {
   const request = event.data;
   void (async () => {
     try {
-      const response = request.type === "check" ? await check(request.iso) : await run(request);
-      const transfer =
-        response.type === "done" && response.segments
-          ? response.segments.flatMap((s) => ("data" in s ? [s.data.buffer] : []))
-          : [];
+      const { response, transfer } =
+        request.type === "check"
+          ? { response: await check(request.iso), transfer: [] }
+          : await run(request);
       post(response, transfer);
     } catch (error) {
       post({ type: "error", message: error instanceof Error ? error.message : String(error) });
