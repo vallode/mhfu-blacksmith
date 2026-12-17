@@ -45,8 +45,6 @@ const DEFAULTS = "whetstone: defaults";
 /** How the logs word a feature, or a part of one, that was left out. */
 const LEFT_OUT =
   /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show|^\s*Left out: |The quest card keeps /;
-/** The code loader's reasons when something is too big for it. */
-const NO_ROOM = /the blob is \d+ bytes, and \d+ are free|the loader needs \d+ cave words/;
 /** A FUComplete disc's words that its loader rewrites as the code loads (whetstone's fucomplete.ts). */
 const FUC_CLASH = /FUComplete rewrites words this disc changed/;
 /** The cases `--fit` makes: the defaults, and with `--all` the fullest discs. */
@@ -271,8 +269,10 @@ const wanted = cases.filter(
 for (const [name, run] of wanted.filter((_, k) => k % shardCount === shardIndex)) {
   try {
     const { log, segments } = await run();
-    const wrong = name === DEFAULTS ? LEFT_OUT : NO_ROOM;
-    const dropped = log.split("\n").filter((line) => wrong.test(line) || FUC_CLASH.test(line));
+    // A blob too big for its room throws (Whetstone's `LoaderRoomError`), so has no log.
+    const dropped = log
+      .split("\n")
+      .filter((line) => (name === DEFAULTS && LEFT_OUT.test(line)) || FUC_CLASH.test(line));
     out[name] = {
       disc: hashImage(segments!),
       log: createHash("sha256").update(log).digest("hex"),

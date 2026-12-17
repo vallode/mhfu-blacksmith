@@ -1,6 +1,5 @@
 /**
- * A blob over `BLOB_ROOM` still makes a disc, one without the START menu and
- * everything that goes with it, and only its log says so. How big a blob is
+ * A blob over `BLOB_ROOM` makes no disc (`LoaderRoomError`). How big a blob is
  * depends on the disc, which CI doesn't have, so this holds every committed
  * object to the room less an allowance for what's built per disc. See "Room"
  * in `docs/code-loader.md`.
@@ -15,11 +14,11 @@ import { decodeObjects } from "../src/blob/link.js";
 import { BLOB_ROOM } from "../src/patches/code-loader.js";
 
 /**
- * For the tables built per disc and the hook code: 379 KB with the defaults
- * when measured (the village ghosts' meshes 198 KB, the bestiary 84 KB),
- * 368 KB on EU with event quests in (2026-12-11).
+ * For the tables built per disc and the hook code: 435,795 bytes on JP with
+ * the defaults (2026-12-16), the most of the four discs; 379 KB at #743 (the
+ * village ghosts' meshes 198 KB, the bestiary 84 KB).
  */
-export const PER_DISC = 404 * 1024;
+export const PER_DISC = 426 * 1024;
 
 /**
  * Objects only a test build links (the testing `ModsOptions`), never a
