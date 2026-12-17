@@ -46,19 +46,17 @@ export interface LoaderPlan {
   context: StaticContext;
   /** For what a mod has to say before the loader's report. */
   reports: Report[];
-  /** What's linked in every loader, the runtime first. */
+  /** What's linked for the options that are on, the runtime first. */
   objects: BlobObject[];
   /**
    * The features that are off but go in so the START menu can turn them on,
-   * and the menu itself: left out if the loader doesn't fit with them.
+   * and the menu itself, linked after `objects`.
    */
   optional: BlobObject[];
   externs: Record<string, number>;
   data: Record<string, Buffer>;
   /** The town bank's tables (`LoaderPart.town`). */
   town: Record<string, BlobTable>;
-  /** The tables, of both, that are left out with `optional`. */
-  optionalData: Set<string>;
   /** The overlay loader's call the town bank is read after, or why it can't go in. */
   townSites: TownSites | string;
   /** The game hooks' sites, found once, or why not. */
@@ -133,9 +131,6 @@ export function linkPart(
   Object.assign(plan.externs, part.externs);
   Object.assign(plan.data, part.data);
   Object.assign(plan.town, part.town);
-  if (to === plan.optional) {
-    for (const name in { ...part.data, ...part.town }) plan.optionalData.add(name);
-  }
   return part;
 }
 

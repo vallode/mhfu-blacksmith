@@ -16,7 +16,12 @@ import {
 import { VILLAGE_GHOSTS_OBJECTS } from "../src/blob/village-ghosts-object.js";
 import { OverlaySource, PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
-import { BLOB_ISO_PATH, REASON, addCodeLoader } from "../src/patches/code-loader.js";
+import {
+  BLOB_ISO_PATH,
+  REASON,
+  addCodeLoader,
+  LoaderRoomError,
+} from "../src/patches/code-loader.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
   FINISH_SIGNATURE,
@@ -649,14 +654,20 @@ test("addCodeLoader puts the bank after the image in the file, and reads only th
   assert.equal(VADDR + eboot.readUInt32LE(0x34 + 20), BLOB + header, "the room is the image's");
 });
 
-test("addCodeLoader treats a bank too big for the town's room as a blob too big", () => {
+test("addCodeLoader makes no disc with a bank too big for the town's room, and changes nothing", () => {
   const g = syntheticGame();
   (g.sub as { ovl: unknown }).ovl = { loadBase: AT + 0x20 };
-  const report = addCodeLoader(g.elf, g.sub, g.edits, {
-    objects: [...runtimeObjects(), ...townObjects()],
-    town: { lobbyTask: lobbyOf(AT - REGION, 0, 0), tables: TOWN.tables },
-  });
-  assert.equal(report.applied, false);
-  assert.match(report.summary ?? "", /not applied \(the town bank is \d+ bytes, room for 32\)/);
+  const before = Buffer.from(g.edits.eboot());
+  assert.throws(
+    () =>
+      addCodeLoader(g.elf, g.sub, g.edits, {
+        objects: [...runtimeObjects(), ...townObjects()],
+        town: { lobbyTask: lobbyOf(AT - REGION, 0, 0), tables: TOWN.tables },
+      }),
+    (error) =>
+      error instanceof LoaderRoomError &&
+      /^The town bank is \d+ bytes, room for 32: no disc is made/.test(error.message),
+  );
   assert.equal(g.edits.discFiles.size, 0);
+  assert.ok(g.edits.eboot().equals(before));
 });

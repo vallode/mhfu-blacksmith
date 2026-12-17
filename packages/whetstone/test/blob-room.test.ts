@@ -1,6 +1,5 @@
 /**
- * A blob over `BLOB_ROOM` still makes a disc, one without the START menu and
- * everything that goes with it, and only its log says so. How big a blob is
+ * A blob over `BLOB_ROOM` makes no disc (`LoaderRoomError`). How big a blob is
  * depends on the disc, which CI doesn't have, so this holds every committed
  * object to the room less an allowance for what's built per disc. See "Room"
  * in `docs/code-loader.md`. Its `.town` sections are held to the town bank's
@@ -16,10 +15,10 @@ import { decodeObjects } from "../src/blob/link.js";
 import { BLOB_ROOM } from "../src/patches/code-loader.js";
 
 /**
- * For the tables built per disc and the hook code: 427 KB on EU with the
- * defaults (2026-12-16), of which the bestiary is 84 KB, less the village
- * ghosts' meshes (198 KB) and equipment, which went to the town bank. Raise
- * it when a per-disc table grows: CI can't see one.
+ * For the tables built per disc and the hook code: about 218 KB on EU and JP with
+ * the defaults (2026-12-16), of which the bestiary is 84 KB. The village
+ * ghosts' meshes (198 KB) and equipment aren't in it: they're in the town
+ * bank. Raise it when a per-disc table grows: CI can't see one.
  */
 export const PER_DISC = 222 * 1024;
 
