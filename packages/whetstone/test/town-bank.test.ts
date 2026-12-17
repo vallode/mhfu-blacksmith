@@ -321,7 +321,7 @@ test("a bank from another build, or without its magic, isn't taken", () => {
     const r = bankRig();
     r.init();
     const o = r.blob.town!.offset + field;
-    r.disc.file.writeUInt32LE(r.disc.file.readUInt32LE(o) ^ 1, o);
+    r.disc.file.writeUInt32LE((r.disc.file.readUInt32LE(o) ^ 1) >>> 0, o);
     arrived(r);
     assert.equal(r.readyNow(), 0, why);
     assert.equal(r.touch(5), 0, why);

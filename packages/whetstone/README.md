@@ -197,6 +197,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`quests.alternativeGoals`](docs/quests.md#alternative-goals)                | on       | Sinking Feeling (Village 1★) clears when its Tigrex is hunted as well as by its delivery; off in randomfu                                                                                                                      |
 | [`quests.sharedUrgents`](docs/quests.md#shared-urgent-quests)                | on       | A Guild Urgent Quest cleared in another hunter's party counts for you too, once it's on your own board; off in randomfu                                                                                                        |
 | [`quests.overrun`](docs/quests.md#snappy-litter)                             | on       | Snappy Litter! on the Guild's 6★ board: eight High Rank Velocidromes out at once, all of them to hunt; off in randomfu                                                                                                         |
+| [`quests.huntStats`](docs/hunt-stats.md)                                     | on       | A page of statistics for the hunt, a column a hunter or Comrade, over the reward screen and from the START menus; online too; off in randomfu                                                                                  |
 | [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)                     | on       | A Send All to Item Box row in the reward screen's menu                                                                                                                                                                         |
 | [`rewards.carveRescue`](docs/quests.md#out-of-reach-carves)                  | on       | A large monster's carves you never got close enough to take are added to a cleared quest's rewards                                                                                                                             |
 | [`smithy.improvePips`](docs/smithy.md#improve-pips)                          | on       | A pip on each weapon the smithy's Improve can improve now; its Sort shows only those, or those to temper                                                                                                                       |
@@ -223,6 +224,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`house.onQuest`](docs/village.md#enter-house-on-a-quest)                    | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                                                                                    |
 | [`village.peddlerStraps`](docs/village.md#peddlers-strap-colors)             | on       | The Peddling Granny's straps are colored by her stock                                                                                                                                                                          |
 | [`house.chefBubbles`](docs/village.md#chef-present-bubbles)                  | on       | A kitchen chef with a present for you has a speech bubble                                                                                                                                                                      |
+| [`house.chefDuel`](docs/chef-cook-off.md)                                    | on       | A Cook-off row on the Felyne Kitchen's board: one of your chefs takes on a rival chef, for experience                                                                                                                          |
 | [`house.renameComrades`](docs/village.md#rename-felyne-comrades)             | on       | A Felyne Comrade at full Fondness can be renamed with SELECT in the Comrade list                                                                                                                                               |
 | [`house.stayInBed`](docs/village.md#stay-in-bed)                             | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                                                                                            |
 | [`house.bedCycle`](docs/village.md#resting-moves-the-village-on)             | on       | Resting in your house's bed moves the village on like clearing a quest: the Peddling Granny's stock, who is about and the farm change                                                                                          |
@@ -276,6 +278,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Time spent; Send All to Item Box; Out-of-reach carves; Reward screen categories
+- [Hunt statistics](docs/hunt-stats.md): what each row counts; online; where it opens
 - [Hunter's Pact](docs/pact.md)
 - [The monster pacts](docs/pact-monsters.md): Hunted; Frenzied; Unseen; Cloaked; Added monster; Infested
 - [Online quests' pacts](docs/pact-online.md): The vote; The cards; The server
@@ -289,6 +292,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The Item Box](docs/item-box.md): Put all
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
+- [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No data install; No online play
 - [Loading](docs/loading.md): Load pacing; Faster loading
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest

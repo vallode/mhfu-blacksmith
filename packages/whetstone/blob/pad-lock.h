@@ -1,8 +1,9 @@
 /*
  * The game's input lock, as its shops and dialogues hold it, for a window of
- * ours that takes the buttons: intro.c, perks.c and pact-window.c. Each object
- * that includes this has a lock of its own. (save-anywhere.c and photo.c take
- * it by rules of their own: over a lock the game holds, and for a while after.)
+ * ours that takes the buttons (intro.c, perks.c, pact-window.c, hunt-stats.c,
+ * chef-duel.c). Each object that includes this has a lock of its own.
+ * (save-anywhere.c and photo.c take it by rules of their own: over a lock the
+ * game holds, and for a while after.)
  */
 #ifndef RF_PAD_LOCK_H
 #define RF_PAD_LOCK_H

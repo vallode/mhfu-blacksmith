@@ -256,6 +256,8 @@ struct rf_save_data {
   u8 item_set_loaded;
   /* The camera's starting tilt (camera.c): its step chosen in game + 1; 0 for the disc's */
   u8 camera_start;
+  /* The chef cook-off (chef-duel.c): 1 once the first one's quick tip has shown */
+  u8 cook_off_tip;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -368,6 +370,7 @@ RF_SAVE_AT(points_spent, 3672);
 RF_SAVE_AT(elite_round, 3676);
 RF_SAVE_AT(item_set_loaded, 3680);
 RF_SAVE_AT(camera_start, 3681);
+RF_SAVE_AT(cook_off_tip, 3682);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
