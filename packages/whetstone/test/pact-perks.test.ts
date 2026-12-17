@@ -676,6 +676,24 @@ function sneakQuest(q: Quest, n: number) {
   return offers(q.frame());
 }
 
+test("Unseen never shares a window with Bloodthirst, which drains only once noticed", () => {
+  const q = quest(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    ...EXTERNS,
+    rf_pact_thirst: 2,
+  });
+  q.roam();
+  let unseen = 0;
+  let thirst = 0;
+  for (let n = 1; n < 800; n++) {
+    const list = sneakQuest(q, n);
+    const both = [UNSEEN, /^Bloodthirst/].map((name) => list.some(penalty(name)));
+    if (both[0]) unseen++;
+    if (both[1]) thirst++;
+    assert.ok(!(both[0] && both[1]), list.map((o) => o.penalty).join(", "));
+  }
+  assert.ok(unseen > 10 && thirst > 10, `${unseen} and ${thirst}: both are offered here`);
+});
+
 test("Unseen fails the quest once a large monster is engaged with the hunter", () => {
   const q = quest();
   q.roam();

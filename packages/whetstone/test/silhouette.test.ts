@@ -345,7 +345,7 @@ const LAYER = DRAW + 0x200;
 const COUNTS = VADDR + 0x1800;
 const SITE = VADDR + 0x1000;
 
-function eboot({ buckets = 32, calls = [SITE] } = {}): Buffer {
+function eboot({ buckets = 32, ground = 8, calls = [SITE] } = {}): Buffer {
   const projection = [...PROJECTION_SIGNATURE];
   projection[0]! |= 0x089d; // lui $v0; lw $a0, -0x4000($v0): the list
   projection[1]! |= 0xc000;
@@ -370,6 +370,7 @@ function eboot({ buckets = 32, calls = [SITE] } = {}): Buffer {
     { offset: CODE, size: SIZE },
   );
   elf[CODE + COUNTS - VADDR + 5] = buckets;
+  elf[CODE + COUNTS - VADDR + 6] = ground;
   return elf;
 }
 
@@ -386,6 +387,7 @@ test("finds the scene's draw, its one call and the globals", () => {
   });
   for (const other of [
     eboot({ buckets: 16 }),
+    eboot({ ground: 4 }),
     eboot({ calls: [] }),
     eboot({ calls: [SITE, SITE + 8] }),
   ])

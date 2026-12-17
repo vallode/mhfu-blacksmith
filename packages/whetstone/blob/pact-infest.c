@@ -63,7 +63,7 @@ __attribute__((weak)) extern const u32 rf_pact_spawn_fn[];
  */
 #define INFEST_INDEX 0x100
 
-/* The file's header: its spawn sets; and a trigger's kind (H_OBJECTIVES, pact.c) for a monster. */
+/* The file's header: its spawn sets; and a trigger's kind (H_TRIGGERS, pact.c) for a monster. */
 #define TRIGGER_MONSTER 1
 /* The quest object: the spawn sets, and the set in use. */
 #define Q_SMALL_SETS 0x718
@@ -238,10 +238,10 @@ static int infest_fits(u8 *header) {
    */
   if (added.phase == ADDED_HELD) return 0;
   for (u32 g = 0; g < 2; g++) {
-    const u32 flags = *(u32 *)(header + QFILE_GOAL + g * 8), em = *(u16 *)(header + QFILE_GOAL + g * 8 + 4);
-    if ((flags & 3) == GOAL_HUNT && em > 0 && em < SPECIES && !rf_em_is_large(rf_em_chunks, em)) return 0;
+    const u32 em = goal_em(header, g);
+    if (em > 0 && em < SPECIES && !rf_em_is_large(rf_em_chunks, em)) return 0;
     /* Nor a trigger's: kills of a small monster that let something out (a goal's delivery, on quests 10 and 1018). */
-    const u32 kind = *(u32 *)(header + H_OBJECTIVES + g * 8), tem = *(u16 *)(header + H_OBJECTIVES + g * 8 + 4);
+    const u32 kind = *(u32 *)(header + H_TRIGGERS + g * 8), tem = *(u16 *)(header + H_TRIGGERS + g * 8 + 4);
     if (kind == TRIGGER_MONSTER && tem > 0 && tem < SPECIES && !rf_em_is_large(rf_em_chunks, tem)) return 0;
   }
   const u32 map = header[H_MAP], camp = infest_camp(map);

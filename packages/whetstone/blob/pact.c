@@ -202,7 +202,7 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 #define H_GATHER_AREAS 0x1c /* an offset an area: its gathering points, 24 bytes each until an x of -1.0 */
 #define H_GATHER_ITEMS 0x24 /* an offset an item table: { u16 chance, u16 item }, until a chance of 0xFFFF */
 #define H_MAP 0x68
-#define H_OBJECTIVES 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot } */
+#define H_TRIGGERS 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot }: what lets something out, not the goals (QFILE_GOAL) */
 #define GOALS 2 /* the file's and the quest object's */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
@@ -212,10 +212,8 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 #define LANGUAGES 7
 #define S_DETAILS 12 /* the details' offset in a StringPTRs block: title, goal, fail, details, ... */
 #define QUEST_BYTES 0x6800 /* the loader's buffer: every offset in the file is below it */
-#define OBJECTIVE_ITEM 2
 #define DELIVERY 2
 #define SLAY 1
-#define OBJECTIVE_MONSTER 1
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
 /* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
@@ -459,7 +457,7 @@ static const struct {
     {"Added monster", 3, 23, NEEDS_ADDED3},
     {"Soullink: Comrade shares health", 2, 19, NEEDS_COMRADE},
     {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
-    {"Bloodthirst: drains, hits heal", 2, 24, NEEDS_THIRST},
+    {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_THIRST},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: seen, no stamina back", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -474,7 +472,8 @@ typedef unsigned long long penalties_t;
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
  * monsters' attack and Capture or nothing, idle or free on one never
- * fought, and the Added monster, which is to be hunted; the Added monster
+ * fought, the Added monster, which is to be hunted, and Bloodthirst, which
+ * drains only once noticed; the Added monster
  * Break, whose goal it takes, and Capture or nothing where it can't be
  * captured (added_bars, pact-added.c); No Traps Capture or nothing, which
  * it would make all but impossible. Group 0 is free: it was the monsters'
@@ -485,7 +484,11 @@ static u32 added_bars(void);
 static u32 bars(u32 p) {
   if (p == ADDED || p == ADDED2) return BIT(ADDED_GROUP) | added_bars();
   if (p == NO_TRAPS) return BIT(penalty[p].group) | BIT(penalty[CAPTURE_ONLY].group);
-  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) : 0);
+  if (p == UNSEEN) {
+    return BIT(penalty[p].group) | BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) |
+           BIT(penalty[THIRST].group);
+  }
+  return BIT(penalty[p].group);
 }
 /*
  * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
@@ -507,9 +510,10 @@ static const struct {
 #define BLEED_FRAMES 60
 /*
  * Bloodthirst: a point of health every this many ticks of the quest's clock
- * (30 a second; two seconds, as Bleeding drains), and the hunter's hits on a large monster give back this
- * share (1/n) of the health they take off it, the rest of a point kept
- * for the next hit's.
+ * while a large monster sees the hunter (30 a second; two seconds, as
+ * Bleeding drains), and the hunter's hits on a large monster give back this
+ * share (1/n) of the health they take off it, the rest of a point kept for
+ * the next hit's.
  */
 #define THIRST_FRAMES 60
 #define THIRST_SHARE 10
@@ -545,7 +549,8 @@ static const u32 rank_pay[3][PAY_STARS] = {
  * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
  * the rf_pool counts; the item entries, u16 each (which item << 4 | amount);
  * the items, u16 each (its most in one reward, 0 for no limit, << 11 | ID);
- * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type); the names,
+ * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type, BOSS_PIECE
+ * set for one made from a boss's parts); the names,
  * the items' then the pieces', in order; the names' dictionary. An item
  * comes in several grades and ranks, so it's stored once. A name's bytes
  * from 0x80 stand for the dictionary's strings, in order (put_name).
@@ -562,8 +567,10 @@ typedef struct {
   u8 amount; /* items */
   u16 name;  /* which of the names */
   u16 extra; /* an item's most in one reward (0: no limit); a piece's rarity */
+  u8 boss; /* a piece made from a boss's parts: only a quest that gives one pays it */
 } rf_entry;
 #define ITEM 0xff
+#define BOSS_PIECE 0x80 /* as src/patches/pact-pool.ts */
 static const rf_span *span(u32 band, u32 kind) {
   return (const rf_span *)rf_pact_pool + band * POOL_KINDS + kind;
 }
@@ -572,17 +579,24 @@ typedef struct {
   u16 names, dictionary; /* offsets from the pool's start */
 } rf_pool;
 static const rf_pool *pool_head(void) { return (const rf_pool *)span(BANDS, 0); }
+/* The packed piece of entry `index`: the pieces' entries come after the items'. */
+#define PIECE_BYTES 3
+static const u8 *piece_at(u32 index) {
+  const rf_pool *h = pool_head();
+  const u16 *items = (const u16 *)(h + 1) + h->entries;
+  return (const u8 *)(items + h->items) + (index - h->entries) * PIECE_BYTES;
+}
 /* Entry `index`: the item entries come first, then the pieces. */
 static rf_entry entry(u32 index) {
   const rf_pool *h = pool_head();
   const u16 *packed = (const u16 *)(h + 1), *items = packed + h->entries;
   if (index >= h->entries) {
-    index -= h->entries;
-    const u8 *p = (const u8 *)(items + h->items) + index * 3;
-    return (rf_entry){(u16)(p[0] | (p[1] & 15) << 8), p[2], 1, (u16)(h->items + index), p[1] >> 4};
+    const u8 *p = piece_at(index);
+    const u16 id = (u16)(p[0] | (p[1] & 15) << 8);
+    return (rf_entry){id, p[2] & ~BOSS_PIECE, 1, (u16)(h->items + index - h->entries), p[1] >> 4, p[2] & BOSS_PIECE};
   }
   const u32 i = packed[index] >> 4;
-  return (rf_entry){items[i] & 0x7ff, ITEM, packed[index] & 15, (u16)i, items[i] >> 11};
+  return (rf_entry){items[i] & 0x7ff, ITEM, packed[index] & 15, (u16)i, items[i] >> 11, 0};
 }
 
 #define OFFERS 3
@@ -707,12 +721,12 @@ static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
 /*
  * Winded (REST_HALF) and Exhausted (REST_NONE): the hunter's stamina
- * recovery while a large monster sees them (rest_call), and the frames
- * left of being seen (boost sets it, keep counts it down).
+ * recovery while a large monster sees them (rest_call). And the frames
+ * left of being seen, Bloodthirst's too (boost sets it, keep counts it down).
  */
 enum { REST_FULL, REST_HALF, REST_NONE };
-static u8 rest, rest_seen;
-#define REST_SEEN_FRAMES 3
+static u8 rest, hunter_seen;
+#define SEEN_FRAMES 3
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
 static u8 jackpot_lost;   /* a faint (or no pay) lost it */
@@ -795,6 +809,13 @@ enum { FROM_ANY, FROM_REST, FROM_PARTS };
 #define REST_WEIGHT 30
 #define ANY_WEIGHT 10
 static u8 from;
+/*
+ * A slaying of small monsters (Slay 15 Remobras) pays no piece of its rank's
+ * top rarity, but on one card in TOP_ODDS: that's for the rank's hunts.
+ */
+#define TOP_ODDS 100
+static u8 slaying;
+static u8 top_too; /* this card may pay the rank's top rarity */
 static u8 piece_roll; /* 0 to 99: the card pays a piece where it's under its penalty's piece_percent */
 
 static u32 random(u32 n) {
@@ -808,6 +829,7 @@ static u32 random(u32 n) {
 /* What a card's piece is drawn from: once a card, however many penalties it tries. */
 static void roll_pieces(void) {
   had_too = !random(HAD_ODDS);
+  top_too = !slaying || !random(TOP_ODDS);
   const u32 w = random(PARTS_WEIGHT + REST_WEIGHT + ANY_WEIGHT);
   from = w < PARTS_WEIGHT ? FROM_PARTS : w < PARTS_WEIGHT + REST_WEIGHT ? FROM_REST : FROM_ANY;
   piece_roll = (u8)random(100);

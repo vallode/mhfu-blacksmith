@@ -38,26 +38,33 @@ static int offered(u32 k, u32 value) {
   return 0;
 }
 
-/*
- * The reward for offer `k`, whose penalty is `p`: zenny and draws of a kind
- * no other offer has (`used`), and no item or piece another offer gives;
- * a reward of REWARDS when nothing is left for it.
- */
-/* Whether a piece of equipment fits the quest's stars. */
-static int fits_level(rf_entry e) { return e.extra >= (level & 15) && e.extra <= (level >> 4); }
+/* Whether a piece of equipment fits the quest's stars, and is under the rank's top rarity unless top_too. */
+static int fits_level(rf_entry e) {
+  u32 least = level & 15, most = level >> 4;
+  if (!top_too) {
+    /* The rank's last star level pays its top (pactLevels). */
+    const u32 under = (rf_pact_levels[band * LEVEL_STARS + LEVEL_STARS - 1] >> 4) - 1;
+    if (least > under) least = under;
+    if (most > under) most = under;
+  }
+  return e.extra >= least && e.extra <= most;
+}
 
-/* Marks the rank's pieces the hunter already has: all are in the box, the worn ones too. */
+/*
+ * Marks the rank's pieces the hunter already has: all are in the box, the
+ * worn ones too. A full box is 1000 slots by some 150 pieces, so it reads
+ * the pool's packed pieces as they are, not by entry().
+ */
 static void find_had(void) {
   for (u32 j = 0; j < RANK_PIECES / 32; j++) had[j] = 0;
   if (!save) return;
   const rf_span *s = span(band, EQUIPMENT_KIND);
-  const u8 *box = save + SAVE_EQUIPMENT;
+  const u8 *first = piece_at(s->first), *box = save + SAVE_EQUIPMENT;
   for (u32 i = 0; i < EQUIPMENT_SLOTS; i++, box += EQUIPMENT_BYTES) {
     if (!box[0]) continue;
-    const u32 id = box[2] | (u32)box[3] << 8;
-    for (u32 j = 0; j < s->count; j++) {
-      const rf_entry e_at = entry(s->first + j), *e = &e_at;
-      if (e->id == id && e->type == box[1]) had[j >> 5] |= 1u << (j & 31);
+    const u8 *p = first;
+    for (u32 j = 0; j < s->count; j++, p += PIECE_BYTES) {
+      if (p[0] == box[2] && (p[1] & 15) == box[3] && (p[2] & ~BOSS_PIECE) == box[1]) had[j >> 5] |= 1u << (j & 31);
     }
   }
 }
@@ -79,9 +86,14 @@ static int is_related(u32 j, int how) {
   return 0;
 }
 
-/* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
+/*
+ * Whether piece `j` of the rank's can be offered: it fits the quest's stars,
+ * is new or `had_too`, and isn't made from the parts of a boss the quest
+ * gives none of (a White Fatalis bow from a Remobra slaying).
+ */
 static int piece_fits(u32 j) {
-  if (!fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) || (only_gathered() && !is_related(j, FROM_REST))) return 0;
+  const rf_entry e = entry(span(band, EQUIPMENT_KIND)->first + j);
+  if (!fits_level(e) || ((e.boss || only_gathered()) && !is_related(j, FROM_REST))) return 0;
   return had_too || !((had[j >> 5] >> (j & 31)) & 1);
 }
 
@@ -238,7 +250,7 @@ static void forget(void) {
   breaking = whole_for = 0;
   failed_spent = -1;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0;
-  rest = rest_seen = 0;
+  rest = hunter_seen = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;

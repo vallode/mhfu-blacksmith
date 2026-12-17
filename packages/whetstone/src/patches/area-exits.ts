@@ -30,7 +30,10 @@
  *   just outside this zone. 25 of EU's 555 zones have no way back.
  *
  * The glow is drawn in the 3D scene, as the silhouette is (`silhouette.ts`,
- * whose scene findings and hook 8 call this shares).
+ * whose scene findings and hook 8 call this shares), but a layer later, at the
+ * end of layer 6: at seven of EU's exits, the Jungle's between areas 3 and 10
+ * by day among them, some or all of the ground is the stage's second model,
+ * drawn in that layer.
  */
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { parseOvl, type OvlFile } from "mhfu-extract/src/container/ovl.js";

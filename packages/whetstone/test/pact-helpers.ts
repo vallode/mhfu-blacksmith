@@ -1,6 +1,7 @@
 /** Helpers the pact's test files share (pact.test.ts and the files split from it). */
 import { type PactPool } from "../src/patches/pact-pool.js";
-import { HEADER, LARGE, POOL, quest, type Quest, type Kind, next } from "./pact-harness.js";
+import { SLAY_FLAGS, TYPE_SLAY } from "../src/game/goals.js";
+import { HEADER, LARGE, POOL, quest, type Quest, type Kind, next, offers } from "./pact-harness.js";
 
 /** As `questOffering`, in a quest already set up (its own pool, say). */
 export function questOfferingIn(
@@ -28,6 +29,31 @@ export function questOffering(
 
 export const penalty = (re: RegExp) => (o: { penalty: string }) => re.test(o.penalty);
 export const reward = (re: RegExp) => (o: { reward: string }) => re.test(o.reward);
+
+/** How often `windows` windows offer each of `names`' rewards; `change` edits each quest once it's set up. */
+export function tally<K extends string>(
+  q: Quest,
+  windows: number,
+  names: Record<K, string>,
+  change?: () => void,
+) {
+  const keys = Object.keys(names) as K[];
+  const seen = Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
+  for (let n = 1; n <= windows; n++) {
+    q.setUpQuest(90000 + n);
+    change?.();
+    q.settle();
+    const list = offers(q.frame());
+    for (const k of keys) seen[k] += list.filter((o) => o.reward === names[k]).length;
+  }
+  return seen;
+}
+
+/** Makes the quest set up a slaying of 15 of `em`. */
+export function slay(q: Quest, em: number) {
+  q.cpu.setU8(HEADER + 0x4c, TYPE_SLAY);
+  q.cpu.load(HEADER + 0x6c, [SLAY_FLAGS, em | (15 << 16)]);
+}
 
 /** What a zenny or draws offer shows: the amount it adds. */
 export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0]);

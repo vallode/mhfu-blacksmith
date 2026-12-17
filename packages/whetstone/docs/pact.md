@@ -71,7 +71,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Cursed: a negative armor skill          | 1/2    |
 | Added monster: another to hunt          | 2/3    |
 | Soullink: Comrade / party shares health | 2      |
-| Bloodthirst: drains, hits heal          | 2      |
+| Bloodthirst: seen, drains, hits heal    | 2      |
 | Infested: small monsters keep coming    | 2      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
@@ -207,11 +207,13 @@ Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
 Bloodthirst drains the hunter's health a point every two seconds (as
-Bleeding does), down to 1 (never a
-faint of its own: at 1, the next hit is one), and takes the red health down
-with it, so wounds don't heal by themselves. The drain counts the quest
-clock's ticks, so it stands still in a pause, a cut scene and the pact's
-window, and stops once the quest is over. The hunter's own hits on a living
+Bleeding does) while a large monster sees them, as [Winded and
+Exhausted](#winded-and-exhausted) tell it, down to 1 (never a
+faint of its own: at 1, the next hit is one). It stops a few frames after
+the monster loses the hunter; Bleeding never does. The red health is held to
+the hunter's health, seen or not, so wounds don't heal by themselves. The
+drain counts the quest clock's ticks, so it stands still in a pause, a cut
+scene and the pact's window, and stops once the quest is over. The hunter's own hits on a living
 large monster heal a tenth of the health they take off it, up to the top of
 their health; the rest of a point is kept for the next hit, so a pellet's
 few HP count as much as a big hit's. What a hit takes is worked out as the
@@ -225,7 +227,8 @@ from the hit hook damage numbers and monster wounds use (hook 7,
 others add to the hit, and the heal is the last callback
 (`rf_pact_hits_init`, called after the perks' and wounds' in `rf_init`), so
 it sees what they added. Where the hook isn't found, Bloodthirst isn't
-offered. It needs a large monster, and never comes with Glass or Bleeding.
+offered. It needs a large monster, and never comes with Glass or Bleeding,
+nor with Unseen, where being noticed fails the quest before it drains.
 
 ### Winded and Exhausted
 
@@ -366,7 +369,7 @@ of the limit has already gone, the clock keeps a third of what's left and
 the limit loses the same ticks.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
-Pass, Ballista S and Cannon S, and any item its objectives ask for), both
+Pass, Ballista S and Cannon S, and any item its goals ask for), both
 the quest file's list, the kept items moved to its front, and the copy the
 game hands out (the save's reward box, all 32 slots, where EU 0x08851078
 copies the list when the quest loads); it isn't offered in High or G
@@ -444,6 +447,13 @@ where a card's choice has none, the next takes its place. A piece the hunter
 already has (the same one in the equipment box, worn pieces included) weighs
 a tenth of a new one (`HAD_ODDS`): it's in one card's draw in 10, so once
 every piece for the quest's stars is owned, pacts mostly pay something else.
+
+The exception is a piece whose recipes take the parts of one of the three
+Fatalis, Akantor or Ukanlos (`BOSSES`), by the items only they drop (`bossParts`). Only a quest that gives
+one of those parts pays it, whatever the card draws from, so a White Fatalis
+bow never comes from a Remobra slaying. Its materials in the pool are those
+parts alone: a Rathalos hunt doesn't pay a Shinobi Mask, which takes a
+Rathalos scale but Fatalis Webbing too.
 
 About one window in 10, on a quest with a large monster or gathering points, the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
@@ -652,7 +662,10 @@ enough. A monster's own parts are what at most two species drop at the rank
 (`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
 A piece that takes several monsters' parts is the one's it takes most of. A
 slaying of
-something else isn't about a large monster that happens to be there. A piece is made from a hunt's
+something else isn't about a large monster that happens to be there; what's
+to slay is the header's goals' (`+0x6C`, [`goals.ts`](../src/game/goals.ts)), not
+the kill trigger at `+0x28`, which many slayings leave empty and the Vespoid
+Queen's quests fill with her Vespoids. A piece is made from a hunt's
 materials when its crafting or upgrade recipe, as randomfu's shuffles left
 it, takes something the quest's items are tied to (above) that at most a
 tenth of the rank's quests give: Tigrex parts count, ores and bones half the
@@ -672,6 +685,11 @@ rarity or the next. On the FUC disc:
 | Low  | 1-2★: 1-2, 3★: 2-3, 4★: 3-4, 5★: 4-5, 6★: 5 |
 | High | 6-7★: 6-7, 8★: 7-8, 9★: 8                   |
 | G    | 9-10★: 9-10, 11★: 10                        |
+
+A slaying of small monsters (The Remobra Den, whatever large monster is about)
+stops one short of its rank's top rarity, 5, 8 or 10, but on one card in 100
+(`TOP_ODDS`, `fits_level`): the rank's best gear is for its hunts. A quest
+whose stars pay only the top pays the rarity below.
 
 So a hard penalty on a late quest never pays a starter weapon (Absolute
 Power, Low Rank 5★, once offered Hunter's Dagger+, rarity 1).
