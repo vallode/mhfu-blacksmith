@@ -782,6 +782,8 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
 __attribute__((weak)) void rf_reward_elite_draws(u32 draws);
 /* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
 __attribute__((weak)) void rf_elite_rested(void);
+/* and the kitchen has another cook-off (chef-duel.c). */
+__attribute__((weak)) void rf_cook_off_rested(void);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
 __attribute__((weak)) u8 rf_reward_category(u32 slot);
 /*

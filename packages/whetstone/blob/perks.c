@@ -40,6 +40,7 @@
 #include "rf.h"
 #include "rf-util.h"
 #include "pad-lock.h"
+#include "captured.h"
 
 /* Found per disc (src/patches/perks.ts). */
 extern const u8 rf_perks_site[];  /* the talk's call's site; the map's is the next */

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
@@ -7,9 +9,12 @@ import {
   EASE_WORD,
   EASE_WORDS,
   READ_WORDS,
+  prepareTargetCamera,
   targetCameraObjects,
 } from "../src/patches/target-camera.js";
-import { BLOB, BUTTON, HUD, HUNTER, bootBlob } from "./game.js";
+import { defaultWhetstoneSettings } from "../src/settings.js";
+import { BLOB, BUTTON, HUD, HUNTER, bootBlob, spawnRecords } from "./game.js";
+import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 const PAD_READ = 0x0890e120;
@@ -31,6 +36,8 @@ const EXTERNS = {
   rf_target_yaw: READ,
   rf_fill: 0x0882d8dc,
   sceKernelGetSystemTimeLow: TIME,
+  rf_quest: 0x08a62c7c,
+  rf_spawn_record: 0x0886dd3c,
 };
 const L = BUTTON.l;
 const RIGHT = BUTTON.right;
@@ -49,10 +56,15 @@ const near = (got: number, want: number, message?: string) => {
 };
 
 /** The follow camera in a CPU: the patched ease, hook 8's stub, the blob, a hunter and monsters. */
-function camera(mode: number, o: { loaded?: boolean } = {}) {
+function camera(mode: number, o: { loaded?: boolean; captureCode?: boolean } = {}) {
+  const { rf_quest, rf_spawn_record, ...found } = EXTERNS;
   const g = bootBlob({
     objects: targetCameraObjects(),
-    externs: { ...EXTERNS, rf_camera_target: mode + 1 },
+    externs: {
+      ...found,
+      ...(o.captureCode === false ? {} : { rf_quest, rf_spawn_record }),
+      rf_camera_target: mode + 1,
+    },
     load: o.loaded,
     hooks: {
       originals: [
@@ -84,6 +96,7 @@ function camera(mode: number, o: { loaded?: boolean } = {}) {
     });
     return 0;
   });
+  const record = spawnRecords(cpu, EXTERNS);
   const clock = { now: 0x10000000 };
   cpu.native.set(TIME, () => clock.now >>> 0);
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
@@ -144,7 +157,7 @@ function camera(mode: number, o: { loaded?: boolean } = {}) {
     return { to: cpu.u16(FOLLOW + 0x80), has: cpu.u16(FOLLOW + 0x82) };
   };
   if (o.loaded !== false) g.init();
-  return { cpu, clock, frame, monster, place, monsters, joints, hud };
+  return { cpu, clock, frame, monster, place, monsters, joints, hud, record };
 }
 
 const f32 = (v: number) => {
@@ -259,6 +272,33 @@ test("Follow lets go when the monster leaves the area", () => {
   assert.equal(c.frame({ game: 0x5000 }).to, 0x5000, "and doesn't take it back by itself");
 });
 
+for (const how of ["slain", "captured"]) {
+  test(`once ${how}, the target is let go and isn't picked again`, () => {
+    const c = camera(2);
+    const m = c.monster(0, 0, -1000);
+    c.record(m, 0);
+    near(c.frame({ game: 0x5000, pressed: L }).to, yawTo(0, 0, 0, -1000));
+    assert.ok(c.hud().length > 0, "marked");
+    if (how === "slain") c.cpu.setU16(m + 0x2e4, 0);
+    else c.record(m, 8); // its health left
+    assert.equal(c.frame({ game: 0x5000 }).to, 0x5000, "let go");
+    assert.deepEqual(c.hud(), [], "and not marked");
+    c.clock.now += 1_000_000;
+    assert.equal(c.frame({ game: 0x5000, pressed: L }).to, 0x5000, "L is the game's");
+    // Another still standing is the one L, and L with the D-pad, find.
+    c.monster(1, 1000, 0);
+    c.clock.now += 1_000_000;
+    near(c.frame({ game: 0x5000, pressed: L }).to, yawTo(0, 0, 1000, 0));
+    near(c.frame({ game: 0x5000, held: L, pressed: LEFT }).to, yawTo(0, 0, 1000, 0));
+  });
+}
+
+test("without the disc's capture code, a captured monster can be a target", () => {
+  const c = camera(2, { captureCode: false });
+  c.record(c.monster(0, 0, 1000), 8);
+  near(c.frame({ game: 0x5000, pressed: L }).to, yawTo(0, 0, 0, 1000));
+});
+
 test("another camera's ease, or another call, is the game's", () => {
   const c = camera(2);
   c.monster(0, 0, 1000);
@@ -361,3 +401,22 @@ test("Target mark's shapes: brackets (a save's ON), ticks, a dot, a bracket at t
   assert.deepEqual(shape(0), shape(2), "never chosen: brackets");
   assert.deepEqual(shape(6), shape(2), "a byte past the choices: brackets");
 });
+
+/** The quest's global and its spawn record lookup, without which a captured monster stays a target. */
+const CAPTURE: Record<Region, [number, number]> = {
+  EU: [0x08a62c7c, 0x0886dd3c],
+  US: [0x08a62d9c, 0x0886dd3c],
+  JP: [0x08a5dd4c, 0x0886dd34],
+  FUC: [0x08a5dd4c, 0x0886dd34],
+};
+for (const [region, want] of Object.entries(CAPTURE) as [Region, [number, number]][]) {
+  const disc = realDisc(region);
+  test(`${region}: the capture code is found`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const { ovl } = game.gameTask;
+    const found = prepareTargetCamera(game.eboot!, ovl.reader.buf, ovl, defaultWhetstoneSettings());
+    assert.ok(typeof found !== "string", String(found));
+    assert.deepEqual([found.externs.rf_quest, found.externs.rf_spawn_record], want);
+  });
+}
