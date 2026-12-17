@@ -14,11 +14,12 @@ import { decodeObjects } from "../src/blob/link.js";
 import { BLOB_ROOM } from "../src/patches/code-loader.js";
 
 /**
- * For the tables built per disc and the hook code: 435,795 bytes on JP with
- * the defaults (2026-12-16), the most of the four discs; 379 KB at #743 (the
- * village ghosts' meshes 198 KB, the bestiary 84 KB).
+ * For the tables built per disc and the hook code: 427 KB on EU and 435,795
+ * bytes on JP with the defaults (2026-12-16), of which the village ghosts'
+ * meshes are 198 KB and the bestiary 84 KB. Raise it when a per-disc table
+ * grows: CI can't see one.
  */
-export const PER_DISC = 426 * 1024;
+export const PER_DISC = 430 * 1024;
 
 /**
  * Objects only a test build links (the testing `ModsOptions`), never a

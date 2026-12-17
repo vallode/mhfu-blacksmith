@@ -48,7 +48,9 @@ the same file).
   ends is data from the EU disc (`src/patches/monster-motions.ts`, from the
   attack sweep the site's attack viewer uses), by species and motion
   record. Moves whose hits the game's code spawns (Tigrex's charge) and
-  walks aren't listed, so they run as they did. It goes in where
+  walks aren't listed, so they run as they did; nor is Plesioth's land
+  beam (and its family's record 47), whose jet the code spawns after the
+  sweep's last hit and which, sped up, mostly never fired. It goes in where
   `game_task`'s speed code matches the EU code; elsewhere the report says
   so.
 
