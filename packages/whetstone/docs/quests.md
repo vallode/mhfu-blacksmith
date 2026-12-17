@@ -425,8 +425,8 @@ A quest's Quest Info (START → Quest Info) shows how long the quest has run
 under its time left, as "TimeSpent:07:46". It's blob code
 (`blob/quest-time.c`) on the START menu's hook, so every disc with the START
 menu entry has it, with no option. It's the quest's time limit less its
-time left, as the game measures the time played, so the pact A third of the
-time, which cuts both, keeps it right. A pact that fails the quest runs the
+time left, as the game measures the time played, so the pact Time limit,
+which cuts both, keeps it right. A pact that fails the quest runs the
 clock down, and keeps the time played until then for this line (the blob's
 `rf_pact_spent`). An endless hunt sets the clock and the loaded file's limit
 again for each monster (the quest card and the HUD's clock dial show the

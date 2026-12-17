@@ -137,7 +137,7 @@ test("taking a pact shows it, and the last row seals", () => {
 });
 
 test("a zenny reward pays the amount it shows", () => {
-  const { q } = questOffering(reward(/^Zenny/));
+  const { q } = questOffering((o) => /^Zenny/.test(o.reward) && !/^One cart/.test(o.penalty));
   const list = take(q, reward(/^Zenny/));
   const zenny = list.find(reward(/^Zenny/))!;
   // Low Rank 0 stars: half, all or twice the rank pay, 1000z.
@@ -274,11 +274,8 @@ test("a horde quest, whose ticket comes with its later supplies, offers pacts; o
     assert.equal(list.length, 3);
     for (const o of list) seen.add(o.penalty);
   }
-  // Time over wins it: no A third of the time; and no Added monster beside its ticket.
-  assert.ok(
-    ![...seen].some((p) => /^A third of the time$|^Added monster/.test(p)),
-    [...seen].join(", "),
-  );
+  // Time over wins it: no time limit pact; and no Added monster beside its ticket.
+  assert.ok(![...seen].some((p) => /^Time limit:|^Added monster/.test(p)), [...seen].join(", "));
   assert.ok(
     [...seen].some((p) => /^Monsters' attack/.test(p)),
     "its monsters' pacts",
@@ -478,46 +475,89 @@ test("a quest with none of the hard grade's items pays twice as many of the midd
   }
 });
 
-test("a third of the time: the limit becomes a third, the clock that less the time played", () => {
-  const { q, time } = questOffering(penalty(/^A third of the time$/));
-  // The file's limit: the clock has 600 ticks (20 s) gone.
-  const limit = time + 600;
-  q.cpu.setU32(HEADER + 0x5c, limit);
-  take(q, penalty(/^A third of the time$/));
-  const third = Math.floor(limit / 3);
-  assert.equal(q.cpu.u32(HEADER + 0x5c), third, "the quest card shows a third of the limit");
-  assert.equal(q.cpu.u32(QUEST + 0x10), third - 600, "time spent (limit less clock) stays 20 s");
-  assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff, "the quest file is read again next time");
-  assert.deepEqual(q.frame(), [], "sealed");
+test("a time limit pact is a third (weight 2) or a fifth (weight 3), never both in a window", () => {
+  const q = quest();
+  const seen = new Set<string>();
+  for (let n = 1; n < 2000; n++) {
+    const times = next(q, n).filter((o) => /^Time limit:/.test(o.penalty));
+    assert.ok(times.length <= 1, times.map((o) => o.penalty).join(", "));
+    for (const o of times) {
+      assert.match(o.penalty, /^Time limit: (10|16|17) minutes$/);
+      seen.add(`${o.penalty}:${weightOf(o)}`);
+    }
+  }
+  assert.ok(seen.has("Time limit: 16 minutes:2"), [...seen].join(", "));
+  assert.ok(seen.has("Time limit: 10 minutes:3"), [...seen].join(", "));
 });
 
-test("a third of the time: a third of the limit already played cuts the clock to a third, the limit by as much", () => {
-  const { q, time } = questOffering(penalty(/^A third of the time$/));
-  q.cpu.setU32(HEADER + 0x5c, time * 3);
-  take(q, penalty(/^A third of the time$/));
-  const left = Math.floor(time / 3);
-  assert.equal(q.cpu.u32(QUEST + 0x10), left);
-  assert.equal(q.cpu.u32(HEADER + 0x5c), time * 3 - (time - left), "time spent as it was");
-});
-
-test("a third of the time: a limit under the clock becomes a third, the clock with it", () => {
-  const { q } = questOffering(penalty(/^A third of the time$/));
-  q.cpu.setU32(HEADER + 0x5c, 1000);
-  take(q, penalty(/^A third of the time$/));
-  assert.equal(q.cpu.u32(HEADER + 0x5c), 333);
-  assert.equal(q.cpu.u32(QUEST + 0x10), 333);
-});
-
-test("a third of the time: with no limit, or no file, the clock keeps a third and nothing else changes", () => {
-  for (const file of [true, false]) {
-    const { q, time } = questOffering(penalty(/^A third of the time$/));
-    q.cpu.setU32(HEADER + 0x5c, file ? 0 : 90000);
-    if (!file) q.cpu.setU32(QUEST + 0x4c, 0);
-    take(q, penalty(/^A third of the time$/));
-    assert.equal(q.cpu.u32(QUEST + 0x10), Math.floor(time / 3), `file ${file}`);
-    assert.equal(q.cpu.u32(HEADER + 0x5c), file ? 0 : 90000, `file ${file}: the limit as it was`);
+test("a time limit pact is named for the minutes it leaves, rounded down", () => {
+  for (const [base, third, fifth] of [
+    [15, "5 minutes", "3 minutes"],
+    [50, "16 minutes", "10 minutes"],
+    [3, "1 minute", "0 minutes"],
+  ] as const) {
+    const q = quest();
+    const seen = new Map<string, number>();
+    for (let n = 1; n < 400; n++) {
+      q.setUpQuest(90000 + n);
+      q.cpu.setU32(HEADER + 0x5c, base * 1800);
+      q.settle();
+      for (const o of offers(q.frame())) {
+        if (/^Time limit:/.test(o.penalty)) seen.set(o.penalty, weightOf(o, base));
+      }
+    }
+    assert.equal(seen.get(`Time limit: ${third}`), 2, `${base} minutes, a third`);
+    assert.equal(seen.get(`Time limit: ${fifth}`), 3, `${base} minutes, a fifth`);
   }
 });
+
+for (const [by, word] of [
+  [3, "third"],
+  [5, "fifth"],
+] as const) {
+  const timeLimit =
+    by === 3 ? penalty(/^Time limit: 1[67] minutes$/) : penalty(/^Time limit: 10 minutes$/);
+  test(`Time limit cut to a ${word}: the limit becomes a ${word}, the clock that less the time played`, () => {
+    const { q, time } = questOffering(timeLimit);
+    // The file's limit: the clock has 600 ticks (20 s) gone.
+    const limit = time + 600;
+    q.cpu.setU32(HEADER + 0x5c, limit);
+    take(q, timeLimit);
+    const cut = Math.floor(limit / by);
+    assert.equal(q.cpu.u32(HEADER + 0x5c), cut, `the quest card shows a ${word} of the limit`);
+    assert.equal(q.cpu.u32(QUEST + 0x10), cut - 600, "time spent (limit less clock) stays 20 s");
+    assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff, "the quest file is read again next time");
+    assert.deepEqual(q.frame(), [], "sealed");
+  });
+
+  test(`Time limit cut to a ${word}: a ${word} of the limit already played cuts the clock to a ${word}, the limit by as much`, () => {
+    const { q, time } = questOffering(timeLimit);
+    q.cpu.setU32(HEADER + 0x5c, time * by);
+    take(q, timeLimit);
+    const left = Math.floor(time / by);
+    assert.equal(q.cpu.u32(QUEST + 0x10), left);
+    assert.equal(q.cpu.u32(HEADER + 0x5c), time * by - (time - left), "time spent as it was");
+  });
+
+  test(`Time limit cut to a ${word}: a limit under the clock becomes a ${word}, the clock with it`, () => {
+    const { q } = questOffering(timeLimit);
+    q.cpu.setU32(HEADER + 0x5c, 1000);
+    take(q, timeLimit);
+    assert.equal(q.cpu.u32(HEADER + 0x5c), Math.floor(1000 / by));
+    assert.equal(q.cpu.u32(QUEST + 0x10), Math.floor(1000 / by));
+  });
+
+  test(`Time limit cut to a ${word}: with no limit, or no file, the clock keeps a ${word} and nothing else changes`, () => {
+    for (const file of [true, false]) {
+      const { q, time } = questOffering(timeLimit);
+      q.cpu.setU32(HEADER + 0x5c, file ? 0 : 90000);
+      if (!file) q.cpu.setU32(QUEST + 0x4c, 0);
+      take(q, timeLimit);
+      assert.equal(q.cpu.u32(QUEST + 0x10), Math.floor(time / by), `file ${file}`);
+      assert.equal(q.cpu.u32(HEADER + 0x5c), file ? 0 : 90000, `file ${file}: the limit as it was`);
+    }
+  });
+}
 
 test("one cart: the first faint takes the whole reward", () => {
   const { q } = questOffering(penalty(/^One cart/));
@@ -526,7 +566,14 @@ test("one cart: the first faint takes the whole reward", () => {
 });
 
 test("the quest's details list the sealed pact in every language, in place of its description", () => {
-  const { q } = questOffering(reward(/^Zenny/));
+  const q = quest();
+  // A window with a zenny pact and no jackpot, so the quest's pay is the zenny pact's alone.
+  let shown = next(q, 1);
+  for (let n = 2; n < 2000; n++) {
+    shown = next(q, n);
+    if (shown.some(reward(/^Zenny/)) && !shown.some(jackpot)) break;
+  }
+  assert.ok(shown.some(reward(/^Zenny/)) && !shown.some(jackpot));
   const text = questText(q);
   const rest = text.rest();
   const list = take(q, () => true);

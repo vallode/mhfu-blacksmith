@@ -318,7 +318,7 @@ test("a slaying of small monsters pays its rank's top rarity next to never, a hu
   assert.ok(large.top > 50, `a slaying of the large monster is a hunt: ${JSON.stringify(large)}`);
   const slaying = count(600, 4, 5, SMALL);
   assert.ok(slaying.good > 100 && slaying.top < slaying.good / 40, JSON.stringify(slaying));
-  const last = count(1500, 5, 5, SMALL);
+  const last = count(3000, 5, 5, SMALL);
   assert.ok(
     last.good > 200 && last.top > 0 && last.top < last.good / 20,
     `at the rank's last stars, the rarity below: ${JSON.stringify(last)}`,
