@@ -60,6 +60,12 @@ static int capture_goal(u8 *header) {
   return 0;
 }
 
+/* The monster the file's goal `k` is to hunt or slay, or 0. */
+static u32 goal_em(u8 *header, u32 k) {
+  const u8 *g = header + QFILE_GOAL + k * 8;
+  return (*(const u32 *)g & 3) == GOAL_HUNT ? *(const u16 *)(g + 4) : 0;
+}
+
 /*
  * Whether the quest's goals hunt a large monster, and every large monster
  * they name can be captured: Capture or nothing's kills are of those alone,
@@ -68,9 +74,8 @@ static int capture_goal(u8 *header) {
 static int targets_capturable(u8 *header) {
   int any = 0;
   for (u32 k = 0; k < GOALS; k++) {
-    const u8 *g = header + QFILE_GOAL + k * 8;
-    const u32 em = *(const u16 *)(g + 4);
-    if ((*(const u32 *)g & 3) != GOAL_HUNT || !rf_em_is_large(rf_em_chunks, em)) continue;
+    const u32 em = goal_em(header, k);
+    if (!em || !rf_em_is_large(rf_em_chunks, em)) continue;
     if (!capturable(em)) return 0;
     any = 1;
   }
@@ -230,22 +235,28 @@ static u32 cloak_weight(u8 *header) {
 }
 
 /*
- * Whether the quest can be won without a large monster: a delivery (but one
- * time over wins can't be failed by it), or a slaying of something none of
- * its large monsters is. Hunts name their monster in the header only.
+ * Whether the quest is to slay small monsters: something none of its large
+ * monsters is, by its goals (QFILE_GOAL). H_TRIGGERS won't do: many of these
+ * leave it empty, and the Vespoid Queen's quests have her Vespoids there.
  */
-static int sneakable(u8 *header, needs_t kinds) {
-  if (header[QFILE_TYPE] == DELIVERY) return (kinds & NEEDS_DELIVERY) != 0;
-  if (header[QFILE_TYPE] != SLAY || *(u32 *)(header + H_OBJECTIVES) != OBJECTIVE_MONSTER) return 0;
-  for (u32 k = 0; k < 2; k++) {
-    const u8 *o = header + H_OBJECTIVES + k * 8;
-    if (*(const u32 *)o == OBJECTIVE_MONSTER && lists_large(header, *(const u16 *)(o + 4))) return 0;
+static int slays_small(u8 *header) {
+  if (header[QFILE_TYPE] != SLAY || !goal_em(header, 0)) return 0;
+  for (u32 k = 0; k < GOALS; k++) {
+    const u32 em = goal_em(header, k);
+    if (em && lists_large(header, em)) return 0;
   }
   return 1;
 }
 /*
- * The supply box's key items, which No supply box leaves: the quest's item
- * objectives, the Paw Passes, and the siege weapons' shot.
+ * Whether the quest can be won without a large monster: a delivery (but one
+ * time over wins can't be failed by it), or a slaying of small monsters.
+ */
+static int sneakable(u8 *header, needs_t kinds) {
+  return header[QFILE_TYPE] == DELIVERY ? (kinds & NEEDS_DELIVERY) != 0 : slays_small(header);
+}
+/*
+ * The supply box's key items, which No supply box leaves: the items the
+ * quest's goals ask for, the Paw Passes, and the siege weapons' shot.
  */
 #define PAW_PASS 927
 #define LIMITED_PAW_PASS 928
@@ -258,9 +269,9 @@ static int pass_goal(u8 *header) {
 }
 static int key_item(u8 *header, u32 item) {
   if (item == PAW_PASS || item == LIMITED_PAW_PASS || item == BALLISTA_S || item == CANNON_S) return 1;
-  for (u32 k = 0; k < 2; k++) {
-    const u8 *o = header + H_OBJECTIVES + k * 8;
-    if (*(const u32 *)o == OBJECTIVE_ITEM && *(const u16 *)(o + 4) == item) return 1;
+  for (u32 k = 0; k < GOALS; k++) {
+    const u8 *g = header + QFILE_GOAL + k * 8;
+    if ((*(const u32 *)g & 3) == GOAL_DELIVERY_FILE && *(const u16 *)(g + 4) == item) return 1;
   }
   return 0;
 }
@@ -643,7 +654,8 @@ static void tie_quest(u8 *header) {
   tie_gathered(header);
   piles = gathering;
   /* A slaying of something else isn't about the large monster that happens to be there. */
-  const int hunt = header[QFILE_TYPE] != DELIVERY && !sneakable(header, 0);
+  slaying = slays_small(header);
+  const int hunt = header[QFILE_TYPE] != DELIVERY && !slaying;
   /* A training quest's are its rewards alone: what it's played for, not its monster's parts. */
   if (!training) {
     const u8 *r[LARGE_MAX];

@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { codeSegment } from "../src/patches/mips.js";
-import { findFreeSlot, findSharpnessLevel } from "../src/patches/pact.js";
+import { findFreeSlot, findSharpnessLevel, slaysSmall } from "../src/patches/pact.js";
 import {
   GATHERED,
   OWN,
+  bossParts,
   demandCaps,
   pactLevels,
   pactPool,
@@ -15,6 +16,7 @@ import {
   tiedItems,
   trainingTokens,
   type PactPool,
+  type PactQuest,
 } from "../src/patches/pact-pool.js";
 import {
   encodeDrops,
@@ -74,6 +76,8 @@ import {
   questOffering,
   penalty,
   reward,
+  slay,
+  tally,
   glass,
   JACKPOT,
   COIN_ITEM,
@@ -190,13 +194,7 @@ test("a piece made from the quest's own materials comes up far more than another
     const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
     q.perks(PERK.armory);
     if (owned) q.cpu.setU32(EQUIPMENT_BOX, owned);
-    const seen = { kris: 0, axe: 0 };
-    for (let n = 1; n <= 800; n++) {
-      const list = next(q, n);
-      seen.kris += list.filter(reward(/^Bone Kris$/)).length;
-      seen.axe += list.filter(reward(/^Bone Axe$/)).length;
-    }
-    return seen;
+    return tally(q, 800, { kris: "Bone Kris", axe: "Bone Axe" });
   };
   const both = count([hunted, other]);
   // 100 to 10, the 10 either.
@@ -206,6 +204,149 @@ test("a piece made from the quest's own materials comes up far more than another
   assert.ok(none.kris < none.axe * 2 && none.axe < none.kris * 2, JSON.stringify(none));
   const had = count([hunted, other], 0x0028_0501);
   assert.ok(had.axe > had.kris * 3, `related but owned, a new one: ${JSON.stringify(had)}`);
+});
+
+test("a piece made from a boss's parts comes only from a quest that gives one", () => {
+  const bow = { ...POOL[0]![3]![0]!, name: "White Bow", boss: true };
+  const axe = { ...POOL[0]![3]![0]!, id: 41, name: "Bone Axe", materials: [901] };
+  /** How often 300 windows offer the boss's bow and the other piece. */
+  const count = (pieces: PactPool[0][0]) => {
+    const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
+    q.perks(PERK.armory);
+    return tally(q, 300, { bow: "White Bow", axe: "Bone Axe" });
+  };
+  const other = count([{ ...bow, materials: [801] }, axe]);
+  assert.equal(other.bow, 0, "the quest's rest, and any piece, leave it out");
+  assert.ok(other.axe > 50, JSON.stringify(other));
+  const own = count([{ ...bow, materials: [202] }, axe]); // the hunt's monster drops it
+  assert.ok(own.bow > own.axe * 5, JSON.stringify(own));
+  assert.equal(count([{ ...bow, materials: [801] }]).bow, 0, "not where it's the only piece");
+});
+
+test("a boss's parts are what only bosses drop", () => {
+  const drop = (emId: number | undefined, itemId: number) => ({
+    band: "high" as const,
+    emId,
+    itemId,
+  });
+  const drops = [
+    drop(71, 801), // White Fatalis's horn
+    drop(2, 784),
+    drop(36, 784), // Fatalis and Crimson Fatalis
+    drop(7, 600),
+    drop(11, 600), // Rathalos too
+    drop(76, 803), // Akantor's
+    drop(88, 809), // Ukanlos's
+    drop(55, 704), // Shen Gaoren's: no boss here
+    drop(undefined, 500), // a quest's reward
+    drop(71, 0),
+  ];
+  assert.deepEqual([...bossParts(drops)], [801, 784, 803, 809]);
+});
+
+test("the pool has a boss's pieces for its own quests alone, tied by its parts", () => {
+  const ROAST = { band: "high" as const, stars: 8, items: new Set([10]), own: new Set([10]) };
+  const fatalis = { ...ROAST, items: new Set([784]), own: new Set([784]) };
+  const others = Array.from({ length: 20 }, (_, n) => ({
+    ...ROAST,
+    items: new Set([100 + n]),
+    own: new Set([100 + n]),
+  }));
+  const piece = (id: number, name: string, materials: number[]) => ({
+    type: 6,
+    id,
+    name,
+    rarity: 5, // shown as 6: what a rank of one star level pays
+    materials,
+  });
+  const gear = [piece(1, "Mask", [10, 784]), piece(2, "Bow", [10])];
+  const pieces = (quests: PactQuest[]) =>
+    pactPool(
+      new Map(),
+      gear,
+      new Rng("fatalis"),
+      new Map(),
+      new Map(),
+      quests,
+      new Set(),
+      new Set(),
+      new Set([784]),
+    )[1]![3]!;
+  assert.deepEqual(
+    pieces([ROAST, ...others]).map((e) => e.name),
+    ["Bow"],
+    "not to fill a rarity, nor for a hunt that gives its other materials",
+  );
+  const [mask, bow] = pieces([ROAST, fatalis, ...others]);
+  assert.deepEqual([mask!.name, mask!.materials, mask!.boss], ["Mask", [784], true]);
+  assert.deepEqual([bow!.name, bow!.materials, bow!.boss], ["Bow", [10], false]);
+  const gatherable = { ...ROAST, own: undefined, gathered: new Set([784]) };
+  assert.ok(
+    pieces([ROAST, gatherable, ...others]).every((e) => !e.boss),
+    "a part that's gathered too ties nothing to the boss",
+  );
+});
+
+test("a slaying of small monsters pays its rank's top rarity next to never, a hunt as ever", () => {
+  const piece = (id: number, name: string, rarity: number) => ({
+    ...POOL[0]![3]![0]!,
+    id,
+    name,
+    rarity,
+    materials: [900 + id],
+  });
+  const pool: PactPool = [
+    [[], [], [], [piece(40, "Good Sword", 4), piece(41, "Top Sword", 5)]],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  const SMALL = 63;
+  /** What `windows` offer at rarities `low` to `high`; `target` is what a slaying is to slay. */
+  const count = (windows: number, low: number, high: number, target?: number) => {
+    const q = quest(pool, [LARGE], Buffer.alloc(3 * 16, low | (high << 4)));
+    q.perks(PERK.armory);
+    return tally(q, windows, { good: "Good Sword", top: "Top Sword" }, () => {
+      if (target === undefined) return;
+      slay(q, target);
+      // A trigger on small monsters' deaths, as the Vespoid Queen's quests have: not what's to slay.
+      q.cpu.load(HEADER + 0x28, [1, SMALL | (9 << 16)]);
+    });
+  };
+  const hunt = count(600, 4, 5);
+  assert.ok(hunt.top > 50 && hunt.good < hunt.top * 2, JSON.stringify(hunt));
+  const large = count(600, 4, 5, LARGE);
+  assert.ok(large.top > 50, `a slaying of the large monster is a hunt: ${JSON.stringify(large)}`);
+  const slaying = count(600, 4, 5, SMALL);
+  assert.ok(slaying.good > 100 && slaying.top < slaying.good / 40, JSON.stringify(slaying));
+  const last = count(1500, 5, 5, SMALL);
+  assert.ok(
+    last.good > 200 && last.top > 0 && last.top < last.good / 20,
+    `at the rank's last stars, the rarity below: ${JSON.stringify(last)}`,
+  );
+});
+
+test("the pool's pieces for a slaying of small monsters stop short of the rank's top rarity", () => {
+  const blade = (id: number, rarity: number, material: number) => ({
+    type: 5,
+    id,
+    name: `Blade ${id}`,
+    rarity: rarity - 1,
+    materials: [material],
+  });
+  const gear = [
+    ...[4, 4, 4, 4, 5, 5, 5, 5].map((rarity, k) => blade(1 + k, rarity, 10)),
+    // Enough of nobody's that a rarity isn't filled with the quest's own.
+    ...Array.from({ length: 200 }, (_, k) => blade(100 + k, 4, 99)),
+  ];
+  const tied = (slaying: boolean) => {
+    const pool = pactPool(new Map(), gear, new Rng("slay"), new Map(), new Map(), [
+      { band: "low", stars: 1, items: new Set([1]) },
+      { band: "low", stars: 5, items: new Set([10]), slaying },
+    ]);
+    return pool[0]![3]!.filter((e) => e.materials!.includes(10)).map((e) => e.rarity);
+  };
+  assert.ok(tied(true).filter((r) => r === 4).length >= RELATED_PIECES);
+  assert.ok(!tied(false).includes(4), "a hunt at those stars has the top's alone");
 });
 
 test("a piece made from the hunted monster's own parts comes up over twice as often as one from the rest", () => {
@@ -232,19 +373,9 @@ test("a piece made from the hunted monster's own parts comes up over twice as of
   /** What 1200 windows offer; `target` is what a slaying is to slay, none for a hunt. */
   const count = (target?: number) => {
     const q = quest(pool, [LARGE], ANY_LEVEL, drops);
-    const seen = { own: 0, shared: 0 };
-    for (let n = 1; n <= 1200; n++) {
-      q.setUpQuest(90000 + n);
-      if (target !== undefined) {
-        q.cpu.setU8(HEADER + 0x4c, 1);
-        q.cpu.load(HEADER + 0x28, [1, target | (1 << 16)]);
-      }
-      q.settle();
-      const list = offers(q.frame());
-      seen.own += list.filter(reward(/^Own Sword$/)).length;
-      seen.shared += list.filter(reward(/^Shared Sword$/)).length;
-    }
-    return seen;
+    return tally(q, 1200, { own: "Own Sword", shared: "Shared Sword" }, () => {
+      if (target !== undefined) slay(q, target);
+    });
   };
   // 70 to 30, and 10 for either.
   const hunt = count();
@@ -1597,15 +1728,46 @@ const ACCOUNT_ITEMS = [
 
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
+  let game: ReturnType<typeof loadGame> | undefined;
+  const load = () => {
+    if (game) return game;
+    const source = openDisc(disc.path);
+    return (game = loadGame(source, new PatchableImage(source).iso));
+  };
+
   test(
     `${region}: the item table marks exactly the Account Items`,
     { skip: disc.skip },
     async () => {
-      const source = openDisc(disc.path);
-      const game = await loadGame(source, new PatchableImage(source).iso);
+      const game = await load();
       const values = readItemValues(game.eboot, findItemTable(game)!);
       const marked = [...values].filter(([, v]) => v.account).map(([id]) => id);
       assert.deepEqual(marked, ACCOUNT_ITEMS);
+    },
+  );
+
+  test(
+    `${region}: the quests to slay small monsters, whatever large ones are there`,
+    { skip: disc.skip },
+    async () => {
+      const { quests } = await load();
+      const small = new Map(
+        quests.map((q) => [q.parsed.header.questId, slaysSmall(q.file.payload, q.parsed)]),
+      );
+      for (const [id, slays] of [
+        [11101, true], // Remobras, an Iodrome there
+        [10410, true], // Shakalakas, a Blue Yian Kut-Ku there
+        [10107, true], // Blangos, a Bulldrome there
+        [3, true], // the same
+        [10412, true], // Remobras alone
+        [2013, false], // the Vespoid Queen
+        [3007, false],
+        [11004, false],
+        [1211, false], // Kirin
+        [2227, false], // White Fatalis
+        [1213, false], // Kushala Daora
+      ] as const)
+        assert.equal(small.get(id), slays, `${id}`);
     },
   );
 }

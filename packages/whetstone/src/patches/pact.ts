@@ -111,7 +111,7 @@ import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
-import { parseQuest, readObjectives, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
+import { parseQuest, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
 import { ARMOR_SLOTS } from "mhfu-extract/src/tables/armor.js";
 import {
   readEquipmentCreate,
@@ -163,6 +163,7 @@ import { prepareAdded } from "./pact-added.js";
 import { prepareInfest } from "./pact-infest.js";
 import { findRecovery } from "./pact-rest.js";
 import { findSoundExterns } from "./send-all.js";
+import { GOAL_MONSTER, readGoals, TYPE_SLAY, type Goal } from "../game/goals.js";
 import { isPlayable, questTier } from "../game/tiers.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
@@ -180,11 +181,10 @@ import {
   ARMOR_BOX_TYPE,
   DELIVERY,
   MELEE_BOX_TYPE,
-  OBJECTIVE_MONSTER,
   type PactQuest,
   RANGED_BOX_TYPE,
-  SLAY,
   TIED_ITEMS,
+  bossParts,
   demandCaps,
   ownParts,
   pactLevels,
@@ -490,16 +490,14 @@ export const pactObjects = () => [
 ];
 
 /**
- * Whether the quest is about its large monsters: not a delivery, nor a
- * slaying of something else with one about (`blob/pact.c`, `sneakable`).
+ * Whether the quest is to slay small monsters: something none of its large
+ * ones is, by its goals (`blob/pact.c`, `slays_small`).
  */
-function huntsLarge(payload: Buffer, quest: ParsedQuest): boolean {
-  const type = quest.header.questType & 0xff;
-  const [first, second] = readObjectives(new BinaryReader(payload));
-  if (type !== SLAY || first!.kind !== OBJECTIVE_MONSTER) return type !== DELIVERY;
-  return [first!, second!].some(
-    (o) => o.kind === OBJECTIVE_MONSTER && quest.largeMonsters.some((m) => m.monsterId === o.id),
-  );
+export function slaysSmall(payload: Buffer, quest: ParsedQuest): boolean {
+  const goals = readGoals(payload);
+  const names = (g: Goal) => (g.flags & GOAL_MONSTER) !== 0;
+  if ((quest.header.questType & 0xff) !== TYPE_SLAY || !names(goals[0]!)) return false;
+  return !goals.some((g) => names(g) && quest.largeMonsters.some((m) => m.monsterId === g.id));
 }
 
 /** What each piece's recipes take, crafting and upgrades, by box type and ID (`pieceKey`). */
@@ -748,19 +746,20 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         );
         const items = [...monsters, ...now.rewards.flatMap((t) => t.items.map((i) => i.itemId))];
         const tieable = (ids: number[]) => new Set(ids.filter((id) => id > 0 && id < TIED_ITEMS));
-        const points =
-          (now.header.questType & 0xff) === DELIVERY
-            ? tieable(readGatheringItems(payload, now).items)
-            : new Set<number>();
-        const own = new Set(
-          huntsLarge(payload, now) ? monsters.filter((id) => parts.get(tier.band)?.has(id)) : [],
-        );
+        const delivery = (now.header.questType & 0xff) === DELIVERY;
+        const points = delivery
+          ? tieable(readGatheringItems(payload, now).items)
+          : new Set<number>();
+        const slaying = slaysSmall(payload, now);
+        const hunt = !delivery && !slaying;
+        const own = new Set(hunt ? monsters.filter((id) => parts.get(tier.band)?.has(id)) : []);
         return [
           {
             ...tier,
             items: tieable(items),
             ...(points.size > 0 && { gathered: points }),
             ...(own.size > 0 && { own }),
+            slaying,
           },
         ];
       });
@@ -783,6 +782,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         quests,
         new Set(drops.map((d) => d.itemId)),
         tokens,
+        bossParts(drops),
       );
       data.rf_pact_pool = encodePactPool(pool);
       data.rf_pact_tokens = encodeTokens(tokens);
