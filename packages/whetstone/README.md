@@ -222,6 +222,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`house.onQuest`](docs/village.md#enter-house-on-a-quest)                    | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                                                                                    |
 | [`village.peddlerStraps`](docs/village.md#peddlers-strap-colors)             | on       | The Peddling Granny's straps are colored by her stock                                                                                                                                                                          |
 | [`house.chefBubbles`](docs/village.md#chef-present-bubbles)                  | on       | A kitchen chef with a present for you has a speech bubble                                                                                                                                                                      |
+| [`house.chefDuel`](docs/chef-cook-off.md)                                    | on       | A Cook-off row on the Felyne Kitchen's board: one of your chefs takes on a rival chef, for experience                                                                                                                          |
 | [`house.renameComrades`](docs/village.md#rename-felyne-comrades)             | on       | A Felyne Comrade at full Fondness can be renamed with SELECT in the Comrade list                                                                                                                                               |
 | [`house.stayInBed`](docs/village.md#stay-in-bed)                             | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                                                                                            |
 | [`house.bedCycle`](docs/village.md#resting-moves-the-village-on)             | on       | Resting in your house's bed moves the village on like clearing a quest: the Peddling Granny's stock, who is about and the farm change                                                                                          |
@@ -285,6 +286,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The Item Box](docs/item-box.md): Put all
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
+- [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 - [Loading](docs/loading.md): Load pacing
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest

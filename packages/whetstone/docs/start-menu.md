@@ -173,6 +173,9 @@ in game from the START menu's Whetstone entry.
   480×272 white quad over the scene.
 - `RF_HOOK_FLASH` (`11`) hooks the entry of that draw routine and clears
   `+0x3A0` when the setting is on.
+- The blob's own flashes ask `rf_light_sensitivity_on`: the damage numbers'
+  strobe, the pact window's and the white flash of a
+  [cook-off](chef-cook-off.md)'s shouts.
 
 ## Swap × and ○
 
