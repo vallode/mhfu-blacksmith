@@ -4,6 +4,16 @@ import { HEADER } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { MODE, monsterHpObjects } from "../src/patches/monster-hp.js";
 import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob, spawnRecords } from "./game.js";
+import {
+  RED,
+  YELLOW,
+  crowns,
+  fills,
+  gauge,
+  recordGauges,
+  rows,
+  type Draw,
+} from "./monster-gauge.js";
 import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0883f270;
@@ -14,7 +24,6 @@ const EXTERNS = {
   rf_monsters: 0x09c121b0,
   rf_em_chunks: 0x09bb89b0,
   rf_hud_frame: 0x0882ac18,
-  rf_hud_cap: 0x0882a9dc,
   rf_hud_fill: 0x0882d6f0,
   rf_map_shows: 0x08844578,
   rf_hud_sprite: 0x0882af70,
@@ -32,19 +41,6 @@ const GREAT_THUNDERBUG = 56;
 const KUT_KU = 6;
 const BLUE_KUT_KU = 38;
 const RAJANG = 11;
-/** The HUD's crown sprites (31 silver, 32 gold) as the stretching routine reads them. */
-const SILVER = [216, 52, 16, 12, -0x7fff, 0];
-const GOLD = [232, 52, 16, 12, -0x7fff, 0];
-
-interface Draw {
-  what: "frame" | "cap" | "fill" | "sprite";
-  x: number;
-  y: number;
-  w?: number;
-  h?: number;
-  colour?: number[];
-  sprite?: number[];
-}
 
 /** The blob, the hooks and a quest in a CPU: the HUD routines record what they draw. */
 function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true } = {}) {
@@ -73,23 +69,12 @@ function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true }
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const draws: Draw[] = [];
-  cpu.native.set(EXTERNS.rf_hud_frame, () => {
-    assert.equal(arg(0), HUD);
-    draws.push({ what: "frame", x: arg(1), y: arg(2), w: arg(3) });
-    return 0;
-  });
-  cpu.native.set(EXTERNS.rf_hud_cap, () => (draws.push({ what: "cap", x: arg(1), y: arg(2) }), 0));
-  cpu.native.set(EXTERNS.rf_hud_fill, () => {
-    draws.push({ what: "fill", x: arg(1), y: arg(2), w: arg(3), colour: [arg(5), arg(6), arg(7)] });
-    return 0;
-  });
-  // The stretching sprite routine reads its record as the game does: table + index × 12.
-  cpu.native.set(EXTERNS.rf_hud_sprite, () => {
-    const record = (EXTERNS.rf_hud_sprites + Math.imul(cpu.reg[9]!, 12)) >>> 0;
-    const sprite = [0, 2, 4, 6, 8, 10].map((k) => (cpu.u16(record + k) << 16) >> 16);
-    draws.push({ what: "sprite", x: arg(1), y: arg(2), w: arg(3), h: cpu.reg[8]! >>> 0, sprite });
-    return 0;
-  });
+  const { rf_hud_frame, rf_hud_fill, rf_hud_sprite, rf_hud_sprites } = EXTERNS;
+  recordGauges(
+    cpu,
+    { frame: rf_hud_frame, fill: rf_hud_fill, sprite: rf_hud_sprite, sprites: rf_hud_sprites },
+    draws,
+  );
   const painted = new Set<number>();
   cpu.native.set(EXTERNS.rf_map_shows, () => (painted.has(arg(1)) ? 1 : 0));
   const record = spawnRecords(cpu, EXTERNS);
@@ -104,8 +89,7 @@ function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true }
   for (const em of [KUT_KU, BLUE_KUT_KU, RAJANG]) {
     cpu.setU8(EXTERNS.rf_em_chunks + em * 0x1d0 + 0x14f, 1);
   }
-  // The HUD's crown sprites, and the crown table as the EU disc has these entries.
-  cpu.write(EXTERNS.rf_hud_sprites + 31 * 12, sprite(216, 52, 16, 12));
+  // The HUD's gold crown sprite, and the crown table as the EU disc has these entries.
   cpu.write(EXTERNS.rf_hud_sprites + 32 * 12, sprite(232, 52, 16, 12));
   const groups = 0x0899c000;
   const crownEntry = (i: number, em: number, members: number[], [silver, gold, mini]: number[]) => {
@@ -153,64 +137,43 @@ function sprite(u: number, v: number, w: number, h: number) {
   return record;
 }
 
-const fills = (draws: Draw[]) => draws.filter((d) => d.what === "fill");
-/** The crown sprites: the only sprites drawn right of the left cap. */
-const crowns = (draws: Draw[]) => draws.filter((d) => d.what === "sprite" && d.x > 100);
-
-test("a large monster gets a short gauge on the left, capped at both ends", () => {
+test("a large monster gets a short gauge, from a post like the clock's to the stamina bar's cap", () => {
   const q = quest("always");
   q.monster(0, LARGE, 300, 480);
-  assert.deepEqual(q.frame(), [
-    { what: "frame", x: 28, y: 92, w: 80 },
-    // The stamina gauge's cap (sprite 6 at 52, 44), read right to left.
-    { what: "sprite", x: 4, y: 92, w: 24, h: 12, sprite: [76, 44, -24, 12, -0x7fff, 0] },
-    { what: "cap", x: 108, y: 92 },
-    { what: "fill", x: 28, y: 93, w: 50, colour: [0xc0, 0x10, 0x10] },
-  ]);
+  assert.deepEqual(q.frame(), gauge(91, 60));
 });
 
-test("a crown-sized monster gets the HUD's crown over its gauge's right end, as the Guild Card decides", () => {
+test("the largest and the smallest monsters get the gold crown in the cap's place, as the Guild Card decides", () => {
   const q = quest("always");
   const m = q.monster(0, LARGE, 300, 480);
   // Giadrome: a mini crown at 90 or less, silver from 119, gold from 123.
   const at = (size: number) => {
     q.cpu.setU16(m + 0x274, size);
-    return crowns(q.frame());
+    return q.frame();
   };
-  assert.deepEqual(at(123), [{ what: "sprite", x: 106, y: 90, w: 16, h: 12, sprite: GOLD }]);
-  // Drawn after the right cap, so it sits on top of it.
-  const order = q.frame().map((d) => d.what);
-  assert.ok(order.lastIndexOf("sprite") > order.indexOf("cap"));
-  assert.deepEqual(at(125), [{ what: "sprite", x: 106, y: 90, w: 16, h: 12, sprite: GOLD }]);
-  assert.deepEqual(at(122), [{ what: "sprite", x: 106, y: 90, w: 16, h: 12, sprite: SILVER }]);
-  assert.deepEqual(at(119), [{ what: "sprite", x: 106, y: 90, w: 16, h: 12, sprite: SILVER }]);
-  assert.deepEqual(at(118), []);
-  assert.deepEqual(at(100), []);
-  assert.deepEqual(at(91), []);
-  // No mini crown sprite: the gold one, smaller, with the same centre.
-  assert.deepEqual(at(90), [{ what: "sprite", x: 108, y: 91, w: 12, h: 9, sprite: GOLD }]);
-  assert.deepEqual(at(75), [{ what: "sprite", x: 108, y: 91, w: 12, h: 9, sprite: GOLD }]);
-  // 0 is no size yet, not a tiny monster.
-  assert.deepEqual(at(0), []);
+  for (const size of [123, 125, 90, 75]) {
+    assert.deepEqual(at(size), gauge(91, 60, { crown: true }), `size ${size}`);
+  }
+  // Silver is no extreme, and 0 is no size yet, not a tiny monster.
+  for (const size of [122, 119, 118, 100, 91, 0]) {
+    assert.deepEqual(at(size), gauge(91, 60), `size ${size}`);
+  }
 });
 
 test("without the disc's crown code the gauge still shows, with no crowns", () => {
   const q = quest("always", { crownCode: false });
   q.monster(0, LARGE, 300, 480, 125);
   const draws = q.frame();
-  assert.equal(fills(draws)[0]!.w, 50);
+  assert.equal(fills(draws)[0]!.w, 60);
   assert.deepEqual(crowns(draws), []);
 });
 
 test("a subspecies takes its group's crown entry, and a monster without thresholds gets none", () => {
   const q = quest("always");
   q.monster(0, BLUE_KUT_KU, 100, 100, 122);
-  q.monster(1, KUT_KU, 100, 100, 114);
+  q.monster(1, KUT_KU, 100, 100, 121);
   q.monster(2, RAJANG, 100, 100, 50);
-  assert.deepEqual(crowns(q.frame()), [
-    { what: "sprite", x: 106, y: 90, w: 16, h: 12, sprite: GOLD },
-    { what: "sprite", x: 106, y: 104, w: 16, h: 12, sprite: SILVER },
-  ]);
+  assert.deepEqual(crowns(q.frame()), [91]);
 });
 
 test("the crown goes with the gauge: none for a monster whose gauge isn't drawn", () => {
@@ -249,21 +212,18 @@ test("a captured monster's gauge goes, though it has health left", () => {
   assert.equal(fills(q.frame()).length, 2);
   // The capture code sets 8 in the record's state; a monster with no record keeps its gauge.
   q.record(captured, 8);
-  assert.deepEqual(
-    q.frame().filter((d) => d.what === "frame"),
-    [{ what: "frame", x: 28, y: 92, w: 80 }],
-  );
-  assert.equal(fills(q.frame())[0]!.w, 20);
+  assert.deepEqual(rows(q.frame()), [91]);
+  assert.equal(fills(q.frame())[0]!.w, 24);
 });
 
 test("without the disc's capture code, or outside a quest, a captured monster keeps its gauge", () => {
   const q = quest("always", { captureCode: false });
   q.record(q.monster(0, LARGE, 300, 480), 8);
-  assert.equal(fills(q.frame())[0]!.w, 50);
+  assert.equal(fills(q.frame())[0]!.w, 60);
   const r = quest("always");
   r.record(r.monster(0, LARGE, 300, 480), 8);
   r.cpu.setU32(EXTERNS.rf_quest, 0);
-  assert.equal(fills(r.frame())[0]!.w, 50);
+  assert.equal(fills(r.frame())[0]!.w, 60);
 });
 
 test("the gauge shows only while the map shows the monster, in the painted mode", () => {
@@ -271,7 +231,7 @@ test("the gauge shows only while the map shows the monster, in the painted mode"
   const m = q.monster(0, LARGE, 480, 480);
   assert.deepEqual(q.frame(), []);
   q.painted.add(m);
-  assert.equal(fills(q.frame())[0]!.w, 80);
+  assert.equal(fills(q.frame())[0]!.w, 96);
 });
 
 test("off draws nothing, and a mode chosen in game wins over the disc's", () => {
@@ -281,39 +241,34 @@ test("off draws nothing, and a mode chosen in game wins over the disc's", () => 
   // `struct rf_save_data`'s monster_hp (`blob/rf.h`): the menu's choice + 1.
   const setting = saved("monster_hp");
   q.cpu.setU8(setting, 3); // always
-  assert.equal(fills(q.frame())[0]!.w, 50);
+  assert.equal(fills(q.frame())[0]!.w, 60);
   q.cpu.setU8(setting, 2); // on the map
   assert.deepEqual(q.frame(), []);
   q.painted.add(m);
-  assert.equal(fills(q.frame())[0]!.w, 50);
+  assert.equal(fills(q.frame())[0]!.w, 60);
 });
 
 test("damage leaves a yellow trail that drains a pixel a frame", () => {
   const q = quest("always");
   const m = q.monster(0, LARGE, 480, 480);
   q.frame();
-  q.cpu.setU16(m + 0x2e4, 300); // 50 of 80 px
-  const yellow = [0xf0, 0xf0, 0x00];
+  q.cpu.setU16(m + 0x2e4, 300); // 60 of 96 px
   assert.deepEqual(fills(q.frame()), [
-    { what: "fill", x: 78, y: 93, w: 30, colour: yellow },
-    { what: "fill", x: 28, y: 93, w: 50, colour: [0xc0, 0x10, 0x10] },
+    { what: "fill", x: 73, y: 95, w: 36, h: 3, colour: YELLOW },
+    { what: "fill", x: 13, y: 95, w: 60, h: 3, colour: RED },
   ]);
-  assert.equal(fills(q.frame())[0]!.w, 29);
-  for (let k = 0; k < 28; k++) q.frame();
+  assert.equal(fills(q.frame())[0]!.w, 35);
+  for (let k = 0; k < 34; k++) q.frame();
   assert.deepEqual(
     fills(q.frame()).map((d) => d.colour),
-    [[0xc0, 0x10, 0x10]],
+    [RED],
   );
 });
 
 test("at most three gauges, stacked a row apart", () => {
   const q = quest("always");
   for (let slot = 0; slot < 5; slot++) q.monster(slot, LARGE, 100, 100);
-  const frames = q.frame().filter((d) => d.what === "frame");
-  assert.deepEqual(
-    frames.map((d) => d.y),
-    [92, 106, 120],
-  );
+  assert.deepEqual(rows(q.frame()), [91, 103, 115]);
 });
 
 test("nothing is drawn while the HUD hides the gauges or outside game_task", () => {
@@ -347,7 +302,7 @@ test("the hooks keep the caller's registers, and do nothing when the blob doesn'
   q.monster(0, LARGE, 100, 100);
   for (const r of [16, 17, 18, 19, 20, 21, 22, 23, 30]) q.cpu.reg[r] = 0x1000 + r;
   q.cpu.reg[29] = 0x09fff000;
-  assert.equal(q.frame().length, 4);
+  assert.deepEqual(q.frame(), gauge(91, 96));
   for (const r of [16, 17, 18, 19, 20, 21, 22, 23, 30]) assert.equal(q.cpu.reg[r], 0x1000 + r);
   assert.equal(q.cpu.reg[29], 0x09fff000);
 

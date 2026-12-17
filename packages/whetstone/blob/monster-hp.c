@@ -7,11 +7,11 @@
 #include "rf.h"
 #include "rf-util.h"
 #include "captured.h"
+#include "monster-gauge.h"
 
 /* Found per disc (src/patches/monster-hp.ts). */
 extern const u8 rf_em_chunks[];      /* game_task's per-species table */
 extern const u8 rf_hud_frame[];      /* frame(hud, x, y, w, h, sprite) */
-extern const u8 rf_hud_cap[];        /* cap(hud, x, y, sprite) */
 extern const u8 rf_hud_fill[];       /* fill(hud, x, y, w, h, r, g, b) */
 extern const u8 rf_map_shows[];      /* the map's test: does it show this monster? (hud, m) */
 extern const u8 rf_hud_sprite[];     /* sprite(hud, x, y, w, h, sprite): a sprite stretched to w×h */
@@ -39,85 +39,27 @@ static u32 mode(void) {
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
 #define HUD_GAUGES_HIDDEN 2
 
-/*
- * Layout: a short gauge in the stamina gauge's style (its frame and its
- * end cap, the cap mirrored on the left too) per monster, stacked on the
- * left edge under the hunter's name plate, and a crown over its right end
- * cap when the monster's size makes one.
- */
-#define FRAME_SPRITE 4
-#define CAP_SPRITE 6
-#define CAP_U 52 /* sprite 6's place in the HUD texture, to mirror it */
-#define CAP_V 44
-#define CAP_W 24
-#define CAP_H 12
-#define CAP_TEXTURE 0x8001
-#define X (4 + CAP_W)
-#define Y 92
-#define ROW 14
-#define WIDTH 80
-#define HEIGHT 8
-#define FILL_Y 1
-#define FILL_H 2
-#define ROWS 3
+#define ROWS 3 /* gauges (monster-gauge.h), stacked under the hunter's name plate */
 
 /*
- * The mirrored cap: a sprite record of the table's 12-byte format with a
- * negative width, so the stretching sprite routine reads the cap right to
- * left. The routine reaches it by an index past the table's end.
+ * Whether a monster of this size is one of the extremes: as large as the Guild
+ * Card's gold crown or as small as its mini one, as it decides (EBOOT 0x08853F84).
  */
-static struct {
-  s16 u, v, w, h;
-  u16 texture, set;
-} __attribute__((aligned(4))) left_cap = {CAP_U + CAP_W, CAP_V, -CAP_W, CAP_H, CAP_TEXTURE, 0};
-
-/* The HUD's own colours: the hunter's red (health lost) and the stamina yellow. */
-#define HP_R 0xc0
-#define HP_G 0x10
-#define HP_B 0x10
-#define TRAIL_R 0xf0
-#define TRAIL_G 0xf0
-#define TRAIL_B 0x00
-
-/*
- * The crown mark: the HUD texture's own crowns (sprites 31 and 32, 16×12),
- * drawn over the right end cap, overlapping the gauge's end and centred on
- * the bar's height. It has no mini crown: that's the gold one, smaller,
- * with the same centre.
- */
-#define CROWN_CENTRE_X (X + WIDTH + 6)
-#define CROWN_TOP(h) (((7 - (s32)(h)) / 2)) /* from the row's y: the bar's middle is y + 3.5 */
-#define CROWN_W 16
-#define CROWN_H 12
-#define MINI_W 12
-#define MINI_H 9
-
-#define NO_CROWN 0
-#define MINI 1
-#define SILVER 2
-#define GOLD 3
-
-/* The crown the Guild Card would give a monster of this size, as it decides (EBOOT 0x08853F84). */
-static u32 crown(u32 em, u32 size) {
+static int crowned(u32 em, u32 size) {
   /* 0 is no size yet: game_task checks for it too (0x09ACBF60). */
-  if (!rf_crowns || !rf_crown_groups || size == 0) return NO_CROWN;
+  if (!rf_crowns || !rf_crown_groups || size == 0) return 0;
   for (u32 i = 0; i < CROWN_ENTRIES; i++) {
     const u8 *entry = rf_crowns + i * CROWN_BYTES;
-    s32 silver = *(const s16 *)(entry + CROWN_SILVER);
     s32 gold = *(const s16 *)(entry + CROWN_GOLD);
     s32 mini = *(const s16 *)(entry + CROWN_MINI);
-    if (!silver && !gold && !mini) continue;
+    if (!gold && !mini) continue;
     const u8 *group = rf_crown_groups[entry[CROWN_GROUP]];
     if (!group) continue;
     for (u32 k = 0; k < EM_SPECIES && group[k] != CROWN_GROUP_END; k++) {
-      if (group[k] != em) continue;
-      if ((s32)size <= mini) return MINI;
-      if ((s32)size >= gold) return GOLD;
-      if ((s32)size >= silver) return SILVER;
-      return NO_CROWN;
+      if (group[k] == em) return (s32)size <= mini || (s32)size >= gold;
     }
   }
-  return NO_CROWN;
+  return 0;
 }
 
 /* Per manager slot: who was there and how much of the bar the trail still shows. */
@@ -128,28 +70,24 @@ static int is_large(u32 em) { return rf_em_is_large(rf_em_chunks, em); }
 
 typedef u32 (*map_shows_fn)(u8 *hud, u8 *m);
 
-/* The sprite index the routine turns into `record`: index × 12 wraps to the offset (× 0xAAAAAAAB is ÷ 3). */
-static u32 sprite_index(const void *record) {
-  return (((u32)record - (u32)rf_hud_sprites) >> 2) * 0xaaaaaaabu;
-}
-
-static void fill(u8 *hud, u32 x, u32 y, u32 w, u32 r, u32 g, u32 b) {
-  if (w) rf_call8(rf_hud_fill, (u32)hud, x, y, w, FILL_H, r, g, b);
-}
+static const struct gauge_hud gauge_hud = {rf_hud_frame, rf_hud_fill, rf_hud_sprite, rf_hud_sprites};
 
 /* perks-vitals.c, when the Guild perks are in (weak: 0 otherwise): the pixels Watchful Eye's line takes while it shows. */
 __attribute__((weak)) u32 rf_comrade_gauge(void);
+/* Likewise: whether an owned Vitals perk shows this monster's health, whatever the mode. */
+__attribute__((weak)) int rf_vitals_shows(const u8 *monster);
+/* Its presence leaves the Vitals perks' gauges to this, so no two are drawn in one place. */
+void rf_monster_gauges(void) {}
 
 static void draw(u8 *hud) {
   const u32 now = mode();
-  if (now == MODE_OFF || now >= MODES) return;
+  if (now >= MODES || (now == MODE_OFF && !rf_vitals_shows)) return;
   if (*(u32 *)(hud + HUD_FLAGS) & HUD_GAUGES_HIDDEN) return;
   if (!rf_game_task_loaded()) return;
   u8 *manager = *rf_monsters;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!manager || !hunter) return;
   u16 area = *(u16 *)(hunter + UNIT_AREA);
-  u32 always = now == MODE_ALWAYS;
   u32 row = 0;
   for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
@@ -159,26 +97,16 @@ static void draw(u8 *hud) {
     u32 max = *(u16 *)(m + UNIT_HP_MAX);
     if (max == 0 || hp <= 0 || captured(m)) continue;
     if (rf_pact_cloaked && rf_pact_cloaked(m)) continue; /* the Hunter's Pact's Cloaked hides it */
-    if (!always && !(u8)((map_shows_fn)rf_map_shows)(hud, m)) continue;
+    int shows = now == MODE_ALWAYS || (rf_vitals_shows && rf_vitals_shows(m));
+    if (!shows && now == MODE_PAINTED) shows = (u8)((map_shows_fn)rf_map_shows)(hud, m);
+    if (!shows) continue;
     if ((u32)hp > max) hp = (s32)max;
-    u32 w = ((u32)hp * WIDTH + max - 1) / max;
+    u32 w = ((u32)hp * GAUGE_WIDTH + max - 1) / max;
     if (seen[slot] != m || trail[slot] < w) trail[slot] = (u16)w;
     seen[slot] = m;
     if (row == ROWS) continue;
-    u32 y = Y + row * ROW + (rf_comrade_gauge ? rf_comrade_gauge() : 0);
-    rf_call8(rf_hud_frame, (u32)hud, X, y, WIDTH, HEIGHT, FRAME_SPRITE, 0, 0);
-    rf_call8(rf_hud_sprite, (u32)hud, X - CAP_W, y, CAP_W, CAP_H, sprite_index(&left_cap), 0, 0);
-    rf_call8(rf_hud_cap, (u32)hud, X + WIDTH, y, CAP_SPRITE, 0, 0, 0, 0);
-    fill(hud, X + w, y + FILL_Y, trail[slot] - w, TRAIL_R, TRAIL_G, TRAIL_B);
-    fill(hud, X, y + FILL_Y, w, HP_R, HP_G, HP_B);
-    const u32 c = crown(m[UNIT_TYPE], *(u16 *)(m + MONSTER_SIZE));
-    if (c == MINI) {
-      rf_call8(rf_hud_sprite, (u32)hud, CROWN_CENTRE_X - MINI_W / 2, y + CROWN_TOP(MINI_H), MINI_W, MINI_H,
-               GOLD_CROWN_SPRITE, 0, 0);
-    } else if (c != NO_CROWN) {
-      rf_call8(rf_hud_sprite, (u32)hud, CROWN_CENTRE_X - CROWN_W / 2, y + CROWN_TOP(CROWN_H), CROWN_W, CROWN_H,
-               c == GOLD ? GOLD_CROWN_SPRITE : SILVER_CROWN_SPRITE, 0, 0);
-    }
+    u32 y = GAUGE_Y + row * GAUGE_ROW + (rf_comrade_gauge ? rf_comrade_gauge() : 0);
+    gauge_draw(&gauge_hud, hud, y, w, trail[slot], crowned(m[UNIT_TYPE], *(u16 *)(m + MONSTER_SIZE)));
     if (trail[slot] > w) trail[slot]--;
     row++;
   }

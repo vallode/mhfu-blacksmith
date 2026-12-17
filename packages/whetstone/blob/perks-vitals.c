@@ -5,9 +5,8 @@
  * Every "<Monster> Vitals" covers the monster, its subspecies and its rare
  * species, through the same hunt counter rows as Sighting, Tracks, Nerve and
  * Trophy. While one of them is alive in the hunter's area, this draws a short
- * gauge below the name plate, in the health and stamina gauges' style: the
- * stamina gauge's frame (sprite 4), its end cap (sprite 6) mirrored on the
- * left, and a 2-pixel red fill. Up to two are stacked. A dead monster is at
+ * gauge below the name plate (monster-gauge.h), two at most. Where
+ * hud.monsterHp is in, it draws them with its own. A dead monster is at
  * 0 HP and a captured one leaves its spawn record's state at 8, so both lose
  * their gauge.
  *
@@ -23,6 +22,7 @@
  * stays under the plate at every screen ratio.
  */
 #include "rf.h"
+#include "monster-gauge.h"
 
 /* Found per disc (src/patches/perks-vitals.ts); 0 means not built. */
 extern const u8 rf_perks_vitals[];              /* 1 when the game's code was found */
@@ -30,7 +30,6 @@ extern const u8 rf_perks_vitals_game_task[];    /* game_task.ovl's load address 
 extern u8 *const rf_perks_vitals_monsters[];    /* the global holding the monster manager */
 extern const u8 rf_perks_vitals_em_chunks[];    /* game_task's per-species table */
 extern const u8 rf_perks_vitals_hud_frame[];    /* frame(hud, x, y, w, h, sprite) */
-extern const u8 rf_perks_vitals_hud_cap[];      /* cap(hud, x, y, sprite) */
 extern const u8 rf_perks_vitals_hud_fill[];     /* fill(hud, x, y, w, h, r, g, b) */
 extern const u8 rf_perks_vitals_hud_sprite[] __attribute__((weak)); /* sprite(hud, x, y, w, h, sprite), stretched */
 extern const u8 rf_perks_vitals_hud_sprites[];  /* the HUD's sprite table that `sprite` indexes */
@@ -39,40 +38,11 @@ __attribute__((weak)) extern u8 *const rf_felyne_units[]; /* felyne-fling.ts: th
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
 #define VITALS_HUD_GAUGES_HIDDEN 2
 
-/*
- * The gauge: the stamina gauge's frame and cap (sprite 4 and 6), the cap
- * mirrored with a sprite record of our own with a negative width, a 2-pixel
- * red fill, and at most two rows.
- */
-#define VITALS_FRAME_SPRITE 4
-#define VITALS_CAP_SPRITE 6
-#define VITALS_CAP_U 52 /* sprite 6's place in the HUD texture, to mirror it */
-#define VITALS_CAP_V 44
-#define VITALS_CAP_W 24
-#define VITALS_CAP_H 12
-#define VITALS_CAP_TEXTURE 0x8001
-#define VITALS_X (4 + VITALS_CAP_W)
-#define VITALS_Y 92
-#define VITALS_ROW 14
-#define VITALS_WIDTH 80
-#define VITALS_HEIGHT 8
-#define VITALS_FILL_Y 1
-#define VITALS_FILL_H 2
 #define VITALS_ROWS 2
 /* The hunter's health red. */
 #define VITALS_R 0xc0
 #define VITALS_G 0x10
 #define VITALS_B 0x10
-
-/*
- * The mirrored cap: a sprite record in the table's 12-byte format, the
- * stretching routine reading it right to left from the index past the end.
- */
-static struct {
-  s16 u, v, w, h;
-  u16 texture, set;
-} __attribute__((aligned(4))) vitals_left_cap = {
-    VITALS_CAP_U + VITALS_CAP_W, VITALS_CAP_V, -VITALS_CAP_W, VITALS_CAP_H, VITALS_CAP_TEXTURE, 0};
 
 /* A Vitals perk has no hunt counter gate of its own (it wants Tracks), so its
  * name names its monster: the prefix in front of " Vitals", and the counter
@@ -142,11 +112,6 @@ static int vitals_game_task_loaded(void) {
 }
 
 static int vitals_is_large(u32 em) { return rf_em_is_large(rf_perks_vitals_em_chunks, em); }
-
-/* The sprite index the routine turns into `record`: index × 12 wraps to the offset. */
-static u32 vitals_sprite_index(const void *record) {
-  return (((u32)record - (u32)rf_perks_vitals_hud_sprites) >> 2) * 0xaaaaaaabu;
-}
 
 /*
  * Watchful Eye (the Felyne island): the comrade's health, as a line under its name plate,
@@ -226,6 +191,15 @@ static void comrade_gauge_draw(u8 *hud) {
   comrade_line(hud, comrade_green, max, COMRADE_G_R, COMRADE_G_G, COMRADE_G_B);
 }
 
+static const struct gauge_hud vitals_hud = {rf_perks_vitals_hud_frame, rf_perks_vitals_hud_fill,
+                                            rf_perks_vitals_hud_sprite, rf_perks_vitals_hud_sprites};
+
+/* hud.monsterHp's, when it's in: it draws these gauges with its own, asking rf_vitals_shows. */
+__attribute__((weak)) void rf_monster_gauges(void);
+int rf_vitals_shows(const u8 *monster) {
+  return (u32)rf_perks_vitals == 1 && vitals_covers(monster[UNIT_TYPE]);
+}
+
 /* Every HUD frame: a gauge for each owned Vitals' living monster in the area, two at most. */
 static void vitals_draw(u8 *hud) {
   if ((u32)rf_perks_vitals != 1 || !hud) return;
@@ -233,6 +207,7 @@ static void vitals_draw(u8 *hud) {
   if (*(u32 *)(hud + HUD_FLAGS) & VITALS_HUD_GAUGES_HIDDEN) return;
   if (!vitals_game_task_loaded()) return;
   comrade_gauge_draw(hud);
+  if (rf_monster_gauges) return;
   u8 *manager = *rf_perks_vitals_monsters;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!manager || !hunter) return;
@@ -247,16 +222,9 @@ static void vitals_draw(u8 *hud) {
     if (max == 0 || hp <= 0 || !vitals_covers(m[UNIT_TYPE]) || captured(m)) continue;
     if (row == VITALS_ROWS) continue;
     if ((u32)hp > max) hp = (s32)max;
-    const u32 w = ((u32)hp * VITALS_WIDTH + max - 1) / max;
-    const u32 y = VITALS_Y + row * VITALS_ROW + (comrade_shown ? COMRADE_SHIFT : 0);
-    rf_call8(rf_perks_vitals_hud_frame, (u32)hud, VITALS_X, y, VITALS_WIDTH, VITALS_HEIGHT,
-             VITALS_FRAME_SPRITE, 0, 0);
-    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, VITALS_X - VITALS_CAP_W, y, VITALS_CAP_W,
-             VITALS_CAP_H, vitals_sprite_index(&vitals_left_cap), 0, 0);
-    rf_call8(rf_perks_vitals_hud_cap, (u32)hud, VITALS_X + VITALS_WIDTH, y, VITALS_CAP_SPRITE, 0, 0,
-             0, 0);
-    rf_call8(rf_perks_vitals_hud_fill, (u32)hud, VITALS_X, y + VITALS_FILL_Y, w, VITALS_FILL_H,
-             VITALS_R, VITALS_G, VITALS_B);
+    const u32 w = ((u32)hp * GAUGE_WIDTH + max - 1) / max;
+    const u32 y = GAUGE_Y + row * GAUGE_ROW + (comrade_shown ? COMRADE_SHIFT : 0);
+    gauge_draw(&vitals_hud, hud, y, w, w, 0);
     row++;
   }
 }

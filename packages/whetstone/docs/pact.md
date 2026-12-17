@@ -41,38 +41,38 @@ show the item icons) take the place of the quest's description, in every languag
 Quest Details, page 4, "Quest Details:") shows them for the rest of the
 quest. Page 3's fail conditions have room for one more line only.
 
-| Penalty                                 | Weight |
-| --------------------------------------- | ------ |
-| Monsters' attack +30% / +60% / +100%    | 1/2/3  |
-| A third of the time                     | 2      |
-| One cart: a faint fails                 | 3      |
-| No supply box                           | 1      |
-| Frail: health capped at 50              | 2      |
-| Winded: seen, half stamina back         | 1      |
-| Dull blade: a colour lower              | 2      |
-| Brittle blade: twice the wear           | 1      |
-| Deliver 50% more / twice as many        | 2/3    |
-| Hunted: monsters follow you             | 2      |
-| Unseen: being noticed fails             | 2      |
-| Cloaked: monsters turn invisible        | 1/2/3  |
-| Frenzied: rage comes sooner / at once   | 2/3    |
-| Break a part, or fail                   | 2      |
-| Quota: N gathers, or no pay             | 2      |
-| Butterfingers: a hit drops a find       | 2      |
-| Dry: no healing items                   | 3      |
-| No Flash: a flash bomb fails            | 2      |
-| No Traps: a trap fails                  | 2      |
-| Capture or nothing: no kills            | 2      |
-| No combines: only what's crafted        | 2      |
-| Light pack: half the ammo               | 2      |
-| Jammed: a shot less a clip              | 2      |
-| No rapid fire, Crag or Clust            | 2      |
-| Solo: your Comrade stays home           | 1      |
-| Cursed: a negative armor skill          | 1/2    |
-| Added monster: another to hunt          | 2/3    |
-| Soullink: Comrade / party shares health | 2      |
-| Bloodthirst: seen, drains, hits heal    | 2      |
-| Infested: small monsters keep coming    | 2      |
+| Penalty                                   | Weight |
+| ----------------------------------------- | ------ |
+| Monsters' attack +30% / +60% / +100%      | 1/2/3  |
+| Time limit: N minutes (a third / a fifth) | 2/3    |
+| One cart: a faint fails                   | 3      |
+| No supply box                             | 1      |
+| Frail: health capped at 50                | 2      |
+| Winded: seen, half stamina back           | 1      |
+| Dull blade: a colour lower                | 2      |
+| Brittle blade: twice the wear             | 1      |
+| Deliver 50% more / twice as many          | 2/3    |
+| Hunted: monsters follow you               | 2      |
+| Unseen: being noticed fails               | 2      |
+| Cloaked: monsters turn invisible          | 1/2/3  |
+| Frenzied: rage comes sooner / at once     | 2/3    |
+| Break a part, or fail                     | 2      |
+| Quota: N gathers, or no pay               | 2      |
+| Butterfingers: a hit drops a find         | 2      |
+| Dry: no healing items                     | 3      |
+| No Flash: a flash bomb fails              | 2      |
+| No Traps: a trap fails                    | 2      |
+| Capture or nothing: no kills              | 2      |
+| No combines: only what's crafted          | 2      |
+| Light pack: half the ammo                 | 2      |
+| Jammed: a shot less a clip                | 2      |
+| No rapid fire, Crag or Clust              | 2      |
+| Solo: your Comrade stays home             | 1      |
+| Cursed: a negative armor skill            | 1/2    |
+| Added monster: another to hunt            | 2/3    |
+| Soullink: Comrade / party shares health   | 2      |
+| Bloodthirst: seen, drains, hits heal      | 2      |
+| Infested: small monsters keep coming      | 2      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -346,7 +346,7 @@ of Congalalas, Kut-Ku Calamity! and the others that send 5 or 10 of a
 monster) are hunts by their type, but won by a Paw Pass Ticket too, which
 comes with the rest of their supply box (header `+0x46`, SupplyCond) only
 once enough of the monsters are down. Their pacts are offered: the
-monster ones, but not A third of the time (time over wins them) or the Added
+monster ones, but not a time limit pact (time over wins them) or the Added
 monster.
 
 Monsters' health isn't a pact: more health made a hunt longer, not harder.
@@ -354,19 +354,21 @@ Two of the same kind (attack +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
-the number to deliver, rounding up, and the goal line shows the new one). A third of the time
-needs a clock that can fail the quest, so a gathering quest (a delivery of
-nothing, or of a Paw Pass) or a horde quest, which time over wins, never
-offers it. It makes the
+the number to deliver, rounding up, and the goal line shows the new one). The
+time limit pacts need a clock that can fail the quest, so a gathering quest
+(a delivery of nothing, or of a Paw Pass) or a horde quest, which time over
+wins, never offers either. They share a group, so a window never offers both,
+and each is named for the minutes it leaves, rounded down ("Time limit: 5
+minutes"). They make the
 loaded quest file's time limit (`+0x5C`, which the quest object's `+0x68`
-points into) a third of itself, and the clock that third less the time
-played before the seal (little: the window holds the clock). The game reads
-the limit only there, through `quest_time(quest, 1)` (EU 0x0886A35C, 8
+points into) a third or a fifth of itself, and the clock that share less the
+time played before the seal (little: the window holds the clock). The game
+reads the limit only there, through `quest_time(quest, 1)` (EU 0x0886A35C, 8
 calls) and one direct read (EU 0x0887D338), on every disc; it measures the
 time played as the limit less the time left. So Quest Info's quest card
-shows the third, and its time spent the time actually played. Where a third
-of the limit has already gone, the clock keeps a third of what's left and
-the limit loses the same ticks.
+shows the third or the fifth, and its time spent the time actually played.
+Where that share of the limit has already gone, the clock keeps that share
+of what's left and the limit loses the same ticks.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its goals ask for), both

@@ -4,11 +4,13 @@
 
 `hud.monsterHp` (`painted` or `always`) draws a short gauge for each large
 monster in the hunter's area, on the left edge under the name plate: up to
-three, stacked. It's drawn by the HUD's own routines, so it looks like the
-stamina gauge: the same frame, its end cap on both ends (the left one
-mirrored), a 2-pixel fill in the hunter's health red, and a yellow trail that
-drains a pixel a frame after a hit, as the hunter's red recoverable health
-does. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides has no gauge
+three, stacked. It's drawn by the HUD's own routines from the HUD's own pieces,
+so it looks like the hunter's bars: the health bar's frame with its teeth up
+over the stamina bar's with its teeth down, a wooden post at the start as the
+hunter's bars start at the clock's right side, the stamina bar's end cap, and a
+peg through it at each third. The fill is 3 pixels of the hunter's health red,
+and a yellow trail drains a pixel a frame after a hit, as the hunter's red
+recoverable health does. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides has no gauge
 while it's cloaked. It runs as blob code on the [code loader](../README.md#code-loader). Its code goes on every
 disc, off or not: the option picks the mode a disc starts in, and the START
 menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entry)) changes it in game.
@@ -18,14 +20,16 @@ menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entr
   frames).
 - **`always`** shows every large monster in the area.
 
-A monster whose size makes a crown gets one over its gauge's right end
-(on the end cap, centred on the bar), whenever the gauge shows: the HUD's
-own gold or silver crown, and for a mini crown the gold one drawn smaller
-(the HUD has no mini crown). It's the crown the Guild Card would record if
+The largest and smallest monsters get the HUD's gold crown in the end cap's
+place, whenever the gauge shows: those that would get the Guild Card's gold or
+mini crown, not its silver one. Both get the same crown. It goes by the Guild Card's check, as if
 the monster were killed or captured now: its size against its species'
 entry in the crown table, so a subspecies uses its base monster's
 thresholds (mhfu-extract's README, "Monster size"). On a disc where the
 crown code isn't found, the gauges show without crowns.
+
+The Guild's Vitals perks show a monster's gauge too, in every mode, `off`
+included. Monster health draws those with its own, so a monster never gets two.
 
 A captured monster's gauge goes once it's captured, though it lies asleep
 with health left until the quest ends. On a disc where the capture code
@@ -117,7 +121,12 @@ lavender, paralysis amber, sleep light blue, KO peach. The amount is what
 the hit adds to the monster's buildup, in the units of the
 [Bestiary](monsters.md#bestiary)'s tolerances. A status the monster is
 immune to shows nothing (a threshold below 1, as for KO on the small
-monsters that have none). Status numbers move and go with their number.
+monsters that have none), and nor does what the monster throws away: sleep,
+paralysis or KO while it's already asleep, paralysed or knocked out, and
+everything in the second after it falls asleep (`+0x4C0`). KO's tenth more
+comes from the Felyne Knock-Out meal skill. Status numbers move and go with their number. A
+hit that takes no HP but builds a status (Sleep S, whose motion value is 0)
+shows its status numbers on their own, the first where its number would be.
 Seen in PPSSPPHeadless on EU, with poison and paralysis forced onto a Yian
 Kut-Ku fight's hits.
 A number starts on screen even when the part it struck is over the top of it

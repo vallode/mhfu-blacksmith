@@ -415,6 +415,7 @@ static void new_quest(u8 *q, u8 *header) {
   perked = rf_pact_perks ? rf_pact_perks() : 0;
   redraws = HAS(RF_PACT_LOOK);
   band = (u8)rank_band(header);
+  time_limit = *(s32 *)(header + QFILE_TIME);
   const u32 id = *(u16 *)(header + QFILE_ID);
   training = id >= TRAINING_FIRST && id < TRAINING_END;
   const u32 stars = header[QFILE_STARS] < LEVEL_STARS ? header[QFILE_STARS] : LEVEL_STARS - 1;

@@ -489,6 +489,7 @@ export function quest(
     cpu.write(HEADER, Buffer.alloc(0x900));
     cpu.write(QUEST + 0x728, Buffer.alloc(0x20));
     cpu.setU32(QUEST + 0x10, time);
+    cpu.setU32(HEADER + 0x5c, time);
     cpu.setU32(QUEST + 0x14, 900);
     cpu.setU32(QUEST + 0x18, 300);
     cpu.setU32(QUEST + 0x4c, HEADER);

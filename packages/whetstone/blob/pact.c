@@ -297,6 +297,7 @@ enum {
   ATK_UP2,
   ATK_UP3,
   THIRD_TIME,
+  FIFTH_TIME,
   ONE_CART,
   NO_SUPPLIES,
   FRAIL,
@@ -423,7 +424,8 @@ static const struct {
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
-    {"A third of the time", 2, 2, NEEDS_CLOCK},
+    {"Time limit", 2, 2, NEEDS_CLOCK}, /* put_penalty() writes the minutes in: a third */
+    {"Time limit", 3, 2, NEEDS_CLOCK}, /* and a fifth */
     {"One cart: a faint fails", 3, 3, 0},
     {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
@@ -619,6 +621,8 @@ enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED, VOTING };
 static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
+/* The loaded quest file's time limit, in ticks (1800 a minute), for the time limit pacts' names. */
+static s32 time_limit;
 /* A Training School quest: its pacts pay its own zenny and rewards, its jackpots its tickets; no pieces. */
 static u8 training;
 /* The rank's pay for the quest's stars (rank_pay); 0 for a quest of no rank, which pays a share of its own. */

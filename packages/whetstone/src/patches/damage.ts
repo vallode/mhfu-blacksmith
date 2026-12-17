@@ -39,8 +39,9 @@
  *   poison, `+0x392` paralysis). The blob runs it on those counters to see
  *   what the hit builds, then puts them back. KO isn't a flag: right after
  *   that call the hit function adds the attack's `+0x30` times the hitzone
- *   row's KO byte (`+9`) over 100 (floats, cut to an s16), a tenth more with
- *   skill 48 among the hunter's six at `+0x676`, to `+0x394`, unless the
+ *   row's KO byte (`+9`) over 100 (floats, cut to an s16), a tenth more when
+ *   the kitchen skill check (below) gives whoever hit Felyne Knock-Out (48),
+ *   to `+0x394`, unless the
  *   attack's `+0x0F` is set; the blob works it out the same way. The
  *   monster's update (game_task, EU 0x09AC84A8) takes each counter into its
  *   meter against a threshold the monster's record gave it (EU 0x09ACC03C):
@@ -48,7 +49,10 @@
  *   `+0x450` (`+0x388`), paralysis `+0x456` (`+0x458`), KO `+0x566`
  *   (`+0x440`), each below 1 where it's immune, and sets a bit of `+0x522`
  *   when it's met (1, 2, 4, 8, 0x10 in that order: tranquilizer, sleep,
- *   poison, paralysis, KO).
+ *   poison, paralysis, KO). It skips them all while the monster's `+0x4C0`
+ *   (s8 frames; 30 as it falls asleep) is above 0, and sleep, paralysis and
+ *   KO while their bit is set; poison while poisoned is held under its
+ *   threshold. The blob shows none of what's thrown away.
  *
  * - Felyne Constructor (kitchen skill 43): right after adding the element's
  *   share, the hit function (EU 0x09C44A64) multiplies raw and element by
