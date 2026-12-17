@@ -2,20 +2,23 @@
 
 `quests.huntStats` (on by default; off in randomfu) adds a page of what each
 hunter did on the quest, a column a hunter or Felyne Comrade
-(`src/patches/hunt-stats.ts`, `blob/hunt-stats.c`).
+(`src/patches/hunt-stats.ts`, `blob/hunt-stats.c`). The columns are named when
+there's more than one.
 
 ## Where it opens
 
-- **Over the reward screen**, by itself as its menu first shows. × closes it
-  and SELECT opens it again, as a box under the time left says. The reward
-  screen's time runs on, so the page says how much is left.
+- **Over the reward screen**, with SELECT, as a box under the time left says.
+  It never opens by itself, so the rewards come up as they always did. ×
+  closes it. The reward screen's time runs on, so the page says how much is
+  left.
 - **On a quest**, from "Hunt Statistics" on the START menu's third page: the
   numbers so far. The game isn't stopped, and a blow closes the page.
 - **In the village and the Gathering Hall**, from the same entry: the last
   hunt, until the next quest starts or the game is turned off. Nothing is
   saved.
 
-L and R (or left and right) turn its five tabs. The game gets no buttons or
+L and R (or left and right) turn its five tabs, and it opens on the last one
+shown on that quest. The game gets no buttons or
 stick while the page is open, nor until what closed it is let go. With two or
 more in the party, the most of each row is yellow, and the Attack tab has a
 bar of each one's share of the damage.

@@ -18,8 +18,8 @@
  * hunter without the page is missing from it, and one who leaves keeps the
  * last totals heard.
  *
- * Showing. Over the reward screen, opened by itself as its menu first shows
- * and again with SELECT; and from the START menu, in a quest (so far) and in
+ * Showing. Over the reward screen with SELECT, as a box on its menu says: it
+ * never opens by itself; and from the START menu, in a quest (so far) and in
  * the village and hall (the last one). The pad hook, registered before the
  * features that read the menus' buttons, keeps every button from the game
  * until the page is closed and they're all up. Nothing stops for it.
@@ -128,7 +128,7 @@ static u8 *hud;        /* the quest's, while one's under way: set whenever `fres
 static u32 frames;     /* the pad hook's count: a frame each, always */
 static u8 ready;       /* a quest has been counted since the save loaded */
 static u8 fresh = 1;   /* the next quest frame is a new quest's */
-static u8 offered;     /* the page has opened by itself over this quest's rewards */
+static u32 tab;        /* the page's, kept until the next quest */
 
 static u32 own(void) { return save[SAVE_HUNTER] < COLUMNS ? save[SAVE_HUNTER] : 0; }
 
@@ -142,7 +142,7 @@ static void restart(void) {
   zero(&quest, sizeof quest);
   last_group = last_action = 0;
   for (u32 k = 0; k < COLUMNS; k++) watches[k].health = -1;
-  offered = 0;
+  tab = 0;
   ready = 1;
 }
 
@@ -495,7 +495,6 @@ static u8 swallow;   /* keep the buttons from the game until they're all up */
 static u16 held, pressed;
 static u32 drawn_at; /* when it was last drawn, and the reward screen's menu */
 static u32 menu_at;
-static u32 tab;
 static u32 struck;   /* blows taken when it opened */
 
 /* How a row's value is written. */
@@ -569,14 +568,16 @@ static const u32 colours[COLUMNS] = {0x56b4e9, 0xf0e442, 0xd55e00, 0x009e73};
 #define SCREEN_W 480
 #define SCREEN_H 272
 #define IN 16           /* the page's inner edges */
-#define TAB_Y 32
+#define TAB_Y 14
 #define TAB_W 76
-#define HEAD_Y 54
-#define ROW_Y 72
-#define ROW_H 14
+#define HEAD_Y 37
+#define ROW_Y 55
+#define BARE_Y 41       /* the first row without the names over it */
+#define ROW_H 15
 #define COLUMN_X 164
 #define COLUMN_W 75
-#define BAR_Y 232
+#define FACT_X (COLUMN_X + 2 * COLUMN_W) /* where a lone column's numbers end */
+#define BAR_Y 227
 #define FOOT_Y 246
 #define SMALL 12
 #define SMALL_W 6       /* half a glyph: a Latin letter's width */
@@ -715,18 +716,21 @@ static void draw_table(u8 *q) {
   for (u32 k = 0; k < COLUMNS; k++) {
     if (columns[k].live) shown[n++] = k;
   }
-  for (u32 i = 0; i < n; i++) {
+  /* Alone, the one column needs no name; its numbers line up with the quest's tab. */
+  const int alone = n < 2;
+  const s32 top_y = alone ? BARE_Y : ROW_Y, first = alone ? FACT_X : COLUMN_X + COLUMN_W;
+  for (u32 i = 0; i < n && !alone; i++) {
     const struct column *c = &columns[shown[i]];
-    const s32 right = COLUMN_X + (s32)(i + 1) * COLUMN_W;
+    const s32 right = first + (s32)i * COLUMN_W;
     if (c->comrade) put_comrade(comrades++);
     else put_name(c->name);
     fill(q, right - (s32)wide * SMALL_W - 9, HEAD_Y + 3, 6, 6, colours[shown[i]], 0xff);
     print_to(right, HEAD_Y, C_WHITE);
   }
-  fill(q, IN, HEAD_Y + 15, SCREEN_W - 2 * IN, 1, 0xffffff, 0x60);
+  if (!alone) fill(q, IN, HEAD_Y + 15, SCREEN_W - 2 * IN, 1, 0xffffff, 0x60);
   for (u32 r = 0; r < tabs[tab].count; r++) {
     const struct row *row = &tabs[tab].rows[r];
-    const s32 y = ROW_Y + (s32)r * ROW_H;
+    const s32 y = top_y + (s32)r * ROW_H;
     if (r & 1) stripe(q, y);
     put(row->name);
     print(IN + 4, y, C_WHITE);
@@ -742,12 +746,12 @@ static void draw_table(u8 *q) {
       const u32 v = value(row, &columns[shown[i]]);
       const int best = n > 1 && (row->flags & BEST) && ties == 1 && top && v == top;
       put_value(row, v);
-      print_to(COLUMN_X + (s32)(i + 1) * COLUMN_W, y, best ? C_YELLOW : v == NOTHING ? C_GREY : C_WHITE);
+      print_to(first + (s32)i * COLUMN_W, y, best ? C_YELLOW : v == NOTHING ? C_GREY : C_WHITE);
     }
   }
   /* Whose the damage was, as a bar. */
   const u32 all = party(S_DAMAGE);
-  if (tab || !all || n < 2) return;
+  if (tab || !all || alone) return;
   const s32 length = SCREEN_W - 2 * IN;
   s32 x = IN;
   u32 so_far = 0;
@@ -761,9 +765,9 @@ static void draw_table(u8 *q) {
 
 /* A row of the quest's tab: the value put already, and its name. */
 static void fact(u8 *q, u32 k, const char *name) {
-  const s32 y = ROW_Y - 12 + (s32)k * ROW_H;
+  const s32 y = BARE_Y + (s32)k * ROW_H;
   if (k & 1) stripe(q, y);
-  print_to(COLUMN_X + 2 * COLUMN_W, y, C_YELLOW);
+  print_to(FACT_X, y, C_YELLOW);
   put(name);
   print(IN + 4, y, C_WHITE);
 }
@@ -833,7 +837,7 @@ static void page(u8 *q, u32 where) {
   begin(q, printer);
   fill(q, 0, 0, SCREEN_W, SCREEN_H, 0x14100c, 0xd0);
   static const rf_rect box = {4, 4, SCREEN_W - 8, SCREEN_H - 8, 14, 14, 0, 0, IN, 12, 16, {0}};
-  window(q, &box, "~C05Hunt Statistics~C00");
+  window(q, &box, "");
   for (u32 k = 0; k < TABS; k++) {
     const s32 x = IN + 26 + (s32)k * (TAB_W + 4);
     const int on = k == tab;
@@ -868,7 +872,7 @@ static void show(u32 where) {
   struck = columns[own()].v[S_STRUCK];
 }
 
-/* The reward screen's menu says how to open it again, in a box of its own under the time left. */
+/* The reward screen's menu says how to open it, in a box of its own under the time left. */
 #define HINT_Y 134
 static void reward_hint(u8 *q) {
   u8 *printer = *rf_printer;
@@ -877,7 +881,7 @@ static void reward_hint(u8 *q) {
   begin(q, printer);
   window(q, &box, "");
   printer[PRINTER_COLOUR] = C_WHITE;
-  rf_button_hint(printer, 14, HINT_Y + 5, "~B07", RF_HINT_TEXT_X_SELECT, "Hunt Statistics");
+  rf_button_hint(printer, 14, HINT_Y + 5, "~B07", RF_HINT_TEXT_X_SELECT, "Statistics");
   done(q, printer);
 }
 
@@ -911,11 +915,6 @@ static void calls(u8 *arg) {
   if (fresh) return;
   if (q[HUD_STATE] == 0 && !q[HUD_COMRADE]) {
     menu_at = frames;
-    if (!offered) {
-      offered = 1;
-      tab = 0;
-      show(REWARDS);
-    }
     if (!open) reward_hint(q);
   }
   page(q, REWARDS);

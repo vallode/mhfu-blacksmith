@@ -121,7 +121,7 @@ export const huntStats: LoaderFeature = {
       report: {
         title: TITLE,
         notes: [
-          "A page of statistics for the hunt opens over the reward screen (SELECT opens it again) and from both START menus: damage, hits, status, health, carves and more, a column a hunter or Comrade.",
+          "SELECT on the reward screen opens a page of statistics for the hunt, as both START menus do: damage, hits, status, health, carves and more, a column a hunter or Comrade.",
           ...(settings["online.play"]
             ? [
                 net.why
