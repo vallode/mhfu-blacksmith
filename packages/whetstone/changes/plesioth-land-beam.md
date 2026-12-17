@@ -1,0 +1,1 @@
+fix: Monster aggression: Plesioth's and Green Plesioth's beam on land fires its water jet again, where it often came out as only the pose. Its recovery is no longer sped up, and neither is the same move of Cephadrome and Cephalos.
