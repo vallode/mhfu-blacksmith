@@ -1,6 +1,6 @@
 /**
  * Small HTML helpers the pages written at build time share (patch-notes.ts,
- * roadmap.ts).
+ * roadmap.ts), and the link-preview pictures.
  */
 
 /** Text made safe to put in HTML, in an element or an attribute. */
