@@ -20,7 +20,6 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 
 /* Three copies of its position (f32 x, y, z), moved together. */
 #define LAST_POSITION 0x210
-#define IN_AIR 2
 /* u16: the floor under it, 0 or with the top bit for none: the game then flies it off to find some. */
 #define FLOOR 0x292
 #define NO_FLOOR 0x8000
@@ -269,7 +268,7 @@ static void frame(u8 *hud) {
 
 void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   const u16 floor = *(const u16 *)(m + FLOOR);
-  if (m[MONSTER_POSTURE] != IN_AIR || (floor && !(floor & NO_FLOOR))) return;
+  if (m[MONSTER_POSTURE] != POSTURE_AIR || (floor && !(floor & NO_FLOOR))) return;
   const u16 area = *(const u16 *)(m + UNIT_AREA);
   /* Not on its way out of the area. */
   if (area != *(const u16 *)(hunter + UNIT_AREA) || area != *(const u16 *)(m + MONSTER_DEST_AREA)) return;

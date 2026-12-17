@@ -263,15 +263,32 @@ targeted while it's cloaked. Whetstone keeps the game's own buttons:
 
 - **L** faces the target: the large monster in the hunter's area nearest
   the middle of the screen (or the one already targeted). With no large
-  monster there (or all slain or captured), L is the game's: behind the hunter.
+  monster there (or all slain, captured or burrowed), L is the game's: behind the hunter.
 - **L twice** within 0.4 s is the game's L, behind the hunter.
 - **Hold L, D-pad left or right:** the next large monster to that side.
 - **D-pad left or right** alone turns the camera as ever and lets go.
 
 `tap` turns until the camera faces the target (within 1.4°, 3 s at most),
 following it as it moves, then leaves the camera; `follow` keeps facing it
-until L twice, a D-pad turn, or the target leaves the area, falls or is
-captured (told as for [its gauge](hud.md#monster-health)).
+until L twice, a D-pad turn, or the target leaves the area, falls, is
+captured (told as for [its gauge](hud.md#monster-health)) or burrows.
+
+A burrowed monster is let go and can't be targeted until some of it is out
+again, when L finds it as ever. It's burrowed when none of its joints is above
+the ground, however it got there:
+
+- Daimyo Hermitaur, Shogun Ceanataur, Blangonga, Basarios, Akantor and Ukanlos
+  sink in their motions, their position staying at ground level.
+- Diablos and Monoblos dig the same way, then travel with their position 1000
+  under the surface (posture 4 at +0x280; the surface is at +0x2A0).
+- Cephadrome, Plesioth and Lavasioth swim in posture 4 too, with a fin or
+  their back showing: those stay targets, until a Cephadrome dives to leave.
+
+Khezu and Shogun Ceanataur on a ceiling hang below their position, but in the
+air (posture 2), so they stay targets as well. Seen on EU in PPSSPP: Diablos,
+Monoblos, Shogun Ceanataur, Akantor and Ukanlos burrowing, Cephadrome swimming
+and diving, Plesioth swimming and Khezu on its ceiling; the rest from their
+motions and code.
 
 While the camera has a target it's marked on screen with a small reticle,
 and for 0.6 s after, fading, the same size at any distance, in amber in the
