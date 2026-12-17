@@ -728,10 +728,10 @@ const OPTIONS = [
     default: true,
   },
   {
-    key: "box.quickPutIn",
+    key: "box.quickItems",
     section: "Item Box",
-    label: "Quick Put In",
-    help: 'Putting an item in the Item Box goes straight back to your pouch, without stopping on the "Item deposited." page, so each item takes one press. A full box still stops to say so.',
+    label: "Quick item transfers",
+    help: "Putting an item in the Item Box goes straight back to your pouch, without stopping on the \"Item deposited.\" page, so each item takes one press (a full box still stops to say so). A quest's Supply Box hands over the next item straight after the last, without a second's wait, as on FUComplete.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -1107,13 +1107,15 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
  * Options that were Whetstone's, dropped from older settings (randomfu's
  * too): `monsterList.slainCaptured`, whose counts the Bestiary
  * (`monsterList.bestiary`) shows, `quest.endWait`, as every disc lets the
- * player end a quest (`patches/quest-end.ts`), and `monsterAi.combos`,
- * Tigrex's combos, taken out after play.
+ * player end a quest (`patches/quest-end.ts`), `monsterAi.combos`,
+ * Tigrex's combos, taken out after play, and `box.quickPutIn`, now part of
+ * Quick item transfers (`box.quickItems`).
  */
 export const RETIRED_OPTIONS: readonly string[] = [
   "monsterList.slainCaptured",
   "quest.endWait",
   "monsterAi.combos",
+  "box.quickPutIn",
 ];
 
 /**

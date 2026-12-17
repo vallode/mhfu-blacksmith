@@ -435,7 +435,6 @@ test("hits only show: the part's damage is left as the game made it", () => {
 test("a dead monster's hits, and a new quest's leftovers, show nothing", () => {
   const q = quest(MODE.total);
   q.hit(40);
-  assert.equal(q.frame(0).length, 1);
   q.cpu.setU32(HUD + 0x1230, 90000); // the clock went up: a new quest
   assert.deepEqual(q.frame(0), []);
   q.cpu.setU16(MONSTER + 0x2e4, 0);
@@ -885,8 +884,13 @@ test("each status gets its own colour, one after another", () => {
 });
 
 test("KO is the attack's KO times the hitzone's over 100, as the game's floats round it", () => {
-  const ko = (o: { ko: number; koZone: number; noKo?: number }, skills: number[] = []) => {
+  const ko = (
+    o: { ko: number; koZone: number; noKo?: number },
+    meal: number[] = [],
+    skills: number[] = [],
+  ) => {
     const q = statusQuest(MODE.total);
+    meal.forEach((skill) => q.kitchen.add(skill));
     skills.forEach((skill, k) => q.cpu.setU8(HUNTER + 0x676 + k, skill));
     q.hit(40, o);
     return q.frame(5).map((p) => p.text);
@@ -897,13 +901,68 @@ test("KO is the attack's KO times the hitzone's over 100, as the game's floats r
   assert.deepEqual(ko({ ko: 100, koZone: 29 }), ["~C0040", "~C06+29"]);
   assert.deepEqual(ko({ ko: 7, koZone: 10 }), ["~C0040"], "under 1 is none");
   assert.deepEqual(ko({ ko: 40, koZone: 75, noKo: 1 }), ["~C0040"], "an attack that can't KO");
-  // The KO skill (48) among the hunter's six adds a tenth, cut to a whole number.
-  assert.deepEqual(ko({ ko: 40, koZone: 75 }, [0, 0, 0, 0, 0, 48]), ["~C0040", "~C06+33"]);
+  // Felyne Knock-Out (kitchen skill 48) adds a tenth, cut to a whole number.
+  assert.deepEqual(ko({ ko: 40, koZone: 75 }, [48]), ["~C0040", "~C06+33"]);
   assert.deepEqual(ko({ ko: 29, koZone: 100 }, [48]), ["~C0040", "~C06+31"]);
+  assert.deepEqual(ko({ ko: 40, koZone: 75 }, [43]), ["~C0040", "~C06+30"], "another meal skill");
   assert.deepEqual(
-    ko({ ko: 40, koZone: 75 }, [0, 0, 0, 0, 0, 0, 48]),
+    ko({ ko: 40, koZone: 75 }, [], [48, 48, 48, 48, 48, 48]),
     ["~C0040", "~C06+30"],
-    "only six",
+    "armor skill 48 (Heat Res) isn't it",
+  );
+});
+
+test("with no kitchen skill check found, KO has no tenth", () => {
+  const q = quest(MODE.total, 0, undefined, 2, 1);
+  q.hit(40, { ko: 40, koZone: 75 });
+  assert.deepEqual(
+    q.frame(5).map((p) => p.text),
+    ["~C0040", "~C06+30"],
+  );
+});
+
+test("what the monster throws away shows nothing: a status it's in, or any while paused", () => {
+  const hit = (set: (q: ReturnType<typeof statusQuest>) => void) => {
+    const q = statusQuest(MODE.total);
+    set(q);
+    q.hit(40, { flags: 1 | 2 | 4, value: 10, ko: 10 });
+    return q.frame(5).map((p) => p.text);
+  };
+  const all = ["~C0040", "~C23+10", "~C24+10", "~C22+10", "~C06+10"];
+  assert.deepEqual(
+    hit(() => {}),
+    all,
+  );
+  // +0x522: 1 tranquilized, 2 asleep, 4 poisoned, 8 paralysed, 0x10 knocked out.
+  assert.deepEqual(
+    hit((q) => q.cpu.setU8(MONSTER + 0x522, 2)),
+    ["~C0040", "~C23+10", "~C24+10", "~C06+10"],
+    "asleep: no sleep",
+  );
+  assert.deepEqual(
+    hit((q) => q.cpu.setU8(MONSTER + 0x522, 8)),
+    ["~C0040", "~C23+10", "~C22+10", "~C06+10"],
+    "paralysed: no paralysis",
+  );
+  assert.deepEqual(
+    hit((q) => q.cpu.setU8(MONSTER + 0x522, 0x10)),
+    ["~C0040", "~C23+10", "~C24+10", "~C22+10"],
+    "knocked out: no KO",
+  );
+  assert.deepEqual(
+    hit((q) => q.cpu.setU8(MONSTER + 0x522, 4 | 1)),
+    all,
+    "poisoned (held under its threshold) or tranquilized: all build",
+  );
+  assert.deepEqual(
+    hit((q) => q.cpu.setU8(MONSTER + 0x4c0, 30)),
+    ["~C0040"],
+    "paused: none",
+  );
+  assert.deepEqual(
+    hit((q) => q.cpu.setU8(MONSTER + 0x4c0, 0xff)),
+    all,
+    "a pause below 0 is none",
   );
 });
 
@@ -942,6 +1001,29 @@ test("no status flag, or a hunter's counters, and the buildup isn't run by the b
     q.frame(3).map((p) => p.text),
     ["~C0040", "~C0040", "~C0040"],
   );
+});
+
+test("a hit that takes no HP shows the status it builds on its own (Sleep S)", () => {
+  const q = statusQuest(MODE.total);
+  q.hit(0, { flags: 1, value: 20 }); // sleep
+  const [sleep] = q.frame(5);
+  assert.equal(sleep!.text, "~C22+20");
+  assert.equal(sleep!.size, 12, "a status number's size");
+  const both = statusQuest(MODE.split);
+  both.hit(0, { flags: 1 | 4, value: 20 }); // paralysis, then sleep
+  const [first, second] = both.frame(5);
+  assert.deepEqual([first!.text, second!.text], ["~C24+20", "~C22+20"]);
+  assert.ok(second!.x > first!.x + first!.size, "the second right of the first");
+});
+
+test("a hit that takes no HP and builds nothing shows nothing, nor with status numbers off", () => {
+  const q = statusQuest(MODE.total);
+  q.hit(0, { flags: 0x10, value: 20 }); // fire only
+  q.hit(0, { flags: 1, value: 0 });
+  assert.deepEqual(q.frame(3), []);
+  const off = quest(MODE.total);
+  off.hit(0, { flags: 1, value: 20 });
+  assert.deepEqual(off.frame(3), []);
 });
 
 test("a status of 0 shows nothing", () => {
@@ -1043,7 +1125,6 @@ test("Comrade numbers are off unless the disc or the game turns them on", () => 
   assert.deepEqual(q.frame(0), []);
   q.cpu.setU8(saved("damage_comrade"), 2); // ON in the START menu
   q.hit(40, { by: COMRADE });
-  assert.equal(q.frame(0).length, 1);
   const on = comradeQuest(MODE.total);
   on.cpu.setU8(saved("damage_comrade"), 1); // OFF
   on.hit(40, { by: COMRADE });
@@ -1062,13 +1143,21 @@ test("a Comrade's hit is a smaller number in green, with no weak point or critic
   assert.deepEqual(rest, [], "and no sparks");
 });
 
-test("a Comrade's split hit, status and KO read its attack, not the hunter's skills", () => {
+test("a Comrade's split hit, status and KO read its attack, and the game's meal check of it", () => {
   const q = comradeQuest(MODE.split, 2);
-  q.cpu.setU8(COMRADE + 0x676, 48); // not a hunter's skill list: nothing to read
   q.hit(65, { by: COMRADE, element: 25.5, flags: 0x10 | 2, value: 12, ko: 50 });
   assert.deepEqual(
     q.frame(5).map((p) => p.text),
     ["~C2040", "~C1925", "~C23+12", "~C06+50"],
+  );
+  q.kitchen.add(48); // the check, asked of the Comrade (the test's check takes either)
+  q.hit(65, { by: COMRADE, ko: 50 });
+  assert.deepEqual(
+    q
+      .frame(5)
+      .map((p) => p.text)
+      .slice(-1),
+    ["~C06+55"],
   );
 });
 

@@ -30,7 +30,7 @@
  * Modes: Tap turns the camera to the target once, until it faces it (it
  * follows the target as it turns, then stays put); Follow keeps it facing the
  * target until L twice, the D-pad turns it, or the target leaves the area,
- * falls or is captured.
+ * falls, is captured or burrows out of sight.
  *
  * The target is marked on screen, on the HUD hook, while the camera has it
  * (and for a moment after, fading): a small reticle, the same size at any
@@ -75,6 +75,12 @@ u32 sceKernelGetSystemTimeLow(void);
 /* A monster. */
 #define JOINT_COUNT 0x1a4 /* u32: how many (48 a Rathalos, 16 a Velocidrome) */
 #define MAX_JOINTS 96
+#define SUNK 10.0f /* a monster with no joint this far above its place is underground */
+/*
+ * How far its highest joint can be under the surface with some of it still showing: a Cephadrome's
+ * is up to 110 down as it swims, 400 and more once it dives; Diablos's 430 to 1000.
+ */
+#define FIN 250.0f
 
 #define DOUBLE_TAP 400000 /* µs between L presses for the game's L */
 #define SWING_TIME 3000000 /* µs a tap's turn lasts at most */
@@ -126,6 +132,38 @@ static int yaw_to(const u8 *hunter, const u8 *monster, s16 *yaw) {
   return 1;
 }
 
+/* How many joints `m` has, and where; 0 if they can't be read. */
+static u32 joints_of(const u8 *m, const u8 **joints) {
+  const u32 count = *(const u32 *)(m + JOINT_COUNT);
+  *joints = *(const u8 *const *)(m + UNIT_JOINTS);
+  return rf_in_ram_words(*joints) && count <= MAX_JOINTS ? count : 0;
+}
+
+static float joint_y(const u8 *joints, u32 k) {
+  return ((const float *)(joints + k * JOINT_BYTES + JOINT_MATRIX))[13];
+}
+
+/*
+ * Whether it has burrowed out of sight: none of its joints is above the ground. Most burrowers
+ * (Daimyo Hermitaur, Blangonga, Basarios, Akantor) keep their place at ground level and sink in
+ * their motions. Diablos digs so too, then travels as swimmers do, its place itself under the
+ * surface: 1000 down, all of it hidden, where a Cephadrome at 450 still shows its fin and a
+ * Plesioth its back. One hanging from a ceiling (Khezu, Shogun Ceanataur) is below its place too,
+ * but in the air.
+ */
+static int burrowed(const u8 *m) {
+  const u32 posture = m[MONSTER_POSTURE];
+  if (posture == POSTURE_AIR) return 0;
+  const u8 *joints;
+  const u32 count = joints_of(m, &joints);
+  const float hidden = posture == POSTURE_UNDER ? *(const float *)(m + MONSTER_SURFACE) - FIN
+                                                : ((const float *)(m + UNIT_PLACE))[1] + SUNK;
+  for (u32 k = 0; k < count; k++) {
+    if (joint_y(joints, k) > hidden) return 0;
+  }
+  return count != 0;
+}
+
 static u8 *monster(u32 slot, const u8 *hunter) {
   u8 *manager = *rf_monsters;
   if (!rf_in_ram_words(manager)) return 0;
@@ -136,7 +174,7 @@ static u8 *monster(u32 slot, const u8 *hunter) {
   if (!(m[UNIT_FLAGS] & 1) || *(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) return 0;
   /* Cloaked by the Hunter's Pact (pact-cloak.c): the camera can't find it. */
   if (rf_pact_cloaked && rf_pact_cloaked(m)) return 0;
-  return *(const s16 *)(m + UNIT_HP) > 0 && !captured(m) ? m : 0;
+  return *(const s16 *)(m + UNIT_HP) > 0 && !captured(m) && !burrowed(m) ? m : 0;
 }
 
 #define NONE 0xff
@@ -304,15 +342,13 @@ static u32 lifted_at;
 static float lift;
 
 static float body_height(const u8 *m, u32 now) {
-  const u8 *joints = *(u8 *const *)(m + UNIT_JOINTS);
-  const u32 count = *(const u32 *)(m + JOINT_COUNT);
+  const u8 *joints;
+  const u32 count = joints_of(m, &joints);
   const float ground = ((const float *)(m + UNIT_PLACE))[1];
   float height = lift;
-  if (rf_in_ram_words(joints) && count && count <= MAX_JOINTS) {
+  if (count) {
     float sum = 0;
-    for (u32 k = 0; k < count; k++) {
-      sum += ((const float *)(joints + k * JOINT_BYTES + JOINT_MATRIX))[13];
-    }
+    for (u32 k = 0; k < count; k++) sum += joint_y(joints, k);
     height = sum / (float)count - ground;
     if (height < 0) height = 0;
   }

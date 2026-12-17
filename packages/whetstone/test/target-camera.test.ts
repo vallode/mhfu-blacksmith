@@ -293,6 +293,71 @@ for (const how of ["slain", "captured"]) {
   });
 }
 
+/** The ground's height here, and +0x280 in the air and under the surface. */
+const GROUND = 50;
+const [STANDING, AIR, UNDER] = [0, 2, 4];
+/** How a monster is, by its posture, its place's height and its joints' (seen on EU). */
+const SHOWING: Record<string, [posture: number, y: number, joints: number[]]> = {
+  standing: [STANDING, GROUND, [50, 250, 450]],
+  "half out of the ground": [STANDING, GROUND, [-300, 50, 94]],
+  "hanging from a ceiling, as Khezu does": [AIR, 900, [700, 800, 900]],
+  "swimming in sand with its fin out, as Cephadrome does": [UNDER, -400, [-400, -60]],
+};
+const BURROWED: Record<string, [posture: number, y: number, joints: number[]]> = {
+  "sunk under its place, as Daimyo Hermitaur is": [STANDING, GROUND, [-700, -300, 50]],
+  "travelling underground, as Diablos does": [UNDER, -950, [-950, -700, -450]],
+  "dived deep, as Cephadrome does to leave": [UNDER, -950, [-950, -549]],
+};
+
+function pose(c: ReturnType<typeof camera>, m: number, how: [number, number, number[]]) {
+  const [posture, y, joints] = how;
+  c.cpu.setU8(m + 0x280, posture);
+  c.cpu.setU32(m + 0x44, f32(y));
+  c.cpu.setU32(m + 0x2a0, f32(GROUND));
+  c.joints(
+    m,
+    joints.map((at) => [0, at, -1000]),
+  );
+}
+
+for (const [name, how] of Object.entries(BURROWED)) {
+  test(`a monster ${name} is let go, and found again once it's out`, () => {
+    const c = camera(2);
+    const m = c.monster(0, 0, -1000);
+    const there = yawTo(0, 0, 0, -1000);
+    pose(c, m, SHOWING["standing"]!);
+    near(c.frame({ game: 0x5000, pressed: L }).to, there);
+    assert.ok(c.hud().length > 0, "marked");
+    pose(c, m, how);
+    assert.equal(c.frame({ game: 0x5000 }).to, 0x5000, "let go");
+    assert.deepEqual(c.hud(), [], "and not marked");
+    c.clock.now += 1_000_000;
+    assert.equal(c.frame({ game: 0x5000, pressed: L }).to, 0x5000, "L is the game's");
+    pose(c, m, SHOWING["standing"]!);
+    assert.equal(c.frame({ game: 0x5000 }).to, 0x5000, "not taken back by itself");
+    c.clock.now += 1_000_000;
+    near(c.frame({ game: 0x5000, pressed: L }).to, there, "L finds it again");
+  });
+}
+
+for (const [name, how] of Object.entries(SHOWING)) {
+  test(`a monster ${name} can be a target`, () => {
+    const c = camera(2);
+    pose(c, c.monster(0, 0, -1000), how);
+    near(c.frame({ game: 0x5000, pressed: L }).to, yawTo(0, 0, 0, -1000));
+    near(c.frame({ game: 0x5000 }).to, yawTo(0, 0, 0, -1000), "and stays one");
+  });
+}
+
+test("L and the D-pad pass over a burrowed monster", () => {
+  const c = camera(2);
+  c.monster(0, 0, -1000);
+  pose(c, c.monster(1, 1000, 0), BURROWED["travelling underground, as Diablos does"]!);
+  c.monster(2, -1000, 0);
+  near(c.frame({ game: 0, pressed: L }).to, yawTo(0, 0, 0, -1000));
+  near(c.frame({ game: 0, held: L, pressed: RIGHT }).to, yawTo(0, 0, -1000, 0));
+});
+
 test("without the disc's capture code, a captured monster can be a target", () => {
   const c = camera(2, { captureCode: false });
   c.record(c.monster(0, 0, 1000), 8);
