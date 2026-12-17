@@ -457,7 +457,7 @@ static const struct {
     {"Added monster", 3, 23, NEEDS_ADDED3},
     {"Soullink: Comrade shares health", 2, 19, NEEDS_COMRADE},
     {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
-    {"Bloodthirst: drains, hits heal", 2, 24, NEEDS_THIRST},
+    {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_THIRST},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: seen, no stamina back", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -472,7 +472,8 @@ typedef unsigned long long penalties_t;
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
  * monsters' attack and Capture or nothing, idle or free on one never
- * fought, and the Added monster, which is to be hunted; the Added monster
+ * fought, the Added monster, which is to be hunted, and Bloodthirst, which
+ * drains only once noticed; the Added monster
  * Break, whose goal it takes, and Capture or nothing where it can't be
  * captured (added_bars, pact-added.c); No Traps Capture or nothing, which
  * it would make all but impossible. Group 0 is free: it was the monsters'
@@ -483,7 +484,11 @@ static u32 added_bars(void);
 static u32 bars(u32 p) {
   if (p == ADDED || p == ADDED2) return BIT(ADDED_GROUP) | added_bars();
   if (p == NO_TRAPS) return BIT(penalty[p].group) | BIT(penalty[CAPTURE_ONLY].group);
-  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) : 0);
+  if (p == UNSEEN) {
+    return BIT(penalty[p].group) | BIT(1) | BIT(penalty[CAPTURE_ONLY].group) | BIT(ADDED_GROUP) |
+           BIT(penalty[THIRST].group);
+  }
+  return BIT(penalty[p].group);
 }
 /*
  * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
@@ -505,9 +510,10 @@ static const struct {
 #define BLEED_FRAMES 60
 /*
  * Bloodthirst: a point of health every this many ticks of the quest's clock
- * (30 a second; two seconds, as Bleeding drains), and the hunter's hits on a large monster give back this
- * share (1/n) of the health they take off it, the rest of a point kept
- * for the next hit's.
+ * while a large monster sees the hunter (30 a second; two seconds, as
+ * Bleeding drains), and the hunter's hits on a large monster give back this
+ * share (1/n) of the health they take off it, the rest of a point kept for
+ * the next hit's.
  */
 #define THIRST_FRAMES 60
 #define THIRST_SHARE 10
@@ -715,12 +721,12 @@ static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
 /*
  * Winded (REST_HALF) and Exhausted (REST_NONE): the hunter's stamina
- * recovery while a large monster sees them (rest_call), and the frames
- * left of being seen (boost sets it, keep counts it down).
+ * recovery while a large monster sees them (rest_call). And the frames
+ * left of being seen, Bloodthirst's too (boost sets it, keep counts it down).
  */
 enum { REST_FULL, REST_HALF, REST_NONE };
-static u8 rest, rest_seen;
-#define REST_SEEN_FRAMES 3
+static u8 rest, hunter_seen;
+#define SEEN_FRAMES 3
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
 static u8 jackpot_lost;   /* a faint (or no pay) lost it */

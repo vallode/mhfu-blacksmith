@@ -250,7 +250,7 @@ static void forget(void) {
   breaking = whole_for = 0;
   failed_spent = -1;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0;
-  rest = rest_seen = 0;
+  rest = hunter_seen = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;

@@ -52,19 +52,25 @@ attack, or Capture or nothing.
 Cloaked fades every large monster of the quest to a faint shimmer, as
 Chameleos turns invisible, for the whole quest: over about a second to an
 eighth of its opacity, with a slow two-second shimmer over that. It shows
-again, fading back in, while it's down: asleep, knocked out, held by a trap
-(a shock trap's or a capture's hold, `+0x414`, or a pitfall's, `+0x77A`),
-dead or captured. A cloaked monster isn't on the map, painted or not (nor
-for the Bestiary's Sighting and Tracks), has no gauge or crown under
-[Monster health](hud.md#monster-health), and the
-[Target camera](camera.md#target-camera) can't turn to it. It's offered on
-any quest with a large monster, at the weight of its hardest one, so a harder
-monster pays more: 1 for the dromes, Yian Kut-Ku, Bulldrome, King
-Shakalaka, Vespoid Queen, Daimyo Hermitaur, Gypceros, Hypnocatrice,
-Congalala and Blangonga; 3 for Rajang (and Furious), Tigrex, Nargacuga,
-Akantor, Ukanlos, Yian Garuga (and Scarred), Gold Rathian, Silver Rathalos,
-Black Diablos, White Monoblos and the elder dragons; 2 for the rest
-(`cloak_weight` in `blob/pact-quest.c`, by emID).
+again, fading back in, while it's down: asleep, paralysed, knocked out (the
+ailment, `+0x521`), held by a trap, dead or captured. A trap's hold sets a
+byte to 5 each frame, which then counts down by itself: `+0x5F0` in a pitfall,
+`+0x5F2` in a shock trap or a capture's collapse (either is the game's own
+"already in a trap", EU 0x09AD8588). A Diablos stuck in the ground by a Sonic
+Bomb is in no trap: it's a reaction (action group 4) with frames left at
+`+0x77A`. The shock trap's own frames, `+0x414`, can't tell: every timed move
+counts there, and one cut short by a stagger leaves its rest behind for as
+long as no other timed move runs. A cloaked monster isn't on the map, painted
+or not (nor for the Bestiary's Sighting and Tracks), has no gauge or crown
+under [Monster health](hud.md#monster-health), and the [Target
+camera](camera.md#target-camera) can't turn to it. It's offered on any quest
+with a large monster, at the weight of its hardest one, so a harder monster
+pays more: 1 for the dromes, Yian Kut-Ku, Bulldrome, King Shakalaka, Vespoid
+Queen, Daimyo Hermitaur, Gypceros, Hypnocatrice, Congalala and Blangonga; 3
+for Rajang (and Furious), Tigrex, Nargacuga, Akantor, Ukanlos, Yian Garuga
+(and Scarred), Gold Rathian, Silver Rathalos, Black Diablos, White Monoblos
+and the elder dragons; 2 for the rest (`cloak_weight` in `blob/pact-quest.c`,
+by emID).
 
 Chameleos's own cloak can't be lent: it's in its model. Some of its meshes
 carry a draw callback (the EBOOT's per-mesh dispatcher, EU 0x088C7B68,

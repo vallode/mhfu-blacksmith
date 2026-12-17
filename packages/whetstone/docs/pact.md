@@ -71,7 +71,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Cursed: a negative armor skill          | 1/2    |
 | Added monster: another to hunt          | 2/3    |
 | Soullink: Comrade / party shares health | 2      |
-| Bloodthirst: drains, hits heal          | 2      |
+| Bloodthirst: seen, drains, hits heal    | 2      |
 | Infested: small monsters keep coming    | 2      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
@@ -207,11 +207,13 @@ Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
 Bloodthirst drains the hunter's health a point every two seconds (as
-Bleeding does), down to 1 (never a
-faint of its own: at 1, the next hit is one), and takes the red health down
-with it, so wounds don't heal by themselves. The drain counts the quest
-clock's ticks, so it stands still in a pause, a cut scene and the pact's
-window, and stops once the quest is over. The hunter's own hits on a living
+Bleeding does) while a large monster sees them, as [Winded and
+Exhausted](#winded-and-exhausted) tell it, down to 1 (never a
+faint of its own: at 1, the next hit is one). It stops a few frames after
+the monster loses the hunter; Bleeding never does. The red health is held to
+the hunter's health, seen or not, so wounds don't heal by themselves. The
+drain counts the quest clock's ticks, so it stands still in a pause, a cut
+scene and the pact's window, and stops once the quest is over. The hunter's own hits on a living
 large monster heal a tenth of the health they take off it, up to the top of
 their health; the rest of a point is kept for the next hit, so a pellet's
 few HP count as much as a big hit's. What a hit takes is worked out as the
@@ -225,7 +227,8 @@ from the hit hook damage numbers and monster wounds use (hook 7,
 others add to the hit, and the heal is the last callback
 (`rf_pact_hits_init`, called after the perks' and wounds' in `rf_init`), so
 it sees what they added. Where the hook isn't found, Bloodthirst isn't
-offered. It needs a large monster, and never comes with Glass or Bleeding.
+offered. It needs a large monster, and never comes with Glass or Bleeding,
+nor with Unseen, where being noticed fails the quest before it drains.
 
 ### Winded and Exhausted
 

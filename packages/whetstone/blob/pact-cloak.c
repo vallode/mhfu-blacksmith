@@ -1,7 +1,8 @@
 /*
  * Cloaked (included by pact.c): every large monster of the quest fades to a
  * faint shimmer, as Chameleos does, and stays so all quest. It shows again
- * while it's down: asleep, knocked out, held in a trap, dead or captured.
+ * while it's down: asleep, paralysed, knocked out, held in a trap, dead or
+ * captured.
  * While cloaked it's off the map (painted or not), the HUD's monster gauges
  * (monster-hp.c) and the target camera (target-camera.c), which ask
  * rf_pact_cloaked().
@@ -42,12 +43,25 @@
 #define CLOAK_FADE 32
 #define CLOAK_STEP ((CLOAK_SHOWN - CLOAK_LOW + CLOAK_FADE - 1) / CLOAK_FADE)
 
-/* Monster fields for "down". */
-#define MONSTER_AILMENT 0x521 /* u8: 2 asleep, 5 knocked out (4 paralysed, 1 tranquilized) */
+/*
+ * Monster fields for "down". The frames a Shock Trap has left (+0x414) aren't
+ * one: every timed move counts there, and one cut short, as by a stagger,
+ * leaves what it had left.
+ */
+#define MONSTER_AILMENT 0x521 /* u8: 2 asleep, 4 paralysed, 5 knocked out (1 tranquilized) */
 #define AILMENT_ASLEEP 2
+#define AILMENT_PARALYSED 4
 #define AILMENT_OUT 5
-#define MONSTER_HOLD 0x414 /* s16: frames it's held: a shock trap, a capture */
-#define MONSTER_PIT 0x77a  /* s16: frames a pitfall (or a Sonic Bomb's burrow) holds it */
+/*
+ * s8: in a trap. Being held sets them to 5 each frame (falling in a pitfall,
+ * 50 once), and they count down by themselves after. The game's own "already
+ * in a trap" test (EU 0x09AD8588) is either.
+ */
+#define MONSTER_IN_PIT 0x5f0
+#define MONSTER_IN_SHOCK 0x5f2 /* a capture's collapse too */
+/* s16: frames a pitfall has left, and a Diablos stuck in the ground by a Sonic Bomb, which is in no trap. */
+#define MONSTER_STUCK 0x77a
+#define GROUP_REACTION 4 /* UNIT_ACTION_GROUP: flinches, traps and ailments */
 
 static u8 cloak_level[MANAGER_SLOTS];
 static u8 cloak_hidden[MANAGER_SLOTS]; /* it's cloaked now (fading out or faded), not down */
@@ -62,12 +76,14 @@ static void cloak_forget(void) {
   }
 }
 
-/* Down: asleep, knocked out, held, dead or captured. */
+/* Down: asleep, paralysed, knocked out, held, dead or captured. */
 static int cloak_down(u8 *m) {
   if (*(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return 1;
   const u8 ailment = m[MONSTER_AILMENT];
   if (ailment == AILMENT_ASLEEP || ailment == AILMENT_OUT) return 1;
-  return *(s16 *)(m + MONSTER_HOLD) > 0 || *(s16 *)(m + MONSTER_PIT) > 0;
+  if (*(s8 *)(m + MONSTER_IN_PIT) > 0 || *(s8 *)(m + MONSTER_IN_SHOCK) > 0) return 1;
+  return m[UNIT_ACTION_GROUP] == GROUP_REACTION &&
+         (ailment == AILMENT_PARALYSED || *(s16 *)(m + MONSTER_STUCK) > 0);
 }
 
 /* From the pact's booster, every quest frame, for each active large monster. */
