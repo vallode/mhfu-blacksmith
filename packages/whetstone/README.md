@@ -165,6 +165,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`monsterAi.reach`](docs/monsters.md#monster-reach)                          | `less`   | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                                                                                    |
 | [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)                   | on       | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                                                                                            |
 | [`monsterAi.dung`](docs/monsters.md#dung-bombs-drive-monsters-off)           | on       | A Dung Bomb makes a large monster leave the area, even mid-fight                                                                                                                                                               |
+| [`monsterAi.flute`](docs/flutes.md#the-flute-calls-monsters)                 | on       | Playing the Flute draws every large monster in your area to you for 10 seconds, whoever hits it                                                                                                                                |
 | [`monsterAi.roam`](docs/monsters.md#monsters-roam-any-map)                   | on       | A large monster an event quest puts on a map it never appears on moves between that map's areas                                                                                                                                |
 | [`monsterAi.smallBodies`](docs/monsters.md#small-monster-bodies-stay-longer) | on       | Every slain small monster can be carved for at least a minute (raptors, Hermitaur, Ceanataur and Remobra had 10 seconds)                                                                                                       |
 | [`monsterAi.wounds`](docs/monsters.md#monster-wounds)                        | on       | A large monster's part that flinches three times is wounded, scored or cracked; hits there do 15% more and its next flinch bursts it for bonus damage, with no flinch of its own                                               |
@@ -290,6 +291,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Farm upgrades; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
 - [The Item Box](docs/item-box.md): Put all
+- [Flutes](docs/flutes.md): The Flute calls monsters; what the game's flutes do
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest

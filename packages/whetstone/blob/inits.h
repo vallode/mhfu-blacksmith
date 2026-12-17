@@ -63,6 +63,8 @@ INIT(felyne_rename)
 INIT(quick_equip)
 INIT(face_gender)
 INIT(gather)
+/* After the Guild perks, so a monster the Flute calls goes for its hunter over Provoker's. */
+INIT(flute)
 INIT(hall_meals)
 INIT(hall_smithy)
 INIT(hall_equipment)

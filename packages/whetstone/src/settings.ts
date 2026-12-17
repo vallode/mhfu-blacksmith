@@ -119,6 +119,19 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.flute",
+    section: "Monster stats",
+    label: "The Flute calls monsters",
+    help: "Playing the Flute draws every large monster in your area to you.",
+    points: [
+      "It notices you if it hadn't yet, and goes for you for 10 seconds, whoever hits it",
+      "Pulls a monster off a friend or a Felyne Comrade in trouble",
+      "The Flute still breaks 1 time in 5",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.roam",
     section: "Monster stats",
     label: "Monsters roam any map",

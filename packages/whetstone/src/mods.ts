@@ -103,6 +103,7 @@ import { hunterMarks } from "./patches/hunter-marks.js";
 import { eventQuests } from "./patches/event-quests.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { putAll } from "./patches/put-all.js";
+import { fluteCalls } from "./patches/flute.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
@@ -355,6 +356,7 @@ export const MENU_FEATURES = {
     villageNight,
     areaExits,
     monsterWounds,
+    fluteCalls,
     easyGathering,
     sharpnessEdge,
     intro,
@@ -449,6 +451,8 @@ export const CALL_ORDER = [
   areaExits,
   // wounds.c knows it by its target too: the same call.
   monsterWounds,
+  // flute.c knows its call by its site.
+  fluteCalls,
   easyGathering,
   // sharpness-edge.c knows its call by its target.
   sharpnessEdge,
