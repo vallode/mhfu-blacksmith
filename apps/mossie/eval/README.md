@@ -29,7 +29,7 @@ as the bot drops it.
 
 ## Running it
 
-From the repository root. `pnpm --filter discord-bot eval:check` runs the
+From the repository root. `pnpm --filter mossie eval:check` runs the
 offline checks first: the expected answers must score 100%.
 
 The harness (`run-eval.mjs`) refuses to run until its files are approved:
@@ -37,8 +37,8 @@ review them, then pass `--approve-harness` once. Each model is a variant
 directory under `.claude/hillclimb/sets-translation/` (gitignored):
 
 ```sh
-TSX=apps/discord-bot/node_modules/.bin/tsx
-run() { $TSX apps/discord-bot/eval/run-eval.mjs --flow .claude/hillclimb/sets-translation "$@"; }
+TSX=apps/mossie/node_modules/.bin/tsx
+run() { $TSX apps/mossie/eval/run-eval.mjs --flow .claude/hillclimb/sets-translation "$@"; }
 run --variant baseline --model keyword
 ANTHROPIC_API_KEY=… run --variant v1 --model claude-haiku-5-5
 ANTHROPIC_API_KEY=… run --variant v2 --model claude-opus-5-5
@@ -48,7 +48,7 @@ run --variant v5 --model opencode:opencode-go/glm-5.3-flash
 run --variant v6 --model opencode:opencode-go/mimo-v2.6-flash
 run --variant v7 --model opencode:opencode-go/gpt-6-luna
 OPENCODE_API_KEY=… run --variant v8 --model deepseek-v4.1-flash
-$TSX apps/discord-bot/eval/summary.ts .claude/hillclimb/sets-translation
+$TSX apps/mossie/eval/summary.ts .claude/hillclimb/sets-translation
 ```
 
 `summary.ts` prints each variant's scores, median latency and cost

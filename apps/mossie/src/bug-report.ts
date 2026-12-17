@@ -52,7 +52,7 @@ const AREAS = [
     title: "Website",
     tag: /website|site|blacksmith/i,
   },
-  { value: "bot", label: "This Discord bot", title: "Bot", tag: /\bbot\b|discord/i },
+  { value: "bot", label: "Mossie (this Discord bot)", title: "Bot", tag: /\bbot\b|discord/i },
   { value: "other", label: "Something else", title: "Other", tag: /\b(other|general)\b/i },
 ] as const;
 type Area = (typeof AREAS)[number];
@@ -169,7 +169,7 @@ async function createGitHubIssue(
       accept: "application/vnd.github+json",
       authorization: `Bearer ${env.GITHUB_TOKEN}`,
       "content-type": "application/json",
-      "user-agent": "mhfu-discord-bot",
+      "user-agent": "mossie",
     },
     body: JSON.stringify({
       title: clip(`[${fields.area.title}] ${fields.summary}`, 256),

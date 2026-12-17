@@ -91,7 +91,7 @@ can stand in for them. On top:
   comes with its current identity.
 - **Status.** `GET /status` is counts only, with no names or addresses:
   `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
-  bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
+  bot shows it ([`apps/mossie`](../mossie/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
 - **Linking** (with `LINK_SECRET`). Players link their hunters to Discord

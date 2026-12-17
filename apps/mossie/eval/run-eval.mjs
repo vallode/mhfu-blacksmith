@@ -182,7 +182,7 @@ const REF_EXTS = ["", ".html", ".txt", ".json"];
 // --- filled in: the /sets eval (eval/sets.ts) ---------------------------------
 //
 // Run from the repository root with tsx, which loads the TypeScript:
-//   apps/discord-bot/node_modules/.bin/tsx apps/discord-bot/eval/run-eval.mjs \
+//   apps/mossie/node_modules/.bin/tsx apps/mossie/eval/run-eval.mjs \
 //     --flow .claude/hillclimb/sets-translation --variant v1 --model claude-haiku-5-5
 
 import * as sets from "./sets.ts";

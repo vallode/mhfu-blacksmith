@@ -1,7 +1,7 @@
 /**
  * Search links: a set builder address that opens with a search filled in
  * and runs it, `/set-builder/?skill=Evade+%2B2&skill=Auto-Reload&type=gunner`.
- * The Discord bot's set search replies with one, and anything else that turns
+ * Mossie's set search replies with one, and anything else that turns
  * a request into the set builder's terms (a search box that takes plain
  * English) can too.
  *

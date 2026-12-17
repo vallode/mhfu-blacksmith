@@ -3,7 +3,7 @@
  * results.jsonl and errors.jsonl. Cost is each row's served model and usage
  * times _state.json's prices (cache writes 1.25× input, cache reads 0.1×).
  *
- *   tsx apps/discord-bot/eval/summary.ts .claude/hillclimb/sets-translation
+ *   tsx apps/mossie/eval/summary.ts .claude/hillclimb/sets-translation
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

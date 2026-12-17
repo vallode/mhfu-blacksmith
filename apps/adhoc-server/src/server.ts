@@ -4,7 +4,7 @@
  * talk to with relay mode on. Both feed one Hub (hub.ts). Its counters are
  * served as JSON on 127.0.0.1:8888/stats, with a live dashboard of them at
  * 127.0.0.1:8888/ (dashboard.ts, fed by monitor.ts over /events), and how
- * many hunters are where, for anyone, on TCP 27314/status (the Discord bot
+ * many hunters are where, for anyone, on TCP 27314/status (Mossie
  * reads it).
  *
  *   pnpm --filter adhoc-server start
@@ -31,7 +31,7 @@
  *   MAX_PER_MAC       relay sockets of one player (default 20)
  *   WELCOME           chat line to a Whetstone disc as it logs in, once a day
  *                     per player (default: the Discord link; empty turns it off)
- *   LINK_SECRET       the Discord bot's API secret (api.ts); linking is off without it
+ *   LINK_SECRET       Mossie's API secret (api.ts); linking is off without it
  *   LINK_DB           the links' SQLite file (default $STATE_DIRECTORY/links.db,
  *                     which systemd's StateDirectory sets, else links.db), which
  *                     holds the leaderboards' tables too (stats.ts)

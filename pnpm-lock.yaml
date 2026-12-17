@@ -127,7 +127,7 @@ importers:
         specifier: ^5
         version: 5.9.3
 
-  apps/discord-bot:
+  apps/mossie:
     dependencies:
       '@anthropic-ai/sdk':
         specifier: ^1.14.0
@@ -144,7 +144,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: ^22
-        version: 22.19.19
+        version: 22.20.8
       esbuild:
         specifier: 0.25.10
         version: 0.25.10

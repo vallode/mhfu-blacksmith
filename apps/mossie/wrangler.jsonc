@@ -1,4 +1,4 @@
-// The Discord bot on Cloudflare: a Worker that is the application's
+// Mossie on Cloudflare: a Worker that is the application's
 // Interactions Endpoint URL (Developer Portal > General Information), so
 // there is no gateway process. Deployed from main by the Deploy to
 // Cloudflare workflow (.github/workflows/cloudflare-deploy.yml); see

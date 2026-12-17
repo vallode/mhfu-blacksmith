@@ -1,7 +1,7 @@
 # Leaderboards for linked hunters
 
 Status: the server and bot side are built (`apps/adhoc-server/src/stats.ts`,
-`hunts.ts`, `boards.ts`; `apps/discord-bot/src/leaderboard.ts`). The game
+`hunts.ts`, `boards.ts`; `apps/mossie/src/leaderboard.ts`). The game
 doesn't send hunt records yet: that's the blob work at the end of this page,
 which waits on review. Written 2026-12-09.
 

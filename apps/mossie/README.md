@@ -1,6 +1,6 @@
-# discord-bot
+# Mossie
 
-A Discord bot that answers from the MHFU Blacksmith's data. It's a
+Mossie, the Discord bot, answers from the MHFU Blacksmith's data. It's a
 Cloudflare Worker set as the application's **Interactions Endpoint URL**:
 Discord POSTs each slash command and autocomplete keystroke to it and takes
 the response as the reply, so there's no gateway process to keep running.
@@ -139,7 +139,7 @@ deleted. It's `src/adhoc-status.ts`.
   `wrangler.jsonc`). Their `/color` changes are counted in a Durable Object per
   user (`src/color-limit.ts`), since that limiter's longest period is a minute.
 
-See [docs/discord-bot.md](../../docs/discord-bot.md) for why it's built this
+See [docs/mossie.md](../../docs/mossie.md) for why it's built this
 way, the model choice and what it costs.
 
 ## Linking hunters
@@ -213,7 +213,7 @@ To set them up:
    (https://opencode.ai/console), for its pay-as-you-go models; an OpenCode
    Go key doesn't work outside opencode. Deploy the Worker (Actions > Deploy
    to Cloudflare > Run workflow on main, with `discord-bot` and **Register
-   the Discord bot's commands** unticked, since it can't answer them yet; or
+   Mossie's commands** unticked, since it can't answer them yet; or
    `pnpx wrangler@4.152.0 deploy` from this directory) and give it its secrets:
 
    ```sh
@@ -228,7 +228,7 @@ To set them up:
    global ones can take an hour):
 
    ```sh
-   DISCORD_APPLICATION_ID=… DISCORD_BOT_TOKEN=… DISCORD_GUILD_ID=… pnpm --filter discord-bot register
+   DISCORD_APPLICATION_ID=… DISCORD_BOT_TOKEN=… DISCORD_GUILD_ID=… pnpm --filter mossie register
    ```
 
 5. Invite the bot with the `applications.commands` scope (OAuth2 > URL
@@ -257,13 +257,13 @@ keeps the bot's card links on the cards the site has.
 Cloudflare's Workers Builds also deploys the bot on each push to main that
 touches it, set up in the dashboard (the Worker's Settings > Build): root
 directory `/`, no build command, deploy command
-`pnpx wrangler@4.152.0 deploy --cwd apps/discord-bot`, preview builds off, and watch
+`pnpx wrangler@4.152.0 deploy --cwd apps/mossie`, preview builds off, and watch
 paths for the bot, `apps/blacksmith/src/lib`, `data`, `packages/game-data`,
 `packages/randomfu/src`, `packages/whetstone/src` and `pnpm-lock.yaml`. It
 doesn't register commands, so run the workflow when they change.
 
-`pnpm --filter discord-bot register --dry-run` prints the commands without
-sending them, and `pnpm --filter discord-bot bundle-size` bundles the Worker
+`pnpm --filter mossie register --dry-run` prints the commands without
+sending them, and `pnpm --filter mossie bundle-size` bundles the Worker
 and prints its gzipped size.
 
 ## Testing on your own server
