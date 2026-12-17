@@ -30,16 +30,18 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1,684 KB (`BLOB_ROOM`; it was
+reads the blob into it at boot. A blob can be up to 1,700 KB (`BLOB_ROOM`; it was
 512 KB until every option on outgrew it, 1 MB until online play's village
 ghosts went in with the defaults, then 1.25 MB until every option was on by
 default and the ghosts wore armor: 1,349 KB, then 1.5 MB until event quests
 and monsters roaming any map filled it, then 1.625 MB until the smithy's own
 check of what it lists filled the last bytes, then 1,680 KB until Put all
-filled it). The memory only grows by the
-blob's own size, and a 1,684 KB blob would end at 0x09F0A500 on EU, inside
+filled it, then 1,684 KB until load pacing and the Added monster's room check
+did). The memory only grows by the
+blob's own size, and a 1,700 KB blob would end at 0x09F0E500 on EU, inside
 the free block the [PRX alternative](#prx-alternative-not-built) found in a
-PPSSPP savestate (up to 0x09FE1C00), with about 861 KB left above it. What the blob
+PPSSPP savestate (up to 0x09FE1C00), with about 845 KB above it, of which the modules
+the system loads after the blob take about 340 KB. What the blob
 doesn't take stays the system's: the village ghosts' armor cache asks for its
 block from it and leaves 192 KB free
 ([Multiplayer](multiplayer.md), "Memory"), so a bigger blob means a smaller
@@ -55,9 +57,9 @@ it. It's left out altogether if that's still too big, or if every part of the
 blob goes with the menu. Two checks catch it:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 404 KB to be left for what's built per disc (379 KB with the
-  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
-  368 KB on EU with event quests in, when this was lowered from 448 KB).
+  requires 430 KB to be left for what's built per disc (427 KB on EU with the
+  defaults on 2026-12-16, 379 KB at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
+  368 KB on EU with event quests in, when this was lowered from 448 KB to 404 KB, which let an overflow through).
   randomfu's test of the same name adds its own objects, and runs only with
   `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc with something that didn't fit, and on
