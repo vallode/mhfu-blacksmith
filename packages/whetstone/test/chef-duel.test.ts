@@ -5,9 +5,10 @@ import { chefDuelHeader, kitchen, strings } from "../scripts/chef-duel-data.js";
 import { H, W, duelPanHeader, pixels, rects } from "../scripts/duel-pan.js";
 import { chefDuelObjects } from "../src/patches/chef-duel.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
+import { stayInBedObjects } from "../src/patches/stay-in-bed.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { floatBits } from "../src/patches/mips.js";
-import { BUTTON, HUD, HUNTER, SAVE, bootBlob } from "./game.js";
+import { BUTTON, GAME_TASK, HUD, HUNTER, SAVE, bootBlob } from "./game.js";
 import { saved } from "./save-data.js";
 
 test("chef cook-off: the blob's tables are the game data's", () => {
@@ -123,6 +124,8 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
     "rf_item_icon",
     "rf_sound",
     "play_motion",
+    "board_call",
+    "rf_bed_poll",
   ];
   const globals = [
     "rf_duel_kitchen",
@@ -147,7 +150,11 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
     "rf_duel_buzz_site",
   ];
   const g = bootBlob({
-    objects: [...chefDuelObjects(), ...(light ? lightSensitivityObjects() : [])],
+    objects: [
+      ...chefDuelObjects(),
+      ...stayInBedObjects(),
+      ...(light ? lightSensitivityObjects() : []),
+    ],
     externs: {
       ...at,
       ...where,
@@ -157,6 +164,14 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
       rf_duel_cooking: 0x19f4,
       // Starts one once the kitchen's chefs are known.
       rf_duel_test: 2,
+      rf_game_task: GAME_TASK,
+      // The bed: up at once, the village left as it is.
+      rf_bed_stay: 1,
+      rf_bed_cycle: 1,
+      rf_bed_roll: 1,
+      rf_bed_save: 1,
+      rf_bed_farm: 1,
+      rf_bed_farm_object: 1,
       ...(light && { rf_light_sensitivity: light }),
     },
     hooks: {
@@ -164,6 +179,7 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
         { call: 0x09a60000, target: at.rf_duel_check! },
         { call: 0x09a60010, target: at.rf_duel_layer! },
         { call: 0x09a60020, target: at.rf_duel_look! },
+        { call: 0x09a60030, target: at.rf_bed_poll! },
       ],
     },
     stubs: Object.values(at),
@@ -305,7 +321,52 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
   for (let k = 0; k < seed; k++) pad(0);
   // The chefs' check, where the blob finds their actors.
   cpu.call(g.hooks!.calls[0]!, [OBJECT, ACTORS, 1]);
-  return { ...g, call, watch, xp, motions };
+  /** The Kitchen Board's call at `site`, its struct rf_menu filled in: what it gives back. */
+  const board = (site: string, args: number[], more = 0) => {
+    const m = 0x08a60000;
+    cpu.fill(m, 0x38, 0);
+    args.forEach((a, k) => cpu.setU32(m + k * 4, a));
+    cpu.setU32(m + 0x18, 0x1000 + sites.indexOf(site));
+    cpu.setU32(m + 0x1c, at.board_call!);
+    cpu.setU32(m + 0x28, more);
+    g.hook(8, m);
+    return cpu.u32(m + 0x24);
+  };
+  /** The Cook-off row as the board draws it: its colour (10 is grey), its help, and × on it. */
+  const row = () => {
+    const BOARD = 0x08a68000;
+    cpu.setU8(BOARD + 5, 6);
+    let colour = -1;
+    let help = "";
+    let sound = -1;
+    const label = board("rf_duel_row_site", [0, 0x77]);
+    cpu.native.set(at.board_call!, (c) => ((colour = c.reg[7]! >>> 0), 0));
+    board("rf_duel_row_print_site", [0, 0, 0, 0], label);
+    cpu.native.set(at.board_call!, () => {
+      help = cpu.string(board("rf_duel_help_text_site", [0, 0]));
+      return 0;
+    });
+    board("rf_duel_help_site", [BOARD, 6, 0]);
+    cpu.native.set(at.board_call!, (c) => ((sound = c.reg[5]! >>> 0), 0));
+    board("rf_duel_buzz_site", [0, 7]);
+    return { grey: colour === 10, help, opened: sound === 0 };
+  };
+  return {
+    ...g,
+    ...{ call, watch, xp, motions, row },
+    /** A quest, and back in the village. */
+    quest: () => {
+      for (const name of ["game_task.ovl", "lobby_task.ovl"]) {
+        cpu.write(GAME_TASK + 0x20, Buffer.from(name.padEnd(16, "\0"), "latin1"));
+        pad(0);
+      }
+    },
+    /** The bed's dialogs done (1), or left for the title (2). */
+    bed: (answer: number) => {
+      cpu.native.set(at.rf_bed_poll!, () => answer);
+      cpu.call(g.hooks!.calls[3]!, [HUNTER]);
+    },
+  };
 }
 
 /** Long enough for any line to be read out, its shout before it. */
@@ -541,4 +602,29 @@ test("chef cook-off: a press left over from the rival's line serves nothing", ()
   d.call(BUTTON.cross);
   for (let k = 0; k < 4; k++) d.call(BUTTON.cross);
   assert.match(d.watch(2).lines, /Serve {3}~B03 NYA-BJECTION!/);
+});
+
+test("chef cook-off: one until a quest ends, the hunter sleeps or a save loads", () => {
+  for (const [how, again] of [
+    ["quest", (d: Duel) => d.quest()],
+    ["sleep", (d: Duel) => d.bed(1)],
+    ["load", (d: Duel) => d.init()],
+  ] as const) {
+    const d = cookOff({ tip: 1 });
+    enter(d, false);
+    play(d, () => "call");
+    d.bed(0); // the dialogs still up
+    d.bed(2); // Exit game
+    const spent = d.row();
+    assert.ok(spent.grey, how);
+    assert.match(spent.help, /need a break/);
+    assert.equal(spent.opened, false, how);
+    again(d);
+    // A load looks for the chefs again.
+    d.call();
+    const fresh = d.row();
+    assert.equal(fresh.grey, false, how);
+    assert.match(fresh.help, /Pit one of your Chefs/);
+    assert.ok(fresh.opened, how);
+  }
 });

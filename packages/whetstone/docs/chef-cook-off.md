@@ -4,6 +4,12 @@
 Service, once the Village's 3★ urgent quest is cleared (`blob/chef-duel.c`,
 `src/patches/chef-duel.ts`, calls of hook 8). Before that it's greyed and
 buzzes, as are other rows the board refuses; it also needs two chefs hired.
+There is one cook-off until the hunter sleeps in the House's bed or a quest
+ends (cleared, failed or abandoned); until then the row is greyed and its help
+says why. Loading a save opens it again: the bed saves before the blob hears
+of the rest, so a cook-off kept as spent in the save would still be spent on
+loading it. The rest comes from `blob/stay-in-bed.c`, so on a disc with both
+Stay in bed and Resting moves the village on off, only a quest's end counts.
 One of your chefs takes on a rival chef at the kitchen's stove, in under a
 minute.
 

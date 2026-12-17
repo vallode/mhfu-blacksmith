@@ -814,7 +814,7 @@ const OPTIONS = [
     key: "house.chefDuel",
     section: "House",
     label: "Chef cook-off",
-    help: "Adds a Cook-off row to the Felyne Kitchen's board, once the Village's 3★ urgent quest is cleared and two chefs are hired. One of your chefs takes on a rival chef, three whisks each: beat the rival's dish with a stronger ingredient, pair one with it for a real Attack or Defense meal (Order up!), or call out a bad recipe (Nya-bjection!). Your chef earns experience, more for a win.",
+    help: "Adds a Cook-off row to the Felyne Kitchen's board, once the Village's 3★ urgent quest is cleared and two chefs are hired. One of your chefs takes on a rival chef, three whisks each: beat the rival's dish with a stronger ingredient, pair one with it for a real Attack or Defense meal (Order up!), or call out a bad recipe (Nya-bjection!). Your chef earns experience, more for a win. One cook-off until you sleep in your house's bed or finish a quest.",
     type: { kind: "boolean" },
     default: true,
   },
