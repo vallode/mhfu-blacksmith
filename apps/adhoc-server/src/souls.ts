@@ -67,6 +67,11 @@ interface Link {
   souls: Map<string, Soul>;
 }
 
+/** What Souls.handOver gives. */
+export interface SoulsState {
+  halls: Map<string, { asks: number; links: Map<number, Link> }>;
+}
+
 /** Whether a packet to the beacon is a SOUL (a cheap look, before reading it). */
 export function isSoul(payload: Uint8Array): boolean {
   return (
@@ -96,7 +101,17 @@ function ahead(a: number, b: number): boolean {
 }
 
 export class Souls {
-  private readonly halls = new Map<string, { asks: number; links: Map<number, Link> }>();
+  private readonly halls: SoulsState["halls"] = new Map();
+
+  /** The quests' shared health, for the process that takes over (handover.ts); `takeOver` goes on with it. */
+  handOver(): SoulsState {
+    return { halls: this.halls };
+  }
+
+  takeOver({ halls }: SoulsState): void {
+    for (const [group, hall] of halls) this.halls.set(group, hall);
+  }
+
   /** Quests kept, for the tests and stats. */
   get size(): number {
     let n = 0;

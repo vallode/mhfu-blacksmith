@@ -6,6 +6,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "captured.h"
 
 /* Found per disc (src/patches/monster-hp.ts). */
 extern const u8 rf_em_chunks[];      /* game_task's per-species table */
@@ -18,9 +19,6 @@ extern const u8 rf_hud_sprites[];    /* the HUD's sprite table that `sprite` ind
 /* Weak: left out (0) on a disc whose crown code isn't found, and then no crowns show. */
 __attribute__((weak)) extern const u8 rf_crowns[];         /* the Guild Card's crown table */
 __attribute__((weak)) extern const u8 *const rf_crown_groups[]; /* by emID: its group's emIDs, ending 0xFF */
-/* Weak: left out on a disc whose capture code isn't found, and then a captured monster keeps its gauge. */
-__attribute__((weak)) extern u8 *const rf_quest[];         /* the global holding the quest object */
-__attribute__((weak)) extern const u8 rf_spawn_record[];  /* record(quest, m): the quest's record of m, or 0 */
 /* The Hunter's Pact's Cloaked (pact-cloak.c): its gauge and crown hide with the monster. */
 __attribute__((weak)) int rf_pact_cloaked(const u8 *monster);
 /* A constant, not an address: the disc's default MODE_* + 1 (an extern's address is never 0). */
@@ -38,7 +36,6 @@ static u32 mode(void) {
   return chosen && chosen <= MODES ? chosen - 1 : (u32)rf_monster_hp_mode - 1;
 }
 
-/* A spawn record's state (s16): a capture sets 8 in it, a kill makes it 1 or 4. */
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
 #define HUD_GAUGES_HIDDEN 2
 
@@ -130,16 +127,6 @@ static u16 trail[MANAGER_SLOTS];
 static int is_large(u32 em) { return rf_em_is_large(rf_em_chunks, em); }
 
 typedef u32 (*map_shows_fn)(u8 *hud, u8 *m);
-typedef u8 *(*spawn_record_fn)(u8 *quest, u8 *m);
-
-/* Captured: the quest's record of it says so, as the capture code leaves it (EBOOT 0x0886AD58). */
-static int captured(u8 *m) {
-  if (!rf_quest || !rf_spawn_record) return 0;
-  u8 *quest = *rf_quest;
-  if (!quest) return 0;
-  u8 *record = ((spawn_record_fn)rf_spawn_record)(quest, m);
-  return record && (*(s16 *)(record + SPAWN_STATE) & SPAWN_CAPTURED);
-}
 
 /* The sprite index the routine turns into `record`: index × 12 wraps to the offset (× 0xAAAAAAAB is ÷ 3). */
 static u32 sprite_index(const void *record) {

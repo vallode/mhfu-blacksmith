@@ -6,12 +6,13 @@
  *
  * The gauge is drawn on RF_HOOK_HUD, after the game's own gauges, so the
  * track has no hook 8 calls at all. It reuses what `hud.monsterHp` already
- * finds (`monster-hp.ts`), under this track's own externs: game_task's
+ * finds (`monster-hp.ts`). Under this track's own externs: game_task's
  * monster manager and species table, the HUD's frame, cap, fill and
- * stretched-sprite routines, the HUD's sprite table, and the quest object's
- * spawn-record lookup that tells a captured monster. A disc without the
- * capture lookup leaves the track out rather than keep a captured monster's
- * gauge: Vitals promises it goes once the monster is captured.
+ * stretched-sprite routines, and the HUD's sprite table. Under their shared
+ * names (`blob/captured.h`): the quest object and its spawn-record lookup,
+ * which tell a captured monster. A disc without the capture lookup leaves the
+ * track out rather than keep a captured monster's gauge: Vitals promises it
+ * goes once the monster is captured.
  */
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import type { HookCall } from "./game-hooks.js";
@@ -29,8 +30,6 @@ export const VITALS_OFF: Record<string, number> = {
   rf_perks_vitals_hud_fill: 0,
   rf_perks_vitals_hud_sprite: 0,
   rf_perks_vitals_hud_sprites: 0,
-  rf_perks_vitals_quest: 0,
-  rf_perks_vitals_spawn_record: 0,
 };
 
 export interface Vitals {
@@ -86,8 +85,8 @@ export function prepareVitals(
       rf_perks_vitals_hud_fill: fill,
       rf_perks_vitals_hud_sprite: sprite,
       rf_perks_vitals_hud_sprites: sprites,
-      rf_perks_vitals_quest: quest,
-      rf_perks_vitals_spawn_record: record,
+      rf_quest: quest,
+      rf_spawn_record: record,
     },
   };
 }

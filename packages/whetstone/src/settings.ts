@@ -615,7 +615,7 @@ const OPTIONS = [
     key: "quests.huntStats",
     section: "Reward screen",
     label: "Hunt statistics",
-    help: "A page of statistics opens with the reward screen, with a column for each hunter and Comrade: damage and its share, criticals, weak points, status, damage taken, carves, distance and more.",
+    help: "SELECT on the reward screen opens a page of statistics, with a column for each hunter and Comrade: damage and its share, criticals, weak points, status, damage taken, carves, distance and more.",
     points: [
       "The START menu has it too: in a quest for the hunt so far, in the village and the Gathering Hall for the last one",
       "Online, it has everyone on the quest who plays with it",
@@ -814,7 +814,7 @@ const OPTIONS = [
     key: "house.chefDuel",
     section: "House",
     label: "Chef cook-off",
-    help: "Adds a Cook-off row to the Felyne Kitchen's board, once the Village's 3★ urgent quest is cleared and two chefs are hired. One of your chefs takes on a rival chef, three whisks each: beat the rival's dish with a stronger ingredient, pair one with it for a real Attack or Defense meal (Order up!), or call out a bad recipe (Nya-bjection!). Your chef earns experience, more for a win.",
+    help: "Adds a Cook-off row to the Felyne Kitchen's board, once the Village's 3★ urgent quest is cleared and two chefs are hired. One of your chefs takes on a rival chef, three whisks each: beat the rival's dish with a stronger ingredient, pair one with it for a real Attack or Defense meal (Order up!), or call out a bad recipe (Nya-bjection!). Your chef earns experience, more for a win. One cook-off until you sleep in your house's bed or finish a quest.",
     type: { kind: "boolean" },
     default: true,
   },

@@ -219,11 +219,12 @@ function hunt({ online = false } = {}) {
     return rewards();
   };
   const over = () => cpu.setU8(QUEST, 2);
-  /** The page as it opens by itself over the rewards. */
+  /** The page as SELECT opens it over the rewards. */
   const page = () => {
     over();
     pad(0);
-    return rewards();
+    rewards();
+    return press(BUTTON.select);
   };
   /** The values in `row` of what was printed. */
   const row = (shown: string[], name: string) => {
@@ -428,15 +429,32 @@ test("the quest's tab: its clock, monsters, parts and reward", () => {
   assert.equal(fact("Reward"), "1500z");
 });
 
-test("over the rewards it opens once, keeps the buttons until they're up, and SELECT opens it again", () => {
+test("the rewards come up without it, saying SELECT opens it, with the buttons the game's", () => {
   const t = hunt();
   t.frames();
   t.over();
-  assert.equal(t.pad(BUTTON.cross), BUTTON.cross, "before it's open");
+  t.pad(0);
+  for (let k = 0; k < 60; k++) {
+    const shown = t.rewards();
+    assert.ok(!shown.includes("Damage dealt"), "never by itself");
+    assert.ok(shown.includes("Statistics"), "says how");
+    assert.equal(t.pad(k & 1 ? BUTTON.cross : 0), k & 1 ? BUTTON.cross : 0);
+  }
+});
+
+test("SELECT opens it over the rewards, and it keeps the buttons until they're up", () => {
+  const t = hunt();
+  t.frames();
+  t.over();
+  t.pad(0);
+  t.rewards();
+  assert.equal(t.pad(BUTTON.select | BUTTON.cross), 0, "the opening press never reaches the menu");
+  assert.equal(t.cpu.u8(CTRL + 8), 0x80, "nor the stick");
+  const shown = t.rewards();
+  assert.ok(shown.includes("Damage dealt") && shown.includes("Time left 2:00"));
+  assert.ok(!shown.includes("Ellis"), "alone, the column needs no name");
+  assert.equal(t.pad(BUTTON.cross), 0, "held from before: no press");
   assert.ok(t.rewards().includes("Damage dealt"));
-  assert.equal(t.pad(BUTTON.cross), 0, "still held from before: kept from the menu, and no press");
-  assert.equal(t.cpu.u8(CTRL + 8), 0x80, "the stick is too");
-  assert.ok(t.rewards().includes("Time left 2:00"));
   t.pad(0);
   t.rewards();
   assert.equal(t.pad(BUTTON.cross), 0);
@@ -444,13 +462,13 @@ test("over the rewards it opens once, keeps the buttons until they're up, and SE
   assert.equal(t.pad(BUTTON.cross), 0, "the closing press never reaches the menu");
   t.pad(0);
   const after = t.rewards();
-  assert.ok(!after.includes("Damage dealt") && after.includes("Hunt Statistics"), "says how");
+  assert.ok(!after.includes("Damage dealt") && after.includes("Statistics"), "says how");
   assert.equal(t.pad(BUTTON.cross), BUTTON.cross, "the menu has its buttons again");
   t.rewards();
   t.pad(0);
   t.rewards();
-  assert.equal(t.pad(BUTTON.select), 0);
-  assert.ok(t.rewards().includes("Damage dealt"));
+  t.pad(BUTTON.select);
+  assert.ok(t.rewards().includes("Damage dealt"), "and again");
 });
 
 test("not over the Comrade's items, nor for a quest it didn't count", () => {
@@ -458,18 +476,25 @@ test("not over the Comrade's items, nor for a quest it didn't count", () => {
   t.over();
   t.pad();
   assert.deepEqual(t.rewards(), [], "the save loaded on the reward screen");
+  assert.deepEqual(t.press(BUTTON.select), []);
   const u = hunt();
   u.frames();
   u.over();
   u.pad();
   u.cpu.setU8(HUD + 0x1218, 1);
   assert.deepEqual(u.rewards(), []);
+  assert.deepEqual(u.press(BUTTON.select), []);
 });
 
 test("a new quest starts over; the last one's is kept until then", () => {
   const t = hunt();
   t.frames();
   t.strike(50);
+  t.page();
+  t.press(BUTTON.r);
+  t.press(BUTTON.cross);
+  assert.ok(t.press(BUTTON.select).includes("Finishing blows"), "on the tab it was left on");
+  t.press(BUTTON.cross);
   t.loaded(false);
   t.pad();
   t.carve(); // the farm's and the like
