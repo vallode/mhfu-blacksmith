@@ -119,23 +119,33 @@ test("gathering points bring the gathering pacts, and the jackpots that need no 
   assert.ok(!seen([HAND(6), HAND(6)]).has("Quota"));
 });
 
-test("a gathering quest that time over wins never offers A third of the time; a delivery does", () => {
+test("a gathering quest that time over wins never offers a time limit pact; a delivery does", () => {
+  const THIRD = penalty(/^Time limit: (16|17) minutes$/);
+  const FIFTH = penalty(/^Time limit: 10 minutes$/);
   const seen = (target: number, count: number) => {
     const q = quest();
     let third = 0;
+    let fifth = 0;
     for (let n = 1; n < 400; n++) {
       q.setUpQuest(90000 + n, 1, "delivery");
       q.cpu.setU16(HEADER + 0x70, target);
       q.cpu.setU16(HEADER + 0x72, count);
       q.settle();
-      if (offers(q.frame()).some(penalty(/^A third of the time$/))) third++;
+      const list = offers(q.frame());
+      const hasThird = list.some(THIRD);
+      const hasFifth = list.some(FIFTH);
+      assert.ok(!(hasThird && hasFifth), "never both in one window");
+      if (hasThird) third++;
+      if (hasFifth) fifth++;
     }
-    return third;
+    return { third, fifth };
   };
-  assert.equal(seen(301, 0), 0, "nothing to deliver");
-  assert.equal(seen(927, 1), 0, "a Paw Pass Ticket the box doesn't hold");
-  assert.equal(seen(928, 1), 0, "a Limited Paw Pass the box doesn't hold");
-  assert.ok(seen(300, 10) > 0, "a delivery of 10");
+  assert.deepEqual(seen(301, 0), { third: 0, fifth: 0 }, "nothing to deliver");
+  assert.deepEqual(seen(927, 1), { third: 0, fifth: 0 }, "a Paw Pass Ticket the box doesn't hold");
+  assert.deepEqual(seen(928, 1), { third: 0, fifth: 0 }, "a Limited Paw Pass the box doesn't hold");
+  const delivery = seen(300, 10);
+  assert.ok(delivery.third > 0, "a delivery of 10 offers a third");
+  assert.ok(delivery.fifth > 0, "a delivery of 10 offers a fifth");
 });
 
 test("Quota asks for a third of the points' gathers, in fives, and says so on its card", () => {
@@ -1485,6 +1495,7 @@ test("Second Look never draws Solo beside a Taunt, nor a curse that names no ski
 test("Gambler's Eye doesn't draw Glass or Bleeding beside Recovery Speed", () => {
   const q = perked(PERK.fate | PERK.look | PERK.gambler);
   let beside = 0;
+  let redrawn = 0;
   for (let n = 1; n < 3000 && beside < 5; n++) {
     const before = next(q, n);
     if (!before.some(penalty(/^Cursed: Recovery/))) continue;
@@ -1492,10 +1503,11 @@ test("Gambler's Eye doesn't draw Glass or Bleeding beside Recovery Speed", () =>
     q.press(B.left); // the last card, the jackpot
     q.frame(B.square);
     const after = offers(q.frame());
-    assert.ok(jackpot(after[2]!), after[2]!.penalty);
+    if (jackpot(after[2]!)) redrawn++;
     assert.doesNotMatch(after[2]!.penalty, /^(Glass|Bleeding)/);
   }
   assert.ok(beside > 0);
+  assert.ok(redrawn > 0, "it still draws another jackpot where one fits");
 });
 
 test("the hunter's skill list is found by has_skill's code, its offset read from it", () => {

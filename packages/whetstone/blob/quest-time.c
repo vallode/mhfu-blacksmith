@@ -11,8 +11,8 @@
  * the call: the game's own digits on every disc (JP's are full width). The
  * time spent is the quest's time limit less its time left, both from the
  * game's own `quest_time(quest, which)` (1 the limit, 0 what's left), so
- * whatever cuts the limit or the clock keeps the two in step (the pact A
- * third of the time). A pact that fails the quest runs the clock down, and
+ * whatever cuts the limit or the clock keeps the two in step (the pact
+ * Time limit). A pact that fails the quest runs the clock down, and
  * keeps the time played until then for this; an endless hunt sets the clock
  * and limit again for each monster, and counts the time of them all.
  */

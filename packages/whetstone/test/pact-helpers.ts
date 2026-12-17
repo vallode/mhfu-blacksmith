@@ -57,17 +57,19 @@ export function slay(q: Quest, em: number) {
 
 /** What a zenny or draws offer shows: the amount it adds. */
 export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0]);
-/** The penalty's weight, from the names in pact.c. */
-export const weightOf = (o: { penalty: string }) =>
-  JACKPOT.test(o.penalty)
-    ? 4
-    : /\+30%|No supply|^Winded|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
-          o.penalty,
-        )
-      ? 1
-      : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
-        ? 3
-        : 2;
+/** The penalty's weight, from the names in pact.c (`baseMinutes`: the quest's time limit). */
+export const weightOf = (o: { penalty: string }, baseMinutes = 50) => {
+  if (JACKPOT.test(o.penalty)) return 4;
+  const time = /^Time limit: (\d+) minutes?$/.exec(o.penalty);
+  if (time) return Number(time[1]) === Math.floor(baseMinutes / 5) ? 3 : 2;
+  return /\+30%|No supply|^Winded|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
+    o.penalty,
+  )
+    ? 1
+    : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
+      ? 3
+      : 2;
+};
 
 /**
  * Quest text: an English block (Japanese, English and Korean point at it,

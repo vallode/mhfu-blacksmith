@@ -433,31 +433,31 @@ static void blade_penalty(u8 *hunter, u32 p) {
 }
 
 /*
- * A third of the time: the loaded file's time limit becomes a third of
- * itself, and the clock that third less the time played before the seal
- * (the window holds the clock, so little). What the game measures from the
- * limit then holds: the quest card in Quest Info shows the third, and the
- * time played (the limit less what's left: Quest Info's time spent, and the
- * game's own reads of the two) counts only the time played. The file is
- * read again next time. With no limit to read, the clock keeps a third of
- * what's left; so does it where a third of the limit is already played, and
- * the limit loses the same ticks.
+ * Time limit (cut to a third or a fifth): the loaded file's time limit
+ * becomes that share of itself, and the clock that share less the time
+ * played before the seal (the window holds the clock, so little). What the
+ * game measures from the limit then holds: the quest card in Quest Info
+ * shows the share, and the time played (the limit less what's left: Quest
+ * Info's time spent, and the game's own reads of the two) counts only the
+ * time played. The file is read again next time. With no limit to read,
+ * the clock keeps that share of what's left; so does it where that share of
+ * the limit is already played, and the limit loses the same ticks.
  */
-static void third_time(u8 *q, u8 *header) {
+static void cut_time(u8 *q, u8 *header, u32 by) {
   s32 *clock = (s32 *)(q + HUD_QUEST + QUEST_TIME);
   const s32 left = *clock;
   s32 *limit = header ? (s32 *)(header + QFILE_TIME) : 0;
   if (!limit || *limit <= 0) {
-    *clock = left / 3;
+    *clock = left / (s32)by;
     return;
   }
   const s32 played = *limit > left ? *limit - left : 0;
-  const s32 third = *limit / 3;
-  if (played < third) {
-    *limit = third;
-    *clock = third - played;
+  const s32 cut = *limit / (s32)by;
+  if (played < cut) {
+    *limit = cut;
+    *clock = cut - played;
   } else {
-    *clock = left / 3;
+    *clock = left / (s32)by;
     *limit -= left - *clock;
   }
 }
@@ -518,7 +518,8 @@ static void seal(u8 *q) {
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
-    case THIRD_TIME: third_time(q, header); break;
+    case THIRD_TIME: cut_time(q, header, 3); break;
+    case FIFTH_TIME: cut_time(q, header, 5); break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
@@ -630,7 +631,7 @@ static void seal(u8 *q) {
     const u32 n = main[REWARDS_DRAWS] + draws;
     main[REWARDS_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
-  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: A third of the time cuts it first */
+  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: Time limit cuts it first */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
   see_points();
   if (save) {
@@ -766,8 +767,8 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 static void thirst_frame(u8 *q, u8 *hunter) {
   const s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   /*
-   * A tick or two a frame: the clock running, not set at once (by the "A
-   * third of the time" pact) or refilled.
+   * A tick or two a frame: the clock running, not set at once (by a "Time
+   * limit" pact) or refilled.
    */
   const s32 ticks = thirst_clock >= 0 && t < thirst_clock && thirst_clock - t <= 2 ? thirst_clock - t : 0;
   thirst_clock = t;

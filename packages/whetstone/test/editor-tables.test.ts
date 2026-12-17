@@ -81,4 +81,6 @@ test("the pact odds name a Cursed card's pact by its skill's weight", () => {
   assert.equal(idOf("Cursed: Defense -40"), "CURSE");
   assert.equal(idOf("Cursed: Worry"), "CURSE2");
   assert.equal(idOf("Solo: your Comrade stays home"), "SOLO");
+  assert.equal(idOf("Time limit: 16 minutes"), "THIRD_TIME");
+  assert.equal(idOf("Time limit: 10 minutes"), "FIFTH_TIME");
 });

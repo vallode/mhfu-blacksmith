@@ -51,6 +51,14 @@ static void put_penalty(u32 p) {
     put("Lost pouch: all but your shots");
     return;
   }
+  if (p == THIRD_TIME || p == FIFTH_TIME) {
+    const u32 by = p == THIRD_TIME ? 3 : 5;
+    const u32 minutes = time_limit > 0 ? (u32)time_limit / by / 1800 : 0;
+    put("Time limit: ");
+    put_number(minutes);
+    put(minutes == 1 ? " minute" : " minutes");
+    return;
+  }
   if (p != QUOTA) {
     put(penalty_name(p));
     return;

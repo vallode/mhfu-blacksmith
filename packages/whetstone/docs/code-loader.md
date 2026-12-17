@@ -656,8 +656,8 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
   list of 60-byte records until emID 0xFFFF) name one; a delivery if the
   quest type (`+0x4C`) is 2 and its item (`+0x70`, amount `+0x72`) isn't
   in the supply box. A delivery of what the supply box holds (the
-  gathering quests' Paw Pass Ticket) has no pact window. A third of the
-  time needs a clock that can fail the quest: never on a type-2 quest
+  gathering quests' Paw Pass Ticket) has no pact window. A time limit
+  pact needs a clock that can fail the quest: never on a type-2 quest
   with nothing to deliver or a Paw Pass to deliver, which time over wins. Delivering
   more raises the delivery goal's count as set in the quest object (quest
   `+0x738` + 8 × goal, `+6`; the game copies the file's goals there when
