@@ -1,0 +1,1 @@
+feature: Hunt Statistics: a new page shows everyone's damage, hits, status, health, carves and more, over the reward screen, in the START menu on a quest and back in the village; online it has every hunter with this release.
