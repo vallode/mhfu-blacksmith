@@ -83,7 +83,7 @@ every disc gets. Order matters only where patches read what another wrote
 ## Limits
 
 Each is fixed; past most of them something is dropped without a word, but
-past the blob's room or the cave no disc is made. The tests count the calls
+past the blob's room, the town bank's or the cave no disc is made. The tests count the calls
 in `blob/*.c` against the define.
 
 | Budget                             | Defined                                                            | Past it                                                                 | Shown by                                                                |
@@ -94,6 +94,7 @@ in `blob/*.c` against the define.
 | Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                          |
 | Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header, so `linkBlob` throws          | `test/hooks-header.test.ts`                                             |
 | Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | no disc: `LoaderRoomError`                                              | `test/blob-room.test.ts` (an estimate); `pnpm check:discs --fit`        |
+| Town bank (`.town…`, town tables)  | its room, `townRoom`, `src/patches/town-bank.ts`                   | no disc: `LoaderRoomError`                                              | `test/blob-room.test.ts` (an estimate); `pnpm check:discs --fit`        |
 | Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts`                 | no disc: `LoaderRoomError`                                              | `pnpm check:discs --fit`; `docs/code-loader.md`, "If the cave runs out" |
 | Save data                          | `RF_SAVE_DATA_BYTES`, `blob/rf.h`                                  | the blob doesn't compile (`_Static_assert`); add fields at the end only | `pnpm --filter whetstone blob`                                          |
 

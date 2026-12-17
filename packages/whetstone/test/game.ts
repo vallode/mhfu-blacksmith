@@ -3,7 +3,7 @@
  * blob linked, loaded and hooked into a test CPU in one call.
  */
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob, type LinkedBlob } from "../src/blob/link.js";
+import { decodeObjects, linkBlob, type LinkedBlob, type TownBank } from "../src/blob/link.js";
 import type { LoadedOverlay } from "../src/game/load.js";
 import {
   assembleHooks,
@@ -68,6 +68,8 @@ export type BootOptions = {
   externs?: Readonly<Record<string, number>>;
   data?: Readonly<Record<string, Buffer | ((at: number) => Buffer)>>;
   maxBytes?: number;
+  /** A town bank to link (`linkBlob`); it's left for the blob to read from `blob.file`. */
+  town?: TownBank;
   /** Assembles the game hooks into memory. */
   hooks?: HookOptions;
   /** Game functions that just return: an address each (returning 0), or address → $v0. */
@@ -96,6 +98,7 @@ export function bootBlob(o: BootOptions) {
     externs,
     o.maxBytes ?? Infinity,
     o.data ?? {},
+    o.town,
   );
   const cpu = new Cpu({ strict: o.strict ?? true });
   // A game's stack isn't zeroed: text the blob builds there must end itself.
