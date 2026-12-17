@@ -16,6 +16,8 @@
  *   the ad hoc server's signed API (link.ts);
  * - /leaderboard, /stats and its name button, through the same API
  *   (leaderboard.ts);
+ * - /shortcut, Save as shortcut, and the shortcuts moderators make with them
+ *   (shortcuts.ts);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -69,6 +71,8 @@ import {
 } from "./set-request.js";
 import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from "./adhoc-status.js";
 import { settingsReply } from "./settings.js";
+import { COMMANDS } from "./commands.js";
+import { shortcutInteraction, shortcutReply } from "./shortcuts.js";
 import type { BotIndex } from "./types.js";
 
 export interface Env extends LiveRolesEnv {
@@ -120,6 +124,9 @@ const MAX_AGE_S = 5 * 60;
 
 const siteUrlOf = (env: Env) => env.SITE_URL ?? SITE_URL;
 const assetUrlOf = (env: Env) => env.ASSET_URL ?? siteUrlOf(env);
+
+/** The bot's own commands' names, which no shortcut can take. */
+const BUILT_IN: ReadonlySet<string> = new Set(COMMANDS.map((c) => c.name));
 
 const LOOKUPS: readonly LookupKind[] = ["monster", "item", "weapon", "quest"];
 
@@ -241,6 +248,15 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
   ): Promise<InteractionResponse> {
     if (interaction.type === InteractionType.Ping) return { type: ResponseType.Pong };
     const name = interaction.data?.name;
+
+    const shortcut = await shortcutInteraction(
+      interaction,
+      env,
+      BUILT_IN,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (shortcut) return shortcut;
 
     if (interaction.type === InteractionType.Autocomplete) {
       const kind = LOOKUPS.find((k) => k === name);
@@ -364,6 +380,10 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       ctx.waitUntil(answerSets(interaction, request, env));
       return { type: ResponseType.DeferredChannelMessage };
     }
+
+    // Last: a moderator's shortcut, which can't take a built-in command's name.
+    const answer = await shortcutReply(interaction, env).catch(() => undefined);
+    if (answer) return answer;
 
     return onlyYou("I don't know that one.");
   }

@@ -21,6 +21,8 @@ the response as the reply, so there's no gateway process to keep running.
 | `/leaderboard stat:`  | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md)) |
 | `/stats [user:]`      | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs     |
 | `/bug`                | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues |
+| `/shortcut`           | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)     |
+| Save as shortcut      | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                   |
 | Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                  |
 
 Each reply is an embed with the site's card as its image, the game icon in
@@ -63,6 +65,35 @@ nicknames (`src/nicknames.ts`: "Raja", "Kush", "Fatty"). Large monsters come
 before small ones that match as well. `/quest` also matches the
 large monsters in a quest, after the quests whose titles match: "rajang"
 lists the quests named for it, then the rest it's in, by board and stars.
+
+## Shortcuts
+
+For the questions that come up again and again, moderators make commands of
+their own, with no deploy: `/adhoc`, `/pacts`, `/install`. There are two
+ways in, both opening the same form (name, the line Discord shows under the
+command, an optional title, and the answer, in Discord markdown):
+
+- **Right-click a good answer › Apps › Save as shortcut.** Its text is in
+  the form already; give it a name and save. This is the copy and paste.
+- **`/shortcut set name:adhoc`**, and paste the answer in. A name that's
+  already a shortcut opens with its answer filled in, to change it; changing
+  the name renames the command.
+
+`/shortcut remove name:` takes one away and `/shortcut list` shows them all
+with who saved each last. Saving registers `/<name>` as a command of the
+server's own, so it's in everyone's command list at once. Anyone can run it,
+and its `for:` option mentions the member who asked. The answer is an embed
+in the channel.
+
+Only members who can Manage Messages see `/shortcut` and Save as shortcut
+(server admins can change that under Server Settings › Integrations), and
+the bot checks the permission again itself. A shortcut can't take a name
+the bot's own commands have, and a server keeps at most 50. The answers are
+kept in the `STATUS_MESSAGE` Durable Object, one per server, so it needs
+that binding and `DISCORD_BOT_TOKEN`. It's `src/shortcuts.ts`.
+
+`pnpm register` with `DISCORD_GUILD_ID` keeps a server's shortcuts when it
+replaces the bot's commands there.
 
 ## The server status
 

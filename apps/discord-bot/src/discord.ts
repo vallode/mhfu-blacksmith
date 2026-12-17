@@ -69,6 +69,8 @@ export interface CommandOption {
   type: number;
   value?: string | number | boolean;
   focused?: boolean;
+  /** A subcommand's own options. */
+  options?: CommandOption[];
 }
 
 export interface ModalSubmitField {
@@ -111,7 +113,13 @@ export interface Interaction {
   /** A button press: the message the button is on. */
   message?: DiscordMessage;
   /** In a server: who it is, and the IDs of their roles there. */
-  member?: { user: DiscordUser; roles?: string[]; nick?: string | null };
+  member?: {
+    user: DiscordUser;
+    roles?: string[];
+    nick?: string | null;
+    /** Their permissions in the channel, a decimal bit set. */
+    permissions?: string;
+  };
   /** In a DM. */
   user?: DiscordUser;
 }
@@ -203,7 +211,7 @@ export interface MessageData {
   /** Rows of buttons (up to five a row) or one menu a row. */
   components?: ActionRow[];
   flags?: number;
-  allowed_mentions?: { parse: string[] };
+  allowed_mentions?: { parse: string[]; users?: string[] };
 }
 
 export type InteractionResponse =
