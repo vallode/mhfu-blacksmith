@@ -40,9 +40,16 @@ elsewhere, which `src/patches/put-all.ts` finds with Harvest all's finder):
   the box's stacks first and gives back what didn't fit, after the game's
   `can_store` check. Then the item bar is refreshed, as Put In does.
 
-## Quick Put In
+## Quick item transfers
 
-`box.quickPutIn`: the Item Box's Put In Item goes straight back to the pouch list
+`box.quickItems`: moving items in and out of boxes takes no waiting, with two
+static patches and no blob code: Quick Put In for the Item Box and Quick
+Supply Box for a quest's Supply Box. Each is found and reported on its own,
+so a disc whose code doesn't match one still gets the other.
+
+### Quick Put In
+
+The Item Box's Put In Item goes straight back to the pouch list
 after a stack goes in, without stopping on the box's page that says "Item
 deposited.", so each stack takes one press, not two. When the box is full and
 only part of a stack fits, the page still shows "Item Box is full." and waits
@@ -64,3 +71,21 @@ same code elsewhere, which `src/patches/menu-speed.ts` finds by its words):
   had been pressed in the same frame. Seen in PPSSPP on the EU disc: × put a
   stack in and the next × the stack below. The cursor stays on the emptied
   slot, as it does after the page.
+
+### Quick Supply Box
+
+A quest's Supply Box takes the next item straight after the
+last, not a second later. FUComplete does the same, so a FUComplete disc
+already has it. It's a static patch of one word in the EBOOT, no blob code.
+
+What it found (EBOOT; EU and US 0x08847B74, JP and FUC 0x08847B24, which
+`src/patches/menu-speed.ts` finds by its words):
+
+- The Supply Box's menu reads the buttons with `menu_input()`. While the
+  hunter's `+0x55E` isn't 0, it counts it down a frame at a time (EU
+  0x08847740) and ignores them.
+- Taking an item (EU 0x08847B74, from both of the box's take calls) sets
+  `+0x55E` to 30 (`li $v0, 30`, EU 0x08847B98), so the next item waits a
+  second at 30 frames a second.
+- The patch makes it 1, the value FUComplete writes (its `boot.asm`,
+  "SupplyChest").

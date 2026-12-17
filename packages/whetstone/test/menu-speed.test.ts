@@ -7,12 +7,15 @@ import {
   DEPOSIT_WORDS,
   findQuickPutIn,
   findRepeat,
+  findSupplyWait,
   findTextWaits,
   PAGE_WORDS,
   patchFastRepeat,
   patchInstantText,
   patchQuickPutIn,
+  patchQuickSupply,
   REPEAT_WORDS,
+  SUPPLY_WORDS,
   TEXT_WAITS,
   TEXT_WORDS,
 } from "../src/patches/menu-speed.js";
@@ -24,6 +27,9 @@ import { openDisc, realDisc, type Region } from "./real-discs.js";
 const VADDR = 0x08804000;
 const REPEAT_AT = VADDR + 0x100;
 const TEXT_AT = VADDR + 0x400;
+const SUPPLY_AT = VADDR + 0x800;
+/** The Supply Box's `li $v0, n`. */
+const SUPPLY_LI = SUPPLY_AT + 9 * 4;
 const DEPOSIT = LOBBY + 0x100;
 /** EU's step 1 is 0xCC bytes past the deposit's words, its button 0x18 further. */
 const PAGE = DEPOSIT + 0xcc;
@@ -32,7 +38,7 @@ const MENU = 0x09b1a848;
 const JR_RA = 0x03e00008;
 
 const eboot = (parts: [number, readonly number[]][] = []) =>
-  elfWith([[REPEAT_AT, REPEAT_WORDS], [TEXT_AT, TEXT_WORDS], ...parts]);
+  elfWith([[REPEAT_AT, REPEAT_WORDS], [TEXT_AT, TEXT_WORDS], [SUPPLY_AT, SUPPLY_WORDS], ...parts]);
 const lobby = (parts: [number, readonly number[]][] = []) =>
   overlayWith(LOBBY, [[DEPOSIT, DEPOSIT_WORDS], [PAGE, PAGE_WORDS], ...parts]);
 const ebootWord = (elf: Buffer, vaddr: number) => {
@@ -88,6 +94,43 @@ test("a talk window with other waits, or none, is left alone", () => {
   assert.match(String(findTextWaits(eboot([[TEXT_AT, other]]))), /other waits/);
   assert.match(String(findTextWaits(eboot([[TEXT_AT, [0, 0]]]))), /doesn't match/);
   assert.match(String(findTextWaits(Buffer.alloc(0x100))), /isn't an ELF/);
+});
+
+test("the Supply Box waits 1 frame after a take, not 30, and nothing else changes", () => {
+  const elf = eboot();
+  const found = findSupplyWait(elf);
+  assert.ok(typeof found !== "string", String(found));
+  assert.deepEqual(found, { at: SUPPLY_LI, words: [0x24020001] });
+  const report = patchQuickSupply(elf, { eboot: () => elf } as unknown as Edits);
+  assert.ok(!String(report.summary).includes("not applied"));
+  SUPPLY_WORDS.forEach((word, k) => {
+    assert.equal(ebootWord(elf, SUPPLY_AT + k * 4), k === 9 ? 0x24020001 : word, `word ${k}`);
+  });
+});
+
+test("a Supply Box that already waits 1 frame, as FUComplete's does, stays at 1", () => {
+  const fuc: number[] = [...SUPPLY_WORDS];
+  fuc[9] = 0x24020001;
+  const elf = eboot([[SUPPLY_AT, fuc]]);
+  const report = patchQuickSupply(elf, { eboot: () => elf } as unknown as Edits);
+  assert.ok(!String(report.summary).includes("not applied"));
+  assert.equal(ebootWord(elf, SUPPLY_LI), 0x24020001);
+});
+
+test("a Supply Box with another wait, another store, none, or twice, is left alone", () => {
+  const other: number[] = [...SUPPLY_WORDS];
+  other[9] = 0x24020014;
+  const elf = eboot([[SUPPLY_AT, other]]);
+  assert.match(String(findSupplyWait(elf)), /another wait/);
+  const report = patchQuickSupply(elf, { eboot: () => elf } as unknown as Edits);
+  assert.match(String(report.summary), /not applied/);
+  assert.equal(ebootWord(elf, SUPPLY_LI), 0x24020014);
+  const store: number[] = [...SUPPLY_WORDS];
+  store[11] = 0xa0a20560;
+  assert.match(String(findSupplyWait(eboot([[SUPPLY_AT, store]]))), /another wait/);
+  assert.match(String(findSupplyWait(eboot([[SUPPLY_AT, [0, 0]]]))), /doesn't match/);
+  assert.match(String(findSupplyWait(eboot([[SUPPLY_AT + 0x100, SUPPLY_WORDS]]))), /doesn't match/);
+  assert.match(String(findSupplyWait(Buffer.alloc(0x100))), /isn't an ELF/);
 });
 
 /** Runs the deposit's rewritten words with `+0x5C` as `kept`: where they go, and the menu's page bit and step. */
@@ -146,12 +189,13 @@ test("Put In without its page, or with it too far, isn't patched", () => {
 
 for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
   const disc = realDisc(region);
-  test(`all three are found on the ${region} disc`, { skip: disc.skip }, async () => {
+  test(`all four are found on the ${region} disc`, { skip: disc.skip }, async () => {
     const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     for (const found of [
       findRepeat(game.eboot),
       findTextWaits(game.eboot),
+      findSupplyWait(game.eboot),
       findQuickPutIn(game.lobbyTask),
     ]) {
       assert.ok(typeof found !== "string", `${region}: ${String(found)}`);

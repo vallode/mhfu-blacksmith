@@ -1,12 +1,15 @@
 /**
- * Faster menus, three static code patches with no blob code:
+ * Faster menus, four static code patches with no blob code:
  *
  * - Faster held D-pad (`mods.fastRepeat`): a held button repeats sooner and
  *   faster in every menu.
  * - Instant NPC text (`mods.instantText`): what townsfolk say shows a page
  *   at once, not a letter at a time.
- * - Quick Put In (`box.quickPutIn`): putting an item in the Item Box doesn't
- *   stop on the "Item deposited." page.
+ * - Quick item transfers (`box.quickItems`), two patches:
+ *   - Quick Put In: putting an item in the Item Box doesn't stop on the
+ *     "Item deposited." page.
+ *   - Quick Supply Box: the next item can be taken from a quest's Supply Box
+ *     at once, not a second after the last.
  *
  * What the game does (EU addresses; US, JP and FUC have the same code
  * elsewhere):
@@ -38,6 +41,12 @@
  *   words that set the bit and the step (EU 0x09ADD72C) so that when it all
  *   went in, the run goes straight on to step 1's code for the button, as if
  *   it were pressed. A full box still stops on the page.
+ * - The Supply Box's menu (EBOOT) reads the buttons with `menu_input()`
+ *   and, while the hunter's `+0x55E` isn't 0, counts it down (EU 0x08847740)
+ *   and ignores them. Taking an item (EU 0x08847B74, from both of the box's
+ *   take calls) sets it to 30 (`li $v0, 30`, EU 0x08847B98): a second before
+ *   the next can be taken. FUComplete sets it to 1 (its `boot.asm`,
+ *   "SupplyChest"), and so does the patch.
  */
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
@@ -104,6 +113,22 @@ const PAGE_BUTTON = 6;
 /** How far past the deposit step 1 is, at most: EU's is 0xB4 bytes on. */
 const PAGE_REACH = 0x200;
 
+/**
+ * The Supply Box's take: `addiu $sp, -0x20; sw $ra, 0xc($sp); sw $s2, 8($sp);
+ * sw $s1, 4($sp); sw $s0, 0($sp); lui $v0, hi; lw $s0, lo($v0); move $s2,
+ * $a0; move $s1, $a1; li $v0, 30; jal …; sb $v0, 0x55e($a1)`.
+ */
+export const SUPPLY_WORDS = [
+  0x27bdffe0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000, 0x3c020000, 0x8c500000, 0x00809021,
+  0x00a08821, 0x2402001e, 0x0c000000, 0xa0a2055e,
+] as const;
+/** The wait's `li $v0, n` and its store, in words from the start. */
+const SUPPLY_WAIT = 9;
+const SUPPLY_STORE = 11;
+/** Frames, at 30 a second, before the box takes the next button: the game's, and FUComplete's and the patch's. */
+export const SUPPLY_DELAY = { game: 30, fast: 1 } as const;
+const liV0 = (n: number) => (0x24020000 | n) >>> 0;
+
 /** The words to write: where, and what. */
 export interface CodeWords {
   at: number;
@@ -143,6 +168,23 @@ export function findTextWaits(eboot: Buffer): CodeWords | string {
   const words = TEXT_WORDS.map((_, k) => word(k));
   for (const k of TEXT_WAITS) words[k] = LI_A1;
   return { at, words };
+}
+
+/** The Supply Box's wait after a take, at 1 frame, or why not. A FUComplete disc already has 1. */
+export function findSupplyWait(eboot: Buffer): CodeWords | string {
+  const segment = codeSegment(eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const [at] = findUnique(eboot, segment, [masked(SUPPLY_WORDS)], maskImmediates);
+  if (at == null) return "this game's Supply Box doesn't match";
+  const word = (k: number) => eboot.readUInt32LE(segment.offset + at - segment.vaddr + k * 4);
+  const wait = word(SUPPLY_WAIT);
+  if (
+    word(SUPPLY_STORE) !== SUPPLY_WORDS[SUPPLY_STORE] ||
+    (wait !== liV0(SUPPLY_DELAY.game) && wait !== liV0(SUPPLY_DELAY.fast))
+  ) {
+    return "this game's Supply Box has another wait";
+  }
+  return { at: at + SUPPLY_WAIT * 4, words: [liV0(SUPPLY_DELAY.fast)] };
 }
 
 /** Put In Item's deposit, going on to step 1's button when it all went in, or why not. */
@@ -240,5 +282,16 @@ export function patchQuickPutIn(lobbyTask: LoadedOverlay, edits: Edits): Report 
     typeof found === "string" ? found : null,
     'Putting an item in the Item Box goes straight back to the pouch list, without the "Item deposited." page. A full box still stops to say so.',
     "Quick Put In: no Item deposited. page",
+  );
+}
+
+export function patchQuickSupply(eboot: Buffer, edits: Edits): Report {
+  const found = findSupplyWait(eboot);
+  if (typeof found !== "string") writeEboot(edits, found);
+  return report(
+    "Quick Supply Box",
+    typeof found === "string" ? found : null,
+    "Each item can be taken from a quest's Supply Box straight after the last, not a second later.",
+    "Quick Supply Box: no wait between items",
   );
 }
