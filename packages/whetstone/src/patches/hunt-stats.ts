@@ -83,16 +83,12 @@ export const huntStats: LoaderFeature = {
     if (typeof text === "string") return text;
     const units = findUnitManager(game.gameTask);
     if (units === null) return "this game's unit manager doesn't match";
-    const net = lobbyNetExterns(game, settings["online.play"], (net) => ({
-      rf_stats_pdp_create: net.pdp_create,
-      rf_stats_pdp_delete: net.pdp_delete,
-      rf_stats_pdp_send: net.pdp_send,
-      rf_stats_pdp_recv: net.pdp_recv,
-      rf_stats_ether: net.ether,
-      rf_stats_state: net.state,
-      rf_stats_online: net.online,
-      rf_stats_link: net.link,
-    }));
+    const net = lobbyNetExterns(
+      game,
+      settings["online.play"],
+      () => ({}),
+      (net) => ({ rf_stats_sync_on: net.on }),
+    );
     return {
       objects: huntStatsObjects(),
       externs: {

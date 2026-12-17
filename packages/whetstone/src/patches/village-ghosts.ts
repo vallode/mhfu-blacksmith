@@ -89,11 +89,11 @@ export const NET_CODE = {
 } as const;
 /** The imports, by NID. */
 const IMPORTS = {
-  rf_ghost_ether: 0x0bf0a3ae, // sceNetGetLocalEtherAddr
-  rf_ghost_pdp_create: 0x6f92741b,
-  rf_ghost_pdp_delete: 0x7f27bb5e,
-  rf_ghost_pdp_send: 0xabed3790,
-  rf_ghost_pdp_recv: 0xdfe53e03,
+  rf_net_ether: 0x0bf0a3ae, // sceNetGetLocalEtherAddr
+  rf_net_pdp_create: 0x6f92741b,
+  rf_net_pdp_delete: 0x7f27bb5e,
+  rf_net_pdp_send: 0xabed3790,
+  rf_net_pdp_recv: 0xdfe53e03,
   rf_ghost_disconnect: 0x34401d65, // sceNetAdhocctlDisconnect
   rf_ghost_del_handler: 0x6402490b, // sceNetAdhocctlDelHandler
   rf_ghost_ctl_term: 0x9d689e13, // sceNetAdhocctlTerm
@@ -182,7 +182,7 @@ const QUEUE_WORDS = [0x3c0209b2, 0, 0xac503690] as const;
 
 /**
  * The game's net code and the PDP calls, with the net code's state
- * (`rf_ghost_link`) and the network state's online word: what a part that only
+ * (`rf_net_link`) and the network state's online word: what a part that only
  * talks over ad hoc needs (the Wardrobe's looks), without the ghosts' drawing.
  */
 export function findGhostNet(game: GameData): Record<string, number> | string {
@@ -207,11 +207,35 @@ export function findGhostNet(game: GameData): Record<string, number> | string {
   if (!sameCode(word, state, STATE_WORDS)) return "the network state's online word doesn't match";
   return {
     ...code,
-    rf_ghost_link: luiLwAddress(word(leave + 4), word(leave + 8)),
-    rf_ghost_net: luiLwAddress(word(state), word(state + 4)),
+    rf_net_link: luiLwAddress(word(leave + 4), word(leave + 8)),
+    rf_net_state: luiLwAddress(word(state), word(state + 4)),
     // An offset, not an address: the blob reads it as a number.
-    rf_ghost_online: luiLwAddress(word(state + 12), word(state + 20)),
+    rf_net_online: luiLwAddress(word(state + 12), word(state + 20)),
   };
+}
+
+/** `blob/net.h`'s externs, which every feature with a socket of its own shares. */
+const NET_EXTERNS = [
+  "rf_net_state",
+  "rf_net_online",
+  "rf_net_link",
+  "rf_net_ether",
+  "rf_net_pdp_create",
+  "rf_net_pdp_delete",
+  "rf_net_pdp_send",
+  "rf_net_pdp_recv",
+] as const;
+
+/**
+ * `blob/net.h`'s externs for a feature that links it, from `findGhostNet`'s
+ * answer; all 0 from a reason there's no net. A disc's features all give these
+ * names and the last one's values are linked, so they say nothing of the
+ * feature: one that goes in without its net says so in an extern of its own.
+ */
+export function netExterns(net: Record<string, number> | string): Record<string, number> {
+  return Object.fromEntries(
+    NET_EXTERNS.map((name) => [name, typeof net === "string" ? 0 : net[name]!]),
+  );
 }
 
 /** The lobby hunter class's draw slot, checked to hold the hunter's draw. */

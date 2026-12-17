@@ -32,6 +32,7 @@
  * The pad hook reads the buttons and keeps them from the game.
  */
 #include "rf.h"
+#include "pad-lock.h"
 #include "rf-util.h"
 #include "chef-duel-data.h"
 #include "duel-pan.h"
@@ -128,8 +129,6 @@ extern u8 *const rf_duel_tracks[];     /* the global holding the tracks' object:
 #define VIEW_TARGET 0xb50
 
 #define VILLAGE_OPEN 0x111d
-#define CTRL_STICK_X 8
-#define CTRL_STICK_Y 9
 #define STICK_CENTRE 128
 
 #define SCREEN_W 480
@@ -215,13 +214,6 @@ static const u8 ends[MOTIONS] = {
 #define BLUFF_MORE 3       /* a bluff's power over its worth: this, or one more */
 
 typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
-typedef struct {
   u8 cat, ingredient;
 } card_t;
 
@@ -269,7 +261,7 @@ static u8 state;
 static u8 step;
 static u32 frames, last_drawn, calm;
 static u16 held, pressed;
-static u8 locked, swallow, tested;
+static u8 swallow, tested;
 static u32 seed;
 
 static u8 *chef_actors[CHEF_COUNT];
@@ -567,7 +559,7 @@ enum {
 
 static NOINLINE void window(u8 *hud, s32 x, s32 y, s32 w, s32 h, u8 style) {
   rf_rect r = {(u16)x, (u16)y, (u16)w, (u16)h, GLYPH, GLYPH, 0, style, 0, 0, ROW, {0}};
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+  rf_draw_window(hud, &r, 0, 0xff);
 }
 
 /* A box's edge, a pixel thick. */
@@ -1188,14 +1180,7 @@ static void rival(void) {
 
 static void lock(int on) {
   u8 *p = *rf_pad;
-  if (!valid(p)) return;
-  if (on && !locked && !p[PAD_LOCK]) {
-    p[PAD_LOCK] = 1;
-    locked = 1;
-  } else if (!on && locked) {
-    p[PAD_LOCK] = 0;
-    locked = 0;
-  }
+  lock_pad(valid(p) ? p : 0, on);
 }
 
 static void begin(u8 *hud) {
@@ -1302,7 +1287,7 @@ static void letters(u8 *hud, const char *s, s32 x, s32 y, s32 big, s32 lean, con
     char t[8] = {'~', 'C', colour[0], colour[1], s[i], 0};
     rf_rect r = {(u16)x, (u16)y, (u16)(advance + 8), (u16)(big + 8), (u8)big, (u8)big, 0, FRAME_NONE,
                  (s16)x, (s16)y, (u8)big, {0}};
-    ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, t, 0xff);
+    rf_draw_window(hud, &r, t, 0xff);
   }
 }
 
@@ -1896,7 +1881,7 @@ void rf_chef_duel_init(u32 reason, u8 *s) {
   state = IDLE;
   music = 0;
   clip_looped = 0;
-  locked = swallow = 0;
+  pad_locked = swallow = 0;
   held = pressed = 0;
   board = 0;
   walked = ~0u;

@@ -293,13 +293,6 @@ static u32 crowns(u32 em, u32 *big, u32 *mini) {
   return 0;
 }
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 static void mh_window(s32 x, s32 y, s32 w, s32 h) {
   rf_rect r;
   r.x = (u16)x, r.y = (u16)y, r.w = (u16)w, r.h = (u16)h;
@@ -307,7 +300,7 @@ static void mh_window(s32 x, s32 y, s32 w, s32 h) {
   r.colour = 0, r.style = 0;
   r.text_x = r.text_y = 0;
   r.line_height = 16;
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+  rf_draw_window(hud, &r, 0, 0xff);
 }
 
 /*

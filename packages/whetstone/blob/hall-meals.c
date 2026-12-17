@@ -119,13 +119,6 @@ static u8 *kitchen(void) { return *rf_hall_kitchen; }
 #define ICON 16
 #define NAME_X (ICON + 2)
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, pad;
-} rf_rect;
-
 /* The meal's stats in the save, in the order of the effects' kinds: attack, defense, health,
  * stamina (a s16, three a point), the five resistances. */
 struct stat {
@@ -142,7 +135,7 @@ static const struct stat stats[] = {
 
 /* Flush left of the Yes/No box (x=210, y=136), aligned with the list's bottom (y=200). */
 static const rf_rect effect_rect = {
-    50, 136, 160, 64, 14, 14, 0, 1, 58, 145, 16, 0,
+    50, 136, 160, 64, 14, 14, 0, 1, 58, 145, 16, {0},
 };
 
 static char *put(char *p, const char *s) {
@@ -304,7 +297,6 @@ static u8 *local_hunter(struct rf_menu *call) {
  */
 #define KITCHEN (SAVE_CHEFS - 8) /* the kitchen's counts, then its five chefs, 112 bytes apart, from +8 */
 #define CHEFS 5
-#define CHEF_SIZE 112
 #define CHEF_COOKED 8 /* s8, 3 for a chef who cooked the meal */
 #define CHEF_MOOD 50  /* s16, up to 5000 */
 #define XP_PER_MEAL 10
@@ -371,7 +363,7 @@ static void eat(void) {
   s32 cooked = 0;
   u32 level_ups = 0;
   for (s32 i = 0; i < CHEFS; i++) {
-    u8 *chef = chefs + i * CHEF_SIZE;
+    u8 *chef = chefs + i * FELYNE_BYTES;
     if (*(s8 *)(chef + CHEF_COOKED) != 3) continue;
     const s32 xp = rf_felyne_hall_meal_xp ? rf_felyne_hall_meal_xp((u32)i, XP_PER_MEAL) : XP_PER_MEAL;
     const u32 up = ((u32(*)(u8 *, s32, s32))rf_hall_xp)(k, i, xp) & 0xFF;

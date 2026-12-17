@@ -52,7 +52,6 @@ extern const u8 rf_ghost_free[];  /* sceKernelFreePartitionMemory */
 #define KIND_WEAPON 7 /* ... and up: 7 and the weapon's class */
 #define CLASSES 11
 #define MASK_ALL 8 /* a helmet's face mask: the whole face, or its material 0 or 1 (2 << material) */
-#define SLOT_BYTES 12
 
 /* The cache's memory. */
 #define USER_PARTITION 2
@@ -761,7 +760,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *se
   files[KIND_FACE] = look[1];
   u32 mask = 0;
   for (u32 s = 1; s <= ARMOR_KINDS; s++) {
-    const u8 *slot = gear + s * SLOT_BYTES;
+    const u8 *slot = gear + s * EQUIPMENT_BYTES;
     const u32 kind = slot[1], id = half(slot + 2);
     if (slot[0] != 1 || kind >= ARMOR_KINDS) continue;
     const u8 *table = rf_ghost_gear + KINDS_AT + kind * 8;

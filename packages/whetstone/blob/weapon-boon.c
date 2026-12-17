@@ -27,8 +27,8 @@ static u32 boons(const u8 *hunter, u32 kind) {
   const u8 *game = *rf_boon_game;
   if (!save || !hunter || !game || *(const u16 *)(hunter + HUNTER_INDEX) != game[0x28]) return 0;
   const u32 slot = *(const u16 *)(save + SAVE_EQUIPPED);
-  if (slot >= SLOTS) return 0;
-  const u8 *piece = save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
+  if (slot >= EQUIPMENT_SLOTS) return 0;
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
   if (!piece[0] || piece[1] != hunter[HUNTER_WEAPON_KIND] ||
       *(const u16 *)(piece + 2) != *(const u16 *)(hunter + HUNTER_WEAPON_ID)) {
     return 0;

@@ -62,14 +62,14 @@ const FNS = {
 };
 const VOTE_EXTERNS = {
   ...EXTERNS,
-  rf_vote_state: NET_GLOBAL,
-  rf_vote_online: 0x100,
-  rf_vote_link: LINK,
-  rf_vote_pdp_create: FNS.create,
-  rf_vote_pdp_delete: FNS.remove,
-  rf_vote_pdp_send: FNS.send,
-  rf_vote_pdp_recv: FNS.recv,
-  rf_vote_ether: FNS.ether,
+  rf_net_state: NET_GLOBAL,
+  rf_net_online: 0x100,
+  rf_net_link: LINK,
+  rf_net_pdp_create: FNS.create,
+  rf_net_pdp_delete: FNS.remove,
+  rf_net_pdp_send: FNS.send,
+  rf_net_pdp_recv: FNS.recv,
+  rf_net_ether: FNS.ether,
 };
 
 interface Pact {

@@ -83,26 +83,11 @@ u32 sceKernelGetSystemTimeLow(void);
 #define R_SMALL 0x35
 #define RECORD 60
 
-/* The monster manager's unit slot 0, and a unit's paint. */
+/* A unit's paint, in frames. */
 #define PAINT_TIME 18000
-
-/* Quest file fields. */
-#define F_REWARDS 12
-#define F_LARGE 20
-#define F_QUEST_TYPE 76
-#define F_FEE 80
-#define F_REWARD 84
-#define F_PENALTY 88
-#define F_TIME 92
-#define F_STRINGS 96
-#define F_QUEST_ID 100
-#define F_STARS 102
-#define F_TARGET 112
-#define STORY ((1u << 25) | (1u << 26))
 
 /* The save: reward box (and the supply box in a quest), Item Box, zenny. */
 #define BOX_SLOTS 32
-#define ITEM_BOX_SLOTS 1000
 
 /* The tables' layout (src/patches/endless.ts): a count, then a struct data per quest. */
 struct dir {
@@ -302,7 +287,7 @@ static u32 write_text(u8 *quest, u32 at) {
   for (u32 k = 0; k < 6; k++, p += 4) put32(quest + p, ptrs[k]);
   const u32 langs = p;
   for (u32 k = 0; k < 7; k++, p += 4) put32(quest + p, block);
-  put32(quest + F_STRINGS, langs);
+  put32(quest + QFILE_STRINGS, langs);
   return p;
 }
 
@@ -311,15 +296,15 @@ static u32 write_text(u8 *quest, u32 at) {
 
 static void patch(u8 *quest) {
   const struct data *d = data();
-  put16(quest + F_QUEST_ID, run.id);
-  quest[F_STARS] = d->stars;
-  put32(quest + F_QUEST_TYPE, get32(quest + F_QUEST_TYPE) & ~STORY);
-  put32(quest + F_FEE, d->fee);
-  put32(quest + F_REWARD, d->reward);
-  put32(quest + F_PENALTY, d->penalty);
-  put32(quest + F_TIME, minutes[0] * TICKS_PER_MINUTE);
+  put16(quest + QFILE_ID, run.id);
+  quest[QFILE_STARS] = d->stars;
+  put32(quest + QFILE_TYPE, get32(quest + QFILE_TYPE) & ~QFILE_TYPE_STORY);
+  put32(quest + QFILE_FEE, d->fee);
+  put32(quest + QFILE_REWARD, d->reward);
+  put32(quest + QFILE_PENALTY, d->penalty);
+  put32(quest + QFILE_TIME, minutes[0] * TICKS_PER_MINUTE);
   const struct species *first = species(run.first);
-  put16(quest + F_TARGET, first->em);
+  put16(quest + QFILE_TARGET, first->em);
   if (get32(quest + QFILE_GOAL) & 1) put16(quest + QFILE_GOAL + 4, first->em);
 
   /* The species list goes after the text: JP templates' text has no room for it too. */
@@ -349,7 +334,7 @@ static void patch(u8 *quest) {
     put32(rec + RECORD, 0xffff);
   }
   for (u32 b = 0; b < 16; b++) quest[tables + WAVES * 16 + b] = 0;
-  put32(quest + F_LARGE, tables);
+  put32(quest + QFILE_LARGE, tables);
 }
 
 static void on_load(u8 *arg) {
@@ -465,7 +450,7 @@ static s32 limit(u32 hunt) {
 /* The loaded file's time limit: what the quest card shows, and the game measures the time played from. */
 static s32 *file_limit(u8 *q) {
   u8 *header = *(u8 **)(q + QUEST_HEADER);
-  return rf_in_ram_words(header) ? (s32 *)(header + F_TIME) : 0;
+  return rf_in_ram_words(header) ? (s32 *)(header + QFILE_TIME) : 0;
 }
 
 /* A hunt's clock, and the file's limit with it: Quest Info's card shows this hunt's. */
@@ -795,15 +780,6 @@ const struct rf_quest_row *rf_quest_row(void) {
 
 /* --- The pop-up after a kill, at the top centre. --- */
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h;
-  u8 colour;
-  u8 style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 #define GLYPH 14
 #define COLUMN 7
 #define LINE 16
@@ -840,7 +816,7 @@ static void draw(u8 *hud) {
   r.text_x = r.text_y = 0;
   r.line_height = LINE;
   if (rf_ratio_full) rf_ratio_full();
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+  rf_draw_window(hud, &r, 0, 0xff);
   const u32 left = (BREAK_FRAMES - run.frames + 29) / 30;
   print(r.x + PAD, Y + 5, supplies ? NEXT SUPPLIES : NEXT, (u32)name, left / 60, left % 60);
   if (rf_ratio_middle_done) rf_ratio_middle_done();

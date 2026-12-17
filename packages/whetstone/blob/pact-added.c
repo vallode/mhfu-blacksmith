@@ -150,7 +150,7 @@ static const u8 *large_at(u8 *header, u32 off, u32 align) {
  * of 8), into `out`: their count. The Added monster's only once it's out.
  */
 static u32 large_records(u8 *header, const u8 **out) {
-  const u8 *table = large_at(header, *(u32 *)(header + H_LARGE), 3);
+  const u8 *table = large_at(header, *(u32 *)(header + QFILE_LARGE), 3);
   u32 n = 0;
   if (!table) return 0;
   for (u32 t = 0; t < WAVES_MAX && *(const u16 *)table; t++, table += 16) {
@@ -193,7 +193,6 @@ static const char *added_name(void) {
 #define SMALL_SETS 3
 #define SMALL_AREAS 32
 #define SMALL_RECORDS 64
-#define H_SMALL_SETS 0x18
 
 /* The offset `off` of `bytes` in the file, aligned to `align` + 1; 0 for none. */
 static const u8 *file_span(const u8 *header, u32 off, u32 bytes, u32 align) {
@@ -250,7 +249,7 @@ static u32 stage_room(const struct added_head *h, u32 map, u32 stage) {
  * changes an area's small monsters, isn't offered beside it: infest_fits.)
  */
 static u32 tracks_room(const struct added_head *h, const u8 *header, u32 map, u32 slots) {
-  const u32 *sets = (const u32 *)file_span(header, *(const u32 *)(header + H_SMALL_SETS), 4, 3);
+  const u32 *sets = (const u32 *)file_span(header, *(const u32 *)(header + QFILE_SMALL), 4, 3);
   if (!sets) return 0;
   u32 room = 0xffffffff;
   for (u32 s = 0; s < SMALL_SETS; s++) {
@@ -297,15 +296,15 @@ static u32 tracks_room(const struct added_head *h, const u8 *header, u32 map, u3
 static int add_monster(u8 *header) {
   const struct added_head *h = added_data();
   if (!h) return 0;
-  const u32 id = *(u16 *)(header + H_QUEST_ID), rank = header[H_RANK];
+  const u32 id = *(u16 *)(header + QFILE_ID), rank = header[QFILE_RANK];
   /* The Training School's and the Challenge quests' own setups, and the quests of no rank. */
   if ((id >= TRAINING_FIRST && id < TRAINING_END) || (id >= CHALLENGE_FIRST && id < CHALLENGE_END) || rank == 3 || rank == 4) return 0;
   /* Its goal goes in the second slot; not beside a Paw Pass's, which time over wins anyway. */
-  if (*(u32 *)(header + H_GOALS + 8) || pass_goal(header)) return 0;
+  if (*(u32 *)(header + QFILE_GOAL + 8) || pass_goal(header)) return 0;
   const u32 map = header[H_MAP];
   if (map >= h->maps) return 0;
   const u32 band = rank_band(header);
-  const u32 at = *(u32 *)(header + H_LARGE);
+  const u32 at = *(u32 *)(header + QFILE_LARGE);
   if (at < 0x80 || at >= QUEST_BYTES || (at & 3)) return 0;
   /* Every wave one monster, track 0's: their species, the largest, and the records' highest index. */
   const u8 *tables = header + at;
@@ -385,7 +384,7 @@ static int add_monster(u8 *header) {
   *(u16 *)(added_records + 2 * REC_BYTES) = 0xffff;
   added_tables[2] = (u32)added_list - (u32)header;
   added_tables[3] = (u32)added_records - (u32)header;
-  *(u32 *)(header + H_LARGE) = (u32)added_tables - (u32)header;
+  *(u32 *)(header + QFILE_LARGE) = (u32)added_tables - (u32)header;
   added.em = entry[0];
   added.weight = (u8)(2 + k);
   return 1;

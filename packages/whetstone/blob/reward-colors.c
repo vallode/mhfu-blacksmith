@@ -42,9 +42,6 @@ extern const u8 rf_reward_grid_end_site[];  /* hook 8 site: reward_grid's last c
 #define SLOTS 32
 #define QUEST_SLOTS 16
 
-/* Quest object's reward table pointer and main-table kind. */
-#define TABLE_MAIN 0x8000
-
 /* HUD object fields for the reward screen (send-all.c). */
 #define STATE_TAKE 1
 #define STATE_SWAP 3
@@ -70,14 +67,6 @@ extern const u8 rf_reward_grid_end_site[];  /* hook 8 site: reward_grid's last c
 #define SWATCH_X 224
 #define SWATCH_Y 12
 #define SWATCH_SIZE 8
-
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_h;
-  u8 pad[2];
-} rf_rect;
 
 static const rf_rect label_rect = {
     LABEL_X, LABEL_Y, LABEL_W, LABEL_H, 14, 14, 0, 0, LABEL_X + 20, 10, 16, {0},
@@ -214,7 +203,7 @@ static void reset_roll(void) {
     const u8 *q = *rf_reward_quest;
     if (rf_in_ram(q)) {
       const u16 *tables = *(const u16 *const *)(q + QUEST_REWARDS);
-      if (rf_in_ram(tables) && tables[0] == TABLE_MAIN) main_done = 0;
+      if (rf_in_ram(tables) && tables[0] == REWARDS_MAIN) main_done = 0;
     }
   }
   forced_first = !main_done;
@@ -297,7 +286,7 @@ void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats, con
   const u8 c = cats[hovered];
   if (!slots[hovered * 2] || !c || c > RF_REWARD_ELITE || !labels[c]) return;
   const u32 la = dim ? LABEL_ALPHA_DIM : LABEL_ALPHA;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &label_rect, labels[c], la);
+  rf_draw_window(hud, &label_rect, labels[c], la);
   rf_call9(rf_fill, (u32)hud, SWATCH_X, SWATCH_Y, SWATCH_SIZE, SWATCH_SIZE, tint_rgb[c][0],
            tint_rgb[c][1], tint_rgb[c][2], la);
 }

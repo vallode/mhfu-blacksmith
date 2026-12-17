@@ -6,7 +6,7 @@ import { decodeObjects } from "../src/blob/link.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { findIconCall } from "../src/patches/hunter-marks.js";
-import { HUD, SAVE, bootBlob } from "./game.js";
+import { HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -43,17 +43,10 @@ const NET = {
   rf_marks_cap: CAP,
   rf_marks_site: FIRST_CALL_SITE,
   rf_fill: 0x0882e000,
-  rf_marks_state: 0x08a631a0,
-  rf_marks_online: 0x100,
-  rf_marks_link: 0x08a70000,
   rf_marks_players: 0x08a70100,
   rf_marks_units: 0x08a70104,
   rf_marks_members: 0x08a70108,
-  rf_marks_pdp_create: 0x0890e3f8,
-  rf_marks_pdp_delete: 0x0890e400,
-  rf_marks_pdp_send: 0x0890e430,
-  rf_marks_pdp_recv: 0x0890e440,
-  rf_marks_ether: 0x0890e460,
+  ...NET_EXTERNS_AT,
 };
 const STATE = 0x09a30000;
 const PLAYERS = 0x09a50000;
@@ -105,10 +98,10 @@ function marksBlob() {
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   g.init(0, SAVE);
   // Online, the net all up.
-  cpu.setU32(NET.rf_marks_state, STATE);
-  cpu.setU32(STATE + NET.rf_marks_online, 1);
-  cpu.setU8(NET.rf_marks_link, 1);
-  cpu.setU8(NET.rf_marks_link + 5, 4);
+  cpu.setU32(NET.rf_net_state, STATE);
+  cpu.setU32(STATE + NET.rf_net_online, 1);
+  cpu.setU8(NET.rf_net_link, 1);
+  cpu.setU8(NET.rf_net_link + 5, 4);
   // Two units: slot 0 the local hunter (player 0), slot 1 player 1, a member of the hall.
   cpu.setU32(NET.rf_marks_units, UNITS);
   cpu.setU32(NET.rf_marks_players, PLAYERS);
@@ -123,17 +116,17 @@ function marksBlob() {
   cpu.write(member, Buffer.from(THEIR_MAC));
   THEIR_ID.forEach((v, k) => cpu.setU8(member + 0x10 + 0x81 + k, v));
 
-  cpu.native.set(NET.rf_marks_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
-  cpu.native.set(NET.rf_marks_pdp_create, () => SOCKET);
-  cpu.native.set(NET.rf_marks_pdp_delete, () => 0);
+  cpu.native.set(NET.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
+  cpu.native.set(NET.rf_net_pdp_create, () => SOCKET);
+  cpu.native.set(NET.rf_net_pdp_delete, () => 0);
   const sent: Buffer[] = [];
-  cpu.native.set(NET.rf_marks_pdp_send, () => {
+  cpu.native.set(NET.rf_net_pdp_send, () => {
     assert.deepEqual(cpu.bytes(arg(1), 6), BEACON);
     sent.push(Buffer.from(cpu.bytes(arg(3), cpu.reg[8]! >>> 0)));
     return 0;
   });
   const inbox: Buffer[] = [];
-  cpu.native.set(NET.rf_marks_pdp_recv, () => {
+  cpu.native.set(NET.rf_net_pdp_recv, () => {
     const next = inbox.shift();
     if (!next) return 0x80410709;
     cpu.write(arg(1), BEACON);

@@ -81,12 +81,6 @@ extern const u8 rf_cast_flag[] __attribute__((weak));  /* the machine's: used si
 #define SCREEN_ITEMS 0x50
 #define SCREEN_ITEM_BYTES 6
 
-/* Where the hunter is: the save's player index (u8), the hunter's stage (u16). */
-#define FARM_STAGE 0x2e /* Pokke Farm; the Gathering Hall's is 0x55 */
-
-/* The prompt's second line is box-prompt.h's. */
-#define BUTTON_TRIANGLE 0x1000
-
 #define KEPT 48 /* kinds of item one harvest can list */
 
 static u8 *save;
@@ -198,13 +192,6 @@ static u32 each(void (*fn)(u16 *, u32), void (*plots)(u8 *)) {
 
 /* --- The card: what one harvest sent, as a game window over the town. --- */
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 #define GLYPH 14
 #define ADVANCE 7 /* half the glyph: the game's centring */
 #define ROW 16
@@ -217,7 +204,6 @@ typedef struct {
 #define NAME_COLUMNS 18
 #define PER_COLUMN 9
 #define SHOWN (2 * PER_COLUMN) /* kinds shown; the rest are counted */
-#define BUTTON_CROSS 0x4000
 
 static u32 card_open;           /* a harvest's card is showing */
 static u32 frames, last_frame;  /* the pad hook's count, and the last frame the prompt was drawn */
@@ -257,7 +243,7 @@ static void draw_card(u8 *hud, u8 *printer) {
   if (rf_ratio_middle) rf_ratio_middle();
   hud[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &box, card_title, 0xff);
+  rf_draw_window(hud, &box, card_title, 0xff);
   if (!sent) {
     rf_call8(rf_print, (u32)printer, CARD_X + 8, y + 9 + ROW, (u32)text_format, (u32)none_text, 0, 0,
              0);
@@ -570,7 +556,7 @@ static void harvest(void) {
 
 static u32 at_farm(void) {
   u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_harvest_hunter)(*rf_harvest_players, save[SAVE_HUNTER]);
-  return hunter && *(u16 *)(hunter + UNIT_AREA) == FARM_STAGE;
+  return hunter && *(u16 *)(hunter + UNIT_AREA) == AREA_FARM;
 }
 
 static void menu(u8 *arg) {
@@ -593,7 +579,7 @@ static void menu(u8 *arg) {
   u8 *hud = *rf_log_object, *printer = *rf_printer;
   if (!hud || !printer) return;
   const u32 pressed = ((u32(*)(u8 *))rf_buttons)(save);
-  if (card_open && (pressed & rf_swap_mask(BUTTON_CROSS))) card_open = 0;
+  if (card_open && (pressed & rf_swap_mask(RF_BUTTON_CROSS))) card_open = 0;
   if (holds) {
     /* The game's " :" after the button, from the same messages. */
     const u32 prefix = rf_call8(m->game, m->args[0], *(const u16 *)rf_prompt_prefix, 0, 0, 0, 0, 0, 0);
@@ -604,7 +590,7 @@ static void menu(u8 *arg) {
              0, 0);
     rf_call8(rf_prompt_icon, (u32)hud, BANNER_X, BANNER_Y, TRIANGLE_SPRITE,
              (u32)(s32)(s8)hud[HUD_BLINK], 0x14, 0, 0);
-    if (pressed & BUTTON_TRIANGLE) harvest();
+    if (pressed & RF_BUTTON_TRIANGLE) harvest();
   }
   if (card_open) draw_card(hud, printer);
 }

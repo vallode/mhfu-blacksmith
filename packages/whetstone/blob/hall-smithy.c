@@ -53,8 +53,6 @@ extern u8 *const rf_smithy_sound_object[];  /* the global holding its object */
 #define SMITHY_STATE 11
 #define BOX_STATE_HOUSE 0x17 /* the town's states the box's case sets: the house's, and the farm's */
 #define BOX_STATE_FARM 0x19
-#define H_POINT 0x554 /* the hunter's interaction point */
-#define HALL_STAGE 0x55
 #define POINT_BOX 7 /* a point's type: the Item Box's */
 #define SFX_CURSOR 1
 
@@ -124,11 +122,11 @@ static void search(struct rf_menu *call) {
   call->result = (s32)rf_call8(call->game, (u32)h, 0, 0, 0, 0, 0, 0, 0);
   call->handled = 1;
   u8 *save = *rf_smithy_save;
-  if (!h || !save || *(u32 *)(h + H_POINT) || *(u16 *)(h + HUNTER_INDEX) != save[SAVE_HUNTER]) return;
-  if (*(u16 *)(h + UNIT_AREA) != HALL_STAGE) return;
+  if (!h || !save || *(u32 *)(h + HUNTER_POINT) || *(u16 *)(h + HUNTER_INDEX) != save[SAVE_HUNTER]) return;
+  if (*(u16 *)(h + UNIT_AREA) != AREA_HALL) return;
   const float dx = *(float *)(h + UNIT_X) - CRATE_X, dz = *(float *)(h + UNIT_Z) - CRATE_Z;
   if (dx * dx + dz * dz > CRATE_REACH * CRATE_REACH) return;
-  *(u32 *)(h + H_POINT) = (u32)point;
+  *(u32 *)(h + HUNTER_POINT) = (u32)point;
 }
 
 static void hook(u8 *arg) {
@@ -174,7 +172,7 @@ static void hook(u8 *arg) {
   const s32 state = *(s32 *)town;
   if (state != BOX_STATE_HOUSE && state != BOX_STATE_FARM) return;
   u8 *h = local_hunter();
-  if (h && *(u32 *)(h + H_POINT) == (u32)point) open_smithy(town);
+  if (h && *(u32 *)(h + HUNTER_POINT) == (u32)point) open_smithy(town);
 }
 
 void rf_hall_smithy_init(u32 reason, u8 *s) {

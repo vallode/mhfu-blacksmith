@@ -32,20 +32,10 @@ static const u8 movers[] = {1,  6,  8,  11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 
 /* Maps with the one area to fight in: Fortress, Castle Schrade, the arenas, the Peak. */
 static const u8 arenas[] = {1, 7, 8, 9, 10, 22, 23};
 
-#define KHEZU 15
-#define RED_KHEZU 45
-
-/* The manager: its monsters, and the clouds smoke and Dung Bombs leave. */
-#define SLOTS 20
-#define CLOUDS 32
-/* A cloud: f32 x, y, z, then: */
-#define CLOUD_DUNG 2
-
 /* A monster; arrays are by hunter. */
 #define REACTING 0x30 /* MONSTER_RESUME_FLAGS: a reaction's script is running */
 
-#define HUNTERS 4
-#define EVERYONE ((1u << HUNTERS) - 1)
+#define EVERYONE ((1u << MAX_HUNTERS) - 1)
 
 #define DECIDE 2
 
@@ -58,9 +48,9 @@ static struct stink {
   u16 area;   /* the one it's leaving */
   u8 found;   /* a bit a hunter: hit it since */
   u8 restart; /* its AI has yet to be sent to decide */
-  s16 hits[HUNTERS];
-  const u8 *smelled[CLOUDS]; /* by the cloud's place: it has had its turn */
-} stinks[SLOTS];
+  s16 hits[MAX_HUNTERS];
+  const u8 *smelled[MANAGER_CLOUD_SLOTS]; /* by the cloud's place: it has had its turn */
+} stinks[MANAGER_SLOTS];
 
 static const u8 *the_save;
 
@@ -76,7 +66,7 @@ static void clear(struct stink *s) {
   s->who = 0;
   s->left = s->area = 0;
   s->found = s->restart = 0;
-  for (u32 k = 0; k < CLOUDS; k++) s->smelled[k] = 0;
+  for (u32 k = 0; k < MANAGER_CLOUD_SLOTS; k++) s->smelled[k] = 0;
 }
 
 /* Whether it's in a cloud, seen from above, as the game tests it. */
@@ -89,7 +79,7 @@ static int inside(const u8 *m, const u8 *cloud) {
 /* Whether it has just got into a Dung Bomb's cloud; each counts once. */
 static int breathe(const u8 *manager, const u8 *m, struct stink *s) {
   int dung = 0;
-  for (u32 k = 0; k < CLOUDS; k++) {
+  for (u32 k = 0; k < MANAGER_CLOUD_SLOTS; k++) {
     const u8 *cloud = *(u8 *const *)(manager + MANAGER_CLOUDS + k * 4);
     if (cloud == s->smelled[k]) continue;
     s->smelled[k] = 0;
@@ -128,7 +118,7 @@ static void repel(u8 *m) {
   const u8 *manager = *rf_monsters;
   if (!in_ram((u32)manager) || *(const s16 *)(m + UNIT_HP) <= 0) return;
   struct stink *s = 0;
-  for (u32 slot = 0; slot < SLOTS; slot++)
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++)
     if (*(u8 *const *)(manager + MANAGER_MONSTERS + slot * 4) == m) s = &stinks[slot];
   if (!s) return;
   if (s->who != m) clear(s);
@@ -140,7 +130,7 @@ static void repel(u8 *m) {
     s->area = area;
     s->found = 0;
     s->restart = 1;
-    for (u32 h = 0; h < HUNTERS; h++) s->hits[h] = hits[h];
+    for (u32 h = 0; h < MAX_HUNTERS; h++) s->hits[h] = hits[h];
   }
   if (!s->left) return;
   if (area != s->area) {
@@ -148,7 +138,7 @@ static void repel(u8 *m) {
     return;
   }
   s->left--;
-  for (u32 h = 0; h < HUNTERS; h++) {
+  for (u32 h = 0; h < MAX_HUNTERS; h++) {
     if (hits[h] != s->hits[h]) s->found |= (u8)(1u << h);
     if (!(s->found & (1u << h))) forget(m, h);
   }
@@ -162,7 +152,7 @@ static void call(u8 *arg) {
   u8 *m = (u8 *)c->args[0];
   const u8 em = m[UNIT_TYPE];
   /* Khezu hunting by scent (scent.c) has a Dung Bomb of its own. */
-  if (rf_scent_init && (em == KHEZU || em == RED_KHEZU)) return;
+  if (rf_scent_init && (em == EM_KHEZU || em == EM_RED_KHEZU)) return;
   if (!listed(movers, sizeof movers, em)) return;
   if (listed(arenas, sizeof arenas, the_save[SAVE_MAP])) return;
   repel(m);
@@ -173,7 +163,7 @@ static void frame(u8 *hud) {
   (void)hud;
   const u8 *manager = *rf_monsters;
   if (!rf_game_task_loaded() || !in_ram((u32)manager)) return;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     const u8 *m = *(const u8 *const *)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !(m[UNIT_FLAGS] & 1) || *(const s16 *)(m + UNIT_HP) <= 0) clear(&stinks[slot]);
   }
@@ -183,13 +173,13 @@ static void frame(u8 *hud) {
 static void pad(u8 *p) {
   (void)p;
   if (rf_game_task_loaded()) return;
-  for (u32 slot = 0; slot < SLOTS; slot++) clear(&stinks[slot]);
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) clear(&stinks[slot]);
 }
 
 void rf_dung_init(u32 reason, u8 *save) {
   (void)reason;
   the_save = save;
-  for (u32 slot = 0; slot < SLOTS; slot++) clear(&stinks[slot]);
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) clear(&stinks[slot]);
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_PAD, pad);

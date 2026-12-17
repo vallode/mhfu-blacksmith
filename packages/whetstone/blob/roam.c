@@ -55,7 +55,6 @@ extern const u8 rf_roam_stage_bounds[];
 
 #define ROAM_SPECIES 96
 #define ROAM_MAPS 32 /* map IDs are below this: a bit each in rf_roam_native */
-#define MAX_STAGE 268
 #define ROOT_ROUTES 0x14 /* the AI root's route lists: u16 stages each, 0 or 0xFFFF... ends one */
 #define ROOT_EXITS 0x18  /* its exits: {u16 stage, s16 count, ...} 8 bytes each, 0xFFFF last */
 #define MAX_LISTS 32
@@ -113,14 +112,14 @@ static int on_map(u16 stage, u32 map) {
 }
 
 static u16 twin(u16 stage) {
-  if (stage >= MAX_STAGE) return stage;
+  if (stage >= MAX_AREA) return stage;
   u16 t = rf_roam_stage_twins[stage];
   return t == 0xffff ? stage : t;
 }
 
 /* `stage` at this map's time of day, as the AI's ops take one. */
 static u16 at_this_time(u16 stage, u32 map) {
-  if (stage >= MAX_STAGE || map >= ROAM_MAPS) return stage;
+  if (stage >= MAX_AREA || map >= ROAM_MAPS) return stage;
   u16 night = rf_roam_night_maps[map] != 0xffff;
   return rf_roam_stage_times[stage] == night ? stage : twin(stage);
 }
@@ -173,7 +172,7 @@ static void learn(struct roamer *r, u8 *m) {
   if (in_code(exits)) {
     for (u32 i = 0; i < MAX_EXITS; i++) {
       u16 st = *(const u16 *)(exits + i * 8);
-      if (st >= MAX_STAGE) break;
+      if (st >= MAX_AREA) break;
       if (on_map(st, r->map) || on_map(twin(st), r->map)) return;
     }
   }
@@ -183,7 +182,7 @@ static void learn(struct roamer *r, u8 *m) {
   const u8 *moves = moves_of(r->em);
   for (u32 i = 0; moves && i < MAX_EXITS; i++) {
     u16 st = *(const u16 *)(moves + i * 8);
-    if (st >= MAX_STAGE) break;
+    if (st >= MAX_AREA) break;
     if (on_map(st, r->map) || on_map(twin(st), r->map)) return;
     const u16 day = rf_roam_stage_times[st] ? twin(st) : st;
     if (!dug_home) dug_home = map_of(day);
@@ -199,7 +198,7 @@ static void learn(struct roamer *r, u8 *m) {
     if (!in_code((const u8 *)list)) break;
     for (u32 k = 0; k < MAX_LIST; k++) {
       u16 st = list[k];
-      if (st == 0 || st >= MAX_STAGE) break;
+      if (st == 0 || st >= MAX_AREA) break;
       if (on_map(st, r->map) || on_map(twin(st), r->map)) return;
       if (!home) home = map_of(st);
       if (!home || !on_map(st, home)) continue;
@@ -243,7 +242,7 @@ static u16 to_home(const struct roamer *r, u16 area) {
  * for it, the same one until the monster moves on; never the one it's in.
  */
 static u16 to_here(const struct roamer *r, u16 area) {
-  if (area >= MAX_STAGE || on_map(area, r->map)) return area;
+  if (area >= MAX_AREA || on_map(area, r->map)) return area;
   u32 j = 0;
   while (j < r->nrefs && r->refs[j] != area && at_this_time(r->refs[j], r->map) != area &&
          twin(r->refs[j]) != area)

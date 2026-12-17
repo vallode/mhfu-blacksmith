@@ -7,7 +7,7 @@ static int captured(u8 *m) {
   u8 *q = *rf_quest;
   if (!q) return 0;
   u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(q, m);
-  return record && (*(s16 *)(record + SPAWN_STATE) & CAPTURED);
+  return record && (*(s16 *)(record + SPAWN_STATE) & SPAWN_CAPTURED);
 }
 
 /*
@@ -16,7 +16,7 @@ static int captured(u8 *m) {
  * area time is run out so it leaves, and where its script then names an area
  * to walk to (route mode 3) the hunter's is named (as elite.c's chase does); once
  * with them, its area time is held up so it stays. The game's calls to move
- * on (MOVE_CALL) are held off all the while, or a monster in an area its
+ * on (MONSTER_MOVE_CALL) are held off all the while, or a monster in an area its
  * species doesn't fight in (Bulldrome, out of its three), or limping, walks
  * off as soon as it arrives, is sent back, and walks off again. Base Camp is
  * safe: no monster is sent there. One that hasn't got to them in
@@ -25,7 +25,7 @@ static int captured(u8 *m) {
  * back.
  */
 static int pursue(u8 *m, u32 slot) {
-  if (slot >= HUNT_SLOTS) return 0;
+  if (slot >= MANAGER_SLOTS) return 0;
   /* A new monster in the slot starts afresh, not with the last one's time apart. */
   if (rf_monster_is_new(slot)) {
     sought[slot] = 0xffff;
@@ -43,9 +43,9 @@ static int pursue(u8 *m, u32 slot) {
     apart[slot] = 0;
   }
   if (apart[slot] >= HUNT_GIVE_UP) return 0;
-  m[MOVE_CALL] = 0;
-  m[MOVE_REASON] = 0;
-  m[MOVE_PRIORITY] = MOVE_HELD;
+  m[MONSTER_MOVE_CALL] = 0;
+  m[MONSTER_MOVE_REASON] = 0;
+  m[MONSTER_MOVE_PRIORITY] = MOVE_HELD;
   if (*(u16 *)(m + UNIT_AREA) != goal) apart[slot]++;
   const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
@@ -81,7 +81,7 @@ static int pursue(u8 *m, u32 slot) {
 
 /* The calls to move on given back to the game (its own never reach MOVE_HELD). */
 static void let_go(u8 *m) {
-  if (m[MOVE_PRIORITY] == MOVE_HELD) m[MOVE_PRIORITY] = 0;
+  if (m[MONSTER_MOVE_PRIORITY] == MOVE_HELD) m[MONSTER_MOVE_PRIORITY] = 0;
 }
 
 /* Hunted, each frame: after the hunter, or the calls to move on given back. */
@@ -137,7 +137,7 @@ static void run_out(void) {
   s32 *clock = (s32 *)(quest_seen + HUD_QUEST + QUEST_TIME);
   if (*clock <= 1) return;
   u8 *header = header_of(quest_seen);
-  const s32 limit = header ? *(s32 *)(header + H_TIME) : 0;
+  const s32 limit = header ? *(s32 *)(header + QFILE_TIME) : 0;
   if (failed_spent < 0 && limit > 0) failed_spent = limit > *clock ? limit - *clock : 0;
   *clock = 1;
 }

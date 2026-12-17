@@ -29,6 +29,18 @@ export const HUNTER = 0x090b3440;
 export const VADDR = 0x08804000;
 export const GAME_TASK = 0x09a5f200;
 
+/** `blob/net.h`'s externs: EU's addresses, but the online word, which is nearer. */
+export const NET_EXTERNS_AT = {
+  rf_net_state: 0x08a631a0,
+  rf_net_online: 0x100,
+  rf_net_link: 0x09a1db60,
+  rf_net_ether: 0x0890e460,
+  rf_net_pdp_create: 0x0890e3f8,
+  rf_net_pdp_delete: 0x0890e400,
+  rf_net_pdp_send: 0x0890e430,
+  rf_net_pdp_recv: 0x0890e440,
+};
+
 /** The pad's buttons. */
 export const BUTTON = {
   select: 0x1,

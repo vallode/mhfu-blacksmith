@@ -81,9 +81,6 @@ extern u8 *const rf_perks_fortune_quest[] __attribute__((weak)); /* the global h
 #define FORTUNE_CAP_END 0xff
 
 /* The quest object, its reward tables and the save's reward box. */
-#define FORTUNE_QUEST_TABLES 0x5c
-#define FORTUNE_TABLE_ENTRY 8
-#define FORTUNE_TABLE_MAIN 0x8000
 #define FORTUNE_TABLE_END 0xffff
 #define FORTUNE_TABLE_MAX 64
 #define FORTUNE_SPECIES_MAX 128
@@ -178,13 +175,13 @@ static u8 fortune_cap_species(const u16 *list) {
 /* The quest's main reward list (kind 0x8000), or 0. */
 static u16 *fortune_main_list(u8 *quest) {
   u8 *file = *(u8 **)(quest + QUEST_FILE);
-  u8 *tables = *(u8 **)(quest + FORTUNE_QUEST_TABLES);
+  u8 *tables = *(u8 **)(quest + QUEST_REWARDS);
   if (!file || !tables) return 0;
   for (u32 e = 0; e < FORTUNE_TABLE_MAX; e++) {
-    const u8 *entry = tables + e * FORTUNE_TABLE_ENTRY;
+    const u8 *entry = tables + e * REWARDS_BYTES;
     const u16 kind = *(const u16 *)entry;
     if (kind == FORTUNE_TABLE_END) return 0;
-    if (kind == FORTUNE_TABLE_MAIN) return (u16 *)(file + *(const u32 *)(entry + 4));
+    if (kind == REWARDS_MAIN) return (u16 *)(file + *(const u32 *)(entry + REWARDS_ITEMS));
   }
   return 0;
 }
@@ -244,13 +241,13 @@ static void fortune_quest_restore(void) {
 /* Double the rare entries of each of the quest's reward lists. */
 static void fortune_quest_bias_all(u8 *quest) {
   u8 *file = *(u8 **)(quest + QUEST_FILE);
-  u8 *tables = *(u8 **)(quest + FORTUNE_QUEST_TABLES);
+  u8 *tables = *(u8 **)(quest + QUEST_REWARDS);
   fortune_quest_on = 1;
   if (!rf_in_ram(file) || !rf_in_ram(tables)) return;
   for (u32 e = 0; e < FORTUNE_TABLE_MAX && fortune_quest_lists < FORTUNE_QUEST_LISTS; e++) {
-    const u8 *entry = tables + e * FORTUNE_TABLE_ENTRY;
+    const u8 *entry = tables + e * REWARDS_BYTES;
     if (*(const u16 *)entry == FORTUNE_TABLE_END) break;
-    u16 *list = (u16 *)(file + *(const u32 *)(entry + 4));
+    u16 *list = (u16 *)(file + *(const u32 *)(entry + REWARDS_ITEMS));
     if (!rf_in_ram(list)) continue;
     const u32 k = fortune_quest_lists;
     fortune_bias(list, FORTUNE_QUEST_STRIDE, &fortune_quest_bias[k]);

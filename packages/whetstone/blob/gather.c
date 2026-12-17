@@ -72,7 +72,6 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define MOTION_LOADED 0x180
 #define ITEM_BARRED 1
 #define HUNTER_NO_ITEM 0x641 /* a byte that bars the item in hand's use */
-#define HUNTER_SLOT 0x648    /* u16 pouch slot in hand */
 #define HUNTER_RATE 0x94
 #define RATE_USUAL 0x400ccccd /* 2.2f; positive floats order as integers */
 #define MOTION_HAND 0x195
@@ -96,14 +95,8 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define LIVE 4
 /* use-at-spot's modes, and the kinds of points. */
 #define MODE_HELD_ITEM 2
-#define KIND_MINE 3
-#define KIND_BUG 4
 #define NO_POINT 0xffff
-#define ZONE_FISHING 0x17
 #define USE_MODE 0
-#define NODE_STRIDE 24
-#define NODE_END 0xbf800000 /* x == -1.0 */
-#define NODE_ENDLESS 0xff  /* a count this high never drops */
 #define MAX_NODES 96
 
 /* The tools, best first: Mega, Iron, Old, Fish. */
@@ -156,7 +149,7 @@ static int blocked(u8 *hunter) {
 
 /* The game's call with `slot` in hand, then the selection put back. */
 static u32 with_slot(const void *fn, u8 *hunter, int slot, u32 mode) {
-  u16 *in_hand = (u16 *)(hunter + HUNTER_SLOT);
+  u16 *in_hand = (u16 *)(hunter + HUNTER_POUCH_SLOT);
   const u16 was = *in_hand;
   if (slot >= 0) *in_hand = (u16)slot;
   const u32 result = rf_call8(fn, (u32)hunter, mode, 0, 0, 0, 0, 0, 0);
@@ -194,8 +187,8 @@ static void call(u8 *arg) {
     if (bait < 0) return;
     m->result = (s32)with_slot(rf_gather_use, hunter, bait, USE_MODE);
   } else {
-    if (*kind != KIND_MINE && *kind != KIND_BUG) return;
-    const int tool = best(*kind == KIND_BUG ? nets : picks, TOOLS);
+    if (*kind != NODE_MINE && *kind != NODE_BUG) return;
+    const int tool = best(*kind == NODE_BUG ? nets : picks, TOOLS);
     m->result = (s32)with_slot(m->game, hunter, tool, MODE_HELD_ITEM);
   }
   m->handled = 1;
@@ -238,7 +231,7 @@ static void frame(u8 *hud) {
   if (!node) return;
   const int same = node == node_list;
   node_list = node;
-  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_STRIDE) {
+  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_BYTES) {
     const u16 now = *(u16 *)(node + NODE_COUNT);
     if (same && now < node_counts[k] && motion_of(hunter[UNIT_ACTION])) held_node = node;
     node_counts[k] = now;
@@ -247,7 +240,7 @@ static void frame(u8 *hud) {
 
 /* The kind of point each gathering motion takes from. */
 static s16 kind_of(u32 motion) {
-  return motion == MOTION_MINE ? KIND_MINE : motion == MOTION_NET ? KIND_BUG : 0;
+  return motion == MOTION_MINE ? NODE_MINE : motion == MOTION_NET ? NODE_BUG : 0;
 }
 
 /*
@@ -264,7 +257,7 @@ static u8 *endless_node(u8 *hunter, u32 motion) {
       rf_call8(rf_gather_finder, (u32)hunter, (u32)kind, (u32)found, 0, 0, 0, 0, 0);
   if ((point & 0xffff) == NO_POINT || *kind != kind_of(motion)) return 0;
   u8 *node = node_list;
-  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_STRIDE) {
+  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_BYTES) {
     if (*(u32 *)node == found[0] && *(u32 *)(node + 4) == found[1] &&
         *(u32 *)(node + 8) == found[2]) {
       return *(u16 *)(node + NODE_COUNT) >= NODE_ENDLESS ? node : 0;

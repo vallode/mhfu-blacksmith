@@ -63,10 +63,6 @@ extern const u8 rf_tree_sfx[];    /* sfx(town, event) */
 #define WEAPONS 0x400
 #define OTHER_LIST 0x100 /* a list that isn't the box's pages */
 
-#define SLOT_BYTES 12
-#define MELEE 5
-#define RANGED 6
-
 #define ROW_BYTES 28
 #define MATERIALS 4
 #define TARGETS 16 /* u16[5] */
@@ -104,8 +100,8 @@ static u32 can_make(const u8 *table, u32 type, u32 id) {
 
 static u32 improvable(u32 type, u32 id) {
   const u8 *table;
-  if (type == MELEE) table = rf_pip_melee;
-  else if (type == RANGED && (((check3_fn)rf_pip_listed)(0, type, id) & 0xff)) {
+  if (type == EQUIPMENT_MELEE) table = rf_pip_melee;
+  else if (type == EQUIPMENT_RANGED && (((check3_fn)rf_pip_listed)(0, type, id) & 0xff)) {
     table = rf_pip_ranged;
   } else {
     return 0;
@@ -132,8 +128,8 @@ static void pips(u32 cursor, u32 layout) {
   live = 2;
   u8 *hud = *rf_pip_hud;
   const s16 *l = (const s16 *)(rf_pip_layouts + layout * LAYOUT_BYTES);
-  const u8 *slot = save + SAVE_EQUIPMENT + first * SLOT_BYTES;
-  for (u32 k = 0; k < CELLS; k++, slot += SLOT_BYTES) {
+  const u8 *slot = save + SAVE_EQUIPMENT + first * EQUIPMENT_BYTES;
+  for (u32 k = 0; k < CELLS; k++, slot += EQUIPMENT_BYTES) {
     const u32 type = slot[0] ? slot[1] : 0xff;
     const u32 id = *(const u16 *)(slot + 2);
     if (!known[k] || types[k] != type || ids[k] != id) {
@@ -151,12 +147,8 @@ static void pips(u32 cursor, u32 layout) {
 }
 
 /* --- The filter. --- */
-#define SLOTS 1000
-#define EQUIPPED_PIECES 6
 #define NONE 0xffff
 #define PICKER_CURSOR 0x42 /* the picker's box slot */
-#define STEP_MENU2 2
-#define TASK_RUNNING 2
 #define AWAY 2
 #define SFX_CONFIRM 0 /* sfx(town, event): the town's menu sounds */
 #define SFX_CURSOR 1
@@ -185,15 +177,15 @@ static u8 *smithy;      /* the smithy's object, while its Improve box shows */
 static u8 away;         /* frames since it was */
 static u16 view;        /* the cursor in `listed` */
 static u16 count;
-static u16 listed[SLOTS];
+static u16 listed[EQUIPMENT_SLOTS];
 static u32 last_buttons, held_for;
 static u8 choosing;     /* SELECT's list is open */
 static u8 choice;       /* its cursor */
 static u32 swallowed;   /* buttons the list took, kept from the game until they're let go */
 
 static u32 shown_by(u32 f, u32 slot) {
-  const u8 *piece = save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
-  if (!piece[0] || (piece[1] != MELEE && piece[1] != RANGED)) return 0;
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
+  if (!piece[0] || (piece[1] != EQUIPMENT_MELEE && piece[1] != EQUIPMENT_RANGED)) return 0;
   if (f == CAN_TEMPER) return rf_weapon_temperable && rf_weapon_temperable(slot);
   return improvable(piece[1], *(const u16 *)(piece + 2));
 }
@@ -202,7 +194,7 @@ static u32 shown_by(u32 f, u32 slot) {
 static void make_list(void) {
   const u32 was = count ? listed[view] : NONE;
   count = 0;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < EQUIPMENT_SLOTS; slot++) {
     if (shown_by(filter, slot)) listed[count++] = (u16)slot;
   }
   view = 0;
@@ -256,7 +248,7 @@ static void steer(u32 b) {
 static void task(u8 *object) {
   const int box = rf_smithy_improve_box(object) && !(rf_weapon_rite_open && rf_weapon_rite_open());
   /* Out of Improve (its menu, or the smithy): the filter goes. */
-  if (object[SMITHY_TASK] != TASK_RUNNING || object[SMITHY_STEP] <= STEP_MENU2 ||
+  if (object[SMITHY_TASK] != SMITHY_TASK_RUNNING || object[SMITHY_STEP] <= SMITHY_STEP_MENU2 ||
       object[SMITHY_MENU1] != 0 || object[SMITHY_MENU2] != 1) {
     filter = ALL;
     count = 0;
@@ -275,22 +267,22 @@ static void task(u8 *object) {
 /* The filtered list's page that holds its cursor, drawn from the box: its slots hold the weapons for the draw. */
 static s32 filtered_grid(const u32 *a) {
   const u32 first = view / CELLS * CELLS;
-  u8 *page = save + SAVE_EQUIPMENT + first * SLOT_BYTES;
-  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) rf_box_page[j] = page[j];
+  u8 *page = save + SAVE_EQUIPMENT + first * EQUIPMENT_BYTES;
+  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) rf_box_page[j] = page[j];
   s16 cells[CELLS];
   for (u32 k = 0; k < CELLS; k++) {
     cells[k] = first + k < count ? (s16)listed[first + k] : -1;
-    u8 *to = page + k * SLOT_BYTES;
+    u8 *to = page + k * EQUIPMENT_BYTES;
     if (cells[k] < 0) {
-      for (u32 j = 0; j < SLOT_BYTES; j++) to[j] = 0;
+      for (u32 j = 0; j < EQUIPMENT_BYTES; j++) to[j] = 0;
       continue;
     }
     /* A listed slot on this page is read from what was kept. */
     const u32 slot = (u32)cells[k];
     const u8 *from = slot >= first && slot < first + CELLS
-                         ? rf_box_page + (slot - first) * SLOT_BYTES
-                         : save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
-    for (u32 j = 0; j < SLOT_BYTES; j++) to[j] = from[j];
+                         ? rf_box_page + (slot - first) * EQUIPMENT_BYTES
+                         : save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
+    for (u32 j = 0; j < EQUIPMENT_BYTES; j++) to[j] = from[j];
   }
   u16 *equipped = (u16 *)(save + SAVE_EQUIPPED);
   u16 kept_equipped[EQUIPPED_PIECES];
@@ -310,7 +302,7 @@ static s32 filtered_grid(const u32 *a) {
   if (*rf_pip_hud) pips(view, a[3]);
   if (rf_favorites_filtered_pages) rf_favorites_filtered_pages(0);
   *picker = kept_cursor;
-  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) page[j] = rf_box_page[j];
+  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) page[j] = rf_box_page[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
   return result;
 }

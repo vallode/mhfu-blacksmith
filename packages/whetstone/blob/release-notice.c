@@ -21,7 +21,6 @@ u32 rf_ghost_to_beacon(const void *data, u32 size);
 /* data: Whetstone's version, "2026.12.01" (menu.ts). */
 extern const char rf_version[];
 
-#define HEADER RF_LINK_HEADER
 #define RELEASE_ASK 21
 #define RELEASE 22
 #define VERSION_LEN 16
@@ -38,12 +37,12 @@ static u32 heard;
 static char newest[VERSION_LEN + 1];
 
 static void ask(void) {
-  static u32 out[(HEADER + VERSION_LEN) / 4]; /* static: the pad hook's stack is the game's */
+  static u32 out[(RF_LINK_HEADER + VERSION_LEN) / 4]; /* static: the pad hook's stack is the game's */
   u8 *p = (u8 *)out;
   rf_link_header(p, RELEASE_ASK);
   u32 k = 0;
-  for (; k < VERSION_LEN && rf_version[k]; k++) p[HEADER + k] = (u8)rf_version[k];
-  for (; k < VERSION_LEN; k++) p[HEADER + k] = 0;
+  for (; k < VERSION_LEN && rf_version[k]; k++) p[RF_LINK_HEADER + k] = (u8)rf_version[k];
+  for (; k < VERSION_LEN; k++) p[RF_LINK_HEADER + k] = 0;
   rf_ghost_to_beacon(out, sizeof out);
 }
 
@@ -65,8 +64,8 @@ void rf_release_off(void) { on = 0; }
 
 /* A packet from the beacon (village-ghosts.c): a RELEASE is taken, anything else passed over. */
 void rf_release_packet(const u8 *in, u32 size) {
-  if (size < HEADER + VERSION_LEN || *(const u32 *)in != RF_LINK_MAGIC || in[4] != RELEASE) return;
-  const u8 *body = in + HEADER;
+  if (size < RF_LINK_HEADER + VERSION_LEN || *(const u32 *)in != RF_LINK_MAGIC || in[4] != RELEASE) return;
+  const u8 *body = in + RF_LINK_HEADER;
   /* Only digits and dots, so it prints as it is: no colour codes. */
   u32 length = 0;
   while (length < VERSION_LEN && body[length]) {

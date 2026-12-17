@@ -73,7 +73,6 @@ static const struct rf_setting setting = {
 /* --- The sharpness's letter, between the blade and what some weapons have right of it. --- */
 
 #define HIDDEN 0x12
-#define MELEE 5
 #define LEVELS 7
 
 /* The printer's settings, as damage.c: a Latin letter is half a glyph wide. */
@@ -90,7 +89,7 @@ static void draw(u8 *hud) {
   if (!rf_colour_blind() || !rf_colour_level_fn[0]) return;
   if (*(const u32 *)(hud + HUD_FLAGS) & HIDDEN) return;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER), *printer = *rf_printer;
-  if (!hunter || !printer || hunter[HUNTER_WEAPON_KIND] != MELEE) return;
+  if (!hunter || !printer || hunter[HUNTER_WEAPON_KIND] != EQUIPMENT_MELEE) return;
   const u32 level = ((u32(*)(u8 *, s32))rf_colour_level_fn[0])(
                         hunter, *(const s16 *)(hunter + HUNTER_SHARPNESS)) & 0xff;
   if (level >= LEVELS) return;

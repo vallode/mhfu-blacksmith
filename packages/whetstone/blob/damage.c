@@ -88,7 +88,6 @@ static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9, 23, 24, 22, 6
  * buildup (ko_built). A status whose threshold is below 1 is one the
  * monster is immune to, as the update skips it.
  */
-#define MONSTER_CLASS 0x1e9 /* u8: 0 for a hunter, whose statuses the buildup puts elsewhere */
 #define STATUS_FLAGS 0x07   /* sleep, poison, paralysis; not the tranquilizer (8) */
 #define STATUSES 4
 #define COUNTERS 0x38c /* s16 sleep, tranquilizer, poison, paralysis */
@@ -109,10 +108,6 @@ static const struct {
 #define ZONE_KO 9
 #define HUNTER_SKILLS 0x676
 #define SKILL_KO 48
-/* A hunter's or Comrade's unit: its kind 0; a Comrade's type is 12 (as felyne-fling.c tells them apart). */
-#define UNIT_KIND 0x1e9 /* u8 */
-#define TYPE_COMRADE 12
-
 /* --- Floats, without an FPU. --- */
 
 static const u32 ONE = 0x3f800000;
@@ -282,7 +277,7 @@ static void status_buildup(u8 *m, u8 *attack, u8 *attacker) {
  */
 static void status_built(u8 *m, u8 *attack, u8 *attacker, s32 *built) {
   for (u32 k = 0; k < STATUSES; k++) built[k] = 0;
-  if (!m[MONSTER_CLASS] || !(*(const u16 *)(attack + ATTACK_ELEMENT) & STATUS_FLAGS)) return;
+  if (!m[UNIT_KIND] || !(*(const u16 *)(attack + ATTACK_ELEMENT) & STATUS_FLAGS)) return;
   s16 before[COUNTED];
   for (u32 k = 0; k < COUNTED; k++) before[k] = *(s16 *)(m + COUNTERS + k * 2);
   status_buildup(m, attack, attacker);
@@ -347,7 +342,7 @@ static void hit(u8 *arg) {
    * blob looks first, so the call is made only on rocks. With no check
    * found (the extern 1), the share is left as it is.
    */
-  if ((u32)rf_kitchen_skill > 1 && (h->s6 & 0xff) == 1 && m[MONSTER_CLASS] == 1 &&
+  if ((u32)rf_kitchen_skill > 1 && (h->s6 & 0xff) == 1 && m[UNIT_KIND] == 1 &&
       m[UNIT_TYPE] == RF_EM_ROCKS &&
       (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, RF_KITCHEN_CONSTRUCTOR) & 0xff) == 1) {
     element *= 10;
@@ -355,7 +350,7 @@ static void hit(u8 *arg) {
   if (element < 0 || (u32)element > damage) element = 0;
   const u32 total = rf_damage_taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
-  if (status_on() && m[MONSTER_CLASS]) rf_hit_statuses(h, comrade, built);
+  if (status_on() && m[UNIT_KIND]) rf_hit_statuses(h, comrade, built);
   pop_t *p, *q = 0;
   /*
    * The game takes defense off the hit as a whole, so the element's share is

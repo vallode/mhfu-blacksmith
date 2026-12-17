@@ -28,7 +28,6 @@ extern const u8 rf_calm_choices[] __attribute__((weak));
 /* A constant, 1 when Cephalos's distance bands were changed. */
 extern const u8 rf_calm_cephalos[] __attribute__((weak));
 
-#define SLOTS 20
 #define OFFSET 0xffffff
 #define CEPHALOS 34
 #define CHUNK_BANDS 0xa0 /* two sets of 0x20 bytes, four f32 first */
@@ -49,7 +48,7 @@ static int is_large(const u8 *m) {
 static int large_in(u32 area) {
   const u8 *manager = *rf_monsters;
   if (!manager) return 0;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     const u8 *m = *(u8 *const *)(manager + MANAGER_MONSTERS + slot * 4);
     if (m && (m[UNIT_FLAGS] & 1) && is_large(m) && *(const u16 *)(m + UNIT_AREA) == area &&
         *(const s16 *)(m + UNIT_HP) > 0)
