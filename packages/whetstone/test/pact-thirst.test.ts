@@ -1,4 +1,4 @@
-/** The Hunter's Pact's Bloodthirst (blob/pact-keep.c): health drains, the hunter's hits give it back. */
+/** The Hunter's Pact's Bloodthirst (blob/pact-keep.c): health drains while a large monster sees the hunter, whose hits give it back. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -42,11 +42,18 @@ const float = (v: number) => {
   return f.readUInt32LE();
 };
 
-/** A quest with Bloodthirst sealed (and nothing else), its large monster in slot 0, the hunter at `hp` of 150. */
+/** The monster's engagement bits, one a hunter. */
+const ENGAGED = 0x503;
+
+/**
+ * A quest with Bloodthirst sealed (and nothing else), its large monster in slot 0 engaged with
+ * the hunter, who is at `hp` of 150.
+ */
 function thirsty(hp = 100) {
   const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...on()));
   const m = q.monster(0, 3000, 1);
   q.cpu.setU32(m + 0x384, float(1));
+  q.cpu.setU8(m + ENGAGED, 1);
   take(q, penalty(THIRST));
   q.cpu.setU16(TOP, 150);
   q.cpu.setU16(HP, hp);
@@ -125,6 +132,36 @@ test("bloodthirst drains a point every two seconds of the clock, down to 1, and 
   assert.equal(q.cpu.u16(HP), 8);
   run(q, 60 * 20);
   assert.equal(q.cpu.u16(HP), 1, "never to a faint");
+});
+
+test("bloodthirst drains only while a large monster sees the hunter", () => {
+  const { q, m } = thirsty();
+  run(q, 30);
+  q.cpu.setU8(m + ENGAGED, 0);
+  run(q, 3); // a few frames more, until it counts as lost
+  run(q, 600);
+  assert.equal(q.cpu.u16(HP), 100, "unseen");
+  q.cpu.setU8(m + ENGAGED, 2);
+  run(q, 600);
+  assert.equal(q.cpu.u16(HP), 100, "engaged with another hunter");
+  // The heal doesn't ask to be seen: a sneak attack's hit.
+  q.cpu.setU8(m + ENGAGED, 0);
+  hit(q, m, 100);
+  update(q, m);
+  assert.equal(q.cpu.u16(HP), 110);
+  // Red health doesn't come back by itself, seen or not.
+  q.cpu.setU16(RED, 130);
+  run(q, 1);
+  assert.equal(q.cpu.u16(RED), 110);
+  // Seen again: it goes on from where it stopped.
+  q.cpu.setU8(m + ENGAGED, 1);
+  run(q, 30);
+  assert.equal(q.cpu.u16(HP), 109);
+  // Dead, it sees no one.
+  q.cpu.setU16(m + 0x2e4, 0);
+  run(q, 3);
+  run(q, 600);
+  assert.equal(q.cpu.u16(HP), 109);
 });
 
 test("bloodthirst stands still with the clock: a pause, or the clock set at once", () => {
