@@ -486,7 +486,7 @@ extern's address against 0, and the code behind it runs on that disc.
 `blob/monster-hp.c` on hook 1. Per frame it walks the 20 slots of
 `game_task`'s monster manager (a global; `MANAGER_SIGNATURE`) and, for each
 large monster that's active in the hunter's area with HP left, draws a
-gauge with the three routines the hunter's gauges use:
+gauge with the routines the hunter's gauges use:
 
 | Routine | Arguments                     | EU         | JP         | Found at gauge function + |
 | ------- | ----------------------------- | ---------- | ---------- | ------------------------- |
@@ -501,19 +501,28 @@ end cap (3 and 5 are health's). The fill converts the colour to 5551 and
 draws in the HUD's current layer. The hunter's fills are 2 pixels tall:
 health green (0x10, 0xC0, 0x10), its recoverable part red (0xC0, 0x10,
 0x10), stamina yellow (0xF0, 0xF0, 0x00). The monsters' gauges are red
-with a yellow trail, 80 pixels wide, stacked 14 apart on the left edge
-from (28, 92), under the name plate.
+with a yellow trail, 3 pixels tall and 96 wide, stacked 12 apart from
+(13, 91), under the name plate.
 
-The frame's right end is the stamina cap; its left end is the same cap
-mirrored. The sprite routine (the one the monster icon panel, EU
-0x0882FDA4, draws its frame with) stretches a sprite record's texture cell
-to any size, and it reads the record at `table + index × 12`. The blob
-keeps a record of its own, `(76, 44, −24, 12, 0x8001, 0)`, whose negative
-width reads the cap right to left, and passes the index that wraps to it
-(the offset ÷ 4 × 0xAAAAAAAB). A first version led each gauge with the
-monster's own icon (36-pixel cells of cockpit texture 0x8002, set 11, found
-through the panel's species lookup) at half size; it drew correctly but
-looked out of place.
+`blob/monster-gauge.h` draws one: sprite 3's frame, sprite 4's over it 4
+pixels lower, then the post, the fills, the pegs (fills too, over the frame's
+big tooth at each third) and the cap. The sprite routine (the one the monster
+icon panel, EU 0x0882FDA4, draws its frame with) stretches a sprite record's
+texture cell to any size, and it reads the record at `table + index × 12`.
+The blob keeps records of its own and passes the index that wraps to each
+(the offset ÷ 4 × 0xAAAAAAAB): the post is the top of the clock's right side,
+`(43, 39, 5, 5, 0x8001, 0)`, then the same upside down with a negative height,
+`(43, 44, 5, −5, …)`; the cap is sprite 6's cell in three pieces, which leave
+out the lowest feather, as it would reach the next row. A crown (sprite 32)
+takes the cap's place and keeps the feathers. A first version led each gauge
+with the monster's own icon (36-pixel cells of cockpit texture 0x8002, set 11,
+found through the panel's species lookup) at half size; it drew correctly but
+looked out of place. The cap routine isn't called any more, but its address
+is still matched, to check the sprite table.
+
+The Guild's Vitals perks (`blob/perks-vitals.c`) name more monsters to show:
+the gauges' code asks `rf_vitals_shows` and draws them all itself. Vitals
+draws its own only where monster health isn't linked (`rf_monster_gauges`).
 
 Calls with more than four arguments use `rf_call8` (`blob/rf.h`), which
 puts arguments 5–8 in `$t0`–`$t3` as EABI does. The gauges only read game

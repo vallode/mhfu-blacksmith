@@ -28,8 +28,8 @@
  *   a fill `(hud, x, y, w, h, r, g, b)`.
  * - Another EBOOT routine stretches any sprite to `(hud, x, y, w, h,
  *   sprite)`; the monster icon panel (EU 0x0882FDA4) draws its frame with
- *   it. The blob draws the gauge cap mirrored with it, from a sprite record
- *   of its own with a negative width. (The monster icons themselves, 36-pixel
+ *   it. The blob draws the gauge's left end with it, from sprite records of
+ *   its own that cut the post off the clock's right side. (The monster icons themselves, 36-pixel
  *   cells of cockpit texture 0x8002 found through a lookup the panel calls,
  *   were tried at the gauge's start and looked out of place at half size.)
  *
@@ -44,8 +44,8 @@
  *   `gold`, else at least `silver`. An entry covers the emIDs its group
  *   lists (`u8*` by emID, EU 0x0899BF40, found through the lookup at
  *   0x0884FC74). The blob finds a monster's entry by its group and draws
- *   the HUD texture's crown sprites (31 silver, 32 gold, 16×12; there's no
- *   mini crown, so the gold one smaller) over the gauge's right end cap.
+ *   the HUD texture's gold crown (sprite 32, 16×12) in the end cap's place
+ *   for `mini` and `gold`, the extremes, and nothing for `silver`.
  *   Where the crown code isn't found, the gauge goes on without crowns.
  * - A captured monster lies asleep with health left until the quest ends.
  *   The quest object (`*0x08A62C7C`) keeps a 60-byte record per spawn,
@@ -326,7 +326,6 @@ export function findMonsterHpExterns(
   return {
     ...monsters,
     rf_hud_frame: calls.frame,
-    rf_hud_cap: calls.cap,
     rf_hud_fill: calls.fill,
     rf_map_shows: mapShows,
     rf_hud_sprite: sprite,
