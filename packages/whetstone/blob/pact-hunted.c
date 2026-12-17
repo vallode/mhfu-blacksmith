@@ -171,16 +171,17 @@ static void watch(u8 *m) {
 }
 
 /*
- * Winded and Exhausted: a living large monster engaged with the hunter (as
- * Unseen's), or a siege monster in their area (whether one ever engages a
- * hunter isn't known), holds the stamina recovery back for a few frames.
+ * Winded, Exhausted and Bloodthirst: a living large monster engaged with the
+ * hunter (as Unseen's), or a siege monster in their area (whether one ever
+ * engages a hunter isn't known), holds the stamina recovery back, or lets the
+ * drain run, for a few frames.
  */
-static void rest_watch(u8 *m) {
+static void seen_watch(u8 *m) {
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
   if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
   const int engaged = m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1)));
   const int siege = rf_monster_is_siege(m) && *(u16 *)(m + UNIT_AREA) == *(u16 *)(h + UNIT_AREA);
-  if (engaged || siege) rest_seen = REST_SEEN_FRAMES;
+  if (engaged || siege) hunter_seen = SEEN_FRAMES;
 }
 
 /*
@@ -237,7 +238,7 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
-  if (rest && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) rest_watch(m);
+  if ((rest || thirst) && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) seen_watch(m);
   cloak(m, slot);
   /*
    * Capture or nothing: one of the quest's targets seen alive while the
