@@ -36,6 +36,7 @@ const LOBBY_TASK_PATH = "overlay/lobby_task.ovl";
 const EDIT_TASK_PATH = "overlay/edit_task.ovl";
 const DEMO_TASK_PATH = "overlay/demo_task.ovl";
 const CONT_TASK_PATH = "overlay/cont_task.ovl";
+const OPTION_TASK_PATH = "overlay/option_task.ovl";
 const ARCADE_TASK_PATH = "overlay/arcade_task.ovl";
 
 export interface LoadedQuest {
@@ -74,6 +75,8 @@ export interface GameData {
    */
   demoTask?: LoadedOverlay | null;
   contTask?: LoadedOverlay | null;
+  /** The title's Options: only taking DATA INSTALL out needs it. */
+  optionTask?: LoadedOverlay | null;
   /** The arena, which builds its own hunter: only Hide helmet needs it. */
   arcadeTask?: LoadedOverlay | null;
   /** The quest board files (`level*.mib`) that are on the disc and read as boards. */
@@ -262,6 +265,7 @@ export async function loadGame(source: RandomAccessSource, iso: Iso9660Reader): 
     editTask: optionalOverlay(EDIT_TASK_PATH),
     demoTask: optionalOverlay(DEMO_TASK_PATH),
     contTask: optionalOverlay(CONT_TASK_PATH),
+    optionTask: optionalOverlay(OPTION_TASK_PATH),
     arcadeTask: optionalOverlay(ARCADE_TASK_PATH),
     boards: readBoards(region, dataBin),
     eboot,

@@ -5,6 +5,13 @@
  */
 import type { GameData, LoadedOverlay, LoadedQuest } from "./game/load.js";
 
+/** EBOOT code given to the cave: `[from, to)`, vaddrs, and its next free word. */
+export interface CaveRoom {
+  readonly from: number;
+  readonly to: number;
+  next: number;
+}
+
 export class Edits {
   /** Quest payloads by DATA.BIN index. */
   readonly quests = new Map<number, { quest: LoadedQuest; payload: Buffer }>();
@@ -17,6 +24,11 @@ export class Edits {
    * it so (Faster loading, `src/patches/plain-data.ts`).
    */
   plainDataBin = false;
+  /**
+   * EBOOT code the game no longer runs, which the Guild Card cave hands out
+   * once it's full (`addCaveRoom`, `src/patches/guild-card-space.ts`).
+   */
+  readonly caveRooms: CaveRoom[] = [];
   private ebootCopy: Buffer | null = null;
 
   constructor(private readonly game: GameData) {}

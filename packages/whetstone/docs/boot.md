@@ -107,7 +107,7 @@ the EBOOT (EU 0x089B4DB8), which four places `strcpy` into
 patch finds the string as the ID followed within 16 bytes by `MHP2NDG.BIN`,
 and writes the folder name over it; the slot is 12 bytes, so names are 11
 characters at most. The other copies of the ID (the data install's
-`...DAT`, a game ID the network code uses, Freedom's `ULES00851`) stay.
+`...DAT`, which no Whetstone disc reads (see [No data install](#no-data-install)), a game ID the network code uses, Freedom's `ULES00851`) stay.
 FUComplete is told apart from JP, which shares `ULJM05500`, by the
 `disc0:/FUC/PRELOAD.BIN` in its EBOOT. Its `PRELOAD.BIN` (installed in
 `SAVEDATA/FUCDAT` on the memory stick) runs at boot and copies `ULUS10391`
@@ -118,6 +118,85 @@ nothing jumps, branches or points to it), and the four `lui`/`addiu` pairs
 that load the ID's string point there. The patch finds the padding and the
 pairs itself; the ID's string is left for `PRELOAD.BIN` to overwrite. Found
 on all four discs; not played.
+
+## No data install
+
+Every disc Whetstone writes reads all its files from the disc, never from a
+data install on the memory stick (not an option; `applyMods` always does
+it, randomfu's discs too), as FUComplete already does.
+`src/patches/data-install.ts` does it.
+
+The game's Options can install most of DATA.BIN (6339 of its 6657 files,
+577 MB, the overlays left out) into `SAVEDATA/ULES01213DAT`
+(`ULUS10391DAT`, `ULJM05500DAT`), and the choice is kept in the save. Which
+files go where is worked out at boot from the disc in use: a file is
+installed if its entry in the EBOOT's table of SHA-1s (EU 0x08979804, 20
+bytes a file, of the decrypted file) isn't zero, packed in order into files
+of at most 0x370000 bytes. Before each file the loader thread reads the
+save's byte (EU 0x0884DEE4) and, if it's set, reads the file from the
+install; it checks the SHA-1 on only about one load in 20, and a failed
+check or open turns the install off, shows a system message and reads the
+disc.
+
+Whetstone edits files in place and its code is in overlays, which are never
+installed. So a hunter copied over from the unmodified game with the
+install on (and its install on the memory stick) got Whetstone's code with
+the vanilla copies of the files it edits: Pokke's Item Box, the button
+icons and quest changes were gone. Seen in PPSSPP headless with a vanilla
+install written to that layout and the save's byte set: the files came from
+the install and held the vanilla bytes, and from the disc with the byte
+clear. The install gains nothing for Whetstone anyway: its discs are ISOs on
+the memory stick (or a host disk), so there are no UMD seeks to save, and
+in PPSSPP the village loaded no faster with it.
+
+The patch turns both reads of the byte into `li $v0, 0`, the loader's and
+the Options toggle's (EU 0x08839C88, which starts an install when it's
+on), as FUComplete's EBOOT has them (JP 0x0884DE28 and 0x08839D04). So
+nothing is read from an install, even for a save that has it on. The loader's read is also one of the words
+[Faster loading](loading.md#faster-loading) changes, to the same word, so
+either patch alone keeps the install out; this one also covers discs
+without Faster loading.
+
+And the title screen no longer offers it, or DOWNLOAD, as on FUComplete
+(whose own loader builds those menus anew):
+
+- The Game Menu (`demo_task.ovl`, EU 0x09A61530) lists NEW GAME, CONTINUE,
+  GALLERY and OPTIONS: its four counts of six entries (the wrap up, the
+  wrap down, the confirm's jump table and the drawing loop) are four.
+  DOWNLOAD and DATA INSTALL were the last two, and each only started a task
+  of its own (`download_task.ovl`, `install_task.ovl`, next tasks 8 and 9).
+  DOWNLOAD asked to connect and fetched event quests and bonus content from
+  Capcom's servers, long gone. Downloaded quests already in a save are read
+  from the save as before. A save left with the cursor on either shows none
+  picked until it moves.
+- Options (`option_task.ovl`) has its DATA INSTALL row taken out, between
+  BACKGROUND LOADING and DEFAULT SETTINGS: eight rows on EU and US, seven
+  on JP (no LANGUAGE). The cursor's up and down step over it, and the
+  drawing loop's step moves on two rows there but the line only one, so
+  DEFAULT SETTINGS moves up. The rows keep their numbers, so each setting
+  and its help is as it was. The new code (19 words) goes where the game
+  started the install from that row, which the cursor no longer reaches.
+
+With neither task left to start, the EBOOT code only they reach is
+[room for the code loader's cave](code-loader.md#the-cave): 17278 words
+(69 KB), from the download's first function to the function after its
+last (EU and US 0x088DEE1C to 0x088EFC14, JP 0x088E2104 to 0x088F2EFC,
+found by those two functions' words and the distance between them). On the
+real EU, US and JP discs `test/data-install.test.ts` reads every overlay
+but those two and the EBOOT for anything that could reach it: a jump,
+branch or word with an address in it, or a `lui` an `addiu`, `ori`, load or
+store makes one of. The only such are three tail calls from the function
+just before it, which is itself called from inside it only. With
+Whetstone's defaults no patch writes into it, and the loader still fits the
+cave, so none of it is used yet. The rest of the two tasks' EBOOT code
+(about 1900 more words in smaller pieces, not checked as closely) and their overlays in DATA.BIN
+are left as they are.
+
+FUComplete discs already have all of this and are left as they are. Found
+on all four discs (EU and US at the same addresses); played headless on EU
+(the loader with an install on the memory stick, both menus) and JP (both
+menus, with every setting at its default, so DEFAULT SETTINGS is skipped
+too), not on a real PSP. The four-entry Game Menu was seen headless on EU.
 
 ## Game ID
 

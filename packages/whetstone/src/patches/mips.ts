@@ -316,6 +316,12 @@ export const jTo = (target: number): number => ((0x02 << 26) | ((target >>> 2) &
 export const jumpTarget = (word: number, pc: number): number =>
   (((pc + 4) & 0xf0000000) | ((word & 0x03ffffff) << 2)) >>> 0;
 
+/** Whether a word is a branch: REGIMM, `beq`, `bne`, `blez`, `bgtz` and their likely forms. */
+export const isBranch = (word: number): boolean => {
+  const op = word >>> 26;
+  return op === 0x01 || (op >= 0x04 && op <= 0x07) || (op >= 0x14 && op <= 0x17);
+};
+
 /** The target of a branch at `pc`. */
 export const branchTarget = (word: number, pc: number): number =>
   (pc + 4 + signed16(word & 0xffff) * 4) >>> 0;

@@ -289,7 +289,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The Item Box](docs/item-box.md): Put all
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
-- [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
+- [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No data install; No online play
 - [Loading](docs/loading.md): Load pacing; Faster loading
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
 - [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
