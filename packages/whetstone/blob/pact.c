@@ -202,7 +202,7 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 #define H_GATHER_AREAS 0x1c /* an offset an area: its gathering points, 24 bytes each until an x of -1.0 */
 #define H_GATHER_ITEMS 0x24 /* an offset an item table: { u16 chance, u16 item }, until a chance of 0xFFFF */
 #define H_MAP 0x68
-#define H_OBJECTIVES 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot } */
+#define H_TRIGGERS 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot }: what lets something out, not the goals (QFILE_GOAL) */
 #define GOALS 2 /* the file's and the quest object's */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
@@ -212,10 +212,8 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 #define LANGUAGES 7
 #define S_DETAILS 12 /* the details' offset in a StringPTRs block: title, goal, fail, details, ... */
 #define QUEST_BYTES 0x6800 /* the loader's buffer: every offset in the file is below it */
-#define OBJECTIVE_ITEM 2
 #define DELIVERY 2
 #define SLAY 1
-#define OBJECTIVE_MONSTER 1
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
 /* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
@@ -545,7 +543,8 @@ static const u32 rank_pay[3][PAY_STARS] = {
  * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
  * the rf_pool counts; the item entries, u16 each (which item << 4 | amount);
  * the items, u16 each (its most in one reward, 0 for no limit, << 11 | ID);
- * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type); the names,
+ * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type, BOSS_PIECE
+ * set for one made from a boss's parts); the names,
  * the items' then the pieces', in order; the names' dictionary. An item
  * comes in several grades and ranks, so it's stored once. A name's bytes
  * from 0x80 stand for the dictionary's strings, in order (put_name).
@@ -562,8 +561,10 @@ typedef struct {
   u8 amount; /* items */
   u16 name;  /* which of the names */
   u16 extra; /* an item's most in one reward (0: no limit); a piece's rarity */
+  u8 boss; /* a piece made from a boss's parts: only a quest that gives one pays it */
 } rf_entry;
 #define ITEM 0xff
+#define BOSS_PIECE 0x80 /* as src/patches/pact-pool.ts */
 static const rf_span *span(u32 band, u32 kind) {
   return (const rf_span *)rf_pact_pool + band * POOL_KINDS + kind;
 }
@@ -572,17 +573,24 @@ typedef struct {
   u16 names, dictionary; /* offsets from the pool's start */
 } rf_pool;
 static const rf_pool *pool_head(void) { return (const rf_pool *)span(BANDS, 0); }
+/* The packed piece of entry `index`: the pieces' entries come after the items'. */
+#define PIECE_BYTES 3
+static const u8 *piece_at(u32 index) {
+  const rf_pool *h = pool_head();
+  const u16 *items = (const u16 *)(h + 1) + h->entries;
+  return (const u8 *)(items + h->items) + (index - h->entries) * PIECE_BYTES;
+}
 /* Entry `index`: the item entries come first, then the pieces. */
 static rf_entry entry(u32 index) {
   const rf_pool *h = pool_head();
   const u16 *packed = (const u16 *)(h + 1), *items = packed + h->entries;
   if (index >= h->entries) {
-    index -= h->entries;
-    const u8 *p = (const u8 *)(items + h->items) + index * 3;
-    return (rf_entry){(u16)(p[0] | (p[1] & 15) << 8), p[2], 1, (u16)(h->items + index), p[1] >> 4};
+    const u8 *p = piece_at(index);
+    const u16 id = (u16)(p[0] | (p[1] & 15) << 8);
+    return (rf_entry){id, p[2] & ~BOSS_PIECE, 1, (u16)(h->items + index - h->entries), p[1] >> 4, p[2] & BOSS_PIECE};
   }
   const u32 i = packed[index] >> 4;
-  return (rf_entry){items[i] & 0x7ff, ITEM, packed[index] & 15, (u16)i, items[i] >> 11};
+  return (rf_entry){items[i] & 0x7ff, ITEM, packed[index] & 15, (u16)i, items[i] >> 11, 0};
 }
 
 #define OFFERS 3
@@ -795,6 +803,13 @@ enum { FROM_ANY, FROM_REST, FROM_PARTS };
 #define REST_WEIGHT 30
 #define ANY_WEIGHT 10
 static u8 from;
+/*
+ * A slaying of small monsters (Slay 15 Remobras) pays no piece of its rank's
+ * top rarity, but on one card in TOP_ODDS: that's for the rank's hunts.
+ */
+#define TOP_ODDS 100
+static u8 slaying;
+static u8 top_too; /* this card may pay the rank's top rarity */
 static u8 piece_roll; /* 0 to 99: the card pays a piece where it's under its penalty's piece_percent */
 
 static u32 random(u32 n) {
@@ -808,6 +823,7 @@ static u32 random(u32 n) {
 /* What a card's piece is drawn from: once a card, however many penalties it tries. */
 static void roll_pieces(void) {
   had_too = !random(HAD_ODDS);
+  top_too = !slaying || !random(TOP_ODDS);
   const u32 w = random(PARTS_WEIGHT + REST_WEIGHT + ANY_WEIGHT);
   from = w < PARTS_WEIGHT ? FROM_PARTS : w < PARTS_WEIGHT + REST_WEIGHT ? FROM_REST : FROM_ANY;
   piece_roll = (u8)random(100);

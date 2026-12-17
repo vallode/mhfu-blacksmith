@@ -87,6 +87,8 @@ export const GRADE_AMOUNTS: readonly (readonly [number, number])[] = [
 export const PILE_AMOUNTS = [4, 10] as const;
 /** The least of grade 3's value such a pile is worth. */
 const PILE_WORTH = 1 / 3;
+/** Marks a piece that takes a boss's parts (`PactPoolEntry.boss`) in its type (`blob/pact.c`). */
+export const BOSS_PIECE = 0x80;
 /** A monster's own parts: those at most this many species drop at a rank. */
 const OWN_SPECIES = 2;
 /** Marks them in `rf_pact_drops` (`blob/pact.c`). */
@@ -127,6 +129,8 @@ export interface PactQuest extends Tier {
   gathered?: ReadonlySet<number>;
   /** A hunt's: its monsters' own parts (`ownParts`), which its equipment is made from first. */
   own?: ReadonlySet<number>;
+  /** A slaying of small monsters: it pays its rank's top rarity next to never (`paidRarities`). */
+  slaying?: boolean;
 }
 
 /** An item's price (`ItemTable.priceField`) and carry limit, from the item table. */
@@ -203,6 +207,8 @@ export interface PactPoolEntry {
   rarity?: number;
   /** A piece's materials that tie it to quests: distinctive ones, and gathered ones marked `GATHERED`. */
   materials?: readonly number[];
+  /** A piece that takes a boss's parts (`bossParts`), its `materials`: only a quest that gives one pays it. */
+  boss?: boolean;
 }
 
 /** The reward pool, by band and kind (items of grade 1 to 3, then equipment). */
@@ -298,16 +304,16 @@ function relatedPieces<T extends { rarity: number; materials: readonly number[];
   levels: Buffer,
 ): Set<T> {
   const short = quests.flatMap((q) => {
-    const level = levels[levelAt(q)]!;
+    const [least, most] = paidRarities(q, levels);
     const made = (from: (id: number) => boolean, need: number) => {
       const fits = gear
-        .filter((e) => e.rarity >= (level & 15) && e.rarity <= level >> 4)
+        .filter((e) => e.rarity >= least && e.rarity <= most)
         .map((e) => ({ e, share: e.materials.filter(from).length / e.recipe }))
         .filter(({ share }) => share > 0)
         .sort((a, b) => b.share - a.share);
-      const least = (fits[Math.min(need, fits.length) - 1]?.share ?? 0) * SHARE_NEAR;
+      const near = (fits[Math.min(need, fits.length) - 1]?.share ?? 0) * SHARE_NEAR;
       return {
-        fits: new Map(fits.filter(({ share }) => share >= least).map(({ e, share }) => [e, share])),
+        fits: new Map(fits.filter(({ share }) => share >= near).map(({ e, share }) => [e, share])),
         need,
       };
     };
@@ -345,6 +351,8 @@ function relatedPieces<T extends { rarity: number; materials: readonly number[];
  * rarity: pieces made from what each of `quests` gives (`relatedPieces`),
  * and some of each rarity whatever they're made from (the blob offers those
  * that fit the quest's stars, `pactLevels`, and mostly the related ones).
+ * A piece that takes any of `bosses` (`bossParts`) no gathering quest gives
+ * is there only for the quests that give one.
  * Account Items (`ItemValue.account`) are never in it, so no reward or
  * jackpot pays one. `dropped` is every item monsters drop: a piece that
  * takes one no gathering quest gives isn't a gathering quest's. An item can be in more than one grade, in different
@@ -362,6 +370,7 @@ export function pactPool(
   quests: readonly PactQuest[] = [],
   dropped: ReadonlySet<number> = new Set(),
   tokens: ReadonlySet<number> = new Set(),
+  bosses: ReadonlySet<number> = new Set(),
 ): PactPool {
   const gathered = new Set(quests.flatMap((q) => [...(q.gathered ?? [])]));
   const levels = pactLevels(quests);
@@ -410,23 +419,34 @@ export function pactPool(
       )
       .map((e) => {
         const recipe = new Set(e.materials ?? []);
+        const parts = new Set([...recipe].filter((id) => bosses.has(id) && !gathered.has(id)));
         return {
           id: e.id,
           type: e.type,
           amount: 1,
           name: ascii(e.name),
           rarity: displayRarity(e.rarity),
-          materials: tyingMaterials(recipe, distinctive, points, gathered, dropped, hunts),
+          materials: tyingMaterials(
+            parts.size ? parts : recipe,
+            distinctive,
+            points,
+            gathered,
+            dropped,
+            hunts,
+          ),
           recipe: recipe.size,
+          boss: parts.size > 0,
         };
       });
     const gear = sample(fitting, fitting.length, rng);
     const taken = relatedPieces(gear, ranked, levels);
     const count = new Map<number, number>();
-    for (const { rarity } of taken) count.set(rarity, (count.get(rarity) ?? 0) + 1);
+    for (const e of taken) {
+      if (!e.boss) count.set(e.rarity, (count.get(e.rarity) ?? 0) + 1);
+    }
     for (const e of gear) {
       const n = count.get(e.rarity) ?? 0;
-      if (taken.has(e) || n >= EQUIPMENT_PER_RARITY) continue;
+      if (e.boss || taken.has(e) || n >= EQUIPMENT_PER_RARITY) continue;
       taken.add(e);
       count.set(e.rarity, n + 1);
     }
@@ -441,6 +461,17 @@ export const LEVEL_STARS = 16;
 /** Where `pactLevels` holds a tier's rarities. */
 const levelAt = ({ band, stars }: Tier) =>
   POOL_BANDS.indexOf(band) * LEVEL_STARS + Math.min(stars, LEVEL_STARS - 1);
+
+/**
+ * The rarities a quest's pieces have (`pactLevels`), least and most: a
+ * slaying of small monsters stops one short of its rank's top, but for the
+ * rare card that doesn't (`TOP_ODDS`, `blob/pact.c`, `fits_level`).
+ */
+function paidRarities(quest: PactQuest, levels: Buffer): [number, number] {
+  const level = levels[levelAt(quest)]!;
+  const most = quest.slaying ? BAND_RARITIES[quest.band][1] - 1 : Infinity;
+  return [Math.min(level & 15, most), Math.min(level >> 4, most)];
+}
 
 /**
  * The rarities a piece of equipment may have, for each rank and star level,
@@ -472,9 +503,6 @@ export function pactLevels(tiers: Iterable<Tier>): Buffer {
 
 /** A gathering quest's type, the low byte of the header's `questType`. */
 export const DELIVERY = 2;
-/** The type of a slaying, and an objective slot's kind for a monster. */
-export const SLAY = 1;
-export const OBJECTIVE_MONSTER = 1;
 /** Species the capture bitmask and the drops table cover (emIDs below it). */
 export const CAPTURABLE_BITS = 96;
 /** Items a quest can be tied to (IDs below it): `blob/pact.c`'s `tied` bits. */
@@ -510,6 +538,20 @@ export function ownParts(drops: Iterable<TiedItem>): Map<Band, Set<number>> {
     species.set(key, seen);
   }
   return tiedItems([...species.values()].filter(({ by }) => by.size <= OWN_SPECIES));
+}
+
+/** The monsters whose gear only they give: the three Fatalis, Akantor and Ukanlos, by emID. */
+const BOSSES: ReadonlySet<number> = new Set([2, 36, 71, 76, 88]);
+
+/** The items only `BOSSES` drop, at any rank: White Fatalis's horn. */
+export function bossParts(drops: Iterable<TiedItem>): Set<number> {
+  const parts = new Set<number>();
+  const others = new Set<number>();
+  for (const { itemId, emId } of drops) {
+    if (emId === undefined || itemId <= 0) continue;
+    (BOSSES.has(emId) ? parts : others).add(itemId);
+  }
+  return new Set([...parts].filter((id) => !others.has(id)));
 }
 
 /**

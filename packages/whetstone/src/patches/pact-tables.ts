@@ -4,6 +4,7 @@
  */
 import { MAP_AREAS } from "mhfu-extract/src/quests/gathering.js";
 import {
+  BOSS_PIECE,
   CAPTURABLE_BITS,
   ITEM_BYTES,
   MOST_LIMIT,
@@ -230,7 +231,7 @@ export function encodePactPool(pool: PactPool): Buffer {
     }
     const at = piecesAt + k * PIECE_BYTES;
     head.writeUInt16LE((rarity << 12) | e.id, at);
-    head.writeUInt8(e.type, at + 2);
+    head.writeUInt8(e.type | (e.boss ? BOSS_PIECE : 0), at + 2);
   });
   return Buffer.concat([head, names, text(dictionary)]);
 }

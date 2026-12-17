@@ -584,8 +584,8 @@ test("no supply box empties the list, keeping its end marker, and the game's cop
 
 test("no supply box leaves the key items: Paw Passes, siege shot and what the quest asks for", () => {
   const { q } = questOffering(penalty(/^No supply box$/));
-  // An item objective: 1 of item 205.
-  q.cpu.load(HEADER + 0x28, [2, 205 | (1 << 16)]);
+  // The goal: deliver 1 of item 205.
+  q.cpu.load(HEADER + 0x6c, [2, 205 | (1 << 16)]);
   // 2× 100, a Paw Pass Ticket, 10 Ballista S, 5× 101, 1× 205, 2 Limited Paw Passes, end (quest 500).
   const list = [0x0002_0064, 0x0001_039f, 0x000a_0369, 0x0005_0065, 0x0001_00cd, 0x0002_03a0];
   q.cpu.load(HEADER + 0x700, [...list, 0x01f4_0000]);
