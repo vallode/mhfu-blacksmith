@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { HOOK } from "../src/patches/game-hooks.js";
+import { MODE, monsterHpObjects } from "../src/patches/monster-hp.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { GAME_TASK, HUD, bootBlob, spawnRecords } from "./game.js";
+import { RED, fills, gauge, recordGauges, rows, type Draw } from "./monster-gauge.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { saved } from "./save-data.js";
 
@@ -60,7 +62,6 @@ const EXTERNS = {
   rf_perks_vitals_monsters: MANAGER_GLOBAL,
   rf_perks_vitals_em_chunks: EM_CHUNKS,
   rf_perks_vitals_hud_frame: 0x0882ac18,
-  rf_perks_vitals_hud_cap: 0x0882a9dc,
   rf_perks_vitals_hud_fill: 0x0882d6f0,
   rf_perks_vitals_hud_sprite: 0x0882af70,
   rf_perks_vitals_hud_sprites: 0x089391a8,
@@ -69,51 +70,56 @@ const EXTERNS = {
   rf_felyne_units: UNITS_GLOBAL,
 };
 
-interface Draw {
-  what: "frame" | "cap" | "fill" | "sprite";
-  x: number;
-  y: number;
-  w?: number;
-  h?: number;
-  colour?: number[];
-  sprite?: number[];
+/** Monster health's own names for the same routines and tables, and the map's test. */
+const MAP_SHOWS = 0x08844578;
+const MONSTER_HP_EXTERNS = {
+  rf_game_task: GAME_TASK,
+  rf_monsters: MANAGER_GLOBAL,
+  rf_em_chunks: EM_CHUNKS,
+  rf_hud_frame: EXTERNS.rf_perks_vitals_hud_frame,
+  rf_hud_fill: EXTERNS.rf_perks_vitals_hud_fill,
+  rf_hud_sprite: EXTERNS.rf_perks_vitals_hud_sprite,
+  rf_hud_sprites: EXTERNS.rf_perks_vitals_hud_sprites,
+  rf_map_shows: MAP_SHOWS,
+};
+
+interface QuestOptions {
+  found?: boolean;
+  units?: boolean;
+  /** Links monster health too, in this mode. */
+  monsterHp?: keyof typeof MODE;
 }
 
 /** The blob, the HUD hook and a quest: the gauge routines record what they draw. */
-function quest({ found = true, units = true } = {}) {
+function quest({ found = true, units = true, monsterHp }: QuestOptions = {}) {
   const g = bootBlob({
-    objects: perksObjects(),
-    externs: found
-      ? { ...EXTERNS, ...(units ? {} : { rf_felyne_units: 0 }) }
-      : { ...EXTERNS, rf_perks_vitals: 0 },
+    objects: [...perksObjects(), ...(monsterHp ? monsterHpObjects() : [])],
+    externs: {
+      ...EXTERNS,
+      ...(found ? {} : { rf_perks_vitals: 0 }),
+      ...(units ? {} : { rf_felyne_units: 0 }),
+      ...(monsterHp ? { ...MONSTER_HP_EXTERNS, rf_monster_hp_mode: MODE[monsterHp] } : {}),
+    },
     hooks: { originals: [{ hook: HOOK.hud, target: GAUGES }] },
-    stubs: new Map([[GAUGES, 0x5678]]),
+    stubs: new Map([
+      [GAUGES, 0x5678],
+      [MAP_SHOWS, 0],
+    ]),
   });
   const { cpu } = g;
   const hooks = g.hooks!;
 
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const draws: Draw[] = [];
-  cpu.native.set(EXTERNS.rf_perks_vitals_hud_frame, () => {
-    assert.equal(arg(0), HUD);
-    draws.push({ what: "frame", x: arg(1), y: arg(2), w: arg(3) });
-    return 0;
-  });
-  cpu.native.set(
-    EXTERNS.rf_perks_vitals_hud_cap,
-    () => (draws.push({ what: "cap", x: arg(1), y: arg(2) }), 0),
+  recordGauges(
+    cpu,
+    {
+      frame: EXTERNS.rf_perks_vitals_hud_frame,
+      fill: EXTERNS.rf_perks_vitals_hud_fill,
+      sprite: EXTERNS.rf_perks_vitals_hud_sprite,
+      sprites: EXTERNS.rf_perks_vitals_hud_sprites,
+    },
+    draws,
   );
-  cpu.native.set(EXTERNS.rf_perks_vitals_hud_fill, () => {
-    draws.push({ what: "fill", x: arg(1), y: arg(2), w: arg(3), colour: [arg(5), arg(6), arg(7)] });
-    return 0;
-  });
-  // The stretching sprite routine reads its record as the game does: table + index × 12.
-  cpu.native.set(EXTERNS.rf_perks_vitals_hud_sprite, () => {
-    const record = (EXTERNS.rf_perks_vitals_hud_sprites + Math.imul(cpu.reg[9]!, 12)) >>> 0;
-    const sprite = [0, 2, 4, 6, 8, 10].map((k) => (cpu.u16(record + k) << 16) >> 16);
-    draws.push({ what: "sprite", x: arg(1), y: arg(2), w: arg(3), h: cpu.reg[8]! >>> 0, sprite });
-    return 0;
-  });
   const record = spawnRecords(cpu, EXTERNS);
 
   // game_task is loaded and the HUD shows the hunter.
@@ -174,13 +180,23 @@ test("an owned Vitals draws its monster's gauge under the name plate", () => {
   const q = quest();
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN, { hp: 300, max: 480 });
-  assert.deepEqual(q.frame(), [
-    { what: "frame", x: 28, y: 92, w: 80 },
-    // The stamina gauge's cap (sprite 6 at 52, 44), read right to left.
-    { what: "sprite", x: 4, y: 92, w: 24, h: 12, sprite: [76, 44, -24, 12, -0x7fff, 0] },
-    { what: "cap", x: 108, y: 92 },
-    { what: "fill", x: 28, y: 93, w: 50, colour: [0xc0, 0x10, 0x10] },
-  ]);
+  assert.deepEqual(q.frame(), gauge(91, 60));
+});
+
+test("with monster health in, it draws the Vitals gauges with its own: one a monster, whatever its mode", () => {
+  for (const mode of ["off", "painted"] as const) {
+    const q = quest({ monsterHp: mode });
+    q.monster(0, RATHALOS);
+    q.monster(1, RATHIAN, { hp: 300, max: 480 });
+    assert.deepEqual(q.frame(), [], `${mode}: neither Vitals is owned, nor the map marked`);
+    q.own("Rathian Vitals");
+    assert.deepEqual(q.frame(), gauge(91, 60), mode);
+  }
+  const q = quest({ monsterHp: "always" });
+  q.own("Rathian Vitals");
+  q.monster(0, RATHALOS, { hp: 120, max: 480 });
+  q.monster(1, RATHIAN, { hp: 300, max: 480 });
+  assert.deepEqual(q.frame(), [...gauge(91, 24), ...gauge(103, 60)]);
 });
 
 test("a Vitals covers its monster, its subspecies and its rare species, and no other", () => {
@@ -188,7 +204,7 @@ test("a Vitals covers its monster, its subspecies and its rare species, and no o
   q.own("Rathian Vitals");
   for (const species of [RATHIAN, PINK_RATHIAN, GOLD_RATHIAN]) {
     q.monster(0, species);
-    assert.equal(q.frame().length, 4, `${species} has a gauge`);
+    assert.equal(rows(q.frame()).length, 1, `${species} has a gauge`);
   }
   for (const species of [RATHALOS, KUT_KU, BULLDROME]) {
     q.monster(0, species);
@@ -209,11 +225,7 @@ test("two owned monsters stack, and a third waits below the two rows", () => {
   q.monster(0, RATHIAN);
   q.monster(1, KUT_KU);
   q.monster(2, RATHALOS);
-  const frames = q.frame().filter((d) => d.what === "frame");
-  assert.deepEqual(frames, [
-    { what: "frame", x: 28, y: 92, w: 80 },
-    { what: "frame", x: 28, y: 106, w: 80 },
-  ]);
+  assert.deepEqual(rows(q.frame()), [91, 103]);
 });
 
 test("a dead, captured, inactive, elsewhere or small monster has no gauge", () => {
@@ -241,12 +253,9 @@ test("a full-health monster's fill is the whole bar, and more HP than max is cla
   const q = quest();
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN, { hp: 480, max: 480 });
-  assert.deepEqual(
-    q.frame().filter((d) => d.what === "fill"),
-    [{ what: "fill", x: 28, y: 93, w: 80, colour: [0xc0, 0x10, 0x10] }],
-  );
+  assert.deepEqual(q.frame(), gauge(91, 96));
   q.monster(0, RATHIAN, { hp: 600, max: 480 });
-  assert.equal(q.frame().filter((d) => d.what === "fill")[0]!.w, 80);
+  assert.equal(fills(q.frame())[0]!.w, 96);
 });
 
 test("with the HUD hidden, or the track not found, nothing is drawn", () => {
@@ -262,9 +271,8 @@ test("with the HUD hidden, or the track not found, nothing is drawn", () => {
   assert.deepEqual(missing.frame(), [], "the track's code wasn't found");
 });
 
-const RED = [0xc0, 0x10, 0x10];
 const GREEN = [0x10, 0xc0, 0x10];
-const line = (w: number, colour: number[]) => ({ what: "fill", x: 8, y: 92, w, colour });
+const line = (w: number, colour: number[]) => ({ what: "fill", x: 8, y: 92, w, h: 2, colour });
 
 test("Watchful Eye draws a green line the width of the comrade's plate, and monster rows start below it", () => {
   const q = quest();
@@ -274,12 +282,7 @@ test("Watchful Eye draws a green line the width of the comrade's plate, and mons
   assert.deepEqual(q.frame(), [line(48, GREEN)]);
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN);
-  const frames = q.frame().filter((d) => d.what === "frame");
-  assert.deepEqual(
-    frames.map((d) => d.y),
-    [96],
-    "the monster's gauge 4 pixels lower",
-  );
+  assert.deepEqual(rows(q.frame()), [95], "the monster's gauge 4 pixels lower");
 });
 
 test("Watchful Eye's green slides to the health, over the health just lost in red", () => {

@@ -7,7 +7,7 @@
  * The gauge is drawn on RF_HOOK_HUD, after the game's own gauges, so the
  * track has no hook 8 calls at all. It reuses what `hud.monsterHp` already
  * finds (`monster-hp.ts`). Under this track's own externs: game_task's
- * monster manager and species table, the HUD's frame, cap, fill and
+ * monster manager and species table, the HUD's frame, fill and
  * stretched-sprite routines, and the HUD's sprite table. Under their shared
  * names (`blob/captured.h`): the quest object and its spawn-record lookup,
  * which tell a captured monster. A disc without the capture lookup leaves the
@@ -26,7 +26,6 @@ export const VITALS_OFF: Record<string, number> = {
   rf_perks_vitals_monsters: 0,
   rf_perks_vitals_em_chunks: 0,
   rf_perks_vitals_hud_frame: 0,
-  rf_perks_vitals_hud_cap: 0,
   rf_perks_vitals_hud_fill: 0,
   rf_perks_vitals_hud_sprite: 0,
   rf_perks_vitals_hud_sprites: 0,
@@ -52,7 +51,6 @@ export function prepareVitals(
   const monsters = found.rf_monsters;
   const chunks = found.rf_em_chunks;
   const frame = found.rf_hud_frame;
-  const cap = found.rf_hud_cap;
   const fill = found.rf_hud_fill;
   const sprite = found.rf_hud_sprite;
   const sprites = found.rf_hud_sprites;
@@ -63,7 +61,6 @@ export function prepareVitals(
     monsters === undefined ||
     chunks === undefined ||
     frame === undefined ||
-    cap === undefined ||
     fill === undefined ||
     sprite === undefined ||
     sprites === undefined
@@ -81,7 +78,6 @@ export function prepareVitals(
       rf_perks_vitals_monsters: monsters,
       rf_perks_vitals_em_chunks: chunks,
       rf_perks_vitals_hud_frame: frame,
-      rf_perks_vitals_hud_cap: cap,
       rf_perks_vitals_hud_fill: fill,
       rf_perks_vitals_hud_sprite: sprite,
       rf_perks_vitals_hud_sprites: sprites,

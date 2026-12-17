@@ -90,7 +90,6 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_vitals_monsters: 0,
   rf_perks_vitals_em_chunks: 0,
   rf_perks_vitals_hud_frame: 0,
-  rf_perks_vitals_hud_cap: 0,
   rf_perks_vitals_hud_fill: 0,
   rf_perks_vitals_hud_sprite: 0,
   rf_perks_vitals_hud_sprites: 0,

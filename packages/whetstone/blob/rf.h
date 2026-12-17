@@ -53,13 +53,13 @@ typedef signed char s8;
  * More of Whetstone's save data: the received Guild Card slot two before
  * RF_SAVE_DATA (the weapon histories have the one between), the same size.
  * rf_init clears it, with its card's summary and table entry, when its magic
- * isn't there, and the spare card slots before it (RF_SPARE_CARD on) with it:
- * with the magic there, they're Whetstone's and empty until a feature takes
- * one. RF_SAVE_MORE must match SAVE_MORE in src/patches/guild-card-space.ts.
+ * isn't there, and the three card slots before it (RF_HUNTS_CARD on) with it:
+ * with the magic there, they're Whetstone's, for the hunts kept (hunt-log.c),
+ * which has a magic of its own. RF_SAVE_MORE must match SAVE_MORE in src/patches/guild-card-space.ts.
  */
 #define RF_SAVE_MORE (RF_SAVE_DATA - 2 * RF_SAVE_DATA_BYTES)
 #define RF_SAVE_MORE_CARD 93 /* its card's number, for the summary and table entry */
-#define RF_SPARE_CARD 90     /* the first card slot the game no longer keeps: KEPT_CARDS */
+#define RF_HUNTS_CARD 90     /* hunt-log.c's first, and the first the game no longer keeps: KEPT_CARDS */
 #define RF_SAVE_MORE_MAGIC 0x32534652 /* "RFS2" */
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24

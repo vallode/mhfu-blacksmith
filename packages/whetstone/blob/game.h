@@ -335,6 +335,7 @@ enum {
 #define SAVE_REWARDS 0x390
 /* where what a save file holds starts: the character (its sex, voice and face) */
 #define SAVE_FILE 0x4a0
+#define SAVE_FILE_BYTES 0x6a938     /* and how much of the save from there is in its file */
 #define SAVE_EQUIPMENT 0x548       /* the equipment box: EQUIPMENT_SLOTS of EQUIPMENT_BYTES */
 #define SAVE_ITEM_BOX 0x3428       /* the item box: ITEM_BOX_SLOTS of { u16 item, u16 amount } */
 #define SAVE_POUCH 0x43c8

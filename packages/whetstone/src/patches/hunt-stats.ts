@@ -20,11 +20,22 @@
  * - The hit hook's site, the species table, the unit manager's global, and
  *   the PDP calls (`lobbyNetExterns`) when online play is on; without those, or
  *   with online play off, they're 0 and the page has this disc's hunter only.
+ * - What the hunts kept across quests need (`prepareHuntLog`), and the large
+ *   monsters' names (`largeMonsterNames`) for the Monsters tab.
  */
+import {
+  locateMonsterChunks,
+  MONSTER_CHUNK_COUNT,
+  readMonsterChunks,
+} from "mhfu-extract/src/monsters/hitzones.js";
 import { decodeObjects } from "../blob/link.js";
 import { HUNT_STATS_OBJECTS } from "../blob/hunt-stats-object.js";
+import type { GameData } from "../game/load.js";
+import { GREAT_THUNDERBUG } from "../game/species.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
+import { monsterNames } from "../names.js";
 import { findHitSite, type HookSites } from "./game-hooks.js";
+import { prepareHuntLog } from "./hunt-log.js";
 import { prepareIntro } from "./intro.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, jalsTo, maskImmediates } from "./mips.js";
@@ -52,6 +63,30 @@ export function findRewardDraws(
     return `the reward screen is drawn from ${calls.length} places, not ${REWARD_DRAWS}`;
   }
   return calls.map((call) => ({ call, target: draw }));
+}
+
+/** Bytes a species in `largeMonsterNames`: `MONSTER_NAME` in the blob. */
+export const MONSTER_NAME_BYTES = 24;
+
+/**
+ * The large monsters' names by emID, a fixed size each and empty for every
+ * other species (by `rf_em_is_large`'s rule, `blob/game.h`), or why not. They're known by the species table in
+ * `game_task`, which isn't loaded in the town.
+ */
+export function largeMonsterNames(
+  game: Pick<GameData, "gameTask" | "monsterNames">,
+): Buffer | string {
+  const { ovl } = game.gameTask;
+  const chunks = locateMonsterChunks(ovl);
+  if (!chunks) return "game_task's monster table wasn't found";
+  const name = monsterNames(game);
+  const out = Buffer.alloc(MONSTER_CHUNK_COUNT * MONSTER_NAME_BYTES);
+  for (const { emId, multiplierSet } of readMonsterChunks(ovl, chunks.offset)) {
+    if (emId === 0 || emId === GREAT_THUNDERBUG || multiplierSet <= 0) continue;
+    const text = name(emId).replace(/[^ -}]/g, "");
+    out.write(text.slice(0, MONSTER_NAME_BYTES - 1), emId * MONSTER_NAME_BYTES, "latin1");
+  }
+  return out;
 }
 
 export const huntStatsObjects = () => decodeObjects(HUNT_STATS_OBJECTS);
@@ -83,6 +118,10 @@ export const huntStats: LoaderFeature = {
     if (typeof text === "string") return text;
     const units = findUnitManager(game.gameTask);
     if (units === null) return "this game's unit manager doesn't match";
+    const log = prepareHuntLog(game);
+    if (typeof log === "string") return log;
+    const names = largeMonsterNames(game);
+    if (typeof names === "string") return names;
     const net = lobbyNetExterns(
       game,
       settings["online.play"],
@@ -101,6 +140,7 @@ export const huntStats: LoaderFeature = {
         rf_stats_quest: gather.externs.rf_gathering_quest!,
         rf_stats_units: units,
         ...net.externs,
+        ...log.externs,
         rf_game_task: monsters.rf_game_task!,
         rf_em_chunks: monsters.rf_em_chunks!,
         rf_printer: text.rf_printer!,
@@ -116,12 +156,15 @@ export const huntStats: LoaderFeature = {
         carves.carve,
         gatherCall,
         ...evades,
+        ...log.calls,
       ],
+      data: { ...log.data, rf_stats_names: names },
       hit,
       report: {
         title: TITLE,
         notes: [
           "SELECT on the reward screen opens a page of statistics for the hunt, as both START menus do: damage, hits, status, health, carves and more, a column a hunter or Comrade.",
+          "In the village, its △ shows every hunt so far, together, by weapon and by monster. Each hunt is also kept in a file beside the save, HUNTS_ and eight characters.",
           ...(settings["online.play"]
             ? [
                 net.why

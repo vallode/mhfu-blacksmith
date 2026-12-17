@@ -172,6 +172,10 @@ static inline int rf_same(const u8 *a, const u8 *b, u32 n) {
   return k == n;
 }
 
+static inline void rf_zero(void *at, u32 bytes) {
+  for (u8 *b = at; bytes--; b++) *b = 0;
+}
+
 /* Text: a string's length; and writing `s`, or `n` in decimal, at `p`, unterminated, to after it. */
 static inline u32 rf_length(const char *s) {
   u32 n = 0;
