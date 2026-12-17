@@ -507,6 +507,12 @@ export class StatsStore {
   }
 }
 
+/** What Tracker.handOver gives. */
+export interface TrackerState {
+  last: Set<string>;
+  withOthers: Map<string, number>;
+}
+
 /** Samples who's online, once every SAMPLE_MS (server.ts runs it), into the store. */
 export class Tracker {
   /** Who was there at the last sample: a hunter not in it starts a session. */
@@ -522,9 +528,22 @@ export class Tracker {
   constructor(
     private readonly store: StatsStore,
     private readonly now: () => number = Date.now,
-    private readonly everyS = SAMPLE_MS / 1000,
+    readonly everyS = SAMPLE_MS / 1000,
     private readonly known: (hunter: string) => boolean = () => true,
   ) {}
+
+  /**
+   * Who was there at the last sample, for the process that takes over (handover.ts), so
+   * their sessions go on; `takeOver` goes on from it.
+   */
+  handOver(): TrackerState {
+    return { last: this.last, withOthers: this.withOthers };
+  }
+
+  takeOver(state: TrackerState): void {
+    this.last = state.last;
+    this.withOthers = state.withOthers;
+  }
 
   /**
    * Who's logged in (hub.ts's linkedPresence). Hunters are together when

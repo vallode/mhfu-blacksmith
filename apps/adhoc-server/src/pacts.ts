@@ -118,6 +118,11 @@ interface Round {
   answered: Set<string>;
 }
 
+/** What Pacts.handOver gives. */
+export interface PactsState {
+  rounds: Map<string, Round>;
+}
+
 /** What `ask` says to send: a PACT_STATE to these MACs. */
 export interface PactAnswer {
   to: string[];
@@ -162,6 +167,15 @@ export class Pacts {
   constructor(private readonly options: PactsOptions = {}) {
     this.now = options.now ?? Date.now;
     this.random = options.random ?? (() => (Math.random() * 0x1_0000_0000) >>> 0);
+  }
+
+  /** The votes under way, for the process that takes over (handover.ts); `takeOver` goes on with them. */
+  handOver(): PactsState {
+    return { rounds: this.rounds };
+  }
+
+  takeOver({ rounds }: PactsState): void {
+    for (const [group, round] of rounds) this.rounds.set(group, round);
   }
 
   /** Rounds kept, for the tests and stats. */

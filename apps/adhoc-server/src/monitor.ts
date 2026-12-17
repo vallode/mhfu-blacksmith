@@ -76,6 +76,18 @@ class Ring {
   list(): Sample[] {
     return [...this.items];
   }
+  set(samples: Sample[]) {
+    this.items = samples.slice(-this.length);
+  }
+}
+
+/** What Monitor.handOver gives. */
+export interface MonitorState {
+  recent: Sample[];
+  minutes: Sample[];
+  hours: Sample[];
+  minute: Sample[];
+  last?: Reading;
 }
 
 export class Monitor {
@@ -112,7 +124,8 @@ export class Monitor {
   }
 
   start(): void {
-    this.last = this.options.read();
+    // After takeOver, the first sample spans the handover.
+    this.last ??= this.options.read();
     const every = this.options.everyMs ?? 1000;
     const set = this.options.setInterval ?? ((fn, ms) => setInterval(fn, ms).unref());
     this.handle = set(() => this.tick(), every);
@@ -136,6 +149,22 @@ export class Monitor {
     this.minute = [];
   }
 
+  /**
+   * The samples, the minute under way too, for the process that takes over (handover.ts);
+   * `takeOver`, before `start`, goes on from them.
+   */
+  handOver(): MonitorState {
+    return { ...this.history(), minute: this.minute, last: this.last };
+  }
+
+  takeOver(state: MonitorState): void {
+    this.recent.set(state.recent);
+    this.minutes.set(state.minutes);
+    this.hours.set(state.hours);
+    this.minute = state.minute;
+    this.last = state.last;
+  }
+
   /** Calls `fn` with each new one-second sample; returns the unsubscribe. */
   subscribe(fn: (sample: Sample) => void): () => void {
     this.listeners.add(fn);
@@ -149,7 +178,7 @@ export class Monitor {
     this.last = now;
     if (!last) return undefined;
     const seconds = Math.max(now.at - last.at, 1) / 1000;
-    // A counter can only go down if the hub was replaced; count that span as 0.
+    // A counter can only go down if its process was replaced (CPU time, after a handover): 0 then.
     const rate = (a: number, b: number) => Math.max(b - a, 0) / seconds;
     const sample: Sample = {
       at: now.at,

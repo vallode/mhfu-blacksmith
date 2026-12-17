@@ -7,13 +7,14 @@
 #
 # After it, GitHub Actions (.github/workflows/adhoc-server-deploy.yml) sends
 # each release; nothing else needs doing on the machine. Running it again is
-# safe, and is how a new receive.sh, unit or key gets there.
+# safe, and is how a new receive.sh, unit or key gets there; it restarts the
+# server, which drops whoever is playing.
 #
 # It installs Node 26 (the active LTS) from NodeSource's apt repository, so
 # it updates with the system's other packages (Debian and Ubuntu ship older
 # ones), and curl; makes two users
 # (adhoc runs the server and owns nothing; deploy receives releases and can
-# only run receive.sh, and restart the service through sudo), installs the
+# only run receive.sh, and reload or restart the service through sudo), installs the
 # systemd unit, lets deploy log in if sshd has an AllowUsers list, and opens
 # 27312 to 27314 in ufw if ufw is on.
 set -eu
@@ -67,7 +68,7 @@ install -m 755 "$here/receive.sh" /usr/local/bin/adhoc-server-receive
 install -m 644 "$here/adhoc-server.service" /etc/systemd/system/adhoc-server.service
 
 sudoers=/etc/sudoers.d/adhoc-server
-echo 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart adhoc-server' > "$sudoers.new"
+echo 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload adhoc-server, /usr/bin/systemctl restart adhoc-server' > "$sudoers.new"
 chmod 440 "$sudoers.new"
 visudo -cf "$sudoers.new" > /dev/null
 mv "$sudoers.new" "$sudoers"

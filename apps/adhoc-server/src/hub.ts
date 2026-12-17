@@ -406,6 +406,45 @@ class Conn {
   ) {}
 }
 
+/**
+ * What of a Conn means something only in its own process, so the next one isn't told
+ * (Hub.handOver): its link and timers, its output (sent first), its group (which lists its
+ * members) and what it was last given of each sender, which is only sent again. Any other
+ * field goes along by itself; one added to Conn that can't be copied has to be named here.
+ */
+const OWN = [
+  "link",
+  "out",
+  "outLen",
+  "outHint",
+  "timer",
+  "initTimer",
+  "group",
+  "identities",
+  "sentAt",
+  "awaySent",
+] as const satisfies readonly (keyof Conn)[];
+
+/** A Conn for the next process; other connections it points at are places in HubState.conns. */
+type ConnState = Omit<Conn, (typeof OWN)[number] | "peer" | "pactSocket"> & {
+  peer?: number;
+  pactSocket?: { conn: number; port: number };
+};
+
+/** Everything the hub knows, for the process that takes over from this one (handover.ts). */
+export interface HubState {
+  conns: ConnState[];
+  groups: (Omit<Group, "members"> & { members: number[] })[];
+  users: [mac: string, conn: number][];
+  offsets: Map<number, number>;
+  /** Held relay sockets, and PTP connects waiting to be accepted, as places in `conns`. */
+  held: number[];
+  connects: number[];
+  nextIp: number;
+  welcomed: Map<string, number>;
+  totals: Hub["totals"];
+}
+
 /** A PDP socket whose own last ghost state says it's out of the village: on a quest. */
 function away(conn: Conn): boolean {
   return conn.ghost !== undefined && !conn.ghost.inVillage;
@@ -478,17 +517,33 @@ export class Hub {
     conn.heardAt = conn.openedAt;
     if (addr !== undefined) {
       conn.addr = addr;
-      this.perIp.set(addr, (this.perIp.get(addr) ?? 0) + 1);
+      increment(this.perIp, addr);
     }
     this.conns.set(link, conn);
-    if (kind === "po") {
-      conn.initTimer = this.setTimer(() => {
-        conn.initTimer = undefined;
-        if (conn.closed || conn.mode !== "init") return;
-        if (!conn.waitingFor) this.kick(conn, "no init");
-        else this.hold(conn);
-      }, INIT_LIMIT_MS);
-    }
+    if (kind === "po") this.awaitInit(conn, INIT_LIMIT_MS);
+  }
+
+  private awaitInit(conn: Conn, ms: number): void {
+    conn.initTimer = this.setTimer(() => {
+      conn.initTimer = undefined;
+      if (conn.closed || conn.mode !== "init") return;
+      if (!conn.waitingFor) this.kick(conn, "no init");
+      else this.hold(conn);
+    }, ms);
+  }
+
+  /** Finds it again by the player it's `waitingFor`. */
+  private awaitLogin(conn: Conn): void {
+    let sockets = this.waiting.get(conn.waitingFor!);
+    if (!sockets) this.waiting.set(conn.waitingFor!, (sockets = new Set()));
+    sockets.add(conn);
+  }
+
+  /** A player's PDP sockets by port, to add one to. */
+  private portsOf(macNum: number): Map<number, Conn> {
+    let ports = this.pdps.get(macNum);
+    if (!ports) this.pdps.set(macNum, (ports = new Map()));
+    return ports;
   }
 
   data(link: Link, data: Uint8Array): void {
@@ -798,9 +853,7 @@ export class Hub {
             )
               this.kick(old, "replaced");
         conn.waitingFor = wanted;
-        let sockets = this.waiting.get(wanted);
-        if (!sockets) this.waiting.set(wanted, (sockets = new Set()));
-        sockets.add(conn);
+        this.awaitLogin(conn);
         return;
       }
       const init = conn.inbuf.subarray(0, INIT_SIZE);
@@ -833,8 +886,7 @@ export class Hub {
       switch (type) {
         case INIT_PDP:
         case INIT_PDP_UNRELIABLE: {
-          let ports = this.pdps.get(conn.macNum);
-          if (!ports) this.pdps.set(conn.macNum, (ports = new Map()));
+          const ports = this.portsOf(conn.macNum);
           const old = ports.get(conn.port);
           ports.set(conn.port, conn);
           if (old && old !== conn) this.kick(old, "replaced");
@@ -913,6 +965,10 @@ export class Hub {
     }
   }
 
+  private awaitListener(conn: Conn): void {
+    conn.timer = this.setTimer(() => this.ptpConnect(conn), PTP_CONNECT_RETRY_MS);
+  }
+
   private ptpConnect(conn: Conn): void {
     if (conn.closed) return;
     conn.connectAt ??= this.now();
@@ -925,18 +981,22 @@ export class Hub {
     if (!listener) {
       // Like the stock relay: wait for the listener, up to the limit.
       if (left > 0) {
-        conn.timer = this.setTimer(() => this.ptpConnect(conn), PTP_CONNECT_RETRY_MS);
+        this.awaitListener(conn);
         return;
       }
       return this.kick(conn, "no listener");
     }
     this.replace(this.connects, this.connectKey(conn), conn);
     this.queue(listener, this.ptpConnectFor(conn, listener));
+    this.awaitAccept(conn, left);
+  }
+
+  private awaitAccept(conn: Conn, ms: number): void {
     conn.timer = this.setTimer(
       () => {
         if (conn.mode === "connect") this.kick(conn, "not accepted");
       },
-      Math.max(left, 0),
+      Math.max(ms, 0),
     );
   }
 
@@ -1423,7 +1483,9 @@ export class Hub {
     this.flushTimer ??= this.setTimer(() => this.flushAll(), this.options.flushMs);
   }
 
-  private flushAll(): void {
+  /** Sends what waits for its batch (FLUSH_MS) now. */
+  flushAll(): void {
+    if (this.flushTimer !== undefined) this.clearTimer(this.flushTimer);
     this.flushTimer = undefined;
     for (const conn of this.pending) this.flush(conn);
     this.pending.clear();
@@ -1524,6 +1586,94 @@ export class Hub {
     if (peer && !peer.closed) {
       peer.peer = undefined;
       this.kick(peer, "peer closed");
+    }
+  }
+
+  // Handing over to another process (handover.ts).
+
+  /**
+   * Everything this hub knows, and each connection's link in the order of the state's
+   * `conns`. From then on this hub knows none of them: they're the next process's.
+   */
+  handOver(): { state: HubState; links: Link[] } {
+    this.flushAll(); // output isn't part of the state
+    const conns = [...this.conns.values()];
+    const at = new Map(conns.map((conn, k) => [conn, k]));
+    const places = (some: Iterable<Conn>) =>
+      [...some].map((conn) => at.get(conn)).filter((k) => k !== undefined);
+    const state: HubState = {
+      conns: conns.map((conn) => {
+        if (conn.timer !== undefined) this.clearTimer(conn.timer);
+        if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
+        const { peer, pactSocket, ...plain } = conn;
+        for (const field of OWN) delete (plain as Partial<Conn>)[field];
+        const pact = pactSocket && at.get(pactSocket.conn);
+        return {
+          ...plain,
+          peer: peer && at.get(peer),
+          pactSocket: pact === undefined ? undefined : { conn: pact, port: pactSocket!.port },
+        };
+      }),
+      groups: [...this.groups.values()].map((g) => ({ ...g, members: places(g.members) })),
+      users: [...this.users].flatMap(([mac, conn]) =>
+        at.has(conn) ? [[mac, at.get(conn)!] as [string, number]] : [],
+      ),
+      offsets: this.offsets,
+      held: places(this.held),
+      connects: places(this.connects.values()),
+      nextIp: this.nextIp,
+      welcomed: this.welcomed,
+      totals: { ...this.totals },
+    };
+    this.conns.clear();
+    return { state, links: conns.map((conn) => conn.link) };
+  }
+
+  /**
+   * Goes on from another process's hub: its state, and a link for each of its `conns`. This
+   * hub is new, with nothing on it. One whose socket didn't make it is then `closed`, as ever.
+   */
+  takeOver(state: HubState, links: Link[]): void {
+    const conns = state.conns.map(({ peer: _peer, pactSocket: _pactSocket, ...plain }, k) =>
+      Object.assign(new Conn(plain.kind, links[k]), plain),
+    );
+    state.conns.forEach(({ peer, pactSocket }, k) => {
+      const conn = conns[k];
+      if (peer !== undefined) conn.peer = conns[peer];
+      if (pactSocket) conn.pactSocket = { conn: conns[pactSocket.conn], port: pactSocket.port };
+      this.conns.set(conn.link, conn);
+      if (conn.addr !== undefined) increment(this.perIp, conn.addr);
+      if (conn.counted && conn.mac) increment(this.perMac, conn.mac);
+      if (conn.waitingFor) this.awaitLogin(conn);
+      if (conn.mode === "pdp") this.portsOf(conn.macNum).set(conn.port, conn);
+      if (conn.mode === "listen") this.listeners.set(`${conn.mac}:${conn.port}`, conn);
+    });
+    for (const { members, ...rest } of state.groups) {
+      const group: Group = { ...rest, members: new Set(members.map((k) => conns[k])) };
+      this.groups.set(group.key, group);
+      for (const member of group.members) member.group = group;
+    }
+    for (const [mac, k] of state.users) this.users.set(mac, conns[k]);
+    for (const [mac, offset] of state.offsets) this.offsets.set(mac, offset);
+    for (const k of state.held) {
+      this.held.add(conns[k]);
+      if (conns[k].addr !== undefined) increment(this.heldPerIp, conns[k].addr);
+    }
+    for (const k of state.connects) this.connects.set(this.connectKey(conns[k]), conns[k]);
+    this.nextIp = state.nextIp;
+    for (const [mac, when] of state.welcomed) this.welcomed.set(mac, when);
+    Object.assign(this.totals, state.totals);
+    // The timers again, for what's left of each.
+    const now = this.now();
+    for (const conn of conns) {
+      if (conn.kind !== "po") continue;
+      if (conn.mode === "init" && !this.held.has(conn))
+        this.awaitInit(conn, Math.max(0, conn.openedAt + INIT_LIMIT_MS - now));
+      else if (conn.mode === "connect") {
+        if (this.connects.get(this.connectKey(conn)) === conn)
+          this.awaitAccept(conn, conn.connectAt! + PTP_CONNECT_LIMIT_MS - now);
+        else this.awaitListener(conn);
+      }
     }
   }
 
@@ -1681,6 +1831,11 @@ function isPdp(type: number): boolean {
 /** The payload size in the PDP datagram header at `at`, read by hand: this runs for every datagram. */
 function pdpSize(buf: Uint8Array, at: number): number {
   return (buf[at + 10] | (buf[at + 11] << 8) | (buf[at + 12] << 16) | (buf[at + 13] << 24)) >>> 0;
+}
+
+/** Counts one more under `key`. */
+function increment(map: Map<string, number>, key: string): void {
+  map.set(key, (map.get(key) ?? 0) + 1);
 }
 
 /** Counts one fewer under `key`, forgetting it at none. */

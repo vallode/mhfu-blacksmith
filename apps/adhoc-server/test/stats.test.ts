@@ -412,7 +412,9 @@ test("sampleBoards: each sample counts for as long as the samples are apart", ()
   mock.timers.enable({ apis: ["setInterval"] });
   try {
     const stats = new StatsStore(":memory:");
-    const timer = sampleBoards(stats, () => [{ hunter: A, group: "POKKE" }], 5000);
+    const timer = sampleBoards(new Tracker(stats, Date.now, 5), () => [
+      { hunter: A, group: "POKKE" },
+    ]);
     mock.timers.tick(5000);
     assert.equal(value(stats, "playtime", A), 5);
     mock.timers.tick(5000);

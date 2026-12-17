@@ -329,8 +329,9 @@ turns it on or off.
 - It lies on the floor's collision, 10 units above it, and tapers off where
   there's no floor within the zone's heights. Ground drawn higher than the
   collision hides that bit.
-- Walls and monsters in front of it hide it. Grass, water and effects are
-  drawn after it.
+- Walls and monsters in front of it hide it, and so does water over it. It's
+  drawn after all the ground, the wet sand drawn with the water included (the
+  Jungle's sandbar between areas 3 and 10 by day), and before effects.
 - Doors opened with □ (the village, the House) aren't zones, and have none.
 
 ## Sharpness edge
