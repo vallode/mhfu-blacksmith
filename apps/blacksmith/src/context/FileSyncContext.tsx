@@ -316,7 +316,7 @@ export function FileSyncProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const supported = fileHandleSupported();
     setState((s) => ({ ...s, isSupported: supported }));
-    if (supported) runSync();
+    if (supported) void runSync();
     // Only run once on mount — runSync is stable but re-checking permission
     // belongs to the visibility listener below, not every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -325,7 +325,7 @@ export function FileSyncProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!state.isSupported) return;
     const onVisible = () => {
-      if (document.visibilityState === "visible") runSync();
+      if (document.visibilityState === "visible") void runSync();
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);

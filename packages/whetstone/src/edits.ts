@@ -20,6 +20,11 @@ export class Edits {
   /** Files added to the disc, or replacing ones on it, by ISO path. */
   readonly discFiles = new Map<string, Buffer>();
   /**
+   * DATA.BIN is written without its cipher: the EBOOT was patched to read
+   * it so (Faster loading, `src/patches/plain-data.ts`).
+   */
+  plainDataBin = false;
+  /**
    * EBOOT code the game no longer runs, which the Guild Card cave hands out
    * once it's full (`addCaveRoom`, `src/patches/guild-card-space.ts`).
    */

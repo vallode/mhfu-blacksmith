@@ -50,7 +50,7 @@ import {
   type LookupKind,
 } from "./lookup.js";
 import { boardInteraction } from "./leaderboard.js";
-import { linkInteraction, type LinkEnv } from "./link.js";
+import { linkInteraction } from "./link.js";
 import {
   liveRolesInteraction,
   stateStore,

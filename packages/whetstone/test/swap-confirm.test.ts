@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame, type GameData } from "../src/game/load.js";
@@ -14,6 +13,7 @@ import {
 } from "../src/patches/swap-confirm.js";
 import { SWAP_SITE_FILES, SWAP_SITES } from "../src/patches/swap-confirm-sites.js";
 import { bootBlob, elfWith, overlayOf } from "./game.js";
+import { readInits } from "./inits.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -360,9 +360,7 @@ test("swap × and ○'s report says what trades and that the icons follow only w
 });
 
 test("rf_init registers the pad callback and, after the menu's init, the setting", () => {
-  const runtime = readFileSync(new URL("../blob/runtime.c", import.meta.url), "utf8");
-  const body = /^void rf_init\(u32 [^)]*\) \{\n([\s\S]*?)\n\}\n/m.exec(runtime)![1]!;
-  const calls = [...body.matchAll(/^\s*if \((rf_\w+_init)\)/gm)].map((m) => m[1]!);
+  const calls = readInits();
   const at = (name: string) => calls.indexOf(name);
   assert.ok(at("rf_swap_confirm_init") >= 0);
   // menu.c's init empties the list of settings, so a setting added before it is lost.

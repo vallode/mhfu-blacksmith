@@ -210,6 +210,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)                      | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                                                                                            |
 | [`box.favorites`](docs/items.md#favorite-equipment)                          | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S                                                                     |
 | [`box.quickEquip`](docs/items.md#quick-equipment-change)                     | on       | Change Equipment puts a piece on without asking, and the hunter's new look loads in a few frames in town                                                                                                                       |
+| [`box.quickPutIn`](docs/item-box.md#quick-put-in)                            | on       | Putting an item in the Item Box goes straight back to the pouch, without the "Item deposited." page                                                                                                                            |
 | [`box.wardrobe`](docs/items.md#wardrobe)                                     | on       | A Wardrobe row at the Item Box: 8 named looks of layered armor, registered from what you wear; the hunter is drawn in the look while the real armor stays on                                                                   |
 | [`pouch.itemSets`](docs/items.md#item-sets)                                  | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                                                                                                                   |
 | [`pouch.putAll`](docs/item-box.md#put-all)                                   | on       | △ at the house's Item Box puts the whole item pouch in the box, or loads your chosen Item Set again                                                                                                                            |
@@ -237,8 +238,12 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                                  |
 | [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)     | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                        |
 | [`boot.skip`](docs/boot.md#faster-start)                                     | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
+| [`boot.loadPacing`](docs/loading.md#load-pacing)                             | on       | Quest departures, area changes and trips between the house, the farm and the Gathering Hall wait fewer frames between the files they read                                                                                      |
+| [`boot.fastLoads`](docs/loading.md#faster-loading)                           | on       | DATA.BIN stored without its cipher and read as it is, as FUComplete does: quests, areas and the village load sooner; a data install isn't used                                                                                 |
 | [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)         | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                                                                                      |
 | [`mods.swapConfirm`](docs/start-menu.md#swap--and-)                          | off      | Trades confirm and back between × and ○ in menus and talk, icons included; actions keep theirs; switchable in game (START → Whetstone)                                                                                         |
+| [`mods.fastRepeat`](docs/start-menu.md#faster-held-d-pad)                    | on       | A held direction in a menu repeats after 267 ms, not 433, then 15 times a second, not 10                                                                                                                                       |
+| [`mods.instantText`](docs/start-menu.md#instant-npc-text)                    | on       | What people in town say shows a page at once, not a letter at a time                                                                                                                                                           |
 | [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)                   | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                                                                                                |
 
 The web app's builder leaves out the Camera and HUD sections: they're
@@ -285,6 +290,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No data install; No online play
+- [Loading](docs/loading.md): Load pacing; Faster loading
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
 - [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
 
@@ -385,6 +391,9 @@ toolchain and what else was tried.
 - **DATA.BIN** files are encrypted with a key seeded from their start
   sector. An edited file that keeps its size is re-encrypted and written
   where it was; nothing else in DATA.BIN changes (`src/disc/databin.ts`).
+  With Faster loading (on by default) the whole of DATA.BIN is written
+  without its cipher instead, taken off as the image is read, and edited
+  files are written plain ([Faster loading](docs/loading.md#faster-loading)).
 - **Quests** are re-sealed with their original seeds and a new salted SHA1,
   sector padding included, so an unchanged quest re-seals byte for byte
   (`src/disc/quest-file.ts`). A quest can grow into its own sector
@@ -403,6 +412,8 @@ toolchain and what else was tried.
   `/WHTSTN.UND`: the original contents of every sector of the original the
   run overwrote (about 9–11 MB on the real discs), each with a hash of it as
   patched, the original's size, and the version and settings that made it.
+  A DATA.BIN stored plain is too big to hold: the record says where it is
+  instead (format 2), and the cipher is put back on as it's read.
   A run over a disc that has one (`openForPatching`) reads it as the
   original (`RestoredSource`), so a newer release updates a Whetstone disc
   without the player's original and makes the same disc, byte for byte;

@@ -225,11 +225,6 @@ export interface CallGroup {
    * Favorites takes its call first). Left out, each of its calls is hooked.
    */
   share?: "address" | "file";
-  /**
-   * Whether it goes in (and out) with the START menu entry: a lean loader
-   * leaves it out, and every site it names is `NO_SITE` there.
-   */
-  optional?: boolean;
 }
 
 /** A group whose first call's number is `site` (`NO_SITE` when it has none). */
@@ -241,19 +236,16 @@ export const callTrack = (site: string, calls: readonly LoaderCall[]): CallGroup
 /**
  * Hook 8's calls for `assembleHooks`, from `groups` in their order (each
  * call's number is `FIRST_CALL_SITE` plus its place), and the site externs
- * the groups name. A `lean` loader leaves out the groups that are
- * `optional`.
+ * the groups name.
  */
-export function numberCalls(
-  groups: readonly CallGroup[],
-  lean = false,
-): { calls: LoaderCall[]; sites: Record<string, number> } {
+export function numberCalls(groups: readonly CallGroup[]): {
+  calls: LoaderCall[];
+  sites: Record<string, number>;
+} {
   const calls: LoaderCall[] = [];
   const sites: Record<string, number> = {};
   for (const group of groups) {
-    const left = lean && group.optional;
     const numbers = group.calls.map((call): number | undefined => {
-      if (left) return NO_SITE;
       const { share } = group;
       const k = !share
         ? -1

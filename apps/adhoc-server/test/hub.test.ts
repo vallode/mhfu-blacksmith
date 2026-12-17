@@ -898,7 +898,7 @@ function mixed(hub: Hub) {
 }
 
 test("versions: each player gets its own version, or what was sent if it hasn't said", () => {
-  let now = 0;
+  const now = 0;
   const hub = new Hub({ flushMs: 0, now: () => now });
   const { v1, v2, quiet, take } = mixed(hub);
   // The v2 player's state, before anyone has a version: as sent.
@@ -1226,7 +1226,7 @@ test("INTEREST_MAX: nothing at all from past the nearest N, but leaving the plac
 });
 
 test("malformed or short ghost packets go through untouched, as opaque datagrams", () => {
-  let now = 0;
+  const now = 0;
   const hub = new Hub({
     flushMs: 0,
     interest: { nearest: 1, farEveryMs: 500, max: 1 },

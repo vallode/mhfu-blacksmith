@@ -48,7 +48,16 @@ the same file).
   ends is data from the EU disc (`src/patches/monster-motions.ts`, from the
   attack sweep the site's attack viewer uses), by species and motion
   record. Moves whose hits the game's code spawns (Tigrex's charge) and
-  walks aren't listed, so they run as they did. It goes in where
+  walks aren't listed, so they run as they did. Nor are the moves whose
+  code does something after the sweep's last hit that a faster move
+  loses or cuts short (`CODE_SPAWNED_TAILS` in `src/patches/aggression.ts`):
+  the game checks a frame against a window as wide as the speed it had the
+  frame before, so the frames just past where the speed-up starts are
+  never checked. Plesioth's land beam spawned its jet there and mostly
+  never fired; so did Cephadrome's and Cephalos's sand spit, Khezu's and
+  Lavasioth's projectiles, Kushala Daora's breath, Rajang's beam and an
+  effect of the Fatalis. Others, from Kirin's bolt to Akantor's and
+  Ukanlos's breath, hit after it. It goes in where
   `game_task`'s speed code matches the EU code; elsewhere the report says
   so.
 

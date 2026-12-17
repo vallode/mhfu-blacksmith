@@ -23,6 +23,7 @@
     "table-probe": "tsx src/cli.ts table-probe",
     "message-probe": "tsx src/cli.ts message-probe",
     "test": "tsx --test test/**/*.test.ts",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

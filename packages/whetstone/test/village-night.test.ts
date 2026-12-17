@@ -11,6 +11,7 @@ import {
   LIGHT_WRITER_SIGNATURES,
   villageNightObjects,
 } from "../src/patches/village-night.js";
+import { saved } from "./save-data.js";
 import { GAME_TASK, HUD, HUNTER, SAVE, bootBlob, overlayOf } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
 
@@ -56,6 +57,10 @@ const VOLUME_TARGET = 0x08882c24;
 const CALL_PLAY = 0x09a74920;
 /** What the stand-in writers put in the list, so a test can tell where theirs ends. */
 const GAME_LIGHTS = 0x5f000000;
+// lobby_task's Village -> House and House -> Village door entries (EU's +0x2C and +0x40 into the table).
+const DOOR_TABLE = 0x09b03f78;
+const DOOR_A = DOOR_TABLE + 2 * 20 + 2;
+const DOOR_B = DOOR_TABLE + 3 * 20 + 2;
 
 const fbits = (v: number) => {
   const b = Buffer.alloc(4);
@@ -255,6 +260,8 @@ function setupRuntime() {
       rf_night_music: MUSIC_GLOBAL,
       rf_night_play: PLAY_TARGET,
       rf_night_volume: VOLUME_TARGET,
+      rf_night_door_a: DOOR_A,
+      rf_night_door_b: DOOR_B,
     },
     hooks: {
       originals: [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
@@ -1267,4 +1274,68 @@ test("village-night.c starts Pokke Village's music silent at night and holds it 
   cpu.setU32(MUSIC_GLOBAL, 0);
   frame(cpu, hooks, 0x8b, village);
   assert.deepEqual(music.splice(0), []);
+});
+
+test("village-night.c keeps the Village <-> House map pack by day and loads each stage's own by night", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const initPacStub = hooks.calls[2]!;
+  const rollFn = blob.symbols.get("rf_village_night_roll")!;
+  const night = saved("village_night");
+  const doors = () => [cpu.u8(DOOR_A), cpu.u8(DOOR_B)];
+  const load = (stage: number, reload = 1) => {
+    cpu.write(PAC_ADDR, makeSyntheticSt139Pac().pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(initPacStub, [0, PAC_ADDR, reload]);
+  };
+  // lobby_task loaded: each entry leads to its stage, both keeping the pack (0x0c), as on the disc.
+  cpu.setU16(DOOR_A - 2, 0x42);
+  cpu.setU16(DOOR_B - 2, 0x8b);
+  cpu.setU8(DOOR_A, 0x0c);
+  cpu.setU8(DOOR_B, 0x0c);
+
+  // By day the doors keep the pack.
+  cpu.setU8(night, 0);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x0c, 0x0c]);
+
+  // A night pack: each stage loads its own, and only that bit changes.
+  cpu.setU8(night, 1);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x04, 0x04]);
+
+  // A load that keeps the pack (no reload) leaves it graded for night: the doors stay clear by day too.
+  cpu.setU8(night, 0);
+  load(0x42, 0);
+  assert.deepEqual(doors(), [0x04, 0x04]);
+
+  // A day pack loaded afresh keeps it again.
+  load(0x8b);
+  assert.deepEqual(doors(), [0x0c, 0x0c]);
+
+  // Rolling a night clears the bit at once, so stepping out loads the night pack; rolling day keeps a day pack's.
+  let sawNight = false;
+  let sawDay = false;
+  for (let i = 0; i < 40 && !(sawNight && sawDay); i++) {
+    cpu.setU32(SAVE, i * 137);
+    cpu.call(rollFn, []);
+    const isNight = cpu.u8(night) !== 0;
+    assert.deepEqual(doors(), isNight ? [0x04, 0x04] : [0x0c, 0x0c]);
+    if (isNight) sawNight = true;
+    else sawDay = true;
+  }
+  assert.ok(sawNight && sawDay);
+
+  // With lobby_task gone (another overlay where the table was), the bytes are left alone.
+  cpu.setU16(DOOR_A - 2, 0x1234);
+  cpu.setU16(DOOR_B - 2, 0x1234);
+  cpu.setU8(DOOR_A, 0x5a);
+  cpu.setU8(DOOR_B, 0xa5);
+  cpu.setU8(night, 1);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x5a, 0xa5]);
+  // One entry matching changes only that one.
+  cpu.setU16(DOOR_B - 2, 0x8b);
+  cpu.setU8(night, 0);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x5a, 0xad]);
 });

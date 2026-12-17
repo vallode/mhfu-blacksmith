@@ -993,7 +993,6 @@ export const endlessHunt: LoaderFeature = {
   title: TITLE,
   // The Guild perks' Victory Spoils shows its rewards on the endless hunts' bigger grid.
   on: (settings) => settings["quests.endless"] || settings["guild.perks"],
-  goesWith: "the START menu entry (its End Quest row)",
   prepare: ({ game, settings, edits, sites, menus, endlessTest }) => {
     if (typeof sites === "string") return sites;
     const quests = settings["quests.endless"];

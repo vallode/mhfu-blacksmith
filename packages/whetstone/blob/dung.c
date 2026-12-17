@@ -16,6 +16,7 @@
  * out (Plesioth in its lake, say). A hunter who hits it is found again. In
  * arenas, and for monsters that never leave, a cloud does nothing.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 

@@ -28,6 +28,7 @@
  *   moved unit back from walls or ledges, so the push is toward the hunter,
  *   and only on the hunter's level.
  */
+/* @fpu */
 #include "rf.h"
 
 /* Hook 8's sites, in the order of src/patches/two-comrades.ts's calls. */

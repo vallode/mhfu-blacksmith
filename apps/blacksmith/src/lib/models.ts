@@ -82,7 +82,7 @@ function useManifestValue<T>(
     let cancelled = false;
     setValue(null);
     if (!manifest) return;
-    loadManifest(manifest).then((m) => {
+    void loadManifest(manifest).then((m) => {
       const found = m ? pick(m) : null;
       if (!cancelled && found) setValue(found);
     });
@@ -187,7 +187,7 @@ export function useArmorSetModels(
     if (!key) return;
     let cancelled = false;
     const entries = key.split("\n").map((entry) => entry.split("\t") as [string, string]);
-    Promise.all(entries.map(([slot]) => loadManifest(`armor/${slot}`))).then((manifests) => {
+    void Promise.all(entries.map(([slot]) => loadManifest(`armor/${slot}`))).then((manifests) => {
       const urls: ArmorSetModelUrls = { male: [], female: [] };
       entries.forEach(([slot, name], i) => {
         const m = manifests[i];
@@ -296,7 +296,7 @@ function useModelFile<T>(
         .catch(() => null);
       sideFiles.set(url, promise);
     }
-    promise.then((file) => {
+    void promise.then((file) => {
       if (!cancelled) setItems(file?.[key]?.length ? (file[key] as T[]) : null);
     });
     return () => {

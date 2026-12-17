@@ -559,7 +559,7 @@ export class Tracker {
     }
     // Pairs in halls only: the village is where everyone waits, not who you play with.
     const pairs: PairAdd[] = [];
-    for (const [group, members] of groups) {
+    for (const members of groups.values()) {
       if (where.get(members[0]!)!.at !== "hall") continue;
       for (let i = 0; i < members.length; i++)
         for (let j = i + 1; j < members.length; j++)

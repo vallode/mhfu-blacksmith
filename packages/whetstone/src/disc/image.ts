@@ -22,9 +22,72 @@ const RECORD_SIZE = 10;
 /** A file whose record shape `writeFile` copies into a directory with none. */
 const TEMPLATE_PATH = "/PSP_GAME/PARAM.SFO";
 
-/** One piece of a finished image: a byte range of the original, or new bytes. */
+/** Rewrites whole sectors of an image: `bytes` start `offset` bytes into it. Returns new bytes. */
+export type SectorTransform = (bytes: Buffer, offset: number) => Buffer;
+
+/** A whole-sector range of an image, read through a transform (DATA.BIN taken off its cipher). */
+export interface TransformedRange {
+  start: number;
+  end: number;
+  transform: SectorTransform;
+  /** Names the transform, for `cancels`. */
+  id?: string;
+  /** The `id` of a transform this one undoes: the two in turn give the bytes they started from. */
+  cancels?: string;
+}
+
+/**
+ * One piece of a finished image: a byte range of the original, new bytes, or
+ * a whole-sector range of the original put through `transform` (made as it's
+ * read, so a plain DATA.BIN is never held in memory whole).
+ */
 export type ImageSegment =
-  { kind: "original"; start: number; end: number } | { kind: "data"; data: Buffer };
+  | { kind: "original"; start: number; end: number }
+  | { kind: "data"; data: Buffer }
+  | ({ kind: "transformed" } & TransformedRange);
+
+/** How many bytes a segment adds to the image. */
+export function segmentLength(segment: ImageSegment): number {
+  return segment.kind === "data" ? segment.data.length : segment.end - segment.start;
+}
+
+/**
+ * Bytes `[from, from + length)` of a segment, counted from its start: read
+ * from `original` (the source its ranges are of) or its own data. Never a
+ * view of `original`'s bytes that a caller could write through: a
+ * transformed range is new bytes, an original range is what `read` gives.
+ */
+export function readSegment(
+  segment: ImageSegment,
+  original: RandomAccessSource,
+  from: number,
+  length: number,
+): Buffer {
+  if (segment.kind === "data") return segment.data.subarray(from, from + length);
+  const start = segment.start + from;
+  if (segment.kind === "original") return original.read(start, length);
+  return readTransformed(original, segment, start, start + length);
+}
+
+/**
+ * Bytes `[start, end)` of `source`, inside `range`, put through its
+ * transform: the whole sectors around them are read and transformed, and
+ * the bytes asked for are cut out.
+ */
+export function readTransformed(
+  source: RandomAccessSource,
+  range: TransformedRange,
+  start: number,
+  end: number,
+): Buffer {
+  if (start < range.start || end > range.end) {
+    throw new RangeError(`read of 0x${start.toString(16)} is outside the transformed range`);
+  }
+  const first = Math.floor(start / SECTOR_SIZE) * SECTOR_SIZE;
+  const last = Math.ceil(end / SECTOR_SIZE) * SECTOR_SIZE;
+  const bytes = range.transform(source.read(first, last - first), first);
+  return bytes.subarray(start - first, end - first);
+}
 
 /**
  * Writes kept in memory over a read-only source: a 2 KB sector is copied in
@@ -35,6 +98,7 @@ export type ImageSegment =
 export class OverlaySource implements RandomAccessSource {
   private readonly sectors = new Map<number, Buffer>();
   private size: number;
+  private transformedRange: TransformedRange | null = null;
 
   constructor(private readonly base: RandomAccessSource) {
     this.size = base.totalBytes;
@@ -49,6 +113,39 @@ export class OverlaySource implements RandomAccessSource {
     return this.base;
   }
 
+  /**
+   * Has whole sectors `[start, end)` of the original read through
+   * `transform` wherever they aren't written over: how DATA.BIN is stored
+   * plain. Writes there are of the finished bytes, as anywhere else. One
+   * range at most.
+   */
+  transformOriginal(range: TransformedRange): void {
+    if (this.transformedRange) throw new Error("OverlaySource: one transformed range at most");
+    if (range.start % SECTOR_SIZE || range.end % SECTOR_SIZE || range.end > this.base.totalBytes) {
+      throw new RangeError("OverlaySource: a transformed range is whole sectors of the original");
+    }
+    this.transformedRange = range;
+  }
+
+  /** The range `transformOriginal` set, if any. */
+  get transformed(): TransformedRange | null {
+    return this.transformedRange;
+  }
+
+  /** Bytes `[start, end)` of the original, transformed where the range says. */
+  private readBase(start: number, end: number): Buffer {
+    const range = this.transformedRange;
+    if (!range || end <= range.start || start >= range.end)
+      return this.base.read(start, end - start);
+    const parts: Buffer[] = [];
+    if (start < range.start) parts.push(this.base.read(start, range.start - start));
+    const from = Math.max(start, range.start);
+    const to = Math.min(end, range.end);
+    parts.push(readTransformed(this.base, range, from, to));
+    if (end > range.end) parts.push(this.base.read(range.end, end - range.end));
+    return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+  }
+
   /** The sectors written so far, in order. */
   changedSectorIndexes(): number[] {
     return [...this.sectors.keys()].sort((a, b) => a - b);
@@ -58,7 +155,7 @@ export class OverlaySource implements RandomAccessSource {
     const sector = Buffer.alloc(SECTOR_SIZE);
     const start = index * SECTOR_SIZE;
     const end = Math.min(start + SECTOR_SIZE, this.base.totalBytes);
-    if (end > start) this.base.read(start, end - start).copy(sector);
+    if (end > start) this.readBase(start, end).copy(sector);
     return sector;
   }
 
@@ -84,7 +181,7 @@ export class OverlaySource implements RandomAccessSource {
       while (end < offset + length && !this.sectors.has(end / SECTOR_SIZE)) end += SECTOR_SIZE;
       const n = Math.min(end, offset + length) - at;
       const fromBase = Math.min(n, Math.max(0, this.base.totalBytes - at));
-      if (fromBase > 0) this.base.read(at, fromBase).copy(out, done);
+      if (fromBase > 0) this.readBase(at, at + fromBase).copy(out, done);
       done += n;
     }
     return out;
@@ -121,13 +218,29 @@ export class OverlaySource implements RandomAccessSource {
   /** The finished image, in order: original ranges and changed bytes. */
   segments(): ImageSegment[] {
     const out: ImageSegment[] = [];
+    const range = this.transformedRange;
+    // A range of the original, split where it's transformed.
+    const pushOriginal = (start: number, end: number) => {
+      if (!range || end <= range.start || start >= range.end) {
+        out.push({ kind: "original", start, end });
+        return;
+      }
+      if (start < range.start) out.push({ kind: "original", start, end: range.start });
+      out.push({
+        kind: "transformed",
+        ...range,
+        start: Math.max(start, range.start),
+        end: Math.min(end, range.end),
+      });
+      if (end > range.end) out.push({ kind: "original", start: range.end, end });
+    };
     const sectorCount = Math.ceil(this.size / SECTOR_SIZE);
     const pushGap = (fromSector: number, toSector: number) => {
       if (toSector <= fromSector) return;
       const start = fromSector * SECTOR_SIZE;
       const end = Math.min(toSector * SECTOR_SIZE, this.size);
       const baseEnd = Math.min(end, this.base.totalBytes);
-      if (baseEnd > start) out.push({ kind: "original", start, end: baseEnd });
+      if (baseEnd > start) pushOriginal(start, baseEnd);
       // Past the original's end (only after a move to the end): zeros.
       if (end > Math.max(start, baseEnd)) {
         out.push({ kind: "data", data: Buffer.alloc(end - Math.max(start, baseEnd)) });

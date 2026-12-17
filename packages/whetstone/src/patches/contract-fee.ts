@@ -87,7 +87,6 @@ export function findQuestTown(lobbyTask: LoadedOverlay): number | string {
 export const contractFee: LoaderFeature = {
   title: "Contract fees in saves",
   on: (settings) => settings["village.saveAnywhere"] || settings["house.onQuest"],
-  goesWith: "saving with a quest taken",
   prepare: ({ game }) => {
     const found = findContractFee(game.eboot);
     if (typeof found === "string") return found;

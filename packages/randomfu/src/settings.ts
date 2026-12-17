@@ -1720,7 +1720,11 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
 ];
 
 /** Whetstone's options randomfu doesn't offer: a randomized disc is a game of its own, so it stays offline. */
-export const NOT_OFFERED: ReadonlySet<keyof WhetstoneSettings> = new Set(["online.play"]);
+export const NOT_OFFERED: ReadonlySet<keyof WhetstoneSettings> = new Set([
+  "online.play",
+  // Its web app assembles discs from the original and new bytes only.
+  "boot.fastLoads",
+]);
 
 /**
  * Whetstone options whose default randomfu keeps from before Whetstone's

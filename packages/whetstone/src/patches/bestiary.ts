@@ -434,7 +434,6 @@ export const bestiaryObjects = () => decodeObjects(BESTIARY_OBJECTS);
 export const bestiary: LoaderFeature = {
   title: "Bestiary",
   on: (settings) => settings["monsterList.bestiary"],
-  goesWith: "the START menu's hook calls",
   prepare: ({ game, sites }) => {
     const found = prepareBestiary(game);
     if (typeof found === "string") return found;
