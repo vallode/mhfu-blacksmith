@@ -51,6 +51,9 @@ export function maskImmediates(word: number): number {
   return (word & 0xffff0000) >>> 0;
 }
 
+/** A word without a call's target, which moves between discs. */
+export const maskCall = (word: number): number => (op(word) === 3 ? 0x0c000000 : word >>> 0);
+
 export interface Segment {
   offset: number;
   vaddr: number;

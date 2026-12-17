@@ -94,6 +94,7 @@ import {
   segmentWords,
   codeWordsOr0,
   hiLo,
+  maskCall,
 } from "./mips.js";
 import { TEXT_GROUPS } from "./game-sites.js";
 
@@ -205,9 +206,6 @@ export const RUN_END = {
 const RUN_END_CALLS = { draw: 1, drawOver: 4 } as const;
 /** The class list's first four rows, two classes each (WepTypeID); the fifth is every ranged weapon. */
 export const CLASS_ROWS = [0, 7, 4, 6, 2, 8, 3, 9];
-
-/** A word without a call's target, which moves between discs. */
-const maskCall = (w: number) => (op(w) === 3 ? 0x0c000000 : w >>> 0);
 
 /**
  * `creatable(_, table, entry, where)` (EBOOT, EU 0x0885DFA0), whole (EU's, the

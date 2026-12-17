@@ -79,6 +79,7 @@ import {
   JR_RA,
   NOP,
   findAll,
+  segmentWords,
 } from "./mips.js";
 
 export type BootSkip = WhetstoneSettings["boot.skip"];
@@ -271,8 +272,9 @@ const CONT_FADE_CALL = 3;
 
 /**
  * The title menu's stub, from the save's title flag to the select object's
- * "a save exists" byte (EU 0x0887F690). Its `lui`/`lw` pair is the save's
- * pointer.
+ * "a save exists" byte (EU 0x0887F690). Its first `lui`/`lw` pair is the
+ * save's pointer; its second is the select object's, which is the save
+ * dialogs' too (`hunt-log.ts`).
  */
 export const TITLE_STUB = addressMasked([
   0x3c02089d, // lui $v0, hi(save)
@@ -377,14 +379,15 @@ export interface DemoTask {
   language: { fadeIn: number; wait: number; fadeOut: number } | null;
 }
 
-/** What `village` needs of the title menu's EBOOT stub: the save's pointer. */
-export function findSavePointer(eboot: Buffer): number | string {
+/** The globals in the title menu's EBOOT stub: the save's pointer, and the save dialogs' object's. */
+export function findTitleGlobals(eboot: Buffer): { save: number; saveDialogs: number } | string {
   const segment = codeSegment(eboot);
   if (!segment) return "the EBOOT isn't an ELF";
   const found = findUnique(eboot, segment, [TITLE_STUB], addressMask)[0];
   if (found == null) return "this EBOOT's title menu doesn't match";
-  const offset = segment.offset + (found - segment.vaddr);
-  return hiLo(eboot.readUInt32LE(offset), eboot.readUInt32LE(offset + 4));
+  const word = segmentWords(eboot, segment);
+  const global = (lui: number) => hiLo(word(lui), word(lui + 4));
+  return { save: global(found), saveDialogs: global(found + 20) };
 }
 
 /** The pressed-buttons word and confirm, from the title screen's checks: `lui; lw; andi START | confirm`. */
@@ -758,8 +761,9 @@ export function patchBoot(
     const vanillaCont = contTask.ovl.reader.buf;
     const c = findContTask(vanillaCont);
     if (typeof c === "string") return `cont_task.ovl: ${c}`;
-    const save = findSavePointer(eboot);
-    if (typeof save === "string") return save;
+    const title = findTitleGlobals(eboot);
+    if (typeof title === "string") return title;
+    const { save } = title;
     const co = overlayOf(vanillaCont);
     const space = new Padding(vanillaCont);
     const fadeCave = space.take(FADE_WORDS);

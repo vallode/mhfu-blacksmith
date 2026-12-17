@@ -12,6 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** Objects of several files, under their first one's name and with its flags. */
 const BUNDLES = [
+  ["hunt-stats.c", "hunt-log.c"],
   ["weapon-history.c", "weapon-rite.c", "weapon-boon.c"],
   ["village-ghosts.c", "link.c", "release-notice.c", "ghost-gear.c"],
 ];

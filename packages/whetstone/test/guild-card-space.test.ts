@@ -12,7 +12,7 @@ import {
   KEPT_CARDS,
   SAVE_DATA,
   SAVE_MORE,
-  SPARE_CARDS,
+  HUNTS_CARDS,
   WEAPON_HISTORY,
   GuildCardSpace,
   addCaveRoom,
@@ -155,9 +155,9 @@ test("a freed room takes what the cave can't, first fit, and is written like the
   assert.throws(() => space.writeCave(small - 4, [0]), "before the room");
 });
 
-test("Whetstone's save data is in the last three slots, the ones not kept", () => {
+test("Whetstone's save data is in the last six slots, the ones not kept", () => {
   assert.equal(KEPT_CARDS, GAME_CARDS - 6);
-  assert.equal(KEPT_CARDS + SPARE_CARDS, GAME_CARDS - 3, "the spare slots end at SAVE_MORE's");
+  assert.equal(KEPT_CARDS + HUNTS_CARDS, GAME_CARDS - 3, "the hunts' slots end at SAVE_MORE's");
   assert.equal(SAVE_DATA, 0x666e0, "RF_SAVE_DATA in blob/rf.h");
   assert.equal(WEAPON_HISTORY, SAVE_DATA - CARD_BYTES);
   assert.equal(SAVE_MORE, SAVE_DATA - 2 * CARD_BYTES, "RF_SAVE_MORE in blob/rf.h");
