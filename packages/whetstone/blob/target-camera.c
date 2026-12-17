@@ -20,17 +20,17 @@
  * Buttons, as the camera has them (+0x84 held, +0x86 pressed this frame;
  * the game clears both in menus):
  * - L: face the target, the large monster nearest the middle of the screen
- *   unless one is targeted already. With no large monster in the area, L
- *   is the game's own. L twice quickly is the game's L too: behind the
- *   hunter (the newer games' double tap).
+ *   unless one is targeted already. With no large monster standing in the
+ *   area, L is the game's own. L twice quickly is the game's L too: behind
+ *   the hunter (the newer games' double tap).
  * - L held, D-pad left or right: the next large monster to that side,
  *   which the camera turns to.
  * - D-pad left or right alone: the game's turn, and the target camera lets go.
  *
  * Modes: Tap turns the camera to the target once, until it faces it (it
  * follows the target as it turns, then stays put); Follow keeps it facing the
- * target until L twice, the D-pad turns it, or the target leaves the area or
- * falls.
+ * target until L twice, the D-pad turns it, or the target leaves the area,
+ * falls or is captured.
  *
  * The target is marked on screen, on the HUD hook, while the camera has it
  * (and for a moment after, fading): a small reticle, the same size at any
@@ -49,6 +49,7 @@
 /* @fpu */
 #include "rf.h"
 #include "rf-util.h"
+#include "captured.h"
 
 /* Found per disc (src/patches/target-camera.ts). */
 extern const u8 rf_em_chunks[]; /* game_task's species table */
@@ -135,7 +136,7 @@ static u8 *monster(u32 slot, const u8 *hunter) {
   if (!(m[UNIT_FLAGS] & 1) || *(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) return 0;
   /* Cloaked by the Hunter's Pact (pact-cloak.c): the camera can't find it. */
   if (rf_pact_cloaked && rf_pact_cloaked(m)) return 0;
-  return *(const s16 *)(m + UNIT_HP) > 0 ? m : 0;
+  return *(const s16 *)(m + UNIT_HP) > 0 && !captured(m) ? m : 0;
 }
 
 #define NONE 0xff

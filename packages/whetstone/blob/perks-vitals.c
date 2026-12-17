@@ -34,8 +34,6 @@ extern const u8 rf_perks_vitals_hud_cap[];      /* cap(hud, x, y, sprite) */
 extern const u8 rf_perks_vitals_hud_fill[];     /* fill(hud, x, y, w, h, r, g, b) */
 extern const u8 rf_perks_vitals_hud_sprite[] __attribute__((weak)); /* sprite(hud, x, y, w, h, sprite), stretched */
 extern const u8 rf_perks_vitals_hud_sprites[];  /* the HUD's sprite table that `sprite` indexes */
-extern u8 *const rf_perks_vitals_quest[];       /* the global holding the quest object */
-extern const u8 rf_perks_vitals_spawn_record[]; /* record(quest, monster): its spawn record, or 0 */
 __attribute__((weak)) extern u8 *const rf_felyne_units[]; /* felyne-fling.ts: the unit manager */
 
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
@@ -145,16 +143,6 @@ static int vitals_game_task_loaded(void) {
 
 static int vitals_is_large(u32 em) { return rf_em_is_large(rf_perks_vitals_em_chunks, em); }
 
-typedef u8 *(*vitals_spawn_record_fn)(u8 *quest, u8 *m);
-
-/* Captured: the quest's record of it says so, as the capture code leaves it. */
-static int vitals_captured(u8 *m) {
-  u8 *quest = *rf_perks_vitals_quest;
-  if (!quest) return 0;
-  u8 *record = ((vitals_spawn_record_fn)rf_perks_vitals_spawn_record)(quest, m);
-  return record && (*(s16 *)(record + SPAWN_STATE) & SPAWN_CAPTURED);
-}
-
 /* The sprite index the routine turns into `record`: index × 12 wraps to the offset. */
 static u32 vitals_sprite_index(const void *record) {
   return (((u32)record - (u32)rf_perks_vitals_hud_sprites) >> 2) * 0xaaaaaaabu;
@@ -256,7 +244,7 @@ static void vitals_draw(u8 *hud) {
     if (!(m[UNIT_FLAGS] & 1) || *(u16 *)(m + UNIT_AREA) != area) continue;
     s32 hp = *(s16 *)(m + UNIT_HP);
     u32 max = *(u16 *)(m + UNIT_HP_MAX);
-    if (max == 0 || hp <= 0 || !vitals_covers(m[UNIT_TYPE]) || vitals_captured(m)) continue;
+    if (max == 0 || hp <= 0 || !vitals_covers(m[UNIT_TYPE]) || captured(m)) continue;
     if (row == VITALS_ROWS) continue;
     if ((u32)hp > max) hp = (s32)max;
     const u32 w = ((u32)hp * VITALS_WIDTH + max - 1) / max;

@@ -92,6 +92,8 @@ Look here before writing it again in a feature:
   Its patch spreads `netExterns(findGhostNet(game))` into its externs. A new
   feature takes a port of its own: a `NET_PORT_*` there, and `GAME_PORTS` in
   `apps/adhoc-server/src/ports.ts`.
+- `blob/captured.h`: whether a monster has been captured. Its patch spreads
+  `findCaptureExterns(…)` (`src/patches/monster-hp.ts`) into its externs.
 - `blob/pad-lock.h`: the buttons held from the game while a window is open.
 
 ## Limits
