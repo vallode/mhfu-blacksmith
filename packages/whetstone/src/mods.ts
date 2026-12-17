@@ -116,6 +116,7 @@ import {
 import { hallEquipment } from "./patches/hall-equipment.js";
 import { fucompleteClashes, fucompleteReport, isFuComplete } from "./patches/fucomplete.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
+import { patchFastRepeat, patchInstantText, patchQuickPutIn } from "./patches/menu-speed.js";
 import { monsterHp } from "./patches/monster-hp.js";
 import {
   findVillageChest,
@@ -692,6 +693,19 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["house.onQuest"],
     apply: ({ game, edits }) => houseQuestReport(patchHouseQuest(game.lobbyTask, edits)),
+  },
+  // Faster menus: code words in the EBOOT and lobby_task (menu-speed.ts).
+  {
+    on: ({ settings }) => settings["mods.fastRepeat"],
+    apply: ({ game, edits }) => patchFastRepeat(game.eboot, edits),
+  },
+  {
+    on: ({ settings }) => settings["mods.instantText"],
+    apply: ({ game, edits }) => patchInstantText(game.eboot, edits),
+  },
+  {
+    on: ({ settings }) => settings["box.quickPutIn"],
+    apply: ({ game, edits }) => patchQuickPutIn(game.lobbyTask, edits),
   },
   {
     on: ({ settings }) => settings["village.chest"],
