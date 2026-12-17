@@ -729,7 +729,7 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
     apply: ({ game, edits }) => {
       const chest = findVillageChest(game);
       if (typeof chest === "string") return notApplied("Item Box in Pokke Village", chest);
-      patchVillageChest(edits, chest, game.lobbyTask);
+      patchVillageChest(edits, chest);
       return villageChestReport(chest);
     },
   },
