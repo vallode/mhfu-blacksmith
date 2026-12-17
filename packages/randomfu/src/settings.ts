@@ -1743,6 +1743,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "rewards.carveRescue": false,
   "smithy.merchantGear": false,
   "smithy.weaponNames": false,
+  "house.chefDuel": false,
 };
 
 /**

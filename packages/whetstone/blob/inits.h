@@ -67,6 +67,8 @@ INIT(stay_in_bed)
 INIT(save_anywhere)
 INIT(contract_fee)
 INIT(shared_urgents)
+/* Before the chefs' bubbles, whose check it answers during a cook-off. */
+INIT(chef_duel)
 INIT(chef_bubble)
 INIT(peddler_pack)
 INIT(merchant_gear)

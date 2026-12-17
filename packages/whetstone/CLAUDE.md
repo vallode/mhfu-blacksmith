@@ -128,6 +128,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `house.onQuest`                                                   | `house-quest.ts`, `contract-fee.ts`                    | `contract-fee.c`                                                    |
 | `village.saveAnywhere`                                            | `save-anywhere.ts`, `contract-fee.ts`, `menu-pages.ts` | `save-anywhere.c`, `contract-fee.c`                                 |
 | `house.chefBubbles`                                               | `chef-bubble.ts`                                       | `chef-bubble.c`                                                     |
+| `house.chefDuel`                                                  | `chef-duel.ts`                                         | `chef-duel.c`                                                       |
 | `house.renameComrades`                                            | `felyne-rename.ts`                                     | `felyne-rename.c`                                                   |
 | `village.peddlerStraps`                                           | `peddler-pack.ts`                                      | `peddler-pack.c`                                                    |
 | `smithy.weaponNames`                                              | `weapon-history.ts`, `weapon-boon.ts`                  | `weapon-history.c`, `weapon-rite.c`, `weapon-boon.c` (one object)   |

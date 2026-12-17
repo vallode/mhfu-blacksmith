@@ -94,6 +94,7 @@ import { contractFee } from "./patches/contract-fee.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
+import { chefDuel } from "./patches/chef-duel.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
 import { pouchSlots } from "./patches/pouch-slots.js";
@@ -369,6 +370,7 @@ export const MENU_FEATURES = {
     contractFee,
     sharedUrgents,
     chefBubbles,
+    chefDuel,
     merchantGear,
     peddlerPack,
     bestiary,
@@ -454,6 +456,8 @@ export const CALL_ORDER = [
   // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
   weaponHistory,
   intro,
+  // chef-duel.c knows the board's calls by their sites, the rest by their targets.
+  chefDuel,
   // menu.c knows the START menus' cursor moves by their sites.
   menuPages,
   // endless.c knows the reward grid's calls by their target, the clock's by its site.
@@ -533,6 +537,11 @@ export interface ModsOptions {
   endlessTest?: boolean;
   /** For testing in game: Snappy Litter! is first on the Village Chief's 6★ board. */
   overrunTest?: boolean;
+  /**
+   * For testing in game: the Kitchen Board's Cook-off row is open from the start, without the
+   * Village's 3★ urgent quest; "kitchen" also starts a cook-off on entering the kitchen.
+   */
+  duelTest?: boolean | "kitchen";
   /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
   extraHunter?: boolean;
   /**
@@ -1496,6 +1505,11 @@ function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
   if (options.overrunTest && blob.prepared.has(overrun)) {
     notes.push(
       "Snappy Litter! test: the quest is first on the Village Chief's 6★ board. This disc is not for play.",
+    );
+  }
+  if (options.duelTest && blob.prepared.has(chefDuel)) {
+    notes.push(
+      "Cook-off test: the Kitchen Board's Cook-off row is open from the start. This disc is not for play.",
     );
   }
   if (blob.pactIn && options.pactTest) {
