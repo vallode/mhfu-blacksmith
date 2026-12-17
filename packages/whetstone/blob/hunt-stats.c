@@ -45,7 +45,7 @@ extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into
 
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 /* damage.c's, where it's linked: the poison, paralysis, sleep and KO a hit builds. */
-__attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, u32 comrade, s32 *built);
+__attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, s32 *built);
 
 #define COLUMNS 4
 #define MINUTE (60 * SECOND)
@@ -141,12 +141,21 @@ static void most(u32 *v, u32 n) {
 static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   u8 *m = h->monster;
-  if (!m || h->damage <= 0 || !m[UNIT_KIND] || m[UNIT_TYPE] == RF_EM_ROCKS) return;
+  if (!m || h->damage < 0 || !m[UNIT_KIND] || m[UNIT_TYPE] == RF_EM_ROCKS) return;
   const s32 health = *(const s16 *)(m + UNIT_HP);
   const s32 at = column_of(h->hunter);
   if (at < 0 || health <= 0 || !h->attack || !h->zone) return;
   u32 *v = columns[at].v;
   const u32 comrade = (u32)at != own();
+  if (rf_hit_statuses) {
+    s32 built[4];
+    rf_hit_statuses(h, built);
+    for (u32 k = 0; k < 4; k++) {
+      if (built[k] > 0) v[S_POISON + k] += (u32)built[k];
+    }
+  }
+  /* A hit that takes no HP (Sleep S has no power) counts only the status it builds. */
+  if (!h->damage) return;
   const u32 defense = *(const u32 *)(m + MONSTER_DEFENSE);
   const int large = rf_em_is_large(rf_em_chunks, m[UNIT_TYPE]);
   u32 damage = rf_damage_taken((u32)h->damage, defense);
@@ -174,13 +183,6 @@ static void hit(u8 *arg) {
   if (element > 0 && element <= h->damage) {
     const u32 e = (u32)rf_ftoi(rf_mul_f(rf_float_n((u32)element), defense));
     v[S_ELEMENT] += e < damage ? e : damage;
-  }
-  if (rf_hit_statuses) {
-    s32 built[4];
-    rf_hit_statuses(h, comrade, built);
-    for (u32 k = 0; k < 4; k++) {
-      if (built[k] > 0) v[S_POISON + k] += (u32)built[k];
-    }
   }
 }
 

@@ -121,7 +121,12 @@ lavender, paralysis amber, sleep light blue, KO peach. The amount is what
 the hit adds to the monster's buildup, in the units of the
 [Bestiary](monsters.md#bestiary)'s tolerances. A status the monster is
 immune to shows nothing (a threshold below 1, as for KO on the small
-monsters that have none). Status numbers move and go with their number.
+monsters that have none), and nor does what the monster throws away: sleep,
+paralysis or KO while it's already asleep, paralysed or knocked out, and
+everything in the second after it falls asleep (`+0x4C0`). KO's tenth more
+comes from the Felyne Knock-Out meal skill. Status numbers move and go with their number. A
+hit that takes no HP but builds a status (Sleep S, whose motion value is 0)
+shows its status numbers on their own, the first where its number would be.
 Seen in PPSSPPHeadless on EU, with poison and paralysis forced onto a Yian
 Kut-Ku fight's hits.
 A number starts on screen even when the part it struck is over the top of it

@@ -168,7 +168,9 @@ for the next save. Deleting the file loses only the hunts older than the last
   hit's damage. Critical, negative and weak point hits are the damage
   numbers' (`rf_hit_look`, `blob/rf-util.h`), and so are the poison,
   paralysis, sleep and KO (`rf_hit_statuses`, `blob/damage.c`), which are 0
-  with [damage numbers](hud.md#damage-numbers) off.
+  with [damage numbers](hud.md#damage-numbers) off. They count only what the
+  monster takes in, as the status numbers show it. A hit that takes no HP
+  (Sleep S) counts only the status it builds, not as a hit.
 - **Health** is compared frame by frame, as the game has no one place for
   damage taken. A loss of three or more is a blow, and so is a smaller one
   equal to the hunter's last blow (`s16` at hunter `+0x3B8`): strong armor
