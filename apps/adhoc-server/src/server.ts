@@ -37,6 +37,12 @@
  *                     holds the leaderboards' tables too (stats.ts)
  *   DISCORD_APPLICATION_ID  the bot's application, to edit its reply once a
  *                     link is made (none without it)
+ *   RUNTIME_DIRECTORY where the PID file and control socket go, which systemd sets;
+ *                     without it the server can't hand over (handover.ts)
+ *
+ * `reload` as the first argument asks the running server to hand over to a new
+ * process instead, with these settings: nobody is dropped. Addresses and ports
+ * are the exception: the listening sockets go along as they are.
  */
 
 import { realpathSync } from "node:fs";
@@ -47,6 +53,21 @@ import { pathToFileURL } from "node:url";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify } from "./api.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
+import {
+  type Heir,
+  type ListenerName,
+  type PartName,
+  type Parts,
+  type ReloadReply,
+  Successor,
+  askReload,
+  isHeir,
+  listenForReload,
+  sayRunning,
+  stopReading,
+  takeOver,
+  writePidFile,
+} from "./handover.js";
 import { type HistoryFile, openHistory } from "./history.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
@@ -110,6 +131,11 @@ export interface Server {
   poPort: number;
   statsPort: number;
   statusPort: number;
+  /**
+   * Hands every connection, listening socket and all it knows to `to`, which
+   * has them once this resolves. Throws if that fails, with nothing left to go on with.
+   */
+  handOver(to: Successor): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -164,6 +190,11 @@ function readBody(req: http.IncomingMessage, max: number): Promise<string | unde
 
 /** A connection that won't read what it's sent is dropped past this much. */
 const OUT_LIMIT = 1 << 20;
+/**
+ * A handover waits this long for what connections were sent to leave this
+ * process: at once, but for one that has stopped reading, which is dropped.
+ */
+const DRAIN_MS = 300;
 
 /** What a server-sent events stream writes to. */
 export interface EventSink {
@@ -188,24 +219,18 @@ export function eventSender(res: EventSink, limit = OUT_LIMIT) {
   };
 }
 
-/**
- * Samples who's online into the leaderboards every `everyMs`, each sample
- * counting for that long; `known` says whether a hunter is still linked.
- */
+/** Samples who's online into the leaderboards, as often as `tracker` counts a sample for. */
 export function sampleBoards(
-  stats: StatsStore,
+  tracker: Tracker,
   presence: () => Presence[],
-  everyMs: number,
-  known?: (hunter: string) => boolean,
 ): ReturnType<typeof setInterval> {
-  const tracker = new Tracker(stats, Date.now, everyMs / 1000, known);
   const timer = setInterval(() => {
     try {
       tracker.sample(presence());
     } catch (error) {
       console.error(`leaderboards: ${(error as Error).message}`);
     }
-  }, everyMs);
+  }, tracker.everyS * 1000);
   timer.unref();
   return timer;
 }
@@ -225,7 +250,15 @@ export function onLinked(
   };
 }
 
-export async function startServer(options: ServerOptions): Promise<Server> {
+/** The parts only the server's timers feed: with those stopped, they're handed on before the players' pause. */
+const TIMED = new Set<PartName>(["tracker", "monitor", "releases"]);
+
+/**
+ * Starts a server, or as the `heir` goes on as the one that started this
+ * process: its connections, listening sockets and state. Its timers start
+ * only then, so nothing looks at an empty server first.
+ */
+export async function startServer(options: ServerOptions, heir = false): Promise<Server> {
   let store: SqliteStore | undefined;
   let linker: Linker | undefined;
   let marks: Marks | undefined;
@@ -270,36 +303,28 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     releasesTimer = setInterval(() => void reload(), RELEASES_EVERY_MS);
     releasesTimer.unref?.();
   }
+  const pacts = new Pacts();
+  const souls = new Souls();
   const hub = new Hub({
     ...options,
     linker,
     marks,
     events: events ?? options.events,
     releases: releases ?? options.releases,
-    pacts: new Pacts(),
-    souls: new Souls(),
+    pacts,
+    souls,
   });
   const live = store && new Live(store, () => hub.linkedOnline());
   let boardTimer: ReturnType<typeof setInterval> | undefined;
   const boardEvery = options.boardSampleMs ?? SAMPLE_MS;
-  if (statsStore && store && boardEvery > 0) {
-    const links = store;
-    boardTimer = sampleBoards(
-      statsStore,
-      () => hub.linkedPresence(),
-      boardEvery,
-      (id) => !!links.get(id),
-    );
-  }
-  const sockets = new Set<net.Socket>();
-  // Silent connections go (Hub.sweep).
-  const sweepTimer = setInterval(() => hub.sweep(), 1000);
-  sweepTimer.unref();
+  const tracker =
+    statsStore && boardEvery > 0
+      ? new Tracker(statsStore, Date.now, boardEvery / 1000, (id) => !!store!.get(id))
+      : undefined;
+  const socketOf = new Map<Link, net.Socket>();
+  let sweepTimer: ReturnType<typeof setInterval> | undefined;
 
-  const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
-    sockets.add(socket);
-    socket.setNoDelay(true);
-    socket.setKeepAlive(true, 30_000);
+  const linkOf = (socket: net.Socket): Link => {
     const link: Link = {
       ip: socket.remoteAddress,
       send(data) {
@@ -316,28 +341,30 @@ export async function startServer(options: ServerOptions): Promise<Server> {
         setTimeout(() => socket.destroy(), 5000).unref();
       },
     };
-    hub.open(kind, link);
+    socketOf.set(link, socket);
+    return link;
+  };
+  /** Feeds the hub what a connection it knows as `link` reads. */
+  const wire = (socket: net.Socket, link: Link) => {
     socket.on("data", (chunk) => hub.data(link, chunk));
     socket.on("error", () => {});
     socket.on("close", () => {
-      sockets.delete(socket);
+      socketOf.delete(link);
       hub.closed(link);
     });
   };
-
-  const listen = (server: net.Server | http.Server, port: number, host: string) =>
-    new Promise<number>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(port, host, () => resolve((server.address() as net.AddressInfo).port));
-    });
+  const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
+    socket.setNoDelay(true);
+    socket.setKeepAlive(true, 30_000);
+    const link = linkOf(socket);
+    hub.open(kind, link);
+    wire(socket, link);
+  };
 
   const ctl = net.createServer(accept("ctl"));
   const po = net.createServer(accept("po"));
-  const ctlPort = await listen(ctl, options.ctlPort, options.host);
-  const poPort = await listen(po, options.poPort, options.host);
 
   let stats: http.Server | undefined;
-  let statsPort = 0;
   let monitor: Monitor | undefined;
   let history: HistoryFile | undefined;
   if (options.statsPort !== undefined) {
@@ -350,17 +377,17 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     });
     const everyMs = options.sampleMs ?? 1000;
     let lastError = "";
-    history = options.historyFile
-      ? openHistory({
-          path: options.historyFile,
-          onError(error) {
-            // Said once, not every minute; the server goes on without it.
-            const text = String(error);
-            if (text !== lastError) console.error(`history ${options.historyFile}: ${text}`);
-            lastError = text;
-          },
-        })
-      : undefined;
+    if (options.historyFile)
+      history = openHistory({
+        path: options.historyFile,
+        resume: heir,
+        onError(error) {
+          // Said once, not every minute; the server goes on without it.
+          const text = String(error);
+          if (text !== lastError) console.error(`history ${options.historyFile}: ${text}`);
+          lastError = text;
+        },
+      });
     // The sample reads only totals and counts. The player table walks every
     // connection, so it's built only for an open dashboard, once a sample.
     let halls: ReturnType<typeof hub.counts>["halls"] = [];
@@ -409,7 +436,6 @@ export async function startServer(options: ServerOptions): Promise<Server> {
         };
       },
     });
-    monitor.start();
 
     stats = http.createServer((req, res) => {
       if (req.method !== "GET") {
@@ -450,12 +476,10 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       }
       res.writeHead(404).end();
     });
-    statsPort = await listen(stats, options.statsPort, options.statsHost);
   }
 
   // Anyone may ask, so it says little and holds few connections, briefly.
   let status: http.Server | undefined;
-  let statusPort = 0;
   if (options.statusPort !== undefined) {
     status = http.createServer((req, res) => {
       res.shouldKeepAlive = false;
@@ -499,8 +523,74 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     });
     status.maxConnections = 64;
     status.setTimeout(5000, (socket) => socket.destroy());
-    statusPort = await listen(status, options.statusPort, options.host);
   }
+
+  const startTimers = () => {
+    // Silent connections go (Hub.sweep).
+    sweepTimer = setInterval(() => hub.sweep(), 1000);
+    sweepTimer.unref();
+    monitor?.start();
+    if (tracker) boardTimer = sampleBoards(tracker, () => hub.linkedPresence());
+  };
+  const stopTimers = () => {
+    monitor?.stop();
+    for (const timer of [sweepTimer, boardTimer, eventsTimer, releasesTimer]) clearInterval(timer);
+  };
+
+  const listeners: Record<ListenerName, net.Server | http.Server | undefined> = {
+    ctl,
+    po,
+    stats,
+    status,
+  };
+  const parts: Parts = { pacts, souls, linker, tracker, monitor, releases };
+  const partNames = Object.keys(parts) as PartName[];
+  if (heir) {
+    const goOn: Heir = {
+      restore(state, partStates, handed) {
+        const links = handed.map((socket) => (socket ? linkOf(socket) : { send() {}, close() {} }));
+        hub.takeOver(state.hub, links);
+        for (const name of partNames)
+          if (partStates[name]) parts[name]?.takeOver(partStates[name] as never);
+        handed.forEach((socket, k) => {
+          if (socket && !socket.destroyed) wire(socket, links[k]!);
+          else hub.closed(links[k]!, "lost in the handover");
+        });
+        startTimers();
+        options.log?.(
+          `took over from ${state.release ?? "?"}: ${handed.length} connections, ` +
+            `${hub.counts().hunters} hunters, in ${Date.now() - state.at} ms`,
+        );
+        void history?.trim();
+      },
+      listener(name, server, accepted) {
+        const mine = listeners[name];
+        if (!mine) {
+          for (const socket of accepted) socket.destroy();
+          server.close();
+          return;
+        }
+        // Listening on the same handle, the one that came with it accepts nothing more.
+        mine.listen(server, () => {
+          for (const socket of accepted) if (!socket.destroyed) mine.emit("connection", socket);
+        });
+      },
+    };
+    await takeOver(goOn);
+  } else startTimers();
+  /** Has it listen, unless a takeover brought it listening, and gives its port; 0 without a server. */
+  const open = (server: net.Server | undefined, port = 0, host = "") =>
+    new Promise<number>((resolve, reject) => {
+      if (!server) return resolve(0);
+      const opened = () => resolve((server.address() as net.AddressInfo).port);
+      if (server.listening) return opened();
+      server.once("error", reject);
+      server.listen(port, host, opened);
+    });
+  const ctlPort = await open(ctl, options.ctlPort, options.host);
+  const poPort = await open(po, options.poPort, options.host);
+  const statsPort = await open(stats, options.statsPort, options.statsHost);
+  const statusPort = await open(status, options.statusPort, options.host);
 
   return {
     hub,
@@ -510,11 +600,62 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     poPort,
     statsPort,
     statusPort,
+    async handOver(to) {
+      const sendParts = (timed: boolean) =>
+        partNames.flatMap((name) => {
+          const part = TIMED.has(name) === timed ? parts[name] : undefined;
+          return part ? [to.send({ type: "part", name, state: part.handOver() })] : [];
+        });
+      // What can go first does, with the game still going on.
+      stopTimers();
+      await history?.close();
+      await Promise.all(sendParts(true));
+      const open = Object.entries(listeners).filter(([, server]) => server);
+      await Promise.all(
+        open.map(([name, server]) =>
+          to.send({ type: "listener", name: name as ListenerName }, server),
+        ),
+      );
+      await to.listensOn(open.length);
+      for (const [, server] of open) server!.close();
+      // Whoever is asking for something asks the next server again; an open dashboard by itself.
+      stats?.closeAllConnections();
+      status?.closeAllConnections();
+
+      // Now everyone's pause begins: nothing more is read, and what they were sent goes out.
+      const at = Date.now();
+      for (const [link, socket] of socketOf) {
+        const rest = stopReading(socket);
+        if (rest) hub.data(link, rest);
+      }
+      hub.flushAll();
+      // One the hub has closed isn't handed over, so its last bytes can take their time.
+      const sending = (s: net.Socket) => s.writableLength > 0 && !s.writableEnded;
+      while (Date.now() - at < DRAIN_MS && [...socketOf.values()].some(sending)) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        hub.flushAll();
+      }
+      const { state, links } = hub.handOver();
+      // Not awaited one by one: Node sends them in order.
+      const sent = sendParts(false);
+      sent.push(to.send({ type: "state", state: { hub: state, release: options.release, at } }));
+      for (const link of links) {
+        const socket = socketOf.get(link);
+        const whole = socket && !socket.destroyed && !socket.writableEnded;
+        // Gone, or it has stopped reading: the next server tells the others.
+        if (!whole || socket.writableLength > 0) socket?.destroy();
+        sent.push(to.send({ type: "conn" }, socket?.destroyed ? undefined : socket));
+      }
+      await Promise.all(sent);
+      await to.taken();
+      store?.close();
+      statsStore?.close();
+    },
     async close() {
-      for (const socket of sockets) socket.destroy();
+      for (const socket of socketOf.values()) socket.destroy();
       // The minute under way is saved, so a restart loses none of it.
       monitor?.flush();
-      monitor?.stop();
+      stopTimers();
       await history?.close();
       stats?.closeAllConnections();
       status?.closeAllConnections();
@@ -523,18 +664,19 @@ export async function startServer(options: ServerOptions): Promise<Server> {
           (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
         ),
       );
-      clearInterval(sweepTimer);
-      if (boardTimer) clearInterval(boardTimer);
-      if (eventsTimer) clearInterval(eventsTimer);
-      if (releasesTimer) clearInterval(releasesTimer);
       store?.close();
       statsStore?.close();
     },
   };
 }
 
+/** The directory systemd gives the service for its state, or for as long as it runs, if it's one. */
+const systemdDir = (kind: "STATE" | "RUNTIME") =>
+  process.env[`${kind}_DIRECTORY`]?.split(":")[0] || undefined;
+
 function fromEnv(): ServerOptions {
   const env = process.env;
+  const stateDir = systemdDir("STATE");
   const max = Number(env.INTEREST_MAX ?? 0);
   const nearest = Number(env.INTEREST_NEAREST ?? 0) || max;
   return {
@@ -544,9 +686,7 @@ function fromEnv(): ServerOptions {
     statsHost: env.STATS_HOST ?? "127.0.0.1",
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
     statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
-    historyFile:
-      env.HISTORY_FILE ??
-      (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "history.jsonl") : undefined),
+    historyFile: env.HISTORY_FILE ?? (stateDir ? join(stateDir, "history.jsonl") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
@@ -566,9 +706,7 @@ function fromEnv(): ServerOptions {
         : undefined,
     welcome: (env.WELCOME ?? DEFAULT_WELCOME) || undefined,
     linkSecret: env.LINK_SECRET || undefined,
-    linkDb:
-      env.LINK_DB ??
-      (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "links.db") : "links.db"),
+    linkDb: env.LINK_DB ?? (stateDir ? join(stateDir, "links.db") : "links.db"),
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
     earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL),
     eventQuestsDir: env.EVENT_QUESTS_DIR || undefined,
@@ -577,16 +715,79 @@ function fromEnv(): ServerOptions {
   };
 }
 
-// Run as the entry point (tsx src/server.ts, or node server.mjs through the release symlink).
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+async function main(): Promise<void> {
+  const dir = systemdDir("RUNTIME");
+  if (process.argv[2] === "reload") {
+    if (!dir) throw new Error("reload needs RUNTIME_DIRECTORY, the running server's");
+    const { ok, message } = await askReload(dir);
+    console.log(message);
+    process.exitCode = ok ? 0 : 1;
+    return;
+  }
+
+  const heir = isHeir();
   const options = { ...fromEnv(), log: (line: string) => console.log(line) };
-  const server = await startServer(options);
+  const server = await startServer(options, heir);
   console.log(
     `ad hoc server on ${options.host}: control ${server.ctlPort}, relay ${server.poPort}` +
       (server.statsPort ? `; stats on http://${options.statsHost}:${server.statsPort}/stats` : "") +
       (server.statusPort ? `; status on port ${server.statusPort}` : ""),
   );
+
+  let leaving = false;
+  const leave = (code: number) => {
+    leaving = true;
+    // Not before the asking process has its answer and has ended, or systemd calls the reload
+    // failed; time for a closed connection's last bytes, too.
+    setTimeout(() => process.exit(code), 1000);
+  };
+  let reloading = false;
+  const reload = async (env: NodeJS.ProcessEnv): Promise<ReloadReply> => {
+    if (reloading) return { ok: false, message: "already handing over" };
+    reloading = true;
+    let next: Successor;
+    try {
+      next = await Successor.start(process.argv[1]!, env);
+    } catch (error) {
+      reloading = false;
+      const message = `still running ${options.release}: the next server failed, ${(error as Error).message}`;
+      console.error(message);
+      return { ok: false, message };
+    }
+    // Its path is the next server's from here on, whichever way that one starts.
+    control?.close();
+    const restart = (why: string): ReloadReply => {
+      const message = `restarting: ${why}`;
+      console.error(message);
+      next.stop();
+      leave(1); // systemd starts it
+      return { ok: true, message };
+    };
+    if (!next.compatible) {
+      await server.close();
+      return restart("this release can't take over from the last");
+    }
+    try {
+      await server.handOver(next);
+    } catch (error) {
+      return restart(`the handover failed, ${(error as Error).message}`);
+    }
+    next.release();
+    leave(0);
+    return { ok: true, message: "handed over" };
+  };
+  const control = dir ? listenForReload(dir, reload) : undefined;
+  if (dir) writePidFile(dir);
+  if (heir) sayRunning();
+
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => void server.close().then(() => process.exit(0)));
+    process.on(signal, () => {
+      if (leaving) process.exit();
+      void server.close().then(() => process.exit(0));
+    });
   }
 }
+
+// Run as the entry point (tsx src/server.ts, or node server.mjs through the release symlink).
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+  await main();

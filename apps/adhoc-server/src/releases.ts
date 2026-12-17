@@ -68,6 +68,11 @@ export function isReleaseAsk(payload: Uint8Array): boolean {
   );
 }
 
+/** What Releases.handOver gives. */
+export interface ReleasesState {
+  newest?: string;
+}
+
 export class Releases {
   private latest?: string;
   /** The RELEASE naming it, built once. */
@@ -84,6 +89,15 @@ export class Releases {
 
   get newest(): string | undefined {
     return this.latest;
+  }
+
+  /** The newest one, for the process that takes over (handover.ts), until it has read it itself. */
+  handOver(): ReleasesState {
+    return { newest: this.latest };
+  }
+
+  takeOver({ newest }: ReleasesState): void {
+    if (newest && !this.latest) this.set(newest);
   }
 
   /** The RELEASE for a RELEASE_ASK (`isReleaseAsk`), or undefined: no newer release, or not a version. */

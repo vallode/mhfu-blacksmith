@@ -203,7 +203,8 @@ can stand in for them. On top:
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
 (`test/hub.test.ts` drives it with bytes); `src/server.ts` is the TCP
-listeners around it (`test/server.test.ts` runs two clients through it).
+listeners around it (`test/server.test.ts` runs two clients through it);
+`src/handover.ts` moves it all to another process.
 
 ## Playing on it
 
@@ -234,7 +235,9 @@ accepted, and a socket that stops reading is dropped past 1 MB of output.
 
 - `pnpm --filter adhoc-server test`: the hub's unit tests, seeded fuzzing of
   the hub (`test/fuzz.test.ts`) and of the real TCP layer
-  (`test/tcp-fuzz.test.ts`).
+  (`test/tcp-fuzz.test.ts`), and handovers (`test/handover.test.ts`): a hub
+  handed over at random moments against one that never is, and real releases
+  following each other under players.
 - `differential`, below, against the stock server.
 - `pnpm --filter adhoc-server soak --seconds 1800 --players 60`
   (`scripts/soak.ts`): a server started apart, under churning players who
@@ -287,15 +290,38 @@ server › Run workflow does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
 needs only Node 26) and sends it over SSH to the CX33. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
-`current` at it, restarts the service and waits for the new release to answer;
+`current` at it, reloads the service and waits for the new release to answer;
 if it doesn't within 15 s, it switches back to the last one and the job fails
-with the release's log. It keeps the last five. Players in a session drop and
-rejoin when it restarts.
+with the release's log. It keeps the last five.
 
 The job's key can do nothing else: its `authorized_keys` line forces
 `receive.sh` and turns off shells, port forwarding and the rest, and the
-deploy user's only sudo is restarting the service. The server itself runs as
+deploy user's only sudo is reloading and restarting the service. The server itself runs as
 a user that owns nothing.
+
+### Nobody is dropped
+
+`systemctl reload adhoc-server`, which every deploy uses, changes the server
+under its players (`src/handover.ts`). The running server starts the next one
+and, once that's ready, hands it every open socket, the listening ones too,
+and all it knows (groups, pact votes, Soullink's health, links waiting for
+their buttons, the dashboard's samples), then ends. No connection closes, so
+PPSSPP and the game see only a pause: mostly 12 to 20 ms, 72 ms at worst, with
+74 players, **measured** on Debian 13 in a container with 64 of them moving. What arrives in it waits
+in the kernel, and nothing is lost.
+
+- A release that doesn't start changes nothing: the old one runs on, and the
+  deploy fails.
+- A connection that has stopped reading (an app Android froze, its buffers
+  full) is dropped: what it was still to be sent can't be handed over. If
+  there is one, everyone's pause is 300 ms.
+- The new release reads state the old one wrote. A change it can't allow for
+  raises `STATE_VERSION`, and that one deploy restarts plainly;
+  `test/handover.test.ts` fails if a change forgets to. A new part of the
+  server with something to hand on is added to `PartStates`, and the type
+  check names the places it's missing from.
+- A crash, `systemctl restart`, running setup.sh or rebooting still drop
+  everyone: discs in the village rejoin, but a hall or a quest is over.
 
 ### Setting it up, once
 
@@ -340,7 +366,8 @@ and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
 run setup.sh again for that. Back `links.db` up off the machine.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
-server, then `systemctl restart adhoc-server`. `journalctl -u adhoc-server`
+server, then `systemctl reload adhoc-server`, which drops nobody (addresses
+and ports are the exception: those need `restart`). `journalctl -u adhoc-server`
 shows its log (`sudo journalctl -u adhoc-server --since -1h | grep <MAC>` for
 one player), a line for each step a player takes getting online:
 
@@ -355,6 +382,8 @@ one player), a line for each step a player takes getting online:
 - `relay <MAC>: first socket`: PPSSPP's relay is on. A player with no such
   line (`relay sockets 0` when they leave) has it off, so no ghost or link
   packet reaches the server.
+- `took over from <release>: N connections, M hunters, in T ms`: a deploy or
+  reload, and how long players' pause was.
 - `logout <MAC> after N s: <reason>; group, relay sockets, hunter`, and
   `relay from ... dropped` / `control from ... dropped before login`: why a
   connection ended.
@@ -368,7 +397,8 @@ entered`: a link asked for with no `enter` line never reached the server
 
 `ssh -i adhoc-server-deploy deploy@<server> status`, with the
 deploy key, shows the running release and its stats. Running setup.sh again
-is safe, and is how a changed `receive.sh` or unit, or a new key, gets there.
+is safe, and is how a changed `receive.sh` or unit, or a new key, gets there;
+it restarts the server, so do it when nobody is on.
 
 ## Where it can run
 

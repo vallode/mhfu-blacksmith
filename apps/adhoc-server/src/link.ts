@@ -284,6 +284,14 @@ export function addressKey(addr: string): string {
     .join(":")}::/64`;
 }
 
+/** What Linker.handOver gives: what isn't in the store. */
+export interface LinkerState {
+  waiting: Map<string, Waiting>;
+  waitingFor: Map<string, string>;
+  challenges: Map<string, { id: string; nonce: Uint8Array; at: number }>;
+  wrong: Map<string, { count: number; since: number }>;
+}
+
 /** The wrong-entry count of everyone together. */
 const ALL = "all";
 
@@ -303,6 +311,22 @@ export class Linker {
     this.store = options.store;
     this.now = options.now ?? Date.now;
     this.random = options.random ?? ((n) => new Uint8Array(randomBytes(n)));
+  }
+
+  /**
+   * The links waiting for their buttons, challenges and wrong tries, for the process that
+   * takes over (handover.ts); `takeOver` goes on with them.
+   */
+  handOver(): LinkerState {
+    const { waiting, waitingFor, challenges, wrong } = this;
+    return { waiting, waitingFor, challenges, wrong };
+  }
+
+  takeOver(state: LinkerState): void {
+    this.waiting = state.waiting;
+    this.waitingFor = state.waitingFor;
+    this.challenges = state.challenges;
+    this.wrong = state.wrong;
   }
 
   /**
