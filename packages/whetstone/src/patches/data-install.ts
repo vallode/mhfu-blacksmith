@@ -34,7 +34,7 @@
  * for a save that has the option on.
  *
  * And the title screen loses its two ways in, and DOWNLOAD, as on
- * FUComplete (whose own code builds those menus anew):
+ * FUComplete:
  *
  * - The Game Menu (`demo_task`, EU 0x09A61530) lists six entries, DOWNLOAD
  *   and DATA INSTALL the last two, each only starting a task of its own
@@ -43,7 +43,10 @@
  *   down (0x09A616B0, `slti $v0, $v0, 6`), the confirm's jump table
  *   (0x09A617F8, `sltiu $at, $v0, 6`) and the drawing (0x09A61B2C,
  *   `slti $v1, $s2, 6`) each go two fewer, so it lists four. A save left
- *   on either shows none picked until the cursor moves.
+ *   on either shows none picked until the cursor moves. The four are spread
+ *   over the six's place, as FUComplete's overlay has them: from y 88, not
+ *   70 (0x09A61948, `li $s0, 70`), and 40 apart, not 32 (0x09A61B38,
+ *   `addiu $s0, 0x20`). The picked one's bar is placed from the same y.
  * - Options (`option_task`) has eight rows on EU and US (LANGUAGE first)
  *   and seven on JP, DATA INSTALL the one before DEFAULT SETTINGS, which
  *   the cursor skips when every setting is already its default (EU
@@ -120,13 +123,18 @@ const BGEZ_V0 = 0x04410000;
 const BNEZ_V0 = 0x14400000;
 const B = 0x10000000;
 
-/** The Game Menu's six entries, in `demo_task`; each site's word to change is its second. */
+/** The Game Menu's six entries, in `demo_task`. */
 const MENU_UP = sig([0x8c420498, BGEZ_V0, NOP, 0x24020005, B, 0xac620000]); // lw; bgez; nop; li $v0, 5; b; sw $v0, 0($v1)
 const MENU_DOWN = sig([0x8c420498, 0x28420006, BNEZ_V0, NOP, B, 0xac600000]); // lw; slti $v0, $v0, 6; bnez; nop; b; sw $zero, 0($v1)
 const MENU_CONFIRM = sig([0x8c420498, 0x2c410006, 0x10200000, NOP]); // lw; sltiu $at, $v0, 6; beqz $at; nop
 const MENU_DRAW = sig([0x26520001, 0x2a430006, 0x26310002, 0x14600000, 0x26100020]); // addiu $s2, 1; slti $v1, $s2, 6; addiu $s1, 2; bnez $v1; addiu $s0, 0x20
+/** Before the drawing loop: `lui $s1, …; move $s2, $zero; addiu $s1, …; li $s0, 70`, the first entry's y. */
+const MENU_TOP = sig([null, 0x00009021, null, 0x24100046]);
 /** The entries left: NEW GAME, CONTINUE, GALLERY and OPTIONS. */
 const MENU_ENTRIES = 4;
+/** Where FUComplete draws its four: the first one's y, and how far apart they are. */
+const MENU_TOP_Y = 88;
+const MENU_SPACING = 40;
 
 /**
  * The download's code in the EBOOT: its first function's first words, and
@@ -258,7 +266,7 @@ function findDrawStep(o: LoadedOverlay, rows: number): DrawStep[] {
 }
 
 export interface Sites {
-  menu: { up: number; down: number; confirm: number; draw: number };
+  menu: { up: number; down: number; confirm: number; top: number; draw: number };
   options: {
     /** The install row's number on the cursor; DEFAULT SETTINGS is the next. */
     install: number;
@@ -271,12 +279,16 @@ export interface Sites {
 }
 
 export function findMenu(demoTask: LoadedOverlay): Sites["menu"] | string {
-  const [up, down, confirm, draw] = [MENU_UP, MENU_DOWN, MENU_CONFIRM, MENU_DRAW].map((s) =>
-    one(demoTask, s),
-  );
-  if (up == null || down == null || confirm == null || draw == null)
+  const [up, down, confirm, top, draw] = [
+    MENU_UP,
+    MENU_DOWN,
+    MENU_CONFIRM,
+    MENU_TOP,
+    MENU_DRAW,
+  ].map((s) => one(demoTask, s));
+  if (up == null || down == null || confirm == null || top == null || draw == null)
     return "the Game Menu's six entries weren't found";
-  return { up, down, confirm, draw };
+  return { up, down, confirm, top, draw };
 }
 
 export function findOptions(optionTask: LoadedOverlay): Sites["options"] | string {
@@ -430,6 +442,9 @@ export function patchDataInstall(
   demo.writeUInt32LE(0x28420000 | MENU_ENTRIES, inDemo(menu.down + 4));
   demo.writeUInt32LE(0x2c410000 | MENU_ENTRIES, inDemo(menu.confirm + 4));
   demo.writeUInt32LE(0x2a430000 | MENU_ENTRIES, inDemo(menu.draw + 4));
+  // And the four spread out over the six's place.
+  demo.writeUInt32LE(0x24100000 | MENU_TOP_Y, inDemo(menu.top + 12));
+  demo.writeUInt32LE(0x26100000 | MENU_SPACING, inDemo(menu.draw + 16));
 
   const opt = edits.overlay(optionTask);
   const inOpt = (vaddr: number) => vaddr - optionTask.ovl.loadBase;

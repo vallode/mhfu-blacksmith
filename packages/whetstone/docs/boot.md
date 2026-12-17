@@ -157,8 +157,7 @@ nothing is read from an install, even for a save that has it on. The loader's re
 either patch alone keeps the install out; this one also covers discs
 without Faster loading.
 
-And the title screen no longer offers it, or DOWNLOAD, as on FUComplete
-(whose own loader builds those menus anew):
+And the title screen no longer offers it, or DOWNLOAD, as on FUComplete:
 
 - The Game Menu (`demo_task.ovl`, EU 0x09A61530) lists NEW GAME, CONTINUE,
   GALLERY and OPTIONS: its four counts of six entries (the wrap up, the
@@ -168,7 +167,9 @@ And the title screen no longer offers it, or DOWNLOAD, as on FUComplete
   DOWNLOAD asked to connect and fetched event quests and bonus content from
   Capcom's servers, long gone. Downloaded quests already in a save are read
   from the save as before. A save left with the cursor on either shows none
-  picked until it moves.
+  picked until it moves. The four are spread over the place of the six: the
+  first at y 88, not 70 (EU 0x09A61948), and 40 apart, not 32 (0x09A61B38),
+  the same words as FUComplete's `demo_task.ovl` has.
 - Options (`option_task.ovl`) has its DATA INSTALL row taken out, between
   BACKGROUND LOADING and DEFAULT SETTINGS: eight rows on EU and US, seven
   on JP (no LANGUAGE). The cursor's up and down step over it, and the
