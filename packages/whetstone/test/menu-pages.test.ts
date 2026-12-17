@@ -64,7 +64,6 @@ function game({ town = false } = {}) {
     rf_monsters: 0x09c121b0,
     rf_em_chunks: 0x09bb89b0,
     rf_hud_frame: 0x0882ac18,
-    rf_hud_cap: 0x0882a9dc,
     rf_hud_fill: 0x0882d6f0,
     rf_map_shows: 0x08844578,
     rf_hud_sprite: 0x0882af70,
