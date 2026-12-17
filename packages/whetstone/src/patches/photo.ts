@@ -360,16 +360,14 @@ export function findPhotoExterns(
  * or not.
  */
 export function dimsPause(disc: {
-  /** The code loader went in, and whether lean (without the START menu entry). */
+  /** The code loader went in. */
   loader: boolean;
-  lean: boolean;
-  /** Photo mode's code was found, and whether it's on: a lean loader leaves it out when it's off. */
+  /** Photo mode's code was found, so it went in, on or for the START menu to turn on. */
   photo: boolean;
-  photoOn: boolean;
   /** The Hunter's Pact went in. */
   pact: boolean;
 }): boolean {
-  return disc.loader && (disc.pact || (disc.photo && (disc.photoOn || !disc.lean)));
+  return disc.loader && (disc.pact || disc.photo);
 }
 
 /** Patches the dimming in `eboot` (a copy to edit) to draw only for the game's own pause. */

@@ -104,17 +104,14 @@ test("the pause is found where photo mode's own code isn't", () => {
 });
 
 test("the dimming is patched for photo mode's code and for the Hunter's Pact", () => {
-  const off = { loader: true, lean: false, photo: true, photoOn: false, pact: false };
-  // The START menu entry can turn photo mode on, so its code is in.
+  const off = { loader: true, photo: true, pact: false };
+  // On or off, the START menu entry can turn photo mode on, so its code is in.
   assert.equal(dimsPause(off), true);
-  const lean = { ...off, lean: true };
-  assert.equal(dimsPause(lean), false);
-  assert.equal(dimsPause({ ...lean, photoOn: true }), true);
   // The pact stops the game without photo mode's code.
-  assert.equal(dimsPause({ ...lean, pact: true }), true);
   assert.equal(dimsPause({ ...off, photo: false, pact: true }), true);
+  assert.equal(dimsPause({ ...off, photo: false }), false);
   // No code loader, no blob to stop the game.
-  assert.equal(dimsPause({ ...off, photoOn: true, pact: true, loader: false }), false);
+  assert.equal(dimsPause({ ...off, pact: true, loader: false }), false);
 });
 
 test("the patched dimming draws for the game's pause only, and keeps the frame", () => {

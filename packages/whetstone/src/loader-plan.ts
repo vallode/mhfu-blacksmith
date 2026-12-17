@@ -44,17 +44,15 @@ export interface LoaderPlan {
   context: StaticContext;
   /** For what a mod has to say before the loader's report. */
   reports: Report[];
-  /** What's linked in every loader, the runtime first. */
+  /** What's linked for the options that are on, the runtime first. */
   objects: BlobObject[];
   /**
    * The features that are off but go in so the START menu can turn them on,
-   * and the menu itself: left out if the loader doesn't fit with them.
+   * and the menu itself, linked after `objects`.
    */
   optional: BlobObject[];
   externs: Record<string, number>;
   data: Record<string, Buffer>;
-  /** The tables that are left out with `optional`. */
-  optionalData: Set<string>;
   /** The game hooks' sites, found once, or why not. */
   sites: HookSites | string;
   /** The pad hook's sites at least: Poogie and key quests don't wait on the HUD and reward code matching. */
@@ -126,7 +124,6 @@ export function linkPart(
   to.push(...part.objects);
   Object.assign(plan.externs, part.externs);
   Object.assign(plan.data, part.data);
-  if (to === plan.optional) for (const name in part.data) plan.optionalData.add(name);
   return part;
 }
 

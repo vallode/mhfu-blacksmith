@@ -387,9 +387,19 @@ export interface CodeLoaderReport extends Report {
 }
 
 /**
+ * A blob past `BLOB_ROOM`, or a loader past the cave's free words: no disc is
+ * made, rather than one that leaves features out. See "Room" in
+ * `docs/code-loader.md`.
+ */
+export class LoaderRoomError extends Error {
+  override name = "LoaderRoomError";
+}
+
+/**
  * Adds the loader to the EBOOT and the linked blob to the disc. The report
  * says whether it was applied: it isn't when the EBOOT wasn't loaded or any
- * code doesn't match.
+ * code doesn't match. A blob or loader too big for its room throws
+ * (`LoaderRoomError`), having changed nothing.
  */
 export function addCodeLoader(
   vanillaEboot: Buffer | null,
@@ -472,7 +482,11 @@ export function addCodeLoader(
     { ...options.data, ...(hooks && { [HOOK_CODE]: placeHookCode }) },
   );
   if (blob.image.length > BLOB_ROOM) {
-    return skipped(`the blob is ${blob.image.length} bytes, and ${BLOB_ROOM} are free`);
+    throw new LoaderRoomError(
+      `The blob is ${blob.image.length} bytes, ${blob.image.length - BLOB_ROOM} past its room ` +
+        `(BLOB_ROOM, ${BLOB_ROOM}): no disc is made. Turn options off, or see "Room" in ` +
+        `Whetstone's docs/code-loader.md.`,
+    );
   }
   const room = Math.ceil(blob.image.length / BLOCK_ALIGN) * BLOCK_ALIGN;
   const addresses: LoaderAddresses = {
@@ -488,7 +502,10 @@ export function addCodeLoader(
   const words = assembleLoader(0, addresses).code.length;
   const caveFree = space.freeCaveWords;
   if (words > caveFree) {
-    return skipped(`the loader needs ${words} cave words, and ${caveFree} are free`);
+    throw new LoaderRoomError(
+      `The code loader needs ${words} words of the Guild Card cave, and ${caveFree} are free: ` +
+        `no disc is made. See "If the cave runs out" in Whetstone's docs/code-loader.md.`,
+    );
   }
   space.commit();
   const at = space.allocateCave(words);

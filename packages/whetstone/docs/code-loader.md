@@ -51,19 +51,20 @@ download's `sceHttp`/`sceSsl`), are open questions there.
 
 ### Room
 
-A blob over `BLOB_ROOM` still makes a disc, and only the run's log says so.
-The loader goes in without the START menu entry and everything that goes with
-it. It's left out altogether if that's still too big, or if every part of the
-blob goes with the menu. Two checks catch it:
+A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
+([If the cave runs out](#if-the-cave-runs-out)), makes no disc:
+`addCodeLoader` throws a `LoaderRoomError` that says by how much, and the web
+app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 430 KB to be left for what's built per disc (427 KB on EU with the
-  defaults on 2026-12-16, 379 KB at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
-  368 KB on EU with event quests in, when this was lowered from 448 KB to 404 KB, which let an overflow through).
-  randomfu's test of the same name adds its own objects, and runs only with
-  `pnpm test:randomfu`.
-- `pnpm check:discs` fails on any disc with something that didn't fit, and on
-  a disc with the defaults that leaves anything out.
+  requires 430 KB to be left for what's built per disc (427 KB on EU and
+  435,795 bytes on JP with the defaults on 2026-12-16; 379 KB at #743: the
+  village ghosts' meshes 198 KB, the Bestiary 84 KB; it was lowered from
+  448 KB to 404 KB, which let an overflow through). It can't see a per-disc
+  table that grows, so raise it when one does. randomfu's test of the same
+  name adds its own objects, and runs only with `pnpm test:randomfu`.
+- `pnpm check:discs` fails on any disc that isn't made, and on a disc with
+  the defaults that leaves anything out.
 
 With the defaults at #743 the blob is 1,349,212 bytes on EU and US
 (1,349,248 on JP, 1,348,992 on FUC): 383 KB of code, 96 KB of data, 490 KB
@@ -979,9 +980,6 @@ in `CALL_ORDER` is refused (`menuCallGroups` throws), and
 A group may share a call an earlier one took, rather than hooking it
 twice: the menu features' by address (a later taker's site is left unset,
 as it always was), the pact's and a randomizer's by address and file.
-The groups that go in with the START menu entry are `optional`: a lean
-loader (one that doesn't fit with them) leaves them out, and every site
-they name is `NO_SITE` there.
 
 `menu.c` gives the label "Whetstone" only when a feature has added a
 setting. While the list's cursor is on it and the help bar shows (`+0x5E8`
