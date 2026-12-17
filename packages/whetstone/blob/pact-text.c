@@ -91,7 +91,7 @@ static u32 break_damage(const u8 *m, const u8 *b) {
   u32 need = 0;
   for (u32 p = 0; p < PARTS; p++) {
     if (!((parts >> p) & 1)) continue;
-    const s32 c = *(const s16 *)(m + PART_COUNTER + p * 8);
+    const s32 c = *(const s16 *)(m + MONSTER_FLINCH + p * 8);
     if (c <= 0) {
       if (all) return 0;
       continue;
@@ -116,9 +116,9 @@ static int find_break(u8 *q) {
   u8 *manager = *rf_monsters;
   if (!rf_in_ram_words(manager)) return 0;
   const u8 *m = 0;
-  for (u32 s = 0; s < HUNT_SLOTS && !m; s++) {
+  for (u32 s = 0; s < MANAGER_SLOTS && !m; s++) {
     const u8 *e = *(u8 **)(manager + MANAGER_MONSTERS + s * 4);
-    if (rf_in_ram_words(e) && (e[4] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
+    if (rf_in_ram_words(e) && (e[UNIT_FLAGS] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
   }
   if (!m || rf_monster_is_siege(m)) return 0;
   const u32 hp = (u32) * (const s16 *)(m + UNIT_HP_MAX);
@@ -225,7 +225,7 @@ static void list_offer(u8 *q, const rf_offer *o) {
  * quest (seal() clears the loader's cache).
  */
 static void list_in_text(u8 *header) {
-  const u32 table = *(u32 *)(header + H_STRINGS);
+  const u32 table = *(u32 *)(header + QFILE_STRINGS);
   if (!in_file(table) || (table & 3) || !listed_at) return;
   listed[--listed_at] = 0; /* the last line's break */
   for (u32 lang = 0; lang < LANGUAGES; lang++) {

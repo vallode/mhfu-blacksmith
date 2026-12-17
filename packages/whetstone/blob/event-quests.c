@@ -36,20 +36,13 @@
  * changes the boards at the next load (see `shown`).
  */
 #include "beacon.h"
+#include "net.h"
 #include "rf.h"
 
 /* Found per disc. */
 extern const u8 rf_events_site[];  /* hook 8's site: the save task's call to load */
 extern const u8 rf_events_title[]; /* title(task, quest, slot) */
-extern u8 *const rf_events_state[];
-extern const u8 rf_events_link[];
-extern const u8 rf_events_pdp_create[];
-extern const u8 rf_events_pdp_delete[];
-extern const u8 rf_events_pdp_send[];
-extern const u8 rf_events_pdp_recv[];
-extern const u8 rf_events_ether[];
 /* Constants, not addresses. */
-extern const u8 rf_events_online[]; /* the network state's online word's offset (bit 0) */
 extern const u8 rf_events_slots[];  /* the save's download slots: 6, FUComplete 18 */
 extern const u8 rf_events_stride[]; /* and each one's bytes: 0x6810, FUComplete 0x22B0 */
 /* FUComplete's slot stub, which its PRELOAD.BIN loads at boot (0x08A35FF0); 0 on other discs. */
@@ -59,9 +52,6 @@ extern u8 rf_events_fuc_stub[] __attribute__((weak)); /* written: not const */
 #define MAX_SLOTS 18
 
 /* The packets (apps/adhoc-server/src/events.ts). */
-#define EVENTS_PORT 20104 /* hunter marks' is 20103 */
-#define MAGIC 0x314b4e4c  /* 'LNK1' */
-#define HEADER 8
 #define EVENTS_ASK 13
 #define EVENTS_LIST 14
 #define EVENTS_GET 15
@@ -75,7 +65,6 @@ extern u8 rf_events_fuc_stub[] __attribute__((weak)); /* written: not const */
 #define PART_BYTES 1024
 #define PARTS ((QUEST_MAX + PART_BYTES - 1) / PART_BYTES)
 #define QUEST_MAGIC 0x4c   /* a plain quest's first word: its header's offset */
-#define QUEST_ID 100       /* u16: the quest's ID */
 #define FIRST_ID 60000     /* an event quest's */
 #define LAST_ID 60999
 
@@ -83,10 +72,6 @@ extern u8 rf_events_fuc_stub[] __attribute__((weak)); /* written: not const */
 #define ASK_EVERY 150      /* frames between asks until a list is heard: 5 s */
 #define ASK_AGAIN 9000     /* and after: 5 minutes */
 #define GET_EVERY 2        /* frames between asks for a part */
-#define WOULD_BLOCK 0x80410709
-#define NET_UP 1
-#define NET_PROGRESS 5
-#define NET_ALL_UP 4
 #define SOCKET_BUFFER 0x2000
 #define READS 4
 
@@ -143,28 +128,19 @@ static void set(struct quest *to, const struct quest *from) {
   to->version = from->version;
 }
 
-/* Online, and the game's ad hoc net all up (hunter-marks.c's). */
-static int online(void) {
-  const u8 *state = *rf_events_state;
-  return state && (*(const u32 *)(state + (u32)rf_events_online) & 1) &&
-         rf_events_link[0] == NET_UP && rf_events_link[NET_PROGRESS] == NET_ALL_UP;
-}
-
 static void close_socket(void) {
-  if (sock >= 0) ((s32(*)(s32, u32))rf_events_pdp_delete)(sock, 0);
-  sock = -1;
+  sock = rf_net_close(sock);
   heard = 0;
 }
 
 /* A link packet to the beacon: its header, then `body` (at most 4 bytes). */
 static void to_beacon(u32 type, u32 body, u32 size) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 out[(HEADER + 4) / 4]; /* static: the pad hook's stack is the game's */
-  out[0] = MAGIC;
+  static u32 out[(RF_LINK_HEADER + 4) / 4]; /* static: the pad hook's stack is the game's */
+  out[0] = RF_LINK_MAGIC;
   out[1] = type;
   out[2] = body;
-  rf_call8(rf_events_pdp_send, (u32)sock, (u32)beacon, EVENTS_PORT, (u32)out, HEADER + size, 0, 1,
-           0);
+  rf_net_send(sock, beacon, NET_PORT_EVENTS, out, RF_LINK_HEADER + size);
 }
 
 /* The incoming quest into files[fetching], its first word last. */
@@ -195,7 +171,7 @@ static u32 take_list(const u8 *body, u32 length) {
       q.id = e[0] | e[1] << 8;
       q.size = e[2] | e[3] << 8;
       q.version = e[4] | e[5] << 8 | e[6] << 16 | (u32)e[7] << 24;
-      if (q.id < FIRST_ID || q.id > LAST_ID || q.size < QUEST_ID + 2 || q.size > QUEST_MAX) continue;
+      if (q.id < FIRST_ID || q.id > LAST_ID || q.size < QFILE_ID + 2 || q.size > QUEST_MAX) continue;
       u32 done = 0;
       for (u32 k = 0; k < EVENTS_MAX; k++) done |= placed[k].size && placed[k].id == q.id;
       for (u32 k = 0; k < EVENTS_MAX && !done; k++) {
@@ -237,7 +213,7 @@ static void take_part(const u8 *body, u32 length) {
   for (u32 b = 0; b < want; b++) incoming[at + b] = body[PART_HEAD + b];
   have |= 1u << part;
   if (have != (1u << parts_of(pending.size)) - 1) return;
-  if (*(const u32 *)incoming != QUEST_MAGIC || *(const u16 *)(incoming + QUEST_ID) != pending.id) {
+  if (*(const u32 *)incoming != QUEST_MAGIC || *(const u16 *)(incoming + QFILE_ID) != pending.id) {
     set(&bad[fetching], &pending); /* not a quest: the version shown stays */
     fetching = -1;
   } else if (!shown[fetching].size || !live) {
@@ -329,16 +305,14 @@ static void fuc_board(void) {
 static void network(u8 *ctrl) {
   (void)ctrl;
   fuc_board();
-  if (!online()) {
+  if (!rf_net_up()) {
     close_socket();
     return;
   }
   frames++;
   if (sock < 0) {
     if (frames % OPEN_EVERY) return;
-    ((s32(*)(u8 *))rf_events_ether)(own_mac);
-    sock = ((s32(*)(const u8 *, u32, u32, u32))rf_events_pdp_create)(own_mac, EVENTS_PORT,
-                                                                      SOCKET_BUFFER, 0);
+    sock = rf_net_open(own_mac, NET_PORT_EVENTS, SOCKET_BUFFER);
     if (sock < 0) return;
     frames = 0; /* ask at once */
   }
@@ -348,26 +322,25 @@ static void network(u8 *ctrl) {
   }
   else if (heard && frames % GET_EVERY == 0) ask_part();
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 inbox[(HEADER + PART_HEAD + PART_BYTES) / 4 + 8];
+  static u32 inbox[(RF_LINK_HEADER + PART_HEAD + PART_BYTES) / 4 + 8];
   for (u32 n = 0; n < READS; n++) {
     u8 mac[6];
     u16 port;
     s32 length = sizeof inbox;
-    const u32 r = rf_call8(rf_events_pdp_recv, (u32)sock, (u32)mac, (u32)&port, (u32)inbox,
-                           (u32)&length, 0, 1, 0);
-    if (r == WOULD_BLOCK) break;
-    if ((s32)r < 0) {
+    const s32 r = rf_net_receive(sock, mac, &port, inbox, &length);
+    if (r == NET_WOULD_BLOCK) break;
+    if (r < 0) {
       close_socket(); /* gone: opened again later */
       break;
     }
     const u8 *in = (const u8 *)inbox;
     u32 same = 1;
     for (u32 b = 0; b < 6; b++) same &= mac[b] == beacon[b];
-    if (!same || length < HEADER || inbox[0] != MAGIC) continue;
-    if (in[4] == EVENTS_LIST && length >= HEADER + 4) {
-      heard |= take_list(in + HEADER, length - HEADER);
+    if (!same || length < RF_LINK_HEADER || inbox[0] != RF_LINK_MAGIC) continue;
+    if (in[4] == EVENTS_LIST && length >= RF_LINK_HEADER + 4) {
+      heard |= take_list(in + RF_LINK_HEADER, length - RF_LINK_HEADER);
     } else if (in[4] == EVENTS_PART) {
-      take_part(in + HEADER, length - HEADER);
+      take_part(in + RF_LINK_HEADER, length - RF_LINK_HEADER);
     }
   }
 }
@@ -380,7 +353,7 @@ static s32 slot_for(const u8 *slots, u32 count, u32 stride, u32 taken, u16 id) {
   for (s32 n = count - 1; n >= 0; n--) {
     const u8 *slot = slots + n * stride;
     if (!(taken & 1u << n) && *(const u32 *)slot == QUEST_MAGIC &&
-        *(const u16 *)(slot + QUEST_ID) == id)
+        *(const u16 *)(slot + QFILE_ID) == id)
       return n;
   }
   for (s32 n = count - 1; n >= 0; n--)

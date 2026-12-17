@@ -60,10 +60,6 @@ extern const u8 rf_elite_band_y[];
 extern const u8 rf_elite_band_w[];
 extern const u8 rf_elite_card[];
 
-/* The renderer's followed entity: the hunter, with its index and area. */
-#define MAX_HUNTERS 4
-/* A hunter's area at or past this isn't one (0xFFFF between areas): game_task's per-stage table (EU 0x09CE5008) has 268 entries. */
-#define MAX_AREA 268
 /* Frames (30 a second) an elite stays engaged with a hunter it can't get to, per change of area. */
 #define CHASE_FRAMES 1800
 /*
@@ -79,7 +75,6 @@ extern const u8 rf_elite_card[];
 #define FIGHT_HOLD 90
 
 /* A monster. */
-#define SLOTS 20
 #define BASE_SCALE 0x270  /* f32: model base scale (rf_apply_size multiplies by SIZE/100) */
 #define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
 #define MODE_STEP 2
@@ -96,12 +91,7 @@ static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 /* The quest state: time left, the quest file in memory and its reward tables. */
 /* The quest file's header. */
 #define FILE_POINTS 0x3c
-#define FILE_ZENNY 0x54
-#define FILE_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
-#define FILE_QUEST_ID 0x64
-#define FILE_STARS 0x66
 /* The arena sets (the School's own gear): nonzero where the roll draws a fixed number, whatever the byte says. */
-#define FILE_ARENA 0x7c
 #define RANK_HIGH 2
 #define RANK_G 5
 /* The board record's copy of the quest file's ID (file 0x64, from 0x4c). */
@@ -120,11 +110,7 @@ static const u8 BAND[3] = {0xb8, 0x38, 0xd8};
  */
 #define LOW_RANK_PERMILLE 10
 #define VILLAGE_LEAST_STARS 2
-/* A reward table: u16 kind, u8, u8 draws, u32 items (from the file's start). */
-#define TABLE_BYTES 8
-#define TABLE_MAIN 0x8000
-#define TABLE_DRAWS 3
-#define TABLE_ITEMS 4
+/* The reward tables' end: a kind. */
 #define TABLE_END 0xffff
 /* An item: u16 chance, u16 item, u16 amount; a chance of 0xFFFF ends the list. */
 #define ITEM_BYTES 6
@@ -177,7 +163,7 @@ static struct slot {
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
-} slots[SLOTS] __attribute__((aligned(4)));
+} slots[MANAGER_SLOTS] __attribute__((aligned(4)));
 
 /* This quest's elites and its rewards as the quest file had them, to add to. */
 static struct {
@@ -290,12 +276,12 @@ static int spawn_is_elite(u8 *m) {
   u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(qs, m);
   const u32 offset = (u32)(record - file);
   if (!record || record < file || offset > 0xffff) return 0;
-  const u32 id = *(u16 *)(file + FILE_QUEST_ID);
+  const u32 id = *(u16 *)(file + QFILE_ID);
   const u16 *e = quest_entry(id);
   if (!e) return 0;
   for (u32 k = 0; k < e[2]; k++) {
     if (e[3 + k] != offset) continue;
-    return rolls_elite(id, offset, chance_permille(file[FILE_RANK], id, file[FILE_STARS]));
+    return rolls_elite(id, offset, chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]));
   }
   return 0;
 }
@@ -310,7 +296,7 @@ static void card(u8 *counter) {
 }
 
 static u16 *item_chance(u32 k) {
-  return (u16 *)(quest.file + *(u32 *)(quest.main + TABLE_ITEMS) + k * ITEM_BYTES);
+  return (u16 *)(quest.file + *(u32 *)(quest.main + REWARDS_ITEMS) + k * ITEM_BYTES);
 }
 
 static u32 percent_up(u32 value, u32 pct, u32 cap) {
@@ -320,8 +306,8 @@ static u32 percent_up(u32 value, u32 pct, u32 cap) {
 
 static u8 *find_main_table(u8 *qs) {
   u8 *table = *(u8 **)(qs + QUEST_REWARDS);
-  for (; table && *(u16 *)table != TABLE_END; table += TABLE_BYTES) {
-    if (*(u16 *)table == TABLE_MAIN) return table;
+  for (; table && *(u16 *)table != TABLE_END; table += REWARDS_BYTES) {
+    if (*(u16 *)table == REWARDS_MAIN) return table;
   }
   return 0;
 }
@@ -337,16 +323,16 @@ static void new_quest(u8 *qs) {
    * zenny happens to equal our boosted zenny.
    */
   if (file && file == quest.file && quest.elites &&
-      *(u16 *)(file + FILE_QUEST_ID) == quest.id &&
-      *(u32 *)(file + FILE_ZENNY) == quest.wrote_zenny &&
+      *(u16 *)(file + QFILE_ID) == quest.id &&
+      *(u32 *)(file + QFILE_REWARD) == quest.wrote_zenny &&
       *(u32 *)(file + FILE_POINTS) == quest.wrote_points &&
       (!quest.main || (main_now == quest.main &&
-                       *(u32 *)(main_now + TABLE_ITEMS) == quest.items_offset &&
-                       main_now[TABLE_DRAWS] == quest.wrote_draws))) {
-    *(u32 *)(file + FILE_ZENNY) = quest.zenny;
+                       *(u32 *)(main_now + REWARDS_ITEMS) == quest.items_offset &&
+                       main_now[REWARDS_DRAWS] == quest.wrote_draws))) {
+    *(u32 *)(file + QFILE_REWARD) = quest.zenny;
     *(u32 *)(file + FILE_POINTS) = quest.points;
     if (quest.main) {
-      quest.main[TABLE_DRAWS] = quest.draws;
+      quest.main[REWARDS_DRAWS] = quest.draws;
       for (u32 k = 0; k < quest.items; k++) *item_chance(k) = quest.chances[k];
     }
   }
@@ -358,13 +344,13 @@ static void new_quest(u8 *qs) {
   quest.items = 0;
   quest.items_offset = 0;
   if (!file) return;
-  quest.id = *(u16 *)(file + FILE_QUEST_ID);
-  quest.zenny = *(u32 *)(file + FILE_ZENNY);
+  quest.id = *(u16 *)(file + QFILE_ID);
+  quest.zenny = *(u32 *)(file + QFILE_REWARD);
   quest.points = *(u32 *)(file + FILE_POINTS);
   quest.main = main_now;
   if (!quest.main) return;
-  quest.draws = quest.main[TABLE_DRAWS];
-  quest.items_offset = *(u32 *)(quest.main + TABLE_ITEMS);
+  quest.draws = quest.main[REWARDS_DRAWS];
+  quest.items_offset = *(u32 *)(quest.main + REWARDS_ITEMS);
   while (quest.items < MAX_ITEMS && *item_chance(quest.items) != 0xffff) {
     quest.chances[quest.items] = *item_chance(quest.items);
     quest.items++;
@@ -380,21 +366,21 @@ static void reward(void) {
    * Each elite adds its share of the quest's own zenny and points to what's
    * there, so others' bonuses (the Hunter's Pact's) stay.
    */
-  quest.wrote_zenny = *(u32 *)(file + FILE_ZENNY) + quest.zenny * ZENNY_PERCENT / 100;
-  *(u32 *)(file + FILE_ZENNY) = quest.wrote_zenny;
+  quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + quest.zenny * ZENNY_PERCENT / 100;
+  *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;
   quest.wrote_points = *(u32 *)(file + FILE_POINTS) + quest.points * POINTS_PERCENT / 100;
   *(u32 *)(file + FILE_POINTS) = quest.wrote_points;
   if (!quest.main) return;
   /* Another draw on what's there, so others' draws (the Hunter's Pact's) stay. */
-  const u32 before = quest.main[TABLE_DRAWS];
+  const u32 before = quest.main[REWARDS_DRAWS];
   u32 draws = before + EXTRA_DRAWS;
   quest.wrote_draws = (u8)(draws > MAX_DRAWS ? MAX_DRAWS : draws);
-  quest.main[TABLE_DRAWS] = quest.wrote_draws;
+  quest.main[REWARDS_DRAWS] = quest.wrote_draws;
   /*
    * The draws it added are the table's next, whatever others (the Hunter's
    * Pact) add after; an arena quest's roll doesn't read the byte, so none.
    */
-  if (!*(u32 *)(file + FILE_ARENA)) {
+  if (!*(u32 *)(file + QFILE_ARENA)) {
     for (u32 k = before; k < quest.wrote_draws; k++) quest.elite_draws |= (u16)(1u << k);
   }
   if (rf_reward_elite_draws) rf_reward_elite_draws(quest.elite_draws);
@@ -580,7 +566,7 @@ static void chase(u8 *m, struct slot *s) {
 }
 
 static void booster(u8 *m, u32 slot, rf_boost *b) {
-  if (slot >= SLOTS) return;
+  if (slot >= MANAGER_SLOTS) return;
   if (checked != frames) {
     checked = frames;
     check_quest();

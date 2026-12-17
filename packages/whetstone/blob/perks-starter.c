@@ -101,9 +101,6 @@ static int starter_built(u32 p) {
 /* The HUD-relative quest fields (the quest object is HUD + 0x1220). */
 #define ST_LATE 0x134d    /* u8: quest + 0x12D, the supplies' SupplyCond while they wait */
 #define ST_SUPPLY_COND 0x46
-#define ST_SUPPLIES 0x08 /* the supply list's offset: { u16 item, u16 amount } until an item of 0 */
-#define ST_GOAL 0x6c     /* u32: the first goal's flags, 2 for a delivery */
-#define ST_TARGET 0x70   /* u16: the item it asks for */
 #define ST_DELIVERY 2
 #define ST_SUPPLIES_MAX 64
 #define ST_ZENNY_MAX 999999
@@ -142,8 +139,8 @@ static void st_supply(u32 item, u32 n) {
  * won as it begins.
  */
 static int st_won_by_supply(const u8 *header) {
-  if ((*(const u32 *)(header + ST_GOAL) & 3) != ST_DELIVERY) return 0;
-  const u32 at = *(const u32 *)(header + ST_SUPPLIES), item = *(const u16 *)(header + ST_TARGET);
+  if ((*(const u32 *)(header + QFILE_GOAL) & 3) != ST_DELIVERY) return 0;
+  const u32 at = *(const u32 *)(header + QFILE_SUPPLIES), item = *(const u16 *)(header + QFILE_TARGET);
   if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
   const u16 *s = (const u16 *)(header + at);
   for (u32 k = 0; k < ST_SUPPLIES_MAX && s[0]; k++, s += 2) {

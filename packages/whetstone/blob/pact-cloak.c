@@ -34,7 +34,6 @@
 
 /* Its externs (rf_pact_cloak, rf_pact_ge_list, rf_pact_scene_draw, rf_pact_map_test) are in pact.c. */
 
-#define CLOAK_SLOTS 20 /* the monster manager's */
 /* Its alpha, of 0xFF: shown, and cloaked (12%), with a shimmer of up to this much over it. */
 #define CLOAK_SHOWN 0xff
 #define CLOAK_LOW 0x20
@@ -50,13 +49,13 @@
 #define MONSTER_HOLD 0x414 /* s16: frames it's held: a shock trap, a capture */
 #define MONSTER_PIT 0x77a  /* s16: frames a pitfall (or a Sonic Bomb's burrow) holds it */
 
-static u8 cloak_level[CLOAK_SLOTS];
-static u8 cloak_hidden[CLOAK_SLOTS]; /* it's cloaked now (fading out or faded), not down */
-static u8 *cloak_who[CLOAK_SLOTS];
+static u8 cloak_level[MANAGER_SLOTS];
+static u8 cloak_hidden[MANAGER_SLOTS]; /* it's cloaked now (fading out or faded), not down */
+static u8 *cloak_who[MANAGER_SLOTS];
 
 static void cloak_forget(void) {
   cloaking = 0;
-  for (u32 k = 0; k < CLOAK_SLOTS; k++) {
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     cloak_level[k] = CLOAK_SHOWN;
     cloak_hidden[k] = 0;
     cloak_who[k] = 0;
@@ -73,7 +72,7 @@ static int cloak_down(u8 *m) {
 
 /* From the pact's booster, every quest frame, for each active large monster. */
 static void cloak(u8 *m, u32 slot) {
-  if (slot >= CLOAK_SLOTS) return;
+  if (slot >= MANAGER_SLOTS) return;
   if (rf_monster_is_new(slot) || cloak_who[slot] != m) cloak_level[slot] = CLOAK_SHOWN;
   cloak_who[slot] = m;
   const int on = cloaking && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE];
@@ -83,23 +82,23 @@ static void cloak(u8 *m, u32 slot) {
   else cloak_level[slot] = (u8)(level < CLOAK_SHOWN - CLOAK_STEP ? level + CLOAK_STEP : CLOAK_SHOWN);
 }
 
-/* The slot `m` is in, while it's still there and active, or CLOAK_SLOTS. */
+/* The slot `m` is in, while it's still there and active, or MANAGER_SLOTS. */
 static u32 cloak_slot(const u8 *m) {
   u8 *manager = *rf_monsters;
-  if (!m || !rf_in_ram_words(manager)) return CLOAK_SLOTS;
-  for (u32 k = 0; k < CLOAK_SLOTS; k++) {
+  if (!m || !rf_in_ram_words(manager)) return MANAGER_SLOTS;
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     if (cloak_who[k] != m) continue;
-    if (*(const u8 **)(manager + MANAGER_MONSTERS + k * 4) != m || !(m[UNIT_FLAGS] & 1)) return CLOAK_SLOTS;
+    if (*(const u8 **)(manager + MANAGER_MONSTERS + k * 4) != m || !(m[UNIT_FLAGS] & 1)) return MANAGER_SLOTS;
     return k;
   }
-  return CLOAK_SLOTS;
+  return MANAGER_SLOTS;
 }
 
 /* Whether `monster` is cloaked: the map, the monster gauges and the target camera leave it out. */
 int rf_pact_cloaked(const u8 *monster) {
   if (!cloaking) return 0;
   const u32 k = cloak_slot(monster);
-  return k < CLOAK_SLOTS && cloak_hidden[k];
+  return k < MANAGER_SLOTS && cloak_hidden[k];
 }
 
 /* --- The draw. --- */
@@ -253,7 +252,7 @@ static void cloak_scene(struct rf_menu *c) {
   for (u32 b = 0; b < CLOAK_BUCKETS && used < CLOAK_WRAPS; b++) {
     for (struct cloak_node **at = &buckets[b]; *at && count && used < CLOAK_WRAPS; at = &(*at)->next, count--) {
       const u32 k = cloak_slot((const u8 *)*at);
-      if (k >= CLOAK_SLOTS || cloak_level[k] >= CLOAK_SHOWN) continue;
+      if (k >= MANAGER_SLOTS || cloak_level[k] >= CLOAK_SHOWN) continue;
       struct cloak_node *n = *at, *w = &cloak_nodes[used];
       cloak_drawn[used] = (u8 *)n;
       cloak_alpha[used] = (u8)cloak_shimmer(cloak_level[k]);

@@ -24,6 +24,43 @@ extern const u8 rf_item_icon[];
 extern const u8 rf_equipment_icon[];
 extern u8 *const rf_town_hud[]; /* the global holding the HUD the town's message box draws with */
 
+/*
+ * What window() reads: where the box goes, its glyph size and
+ * text colour, and where its text starts and how far apart its lines are.
+ * Style 0 is the item card's frame (and help's and the zenny box's).
+ */
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u8 line_height, pad[3];
+} rf_rect;
+
+/*
+ * rf_draw_window(u8 *hud, const rf_rect *rect, const char *text, u32 alpha):
+ * window()'s box, with `text` in it, or 0 for none. A macro, as some files
+ * redeclare rf_window weak: a function here would use it before that, and
+ * clang then takes their tests of it for true and drops them.
+ */
+#define rf_draw_window ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)
+
+/*
+ * What box() reads: window()'s rect, then its rows and their names, and
+ * where its title and cursor bar go (EU 0x0882FA24 makes one from a
+ * template; colour 5 is the title's, style 3 the START menu's frame).
+ * rf_list_window (runtime.c) fills one in.
+ */
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u16 line_height, rows;
+  const char *const *names;
+  u32 flags;
+  u16 bar_x, bar_y, bar_w, bar_h;
+  u16 title_x, title_y;
+} rf_list;
+
 /* The menus' sounds: sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0). */
 extern const u8 rf_sound[];
 extern u8 *const rf_sound_object[];
@@ -126,6 +163,13 @@ static inline u32 rf_back_button(void) {
 /* The text code that draws the face button `mask` (○ or ×) as it is, past the swap's icons. */
 static inline const char *rf_face_glyph(u32 mask) {
   return rf_swap_mask(mask) == RF_BUTTON_CIRCLE ? "~B00" : "~B01";
+}
+
+/* Whether `a` and `b` are the same `n` bytes. */
+static inline int rf_same(const u8 *a, const u8 *b, u32 n) {
+  u32 k = 0;
+  while (k < n && a[k] == b[k]) k++;
+  return k == n;
 }
 
 /* Text: a string's length; and writing `s`, or `n` in decimal, at `p`, unterminated, to after it. */

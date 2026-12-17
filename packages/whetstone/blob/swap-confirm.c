@@ -34,8 +34,6 @@ void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 
 #define CHOICES 2
-#define PAD_CIRCLE 0x2000u
-#define PAD_CROSS 0x4000u
 #define SKIP 0x7fffu
 
 static const char *const names[CHOICES] = {"OFF", "ON"};
@@ -56,7 +54,7 @@ u32 rf_swap_confirm_on(void) { return setting(); }
 static int shaped(u32 word) {
   const u32 op = word >> 26;
   if (op != 0x0c && op != 0x0d && op != 0x0e && !(op == 0x09 && !((word >> 21) & 31))) return 0;
-  return !(word & PAD_CIRCLE) != !(word & PAD_CROSS);
+  return !(word & RF_BUTTON_CIRCLE) != !(word & RF_BUTTON_CROSS);
 }
 
 /*
@@ -79,8 +77,8 @@ static u32 walk(const u32 *group, u32 on) {
       continue;
     }
     const u32 cross = (entry[k] & 1) ^ on;
-    if (!(*word & PAD_CROSS) == !cross) continue;
-    *word ^= PAD_CIRCLE | PAD_CROSS;
+    if (!(*word & RF_BUTTON_CROSS) == !cross) continue;
+    *word ^= RF_BUTTON_CIRCLE | RF_BUTTON_CROSS;
     count = 1;
   }
   return on == 2 ? count * 4 >= sites * 3 : count;

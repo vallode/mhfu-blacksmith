@@ -47,12 +47,10 @@ extern const u8 rf_helmet_mode[];
 
 #define MODES 2 /* shown, hidden */
 #define HEAD 2  /* model()'s parts: 0 legs, 1 face, 2 head, 3 chest, 4 arms, 5 waist */
-#define QUEUE_SLOTS 8
-#define QUEUE_SLOT 0x84
 #define HAS_MODEL_CALLS 2
 /* The hairstyle: in players' record of hunter n (model()), and in the save's character (saved_model()). */
 #define PLAYER_HAIR (PLAYERS_FIRST + 20)
-#define SAVED_HAIR (0x4a0 + 23)
+#define SAVED_HAIR (SAVE_FILE + 23)
 
 /* Shown 0 or hidden 1: as chosen in game (kept in Whetstone's save data), else the disc's. */
 static u32 hidden(void) {
@@ -72,8 +70,8 @@ static u32 drawn(void) { return built ? (u32)built - 1 : hidden(); }
 static int room(void) {
   const u8 *queue = *rf_helmet_queue;
   if (!queue) return 0;
-  for (u32 k = 0; k < QUEUE_SLOTS; k++)
-    if (!*(const u32 *)(queue + k * QUEUE_SLOT)) return 1;
+  for (u32 k = 0; k < LOBBY_QUEUE_SLOTS; k++)
+    if (!*(const u32 *)(queue + k * LOBBY_QUEUE_BYTES)) return 1;
   return 0;
 }
 

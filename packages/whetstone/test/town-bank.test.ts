@@ -414,7 +414,7 @@ const OWN_STAGE = 0x8b;
 
 test("the village ghosts touch the bank only while it's ready", () => {
   const objects = decodeObjects(VILLAGE_GHOSTS_OBJECTS);
-  const externs: Record<string, number> = { rf_ghost_online: 0x10 };
+  const externs: Record<string, number> = { rf_net_online: 0x10 };
   const tables = { rf_ghost_meshes: Buffer.alloc(0x200), rf_ghost_gear: Buffer.alloc(0x400) };
   let g: ReturnType<typeof bootBlob> | undefined;
   for (let k = 0; !g; k++) {
@@ -454,7 +454,7 @@ test("the village ghosts touch the bank only while it's ready", () => {
   cpu.setU32(ext("rf_ghost_units"), G.units);
   cpu.setU32(G.units + 0xc, G.own);
   cpu.setU16(G.own + 0x29a, OWN_STAGE);
-  cpu.setU32(ext("rf_ghost_net"), G.net);
+  cpu.setU32(ext("rf_net_state"), G.net);
   cpu.setU32(ext("rf_ghost_queue"), G.queue);
   cpu.setU32(ext("rf_ghost_list"), G.list);
   g.init();

@@ -98,28 +98,29 @@ static int repeats(u32 row) {
 /* The panel's buttons: the D-pad's rows and values, L and R its pages. */
 static void panel_buttons(u32 b, u32 pressed) {
   if (tab >= pages()) tab = 0;
-  if (pressed & L) tab = tab ? tab - 1 : (u8)(pages() - 1);
-  if (pressed & R) tab = tab + 1 < pages() ? tab + 1 : 0;
+  if (pressed & RF_BUTTON_L) tab = tab ? tab - 1 : (u8)(pages() - 1);
+  if (pressed & RF_BUTTON_R) tab = tab + 1 < pages() ? tab + 1 : 0;
   u8 rows[PAGE_ROWS];
   const u32 n = rows_of(tab, rows);
   if (row_at[tab] >= n) row_at[tab] = 0;
-  const u32 dir = b & (UP | DOWN | LEFT | RIGHT);
+  const u32 dir = b & (RF_BUTTON_UP | RF_BUTTON_DOWN | RF_BUTTON_LEFT | RF_BUTTON_RIGHT);
   held = dir ? held + 1 : 0;
   const int again = held > REPEAT_AFTER && (held - REPEAT_AFTER) % REPEAT_EVERY == 0;
   const u32 go = (pressed & dir) | (again ? dir : 0);
-  if (go & UP) row_at[tab] = row_at[tab] ? row_at[tab] - 1 : (u8)(n - 1);
-  if (go & DOWN) row_at[tab] = row_at[tab] + 1 < n ? row_at[tab] + 1 : 0;
+  if (go & RF_BUTTON_UP) row_at[tab] = row_at[tab] ? row_at[tab] - 1 : (u8)(n - 1);
+  if (go & RF_BUTTON_DOWN) row_at[tab] = row_at[tab] + 1 < n ? row_at[tab] + 1 : 0;
   const u32 row = rows[row_at[tab]];
-  const u32 sideways = (pressed & (LEFT | RIGHT)) | (again && repeats(row) ? dir & (LEFT | RIGHT) : 0);
-  if (sideways & RIGHT) change(row, 1);
-  if (sideways & LEFT) change(row, -1);
+  const u32 sides = RF_BUTTON_LEFT | RF_BUTTON_RIGHT;
+  const u32 sideways = (pressed & sides) | (again && repeats(row) ? dir & sides : 0);
+  if (sideways & RF_BUTTON_RIGHT) change(row, 1);
+  if (sideways & RF_BUTTON_LEFT) change(row, -1);
 }
 
 static void fly(u8 *ctrl, u32 buttons) {
   ignored &= buttons;
   const u32 b = buttons & ~ignored, pressed = b & ~last;
   last = b;
-  if (pressed & SELECT) {
+  if (pressed & RF_BUTTON_SELECT) {
     if (has_panel()) {
       panel = !panel;
     } else {
@@ -134,8 +135,8 @@ static void fly(u8 *ctrl, u32 buttons) {
 
   /* Hidden, the D-pad turns the camera round what it looks at: across, then up and down. */
   const u32 pad_b = panel ? 0 : b;
-  const float tx = (pad_b & RIGHT ? 1.0f : 0.0f) - (pad_b & LEFT ? 1.0f : 0.0f);
-  const float ty = (pad_b & DOWN ? 1.0f : 0.0f) - (pad_b & UP ? 1.0f : 0.0f);
+  const float tx = (pad_b & RF_BUTTON_RIGHT ? 1.0f : 0.0f) - (pad_b & RF_BUTTON_LEFT ? 1.0f : 0.0f);
+  const float ty = (pad_b & RF_BUTTON_DOWN ? 1.0f : 0.0f) - (pad_b & RF_BUTTON_UP ? 1.0f : 0.0f);
   if (tx != 0.0f) turn(&offset[0], &offset[2], tx * TURN * fast);
   float d = length(offset);
   float h = root(offset[0] * offset[0] + offset[2] * offset[2]);
@@ -152,8 +153,8 @@ static void fly(u8 *ctrl, u32 buttons) {
 
   /* □ and ○ bring it nearer and take it further. */
   float scale = 1.0f;
-  if (b & SQUARE) scale /= NEAR_FAR;
-  if (b & CIRCLE) scale *= NEAR_FAR;
+  if (b & RF_BUTTON_SQUARE) scale /= NEAR_FAR;
+  if (b & RF_BUTTON_CIRCLE) scale *= NEAR_FAR;
   if (d * scale < MIN_DISTANCE) scale = MIN_DISTANCE / d;
   if (d * scale > MAX_DISTANCE) scale = MAX_DISTANCE / d;
   for (u32 k = 0; k < 3; k++) offset[k] *= scale;
@@ -164,17 +165,17 @@ static void fly(u8 *ctrl, u32 buttons) {
   const float step = (MOVE_MIN + d * MOVE) * fast;
   if (h > 0.001f) {
     const float fx = -offset[0] / h, fz = -offset[2] / h;
-    const float ahead = -axis(ctrl[CTRL_Y]) * step, across = axis(ctrl[CTRL_X]) * step;
+    const float ahead = -axis(ctrl[CTRL_STICK_Y]) * step, across = axis(ctrl[CTRL_STICK_X]) * step;
     focus[0] += fx * ahead - fz * across;
     focus[2] += fz * ahead + fx * across;
   }
-  if (b & TRIANGLE) focus[1] += step;
-  if (b & CROSS) focus[1] -= step;
+  if (b & RF_BUTTON_TRIANGLE) focus[1] += step;
+  if (b & RF_BUTTON_CROSS) focus[1] -= step;
 
   /* Hidden, L narrows the view and R widens it. */
   if (!panel) {
-    if (b & L) fov /= ZOOM;
-    if (b & R) fov *= ZOOM;
+    if (b & RF_BUTTON_L) fov /= ZOOM;
+    if (b & RF_BUTTON_R) fov *= ZOOM;
   }
   if (fov < MIN_FOV) fov = MIN_FOV;
   if (fov > MAX_FOV) fov = MAX_FOV;
@@ -193,13 +194,6 @@ static void play(u8 *r) {
 }
 
 /* --- The panel, drawn like Whetstone's settings (menu.c). --- */
-
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
 
 #define GLYPH 14
 #define LINE (GLYPH + 2)
@@ -304,7 +298,7 @@ static void draw_panel(u8 *q) {
   const rf_rect help_rect = {LIST_X, (u16)(l.y + l.h + 4), l.w, (u16)(HELP_LINES * LINE + 18), GLYPH, GLYPH,
                              0, 0, (s16)(LIST_X + 8), (s16)(l.y + l.h + 4 + 9), LINE, {0}};
   const char *text = rf_swap_mask(RF_BUTTON_CROSS) == RF_BUTTON_CROSS ? help : help_swapped;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &help_rect, text, 0xff);
+  rf_draw_window(q, &help_rect, text, 0xff);
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;

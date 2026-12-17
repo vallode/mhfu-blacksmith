@@ -29,7 +29,7 @@ import {
   maskImmediates,
 } from "./mips.js";
 import { isFuComplete } from "./fucomplete.js";
-import { findGhostNet, wordsOf } from "./village-ghosts.js";
+import { findGhostNet, netExterns, wordsOf } from "./village-ghosts.js";
 
 const TITLE = "Event quests from the server";
 
@@ -113,14 +113,7 @@ export const eventQuests: LoaderFeature = {
         rf_events_slots: slots.slots,
         rf_events_stride: slots.stride,
         rf_events_fuc_stub: isFuComplete(game.eboot) ? FUC_SLOT_STUB : 0,
-        rf_events_state: net.rf_ghost_net!,
-        rf_events_online: net.rf_ghost_online!,
-        rf_events_link: net.rf_ghost_link!,
-        rf_events_pdp_create: net.rf_ghost_pdp_create!,
-        rf_events_pdp_delete: net.rf_ghost_pdp_delete!,
-        rf_events_pdp_send: net.rf_ghost_pdp_send!,
-        rf_events_pdp_recv: net.rf_ghost_pdp_recv!,
-        rf_events_ether: net.rf_ghost_ether!,
+        ...netExterns(net),
       },
       calls: [{ call: slots.call, target: slots.load, site: "rf_events_site" }],
       finish: (applied) => report(applied),

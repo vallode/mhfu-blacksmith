@@ -38,11 +38,7 @@ static u32 mode(void) {
   return chosen && chosen <= MODES ? chosen - 1 : (u32)rf_monster_hp_mode - 1;
 }
 
-/* The monster manager: up to 20 monsters in the hunter's area, large and small. */
-#define SLOTS 20
-/* A monster (and the hunter: the same entity layout). */
 /* A spawn record's state (s16): a capture sets 8 in it, a kill makes it 1 or 4. */
-#define RECORD_CAPTURED 8
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
 #define HUD_GAUGES_HIDDEN 2
 
@@ -128,8 +124,8 @@ static u32 crown(u32 em, u32 size) {
 }
 
 /* Per manager slot: who was there and how much of the bar the trail still shows. */
-static u8 *seen[SLOTS];
-static u16 trail[SLOTS];
+static u8 *seen[MANAGER_SLOTS];
+static u16 trail[MANAGER_SLOTS];
 
 static int is_large(u32 em) { return rf_em_is_large(rf_em_chunks, em); }
 
@@ -142,7 +138,7 @@ static int captured(u8 *m) {
   u8 *quest = *rf_quest;
   if (!quest) return 0;
   u8 *record = ((spawn_record_fn)rf_spawn_record)(quest, m);
-  return record && (*(s16 *)(record + SPAWN_STATE) & RECORD_CAPTURED);
+  return record && (*(s16 *)(record + SPAWN_STATE) & SPAWN_CAPTURED);
 }
 
 /* The sprite index the routine turns into `record`: index × 12 wraps to the offset (× 0xAAAAAAAB is ÷ 3). */
@@ -168,7 +164,7 @@ static void draw(u8 *hud) {
   u16 area = *(u16 *)(hunter + UNIT_AREA);
   u32 always = now == MODE_ALWAYS;
   u32 row = 0;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !is_large(m[UNIT_TYPE])) continue;
     if (!(m[UNIT_FLAGS] & 1) || *(u16 *)(m + UNIT_AREA) != area) continue;

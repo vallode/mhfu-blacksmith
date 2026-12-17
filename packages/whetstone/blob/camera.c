@@ -111,7 +111,6 @@ static const float tilt_rates[CHOICES] = {0.0f, DEGREES_A_SECOND(30), DEGREES_A_
 
 /* The renderer. */
 #define BUILT_FOV 0x10 /* the field of view the projection was last built with */
-#define HOUSE 0x42     /* the Hunter's House (stage066.ovl) */
 #define LEVELS 5 /* the u32 at rf_camera_level - 1: the tilt step, 0 (the highest) to 4 */
 #define MIDDLE 2 /* preset 1, the usual camera */
 static const u8 level_presets[LEVELS] = {4, 0, 1, 2, 3};
@@ -145,10 +144,6 @@ static const float game_presets[WORDS] = {
 #define HIGHEST 0.82f /* 55° */
 #define LOWEST -0.34f /* 20° up */
 #define FLOOR 40.0f   /* above the ground under the hunter, as the look height is */
-
-/* The D-pad, in the SceCtrlData the pad hook gets. */
-#define UP 0x10
-#define DOWN 0x40
 
 static u32 choice_of(u8 chosen, const u8 *disc, u32 choices) {
   return chosen && chosen <= choices ? chosen - 1u : (u32)disc - 1u;
@@ -218,7 +213,7 @@ static void write_float(u32 *at, float f) {
 static int in_house(void) {
   const u8 *r = renderer();
   const u8 *h = r ? *(u8 *const *)(r + CAMERA_SUBJECT) : 0;
-  return rf_in_ram_words(h) && *(const u16 *)(h + UNIT_AREA) == HOUSE;
+  return rf_in_ram_words(h) && *(const u16 *)(h + UNIT_AREA) == AREA_HOUSE;
 }
 static int housed; /* the projection's field of view is the game's own, for the House */
 
@@ -393,7 +388,7 @@ static void follow(u8 *ctrl) {
   u32 elapsed = time - last_time;
   last_time = time;
   if (elapsed > LONGEST_FRAME) elapsed = FRAME;
-  const u32 buttons = ctrl ? *(const u32 *)(ctrl + CTRL_BUTTONS) & (UP | DOWN) : 0;
+  const u32 buttons = ctrl ? *(const u32 *)(ctrl + CTRL_BUTTONS) & (RF_BUTTON_UP | RF_BUTTON_DOWN) : 0;
   const u32 pressed = (buttons & ~held1) | (held1 & ~held2); /* this frame or the last */
   held2 = held1;
   held1 = buttons;
@@ -415,7 +410,7 @@ static void follow(u8 *ctrl) {
     const int lock = locked();
     int stepped = 0;
     if (l < LEVELS && l != MIDDLE) {
-      if ((l == MIDDLE - 1 || l == MIDDLE + 1) && (pressed == UP || pressed == DOWN) && !lock) {
+      if ((l == MIDDLE - 1 || l == MIDDLE + 1) && (pressed == RF_BUTTON_UP || pressed == RF_BUTTON_DOWN) && !lock) {
         holding = buttons & pressed; /* 0 for a tap already let go: it still tilts a frame */
         heading = l < MIDDLE ? 1.0f : -1.0f;
         stepped = 1;

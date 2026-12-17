@@ -23,17 +23,17 @@ import { LINK_PORT } from "./link.js";
 import { MARKS_PORT } from "./marks.js";
 import { PACT_PORT } from "./pacts.js";
 
-/** The game ports MHFU and Whetstone open PDP sockets on. */
+/** The game ports MHFU and Whetstone (NET_PORT_*, packages/whetstone/blob/net.h) open PDP sockets on. */
 export const GAME_PORTS: readonly number[] = [
-  10000, // the game's own (blob/wardrobe.c)
+  10000, // the game's own
   HALL_PORT, // the Gathering Hall's packets
-  20001, // the game's own (blob/wardrobe.c)
+  20001, // the game's own
   LINK_PORT, // village ghosts and linking
-  20102, // the Wardrobe (blob/wardrobe.c)
+  20102, // the Wardrobe
   MARKS_PORT,
   EVENTS_PORT,
   PACT_PORT,
-  20106, // hall equipment (blob/hall-equipment.c)
+  20106, // hall equipment
 ];
 
 const PORT_RANGE = 0x10000;

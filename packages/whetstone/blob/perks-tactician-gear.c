@@ -68,7 +68,6 @@ extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose 
 #define POISON_COUNTER 0x390
 #define PARALYSIS_COUNTER 0x392
 #define SPECIAL_SLEEP_COUNTER 0x1118
-#define MONSTER_FIELD 0x1e9
 /* The bomb manager's list and a bomb object's fields. */
 #define BOMB_LIST 0x502c
 #define BOMB_NEXT 0x4
@@ -82,9 +81,6 @@ extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose 
 /* The barrel bombs the perk sets off. */
 #define BARREL_FIRST 84
 #define BARREL_LAST 87
-/* The renderer's followed entity: the hunter. */
-/* The raw SceCtrlData's buttons, and SELECT. */
-#define B_SELECT 0x0001
 
 static int tactician_gear_named(u32 p, const char *name) {
   const char *s = perks[p].name;
@@ -134,7 +130,7 @@ static void tactician_gear_status(u8 *m, const u8 *attack, u32 value) {
   if (flags & S_POISON) {
     /* The special state takes the counter's amount from +0x2D's low seven
      * bits, as the game's own buildup does. */
-    if ((attack[ATTACK_SLEEP_BYTE] & SPECIAL_SLEEP) && m[MONSTER_FIELD]) {
+    if ((attack[ATTACK_SLEEP_BYTE] & SPECIAL_SLEEP) && m[UNIT_KIND]) {
       *(s16 *)(m + SPECIAL_SLEEP_COUNTER) += (s16)((attack[ATTACK_SLEEP_BYTE] & 0x7f) / 2);
     } else {
       *(s16 *)(m + POISON_COUNTER) += add;
@@ -212,7 +208,7 @@ static void tactician_gear_pad(u8 *ctrl) {
   tactician_gear_frame++;
   if (tactician_gear_replay) {
     tactician_gear_replay--;
-    *buttons = now | B_SELECT;
+    *buttons = now | RF_BUTTON_SELECT;
     return;
   }
   const int on = (u32)rf_perks_tactician_gear_bombs == 1 && tactician_gear_owned("Remote Detonation");
@@ -221,12 +217,12 @@ static void tactician_gear_pad(u8 *ctrl) {
     /* The window passed, or the bombs went: the press was a kick. */
     tactician_gear_first = 0;
     tactician_gear_replay = TACTICIAN_GEAR_REPLAY - 1;
-    *buttons = now | B_SELECT;
+    *buttons = now | RF_BUTTON_SELECT;
     return;
   }
   if (!on) return;
   if (!tactician_gear_first && !tactician_gear_bombs(0)) return;
-  if (pressed & B_SELECT) {
+  if (pressed & RF_BUTTON_SELECT) {
     if (tactician_gear_first) {
       tactician_gear_bombs(1);
       tactician_gear_first = 0;
@@ -234,7 +230,7 @@ static void tactician_gear_pad(u8 *ctrl) {
       tactician_gear_first = tactician_gear_frame;
     }
   }
-  *buttons = now & ~B_SELECT;
+  *buttons = now & ~RF_BUTTON_SELECT;
 }
 
 static void tactician_gear_init(void) {

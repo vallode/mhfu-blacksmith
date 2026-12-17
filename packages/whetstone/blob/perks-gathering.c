@@ -52,10 +52,7 @@ extern const u8 rf_gathering_table[];      /* weight table(quest, index) */
 extern u8 *const rf_gathering_quest[];     /* the global holding the quest object */
 void kits_gathered(void);                 /* perks-kits.c: the gates' gather count */
 
-#define NODE_STRIDE 24
 #define NODE_INDEX 0x10
-#define NODE_END 0xbf800000u /* x == -1.0 */
-#define KIND_HAND 0
 
 /* A chance at or below this is a rare find, and doubled by the luck perks. */
 #define RARE 20
@@ -125,7 +122,7 @@ static u16 likeliest(const u16 *table) {
 }
 /* Whether this hand point gives one more gather for an owned Forager perk, or Truffle Snout. */
 static int extra_gather(u8 *quest, u8 *node) {
-  if (*(u16 *)(node + NODE_KIND) != KIND_HAND) return 0;
+  if (*(u16 *)(node + NODE_KIND) != NODE_HAND) return 0;
   if (gathering_owned("Green Thumb")) return 1;
   const int truffle = gathering_owned("Truffle Snout");
   if (!gathering_owned("Bone Picker") && !gathering_owned("Honey Hands") && !truffle) return 0;
@@ -165,7 +162,7 @@ static void gather_frame(u8 *hud) {
   u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return;
   const int master = gathering_owned("Master Surveyor");
-  for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+  for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
     track_t *t = tracked_node(node);
     if (!t) continue;
     u16 *count = (u16 *)(node + NODE_COUNT);
@@ -294,14 +291,11 @@ static int kits_has_bait(u8 *s, int frog);
 #define CUE_OVERLAP 8        /* how far the button sits over the icon's right edge */
 #define CUE_CIRCLE_SPRITE 50 /* the HUD's button sprites: 50 ○, 51 ×, 52 △, 53 □ */
 #define CUE_SQUARE_SPRITE 53
-#define KIND_MINE 3
-#define KIND_BUG 4
 #define CUE_ITEM_HAND 163 /* Herb */
 #define CUE_ITEM_BONE 292 /* Bone: a bone pile's */
 #define CUE_ITEM_MINE 145 /* Iron Pickaxe */
 #define CUE_ITEM_BUG 149  /* Bugnet */
 #define CUE_ITEM_FISH 137 /* Worm */
-#define ZONE_FISHING 0x17
 
 /* The sheathed (group 0) actions whose handlers in the game's dispatcher (game_task 0x09A9A8E0)
  * run the field input that starts a gather (0x09AA6D70, through 0x09AA5170 or 0x09AA9148): standing,
@@ -332,7 +326,7 @@ static u8 *cue_node(u8 *hunter, u8 *quest) {
   if (!node) return 0;
   const u32 hx = *(u32 *)(hunter + UNIT_X), hy = *(u32 *)(hunter + UNIT_Y),
             hz = *(u32 *)(hunter + UNIT_Z);
-  for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+  for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
     const u32 ny = *(u32 *)(node + 4);
     if (surveys_lt(hy, surveys_sub(ny, CUE_BELOW)) || !surveys_lt(hy, surveys_add(ny, CUE_ABOVE))) {
       continue;
@@ -434,8 +428,8 @@ static u32 cue_button(u32 kind, int fishing) {
   if (fishing) {
     /* Easier gathering never casts with a Frog. */
     if (!kits_has_bait(save, !easy)) return 0;
-  } else if (kind == KIND_MINE || kind == KIND_BUG) {
-    const int net = kind == KIND_BUG;
+  } else if (kind == NODE_MINE || kind == NODE_BUG) {
+    const int net = kind == NODE_BUG;
     if (!kits_in_pouch(save, net) && !(kits_found() && kits_tool(net))) return 0;
   } else {
     return CUE_CIRCLE_SPRITE;
@@ -458,7 +452,7 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   u8 *quest = *rf_gathering_quest;
   if (!hunter || !quest || !cue_ready(hunter)) return;
   u8 *node = cue_node(hunter, quest);
-  if (node && *(u16 *)(node + NODE_KIND) == KIND_HAND && (*(u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER)) {
+  if (node && *(u16 *)(node + NODE_KIND) == NODE_HAND && (*(u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER)) {
     return;
   }
   const int fishing = !node && cue_fishing(hunter);
@@ -489,8 +483,8 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
     y = cue_dy;
   }
   const u32 item = fishing ? CUE_ITEM_FISH
-                   : kind == KIND_MINE ? CUE_ITEM_MINE
-                   : kind == KIND_BUG  ? CUE_ITEM_BUG
+                   : kind == NODE_MINE ? CUE_ITEM_MINE
+                   : kind == NODE_BUG  ? CUE_ITEM_BUG
                        : node ? cue_hand_item(node_table(quest, node))
                               : CUE_ITEM_HAND;
   /* The icon sits in the middle of the hexagon, whose foot is over the head. */

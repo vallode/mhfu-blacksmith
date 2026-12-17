@@ -267,16 +267,6 @@ static void menu(u8 *arg) {
 
 /* --- Drawing (after the menu's own layer draw), as the game's Options. --- */
 
-/* The rect window() reads (pact.c has the same): here, the help's. */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h; /* the printer's glyph size: 14 x 14 */
-  u8 colour;           /* the printer's colour */
-  u8 style;            /* the frame: 0 the item card's (and help's) */
-  s16 text_x, text_y;  /* where window() prints its text */
-  u8 line_height, pad[3];
-} rf_rect;
-
 /* The list: the village's Options' place and width (rf_list_window, runtime.c). */
 #define ALPHA 0xff
 #define LIST_X 232
@@ -443,8 +433,7 @@ static void draw(u8 *q) {
            (u32)(l.text_y + (row - top + 1) * line), ARROWS_W, ARROWS_ALPHA, 0, 0, 0);
   if (rf_ratio_side) rf_ratio_side(RF_RATIO_LEFT);
   if (shown_tab[row]->help) {
-    ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &help_rect,
-                                                                    shown_tab[row]->help, ALPHA);
+    rf_draw_window(q, &help_rect, shown_tab[row]->help, ALPHA);
   }
   if (rf_ratio_side) rf_ratio_side(RF_RATIO_AUTO);
 

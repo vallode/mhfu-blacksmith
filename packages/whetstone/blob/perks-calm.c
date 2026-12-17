@@ -32,7 +32,7 @@ static int calm_spotted(const u8 *hunter) {
   if (!manager) return 0;
   const u32 bit = 1u << (*(const u16 *)(hunter + HUNTER_INDEX) & 7);
   u8 **slots = (u8 **)(manager + MANAGER_MONSTERS);
-  for (u32 k = 0; k < VITALS_SLOTS; k++) {
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *m = slots[k];
     if (!m || !(m[UNIT_FLAGS] & 1)) continue;
     if (!(m[MONSTER_ENGAGED] & bit) && !rf_monster_is_siege(m)) continue;

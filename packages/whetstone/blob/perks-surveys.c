@@ -60,15 +60,9 @@ extern const u8 rf_perks_charts[]; /* 1 when the Charts' code was found (blob/pe
 #define HUD_SCALE_X 0x564
 #define HUD_SCALE_Z 0x568
 /* The save's quest map ID, and the hunter's stage (area). */
-/* A gathering point, 24 bytes (src/patches/perks-gathering.ts). */
-#define NODE_STRIDE 24
+/* A gathering point's place (src/patches/perks-gathering.ts). */
 #define NODE_X 0
 #define NODE_Z 8
-#define NODE_END 0xbf800000u /* x == -1.0 */
-/* Marker kinds (node +0x14). */
-#define KIND_HAND 0
-#define KIND_MINE 3
-#define KIND_BUG 4
 /* How big the map the view draws is, and the marks. */
 #define MINIMAP_SIZE 200
 #define MARK_SIZE 3
@@ -214,9 +208,9 @@ static int surveys_map_known(u8 *hud, u8 *hunter) {
 /* A point's mark: its kind's colour, dim once it has no gathers left. */
 static void surveys_mark(u8 *hud, s32 x, s32 y, u32 kind, u32 dim) {
   u32 r, g, b;
-  if (kind == KIND_HAND) r = 60, g = 220, b = 90;
-  else if (kind == KIND_MINE) r = 255, g = 140, b = 30;
-  else if (kind == KIND_BUG) r = 250, g = 220, b = 40;
+  if (kind == NODE_HAND) r = 60, g = 220, b = 90;
+  else if (kind == NODE_MINE) r = 255, g = 140, b = 30;
+  else if (kind == NODE_BUG) r = 250, g = 220, b = 40;
   else return;
   rf_call9(rf_fill, (u32)hud, (u32)(x - 1), (u32)(y - 1), MARK_SIZE, MARK_SIZE, r, g, b,
            dim ? DIM_ALPHA : MARK_ALPHA);
@@ -268,7 +262,7 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
     if (hud[HUD_EVEN]) cx &= ~1;
     const s32 ox = (s32)ax - (s16)surveys_int(surveys_mul(F32_5, surveys_sub(wx, surveys_float(cx))));
     const s32 oy = (s32)ay - (s16)surveys_int(surveys_mul(F32_5, surveys_sub(wz, surveys_float(cz))));
-    for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+    for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
       const s32 px = surveys_zoomed(surveys_frame(*(u32 *)(node + NODE_X), scale_x, half), cx, ox);
       const s32 py = surveys_zoomed(surveys_frame(*(u32 *)(node + NODE_Z), scale_z, half), cz, oy);
       if (px < 0 || py < 0) continue;
@@ -281,7 +275,7 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
   const s32 oy = (s32)((ay + (u32)off) & 0xffff);
   const u32 sx = surveys_mul(F32_150, *(u32 *)(hud + HUD_SCALE_X));
   const u32 sz = surveys_mul(F32_150, *(u32 *)(hud + HUD_SCALE_Z));
-  for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+  for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
     const s32 px = ox + surveys_int(surveys_mul(*(u32 *)(node + NODE_X), sx));
     const s32 py = oy + surveys_int(surveys_mul(*(u32 *)(node + NODE_Z), sz));
     if (px < (s32)ax || px >= (s32)ax + MINIMAP_SIZE) continue;

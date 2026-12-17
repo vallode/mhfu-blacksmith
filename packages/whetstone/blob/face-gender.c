@@ -74,12 +74,9 @@ extern const u8 rf_look_armor4[];
 #define VOICE 0x14
 #define FACE 0x16
 #define EQUIPMENT 0xa8 /* 12-byte slots: +2 the piece's ID */
-#define EQUIPMENT_SLOT 12
 #define ARMOR_ROW 40
 #define ARMOR_PIECES 5
 #define NO_PIECE 0xffff
-#define QUEUE_SLOTS 8
-#define QUEUE_SLOT 0x84
 /* As character creation offers them, for either sex. */
 #define FACES 32
 #define VOICES 17
@@ -128,7 +125,7 @@ static u32 misfits(const u8 *q, u32 sex) {
   for (u32 k = 0; k < ARMOR_PIECES; k++) {
     const u16 *index = (const u16 *)(q + STASH) + k;
     if (*index == NO_PIECE) continue;
-    const u8 *slot = character() + EQUIPMENT + *index * EQUIPMENT_SLOT;
+    const u8 *slot = character() + EQUIPMENT + *index * EQUIPMENT_BYTES;
     const u32 id = *(const u16 *)(slot + 2);
     if (armor[k][id * ARMOR_ROW] & bit) continue;
     n++;
@@ -164,8 +161,8 @@ static const char *gender_caption(u8 *q) {
 /* Whether reload() has a free request to queue the rebuild in. */
 static int room(void) {
   const u8 *queue = *rf_look_queue;
-  for (u32 k = 0; k < QUEUE_SLOTS; k++)
-    if (!*(const u32 *)(queue + k * QUEUE_SLOT)) return 1;
+  for (u32 k = 0; k < LOBBY_QUEUE_SLOTS; k++)
+    if (!*(const u32 *)(queue + k * LOBBY_QUEUE_BYTES)) return 1;
   return 0;
 }
 
@@ -278,18 +275,6 @@ static u32 run(u8 *q) {
 }
 
 /* --- Drawing: the list, where Change Clothing draws its. --- */
-
-/* The list window box() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} rf_list;
 
 static u8 template[TEMPLATE_BYTES] __attribute__((aligned(4)));
 static char row_text[PAGE_ROWS][16];

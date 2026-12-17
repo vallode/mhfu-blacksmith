@@ -44,7 +44,6 @@ extern const u8 rf_wounds_draw[];    /* the scene's draw, draw(scene): hook 8's 
 extern const u8 rf_em_chunks[];      /* game_task's per-species table */
 
 /* A monster's flinch counters (docs/monsters.md, "Monster wounds"). */
-#define FLINCH_COUNTER 0x580 /* s16 a part, 8 apart: damage until it flinches */
 #define FLINCH_COUNT 0x582   /* u8 a part: its flinches */
 #define FLINCH_MODE 0x4c2    /* u16: 8 or 9, a counter a part; else one or none */
 #define PART_BYTES 8
@@ -64,11 +63,8 @@ extern const u8 rf_em_chunks[];      /* game_task's per-species table */
 #define HITBOX_ZONE 0x4   /* u16: its row of the hitzone table */
 #define MAX_HITBOXES 64
 #define MAX_ENDS 16        /* capsule ends of a part */
-#define UNIT_SCALE 0x220   /* f32: the model's size, which hitbox radii are multiplied by */
 
 /* The species' hitzone tables (bestiary.c, perks-felyne.c): the monster's is MONSTER_ZONES. */
-#define EM_CHUNK_ZONES 0x10c
-#define MONSTER_ZONES 0x481 /* s8 */
 #define ZONE_BYTES 10       /* lead, cut, bash, shot, five elements, KO */
 #define ZONE_CUT 1
 #define MAX_ZONES 64
@@ -86,11 +82,7 @@ extern const u8 rf_em_chunks[];      /* game_task's per-species table */
 /* The marks' look. */
 #define SHELL_CUT 35       /* a cut hitzone under this is shell, and cracks */
 #define HUNTER_CHEST 90.0f /* over a hunter's feet: where a hit comes from */
-#define UNIT_SPOT 0x40     /* f32 x, y, z: where a hunter is */
-#define UNIT_KIND 0x1e9    /* u8: 0 for hunters and Comrades */
-#define TYPE_COMRADE 12    /* a Comrade's UNIT_TYPE */
 
-#define SLOTS 20
 #define NONE 0xff
 
 static struct wound {
@@ -114,7 +106,7 @@ static struct wound {
   u8 from_set;      /* a bit a part: from[] holds where its last hit came from */
   vec3 facing;      /* the side the wound is on, in its capsule joint's terms */
   vec3 from[PARTS]; /* where each part's last hit came from */
-} wounds[SLOTS];
+} wounds[MANAGER_SLOTS];
 
 static u8 *local_hunter; /* the hunter the HUD shows: the one playing here */
 static u32 ticks;
@@ -132,7 +124,7 @@ static int wounding(const u8 *m) {
  * defense, and as much back on its counter.
  */
 static void extra(u8 *m, u32 part, s32 taken) {
-  s16 *counter = (s16 *)(m + FLINCH_COUNTER + part * PART_BYTES);
+  s16 *counter = (s16 *)(m + MONSTER_FLINCH + part * PART_BYTES);
   const float defense = *(const float *)(m + MONSTER_DEFENSE);
   if (taken <= 0 || !(defense > 0.0f)) return;
   s16 *damage = (s16 *)(m + RF_HIT_PART_DAMAGE) + part;
@@ -149,7 +141,7 @@ static void extra(u8 *m, u32 part, s32 taken) {
  * when it flinches, and this runs once a frame too, so no damage comes off
  * between the refill and this read: the counter is the threshold.
  */
-static void burst(u8 *m, u32 part) { extra(m, part, *(const s16 *)(m + FLINCH_COUNTER + part * PART_BYTES)); }
+static void burst(u8 *m, u32 part) { extra(m, part, *(const s16 *)(m + MONSTER_FLINCH + part * PART_BYTES)); }
 
 /* Whether a slot's monster is a new one at the same address: a flinch count went down. */
 static int counts_fell(const struct wound *w, const u8 *m) {
@@ -161,7 +153,7 @@ static int counts_fell(const struct wound *w, const u8 *m) {
 static int slain(const u8 *m) { return *(const s16 *)(m + UNIT_HP) <= 0; }
 
 static void forget(void) {
-  for (u32 k = 0; k < SLOTS; k++) wounds[k].monster = 0;
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) wounds[k].monster = 0;
 }
 
 /*
@@ -217,7 +209,7 @@ static void track(struct wound *w, u8 *m) {
         w->shell = (u8)shell(m, p);
         aim(w, m, p);
         {
-          const s32 over = *(const s16 *)(m + FLINCH_COUNTER + p * PART_BYTES) - HEAL_FROM;
+          const s32 over = *(const s16 *)(m + MONSTER_FLINCH + p * PART_BYTES) - HEAL_FROM;
           const s32 heal = HEAL + (over > 0 ? over * HEAL_MORE : 0);
           w->heal = (u16)(heal > 0xffff ? 0xffff : heal);
         }
@@ -248,7 +240,7 @@ static void frame(u8 *hud) {
   }
   u8 *manager = *rf_monsters;
   if (!rf_in_ram_words(manager)) return;
-  for (u32 k = 0; k < SLOTS; k++) {
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + k * 4);
     if (rf_in_ram_words(m)) track(&wounds[k], m);
     else wounds[k].monster = 0;
@@ -267,7 +259,7 @@ static void hit(u8 *arg) {
   if (!h->hitbox || !rf_in_ram_words(manager)) return;
   const u32 part = *(const u16 *)(h->hitbox + RF_HITBOX_PART);
   if (part >= PARTS) return;
-  for (u32 k = 0; k < SLOTS; k++) {
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     if (*(u8 **)(manager + MANAGER_MONSTERS + k * 4) != h->monster) continue;
     struct wound *w = &wounds[k];
     if (w->monster != h->monster) return;
@@ -282,7 +274,7 @@ static void hit(u8 *arg) {
       w->local &= (u8)~(1 << part);
     }
     if (h->hunter && rf_in_ram_words(h->hunter)) {
-      const float *at = (const float *)(h->hunter + UNIT_SPOT);
+      const float *at = (const float *)(h->hunter + UNIT_PLACE);
       w->from[part] = (vec3){at[0], at[1] + HUNTER_CHEST, at[2]};
       w->from_set |= (u8)(1 << part);
     }
@@ -1273,7 +1265,7 @@ static void scene(u8 *arg) {
   struct node **buckets = *(struct node ***)(c->args[0] + SCENE_BUCKETS + SOLID * 4);
   if (!rf_in_ram_words(buckets)) return;
   u32 used = 0;
-  for (u32 k = 0; k < SLOTS && used < MAX_DRAWN; k++) {
+  for (u32 k = 0; k < MANAGER_SLOTS && used < MAX_DRAWN; k++) {
     struct wound *w = &wounds[k];
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + k * 4);
     if (!w->monster || w->monster != m || !rf_in_ram_words(m)) continue;

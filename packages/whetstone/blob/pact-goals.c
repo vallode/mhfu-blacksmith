@@ -90,7 +90,7 @@ static int same_line(const u8 *a, const u8 *b) {
 
 /* Each language's goal line says the new number. */
 static void goal_lines(u8 *header, u32 was, u32 now) {
-  const u32 table = *(u32 *)(header + H_STRINGS);
+  const u32 table = *(u32 *)(header + QFILE_STRINGS);
   if (!in_file(table) || (table & 3)) return;
   const u8 *from[LANGUAGES];
   char *to[LANGUAGES];
@@ -116,7 +116,7 @@ static void goal_lines(u8 *header, u32 was, u32 now) {
 /* The delivery asks for more: its target, in the file and the quest's goals, and its goal line. */
 static void deliver_more(u8 *q, u8 *header, u32 percent) {
   u16 *num = (u16 *)(header + H_TARGET_NUM);
-  const u32 item = *(u16 *)(header + H_TARGET_ID), was = *num;
+  const u32 item = *(u16 *)(header + QFILE_TARGET), was = *num;
   u32 raised = 0;
   for (u32 k = 0; k < GOALS; k++) {
     u8 *set = q + Q_GOALS_SET + k * 8;

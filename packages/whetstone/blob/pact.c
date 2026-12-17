@@ -28,6 +28,7 @@
  */
 #include "monsters.h"
 #include "rf-util.h"
+#include "pad-lock.h"
 #include "soft-float.h"
 
 /* Found per disc (src/patches/pact.ts). */
@@ -195,30 +196,18 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define GOAL_HUNT 1
 #define GOAL_BREAK 0x4004
 #define PARTS 9
-#define PART_COUNTER 0x580 /* s16 per part, 8 apart: damage until it flinches */
 #define BREAK_HP_SHARE 2   /* Break's part needs at most 1/this of the monster's health */
 #define BREAK_LESS 25      /* percent of health it takes off, as far as that share allows */
 #define BREAK_GRACE 15     /* frames down with the part whole before the pact says so */
 #define BREAK_WAIT 90      /* and before the quest fails: the game hides the HUD, and the notice, once it does */
-/* The quest file's header (src/game/quest-fields.ts, spawns.ts). */
-#define H_SUPPLIES 0x08
-#define H_REWARDS 0x0c /* the reward tables: u16, u16, u32 items; until a u16 0xFFFF */
-#define H_LARGE 0x14 /* the large monster tables */
+/* More of the quest file's header (QFILE_*; src/game/quest-fields.ts, spawns.ts). */
 #define H_GATHER_AREAS 0x1c /* an offset an area: its gathering points, 24 bytes each until an x of -1.0 */
 #define H_GATHER_ITEMS 0x24 /* an offset an item table: { u16 chance, u16 item }, until a chance of 0xFFFF */
 #define H_MAP 0x68
 #define H_OBJECTIVES 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot } */
-#define H_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
-#define H_STARS 0x66
-/* s32: the time limit in ticks, which the game's clock and Quest Info's time spent measure from */
-#define H_TIME 0x5c
-#define H_TYPE 0x4c /* 2: a delivery */
-#define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
 #define GOALS 2 /* the file's and the quest object's */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
-#define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
-#define H_TARGET_ID 0x70
 #define H_TARGET_NUM 0x72
 /* u8 SupplyCond: non-zero where the game hands out (some of) the supplies later in the quest */
 #define H_SUPPLY_COND 0x46
@@ -231,9 +220,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define OBJECTIVE_MONSTER 1
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
-#define H_QUEST_ID 0x64
-/* The arena sets (the School's own gear): an offset, 0 on a quest the hunter brings their own to. */
-#define H_ARENA 0x7c
 /* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
 #define TRAINING_FIRST 20000
 #define TRAINING_END 23000
@@ -241,10 +227,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define CHALLENGE_FIRST 61000
 #define CHALLENGE_END 62000
 
-/* The main reward table, which the reward screen draws from `draws` times (at most 9). */
-#define TABLE_MAIN 0x8000
-#define TABLE_BYTES 8
-#define TABLE_DRAWS 3
+/* The quest's reward tables; the reward screen draws from the main one at most MAX_DRAWS times. */
 #define MAX_TABLES 16
 #define MAX_DRAWS 9
 /*
@@ -254,7 +237,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
  * table's flags word +0x6AF14, bit 4). The pact makes its own draws there.
  */
 #define ARENA_DRAWS 4
-#define TABLE_ITEMS 4    /* the table's items: an offset in the file, { u16 chance, u16 item, u16 amount } until a chance of 0xFFFF */
 #define TABLE_ITEMS_MAX 64
 #define QUEST_SLOTS 16   /* the reward box's slots for the quest's own rewards */
 
@@ -263,13 +245,10 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
  * own go in the first 16, captures' and breaks' in the rest) and equipment box.
  */
 #define REWARD_SLOTS 32
-#define EQUIPMENT_SLOT 12
 #define NO_SLOT 0xffff
 /* The fewest slots a hunter's box has, and the most (the save has room for them all). */
 #define SAFE_SLOTS 800
-#define EQUIPMENT_SLOTS 1000
-/* The item box and the pouch: { u16 item, u16 amount } a slot (the save file's offsets + 0x4A0). */
-#define BOX_SLOTS 1000
+/* The most of an item in a slot of the item box or the pouch. */
 #define STACK 99
 /*
  * In a quest the game works from the hunter's own copy of the pouch:
@@ -288,7 +267,6 @@ static u16 *hud_pouch(u8 *q) {
 }
 
 /* Entities (monsters and the hunter). */
-#define MELEE 5
 #define BOWGUN 6          /* the same byte for a bowgun; a bow is another */
 #define SHOT 0x55c        /* u8: the loaded shot, a ShotCoat bit: item SHOT_ITEM + it */
 #define RESERVE 0x646     /* s16: what the game counts of that shot to reload from */
@@ -309,34 +287,13 @@ static u16 *hud_pouch(u8 *q) {
  * check altogether (EU 0x09AD0CF8, run before its AI each frame). The
  * game's own top 0x90.
  */
-#define MOVE_CALL 0x544     /* u8: 1, a call standing */
-#define MOVE_REASON 0x545   /* u8: the species' reason for it */
-#define MOVE_PRIORITY 0x53d /* u8: the standing call's priority */
 #define MOVE_HELD 0xff
 #define MODE_STEP 2
 #define MODE_AREA 3
 #define CHUNK_AWARE 0x148  /* s16 */
-#define MAX_HUNTERS 4
-#define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
 #define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
 #define HUNT_SPEED 84  /* percent added to its animation speed on the way to them: 1.84x, 15% sooner than 1.6x */
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
-#define HUNT_SLOTS 20     /* the monster manager's */
-#define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
-
-/*
- * Input: the pad hook gets the system's SceCtrlData (buttons a u32 at +4,
- * the stick's x and y bytes at +8 and +9). The game ignores input while its pad object's
- * +0x17 is 1.
- */
-#define CTRL_STICK_X 8
-#define CTRL_STICK_Y 9
-#define B_UP 0x0010
-#define B_RIGHT 0x0020
-#define B_DOWN 0x0040
-#define B_LEFT 0x0080
-#define B_R 0x0200
-#define B_SQUARE 0x8000
 
 /* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
 enum {
@@ -668,7 +625,6 @@ static u8 cursor;
 static u8 card_left; /* the card the cursor last went down or up from */
 static u16 held;      /* the buttons last frame */
 static u8 swallow;    /* keep the buttons from the game until they're all up */
-static u8 locked;     /* the pact set the game's input lock */
 static u32 now;       /* frames, counted by the pad hook */
 static u32 drawn;     /* the frame the window was last drawn on */
 static s32 time_seen; /* the clock when the quest frame hook last ran */
@@ -708,7 +664,7 @@ static u16 frenzy_longer;
 static u32 frenzied;   /* per monster slot: it was enraged last frame */
 static u32 frenzy_seen; /* per monster slot: frenzy() has looked at it */
 /* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
-static u16 sought[HUNT_SLOTS], apart[HUNT_SLOTS];
+static u16 sought[MANAGER_SLOTS], apart[MANAGER_SLOTS];
 static u8 noticed;       /* frames left of the notice of why the quest is failing */
 static const char *notice;
 /* Break: the part asked for, the health it takes off, and its name on the card. */
@@ -810,7 +766,6 @@ static u8 gathering; /* it's a gathering quest, and gathered has something */
  * each): the game counts a point's gathers down in the loaded file itself,
  * at +0x12 (perks-gathering.c), so Quota reads them there.
  */
-#define NODE_ENDLESS 0xff
 static u8 *point[MAX_POINTS];
 static u32 points;
 /* Quota: a third of the points' gathers, in fives; only where that's QUOTA_LEAST or more. */
@@ -1065,7 +1020,8 @@ static void quest_frame(u8 *q) {
 /* The stick, as the d-pad. */
 static u32 stick(const u8 *ctrl) {
   const u8 x = ctrl[CTRL_STICK_X], y = ctrl[CTRL_STICK_Y];
-  return (y < 0x30 ? B_UP : y > 0xd0 ? B_DOWN : 0) | (x < 0x30 ? B_LEFT : x > 0xd0 ? B_RIGHT : 0);
+  return (y < 0x30 ? RF_BUTTON_UP : y > 0xd0 ? RF_BUTTON_DOWN : 0) |
+         (x < 0x30 ? RF_BUTTON_LEFT : x > 0xd0 ? RF_BUTTON_RIGHT : 0);
 }
 
 static void pad(u8 *ctrl) {
@@ -1095,7 +1051,7 @@ static void pad(u8 *ctrl) {
   const u16 pressed = buttons & ~held;
   if (state == OPEN) {
     /* Up and down go between the cards and the foot, and back to the card left. */
-    if (pressed & (B_UP | B_DOWN)) {
+    if (pressed & (RF_BUTTON_UP | RF_BUTTON_DOWN)) {
       if (cursor < OFFERS) {
         card_left = cursor;
         cursor = OFFERS;
@@ -1105,13 +1061,13 @@ static void pad(u8 *ctrl) {
       sound(SOUND_MOVE);
     }
     /* Left and right go along the cards, round from one end to the other; the foot is a row of its own. */
-    if ((pressed & (B_LEFT | B_RIGHT)) && cursor < OFFERS) {
-      if (pressed & B_LEFT) cursor = cursor ? cursor - 1 : OFFERS - 1;
-      if (pressed & B_RIGHT) cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
+    if ((pressed & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) && cursor < OFFERS) {
+      if (pressed & RF_BUTTON_LEFT) cursor = cursor ? cursor - 1 : OFFERS - 1;
+      if (pressed & RF_BUTTON_RIGHT) cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
       sound(SOUND_MOVE);
     }
     /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
-    if ((pressed & B_SQUARE) && cursor < OFFERS && redraws) {
+    if ((pressed & RF_BUTTON_SQUARE) && cursor < OFFERS && redraws) {
       if (redraw(cursor)) {
         redraws--;
         flash_age[cursor] = 0;
@@ -1121,7 +1077,7 @@ static void pad(u8 *ctrl) {
         sound(SOUND_REFUSED);
       }
     }
-    if ((pressed & B_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) {
+    if ((pressed & RF_BUTTON_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) {
       if (terms(cursor)) {
         flash_age[cursor] = 0;
         sound(SOUND_MOVE);

@@ -50,13 +50,9 @@ static struct rf_save_data *data(void) { return (struct rf_save_data *)(save + R
 #define S_PAGES 0x34
 #define S_ITEMS 0x6c /* the list's own room */
 #define HUNTER_SEX 0x4e0 /* in what the object's first word points at */
-#define TASK_RUNNING 2
 #define STEP_MENU1 1
-#define STEP_MENU2 2
 #define STEP_PARTS 3
 #define STEP_SLIDE 4
-#define STEP_LIST 6
-#define SCREEN_DECORATIONS 3
 #define PARTS 5
 #define NEW_ROW PARTS /* the sixth */
 #define L_BYTES 16
@@ -74,7 +70,6 @@ static const u8 *create(u32 entry) { return rf_new_armor_create + entry * CREATE
 
 /* --- What the hunter has, for the entries listed only once they can be made. --- */
 #define EQUIPMENT_DECORATIONS 0
-#define ITEM_BOX_SLOTS 1000
 #define MAX_ITEMS 1280
 static u8 counts[MAX_ITEMS];
 /*
@@ -208,7 +203,7 @@ static u32 merge(u8 *object) {
 
 /* --- Input and state, before the smithy's task runs. --- */
 static u32 armor_create(const u8 *object) {
-  return object[SMITHY_TASK] == TASK_RUNNING && object[SMITHY_SCREEN] != SCREEN_DECORATIONS &&
+  return object[SMITHY_TASK] == SMITHY_TASK_RUNNING && object[SMITHY_SCREEN] != SMITHY_DECORATIONS &&
          object[SMITHY_MENU1] == 1 && object[SMITHY_MENU2] == 0;
 }
 static u8 last_step;
@@ -220,14 +215,14 @@ static void leave_list(void) {
 }
 
 static void before_task(u8 *object) {
-  if (object[SMITHY_TASK] != TASK_RUNNING) {
+  if (object[SMITHY_TASK] != SMITHY_TASK_RUNNING) {
     leave_list();
     new_view = pending = 0;
     last_step = 0;
     return;
   }
   const u32 step = object[SMITHY_STEP];
-  if (step != STEP_LIST) leave_list();
+  if (step != SMITHY_STEP_LIST) leave_list();
   if (step != last_step && step >= STEP_MENU1 && step <= STEP_PARTS) count_new(object);
   last_step = (u8)step;
   if (step != STEP_PARTS || !armor_create(object)) return;
@@ -253,14 +248,14 @@ static void before_task(u8 *object) {
 
 /* --- Before the frame's first draw: the list, and the menu's rows as the game draws them. --- */
 static void before_draw(u8 *object) {
-  if (object[SMITHY_TASK] != TASK_RUNNING) return;
+  if (object[SMITHY_TASK] != SMITHY_TASK_RUNNING) return;
   const u32 step = object[SMITHY_STEP];
-  if (pending && (step == STEP_SLIDE || step == STEP_LIST)) {
+  if (pending && (step == STEP_SLIDE || step == SMITHY_STEP_LIST)) {
     pending = 0;
     new_view = (u8)merge(object);
   }
   if (step == STEP_PARTS && armor_create(object)) object[SMITHY_ROWS] = PARTS;
-  if (!new_view || step != STEP_LIST) return;
+  if (!new_view || step != SMITHY_STEP_LIST) return;
   /* Made again by the game (after making a piece, or whose armor it shows): New Armor's again. */
   const s32 count = *(const s32 *)(object + SMITHY_COUNT);
   if (count != merged_count || !count || entry_at(object, 0) != merged_first) {
@@ -358,11 +353,11 @@ static void list_badges(u8 *object) {
 
 static void draw(u8 *object) {
   const u32 step = object[SMITHY_STEP];
-  if (object[SMITHY_SCREEN] == SCREEN_DECORATIONS) return;
+  if (object[SMITHY_SCREEN] == SMITHY_DECORATIONS) return;
   if (step == STEP_MENU1) {
     if (new_weapons) row_badge(0);
     if (new_armor) row_badge(1);
-  } else if (step == STEP_MENU2) {
+  } else if (step == SMITHY_STEP_MENU2) {
     /* Create Weapon (the tree) and Create Armor. */
     if (object[SMITHY_MENU1] == 0 ? new_weapons : new_armor) row_badge(0);
   } else if (step == STEP_PARTS && armor_create(object)) {
@@ -374,12 +369,12 @@ static void draw(u8 *object) {
     rf_call8(rf_tree_title_bar, (u32)hud, BAR_X, (u32)y, BAR_W, BAR_H, 0, 0, 0);
     text(BAR_X + 4, y + 5, "New Armor", new_armor ? WHITE : GREY, GLYPH);
     if (new_armor) row_badge(NEW_ROW);
-  } else if (step == STEP_LIST && armor_create(object) && object[SMITHY_SLIDE] == SLID_IN) {
+  } else if (step == SMITHY_STEP_LIST && armor_create(object) && object[SMITHY_SLIDE] == SLID_IN) {
     list_badges(object);
   }
 }
 static void draw_over(u8 *object) {
-  if (object[SMITHY_TASK] != TASK_RUNNING) return;
+  if (object[SMITHY_TASK] != SMITHY_TASK_RUNNING) return;
   u8 *printer = *rf_printer;
   hud = *rf_tree_hud;
   if (!printer || !hud) return;

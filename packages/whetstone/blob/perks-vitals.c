@@ -38,12 +38,6 @@ extern u8 *const rf_perks_vitals_quest[];       /* the global holding the quest 
 extern const u8 rf_perks_vitals_spawn_record[]; /* record(quest, monster): its spawn record, or 0 */
 __attribute__((weak)) extern u8 *const rf_felyne_units[]; /* felyne-fling.ts: the unit manager */
 
-/* The monster manager: 20 monsters in the hunter's area, large and small. */
-#define VITALS_SLOTS 20
-/* A monster (the same entity layout as the hunter). */
-/* A spawn record's state (s16): a capture sets 8 in it. */
-#define VITALS_RECORD_STATE 0x2e
-#define VITALS_RECORD_CAPTURED 8
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
 #define VITALS_HUD_GAUGES_HIDDEN 2
 
@@ -158,7 +152,7 @@ static int vitals_captured(u8 *m) {
   u8 *quest = *rf_perks_vitals_quest;
   if (!quest) return 0;
   u8 *record = ((vitals_spawn_record_fn)rf_perks_vitals_spawn_record)(quest, m);
-  return record && (*(s16 *)(record + VITALS_RECORD_STATE) & VITALS_RECORD_CAPTURED);
+  return record && (*(s16 *)(record + SPAWN_STATE) & SPAWN_CAPTURED);
 }
 
 /* The sprite index the routine turns into `record`: index × 12 wraps to the offset. */
@@ -193,7 +187,7 @@ static u8 *comrade_gauge_entity(u8 *hud) {
   if (!rf_in_ram_words(units)) return 0;
   u8 *c = ((u8 **)(units + UNITS_SLOTS))[COMRADE_SLOT];
   if (!rf_in_ram(c)) return 0;
-  if (c[UNIT_TYPE] != FELYNE_COMRADE || !(c[UNIT_FLAGS] & 1)) return 0;
+  if (c[UNIT_TYPE] != TYPE_COMRADE || !(c[UNIT_FLAGS] & 1)) return 0;
   return c;
 }
 /* The line: the name plate's width (x 8 to 104), 2 pixels tall, just under it (the plate ends at y 91). */
@@ -256,7 +250,7 @@ static void vitals_draw(u8 *hud) {
   if (!manager || !hunter) return;
   const u16 area = *(u16 *)(hunter + UNIT_AREA);
   u32 row = 0;
-  for (u32 slot = 0; slot < VITALS_SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !vitals_is_large(m[UNIT_TYPE])) continue;
     if (!(m[UNIT_FLAGS] & 1) || *(u16 *)(m + UNIT_AREA) != area) continue;

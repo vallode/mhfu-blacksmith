@@ -13,7 +13,7 @@ import {
   hallSyncExterns,
 } from "../src/patches/hall-equipment.js";
 import { hi16, jalTo, jTo } from "../src/patches/mips.js";
-import { BLOB, GAME_TASK, HUNTER, SAVE, bootBlob } from "./game.js";
+import { BLOB, GAME_TASK, HUNTER, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
@@ -38,14 +38,8 @@ const EXTERNS = {
 };
 /** The sync's externs on EU (the Wardrobe's net, the net manager, the spawn queue). */
 const SYNC = {
-  rf_hall_sync_pdp_create: 0x0890e3f8,
-  rf_hall_sync_pdp_delete: 0x0890e400,
-  rf_hall_sync_pdp_send: 0x0890e430,
-  rf_hall_sync_pdp_recv: 0x0890e440,
-  rf_hall_sync_ether: 0x0890e460,
-  rf_hall_sync_state: 0x08a631a0,
-  rf_hall_sync_online: 0x100,
-  rf_hall_sync_link: 0x09a1db60,
+  ...NET_EXTERNS_AT,
+  rf_hall_sync_on: 0x0890e3f8,
   rf_hall_sync_units: 0x09a4f0c4,
   rf_hall_sync_lobby_draw: 0x089baf48,
   rf_hall_sync_net: 0x09a0b544,
@@ -310,12 +304,12 @@ function hall({ theirId = THEIR_ID } = {}) {
   const t = town({ externs: { ...EXTERNS, ...SYNC } });
   const { cpu } = t;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
-  cpu.setU32(SYNC.rf_hall_sync_state, STATE);
-  const setOnline = (on: boolean) => cpu.setU32(STATE + SYNC.rf_hall_sync_online, on ? 3 : 2);
+  cpu.setU32(SYNC.rf_net_state, STATE);
+  const setOnline = (on: boolean) => cpu.setU32(STATE + SYNC.rf_net_online, on ? 3 : 2);
   setOnline(true);
   const setLink = (phase: number, progress: number) => {
-    cpu.setU8(SYNC.rf_hall_sync_link, phase);
-    cpu.setU8(SYNC.rf_hall_sync_link + 5, progress);
+    cpu.setU8(SYNC.rf_net_link, phase);
+    cpu.setU8(SYNC.rf_net_link + 5, progress);
   };
   setLink(1, 4);
   cpu.setU32(SYNC.rf_hall_sync_units, UNITS);
@@ -346,15 +340,15 @@ function hall({ theirId = THEIR_ID } = {}) {
     });
   }
   const created: number[][] = [];
-  cpu.native.set(SYNC.rf_hall_sync_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
-  cpu.native.set(SYNC.rf_hall_sync_pdp_create, () => {
+  cpu.native.set(SYNC.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
+  cpu.native.set(SYNC.rf_net_pdp_create, () => {
     created.push([...cpu.bytes(arg(0), 6)], [arg(1), arg(2)]);
     return SOCKET;
   });
   const deleted: number[] = [];
-  cpu.native.set(SYNC.rf_hall_sync_pdp_delete, () => (deleted.push(arg(0)), 0));
+  cpu.native.set(SYNC.rf_net_pdp_delete, () => (deleted.push(arg(0)), 0));
   const sent: { to: string; port: number; data: Buffer }[] = [];
-  cpu.native.set(SYNC.rf_hall_sync_pdp_send, () => {
+  cpu.native.set(SYNC.rf_net_pdp_send, () => {
     assert.equal(arg(0), SOCKET);
     sent.push({
       to: cpu.bytes(arg(1), 6).toString("hex"),
@@ -365,7 +359,7 @@ function hall({ theirId = THEIR_ID } = {}) {
   });
   /** Packets waiting, each from a MAC (THEIR_MAC unless given), or a receive error. */
   const inbox: ({ data: Buffer; from?: number[] } | number)[] = [];
-  cpu.native.set(SYNC.rf_hall_sync_pdp_recv, () => {
+  cpu.native.set(SYNC.rf_net_pdp_recv, () => {
     const next = inbox.shift();
     if (next === undefined) return 0x80410709;
     if (typeof next === "number") return next >>> 0;
@@ -569,7 +563,7 @@ test("hall sync: a receive error closes the socket, opened again later", () => {
 test("hall sync: with online play off, its externs are all 0 and the game isn't searched", () => {
   const off = hallSyncExterns({} as never, false);
   assert.equal(off.why, "online play is off");
-  assert.deepEqual(Object.values(off.externs), Array(12).fill(0));
+  assert.deepEqual(off.externs, Object.fromEntries(Object.keys(SYNC).map((name) => [name, 0])));
   // The report says nothing about online then; with a finder missing online, it says why.
   assert.equal(hallEquipmentReport(off.why).notes.length, 1);
   assert.match(hallEquipmentReport("x").notes[1]!, /isn't sent to the game's records \(x\)/);
@@ -587,7 +581,7 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
       const { externs, why } = hallSyncExterns(game, true);
       assert.equal(why, undefined);
       for (const [k, v] of Object.entries(externs)) assert.notEqual(v, 0, k);
-      if (name === "EU") assert.deepEqual(externs, { ...SYNC, rf_hall_sync_online: 0xf7a57c });
+      if (name === "EU") assert.deepEqual(externs, { ...SYNC, rf_net_online: 0xf7a57c });
     },
   );
 }

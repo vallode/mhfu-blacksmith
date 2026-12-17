@@ -4,6 +4,7 @@
  * weak init (inits.h), which is 0 when it isn't linked.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
 #define PER_HOOK 64
@@ -258,26 +259,10 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
 
 __attribute__((weak)) extern const u8 rf_box[]; /* box(hud, list, title, cursor, alpha, names) */
 
-/*
- * What box() reads: window()'s rect, then its rows and their names, and
- * where its title and cursor bar go (EU 0x0882FA24 makes one from a
- * template; colour 5 is the title's, style 3 the START menu's frame).
- */
-struct list_window {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-};
-
 void rf_list_window(u8 *hud, u32 x, u32 y, u32 w, u32 tall, u32 rows, const char *const *names,
                     const char *title, u32 cursor) {
   const u16 line = RF_LIST_GLYPH + 2;
-  struct list_window l;
+  rf_list l;
   l.x = (u16)x, l.y = (u16)y, l.w = (u16)w;
   l.h = (u16)(line * (tall + 1) + 0x10);
   l.glyph_w = l.glyph_h = RF_LIST_GLYPH;
