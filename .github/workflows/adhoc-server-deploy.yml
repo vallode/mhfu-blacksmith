@@ -4,9 +4,9 @@
 #
 # The job tests and bundles the server into one file (dist/server.mjs) and
 # sends it over SSH to the deploy user, whose key can only run
-# deploy/receive.sh: it switches to the new release, restarts the service and
-# checks it answers, switching back if not. Players in a session drop and
-# rejoin when it restarts.
+# deploy/receive.sh: it switches to the new release, reloads the service and
+# checks it answers, switching back if not. Players stay connected: the old
+# release hands them to the new one (the app's README, "Nobody is dropped").
 #
 # The machine is set up once with apps/adhoc-server/deploy/setup.sh (see the
 # app's README, "Deploy"). The job runs in the adhoc-server environment, which

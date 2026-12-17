@@ -2,6 +2,10 @@
 # release that /opt/adhoc-server/current points at (receive.sh switches it).
 # Settings (src/server.ts: HOST, INTEREST_NEAREST, ...) go in
 # /etc/adhoc-server.env, as NAME=value lines.
+#
+# `systemctl reload` changes to the current release and settings without
+# dropping a player: the server starts the next one and hands it its
+# connections (src/handover.ts). `systemctl restart` drops everyone.
 [Unit]
 Description=Whetstone ad hoc server (PRO ad hoc + aemu_postoffice relay)
 After=network-online.target
@@ -12,6 +16,14 @@ ConditionPathExists=/opt/adhoc-server/current/server.mjs
 User=adhoc
 WorkingDirectory=/opt/adhoc-server
 ExecStart=/usr/bin/node /opt/adhoc-server/current/server.mjs
+# Waits until the next server has taken over; fails, with the old one still
+# running, if it doesn't start.
+ExecReload=/usr/bin/node /opt/adhoc-server/current/server.mjs reload
+# Where systemd finds the service's process after a reload: it's a new one.
+PIDFile=/run/adhoc-server/server.pid
+# /run/adhoc-server: the PID file, and the socket `reload` asks on.
+RuntimeDirectory=adhoc-server
+RuntimeDirectoryMode=0700
 EnvironmentFile=-/etc/adhoc-server.env
 # /var/lib/adhoc-server, the one place it may write, found through
 # $STATE_DIRECTORY: the dashboard's history (src/history.ts) and the links'
