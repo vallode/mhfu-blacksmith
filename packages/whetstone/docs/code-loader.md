@@ -115,10 +115,27 @@ which checked that the blob was there:
 The 86 are the loader's, whatever the options: a hook costs the cave nothing,
 so 190 words are free.
 
+### Freed rooms
+
+Code the game can no longer reach is room too: `addCaveRoom(edits, from, to)`
+gives it to the cave, and `allocateCave` takes from the first room an
+allocation fits in once the cave itself can't. `freeCaveWords` is the most
+one allocation can take, so the build log's `cave n of m words` counts the
+largest room once there is one. Rooms must be given before the code loader
+takes its words, so the patch that frees one is in `EARLY_MODS`.
+
+One so far: with DOWNLOAD and DATA INSTALL gone from the title, the
+download's EBOOT code, 17278 words (EU and US 0x088DEE1C, JP 0x088E2104;
+[No data install](boot.md#no-data-install)). Not on FUComplete, whose
+discs that patch leaves alone. Nothing takes from it yet. Whatever does
+must still go in on FUComplete, so it has to fit the cave there, or do
+without.
+
 ### If the cave runs out
 
 Only code that has to be in the EBOOT needs it: anything the blob can hold goes
-there. If 190 words aren't enough, these two moves give more, easiest first.
+there. Past the cave's 190 free words, there's the freed room above (not on
+FUComplete). If neither is enough, these two moves give more, easiest first.
 Both work because the blob is in memory from boot and is only read again by the
 loader, which neither function reaches. Neither is built.
 

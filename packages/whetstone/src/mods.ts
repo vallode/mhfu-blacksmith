@@ -48,6 +48,7 @@ import {
 } from "./patches/camera.js";
 import { hudSizeReport, hudSizesSet, prepareScreenRatio } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
+import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { supplyMark } from "./patches/supply-mark.js";
@@ -602,6 +603,17 @@ const EARLY_MODS: readonly StaticMod[] = [
           : "its title overlays couldn't be read";
       return bootReport(bootSkip, demoTask, contTask, result, game.region);
     },
+  },
+  // Every disc reads its files from the disc, never from a data install, and
+  // the title loses DOWNLOAD and DATA INSTALL. Before the code loader: the
+  // download's EBOOT code this frees is room for its cave.
+  {
+    apply: ({ game, edits }) =>
+      dataInstallReport(
+        game.eboot
+          ? patchDataInstall({ ...game, eboot: game.eboot }, edits)
+          : "the EBOOT wasn't loaded",
+      ),
   },
 ];
 

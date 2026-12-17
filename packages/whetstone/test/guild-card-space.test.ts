@@ -15,6 +15,7 @@ import {
   SPARE_CARDS,
   WEAPON_HISTORY,
   GuildCardSpace,
+  addCaveRoom,
   assembleCompaction,
   findCardBounds,
 } from "../src/patches/guild-card-space.js";
@@ -103,7 +104,7 @@ test("card loops are found by their bound and stride", () => {
 
 test("the cave is handed out in order, and never twice", () => {
   const eboot = Buffer.alloc(0x2000);
-  const edits = { eboot: () => eboot } as unknown as Edits;
+  const edits = { eboot: () => eboot, caveRooms: [] } as unknown as Edits;
   const segment = { offset: 0x100, vaddr: CODE - 0x100, size: 0x1f00 };
   const caveStart = CODE + 75 * 4;
   const caveEnd = CODE + COMPACT_WORDS * 4;
@@ -117,6 +118,41 @@ test("the cave is handed out in order, and never twice", () => {
   space.writeCave(second, [0x12345678]);
   assert.equal(eboot.readUInt32LE(0x100 + (second - (CODE - 0x100))), 0x12345678);
   assert.throws(() => space.writeCave(caveEnd, [0]));
+});
+
+test("a freed room takes what the cave can't, first fit, and is written like the cave", () => {
+  const eboot = Buffer.alloc(0x4000);
+  const edits = { eboot: () => eboot, caveRooms: [] } as unknown as Edits;
+  const segment = { offset: 0x100, vaddr: CODE - 0x100, size: 0x3f00 };
+  const caveStart = CODE + 75 * 4;
+  const caveEnd = CODE + COMPACT_WORDS * 4;
+  const space = new GuildCardSpace(SAVE, caveStart, caveEnd, segment, edits);
+  const caveWords = COMPACT_WORDS - 75;
+  assert.equal(space.freeCaveWords, caveWords);
+  assert.throws(() => addCaveRoom(edits, CODE + 0x1002, CODE + 0x1100));
+  assert.throws(() => addCaveRoom(edits, CODE + 0x1100, CODE + 0x1100));
+  const small = CODE + 0x1000;
+  const big = CODE + 0x2000;
+  addCaveRoom(edits, small, small + 50 * 4);
+  addCaveRoom(edits, big, big + 400 * 4);
+  assert.equal(space.freeCaveWords, 400, "the most one allocation can take");
+
+  assert.equal(space.allocateCave(10), caveStart, "the cave first");
+  assert.equal(space.allocateCave(caveWords - 10), caveStart + 40);
+  assert.equal(space.allocateCave(40), small, "then the first room it fits in");
+  assert.equal(space.allocateCave(20), big, "past one too full");
+  assert.equal(space.allocateCave(10), small + 160);
+  assert.throws(() => space.allocateCave(381));
+  assert.deepEqual(
+    edits.caveRooms.map((r) => (r.next - r.from) / 4),
+    [50, 20],
+  );
+  assert.equal(space.freeCaveWords, 380);
+
+  space.writeCave(big + 4, [0x12345678]);
+  assert.equal(eboot.readUInt32LE(0x100 + (big + 4 - (CODE - 0x100))), 0x12345678);
+  assert.throws(() => space.writeCave(big + 400 * 4 - 4, [0, 0]), "past the room's end");
+  assert.throws(() => space.writeCave(small - 4, [0]), "before the room");
 });
 
 test("Whetstone's save data is in the last three slots, the ones not kept", () => {
