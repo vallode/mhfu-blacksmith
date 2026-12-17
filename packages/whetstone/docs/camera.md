@@ -263,14 +263,15 @@ targeted while it's cloaked. Whetstone keeps the game's own buttons:
 
 - **L** faces the target: the large monster in the hunter's area nearest
   the middle of the screen (or the one already targeted). With no large
-  monster there (or none standing), L is the game's: behind the hunter.
+  monster there (or all slain or captured), L is the game's: behind the hunter.
 - **L twice** within 0.4 s is the game's L, behind the hunter.
 - **Hold L, D-pad left or right:** the next large monster to that side.
 - **D-pad left or right** alone turns the camera as ever and lets go.
 
 `tap` turns until the camera faces the target (within 1.4°, 3 s at most),
 following it as it moves, then leaves the camera; `follow` keeps facing it
-until L twice, a D-pad turn, or the target leaves the area or falls.
+until L twice, a D-pad turn, or the target leaves the area, falls or is
+captured (told as for [its gauge](hud.md#monster-health)).
 
 While the camera has a target it's marked on screen with a small reticle,
 and for 0.6 s after, fading, the same size at any distance, in amber in the

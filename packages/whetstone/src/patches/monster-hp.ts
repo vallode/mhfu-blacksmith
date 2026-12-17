@@ -213,7 +213,8 @@ export function findMonsterExterns(
 /**
  * The quest object's global and its spawn record lookup, from the capture
  * code and `game_task`'s calls to it (`lui r,hi; lw a0,lo(r); jal capture`);
- * none if they aren't found, and then captured monsters keep their gauge.
+ * none if they aren't found, and then no monster counts as captured
+ * (`blob/captured.h`).
  */
 export function findCaptureExterns(
   vanillaEboot: Buffer,

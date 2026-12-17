@@ -94,8 +94,6 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_vitals_hud_fill: 0,
   rf_perks_vitals_hud_sprite: 0,
   rf_perks_vitals_hud_sprites: 0,
-  rf_perks_vitals_quest: 0,
-  rf_perks_vitals_spawn_record: 0,
   rf_perks_fortune: 0,
   rf_perks_fortune_site: NO_SITE,
   rf_perks_fortune_calls: 0,
