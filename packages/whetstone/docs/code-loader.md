@@ -57,8 +57,10 @@ it. It's left out altogether if that's still too big, or if every part of the
 blob goes with the menu. Two checks catch it:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 430 KB to be left for what's built per disc (427 KB on EU with the
-  defaults on 2026-12-16, 379 KB at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
+  requires 222 KB to be left for what's built per disc (430 KB until the
+  village ghosts' meshes, 198 KB, and equipment went to [the town
+  bank](#the-town-bank), which it holds to its own room; 427 KB on EU with the
+  defaults on 2026-12-16, 379 KB at #743: the Bestiary 84 KB;
   368 KB on EU with event quests in, when this was lowered from 448 KB to 404 KB, which let an overflow through).
   randomfu's test of the same name adds its own objects, and runs only with
   `pnpm test:randomfu`.
@@ -93,6 +95,70 @@ Of EU's 607,112 with every randomfu option on:
 The zeroed buffers are in `WHTSTN.BIN` and count against the room like the
 rest. If the room runs short again, they, the perks' read-only data and the
 Bestiary's table are the places to look.
+
+### The town bank
+
+Data only the town uses can live outside the blob's room, in game memory
+that's free while the town is loaded: the town bank. `lobby_task.ovl` (the
+village, Farm, House and offline hall) and `game_task.ovl` (a quest) load at
+the same address, overlay region 1's (EU 0x09A5F200), and `game_task` is the
+bigger: it fills the region up to `game_sub.ovl`, while `lobby_task` ends at
+its base plus its header's code, data and zeroed sizes (`+0xC`, `+0x10`,
+`+0x14`). From there, on a 64-byte line, to `game_sub` is the bank's room:
+1,004,736 bytes on EU and US (0x09B23B40 to 0x09C19000), 1,006,272 on JP and
+FUC (0x09B1E7C0 to 0x09C14280). Nothing in the town touches it; a quest's
+overlay loads over it. The village ghosts' meshes, equipment table and
+buffers (about 517 KB with the defaults, 209 KB of it from the file) are its
+only user.
+
+How it's made (`src/blob/link.ts`, `src/patches/town-bank.ts`):
+
+- `linkBlob`, given a bank (`TownBank`: its address, room and tables),
+  places sections named `.town…` and the town tables there: a 16-byte header
+  (magic `RFT1`, the build id, the bytes stored, the bytes in all), the
+  tables, sections with bytes, then zeroed ones. The header, tables and
+  sections with bytes are stored in `WHTSTN.BIN` after the image, which is
+  padded to 256 bytes so the loader's read of the image (its header's size)
+  stops short of them. The build id covers both. It defines `rf_town_at`,
+  `rf_town_stored`, `rf_town_bytes` and `rf_town_file` (the bank's place in
+  the file); without a bank, or with nothing to go in one, the image is linked
+  as before, `.town…` sections and tables included, and those symbols are 0.
+- A bank past its room is a blob too big: `addCodeLoader` leaves the loader
+  out with "the town bank is N bytes, room for M", as `pnpm check:discs`
+  reports. Its summary gives the bank's size and room.
+- `findTownSites` finds the overlay loader's `finish(loader, file, region)`
+  (EU 0x088901F8) by a masked signature, unique on every disc, and its call
+  to `ready(base, size)` (EU 0x08890248 → 0x0890DD9C), which hook 8 takes, and
+  `sceIoLseek`.
+- `blob/runtime.c`: after the game's `ready()` for region 1, if the name at
+  the base + 0x20 is `lobby_task.ovl`, the bank is read: open the file, seek
+  to `rf_town_file`, read the stored bytes, zero the rest, write back the
+  data cache, close, and check the magic and that the build is the blob's.
+  A failed read is tried again 300 frames later from the pad hook, three
+  tries a load at most. `rf_init` reads it too if the town is already there.
+  The town's arrival costs a 209 KB read from the disc each time.
+
+A feature's data goes in the bank with `RF_TOWN_BEGIN` and `RF_TOWN_END`
+(`blob/rf.h`) round its zeroed statics, or `__attribute__((section(".town.data")))`
+on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
+`data`. What must hold:
+
+- **Every read and write of the bank is behind `rf_town_ready()`**: 1
+  without a bank; otherwise the bank was read for this load of `lobby_task`
+  and its name is still at the region's base. The name changes before
+  anything past `lobby_task`'s end is written, as an overlay streams in from
+  its start, and ready stays 0 until the next `ready()` call even if
+  `lobby_task` comes back: what loaded in between overwrote the bank.
+- **Its state is in the bank, or reset at each read**: a fresh read zeroes the
+  zeroed part, so a flag saying the bank's contents are made (`looks_made`)
+  goes there too, not in the blob.
+- **Nothing outlives the town that points into it**: a GE list built from the
+  bank is drawn the frame after. Overlays load from the main thread's wait
+  for the next frame at the earliest, after the town has stopped drawing
+  (seen on EU and FUC in PPSSPP: the crowd's last draw two or three frames
+  before the name changed).
+- **Its room**: `test/blob-room.test.ts` counts every object's `.town…`
+  sections against the smallest room less 212 KB for the tables.
 
 ## The cave
 

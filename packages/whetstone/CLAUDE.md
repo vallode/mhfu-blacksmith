@@ -93,6 +93,7 @@ tests count the calls in `blob/*.c` against the define.
 | Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)         |
 | Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header, so `linkBlob` throws          | `test/hooks-header.test.ts`                            |
 | Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | the loader goes in without the START menu entry, or not at all          | the log; `pnpm check:discs --fit`                      |
+| Town bank (`.town…`, town tables)  | its room, `townRoom`, `src/patches/town-bank.ts`                   | as for the blob's size                                                  | `test/blob-room.test.ts`; `pnpm check:discs --fit`     |
 | Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts`                 | the loader isn't applied                                                | the log; `docs/code-loader.md`, "If the cave runs out" |
 | Save data                          | `RF_SAVE_DATA_BYTES`, `blob/rf.h`                                  | the blob doesn't compile (`_Static_assert`); add fields at the end only | `pnpm --filter whetstone blob`                         |
 

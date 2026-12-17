@@ -4,6 +4,7 @@
  * `prepare…` step in its own patch file, which reads and fills the plan;
  * `prepareLoader` in `src/mods.ts` runs them in link order.
  */
+import type { BlobTable } from "./blob/link.js";
 import type { Edits } from "./edits.js";
 import type { GameData } from "./game/load.js";
 import type { BlobObject, LoaderFeature, LoaderPart, ModSettings, ModsOptions } from "./mods.js";
@@ -14,6 +15,7 @@ import type { Perks } from "./patches/perks.js";
 import type { hudSizesSet, RatioSites } from "./patches/ratio.js";
 import type { RewardColors } from "./patches/reward-colors.js";
 import type { TargetCamera } from "./patches/target-camera.js";
+import type { TownSites } from "./patches/town-bank.js";
 import { notApplied, type Report } from "./report.js";
 
 /** What a mod with no blob code is given. */
@@ -53,8 +55,12 @@ export interface LoaderPlan {
   optional: BlobObject[];
   externs: Record<string, number>;
   data: Record<string, Buffer>;
-  /** The tables that are left out with `optional`. */
+  /** The town bank's tables (`LoaderPart.town`). */
+  town: Record<string, BlobTable>;
+  /** The tables, of both, that are left out with `optional`. */
   optionalData: Set<string>;
+  /** The overlay loader's call the town bank is read after, or why it can't go in. */
+  townSites: TownSites | string;
   /** The game hooks' sites, found once, or why not. */
   sites: HookSites | string;
   /** The pad hook's sites at least: Poogie and key quests don't wait on the HUD and reward code matching. */
@@ -126,7 +132,10 @@ export function linkPart(
   to.push(...part.objects);
   Object.assign(plan.externs, part.externs);
   Object.assign(plan.data, part.data);
-  if (to === plan.optional) for (const name in part.data) plan.optionalData.add(name);
+  Object.assign(plan.town, part.town);
+  if (to === plan.optional) {
+    for (const name in { ...part.data, ...part.town }) plan.optionalData.add(name);
+  }
   return part;
 }
 

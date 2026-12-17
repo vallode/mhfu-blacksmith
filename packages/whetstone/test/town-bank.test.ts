@@ -1,0 +1,662 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { FileSource } from "mhfu-extract/src/container/source.js";
+import {
+  HEADER,
+  TOWN_FILE_ALIGN,
+  TOWN_HEADER,
+  TOWN_HEADER_BYTES,
+  TOWN_MAGIC,
+  TownRoomError,
+  decodeObjects,
+  hasTownSections,
+  linkBlob,
+  type TownBank,
+} from "../src/blob/link.js";
+import { VILLAGE_GHOSTS_OBJECTS } from "../src/blob/village-ghosts-object.js";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { BLOB_ISO_PATH, REASON, addCodeLoader } from "../src/patches/code-loader.js";
+import { jalTo } from "../src/patches/mips.js";
+import {
+  FINISH_SIGNATURE,
+  READY_WORDS,
+  findTownSites,
+  townRoom,
+} from "../src/patches/town-bank.js";
+import { BLOB, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./game.js";
+import { realDisc, type Region } from "./real-discs.js";
+import { syntheticGame } from "./synthetic-game.js";
+import { TOWN_TEST_OBJECTS } from "./town-test-object.js";
+
+/** EU's: overlay region 1, where lobby_task ends, and game_sub's base. */
+const REGION = 0x09a5f200;
+const AT = 0x09b23b40;
+const ROOM = 0x09c19000 - AT;
+const GAME_SUB = 0x09c19000;
+const READY = 0x0890dd9c;
+const CALL = 0x08890248;
+const OTHER = 0x0890e100; // another game function hook 8 takes
+const IO = {
+  sceIoOpen: 0x0890de90,
+  sceIoRead: 0x0890de60,
+  sceIoClose: 0x0890de70,
+  sceKernelDcacheWritebackAll: 0x0890e070,
+  rf_town_lseek: 0x0890de98,
+};
+const TABLE = Buffer.from([9, 1, 2, 3, 40, 5, 6, 7]);
+const TOWN = { at: AT, room: ROOM, tables: { rf_test_table: TABLE } } satisfies TownBank;
+const TOUCH_BASE = 9 + 40 + 7; // the table's first byte, the byte rf_test_ref points at, rf_test_resident
+
+const townObjects = () => decodeObjects(TOWN_TEST_OBJECTS);
+const linkTown = (town?: TownBank, objects = townObjects()) =>
+  linkBlob([...runtimeObjects(), ...objects], BLOB, {}, Infinity, {}, town);
+
+// The linker.
+
+test("linkBlob puts the town sections and tables in the bank, the rest in the image", () => {
+  const blob = linkTown(TOWN);
+  const town = blob.town!;
+  const at = (name: string) => blob.symbols.get(name)!;
+  assert.equal(town.at, AT);
+  assert.equal(at("rf_test_table"), AT + TOWN_HEADER_BYTES, "the tables first");
+  assert.ok(at("rf_test_ref") >= AT + TOWN_HEADER_BYTES + TABLE.length, "then data with bytes");
+  assert.ok(at("rf_test_ref") + 4 <= AT + town.stored.length, "which is stored");
+  for (const name of ["rf_test_counts", "rf_test_scratch"]) {
+    assert.ok(at(name) >= AT + town.stored.length, `${name} is past the stored part`);
+    assert.ok(at(name) < AT + town.bytes, `${name} is in the bank`);
+  }
+  assert.ok(at("rf_test_scratch") + 1000 <= AT + town.bytes);
+  const inImage = at("rf_test_resident") - BLOB;
+  assert.ok(inImage >= 0 && inImage < blob.image.length, "plain data stays in the image");
+  assert.ok(at("rf_test_touch") < BLOB + blob.image.length, "code stays in the image");
+
+  // The bank's header, and its data relocated in the stored part.
+  const s = town.stored;
+  assert.equal(s.readUInt32LE(TOWN_HEADER.magic), TOWN_MAGIC);
+  assert.equal(s.readUInt32LE(TOWN_HEADER.build), blob.build);
+  assert.equal(s.readUInt32LE(TOWN_HEADER.stored), s.length);
+  assert.equal(s.readUInt32LE(TOWN_HEADER.bytes), town.bytes);
+  assert.deepEqual(s.subarray(TOWN_HEADER_BYTES, TOWN_HEADER_BYTES + TABLE.length), TABLE);
+  assert.equal(s.readUInt32LE(at("rf_test_ref") - AT), at("rf_test_table") + 4);
+  assert.equal(blob.image.readUInt32LE(HEADER.build), blob.build);
+
+  // The image is padded to the file's alignment, and the bank's bytes follow it in the file.
+  assert.equal(blob.image.length % TOWN_FILE_ALIGN, 0);
+  assert.equal(town.offset, blob.image.length);
+  assert.deepEqual(blob.file, Buffer.concat([blob.image, s]));
+  assert.equal(at("rf_town_at"), AT);
+  assert.equal(at("rf_town_stored"), s.length);
+  assert.equal(at("rf_town_bytes"), town.bytes);
+  assert.equal(at("rf_town_file"), blob.image.length);
+});
+
+test("the build id covers the bank: a different table is a different build", () => {
+  const a = linkTown(TOWN);
+  const b = linkTown({
+    ...TOWN,
+    tables: { rf_test_table: Buffer.from([8, 1, 2, 3, 40, 5, 6, 7]) },
+  });
+  assert.deepEqual(a.image.subarray(HEADER.build + 4), b.image.subarray(HEADER.build + 4));
+  assert.notEqual(a.build, b.build);
+});
+
+test("without a bank, the town sections and tables are linked in the image as before", () => {
+  const blob = linkBlob([...runtimeObjects(), ...townObjects()], BLOB, {}, Infinity, {
+    rf_test_table: TABLE,
+  });
+  assert.equal(blob.town, undefined);
+  assert.deepEqual(blob.file, blob.image);
+  for (const name of ["rf_test_table", "rf_test_ref", "rf_test_counts", "rf_test_scratch"]) {
+    const o = blob.symbols.get(name)! - BLOB;
+    assert.ok(o >= 0 && o < blob.image.length, name);
+  }
+  assert.equal(blob.symbols.get("rf_town_bytes"), undefined);
+});
+
+test("a bank with nothing to go in it isn't made", () => {
+  const plain = linkBlob(runtimeObjects(), BLOB, {}, Infinity, {});
+  const empty = linkBlob(runtimeObjects(), BLOB, {}, Infinity, {}, { at: AT, room: ROOM });
+  assert.equal(empty.town, undefined);
+  assert.deepEqual(empty.image, plain.image, "nor the image padded");
+});
+
+test("a bank of tables only is made", () => {
+  const blob = linkBlob(runtimeObjects(), BLOB, {}, Infinity, {}, TOWN);
+  assert.equal(blob.town!.bytes, TOWN_HEADER_BYTES + TABLE.length);
+  assert.equal(blob.symbols.get("rf_test_table"), AT + TOWN_HEADER_BYTES);
+});
+
+test("a table built from its address is built at its place in the bank", () => {
+  const seen: number[] = [];
+  const blob = linkTown({
+    ...TOWN,
+    tables: { rf_test_table: (at) => (seen.push(at), TABLE) },
+  });
+  assert.deepEqual(seen, [blob.symbols.get("rf_test_table")]);
+});
+
+test("a bank past its room throws TownRoomError; one that just fits doesn't", () => {
+  const bytes = linkTown(TOWN).town!.bytes;
+  assert.throws(
+    () => linkTown({ ...TOWN, room: bytes - 1 }),
+    (e) => e instanceof TownRoomError && /is \d+ bytes, room for \d+/.test(e.message),
+  );
+  assert.equal(linkTown({ ...TOWN, room: bytes }).town!.bytes, bytes);
+});
+
+test("hasTownSections finds the objects with bank sections", () => {
+  assert.equal(hasTownSections(townObjects()), true);
+  assert.equal(hasTownSections(runtimeObjects()), false);
+});
+
+// The blob reads the bank.
+
+const LOBBY = Buffer.from("lobby_task.ovl\0\0");
+const GAME = Buffer.from("game_task.ovl\0\0\0");
+const ROUNDS = 300; // TOWN_RETRY: pads between tries
+
+/** The blob with a bank, on a CPU whose disc has its file (`file` changes what's read). */
+function bankRig(
+  options: {
+    objects?: ReturnType<typeof townObjects>;
+    bank?: boolean;
+    externs?: Record<string, number>;
+  } = {},
+) {
+  const g = bootBlob({
+    objects: options.objects ?? townObjects(),
+    externs: { ...IO, rf_town_region: REGION, rf_overlay_ready: READY, ...options.externs },
+    ...(options.bank === false ? { data: TOWN.tables } : { town: TOWN }),
+    hooks: {
+      calls: [
+        { call: CALL, target: READY },
+        { call: CALL + 0x100, target: OTHER },
+      ],
+    },
+  });
+  const { cpu, arg, blob } = g;
+  const disc = {
+    file: Buffer.from(blob.file),
+    open: 0 as number,
+    short: 0,
+    reads: 0,
+    seeks: [] as number[],
+  };
+  cpu.native.set(IO.sceIoOpen, (c) => (c.string(arg(0)) === "disc0:/WHTSTN.BIN" ? disc.open : -1));
+  cpu.native.set(IO.rf_town_lseek, () => (disc.seeks.push(arg(2)), 0));
+  cpu.native.set(IO.sceIoRead, (c) => {
+    disc.reads++;
+    const from = disc.seeks.at(-1) ?? 0;
+    const n = Math.max(0, Math.min(arg(2), disc.file.length - from) - disc.short);
+    c.write(arg(1), disc.file.subarray(from, from + n));
+    return n;
+  });
+  cpu.native.set(IO.sceIoClose, () => 0);
+  cpu.native.set(IO.sceKernelDcacheWritebackAll, () => 0);
+  cpu.native.set(READY, () => 0);
+  cpu.native.set(OTHER, () => 0);
+  const hooks = g.hooks!;
+  const name = (n: Buffer) => cpu.write(REGION + 0x20, n);
+  return {
+    ...g,
+    disc,
+    name,
+    /** The game's ready(base, size) after an overlay load at `base`, through hook 8. */
+    ready: (base = REGION) => cpu.call(hooks.calls[0]!, [base, 0x1000]),
+    /** Hook 8's other call. */
+    other: () => cpu.call(hooks.calls[1]!, [REGION, 0x1000]),
+    /** `n` frames' pad hook. */
+    pads: (n: number) => {
+      for (let k = 0; k < n; k++) g.hook(2, 0x08b00000);
+    },
+    touch: (v: number) => cpu.call(g.symbol("rf_test_touch"), [v]) >>> 0,
+    readyNow: () => cpu.call(g.symbol("rf_town_ready")) >>> 0,
+    bankBytes: () => cpu.bytes(AT, blob.town?.bytes ?? 0),
+    calledReady: () => cpu.calls.filter((c) => c.address === READY).length,
+  };
+}
+
+/** The town arrived: its name in place and the game's ready() called. */
+function arrived(r: ReturnType<typeof bankRig>) {
+  r.name(LOBBY);
+  r.ready();
+}
+
+test("the bank is read after lobby_task's ready(), from after the image, and the town code runs", () => {
+  const r = bankRig();
+  r.init();
+  assert.equal(r.readyNow(), 0, "not before the town loads");
+  assert.equal(r.touch(5), 0, "the town code leaves the bank alone");
+  r.cpu.fill(AT, r.blob.town!.bytes, 0xcc);
+  arrived(r);
+  assert.equal(r.calledReady(), 1, "the game's ready() ran");
+  assert.equal(r.disc.reads, 1);
+  assert.deepEqual(r.disc.seeks, [r.blob.image.length]);
+  assert.equal(r.readyNow(), 1);
+  const bank = r.bankBytes();
+  const stored = r.blob.town!.stored;
+  assert.deepEqual(bank.subarray(0, stored.length), stored);
+  assert.ok(
+    bank.subarray(stored.length).every((b) => b === 0),
+    "the zeroed part is zeroed",
+  );
+  assert.equal(r.touch(5), 5 + TOUCH_BASE);
+  assert.equal(r.touch(1), 6 + TOUCH_BASE);
+  const order = r.cpu.calls.map((c) => c.address);
+  const writeback = order.lastIndexOf(IO.sceKernelDcacheWritebackAll);
+  const read = order.lastIndexOf(IO.sceIoRead);
+  assert.ok(writeback > read, "the cache is written back after the read");
+});
+
+test("another overlay's name at the region: nothing is read", () => {
+  const r = bankRig();
+  r.init();
+  r.name(GAME);
+  r.ready();
+  assert.equal(r.calledReady(), 1);
+  assert.equal(r.disc.reads, 0);
+  assert.equal(r.readyNow(), 0);
+  r.pads(ROUNDS * 2);
+  assert.equal(r.disc.reads, 0, "nor tried again");
+});
+
+test("ready() for another region leaves the bank as it was", () => {
+  const r = bankRig();
+  r.init();
+  arrived(r);
+  r.ready(GAME_SUB);
+  assert.equal(r.calledReady(), 2);
+  assert.equal(r.disc.reads, 1);
+  assert.equal(r.readyNow(), 1);
+});
+
+test("hook 8's other calls aren't the bank's", () => {
+  const r = bankRig();
+  r.init();
+  r.name(LOBBY);
+  r.other();
+  assert.equal(r.cpu.calls.filter((c) => c.address === OTHER).length, 1, "the game's call ran");
+  assert.equal(r.disc.reads, 0);
+  assert.equal(r.readyNow(), 0);
+});
+
+test("a failed open is tried again after 300 frames, while the town is there", () => {
+  const r = bankRig();
+  r.init();
+  r.disc.open = -1;
+  arrived(r);
+  assert.equal(r.readyNow(), 0);
+  r.pads(ROUNDS - 1);
+  assert.equal(r.cpu.calls.filter((c) => c.address === IO.sceIoOpen).length, 1, "not yet");
+  r.disc.open = 3;
+  r.pads(1);
+  assert.equal(r.disc.reads, 1);
+  assert.equal(r.readyNow(), 1);
+  r.pads(ROUNDS * 2);
+  assert.equal(r.disc.reads, 1, "a bank that's there isn't read again");
+});
+
+test("a short read gives up after three tries", () => {
+  const r = bankRig();
+  r.init();
+  r.disc.short = 4;
+  arrived(r);
+  r.pads(ROUNDS * 5);
+  assert.equal(r.disc.reads, 3);
+  assert.equal(r.readyNow(), 0);
+  assert.equal(r.touch(5), 0);
+});
+
+test("a bank from another build, or without its magic, isn't taken", () => {
+  for (const [why, field] of [
+    ["build", TOWN_HEADER.build],
+    ["magic", TOWN_HEADER.magic],
+  ] as const) {
+    const r = bankRig();
+    r.init();
+    const o = r.blob.town!.offset + field;
+    r.disc.file.writeUInt32LE(r.disc.file.readUInt32LE(o) ^ 1, o);
+    arrived(r);
+    assert.equal(r.readyNow(), 0, why);
+    assert.equal(r.touch(5), 0, why);
+  }
+});
+
+test("ready goes false once the name changes, and stays so until the next ready()", () => {
+  const r = bankRig();
+  r.init();
+  arrived(r);
+  assert.equal(r.readyNow(), 1);
+  r.name(GAME);
+  assert.equal(r.readyNow(), 0);
+  r.name(LOBBY); // streamed back in, its ready() still to come: the bank is overwritten
+  assert.equal(r.readyNow(), 0);
+  r.pads(ROUNDS * 2);
+  assert.equal(r.disc.reads, 1, "the pad hook doesn't read it either");
+  r.ready();
+  assert.equal(r.readyNow(), 1);
+});
+
+test("the pad hook sees the name go too", () => {
+  const r = bankRig();
+  r.init();
+  arrived(r);
+  r.name(GAME);
+  r.pads(1);
+  r.name(LOBBY);
+  assert.equal(r.readyNow(), 0);
+});
+
+test("after a quest the bank is read in anew: stored bytes back, zeroed part zeroed", () => {
+  const r = bankRig();
+  r.init();
+  arrived(r);
+  r.touch(5);
+  r.name(GAME);
+  r.cpu.fill(AT, r.blob.town!.bytes, 0x5a); // the quest's overlay over it
+  r.ready();
+  assert.equal(r.readyNow(), 0);
+  assert.equal(r.touch(5), 0);
+  arrived(r);
+  assert.equal(r.disc.reads, 2);
+  assert.equal(r.touch(5), 5 + TOUCH_BASE, "the count starts again at 0");
+});
+
+test("rf_init reads the bank when the town is already there", () => {
+  const r = bankRig();
+  r.name(LOBBY);
+  r.init(REASON.saveLoaded);
+  assert.equal(r.disc.reads, 1);
+  assert.equal(r.readyNow(), 1);
+});
+
+test("rf_init at boot reads nothing, and the hooks leave the bank alone until a save loads", () => {
+  const r = bankRig();
+  r.name(LOBBY);
+  r.init(REASON.boot);
+  r.ready();
+  r.pads(ROUNDS * 2);
+  assert.equal(r.calledReady(), 1, "the game's ready() still runs");
+  assert.equal(r.disc.reads, 0);
+});
+
+test("without a bank, the town code always runs and nothing is read", () => {
+  const r = bankRig({ bank: false });
+  r.init();
+  assert.equal(r.readyNow(), 1);
+  assert.equal(r.touch(5), 5 + TOUCH_BASE);
+  arrived(r);
+  r.pads(ROUNDS * 2);
+  assert.equal(r.calledReady(), 1);
+  assert.equal(r.disc.reads, 0);
+});
+
+// The village ghosts mind the bank.
+
+/** Game memory the ghosts read. */
+const G = {
+  table: 0x08c00000,
+  units: 0x08ca0000,
+  own: 0x08ca1000,
+  net: 0x08ca2000,
+  queue: 0x08ca3000,
+  list: 0x08ca4000,
+  arena: 0x09000000,
+  ext: 0x08b10000,
+};
+const OWN_STAGE = 0x8b;
+
+test("the village ghosts touch the bank only while it's ready", () => {
+  const objects = decodeObjects(VILLAGE_GHOSTS_OBJECTS);
+  const externs: Record<string, number> = { rf_ghost_online: 0x10 };
+  const tables = { rf_ghost_meshes: Buffer.alloc(0x200), rf_ghost_gear: Buffer.alloc(0x400) };
+  let g: ReturnType<typeof bootBlob> | undefined;
+  for (let k = 0; !g; k++) {
+    try {
+      g = bootBlob({
+        objects,
+        externs: { ...IO, rf_town_region: REGION, rf_overlay_ready: READY, ...externs },
+        town: { at: AT, room: ROOM, tables },
+        hooks: { calls: [{ call: CALL, target: READY }] },
+      });
+    } catch (e) {
+      const name = /(\S+) is undefined/.exec(String(e))?.[1];
+      if (!name || k > 200) throw e;
+      externs[name] = G.ext + k * 0x40;
+    }
+  }
+  const { cpu, blob, symbol } = g;
+  for (const at of Object.values(externs)) if (at >= 0x08000000) cpu.native.set(at, () => 0);
+  cpu.native.set(READY, () => 0);
+  cpu.native.set(IO.sceIoOpen, () => 3);
+  cpu.native.set(IO.rf_town_lseek, () => 0);
+  cpu.native.set(IO.sceIoRead, (c) => {
+    const n = g.arg(2);
+    c.write(g.arg(1), blob.file.subarray(blob.town!.offset, blob.town!.offset + n));
+    return n;
+  });
+  for (const at of [IO.sceIoClose, IO.sceKernelDcacheWritebackAll]) cpu.native.set(at, () => 0);
+  const ext = (name: string) => externs[name]!;
+  cpu.native.set(ext("rf_ghost_alloc"), () => 7);
+  cpu.native.set(ext("rf_ghost_block"), () => G.arena);
+  const draws: number[] = [];
+  cpu.native.set(ext("rf_ghost_hunter_draw"), () => (draws.push(g.arg(0)), 0));
+
+  // The village: the players table with the local hunter in it, its unit, the net offline, a free queue.
+  cpu.setU32(ext("rf_ghost_players"), G.table);
+  cpu.setU32(G.table + 0x6af14, 1);
+  cpu.setU32(ext("rf_ghost_units"), G.units);
+  cpu.setU32(G.units + 0xc, G.own);
+  cpu.setU16(G.own + 0x29a, OWN_STAGE);
+  cpu.setU32(ext("rf_ghost_net"), G.net);
+  cpu.setU32(ext("rf_ghost_queue"), G.queue);
+  cpu.setU32(ext("rf_ghost_list"), G.list);
+  g.init();
+
+  // A peer here, as a debugger writes one: active, in the same place, news every frame.
+  const box = symbol("rf_ghost_box");
+  const peer = box + 0x2c;
+  cpu.setU8(peer + 4, 1);
+  cpu.setU8(peer + 6, OWN_STAGE);
+  const frames = (n: number) => {
+    for (let k = 0; k < n; k++) {
+      cpu.setU32(peer, cpu.u32(peer) + 1);
+      g.hook(2, 0x08b00000);
+    }
+  };
+  const bank = () => cpu.bytes(AT, blob.town!.bytes);
+  const draw = () => cpu.call(cpu.u32(ext("rf_ghost_draw_slot")), [G.own]);
+  const crowdAt = symbol("rf_ghost_crowd_at");
+
+  // Not ready (the town's name isn't there): no templates, nothing in the bank, the game's draw only.
+  cpu.fill(AT, blob.town!.bytes, 0xcc); // not 0, which the counts reset to
+  const before = bank();
+  frames(40);
+  assert.equal(cpu.u32(G.queue), 0, "no template spawned");
+  draw();
+  assert.deepEqual(draws, [G.own]);
+  assert.equal(cpu.u32(crowdAt), 0, "the crowd isn't drawn");
+  assert.deepEqual(bank(), before, "the bank isn't touched");
+  // Nor the equipment's: no arena, nothing resolved.
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(cpu.calls.filter((c) => c.address === ext("rf_ghost_alloc")).length, 0);
+  assert.equal(cpu.call(symbol("rf_gear_resolve"), [G.list, 0, 0, G.list + 0x100]), 0);
+
+  // Ready: a template is queued, the looks made in the bank, the crowd drawn from it.
+  cpu.write(REGION + 0x20, LOBBY);
+  cpu.call(g.hooks!.calls[0]!, [REGION, 0x1000]);
+  const read = bank();
+  frames(2);
+  assert.equal(cpu.u32(G.queue), 1, "a template's spawn is queued");
+  assert.notDeepEqual(bank(), read, "the looks are made, in the bank");
+  draw();
+  assert.equal(cpu.u32(crowdAt), G.list, "the crowd is drawn");
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.ok(
+    cpu.calls.some((c) => c.address === ext("rf_ghost_alloc")),
+    "the arena is made",
+  );
+  const set = G.list + 0x100;
+  cpu.fill(set, 0x40, 0x5a);
+  cpu.call(symbol("rf_gear_resolve"), [G.list + 0x200, 0, 0, set]);
+  assert.notDeepEqual(cpu.bytes(set, 0x40), Buffer.alloc(0x40, 0x5a), "resolved");
+
+  // The town goes between the pad and the draw: the draw leaves the bank alone, and so does the next frame.
+  cpu.setU32(crowdAt, 0);
+  cpu.write(REGION + 0x20, GAME);
+  cpu.fill(AT, blob.town!.bytes, 0); // zeroed, as the bank's "made" flags read before a load
+  const gone = bank();
+  draws.length = 0;
+  draw();
+  assert.deepEqual(draws, [G.own]);
+  assert.equal(cpu.u32(crowdAt), 0);
+  cpu.fill(set, 0x40, 0x5a);
+  assert.equal(cpu.call(symbol("rf_gear_resolve"), [G.list + 0x200, 0, 0, set]), 0);
+  assert.deepEqual(cpu.bytes(set, 0x40), Buffer.alloc(0x40, 0x5a), "nothing resolved");
+  cpu.setU16(G.own + 0x29a, 0x2e); // a new place too: forget() runs
+  frames(40);
+  assert.deepEqual(bank(), gone, "the bank isn't touched");
+});
+
+// The finder.
+
+const FINISH = VADDR + 0x100;
+const READY_AT = VADDR + 0x400;
+const MODULE = VADDR + 0x800;
+const LSEEK_NID = 0x27eb27b8;
+const LSEEK = VADDR + 0x900;
+
+/** An EBOOT with the overlay loader's finish() and ready(), and sceIoLseek imported. */
+function finderElf(
+  edit: (words: number[], ready: number[]) => void = () => {},
+  { lseek = true } = {},
+) {
+  const words = [...FINISH_SIGNATURE];
+  words[20] = jalTo(READY_AT);
+  const ready = [...READY_WORDS];
+  edit(words, ready);
+  const library = MODULE + 0x40;
+  const nids = MODULE + 0x80;
+  return elfWith(
+    [
+      [FINISH, words],
+      [READY_AT, ready],
+      [MODULE + 0x2c, [library, library + 20]],
+      [library, [0, 0, 5 | (1 << 16), nids, LSEEK]],
+      [nids, [lseek ? LSEEK_NID : 0x12345678]],
+    ],
+    { paddr: 0x100 + (MODULE - VADDR) },
+  );
+}
+
+test("findTownSites finds finish()'s ready() call, ready() and sceIoLseek", () => {
+  assert.deepEqual(findTownSites(finderElf()), {
+    call: { call: FINISH + 20 * 4, target: READY_AT },
+    externs: { rf_overlay_ready: READY_AT, rf_town_lseek: LSEEK },
+  });
+});
+
+test("findTownSites says why not", () => {
+  assert.equal(findTownSites(Buffer.alloc(0x100)), "the EBOOT isn't an ELF");
+  assert.equal(findTownSites(elfWith([])), "this EBOOT's overlay loader doesn't match");
+  for (const k of [11, 16]) {
+    const elf = finderElf((w) => (w[k] = (w[k]! + 4) >>> 0));
+    assert.equal(findTownSites(elf), "this EBOOT's overlay loader doesn't match", `word ${k}`);
+  }
+  const ready = finderElf((_, r) => (r[5] = 0x8c900010));
+  assert.equal(
+    findTownSites(ready),
+    "this EBOOT's overlay loader doesn't call ready() as expected",
+  );
+  assert.equal(
+    findTownSites(finderElf(undefined, { lseek: false })),
+    "this EBOOT doesn't import sceIoLseek",
+  );
+});
+
+const SITES: Record<
+  Region,
+  { call: number; ready: number; lseek: number; at: number; room: number }
+> = {
+  EU: { call: 0x08890248, ready: 0x0890dd9c, lseek: 0x0890de98, at: 0x09b23b40, room: 1004736 },
+  US: { call: 0x08890248, ready: 0x0890debc, lseek: 0x0890dfb8, at: 0x09b23c40, room: 1004736 },
+  JP: { call: 0x0888ff50, ready: 0x0890b844, lseek: 0x0890b940, at: 0x09b1e7c0, room: 1006272 },
+  FUC: { call: 0x0888ff50, ready: 0x0890b844, lseek: 0x0890b940, at: 0x09b1e7c0, room: 1006272 },
+};
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(
+    `${region}: the town bank's call, externs and room are found`,
+    { skip: disc.skip },
+    async () => {
+      const source = new OverlaySource(new FileSource(disc.path));
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const found = findTownSites(game.eboot!);
+      assert.ok(typeof found !== "string", String(found));
+      const want = SITES[region];
+      assert.deepEqual(found, {
+        call: { call: want.call, target: want.ready },
+        externs: { rf_overlay_ready: want.ready, rf_town_lseek: want.lseek },
+      });
+      const room = townRoom(game.lobbyTask, game.gameSub);
+      assert.equal(room.at, want.at);
+      assert.equal(room.room, want.room);
+      assert.equal(room.region, game.lobbyTask.ovl.loadBase);
+    },
+  );
+}
+
+// The room.
+
+/** lobby_task at REGION with code, data and zeroed data of these sizes. */
+const lobbyOf = (code: number, data: number, zeroed: number) =>
+  overlayWith(REGION, [[REGION + 0x0c, [code, data, zeroed]]]);
+
+test("townRoom: from lobby_task's end, on a cache line, to game_sub", () => {
+  const room = townRoom(lobbyOf(0x1000, 0x204, 0x100), overlayWith(REGION + 0x4000));
+  assert.equal(room.at, REGION + 0x1340, "0x1304 rounded up to 64");
+  assert.equal(room.room, 0x4000 - 0x1340);
+  assert.equal(room.region, REGION);
+  assert.equal(townRoom(lobbyOf(0x1000, 0, 0), overlayWith(REGION)).room, 0, "none past game_sub");
+});
+
+// The disc's file.
+
+test("addCodeLoader puts the bank after the image in the file, and reads only the image at load", () => {
+  const g = syntheticGame();
+  (g.sub as { ovl: unknown }).ovl = { loadBase: GAME_SUB };
+  const report = addCodeLoader(g.elf, g.sub, g.edits, {
+    objects: [...runtimeObjects(), ...townObjects()],
+    town: { lobbyTask: lobbyOf(AT - REGION, 0, 0), tables: TOWN.tables },
+  });
+  assert.equal(report.applied, true, report.summary);
+  const blob = linkTown(TOWN);
+  assert.match(
+    report.summary ?? "",
+    new RegExp(`town bank ${blob.town!.bytes} of ${ROOM} bytes at 0x9b23b40, `),
+  );
+  const file = g.edits.discFiles.get(BLOB_ISO_PATH)!;
+  const header = file.readUInt32LE(HEADER.size);
+  assert.equal(header % TOWN_FILE_ALIGN, 0);
+  assert.equal(
+    file.readUInt32LE(header + TOWN_HEADER.magic),
+    TOWN_MAGIC,
+    "the bank follows the image",
+  );
+  assert.equal(file.length, header + file.readUInt32LE(header + TOWN_HEADER.stored));
+  const eboot = g.edits.eboot();
+  assert.equal(VADDR + eboot.readUInt32LE(0x34 + 20), BLOB + header, "the room is the image's");
+});
+
+test("addCodeLoader treats a bank too big for the town's room as a blob too big", () => {
+  const g = syntheticGame();
+  (g.sub as { ovl: unknown }).ovl = { loadBase: AT + 0x20 };
+  const report = addCodeLoader(g.elf, g.sub, g.edits, {
+    objects: [...runtimeObjects(), ...townObjects()],
+    town: { lobbyTask: lobbyOf(AT - REGION, 0, 0), tables: TOWN.tables },
+  });
+  assert.equal(report.applied, false);
+  assert.match(report.summary ?? "", /not applied \(the town bank is \d+ bytes, room for 32\)/);
+  assert.equal(g.edits.discFiles.size, 0);
+});

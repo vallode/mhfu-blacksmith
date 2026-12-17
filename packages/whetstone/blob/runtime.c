@@ -11,6 +11,9 @@
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
 
+/* The linker's (src/blob/link.ts): the town bank's address, bytes from the file and in all, and their place in the file. */
+__attribute__((weak)) extern const u8 rf_town_at[], rf_town_stored[], rf_town_bytes[], rf_town_file[];
+
 void rf_on(u32 hook, rf_hook_fn fn) {
   if (hook >= RF_HOOKS) return;
   for (u32 k = 0; k < PER_HOOK; k++) {
@@ -27,12 +30,25 @@ static void run(u32 hook, u8 *arg) {
 
 void rf_hook0(u8 *arg) { run(RF_HOOK_QUEST_FRAME, arg); }
 void rf_hook1(u8 *arg) { run(RF_HOOK_HUD, arg); }
-void rf_hook2(u8 *arg) { run(RF_HOOK_PAD, arg); }
+
+static void town_pad(u8 *arg);
+static void town_call(u8 *arg);
+/* The blob's header, from rf_init once a save has loaded: 0 before, when no town is. */
+static const u8 *blob_header;
+
+/* The town bank's before any feature's, without taking a callback's place: it's read before the town's first frame. */
+void rf_hook2(u8 *arg) {
+  if (blob_header && (u32)rf_town_bytes) town_pad(arg);
+  run(RF_HOOK_PAD, arg);
+}
 void rf_hook3(u8 *arg) { run(RF_HOOK_QUEST_LOAD, arg); }
 void rf_hook4(u8 *arg) { run(RF_HOOK_REWARDS, arg); }
 void rf_hook6(u8 *arg) { run(RF_HOOK_QUEST_CARD, arg); }
 void rf_hook7(u8 *arg) { run(RF_HOOK_HIT, arg); }
-void rf_hook8(u8 *arg) { run(RF_HOOK_MENU, arg); }
+void rf_hook8(u8 *arg) {
+  if (blob_header && (u32)rf_town_bytes) town_call(arg);
+  run(RF_HOOK_MENU, arg);
+}
 
 #define INIT(name) __attribute__((weak)) void rf_##name##_init(u32 reason, u8 *save);
 #include "inits.h"
@@ -98,13 +114,119 @@ static void clear_old_blob(u8 *save) {
   *mark = 0;
 }
 
+/*
+ * The town bank (rf.h): read in each time lobby_task.ovl loads, from after
+ * the blob in its file (src/patches/town-bank.ts says where it goes, and
+ * why that memory is free while the town is loaded).
+ */
+
+__attribute__((weak)) extern const u8 rf_town_region[];   /* overlay region 1's base: lobby_task's and game_task's */
+__attribute__((weak)) extern const u8 rf_overlay_ready[]; /* ready(base, size): the end of every overlay's load */
+__attribute__((weak)) extern const u8 rf_town_lseek[];    /* sceIoLseek */
+/* Weak, as the runtime of a blob without a bank (a test's) needn't be given them. */
+__attribute__((weak)) void sceKernelDcacheWritebackAll(void);
+__attribute__((weak)) s32 sceIoOpen(const char *path, s32 flags, s32 mode);
+__attribute__((weak)) s32 sceIoRead(s32 fd, void *data, u32 size);
+__attribute__((weak)) s32 sceIoClose(s32 fd);
+
+#define TOWN_PATH "disc0:/WHTSTN.BIN" /* code-loader.ts' BLOB_DEVICE_PATH */
+#define TOWN_NAME 0x20                /* an overlay's name, from its base */
+#define TOWN_MAGIC 0x31544652         /* "RFT1": link.ts' TOWN_MAGIC */
+#define TOWN_BUILD 4                  /* the bank's header: the main image's build id, as the blob's own */
+/* A read that fails (a PSP's disc spinning up) is tried again this many frames later, this many times in all. */
+#define TOWN_RETRY 300
+#define TOWN_TRIES 3
+
+static const char lobby_name[16] __attribute__((aligned(4))) = "lobby_task.ovl";
+static u32 town_loaded; /* the bank holds what was read for this load of lobby_task */
+static u32 town_tries, town_wait;
+
+/* Whether lobby_task is the overlay at the region: another's load overwrites its name first. */
+static u32 town_named(void) {
+  const volatile u32 *name = (const volatile u32 *)(rf_town_region + TOWN_NAME);
+  const u32 *want = (const u32 *)lobby_name;
+  for (u32 k = 0; k < sizeof lobby_name / 4; k++) {
+    if (name[k] != want[k]) return 0;
+  }
+  return 1;
+}
+
+/*
+ * Once another overlay's name is there, the bank is gone until lobby_task's
+ * next load reads it again: its name comes back with that load's first bytes,
+ * before the bank is read.
+ */
+static void town_gone(void) {
+  town_loaded = 0;
+  town_tries = TOWN_TRIES;
+}
+
+int rf_town_ready(void) {
+  if (!(u32)rf_town_bytes) return 1;
+  if (town_loaded && !town_named()) town_gone();
+  return town_loaded;
+}
+
+/* The bank's stored bytes from the file, the rest zeroed: 1 if they're all there, from this build. */
+static u32 town_read(void) {
+  u8 *bank = (u8 *)rf_town_at;
+  const u32 stored = (u32)rf_town_stored;
+  u32 ok = 0;
+  s32 fd = sceIoOpen(TOWN_PATH, 1, 0);
+  if (fd >= 0) {
+    /* The offset is 64 bits, which the PSP passes in $a2 and $a3. */
+    rf_call8(rf_town_lseek, (u32)fd, 0, (u32)rf_town_file, 0, 0, 0, 0, 0);
+    ok = sceIoRead(fd, bank, stored) == (s32)stored;
+    sceIoClose(fd);
+  }
+  clear_words(bank + stored, (u32)rf_town_bytes - stored);
+  /* The GE draws from the bank, past the data cache. */
+  sceKernelDcacheWritebackAll();
+  const volatile u32 *header = (const volatile u32 *)bank;
+  return ok && header[0] == TOWN_MAGIC &&
+         header[TOWN_BUILD / 4] == *(const u32 *)(blob_header + TOWN_BUILD);
+}
+
+static void town_try(void) {
+  town_tries++;
+  town_wait = TOWN_RETRY;
+  town_loaded = town_read();
+}
+
+/* Hook 8: the overlay loader's ready() for whatever loaded at the region; the bank is read after lobby_task's. */
+static void town_call(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->game != rf_overlay_ready) return;
+  c->handled = 1;
+  c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
+  if (c->args[0] != (u32)rf_town_region) return;
+  town_loaded = 0;
+  town_tries = 0;
+  if (town_named()) town_try();
+}
+
+/* Each frame: a failed read is tried again while lobby_task is still there. */
+static void town_pad(u8 *p) {
+  (void)p;
+  if (!town_named()) {
+    town_gone();
+    return;
+  }
+  if (town_loaded || !town_tries || town_tries >= TOWN_TRIES) return;
+  if (town_wait && --town_wait) return;
+  town_try();
+}
+
 void rf_init(u32 reason, u8 *save, u8 *blob) {
-  (void)blob;
   /* The game's calls reach the hooks from here on, with nothing registered until a save is loaded. */
   if (reason == RF_BOOT) return;
+  blob_header = blob;
   for (u32 h = 0; h < RF_HOOKS; h++) {
     for (u32 k = 0; k < PER_HOOK; k++) hooks[h][k] = 0;
   }
+  town_loaded = town_tries = 0;
+  /* The save loads before the town, but if the town is already there its bank is read now. */
+  if ((u32)rf_town_bytes && town_named()) town_try();
   clear_old_blob(save);
   save_data = (struct rf_save_data *)(save + RF_SAVE_DATA);
   if (save_data->magic != RF_SAVE_DATA_MAGIC) {

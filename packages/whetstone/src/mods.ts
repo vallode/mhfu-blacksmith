@@ -23,7 +23,7 @@
 import type { Edits } from "./edits.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
 import { monsterNames } from "./names.js";
-import { decodeObjects } from "./blob/link.js";
+import { type BlobTable, decodeObjects, hasTownSections } from "./blob/link.js";
 import { RUNTIME_OBJECTS } from "./blob/runtime-object.js";
 import {
   AGGRESSION_IDLE_FRAMES,
@@ -54,6 +54,7 @@ import {
   type RatioSites,
 } from "./patches/ratio.js";
 import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
+import { findTownSites } from "./patches/town-bank.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { supplyMark } from "./patches/supply-mark.js";
@@ -197,6 +198,12 @@ export interface LoaderPart {
   externs: Record<string, number>;
   /** Tables built per disc, linked after the code (`linkBlob`) and left out when it is. */
   data?: Record<string, Buffer>;
+  /**
+   * Tables only the town reads, for the town bank (`town-bank.ts`): linked
+   * with `data` where the bank can't go in. Its code must not read them
+   * unless `rf_town_ready()`.
+   */
+  town?: Record<string, BlobTable>;
   /** Routines of the game's whose entry it hooks, for a feature of `STANDALONE_FEATURES`. */
   entryHooks?: readonly EntryHook[];
   /** The hunter's hits (hook 7), for damage numbers, monster wounds and the pact: the same site. */
@@ -883,7 +890,9 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     optional: [],
     externs: {},
     data: {},
+    town: {},
     optionalData: new Set(),
+    townSites: game.eboot ? findTownSites(game.eboot) : "the EBOOT wasn't loaded",
     sites,
     hookSites: typeof sites !== "string" ? sites : game.eboot ? findPadSites(game.eboot) : sites,
     pause: typeof sites === "string" ? sites : findPauseSites(game.eboot!),
@@ -1136,21 +1145,35 @@ function loaderOptions(
   menuCalls: readonly CallGroup[],
   lean: boolean,
 ): CodeLoaderOptions {
-  const { objects, optional, externs, data, optionalData } = plan;
+  const { objects, optional, externs, data, town, optionalData, townSites } = plan;
   const cut = loaderCut(plan, lean);
   const all = lean ? objects : [...objects, ...optional];
-  const { calls, sites: callSites } = numberCalls(hookEightCalls(plan, menuCalls, cut), lean);
+  // Elites and the pact both bring the shared monster boosts: link them once.
+  const linked = all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k);
+  const kept = <T>(tables: Record<string, T>) =>
+    lean
+      ? Object.fromEntries(Object.entries(tables).filter(([name]) => !optionalData.has(name)))
+      : tables;
+  const townTables = kept(town);
+  // The bank, where anything goes in it and its call was found; else its tables go with the rest.
+  const bank =
+    typeof townSites !== "string" && (Object.keys(townTables).length > 0 || hasTownSections(linked))
+      ? townSites
+      : null;
+  const { calls, sites: callSites } = numberCalls(
+    hookEightCalls(plan, menuCalls, cut, bank?.call ?? null),
+    lean,
+  );
   return {
-    // Elites and the pact both bring the shared monster boosts: link them once.
-    objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
+    objects: linked,
     hooks: loaderHooks(game, plan, hookSites, cut, calls),
     externs: {
       ...externs,
       ...callSites,
+      ...bank?.externs,
     },
-    data: lean
-      ? Object.fromEntries(Object.entries(data).filter(([name]) => !optionalData.has(name)))
-      : data,
+    data: bank ? kept(data) : { ...kept(data), ...townTables },
+    ...(bank && { town: { lobbyTask: game.lobbyTask, tables: townTables } }),
   };
 }
 
@@ -1224,6 +1247,7 @@ function hookEightCalls(
   { fixedParts, calmSites, onlineParts, parts, rewardColors }: LoaderPlan,
   menuCalls: readonly CallGroup[],
   cut: LoaderCut,
+  town: LoaderCall | null,
 ): CallGroup[] {
   const scent = fixedParts.get(khezuScent);
   const dung = fixedParts.get(dungBombs);
@@ -1252,6 +1276,9 @@ function hookEightCalls(
     },
     // The pact's and a randomizer's features' calls, in a lean loader too.
     { calls: parts.flatMap((p) => p.calls ?? []), share: "file" },
+    // The town bank's read, after the overlay loader's (runtime.c knows it by its target): last,
+    // so a disc with a bank moves no other call's site.
+    { calls: town ? [town] : [] },
   ];
 }
 
