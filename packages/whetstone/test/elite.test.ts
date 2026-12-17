@@ -14,6 +14,7 @@ import {
 import {
   aggressionExterns,
   aggressionObjects,
+  CODE_SPAWNED_TAILS,
   encodeMotionTails,
   idleCapProblem,
   tailSpeedProblem,
@@ -827,6 +828,16 @@ test("the moves' last hits pack as monsters.c reads them", () => {
   encodeMotionTails(); // every species' table fits
   // Tigrex: its turns all through, its tail swipe's recovery past frame 186.
   assert.match(MOTION_TAILS[75] ?? "", /^2:0 7:0 8:0 .*\b43:186\b/);
+});
+
+test("Plesioth's land beam is never sped up: its jet comes from code after the listed frame", () => {
+  const out = encodeMotionTails({ 21: "4:220 47:76 108:208", 46: "47:76", 20: "47:76" });
+  const at = (k: number) => out.readUInt16LE(k * 2);
+  // em20 (not listed) keeps its 47; Plesioth keeps its other moves; Green Plesioth has none left.
+  assert.deepEqual([at(20), at(21), at(22), at(46), at(47)], [0, 1, 3, 3, 3]);
+  const entries = Array.from({ length: (out.length >> 1) - 91 }, (_, k) => at(91 + k));
+  assert.deepEqual(entries, [47 | (19 << 8), 4 | (55 << 8), 108 | (52 << 8)]);
+  assert.ok(Object.values(CODE_SPAWNED_TAILS).every((r) => r.includes(47)));
 });
 
 test("recoveries are sped up only where game_task's speed code is the one they were made for", () => {
