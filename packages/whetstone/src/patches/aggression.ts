@@ -126,11 +126,26 @@ export const aggressionExterns = (
 const SPECIES = 90;
 /** Fortress siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren): never sped up. */
 const SIEGE_SPECIES = new Set([7, 50, 55]);
+/**
+ * Moves the attack sweep lists whose hit the game's code spawns after the
+ * listed frame, so speeding their rest loses it: never sped up, by species.
+ * Plesioth's land beam (record 47, listed at 76): its jet comes from code
+ * around frame 90, and sped up it mostly never fires (a player's savestate
+ * on FUC, 2026-12-16). Green Plesioth shares it, and Cephadrome and
+ * Cephalos the family's record 47.
+ */
+export const CODE_SPAWNED_TAILS: Readonly<Record<number, readonly number[]>> = {
+  8: [47],
+  21: [47],
+  34: [47],
+  46: [47],
+};
 
 /**
  * `MOTION_TAILS` as `blob/monsters.c` reads it (`rf_motion_tails`): u16 first
  * entry of each species, SPECIES + 1 of them, then u16 `record | (frame / 4)
- * << 8` entries (rounded up) sorted by record.
+ * << 8` entries (rounded up) sorted by record, leaving out
+ * `CODE_SPAWNED_TAILS`.
  */
 export function encodeMotionTails(tails: Readonly<Record<number, string>> = MOTION_TAILS): Buffer {
   const entries: number[] = [];
@@ -142,6 +157,7 @@ export function encodeMotionTails(tails: Readonly<Record<number, string>> = MOTI
       .split(" ")
       .filter(Boolean)
       .map((p) => p.split(":").map(Number) as [number, number])
+      .filter(([record]) => !CODE_SPAWNED_TAILS[em]?.includes(record))
       .sort((a, b) => a[0] - b[0]);
     for (const [record, frame] of list) {
       if (record > 0xff || frame > 0x3fc)
