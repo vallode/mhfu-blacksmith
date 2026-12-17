@@ -135,7 +135,7 @@ void rf_hook13(u32 *r) {
  * is another call, left alone.
  */
 static void rest_call(struct rf_menu *m) {
-  if (m->handled || !rest || !rest_seen || !(u32)rf_pact_rest || m->game != (const void *)rf_pact_rest) return;
+  if (m->handled || !rest || !hunter_seen || !(u32)rf_pact_rest || m->game != (const void *)rf_pact_rest) return;
   const s32 gain = (s32)m->args[1];
   if (gain <= 0) return;
   m->handled = 1;
@@ -756,10 +756,11 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 
 /*
  * Bloodthirst, every quest frame it's sealed: while the quest is under way
- * its clock's ticks take a point of health each THIRST_FRAMES, down to 1
- * (never a faint of its own: at 1, the next hit is one). The clock stands
- * still in a pause, a cut scene and the pact's window, and so does the
- * drain. The red health goes with it, as Bleeding's does: a wound heals by
+ * and a large monster sees the hunter (seen_watch), its clock's ticks take a
+ * point of health each THIRST_FRAMES, down to 1 (never a faint of its own:
+ * at 1, the next hit is one). Unseen, the drain stops where it is. The clock
+ * stands still in a pause, a cut scene and the pact's window, and so does
+ * the drain. The red health goes with it, as Bleeding's does: a wound heals by
  * hits on a monster (thirst_hit), or items, not by itself.
  */
 static void thirst_frame(u8 *q, u8 *hunter) {
@@ -772,7 +773,7 @@ static void thirst_frame(u8 *q, u8 *hunter) {
   thirst_clock = t;
   if (q[HUD_QUEST + QUEST_STATE]) return;
   s16 *hp = (s16 *)(hunter + UNIT_HP);
-  thirst_ticks = (u8)(thirst_ticks + ticks);
+  if (hunter_seen) thirst_ticks = (u8)(thirst_ticks + ticks);
   if (thirst_ticks >= THIRST_FRAMES) {
     thirst_ticks -= THIRST_FRAMES;
     if (*hp > 1) --*hp;
@@ -853,7 +854,7 @@ static void keep(u8 *q) {
   }
   if (jammed) jam_frame(hunter);
   if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(q, hunter);
-  if (rest_seen) rest_seen--;
+  if (hunter_seen) hunter_seen--;
   for (u32 p = 0; blade_due; p++) {
     if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
     blade_due &= ~BIT(p);
