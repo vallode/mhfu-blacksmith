@@ -2,13 +2,6 @@
  * The monsters (included by pact.c): Hunted and Unseen, Break, Capture or
  * nothing, and the pact's share of the monster boosts.
  */
-static int captured(u8 *m) {
-  if (!rf_quest || !rf_spawn_record) return 0;
-  u8 *q = *rf_quest;
-  if (!q) return 0;
-  u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(q, m);
-  return record && (*(s16 *)(record + SPAWN_STATE) & SPAWN_CAPTURED);
-}
 
 /*
  * Hunted: the monster always knows where the hunter is. It's kept aware and

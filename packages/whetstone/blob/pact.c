@@ -27,6 +27,7 @@
  * (drawing the window).
  */
 #include "monsters.h"
+#include "captured.h"
 #include "rf-util.h"
 #include "pad-lock.h"
 #include "soft-float.h"
@@ -173,9 +174,6 @@ extern const u32 rf_pact_despawn[];
 extern const u8 rf_pact_stage_lists[];
 /* game_task's per-species table, 0x1D0 bytes each (monsters.c's). */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
-/* Weak: the capture code, where it was found (monster-hp.c): Hunted leaves a captured monster asleep. */
-__attribute__((weak)) extern u8 *const rf_quest[];
-__attribute__((weak)) extern const u8 rf_spawn_record[];
 
 /* The quest state: the HUD object (the hooks' argument). */
 /* The reward tables the reward roll reads: u16 kind, u8, u8 draws, u32 items; until a kind of 0xFFFF */

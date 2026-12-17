@@ -38,7 +38,7 @@ static int calm_spotted(const u8 *hunter) {
     if (!(m[MONSTER_ENGAGED] & bit) && !rf_monster_is_siege(m)) continue;
     if (*(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) continue;
     if (vitals_is_large(m[UNIT_TYPE]) && *(const s16 *)(m + UNIT_HP) > 0 &&
-        !vitals_captured(m))
+        !captured(m))
       return 1;
   }
   return 0;

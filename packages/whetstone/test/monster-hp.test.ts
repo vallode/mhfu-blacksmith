@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { HEADER } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { MODE, monsterHpObjects } from "../src/patches/monster-hp.js";
-import { BLOB, GAME_TASK, HUD, HUNTER, QUEST, bootBlob } from "./game.js";
+import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob, spawnRecords } from "./game.js";
 import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0883f270;
@@ -92,13 +92,7 @@ function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true }
   });
   const painted = new Set<number>();
   cpu.native.set(EXTERNS.rf_map_shows, () => (painted.has(arg(1)) ? 1 : 0));
-  // The quest's spawn records, by monster: the lookup returns one or 0.
-  const records = new Map<number, number>();
-  cpu.native.set(EXTERNS.rf_spawn_record, () => {
-    assert.equal(arg(0), QUEST);
-    return records.get(arg(1)) ?? 0;
-  });
-  cpu.setU32(EXTERNS.rf_quest, QUEST);
+  const record = spawnRecords(cpu, EXTERNS);
 
   // game_task is loaded, the HUD shows the hunter, and the manager holds no one yet.
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
@@ -148,12 +142,6 @@ function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true }
     return draws.map((d) => ({ ...d }));
   };
   g.init();
-  /** The monster's spawn record, as the capture code leaves it (state 8) or not (0). */
-  const record = (m: number, state: number) => {
-    const at = 0x09a10000 + records.size * 60;
-    cpu.setU16(at + 0x2e, state);
-    records.set(m, at);
-  };
   return { cpu, blob, hooks, frame, monster, painted, draws, record };
 }
 
