@@ -241,12 +241,12 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (save_more->magic != RF_SAVE_MORE_MAGIC) {
     /*
      * What the slots held were received cards (the game kept more before): this one and the
-     * spare ones before it, each with its summary and table entry.
+     * hunts' three before it, each with its summary and table entry.
      */
-    const u32 slots = RF_SAVE_MORE_CARD + 1 - RF_SPARE_CARD;
-    clear_words(save + CARDS + RF_SPARE_CARD * CARD_BYTES, slots * CARD_BYTES);
-    clear_words(save + CARD_SUMMARIES + RF_SPARE_CARD * CARD_SUMMARY_BYTES, slots * CARD_SUMMARY_BYTES);
-    clear_words(save + CARD_TABLE + RF_SPARE_CARD * 4, slots * 4);
+    const u32 slots = RF_SAVE_MORE_CARD + 1 - RF_HUNTS_CARD;
+    clear_words(save + CARDS + RF_HUNTS_CARD * CARD_BYTES, slots * CARD_BYTES);
+    clear_words(save + CARD_SUMMARIES + RF_HUNTS_CARD * CARD_SUMMARY_BYTES, slots * CARD_SUMMARY_BYTES);
+    clear_words(save + CARD_TABLE + RF_HUNTS_CARD * 4, slots * 4);
     save_more->magic = RF_SAVE_MORE_MAGIC;
   }
 #define INIT(name) \

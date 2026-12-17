@@ -371,9 +371,10 @@ six of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
 (`rf_save_more()`, its magic `RFS2`, cleared with its card's summary and table
 entry when the magic isn't there: until 2026-12 the game kept 94 cards, so a
 save with more than 90 received cards loses those past 90). Slots 90 to 92
-(`+0x61488`; `SPARE_CARDS`) are for later save data: they're cleared with
-slot 93, so on a save with `RFS2` they're empty until a feature takes one
-(with its own magic, which an older build's save won't have). Every loop
+(`+0x61488`; `HUNTS_CARDS`) are for [every hunt's totals and the last
+ones' records](hunt-stats.md#in-the-save): they're cleared with slot 93, so on
+a save with `RFS2` they're empty until `blob/hunt-log.c` puts its own magic
+(`RHT1`) in slot 90. Every loop
 over the cards (7 in the EBOOT, 1 in `game_sub.ovl`) and the "96 − used" count
 are bounded at 90 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
 features keep there carries over to a disc from another seed or settings.

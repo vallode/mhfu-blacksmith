@@ -20,10 +20,12 @@
  *
  * Showing. Over the reward screen with SELECT, as a box on its menu says: it
  * never opens by itself; and from the START menu, in a quest (so far) and in
- * the village and hall (the last one). The pad hook, registered before the
- * features that read the menus' buttons, keeps every button from the game
- * until the page is closed and they're all up. Nothing stops for it.
+ * the village and hall (the last one, and with △ every hunt kept, which is
+ * hunt-log.c's). The pad hook, registered before the features that read the
+ * menus' buttons, keeps every button from the game until the page is closed
+ * and they're all up. Nothing stops for it.
  */
+#include "hunt-log.h" /* S_*: what's counted */
 #include "net.h"
 #include "pad-lock.h"
 #include "rf-util.h"
@@ -39,59 +41,20 @@ extern const u8 rf_stats_nodes[];       /* nodes(quest, stage): the area's gathe
 extern u8 *const rf_stats_quest[];      /* the global holding the quest object they take */
 extern u8 *const rf_stats_units[];      /* the unit manager's global */
 extern const u8 rf_em_chunks[];         /* game_task's species table */
+extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into its file are on hook 8 (hunt-log.ts) */
 
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 /* damage.c's, where it's linked: the poison, paralysis, sleep and KO a hit builds. */
 __attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, u32 comrade, s32 *built);
 
 #define COLUMNS 4
-#define NAME 8        /* UTF-16 characters */
-#define SECOND 30     /* quest frames, and the quest clock's ticks */
 #define MINUTE (60 * SECOND)
-
-/* --- What's counted. Sent between discs in this order: add at the end, and change the magic. --- */
-
-enum {
-  S_DAMAGE,
-  S_ELEMENT,
-  S_SMALL,      /* damage to small monsters */
-  S_FIXED,      /* bombs and shells */
-  S_HITS,
-  S_ROLLED,     /* hits that can be critical or on a weak point: not fixed ones */
-  S_BEST,
-  S_CRITS,
-  S_NEGATIVE,
-  S_WEAK,
-  S_POISON,     /* these four in rf_hit_statuses' order */
-  S_PARALYSIS,
-  S_SLEEP,
-  S_KO,
-  S_LARGE_SLAIN, /* finishing blows */
-  S_SMALL_SLAIN,
-  S_TAKEN,
-  S_STRUCK,
-  S_HARDEST,
-  S_HEALED,
-  S_LOWEST,     /* the least health survived, or 0 before any was lost */
-  S_FAINTS,
-  S_EVADES,
-  S_UNHURT,     /* frames, the longest without losing health to a blow */
-  S_CARVES,
-  S_GATHERS,
-  S_DRINKS,
-  S_MEALS,
-  S_SHARPENS,
-  S_DISTANCE,   /* world units */
-  S_AREAS,
-  S_COMBAT,     /* frames */
-  S_TIME,       /* frames on the quest, while it was under way */
-  STATS
-};
 
 struct column {
   u8 live, comrade;
   u16 name[NAME];
   u32 v[STATS];
+  struct hunt_sums sums; /* in the view of all hunts only */
 };
 static struct column columns[COLUMNS];
 
@@ -112,8 +75,17 @@ static struct {
   s32 start, left;
   u32 slain, captured, small, parts;
   s32 zenny;
-  u16 id;
-  u8 endless;
+  u16 id, weapon;
+  u8 endless, weapon_class;
+  u8 counted;   /* a frame of it has been */
+  u8 cleared;   /* its rewards have been rolled */
+  u8 fainted;   /* the party's third faint ended it */
+  u8 kept;      /* it's in the hunts kept (hunt-log.c) */
+  u8 lent;      /* it lends the gear, as the Training School's and the Challenges do */
+  u32 hunters;
+  u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
+  u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
+  u32 hurt[EM_SPECIES];                    /* the local hunter's damage */
 } quest;
 
 #define HUD_REWARD_TIME 0x1214 /* s32: the reward screen's frames left */
@@ -132,14 +104,10 @@ static u32 tab;        /* the page's, kept until the next quest */
 
 static u32 own(void) { return save[SAVE_HUNTER] < COLUMNS ? save[SAVE_HUNTER] : 0; }
 
-static void zero(void *p, u32 n) {
-  for (u8 *b = p; n--; b++) *b = 0;
-}
-
 static void restart(void) {
-  zero(columns, sizeof columns);
-  zero(watches, sizeof watches);
-  zero(&quest, sizeof quest);
+  rf_zero(columns, sizeof columns);
+  rf_zero(watches, sizeof watches);
+  rf_zero(&quest, sizeof quest);
   last_group = last_action = 0;
   for (u32 k = 0; k < COLUMNS; k++) watches[k].health = -1;
   tab = 0;
@@ -189,6 +157,7 @@ static void hit(u8 *arg) {
     v[large ? S_LARGE_SLAIN : S_SMALL_SLAIN]++;
   }
   v[S_DAMAGE] += damage;
+  if ((u32)at == own() && m[UNIT_TYPE] < EM_SPECIES) quest.hurt[m[UNIT_TYPE]] += damage;
   v[S_HITS]++;
   if (!large) v[S_SMALL] += damage;
   watches[at].fighting = COMBAT;
@@ -338,10 +307,15 @@ static void tally(const u8 *q) {
     const u32 killed = *(const u16 *)(q + QUEST_SLAIN + em * 2);
     const u32 caught = *(const u16 *)(q + QUEST_CAPTURED + em * 2);
     const u32 broken = q[QUEST_BROKEN + em];
+    quest.killed[em] = (u16)killed, quest.caught[em] = (u16)caught;
     if (!(killed | caught | broken)) continue; /* nearly all: their row of the species table stays unread */
     captured += caught;
-    if (rf_em_is_large(rf_em_chunks, em)) slain += killed, parts += bits(broken);
-    else if (em != RF_EM_ROCKS) small += killed;
+    if (rf_em_is_large(rf_em_chunks, em)) {
+      quest.large[em >> 5] |= 1u << (em & 31);
+      slain += killed, parts += bits(broken);
+    } else if (em != RF_EM_ROCKS) {
+      small += killed;
+    }
   }
   quest.slain = slain, quest.captured = captured, quest.small = small, quest.parts = parts;
 }
@@ -349,6 +323,70 @@ static void tally(const u8 *q) {
 static void take_name(u16 *to, const u16 *from) {
   for (u32 k = 0; k < NAME; k++) to[k] = from[k];
 }
+
+static const u8 *record(u32 n) { return save + PLAYERS_FIRST + n * PLAYER_BYTES; }
+
+static u32 party(u32 stat) {
+  u32 n = 0;
+  for (u32 k = 0; k < COLUMNS; k++) {
+    if (columns[k].live) n += columns[k].v[stat];
+  }
+  return n;
+}
+
+/* The hunters on the quest: the players' records of its four places. */
+static u32 party_size(void) {
+  u32 n = 0;
+  for (u32 k = 0; k < COLUMNS; k++) n += record(k)[0] != 0;
+  return n ? n : 1;
+}
+
+/*
+ * The quest that's over goes into the hunts kept, once: before the save the
+ * game offers at its end is copied, and otherwise as the town loads, when the
+ * quest's own objects are gone already.
+ */
+static void keep(void) {
+  if (fresh || !quest.counted || quest.kept) return;
+  quest.kept = 1;
+  u32 faints = 0, comrades = 0;
+  for (u32 k = 0; k < COLUMNS; k++) {
+    if (!columns[k].live) continue;
+    if (!columns[k].comrade) faints += columns[k].v[S_FAINTS];
+    comrades += columns[k].comrade;
+  }
+  const struct hunt h = {
+      .v = columns[own()].v,
+      .hurt = quest.hurt,
+      .slain = quest.killed,
+      .captured = quest.caught,
+      .large = quest.large,
+      .party_damage = party(S_DAMAGE),
+      .parts = quest.parts,
+      .small = quest.small,
+      .party_faints = faints,
+      .hunters = quest.hunters,
+      .comrades = comrades,
+      .zenny = quest.zenny,
+      .quest = quest.id,
+      .weapon = quest.weapon,
+      .weapon_class = quest.weapon_class,
+      .result = quest.cleared                      ? HUNT_CLEARED
+                : quest.fainted || quest.left <= 0 ? HUNT_FAILED
+                                                   : HUNT_ABANDONED,
+      .lent = quest.lent,
+  };
+  rf_hunts_add(&h);
+}
+
+/* RF_HOOK_REWARDS: the quest is cleared. */
+static void rewards(u8 *q) {
+  (void)q;
+  quest.cleared = 1;
+}
+
+#define QUEST_FAILED 6    /* u8: why the quest has failed */
+#define FAILED_FAINTS 6
 
 static void frame(u8 *q) {
   if (!rf_game_task_loaded()) return;
@@ -359,8 +397,9 @@ static void frame(u8 *q) {
     if (state) return; /* the last one's end, still running */
     fresh = 0;
     restart();
-    quest.start = *(const s32 *)(quest_now + QUEST_TIME);
+    quest.start = quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   }
+  if (quest_now[QUEST_FAILED] == FAILED_FAINTS) quest.fainted = 1;
   const u32 me = own();
   if (!columns[me].live) {
     columns[me].live = 1;
@@ -369,11 +408,15 @@ static void frame(u8 *q) {
   if (state > 1 || rf_paused(save)) return;
   const u32 under_way = state == 0;
   const u8 *header = *(u8 *const *)(quest_now + QUEST_HEADER);
-  if (rf_in_ram_words(header)) quest.id = *(const u16 *)(header + QFILE_ID);
+  if (rf_in_ram_words(header)) {
+    quest.id = *(const u16 *)(header + QFILE_ID);
+    quest.lent = *(const u32 *)(header + QFILE_ARENA) != 0;
+  }
   quest.endless = rf_endless_on && rf_endless_on();
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   quest.zenny = *(const s32 *)(quest_now + QUEST_REWARD);
   tally(quest_now);
+  most(&quest.hunters, party_size());
   for (u32 k = 0; k < COLUMNS; k++) {
     const u8 *u = k == me ? *(u8 *const *)(q + HUD_HUNTER) : unit(k);
     if (!rf_in_ram_words(u) || (k != me && !is_comrade(u))) {
@@ -386,6 +429,9 @@ static void frame(u8 *q) {
     health(k, u);
     steps(k, u);
     if (k == me) {
+      quest.weapon_class = u[UNIT_TYPE];
+      quest.weapon = *(const u16 *)(u + HUNTER_WEAPON_ID);
+      quest.counted = 1;
       actions(u);
       nodes(u);
     }
@@ -418,20 +464,13 @@ struct packet {
 static s32 socket = -1;
 static u8 own_mac[MAC_BYTES];
 
-static int same(const u8 *a, const u8 *b, u32 n) {
-  while (n && *a == *b) a++, b++, n--;
-  return !n;
-}
-
 static void close_socket(void) { socket = rf_net_close(socket); }
-
-static const u8 *record(u32 n) { return save + PLAYERS_FIRST + n * PLAYER_BYTES; }
 
 /* The other hunter on the quest with this ID, the slot they say first: copies of one save share an ID. */
 static s32 sender(const struct packet *in) {
   for (u32 k = 0; k < COLUMNS; k++) {
     const u32 n = (in->slot + k) % COLUMNS;
-    if (n != own() && record(n)[0] && same(record(n) + PLAYER_ID, in->id, PLAYER_ID_BYTES)) return (s32)n;
+    if (n != own() && record(n)[0] && rf_same(record(n) + PLAYER_ID, in->id, PLAYER_ID_BYTES)) return (s32)n;
   }
   return -1;
 }
@@ -482,7 +521,7 @@ static void net(void) {
       break;
     }
     const struct packet *in = (const struct packet *)inbox;
-    if (length == sizeof *in && in->magic == STATS_MAGIC && !same(mac, own_mac, MAC_BYTES)) hear(in);
+    if (length == sizeof *in && in->magic == STATS_MAGIC && !rf_same(mac, own_mac, MAC_BYTES)) hear(in);
   }
 }
 
@@ -559,8 +598,10 @@ static const struct {
     {"Defense", defense_rows, sizeof defense_rows / sizeof *defense_rows},
     {"Field", field_rows, sizeof field_rows / sizeof *field_rows},
     {"Quest", 0, 0},
+    {"Monsters", 0, 0}, /* only every hunt's */
 };
 #define TABS (sizeof tabs / sizeof *tabs)
+#define MONSTERS_TAB (TABS - 1)
 
 /* Okabe and Ito's, as the pact vote's (pact-window.c): far apart with any colour blindness. */
 static const u32 colours[COLUMNS] = {0x56b4e9, 0xf0e442, 0xd55e00, 0x009e73};
@@ -569,7 +610,9 @@ static const u32 colours[COLUMNS] = {0x56b4e9, 0xf0e442, 0xd55e00, 0x009e73};
 #define SCREEN_H 272
 #define IN 16           /* the page's inner edges */
 #define TAB_Y 14
-#define TAB_W 76
+#define TABS_X (IN + 26)
+#define TABS_W 400      /* shared out between them, with a gap after each */
+#define TAB_GAP 4
 #define HEAD_Y 37
 #define ROW_Y 55
 #define BARE_Y 41       /* the first row without the names over it */
@@ -577,6 +620,8 @@ static const u32 colours[COLUMNS] = {0x56b4e9, 0xf0e442, 0xd55e00, 0x009e73};
 #define COLUMN_X 164
 #define COLUMN_W 75
 #define FACT_X (COLUMN_X + 2 * COLUMN_W) /* where a lone column's numbers end */
+#define ALL_X (COLUMN_X + COLUMN_W + 60) /* where the columns of every hunt's numbers end, and how far apart */
+#define ALL_W 120
 #define BAR_Y 227
 #define FOOT_Y 246
 #define SMALL 12
@@ -618,7 +663,11 @@ static void number(u32 n) {
 }
 static void clock(u32 ticks) {
   const u32 s = ticks / SECOND;
-  number(s / 60);
+  if (s >= 3600) {
+    number(s / 3600);
+    put(s / 60 % 60 < 10 ? ":0" : ":");
+  }
+  number(s / 60 % 60);
   put(s % 60 < 10 ? ":0" : ":");
   number(s % 60);
 }
@@ -650,7 +699,7 @@ static void put_comrade(u32 nth) {
     name = 0;
     for (u32 k = 0; data && k < sizeof data->comrade_names / sizeof *data->comrade_names; k++) {
       const u8 *kept = data->comrade_names[k];
-      if (!kept[0] || same(kept, first, COMRADE_NAME - 1)) continue;
+      if (!kept[0] || rf_same(kept, first, COMRADE_NAME - 1)) continue;
       if (name) {
         name = 0;
         break;
@@ -667,12 +716,62 @@ static void put_comrade(u32 nth) {
   }
 }
 
-static u32 party(u32 stat) {
-  u32 n = 0;
-  for (u32 k = 0; k < COLUMNS; k++) {
-    if (columns[k].live) n += columns[k].v[stat];
+/*
+ * What the page shows: the quest's columns, or in the town every hunt kept,
+ * a column for all of them and one for a weapon class or the lent gear.
+ */
+static struct column sums[2];
+static u8 all;       /* it's every hunt's */
+static u8 of_class;  /* the second column's: a weapon class, or LENT_GEAR */
+
+static const char *const class_names[LENT_GEAR + 1] = {
+    "Great Sword", "Hvy Bowgun", "Hammer", "Lance",     "Sword & Sh.", "Lt Bowgun",
+    "Dual Blades", "Long Sword", "Hunt. Horn", "Gunlance", "Bow",
+    [LENT_GEAR] = "Lent gear",
+};
+
+/*
+ * The Monsters tab: the large ones hunted, the most first, a page at a time.
+ * rf_stats_names has MONSTER_NAME bytes an emID, empty for what isn't one
+ * (src/patches/hunt-stats.ts): the game's species table isn't in the town.
+ */
+extern const char rf_stats_names[];
+#define MONSTER_NAME 24
+#define MONSTER_ROWS 12
+static u8 hunted[EM_SPECIES];
+static u32 kinds, monster_page;
+
+static u32 hunts_of(u32 em) { return (u32)rf_hunts_monster(em)->slain + rf_hunts_monster(em)->captured; }
+
+static void list_monsters(void) {
+  kinds = monster_page = 0;
+  for (u32 em = 1; em < EM_SPECIES; em++) {
+    const u32 n = hunts_of(em);
+    if (!n || !rf_stats_names[em * MONSTER_NAME]) continue;
+    u32 at = kinds++;
+    for (; at && hunts_of(hunted[at - 1]) < n; at--) hunted[at] = hunted[at - 1];
+    hunted[at] = (u8)em;
   }
-  return n;
+}
+static u32 monster_pages(void) { return kinds ? (kinds + MONSTER_ROWS - 1) / MONSTER_ROWS : 1; }
+
+static u32 tabs_shown(void) { return all ? TABS : TABS - 1; }
+
+static void add_hunts(struct column *to, const struct hunt_class *c) {
+  to->live = 1;
+  rf_hunts_merge(to->v, c->v);
+  u32 *sum = (u32 *)&to->sums;
+  const u32 *from = (const u32 *)&c->sums;
+  for (u32 n = 0; n < sizeof c->sums / 4; n++) rf_hunts_sum(&sum[n], from[n]);
+}
+
+static void show_hunts(int every) {
+  all = (u8)every;
+  if (tab >= tabs_shown()) tab = 0;
+  if (!every) return;
+  rf_zero(sums, sizeof sums);
+  for (u32 c = 0; c < WEAPON_CLASSES; c++) add_hunts(&sums[0], rf_hunts_class(c));
+  add_hunts(&sums[1], rf_hunts_class(of_class));
 }
 
 /* a * b / c, rounded down, where a * b may not fit (no 64-bit divide in the blob). */
@@ -689,11 +788,11 @@ static u32 value(const struct row *r, const struct column *c) {
   const u32 *v = c->v, n = v[r->stat];
   if (c->comrade && (r->flags & HUNTER_ONLY)) return NOTHING;
   switch (r->kind) {
-    case SHARE: return per(n, 100, party(S_DAMAGE));
+    case SHARE: return per(n, 100, all ? c->sums.party_damage : party(S_DAMAGE));
     case A_MINUTE: return per(n, MINUTE, v[S_TIME]);
     case AVERAGE: return per(n, 1, v[S_HITS]);
     case OF_HITS: return per(n, 100, v[S_ROLLED]);
-    case METRES: return n / 100;
+    case METRES: return n / METRE;
     default: return r->stat == S_LOWEST && !n ? NOTHING : n;
   }
 }
@@ -711,55 +810,127 @@ static void put_value(const struct row *r, u32 n) {
 
 static void stripe(u8 *q, s32 y) { fill(q, IN, y - 1, SCREEN_W - 2 * IN, ROW_H, 0xffffff, 0x10); }
 
+/* Row r's stripe and name, the first row being at `top`: where it is. */
+static s32 row_name(u8 *q, s32 top, u32 r, const char *name) {
+  const s32 y = top + (s32)r * ROW_H;
+  if (r & 1) stripe(q, y);
+  put(name);
+  print(IN + 4, y, C_WHITE);
+  return y;
+}
+
+/* The line put already, over the columns, after a square of its colour. */
+#define KEY_W 9
+static void key(u8 *q, s32 x, u32 colour) {
+  fill(q, x, HEAD_Y + 3, 6, 6, colour, 0xff);
+  print(x + KEY_W, HEAD_Y, C_WHITE);
+}
+
+/* The line under the columns' names. */
+static void rule(u8 *q) { fill(q, IN, HEAD_Y + 15, SCREEN_W - 2 * IN, 1, 0xffffff, 0x60); }
+
+/* The names over every hunt's columns. */
+static void hunts_heads(u8 *q) {
+  put("All weapons");
+  print_to(ALL_X, HEAD_Y, C_WHITE);
+  put(class_names[of_class]);
+  print_to(ALL_X + ALL_W, HEAD_Y, C_YELLOW);
+  rule(q);
+}
+
+static void hunters_heads(u8 *q, const u32 *shown, u32 n) {
+  u32 comrades = 0;
+  for (u32 i = 0; i < n; i++) {
+    const struct column *c = &columns[shown[i]];
+    const s32 right = COLUMN_X + (s32)(i + 1) * COLUMN_W;
+    if (c->comrade) put_comrade(comrades++);
+    else put_name(c->name);
+    key(q, right - (s32)wide * SMALL_W - KEY_W, colours[shown[i]]);
+  }
+  rule(q);
+}
+
 static void draw_table(u8 *q) {
-  u32 shown[COLUMNS], n = 0, comrades = 0;
-  for (u32 k = 0; k < COLUMNS; k++) {
-    if (columns[k].live) shown[n++] = k;
+  const struct column *view = all ? sums : columns;
+  const u32 views = all ? 2 : COLUMNS;
+  u32 shown[COLUMNS], n = 0;
+  for (u32 k = 0; k < views; k++) {
+    if (view[k].live) shown[n++] = k;
   }
   /* Alone, the one column needs no name; its numbers line up with the quest's tab. */
   const int alone = n < 2;
-  const s32 top_y = alone ? BARE_Y : ROW_Y, first = alone ? FACT_X : COLUMN_X + COLUMN_W;
-  for (u32 i = 0; i < n && !alone; i++) {
-    const struct column *c = &columns[shown[i]];
-    const s32 right = first + (s32)i * COLUMN_W;
-    if (c->comrade) put_comrade(comrades++);
-    else put_name(c->name);
-    fill(q, right - (s32)wide * SMALL_W - 9, HEAD_Y + 3, 6, 6, colours[shown[i]], 0xff);
-    print_to(right, HEAD_Y, C_WHITE);
-  }
-  if (!alone) fill(q, IN, HEAD_Y + 15, SCREEN_W - 2 * IN, 1, 0xffffff, 0x60);
+  const s32 top_y = alone ? BARE_Y : ROW_Y, first = alone ? FACT_X : all ? ALL_X : COLUMN_X + COLUMN_W,
+            step = all ? ALL_W : COLUMN_W;
+  if (all) hunts_heads(q);
+  else if (!alone) hunters_heads(q, shown, n);
   for (u32 r = 0; r < tabs[tab].count; r++) {
     const struct row *row = &tabs[tab].rows[r];
-    const s32 y = top_y + (s32)r * ROW_H;
-    if (r & 1) stripe(q, y);
-    put(row->name);
-    print(IN + 4, y, C_WHITE);
+    const s32 y = row_name(q, top_y, r, row->name);
     /* The most, if someone's is and there's anyone to beat. */
     u32 top = 0, ties = 0;
     for (u32 i = 0; i < n; i++) {
-      const u32 v = value(row, &columns[shown[i]]);
+      const u32 v = value(row, &view[shown[i]]);
       if (v == NOTHING || v < top) continue;
       ties = v == top ? ties + 1 : 1;
       top = v;
     }
     for (u32 i = 0; i < n; i++) {
-      const u32 v = value(row, &columns[shown[i]]);
-      const int best = n > 1 && (row->flags & BEST) && ties == 1 && top && v == top;
+      const u32 v = value(row, &view[shown[i]]);
+      const int best = n > 1 && !all && (row->flags & BEST) && ties == 1 && top && v == top;
       put_value(row, v);
-      print_to(first + (s32)i * COLUMN_W, y, best ? C_YELLOW : v == NOTHING ? C_GREY : C_WHITE);
+      print_to(first + (s32)i * step, y, best ? C_YELLOW : v == NOTHING ? C_GREY : C_WHITE);
     }
   }
   /* Whose the damage was, as a bar. */
-  const u32 all = party(S_DAMAGE);
-  if (tab || !all || alone) return;
+  const u32 total = party(S_DAMAGE);
+  if (all || tab || !total || alone) return;
   const s32 length = SCREEN_W - 2 * IN;
   s32 x = IN;
   u32 so_far = 0;
   for (u32 i = 0; i < n; i++) {
     so_far += columns[shown[i]].v[S_DAMAGE];
-    const s32 end = IN + (s32)scale(so_far, (u32)length, all);
+    const s32 end = IN + (s32)scale(so_far, (u32)length, total);
     fill(q, x, BAR_Y, end - x, 7, colours[shown[i]], 0xff);
     x = end;
+  }
+}
+
+#define BARS_X 148
+#define BARS_W 210
+#define SLAIN_COLOUR colours[0]
+#define CAPTURED_COLOUR colours[1]
+/* How long n of a bar is: one is seen however many the most is. */
+static s32 part(u32 n, u32 most_hunted) {
+  const s32 w = (s32)scale(n, BARS_W, most_hunted);
+  return n && w < 2 ? 2 : w;
+}
+
+static void draw_monsters(u8 *q) {
+  if (!kinds) {
+    put("No large monsters hunted yet");
+    print(IN + 4, BARE_Y, C_WHITE);
+    return;
+  }
+  put("Slain");
+  key(q, BARS_X, SLAIN_COLOUR);
+  put("Captured");
+  key(q, BARS_X + 60, CAPTURED_COLOUR);
+  put("Fastest hunt");
+  print_to(SCREEN_W - IN - 4, HEAD_Y, C_WHITE);
+  rule(q);
+  const u32 most_hunted = hunts_of(hunted[0]), first = monster_page * MONSTER_ROWS;
+  for (u32 r = 0; r < MONSTER_ROWS && first + r < kinds; r++) {
+    const u32 em = hunted[first + r];
+    const struct hunt_monster *m = rf_hunts_monster(em);
+    const s32 y = row_name(q, ROW_Y, r, &rf_stats_names[em * MONSTER_NAME]);
+    const s32 slain = part(m->slain, most_hunted), captured = part(m->captured, most_hunted);
+    fill(q, BARS_X, y + 2, slain, 8, SLAIN_COLOUR, 0xff);
+    fill(q, BARS_X + slain, y + 2, captured, 8, CAPTURED_COLOUR, 0xff);
+    number(hunts_of(em));
+    print(BARS_X + slain + captured + 5, y, C_WHITE);
+    if (m->fastest) clock(m->fastest * SECOND);
+    else put("-");
+    print_to(SCREEN_W - IN - 4, y, m->fastest ? C_WHITE : C_GREY);
   }
 }
 
@@ -770,6 +941,45 @@ static void fact(u8 *q, u32 k, const char *name) {
   print_to(FACT_X, y, C_YELLOW);
   put(name);
   print(IN + 4, y, C_WHITE);
+}
+
+/* The Quest tab's rows in the view of every hunt. */
+enum { HUNTS, CLEARED, FAILED, LEFT, RATE, TIME, MEAN, SLAIN, CAPTURED, PARTS, SMALL_ONES, EARNED, FACTS };
+static const char *const fact_names[FACTS] = {
+    "Hunts",         "Cleared",    "Failed",        "Abandoned",         "Clear rate", "Time on quests", "Average time",
+    "Large monsters slain", "Monsters captured", "Parts broken", "Small monsters slain", "Rewards",
+};
+
+static void draw_hunts(u8 *q) {
+  hunts_heads(q);
+  for (u32 f = 0; f < FACTS; f++) {
+    const s32 y = row_name(q, ROW_Y, f, fact_names[f]);
+    for (u32 k = 0; k < 2; k++) {
+      const struct hunt_sums *c = &sums[k].sums;
+      const u32 time = sums[k].v[S_TIME];
+      switch (f) {
+        case HUNTS: number(c->hunts); break;
+        case CLEARED: number(c->cleared); break;
+        case FAILED: number(c->failed); break;
+        case LEFT: number(c->hunts - c->cleared - c->failed); break;
+        case RATE:
+          if (c->hunts) number(scale(c->cleared, 100, c->hunts)), put("%");
+          else put("-");
+          break;
+        case TIME: clock(time); break;
+        case MEAN:
+          if (c->hunts) clock(time / c->hunts);
+          else put("-");
+          break;
+        case SLAIN: number(c->slain); break;
+        case CAPTURED: number(c->captured); break;
+        case PARTS: number(c->parts); break;
+        case SMALL_ONES: number(c->small); break;
+        case EARNED: number(c->zenny), put("z"); break;
+      }
+      print_to(ALL_X + (s32)k * ALL_W, y, C_WHITE);
+    }
+  }
 }
 
 static void draw_quest(u8 *q) {
@@ -819,6 +1029,9 @@ static void done(u8 *q, u8 *printer) {
   printer[PRINTER_LAYER] = before.text_layer, q[HUD_LAYER] = before.hud_layer;
 }
 
+/* From one of n to the one before it or after it, round the ends. */
+static u32 turn(u32 at, u32 n, u32 back, u32 on) { return (at + (back ? n - 1 : 0) + (on ? 1 : 0)) % n; }
+
 /* One frame of it, and the buttons since the last: its tabs, and closed with confirm, back, START or SELECT. */
 static void page(u8 *q, u32 where) {
   u8 *printer = *rf_printer;
@@ -830,26 +1043,39 @@ static void page(u8 *q, u32 where) {
     open = SHUT;
     return;
   }
-  if (now & (RF_BUTTON_L | RF_BUTTON_LEFT)) tab = (tab + TABS - 1) % TABS;
-  if (now & (RF_BUTTON_R | RF_BUTTON_RIGHT)) tab = (tab + 1) % TABS;
+  tab = turn(tab, tabs_shown(), now & (RF_BUTTON_L | RF_BUTTON_LEFT), now & (RF_BUTTON_R | RF_BUTTON_RIGHT));
+
+  if (where == TOWN) {
+    /* △ to the hunts kept and back (they're all there is until a quest is done), up and down a class or a page. */
+    if ((now & RF_BUTTON_TRIANGLE) && ready) show_hunts(!all);
+    if (tab == MONSTERS_TAB) {
+      monster_page = turn(monster_page, monster_pages(), now & RF_BUTTON_UP, now & RF_BUTTON_DOWN);
+    } else if (all && (now & (RF_BUTTON_UP | RF_BUTTON_DOWN))) {
+      of_class = (u8)turn(of_class, LENT_GEAR + 1, now & RF_BUTTON_UP, now & RF_BUTTON_DOWN);
+      show_hunts(1);
+    }
+  }
 
   if (rf_ratio_middle) rf_ratio_middle();
   begin(q, printer);
   fill(q, 0, 0, SCREEN_W, SCREEN_H, 0x14100c, 0xd0);
   static const rf_rect box = {4, 4, SCREEN_W - 8, SCREEN_H - 8, 14, 14, 0, 0, IN, 12, 16, {0}};
   window(q, &box, "");
-  for (u32 k = 0; k < TABS; k++) {
-    const s32 x = IN + 26 + (s32)k * (TAB_W + 4);
+  const s32 step = TABS_W / (s32)tabs_shown(), tab_w = step - TAB_GAP;
+  for (u32 k = 0; k < tabs_shown(); k++) {
+    const s32 x = TABS_X + (s32)k * step;
     const int on = k == tab;
-    fill(q, x, TAB_Y, TAB_W, 16, on ? 0xe0a030 : 0xffffff, on ? 0x70 : 0x18);
+    fill(q, x, TAB_Y, tab_w, 16, on ? 0xe0a030 : 0xffffff, on ? 0x70 : 0x18);
     put(tabs[k].name);
-    print(x + (TAB_W - (s32)wide * SMALL_W) / 2, TAB_Y + 2, on ? C_YELLOW : C_WHITE);
+    print(x + (tab_w - (s32)wide * SMALL_W) / 2, TAB_Y + 2, on ? C_YELLOW : C_WHITE);
   }
   put("~B04");
   print(IN, TAB_Y + 2, C_WHITE);
   put("~B05");
-  print(IN + 26 + (s32)TABS * (TAB_W + 4) + 2, TAB_Y + 2, C_WHITE);
+  print(TABS_X + TABS_W + 2, TAB_Y + 2, C_WHITE);
   if (tabs[tab].rows) draw_table(q);
+  else if (tab == MONSTERS_TAB) draw_monsters(q);
+  else if (all) draw_hunts(q);
   else draw_quest(q);
   /* The reward screen's own clock, which runs on under the page. */
   if (where == REWARDS && !quest.endless) {
@@ -859,6 +1085,20 @@ static void page(u8 *q, u32 where) {
     print(IN + 4, FOOT_Y, C_WHITE);
   }
   printer[PRINTER_COLOUR] = C_WHITE;
+  if (where == TOWN && ready)
+    rf_button_hint(printer, IN + 4, FOOT_Y - 2, "~B02", 16, all ? "Last hunt" : "All hunts");
+  if (tab == MONSTERS_TAB) {
+    if (monster_pages() > 1) {
+      put("Page ");
+      number(monster_page + 1);
+      put("/");
+      number(monster_pages());
+      rf_button_hint(printer, IN + 110, FOOT_Y - 2, "~B09", 20, line);
+      used = wide = 0;
+    }
+  } else if (all) {
+    rf_button_hint(printer, IN + 110, FOOT_Y - 2, "~B09", 20, "Weapon");
+  }
   rf_button_hint(printer, SCREEN_W - IN - 62, FOOT_Y - 2, rf_confirm_is_cross() ? "~B01" : "~B00", 16, "Close");
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   done(q, printer);
@@ -866,6 +1106,18 @@ static void page(u8 *q, u32 where) {
 
 static void show(u32 where) {
   open = (u8)where;
+  if (where != TOWN) {
+    show_hunts(0);
+  } else {
+    /* The last quest's weapon, or the one most hunted with. */
+    of_class = 0;
+    for (u32 c = 1; c < WEAPON_CLASSES; c++) {
+      if (rf_hunts_class(c)->sums.hunts > rf_hunts_class(of_class)->sums.hunts) of_class = (u8)c;
+    }
+    if (quest.counted && quest.weapon_class < WEAPON_CLASSES) of_class = quest.weapon_class;
+    show_hunts(!ready);
+    list_monsters();
+  }
   swallow = 1;
   pressed = 0;
   drawn_at = frames;
@@ -898,6 +1150,12 @@ static void calls(u8 *arg) {
     if (!fresh) columns[own()].v[game == (u32)rf_stats_carve ? S_CARVES : S_GATHERS]++;
     return;
   }
+  if (game == (u32)rf_stats_save_copy) {
+    if (m->args[2] != SAVE_FILE_BYTES) return;
+    keep();
+    rf_hunts_saving();
+    return;
+  }
   const int rewards = game == (u32)rf_stats_reward_draw;
   if (!rewards && game != (u32)rf_stats_town_draw) return;
   if (!m->handled) {
@@ -907,7 +1165,7 @@ static void calls(u8 *arg) {
   u8 *q = (u8 *)m->args[0];
   if (!rewards) {
     const u8 *pad = *rf_pad;
-    if (want && ready && pad && !pad[PAD_LOCK]) show(TOWN);
+    if (want && pad && !pad[PAD_LOCK]) show(TOWN);
     want = 0;
     page(q, TOWN);
     return;
@@ -938,10 +1196,12 @@ static void pad(u8 *ctrl) {
   const int town = !rf_game_task_loaded();
   frames++;
   if (town) {
+    keep();
     fresh = 1;
     hud = 0;
   }
   if (rf_stats_sync_on) net();
+  rf_hunts_frame();
   if (!ctrl) return;
   u32 *buttons = (u32 *)(ctrl + CTRL_BUTTONS);
   const u16 now = (u16)*buttons, new = now & ~held;
@@ -965,7 +1225,7 @@ static const struct rf_entry quest_entry = {
 };
 static const struct rf_entry village_entry = {
     "Hunt Statistics",
-    "Damage, hits and more on the last\nquest.",
+    "Damage, hits and more, on the last\nquest and on all of them.",
     run,
 };
 
@@ -973,7 +1233,9 @@ static const struct rf_entry village_entry = {
 void rf_hunt_stats_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
+  rf_hunts_load(s);
   rf_on(RF_HOOK_QUEST_FRAME, frame);
+  rf_on(RF_HOOK_REWARDS, rewards);
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_MENU, calls);
   rf_on(RF_HOOK_HUD, draw);

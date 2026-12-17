@@ -10,7 +10,10 @@
  */
 /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
 INIT(swap_confirm)
-/* Before send-all and every other feature that reads the pad, which its page keeps the buttons from. */
+/*
+ * Before send-all and every other feature that reads the pad, which its page keeps the buttons from;
+ * and before contract_fee, which makes the copy of the save that the last hunt has to be in.
+ */
 INIT(hunt_stats)
 /* Before the menu, whose draw they make the game's call ahead of. */
 INIT(send_all)
