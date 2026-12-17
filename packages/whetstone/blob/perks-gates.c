@@ -31,11 +31,8 @@ extern const u8 rf_gates_cleared[]; /* quest_cleared(save, id): 1 when quest `id
 extern const u8 rf_perks_gates[];   /* 1 when this track found the game's code, else 0 */
 
 /* The save's lifetime hunt counts, and its Item Box and equipped armour. */
-#define GATE_MONSTERS 90
-#define GATE_BOX_SLOTS 1000
 #define GATE_SAVE_ARMOR 0x4cc
 #define GATE_ARMOR_SLOTS 5
-#define GATE_ARMOR_STRIDE 12
 
 /* The quest object's header pointer and what the blob reads through it. */
 #define GATE_QUEST_HEADER 0x68
@@ -95,7 +92,7 @@ static u32 hunt_count(u32 what) {
 /* Every species' captures. */
 static u32 captured_all(void) {
   u32 n = 0;
-  for (u32 id = 0; id < GATE_MONSTERS; id++) n += *(const u16 *)(save + SAVE_CAPTURED + id * 2);
+  for (u32 id = 0; id < EM_SPECIES; id++) n += *(const u16 *)(save + SAVE_CAPTURED + id * 2);
   return n;
 }
 
@@ -103,7 +100,7 @@ static u32 captured_all(void) {
 static u32 deposit_count(u32 item) {
   if (!gate_on()) return 0;
   u32 n = 0;
-  for (u32 k = 0; k < GATE_BOX_SLOTS; k++) {
+  for (u32 k = 0; k < ITEM_BOX_SLOTS; k++) {
     const u16 *slot = (const u16 *)(save + SAVE_ITEM_BOX + k * 4);
     if (slot[0] == item) n += slot[1];
   }
@@ -112,7 +109,7 @@ static u32 deposit_count(u32 item) {
 
 /* Takes `amount` of `item` from the Item Box, emptying slots it uses up. */
 static void deposit_pay(u32 item, u32 amount) {
-  for (u32 k = 0; k < GATE_BOX_SLOTS && amount; k++) {
+  for (u32 k = 0; k < ITEM_BOX_SLOTS && amount; k++) {
     u16 *slot = (u16 *)(save + SAVE_ITEM_BOX + k * 4);
     if (slot[0] != item) continue;
     const u32 take = slot[1] < amount ? slot[1] : amount;
@@ -125,7 +122,7 @@ static void deposit_pay(u32 item, u32 amount) {
 /* No armor on: all five armor IDs are 0 (the weapon doesn't count). */
 static int no_armor(void) {
   for (u32 n = 0; n < GATE_ARMOR_SLOTS; n++) {
-    if (*(const u16 *)(save + GATE_SAVE_ARMOR + n * GATE_ARMOR_STRIDE + 2)) return 0;
+    if (*(const u16 *)(save + GATE_SAVE_ARMOR + n * EQUIPMENT_BYTES + 2)) return 0;
   }
   return 1;
 }

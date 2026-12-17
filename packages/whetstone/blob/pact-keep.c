@@ -7,7 +7,7 @@
 static void stash(u16 *slot) {
   u16 *box = (u16 *)(save + SAVE_ITEM_BOX);
   for (u32 pass = 0; pass < 2; pass++) {
-    for (u32 s = 0; s < BOX_SLOTS && slot[1]; s++) {
+    for (u32 s = 0; s < ITEM_BOX_SLOTS && slot[1]; s++) {
       u16 *b = box + s * 2;
       if (pass == 0 ? b[0] != slot[0] || b[1] >= STACK : b[0] != 0) continue;
       if (!b[0]) b[1] = 0;
@@ -267,7 +267,7 @@ static void fumbles(u8 *q, u8 *hunter) {
   hp_seen = hp;
   if (!hit || fumble_wait) return;
   u8 *header = header_of(q);
-  const u32 target = header ? *(u16 *)(header + H_TARGET_ID) : 0;
+  const u32 target = header ? *(u16 *)(header + QFILE_TARGET) : 0;
   const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
   /* Slots 24 on are only in the live pouch (pouch-slots.c), where it has more. */
   u16 *w = pouch_extra();
@@ -446,7 +446,7 @@ static void blade_penalty(u8 *hunter, u32 p) {
 static void third_time(u8 *q, u8 *header) {
   s32 *clock = (s32 *)(q + HUD_QUEST + QUEST_TIME);
   const s32 left = *clock;
-  s32 *limit = header ? (s32 *)(header + H_TIME) : 0;
+  s32 *limit = header ? (s32 *)(header + QFILE_TIME) : 0;
   if (!limit || *limit <= 0) {
     *clock = left / 3;
     return;
@@ -624,11 +624,11 @@ static void seal(u8 *q) {
   /* More draws from the main reward table (offered only where they fit). */
   u8 *main = draws ? rewards_main : 0;
   /* An arena quest's roll doesn't read the byte: the rewards hook draws them (arena_rewards). */
-  if (main && header && *(u32 *)(header + H_ARENA)) {
+  if (main && header && *(u32 *)(header + QFILE_ARENA)) {
     arena_draws = (u8)draws;
   } else if (main) {
-    const u32 n = main[TABLE_DRAWS] + draws;
-    main[TABLE_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
+    const u32 n = main[REWARDS_DRAWS] + draws;
+    main[REWARDS_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
   jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: A third of the time cuts it first */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
@@ -676,7 +676,7 @@ static void arena_rewards(void) {
   arena_draws = 0;
   u8 *file = quest_seen ? *(u8 **)(quest_seen + HUD_QUEST + QUEST_FILE) : 0;
   if (!rf_in_ram_words(file) || !rf_in_ram_words(rewards_main)) return;
-  const u16 *items = (const u16 *)(file + *(u32 *)(rewards_main + TABLE_ITEMS));
+  const u16 *items = (const u16 *)(file + *(u32 *)(rewards_main + REWARDS_ITEMS));
   if (!rf_in_ram_words(items)) return;
   u32 total = 0, count = 0;
   for (; count < TABLE_ITEMS_MAX && items[count * 3] != 0xffff; count++) total += items[count * 3];
@@ -719,8 +719,8 @@ static void rewards(u8 *arg) {
     } else {
       const u32 s = free_slot();
       if (s == NO_SLOT) continue;
-      u8 *box = save + SAVE_EQUIPMENT + s * EQUIPMENT_SLOT;
-      for (u32 b = 0; b < EQUIPMENT_SLOT; b++) box[b] = 0;
+      u8 *box = save + SAVE_EQUIPMENT + s * EQUIPMENT_BYTES;
+      for (u32 b = 0; b < EQUIPMENT_BYTES; b++) box[b] = 0;
       box[0] = 1;
       box[1] = e->type;
       box[2] = (u8)e->id;

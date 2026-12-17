@@ -80,6 +80,22 @@ called from a `StaticMod` entry (`on` from the settings, `apply`) in one of
 every disc gets. Order matters only where patches read what another wrote
 (the comments there say so).
 
+## Shared blob code
+
+Look here before writing it again in a feature:
+
+- `blob/game.h`: offsets of the game's structs, IDs and table sizes. One that a
+  second feature needs moves here; one feature's own stay in its file.
+- `blob/rf-util.h`: text, sounds, buttons by disc, and `rf_rect` with
+  `rf_draw_window`. `rf.h` has `RF_BUTTON_*`.
+- `blob/net.h`: whether the game is online, and a PDP socket of a feature's own.
+  Its patch spreads `netExterns(findGhostNet(game))` into its externs. A new
+  feature takes a port of its own: a `NET_PORT_*` there, and `GAME_PORTS` in
+  `apps/adhoc-server/src/ports.ts`.
+- `blob/captured.h`: whether a monster has been captured. Its patch spreads
+  `findCaptureExterns(…)` (`src/patches/monster-hp.ts`) into its externs.
+- `blob/pad-lock.h`: the buttons held from the game while a window is open.
+
 ## Limits
 
 Each is fixed; past most of them something is dropped without a word, but

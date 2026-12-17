@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { GAME_TASK, HUD, bootBlob } from "./game.js";
+import { GAME_TASK, HUD, bootBlob, spawnRecords } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { saved } from "./save-data.js";
 
@@ -13,7 +13,6 @@ const MANAGER_GLOBAL = 0x08a62c80;
 const UNITS = 0x09b90000;
 const UNITS_GLOBAL = 0x08a62c84;
 const EM_CHUNKS = 0x09b80000;
-const QUEST = 0x09a05dc0;
 const QUEST_GLOBAL = 0x08a62c7c;
 const GAUGES = 0x088405e4;
 const AREA = 100;
@@ -65,8 +64,8 @@ const EXTERNS = {
   rf_perks_vitals_hud_fill: 0x0882d6f0,
   rf_perks_vitals_hud_sprite: 0x0882af70,
   rf_perks_vitals_hud_sprites: 0x089391a8,
-  rf_perks_vitals_quest: QUEST_GLOBAL,
-  rf_perks_vitals_spawn_record: 0x0886dd3c,
+  rf_quest: QUEST_GLOBAL,
+  rf_spawn_record: 0x0886dd3c,
   rf_felyne_units: UNITS_GLOBAL,
 };
 
@@ -115,13 +114,7 @@ function quest({ found = true, units = true } = {}) {
     draws.push({ what: "sprite", x: arg(1), y: arg(2), w: arg(3), h: cpu.reg[8]! >>> 0, sprite });
     return 0;
   });
-  // The quest's spawn records, by monster: the lookup returns one or 0.
-  const records = new Map<number, number>();
-  cpu.native.set(EXTERNS.rf_perks_vitals_spawn_record, () => {
-    assert.equal(arg(0), QUEST);
-    return records.get(arg(1)) ?? 0;
-  });
-  cpu.setU32(QUEST_GLOBAL, QUEST);
+  const record = spawnRecords(cpu, EXTERNS);
 
   // game_task is loaded and the HUD shows the hunter.
   cpu.write(GAME_TASK + 0x20, Buffer.from("game_task\0"));
@@ -167,12 +160,6 @@ function quest({ found = true, units = true } = {}) {
     cpu.setU16(m + 0x2e4, hp);
     cpu.setU16(m + 0x41e, max);
     return m;
-  };
-  /** The monster's spawn record, as the capture code leaves it (state 8) or not (0). */
-  const record = (m: number, state: number) => {
-    const r = 0x09a10000 + records.size * 60;
-    cpu.setU16(r + 0x2e, state);
-    records.set(m, r);
   };
   // A HUD frame: the game's gauges, then the blob's hook 1.
   const frame = () => {

@@ -379,6 +379,7 @@ export function prepareChefDuel(
       rf_duel_town: story.externs.rf_merchant_town!,
       rf_duel_title: board.title,
       rf_duel_test: test === "kitchen" ? 2 : test ? 1 : 0,
+      rf_game_task: game.gameTask.ovl.loadBase,
       ...music,
     },
     calls: [
@@ -399,7 +400,7 @@ export const chefDuelObjects = () => decodeObjects(CHEF_DUEL_OBJECTS);
 export const chefDuelReport = (): Report => ({
   title: "Chef cook-off",
   notes: [
-    "The Felyne Kitchen's board has a Cook-off row above BBQ Service once the Village's 3★ urgent quest is cleared. Pick one of your chefs to take on a rival chef on the kitchen's stove, to the kitchen's cooking music, three whisks each. The rival serves a dish of two ingredients: beat its power with a card, make a real Attack or Defense meal with one of them (Order up!), or call out a bad recipe (Nya-bjection!). The turn's loser drops a whisk. Your chef earns experience, more for a win.",
+    "The Felyne Kitchen's board has a Cook-off row above BBQ Service once the Village's 3★ urgent quest is cleared. Pick one of your chefs to take on a rival chef on the kitchen's stove, to the kitchen's cooking music, three whisks each. The rival serves a dish of two ingredients: beat its power with a card, make a real Attack or Defense meal with one of them (Order up!), or call out a bad recipe (Nya-bjection!). The turn's loser drops a whisk. Your chef earns experience, more for a win. After a cook-off, the row opens again once you sleep in your House's bed or a quest ends.",
   ],
   lines: [],
   summary: "Chef cook-off: a card duel against a rival chef from the Kitchen Board, for experience",

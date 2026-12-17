@@ -35,6 +35,112 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.16.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Item pouch: Account Items are marked by a cyan tab.",
+      },
+      {
+        kind: "feature",
+        text: "Chef cook-off: pit one of your chefs against a rival from the Felyne Kitchen's board for experience.",
+      },
+      {
+        kind: "feature",
+        text: "Faster menu D-pad: a held direction in menus now repeats 15 times a second, not 10.",
+      },
+      {
+        kind: "feature",
+        text: "Faster loading: quests, areas and the village load sooner, as the game's files are stored without the cipher it spent time undoing.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: a new page shows everyone's damage, hits, status, health, carves and more, over the reward screen, in the START menu on a quest and back in the village.",
+      },
+      {
+        kind: "feature",
+        text: "Mark weapons you can improve: Improve Weapon's box now has Sort, to show only the weapons you can improve or temper.",
+      },
+      {
+        kind: "feature",
+        text: "Instant NPC text: what people in town say now shows a whole page at once.",
+      },
+      {
+        kind: "feature",
+        text: "Load pacing: quest departures, area changes and trips between the house, farm and Hall load sooner.",
+      },
+      {
+        kind: "feature",
+        text: "Put all in Item Box: △ at the house's Item Box puts your whole pouch in the box, or loads your chosen Item Set again.",
+      },
+      {
+        kind: "feature",
+        text: 'Quick Put In: putting an item in the Item Box no longer stops on the "Item deposited." page.',
+      },
+      {
+        kind: "feature",
+        text: "Online: a window in town now says when a newer Whetstone is out, and where to update the disc.",
+      },
+      {
+        kind: "feature",
+        text: "Starting tilt: a new camera setting picks which of the five D-pad steps the camera starts on, as in FUComplete.",
+      },
+      {
+        kind: "change",
+        text: "Item pouch: supply items are marked by a yellow tab beside the name instead of a yellow name.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Bloodthirst drains health half as fast, a point every two seconds.",
+      },
+      {
+        kind: "change",
+        text: "Elemental damage: a Great Sword's charges build up to level 3 (2.5, 3.25 and 4 times its element, where every level carried about 4 times), and a Bow's arrows carry 50% more element again at every charge level.",
+      },
+      {
+        kind: "change",
+        text: "Weapon tree: it now opens from Create Weapon; Improve Weapon is the game's box of your weapons again, bowgun parts included.",
+      },
+      {
+        kind: "change",
+        text: "Weapon tree: a bowgun you own is made again first when you can; △ goes to its upgrades.",
+      },
+      {
+        kind: "change",
+        text: "Weapon names: Temper Weapon's row is gone; press △ on a weapon in Improve Weapon's box.",
+      },
+      {
+        kind: "change",
+        text: "Online: more of the village's hunters are now drawn in their own armor.",
+      },
+      {
+        kind: "change",
+        text: "Pokke Village Item Box: walking between the village and the House no longer loads the map again by day.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: a quest that can draw an Added monster no longer freezes or crashes as you go into an area whose small monsters are large, like the Desert's Cephalos or the Swamp's Conga, whether or not the pact is taken. An Added monster now comes only where every area of the quest has room for it beside the area's small monsters, as the game's own quests do, and Infested isn't offered beside one.",
+      },
+      {
+        kind: "fix",
+        text: "Bestiary: Hermitaurs' and Ceanataurs' weakness stars now match their parts.",
+      },
+      {
+        kind: "fix",
+        text: "Mark weapons you can improve: the dots show again with the weapon tree on.",
+      },
+      {
+        kind: "fix",
+        text: "Monster aggression: Plesioth's and Green Plesioth's beam on land fires its water jet again, where it often came out as only the pose. So do Cephadrome's and Cephalos's sand spit, Khezu's, Red Khezu's and Lavasioth's projectiles, Kushala Daora's breath and Rajang's beam, which could go missing the same way. Those moves, and the moves of Kirin, the Kushala Daoras, Teostra, Lunastra, the Fatalis, Akantor and Ukanlos that hit late, no longer have their recovery sped up.",
+      },
+      {
+        kind: "fix",
+        text: "Item pouch: slots past 24 now show and use the right item in quests on PPSSPP for Android.",
+      },
+    ],
+  },
+  {
     version: "2026.12.16",
     savesCarryOver: true,
     changes: [

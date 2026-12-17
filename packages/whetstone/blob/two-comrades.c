@@ -69,7 +69,6 @@ enum {
 #define NAME_ID 1       /* record +1 */
 #define NAME_BYTES 20
 
-#define TYPE_COMRADE 12
 #define UNIT_POSITIONS 3
 static const u16 unit_positions[UNIT_POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats */
 #define APART 130.0f /* closer than this, the second is pushed away */

@@ -1,1 +1,0 @@
-change: Heavy hits carry more element: a Great Sword's charges build up to level 3 (2.5, 3.25 and 4 times its element, where every level carried about 4 times), and a Bow's arrows carry half as much element again at every charge level.

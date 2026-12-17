@@ -32,6 +32,7 @@
  * The pad hook reads the buttons and keeps them from the game.
  */
 #include "rf.h"
+#include "pad-lock.h"
 #include "rf-util.h"
 #include "chef-duel-data.h"
 #include "duel-pan.h"
@@ -128,8 +129,6 @@ extern u8 *const rf_duel_tracks[];     /* the global holding the tracks' object:
 #define VIEW_TARGET 0xb50
 
 #define VILLAGE_OPEN 0x111d
-#define CTRL_STICK_X 8
-#define CTRL_STICK_Y 9
 #define STICK_CENTRE 128
 
 #define SCREEN_W 480
@@ -215,13 +214,6 @@ static const u8 ends[MOTIONS] = {
 #define BLUFF_MORE 3       /* a bluff's power over its worth: this, or one more */
 
 typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
-typedef struct {
   u8 cat, ingredient;
 } card_t;
 
@@ -269,7 +261,12 @@ static u8 state;
 static u8 step;
 static u32 frames, last_drawn, calm;
 static u16 held, pressed;
-static u8 locked, swallow, tested;
+static u8 swallow, tested;
+/*
+ * One cook-off until a quest ends or the hunter sleeps. Not in the save: the bed saves before it
+ * tells us, so a save made there would load with the cook-off still spent.
+ */
+static u8 cooked;
 static u32 seed;
 
 static u8 *chef_actors[CHEF_COUNT];
@@ -567,7 +564,7 @@ enum {
 
 static NOINLINE void window(u8 *hud, s32 x, s32 y, s32 w, s32 h, u8 style) {
   rf_rect r = {(u16)x, (u16)y, (u16)w, (u16)h, GLYPH, GLYPH, 0, style, 0, 0, ROW, {0}};
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+  rf_draw_window(hud, &r, 0, 0xff);
 }
 
 /* A box's edge, a pixel thick. */
@@ -1163,6 +1160,8 @@ static int unlocked(void) {
 /* Two chefs in the kitchen: the player's, and one to play the rival. */
 static int ready(void) { return save() && cast() >= 2; }
 
+void rf_cook_off_rested(void) { cooked = 0; }
+
 /* The player's chef: the one picked on the board, if it's still on hand. */
 static void cast_mine(void) {
   chef_t *c = &chefs[ME];
@@ -1188,14 +1187,7 @@ static void rival(void) {
 
 static void lock(int on) {
   u8 *p = *rf_pad;
-  if (!valid(p)) return;
-  if (on && !locked && !p[PAD_LOCK]) {
-    p[PAD_LOCK] = 1;
-    locked = 1;
-  } else if (!on && locked) {
-    p[PAD_LOCK] = 0;
-    locked = 0;
-  }
+  lock_pad(valid(p) ? p : 0, on);
 }
 
 static void begin(u8 *hud) {
@@ -1223,6 +1215,7 @@ static void begin(u8 *hud) {
   last_confirm = 0;
   victor = -1;
   fade_in = FADE;
+  cooked = 1;
   state = RUNNING;
   music_on();
   swallow = 1;
@@ -1302,7 +1295,7 @@ static void letters(u8 *hud, const char *s, s32 x, s32 y, s32 big, s32 lean, con
     char t[8] = {'~', 'C', colour[0], colour[1], s[i], 0};
     rf_rect r = {(u16)x, (u16)y, (u16)(advance + 8), (u16)(big + 8), (u8)big, (u8)big, 0, FRAME_NONE,
                  (s16)x, (s16)y, (u8)big, {0}};
-    ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, t, 0xff);
+    rf_draw_window(hud, &r, t, 0xff);
   }
 }
 
@@ -1636,6 +1629,11 @@ static const char label[] = "Cook-off";
 static const char help_open[] = "Pit one of your Chefs against\na rival chef in a cook-off.\nYour Chef earns experience.";
 static const char help_locked[] = "Opens once you clear the\nVillage's 3-star urgent quest.";
 static const char help_chefs[] = "A cook-off needs two Chefs in\nthe kitchen: yours, and one to\nplay the rival.";
+static const char help_cooked[] = "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.";
+/* Why the Cook-off row is shut, its help then; 0 when it opens. */
+static const char *shut(void) {
+  return !unlocked() ? help_locked : !ready() ? help_chefs : cooked ? help_cooked : 0;
+}
 
 static NOINLINE int board_hook(struct rf_menu *m) {
   const u32 site = m->site;
@@ -1651,7 +1649,7 @@ static NOINLINE int board_hook(struct rf_menu *m) {
   } else if (site == (u32)rf_duel_row_print_site) {
     /* print(printer, x, y, colour, text) */
     if (m->more[0] != (u32)label) return 0;
-    m->result = (s32)rf_forward(m, a[0], a[1], a[2], unlocked() && ready() ? a[3] : GREY);
+    m->result = (s32)rf_forward(m, a[0], a[1], a[2], shut() ? GREY : a[3]);
   } else if (site == (u32)rf_duel_help_site) {
     board = (u8 *)a[0];
     help_cook_off = (a[1] & 0xff) == COOK_OFF_ROW;
@@ -1659,11 +1657,11 @@ static NOINLINE int board_hook(struct rf_menu *m) {
     help_cook_off = 0;
   } else if (site == (u32)rf_duel_help_text_site) {
     if (!help_cook_off) return 0;
-    m->result = (s32)(!unlocked() ? help_locked : !ready() ? help_chefs : help_open);
+    const char *why = shut();
+    m->result = (s32)(why ? why : help_open);
   } else if (site == (u32)rf_duel_buzz_site) {
     /* A row that didn't open: the Cook-off row, when it can, closes the board for a cook-off. */
-    if (!valid(board) || board[BOARD_ROW] != COOK_OFF_ROW || board[BOARD_OPEN] || state != IDLE ||
-        !unlocked() || !ready()) {
+    if (!valid(board) || board[BOARD_ROW] != COOK_OFF_ROW || board[BOARD_OPEN] || state != IDLE || shut()) {
       return 0;
     }
     m->result = (s32)rf_forward(m, a[0], SOUND_BOARD_OPEN, a[2], a[3]);
@@ -1871,6 +1869,8 @@ static void hook(u8 *arg) {
 
 static void pad(u8 *ctrl) {
   frames++;
+  /* Any quest, however it ends: there's no board to see it on before then. */
+  if (rf_game_task_loaded()) cooked = 0;
   /* The town stopped drawing (a load) mid-duel: it's over. */
   if (state == RUNNING && frames - last_drawn > 2) {
     state = IDLE;
@@ -1894,9 +1894,10 @@ void rf_chef_duel_init(u32 reason, u8 *s) {
   (void)reason;
   (void)s;
   state = IDLE;
+  cooked = 0;
   music = 0;
   clip_looped = 0;
-  locked = swallow = 0;
+  pad_locked = swallow = 0;
   held = pressed = 0;
   board = 0;
   walked = ~0u;

@@ -18,10 +18,7 @@ extern const u8 rf_em_chunks[]; /* game_task's per-species table */
  */
 extern const u8 rf_motion_tails[] __attribute__((weak));
 
-/* The monster manager: up to 20 monsters, large and small. */
-#define SLOTS 20
 /* Three copies of its position (f32 x, y, z), moved together. */
-#define PLACE 0x40
 #define LAST_POSITION 0x210
 #define IN_AIR 2
 /* u16: the floor under it, 0 or with the top bit for none: the game then flies it off to find some. */
@@ -47,17 +44,17 @@ static rf_booster boosters[BOOSTERS];
  * scaled to, and for each multiplier the game's own value and what was
  * written over it.
  */
-static u8 *scaled[SLOTS];
-static u8 species[SLOTS], alive[SLOTS], fresh[SLOTS];
+static u8 *scaled[MANAGER_SLOTS];
+static u8 species[MANAGER_SLOTS], alive[MANAGER_SLOTS], fresh[MANAGER_SLOTS];
 static s32 last_time;
 static u8 quest_over;
-static s16 scaled_max[SLOTS];
-static s16 hp_percent[SLOTS]; /* HP's change in all, which `less` can take below 0 */
-static u32 base[SLOTS][2], written[SLOTS][2];
+static s16 scaled_max[MANAGER_SLOTS];
+static s16 hp_percent[MANAGER_SLOTS]; /* HP's change in all, which `less` can take below 0 */
+static u32 base[MANAGER_SLOTS][2], written[MANAGER_SLOTS][2];
 /* Frames it has stood in its idle. */
-static u16 idled[SLOTS];
+static u16 idled[MANAGER_SLOTS];
 /* The speed bonus written over the game's, and the game's under it. */
-static u8 sped[SLOTS], unsped[SLOTS];
+static u8 sped[MANAGER_SLOTS], unsped[MANAGER_SLOTS];
 
 void rf_add_booster(rf_booster fn) {
   for (u32 k = 0; k < BOOSTERS; k++) {
@@ -68,7 +65,7 @@ void rf_add_booster(rf_booster fn) {
   }
 }
 
-int rf_monster_is_new(u32 slot) { return slot < SLOTS && fresh[slot]; }
+int rf_monster_is_new(u32 slot) { return slot < MANAGER_SLOTS && fresh[slot]; }
 
 int rf_monster_is_large(const u8 *m) {
   u32 em = m[UNIT_TYPE];
@@ -229,12 +226,12 @@ static void frame(u8 *hud) {
   int new_quest = quest_over || time > last_time;
   int advancing = !new_quest && time < last_time;
   if (new_quest) {
-    for (u32 k = 0; k < SLOTS; k++) scaled[k] = 0; /* a new quest */
+    for (u32 k = 0; k < MANAGER_SLOTS; k++) scaled[k] = 0; /* a new quest */
     advancing = 1;
   }
   quest_over = 0;
   last_time = time;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !(m[UNIT_FLAGS] & 1) || !rf_monster_is_large(m)) continue;
     s16 max = *(s16 *)(m + UNIT_HP_MAX);
@@ -282,7 +279,7 @@ void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   const float far = ax > az ? ax : az;
   if (far <= SLIDE) return;
   const float dx = x * SLIDE / far, dz = z * SLIDE / far;
-  static const u16 copies[] = {PLACE, UNIT_POSITION, LAST_POSITION};
+  static const u16 copies[] = {UNIT_PLACE, UNIT_POSITION, LAST_POSITION};
   for (u32 k = 0; k < 3; k++) {
     float *p = (float *)(m + copies[k]);
     p[0] += dx;
@@ -299,7 +296,7 @@ static void pad(u8 *p) {
 void rf_monsters_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
-  for (u32 k = 0; k < SLOTS; k++) scaled[k] = 0;
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) scaled[k] = 0;
   last_time = 0;
   quest_over = 0;
   rf_on(RF_HOOK_QUEST_FRAME, frame);

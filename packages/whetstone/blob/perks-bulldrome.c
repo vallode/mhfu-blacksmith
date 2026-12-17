@@ -3,7 +3,7 @@
  * chart (`perks-chart.h`), for a monster most hunters meet a few times.
  *
  * - Bulldrome Stand: a limping Bulldrome stays. The game sends a limping
- *   monster off by a call to move on (MOVE_CALL, at priority 0x80), which
+ *   monster off by a call to move on (MONSTER_MOVE_CALL, at priority 0x80), which
  *   it doesn't make while the standing call's priority is 0x80 or more; the
  *   quest frame holds it at STAND_HELD for each living Bulldrome with its
  *   limp flag set, and gives it back when the limp ends. Hunted
@@ -31,14 +31,8 @@ extern u8 *const rf_felyne_units[] __attribute__((weak));  /* felyne-fling.ts: t
  * Fortune, Trophy. */
 static const u16 bulldrome_old_cost[BULLDROME_OLD] = {750, 1500, 2500, 7350, 2500, 3650, 5000};
 
-#define BULLDROME_LIMP 0x546 /* u8: limping, which the game sends off */
-#define MOVE_PRIORITY 0x53d  /* u8: the standing call to move on's priority (pact.c) */
-#define MOVE_CALL 0x544      /* u8: 1, a call standing */
-#define MOVE_REASON 0x545    /* u8: the species' reason for it */
 #define HUNTED_HELD 0xff     /* Hunted's hold (pact-hunted.c), left to it */
-#define BULLDROME_SLOTS 20
 #define STAND_HELD 0xfe      /* held: the game makes no call to move on at 0x80 or more */
-#define HERD_SLOTS 0x0c       /* in the unit manager: the hunter's unit first */
 #define HERD_BULLFANGO 5      /* emID */
 #define HERD_FLINCH 1
 #define HERD_KNOCKED_FIRST 2  /* knocked back or down: 2, 3 and 4 */
@@ -72,23 +66,23 @@ static void bulldrome_frame(u8 *hud) {
   u8 *manager = bulldrome_manager();
   if (!manager) return;
   const int on = bulldrome_owned("Bulldrome Stand");
-  for (u32 slot = 0; slot < BULLDROME_SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!rf_in_ram_words(m) || !bulldrome_is(m[UNIT_TYPE])) continue;
-    if (on && m[BULLDROME_LIMP] && *(s16 *)(m + UNIT_HP) > 0) {
-      if (m[MOVE_PRIORITY] == HUNTED_HELD) continue;
-      m[MOVE_CALL] = 0;
-      m[MOVE_REASON] = 0;
-      m[MOVE_PRIORITY] = STAND_HELD;
-    } else if (m[MOVE_PRIORITY] == STAND_HELD) {
-      m[MOVE_PRIORITY] = 0;
+    if (on && m[MONSTER_LIMP] && *(s16 *)(m + UNIT_HP) > 0) {
+      if (m[MONSTER_MOVE_PRIORITY] == HUNTED_HELD) continue;
+      m[MONSTER_MOVE_CALL] = 0;
+      m[MONSTER_MOVE_REASON] = 0;
+      m[MONSTER_MOVE_PRIORITY] = STAND_HELD;
+    } else if (m[MONSTER_MOVE_PRIORITY] == STAND_HELD) {
+      m[MONSTER_MOVE_PRIORITY] = 0;
     }
   }
 }
 
 /* Whether a unit is in the monster manager. */
 static int bulldrome_monster(u8 *manager, const u8 *unit) {
-  for (u32 slot = 0; slot < BULLDROME_SLOTS; slot++)
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++)
     if (*(u8 **)(manager + MANAGER_MONSTERS + slot * 4) == unit) return 1;
   return 0;
 }
@@ -100,7 +94,7 @@ static void bulldrome_call(struct rf_menu *m) {
   u8 *units = *rf_felyne_units;
   u8 *manager = bulldrome_manager();
   if (!rf_in_ram_words(units) || !manager) return;
-  u8 *h = *(u8 **)(units + HERD_SLOTS);
+  u8 *h = *(u8 **)(units + UNITS_SLOTS);
   if (!rf_in_ram_words(h) || !h[UNIT_HIT]) return;
   u8 *by = *(u8 **)(h + UNIT_HIT_BY);
   if (!rf_in_ram_words(by) || by[UNIT_TYPE] != HERD_BULLFANGO || !bulldrome_monster(manager, by)) return;

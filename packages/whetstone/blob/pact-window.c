@@ -260,16 +260,6 @@ static void reward_icon(u8 *q, const rf_offer *o, s32 x, s32 y, s32 s) {
   rf_call8(rf_item_icon, (u32)q, item, (u32)x, (u32)y, (u32)s, (u32)s, 0, 0xff);
 }
 
-/* The rect window() reads, as the card fills it in. */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h; /* the printer's glyph size: 14 x 14 */
-  u8 colour;           /* the printer's colour */
-  u8 style;            /* the frame: 0 is the item card's */
-  s16 text_x, text_y;  /* where window() prints its text (none here) */
-  u8 line_height, pad[3];
-} rf_rect;
-
 /* The game's window, style 0: a dark pane in the stitched frame. */
 static void window(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 alpha) {
   rf_rect r;
@@ -278,21 +268,11 @@ static void window(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 alpha) {
   r.colour = 0, r.style = 0;
   r.text_x = r.text_y = 0;
   r.line_height = ROW;
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(q, &r, 0, alpha);
+  rf_draw_window(q, &r, 0, alpha);
 }
 
-/* The game's input lock, as shops and dialogues use it; left alone if the game holds it. */
-static void lock(int on) {
-  u8 *p = *rf_pad;
-  if (!rf_in_ram_words(p)) return;
-  if (on && !locked && !p[PAD_LOCK]) {
-    p[PAD_LOCK] = 1;
-    locked = 1;
-  } else if (!on && locked) {
-    p[PAD_LOCK] = 0;
-    locked = 0;
-  }
-}
+/* The game's input lock (pad-lock.h), where the pad is one. */
+static void lock(int on) { lock_pad(rf_in_ram_words(*rf_pad) ? *rf_pad : 0, on); }
 
 /* The pacts taken before offer[k]: its place in the sealing. */
 static u32 taken_before(u32 k) {

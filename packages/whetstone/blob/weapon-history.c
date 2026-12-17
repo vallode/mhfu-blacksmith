@@ -25,16 +25,13 @@ extern const u8 rf_history_large0[], rf_history_large1[], rf_history_large2[];
 extern const u8 rf_boon_weapons[];
 extern const u8 rf_boon_melee[]; /* how many of them are Blademasters' */
 
-#define FILE_RANK 0x44 /* u8: 2 High Rank, 5 G, else Low */
-#define FILE_ID 0x64   /* u16 */
-
 #define GONE 8      /* pad reads a slot stays empty before its record goes */
 
 static u8 *save;
 static u8 gone[RECORDS];
 
 static weapon_history *data(void) { return (weapon_history *)(save + HISTORY); }
-static u8 *box_slot(u32 slot) { return save + SAVE_EQUIPMENT + slot * SLOT_BYTES; }
+static u8 *box_slot(u32 slot) { return save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES; }
 
 static void clear(void *at, u32 bytes) {
   volatile u8 *b = at;
@@ -89,17 +86,17 @@ static int set_apart(u32 id) {
 static void rewards(u8 *quest) {
   if (!quest) return;
   const u8 *file = *(const u8 *const *)(quest + QUEST_FILE);
-  if (!file || set_apart(*(const u16 *)(file + FILE_ID))) return;
+  if (!file || set_apart(*(const u16 *)(file + QFILE_ID))) return;
   const u16 *slain = (const u16 *)(quest + QUEST_SLAIN);
   const u16 *captured = (const u16 *)(quest + QUEST_CAPTURED);
   u32 hunted = 0, caught = 0;
-  for (u32 em = 0; em < MONSTERS; em++) {
+  for (u32 em = 0; em < EM_SPECIES; em++) {
     if (!large(em)) continue;
     hunted += slain[em] + captured[em];
     caught += captured[em];
   }
   const u32 slot = *(const u16 *)(save + SAVE_EQUIPPED);
-  if (!hunted || slot >= SLOTS) return;
+  if (!hunted || slot >= EQUIPMENT_SLOTS) return;
   const u8 *piece = box_slot(slot);
   if (!piece[0] || piece[1] < WEAPON_TYPES) return;
   weapon_record *r = of_slot(slot);
@@ -112,12 +109,12 @@ static void rewards(u8 *quest) {
   }
   const u32 id = *(const u16 *)(piece + 2);
   const u32 own = rf_boon_weapons[(piece[1] == WEAPON_TYPES ? 0 : (u32)rf_boon_melee) + id] & 3;
-  const u32 rank = file[FILE_RANK] == 5 ? 3 : file[FILE_RANK] == 2 ? 2 : 1;
+  const u32 rank = file[QFILE_RANK] == 5 ? 3 : file[QFILE_RANK] == 2 ? 2 : 1;
   const u32 most = own >= 3 ? NOTCHES_3 : own == 2 ? NOTCHES_2 : NAMEABLE;
   if (rank >= own && r->notches < most) r->notches++;
   r->hunts = capped(r->hunts + 1u);
   r->captured = capped(r->captured + caught);
-  for (u32 em = 0; em < MONSTERS; em++) {
+  for (u32 em = 0; em < EM_SPECIES; em++) {
     if (large(em) && slain[em] + captured[em]) add(r, em, (u32)slain[em] + captured[em]);
   }
 }
@@ -147,9 +144,9 @@ void rf_history_tag(void) {
 
 /* `list` is the sorted pieces, which `apply` puts over the box. */
 void rf_history_follow(u8 *list, int apply) {
-  for (u32 slot = 0; slot < SLOTS; slot++) *box_slot(slot) &= 3;
-  for (u32 k = 0; k < SLOTS; k++) {
-    u8 *piece = list + k * SLOT_BYTES;
+  for (u32 slot = 0; slot < EQUIPMENT_SLOTS; slot++) *box_slot(slot) &= 3;
+  for (u32 k = 0; k < EQUIPMENT_SLOTS; k++) {
+    u8 *piece = list + k * EQUIPMENT_BYTES;
     if (!*piece) break;
     const u32 tag = *piece >> 2;
     *piece &= 3;
@@ -161,7 +158,7 @@ static void menu(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
   if (call->game == rf_history_swap) {
     const u32 a = call->args[1] & 0xffff, b = call->args[2] & 0xffff;
-    if (a >= SLOTS || b >= SLOTS || a == b) return;
+    if (a >= EQUIPMENT_SLOTS || b >= EQUIPMENT_SLOTS || a == b) return;
     weapon_record *at_a = of_slot(a), *at_b = of_slot(b);
     if (at_a) at_a->slot = (u16)(b + 1);
     if (at_b) at_b->slot = (u16)(a + 1);

@@ -27,6 +27,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "pad-lock.h"
 
 /* Found per disc (src/patches/intro.ts, menu.ts). */
 extern const u8 rf_intro_site[]; /* the town HUD's layer-11 draw call's site */
@@ -42,13 +43,6 @@ __attribute__((weak)) const char *rf_release_newer(u32 *count);
  * opening on the same frame. The hunter can move until it opens. */
 #define CALM 3
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style; /* style 0: the item card's (and help's) frame */
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 #define GLYPH 14
 #define ADVANCE 7 /* half the glyph */
 #define ROW 16
@@ -61,7 +55,6 @@ static u32 frames;      /* the pad hook's count */
 static u32 last_drawn;  /* the frame the town HUD last drew */
 static u32 calm;        /* calm frames in a row */
 static u32 open;
-static u32 locked;      /* the pad lock is ours */
 static u32 swallow;     /* keep the buttons from the game until they're all up */
 static u16 held, pressed;
 /* What the open window says. */
@@ -121,18 +114,6 @@ static void compose(void) {
   put(f, " :Close");
 }
 
-static void lock(int on) {
-  u8 *p = *rf_pad;
-  if (!p) return;
-  if (on && !locked && !p[PAD_LOCK]) {
-    p[PAD_LOCK] = 1;
-    locked = 1;
-  } else if (!on && locked) {
-    p[PAD_LOCK] = 0;
-    locked = 0;
-  }
-}
-
 static void draw(u8 *hud) {
   u8 *printer = *rf_printer;
   if (!printer) return;
@@ -144,7 +125,7 @@ static void draw(u8 *hud) {
   if (rf_ratio_middle) rf_ratio_middle();
   hud[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &box, text, 0xff);
+  rf_draw_window(hud, &box, text, 0xff);
   const u32 fy = y + 9 + (lines + 1) * ROW;
   rf_call8(rf_print, (u32)printer, X + 8, fy, (u32)"~C10Whetstone %s~C00", (u32)rf_version, 0, 0, 0);
   /* The close hint at the right: its icon is two columns. */
@@ -184,7 +165,7 @@ static void town(u8 *arg) {
     pressed = 0;
     /* The hunter stops now, not at the next pad read. */
     swallow = 1;
-    lock(1);
+    lock_pad(*rf_pad, 1);
   }
   last_drawn = frames;
   const u32 close = rf_confirm_button() | rf_back_button() | RF_BUTTON_START;
@@ -209,7 +190,7 @@ static void pad(u8 *ctrl) {
   held = buttons;
   /* Held until every button is up, so the one that closed it doesn't reach the hunter. */
   if (swallow && !buttons && !open) swallow = 0;
-  lock(swallow);
+  lock_pad(*rf_pad, swallow);
 }
 
 void rf_intro_init(u32 reason, u8 *save) {
@@ -218,7 +199,7 @@ void rf_intro_init(u32 reason, u8 *save) {
   data = rf_save_data();
   /* A save that had Whetstone's data before this field: it has seen Whetstone. */
   if (data && !data->intro) data->intro = RF_INTRO_SEEN;
-  open = calm = locked = swallow = showing = 0;
+  open = calm = pad_locked = swallow = showing = 0;
   release_told = 0;
   held = pressed = 0;
   rf_on(RF_HOOK_MENU, town);

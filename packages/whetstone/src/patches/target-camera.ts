@@ -37,7 +37,7 @@ import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import type { HookCall } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { codeSegment, findUnique, maskWord, segmentOffset } from "./mips.js";
-import { findMonsterExterns } from "./monster-hp.js";
+import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
 
 const MODES = ["off", "tap", "follow"] as const;
@@ -114,6 +114,7 @@ export function prepareTargetCamera(
       rf_monsters: monsters.rf_monsters!,
       rf_game_task: monsters.rf_game_task!,
       rf_em_chunks: monsters.rf_em_chunks!,
+      ...findCaptureExterns(vanillaEboot, segment, gameTask, ovl),
       rf_target_yaw: read,
       rf_fill: fill,
       sceKernelGetSystemTimeLow: time,

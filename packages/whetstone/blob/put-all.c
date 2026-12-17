@@ -35,7 +35,6 @@ __attribute__((weak)) const char *rf_item_sets_reload(void);
 #define SHOWN 90 /* frames the result stays on the line */
 
 /* The point the prompt is for (hunter +0x554), whose u16 at +2 is its type: 6 the house's box. */
-#define HUNTER_POINT 0x554
 #define POINT_TYPE 2
 #define HOUSE_BOX 6
 

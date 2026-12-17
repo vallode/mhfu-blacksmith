@@ -61,8 +61,6 @@ extern const u8 rf_sprite_draw[];
 /* The HUD's help bar under the box (bit 2), which the game shows for an open row. */
 #define HELP_BAR 4
 
-/* The save: the Item Box (1000 slots) and the pouch, each slot a u16 item and s16 amount. */
-#define BOX_SLOTS 1000
 #define ITEM_ROW 24
 #define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
 /* From the stack limit in an item's row: its icon's shape and colour. */
@@ -70,10 +68,6 @@ extern const u8 rf_sprite_draw[];
 #define ITEM_COLOUR 3
 #define NO_ICON 0xff
 #define BOX_STACK 99
-
-#define BUTTON_SELECT 0x0001
-#define BUTTON_TRIANGLE 0x1000
-#define BUTTON_SQUARE 0x8000
 
 #define NAME_CHARS 12
 
@@ -156,7 +150,7 @@ static void say(u32 set, const char *colour, const char *text) {
 static u32 take(u32 item, u32 amount) {
   slot_t *b = box_slots();
   u32 took = 0;
-  for (u32 k = 0; k < BOX_SLOTS && took < amount; k++) {
+  for (u32 k = 0; k < ITEM_BOX_SLOTS && took < amount; k++) {
     if (b[k].item != item || b[k].amount <= 0) continue;
     u32 n = (u32)b[k].amount;
     if (n > amount - took) n = amount - took;
@@ -349,10 +343,10 @@ static void check(void) {
   const u32 n = pouch_slots(p);
   for (u32 k = 0; k < ITEM_IDS; k++) totals[k] = 0;
   u32 free_slots = 0;
-  for (u32 k = 0; k < BOX_SLOTS + n; k++) {
-    const slot_t *s = k < BOX_SLOTS ? &b[k] : p[k - BOX_SLOTS];
+  for (u32 k = 0; k < ITEM_BOX_SLOTS + n; k++) {
+    const slot_t *s = k < ITEM_BOX_SLOTS ? &b[k] : p[k - ITEM_BOX_SLOTS];
     if (!s->item || s->amount <= 0) {
-      free_slots += k < BOX_SLOTS;
+      free_slots += k < ITEM_BOX_SLOTS;
       continue;
     }
     if (s->item < ITEM_IDS) totals[s->item] += (u32)s->amount;
@@ -364,7 +358,7 @@ static void check(void) {
     stack_room[j] = 0;
     if (!item || p[j]->amount <= 0) continue;
     storable[j] = can_store(item) != 0;
-    for (u32 k = 0; k < BOX_SLOTS; k++) {
+    for (u32 k = 0; k < ITEM_BOX_SLOTS; k++) {
       if (b[k].item == item && b[k].amount > 0 && b[k].amount < BOX_STACK) {
         stack_room[j] += BOX_STACK - (u32)b[k].amount;
       }
@@ -534,7 +528,7 @@ static u32 run(u8 *q, u32 b) {
       message = 0;
       rf_play_sound(SOUND_CHOOSE);
     }
-  } else if (b & BUTTON_TRIANGLE) {
+  } else if (b & RF_BUTTON_TRIANGLE) {
     if (pouch_empty()) {
       message = "~C02The pouch is empty.~C00";
       rf_play_sound(SOUND_REFUSED);
@@ -545,7 +539,7 @@ static u32 run(u8 *q, u32 b) {
     } else {
       save_pouch(cursor);
     }
-  } else if (b & BUTTON_SQUARE) {
+  } else if (b & RF_BUTTON_SQUARE) {
     if (has) {
       view = ASK_DELETE;
       message = 0;
@@ -553,7 +547,7 @@ static u32 run(u8 *q, u32 b) {
     } else {
       rf_play_sound(SOUND_REFUSED);
     }
-  } else if (b & BUTTON_SELECT) {
+  } else if (b & RF_BUTTON_SELECT) {
     message = 0;
     if (start_naming(cursor)) {
       view = NAMING;
@@ -578,14 +572,6 @@ const char *rf_item_sets_reload(void) {
 }
 
 /* --- Drawing: the list of sets, the highlighted one's items, and the help. --- */
-
-/* The rect window() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
 
 #define GLYPH 14
 #define ADVANCE 7 /* a column: half the glyph, as the game centres text */
@@ -704,8 +690,7 @@ static void draw(u8 *q) {
   if (shown == cursor + 1) it = rf_copy(it, " ~C03(Loaded)");
   if (pages > 1) it = rf_copy(rf_number(rf_copy(it, " ~C00~B04"), items_page + 1), "/2~B05");
   *rf_copy(it, "~C00") = 0;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &items_rect, items_title,
-                                                                  ALPHA);
+  rf_draw_window(hud, &items_rect, items_title, ALPHA);
   u16 items[MAX];
   u8 amounts[MAX];
   set_slots(cursor, items, amounts);
@@ -736,7 +721,7 @@ static void draw(u8 *q) {
     *rf_copy(p, message) = 0;
     text = help;
   }
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &help_rect, text, ALPHA);
+  rf_draw_window(hud, &help_rect, text, ALPHA);
 }
 
 static const char label[] = "Item Sets";

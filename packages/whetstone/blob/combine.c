@@ -364,13 +364,6 @@ static void menu(u8 *arg) {
 
 /* --- The count's window. --- */
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 #define GLYPH 14
 #define WINDOW_W 104
 #define WINDOW_H 48
@@ -392,7 +385,7 @@ static void draw_value(u8 *q, u32 x, u32 y, const char *heading, u32 columns) {
   rect.y = (u16)y;
   rect.text_x = (s16)(x + 8);
   rect.text_y = (s16)(y + 9);
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &rect, heading, ALPHA);
+  rf_draw_window(q, &rect, heading, ALPHA);
   rf_call8(rf_print, (u32)*rf_printer, x + WINDOW_W / 2 - columns * GLYPH_ADVANCE / 2, y + 9 + 16,
            (u32)value_format, (u32)value, 0, 0, 0);
 }

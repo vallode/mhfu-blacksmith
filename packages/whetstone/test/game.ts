@@ -2,6 +2,7 @@
  * The EU game as the tests fake it: the addresses many tests share, and the
  * blob linked, loaded and hooked into a test CPU in one call.
  */
+import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob, type LinkedBlob, type TownBank } from "../src/blob/link.js";
 import type { LoadedOverlay } from "../src/game/load.js";
@@ -28,6 +29,18 @@ export const HUNTER = 0x090b3440;
 /** The EBOOT's load address, and game_task's (the lobby overlay's). */
 export const VADDR = 0x08804000;
 export const GAME_TASK = 0x09a5f200;
+
+/** `blob/net.h`'s externs: EU's addresses, but the online word, which is nearer. */
+export const NET_EXTERNS_AT = {
+  rf_net_state: 0x08a631a0,
+  rf_net_online: 0x100,
+  rf_net_link: 0x09a1db60,
+  rf_net_ether: 0x0890e460,
+  rf_net_pdp_create: 0x0890e3f8,
+  rf_net_pdp_delete: 0x0890e400,
+  rf_net_pdp_send: 0x0890e430,
+  rf_net_pdp_recv: 0x0890e440,
+};
 
 /** The pad's buttons. */
 export const BUTTON = {
@@ -189,3 +202,22 @@ export function overlayWith(
 /** `buf` as an overlay loaded at `base`. */
 export const overlayOf = (buf: Buffer, base: number, index = 0) =>
   ({ index, ovl: { reader: { buf }, loadBase: base } }) as unknown as LoadedOverlay;
+
+/**
+ * The quest's spawn record lookup (`blob/captured.h`), at `externs`' addresses,
+ * with a quest on. Returns `record(monster, state)`, which gives a monster a
+ * record in that state (8 once captured); one without has none.
+ */
+export function spawnRecords(cpu: Cpu, externs: { rf_quest: number; rf_spawn_record: number }) {
+  const records = new Map<number, number>();
+  cpu.native.set(externs.rf_spawn_record, () => {
+    assert.equal(cpu.reg[4]! >>> 0, QUEST);
+    return records.get(cpu.reg[5]! >>> 0) ?? 0;
+  });
+  cpu.setU32(externs.rf_quest, QUEST);
+  return (monster: number, state: number) => {
+    const at = records.get(monster) ?? 0x09a10000 + records.size * 60;
+    cpu.setU16(at + 0x2e, state);
+    records.set(monster, at);
+  };
+}

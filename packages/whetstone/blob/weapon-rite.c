@@ -47,7 +47,6 @@ extern const u8 rf_boon_weapons[];
 extern const u8 rf_boon_melee[]; /* how many of them are Blademasters' */
 extern const u16 rf_boon_materials[];
 
-#define ITEM_BOX_SLOTS 1000
 #define RARE_DROP 0x8000
 #define CHOICES (1 + BOONS)
 
@@ -105,17 +104,6 @@ extern const u16 rf_boon_materials[];
 #define LINE 0x8a7c60
 #define ALPHA 0xff
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} list;
-
 enum { CLOSED, CHOOSE, CONFIRM, NAMING };
 
 static u8 *save;
@@ -149,7 +137,7 @@ static void sound(u8 *object, u32 id) {
 }
 
 static const u8 *piece_of(const weapon_record *r) {
-  return save + SAVE_EQUIPMENT + (r->slot - 1u) * SLOT_BYTES;
+  return save + SAVE_EQUIPMENT + (r->slot - 1u) * EQUIPMENT_BYTES;
 }
 
 static const char *game_name(const weapon_record *r) {
@@ -301,7 +289,7 @@ static void weapon_icon(u8 *hud, const weapon_record *r, s32 x, s32 y) {
 }
 
 static void list_window(u8 *hud, u32 row) {
-  list l;
+  rf_list l;
   l.x = LIST_X, l.y = LIST_Y, l.w = LIST_W, l.h = LIST_H;
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 0, l.style = 6;
@@ -489,8 +477,8 @@ static u32 box_slot(const u8 *object) { return *(const u32 *)(object + SMITHY_CU
 
 /* The record of the weapon in a box slot, if it has ten notches; RECORDS if not. */
 static u32 temperable(u32 slot) {
-  if (slot >= SLOTS) return RECORDS;
-  const u8 *piece = save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
+  if (slot >= EQUIPMENT_SLOTS) return RECORDS;
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
   if (!piece[0]) return RECORDS;
   for (u32 i = 0; i < RECORDS; i++) {
     const weapon_record *r = &data()->records[i];
@@ -581,8 +569,8 @@ static void greet(const u8 *object) {
 /* The name a card's piece was given: only a box slot's, which is what a record is of. */
 static const char *given_name(const u8 *piece) {
   const u32 at = (u32)(piece - (save + SAVE_EQUIPMENT));
-  if (at >= SLOTS * SLOT_BYTES || at % SLOT_BYTES) return 0;
-  const u32 slot = at / SLOT_BYTES;
+  if (at >= EQUIPMENT_SLOTS * EQUIPMENT_BYTES || at % EQUIPMENT_BYTES) return 0;
+  const u32 slot = at / EQUIPMENT_BYTES;
   for (u32 i = 0; i < RECORDS; i++) {
     const weapon_record *r = &data()->records[i];
     if (r->slot == slot + 1 && r->type == piece[1] && r->name[0]) return r->name;
@@ -593,8 +581,8 @@ static const char *given_name(const u8 *piece) {
 /* The equipped weapon's given name, if it is of this type and ID. */
 static const char *equipped_name(u32 type, u32 id) {
   const u32 slot = *(const u16 *)(save + SAVE_EQUIPPED);
-  if (slot >= SLOTS) return 0;
-  const u8 *piece = save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
+  if (slot >= EQUIPMENT_SLOTS) return 0;
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
   if (!piece[0] || piece[1] != type || *(const u16 *)(piece + 2) != id) return 0;
   return given_name(piece);
 }
@@ -624,7 +612,7 @@ static void hook(u8 *arg) {
     if (card_piece) {
       /* Equipment Details' card is of a copy of what the hunter wears. */
       name = given_name(card_piece);
-      if (!name && card_equipped && (u32)(card_piece - (save + SAVE_EQUIPMENT)) >= SLOTS * SLOT_BYTES) {
+      if (!name && card_equipped && (u32)(card_piece - (save + SAVE_EQUIPMENT)) >= EQUIPMENT_SLOTS * EQUIPMENT_BYTES) {
         name = equipped_name(card_piece[1], *(const u16 *)(card_piece + 2));
       }
     } else if (m->site == (u32)rf_card_list_site) {

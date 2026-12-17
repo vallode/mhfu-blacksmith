@@ -100,9 +100,6 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define FLAG_BOX 4 /* Improve's box */
 #define FLAG_ASKING 8
 #define FLAG_SKILLS 16
-#define TASK_RUNNING 2
-#define STEP_MENU2 2
-#define STEP_LIST 6
 #define STEP_TARGETS 7
 #define STEP_ASK 8
 /* A list's weapon. */
@@ -112,7 +109,6 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define L_ID 12
 #define L_ENTRY 14
 #define LIST_ROWS 8
-#define SCREEN_DECORATIONS 3
 
 /* The town's sounds. */
 #define SFX_CONFIRM 0
@@ -120,13 +116,8 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define SFX_BACK 3
 #define SFX_REFUSE 7
 
-/* The save: the equipment box (1,000 slots of 12 bytes: used, kind, u16 ID), the Item Box and the pouch. */
-#define EQUIPMENT_SLOTS 1000
-#define EQUIPMENT_BYTES 12
+/* An equipment box slot: used, kind, u16 ID, then: */
 #define EQUIPMENT_DECORATIONS 6 /* three u16 items */
-#define ITEM_BOX_SLOTS 1000
-#define KIND_MELEE 5
-#define KIND_RANGED 6
 
 /* --- The EBOOT's tables: their sizes must match src/patches/weapon-tree.ts. --- */
 #define MELEE_WEAPONS 1150
@@ -293,7 +284,7 @@ static void count_items(void) {
 /* The weapons of the shown class's table in the box. */
 static void count_owned(void) {
   clear(tree.owned_bits, sizeof tree.owned_bits);
-  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u32 kind = ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
   const u8 *slot = save + SAVE_EQUIPMENT;
   for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
     if (slot[0] && slot[1] == kind) set_bit(tree.owned_bits, *(const u16 *)(slot + 2));
@@ -432,7 +423,8 @@ static void scan(void) {
       }
       if (bit(tree.owned_bits, weapon)) continue;
       const u32 type =
-          id < n ? (exists(id) ? type_of(id) : NO_CLASS) : call(rf_tree_class, 0, ranged ? KIND_RANGED : KIND_MELEE, weapon) & 0xff;
+          id < n ? (exists(id) ? type_of(id) : NO_CLASS)
+                 : call(rf_tree_class, 0, ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE, weapon) & 0xff;
       if (type < CLASSES) new_classes |= (u16)(1 << class_index(type));
     }
   }
@@ -455,7 +447,7 @@ static void scan(void) {
 static u32 row_count;
 static u32 shown_type, shown_sibling;
 
-static u32 kind(void) { return ranged ? KIND_RANGED : KIND_MELEE; }
+static u32 kind(void) { return ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE; }
 static u32 in_tree(u32 id) {
   const u32 t = type_of(id);
   return t != NO_CLASS && (t == shown_type || t == shown_sibling) && name_of(id);
@@ -765,7 +757,7 @@ static u32 parent_of(u32 r) {
  * room), and the equipped one only when there's no other.
  */
 static s32 slot_of(u32 id) {
-  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u32 kind = ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
   const u32 equipped = *(const u16 *)(save + SAVE_EQUIPPED);
   s32 found = -1;
   u32 best = 0;
@@ -802,7 +794,7 @@ static void step(const u8 *what, u8 *object) { call(what, (u32)object, 0, 0); }
 
 /* Puts the list's cursor on a weapon (of a create entry, if that's 0 or more); 0 if it can't be picked. */
 static u32 point_at(u8 *object, u32 id, s32 entry) {
-  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u32 kind = ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
   const u8 *l = *(const u8 **)(object + SMITHY_LIST);
   const s32 n = *(const s32 *)(object + SMITHY_COUNT);
   for (s32 k = 0; k < n; k++, l += L_BYTES) {
@@ -1083,18 +1075,6 @@ static void fill(s32 x, s32 y, s32 w, s32 h, u32 rgb) {
            rgb & 0xff, 0xff);
 }
 
-/* The list window box() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} list;
-
 /*
  * Text, as bestiary.c prints it: a line built, then printed with the
  * code-reading print, its first colour set on the printer (a leading code
@@ -1264,7 +1244,7 @@ static void draw_list(void) {
   if (cursor < top) top = cursor;
   if (cursor >= top + ROWS) top = cursor - ROWS + 1;
   if (shown_count <= ROWS) top = 0;
-  list l;
+  rf_list l;
   l.x = (u16)list_x, l.y = LIST_Y, l.w = (u16)LIST_W, l.h = LIST_H;
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 0, l.style = 6;
@@ -1606,17 +1586,18 @@ static void draw_tree(void) {
 
 /* Where the second menu of Weaponcraft would be: the tree's place. */
 static u32 weaponcraft(const u8 *object) {
-  return object[SMITHY_TASK] == TASK_RUNNING && object[SMITHY_SCREEN] != SCREEN_DECORATIONS &&
-         object[SMITHY_STEP] == STEP_MENU2 && object[SMITHY_MENU1] == 0;
+  return object[SMITHY_TASK] == SMITHY_TASK_RUNNING && object[SMITHY_SCREEN] != SMITHY_DECORATIONS &&
+         object[SMITHY_STEP] == SMITHY_STEP_MENU2 && object[SMITHY_MENU1] == 0;
 }
 
 /* The smithy's steps, making a weapon, have gone back to a list (or an upgrade, to the box or the menu). */
 static u32 back_at_list(const u8 *object) {
   if (upgrading) {
-    return object[SMITHY_TASK] == TASK_RUNNING && (object[SMITHY_STEP] == STEP_LIST || object[SMITHY_STEP] == STEP_MENU2);
+    return object[SMITHY_TASK] == SMITHY_TASK_RUNNING &&
+           (object[SMITHY_STEP] == SMITHY_STEP_LIST || object[SMITHY_STEP] == SMITHY_STEP_MENU2);
   }
-  return object[SMITHY_TASK] == TASK_RUNNING &&
-         (object[SMITHY_STEP] == STEP_LIST || object[SMITHY_STEP] == STEP_TARGETS);
+  return object[SMITHY_TASK] == SMITHY_TASK_RUNNING &&
+         (object[SMITHY_STEP] == SMITHY_STEP_LIST || object[SMITHY_STEP] == STEP_TARGETS);
 }
 
 static void hook(u8 *arg) {
@@ -1639,7 +1620,7 @@ static void hook(u8 *arg) {
   if (open && making) {
     /* The smithy's own steps, until they'd go back to a list. */
     m->result = (s32)call(m->game, m->args[0], 0, 0);
-    if (object[SMITHY_TASK] != TASK_RUNNING) {
+    if (object[SMITHY_TASK] != SMITHY_TASK_RUNNING) {
       open = making = upgrading = 0;
     } else if (back_at_list(object)) {
       made(object);

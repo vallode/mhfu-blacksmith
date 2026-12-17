@@ -64,11 +64,8 @@ extern const u8 rf_favorites_pages[];      /* pages(save): the box's, which the 
 /* The feature's own calls, in order; the smithy's two follow, and may be another feature's. */
 enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PREVIEW, SITES };
 
-#define SLOTS 1000
-#define SLOT_BYTES 12
 #define TAG 2 /* a bit of a favorite's used byte, while `sorted` runs */
 
-#define EQUIPPED_PIECES 6
 #define NONE 0xffff
 
 #define EQUIPMENT_SETS 0x47d4
@@ -98,7 +95,6 @@ enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PRE
 #define SOUND_CHOSEN 0x13
 #define SOUND_MOVED 0x17
 
-#define BUTTON_SELECT 0x0001
 #define DIRECTIONS (RF_BUTTON_UP | RF_BUTTON_RIGHT | RF_BUTTON_DOWN | RF_BUTTON_LEFT)
 
 /* The filters, and the list SELECT opens: Sort first (ALL's row, which clears the filter). */
@@ -108,13 +104,6 @@ enum { ALL, WEAPONS, ARMOR, STARRED, FILTERS };
 #define REFUSED_SHOWN 60   /* pad reads the refusal stays */
 
 #define GLYPH 14
-
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
 
 /* quick-equip.c, when it's in: whether Change Equipment's grid is waiting for a piece to load. */
 __attribute__((weak)) int rf_quick_equip_loading(const u8 *menu);
@@ -131,7 +120,7 @@ static u8 choice;      /* its cursor */
 static u8 away;        /* pad reads since either screen was drawn */
 static u8 refused;     /* counts down from Sell refusing a favorite */
 static u16 view;       /* the cursor in the filtered list */
-static u16 listed[SLOTS];
+static u16 listed[EQUIPMENT_SLOTS];
 static s16 cells[CELLS]; /* the box slot each cell of the drawn page shows, -1 for none */
 static u32 filtered_pages; /* while a filtered page draws: the filter's pages */
 
@@ -145,7 +134,7 @@ static void set_favorite(u32 slot, int on) {
   *byte = on ? *byte | bit : *byte & (u8)~bit;
 }
 
-static u8 *box_slot(u32 slot) { return save + SAVE_EQUIPMENT + slot * SLOT_BYTES; }
+static u8 *box_slot(u32 slot) { return save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES; }
 
 static void sound(u32 id) {
   if (!*rf_favorites_sound_object) return;
@@ -155,7 +144,7 @@ static void sound(u32 id) {
 /* The favorites of slots emptied since (sold), off. */
 static void forget_empty(void) {
   const u8 *bits = rf_save_data()->favorites;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < EQUIPMENT_SLOTS; slot++) {
     if (!bits[slot >> 3]) {
       slot |= 7;
       continue;
@@ -200,14 +189,14 @@ static void box_cells(s32 cursor) {
 static void marks(u32 flags, u32 layout) {
   u8 *hud = *rf_grid_hud;
   if (!hud) return;
-  u8 in_set[SLOTS / 8];
-  for (u32 k = 0; k < SLOTS / 8; k++) in_set[k] = 0;
+  u8 in_set[EQUIPMENT_SLOTS / 8];
+  for (u32 k = 0; k < EQUIPMENT_SLOTS / 8; k++) in_set[k] = 0;
   if (!(flags & SORTED)) {
     for (u32 s = 0; s < EQUIPMENT_SET_COUNT; s++) {
       const u16 *pieces = (const u16 *)(save + EQUIPMENT_SETS + s * EQUIPMENT_SET_BYTES);
       if (pieces[0] == NONE) continue; /* an empty set */
       for (u32 k = 0; k < EQUIPMENT_SET_PIECES; k++) {
-        if (pieces[k] < SLOTS) in_set[pieces[k] >> 3] |= (u8)(1 << (pieces[k] & 7));
+        if (pieces[k] < EQUIPMENT_SLOTS) in_set[pieces[k] >> 3] |= (u8)(1 << (pieces[k] & 7));
       }
     }
   }
@@ -215,7 +204,7 @@ static void marks(u32 flags, u32 layout) {
   const u32 alpha = flags & (DIMMED | BEHIND) ? 0x50 : 0xff;
   for (u32 k = 0; k < CELLS; k++) {
     const s32 slot = cells[k];
-    if (slot < 0 || slot >= SLOTS) continue;
+    if (slot < 0 || slot >= EQUIPMENT_SLOTS) continue;
     const int favorite = flags & SORTED ? k < sorted_favorites : is_favorite((u32)slot);
     const int set = in_set[slot >> 3] >> (slot & 7) & 1 && *box_slot((u32)slot);
     if (!favorite && !set) continue;
@@ -243,7 +232,7 @@ static int picking(const u8 *menu, u32 site) {
 }
 
 static void toggle(u32 slot) {
-  if (slot >= SLOTS || !*box_slot(slot)) {
+  if (slot >= EQUIPMENT_SLOTS || !*box_slot(slot)) {
     sound(SOUND_REFUSED);
     return;
   }
@@ -263,7 +252,7 @@ static int shown_by(u32 f, u32 slot) {
 /* The filter's pieces, in box order, in `listed`: how many. */
 static u32 list(u32 f) {
   u32 n = 0;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < EQUIPMENT_SLOTS; slot++) {
     if (shown_by(f, slot)) listed[n++] = (u16)slot;
   }
   return n;
@@ -359,7 +348,7 @@ static void show_hint(u32 site) {
                        HINT_Y + 8,
                        HINT_LINE,
                        {0}};
-    ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &r, hint_text, 0xff);
+    rf_draw_window(hud, &r, hint_text, 0xff);
     return;
   }
   const u32 w = 4 + columns(hint_text) * GLYPH_ADVANCE + 8;
@@ -407,7 +396,7 @@ static u32 choose(u8 *menu, u32 b) {
     /* Sort: the game asks, as for SELECT, of the whole box. */
     choosing = 0;
     filter = ALL;
-    return BUTTON_SELECT;
+    return RF_BUTTON_SELECT;
   }
   const u32 f = choice;
   const u32 n = list(f);
@@ -452,15 +441,15 @@ static void run(struct rf_menu *call, u32 site) {
   if (picking(menu, site)) {
     if (choosing) {
       b = choose(menu, b);
-    } else if (b & BUTTON_SELECT) {
+    } else if (b & RF_BUTTON_SELECT) {
       choosing = 1;
       choice = filter;
       sound(SOUND_CHOSEN);
-      b &= ~(u32)BUTTON_SELECT;
+      b &= ~(u32)RF_BUTTON_SELECT;
     }
     if (filter != ALL) b = steer(menu, b);
     const u32 slot = *(const u16 *)(menu + CURSOR);
-    if (site == SITE_SELL && b & rf_confirm_button() && slot < SLOTS && is_favorite(slot) &&
+    if (site == SITE_SELL && b & rf_confirm_button() && slot < EQUIPMENT_SLOTS && is_favorite(slot) &&
         *box_slot(slot)) {
       b &= ~rf_confirm_button();
       sound(SOUND_REFUSED);
@@ -477,7 +466,7 @@ static void run(struct rf_menu *call, u32 site) {
   call->handled = 1;
 }
 
-static u8 shown_page[CELLS * SLOT_BYTES];
+static u8 shown_page[CELLS * EQUIPMENT_BYTES];
 
 /* The grid's draw of the filtered page `view` is on; `cells` says what's where. */
 static s32 filtered_grid(const u32 *a, u32 n) {
@@ -485,13 +474,13 @@ static s32 filtered_grid(const u32 *a, u32 n) {
   const u32 first = view / CELLS * CELLS;
   u8 *page = box_slot(first);
   for (u32 k = 0; k < CELLS; k++) {
-    u8 *to = shown_page + k * SLOT_BYTES;
+    u8 *to = shown_page + k * EQUIPMENT_BYTES;
     if (first + k < n) {
       const u8 *from = box_slot(listed[first + k]);
-      for (u32 j = 0; j < SLOT_BYTES; j++) to[j] = from[j];
+      for (u32 j = 0; j < EQUIPMENT_BYTES; j++) to[j] = from[j];
       cells[k] = (s16)listed[first + k];
     } else {
-      for (u32 j = 0; j < SLOT_BYTES; j++) to[j] = 0;
+      for (u32 j = 0; j < EQUIPMENT_BYTES; j++) to[j] = 0;
       cells[k] = -1;
     }
   }
@@ -505,7 +494,7 @@ static s32 filtered_grid(const u32 *a, u32 n) {
     }
     equipped[j] = moved;
   }
-  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) {
+  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) {
     rf_box_page[j] = page[j];
     page[j] = shown_page[j];
   }
@@ -515,7 +504,7 @@ static s32 filtered_grid(const u32 *a, u32 n) {
   const s32 result = (s32)rf_call8(rf_grid, a[0], view, a[2], a[3], 0, 0, 0, 0);
   filtered_pages = 0;
   *(u16 *)(menu + CURSOR) = kept_cursor;
-  for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) page[j] = rf_box_page[j];
+  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) page[j] = rf_box_page[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
   return result;
 }
@@ -545,7 +534,7 @@ static void grid(struct rf_menu *call) {
   const s32 cursor = (s16)a[1];
   forget_empty();
   if (!n) {
-    if (cursor < 0 || cursor >= SLOTS) return;
+    if (cursor < 0 || cursor >= EQUIPMENT_SLOTS) return;
     box_cells(flags & SORTED ? 0 : cursor);
   }
   const u8 *menu = (const u8 *)a[0];
@@ -561,34 +550,34 @@ static void grid(struct rf_menu *call) {
 }
 
 static void copy_slot(u16 *to, const u16 *from) {
-  for (u32 k = 0; k < SLOT_BYTES / 2; k++) to[k] = from[k];
+  for (u32 k = 0; k < EQUIPMENT_BYTES / 2; k++) to[k] = from[k];
 }
 
 /* `sorted`, with the favorites first. */
 static void sorted(struct rf_menu *call) {
   if (!(call->args[1] & 0xff)) return; /* the items */
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < EQUIPMENT_SLOTS; slot++) {
     if (is_favorite(slot) && *box_slot(slot)) *box_slot(slot) |= TAG;
   }
   if (rf_history_tag) rf_history_tag();
   call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
   call->handled = 1;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < EQUIPMENT_SLOTS; slot++) {
     if (*box_slot(slot) & TAG) *box_slot(slot) &= (u8)~TAG;
   }
   u8 *list = (u8 *)call->result;
   u32 count = 0;
-  for (u32 k = 0; k < SLOTS; k++) {
-    u8 *slot = list + k * SLOT_BYTES;
+  for (u32 k = 0; k < EQUIPMENT_SLOTS; k++) {
+    u8 *slot = list + k * EQUIPMENT_BYTES;
     if (!*slot) break;
     if (!(*slot & TAG)) continue;
     *slot &= (u8)~TAG;
-    u16 piece[SLOT_BYTES / 2];
+    u16 piece[EQUIPMENT_BYTES / 2];
     copy_slot(piece, (const u16 *)slot);
     for (u32 j = k; j > count; j--) {
-      copy_slot((u16 *)(list + j * SLOT_BYTES), (const u16 *)(list + (j - 1) * SLOT_BYTES));
+      copy_slot((u16 *)(list + j * EQUIPMENT_BYTES), (const u16 *)(list + (j - 1) * EQUIPMENT_BYTES));
     }
-    copy_slot((u16 *)(list + count * SLOT_BYTES), piece);
+    copy_slot((u16 *)(list + count * EQUIPMENT_BYTES), piece);
     count++;
   }
   sorted_favorites = count;
@@ -596,7 +585,7 @@ static void sorted(struct rf_menu *call) {
   if (rf_history_follow) rf_history_follow(list, call->site - (u32)rf_favorites_site == SITE_SORT);
   if (call->site - (u32)rf_favorites_site != SITE_SORT) return;
   /* The list goes over the box now. */
-  for (u32 slot = 0; slot < SLOTS; slot++) set_favorite(slot, slot < count);
+  for (u32 slot = 0; slot < EQUIPMENT_SLOTS; slot++) set_favorite(slot, slot < count);
 }
 
 static void menu(u8 *arg) {
@@ -622,7 +611,7 @@ static void menu(u8 *arg) {
   if (call->handled || site >= SITES) return;
   if (site == SITE_SWAP) {
     const u32 a = call->args[1] & 0xffff, b = call->args[2] & 0xffff;
-    if (a >= SLOTS || b >= SLOTS) return;
+    if (a >= EQUIPMENT_SLOTS || b >= EQUIPMENT_SLOTS) return;
     const int was = is_favorite(a);
     set_favorite(a, is_favorite(b));
     set_favorite(b, was);

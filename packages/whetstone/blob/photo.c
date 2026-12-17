@@ -129,22 +129,6 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 #define VIEW_EYE 0xb40 /* the copies the view is built from */
 #define VIEW_TARGET 0xb50
 
-/* The SceCtrlData the pad hook gets. */
-#define CTRL_X 8
-#define CTRL_Y 9
-#define SELECT 0x0001
-#define START 0x0008
-#define UP 0x0010
-#define RIGHT 0x0020
-#define DOWN 0x0040
-#define LEFT 0x0080
-#define L 0x0100
-#define R 0x0200
-#define TRIANGLE 0x1000
-#define CIRCLE 0x2000
-#define CROSS 0x4000
-#define SQUARE 0x8000
-
 /* Speeds, a frame (the game runs at 30 a second), at full stick or a D-pad button. */
 #define TURN 0.055f   /* radians */
 #define MOVE 0.02f    /* of the distance, plus: */
@@ -527,7 +511,7 @@ static void pad_hook(u8 *ctrl) {
     /* A quest frame let run that hook 0 hasn't stopped yet: it will, unless the quest is over. */
     const int waiting = running && !in_town && !save[PAUSE] && frames - quest_at <= 2;
     if (!r || !p || (save[PAUSE] != PHOTO && !waiting) || (in_town && frames - town_at > 2) ||
-        ((now & ~ignored & ~last) & START)) {
+        ((now & ~ignored & ~last) & RF_BUTTON_START)) {
       end(r, p);
     } else {
       fly(ctrl, now);
@@ -544,23 +528,23 @@ static void pad_hook(u8 *ctrl) {
       begin(r, p, now);
       if (on) write_camera(r);
     }
-  } else if (setting() && (now & (L | R)) == (L | R) && (now & START)) {
+  } else if (setting() && (now & (RF_BUTTON_L | RF_BUTTON_R)) == (RF_BUTTON_L | RF_BUTTON_R) && (now & RF_BUTTON_START)) {
     /*
      * L, R and START: START is kept from the game (no menu) whether or not photo mode can
      * start, and it starts on START's press, when nothing has the game.
      */
-    if (!(previous & START) && ready(r, p)) {
+    if (!(previous & RF_BUTTON_START) && ready(r, p)) {
       begin(r, p, now);
       if (on) write_camera(r);
     }
-    *buttons = now & ~START;
+    *buttons = now & ~RF_BUTTON_START;
   }
   previous = now;
   if (on || locking) {
     if (!on && !now) locking = 0;
     if (p && on) p[PAD_LOCK] = 1;
     *buttons = 0;
-    ctrl[CTRL_X] = ctrl[CTRL_Y] = 128;
+    ctrl[CTRL_STICK_X] = ctrl[CTRL_STICK_Y] = 128;
   }
 }
 

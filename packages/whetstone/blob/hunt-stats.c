@@ -24,7 +24,8 @@
  * features that read the menus' buttons, keeps every button from the game
  * until the page is closed and they're all up. Nothing stops for it.
  */
-#include "rf.h"
+#include "net.h"
+#include "pad-lock.h"
 #include "rf-util.h"
 #include "soft-float.h"
 
@@ -121,9 +122,6 @@ static struct {
 #define HUNTER_BLOW 0x3b8 /* s16: what the last blow took, kept until the next */
 #define COMBAT (10 * SECOND)
 #define JUMP 400        /* world units a frame: an area change, not steps */
-#define TYPE_COMRADE 12
-#define UNIT_KIND 0x1e9 /* u8: 0 for a hunter or Comrade, else a monster */
-#define QUEST_IDS 0x64  /* u16 in the quest file's header: its ID */
 
 static u8 *save;
 static u8 *hud;        /* the quest's, while one's under way: set whenever `fresh` isn't */
@@ -308,8 +306,6 @@ static void actions(const u8 *u) {
 }
 
 /* A swing of a pickaxe or net takes one from its point; a hand gather is its roll's call. */
-#define NODE_STRIDE 24
-#define NODE_END 0xbf800000 /* x == -1.0 */
 #define MAX_NODES 96
 static const u8 *node_list;
 static u16 node_counts[MAX_NODES];
@@ -323,7 +319,7 @@ static void nodes(const u8 *u) {
   const int swinging = u[UNIT_ACTION_GROUP] == GROUP_SHEATHED &&
                        (u[UNIT_ACTION] == ACTION_MINE || u[UNIT_ACTION] == ACTION_NET);
   node_list = node;
-  for (u32 n = 0; node && n < MAX_NODES && *(const u32 *)node != NODE_END; n++, node += NODE_STRIDE) {
+  for (u32 n = 0; node && n < MAX_NODES && *(const u32 *)node != NODE_END; n++, node += NODE_BYTES) {
     const u16 now = *(const u16 *)(node + NODE_COUNT);
     if (same && swinging && now < node_counts[n]) columns[own()].v[S_GATHERS] += (u32)(node_counts[n] - now);
     node_counts[n] = now;
@@ -373,7 +369,7 @@ static void frame(u8 *q) {
   if (state > 1 || rf_paused(save)) return;
   const u32 under_way = state == 0;
   const u8 *header = *(u8 *const *)(quest_now + QUEST_HEADER);
-  if (rf_in_ram_words(header)) quest.id = *(const u16 *)(header + QUEST_IDS);
+  if (rf_in_ram_words(header)) quest.id = *(const u16 *)(header + QFILE_ID);
   quest.endless = rf_endless_on && rf_endless_on();
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   quest.zenny = *(const s32 *)(quest_now + QUEST_REWARD);
@@ -403,31 +399,17 @@ static void frame(u8 *q) {
 
 /* --- Between discs. --- */
 
-extern const u8 rf_stats_pdp_create[] __attribute__((weak)); /* 0: nothing said or heard */
-extern const u8 rf_stats_pdp_delete[];
-extern const u8 rf_stats_pdp_send[];
-extern const u8 rf_stats_pdp_recv[];
-extern const u8 rf_stats_ether[];  /* sceNetGetLocalEtherAddr */
-extern u8 *const rf_stats_state[]; /* the network state's global */
-extern const u8 rf_stats_link[];   /* the game's net code's state: +0 its phase, +5 how far it's up */
-extern const u8 rf_stats_online[]; /* its online word's offset, a number (bit 0 set online) */
+extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or heard */
 
-#define STATS_PORT 20107 /* hall equipment's is 20106 */
 #define STATS_MAGIC 0x31545348 /* 'HST1' */
-#define WOULD_BLOCK 0x80410709
-#define NET_UP 1
-#define NET_PROGRESS 5
-#define NET_ALL_UP 4
 #define SOCKET_BUFFER 0x1000
 #define READS 8
 #define MAC_BYTES 6
-#define HUNTER_ID 0x81
-#define HUNTER_ID_BYTES 8
 
 struct packet {
   u32 magic;
   u16 quest;
-  u8 id[HUNTER_ID_BYTES];
+  u8 id[PLAYER_ID_BYTES];
   u16 slot; /* the sender's own */
   u16 name[NAME];
   u32 v[STATS];
@@ -441,16 +423,7 @@ static int same(const u8 *a, const u8 *b, u32 n) {
   return !n;
 }
 
-static u32 online(void) {
-  const u8 *state = *rf_stats_state;
-  return state && (*(const u32 *)(state + (u32)rf_stats_online) & 1) && rf_stats_link[0] == NET_UP &&
-         rf_stats_link[NET_PROGRESS] == NET_ALL_UP;
-}
-
-static void close_socket(void) {
-  if (socket >= 0) ((s32(*)(s32, u32))rf_stats_pdp_delete)(socket, 0);
-  socket = -1;
-}
+static void close_socket(void) { socket = rf_net_close(socket); }
 
 static const u8 *record(u32 n) { return save + PLAYERS_FIRST + n * PLAYER_BYTES; }
 
@@ -458,7 +431,7 @@ static const u8 *record(u32 n) { return save + PLAYERS_FIRST + n * PLAYER_BYTES;
 static s32 sender(const struct packet *in) {
   for (u32 k = 0; k < COLUMNS; k++) {
     const u32 n = (in->slot + k) % COLUMNS;
-    if (n != own() && record(n)[0] && same(record(n) + HUNTER_ID, in->id, HUNTER_ID_BYTES)) return (s32)n;
+    if (n != own() && record(n)[0] && same(record(n) + PLAYER_ID, in->id, PLAYER_ID_BYTES)) return (s32)n;
   }
   return -1;
 }
@@ -476,14 +449,13 @@ static void hear(const struct packet *in) {
 
 /* Once a second on a quest and its reward screen, and everything heard. */
 static void net(void) {
-  if (!online() || fresh) {
+  if (!rf_net_up() || fresh) {
     close_socket();
     return;
   }
   if (socket < 0) {
     if (frames % SECOND) return;
-    ((s32(*)(u8 *))rf_stats_ether)(own_mac);
-    socket = ((s32(*)(const u8 *, u32, u32, u32))rf_stats_pdp_create)(own_mac, STATS_PORT, SOCKET_BUFFER, 0);
+    socket = rf_net_open(own_mac, NET_PORT_STATS, SOCKET_BUFFER);
     if (socket < 0) return;
   }
   if (!(frames % SECOND)) {
@@ -492,20 +464,20 @@ static void net(void) {
     const u32 me = own();
     out.magic = STATS_MAGIC;
     out.quest = quest.id;
-    for (u32 k = 0; k < HUNTER_ID_BYTES; k++) out.id[k] = record(me)[HUNTER_ID + k];
+    for (u32 k = 0; k < PLAYER_ID_BYTES; k++) out.id[k] = record(me)[PLAYER_ID + k];
     out.slot = (u16)me;
     take_name(out.name, columns[me].name);
     for (u32 k = 0; k < STATS; k++) out.v[k] = columns[me].v[k];
-    rf_call8(rf_stats_pdp_send, (u32)socket, (u32)everyone, STATS_PORT, (u32)&out, sizeof out, 0, 1, 0);
+    rf_net_send(socket, everyone, NET_PORT_STATS, &out, sizeof out);
   }
   static u32 inbox[64]; /* longer than a packet, so a longer one doesn't stick in the queue */
   for (u32 n = 0; n < READS; n++) {
     u8 mac[MAC_BYTES + 2];
     u16 port;
     s32 length = sizeof inbox;
-    const u32 r = rf_call8(rf_stats_pdp_recv, (u32)socket, (u32)mac, (u32)&port, (u32)inbox, (u32)&length, 0, 1, 0);
-    if (r == WOULD_BLOCK) break;
-    if ((s32)r < 0) {
+    const s32 r = rf_net_receive(socket, mac, &port, inbox, &length);
+    if (r == NET_WOULD_BLOCK) break;
+    if (r < 0) {
       close_socket();
       break;
     }
@@ -520,7 +492,6 @@ enum { SHUT, REWARDS, HUNT, TOWN }; /* where it's open */
 static u8 open;
 static u8 want;      /* the START menu's entry, until the menu is gone */
 static u8 swallow;   /* keep the buttons from the game until they're all up */
-static u8 locked;    /* the town's pad lock is ours */
 static u16 held, pressed;
 static u32 drawn_at; /* when it was last drawn, and the reward screen's menu */
 static u32 menu_at;
@@ -824,13 +795,6 @@ static void draw_quest(u8 *q) {
   fact(q, k++, "Reward");
 }
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style; /* style 0: the item card's (and help's) frame */
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 /* Draws in a window of ours over everything, and `done` puts the printer and layers back. Never nested. */
 static struct {
   u8 glyph_w, glyph_h, colour, text_layer, hud_layer;
@@ -843,7 +807,7 @@ static void begin(u8 *q, u8 *printer) {
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
 }
 static void window(u8 *q, const rf_rect *box, const char *title) {
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, box, title, 0xff);
+  rf_draw_window(q, box, title, 0xff);
 }
 static void done(u8 *q, u8 *printer) {
   printer[PRINTER_GLYPH_W] = before.glyph_w, printer[PRINTER_GLYPH_H] = before.glyph_h;
@@ -967,17 +931,7 @@ static void draw(u8 *q) {
   page(q, HUNT);
 }
 
-static void lock(int on) {
-  u8 *p = *rf_pad;
-  if (!p) return;
-  if (on && !locked && !p[PAD_LOCK]) {
-    p[PAD_LOCK] = 1;
-    locked = 1;
-  } else if (!on && locked) {
-    p[PAD_LOCK] = 0;
-    locked = 0;
-  }
-}
+static void lock(int on) { lock_pad(*rf_pad, on); }
 
 #define CTRL_STICK 8 /* u8 x, y: 0x80 in the middle */
 
@@ -988,7 +942,7 @@ static void pad(u8 *ctrl) {
     fresh = 1;
     hud = 0;
   }
-  if (rf_stats_pdp_create) net();
+  if (rf_stats_sync_on) net();
   if (!ctrl) return;
   u32 *buttons = (u32 *)(ctrl + CTRL_BUTTONS);
   const u16 now = (u16)*buttons, new = now & ~held;

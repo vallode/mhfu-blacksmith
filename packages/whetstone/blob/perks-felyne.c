@@ -85,8 +85,6 @@ extern const u8 rf_kitchen_pantry_disc[] __attribute__((weak)); /* and as the di
 extern const u8 rf_kitchen_gifts_disc[] __attribute__((weak));
 extern const u8 rf_kitchen_meals_disc[] __attribute__((weak));
 
-/* The comrade's species (comrade + 0x1E8). */
-#define FELYNE_COMRADE 0x0c
 /* The Kitchen perks' scale: 1.5, 2, always. */
 enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 
@@ -107,10 +105,7 @@ enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 #define CM_HITBOX 0x121c /* its collision record; the hitzone part is the s16 at +4 */
 #define CS_KINDS (0xffu << CS_FIRE) /* the element and status bits */
 /* The monster: its id, species, hitzone table, statuses (threshold, buildup) and those active. */
-#define MONSTERS 20
 #define MONSTER_ID 0x4ac
-#define MONSTER_ZONES 0x481
-#define CHUNK_ZONES 0x10c
 #define ZONE_ROW 10 /* bytes 4-8: fire, water, ice, thunder, dragon */
 #define MONSTER_STATUSES 0x522
 
@@ -318,7 +313,7 @@ static u8 *comrade_target(const u8 *c) {
   const s16 id = *(const s16 *)(c + CM_TARGET);
   u8 *manager = *rf_felyne_monsters;
   if (id < 0 || !manager) return 0;
-  for (u32 i = 0; i < MONSTERS; i++) {
+  for (u32 i = 0; i < MANAGER_SLOTS; i++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + 4 * i);
     if (m && *(s16 *)(m + MONSTER_ID) == id) return m;
   }
@@ -327,7 +322,7 @@ static u8 *comrade_target(const u8 *c) {
 /* The element the target's targeted part (or its first) is weakest to, as a skill bit, or -1. */
 static s32 weakest_element(const u8 *c, const u8 *m) {
   const u8 *chunk = rf_felyne_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
-  const u8 *const *tables = *(const u8 *const **)(chunk + CHUNK_ZONES);
+  const u8 *const *tables = *(const u8 *const **)(chunk + EM_CHUNK_ZONES);
   if (!rf_in_ram(tables)) return -1;
   const u8 *rows = tables[(s8)m[MONSTER_ZONES]];
   if (!rf_in_ram(rows)) return -1;
