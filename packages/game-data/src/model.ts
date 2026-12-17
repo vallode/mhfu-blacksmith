@@ -28,7 +28,6 @@ import {
   StringTable,
 } from "./strings.js";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Doc = any;
 type Obj = Record<string, Doc>;
 
@@ -269,7 +268,7 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
       return {
         ...raw,
         quests: raw.quests.map((q: Obj) => {
-          let out = renameKey(q, "map", "map", (id) => (id === null ? null : en.name("map", id)));
+          const out = renameKey(q, "map", "map", (id) => (id === null ? null : en.name("map", id)));
           out.target = out.target === null ? null : monsterRef(out.target);
           out.supplies = out.supplies.map((x: Obj) => renameKey(x, "item", "item", item));
           out.reward_tables = out.reward_tables.map((t: Obj) => ({

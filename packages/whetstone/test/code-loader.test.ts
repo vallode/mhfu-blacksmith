@@ -7,6 +7,7 @@ import {
   BLOB_DEVICE_PATH,
   BLOB_ISO_PATH,
   BLOB_ROOM,
+  LoaderRoomError,
   NIDS,
   REASON,
   STATUS,
@@ -552,7 +553,7 @@ test("addCodeLoader points every hooked call straight at its stub in the blob", 
   assert.ok(entry >= BLOB && entry < BLOB + blob.length, "an entry hook: straight to the blob");
 });
 
-test("addCodeLoader takes nothing when the cave or the blob's room is too small", () => {
+test("addCodeLoader throws, having changed nothing, when the cave or the blob's room is too small", () => {
   for (const why of ["too few cave words", "too big a blob"]) {
     const g = syntheticGame();
     const space = prepareGuildCardSpace(g.elf, g.sub, g.edits);
@@ -563,9 +564,16 @@ test("addCodeLoader takes nothing when the cave or the blob's room is too small"
       why === "too big a blob" ? { rf_big: Buffer.alloc(BLOB_ROOM) } : {};
     const before = Buffer.from(g.edits.eboot());
     const caveWords = space.freeCaveWords;
-    const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects(), data });
-    assert.equal(report.applied, false, why);
-    assert.match(report.summary ?? "", /not applied .* are free/, why);
+    assert.throws(
+      () => addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects(), data }),
+      (error) =>
+        error instanceof LoaderRoomError &&
+        (why === "too big a blob"
+          ? /^The blob is \d+ bytes, \d+ past its room \(BLOB_ROOM, \d+\): no disc is made/
+          : /^The code loader needs \d+ words of the Guild Card cave, and \d+ are free/
+        ).test(error.message),
+      why,
+    );
     assert.equal(g.edits.discFiles.size, 0, why);
     assert.ok(g.edits.eboot().equals(before), `${why}: the EBOOT is as the other feature left it`);
     assert.equal(space.freeCaveWords, caveWords, why);

@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { FileSource } from "mhfu-extract/src/container/source.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
-import type { ImageSegment } from "whetstone/src/disc/image.js";
+import { readSegment, segmentLength, type ImageSegment } from "whetstone/src/disc/image.js";
 import type { OptionDef, OptionValue } from "whetstone/src/options.js";
 import { runWhetstone, type RunOptions } from "whetstone/src/run.js";
 import {
@@ -45,8 +45,6 @@ const DEFAULTS = "whetstone: defaults";
 /** How the logs word a feature, or a part of one, that was left out. */
 const LEFT_OUT =
   /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show|^\s*Left out: |The quest card keeps /;
-/** The code loader's reasons when something is too big for it. */
-const NO_ROOM = /the blob is \d+ bytes, and \d+ are free|the loader needs \d+ cave words/;
 /** A FUComplete disc's words that its loader rewrites as the code loads (whetstone's fucomplete.ts). */
 const FUC_CLASH = /FUComplete rewrites words this disc changed/;
 /** The cases `--fit` makes: the defaults, and with `--all` the fullest discs. */
@@ -87,6 +85,14 @@ function hashImage(segments: ImageSegment[]): string {
       at = segment.end;
       continue;
     }
+    if (segment.kind === "transformed") {
+      // DATA.BIN taken off its cipher: the same original and transform make
+      // the same bytes, so where it is and which transform stand for them.
+      if (segment.start !== at) throw new Error("A transformed range isn't where it was");
+      hash.update(`~${segment.start}-${segment.end}:${segment.id ?? "?"}`);
+      at = segment.end;
+      continue;
+    }
     const { data } = segment;
     const kept = Math.max(0, Math.min(data.length, source.totalBytes - at));
     const original = source.read(at, kept);
@@ -106,22 +112,18 @@ function imageSource(segments: ImageSegment[]): RandomAccessSource {
   let size = 0;
   for (const segment of segments) {
     parts.push({ at: size, segment });
-    size += segment.kind === "original" ? segment.end - segment.start : segment.data.length;
+    size += segmentLength(segment);
   }
   return {
     totalBytes: size,
     read(offset, length) {
       const out = Buffer.alloc(length);
       for (const { at, segment } of parts) {
-        const len = segment.kind === "original" ? segment.end - segment.start : segment.data.length;
+        const len = segmentLength(segment);
         const from = Math.max(offset, at);
         const to = Math.min(offset + length, at + len);
         if (from >= to) continue;
-        const piece =
-          segment.kind === "original"
-            ? source.read(segment.start + from - at, to - from)
-            : segment.data.subarray(from - at, to - at);
-        piece.copy(out, from - offset);
+        readSegment(segment, source, from - at, to - from).copy(out, from - offset);
       }
       return out;
     },
@@ -144,11 +146,14 @@ async function sameMadeAgain(segments: ImageSegment[], settings: WhetstoneSettin
       at = segment.end;
       continue;
     }
-    const kept = Math.max(0, Math.min(segment.data.length, made.totalBytes - at));
-    if (kept < segment.data.length || !segment.data.equals(made.read(at, kept))) {
+    // A transformed range is read through, over what `made` was made from.
+    const length = segmentLength(segment);
+    const kept = Math.max(0, Math.min(length, made.totalBytes - at));
+    const bytes = readSegment(segment, made, 0, length);
+    if (kept < length || !bytes.equals(made.read(at, kept))) {
       throw new Error(`made again from itself, it differs at byte ${at}`);
     }
-    at += segment.data.length;
+    at += length;
   }
   if (at !== made.totalBytes) throw new Error("made again from itself, its size differs");
 }
@@ -271,8 +276,10 @@ const wanted = cases.filter(
 for (const [name, run] of wanted.filter((_, k) => k % shardCount === shardIndex)) {
   try {
     const { log, segments } = await run();
-    const wrong = name === DEFAULTS ? LEFT_OUT : NO_ROOM;
-    const dropped = log.split("\n").filter((line) => wrong.test(line) || FUC_CLASH.test(line));
+    // A blob too big for its room throws (Whetstone's `LoaderRoomError`), so has no log.
+    const dropped = log
+      .split("\n")
+      .filter((line) => (name === DEFAULTS && LEFT_OUT.test(line)) || FUC_CLASH.test(line));
     out[name] = {
       disc: hashImage(segments!),
       log: createHash("sha256").update(log).digest("hex"),

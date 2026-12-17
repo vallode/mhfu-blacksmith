@@ -1,6 +1,5 @@
 /**
- * A blob over `BLOB_ROOM` still makes a disc, one without the START menu and
- * everything that goes with it, and only its log says so. How big a blob is
+ * A blob over `BLOB_ROOM` makes no disc (Whetstone's `LoaderRoomError`). How big a blob is
  * depends on the disc, which CI doesn't have, so this holds every committed
  * object to the room less an allowance for what's built per disc. See "Room"
  * in Whetstone's `docs/code-loader.md`.

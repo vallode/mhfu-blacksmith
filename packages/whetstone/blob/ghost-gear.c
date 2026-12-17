@@ -25,6 +25,9 @@
  *   hunter's joints by the game's joint map for its kind; a bone's matrix is
  *   the mesh's scale, the bone's place in the piece's rest pose taken away,
  *   and the joint's pose.
+ *
+ * rf_ghost_gear is in the town bank (rf.h): nothing here reads it, or the
+ * disc, unless rf_town_ready().
  */
 #include "ghost-gear.h"
 
@@ -667,7 +670,7 @@ static u32 load(const struct want *w) {
 
 void rf_gear_frame(u32 live, u32 cap) {
   if (retry) retry--;
-  if (!live) {
+  if (!live || !rf_town_ready()) {
     nwants = 0;
     disc_close(); /* nothing is read until ghosts are back */
     if (arena_uid >= 0 && ++idle > IDLE) rf_gear_drop();
@@ -746,7 +749,7 @@ static struct entry *need(u32 file, u32 kind, u32 near) {
 }
 
 u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *set) {
-  if (!arena || nhunters == HUNTERS) return 0;
+  if (!arena || nhunters == HUNTERS || !rf_town_ready()) return 0;
   const u32 near = ahead <= 0.0f ? 0 : ahead >= (float)(FAR - 1) ? FAR - 1 : (u32)ahead;
   hunters[nhunters].near = (u16)near;
   hunters[nhunters].need = BONES * BONE_BYTES;

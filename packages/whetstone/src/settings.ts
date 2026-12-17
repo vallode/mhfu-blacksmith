@@ -962,6 +962,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "boot.fastLoads",
+    section: "Boot",
+    label: "Faster loading",
+    help: "Quests, areas and the village load sooner: the game's files are stored without the cipher the game spends time undoing as each one loads, as FUComplete does. A data install on the memory stick isn't used.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.swapConfirm",
     section: "Buttons",
     label: "Swap × and ○",

@@ -985,7 +985,7 @@ export class Hub {
   }
 
   private pdp(conn: Conn): void {
-    let buf = conn.inbuf;
+    const buf = conn.inbuf;
     let at = 0;
     while (buf.length - at >= PDP_HEADER && !conn.closed) {
       const size = pdpSize(buf, at);

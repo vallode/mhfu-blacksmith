@@ -10,8 +10,8 @@
     "build:watch": "pnpx chokidar-cli \"*.html\" \"*.ts\" \"*.mts\" \"*.css\" \"build.mjs\" \"shims/**/*\" \"invite/**/*\" -i \"(dist|node_modules|test)\" --initial -c \"pnpm build\"",
     "serve": "pnpx live-server dist --wait=200 --quiet",
     "dev": "pnpx concurrently -n build,serve -c cyan,green \"pnpm build:watch\" \"pnpm serve\"",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p .",
-    "lint": "eslint -c ../../packages/whetstone/eslint.config.mjs .",
     "test": "tsx --test test/**/*.test.ts",
     "social-card": "tsx social-card.mts"
   },
@@ -23,10 +23,8 @@
     "@types/node": "^22",
     "buffer": "6.0.3",
     "esbuild": "0.25.10",
-    "eslint": "^9.39.4",
     "postcss": "^8.5.25",
     "tsx": "^4.22.4",
-    "typescript": "^5",
-    "typescript-eslint": "^8.75.0"
+    "typescript": "^5"
   }
 }

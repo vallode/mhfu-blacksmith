@@ -142,7 +142,7 @@ export function targetCameraReport(settings: WhetstoneSettings): Report {
 
 /**
  * The target camera: a call of the menu's hook, so it goes in (and out) with
- * them, and is dropped from a lean loader; and the read the game makes
+ * them; and the read the game makes
  * without the blob, in the camera's patch.
  */
 export function prepareTargetCameraCode(plan: LoaderPlan) {

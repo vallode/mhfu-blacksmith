@@ -82,7 +82,13 @@ test("writeEdits repoints an empty file in a directory it then adds a disc file 
 });
 
 test("repointedLines counts files and folders, singular for one", () => {
-  const summary = { quests: 0, files: 0, discFiles: 0, eboot: "unchanged" } as const;
+  const summary = {
+    quests: 0,
+    files: 0,
+    discFiles: 0,
+    eboot: "unchanged",
+    decrypted: false,
+  } as const;
   assert.deepEqual(repointedLines({ ...summary, repointed: [], outsideFolders: [] }), []);
   assert.deepEqual(repointedLines({ ...summary, repointed: ["/A"], outsideFolders: [] }), [
     "Pointed 1 empty file inside the image: /A.",

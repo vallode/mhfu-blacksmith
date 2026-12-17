@@ -253,7 +253,7 @@ export function PpssppLinkProvider({ children }: { children: React.ReactNode }) 
     if (!stored.enabled) return;
     enabledRef.current = true;
     patch({ enabled: true, status: "searching", port: stored.port ?? null });
-    runSync();
+    void runSync();
     // Once on mount: later syncs come from focus and the buttons.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -266,13 +266,13 @@ export function PpssppLinkProvider({ children }: { children: React.ReactNode }) 
       clearTimeout(catchUp);
       const wait = lastSyncRef.current + AUTO_SYNC_INTERVAL - Date.now();
       if (wait <= 0) {
-        runSync();
+        void runSync();
         return;
       }
       // Too soon after the last sync: sync once the interval is up, if the
       // tab is still in view then.
       catchUp = setTimeout(() => {
-        if (document.visibilityState === "visible") runSync();
+        if (document.visibilityState === "visible") void runSync();
       }, wait);
     };
     const onHidden = () => {
