@@ -716,6 +716,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "box.quickPutIn",
+    section: "Item Box",
+    label: "Quick Put In",
+    help: 'Putting an item in the Item Box goes straight back to your pouch, without stopping on the "Item deposited." page, so each item takes one press. A full box still stops to say so.',
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "box.wardrobe",
     section: "Item Box",
     label: "Wardrobe",
@@ -977,6 +985,22 @@ const OPTIONS = [
     inGame: true,
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "mods.fastRepeat",
+    section: "Buttons",
+    label: "Faster held D-pad",
+    help: "Holding a direction in a menu starts moving after a quarter of a second, not nearly half, and then moves 15 times a second, not 10: long lists and shop quantities scroll faster.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "mods.instantText",
+    section: "Buttons",
+    label: "Instant NPC text",
+    help: "What people in the village and the Gathering Hall say shows a whole page at once, not a letter at a time, so one press turns each page.",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "mods.lightSensitivity",
