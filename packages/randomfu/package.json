@@ -9,6 +9,7 @@
     "blob": "node blob/build.mjs",
     "blob:check": "node blob/build.mjs --check",
     "test": "tsx --test test/**/*.test.ts",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

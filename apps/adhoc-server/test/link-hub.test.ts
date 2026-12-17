@@ -450,7 +450,6 @@ function wired() {
     now: () => 30 * 24 * 3600 * 1000,
     known: (id) => !!store.get(id),
   });
-  let hub: Hub | undefined;
   const linker = new Linker({
     store,
     now: () => 1000,
@@ -458,10 +457,10 @@ function wired() {
     other: (from, payload) => hunts.packet(from, payload),
     replaced: (from, to) => {
       stats.replace(from, to);
-      hub!.forgetHunter(from);
+      hub.forgetHunter(from);
     },
   });
-  hub = new Hub({ flushMs: 0, linker });
+  const hub = new Hub({ flushMs: 0, linker });
   return { stats, store, linker, hub };
 }
 

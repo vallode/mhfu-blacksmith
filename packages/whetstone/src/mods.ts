@@ -47,8 +47,13 @@ import {
   patchProjection,
   prepareCameraCode,
 } from "./patches/camera.js";
-import { hudSizeReport, hudSizesSet, prepareScreenRatio } from "./patches/ratio.js";
-import { addCodeLoader } from "./patches/code-loader.js";
+import {
+  hudSizeReport,
+  hudSizesSet,
+  prepareScreenRatio,
+  type RatioSites,
+} from "./patches/ratio.js";
+import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { supplyMark } from "./patches/supply-mark.js";
@@ -157,7 +162,11 @@ import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
 import { sendAll } from "./patches/send-all.js";
-import { rewardColorsReport, prepareRewardScreen } from "./patches/reward-colors.js";
+import {
+  prepareRewardScreen,
+  type RewardColors,
+  rewardColorsReport,
+} from "./patches/reward-colors.js";
 import {
   type TargetCamera,
   targetCameraReport,
@@ -1053,160 +1062,222 @@ interface InstalledLoader {
  * there's nothing for it to run, or no hook to run it on.
  */
 function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): InstalledLoader | null {
-  const {
-    objects,
-    optional,
-    externs,
-    data,
-    optionalData,
-    sites,
-    hookSites,
-    isOn,
-    standaloneParts,
-    fixedParts,
-    onlineParts,
-    menuParts,
-    parts,
-    pactPart,
-    menus,
-    perks,
-    rewardColors,
-    targetCamera,
-    ratio,
-    ratioWanted,
-    calmSites,
-  } = plan;
-  const hasMandatory = objects.length > RUNTIME_OBJECTS.length;
-  const hasInGame = menus !== null && optional.length > 0;
-  if (typeof hookSites === "string" || !(hasMandatory || hasInGame) || !hasFeature(plan)) {
-    return null;
+  const { hookSites } = plan;
+  if (typeof hookSites === "string" || !worthInstalling(plan)) return null;
+  addGatheringCue(game, edits, plan);
+  const menuCalls = startMenuCalls(plan);
+  const install = (lean: boolean) =>
+    addCodeLoader(
+      game.eboot,
+      game.gameSub,
+      edits,
+      loaderOptions(game, plan, hookSites, menuCalls, lean),
+    );
+  const full = install(false);
+  // A loader that doesn't fit with the in-game settings goes in without
+  // them (it checks before it takes any room), keeping the options that are on.
+  if (!full.applied && plan.optional.length && hasMandatory(plan)) {
+    const lean = install(true);
+    if (lean.applied) return { loader: lean, wentLean: true, fullSummary: full.summary ?? "" };
   }
+  return { loader: full, wentLean: false, fullSummary: "" };
+}
+
+/** Whether a feature that's on brings blob code of its own, beyond the runtime's. */
+function hasMandatory(plan: LoaderPlan): boolean {
+  return plan.objects.length > RUNTIME_OBJECTS.length;
+}
+
+/**
+ * Whether there's code for the loader to link, always or with the START
+ * menu entry, and a feature to run it.
+ */
+function worthInstalling(plan: LoaderPlan): boolean {
+  const hasInGame = plan.menus !== null && plan.optional.length > 0;
+  return (hasMandatory(plan) || hasInGame) && hasFeature(plan);
+}
+
+/**
+ * The Guild perks' gathering cue: its art goes in the HUD's sheet, and it
+ * places itself with damage numbers' projection.
+ */
+function addGatheringCue(game: GameData, edits: Edits, { perks, externs }: LoaderPlan) {
+  if (!perks?.gathering) return;
+  if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
+  if (externs.rf_project === undefined) {
+    perks.notes.push("The gather cue isn't shown: this game's screen projection wasn't found.");
+  }
+}
+
+/**
+ * Hook 8's calls of the features that go in with the START menu entry, in
+ * `CALL_ORDER`; most features' code knows its own by their sites.
+ */
+function startMenuCalls(plan: LoaderPlan): CallGroup[] {
+  const { menus, standaloneParts, menuParts, targetCamera, perks } = plan;
+  if (!menus) return [];
+  return menuCallGroups(new Map([...standaloneParts, ...menuParts]), {
+    ...(targetCamera && { "target camera": targetCamera.calls }),
+    ...(perks && { "Guild perks": perks.calls }),
+  });
+}
+
+/** What goes in one loader: the full one, or the lean one without the START menu entry. */
+interface LoaderCut {
+  lean: boolean;
+  /** The standalone features' parts: a lean loader's only those that are on. */
+  standalone: LoaderPart[];
+  /** The START menu features' parts, none in a lean loader. */
+  menu: LoaderPart[];
+  /** The screen ratio, if its hooks go in: in a lean loader only when its options are on. */
+  ratio: RatioSites | null;
+}
+
+function loaderCut(plan: LoaderPlan, lean: boolean): LoaderCut {
+  const { standaloneParts, menuParts, ratio, ratioWanted, isOn } = plan;
+  return {
+    lean,
+    standalone: [...standaloneParts]
+      .filter(([feature]) => !lean || isOn(feature))
+      .map(([, part]) => part),
+    menu: lean ? [] : [...menuParts.values()],
+    ratio: ratio !== null && (!lean || ratioWanted) ? ratio : null,
+  };
+}
+
+/** What `addCodeLoader` is given for the full loader, or the lean one. */
+function loaderOptions(
+  game: GameData,
+  plan: LoaderPlan,
+  hookSites: HookSites | PadSites,
+  menuCalls: readonly CallGroup[],
+  lean: boolean,
+): CodeLoaderOptions {
+  const { objects, optional, externs, data, optionalData } = plan;
+  const cut = loaderCut(plan, lean);
+  const all = lean ? objects : [...objects, ...optional];
+  const { calls, sites: callSites } = numberCalls(hookEightCalls(plan, menuCalls, cut), lean);
+  return {
+    // Elites and the pact both bring the shared monster boosts: link them once.
+    objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
+    hooks: loaderHooks(game, plan, hookSites, cut, calls),
+    externs: {
+      ...externs,
+      ...callSites,
+    },
+    data: lean
+      ? Object.fromEntries(Object.entries(data).filter(([name]) => !optionalData.has(name)))
+      : data,
+  };
+}
+
+/** The game hooks the loader goes in on, for the features in `cut`. */
+function loaderHooks(
+  game: GameData,
+  plan: LoaderPlan,
+  hookSites: HookSites | PadSites,
+  cut: LoaderCut,
+  calls: readonly LoaderCall[],
+): NonNullable<CodeLoaderOptions["hooks"]> {
+  const luck = plan.fixedParts.get(poogieLuck);
+  const keys = plan.fixedParts.get(keyQuests)?.questCard ?? plan.questCard;
+  const questLoad = questLoadSites(plan, cut);
+  const entryHooks = loaderEntryHooks(plan, cut);
+  const hit = hitSite(plan, cut);
+  return {
+    sites: hookSites,
+    // Pad-only sites (Poogie alone) leave game_task as it is.
+    ...(typeof plan.sites !== "string" && { gameTask: game.gameTask }),
+    ...(questLoad && { questLoad: { sites: questLoad, lobbyTask: game.lobbyTask } }),
+    ...(luck && { pick: luck.pick }),
+    ...(keys && {
+      questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
+    }),
+    ...(entryHooks.length > 0 && { entryHooks }),
+    ...(hit && { hit }),
+    ...(plan.menus && !cut.lean && { menus: plan.menus }),
+    ...(calls.length > 0 && { calls }),
+  };
+}
+
+/** The quest loader's calls: a randomizer's feature's, or the endless hunts' (with the menu). */
+function questLoadSites(
+  { parts, menuParts, onlineParts }: LoaderPlan,
+  { lean }: LoaderCut,
+): QuestLoadSites | undefined {
+  return (
+    parts.find((p) => p.questLoad)?.questLoad ??
+    (lean
+      ? undefined
+      : [...menuParts.values(), ...onlineParts.values()].find((p) => p.questLoad)?.questLoad)
+  );
+}
+
+/**
+ * The routines whose entry is hooked, in the order their hooks go in: the
+ * screen ratio's, the standalone features', the pact's, the menu features'.
+ */
+function loaderEntryHooks({ pactPart }: LoaderPlan, cut: LoaderCut): EntryHook[] {
+  return [
+    ...(cut.ratio?.hooks ?? []),
+    ...cut.standalone.flatMap((part) => part.entryHooks ?? []),
+    ...(pactPart?.entryHooks ?? []),
+    // The Wardrobe's getters, with the START menu entry.
+    ...cut.menu.flatMap((part) => part.entryHooks ?? []),
+  ];
+}
+
+/**
+ * Damage numbers' hits, else monster wounds' (with the START menu entry), else
+ * the pact's (Bloodthirst): the same site.
+ */
+function hitSite({ pactPart }: LoaderPlan, cut: LoaderCut): HitSite | undefined {
+  return [...cut.standalone, ...cut.menu, ...(pactPart ? [pactPart] : [])].find((part) => part.hit)
+    ?.hit;
+}
+
+/** Hook 8's calls in the order they're numbered, which is part of the disc. */
+function hookEightCalls(
+  { fixedParts, calmSites, onlineParts, parts, rewardColors }: LoaderPlan,
+  menuCalls: readonly CallGroup[],
+  cut: LoaderCut,
+): CallGroup[] {
   const scent = fixedParts.get(khezuScent);
   const dung = fixedParts.get(dungBombs);
   const roam = fixedParts.get(roamAnyMap);
-  const luck = fixedParts.get(poogieLuck);
   const loads = fixedParts.get(loadPacing);
-  const keys = fixedParts.get(keyQuests)?.questCard ?? plan.questCard;
-  if (perks?.gathering) {
-    if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
-    // The cue places itself with damage numbers' projection.
-    if (externs.rf_project === undefined) {
-      perks.notes.push("The gather cue isn't shown: this game's screen projection wasn't found.");
-    }
-  }
-  // Hook 8's calls of the features that go in with the START menu entry; most features'
-  // code knows its own by their sites.
-  const menuCalls = menus
-    ? menuCallGroups(new Map([...standaloneParts, ...menuParts]), {
-        ...(targetCamera && { "target camera": targetCamera.calls }),
-        ...(perks && { "Guild perks": perks.calls }),
-      })
-    : [];
-  const install = (lean: boolean) => {
-    const all = lean ? objects : [...objects, ...optional];
-    // The quest loader's calls: a randomizer's feature's, or the endless hunts' (with the menu).
-    const questLoad =
-      parts.find((p) => p.questLoad)?.questLoad ??
-      (lean
-        ? undefined
-        : [...menuParts.values(), ...onlineParts.values()].find((p) => p.questLoad)?.questLoad);
-    const withRatio = ratio !== null && (!lean || ratioWanted);
-    const standalone = [...standaloneParts]
-      .filter(([feature]) => !lean || isOn(feature))
-      .map(([, part]) => part);
-    const entryHooks = [
-      ...(withRatio ? ratio!.hooks : []),
-      ...standalone.flatMap((part) => part.entryHooks ?? []),
-      ...(pactPart?.entryHooks ?? []),
-      // The Wardrobe's getters, with the START menu entry.
-      ...(lean ? [] : [...menuParts.values()].flatMap((part) => part.entryHooks ?? [])),
-    ];
-    // Damage numbers' hits, else monster wounds' (with the START menu entry), else the
-    // pact's (Bloodthirst): the same site.
-    const hit = [
-      ...standalone,
-      ...(lean ? [] : [...menuParts.values()]),
-      ...(pactPart ? [pactPart] : []),
-    ].find((part) => part.hit)?.hit;
-    // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward
-    // screen categories' calls: the capture/break pick is the Fortune perks' when they're in.
-    const { calls, sites: callSites } = numberCalls(
-      [
-        ...menuCalls,
-        ...(withRatio ? [callTrack("rf_ratio_pins", ratio!.calls)] : []),
-        ...(rewardColors
-          ? [
-              {
-                calls: [
-                  rewardColors.calls.roll,
-                  rewardColors.calls.capBreak,
-                  rewardColors.calls.grid,
-                  rewardColors.calls.gridEnd,
-                ],
-              },
-              { calls: [rewardColors.calls.capPick], share: "file" as const },
-            ]
-          : []),
-        // scent.c and dung.c know their call, which they share, by its target.
-        { calls: (scent ?? dung)?.calls ?? [] },
-        // calm-smalls.c knows its call by its target.
-        { calls: calmSites?.calls ?? [] },
-        // roam.c knows its calls by their targets.
-        { calls: roam?.calls ?? [] },
-        // load-pacing.c knows its call by its target.
-        { calls: loads?.calls ?? [] },
-        // Online play's calls, with the menu: its parts know them by their target, and both
-        // take the connect's dialog call, hooked once.
-        {
-          calls: [...onlineParts.values()].flatMap((p) => p.calls ?? []),
-          share: "address",
-          optional: true,
-        },
-        // The pact's and a randomizer's features' calls, in a lean loader too.
-        { calls: parts.flatMap((p) => p.calls ?? []), share: "file" },
-      ],
-      lean,
-    );
-    return addCodeLoader(game.eboot, game.gameSub, edits, {
-      // Elites and the pact both bring the shared monster boosts: link them once.
-      objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
-      hooks: {
-        sites: hookSites,
-        // Pad-only sites (Poogie alone) leave game_task as it is.
-        ...(typeof sites !== "string" && { gameTask: game.gameTask }),
-        ...(questLoad && { questLoad: { sites: questLoad, lobbyTask: game.lobbyTask } }),
-        ...(luck && { pick: luck.pick }),
-        ...(keys && {
-          questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
-        }),
-        ...(entryHooks.length > 0 && { entryHooks }),
-        ...(hit && { hit }),
-        ...(menus && !lean && { menus }),
-        ...(calls.length > 0 && { calls }),
-      },
-      externs: {
-        ...externs,
-        ...callSites,
-      },
-      data: lean
-        ? Object.fromEntries(Object.entries(data).filter(([name]) => !optionalData.has(name)))
-        : data,
-    });
-  };
-  let loader = install(false);
-  let wentLean = false;
-  let fullSummary = "";
-  // A loader that doesn't fit with the in-game settings goes in without
-  // them (it checks before it takes any room), keeping the options that are on.
-  if (!loader.applied && optional.length && hasMandatory) {
-    const leanLoader = install(true);
-    if (leanLoader.applied) {
-      fullSummary = loader.summary ?? "";
-      loader = leanLoader;
-      wentLean = true;
-    }
-  }
-  return { loader, wentLean, fullSummary };
+  // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward
+  // screen categories' calls.
+  return [
+    ...menuCalls,
+    ...(cut.ratio ? [callTrack("rf_ratio_pins", cut.ratio.calls)] : []),
+    ...(rewardColors ? rewardScreenCalls(rewardColors) : []),
+    // scent.c and dung.c know their call, which they share, by its target.
+    { calls: (scent ?? dung)?.calls ?? [] },
+    // calm-smalls.c knows its call by its target.
+    { calls: calmSites?.calls ?? [] },
+    // roam.c knows its calls by their targets.
+    { calls: roam?.calls ?? [] },
+    // load-pacing.c knows its call by its target.
+    { calls: loads?.calls ?? [] },
+    // Online play's calls, with the menu: its parts know them by their target, and both
+    // take the connect's dialog call, hooked once.
+    {
+      calls: [...onlineParts.values()].flatMap((p) => p.calls ?? []),
+      share: "address",
+      optional: true,
+    },
+    // The pact's and a randomizer's features' calls, in a lean loader too.
+    { calls: parts.flatMap((p) => p.calls ?? []), share: "file" },
+  ];
+}
+
+/** Reward screen categories' calls: the capture/break pick is the Fortune perks' when they're in. */
+function rewardScreenCalls({ calls }: RewardColors): CallGroup[] {
+  return [
+    { calls: [calls.roll, calls.capBreak, calls.grid, calls.gridEnd] },
+    { calls: [calls.capPick], share: "file" },
+  ];
 }
 
 /** What `reportLoader` found out, for the camera's patch and the patches after the loader. */
@@ -1223,27 +1294,84 @@ interface LoaderOutcome {
 }
 
 /**
- * The reports once it's known whether the loader went in, in this order on
- * every disc, which isn't the link order; and the patches that wait on it.
+ * Once it's known whether the loader went in: what went in with it, the
+ * patches that wait on it, then the reports, in this order on every disc,
+ * which isn't the link order.
  */
 function reportLoader(
   { edits }: StaticContext,
   plan: LoaderPlan,
-  { loader, wentLean, fullSummary }: InstalledLoader,
+  installed: InstalledLoader,
   reports: Report[],
 ): LoaderOutcome {
-  const { isOn, menuParts, standaloneParts, fixedParts, onlineParts, perks, ratio } = plan;
-  const finish = (feature: LoaderFeature) => {
-    const part = fixedParts.get(feature);
-    if (part?.finish) reports.push(part.finish(loader.applied, inMenu, plan.prepared));
+  const outcome = loaderOutcome(plan, installed);
+  if (plan.aggressionIdle && outcome.applied) plan.boosts.pausesWhy = null;
+  if (plan.calmSites && outcome.applied) plan.boosts.calmWhy = null;
+  patchWithLoader(edits, plan, outcome);
+  pushLoaderReports(plan, installed, outcome, reports);
+  return outcome;
+}
+
+function loaderOutcome(plan: LoaderPlan, { loader, wentLean }: InstalledLoader): LoaderOutcome {
+  const { applied } = loader;
+  const full = applied && !wentLean;
+  const inMenu = full && plan.menus !== null;
+  return {
+    applied,
+    lean: wentLean,
+    inMenu,
+    // Whetstone's product code goes in with both parts (the hall's part passes it to the net code).
+    onlineIn: applied && inMenu && plan.onlineParts.size === 2,
+    perksIn: plan.perks !== null && full,
+    // A lean loader leaves out the camera's code when its options are off.
+    cameraLinked: applied && plan.camera && (plan.cameraWanted || !wentLean),
+    // Written after the camera's patch, whose unreached words it takes.
+    targetPatch: full ? plan.targetCamera : null,
   };
-  const leftOut = (title: string) =>
-    notApplied(
-      title,
-      loader.applied
-        ? "it goes in with the START menu entry, which didn't fit"
-        : "the code loader isn't on this disc",
-    );
+}
+
+/**
+ * The game's own code that changes only with the loader, in this order: the
+ * screen ratio's (a lean loader keeps it when its options are on), each
+ * START menu feature's (`LoaderPart.patch`), and the pause's dimming.
+ */
+function patchWithLoader(edits: Edits, plan: LoaderPlan, { applied, lean }: LoaderOutcome) {
+  const { ratio, pause } = plan;
+  if (ratio && applied && (!lean || plan.ratioWanted)) ratio.patch(edits.eboot());
+  if (applied && !lean) for (const part of plan.menuParts.values()) part.patch?.(edits);
+  const dim = dimsPause({
+    loader: applied,
+    lean,
+    photo: plan.standaloneParts.has(photoMode),
+    photoOn: plan.isOn(photoMode),
+    pact: plan.pactPart !== undefined,
+  });
+  if (dim && typeof pause !== "string") patchDim(edits.eboot(), pause);
+}
+
+/** Why a part didn't go in when the loader isn't on the disc. */
+const NO_LOADER = "the code loader isn't on this disc";
+
+/**
+ * The loader's report and every feature's after it. A part's `finish` gives
+ * its report and may patch the game's files too (the pouch slots): their
+ * order is the reports'.
+ */
+function pushLoaderReports(
+  plan: LoaderPlan,
+  { loader, wentLean, fullSummary }: InstalledLoader,
+  { applied, inMenu, perksIn }: LoaderOutcome,
+  reports: Report[],
+) {
+  const { isOn, menuParts, standaloneParts, fixedParts, onlineParts, perks } = plan;
+  const full = applied && !wentLean;
+  const finish = (part: LoaderPart | undefined) => {
+    if (part?.finish) reports.push(part.finish(applied, inMenu, plan.prepared));
+  };
+  // Not on the disc: either there's no loader, or it went in lean, without what this goes with.
+  const leftOut = (title: string, goesWith = "the START menu entry") =>
+    notApplied(title, applied ? `it goes in with ${goesWith}, which didn't fit` : NO_LOADER);
+
   if (wentLean) {
     reports.push(
       notApplied(
@@ -1253,89 +1381,38 @@ function reportLoader(
     );
   }
   reports.push(loader);
-  const inMenu = loader.applied && !wentLean && plan.menus !== null;
-  if (ratio && loader.applied && (!wentLean || plan.ratioWanted)) ratio.patch(edits.eboot());
-  if (ratio) {
+  if (plan.ratio) {
     for (const part of plan.hudSizes) {
-      reports.push(
-        loader.applied
-          ? hudSizeReport(part, inMenu)
-          : notApplied(part.title, "the code loader isn't on this disc"),
-      );
+      reports.push(applied ? hudSizeReport(part, inMenu) : notApplied(part.title, NO_LOADER));
     }
   }
-  if (plan.aggressionIdle && loader.applied) plan.boosts.pausesWhy = null;
-  if (plan.calmSites && loader.applied) plan.boosts.calmWhy = null;
-  finish(dungBombs);
-  finish(roamAnyMap);
-  finish(khezuScent);
+  finish(fixedParts.get(dungBombs));
+  finish(fixedParts.get(roamAnyMap));
+  finish(fixedParts.get(khezuScent));
   if (plan.rewardColors) {
     reports.push(
-      loader.applied
-        ? rewardColorsReport()
-        : notApplied("Reward screen categories", "the code loader isn't on this disc"),
+      applied ? rewardColorsReport() : notApplied("Reward screen categories", NO_LOADER),
     );
   }
-  for (const group of ["first", "middle", "last"] as const) {
-    for (const feature of MENU_FEATURES[group]) {
-      const part = menuParts.get(feature);
-      if (!part) continue;
-      const { title, goesWith = "the START menu entry" } = feature;
-      if (loader.applied && !wentLean) {
-        part.patch?.(edits);
-        if (part.report) reports.push(part.report);
-      } else if (isOn(feature)) {
-        reports.push(
-          notApplied(
-            title,
-            loader.applied
-              ? `it goes in with ${goesWith}, which didn't fit`
-              : "the code loader isn't on this disc",
-          ),
-        );
-      }
+  // In `MENU_FEATURES`' order, which is the parts'.
+  for (const [feature, part] of menuParts) {
+    if (full) {
+      if (part.report) reports.push(part.report);
+    } else if (isOn(feature)) {
+      reports.push(leftOut(feature.title, feature.goesWith));
     }
   }
-  const perksIn = perks !== null && loader.applied && !wentLean;
   if (perks) reports.push(perksIn ? perksReport(perks.notes) : leftOut("Guild perks"));
   if (perks?.carveRescue && !perksIn) reports.push(leftOut(CARVE_RESCUE));
-  const dim = dimsPause({
-    loader: loader.applied,
-    lean: wentLean,
-    photo: standaloneParts.has(photoMode),
-    photoOn: isOn(photoMode),
-    pact: plan.pactPart !== undefined,
-  });
-  if (dim && typeof plan.pause !== "string") patchDim(edits.eboot(), plan.pause);
-  for (const [feature, part] of standaloneParts) {
-    if (isOn(feature) && part.finish) {
-      reports.push(part.finish(loader.applied, inMenu, plan.prepared));
-    }
+  for (const [feature, part] of standaloneParts) if (isOn(feature)) finish(part);
+  if (plan.targetCamera && !full && plan.targetOn) reports.push(leftOut("Target camera"));
+  for (const part of plan.parts) finish(part);
+  for (const part of onlineParts.values()) {
+    reports.push(part.finish!(applied, inMenu, plan.prepared));
   }
-  let targetPatch: TargetCamera | null = null;
-  if (plan.targetCamera) {
-    // Written after the camera's patch, whose unreached words it takes.
-    if (loader.applied && !wentLean) targetPatch = plan.targetCamera;
-    else if (plan.targetOn) reports.push(leftOut("Target camera"));
-  }
-  for (const part of plan.parts)
-    if (part.finish) reports.push(part.finish(loader.applied, inMenu, plan.prepared));
-  for (const part of onlineParts.values())
-    reports.push(part.finish!(loader.applied, inMenu, plan.prepared));
-  finish(keyQuests);
-  finish(poogieLuck);
-  finish(loadPacing);
-  return {
-    applied: loader.applied,
-    lean: wentLean,
-    inMenu,
-    // Whetstone's product code goes in with both parts (the hall's part passes it to the net code).
-    onlineIn: loader.applied && inMenu && onlineParts.size === 2,
-    perksIn,
-    // A lean loader leaves out the camera's code when its options are off.
-    cameraLinked: loader.applied && plan.camera && (plan.cameraWanted || !wentLean),
-    targetPatch,
-  };
+  finish(fixedParts.get(keyQuests));
+  finish(fixedParts.get(poogieLuck));
+  finish(fixedParts.get(loadPacing));
 }
 
 /** The camera's EBOOT patch, with the blob or without, and the target camera's after it. */
