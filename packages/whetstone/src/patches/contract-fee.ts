@@ -21,17 +21,19 @@ import { CONTRACT_FEE_OBJECTS } from "../blob/contract-fee-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, jumpTarget, op } from "./mips.js";
+import { codeSegment, findAllInSegment, jumpTarget, maskCall, segmentWords } from "./mips.js";
 import { findExit } from "./save-anywhere.js";
 import { prepareStayInBed } from "./stay-in-bed.js";
 
+/** A `jal` to anywhere, as `maskCall` leaves it. */
+const JAL = 0x0c000000;
 /** `addiu $a0, $v0, 0x1000; lui $v0, 6; jal memcpy; ori $a2, $v0, 0xa938`. */
-const COPY_WORDS = [0x24441000, 0x3c020006, null, 0x3446a938] as const;
+const COPY_WORDS = [0x24441000, 0x3c020006, JAL, 0x3446a938] as const;
 /**
  * `lw $a1, 0x47c($a0); beqz $a1, +4; move $s0, $a0; jal addZenny; nop;
  * sw $zero, 0x47c($s0)`: the refund, which says the fee is still kept there.
  */
-const REFUND_WORDS = [0x8c85047c, 0x10a00004, 0x00808021, null, 0, 0xae00047c] as const;
+const REFUND_WORDS = [0x8c85047c, 0x10a00004, 0x00808021, JAL, 0, 0xae00047c] as const;
 
 /**
  * `isQuestAccepted`'s offline end: `addu $v0, $a0, $v0; lbu $v0, 0x2d91($v0);
@@ -42,32 +44,30 @@ const TAKEN_WORDS = [0x00821021, 0x90422d91, 0x0002102b, 0x03e00008];
 
 export const contractFeeObjects = () => decodeObjects(CONTRACT_FEE_OBJECTS);
 
-export function findContractFee(
-  vanillaEboot: Buffer,
-): { copy: number; calls: HookCall[] } | string {
+/** The two calls that copy the save into the file about to be written, and the `memcpy` they call. */
+export function findSaveCopies(vanillaEboot: Buffer): { copy: number; calls: HookCall[] } | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
-  const found = (words: readonly (number | null)[]) => {
-    const matches: number[] = [];
-    for (let k = 0; k + words.length * 4 <= segment.size; k += 4) {
-      const matched = words.every((word, n) => {
-        const at = vanillaEboot.readUInt32LE(segment.offset + k + n * 4);
-        return word === null ? op(at) === 3 : at === word;
-      });
-      if (matched) matches.push(segment.vaddr + k);
-    }
-    return matches;
-  };
-  if (found(REFUND_WORDS).length !== 1) return "this game's fee refund doesn't match";
-  const calls = found(COPY_WORDS).map((start) => {
+  const word = segmentWords(vanillaEboot, segment);
+  const calls = findAllInSegment(vanillaEboot, segment, COPY_WORDS, maskCall).map((start) => {
     const call = start + 8;
-    const word = vanillaEboot.readUInt32LE(segment.offset + (call - segment.vaddr));
-    return { call, target: jumpTarget(word, call) };
+    return { call, target: jumpTarget(word(call), call) };
   });
   if (calls.length !== 2 || calls[0]!.target !== calls[1]!.target) {
     return "this game's save copies don't match";
   }
   return { copy: calls[0]!.target, calls };
+}
+
+/** The save's copies, on a game that keeps the fee where the blob gives it back from. */
+export function findContractFee(
+  vanillaEboot: Buffer,
+): { copy: number; calls: HookCall[] } | string {
+  const segment = codeSegment(vanillaEboot);
+  if (segment && findAllInSegment(vanillaEboot, segment, REFUND_WORDS, maskCall).length !== 1) {
+    return "this game's fee refund doesn't match";
+  }
+  return findSaveCopies(vanillaEboot);
 }
 
 /** The global holding the town object, which has the quest-taken flag. */

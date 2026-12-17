@@ -62,12 +62,12 @@ export const GAME_CARDS = 96;
 /** Guild Cards kept: all but the last six, whose slots are Whetstone's. */
 export const KEPT_CARDS = GAME_CARDS - 6;
 /**
- * The slots after the kept cards that nothing uses yet (90 to 92), for later save data: cleared
+ * The slots after the kept cards (90 to 92), for the hunts kept (`blob/hunt-log.c`): cleared
  * when `RF_SAVE_MORE` first is (`blob/runtime.c`), and the game leaves them alone after.
  */
-export const SPARE_CARDS = 3;
-/** More of Whetstone's save data (`blob/rf.h`, `RF_SAVE_MORE`): the slot after the spare ones. */
-export const SAVE_MORE = CARDS + (KEPT_CARDS + SPARE_CARDS) * CARD_BYTES;
+export const HUNTS_CARDS = 3;
+/** More of Whetstone's save data (`blob/rf.h`, `RF_SAVE_MORE`): the slot after the hunts'. */
+export const SAVE_MORE = CARDS + (KEPT_CARDS + HUNTS_CARDS) * CARD_BYTES;
 /** The weapons' histories (`blob/weapon-history.c`): the slot after that. */
 export const WEAPON_HISTORY = CARDS + (GAME_CARDS - 2) * CARD_BYTES;
 /** Whetstone's own save data (`blob/rf.h`, `RF_SAVE_DATA`): the last slot, as a save offset. */
