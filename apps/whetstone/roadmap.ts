@@ -31,20 +31,25 @@ export interface Roadmap {
 }
 
 export const ROADMAP: Roadmap = {
-  updated: "2026-12-15",
+  updated: "2026-12-16",
   items: [
-    { column: "now", text: "Reworking Guild perks" },
-    { column: "now", text: "Hunter's Pacts" },
+    { column: "now", text: "Guild perk rework" },
+    { column: "now", text: "Hunter's Pacts changes/adjustments" },
     { column: "now", text: "Bug fixes" },
+    { column: "now", text: "Post-hunt statistics" },
 
     { column: "next", text: "A bigger Bombs tree of Guild perks" },
-    { column: "next", text: "Weapon mastery Guild perks" },
     { column: "next", text: "A smoother online experience" },
+    { column: "next", text: "Less crashes lol" },
     { column: "next", text: "A Felyne mini-game" },
+    { column: "next", text: "Online cosmetic badges" },
 
+    { column: "exploring", text: "Elemental damage balancing" },
+    { column: "exploring", text: "Hunting Horn adjustements" },
     { column: "exploring", text: "More than four hunters in a quest" },
     { column: "exploring", text: "Sharing decorations between gear" },
     { column: "exploring", text: "Pity for rare drops" },
+    { column: "exploring", text: "Weapon mastery Guild perks" },
     { column: "exploring", text: "Stun indicators" },
     { column: "exploring", text: "Sharing meals in the Gathering Hall" },
     { column: "exploring", text: "Kitchen skills" },

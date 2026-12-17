@@ -16,12 +16,12 @@ import { CHANGE_HEADINGS, CHANGE_KINDS, noteSubject } from "whetstone/scripts/ch
 import type { ChangeKind, Release } from "whetstone/src/releases.js";
 import { escape, longDate, sprite } from "./html.js";
 
-/** Each kind's sprite from images/ and its tint (a site colour token), as the option sections'. */
-const KIND_ICONS: Record<ChangeKind, { icon: string; tint?: string }> = {
+/** Each kind's sprite from images/ and its tint (a site colour token's name), as the option sections'. */
+export const KIND_ICONS: Record<ChangeKind, { icon: string; tint?: string }> = {
   feature: { icon: "star" },
-  change: { icon: "cycle", tint: "var(--color-gem-cyan)" },
-  fix: { icon: "cog", tint: "var(--color-gem-green)" },
-  misc: { icon: "note", tint: "var(--color-gem-orange)" },
+  change: { icon: "cycle", tint: "gem-cyan" },
+  fix: { icon: "cog", tint: "gem-green" },
+  misc: { icon: "note", tint: "gem-orange" },
 };
 
 /** The releases the page lists: those made from change notes, newest first. */
@@ -49,7 +49,7 @@ export function releasePage(version: string): string {
 
 function kindSprite(kind: ChangeKind): string {
   const { icon, tint } = KIND_ICONS[kind];
-  return sprite(icon, tint);
+  return sprite(icon, tint && `var(--color-${tint})`);
 }
 
 /**
@@ -66,19 +66,20 @@ function noteHtml(note: string, before: string | undefined): string {
   return `<li class="release-note${same ? " same-subject" : ""}">${text}</li>`;
 }
 
+/** How many notes a release has of each kind it has any of: "2 new", "30 fixed". */
+export function kindCounts(release: Release): { kind: ChangeKind; label: string }[] {
+  return CHANGE_KINDS.flatMap((kind) => {
+    const n = release.changes.filter((c) => c.kind === kind).length;
+    return n ? { kind, label: `${n} ${CHANGE_HEADINGS[kind].toLowerCase()}` } : [];
+  });
+}
+
 /** A release's day, long ("8 December 2026"), and its counts by kind, as the head's date and pills. */
 function dateAndCounts(release: Release): string {
   const day = releaseDay(release.version);
   const date = longDate(day);
-  const counts = CHANGE_KINDS.map((kind) => ({
-    kind,
-    n: release.changes.filter((c) => c.kind === kind).length,
-  }))
-    .filter((g) => g.n)
-    .map(
-      (g) =>
-        `<li class="release-count kind-${g.kind}">${g.n} ${CHANGE_HEADINGS[g.kind].toLowerCase()}</li>`,
-    )
+  const counts = kindCounts(release)
+    .map(({ kind, label }) => `<li class="release-count kind-${kind}">${label}</li>`)
     .join("");
   return (
     `<p class="page-date"><time datetime="${day}">${date}</time></p>` +

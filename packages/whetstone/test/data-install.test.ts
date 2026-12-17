@@ -4,6 +4,7 @@ import { type CaveRoom, Edits } from "../src/edits.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { type GameData, type LoadedOverlay, loadGame } from "../src/game/load.js";
 import {
+  type Sites,
   dataInstallReport,
   findMenu,
   findOptions,
@@ -75,6 +76,7 @@ const MENU = {
   up: [0x8c420498, 0x04410000, NOP, 0x24020005, 0x10000000, 0xac620000],
   down: [0x8c420498, 0x28420006, 0x14400000, NOP, 0x10000000, 0xac600000],
   confirm: [0x8c420498, 0x2c410006, 0x10200000, NOP],
+  top: [0x3c11089b, 0x00009021, 0x2631caec, 0x24100046],
   draw: [0x26520001, 0x2a430006, 0x26310002, 0x14600000, 0x26100020],
 };
 type MenuSite = keyof typeof MENU;
@@ -82,6 +84,7 @@ const MENU_AT: Record<MenuSite, number> = {
   up: DEMO + 0x100,
   down: DEMO + 0x200,
   confirm: DEMO + 0x300,
+  top: DEMO + 0x380,
   draw: DEMO + 0x400,
 };
 
@@ -362,12 +365,14 @@ test("the install option is never read, and the title has no DOWNLOAD or DATA IN
     [load("toggle")]: OFF,
   });
   assert.equal(copy.readUInt32LE(at(PLACE.loader + 12)), 0x54400004);
-  // The Game Menu: four entries.
+  // The Game Menu: four entries, from y 88 and 40 apart, as FUComplete has them.
   assert.deepEqual(changes(g.demoTask.ovl.reader.buf, demo, DEMO), {
     [(MENU_AT.up + 12).toString(16)]: 0x24020003,
     [(MENU_AT.down + 4).toString(16)]: 0x28420004,
     [(MENU_AT.confirm + 4).toString(16)]: 0x2c410004,
+    [(MENU_AT.top + 12).toString(16)]: 0x24100058,
     [(MENU_AT.draw + 4).toString(16)]: 0x2a430004,
+    [(MENU_AT.draw + 16).toString(16)]: 0x26100028,
   });
   checkOptions(new OptionsRun(g.optionTask, options));
   assert.match(dataInstallReport(result).summary ?? "", /off/);
@@ -588,6 +593,23 @@ for (const region of ["EU", "US", "JP"] as const) {
     },
   );
 }
+
+const [jp, fuc] = [realDisc("JP"), realDisc("FUC")];
+test(
+  "JP's Game Menu ends up as FUComplete's, but for the confirm's count, which FUComplete leaves at six",
+  { skip: jp.skip ?? fuc.skip },
+  async () => {
+    const [loaded, fucLoaded] = [await loadDisc(jp.path), await loadDisc(fuc.path)];
+    const edits = new Edits(loaded);
+    patchDataInstall(loaded, edits);
+    const { loadBase } = loaded.demoTask!.ovl;
+    const { confirm } = findMenu(loaded.demoTask!) as Sites["menu"];
+    assert.deepEqual(
+      changes(edits.overlay(loaded.demoTask!), fucLoaded.demoTask!.ovl.reader.buf, loadBase),
+      { [(confirm + 4).toString(16)]: 0x2c410006 },
+    );
+  },
+);
 
 const eu = realDisc("EU");
 test(
