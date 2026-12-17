@@ -166,7 +166,7 @@ export function toRelease(version: string, changes: readonly Change[], intro?: s
   };
 }
 
-/** Each kind's heading in release notes, on GitHub and the patch notes page. */
+/** Each kind's heading in release notes, in Markdown and on the patch notes page. */
 export const CHANGE_HEADINGS: Record<ChangeKind, string> = {
   feature: "New",
   change: "Changed",
@@ -174,7 +174,7 @@ export const CHANGE_HEADINGS: Record<ChangeKind, string> = {
   misc: "Other",
 };
 
-/** `release`'s notes for its GitHub release, in Markdown that Discord reads too. */
+/** `release`'s notes in Markdown, for its pull request and Discord. */
 export function releaseNotes(release: Release): string {
   const sections = CHANGE_KINDS.flatMap((kind) => {
     const lines = release.changes
