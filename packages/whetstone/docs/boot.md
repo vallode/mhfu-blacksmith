@@ -152,7 +152,10 @@ in PPSSPP the village loaded no faster with it.
 The patch turns both reads of the byte into `li $v0, 0`, the loader's and
 the Options toggle's (EU 0x08839C88, which starts an install when it's
 on), as FUComplete's EBOOT has them (JP 0x0884DE28 and 0x08839D04). So
-nothing is read from an install, even for a save that has it on.
+nothing is read from an install, even for a save that has it on. The loader's read is also one of the words
+[Faster loading](loading.md#faster-loading) changes, to the same word, so
+either patch alone keeps the install out; this one also covers discs
+without Faster loading.
 
 And the title screen no longer offers it, or DOWNLOAD, as on FUComplete
 (whose own loader builds those menus anew):
