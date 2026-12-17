@@ -10,6 +10,8 @@
  */
 /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
 INIT(swap_confirm)
+/* Before send-all and every other feature that reads the pad, which its page keeps the buttons from. */
+INIT(hunt_stats)
 /* Before the menu, whose draw they make the game's call ahead of. */
 INIT(send_all)
 INIT(quest_end)
@@ -90,6 +92,8 @@ INIT(area_exits)
 INIT(wounds)
 /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
 INIT(pact_hits)
+/* After those too, and the menu, to which it adds its entries. */
+INIT(hunt_stats_hits)
 INIT(true_values)
 INIT(sharpness_edge)
 /* After the improve pips, which draw the smithy's grid first. */

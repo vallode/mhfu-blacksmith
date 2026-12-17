@@ -98,6 +98,7 @@ import { chefDuel } from "./patches/chef-duel.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
 import { pouchSlots } from "./patches/pouch-slots.js";
+import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { eventQuests } from "./patches/event-quests.js";
 import { wardrobe } from "./patches/wardrobe.js";
@@ -357,6 +358,7 @@ export const MENU_FEATURES = {
     easyGathering,
     sharpnessEdge,
     intro,
+    huntStats,
   ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [
@@ -471,6 +473,9 @@ export const CALL_ORDER = [
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",
+  // After the welcome window and the perks, whose town and gathering calls it shares; hunt-stats.c
+  // knows its calls by their targets.
+  huntStats,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

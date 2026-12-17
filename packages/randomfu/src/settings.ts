@@ -1736,6 +1736,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "guild.perks": false,
   "quests.alternativeGoals": false,
   "quests.endless": false,
+  "quests.huntStats": false,
   "quests.liverOfLegend": false,
   "quests.overrun": false,
   "quests.sharedUrgents": false,

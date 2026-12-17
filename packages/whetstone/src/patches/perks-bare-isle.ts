@@ -68,6 +68,17 @@ export interface BareIsle {
   externs: Record<string, number>;
 }
 
+/** The roll's invincibility code and its calls, or why they can't be found. */
+export function findRollCalls(gameTask: LoadedOverlay): HookCall[] | string {
+  const game = gameTask.ovl.reader.buf;
+  const gameCode = { offset: 0, vaddr: gameTask.ovl.loadBase, size: game.length };
+  const [roll] = findUnique(game, gameCode, [ROLL_SIGNATURE], maskImmediates);
+  if (roll == null) return "this game's roll invincibility code doesn't match";
+  const calls = jalsTo(game, gameCode, roll);
+  if (calls.length === 0) return "this game's roll invincibility code isn't called";
+  return calls.map((call) => ({ call, target: roll, overlay: gameTask }));
+}
+
 /** The Bare Isle perks' calls and externs, or why they can't be found. */
 export function prepareBareIsle(
   vanillaEboot: Buffer,
@@ -81,8 +92,9 @@ export function prepareBareIsle(
   const game = gameTask.ovl.reader.buf;
   const gameBase = gameTask.ovl.loadBase;
   const gameCode = { offset: 0, vaddr: gameBase, size: game.length };
-  const [roll] = findUnique(game, gameCode, [ROLL_SIGNATURE], maskImmediates);
-  if (roll == null) return "this game's roll invincibility code doesn't match";
+  // The roll's calls: the blob makes each, then raises the timer for Skin and Bone.
+  const rollCalls = findRollCalls(gameTask);
+  if (typeof rollCalls === "string") return rollCalls;
 
   // The has_skill calls that ask one of our skills. The skill is usually the
   // `li $a1` in the call's delay slot; the EU stamina code's two Runner
@@ -126,15 +138,11 @@ export function prepareBareIsle(
     return "this game's stamina, potential or evade skill checks don't match";
   }
 
-  // The roll's calls: the blob makes each, then raises the timer for Skin and Bone.
-  const rollCalls = jalsTo(game, gameCode, roll);
-  if (rollCalls.length === 0) return "this game's roll invincibility code isn't called";
-
   return {
-    calls: [...skillCalls, ...rollCalls.map((call) => ({ call, target: roll, overlay: gameTask }))],
+    calls: [...skillCalls, ...rollCalls],
     externs: {
       rf_has_skill: hasSkill,
-      rf_roll: roll,
+      rf_roll: rollCalls[0]!.target,
       rf_perks_bare_isle: 1,
       rf_perks_bare_isle_skills: skillCalls.length,
       rf_perks_bare_isle_rolls: rollCalls.length,
