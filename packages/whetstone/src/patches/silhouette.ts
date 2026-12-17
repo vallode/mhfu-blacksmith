@@ -18,6 +18,9 @@
  * - Layer 5 (32 buckets) has the solid things that move: monsters, hunters,
  *   Felynes. Terrain is in the layers before it, grass, water and effects in
  *   those after. An object fading out goes in layer 7 instead.
+ * - Layer 6 (8 buckets) has the meshes of the stage's second model (its pack's
+ *   entry 2, an object a mesh): water, and the wet sand around it, which is
+ *   opaque and drawn over what layer 5 left.
  * - Every object's draw writes GE commands where an EBOOT global points
  *   (EU 0x089CC000): for a hunter about 2500 words, a run of matrices,
  *   materials and calls to the model's own lists of triangles in video
@@ -37,9 +40,15 @@ export type Silhouette = WhetstoneSettings["hud.silhouette"];
 /** In the blob's order, `off` first. */
 export const SILHOUETTES: readonly Silhouette[] = ["off", "white", "blue", "green", "gold", "red"];
 
-/** The layer the blob looks in, and its buckets (`blob/silhouette.c`'s SOLID and BUCKETS). */
-const SOLID = 5;
-const BUCKETS = 32;
+/**
+ * The buckets of the layers the blob adds to: 5 for the silhouette
+ * (`blob/silhouette.c`'s SOLID), 6 for the area exit glow
+ * (`blob/area-exits.c`'s GROUND).
+ */
+const LAYER_BUCKETS = [
+  [5, 32],
+  [6, 8],
+] as const;
 
 /** The scene's draw, its first words: `addiu $sp, -0x70` and the registers it saves. */
 export const DRAW_WORDS = [0x27bdff90, 0xafbf002c, 0xafb70028, 0xafb60024, 0xafb50020] as const;
@@ -110,9 +119,10 @@ export function prepareSilhouette(
   const [lui, addiu] = [at(layers[0]!), at(layers[0]! + 4)];
   // `lui $v0; addiu $v0, $v0`: the counts' address.
   if (maskImmediates(lui) !== 0x3c020000 || maskImmediates(addiu) !== 0x24420000) return noMatch;
-  const count = hiLo(lui, addiu) + SOLID;
-  const word = at(count & ~3);
-  if (((word >>> ((count & 3) * 8)) & 0xff) !== BUCKETS) return noMatch;
+  for (const [layer, buckets] of LAYER_BUCKETS) {
+    const count = hiLo(lui, addiu) + layer;
+    if (((at(count & ~3) >>> ((count & 3) * 8)) & 0xff) !== buckets) return noMatch;
+  }
 
   const calls = jalsTo(vanillaEboot, segment, draw);
   if (calls.length !== 1) return noMatch;
