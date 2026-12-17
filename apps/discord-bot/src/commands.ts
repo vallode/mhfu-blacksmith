@@ -16,6 +16,7 @@ import { LINK_COMMAND, UNLINK_COMMAND } from "./link.js";
 import { LIVE_ROLES_COMMAND } from "./live-roles.js";
 import { MARK_COMMAND, MARK_OPTIONS } from "./marks.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
+import { SHORTCUT_COMMANDS } from "./shortcuts.js";
 import { COLOR_COMMAND, COLOR_ROLES, PLAYTEST_COMMAND } from "./roles.js";
 
 const nameOption = (description: string) => ({
@@ -149,4 +150,6 @@ export const COMMANDS = [
     name: MESSAGE_LOOKUP,
     description: "",
   },
+  // /shortcut and Save as shortcut, for moderators (shortcuts.ts).
+  ...SHORTCUT_COMMANDS,
 ] as const;
