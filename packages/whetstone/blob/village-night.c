@@ -86,6 +86,9 @@ extern const u8 rf_night_lights_b[];
 extern u8 *const rf_night_music[];   /* global holding the music object */
 extern const u8 rf_night_play[];     /* play(music, channel, track, volume) */
 extern const u8 rf_night_volume[];   /* volume(music, channel, frames, volume) */
+/* lobby_task's Village -> House and House -> Village door entries' flags. */
+extern u8 rf_night_door_a[];
+extern u8 rf_night_door_b[];
 
 #define SKY_LAYER 2
 #define SOLID 5
@@ -97,6 +100,8 @@ extern const u8 rf_night_volume[];   /* volume(music, channel, frames, volume) *
 #define HALL_STAGE 0x55
 
 #define UNCACHED 0x40000000u
+/* A door flag: the stage change keeps the loaded map pack. */
+#define DOOR_KEEP_MAP_PACK 0x08u
 
 /* How much of the baked building shadows' strength the night keeps, in 256ths. */
 #define SHADOW_KEEP 80u
@@ -633,6 +638,27 @@ static void resolve_pending(void) {
   }
 }
 
+/* Whether the loaded map pack was graded for night. */
+static u8 pack_at_night;
+
+/*
+ * The Village <-> House doors share the loaded map pack by day, as on a plain
+ * disc. While the pack is graded for night, or a night is rolled, each stage
+ * loads its own: the House is graded as the House, and day or night shows as
+ * soon as the hunter steps out.
+ */
+static void night_doors(void) {
+  u8 *doors[2] = {rf_night_door_a, rf_night_door_b};
+  static const u16 to[2] = {HOUSE_STAGE, POKKE_STAGE};
+  u32 keep = !pack_at_night && !is_night();
+  for (u32 i = 0; i < 2u; i++) {
+    /* Only while lobby_task is loaded: an entry starts with the stage it leads to. */
+    if (get_u16(doors[i] - 2) != to[i]) continue;
+    if (keep) *doors[i] |= DOOR_KEEP_MAP_PACK;
+    else *doors[i] &= (u8)~DOOR_KEEP_MAP_PACK;
+  }
+}
+
 /* Roll a 1-in-3 chance for Pokke Village to be at night next visit. */
 void rf_village_night_roll(void) {
   struct rf_save_data *d = rf_save_data();
@@ -644,6 +670,7 @@ void rf_village_night_roll(void) {
   x ^= x << 5;
   rng_state = x ? x : 1u;
   d->village_night = (rng_state % 3u == 0u) ? 1u : 0u;
+  night_doors();
 }
 
 /* --- Runtime in-place night transform of st139.pac / st066.pac in RAM --- */
@@ -2020,9 +2047,11 @@ static void on_menu(u8 *arg) {
     roll_after_quest();
     u8 *pac = (u8 *)m->args[1];
     u32 reload = m->args[2];
-    if (pac && reload && game_save && is_night()) {
-      apply_night_pac(pac, get_u16(game_save + SAVE_STAGE));
+    if (pac && reload) {
+      pack_at_night = game_save && is_night();
+      if (pack_at_night) apply_night_pac(pac, get_u16(game_save + SAVE_STAGE));
     }
+    night_doors();
     return;
   }
   if (m->game == rf_night_bed_poll && !m->handled) {

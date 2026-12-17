@@ -594,6 +594,25 @@ struct rf_save_data *rf_save_data(void);
 struct rf_save_more *rf_save_more(void);
 
 /*
+ * The town bank (runtime.c; docs/code-loader.md, "The town bank"): memory
+ * the town (lobby_task.ovl) leaves free and a quest (game_task.ovl) fills.
+ * Zeroed statics declared between RF_TOWN_BEGIN and RF_TOWN_END go there, as
+ * do a feature's town tables (LoaderPart.town); a disc without a bank links
+ * them with the rest. Each time the town loads, the runtime reads the bank's
+ * tables in from the disc and zeroes its statics.
+ *
+ * Code may read or write them only while rf_town_ready(): the bank holds
+ * this load's bytes, and the town is still loaded. Otherwise the memory is a
+ * quest's (or another overlay's on its way in). It's checked each frame, as
+ * it goes false at once when another overlay starts to load. Anything kept
+ * outside the bank that says what's in it (a count of what was made there)
+ * must go with it: put it in the bank too.
+ */
+#define RF_TOWN_BEGIN _Pragma("clang section bss=\".town\"")
+#define RF_TOWN_END _Pragma("clang section bss=\"\"")
+int rf_town_ready(void);
+
+/*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:
  * the game takes it as paused, without the pause's dimming, which the loader
  * patches to draw for 1 only (src/patches/photo.ts).

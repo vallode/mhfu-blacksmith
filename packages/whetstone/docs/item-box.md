@@ -39,3 +39,28 @@ elsewhere, which `src/patches/put-all.ts` finds with Harvest all's finder):
   ([Send All to Item Box](quests.md#send-all-to-item-box)'s), which stacks onto
   the box's stacks first and gives back what didn't fit, after the game's
   `can_store` check. Then the item bar is refreshed, as Put In does.
+
+## Quick Put In
+
+`box.quickPutIn`: the Item Box's Put In Item goes straight back to the pouch list
+after a stack goes in, without stopping on the box's page that says "Item
+deposited.", so each stack takes one press, not two. When the box is full and
+only part of a stack fits, the page still shows "Item Box is full." and waits
+for the button. It's a static patch of six words in `lobby_task`, no blob
+code, so it goes in without the START menu entry.
+
+What it found (`lobby_task.ovl`, EU 0x09ADD070; US, JP and FUC have the
+same code elsewhere, which `src/patches/menu-speed.ts` finds by its words):
+
+- The run's step is the menu's `+0x39`. In step 0, × on a pouch slot puts
+  the stack in the box (△ picks how many first), sets `+0x5C` to 1 when it all
+  went in and 2 when the box was full, shows that message, sets the page bit
+  (`+0x30` bit 0) and moves to step 1 (EU 0x09ADD72C).
+- Step 1 (EU 0x09ADD7C4) shows the box at the item's page (L and R turn it)
+  and waits for × or ○, which clear the message, the step, the page bit and
+  `+0x3A` (the quantity picker), and play the window's sound.
+- The patch rewrites the six words that set the page bit and the step: when
+  `+0x5C` is 1, they branch straight to step 1's code for the button, as if it
+  had been pressed in the same frame. Seen in PPSSPP on the EU disc: × put a
+  stack in and the next × the stack below. The cursor stays on the emptied
+  slot, as it does after the page.

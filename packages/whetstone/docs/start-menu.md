@@ -157,6 +157,46 @@ chosen set's and writes the 8 icon cells when they differ; the START menu
 and Swap × and ○ write them at once.
 Not yet seen in game.
 
+## Faster held D-pad
+
+`mods.fastRepeat`: holding a direction in a menu starts repeating after 8
+frames (267 ms) rather than 13 (433 ms), and then repeats every 2 frames
+(15 a second) rather than every 3 (10 a second). Long lists, the Item Box
+and shop quantities scroll faster. A static patch of two words in the
+EBOOT's pad read, no blob code.
+
+What it found (the EBOOT, EU; US, JP and FUC have the same code elsewhere,
+which `src/patches/menu-speed.ts` finds by its words):
+
+- The pad read (EU 0x08868F50) keeps the held, pressed, released and
+  repeating buttons (EU 0x08A62C68 to 0x08A62C74). While the held buttons
+  stay the same, the pad's `+0x14` counts frames; at 13 (`slti $at, $v1, 13`,
+  EU 0x088693A4) the held buttons repeat and the count goes back to 10 (`li
+$v1, 10`, EU 0x088693B0). The patch makes those 8 and 6.
+- Menus read the pressed buttons and the repeating d-pad through one function
+  (EU 0x0884FB6C, 93 calls); a few menus in town and in quests (`game_sub`) read the repeat word
+  themselves, so they repeat faster too. Seen in PPSSPP on the EU disc: holding ↑ on a shop's quantity
+  went from 1 to 58 in four seconds, not 38.
+
+## Instant NPC text
+
+`mods.instantText`: what people say in the village and the Gathering Hall
+(shops, the Guild, the Chief) shows a whole page in the frame it opens, not
+a letter at a time, so one × turns each page where it took two (one to
+finish the page, one to turn it). A static patch of six words in the EBOOT,
+no blob code.
+
+What it found (the EBOOT, EU; US, JP and FUC have the same code elsewhere):
+
+- The town's talk window (EU 0x0883095C, called only from `lobby_task`, 20
+  calls) shows a letter for every 3 frames (`li $a1, 3`, EU 0x08830A58),
+  and waits 15 after a full stop or a question mark (ASCII or full width)
+  and 8 after a Japanese comma, so a 115-letter shop greeting took about 12
+  seconds. × shows the rest of the page and the next × turns it.
+- The patch makes each wait 0, so every letter of the page shows at once.
+  Seen in PPSSPP on the EU disc: the greeting showed whole, and one × opened
+  the shop's Buy and Sell.
+
 ## Light sensitivity mode
 
 **Light sensitivity mode** (`mods.lightSensitivity`,

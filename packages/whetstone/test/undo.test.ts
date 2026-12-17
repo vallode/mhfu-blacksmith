@@ -67,6 +67,7 @@ function sampleRecord(): UndoRecord {
     patchedSectors: 31,
     entries: [{ sector: 5, hash: 0x12345678 }],
     originals,
+    plain: null,
   };
 }
 
@@ -92,6 +93,7 @@ test("encodeUndo and decodeUndo round-trip a record, padding and all", () => {
       { sector: 40, hash: 0x01020304 },
     ],
     originals,
+    plain: null,
   };
   const decoded = decodeUndo(encodeUndo(record));
   assert.equal(decoded.version, record.version);
@@ -111,6 +113,7 @@ test("encodeUndo round-trips an empty list of held sectors", () => {
     patchedSectors: 2,
     entries: [],
     originals: Buffer.alloc(0),
+    plain: null,
   };
   const decoded = decodeUndo(encodeUndo(record));
   assert.equal(decoded.version, "v");
@@ -143,9 +146,9 @@ test("decodeUndo refuses something that isn't a record at all", () => {
 
 test("decodeUndo refuses a format it doesn't read, with the hash kept good", () => {
   const newer = Buffer.from(encodeUndo(sampleRecord()));
-  newer.writeUInt32LE(2, 0x08);
+  newer.writeUInt32LE(3, 0x08);
   fixHash(newer);
-  assert.throws(() => decodeUndo(newer), undoError(/format 2 is newer/));
+  assert.throws(() => decodeUndo(newer), undoError(/format 3 is newer/));
 });
 
 test("decodeUndo refuses a record damaged after its header", () => {

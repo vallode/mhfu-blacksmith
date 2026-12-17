@@ -17,20 +17,25 @@
  *   pnpm build
  *
  * The link-preview tags need absolute URLs, so `%SITE_URL%` in the pages is
- * filled in, and the picture they show (social-card.png, drawn by
- * social-card.mts) is copied in.
+ * filled in, as are `%CARD%` and `%CARD_ALT%`, the picture they show and its
+ * alt text: social-card.png (drawn by
+ * social-card.mts), or on the patch notes a release's own, drawn here
+ * (release-card.ts).
  *
  * It imports TypeScript (whetstone), so it runs under tsx:
  * `node --import tsx build.mjs`.
  */
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import postcss from "postcss";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { shimmed } from "./bundle.ts";
+import { escape } from "./html.ts";
 import { patchNoteReleases, patchNotesHtml, releasePage, releaseTitleHtml } from "./patch-notes.ts";
+import { releaseCard, releaseCardAlt } from "./release-card.ts";
 import { roadmapHtml, roadmapUpdatedHtml } from "./roadmap.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
@@ -53,23 +58,25 @@ await build({
 // Parsed rather than pattern-matched, so the file's formatting doesn't matter.
 const globals = postcss.parse(readFileSync(path.join(site, "src", "app", "globals.css"), "utf8"));
 
-/** The site's design tokens: every custom property declared directly in its `@theme` block. */
+/** The site's design tokens: every custom property declared directly in its `@theme` block, with its value. */
 function siteTokens() {
   let theme;
   globals.walkAtRules("theme", (rule) => {
     theme = rule;
   });
   if (!theme) throw new Error("Couldn't find the @theme block in globals.css");
-  const tokens = (theme.nodes ?? [])
-    .filter((node) => node.type === "decl" && node.prop.startsWith("--"))
-    .map((decl) => `${decl.prop}: ${decl.value};`);
-  if (!tokens.some((t) => t.startsWith("--color-stat:"))) {
+  const tokens = new Map(
+    (theme.nodes ?? [])
+      .filter((node) => node.type === "decl" && node.prop.startsWith("--"))
+      .map((decl) => [decl.prop, decl.value]),
+  );
+  if (!tokens.has("--color-stat")) {
     throw new Error("The @theme block in globals.css has no colour tokens");
   }
   return tokens;
 }
 
-/** The image of one of the site's `@utility` rules (its in-game frames). */
+/** The image of one of the site's `@utility` rules (its in-game frames and chain). */
 function utilityImage(name) {
   let url;
   globals.walkAtRules("utility", (rule) => {
@@ -85,10 +92,13 @@ function utilityImage(name) {
 const images = {
   "--image-card-frame": utilityImage("card-frame"),
   "--image-card-frame-teal": utilityImage("card-frame-teal"),
+  // For the link-preview pictures (social-card.mts).
+  "--image-divider-tile": utilityImage("divider-tile"),
 };
+const tokens = siteTokens();
 const rootRule = [
   ":root {",
-  ...siteTokens().map((t) => `  ${t}`),
+  ...Array.from(tokens, ([name, value]) => `  ${name}: ${value};`),
   ...Object.entries(images).map(([name, url]) => `  ${name}: url("${url}");`),
   "}",
 ].join("\n");
@@ -140,11 +150,47 @@ const generated = {
     "<!--UPDATED-->": () => roadmapUpdatedHtml(),
   },
 };
-/** One more page per release, from the patch notes page: [file, its release's version]. */
-const releasePages = patchNoteReleases(RELEASES).map((r) => [releasePage(r.version), r.version]);
-for (const [page, href, version] of [
-  ...Object.entries(pages).map(([page, href]) => [page, href, undefined]),
-  ...releasePages.map(([page, version]) => [page, "patch-notes.html", version]),
+
+// ---------------------------------------------------------------- the link-preview pictures
+
+/**
+ * Writes a picture into dist/images/. Gives its path, with a hash of its
+ * content as Discord and others keep a picture by its address, and its alt.
+ */
+function writeCard(name, bytes, alt) {
+  mkdirSync(path.join(dist, "images"), { recursive: true });
+  writeFileSync(path.join(dist, "images", name), bytes);
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+  return { src: `images/${name}?v=${hash}`, alt };
+}
+/** The value of one of the site's colour tokens ("gem-cyan"). */
+function siteColor(token) {
+  const value = tokens.get(`--color-${token}`);
+  if (!value) throw new Error(`globals.css has no --color-${token}`);
+  return value;
+}
+const socialCard = writeCard(
+  "social-card.png",
+  readFileSync(path.join(web, "social-card.png")),
+  "Whetstone: a Monster Hunter Freedom Unite overhaul. Perks, Challenges, Expanded Online, QoL.",
+);
+/** One more page per release, from the patch notes page, newest first: [file, its release's version, its card]. */
+const releasePages = [];
+for (const release of patchNoteReleases(RELEASES)) {
+  const page = releasePage(release.version);
+  const card = writeCard(
+    page.replace(/\.html$/, ".jpg"),
+    await releaseCard(release, siteColor),
+    releaseCardAlt(release),
+  );
+  releasePages.push([page, release.version, card]);
+}
+/** The pages with a picture other than social-card.png: the list of releases has the newest's. */
+const cards = { "patch-notes.html": releasePages[0]?.[2] };
+
+for (const [page, href, version, card = socialCard] of [
+  ...Object.entries(pages).map(([page, href]) => [page, href, undefined, cards[page]]),
+  ...releasePages.map(([page, version, card]) => [page, "patch-notes.html", version, card]),
 ]) {
   const source = readFileSync(path.join(web, version ? "patch-notes.html" : page), "utf8")
     .replace(/Patch notes — Whetstone/g, version ? `${version} — Patch notes — Whetstone` : "$&")
@@ -202,7 +248,9 @@ for (const [page, href, version] of [
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
     .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`)
-    .replaceAll("%SITE_URL%", siteUrl);
+    .replaceAll("%SITE_URL%", siteUrl)
+    .replaceAll("%CARD%", card.src)
+    .replaceAll("%CARD_ALT%", escape(card.alt));
   writeFileSync(path.join(dist, page), html);
 }
 
@@ -260,8 +308,6 @@ copyFileSync(
   fileURLToPath(import.meta.resolve("whetstone/assets/ICON0.PNG")),
   path.join(dist, "images", "ICON0.PNG"),
 );
-// The link-preview picture (og:image), drawn by social-card.mts.
-copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
 // What crawlers may fetch: the about page, FAQ, patch notes and roadmap. The builder sits behind the invite gate.
 writeFileSync(

@@ -27,7 +27,7 @@
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
  */
-import type { Edits } from "../edits.js";
+import type { CaveRoom, Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import {
   ADDIU,
@@ -258,32 +258,60 @@ export class GuildCardSpace {
     this.commitFn();
   }
 
-  /** Cave words not yet handed out. */
+  /** The most words one `allocateCave` can still hand out: the cave's, or a freed room's. */
   get freeCaveWords(): number {
-    return (this.caveEnd - this.caveNext) / 4;
+    return Math.max((this.caveEnd - this.caveNext) / 4, ...this.edits.caveRooms.map(roomFree));
   }
 
-  /** Reserves `words` cave words and returns their vaddr; throws if they don't fit. */
+  /**
+   * Reserves `words` words and returns their vaddr: from the cave while they
+   * fit there, then from the first room given with `addCaveRoom` they fit
+   * in. Throws if they fit nowhere.
+   */
   allocateCave(words: number): number {
     const at = this.caveNext;
-    if (at + words * 4 > this.caveEnd) {
+    if (at + words * 4 <= this.caveEnd) {
+      this.caveNext += words * 4;
+      return at;
+    }
+    const room = this.edits.caveRooms.find((r) => roomFree(r) >= words);
+    if (!room) {
       throw new Error(
-        `The Guild Card cave has ${(this.caveEnd - at) / 4} free words, ${words} asked for`,
+        `The Guild Card cave and its rooms have at most ${this.freeCaveWords} free words in one place, ${words} asked for`,
       );
     }
-    this.caveNext += words * 4;
-    return at;
+    const from = room.next;
+    room.next += words * 4;
+    return from;
   }
 
-  /** Writes code at a vaddr inside the cave. */
+  /** Writes code at a vaddr inside the cave or a room. */
   writeCave(at: number, words: readonly number[]): void {
-    if (at < this.caveStart || at + words.length * 4 > this.caveEnd) {
+    const end = at + words.length * 4;
+    const fits = (from: number, to: number) => at >= from && end <= to;
+    if (
+      !fits(this.caveStart, this.caveEnd) &&
+      !this.edits.caveRooms.some((r) => fits(r.from, r.to))
+    ) {
       throw new Error(`Cave write at 0x${at.toString(16)} is outside the cave`);
     }
     const out = this.edits.eboot();
     const offset = this.segment.offset + (at - this.segment.vaddr);
     words.forEach((w, k) => out.writeUInt32LE(w >>> 0, offset + k * 4));
   }
+}
+
+const roomFree = (r: CaveRoom): number => (r.to - r.next) / 4;
+
+/**
+ * Gives `[from, to)` (vaddrs in the EBOOT's code) to `edits`' Guild Card
+ * cave, for `allocateCave` once the cave itself is full: code the patch that
+ * calls this has made sure the game can't reach. Call it before the code
+ * loader takes its words.
+ */
+export function addCaveRoom(edits: Pick<Edits, "caveRooms">, from: number, to: number): void {
+  if (from % 4 !== 0 || to <= from) throw new Error("A cave room is whole words");
+  edits.caveRooms.push({ from, to, next: from });
 }
 
 const spaces = new WeakMap<Edits, GuildCardSpace>();

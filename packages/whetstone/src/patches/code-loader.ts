@@ -42,7 +42,7 @@
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
  */
-import { HEADER, linkBlob } from "../blob/link.js";
+import { type BlobTable, HEADER, linkBlob, TownRoomError } from "../blob/link.js";
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
@@ -67,6 +67,7 @@ import {
   type QuestLoadSites,
 } from "./game-hooks.js";
 import { GAME_CARDS, KEPT_CARDS, prepareGuildCardSpace } from "./guild-card-space.js";
+import { townRoom } from "./town-bank.js";
 import {
   ADDIU,
   ADDU,
@@ -114,7 +115,7 @@ export const NIDS = {
 export type Imports = Record<keyof typeof NIDS, number>;
 
 /** The most the blob may take after the game's own memory. */
-export const BLOB_ROOM = 0x1b0000;
+export const BLOB_ROOM = 0x1a9000;
 /** The kernel hands out memory in 256-byte units. */
 const BLOCK_ALIGN = 0x100;
 
@@ -376,7 +377,14 @@ export interface CodeLoaderOptions {
   /** The blob's externs that are found per disc. */
   externs?: Readonly<Record<string, number>>;
   /** Tables built per disc, linked after the code under these names (`linkBlob`). */
-  data?: Readonly<Record<string, Buffer>>;
+  data?: Readonly<Record<string, BlobTable>>;
+  /**
+   * The town bank (`town-bank.ts`): with it, the objects' `.town` sections
+   * and `tables` go in the memory `lobby_task` leaves free. The caller hooks
+   * the overlay loader's call the blob reads it after (`findTownSites`), and
+   * gives its externs.
+   */
+  town?: { lobbyTask: LoadedOverlay; tables: Readonly<Record<string, BlobTable>> };
 }
 
 /** The hook code (`assembleHooks`) in the blob, which the game's calls go to. */
@@ -387,9 +395,19 @@ export interface CodeLoaderReport extends Report {
 }
 
 /**
+ * A blob past `BLOB_ROOM`, or a loader past the cave's free words: no disc is
+ * made, rather than one that leaves features out. See "Room" in
+ * `docs/code-loader.md`.
+ */
+export class LoaderRoomError extends Error {
+  override name = "LoaderRoomError";
+}
+
+/**
  * Adds the loader to the EBOOT and the linked blob to the disc. The report
  * says whether it was applied: it isn't when the EBOOT wasn't loaded or any
- * code doesn't match.
+ * code doesn't match. A blob or loader too big for its room throws
+ * (`LoaderRoomError`), having changed nothing.
  */
 export function addCodeLoader(
   vanillaEboot: Buffer | null,
@@ -464,15 +482,35 @@ export function addCodeLoader(
     placed.code.forEach((w, k) => out.writeUInt32LE(w, k * 4));
     return out;
   };
-  const blob = linkBlob(
-    options.objects,
-    blobAddress,
-    { ...(imports as Imports), ...options.externs },
-    Infinity,
-    { ...options.data, ...(hooks && { [HOOK_CODE]: placeHookCode }) },
-  );
+  const bank = options.town && townRoom(options.town.lobbyTask, gameSub);
+  let blob: ReturnType<typeof linkBlob>;
+  try {
+    blob = linkBlob(
+      options.objects,
+      blobAddress,
+      {
+        ...(imports as Imports),
+        ...options.externs,
+        ...(bank && { rf_town_region: bank.region }),
+      },
+      Infinity,
+      { ...options.data, ...(hooks && { [HOOK_CODE]: placeHookCode }) },
+      bank && options.town && { at: bank.at, room: bank.room, tables: options.town.tables },
+    );
+  } catch (error) {
+    // A bank too big for its room is a blob too big for its own.
+    if (!(error instanceof TownRoomError)) throw error;
+    throw new LoaderRoomError(
+      `${error.message}: no disc is made. Turn options off, or see "The town bank" in ` +
+        `Whetstone's docs/code-loader.md.`,
+    );
+  }
   if (blob.image.length > BLOB_ROOM) {
-    return skipped(`the blob is ${blob.image.length} bytes, and ${BLOB_ROOM} are free`);
+    throw new LoaderRoomError(
+      `The blob is ${blob.image.length} bytes, ${blob.image.length - BLOB_ROOM} past its room ` +
+        `(BLOB_ROOM, ${BLOB_ROOM}): no disc is made. Turn options off, or see "Room" in ` +
+        `Whetstone's docs/code-loader.md.`,
+    );
   }
   const room = Math.ceil(blob.image.length / BLOCK_ALIGN) * BLOCK_ALIGN;
   const addresses: LoaderAddresses = {
@@ -488,7 +526,10 @@ export function addCodeLoader(
   const words = assembleLoader(0, addresses).code.length;
   const caveFree = space.freeCaveWords;
   if (words > caveFree) {
-    return skipped(`the loader needs ${words} cave words, and ${caveFree} are free`);
+    throw new LoaderRoomError(
+      `The code loader needs ${words} words of the Guild Card cave, and ${caveFree} are free: ` +
+        `no disc is made. See "If the cave runs out" in Whetstone's docs/code-loader.md.`,
+    );
   }
   space.commit();
   const at = space.allocateCave(words);
@@ -500,9 +541,10 @@ export function addCodeLoader(
   for (const site of sites.boot) out.writeUInt32LE(jalTo(loader.afterBoot), site);
   for (const site of sites.loads) out.writeUInt32LE(jalTo(loader.afterLoad), site);
   for (const site of sites.newGame) out.writeUInt32LE(jalTo(loader.afterNewGame), site);
-  edits.discFile(BLOB_ISO_PATH, blob.image);
+  edits.discFile(BLOB_ISO_PATH, blob.file);
 
   const hex = (n: number) => `0x${n.toString(16)}`;
+  const { town } = blob;
   if (hooks && entries) {
     const { stubs, questLoad, hit, menus, calls: callEntries, pick } = entries;
     for (const [k, entry] of entryHooks.entries()) {
@@ -541,8 +583,13 @@ export function addCodeLoader(
     title: TITLE,
     notes: [
       `A ${blob.image.length}-byte blob from ${BLOB_ISO_PATH} is loaded at ${hex(blobAddress)}, after the game's own memory, at boot and again after every save load and new game. The game keeps up to ${KEPT_CARDS} received Guild Cards: the last ${GAME_CARDS - KEPT_CARDS} of its ${GAME_CARDS} slots hold Whetstone's save data.`,
+      ...(town && bank
+        ? [
+            `A ${town.bytes}-byte town bank (${town.stored.length} of them from the file, after the blob) is read in at ${hex(town.at)} each time the town loads, into memory only a quest uses.`,
+          ]
+        : []),
     ],
     lines: [],
-    summary: `${TITLE}: on (blob ${blob.image.length} of ${BLOB_ROOM} bytes at ${hex(blobAddress)}, loader ${hex(at)}, status ${hex(loader.status)}, build ${hex(blob.build)}, cave ${words} of ${caveFree} words)`,
+    summary: `${TITLE}: on (blob ${blob.image.length} of ${BLOB_ROOM} bytes at ${hex(blobAddress)}, ${town && bank ? `town bank ${town.bytes} of ${bank.room} bytes at ${hex(town.at)}, ` : ""}loader ${hex(at)}, status ${hex(loader.status)}, build ${hex(blob.build)}, cave ${words} of ${caveFree} words)`,
   };
 }
