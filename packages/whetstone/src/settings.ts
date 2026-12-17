@@ -615,7 +615,7 @@ const OPTIONS = [
     key: "quests.huntStats",
     section: "Reward screen",
     label: "Hunt statistics",
-    help: "A page of statistics opens with the reward screen, with a column for each hunter and Comrade: damage and its share, criticals, weak points, status, damage taken, carves, distance and more.",
+    help: "SELECT on the reward screen opens a page of statistics, with a column for each hunter and Comrade: damage and its share, criticals, weak points, status, damage taken, carves, distance and more.",
     points: [
       "The START menu has it too: in a quest for the hunt so far, in the village and the Gathering Hall for the last one",
       "Online, it has everyone on the quest who plays with it",
