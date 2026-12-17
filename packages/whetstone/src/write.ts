@@ -3,8 +3,9 @@
  * through the normal decrypting path and checks it matches what was meant.
  */
 import { DataBin } from "./disc/databin.js";
-import type { PatchableImage } from "./disc/image.js";
+import { SECTOR_SIZE, type PatchableImage } from "./disc/image.js";
 import { openQuestFile } from "./disc/quest-file.js";
+import { RESTORED_CIPHER } from "./disc/undo.js";
 import type { Edits } from "./edits.js";
 import { DATA_BIN_PATH, EBOOT_PATH, type GameData } from "./game/load.js";
 
@@ -18,6 +19,8 @@ export interface WriteSummary {
   repointed: string[];
   /** Folders outside the image, left as is (PPSSPP warns about them). */
   outsideFolders: string[];
+  /** DATA.BIN was taken off its cipher (it was encrypted, and `edits.plainDataBin`). */
+  decrypted: boolean;
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -40,11 +43,12 @@ export function repointedLines({ repointed, outsideFolders }: WriteSummary): str
 
 export function writeEdits(image: PatchableImage, game: GameData, edits: Edits): WriteSummary {
   const dataBinEntry = image.stat(DATA_BIN_PATH);
+  const plain = edits.plainDataBin;
   const writeFile = (index: number, plaintext: Buffer): void => {
     image.writeInFile(
       dataBinEntry,
       game.dataBin.offsetOf(index),
-      game.dataBin.encode(index, plaintext),
+      game.dataBin.encode(index, plaintext, plain),
     );
   };
 
@@ -62,6 +66,25 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
     files++;
   }
 
+  // The rest of DATA.BIN, taken off its cipher as the image is read: after
+  // the edited files, which are written whole sectors, so none of them
+  // reads the original's sectors.
+  let decrypted = false;
+  const cipher = plain ? game.dataBin.cipher() : null;
+  if (cipher) {
+    const start = dataBinEntry.lba * SECTOR_SIZE;
+    image.source.transformOriginal({
+      start,
+      end: start + dataBinEntry.size,
+      transform: (bytes, offset) => cipher.decrypt(bytes, offset - start),
+      id: "DATA.BIN cipher taken off",
+      // Over a Whetstone disc stored plain, read as its original: its own bytes.
+      cancels: RESTORED_CIPHER,
+    });
+    game.dataBin.readAsPlain();
+    decrypted = true;
+  }
+
   let eboot: WriteSummary["eboot"] = "unchanged";
   const changedEboot = edits.changedEboot();
   if (changedEboot) {
@@ -74,7 +97,7 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
   // After the disc files: writing one rewrites its whole directory.
   const { repointed, skipped } = image.repointEmptyFilesOutside();
 
-  verify(image, game, edits, repointed);
+  verify(image, game, edits, repointed, decrypted);
   return {
     quests,
     files,
@@ -82,6 +105,7 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
     eboot,
     repointed,
     outsideFolders: skipped,
+    decrypted,
   };
 }
 
@@ -91,6 +115,7 @@ function verify(
   game: GameData,
   edits: Edits,
   repointed: readonly string[],
+  decrypted: boolean,
 ): void {
   const entry = image.stat(DATA_BIN_PATH);
   const base = entry.lba * 2048;
@@ -99,6 +124,9 @@ function verify(
     entry.size,
     game.region,
   );
+  if (decrypted && (written.encrypted || written.fileCount !== game.dataBin.fileCount)) {
+    throw new Error("Read-back check failed for DATA.BIN's table of contents, stored plain");
+  }
   for (const [index, { quest, payload }] of edits.quests) {
     const reread = openQuestFile(written.read(index), game.region).payload;
     if (!reread.equals(payload)) throw new Error(`Read-back check failed for ${quest.path}`);
