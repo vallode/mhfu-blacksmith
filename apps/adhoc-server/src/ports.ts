@@ -34,6 +34,7 @@ export const GAME_PORTS: readonly number[] = [
   EVENTS_PORT,
   PACT_PORT,
   20106, // hall equipment (blob/hall-equipment.c)
+  20107, // hunt statistics (blob/hunt-stats.c)
 ];
 
 const PORT_RANGE = 0x10000;

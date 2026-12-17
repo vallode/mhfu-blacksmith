@@ -147,4 +147,22 @@ static inline char *rf_number(char *p, u32 n) {
   return p;
 }
 
+/*
+ * How a hit (hook 7) landed, as the damage numbers colour it and the hunt
+ * statistics count it. A Comrade's is none of these but fixed.
+ */
+#define RF_HIT_FIXED 1    /* a shell's or bomb's: no affinity and no hitzone */
+#define RF_HIT_CRIT 2
+#define RF_HIT_NEGATIVE 4
+#define RF_HIT_WEAK 8     /* on a weak point */
+static inline u32 rf_hit_look(const struct rf_hit *h, u32 comrade) {
+  if (h->attack[0x1f] == 0x0b) return RF_HIT_FIXED;
+  if (comrade) return 0;
+  const u32 quality = h->attack[RF_ATTACK_QUALITY], roll = h->attack[0x2b]; /* affinity's */
+  const u32 look = roll & 0x80 ? RF_HIT_CRIT : roll & 0x40 ? RF_HIT_NEGATIVE : 0;
+  /* Only a Gunner's shot goes by the hitzone's shot value (+3), not a Blademaster's bounce. */
+  const u32 melee = h->hunter[HUNTER_WEAPON_KIND] == 5;
+  return look | (quality >= 2 || (!quality && !melee && h->zone[3] >= 45) ? RF_HIT_WEAK : 0);
+}
+
 #endif

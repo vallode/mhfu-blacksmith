@@ -65,15 +65,11 @@ static u32 comrade_on(void) {
 /* Monsters. */
 /* The attack record: element flags, and the hit's quality. */
 #define ATTACK_ELEMENT 0x28 /* u16 */
-#define ATTACK_CRIT 0x2b    /* u8: affinity's roll */
-#define A_CRIT 0x80         /* a critical hit */
-#define A_NEGATIVE 0x40     /* a negative one */
 #define E_FIRE 0x10
 #define E_WATER 0x20
 #define E_THUNDER 0x40
 #define E_ICE 0x80
 #define E_DRAGON 0x100
-#define ZONE_SHOT 3
 /* The HUD object (the hooks' argument) and the printer. */
 
 #define SCREEN_W 480
@@ -313,6 +309,15 @@ static s32 ko_built(const struct rf_hit *h, u32 comrade) {
   return ko;
 }
 
+/* What a hit builds of poison, paralysis, sleep and KO, each 0 if the monster is immune (hunt-stats.c). */
+void rf_hit_statuses(const struct rf_hit *h, u32 comrade, s32 *built) {
+  status_built(h->monster, h->attack, h->hunter, built);
+  built[KO] = ko_built(h, comrade);
+  for (u32 k = 0; k < STATUSES; k++) {
+    if (*(const s16 *)(h->monster + statuses[k].threshold) <= 0) built[k] = 0;
+  }
+}
+
 static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   u8 *m = h->monster;
@@ -327,14 +332,9 @@ static void hit(u8 *arg) {
   if (!h->attack || !h->hitbox || !h->zone) return;
   const u32 joint = *(u16 *)(h->hitbox + RF_HITBOX_JOINT);
   const u32 defense = *(u32 *)(m + MONSTER_DEFENSE);
-  const u32 quality = h->attack[RF_ATTACK_QUALITY];
-  /* Only Gunner shots (not Blademaster bounces or fixed-damage shells/bombs) use ZONE_SHOT. */
-  const u32 melee = !comrade && h->hunter[HUNTER_WEAPON_KIND] == 5;
-  const u32 fixed = h->attack[0x1f] == 0x0b;
-  const u32 weak = !comrade && !fixed &&
-                   (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
-  const u32 roll = h->attack[ATTACK_CRIT];
-  const u32 crit = comrade || fixed ? 0 : roll & A_CRIT ? CRIT : roll & A_NEGATIVE ? NEGATIVE : 0;
+  const u32 look = rf_hit_look(h, comrade);
+  const u32 weak = (look & RF_HIT_WEAK) != 0;
+  const u32 crit = look & RF_HIT_CRIT ? CRIT : look & RF_HIT_NEGATIVE ? NEGATIVE : 0;
   const u32 base = comrade ? GREEN : crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
   const u32 lessen = comrade ? 2 : 0; /* a Comrade's numbers are smaller */
   const u32 damage = (u32)h->damage;
@@ -355,10 +355,7 @@ static void hit(u8 *arg) {
   if (element < 0 || (u32)element > damage) element = 0;
   const u32 total = rf_damage_taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
-  if (status_on() && m[MONSTER_CLASS]) {
-    status_built(m, h->attack, h->hunter, built);
-    built[KO] = ko_built(h, comrade);
-  }
+  if (status_on() && m[MONSTER_CLASS]) rf_hit_statuses(h, comrade, built);
   pop_t *p, *q = 0;
   /*
    * The game takes defense off the hit as a whole, so the element's share is
@@ -385,7 +382,6 @@ static void hit(u8 *arg) {
   for (s32 k = q ? -1 : 0; k < STATUSES; k++) {
     if (k >= 0) {
       if (built[k] <= 0) continue;
-      if (*(const s16 *)(m + statuses[k].threshold) <= 0) continue; /* immune */
       const u32 v = (u32)built[k];
       q = add_pop(m, joint, v, statuses[k].colour, size_of(v, 0, 0) - 2 - lessen, 0, 0, 0);
       if (!q) continue;

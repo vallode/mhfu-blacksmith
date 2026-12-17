@@ -121,6 +121,32 @@ function findCarve(
   return "this game's carve roll doesn't match";
 }
 
+/** The carve roll's `game_task` call, made once for each of the local hunter's carves, and what finds it. */
+interface CarveSites {
+  carve: HookCall;
+  findSpot: number;
+  carvePointers: number;
+  tables: NonNullable<ReturnType<typeof locateRewardTables>>;
+}
+
+/** The carve roll's call and the reward tables, or why they can't be found. */
+export function findCarveCall(
+  vanillaEboot: Buffer,
+  segment: Segment,
+  gameTask: LoadedOverlay,
+  gameSub: LoadedOverlay,
+): CarveSites | string {
+  const [findSpot] = findUnique(vanillaEboot, segment, [FIND_SPOT_SIGNATURE], maskImmediates);
+  if (findSpot == null) return "this game's carve spot scan doesn't match";
+  const tables = locateRewardTables(gameSub.ovl);
+  if (!tables) return "this game's carve reward tables don't match";
+  const carvePointers = gameSub.ovl.loadBase + tables.carves.pointers;
+  const found = findCarve(vanillaEboot, segment, gameTask, findSpot, carvePointers);
+  if (typeof found === "string") return found;
+  const carve = { call: found.call, target: found.start, overlay: gameTask };
+  return { carve, findSpot, carvePointers, tables };
+}
+
 /**
  * The global holding the quest object: the carve call's `$a0`, loaded by the
  * `lui $v0, hi` and `lw $a0, lo($v0)` just before the `jal` (EU 0x08A62C7C).
@@ -158,17 +184,12 @@ export function prepareFortune(
 ): Fortune | string {
   const [picker] = findUnique(vanillaEboot, segment, [PICKER_SIGNATURE]);
   if (picker == null) return "this EBOOT's reward picker doesn't match";
-  const [findSpot] = findUnique(vanillaEboot, segment, [FIND_SPOT_SIGNATURE], maskImmediates);
-  if (findSpot == null) return "this game's carve spot scan doesn't match";
-
-  const tables = locateRewardTables(gameSub.ovl);
-  if (!tables) return "this game's carve reward tables don't match";
-  const carvePointers = gameSub.ovl.loadBase + tables.carves.pointers;
+  const sites = findCarveCall(vanillaEboot, segment, gameTask, gameSub);
+  if (typeof sites === "string") return sites;
+  const { carve, findSpot, carvePointers, tables } = sites;
   const capPointers = gameSub.ovl.loadBase + tables.capBreak.pointers;
   const capIndex = gameSub.ovl.loadBase + tables.capBreak.index;
 
-  const carve = findCarve(vanillaEboot, segment, gameTask, findSpot, carvePointers);
-  if (typeof carve === "string") return carve;
   const quest = questGlobal(gameTask, carve.call);
   if (quest == null) return "this game's quest object doesn't match";
   const capCall = findCapCall(vanillaEboot, segment, picker);
@@ -177,10 +198,7 @@ export function prepareFortune(
   const species = speciesTable(gameSub.ovl);
   if (typeof species === "string") return species;
 
-  const calls: HookCall[] = [
-    { call: carve.call, target: carve.start, overlay: gameTask },
-    { call: capCall, target: picker },
-  ];
+  const calls: HookCall[] = [carve, { call: capCall, target: picker }];
   return {
     calls,
     externs: {
