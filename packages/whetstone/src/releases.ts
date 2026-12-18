@@ -48,7 +48,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "feature",
-        text: "Hunter marks: marks now show on hunters' name plates on the left in an online quest, in place of the weapon icon.",
+        text: "Hunter marks: marks now show on hunters' name plates on the left in an online quest.",
       },
       {
         kind: "feature",
@@ -68,11 +68,11 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "fix",
-        text: "Monster health: online, the gauges now go under the other hunters' names and icons.",
+        text: "Monster health: online, the gauges now go under the other names and icons.",
       },
       {
         kind: "fix",
-        text: "Online: the Online row now stays on through a visit to the Gathering Hall or Group Training, and the village's online play comes back by itself afterwards; it had turned itself off.",
+        text: "Online: the Online row now stays on through a visit to the Gathering Hall or Group Training, and the village's online play comes back by itself afterwards.",
       },
       {
         kind: "fix",
