@@ -110,6 +110,8 @@ export interface Interaction {
   };
   guild_id?: string;
   channel_id?: string;
+  /** The channel it was sent in, in part: its type, and a thread's parent. */
+  channel?: { id: string; type: number; parent_id?: string | null };
   /** A button press: the message the button is on. */
   message?: DiscordMessage;
   /** In a server: who it is, and the IDs of their roles there. */
@@ -283,6 +285,14 @@ export function modalValue(interaction: Interaction, customId: string): string |
 /** The first pick of a modal's menu by custom_id. */
 export function modalChoice(interaction: Interaction, customId: string): string | undefined {
   return modalField(interaction, customId)?.values?.[0];
+}
+
+/** Whether the member has any of `bits` (or Administrator) in the channel. */
+export function hasPermission(interaction: Interaction, ...bits: bigint[]): boolean {
+  const given = interaction.member?.permissions;
+  if (!given || !/^\d+$/.test(given)) return false;
+  const p = BigInt(given);
+  return [1n << 3n, ...bits].some((bit) => (p & bit) !== 0n);
 }
 
 export function userOf(interaction: Interaction): DiscordUser | undefined {

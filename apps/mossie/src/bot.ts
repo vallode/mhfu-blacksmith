@@ -18,6 +18,8 @@
  *   (leaderboard.ts);
  * - /shortcut, Save as shortcut, and the shortcuts moderators make with them
  *   (shortcuts.ts);
+ * - /close, locking a bug report or suggestion thread as resolved or
+ *   rejected (close-thread.ts);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -73,6 +75,7 @@ import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from ".
 import { settingsReply } from "./settings.js";
 import { COMMANDS } from "./commands.js";
 import { shortcutInteraction, shortcutReply } from "./shortcuts.js";
+import { closeInteraction } from "./close-thread.js";
 import type { BotIndex } from "./types.js";
 
 export interface Env extends LiveRolesEnv {
@@ -369,6 +372,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     if (name === BUG_COMMAND) {
       return bugModal();
     }
+
+    const closed = closeInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (closed) return closed;
 
     if (name === "sets") {
       const request = (optionValue(interaction, "request") ?? "").trim();
