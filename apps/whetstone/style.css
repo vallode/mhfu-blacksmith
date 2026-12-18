@@ -1606,7 +1606,7 @@ input[type="range"] {
 
 .feature-item {
   display: grid;
-  grid-template-columns: 0.8rem 28rem minmax(0, 1fr);
+  grid-template-columns: 0.8rem 28rem minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 1.4rem;
   height: 4.4rem;
@@ -1632,11 +1632,32 @@ input[type="range"] {
 }
 
 .feature-desc {
+  grid-column: 3 / -1;
   overflow: hidden;
   font-size: var(--text-fine);
   white-space: nowrap;
   text-overflow: ellipsis;
   color: rgb(255 255 255 / 0.7);
+}
+
+.opt-in .feature-desc {
+  grid-column: 3;
+}
+
+/* A feature that starts off, switched on in game: a small cyan tag at the
+   row's end, after a shorter description, so names keep their room and the
+   tags line up. */
+.feature-tag {
+  grid-row: 1;
+  grid-column: 4;
+  padding: 0 0.6rem;
+  border: 1px solid currentColor;
+  font-size: var(--text-fine);
+  line-height: 1.6;
+  letter-spacing: 0.05em;
+  --trail: 0.05em;
+  color: var(--color-gem-cyan);
+  white-space: nowrap;
 }
 
 /* The monster sprites are in colour already, so they're not tinted. */
@@ -2199,7 +2220,7 @@ a.button {
    sprite beside both, every row still one height. */
 @media screen and (max-width: 899px) {
   .feature-item {
-    grid-template-columns: 0.8rem minmax(0, 1fr);
+    grid-template-columns: 0.8rem minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
     align-content: center;
     height: 7.8rem;
@@ -2210,9 +2231,16 @@ a.button {
     }
   }
 
-  .feature-desc {
-    grid-column: 2;
+  .feature-desc,
+  .opt-in .feature-desc {
+    grid-row: 2;
+    grid-column: 2 / -1;
     white-space: normal;
+  }
+
+  /* At the end of the name's line, as at the end of the row. */
+  .feature-tag {
+    grid-column: 3;
   }
 }
 
