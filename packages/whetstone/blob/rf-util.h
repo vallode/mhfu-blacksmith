@@ -196,6 +196,22 @@ static inline char *rf_number(char *p, u32 n) {
 }
 
 /*
+ * Whose a hit (hook 7) is: its attacker, or, for an attack the game gives
+ * none (+0x0E 0xFF, so the hit function's $s4 is 0), whoever set it (+0x10).
+ * A barrel bomb's blast is one: the bomb spawner (EU 0x09B82110) keeps the
+ * hunter (or Comrade) who placed it at +0x10, and its blast hits with no
+ * attacker. 0 if neither.
+ */
+#define RF_ATTACK_NO_ATTACKER 0x0e /* u8: 0xFF when the attack has none */
+#define RF_ATTACK_OWNER 0x10       /* u8 *: who set it */
+static inline u8 *rf_hit_by(const struct rf_hit *h) {
+  if (h->hunter) return h->hunter;
+  if (h->attack[RF_ATTACK_NO_ATTACKER] != 0xff) return 0;
+  u8 *owner = *(u8 *const *)(h->attack + RF_ATTACK_OWNER);
+  return rf_in_ram_words(owner) ? owner : 0;
+}
+
+/*
  * How a hit (hook 7) landed, as the damage numbers colour it and the hunt
  * statistics count it. A Comrade's is none of these but fixed.
  */
@@ -204,7 +220,8 @@ static inline char *rf_number(char *p, u32 n) {
 #define RF_HIT_NEGATIVE 4
 #define RF_HIT_WEAK 8     /* on a weak point */
 static inline u32 rf_hit_look(const struct rf_hit *h, u32 comrade) {
-  if (h->attack[0x1f] == 0x0b) return RF_HIT_FIXED;
+  /* A hit with no attacker is a barrel bomb's blast (rf_hit_by): fixed too. */
+  if (h->attack[0x1f] == 0x0b || !h->hunter) return RF_HIT_FIXED;
   if (comrade) return 0;
   const u32 quality = h->attack[RF_ATTACK_QUALITY], roll = h->attack[0x2b]; /* affinity's */
   const u32 look = roll & 0x80 ? RF_HIT_CRIT : roll & 0x40 ? RF_HIT_NEGATIVE : 0;

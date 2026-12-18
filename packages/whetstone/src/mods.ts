@@ -167,6 +167,7 @@ import { peddlerPack } from "./patches/peddler-pack.js";
 import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
+import { lostStamina } from "./patches/lost-stamina.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
@@ -366,6 +367,7 @@ export const MENU_FEATURES = {
     fluteCalls,
     easyGathering,
     sharpnessEdge,
+    lostStamina,
     intro,
     huntStats,
   ],
@@ -465,6 +467,8 @@ export const CALL_ORDER = [
   easyGathering,
   // sharpness-edge.c knows its call by its target.
   sharpnessEdge,
+  // lost-stamina.c draws on the HUD hook: no calls.
+  lostStamina,
   favorites,
   // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
   weaponHistory,

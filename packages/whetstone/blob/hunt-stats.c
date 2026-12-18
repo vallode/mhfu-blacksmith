@@ -143,8 +143,9 @@ static void hit(u8 *arg) {
   u8 *m = h->monster;
   if (!m || h->damage < 0 || !m[UNIT_KIND] || m[UNIT_TYPE] == RF_EM_ROCKS) return;
   const s32 health = *(const s16 *)(m + UNIT_HP);
-  const s32 at = column_of(h->hunter);
-  if (at < 0 || health <= 0 || !h->attack || !h->zone) return;
+  if (!h->attack || !h->zone) return;
+  const s32 at = column_of(rf_hit_by(h)); /* a barrel bomb's blast is its owner's */
+  if (at < 0 || health <= 0) return;
   u32 *v = columns[at].v;
   const u32 comrade = (u32)at != own();
   if (rf_hit_statuses) {

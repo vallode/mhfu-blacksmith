@@ -73,6 +73,26 @@ test("hits that don't count: no damage, a dead monster, rocks, a hunter, and any
   assert.deepEqual(t.row(t.page(), "Hits landed"), ["0"]);
 });
 
+test("a barrel bomb's blast, which has no attacker, counts for whoever set it", () => {
+  const t = hunt();
+  t.cpu.setU32(UNITS + 0x10, COMRADE);
+  t.cpu.setU8(COMRADE + 0x1e8, 12);
+  t.cpu.setU8(COMRADE + 0x1e9, 0);
+  t.frames();
+  t.strike(80, { by: 0, owner: HUNTER, crit: 0x80, quality: 2 });
+  t.strike(30, { by: 0, owner: COMRADE });
+  t.strike(50, { by: 0, owner: 0x09a7f000 }); // another hunter's
+  t.strike(50, { by: 0, owner: HUNTER + 2 }); // not a unit's
+  t.strike(50, { by: 0 }); // no owner either: its +0x0E isn't 0xFF
+  const shown = t.page();
+  assert.deepEqual(t.row(shown, "Damage dealt"), ["80", "30"]);
+  assert.deepEqual(t.row(shown, "Bombs and shells"), ["80", "30"]);
+  assert.deepEqual(t.row(shown, "Hits landed"), ["1", "1"]);
+  // A bomb is never a critical or a weak point: no rolled hits, so nothing to show.
+  assert.deepEqual(t.row(shown, "Critical hits"), ["-", "-"]);
+  assert.deepEqual(t.row(shown, "Weak point hits"), ["-", "-"]);
+});
+
 test("a Comrade has a column, with nothing in the rows a Comrade can't have", () => {
   const t = hunt();
   t.cpu.setU32(UNITS + 0x10, COMRADE);

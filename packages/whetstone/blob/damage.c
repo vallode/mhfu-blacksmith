@@ -1,8 +1,8 @@
 /*
  * Damage numbers (the hud.damageNumbers option). See ../docs/code-loader.md
  * and src/patches/damage.ts, which finds the game's addresses below on each
- * disc. Each of the hunter's hits on a monster pops a number at the part it
- * struck, in the game's font, bold over a black drop shadow: it flashes in
+ * disc. Each of the hunter's hits on a monster (their barrel bombs' blasts
+ * too) pops a number at the part it struck, in the game's font, bold over a black drop shadow: it flashes in
  * big, settles to its size, rises and shrinks away; a weak point's shakes
  * as it lands. It's the HP the hit takes (the monster's defense multiplier
  * applied). White, orange on a weak point; split, the element's share is a
@@ -303,14 +303,15 @@ static void status_built(u8 *m, u8 *attack, u8 *attacker, s32 *built) {
  * attack's KO value times the hitzone's over 100, in floats and cut to a
  * whole s16, then a tenth more (cut again) when the kitchen skill check
  * (the one Felyne Constructor's is) says whoever hit has Felyne Knock-Out.
- * The game asks it of a Comrade too. Where the check wasn't found (the
+ * The game asks it of a Comrade too, and of no one for a hit with no
+ * attacker (a barrel bomb's blast). Where the check wasn't found (the
  * extern 1), there's no tenth.
  */
 static s32 ko_built(const struct rf_hit *h) {
   if (h->attack[ATTACK_NO_KO]) return 0;
   s32 ko = (s16)rf_ftoi(rf_mul_f(rf_float_n(h->attack[ATTACK_KO]), rf_div_n(h->zone[ZONE_KO], 100)));
   if (ko <= 0) return 0;
-  if ((u32)rf_kitchen_skill > 1 &&
+  if ((u32)rf_kitchen_skill > 1 && h->hunter &&
       (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, KITCHEN_KO) & 0xff) == 1) {
     return (s16)rf_ftoi(rf_mul_f(0x3f8ccccd, rf_float_n((u32)ko)));
   }
@@ -340,13 +341,14 @@ static void hit(u8 *arg) {
   const u32 shown = mode();
   /* A hit that takes no HP can still build a status (Sleep S has no power), so it goes on. */
   if (shown == MODE_OFF || !hud || !m || h->damage < 0 || *(s16 *)(m + UNIT_HP) <= 0) return;
-  if (!h->hunter) return;
-  /* Only the hunter's own, and their Comrade's when that's on. */
-  const u32 comrade = h->hunter != *(u8 **)(hud + HUD_HUNTER);
-  if (comrade && !(comrade_on() && h->hunter[UNIT_KIND] == 0 && h->hunter[UNIT_TYPE] == TYPE_COMRADE)) {
+  if (!h->attack || !h->hitbox || !h->zone) return;
+  /* Only the hunter's own (their barrel bombs' too), and their Comrade's when that's on. */
+  const u8 *by = rf_hit_by(h);
+  if (!by) return;
+  const u32 comrade = by != *(u8 **)(hud + HUD_HUNTER);
+  if (comrade && !(comrade_on() && by[UNIT_KIND] == 0 && by[UNIT_TYPE] == TYPE_COMRADE)) {
     return;
   }
-  if (!h->attack || !h->hitbox || !h->zone) return;
   const u32 joint = *(u16 *)(h->hitbox + RF_HITBOX_JOINT);
   const u32 defense = *(u32 *)(m + MONSTER_DEFENSE);
   const u32 look = rf_hit_look(h, comrade);
@@ -359,12 +361,13 @@ static void hit(u8 *arg) {
   /*
    * Felyne Constructor: on breakable rocks, the hit function makes raw and
    * element ten times what they were, after adding them, so the element's
-   * share of the damage is ten times $f26's too. The checks are the game's;
-   * the game calls the skill check before it looks at the unit, but the
-   * blob looks first, so the call is made only on rocks. With no check
+   * share of the damage is ten times $f26's too. The checks are the game's
+   * (a barrel bomb's blast has no attacker to ask); the game calls the skill
+   * check before it looks at the unit, but the blob looks first, so the call
+   * is made only on rocks. With no check
    * found (the extern 1), the share is left as it is.
    */
-  if ((u32)rf_kitchen_skill > 1 && (h->s6 & 0xff) == 1 && m[UNIT_KIND] == 1 &&
+  if ((u32)rf_kitchen_skill > 1 && h->hunter && (h->s6 & 0xff) == 1 && m[UNIT_KIND] == 1 &&
       m[UNIT_TYPE] == RF_EM_ROCKS &&
       (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, RF_KITCHEN_CONSTRUCTOR) & 0xff) == 1) {
     element *= 10;

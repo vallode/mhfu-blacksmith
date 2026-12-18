@@ -258,6 +258,8 @@ struct rf_save_data {
   u8 camera_start;
   /* The chef cook-off (chef-duel.c): 1 once the first one's quick tip has shown */
   u8 cook_off_tip;
+  /* Lost stamina (lost-stamina.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 lost_stamina;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -371,6 +373,7 @@ RF_SAVE_AT(elite_round, 3676);
 RF_SAVE_AT(item_set_loaded, 3680);
 RF_SAVE_AT(camera_start, 3681);
 RF_SAVE_AT(cook_off_tip, 3682);
+RF_SAVE_AT(lost_stamina, 3683);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -978,7 +981,7 @@ void rf_menu_panel(const struct rf_panel *panel);
 struct rf_hit {
   u8 *monster;
   u8 *attack; /* the attack record (RF_ATTACK_*) */
-  u8 *hunter; /* who attacked; 0 for none */
+  u8 *hunter; /* who attacked; 0 for none (a barrel bomb's blast: rf_hit_by in rf-util.h) */
   u8 *hitbox; /* the monster's hitbox that was hit (RF_HITBOX_*) */
   u8 *zone;   /* its hitzone row: lead, cut, bash, shot, fire, water, ice, thunder, dragon, KO */
   s32 damage; /* added to the part's damage: raw and element, before defense */

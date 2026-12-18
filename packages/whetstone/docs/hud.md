@@ -143,7 +143,9 @@ have no sharpness or affinity to tell (the hunter's weapon and skills aren't
 read for them). A Comrade's hits come through the game's monster hit function
 with the Comrade's unit as the attacker, told from a hunter's as Cat Overboard
 does (kind `+0x1E9` 0, type `+0x1E8` 12).
-Other hunters' hits show nothing. The numbers are drawn with the
+Your barrel bombs' blasts show too, as fixed-damage hits (white, never a
+critical or a weak point), and a Comrade's in green with Comrade numbers on.
+Other hunters' hits, and their bombs', show nothing. The numbers are drawn with the
 HUD, so they hide with it, under the map and the item bar. It runs as blob
 code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
 health, its code goes on every disc.
@@ -166,6 +168,15 @@ What it found (EU, and the same code on JP; `src/patches/damage.ts` and
 - Affinity's roll is on the attack too (`+0x2B`: 0x80 a critical, 0x40 a
   negative one; see [Element by motion value](hunter.md#element-by-motion-value)). Fixed-damage attacks
   (type 0xB at `+0x1F`) never show one.
+- A barrel bomb's blast comes through the same hit function with no
+  attacker (`$s4` 0): its attack's `+0x0E` is 0xFF, which the attack loop
+  (EU 0x09C41E58) reads as none. The bomb spawner (EU 0x09B82110) keeps
+  whoever placed it at the attack's `+0x10`, so the blob takes the hit as
+  theirs, and as fixed damage, as its type (2) isn't 0xB. The game asks no
+  kitchen skill (Felyne Constructor, Felyne Knock-Out) of a hit with no
+  attacker, nor does the blob. Seen in PPSSPPHeadless on EU: a bomb spawned
+  by the Yian Kut-Ku and set off hit it for 80 with `$s4` 0, `+0x0E` 0xFF
+  and the hunter at `+0x10`.
 - The status buildup (`game_sub`, EU 0x09C44F08, `(monster, attack)`, the
   call the hook takes; Element by motion value's replacement also reads who
   attacked from the hit function's `$s4`, so the blob calls it with `$s4`
@@ -359,6 +370,35 @@ a straight bottom. Red's sprite is a row shorter, so its bar is a row higher. It
 and searches it for where the current colour starts and ends under the bar's
 length (`hunter+0x60C`), so each weapon's curve and Sharpness+1 count. See
 `src/patches/sharpness-edge.ts`.
+
+## Lost stamina
+
+`hud.lostStamina` ("Lost stamina" in the START menu): in a quest, a dim track
+runs on past the end of the stamina bar to where 150 stamina would end, with a
+notch at each Ration's worth (25) from the bar's end. A notch inside the track
+means a Ration fits in full. The health bar gets the same track, unnotched,
+back to the most health the hunter had this quest (from the quest's start, a
+Max Potion included), and no further than a sealed pact holds it: none past
+Frail's 50 or Glass's 1, which can't be won back.
+
+The game's gauge function (EU 0x088405E4) draws each bar's frame as long as
+its maximum, from a layout table (EU 0x0893B57C, six u16s a bar: x, y, scale,
+the frame's height, one more, the end cap's y): health `scale × (max × 0.01)`
+wide (`+0x41E`), stamina `scale × (max × 1/300)` (`+0x62E`, kept three times
+over, 75 to 450). Both scales are 264, so 150 of either ends at x 452. The
+fills are 2 pixels tall, health's 5 under its frame's top and stamina's 1.
+The blob (`blob/lost-stamina.c`) draws on the HUD hook, just after the
+game's gauges, all with the text code's see-through fill (56%): from the
+bar's end, a copy of the game's frame in greys (a black line each side of
+the fill's rows, a dark one on the teeth's side, and a grey 2-pixel tooth
+every 8 in a black outline, in phase with the frame's own), a grey stop
+closing it at the ceiling, the notches, and then the game's end cap again
+over the seam. The game's frame is brown wood; drawn in fills, the track
+reads as the same bar, greyed out. It works the
+widths out in single floats as the game does, so the cap lands on the same
+pixel. The most health resets as a quest departs (the quest load hook). The
+pact's cap is `rf_pact_health_cap` (`blob/pact-keep.c`). See
+`src/patches/lost-stamina.ts`.
 
 ## Nodes on the map
 
