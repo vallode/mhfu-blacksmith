@@ -351,7 +351,7 @@ test("bad logins and protocol errors close the connection", () => {
   assert.equal(bad.closedWith, "bad login");
 });
 
-test("chat: text ends at its first NUL, one message a second, a slow-down line from Server", () => {
+test("chat: text ends at its first NUL, a burst of five then one a second, a slow-down line from Server", () => {
   let now = 0;
   const hub = new Hub({ flushMs: 0, now: () => now });
   const a = player(hub, 1);
@@ -369,17 +369,37 @@ test("chat: text ends at its first NUL, one message a second, a slow-down line f
   assert.equal(got.length, 1 + 64 + 128);
   assert.deepEqual([...got.subarray(1, 6)], [0x68, 0x69, 0, 0, 0]); // nothing after the NUL
   assert.equal(new TextDecoder().decode(got.subarray(65, 67)), "P1");
-  // Too soon: the sender hears from Server, the group hears nothing.
+  // Four more at once: all through, the burst is five.
+  for (let k = 0; k < 4; k++) hub.data(a.ctl, chatIn([0x61 + k]));
+  assert.equal(b.ctl.take().length, 4 * (1 + 64 + 128));
+  assert.equal(a.ctl.take().length, 0);
+  // A sixth too soon: the sender hears from Server, the group hears nothing.
   now = 400;
   hub.data(a.ctl, chatIn([0x78]));
   assert.equal(b.ctl.take().length, 0);
   const slow = a.ctl.take();
   assert.equal(slow[0], OPCODE_CHAT);
   assert.equal(new TextDecoder().decode(slow.subarray(65, 71)), "Server");
-  // The rejected one didn't restart the clock.
+  // A second after the first spend, one more; the rejected one cost nothing.
   now = 1000;
   hub.data(a.ctl, chatIn([0x79]));
   assert.equal(b.ctl.take()[1], 0x79);
+  hub.data(a.ctl, chatIn([0x7a]));
+  assert.equal(b.ctl.take().length, 0);
+  a.ctl.take();
+  // Refills by whole seconds, from where the last refill left off.
+  now = 3500;
+  for (let k = 0; k < 3; k++) hub.data(a.ctl, chatIn([0x30 + k]));
+  assert.equal(b.ctl.take().length, 2 * (1 + 64 + 128));
+  assert.equal(a.ctl.take().length, 1 + 64 + 128);
+  now = 4000;
+  hub.data(a.ctl, chatIn([0x40]));
+  assert.equal(b.ctl.take()[1], 0x40);
+  // Never more than five banked, however long the wait.
+  now = 60000;
+  for (let k = 0; k < 6; k++) hub.data(a.ctl, chatIn([0x50 + k]));
+  assert.equal(b.ctl.take().length, 5 * (1 + 64 + 128));
+  assert.equal(a.ctl.take().length, 1 + 64 + 128);
   // Outside a group chat goes nowhere.
   const c = new FakeLink();
   hub.open("ctl", c);
