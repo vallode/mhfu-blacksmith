@@ -40,11 +40,11 @@ export const RELEASES: readonly Release[] = [
     changes: [
       {
         kind: "feature",
-        text: "Decoration names: SELECT in the smithy's decoration lists shows each decoration by its skill, such as Attack +1.",
+        text: "Smithy: You can now toggle between decoration names being their name or skill they provide with SELECT.",
       },
       {
         kind: "feature",
-        text: "The Flute calls monsters: playing the Flute draws every large monster in your area to you for 10 seconds.",
+        text: "Flute: playing the Flute draws every nearby large monster to you for 10 seconds.",
       },
       {
         kind: "feature",
@@ -52,7 +52,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "feature",
-        text: "Hunt Statistics: every hunt is now kept in a file beside your save, with no limit.",
+        text: "Hunt Statistics: every hunt is now kept in a file beside your save.",
       },
       {
         kind: "feature",
@@ -60,20 +60,20 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "feature",
-        text: "Lost stamina: a dim track past the stamina bar's end now shows how much stamina eating can win back, notched at each Ration's worth.",
+        text: "Lost stamina: a dim track past the stamina bar's end now shows how much stamina eating can win back.",
       },
       { kind: "feature", text: "New pact: Time limit: leaves a fifth of the quest's time." },
       {
         kind: "feature",
-        text: "Quick item transfers: a quest's Supply Box now hands over the next item without a second's wait.",
+        text: "Quick item transfers: a quest's Supply Box now hands over the next item without an animation wait.",
       },
       {
         kind: "feature",
-        text: "Large monsters scatter small ones: a large monster's attack on a small monster now does full damage and sends it running.",
+        text: "Monsters: a large monster's attack on a small monster now does full damage and usually sends it running.",
       },
       {
         kind: "feature",
-        text: "Through walls: a new camera setting has the camera go through walls, rock and hills at its usual distance, rather than moving in front of them or rising over them.",
+        text: "Camera: a new camera setting has the camera go through walls, rock and hills at its usual distance, rather than moving in front of them or rising over them.",
       },
       {
         kind: "change",
@@ -81,7 +81,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "change",
-        text: "Pact: Time limit: shows the minutes left in its name, no longer A third of the time.",
+        text: "Pact: Time limit: shows the minutes left in its name.",
       },
       { kind: "change", text: "Chef cook-off: now once per quest or sleep in your House's bed." },
       {
@@ -90,11 +90,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "change",
-        text: "Hunt Statistics: a lone hunter's column no longer shows their name.",
-      },
-      {
-        kind: "change",
-        text: "Monster health: the gauges now look like the hunter's own bars, with a peg at each third.",
+        text: "Monster health: new style for bar.",
       },
       {
         kind: "change",
@@ -121,7 +117,7 @@ export const RELEASES: readonly Release[] = [
       { kind: "fix", text: "Hunt statistics: barrel bombs' damage now counts." },
       {
         kind: "fix",
-        text: "Hunt statistics: sleep from Sleep S shots now counts, and status the monster takes none of no longer does.",
+        text: "Hunt statistics: sleep from Sleep S shots now counts.",
       },
       { kind: "fix", text: "Pact: Cloaked monsters no longer stay visible after a stagger." },
       {
@@ -171,10 +167,6 @@ export const RELEASES: readonly Release[] = [
       {
         kind: "fix",
         text: "Status numbers: Sleep S shots now show the sleep they build, as do other hits that take no health but build a status.",
-      },
-      {
-        kind: "fix",
-        text: "Status numbers: KO's extra tenth now comes from the Felyne Knock-Out meal skill, as in the game, no longer from an armor skill.",
       },
       {
         kind: "fix",
