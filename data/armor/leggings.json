@@ -313,7 +313,8 @@
           "item": 294,
           "amount": 4,
           "type": "bone",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 330,
@@ -375,7 +376,8 @@
           "item": 294,
           "amount": 4,
           "type": "bone",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 330,
@@ -677,13 +679,15 @@
           "item": 909,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 258,
           "amount": 1,
           "type": "insect",
-          "color": "red"
+          "color": "red",
+          "key": true
         }
       ],
       "rank": "low-rank",
@@ -721,13 +725,15 @@
           "item": 909,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 258,
           "amount": 1,
           "type": "insect",
-          "color": "red"
+          "color": "red",
+          "key": true
         }
       ],
       "rank": "low-rank",
@@ -773,7 +779,8 @@
           "item": 353,
           "amount": 1,
           "type": "pelt",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 349,
@@ -831,7 +838,8 @@
           "item": 353,
           "amount": 1,
           "type": "pelt",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 349,
@@ -889,7 +897,8 @@
           "item": 660,
           "amount": 2,
           "type": "webbing",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 201,
@@ -947,7 +956,8 @@
           "item": 658,
           "amount": 2,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 201,
@@ -1005,7 +1015,8 @@
           "item": 204,
           "amount": 3,
           "type": "ore",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 202,
@@ -1063,7 +1074,8 @@
           "item": 204,
           "amount": 3,
           "type": "ore",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 202,
@@ -1121,7 +1133,8 @@
           "item": 666,
           "amount": 3,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 663,
@@ -1185,7 +1198,8 @@
           "item": 666,
           "amount": 3,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 663,
@@ -1237,7 +1251,8 @@
           "item": 362,
           "amount": 1,
           "type": "pelt",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 358,
@@ -1289,7 +1304,8 @@
           "item": 362,
           "amount": 1,
           "type": "pelt",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 358,
@@ -1341,13 +1357,15 @@
           "item": 910,
           "amount": 1,
           "type": "ticket",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 205,
           "amount": 1,
           "type": "ore",
-          "color": "green"
+          "color": "green",
+          "key": true
         }
       ],
       "rank": "low-rank",
@@ -1393,7 +1411,8 @@
           "item": 368,
           "amount": 2,
           "type": "pelt",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 366,
@@ -1457,7 +1476,8 @@
           "item": 368,
           "amount": 2,
           "type": "pelt",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 366,
@@ -1525,7 +1545,8 @@
           "item": 388,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 385,
@@ -1593,7 +1614,8 @@
           "item": 388,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 385,
@@ -1653,7 +1675,8 @@
           "item": 482,
           "amount": 4,
           "type": "scale",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 468,
@@ -1713,7 +1736,8 @@
           "item": 482,
           "amount": 4,
           "type": "scale",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 468,
@@ -1777,7 +1801,8 @@
           "item": 442,
           "amount": 4,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 325,
@@ -1841,7 +1866,8 @@
           "item": 442,
           "amount": 4,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 325,
@@ -1905,7 +1931,8 @@
           "item": 205,
           "amount": 2,
           "type": "ore",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 218,
@@ -1969,7 +1996,8 @@
           "item": 205,
           "amount": 2,
           "type": "ore",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 218,
@@ -2033,7 +2061,8 @@
           "item": 578,
           "amount": 2,
           "type": "hide",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 204,
@@ -2091,7 +2120,8 @@
           "item": 578,
           "amount": 2,
           "type": "hide",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 204,
@@ -2149,7 +2179,8 @@
           "item": 498,
           "amount": 1,
           "type": "claw",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 494,
@@ -2213,7 +2244,8 @@
           "item": 498,
           "amount": 1,
           "type": "claw",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 494,
@@ -2277,7 +2309,8 @@
           "item": 473,
           "amount": 1,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 204,
@@ -2341,7 +2374,8 @@
           "item": 473,
           "amount": 1,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 204,
@@ -2405,7 +2439,8 @@
           "item": 515,
           "amount": 1,
           "type": "shell",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 473,
@@ -2469,7 +2504,8 @@
           "item": 515,
           "amount": 1,
           "type": "shell",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 473,
@@ -2537,7 +2573,8 @@
           "item": 388,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 398,
@@ -2605,7 +2642,8 @@
           "item": 388,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 398,
@@ -2669,7 +2707,8 @@
           "item": 406,
           "amount": 3,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 218,
@@ -2733,7 +2772,8 @@
           "item": 406,
           "amount": 3,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 218,
@@ -2793,7 +2833,8 @@
           "item": 584,
           "amount": 2,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 204,
@@ -2847,7 +2888,8 @@
           "item": 584,
           "amount": 2,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 204,
@@ -2905,7 +2947,8 @@
           "item": 476,
           "amount": 3,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 25,
@@ -2969,7 +3012,8 @@
           "item": 476,
           "amount": 3,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 25,
@@ -3037,7 +3081,8 @@
           "item": 587,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 204,
@@ -3105,7 +3150,8 @@
           "item": 587,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 204,
@@ -3169,7 +3215,8 @@
           "item": 673,
           "amount": 2,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 669,
@@ -3233,7 +3280,8 @@
           "item": 673,
           "amount": 2,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 669,
@@ -3297,7 +3345,8 @@
           "item": 409,
           "amount": 5,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 412,
@@ -3361,7 +3410,8 @@
           "item": 409,
           "amount": 5,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 412,
@@ -3425,7 +3475,8 @@
           "item": 435,
           "amount": 1,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 427,
@@ -3489,7 +3540,8 @@
           "item": 435,
           "amount": 1,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 427,
@@ -3553,7 +3605,8 @@
           "item": 507,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 504,
@@ -3617,7 +3670,8 @@
           "item": 507,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 504,
@@ -3681,7 +3735,8 @@
           "item": 284,
           "amount": 1,
           "type": "bone",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 526,
@@ -3745,7 +3800,8 @@
           "item": 284,
           "amount": 1,
           "type": "bone",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 526,
@@ -3809,7 +3865,8 @@
           "item": 593,
           "amount": 3,
           "type": "scale",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 605,
@@ -3873,7 +3930,8 @@
           "item": 593,
           "amount": 3,
           "type": "scale",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 605,
@@ -3937,7 +3995,8 @@
           "item": 554,
           "amount": 3,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 548,
@@ -4001,7 +4060,8 @@
           "item": 554,
           "amount": 3,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 548,
@@ -4065,7 +4125,8 @@
           "item": 637,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 640,
@@ -4129,7 +4190,8 @@
           "item": 637,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 640,
@@ -4193,7 +4255,8 @@
           "item": 623,
           "amount": 5,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 273,
@@ -4253,7 +4316,8 @@
           "item": 623,
           "amount": 5,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 273,
@@ -4317,7 +4381,8 @@
           "item": 648,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 651,
@@ -4381,7 +4446,8 @@
           "item": 648,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 651,
@@ -4441,7 +4507,8 @@
           "item": 629,
           "amount": 5,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 273,
@@ -4501,7 +4568,8 @@
           "item": 629,
           "amount": 5,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 273,
@@ -4565,7 +4633,8 @@
           "item": 320,
           "amount": 2,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 321,
@@ -4625,7 +4694,8 @@
           "item": 344,
           "amount": 2,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 345,
@@ -4685,7 +4755,8 @@
           "item": 353,
           "amount": 2,
           "type": "pelt",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 354,
@@ -4741,7 +4812,8 @@
           "item": 929,
           "amount": 5,
           "type": "ticket",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 903,
@@ -4797,7 +4869,8 @@
           "item": 929,
           "amount": 5,
           "type": "ticket",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 903,
@@ -4857,7 +4930,8 @@
           "item": 362,
           "amount": 2,
           "type": "pelt",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 357,
@@ -4921,7 +4995,8 @@
           "item": 886,
           "amount": 8,
           "type": "coin",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 925,
@@ -4985,7 +5060,8 @@
           "item": 708,
           "amount": 1,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 925,
@@ -5049,7 +5125,8 @@
           "item": 708,
           "amount": 1,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 925,
@@ -5113,7 +5190,8 @@
           "item": 903,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 265,
@@ -5177,7 +5255,8 @@
           "item": 903,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 265,
@@ -5241,7 +5320,8 @@
           "item": 215,
           "amount": 2,
           "type": "ore",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 265,
@@ -5305,7 +5385,8 @@
           "item": 215,
           "amount": 2,
           "type": "ore",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 265,
@@ -5369,7 +5450,8 @@
           "item": 903,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 265,
@@ -5433,7 +5515,8 @@
           "item": 903,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 265,
@@ -5497,7 +5580,8 @@
           "item": 215,
           "amount": 2,
           "type": "ore",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 265,
@@ -5561,7 +5645,8 @@
           "item": 215,
           "amount": 2,
           "type": "ore",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 265,
@@ -5621,7 +5706,8 @@
           "item": 370,
           "amount": 2,
           "type": "pelt",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 365,
@@ -5689,7 +5775,8 @@
           "item": 335,
           "amount": 5,
           "type": "pelt",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 545,
@@ -5757,7 +5844,8 @@
           "item": 172,
           "amount": 2,
           "type": "herb",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 254,
@@ -5825,7 +5913,8 @@
           "item": 172,
           "amount": 2,
           "type": "herb",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 254,
@@ -5889,7 +5978,8 @@
           "item": 484,
           "amount": 3,
           "type": "part",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 244,
@@ -5953,7 +6043,8 @@
           "item": 484,
           "amount": 3,
           "type": "part",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 244,
@@ -6017,7 +6108,8 @@
           "item": 381,
           "amount": 1,
           "type": "ticket",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 373,
@@ -6081,7 +6173,8 @@
           "item": 381,
           "amount": 1,
           "type": "ticket",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 373,
@@ -6145,7 +6238,8 @@
           "item": 264,
           "amount": 1,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 258,
@@ -6209,7 +6303,8 @@
           "item": 264,
           "amount": 1,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 258,
@@ -6273,7 +6368,8 @@
           "item": 264,
           "amount": 1,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 258,
@@ -6337,7 +6433,8 @@
           "item": 264,
           "amount": 1,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 258,
@@ -6384,7 +6481,8 @@
           "item": 775,
           "amount": 1,
           "type": "egg",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 774,
@@ -6431,7 +6529,8 @@
           "item": 775,
           "amount": 1,
           "type": "egg",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 774,
@@ -6491,7 +6590,8 @@
           "item": 817,
           "amount": 2,
           "type": "ukwn",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 335,
@@ -6551,7 +6651,8 @@
           "item": 817,
           "amount": 2,
           "type": "ukwn",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 335,
@@ -6615,7 +6716,8 @@
           "item": 492,
           "amount": 1,
           "type": "ticket",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 488,
@@ -6679,7 +6781,8 @@
           "item": 492,
           "amount": 1,
           "type": "ticket",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 488,
@@ -6739,7 +6842,8 @@
           "item": 729,
           "amount": 2,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 736,
@@ -6799,7 +6903,8 @@
           "item": 729,
           "amount": 2,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 736,
@@ -6859,7 +6964,8 @@
           "item": 714,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 717,
@@ -6919,7 +7025,8 @@
           "item": 714,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 717,
@@ -6983,7 +7090,8 @@
           "item": 683,
           "amount": 1,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 578,
@@ -7047,7 +7155,8 @@
           "item": 683,
           "amount": 1,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 578,
@@ -7111,7 +7220,8 @@
           "item": 768,
           "amount": 1,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 765,
@@ -7175,7 +7285,8 @@
           "item": 768,
           "amount": 1,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 765,
@@ -7239,7 +7350,8 @@
           "item": 693,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 717,
@@ -7303,7 +7415,8 @@
           "item": 693,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 717,
@@ -7367,7 +7480,8 @@
           "item": 693,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 717,
@@ -7431,7 +7545,8 @@
           "item": 693,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 717,
@@ -7487,7 +7602,8 @@
           "item": 693,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 746,
@@ -7543,7 +7659,8 @@
           "item": 693,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 746,
@@ -7607,7 +7724,8 @@
           "item": 750,
           "amount": 4,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 746,
@@ -7671,7 +7789,8 @@
           "item": 750,
           "amount": 4,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 746,
@@ -7735,7 +7854,8 @@
           "item": 704,
           "amount": 2,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 708,
@@ -7803,7 +7923,8 @@
           "item": 704,
           "amount": 2,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 708,
@@ -7863,7 +7984,8 @@
           "item": 756,
           "amount": 3,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 746,
@@ -7923,7 +8045,8 @@
           "item": 756,
           "amount": 3,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 746,
@@ -7987,7 +8110,8 @@
           "item": 518,
           "amount": 1,
           "type": "shell",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 515,
@@ -8045,7 +8169,8 @@
           "item": 518,
           "amount": 1,
           "type": "shell",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 515,
@@ -8103,7 +8228,8 @@
           "item": 676,
           "amount": 1,
           "type": "claw",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 680,
@@ -8167,7 +8293,8 @@
           "item": 676,
           "amount": 1,
           "type": "claw",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 680,
@@ -8231,7 +8358,8 @@
           "item": 535,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 532,
@@ -8295,7 +8423,8 @@
           "item": 535,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 532,
@@ -8359,7 +8488,8 @@
           "item": 565,
           "amount": 3,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 562,
@@ -8423,7 +8553,8 @@
           "item": 565,
           "amount": 3,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 562,
@@ -8483,7 +8614,8 @@
           "item": 331,
           "amount": 2,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 426,
@@ -8539,7 +8671,8 @@
           "item": 206,
           "amount": 1,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 204,
@@ -8603,7 +8736,8 @@
           "item": 206,
           "amount": 2,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 205,
@@ -8661,7 +8795,8 @@
           "item": 206,
           "amount": 4,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 205,
@@ -8725,7 +8860,8 @@
           "item": 206,
           "amount": 4,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 205,
@@ -8789,7 +8925,8 @@
           "item": 326,
           "amount": 4,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 255,
@@ -8853,7 +8990,8 @@
           "item": 326,
           "amount": 4,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 255,
@@ -8917,7 +9055,8 @@
           "item": 326,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 526,
@@ -8981,7 +9120,8 @@
           "item": 326,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 526,
@@ -9041,7 +9181,8 @@
           "item": 350,
           "amount": 3,
           "type": "scale",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 352,
@@ -9101,7 +9242,8 @@
           "item": 350,
           "amount": 3,
           "type": "scale",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 352,
@@ -9161,7 +9303,8 @@
           "item": 661,
           "amount": 2,
           "type": "webbing",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 659,
@@ -9221,7 +9364,8 @@
           "item": 661,
           "amount": 2,
           "type": "webbing",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 659,
@@ -9281,7 +9425,8 @@
           "item": 206,
           "amount": 4,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 215,
@@ -9341,7 +9486,8 @@
           "item": 206,
           "amount": 4,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 215,
@@ -9405,7 +9551,8 @@
           "item": 667,
           "amount": 2,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 664,
@@ -9469,7 +9616,8 @@
           "item": 667,
           "amount": 2,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 664,
@@ -9529,7 +9677,8 @@
           "item": 359,
           "amount": 4,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 361,
@@ -9589,7 +9738,8 @@
           "item": 359,
           "amount": 4,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 361,
@@ -9641,7 +9791,8 @@
           "item": 367,
           "amount": 4,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 369,
@@ -9693,7 +9844,8 @@
           "item": 367,
           "amount": 4,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 369,
@@ -9753,7 +9905,8 @@
           "item": 389,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 386,
@@ -9813,7 +9966,8 @@
           "item": 389,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 386,
@@ -9873,7 +10027,8 @@
           "item": 483,
           "amount": 5,
           "type": "scale",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 485,
@@ -9933,7 +10088,8 @@
           "item": 483,
           "amount": 5,
           "type": "scale",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 485,
@@ -9997,7 +10153,8 @@
           "item": 445,
           "amount": 3,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 326,
@@ -10061,7 +10218,8 @@
           "item": 445,
           "amount": 3,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 326,
@@ -10121,7 +10279,8 @@
           "item": 402,
           "amount": 4,
           "type": "pelt",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 26,
@@ -10181,7 +10340,8 @@
           "item": 402,
           "amount": 4,
           "type": "pelt",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 26,
@@ -10241,7 +10401,8 @@
           "item": 579,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 206,
@@ -10301,7 +10462,8 @@
           "item": 579,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 206,
@@ -10365,7 +10527,8 @@
           "item": 499,
           "amount": 2,
           "type": "claw",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 496,
@@ -10429,7 +10592,8 @@
           "item": 499,
           "amount": 2,
           "type": "claw",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 496,
@@ -10489,7 +10653,8 @@
           "item": 372,
           "amount": 4,
           "type": "part",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 374,
@@ -10549,7 +10714,8 @@
           "item": 372,
           "amount": 4,
           "type": "part",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 374,
@@ -10613,7 +10779,8 @@
           "item": 588,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 206,
@@ -10677,7 +10844,8 @@
           "item": 588,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 206,
@@ -10741,7 +10909,8 @@
           "item": 471,
           "amount": 4,
           "type": "scale",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 474,
@@ -10805,7 +10974,8 @@
           "item": 471,
           "amount": 4,
           "type": "scale",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 474,
@@ -10865,7 +11035,8 @@
           "item": 674,
           "amount": 2,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 670,
@@ -10925,7 +11096,8 @@
           "item": 674,
           "amount": 2,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 670,
@@ -10985,7 +11157,8 @@
           "item": 410,
           "amount": 5,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 413,
@@ -11045,7 +11218,8 @@
           "item": 410,
           "amount": 5,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 413,
@@ -11109,7 +11283,8 @@
           "item": 433,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 426,
@@ -11173,7 +11348,8 @@
           "item": 433,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 426,
@@ -11237,7 +11413,8 @@
           "item": 505,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 507,
@@ -11297,7 +11474,8 @@
           "item": 505,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 507,
@@ -11357,7 +11535,8 @@
           "item": 527,
           "amount": 2,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 521,
@@ -11417,7 +11596,8 @@
           "item": 527,
           "amount": 2,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 521,
@@ -11477,7 +11657,8 @@
           "item": 612,
           "amount": 4,
           "type": "pelt",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 609,
@@ -11537,7 +11718,8 @@
           "item": 612,
           "amount": 4,
           "type": "pelt",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 609,
@@ -11601,7 +11783,8 @@
           "item": 598,
           "amount": 2,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 594,
@@ -11665,7 +11848,8 @@
           "item": 598,
           "amount": 2,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 594,
@@ -11725,7 +11909,8 @@
           "item": 552,
           "amount": 1,
           "type": "stone",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 555,
@@ -11785,7 +11970,8 @@
           "item": 552,
           "amount": 1,
           "type": "stone",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 555,
@@ -11845,7 +12031,8 @@
           "item": 638,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 641,
@@ -11905,7 +12092,8 @@
           "item": 638,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 641,
@@ -11965,7 +12153,8 @@
           "item": 624,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 623,
@@ -12025,7 +12214,8 @@
           "item": 624,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 623,
@@ -12085,7 +12275,8 @@
           "item": 343,
           "amount": 4,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 202,
@@ -12145,7 +12336,8 @@
           "item": 206,
           "amount": 1,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 220,
@@ -12205,7 +12397,8 @@
           "item": 255,
           "amount": 4,
           "type": "insect",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 206,
@@ -12265,7 +12458,8 @@
           "item": 255,
           "amount": 4,
           "type": "insect",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 206,
@@ -12329,7 +12523,8 @@
           "item": 369,
           "amount": 2,
           "type": "pelt",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 285,
@@ -12389,7 +12584,8 @@
           "item": 369,
           "amount": 2,
           "type": "pelt",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 285,
@@ -12449,7 +12645,8 @@
           "item": 326,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 369,
@@ -12509,7 +12706,8 @@
           "item": 326,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 361,
@@ -12569,7 +12767,8 @@
           "item": 341,
           "amount": 3,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 343,
@@ -12629,7 +12828,8 @@
           "item": 341,
           "amount": 3,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 343,
@@ -12689,7 +12889,8 @@
           "item": 661,
           "amount": 2,
           "type": "webbing",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 659,
@@ -12749,7 +12950,8 @@
           "item": 661,
           "amount": 2,
           "type": "webbing",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 659,
@@ -12809,7 +13011,8 @@
           "item": 206,
           "amount": 4,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 211,
@@ -12869,7 +13072,8 @@
           "item": 206,
           "amount": 4,
           "type": "ore",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 211,
@@ -12929,7 +13133,8 @@
           "item": 667,
           "amount": 2,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 664,
@@ -12989,7 +13194,8 @@
           "item": 667,
           "amount": 2,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 664,
@@ -13049,7 +13255,8 @@
           "item": 359,
           "amount": 4,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 263,
@@ -13109,7 +13316,8 @@
           "item": 359,
           "amount": 4,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 263,
@@ -13169,7 +13377,8 @@
           "item": 367,
           "amount": 3,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 263,
@@ -13229,7 +13438,8 @@
           "item": 367,
           "amount": 3,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 263,
@@ -13289,7 +13499,8 @@
           "item": 389,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 399,
@@ -13349,7 +13560,8 @@
           "item": 389,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 399,
@@ -13409,7 +13621,8 @@
           "item": 486,
           "amount": 4,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 487,
@@ -13469,7 +13682,8 @@
           "item": 486,
           "amount": 4,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 487,
@@ -13529,7 +13743,8 @@
           "item": 445,
           "amount": 3,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 332,
@@ -13589,7 +13804,8 @@
           "item": 445,
           "amount": 3,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 332,
@@ -13649,7 +13865,8 @@
           "item": 407,
           "amount": 3,
           "type": "part",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 26,
@@ -13709,7 +13926,8 @@
           "item": 407,
           "amount": 3,
           "type": "part",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 26,
@@ -13769,7 +13987,8 @@
           "item": 585,
           "amount": 2,
           "type": "webbing",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 582,
@@ -13829,7 +14048,8 @@
           "item": 585,
           "amount": 2,
           "type": "webbing",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 582,
@@ -13889,7 +14109,8 @@
           "item": 496,
           "amount": 3,
           "type": "shell",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 263,
@@ -13949,7 +14170,8 @@
           "item": 496,
           "amount": 3,
           "type": "shell",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 263,
@@ -14009,7 +14231,8 @@
           "item": 588,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 206,
@@ -14069,7 +14292,8 @@
           "item": 588,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 206,
@@ -14129,7 +14353,8 @@
           "item": 477,
           "amount": 2,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 480,
@@ -14189,7 +14414,8 @@
           "item": 477,
           "amount": 2,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 480,
@@ -14249,7 +14475,8 @@
           "item": 433,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 426,
@@ -14309,7 +14536,8 @@
           "item": 433,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 426,
@@ -14369,7 +14597,8 @@
           "item": 505,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 507,
@@ -14429,7 +14658,8 @@
           "item": 505,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 507,
@@ -14489,7 +14719,8 @@
           "item": 649,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 652,
@@ -14549,7 +14780,8 @@
           "item": 649,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 652,
@@ -14609,7 +14841,8 @@
           "item": 630,
           "amount": 2,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 629,
@@ -14669,7 +14902,8 @@
           "item": 630,
           "amount": 2,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 629,
@@ -14725,13 +14959,15 @@
           "item": 931,
           "amount": 5,
           "type": "ticket",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 804,
           "amount": 1,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 903,
@@ -14781,13 +15017,15 @@
           "item": 931,
           "amount": 5,
           "type": "ticket",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 804,
           "amount": 1,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 903,
@@ -14845,7 +15083,8 @@
           "item": 259,
           "amount": 4,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 926,
@@ -14905,7 +15144,8 @@
           "item": 784,
           "amount": 1,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 903,
@@ -14965,7 +15205,8 @@
           "item": 784,
           "amount": 1,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 903,
@@ -15029,7 +15270,8 @@
           "item": 211,
           "amount": 1,
           "type": "ore",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 917,
@@ -15093,7 +15335,8 @@
           "item": 211,
           "amount": 1,
           "type": "ore",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 917,
@@ -15153,7 +15396,8 @@
           "item": 216,
           "amount": 2,
           "type": "ore",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 907,
@@ -15213,7 +15457,8 @@
           "item": 216,
           "amount": 2,
           "type": "ore",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 907,
@@ -15277,7 +15522,8 @@
           "item": 211,
           "amount": 1,
           "type": "ore",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 917,
@@ -15341,7 +15587,8 @@
           "item": 211,
           "amount": 1,
           "type": "ore",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 917,
@@ -15401,7 +15648,8 @@
           "item": 216,
           "amount": 2,
           "type": "ore",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 907,
@@ -15461,7 +15709,8 @@
           "item": 216,
           "amount": 2,
           "type": "ore",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 907,
@@ -15525,13 +15774,15 @@
           "item": 936,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 638,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 641,
@@ -15585,13 +15836,15 @@
           "item": 936,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 638,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 641,
@@ -15649,7 +15902,8 @@
           "item": 937,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 757,
@@ -15713,7 +15967,8 @@
           "item": 937,
           "amount": 1,
           "type": "ticket",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 757,
@@ -15777,7 +16032,8 @@
           "item": 456,
           "amount": 2,
           "type": "claw",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 538,
@@ -15835,7 +16091,8 @@
           "item": 456,
           "amount": 2,
           "type": "claw",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 460,
@@ -15895,7 +16152,8 @@
           "item": 259,
           "amount": 3,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 264,
@@ -15955,7 +16213,8 @@
           "item": 259,
           "amount": 3,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 264,
@@ -16015,7 +16274,8 @@
           "item": 259,
           "amount": 3,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 264,
@@ -16075,7 +16335,8 @@
           "item": 259,
           "amount": 3,
           "type": "insect",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 264,
@@ -16135,13 +16396,15 @@
           "item": 817,
           "amount": 2,
           "type": "ukwn",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 296,
           "amount": 4,
           "type": "bone",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 335,
@@ -16195,13 +16458,15 @@
           "item": 817,
           "amount": 2,
           "type": "ukwn",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 296,
           "amount": 4,
           "type": "bone",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 335,
@@ -16255,7 +16520,8 @@
           "item": 730,
           "amount": 2,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 736,
@@ -16315,7 +16581,8 @@
           "item": 730,
           "amount": 2,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 736,
@@ -16375,7 +16642,8 @@
           "item": 715,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 718,
@@ -16435,7 +16703,8 @@
           "item": 715,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 718,
@@ -16495,7 +16764,8 @@
           "item": 684,
           "amount": 1,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 683,
@@ -16555,7 +16825,8 @@
           "item": 684,
           "amount": 1,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 683,
@@ -16619,7 +16890,8 @@
           "item": 694,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 742,
@@ -16679,7 +16951,8 @@
           "item": 694,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 742,
@@ -16743,7 +17016,8 @@
           "item": 694,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 742,
@@ -16803,7 +17077,8 @@
           "item": 694,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 742,
@@ -16863,7 +17138,8 @@
           "item": 705,
           "amount": 2,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 709,
@@ -16927,7 +17203,8 @@
           "item": 705,
           "amount": 2,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 709,
@@ -16987,7 +17264,8 @@
           "item": 757,
           "amount": 4,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 747,
@@ -17047,7 +17325,8 @@
           "item": 757,
           "amount": 4,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 747,
@@ -17111,7 +17390,8 @@
           "item": 778,
           "amount": 3,
           "type": "scale",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 780,
@@ -17175,7 +17455,8 @@
           "item": 778,
           "amount": 3,
           "type": "scale",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 780,
@@ -17239,7 +17520,8 @@
           "item": 806,
           "amount": 2,
           "type": "claw",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 804,
@@ -17303,7 +17585,8 @@
           "item": 806,
           "amount": 2,
           "type": "claw",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 804,
@@ -17363,7 +17646,8 @@
           "item": 784,
           "amount": 1,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 903,
@@ -17423,7 +17707,8 @@
           "item": 784,
           "amount": 1,
           "type": "webbing",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 903,
@@ -17483,7 +17768,8 @@
           "item": 208,
           "amount": 3,
           "type": "ore",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 265,
@@ -17543,7 +17829,8 @@
           "item": 208,
           "amount": 3,
           "type": "ore",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 265,
@@ -17603,7 +17890,8 @@
           "item": 208,
           "amount": 3,
           "type": "ore",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 265,
@@ -17663,7 +17951,8 @@
           "item": 208,
           "amount": 3,
           "type": "ore",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 265,
@@ -17727,7 +18016,8 @@
           "item": 255,
           "amount": 4,
           "type": "insect",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 172,
@@ -17791,7 +18081,8 @@
           "item": 255,
           "amount": 4,
           "type": "insect",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 172,
@@ -17847,7 +18138,8 @@
           "item": 483,
           "amount": 8,
           "type": "scale",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 244,
@@ -17903,7 +18195,8 @@
           "item": 483,
           "amount": 8,
           "type": "scale",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 244,
@@ -17967,7 +18260,8 @@
           "item": 681,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 679,
@@ -18031,7 +18325,8 @@
           "item": 681,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 679,
@@ -18095,7 +18390,8 @@
           "item": 536,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 533,
@@ -18159,7 +18455,8 @@
           "item": 536,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 533,
@@ -18219,7 +18516,8 @@
           "item": 566,
           "amount": 2,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 563,
@@ -18279,7 +18577,8 @@
           "item": 566,
           "amount": 2,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 563,
@@ -18339,7 +18638,8 @@
           "item": 540,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 538,
@@ -18399,7 +18699,8 @@
           "item": 540,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 538,
@@ -18459,7 +18760,8 @@
           "item": 573,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 571,
@@ -18523,7 +18825,8 @@
           "item": 573,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 571,
@@ -18583,7 +18886,8 @@
           "item": 702,
           "amount": 5,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 754,
@@ -18643,7 +18947,8 @@
           "item": 702,
           "amount": 5,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 754,
@@ -18703,7 +19008,8 @@
           "item": 702,
           "amount": 5,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 754,
@@ -18763,7 +19069,8 @@
           "item": 702,
           "amount": 5,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 754,
@@ -18827,7 +19134,8 @@
           "item": 788,
           "amount": 3,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 790,
@@ -18891,7 +19199,8 @@
           "item": 788,
           "amount": 3,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 790,
@@ -18955,7 +19264,8 @@
           "item": 795,
           "amount": 3,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 797,
@@ -19019,7 +19329,8 @@
           "item": 795,
           "amount": 3,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 797,
@@ -19079,7 +19390,8 @@
           "item": 390,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 387,
@@ -19139,7 +19451,8 @@
           "item": 390,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 387,
@@ -19199,7 +19512,8 @@
           "item": 446,
           "amount": 3,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 322,
@@ -19259,7 +19573,8 @@
           "item": 446,
           "amount": 3,
           "type": "pelt",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 322,
@@ -19319,7 +19634,8 @@
           "item": 403,
           "amount": 4,
           "type": "pelt",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 27,
@@ -19379,7 +19695,8 @@
           "item": 403,
           "amount": 4,
           "type": "pelt",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 27,
@@ -19439,7 +19756,8 @@
           "item": 580,
           "amount": 2,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 583,
@@ -19499,7 +19817,8 @@
           "item": 580,
           "amount": 2,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 583,
@@ -19563,7 +19882,8 @@
           "item": 500,
           "amount": 2,
           "type": "claw",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 497,
@@ -19627,7 +19947,8 @@
           "item": 500,
           "amount": 2,
           "type": "claw",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 497,
@@ -19687,7 +20008,8 @@
           "item": 373,
           "amount": 4,
           "type": "part",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 375,
@@ -19751,7 +20073,8 @@
           "item": 373,
           "amount": 4,
           "type": "part",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 375,
@@ -19811,7 +20134,8 @@
           "item": 589,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 286,
@@ -19871,7 +20195,8 @@
           "item": 589,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 286,
@@ -19931,7 +20256,8 @@
           "item": 472,
           "amount": 4,
           "type": "scale",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 475,
@@ -19991,7 +20317,8 @@
           "item": 472,
           "amount": 4,
           "type": "scale",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 475,
@@ -20055,7 +20382,8 @@
           "item": 209,
           "amount": 3,
           "type": "ore",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 670,
@@ -20119,7 +20447,8 @@
           "item": 209,
           "amount": 3,
           "type": "ore",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 670,
@@ -20179,7 +20508,8 @@
           "item": 411,
           "amount": 5,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 414,
@@ -20239,7 +20569,8 @@
           "item": 411,
           "amount": 5,
           "type": "scale",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 414,
@@ -20299,7 +20630,8 @@
           "item": 434,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 426,
@@ -20359,7 +20691,8 @@
           "item": 434,
           "amount": 3,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 426,
@@ -20419,7 +20752,8 @@
           "item": 506,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 508,
@@ -20479,7 +20813,8 @@
           "item": 506,
           "amount": 2,
           "type": "shell",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 508,
@@ -20539,7 +20874,8 @@
           "item": 528,
           "amount": 2,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 522,
@@ -20599,7 +20935,8 @@
           "item": 528,
           "amount": 2,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 522,
@@ -20659,7 +20996,8 @@
           "item": 613,
           "amount": 4,
           "type": "pelt",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 610,
@@ -20723,7 +21061,8 @@
           "item": 613,
           "amount": 4,
           "type": "pelt",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 610,
@@ -20787,7 +21126,8 @@
           "item": 489,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 491,
@@ -20851,7 +21191,8 @@
           "item": 489,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 491,
@@ -20911,7 +21252,8 @@
           "item": 599,
           "amount": 2,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 595,
@@ -20975,7 +21317,8 @@
           "item": 599,
           "amount": 2,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 595,
@@ -21035,7 +21378,8 @@
           "item": 556,
           "amount": 4,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 544,
@@ -21095,7 +21439,8 @@
           "item": 556,
           "amount": 4,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 544,
@@ -21155,7 +21500,8 @@
           "item": 639,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 642,
@@ -21215,7 +21561,8 @@
           "item": 639,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 642,
@@ -21279,7 +21626,8 @@
           "item": 625,
           "amount": 3,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 624,
@@ -21343,7 +21691,8 @@
           "item": 625,
           "amount": 3,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 624,
@@ -21403,7 +21752,8 @@
           "item": 390,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 400,
@@ -21463,7 +21813,8 @@
           "item": 390,
           "amount": 1,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 400,
@@ -21527,7 +21878,8 @@
           "item": 453,
           "amount": 3,
           "type": "pelt",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 334,
@@ -21591,7 +21943,8 @@
           "item": 453,
           "amount": 3,
           "type": "pelt",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 334,
@@ -21651,7 +22004,8 @@
           "item": 408,
           "amount": 3,
           "type": "part",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 27,
@@ -21711,7 +22065,8 @@
           "item": 408,
           "amount": 3,
           "type": "part",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 27,
@@ -21771,7 +22126,8 @@
           "item": 586,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 582,
@@ -21831,7 +22187,8 @@
           "item": 586,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 582,
@@ -21895,7 +22252,8 @@
           "item": 502,
           "amount": 2,
           "type": "claw",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 501,
@@ -21959,7 +22317,8 @@
           "item": 502,
           "amount": 2,
           "type": "claw",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 501,
@@ -22019,7 +22378,8 @@
           "item": 478,
           "amount": 4,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 481,
@@ -22079,7 +22439,8 @@
           "item": 478,
           "amount": 4,
           "type": "scale",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 481,
@@ -22143,7 +22504,8 @@
           "item": 439,
           "amount": 3,
           "type": "pelt",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 440,
@@ -22207,7 +22569,8 @@
           "item": 439,
           "amount": 3,
           "type": "pelt",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 440,
@@ -22267,7 +22630,8 @@
           "item": 513,
           "amount": 2,
           "type": "shell",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 508,
@@ -22327,7 +22691,8 @@
           "item": 513,
           "amount": 2,
           "type": "shell",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 508,
@@ -22391,7 +22756,8 @@
           "item": 650,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 653,
@@ -22455,7 +22821,8 @@
           "item": 650,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 653,
@@ -22515,7 +22882,8 @@
           "item": 631,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 630,
@@ -22575,7 +22943,8 @@
           "item": 631,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 630,
@@ -22622,7 +22991,8 @@
           "item": 217,
           "amount": 1,
           "type": "ore",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 517,
@@ -22668,7 +23038,8 @@
           "item": 932,
           "amount": 5,
           "type": "ticket",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 905,
@@ -22720,7 +23091,8 @@
           "item": 932,
           "amount": 5,
           "type": "ticket",
-          "color": "cyan"
+          "color": "cyan",
+          "key": true
         },
         {
           "item": 905,
@@ -22780,7 +23152,8 @@
           "item": 457,
           "amount": 2,
           "type": "claw",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 466,
@@ -22840,7 +23213,8 @@
           "item": 461,
           "amount": 4,
           "type": "pelt",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 457,
@@ -22892,7 +23266,8 @@
           "item": 685,
           "amount": 1,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 900,
@@ -22952,7 +23327,8 @@
           "item": 703,
           "amount": 1,
           "type": "claw",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 900,
@@ -23012,7 +23388,8 @@
           "item": 260,
           "amount": 3,
           "type": "insect",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 264,
@@ -23072,7 +23449,8 @@
           "item": 260,
           "amount": 3,
           "type": "insect",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 264,
@@ -23132,7 +23510,8 @@
           "item": 260,
           "amount": 3,
           "type": "insect",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 264,
@@ -23192,7 +23571,8 @@
           "item": 260,
           "amount": 3,
           "type": "insect",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 264,
@@ -23256,7 +23636,8 @@
           "item": 731,
           "amount": 2,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 737,
@@ -23320,7 +23701,8 @@
           "item": 731,
           "amount": 2,
           "type": "pelt",
-          "color": "slate"
+          "color": "slate",
+          "key": true
         },
         {
           "item": 737,
@@ -23384,7 +23766,8 @@
           "item": 716,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 719,
@@ -23448,7 +23831,8 @@
           "item": 716,
           "amount": 3,
           "type": "part",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 719,
@@ -23512,7 +23896,8 @@
           "item": 685,
           "amount": 1,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 684,
@@ -23576,7 +23961,8 @@
           "item": 685,
           "amount": 1,
           "type": "pelt",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 684,
@@ -23640,7 +24026,8 @@
           "item": 743,
           "amount": 2,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 751,
@@ -23704,7 +24091,8 @@
           "item": 743,
           "amount": 2,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 751,
@@ -23764,7 +24152,8 @@
           "item": 706,
           "amount": 2,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 710,
@@ -23824,7 +24213,8 @@
           "item": 706,
           "amount": 2,
           "type": "shell",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 710,
@@ -23888,7 +24278,8 @@
           "item": 758,
           "amount": 4,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 288,
@@ -23952,7 +24343,8 @@
           "item": 758,
           "amount": 4,
           "type": "part",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 288,
@@ -24016,7 +24408,8 @@
           "item": 770,
           "amount": 1,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 771,
@@ -24080,7 +24473,8 @@
           "item": 770,
           "amount": 1,
           "type": "part",
-          "color": "green"
+          "color": "green",
+          "key": true
         },
         {
           "item": 771,
@@ -24144,7 +24538,8 @@
           "item": 779,
           "amount": 3,
           "type": "scale",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 781,
@@ -24208,7 +24603,8 @@
           "item": 779,
           "amount": 3,
           "type": "scale",
-          "color": "gray"
+          "color": "gray",
+          "key": true
         },
         {
           "item": 781,
@@ -24272,7 +24668,8 @@
           "item": 810,
           "amount": 2,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 809,
@@ -24332,7 +24729,8 @@
           "item": 810,
           "amount": 2,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 809,
@@ -24396,7 +24794,8 @@
           "item": 256,
           "amount": 5,
           "type": "insect",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 172,
@@ -24460,7 +24859,8 @@
           "item": 256,
           "amount": 5,
           "type": "insect",
-          "color": "orange"
+          "color": "orange",
+          "key": true
         },
         {
           "item": 172,
@@ -24516,7 +24916,8 @@
           "item": 207,
           "amount": 4,
           "type": "ore",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 478,
@@ -24572,7 +24973,8 @@
           "item": 207,
           "amount": 4,
           "type": "ore",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 478,
@@ -24632,7 +25034,8 @@
           "item": 537,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 534,
@@ -24692,7 +25095,8 @@
           "item": 537,
           "amount": 2,
           "type": "part",
-          "color": "pink"
+          "color": "pink",
+          "key": true
         },
         {
           "item": 534,
@@ -24752,7 +25156,8 @@
           "item": 567,
           "amount": 2,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 564,
@@ -24812,7 +25217,8 @@
           "item": 567,
           "amount": 2,
           "type": "part",
-          "color": "blue"
+          "color": "blue",
+          "key": true
         },
         {
           "item": 564,
@@ -24872,7 +25278,8 @@
           "item": 541,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 539,
@@ -24932,7 +25339,8 @@
           "item": 541,
           "amount": 3,
           "type": "part",
-          "color": "yellow"
+          "color": "yellow",
+          "key": true
         },
         {
           "item": 539,
@@ -24992,7 +25400,8 @@
           "item": 574,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 572,
@@ -25052,7 +25461,8 @@
           "item": 574,
           "amount": 2,
           "type": "part",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 572,
@@ -25112,7 +25522,8 @@
           "item": 695,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 703,
@@ -25172,7 +25583,8 @@
           "item": 695,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 703,
@@ -25232,7 +25644,8 @@
           "item": 695,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 703,
@@ -25292,7 +25705,8 @@
           "item": 695,
           "amount": 5,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 703,
@@ -25356,7 +25770,8 @@
           "item": 789,
           "amount": 3,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 791,
@@ -25420,7 +25835,8 @@
           "item": 789,
           "amount": 3,
           "type": "scale",
-          "color": "red"
+          "color": "red",
+          "key": true
         },
         {
           "item": 791,
@@ -25480,7 +25896,8 @@
           "item": 796,
           "amount": 3,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 798,
@@ -25540,7 +25957,8 @@
           "item": 796,
           "amount": 3,
           "type": "scale",
-          "color": "white"
+          "color": "white",
+          "key": true
         },
         {
           "item": 798,

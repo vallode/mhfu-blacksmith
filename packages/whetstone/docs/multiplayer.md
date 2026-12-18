@@ -20,7 +20,9 @@ kept only when both are in; otherwise the disc is offline as before. EU, US,
 JP and FUC discs all play together: each part's addresses are found per disc
 (US is EU's build with its data 0x120 on, FUC is JP's), and every one logs in
 with the same product code. randomfu doesn't offer it: a randomized
-disc stays offline.
+disc stays offline. With it also comes a fix to the town's rebuild of the
+hunter, which in an online hall broke another hunter's model
+([Hall equipment](village.md#online-the-rebuild-keeps-the-others-models)).
 
 - **Product code.** The game brings its network up with its product code
   (EU 0x089B2840, "ULES01213"; US "ULUS10391"; JP "ULJM05500"), passed by
@@ -239,7 +241,9 @@ counts for 5 seconds more.
 The row is a blob setting,
 so it isn't in the settings string. Going into the Gathering Hall hands the
 network back to the game: the blob tears its own session down when it sees the
-game's online flag.
+game's online flag. The row stays ON meanwhile, and the village's session
+comes up again 2 seconds after the flag clears, once the hunter is back in
+the village; before, the row turned itself OFF in the hall.
 
 What the game does (EU addresses):
 

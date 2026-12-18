@@ -20,7 +20,7 @@ import { perksObjects } from "../src/patches/perks.js";
 import { HUNTER, SAVE, VADDR, bootBlob, elfWith, overlayOf } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { realDisc, type Region } from "./real-discs.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const STAGE = 0x09a4f060;
 const MANAGER = 0x09c10f20;
@@ -220,8 +220,8 @@ function quest({ map = 3, built = 1, activation = 0 } = {}) {
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      const word = saved("perks") + (k >> 5) * 4;
-      cpu.setU32(word, cpu.u32(word) | (1 << (k & 31)));
+      const b = perkSaveBit(k);
+      cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
     }
   };
   return {

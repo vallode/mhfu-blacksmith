@@ -13,6 +13,11 @@
  * - The normal view's prologue, whose `lui`/`lw` gives the save global and
  *   whose `lui`/`addiu` gives the per-map f32 zoom table (`map-layout.ts`'s
  *   table, EU 0x08938A7C).
+ * - In the normal view, the stage origins (game_sub EU 0x09CDEF40, 32 bytes
+ *   a stage ID), read as `lhu $a0, 0x29A(unit)`, `lui $v1`, `lui`,
+ *   `addiu $v1, $v1`, `sll $a0, $a0, 5` for a unit with no place of its
+ *   own. A gathering point's coordinates are its area's own, so the marks
+ *   add its area's origin to put it where the minimap has the monsters.
  * - The hand gather (EU 0x09AAAA40) gives `get_area_nodes` (EU 0x08869570)
  *   and the quest global (EU 0x08A62C7C); it is the gathering track's
  *   signature, reused here so the Surveys work with or without it.
@@ -57,6 +62,12 @@ const SAVE_LUI = 0x44;
 const SAVE_LW = 0x48;
 const ZOOM_LUI = 0x4c;
 const ZOOM_ADD = 0x50;
+/** How far into the normal view to look for the stage origins' read (EU: at +0x1F8). */
+const ORIGINS_SEARCH = 0x400;
+/** `lhu $a0, 0x29A(…)`, the unit's stage ID, any base register. */
+const LHU_STAGE = 0x94040000 | 0x29a;
+/** `sll $a0, $a0, 5`: 32 bytes a stage. */
+const SLL_STAGE = 0x00042140;
 
 /** The Surveys' externs on a disc where their code wasn't found. */
 export const SURVEYS_OFF: Record<string, number> = {
@@ -67,6 +78,7 @@ export const SURVEYS_OFF: Record<string, number> = {
   rf_perks_surveys_has_map: 0,
   rf_perks_surveys_nodes: 0,
   rf_perks_surveys_quest: 0,
+  rf_perks_surveys_origins: 0,
 };
 
 export interface Surveys {
@@ -115,6 +127,8 @@ export function prepareSurveys(
   }
   const save = hiLo(saveLui, saveLw);
   const zooms = hiLo(zoomLui, zoomAdd);
+  const origins = findOrigins(wordAt, view);
+  if (origins == null) return mismatch;
 
   const { reader, loadBase } = gameTask.ovl;
   const game = reader.buf;
@@ -147,6 +161,30 @@ export function prepareSurveys(
       rf_perks_surveys_has_map: hasMap,
       rf_perks_surveys_nodes: nodes,
       rf_perks_surveys_quest: quest,
+      rf_perks_surveys_origins: origins,
     },
   };
+}
+
+/** The stage origins' address, from the one place the normal view reads them, or null. */
+function findOrigins(wordAt: (vaddr: number) => number, view: number): number | null {
+  let found: number | null = null;
+  for (let at = view; at < view + ORIGINS_SEARCH; at += 4) {
+    if ((wordAt(at) & 0xfc1fffff) !== LHU_STAGE) continue;
+    const lui = wordAt(at + 4);
+    const add = wordAt(at + 12);
+    if (
+      lui >>> 26 !== 0x0f ||
+      ((lui >>> 16) & 31) !== 3 ||
+      add >>> 26 !== 0x09 ||
+      ((add >>> 21) & 31) !== 3 ||
+      ((add >>> 16) & 31) !== 3 ||
+      wordAt(at + 16) !== SLL_STAGE
+    ) {
+      continue;
+    }
+    if (found != null) return null;
+    found = hiLo(lui, add);
+  }
+  return found;
 }

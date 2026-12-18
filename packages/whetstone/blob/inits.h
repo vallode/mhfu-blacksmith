@@ -68,6 +68,7 @@ INIT(flute)
 INIT(hall_meals)
 INIT(hall_smithy)
 INIT(hall_equipment)
+INIT(hall_rebuild)
 INIT(stay_in_bed)
 INIT(save_anywhere)
 INIT(contract_fee)
@@ -88,6 +89,8 @@ INIT(colour_blind)
 INIT(button_icons)
 /* Before the weapon tree, whose callbacks take the smithy's calls. */
 INIT(new_gear)
+/* Before the weapon tree too, for the same reason. */
+INIT(decoration_names)
 /* Before the weapon tree, which takes every call of the smithy's task. */
 INIT(weapon_rite)
 INIT(weapon_tree)
@@ -96,6 +99,7 @@ INIT(village_night)
 INIT(area_exits)
 INIT(wounds)
 INIT(small_hits)
+INIT(horn)
 /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
 INIT(pact_hits)
 /* After those too, and the menu, to which it adds its entries. */

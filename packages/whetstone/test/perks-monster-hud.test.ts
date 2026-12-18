@@ -5,7 +5,7 @@ import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { HUD, SAVE, bootBlob } from "./game.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const HUNTER = 0x09b30000;
 const MONSTER = 0x09b40000;
@@ -15,7 +15,6 @@ const LOAD = 0x09b50000;
 const PAUSE = SAVE + 0x6af1a;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** The map's test (EU) and the Capture Guru skill getter (EU) the game would call. */
 const MAP_SHOWS = 0x08844578;
 const HAS_SKILL = 0x088d6ac8;
@@ -87,7 +86,10 @@ function quest({ found = true } = {}) {
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   const monster = (species: number, { active = true, area = 100 } = {}) => {

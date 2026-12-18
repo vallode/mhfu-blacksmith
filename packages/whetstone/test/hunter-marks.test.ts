@@ -5,17 +5,26 @@ import { loadGame } from "../src/game/load.js";
 import { decodeObjects } from "../src/blob/link.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
-import { findIconCall } from "../src/patches/hunter-marks.js";
+import { findIconCall, findPlateIcon } from "../src/patches/hunter-marks.js";
+import { FILL_SIGNATURE } from "../src/patches/hud-text.js";
+import { codeSegment } from "../src/patches/mips.js";
 import { HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 /** The weapon icon's call and `cap` on each disc (`blob/hunter-marks.c`). */
-const EXPECTED: Record<Region, { call: number; cap: number }> = {
-  EU: { call: 0x088357c8, cap: 0x0882a9dc },
-  US: { call: 0x088357c8, cap: 0x0882a9dc },
-  JP: { call: 0x088357f0, cap: 0x0882b078 },
-  FUC: { call: 0x088357f0, cap: 0x0882b078 },
+const EXPECTED: Record<Region, { call: number; cap: number; table: number }> = {
+  EU: { call: 0x088357c8, cap: 0x0882a9dc, table: 0x0893ae68 },
+  US: { call: 0x088357c8, cap: 0x0882a9dc, table: 0x0893af88 },
+  JP: { call: 0x088357f0, cap: 0x0882b078, table: 0x089383b0 },
+  FUC: { call: 0x088357f0, cap: 0x0882b078, table: 0x089383b0 },
+};
+/** The quest name plate's weapon icon call, its coloured sprite routine and the plate's colours. */
+const PLATE_EXPECTED: Record<Region, { call: number; sprite: number; colours: number }> = {
+  EU: { call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893abac },
+  US: { call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893accc },
+  JP: { call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
+  FUC: { call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
 };
 
 for (const region of Object.keys(EXPECTED) as Region[]) {
@@ -27,6 +36,57 @@ for (const region of Object.keys(EXPECTED) as Region[]) {
       const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       assert.deepEqual(findIconCall(game), EXPECTED[region]);
+      assert.deepEqual(findPlateIcon(game, EXPECTED[region].table), PLATE_EXPECTED[region]);
+      assert.equal(typeof findPlateIcon(game, 0x08900000), "string", "another table is refused");
+    },
+  );
+}
+
+/**
+ * What the HUD fill (hud-text.ts's) does with its `hud` ($a0) before it
+ * overwrites $a0: the offsets it loads, and whether $a0 escapes (copied,
+ * stored, passed to a call or returned with). The village's marks give it a
+ * HUD of one byte, its layer.
+ */
+function fillReadsOfHud(eboot: Buffer): { loads: number[]; escapes: boolean } {
+  const segment = codeSegment(eboot)!;
+  const word = (at: number) => eboot.readUInt32LE(segment.offset + at);
+  let start = -1;
+  for (let at = 0; at + FILL_SIGNATURE.length * 4 <= segment.size; at += 4) {
+    if (FILL_SIGNATURE.every((w, k) => word(at + k * 4) === w)) {
+      assert.equal(start, -1, "one fill");
+      start = at;
+    }
+  }
+  assert.notEqual(start, -1, "the fill is found");
+  const loads: number[] = [];
+  let escapes = false;
+  for (let at = start; ; at += 4) {
+    const w = word(at);
+    const op = w >>> 26;
+    const rs = (w >>> 21) & 31;
+    const rt = (w >>> 16) & 31;
+    const rd = (w >>> 11) & 31;
+    if (op === 3 || w === 0x03e00008) return { loads, escapes: true };
+    const load = op >= 0x20 && op <= 0x27;
+    const immediate = op >= 0x08 && op <= 0x0f;
+    if (load && rs === 4) loads.push(w & 0xffff);
+    else if (op >= 0x28 && op <= 0x2e && (rs === 4 || rt === 4)) escapes = true;
+    else if (op === 0 && (rs === 4 || rt === 4)) escapes = true;
+    else if (immediate && rs === 4) escapes = true;
+    if (op === 0 ? rd === 4 : (load || immediate) && rt === 4) return { loads, escapes };
+  }
+}
+
+for (const region of Object.keys(EXPECTED) as Region[]) {
+  const disc = realDisc(region);
+  test(
+    `the HUD fill reads only its HUD's layer byte on the ${region} disc`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      assert.deepEqual(fillReadsOfHud(game.eboot), { loads: [0x534], escapes: false });
     },
   );
 }
@@ -37,16 +97,24 @@ const CAP = 0x0882a9dc;
 const TAG_CALL = 0x088357c8;
 /** Another call to cap, which another feature might take. */
 const OTHER_CALL = 0x08830000;
+/** The quest name plate's icon call, the coloured sprite routine and the plate's colours. */
+const PLATE_CALL = 0x08841c30;
+const SPRITE = 0x0882b624;
+const COLOURS = 0x0893abac;
 const PAD_READ = 0x08868f50;
 const CTRL = 0x09a40000;
 const NET = {
   rf_marks_cap: CAP,
   rf_marks_site: FIRST_CALL_SITE,
+  rf_marks_plate_site: FIRST_CALL_SITE + 2,
+  rf_marks_plate_colours: COLOURS,
   rf_fill: 0x0882e000,
   rf_marks_players: 0x08a70100,
   rf_marks_units: 0x08a70104,
   rf_marks_members: 0x08a70108,
   ...NET_EXTERNS_AT,
+  /* village-ghosts.c's, a native here: its net is up. */
+  rf_ghost_online_now: 0x08a80000,
 };
 const STATE = 0x09a30000;
 const PLAYERS = 0x09a50000;
@@ -80,7 +148,7 @@ function marksAnswer(entries: [number[], number][]) {
   return linkPacket(12, body);
 }
 
-function marksBlob() {
+function marksBlob({ village = false } = {}) {
   const g = bootBlob({
     objects: decodeObjects(HUNTER_MARKS_OBJECTS),
     externs: NET,
@@ -88,6 +156,7 @@ function marksBlob() {
       calls: [
         { call: TAG_CALL, target: CAP },
         { call: OTHER_CALL, target: CAP },
+        { call: PLATE_CALL, target: SPRITE },
       ],
       originals: [{ hook: HOOK.pad, target: PAD_READ }],
     },
@@ -97,9 +166,11 @@ function marksBlob() {
   const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   g.init(0, SAVE);
-  // Online, the net all up.
+  // Online, the net all up; or, in the village, the game offline and the ghosts' net up.
+  let ghostsOn = village;
+  cpu.native.set(NET.rf_ghost_online_now, () => (ghostsOn ? 1 : 0));
   cpu.setU32(NET.rf_net_state, STATE);
-  cpu.setU32(STATE + NET.rf_net_online, 1);
+  cpu.setU32(STATE + NET.rf_net_online, village ? 0 : 1);
   cpu.setU8(NET.rf_net_link, 1);
   cpu.setU8(NET.rf_net_link + 5, 4);
   // Two units: slot 0 the local hunter (player 0), slot 1 player 1, a member of the hall.
@@ -110,6 +181,7 @@ function marksBlob() {
   for (const n of [0, 1]) {
     cpu.setU32(UNITS + 0xc + n * 4, UNIT(n));
     cpu.setU16(UNIT(n) + 0x1e6, n);
+    cpu.setU32(UNIT(n) + 4, 1); // active in the hunter's area
   }
   THEIR_ID.forEach((v, k) => cpu.setU8(PLAYERS + 0x30 + 0x8c + 0x81 + k, v));
   const member = MEMBERS + 0x57c + 0xc8;
@@ -117,8 +189,10 @@ function marksBlob() {
   THEIR_ID.forEach((v, k) => cpu.setU8(member + 0x10 + 0x81 + k, v));
 
   cpu.native.set(NET.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
-  cpu.native.set(NET.rf_net_pdp_create, () => SOCKET);
-  cpu.native.set(NET.rf_net_pdp_delete, () => 0);
+  let opened = 0;
+  let deleted = 0;
+  cpu.native.set(NET.rf_net_pdp_create, () => (opened++, SOCKET));
+  cpu.native.set(NET.rf_net_pdp_delete, () => (deleted++, 0));
   const sent: Buffer[] = [];
   cpu.native.set(NET.rf_net_pdp_send, () => {
     assert.deepEqual(cpu.bytes(arg(1), 6), BEACON);
@@ -135,9 +209,16 @@ function marksBlob() {
     return 0;
   });
   let fills = 0;
-  cpu.native.set(NET.rf_fill, () => (fills++, 0));
+  const fillAt: { layer: number; x: number; y: number }[] = [];
+  cpu.native.set(NET.rf_fill, () => {
+    fills++;
+    // The fill reads only its HUD's layer byte.
+    fillAt.push({ layer: cpu.bytes(arg(0) + 0x534, 1)[0]!, x: arg(1), y: arg(2) });
+    return 0;
+  });
   const caps: number[] = [];
   cpu.native.set(CAP, () => (caps.push(arg(3)), 0));
+  cpu.native.set(SPRITE, () => (caps.push(cpu.reg[10]! >>> 0), 0));
   return {
     cpu,
     sent,
@@ -153,6 +234,48 @@ function marksBlob() {
       cpu.call(hooks.calls[call]!, [HUD, 100, 50, 0x77]);
       return fills > 0 && !caps.length ? "mark" : caps.length && !fills ? "icon" : "both";
     },
+    /** The quest name plate of player `n` (its colour in $s0): "mark" or "icon", and the mark's corner. */
+    plate: (n: number) => {
+      fills = 0;
+      caps.length = 0;
+      fillAt.length = 0;
+      cpu.reg[16] = COLOURS + n * 4;
+      cpu.reg[8] = 0xff; // g, b, the sprite, 0
+      cpu.reg[9] = 0xff;
+      cpu.reg[10] = 0x1e0;
+      cpu.reg[11] = 0;
+      cpu.call(hooks.calls[2]!, [HUD, 40, 60, 0xff]);
+      const what = fills > 0 && !caps.length ? "mark" : caps.length && !fills ? "icon" : "both";
+      return what === "mark"
+        ? { what, x: Math.min(...fillAt.map((f) => f.x)), y: Math.min(...fillAt.map((f) => f.y)) }
+        : { what };
+    },
+    /** Unit slot `slot`'s player number, type and flags. */
+    unit: (slot: number, player: number, type = 0, flags = 1) => {
+      cpu.setU32(UNITS + 0xc + slot * 4, UNIT(slot));
+      cpu.setU16(UNIT(slot) + 0x1e6, player);
+      cpu.setU8(UNIT(slot) + 0x1e8, type);
+      cpu.setU32(UNIT(slot) + 4, flags);
+    },
+    /** A ghost's tag in the village (rf_marks_tag): its fills' layers and top-left corner, if a mark was drawn. */
+    ghostTag: (mac: number[], layer = 11, x = 100, y = 50) => {
+      fillAt.length = 0;
+      const at = 0x09a48000;
+      cpu.write(at, Buffer.from(mac));
+      cpu.call(g.symbol("rf_marks_tag"), [layer, at, x, y]);
+      if (!fillAt.length) return undefined;
+      return {
+        layers: [...new Set(fillAt.map((f) => f.layer))],
+        x: Math.min(...fillAt.map((f) => f.x)),
+        y: Math.min(...fillAt.map((f) => f.y)),
+      };
+    },
+    /** The game goes online for the hall; the ghosts' net goes down with it. */
+    toHall: () => {
+      ghostsOn = false;
+      cpu.setU32(STATE + NET.rf_net_online, 1);
+    },
+    sockets: () => ({ opened, deleted }),
     link: () => {
       cpu.write(saved("discord_id"), LINK_ID);
       cpu.write(saved("discord_key"), Buffer.alloc(16, 0x5a));
@@ -221,4 +344,171 @@ test("without FORGET or KNOWN, a linked save sends HELLO four times, 5 s apart",
   b.inbox.push(marksAnswer([]));
   b.frames(900);
   assert.equal(b.types().filter((t) => t === 1).length, 4);
+});
+
+/** The MACs a village MARKS_ASK names. */
+function asked(packet: Buffer): number[][] {
+  assert.equal(packet[4], 11);
+  const count = packet[8]!;
+  assert.equal(packet.length, 8 + 4 + count * 6);
+  return Array.from({ length: count }, (_, k) => [...packet.subarray(12 + k * 6, 18 + k * 6)]);
+}
+
+test("in the village, a ghost's tag is asked about soon after it's first drawn, and gets its mark left of the name", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  assert.deepEqual(b.types(), [], "no ask before a tag is drawn: the village isn't listed whole");
+  assert.equal(b.ghostTag(THEIR_MAC), undefined, "no mark known yet");
+  b.frames(39);
+  assert.deepEqual(b.types(), []);
+  b.frames(1);
+  assert.deepEqual(b.sent.map(asked), [[THEIR_MAC]], "asked 40 frames after the socket opened");
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  // The hall's icon is 14 left of the name and 2 up, 12x16; the 18x18 mark is centred on it.
+  const mark = b.ghostTag(THEIR_MAC, 12, 100, 50);
+  assert.ok(mark, "drawn");
+  assert.deepEqual(mark.layers, [12], "in the name's layer");
+  assert.deepEqual([mark.x, mark.y], [100 - 14 - 3, 50 - 2 - 1]);
+  assert.equal(b.ghostTag(OWN_MAC), undefined, "a tag with no mark");
+});
+
+test("in the village, the asks name only the tags drawn lately, and repeat every 3 s", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  b.ghostTag(THEIR_MAC);
+  b.ghostTag(OWN_MAC);
+  b.frames(40);
+  assert.deepEqual(b.sent.map(asked), [[THEIR_MAC, OWN_MAC]]);
+  for (let k = 0; k < 90; k++) {
+    b.ghostTag(THEIR_MAC); // still on screen; the other not
+    b.frames(1);
+  }
+  assert.deepEqual(b.sent.map(asked).at(-1), [THEIR_MAC], "the other dropped");
+  b.frames(200);
+  assert.equal(b.sent.length, 2, "nothing drawn: nothing asked");
+});
+
+test("in the village, a linked save sends no HELLO (link.c proved it), and the hall's tags aren't taken", () => {
+  const b = marksBlob({ village: true });
+  b.link();
+  b.frames(30);
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(300);
+  assert.ok(!b.types().includes(1), "no HELLO");
+  assert.equal(b.tag(1), "icon", "the tag loop's own icon is the game's in the village");
+});
+
+test("going from the village to the hall opens a new socket, and the hall's marks replace the village's", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 });
+  b.toHall();
+  b.frames(1);
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 1 }, "the village's socket closed");
+  assert.equal(b.ghostTag(THEIR_MAC), undefined, "no village marks in the hall");
+  assert.equal(b.tag(1), "icon", "nothing heard in the hall yet");
+  b.frames(30);
+  assert.equal(b.sockets().opened, 2);
+  assert.deepEqual(b.sent.at(-1)!.length, 8, "the hall's ask, with no body");
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  assert.equal(b.tag(1), "mark");
+});
+
+test("with neither the hall nor the ghosts' net up, nothing opens", () => {
+  const b = marksBlob({ village: true });
+  b.toHall();
+  b.cpu.setU8(NET.rf_net_link + 5, 0); // the game's net not up yet
+  b.frames(120);
+  assert.deepEqual(b.sockets(), { opened: 0, deleted: 0 });
+  assert.equal(b.ghostTag(THEIR_MAC), undefined);
+});
+
+test("in the village, a tag that leaves the screen and comes back has its mark at once", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  assert.ok(b.ghostTag(THEIR_MAC));
+  b.frames(300); // off screen: no longer asked about
+  assert.ok(b.ghostTag(THEIR_MAC), "kept in the cache");
+});
+
+test("in the village, a MAC asked about and left out of the answer has no mark", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  for (let k = 0; k < 90; k++) {
+    b.ghostTag(THEIR_MAC);
+    b.frames(1);
+  }
+  assert.equal(b.sent.length, 2, "asked again");
+  b.inbox.push(marksAnswer([])); // its mark hidden with /mark
+  b.frames(1);
+  assert.equal(b.ghostTag(THEIR_MAC), undefined);
+});
+
+test("in the village, with more tags than an ask holds, the asks keep the same 16 rather than churn", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  const macs = Array.from({ length: 20 }, (_, k) => [0, 2, 7, 7, 7, k]);
+  for (let f = 0; f < 200; f++) {
+    for (const mac of macs) b.ghostTag(mac);
+    b.frames(1);
+  }
+  const asks = b.sent.map(asked);
+  assert.ok(asks.length >= 2);
+  for (const ask of asks) assert.deepEqual(ask, macs.slice(0, 16));
+  // Once the first 16 are gone for an ask's while, the others take their place.
+  for (let f = 0; f < 200; f++) {
+    for (const mac of macs.slice(16)) b.ghostTag(mac);
+    b.frames(1);
+  }
+  assert.deepEqual(b.sent.map(asked).at(-1), macs.slice(16));
+});
+
+test("in an online quest, a hunter's mark replaces the weapon icon on their name plate; the others keep it", () => {
+  const b = marksBlob();
+  b.frames(30);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  // The icon is 12x16 at (40, 60); the 18x18 mark is centred on it.
+  assert.deepEqual(b.plate(1), { what: "mark", x: 40 - 3, y: 60 - 1 });
+  assert.deepEqual(b.plate(0), { what: "icon" }, "the local hunter has no mark");
+  assert.deepEqual(b.plate(3), { what: "icon" }, "no hunter with that colour");
+});
+
+test("a quest name plate's hunter must be the only active hunter with its colour", () => {
+  const b = marksBlob();
+  b.frames(30);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  b.unit(2, 1, 12); // a Comrade numbered as player 1: not a hunter
+  b.unit(3, 1, 0, 0); // a hunter numbered 1 in another area
+  assert.equal(b.plate(1).what, "mark");
+  b.unit(4, 5); // player 5 has player 1's colour: which plate is whose can't be told
+  assert.equal(b.plate(1).what, "icon");
+  assert.equal(b.plate(5).what, "icon", "past the colour table");
+});
+
+test("a quest name plate keeps its icon when the game isn't online", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  assert.equal(b.plate(1).what, "icon");
 });

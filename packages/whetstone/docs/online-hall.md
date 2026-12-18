@@ -123,11 +123,16 @@ and 17 above its bottom.
 
 `online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
 `blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
-shows it on their name tag in the hall, in place of the weapon-class icon; a
-hunter with no mark, or not linked, keeps the icon. The first mark is Early
-Tester, a blue gem (`assets/marks/`, Jetrel's CC0 items, credited in its
-`README.md`), given to every account that linked a hunter before the server's
-`EARLY_TESTER_UNTIL` (or to all, while that's unset). Marks are the server's
+shows it on their name tag in the hall, in place of the weapon-class icon,
+and likewise on their name plate on the left in an online quest; a hunter
+with no mark, or not linked, keeps the icon. Online in Pokke Village, the
+[ghosts'](multiplayer.md#online-play) tags, which have no icon, show it left
+of the name. The marks
+(`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
+given to every account that linked a hunter before the server's
+`EARLY_TESTER_UNTIL` (or to all, while that's unset), and Hall Regular, a
+tankard, given to an account whose hunters have spent 12 hours in the Online
+Gathering Halls. Marks are the server's
 and permanent; `/mark` in Discord picks which one shows, or none.
 
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
@@ -139,12 +144,42 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   matched against the net manager's members to give the hunter's MAC; the
   local hunter's is `sceNetGetLocalEtherAddr`'s. A mark is drawn as filled
   rectangles (`blob/mark-icons.h`, made from the PNGs by
-  `scripts/mark-icons.mjs`), 16 × 16, centred on the icon's 12 columns.
+  `scripts/mark-icons.mjs`), 18 × 18: the 16 × 16 icon with a dark 1 px
+  outline added, so it reads over the hall's torches, centred on the icon.
 - **Packets.** A PDP socket of its own, port 20103 (PPSSPP adds its offset),
   to the beacon's MAC: MARKS_ASK (11) every 3 seconds, answered with MARKS
   (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark
   and a zero (`apps/adhoc-server/src/marks.ts`). The server answers only in a
-  hall group, for its members.
+  hall group, for its members, and in the village's (below).
+- **Quest name plates.** A quest's plates (`plate(hud, unit, x, y)`, EU
+  0x08841AB4) draw the same icon, from the same
+  table, tinted in the player's colour with the coloured sprite routine
+  (`sprite(hud, x, y, r, g, b, sprite, 0)`, EU 0x0882B624, JP and FUC
+  0x0882B868), called from EU 0x08841C30 (JP and FUC 0x08841C4C); hook 8
+  takes that call. The plate's own call is the Second Comrade perk's
+  (`two-comrades.ts`), and a call can't be
+  taken twice, so the plate's unit is found from `$s0`, which points at its
+  colour: the plate's colour table plus (player & 3) × 4. It's the only
+  hunter (not a Comrade) active in the hunter's area in the unit table with
+  that player number; with two (a hall of six's players 4 and 5 share 0's and
+  1's colours), neither is told and the game's icon stays.
+- **The village.** There the game's own online state is off, and the socket
+  opens while the ghosts' net is up (`rf_ghost_online_now`); it closes, and a
+  new one opens, when the game goes online for the hall. The village holds far
+  more hunters than a MARKS lists, so its MARKS_ASK has a body: a count, 3
+  zero bytes, then the MACs (6 bytes each, at most 16) of the ghosts' tags
+  drawn in the last 3 seconds. `copy_tags` in `blob/village-ghosts.c` hands
+  each tag it prints to `rf_marks_tag`, which notes its MAC (asked about 40
+  frames after a new one, past the server's second between answers; when 16
+  are noted, a new one waits for one not drawn in 3 seconds) and draws its
+  mark where the hall's icon would be:
+  14 left of the name and 2 up, in the name's HUD layer (the printer's layer +
+  9; the fill reads only its HUD's layer byte, +0x534, so it's given one of
+  its own; `test/hunter-marks.test.ts` checks each disc's fill). The answers
+  go into a cache of 32 MACs, so a tag back on screen has its mark at once.
+  The server answers for the MACs named that are in the asker's village
+  group, and not an ask there that names none. link.c has proven the
+  village login on the ghosts' socket, so no HELLO goes out on this one.
 - **Proof.** The hall is a server login of its own, after the village's, and
   the server knows whose mark is whose by the linked hunter a login has
   proven. So once the first MARKS comes back, a linked save sends HELLO on
@@ -163,7 +198,7 @@ the unlinked one's kept its Dual Swords icon.
 `blob/event-quests.c`): the Event Quest board at the Gathering Hall's counter
 also lists the quests Whetstone's server hands out, such as weekly
 challenges. They come in the Online Gathering Hall (the game's own online
-state, as hunter marks; the village's ghosts' net doesn't fetch them), linked
+state; the village's ghosts' net doesn't fetch them), linked
 to Discord or not, and stay until the game is turned off; they're never
 written to the save. A quest is a whole quest file, so it can be anything a quest
 can be: a disc quest remixed, new monsters and rewards, its own text.

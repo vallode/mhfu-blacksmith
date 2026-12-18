@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { HEADER, LINK_MAGIC, MemoryStore, type HunterRow } from "../src/link.js";
 import {
   EARLY_TESTER,
+  HALL_REGULAR,
+  HALL_REGULAR_SECONDS,
   MARKS,
   MARKS_MAX,
   Marks,
@@ -11,6 +13,7 @@ import {
   MARKS_ASK,
 } from "../src/marks.js";
 import { onLinked } from "../src/server.js";
+import { StatsStore } from "../src/stats.js";
 import { SqliteStore } from "../src/store.js";
 
 const DAY = 24 * 3600 * 1000;
@@ -224,4 +227,75 @@ test("server.ts's link callback gives Early Tester, then edits the bot's reply",
   // No marks (no LINK_SECRET) or no bot: the rest still runs.
   onLinked(() => undefined)(waiting, row("b", "2", 9 * DAY));
   assert.deepEqual(store.marks("2"), []);
+});
+
+/** Marks whose hunters' hall time is `hall`, by hunter ID; Early Tester off by a cutoff before every link. */
+function withHall(hall: Record<string, number>) {
+  const store = new MemoryStore();
+  const marks = new Marks({
+    links: store,
+    store,
+    earlyTesterUntil: 0,
+    hallSeconds: (hunter) => hall[hunter] ?? 0,
+  });
+  return { store, marks };
+}
+
+test("Hall Regular: an account whose hunters reach HALL_REGULAR_SECONDS in the halls, together", () => {
+  const { store, marks } = withHall({ a: HALL_REGULAR_SECONDS / 2, b: HALL_REGULAR_SECONDS / 2 });
+  store.put(row("a", "1", DAY));
+  assert.deepEqual(marks.marksOf("1"), [], "one hunter's half isn't enough");
+  store.put(row("b", "1", DAY));
+  assert.deepEqual(marks.marksOf("1"), [HALL_REGULAR], "two hunters' halves are");
+  assert.equal(marks.markOf("a"), HALL_REGULAR);
+});
+
+test("Hall Regular: a second short of it is nothing; an account with no hunters is nothing", () => {
+  const { store, marks } = withHall({ a: HALL_REGULAR_SECONDS - 1 });
+  store.put(row("a", "1", DAY));
+  assert.deepEqual(marks.marksOf("1"), []);
+  assert.deepEqual(marks.marksOf("2"), [], "no hunters");
+});
+
+test("Hall Regular is kept: given once, it stays after the hall time is gone, and isn't given twice", () => {
+  const hall: Record<string, number> = { a: HALL_REGULAR_SECONDS };
+  const store = new MemoryStore();
+  const marks = new Marks({
+    links: store,
+    store,
+    earlyTesterUntil: 0,
+    hallSeconds: (h) => hall[h] ?? 0,
+  });
+  store.put(row("a", "1", DAY));
+  assert.deepEqual(marks.marksOf("1"), [HALL_REGULAR]);
+  hall.a = 0;
+  store.delete("a");
+  assert.deepEqual(marks.marksOf("1"), [HALL_REGULAR], "kept with no hunters and no time");
+  assert.deepEqual(store.marks("1"), [HALL_REGULAR], "stored once");
+});
+
+test("Hall Regular: without hall time to read, nobody has it", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", DAY));
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 0 });
+  assert.deepEqual(marks.marksOf("1"), []);
+});
+
+test("Hall Regular and Early Tester together: both given, Early Tester shown first", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", DAY));
+  const marks = new Marks({ links: store, store, hallSeconds: () => HALL_REGULAR_SECONDS });
+  assert.deepEqual(marks.marksOf("1"), [EARLY_TESTER, HALL_REGULAR]);
+  assert.equal(marks.shownBy("1"), EARLY_TESTER);
+  assert.ok(marks.show("1", HALL_REGULAR));
+  assert.equal(marks.markOf("a"), HALL_REGULAR);
+});
+
+test("StatsStore.hallSeconds: a hunter's hall time over every day, 0 for none", () => {
+  const stats = new StatsStore(":memory:");
+  stats.add(1, [{ hunter: "a", online: 120, village: 60, hall: 60, sessions: 1 }], []);
+  stats.add(400, [{ hunter: "a", online: 60, village: 0, hall: 60, sessions: 0 }], []);
+  assert.equal(stats.hallSeconds("a"), 120);
+  assert.equal(stats.hallSeconds("b"), 0);
+  stats.close();
 });

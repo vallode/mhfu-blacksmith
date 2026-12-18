@@ -167,6 +167,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | ---------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`weapons.elementMotion`](docs/hunter.md#element-by-motion-value)            | on       | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold; Great Sword charges build to level 3; Bow arrows ×1.5 element                                                            |
 | [`weapons.elementMotionFrom`](docs/hunter.md#element-by-motion-value)        | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                                                                                                                         |
+| [`weapons.huntingHorn`](docs/hunter.md#hunting-horn-rework)                  | on       | FUComplete's Hunting Horn rework: notes are kept through hits, the swings hit harder, the pokes count towards a tail cut                                                                                                       |
 | [`monsterAi.aggression`](docs/monsters.md#monster-aggression)                | `more`   | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                                                                                                                         |
 | [`monsterAi.reach`](docs/monsters.md#monster-reach)                          | `less`   | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                                                                                    |
 | [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)                   | on       | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                                                                                            |
@@ -214,6 +215,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`smithy.improvePips`](docs/smithy.md#improve-pips)                          | on       | A pip on each weapon the smithy's Improve can improve now; its Sort shows only those, or those to temper                                                                                                                       |
 | [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                            | on       | The smithy's Create Weapon is a weapon tree like the website's, with stats and materials; Improve stays the game's                                                                                                             |
 | [`smithy.newGear`](docs/smithy.md#new-gear)                                  | on       | A yellow NEW on what the smithy has newly listed, and a New Armor list of only that                                                                                                                                            |
+| [`smithy.decorationNames`](docs/smithy.md#decoration-names)                  | on       | SELECT in the smithy's decoration lists shows each decoration's skill, such as Attack +1, in place of its name                                                                                                                 |
 | [`smithy.weaponNames`](docs/smithy.md#weapon-names)                          | on       | After ten hunts of their rank, weapons can be named and given small boons at the smithy                                                                                                                                        |
 | [`smithy.merchantGear`](docs/smithy.md#merchant-sells-more-gear)             | on       | The weapon merchant also sells Low and High Rank gear from monsters well behind you, at four times its list price                                                                                                              |
 | [`farm.harvestAll`](docs/items.md#harvest-all)                               | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                                                                                       |
@@ -248,7 +250,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hall.smithy`](docs/village.md#hall-smithy)                                 | on       | The Gathering Hall's front crate opens the smithy's menu (Weaponcraft, Armorcraft, Decorations)                                                                                                                                |
 | [`monsterList.bestiary`](docs/monsters.md#bestiary)                          | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                                                                                                  |
 | [`online.play`](docs/multiplayer.md#online-play)                             | on       | An Online row: other Whetstone players run around the village; the Online Gathering Hall; Whetstone's server only; every disc plays with every other                                                                           |
-| [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                                  |
+| [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester or Hall Regular, on a linked hunter's name tag and quest name plate online in place of the weapon icon, and on its tag in the village                                     |
 | [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)     | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                        |
 | [`boot.skip`](docs/boot.md#faster-start)                                     | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
 | [`boot.loadPacing`](docs/loading.md#load-pacing)                             | on       | Quest departures, area changes and trips between the house, the farm and the Gathering Hall wait fewer frames between the files they read                                                                                      |
@@ -336,9 +338,27 @@ its ends. Drag seals, land and marks; edit any field;
 undo with Ctrl+Z. **Save** writes only the values that changed, in place
 (`scripts/editor/tables.ts`); **Check** rebuilds the blob objects and runs
 the perk and pact tests. It drafts change notes from your edits, and after
-a rename lists where the old name still turns up. Perks and pacts can't be
-added, removed or reordered there: an index is a save bit or an enum value
-the code names.
+a rename lists where the old name still turns up.
+
+**New perk** (or A, or "Add a perk from here" on a perk) adds a perk linked
+from the chosen one, in its region; **Delete perk** (or Delete) removes one,
+and what linked from it links from its own `from`. A perk's save bit is its
+own (`perk_bit` in the chart, past 256 in `rf_save_data.perks_more`), not its
+place, so a save's perks stay its own: a new perk takes `PERK_BITS`, the next
+bit never used, and a deleted perk's bit is never given out again. Saving
+writes the perks' tables anew and moves every index into them (routes, the
+regions' entries and fog perks, `area_surveys`, `PACT_FIRST`,
+`UNCHARTED_FIRST`); after a delete it lists where the name still turns up,
+as code that finds a perk by name goes on looking for it. A new perk does
+nothing until its code is written (it's for sale only once a `*_built`
+says so). The Guild Hall, the Hunter's Pact's perks and the uncharted perks
+can't be deleted (their code knows them by place), nor a perk a region's fog
+or the area Charts' surveys name. Pacts can't be added, removed or
+reordered: a penalty's index is an enum value the code names.
+
+Every state the editor can be in, and what moves it between them, is in
+[`scripts/editor/states.md`](scripts/editor/states.md): update it with a
+change to the editor.
 
 **Economy** prices the chart in quests: Guild Points per quest come from
 the quests' clear points (`data/quests/`, a Village quest pays half), and

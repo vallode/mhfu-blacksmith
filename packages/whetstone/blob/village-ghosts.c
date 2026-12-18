@@ -71,6 +71,8 @@ extern u8 *const rf_ghost_town[];          /* the global holding the town object
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+/* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y), gets its mark. */
+__attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y);
 /* link.c's. */
 void rf_link_init(void);
 void rf_link_frame(void);
@@ -321,6 +323,7 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define SILENT 240
 #define SCAN_WAIT 600      /* frames for the scan to end */
 #define JOIN_WAIT 600      /* frames for a NETCONF_JOIN, which takes 1.5 s to 2.5 s */
+#define AFTER_HALL 120     /* frames after the game goes offline before the net comes up again */
 #define EVENT_ERROR 0      /* adhocctl handler events */
 #define EVENT_SCAN 3
 
@@ -378,6 +381,7 @@ static volatile u32 scanned;
 static s32 scan_handler = -1;
 /* The game is online (the Gathering Hall), as pad last read it: the ghosts' net stays off. */
 static u32 hall_online;
+static u32 after_hall; /* frames left for the game's net to go down after the hall's */
 /* In the village with no quest taken, as pad last read it: join's dialog may start. */
 static u32 town_now;
 /* The scan listed GROUP: someone's in it, so the join is NETCONF_JOIN. */
@@ -776,8 +780,7 @@ static void hand_over(void) {
   if (progress >= 2) ((call_fn)rf_ghost_adhoc_term)();
   if (progress >= 1) ((call_fn)rf_ghost_net_term)();
   progress = 0;
-  rf_ghost_box.net = NET_OFF;
-  rf_ghost_box.want = 0;
+  rf_ghost_box.net = NET_OFF; /* `want` kept: the row stays ON, and the net comes up again after the hall */
   drop_peers();
   gear_drop(); /* the hall's net wants the memory */
 }
@@ -927,10 +930,8 @@ static void network(u32 town) {
   switch (rf_ghost_box.net) {
   case NET_OFF:
     if (!rf_ghost_box.want) return;
-    if (hall_online) {
-      rf_ghost_box.want = 0; /* the hall's net is the game's: the row waits for the village */
-      return;
-    }
+    /* The hall's net is the game's, and goes down after it: the row waits for the village. */
+    if (hall_online || after_hall) return;
     if (!town) return; /* the row waits for the village, with no quest taken */
     ((begin_fn)rf_ghost_begin)(AD_HOC, (const u8 *)product);
     rf_ghost_box.net = NET_UP;
@@ -1089,13 +1090,13 @@ static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
   values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
               : trouble == FAILED   ? "FAILED"
-              : net == NET_ON       ? "ON"
+              : net == NET_ON || hall_online ? "ON"
                                     : "JOINING";
   if (net == NET_ON) count_help();
   setting.help = trouble == BAD_SERVER ? help_bad
                  : trouble == FAILED   ? help_failed
                  : net == NET_ON && rf_ghost_box.want ? help_on
-                 : net != NET_ON && rf_ghost_box.want && !town_now ? help_wait
+                 : net != NET_ON && rf_ghost_box.want && (!town_now || hall_online) ? help_wait
                                                       : help_off;
   return rf_ghost_box.want || trouble != FINE;
 }
@@ -1854,7 +1855,12 @@ static void town(u8 *table) {
    * failure, even one long gone down, and the hall says how its own try went.
    */
   hall_online = *rf_net_state && NET_ONLINE(*rf_net_state);
-  if (hall_online) trouble = FINE;
+  if (hall_online) {
+    trouble = FINE;
+    after_hall = AFTER_HALL;
+  } else if (after_hall && !frozen) {
+    after_hall--;
+  }
   if (rf_ghost_box.net != NET_OFF) {
     if (hall_online) {
       hand_over(); /* it takes over */
@@ -1948,6 +1954,7 @@ static void copy_tags(u8 *hud) {
     rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
     hud[PRINTER_COLOUR] = colour;
     rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
+    if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], macs[k], x, y);
   }
   hud[PRINTER_COLOUR] = pen;
 }
@@ -2000,6 +2007,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_ghost_box.want = 0;
   trouble = FINE;
   hall_online = 0;
+  after_hall = 0;
   socket = -1;
   scan_handler = -1;
   gear_drop();

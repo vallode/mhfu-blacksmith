@@ -41,6 +41,19 @@ const OPTIONS = [
     enabledBy: "weapons.elementMotion",
   },
   {
+    key: "weapons.huntingHorn",
+    section: "Weapons",
+    label: "Hunting Horn rework",
+    help: "FUComplete's Hunting Horn rework, on every disc: the notes you've played stay through hits, and the swings and pokes hit as FUComplete has them.",
+    points: [
+      "Notes are lost only to a fall, a KO, sleep, paralysis, a snowman, a cart or putting the Horn away",
+      "The swings hit harder: motion value 31 from 27, KO 18 from 15",
+      "The pokes count towards a tail cut rather than KO and exhaust",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
@@ -967,6 +980,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "smithy.decorationNames",
+    section: "Smithy menus",
+    label: "Decoration names",
+    help: "SELECT in the smithy's decoration lists (Create, Attach and Remove Decoration) shows each decoration by the skill it gives, such as Attack +1, rather than its name, and SELECT again goes back to the names, as in P3rd. The choice is kept in your save.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.weaponNames",
     section: "Smithy menus",
     label: "Weapon names",
@@ -994,7 +1015,7 @@ const OPTIONS = [
     key: "online.marks",
     section: "Online",
     label: "Hunter marks",
-    help: "In the Online Gathering Hall, a hunter whose Discord account has earned a mark, such as Early Tester, shows it on their name tag in place of the weapon icon. Marks come from Whetstone's server and need a hunter linked to Discord; /mark in Discord picks which one shows, or none. Only with Online on.",
+    help: "In the Online Gathering Hall, a hunter whose Discord account has earned a mark, such as Early Tester, shows it on their name tag in place of the weapon icon, and on their name plate on the left in a quest; online in Pokke Village, left of the name. Marks come from Whetstone's server and need a hunter linked to Discord; /mark in Discord picks which one shows, or none. Only with Online on.",
     type: { kind: "boolean" },
     default: true,
   },

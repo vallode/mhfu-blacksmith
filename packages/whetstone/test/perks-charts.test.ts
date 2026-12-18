@@ -5,6 +5,7 @@ import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { SAVE, bootBlob } from "./game.js";
+import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const HUNTER = 0x09b30000;
@@ -106,7 +107,10 @@ function charts({ found = true } = {}) {
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   const only = (name: string) => {

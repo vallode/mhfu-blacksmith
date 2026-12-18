@@ -117,6 +117,7 @@ import { improvePips } from "./patches/improve-pips.js";
 import { keyQuests } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
 import { newGear } from "./patches/new-gear.js";
+import { decorationNames } from "./patches/decoration-names.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import {
@@ -126,6 +127,7 @@ import {
   prepareCalmSmalls,
 } from "./patches/calm-smalls.js";
 import { hallEquipment } from "./patches/hall-equipment.js";
+import { hallRebuild } from "./patches/hall-rebuild.js";
 import { fucompleteClashes, fucompleteReport, isFuComplete } from "./patches/fucomplete.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
 import {
@@ -172,6 +174,7 @@ import { lostStamina } from "./patches/lost-stamina.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
+import { huntingHorn } from "./patches/horn.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
@@ -343,6 +346,7 @@ export const MENU_FEATURES = {
     overrun,
     weaponTree,
     newGear,
+    decorationNames,
     improvePips,
     favorites,
     weaponHistory,
@@ -365,6 +369,7 @@ export const MENU_FEATURES = {
     areaExits,
     monsterWounds,
     smallHits,
+    huntingHorn,
     fluteCalls,
     easyGathering,
     sharpnessEdge,
@@ -377,6 +382,7 @@ export const MENU_FEATURES = {
     hallMeals,
     hallSmithy,
     hallEquipment,
+    hallRebuild,
     stayInBed,
     saveAnywhere,
     contractFee,
@@ -416,6 +422,8 @@ export const CALL_ORDER = [
   hallSmithy,
   // hall-equipment.c knows its call by its site.
   hallEquipment,
+  // hall-rebuild.c knows its calls by their target, the queue's frame.
+  hallRebuild,
   stayInBed,
   // contract-fee.c knows its calls by their target and size.
   contractFee,
@@ -436,6 +444,8 @@ export const CALL_ORDER = [
   weaponTree,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
+  // decoration-names.c takes the weapon tree's calls too, likewise.
+  decorationNames,
   itemSets,
   // wardrobe.c knows Item Sets' calls, which it shares, by their targets.
   wardrobe,
@@ -463,6 +473,8 @@ export const CALL_ORDER = [
   monsterWounds,
   // No calls.
   smallHits,
+  // horn.c knows its calls by their target.
+  huntingHorn,
   // flute.c knows its call by its site.
   fluteCalls,
   easyGathering,

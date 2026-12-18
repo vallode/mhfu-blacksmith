@@ -17,6 +17,7 @@
 /* The HUD object (the global rf_hud and the like; the hooks' argument). */
 #define HUD_HUNTER 0x530        /* the hunter the HUD shows */
 #define HUD_LAYER 0x534         /* the layer the HUD draws into: 9 to 14, drawn in order */
+#define HUD_LAYER_FIRST 9       /* the HUD's first layer, the printer's layer 0 */
 #define HUD_MENU_OPEN 0x52d
 #define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */

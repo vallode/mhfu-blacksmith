@@ -446,6 +446,14 @@ export class StatsStore {
       .sort((a, b) => b.value - a.value || (a.hunter < b.hunter ? -1 : 1));
   }
 
+  /** The hunter's time in the halls, all days, in seconds: Hall Regular's (marks.ts). */
+  hallSeconds(hunter: string): number {
+    const r = this.db
+      .prepare("SELECT COALESCE(SUM(hall), 0) AS s FROM stat_days WHERE hunter = ?")
+      .get(hunter) as { s: number };
+    return Number(r.s);
+  }
+
   /** One hunter's numbers from a day on. */
   summary(hunter: string, from: number): Summary {
     const d = this.db

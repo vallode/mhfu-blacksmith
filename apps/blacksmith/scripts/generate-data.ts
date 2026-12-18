@@ -342,6 +342,9 @@ function encodeArmor(a: ArmorPiece, need: NeedOf): CompactArmor {
   }
   const cm = matTuples(a.create_mats);
   if (cm) out.cm = cm;
+  // Most pieces key only their first material, the default: left out.
+  const ky = (a.create_mats ?? []).flatMap((m, i) => (m.key ? [i] : []));
+  if (cm && !(ky.length === 1 && ky[0] === 0)) out.ky = ky;
   const am = matTuples(a.alternative_create_mats);
   if (am) out.am = am;
   Object.assign(out, encodeNeeds(need));

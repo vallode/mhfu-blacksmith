@@ -83,6 +83,13 @@ export function prepareVitals(
       rf_perks_vitals_hud_sprites: sprites,
       rf_quest: quest,
       rf_spawn_record: record,
+      ...(found.rf_party_save === undefined
+        ? {}
+        : {
+            rf_party_save: found.rf_party_save,
+            rf_party_players: found.rf_party_players!,
+            rf_party_unit: found.rf_party_unit!,
+          }),
     },
   };
 }

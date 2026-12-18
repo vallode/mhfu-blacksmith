@@ -17,16 +17,18 @@
  * - Truffle Snout, the keystone, is a gathering perk: perks-gathering.c.
  *
  * Old saves: until 2026-12 the island had seven perks, at the same places
- * in `perks` (7 to 13). Once, on load, any of them owned is refunded at the
- * price paid and cleared (BULLDROME_OLD), so no one starts with a perk they
- * didn't buy; the last four places are retired (perks.c).
+ * in `perks` (7 to 13), so save bits 7 to 13. Once, on load, any of them
+ * owned is refunded at the price paid and cleared (BULLDROME_OLD), so no one
+ * starts with a perk they didn't buy; the last four places are retired
+ * (perks.c). The new perks are found by name, as places move when perks come
+ * and go (perk_bit, perks-chart.h).
  */
 
 extern const u8 rf_felyne_step[] __attribute__((weak));     /* felyne-fling.ts: the quest's step */
 extern u8 *const rf_felyne_units[] __attribute__((weak));  /* felyne-fling.ts: the unit manager */
 
-#define BULLDROME_FIRST 7 /* the island's first place in `perks` */
-#define BULLDROME_OLD 7   /* places the old island had */
+#define BULLDROME_OLD_BIT 7 /* the old island's first save bit */
+#define BULLDROME_OLD 7     /* perks the old island had */
 /* What the old island's perks cost, in their order: Sighting, Captor, Tracks, Vitals, Nerve,
  * Fortune, Trophy. */
 static const u16 bulldrome_old_cost[BULLDROME_OLD] = {750, 1500, 2500, 7350, 2500, 3650, 5000};
@@ -44,7 +46,7 @@ static int bulldrome_named(u32 p, const char *name) {
   return *a == *b;
 }
 static int bulldrome_owned(const char *name) {
-  for (u32 p = BULLDROME_FIRST; p < BULLDROME_FIRST + 3; p++)
+  for (u32 p = 1; p < PERKS; p++)
     if (bulldrome_named(p, name)) return owned(p);
   return 0;
 }
@@ -103,7 +105,7 @@ static void bulldrome_call(struct rf_menu *m) {
 }
 
 static int bulldrome_built(u32 p) {
-  if (p < BULLDROME_FIRST || p >= BULLDROME_FIRST + 3) return 0;
+  if (p == ROOT || p >= PERKS) return 0;
   if (bulldrome_named(p, "Bulldrome Stand")) return (u32)rf_perks_vitals == 1;
   if (bulldrome_named(p, "Herd Breaker"))
     return (u32)rf_perks_vitals == 1 && (u32)rf_felyne_step && (u32)rf_felyne_units;
@@ -118,10 +120,10 @@ static int bulldrome_built(u32 p) {
 static void bulldrome_refund(void) {
   if (data->bulldrome_island) return;
   for (u32 k = 0; k < BULLDROME_OLD; k++) {
-    const u32 p = BULLDROME_FIRST + k;
-    if (!((data->perks[p >> 5] >> (p & 31)) & 1)) continue;
+    const u32 b = BULLDROME_OLD_BIT + k;
+    if (!bit_get(b)) continue;
     *guild_points() += bulldrome_old_cost[k];
-    data->perks[p >> 5] &= ~(1u << (p & 31));
+    bit_set(b, 0);
   }
   data->bulldrome_island = 1;
 }

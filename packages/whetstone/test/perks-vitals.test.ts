@@ -7,6 +7,7 @@ import { perksObjects } from "../src/patches/perks.js";
 import { GAME_TASK, HUD, bootBlob, spawnRecords } from "./game.js";
 import { RED, fills, gauge, recordGauges, rows, type Draw } from "./monster-gauge.js";
 import { PERKS_OFF } from "./perks-externs.js";
+import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const HUNTER = 0x09b30000;
@@ -27,7 +28,6 @@ const RATHALOS = 11;
 const BULLDROME = 68;
 const SMALL = 35;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -68,6 +68,9 @@ const EXTERNS = {
   rf_quest: QUEST_GLOBAL,
   rf_spawn_record: 0x0886dd3c,
   rf_felyne_units: UNITS_GLOBAL,
+  rf_party_save: 0x089cc438,
+  rf_party_players: 0x09a4f0c4,
+  rf_party_unit: 0x088dcebc,
 };
 
 /** Monster health's own names for the same routines and tables, and the map's test. */
@@ -149,7 +152,10 @@ function quest({ found = true, units = true, monsterHp }: QuestOptions = {}) {
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   /** A monster in `slot`: active and large, in the hunter's area, with health. */
@@ -283,6 +289,26 @@ test("Watchful Eye draws a green line the width of the comrade's plate, and mons
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN);
   assert.deepEqual(rows(q.frame()), [95], "the monster's gauge 4 pixels lower");
+});
+
+test("online, the Vitals gauges go under the other hunters' name plates, a plate lower for each", () => {
+  const q = quest();
+  q.own("Rathian Vitals");
+  q.monster(0, RATHIAN);
+  const save = 0x09300000;
+  const players = 0x09310000;
+  q.cpu.setU32(EXTERNS.rf_party_save, save);
+  q.cpu.setU32(EXTERNS.rf_party_players, players);
+  const units = new Map<number, number>();
+  q.cpu.native.set(EXTERNS.rf_party_unit, () => units.get(q.cpu.reg[5]!) ?? 0);
+  const hunters = [91, 95, 115, 135];
+  for (let place = 1; place < 4; place++) {
+    const unit = 0x09320000 + place * 0x2000;
+    units.set(place, unit);
+    q.cpu.setU32(unit + 4, 1);
+    q.cpu.setU8(save + 0x30 + place * 0x8c, 1);
+    assert.deepEqual(rows(q.frame()), [hunters[place]], `${place + 1} hunters`);
+  }
 });
 
 test("Watchful Eye's green slides to the health, over the health just lost in red", () => {

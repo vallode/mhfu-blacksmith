@@ -35,6 +35,204 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.18.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Online: hunter marks get their own art, a scroll for Early Tester, and a second mark, Hall Regular, a tankard for 12 hours in the Online Gathering Halls.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter marks: marks now show on other hunters' name tags in Pokke Village too, left of the name.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter marks: marks now show on hunters' name plates on the left in an online quest.",
+      },
+      {
+        kind: "feature",
+        text: "Hunting Horn rework: FUComplete's rework is now on every disc; notes stay through hits, and swings hit harder.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: on a FUComplete disc, holding the button no longer keeps gathering at an empty point; the hunter now gets up, as on the other discs.",
+      },
+      {
+        kind: "fix",
+        text: "Hall equipment: changing equipment next to another hunter in an online Gathering Hall no longer freezes or crashes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Hide helmet: switching it in an online Gathering Hall no longer freezes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Monster health: online, the gauges now go under the other names and icons.",
+      },
+      {
+        kind: "fix",
+        text: "Online: the Online row now stays on through a visit to the Gathering Hall or Group Training, and the village's online play comes back by itself afterwards.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: it starts in town again after a quest, in the village, House, Farm and kitchen; it had started there only until the first quest after loading the save.",
+      },
+      {
+        kind: "misc",
+        text: "Guild perks: each perk now keeps its own place in the save, so new perks no longer move owned ones.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.18",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Smithy: You can now toggle between decoration names being their name or skill they provide with SELECT.",
+      },
+      {
+        kind: "feature",
+        text: "Flute: playing the Flute draws every nearby large monster to you for 10 seconds.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: △ in the village now shows all your hunts together, and by weapon.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: every hunt is now kept in a file beside your save.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: a Monsters tab charts how many of each large monster you have hunted.",
+      },
+      {
+        kind: "feature",
+        text: "Lost stamina: a dim track past the stamina bar's end now shows how much stamina eating can win back.",
+      },
+      { kind: "feature", text: "New pact: Time limit: leaves a fifth of the quest's time." },
+      {
+        kind: "feature",
+        text: "Quick item transfers: a quest's Supply Box now hands over the next item without an animation wait.",
+      },
+      {
+        kind: "feature",
+        text: "Monsters: a large monster's attack on a small monster now does full damage and usually sends it running.",
+      },
+      {
+        kind: "feature",
+        text: "Camera: a new camera setting has the camera go through walls, rock and hills at its usual distance, rather than moving in front of them or rising over them.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Bloodthirst now drains health only while a large monster sees you.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Time limit: shows the minutes left in its name.",
+      },
+      { kind: "change", text: "Chef cook-off: now once per quest or sleep in your House's bed." },
+      {
+        kind: "change",
+        text: "Hunt Statistics: no longer opens by itself before the rewards; SELECT on the reward screen opens it.",
+      },
+      {
+        kind: "change",
+        text: "Monster health: new style for bar.",
+      },
+      {
+        kind: "change",
+        text: "Monster health: the crown now shows only on the largest and smallest monsters, no longer in silver.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: a quest now offers the same pacts until the village moves on, after a quest or a night's sleep.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: equipment made from Fatalis, Akantor or Ukanlos parts now only comes from quests that give those parts.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: quests to slay small monsters now pay equipment of their rank's highest rarity only very rarely.",
+      },
+      {
+        kind: "fix",
+        text: "Area exit glow: it now shows on wet sand too, like the crossing between the Jungle's areas 3 and 10 by day.",
+      },
+      { kind: "fix", text: "Area exit glow: no longer pulses behind the pause." },
+      { kind: "fix", text: "Damage numbers: barrel bombs now show the damage they deal." },
+      { kind: "fix", text: "Hunt statistics: barrel bombs' damage now counts." },
+      {
+        kind: "fix",
+        text: "Hunt statistics: sleep from Sleep S shots now counts.",
+      },
+      { kind: "fix", text: "Pact: Cloaked monsters no longer stay visible after a stagger." },
+      {
+        kind: "fix",
+        text: "Pact: Unseen is now also offered on slaying quests it left out, and no longer on Vespoid Queen hunts.",
+      },
+      {
+        kind: "fix",
+        text: "Gather cue: a hand point now shows its likeliest item, such as Dung at a dung pile or Stone at a rock, rather than a Herb.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: holding ○ with a full pouch now stops gathering at the window that asks what to throw away.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: a monster with its Vitals owned now shows one health gauge, no longer two over each other.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: the area Surveys now mark gathering points on the minimap where they are; they had landed off the map.",
+      },
+      {
+        kind: "fix",
+        text: "Monster wounds: a wound no longer heals, nor its blood drips, while the game is paused or photo mode has time stopped.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: while the game is paused or in photo mode, Bleeding no longer drains health, a Cloaked monster no longer fades or shimmers, a Hunted monster's chase no longer runs out, and a part break's deadline no longer passes.",
+      },
+      {
+        kind: "fix",
+        text: "Snappy Litter!: the pack no longer comes into a paused game or a frozen photo, nor is the quest's goal lowered while it waits.",
+      },
+      {
+        kind: "fix",
+        text: "Endless hunts: photo mode after the last hunt no longer lets the Quest Complete banner time out behind it.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: the night village's fires, stars, mist and fireflies stand still with everything else, and a left-handed hunter is drawn left-handed in a quest's photos.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode's slowed time: the Flute's call, Provoke, Sighting's map icon, the Apothecary's healing and the two Comrades' spacing now go on through the frames it lets run.",
+      },
+      {
+        kind: "fix",
+        text: "Status numbers: Sleep S shots now show the sleep they build, as do other hits that take no health but build a status.",
+      },
+      {
+        kind: "fix",
+        text: "Status numbers: sleep, paralysis and KO no longer show while the monster is already asleep, paralysed or knocked out, nor any status just as it falls asleep, as the monster takes none of it then.",
+      },
+      {
+        kind: "fix",
+        text: "Target camera: a burrowed monster is now let go and can no longer be targeted until it surfaces.",
+      },
+      {
+        kind: "fix",
+        text: "Target camera: a captured monster is now let go and can no longer be targeted.",
+      },
+    ],
+  },
+  {
     version: "2026.12.16.2",
     savesCarryOver: true,
     changes: [
