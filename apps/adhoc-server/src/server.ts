@@ -282,7 +282,13 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       },
       log: options.log,
     });
-    marks = new Marks({ links, store, earlyTesterUntil: options.earlyTesterUntil });
+    const stats = statsStore;
+    marks = new Marks({
+      links,
+      store,
+      earlyTesterUntil: options.earlyTesterUntil,
+      hallSeconds: (hunter) => stats.hallSeconds(hunter),
+    });
   }
   let events: EventQuests | undefined;
   let eventsTimer: ReturnType<typeof setInterval> | undefined;

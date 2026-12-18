@@ -26,6 +26,14 @@
  * - A gather that doesn't start over, with ○ held since before its item,
  *   spends the press: hook 8 drops ○'s calls until ○ is let go, so the hunter
  *   doesn't get down again at an empty point after getting up.
+ * - The buttons that gather held when it doesn't start over are kept from the
+ *   game until they're let go. FUComplete has its own hold to gather, which
+ *   keeps a gather's action on while its button is held and never asks the
+ *   point (FUComplete/Patch mods/hold_gather.asm: JP game_task 0x09A630C0,
+ *   the return to standing, and 0x09A9CBA4, the hand gather's end). Without
+ *   the button it stands up, as the game does. The game copies the pad into
+ *   the hunter's +0x480 (held) and +0x484 (pressed) each frame, so the button
+ *   doesn't come back as a press while still held.
  *
  * What the game does (EU):
  * - The hunter's action update (game_task 0x09AA0D08) starts a gather at step
@@ -171,8 +179,9 @@ static u32 with_slot(const void *fn, u8 *hunter, int slot, u32 mode) {
   return result;
 }
 
-static u8 kept;  /* ○ held since before this gather's item */
-static u8 spent; /* that ○ starts nothing more until it's let go */
+static u8 kept;   /* ○ held since before this gather's item */
+static u8 spent;  /* that ○ starts nothing more until it's let go */
+static u32 hidden; /* buttons kept from the game until they're let go */
 
 /* ○'s call of use-at-spot(hunter, mode): at a mining or bug point, the tool's; at a fishing spot, a bait's. */
 static void call(u8 *arg) {
@@ -300,13 +309,27 @@ static void again(u8 *hunter, u32 motion, int fast) {
 }
 
 /*
+ * A held gather that doesn't start over: a ○ held through it is spent, and
+ * the gather's buttons held now are kept from the game until let go.
+ */
+static void stop(u32 *buttons, u32 down, int hand) {
+  spent = kept;
+  hidden = down & (hand ? RF_BUTTON_CIRCLE : RF_BUTTON_CIRCLE | RF_BUTTON_SQUARE);
+  *buttons &= ~hidden;
+}
+
+/*
  * Hold to gather: once a gather has given its item, with its button held and
  * gathers left at its point (or a point that never runs out), it starts over.
  * A gather that took nothing from a point is left to end, as is a mine or net
  * whose last tool just broke. (A kit's tool was never in the pouch.) Either
- * way, and at a point just emptied, a ○ held through it is spent.
+ * way, and at a point just emptied, the gather stops (see stop()).
  */
 static void pad(u8 *ctrl) {
+  u32 *buttons = (u32 *)(ctrl + 4);
+  const u32 down = *buttons;
+  hidden &= down;
+  *buttons &= ~hidden;
   u8 *hunter = held_hunter;
   if (!hunter) return;
   /* No quest frame lately: the hunter may be gone. */
@@ -315,7 +338,7 @@ static void pad(u8 *ctrl) {
     return;
   }
   live--;
-  const int circle = (*(u32 *)(ctrl + 4) & RF_BUTTON_CIRCLE) != 0;
+  const int circle = (down & RF_BUTTON_CIRCLE) != 0;
   if (!circle) kept = spent = 0;
   const u32 motion = motion_of(hunter[UNIT_ACTION]);
   if (!motion) {
@@ -342,25 +365,25 @@ static void pad(u8 *ctrl) {
   }
   if (!held_node) held_node = endless_node(hunter, motion);
   if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) {
-    spent = kept;
+    stop(buttons, down, hand);
     return;
   }
   /* The item didn't fit: the pouch-full window is up, and ○ answers it. */
   const int broke = hand ? 0 : tools_before - carried(*tool);
   if (pouch_before != UNKNOWN && pouch_total() + broke <= pouch_before) {
-    spent = kept;
+    stop(buttons, down, hand);
     return;
   }
   /* A carve that came into reach takes ○ from here, as a press would. */
   if (rf_carve_in_reach(hunter)) return;
   /* A tool is used with □ or ○. */
   const u32 held = hand ? RF_BUTTON_CIRCLE : RF_BUTTON_CIRCLE | RF_BUTTON_SQUARE;
-  if (!(*(u32 *)(ctrl + 4) & held)) return;
+  if (!(down & held)) return;
   if (!hand && tools_before > 0 && !carried(*tool)) {
     const u16 *kind = motion == MOTION_NET ? nets : picks;
     const int slot = best(kind, TOOLS);
     if (slot < 0) {
-      spent = kept;
+      stop(buttons, down, hand);
       return;
     }
     *tool = pouch_at((u32)slot)[0];
@@ -380,6 +403,7 @@ void rf_gather_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   forget();
+  hidden = 0;
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_PAD, pad);

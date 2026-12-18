@@ -236,7 +236,7 @@ const COMMANDS = 0x09a40000;
 const CROWD_AT = 0x09a31300;
 
 /** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
-function game({ on = true, online = false, panel = true, hudText = true } = {}) {
+function game({ on = true, online = false, panel = true, hudText = true, noPause = false } = {}) {
   const externs = {
     ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
     ...(panel && { rf_box: BOX, rf_arrows: ARROWS }),
@@ -385,6 +385,8 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(PAD_READ, () => 0);
   const calls: string[] = [];
+  /** Times photo mode asked the game's noPause. */
+  const asked = { noPause: 0 };
   /** Frames the rain (an ambient effect at the camera) and another effect were updated. */
   const ambient = { frames: 0, other: 0 };
   const looks: { eye: number[]; target: number[]; fov: number }[] = [];
@@ -401,7 +403,13 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
     c.setU8(PAUSE, 4);
     return 0;
   });
-  cpu.native.set(NO_PAUSE, () => 0);
+  // The HUD's other check: the game mode (save +0x2E), which refuses once a quest is cleared, and
+  // in town after any quest (the last one's end is left there).
+  cpu.native.set(NO_PAUSE, (c) => {
+    assert.equal(c.reg[4]! >>> 0, SAVE);
+    asked.noPause++;
+    return noPause ? 1 : 0;
+  });
   // The manager's list: the rain (type 0xD), then an animated texture (type 0x13).
   cpu.setU32(AMBIENT, MANAGER);
   cpu.setU32(MANAGER + 0xa2e0, RAIN);
@@ -476,6 +484,7 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
     town,
     choose,
     calls,
+    asked,
     looks,
     vec,
     ambient,
@@ -715,6 +724,45 @@ test("in town it starts only with the hunter free, and not online", () => {
   assert.equal(g.town(L | R | START).ran, TOWN_CALLED.length);
   assert.deepEqual(g.calls, ["pause"]);
   assert.equal(g.cpu.u8(PAUSE), 0);
+});
+
+test("a quest's game mode that can't pause stops it; in town, where it's the last quest's end, it's not asked", () => {
+  // In a quest (cleared, say): the game's own refusal.
+  const q = game({ noPause: true });
+  q.frame();
+  q.frame(L | R | START);
+  assert.equal(q.asked.noPause, 1);
+  assert.deepEqual(q.calls, []);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+  assert.equal(q.frame(L | R).lock, 0);
+
+  // A quest that can pause.
+  const free = game();
+  free.frame();
+  free.frame(L | R | START);
+  assert.equal(free.asked.noPause, 1);
+  assert.equal(free.cpu.u8(PAUSE), 2);
+
+  // In town after a quest: noPause would refuse, but it isn't asked, and photo mode starts.
+  const t = game({ noPause: true });
+  t.town();
+  const first = t.town(L | R | START);
+  assert.equal(t.asked.noPause, 0);
+  assert.deepEqual(t.calls, ["pause"]);
+  assert.equal(t.cpu.u8(PAUSE), 2);
+  assert.equal(first.ran, 0);
+  t.town();
+  t.town(START);
+  assert.deepEqual(t.calls, ["pause", "unpause"]);
+  assert.equal(t.cpu.u8(PAUSE), 0);
+
+  // Its START menu entry too.
+  const m = game({ noPause: true });
+  m.town();
+  m.choose(1);
+  m.town();
+  assert.equal(m.asked.noPause, 0);
+  assert.equal(m.cpu.u8(PAUSE), 2);
 });
 
 test("in town it starts after the START menu, which leaves unpause's 4 in the byte", () => {

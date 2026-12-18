@@ -75,6 +75,7 @@ import {
   word,
   segmentWords,
   findAll,
+  masked,
 } from "./mips.js";
 
 export const MONSTER_HP_MODES = ["off", "painted", "always"] as const;
@@ -289,6 +290,51 @@ export function findCrownExterns(vanillaEboot: Buffer, segment: Segment): Record
   };
 }
 
+/**
+ * The name plates' routine (EU 0x08841908), from its HUD flag test to its
+ * plate loop: `lw v1, 0x1194(a0); andi v1, v1, 0x20; …; lui v0; lw v0,
+ * save(v0); lbu v0, 0x28(v0); …; lui v0; lw a0, players(v0); jal unit;
+ * move a1, s0; …; lbu v1, 0x30(v1); …; addiu s4, zero, 0x38; …; addiu s4,
+ * s4, 0x14`. Matched with immediates masked, then every word but the two
+ * globals' and the call's must be the same, so the plates are where
+ * `blob/monster-gauge.h` takes them to be.
+ */
+export const PLATES_SIGNATURE = [
+  0x8c831194, 0x30630020, 0x14600059, 0x00809821, 0x8e620530, 0x27b10024, 0x24120001, 0xafa20020,
+  0x00008021, 0x3c02089d, 0x8c42c438, 0x90420028, 0x52020021, 0x26100001, 0x3c0209a5, 0x8c44f0c4,
+  0x0e2373af, 0x02002821, 0x1040001a, 0x00000000, 0x8c430004, 0x30630001, 0x0003182b, 0x10600015,
+  0x00000000, 0x320400ff, 0x000418c0, 0x00642023, 0x00041880, 0x00831821, 0x00032080, 0x3c03089d,
+  0x8c63c438, 0x00641821, 0x90630030, 0x0003182b, 0x54600006, 0xae220000, 0x904401e8, 0x2403000c,
+  0x14830004, 0x00000000, 0xae220000, 0x26310004, 0x26520001, 0x26100001, 0x2a020004, 0x1440ffd9,
+  0x00000000, 0x27b10020, 0x24140038, 0x1a400000, 0x02408021, 0x8e250000, 0x3287ffff, 0x02602021,
+  0x0c000000, 0x24060008, 0x2610ffff, 0x26310004, 0x1e00fff8, 0x26940014,
+];
+/** In it, by word: the save's global (twice), the players' and the unit lookup's call. */
+const PLATES_GLOBALS = { save: [9, 10], save2: [31, 32], players: [14, 15], unit: 16 } as const;
+/** Words that differ between discs: the globals, the calls, and the loop's skip over the plates. */
+const PLATES_VARY = new Set([9, 10, 14, 15, 16, 31, 32, 51, 56]);
+
+/**
+ * The name plates' globals and lookup (`rf_party_*`), or none if this
+ * EBOOT's plate code doesn't match: the gauges then stay under the second
+ * plate (weak externs).
+ */
+export function findPlateExterns(vanillaEboot: Buffer, segment: Segment): Record<string, number> {
+  const [plates] = findUnique(vanillaEboot, segment, [masked(PLATES_SIGNATURE)], maskImmediates);
+  if (plates == null) return {};
+  const at32 = segmentWords(vanillaEboot, segment);
+  const w = (k: number) => at32(plates + k * 4);
+  if (PLATES_SIGNATURE.some((expected, k) => !PLATES_VARY.has(k) && w(k) !== expected)) return {};
+  const global = ([hi, lo]: readonly number[]) => hiLo(w(hi!), w(lo!));
+  const save = global(PLATES_GLOBALS.save);
+  if (global(PLATES_GLOBALS.save2) !== save) return {};
+  return {
+    rf_party_save: save,
+    rf_party_players: global(PLATES_GLOBALS.players),
+    rf_party_unit: jumpTarget(w(PLATES_GLOBALS.unit), plates + PLATES_GLOBALS.unit * 4),
+  };
+}
+
 /** The blob's externs for monster HP, or why they can't be found. */
 export function findMonsterHpExterns(
   vanillaEboot: Buffer,
@@ -315,6 +361,8 @@ export function findMonsterHpExterns(
 
   // Crowns are extra: without their code the gauge links with no crowns (weak externs).
   const crowns = findCrownExterns(vanillaEboot, segment);
+  // So are the plates: without their code the gauges stay under the second plate.
+  const plates = findPlateExterns(vanillaEboot, segment);
 
   const monsters = findMonsterExterns(gameTask, ovl);
   if (typeof monsters === "string") return monsters;
@@ -331,6 +379,7 @@ export function findMonsterHpExterns(
     rf_hud_sprite: sprite,
     rf_hud_sprites: sprites,
     ...crowns,
+    ...plates,
     ...capture,
     rf_monster_hp_mode: MODE[mode],
   };

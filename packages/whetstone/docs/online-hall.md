@@ -124,10 +124,12 @@ and 17 above its bottom.
 `online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
 `blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
 shows it on their name tag in the hall, in place of the weapon-class icon; a
-hunter with no mark, or not linked, keeps the icon. The first mark is Early
-Tester, a blue gem (`assets/marks/`, Jetrel's CC0 items, credited in its
-`README.md`), given to every account that linked a hunter before the server's
-`EARLY_TESTER_UNTIL` (or to all, while that's unset). Marks are the server's
+hunter with no mark, or not linked, keeps the icon. The marks
+(`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
+given to every account that linked a hunter before the server's
+`EARLY_TESTER_UNTIL` (or to all, while that's unset), and Hall Regular, a
+tankard, given to an account whose hunters have spent 12 hours in the Online
+Gathering Halls. Marks are the server's
 and permanent; `/mark` in Discord picks which one shows, or none.
 
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
@@ -139,7 +141,8 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   matched against the net manager's members to give the hunter's MAC; the
   local hunter's is `sceNetGetLocalEtherAddr`'s. A mark is drawn as filled
   rectangles (`blob/mark-icons.h`, made from the PNGs by
-  `scripts/mark-icons.mjs`), 16 × 16, centred on the icon's 12 columns.
+  `scripts/mark-icons.mjs`), 18 × 18: the 16 × 16 icon with a dark 1 px
+  outline added, so it reads over the hall's torches, centred on the icon.
 - **Packets.** A PDP socket of its own, port 20103 (PPSSPP adds its offset),
   to the beacon's MAC: MARKS_ASK (11) every 3 seconds, answered with MARKS
   (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark

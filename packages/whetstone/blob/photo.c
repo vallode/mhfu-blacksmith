@@ -96,7 +96,7 @@ extern const u32 rf_photo_buffers[2];
 /* Found per disc (src/patches/photo.ts). */
 extern const u8 rf_pause[];    /* pause(save): the pause byte 1 and the sound stopped, alone */
 extern const u8 rf_unpause[];  /* unpause(save): the byte 4 (0 the next frame), the sound on */
-extern const u8 rf_no_pause[]; /* noPause(save, 0): 1 where the game can't pause (online) */
+extern const u8 rf_no_pause[]; /* noPause(save, 0): 1 where the quest can't pause (cleared, online) */
 extern const u8 rf_look[];     /* look(renderer): the view and projection from the eye and target */
 extern u8 *const rf_ambient[]; /* the global holding the stage's ambient effects (rain) */
 /* Constants, not addresses, from the effects' update: the list's head in the manager, an
@@ -342,11 +342,18 @@ static void write_camera(u8 *r) {
 static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows; }
 
 static void begin(u8 *r, u8 *p, u32 buttons) {
-  if (((u32(*)(u8 *, u32))rf_no_pause)(save, 0)) return;
+  const int town_now = frames - quest_at > 2;
+  /*
+   * In a quest, the HUD's own check before it pauses (the quest's state: not once it's cleared).
+   * Not in town, where the byte it reads is left from the last quest's end (4 cleared, 7
+   * abandoned) and would refuse in every town scene until the save is loaded again; pause()
+   * still refuses online.
+   */
+  if (!town_now && ((u32(*)(u8 *, u32))rf_no_pause)(save, 0)) return;
   ((void (*)(u8 *))rf_pause)(save);
   if (save[PAUSE] != PAUSED) return; /* the game didn't pause: online */
   save[PAUSE] = PHOTO;
-  in_town = frames - quest_at > 2;
+  in_town = town_now;
   const u32 *words = (const u32 *)(r + EYE);
   for (u32 k = 0; k < 8; k++) kept[k] = words[k];
   words = (const u32 *)(r + VIEW_EYE);

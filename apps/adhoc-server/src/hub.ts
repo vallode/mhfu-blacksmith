@@ -279,8 +279,13 @@ const AWAY_EVERY_MS = 3000;
 /** A ghost state's move when Online is going off (with in_village 0), in either version. */
 const MOVE_GONE = 4;
 
-/** The stock server's default chat interval and its slow-down line. */
-const CHAT_MIN_INTERVAL_MS = 1000;
+/**
+ * Chat's rate limit, a token bucket per client: a burst of CHAT_BURST
+ * messages, then one more each CHAT_REFILL_MS. Stock allows one a second with
+ * no burst, which drops the second of two quick lines.
+ */
+const CHAT_BURST = 5;
+const CHAT_REFILL_MS = 1000;
 const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
 /**
  * The village ghosts' group (packages/whetstone/blob/village-ghosts.c, GROUP),
@@ -351,8 +356,10 @@ class Conn {
   addr?: string;
   /** Whether it counts against its MAC's relay sockets. */
   counted = false;
-  /** When this client's last accepted chat message came in (hub clock). */
-  lastChatAt = -Infinity;
+  /** Chat messages this client may still send at once (CHAT_BURST at most), as of chatAt. */
+  chatTokens = CHAT_BURST;
+  /** When chatTokens was last brought up to date (hub clock). */
+  chatAt = 0;
   /** The linked hunter this player proved to be this session (link.ts), hex. */
   hunter?: string;
   /** When it was opened (hub clock), for the log. */
@@ -656,14 +663,22 @@ export class Hub {
         }
         case OPCODE_CHAT:
           {
-            // As the stock server: one message a second per client, answered
-            // by a line from "Server" to the sender; no filter, no mute list.
+            // A burst of CHAT_BURST, then one a second per client; one past
+            // that is dropped and answered by a line from "Server" to the
+            // sender, and costs nothing. No filter, no mute list.
             const now = this.now();
-            if (now - conn.lastChatAt < CHAT_MIN_INTERVAL_MS) {
+            const refilled = Math.floor((now - conn.chatAt) / CHAT_REFILL_MS);
+            if (refilled > 0) {
+              conn.chatTokens = Math.min(CHAT_BURST, conn.chatTokens + refilled);
+              conn.chatAt += refilled * CHAT_REFILL_MS;
+            }
+            if (conn.chatTokens === 0) {
               this.queue(conn, chatPacket(CHAT_SLOW_DOWN, SERVER_NAME));
               break;
             }
-            conn.lastChatAt = now;
+            // A full bucket starts refilling from its first spend.
+            if (conn.chatTokens === CHAT_BURST) conn.chatAt = now;
+            conn.chatTokens--;
             if (!conn.group) break;
             // The text ends at its first NUL (the rest is zeroed) or at 63 bytes.
             const message = new Uint8Array(64);

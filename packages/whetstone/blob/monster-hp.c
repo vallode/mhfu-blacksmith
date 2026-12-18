@@ -39,7 +39,7 @@ static u32 mode(void) {
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
 #define HUD_GAUGES_HIDDEN 2
 
-#define ROWS 3 /* gauges (monster-gauge.h), stacked under the hunter's name plate */
+#define ROWS 3 /* gauges (monster-gauge.h), stacked under the name plates */
 
 /*
  * Whether a monster of this size is one of the extremes: as large as the Guild
@@ -89,6 +89,7 @@ static void draw(u8 *hud) {
   if (!manager || !hunter) return;
   u16 area = *(u16 *)(hunter + UNIT_AREA);
   u32 row = 0;
+  const u32 top = gauge_top(hud) + (rf_comrade_gauge ? rf_comrade_gauge() : 0);
   for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !is_large(m[UNIT_TYPE])) continue;
@@ -105,7 +106,7 @@ static void draw(u8 *hud) {
     if (seen[slot] != m || trail[slot] < w) trail[slot] = (u16)w;
     seen[slot] = m;
     if (row == ROWS) continue;
-    u32 y = GAUGE_Y + row * GAUGE_ROW + (rf_comrade_gauge ? rf_comrade_gauge() : 0);
+    u32 y = top + row * GAUGE_ROW;
     gauge_draw(&gauge_hud, hud, y, w, trail[slot], crowned(m[UNIT_TYPE], *(u16 *)(m + MONSTER_SIZE)));
     if (trail[slot] > w) trail[slot]--;
     row++;
