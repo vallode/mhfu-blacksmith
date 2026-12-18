@@ -1,9 +1,9 @@
 # Camera
 
 `camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt`,
-`camera.startTilt` and `camera.target` (Modifications → Camera in randomfu's
-web app), and the Screen ratio, Field of view, Camera distance, Camera tilt,
-Starting tilt and Target camera settings
+`camera.startTilt`, `camera.throughWalls` and `camera.target` (Modifications
+→ Camera in randomfu's web app), and the Screen ratio, Field of view, Camera
+distance, Camera tilt, Starting tilt, Through walls and Target camera settings
 in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). The option
 picks what a disc starts with; the menu changes it in game, and the save keeps
 it. Like the HUD options, the code goes on every disc. Played on EU at `wider`
@@ -251,6 +251,74 @@ quest's HUD.
   with `overhead` enters Pokke with level 0 and the word written, one with
   `level` has level 3 and the game's word, and departing on a quest with
   the word written starts at camp on the overhead step.
+
+## Through walls
+
+`camera.throughWalls` (off by default; "Through walls" in the START menu's
+Camera tab): the camera stays as far back as it would in the open and goes
+through walls, rock, hills and cave ceilings, rather than moving in close to
+the hunter in front of them or rising over them. With rock between the two,
+the screen can show the rock rather than the hunter: the game draws no wall
+see-through, but the hunter silhouette (`hud.silhouette`) tints the hidden
+hunter in a quest.
+
+What the game does (EU addresses; US 0x100 later in game_sub, JP and FUC
+at 0x09C35A98 and 0x09C31A98; the EBOOT's ground is found by its code):
+
+- The follow camera (EU 0x08886E50, the renderer's +0x150 being its state:
+  eye +0, where it looks +0x10, where the eye wants to be +0x40, the hunter's
+  point +0x50, its yaw +0x80) runs every frame in town and in quests. It
+  keeps the eye out of the stage with two tests in game_sub, which is in
+  memory from boot (no other overlay is loaded at its addresses):
+  - A sweep of a sphere along a line, EU 0x09C3AAA8, `sweep(stage, from, to,
+out, flags)` with the radius in `$f12` (28 or 33) and flags 0x8009 or 4.
+    It returns whether it hit, and where in `out`, which the camera copies
+    into its eye or look point. The follow camera calls it 7 times a frame at
+    most: from the hunter's chest to the look point, from the eye to where it
+    wants to be (a hit there also turns the yaw 0x400 away from the wall),
+    and from the hunter to the eye. Two other camera modes (EU 0x088883C0,
+    0x0888CC10 and 0x0888EAF8) call it 4 more times.
+  - A push out of the stage, EU 0x09C36AA8, `push(stage, depth, eye,
+look)`, which runs game_sub's 0x09C3A820 with flags 0x8001 and moves
+    the eye out of anything it's in, writing how far to `depth` (+0x74), or
+    0 when nothing is in the way. The follow camera calls it twice, after
+    pushing the eye out of large monsters (EU 0x09C36C30, which this leaves
+    alone).
+  - Only the camera calls either: 11 and 2 `jal`s in the EBOOT, none in any
+    of the 298 overlays and no pointer to either, on the EU, US, JP and FUC
+    discs (`test/camera.test.ts`).
+- It also lifts the eye above the ground under it, hills and cliff tops
+  included: `ground(camera, eye, hunter)` (EU 0x0888E5B8) asks game_sub's
+  ground query (EU 0x09C3DA00, which much else uses) at the eye, from 150
+  higher where the hunter stands above the ground there, and the camera
+  keeps the eye (and where it wants to be) at least the preset's +0x18 above
+  that. Only the camera calls it: 3 `jal`s in the EBOOT (two in the follow
+  camera, one in EU 0x088883C0), none in any overlay.
+
+How Whetstone does it: both tests are found in game_sub by their code (the
+sweep by its first 22 words, its one call masked; the push by its first
+14), and the ground in the EBOOT by its 31 words, its global and calls
+masked; each is taken only when it starts with the three words the blob
+expects. With the setting on, the blob writes each one's first words as a
+return that found nothing: `jr ra; move v0, zero` for the sweep, `jr ra; sw
+zero, 0(a1)` for the push (what its own no-hit path writes), and `lui at,
+0xce6e; jr ra; mtc1 at, f0` for the ground, about -1e9, below any stage;
+then it flushes the data cache and invalidates the instruction cache. Turned off, the game's words go
+back. It looks once a frame on the pad hook, so game_sub loaded again would
+be written again, and writes only over the words it expects
+(`camera_through` in the save, + 1, or the disc's choice).
+
+Seen on EU (PPSSPP headless, 2026-12-17, the `eu-quest-gather` savestate:
+the hunter at a mining vein in a cave, the camera turned 180° with D-pad
+left so it backs into the rock): with the game's tests the camera ends on
+the hunter's back, its eye about 25 from the hunter's point; with the sweep
+alone written over, the push keeps it 104 away, inside the cave; with both,
+the eye is where it wants to be, 490 back, outside the cave, and the screen
+shows the rock's far side. Turned part way (0.5 s of D-pad left), where the
+eye passes over rising rock, the ground lifted it from 740 to 775; with the
+ground written over too it stays at 740. A disc made with
+`camera.throughWalls` on (EU, `boot.skip: village`) has the tests written in
+Pokke.
 
 ## Target camera
 
