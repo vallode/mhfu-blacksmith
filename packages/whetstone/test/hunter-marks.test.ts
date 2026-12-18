@@ -5,7 +5,7 @@ import { loadGame } from "../src/game/load.js";
 import { decodeObjects } from "../src/blob/link.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
-import { findIconCall } from "../src/patches/hunter-marks.js";
+import { findIconCall, findPlateIcon } from "../src/patches/hunter-marks.js";
 import { FILL_SIGNATURE } from "../src/patches/hud-text.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
@@ -13,11 +13,18 @@ import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 /** The weapon icon's call and `cap` on each disc (`blob/hunter-marks.c`). */
-const EXPECTED: Record<Region, { call: number; cap: number }> = {
-  EU: { call: 0x088357c8, cap: 0x0882a9dc },
-  US: { call: 0x088357c8, cap: 0x0882a9dc },
-  JP: { call: 0x088357f0, cap: 0x0882b078 },
-  FUC: { call: 0x088357f0, cap: 0x0882b078 },
+const EXPECTED: Record<Region, { call: number; cap: number; table: number }> = {
+  EU: { call: 0x088357c8, cap: 0x0882a9dc, table: 0x0893ae68 },
+  US: { call: 0x088357c8, cap: 0x0882a9dc, table: 0x0893af88 },
+  JP: { call: 0x088357f0, cap: 0x0882b078, table: 0x089383b0 },
+  FUC: { call: 0x088357f0, cap: 0x0882b078, table: 0x089383b0 },
+};
+/** The quest name plate's weapon icon call, its coloured sprite routine and the plate's colours. */
+const PLATE_EXPECTED: Record<Region, { call: number; sprite: number; colours: number }> = {
+  EU: { call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893abac },
+  US: { call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893accc },
+  JP: { call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
+  FUC: { call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
 };
 
 for (const region of Object.keys(EXPECTED) as Region[]) {
@@ -29,6 +36,8 @@ for (const region of Object.keys(EXPECTED) as Region[]) {
       const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       assert.deepEqual(findIconCall(game), EXPECTED[region]);
+      assert.deepEqual(findPlateIcon(game, EXPECTED[region].table), PLATE_EXPECTED[region]);
+      assert.equal(typeof findPlateIcon(game, 0x08900000), "string", "another table is refused");
     },
   );
 }
@@ -88,11 +97,17 @@ const CAP = 0x0882a9dc;
 const TAG_CALL = 0x088357c8;
 /** Another call to cap, which another feature might take. */
 const OTHER_CALL = 0x08830000;
+/** The quest name plate's icon call, the coloured sprite routine and the plate's colours. */
+const PLATE_CALL = 0x08841c30;
+const SPRITE = 0x0882b624;
+const COLOURS = 0x0893abac;
 const PAD_READ = 0x08868f50;
 const CTRL = 0x09a40000;
 const NET = {
   rf_marks_cap: CAP,
   rf_marks_site: FIRST_CALL_SITE,
+  rf_marks_plate_site: FIRST_CALL_SITE + 2,
+  rf_marks_plate_colours: COLOURS,
   rf_fill: 0x0882e000,
   rf_marks_players: 0x08a70100,
   rf_marks_units: 0x08a70104,
@@ -141,6 +156,7 @@ function marksBlob({ village = false } = {}) {
       calls: [
         { call: TAG_CALL, target: CAP },
         { call: OTHER_CALL, target: CAP },
+        { call: PLATE_CALL, target: SPRITE },
       ],
       originals: [{ hook: HOOK.pad, target: PAD_READ }],
     },
@@ -165,6 +181,7 @@ function marksBlob({ village = false } = {}) {
   for (const n of [0, 1]) {
     cpu.setU32(UNITS + 0xc + n * 4, UNIT(n));
     cpu.setU16(UNIT(n) + 0x1e6, n);
+    cpu.setU32(UNIT(n) + 4, 1); // active in the hunter's area
   }
   THEIR_ID.forEach((v, k) => cpu.setU8(PLAYERS + 0x30 + 0x8c + 0x81 + k, v));
   const member = MEMBERS + 0x57c + 0xc8;
@@ -201,6 +218,7 @@ function marksBlob({ village = false } = {}) {
   });
   const caps: number[] = [];
   cpu.native.set(CAP, () => (caps.push(arg(3)), 0));
+  cpu.native.set(SPRITE, () => (caps.push(cpu.reg[10]! >>> 0), 0));
   return {
     cpu,
     sent,
@@ -215,6 +233,29 @@ function marksBlob({ village = false } = {}) {
       cpu.reg[18] = slot;
       cpu.call(hooks.calls[call]!, [HUD, 100, 50, 0x77]);
       return fills > 0 && !caps.length ? "mark" : caps.length && !fills ? "icon" : "both";
+    },
+    /** The quest name plate of player `n` (its colour in $s0): "mark" or "icon", and the mark's corner. */
+    plate: (n: number) => {
+      fills = 0;
+      caps.length = 0;
+      fillAt.length = 0;
+      cpu.reg[16] = COLOURS + n * 4;
+      cpu.reg[8] = 0xff; // g, b, the sprite, 0
+      cpu.reg[9] = 0xff;
+      cpu.reg[10] = 0x1e0;
+      cpu.reg[11] = 0;
+      cpu.call(hooks.calls[2]!, [HUD, 40, 60, 0xff]);
+      const what = fills > 0 && !caps.length ? "mark" : caps.length && !fills ? "icon" : "both";
+      return what === "mark"
+        ? { what, x: Math.min(...fillAt.map((f) => f.x)), y: Math.min(...fillAt.map((f) => f.y)) }
+        : { what };
+    },
+    /** Unit slot `slot`'s player number, type and flags. */
+    unit: (slot: number, player: number, type = 0, flags = 1) => {
+      cpu.setU32(UNITS + 0xc + slot * 4, UNIT(slot));
+      cpu.setU16(UNIT(slot) + 0x1e6, player);
+      cpu.setU8(UNIT(slot) + 0x1e8, type);
+      cpu.setU32(UNIT(slot) + 4, flags);
     },
     /** A ghost's tag in the village (rf_marks_tag): its fills' layers and top-left corner, if a mark was drawn. */
     ghostTag: (mac: number[], layer = 11, x = 100, y = 50) => {
@@ -436,4 +477,38 @@ test("in the village, with more tags than an ask holds, the asks keep the same 1
     b.frames(1);
   }
   assert.deepEqual(b.sent.map(asked).at(-1), macs.slice(16));
+});
+
+test("in an online quest, a hunter's mark replaces the weapon icon on their name plate; the others keep it", () => {
+  const b = marksBlob();
+  b.frames(30);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  // The icon is 12x16 at (40, 60); the 18x18 mark is centred on it.
+  assert.deepEqual(b.plate(1), { what: "mark", x: 40 - 3, y: 60 - 1 });
+  assert.deepEqual(b.plate(0), { what: "icon" }, "the local hunter has no mark");
+  assert.deepEqual(b.plate(3), { what: "icon" }, "no hunter with that colour");
+});
+
+test("a quest name plate's hunter must be the only active hunter with its colour", () => {
+  const b = marksBlob();
+  b.frames(30);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  b.unit(2, 1, 12); // a Comrade numbered as player 1: not a hunter
+  b.unit(3, 1, 0, 0); // a hunter numbered 1 in another area
+  assert.equal(b.plate(1).what, "mark");
+  b.unit(4, 5); // player 5 has player 1's colour: which plate is whose can't be told
+  assert.equal(b.plate(1).what, "icon");
+  assert.equal(b.plate(5).what, "icon", "past the colour table");
+});
+
+test("a quest name plate keeps its icon when the game isn't online", () => {
+  const b = marksBlob({ village: true });
+  b.frames(30);
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  assert.equal(b.plate(1).what, "icon");
 });

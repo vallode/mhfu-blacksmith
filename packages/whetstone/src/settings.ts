@@ -989,7 +989,7 @@ const OPTIONS = [
     key: "online.marks",
     section: "Online",
     label: "Hunter marks",
-    help: "In the Online Gathering Hall, a hunter whose Discord account has earned a mark, such as Early Tester, shows it on their name tag in place of the weapon icon; online in Pokke Village, left of the name. Marks come from Whetstone's server and need a hunter linked to Discord; /mark in Discord picks which one shows, or none. Only with Online on.",
+    help: "In the Online Gathering Hall, a hunter whose Discord account has earned a mark, such as Early Tester, shows it on their name tag in place of the weapon icon, and on their name plate on the left in a quest; online in Pokke Village, left of the name. Marks come from Whetstone's server and need a hunter linked to Discord; /mark in Discord picks which one shows, or none. Only with Online on.",
     type: { kind: "boolean" },
     default: true,
   },

@@ -123,8 +123,9 @@ and 17 above its bottom.
 
 `online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
 `blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
-shows it on their name tag in the hall, in place of the weapon-class icon; a
-hunter with no mark, or not linked, keeps the icon. Online in Pokke Village, the
+shows it on their name tag in the hall, in place of the weapon-class icon,
+and likewise on their name plate on the left in an online quest; a hunter
+with no mark, or not linked, keeps the icon. Online in Pokke Village, the
 [ghosts'](multiplayer.md#online-play) tags, which have no icon, show it left
 of the name. The marks
 (`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
@@ -150,6 +151,18 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark
   and a zero (`apps/adhoc-server/src/marks.ts`). The server answers only in a
   hall group, for its members, and in the village's (below).
+- **Quest name plates.** A quest's plates (`plate(hud, unit, x, y)`, EU
+  0x08841AB4) draw the same icon, from the same
+  table, tinted in the player's colour with the coloured sprite routine
+  (`sprite(hud, x, y, r, g, b, sprite, 0)`, EU 0x0882B624, JP and FUC
+  0x0882B868), called from EU 0x08841C30 (JP and FUC 0x08841C4C); hook 8
+  takes that call. The plate's own call is the Second Comrade perk's
+  (`two-comrades.ts`), and a call can't be
+  taken twice, so the plate's unit is found from `$s0`, which points at its
+  colour: the plate's colour table plus (player & 3) × 4. It's the only
+  hunter (not a Comrade) active in the hunter's area in the unit table with
+  that player number; with two (a hall of six's players 4 and 5 share 0's and
+  1's colours), neither is told and the game's icon stays.
 - **The village.** There the game's own online state is off, and the socket
   opens while the ghosts' net is up (`rf_ghost_online_now`); it closes, and a
   new one opens, when the game goes online for the hall. The village holds far
