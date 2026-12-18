@@ -488,6 +488,15 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hud.lostStamina",
+    section: "HUD",
+    label: "Lost stamina",
+    help: "In a quest, a dim track runs on past your stamina bar's end to the most it can be, notched at each Ration's worth, so you can tell when eating won't go to waste. The health bar shows the same back to its most this quest.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "hud.size",
     section: "HUD",
     label: "HUD size",

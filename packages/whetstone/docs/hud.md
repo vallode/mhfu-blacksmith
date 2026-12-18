@@ -371,6 +371,35 @@ and searches it for where the current colour starts and ends under the bar's
 length (`hunter+0x60C`), so each weapon's curve and Sharpness+1 count. See
 `src/patches/sharpness-edge.ts`.
 
+## Lost stamina
+
+`hud.lostStamina` ("Lost stamina" in the START menu): in a quest, a dim track
+runs on past the end of the stamina bar to where 150 stamina would end, with a
+notch at each Ration's worth (25) from the bar's end. A notch inside the track
+means a Ration fits in full. The health bar gets the same track, unnotched,
+back to the most health the hunter had this quest (from the quest's start, a
+Max Potion included), and no further than a sealed pact holds it: none past
+Frail's 50 or Glass's 1, which can't be won back.
+
+The game's gauge function (EU 0x088405E4) draws each bar's frame as long as
+its maximum, from a layout table (EU 0x0893B57C, six u16s a bar: x, y, scale,
+the frame's height, one more, the end cap's y): health `scale × (max × 0.01)`
+wide (`+0x41E`), stamina `scale × (max × 1/300)` (`+0x62E`, kept three times
+over, 75 to 450). Both scales are 264, so 150 of either ends at x 452. The
+fills are 2 pixels tall, health's 5 under its frame's top and stamina's 1.
+The blob (`blob/lost-stamina.c`) draws on the HUD hook, just after the
+game's gauges, all with the text code's see-through fill (56%): from the
+bar's end, a copy of the game's frame in greys (a black line each side of
+the fill's rows, a dark one on the teeth's side, and a grey 2-pixel tooth
+every 8 in a black outline, in phase with the frame's own), a grey stop
+closing it at the ceiling, the notches, and then the game's end cap again
+over the seam. The game's frame is brown wood; drawn in fills, the track
+reads as the same bar, greyed out. It works the
+widths out in single floats as the game does, so the cap lands on the same
+pixel. The most health resets as a quest departs (the quest load hook). The
+pact's cap is `rf_pact_health_cap` (`blob/pact-keep.c`). See
+`src/patches/lost-stamina.ts`.
+
 ## Nodes on the map
 
 **Nodes on the map** (`mods.nodeMap`, randomfu only, `src/patches/node-map.ts`) draws a

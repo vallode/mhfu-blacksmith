@@ -101,6 +101,7 @@ INIT(pact_hits)
 INIT(hunt_stats_hits)
 INIT(true_values)
 INIT(sharpness_edge)
+INIT(lost_stamina)
 /* After the improve pips, which draw the smithy's grid first. */
 INIT(favorites)
 /* After favorites, which makes Sort's call first. */
