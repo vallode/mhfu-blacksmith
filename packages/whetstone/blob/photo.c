@@ -72,6 +72,7 @@
  *
  * Built with the FPU (single precision only), like camera.c.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 
@@ -95,7 +96,7 @@ extern const u32 rf_photo_buffers[2];
 /* Found per disc (src/patches/photo.ts). */
 extern const u8 rf_pause[];    /* pause(save): the pause byte 1 and the sound stopped, alone */
 extern const u8 rf_unpause[];  /* unpause(save): the byte 4 (0 the next frame), the sound on */
-extern const u8 rf_no_pause[]; /* noPause(save, 0): 1 where the game can't pause (online) */
+extern const u8 rf_no_pause[]; /* noPause(save, 0): 1 where the quest can't pause (cleared, online) */
 extern const u8 rf_look[];     /* look(renderer): the view and projection from the eye and target */
 extern u8 *const rf_ambient[]; /* the global holding the stage's ambient effects (rain) */
 /* Constants, not addresses, from the effects' update: the list's head in the manager, an
@@ -127,22 +128,6 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 #define TARGET 0x30
 #define VIEW_EYE 0xb40 /* the copies the view is built from */
 #define VIEW_TARGET 0xb50
-
-/* The SceCtrlData the pad hook gets. */
-#define CTRL_X 8
-#define CTRL_Y 9
-#define SELECT 0x0001
-#define START 0x0008
-#define UP 0x0010
-#define RIGHT 0x0020
-#define DOWN 0x0040
-#define LEFT 0x0080
-#define L 0x0100
-#define R 0x0200
-#define TRIANGLE 0x1000
-#define CIRCLE 0x2000
-#define CROSS 0x4000
-#define SQUARE 0x8000
 
 /* Speeds, a frame (the game runs at 30 a second), at full stick or a D-pad button. */
 #define TURN 0.055f   /* radians */
@@ -195,6 +180,7 @@ static u32 held;         /* frames the D-pad's direction has been held */
 static u32 ticks;        /* frames photo mode has been on */
 static u32 step_wanted;  /* Next frame */
 static u32 running;      /* the game runs this frame */
+static u32 let_run;      /* `frames` when Time last let the game run (rf_photo_held) */
 static u32 played_frames; /* the game's frames run in photo mode */
 static u32 played_at;     /* played_frames when this photo began */
 static u32 scene_seen;   /* the scene's draw comes through hook 8: the looks can be drawn */
@@ -356,11 +342,18 @@ static void write_camera(u8 *r) {
 static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows; }
 
 static void begin(u8 *r, u8 *p, u32 buttons) {
-  if (((u32(*)(u8 *, u32))rf_no_pause)(save, 0)) return;
+  const int town_now = frames - quest_at > 2;
+  /*
+   * In a quest, the HUD's own check before it pauses (the quest's state: not once it's cleared).
+   * Not in town, where the byte it reads is left from the last quest's end (4 cleared, 7
+   * abandoned) and would refuse in every town scene until the save is loaded again; pause()
+   * still refuses online.
+   */
+  if (!town_now && ((u32(*)(u8 *, u32))rf_no_pause)(save, 0)) return;
   ((void (*)(u8 *))rf_pause)(save);
   if (save[PAUSE] != PAUSED) return; /* the game didn't pause: online */
   save[PAUSE] = PHOTO;
-  in_town = frames - quest_at > 2;
+  in_town = town_now;
   const u32 *words = (const u32 *)(r + EYE);
   for (u32 k = 0; k < 8; k++) kept[k] = words[k];
   words = (const u32 *)(r + VIEW_EYE);
@@ -390,6 +383,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
   rate = 0;
   looks.hunter_hidden = 0;
   held = ticks = step_wanted = running = 0;
+  let_run = frames - 1;
   on = 1;
   ignored = buttons;
   last = 0;
@@ -437,6 +431,7 @@ static void end(u8 *r, u8 *p) {
 static u32 setting(void);
 
 u32 rf_photo_on(void) { return on != 0; }
+u32 rf_photo_held(void) { return on && let_run != frames; }
 
 /* The frame the game ran is over: photo mode's 2 back before the HUD's layers test it, and the
  * camera as the player has it. If the game paused or unpaused itself in that frame, the byte is
@@ -526,7 +521,7 @@ static void pad_hook(u8 *ctrl) {
     /* A quest frame let run that hook 0 hasn't stopped yet: it will, unless the quest is over. */
     const int waiting = running && !in_town && !save[PAUSE] && frames - quest_at <= 2;
     if (!r || !p || (save[PAUSE] != PHOTO && !waiting) || (in_town && frames - town_at > 2) ||
-        ((now & ~ignored & ~last) & START)) {
+        ((now & ~ignored & ~last) & RF_BUTTON_START)) {
       end(r, p);
     } else {
       fly(ctrl, now);
@@ -543,23 +538,23 @@ static void pad_hook(u8 *ctrl) {
       begin(r, p, now);
       if (on) write_camera(r);
     }
-  } else if (setting() && (now & (L | R)) == (L | R) && (now & START)) {
+  } else if (setting() && (now & (RF_BUTTON_L | RF_BUTTON_R)) == (RF_BUTTON_L | RF_BUTTON_R) && (now & RF_BUTTON_START)) {
     /*
      * L, R and START: START is kept from the game (no menu) whether or not photo mode can
      * start, and it starts on START's press, when nothing has the game.
      */
-    if (!(previous & START) && ready(r, p)) {
+    if (!(previous & RF_BUTTON_START) && ready(r, p)) {
       begin(r, p, now);
       if (on) write_camera(r);
     }
-    *buttons = now & ~START;
+    *buttons = now & ~RF_BUTTON_START;
   }
   previous = now;
   if (on || locking) {
     if (!on && !now) locking = 0;
     if (p && on) p[PAD_LOCK] = 1;
     *buttons = 0;
-    ctrl[CTRL_X] = ctrl[CTRL_Y] = 128;
+    ctrl[CTRL_STICK_X] = ctrl[CTRL_STICK_Y] = 128;
   }
 }
 

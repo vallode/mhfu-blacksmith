@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
@@ -19,8 +18,7 @@ import {
 import { findHookSites } from "../src/patches/game-hooks.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
 import { SPAWN_SIGNATURE } from "../src/patches/two-comrades.js";
-import { memorySource } from "./fixtures.js";
-import { type Region, realDisc } from "./real-discs.js";
+import { type Region, openDisc, realDisc } from "./real-discs.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d65500;
@@ -277,7 +275,7 @@ const STEPS = {
 for (const name of Object.keys(STEPS) as Region[]) {
   const disc = realDisc(name);
   test(`${name}: the step's call is found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const { ovl } = game.gameTask;
     const sites = findHookSites(game.eboot!, ovl.reader.buf, ovl.loadBase);

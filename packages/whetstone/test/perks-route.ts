@@ -56,6 +56,10 @@ const UNCHARTED_PERKS = define("UNCHARTED_PERKS");
 /** An uncharted perk: out at sea, not drawn until the stick's cursor finds it (taken as unfound). */
 export const unchartedPerk = (q: number) =>
   q >= UNCHARTED_FIRST && q < UNCHARTED_FIRST + UNCHARTED_PERKS;
+const RETIRED_FIRST = define("RETIRED_FIRST");
+const RETIRED_PERKS = define("RETIRED_PERKS");
+/** A retired place: an old save's bit, never drawn, owned or sold. */
+export const retiredPerk = (q: number) => q >= RETIRED_FIRST && q < RETIRED_FIRST + RETIRED_PERKS;
 
 /** A perk's place in the chart, by name. */
 export function perkIndex(name: string) {
@@ -73,7 +77,7 @@ export function step(from: number, dx: number, dy: number, pact = false) {
   let bestCost = 0;
   for (let pass = 0; pass < 2 && best < 0; pass++) {
     CHART.forEach((p, q) => {
-      if (q === from || (!pact && pactPerk(q)) || unchartedPerk(q)) return;
+      if (q === from || (!pact && pactPerk(q)) || unchartedPerk(q) || retiredPerk(q)) return;
       if ((REGION_OF[q] === REGION_OF[from]) === (pass === 1)) return;
       const ax = p.x - CHART[from]!.x;
       const ay = p.y - CHART[from]!.y;

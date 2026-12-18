@@ -84,7 +84,8 @@ function quest(zones: Zone[], { depth = 4000, on = true } = {}) {
   [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1].forEach((v, k) =>
     cpu.setU32(RENDERER + 0xb80 + k * 4, bits(v)),
   );
-  cpu.setU32(SCENE + 0x1bc + 5 * 4, BUCKETS);
+  // Layer 6, after the stage's water and wet sand.
+  cpu.setU32(SCENE + 0x1bc + 6 * 4, BUCKETS);
   cpu.setU32(COLLISION + 0x214, FLOOR);
   cpu.load(FLOOR, [5000, 5000, 1, 1]);
   cpu.setU32(FLOOR + 0x18, GRID);
@@ -120,10 +121,10 @@ function quest(zones: Zone[], { depth = 4000, on = true } = {}) {
 
   /** A frame of the quest: what the glow's object has the GE run, empty without one. */
   const frame = () => {
-    cpu.fill(BUCKETS, 32 * 4, 0);
+    cpu.fill(BUCKETS, 8 * 4, 0);
     cpu.call(hooks.stubs[0]!, [HUD]);
     cpu.call(hooks.calls[0]!, [SCENE]);
-    const node = cpu.u32(BUCKETS + 31 * 4);
+    const node = cpu.u32(BUCKETS + 7 * 4);
     if (!node) return [];
     cpu.setU32(EXTERNS.rf_exits_list, LIST);
     cpu.call(cpu.u32(cpu.u32(node) + 0xc), [node]);

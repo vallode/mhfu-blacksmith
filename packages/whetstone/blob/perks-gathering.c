@@ -11,7 +11,10 @@
  *   Hands (honey and berry points) and Green Thumb (every hand point) put one
  *   more gather back when the node runs out, once for that node. The node's
  *   kind (+0x14, 0 is hand) and its weighted item table say whether a point
- *   is a bone, honey or berry one.
+ *   is a bone, honey or berry one. Bulldrome's Truffle Snout does the same
+ *   for a mushroom point: one whose likeliest item is a mushroom, as the
+ *   gather cue's icon shows it. The tracked nodes are cleared on each quest
+ *   load and quest end, so a failed or abandoned quest starts fresh.
  * - Keen Eye and Forager's Luck bias the hand gather's roll: its call is
  *   hook 8's site, and the blob doubles rare entries' chances in the node's
  *   table ({u16 chance, u16 item}, ending 0xFFFF) for the game's own roll,
@@ -49,10 +52,7 @@ extern const u8 rf_gathering_table[];      /* weight table(quest, index) */
 extern u8 *const rf_gathering_quest[];     /* the global holding the quest object */
 void kits_gathered(void);                 /* perks-kits.c: the gates' gather count */
 
-#define NODE_STRIDE 24
 #define NODE_INDEX 0x10
-#define NODE_END 0xbf800000u /* x == -1.0 */
-#define KIND_HAND 0
 
 /* A chance at or below this is a rare find, and doubled by the luck perks. */
 #define RARE 20
@@ -64,6 +64,9 @@ void kits_gathered(void);                 /* perks-kits.c: the gates' gather cou
 static const u16 bone_items[] = {94, 95, 289, 290, 292};
 /* Honey and berry points: Honey, Huskberry, Needleberry, Bomberry, Tropical Berry. */
 static const u16 berry_items[] = {93, 161, 190, 191, 192};
+/* Mushrooms: Truffle Snout's points, by their likeliest item. */
+static const u16 mushroom_items[] = {175, 176, 177, 178, 179,  180,  181,  182,  183,  184,
+                                     1191, 1193, 1195, 1196, 1197, 1198, 1199, 1200};
 /* Herbs and mushrooms the rare finds are: Keen Eye's entries. */
 static const u16 herb_items[] = {162, 163, 164, 165, 167, 173, 175, 176, 177, 178,
                                  179, 180, 181, 182, 183, 184, 318, 1193, 1195, 1196};
@@ -108,12 +111,23 @@ static u16 *node_table(u8 *quest, u8 *node) {
   const u32 index = *(u16 *)(node + NODE_INDEX) & 0x7fff;
   return ((u16 * (*)(u8 *, u32)) rf_gathering_table)(quest, index);
 }
-/* Whether this hand point gives one more gather for an owned Forager perk. */
+/* The table's likeliest item, or 0. */
+static u16 likeliest(const u16 *table) {
+  u16 best = 0, chance = 0;
+  if (!table) return 0;
+  for (u32 e = 0; e < MAX_TABLE && table[e * 2] != 0xffff; e++) {
+    if (table[e * 2] > chance) chance = table[e * 2], best = table[e * 2 + 1];
+  }
+  return best;
+}
+/* Whether this hand point gives one more gather for an owned Forager perk, or Truffle Snout. */
 static int extra_gather(u8 *quest, u8 *node) {
-  if (*(u16 *)(node + NODE_KIND) != KIND_HAND) return 0;
+  if (*(u16 *)(node + NODE_KIND) != NODE_HAND) return 0;
   if (gathering_owned("Green Thumb")) return 1;
-  if (!gathering_owned("Bone Picker") && !gathering_owned("Honey Hands")) return 0;
+  const int truffle = gathering_owned("Truffle Snout");
+  if (!gathering_owned("Bone Picker") && !gathering_owned("Honey Hands") && !truffle) return 0;
   u16 *table = node_table(quest, node);
+  if (truffle && in_list(likeliest(table), mushroom_items, sizeof mushroom_items / 2)) return 1;
   if (gathering_owned("Bone Picker") && table_has(table, bone_items, sizeof bone_items / 2)) {
     return 1;
   }
@@ -138,7 +152,7 @@ static track_t *tracked_node(u8 *node) {
 /*
  * The current area's nodes, each frame: a count that just reached 0 is
  * refilled (Master Surveyor) or given its extra gather (the Forager tree),
- * once for that node. A count that went up is a new quest's setup.
+ * once for that node. A count that went up resets the node's tracking.
  */
 static void gather_frame(u8 *hud) {
   if (!(u32)rf_perks_gathering || !hud) return;
@@ -148,7 +162,7 @@ static void gather_frame(u8 *hud) {
   u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return;
   const int master = gathering_owned("Master Surveyor");
-  for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+  for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
     track_t *t = tracked_node(node);
     if (!t) continue;
     u16 *count = (u16 *)(node + NODE_COUNT);
@@ -169,8 +183,8 @@ static void gather_frame(u8 *hud) {
   }
 }
 
-/* The quest ended: the next one's counts are fresh. */
-static void rewards(u8 *arg) {
+/* A quest ended or a new one is loading: the next one's counts are fresh, however the last ended. */
+static void reset(u8 *arg) {
   (void)arg;
   tracked = 0;
 }
@@ -213,7 +227,8 @@ int gathering_call(u8 *arg) {
 
 /*
  * Gather spot cue: while the hunter stands in a gathering, mining, bug or
- * fishing spot, its icon (a Herb, a mushroom or a Bone, by the point's likeliest item, an Iron Pickaxe, a Net or a Worm) and the
+ * fishing spot, its icon (by hand the point's likeliest item, a Bone for a bone pile; an Iron
+ * Pickaxe, a Net or a Worm) and the
  * button that gathers there float above the hunter's head on a hexagon like
  * the item pouch's, the button (the HUD's own sprite, shrunk) over the icon's
  * lower right. That's ○ by hand; at a mining or bug point or a fishing spot
@@ -277,14 +292,11 @@ static int kits_has_bait(u8 *s, int frog);
 #define CUE_OVERLAP 8        /* how far the button sits over the icon's right edge */
 #define CUE_CIRCLE_SPRITE 50 /* the HUD's button sprites: 50 ○, 51 ×, 52 △, 53 □ */
 #define CUE_SQUARE_SPRITE 53
-#define KIND_MINE 3
-#define KIND_BUG 4
-#define CUE_ITEM_HAND 163 /* Herb */
+#define CUE_ITEM_HAND 163 /* Herb: a hand point without a table */
 #define CUE_ITEM_BONE 292 /* Bone: a bone pile's */
 #define CUE_ITEM_MINE 145 /* Iron Pickaxe */
 #define CUE_ITEM_BUG 149  /* Bugnet */
 #define CUE_ITEM_FISH 137 /* Worm */
-#define ZONE_FISHING 0x17
 
 /* The sheathed (group 0) actions whose handlers in the game's dispatcher (game_task 0x09A9A8E0)
  * run the field input that starts a gather (0x09AA6D70, through 0x09AA5170 or 0x09AA9148): standing,
@@ -292,17 +304,12 @@ static int kits_has_bait(u8 *s, int frog);
 static const u8 cue_actions[] = {0,  1,  3,  7,  8,  18, 19, 26, 29, 31,  32,
                                  34, 36, 44, 59, 61, 63, 69, 70, 73, 116, 118};
 
-/* A hand point's icon: its likeliest item's when that's a herb or mushroom, a Bone for a bone pile,
- * else the Herb. */
+/* A hand point's icon: its likeliest item's (Dung for a dung pile, Stone or Whetstone for a rock),
+ * a Bone for any bone pile, the Herb without a table. */
 static u32 cue_hand_item(u16 *table) {
-  u16 best = 0, chance = 0;
-  if (!table) return CUE_ITEM_HAND;
-  for (u32 e = 0; e < MAX_TABLE && table[e * 2] != 0xffff; e++) {
-    if (table[e * 2] > chance) chance = table[e * 2], best = table[e * 2 + 1];
-  }
+  const u16 best = likeliest(table);
   if (in_list(best, bone_items, sizeof bone_items / 2)) return CUE_ITEM_BONE;
-  if (in_list(best, herb_items, sizeof herb_items / 2)) return best;
-  return CUE_ITEM_HAND;
+  return best ? best : CUE_ITEM_HAND;
 }
 
 static int cue_ready(const u8 *hunter) {
@@ -319,7 +326,7 @@ static u8 *cue_node(u8 *hunter, u8 *quest) {
   if (!node) return 0;
   const u32 hx = *(u32 *)(hunter + UNIT_X), hy = *(u32 *)(hunter + UNIT_Y),
             hz = *(u32 *)(hunter + UNIT_Z);
-  for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+  for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
     const u32 ny = *(u32 *)(node + 4);
     if (surveys_lt(hy, surveys_sub(ny, CUE_BELOW)) || !surveys_lt(hy, surveys_add(ny, CUE_ABOVE))) {
       continue;
@@ -421,8 +428,8 @@ static u32 cue_button(u32 kind, int fishing) {
   if (fishing) {
     /* Easier gathering never casts with a Frog. */
     if (!kits_has_bait(save, !easy)) return 0;
-  } else if (kind == KIND_MINE || kind == KIND_BUG) {
-    const int net = kind == KIND_BUG;
+  } else if (kind == NODE_MINE || kind == NODE_BUG) {
+    const int net = kind == NODE_BUG;
     if (!kits_in_pouch(save, net) && !(kits_found() && kits_tool(net))) return 0;
   } else {
     return CUE_CIRCLE_SPRITE;
@@ -445,7 +452,7 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   u8 *quest = *rf_gathering_quest;
   if (!hunter || !quest || !cue_ready(hunter)) return;
   u8 *node = cue_node(hunter, quest);
-  if (node && *(u16 *)(node + NODE_KIND) == KIND_HAND && (*(u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER)) {
+  if (node && *(u16 *)(node + NODE_KIND) == NODE_HAND && (*(u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER)) {
     return;
   }
   const int fishing = !node && cue_fishing(hunter);
@@ -476,8 +483,8 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
     y = cue_dy;
   }
   const u32 item = fishing ? CUE_ITEM_FISH
-                   : kind == KIND_MINE ? CUE_ITEM_MINE
-                   : kind == KIND_BUG  ? CUE_ITEM_BUG
+                   : kind == NODE_MINE ? CUE_ITEM_MINE
+                   : kind == NODE_BUG  ? CUE_ITEM_BUG
                        : node ? cue_hand_item(node_table(quest, node))
                               : CUE_ITEM_HAND;
   /* The icon sits in the middle of the hexagon, whose foot is over the head. */
@@ -501,12 +508,13 @@ static int gathering_built(u32 p) {
   const char *name = perks[p].name;
   return gathering_same(name, "Master Surveyor") || gathering_same(name, "Keen Eye") || gathering_same(name, "Bone Picker") ||
          gathering_same(name, "Honey Hands") || gathering_same(name, "Green Thumb") ||
-         gathering_same(name, "Forager's Luck");
+         gathering_same(name, "Forager's Luck") || gathering_same(name, "Truffle Snout");
 }
 
 static void gathering_init(void) {
   if (!(u32)rf_perks_gathering) return;
   rf_on(RF_HOOK_QUEST_FRAME, gather_frame);
-  rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_QUEST_LOAD, reset);
+  rf_on(RF_HOOK_REWARDS, reset);
   rf_on(RF_HOOK_HUD, gather_cue);
 }

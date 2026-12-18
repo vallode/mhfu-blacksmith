@@ -121,7 +121,7 @@ static int on_row(u32 row) { return live && hud && hud[HUD_STATE] == MENU && hud
 
 static void pad(u8 *ctrl) {
   u32 *buttons = (u32 *)(ctrl + 4);
-  const u32 b = *buttons, confirm = (u32)rf_reward_confirm;
+  const u32 b = *buttons, confirm = rf_swap_mask((u32)rf_reward_confirm);
   if (held) {
     if (b & confirm) *buttons = b & ~confirm;
     else held = 0;

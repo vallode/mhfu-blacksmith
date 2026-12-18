@@ -19,7 +19,6 @@ extern const u8 rf_edge_mode[];
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 #define HIDDEN 0x12
-#define MELEE 5
 #define LEVELS 7
 
 #define SPENT 0x383838
@@ -87,7 +86,7 @@ static u32 chosen(void) {
 static void draw(u8 *hud) {
   if (*(const u32 *)(hud + HUD_FLAGS) & HIDDEN) return;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
-  if (!hunter || hunter[HUNTER_WEAPON_KIND] != MELEE) return;
+  if (!hunter || hunter[HUNTER_WEAPON_KIND] != EQUIPMENT_MELEE) return;
   const s32 max = *(const s16 *)(hunter + HUNTER_SHARPNESS_MAX);
   s32 left = *(const s16 *)(hunter + HUNTER_SHARPNESS);
   if (max <= 0) return;

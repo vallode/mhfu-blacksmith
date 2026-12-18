@@ -35,44 +35,55 @@ and the gauges, map and item bar are hidden until it closes. It also holds
 the game's input lock, as shops and dialogues do. The window opens
 as the quest fades in from black, the second frame the quest file and the
 hunter are loaded (up to a third of a second for the hunter). Penalties last
-the quest; the next one draws again. Once sealed, the pacts taken (each
+the quest. The cards are drawn from a round kept in the save
+(`pact_round`) and the quest, not the moment: leaving a quest and taking it
+again offers the same cards, and Second Look and Your Terms redraw the same
+again too. The round moves on as the village does:
+when a quest's end rolls the village and restocks the farm (the game's
+`roll(save)`, EBOOT EU 0x08855428, its call in `game_task` hooked: see
+[Resting moves the village on](village.md#resting-moves-the-village-on)),
+and when the hunter's sleep in the House's bed rolls it
+(`house.bedCycle`). Where that call isn't found,
+a quest cleared moves it on instead. The Added monster is picked from
+the round too. Online, the vote's seed deals them instead
+([Online quests](pact-online.md)). Once sealed, the pacts taken (each
 penalty, then its reward after a ★, as the window showed them; text can't
 show the item icons) take the place of the quest's description, in every language, so the quest's info (Start, View
 Quest Details, page 4, "Quest Details:") shows them for the rest of the
 quest. Page 3's fail conditions have room for one more line only.
 
-| Penalty                                 | Weight |
-| --------------------------------------- | ------ |
-| Monsters' attack +30% / +60% / +100%    | 1/2/3  |
-| A third of the time                     | 2      |
-| One cart: a faint fails                 | 3      |
-| No supply box                           | 1      |
-| Frail: health capped at 50              | 2      |
-| Weary: stamina capped at half           | 1      |
-| Dull blade: a colour lower              | 2      |
-| Brittle blade: twice the wear           | 1      |
-| Deliver 50% more / twice as many        | 2/3    |
-| Hunted: monsters follow you             | 2      |
-| Unseen: being noticed fails             | 2      |
-| Cloaked: monsters turn invisible        | 1/2/3  |
-| Frenzied: rage comes sooner / at once   | 2/3    |
-| Break a part, or fail                   | 2      |
-| Quota: N gathers, or no pay             | 2      |
-| Butterfingers: a hit drops a find       | 2      |
-| Dry: no healing items                   | 3      |
-| No Flash: a flash bomb fails            | 2      |
-| No Traps: a trap fails                  | 2      |
-| Capture or nothing: no kills            | 2      |
-| No combines: only what's crafted        | 2      |
-| Light pack: half the ammo               | 2      |
-| Jammed: a shot less a clip              | 2      |
-| No rapid fire, Crag or Clust            | 2      |
-| Solo: your Comrade stays home           | 1      |
-| Cursed: a negative armor skill          | 1/2    |
-| Added monster: another to hunt          | 2/3    |
-| Soullink: Comrade / party shares health | 2      |
-| Bloodthirst: drains, hits heal          | 2      |
-| Infested: small monsters keep coming    | 2      |
+| Penalty                                   | Weight |
+| ----------------------------------------- | ------ |
+| Monsters' attack +30% / +60% / +100%      | 1/2/3  |
+| Time limit: N minutes (a third / a fifth) | 2/3    |
+| One cart: a faint fails                   | 3      |
+| No supply box                             | 1      |
+| Frail: health capped at 50                | 2      |
+| Winded: seen, half stamina back           | 1      |
+| Dull blade: a colour lower                | 2      |
+| Brittle blade: twice the wear             | 1      |
+| Deliver 50% more / twice as many          | 2/3    |
+| Hunted: monsters follow you               | 2      |
+| Unseen: being noticed fails               | 2      |
+| Cloaked: monsters turn invisible          | 1/2/3  |
+| Frenzied: rage comes sooner / at once     | 2/3    |
+| Break a part, or fail                     | 2      |
+| Quota: N gathers, or no pay               | 2      |
+| Butterfingers: a hit drops a find         | 2      |
+| Dry: no healing items                     | 3      |
+| No Flash: a flash bomb fails              | 2      |
+| No Traps: a trap fails                    | 2      |
+| Capture or nothing: no kills              | 2      |
+| No combines: only what's crafted          | 2      |
+| Light pack: half the ammo                 | 2      |
+| Jammed: a shot less a clip                | 2      |
+| No rapid fire, Crag or Clust              | 2      |
+| Solo: your Comrade stays home             | 1      |
+| Cursed: a negative armor skill            | 1/2    |
+| Added monster: another to hunt            | 2/3    |
+| Soullink: Comrade / party shares health   | 2      |
+| Bloodthirst: seen, drains, hits heal      | 2      |
+| Infested: small monsters keep coming      | 2      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -133,9 +144,13 @@ What it hooks (`findDryHooks`, found by signature on every disc):
 - **Use:** item use `item_use(hunter, mode)` (EU 0x09AA7480) looks up the slot
   in hand with `pouch_slot(save, hunter+0x648)` first; a count of 0 takes the
   game's own refusal (sound 0x15, and in mode 1 the hunter's `end` call). Hook 8
-  takes that call and answers a healing item's slot with an empty one. Every
-  use goes through it: drinking and eating (action `+0x299`), and the effect
-  lands later, in the dispatcher (EU 0x09AAB210).
+  takes that call, makes it itself, and answers a healing item's slot with an
+  empty one. Every use goes through it: drinking and eating (action `+0x299`),
+  and the effect lands later, in the dispatcher (EU 0x09AAB210). The slot is
+  the live pouch's (save `+0x6AEA6`, or where More pouch slots moved it), not
+  the save's `+0x43C8`: the game copies one to the other only as the quest
+  starts and ends, so what the quest hands out (a supply box's First-Aid Meds)
+  and uses is only in the live one.
 - **Icon:** the item icon routine (EU 0x0882E0D0, `icon(hud, item, x, y, w, h,
 ..)`, whose last arguments are in `$t0`, `$t1`) draws the item bar's icon and
   the START menu's pouch. An entry hook (with the ten registers its
@@ -147,6 +162,12 @@ s16 delta)`, `vtable[0x68]` of the hunter class; items' effects call it with
   delta to 0 when it's positive on the quest's hunter with health left. The
   Hunting Horn's songs, a Comrade's heal (also `vtable[0x68]`, with 20 or 40)
   and another hunter's items reach it. Not seen in game yet for the Horn.
+- **Red bar:** its refill (game_task EU 0x09A69A20, in the hunter's frame:
+  every 60 frames, 15 to 240 with the recovery skills, where the health is
+  under the red bar) heals through the same `vtable[0x68]`, by the gap or 1
+  to 3, whichever is less. The heal hook lets a call through when its `$ra`
+  is one of the refill's two calls' (EU 0x09A69AD4 and 0x09A69AEC), found by
+  signature; without it Dry isn't offered.
 
 The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
 has no clip, and shoots from coatings), one of them a window (one group), and a pact
@@ -175,8 +196,8 @@ flags }`, to ID 999; EU 0x08979488, found from the sharpness table's address
   in the pouch.
 
 Solo keeps the Felyne Comrade home, both with Second Comrade: it's only
-offered with a Comrade along. Sealed, it takes each Comrade out of the quest
-with the game's own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the one
+offered with a Comrade along. Once the game runs again after the seal, it
+takes each Comrade out of the quest with the game's own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the one
 `game_task` calls at the quest's end (EU 0x09A61D6C). It reverses the quest
 load's spawn: it takes slot 1's unit out of the unit table (the hunters' are
 slots 0 to 3) and out of the list the game updates and draws its units from,
@@ -186,16 +207,24 @@ chosen as usual, awards included (its test reads the save, not the unit). The
 quest end's despawn reads slot 1's unit without testing for one, so an empty
 slot would crash the game: that call comes through hook 8
 (`findComradeDespawn` in `src/patches/two-comrades.ts`) and is skipped while
-slot 1 is empty. The window opens, pausing the game, as the quest fades in, so
-a Comrade has had 20 frames at most before it goes.
+slot 1 is empty. The despawn waits for the window to close and the game to
+run again (the first pad read without the pause, before the game's task
+runs): paused, the game goes on drawing the scene as its last running frame
+set it up, the Comrade included, and drawing the freed unit crashed it (EBOOT
+EU 0x0886171C). The window opens, pausing the game, as the quest fades in, so
+a Comrade has had 20 frames at most before the window, and stays in sight
+behind it until it closes.
 Solo is only offered where the unit manager and that call are both found
 (they are on EU, US, JP and FUC).
 
-Bloodthirst drains the hunter's health a point a second, down to 1 (never a
-faint of its own: at 1, the next hit is one), and takes the red health down
-with it, so wounds don't heal by themselves. The drain counts the quest
-clock's ticks, so it stands still in a pause, a cut scene and the pact's
-window, and stops once the quest is over. The hunter's own hits on a living
+Bloodthirst drains the hunter's health a point every two seconds (as
+Bleeding does) while a large monster sees them, as [Winded and
+Exhausted](#winded-and-exhausted) tell it, down to 1 (never a
+faint of its own: at 1, the next hit is one). It stops a few frames after
+the monster loses the hunter; Bleeding never does. The red health is held to
+the hunter's health, seen or not, so wounds don't heal by themselves. The
+drain counts the quest clock's ticks, so it stands still in a pause, a cut
+scene and the pact's window, and stops once the quest is over. The hunter's own hits on a living
 large monster heal a tenth of the health they take off it, up to the top of
 their health; the rest of a point is kept for the next hit, so a pellet's
 few HP count as much as a big hit's. What a hit takes is worked out as the
@@ -209,7 +238,36 @@ from the hit hook damage numbers and monster wounds use (hook 7,
 others add to the hit, and the heal is the last callback
 (`rf_pact_hits_init`, called after the perks' and wounds' in `rf_init`), so
 it sees what they added. Where the hook isn't found, Bloodthirst isn't
-offered. It needs a large monster, and never comes with Glass or Bleeding.
+offered. It needs a large monster, and never comes with Glass or Bleeding,
+nor with Unseen, where being noticed fails the quest before it drains.
+
+### Winded and Exhausted
+
+Winded (weight 1) halves the hunter's stamina recovery, and the Exhausted
+jackpot stops it, while a large monster sees the hunter: one alive and not
+captured whose engagement bits (`+0x503`) have the hunter's, as Unseen
+reads them, or a siege monster in the hunter's area (whether one ever
+engages a hunter isn't known). The bar keeps its length, so a roll, a
+sprint or a guard still costs what it does; the stamina comes back once
+the monster loses the hunter, a few frames after, and an Energy Drink's or
+a rest's gain is the game's as ever. Both need a large monster, and only
+one comes in a window.
+
+Each frame the hunter's update in `game_task` (EU 0x09A694E0) looks at the
+hunter's state (`+0x298`, `+0x299`) and, unless it's one that keeps the
+stamina where it is, calls `stamina_add(hunter, 2)` (EU 0x09A6A1D0; US
+0x09A6A2D0, JP and FUComplete 0x09A654D0), which adds to the stamina
+(`+0x55A`) and holds it between 0 and the bar's length (`+0x62E`): 60 a
+second. There are seven calls, one for each branch of the state; the block
+ends with the run's drain, `stamina_use(hunter, -1)` (EU 0x09A6A270). The
+pact takes the seven through hook 8 (`src/patches/pact-rest.ts`): while
+the hunter is seen, Exhausted answers each without calling the game, and
+Winded calls it with half the gain. The other gains are other calls, which
+it leaves alone. Where the block isn't found, neither is offered.
+
+They were first caps on the bar (half, and a quarter, of its length at the
+seal), which held a hunter at 25 stamina for the whole quest whatever they
+did: no sprint, and nothing to play around.
 
 ### Soullink
 
@@ -257,16 +315,29 @@ No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
 (or a supply box's): one fewer in the pouch than a frame before. They're only
 offered on a quest with a large monster, to a hunter carrying one, and no
-window holds either with Lost pouch.
+window holds either with Lost pouch. No Traps isn't offered where a goal
+asks for a capture.
+
+A pact that fails the quest (No Flash, No Traps, Break, Unseen) runs its
+clock down to its last tick, and keeps the time played until then (the
+loaded file's time limit, `+0x5C`, less the time left) for Quest Info's
+time spent. The limit is left alone: the game measures from it too (the
+HUD's clock dial, the quest card), and the clock run down already shows the
+quest's end.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
 quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
-pay"). A kill is a large monster seen alive while the quest was under way
-whose health reaches 0, the kill that completes the quest included; a
-monster still alive once it's over and slain after isn't one. It's offered
-only where every large monster can be captured, and not where a goal asks
-for a capture already (a kill fails that quest). No window holds it with
-Unseen, which leaves a monster never fought.
+pay"). A kill is one of the quest's targets seen alive while the quest was
+under way whose health reaches 0, the kill that completes the quest
+included; a monster still alive once it's over and slain after isn't one.
+The targets are the large monsters its goals hunt, the Added monster's
+included once it's out ([Added monster](pact-monsters.md)); a monster no
+goal names (one that wanders in) can be slain freely. It's offered only
+where a goal hunts a large monster and every large monster the goals name
+can be captured, and not where a goal asks for a capture already (a kill
+fails that quest). No window holds it with
+Unseen, which leaves a monster never fought, nor with No Traps, which leaves
+no way to capture one.
 
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
@@ -278,22 +349,40 @@ and that damage is health too. Breaks that need dragon damage, low health or
 an event aren't asked for, nor are Shogun Ceanataur's shells or severed
 tails.
 
-A quest won by turning in what its supply box holds (the gathering quests'
-Paw Pass Ticket, Treasure Hunting's Limited Paw Pass: the file's first goal
-is a delivery of a supply item) has no pact window, since it can be turned in
-at once.
+A quest won by turning in what its supply box holds from the start (the
+gathering quests' Paw Pass Ticket, Treasure Hunting's Limited Paw Pass: the
+file's first goal is a delivery of a supply item) has no pact window, since
+it can be turned in at once. The horde quests (The Meeting of Daimyo, A Horde
+of Congalalas, Kut-Ku Calamity! and the others that send 5 or 10 of a
+monster) are hunts by their type, but won by a Paw Pass Ticket too, which
+comes with the rest of their supply box (header `+0x46`, SupplyCond) only
+once enough of the monsters are down. Their pacts are offered: the
+monster ones, but not a time limit pact (time over wins them) or the Added
+monster.
 
 Monsters' health isn't a pact: more health made a hunt longer, not harder.
 Two of the same kind (attack +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery (they raise
-the number to deliver, rounding up, and the goal line shows the new one). A third of the time
-needs a clock that can fail the quest, so a gathering quest (a delivery of
-nothing, or of a Paw Pass), which time over wins, never offers it.
+the number to deliver, rounding up, and the goal line shows the new one). The
+time limit pacts need a clock that can fail the quest, so a gathering quest
+(a delivery of nothing, or of a Paw Pass) or a horde quest, which time over
+wins, never offers either. They share a group, so a window never offers both,
+and each is named for the minutes it leaves, rounded down ("Time limit: 5
+minutes"). They make the
+loaded quest file's time limit (`+0x5C`, which the quest object's `+0x68`
+points into) a third or a fifth of itself, and the clock that share less the
+time played before the seal (little: the window holds the clock). The game
+reads the limit only there, through `quest_time(quest, 1)` (EU 0x0886A35C, 8
+calls) and one direct read (EU 0x0887D338), on every disc; it measures the
+time played as the limit less the time left. So Quest Info's quest card
+shows the third or the fifth, and its time spent the time actually played.
+Where that share of the limit has already gone, the clock keeps that share
+of what's left and the limit loses the same ticks.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
-Pass, Ballista S and Cannon S, and any item its objectives ask for), both
+Pass, Ballista S and Cannon S, and any item its goals ask for), both
 the quest file's list, the kept items moved to its front, and the copy the
 game hands out (the save's reward box, all 32 slots, where EU 0x08851078
 copies the list when the quest loads); it isn't offered in High or G
@@ -372,18 +461,25 @@ already has (the same one in the equipment box, worn pieces included) weighs
 a tenth of a new one (`HAD_ODDS`): it's in one card's draw in 10, so once
 every piece for the quest's stars is owned, pacts mostly pay something else.
 
+The exception is a piece whose recipes take the parts of one of the three
+Fatalis, Akantor or Ukanlos (`BOSSES`), by the items only they drop (`bossParts`). Only a quest that gives
+one of those parts pays it, whatever the card draws from, so a White Fatalis
+bow never comes from a Remobra slaying. Its materials in the pool are those
+parts alone: a Rathalos hunt doesn't pay a Shinobi Mask, which takes a
+Rathalos scale but Fatalis Webbing too.
+
 About one window in 10, on a quest with a large monster or gathering points, the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                        | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | -------------------------------------- |
-| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                                        |
-| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink, Bloodthirst           |
-| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                                                         | 5×            | ×3        | Weary                                  |
-| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle                          |
+| Jackpot                          | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | -------------------------------------- |
+| Glass: 1 health, a faint fails   | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box     | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                                        |
+| Bleeding: health drains to 1     | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, no stamina back | no stamina comes back while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 5×            | ×3        | Winded                                 |
+| Broken blade: red sharpness      | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle                          |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -394,8 +490,8 @@ item box can take count: onto a stack of the item with room, else into a free
 slot. The seal reads the weapon again and goes by the one held then: if that
 leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
 
-Glass, Lost pouch and Exhausted fit a quest with gathering points and no
-large monster too; the others need one.
+Glass and Lost pouch fit a quest with gathering points and no large
+monster too; the others need one.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
@@ -445,8 +541,10 @@ every pact perk.
 The quest's state (its object's `+0` byte: 0 under way, 1 completed or
 timed out, 2 rewards) tells the two apart. Capture or nothing's monsters are
 those the disc's own quests hunt (`capturableMonsters`; elder dragons,
-Akantor, Ukanlos and the like aren't); a kill is a large monster seen alive
-whose health reaches 0, as a captured one keeps its health. The pouch and
+Akantor, Ukanlos and the like aren't); a kill is a target seen alive
+whose health reaches 0, as a captured one keeps its health. The targets are
+read from the quest object's goals as set (`+0x738`: flags `0x11`, a hunt in
+use, and the emID), which the Added monster's release writes its hunt into. The pouch and
 item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
 item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
 quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
@@ -504,7 +602,14 @@ Rewards are paid only for a completed quest:
 - quest rewards as more draws from the quest's main reward table: the
   reward screen lists that many more of the quest's own rewards. The game
   draws at most 9 times, so quest rewards +N is offered only where all N
-  fit (+3 on a quest that draws 6 times or fewer);
+  fit (+3 on a quest that draws 6 times or fewer) On an arena
+  quest (one with arena sets, header `+0x7C`: the Training School's and the
+  Challenge quests) the roll ignores the table's draws byte: it draws the
+  main table 4 times, with no more for Luck (EU 0x0886FC1C, bit 4 of the
+  players table's flags word `+0x6AF14`), so 21016's table, which says 0,
+  still pays 4. There the pact offers up to +5 and makes its draws itself
+  as the quest's rewards are put in the box: each item by its chance, as
+  the roll picks, into the quest's own 16 slots after the roll's;
 - items in the reward box, after the quest's own, on the reward screen;
 - equipment in the equipment box's first free slot.
 
@@ -550,8 +655,8 @@ its pacts pay only in what it's played for:
 - Lost pouch, Dry and Light pack aren't offered: they put the pouch's items in
   the item box, and a training pouch is the School's loadout.
 
-More quest rewards are offered as on any quest, and kept pacts count their
-marks. The blob reads these quests as Low Rank (their rank is 0, or 4 for
+More quest rewards are offered as on any quest (from its fixed 4 draws, so
+up to +5; see the rewards above), and kept pacts count their marks. The blob reads these quests as Low Rank (their rank is 0, or 4 for
 Subjugation Training), so their reward items are in Low Rank's pool
 (`trainingRewards`) and graded as any other: Kut-Ku Coin ×3 for a light
 penalty, Tigrex Coin ×3 or Legend Coin G ×1 for a hard one. What they give
@@ -570,7 +675,10 @@ enough. A monster's own parts are what at most two species drop at the rank
 (`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
 A piece that takes several monsters' parts is the one's it takes most of. A
 slaying of
-something else isn't about a large monster that happens to be there. A piece is made from a hunt's
+something else isn't about a large monster that happens to be there; what's
+to slay is the header's goals' (`+0x6C`, [`goals.ts`](../src/game/goals.ts)), not
+the kill trigger at `+0x28`, which many slayings leave empty and the Vespoid
+Queen's quests fill with her Vespoids. A piece is made from a hunt's
 materials when its crafting or upgrade recipe, as randomfu's shuffles left
 it, takes something the quest's items are tied to (above) that at most a
 tenth of the rank's quests give: Tigrex parts count, ores and bones half the
@@ -590,6 +698,11 @@ rarity or the next. On the FUC disc:
 | Low  | 1-2★: 1-2, 3★: 2-3, 4★: 3-4, 5★: 4-5, 6★: 5 |
 | High | 6-7★: 6-7, 8★: 7-8, 9★: 8                   |
 | G    | 9-10★: 9-10, 11★: 10                        |
+
+A slaying of small monsters (The Remobra Den, whatever large monster is about)
+stops one short of its rank's top rarity, 5, 8 or 10, but on one card in 100
+(`TOP_ODDS`, `fits_level`): the rank's best gear is for its hunts. A quest
+whose stars pay only the top pays the rarity below.
 
 So a hard penalty on a late quest never pays a starter weapon (Absolute
 Power, Low Rank 5★, once offered Hunter's Dagger+, rarity 1).
@@ -686,5 +799,4 @@ where they ran out of the box, so they go in the details.
 Some quest starts crashed on the EU disc before the window showed (cause
 not found yet); the pact now waits for the quest to settle and checks the
 game's pointers before it reads or writes through them. Open: whether a faint takes the
-quest's penalty off the reward and fails at 0 (one cart relies on it), and
-which of the two stamina fields is the current one (Weary caps both).
+quest's penalty off the reward and fails at 0 (one cart relies on it).

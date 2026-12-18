@@ -35,6 +35,616 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.18",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Smithy: You can now toggle between decoration names being their name or skill they provide with SELECT.",
+      },
+      {
+        kind: "feature",
+        text: "Flute: playing the Flute draws every nearby large monster to you for 10 seconds.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: △ in the village now shows all your hunts together, and by weapon.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: every hunt is now kept in a file beside your save.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: a Monsters tab charts how many of each large monster you have hunted.",
+      },
+      {
+        kind: "feature",
+        text: "Lost stamina: a dim track past the stamina bar's end now shows how much stamina eating can win back.",
+      },
+      { kind: "feature", text: "New pact: Time limit: leaves a fifth of the quest's time." },
+      {
+        kind: "feature",
+        text: "Quick item transfers: a quest's Supply Box now hands over the next item without an animation wait.",
+      },
+      {
+        kind: "feature",
+        text: "Monsters: a large monster's attack on a small monster now does full damage and usually sends it running.",
+      },
+      {
+        kind: "feature",
+        text: "Camera: a new camera setting has the camera go through walls, rock and hills at its usual distance, rather than moving in front of them or rising over them.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Bloodthirst now drains health only while a large monster sees you.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Time limit: shows the minutes left in its name.",
+      },
+      { kind: "change", text: "Chef cook-off: now once per quest or sleep in your House's bed." },
+      {
+        kind: "change",
+        text: "Hunt Statistics: no longer opens by itself before the rewards; SELECT on the reward screen opens it.",
+      },
+      {
+        kind: "change",
+        text: "Monster health: new style for bar.",
+      },
+      {
+        kind: "change",
+        text: "Monster health: the crown now shows only on the largest and smallest monsters, no longer in silver.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: a quest now offers the same pacts until the village moves on, after a quest or a night's sleep.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: equipment made from Fatalis, Akantor or Ukanlos parts now only comes from quests that give those parts.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: quests to slay small monsters now pay equipment of their rank's highest rarity only very rarely.",
+      },
+      {
+        kind: "fix",
+        text: "Area exit glow: it now shows on wet sand too, like the crossing between the Jungle's areas 3 and 10 by day.",
+      },
+      { kind: "fix", text: "Area exit glow: no longer pulses behind the pause." },
+      { kind: "fix", text: "Damage numbers: barrel bombs now show the damage they deal." },
+      { kind: "fix", text: "Hunt statistics: barrel bombs' damage now counts." },
+      {
+        kind: "fix",
+        text: "Hunt statistics: sleep from Sleep S shots now counts.",
+      },
+      { kind: "fix", text: "Pact: Cloaked monsters no longer stay visible after a stagger." },
+      {
+        kind: "fix",
+        text: "Pact: Unseen is now also offered on slaying quests it left out, and no longer on Vespoid Queen hunts.",
+      },
+      {
+        kind: "fix",
+        text: "Gather cue: a hand point now shows its likeliest item, such as Dung at a dung pile or Stone at a rock, rather than a Herb.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: holding ○ with a full pouch now stops gathering at the window that asks what to throw away.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: a monster with its Vitals owned now shows one health gauge, no longer two over each other.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: the area Surveys now mark gathering points on the minimap where they are; they had landed off the map.",
+      },
+      {
+        kind: "fix",
+        text: "Monster wounds: a wound no longer heals, nor its blood drips, while the game is paused or photo mode has time stopped.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: while the game is paused or in photo mode, Bleeding no longer drains health, a Cloaked monster no longer fades or shimmers, a Hunted monster's chase no longer runs out, and a part break's deadline no longer passes.",
+      },
+      {
+        kind: "fix",
+        text: "Snappy Litter!: the pack no longer comes into a paused game or a frozen photo, nor is the quest's goal lowered while it waits.",
+      },
+      {
+        kind: "fix",
+        text: "Endless hunts: photo mode after the last hunt no longer lets the Quest Complete banner time out behind it.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: the night village's fires, stars, mist and fireflies stand still with everything else, and a left-handed hunter is drawn left-handed in a quest's photos.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode's slowed time: the Flute's call, Provoke, Sighting's map icon, the Apothecary's healing and the two Comrades' spacing now go on through the frames it lets run.",
+      },
+      {
+        kind: "fix",
+        text: "Status numbers: Sleep S shots now show the sleep they build, as do other hits that take no health but build a status.",
+      },
+      {
+        kind: "fix",
+        text: "Status numbers: sleep, paralysis and KO no longer show while the monster is already asleep, paralysed or knocked out, nor any status just as it falls asleep, as the monster takes none of it then.",
+      },
+      {
+        kind: "fix",
+        text: "Target camera: a burrowed monster is now let go and can no longer be targeted until it surfaces.",
+      },
+      {
+        kind: "fix",
+        text: "Target camera: a captured monster is now let go and can no longer be targeted.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.16.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Item pouch: Account Items are marked by a cyan tab.",
+      },
+      {
+        kind: "feature",
+        text: "Chef cook-off: pit one of your chefs against a rival from the Felyne Kitchen's board for experience.",
+      },
+      {
+        kind: "feature",
+        text: "Faster menu D-pad: a held direction in menus now repeats 15 times a second, not 10.",
+      },
+      {
+        kind: "feature",
+        text: "Faster loading: quests, areas and the village load sooner, as the game's files are stored without the cipher it spent time undoing.",
+      },
+      {
+        kind: "feature",
+        text: "Hunt Statistics: a new page shows everyone's damage, hits, status, health, carves and more, over the reward screen, in the START menu on a quest and back in the village.",
+      },
+      {
+        kind: "feature",
+        text: "Mark weapons you can improve: Improve Weapon's box now has Sort, to show only the weapons you can improve or temper.",
+      },
+      {
+        kind: "feature",
+        text: "Instant NPC text: what people in town say now shows a whole page at once.",
+      },
+      {
+        kind: "feature",
+        text: "Load pacing: quest departures, area changes and trips between the house, farm and Hall load sooner.",
+      },
+      {
+        kind: "feature",
+        text: "Put all in Item Box: △ at the house's Item Box puts your whole pouch in the box, or loads your chosen Item Set again.",
+      },
+      {
+        kind: "feature",
+        text: 'Quick Put In: putting an item in the Item Box no longer stops on the "Item deposited." page.',
+      },
+      {
+        kind: "feature",
+        text: "Online: a window in town now says when a newer Whetstone is out, and where to update the disc.",
+      },
+      {
+        kind: "feature",
+        text: "Starting tilt: a new camera setting picks which of the five D-pad steps the camera starts on, as in FUComplete.",
+      },
+      {
+        kind: "change",
+        text: "Item pouch: supply items are marked by a yellow tab beside the name instead of a yellow name.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Bloodthirst drains health half as fast, a point every two seconds.",
+      },
+      {
+        kind: "change",
+        text: "Elemental damage: a Great Sword's charges build up to level 3 (2.5, 3.25 and 4 times its element, where every level carried about 4 times), and a Bow's arrows carry 50% more element again at every charge level.",
+      },
+      {
+        kind: "change",
+        text: "Weapon tree: it now opens from Create Weapon; Improve Weapon is the game's box of your weapons again, bowgun parts included.",
+      },
+      {
+        kind: "change",
+        text: "Weapon tree: a bowgun you own is made again first when you can; △ goes to its upgrades.",
+      },
+      {
+        kind: "change",
+        text: "Weapon names: Temper Weapon's row is gone; press △ on a weapon in Improve Weapon's box.",
+      },
+      {
+        kind: "change",
+        text: "Online: more of the village's hunters are now drawn in their own armor.",
+      },
+      {
+        kind: "change",
+        text: "Pokke Village Item Box: walking between the village and the House no longer loads the map again by day.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: a quest that can draw an Added monster no longer freezes or crashes as you go into an area whose small monsters are large, like the Desert's Cephalos or the Swamp's Conga, whether or not the pact is taken. An Added monster now comes only where every area of the quest has room for it beside the area's small monsters, as the game's own quests do, and Infested isn't offered beside one.",
+      },
+      {
+        kind: "fix",
+        text: "Bestiary: Hermitaurs' and Ceanataurs' weakness stars now match their parts.",
+      },
+      {
+        kind: "fix",
+        text: "Mark weapons you can improve: the dots show again with the weapon tree on.",
+      },
+      {
+        kind: "fix",
+        text: "Monster aggression: Plesioth's and Green Plesioth's beam on land fires its water jet again, where it often came out as only the pose. So do Cephadrome's and Cephalos's sand spit, Khezu's, Red Khezu's and Lavasioth's projectiles, Kushala Daora's breath and Rajang's beam, which could go missing the same way. Those moves, and the moves of Kirin, the Kushala Daoras, Teostra, Lunastra, the Fatalis, Akantor and Ukanlos that hit late, no longer have their recovery sped up.",
+      },
+      {
+        kind: "fix",
+        text: "Item pouch: slots past 24 now show and use the right item in quests on PPSSPP for Android.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.16",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Reward screen: labelled Elite Reward and marked with a gem.",
+      },
+      {
+        kind: "feature",
+        text: "Elite monsters: a quest with an elite now has a purple band on its quest card.",
+      },
+      { kind: "change", text: "Hunter's Pact: its rewards are now crimson on the reward screen." },
+      { kind: "change", text: "Elite monsters: pulse is now purple." },
+      {
+        kind: "change",
+        text: "Monster wounds: a slain monster now keeps its wounds.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Added monster: no longer crashses the game into an area with multiple small monsters.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Quick Potions: now shortens every flex in a quest, not only the first.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Potion Roll: × now rolls out of the flex after every drink.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Quick Swig: now shortens every flex in a quest, not only the first.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Swig and Roll: × now rolls out of the flex after every drink.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Desert Acclimation: Hot and Cool Drinks last twice as long in the Old Desert.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Volcano Acclimation: Cool Drinks last twice as long in the Old Volcano.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Desert Native: the Desert's heat and cold, the Old Desert's included, no longer drain health or stamina, and a bowgun's clip no longer empties there.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Volcano Native: the Volcano's heat, the Old Volcano's included, no longer drains health, and a bowgun's clip no longer empties there.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Snowy Mountains Native: the cold no longer lowers your maximum stamina, and a bowgun's clip no longer empties there.",
+      },
+      { kind: "fix", text: "Guild perk: Comrade's Bell: a fainted Felyne now recovers faster." },
+      {
+        kind: "fix",
+        text: "Guild perk: Watchful Eye shows your comrade's health under its name plate.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Master Surveyor now works after a failed or abandoned quest.",
+      },
+      { kind: "fix", text: "Guild perk: Bone Picker now works after a failed or abandoned quest." },
+      { kind: "fix", text: "Guild perk: Honey Hands now works after a failed or abandoned quest." },
+      { kind: "fix", text: "Guild perk: Green Thumb now works after a failed or abandoned quest." },
+      { kind: "fix", text: "Guild perk: Victory Spoils now counts every wave of an endless hunt." },
+      {
+        kind: "fix",
+        text: "Guild perk: Early Delivery no longer hands out a horde quest's Paw Pass Ticket at the start.",
+      },
+      { kind: "fix", text: "Guild perk: Provoker now works for every hunter in an online quest." },
+      { kind: "fix", text: "Guild perk: Quick Sheathe: the weapon is now put away faster." },
+      {
+        kind: "fix",
+        text: "Guild perk: Sprinter: the hunter's legs now keep pace with the faster dash.",
+      },
+      { kind: "fix", text: "Guild perk: Snowy Mountains Chart now covers the mountain's peak." },
+      {
+        kind: "fix",
+        text: "Guild perk: Iron Skull: now also covers getting up quickly after a knockdown.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Wyvern Skull: now also covers getting up quickly after a knockdown.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Light Feet: Runner now also covers the run's stamina drain.",
+      },
+      {
+        kind: "fix",
+        text: "Quick Eating: the flex after a drink no longer drags on after the first drink of a quest.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: elites now stay and fight until they limp.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: Sighting and Tracks show the monster in every area, and Sighting works in every quest.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: now offered on the horde quests won by a Paw Pass Ticket, such as Kut-Ku Calamity! and The Meeting of Daimyo.",
+      },
+      {
+        kind: "fix",
+        text: "Swap × and ○: × now backs out of Item Sets and the Wardrobe in the Item Box.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.15",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "change",
+        text: "Pokke Farm: nighttime fireflies improved",
+      },
+      {
+        kind: "change",
+        text: "Pact: Winded replaces Weary, stamina comes back at half speed while a large monster sees you.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Exhausted, stamina no longer comes back while a large monster sees you, rather than the bar capped at a quarter.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Added monster: no longer comes out on a quest where it wasn't taken.",
+      },
+      { kind: "fix", text: "Pact: Capture or nothing: no longer offered beside No Traps." },
+      {
+        kind: "fix",
+        text: "Pact: Capture or nothing: only the quest's actual targets count.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Dry: healing items picked up during the quest, such as First-Aid Meds, can no longer be used.",
+      },
+      { kind: "fix", text: "Pact: Dry: the red health bar now comes back." },
+      {
+        kind: "fix",
+        text: "Pact: Infested: no longer offered against Lao-Shan Lung, Shen Gaoren or Yama Tsukami.",
+      },
+      { kind: "fix", text: "Pact: No Traps: no longer offered on a capture quest." },
+      {
+        kind: "fix",
+        text: "Pact: rewards and jackpots no longer pay Account Items.",
+      },
+      { kind: "fix", text: "Pact: Solo: no longer crashes the game." },
+      {
+        kind: "fix",
+        text: "Pact: A third of the time: Quest Info's time spent now counts only the time played.",
+      },
+      {
+        kind: "fix",
+        text: "Button icons: menus full of text, such as quest lists and the smithy, no longer slow the game.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: buying perks no longer keeps elder dragon quests off the board.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: an elite that follows you no longer walks off as you come into its area and laps the map.",
+      },
+      {
+        kind: "fix",
+        text: "Pokke Farm: by night, the wood of two of its props now darkens with the rest of the Farm.",
+      },
+      {
+        kind: "fix",
+        text: "Online: back in PPSSPP after switching apps, the online village rejoins by itself.",
+      },
+      {
+        kind: "fix",
+        text: "Online: other hunters in the village now keep their equipment on, instead of the game reloading it from the disc over and over.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: more quest rewards now actually pay on Training School and Challenge quests.",
+      },
+      { kind: "fix", text: "Hunter's Pact: a pact failing the quest keeps the time spent." },
+      {
+        kind: "fix",
+        text: "Quest counters: a quest's card no longer slows the game while it shows.",
+      },
+      { kind: "fix", text: "Endless hunts: Quest Info now shows the time spent." },
+      { kind: "fix", text: "Endless hunts: Quest Info's time limit is now the monster's." },
+      {
+        kind: "fix",
+        text: "Smithy: opening the smithy and moving between its menus no longer stutters.",
+      },
+      { kind: "fix", text: "Status numbers: heavy hits now show the extra status they build." },
+      {
+        kind: "fix",
+        text: "Swap × and ○: only menus and talking swap now; fighting, gathering and carving keep their buttons.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.13",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "New pact: Added monster, another large monster joins the hunt.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Bloodthirst, your health keeps draining but each hit on the monster heals you.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Cloaked, large monsters fade to a faint shimmer.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Infested: small monsters keep respawning and fill areas of the map.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Soullink: you and your Felyne Comrades share one health; online, the whole party does.",
+      },
+      { kind: "feature", text: "Sinking Feeling: hunting its Tigrex now clears the quest too." },
+      {
+        kind: "feature",
+        text: "New guild perk: Truffle Snout gives mushroom points one more gather by hand.",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: Belt Pouch, Field Satchel, Bottomless Pouch upgrade your item pouch with 8 more slots each.",
+      },
+      {
+        kind: "feature",
+        text: "Comrade numbers: your Felyne Comrade's hits pop their damage too, with damage numbers on.",
+      },
+      {
+        kind: "feature",
+        text: 'Status numbers: a new option shows the poison, paralysis, sleep and KO each hit builds as "+" amounts after its damage number.',
+      },
+      {
+        kind: "feature",
+        text: "Server Quest board: Whetstone can publish daily/weekly challenge quests.",
+      },
+      {
+        kind: "feature",
+        text: "Pokke Farm at night: fireflies.",
+      },
+      {
+        kind: "feature",
+        text: "Farm upgrades: the Renovate list now sells a Seed Shed (1500 pts) and a Fertilizer Shed (2500 pts).",
+      },
+      {
+        kind: "feature",
+        text: "HUD width: on screens wider than 16:9, the HUD and menus can now sit further out, set from the START menu.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter marks: a linked hunter's mark, Early Tester first, shows on their name tag in the Online Gathering Hall.",
+      },
+      {
+        kind: "feature",
+        text: "Monster wounds: a large monster's part that flinches three times is wounded; hits there do more, and its next flinch bursts the wound for bonus damage.",
+      },
+      {
+        kind: "feature",
+        text: "Out-of-reach carves: a large monster that dies where you can't carve it now pays its carves in the quest's rewards.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter's Pact: on an online quest the party now votes on one set of pacts, the host deciding.",
+      },
+      {
+        kind: "feature",
+        text: "Photo mode: a panel now sets the focal length, roll, frame-by-frame time and filters, vignette, grain and bars.",
+      },
+      {
+        kind: "feature",
+        text: "Poogie's luck: a pig snout on the reward screen now marks each reward the luck made rarer.",
+      },
+      { kind: "feature", text: "Quest Info: now shows the time spent under the time left." },
+      {
+        kind: "feature",
+        text: "Whetstone settings: the window's settings are now organized in tabs (HUD, Numbers, Camera, Hunter, Accessibility, Online).",
+      },
+      {
+        kind: "feature",
+        text: "Swap × and ○: a new option trades the two buttons.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: Bulldrome's old seven perks are gone, and their Guild Points are given back.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Capture or nothing is no longer a jackpot: it's a weight 2 pact, and a kill means no pay.",
+      },
+      { kind: "change", text: "Pact: Lost pouch: a bowgunner now keeps their shots." },
+      {
+        kind: "change",
+        text: "Pact: Break: it can now ask for Terra Shogun Ceanataur's shell and Kushala Daora's wings.",
+      },
+      { kind: "change", text: "Pact: Half the time is now A third of the time." },
+      {
+        kind: "change",
+        text: "Pact: zenny pacts and jackpots pay a set amount for the quest's rank and stars, about what its quests pay, in place of a share of that quest's own reward: a 12z gathering quest's pacts pay as much as a hunt's of the same stars, and a G Rank jackpot no longer reaches several hundred thousand zenny on a quest that pays well.",
+      },
+      {
+        kind: "change",
+        text: "Harvest all: replanting now needs the Seed Shed, and refertilizing the Fertilizer Shed.",
+      },
+      {
+        kind: "fix",
+        text: "Damage numbers: numbers now round as the game does, and in Split the two numbers add up to the hit's.",
+      },
+      {
+        kind: "fix",
+        text: "Monster health: Great Thunderbug no longer gets a gauge, and the target camera no longer locks on to it.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Solo: your Comrade really stays home now: the game takes it out of the quest as it would at the quest's end, so it no longer plays its healing, Demon or Armor horn for you from off the map.",
+      },
+      {
+        kind: "fix",
+        text: "Change Equipment in the hall: gear changed in an online Gathering Hall is now the gear taken on the quest, and others see it.",
+      },
+      {
+        kind: "fix",
+        text: "Harvest all: the card no longer shows stray characters after its counts and footer.",
+      },
+      {
+        kind: "fix",
+        text: "Online: turning it on during a quest, or with one taken, no longer stops you saving: it now joins once you are in the village with no quest taken.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: now starts in Pokke Village after the START menu has been opened, from its entry or L+R+START.",
+      },
+      {
+        kind: "fix",
+        text: 'Faster start: booting to the village with no saved hunter no longer leaves NOW LOADING over the "no Game data" message.',
+      },
+      {
+        kind: "fix",
+        text: "Wardrobe: village hunters now show the look worn, not the armour underneath.",
+      },
+    ],
+  },
+  {
     version: "2026.12.09.3",
     savesCarryOver: true,
     changes: [

@@ -17,9 +17,9 @@
  *   each material it flags as key (its byte at `+20 + k`, by the item's
  *   found bit), or always when its byte at `+1` is set (2 adds G rank's
  *   gate). `where` picks the materials counted: 0 the pouch and the Item
- *   Box, 1 the pouch only, 2 the box only. The blob asks with 1, which
- *   doesn't walk the box, and with 0 only for an entry the pouch and box
- *   hold enough for.
+ *   Box, 1 the pouch only, 2 the box only. The blob doesn't call it, which
+ *   was a lag spike asked of every entry: `blob/smithy-check.h` gives its
+ *   answer from its own counts (`findSmithyCheck`, weapon-tree.ts).
  * - Armorcraft's list builder (EU 0x09AA29B8, called by `list(object)` at
  *   its `+0xD0`) maps the part menu's row (`+0x26`) to a box kind with a
  *   byte table (EU 0x09B078F8: Helmet 1, Plate 2, Gauntlets 3, Waist 4,
@@ -142,6 +142,7 @@ export const newGear: LoaderFeature = {
       return "this game's Armorcraft list doesn't match";
     const create = findArmorCreate(game);
     if (typeof create === "string") return create;
+    if (tree.armorCreate !== create) return "this game's smithy check doesn't match";
     return {
       externs: { ...tree.externs, ...armor, rf_new_armor_create: create },
       calls: tree.calls,

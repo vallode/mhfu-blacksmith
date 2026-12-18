@@ -11,10 +11,11 @@
   },
   "scripts": {
     "test": "tsx --test test/**/*.test.ts",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "tsx": "^4.22.4"
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^22",

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { Edits } from "../src/edits.js";
 import { questRecords, readBoardRecords, readRecordText, recordBase } from "../src/game/board.js";
 import { GOALS_NEEDED, GOAL_OFFSETS, HUNT_FLAGS, readGoals } from "../src/game/goals.js";
@@ -26,10 +25,9 @@ import {
   padGoalLines,
   patchGoalChecks,
 } from "../src/patches/alternative-goals.js";
-import { memorySource } from "./fixtures.js";
 import { elfWith } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const VADDR = 0x08804000;
 const CLEAR_AT = VADDR + 0x1000;
@@ -227,7 +225,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     `${region}: Sinking Feeling clears by its delivery or its Tigrex`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const edits = new Edits(game);
       const report = addAlternativeGoals(game, edits);
@@ -258,7 +256,7 @@ test(
   "a quest that isn't as the disc has it is left alone, each guard saying why",
   { skip: eu.skip },
   async () => {
-    const source = new OverlaySource(memorySource(readFileSync(eu.path)));
+    const source = openDisc(eu.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const quest = game.quests.find((q) => q.parsed.header.questId === sinking.quest)!;
     const payload = () => Buffer.from(quest.file.payload);

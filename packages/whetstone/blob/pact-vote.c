@@ -25,23 +25,9 @@
  * pact.c leaves the hunter's health its own.
  */
 #include "beacon.h"
-#include "game.h"
-#include "rf.h"
+#include "net.h"
+#include "rf-util.h"
 
-/* Found per disc: the village ghosts' (src/patches/village-ghosts.ts, findGhostNet). */
-extern u8 *const rf_vote_state[];  /* the global holding the network state */
-extern const u8 rf_vote_link[];    /* the game's net code's state: +0 its phase, +5 how far it's up */
-extern const u8 rf_vote_pdp_create[];
-extern const u8 rf_vote_pdp_delete[];
-extern const u8 rf_vote_pdp_send[];
-extern const u8 rf_vote_pdp_recv[];
-extern const u8 rf_vote_ether[]; /* sceNetGetLocalEtherAddr */
-/* A constant, not an address. */
-extern const u8 rf_vote_online[]; /* the network state's online word's offset (bit 0) */
-
-#define PACT_PORT 20105 /* event quests' is 20104 */
-#define MAGIC 0x314b4e4c /* 'LNK1' */
-#define HEADER 8
 #define PACT 17 /* event quests' are 13 to 16 */
 #define PACT_STATE 18
 #define SOUL 19
@@ -59,10 +45,6 @@ extern const u8 rf_vote_online[]; /* the network state's online word's offset (b
 #define LOST_FRAMES 300 /* frames with no answer before the vote's lost: 10 s */
 #define OPEN_EVERY 15   /* frames between tries to open the socket */
 #define LINGER 90       /* frames the socket stays open after the vote, for Soullink: 3 s */
-#define WOULD_BLOCK 0x80410709
-#define NET_UP 1
-#define NET_PROGRESS 5
-#define NET_ALL_UP 4
 #define SOCKET_BUFFER 0x400
 #define READS 4
 
@@ -87,22 +69,8 @@ static s32 soul_sum;
 static u16 soul_faints;
 static u8 linger; /* frames left before the decided vote's socket closes */
 
-/* Online, and the game's ad hoc net all up (hunter-marks.c's `online`). */
-static int online(void) {
-  const u8 *state = *rf_vote_state;
-  return state && (*(const u32 *)(state + (u32)rf_vote_online) & 1) &&
-         rf_vote_link[0] == NET_UP && rf_vote_link[NET_PROGRESS] == NET_ALL_UP;
-}
-
-static int same(const u8 *a, const u8 *b, u32 n) {
-  u32 k = 0;
-  while (k < n && a[k] == b[k]) k++;
-  return k == n;
-}
-
 static void close_socket(void) {
-  if (sock >= 0) ((s32(*)(s32, u32))rf_vote_pdp_delete)(sock, 0);
-  sock = -1;
+  sock = rf_net_close(sock);
 }
 
 static int over(void) { return vote.phase >= RF_VOTE_DECIDED; }
@@ -164,17 +132,17 @@ void rf_soul_end(void) {
 
 static void send(void) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 out[(HEADER + BODY) / 4]; /* static: the pad hook's stack is the game's */
+  static u32 out[(RF_LINK_HEADER + BODY) / 4]; /* static: the pad hook's stack is the game's */
   u8 *p = (u8 *)out;
-  out[0] = MAGIC;
+  out[0] = RF_LINK_MAGIC;
   out[1] = PACT;
-  p[HEADER] = (u8)quest;
-  p[HEADER + 1] = (u8)(quest >> 8);
-  p[HEADER + 2] = (u8)(flags | (fresh ? FRESH : 0));
-  p[HEADER + 3] = VERSION;
-  out[(HEADER + 4) / 4] = kinds;
-  out[(HEADER + 8) / 4] = mine;
-  rf_call8(rf_vote_pdp_send, (u32)sock, (u32)beacon, PACT_PORT, (u32)out, HEADER + BODY, 0, 1, 0);
+  p[RF_LINK_HEADER] = (u8)quest;
+  p[RF_LINK_HEADER + 1] = (u8)(quest >> 8);
+  p[RF_LINK_HEADER + 2] = (u8)(flags | (fresh ? FRESH : 0));
+  p[RF_LINK_HEADER + 3] = VERSION;
+  out[(RF_LINK_HEADER + 4) / 4] = kinds;
+  out[(RF_LINK_HEADER + 8) / 4] = mine;
+  rf_net_send(sock, beacon, NET_PORT_PACTS, out, RF_LINK_HEADER + BODY);
   frames = 0;
   due = 0;
 }
@@ -183,35 +151,35 @@ static u32 get32(const u8 *p) { return p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 |
 
 static void send_soul(void) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 out[(HEADER + SOUL_BODY) / 4];
-  out[0] = MAGIC;
+  static u32 out[(RF_LINK_HEADER + SOUL_BODY) / 4];
+  out[0] = RF_LINK_MAGIC;
   out[1] = SOUL;
-  out[HEADER / 4] = soul_seed;
-  out[(HEADER + 4) / 4] = (u32)soul_sum;
-  out[(HEADER + 8) / 4] = VERSION | (u32)soul_faints << 16;
-  rf_call8(rf_vote_pdp_send, (u32)sock, (u32)beacon, PACT_PORT, (u32)out, HEADER + SOUL_BODY, 0, 1, 0);
+  out[RF_LINK_HEADER / 4] = soul_seed;
+  out[(RF_LINK_HEADER + 4) / 4] = (u32)soul_sum;
+  out[(RF_LINK_HEADER + 8) / 4] = VERSION | (u32)soul_faints << 16;
+  rf_net_send(sock, beacon, NET_PORT_PACTS, out, RF_LINK_HEADER + SOUL_BODY);
   frames = 0;
   soul_due = 0;
 }
 
 /* A SOUL_STATE for this quest's Soullink, into `soul`. */
 static void take_soul(const u8 *in, s32 length) {
-  if (!souling || length < HEADER + SOUL_STATE_BODY || get32(in + HEADER) != soul_seed) return;
-  const s32 pool = (s32)get32(in + HEADER + 4);
+  if (!souling || length < RF_LINK_HEADER + SOUL_STATE_BODY || get32(in + RF_LINK_HEADER) != soul_seed) return;
+  const s32 pool = (s32)get32(in + RF_LINK_HEADER + 4);
   if (pool < 0 || pool > RF_SOUL_FULL) return;
   quiet = 0;
   soul.pool = pool;
-  soul.counted = (s32)get32(in + HEADER + 8);
-  soul.faints = (u16)(in[HEADER + 12] | (u32)in[HEADER + 13] << 8);
+  soul.counted = (s32)get32(in + RF_LINK_HEADER + 8);
+  soul.faints = (u16)(in[RF_LINK_HEADER + 12] | (u32)in[RF_LINK_HEADER + 13] << 8);
   soul.heard = 1;
 }
 
 /* A PACT_STATE for this quest, into `vote`. */
 static void take(const u8 *in, s32 length) {
-  const u32 count = in[HEADER + 3];
-  if (count > RF_VOTE_VOTERS || (u32)length < HEADER + STATE_HEAD + count * VOTER) return;
-  if ((in[HEADER] | (u32)in[HEADER + 1] << 8) != quest) return;
-  const u32 phase = in[HEADER + 2];
+  const u32 count = in[RF_LINK_HEADER + 3];
+  if (count > RF_VOTE_VOTERS || (u32)length < RF_LINK_HEADER + STATE_HEAD + count * VOTER) return;
+  if ((in[RF_LINK_HEADER] | (u32)in[RF_LINK_HEADER + 1] << 8) != quest) return;
+  const u32 phase = in[RF_LINK_HEADER + 2];
   if (phase > RF_VOTE_NONE) return;
   /* Once decided, it stays so: a late copy of an earlier state changes nothing. */
   if (over()) return;
@@ -219,38 +187,37 @@ static void take(const u8 *in, s32 length) {
   quiet = 0;
   vote.phase = (u8)phase;
   vote.count = (u8)count;
-  vote.seed = in[HEADER + 4] | (u32)in[HEADER + 5] << 8 | (u32)in[HEADER + 6] << 16 | (u32)in[HEADER + 7] << 24;
-  vote.kinds = in[HEADER + 8] | (u32)in[HEADER + 9] << 8 | (u32)in[HEADER + 10] << 16 | (u32)in[HEADER + 11] << 24;
-  vote.left = (u16)((in[HEADER + 12] | (u32)in[HEADER + 13] << 8) * 3); /* tenths of a second to frames */
-  vote.taken = in[HEADER + 14] & 7;
-  vote.host = in[HEADER + 15] < count ? in[HEADER + 15] : RF_VOTE_NOBODY;
+  vote.seed = get32(in + RF_LINK_HEADER + 4);
+  vote.kinds = get32(in + RF_LINK_HEADER + 8);
+  vote.left = (u16)((in[RF_LINK_HEADER + 12] | (u32)in[RF_LINK_HEADER + 13] << 8) * 3); /* tenths of a second to frames */
+  vote.taken = in[RF_LINK_HEADER + 14] & 7;
+  vote.host = in[RF_LINK_HEADER + 15] < count ? in[RF_LINK_HEADER + 15] : RF_VOTE_NOBODY;
   vote.me = RF_VOTE_NOBODY;
   for (u32 k = 0; k < count; k++) {
-    const u8 *v = in + HEADER + STATE_HEAD + k * VOTER;
+    const u8 *v = in + RF_LINK_HEADER + STATE_HEAD + k * VOTER;
     vote.votes[k] = v[6];
     for (u32 c = 0; c < RF_VOTE_NAME; c++) vote.names[k][c] = (u16)(v[8 + 2 * c] | (u32)v[9 + 2 * c] << 8);
-    if (same(v, own_mac, 6)) vote.me = (u8)k;
+    if (rf_same(v, own_mac, 6)) vote.me = (u8)k;
   }
 }
 
 static void receive(void) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 inbox[(HEADER + STATE_HEAD + RF_VOTE_VOTERS * VOTER) / 4 + 8];
+  static u32 inbox[(RF_LINK_HEADER + STATE_HEAD + RF_VOTE_VOTERS * VOTER) / 4 + 8];
   for (u32 n = 0; n < READS; n++) {
     u8 mac[6];
     u16 port;
     s32 length = sizeof inbox;
-    const u32 r = rf_call8(rf_vote_pdp_recv, (u32)sock, (u32)mac, (u32)&port, (u32)inbox,
-                           (u32)&length, 0, 1, 0);
-    if (r == WOULD_BLOCK) break;
-    if ((s32)r < 0) {
+    const s32 r = rf_net_receive(sock, mac, &port, inbox, &length);
+    if (r == NET_WOULD_BLOCK) break;
+    if (r < 0) {
       close_socket(); /* gone: opened again */
       break;
     }
     const u8 *in = (const u8 *)inbox;
-    if (!same(mac, beacon, 6) || length < HEADER || inbox[0] != MAGIC) continue;
+    if (!rf_same(mac, beacon, 6) || length < RF_LINK_HEADER || inbox[0] != RF_LINK_MAGIC) continue;
     if (in[4] == SOUL_STATE) take_soul(in, length);
-    else if (in[4] == PACT_STATE && asking && length >= HEADER + STATE_HEAD) take(in, length);
+    else if (in[4] == PACT_STATE && asking && length >= RF_LINK_HEADER + STATE_HEAD) take(in, length);
   }
 }
 
@@ -258,14 +225,13 @@ static void receive(void) {
 static int open_socket(void) {
   if (sock >= 0) return 1;
   if (quiet % OPEN_EVERY != 1) return 0;
-  ((s32(*)(u8 *))rf_vote_ether)(own_mac);
-  sock = ((s32(*)(const u8 *, u32, u32, u32))rf_vote_pdp_create)(own_mac, PACT_PORT, SOCKET_BUFFER, 0);
+  sock = rf_net_open(own_mac, NET_PORT_PACTS, SOCKET_BUFFER);
   return sock >= 0;
 }
 
 /* Soullink's talk, after the vote. */
 static void soul_tick(void) {
-  if (!online()) {
+  if (!rf_net_up()) {
     soul.heard = 0;
     close_socket();
     return;
@@ -294,7 +260,7 @@ static void tick(u8 *ctrl) {
     return;
   }
   if (vote.left) vote.left--;
-  if (++quiet > LOST_FRAMES || !online()) {
+  if (++quiet > LOST_FRAMES || !rf_net_up()) {
     vote.phase = RF_VOTE_LOST;
     close_socket();
     return;

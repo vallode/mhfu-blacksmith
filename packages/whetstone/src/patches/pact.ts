@@ -111,7 +111,7 @@ import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
-import { parseQuest, readObjectives, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
+import { parseQuest, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
 import { ARMOR_SLOTS } from "mhfu-extract/src/tables/armor.js";
 import {
   readEquipmentCreate,
@@ -161,7 +161,10 @@ import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { prepareAdded } from "./pact-added.js";
 import { prepareInfest } from "./pact-infest.js";
+import { findRecovery } from "./pact-rest.js";
+import { findVillageRoll } from "./stay-in-bed.js";
 import { findSoundExterns } from "./send-all.js";
+import { GOAL_MONSTER, readGoals, TYPE_SLAY, type Goal } from "../game/goals.js";
 import { isPlayable, questTier } from "../game/tiers.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
@@ -179,11 +182,10 @@ import {
   ARMOR_BOX_TYPE,
   DELIVERY,
   MELEE_BOX_TYPE,
-  OBJECTIVE_MONSTER,
   type PactQuest,
   RANGED_BOX_TYPE,
-  SLAY,
   TIED_ITEMS,
+  bossParts,
   demandCaps,
   ownParts,
   pactLevels,
@@ -489,16 +491,14 @@ export const pactObjects = () => [
 ];
 
 /**
- * Whether the quest is about its large monsters: not a delivery, nor a
- * slaying of something else with one about (`blob/pact.c`, `sneakable`).
+ * Whether the quest is to slay small monsters: something none of its large
+ * ones is, by its goals (`blob/pact.c`, `slays_small`).
  */
-function huntsLarge(payload: Buffer, quest: ParsedQuest): boolean {
-  const type = quest.header.questType & 0xff;
-  const [first, second] = readObjectives(new BinaryReader(payload));
-  if (type !== SLAY || first!.kind !== OBJECTIVE_MONSTER) return type !== DELIVERY;
-  return [first!, second!].some(
-    (o) => o.kind === OBJECTIVE_MONSTER && quest.largeMonsters.some((m) => m.monsterId === o.id),
-  );
+export function slaysSmall(payload: Buffer, quest: ParsedQuest): boolean {
+  const goals = readGoals(payload);
+  const names = (g: Goal) => (g.flags & GOAL_MONSTER) !== 0;
+  if ((quest.header.questType & 0xff) !== TYPE_SLAY || !names(goals[0]!)) return false;
+  return !goals.some((g) => names(g) && quest.largeMonsters.some((m) => m.monsterId === g.id));
 }
 
 /** What each piece's recipes take, crafting and upgrades, by box type and ID (`pieceKey`). */
@@ -592,11 +592,34 @@ const DRY_HEAL_SIGNATURE = masked([
 ]);
 /** The `jal pouch_slot` in `DRY_USE_SIGNATURE`, in bytes from its start; its delay slot is `lhu $a1, 0x648($s2)`. */
 const DRY_USE_POUCH_CALL = 15 * 4;
+/**
+ * The red bar coming back, in the hunter's frame (game_task, EU 0x09A69A20):
+ * every 60 frames (15 to 240 with the recovery skills), where the health is
+ * under the red bar, `add_health(hunter, n)` through `vtable[0x68]`, n the
+ * gap or 1 to 3, whichever is less. Its two calls' return addresses are what
+ * Dry lets heal. Masked: 52 words, to the word after the second call.
+ */
+const DRY_REFILL_SIGNATURE = masked([
+  0x3c02089d, 0x8c42c438, 0x7c111e20, 0x9442001c, 0x0043001a, 0x00001010, 0x1440002c, 0x00000000,
+  0x8603041c, 0x860202e4, 0x0043082a, 0x10200027, 0x00000000, 0x00621023, 0x7c029620, 0x96020628,
+  0x10400003, 0x24110001, 0x26220001, 0x7c028e20, 0x02002021, 0x0e236ba6, 0x24050020, 0x304300ff,
+  0x24020001, 0x5462000a, 0x7c121e20, 0x920205fe, 0x28410003, 0x50200004, 0x26220002, 0x26220001,
+  0x10000002, 0x7c028e20, 0x7c028e20, 0x7c121e20, 0x7c111620, 0x0062102a, 0x54400008, 0x8e190000,
+  0x8e190000, 0x02202821, 0x8f390068, 0x0320f809, 0x02002021, 0x10000005, 0x00000000, 0x02402821,
+  0x8f390068, 0x0320f809, 0x02002021, 0x86020442,
+]);
+/** Where `DRY_REFILL_SIGNATURE`'s two `add_health` calls return to, in bytes from its start. */
+export const DRY_REFILL_RETURNS = [45 * 4, 51 * 4] as const;
 
 export interface DryHooks {
   entryHooks: EntryHook[];
   calls: LoaderCall[];
+  /** The red bar's refill calls' return addresses, the heals Dry lets through. */
+  externs: { rf_pact_refill: number; rf_pact_refill_more: number };
 }
+
+/** Dry's externs where its hooks weren't found: never read, an extern's address just has to be one. */
+const NO_DRY = { rf_pact_refill: 1, rf_pact_refill_more: 1 };
 
 /** Dry's hooks on this disc, or why they can't be had. */
 export function findDryHooks(
@@ -615,13 +638,14 @@ export function findDryHooks(
   const at = segmentWords(eboot, segment);
   const { reader, loadBase } = gameTask.ovl;
   const game = reader.buf;
-  const [use] = findUnique(
+  const [use, refill] = findUnique(
     game,
     { offset: 0, vaddr: loadBase, size: game.length },
-    [DRY_USE_SIGNATURE],
+    [DRY_USE_SIGNATURE, DRY_REFILL_SIGNATURE],
     maskImmediates,
   );
   if (use == null) return "this game's item use code doesn't match";
+  if (refill == null) return "this game's red health code doesn't match";
   const call = use + DRY_USE_POUCH_CALL;
   const jal = word(game, call - loadBase);
   if (jal >>> 26 !== 0x03) return "this game's item use code doesn't match";
@@ -643,6 +667,10 @@ export function findDryHooks(
       },
     ],
     calls: [{ call, target: jumpTarget(jal, call), overlay: gameTask, site: "rf_pact_dry_site" }],
+    externs: {
+      rf_pact_refill: refill + DRY_REFILL_RETURNS[0],
+      rf_pact_refill_more: refill + DRY_REFILL_RETURNS[1],
+    },
   };
 }
 
@@ -719,19 +747,20 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         );
         const items = [...monsters, ...now.rewards.flatMap((t) => t.items.map((i) => i.itemId))];
         const tieable = (ids: number[]) => new Set(ids.filter((id) => id > 0 && id < TIED_ITEMS));
-        const points =
-          (now.header.questType & 0xff) === DELIVERY
-            ? tieable(readGatheringItems(payload, now).items)
-            : new Set<number>();
-        const own = new Set(
-          huntsLarge(payload, now) ? monsters.filter((id) => parts.get(tier.band)?.has(id)) : [],
-        );
+        const delivery = (now.header.questType & 0xff) === DELIVERY;
+        const points = delivery
+          ? tieable(readGatheringItems(payload, now).items)
+          : new Set<number>();
+        const slaying = slaysSmall(payload, now);
+        const hunt = !delivery && !slaying;
+        const own = new Set(hunt ? monsters.filter((id) => parts.get(tier.band)?.has(id)) : []);
         return [
           {
             ...tier,
             items: tieable(items),
             ...(points.size > 0 && { gathered: points }),
             ...(own.size > 0 && { own }),
+            slaying,
           },
         ];
       });
@@ -754,6 +783,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         quests,
         new Set(drops.map((d) => d.itemId)),
         tokens,
+        bossParts(drops),
       );
       data.rf_pact_pool = encodePactPool(pool);
       data.rf_pact_tokens = encodeTokens(tokens);
@@ -821,7 +851,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const cloak = findCloakSites(game.eboot!);
       if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
       const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
-      // The Added monster: the quest loader's hook, the per-frame track call, and the monsters each map takes.
+      // The Added monster: the quest loader's hook, the per-frame track call, the quest start's spawn, and the monsters each map takes.
       const added = typeof sites === "string" ? sites : prepareAdded(game, edits, sites.segment);
       // Bloodthirst's heal: the hunter's hits (hook 7), the site damage numbers take; without it, it isn't offered.
       const hit = findHitSite(game.gameSub.ovl.reader.buf, game.gameSub.ovl.loadBase);
@@ -832,6 +862,18 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const infest = prepareInfest(game, edits);
       if (typeof infest === "string") reports.push(notApplied("Hunter's Pact Infested", infest));
       else Object.assign(data, infest.data);
+      // Winded and Exhausted: the hunter's stamina recovery; without it, neither is offered.
+      const rest = findRecovery(game.gameTask);
+      // The village's roll after a quest, which moves the offers' round on; without it a clear does.
+      const village = findVillageRoll(game.gameTask);
+      if (typeof village === "string")
+        reports.push(notApplied("Hunter's Pact rounds with the village", village));
+      const villageCall: LoaderCall[] =
+        typeof village === "string"
+          ? []
+          : [{ call: village.farmCall + 12, target: village.roll, overlay: game.gameTask }];
+      if (typeof rest === "string")
+        reports.push(notApplied("Hunter's Pact Winded and Exhausted", rest));
       return {
         objects: pactObjects(),
         externs: {
@@ -839,8 +881,11 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           rf_pact_test: options.test ? 2 : 1,
           rf_pact_dry: typeof dry === "string" ? 0 : 1,
           rf_pact_thirst: typeof hit === "string" ? 1 : 2,
+          rf_pact_rest: typeof rest === "string" ? 0 : rest.target,
+          rf_pact_village_roll: typeof village === "string" ? 0 : village.roll,
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
+          ...(typeof dry === "string" ? NO_DRY : dry.externs),
         },
         data,
         ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),
@@ -849,12 +894,16 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         ...((units !== null ||
           typeof dry !== "string" ||
           cloakCalls.length > 0 ||
-          typeof added !== "string") && {
+          typeof added !== "string" ||
+          typeof rest !== "string" ||
+          villageCall.length > 0) && {
           calls: [
             ...(units !== null ? [despawn!] : []),
             ...(typeof dry !== "string" ? dry.calls : []),
             ...cloakCalls,
-            ...(typeof added !== "string" ? [added.call] : []),
+            ...(typeof added !== "string" ? added.calls : []),
+            ...(typeof rest !== "string" ? rest.calls : []),
+            ...villageCall,
           ],
         }),
       };

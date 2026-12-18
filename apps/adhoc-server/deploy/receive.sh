@@ -5,8 +5,9 @@
 # hand the server a release. sshd passes what the client asked for in
 # SSH_ORIGINAL_COMMAND:
 #
-#   release <commit>   read server.mjs from stdin, switch to it and restart;
-#                      if it doesn't answer within 15 s, switch back
+#   release <commit>   read server.mjs from stdin and switch to it, with the
+#                      players staying on (src/handover.ts); if it doesn't
+#                      answer within 15 s, switch back
 #   status             the running release and the server's stats
 set -eu
 
@@ -14,20 +15,32 @@ ROOT=/opt/adhoc-server
 KEEP=5
 
 # What's running answers on its stats port, naming its release.
+running() {
+  curl -fsS -m 2 http://127.0.0.1:8888/stats 2>/dev/null | grep -q "\"release\":\"$1\""
+}
+
 answers() {
   for _ in $(seq 1 15); do
+    if running "$1"; then return 0; fi
     sleep 1
-    if curl -fsS -m 2 http://127.0.0.1:8888/stats 2>/dev/null | grep -q "\"release\":\"$1\""; then
-      return 0
-    fi
   done
   return 1
 }
 
-switch_to() {
+point_at() {
   ln -sfn "$1" "$ROOT/current.new"
   mv -T "$ROOT/current.new" "$ROOT/current"
-  sudo -n /usr/bin/systemctl restart adhoc-server
+}
+
+# The running server hands over to the release `current` points at; one that
+# isn't running is started. Fails, with the last release still running, if the
+# new one doesn't start.
+take_over() {
+  if systemctl is-active --quiet adhoc-server; then
+    sudo -n /usr/bin/systemctl reload adhoc-server
+  else
+    sudo -n /usr/bin/systemctl restart adhoc-server
+  fi
 }
 
 # shellcheck disable=SC2086 # split the command into words on purpose
@@ -52,16 +65,22 @@ release)
   rm -rf "$dir"
   mv "$dir.new" "$dir"
   previous="$(readlink "$ROOT/current" || true)"
-  switch_to "$dir"
-  if answers "$commit"; then
+  point_at "$dir"
+  if take_over && answers "$commit"; then
     echo "Released $commit."
   else
     echo "$commit didn't come up; its log:" >&2
     journalctl -u adhoc-server -n 30 --no-pager >&2 || true
     if [ -n "$previous" ] && [ "$previous" != "$dir" ] && [ -d "$previous" ]; then
-      switch_to "$previous"
+      point_at "$previous"
+      # Still running, and its players with it, if the new one never took over.
+      if running "$(basename "$previous")"; then
+        echo "$(basename "$previous") is still running: nobody was dropped." >&2
+      else
+        sudo -n /usr/bin/systemctl restart adhoc-server
+        echo "Switched back to $(basename "$previous")." >&2
+      fi
       rm -rf "$dir"
-      echo "Switched back to $(basename "$previous")." >&2
     fi
     exit 1
   fi

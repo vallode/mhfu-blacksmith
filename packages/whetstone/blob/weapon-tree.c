@@ -1,7 +1,7 @@
 /*
- * The weapon tree (setting smithy.weaponTree): the smithy's Weaponcraft opens
- * a tree of a class's weapons in place of its menu (Create Weapon, Improve
- * Weapon), laid out as the Blacksmith site's weapon trees (each weapon under
+ * The weapon tree (setting smithy.weaponTree): Create Weapon, under the
+ * smithy's Weaponcraft, opens a tree of a class's weapons in place of the
+ * game's Create screen (Improve Weapon stays the game's box), laid out as the Blacksmith site's weapon trees (each weapon under
  * the one it improves from), with only the weapons revealed to the hunter, and
  * drawn as the game's Create screen: its
  * title bar and zenny box, the list window with the class as its title and
@@ -21,7 +21,7 @@
  * the weapon had been picked from its menus, so the game takes the zenny and
  * materials and gives the weapon; after Yes or No the tree is back. A weapon
  * that can be made in more than one way (improved or created, or created of
- * other materials) goes to the next with △. ○ goes back to the smithy's first
+ * other materials) goes to the next with △. ○ goes back to Weaponcraft's
  * menu. (JP discs swap × and ○, as their menus do.)
  *
  * Create also polishes the Ancient and Rusted shards into a weapon the game
@@ -38,6 +38,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "smithy-check.h"
 
 /* Found per disc (src/patches/weapon-tree.ts, menu.ts). */
 extern const u8 rf_tree_smithy[];  /* smithy(object): the smithy's task */
@@ -46,12 +47,10 @@ extern u8 *const rf_tree_pad[];    /* the global holding the pad */
 extern const u8 rf_tree_sfx[];     /* sfx(town, event): the town's menu sounds */
 extern u8 *const rf_tree_hud[];    /* the global holding the town's HUD */
 /* What the smithy's steps call to make a weapon (src/patches/weapon-tree.ts). */
-extern const u8 rf_tree_first[];     /* first(object): ○ on the second menu, the first one's rows */
 extern const u8 rf_tree_list[];      /* list(object): fills Create's or Improve's list */
 extern const u8 rf_tree_viewer[];    /* viewer(object): puts the weapon viewer's model away */
 extern const u8 rf_tree_choose[];    /* choose(object): × on the list's weapon */
 extern const u8 rf_tree_target[];    /* target(object): × on what one improves into */
-extern const u8 rf_tree_creatable[]; /* creatable(_, 1, entry, 0): 2 when the hunter can make it */
 extern const u8 rf_tree_class[];     /* class(_, kind, id): its class, a shard's entry's too */
 /* What the steps draw with at the end of their frame: draw(object, layer), and what goes over it. */
 extern const u8 rf_tree_draw[];
@@ -98,14 +97,9 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define S_VIEWER 0x2b    /* the viewer's state, two bytes */
 #define S_FLAGS 0x4c
 #define S_END 0x52   /* where they end */
-#define FLAG_MENU2 1 /* the second menu's, whose choice is the screens' title */
 #define FLAG_BOX 4 /* Improve's box */
 #define FLAG_ASKING 8
 #define FLAG_SKILLS 16
-#define TASK_RUNNING 2
-#define STEP_MENU1 1
-#define STEP_MENU2 2
-#define STEP_LIST 6
 #define STEP_TARGETS 7
 #define STEP_ASK 8
 /* A list's weapon. */
@@ -115,7 +109,6 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define L_ID 12
 #define L_ENTRY 14
 #define LIST_ROWS 8
-#define SCREEN_DECORATIONS 3
 
 /* The town's sounds. */
 #define SFX_CONFIRM 0
@@ -123,13 +116,8 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define SFX_BACK 3
 #define SFX_REFUSE 7
 
-/* The save: the equipment box (1,000 slots of 12 bytes: used, kind, u16 ID), the Item Box and the pouch. */
-#define EQUIPMENT_SLOTS 1000
-#define EQUIPMENT_BYTES 12
+/* An equipment box slot: used, kind, u16 ID, then: */
 #define EQUIPMENT_DECORATIONS 6 /* three u16 items */
-#define ITEM_BOX_SLOTS 1000
-#define KIND_MELEE 5
-#define KIND_RANGED 6
 
 /* --- The EBOOT's tables: their sizes must match src/patches/weapon-tree.ts. --- */
 #define MELEE_WEAPONS 1150
@@ -296,7 +284,7 @@ static void count_items(void) {
 /* The weapons of the shown class's table in the box. */
 static void count_owned(void) {
   clear(tree.owned_bits, sizeof tree.owned_bits);
-  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u32 kind = ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
   const u8 *slot = save + SAVE_EQUIPMENT;
   for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
     if (slot[0] && slot[1] == kind) set_bit(tree.owned_bits, *(const u16 *)(slot + 2));
@@ -315,7 +303,7 @@ static u32 enough(const u16 *materials) {
 /* Whether the game lets the hunter create an entry now (it has rules of its own: the rank). */
 static u32 creatable(s32 entry) {
   return entry >= 0 && enough(create_materials(entry)) &&
-         call(rf_tree_creatable, 0, 1, (u32)entry) == 2;
+         smithy_check(rf_tree_create + entry * CREATE_BYTES, 1) == CHECK_CAN_MAKE;
 }
 /* The create entries of the class's table: its first, and the one past its last. */
 static s32 creates_from(void) { return ranged ? MELEE_CREATES : 0; }
@@ -390,10 +378,9 @@ static u32 is_new(u32 id) {
   const u32 k = seen_index(id);
   return bit_at(available, k) && !bit_at(seen_bits(), k) && !bit(tree.owned_bits, id);
 }
-/* Whether the game lists a create entry: the pouch's count is enough to know, but for an entry it lists only once it can be made. */
+/* Whether the game lists a create entry. */
 static u32 listed(s32 entry) {
-  if (rf_call8(rf_tree_creatable, 0, 1, (u32)entry, 1, 0, 0, 0, 0)) return 1;
-  return enough(create_materials(entry)) && call(rf_tree_creatable, 0, 1, (u32)entry) != 0;
+  return smithy_check(rf_tree_create + entry * CREATE_BYTES, enough(create_materials(entry))) != 0;
 }
 static u32 class_index(u32 type) {
   u32 k = 0;
@@ -436,7 +423,8 @@ static void scan(void) {
       }
       if (bit(tree.owned_bits, weapon)) continue;
       const u32 type =
-          id < n ? (exists(id) ? type_of(id) : NO_CLASS) : call(rf_tree_class, 0, ranged ? KIND_RANGED : KIND_MELEE, weapon) & 0xff;
+          id < n ? (exists(id) ? type_of(id) : NO_CLASS)
+                 : call(rf_tree_class, 0, ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE, weapon) & 0xff;
       if (type < CLASSES) new_classes |= (u16)(1 << class_index(type));
     }
   }
@@ -459,7 +447,7 @@ static void scan(void) {
 static u32 row_count;
 static u32 shown_type, shown_sibling;
 
-static u32 kind(void) { return ranged ? KIND_RANGED : KIND_MELEE; }
+static u32 kind(void) { return ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE; }
 static u32 in_tree(u32 id) {
   const u32 t = type_of(id);
   return t != NO_CLASS && (t == shown_type || t == shown_sibling) && name_of(id);
@@ -707,9 +695,10 @@ static u32 gunner_owned(u32 id) {
 }
 static s32 way_of(const struct row *row) {
   if (picked != NO_WAY) return picked;
-  if (gunner_owned(row->id)) return UPGRADE;
   if (row->flags & ROW_CAN_IMPROVE) return IMPROVE;
   if (row->flags & ROW_CAN_CREATE) return create_entry(row->id);
+  /* Another of a bowgun in the box is made before its own Improve list, which Improve Weapon has too. */
+  if (gunner_owned(row->id)) return UPGRADE;
   if (row->flags & ROW_IMPROVE) return IMPROVE;
   const s32 entry = next_entry(row->id, -1);
   if (entry >= 0) return entry;
@@ -768,7 +757,7 @@ static u32 parent_of(u32 r) {
  * room), and the equipped one only when there's no other.
  */
 static s32 slot_of(u32 id) {
-  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u32 kind = ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
   const u32 equipped = *(const u16 *)(save + SAVE_EQUIPPED);
   s32 found = -1;
   u32 best = 0;
@@ -805,7 +794,7 @@ static void step(const u8 *what, u8 *object) { call(what, (u32)object, 0, 0); }
 
 /* Puts the list's cursor on a weapon (of a create entry, if that's 0 or more); 0 if it can't be picked. */
 static u32 point_at(u8 *object, u32 id, s32 entry) {
-  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u32 kind = ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
   const u8 *l = *(const u8 **)(object + SMITHY_LIST);
   const s32 n = *(const s32 *)(object + SMITHY_COUNT);
   for (s32 k = 0; k < n; k++, l += L_BYTES) {
@@ -844,7 +833,7 @@ static u32 ask(u8 *object, u32 r, s32 way) {
   *(s32 *)(object + S_SLOT) = slot;
   *(s32 *)(object + SMITHY_CURSOR) = 0;
   *(s16 *)(object + SMITHY_LIST_PAGE) = 0;
-  /* FLAG_MENU2 stays on: the title is Create or Improve Weapon. */
+  /* The flags' 1, the second menu's, stays on: the title is Create or Improve Weapon. */
   *flags &= ~(u32)FLAG_SKILLS;
   step(rf_tree_list, object);
   step(rf_tree_viewer, object);
@@ -966,17 +955,8 @@ u32 rf_weapon_tree_new(void) {
   return new_classes != 0;
 }
 u32 rf_weapon_tree_open(void) { return open; }
-/*
- * Back to the smithy's first menu, as ○ on its second does; with Weapon
- * Records there, the second menu stays, which the tree was opened from.
- */
-static void close_tree(u8 *object) {
-  open = 0;
-  if (rf_weapon_temper) return;
-  step(rf_tree_first, object);
-  *(u32 *)(object + S_FLAGS) &= ~(u32)FLAG_MENU2;
-  object[SMITHY_STEP] = STEP_MENU1;
-}
+/* Back to Weaponcraft's menu, which the tree was opened from. */
+static void close_tree(void) { open = 0; }
 
 static void press(u8 *object, u32 b) {
   if (info && (b & (rf_back_button() | RF_BUTTON_SQUARE))) {
@@ -986,7 +966,7 @@ static void press(u8 *object, u32 b) {
   }
   if (b & rf_back_button()) {
     sound(SFX_BACK);
-    close_tree(object);
+    close_tree();
     return;
   }
   if (new_on() && (b & RF_BUTTON_SELECT)) {
@@ -1094,18 +1074,6 @@ static void fill(s32 x, s32 y, s32 w, s32 h, u32 rgb) {
   rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, (rgb >> 8) & 0xff,
            rgb & 0xff, 0xff);
 }
-
-/* The list window box() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} list;
 
 /*
  * Text, as bestiary.c prints it: a line built, then printed with the
@@ -1276,7 +1244,7 @@ static void draw_list(void) {
   if (cursor < top) top = cursor;
   if (cursor >= top + ROWS) top = cursor - ROWS + 1;
   if (shown_count <= ROWS) top = 0;
-  list l;
+  rf_list l;
   l.x = (u16)list_x, l.y = LIST_Y, l.w = (u16)LIST_W, l.h = LIST_H;
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 0, l.style = 6;
@@ -1558,7 +1526,7 @@ static void draw_info(void) {
 }
 
 static void draw_help(void) {
-  const u32 back = rf_back_button() == RF_BUTTON_CROSS;
+  const u32 back = !rf_confirm_is_cross();
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
   put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page, weapon" : "~B09 Weapon");
   put("  ~B04~B05 Class");
@@ -1583,14 +1551,22 @@ static void draw_help(void) {
 #define TREE_LAYER 13
 #define TREE_TEXT_LAYER 4
 
+/* On a wider screen with HUD width (ratio.c): its windows touch, so it says which side each goes to. */
+static void side(s32 to) {
+  if (rf_ratio_side) rf_ratio_side(to);
+}
+
 static void draw_windows(void) {
   const u32 more = info && shown_count;
   list_x = more ? INFO_X + MORE_W : INFO_X + INFO_W;
+  side(RF_RATIO_RIGHT);
   draw_top();
   draw_list();
+  side(RF_RATIO_LEFT);
   if (more) draw_more();
   else draw_info();
   draw_help();
+  side(RF_RATIO_AUTO);
 }
 /* Draws the tree on its layer of the HUD and the printer's, their state as it was after. */
 static void draw_tree(void) {
@@ -1610,17 +1586,18 @@ static void draw_tree(void) {
 
 /* Where the second menu of Weaponcraft would be: the tree's place. */
 static u32 weaponcraft(const u8 *object) {
-  return object[SMITHY_TASK] == TASK_RUNNING && object[SMITHY_SCREEN] != SCREEN_DECORATIONS &&
-         object[SMITHY_STEP] == STEP_MENU2 && object[SMITHY_MENU1] == 0;
+  return object[SMITHY_TASK] == SMITHY_TASK_RUNNING && object[SMITHY_SCREEN] != SMITHY_DECORATIONS &&
+         object[SMITHY_STEP] == SMITHY_STEP_MENU2 && object[SMITHY_MENU1] == 0;
 }
 
 /* The smithy's steps, making a weapon, have gone back to a list (or an upgrade, to the box or the menu). */
 static u32 back_at_list(const u8 *object) {
   if (upgrading) {
-    return object[SMITHY_TASK] == TASK_RUNNING && (object[SMITHY_STEP] == STEP_LIST || object[SMITHY_STEP] == STEP_MENU2);
+    return object[SMITHY_TASK] == SMITHY_TASK_RUNNING &&
+           (object[SMITHY_STEP] == SMITHY_STEP_LIST || object[SMITHY_STEP] == SMITHY_STEP_MENU2);
   }
-  return object[SMITHY_TASK] == TASK_RUNNING &&
-         (object[SMITHY_STEP] == STEP_LIST || object[SMITHY_STEP] == STEP_TARGETS);
+  return object[SMITHY_TASK] == SMITHY_TASK_RUNNING &&
+         (object[SMITHY_STEP] == SMITHY_STEP_LIST || object[SMITHY_STEP] == STEP_TARGETS);
 }
 
 static void hook(u8 *arg) {
@@ -1629,11 +1606,6 @@ static void hook(u8 *arg) {
   u8 *object = (u8 *)m->args[0];
   if (!object || !save) return;
   if (m->game == rf_tree_draw || m->game == rf_tree_draw_over) {
-    /* × on Weaponcraft has just gone to its menu: the tree, from this frame. */
-    if (!open && !rf_weapon_temper && weaponcraft(object)) {
-      open_tree();
-      draw_tree();
-    }
     /* The steps' drawing: not of that menu, nor of the list they've gone back to from making a weapon. */
     if (open && (!making || back_at_list(object))) {
       m->handled = 1;
@@ -1648,7 +1620,7 @@ static void hook(u8 *arg) {
   if (open && making) {
     /* The smithy's own steps, until they'd go back to a list. */
     m->result = (s32)call(m->game, m->args[0], 0, 0);
-    if (object[SMITHY_TASK] != TASK_RUNNING) {
+    if (object[SMITHY_TASK] != SMITHY_TASK_RUNNING) {
       open = making = upgrading = 0;
     } else if (back_at_list(object)) {
       made(object);
@@ -1656,9 +1628,8 @@ static void hook(u8 *arg) {
     }
     return;
   }
-  /* Weaponcraft kept its menu (weapon-rite.c): its Create and Improve open the tree. */
-  if (!open && rf_weapon_temper && weaponcraft(object) && object[SMITHY_MENU2] < 2 &&
-      buttons() & rf_confirm_button()) {
+  /* Create Weapon, on Weaponcraft's menu, opens the tree; Improve Weapon is the game's. */
+  if (!open && weaponcraft(object) && object[SMITHY_MENU2] == 0 && buttons() & rf_confirm_button()) {
     sound(SFX_CONFIRM);
     open_tree();
     draw_tree();

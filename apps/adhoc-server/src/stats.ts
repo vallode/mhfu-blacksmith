@@ -446,6 +446,14 @@ export class StatsStore {
       .sort((a, b) => b.value - a.value || (a.hunter < b.hunter ? -1 : 1));
   }
 
+  /** The hunter's time in the halls, all days, in seconds: Hall Regular's (marks.ts). */
+  hallSeconds(hunter: string): number {
+    const r = this.db
+      .prepare("SELECT COALESCE(SUM(hall), 0) AS s FROM stat_days WHERE hunter = ?")
+      .get(hunter) as { s: number };
+    return Number(r.s);
+  }
+
   /** One hunter's numbers from a day on. */
   summary(hunter: string, from: number): Summary {
     const d = this.db
@@ -507,6 +515,12 @@ export class StatsStore {
   }
 }
 
+/** What Tracker.handOver gives. */
+export interface TrackerState {
+  last: Set<string>;
+  withOthers: Map<string, number>;
+}
+
 /** Samples who's online, once every SAMPLE_MS (server.ts runs it), into the store. */
 export class Tracker {
   /** Who was there at the last sample: a hunter not in it starts a session. */
@@ -522,9 +536,22 @@ export class Tracker {
   constructor(
     private readonly store: StatsStore,
     private readonly now: () => number = Date.now,
-    private readonly everyS = SAMPLE_MS / 1000,
+    readonly everyS = SAMPLE_MS / 1000,
     private readonly known: (hunter: string) => boolean = () => true,
   ) {}
+
+  /**
+   * Who was there at the last sample, for the process that takes over (handover.ts), so
+   * their sessions go on; `takeOver` goes on from it.
+   */
+  handOver(): TrackerState {
+    return { last: this.last, withOthers: this.withOthers };
+  }
+
+  takeOver(state: TrackerState): void {
+    this.last = state.last;
+    this.withOthers = state.withOthers;
+  }
 
   /**
    * Who's logged in (hub.ts's linkedPresence). Hunters are together when
@@ -559,7 +586,7 @@ export class Tracker {
     }
     // Pairs in halls only: the village is where everyone waits, not who you play with.
     const pairs: PairAdd[] = [];
-    for (const [group, members] of groups) {
+    for (const members of groups.values()) {
       if (where.get(members[0]!)!.at !== "hall") continue;
       for (let i = 0; i < members.length; i++)
         for (let j = i + 1; j < members.length; j++)

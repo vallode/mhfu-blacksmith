@@ -87,8 +87,8 @@ function world({ map = 3, frames = FRAMES, flag = 1 } = {}) {
   return { cpu, own, drink, durationCalls: () => durationCalls };
 }
 
-test("Desert Acclimation doubles Hot and Cool Drinks in the Desert", () => {
-  for (const map of [3, 17]) {
+test("Desert Acclimation doubles Hot and Cool Drinks in the Desert and Old Desert", () => {
+  for (const map of [3, 17, 27]) {
     const w = world({ map });
     w.own("Desert Acclimation");
     assert.equal(w.drink(HOT), FRAMES * 2, `Hot, map ${map}`);
@@ -96,8 +96,8 @@ test("Desert Acclimation doubles Hot and Cool Drinks in the Desert", () => {
   }
 });
 
-test("Volcano Acclimation doubles only Cool Drinks", () => {
-  for (const map of [5, 19]) {
+test("Volcano Acclimation doubles only Cool Drinks in the Volcano and Old Volcano", () => {
+  for (const map of [5, 19, 29]) {
     const w = world({ map });
     w.own("Volcano Acclimation");
     assert.equal(w.drink(COOL), FRAMES * 2, `Cool, map ${map}`);

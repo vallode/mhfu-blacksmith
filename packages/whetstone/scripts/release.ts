@@ -4,14 +4,7 @@
  * change files. `pnpm release:whetstone`, from the repo's root.
  */
 import { execFileSync } from "node:child_process";
-import {
-  appendFileSync,
-  existsSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "../src/releases.js";
 import { nextVersion, parseChanges, releaseNotes, toRelease } from "./changes.js";
@@ -71,9 +64,5 @@ for (const f of files) rmSync(changesDir + f);
 console.log(
   `Whetstone ${release.version}: ${release.changes.length} changes${release.savesCarryOver ? "" : ", saves don't carry over"}.`,
 );
-// For release.yml's commit message and GitHub release.
-if (process.env.GITHUB_OUTPUT)
-  appendFileSync(
-    process.env.GITHUB_OUTPUT,
-    `version=${release.version}\nnotes<<END_OF_NOTES\n${releaseNotes(release)}\nEND_OF_NOTES\n`,
-  );
+// Ready for the pull request and Discord.
+console.log(`\n${releaseNotes(release)}`);

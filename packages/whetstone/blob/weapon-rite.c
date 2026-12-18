@@ -1,18 +1,18 @@
 /*
- * Temper Weapon, at the smithy (smithy.weaponNames): a third row under
- * Weaponcraft, drawn as Improve Weapon was. It lists the weapons with ten
- * notches (weapon-history.c), names one with the game's keyboard, or takes a
- * material it's made from and zenny for a boon (weapon-boon.c). The first time
- * a weapon has ten, the smith says so. The weapon's card then shows the name
- * it was given. See src/patches/weapon-history.ts, which finds the addresses below.
+ * Tempering, at the smithy (smithy.weaponNames): in Improve Weapon's box, △
+ * on a weapon with ten notches (weapon-history.c) tempers it, × improving it
+ * as ever; a "△ Temper" hint says when it can. Tempering names the weapon
+ * with the game's keyboard, or takes a material it's made from and zenny for
+ * a boon (weapon-boon.c). The first time a weapon has ten, the smith says so. The
+ * weapon's card then shows the name it was given. See
+ * src/patches/weapon-history.ts, which finds the addresses below.
  *
- * It runs on hook 8's calls of the smithy's task and of the two draws that
- * end its frame (the weapon tree's, src/patches/weapon-tree.ts), before the
- * tree's callbacks: while its windows are open it takes all three, so nothing
- * of the smithy runs or is drawn. The row is New Armor's way (new-gear.c): one
- * more row while the task runs, for its cursor, and the game's two for its
- * draw, with the third drawn after. On the card, two calls: one with the piece
- * the card is of, then the one that looks its name up.
+ * It runs on hook 8's call of the smithy's task (the weapon tree's,
+ * src/patches/weapon-tree.ts), before the tree's callback, and on the draw
+ * over the smithy's (for the hint). While its windows are open it takes the
+ * task's call, so nothing of the smithy runs or draws; on the frame they
+ * close it draws the box as the task's end would. On the card, two calls:
+ * one with the piece the card is of, then the one that looks its name up.
  */
 #include "keyboard.h"
 #include "rf-util.h"
@@ -24,7 +24,6 @@ extern const u8 rf_tree_draw_over[]; /* and the one over it */
 extern const u8 rf_tree_title_bar[]; /* title_bar(hud, x, y, w, h): a menu row's bar */
 extern const u8 rf_tree_frame[];     /* frame(hud, x, y, w, h, alpha): a window's frame */
 extern const u8 rf_tree_zenny[];     /* zenny(hud): the zenny box, top right */
-extern const u8 rf_tree_pages[];     /* pages(hud, x, y, page, pages) */
 extern const u8 rf_tree_rarity_colour[]; /* rarity_colour(hud, rarity - 1): the text colour */
 extern const u8 rf_tree_material[];  /* material(hud, x, y, item, amount) */
 extern const u8 rf_tree_trigger[];   /* trigger(pad): the buttons newly pressed */
@@ -48,13 +47,11 @@ extern const u8 rf_boon_weapons[];
 extern const u8 rf_boon_melee[]; /* how many of them are Blademasters' */
 extern const u16 rf_boon_materials[];
 
-#define ITEM_BOX_SLOTS 1000
 #define RARE_DROP 0x8000
 #define CHOICES (1 + BOONS)
 
 /* The smithy's object, and the town it's in. */
 #define TASK_GREETING 1
-#define TASK_RUNNING 2
 /* The talk: a message is entries of {kind, offset of the text from the first entry}. */
 #define TALK_MESSAGE 0x2c /* a header whose second word is the entries, from the bank */
 #define TALK_CHARS 0x34
@@ -64,16 +61,11 @@ extern const u16 rf_boon_materials[];
 #define TALK_BANK 0x12d8c
 #define PAGE_MORE 2
 #define PAGE_LAST 0
-#define STEP_MENU1 1
-#define STEP_MENU2 2
-#define GAME_ROWS 2 /* Create Weapon and Improve Weapon: Temper Weapon is the third */
-/* The menus' rows. */
-#define BAR_X 312
-#define BAR_Y 32
-#define BAR_W 140
-#define BAR_H 24
-#define BAR_STEP 36
-#define SCREEN_DECORATIONS 3
+/* The hint, left of the box window's "□ Info". */
+#define HINT_X 86
+#define HINT_Y 80
+#define DRAW_ARG 1
+#define DRAW_OVER_ARG 2
 
 /* One below TOP_LAYER and TOP_TEXT_LAYER. */
 #define RITE_LAYER 13
@@ -112,24 +104,11 @@ extern const u16 rf_boon_materials[];
 #define LINE 0x8a7c60
 #define ALPHA 0xff
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} list;
-
-enum { CLOSED, LIST, CHOOSE, CONFIRM, NAMING };
+enum { CLOSED, CHOOSE, CONFIRM, NAMING };
 
 static u8 *save;
 static u32 view;
-static u32 cursor; /* in `order`: the weapons that have ten notches */
-static u8 order[RECORDS];
-static u32 count;
+static u32 current; /* the record of the weapon △ was pressed on */
 static const u8 *card_piece;
 static u32 card_equipped;
 /* The chosen weapon's rows: naming it, then a row per boon it can take. */
@@ -158,7 +137,7 @@ static void sound(u8 *object, u32 id) {
 }
 
 static const u8 *piece_of(const weapon_record *r) {
-  return save + SAVE_EQUIPMENT + (r->slot - 1u) * SLOT_BYTES;
+  return save + SAVE_EQUIPMENT + (r->slot - 1u) * EQUIPMENT_BYTES;
 }
 
 static const char *game_name(const weapon_record *r) {
@@ -169,19 +148,6 @@ static const char *game_name(const weapon_record *r) {
 
 static const char *name_of(const weapon_record *r) {
   return r->name[0] ? r->name : game_name(r);
-}
-
-/* The weapons with ten notches, the most first. */
-static void sort(void) {
-  count = 0;
-  for (u32 i = 0; i < RECORDS; i++) {
-    const weapon_record *r = &data()->records[i];
-    if (!r->slot || r->notches < NAMEABLE) continue;
-    u32 at = count++;
-    while (at && data()->records[order[at - 1]].notches < r->notches) order[at] = order[at - 1], at--;
-    order[at] = (u8)i;
-  }
-  if (cursor >= count) cursor = count ? count - 1 : 0;
 }
 
 static u32 weapon_index(const weapon_record *r) {
@@ -322,9 +288,8 @@ static void weapon_icon(u8 *hud, const weapon_record *r, s32 x, s32 y) {
            ICON, ALPHA, 0);
 }
 
-/* The list's window, its title and the cursor's bar on `row` (-1 for none). */
 static void list_window(u8 *hud, u32 row) {
-  list l;
+  rf_list l;
   l.x = LIST_X, l.y = LIST_Y, l.w = LIST_W, l.h = LIST_H;
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 0, l.style = 6;
@@ -358,21 +323,6 @@ static void draw_foot(u8 *hud, u8 *printer, const weapon_record *r) {
   print(printer, LIST_X + 8, FOOT_Y + 47, GREEN);
 }
 
-static void draw_weapons(u8 *hud, u8 *printer) {
-  const u32 first = cursor - cursor % ROWS;
-  list_window(hud, count ? cursor - first : (u32)-1);
-  say_at(printer, LIST_X + 8, LIST_Y + 8, YELLOW, "Weapons");
-  if (!count) return;
-  rf_call8(rf_tree_pages, (u32)hud, LIST_END - 54, LIST_Y + 8, cursor / ROWS,
-           (count + ROWS - 1) / ROWS, 0, 0, 0);
-  for (u32 k = first; k < first + ROWS && k < count; k++) {
-    const weapon_record *r = &data()->records[order[k]];
-    const s32 y = ROWS_Y + (s32)(k - first) * ROW_H;
-    weapon_icon(hud, r, LIST_X + 12, y - 1);
-    say_at(printer, LIST_X + 32, y, WHITE, name_of(r));
-  }
-}
-
 static void draw_choices(u8 *hud, u8 *printer, const weapon_record *r) {
   list_window(hud, choice);
   say_at(printer, LIST_X + 8, LIST_Y + 8, YELLOW, "Tempering");
@@ -392,12 +342,6 @@ static void draw_choices(u8 *hud, u8 *printer, const weapon_record *r) {
 /* The window under the question: what the row does, and what it takes. */
 static void draw_help(u8 *hud, u8 *printer, const weapon_record *r) {
   const s32 y = HELP_Y + 10;
-  if (view == LIST) {
-    say_at(printer, LEFT_IN, y, WHITE,
-           count ? "A weapon that has seen\nenough hunts can be\nnamed and tempered."
-                 : "None of your weapons has\nseen enough hunts yet.");
-    return;
-  }
   if (!choice) {
     say_at(printer, LEFT_IN, y, WHITE, "Give the weapon a name\nof your own.");
     return;
@@ -425,7 +369,7 @@ static void draw_help(u8 *hud, u8 *printer, const weapon_record *r) {
     say_at(printer, LEFT_IN, y + 4 * ROW_H, RED, "Not enough zenny.");
   } else if (view == CONFIRM) {
     start();
-    put(rf_confirm_button() == RF_BUTTON_CROSS ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
+    put(rf_confirm_is_cross() ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
     print(printer, LEFT_IN, y + 4 * ROW_H, WHITE);
   }
 }
@@ -436,15 +380,12 @@ static void draw_windows(u8 *hud, u8 *printer) {
   rf_call8(rf_tree_zenny, (u32)hud, 0, 0, 0, 0, 0, 0, 0);
   panel(hud, rf_tree_frame, LEFT_X, ASK_Y, LEFT_W, ASK_H);
   say_at(printer, LEFT_IN, ASK_Y + 9, WHITE,
-         view == LIST      ? "Temper which weapon?"
-         : view == CONFIRM ? "Really? It can't be undone."
-                           : "Execute which tempering?");
+         view == CONFIRM ? "Really? It can't be undone." : "Execute which tempering?");
   panel(hud, rf_tree_frame, LEFT_X, HELP_Y, LEFT_W, HELP_H);
-  const weapon_record *r = count ? &data()->records[order[cursor]] : 0;
-  if (view == LIST) draw_weapons(hud, printer);
-  else if (r) draw_choices(hud, printer, r);
+  const weapon_record *r = &data()->records[current];
+  draw_choices(hud, printer, r);
   draw_help(hud, printer, r);
-  if (r) draw_foot(hud, printer, r);
+  draw_foot(hud, printer, r);
 }
 
 /* The windows, over the smithy. */
@@ -458,24 +399,10 @@ static void draw(void) {
   hud[HUD_LAYER] = RITE_LAYER;
   printer[PRINTER_LAYER] = RITE_TEXT_LAYER;
   pooled = 0;
-  sort();
   draw_windows(hud, printer);
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   hud[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
-  printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
-}
-
-/* The third row, after the game's two. */
-static void draw_row(void) {
-  u8 *hud = *rf_tree_hud, *printer = *rf_printer;
-  if (!hud || !printer) return;
-  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H];
-  const u8 colour = printer[PRINTER_COLOUR];
-  const s32 y = BAR_Y + GAME_ROWS * BAR_STEP;
-  rf_call8(rf_tree_title_bar, (u32)hud, BAR_X, (u32)y, BAR_W, BAR_H, 0, 0, 0);
-  pooled = 0;
-  say_at(printer, BAR_X + 4, y + 5, WHITE, "Temper Weapon");
   printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
 }
 
@@ -500,15 +427,11 @@ static int start_naming(const weapon_record *r) {
   return keyboard_open(keyboard_title, keyboard_text, keyboard_out, NAME_CHARS);
 }
 
-/* In the chosen weapon's rows, or asking about an offering. */
+/* In the chosen weapon's rows, or asking about an offering; back from them is the box. */
 static void run_weapon(u8 *object, u32 buttons) {
-  if (!count) {
-    view = LIST;
-    return;
-  }
-  weapon_record *r = &data()->records[order[cursor]];
+  weapon_record *r = &data()->records[current];
   if (buttons & rf_back_button()) {
-    view = view == CONFIRM ? CHOOSE : LIST;
+    view = view == CONFIRM ? CHOOSE : CLOSED;
     sound(object, SOUND_BACK);
     return;
   }
@@ -550,49 +473,40 @@ static void run_weapon(u8 *object, u32 buttons) {
   sound(object, SOUND_CHOOSE);
 }
 
+static u32 box_slot(const u8 *object) { return *(const u32 *)(object + SMITHY_CURSOR); }
+
+/* The record of the weapon in a box slot, if it has ten notches; RECORDS if not. */
+static u32 temperable(u32 slot) {
+  if (slot >= EQUIPMENT_SLOTS) return RECORDS;
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
+  if (!piece[0]) return RECORDS;
+  for (u32 i = 0; i < RECORDS; i++) {
+    const weapon_record *r = &data()->records[i];
+    if (r->slot == slot + 1 && r->type == piece[1] && r->notches >= NAMEABLE) return i;
+  }
+  return RECORDS;
+}
+
 static void run(u8 *object, u32 buttons) {
   if (view == NAMING) {
     if (keyboard_up()) return;
     view = CHOOSE;
-    if (!keyboard_changed()) return;
-    sort();
-    if (count) take_name(data()->records[order[cursor]].name);
+    if (keyboard_changed()) take_name(data()->records[current].name);
     return;
   }
-  sort();
-  if (view == CHOOSE || view == CONFIRM) {
-    run_weapon(object, buttons);
-    return;
-  }
-  if (buttons & rf_back_button()) {
-    view = CLOSED;
-    sound(object, SOUND_BACK);
-    return;
-  }
-  if (!count) return;
-  const u32 was = cursor;
-  if (buttons & RF_BUTTON_UP) cursor = cursor ? cursor - 1 : count - 1;
-  if (buttons & RF_BUTTON_DOWN) cursor = cursor + 1 < count ? cursor + 1 : 0;
-  if (cursor != was) sound(object, SOUND_MOVE);
-  if (buttons & rf_confirm_button()) {
-    choice = 0;
-    find_offers(&data()->records[order[cursor]]);
-    view = CHOOSE;
-    sound(object, SOUND_CHOOSE);
-  }
+  run_weapon(object, buttons);
 }
 
-static int at_step(const u8 *object, u32 step) {
-  return object[SMITHY_TASK] == TASK_RUNNING && object[SMITHY_SCREEN] != SCREEN_DECORATIONS &&
-         object[SMITHY_STEP] == step;
+/* "△ Temper" in the box's window, left of its "□ Info", over the smithy's drawing. */
+static void draw_hint(void) {
+  u8 *printer = *rf_printer;
+  if (!printer) return;
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H];
+  const u8 colour = printer[PRINTER_COLOUR];
+  printer[PRINTER_COLOUR] = WHITE;
+  rf_button_hint(printer, HINT_X, HINT_Y, "~B02", RF_HINT_TEXT_X, "Temper");
+  printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
 }
-
-static int weaponcraft(const u8 *object) {
-  return at_step(object, STEP_MENU2) && object[SMITHY_MENU1] == 0;
-}
-
-/* For weapon-tree.c: Weaponcraft keeps its menu, and Create and Improve open the tree. */
-u32 rf_weapon_temper(void) { return 1; }
 
 static int untold(void) {
   if (data()->told) return 0;
@@ -609,7 +523,7 @@ static int untold(void) {
 static const char *const speech[] = {
     "Hold on a moment!\nThat weapon of yours\nhas seen some\nreal hunting.",
     "Look at the grip.\nIt fits your hand\nnow. A weapon like\nthat deserves\na name.",
-    "Choose Weaponcraft,\nthen Temper Weapon,\nand give it one.",
+    "Show it to me in\nImprove Weapon and\nI'll carve it in.",
     "Bring me the finest\nstuff it's made of\nand I'll temper it\nfor you, too.",
     "Mind you, only hunts\nfit for the weapon\ncount. A High Rank\nblade learns nothing\nfrom small fry.",
 };
@@ -655,8 +569,8 @@ static void greet(const u8 *object) {
 /* The name a card's piece was given: only a box slot's, which is what a record is of. */
 static const char *given_name(const u8 *piece) {
   const u32 at = (u32)(piece - (save + SAVE_EQUIPMENT));
-  if (at >= SLOTS * SLOT_BYTES || at % SLOT_BYTES) return 0;
-  const u32 slot = at / SLOT_BYTES;
+  if (at >= EQUIPMENT_SLOTS * EQUIPMENT_BYTES || at % EQUIPMENT_BYTES) return 0;
+  const u32 slot = at / EQUIPMENT_BYTES;
   for (u32 i = 0; i < RECORDS; i++) {
     const weapon_record *r = &data()->records[i];
     if (r->slot == slot + 1 && r->type == piece[1] && r->name[0]) return r->name;
@@ -667,8 +581,8 @@ static const char *given_name(const u8 *piece) {
 /* The equipped weapon's given name, if it is of this type and ID. */
 static const char *equipped_name(u32 type, u32 id) {
   const u32 slot = *(const u16 *)(save + SAVE_EQUIPPED);
-  if (slot >= SLOTS) return 0;
-  const u8 *piece = save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
+  if (slot >= EQUIPMENT_SLOTS) return 0;
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
   if (!piece[0] || piece[1] != type || *(const u16 *)(piece + 2) != id) return 0;
   return given_name(piece);
 }
@@ -698,7 +612,7 @@ static void hook(u8 *arg) {
     if (card_piece) {
       /* Equipment Details' card is of a copy of what the hunter wears. */
       name = given_name(card_piece);
-      if (!name && card_equipped && (u32)(card_piece - (save + SAVE_EQUIPMENT)) >= SLOTS * SLOT_BYTES) {
+      if (!name && card_equipped && (u32)(card_piece - (save + SAVE_EQUIPMENT)) >= EQUIPMENT_SLOTS * EQUIPMENT_BYTES) {
         name = equipped_name(card_piece[1], *(const u16 *)(card_piece + 2));
       }
     } else if (m->site == (u32)rf_card_list_site) {
@@ -713,51 +627,49 @@ static void hook(u8 *arg) {
   }
   u8 *object = (u8 *)m->args[0];
   if (!object) return;
-  if (m->game == rf_tree_draw || m->game == rf_tree_draw_over) {
-    if (!weaponcraft(object)) return;
-    if (m->game == rf_tree_draw) object[SMITHY_ROWS] = GAME_ROWS;
-    if (view != CLOSED) {
-      /* Nothing of the menu behind the windows. */
-      m->handled = 1;
-      m->result = 0;
-    } else if (m->game == rf_tree_draw_over) {
-      draw_row();
-    }
+  if (m->game == rf_tree_draw_over) {
+    if (view == CLOSED && rf_smithy_improve_box(object) && temperable(box_slot(object)) < RECORDS) draw_hint();
     return;
   }
   if (m->game != rf_tree_smithy) return;
   greet(object);
-  /* The windows are over Weaponcraft's menu. */
-  const int second = weaponcraft(object);
-  if (!second) {
+  /* The windows are over Improve's box. */
+  if (!rf_smithy_improve_box(object)) {
     view = CLOSED;
     return;
   }
-  object[SMITHY_ROWS] = GAME_ROWS + 1;
+  const u32 buttons = rf_call8(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0, 0, 0, 0, 0, 0);
   if (view == CLOSED) {
-    if (object[SMITHY_MENU2] == GAME_ROWS &&
-               rf_call8(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0, 0, 0, 0, 0, 0) &
-                   rf_confirm_button()) {
-      view = LIST;
-      cursor = 0;
-      sound(object, SOUND_CHOOSE);
-    } else {
-      return;
-    }
+    if (!(buttons & RF_BUTTON_TRIANGLE)) return;
+    current = temperable(box_slot(object));
+    if (current >= RECORDS) return;
+    choice = 0;
+    find_offers(&data()->records[current]);
+    view = CHOOSE;
+    sound(object, SOUND_CHOOSE);
   } else {
-    run(object, rf_call8(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0, 0, 0, 0, 0, 0));
+    run(object, buttons);
   }
-  /* In place of the smithy's task, on the frame it closes too. */
+  /* In place of the smithy's task, on the frame it closes too, when the box is drawn as its task would. */
   m->handled = 1;
   m->result = 0;
-  if (view != CLOSED) draw();
+  if (view != CLOSED) {
+    draw();
+    return;
+  }
+  rf_call8(rf_tree_draw, (u32)object, DRAW_ARG, 0, 0, 0, 0, 0, 0);
+  rf_call8(rf_tree_draw_over, (u32)object, DRAW_OVER_ARG, 0, 0, 0, 0, 0, 0);
 }
+
+/* For improve-pips.c's filter: whether a box slot's weapon can be tempered, and whether the windows are open. */
+u32 rf_weapon_temperable(u32 slot) { return save && temperable(slot) < RECORDS; }
+u32 rf_weapon_rite_open(void) { return view != CLOSED; }
 
 void rf_weapon_rite_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
   view = CLOSED;
-  cursor = 0;
+  current = 0;
   card_piece = 0;
   card_equipped = 0;
   greeting = 0;

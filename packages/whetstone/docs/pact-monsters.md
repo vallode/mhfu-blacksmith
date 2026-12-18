@@ -52,19 +52,25 @@ attack, or Capture or nothing.
 Cloaked fades every large monster of the quest to a faint shimmer, as
 Chameleos turns invisible, for the whole quest: over about a second to an
 eighth of its opacity, with a slow two-second shimmer over that. It shows
-again, fading back in, while it's down: asleep, knocked out, held by a trap
-(a shock trap's or a capture's hold, `+0x414`, or a pitfall's, `+0x77A`),
-dead or captured. A cloaked monster isn't on the map, painted or not (nor
-for the Bestiary's Sighting and Tracks), has no gauge or crown under
-[Monster health](hud.md#monster-health), and the
-[Target camera](camera.md#target-camera) can't turn to it. It's offered on
-any quest with a large monster, at the weight of its hardest one, so a harder
-monster pays more: 1 for the dromes, Yian Kut-Ku, Bulldrome, King
-Shakalaka, Vespoid Queen, Daimyo Hermitaur, Gypceros, Hypnocatrice,
-Congalala and Blangonga; 3 for Rajang (and Furious), Tigrex, Nargacuga,
-Akantor, Ukanlos, Yian Garuga (and Scarred), Gold Rathian, Silver Rathalos,
-Black Diablos, White Monoblos and the elder dragons; 2 for the rest
-(`cloak_weight` in `blob/pact-quest.c`, by emID).
+again, fading back in, while it's down: asleep, paralysed, knocked out (the
+ailment, `+0x521`), held by a trap, dead or captured. A trap's hold sets a
+byte to 5 each frame, which then counts down by itself: `+0x5F0` in a pitfall,
+`+0x5F2` in a shock trap or a capture's collapse (either is the game's own
+"already in a trap", EU 0x09AD8588). A Diablos stuck in the ground by a Sonic
+Bomb is in no trap: it's a reaction (action group 4) with frames left at
+`+0x77A`. The shock trap's own frames, `+0x414`, can't tell: every timed move
+counts there, and one cut short by a stagger leaves its rest behind for as
+long as no other timed move runs. A cloaked monster isn't on the map, painted
+or not (nor for the Bestiary's Sighting and Tracks), has no gauge or crown
+under [Monster health](hud.md#monster-health), and the [Target
+camera](camera.md#target-camera) can't turn to it. It's offered on any quest
+with a large monster, at the weight of its hardest one, so a harder monster
+pays more: 1 for the dromes, Yian Kut-Ku, Bulldrome, King Shakalaka, Vespoid
+Queen, Daimyo Hermitaur, Gypceros, Hypnocatrice, Congalala and Blangonga; 3
+for Rajang (and Furious), Tigrex, Nargacuga, Akantor, Ukanlos, Yian Garuga
+(and Scarred), Gold Rathian, Silver Rathalos, Black Diablos, White Monoblos
+and the elder dragons; 2 for the rest (`cloak_weight` in `blob/pact-quest.c`,
+by emID).
 
 Chameleos's own cloak can't be lent: it's in its model. Some of its meshes
 carry a draw callback (the EBOOT's per-mesh dispatcher, EU 0x088C7B68,
@@ -105,8 +111,9 @@ knows its way about; it starts where that quest starts it, at the quest's
 own level. It's never the quest's own species, nor Fatalis or a siege
 monster (Lao-Shan Lung, Ashen, Shen Gaoren, Yama Tsukami). It isn't offered
 on a Training School, Challenge, Treasure or Subjugation quest, online, nor
-where the quest's second goal is taken or a monster is already out beside
-the first (a quest of two at once). No window holds it with Break (whose goal
+where the quest's second goal is taken, a monster is already out beside
+the first (a quest of two at once), or the first goal is a Paw Pass Ticket's
+(a horde quest, which time over wins). No window holds it with Break (whose goal
 it takes) or Unseen, nor with Capture or nothing where it can't be captured.
 
 The game runs a quest's large monsters as two tracks (quest `+0x768` and
@@ -116,21 +123,27 @@ starts (EU 0x08869904, after the departing load), the tracks are cleared and
 filled from the tables (0x0886DB0C); the memory for each track's models and
 sounds is set aside, sized for its largest (0x08870D40, 0x08871DCC); and the
 overlay that the first wave's preload list names is loaded (0x08871444).
-Every frame (0x0886A648, called from 0x0886B2F4), a track whose unit slot is
-empty and whose current wave isn't loaded yet (its "load requested" byte,
-`+0x25` + the wave, still 0) has that wave's species loaded and spawned: both
-tracks' first monsters come out that way.
+As the quest's opening fades in, the quest start's spawn (0x08871BC4, called
+from `game_task`) spawns every record on the first wave's list at once: both
+tracks' first monsters come out that way. Every frame after (0x0886A648,
+called from 0x0886B2F4), a track whose unit slot is empty and whose
+current wave isn't loaded yet (its "load requested" byte, `+0x25` + the
+wave, still 0) has that wave's species loaded and spawned: the waves after
+the first.
 
 So the monster has to be in the file before the quest starts, which is
 before the window opens. It's picked when the quest is departed on (the
 quest load hook), and goes on track 1 of a quest whose tables never use it:
 the file's tables point at a copy whose first wave has a second record (the
 offsets wrap round to the blob's memory, as the details' do), and its
-preload list names it too. Until the pact is sealed it's held: the per-frame
-call comes through hook 8, which keeps track 1's "load requested" byte set.
-Sealed with the pact, the byte is cleared, and the game loads and spawns it
-as it would any second monster, in under a second. Without the pact, or on a
-quest whose window doesn't open, the track is emptied. The pact's own
+preload list names it too. Until the pact is sealed it's held, at both
+calls, which come through hook 8: the quest start's spawn runs with the
+copy's list ended after the quest's own record (and the record put back for
+track 1 after), and the per-frame call with track 1's "load requested" byte
+set. Sealed with the pact, the byte is cleared, and the game loads and
+spawns it as it would a second wave's monster, a second or two later.
+Without the pact, or on a quest whose window doesn't open, the track is
+emptied. The pact's own
 readings of the quest's monsters (Cloaked's weight, the rewards, Capture or
 nothing) leave it out until it's out.
 
@@ -143,6 +156,28 @@ and second sound files are no larger than the largest of that map's quests
 with both tracks in use take; a map with no such quest (the arenas) takes no
 Added monster. The finder and the tables work on EU, US, JP and FUC.
 
+Its track's model also takes one of the four model slots the game shares
+between the large monsters and an area's small monsters (EU 0x08870E88
+loads an area's preload list into the slots the tracks leave), from the
+quest's start, whether the pact is taken or not. So it's only added where
+every group of small monsters the quest's file lists, in each spawn set and
+area, names two species or fewer. An area that needed a third (Jungle
+Menace's area of Vespoids, Hermitaurs and Felynes) loaded one species
+too few, and the game's spawn, which doesn't check, crashed reading its
+model as the hunter went in.
+
+Its model and sound, loaded from the quest's start, also take room in the
+game's load arena, which the stage and an area's small monsters share, with
+little to spare: about 580 KB in a quest with small monsters. So no area
+loads more than the disc's own quests load there. A stage's room is the most
+any of them loads while the hunter is in it: both tracks' largest model and
+sound, and the models of the area's largest group of small monsters. The
+monster is only added where, in every spawn set and area of the quest, the
+quest's own monster, the Added monster and that area's small monsters stay
+within the stage's room. Without it (2026.12.16), a quest whose areas hold
+large small monsters, like the Desert's Cephalos or the Swamp's Conga, froze
+or crashed as the hunter went into one, the pact taken or not.
+
 ## Infested
 
 Infested ("Infested: small monsters keep coming", weight 2) keeps the quest's
@@ -153,7 +188,7 @@ out, however many are killed; where an area has groups that follow one
 another, the earlier ones run out as they would, so the next comes, and the
 last never does. And every area the map has small monsters in,
 in any of the disc's quests, has them in this one, but the Base Camp: an
-area the quest leaves empty gets the group the map's quests put there most
+area the quest leaves empty (or lists with none in it) gets the group the map's quests put there most
 (`src/patches/pact-infest.ts`), 24 areas a map at most. The map's
 herbivores (Kelbi, Mosswine, Aptonoth, Apceros, Anteka, Popo) become its
 most common small monster that attacks: a raptor or pelagus where the map
@@ -166,8 +201,14 @@ and 61000–61999, header ranks 3 and 4), where a goal is to hunt a small
 monster or one of the header's two triggers (`+0x28`, `+0x30`) counts a
 small monster's kills (more would only help: quests 10 and 1018 deliver
 what such a trigger lets out), on Snappy Litter! or an endless hunt (whose
-own monsters need the free slots, as Added monster leaves them be), nor
-where small monsters would be in one area at most.
+own monsters need the free slots, as Added monster leaves them be), against
+a siege monster (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren, Yama
+Tsukami) or on their maps, the Fortress and Tower 2 (no quest there has small
+monsters in more than one area, so there are none to copy), nor where small monsters would be in
+one area at most. Nor beside an Added monster the quest holds (see Added
+monster): its model and sound are loaded whether its pact is taken or not,
+and its room was measured against the quest's own small monsters, which
+Infested swaps for others and adds to.
 
 How the game runs them (EU EBOOT):
 

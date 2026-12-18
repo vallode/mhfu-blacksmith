@@ -142,6 +142,56 @@ ran the box's menu without it and the game jumped to 0 (the farm's and the
 hall's boxes, on a FUComplete disc with that option). With the hook, either
 way the box opens, and in the hall both pass `farm` 0.
 
+### Online: a change reaches the records
+
+The game never expects equipment to change in an online hall, so a change
+there (Change Equipment, or the [Hall smithy](#hall-smithy) improving what's
+worn) reached only the save and the town's hunter. A hunter's record in the
+players table (`+0x10` to `+0x8B`) is sent when they join a hall and kept
+in the net manager's member lists (`*0x09A0B544` `+0x57C`, `+0x89C`,
+`+0xBC0`, 0xC8 a member, the record's `+0x10` on at the member's `+0x20`),
+and a quest builds every hunter, the local one too, from those lists. So the
+quest's hunter got the old weapon's class with the new one's model: a player
+who changed from a Long Sword to a Heavy Bowgun had the spirit gauge and a
+sharpness bar on a bowgun, and the others' games kept the Long Sword.
+
+The record's equipment, `+0x2C` to `+0x77` (a word, then the weapon and the
+five armour pieces, 12 bytes each), is the save character's `+0x1C` to
+`+0x67` byte for byte, as the game's fill of record 0 copies it (EU
+0x08852A60). With [online play](multiplayer.md#online-play) on, each frame
+in an online hall the blob puts the save's into the local hunter's record
+when they differ, and into that hunter's members (found by the record's
+hunter ID, `+0x81`, 8 bytes), and says it on a PDP socket of its own (port
+20106, beside the game's and the [Wardrobe](items.md#wardrobe)'s 20102):
+broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
+(a broadcast isn't answered, and one could be lost) and then every 2 s for
+anyone who joined since. A hunter hearing a change checks it's the game's
+(each piece absent, or present with its part's box type, armour 0 to 4 by
+part, 5 a Blademaster's weapon, 6 a Gunner's, and an ID inside its table,
+the largest in `data/` plus one), writes it into that hunter's members and
+record and has the hall respawn them with the lobby's spawn request (the
+Wardrobe's), so their new weapon and armour are drawn. In a quest only the
+members take it; while the local hunter is between units in the hall (its
+own respawn) the record takes it and the respawn waits.
+
+Members are told apart by their MAC (the member's `+0`, the packet's
+sender) as well as the hunter ID, which two players share when they play
+copies of one save.
+
+A change made and departed on within a few frames, with all five packets
+lost, still reaches the others' quest with the old equipment: the repeat
+every 2 s stops once the quest starts, and a quest takes no changes.
+
+Seen on EU with two headless instances on a local server, Hall 01: the
+second instance's weapon changed from a Blademaster's to a gun (save only, as
+Change Equipment writes it); its own record and members took it, the first
+instance's record, members and respawned hunter took it, and in the posted
+G quest both games built it with the gun (no sharpness bar, a bowgun's
+icon in the party list). Again with both instances on one save (one
+hunter ID): each game changed only the changer's members and record, told
+apart by MAC (the packet's sender is the member's `+0`), and respawned them
+with the gun.
+
 ## Hall smithy
 
 `hall.smithy`: the crate at the front of the Gathering Hall (towards the
@@ -292,26 +342,52 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   destination stage, `+2` flags; EU 0x09B03F78, entries 2 and 3 on every
   disc; a stage overlay's door point names its entry at `+0x16`) skips both
   unloading the old pack (EU 0x09A71614) and loading the new one
-  (EU 0x09A6D1DC). So after walking in from the village, the House draws
-  from `st139.pac`. The patch clears that bit on both doors, so each stage
-  loads its own pack like the Gathering Hall and Pokke Farm doors do, and
-  the House meshes and walls in `st139.pac` are free to change. Without
-  this, the House lost its Item Box, a wall's textures and its collision
-  once the hunter came in from the village (seen on FUC, 2026-12-01).
-- The patch narrows `mesh[19]` to draw only group 1, rotates and translates
-  its vertices to the village square, mirrors its wood-textured front/side
-  body panels plus a back lid closure into `mesh[19]` group 0's unused
-  display-list space (`193` vertices, `119` triangles) so every side is
-  solid, and repurposes 6 unused House wall triangles and 2 unused House
-  spatial-grid donor cells in `HITS` into a 3-sided solid collision box in
-  cells `(20, 17)` and `(20, 18)`.
-- `overlay/stage139.ovl` shifts its 4 emitters, dynamic PMO transforms and
-  5 dynamic render entries into the 96-byte zero slack before the static
-  constructor (`+0x7A0..+0x7FF`), leaving `.text`, `StageInfo` and
-  `RenderInfo` in place, to add a 7th interaction point (`type = 6` at
-  `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
-  static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
-  PPSSPP on the EU disc.
+  (EU 0x09A6D1DC). So after walking in from the village the House draws
+  from `st139.pac`, and after the Gathering Hall or the Farm the village
+  draws from `st066.pac`. The patch keeps the bit, so there's no load
+  between them, and gives both packs the same edits, none of them to
+  anything either stage draws. (Its first version moved the House's own
+  chest and walls, which took them from the House once the hunter came in
+  from the village, seen on FUC, 2026-12-01; until 2026-12-16 the patch
+  cleared the bit instead.)
+- The stage renderer (EU 0x088C7914 static list, 0x088C7CDC dynamic list)
+  draws its static list from `entry[0]` and its dynamic list from
+  `entry[2]`. A list entry is `[0]` type, `[1]` flags, `[2]` alpha-test
+  reference, `[3]` mesh, then a pointer to the type's parameters. Type 5
+  (EU 0x088C859C) draws a mesh scaled, turned about one axis and moved:
+  `{u16 axes (2 = Y), f32 angle in radians at +4, position at +0x10, scale
+at +0x20}`, with the turn `x' = x cos + z sin`, `z' = -x sin + z cos` and
+  the move not turned. Traced headless, the village draws `entry[2]`'s
+  meshes 0-10, 18 and 19 and the House 9 and 13-17: meshes 11 and 12
+  (House-coordinate props, 2,288 bytes of display lists and data, each
+  with a material nothing else uses) are drawn by neither.
+- At stage load each model copies its display lists, from `dlBase` to its
+  end, into VRAM, `entry[2]`'s straight after `entry[0]`'s, and the GE
+  draws from those copies. So a group in `entry[2]` reaches `entry[0]`'s
+  display lists at `offset - entry[0]'s length` (negative).
+- `entry[2]`'s mesh 11 becomes the chest: group 0 points at the House
+  chest's display list in `entry[0]` (`mesh[19]` group 1, 168 vertices,
+  105 triangles, unchanged), and group 1, mesh 12's, holds new back and
+  side panels (mirrored from its wood-textured front and sides, plus a back
+  lid closure) in meshes 11 and 12's own bytes, which the House never
+  needed. Both their materials take the chest's (texture already in the
+  pack's `.TMH`).
+- `HITS` (`entry[5]`'s first sub-file) is one grid of 501-unit cells for
+  both stages, each slot holding its list of triangles, every empty cell
+  with its own 4-byte end mark. Giving the empty cells one shared end mark
+  frees about 5 KB, so the triangles move up and 6 more go after them: a
+  3-sided box (front, north, south; its back is the village wall) listed
+  in cells `(20, 17)` and `(20, 18)`. Every other cell keeps its triangles.
+- `overlay/stage139.ovl` moves its 4 emitters, its dynamic draw parameters
+  and its 5 dynamic draw entries (their only references are `StageInfo`
+  and `RenderInfo`), using the 96-byte zero slack before the static
+  constructor (`+0x7A0..+0x7FF`), to add a 7th interaction point (`type = 6`
+  at `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 6th
+  dynamic draw entry (`0x0B800005`: type 5, `entry[2]`'s mesh 11) scaled by
+  `entry[0]`'s scale over `entry[2]`'s, turned by 3π/4 and moved to the
+  square. Checked headless on the EU disc (2026-12-16): the chest draws as
+  before, and the House, entered from the village with the pack kept, has
+  its own Item Box and walls.
 
 ## Pokke Village at night
 
@@ -448,11 +524,48 @@ after saving in bed or finishing a quest and returning to town, with zero
     `tex[36]` (gone by night). The rainbow's alpha goes too, since it is
     alpha blended. It has no fire, so no glows or mist, and no stars or
     moon: its sky is overcast, and they don't show through it.
-  - The Kitchen keeps its fire and stays the warmest room. Only the view
+    Fireflies take their place (`emit_fireflies`, Layer 5's tail): 48
+    additive glows, a pale hot core in a soft green halo that widens as the
+    fly brightens, most of them about the hunter's head, many floating
+    higher, up to about twice the hunter's height, and a few low over the
+    grass, each drifting on smooth noise and flashing on its own beat
+    every three to five seconds, with a faint ember between flashes. They
+    keep their place in the world within a square 3200 units across that
+    wraps around the hunter, so walking passes them by; they fade out
+    towards its edge, where one leaving comes back on the far side. Their
+    height is taken over the hunter's feet, eased so a step up or down
+    doesn't lift them all at once. They light the characters too, on GE light 3, which
+    the game never uses (the moon keeps lights 0-2): Layer 5's head turns it
+    on as a green point light at the fly that lights the hunter the most,
+    and after each of the game's light writers it is that fly again until
+    the character's world matrix is in the list, when it becomes the fly
+    that lights that character the most (`choose_fly`), as the village's
+    fires do. The choice changes only where two flies light a character the
+    same, so the light never jumps in strength. It is half as strong 80
+    units from the fly and gone within a few metres, so only a fly close by
+    shows on armour. Layer 5's tail turns it off before drawing the flies.
+  - The Kitchen keeps its fire and stays the warmest room. The view
     through its windows is graded (static `mesh[0..1]`: the mountain
-    backdrop `tex[13]` and `tex[20..28]`), the sunbeams `tex[42]` go, the
-    room's vertex colours dim a little towards warm, and the light on the
-    hunter and the chefs dims and turns to firelight.
+    backdrop `tex[13]` and `tex[20..28]`), as are the icicles hanging
+    outside them (`tex[18]`), the sunbeams `tex[42]` go, the room's vertex
+    colours dim a little towards warm, and the light on the hunter and the
+    chefs dims and turns to firelight. The room's vertex colours (static
+    `mesh[2..6]`) hold the snow light falling in at its openings by day,
+    bright and blue, which a flat dimming left looking like day behind the
+    notice board. A vertex bluer than red loses its blue and its
+    brightness above the room's shade first (`room_shade`); the rest, the
+    fire's side among it, only dims. Three in four of those vertices are a
+    single 4-bit step bluer than red, so one step takes most of the change.
+  - Palettes are graded in whichever of the GE's four formats they are
+    kept in (`read_entry`, `write_entry`). Most are RGBA8888, but a few are
+    RGBA5551: the Kitchen's snowy greenery outside, `tex[22]`, which shows
+    as a strip beside the notice board, and the Farm's `tex[39]`, the wood
+    of two of its props (dynamic `mesh[9]` and `mesh[68]`). The Hall's
+    three (`tex[6]`, `tex[7]`, `tex[23]`) are kept as by day. Those are the
+    only 16-bit palettes in the stage packs. In 16 bits the sky, the baked
+    shadows and what goes black are left: their few dark steps or faint
+    alpha would not survive 5 bits or a 1-bit alpha. An entry is written
+    back to its nearest step, so it isn't darkened by the rounding.
   - The Gathering Hall is torchlit by day already, so its fog and lights
     stay. What goes dark is the daylight: the mountains past its doorways
     (`tex[1]`, static `mesh[0]`), the snow outside (`tex[20]`), the light
@@ -490,11 +603,16 @@ after saving in bed or finishing a quest and returning to town, with zero
   saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when
   `stay-in-bed` is off), rolling a 1-in-3 chance stored in
   `rf_save_data()->village_night`.
-- `overlay/lobby_task.ovl`: clears `DOOR_KEEP_MAP_PACK` (`0x08`) on the
-  Village ↔ House doors (reusing `village-chest.ts`'s `findHouseDoors` /
-  `applyHouseDoors`) so stepping outside after sleeping in bed reloads
-  `stage/st139.pac` fresh from `DATA.BIN` and immediately reflects a
-  Day ↔ Night transition, while entering the Hunter's House (`stage == 0x42`)
+- `lobby_task`'s Village ↔ House doors keep the shared map pack
+  (`DOOR_KEEP_MAP_PACK`, `0x08`, found by `village-chest.ts`'s
+  `findHouseDoors`) by day, as on a plain disc. The blob clears the bit in
+  memory (`night_doors`, externs `rf_night_door_a` and `_b`) while the
+  loaded pack was graded for night or once a night is rolled, and sets it
+  again otherwise, each time a pack loads and at each roll, only while the
+  entry still names its stage (`lobby_task` is loaded). So by night each
+  stage loads its own pack and is graded as itself, stepping outside after
+  sleeping in bed shows Day ↔ Night at once, and entering the Hunter's
+  House (`stage == 0x42`)
   at night keeps the interior warm, darkens only the outdoor window view
   (`tex[14, 15, 17, 40]` and `mesh[15..17]`), clears daytime window
   sunrays (`tex[37]`), and draws the 3D starfield through the window.

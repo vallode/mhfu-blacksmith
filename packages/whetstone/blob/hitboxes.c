@@ -10,6 +10,7 @@
  * nothing here may use a double. Floats are never live across a game call:
  * the shapes are worked out into `strips` first, then drawn.
  */
+/* @fpu: projects 3D shapes */
 #include "rf.h"
 #include "rf-util.h"
 
@@ -53,10 +54,6 @@ static u32 on(void) {
 #define JOINT_LINE 0x7e  /* from POSITION to POSITION_END */
 #define JOINT_POINT 0x7f /* offsets from POSITION */
 #define MAX_SHAPES 16
-
-/* Monsters (game_sub's shape placing, EU 0x09C37798, reads these). */
-#define SLOTS 20
-#define SCALE 0x220
 
 /* The screen, and the near plane in front of the camera. */
 #define WIDTH 480.0f
@@ -244,7 +241,7 @@ static void shape(const u8 *renderer, const u8 *attack, const u8 *m, const u8 *s
     const u8 *joints = *(u8 *const *)(m + UNIT_JOINTS);
     if (!joints) return;
     const float *matrix = (const float *)(joints + joint * JOINT_BYTES + JOINT_MATRIX);
-    radius *= *(const float *)(m + SCALE);
+    radius *= *(const float *)(m + UNIT_SCALE);
     capsule(renderer, transform(matrix, start), transform(matrix, end), radius);
   }
 }
@@ -261,7 +258,7 @@ static void draw(u8 *hud) {
   for (u8 *attack = *(u8 **)(pool + ATTACK_LIST); attack && guard < 64;
        attack = *(u8 **)(attack + NEXT), guard++) {
     if (attack[STATE] != STATE_LIVE || attack[OWNER_NONE] == 0xff || !attack[OWNER_MONSTER]) continue;
-    if (*(u16 *)(attack + AREA) != area || attack[OWNER_SLOT] >= SLOTS) continue;
+    if (*(u16 *)(attack + AREA) != area || attack[OWNER_SLOT] >= MANAGER_SLOTS) continue;
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + attack[OWNER_SLOT] * 4);
     const u8 *s = *(u8 **)(attack + SHAPES);
     if (!m || !s) continue;

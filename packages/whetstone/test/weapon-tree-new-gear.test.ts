@@ -11,6 +11,7 @@ import {
   CROSS,
   EXTERNS,
   GS,
+  MELEE,
   NAMED,
   NEW_GEAR_EXTERNS,
   NEW_SEEDED,
@@ -44,15 +45,24 @@ test("new gear: what's listed on the first visit is taken as seen", () => {
 });
 
 test("new gear: a weapon newly listed has a badge in the first menu and the tree, and SELECT lists only it", () => {
-  const hidden = new Set([2]); // Lone Blade's create entry
-  const s = smithy({ newGear: {}, unlisted: (table, entry) => table === 1 && hidden.has(entry) });
+  // Lone Blade's key material, not yet found.
+  const hidden = new Set([102]);
+  const melee = MELEE.map((w) =>
+    w.id === 9 ? { ...w, create: [[102, 1]] as [number, number][] } : w,
+  );
+  const s = smithy({ newGear: {}, melee, unfound: (item) => hidden.has(item) });
   s.frame();
   hidden.clear();
   // Into the tree and back: counted again.
   s.frame(CROSS);
   s.frame(CIRCLE);
+  // Create Weapon's, in Weaponcraft's menu, and Weaponcraft's in the first.
   let f = s.frame();
   assert.deepEqual(badges(f.placed), [rowBadge(0)]);
+  f = s.frame(CIRCLE);
+  f = s.frame();
+  assert.deepEqual(badges(f.placed), [rowBadge(0)]);
+  s.frame(CROSS);
   f = s.frame(CROSS);
   // Its row's and its class's.
   assert.equal(f.prints.filter((p) => p === "NEW").length, 2);
@@ -93,6 +103,7 @@ const ARMOR: Armor[] = [
 /** The smithy at Armorcraft's part menu, Blademaster's armor, with everything listed new. */
 function armorcraft(seeded = 3, newGear: { armor?: Armor[]; tree?: boolean } = {}) {
   const s = smithy({ newGear: { armor: ARMOR, seeded, ...newGear } });
+  s.cpu.setU8(OBJECT + 0x21, 1);
   s.cpu.setU8(OBJECT + 0x24, 1);
   const f = s.frame();
   s.cpu.setU8(OBJECT + 0x21, 3);

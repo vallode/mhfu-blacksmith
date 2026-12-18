@@ -1,7 +1,7 @@
 /**
  * Builds the Whetstone web app into dist/: its pages (index.html, the about
  * page; faq.html; patch-notes.html, the releases' notes, from whetstone's
- * RELEASES; and build.html, the builder), each with style.css inlined,
+ * RELEASES; roadmap.html, from roadmap.ts; and build.html, the builder), each with style.css inlined,
  * the builder's app.js and worker.js, and the few images and the font it
  * shares with the MHFU Blacksmith site. The masthead's wordmark
  * (whetstone.png) spells WHETSTONE from the game's title-screen alphabet, and
@@ -17,20 +17,26 @@
  *   pnpm build
  *
  * The link-preview tags need absolute URLs, so `%SITE_URL%` in the pages is
- * filled in, and the picture they show (social-card.png, drawn by
- * social-card.mts) is copied in.
+ * filled in, as are `%CARD%` and `%CARD_ALT%`, the picture they show and its
+ * alt text: social-card.png (drawn by
+ * social-card.mts), or on the patch notes a release's own, drawn here
+ * (release-card.ts).
  *
  * It imports TypeScript (whetstone), so it runs under tsx:
  * `node --import tsx build.mjs`.
  */
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import postcss from "postcss";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { shimmed } from "./bundle.ts";
+import { escape } from "./html.ts";
 import { patchNoteReleases, patchNotesHtml, releasePage, releaseTitleHtml } from "./patch-notes.ts";
+import { releaseCard, releaseCardAlt } from "./release-card.ts";
+import { roadmapHtml, roadmapUpdatedHtml } from "./roadmap.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
@@ -52,23 +58,25 @@ await build({
 // Parsed rather than pattern-matched, so the file's formatting doesn't matter.
 const globals = postcss.parse(readFileSync(path.join(site, "src", "app", "globals.css"), "utf8"));
 
-/** The site's design tokens: every custom property declared directly in its `@theme` block. */
+/** The site's design tokens: every custom property declared directly in its `@theme` block, with its value. */
 function siteTokens() {
   let theme;
   globals.walkAtRules("theme", (rule) => {
     theme = rule;
   });
   if (!theme) throw new Error("Couldn't find the @theme block in globals.css");
-  const tokens = (theme.nodes ?? [])
-    .filter((node) => node.type === "decl" && node.prop.startsWith("--"))
-    .map((decl) => `${decl.prop}: ${decl.value};`);
-  if (!tokens.some((t) => t.startsWith("--color-stat:"))) {
+  const tokens = new Map(
+    (theme.nodes ?? [])
+      .filter((node) => node.type === "decl" && node.prop.startsWith("--"))
+      .map((decl) => [decl.prop, decl.value]),
+  );
+  if (!tokens.has("--color-stat")) {
     throw new Error("The @theme block in globals.css has no colour tokens");
   }
   return tokens;
 }
 
-/** The image of one of the site's `@utility` rules (its in-game frames and divider). */
+/** The image of one of the site's `@utility` rules (its in-game frames and chain). */
 function utilityImage(name) {
   let url;
   globals.walkAtRules("utility", (rule) => {
@@ -84,11 +92,13 @@ function utilityImage(name) {
 const images = {
   "--image-card-frame": utilityImage("card-frame"),
   "--image-card-frame-teal": utilityImage("card-frame-teal"),
-  "--image-divider": utilityImage("divider-tile"),
+  // For the link-preview pictures (social-card.mts).
+  "--image-divider-tile": utilityImage("divider-tile"),
 };
+const tokens = siteTokens();
 const rootRule = [
   ":root {",
-  ...siteTokens().map((t) => `  ${t}`),
+  ...Array.from(tokens, ([name, value]) => `  ${name}: ${value};`),
   ...Object.entries(images).map(([name, url]) => `  ${name}: url("${url}");`),
   "}",
 ].join("\n");
@@ -115,7 +125,7 @@ const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 
 /**
- * The pages: the about page, the FAQ, the patch notes, the builder, and the invite gate the
+ * The pages: the about page, the FAQ, the patch notes, the roadmap, the builder, and the invite gate the
  * Worker serves in place of the builder until a visitor unlocks it. Each gets
  * head.html and masthead.html in place of its <!--HEAD--> and <!--MASTHEAD-->,
  * and its own link in the masthead marked as the current page. They sit side
@@ -125,14 +135,62 @@ const pages = {
   "index.html": "./",
   "faq.html": "faq.html",
   "patch-notes.html": "patch-notes.html",
+  "roadmap.html": "roadmap.html",
   "build.html": "build.html",
   "invite.html": "build.html",
 };
-/** One more page per release, from the patch notes page: [file, its release's version]. */
-const releasePages = patchNoteReleases(RELEASES).map((r) => [releasePage(r.version), r.version]);
-for (const [page, href, version] of [
-  ...Object.entries(pages).map(([page, href]) => [page, href, undefined]),
-  ...releasePages.map(([page, version]) => [page, "patch-notes.html", version]),
+/**
+ * What's written out at build time, by source page: each mark it must have
+ * and what goes in its place, given the release a release's page is for.
+ */
+const generated = {
+  "patch-notes.html": { "<!--RELEASES-->": (version) => patchNotesHtml(RELEASES, version) },
+  "roadmap.html": {
+    "<!--ROADMAP-->": () => roadmapHtml(),
+    "<!--UPDATED-->": () => roadmapUpdatedHtml(),
+  },
+};
+
+// ---------------------------------------------------------------- the link-preview pictures
+
+/**
+ * Writes a picture into dist/images/. Gives its path, with a hash of its
+ * content as Discord and others keep a picture by its address, and its alt.
+ */
+function writeCard(name, bytes, alt) {
+  mkdirSync(path.join(dist, "images"), { recursive: true });
+  writeFileSync(path.join(dist, "images", name), bytes);
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+  return { src: `images/${name}?v=${hash}`, alt };
+}
+/** The value of one of the site's colour tokens ("gem-cyan"). */
+function siteColor(token) {
+  const value = tokens.get(`--color-${token}`);
+  if (!value) throw new Error(`globals.css has no --color-${token}`);
+  return value;
+}
+const socialCard = writeCard(
+  "social-card.png",
+  readFileSync(path.join(web, "social-card.png")),
+  "Whetstone: a Monster Hunter Freedom Unite overhaul. Perks, Challenges, Expanded Online, QoL.",
+);
+/** One more page per release, from the patch notes page, newest first: [file, its release's version, its card]. */
+const releasePages = [];
+for (const release of patchNoteReleases(RELEASES)) {
+  const page = releasePage(release.version);
+  const card = writeCard(
+    page.replace(/\.html$/, ".jpg"),
+    await releaseCard(release, siteColor),
+    releaseCardAlt(release),
+  );
+  releasePages.push([page, release.version, card]);
+}
+/** The pages with a picture other than social-card.png: the list of releases has the newest's. */
+const cards = { "patch-notes.html": releasePages[0]?.[2] };
+
+for (const [page, href, version, card = socialCard] of [
+  ...Object.entries(pages).map(([page, href]) => [page, href, undefined, cards[page]]),
+  ...releasePages.map(([page, version, card]) => [page, "patch-notes.html", version, card]),
 ]) {
   const source = readFileSync(path.join(web, version ? "patch-notes.html" : page), "utf8")
     .replace(/Patch notes — Whetstone/g, version ? `${version} — Patch notes — Whetstone` : "$&")
@@ -178,16 +236,21 @@ for (const [page, href, version] of [
   if (page === "invite.html" || page === "build.html" || !production) {
     pageHead += '\n<meta name="robots" content="noindex" />';
   }
-  // The patch notes page's releases, written out at build time (patch-notes.ts).
-  if (page.startsWith("patch-notes") && !source.includes("<!--RELEASES-->"))
-    throw new Error(`${page} has no <!--RELEASES-->`);
-  const html = source
-    .replace("<!--RELEASES-->", () => patchNotesHtml(RELEASES, version))
+  let html = source;
+  for (const [mark, render] of Object.entries(
+    generated[version ? "patch-notes.html" : page] ?? {},
+  )) {
+    if (!html.includes(mark)) throw new Error(`${page} has no ${mark}`);
+    html = html.replace(mark, () => render(version));
+  }
+  html = html
     .replace("<!--HEAD-->", pageHead)
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
     .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`)
-    .replaceAll("%SITE_URL%", siteUrl);
+    .replaceAll("%SITE_URL%", siteUrl)
+    .replaceAll("%CARD%", card.src)
+    .replaceAll("%CARD_ALT%", escape(card.alt));
   writeFileSync(path.join(dist, page), html);
 }
 
@@ -245,10 +308,8 @@ copyFileSync(
   fileURLToPath(import.meta.resolve("whetstone/assets/ICON0.PNG")),
   path.join(dist, "images", "ICON0.PNG"),
 );
-// The link-preview picture (og:image), drawn by social-card.mts.
-copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
-// What crawlers may fetch: the about page, FAQ and patch notes. The builder sits behind the invite gate.
+// What crawlers may fetch: the about page, FAQ, patch notes and roadmap. The builder sits behind the invite gate.
 writeFileSync(
   path.join(dist, "robots.txt"),
   production
@@ -261,10 +322,19 @@ writeFileSync(
     "/",
     "/faq",
     "/patch-notes",
+    "/roadmap",
     ...releasePages.map(([page]) => `/${page.replace(/\.html$/, "")}`),
   ]
     .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
     .join("")}</urlset>\n`,
+);
+// The releases, which Whetstone's ad hoc server reads to tell a disc that a newer one is out
+// (apps/adhoc-server/src/releases.ts): their versions, newest first.
+writeFileSync(
+  path.join(dist, "releases.json"),
+  JSON.stringify({
+    releases: RELEASES.map((release) => release.version),
+  }),
 );
 // Response headers and redirects for Cloudflare (see the files).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));

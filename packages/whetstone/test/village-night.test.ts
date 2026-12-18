@@ -11,6 +11,7 @@ import {
   LIGHT_WRITER_SIGNATURES,
   villageNightObjects,
 } from "../src/patches/village-night.js";
+import { saved } from "./save-data.js";
 import { GAME_TASK, HUD, HUNTER, SAVE, bootBlob, overlayOf } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
 
@@ -56,6 +57,10 @@ const VOLUME_TARGET = 0x08882c24;
 const CALL_PLAY = 0x09a74920;
 /** What the stand-in writers put in the list, so a test can tell where theirs ends. */
 const GAME_LIGHTS = 0x5f000000;
+// lobby_task's Village -> House and House -> Village door entries (EU's +0x2C and +0x40 into the table).
+const DOOR_TABLE = 0x09b03f78;
+const DOOR_A = DOOR_TABLE + 2 * 20 + 2;
+const DOOR_B = DOOR_TABLE + 3 * 20 + 2;
 
 const fbits = (v: number) => {
   const b = Buffer.alloc(4);
@@ -169,7 +174,11 @@ function makeMinimalTmh(count: number): Buffer {
   return Buffer.concat([hdr, ...imgs]);
 }
 
-function makeSyntheticSt139Pac(shape = { staticMeshes: 22, dynamicMeshes: 20, textures: 42 }): {
+function makeSyntheticSt139Pac(
+  shape = { staticMeshes: 22, dynamicMeshes: 20, textures: 42 },
+  /** Static mesh 4's vertices, in place of the Item Shop's two. */
+  roomVertices?: { color: number; pos: [number, number, number] }[],
+): {
   pac: Buffer;
   shopVertOff: number;
   roofVertOff: number;
@@ -184,7 +193,7 @@ function makeSyntheticSt139Pac(shape = { staticMeshes: 22, dynamicMeshes: 20, te
         4,
         {
           blend: 0xdf000032,
-          vertices: [
+          vertices: roomVertices ?? [
             { color: 0xfccc, pos: [10960, -600, 9208] }, // Item Shop interior (below max_y -480)
             { color: 0xfccc, pos: [10960, -250, 9208] }, // Shop roof (above max_y -480)
           ],
@@ -251,6 +260,8 @@ function setupRuntime() {
       rf_night_music: MUSIC_GLOBAL,
       rf_night_play: PLAY_TARGET,
       rf_night_volume: VOLUME_TARGET,
+      rf_night_door_a: DOOR_A,
+      rf_night_door_b: DOOR_B,
     },
     hooks: {
       originals: [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
@@ -510,8 +521,8 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   const { cpu, blob, hooks } = setupRuntime();
   const initPacStub = hooks.calls[2]!;
   const rollFn = blob.symbols.get("rf_village_night_roll")!;
-  const load = (stage: number, shape?: Parameters<typeof makeSyntheticSt139Pac>[0]) => {
-    const sample = makeSyntheticSt139Pac(shape);
+  const load = (stage: number, ...args: Parameters<typeof makeSyntheticSt139Pac>) => {
+    const sample = makeSyntheticSt139Pac(...args);
     cpu.write(PAC_ADDR, sample.pac);
     cpu.setU16(SAVE + SAVE_STAGE, stage);
     cpu.call(initPacStub, [0, PAC_ADDR, 1]);
@@ -545,7 +556,38 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   );
 
   // The Kitchen (0x0d): indoors, so only the view through the windows is graded.
-  const kitchen = load(0x0d, { staticMeshes: 7, dynamicMeshes: 47, textures: 49 });
+  const kitchen = load(0x0d, { staticMeshes: 7, dynamicMeshes: 47, textures: 49 }, [
+    { color: 0xffdd, pos: [4300, 100, 5800] }, // by the far wall, in the snow light falling in by day
+    { color: 0xf666, pos: [4300, 100, 5900] }, // by the far wall, in shade
+    { color: 0xfcdf, pos: [5324, 58, 5250] }, // by the oven, warm by day
+    { color: 0xfdcc, pos: [4300, 100, 5700] }, // a step bluer than red, in the snow light
+    { color: 0xfccc, pos: [4300, 100, 5600] }, // as bright, but neutral
+    { color: 0xf633, pos: [4300, 100, 5500] }, // bluer than red, but dim
+    { color: 0xf333, pos: [4300, 100, 5400] }, // as dim, but neutral
+  ]);
+  const nibbles = (n: number) => {
+    const c = cpu.u16(PAC_ADDR + kitchen.shopVertOff + n * 12);
+    return [c & 0xf, (c >> 4) & 0xf, (c >> 8) & 0xf];
+  };
+  const [daylit, shade, oven] = [nibbles(0), nibbles(1), nibbles(2)];
+  assert.ok(daylit[2]! <= daylit[0]!, "the snow light's blue is gone");
+  assert.ok(daylit[0]! <= 6, "and its brightness");
+  assert.ok(daylit[0]! / shade[0]! < 0xd / 0x6, "the daylit side sinks towards the shade");
+  assert.deepEqual(
+    [shade, oven],
+    [
+      [4, 3, 3],
+      [10, 8, 6],
+    ],
+    "the rest of the room only dims, as before",
+  );
+  const [step, neutral, dimStep, dimNeutral] = [nibbles(3), nibbles(4), nibbles(5), nibbles(6)];
+  assert.ok(
+    step[2]! < step[0]! && step[0]! < neutral[0]!,
+    "a step of blue is most of the snow light: it sinks",
+  );
+  assert.ok(step[2]! > 0, "but not to black");
+  assert.deepEqual(dimStep, dimNeutral, "a dim vertex loses its blue too, but no brightness");
   assert.equal(cpu.u8(PAC_ADDR + kitchen.lgtOff + 2), NIGHT_FOG_RED);
   assert.equal(f32(PAC_ADDR + kitchen.lgtOff + 0x0a), 100000, "the Kitchen's fog range stays");
   assert.ok(
@@ -555,6 +597,77 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   assert.deepEqual(pal(kitchen, 5, 15), day, "food and furniture keep their colours");
   assert.ok(pal(kitchen, 13, 15)[1]! < 60, "the mountains outside are dark");
   assert.ok(pal(kitchen, 24, 15)[0]! < 120, "the trees outside are graded");
+
+  // 16-bit palettes: the greenery outside the Kitchen's windows (tex[22]) is RGBA5551. Each format
+  // is graded as its colours would be in 8888 (tex[23], also graded), to the nearest step.
+  const tex = (s: { tmhOff: number }, image: number) =>
+    s.tmhOff + 16 + image * IMAGE_BYTES + PALETTE_AT;
+  const kitchenShape = { staticMeshes: 7, dynamicMeshes: 47, textures: 49 };
+  const formats = [
+    { fmt: 0, bits: [5, 6, 5, 0], words: [0xffff, 0x07e0, 0x201f, 0x0841] },
+    { fmt: 1, bits: [5, 5, 5, 1], words: [0xffff, 0x83e0, 0xfc1f, 0x8421, 0x7fff] },
+    { fmt: 2, bits: [4, 4, 4, 4], words: [0xffff, 0xf0f0, 0x8f0f, 0xf111] },
+  ];
+  const decode = (word: number, bits: number[]) => {
+    let shift = 0;
+    return bits.map((n, k) => {
+      if (n === 0) return 255;
+      const v = (word >> shift) & ((1 << n) - 1);
+      shift += n;
+      return k === 3 && n === 1 ? v * 255 : Math.floor((v * 255) / ((1 << n) - 1));
+    });
+  };
+  for (const { fmt, bits, words } of formats) {
+    const sample = makeSyntheticSt139Pac(kitchenShape);
+    sample.pac.writeUInt32LE(fmt, tex(sample, 22) - 8);
+    words.forEach((w, c) => {
+      sample.pac.writeUInt16LE(w, tex(sample, 22) + c * 2);
+      sample.pac.set(decode(w, bits), tex(sample, 23) + c * 4);
+    });
+    cpu.write(PAC_ADDR, sample.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x0d);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    words.forEach((w, c) => {
+      const got = decode(cpu.u16(PAC_ADDR + tex(sample, 22) + c * 2), bits);
+      const want = cpu.bytes(PAC_ADDR + tex(sample, 23) + c * 4, 4);
+      bits.forEach((n, k) => {
+        if (n === 0) return;
+        const half = n === 1 ? 0 : Math.ceil(255 / ((1 << n) - 1) / 2) + 1;
+        const expect = n === 1 ? (w >> 15) * 255 : want[k]!;
+        assert.ok(
+          Math.abs(got[k]! - expect) <= half,
+          `format ${fmt}, entry ${c}, channel ${k}: ${got[k]} is ${expect} to the nearest step`,
+        );
+      });
+    });
+    assert.ok(
+      decode(cpu.u16(PAC_ADDR + tex(sample, 22)), bits)[0]! < 128,
+      `format ${fmt}: the snow is dark by night`,
+    );
+  }
+  // Left as they are: a 16-bit palette whose role needs more than 16 bits (the sunbeams, tex[42],
+  // go black by their alpha), a format past the GE's four, and palettes whose entries run past their
+  // image, also by so many that counting their bytes overflows.
+  for (const [image, fmt, entries] of [
+    [42, 1, 16],
+    [22, 4, 16],
+    [22, 1, 1000],
+    [22, 1, 0x80000001],
+    [22, 3, 0x40000001],
+  ] as const) {
+    const sample = makeSyntheticSt139Pac(kitchenShape);
+    sample.pac.writeUInt32LE(fmt, tex(sample, image) - 8);
+    sample.pac.writeUInt32LE(entries, tex(sample, image) - 4);
+    const before = Buffer.from(sample.pac.subarray(tex(sample, image), tex(sample, image) + 64));
+    cpu.write(PAC_ADDR, sample.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x0d);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    assert.deepEqual(
+      [...cpu.bytes(PAC_ADDR + tex(sample, image), 64)],
+      [...before],
+      `tex[${image}], format ${fmt}, ${entries} entries: left as it was`,
+    );
+  }
 
   // The Gathering Hall (0x55): its fog and torchlight stay; the mountains past the doorway and the
   // daylight go dark.
@@ -678,7 +791,7 @@ function listWords(cpu: Cpu): number[] {
 
 const f24 = (w: number) => {
   const b = Buffer.alloc(4);
-  b.writeUInt32LE((w & 0xffffff) << 8);
+  b.writeUInt32LE(((w & 0xffffff) << 8) >>> 0);
   return b.readFloatLE(0);
 };
 
@@ -850,21 +963,18 @@ test("village-night.c lights each character by the fires nearest it, once its wo
   assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 10509) < 2, "a new frame drops it");
 });
 
-test("village-night.c leaves the game's lights alone by day, on the Farm and in quests", () => {
+test("village-night.c leaves the game's lights alone by day and in quests", () => {
   const { cpu, blob, hooks } = setupRuntime();
   const lights = hooks.calls[5]!;
-  // By day: never rolled night.
-  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
-  cpu.setU32(LIST_GLOBAL, LIST);
-  cpu.call(lights, [0, 0]);
-  assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
+  // By day: never rolled night, in the village or on the Farm.
+  for (const stage of [0x8b, 0x2e]) {
+    frame(cpu, hooks, stage, [10509, -700, 8600]);
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(lights, [0, 0]);
+    assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
+  }
 
   nightVillage(cpu, blob, hooks.calls[2]!);
-  // The Farm at night has no fires.
-  frame(cpu, hooks, 0x2e, [0, 0, 0]);
-  cpu.setU32(LIST_GLOBAL, LIST);
-  cpu.call(lights, [0, 0]);
-  assert.deepEqual(listWords(cpu), [GAME_LIGHTS]);
 
   // In the village, then off on a quest: its frames, and a scene drawn outside town, end it.
   frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
@@ -880,6 +990,146 @@ test("village-night.c leaves the game's lights alone by day, on the Farm and in 
   cpu.setU32(LIST_GLOBAL, LIST);
   cpu.call(lights, [0, 0]);
   assert.deepEqual(listWords(cpu), [GAME_LIGHTS], "not outside town");
+});
+
+test("village-night.c sprinkles blinking fireflies over the Farm at night, and none by day", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  // By day the Farm's Layer 5 is left alone.
+  frame(cpu, hooks, 0x2e, [3000, -200, 4000]);
+  assert.equal(cpu.u32(BUCKETS + 31 * 4), 0, "no fireflies by day");
+
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  let verts = 0;
+  const centres = (): { x: number; y: number; z: number; r: number; g: number; b: number }[] => {
+    const out = [];
+    for (let i = 0; i < 48; i++) {
+      const at = verts + i * 13 * 12;
+      const c = cpu.u32(at);
+      const s16 = (o: number) => (cpu.u16(at + o) << 16) >> 16;
+      out.push({
+        x: s16(4),
+        y: s16(6),
+        z: s16(8),
+        r: c & 0xff,
+        g: (c >>> 8) & 0xff,
+        b: (c >>> 16) & 0xff,
+      });
+    }
+    return out;
+  };
+  const levels: number[][] = [];
+  for (let f = 0; f < 200; f++) {
+    frame(cpu, hooks, 0x2e, [3000, -200, 4000]);
+    assert.equal(cpu.u32(SKY_BUCKETS), 0, "no stars over the Farm's clouds");
+    const node = cpu.u32(BUCKETS + 31 * 4);
+    assert.ok(node !== 0, "fireflies at Layer 5's tail");
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(cpu.u32(cpu.u32(node) + 12), [node]);
+    const cmds = listWords(cpu);
+    assert.ok(cmds.includes(0x1200111c), "drawn with u16 indices");
+    assert.ok(cmds.includes(0x04030a20), "48 flies of 18 triangles");
+    assert.ok(!cmds.includes(0x1b000001), "no fire light on the Farm");
+    // The world matrix is moved to the hunter.
+    const vaddr = cmds.findIndex((c) => c >>> 24 === 0x01);
+    // Written through the uncached mirror, as the GE reads them.
+    verts = (0x40000000 | ((cmds[vaddr - 1]! & 0x0f0000) << 8) | (cmds[vaddr]! & 0xffffff)) >>> 0;
+    const wn = cmds.indexOf(0x3a000000);
+    assert.ok(Math.abs(f24(cmds[wn + 10]!) - 3000) < 1);
+    assert.ok(Math.abs(f24(cmds[wn + 12]!) - 4000) < 1);
+    const cs = centres();
+    for (const c of cs) {
+      assert.ok(
+        Math.abs(c.x) <= 1600 && Math.abs(c.z) <= 1600,
+        "within the square around the hunter",
+      );
+      assert.ok(c.g >= c.r && c.r >= c.b, "pale yellow-green");
+    }
+    levels.push(cs.map((c) => c.g));
+    // The hunter is 176 tall. Of each 16 flies, 9 hang about the head, 5
+    // (FLY_BANDS 0x1249) float above it and the last 2 keep low, each
+    // drifting up to 30 either way.
+    cs.forEach((c, i) => {
+      const band = i & 15;
+      const [lo, hi, what] =
+        band >= 14
+          ? [25, 88, "low over the grass"]
+          : (0x1249 >> band) & 1
+            ? [220, 347, "above the head"]
+            : [140, 203, "about the head"];
+      assert.ok(c.y >= lo - 30 && c.y <= hi + 30, `fly ${i} ${what} (${c.y})`);
+    });
+  }
+  // Each fly flashes and goes dark again, a tenth as bright or less between flashes.
+  const flashed = levels[0]!.filter((_, i) => {
+    const g = levels.map((l) => l[i]!);
+    return Math.max(...g) >= 40 && Math.min(...g) * 10 <= Math.max(...g);
+  });
+  assert.ok(flashed.length >= 24, `most flies flash within 200 frames (${flashed.length})`);
+
+  // Back in the village, the Farm's fireflies are gone.
+  frame(cpu, hooks, 0x8b, [10509, -700, 8600]);
+  const tail = cpu.u32(BUCKETS + 31 * 4);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
+  assert.ok(!listWords(cpu).includes(0x04030a20), "no fireflies in the village");
+});
+
+test("village-night.c lights each character on the Farm by the firefly that lights it most, on light 3 alone", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  const [lightsA, lightsB] = [hooks.calls[5]!, hooks.calls[6]!];
+  const hunter = [3000, -200, 4000];
+  // Some frames in, so the flies are flashing.
+  for (let f = 0; f < 30; f++) frame(cpu, hooks, 0x2e, hunter);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  const words = listWords(cpu);
+  assert.equal(words.length, 11, "the game's lights, then one of ours");
+  assert.equal(words[1], 0x62000100, "light 3 is a point light");
+  const light = (at: number[]) => ({
+    x: f24(at[1]!),
+    y: f24(at[2]!),
+    z: f24(at[3]!),
+    diffuse: at[8]! & 0xffffff,
+  });
+  const own = light(words.slice(1));
+  const [r, g, b] = [own.diffuse & 0xff, (own.diffuse >> 8) & 0xff, own.diffuse >> 16];
+  assert.ok(g > 0 && g >= r && r >= b, "green, as the flies are");
+  assert.ok(Math.hypot(own.x - hunter[0]!, own.z - hunter[2]!) < 1600, "a fly around the hunter");
+
+  // A Felyne right by that fly keeps it; one far across the Farm gets a fly nearer it.
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, [own.x, own.y - 20, own.z]);
+  cpu.call(lightsB, [0, 1]);
+  const near = light(listWords(cpu).slice(1));
+  assert.ok(Math.abs(near.x - own.x) < 1 && Math.abs(near.z - own.z) < 1, "the same fly");
+  const far = [own.x + 900, own.y, own.z - 700];
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(lightsA, [0, 0]);
+  worldMatrix(cpu, far);
+  cpu.call(lightsB, [0, 1]);
+  const other = light(listWords(cpu).slice(1));
+  assert.ok(
+    Math.hypot(other.x - far[0]!, other.z - far[2]!) < Math.hypot(own.x - far[0]!, own.z - far[2]!),
+    "a fly nearer the far Felyne",
+  );
+
+  // Light 3 is on through Layer 5, and off again at its tail, where the flies are drawn.
+  frame(cpu, hooks, 0x2e, hunter);
+  const head = cpu.u32(BUCKETS);
+  const tail = cpu.u32(BUCKETS + 31 * 4);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(cpu.u32(cpu.u32(head) + 12), [head]);
+  cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
+  const layer = listWords(cpu);
+  assert.ok(
+    layer.indexOf(0x1b000001) >= 0 && layer.indexOf(0x1b000001) < layer.indexOf(0x1b000000),
+  );
+  assert.ok(layer.indexOf(0x62000100) < layer.indexOf(0x1b000001), "the hunter's fly before it");
+  assert.ok(layer.indexOf(0x1b000000) < layer.indexOf(0x04030a20), "off before the flies");
+  // Lights 0 and 1 stay the game's moon and fill.
+  assert.ok(!layer.includes(0x5f000100) && !layer.includes(0x60000100));
 });
 
 test("village-night.c fades a fire's light out before it gives its place to the next", () => {
@@ -1024,4 +1274,68 @@ test("village-night.c starts Pokke Village's music silent at night and holds it 
   cpu.setU32(MUSIC_GLOBAL, 0);
   frame(cpu, hooks, 0x8b, village);
   assert.deepEqual(music.splice(0), []);
+});
+
+test("village-night.c keeps the Village <-> House map pack by day and loads each stage's own by night", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const initPacStub = hooks.calls[2]!;
+  const rollFn = blob.symbols.get("rf_village_night_roll")!;
+  const night = saved("village_night");
+  const doors = () => [cpu.u8(DOOR_A), cpu.u8(DOOR_B)];
+  const load = (stage: number, reload = 1) => {
+    cpu.write(PAC_ADDR, makeSyntheticSt139Pac().pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(initPacStub, [0, PAC_ADDR, reload]);
+  };
+  // lobby_task loaded: each entry leads to its stage, both keeping the pack (0x0c), as on the disc.
+  cpu.setU16(DOOR_A - 2, 0x42);
+  cpu.setU16(DOOR_B - 2, 0x8b);
+  cpu.setU8(DOOR_A, 0x0c);
+  cpu.setU8(DOOR_B, 0x0c);
+
+  // By day the doors keep the pack.
+  cpu.setU8(night, 0);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x0c, 0x0c]);
+
+  // A night pack: each stage loads its own, and only that bit changes.
+  cpu.setU8(night, 1);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x04, 0x04]);
+
+  // A load that keeps the pack (no reload) leaves it graded for night: the doors stay clear by day too.
+  cpu.setU8(night, 0);
+  load(0x42, 0);
+  assert.deepEqual(doors(), [0x04, 0x04]);
+
+  // A day pack loaded afresh keeps it again.
+  load(0x8b);
+  assert.deepEqual(doors(), [0x0c, 0x0c]);
+
+  // Rolling a night clears the bit at once, so stepping out loads the night pack; rolling day keeps a day pack's.
+  let sawNight = false;
+  let sawDay = false;
+  for (let i = 0; i < 40 && !(sawNight && sawDay); i++) {
+    cpu.setU32(SAVE, i * 137);
+    cpu.call(rollFn, []);
+    const isNight = cpu.u8(night) !== 0;
+    assert.deepEqual(doors(), isNight ? [0x04, 0x04] : [0x0c, 0x0c]);
+    if (isNight) sawNight = true;
+    else sawDay = true;
+  }
+  assert.ok(sawNight && sawDay);
+
+  // With lobby_task gone (another overlay where the table was), the bytes are left alone.
+  cpu.setU16(DOOR_A - 2, 0x1234);
+  cpu.setU16(DOOR_B - 2, 0x1234);
+  cpu.setU8(DOOR_A, 0x5a);
+  cpu.setU8(DOOR_B, 0xa5);
+  cpu.setU8(night, 1);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x5a, 0xa5]);
+  // One entry matching changes only that one.
+  cpu.setU16(DOOR_B - 2, 0x8b);
+  cpu.setU8(night, 0);
+  load(0x8b);
+  assert.deepEqual(doors(), [0x5a, 0xad]);
 });

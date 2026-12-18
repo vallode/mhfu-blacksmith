@@ -16,7 +16,7 @@ import {
   TASK_CODE,
   weaponTreeObjects,
 } from "../src/patches/weapon-tree.js";
-import { PART_KINDS, newGearObjects } from "../src/patches/new-gear.js";
+import { ARMOR_ENTRIES, PART_KINDS, newGearObjects } from "../src/patches/new-gear.js";
 import type { LoadedOverlay } from "../src/game/load.js";
 import { BLOB, SAVE, bootBlob, overlayOf } from "./game.js";
 import { saved } from "./save-data.js";
@@ -66,6 +66,9 @@ export const COLOUR_BLIND = 0x08b50000;
 
 export const TABLES = 0x08c00000;
 
+/** A key material no one has found: the armor table's entries past a test's. */
+const NEVER_FOUND = 999;
+
 export const NAMES = 0x08d00000;
 
 export const EXTERNS = {
@@ -79,9 +82,11 @@ export const EXTERNS = {
   rf_tree_choose: 0x09aa3958,
   rf_tree_target: 0x09aa51f0,
   rf_tree_creatable: 0x0885dfa0,
+  rf_tree_found: 0x0885c5cc,
+  rf_tree_gate: 0x08857a80,
+  rf_tree_gate_save: 0x089cc438, // the pad's, as on the disc
   rf_tree_draw: 0x09a80560,
   rf_tree_draw_over: 0x09a80968,
-  rf_tree_first: 0x09aa23f0,
   rf_tree_class: 0x0885cd18,
   rf_tree_create: TABLES,
   rf_tree_melee_upgrade: TABLES + 0x10000,
@@ -211,6 +216,7 @@ const POUCH_LIVE = 0x09f60000;
 export function smithy(
   options: {
     melee?: Weapon[];
+    /** Weapons whose create entry is G rank's, which isn't open. */
     locked?: (kind: number, id: number) => boolean;
     /** More create entries: shards (an ID past the table), and second entries. */
     creates?: { kind: number; id: number; type: number; create: [number, number][] }[];
@@ -225,8 +231,13 @@ export function smithy(
      * Dark Long and Longbow, which nothing else reveals at the start.
      */
     seen?: number[];
-    /** Create entries the game doesn't list (yet), by table (0 armor, 1 weapons). */
-    unlisted?: (table: number, entry: number) => boolean;
+    /**
+     * Items the hunter hasn't found: each create entry's first material is a key, so the game
+     * doesn't list an entry whose first material isn't found, unless it can be made.
+     */
+    unfound?: (item: number) => boolean;
+    /** G rank's gear open: the gate the smithy's check asks of a G rank entry. */
+    gate?: boolean;
     /** More pouch slots (pouch-slots.c) linked, 32 slots: what slots 24 on hold. */
     tail?: [number, number][];
   } = {},
@@ -337,6 +348,8 @@ export function smithy(
   }
   for (const [k, w] of creates) {
     const entry = EXTERNS.rf_tree_create + k * 26;
+    cpu.setU8(entry + 1, options.locked?.(w.kind, w.id) ? 2 : 0);
+    cpu.setU8(entry + 20, 1);
     cpu.setU16(entry + 2, w.id);
     w.create.forEach(([item, n], i) => {
       cpu.setU16(entry + 4 + i * 4, item);
@@ -351,12 +364,14 @@ export function smithy(
   cpu.setU16(SAVE + 0x3428, 200);
   cpu.setU16(SAVE + 0x3428 + 2, 3);
   cpu.setU32(SAVE + 0x696f0, 5000);
-  // The smithy's object: running, the first menu's cursor on Weaponcraft.
+  // The smithy's object: running, in Weaponcraft's menu with its cursor on Create Weapon.
   cpu.setU8(OBJECT + 0x20, 2);
-  cpu.setU8(OBJECT + 0x21, 1);
+  cpu.setU8(OBJECT + 0x21, 2);
   cpu.setU8(OBJECT + 0x23, 1);
   cpu.setU8(OBJECT + 0x24, 0);
-  cpu.setU8(OBJECT + 0x27, 3);
+  cpu.setU8(OBJECT + 0x25, 0);
+  cpu.setU8(OBJECT + 0x27, 2);
+  cpu.setU32(OBJECT + 0x4c, 1);
   // The hunter, a man, as the object's first word has it.
   cpu.setU32(OBJECT, HUNTER);
   const armor = options.newGear?.armor ?? [];
@@ -367,6 +382,22 @@ export function smithy(
     cpu.setU16(entry + 2, a.id);
     cpu.setU16(entry + 4, 300);
     cpu.setU16(entry + 6, 1);
+    cpu.setU8(entry + 20, 1);
+  });
+  // The rest of the table: entries the game doesn't list, their key never found.
+  for (let k = armor.length; k < ARMOR_ENTRIES; k++) {
+    const entry = NEW_GEAR_EXTERNS.rf_new_armor_create + k * 26;
+    cpu.setU16(entry + 4, NEVER_FOUND);
+    cpu.setU16(entry + 6, 1);
+    cpu.setU8(entry + 20, 1);
+  }
+  // What the smithy's check calls: whether an item's been found, and G rank's gate (shut).
+  cpu.native.set(EXTERNS.rf_tree_found, () =>
+    arg(1) === NEVER_FOUND || options.unfound?.(arg(1)) ? 0 : 1,
+  );
+  cpu.native.set(EXTERNS.rf_tree_gate, () => {
+    assert.deepEqual([arg(0), arg(1)], [cpu.u32(EXTERNS.rf_tree_gate_save), 14]);
+    return options.gate ? 1 : 0;
   });
   PART_KINDS.forEach((kind, k) => cpu.setU8(NEW_GEAR_EXTERNS.rf_new_part_kinds + k, kind));
   cpu.native.set(NEW_GEAR_EXTERNS.rf_new_armor_flags, () => {
@@ -385,10 +416,6 @@ export function smithy(
     const w = [...creates.values()].find((c) => c.kind === arg(1) && c.id === arg(2));
     assert.ok(w, "asked of a create entry's");
     return w.type;
-  });
-  cpu.native.set(EXTERNS.rf_tree_first, () => {
-    cpu.setU8(OBJECT + 0x27, 3);
-    return 0;
   });
 
   let buttons = 0;
@@ -513,6 +540,8 @@ export function smithy(
     const w = creates.get(entry);
     return !!w && w.create.every(([item, n]) => held(item) >= n) && !options.locked?.(w.kind, w.id);
   };
+  /** Whether the game lists it: its first material found, or it can be made. */
+  const listed = (item: number) => !options.unfound?.(item);
   const slotUsed = (k: number) => cpu.u8(SAVE + 0x548 + k * 12) !== 0;
   const free = () => Array.from({ length: 1000 }, (_, k) => k).find((k) => !slotUsed(k)) ?? -1;
   const setList = (
@@ -537,7 +566,7 @@ export function smithy(
       LIST,
       armor
         .map((a, entry) => ({ ...a, entry }))
-        .filter((a) => a.kind === kind && !options.unlisted?.(0, a.entry))
+        .filter((a) => a.kind === kind && listed(300))
         .filter((a) => ((a.wearers ?? 15) & who) !== 0 && ((a.wearers ?? 15) & 1) !== 0),
     );
     // Each row's name, as the game's text.
@@ -546,12 +575,6 @@ export function smithy(
     }
     cpu.setU16(OBJECT + 0x34, Math.ceil(cpu.u32(OBJECT + 0x48) / 8));
   };
-  cpu.native.set(EXTERNS.rf_tree_creatable, () => {
-    if (options.unlisted?.(arg(1), arg(2))) return 0;
-    if (arg(1) === 0) return arg(2) < armor.length ? 1 : 0;
-    assert.equal(arg(1), 1);
-    return creatable(arg(2)) ? 2 : 1;
-  });
   cpu.native.set(EXTERNS.rf_tree_list, () => {
     assert.equal(arg(0), OBJECT);
     if (cpu.u8(OBJECT + 0x25) === 1) return 0; // Improve's is the box
@@ -612,8 +635,16 @@ export function smithy(
       cpu.setU8(OBJECT + 0x25, 0);
       cpu.setU8(OBJECT + 0x27, 2);
       cpu.setU32(OBJECT + 0x4c, cpu.u32(OBJECT + 0x4c) | 1);
-    } else if (at === 2) {
-      assert.notEqual(cpu.u8(OBJECT + 0x24), 0, "Weaponcraft's is the tree's");
+    } else if (at === 2 && buttons & CIRCLE) {
+      cpu.setU8(OBJECT + 0x21, 1);
+      cpu.setU8(OBJECT + 0x27, 3);
+      cpu.setU32(OBJECT + 0x4c, cpu.u32(OBJECT + 0x4c) & ~1);
+    } else if (at === 2 && buttons & CROSS) {
+      assert.ok(
+        cpu.u8(OBJECT + 0x24) !== 0 || cpu.u8(OBJECT + 0x25) !== 0,
+        "Create Weapon's is the tree's",
+      );
+      cpu.setU8(OBJECT + 0x21, cpu.u8(OBJECT + 0x24) === 0 ? 6 : 3);
     } else if (at === 3 && buttons & CROSS) {
       // A part's list: its windows slide in.
       assert.ok(cpu.u8(OBJECT + 0x26) < 5, "a part the game has");

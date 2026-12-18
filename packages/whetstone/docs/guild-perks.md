@@ -1,7 +1,7 @@
 # Guild perks
 
-`guild.perks`: Guild Points, which the game otherwise only counts towards
-an award, buy perks that last. The Guild Hall Felyne keeps them: talking to
+`guild.perks`: Guild Points, which the game otherwise only counts (towards
+an award, and the Village board's elder dragon quests), buy perks that last. The Guild Hall Felyne keeps them: talking to
 her, she greets the hunter in her dialogue box ("× See the perks", "○
 Leave"; ○ and × swap on JP), then opens the tree, drawn as an azure sea chart
 framed underneath MHFU's crenellated card border (0x8001 window-border sprites),
@@ -49,9 +49,10 @@ in, an area's by its quests there, the rest 15, 30 or 60 quests (small,
 notable, keystone) at the rank its gates ask. The early tree is cheaper, so a new hunter
 buys a first perk within a few quests: the hubs off the Guild Hall cost 500
 (Poogie's Pen 1,000), a road's first perk 1,500 and its second 4,000 to
-8,000, and the Bestiary's 1-star row a third of the rest's rate and its
-2-star row half. The whole tree costs about 7.4 million (7.8 million with
-the Hunter's Pact), a monster's island 16,000 to 330,000 in hunt perks, so
+8,000, and the Bestiary's Village 1-2 row a third of the rest's rate and
+its Village 3-4 row half (Bulldrome, a monster hunted a few times and then
+left, less still). The whole tree costs about 7.6 million (8 million with
+the Hunter's Pact), a monster's island 2,550 to 330,000 in hunt perks, so
 Guild Points run out long before the tree does. With `guild.perks` on, a
 cleared Village quest pays Guild Points too: half its Pokke points (the
 quest file's clear points, `+0x3C`), on top of them, at the rewards hook. On the Guild Hall the panel is
@@ -71,26 +72,30 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 291 perks past the Guild Hall, 303 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
+The tree holds 287 perks past the Guild Hall, 299 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
 a stat:
 
-- The Bestiary (north): five field guides up a spine, in the order the
-  Guild's quests bring the monsters (1 star, 2 stars, 3 to 5 stars, High
-  Rank from HR 4, G Rank from HR 7), each with a row of islands, one a
-  monster, no two the same shape. A monster's perks open as that monster is
-  hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15 (5
-  on the 1-star row, 8 on the 2-star row),
+- The Bestiary (north): five field guides up a spine, in the order a new
+  hunter meets the monsters, the Village's quests first (Village 1-2 stars,
+  Village 3-4 stars, Village 5-6 stars, then High Rank from HR 4, with
+  Tigrex, whom the Village never sends you after, and G Rank from HR 7),
+  each with a row of islands, one a monster, no two the same shape, the
+  earlier monsters nearer the spine. A monster's perks open as that monster
+  is hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15 (5
+  on the Village 1-2 row, 8 on the Village 3-4 row),
   Captor (its map icon pulses when it can be captured) at 30, Tracks (Psychoserum
   all quest) and Nerve (its roars, wind and tremors don't stop you) at 50,
   Fortune (its rare rewards more common) at 75 and its Trophy (one more
   carve) at 100; rarer monsters sooner. Vitals (its health under the name
-  plate) wants Tracks and a large fee instead of more hunts. Elder dragons
+  plate) wants Tracks and a large fee instead of more hunts. Bulldrome's
+  island is three perks of its own instead ([below](#bulldromes-island)).
+  Elder dragons
   get no Psychoserum: Lore (quicker carves), Nerve, Fortune, Trophy and
   Hoard (one more quest reward) at 10 to 80 hunts.
 - The Chart Room (west): an island per area. Its Chart (the map there, no
   Map needed) opens after 3 quests there, its Survey (gathering points on
   the map) after 25; in a hot or cold area, Acclimation (the drink lasts
-  twice as long there) after 30, then Native (no drink needed) after 50;
+  twice as long there) after 30, then Native (not in yet) after 50;
   in the Swamp, Mithridatism (Poison Negated there) after 30.
   Master Surveyor, past them, wants every Survey: gathering points refill
   once each quest.
@@ -131,15 +136,16 @@ a gateway: its planned effect (a large monster's name when it's first seen)
 isn't built, so its panel says it opens the Bestiary, which all 173 of the
 Bestiary's perks lead from, and it does nothing else. The rest:
 
-The Bestiary: a monster's Sighting puts its icon on the map for the quest's
-first 10 seconds, as Psychoserum would, and Tracks for the whole quest. Its
+The Bestiary: a monster's Sighting puts its icon on the map, in any area, for
+the quest's first 10 seconds, as Psychoserum would, and Tracks for the whole
+quest. Its
 Captor pulses its map icon when it can be captured, exactly when Capture
 Guru would. Its Nerve keeps its roars, wind pressure and tremors from
 stopping the hunter, exactly as the skills that block them would (HG
 Earplugs, the wind skills including dragon wind, Quake Res). Its Trophy
 gives it one more carve, body and tail, before Carving Celebrity and Felyne
 Dismantle add theirs. Its Vitals draw its health as a short gauge under the
-hunter's name plate, in the health gauge's own frame, end caps and red fill,
+name plates (as [Monster health](hud.md#monster-health)'s go), in the health gauge's own frame, end caps and red fill,
 up to two at once, while it's alive in the hunter's area; the gauge goes
 when it's slain or captured (with `hud.monsterHp` on too, both gauges
 draw). Its Fortune makes its rarest rewards twice as likely in its body and
@@ -148,31 +154,37 @@ it's been slain or captured there (with Poogie's luck too, both apply).
 An elder's Hoard adds one more main quest reward when it was slain or
 captured in that quest, and its Lore speeds carving it as High Speed
 Gathering speeds a gather (animation rate 2.6, the item timer to match). A
-Field Guide speeds carving the monsters on its row half as much (2.3): 1
-Star Bulldrome, Cephadrome, Daimyo Hermitaur and Congalala; 2 Stars Yian
-Kut-Ku, Gypceros, Khezu, Plesioth, Blangonga, Rathian and Rathalos; 3 to 5
-Stars Basarios, Tigrex, Diablos and Gravios; High Rank Hypnoc, Rajang,
-Nargacuga and Akantor; G Rank Lavasioth and Ukanlos. The faster of a Lore
+Field Guide speeds carving the monsters on its row half as much (2.3):
+Village 1-2 Bulldrome, Cephadrome, Yian Kut-Ku and Congalala; Village 3-4
+Daimyo Hermitaur, Gypceros, Khezu, Plesioth, Blangonga and Basarios (and
+Kushala Daora's Lore); Village 5-6 Rathian, Rathalos, Diablos and Gravios
+(and the Lores of Kirin, Teostra and Chameleos); High Rank Hypnoc, Rajang,
+Nargacuga, Tigrex and Akantor; G Rank Lavasioth and Ukanlos. The faster of a Lore
 and a guide wins, and a faster rate the game set is never lowered. Each
 covers the monster's subspecies and rare species too.
 
 The Chart Room: the Chart Room and the seven area Charts draw the quest's
 minimap with no Map skill or Map in the pouch, an area Chart on its map (day
-or night) and the Chart Room in every Base Camp. The Natives take the heat or
-cold off their map (Desert and Volcano day and night, Snowy Mountains day,
-night and the peak), so no drink is needed. Master Surveyor puts a gathering
-point back once each quest when it runs out. The seven Surveys mark their
-map's gathering points on the minimap while it shows (a Chart or a Map
-makes it show): hand gathers green, mining orange and bugs yellow, 3×3 like
-[Nodes on the map](hud.md#nodes-on-the-map), dim once a point has no gathers left. Day and night
-share a Survey and the peak counts as the Snowy Mountains, and the marks
-show in the minimap's zoomed view (□) too. The Acclimations double a
-drink's time on
-their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
-Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
+or night; the Snowy Mountains' Chart covers its peak too) and the Chart Room
+in every Base Camp. The Natives take the heat and cold off their map
+(Desert day and night and the Old Desert, Volcano day and night and the Old
+Volcano, Snowy Mountains day, night and the peak), as Heat Cancel and Cold
+Elimination [Hi] would: no health lost in the heat, red health recovers
+there, the maximum stamina falls no faster in the cold, the gauges aren't
+tinted and no drink is needed. Master Surveyor puts a
+gathering point back once each quest when it runs out. The seven Surveys
+mark their map's gathering points on the minimap while it shows (a Chart or
+a Map makes it show): hand gathers green, mining orange and bugs yellow, 3×3
+like [Nodes on the map](hud.md#nodes-on-the-map), dim once a point has no
+gathers left. Day and night share a Survey and the peak counts as the Snowy
+Mountains, and the marks show in the minimap's zoomed view (□) too. The
+Acclimations double a drink's time on their map: the Desert's Hot and Cool
+Drinks (day and night, and the Old Desert), the Volcano's Cool Drink (day
+and night, and the Old Volcano), the Snowy Mountains' Hot Drink (its peak
+too).
 
 The gather cue: with `guild.perks` on, whether or not any perk is owned, an
-icon for the spot the hunter stands in (hand gathering shows its likeliest item's herb, mushroom or bone, else a herb; mine, bug or fishing) and the
+icon for the spot the hunter stands in (by hand, the point's likeliest item: a herb, mushroom, berry, Dung, Stone and so on, and a Bone for any bone pile; a pickaxe, net or Worm at a mining or bug point or fishing spot) and the
 button that gathers there show over their head: ○ by hand, and at a mining
 or bug point or a fishing spot ○ with [Easier gathering](items.md#easier-gathering)
 and □ without it. There the button is left out while no pickaxe, net
@@ -220,9 +232,9 @@ Quick Trapper sets Pitfall and Shock Traps (the supply ones too) as fast as
 Trap Master does. Remote Detonation sets off every Small or Large Barrel-Bomb
 (and the + ones) the hunter has placed when SELECT is pressed twice. SELECT
 is the kick too: while a bomb is down, two quick presses set them off with
-no kick, and a single press still kicks, a moment late. Sprinter runs 25% faster (the run's step
+no kick, and a single press still kicks, a moment late. Sprinter dashes 25% faster (the dash's step
 5.0 to 6.25 a frame, its animation 2.5 to 3.125), and Quick Sheathe plays
-the sheathe at 2.6 rather than 2.0, so it ends sooner.
+the sheathe at 2.6 rather than 2.0, so it ends sooner (22 frames, not 28).
 
 At Ease keeps the hunter's stamina full until a large monster in their area
 has spotted them (the game's own engagement, `+0x503`); leaving the area or
@@ -245,14 +257,18 @@ lists page through them (see [More pouch slots](pouch-slots.md)). A refund
 waits until the 8 slots it takes away are empty, and the panel says so. Fresh
 Paint makes paint last twice as long and Lasting Paint all quest. Sturdy
 Picks and Sturdy Nets break half as often. Early Delivery (HR 4) puts the
-supplies a quest hands out later in the box from the start. The Pickaxe Kit and Bugnet Kit
+supplies a quest hands out later in the box from the start, except on a
+quest won by turning in one of them (the horde quests' Paw Pass Ticket,
+which comes once enough of their monsters are down). The Pickaxe Kit and Bugnet Kit
 let the gather button mine or net with no tool in the pouch, as an Iron
 pickaxe or bug net would (a break takes nothing from the pouch); the Mega
 kits mine and net as a Mega tool and never break.
 
 The Forager: Bone Picker, Honey Hands and Green Thumb give one more hand
 gather from a bone pile, a honey or berry point, or any hand point, once a
-point each quest. Keen Eye makes rare herbs and mushrooms twice as common,
+point each quest, and a new quest starts fresh whether the last was cleared,
+failed or abandoned; Bulldrome's Truffle Snout does the same at a mushroom
+point ([Bulldrome's island](#bulldromes-island)). Keen Eye makes rare herbs and mushrooms twice as common,
 and Forager's Luck every rare find. Forager makes a hand gather ask High
 Speed Gathering's own check, so it runs at that skill's speed; picks and
 nets aren't changed.
@@ -276,7 +292,7 @@ Sticky Paws, Cat Burglar, Blast Paws, Big Barrel, Watchful Eye and Second Comrad
 | Second Helpings    | 150 meals, HR 7                   |       78,000 | A meal's boosts and skills last two more quests                  |
 | Full Pantry        | 3 max-level chefs, HR 6           |       78,000 | Every ingredient is on offer, whatever the chefs' levels         |
 | Banquet            | 5 max-level chefs, 200 meals      |      120,000 | A meal's boosts are the best its tier can cook                   |
-| Comrade's Bell     | Village 2 stars                   |        1,500 | A fainted comrade gets up at once                                |
+| Comrade's Bell     | Village 2 stars                   |        1,500 | A fainted comrade recovers faster                                |
 | Drill Sergeant     | Comrade level 5, Village 3 stars  |        6,000 | At-home comrades earn twice the training's XP and Comrade Points |
 | Comrade Attack Up  | Village 4 stars                   |        1,500 | The comrade has +40 attack                                       |
 | Sharp Claws        | Comrade level 8                   |        1,500 | The comrade lands critical hits more often                       |
@@ -320,11 +336,13 @@ The comrade route works through the comrade's own skills. Its init copies
 them from the save record's bitset, and Whetstone gives it a copy with the
 perks' skills set in its bits: Thick Fur the Health Up skill, Sharp Claws
 Affinity Attack, Hyperdrive, Blast Paws Bomb Strength Up, Big Barrel Large
-Barrel-Bomb, Element Attack Up, Abnormal Status Up, and Sticky Paws and Cat
-Burglar Rob 'em Blind. Comrade Attack Up and Defense Up answer the game's
+Barrel-Bomb, Element Attack Up, Abnormal Status Up, Sticky Paws and Cat
+Burglar Rob 'em Blind, and Comrade's Bell grants the faint recovery skill
+(bit 0x20). Comrade Attack Up and Defense Up answer the game's
 `has_skill(owner, 0xC0)` and `has_skill(owner, 0xC1)`, so the game adds +40
-attack and +60 defense as for the armor skills. Comrade's Bell answers the
-check that ends a faint, so the comrade gets up at once. Drill Sergeant
+attack and +60 defense as for the armor skills. Comrade's Bell shortens a
+faint: the comrade's heal timer (its +0x15FC, in the state machine's state 4) ticks every 14 frames instead of 20 while skill bit 0x20 is set, so a
+fainted comrade recovers faster. Drill Sergeant
 notes each at-home comrade's XP and Comrade Points, makes the game's
 post-quest training call, adds the gain again, and runs the game's level-ups
 and unlocks again so the extra experience counts now. Elemental Claws asks
@@ -409,7 +427,23 @@ What it found (EU and JP (FUC), the same code at other addresses;
   `+0x39` to 1. Its pages go through the EBOOT's `show_message(hud, text,
 progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   and `~B` button icons, `progress` -1 for the whole text at once.
-- Guild Points are the save's u32 at `+0x696EC`.
+- Guild Points are the save's u32 at `+0x696EC`: the quest end's tally adds
+  each quest's points to it (EU 0x0885058C, header `+0x3C` on a clear, `+0x40`
+  on a fail), up to 9,999,999, and the game never takes from it. Its Village
+  board reads it (`lobby_task`'s board filter, EU 0x09A8A778, through
+  `game_sub`'s conditions, EU 0x09C19580): Kushala Daora's 4★ quests show
+  once The Ruler of the Snow (10302) is cleared and it's 5,000 or more,
+  Lunastra's and Chameleos's 5★ once Absolute Power (10401) is cleared and
+  it's 10,000 and 15,000, Teostra's 6★ once A Troublesome Pair (10501) is
+  cleared and it's 20,000. Once the first quest of a pair is cleared, the
+  pair takes turns by save flags and the count isn't read again. So perks
+  never take from it: the save's Whetstone data keeps what they cost
+  (`points_spent`), the chart shows and spends the count less that, and a
+  refund gives it back there (past it, for a perk never paid for, onto the
+  count). Until 2026-12 perks took their price off the count, which could
+  keep those quests off the board; a save from then gets what its owned perks
+  cost back on the count, as spent, the first time it loads (`count_points`,
+  after Bulldrome's refund), up to the game's cap of 99,999,999.
 - The HUD draws about 3,600 fills a frame (`fill`, EU 0x0882D8DC): 3,588
   drew on the design board's fill page and 3,838 crashed the game. Text and
   the game's own HUD share the list, so the tree stops at 2,500; its busiest
@@ -426,8 +460,9 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   wind handler's 0xD5 check is left alone.
 - The map draws each monster through one test, `(hud, monster)` (EU
   0x08844578), from each of three map views (EU 0x08843100, 0x088437E4 and
-  0x08843F28): whether it's active and in the hunter's area, then whether
-  the map always shows it or Psychoserum, Detect or Autotracker reveals it.
+  0x08843F28): whether it's active and its area on the map's floor, then
+  whether the map always shows it or Psychoserum, Detect or Autotracker
+  reveals it.
   The icon's colour routine (EU 0x08844A78) asks the game's capture test,
   and only if it can be captured asks for Capture Guru (the call at EU
   0x08844B90); a yes builds the pulsing colour.
@@ -441,13 +476,28 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
 - The quest's map is the stage manager's u32 at `+0x284` (the global at EU
   0x09A4F060), and a map's Base Camp the first of its stages in `game_sub`'s
   stage lists (EU 0x09CE470C); the hunter's stage is at its `+0x29A`. The
-  areas' maps, day and night: Forest and Hills 2/16, Desert 3/17, Swamp
-  4/18, Volcano 5/19, Jungle 6/20, Snowy Mountains 11/21 (its peak 23) and
-  Great Forest 30/31.
-- The hunter's `+0x55C` is the area's climate class, `+0x67C` its strength
-  now and `+0x67D` the strength a drink gave it. The climate handlers act
-  only while the strength differs from the target, so with all three at 0
-  the area is neutral.
+  areas' maps, day and night: Forest and Hills 2/16, Desert 3/17 (the Old
+  Desert 27), Swamp 4/18, Volcano 5/19 (the Old Volcano 29), Jungle 6/20,
+  Snowy Mountains 11/21 (its peak 23) and Great Forest 30/31.
+- The hunter's `+0x55C` is the gunner's loaded shot/coating type, `+0x67C`
+  the shots loaded in its clip and `+0x67D` the clip's size, not climate
+  ([Hunter's Pact](pact.md)).
+- An area's climate is the byte at `+0x3C` of the record the stage's area
+  object returns (vtable `+0x28` of `**0x09A4F060`): 1 mild heat (the Desert
+  by day), 2 strong heat (the Volcano), 3 mild cold (the Desert by night, the
+  Snowy Mountains), 4 strong cold, 0 none. In heat, with no Cool Drink
+  running (hunter `+0x624`), `game_task` (EU 0x09A6D7F0) counts the
+  hunter's `+0x696` down and takes 1 health each time it runs out, and red
+  health doesn't recover (EU 0x09A697B0); in cold, with no Hot Drink
+  (`+0x626`), it runs the stamina timer `+0x632` faster (EU 0x09A69F50), so
+  the maximum stamina falls sooner. All of them, and the sweating and
+  shivering motions, ask `has_skill(hunter, 0x7B)` (Heat Cancel [Hi]) or
+  `has_skill(hunter, 0x7F)` (Cold Elimination [Hi]), the skill in the call's
+  delay slot: 11 and 9 calls in `game_task` on every disc. The HUD tints the
+  health gauge in heat and the stamina gauge in cold (EBOOT EU 0x08840C24
+  and 0x08840F30) unless `skill_of_tree(hunter, 0x30)` (Heat Res, EU
+  0x088D6AC8) answers 0x7B, or `skill_of_tree(hunter, 0x31)` (Cold Res)
+  0x7F. The Natives answer those 22 calls for the local hunter on their map.
 - A hand gather completes in one `game_task` function (EU 0x09AAAA40): it
   finds the area's nearest gathering point, rolls its item and counts it
   down. A point is 24 bytes: position and radius, its item table at `+0x10`,
@@ -465,12 +515,15 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   its `+0x3B8` in `game_sub` (EU 0x09C42F00), with the store in the delay
   slot of a `has_skill` call (EU 0x09C43268). A monster's target hunter is
   its `+0x511`, its engagement a bit per hunter at `+0x503`, its aggro an
-  s16 per hunter at `+0x554`, and bit 0x400 of `+0x638` asks its AI for a
+  s32 per hunter at `+0x554`, and bit 0x400 of `+0x638` asks its AI for a
   rage.
 - The game asks `has_skill` for Runner (0xA8) in the stamina code (EU
-  0x09A6A2B8, 0x09A6A3DC, 0x09A99248 and 0x09AA9BB8), Adrenaline +1 (0xA3)
+  0x09A6A2F0, 0x09A6A40C, 0x09A99248 and 0x09AA9BB8), Adrenaline +1 (0xA3)
   in the potential code (EU 0x088D94BC) and Evade +2 (0xA2) in the roll's
-  (EU 0x09A8B630). The roll's invincibility (EU 0x09A8B618, called from five
+  (EU 0x09A8B630). The stamina code's first two have a nop in their own
+  delay slot, their `$a1` set earlier at 0x09A6A2B4 and 0x09A6A3D8 in the
+  delay slot of a branch-likely (`src/patches/perks-bare-isle.ts` reads it
+  from there). The roll's invincibility (EU 0x09A8B618, called from five
   places) sets the hunter's `+0x35E` to its base plus 6 with Evade +2; a
   true Evade +3 is base + 8. The hunter's armor is five 12-byte records at
   its `+0x4F4`, each piece's ID the u16 at `+2` (0 none).
@@ -500,8 +553,10 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   post-quest update is EU 0x09A61C54 → 0x09C1F6B8, with training
   0x09C25EE8, level-ups 0x09C26390 and unlocks 0x09C271A8. Comrade Attack Up
   and Defense Up answer `has_skill(owner, 0xC0)` and `0xC1` (EU 0x09A86AB0
-  and 0x09A86CD8), and Comrade's Bell the faint's downed-motion check (EU
-  0x09A87118, its call at 0x09A87154). Rob 'em Blind's chances are six u32
+  and 0x09A86CD8). Comrade's Bell sets bit 0x20 of its skills; the comrade
+  state machine (EU 0x09A77DF8, state 4 at 0x09A7826C) resets its faint heal
+  timer (+0x15FC) to 20 frames a tick, or 14 when that bit is set (tested at
+  EU 0x09A77FBC and 0x09A782A4). Rob 'em Blind's chances are six u32
   by Fondness tier at EU 0x0893162C and 0x08931644, rolled at the quest's
   end (EU 0x08873CC0). Partner in Arms asks the EBOOT weapon getter (EU
   0x088DA398). Elemental and Status Claws find the target through the monster
@@ -529,16 +584,33 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   then 16 capture and break, and Hoard rolls the main table once more into
   the first free quest slot (none when all 16 are full).
 - The hunter's action is a byte at `+0x299` (71 hand gather, 74 and 124
-  carving, 31 running, 5 sheathing). `game_task`'s action update (EU
+  carving, 31 dashing, 5 sheathing; all of group 0, the byte at `+0x298`). `game_task`'s action update (EU
   0x09AA0D08) sets the item timer `+0x414` to 60 and starts the carve
   motions at two calls; the hunter is released when the timer has run out
   and the motion ended, so a Lore changes the timer and the animator's rates
-  (`+0x94`, `+0xD4`) together. The run (EU 0x09A9E188) sets its rates to 2.5
-  and steps a constant 5.0 along the hunter's facing, built by two `lui`
-  words (EU 0x09A9E374 and 0x09A9E3B4) that Sprinter rewrites while owned,
-  dropping the caches after. The sheathe (EU 0x09A9C060) waits on the
-  animator's running bit (`+0xBC` bit 0). A hand gather asks High Speed
-  Gathering (`has_skill` 0x8B, EU 0x09AA0DE4).
+  (`+0x94`, `+0xD4`) together. The EBOOT's animator step (EU 0x088D5C7C)
+  runs after the action update each frame and rewrites those rates: it
+  leaves them for motions 3 (the dash's), 0x22, 0x23 and 0x731, clamps them
+  to at least 2.0 for 0x195-0x1A7 (gathers, carves, sharpening), and sets
+  them to 2.0 times the hunter's speed (`+0x69C`, f32) for every other
+  motion. The action change (EU 0x09A67530) sets that speed to 1.0.
+- The dash (action 31, EU 0x09A9E188, R held) writes its rates as 2.5 every
+  frame and steps a constant 5.0 along the hunter's facing, on top of the
+  ordinary movement. Sprinter rewrites the four `lui` words of the 2.5
+  (`+0x3C`, `+0x80`, `+0xAC`, `+0xD8`) to 3.125 and the two of the 5.0 (EU
+  0x09A9E374 and 0x09A9E3B4) to 6.25 while owned, and drops the caches.
+  Several are branch targets, where PPSSPP before 2.0 shows its own word
+  in place of compiled code, so the blob never reads them back: it writes
+  them on the first quest frame after a quest load and when the perk is
+  gained or lost. Headless on EU (2.0 and 1.20.4), the dash's first 20
+  frames covered 221 units without it and 277 with it.
+- The sheathe (action 5, EU 0x09A9C060) plays motions 0x3EA and 0x3EB
+  (0x3E9 or 0x3F2 for some weapons) and waits on the animator's running bit
+  (`+0xBC` bit 0). The animator sets these motions' rates itself, so Quick
+  Sheathe sets the hunter's speed to 1.3 while the sheathe runs (a higher
+  one stays), which the animator turns into 2.6; nothing else in the
+  sheathe reads the speed. A hand gather asks High Speed Gathering
+  (`has_skill` 0x8B, EU 0x09AA0DE4).
 - The minimap's HUD dispatch (EU 0x08842EE8) calls the normal view (EU
   0x08842F70) with the map at (0x13C, 0x20), scale 1.0. It places a
   monster's icon from its stage-local `+0x260`/`+0x268` as
@@ -552,7 +624,8 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
 - `game_task`'s item use calls the duration helper (EU 0x09AACCF8) with
   18,000 frames for a Cool Drink (item 0x15, EU 0x09AAB960) and a Hot Drink
   (0x16, EU 0x09AAB8DC) and stores the answer in the hunter's `+0x624` and
-  `+0x626` (u16 frames, counted down each frame). Acclimation doubles it.
+  `+0x626` (u16 frames, counted down each frame). Acclimation doubles it on
+  the Desert, Old Desert, Volcano, Old Volcano and Snowy Mountains maps.
 - A thrown item keeps its item ID at its attack's `+0x18` (0 for a melee
   attack). The status buildup (`game_sub` EU 0x09C44F08) is the hit hook's
   call: Weighted Knives adds half the hit to the part damage (`+0x3B8`) and
@@ -588,10 +661,44 @@ chat and keeps the game's input locked (the pad object's `+0x17`) until the
 buttons are up after she's done. Each other perk takes the game's calls
 the same way: for an owned perk it answers the game's question (a skill, the
 map, a capture, a pouch slot) or changes what the call is given or gives
-back, and otherwise makes the game's call. The stacks, the Natives,
-Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
-run and sheathe rates and the gates' counts run on the pad, HUD, quest
-frame, hit and rewards hooks.
+back, and otherwise makes the game's call. The stacks, Provoker, Vitals,
+Hoard, Weighted Knives, Remote Detonation, the carve, run and sheathe rates
+and the gates' counts run on the pad, HUD, quest frame, hit and rewards
+hooks.
+
+## Bulldrome's island
+
+Bulldrome is hunted a few times and left, so its island is short and its
+perks are its own: Bulldrome Stand (300 GP, 1 hunt) keeps a limping
+Bulldrome from running off, Herd Breaker (750, 3 hunts) makes a
+Bullfango's knockback or knockdown only a flinch, and Truffle Snout (2,000,
+15 hunts), the keystone, gives mushroom points one more gather by hand, as
+boars root out mushrooms.
+
+- Stand: a limping monster leaves by the game's call to move on (`+0x544`,
+  its priority `+0x53D`), which the game skips while the priority is 0x80
+  or more; the limp is `+0x546`. Each quest frame, a living Bulldrome
+  (emID 68) in the monster manager with the limp set has the call cleared
+  and the priority held at 0xFE, given back (0) when the limp ends or the
+  perk isn't owned. Hunted (Hunter's Pact) holds at 0xFF and is left alone.
+  It needs the manager Vitals finds.
+- Herd Breaker: on Cat Overboard's call ahead of the quest's step (EU
+  `game_task` 0x09A6B0F8's caller), a hit waiting on the hunter (`+0x285`)
+  from a Bullfango (emID 5) in the monster manager with reaction (`+0x3CA`)
+  2, 3 or 4, the game's knockback and knockdown, is made 1, the flinch. It
+  needs Cat Overboard's call and the monster manager found.
+- Truffle Snout: one of the Forager tree's extra gathers (Bone Picker,
+  Honey Hands), in the gathering track: a hand point whose likeliest item
+  is a mushroom (the one the gather cue shows) gets one more gather when it
+  runs out, once a point. A herb point with a mushroom in its table isn't
+  one. It needs the gathering code found.
+
+Before these the island had seven perks (Sighting, Captor, Tracks, Vitals,
+Nerve, Fortune, Trophy), whose bits are places 7 to 13 of `perks`. A save
+from then gets back the price of any it owned and loses them, once, on
+load (`struct rf_save_data`'s `bulldrome_island`, 0 until done). Places
+7 to 9 hold the three new perks; 10 to 13 are retired (`RETIRED_FIRST`,
+`RETIRED_PERKS`): never drawn, owned or sold, and hidden in the editor.
 
 ## Fog of war
 

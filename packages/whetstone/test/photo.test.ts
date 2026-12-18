@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { HOOK, findHookSites } from "../src/patches/game-hooks.js";
 import { codeSegment, jalTo } from "../src/patches/mips.js";
@@ -27,8 +26,7 @@ import {
 import { Cpu } from "./mips-cpu.js";
 import { GAME_TASK, HUD, SAVE, VADDR, bootBlob, elfWith as elf, overlayOf } from "./game.js";
 import { saved } from "./save-data.js";
-import { memorySource } from "./fixtures.js";
-import { realDisc } from "./real-discs.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const CODE = 0x100;
 /** EU's addresses. */
@@ -106,17 +104,14 @@ test("the pause is found where photo mode's own code isn't", () => {
 });
 
 test("the dimming is patched for photo mode's code and for the Hunter's Pact", () => {
-  const off = { loader: true, lean: false, photo: true, photoOn: false, pact: false };
-  // The START menu entry can turn photo mode on, so its code is in.
+  const off = { loader: true, photo: true, pact: false };
+  // On or off, the START menu entry can turn photo mode on, so its code is in.
   assert.equal(dimsPause(off), true);
-  const lean = { ...off, lean: true };
-  assert.equal(dimsPause(lean), false);
-  assert.equal(dimsPause({ ...lean, photoOn: true }), true);
   // The pact stops the game without photo mode's code.
-  assert.equal(dimsPause({ ...lean, pact: true }), true);
   assert.equal(dimsPause({ ...off, photo: false, pact: true }), true);
+  assert.equal(dimsPause({ ...off, photo: false }), false);
   // No code loader, no blob to stop the game.
-  assert.equal(dimsPause({ ...off, photoOn: true, pact: true, loader: false }), false);
+  assert.equal(dimsPause({ ...off, pact: true, loader: false }), false);
 });
 
 test("the patched dimming draws for the game's pause only, and keeps the frame", () => {
@@ -241,7 +236,7 @@ const COMMANDS = 0x09a40000;
 const CROWD_AT = 0x09a31300;
 
 /** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
-function game({ on = true, online = false, panel = true, hudText = true } = {}) {
+function game({ on = true, online = false, panel = true, hudText = true, noPause = false } = {}) {
   const externs = {
     ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
     ...(panel && { rf_box: BOX, rf_arrows: ARROWS }),
@@ -390,6 +385,8 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(PAD_READ, () => 0);
   const calls: string[] = [];
+  /** Times photo mode asked the game's noPause. */
+  const asked = { noPause: 0 };
   /** Frames the rain (an ambient effect at the camera) and another effect were updated. */
   const ambient = { frames: 0, other: 0 };
   const looks: { eye: number[]; target: number[]; fov: number }[] = [];
@@ -406,7 +403,13 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
     c.setU8(PAUSE, 4);
     return 0;
   });
-  cpu.native.set(NO_PAUSE, () => 0);
+  // The HUD's other check: the game mode (save +0x2E), which refuses once a quest is cleared, and
+  // in town after any quest (the last one's end is left there).
+  cpu.native.set(NO_PAUSE, (c) => {
+    assert.equal(c.reg[4]! >>> 0, SAVE);
+    asked.noPause++;
+    return noPause ? 1 : 0;
+  });
   // The manager's list: the rain (type 0xD), then an animated texture (type 0x13).
   cpu.setU32(AMBIENT, MANAGER);
   cpu.setU32(MANAGER + 0xa2e0, RAIN);
@@ -472,7 +475,24 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
   const hud = () => cpu.call(hooks.stubs[0]!, [HUD]);
   /** Choosing a START menu's Photo mode: the entry's run. */
   const choose = (menu: number) => cpu.call(cpu.u32(entries[menu]! + 8));
-  return { cpu, frame, hud, town, choose, calls, looks, vec, ambient, drawn, scene, fillScene };
+  /** rf_photo_held: whether photo mode holds the game this frame (Time lets some run). */
+  const photoHeld = () => cpu.call(g.symbol("rf_photo_held"), []);
+  return {
+    cpu,
+    frame,
+    hud,
+    town,
+    choose,
+    calls,
+    asked,
+    looks,
+    vec,
+    ambient,
+    drawn,
+    scene,
+    fillScene,
+    photoHeld,
+  };
 }
 
 const near = (got: number[], want: number[], message?: string) =>
@@ -706,6 +726,45 @@ test("in town it starts only with the hunter free, and not online", () => {
   assert.equal(g.cpu.u8(PAUSE), 0);
 });
 
+test("a quest's game mode that can't pause stops it; in town, where it's the last quest's end, it's not asked", () => {
+  // In a quest (cleared, say): the game's own refusal.
+  const q = game({ noPause: true });
+  q.frame();
+  q.frame(L | R | START);
+  assert.equal(q.asked.noPause, 1);
+  assert.deepEqual(q.calls, []);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+  assert.equal(q.frame(L | R).lock, 0);
+
+  // A quest that can pause.
+  const free = game();
+  free.frame();
+  free.frame(L | R | START);
+  assert.equal(free.asked.noPause, 1);
+  assert.equal(free.cpu.u8(PAUSE), 2);
+
+  // In town after a quest: noPause would refuse, but it isn't asked, and photo mode starts.
+  const t = game({ noPause: true });
+  t.town();
+  const first = t.town(L | R | START);
+  assert.equal(t.asked.noPause, 0);
+  assert.deepEqual(t.calls, ["pause"]);
+  assert.equal(t.cpu.u8(PAUSE), 2);
+  assert.equal(first.ran, 0);
+  t.town();
+  t.town(START);
+  assert.deepEqual(t.calls, ["pause", "unpause"]);
+  assert.equal(t.cpu.u8(PAUSE), 0);
+
+  // Its START menu entry too.
+  const m = game({ noPause: true });
+  m.town();
+  m.choose(1);
+  m.town();
+  assert.equal(m.asked.noPause, 0);
+  assert.equal(m.cpu.u8(PAUSE), 2);
+});
+
 test("in town it starts after the START menu, which leaves unpause's 4 in the byte", () => {
   const g = game();
   g.town();
@@ -861,17 +920,22 @@ test("the Time page: a frame on, or the game slowed, with the camera kept", () =
   press(g, R); // Time
   press(g, DOWN); // Next frame
   const eye = g.looks.at(-1)!.eye;
+  assert.equal(g.photoHeld(), 1, "held");
   // Right: the pad read lets the quest's frame run (the byte 0), hook 0 stops it again.
   g.frame(RIGHT, 128, 128, false);
   assert.equal(g.cpu.u8(PAUSE), 0, "the game's frame runs");
   // The game's own camera update moves it meanwhile.
   g.cpu.setU32(RENDERER + 0x20, bits(9999));
+  assert.equal(g.photoHeld(), 0, "let run, from the pad read on: hooks before photo mode's see it");
   g.hud();
   assert.equal(g.cpu.u8(PAUSE), 2);
+  assert.equal(g.photoHeld(), 0, "and after, with the byte back at 2");
   near(g.vec(RENDERER + 0x20), eye, "the camera back where the player has it");
   // One frame for one press.
   g.frame();
+  g.hud();
   assert.equal(g.cpu.u8(PAUSE), 2);
+  assert.equal(g.photoHeld(), 1, "held again");
 
   // 1/2: every other frame runs.
   press(g, UP);
@@ -904,6 +968,7 @@ test("the Time page: a frame on, or the game slowed, with the camera kept", () =
   assert.ok(distance(flown, EYE) > 1);
   g.frame(START);
   assert.deepEqual(g.calls, ["pause", "unpause"]);
+  assert.equal(g.photoHeld(), 0, "photo mode over");
   near(g.vec(RENDERER + 0x20), flown, "not put back where it was");
   assert.equal(g.looks.at(-1)!.fov, float(bits(FOV)));
 });
@@ -1047,7 +1112,7 @@ test("without the game's list window or the HUD's text SELECT puts the camera ba
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(`${region}: photo mode's panel and looks are found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const eboot = game.eboot!;
     const segment = codeSegment(eboot)!;

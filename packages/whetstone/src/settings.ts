@@ -16,100 +16,18 @@ import {
   parseSettingsJson,
   SettingsError,
   type OptionDef,
+  type SettingsOf,
 } from "./options.js";
 import { WHETSTONE_VERSION } from "./version.js";
 
 export { SettingsError };
 
-export interface WhetstoneSettings {
-  "weapons.elementMotion": boolean;
-  "weapons.elementMotionFrom": number;
-  "monsterAi.aggression": "off" | "more" | "relentless";
-  "monsterAi.reach": "off" | "less" | "rarely";
-  "monsterAi.scent": boolean;
-  "monsterAi.dung": boolean;
-  "monsterAi.roam": boolean;
-  "monsterAi.smallBodies": boolean;
-  "monsterAi.wounds": boolean;
-  "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
-  "mods.swapConfirm": boolean;
-  "mods.lightSensitivity": boolean;
-  "mods.colourBlind": "off" | "redGreen" | "blueYellow";
-  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
-  "camera.hudEdges": boolean;
-  "camera.fov": "normal" | "wide" | "wider" | "widest";
-  "camera.distance": "normal" | "far" | "farther" | "farthest";
-  "camera.tilt": "steps" | "slow" | "smooth" | "fast";
-  "camera.photoMode": boolean;
-  "camera.target": "off" | "tap" | "follow";
-  "hud.monsterHp": "off" | "painted" | "always";
-  "hud.damageNumbers": "off" | "total" | "split";
-  "hud.statusNumbers": boolean;
-  "hud.comradeNumbers": boolean;
-  "hud.attackHitboxes": boolean;
-  "hud.sharpnessEdge": boolean;
-  "hud.areaExits": boolean;
-  "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
-  "hud.size": "100" | "75" | "50";
-  "hud.minimapSize": "100" | "75" | "50";
-  "elites.enabled": boolean;
-  "elites.chance": number;
-  "pact.enabled": boolean;
-  "quests.keyLabel": boolean;
-  "quests.sharedUrgents": boolean;
-  "quests.endless": boolean;
-  "quests.liverOfLegend": boolean;
-  "quests.alternativeGoals": boolean;
-  "quests.overrun": boolean;
-  "rewards.sendAll": boolean;
-  "rewards.carveRescue": boolean;
-  "smithy.improvePips": boolean;
-  "smithy.weaponTree": boolean;
-  "smithy.newGear": boolean;
-  "smithy.weaponNames": boolean;
-  "farm.harvestAll": boolean;
-  "farm.upgrades": boolean;
-  "pouch.bulkCombine": boolean;
-  "pouch.itemSets": boolean;
-  "pouch.easyGathering": boolean;
-  "pouch.rareSound": boolean;
-  "pouch.supplyMark": boolean;
-  "box.favorites": boolean;
-  "box.quickEquip": boolean;
-  "box.wardrobe": boolean;
-  "house.look": boolean;
-  "hunter.hideHelmet": boolean;
-  "hunter.leftHanded": boolean;
-  "hunter.trueValues": boolean;
-  "house.onQuest": boolean;
-  "village.chest": boolean;
-  "village.night": boolean;
-  "village.peddlerStraps": boolean;
-  "guild.perks": boolean;
-  "hall.meals": boolean;
-  "hall.equipment": boolean;
-  "hall.smithy": boolean;
-  "house.stayInBed": boolean;
-  "house.bedCycle": boolean;
-  "village.saveAnywhere": boolean;
-  "house.chefBubbles": boolean;
-  "house.renameComrades": boolean;
-  "smithy.merchantGear": boolean;
-  "monsterList.bestiary": boolean;
-  "online.play": boolean;
-  "online.marks": boolean;
-  "online.eventQuests": boolean;
-  "boot.skip": "normal" | "title" | "village";
-}
-
-export type WhetstoneKey = keyof WhetstoneSettings;
-
-export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
+const OPTIONS = [
   {
     key: "weapons.elementMotion",
     section: "Weapons",
     label: "Heavy hits carry more element",
-    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing without turning top-end charges into elemental nukes: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, and its heaviest charges 4 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
+    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing: at the default strength, a Great Sword's side slash carries 1.6 times its element and its draw slash 2.5 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. A Great Sword's charges build up to the last level: 2.5 times at level 1, 3.25 times at level 2 and 4 times at level 3. A Bow's arrows carry half as much element again at every charge level. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -201,6 +119,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "monsterAi.flute",
+    section: "Monster stats",
+    label: "The Flute calls monsters",
+    help: "Playing the Flute draws every large monster in your area to you.",
+    points: [
+      "It notices you if it hadn't yet, and goes for you for 10 seconds, whoever hits it",
+      "Pulls a monster off a friend or a Felyne Comrade in trouble",
+      "The Flute still breaks 1 time in 5",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.roam",
     section: "Monster stats",
     label: "Monsters roam any map",
@@ -236,6 +167,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "While it's open, your hits on that part do 15% more",
       "Its next flinch there bursts the wound for as much again as that flinch took, and adds no flinch of its own",
       "One wound on a monster at a time; one left alone heals after a minute, longer on a part slow to flinch",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "monsterAi.smallHits",
+    section: "Monster stats",
+    label: "Large monsters scatter small ones",
+    help: "A large monster's attack lands on a small monster with its full weight, and sends it running.",
+    points: [
+      "Its hits on small monsters do their full damage, four times what they did",
+      "A small monster it hits runs for another area, where its kind can",
     ],
     type: { kind: "boolean" },
     default: true,
@@ -315,6 +258,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "camera.hudWidth",
+    section: "Camera",
+    label: "HUD width",
+    help: "On a screen wider than 16:9, how far out the HUD and menus sit: at 0% they stay within 16:9's sides, at 100% they reach the screen's. In game, the START menu's HUD width row shows where it will sit while D-pad left and right move it.",
+    points: [
+      "The hunter's panel goes towards the left, the minimap and the item bar towards the right",
+      "Each menu window goes towards the side it's on; ones across the middle stay there",
+    ],
+    inGame: true,
+    type: { kind: "number", min: 0, max: 100, step: 10, chance: true },
+    default: 0,
+  },
+  {
     key: "camera.fov",
     section: "Camera",
     label: "Field of view",
@@ -368,6 +324,41 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "steps",
+  },
+  {
+    key: "camera.startTilt",
+    section: "Camera",
+    label: "Starting tilt",
+    help: "Which of the five D-pad up and down steps the camera starts on in a quest, like FUComplete's vertical camera setting.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        {
+          value: "overhead",
+          label: "Overhead",
+          help: "The highest step: close, looking well down.",
+        },
+        { value: "high", label: "High", help: "Close behind, looking down." },
+        { value: "raised", label: "Raised", help: "A little above, looking slightly down." },
+        { value: "level", label: "Level", help: "The game's own: about level with your hunter." },
+        { value: "low", label: "Low", help: "The lowest step: looking up." },
+      ],
+    },
+    default: "level",
+  },
+  {
+    key: "camera.throughWalls",
+    section: "Camera",
+    label: "Through walls",
+    help: "The camera stays as far back as anywhere else and goes through walls, rock, hills and cave ceilings, rather than moving in close to your hunter, rising over them or turning away from them. With rock between you, it can show the rock rather than your hunter.",
+    points: [
+      "In a quest, the hunter silhouette shows your hunter through what hides them",
+      "Off, the camera keeps out of walls as the game's own does",
+    ],
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "camera.photoMode",
@@ -522,6 +513,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "hud.lostStamina",
+    section: "HUD",
+    label: "Lost stamina",
+    help: "In a quest, a dim track runs on past your stamina bar's end to the most it can be, notched at each Ration's worth, so you can tell when eating won't go to waste. The health bar shows the same back to its most this quest.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "hud.size",
     section: "HUD",
     label: "HUD size",
@@ -566,7 +566,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "elites.enabled",
     section: "Elite monsters",
     label: "Elite monsters",
-    help: "Now and then a large monster is an elite, with a faint crimson pulse. The quest board doesn't tell.",
+    help: "Now and then a large monster is an elite, with a faint purple pulse. Its quest has a faint purple band on the quest card.",
     points: [
       "+50% health, +30% damage, +10% speed, longer rages",
       "Shorter pauses between moves, quicker turns and recoveries",
@@ -590,7 +590,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Hunter's Pact",
     help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none. Starts once you clear your first urgent quest (Hunter Rank 2, or Village 2★).",
     points: [
-      "Penalties like tougher monsters, a third of the time, one cart or no supplies",
+      "Penalties like tougher monsters, a shorter time limit, one cart or no supplies",
       "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
     ],
     type: { kind: "boolean" },
@@ -659,6 +659,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "quests.huntStats",
+    section: "Reward screen",
+    label: "Hunt statistics",
+    help: "SELECT on the reward screen opens a page of statistics, with a column for each hunter and Comrade: damage and its share, criticals, weak points, status, damage taken, carves, distance and more.",
+    points: [
+      "The START menu has it too: in a quest for the hunt so far, in the village and the Gathering Hall for the last one",
+      "Online, it has everyone on the quest who plays with it",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "rewards.sendAll",
     section: "Reward screen",
     label: "Send All to Item Box",
@@ -707,10 +719,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "pouch.putAll",
+    section: "Item pouch",
+    label: "Put all in Item Box",
+    help: "At your house's Item Box, △ puts everything in your item pouch in the box. With an Item Set chosen (the one you last loaded or registered), it loads that set again instead: the rest goes in the box and the set's items are topped up. What doesn't fit stays in the pouch.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "pouch.supplyMark",
     section: "Item pouch",
-    label: "Mark supply items",
-    help: "In the item pouch, items the quest takes back when it ends (the supply box's First-Aid Meds, Rations, Mini Whetstones and so on) have yellow names.",
+    label: "Mark supply and Account Items",
+    help: "In the item pouch, items the quest takes back when it ends (the supply box's First-Aid Meds, Rations, Mini Whetstones and so on) are marked by a yellow tab, and Account Items the Guild takes for Pokke Points (Mountain Herbs, Special Mushrooms and so on) by a cyan one.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -751,6 +771,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item Box",
     label: "Quick equipment change",
     help: "Change Equipment puts a piece on without asking first (taking one off, or a weapon that takes your armor off, still asks), and your hunter's new look loads in a moment in town, after Equipment Sets and Hair & Clothes too.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "box.quickItems",
+    section: "Item Box",
+    label: "Quick item transfers",
+    help: "Putting an item in the Item Box goes straight back to your pouch, without stopping on the \"Item deposited.\" page, so each item takes one press (a full box still stops to say so). A quest's Supply Box hands over the next item straight after the last, without a second's wait, as on FUComplete.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -830,6 +858,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "house.chefDuel",
+    section: "House",
+    label: "Chef cook-off",
+    help: "Adds a Cook-off row to the Felyne Kitchen's board, once the Village's 3★ urgent quest is cleared and two chefs are hired. One of your chefs takes on a rival chef, three whisks each: beat the rival's dish with a stronger ingredient, pair one with it for a real Attack or Defense meal (Order up!), or call out a bad recipe (Nya-bjection!). Your chef earns experience, more for a win. One cook-off until you sleep in your house's bed or finish a quest.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "house.renameComrades",
     section: "House",
     label: "Rename Felyne Comrades",
@@ -897,7 +933,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "smithy.weaponTree",
     section: "Smithy menus",
     label: "Weapon tree",
-    help: "The smithy's Weaponcraft opens a weapon tree, like the Blacksmith site's, in place of Create and Improve, with the weapons the game has revealed to you: each under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × (○ on JP/FUC) to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
+    help: "The smithy's Create Weapon opens a weapon tree, like the Blacksmith site's, with the weapons the game has revealed to you: each under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × (○ on JP/FUC) to create or improve a weapon from it, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class. Improve Weapon is still the game's box of your weapons, where bowguns get their parts.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -918,10 +954,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "smithy.decorationNames",
+    section: "Smithy menus",
+    label: "Decoration names",
+    help: "SELECT in the smithy's decoration lists (Create, Attach and Remove Decoration) shows each decoration by the skill it gives, such as Attack +1, rather than its name, and SELECT again goes back to the names, as in P3rd. The choice is kept in your save.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.weaponNames",
     section: "Smithy menus",
     label: "Weapon names",
-    help: "A weapon you've taken on ten hunts of large monsters, of its rank or higher, can be named at Temper Weapon, under the smithy's Weaponcraft; its info card then shows the name. It can also take boons: a material it's made from and zenny for a little more attack, affinity or element. The name and boons stay when you improve the weapon.",
+    help: "A weapon you've taken on ten hunts of large monsters, of its rank or higher, can be named at the smithy: press △ on it in Improve Weapon's box. Its info card then shows the name. It can also take boons: a material it's made from and zenny for a little more attack, affinity or element. The name and boons stay when you improve the weapon.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -929,7 +973,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "smithy.improvePips",
     section: "Smithy menus",
     label: "Mark weapons you can improve",
-    help: "Shows a small orange dot in the smithy's Improve on each weapon you have the materials and zenny to improve. Only with Weapon tree off, which replaces Improve.",
+    help: "Shows a small orange dot in the smithy's Improve on each weapon you have the materials and zenny to improve. SELECT's Sort there can show only those, or only the weapons you can temper.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -993,13 +1037,45 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: "title",
   },
   {
+    key: "boot.loadPacing",
+    section: "Boot",
+    label: "Load pacing",
+    help: "Quest departures, area changes and trips between the village, the house, the farm and the Gathering Hall wait fewer frames between the files they read.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "boot.fastLoads",
+    section: "Boot",
+    label: "Faster loading",
+    help: "Quests, areas and the village load sooner: the game's files are stored without the cipher the game spends time undoing as each one loads, as FUComplete does. A data install on the memory stick isn't used.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.swapConfirm",
     section: "Buttons",
     label: "Swap × and ○",
-    help: "Trades the × and ○ buttons: the game confirms on the other one, and its actions on them swap too. The button icons in its text and HUD follow. It starts once the save is loaded: the boot notice and the title screen keep the disc's buttons.",
+    help: "Trades confirm and back between × and ○ in menus, prompts and talking to people. Fighting, gathering and carving keep their buttons. The button icons in its text and HUD follow. It starts once the save is loaded: the boot notice and the title screen keep the disc's buttons.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "mods.fastRepeat",
+    section: "Buttons",
+    label: "Faster held D-pad",
+    help: "Holding a direction in a menu starts moving after a quarter of a second, not nearly half, and then moves 15 times a second, not 10: long lists and shop quantities scroll faster.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "mods.instantText",
+    section: "Buttons",
+    label: "Instant NPC text",
+    help: "What people in the village and the Gathering Hall say shows a whole page at once, not a letter at a time, so one press turns each page.",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "mods.lightSensitivity",
@@ -1034,7 +1110,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     },
     default: "off",
   },
-];
+] as const satisfies readonly OptionDef[];
+
+/** Every option's value, by its key. */
+export type WhetstoneSettings = SettingsOf<typeof OPTIONS>;
+
+export type WhetstoneKey = keyof WhetstoneSettings;
+
+export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = OPTIONS;
 
 /**
  * Mods Whetstone's own discs don't offer as options: gathering nodes on the
@@ -1079,13 +1162,15 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
  * Options that were Whetstone's, dropped from older settings (randomfu's
  * too): `monsterList.slainCaptured`, whose counts the Bestiary
  * (`monsterList.bestiary`) shows, `quest.endWait`, as every disc lets the
- * player end a quest (`patches/quest-end.ts`), and `monsterAi.combos`,
- * Tigrex's combos, taken out after play.
+ * player end a quest (`patches/quest-end.ts`), `monsterAi.combos`,
+ * Tigrex's combos, taken out after play, and `box.quickPutIn`, now part of
+ * Quick item transfers (`box.quickItems`).
  */
 export const RETIRED_OPTIONS: readonly string[] = [
   "monsterList.slainCaptured",
   "quest.endWait",
   "monsterAi.combos",
+  "box.quickPutIn",
 ];
 
 /**

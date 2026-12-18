@@ -20,6 +20,7 @@
  *   flies off to another area. While its nose is gone, the AI is put back to
  *   the start of that search after each move, so it stays.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 
@@ -28,15 +29,6 @@ extern const u8 rf_em_chunks[]; /* game_task's per-species table */
 extern const u8 rf_scent_merge[];    /* the call this goes ahead of (m) */
 extern u8 *const rf_scent_hunters[]; /* the global holding the hunters' list */
 extern const u8 rf_scent_hunter[];   /* the game's (list, index) -> hunter or 0 */
-
-#define KHEZU 15
-#define RED_KHEZU 45
-
-/* The manager: its monsters, and the clouds smoke and Dung Bombs leave. */
-#define SLOTS 20
-#define CLOUDS 32
-/* A cloud: f32 x, y, z, then: */
-#define CLOUD_DUNG 2
 
 /* A monster; arrays are by hunter. */
 #define SENSELESS 0x4b6 /* u8: its sight is off, in some reactions */
@@ -47,7 +39,6 @@ extern const u8 rf_scent_hunter[];   /* the game's (list, index) -> hunter or 0 
 #define CHUNK_SENSES 0x60 /* f32 range first */
 
 /* A hunter. */
-#define HUNTERS 4
 #define GROUP_DOWN 3 /* UNIT_ACTION_GROUP: fainted */
 #define HUNTER_FLAGS 0x111c
 #define HIDDEN 0x200 /* the game has monsters forget them */
@@ -81,9 +72,9 @@ static struct nose {
   u16 waited; /* frames since the cloud that its move took to end */
   u8 found;   /* a bit a hunter: hit it since */
   u8 looked;
-  s16 hits[HUNTERS];
-  const u8 *smelled[CLOUDS]; /* by the cloud's place: it has had its turn */
-} noses[SLOTS];
+  s16 hits[MAX_HUNTERS];
+  const u8 *smelled[MANAGER_CLOUD_SLOTS]; /* by the cloud's place: it has had its turn */
+} noses[MANAGER_SLOTS];
 
 static int in_ram(u32 a) { return a >= 0x08800000 && a < 0x0a000000; }
 
@@ -91,11 +82,11 @@ static void clear(struct nose *n) {
   n->who = 0;
   n->left = n->length = n->waited = 0;
   n->found = n->looked = 0;
-  for (u32 k = 0; k < CLOUDS; k++) n->smelled[k] = 0;
+  for (u32 k = 0; k < MANAGER_CLOUD_SLOTS; k++) n->smelled[k] = 0;
 }
 
 static struct nose *nose_of(const u8 *manager, const u8 *m) {
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     if (*(u8 *const *)(manager + MANAGER_MONSTERS + slot * 4) == m) return &noses[slot];
   }
   return 0;
@@ -111,7 +102,7 @@ static int inside(const u8 *m, const u8 *cloud) {
 /* Whether it has just got into a Dung Bomb's cloud; each counts once. */
 static int breathe(const u8 *manager, const u8 *m, struct nose *n) {
   int dung = 0;
-  for (u32 k = 0; k < CLOUDS; k++) {
+  for (u32 k = 0; k < MANAGER_CLOUD_SLOTS; k++) {
     const u8 *cloud = *(u8 *const *)(manager + MANAGER_CLOUDS + k * 4);
     if (cloud == n->smelled[k]) continue;
     n->smelled[k] = 0;
@@ -189,14 +180,14 @@ static void sense(u8 *m) {
     if (n->found || n->left < n->length) n->left = n->length;
     n->found = 0;
     n->waited = 0;
-    for (u32 h = 0; h < HUNTERS; h++) n->hits[h] = hits[h];
+    for (u32 h = 0; h < MAX_HUNTERS; h++) n->hits[h] = hits[h];
   }
   const int was = n->left != 0;
   if (was) {
     if (*(const u16 *)(m + MONSTER_AI_STATE) == FIGHT && !n->found && n->waited < FINISH_MOST) n->waited++;
     else n->left--;
   }
-  for (u32 h = 0; h < HUNTERS; h++) {
+  for (u32 h = 0; h < MAX_HUNTERS; h++) {
     if (n->left && hits[h] != n->hits[h]) n->found |= (u8)(1u << h);
     if (n->left && !(n->found & (1u << h))) {
       forget(m, h);
@@ -206,14 +197,14 @@ static void sense(u8 *m) {
       if (!m[MONSTER_AWARE] && *aggro < AGGRO_SEEN) *aggro = AGGRO_SEEN;
     }
   }
-  if (was) search(m, n, n->left && !((m[MONSTER_SEEN] | m[MONSTER_ENGAGED]) & ((1u << HUNTERS) - 1)));
+  if (was) search(m, n, n->left && !((m[MONSTER_SEEN] | m[MONSTER_ENGAGED]) & ((1u << MAX_HUNTERS) - 1)));
 }
 
 static void call(u8 *arg) {
   const struct rf_menu *c = (const struct rf_menu *)arg;
   if (c->game != rf_scent_merge) return;
   u8 *m = (u8 *)c->args[0];
-  if (m[UNIT_TYPE] == KHEZU || m[UNIT_TYPE] == RED_KHEZU) sense(m);
+  if (m[UNIT_TYPE] == EM_KHEZU || m[UNIT_TYPE] == EM_RED_KHEZU) sense(m);
 }
 
 /* Each quest frame: a monster that's dead or gone leaves its slot to the next one. */
@@ -221,7 +212,7 @@ static void frame(u8 *hud) {
   (void)hud;
   const u8 *manager = *rf_monsters;
   if (!rf_game_task_loaded() || !in_ram((u32)manager)) return;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     const u8 *m = *(const u8 *const *)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !(m[UNIT_FLAGS] & 1) || *(const s16 *)(m + UNIT_HP) <= 0) clear(&noses[slot]);
   }
@@ -231,13 +222,13 @@ static void frame(u8 *hud) {
 static void pad(u8 *p) {
   (void)p;
   if (rf_game_task_loaded()) return;
-  for (u32 slot = 0; slot < SLOTS; slot++) clear(&noses[slot]);
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) clear(&noses[slot]);
 }
 
 void rf_scent_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
-  for (u32 slot = 0; slot < SLOTS; slot++) clear(&noses[slot]);
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) clear(&noses[slot]);
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_PAD, pad);

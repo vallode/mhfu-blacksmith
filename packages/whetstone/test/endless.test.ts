@@ -467,6 +467,7 @@ function run(pouch: PouchHarness | null = null) {
   load(DEPART, HR.id);
   load(AFTER, TEMPLATE_ID, 1);
   RECS.forEach((r, k) => cpu.setU32(TRACK + k * 4, r));
+  cpu.setU32(QUEST + 0x4c, BUF); // the loaded file
   const frame = () => cpu.call(symbol("rf_hook0"), [HUD]);
   frame(); // the run is set up
   const zenny = () => cpu.u32(QUEST + 0x14);
@@ -559,6 +560,46 @@ test("the money is a third for one hunt, two thirds for two, in full from three"
   three.kill(false);
   three.choose();
   assert.equal(three.zenny(), 9000 + 9000 + 18000);
+});
+
+test("time spent counts every hunt's clock, not the breaks; the file's limit is each hunt's", () => {
+  const r = run();
+  const { cpu, symbol } = r;
+  const clock = (ticks: number) => cpu.setU32(QUEST + 0x10, ticks);
+  const spent = () => cpu.call(symbol("rf_endless_spent"), []) | 0;
+  const limit = () => cpu.u32(BUF + 0x5c);
+  assert.equal(limit(), 50 * 1800, "the first hunt's 50 minutes");
+  clock(50 * 1800 - 900);
+  assert.equal(spent(), 900, "mid-fight: the clock so far");
+  r.kill(false);
+  for (let f = 0; f < 100; f++) r.frame();
+  assert.equal(spent(), 900, "the break doesn't count");
+  cpu.setU8(QUEST + 0x768 + 0x1f, 1); // the body gone
+  for (let f = 0; f < 120 * 30; f++) r.frame();
+  cpu.setU32(0x09400000, 0x09380000);
+  cpu.setU32(0x09380000 + 0x1220, 0x09390000);
+  r.frame();
+  cpu.setU32(0x09380000 + 0x1220, 0);
+  assert.equal(limit(), 40 * 1800, "the second hunt's 40 minutes on the card");
+  assert.equal(cpu.u32(QUEST + 0x10), 40 * 1800);
+  assert.equal(spent(), 900);
+  clock(40 * 1800 - 300);
+  assert.equal(spent(), 1200);
+  r.choose(); // Abandon Quest: the run is over, its time with it
+  assert.equal(
+    limit() - cpu.u32(QUEST + 0x10),
+    1200,
+    "the game's limit less what's left: the run's",
+  );
+  clock(40 * 1800 - 1000);
+  assert.equal(spent(), 1200);
+});
+
+test("time spent with no file to read measures each hunt from its own limit", () => {
+  const r = run();
+  r.cpu.setU32(QUEST + 0x4c, 0);
+  r.cpu.setU32(QUEST + 0x10, 50 * 1800 - 60);
+  assert.equal(r.cpu.call(r.symbol("rf_endless_spent"), []) | 0, 60);
 });
 
 test("abandoning mid-fight after a hunt keeps a third", () => {

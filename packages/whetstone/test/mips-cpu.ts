@@ -11,7 +11,7 @@ export type CpuOptions = {
 
 /** The game's memory starts here: anything lower is a null or stray pointer. */
 export const USER_MEMORY = 0x08000000;
-/** VRAM, which the game's code does read and write (button-icons.c swaps a texture there). */
+/** VRAM, which the game's code does read and write. */
 export const VRAM = 0x04000000;
 export const VRAM_END = 0x04200000;
 /** Zero words in a row that mean the code ran off into memory nothing wrote. */
@@ -150,11 +150,14 @@ export class Cpu {
     return out;
   }
 
+  /** Where `call` puts the stack when `$sp` is unset; it grows down. */
+  static readonly STACK = 0x09fff000;
+
   /** Calls `entry` with `args` in `$a0`… and runs until it returns; returns `$v0`. */
   call(entry: number, args: readonly number[] = [], limit = 50_000_000): number {
     const RETURN = 0x0bad0000;
     args.forEach((value, k) => (this.reg[4 + k] = value));
-    this.reg[29] ||= 0x09fff000;
+    this.reg[29] ||= Cpu.STACK;
     this.reg[31] = RETURN;
     let pc = entry >>> 0;
     let next = pc + 4;

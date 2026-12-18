@@ -13,6 +13,10 @@
  *   hunter again later, which stamps it anew, can't lose it; accounts that
  *   linked before marks existed get it on the first ask instead, from their
  *   hunters' link times. With no cutoff set yet, every link is still early.
+ * - Hall Regular (2): an account whose linked hunters have spent
+ *   HALL_REGULAR_SECONDS between them in the Online Gathering Halls (stats.ts's
+ *   hall time). Given on the first ask after that, which is in a hall, as
+ *   hall time only grows there.
  *
  * An account shows the mark it chose (the bot's /mark, through api.ts's
  * /marks), or none; until it chooses, its lowest.
@@ -34,6 +38,9 @@ export const MARKS_ASK = 11;
 export const MARKS = 12;
 
 export const EARLY_TESTER = 1;
+export const HALL_REGULAR = 2;
+/** Hall time an account's hunters need for Hall Regular: 12 hours. */
+export const HALL_REGULAR_SECONDS = 12 * 60 * 60;
 
 /** The shortest time between two MARKS_ASKs the hub answers from one connection (the disc asks every 3 s). */
 export const MARKS_ASK_GAP_MS = 1000;
@@ -58,6 +65,8 @@ export interface MarksOptions {
   store: MarkStore;
   /** Accounts that first linked before this (ms) are Early Testers; none set: all are, so far. */
   earlyTesterUntil?: number;
+  /** A linked hunter's time in the halls, in seconds (stats.ts); none: no Hall Regular. */
+  hallSeconds?: (hunter: string) => number;
   now?: () => number;
 }
 
@@ -74,20 +83,30 @@ export class Marks {
     this.now = options.now ?? Date.now;
   }
 
-  /**
-   * The account's marks, lowest first, Early Tester given first if it's due:
-   * the account has a hunter that first linked before the cutoff.
-   */
+  /** The account's marks, lowest first, with any it has earned since it last asked. */
   marksOf(discordId: string): number[] {
-    const { links, store, earlyTesterUntil } = this.options;
-    const marks = store.marks(discordId);
-    if (marks.includes(EARLY_TESTER)) return marks;
-    const hunters = links.byDiscord(discordId);
+    const marks = this.options.store.marks(discordId);
+    const hunters = this.options.links.byDiscord(discordId);
+    const due = [this.earlyTester(marks, hunters), this.hallRegular(marks, hunters)];
+    for (const mark of due) if (mark) this.options.store.give(discordId, mark, this.now());
+    return [...marks, ...due.filter((m): m is number => !!m)].sort((a, b) => a - b);
+  }
+
+  /** Early Tester, if the account lacks it and has a hunter that first linked before the cutoff. */
+  private earlyTester(marks: number[], hunters: { linkedAt: number }[]): number | undefined {
+    const { earlyTesterUntil } = this.options;
+    if (marks.includes(EARLY_TESTER) || !hunters.length) return undefined;
     const since = Math.min(...hunters.map((r) => r.linkedAt));
-    if (!hunters.length || (earlyTesterUntil !== undefined && since >= earlyTesterUntil))
-      return marks;
-    store.give(discordId, EARLY_TESTER, this.now());
-    return [...marks, EARLY_TESTER].sort((a, b) => a - b);
+    return earlyTesterUntil !== undefined && since >= earlyTesterUntil ? undefined : EARLY_TESTER;
+  }
+
+  /** Hall Regular, if the account lacks it and its hunters' hall time has reached it. */
+  private hallRegular(marks: number[], hunters: { id: string }[]): number | undefined {
+    const { hallSeconds } = this.options;
+    if (!hallSeconds || marks.includes(HALL_REGULAR)) return undefined;
+    let total = 0;
+    for (const { id } of hunters) total += hallSeconds(id);
+    return total >= HALL_REGULAR_SECONDS ? HALL_REGULAR : undefined;
   }
 
   /** A hunter was linked to the account at `at` (ms): Early Tester, if that's before the cutoff. */

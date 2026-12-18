@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { HOOK } from "../src/patches/game-hooks.js";
+import { MODE, monsterHpObjects } from "../src/patches/monster-hp.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { GAME_TASK, HUD, bootBlob } from "./game.js";
+import { GAME_TASK, HUD, bootBlob, spawnRecords } from "./game.js";
+import { RED, fills, gauge, recordGauges, rows, type Draw } from "./monster-gauge.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
@@ -11,8 +13,9 @@ import { saved } from "./save-data.js";
 const HUNTER = 0x09b30000;
 const MANAGER = 0x09b60000;
 const MANAGER_GLOBAL = 0x08a62c80;
+const UNITS = 0x09b90000;
+const UNITS_GLOBAL = 0x08a62c84;
 const EM_CHUNKS = 0x09b80000;
-const QUEST = 0x09a05dc0;
 const QUEST_GLOBAL = 0x08a62c7c;
 const GAUGES = 0x088405e4;
 const AREA = 100;
@@ -59,70 +62,75 @@ const EXTERNS = {
   rf_perks_vitals_monsters: MANAGER_GLOBAL,
   rf_perks_vitals_em_chunks: EM_CHUNKS,
   rf_perks_vitals_hud_frame: 0x0882ac18,
-  rf_perks_vitals_hud_cap: 0x0882a9dc,
   rf_perks_vitals_hud_fill: 0x0882d6f0,
   rf_perks_vitals_hud_sprite: 0x0882af70,
   rf_perks_vitals_hud_sprites: 0x089391a8,
-  rf_perks_vitals_quest: QUEST_GLOBAL,
-  rf_perks_vitals_spawn_record: 0x0886dd3c,
+  rf_quest: QUEST_GLOBAL,
+  rf_spawn_record: 0x0886dd3c,
+  rf_felyne_units: UNITS_GLOBAL,
+  rf_party_save: 0x089cc438,
+  rf_party_players: 0x09a4f0c4,
+  rf_party_unit: 0x088dcebc,
 };
 
-interface Draw {
-  what: "frame" | "cap" | "fill" | "sprite";
-  x: number;
-  y: number;
-  w?: number;
-  h?: number;
-  colour?: number[];
-  sprite?: number[];
+/** Monster health's own names for the same routines and tables, and the map's test. */
+const MAP_SHOWS = 0x08844578;
+const MONSTER_HP_EXTERNS = {
+  rf_game_task: GAME_TASK,
+  rf_monsters: MANAGER_GLOBAL,
+  rf_em_chunks: EM_CHUNKS,
+  rf_hud_frame: EXTERNS.rf_perks_vitals_hud_frame,
+  rf_hud_fill: EXTERNS.rf_perks_vitals_hud_fill,
+  rf_hud_sprite: EXTERNS.rf_perks_vitals_hud_sprite,
+  rf_hud_sprites: EXTERNS.rf_perks_vitals_hud_sprites,
+  rf_map_shows: MAP_SHOWS,
+};
+
+interface QuestOptions {
+  found?: boolean;
+  units?: boolean;
+  /** Links monster health too, in this mode. */
+  monsterHp?: keyof typeof MODE;
 }
 
 /** The blob, the HUD hook and a quest: the gauge routines record what they draw. */
-function quest({ found = true } = {}) {
+function quest({ found = true, units = true, monsterHp }: QuestOptions = {}) {
   const g = bootBlob({
-    objects: perksObjects(),
-    externs: found ? EXTERNS : { ...EXTERNS, rf_perks_vitals: 0 },
+    objects: [...perksObjects(), ...(monsterHp ? monsterHpObjects() : [])],
+    externs: {
+      ...EXTERNS,
+      ...(found ? {} : { rf_perks_vitals: 0 }),
+      ...(units ? {} : { rf_felyne_units: 0 }),
+      ...(monsterHp ? { ...MONSTER_HP_EXTERNS, rf_monster_hp_mode: MODE[monsterHp] } : {}),
+    },
     hooks: { originals: [{ hook: HOOK.hud, target: GAUGES }] },
-    stubs: new Map([[GAUGES, 0x5678]]),
+    stubs: new Map([
+      [GAUGES, 0x5678],
+      [MAP_SHOWS, 0],
+    ]),
   });
   const { cpu } = g;
   const hooks = g.hooks!;
 
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const draws: Draw[] = [];
-  cpu.native.set(EXTERNS.rf_perks_vitals_hud_frame, () => {
-    assert.equal(arg(0), HUD);
-    draws.push({ what: "frame", x: arg(1), y: arg(2), w: arg(3) });
-    return 0;
-  });
-  cpu.native.set(
-    EXTERNS.rf_perks_vitals_hud_cap,
-    () => (draws.push({ what: "cap", x: arg(1), y: arg(2) }), 0),
+  recordGauges(
+    cpu,
+    {
+      frame: EXTERNS.rf_perks_vitals_hud_frame,
+      fill: EXTERNS.rf_perks_vitals_hud_fill,
+      sprite: EXTERNS.rf_perks_vitals_hud_sprite,
+      sprites: EXTERNS.rf_perks_vitals_hud_sprites,
+    },
+    draws,
   );
-  cpu.native.set(EXTERNS.rf_perks_vitals_hud_fill, () => {
-    draws.push({ what: "fill", x: arg(1), y: arg(2), w: arg(3), colour: [arg(5), arg(6), arg(7)] });
-    return 0;
-  });
-  // The stretching sprite routine reads its record as the game does: table + index × 12.
-  cpu.native.set(EXTERNS.rf_perks_vitals_hud_sprite, () => {
-    const record = (EXTERNS.rf_perks_vitals_hud_sprites + Math.imul(cpu.reg[9]!, 12)) >>> 0;
-    const sprite = [0, 2, 4, 6, 8, 10].map((k) => (cpu.u16(record + k) << 16) >> 16);
-    draws.push({ what: "sprite", x: arg(1), y: arg(2), w: arg(3), h: cpu.reg[8]! >>> 0, sprite });
-    return 0;
-  });
-  // The quest's spawn records, by monster: the lookup returns one or 0.
-  const records = new Map<number, number>();
-  cpu.native.set(EXTERNS.rf_perks_vitals_spawn_record, () => {
-    assert.equal(arg(0), QUEST);
-    return records.get(arg(1)) ?? 0;
-  });
-  cpu.setU32(QUEST_GLOBAL, QUEST);
+  const record = spawnRecords(cpu, EXTERNS);
 
   // game_task is loaded and the HUD shows the hunter.
   cpu.write(GAME_TASK + 0x20, Buffer.from("game_task\0"));
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU16(HUNTER + 0x29a, AREA);
   cpu.setU32(MANAGER_GLOBAL, MANAGER);
+  cpu.setU32(UNITS_GLOBAL, UNITS);
   for (const em of [RATHIAN, PINK_RATHIAN, GOLD_RATHIAN, KUT_KU, RATHALOS, BULLDROME]) {
     cpu.setU8(EM_CHUNKS + em * 0x1d0 + 0x14f, 1);
   }
@@ -131,10 +139,10 @@ function quest({ found = true } = {}) {
   g.init();
   /** Watchful Eye, by its bit in felyne_perks (`blob/perks-felyne.c`). */
   const watchful = () => cpu.setU32(saved("felyne_perks"), (1 << 25) >>> 0);
-  /** The comrade the hunter keeps at +0x1c4: a Felyne, active, with health. */
-  const comrade = ({ hp = 65, max = 130, species = 0x0c, active = true } = {}) => {
+  /** The comrade in the units table's slot 1: a Felyne, active, with health. */
+  const comrade = ({ hp = 65, max = 130, species = 0x0c, active = true, present = true } = {}) => {
     const c = 0x09b50000;
-    cpu.setU32(HUNTER + 0x1c4, c);
+    cpu.setU32(UNITS + 0xc + 4, present ? c : 0);
     cpu.setU8(c + 0x1e8, species);
     cpu.setU8(c + 0x4, active ? 1 : 0);
     cpu.setU16(c + 0x2e4, hp);
@@ -165,12 +173,6 @@ function quest({ found = true } = {}) {
     cpu.setU16(m + 0x41e, max);
     return m;
   };
-  /** The monster's spawn record, as the capture code leaves it (state 8) or not (0). */
-  const record = (m: number, state: number) => {
-    const r = 0x09a10000 + records.size * 60;
-    cpu.setU16(r + 0x2e, state);
-    records.set(m, r);
-  };
   // A HUD frame: the game's gauges, then the blob's hook 1.
   const frame = () => {
     draws.length = 0;
@@ -184,13 +186,23 @@ test("an owned Vitals draws its monster's gauge under the name plate", () => {
   const q = quest();
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN, { hp: 300, max: 480 });
-  assert.deepEqual(q.frame(), [
-    { what: "frame", x: 28, y: 92, w: 80 },
-    // The stamina gauge's cap (sprite 6 at 52, 44), read right to left.
-    { what: "sprite", x: 4, y: 92, w: 24, h: 12, sprite: [76, 44, -24, 12, -0x7fff, 0] },
-    { what: "cap", x: 108, y: 92 },
-    { what: "fill", x: 28, y: 93, w: 50, colour: [0xc0, 0x10, 0x10] },
-  ]);
+  assert.deepEqual(q.frame(), gauge(91, 60));
+});
+
+test("with monster health in, it draws the Vitals gauges with its own: one a monster, whatever its mode", () => {
+  for (const mode of ["off", "painted"] as const) {
+    const q = quest({ monsterHp: mode });
+    q.monster(0, RATHALOS);
+    q.monster(1, RATHIAN, { hp: 300, max: 480 });
+    assert.deepEqual(q.frame(), [], `${mode}: neither Vitals is owned, nor the map marked`);
+    q.own("Rathian Vitals");
+    assert.deepEqual(q.frame(), gauge(91, 60), mode);
+  }
+  const q = quest({ monsterHp: "always" });
+  q.own("Rathian Vitals");
+  q.monster(0, RATHALOS, { hp: 120, max: 480 });
+  q.monster(1, RATHIAN, { hp: 300, max: 480 });
+  assert.deepEqual(q.frame(), [...gauge(91, 24), ...gauge(103, 60)]);
 });
 
 test("a Vitals covers its monster, its subspecies and its rare species, and no other", () => {
@@ -198,7 +210,7 @@ test("a Vitals covers its monster, its subspecies and its rare species, and no o
   q.own("Rathian Vitals");
   for (const species of [RATHIAN, PINK_RATHIAN, GOLD_RATHIAN]) {
     q.monster(0, species);
-    assert.equal(q.frame().length, 4, `${species} has a gauge`);
+    assert.equal(rows(q.frame()).length, 1, `${species} has a gauge`);
   }
   for (const species of [RATHALOS, KUT_KU, BULLDROME]) {
     q.monster(0, species);
@@ -215,15 +227,11 @@ test("nothing is drawn without an owned Vitals, and other tracks' gauges stay of
 
 test("two owned monsters stack, and a third waits below the two rows", () => {
   const q = quest();
-  q.own("Rathian Vitals", "Kut-Ku Vitals", "Bulldrome Vitals");
+  q.own("Rathian Vitals", "Kut-Ku Vitals", "Rathalos Vitals");
   q.monster(0, RATHIAN);
   q.monster(1, KUT_KU);
-  q.monster(2, BULLDROME);
-  const frames = q.frame().filter((d) => d.what === "frame");
-  assert.deepEqual(frames, [
-    { what: "frame", x: 28, y: 92, w: 80 },
-    { what: "frame", x: 28, y: 106, w: 80 },
-  ]);
+  q.monster(2, RATHALOS);
+  assert.deepEqual(rows(q.frame()), [91, 103]);
 });
 
 test("a dead, captured, inactive, elsewhere or small monster has no gauge", () => {
@@ -251,12 +259,9 @@ test("a full-health monster's fill is the whole bar, and more HP than max is cla
   const q = quest();
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN, { hp: 480, max: 480 });
-  assert.deepEqual(
-    q.frame().filter((d) => d.what === "fill"),
-    [{ what: "fill", x: 28, y: 93, w: 80, colour: [0xc0, 0x10, 0x10] }],
-  );
+  assert.deepEqual(q.frame(), gauge(91, 96));
   q.monster(0, RATHIAN, { hp: 600, max: 480 });
-  assert.equal(q.frame().filter((d) => d.what === "fill")[0]!.w, 80);
+  assert.equal(fills(q.frame())[0]!.w, 96);
 });
 
 test("with the HUD hidden, or the track not found, nothing is drawn", () => {
@@ -272,9 +277,8 @@ test("with the HUD hidden, or the track not found, nothing is drawn", () => {
   assert.deepEqual(missing.frame(), [], "the track's code wasn't found");
 });
 
-const RED = [0xc0, 0x10, 0x10];
 const GREEN = [0x10, 0xc0, 0x10];
-const line = (w: number, colour: number[]) => ({ what: "fill", x: 8, y: 92, w, colour });
+const line = (w: number, colour: number[]) => ({ what: "fill", x: 8, y: 92, w, h: 2, colour });
 
 test("Watchful Eye draws a green line the width of the comrade's plate, and monster rows start below it", () => {
   const q = quest();
@@ -284,12 +288,27 @@ test("Watchful Eye draws a green line the width of the comrade's plate, and mons
   assert.deepEqual(q.frame(), [line(48, GREEN)]);
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN);
-  const frames = q.frame().filter((d) => d.what === "frame");
-  assert.deepEqual(
-    frames.map((d) => d.y),
-    [96],
-    "the monster's gauge 4 pixels lower",
-  );
+  assert.deepEqual(rows(q.frame()), [95], "the monster's gauge 4 pixels lower");
+});
+
+test("online, the Vitals gauges go under the other hunters' name plates, a plate lower for each", () => {
+  const q = quest();
+  q.own("Rathian Vitals");
+  q.monster(0, RATHIAN);
+  const save = 0x09300000;
+  const players = 0x09310000;
+  q.cpu.setU32(EXTERNS.rf_party_save, save);
+  q.cpu.setU32(EXTERNS.rf_party_players, players);
+  const units = new Map<number, number>();
+  q.cpu.native.set(EXTERNS.rf_party_unit, () => units.get(q.cpu.reg[5]!) ?? 0);
+  const hunters = [91, 95, 115, 135];
+  for (let place = 1; place < 4; place++) {
+    const unit = 0x09320000 + place * 0x2000;
+    units.set(place, unit);
+    q.cpu.setU32(unit + 4, 1);
+    q.cpu.setU8(save + 0x30 + place * 0x8c, 1);
+    assert.deepEqual(rows(q.frame()), [hunters[place]], `${place + 1} hunters`);
+  }
 });
 
 test("Watchful Eye's green slides to the health, over the health just lost in red", () => {
@@ -307,14 +326,32 @@ test("Watchful Eye's green slides to the health, over the health just lost in re
   assert.deepEqual(q.frame(), [line(49, GREEN)], "healing slides up");
 });
 
-test("Watchful Eye shows nothing for a missing or inactive comrade, or another species", () => {
+test("Watchful Eye shows nothing for an empty slot, or an inactive comrade, or another species", () => {
   const q = quest();
   q.watchful();
-  assert.deepEqual(q.frame(), [], "no comrade");
+  assert.deepEqual(q.frame(), [], "the slot is empty");
+  q.comrade({ hp: 96, max: 96 });
+  assert.deepEqual(q.frame(), [line(96, GREEN)], "the comrade is in the units slot");
+  q.comrade({ present: false });
+  assert.deepEqual(q.frame(), [], "the slot is emptied");
   q.comrade({ active: false });
   assert.deepEqual(q.frame(), []);
   q.comrade({ species: 6 });
   assert.deepEqual(q.frame(), []);
   q.comrade({ hp: 0, max: 130 });
   assert.deepEqual(q.frame(), [], "no fill at 0 HP");
+
+  q.comrade({ hp: 96, max: 96 });
+  q.cpu.setU32(UNITS_GLOBAL, 0);
+  assert.deepEqual(q.frame(), [], "no unit manager");
+  q.cpu.setU32(UNITS_GLOBAL, UNITS);
+  q.cpu.setU32(HUD + 0x530, 0);
+  assert.deepEqual(q.frame(), [], "no hunter in the HUD");
+  q.cpu.setU32(HUD + 0x530, HUNTER);
+  assert.deepEqual(q.frame(), [line(96, GREEN)], "back with its health");
+
+  const noUnits = quest({ units: false });
+  noUnits.watchful();
+  noUnits.comrade({ hp: 96, max: 96 });
+  assert.deepEqual(noUnits.frame(), [], "no unit manager extern");
 });

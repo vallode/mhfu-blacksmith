@@ -40,6 +40,8 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "pad-lock.h"
+#include "captured.h"
 
 /* Found per disc (src/patches/perks.ts). */
 extern const u8 rf_perks_site[];  /* the talk's call's site; the map's is the next */
@@ -57,15 +59,8 @@ extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
 #define TALK_END 0
 /* The Guild Hall Felyne's talk ID. */
 #define FELYNE 0x14
-/* The attacking monster (the hunter's +0x2F4) and its species (the monster's +0x1E8). */
 /* The reaction handlers' has_skill calls after the map draw's (src/patches/perks.ts). */
 #define NERVE_CALLS 7
-
-/* Input: the raw SceCtrlData (its stick's bytes after the buttons), and the pad object's input
- * lock. */
-#define CTRL_STICK_X 8
-#define CTRL_STICK_Y 9
-#define B_TRIANGLE 0x1000
 
 #define SOUND_BOUGHT 25
 #define SOUND_REFUNDED 19
@@ -184,11 +179,18 @@ static u8 stick_x = 128, stick_y = 128; /* the stick this frame, while she talks
 static u16 held;
 static u16 pressed;
 static u8 swallow;
-static u8 locked;
 enum { GREET, TREE, BOARD };
 
+/* The game's count of Guild Points: only ever added to (rf.h, RF_SAVE_GUILD_POINTS). */
 static u32 *guild_points(void) { return (u32 *)(save + RF_SAVE_GUILD_POINTS); }
-static u32 confirm_button(void) { return (u32)rf_reward_confirm; }
+/* The most Guild Points the count holds (the game's cap and perks-starter.c's). */
+#define ST_POINTS_MAX 99999999u
+/* What's left to spend on perks: the game's count less what perks cost. */
+static u32 guild_balance(void) {
+  const u32 total = *guild_points();
+  return total > data->points_spent ? total - data->points_spent : 0;
+}
+static u32 confirm_button(void) { return rf_swap_mask((u32)rf_reward_confirm); }
 static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_BUTTON_CIRCLE : RF_BUTTON_CROSS; }
 
 /* Poogie's Pen's perks are owned by their bit in poogie_perks (perks-poogie.c), the Felyne
@@ -240,7 +242,11 @@ static void bit_set(u32 b, int on) {
   if (on) *bit_word(b) |= 1u << (b & 31);
   else *bit_word(b) &= ~(1u << (b & 31));
 }
+/* A retired place (RETIRED_FIRST, perks-chart.h): kept for old saves' bits, never drawn, owned
+ * or sold. */
+static int retired(u32 p) { return p >= RETIRED_FIRST && p < RETIRED_FIRST + RETIRED_PERKS; }
 static int owned(u32 p) {
+  if (retired(p)) return 0;
   if (at_ease(p)) return data->at_ease;
   const s32 u = uncharted_perk(p);
   if (u >= 0) return (data->uncharted_perks >> u) & 1;
@@ -259,6 +265,7 @@ static int owned(u32 p) {
   return p == ROOT || bit_get(perk_bit[p]);
 }
 static void set_owned(u32 p, int on) {
+  if (retired(p)) return;
   if (at_ease(p)) {
     data->at_ease = (u8)on;
     return;
@@ -361,6 +368,7 @@ static int apothecary_built(u32 p); /* blob/perks-apothecary.c */
 static int mithridatism_built(u32 p); /* blob/perks-mithridatism.c */
 static int stun_built(u32 p); /* blob/perks-stun.c */
 static int pouch_built(u32 p); /* blob/perks-pouch.c */
+static int bulldrome_built(u32 p); /* blob/perks-bulldrome.c */
 static void starter_resilience(u8 *h, s16 *dmg);
 static int starter_has(u32 bit);
 static int built(u32 p) {
@@ -371,7 +379,7 @@ static int built(u32 p) {
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
          pact_built(p) || calm_built(p) || spoils_built(p) ||
          poogie_built(p) || starter_built(p) || apothecary_built(p) || mithridatism_built(p) ||
-         stun_built(p) || pouch_built(p);
+         stun_built(p) || pouch_built(p) || bulldrome_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -396,6 +404,7 @@ static int nerve_covers(u32 species) {
 #include "perks-felyne.c"
 #include "perks-gates.c"
 #include "perks-vitals.c"
+#include "perks-bulldrome.c"
 #include "perks-kits.c"
 #include "perks-fortune.c"
 #include "perks-surveys.c"
@@ -427,7 +436,37 @@ static u8 fog[REGIONS];
 static u8 reveal_wait; /* frames until the next region's fog lifts */
 static int fogged(u32 r) { return r != NO_REGION && fog[r] == FOG; }
 /* Whether the chart shows perk `p`. */
-static int shown(u32 p) { return pact_shown(p) && !fogged(perk_region[p]) && !uncharted(p); }
+static int shown(u32 p) {
+  return pact_shown(p) && !fogged(perk_region[p]) && !uncharted(p) && !retired(p);
+}
+/*
+ * Once per save: until 2026-12 a perk took its price off the game's own
+ * count, which the Village board reads for its elder dragon quests (rf.h,
+ * RF_SAVE_GUILD_POINTS). What the owned perks cost goes back on the count and
+ * into `points_spent`, so the balance stays as it was. After Bulldrome's
+ * refund (perks-bulldrome.c), which still pays into the count.
+ */
+/* A refund's price back on the balance: off what was spent, and past that (a perk never paid
+ * for) on the game's count. */
+static void refund_points(u32 cost) {
+  if (data->points_spent >= cost) {
+    data->points_spent -= cost;
+    return;
+  }
+  *guild_points() += cost - data->points_spent;
+  data->points_spent = 0;
+}
+static void count_points(void) {
+  if (data->points_counted) return;
+  u32 spent = 0;
+  for (u32 p = 1; p < PERKS; p++)
+    if (owned(p)) spent += perks[p].cost;
+  u32 *total = guild_points();
+  const u32 sum = *total + spent;
+  *total = sum < *total || sum > ST_POINTS_MAX ? ST_POINTS_MAX : sum;
+  data->points_spent = spent;
+  data->points_counted = 1;
+}
 static u32 owned_count(void) {
   u32 n = 0;
   for (u32 p = 1; p < PERKS; p++) n += owned(p);
@@ -516,19 +555,6 @@ static void sound(u32 id) {
   if (*rf_sound_object) rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
-/* The game's input lock, as shops and dialogues use it; left alone if the game holds it. */
-static void lock(int on) {
-  u8 *p = *rf_pad;
-  if (!p) return;
-  if (on && !locked && !p[PAD_LOCK]) {
-    p[PAD_LOCK] = 1;
-    locked = 1;
-  } else if (!on && locked) {
-    p[PAD_LOCK] = 0;
-    locked = 0;
-  }
-}
-
 /* Appends `n` to `buf` (holding *len of cap bytes), its thousands separated: 6,420. */
 static void append_number(char *buf, u32 *len, u32 cap, u32 n) {
   char digits[16];
@@ -545,8 +571,10 @@ static void append_number(char *buf, u32 *len, u32 cap, u32 n) {
 /* Colours (packages/randomfu/src/hints/style.ts) and button icons. */
 #define C_WHITE "~C00"
 #define C_TITLE "~C05"
-static const char *confirm_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00"; }
-static const char *back_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B00" : "~B01"; }
+/* The disc's icons: ~B00 and ~B01 draw the traded buttons while Swap × and ○ is on. */
+static int cross_confirms(void) { return (u32)rf_reward_confirm == RF_BUTTON_CROSS; }
+static const char *confirm_icon(void) { return cross_confirms() ? "~B01" : "~B00"; }
+static const char *back_icon(void) { return cross_confirms() ? "~B00" : "~B01"; }
 #define I_TRIANGLE "~B02"
 #define I_L "~B04"
 #define I_R "~B05"
@@ -564,17 +592,7 @@ static void greeting(void) {
   text[at] = 0;
 }
 
-/* What window() sets on the printer, put back after. */
-/* The rect window() reads. */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h;
-  u8 colour;
-  u8 style; /* 0: the zenny box's frame */
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
+/* The window's text. */
 #define GLYPH 14
 #define COLUMN 7 /* pixels a column at GLYPH */
 #define ROW 16
@@ -706,7 +724,7 @@ static void window(u8 *hud, u32 x, u32 y, u32 w, u32 h) {
   r.colour = 0, r.style = 0;
   r.text_x = r.text_y = 0;
   r.line_height = ROW;
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+  rf_draw_window(hud, &r, 0, 0xff);
 }
 
 /* The printer as the window found it, and the layers. */
@@ -1770,7 +1788,7 @@ static void status(u32 p) {
     line_put(C_MUTED "Not in yet");
   } else {
     /* Muted until one it links from is owned: the routes say which. */
-    line_put(!open_to_buy(p) ? C_MUTED : *guild_points() >= cost ? C_WHITE : C_SOFT_RED);
+    line_put(!open_to_buy(p) ? C_MUTED : guild_balance() >= cost ? C_WHITE : C_SOFT_RED);
     line_number(cost);
     line_put(" GP");
   }
@@ -1973,7 +1991,7 @@ static void tree(u8 *hud, int opened) {
   line_put(C_GOLD "Guild Perks");
   line_print_shadow(x, BY + 6);
   line_put(C_MUTED "Guild Points " C_WHITE);
-  line_number(*guild_points());
+  line_number(guild_balance());
   line_print_shadow_right(RIGHT, BY + 6);
   line_put(I_L I_R C_MUTED " Zoom  " I_SELECT C_MUTED " Islands");
   line_print_shadow(x + 112, BY + 6);
@@ -2129,7 +2147,7 @@ static void board(u8 *hud) {
 static int board_input(u32 p) {
   if (p & RF_BUTTON_RIGHT && page < FILL_PAGE) page++;
   if (p & RF_BUTTON_LEFT && page > 0) page--;
-  if (p & B_TRIANGLE && page == FILL_PAGE && test_fills < MAX_FILLS) test_fills += FILL_STEP;
+  if (p & RF_BUTTON_TRIANGLE && page == FILL_PAGE && test_fills < MAX_FILLS) test_fills += FILL_STEP;
   return p & confirm_button() && page != FILL_PAGE;
 }
 
@@ -2197,7 +2215,7 @@ static void zoom_input(u32 p) {
 }
 
 static void buy(void) {
-  *guild_points() -= perks[cursor].cost;
+  data->points_spent += perks[cursor].cost;
   set_owned(cursor, 1);
   sound(SOUND_BOUGHT);
   reveal_wait = 40;
@@ -2237,7 +2255,7 @@ static void tree_input(u32 p) {
       return;
     }
     const u32 cost = perks[cursor].cost;
-    if (!open_to_buy(cursor) || !for_sale(cursor) || *guild_points() < cost || !gates_met(cursor)) {
+    if (!open_to_buy(cursor) || !for_sale(cursor) || guild_balance() < cost || !gates_met(cursor)) {
       sound(SOUND_REFUSED);
       return;
     }
@@ -2246,13 +2264,13 @@ static void tree_input(u32 p) {
       return;
     }
     buy();
-  } else if (p & B_TRIANGLE) {
+  } else if (p & RF_BUTTON_TRIANGLE) {
     if (cursor == NONE || !at_edge(cursor)) {
       sound(SOUND_REFUSED);
       return;
     }
     set_owned(cursor, 0);
-    *guild_points() += perks[cursor].cost; /* what it cost; a deposit stays paid */
+    refund_points(perks[cursor].cost); /* what it cost; a deposit stays paid */
     sound(SOUND_REFUNDED);
   }
 }
@@ -2303,6 +2321,7 @@ static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   /* First: its rate check needs a rate even when another feature took the call. */
   if (apothecary_call(m)) return;
+  if (save) bulldrome_call(m); /* changes the hit, never takes the call */
   if (m->handled || !save) return;
   if (gathering_call(arg)) return;
   if (surveys_call(m)) return;
@@ -2332,6 +2351,7 @@ static void call(u8 *arg) {
   felyne_call(m);
   if (acclimation_call(m)) return;
   if (mithridatism_call(m)) return;
+  if (climate_call(m)) return;
   if (m->site != site || m->game != rf_chat_talk) return;
   u8 *t = (u8 *)m->args[0];
   if (open && t[TALK_NPC] == FELYNE && t[TALK_STEP] == 1) {
@@ -2369,7 +2389,7 @@ static void pad(u8 *ctrl) {
   held = buttons;
   /* Held until every button is up, so the one that ended the talk doesn't reach the hunter. */
   if (swallow && !buttons && !open) swallow = 0;
-  lock(swallow);
+  lock_pad(*rf_pad, swallow);
 }
 
 void rf_perks_init(u32 reason, u8 *s) {
@@ -2383,9 +2403,10 @@ void rf_perks_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
   gathering_init();
-  climate_init();
   tactician_moves_init();
   fortune_init();
+  bulldrome_init();
+  count_points();
   tactician_gear_init();
   motion_init();
   calm_init();

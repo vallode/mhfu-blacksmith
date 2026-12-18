@@ -19,9 +19,21 @@
  *   point, that has gathers left or never runs out, the gather starts over
  *   once its item has arrived, before the hunter gets up. A stack that breaks away is followed
  *   by the next best tool.
+ * - A gather whose item didn't go into the pouch doesn't start over: the
+ *   pouch was full, and the game's window asks what to throw away. Another
+ *   gather then would lose its item. The pouch's count, less any tool that
+ *   broke, didn't rise.
  * - A gather that doesn't start over, with ○ held since before its item,
  *   spends the press: hook 8 drops ○'s calls until ○ is let go, so the hunter
  *   doesn't get down again at an empty point after getting up.
+ * - The buttons that gather held when it doesn't start over are kept from the
+ *   game until they're let go. FUComplete has its own hold to gather, which
+ *   keeps a gather's action on while its button is held and never asks the
+ *   point (FUComplete/Patch mods/hold_gather.asm: JP game_task 0x09A630C0,
+ *   the return to standing, and 0x09A9CBA4, the hand gather's end). Without
+ *   the button it stands up, as the game does. The game copies the pad into
+ *   the hunter's +0x480 (held) and +0x484 (pressed) each frame, so the button
+ *   doesn't come back as a press while still held.
  *
  * What the game does (EU):
  * - The hunter's action update (game_task 0x09AA0D08) starts a gather at step
@@ -72,7 +84,6 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define MOTION_LOADED 0x180
 #define ITEM_BARRED 1
 #define HUNTER_NO_ITEM 0x641 /* a byte that bars the item in hand's use */
-#define HUNTER_SLOT 0x648    /* u16 pouch slot in hand */
 #define HUNTER_RATE 0x94
 #define RATE_USUAL 0x400ccccd /* 2.2f; positive floats order as integers */
 #define MOTION_HAND 0x195
@@ -96,14 +107,8 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define LIVE 4
 /* use-at-spot's modes, and the kinds of points. */
 #define MODE_HELD_ITEM 2
-#define KIND_MINE 3
-#define KIND_BUG 4
 #define NO_POINT 0xffff
-#define ZONE_FISHING 0x17
 #define USE_MODE 0
-#define NODE_STRIDE 24
-#define NODE_END 0xbf800000 /* x == -1.0 */
-#define NODE_ENDLESS 0xff  /* a count this high never drops */
 #define MAX_NODES 96
 
 /* The tools, best first: Mega, Iron, Old, Fish. */
@@ -149,6 +154,16 @@ static int carried(u32 item) {
   return n;
 }
 
+/* Everything the pouch holds, counted. */
+static int pouch_total(void) {
+  int n = 0;
+  for (u32 k = 0; k < slots(); k++) {
+    const u16 *slot = pouch_at(k);
+    if (slot && slot[0]) n += slot[1];
+  }
+  return n;
+}
+
 static int blocked(u8 *hunter) {
   return (rf_call8(rf_gather_blocked, (u32)hunter, 0, 0, 0, 0, 0, 0, 0) & 0xff) ||
          (rf_call8(rf_gather_blocked2, (u32)hunter, 0, 0, 0, 0, 0, 0, 0) & 0xff);
@@ -156,7 +171,7 @@ static int blocked(u8 *hunter) {
 
 /* The game's call with `slot` in hand, then the selection put back. */
 static u32 with_slot(const void *fn, u8 *hunter, int slot, u32 mode) {
-  u16 *in_hand = (u16 *)(hunter + HUNTER_SLOT);
+  u16 *in_hand = (u16 *)(hunter + HUNTER_POUCH_SLOT);
   const u16 was = *in_hand;
   if (slot >= 0) *in_hand = (u16)slot;
   const u32 result = rf_call8(fn, (u32)hunter, mode, 0, 0, 0, 0, 0, 0);
@@ -164,8 +179,9 @@ static u32 with_slot(const void *fn, u8 *hunter, int slot, u32 mode) {
   return result;
 }
 
-static u8 kept;  /* ○ held since before this gather's item */
-static u8 spent; /* that ○ starts nothing more until it's let go */
+static u8 kept;   /* ○ held since before this gather's item */
+static u8 spent;  /* that ○ starts nothing more until it's let go */
+static u32 hidden; /* buttons kept from the game until they're let go */
 
 /* ○'s call of use-at-spot(hunter, mode): at a mining or bug point, the tool's; at a fishing spot, a bait's. */
 static void call(u8 *arg) {
@@ -194,8 +210,8 @@ static void call(u8 *arg) {
     if (bait < 0) return;
     m->result = (s32)with_slot(rf_gather_use, hunter, bait, USE_MODE);
   } else {
-    if (*kind != KIND_MINE && *kind != KIND_BUG) return;
-    const int tool = best(*kind == KIND_BUG ? nets : picks, TOOLS);
+    if (*kind != NODE_MINE && *kind != NODE_BUG) return;
+    const int tool = best(*kind == NODE_BUG ? nets : picks, TOOLS);
     m->result = (s32)with_slot(m->game, hunter, tool, MODE_HELD_ITEM);
   }
   m->handled = 1;
@@ -206,6 +222,8 @@ static u8 *held_hunter;
 static u8 *held_node;
 static u8 wait, live;
 static int tools_before; /* how many of the tool the pouch held before this gather */
+static int pouch_before; /* the pouch's count before this gather, or UNKNOWN */
+#define UNKNOWN (-1)
 /* The current area's node list and counts. */
 static u8 *node_list;
 static u16 node_counts[MAX_NODES];
@@ -223,6 +241,7 @@ static void forget(void) {
   wait = live = 0;
   kept = spent = 0;
   tools_before = 0;
+  pouch_before = UNKNOWN;
 }
 
 /* Each quest frame: the point whose count dropped while the hunter gathered. */
@@ -238,7 +257,7 @@ static void frame(u8 *hud) {
   if (!node) return;
   const int same = node == node_list;
   node_list = node;
-  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_STRIDE) {
+  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_BYTES) {
     const u16 now = *(u16 *)(node + NODE_COUNT);
     if (same && now < node_counts[k] && motion_of(hunter[UNIT_ACTION])) held_node = node;
     node_counts[k] = now;
@@ -247,7 +266,7 @@ static void frame(u8 *hud) {
 
 /* The kind of point each gathering motion takes from. */
 static s16 kind_of(u32 motion) {
-  return motion == MOTION_MINE ? KIND_MINE : motion == MOTION_NET ? KIND_BUG : 0;
+  return motion == MOTION_MINE ? NODE_MINE : motion == MOTION_NET ? NODE_BUG : 0;
 }
 
 /*
@@ -264,7 +283,7 @@ static u8 *endless_node(u8 *hunter, u32 motion) {
       rf_call8(rf_gather_finder, (u32)hunter, (u32)kind, (u32)found, 0, 0, 0, 0, 0);
   if ((point & 0xffff) == NO_POINT || *kind != kind_of(motion)) return 0;
   u8 *node = node_list;
-  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_STRIDE) {
+  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_BYTES) {
     if (*(u32 *)node == found[0] && *(u32 *)(node + 4) == found[1] &&
         *(u32 *)(node + 8) == found[2]) {
       return *(u16 *)(node + NODE_COUNT) >= NODE_ENDLESS ? node : 0;
@@ -290,13 +309,27 @@ static void again(u8 *hunter, u32 motion, int fast) {
 }
 
 /*
+ * A held gather that doesn't start over: a ○ held through it is spent, and
+ * the gather's buttons held now are kept from the game until let go.
+ */
+static void stop(u32 *buttons, u32 down, int hand) {
+  spent = kept;
+  hidden = down & (hand ? RF_BUTTON_CIRCLE : RF_BUTTON_CIRCLE | RF_BUTTON_SQUARE);
+  *buttons &= ~hidden;
+}
+
+/*
  * Hold to gather: once a gather has given its item, with its button held and
  * gathers left at its point (or a point that never runs out), it starts over.
  * A gather that took nothing from a point is left to end, as is a mine or net
  * whose last tool just broke. (A kit's tool was never in the pouch.) Either
- * way, and at a point just emptied, a ○ held through it is spent.
+ * way, and at a point just emptied, the gather stops (see stop()).
  */
 static void pad(u8 *ctrl) {
+  u32 *buttons = (u32 *)(ctrl + 4);
+  const u32 down = *buttons;
+  hidden &= down;
+  *buttons &= ~hidden;
   u8 *hunter = held_hunter;
   if (!hunter) return;
   /* No quest frame lately: the hunter may be gone. */
@@ -305,7 +338,7 @@ static void pad(u8 *ctrl) {
     return;
   }
   live--;
-  const int circle = (*(u32 *)(ctrl + 4) & RF_BUTTON_CIRCLE) != 0;
+  const int circle = (down & RF_BUTTON_CIRCLE) != 0;
   if (!circle) kept = spent = 0;
   const u32 motion = motion_of(hunter[UNIT_ACTION]);
   if (!motion) {
@@ -316,7 +349,10 @@ static void pad(u8 *ctrl) {
   if (circle && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) kept = 1;
   const int hand = motion == MOTION_HAND;
   u16 *tool = (u16 *)(hunter + HUNTER_TOOL);
-  if (!hand && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) tools_before = carried(*tool);
+  if (hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) {
+    pouch_before = pouch_total();
+    if (!hand) tools_before = carried(*tool);
+  }
   if (hunter[HUNTER_STEP] != 1 || hunter[HUNTER_GIVEN] != 1 ||
       *(u32 *)(hunter + HUNTER_TIMER) != 0 || *(u16 *)(hunter + UNIT_MOTION) != motion) {
     wait = 0;
@@ -329,24 +365,31 @@ static void pad(u8 *ctrl) {
   }
   if (!held_node) held_node = endless_node(hunter, motion);
   if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) {
-    spent = kept;
+    stop(buttons, down, hand);
+    return;
+  }
+  /* The item didn't fit: the pouch-full window is up, and ○ answers it. */
+  const int broke = hand ? 0 : tools_before - carried(*tool);
+  if (pouch_before != UNKNOWN && pouch_total() + broke <= pouch_before) {
+    stop(buttons, down, hand);
     return;
   }
   /* A carve that came into reach takes ○ from here, as a press would. */
   if (rf_carve_in_reach(hunter)) return;
   /* A tool is used with □ or ○. */
   const u32 held = hand ? RF_BUTTON_CIRCLE : RF_BUTTON_CIRCLE | RF_BUTTON_SQUARE;
-  if (!(*(u32 *)(ctrl + 4) & held)) return;
+  if (!(down & held)) return;
   if (!hand && tools_before > 0 && !carried(*tool)) {
     const u16 *kind = motion == MOTION_NET ? nets : picks;
     const int slot = best(kind, TOOLS);
     if (slot < 0) {
-      spent = kept;
+      stop(buttons, down, hand);
       return;
     }
     *tool = pouch_at((u32)slot)[0];
   }
   again(hunter, motion, fast);
+  pouch_before = UNKNOWN;
   held_node = 0;
   wait = 0;
 }
@@ -360,6 +403,7 @@ void rf_gather_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   forget();
+  hidden = 0;
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_PAD, pad);

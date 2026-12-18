@@ -63,9 +63,12 @@ async function run(request: Extract<Request, { type: "run" }>): Promise<Response
     (line) => post({ type: "log", line }),
   );
   const segments: Segment[] | null =
-    result.segments?.map((s) =>
-      s.kind === "original" ? { start: s.start, end: s.end } : { data: new Uint8Array(s.data) },
-    ) ?? null;
+    result.segments?.map((s) => {
+      if (s.kind === "original") return { start: s.start, end: s.end };
+      if (s.kind === "data") return { data: new Uint8Array(s.data) };
+      // Only Faster loading makes these, and randomfu doesn't offer it.
+      throw new Error("randomfu can't write a DATA.BIN without its cipher");
+    }) ?? null;
   return { type: "done", spoiler: result.spoiler, problems: result.problems, segments };
 }
 

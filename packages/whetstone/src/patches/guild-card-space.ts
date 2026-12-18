@@ -27,7 +27,7 @@
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
  */
-import type { Edits } from "../edits.js";
+import type { CaveRoom, Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import {
   ADDIU,
@@ -62,12 +62,12 @@ export const GAME_CARDS = 96;
 /** Guild Cards kept: all but the last six, whose slots are Whetstone's. */
 export const KEPT_CARDS = GAME_CARDS - 6;
 /**
- * The slots after the kept cards that nothing uses yet (90 to 92), for later save data: cleared
+ * The slots after the kept cards (90 to 92), for the hunts kept (`blob/hunt-log.c`): cleared
  * when `RF_SAVE_MORE` first is (`blob/runtime.c`), and the game leaves them alone after.
  */
-export const SPARE_CARDS = 3;
-/** More of Whetstone's save data (`blob/rf.h`, `RF_SAVE_MORE`): the slot after the spare ones. */
-export const SAVE_MORE = CARDS + (KEPT_CARDS + SPARE_CARDS) * CARD_BYTES;
+export const HUNTS_CARDS = 3;
+/** More of Whetstone's save data (`blob/rf.h`, `RF_SAVE_MORE`): the slot after the hunts'. */
+export const SAVE_MORE = CARDS + (KEPT_CARDS + HUNTS_CARDS) * CARD_BYTES;
 /** The weapons' histories (`blob/weapon-history.c`): the slot after that. */
 export const WEAPON_HISTORY = CARDS + (GAME_CARDS - 2) * CARD_BYTES;
 /** Whetstone's own save data (`blob/rf.h`, `RF_SAVE_DATA`): the last slot, as a save offset. */
@@ -258,32 +258,60 @@ export class GuildCardSpace {
     this.commitFn();
   }
 
-  /** Cave words not yet handed out. */
+  /** The most words one `allocateCave` can still hand out: the cave's, or a freed room's. */
   get freeCaveWords(): number {
-    return (this.caveEnd - this.caveNext) / 4;
+    return Math.max((this.caveEnd - this.caveNext) / 4, ...this.edits.caveRooms.map(roomFree));
   }
 
-  /** Reserves `words` cave words and returns their vaddr; throws if they don't fit. */
+  /**
+   * Reserves `words` words and returns their vaddr: from the cave while they
+   * fit there, then from the first room given with `addCaveRoom` they fit
+   * in. Throws if they fit nowhere.
+   */
   allocateCave(words: number): number {
     const at = this.caveNext;
-    if (at + words * 4 > this.caveEnd) {
+    if (at + words * 4 <= this.caveEnd) {
+      this.caveNext += words * 4;
+      return at;
+    }
+    const room = this.edits.caveRooms.find((r) => roomFree(r) >= words);
+    if (!room) {
       throw new Error(
-        `The Guild Card cave has ${(this.caveEnd - at) / 4} free words, ${words} asked for`,
+        `The Guild Card cave and its rooms have at most ${this.freeCaveWords} free words in one place, ${words} asked for`,
       );
     }
-    this.caveNext += words * 4;
-    return at;
+    const from = room.next;
+    room.next += words * 4;
+    return from;
   }
 
-  /** Writes code at a vaddr inside the cave. */
+  /** Writes code at a vaddr inside the cave or a room. */
   writeCave(at: number, words: readonly number[]): void {
-    if (at < this.caveStart || at + words.length * 4 > this.caveEnd) {
+    const end = at + words.length * 4;
+    const fits = (from: number, to: number) => at >= from && end <= to;
+    if (
+      !fits(this.caveStart, this.caveEnd) &&
+      !this.edits.caveRooms.some((r) => fits(r.from, r.to))
+    ) {
       throw new Error(`Cave write at 0x${at.toString(16)} is outside the cave`);
     }
     const out = this.edits.eboot();
     const offset = this.segment.offset + (at - this.segment.vaddr);
     words.forEach((w, k) => out.writeUInt32LE(w >>> 0, offset + k * 4));
   }
+}
+
+const roomFree = (r: CaveRoom): number => (r.to - r.next) / 4;
+
+/**
+ * Gives `[from, to)` (vaddrs in the EBOOT's code) to `edits`' Guild Card
+ * cave, for `allocateCave` once the cave itself is full: code the patch that
+ * calls this has made sure the game can't reach. Call it before the code
+ * loader takes its words.
+ */
+export function addCaveRoom(edits: Pick<Edits, "caveRooms">, from: number, to: number): void {
+  if (from % 4 !== 0 || to <= from) throw new Error("A cave room is whole words");
+  edits.caveRooms.push({ from, to, next: from });
 }
 
 const spaces = new WeakMap<Edits, GuildCardSpace>();

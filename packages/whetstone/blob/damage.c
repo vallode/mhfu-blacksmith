@@ -1,8 +1,8 @@
 /*
  * Damage numbers (the hud.damageNumbers option). See ../docs/code-loader.md
  * and src/patches/damage.ts, which finds the game's addresses below on each
- * disc. Each of the hunter's hits on a monster pops a number at the part it
- * struck, in the game's font, bold over a black drop shadow: it flashes in
+ * disc. Each of the hunter's hits on a monster (their barrel bombs' blasts
+ * too) pops a number at the part it struck, in the game's font, bold over a black drop shadow: it flashes in
  * big, settles to its size, rises and shrinks away; a weak point's shakes
  * as it lands. It's the HP the hit takes (the monster's defense multiplier
  * applied). White, orange on a weak point; split, the element's share is a
@@ -28,7 +28,7 @@
 /* Found per disc (src/patches/damage.ts). */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
 extern const u8 rf_joint_pos[];      /* joint_pos(entity, out vec3, joint) */
-extern const u8 rf_status_buildup[]; /* buildup(monster, attack): the call hook 7 takes */
+extern const u8 rf_status_buildup[]; /* buildup(monster, attack), attacker in $s4: the call hook 7 takes */
 extern const u8 rf_kitchen_skill[];  /* kitchen_skill(hunter, skill): 1 if the meal gave it; 1 if not found */
 /* Constants, not addresses: the disc's default MODE_* + 1 (an extern's address is never 0), and
  * whether status numbers show, off 1 or on 2. */
@@ -65,15 +65,11 @@ static u32 comrade_on(void) {
 /* Monsters. */
 /* The attack record: element flags, and the hit's quality. */
 #define ATTACK_ELEMENT 0x28 /* u16 */
-#define ATTACK_CRIT 0x2b    /* u8: affinity's roll */
-#define A_CRIT 0x80         /* a critical hit */
-#define A_NEGATIVE 0x40     /* a negative one */
 #define E_FIRE 0x10
 #define E_WATER 0x20
 #define E_THUNDER 0x40
 #define E_ICE 0x80
 #define E_DRAGON 0x100
-#define ZONE_SHOT 3
 /* The HUD object (the hooks' argument) and the printer. */
 
 #define SCREEN_W 480
@@ -91,8 +87,14 @@ static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9, 23, 24, 22, 6
  * one of them: the hit function adds it to its own counter after the
  * buildup (ko_built). A status whose threshold is below 1 is one the
  * monster is immune to, as the update skips it.
+ *
+ * The monster's update (EU game_task 0x09AC84A8) takes the counters into
+ * their meters only while its status pause (+0x4C0, s8 frames: 30 as it
+ * falls asleep) has run out, and sleep, paralysis and KO only while the
+ * monster isn't already in them (+0x522: 2 asleep, 8 paralysed, 0x10 KO'd):
+ * what a hit builds then is thrown away, so it isn't shown. Poison builds
+ * while poisoned, held just under its threshold.
  */
-#define MONSTER_CLASS 0x1e9 /* u8: 0 for a hunter, whose statuses the buildup puts elsewhere */
 #define STATUS_FLAGS 0x07   /* sleep, poison, paralysis; not the tranquilizer (8) */
 #define STATUSES 4
 #define COUNTERS 0x38c /* s16 sleep, tranquilizer, poison, paralysis */
@@ -101,22 +103,20 @@ static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9, 23, 24, 22, 6
 static const struct {
   u16 counter, threshold; /* KO's counter is 0: it isn't the buildup's */
   u8 colour;
+  u8 in; /* its +0x522 bit while the monster is in it and takes no more; 0 if it always takes it */
 } statuses[STATUSES] = {
-    {0x390, 0x450, LAVENDER},
-    {0x392, 0x456, AMBER},
-    {0x38c, 0x444, LIGHT_BLUE},
-    {0, 0x566, PEACH},
+    {0x390, 0x450, LAVENDER, 0},
+    {0x392, 0x456, AMBER, 0x08},
+    {0x38c, 0x444, LIGHT_BLUE, 0x02},
+    {0, 0x566, PEACH, 0x10},
 };
-/* KO: the attack's KO value, its hitzone's, and the skill that adds a tenth (the hunter's 6). */
+#define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
+#define MONSTER_STATUSES_IN 0x522  /* u8: the statuses the monster is in */
+/* KO: the attack's KO value, its hitzone's, and the meal's skill that adds a tenth. */
 #define ATTACK_NO_KO 0x0f /* u8: no KO when set */
 #define ATTACK_KO 0x30    /* u8 */
 #define ZONE_KO 9
-#define HUNTER_SKILLS 0x676
-#define SKILL_KO 48
-/* A hunter's or Comrade's unit: its kind 0; a Comrade's type is 12 (as felyne-fling.c tells them apart). */
-#define UNIT_KIND 0x1e9 /* u8 */
-#define TYPE_COMRADE 12
-
+#define KITCHEN_KO 48 /* Felyne Knock-Out */
 /* --- Floats, without an FPU. --- */
 
 static const u32 ONE = 0x3f800000;
@@ -258,16 +258,38 @@ static u32 element_colour(const u8 *attack) {
 }
 
 /*
+ * The status buildup, called as the hit function calls it: Element by
+ * motion value's buildup (weapons.elementMotion) reads who attacked from the
+ * hit function's $s4, not an argument, so it is set to the attacker here.
+ * Left as the blob had it, the attacker is never a Blademaster and every hit
+ * shows the unscaled value. The clobbers leave out $at and the FPU's
+ * registers, which Element by motion value's code also writes: that holds
+ * only while clang keeps $at to itself and the blob is built soft-float
+ * (blob/compile.mjs).
+ */
+static void status_buildup(u8 *m, u8 *attack, u8 *attacker) {
+  register u8 *a0 __asm__("$4") = m;
+  register u8 *a1 __asm__("$5") = attack;
+  register u8 *s4 __asm__("$20") = attacker;
+  register const u8 *t9 __asm__("$25") = rf_status_buildup;
+  __asm__ volatile(".set push\n.set noreorder\njalr $25\nnop\n.set pop"
+                   : "+r"(a0), "+r"(a1), "+r"(t9)
+                   : "r"(s4)
+                   : "$2", "$3", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15",
+                     "$24", "$31", "hi", "lo", "memory");
+}
+
+/*
  * What the hit's status buildup will add to each status, as the game works
  * it out (Element by motion value's scaling and all): it runs on the
  * monster's counters, which are put back for the game's own call after.
  */
-static void status_built(u8 *m, u8 *attack, s32 *built) {
+static void status_built(u8 *m, u8 *attack, u8 *attacker, s32 *built) {
   for (u32 k = 0; k < STATUSES; k++) built[k] = 0;
-  if (!m[MONSTER_CLASS] || !(*(const u16 *)(attack + ATTACK_ELEMENT) & STATUS_FLAGS)) return;
+  if (!m[UNIT_KIND] || !(*(const u16 *)(attack + ATTACK_ELEMENT) & STATUS_FLAGS)) return;
   s16 before[COUNTED];
   for (u32 k = 0; k < COUNTED; k++) before[k] = *(s16 *)(m + COUNTERS + k * 2);
-  ((void (*)(u8 *, u8 *))rf_status_buildup)(m, attack);
+  status_buildup(m, attack, attacker);
   for (u32 k = 0; k < STATUSES; k++) {
     if (!statuses[k].counter) continue;
     s16 *c = (s16 *)(m + statuses[k].counter);
@@ -279,40 +301,59 @@ static void status_built(u8 *m, u8 *attack, s32 *built) {
 /*
  * The KO the hit function adds after the buildup, as it works it out: the
  * attack's KO value times the hitzone's over 100, in floats and cut to a
- * whole s16, then a tenth more (cut again) with the KO skill.
+ * whole s16, then a tenth more (cut again) when the kitchen skill check
+ * (the one Felyne Constructor's is) says whoever hit has Felyne Knock-Out.
+ * The game asks it of a Comrade too, and of no one for a hit with no
+ * attacker (a barrel bomb's blast). Where the check wasn't found (the
+ * extern 1), there's no tenth.
  */
-static s32 ko_built(const struct rf_hit *h, u32 comrade) {
+static s32 ko_built(const struct rf_hit *h) {
   if (h->attack[ATTACK_NO_KO]) return 0;
   s32 ko = (s16)rf_ftoi(rf_mul_f(rf_float_n(h->attack[ATTACK_KO]), rf_div_n(h->zone[ZONE_KO], 100)));
   if (ko <= 0) return 0;
-  for (u32 k = 0; k < 6 && !comrade; k++) { /* a Comrade has no skills to read */
-    if (h->hunter[HUNTER_SKILLS + k] == SKILL_KO) return (s16)rf_ftoi(rf_mul_f(0x3f8ccccd, rf_float_n((u32)ko)));
+  if ((u32)rf_kitchen_skill > 1 && h->hunter &&
+      (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, KITCHEN_KO) & 0xff) == 1) {
+    return (s16)rf_ftoi(rf_mul_f(0x3f8ccccd, rf_float_n((u32)ko)));
   }
   return ko;
+}
+
+/*
+ * What a hit builds of poison, paralysis, sleep and KO that the monster
+ * takes in, each 0 if it's immune, its statuses are paused, or it's already
+ * in that one (hunt-stats.c).
+ */
+void rf_hit_statuses(const struct rf_hit *h, s32 *built) {
+  const u8 *m = h->monster;
+  status_built(h->monster, h->attack, h->hunter, built);
+  built[KO] = ko_built(h);
+  const u32 paused = (s8)m[MONSTER_STATUS_PAUSE] > 0;
+  for (u32 k = 0; k < STATUSES; k++) {
+    if (paused || *(const s16 *)(m + statuses[k].threshold) <= 0 || (m[MONSTER_STATUSES_IN] & statuses[k].in)) {
+      built[k] = 0;
+    }
+  }
 }
 
 static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   u8 *m = h->monster;
   const u32 shown = mode();
-  if (shown == MODE_OFF || !hud || !m || h->damage <= 0 || *(s16 *)(m + UNIT_HP) <= 0) return;
-  if (!h->hunter) return;
-  /* Only the hunter's own, and their Comrade's when that's on. */
-  const u32 comrade = h->hunter != *(u8 **)(hud + HUD_HUNTER);
-  if (comrade && !(comrade_on() && h->hunter[UNIT_KIND] == 0 && h->hunter[UNIT_TYPE] == TYPE_COMRADE)) {
+  /* A hit that takes no HP can still build a status (Sleep S has no power), so it goes on. */
+  if (shown == MODE_OFF || !hud || !m || h->damage < 0 || *(s16 *)(m + UNIT_HP) <= 0) return;
+  if (!h->attack || !h->hitbox || !h->zone) return;
+  /* Only the hunter's own (their barrel bombs' too), and their Comrade's when that's on. */
+  const u8 *by = rf_hit_by(h);
+  if (!by) return;
+  const u32 comrade = by != *(u8 **)(hud + HUD_HUNTER);
+  if (comrade && !(comrade_on() && by[UNIT_KIND] == 0 && by[UNIT_TYPE] == TYPE_COMRADE)) {
     return;
   }
-  if (!h->attack || !h->hitbox || !h->zone) return;
   const u32 joint = *(u16 *)(h->hitbox + RF_HITBOX_JOINT);
   const u32 defense = *(u32 *)(m + MONSTER_DEFENSE);
-  const u32 quality = h->attack[RF_ATTACK_QUALITY];
-  /* Only Gunner shots (not Blademaster bounces or fixed-damage shells/bombs) use ZONE_SHOT. */
-  const u32 melee = !comrade && h->hunter[HUNTER_WEAPON_KIND] == 5;
-  const u32 fixed = h->attack[0x1f] == 0x0b;
-  const u32 weak = !comrade && !fixed &&
-                   (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
-  const u32 roll = h->attack[ATTACK_CRIT];
-  const u32 crit = comrade || fixed ? 0 : roll & A_CRIT ? CRIT : roll & A_NEGATIVE ? NEGATIVE : 0;
+  const u32 look = rf_hit_look(h, comrade);
+  const u32 weak = (look & RF_HIT_WEAK) != 0;
+  const u32 crit = look & RF_HIT_CRIT ? CRIT : look & RF_HIT_NEGATIVE ? NEGATIVE : 0;
   const u32 base = comrade ? GREEN : crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
   const u32 lessen = comrade ? 2 : 0; /* a Comrade's numbers are smaller */
   const u32 damage = (u32)h->damage;
@@ -320,12 +361,13 @@ static void hit(u8 *arg) {
   /*
    * Felyne Constructor: on breakable rocks, the hit function makes raw and
    * element ten times what they were, after adding them, so the element's
-   * share of the damage is ten times $f26's too. The checks are the game's;
-   * the game calls the skill check before it looks at the unit, but the
-   * blob looks first, so the call is made only on rocks. With no check
+   * share of the damage is ten times $f26's too. The checks are the game's
+   * (a barrel bomb's blast has no attacker to ask); the game calls the skill
+   * check before it looks at the unit, but the blob looks first, so the call
+   * is made only on rocks. With no check
    * found (the extern 1), the share is left as it is.
    */
-  if ((u32)rf_kitchen_skill > 1 && (h->s6 & 0xff) == 1 && m[MONSTER_CLASS] == 1 &&
+  if ((u32)rf_kitchen_skill > 1 && h->hunter && (h->s6 & 0xff) == 1 && m[UNIT_KIND] == 1 &&
       m[UNIT_TYPE] == RF_EM_ROCKS &&
       (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, RF_KITCHEN_CONSTRUCTOR) & 0xff) == 1) {
     element *= 10;
@@ -333,10 +375,7 @@ static void hit(u8 *arg) {
   if (element < 0 || (u32)element > damage) element = 0;
   const u32 total = rf_damage_taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
-  if (status_on() && m[MONSTER_CLASS]) {
-    status_built(m, h->attack, built);
-    built[KO] = ko_built(h, comrade);
-  }
+  if (status_on() && m[UNIT_KIND]) rf_hit_statuses(h, built);
   pop_t *p, *q = 0;
   /*
    * The game takes defense off the hit as a whole, so the element's share is
@@ -345,15 +384,18 @@ static void hit(u8 *arg) {
    * hit as one number.
    */
   const u32 e = shown == MODE_SPLIT && element ? rf_ftoi(rf_mul_f(rf_float_n((u32)element), defense)) : 0;
-  if (e && e < total) {
+  if (!total) {
+    p = 0; /* no number of its own: its first status leads */
+  } else if (e && e < total) {
     const u32 r = total - e;
     p = add_pop(m, joint, r, base, size_of(r, weak, crit) - lessen, weak, crit, big);
+    if (!p) return;
     /* The element's share doesn't grow on a critical, so it doesn't celebrate. */
-    if (p) q = add_pop(m, joint, e, element_colour(h->attack), size_of(e, 0, 0) - 2 - lessen, 0, 0, 0);
+    q = add_pop(m, joint, e, element_colour(h->attack), size_of(e, 0, 0) - 2 - lessen, 0, 0, 0);
   } else {
     p = add_pop(m, joint, total, base, size_of(total, weak, crit) - lessen, weak, crit, big);
+    if (!p) return;
   }
-  if (!p) return;
   /*
    * Right of it, one after another, each smaller with its baseline a little
    * lower: a split's element number, then each status the hit builds (not
@@ -363,11 +405,14 @@ static void hit(u8 *arg) {
   for (s32 k = q ? -1 : 0; k < STATUSES; k++) {
     if (k >= 0) {
       if (built[k] <= 0) continue;
-      if (*(const s16 *)(m + statuses[k].threshold) <= 0) continue; /* immune */
       const u32 v = (u32)built[k];
       q = add_pop(m, joint, v, statuses[k].colour, size_of(v, 0, 0) - 2 - lessen, 0, 0, 0);
       if (!q) continue;
       q->tag = (u8)(k + 1);
+      if (!p) {
+        p = last = q;
+        continue;
+      }
     }
     if (q == p || q == last) break; /* made way for */
     q->life = p->life; /* they move and go together */

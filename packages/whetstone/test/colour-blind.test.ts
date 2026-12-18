@@ -93,14 +93,14 @@ for (const setting of [1, 2] as const) {
 
 test("the reward categories' tints can be told apart over the game's black cells", () => {
   const source = readFileSync(new URL("../blob/reward-colors.c", import.meta.url), "utf8");
-  const tints = /tints\[3\]\[6\]\[3\] = \{(.*?)\n\};/s.exec(source)![1]!;
+  const tints = /tints\[3\]\[7\]\[3\] = \{(.*?)\n\};/s.exec(source)![1]!;
   const alpha = Number(/TINT_ALPHA (0x\w+)/.exec(source)![1]) / 255;
   const bytes = [...tints.matchAll(/\{(\w+), (\w+), (\w+)\}/g)].map(
     (m) => [1, 2, 3].map((k) => Number(m[k]) * alpha) as unknown as Vec,
   );
-  assert.equal(bytes.length, 18);
+  assert.equal(bytes.length, 21);
   for (const setting of [1, 2] as const) {
-    const of = (k: number) => Object.fromEntries(bytes.slice(k * 6 + 1, k * 6 + 6).entries());
+    const of = (k: number) => Object.fromEntries(bytes.slice(k * 7 + 1, k * 7 + 7).entries());
     const { distance, pair } = closest(of(setting), SEEN_BY[setting]);
     assert.ok(distance >= 8, `${pair}: ${distance.toFixed(1)}`);
   }

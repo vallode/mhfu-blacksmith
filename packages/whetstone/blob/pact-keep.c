@@ -7,7 +7,7 @@
 static void stash(u16 *slot) {
   u16 *box = (u16 *)(save + SAVE_ITEM_BOX);
   for (u32 pass = 0; pass < 2; pass++) {
-    for (u32 s = 0; s < BOX_SLOTS && slot[1]; s++) {
+    for (u32 s = 0; s < ITEM_BOX_SLOTS && slot[1]; s++) {
       u16 *b = box + s * 2;
       if (pass == 0 ? b[0] != slot[0] || b[1] >= STACK : b[0] != 0) continue;
       if (!b[0]) b[1] = 0;
@@ -114,32 +114,59 @@ static int is_healing(u32 item) {
 static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
 /*
  * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
- * delta)`; `r` is the routine's saved registers, which it is run with again):
- * under Dry no positive change lands on the hunter, so neither does a Hunting
- * Horn's song, a Comrade's heal or another hunter's Health Flute. A hunter at
- * 0 health (a faint's own refill) and every loss are the game's.
+ * delta)`; `r` is the routine's saved registers, $ra at r[5], which it is run
+ * with again): under Dry no positive change lands on the hunter, so neither
+ * does a Hunting Horn's song, a Comrade's heal or another hunter's Health
+ * Flute. A hunter at 0 health (a faint's own refill), every loss and the red
+ * bar coming back (its two calls, rf_pact_refill and rf_pact_refill_more, told
+ * by where they return to) are the game's.
  */
 void rf_hook13(u32 *r) {
   if (!dry || !dry_hunter || r[0] != (u32)dry_hunter || (s16)r[1] <= 0) return;
   if (*(s16 *)(dry_hunter + UNIT_HP) <= 0) return;
+  if (r[5] == (u32)rf_pact_refill || r[5] == (u32)rf_pact_refill_more) return;
   r[1] = 0;
   toast(TOAST_DRY, 7, 60);
 }
-/* Hook 8: item_use's look at the slot in hand. */
+/*
+ * Hook 8: the hunter's frame's stamina recovery, stamina_add(hunter, 2)
+ * (src/patches/pact-rest.ts). While a large monster sees the hunter,
+ * Winded gives half of it and Exhausted none; a drink's or a rest's gain
+ * is another call, left alone.
+ */
+static void rest_call(struct rf_menu *m) {
+  if (m->handled || !rest || !hunter_seen || !(u32)rf_pact_rest || m->game != (const void *)rf_pact_rest) return;
+  const s32 gain = (s32)m->args[1];
+  if (gain <= 0) return;
+  m->handled = 1;
+  m->result = 0;
+  if (rest == REST_HALF && gain / 2 > 0) ((void (*)(u32, s32))m->game)(m->args[0], gain / 2);
+}
+
+/*
+ * Hook 8: item_use's look at the slot in hand. The game's own call answers
+ * it: the slot of the live pouch W (pouch-slots.c's, or save +0x6AEA6), which
+ * the quest's pickups and uses change, and the save's pouch doesn't see
+ * until the quest ends.
+ */
 static void dry_call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !dry || !save || m->site != (u32)rf_pact_dry_site) return;
-  const u32 slot = m->args[1] & 0xffff;
-  const u16 *pouch = (const u16 *)(save + SAVE_POUCH) + (slot < POUCH_SLOTS ? slot : 0) * 2;
-  /* Slots past 24 are only in the live pouch (pouch-slots.c), where it has more. */
-  u16 *w = pouch_extra();
-  if (w && slot >= POUCH_SLOTS && slot < pouch_slots()) pouch = w + slot * 2;
-  if (!pouch[1] || !is_healing(pouch[0])) return;
-  dry_empty[0] = pouch[0];
-  dry_empty[1] = 0;
-  m->result = (s32)(u32)dry_empty;
+  const u16 *slot = (const u16 *)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
-  toast(TOAST_DRY, pouch[0], 60);
+  if (slot[1] && is_healing(slot[0])) {
+    dry_empty[0] = slot[0];
+    dry_empty[1] = 0;
+    toast(TOAST_DRY, slot[0], 60);
+    slot = dry_empty;
+  }
+  m->result = (s32)(u32)slot;
+}
+
+/* Hook 8, the sealed pact's calls: Dry's and the stamina recovery's. */
+static void keep_calls(u8 *arg) {
+  dry_call(arg);
+  rest_call((struct rf_menu *)arg);
 }
 
 /*
@@ -240,7 +267,7 @@ static void fumbles(u8 *q, u8 *hunter) {
   hp_seen = hp;
   if (!hit || fumble_wait) return;
   u8 *header = header_of(q);
-  const u32 target = header ? *(u16 *)(header + H_TARGET_ID) : 0;
+  const u32 target = header ? *(u16 *)(header + QFILE_TARGET) : 0;
   const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
   /* Slots 24 on are only in the live pouch (pouch-slots.c), where it has more. */
   u16 *w = pouch_extra();
@@ -405,6 +432,36 @@ static void blade_penalty(u8 *hunter, u32 p) {
   }
 }
 
+/*
+ * Time limit (cut to a third or a fifth): the loaded file's time limit
+ * becomes that share of itself, and the clock that share less the time
+ * played before the seal (the window holds the clock, so little). What the
+ * game measures from the limit then holds: the quest card in Quest Info
+ * shows the share, and the time played (the limit less what's left: Quest
+ * Info's time spent, and the game's own reads of the two) counts only the
+ * time played. The file is read again next time. With no limit to read,
+ * the clock keeps that share of what's left; so does it where that share of
+ * the limit is already played, and the limit loses the same ticks.
+ */
+static void cut_time(u8 *q, u8 *header, u32 by) {
+  s32 *clock = (s32 *)(q + HUD_QUEST + QUEST_TIME);
+  const s32 left = *clock;
+  s32 *limit = header ? (s32 *)(header + QFILE_TIME) : 0;
+  if (!limit || *limit <= 0) {
+    *clock = left / (s32)by;
+    return;
+  }
+  const s32 played = *limit > left ? *limit - left : 0;
+  const s32 cut = *limit / (s32)by;
+  if (played < cut) {
+    *limit = cut;
+    *clock = cut - played;
+  } else {
+    *clock = left / (s32)by;
+    *limit -= left - *clock;
+  }
+}
+
 /* a * b / c, without the product passing 32 bits (the ratio keeps to within a part in 2^16). */
 static u32 scale(u32 a, u32 b, u32 c) {
   while (b && a > 0xFFFFFFFFu / b) {
@@ -461,7 +518,8 @@ static void seal(u8 *q) {
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
-    case THIRD_TIME: *(s32 *)(q + HUD_QUEST + QUEST_TIME) /= 3; break;
+    case THIRD_TIME: cut_time(q, header, 3); break;
+    case FIFTH_TIME: cut_time(q, header, 5); break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
@@ -502,7 +560,7 @@ static void seal(u8 *q) {
     case LIGHT_PACK: light_pack(q, hunter); break;
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
-    case SOLO: send_home(); break;
+    case SOLO: home_due = 1; break;
     case SOULLINK:
     case SOULLINK2: soul_seal(offer[k].penalty); break;
     case ADDED:
@@ -511,12 +569,7 @@ static void seal(u8 *q) {
     case CURSE:
     case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;
-    case EXHAUSTED: {
-      if (!hunter) break;
-      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
-      weary = (s16)((a > b ? a : b) / 4);
-      break;
-    }
+    case EXHAUSTED: rest = REST_NONE; break;
     case LOST_POUCH:
       lose_pouch(q, hunter);
       if (header && capture_goal(header)) stock = 1;
@@ -531,12 +584,9 @@ static void seal(u8 *q) {
       if (hunter) blade_penalty(hunter, offer[k].penalty);
       else blade_due |= BIT(offer[k].penalty - DULL);
       break;
-    case WEARY: {
-      if (!hunter) break;
-      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
-      weary = (s16)((a > b ? a : b) / 2);
+    case WEARY:
+      if (rest < REST_HALF) rest = REST_HALF;
       break;
-    }
     }
     switch (offer[k].reward) {
     case R_ZENNY: zenny += bonus(q, &offer[k]); break;
@@ -574,11 +624,14 @@ static void seal(u8 *q) {
   if (one_cart) *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /* More draws from the main reward table (offered only where they fit). */
   u8 *main = draws ? rewards_main : 0;
-  if (main) {
-    const u32 n = main[TABLE_DRAWS] + draws;
-    main[TABLE_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
+  /* An arena quest's roll doesn't read the byte: the rewards hook draws them (arena_rewards). */
+  if (main && header && *(u32 *)(header + QFILE_ARENA)) {
+    arena_draws = (u8)draws;
+  } else if (main) {
+    const u32 n = main[REWARDS_DRAWS] + draws;
+    main[REWARDS_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
-  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: A third of the time cuts it first */
+  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: Time limit cuts it first */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
   see_points();
   if (save) {
@@ -614,11 +667,45 @@ static void count_kept(void) {
   d->pact_jackpots = (u16)(jackpots > 0xffff ? 0xffff : jackpots);
 }
 
+/*
+ * An arena quest's more quest rewards, which its roll doesn't make: drawn
+ * from its main table as the roll draws (each item by its chance, item 0
+ * nothing), into the quest's own slots after its rewards.
+ */
+static void arena_rewards(void) {
+  const u32 n = arena_draws;
+  arena_draws = 0;
+  u8 *file = quest_seen ? *(u8 **)(quest_seen + HUD_QUEST + QUEST_FILE) : 0;
+  if (!rf_in_ram_words(file) || !rf_in_ram_words(rewards_main)) return;
+  const u16 *items = (const u16 *)(file + *(u32 *)(rewards_main + REWARDS_ITEMS));
+  if (!rf_in_ram_words(items)) return;
+  u32 total = 0, count = 0;
+  for (; count < TABLE_ITEMS_MAX && items[count * 3] != 0xffff; count++) total += items[count * 3];
+  if (!total) return;
+  u16 *box = (u16 *)(save + SAVE_REWARDS);
+  u32 s = 0;
+  for (u32 d = 0; d < n; d++) {
+    const u32 r = random(total);
+    u32 k = 0, sum = items[0];
+    while (r >= sum) sum += items[++k * 3];
+    const u16 *e = items + k * 3;
+    if (!e[1]) continue;
+    while (s < QUEST_SLOTS && box[s * 2]) s++;
+    if (s == QUEST_SLOTS) return;
+    box[s * 2] = e[1];
+    box[s * 2 + 1] = e[2];
+    if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_QUEST);
+  }
+}
+
 /* The completed quest's rewards are in the box: add the pact's. */
 static void rewards(u8 *arg) {
   (void)arg;
+  /* A quest cleared, where the village's roll isn't found (round_turn): the next one deals anew. */
+  if (!(u32)rf_pact_village_roll) next_round();
   if (state != SEALED) return;
   if (!counted) count_kept();
+  if (arena_draws && save) arena_rewards();
   if (!paying || !save) return;
   for (u32 k = 0; k < OFFERS; k++) {
     if (!(paying & (1u << k))) continue;
@@ -635,8 +722,8 @@ static void rewards(u8 *arg) {
     } else {
       const u32 s = free_slot();
       if (s == NO_SLOT) continue;
-      u8 *box = save + SAVE_EQUIPMENT + s * EQUIPMENT_SLOT;
-      for (u32 b = 0; b < EQUIPMENT_SLOT; b++) box[b] = 0;
+      u8 *box = save + SAVE_EQUIPMENT + s * EQUIPMENT_BYTES;
+      for (u32 b = 0; b < EQUIPMENT_BYTES; b++) box[b] = 0;
       box[0] = 1;
       box[1] = e->type;
       box[2] = (u8)e->id;
@@ -672,23 +759,24 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 
 /*
  * Bloodthirst, every quest frame it's sealed: while the quest is under way
- * its clock's ticks take a point of health each THIRST_FRAMES, down to 1
- * (never a faint of its own: at 1, the next hit is one). The clock stands
- * still in a pause, a cut scene and the pact's window, and so does the
- * drain. The red health goes with it, as Bleeding's does: a wound heals by
+ * and a large monster sees the hunter (seen_watch), its clock's ticks take a
+ * point of health each THIRST_FRAMES, down to 1 (never a faint of its own:
+ * at 1, the next hit is one). Unseen, the drain stops where it is. The clock
+ * stands still in a pause, a cut scene and the pact's window, and so does
+ * the drain. The red health goes with it, as Bleeding's does: a wound heals by
  * hits on a monster (thirst_hit), or items, not by itself.
  */
 static void thirst_frame(u8 *q, u8 *hunter) {
   const s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   /*
-   * A tick or two a frame: the clock running, not set at once (by the "A
-   * third of the time" pact) or refilled.
+   * A tick or two a frame: the clock running, not set at once (by a "Time
+   * limit" pact) or refilled.
    */
   const s32 ticks = thirst_clock >= 0 && t < thirst_clock && thirst_clock - t <= 2 ? thirst_clock - t : 0;
   thirst_clock = t;
   if (q[HUD_QUEST + QUEST_STATE]) return;
   s16 *hp = (s16 *)(hunter + UNIT_HP);
-  thirst_ticks = (u8)(thirst_ticks + ticks);
+  if (hunter_seen) thirst_ticks = (u8)(thirst_ticks + ticks);
   if (thirst_ticks >= THIRST_FRAMES) {
     thirst_ticks -= THIRST_FRAMES;
     if (*hp > 1) --*hp;
@@ -756,6 +844,13 @@ static void thirst_hit(u8 *arg) {
   if (*(s16 *)(hunter + UNIT_HP_RED) < *hp) *(s16 *)(hunter + UNIT_HP_RED) = *hp;
 }
 
+/* The health the sealed pact holds the hunter to (Frail's 50, Glass's 1), or 0: lost-stamina.c's health track stops there. */
+s32 rf_pact_health_cap(void) {
+  if (state != SEALED) return 0;
+  if (jackpot == GLASS) return 1;
+  return frail ? 50 : 0;
+}
+
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   infest_frame(q);
@@ -769,10 +864,7 @@ static void keep(u8 *q) {
   }
   if (jammed) jam_frame(hunter);
   if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(q, hunter);
-  if (weary) {
-    clamp(hunter, HUNTER_STAMINA_MAX, weary);
-    clamp(hunter, HUNTER_STAMINA, weary);
-  }
+  if (hunter_seen) hunter_seen--;
   for (u32 p = 0; blade_due; p++) {
     if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
     blade_due &= ~BIT(p);

@@ -13,6 +13,7 @@ const QUEST_GLOBAL = 0x09b90000;
 const QUEST = 0x09b91000;
 const NODES = 0x09b50000;
 const ZOOMS = 0x09b70000;
+const ORIGINS = 0x09b60000;
 const NODES_FN = 0x0890f000;
 const HAS_MAP = 0x0890f100;
 const VIEW = 0x0890f200;
@@ -42,7 +43,7 @@ function bits(value: number): number {
 }
 
 /** The minimap and its gathering points on a small MIPS CPU. */
-function surveys({ found = true, owned = [] as string[] } = {}) {
+function surveys({ found = true, owned = [] as string[], origins = ORIGINS } = {}) {
   const g = bootBlob({
     objects: perksObjects(),
     externs: {
@@ -55,6 +56,7 @@ function surveys({ found = true, owned = [] as string[] } = {}) {
       rf_perks_surveys_has_map: HAS_MAP,
       rf_perks_surveys_nodes: NODES_FN,
       rf_perks_surveys_quest: QUEST_GLOBAL,
+      rf_perks_surveys_origins: origins,
       rf_chat_talk: 0x09a95b70,
       rf_town_hud: 0x089cbbec,
       rf_show_message: 0x0883095c,
@@ -109,6 +111,9 @@ function surveys({ found = true, owned = [] as string[] } = {}) {
   cpu.setU32(GUILD_POINTS, 5000);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU16(HUNTER + 0x29a, AREA);
+  // The area's origin: its points are this far into the map.
+  cpu.setU32(ORIGINS + AREA * 32, bits(1000));
+  cpu.setU32(ORIGINS + AREA * 32 + 4, bits(500));
   cpu.setU32(HUD + 0x564, bits(0.00002));
   cpu.setU32(HUD + 0x568, bits(0.00002));
   g.init();
@@ -171,10 +176,38 @@ test("an owned Survey marks its map's hand, mining and bug points on the minimap
   assert.equal(s.views[0]!.f12, 0x3f800000, "the view's 1.0 scale");
   assert.equal(s.fills.length, 3, "one mark a point");
 
-  // Hand (green), mining (orange, dim: none left), bug (yellow).
-  assert.deepEqual(s.fills[0], [318, 37, 3, 3, 60, 220, 90, 0xff], "hand");
-  assert.deepEqual(s.fills[1], [321, 34, 3, 3, 255, 140, 30, 0x60], "mining, run out");
-  assert.deepEqual(s.fills[2], [316, 32, 3, 3, 250, 220, 40, 0xff], "bugs");
+  // Each point moved by the area's origin (1000, 500), then 152 * scale a unit, as the
+  // monsters' icons: hand (green) at (2000, 2500), mining (orange, dim: none left) at
+  // (3000, 1500), bugs (yellow) at (1500, 1000).
+  assert.deepEqual(s.fills[0], [316 + 6 - 1, 32 + 7 - 1, 3, 3, 60, 220, 90, 0xff], "hand");
+  assert.deepEqual(
+    s.fills[1],
+    [316 + 9 - 1, 32 + 4 - 1, 3, 3, 255, 140, 30, 0x60],
+    "mining, run out",
+  );
+  assert.deepEqual(s.fills[2], [316 + 4 - 1, 32 + 3 - 1, 3, 3, 250, 220, 40, 0xff], "bugs");
+});
+
+test("the map's zoom moves the marks in by 76 * (1 - zoom)", () => {
+  const s = surveys({ owned: ["Snowy Mountains Survey"] });
+  s.setMap(21);
+  s.draw();
+  // 76 * 0.1 = 7.6, kept whole as 7.
+  assert.deepEqual(
+    s.fills.map((f) => f.slice(0, 2)),
+    [
+      [316 + 7 + 6 - 1, 32 + 7 + 7 - 1],
+      [316 + 7 + 9 - 1, 32 + 7 + 4 - 1],
+      [316 + 7 + 4 - 1, 32 + 7 + 3 - 1],
+    ],
+  );
+});
+
+test("without the stage origins found, no marks are drawn", () => {
+  const s = surveys({ owned: ["Forest and Hills Survey"], origins: 0 });
+  s.draw();
+  assert.equal(s.views.length, 1, "the game's view still ran");
+  assert.equal(s.fills.length, 0);
 });
 
 test("an unowned Survey leaves the game's view and the map alone", () => {
@@ -213,18 +246,19 @@ test("a disc without the map code draws nothing", () => {
 
 test("the zoomed minimap marks the points in its window round the hunter", () => {
   const s = surveys({ owned: ["Forest and Hills Survey"] });
-  // Zoom 1 on map 2, scale 0.00002: a point's place on the 150 frame is local * 0.003.
+  // Zoom 1 on map 2, scale 0.00002: a point's place on the 150 frame is world * 0.003,
+  // world being local plus the area's origin (1000, 500).
   // The hunter at (5000, 5000) is at 15 on both axes: the window starts at 0.
   s.drawZoomed(5000, 5000);
   assert.deepEqual(s.zoomedViews, [0x3f800000], "the game's zoomed view ran, with its 1.0");
   assert.equal(s.views.length, 0, "and not the normal one");
-  // Hand at frame (3, 6), mine (6, 3), bugs (1.5, 1.5): 152 * 5 * p / 150 from the corner.
+  // Hand at frame (6, 7.5), mine (9, 4.5), bugs (4.5, 3): 152 * 5 * p / 150 from the corner.
   assert.deepEqual(
     s.fills.map((f) => f.slice(0, 2)),
     [
-      [0x13c + 15 - 1, 0x20 + 30 - 1],
-      [0x13c + 30 - 1, 0x20 + 15 - 1],
-      [0x13c + 7 - 1, 0x20 + 7 - 1],
+      [0x13c + 30 - 1, 0x20 + 37 - 1], // 7.5 is just under in f32
+      [0x13c + 45 - 1, 0x20 + 22 - 1],
+      [0x13c + 22 - 1, 0x20 + 15 - 1],
     ],
   );
 });
@@ -234,7 +268,7 @@ test("the zoomed minimap's window follows the hunter and drops points outside it
   // The hunter at frame (30, 30): the window's corner is 14.8, kept whole as 14,
   // and the view is drawn 5 * 0.8 = 4 pixels up and left.
   s.drawZoomed(10000, 10000);
-  assert.equal(s.fills.length, 0, "all three points are left of or above 14");
+  assert.equal(s.fills.length, 0, "all three points are left of 14");
   s.fills.length = 0;
   s.drawZoomed(2000, 4000); // frame (6, 12): window at 0
   assert.equal(s.fills.length, 3);

@@ -304,7 +304,7 @@ export default function SetBuilderClient() {
   // search (which the draft then doesn't take the page from).
   const linkRead = useRef(false);
   const linkSearched = useRef(false);
-  // A search link (lib/search-link.ts, from the Discord bot) fills in the
+  // A search link (lib/search-link.ts, from Mossie) fills in the
   // search it asks for over the restored form and runs it, once the data is
   // in. Its parameters then leave the address, so a reload keeps the
   // visitor's edits.

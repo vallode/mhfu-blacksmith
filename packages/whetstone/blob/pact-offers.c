@@ -38,26 +38,33 @@ static int offered(u32 k, u32 value) {
   return 0;
 }
 
-/*
- * The reward for offer `k`, whose penalty is `p`: zenny and draws of a kind
- * no other offer has (`used`), and no item or piece another offer gives;
- * a reward of REWARDS when nothing is left for it.
- */
-/* Whether a piece of equipment fits the quest's stars. */
-static int fits_level(rf_entry e) { return e.extra >= (level & 15) && e.extra <= (level >> 4); }
+/* Whether a piece of equipment fits the quest's stars, and is under the rank's top rarity unless top_too. */
+static int fits_level(rf_entry e) {
+  u32 least = level & 15, most = level >> 4;
+  if (!top_too) {
+    /* The rank's last star level pays its top (pactLevels). */
+    const u32 under = (rf_pact_levels[band * LEVEL_STARS + LEVEL_STARS - 1] >> 4) - 1;
+    if (least > under) least = under;
+    if (most > under) most = under;
+  }
+  return e.extra >= least && e.extra <= most;
+}
 
-/* Marks the rank's pieces the hunter already has: all are in the box, the worn ones too. */
+/*
+ * Marks the rank's pieces the hunter already has: all are in the box, the
+ * worn ones too. A full box is 1000 slots by some 150 pieces, so it reads
+ * the pool's packed pieces as they are, not by entry().
+ */
 static void find_had(void) {
   for (u32 j = 0; j < RANK_PIECES / 32; j++) had[j] = 0;
   if (!save) return;
   const rf_span *s = span(band, EQUIPMENT_KIND);
-  const u8 *box = save + SAVE_EQUIPMENT;
-  for (u32 i = 0; i < EQUIPMENT_SLOTS; i++, box += EQUIPMENT_SLOT) {
+  const u8 *first = piece_at(s->first), *box = save + SAVE_EQUIPMENT;
+  for (u32 i = 0; i < EQUIPMENT_SLOTS; i++, box += EQUIPMENT_BYTES) {
     if (!box[0]) continue;
-    const u32 id = box[2] | (u32)box[3] << 8;
-    for (u32 j = 0; j < s->count; j++) {
-      const rf_entry e_at = entry(s->first + j), *e = &e_at;
-      if (e->id == id && e->type == box[1]) had[j >> 5] |= 1u << (j & 31);
+    const u8 *p = first;
+    for (u32 j = 0; j < s->count; j++, p += PIECE_BYTES) {
+      if (p[0] == box[2] && (p[1] & 15) == box[3] && (p[2] & ~BOSS_PIECE) == box[1]) had[j >> 5] |= 1u << (j & 31);
     }
   }
 }
@@ -79,9 +86,14 @@ static int is_related(u32 j, int how) {
   return 0;
 }
 
-/* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
+/*
+ * Whether piece `j` of the rank's can be offered: it fits the quest's stars,
+ * is new or `had_too`, and isn't made from the parts of a boss the quest
+ * gives none of (a White Fatalis bow from a Remobra slaying).
+ */
 static int piece_fits(u32 j) {
-  if (!fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) || (only_gathered() && !is_related(j, FROM_REST))) return 0;
+  const rf_entry e = entry(span(band, EQUIPMENT_KIND)->first + j);
+  if (!fits_level(e) || ((e.boss || only_gathered()) && !is_related(j, FROM_REST))) return 0;
   return had_too || !((had[j >> 5] >> (j & 31)) & 1);
 }
 
@@ -89,7 +101,7 @@ static int piece_fits(u32 j) {
 static u32 free_slot(void) {
   if (rf_pact_free_slot_fn[0]) return ((u32(*)(u8 *))rf_pact_free_slot_fn[0])(save);
   for (u32 s = 0; s < SAFE_SLOTS; s++) {
-    if (!save[SAVE_EQUIPMENT + s * EQUIPMENT_SLOT]) return s;
+    if (!save[SAVE_EQUIPMENT + s * EQUIPMENT_BYTES]) return s;
   }
   return NO_SLOT;
 }
@@ -215,6 +227,9 @@ static rf_offer pick(u32 k, u32 p, u32 *used) {
   return (rf_offer){(u8)p, REWARDS, 0};
 }
 
+/* Solo was sealed, and its Comrades go home once the game runs again (pad). */
+static u8 home_due;
+
 /* What the last quest's pact did ends with it. */
 static void forget(void) {
   sealing = 0;
@@ -233,8 +248,9 @@ static void forget(void) {
   frenzy_longer = 0;
   frenzied = frenzy_seen = 0;
   breaking = whole_for = 0;
-  for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
-  weary = 0;
+  failed_spent = -1;
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0;
+  rest = hunter_seen = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
@@ -246,6 +262,7 @@ static void forget(void) {
   edge_capped = brittle = 0;
   blade_due = 0;
   sealed = counted = 0;
+  arena_draws = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
   jammed = jam_clip = no_shots = shots_bar = 0;
@@ -306,9 +323,10 @@ static int is_online(void) {
 
 /*
  * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
- * Second Comrade perk (slots 0 to 3 are the hunters', online). Sealed, the
- * pact takes each out with the game's own despawn, `despawn(units)` (EBOOT,
- * EU 0x088DC8DC), the quest end's: it takes slot 1's unit out of the unit
+ * Second Comrade perk (slots 0 to 3 are the hunters', online). Once the game
+ * runs again after the seal (below), the pact takes each out with the game's
+ * own despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), the quest end's: it
+ * takes slot 1's unit out of the unit
  * slots and the list the game updates and draws units from, runs its
  * destructor and frees it, the reverse of the quest load's spawn. A second
  * Comrade is moved to slot 1 for it. The save's roster is left as it is, so
@@ -317,9 +335,16 @@ static int is_online(void) {
  *
  * The quest end then calls the despawn again, and it reads slot 1's unit with
  * no test that there is one: with the slot empty, that call is skipped (hook 8).
+ *
+ * Not while the game is paused, as it is behind the pact window: paused, it
+ * goes on drawing the scene as its last running frame set it up, the
+ * Comrade's model included, and drawing the freed unit crashed the game
+ * (EBOOT EU 0x0886171C), which looked like a freeze. The seal sets `home_due`,
+ * and the first pad read with the game running again (the window closed),
+ * before the game's task runs, sends it home. Leaving the quest first clears
+ * it (pad), so it is never sent into the village or the next quest.
  */
 #define FIRST_COMRADE_SLOT 1 /* slot 2 is the Second Comrade perk's; 3 is free offline */
-#define TYPE_COMRADE 12
 /* Slot `i` (from 1) if it holds a Comrade's unit, else 0. */
 static u8 **comrade_slot(u32 i) {
   if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
@@ -357,13 +382,15 @@ static void skip_despawn(u8 *arg) {
 }
 
 /*
- * A delivery of what the supply box holds (the gathering quests' Paw Pass
- * Ticket, Treasure Hunting's Limited Paw Pass): turned in at once, it would
- * pay a pact for nothing.
+ * A delivery of what the supply box holds from the start (the gathering
+ * quests' Paw Pass Ticket, Treasure Hunting's Limited Paw Pass): turned in at
+ * once, it would pay a pact for nothing. Where the box comes later
+ * (SupplyCond: the horde quests, whose ticket comes once enough of the
+ * monsters are down), the ticket has to be earned, so the pact stays.
  */
 static int has_ticket(u8 *header) {
-  const u32 target = *(u16 *)(header + H_TARGET_ID);
-  return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && in_supplies(header, target);
+  const u32 target = *(u16 *)(header + QFILE_TARGET);
+  return *(u32 *)(header + QFILE_GOAL) == GOAL_DELIVERY_FILE && !header[H_SUPPLY_COND] && in_supplies(header, target);
 }
 
 static void draw_offers(u8 *hunter);
@@ -382,18 +409,19 @@ static void new_quest(u8 *q, u8 *header) {
     state = SKIPPED;
     return;
   }
-  seed ^= now;
+  seed = round_seed(*(u16 *)(header + QFILE_ID), 0);
   offer[OFFERS - 1].reward = REWARDS; /* no jackpot, until one's drawn */
   drawn_mask = 0;
   perked = rf_pact_perks ? rf_pact_perks() : 0;
   redraws = HAS(RF_PACT_LOOK);
   band = (u8)rank_band(header);
-  const u32 id = *(u16 *)(header + H_QUEST_ID);
+  time_limit = *(s32 *)(header + QFILE_TIME);
+  const u32 id = *(u16 *)(header + QFILE_ID);
   training = id >= TRAINING_FIRST && id < TRAINING_END;
-  const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
+  const u32 stars = header[QFILE_STARS] < LEVEL_STARS ? header[QFILE_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   /* Of no rank: the Training School, Treasure Hunting (rank 3), Subjugation Training (4) and the Challenge quests. */
-  const u32 rank = header[H_RANK];
+  const u32 rank = header[QFILE_RANK];
   const int unranked = training || rank == 3 || rank == 4 || (id >= CHALLENGE_FIRST && id < CHALLENGE_END);
   star_pay = unranked ? 0 : rank_pay[band][stars < PAY_STARS ? stars : PAY_STARS - 1];
   tie_quest(header);
@@ -405,10 +433,14 @@ static void new_quest(u8 *q, u8 *header) {
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
   if (rf_in_ram_words(hunter) && save && lost_pouch_fits() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
-  /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
+  /*
+   * No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up.
+   * No Traps not where a goal asks for a capture, which it would leave all but impossible.
+   */
   if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
-    if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
+    if (!capture_goal(header) && held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS))
+      kinds |= NEEDS_TRAPS;
   }
   if (rf_in_ram_words(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
@@ -433,7 +465,8 @@ static void new_quest(u8 *q, u8 *header) {
   /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */
   if (training) kinds &= ~(needs_t)(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
-  const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
+  /* An arena quest's roll draws its main table ARENA_DRAWS times, whatever the table says (21016's says 0). */
+  const u32 draws = !rewards_main ? MAX_DRAWS : *(u32 *)(header + QFILE_ARENA) ? ARENA_DRAWS : rewards_main[REWARDS_DRAWS];
   /* None on a gathering quest, which pays for what was gathered. */
   room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   if (voted) {
@@ -446,11 +479,12 @@ static void new_quest(u8 *q, u8 *header) {
     if (rf_soul_begin) kinds |= NEEDS_PARTY;
     redraws = 0;
     /* What's left fits the vote's 32 bits: the bits above are offline penalties', cleared above. */
-    vote = rf_vote_begin(*(u16 *)(header + H_QUEST_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds);
+    vote = rf_vote_begin(*(u16 *)(header + QFILE_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds);
     state = VOTING;
     return;
   }
   draw_offers(hunter);
+  dealt();
   state = PENDING;
 }
 
@@ -480,6 +514,9 @@ static u32 break_random(u32 n) {
   return break_deal % n;
 }
 
+/* Winded and Exhausted only where the stamina recovery was found. */
+static int rest_fits(u32 p) { return (p != WEARY && p != EXHAUSTED) || (u32)rf_pact_rest; }
+
 /* The three cards, from what new_quest read of the quest and the hunter (and online, the vote's). */
 static void draw_offers(u8 *hunter) {
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
@@ -490,7 +527,7 @@ static void draw_offers(u8 *hunter) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
-      if ((penalty[p].needs & kinds) == penalty[p].needs) fits[m++] = (u8)p;
+      if ((penalty[p].needs & kinds) == penalty[p].needs && rest_fits(p)) fits[m++] = (u8)p;
     }
     const u32 p = fits[deal_random(m)]; /* Glass, at least: it needs only a large monster or points */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
@@ -505,7 +542,7 @@ static void draw_offers(u8 *hunter) {
   u32 n = 0, used = 0, groups = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (leaves_out & PBIT(p)) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p, fit |= PBIT(p);
+    if ((penalty[p].needs & kinds) == penalty[p].needs && rest_fits(p)) can[n++] = (u8)p, fit |= PBIT(p);
   }
   for (u32 k = 0; k < OFFERS - rare; k++) {
     /* A penalty with nothing left to pay gives way to another; with none left, one no card has. */

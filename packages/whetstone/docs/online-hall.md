@@ -124,10 +124,12 @@ and 17 above its bottom.
 `online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
 `blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
 shows it on their name tag in the hall, in place of the weapon-class icon; a
-hunter with no mark, or not linked, keeps the icon. The first mark is Early
-Tester, a blue gem (`assets/marks/`, Jetrel's CC0 items, credited in its
-`README.md`), given to every account that linked a hunter before the server's
-`EARLY_TESTER_UNTIL` (or to all, while that's unset). Marks are the server's
+hunter with no mark, or not linked, keeps the icon. The marks
+(`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
+given to every account that linked a hunter before the server's
+`EARLY_TESTER_UNTIL` (or to all, while that's unset), and Hall Regular, a
+tankard, given to an account whose hunters have spent 12 hours in the Online
+Gathering Halls. Marks are the server's
 and permanent; `/mark` in Discord picks which one shows, or none.
 
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
@@ -139,7 +141,8 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   matched against the net manager's members to give the hunter's MAC; the
   local hunter's is `sceNetGetLocalEtherAddr`'s. A mark is drawn as filled
   rectangles (`blob/mark-icons.h`, made from the PNGs by
-  `scripts/mark-icons.mjs`), 16 × 16, centred on the icon's 12 columns.
+  `scripts/mark-icons.mjs`), 18 × 18: the 16 × 16 icon with a dark 1 px
+  outline added, so it reads over the hall's torches, centred on the icon.
 - **Packets.** A PDP socket of its own, port 20103 (PPSSPP adds its offset),
   to the beacon's MAC: MARKS_ASK (11) every 3 seconds, answered with MARKS
   (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark
@@ -355,6 +358,22 @@ the map's parts:
   the donor's.
 - The rest is as above (terms, `monsters`, `rewards`); `monsters.power` is
   left out, `power` being on each monster.
+- `rewardLists`: every reward list, in place of `rewards`' one main list,
+  so a two-monster quest can pay each monster's rewards. Each is
+  `{ "kind", "draws", "items" }`, `items` as `rewards`:
+  - `main`: `draws` sure picks (1-10), the first always its first item,
+    then Luck skills' chances of more, up to ten. The first list must be
+    one; more main lists are rolled the same way.
+  - `slay`: four sure picks and two chances of more once one of the quest's
+    large monsters is slain, the elder dragon Slay quests' bonus list.
+  - `extra`: one sure pick, as the disc's multi-monster hunts give each
+    monster's material.
+
+  The game rolls the lists in order into the reward box's 16 quest slots
+  and stops when they're full, so picks past 16 (often a Luck skill's
+  extras) are lost from the last lists. The tool refuses lists whose sure
+  picks alone come to more than 16. The quest editor shows a spec's
+  `rewardLists` and keeps them; they're edited in its `.json`.
 
 What it takes from where:
 
@@ -375,7 +394,18 @@ What it takes from where:
   first goal's monster (a hunt or slay before an elder dragon's repel), else
   the donor's, unless `rewards` gives one. Only the main list is kept: a
   quest's extra list and lists paid on a condition (a sub-goal, say) are
-  left out, so a two-goal quest pays the one list.
+  left out, so a two-goal quest pays the one list, unless `rewardLists`
+  gives them all.
+
+The reward roll (EU 0x0886F894) walks the quest's tables until 0xFFFF, the
+same code for each table of a kind: a main list's chance string is built
+afresh at quest `+0x7C1` (`draws` × 32/32, then Luck's chance of more, ten
+at most), a Slay list's is EU 0x089A7F84 (32, 32, 32, 32, 22, 22) after
+0x088701D8(quest) counts a slain monster of the quest, and an extra list's
+EU 0x089A7F64 (32). Every passing pick fills the next of 16 slots.
+Whetstone's reward hooks that change a main list (pact, elites, Hoard)
+change the first one only, and the reward colours label the lists after it
+Bonus.
 
 **What can be out at once.** All 17 large monster overlays (`emNN.ovl`)
 load at one address, so two monsters out together must need the same one,

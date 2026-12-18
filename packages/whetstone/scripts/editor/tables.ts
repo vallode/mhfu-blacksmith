@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
  * place in the enum the code names. Perks can be: a perk's save bit is its
  * own (`perk_bit`), so when the list changes the writer writes the perks'
  * tables anew and moves every index into them (`from`, regions, the area
- * surveys, PACT_FIRST, UNCHARTED_FIRST). A new perk takes PERK_BITS, the next
+ * surveys, PACT_FIRST, UNCHARTED_FIRST, RETIRED_FIRST). A new perk takes PERK_BITS, the next
  * bit never used, and a removed perk's bit is never used again.
  */
 
@@ -233,6 +233,9 @@ export interface Chart {
   /** The uncharted perks: out at sea, unseen until the cursor finds one (perks.c). */
   unchartedFirst: number;
   unchartedPerks: number;
+  /** Retired places: old saves' bits, never drawn, owned or sold (perks.c). */
+  retiredFirst: number;
+  retiredPerks: number;
   pactBlobsFirst: number;
   pactMarksFirst: number;
   /** The next save bit never used (PERK_BITS), and the last one there's room for. */
@@ -338,6 +341,8 @@ export function readChart(src: string): Chart {
     pactPerks: def("PACT_PERKS"),
     unchartedFirst: def("UNCHARTED_FIRST"),
     unchartedPerks: def("UNCHARTED_PERKS"),
+    retiredFirst: def("RETIRED_FIRST"),
+    retiredPerks: def("RETIRED_PERKS"),
     pactBlobsFirst: def("PACT_BLOBS_FIRST"),
     pactMarksFirst: def("PACT_MARKS_FIRST"),
     perkBits: d.has("PERK_BITS") ? def("PERK_BITS") : def("PERKS"),
@@ -558,7 +563,7 @@ const sameLength = (what: string, a: unknown[], b: unknown[]) => {
 function checkPerkList(
   old: Chart,
   perks: Perk[],
-): { pactFirst: number; unchartedFirst: number; perkBits: number } {
+): { pactFirst: number; unchartedFirst: number; retiredFirst: number; perkBits: number } {
   if (perks[0]?.bit !== old.perks[0]!.bit) throw new Error("the Guild Hall must stay first");
   const seen = new Set<number>();
   const oldBits = new Set(old.perks.map((p) => p.bit));
@@ -589,6 +594,7 @@ function checkPerkList(
   return {
     pactFirst: group("the Hunter's Pact", old.pactFirst, old.pactPerks),
     unchartedFirst: group("the uncharted", old.unchartedFirst, old.unchartedPerks),
+    retiredFirst: group("the retired", old.retiredFirst, old.retiredPerks),
     perkBits: next,
   };
 }
@@ -697,7 +703,7 @@ function rewritePerks(
 ): string {
   if (!/static const u16 perk_bit\[/.test(src))
     throw new Error("perks can be added or removed only in a chart with perk_bit");
-  const { pactFirst, unchartedFirst, perkBits } = checkPerkList(old, chart.perks);
+  const { pactFirst, unchartedFirst, retiredFirst, perkBits } = checkPerkList(old, chart.perks);
   const region = chart.perkRegion ?? [];
   if (region.length !== chart.perks.length)
     throw new Error(`perk_region: ${region.length} entries for ${chart.perks.length} perks`);
@@ -719,6 +725,7 @@ function rewritePerks(
   w.define("PERKS", chart.perks.length);
   w.define("PACT_FIRST", pactFirst);
   w.define("UNCHARTED_FIRST", unchartedFirst);
+  w.define("RETIRED_FIRST", retiredFirst);
   w.define("PERK_BITS", perkBits);
   w.edits.push(...edits);
   return w.result();

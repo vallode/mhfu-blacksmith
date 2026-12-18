@@ -1,5 +1,5 @@
 /**
- * The Discord bot's API for leaderboards (stats.ts), signed as api.ts's is
+ * Mossie's API for leaderboards (stats.ts), signed as api.ts's is
  * and served beside it:
  *
  *   POST /leaderboard   {discordId, stat, period}  → {stat, period, hunters, top, you, public}

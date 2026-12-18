@@ -15,14 +15,17 @@
  *   Gathering's 2.6/2.0), a guide half as much faster (1.15); if both cover
  *   a monster the faster wins, and a faster rate the game itself set is
  *   never lowered.
- * - Quick Sheathe: the sheathe action (id 5) plays motions 0x3EA/0x3EB and
- *   starts the next action once the animator's running bit (hunter +0xBC
- *   bit 0) clears. Raising the rates while it runs ends it sooner.
- * - Sprinter: the run action (id 31) sets its rates to 2.5 but its travel is
- *   a constant 5.0 a frame, not root motion. Raising the rates alone would
- *   only spin the legs, so the blob rewrites the run's two `lui` step words
- *   (5.0 to 6.25) while the perk is owned, and raises the rates to match; it
- *   puts the 5.0 back when the perk is gone and invalidates the caches.
+ * - Quick Sheathe: the sheathe action (id 5) plays motions 0x3EA/0x3EB (and
+ *   0x3E9 or 0x3F2) and starts the next action once the animator's running
+ *   bit (hunter +0xBC bit 0) clears. The animator sets these motions' rates
+ *   itself every frame, as 2.0 times the hunter's speed (+0x69C), so the perk
+ *   sets that speed to 1.3 while the sheathe runs; changing action puts it
+ *   back to 1.0.
+ * - Sprinter: the run action (id 31) sets its rates to 2.5 every frame (the
+ *   animator leaves the run's motion alone) and moves a constant 5.0 a frame,
+ *   not by root motion. While the perk is owned the blob rewrites the run's
+ *   four 2.5 `lui` words to 3.125 and its two 5.0 step words to 6.25, and
+ *   puts the game's back when it's gone.
  * - Which monster: the carve spot the hunter is at. find_spot scans the
  *   20-spot array behind the disc's global, matching the hunter's area,
  *   height and distance; the spot's pointer number names its species in the
@@ -37,14 +40,24 @@
  *   or the other carve. The hunter is released only when the item timer has
  *   run out and the motion ended, so a shorter timer alone keeps the lock
  *   (the old live test) and a faster motion alone never brings the item.
- * - The EBOOT animator step (EU 0x088D5C7C) clamps the rates to at least 2.0
- *   for motion ids 0x195, 0x1A3, 0x19F and 0x1A2 and keeps a higher one.
+ * - The EBOOT animator step (EU 0x088D5C7C) runs after the action update. It
+ *   leaves the rates alone for motions 3 (the run), 0x22, 0x23 and 0x731,
+ *   clamps them to at least 2.0 for 0x195-0x1A7 (gathering, carving,
+ *   sharpening; a higher one stays), and sets them to 2.0 x hunter +0x69C for
+ *   every other motion. So raised rates stick for carves, gathers and the
+ *   whetstone, but not for the sheathe, and the run's own 2.5 is written over
+ *   them by the next action update. The action change (EU 0x09A67530) sets
+ *   +0x69C to 1.0; nothing in the sheathe reads it but the animator.
  * - find_spot (EU 0x0886CEA8) is found per disc; it reads the spot array's
  *   global itself, and a spot's kind 2 marks a body or tail carve. Its quest
  *   argument isn't read, so the blob passes 0.
- * - The run's 5.0 step is built at EU 0x09A9E374 and 0x09A9E3B4 (6.25 is
- *   0x40C80000, so both are a `lui` word). The sheathe's animation end is
- *   the animator bit at +0xBC, as the run's is.
+ * - The run (EU 0x09A9E188) builds its 2.5 rate with `lui $v0, 0x4020` at
+ *   +0x3C, +0x80, +0xAC and +0xD8 (the last on every frame after the first)
+ *   and its 5.0 step at +0x1EC and +0x22C (EU 0x09A9E374 and 0x09A9E3B4);
+ *   3.125 and 6.25 are `lui` words too. Several of these are branch targets,
+ *   where PPSSPP before 2.0 puts its own word while the code is compiled, so
+ *   the blob never reads them back: it writes them on the first quest frame
+ *   after a quest load and whenever the perk is gained or lost.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -53,8 +66,7 @@
 extern const u8 rf_perks_motion_site[];       /* the first call: a carve's motion start */
 extern const u8 rf_perks_motion[];            /* 1 when its calls were found */
 extern const u8 rf_perks_motion_find_spot[];  /* find_spot(quest, hunter) (the quest is unused) */
-extern u8 rf_perks_motion_run_a[] __attribute__((weak)); /* the run's first 5.0-a-frame `lui` (written) */
-extern u8 rf_perks_motion_run_b[] __attribute__((weak)); /* the run's second (written) */
+extern u8 rf_perks_motion_run[] __attribute__((weak)); /* the run action, whose words Sprinter writes */
 extern const u8 rf_perks_motion_camera[] __attribute__((weak)); /* the renderer, whose subject is the hunter */
 extern const u8 rf_perks_motion_hunter[];     /* its subject offset */
 extern const u8 rf_perks_motion_species[] __attribute__((weak)); /* pointer number -> species */
@@ -70,12 +82,12 @@ void sceKernelIcacheInvalidateAll(void);
 #define MOTION_RATE_A 0x94
 #define MOTION_RATE_B 0xd4
 #define MOTION_RUNNING 0xbc /* bit 0: the animator is playing a motion */
+#define MOTION_SPEED 0x69c  /* f32: the animator's 2.0 is multiplied by it */
 
 /* The actions: hand gather, carves (subtypes 3 and 7), running and sheathing. */
 #define MOTION_GATHER 71
 #define MOTION_CARVE_BODY 74
 #define MOTION_CARVE_OTHER 124
-#define MOTION_RUN 31
 #define MOTION_SHEATHE 5
 #define MOTION_SHARPEN 97 /* plays motion 413; the whetstone applies at its frame 260 */
 
@@ -94,14 +106,26 @@ void sceKernelIcacheInvalidateAll(void);
  * is soft-float; all these values are positive, so the words compare). */
 #define MOTION_RATE_LORE 0x40266666u
 #define MOTION_RATE_GUIDE 0x40133333u
-/* Quick Sheathe's rate (2.6f), and Sprinter's run rate (2.5 x 1.25 = 3.125f). */
-#define MOTION_RATE_SHEATHE 0x40266666u
+/* Quick Sheathe's speed, 1.3f: the sheathe's rates 2.0 to 2.6. */
+#define MOTION_SPEED_SHEATHE 0x3fa66666u
 /* Field Sharpening: 2.5f, a quarter faster than the whetstone's 2.0. */
 #define MOTION_RATE_SHARPEN 0x40200000u
-#define MOTION_RATE_RUN 0x40480000u
-/* Sprinter's step: the run's 5.0f/a frame rewritten to 6.25f (the `lui` words). */
-#define MOTION_RUN_STEP 0x3c0340c8u
-#define MOTION_RUN_STEP_OFF 0x3c0340a0u
+
+/* The run's words Sprinter writes (src/patches/perks-motion.ts checks them on
+ * each disc): the rate, `lui $v0` 2.5f to 3.125f, and the step, `lui $v1`
+ * 5.0f to 6.25f, each a quarter more. */
+#define MOTION_RUN_WORDS 6
+static const u16 motion_run_at[MOTION_RUN_WORDS] = {0x3c, 0x80, 0xac, 0xd8, 0x1ec, 0x22c};
+static const u32 motion_run_game[MOTION_RUN_WORDS] = {
+    0x3c024020u, 0x3c024020u, 0x3c024020u, 0x3c024020u, 0x3c0340a0u, 0x3c0340a0u};
+static const u32 motion_run_fast[MOTION_RUN_WORDS] = {
+    0x3c024048u, 0x3c024048u, 0x3c024048u, 0x3c024048u, 0x3c0340c8u, 0x3c0340c8u};
+/* What the run's words hold, as far as the blob knows: not written this quest
+ * yet, the game's, or Sprinter's. */
+#define RUN_UNKNOWN 0
+#define RUN_GAME 1
+#define RUN_FAST 2
+static u8 motion_run_words;
 
 /* The carve being played, and the speedup its monster's perks give. */
 static u8 *motion_hunter;
@@ -130,11 +154,12 @@ static int motion_row_has(const u8 *row, u32 species) {
   }
   return 0;
 }
-/* A guide's monster islands: the Sighting perks on its row, by their hunt counter. */
+/* A guide's monster islands: the perks off it gated by a monster's hunts (a Lore aside), by
+ * that counter. */
 static int motion_guide_covers(u32 guide, u32 species) {
   for (u32 q = 1; q < PERKS; q++) {
     if (perks[q].from != (s16)guide) continue;
-    if (!ends_with(perks[q].name, " Sighting")) continue;
+    if (ends_with(perks[q].name, " Lore")) continue;
     const gate_t *g = &perks[q].gate[0];
     if (g->kind != G_MILESTONE || g->what < CT_HUNT_BULLDROME || g->what > CT_HUNT_UKANLOS)
       continue;
@@ -204,7 +229,7 @@ static void motion_start(u8 *h) {
 
 /* The hunter the renderer follows, or 0. */
 static u8 *motion_local_hunter(void) {
-  if ((u32)rf_perks_motion != 1) return 0;
+  if ((u32)rf_perks_motion != 1 || !(u32)rf_perks_motion_camera) return 0;
   u8 *r = *(u8 **)rf_perks_motion_camera;
   if (!rf_in_ram_words(r)) return 0;
   u8 *h = *(u8 **)(r + (u32)rf_perks_motion_hunter);
@@ -224,24 +249,26 @@ static void motion_raise_rates(u8 *h, u32 rate) {
   if (*b < rate) *b = rate;
 }
 
-/* Sprinter: the run's step is a constant, not root motion. Rewrite its two
- * `lui` words (5.0 to 6.25) when it's owned, and back when not; the game_task
- * overlay can be loaded again, so this checks every frame. */
+/* Sprinter: the run's rate and step are constants in its code. Write
+ * Sprinter's words when it's owned and the game's when not, without reading
+ * them back (see the top): on the first quest frame after a load, since
+ * game_task may be new, and when the perk changes. */
 static void motion_sprinter_code(void) {
-  if (!(u32)rf_perks_motion_run_a || !(u32)rf_perks_motion_run_b) return;
-  u32 *a = (u32 *)rf_perks_motion_run_a;
-  u32 *b = (u32 *)rf_perks_motion_run_b;
-  if (!rf_in_ram_words(a) || !rf_in_ram_words(b)) return;
-  const u32 want = motion_owned("Sprinter") ? MOTION_RUN_STEP : MOTION_RUN_STEP_OFF;
-  if (*a == want && *b == want) return;
-  *a = want;
-  *b = want;
+  if (!(u32)rf_perks_motion_run) return;
+  u32 *run = (u32 *)rf_perks_motion_run;
+  if (!rf_in_ram_words(run) || !rf_in_ram_words(run + motion_run_at[MOTION_RUN_WORDS - 1] / 4))
+    return;
+  const u8 want = motion_owned("Sprinter") ? RUN_FAST : RUN_GAME;
+  if (motion_run_words == want) return;
+  const u32 *words = want == RUN_FAST ? motion_run_fast : motion_run_game;
+  for (u32 k = 0; k < MOTION_RUN_WORDS; k++) run[motion_run_at[k] / 4] = words[k];
+  motion_run_words = want;
   sceKernelDcacheWritebackAll();
   sceKernelIcacheInvalidateAll();
 }
 
-/* Each quest frame: the run's constant, then the rates of the carve, run or
- * sheathe being played. */
+/* Each quest frame: the run's words, then the rates of the carve or
+ * sharpening, or the speed of the sheathe, being played. */
 static void motion_quest_frame(u8 *hud) {
   (void)hud;
   if ((u32)rf_perks_motion != 1) return;
@@ -252,6 +279,7 @@ static void motion_quest_frame(u8 *hud) {
     return;
   }
   const u8 action = h[UNIT_ACTION];
+  const int base = h[UNIT_ACTION_GROUP] == 0; /* sheathe and sharpen are group 0's */
   if (motion_hunter) {
     if (motion_hunter != h || action != motion_action) motion_clear();
     else if (motion_speedup > MOTION_HUNDRED) {
@@ -259,17 +287,19 @@ static void motion_quest_frame(u8 *hud) {
       motion_raise_rates(h, rate);
     }
   }
-  if (action == MOTION_RUN && (u32)rf_perks_motion_run_a && motion_owned("Sprinter"))
-    motion_raise_rates(h, MOTION_RATE_RUN);
-  if (action == MOTION_SHEATHE && motion_owned("Quick Sheathe"))
-    motion_raise_rates(h, MOTION_RATE_SHEATHE);
-  if (action == MOTION_SHARPEN && motion_owned("Field Sharpening"))
+  if (base && action == MOTION_SHEATHE && motion_owned("Quick Sheathe")) {
+    u32 *speed = (u32 *)(h + MOTION_SPEED);
+    if (*speed < MOTION_SPEED_SHEATHE) *speed = MOTION_SPEED_SHEATHE;
+  }
+  if (base && action == MOTION_SHARPEN && motion_owned("Field Sharpening"))
     motion_raise_rates(h, MOTION_RATE_SHARPEN);
 }
 
 static void motion_loaded(u8 *load) {
   (void)load;
   motion_clear();
+  /* game_task may have been loaded again, with the game's words. */
+  motion_run_words = RUN_UNKNOWN;
 }
 
 /* Hook 8's calls: the motion starts, then High Speed Gathering's check. */
@@ -294,7 +324,7 @@ static int motion_built(u32 p) {
   if ((u32)rf_perks_motion != 1) return 0;
   if (motion_same(perks[p].name, "Forager")) return 1;
   if (motion_same(perks[p].name, "Sprinter"))
-    return (u32)rf_perks_motion_run_a != 0 && (u32)rf_perks_motion_camera != 0;
+    return (u32)rf_perks_motion_run != 0;
   if (motion_same(perks[p].name, "Quick Sheathe")) return (u32)rf_perks_motion_camera != 0;
   if (motion_starts_with(perks[p].name, "Field Guide: ")) return 1;
   if (!ends_with(perks[p].name, " Lore")) return 0;

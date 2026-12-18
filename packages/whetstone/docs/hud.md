@@ -3,12 +3,17 @@
 ## Monster health
 
 `hud.monsterHp` (`painted` or `always`) draws a short gauge for each large
-monster in the hunter's area, on the left edge under the name plate: up to
-three, stacked. It's drawn by the HUD's own routines, so it looks like the
-stamina gauge: the same frame, its end cap on both ends (the left one
-mirrored), a 2-pixel fill in the hunter's health red, and a yellow trail that
-drains a pixel a frame after a hit, as the hunter's red recoverable health
-does. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides has no gauge
+monster in the hunter's area, on the left edge under the name plates: up to
+three, stacked. Alone they start where a second plate would end; with a
+Comrade's plate, or online other hunters', they start 4 pixels under the last
+plate (the game's plates are 20 pixels apart, and it draws one for each other
+hunter or Comrade active in the area). It's drawn by the HUD's own routines from the HUD's own pieces,
+so it looks like the hunter's bars: the health bar's frame with its teeth up
+over the stamina bar's with its teeth down, a wooden post at the start as the
+hunter's bars start at the clock's right side, the stamina bar's end cap, and a
+peg through it at each third. The fill is 3 pixels of the hunter's health red,
+and a yellow trail drains a pixel a frame after a hit, as the hunter's red
+recoverable health does. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides has no gauge
 while it's cloaked. It runs as blob code on the [code loader](../README.md#code-loader). Its code goes on every
 disc, off or not: the option picks the mode a disc starts in, and the START
 menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entry)) changes it in game.
@@ -18,14 +23,16 @@ menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entr
   frames).
 - **`always`** shows every large monster in the area.
 
-A monster whose size makes a crown gets one over its gauge's right end
-(on the end cap, centred on the bar), whenever the gauge shows: the HUD's
-own gold or silver crown, and for a mini crown the gold one drawn smaller
-(the HUD has no mini crown). It's the crown the Guild Card would record if
+The largest and smallest monsters get the HUD's gold crown in the end cap's
+place, whenever the gauge shows: those that would get the Guild Card's gold or
+mini crown, not its silver one. Both get the same crown. It goes by the Guild Card's check, as if
 the monster were killed or captured now: its size against its species'
 entry in the crown table, so a subspecies uses its base monster's
 thresholds (mhfu-extract's README, "Monster size"). On a disc where the
 crown code isn't found, the gauges show without crowns.
+
+The Guild's Vitals perks show a monster's gauge too, in every mode, `off`
+included. Monster health draws those with its own, so a monster never gets two.
 
 A captured monster's gauge goes once it's captured, though it lies asleep
 with health left until the quest ends. On a disc where the capture code
@@ -117,7 +124,12 @@ lavender, paralysis amber, sleep light blue, KO peach. The amount is what
 the hit adds to the monster's buildup, in the units of the
 [Bestiary](monsters.md#bestiary)'s tolerances. A status the monster is
 immune to shows nothing (a threshold below 1, as for KO on the small
-monsters that have none). Status numbers move and go with their number.
+monsters that have none), and nor does what the monster throws away: sleep,
+paralysis or KO while it's already asleep, paralysed or knocked out, and
+everything in the second after it falls asleep (`+0x4C0`). KO's tenth more
+comes from the Felyne Knock-Out meal skill. Status numbers move and go with their number. A
+hit that takes no HP but builds a status (Sleep S, whose motion value is 0)
+shows its status numbers on their own, the first where its number would be.
 Seen in PPSSPPHeadless on EU, with poison and paralysis forced onto a Yian
 Kut-Ku fight's hits.
 A number starts on screen even when the part it struck is over the top of it
@@ -134,7 +146,9 @@ have no sharpness or affinity to tell (the hunter's weapon and skills aren't
 read for them). A Comrade's hits come through the game's monster hit function
 with the Comrade's unit as the attacker, told from a hunter's as Cat Overboard
 does (kind `+0x1E9` 0, type `+0x1E8` 12).
-Other hunters' hits show nothing. The numbers are drawn with the
+Your barrel bombs' blasts show too, as fixed-damage hits (white, never a
+critical or a weak point), and a Comrade's in green with Comrade numbers on.
+Other hunters' hits, and their bombs', show nothing. The numbers are drawn with the
 HUD, so they hide with it, under the map and the item bar. It runs as blob
 code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
 health, its code goes on every disc.
@@ -157,8 +171,19 @@ What it found (EU, and the same code on JP; `src/patches/damage.ts` and
 - Affinity's roll is on the attack too (`+0x2B`: 0x80 a critical, 0x40 a
   negative one; see [Element by motion value](hunter.md#element-by-motion-value)). Fixed-damage attacks
   (type 0xB at `+0x1F`) never show one.
+- A barrel bomb's blast comes through the same hit function with no
+  attacker (`$s4` 0): its attack's `+0x0E` is 0xFF, which the attack loop
+  (EU 0x09C41E58) reads as none. The bomb spawner (EU 0x09B82110) keeps
+  whoever placed it at the attack's `+0x10`, so the blob takes the hit as
+  theirs, and as fixed damage, as its type (2) isn't 0xB. The game asks no
+  kitchen skill (Felyne Constructor, Felyne Knock-Out) of a hit with no
+  attacker, nor does the blob. Seen in PPSSPPHeadless on EU: a bomb spawned
+  by the Yian Kut-Ku and set off hit it for 80 with `$s4` 0, `+0x0E` 0xFF
+  and the hunter at `+0x10`.
 - The status buildup (`game_sub`, EU 0x09C44F08, `(monster, attack)`, the
-  call the hook takes) adds the attack's `+0x2A` to the monster's s16
+  call the hook takes; Element by motion value's replacement also reads who
+  attacked from the hit function's `$s4`, so the blob calls it with `$s4`
+  set to the hit's hunter, as the game does) adds the attack's `+0x2A` to the monster's s16
   counter for each status flag in `+0x28`: 1 sleep (`+0x38C`), 2 poison
   (`+0x390`), 4 paralysis (`+0x392`), 8 tranquilizer (`+0x38E`). The blob
   runs it on those counters to read what the hit builds, then puts them
@@ -327,8 +352,9 @@ turns it on or off.
 - It lies on the floor's collision, 10 units above it, and tapers off where
   there's no floor within the zone's heights. Ground drawn higher than the
   collision hides that bit.
-- Walls and monsters in front of it hide it. Grass, water and effects are
-  drawn after it.
+- Walls and monsters in front of it hide it, and so does water over it. It's
+  drawn after all the ground, the wet sand drawn with the water included (the
+  Jungle's sandbar between areas 3 and 10 by day), and before effects.
 - Doors opened with □ (the village, the House) aren't zones, and have none.
 
 ## Sharpness edge
@@ -347,6 +373,35 @@ a straight bottom. Red's sprite is a row shorter, so its bar is a row higher. It
 and searches it for where the current colour starts and ends under the bar's
 length (`hunter+0x60C`), so each weapon's curve and Sharpness+1 count. See
 `src/patches/sharpness-edge.ts`.
+
+## Lost stamina
+
+`hud.lostStamina` ("Lost stamina" in the START menu): in a quest, a dim track
+runs on past the end of the stamina bar to where 150 stamina would end, with a
+notch at each Ration's worth (25) from the bar's end. A notch inside the track
+means a Ration fits in full. The health bar gets the same track, unnotched,
+back to the most health the hunter had this quest (from the quest's start, a
+Max Potion included), and no further than a sealed pact holds it: none past
+Frail's 50 or Glass's 1, which can't be won back.
+
+The game's gauge function (EU 0x088405E4) draws each bar's frame as long as
+its maximum, from a layout table (EU 0x0893B57C, six u16s a bar: x, y, scale,
+the frame's height, one more, the end cap's y): health `scale × (max × 0.01)`
+wide (`+0x41E`), stamina `scale × (max × 1/300)` (`+0x62E`, kept three times
+over, 75 to 450). Both scales are 264, so 150 of either ends at x 452. The
+fills are 2 pixels tall, health's 5 under its frame's top and stamina's 1.
+The blob (`blob/lost-stamina.c`) draws on the HUD hook, just after the
+game's gauges, all with the text code's see-through fill (56%): from the
+bar's end, a copy of the game's frame in greys (a black line each side of
+the fill's rows, a dark one on the teeth's side, and a grey 2-pixel tooth
+every 8 in a black outline, in phase with the frame's own), a grey stop
+closing it at the ceiling, the notches, and then the game's end cap again
+over the seam. The game's frame is brown wood; drawn in fills, the track
+reads as the same bar, greyed out. It works the
+widths out in single floats as the game does, so the cap lands on the same
+pixel. The most health resets as a quest departs (the quest load hook). The
+pact's cap is `rf_pact_health_cap` (`blob/pact-keep.c`). See
+`src/patches/lost-stamina.ts`.
 
 ## Nodes on the map
 

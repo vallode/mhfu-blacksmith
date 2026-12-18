@@ -24,17 +24,11 @@
  * open on it, and back where it was for the next quest.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/quest-end.ts). */
-extern const u8 rf_window[];     /* window(hud, rect, text, alpha): a framed box */
-extern u8 *const rf_printer[];   /* the global holding the text printer */
-extern const u8 rf_print[];      /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-extern const u8 rf_help_rect[];  /* the help bar's window rect */
+extern const rf_rect rf_help_rect[]; /* the help bar's window rect */
 extern const u8 rf_abandon_id[]; /* Abandon Quest's label ID */
-extern const u8 rf_menu_confirm[]; /* the START menu's buttons on this disc (patches/menu.ts) */
-extern const u8 rf_menu_back[];
-extern const u8 rf_sound[]; /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
-extern u8 *const rf_sound_object[];
 
 /* The quest, in the HUD object. */
 #define Q_FLAGS 0x1248
@@ -107,16 +101,6 @@ static void quest_frame(u8 *q) {
 static const char label[] = "End Quest";
 static const char help[] = "Finish the quest now and\ngo on to the rewards.";
 
-/* The rect window() reads (pact.c has the same). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h;
-  u8 colour;
-  u8 style; /* the frame: 0 the item card's */
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 #define GLYPH 14
 #define COLUMN 7
 
@@ -147,8 +131,7 @@ static s32 length(const char *s) {
 }
 
 static void question(u8 *q) {
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(q, &ask_rect,
-                                                                  row ? row->ask : ask, 0xff);
+  rf_draw_window(q, &ask_rect, row ? row->ask : ask, 0xff);
   if (row) {
     const s32 n = length(row->title);
     rf_call8(rf_print, (u32)*rf_printer, (u32)(ASK_X + (ASK_W - n * COLUMN) / 2),
@@ -161,12 +144,12 @@ static void question(u8 *q) {
 
 /* The question's frame with `b` pressed: run()'s result, 0 while it's still up. */
 static s32 answer(u8 *q, u32 b) {
-  const u32 back = (u32)rf_menu_back;
+  const u32 back = rf_swap_mask((u32)rf_menu_back);
   const u8 was = no;
   if (b & (RF_BUTTON_RIGHT | RF_BUTTON_DOWN)) no = 1;
   else if (b & (RF_BUTTON_LEFT | RF_BUTTON_UP)) no = 0;
-  if (no != was) rf_call9(rf_sound, (u32)*rf_sound_object, 0, SOUND_MENU_MOVE, 0, 0, 0, 0, 0, 0);
-  if (b & (u32)rf_menu_confirm) {
+  if (no != was) rf_play_sound(SOUND_MENU_MOVE);
+  if (b & rf_swap_mask((u32)rf_menu_confirm)) {
     if (no) return (s32)back;
     if (row) row->yes(q + HUD_QUEST + QUEST_STATE); /* the quest object: its state is its first byte */
     else ending = 1;
@@ -193,8 +176,7 @@ static void menu_draw(struct rf_menu *m, u8 *q) {
   if (chosen) {
     question(q);
   } else if (*(const u32 *)(q + HUD_HELP) & HELP_BAR) {
-    ((void (*)(u8 *, const u8 *, const char *, u32))rf_window)(q, rf_help_rect,
-                                                              row ? row->help : help, 0xff);
+    rf_draw_window(q, rf_help_rect, row ? row->help : help, 0xff);
   }
 }
 
@@ -245,7 +227,7 @@ static void prompt(u8 *q) {
   r.colour = 0, r.style = 0;
   r.text_x = r.text_y = 0;
   r.line_height = 16;
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(q, &r, 0, 0xff);
+  rf_draw_window(q, &r, 0, 0xff);
   print(X + PAD, Y + 5, "~B06 ~C05End Quest~C00");
   if (q[HUD_QUEST + QUEST_STEP] == WAIT) {
     const s32 left = *(const s32 *)(q + HUD_QUEST + QUEST_COUNTDOWN);

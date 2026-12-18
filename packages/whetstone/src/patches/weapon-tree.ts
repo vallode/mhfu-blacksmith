@@ -93,6 +93,8 @@ import {
   op,
   segmentWords,
   codeWordsOr0,
+  hiLo,
+  maskCall,
 } from "./mips.js";
 import { TEXT_GROUPS } from "./game-sites.js";
 
@@ -139,20 +141,12 @@ export const DRAW_CODE = [
 const DRAW_HUD = 6;
 
 /**
- * The run's steps, at their offsets in it: ○ on the second menu (`first`, then
- * step 1), × on Create's class list (which
+ * The run's steps, at their offsets in it: × on Create's class list (which
  * calls `list` and `viewer` and goes to step 4), × on the list (`choose`, then
  * step 8, or `viewer` and step 7), and × on a target (`target`, then step 8).
  * Their fields are the ones the blob sets.
  */
 export const STEP_CODE = {
-  back: {
-    at: 0x1d4,
-    words: [
-      0x0e6a88fc, 0x00000000, 0x8e03004c, 0x2402fffe, 0x00621024, 0xae02004c, 0x82020021,
-      0x2442ffff, 0x10000195, 0xa2020021,
-    ],
-  },
   classes: {
     at: 0x220,
     words: [
@@ -182,7 +176,6 @@ export const STEP_CODE = {
 } as const;
 /** The steps' calls, by word. */
 const CALLS = {
-  backFirst: 0,
   classesList: 5,
   classesViewer: 7,
   pickChoose: 3,
@@ -214,8 +207,91 @@ const RUN_END_CALLS = { draw: 1, drawOver: 4 } as const;
 /** The class list's first four rows, two classes each (WepTypeID); the fifth is every ranged weapon. */
 export const CLASS_ROWS = [0, 7, 4, 6, 2, 8, 3, 9];
 
-/** A word without a call's target, which moves between discs. */
-const maskCall = (w: number) => (op(w) === 3 ? 0x0c000000 : w >>> 0);
+/**
+ * `creatable(_, table, entry, where)` (EBOOT, EU 0x0885DFA0), whole (EU's, the
+ * same masked on US, JP and FUC). The blob doesn't call it: it counts the
+ * pouch for each material, so asking it of every entry at once made a lag
+ * spike on opening the smithy. `blob/smithy-check.h` gives its answer with
+ * the blob's own counts instead, which is right only while its code is this.
+ * It calls `found(_, item)` for each material and, for a G rank entry,
+ * `gate(*save, 14)`.
+ */
+export const CREATABLE_CODE = [
+  0x27bdffc0, 0xafbf002c, 0xafbe0028, 0xafb70024, 0xafb60020, 0xafb5001c, 0xafb40018, 0xafb30014,
+  0xafb20010, 0xafb1000c, 0x30a3ffff, 0x24020002, 0xafb00008, 0x1062001a, 0x00e0a821, 0x24020001,
+  0x5062000e, 0x7c061e20, 0x50600003, 0x7c061e20, 0x1000001d, 0x0000b021, 0x00031040, 0x00431021,
+  0x00021080, 0x00431021, 0x00021840, 0x3c020894, 0x2442b818, 0x10000013, 0x0043f021, 0x00031040,
+  0x00431021, 0x00021080, 0x00431021, 0x00021840, 0x3c020895, 0x2442932c, 0x1000000a, 0x0043f021,
+  0x7c061e20, 0x00031040, 0x00431021, 0x00021080, 0x00431021, 0x00021840, 0x3c020895, 0x2442e628,
+  0x0043f021, 0x0000b021, 0x0000b821, 0x00008821, 0x0000a021, 0x03c08021, 0x96050004, 0x50a00005,
+  0x24020001, 0x86020006, 0x54400007, 0x3c0208a6, 0x24020001, 0x02821004, 0x304200ff, 0x02221025,
+  0x1000003a, 0x305100ff, 0x0e217173, 0x8c442c50, 0x304200ff, 0x38420001, 0x2c420001, 0xafa2003c,
+  0x24020002, 0x52a20018, 0x3c0208a6, 0x24020001, 0x52a2000f, 0x3c0208a6, 0x52a00003, 0x3c0208a6,
+  0x10000017, 0x03d41021, 0x96050004, 0x0e216bb4, 0x8c442c50, 0x7c029e20, 0x3c0208a6, 0x96050004,
+  0x0e2170cf, 0x8c442c50, 0x1000000c, 0x00409021, 0x96050004, 0x0e216bb4, 0x8c442c50, 0x7c029e20,
+  0x10000006, 0x00009021, 0x8c442c50, 0x96050004, 0x0e2170cf, 0x00009821, 0x00409021, 0x03d41021,
+  0x90420014, 0x10400008, 0x02722021, 0x8fa2003c, 0x26e30001, 0x304200ff, 0x18400003, 0x307700ff,
+  0x26c20001, 0x305600ff, 0x86020006, 0x0082102a, 0x54400007, 0x26940001, 0x24020001, 0x02821004,
+  0x304200ff, 0x02221025, 0x305100ff, 0x26940001, 0x2a820004, 0x1440ffb8, 0x26100004, 0x93c30001,
+  0x24020002, 0x5462000b, 0x322300ff, 0x3c02089d, 0x8c44c438, 0x0e215ea0, 0x2405000e, 0x304200ff,
+  0x14400003, 0x00000000, 0x10000012, 0x00001021, 0x322300ff, 0x2402000f, 0x54620003, 0x32e300ff,
+  0x1000000c, 0x24020002, 0x50600007, 0x93c20001, 0x32c200ff, 0x14620003, 0x00000000, 0x10000005,
+  0x24020001, 0x93c20001, 0x50400002, 0x00001021, 0x24020001, 0x8fbf002c, 0x8fbe0028, 0x8fb70024,
+  0x8fb60020, 0x8fb5001c, 0x8fb40018, 0x8fb30014, 0x8fb20010, 0x8fb1000c, 0x8fb00008, 0x03e00008,
+  0x27bd0040,
+];
+/**
+ * The words that hold addresses, which move between discs: the tables' lui/addiu,
+ * the save's and the gate's lui/lw, and the calls. The rest must be as they are.
+ */
+const CREATABLE_ADDRESSES = new Set([
+  27, 28, 36, 37, 46, 47, 59, 66, 67, 74, 77, 79, 83, 84, 86, 88, 89, 93, 94, 98, 100, 131, 132,
+  133,
+]);
+/** Its words: each table's lui/addiu (armor, weapons), the found call, the gate's lui/lw/call. */
+const CREATABLE = {
+  armor: 27,
+  weapons: 36,
+  found: 66,
+  gateLui: 131,
+  gateLw: 132,
+  gate: 133,
+} as const;
+/** `found` (EU 0x0885C5CC): loads its own first argument (the save's) and goes on to the lookup. */
+const FOUND_CODE = [0x3c02089d, 0x8c42c438, 0x08000000, 0x244404a0];
+
+/** What `smithy-check.h` calls, and the create tables `creatable` reads; or why not. */
+export function findSmithyCheck(
+  eboot: Buffer,
+  creatable: number,
+): { externs: Record<string, number>; armor: number; weapons: number } | string {
+  const segment = codeSegment(eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const end = segment.vaddr + segment.size;
+  const at = (vaddr: number) =>
+    vaddr >= segment.vaddr && vaddr + 4 <= end ? segmentWords(eboot, segment)(vaddr) : 0;
+  const word = (k: number) => at(creatable + k * 4);
+  const same = (w: number, k: number) =>
+    CREATABLE_ADDRESSES.has(k) ? maskImmediates(word(k)) === maskImmediates(w) : word(k) === w;
+  if (!CREATABLE_CODE.every(same)) {
+    return "this game's smithy check doesn't match";
+  }
+  const called = (k: number) => jumpTarget(word(k), creatable + k * 4);
+  const found = called(CREATABLE.found);
+  if (!FOUND_CODE.every((w, k) => maskImmediates(at(found + k * 4)) === maskImmediates(w))) {
+    return "this game's smithy check doesn't match";
+  }
+  const table = (k: number) => hiLo(word(k), word(k + 1));
+  return {
+    externs: {
+      rf_tree_found: found,
+      rf_tree_gate: called(CREATABLE.gate),
+      rf_tree_gate_save: luiLwAddress(word(CREATABLE.gateLui), word(CREATABLE.gateLw)),
+    },
+    armor: table(CREATABLE.armor),
+    weapons: table(CREATABLE.weapons),
+  };
+}
 
 /** The task, its call in the town's frame, and the pad, sound and HUD the blob needs; or why not. */
 export function findWeaponTreeSites(
@@ -300,7 +376,6 @@ export function findWeaponTreeSites(
       rf_tree_pad: luiLwAddress(at(poll + POLL.padLui * 4), at(poll + POLL.padLw * 4)),
       rf_tree_sfx: jumpTarget(at(sfx), sfx),
       rf_tree_hud: luiLwAddress(at(draw + DRAW_HUD * 4), at(draw + (DRAW_HUD + 1) * 4)),
-      rf_tree_first: step("back", CALLS.backFirst),
       rf_tree_list: list,
       rf_tree_viewer: viewer,
       rf_tree_choose: step("pick", CALLS.pickChoose),
@@ -639,6 +714,8 @@ export interface WeaponTreeFeature {
   externs: Record<string, number>;
   /** Hook 8's calls: the town's of the smithy's task, and the task's two of its drawing. */
   calls: HookCall[];
+  /** The armor's create entries, as the smithy's check reads them (new gear's). */
+  armorCreate: number;
 }
 
 /** The smithy's call and the blob's externs, or why not. */
@@ -653,7 +730,14 @@ export function prepareWeaponTree(
   if (typeof tables === "string") return tables;
   const screen = findScreenParts(game.eboot);
   if (typeof screen === "string") return screen;
-  return { externs: { ...sites.externs, ...tables, ...names, ...screen }, calls: sites.calls };
+  const check = findSmithyCheck(game.eboot, sites.externs.rf_tree_creatable!);
+  if (typeof check === "string") return check;
+  if (check.weapons !== tables.rf_tree_create) return "this game's smithy check doesn't match";
+  return {
+    externs: { ...sites.externs, ...tables, ...names, ...screen, ...check.externs },
+    calls: sites.calls,
+    armorCreate: check.armor,
+  };
 }
 
 export const weaponTreeObjects = () => decodeObjects(WEAPON_TREE_OBJECTS);
@@ -666,12 +750,13 @@ export const weaponTree: LoaderFeature = {
     if (typeof found === "string") return found;
     const confirm = game.region === "jp" ? "○" : "×";
     return {
-      ...found,
+      externs: found.externs,
+      calls: found.calls,
       objects: weaponTreeObjects(),
       report: {
         title: "Weapon tree",
         notes: [
-          `The smithy's Weaponcraft opens a tree in place of Create and Improve, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows a weapon's info (notes, shots, coatings) and what it takes by name, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
+          `The smithy's Create Weapon opens a tree, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows a weapon's info (notes, shots, coatings) and what it takes by name, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
         ],
         lines: [],
         summary: "Weapon tree: in the smithy's Weaponcraft",

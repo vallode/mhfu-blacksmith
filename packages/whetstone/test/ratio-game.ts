@@ -151,6 +151,7 @@ export function game(
       ...extra.externs,
       rf_ratio_pins: PIN_SITE,
       rf_ratio_edges: edges ? 2 : 1,
+      rf_hud_width: extra.externs.rf_hud_width ?? 1,
       rf_minimap_size: map + 1,
       rf_hud_size: hud + 1,
     },
@@ -191,7 +192,14 @@ export const vertexAddress = (cpu: Cpu, base: number) =>
   ((cpu.u32(base) & 0x0f0000) << 8) | (cpu.u32(base + 4) & 0xffffff);
 
 /** A block of `sprites` as the HUD's fill writes one: colour and s16 positions. */
-export function block(cpu: Cpu, corners: [number, number][], extra: number[] = [], at = VERTICES) {
+export function block(
+  cpu: Cpu,
+  corners: [number, number][],
+  extra: number[] = [],
+  at = VERTICES,
+  layer = LAYER,
+  commandsAt = COMMANDS,
+) {
   corners.forEach(([x, y], k) => {
     cpu.setU32(at + k * 12, 0xffffffff);
     cpu.setU32(at + k * 12 + 4, pair(x, y));
@@ -206,17 +214,17 @@ export function block(cpu: Cpu, corners: [number, number][], extra: number[] = [
     0x10000000,
     0x08000000,
   ];
-  cpu.load(COMMANDS, commands);
+  cpu.load(commandsAt, commands);
   cpu.setU32(LISTS + 4, 1);
-  cpu.setU32(LISTS + 0x148 + LAYER * 4, TAIL);
+  cpu.setU32(LISTS + 0x148 + layer * 4, TAIL);
   cpu.setU32(TAIL, 0x10090000);
   cpu.setU32(TAIL + 4, 0x08123456);
-  const link = () => cpu.call(LINK, [LISTS, COMMANDS, commands.length, LAYER]);
+  const link = () => cpu.call(LINK, [LISTS, commandsAt, commands.length, layer]);
   const read = () => corners.map((_, k) => unpair(cpu.u32(at + k * 12 + 4)));
   /** Where the GE draws it: the vertices and format the commands name after the link. */
   const drawn = () => {
-    const type = cpu.u32(COMMANDS + extra.length * 4);
-    const from = vertexAddress(cpu, COMMANDS + (extra.length + 1) * 4);
+    const type = cpu.u32(commandsAt + extra.length * 4);
+    const from = vertexAddress(cpu, commandsAt + (extra.length + 1) * 4);
     const floats = (type & 0x180) === 0x180;
     return corners.map((_, k) =>
       floats

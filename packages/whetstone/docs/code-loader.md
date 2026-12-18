@@ -30,14 +30,18 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1.625 MB (`BLOB_ROOM`; it was
+reads the blob into it at boot. A blob can be up to 1,700 KB (`BLOB_ROOM`; it was
 512 KB until every option on outgrew it, 1 MB until online play's village
 ghosts went in with the defaults, then 1.25 MB until every option was on by
 default and the ghosts wore armor: 1,349 KB, then 1.5 MB until event quests
-and monsters roaming any map filled it). The memory only grows by the blob's
-own size, and a 1.625 MB blob would end at 0x09F05500 on EU, inside the free
-block the [PRX alternative](#prx-alternative-not-built) found in a PPSSPP
-savestate (up to 0x09FE1C00), with about 880 KB left above it. What the blob
+and monsters roaming any map filled it, then 1.625 MB until the smithy's own
+check of what it lists filled the last bytes, then 1,680 KB until Put all
+filled it, then 1,684 KB until load pacing and the Added monster's room check
+did). The memory only grows by the
+blob's own size, and a 1,700 KB blob would end at 0x09F0E500 on EU, inside
+the free block the [PRX alternative](#prx-alternative-not-built) found in a
+PPSSPP savestate (up to 0x09FE1C00), with about 845 KB above it, of which the modules
+the system loads after the blob take about 340 KB. What the blob
 doesn't take stays the system's: the village ghosts' armor cache asks for its
 block from it and leaves 192 KB free
 ([Multiplayer](multiplayer.md), "Memory"), so a bigger blob means a smaller
@@ -47,19 +51,21 @@ download's `sceHttp`/`sceSsl`), are open questions there.
 
 ### Room
 
-A blob over `BLOB_ROOM` still makes a disc, and only the run's log says so.
-The loader goes in without the START menu entry and everything that goes with
-it. It's left out altogether if that's still too big, or if every part of the
-blob goes with the menu. Two checks catch it:
+A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
+([If the cave runs out](#if-the-cave-runs-out)), makes no disc:
+`addCodeLoader` throws a `LoaderRoomError` that says by how much, and the web
+app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 404 KB to be left for what's built per disc (379 KB with the
-  defaults at #743: the village ghosts' meshes 198 KB, the Bestiary 84 KB;
-  368 KB on EU with event quests in, when this was lowered from 448 KB).
-  randomfu's test of the same name adds its own objects, and runs only with
-  `pnpm test:randomfu`.
-- `pnpm check:discs` fails on any disc with something that didn't fit, and on
-  a disc with the defaults that leaves anything out.
+  requires 222 KB to be left for what's built per disc: about 218 KB on EU and JP
+  with the defaults on 2026-12-16, the Bestiary 84 KB of it. It was 430 KB
+  until the village ghosts' meshes (198 KB) and equipment went to [the town
+  bank](#the-town-bank), which the test holds to its own room, and 404 KB
+  before that, which let an overflow through. It can't see a per-disc table
+  that grows, so raise it when one does. randomfu's test of the same name
+  adds its own objects, and runs only with `pnpm test:randomfu`.
+- `pnpm check:discs` fails on any disc that isn't made, and on a disc with
+  the defaults that leaves anything out.
 
 With the defaults at #743 the blob is 1,349,212 bytes on EU and US
 (1,349,248 on JP, 1,348,992 on FUC): 383 KB of code, 96 KB of data, 490 KB
@@ -90,6 +96,70 @@ The zeroed buffers are in `WHTSTN.BIN` and count against the room like the
 rest. If the room runs short again, they, the perks' read-only data and the
 Bestiary's table are the places to look.
 
+### The town bank
+
+Data only the town uses can live outside the blob's room, in game memory
+that's free while the town is loaded: the town bank. `lobby_task.ovl` (the
+village, Farm, House and offline hall) and `game_task.ovl` (a quest) load at
+the same address, overlay region 1's (EU 0x09A5F200), and `game_task` is the
+bigger: it fills the region up to `game_sub.ovl`, while `lobby_task` ends at
+its base plus its header's code, data and zeroed sizes (`+0xC`, `+0x10`,
+`+0x14`). From there, on a 64-byte line, to `game_sub` is the bank's room:
+1,004,736 bytes on EU and US (0x09B23B40 to 0x09C19000), 1,006,272 on JP and
+FUC (0x09B1E7C0 to 0x09C14280). Nothing in the town touches it; a quest's
+overlay loads over it. The village ghosts' meshes, equipment table and
+buffers (about 517 KB with the defaults, 209 KB of it from the file) are its
+only user.
+
+How it's made (`src/blob/link.ts`, `src/patches/town-bank.ts`):
+
+- `linkBlob`, given a bank (`TownBank`: its address, room and tables),
+  places sections named `.town…` and the town tables there: a 16-byte header
+  (magic `RFT1`, the build id, the bytes stored, the bytes in all), the
+  tables, sections with bytes, then zeroed ones. The header, tables and
+  sections with bytes are stored in `WHTSTN.BIN` after the image, which is
+  padded to 256 bytes so the loader's read of the image (its header's size)
+  stops short of them. The build id covers both. It defines `rf_town_at`,
+  `rf_town_stored`, `rf_town_bytes` and `rf_town_file` (the bank's place in
+  the file); without a bank, or with nothing to go in one, the image is linked
+  as before, `.town…` sections and tables included, and those symbols are 0.
+- A bank past its room is a blob too big: `addCodeLoader` throws a
+  `LoaderRoomError` ("The town bank is N bytes, room for M") and no disc is
+  made ([Room](#room)). Its summary gives the bank's size and room.
+- `findTownSites` finds the overlay loader's `finish(loader, file, region)`
+  (EU 0x088901F8) by a masked signature, unique on every disc, and its call
+  to `ready(base, size)` (EU 0x08890248 → 0x0890DD9C), which hook 8 takes, and
+  `sceIoLseek`.
+- `blob/runtime.c`: after the game's `ready()` for region 1, if the name at
+  the base + 0x20 is `lobby_task.ovl`, the bank is read: open the file, seek
+  to `rf_town_file`, read the stored bytes, zero the rest, write back the
+  data cache, close, and check the magic and that the build is the blob's.
+  A failed read is tried again 300 frames later from the pad hook, three
+  tries a load at most. `rf_init` reads it too if the town is already there.
+  The town's arrival costs a 209 KB read from the disc each time.
+
+A feature's data goes in the bank with `RF_TOWN_BEGIN` and `RF_TOWN_END`
+(`blob/rf.h`) round its zeroed statics, or `__attribute__((section(".town.data")))`
+on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
+`data`. What must hold:
+
+- **Every read and write of the bank is behind `rf_town_ready()`**: 1
+  without a bank; otherwise the bank was read for this load of `lobby_task`
+  and its name is still at the region's base. The name changes before
+  anything past `lobby_task`'s end is written, as an overlay streams in from
+  its start, and ready stays 0 until the next `ready()` call even if
+  `lobby_task` comes back: what loaded in between overwrote the bank.
+- **Its state is in the bank, or reset at each read**: a fresh read zeroes the
+  zeroed part, so a flag saying the bank's contents are made (`looks_made`)
+  goes there too, not in the blob.
+- **Nothing outlives the town that points into it**: a GE list built from the
+  bank is drawn the frame after. Overlays load from the main thread's wait
+  for the next frame at the earliest, after the town has stopped drawing
+  (seen on EU and FUC in PPSSPP: the crowd's last draw two or three frames
+  before the name changed).
+- **Its room**: `test/blob-room.test.ts` counts every object's `.town…`
+  sections against the smallest room less 212 KB for the tables.
+
 ## The cave
 
 The loader has to be in the EBOOT, whose code has no room.
@@ -113,10 +183,27 @@ which checked that the blob was there:
 The 86 are the loader's, whatever the options: a hook costs the cave nothing,
 so 190 words are free.
 
+### Freed rooms
+
+Code the game can no longer reach is room too: `addCaveRoom(edits, from, to)`
+gives it to the cave, and `allocateCave` takes from the first room an
+allocation fits in once the cave itself can't. `freeCaveWords` is the most
+one allocation can take, so the build log's `cave n of m words` counts the
+largest room once there is one. Rooms must be given before the code loader
+takes its words, so the patch that frees one is in `EARLY_MODS`.
+
+One so far: with DOWNLOAD and DATA INSTALL gone from the title, the
+download's EBOOT code, 17278 words (EU and US 0x088DEE1C, JP 0x088E2104;
+[No data install](boot.md#no-data-install)). Not on FUComplete, whose
+discs that patch leaves alone. Nothing takes from it yet. Whatever does
+must still go in on FUComplete, so it has to fit the cave there, or do
+without.
+
 ### If the cave runs out
 
 Only code that has to be in the EBOOT needs it: anything the blob can hold goes
-there. If 190 words aren't enough, these two moves give more, easiest first.
+there. Past the cave's 190 free words, there's the freed room above (not on
+FUComplete). If neither is enough, these two moves give more, easiest first.
 Both work because the blob is in memory from boot and is only read again by the
 loader, which neither function reaches. Neither is built.
 
@@ -284,9 +371,10 @@ six of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
 (`rf_save_more()`, its magic `RFS2`, cleared with its card's summary and table
 entry when the magic isn't there: until 2026-12 the game kept 94 cards, so a
 save with more than 90 received cards loses those past 90). Slots 90 to 92
-(`+0x61488`; `SPARE_CARDS`) are for later save data: they're cleared with
-slot 93, so on a save with `RFS2` they're empty until a feature takes one
-(with its own magic, which an older build's save won't have). Every loop
+(`+0x61488`; `HUNTS_CARDS`) are for [every hunt's totals and the last
+ones' records](hunt-stats.md#in-the-save): they're cleared with slot 93, so on
+a save with `RFS2` they're empty until `blob/hunt-log.c` puts its own magic
+(`RHT1`) in slot 90. Every loop
 over the cards (7 in the EBOOT, 1 in `game_sub.ovl`) and the "96 − used" count
 are bounded at 90 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
 features keep there carries over to a disc from another seed or settings.
@@ -385,8 +473,8 @@ An entry hook with `regs` (hooks 12 and 13, the Hunter's Pact's Dry: `blob/pact-
 
 In the blob, `blob/runtime.c` defines `rf_init` and `rf_hook0`…, and
 features register callbacks with `rf_on(RF_HOOK_*, fn)` from their init
-(`blob/rf.h`). Each feature's init is a weak symbol that the linker
-resolves to 0 when the feature isn't linked, so the runtime calls only the
+(`blob/rf.h`). Each feature's init, a line in `blob/inits.h`, is a weak
+symbol that the linker resolves to 0 when the feature isn't linked, so the runtime calls only the
 ones chosen. A feature's settings are link-time constants: an extern
 symbol whose "address" is the value (never 0, which clang assumes no
 object has). An extern that can be 0, such as a track's "found" flag or a
@@ -398,7 +486,7 @@ extern's address against 0, and the code behind it runs on that disc.
 `blob/monster-hp.c` on hook 1. Per frame it walks the 20 slots of
 `game_task`'s monster manager (a global; `MANAGER_SIGNATURE`) and, for each
 large monster that's active in the hunter's area with HP left, draws a
-gauge with the three routines the hunter's gauges use:
+gauge with the routines the hunter's gauges use:
 
 | Routine | Arguments                     | EU         | JP         | Found at gauge function + |
 | ------- | ----------------------------- | ---------- | ---------- | ------------------------- |
@@ -413,19 +501,28 @@ end cap (3 and 5 are health's). The fill converts the colour to 5551 and
 draws in the HUD's current layer. The hunter's fills are 2 pixels tall:
 health green (0x10, 0xC0, 0x10), its recoverable part red (0xC0, 0x10,
 0x10), stamina yellow (0xF0, 0xF0, 0x00). The monsters' gauges are red
-with a yellow trail, 80 pixels wide, stacked 14 apart on the left edge
-from (28, 92), under the name plate.
+with a yellow trail, 3 pixels tall and 96 wide, stacked 12 apart from
+(13, 91), under the name plate.
 
-The frame's right end is the stamina cap; its left end is the same cap
-mirrored. The sprite routine (the one the monster icon panel, EU
-0x0882FDA4, draws its frame with) stretches a sprite record's texture cell
-to any size, and it reads the record at `table + index × 12`. The blob
-keeps a record of its own, `(76, 44, −24, 12, 0x8001, 0)`, whose negative
-width reads the cap right to left, and passes the index that wraps to it
-(the offset ÷ 4 × 0xAAAAAAAB). A first version led each gauge with the
-monster's own icon (36-pixel cells of cockpit texture 0x8002, set 11, found
-through the panel's species lookup) at half size; it drew correctly but
-looked out of place.
+`blob/monster-gauge.h` draws one: sprite 3's frame, sprite 4's over it 4
+pixels lower, then the post, the fills, the pegs (fills too, over the frame's
+big tooth at each third) and the cap. The sprite routine (the one the monster
+icon panel, EU 0x0882FDA4, draws its frame with) stretches a sprite record's
+texture cell to any size, and it reads the record at `table + index × 12`.
+The blob keeps records of its own and passes the index that wraps to each
+(the offset ÷ 4 × 0xAAAAAAAB): the post is the top of the clock's right side,
+`(43, 39, 5, 5, 0x8001, 0)`, then the same upside down with a negative height,
+`(43, 44, 5, −5, …)`; the cap is sprite 6's cell in three pieces, which leave
+out the lowest feather, as it would reach the next row. A crown (sprite 32)
+takes the cap's place and keeps the feathers. A first version led each gauge
+with the monster's own icon (36-pixel cells of cockpit texture 0x8002, set 11,
+found through the panel's species lookup) at half size; it drew correctly but
+looked out of place. The cap routine isn't called any more, but its address
+is still matched, to check the sprite table.
+
+The Guild's Vitals perks (`blob/perks-vitals.c`) name more monsters to show:
+the gauges' code asks `rf_vitals_shows` and draws them all itself. Vitals
+draws its own only where monster health isn't linked (`rf_monster_gauges`).
 
 Calls with more than four arguments use `rf_call8` (`blob/rf.h`), which
 puts arguments 5–8 in `$t0`–`$t3` as EABI does. The gauges only read game
@@ -559,8 +656,8 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
   list of 60-byte records until emID 0xFFFF) name one; a delivery if the
   quest type (`+0x4C`) is 2 and its item (`+0x70`, amount `+0x72`) isn't
   in the supply box. A delivery of what the supply box holds (the
-  gathering quests' Paw Pass Ticket) has no pact window. A third of the
-  time needs a clock that can fail the quest: never on a type-2 quest
+  gathering quests' Paw Pass Ticket) has no pact window. A time limit
+  pact needs a clock that can fail the quest: never on a type-2 quest
   with nothing to deliver or a Paw Pass to deliver, which time over wins. Delivering
   more raises the delivery goal's count as set in the quest object (quest
   `+0x738` + 8 × goal, `+6`; the game copies the file's goals there when
@@ -610,8 +707,7 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
   the whole reward), the loaded quest file's supplies (`+0x08`, emptied by
   moving the end marker to the first entry), and the loader's last-file
   index (quest `+0x714`) set to 0xFFFF so the edited file is read again
-  next time. Frail and Weary clamp the hunter's health and stamina each
-  frame after. Zenny and HRP rewards are added to the quest's (`+0x14`,
+  next time. Frail clamps the hunter's health each frame after. Zenny and HRP rewards are added to the quest's (`+0x14`,
   header `+0x3C`; the faint penalty `+0x18` keeps its share), which the
   game pays only on completion; luck goes in the hunter's skill ids for
   the reward roll.
@@ -976,9 +1072,6 @@ in `CALL_ORDER` is refused (`menuCallGroups` throws), and
 A group may share a call an earlier one took, rather than hooking it
 twice: the menu features' by address (a later taker's site is left unset,
 as it always was), the pact's and a randomizer's by address and file.
-The groups that go in with the START menu entry are `optional`: a lean
-loader (one that doesn't fit with them) leaves them out, and every site
-they name is `NO_SITE` there.
 
 `menu.c` gives the label "Whetstone" only when a feature has added a
 setting. While the list's cursor is on it and the help bar shows (`+0x5E8`

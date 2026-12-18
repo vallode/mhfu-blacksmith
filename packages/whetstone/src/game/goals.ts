@@ -11,8 +11,9 @@
  *   `Unkn14`.
  * - The two slots at `0x28` and `0x30` that `spawns.ts` calls objectives
  *   (the hexpat's `UnknPTR3` to `Unkn3`) aren't read by that setup: a quest
- *   to slay 15 Blangos has `{ 1, Blango, 9 }` there. What reads them isn't
- *   known.
+ *   to slay 15 Blangos has `{ 1, Blango, 9 }` there. They're triggers: so
+ *   many kills, or so much of an item, that let something out
+ *   (docs/pact-monsters.md, "Infested"). What reads them isn't known.
  * - A kill (`0x0886AF2C`, from the death code: every species' and the
  *   small monster loop) counts a goal with flag 1 (`GOAL_MONSTER`) down for
  *   that emID, but fails the quest if the goal also has 0x100

@@ -17,6 +17,7 @@ import {
   step,
   unchartedPerk,
   perkSaveBit,
+  retiredPerk,
 } from "./perks-route.js";
 
 const PAD_READ = 0x0890e120;
@@ -171,11 +172,13 @@ function hall({
   fog = false,
   tools = false,
   pouch = false,
+  climate = false,
 } = {}) {
   const g = bootBlob({
     objects: [...perksObjects(), ...(poogie ? poogieObjects() : [])],
     externs: {
       ...EXTERNS,
+      rf_perks_climate: climate ? 1 : 0,
       rf_perks_board: board ? 2 : 1,
       // The Field Pouch's code found (the uncharted perks' stacks), its item table not.
       rf_perks_tools_pouch: tools ? 1 : 0,
@@ -421,7 +424,10 @@ function hall({
       carriesSkill = answer;
     },
     skillChecks: () => skillChecks,
-    points: () => cpu.u32(GUILD_POINTS),
+    /** The perks' balance: the game's count less what perks cost (blob/perks.c). */
+    points: () => cpu.u32(GUILD_POINTS) - cpu.u32(saved("points_spent")),
+    /** The game's own count, which perks never take from. */
+    total: () => cpu.u32(GUILD_POINTS),
     perks: () => NAMES.filter((n, k) => k > 0 && owns(n)),
     own,
     /** The chosen perk's name on the panel. */
@@ -551,7 +557,7 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   h.press(UP);
   assert.deepEqual(
     h.shown().slice(-4, -2),
-    ["Field Guide: 1 Star", "5,000 GP"],
+    ["Field Guide: Village 1-2", "5,000 GP"],
     "one it links from not owned: its price faded",
   );
   assert.equal(h.raw().at(-3), "~C105,000 GP~C00");
@@ -640,6 +646,18 @@ test("an owned Nerve answers for its monster and its variants; others run the ga
   assert.equal(g.skillChecks(), 1);
 });
 
+test("the chart shows the game's count less what perks cost, and none past it", () => {
+  const h = hall({ points: 9000 });
+  h.cpu.setU32(saved("points_spent"), 4000);
+  h.open();
+  h.press(CROSS);
+  assert.equal(h.shown()[1], "Guild Points 5,000");
+  h.cpu.setU32(saved("points_spent"), 12000);
+  h.press(0);
+  assert.equal(h.shown()[1], "Guild Points 0");
+  assert.equal(h.total(), 9000);
+});
+
 test("Master Surveyor wants every survey; bought, a refund gives its price back", () => {
   const h = hall({ board: true, points: 250000 });
   h.own("Chart Room", "Chart Table", ...SURVEYS.slice(1));
@@ -667,6 +685,7 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
   assert.equal(h.shown().at(-1), " Buy   Leave");
   h.press(CROSS);
   assert.equal(h.points(), 50000);
+  assert.equal(h.total(), 250000, "the game's count isn't spent: the Village board reads it");
   assert.ok(h.perks().includes("Master Surveyor"));
   assert.deepEqual(h.sounds, [21, 25]);
   const s = h.shown();
@@ -701,6 +720,7 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
   walk(h, RIGHT, "Volcano Survey");
   h.press(TRIANGLE);
   assert.equal(h.points(), 254000, "at the tree's edge again: its own price back");
+  assert.equal(h.total(), 254000, "never paid for here: its price goes on the game's count");
   assert.equal(h.press(CIRCLE), 0);
 });
 
@@ -739,7 +759,7 @@ test("the camera glides: it speeds up, slows down, and settles without overshoot
   const start = bestiary()!;
   // Up, out of the view's box: the view glides north, so the Bestiary's icon slides south.
   h.frame(UP);
-  assert.equal(h.chosen(), "Field Guide: 1 Star");
+  assert.equal(h.chosen(), "Field Guide: Village 1-2");
   const xs = [start, bestiary()!];
   for (let k = 0; k < 40; k++) (h.frame(), xs.push(bestiary() ?? -999));
   const steps = xs
@@ -962,8 +982,8 @@ test("the D-pad keeps to a region; past its last perk that way, off the coast, t
       if (q >= 0 && !seen.has(q)) (seen.add(q), queue.push(q));
     }
   }
-  const missed = CHART.filter((_, q) => !seen.has(q)).map((p) => p.name);
-  assert.deepEqual(missed, UNCHARTED, "every perk reached but the uncharted");
+  const missed = CHART.filter((_, q) => !seen.has(q) && !retiredPerk(q)).map((p) => p.name);
+  assert.deepEqual(missed, UNCHARTED, "every perk reached but the uncharted and the retired");
 });
 
 test("SELECT lists the islands; ○ or × goes to one's first perk, back closes the list", () => {
@@ -978,7 +998,7 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
     "Guild Hall",
     "0/9",
     "Bestiary",
-    `0/${REGION_OF.filter((r) => r === 1).length}`,
+    `0/${REGION_OF.filter((r, q) => r === 1 && !retiredPerk(q)).length}`,
   ]);
   assert.ok(!s.includes("Hunter's Pact"), "the Pact's only with Hunter's Pact");
   assert.ok(s.includes("Quest Rewards"));
@@ -1387,6 +1407,27 @@ test("the pouch perks are their own save bits; a refund waits for its 8 slots to
   goTo(g, "Belt Pouch", "Field Satchel");
   g.press(TRIANGLE);
   assert.equal(bits(g), 1, "Belt Pouch's slot 24 holds something");
+});
+
+test("the climate Natives are on sale when their checks were found, and not otherwise", () => {
+  const natives = ["Desert Native", "Volcano Native", "Snowy Mountains Native"];
+  for (const climate of [true, false]) {
+    const h = hall({ points: 1000000, climate });
+    h.open();
+    h.press(CROSS);
+    h.own("Desert Acclimation", "Volcano Acclimation", "Snowy Mountains Acclimation");
+    let from = "Guild Hall";
+    for (const name of natives) {
+      goTo(h, name, from);
+      const notIn = h.shown().some((l) => l.includes("Not in yet"));
+      assert.equal(notIn, !climate, `${name}, found ${climate}: Not in yet`);
+      const buy = h.shown().some((l) => l.includes(" Buy"));
+      assert.equal(buy, climate, `${name}, found ${climate}: Buy`);
+      h.press(CROSS);
+      assert.ok(!h.perks().includes(name), `${name}: its 50 quests aren't done, so not bought`);
+      from = name;
+    }
+  }
 });
 
 test("without the pouch's code a pouch perk owned refunds, whatever its old slots hold", () => {

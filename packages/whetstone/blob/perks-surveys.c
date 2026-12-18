@@ -16,13 +16,16 @@
  * - The quest minimap draws in the HUD's dispatch (EU 0x08842EE8): when
  *   shown, it calls one of two views (EU 0x08842F70, 0x08843A7C). The
  *   normal view (the one all savestates use, HUD +0x576 0) places each
- *   monster's icon from its stage-local +0x260/+0x268: the map's zoom
- *   (`packages/mhfu-extract/src/tables/map-layout.ts`'s per-map zoom, EU 0x08938A7C) and the
+ *   monster's icon from its +0x260/+0x268, its place on the whole map: the
  *   HUD's +0x564/+0x568 scale both axes, the icon landing at
- *   `x0 + local * 150 * zoom / size`, with
- *   `x0 = arg + 75 * (1 - zoom)`; the view draws it at 0x08844744. The
- *   gathering points are the same local coordinates, so the marks reuse
- *   that transform.
+ *   `x0 + world * 152 * scale`, with `x0 = arg + 76 * (1 - zoom)` and the
+ *   map's zoom (`packages/mhfu-extract/src/tables/map-layout.ts`'s per-map
+ *   zoom, EU 0x08938A7C); the view draws it at 0x08844744.
+ * - The gathering points are in their area's own coordinates, the hunter's
+ *   +0x200/+0x208. A unit's +0x260 is that plus its area's origin, game_sub's
+ *   32-byte entry per stage ID (EU 0x09CDEF40, `f32 x, f32 z` first), which
+ *   the view reads for a unit with no place of its own. So the marks add the
+ *   origin, then use the monsters' transform.
  * - `get_area_nodes(quest, hunter + 0x29A)` (EU 0x08869570) returns the
  *   current area's 24-byte nodes: x, y, z, radius; table index at +0x10;
  *   gathers at +0x12; kind at +0x14 (0 hand, 3 mine, 4 bug). Lists end at
@@ -54,21 +57,20 @@ __attribute__((weak)) extern const u8 rf_perks_surveys_zooms[]; /* the f32 map z
 __attribute__((weak)) extern const u8 rf_perks_surveys_has_map[]; /* has_map(map, hunter) */
 __attribute__((weak)) extern const u8 rf_perks_surveys_nodes[]; /* get_area_nodes(quest, stage) */
 __attribute__((weak)) extern u8 *const rf_perks_surveys_quest[]; /* the global holding the quest */
+__attribute__((weak)) extern const u8 rf_perks_surveys_origins[]; /* each stage's origin, 32 bytes a stage ID */
 extern const u8 rf_perks_charts[]; /* 1 when the Charts' code was found (blob/perks-charts.c) */
 
 /* The HUD's hunter and the two scales the minimap places icons with. */
 #define HUD_SCALE_X 0x564
 #define HUD_SCALE_Z 0x568
 /* The save's quest map ID, and the hunter's stage (area). */
-/* A gathering point, 24 bytes (src/patches/perks-gathering.ts). */
-#define NODE_STRIDE 24
+/* A gathering point's place (src/patches/perks-gathering.ts). */
 #define NODE_X 0
 #define NODE_Z 8
-#define NODE_END 0xbf800000u /* x == -1.0 */
-/* Marker kinds (node +0x14). */
-#define KIND_HAND 0
-#define KIND_MINE 3
-#define KIND_BUG 4
+/* A stage's origin on its map: f32 x, z at the start of its 32 bytes. */
+#define ORIGIN_BYTES 32
+#define ORIGIN_X 0
+#define ORIGIN_Z 4
 /* How big the map the view draws is, and the marks. */
 #define MINIMAP_SIZE 200
 #define MARK_SIZE 3
@@ -82,7 +84,7 @@ static const u8 surveys_maps[SURVEY_AREAS][3] = {
 
 /* Floats as bits: the blob is soft-float, so the map's arithmetic is in asm. */
 #define F32_ONE 0x3f800000u
-#define F32_75 0x42960000u
+#define F32_76 0x42980000u
 #define F32_150 0x43160000u
 #define F32_HALF 0x3f000000u
 #define F32_5 0x40a00000u
@@ -214,9 +216,9 @@ static int surveys_map_known(u8 *hud, u8 *hunter) {
 /* A point's mark: its kind's colour, dim once it has no gathers left. */
 static void surveys_mark(u8 *hud, s32 x, s32 y, u32 kind, u32 dim) {
   u32 r, g, b;
-  if (kind == KIND_HAND) r = 60, g = 220, b = 90;
-  else if (kind == KIND_MINE) r = 255, g = 140, b = 30;
-  else if (kind == KIND_BUG) r = 250, g = 220, b = 40;
+  if (kind == NODE_HAND) r = 60, g = 220, b = 90;
+  else if (kind == NODE_MINE) r = 255, g = 140, b = 30;
+  else if (kind == NODE_BUG) r = 250, g = 220, b = 40;
   else return;
   rf_call9(rf_fill, (u32)hud, (u32)(x - 1), (u32)(y - 1), MARK_SIZE, MARK_SIZE, r, g, b,
            dim ? DIM_ALPHA : MARK_ALPHA);
@@ -242,8 +244,9 @@ static s32 surveys_zoomed(u32 p, s32 corner, s32 origin) {
 
 /*
  * The minimap view has drawn: mark the current area's points with the
- * transform it used for the monsters. The normal view:
- * x0 + local * 150 * scale; the zoomed one: its window round the hunter.
+ * transform it used for the monsters, each point moved by its area's
+ * origin. The normal view: x0 + world * 152 * scale; the zoomed one: its
+ * window round the hunter.
  */
 static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
   if (!(u32)rf_perks_surveys_save || !(u32)rf_perks_surveys_zooms) return;
@@ -251,12 +254,17 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
   u8 *quest = (u32)rf_perks_surveys_quest ? *rf_perks_surveys_quest : 0;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!save || !quest || !hunter || !(u32)rf_perks_surveys_nodes) return;
+  if (!(u32)rf_perks_surveys_origins) return;
   const u32 map = save[SAVE_MAP];
   if (map >= 32 || !surveys_owned_map(map)) return;
   if (!surveys_chart(map) && !surveys_map_known(hud, hunter)) return;
 
-  u8 *node = ((u8 * (*)(u8 *, u32)) rf_perks_surveys_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
+  const u32 stage = *(u16 *)(hunter + UNIT_AREA);
+  u8 *node = ((u8 * (*)(u8 *, u32)) rf_perks_surveys_nodes)(quest, stage);
   if (!node) return;
+  /* The area's origin, which puts its points where the map has the hunter and the monsters. */
+  const u8 *origin = rf_perks_surveys_origins + stage * ORIGIN_BYTES;
+  const u32 origin_x = *(const u32 *)(origin + ORIGIN_X), origin_z = *(const u32 *)(origin + ORIGIN_Z);
   const u32 zoom = ((const u32 *)rf_perks_surveys_zooms)[map];
   if (zoomed) {
     const u32 half = surveys_mul(F32_HALF, surveys_sub(F32_ONE, zoom));
@@ -268,22 +276,24 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
     if (hud[HUD_EVEN]) cx &= ~1;
     const s32 ox = (s32)ax - (s16)surveys_int(surveys_mul(F32_5, surveys_sub(wx, surveys_float(cx))));
     const s32 oy = (s32)ay - (s16)surveys_int(surveys_mul(F32_5, surveys_sub(wz, surveys_float(cz))));
-    for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
-      const s32 px = surveys_zoomed(surveys_frame(*(u32 *)(node + NODE_X), scale_x, half), cx, ox);
-      const s32 py = surveys_zoomed(surveys_frame(*(u32 *)(node + NODE_Z), scale_z, half), cz, oy);
+    for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
+      const u32 nx = surveys_add(*(u32 *)(node + NODE_X), origin_x);
+      const u32 nz = surveys_add(*(u32 *)(node + NODE_Z), origin_z);
+      const s32 px = surveys_zoomed(surveys_frame(nx, scale_x, half), cx, ox);
+      const s32 py = surveys_zoomed(surveys_frame(nz, scale_z, half), cz, oy);
       if (px < 0 || py < 0) continue;
       surveys_mark(hud, px, py, *(u16 *)(node + NODE_KIND), *(u16 *)(node + NODE_COUNT) == 0);
     }
     return;
   }
-  const s32 off = surveys_int(surveys_mul(F32_75, surveys_sub(F32_ONE, zoom)));
+  const s32 off = surveys_int(surveys_mul(F32_76, surveys_sub(F32_ONE, zoom)));
   const s32 ox = (s32)((ax + (u32)off) & 0xffff);
   const s32 oy = (s32)((ay + (u32)off) & 0xffff);
-  const u32 sx = surveys_mul(F32_150, *(u32 *)(hud + HUD_SCALE_X));
-  const u32 sz = surveys_mul(F32_150, *(u32 *)(hud + HUD_SCALE_Z));
-  for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
-    const s32 px = ox + surveys_int(surveys_mul(*(u32 *)(node + NODE_X), sx));
-    const s32 py = oy + surveys_int(surveys_mul(*(u32 *)(node + NODE_Z), sz));
+  const u32 sx = surveys_mul(F32_152, *(u32 *)(hud + HUD_SCALE_X));
+  const u32 sz = surveys_mul(F32_152, *(u32 *)(hud + HUD_SCALE_Z));
+  for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
+    const s32 px = ox + surveys_int(surveys_mul(surveys_add(*(u32 *)(node + NODE_X), origin_x), sx));
+    const s32 py = oy + surveys_int(surveys_mul(surveys_add(*(u32 *)(node + NODE_Z), origin_z), sz));
     if (px < (s32)ax || px >= (s32)ax + MINIMAP_SIZE) continue;
     if (py < (s32)ay || py >= (s32)ay + MINIMAP_SIZE) continue;
     surveys_mark(hud, px, py, *(u16 *)(node + NODE_KIND), *(u16 *)(node + NODE_COUNT) == 0);

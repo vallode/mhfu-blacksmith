@@ -11,7 +11,7 @@
  *
  * What each card shows is worked out at build time (detail-card-data.ts)
  * and written to `/embed/card-data/<kind>.json`, keyed as the paths are; the
- * frame and sprites go in DETAIL_CARD_ASSETS_PATH. The Discord bot puts
+ * frame and sprites go in DETAIL_CARD_ASSETS_PATH. Mossie puts
  * these cards in its replies, at the URLs `detailCardUrl` gives.
  *
  * This module builds the satori element trees. Pure: no fs, no process.env,

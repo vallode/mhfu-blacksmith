@@ -106,17 +106,23 @@ perks:`. Likewise `New pact:`, `Pact: <its name>` and `Hunter's Pact:`. A
   this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
   note, unless it's labelled `no-note`.
 
-To release, run the "Release Whetstone" workflow from main
-(`.github/workflows/release.yml`). It runs `pnpm release:whetstone`, which
-moves the notes to the top of `src/releases.ts` under today's version, adds
-a randomfu release naming it and deletes the files; then it commits that to
-main and deploys Whetstone. Once it's live it publishes a
-GitHub release, `whetstone-<version>`, with the notes under New, Changed,
-Fixed and Other, ready to post on Discord. The same deploy puts them on the
-site's patch notes page (`apps/whetstone/patch-notes.html`), which lists
-every release made from change notes. The deploy workflow won't put it
-in production with notes unreleased, a randomfu-only fix included: asked for
-"all", it skips it and deploys the rest.
+To release:
+
+1. On a branch from main, run `pnpm release:whetstone`. It moves the notes to
+   the top of `src/releases.ts` under today's version, adds a randomfu release
+   naming it and deletes the files, then prints the notes under New, Changed,
+   Fixed and Other, ready to post on Discord. `RELEASE_INTRO` in the
+   environment puts an intro at the top of them.
+2. Open a pull request titled `Release <version>` and turn on auto-merge, so it
+   lands once CI passes. "Change note" knows a release by the notes it
+   deletes, so it needs no label.
+3. Once it's merged, run the "Deploy to Cloudflare" workflow from main for
+   `whetstone`, or `all`.
+
+The deploy puts the notes on the site's patch notes page
+(`apps/whetstone/patch-notes.html`), which lists every release made from
+change notes. It won't put Whetstone in production with notes unreleased, a
+randomfu-only fix included: asked for "all", it skips it and deploys the rest.
 
 A version is the day it was released, `2026.12.01` (a second release that day
 is `2026.12.01.2`). The newest one's version is `WHETSTONE_VERSION`, which
@@ -148,31 +154,37 @@ it in `whetstone`; `pnpm release:whetstone` writes it.
 
 All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
-online play, ending a quest from the START menu, the damage mitigation in
-Status and the welcome window aren't options: every disc gets the first, and
-every disc with the START menu entry the other three (see [No online
-play](docs/boot.md#no-online-play), [Quest end](docs/quests.md#quest-end),
+online play, ending a quest from the START menu, the time spent on Quest
+Info, the damage mitigation in Status and the welcome window aren't options:
+every disc gets the first, and every disc with the START menu entry the other
+four (see [No online play](docs/boot.md#no-online-play), [Quest
+end](docs/quests.md#quest-end), [Time spent](docs/quests.md#time-spent),
 [Damage mitigation](docs/hunter.md#damage-mitigation) and [Welcome
 window](docs/start-menu.md#welcome-window)).
 Several mods run as blob code on the code loader (see "Code loader").
 
 | Setting                                                                      | Default  | What it does                                                                                                                                                                                                                   |
 | ---------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`weapons.elementMotion`](docs/hunter.md#element-by-motion-value)            | on       | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold                                                                                                                           |
+| [`weapons.elementMotion`](docs/hunter.md#element-by-motion-value)            | on       | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold; Great Sword charges build to level 3; Bow arrows ×1.5 element                                                            |
 | [`weapons.elementMotionFrom`](docs/hunter.md#element-by-motion-value)        | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                                                                                                                         |
 | [`monsterAi.aggression`](docs/monsters.md#monster-aggression)                | `more`   | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                                                                                                                         |
 | [`monsterAi.reach`](docs/monsters.md#monster-reach)                          | `less`   | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                                                                                    |
 | [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)                   | on       | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                                                                                            |
 | [`monsterAi.dung`](docs/monsters.md#dung-bombs-drive-monsters-off)           | on       | A Dung Bomb makes a large monster leave the area, even mid-fight                                                                                                                                                               |
+| [`monsterAi.flute`](docs/flutes.md#the-flute-calls-monsters)                 | on       | Playing the Flute draws every large monster in your area to you for 10 seconds, whoever hits it                                                                                                                                |
 | [`monsterAi.roam`](docs/monsters.md#monsters-roam-any-map)                   | on       | A large monster an event quest puts on a map it never appears on moves between that map's areas                                                                                                                                |
 | [`monsterAi.smallBodies`](docs/monsters.md#small-monster-bodies-stay-longer) | on       | Every slain small monster can be carved for at least a minute (raptors, Hermitaur, Ceanataur and Remobra had 10 seconds)                                                                                                       |
 | [`monsterAi.wounds`](docs/monsters.md#monster-wounds)                        | on       | A large monster's part that flinches three times is wounded, scored or cracked; hits there do 15% more and its next flinch bursts it for bonus damage, with no flinch of its own                                               |
+| [`monsterAi.smallHits`](docs/monsters.md#large-monsters-scatter-small-ones)  | on       | A large monster's hit on a small monster does full damage, not a quarter, and sends the species that can run for another area                                                                                                  |
 | [`mods.buttonIcons`](docs/start-menu.md#button-icons)                        | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                                                                                         |
 | [`camera.aspect`](docs/camera.md)                                            | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it                                                                                               |
 | [`camera.hudEdges`](docs/camera.md)                                          | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                                                                                                                          |
+| [`camera.hudWidth`](docs/camera.md#hud-width)                                | `0`      | On a wider screen, how far out from 16:9's sides the HUD and menus sit, 0 to 100%                                                                                                                                              |
 | [`camera.fov`](docs/camera.md)                                               | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                                                                                                                           |
 | [`camera.distance`](docs/camera.md)                                          | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                                                                                                                    |
 | [`camera.tilt`](docs/camera.md)                                              | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                                                                                                                  |
+| [`camera.startTilt`](docs/camera.md)                                         | `level`  | The D-pad step the camera starts on, as in FUComplete: `overhead`, `high`, `raised` or `low`                                                                                                                                   |
+| [`camera.throughWalls`](docs/camera.md#through-walls)                        | off      | The camera goes through walls, rock and hills at its usual distance, rather than moving in front of them                                                                                                                       |
 | [`camera.photoMode`](docs/camera.md#photo-mode)                              | off      | L+R+START in a quest or town stops the game and hides the HUD; the camera flies free, with a panel for focal length, roll, frame-by-frame time and colour looks                                                                |
 | [`camera.target`](docs/camera.md#target-camera)                              | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                                                                                                                          |
 | [`hud.monsterHp`](docs/hud.md#monster-health)                                | off      | Large monsters' health under your name plate: `painted` or `always`                                                                                                                                                            |
@@ -183,6 +195,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hud.silhouette`](docs/hud.md#hunter-silhouette)                            | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                                                                                                                          |
 | [`hud.areaExits`](docs/hud.md#area-exit-glow)                                | `false`  | The ground glows where you pass into the next area                                                                                                                                                                             |
 | [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                            | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                                                                                                                        |
+| [`hud.lostStamina`](docs/hud.md#lost-stamina)                                | `true`   | A dim track past the stamina bar's end to 150, notched each Ration's worth; health's back to its most this quest                                                                                                               |
 | [`hud.size`](docs/hud.md#hud-size)                                           | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                                                                                                                         |
 | [`hud.minimapSize`](docs/hud.md#minimap-size)                                | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                                                                                                               |
 | [`elites.enabled`](docs/monsters.md#elite-monsters)                          | on       | Some large monsters are stronger elites, and their quests pay more                                                                                                                                                             |
@@ -194,11 +207,13 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`quests.alternativeGoals`](docs/quests.md#alternative-goals)                | on       | Sinking Feeling (Village 1★) clears when its Tigrex is hunted as well as by its delivery; off in randomfu                                                                                                                      |
 | [`quests.sharedUrgents`](docs/quests.md#shared-urgent-quests)                | on       | A Guild Urgent Quest cleared in another hunter's party counts for you too, once it's on your own board; off in randomfu                                                                                                        |
 | [`quests.overrun`](docs/quests.md#snappy-litter)                             | on       | Snappy Litter! on the Guild's 6★ board: eight High Rank Velocidromes out at once, all of them to hunt; off in randomfu                                                                                                         |
+| [`quests.huntStats`](docs/hunt-stats.md)                                     | on       | A page of statistics for the hunt, a column a hunter or Comrade, with SELECT on the reward screen and from the START menus; online too; every hunt by weapon in the village, and in a file beside the save; off in randomfu    |
 | [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)                     | on       | A Send All to Item Box row in the reward screen's menu                                                                                                                                                                         |
 | [`rewards.carveRescue`](docs/quests.md#out-of-reach-carves)                  | on       | A large monster's carves you never got close enough to take are added to a cleared quest's rewards                                                                                                                             |
-| [`smithy.improvePips`](docs/smithy.md#improve-pips)                          | on       | A pip on each weapon the smithy's Improve can improve now (with `smithy.weaponTree` off)                                                                                                                                       |
-| [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                            | on       | The smithy's Weaponcraft is a weapon tree like the website's, with stats and materials, in place of Create and Improve                                                                                                         |
+| [`smithy.improvePips`](docs/smithy.md#improve-pips)                          | on       | A pip on each weapon the smithy's Improve can improve now; its Sort shows only those, or those to temper                                                                                                                       |
+| [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                            | on       | The smithy's Create Weapon is a weapon tree like the website's, with stats and materials; Improve stays the game's                                                                                                             |
 | [`smithy.newGear`](docs/smithy.md#new-gear)                                  | on       | A yellow NEW on what the smithy has newly listed, and a New Armor list of only that                                                                                                                                            |
+| [`smithy.decorationNames`](docs/smithy.md#decoration-names)                  | on       | SELECT in the smithy's decoration lists shows each decoration's skill, such as Attack +1, in place of its name                                                                                                                 |
 | [`smithy.weaponNames`](docs/smithy.md#weapon-names)                          | on       | After ten hunts of their rank, weapons can be named and given small boons at the smithy                                                                                                                                        |
 | [`smithy.merchantGear`](docs/smithy.md#merchant-sells-more-gear)             | on       | The weapon merchant also sells Low and High Rank gear from monsters well behind you, at four times its list price                                                                                                              |
 | [`farm.harvestAll`](docs/items.md#harvest-all)                               | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                                                                                       |
@@ -207,9 +222,11 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)                      | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                                                                                            |
 | [`box.favorites`](docs/items.md#favorite-equipment)                          | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S                                                                     |
 | [`box.quickEquip`](docs/items.md#quick-equipment-change)                     | on       | Change Equipment puts a piece on without asking, and the hunter's new look loads in a few frames in town                                                                                                                       |
+| [`box.quickItems`](docs/item-box.md#quick-item-transfers)                    | on       | Put In at the Item Box skips the "Item deposited." page, and a quest's Supply Box takes the next item without a second's wait                                                                                                  |
 | [`box.wardrobe`](docs/items.md#wardrobe)                                     | on       | A Wardrobe row at the Item Box: 8 named looks of layered armor, registered from what you wear; the hunter is drawn in the look while the real armor stays on                                                                   |
 | [`pouch.itemSets`](docs/items.md#item-sets)                                  | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                                                                                                                   |
-| [`pouch.supplyMark`](docs/items.md#supply-items)                             | on       | Items the quest takes back when it ends have yellow names in the item pouch                                                                                                                                                    |
+| [`pouch.putAll`](docs/item-box.md#put-all)                                   | on       | △ at the house's Item Box puts the whole item pouch in the box, or loads your chosen Item Set again                                                                                                                            |
+| [`pouch.supplyMark`](docs/items.md#supply-items)                             | on       | A yellow tab marks supply items in the item pouch, a cyan one Account Items                                                                                                                                                    |
 | [`pouch.rareSound`](docs/items.md#rare-item-sound)                           | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs                                                                                                           |
 | [`house.look`](docs/hunter.md#face-gender-and-voice)                         | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                                                                                               |
 | [`hunter.hideHelmet`](docs/hunter.md#hide-helmet)                            | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                                                                                                                    |
@@ -218,6 +235,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`house.onQuest`](docs/village.md#enter-house-on-a-quest)                    | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                                                                                    |
 | [`village.peddlerStraps`](docs/village.md#peddlers-strap-colors)             | on       | The Peddling Granny's straps are colored by her stock                                                                                                                                                                          |
 | [`house.chefBubbles`](docs/village.md#chef-present-bubbles)                  | on       | A kitchen chef with a present for you has a speech bubble                                                                                                                                                                      |
+| [`house.chefDuel`](docs/chef-cook-off.md)                                    | on       | A Cook-off row on the Felyne Kitchen's board: one of your chefs takes on a rival chef, for experience                                                                                                                          |
 | [`house.renameComrades`](docs/village.md#rename-felyne-comrades)             | on       | A Felyne Comrade at full Fondness can be renamed with SELECT in the Comrade list                                                                                                                                               |
 | [`house.stayInBed`](docs/village.md#stay-in-bed)                             | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                                                                                            |
 | [`house.bedCycle`](docs/village.md#resting-moves-the-village-on)             | on       | Resting in your house's bed moves the village on like clearing a quest: the Peddling Granny's stock, who is about and the farm change                                                                                          |
@@ -230,11 +248,15 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hall.smithy`](docs/village.md#hall-smithy)                                 | on       | The Gathering Hall's front crate opens the smithy's menu (Weaponcraft, Armorcraft, Decorations)                                                                                                                                |
 | [`monsterList.bestiary`](docs/monsters.md#bestiary)                          | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                                                                                                  |
 | [`online.play`](docs/multiplayer.md#online-play)                             | on       | An Online row: other Whetstone players run around the village; the Online Gathering Hall; Whetstone's server only; every disc plays with every other                                                                           |
-| [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                                  |
+| [`online.marks`](docs/online-hall.md#hunter-marks)                           | on       | A mark from Whetstone's server, such as Early Tester or Hall Regular, on a linked hunter's name tag in the Online Gathering Hall, in place of the weapon icon                                                                  |
 | [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)     | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                        |
 | [`boot.skip`](docs/boot.md#faster-start)                                     | `title`  | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                                                                                         |
+| [`boot.loadPacing`](docs/loading.md#load-pacing)                             | on       | Quest departures, area changes and trips between the house, the farm and the Gathering Hall wait fewer frames between the files they read                                                                                      |
+| [`boot.fastLoads`](docs/loading.md#faster-loading)                           | on       | DATA.BIN stored without its cipher and read as it is, as FUComplete does: quests, areas and the village load sooner; a data install isn't used                                                                                 |
 | [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)         | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                                                                                      |
-| [`mods.swapConfirm`](docs/start-menu.md#swap--and-)                          | off      | Trades the × and ○ buttons, icons included; switchable in game (START → Whetstone)                                                                                                                                             |
+| [`mods.swapConfirm`](docs/start-menu.md#swap--and-)                          | off      | Trades confirm and back between × and ○ in menus and talk, icons included; actions keep theirs; switchable in game (START → Whetstone)                                                                                         |
+| [`mods.fastRepeat`](docs/start-menu.md#faster-held-d-pad)                    | on       | A held direction in a menu repeats after 267 ms, not 433, then 15 times a second, not 10                                                                                                                                       |
+| [`mods.instantText`](docs/start-menu.md#instant-npc-text)                    | on       | What people in town say shows a page at once, not a letter at a time                                                                                                                                                           |
 | [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)                   | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                                                                                                |
 
 The web app's builder leaves out the Camera and HUD sections: they're
@@ -266,7 +288,8 @@ was found in the game files for it. The pages, and the sections on them:
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
-- [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Send All to Item Box; Out-of-reach carves; Reward screen categories
+- [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Shared Urgent Quests; Endless hunts; Quest end; Time spent; Send All to Item Box; Out-of-reach carves; Reward screen categories
+- [Hunt statistics](docs/hunt-stats.md): what each row counts; online; where it opens; every hunt, in the save and in its file
 - [Hunter's Pact](docs/pact.md)
 - [The monster pacts](docs/pact-monsters.md): Hunted; Frenzied; Unseen; Cloaked; Added monster; Infested
 - [Online quests' pacts](docs/pact-online.md): The vote; The cards; The server
@@ -277,9 +300,13 @@ was found in the game files for it. The pages, and the sections on them:
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Farm upgrades; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
+- [The Item Box](docs/item-box.md): Put all
+- [Flutes](docs/flutes.md): The Flute calls monsters; what the game's flutes do
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
-- [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
+- [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest
+- [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No data install; No online play
+- [Loading](docs/loading.md): Load pacing; Faster loading
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
 - [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
 
@@ -398,6 +425,9 @@ toolchain and what else was tried.
 - **DATA.BIN** files are encrypted with a key seeded from their start
   sector. An edited file that keeps its size is re-encrypted and written
   where it was; nothing else in DATA.BIN changes (`src/disc/databin.ts`).
+  With Faster loading (on by default) the whole of DATA.BIN is written
+  without its cipher instead, taken off as the image is read, and edited
+  files are written plain ([Faster loading](docs/loading.md#faster-loading)).
 - **Quests** are re-sealed with their original seeds and a new salted SHA1,
   sector padding included, so an unchanged quest re-seals byte for byte
   (`src/disc/quest-file.ts`). A quest can grow into its own sector
@@ -416,6 +446,8 @@ toolchain and what else was tried.
   `/WHTSTN.UND`: the original contents of every sector of the original the
   run overwrote (about 9–11 MB on the real discs), each with a hash of it as
   patched, the original's size, and the version and settings that made it.
+  A DATA.BIN stored plain is too big to hold: the record says where it is
+  instead (format 2), and the cipher is put back on as it's read.
   A run over a disc that has one (`openForPatching`) reads it as the
   original (`RestoredSource`), so a newer release updates a Whetstone disc
   without the player's original and makes the same disc, byte for byte;

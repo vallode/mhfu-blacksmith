@@ -17,15 +17,29 @@
  * - The per-frame call that loads and spawns each track's next monster
  *   (EU 0x0886A648, from 0x0886B2F4), which the blob holds the monster back
  *   at through hook 8.
+ * - The quest start's spawn of the first wave (EU 0x08871BC4, from
+ *   `game_task`), which spawns every record of its list at once, both
+ *   tracks' first monsters: the blob takes the Added monster's record off
+ *   the list while it runs, through hook 8 too.
  *
  * The table (`rf_pact_added`), little-endian:
  *
- *   +0  u32 magic "PAD1", u32 maps, then offsets of: sizes, overlays, names, map_dir
- *   sizes   SPECIES of { u32 model, u32 sound } (0xFFFFFFFF where unknown)
+ *   +0  u32 magic "PAD2", u32 maps, then offsets of: sizes, overlays, names, map_dir
+ *   sizes   SPECIES of { u16 model, u16 sound }, in KB rounded up (0xFFFF where unknown)
  *   overlay SPECIES of u8: its group in OVERLAY_GROUPS, 0xFF for none
  *   names   SPECIES of u16: offset of its English name (NUL-ended), 0 for none
- *   map_dir maps of { u32 model room, u32 sound room, u32 entries, u16 count, u16 0 }
- *   entries 64 bytes each: u8 emID, u8 rank bits (1 Low, 2 High, 4 G), u16 0, the record (60)
+ *   map_dir maps of { u16 model room, u16 sound room (KB, rounded down), u16 entries, u8 count, u8 stages }
+ *   entries 64 bytes each: u8 emID, u8 rank bits (1 Low, 2 High, 4 G), u16 0, the record (60);
+ *           then the map's stages, { u16 stage, u16 room (KB, rounded down) } each
+ *
+ * - How much fits in each area: the models and sounds of both tracks, the
+ *   stage and the area's small monsters share the game's load arena, with
+ *   little to spare, and the Added monster's track loads from the quest's
+ *   start. A stage's room is the most the disc's own quests load while the
+ *   hunter is in it: both tracks' largest model and sound, and the models of
+ *   the area's largest group of small monsters (`stageRooms`). The blob
+ *   adds a monster only where every area of the quest stays within its
+ *   stage's room (`tracks_room` in the blob).
  */
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import {
@@ -35,7 +49,7 @@ import {
 } from "mhfu-extract/src/monsters/hitzones.js";
 import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import type { Edits } from "../edits.js";
-import type { GameData } from "../game/load.js";
+import type { GameData, LoadedOverlay } from "../game/load.js";
 import { overlayOf } from "../game/monster-families.js";
 import { GREAT_THUNDERBUG } from "../game/species.js";
 import { questTier } from "../game/tiers.js";
@@ -45,13 +59,20 @@ import { findSoundTable } from "./endless.js";
 import { findQuestLoadSites, type QuestLoadSites } from "./game-hooks.js";
 import { findUnique, jalsTo, type Segment } from "./mips.js";
 
-export const ADDED_MAGIC = 0x31444150;
+export const ADDED_MAGIC = 0x32444150;
 /** emIDs the blob knows (`SPECIES` in `blob/pact.c`). */
 export const SPECIES = 96;
 /** Map IDs the table covers. */
 export const ADDED_MAPS = 64;
 export const ADDED_ENTRY = 64;
 export const RECORD = 60;
+/** A map's entry in map_dir: { u16 model room, u16 sound room, u16 entries, u8 count, u8 stages }. */
+const MAP_DIR = 8;
+/** Sizes go in the table in KB, rounded up (0xFFFF where unknown); rooms rounded down, so nothing fits that didn't. */
+const KB = 1024;
+const sizeKb = (bytes: number) =>
+  bytes === UNKNOWN ? 0xffff : Math.min(0xfffe, Math.ceil(bytes / KB));
+const roomKb = (bytes: number) => Math.min(0xfffe, Math.floor(bytes / KB));
 const NO_OVERLAY = 0xff;
 const UNKNOWN = 0xffffffff;
 /** A record's start is drawn from the quest's own list (`+0xB` 1): no start of its own. */
@@ -80,6 +101,8 @@ export interface AddedMap {
   model: number;
   sound: number;
   monsters: AddedMonster[];
+  /** Each stage's room: the most the disc's own quests load while the hunter is in it (`stageRooms`). */
+  stages: Map<number, number>;
 }
 
 export interface AddedTables {
@@ -101,6 +124,104 @@ export function tracksOf(payload: Buffer, largeMonPtr: number): Buffer[][] {
     }
   }
   return tracks;
+}
+
+/** The file's header: its small monsters' spawn sets. */
+const H_SMALL_SETS = 0x18;
+const SMALL_SETS = 3;
+const SMALL_AREAS = 32;
+const SMALL_RECORDS = 64;
+const LIST_ENTRIES = 4;
+const SMALL_END = 0xffff;
+const SMALL_NEXT = 0xfffe;
+
+/**
+ * A quest's areas, as the blob reads them (`tracks_room`): each area of each
+ * spawn set, its stage and each of its groups' preload list, the species it
+ * names (each once). Null where the file can't be read.
+ */
+export function smallAreas(payload: Buffer): { stage: number; groups: number[][] }[] | null {
+  const span = (off: number, bytes: number, align: number) =>
+    off >= 0x80 && off + bytes <= payload.length && !(off & align);
+  const u32 = (off: number) => payload.readUInt32LE(off);
+  const setsAt = u32(H_SMALL_SETS);
+  if (!span(setsAt, 4, 3)) return null;
+  const areas: { stage: number; groups: number[][] }[] = [];
+  for (let s = 0; s < SMALL_SETS; s++) {
+    if (!span(setsAt + s * 4, 4, 3)) return null;
+    const set = u32(setsAt + s * 4);
+    if (!set) break;
+    for (let a = 0, e = set; ; a++, e += 16) {
+      if (a === SMALL_AREAS || !span(e, 16, 3)) return null;
+      const stage = u32(e);
+      if (!stage) break;
+      const preload = u32(e + 8);
+      const records = u32(e + 12);
+      const groups: number[][] = [];
+      if ((records + 1) >>> 0 >= 2 && (preload + 1) >>> 0 >= 2) {
+        let count = 1;
+        let k = 0;
+        for (let rec = records; k < SMALL_RECORDS; k++, rec += RECORD) {
+          if (!span(rec, 2, 1)) return null;
+          const em = payload.readUInt16LE(rec);
+          if (em === SMALL_END) break;
+          if (em === SMALL_NEXT) count++;
+        }
+        if (k === SMALL_RECORDS) return null;
+        for (let g = 0; g < count; g++) {
+          if (!span(preload + g * 16, 16, 3)) return null;
+          const species = new Set<number>();
+          for (let j = 0; j < LIST_ENTRIES; j++) {
+            const v = u32(preload + g * 16 + j * 4);
+            if (v !== 0xffffffff) species.add(v & 0xffff);
+          }
+          groups.push([...species]);
+        }
+      }
+      areas.push({ stage, groups });
+    }
+  }
+  return areas;
+}
+
+/**
+ * Each map's stages' rooms: of the disc's own quests on the map, the most
+ * loaded while the hunter is in the stage, both tracks' largest model and
+ * sound and the models of the area's largest group of small monsters. A
+ * quest with a monster whose sizes aren't known gives none; a small
+ * monster whose model isn't known counts nothing, so the room is no more
+ * than what's known to fit.
+ */
+export function stageRooms(
+  quests: { payload: Buffer; map: number; largeMonPtr: number }[],
+  sizes: { model: number; sound: number }[],
+): Map<number, Map<number, number>> {
+  const rooms = new Map<number, Map<number, number>>();
+  const small = (em: number) => {
+    const model = sizes[em]?.model ?? UNKNOWN;
+    return model === UNKNOWN ? 0 : model;
+  };
+  for (const { payload, map: mapId, largeMonPtr } of quests) {
+    if (mapId >= ADDED_MAPS) continue;
+    const tracks = largeMonPtr === 0 ? [[], []] : tracksOf(payload, largeMonPtr);
+    let loads = 0;
+    let known = true;
+    for (const track of tracks) {
+      for (const key of ["model", "sound"] as const) {
+        const most = Math.max(0, ...track.map((r) => sizes[r.readUInt16LE(0)]?.[key] ?? UNKNOWN));
+        if (most === UNKNOWN) known = false;
+        loads += most;
+      }
+    }
+    const areas = smallAreas(payload);
+    if (!known || !areas) continue;
+    const map = rooms.get(mapId) ?? rooms.set(mapId, new Map()).get(mapId)!;
+    for (const { stage, groups } of areas) {
+      const most = Math.max(0, ...groups.map((g) => g.reduce((n, em) => n + small(em), 0)));
+      map.set(stage, Math.max(map.get(stage) ?? 0, loads + most));
+    }
+  }
+  return rooms;
 }
 
 /** What the blob reads, from the quests as `edits` has them. */
@@ -137,9 +258,21 @@ export function addedTables(
     sizes[em]!.model !== UNKNOWN &&
     sizes[em]!.sound !== UNKNOWN;
 
+  // The disc's own quests, as they come: what the game itself loads.
+  const rooms = stageRooms(
+    game.quests.map((q) => ({
+      payload: q.file.payload,
+      map: q.parsed.header.map,
+      largeMonPtr: q.parsed.header.largeMonPtr,
+    })),
+    sizes,
+  );
   const maps = new Map<number, AddedMap>();
   const mapOf = (map: number) =>
-    maps.get(map) ?? maps.set(map, { model: 0, sound: 0, monsters: [] }).get(map)!;
+    maps.get(map) ??
+    maps
+      .set(map, { model: 0, sound: 0, monsters: [], stages: rooms.get(map) ?? new Map() })
+      .get(map)!;
   for (const quest of game.quests) {
     if (!questTier(quest.parsed)) continue;
     const payload = edits.questNow(quest);
@@ -170,16 +303,19 @@ export function addedTables(
 export function encodeAdded(tables: AddedTables): Buffer {
   const HEAD = 24;
   const sizesAt = HEAD;
-  const overlayAt = sizesAt + SPECIES * 8;
+  const overlayAt = sizesAt + SPECIES * 4;
   const namesAt = overlayAt + SPECIES;
   const dirAt = Math.ceil((namesAt + SPECIES * 2) / 4) * 4;
-  let entriesAt = dirAt + ADDED_MAPS * 16;
+  let entriesAt = dirAt + ADDED_MAPS * MAP_DIR;
   const entries = [...tables.maps.entries()]
     .filter(([, m]) => m.model > 0 && m.monsters.length > 0)
     .sort(([a], [b]) => a - b);
   const named = new Set(entries.flatMap(([, m]) => m.monsters.map((x) => x.em)));
-  const count = entries.reduce((n, [, m]) => n + m.monsters.length, 0);
-  let textAt = entriesAt + count * ADDED_ENTRY;
+  const bytes = entries.reduce(
+    (n, [, m]) => n + m.monsters.length * ADDED_ENTRY + m.stages.size * 4,
+    0,
+  );
+  let textAt = entriesAt + bytes;
   const text = [...named].map((em) => Buffer.from(`${builtInMonsterNames(em)}\0`, "latin1"));
   const out = Buffer.alloc(textAt + text.reduce((n, t) => n + t.length, 0));
   out.writeUInt32LE(ADDED_MAGIC, 0);
@@ -189,8 +325,8 @@ export function encodeAdded(tables: AddedTables): Buffer {
   out.writeUInt32LE(namesAt, 16);
   out.writeUInt32LE(dirAt, 20);
   tables.sizes.forEach((s, em) => {
-    out.writeUInt32LE(s.model >>> 0, sizesAt + em * 8);
-    out.writeUInt32LE(s.sound >>> 0, sizesAt + em * 8 + 4);
+    out.writeUInt16LE(sizeKb(s.model), sizesAt + em * 4);
+    out.writeUInt16LE(sizeKb(s.sound), sizesAt + em * 4 + 2);
   });
   for (let em = 0; em < SPECIES; em++) out[overlayAt + em] = overlayOf(em) ?? NO_OVERLAY;
   [...named].forEach((em, k) => {
@@ -200,16 +336,25 @@ export function encodeAdded(tables: AddedTables): Buffer {
     textAt += text[k]!.length;
   });
   for (const [map, m] of entries) {
-    const dir = dirAt + map * 16;
-    out.writeUInt32LE(m.model, dir);
-    out.writeUInt32LE(m.sound, dir + 4);
-    out.writeUInt32LE(entriesAt, dir + 8);
-    out.writeUInt16LE(m.monsters.length, dir + 12);
+    if (m.monsters.length > 0xff || m.stages.size > 0xff)
+      throw new Error(`rf_pact_added: map ${map} too large`);
+    const dir = dirAt + map * MAP_DIR;
+    out.writeUInt16LE(roomKb(m.model), dir);
+    out.writeUInt16LE(roomKb(m.sound), dir + 2);
+    out.writeUInt16LE(entriesAt, dir + 4);
+    out[dir + 6] = m.monsters.length;
+    out[dir + 7] = m.stages.size;
     for (const x of m.monsters) {
       out[entriesAt] = x.em;
       out[entriesAt + 1] = x.ranks;
       x.record.copy(out, entriesAt + 4);
       entriesAt += ADDED_ENTRY;
+    }
+    for (const [stage, room] of [...m.stages].sort(([a], [b]) => a - b)) {
+      if (stage > 0xffff) throw new Error(`rf_pact_added: stage ${stage} past 16 bits`);
+      out.writeUInt16LE(stage, entriesAt);
+      out.writeUInt16LE(roomKb(room), entriesAt + 2);
+      entriesAt += 4;
     }
   }
   return out;
@@ -247,12 +392,41 @@ export function findTrackCall(eboot: Buffer, segment: Segment): LoaderCall | str
   return { call: calls[0]!, target };
 }
 
-/** Everything the Added monster takes on this disc: its data, the quest loader's sites and the track call; or why not. */
+/**
+ * The quest start's spawn of the first wave (EU 0x08871BC4, called once from
+ * `game_task`, EU 0x09A5FDE4): `spawn(quest)` takes the first wave's record
+ * list (the table at the quest object's `+0x71C`, its `+0xC`) and spawns
+ * every record on it, up to the one whose species is negative. That's how
+ * both tracks' first monsters come out; the per-frame call only spawns the
+ * waves after them.
+ */
+export const START_SPAWN_SIGNATURE = [
+  0x27bdffe0, 0xafbf001c, 0xafb50018, 0xafb40014, 0xafb30010, 0xafb2000c, 0xafb10008, 0x0080a821,
+  0x24050001, 0x0e21a5dd, 0xafb00004, 0x0040a021, 0x00008021, 0x00008821, 0x00009021, 0x12800066,
+  0x00009821, 0x86820000, 0x04400063, 0x00000000, 0x3c0209c1, 0x8c4421b0, 0x0e6aca56, 0x02802821,
+].map((w) => maskTracks(w));
+
+/** `game_task`'s one call of the quest start's spawn, for hook 8; or why it can't be had. */
+export function findStartSpawnCall(
+  eboot: Buffer,
+  segment: Segment,
+  gameTask: LoadedOverlay,
+): LoaderCall | string {
+  const [target] = findUnique(eboot, segment, [START_SPAWN_SIGNATURE], maskTracks);
+  if (target == null) return "this EBOOT's quest start spawn doesn't match";
+  const { reader, loadBase } = gameTask.ovl;
+  const code = reader.buf;
+  const calls = jalsTo(code, { offset: 0, vaddr: loadBase, size: code.length }, target);
+  if (calls.length !== 1) return `this game calls its quest start spawn ${calls.length} times`;
+  return { call: calls[0]!, target, overlay: gameTask };
+}
+
+/** Everything the Added monster takes on this disc: its data, the quest loader's sites and the two calls it holds the monster at; or why not. */
 export function prepareAdded(
   game: GameData,
   edits: Pick<Edits, "questNow">,
   segment: Segment,
-): { data: Record<string, Buffer>; questLoad: QuestLoadSites; call: LoaderCall } | string {
+): { data: Record<string, Buffer>; questLoad: QuestLoadSites; calls: LoaderCall[] } | string {
   const eboot = game.eboot;
   if (!eboot) return "the disc has no EBOOT";
   const questLoad = findQuestLoadSites(
@@ -266,11 +440,24 @@ export function prepareAdded(
   if (typeof questLoad === "string") return questLoad;
   const call = findTrackCall(eboot, segment);
   if (typeof call === "string") return call;
+  const start = findStartSpawnCall(eboot, segment, game.gameTask);
+  if (typeof start === "string") return start;
   const sound = findSoundTable(eboot, segment);
   if (typeof sound === "string") return sound;
   const tables = addedTables(game, edits, sound);
   if (typeof tables === "string") return tables;
-  const out = Buffer.alloc(4);
-  out.writeUInt32LE(call.target);
-  return { data: { rf_pact_added: encodeAdded(tables), rf_pact_tracks_fn: out }, questLoad, call };
+  const fn = (target: number) => {
+    const out = Buffer.alloc(4);
+    out.writeUInt32LE(target);
+    return out;
+  };
+  return {
+    data: {
+      rf_pact_added: encodeAdded(tables),
+      rf_pact_tracks_fn: fn(call.target),
+      rf_pact_start_fn: fn(start.target),
+    },
+    questLoad,
+    calls: [call, start],
+  };
 }

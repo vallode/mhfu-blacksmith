@@ -11,6 +11,7 @@ import {
   CAMP,
   TABLES,
   SAVE,
+  BLOB,
   REWARD_BOX,
   HUNTER_POUCH,
   EXTERNS,
@@ -559,6 +560,11 @@ test("a test disc starts with marks, jackpots and Guild Points for every pact pe
     [q.cpu.u16(MARKS), q.cpu.u16(JACKPOTS_KEPT), q.cpu.u32(GUILD_POINTS)],
     [600, 10, 1000000],
   );
+  // Guild Points already spent on perks come off the balance (perks.c): the count keeps them too.
+  q.cpu.setU32(GUILD_POINTS, 1000000);
+  q.cpu.setU32(saved("points_spent"), 50000);
+  q.cpu.call(q.symbol("rf_init"), [0, SAVE, BLOB]);
+  assert.equal(q.cpu.u32(GUILD_POINTS), 1050000);
 });
 
 const HUNTED = /^Hunted/;
@@ -669,6 +675,24 @@ function sneakQuest(q: Quest, n: number) {
   q.settle();
   return offers(q.frame());
 }
+
+test("Unseen never shares a window with Bloodthirst, which drains only once noticed", () => {
+  const q = quest(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    ...EXTERNS,
+    rf_pact_thirst: 2,
+  });
+  q.roam();
+  let unseen = 0;
+  let thirst = 0;
+  for (let n = 1; n < 800; n++) {
+    const list = sneakQuest(q, n);
+    const both = [UNSEEN, /^Bloodthirst/].map((name) => list.some(penalty(name)));
+    if (both[0]) unseen++;
+    if (both[1]) thirst++;
+    assert.ok(!(both[0] && both[1]), list.map((o) => o.penalty).join(", "));
+  }
+  assert.ok(unseen > 10 && thirst > 10, `${unseen} and ${thirst}: both are offered here`);
+});
 
 test("Unseen fails the quest once a large monster is engaged with the hunter", () => {
   const q = quest();

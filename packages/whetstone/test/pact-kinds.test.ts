@@ -10,6 +10,8 @@ import {
   POUCH,
   ITEM_BOX,
   HUNTER_POUCH,
+  LIVE_POUCH,
+  REFILL_RETURNS,
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
@@ -31,6 +33,7 @@ import {
   UNITS,
   COMRADE_UNIT,
   DESPAWN,
+  PAUSE,
   setDespawnFound,
   setSkillsFound,
   SKILL_LIST,
@@ -100,33 +103,49 @@ test("gathering points bring the gathering pacts, and the jackpots that need no 
     return out;
   };
   const hand = seen(SIX);
-  for (const p of ["Quota", "Butterfingers", "Glass", "Exhausted", "Lost pouch"]) {
+  for (const p of ["Quota", "Butterfingers", "Glass", "Lost pouch"]) {
     assert.ok(hand.has(p), `${p} in ${[...hand].join(", ")}`);
   }
-  for (const p of ["Bleeding", "Capture or nothing", "Monsters' attack +30%"]) {
+  for (const p of [
+    "Bleeding",
+    "Exhausted",
+    "Winded",
+    "Capture or nothing",
+    "Monsters' attack +30%",
+  ]) {
     assert.ok(!hand.has(p), p);
   }
   // A third of 12 gathers is under 10: no quota.
   assert.ok(!seen([HAND(6), HAND(6)]).has("Quota"));
 });
 
-test("a gathering quest that time over wins never offers A third of the time; a delivery does", () => {
+test("a gathering quest that time over wins never offers a time limit pact; a delivery does", () => {
+  const THIRD = penalty(/^Time limit: (16|17) minutes$/);
+  const FIFTH = penalty(/^Time limit: 10 minutes$/);
   const seen = (target: number, count: number) => {
     const q = quest();
     let third = 0;
+    let fifth = 0;
     for (let n = 1; n < 400; n++) {
       q.setUpQuest(90000 + n, 1, "delivery");
       q.cpu.setU16(HEADER + 0x70, target);
       q.cpu.setU16(HEADER + 0x72, count);
       q.settle();
-      if (offers(q.frame()).some(penalty(/^A third of the time$/))) third++;
+      const list = offers(q.frame());
+      const hasThird = list.some(THIRD);
+      const hasFifth = list.some(FIFTH);
+      assert.ok(!(hasThird && hasFifth), "never both in one window");
+      if (hasThird) third++;
+      if (hasFifth) fifth++;
     }
-    return third;
+    return { third, fifth };
   };
-  assert.equal(seen(301, 0), 0, "nothing to deliver");
-  assert.equal(seen(927, 1), 0, "a Paw Pass Ticket the box doesn't hold");
-  assert.equal(seen(928, 1), 0, "a Limited Paw Pass the box doesn't hold");
-  assert.ok(seen(300, 10) > 0, "a delivery of 10");
+  assert.deepEqual(seen(301, 0), { third: 0, fifth: 0 }, "nothing to deliver");
+  assert.deepEqual(seen(927, 1), { third: 0, fifth: 0 }, "a Paw Pass Ticket the box doesn't hold");
+  assert.deepEqual(seen(928, 1), { third: 0, fifth: 0 }, "a Limited Paw Pass the box doesn't hold");
+  const delivery = seen(300, 10);
+  assert.ok(delivery.third > 0, "a delivery of 10 offers a third");
+  assert.ok(delivery.fifth > 0, "a delivery of 10 offers a fifth");
 });
 
 test("Quota asks for a third of the points' gathers, in fives, and says so on its card", () => {
@@ -216,11 +235,10 @@ test("Butterfingers: a hit drops a find; never what was carried in, nor at a scr
   assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
 });
 
-/** A quest on which Dry is offered, its pouch (in the save and the hunter's copy) as given. */
+/** A quest on which Dry is offered, its pouch (in the save's, the hunter's and the live copy) as given. */
 function dryQuest(pouch: number[], box: number[] = []) {
   const q = quest();
-  q.cpu.load(POUCH, pouch);
-  q.cpu.load(HUNTER_POUCH, pouch);
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) q.cpu.load(at, pouch);
   q.cpu.load(ITEM_BOX, box);
   return questOffering(penalty(/^Dry/), 1, "hunt", q).q;
 }
@@ -252,15 +270,31 @@ test("Dry: healing items stay in the pouch, and the game's use of one is refused
     q.icons().some((i) => i[0] === 37),
     "with the icon of the last one refused (the Lifepowder)",
   );
-  // What is picked up or combined later is just as unusable.
-  q.cpu.setU32(POUCH + 4 * 5, 0x0001_0008);
+  // What is picked up or combined later is just as unusable: it lands in the live pouch alone.
+  q.cpu.setU32(LIVE_POUCH + 4 * 5, 0x0001_0008);
   assert.deepEqual(q.useSlot(5), { item: 8, count: 0 }, "a Mega Potion");
   for (const id of [864, 157, 30, 31, 32, 870]) {
-    q.cpu.setU32(POUCH + 4 * 5, (1 << 16) | id);
+    q.cpu.setU32(LIVE_POUCH + 4 * 5, (1 << 16) | id);
     assert.deepEqual(q.useSlot(5), { item: id, count: 0 }, `item ${id}`);
   }
   // An item that is out of the pouch's range reads the first slot, as the game's own lookup does.
   assert.deepEqual(q.useSlot(0xffff), { item: 7, count: 0 });
+});
+
+test("Dry goes by the live pouch the game uses, not the save's, which the quest leaves behind", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  take(q, dry);
+  // A First-Aid Med from the supply box: in the live pouch only.
+  q.cpu.setU32(LIVE_POUCH + 4 * 6, 0x0002_0360);
+  assert.deepEqual(q.useSlot(6), { item: 864, count: 0 }, "refused");
+  // The Potions drunk before the seal, the slot refilled with Paintballs: the save still has Potions.
+  q.cpu.setU32(LIVE_POUCH, 0x0003_00b9);
+  assert.equal(q.cpu.u16(POUCH), 7);
+  assert.equal(q.useSlot(0), null, "the Paintballs are the game's");
+  // The last of a stack used: the save's count is stale.
+  q.cpu.setU32(LIVE_POUCH + 4 * 2, 0);
+  assert.equal(q.useSlot(2), null, "an empty slot is the game's own refusal");
 });
 
 test("Dry crosses out a healing item's icon, in the HUD's top layer", () => {
@@ -295,6 +329,18 @@ test("Dry: no heal lands on the hunter, whatever gives it, and every loss and a 
   assert.ok(q.frame().includes("Dry: no healing items"), "with its notice");
   q.cpu.setU16(HUNTER + 0x2e4, 0);
   assert.equal(q.healHook(100), 100, "a faint's refill");
+});
+
+test("Dry: the red bar still comes back, and without its notice", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  take(q, dry);
+  for (let k = 0; k < 120; k++) q.frame(); // the seal's notices gone
+  assert.equal(q.healHook(1, HUNTER, REFILL_RETURNS[0]), 1, "its call of one");
+  assert.equal(q.healHook(3, HUNTER, REFILL_RETURNS[1]), 3, "and its call of the gap");
+  assert.ok(!q.frame().includes("Dry: no healing items"), "no notice");
+  assert.equal(q.healHook(1, HUNTER, REFILL_RETURNS[0] + 4), 0, "a heal from elsewhere isn't");
+  assert.equal(q.healHook(1, HUNTER, REFILL_RETURNS[1] - 4), 0);
 });
 
 test("Dry isn't offered with an empty pouch or without healing items to bar", () => {
@@ -342,8 +388,8 @@ test("Dry is offered when only the supply box has healing items, which it leaves
     Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
   assert.deepEqual(words(HEADER + 0x700, 5), [...supplies, 0x01f4_0000].slice(0, 5));
   assert.deepEqual(words(REWARD_BOX, 4), supplies);
-  // One handed out into the pouch is as unusable as the rest.
-  q.cpu.setU32(POUCH + 4 * 3, (1 << 16) | 864);
+  // One handed out into the pouch (the live one) is as unusable as the rest.
+  q.cpu.setU32(LIVE_POUCH + 4 * 3, (1 << 16) | 864);
   assert.deepEqual(q.useSlot(3), { item: 864, count: 0 });
 });
 
@@ -372,6 +418,59 @@ test("No Flash and No Traps are only offered to a hunter carrying one", () => {
   carrying(/^No Traps/, [0x0001_0000 | PITFALL]);
 });
 
+const TRAPS = /^No Traps/;
+const CAPTURE = /^Capture or nothing/;
+const carryTrap = (q: Quest) => {
+  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, 0x0001_0000 | PITFALL]);
+};
+const together = (list: ReturnType<typeof next>) =>
+  list.some(penalty(TRAPS)) && list.some(penalty(CAPTURE));
+
+test("No Traps and Capture or nothing are never offered together", () => {
+  const q = quest();
+  const seen = { traps: 0, capture: 0 };
+  for (let n = 1; n < 2000 && (seen.traps < 10 || seen.capture < 10); n++) {
+    carryTrap(q);
+    const list = next(q, n);
+    assert.ok(!together(list), list.map((o) => o.penalty).join(", "));
+    seen.traps += +list.some(penalty(TRAPS));
+    seen.capture += +list.some(penalty(CAPTURE));
+  }
+  assert.ok(seen.traps >= 10 && seen.capture >= 10, "both are offered on this quest");
+});
+
+test("Second Look never draws No Traps beside Capture or nothing, nor the other way", () => {
+  const q = perked(PERK.look);
+  let redrawn = 0;
+  for (let n = 1; n < 3000 && redrawn < 20; n++) {
+    carryTrap(q);
+    const before = next(q, n);
+    const at = before.findIndex((o) => TRAPS.test(o.penalty) || CAPTURE.test(o.penalty));
+    if (at < 0) continue;
+    // Another card drawn again, beside the one already in the window.
+    const k = at === 0 ? 1 : 0;
+    for (let j = 0; j < k; j++) q.press(B.right);
+    q.frame(B.square);
+    const after = offers(q.frame());
+    redrawn++;
+    assert.ok(!together(after), `quest ${n}: ${after.map((o) => o.penalty).join(", ")}`);
+  }
+  assert.ok(redrawn >= 20);
+});
+
+test("No Traps isn't offered where a goal asks for a capture", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) {
+    carryTrap(q);
+    q.setUpQuest(90000 + n, 1, "hunt", 50);
+    q.cpu.setU32(HEADER + 0x6c, 0x101);
+    q.settle();
+    assert.ok(!offers(q.frame()).some(penalty(TRAPS)));
+  }
+  // The same hunter on a hunt gets it.
+  carrying(TRAPS, [0x0001_0000 | PITFALL]);
+});
+
 test("No Flash: a flash bomb used fails the quest; other items don't", () => {
   const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
   take(q, penalty(/^No Flash/));
@@ -384,6 +483,34 @@ test("No Flash: a flash bomb used fails the quest; other items don't", () => {
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /flash bomb was used/.test(l)));
+});
+
+test("a pact failing the quest keeps the time played for time spent, the limit as it was", () => {
+  for (const [name, limit, spent] of [
+    ["600 ticks played", 600, 600],
+    ["a limit under the clock: none played", -1, 0],
+    ["no limit: nothing kept", null, -1],
+  ] as const) {
+    const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+    take(q, penalty(/^No Flash/));
+    for (let k = 0; k < 40; k++) q.frame();
+    const kept = () => q.cpu.call(q.symbol("rf_pact_spent"), []) | 0;
+    assert.equal(kept(), -1, `${name}: nothing kept before the quest fails`);
+    const file = limit === null ? 0 : q.cpu.u32(QUEST + 0x10) + limit;
+    q.cpu.setU32(HEADER + 0x5c, file);
+    q.cpu.setU16(HUNTER_POUCH + 6, 2);
+    q.frame();
+    assert.equal(q.cpu.u32(QUEST + 0x10), 1, name);
+    assert.equal(kept(), spent, name);
+    assert.equal(q.cpu.u32(HEADER + 0x5c), file, `${name}: the limit as it was`);
+    // Back to the village, then another quest.
+    q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+    q.frame(0, false);
+    q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+    q.setUpQuest();
+    q.settle();
+    assert.equal(kept(), -1, `${name}: the next quest forgets it`);
+  }
 });
 
 test("No Traps: a trap set fails the quest; flash bombs don't", () => {
@@ -934,6 +1061,120 @@ test("Solo: offered with a Comrade along, and despawns it with the game's own de
   assert.equal(q.called(), 0);
 });
 
+test("Solo's despawn waits for the game to go on: paused, it draws the Comrade still", () => {
+  const solo = penalty(/^Solo/);
+  const q = quest(
+    POOL,
+    [LARGE],
+    ANY_LEVEL,
+    DEFAULT_DROPS,
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    EXTERNS,
+    null,
+    {
+      online: false,
+    },
+  );
+  despawnStub(q);
+  const slot = UNIT_MANAGER + 0x10;
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  assert.ok(q.cpu.u8(PAUSE), "the window stops the game");
+  offers(q.frame()).forEach((o, k) => {
+    if (k > 0) q.press(B.right);
+    if (solo(o)) q.press(B.cross);
+  });
+  seal(q);
+  let frames = 0;
+  while (q.cpu.u8(PAUSE)) {
+    assert.deepEqual(despawned(q), [], "not while the game is stopped");
+    assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
+    assert.ok(++frames < 100, "the game goes on");
+    q.frame();
+  }
+  q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "once it runs again");
+  assert.equal(q.cpu.u32(slot), 0);
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "and only once");
+});
+
+/** A quest with a Felyne Comrade in unit slot 1, Solo's window open; the despawn stubbed. */
+function soloQuest(q: Quest) {
+  const solo = penalty(/^Solo/);
+  despawnStub(q);
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(UNIT_MANAGER + 0x10, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  return n;
+}
+
+/** Takes Solo and seals, the last press's frame the seal's. */
+function sealSolo(q: Quest) {
+  const solo = penalty(/^Solo/);
+  offers(q.frame()).forEach((o, k) => {
+    if (k > 0) q.press(B.right);
+    if (solo(o)) q.press(B.cross);
+  });
+  q.press(B.down);
+  q.frame(B.cross);
+}
+
+test("Solo's despawn waits out any pause, the player's own too", () => {
+  const q = quest();
+  soloQuest(q);
+  sealSolo(q);
+  // The player pauses (the game's pause byte) before the next frame.
+  q.cpu.setU8(PAUSE, 1);
+  for (let k = 0; k < 10; k++) q.frame();
+  assert.deepEqual(despawned(q), [], "not while paused");
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0x10), COMRADE_UNIT);
+  q.cpu.setU8(PAUSE, 0);
+  q.frame();
+  assert.deepEqual(despawned(q), [COMRADE_UNIT], "once the game goes on");
+});
+
+test("a Solo due when the quest is left isn't carried into the next quest", () => {
+  const q = quest();
+  const n = soloQuest(q);
+  sealSolo(q);
+  q.cpu.setU8(PAUSE, 1);
+  q.frame();
+  // Left still paused: back to the village, where lobby_task loads in game_task's place.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+  q.frame(0, false);
+  assert.deepEqual(despawned(q), [], "not out of a quest");
+  // The next quest, with its own Comrade and no Solo taken, the pause lifted only there.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+  next(q, n + 1, 1, "hunt");
+  q.cpu.setU8(PAUSE, 0);
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.deepEqual(despawned(q), []);
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0x10), COMRADE_UNIT);
+});
+
+test("a Solo due as the quest is left, the game running again, despawns nothing", () => {
+  const q = quest();
+  soloQuest(q);
+  sealSolo(q);
+  q.cpu.setU8(PAUSE, 1);
+  q.frame();
+  // The pause ends in the frame the village's task loads.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+  q.cpu.setU8(PAUSE, 0);
+  q.frame(0, false);
+  assert.deepEqual(despawned(q), []);
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0x10), COMRADE_UNIT, "slot left alone");
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+});
+
 test("the quest end's despawn runs with a unit in slot 1, and is skipped with none", () => {
   const q = quest();
   const slot = UNIT_MANAGER + 0x10;
@@ -1254,6 +1495,7 @@ test("Second Look never draws Solo beside a Taunt, nor a curse that names no ski
 test("Gambler's Eye doesn't draw Glass or Bleeding beside Recovery Speed", () => {
   const q = perked(PERK.fate | PERK.look | PERK.gambler);
   let beside = 0;
+  let redrawn = 0;
   for (let n = 1; n < 3000 && beside < 5; n++) {
     const before = next(q, n);
     if (!before.some(penalty(/^Cursed: Recovery/))) continue;
@@ -1261,10 +1503,11 @@ test("Gambler's Eye doesn't draw Glass or Bleeding beside Recovery Speed", () =>
     q.press(B.left); // the last card, the jackpot
     q.frame(B.square);
     const after = offers(q.frame());
-    assert.ok(jackpot(after[2]!), after[2]!.penalty);
+    if (jackpot(after[2]!)) redrawn++;
     assert.doesNotMatch(after[2]!.penalty, /^(Glass|Bleeding)/);
   }
   assert.ok(beside > 0);
+  assert.ok(redrawn > 0, "it still draws another jackpot where one fits");
 });
 
 test("the hunter's skill list is found by has_skill's code, its offset read from it", () => {

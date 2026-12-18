@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { improvePipsObjects } from "../src/patches/improve-pips.js";
-import { HUD, SAVE, bootBlob } from "./game.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 
 const PAD_READ = 0x0890e120;
 const CTRL = 0x09fff000;
@@ -18,7 +18,24 @@ const EXTERNS = {
   rf_pip_afford: 0x09a800e0,
   rf_pip_listed: 0x09aa65f8,
   rf_fill: 0x0882d8dc,
+  rf_tree_smithy: 0x09aa1a18,
+  rf_tree_sfx: 0x09a7ba50,
+  rf_print: 0x088920a8,
+  rf_printer: 0x09a00204,
+  rf_box: 0x08830000,
 };
+/** The smithy's object, and the printer. */
+const SHOP = 0x09b10040;
+const PRINTER = 0x09a10000;
+const {
+  select: SELECT,
+  cross: CROSS,
+  circle: CIRCLE,
+  triangle: TRIANGLE,
+  up: UP,
+  right: RIGHT,
+  down: DOWN,
+} = BUTTON;
 const ZENNY = SAVE + 0x696f0;
 const BOX = SAVE + 0x548;
 const MELEE = 5;
@@ -36,18 +53,54 @@ function picker() {
     externs: EXTERNS,
     hooks: {
       originals: [{ hook: HOOK.pad, target: PAD_READ }],
-      calls: [{ call: 0x09a8079c + 0x14, target: EXTERNS.rf_pip_grid }],
+      calls: [
+        { call: 0x09a8079c + 0x14, target: EXTERNS.rf_pip_grid },
+        { call: 0x09a7ab84, target: EXTERNS.rf_tree_smithy },
+      ],
     },
   });
   const { cpu } = g;
   const hooks = g.hooks!;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
+  const sounds: number[] = [];
+  const printed: string[] = [];
+  /** Each print's glyph width and height, and where. */
+  const glyphs: { w: number; h: number; x: number; y: number }[] = [];
+  /** What the grid's draw saw in the box's first cells. */
+  const drawn: number[][] = [];
+  cpu.native.set(EXTERNS.rf_tree_smithy, () => 0);
+  cpu.native.set(EXTERNS.rf_tree_sfx, () => {
+    assert.equal(reg(4), SHOP - 0x40, "the town");
+    sounds.push(reg(5));
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_print, () => {
+    // print(printer, x, y, format, ...): one %s, as the blob prints.
+    printed.push(cpu.string(reg(7)).replace("%s", cpu.string(reg(8))));
+    glyphs.push({ w: cpu.u8(PRINTER + 0x12c), h: cpu.u8(PRINTER + 0x12d), x: reg(5), y: reg(6) });
+    return 0;
+  });
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  /** SELECT's list, each frame it's drawn: its cursor and rows. */
+  const lists: { cursor: number; names: string[] }[] = [];
+  cpu.native.set(EXTERNS.rf_box, () => {
+    const l = reg(5);
+    const rows = cpu.u16(l + 0x12);
+    const names = cpu.u32(l + 0x14);
+    assert.equal(cpu.string(reg(6)), "Show~C00");
+    lists.push({
+      cursor: reg(7),
+      names: Array.from({ length: rows }, (_, k) => cpu.string(cpu.u32(names + k * 4))),
+    });
+    return 0;
+  });
 
   const grids: number[][] = [];
   const fills: { x: number; y: number; w: number; h: number; rgba: number[] }[] = [];
   cpu.native.set(EXTERNS.rf_pip_grid, () => {
     grids.push([reg(4), reg(5), reg(6), reg(7)]);
+    drawn.push(Array.from({ length: 3 }, (_, k) => cpu.u16(BOX + k * 12 + 2)));
     return GRID_RESULT;
   });
   cpu.native.set(EXTERNS.rf_fill, () => {
@@ -121,8 +174,56 @@ function picker() {
       return r * 10 + col;
     });
   };
-  const pad = () => cpu.call(hooks.stubs[0]!, [CTRL]);
-  return { cpu, draw, pad, row, slot, items, listed, grids, fills, checks: () => checks };
+  /** A frame's pad read with `held` down: what the game is left with. */
+  const pad = (held = 0) => {
+    cpu.setU32(CTRL + 4, held);
+    cpu.call(hooks.stubs[0]!, [CTRL]);
+    return cpu.u32(CTRL + 4);
+  };
+  /** The smithy's object in Improve's box, slid in, its cursor on `slot`. */
+  const box = (slot = 0) => {
+    cpu.setU8(SHOP + 0x20, 2);
+    cpu.setU8(SHOP + 0x21, 6);
+    cpu.setU8(SHOP + 0x24, 0);
+    cpu.setU8(SHOP + 0x25, 1);
+    cpu.setU32(SHOP + 0x4c, 1 | 4);
+    cpu.setU32(SHOP + 0x18, 6);
+    cpu.setU32(SHOP + 0x40, slot);
+  };
+  /** A frame: the pad with `held`, the smithy's task, then its draw of the grid on the game's cursor. */
+  const frame = (held = 0) => {
+    printed.length = 0;
+    glyphs.length = 0;
+    sounds.length = 0;
+    lists.length = 0;
+    const left = pad(held);
+    cpu.call(hooks.calls[1]!, [SHOP]);
+    const pips = draw(cpu.u32(SHOP + 0x40));
+    return {
+      left,
+      pips,
+      printed: [...printed],
+      glyphs: [...glyphs],
+      sounds: [...sounds],
+      cursor: cpu.u32(SHOP + 0x40),
+      list: lists[0],
+    };
+  };
+  return {
+    cpu,
+    draw,
+    pad,
+    box,
+    frame,
+    drawn,
+    row,
+    slot,
+    items,
+    listed,
+    grids,
+    fills,
+    checks: () => checks,
+  };
 }
 
 /** A box: Bone Kris (10) into 11, which takes what's held; 12 into 13, which takes more. */
@@ -199,4 +300,173 @@ test("a later page shows its own box slots", () => {
   p.slot(100 + 42, MELEE, 10);
   assert.deepEqual(p.draw(142), [42]);
   assert.deepEqual(p.draw(0), [0, 15]);
+});
+
+/** Opens SELECT's list and picks row `row`, down from where it opens, with a frame between presses. */
+function show(p: ReturnType<typeof picker>, row: number) {
+  const { list } = p.frame(SELECT);
+  p.frame(0);
+  for (let k = 0; k < (row - list!.cursor + list!.names.length) % list!.names.length; k++) {
+    p.frame(DOWN);
+    p.frame(0);
+  }
+  const f = p.frame(CROSS);
+  p.frame(0);
+  return f;
+}
+
+test("SELECT in Improve's box opens Sort's list, as Change Equipment's: Show All or Can improve", () => {
+  const p = stocked();
+  p.box(1);
+  let f = p.frame();
+  assert.deepEqual(f.printed, ["~B07", "Sort"], "SELECT's hint, as the game's own Sort");
+  assert.deepEqual(
+    f.glyphs,
+    [
+      { w: 14, h: 16, x: 18, y: 80 },
+      { w: 14, h: 14, x: 40, y: 80 },
+    ],
+    "the icon at 16 and the word at 14 after it, as the game's □Info",
+  );
+  assert.equal(f.list, undefined);
+  f = p.frame(SELECT);
+  assert.equal(f.left, 0, "SELECT is the list's, not the game's");
+  assert.deepEqual(f.sounds, [0]);
+  assert.deepEqual(
+    f.list,
+    { cursor: 0, names: ["All", "Can improve"] },
+    "no weapon names: no Can temper",
+  );
+  // While it's open, every button is the list's: held ones too, until let go.
+  f = p.frame(SELECT | RIGHT);
+  assert.equal(f.left, 0);
+  assert.equal(f.cursor, 1, "the box's cursor stays");
+  f = p.frame(DOWN);
+  assert.equal(f.left, 0);
+  assert.deepEqual(f.list, { cursor: 1, names: ["All", "Can improve"] });
+  assert.deepEqual(f.sounds, [1]);
+  assert.deepEqual(p.frame(DOWN).list!.cursor, 1, "held: not again");
+  p.frame(0);
+  assert.equal(p.frame(UP).list!.cursor, 0);
+  p.frame(0);
+  assert.equal(p.frame(UP).list!.cursor, 1, "round");
+  p.frame(0);
+  f = p.frame(CROSS | TRIANGLE);
+  assert.equal(f.left, 0, "× chooses; △ doesn't temper");
+  assert.equal(f.list, undefined, "closed");
+  assert.deepEqual(f.sounds, [0]);
+  assert.equal(p.frame(CROSS).left, 0, "× held from the list stays the list's");
+  assert.equal(p.frame(0).left, 0);
+  assert.equal(p.frame(CROSS).left, CROSS, "a new press is the game's");
+});
+
+test("Can improve shows only the weapons that can be improved, packed from the first cell", () => {
+  const p = stocked();
+  p.box(1);
+  p.frame();
+  let f = show(p, 1);
+  assert.deepEqual(f.printed, ["~B07", "Sort", "Show: ~C05Can improve~C00"]);
+  // Can improve: slots 0 and 15, in cells 0 and 1; the game's cursor is the first's slot.
+  assert.equal(f.cursor, 0);
+  assert.deepEqual(f.pips, [0, 1]);
+  assert.deepEqual(
+    p.grids.at(-1),
+    [0x09b154c0, 0, IMPROVE, LAYOUT],
+    "the grid's cursor is the filter's",
+  );
+  assert.deepEqual(p.drawn.at(-1), [10, 3, 0], "the weapons in its first cells for the draw");
+  assert.deepEqual(
+    [0, 1, 2].map((k) => p.cpu.u16(BOX + k * 12 + 2)),
+    [10, 12, 0],
+    "and the box as it was after",
+  );
+  // The list is made once, not again each frame in the box.
+  const checked = p.checks();
+  p.frame(0);
+  p.frame(0);
+  assert.equal(p.checks(), checked, "nothing checked again while the box shows");
+  // The d-pad's newly pressed moves the filter's cursor, not the game's.
+  f = p.frame(RIGHT);
+  assert.equal(f.left, 0);
+  assert.equal(f.cursor, 15);
+  assert.deepEqual(f.sounds, [1]);
+  assert.deepEqual(p.grids.at(-1)![1], 1);
+  assert.equal(p.frame(RIGHT).cursor, 15, "held, not again at once");
+  assert.equal(p.frame(0).cursor, 15);
+  assert.equal(p.frame(RIGHT).cursor, 0, "round to the first");
+  assert.equal(p.frame(DOWN).cursor, 0, "one row: down stays");
+  assert.equal(p.frame(BUTTON.l).left, 0, "L is the filter's too");
+  // The list again shows the filter in a setting's colour, its cursor on it.
+  p.frame(0);
+  f = p.frame(SELECT);
+  assert.deepEqual(f.list, { cursor: 1, names: ["All", "~C05Can improve~C00"] });
+});
+
+test("the list: ○ or SELECT closes it as it was, All shows the box, and leaving Improve clears it", () => {
+  const p = stocked();
+  p.box(1);
+  p.frame();
+  show(p, 1);
+  p.frame(SELECT);
+  p.frame(0);
+  p.frame(DOWN);
+  p.frame(0);
+  let f = p.frame(CIRCLE);
+  assert.equal(f.left, 0);
+  assert.equal(f.list, undefined);
+  assert.deepEqual(f.sounds, [3]);
+  p.frame(0);
+  p.frame(SELECT);
+  p.frame(0);
+  assert.equal(p.frame(SELECT).list, undefined, "SELECT closes it too");
+  p.frame(0);
+  assert.deepEqual(
+    p.frame(0).printed,
+    ["~B07", "Sort", "Show: ~C05Can improve~C00"],
+    "still filtered",
+  );
+  f = show(p, 0);
+  assert.deepEqual(f.printed, ["~B07", "Sort"]);
+  assert.equal(f.cursor, 0, "the game's cursor where the filter left it");
+  assert.deepEqual(f.pips, [0, 15]);
+  assert.equal(p.frame(RIGHT).left, RIGHT, "the d-pad is the game's again");
+  p.frame(0);
+  show(p, 1);
+  // Out to Weaponcraft's menu and back: All.
+  p.cpu.setU8(SHOP + 0x21, 2);
+  p.frame(0);
+  p.box(1);
+  f = p.frame(0);
+  assert.deepEqual(f.printed, ["~B07", "Sort"]);
+  assert.equal(f.cursor, 1);
+  // Nothing to improve: Can improve is refused, and the list stays.
+  p.items.clear();
+  p.frame(0);
+  p.frame(SELECT);
+  p.frame(0);
+  p.frame(DOWN);
+  p.frame(0);
+  f = p.frame(CROSS);
+  assert.deepEqual(f.sounds, [7]);
+  assert.deepEqual(f.list, { cursor: 1, names: ["All", "Can improve"] });
+  assert.deepEqual(f.printed, ["~B07", "Sort"]);
+  // Out of the box with it open: closed.
+  p.cpu.setU8(SHOP + 0x21, 7);
+  p.frame(0);
+  p.frame(0);
+  p.box(1);
+  assert.equal(p.frame(0).list, undefined);
+});
+
+test("away from the box, its buttons are the game's", () => {
+  const p = stocked();
+  p.box(1);
+  p.frame();
+  p.cpu.setU8(SHOP + 0x21, 7);
+  p.frame(0);
+  assert.equal(p.frame(SELECT).left, SELECT);
+  p.box(1);
+  p.cpu.setU32(SHOP + 0x18, 3);
+  p.frame(0);
+  assert.equal(p.frame(SELECT).left, SELECT, "the windows still sliding in");
 });

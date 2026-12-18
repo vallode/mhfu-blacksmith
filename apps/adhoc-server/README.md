@@ -41,6 +41,25 @@ can stand in for them. On top:
   sends the hub a copy too, which is dropped (the others got theirs). The
   hub is not a user in `/stats` or `/status`, can't be logged in as, and a
   PTP connect to it fails at once.
+- **Alive.** Every 4th `GHS2` state a relay socket sends to the hub (the
+  first at once) is answered from the hub, on the port it went to, with the
+  4 bytes `GHA2` (`ALIVE_PACKET`): counted in states, so it keeps pace with
+  the disc at any emulation speed. A disc that has had one and then has
+  none for 8 s takes its session for lost and joins again (in the
+  village with no quest taken). A control connection is dropped after 3
+  minutes with nothing from it (1 minute in a Gathering Hall's group),
+  counting only what comes in: PPSSPP pings every 2 s even with the game
+  paused, but Android freezes the app soon after it leaves the screen; a
+  frozen player's ghost goes from the others' villages after 4 s without
+  states all the same. A login on a MAC whose older login has said nothing
+  for 10 s takes its place (the same PPSSPP back); a live one is still a
+  shared MAC. A PDP relay socket whose player isn't logged in by the init
+  limit (5 s) is held, its datagrams let go, until it has said nothing for
+  3 minutes: PPSSPP opens another as soon as one is dropped, each a
+  stutter in the game. A player may have 8 held (the newest taking the
+  oldest's place), an address 64 and the server 1000; past those, and for
+  PTP, it's dropped as before. A held one is replaced by one opened again
+  from the same address on the same port.
 - **Ghost versions.** Released discs send 56-byte `GHS1` ghost packets, a
   copy per peer; newer ones send `GHS2` state (24 bytes) and `GHI2` identity
   (96 bytes: name and equipment) to the hub (`src/ghost.ts` has the
@@ -63,9 +82,16 @@ can stand in for them. On top:
   forgets them. Set alone, the nearest `INTEREST_MAX` get every packet. It
   reads Whetstone's ghost packets, either version, and nothing else. It cuts
   what each player downloads, not what they upload; the hub cuts uploads.
+- **Away.** A player whose own last ghost state says they're out of the
+  village (on a quest) draws no ghosts, so, always on, they get a peer's state
+  only when the peer changes place, leaves the village or goes offline, and otherwise one
+  every 3 s, enough for the disc to keep counting the peer online (it counts
+  one for 10 s after its last state); no identities. Back in the village,
+  their first state turns everything on again, and each peer's next state
+  comes with its current identity.
 - **Status.** `GET /status` is counts only, with no names or addresses:
   `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
-  bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
+  bot shows it ([`apps/mossie`](../mossie/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
 - **Linking** (with `LINK_SECRET`). Players link their hunters to Discord
@@ -101,7 +127,9 @@ can stand in for them. On top:
   `EARLY_TESTER_UNTIL` (a date, `2027-01-31`), as the link is made, so
   linking again later doesn't lose it (accounts linked before marks existed
   get it on their first ask, by when they first linked); while that's unset,
-  every link gets it, and keeps it once the date is set. An account shows the mark it picks with the
+  every link gets it, and keeps it once the date is set. Hall Regular goes to
+  an account whose linked hunters have spent 12 hours in the halls between
+  them (the leaderboards' hall time), on its first ask after that. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103), and is answered
@@ -126,6 +154,16 @@ can stand in for them. On top:
   state, not the village's), though the hub answers wherever it asks
   from: first for the list (`EVENTS_ASK`, a link packet from its port
   20104), then each quest's 1 KB parts (`EVENTS_GET`), at most 40 asks a
+  second a player.
+- **New release notices** (`src/releases.ts`). The server reads the
+  Whetstone site's `releases.json` (each release's version, written by
+  `apps/whetstone/build.mjs`) at start and every 10 minutes, from
+  `RELEASES_URL` (default `https://whetstone.vallode.com/releases.json`; empty
+  turns notices off), and logs the newest when it changes. A failed reading
+  keeps the last good one. When a disc's village Online comes on, it names
+  its version (`RELEASE_ASK`, a link packet from the ghosts' port 20100); if a
+  newer release is out, the hub answers with the newest version, and the disc
+  shows a window in town saying so, once a session. At most one answer a
   second a player.
 - **Hunter's Pact votes** (`src/pacts.ts`). On an online quest, each disc
   sends PACT from its port 20105 to the beacon every second until the vote
@@ -167,7 +205,8 @@ can stand in for them. On top:
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
 (`test/hub.test.ts` drives it with bytes); `src/server.ts` is the TCP
-listeners around it (`test/server.test.ts` runs two clients through it).
+listeners around it (`test/server.test.ts` runs two clients through it);
+`src/handover.ts` moves it all to another process.
 
 ## Playing on it
 
@@ -198,7 +237,9 @@ accepted, and a socket that stops reading is dropped past 1 MB of output.
 
 - `pnpm --filter adhoc-server test`: the hub's unit tests, seeded fuzzing of
   the hub (`test/fuzz.test.ts`) and of the real TCP layer
-  (`test/tcp-fuzz.test.ts`).
+  (`test/tcp-fuzz.test.ts`), and handovers (`test/handover.test.ts`): a hub
+  handed over at random moments against one that never is, and real releases
+  following each other under players.
 - `differential`, below, against the stock server.
 - `pnpm --filter adhoc-server soak --seconds 1800 --players 60`
   (`scripts/soak.ts`): a server started apart, under churning players who
@@ -251,15 +292,38 @@ server › Run workflow does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
 needs only Node 26) and sends it over SSH to the CX33. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
-`current` at it, restarts the service and waits for the new release to answer;
+`current` at it, reloads the service and waits for the new release to answer;
 if it doesn't within 15 s, it switches back to the last one and the job fails
-with the release's log. It keeps the last five. Players in a session drop and
-rejoin when it restarts.
+with the release's log. It keeps the last five.
 
 The job's key can do nothing else: its `authorized_keys` line forces
 `receive.sh` and turns off shells, port forwarding and the rest, and the
-deploy user's only sudo is restarting the service. The server itself runs as
+deploy user's only sudo is reloading and restarting the service. The server itself runs as
 a user that owns nothing.
+
+### Nobody is dropped
+
+`systemctl reload adhoc-server`, which every deploy uses, changes the server
+under its players (`src/handover.ts`). The running server starts the next one
+and, once that's ready, hands it every open socket, the listening ones too,
+and all it knows (groups, pact votes, Soullink's health, links waiting for
+their buttons, the dashboard's samples), then ends. No connection closes, so
+PPSSPP and the game see only a pause: mostly 12 to 20 ms, 72 ms at worst, with
+74 players, **measured** on Debian 13 in a container with 64 of them moving. What arrives in it waits
+in the kernel, and nothing is lost.
+
+- A release that doesn't start changes nothing: the old one runs on, and the
+  deploy fails.
+- A connection that has stopped reading (an app Android froze, its buffers
+  full) is dropped: what it was still to be sent can't be handed over. If
+  there is one, everyone's pause is 300 ms.
+- The new release reads state the old one wrote. A change it can't allow for
+  raises `STATE_VERSION`, and that one deploy restarts plainly;
+  `test/handover.test.ts` fails if a change forgets to. A new part of the
+  server with something to hand on is added to `PartStates`, and the type
+  check names the places it's missing from.
+- A crash, `systemctl restart`, running setup.sh or rebooting still drop
+  everyone: discs in the village rejoin, but a hall or a quest is over.
 
 ### Setting it up, once
 
@@ -304,10 +368,39 @@ and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
 run setup.sh again for that. Back `links.db` up off the machine.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
-server, then `systemctl restart adhoc-server`. `journalctl -u adhoc-server`
-shows its log; `ssh -i adhoc-server-deploy deploy@<server> status`, with the
+server, then `systemctl reload adhoc-server`, which drops nobody (addresses
+and ports are the exception: those need `restart`). `journalctl -u adhoc-server`
+shows its log (`sudo journalctl -u adhoc-server --since -1h | grep <MAC>` for
+one player), a line for each step a player takes getting online:
+
+- `login <MAC> "<nickname>" <product> from <address>`: PPSSPP reached the
+  control port. "Another login on this MAC is still open" is two PPSSPPs
+  sharing a MAC, which can't both be reached.
+- `offset <MAC>: PPSSPP port offset N`: the offset read from its relay
+  sockets' ports (`src/ports.ts`). PPSSPP adds it to every port, and the
+  server translates ports between players whose offsets differ, so a player
+  on 0 and one on PPSSPP's default 10000 still reach each other.
+- `join <MAC> ... POKKE`: Online came on in the village (a hall is `HALL..`).
+- `relay <MAC>: first socket`: PPSSPP's relay is on. A player with no such
+  line (`relay sockets 0` when they leave) has it off, so no ghost or link
+  packet reaches the server.
+- `took over from <release>: N connections, M hunters, in T ms`: a deploy or
+  reload, and how long players' pause was.
+- `logout <MAC> after N s: <reason>; group, relay sockets, hunter`, and
+  `relay from ... dropped` / `control from ... dropped before login`: why a
+  connection ended.
+- `link asked by "<Discord name>"`, then `enter <MAC>: linked`, `no link
+waits` (wrong sequence) or `locked out`, or `link ... expired, never
+entered`: a link asked for with no `enter` line never reached the server
+  from the game. `hello`/`proof` lines are a linked hunter proving itself.
+- `api <path>: refused, bad signature` or a status: the bot's call failed,
+  which the bot shows as the server not answering (a secret that differs from
+  the bot's, or a clock more than a minute off).
+
+`ssh -i adhoc-server-deploy deploy@<server> status`, with the
 deploy key, shows the running release and its stats. Running setup.sh again
-is safe, and is how a changed `receive.sh` or unit, or a new key, gets there.
+is safe, and is how a changed `receive.sh` or unit, or a new key, gets there;
+it restarts the server, so do it when nobody is on.
 
 ## Where it can run
 

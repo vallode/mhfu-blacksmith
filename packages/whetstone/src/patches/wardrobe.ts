@@ -39,7 +39,7 @@ import { findNetManager } from "./hall-marks.js";
 import { prepareHelmet } from "./helmet.js";
 import { prepareItemSets } from "./item-sets.js";
 import { findExtraHunter } from "./extra-hunter.js";
-import { findGhostNet, findLobbyDrawSlot } from "./village-ghosts.js";
+import { findGhostNet, findLobbyDrawSlot, netExterns } from "./village-ghosts.js";
 import {
   codeSegment,
   findUnique,
@@ -196,58 +196,70 @@ export function findWardrobeLook(
 
 export const wardrobeObjects = () => decodeObjects(WARDROBE_OBJECTS);
 
+/** lobbyNetExterns' why when online play is off. */
+export const ONLINE_OFF = "online play is off";
+
+/** What findLobbyNet finds, by name. */
+interface LobbyNet {
+  /** Says the net is in. Never 0, and the blob reads no more of it. */
+  on: number;
+  /** The unit manager's global. */
+  units: number;
+  /** The lobby hunter class's draw slot. */
+  lobby_draw: number;
+}
+
 /**
- * The PDP calls and the rest that say a look during a session, or why not
- * (then the blob leaves the hall's looks as they were when each hunter joined).
+ * What a blob feature needs beside `net` (`findGhostNet`'s) to talk on a PDP
+ * socket of its own in the Gathering Hall and its quests, or why not.
  */
-export function wardrobeNet(
+function findLobbyNet(
   game: FeatureContext["game"],
-  online: boolean,
-): Record<string, number> | string {
-  if (!online) return "online play is off";
-  const net = findGhostNet(game);
+  net: Record<string, number> | string,
+): LobbyNet | string {
   if (typeof net === "string") return net;
   const extra = findExtraHunter(game);
   if (typeof extra === "string") return extra;
   const slot = findLobbyDrawSlot(game);
   if (typeof slot === "string") return slot;
-  return {
-    rf_wardrobe_pdp_create: net.rf_ghost_pdp_create!,
-    rf_wardrobe_pdp_delete: net.rf_ghost_pdp_delete!,
-    rf_wardrobe_pdp_send: net.rf_ghost_pdp_send!,
-    rf_wardrobe_pdp_recv: net.rf_ghost_pdp_recv!,
-    rf_wardrobe_ether: net.rf_ghost_ether!,
-    rf_wardrobe_state: net.rf_ghost_net!,
-    rf_wardrobe_online: net.rf_ghost_online!,
-    rf_wardrobe_link: net.rf_ghost_link!,
-    rf_wardrobe_units: extra.externs.rf_extra_units!,
-    rf_wardrobe_lobby_draw: slot,
-  };
+  return { on: net.rf_net_pdp_create!, units: extra.externs.rf_extra_units!, lobby_draw: slot };
 }
 
-/** wardrobeNet's externs, or all 0 (the blob's weak create says it's off) with why. */
-export function wardrobeNetExterns(
+/**
+ * A feature's lobby net externs: the shared ones (`netExterns`), and its own,
+ * which `name` gives their names (written out there, so each can be found by
+ * name) from findLobbyNet's values and `more`'s; or its own all 0 (the blob's
+ * weak `on` says it's off), with why.
+ */
+export function lobbyNetExterns<M extends object>(
   game: FeatureContext["game"],
   online: boolean,
+  more: () => M | string,
+  name: (net: LobbyNet & M) => Record<string, number>,
 ): { externs: Record<string, number>; why?: string } {
-  const net = wardrobeNet(game, online);
-  if (typeof net !== "string") return { externs: net };
-  const off = Object.fromEntries(NET_EXTERN_NAMES.map((name) => [name, 0]));
-  return { externs: off, why: net };
+  const ghostNet = online ? findGhostNet(game) : ONLINE_OFF;
+  const shared = netExterns(ghostNet);
+  const net = findLobbyNet(game, ghostNet);
+  const extra = typeof net === "string" ? net : more();
+  if (typeof net !== "string" && typeof extra !== "string")
+    return { externs: { ...shared, ...name({ ...net, ...extra }) } };
+  // Only the names `name` gives are read here, not what it's passed.
+  const zeros = Object.keys(name({} as LobbyNet & M)).map((extern) => [extern, 0]);
+  return { externs: { ...shared, ...Object.fromEntries(zeros) }, why: extra as string };
 }
 
-const NET_EXTERN_NAMES = [
-  "rf_wardrobe_pdp_create",
-  "rf_wardrobe_pdp_delete",
-  "rf_wardrobe_pdp_send",
-  "rf_wardrobe_pdp_recv",
-  "rf_wardrobe_ether",
-  "rf_wardrobe_state",
-  "rf_wardrobe_online",
-  "rf_wardrobe_link",
-  "rf_wardrobe_units",
-  "rf_wardrobe_lobby_draw",
-];
+/** What says a look during a session (wardrobe.c) needs, or its own all 0 with why. */
+export const wardrobeNetExterns = (game: FeatureContext["game"], online: boolean) =>
+  lobbyNetExterns(
+    game,
+    online,
+    () => ({}),
+    (net) => ({
+      rf_wardrobe_sync_on: net.on,
+      rf_wardrobe_units: net.units,
+      rf_wardrobe_lobby_draw: net.lobby_draw,
+    }),
+  );
 
 export const wardrobe: LoaderFeature = {
   title: "Wardrobe",

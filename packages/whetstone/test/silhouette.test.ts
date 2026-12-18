@@ -287,6 +287,12 @@ test("left-handed in town: the hunter is mirrored, with no silhouette", () => {
   assert.equal(hunter[0], FLIPPED);
   assert.equal(hunter.at(-1), FRONT_FACE >>> 0);
   assert.deepEqual(silhouette, [], "the silhouette is for quests");
+  // In a quest's photo: mirrored too, with no silhouette.
+  const photo = quest([...COMMANDS, ...WORLD], "blue", 2);
+  photo.photo(1);
+  const shot = photo.run(photo.frame());
+  assert.equal(shot.hunter[0], FLIPPED, "left-handed in a photo");
+  assert.deepEqual(shot.silhouette, [], "photo mode's pictures go without the silhouette");
   // Right-handed, the town's scene is the game's, though the silhouette is on.
   assert.deepEqual(quest(COMMANDS, "blue", 1).frame(true, true), [OTHER, HUNTER, MONSTER]);
 });
@@ -345,7 +351,7 @@ const LAYER = DRAW + 0x200;
 const COUNTS = VADDR + 0x1800;
 const SITE = VADDR + 0x1000;
 
-function eboot({ buckets = 32, calls = [SITE] } = {}): Buffer {
+function eboot({ buckets = 32, ground = 8, calls = [SITE] } = {}): Buffer {
   const projection = [...PROJECTION_SIGNATURE];
   projection[0]! |= 0x089d; // lui $v0; lw $a0, -0x4000($v0): the list
   projection[1]! |= 0xc000;
@@ -370,6 +376,7 @@ function eboot({ buckets = 32, calls = [SITE] } = {}): Buffer {
     { offset: CODE, size: SIZE },
   );
   elf[CODE + COUNTS - VADDR + 5] = buckets;
+  elf[CODE + COUNTS - VADDR + 6] = ground;
   return elf;
 }
 
@@ -386,6 +393,7 @@ test("finds the scene's draw, its one call and the globals", () => {
   });
   for (const other of [
     eboot({ buckets: 16 }),
+    eboot({ ground: 4 }),
     eboot({ calls: [] }),
     eboot({ calls: [SITE, SITE + 8] }),
   ])

@@ -26,9 +26,9 @@
  * sends a broadcast to each peer it knows); the blob takes the beacon out of
  * the peer list the game reads, which would count it as a hunter.
  *
- * Joining: the game connects with the netconf dialog's CONNECT_ADHOC, which
+ * Joining: the game connects with the netconf dialog's NETCONF_CONNECT, which
  * looks for the group first (on a PSP, and in PPSSPP since late 2026, 3.5 s to
- * 4 s). A hall the scan listed takes JOIN_ADHOC instead (a scan, 1 s, and
+ * 4 s). A hall the scan listed takes NETCONF_JOIN instead (a scan, 1 s, and
  * the join, 0.5 s; in older PPSSPPs both are near instant, CONNECT 1 s).
  *
  * Hooks: the menu hook's calls of
@@ -81,12 +81,6 @@ extern const u8 rf_hall_legend_y[];
 #define PEER_BYTES 152
 #define PEER_MAC 132
 #define PEER_ROOM 20 /* the game's room is 18 (0xAB0 bytes), the beacon one more */
-
-/* sceUtilityNetconfInitStart's params: the dialog's common part, then its action and the group. */
-#define NETCONF_ACTION 0x30
-#define NETCONF_ADHOC 0x34 /* pspUtilityNetconfAdhoc *: the group's name, 8 bytes */
-#define CONNECT_ADHOC 2
-#define JOIN_ADHOC 5
 
 #define MARK " \xe2\x97\x8f" /* " ●" */
 static const char legend[] = "\xe2\x97\x8f Hunters inside";
@@ -253,14 +247,14 @@ static void peer_list(struct rf_menu *call) {
   *length = kept * PEER_BYTES;
 }
 
-/* A hall the scan listed is there to join: JOIN_ADHOC, which doesn't look for it first. */
+/* A hall the scan listed is there to join: NETCONF_JOIN, which doesn't look for it first. */
 static void connecting(struct rf_menu *call) {
   u8 *params = (u8 *)call->args[0];
-  if (!params || *(u32 *)(params + NETCONF_ACTION) != CONNECT_ADHOC) return;
+  if (!params || *(u32 *)(params + NETCONF_ACTION) != NETCONF_CONNECT) return;
   const u8 *group = *(const u8 **)(params + NETCONF_ADHOC);
   if (!group) return;
   const s32 hall = hall_of(group);
-  if (hall >= 0 && listed >> hall & 1) *(u32 *)(params + NETCONF_ACTION) = JOIN_ADHOC;
+  if (hall >= 0 && listed >> hall & 1) *(u32 *)(params + NETCONF_ACTION) = NETCONF_JOIN;
 }
 
 /* `name` (UTF-16) onto `out` as UTF-8, which the game prints; returns the end. */

@@ -253,6 +253,9 @@ function harness() {
 
   const stepPad = () => cpu.call(hooks.stubs[2]!, [CTRL, 1]);
 
+  /** elite.c telling it which of the main table's draws are elites' (bit k the kth). */
+  const eliteDraws = (bits: number) => cpu.call(g.symbol("rf_reward_elite_draws"), [bits]);
+
   return {
     cpu,
     fills,
@@ -266,6 +269,7 @@ function harness() {
     drawGrid,
     drawEnd,
     stepPad,
+    eliteDraws,
     setGameTask,
     iconBatchCalls: () => iconBatchCalls,
   };
@@ -312,7 +316,7 @@ test("tints Quest, Bonus, Capture, Break and Pact slots accurately across sortin
   assert.deepEqual(rgb(1), [0xd8, 0xa8, 0x20, 0x68], "slot 1: Bonus (gold, duplicate item ID)");
   assert.deepEqual(rgb(2), [0xd8, 0xa8, 0x20, 0x68], "slot 2: Bonus (gold)");
   assert.deepEqual(rgb(3), [0x40, 0x80, 0xd0, 0x68], "slot 3: Quest (blue)");
-  assert.deepEqual(rgb(4), [0xb8, 0x38, 0xd8, 0x68], "slot 4: Pact (purple)");
+  assert.deepEqual(rgb(4), [0xb0, 0x00, 0x40, 0x68], "slot 4: Pact (crimson)");
   assert.deepEqual(rgb(16), [0x30, 0xb8, 0x60, 0x68], "slot 16: Capture (green)");
   assert.deepEqual(rgb(17), [0xe0, 0x68, 0x20, 0x68], "slot 17: Break (orange, duplicate item ID)");
   assert.deepEqual(rgb(18), [0xe0, 0x68, 0x20, 0x68], "slot 18: Break (orange)");
@@ -347,7 +351,7 @@ test("tints Quest, Bonus, Capture, Break and Pact slots accurately across sortin
   // Hovering slot 4 (Pact) in state 3 (pouch swap) dims both cells and label.
   h.drawGrid(3, 4);
   assert.equal(h.fills.find((f) => f.w === 22)!.alpha, 0x28);
-  assert.equal(h.windows[0]!.text, "~C16Pact Reward~C00");
+  assert.equal(h.windows[0]!.text, "~C13Pact Reward~C00");
   assert.equal(h.windows[0]!.alpha, 0x60);
 
   // Hovering slot 0 (Quest) and slot 17 (Break) show their labels too.
@@ -379,6 +383,92 @@ test("tints Quest, Bonus, Capture, Break and Pact slots accurately across sortin
   h.drawGrid(1, 0, 0);
   assert.equal(h.fills.length, 0);
   assert.equal(h.windows.length, 0);
+});
+
+/** The runs of an elite's gem: a 7x7 stamp at a cell's top-left corner, each run 1 high. */
+const GEM_RUNS = 21;
+
+/** The cells with an elite's gem on them, each with the whole gem. */
+function gemSlots(fills: FillCall[]) {
+  const runs = fills.filter((f) => {
+    if (f.h !== 1) return false;
+    const dx = (f.x - 0xe8) % 0x1c;
+    const dy = (f.y - 0x2c) % 0x18;
+    return dx < 9 && dy < 9;
+  });
+  const slots = new Map<number, number>();
+  for (const f of runs) {
+    const slot = Math.floor((f.y - 0x2c) / 0x18) * 8 + Math.floor((f.x - 0xe8) / 0x1c);
+    slots.set(slot, (slots.get(slot) ?? 0) + 1);
+  }
+  for (const [slot, n] of slots) assert.equal(n, GEM_RUNS, `slot ${slot}: the whole gem`);
+  return [...slots.keys()].sort((a, b) => a - b);
+}
+
+test("an elite's draws are tinted purple, labelled Elite and stamped with a gem, through the sort", () => {
+  const h = harness();
+  // The main table's third draw (bit 2) is the elite's.
+  h.eliteDraws(1 << 2);
+  h.rollDraw(0, 32, 5, 300);
+  h.rollDraw(1, 32, 5, 100);
+  h.rollDraw(2, 32, 5);
+  h.picked(2, 200, true);
+  h.cpu.setU16(REWARDS + 8, 200);
+  h.cpu.setU16(REWARDS + 10, 1);
+  h.rollDraw(3, 0, 0);
+  // An extra table's draws aren't the main table's: its third is a Bonus.
+  h.rollDraw(3, 32, 1, 150);
+  h.rollDraw(4, 32, 1, 160);
+  h.rollDraw(5, 32, 1, 170);
+  h.rollDraw(6, 0, 0);
+  h.finishRoll([]);
+  // Sorted: 100, 150, 160, 170, 200 (the elite's, lucky), 300.
+  h.drawGrid(1, 4);
+  const cell = (slot: number) =>
+    h.fills.find((f) => f.w === 22 && f.x === 0xe8 + (slot % 8) * 0x1c && f.y === 0x2c)!;
+  assert.deepEqual([cell(4).r, cell(4).g, cell(4).b], [0xb8, 0x38, 0xd8], "Elite: purple");
+  assert.deepEqual([cell(0).r, cell(0).g, cell(0).b], [0x40, 0x80, 0xd0], "Quest");
+  assert.deepEqual([cell(3).r, cell(3).g, cell(3).b], [0xd8, 0xa8, 0x20], "Bonus");
+  assert.equal(h.windows[0]!.text, "~C16Elite Reward~C00");
+  // Its gem over the icons, beside Poogie's snout.
+  assert.deepEqual(gemSlots(h.fills), [4]);
+  assert.deepEqual(stampedSlots(h.fills.filter((f) => f.h === 1 && (f.y - 0x2c) % 0x18 >= 9)), [4]);
+  const end = h.order.indexOf("batch 0");
+  assert.equal(h.order.slice(end + 1).length, GEM_RUNS + SNOUT_RUNS);
+  const gemRun = h.fills.find(
+    (f) => f.h === 1 && f.x === 0xe8 + 4 * 0x1c + 1 + 3 && f.y === 0x2c + 1,
+  )!;
+  assert.deepEqual([gemRun.r, gemRun.g, gemRun.b], [0x2c, 0x0c, 0x40], "the gem's dark outline");
+
+  // A swapped-out reward loses its tag and gem.
+  h.cpu.setU16(REWARDS + 4 * 4, 999);
+  h.drawGrid(1, 0);
+  assert.deepEqual(gemSlots(h.fills), []);
+
+  // The next quest's roll has no elites: the last ones were used up.
+  h.rollDraw(0, 32, 5, 300);
+  h.rollDraw(1, 32, 5, 100);
+  h.rollDraw(2, 32, 5, 200);
+  h.rollDraw(3, 0, 0);
+  h.finishRoll([]);
+  h.drawGrid(1, 0);
+  assert.deepEqual(gemSlots(h.fills), []);
+  assert.ok(h.fills.filter((f) => f.w === 22).every((f) => f.r === 0x40));
+});
+
+test("elites' draws are forgotten when the quest ends without a roll", () => {
+  const h = harness();
+  h.eliteDraws(1 << 0);
+  // Back to the village (the quest abandoned), then a quest with no elites.
+  h.setGameTask(false);
+  h.stepPad();
+  h.setGameTask(true);
+  h.rollDraw(0, 32, 5, 300);
+  h.rollDraw(1, 0, 0);
+  h.finishRoll([]);
+  h.drawGrid(1, 0);
+  assert.equal(h.windows[0]!.text, "~C22Quest Reward~C00");
+  assert.deepEqual(gemSlots(h.fills), []);
 });
 
 /** The runs of one snout: an 8x6 stamp, each run 1 high. */

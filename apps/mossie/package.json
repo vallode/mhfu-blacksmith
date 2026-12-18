@@ -1,0 +1,29 @@
+{
+  "name": "mossie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mossie, the Discord bot for the MHFU Blacksmith site's data: a Cloudflare Worker on Discord's HTTP interactions endpoint.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "index": "tsx scripts/build-index.ts",
+    "register": "tsx scripts/register-commands.ts",
+    "bundle-size": "tsx scripts/build-index.ts && esbuild src/worker.ts --bundle --format=esm --platform=neutral --conditions=workerd,worker,browser --main-fields=module,main --external:node:* --minify --outfile=dist/worker.js --metafile=dist/meta.json && gzip -c dist/worker.js | wc -c",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsx scripts/build-index.ts && tsc --noEmit -p .",
+    "test": "tsx scripts/build-index.ts && tsx --test test/**/*.test.ts",
+    "eval:check": "pnpm index && tsx eval/check.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "blacksmith": "workspace:*",
+    "game-data": "workspace:*",
+    "randomfu": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}

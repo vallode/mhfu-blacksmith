@@ -556,6 +556,84 @@ test("refused: no main reward list anywhere, or rewards that aren't a list", () 
   assert.throws(() => compose({ rewards: [{ item: 1, amount: 1, chance: 50 }] }), /add up to 50/);
 });
 
+test("rewardLists: every list as the spec gives it, in its order, main lists as many as it likes", () => {
+  const list = (item: number) => [{ item, amount: 2, chance: 100 }];
+  const made = compose({
+    rewardLists: [
+      { kind: "main", draws: 5, items: list(21) },
+      { kind: "main", draws: 4, items: list(22) },
+      { kind: "slay", items: list(23) },
+      { kind: "extra", items: list(24) },
+    ],
+  });
+  assert.deepEqual(
+    parseQuest(made.payload).rewards.map((r) => [r.kind, r.param, r.items.map((i) => i.item)]),
+    [
+      [0x8000, 0x500, [21]],
+      [0x8000, 0x400, [22]],
+      [1, 0, [23]],
+      [0x8001, 0, [24]],
+    ],
+  );
+  assert.ok(
+    made.changes.includes(
+      "rewards: the spec's 4 lists (main ×5, main ×4, slay, extra), 14 of the box's 16 quest slots sure; picks past 16 are lost",
+    ),
+  );
+});
+
+test("rewardLists refused: not with rewards, empty, not main first, a bad kind, draws, items, more sure picks than the box", () => {
+  const ok = [{ item: 7, amount: 1, chance: 100 }];
+  const lists = (l: unknown) => () => compose({ rewardLists: l as ComposeSpec["rewardLists"] });
+  assert.throws(
+    () => compose({ rewards: ok, rewardLists: [{ kind: "main", draws: 5, items: ok }] }),
+    /give rewards or rewardLists, not both/,
+  );
+  assert.throws(lists([]), /rewardLists: none given/);
+  assert.throws(lists("x"), /rewardLists: none given/);
+  assert.throws(lists([{ kind: "slay", items: ok }]), /the first list must be a main one/);
+  assert.throws(
+    lists([
+      { kind: "main", draws: 5, items: ok },
+      { kind: "bonus", items: ok },
+    ]),
+    /rewardLists\[1\]\.kind must be main, extra or slay, not "bonus"/,
+  );
+  assert.throws(
+    lists([
+      { kind: "main", draws: 5, items: ok },
+      { kind: "main", items: ok },
+    ]),
+    /rewardLists\[1\]\.draws must be a whole number from 1 to 10, not undefined/,
+  );
+  assert.throws(lists([{ kind: "main", draws: 0, items: ok }]), /draws must be .* not 0/);
+  assert.throws(lists([{ kind: "main", draws: 11, items: ok }]), /draws must be .* not 11/);
+  assert.throws(lists([{ kind: "main", draws: 2.5, items: ok }]), /draws must be .* not 2.5/);
+  assert.throws(
+    lists([
+      { kind: "main", draws: 5, items: ok },
+      { kind: "extra", draws: 2, items: ok },
+    ]),
+    /rewardLists\[1\]\.draws: only a main list has draws/,
+  );
+  assert.throws(
+    lists([{ kind: "main", draws: 5, items: [{ item: 7, amount: 1, chance: 40 }] }]),
+    /rewardLists\[0\]: rewards: the chances add up to 40, not 100/,
+  );
+  // 10 + 4 + 1 + 1 = 16 fits; one more sure pick doesn't.
+  const full = [
+    { kind: "main", draws: 10, items: ok },
+    { kind: "slay", items: ok },
+    { kind: "extra", items: ok },
+    { kind: "extra", items: ok },
+  ];
+  assert.equal(parseQuest(compose({ rewardLists: full as never }).payload).rewards.length, 4);
+  assert.throws(
+    lists([...full, { kind: "extra", items: ok }]),
+    /rewardLists: 17 sure picks, more than the reward box's 16 quest slots/,
+  );
+});
+
 test("the choices a form offers: maps with a donor, by rank, and who starts where", () => {
   const choices = composeChoices(DISC);
   assert.deepEqual(

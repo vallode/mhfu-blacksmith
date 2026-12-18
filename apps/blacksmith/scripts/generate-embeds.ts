@@ -8,7 +8,7 @@
  *   as on the monster page, and monsters their portrait (no longer linked,
  *   kept for embeds shared before the cards). See embedIcon() in
  *   src/lib/seo.ts. Items get icons/item-<icon>-<color>.png, one per icon and
- *   colour an item uses (itemEmbedIcon()), which the Discord bot's /item
+ *   colour an item uses (itemEmbedIcon()), which Mossie's /item
  *   replies show too.
  * - cards/monsters/<slug>.png: each monster page's large preview card, its
  *   portrait, status thresholds, hitzone table and quest star levels in the site's card frame. See
@@ -224,7 +224,7 @@ async function writeIcons() {
   }
 
   // Items: each icon in each colour an item uses (item-<icon>-<color>.png),
-  // the 16px sprites at 8x. The Discord bot's /item replies show them too.
+  // the 16px sprites at 8x. Mossie's /item replies show them too.
   const { colors, items } = readData<{
     colors: string[];
     items: { icon?: number; color?: number; placeholder?: boolean }[];

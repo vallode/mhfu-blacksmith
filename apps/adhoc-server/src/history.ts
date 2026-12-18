@@ -53,6 +53,11 @@ export interface HistoryOptions {
   keepMs?: number;
   /** Trim after this many recorded minutes (default 1440: a day). */
   trimEvery?: number;
+  /**
+   * The file is another process's until it hands over (handover.ts), its samples with it:
+   * left alone till then, with nothing read back. Trim it once it's this one's.
+   */
+  resume?: boolean;
   /** A read or write failed: the server goes on without it. */
   onError?: (error: unknown) => void;
 }
@@ -121,11 +126,13 @@ export function openHistory(options: HistoryOptions): HistoryFile {
   const onError = options.onError ?? (() => {});
   const { path } = options;
   let samples: Sample[] = [];
-  try {
-    samples = read(path, now() - keep);
-    rewrite(path, samples);
-  } catch (error) {
-    onError(error);
+  if (!options.resume) {
+    try {
+      samples = read(path, now() - keep);
+      rewrite(path, samples);
+    } catch (error) {
+      onError(error);
+    }
   }
 
   let recorded = 0;

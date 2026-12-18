@@ -40,8 +40,8 @@ const EXTERNS = {
   rf_perks_vitals: 1,
   rf_perks_vitals_monsters: MANAGER_GLOBAL,
   rf_perks_vitals_em_chunks: CHUNKS,
-  rf_perks_vitals_quest: QUEST_GLOBAL,
-  rf_perks_vitals_spawn_record: SPAWN_RECORD,
+  rf_quest: QUEST_GLOBAL,
+  rf_spawn_record: SPAWN_RECORD,
 };
 
 /** A quest with one monster beside the hunter, in slot 0 of the manager. */

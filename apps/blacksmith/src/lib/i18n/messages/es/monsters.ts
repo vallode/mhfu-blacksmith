@@ -170,6 +170,8 @@ export const monsters: Messages["monsters"] = {
     },
     flinch: "Ret",
     flinchShared: "Ret es un solo contador para todo el cuerpo: cuenta el daño a cualquier parte.",
+    highlights:
+      "Verde: la mejor parte en Cor, Imp, Dis y KO; en los elementos, el elemento más débil de cada parte.",
     // At most 14 characters: the part column fits that much on one line.
     parts: {
       all: "Todo",

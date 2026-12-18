@@ -61,9 +61,29 @@ disc stays offline.
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
   and waits for Back.
+- **Back after a session lost.** Whetstone's server answers every 4th
+  state sent to its hub with a 4-byte `GHA2` from the hub
+  (`apps/adhoc-server`'s `ALIVE_PACKET`), so at least every 60 frames at
+  any emulation speed. Once it has answered, 240 frames (8 s) without an
+  answer takes the session for lost, whatever else comes from other
+  hunters: a gone state goes out, in case only what comes in stopped, and
+  the net goes down with the row still ON (JOINING) and joins again. The
+  frames are counted in the village with no quest taken only, as joining
+  waits for it: on a quest, or with one taken, the net stays as it is. This is for PPSSPP back from
+  Android's background: the server has logged the player out (after 3
+  minutes of silence, or the connection was cut), and PPSSPP neither logs
+  in again by itself nor tells the game; it opens the relay socket again,
+  which the server holds without a login (PPSSPP would only open another,
+  the game stuttering at each try). A server that has never answered is
+  never taken for gone, and one that doesn't answer three sessions in a
+  row after a silence is taken for an older one and isn't either. Seen headless on EU
+  against a local server stopped and started again: the net went down
+  after the silence and was ON again 6 s later, and stayed ON.
 - **Link to Discord.** The row under Online links the save's hunter to a
   Discord account, over the ghosts' network ([Linking to
   Discord](#linking-to-discord)).
+- **New release notices.** When a newer Whetstone is out, a window in
+  town says so once Online is on ([New release notices](#new-release-notices)).
 
 Seen headless across discs, on a local copy of Whetstone's server: an EU and
 a FUC disc each showed the other's ghost and name in the village; FUC's
@@ -219,7 +239,9 @@ counts for 5 seconds more.
 The row is a blob setting,
 so it isn't in the settings string. Going into the Gathering Hall hands the
 network back to the game: the blob tears its own session down when it sees the
-game's online flag.
+game's online flag. The row stays ON meanwhile, and the village's session
+comes up again 2 seconds after the flag clears, once the hunter is back in
+the village; before, the row turned itself OFF in the hall.
 
 What the game does (EU addresses):
 
@@ -339,8 +361,10 @@ is a world matrix and a call.
   are moved to the front of the table, in their order, then the rest in
   theirs, and both meshes' indices renumbered to match; each far entry gives
   their count (`far_verts`). The table is
-  198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,349 KB of its
-  1.625 MB (`BLOB_ROOM`) with the defaults.
+  198 KB. It, the equipment's table, the vertex buffers (252 KB) and the
+  strip calls, about 517 KB, are in the [town bank](code-loader.md#the-town-bank),
+  read in each time the town loads, not in the blob's room, and nothing
+  touches them unless `rf_town_ready()`.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
   `+0x198` and `+0x40198`; the blob stops adding copies short of the list's
   end (the game doesn't check it there). The village uses about 20% of a list,
@@ -427,15 +451,33 @@ Where the equipment comes from:
     game's own number, 0 great sword to 10 bow);
   - word at byte 96: the offset of a byte a helmet (by id), which of the face's
     materials it hides, 4 bits for a man and 4 for a woman;
-  - a file number of `0xFFFF` is a piece with no model on this disc.
+  - a file number of `0xFFFF` is a piece with no model on this disc. Any
+    other has the file's size above it: the number in the low 12 bits, the
+    file's sectors less one in the top 4 (the equipment's files are numbered
+    below 4,000 and are 16 sectors at most on every disc). The blob knows
+    from this what a hunter's missing pieces take before it reads any. A
+    piece whose file doesn't fit this is written as `0xFFFF` and drawn bare;
+    only the hunter's own hair, face, skin and legs, which every ghost wears,
+    leave the table unbuilt.
 
 How a piece is read and kept:
 
 - The blob reads the file itself: DATA.BIN's table of contents gives the
   file's first sector and the next file's, the sectors are read with the
   game's `sceIoLseek` and read calls, through the cipher on a disc that stores
-  DATA.BIN encrypted. It reads one file every 3 frames, since a read holds the
-  frame up, nearest hunter's piece first, at most 8 asked for a frame. A file is 15 sectors at most.
+  DATA.BIN encrypted. DATA.BIN is opened once and kept open while the cache
+  has memory and ghosts are about (closed while the players table is gone,
+  between places). A read that fails on it is tried once more on DATA.BIN
+  opened anew, as the handle can be stale after the PSP sleeps; if that fails
+  too, nothing is kept for the piece and no file is read for 600 frames
+  (`RETRY`), as a disc spinning up can take that long. The part of the
+  table of contents last read is kept, decrypted: 256 files' first sectors
+  and the next's (1 KB, read at its own byte, not a whole sector), and a set's
+  files are mostly in a few folders, so most reads are of the file alone. The game's EBOOT has no asynchronous reads,
+  so the reads are on the game's thread.
+- It reads one file every 3 frames, since a read holds the frame up, the
+  nearest hunter's piece first whose whole set fits (below), at most 24
+  asked for a frame. A file is 16 sectors at most.
 - A file is a package of a mesh (PMO), a skeleton (AHI) and a 64 × 64
   texture (TMH). What's kept: each bone's rest place and the joint it follows,
   the PMO as the file stores it, and the first texture with its palette.
@@ -470,11 +512,19 @@ Memory:
   (`MOST`) down in 64 KB steps to 64 KB (`LEAST`), and keeps the first that
   fits. With none it tries again after 600 frames, and until then every ghost
   is bare. No `MEMSIZE` change is used.
-- Measured on EU headless in the village with Online on: about 974 KB of the
-  user partition is free, in one block (about 1.12 MB with Online off: the
-  net's pool takes 128 KB). The blob's unused room is already part of
-  that, since the EBOOT's `p_memsz` grows only by the blob's image. The cache got
-  704 KB.
+- The blob itself takes the same memory: the EBOOT's `p_memsz` grows by
+  the blob's image, so every byte the blob grows is one less for the cache.
+  Measured on EU headless in the village with Online on, on 2026-12-09
+  (#743): about 974 KB of the user partition free, in one block (about 1.12
+  MB with Online off: the net's pool takes 128 KB), and the cache got 704 KB.
+  On 2026-12-13, with Whetstone's defaults (everything on), the blob was
+  1,700,000 bytes, against 1,347,000 for everything on at #743, and between
+  384 and 448 KB were free: the cache got 192 KB, one hunter's set and part
+  of another. On 2026-12-16 the ghosts' 517 KB went to the town bank and the
+  blob to 1,208,832 bytes (EU). Measured on EU headless with the net up, the
+  largest free block before the cache went from 400 KB to 904 KB and the cache
+  from 192 KB to 704 KB: of six peers in six different sets, six were drawn
+  equipped, against two before.
 - A piece is about 16 KB, its mesh and one 64 × 64 texture. A whole armor set that
   no one else wears took about 100 KB. A piece two hunters share is held once.
   With 14 hunters in 14 different sets, 8 were drawn equipped and the rest
@@ -484,11 +534,48 @@ Memory:
   Hall. It's kept between the village's places (the House and back).
 
 When the cache is full, a piece is given up (`evict`) for one a nearer hunter
-wants: the pieces of the farthest hunter go first, then the one unused the
-longest, and the rest of the cache moves down over the gap. A nearer hunter's
-pieces are never given up for a farther one's. A file the crowd can't draw (it
-isn't a PMO of the shape drawn, or won't load) is kept as nothing, so it isn't read
-again, and a ghost with that piece is drawn without it.
+wants, and the rest of the cache moves down over the gap. Each piece keeps
+how far from the camera the nearest hunter that asked for it is. So that
+hunters passing each other don't trade pieces back and forth, each trade a
+disc read on the game's thread:
+
+- A piece no one has asked for in 90 frames (`GRACE`) goes first.
+- Otherwise a piece is given up only for a hunter whose distance is less than
+  four fifths of every hunter's that wears it, and only after it has been in
+  the cache 150 frames (`HOLD`). The farthest hunter's pieces go first, then
+  the one unused the longest. A nearer hunter's pieces are never given up for
+  a farther one's.
+- The nearest hunter, once it has waited 300 frames (`STARVE`) for the same
+  piece, needs only to be nearer than a piece's hunters, not four fifths as
+  far: two hunters standing about as near don't leave the nearer bare for
+  good, and the pieces can change hands no more than once in 5 seconds.
+- A hunter's pieces are read only if all its missing ones fit, in the free
+  memory and the pieces it may take, each counted as its file's sectors, plus
+  room for one piece's bones while its file is read. A piece kept is smaller
+  than its file (on the EU disc 84% of it on the whole, under 91% for nine files in
+  ten), so a set can be turned down that would just fit; counting less would
+  start sets that can't be finished. A set that can't be finished isn't started, and the
+  next hunter's is tried. Pieces wanted by more than one hunter count for
+  each, so the count is never short; a piece is asked for once, but a hunter
+  whose missing pieces a nearer one has all asked for gets one want of its
+  own, so it's tried too. A set also needs a cache entry free, or one it may
+  take (96 at most).
+
+A file the crowd can't draw (it isn't a PMO of the shape drawn, or won't
+load) is kept as nothing, so it isn't read again, and a ghost with that piece
+is drawn without it.
+
+Measured on EU headless (defaults disc, boot.skip village, two instances on a
+local server, 8 fake peers in the box in different armor, circling the hunter
+with their distances swinging fivefold every 4.8 s so their order keeps
+changing), over 20 s:
+
+| Cache                             | Before                           | After                          |
+| --------------------------------- | -------------------------------- | ------------------------------ |
+| 192 KB (the defaults)             | 165 reads, 159 evictions, 1 worn | 14 reads, 8 evictions, 1 worn  |
+| 384 KB (`HEADROOM` 32 KB, a test) | 164 reads, 145 evictions, 3 worn | 59 reads, 38 evictions, 3 worn |
+
+No frame was lost in any of them.
 
 The frame's budgets: an equipped copy counts its vertex indices against
 `INDEX_BUDGET` (110,000 a frame, shared with the bare copies), and the list
@@ -497,7 +584,8 @@ and the state around them. A ghost that doesn't fit is drawn bare, as before.
 
 For a debugger, `rf_ghost_box` has `worn` at `+0x1ECC`, the copies drawn in
 their equipment last frame; then the cache's counts, each a u32: `bytes`
-(the block's size, 0 without one), `used`, `entries`, `loads`, `evictions` and
+(the block's size, 0 without one), `used`, `entries`, `loads` (files read),
+`evictions` and
 `failed` (tries for memory that got none); then `cache_cap`, which a debugger
 writes: the most bytes the cache may take, and 1 for none, to act as if
 there were no memory.
@@ -542,7 +630,7 @@ Part of `online.play` (`blob/link.c`, in the village ghosts' part), with no
 option of its own; the plan and what it's for are in the repository's
 `docs/account-linking.md`. In Discord, `/link` or the status message's **Link
 my hunter** button shows the player six d-pad directions, to them only
-(`apps/discord-bot/src/link.ts`). The **Link to Discord** row, under Online,
+(`apps/mossie/src/link.ts`). The **Link to Discord** row, under Online,
 opens a window over the Whetstone window (`rf_menu_panel`, `blob/menu.c`)
 that takes every button (a face button is just a wrong entry, as the server
 only asks for directions): △ ○ × □ and the d-pad fill six slots, drawn with the
@@ -585,3 +673,35 @@ to _name_"; a wrong sequence emptied the slots; Online off showed "Linked to
 Discord." and back on, after the proof, "Linked to Discord as _name_";
 linking the same save again replaced its row. Not seen: a FUC disc, Xbox
 icons, a save reloaded after linking, or the Discord edit.
+
+## New release notices
+
+Part of `online.play`, not an option. When Online comes on, the disc names its
+version (`rf_version`, the START menu window's) to Whetstone's server in a
+`RELEASE_ASK`, 90, 300 and 900 frames after, over the ghosts' socket to the
+beacon as linking's packets go (`blob/release-notice.c`, linked into the
+village ghosts' object). The server reads the Whetstone site's
+`releases.json`, written by `apps/whetstone/build.mjs` from `RELEASES`, every
+10 minutes, so it knows a release once the site can make discs of it
+(`apps/adhoc-server/src/releases.ts`, README "New release notices"). It
+answers only a disc that's behind, with `RELEASE`: the newest version. A disc
+that hears one stops asking for the session.
+
+The welcome window's code (`blob/intro.c`) then shows it, in the same window
+and on the same calm wait, after the welcome when both are due:
+
+```text
+Whetstone 2026.12.20 is out
+Update this disc at whetstone.vallode.com
+```
+
+Saves aren't mentioned: the site says whether they carry over when it updates
+the disc. Closing it hides it for the session, until a newer release than the
+one it named. It isn't kept in the save: Online starts off at each boot, so it
+shows once a session that goes online, while the disc is behind. The version
+must be digits and dots, so the server can't send colour codes. Only the
+village's Online asks; the Gathering Hall's own net doesn't.
+
+Tested on the CPU (`test/intro.test.ts`). Seen headless on EU (a defaults
+disc with `boot.skip: village`, a local server reading a `releases.json` that
+listed newer releases, Online switched on), after the welcome was closed.

@@ -20,20 +20,18 @@ extern const u8 rf_fee_copy[];  /* memcpy */
 extern u8 *const rf_fee_town[]; /* the global holding the town object */
 
 #define SAVE_FEE 0x47c      /* u32: the contract fee taken, while it can be given back */
-#define FILE_BYTES 0x6a938  /* and how much it is */
 #define ZENNY_CAP 9999999u  /* the game's */
-#define TOWN_TAKEN 0x12d91  /* u8: a quest is taken */
 
 static void hook(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
-  if (call->handled || call->game != rf_fee_copy || call->args[2] != FILE_BYTES) return;
+  if (call->handled || call->game != rf_fee_copy || call->args[2] != SAVE_FILE_BYTES) return;
   call->handled = 1;
   call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
   const u32 fee = *(const u32 *)(call->args[1] - SAVE_FILE + SAVE_FEE);
   /* No fee out is also the title's save of a new hunter, before there's a town. */
   if (!fee) return;
   const u8 *town = *rf_fee_town;
-  if (!town || !town[TOWN_TAKEN]) return;
+  if (!town || !town[TOWN_QUEST_TAKEN]) return;
   u32 *zenny = (u32 *)(call->args[0] + RF_SAVE_ZENNY - SAVE_FILE);
   *zenny = fee < ZENNY_CAP - *zenny ? *zenny + fee : ZENNY_CAP;
 }

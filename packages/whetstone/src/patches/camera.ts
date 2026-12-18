@@ -1,6 +1,7 @@
 /**
  * The camera's screen ratio (`camera.aspect`), field of view (`camera.fov`),
- * distance (`camera.distance`) and tilt (`camera.tilt`), and their settings in
+ * distance (`camera.distance`), tilt (`camera.tilt`), starting tilt
+ * (`camera.startTilt`) and walls (`camera.throughWalls`), and their settings in
  * Whetstone's START menu entry: an EBOOT patch and blob code (`blob/camera.c`). This patches the EBOOT and
  * finds the addresses the blob uses, per disc.
  *
@@ -25,6 +26,24 @@
  *   The renderer keeps the step at +0x14 as a level, 0 (the highest:
  *   preset 4) to 4 (the lowest: preset 3), the levels being presets 4, 0,
  *   1, 2, 3; a level written there sticks.
+ * - Setting the camera up (EU 0x08812A08, JP 0x088137C8) puts the level
+ *   back on 3 with `addiu v1, zero, 3; sb v1, 0x14(s0)`. FUComplete's
+ *   vertical camera setting writes CONFIG.BIN's choice into that immediate
+ *   at boot.
+ * - The follow camera (EU 0x08886E50, called every frame in town and in
+ *   quests) keeps its eye out of the stage with two tests in game_sub,
+ *   which no other overlay is loaded over: a sweep of a sphere along a line
+ *   (EU 0x09C3AAA8, `sweep(stage, from, to, out, flags)` with the radius in
+ *   `$f12`, returning whether it hit and where in `out`), which pulls the
+ *   eye in along the line from the hunter to where the camera wants to be,
+ *   and turns the camera away from a wall it backs into; and a push out of
+ *   the stage (EU 0x09C36AA8, `push(stage, depth, eye, look)`, writing 0 to
+ *   `depth` when nothing is in the way). Only the camera calls either: the
+ *   sweep from 11 places in the EBOOT, the push from 2, and nothing in any
+ *   overlay, on the EU, US, JP and FUC discs alike. It also lifts the eye
+ *   above the ground under it, hills and cliffs included (`ground(camera,
+ *   eye, hunter)`, EU 0x0888E5B8, with game_sub's ground query, which much
+ *   else uses), which only the camera calls, 3 times.
  *
  * How Whetstone changes them:
  *
@@ -48,7 +67,15 @@
  * - The blob scales the presets of whatever block the camera uses, once a
  *   frame on the pad hook (`blob/camera.c`), and for smooth tilt writes
  *   them all as one camera at the save's pitch, which a held step moves.
+ * - The blob writes the starting tilt into the setup's immediate, once a
+ *   step is chosen (`write_start` in `blob/camera.c`).
+ * - Through walls: the blob writes each stage test's first words as a
+ *   return that found nothing (`jr ra; move v0, zero` for the sweep, `jr ra;
+ *   sw zero, 0(a1)` for the push, -1e9 in `$f0` for the ground), and puts
+ *   the game's back when the setting is turned off. It looks once a frame, so an overlay loaded again is
+ *   written again, and writes only over the words it expects.
  */
+import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { CAMERA_OBJECTS } from "../blob/camera-object.js";
 import type { WhetstoneSettings } from "../settings.js";
@@ -57,11 +84,26 @@ import { notApplied, type Report } from "../report.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { codeSegment, findUnique, hi16, hiLo, maskWord, segmentWords, floatBits } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hi16,
+  hiLo,
+  maskWord,
+  segmentWords,
+  floatBits,
+  type CodeSegment,
+  type Segment,
+} from "./mips.js";
 
 /** The scales of each choice, as `blob/camera.c` has them. */
 export const FOV_SCALES = { normal: 1, wide: 1.15, wider: 1.25, widest: 1.4 } as const;
 export const DISTANCE_SCALES = { normal: 1, far: 1.15, farther: 1.3, farthest: 1.5 } as const;
+/**
+ * The steps the camera can start on, highest to lowest: the renderer's levels
+ * 0 to 4, `level` being the game's own (3).
+ */
+export const START_TILTS = ["overhead", "high", "raised", "level", "low"] as const;
 /** Smooth tilt's speed, degrees a second; 0 for the game's steps. */
 export const TILT_RATES = { steps: 0, slow: 30, smooth: 50, fast: 80 } as const;
 /** The game's own aspect: its 480 × 272 frame. */
@@ -113,12 +155,94 @@ const TILT_CHOICES = Object.keys(TILT_RATES);
  */
 const LEVEL_OFFSET = 0x14;
 
+/**
+ * Setting the camera up (EU 0x08812A08): the level back on 3, with two
+ * fields after it. The immediate is masked: FUComplete changes it.
+ */
+const START_SIGNATURE = [0x24030003, 0xa2030014, 0xa2000a80, 0xae000a7c].map(maskWord);
+
+/**
+ * The code of the camera's three tests, as the game has it. `blob/camera.c`
+ * writes over each one's first `TEST_WORDS` words and expects them exactly;
+ * the signatures made from them mask the offsets and calls.
+ *
+ * - The sweep against the stage in game_sub (EU 0x09C3AAA8): its registers
+ *   saved, then its arguments kept, and its first call.
+ * - The push out of the stage in game_sub (EU 0x09C36AA8): its first words.
+ * - The ground under the eye in the EBOOT (EU 0x0888E5B8): game_sub's ground
+ *   query at the eye, from 150 higher where the hunter stands above the
+ *   ground there; all of it, its global and calls masked.
+ */
+export const SWEEP_CODE = [
+  0x27bdff80, 0xafbf003c, 0xafbe0038, 0xafb70034, 0xafb60030, 0xafb5002c, 0xafb40028, 0xafb30024,
+  0xafb20020, 0xafb1001c, 0xafb00018, 0xe7b40010, 0x00a08021, 0x00e0a021, 0x46006506, 0x01009821,
+  0x0080a821, 0x27a50070, 0x0e70e954, 0x02003821, 0x04430003, 0x02a02021,
+];
+export const PUSH_CODE = [
+  0x27bdff60, 0xafbf000c, 0xafb10008, 0xafb00004, 0x00a08821, 0x00c08021, 0x27a20040, 0xd0068080,
+  0xf8400000, 0xc4e10008, 0xc7a00048, 0x3c0241f0, 0xafa20050, 0x46000900,
+];
+export const GROUND_CODE = [
+  0x27bdffe0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x3c0209d2, 0x8c44a060, 0x00c08021, 0x0e70f680,
+  0x00a08821, 0xc6010204, 0x4600083e, 0x00000000, 0x45020003, 0x27a50010, 0x1000000c, 0x8fbf000c,
+  0xda200000, 0xf8a00000, 0x3c024316, 0x44820000, 0xc7a10014, 0x3c0209d2, 0x8c44a060, 0x46000800,
+  0x0e70f680, 0xe7a00014, 0x8fbf000c, 0x8fb10008, 0x8fb00004, 0x03e00008, 0x27bd0020,
+];
+/** How many words of each the blob writes over (`TEST_WORDS` in `blob/camera.c`). */
+export const TEST_WORDS = 3;
+
+/** `at`, found in `segment` of `buf`, if the code there starts with `code`'s first words exactly. */
+function exactStart(buf: Buffer, segment: Segment, at: number | null | undefined, code: number[]) {
+  if (at == null) return null;
+  const offset = segment.offset + (at - segment.vaddr);
+  for (let k = 0; k < TEST_WORDS; k++)
+    if (buf.readUInt32LE(offset + k * 4) !== code[k]) return null;
+  return at;
+}
+
+/**
+ * The camera's sweep and push against the stage in `gameSub`, by their code:
+ * null where one isn't found, is found twice, or doesn't start as the blob
+ * expects.
+ */
+export function findCameraWalls(gameSub: OvlFile): { sweep: number | null; push: number | null } {
+  const buf = gameSub.reader.buf;
+  const segment = { offset: 0, vaddr: gameSub.loadBase, size: buf.length & ~3 };
+  const [sweep, push] = findUnique(buf, segment, [
+    SWEEP_CODE.map(maskWord),
+    PUSH_CODE.map(maskWord),
+  ]);
+  return {
+    sweep: exactStart(buf, segment, sweep, SWEEP_CODE),
+    push: exactStart(buf, segment, push, PUSH_CODE),
+  };
+}
+
+/**
+ * In one pass over `eboot`'s code `segment`: the camera setup's `addiu v1,
+ * zero, 3`, and the camera's ground under its eye (null where it doesn't
+ * start as the blob expects); each null where it isn't found once.
+ */
+export function findCameraCode(
+  eboot: Buffer,
+  segment: CodeSegment,
+): { start: number | null; ground: number | null } {
+  const [start, ground] = findUnique(eboot, segment, [START_SIGNATURE, GROUND_CODE.map(maskWord)]);
+  return { start: start ?? null, ground: exactStart(eboot, segment, ground, GROUND_CODE) };
+}
+
+/** The camera setup's `addiu v1, zero, 3` in `eboot`'s code `segment`, or null. */
+export const findCameraStart = (eboot: Buffer, segment: CodeSegment): number | null =>
+  findCameraCode(eboot, segment).start;
+
 /** Whether any camera option is off the game's own. */
 export const cameraOn = (settings: WhetstoneSettings) =>
+  settings["camera.throughWalls"] ||
   settings["camera.aspect"] !== "16:9" ||
   settings["camera.fov"] !== "normal" ||
   settings["camera.distance"] !== "normal" ||
-  settings["camera.tilt"] !== "steps";
+  settings["camera.tilt"] !== "steps" ||
+  settings["camera.startTilt"] !== "level";
 
 /**
  * The projection update, `updateProjection(renderer)` (EU 0x08815348, JP
@@ -200,6 +324,8 @@ export function prepareCamera(
   vanillaEboot: Buffer,
   settings: WhetstoneSettings,
   sites: HookSites | string,
+  /** game_sub, for the camera's tests against the stage; null where it wasn't read. */
+  gameSub: OvlFile | null = null,
 ): Record<string, number> | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
@@ -208,6 +334,8 @@ export function prepareCamera(
   const found = findProjectionUpdate(vanillaEboot);
   if (typeof found === "string") return found;
   const blob: Record<string, number> = {};
+  const walls = gameSub ? findCameraWalls(gameSub) : { sweep: null, push: null };
+  const code = findCameraCode(vanillaEboot, segment);
   if (typeof sites !== "string") {
     const time = findImports(vanillaEboot, segment).get(SYSTEM_TIME_LOW_NID);
     if (time === undefined) return "this EBOOT doesn't import sceKernelGetSystemTimeLow";
@@ -228,6 +356,14 @@ export function prepareCamera(
     rf_camera_fov: FOV_CHOICES.indexOf(settings["camera.fov"]) + 1,
     rf_camera_distance: DISTANCE_CHOICES.indexOf(settings["camera.distance"]) + 1,
     rf_camera_tilt: TILT_CHOICES.indexOf(settings["camera.tilt"]) + 1,
+    // 1 where the setup isn't found: the starting tilt stays off.
+    rf_camera_start: code.start ?? 1,
+    rf_camera_start_tilt: START_TILTS.indexOf(settings["camera.startTilt"]) + 1,
+    // 1 where any isn't found: the camera keeps to the game's walls.
+    rf_camera_sweep: walls.sweep ?? 1,
+    rf_camera_push: walls.push ?? 1,
+    rf_camera_ground: code.ground ?? 1,
+    rf_camera_through: settings["camera.throughWalls"] ? 2 : 1,
   };
 }
 
@@ -256,12 +392,28 @@ export function cameraReport(
     if (hud === null && settings["camera.hudEdges"] && aspectFactor(ratio) < 1) {
       notes.push("In a quest, the HUD sits at the top and bottom of the screen.");
     }
+    if (hud === null && settings["camera.hudWidth"] > 0 && aspectFactor(ratio) > 1) {
+      notes.push(
+        `In a quest, the HUD sits ${settings["camera.hudWidth"]}% of the way out from 16:9's sides to the screen's.`,
+      );
+    }
   }
   if (fov !== 1) notes.push(`Field of view ×${fov}: ${high.toFixed(1)}° high.`);
   const blob = (what: string) =>
     `${what} isn't in this image: it's blob code, and the code loader isn't on this disc.`;
   if (distance !== 1) {
     notes.push(linked ? `Camera ×${distance} as far back.` : blob("Camera distance"));
+  }
+  if (settings["camera.throughWalls"]) {
+    notes.push(
+      linked
+        ? "The camera goes through walls, rock and hills rather than moving in front of them or up over them."
+        : blob("Through walls"),
+    );
+  }
+  const start = settings["camera.startTilt"];
+  if (start !== "level") {
+    notes.push(linked ? `The camera starts on the ${start} tilt step.` : blob("Starting tilt"));
   }
   if (tilt) {
     notes.push(
@@ -290,7 +442,7 @@ export function prepareCameraCode(plan: LoaderPlan) {
   plan.cameraFound = !game.eboot
     ? "the EBOOT wasn't loaded"
     : cameraWanted || typeof sites !== "string"
-      ? prepareCamera(game.eboot, settings, sites)
+      ? prepareCamera(game.eboot, settings, sites, game.gameSub?.ovl ?? null)
       : null;
   const found = plan.cameraFound;
   if (typeof found === "string") {

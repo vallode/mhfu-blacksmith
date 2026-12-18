@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { Edits } from "../src/edits.js";
 import { loadGame } from "../src/game/load.js";
 import { applyMods } from "../src/mods.js";
 import { findHitSite } from "../src/patches/game-hooks.js";
 import { woundObjects } from "../src/patches/wounds.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
-import { memorySource } from "./fixtures.js";
-import { HUD, HUNTER, bootBlob } from "./game.js";
-import { realDisc } from "./real-discs.js";
+import { HUD, HUNTER, SAVE, bootBlob } from "./game.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const GAME_TASK = 0x09a5f200;
 const RENDERER = 0x09998d30;
@@ -253,7 +251,9 @@ function quest({ mesh = true, pad = 0 } = {}) {
     const texgen = c.slice(gen + 1, gen + 13).map(geFloat);
     const baked = c.includes(0xc0000101);
     const calls = c.filter((w) => w >>> 24 === 0x0a);
-    return { commands: c, at, texture, texgen, baked, calls };
+    const load = c.findIndex((w) => w >>> 24 === 0xb0);
+    const clut = ((c[load]! & 0xffffff) | ((c[load + 1]! & 0x0f0000) << 8)) >>> 0;
+    return { commands: c, at, texture, texgen, baked, calls, clut };
   };
   const woundAt = () => drawn()?.at ?? null;
   /** The species' hitzone table: the monster's is `table`; each hitbox's row its part's, cut as given. */
@@ -428,6 +428,41 @@ test("a wound heals after a minute, fading, longer on a part slow to flinch", ()
   assert.equal(lasts(300), 1799 + 900, "30 s more for each 100 over");
 });
 
+test("a wound doesn't heal or drip while the game is paused or photo mode has it stopped", () => {
+  const PAUSE = SAVE + 0x6af1a;
+  /** Where the blood's drops are drawn: their vertices' words. */
+  const blood = (q: ReturnType<typeof quest>) => {
+    const c = q.drawn()!.commands;
+    const words: number[] = [];
+    let base = 0;
+    c.forEach((w, k) => {
+      if (w >>> 24 === 0x10) base = (w & 0x0f0000) << 8;
+      if (w >>> 24 === 0x04 && (w & 0xffff) === 24) {
+        const at = (base | (c[k - 1]! & 0xffffff) | 0x40000000) >>> 0;
+        for (let j = 0; j < 24 * 4; j++) words.push(q.cpu.u32(at + j * 4));
+      }
+    });
+    return words;
+  };
+  for (const paused of [1, 2]) {
+    const q = quest();
+    q.flinch(1, 3);
+    q.wait(1700);
+    const drops = blood(q);
+    assert.ok(drops.length > 0, "it drips");
+    q.cpu.setU8(PAUSE, paused);
+    q.wait(2000);
+    assert.equal(q.woundAt(), 1000, `still open, paused with ${paused}`);
+    blood(q);
+    assert.deepEqual(blood(q), drops, "its blood still");
+    q.cpu.setU8(PAUSE, 0);
+    q.wait(990); // 1800 + 900 for a threshold of 300: 10 frames from healing
+    assert.notEqual(q.woundAt(), null, "time runs again from where it stopped");
+    q.wait(10);
+    assert.equal(q.woundAt(), null, "and it heals");
+  }
+});
+
 test("a part of hide is scored, one of shell (its softest cut under 35) cracks", () => {
   const texture = (q: ReturnType<typeof quest>) => {
     q.flinch(1, 3);
@@ -515,10 +550,89 @@ test("monsters with one counter for the whole body, or none, aren't wounded", ()
   assert.equal(q.woundAt(), 0, "mode 9 has a counter a part too");
 });
 
-test("a dead monster's wound goes", () => {
+test("a slain monster keeps its wound, healing no more, and its flinches no longer count", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.hit(1);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.woundAt(), 1000);
+  q.wait(5000);
+  assert.equal(q.woundAt(), 1000, "past when it would have healed");
+  q.flinch(1, 1);
+  assert.equal(q.damage(1), 0, "no burst on a carcass");
+  assert.equal(q.woundAt(), 1000);
+  q.cpu.setU8(MONSTER + 0x582 + 8, 0);
+  q.frame();
+  assert.equal(q.woundAt(), 1000, "its flinch counts falling don't make it another monster");
+});
+
+test("a wound fading as the monster dies comes back to its fullest", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.wait(2690); // 10 frames from healing: 1800 + 900 for a threshold of 300
+  /** Its palette's darkest shade's red: 255 is no mark, lower is deeper. */
+  const red = () => {
+    const d = q.drawn();
+    assert.ok(d, "drawn");
+    return q.cpu.u32((d.clut | 0x40000000) + 2 * 4) & 0xff;
+  };
+  const fading = red();
+  assert.ok(fading > 200, `nearly healed: ${fading}`);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.wait(100);
+  const kept = red();
+  assert.equal(kept, 80, "at its fullest: 0x3c, 90% of the way from white");
+});
+
+test("a slain monster with no wound has none, and no flinch opens one", () => {
+  const q = quest();
+  q.flinch(1, 2);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.flinch(1, 3);
+  assert.equal(q.woundAt(), null);
+});
+
+test("a burst that kills leaves the wound on the carcass", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.hit(1);
+  q.frame(1); // the burst
+  assert.equal(q.damage(1), 400);
+  q.cpu.setU16(MONSTER + 0x2e4, 0); // its damage killed it
+  q.frame();
+  q.wait(40);
+  assert.equal(q.woundAt(), 1000, "after the burst's bleed too");
+});
+
+test("a burst that doesn't kill closes the wound, though the monster dies later", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.frame(1);
+  q.wait(20);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.woundAt(), null);
+});
+
+test("a killing hit that flinches the wounded part bleeds it, and the wound stays", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.hit(1);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame(1); // dies and flinches the same frame
+  assert.equal(q.damage(1), 0, "no burst damage on the dead");
+  assert.equal(q.woundAt(), 1000);
+  q.wait(40);
+  assert.equal(q.woundAt(), 1000);
+});
+
+test("a slain monster's slot taken by one with health starts afresh", () => {
   const q = quest();
   q.flinch(1, 3);
   q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame();
+  q.cpu.setU16(MONSTER + 0x2e4, 1000);
   q.frame();
   assert.equal(q.woundAt(), null);
 });
@@ -628,7 +742,7 @@ test("a scene draw that isn't the game's own is left alone, and ours goes in onc
 
 const eu = realDisc("EU");
 test("EU: monster wounds go in, with the hits through hook 7", { skip: eu.skip }, async () => {
-  const source = new OverlaySource(memorySource(readFileSync(eu.path)));
+  const source = openDisc(eu.path);
   const game = await loadGame(source, new PatchableImage(source).iso);
   const sub = game.gameSub.ovl;
   const site = findHitSite(sub.reader.buf, sub.loadBase);

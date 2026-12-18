@@ -17,6 +17,7 @@ const HUNTER = 0x09b30000;
 const QUEST_GLOBAL = 0x09b90000;
 const QUEST = 0x09b91000;
 const NODES = 0x09b50000;
+const NODES_B = 0x09b58000;
 const TABLES = 0x09b60000;
 const NODES_FN = 0x0890f000;
 const TABLE_FN = 0x0890f100;
@@ -126,10 +127,11 @@ function gathering({
   const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[k]! >>> 0;
 
+  let nodes = NODES;
   cpu.native.set(NODES_FN, () => {
     assert.equal(arg(4), QUEST);
     assert.equal(arg(5), AREA);
-    return NODES;
+    return nodes;
   });
   cpu.native.set(TABLE_FN, () => TABLES + (arg(5) & 0xff) * 0x100);
   let seen: number[] = [];
@@ -159,20 +161,21 @@ function gathering({
   own(...owned);
 
   /** A node list of `n` nodes; each gets 24 bytes, then the x == -1 end. */
-  const setNodes = (nodes: { count: number; kind: number; index: number }[]) => {
-    nodes.forEach((node, k) => {
-      const base = NODES + k * 24;
-      cpu.fill(base, 24, 0);
-      cpu.setU32(base, 0x41200000); // x
-      cpu.setU16(base + 0x10, node.index);
-      cpu.setU16(base + 0x12, node.count);
-      cpu.setU16(base + 0x14, node.kind);
-      cpu.setU16(base + 0x16, 1);
+  const setNodes = (list: { count: number; kind: number; index: number }[], base = NODES) => {
+    nodes = base;
+    list.forEach((node, k) => {
+      const at = base + k * 24;
+      cpu.fill(at, 24, 0);
+      cpu.setU32(at, 0x41200000); // x
+      cpu.setU16(at + 0x10, node.index);
+      cpu.setU16(at + 0x12, node.count);
+      cpu.setU16(at + 0x14, node.kind);
+      cpu.setU16(at + 0x16, 1);
     });
-    cpu.setU32(NODES + nodes.length * 24, 0xbf800000); // x == -1.0
+    cpu.setU32(base + list.length * 24, 0xbf800000); // x == -1.0
   };
-  const count = (k = 0) => cpu.u16(NODES + k * 24 + 0x12);
-  const setCount = (value: number, k = 0) => cpu.setU16(NODES + k * 24 + 0x12, value);
+  const count = (k = 0, base = NODES) => cpu.u16(base + k * 24 + 0x12);
+  const setCount = (value: number, k = 0, base = NODES) => cpu.setU16(base + k * 24 + 0x12, value);
 
   const setTable = (index: number, entries: Entry[]) => {
     const base = TABLES + index * 0x100;
@@ -197,10 +200,11 @@ function gathering({
     frame: () => cpu.call(hooks.stubs[0]!, [HUD]),
     hud: () => cpu.call(hooks.stubs[1]!, [HUD]),
     rewards: () => cpu.call(hooks.stubs[3]!, [0]),
+    load: () => g.hook(3, 0),
     roll: (index = 0) => cpu.call(hooks.calls[9]!, [QUEST, index]) >>> 0,
     /** A grab: the node drops to 0, then the next frame. */
-    gather: (k = 0) => {
-      setCount(0, k);
+    gather: (k = 0, base = NODES) => {
+      setCount(0, k, base);
       return cpu.call(hooks.stubs[0]!, [HUD]);
     },
   };
@@ -253,6 +257,49 @@ test("Master Surveyor refills a point once a quest, mining included", () => {
   assert.equal(g.count(0), 3);
 });
 
+test("a failed or abandoned quest's stale refill is cleared by the next quest load", () => {
+  const g = gathering({ owned: ["Master Surveyor"] });
+  g.setNodes([{ count: 2, kind: KIND_HAND, index: 0 }]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 2, "refilled once");
+
+  // The abandoned quest never reached rewards; the next quest loads the same node with the same
+  // start count, not above the last seen count.
+  g.load();
+  g.setCount(2, 0);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 2, "the new quest gets its refill");
+});
+
+test("a failed or abandoned quest's stale extra gather is cleared by the next quest load", () => {
+  const g = gathering({ owned: ["Green Thumb"] });
+  g.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 1, "the extra gather");
+
+  g.load();
+  g.setCount(1, 0);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 1, "the new quest gets its extra gather");
+});
+
+test("the tracked node table is cleared by a quest load even when it was full", () => {
+  const g = gathering({ owned: ["Master Surveyor"] });
+  const nodes = Array.from({ length: 96 }, () => ({ count: 1, kind: KIND_HAND, index: 0 }));
+  g.setNodes(nodes);
+  g.frame(); // tracks all 96 without rewards ever firing
+
+  g.load();
+  g.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }], NODES_B);
+  g.frame();
+  g.gather(0, NODES_B);
+  assert.equal(g.count(0, NODES_B), 1, "a fresh node is tracked after the load");
+});
+
 test("Green Thumb gives one more hand gather, once a point; not mining", () => {
   const g = gathering({ owned: ["Green Thumb"] });
   g.setNodes([
@@ -300,6 +347,44 @@ test("Bone Picker and Honey Hands read the point's table, and only theirs", () =
   assert.equal(h.count(0), 1, "a honey point gives one more");
   h.gather(1);
   assert.equal(h.count(1), 0, "a bone point doesn't");
+});
+
+test("Truffle Snout gives one more gather at a point whose likeliest item is a mushroom", () => {
+  const g = gathering({ owned: ["Truffle Snout"] });
+  g.setNodes([
+    { count: 1, kind: KIND_HAND, index: 0 },
+    { count: 1, kind: KIND_HAND, index: 1 },
+    { count: 1, kind: KIND_HAND, index: 2 },
+    { count: 1, kind: KIND_MINE, index: 3 },
+  ]);
+  g.setTable(0, [
+    [30, 163], // Herb
+    [70, 177], // Blue Mushroom
+  ]);
+  g.setTable(1, [
+    [70, 163], // Herb
+    [30, 175], // Special Mushroom: there, but not the point's likeliest
+  ]);
+  g.setTable(2, [[100, 1200]]); // Wyvernshroom
+  g.setTable(3, [[100, 177]]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 1, "a mushroom point gives one more");
+  g.gather(0);
+  assert.equal(g.count(0), 0, "only one more");
+  g.gather(1);
+  assert.equal(g.count(1), 0, "a herb point with a mushroom in it doesn't");
+  g.gather(2);
+  assert.equal(g.count(2), 1, "G Rank's mushrooms count");
+  g.gather(3);
+  assert.equal(g.count(3), 0, "not a hand point");
+
+  const unowned = gathering({ owned: ["Bone Picker"] });
+  unowned.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+  unowned.setTable(0, [[100, 177]]);
+  unowned.frame();
+  unowned.gather(0);
+  assert.equal(unowned.count(0), 0, "unowned");
 });
 
 test("Keen Eye doubles rare herbs and mushrooms only, and puts the table back", () => {

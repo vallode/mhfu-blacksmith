@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PERKS_OFF } from "./perks-externs.js";
+import { PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
+import { RUN_WORDS, findRun } from "../src/patches/perks-motion.js";
+import { openDisc, realDisc } from "./real-discs.js";
 import { HUD, bootBlob } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
 import { perkSaveBit } from "./perks-route.js";
@@ -16,13 +20,14 @@ const HUNTER = 0x09b30000;
 const SPOT = 0x09b60000;
 const CAMERA_GLOBAL = 0x08a631b0;
 const CAMERA = 0x09b70000;
-const RUN_A = 0x09b71000;
-const RUN_B = 0x09b71004;
+const RUN = 0x09b71000;
 const DCACHE = 0x0890e070;
 const ICACHE = 0x0890e080;
-/** The run's two original 5.0 `lui` words, and the 6.25 Sprinter writes. */
-const RUN_STEP_OFF = 0x3c0340a0;
-const RUN_STEP_ON = 0x3c0340c8;
+/** The run's words as the game has them, and as Sprinter writes them: 2.5 to 3.125, 5.0 to 6.25. */
+const RUN_GAME = RUN_WORDS.map(([, word]) => word);
+const RUN_FAST = [0x3c024048, 0x3c024048, 0x3c024048, 0x3c024048, 0x3c0340c8, 0x3c0340c8];
+/** A word PPSSPP before 2.0 leaves where a compiled block starts. */
+const EMUHACK = 0x68000123;
 /** Our three calls, at the start of the calls array: the two motion starts, then the skill check. */
 const MOTION_SITE = FIRST_CALL_SITE;
 const TAIL = 0;
@@ -49,8 +54,7 @@ const EXTERNS = {
   rf_perks_motion: 1,
   rf_perks_motion_site: MOTION_SITE,
   rf_perks_motion_find_spot: FIND_SPOT,
-  rf_perks_motion_run_a: RUN_A,
-  rf_perks_motion_run_b: RUN_B,
+  rf_perks_motion_run: RUN,
   rf_perks_motion_camera: CAMERA_GLOBAL,
   rf_perks_motion_hunter: 0xa84,
   sceKernelDcacheWritebackAll: DCACHE,
@@ -68,6 +72,9 @@ const at = (name: string) => {
   return k;
 };
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
+const PERKS = saved("perks");
+/** Its starter perks, owned by their own bits. */
+const STARTER_PERKS = saved("starter_perks");
 
 const f32 = (value: number): number => {
   const bytes = Buffer.alloc(4);
@@ -123,8 +130,10 @@ function world(extra: Record<string, number> = {}) {
 
   cpu.setU32(CAMERA_GLOBAL, CAMERA);
   cpu.setU32(CAMERA + 0xa84, HUNTER);
-  cpu.setU32(RUN_A, RUN_STEP_OFF);
-  cpu.setU32(RUN_B, RUN_STEP_OFF);
+  const setRun = (words: readonly number[]) =>
+    RUN_WORDS.forEach(([at], k) => cpu.setU32(RUN + at, words[k]!));
+  setRun(RUN_GAME);
+  cpu.setU32(HUNTER + 0x69c, f32(1.0));
   cpu.setU32(HUNTER + 0x94, f32(2.0));
   cpu.setU32(HUNTER + 0xd4, f32(2.0));
   cpu.setU32(HUNTER + 0x414, 60);
@@ -155,7 +164,10 @@ function world(extra: Record<string, number> = {}) {
     cpu.setU16(SPOT + 0x12, 2);
     cpu.setU16(SPOT + 0x14, kind);
   };
-  const action = (id: number) => cpu.setU8(HUNTER + 0x299, id);
+  const action = (id: number, group = 0) => {
+    cpu.setU8(HUNTER + 0x298, group);
+    cpu.setU8(HUNTER + 0x299, id);
+  };
   const timer = () => cpu.u32(HUNTER + 0x414);
   const rateA = () => readF32(cpu, HUNTER + 0x94);
   const rateB = () => readF32(cpu, HUNTER + 0xd4);
@@ -184,8 +196,10 @@ function world(extra: Record<string, number> = {}) {
     motions: () => motions,
     skills: () => skills,
     invalidations: () => invalidations,
-    runA: () => cpu.u32(RUN_A),
-    runB: () => cpu.u32(RUN_B),
+    run: () => RUN_WORDS.map(([at]) => cpu.u32(RUN + at)),
+    setRun,
+    speed: () => readF32(cpu, HUNTER + 0x69c),
+    questLoad: () => cpu.call(g.blob.symbols.get("rf_hook3")!, [0]),
   };
 }
 
@@ -219,7 +233,7 @@ test("Kirin Lore speeds a Kirin carve: rates and timer together", () => {
 test("a Field Guide is half as much faster as a Lore", () => {
   const w = world();
   w.spot({ pointer: 101 });
-  w.own("Field Guide: 1 Star");
+  w.own("Field Guide: Village 1-2");
   w.action(124);
   assert.equal(w.motionStart(TAIL), 1);
   assert.equal(w.timer(), 52, "60 / 1.15");
@@ -231,14 +245,14 @@ test("a Field Guide is half as much faster as a Lore", () => {
 test("a guide's Sighting row names the monster, not the Lore that hangs off it", () => {
   const w = world();
   w.spot({ pointer: 102 });
-  w.own("Field Guide: 2 Stars");
+  w.own("Field Guide: Village 5-6");
   w.action(74);
   w.motionStart(BODY);
-  assert.equal(w.timer(), 52, "Rathian is a 2-star island");
+  assert.equal(w.timer(), 52, "Rathian is an island on the Village 5-6 row");
   w.frame();
   assert.ok(Math.abs(w.rateA() - 2.3) < 1e-6);
 
-  // Kirin is only a Lore, not an island on the 3-to-5-star row.
+  // Kirin is only a Lore on the same row, not an island with a Sighting.
   w.spot({ pointer: 100 });
   w.action(74);
   w.cpu.setU32(HUNTER + 0x414, 60);
@@ -329,68 +343,103 @@ test("a quest load forgets the carve being played", () => {
   assert.equal(w.rateA(), 2.0);
 });
 
-test("Quick Sheathe raises the sheathe's rates, never lowering a faster one", () => {
+test("Quick Sheathe sets the hunter's speed to 1.3 while the sheathe runs", () => {
   const w = world();
   w.action(5);
   w.frame();
-  assert.equal(w.rateA(), 2.0, "not owned");
+  assert.equal(w.speed(), 1.0, "not owned");
 
   w.own("Quick Sheathe");
   w.frame();
-  assert.ok(Math.abs(w.rateA() - 2.6) < 1e-6);
-  assert.ok(Math.abs(w.rateB() - 2.6) < 1e-6);
+  assert.ok(Math.abs(w.speed() - 1.3) < 1e-6, "the animator's 2.0 becomes 2.6");
+  assert.equal(w.rateA(), 2.0, "the rates are the animator's to set");
+  assert.equal(w.rateB(), 2.0);
 
-  w.cpu.setU32(HUNTER + 0x94, f32(2.8));
-  w.cpu.setU32(HUNTER + 0xd4, f32(2.8));
+  w.cpu.setU32(HUNTER + 0x69c, f32(2.0));
   w.frame();
-  assert.ok(Math.abs(w.rateA() - 2.8) < 1e-6);
+  assert.equal(w.speed(), 2.0, "a faster speed the game set is never lowered");
+
+  w.cpu.setU32(HUNTER + 0x69c, f32(1.0));
+  w.action(0);
+  w.frame();
+  assert.equal(w.speed(), 1.0, "another action");
+
+  w.action(5, 1);
+  w.frame();
+  assert.equal(w.speed(), 1.0, "action 5 of another group isn't the sheathe");
 });
 
-test("Sprinter rewrites the run's step and raises its rates only when owned", () => {
+test("Field Sharpening raises the whetstone's rates in action group 0 only", () => {
+  const w = world();
+  w.action(97);
+  w.frame();
+  assert.equal(w.rateA(), 2.0, "not owned");
+
+  // A starter perk: bit 4 of starter_perks (ST_SHARPENING, `blob/perks.c`).
+  w.cpu.setU16(STARTER_PERKS, 1 << 4);
+  w.action(97, 2);
+  w.frame();
+  assert.equal(w.rateA(), 2.0, "action 97 of another group");
+
+  w.action(97);
+  w.frame();
+  assert.equal(w.rateA(), 2.5);
+  assert.equal(w.rateB(), 2.5);
+  assert.equal(w.speed(), 1.0, "the sharpening's motion is clamped, not scaled");
+});
+
+test("Sprinter writes the run's rate and step words only when owned", () => {
   const w = world();
   w.action(31);
   w.frame();
-  assert.equal(w.runA(), RUN_STEP_OFF);
-  assert.equal(w.runB(), RUN_STEP_OFF);
-  assert.equal(w.invalidations(), 0, "nothing written");
-  assert.equal(w.rateA(), 2.0);
+  assert.deepEqual(w.run(), RUN_GAME, "the game's words");
+  assert.equal(w.invalidations(), 1, "written once, on the quest's first frame");
+  w.frame();
+  assert.equal(w.invalidations(), 1, "and not again");
 
   w.own("Sprinter");
   w.frame();
-  assert.equal(w.runA(), RUN_STEP_ON);
-  assert.equal(w.runB(), RUN_STEP_ON);
-  assert.equal(w.invalidations(), 1, "the I-cache is dropped once");
-  assert.ok(Math.abs(w.rateA() - 3.125) < 1e-6);
-  assert.ok(Math.abs(w.rateB() - 3.125) < 1e-6);
+  assert.deepEqual(w.run(), RUN_FAST);
+  assert.equal(w.invalidations(), 2, "the I-cache is dropped once");
+  assert.equal(w.rateA(), 2.0, "the run's own code sets its rates");
 
   w.frame();
-  assert.equal(w.invalidations(), 1, "already 6.25: no write");
+  assert.equal(w.invalidations(), 2, "already written: no write");
 
   w.disown("Sprinter");
   w.frame();
-  assert.equal(w.runA(), RUN_STEP_OFF);
-  assert.equal(w.runB(), RUN_STEP_OFF);
-  assert.equal(w.invalidations(), 2);
+  assert.deepEqual(w.run(), RUN_GAME);
+  assert.equal(w.invalidations(), 3);
 });
 
-test("Sprinter puts its step back after the run code loads again", () => {
+test("Sprinter never reads the run's words back", () => {
   const w = world();
-  w.action(31);
   w.own("Sprinter");
   w.frame();
-  assert.equal(w.runA(), RUN_STEP_ON);
+  assert.equal(w.invalidations(), 1);
 
-  // A reloaded game_task has the game's 5.0 words again.
-  w.cpu.setU32(RUN_A, RUN_STEP_OFF);
-  w.cpu.setU32(RUN_B, RUN_STEP_OFF);
+  // PPSSPP before 2.0 shows its own word where a compiled block starts.
+  w.setRun(RUN_FAST.map((word, k) => (k === 3 || k === 5 ? EMUHACK : word)));
+  for (let k = 0; k < 5; k++) w.frame();
+  assert.equal(w.invalidations(), 1, "no write each frame");
+});
+
+test("Sprinter writes its words again after a quest load", () => {
+  const w = world();
+  w.own("Sprinter");
   w.frame();
-  assert.equal(w.runA(), RUN_STEP_ON);
-  assert.equal(w.runB(), RUN_STEP_ON);
+  assert.deepEqual(w.run(), RUN_FAST);
+
+  // A new game_task has the game's words again.
+  w.setRun(RUN_GAME);
+  w.questLoad();
+  w.frame();
+  assert.deepEqual(w.run(), RUN_FAST);
   assert.equal(w.invalidations(), 2);
 });
 
-test("Sprinter with no first run word writes nothing and raises no rate", () => {
-  const w = world({ rf_perks_motion_run_a: 0 });
+test("Sprinter with no run found writes nothing", () => {
+  const w = world({ rf_perks_motion_run: 0 });
   w.own("Sprinter");
   w.cpu.setU32(0, 0x12345678);
   w.cpu.native.set(0, () => {
@@ -399,8 +448,24 @@ test("Sprinter with no first run word writes nothing and raises no rate", () => 
   w.action(31);
   w.frame();
   assert.equal(w.cpu.u32(0), 0x12345678, "nothing written through 0");
-  assert.equal(w.runB(), RUN_STEP_OFF, "the other word stays");
+  assert.deepEqual(w.run(), RUN_GAME);
   assert.equal(w.invalidations(), 0, "no cache dropped");
-  assert.equal(w.rateA(), 2.0, "no rate raised");
-  assert.equal(w.rateB(), 2.0);
 });
+
+test("Sprinter with the run outside RAM writes nothing", () => {
+  const w = world({ rf_perks_motion_run: 0x0bfffff0 });
+  w.own("Sprinter");
+  w.frame();
+  assert.equal(w.invalidations(), 0);
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(`${region}: the run's words Sprinter writes are found`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const run = findRun(game.gameTask);
+    assert.notEqual(run, 0);
+    if (region === "EU") assert.equal(run, 0x09a9e188);
+  });
+}

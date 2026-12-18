@@ -11,13 +11,14 @@
  * as triangle strips; where the floor under it is missing or outside the
  * zone's heights (the hunter couldn't set it off there) the glow tapers off.
  * Every frame the strips are drawn in the 3D scene, tested against its depth,
- * by an object of ours that goes last among the solid things, as the hunter's
- * silhouette's does (silhouette.c). What's drawn is added to the scene as
- * its own colour times ours (a grey), so each pixel of ground is only made
- * brighter.
+ * by an object of ours that goes after all the ground, as the hunter's
+ * silhouette's goes after the solid things (silhouette.c). What's drawn is
+ * added to the scene as its own colour times ours (a grey), so each pixel of
+ * ground is only made brighter.
  *
  * Built with the FPU (single precision only), like hitboxes.c.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 
@@ -55,9 +56,14 @@ extern const u8 rf_exits_mode[];
 #define MAX_TRIANGLES 512    /* a cell's, at most */
 
 
-/* The scene, as silhouette.c has it. */
-#define SOLID 5
-#define BUCKETS 32
+/*
+ * The scene's layer the glow goes last in, with its buckets. Not the solid
+ * things' (5, silhouette.c): a stage's second model, its water and the wet sand
+ * by it, is drawn here, over anything before. On the Jungle's sandbar by day,
+ * between areas 3 and 10, that's all the ground there is.
+ */
+#define GROUND 6
+#define BUCKETS 8
 #define MAX_OBJECTS 256
 
 /* GE commands: the number in the top byte. */
@@ -131,6 +137,7 @@ static struct {
   u8 zone;
 } runs[MAX_RUNS];
 static u32 run_count, vertex_count, zone_count, ticks;
+static u8 *save;
 static const u8 *zone_list;
 
 static u32 chosen(void) {
@@ -445,7 +452,7 @@ static u32 *strip(u32 *out, u32 first, u32 count) {
 /* Our object's draw, called by the game with the object in $a0, which it takes none of. */
 static void draw_glow(void) {
   const float *view = (const float *)(*rf_exits_camera + CAMERA_VIEW);
-  ticks++;
+  if (rf_played(save)) ticks++; /* the glow holds its breath behind the pause */
   light();
   u32 *out = *rf_exits_list;
   *out++ = OFFSET;
@@ -496,14 +503,14 @@ static struct node node = {vtable, 0, 0, 0.0f};
 
 static u8 *seen; /* the hunter, from the quest's frame to its scene */
 
-/* The scene's draw: lays the area's glow, and puts our object last among the solid things. */
+/* The scene's draw: lays the area's glow, and puts our object after all the ground. */
 static void scene(u8 *arg) {
   const struct rf_menu *m = (const struct rf_menu *)arg;
   if (m->game != rf_exits_draw) return;
   const u8 *hunter = seen;
   seen = 0;
   if (!hunter) return;
-  struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
+  struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + GROUND * 4);
   if (!buckets) return;
   hunter_x = *(const float *)(hunter + UNIT_X);
   hunter_z = *(const float *)(hunter + UNIT_Z);
@@ -542,9 +549,9 @@ static const struct rf_setting setting = {
     RF_GROUP_HUD,
 };
 
-void rf_area_exits_init(u32 reason, u8 *save) {
+void rf_area_exits_init(u32 reason, u8 *s) {
   (void)reason;
-  (void)save;
+  save = s;
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_MENU, scene);
   if (rf_add_setting) rf_add_setting(&setting);

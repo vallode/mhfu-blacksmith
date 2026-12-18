@@ -51,32 +51,80 @@
 #define QUEST_GOALS 0x728      /* four: left, then as set; {u32 flags, u16 id, s16 count} */
 #define QUEST_TRACK 0x768      /* track 0: its record pointers first */
 
+/* A reward table (QUEST_REWARDS): REWARDS_BYTES each. */
+#define REWARDS_BYTES 8
+#define REWARDS_MAIN 0x8000  /* the main table's kind */
+#define REWARDS_DRAWS 3      /* u8 */
+/*
+ * u32: its items, an offset in the quest file: { u16 chance, u16 item, u16 amount } until a
+ * chance of 0xFFFF
+ */
+#define REWARDS_ITEMS 4
+
 /* The quest file (QUEST_FILE), and its spawn records. */
-#define QFILE_GOAL 0x6c   /* as the game reads it: {u32 flags, u16 id, s16 count} */
+#define QFILE_SUPPLIES 0x08 /* the supply list's offset: { u16 item, u16 amount } until an item of 0 */
+#define QFILE_TABLES 0x0c   /* the reward tables' offset: REWARDS_BYTES each, until a kind of 0xFFFF */
+#define QFILE_LARGE 0x14    /* the large monster tables */
+#define QFILE_SMALL 0x18    /* the small monsters' */
+#define QFILE_RANK 0x44     /* u8: 2 High Rank, 5 G Rank, else Low */
+#define QFILE_TYPE 0x4c     /* u32: 2 a delivery; QFILE_TYPE_STORY */
+#define QFILE_TYPE_STORY ((1u << 25) | (1u << 26))
+#define QFILE_FEE 0x50
+#define QFILE_REWARD 0x54   /* zenny */
+#define QFILE_PENALTY 0x58
+/* s32: the time limit in ticks, which the game's clock and Quest Info's time spent measure from */
+#define QFILE_TIME 0x5c
+#define QFILE_STRINGS 0x60  /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
+#define QFILE_ID 0x64       /* u16: the quest's ID */
+#define QFILE_STARS 0x66
+#define QFILE_GOAL 0x6c     /* two of, as the game reads them: {u32 flags, u16 id, s16 count} */
+#define QFILE_TARGET 0x70   /* the first goal's ID */
+/* the arena sets (the School's own gear): an offset, 0 on a quest the hunter brings their own to */
+#define QFILE_ARENA 0x7c
 #define SPAWN_PLACE 0x1c  /* rotation, then x, y, z */
-#define SPAWN_STATE 0x2e  /* s16: 2 to come, 1 or 4 slain, 8 captured */
+#define SPAWN_STATE 0x2e  /* s16: 2 to come, 1 or 4 slain, SPAWN_CAPTURED */
+#define SPAWN_CAPTURED 8  /* set by a capture */
 #define SPAWN_HP 0x32
 #define SPAWN_SLOT 0x34   /* the unit slot it's out in, 0xff before */
 
 /* The monster manager: up to 20 monsters in the hunter's area, large and small, and the clouds. */
-#define MANAGER_MONSTERS 0x1220  /* u8 *[20] */
+#define MANAGER_SLOTS 20
+#define MANAGER_MONSTERS 0x1220  /* u8 *[MANAGER_SLOTS] */
+#define MANAGER_CLOUD_SLOTS 32
 #define MANAGER_CLOUDS 0x108
-#define CLOUD_RADIUS 0x10        /* f32 */
+#define CLOUD_RADIUS 0x10        /* f32, after its x, y, z */
 #define CLOUD_KIND 0x16          /* u8 */
+#define CLOUD_DUNG 2             /* the kind a Dung Bomb leaves */
 #define CLOUD_AREA 0x18          /* u16 */
+
+/* Areas, by stage ID. */
+#define AREA_KITCHEN 0x0d
+#define AREA_FARM 0x2e
+#define AREA_HOUSE 0x42
+#define AREA_HALL 0x55   /* the Gathering Hall */
+#define AREA_POKKE 0x8b  /* Pokke Village */
+/*
+ * An area at or past this isn't one (0xFFFF between areas): game_task's per-stage table (EU
+ * 0x09CE5008) has this many entries.
+ */
+#define MAX_AREA 268
 
 /* The unit manager. */
 #define UNITS_SLOTS 0xc  /* 6 unit pointers, the hunter's first */
 
 /* A unit: monsters, hunters and Comrades share the layout. */
 #define UNIT_FLAGS 0x4           /* bit 0: active in the hunter's area (the map's test checks it) */
+#define UNIT_PLACE 0x40          /* f32 x, y, z: where code puts it */
 #define UNIT_JOINTS 0x190        /* its joints' array, JOINT_BYTES each */
 #define UNIT_POSITION 0x200      /* f32 x, y, z: UNIT_X, UNIT_Y, UNIT_Z */
 #define UNIT_X 0x200             /* f32 */
 #define UNIT_Y 0x204             /* f32 */
 #define UNIT_Z 0x208             /* f32 */
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
-#define UNIT_TYPE 0x1e8          /* its kind: a monster's emID */
+#define UNIT_TYPE 0x1e8          /* u8: a monster's emID, or TYPE_COMRADE */
+#define TYPE_COMRADE 12
+#define UNIT_KIND 0x1e9          /* u8: 0 for hunters and Comrades */
+#define UNIT_SCALE 0x220         /* f32: the model's size */
 /*
  * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or
  * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was, and
@@ -91,11 +139,7 @@
  */
 #define UNIT_ACTION_GROUP 0x298
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
-/*
- * u16: its area, the stage ID: 0x8B Pokke Village, 0x42 House, 0x0D Kitchen, 0x2E Farm, 0x55
- * Gathering Hall
- */
-#define UNIT_AREA 0x29a
+#define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
 /* u16: the motion record + 1000; a hunter's lower body, then upper */
 #define UNIT_MOTION 0x324
@@ -119,6 +163,7 @@ enum {
 };
 
 /* A hunter unit. */
+#define MAX_HUNTERS 4               /* in a quest */
 #define HUNTER_STEP 0x1d5
 #define HUNTER_INDEX 0x1e6          /* u16: the hunter's player slot */
 #define HUNTER_TARGET 0x2f4         /* the monster attacking it */
@@ -126,13 +171,15 @@ enum {
 #define HUNTER_TIMER 0x414          /* u32 */
 #define HUNTER_STATE 0x48c          /* u32: with HUNTER_NO_GATHER, ○ neither gathers by hand nor carves */
 #define HUNTER_NO_GATHER 0x100
-/* u8: the equipped weapon's box type: 5 a Blademaster's (melee) */
+/* u8: the equipped weapon's box type, EQUIPMENT_MELEE or EQUIPMENT_RANGED */
 #define HUNTER_WEAPON_KIND 0x4e9
 #define HUNTER_WEAPON_ID 0x4ea      /* u16: the equipped weapon's ID in its class */
+#define HUNTER_POINT 0x554          /* the interaction point it's at, in town */
 #define HUNTER_STAMINA 0x55a        /* s16 */
 /* s16: the bar's length; set at the quest's start and after a cart */
 #define HUNTER_SHARPNESS_MAX 0x60c
 #define HUNTER_STAMINA_MAX 0x62e    /* s16 */
+#define HUNTER_POUCH_SLOT 0x648     /* u16: the pouch slot in hand */
 #define HUNTER_TOOL 0x694           /* u16: the item in use */
 /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
 #define HUNTER_SHARPNESS 0x10f2
@@ -143,11 +190,19 @@ enum {
  * Guild Card crowns
  */
 #define MONSTER_SIZE 0x274
-#define MONSTER_POSTURE 0x280       /* u8: 0 on the ground, 2 in the air */
+/*
+ * u8: 0 on the ground, 2 in the air, 4 under the surface (game_task's Cephadrome and Cephalos, em14,
+ * em21, em75 and em83: in sand, water, lava or the ground). Other species burrow without it.
+ */
+#define MONSTER_POSTURE 0x280
+#define POSTURE_AIR 2
+#define POSTURE_UNDER 4
+#define MONSTER_SURFACE 0x2a0       /* f32: the height of the floor over or under it */
 #define MONSTER_DEST_AREA 0x2e0     /* u16: the area it's walking or flying to */
 #define MONSTER_DEFENSE 0x384       /* f32: the part damage's multiplier */
 #define MONSTER_PAINTED 0x3d0
 #define MONSTER_PAINT_TIME 0x3d2
+#define MONSTER_ZONES 0x481         /* s8 */
 #define MONSTER_HITS 0x482          /* s16 by hunter: changes with each hit */
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
@@ -161,16 +216,18 @@ enum {
 #define MONSTER_SEEN 0x513          /* u8: a bit per hunter */
 /* s16 by hunter: frames until it gives up if it can't see them */
 #define MONSTER_ENGAGE_TIMER 0x514
+#define MONSTER_MOVE_PRIORITY 0x53d /* u8: the standing call to move on's priority */
 #define MONSTER_ROUTE_GOAL 0x540    /* u16: the step op's remembered goal, 0xFFFF none */
+#define MONSTER_MOVE_CALL 0x544     /* u8: 1, a call to move on standing */
+#define MONSTER_MOVE_REASON 0x545   /* u8: the species' reason for it */
+#define MONSTER_LIMP 0x546          /* u8: limping, which the game sends off to rest */
 /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define MONSTER_AREA_TIMER 0x550
-/*
- * by hunter: s32 to dung.c and scent.c, s16 to perks-tactician-moves.c (at 9000 it stays
- * engaged)
- */
+/* s32 by hunter: at 9000 it stays engaged */
 #define MONSTER_AGGRO 0x554
 #define MONSTER_RAGE_LEFT 0x56c     /* s16: frames of rage left */
 #define MONSTER_RAGE_NEEDED 0x570   /* s16: the rage meter's threshold */
+#define MONSTER_FLINCH 0x580        /* s16 a part, 8 apart: damage until it flinches */
 #define MONSTER_FLAGS 0x638         /* u32: MONSTER_ENRAGED */
 #define MONSTER_ENRAGED 0x20
 #define MONSTER_SUSPICION 0x688     /* s32 by hunter: a hunter near it, while unaware */
@@ -179,6 +236,7 @@ enum {
 
 /* game_task's species table (rf_em_chunks): EM_CHUNK_BYTES a species, by emID. */
 #define EM_CHUNK_BYTES 0x1d0
+#define EM_CHUNK_ZONES 0x10c   /* its hitzone tables */
 #define EM_CHUNK_ENGAGE 0x146  /* s16: frames it stays engaged without seeing the hunter */
 #define EM_CHUNK_SET 0x14f     /* the species' stat set: 0 for small monsters */
 #define EM_CHUNK_RAGE 0x1ac    /* the species' rage parameters, or 0: s16 threshold first */
@@ -201,25 +259,70 @@ enum {
 /* The stage manager. */
 #define STAGE_MAP 0x284  /* u32: the quest's map ID */
 
-/* A gathering point. */
-#define NODE_COUNT 0x12  /* u16: gathers left; 0xFF and up: endless */
+/* A gathering point: NODE_BYTES each, until an x of -1.0. */
+#define NODE_BYTES 24
+#define NODE_END 0xbf800000u  /* -1.0 */
+#define NODE_COUNT 0x12       /* u16: gathers left; NODE_ENDLESS and up never drops */
+#define NODE_ENDLESS 0xff
 #define NODE_KIND 0x14
+#define NODE_HAND 0
+#define NODE_MINE 3
+#define NODE_BUG 4
+#define ZONE_FISHING 0x17
 
-/* The players table. */
+/* The players table, at the start of the save (SAVE_HUNTER is the local hunter's place in it). */
+#define PLAYERS_COUNT 6
 #define PLAYERS_FIRST 0x30  /* the first record; its +0 (u8) is "present" */
 #define PLAYER_BYTES 0x8c
+#define PLAYER_ID 0x81      /* the hunter ID, PLAYER_ID_BYTES */
+#define PLAYER_ID_BYTES 8
+
+/*
+ * The net manager's lists of the hunters in a lobby (NET_MEMBER_LISTS):
+ * NET_MEMBERS each. A member's +0x20 is its player record's +0x10, so the
+ * record's +0 would be at NET_MEMBER_RECORD.
+ */
+#define NET_MEMBER_LISTS {0x57c, 0x89c, 0xbc0}
+#define NET_MEMBERS 4
+#define NET_MEMBER_BYTES 0xc8
+#define NET_MEMBER_RECORD 0x10
+
+/* The lobby's queue of hunters to draw: LOBBY_QUEUE_BYTES a slot. */
+#define LOBBY_QUEUE_SLOTS 8
+#define LOBBY_QUEUE_BYTES 0x84
+#define LOBBY_QUEUE_TYPE 0
+#define LOBBY_QUEUE_PLAYER 4
+#define LOBBY_QUEUE_RECORD 8
+#define LOBBY_QUEUE_STATE 0x420
+#define LOBBY_SPAWN 1           /* a type: spawn the hunter */
+#define LOBBY_RECORD_FROM 0x10  /* the part of the player record the queue carries */
+#define LOBBY_RECORD_TO 0x8c    /* past the hunter ID's last byte, +0x88 */
+#define LOBBY_CLASS_DRAW 0xc    /* the lobby hunter's vtable: its draw slot */
+
+/* The netconf dialog's parameters (pspUtilityNetconfData). */
+#define NETCONF_ACTION 0x30
+#define NETCONF_CONNECT 2
+#define NETCONF_JOIN 5
+#define NETCONF_ADHOC 0x34  /* pspUtilityNetconfAdhoc *: the group's name, 8 bytes */
 
 /* The town, and the smithy's object in it. */
 #define TOWN_SMITHY 0x40
+#define TOWN_QUEST_TAKEN 0x12d91  /* u8: a quest is taken */
 #define SMITHY_LIST 0x10       /* the list shown: 16 bytes a weapon */
 #define SMITHY_SLIDE 0x18      /* the list's windows' slide, in frames: 6 when they're in */
 #define SMITHY_TASK 0x20       /* 0 start, 1 greeting, 2 running (its menus), 3 farewell, 4 exit */
-/* the running task's screen: 0 builds the first menu, 1 runs it, 2 the second */
+#define SMITHY_TASK_RUNNING 2
+/* the running task's screen: 0 builds the first menu, 1 runs it, 2 the second, 6 the list */
 #define SMITHY_STEP 0x21
-#define SMITHY_SCREEN 0x23     /* 3 the decorations */
+#define SMITHY_STEP_MENU2 2
+#define SMITHY_STEP_LIST 6
+#define SMITHY_SCREEN 0x23
+#define SMITHY_DECORATIONS 3   /* a SMITHY_SCREEN */
 #define SMITHY_MENU1 0x24      /* the first menu's cursor: 0 Weaponcraft, 1 Armorcraft */
 #define SMITHY_MENU2 0x25      /* the second's: 0 Create, 1 Improve */
 #define SMITHY_ROWS 0x27       /* a menu's rows */
+#define SMITHY_FLAGS 0x4c      /* u32: 4 Improve's box shows, not its list */
+#define SMITHY_FLAG_BOX 4
 #define SMITHY_LIST_PAGE 0x32
 #define SMITHY_LIST_ROW 0x3c
 #define SMITHY_CURSOR 0x40     /* into the list */
@@ -227,15 +330,16 @@ enum {
 #define SMITHY_QUIET 0x50      /* no "box full" card */
 
 /* The save (rf_save and the like; RF_SAVE_* in rf.h are more of it). */
-#define SAVE_HUNTER 0x28           /* u8: the local hunter's index */
+#define SAVE_HUNTER 0x28           /* u32, mostly read as a u8: the local hunter's index */
 /* the reward box; during a quest, the supply box's copy: 32 slots { u16 item, u16 amount } */
 #define SAVE_REWARDS 0x390
 /* where what a save file holds starts: the character (its sex, voice and face) */
 #define SAVE_FILE 0x4a0
-#define SAVE_EQUIPMENT 0x548       /* the equipment box: 12-byte slots */
-#define SAVE_ITEM_BOX 0x3428
+#define SAVE_FILE_BYTES 0x6a938     /* and how much of the save from there is in its file */
+#define SAVE_EQUIPMENT 0x548       /* the equipment box: EQUIPMENT_SLOTS of EQUIPMENT_BYTES */
+#define SAVE_ITEM_BOX 0x3428       /* the item box: ITEM_BOX_SLOTS of { u16 item, u16 amount } */
 #define SAVE_POUCH 0x43c8
-/* six equipment box slots, the weapon's first; 0xFFFF for none */
+/* EQUIPPED_PIECES equipment box slots, the weapon's first; 0xFFFF for none */
 #define SAVE_EQUIPPED 0x44c0
 #define SAVE_CAPTURED 0x44cc
 #define SAVE_SLAIN 0x46e8
@@ -249,11 +353,21 @@ enum {
 #define SAVE_MAP 0x6af10           /* u8: the quest's map */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
 
+/* The equipment box (SAVE_EQUIPMENT); a slot's type is 0 to 4 for armor by part, then the weapons. */
+#define EQUIPMENT_SLOTS 1000
+#define EQUIPMENT_BYTES 12
+#define EQUIPMENT_MELEE 5
+#define EQUIPMENT_RANGED 6
+#define EQUIPPED_PIECES 6
+#define ITEM_BOX_SLOTS 1000
+
 /* The save's pouch (SAVE_POUCH) and the hunter's copy of it in a quest: { u16 item, u16 amount } a slot. */
 #define POUCH_SLOTS 24
 
 /* Monster IDs (emIDs) are below this: game_task's species table has EM_CHUNK_BYTES for each. */
 #define EM_SPECIES 90
+#define EM_KHEZU 15
+#define EM_RED_KHEZU 45
 /* Great Thunderbug: its species has a stat set, as large monsters' do (base HP 40), but it is a small monster. */
 #define EM_GREAT_THUNDERBUG 56
 
@@ -282,8 +396,10 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 #define SILVER_CROWN_SPRITE 31
 #define GOLD_CROWN_SPRITE 32
 
-/* The raw SceCtrlData (the pad hook's): its buttons. */
+/* The raw SceCtrlData (the pad hook's): its buttons and the stick. */
 #define CTRL_BUTTONS 4
+#define CTRL_STICK_X 8  /* u8 */
+#define CTRL_STICK_Y 9  /* u8 */
 
 /*
  * The last HUD layer and the printer's (HUD_LAYER, PRINTER_LAYER), which a

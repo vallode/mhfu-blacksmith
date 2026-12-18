@@ -26,8 +26,11 @@
  * (`tables/item-icons.ts` has what they index): each potion is 24, each ore
  * 27, each fang 31; Dragonite Ore is green and Eltalite Ore red. `iconDeco`
  * is named for its role in DecorationValue; on other items its bits are
- * set on groups such as cooked meat and fish (1) and the charms (32), with
- * no known meaning.
+ * set on groups such as cooked meat and fish (1) and the charms (32). Bit 1
+ * (2) marks an Account Item, one the Guild takes for Pokke Points: on the
+ * EU disc it's set on exactly the 36 items whose description ends
+ * "(Account Item)" (Whetstone's `ACCOUNT_ITEM_BIT`). The others have no
+ * known meaning.
  */
 import { BinaryReader } from "../binary/reader.js";
 import { ITEM_ENTRY_SIZE, TABLE_COUNTS, resolveTableOffset } from "./offsets.js";

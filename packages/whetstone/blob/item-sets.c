@@ -23,6 +23,7 @@
  */
 #include "keyboard.h"
 #include "rf-util.h"
+#include "pouch.h"
 
 /* Found per disc (src/patches/item-sets.ts). */
 extern const u8 rf_item_sets_label_site[];
@@ -33,7 +34,12 @@ extern const u8 rf_item_sets_farm_names[]; /* the farm box's */
 extern const u8 rf_box_template[];         /* the list's template: its top at +2, rows at +0xA */
 extern const u8 rf_box_confirm[];          /* the menu's confirm and back buttons */
 extern const u8 rf_box_back[];
-extern const u8 rf_box_exit[];       /* what a row's run returns to go back to the list */
+/*
+ * What a row's run returns to go back to the list: the bit the menu tests the
+ * result for, which Swap × and ○ trades with the menu's other tests, so it goes
+ * through rf_swap_mask as the buttons do.
+ */
+extern const u8 rf_box_exit[];
 extern const u8 rf_item_name[];      /* name(save, item): its name, in the game's text */
 extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_ROW bytes */
 /*
@@ -46,18 +52,6 @@ extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_RO
 extern const u8 rf_item_sprite[];
 extern const u8 rf_item_colours[];
 extern const u8 rf_sprite_draw[];
-extern const u8 rf_item_bar_hunter[]; /* hunter(object, index) */
-extern u8 *const rf_item_bar_object[];
-extern const u8 rf_item_bar[]; /* bar(hunter): the item bar, after the pouch changed */
-
-/*
- * More pouch slots (pouch-slots.c): the live pouch, where slots 24 on are, and
- * its slots N; and the town's window back at its first slot, so the save's 24
- * are its first 24.
- */
-__attribute__((weak)) u16 *rf_pouch_live(void);
-__attribute__((weak)) u32 rf_pouch_size(void);
-__attribute__((weak)) void rf_pouch_home(void);
 
 /* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
 #define CURSOR 0x36
@@ -67,8 +61,6 @@ __attribute__((weak)) void rf_pouch_home(void);
 /* The HUD's help bar under the box (bit 2), which the game shows for an open row. */
 #define HELP_BAR 4
 
-/* The save: the Item Box (1000 slots) and the pouch, each slot a u16 item and s16 amount. */
-#define BOX_SLOTS 1000
 #define ITEM_ROW 24
 #define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
 /* From the stack limit in an item's row: its icon's shape and colour. */
@@ -76,10 +68,6 @@ __attribute__((weak)) void rf_pouch_home(void);
 #define ITEM_COLOUR 3
 #define NO_ICON 0xff
 #define BOX_STACK 99
-
-#define BUTTON_SELECT 0x0001
-#define BUTTON_TRIANGLE 0x1000
-#define BUTTON_SQUARE 0x8000
 
 #define NAME_CHARS 12
 
@@ -91,11 +79,6 @@ __attribute__((weak)) void rf_pouch_home(void);
 #define MAX RF_POUCH_MAX     /* a set's slots: those past SLOTS are in rf_save_more */
 #define PAGE 8
 #define ITEMS_PAGE SLOTS /* the items window's: two columns of 12 */
-
-typedef struct {
-  u16 item;
-  s16 amount;
-} slot_t;
 
 enum { LIST, ASK_REGISTER, ASK_DELETE, NAMING };
 
@@ -116,7 +99,6 @@ static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
 static slot_t *box_slots(void) { return (slot_t *)(save + SAVE_ITEM_BOX); }
-static slot_t *pouch(void) { return (slot_t *)(save + SAVE_POUCH); }
 static char *set_name(u32 set) { return rf_save_data()->item_set_names[set]; }
 
 /* A set's slot `k`: the first 24 in rf_save_data, the rest in rf_save_more. */
@@ -168,7 +150,7 @@ static void say(u32 set, const char *colour, const char *text) {
 static u32 take(u32 item, u32 amount) {
   slot_t *b = box_slots();
   u32 took = 0;
-  for (u32 k = 0; k < BOX_SLOTS && took < amount; k++) {
+  for (u32 k = 0; k < ITEM_BOX_SLOTS && took < amount; k++) {
     if (b[k].item != item || b[k].amount <= 0) continue;
     u32 n = (u32)b[k].amount;
     if (n > amount - took) n = amount - took;
@@ -193,27 +175,9 @@ static void put(slot_t *p, u32 amount) {
   if (p->amount <= 0) p->item = 0, p->amount = 0;
 }
 
-/*
- * The pouch's slots, into `p`; how many it has. With more pouch slots
- * (pouch-slots.c) the town's window is home, so the save's 24 are the live
- * pouch's first 24 and the rest are only in the live pouch.
- */
-static u32 pouch_slots(slot_t **p) {
-  slot_t *game = pouch();
-  u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
-  u32 n = w ? rf_pouch_size() : SLOTS;
-  if (n > MAX) n = MAX;
-  if (n < SLOTS) n = SLOTS;
-  for (u32 k = 0; k < n; k++) p[k] = k < SLOTS ? &game[k] : (slot_t *)(w + k * 2);
-  return n;
-}
+static u32 pouch_slots(slot_t **p) { return rf_pouch_slots(save, p); }
 
-static void item_bar(void) {
-  if (!*rf_item_bar_object) return;
-  const u32 hunter =
-      ((u32(*)(u8 *, u32))rf_item_bar_hunter)(*rf_item_bar_object, save[SAVE_HUNTER]);
-  if (hunter) ((void (*)(u32))rf_item_bar)(hunter);
-}
+static void item_bar(void) { rf_pouch_bar(save); }
 
 /*
  * The set into the pouch: first relocate/merge items already in the pouch into
@@ -281,6 +245,7 @@ static void load(u32 set) {
   item_bar();
   shown = set + 1;
   stale = 1;
+  rf_save_data()->item_set_loaded = (u8)(set + 1);
   if (kept) {
     say(set, "~C02", "Some items stay.");
   } else if (missing) {
@@ -304,6 +269,7 @@ static void save_pouch(u32 set) {
   }
   shown = 0;
   stale = 1;
+  rf_save_data()->item_set_loaded = (u8)(set + 1);
   say(set, "~C03", "Registered.");
   rf_play_sound(SOUND_MOVED);
 }
@@ -312,6 +278,7 @@ static void delete_set(u32 set) {
   for (u32 k = 0; k < MAX; k++) *set_item(set, k) = 0, *set_amount(set, k) = 0;
   shown = 0;
   stale = 1;
+  if (rf_save_data()->item_set_loaded == set + 1) rf_save_data()->item_set_loaded = 0;
   say(set, "~C03", "Deleted.");
   set_name(set)[0] = 0;
   rf_play_sound(SOUND_MOVED);
@@ -376,10 +343,10 @@ static void check(void) {
   const u32 n = pouch_slots(p);
   for (u32 k = 0; k < ITEM_IDS; k++) totals[k] = 0;
   u32 free_slots = 0;
-  for (u32 k = 0; k < BOX_SLOTS + n; k++) {
-    const slot_t *s = k < BOX_SLOTS ? &b[k] : p[k - BOX_SLOTS];
+  for (u32 k = 0; k < ITEM_BOX_SLOTS + n; k++) {
+    const slot_t *s = k < ITEM_BOX_SLOTS ? &b[k] : p[k - ITEM_BOX_SLOTS];
     if (!s->item || s->amount <= 0) {
-      free_slots += k < BOX_SLOTS;
+      free_slots += k < ITEM_BOX_SLOTS;
       continue;
     }
     if (s->item < ITEM_IDS) totals[s->item] += (u32)s->amount;
@@ -391,7 +358,7 @@ static void check(void) {
     stack_room[j] = 0;
     if (!item || p[j]->amount <= 0) continue;
     storable[j] = can_store(item) != 0;
-    for (u32 k = 0; k < BOX_SLOTS; k++) {
+    for (u32 k = 0; k < ITEM_BOX_SLOTS; k++) {
       if (b[k].item == item && b[k].amount > 0 && b[k].amount < BOX_STACK) {
         stack_room[j] += BOX_STACK - (u32)b[k].amount;
       }
@@ -511,7 +478,7 @@ static u32 run(u8 *q, u32 b) {
     shown = 0;
     stale = 1;
   }
-  const u32 confirm = (u32)rf_box_confirm, back = (u32)rf_box_back;
+  const u32 confirm = rf_swap_mask((u32)rf_box_confirm), back = rf_swap_mask((u32)rf_box_back);
   if (view == NAMING) {
     naming();
     return 0;
@@ -530,7 +497,7 @@ static u32 run(u8 *q, u32 b) {
   }
   if (b & back) {
     view = LIST;
-    return (u32)rf_box_exit;
+    return rf_swap_mask((u32)rf_box_exit);
   }
   const u32 page = cursor / PAGE * PAGE, row = cursor % PAGE;
   u32 to = cursor;
@@ -561,7 +528,7 @@ static u32 run(u8 *q, u32 b) {
       message = 0;
       rf_play_sound(SOUND_CHOOSE);
     }
-  } else if (b & BUTTON_TRIANGLE) {
+  } else if (b & RF_BUTTON_TRIANGLE) {
     if (pouch_empty()) {
       message = "~C02The pouch is empty.~C00";
       rf_play_sound(SOUND_REFUSED);
@@ -572,7 +539,7 @@ static u32 run(u8 *q, u32 b) {
     } else {
       save_pouch(cursor);
     }
-  } else if (b & BUTTON_SQUARE) {
+  } else if (b & RF_BUTTON_SQUARE) {
     if (has) {
       view = ASK_DELETE;
       message = 0;
@@ -580,7 +547,7 @@ static u32 run(u8 *q, u32 b) {
     } else {
       rf_play_sound(SOUND_REFUSED);
     }
-  } else if (b & BUTTON_SELECT) {
+  } else if (b & RF_BUTTON_SELECT) {
     message = 0;
     if (start_naming(cursor)) {
       view = NAMING;
@@ -592,33 +559,24 @@ static u32 run(u8 *q, u32 b) {
   return 0;
 }
 
+/*
+ * Put all (put-all.c): the set last loaded or registered, loaded again, with the town's
+ * window home; what it says (its name, then how it went), or 0 with no such set.
+ */
+const char *rf_item_sets_reload(void) {
+  const u32 set = rf_save_data()->item_set_loaded;
+  if (!set || set > SETS || !count(set - 1)) return 0;
+  if (rf_pouch_home) rf_pouch_home();
+  load(set - 1);
+  return message;
+}
+
 /* --- Drawing: the list of sets, the highlighted one's items, and the help. --- */
-
-/* The rect window() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
-/* The list window box() reads (menu.c's). */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_height, rows;
-  const char *const *names;
-  u32 flags;
-  u16 bar_x, bar_y, bar_w, bar_h;
-  u16 title_x, title_y;
-} rf_list;
 
 #define GLYPH 14
 #define ADVANCE 7 /* a column: half the glyph, as the game centres text */
 #define LINE 16
 #define ALPHA 0xff
-#define NAMES_STRINGS 3
 #define LIST_X 16
 /* The Item Box's list's top, which item-sets.ts moves up for the new rows: the windows line up with it. */
 #define TEMPLATE_TOP 2
@@ -716,22 +674,10 @@ static void draw(u8 *q) {
   const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
   items_rect.y = (u16)top, items_rect.text_y = (s16)(top + 9);
   help_rect.y = (u16)HELP_Y(top), help_rect.text_y = (s16)(HELP_Y(top) + 9);
-  rf_list l;
-  l.x = LIST_X, l.y = (u16)top, l.w = LIST_W;
-  l.h = LINE * (PAGE + 1) + 0x10;
-  l.glyph_w = l.glyph_h = GLYPH;
-  l.colour = 5, l.style = 3;
-  l.text_x = LIST_X + 8, l.text_y = (s16)(top + 0x19);
-  l.line_height = LINE, l.rows = PAGE;
-  l.names = page_names;
-  l.flags = 0x8000c040;
-  l.bar_x = LIST_X + 6, l.bar_y = (u16)(l.text_y - 2), l.bar_w = LIST_W - 12;
-  l.bar_h = LINE + 1;
-  l.title_x = LIST_X + 8, l.title_y = (u16)(top + 7);
-  rf_call8(rf_box, (u32)hud, (u32)&l, (u32)title, cursor % PAGE, ALPHA, NAMES_STRINGS, 0, 0);
+  rf_list_window(hud, LIST_X, top, LIST_W, PAGE, PAGE, page_names, title, cursor % PAGE);
   for (u32 k = 0; k < PAGE; k++) {
     if (count(page * PAGE + k)) continue;
-    print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (u32)(l.text_y + k * LINE), empty_set, 0);
+    print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (top + 0x19 + k * LINE), empty_set, 0);
   }
 
   /*
@@ -744,8 +690,7 @@ static void draw(u8 *q) {
   if (shown == cursor + 1) it = rf_copy(it, " ~C03(Loaded)");
   if (pages > 1) it = rf_copy(rf_number(rf_copy(it, " ~C00~B04"), items_page + 1), "/2~B05");
   *rf_copy(it, "~C00") = 0;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &items_rect, items_title,
-                                                                  ALPHA);
+  rf_draw_window(hud, &items_rect, items_title, ALPHA);
   u16 items[MAX];
   u8 amounts[MAX];
   set_slots(cursor, items, amounts);
@@ -776,7 +721,7 @@ static void draw(u8 *q) {
     *rf_copy(p, message) = 0;
     text = help;
   }
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &help_rect, text, ALPHA);
+  rf_draw_window(hud, &help_rect, text, ALPHA);
 }
 
 static const char label[] = "Item Sets";

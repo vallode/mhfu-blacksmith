@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { itemSetsObjects } from "../src/patches/item-sets.js";
+import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
-import { RF } from "./save-data.js";
+import { RF, saved } from "./save-data.js";
 
 /** rf.h's RF_SAVE_MORE, the received card slot two before the save data. */
 const MORE = SAVE + RF.RF_SAVE_DATA! - 2 * RF.RF_SAVE_DATA_BYTES!;
@@ -72,6 +73,15 @@ const CALLS = [
   { call: 0x09adcef8, target: 0x09ae2ff0 },
   { call: 0x09ae3998, target: 0x09ae6458 },
 ];
+/** Swap × and ○'s blob, on by default, with no game sites of its own to trade. */
+const SWAPPED = {
+  externs: {
+    rf_swap_confirm: 2,
+    sceKernelDcacheWritebackAll: 0x08800100,
+    sceKernelIcacheInvalidateAll: 0x08800100,
+  },
+  data: { rf_swap_sites: Buffer.alloc(4) },
+};
 const B = { ...BUTTON, back: BUTTON.circle, confirm: BUTTON.cross, select: 0x0001 };
 const POTION = 7;
 const MEGA_POTION = 8;
@@ -98,6 +108,8 @@ function itemBox(
     refused?: number[];
     /** pouch-slots.c's slots, when its code is linked (none otherwise). */
     slots?: number;
+    /** With Swap × and ○ linked and on. */
+    swapped?: boolean;
   } = {},
 ) {
   const externs: Record<string, number> = { ...EXTERNS, ...o.externs };
@@ -106,8 +118,9 @@ function itemBox(
     externs.rf_pouch_size = POUCH_SIZE;
   }
   const g = bootBlob({
-    objects: itemSetsObjects(),
-    externs,
+    objects: o.swapped ? [...itemSetsObjects(), ...swapConfirmObjects()] : itemSetsObjects(),
+    externs: o.swapped ? { ...externs, ...SWAPPED.externs } : externs,
+    data: o.swapped ? SWAPPED.data : undefined,
     hooks: { menus: SITES, calls: CALLS },
   });
   const { cpu } = g;
@@ -315,6 +328,11 @@ function itemBox(
       cpu.call(hooks.calls[2]!, [MENU_OBJECT]);
       return result >>> 0;
     },
+    /** Put all's reload of the chosen set: what it says, or null with none chosen. */
+    reload: () => {
+      const said = cpu.call(g.blob.symbols.get("rf_item_sets_reload")!, []) >>> 0;
+      return said ? cpu.string(said) : null;
+    },
     label: (names: number, row: number) => {
       cpu.reg[18] = row;
       return cpu.call(hooks.calls[0]!, [0x09b22d70, 0x12b, names, 0]) >>> 0;
@@ -385,6 +403,39 @@ test("register a pouch, then load it after the pouch changed: the rest goes to t
   assert.ok(b.drawn.includes("~C05Set 1 ~C03(Loaded)~C00"));
   assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nLoaded, 1 short.~C00")));
   assert.ok(b.drawn.includes("~C025~C00"), "the short one in red");
+});
+
+test("the set last loaded or registered is remembered, for Put all to load again", () => {
+  const b = itemBox();
+  const chosen = () => b.cpu.u8(saved("item_set_loaded"));
+  assert.equal(b.reload(), null, "none chosen: nothing to load");
+  b.put(0, POTION, 10);
+  b.open();
+  b.frame(B.triangle); // registers Set 1
+  assert.equal(chosen(), 1);
+  b.frame(B.down);
+  b.put(0, HERB, 4);
+  b.frame(B.triangle); // registers Set 2
+  assert.equal(chosen(), 2);
+  b.frame(B.up);
+  b.frame(B.confirm); // loads Set 1: the herbs go to the box
+  assert.equal(chosen(), 1);
+
+  // Out on a hunt, then Put all at the box: Set 1 again.
+  b.put(0, POTION, 3);
+  b.store(0, POTION, 20);
+  assert.equal(b.reload(), "~C03Set 1\nLoaded.~C00");
+  assert.deepEqual(b.slot(0), [POTION, 10]);
+
+  b.frame(B.down);
+  b.frame(B.square);
+  b.frame(B.confirm); // deletes Set 2: Set 1 stays chosen
+  assert.equal(chosen(), 1);
+  b.frame(B.up);
+  b.frame(B.square);
+  b.frame(B.confirm); // deletes Set 1
+  assert.equal(chosen(), 0);
+  assert.equal(b.reload(), null);
 });
 
 test("a full box keeps what it can't take, and that slot stays out of the set", () => {
@@ -494,6 +545,13 @@ test("SELECT names a set with the game's keyboard; cancel keeps the name, delete
     b.drawn.some((d) => d.includes(">Set 1,")),
     "deleted with its set",
   );
+});
+
+test("with Swap × and ○ on, × leaves the list with the exit bit the menu's traded test wants", () => {
+  const b = itemBox({ swapped: true });
+  b.open();
+  assert.equal(b.frame(B.back), 0, "○ is confirm now: an empty pouch and set, refused");
+  assert.equal(b.frame(B.confirm), BUTTON.cross, "× goes back, returning the traded exit bit");
 });
 
 test("on a disc whose confirm is ○, the help's icons swap", () => {

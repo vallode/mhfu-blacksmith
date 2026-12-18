@@ -1,6 +1,5 @@
-/** The Hunter's Pact's Bloodthirst (blob/pact-keep.c): health drains, the hunter's hits give it back. */
+/** The Hunter's Pact's Bloodthirst (blob/pact-keep.c): health drains while a large monster sees the hunter, whose hits give it back. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   EXTERNS,
@@ -13,6 +12,7 @@ import {
   take,
   type Quest,
 } from "./pact-harness.js";
+import { readInits } from "./inits.js";
 import { JACKPOT, penalty, questOffering, weightOf } from "./pact-helpers.js";
 
 const THIRST = /^Bloodthirst/;
@@ -42,11 +42,18 @@ const float = (v: number) => {
   return f.readUInt32LE();
 };
 
-/** A quest with Bloodthirst sealed (and nothing else), its large monster in slot 0, the hunter at `hp` of 150. */
+/** The monster's engagement bits, one a hunter. */
+const ENGAGED = 0x503;
+
+/**
+ * A quest with Bloodthirst sealed (and nothing else), its large monster in slot 0 engaged with
+ * the hunter, who is at `hp` of 150.
+ */
 function thirsty(hp = 100) {
   const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...on()));
   const m = q.monster(0, 3000, 1);
   q.cpu.setU32(m + 0x384, float(1));
+  q.cpu.setU8(m + ENGAGED, 1);
   take(q, penalty(THIRST));
   q.cpu.setU16(TOP, 150);
   q.cpu.setU16(HP, hp);
@@ -111,18 +118,50 @@ test("bloodthirst never shares a window with Glass, Bleeding or a Recovery Speed
   assert.ok(seen > 10);
 });
 
-test("bloodthirst drains a point a second of the clock, down to 1, and takes the red with it", () => {
+test("bloodthirst drains a point every two seconds of the clock, down to 1, and takes the red with it", () => {
   const { q } = thirsty(10);
   q.cpu.setU16(RED, 60);
-  run(q, 30);
+  run(q, 59);
+  assert.equal(q.cpu.u16(HP), 10);
+  run(q, 1);
   assert.equal(q.cpu.u16(HP), 9);
   assert.equal(q.cpu.u16(RED), 9, "no red health to win back");
-  run(q, 29);
+  run(q, 59);
   assert.equal(q.cpu.u16(HP), 9);
   run(q, 1);
   assert.equal(q.cpu.u16(HP), 8);
-  run(q, 30 * 20);
+  run(q, 60 * 20);
   assert.equal(q.cpu.u16(HP), 1, "never to a faint");
+});
+
+test("bloodthirst drains only while a large monster sees the hunter", () => {
+  const { q, m } = thirsty();
+  run(q, 30);
+  q.cpu.setU8(m + ENGAGED, 0);
+  run(q, 3); // a few frames more, until it counts as lost
+  run(q, 600);
+  assert.equal(q.cpu.u16(HP), 100, "unseen");
+  q.cpu.setU8(m + ENGAGED, 2);
+  run(q, 600);
+  assert.equal(q.cpu.u16(HP), 100, "engaged with another hunter");
+  // The heal doesn't ask to be seen: a sneak attack's hit.
+  q.cpu.setU8(m + ENGAGED, 0);
+  hit(q, m, 100);
+  update(q, m);
+  assert.equal(q.cpu.u16(HP), 110);
+  // Red health doesn't come back by itself, seen or not.
+  q.cpu.setU16(RED, 130);
+  run(q, 1);
+  assert.equal(q.cpu.u16(RED), 110);
+  // Seen again: it goes on from where it stopped.
+  q.cpu.setU8(m + ENGAGED, 1);
+  run(q, 30);
+  assert.equal(q.cpu.u16(HP), 109);
+  // Dead, it sees no one.
+  q.cpu.setU16(m + 0x2e4, 0);
+  run(q, 3);
+  run(q, 600);
+  assert.equal(q.cpu.u16(HP), 109);
 });
 
 test("bloodthirst stands still with the clock: a pause, or the clock set at once", () => {
@@ -132,7 +171,7 @@ test("bloodthirst stands still with the clock: a pause, or the clock set at once
   run(q, 10, 1000);
   assert.equal(q.cpu.u16(HP), 100, "the clock set, not ticking");
   run(q, 30, 2);
-  assert.equal(q.cpu.u16(HP), 98, "two ticks a frame: each tick counts");
+  assert.equal(q.cpu.u16(HP), 99, "two ticks a frame: each tick counts");
 });
 
 test("bloodthirst stops once the quest is over", () => {
@@ -261,11 +300,11 @@ test("bloodthirst counts what other hits this frame put on the parts as theirs, 
 });
 
 test("bloodthirst's heal runs after the hit callbacks that add to a hit's damage", () => {
-  const runtime = readFileSync(new URL("../blob/runtime.c", import.meta.url), "utf8");
-  const at = (init: string) => runtime.indexOf(`if (${init}) ${init}(reason, save);`);
+  const inits = readInits();
+  const at = (init: string) => inits.indexOf(init);
   const heal = at("rf_pact_hits_init");
-  assert.ok(heal > 0);
+  assert.ok(heal >= 0);
   for (const before of ["rf_pact_init", "rf_damage_init", "rf_perks_init", "rf_wounds_init"]) {
-    assert.ok(at(before) > 0 && at(before) < heal, before);
+    assert.ok(at(before) >= 0 && at(before) < heal, before);
   }
 });

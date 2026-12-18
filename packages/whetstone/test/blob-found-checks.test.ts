@@ -15,6 +15,7 @@ import { HARVEST_OBJECTS } from "../src/blob/harvest-object.js";
 import { PERKS_OBJECTS } from "../src/blob/perks-object.js";
 import { POOGIE_OBJECTS } from "../src/blob/poogie-object.js";
 import { WARDROBE_OBJECTS } from "../src/blob/wardrobe-object.js";
+import { HALL_EQUIPMENT_OBJECTS } from "../src/blob/hall-equipment-object.js";
 
 const CHECKS: {
   objects: readonly { name: string; base64: string }[];
@@ -27,7 +28,8 @@ const CHECKS: {
   // gentle_found(), in rf_poogie_can() and gentle()
   { objects: POOGIE_OBJECTS, tests: { rf_poogie_pet_site: 2 } },
   // rf_wardrobe_init(): the net's pad callback only with the net's calls
-  { objects: WARDROBE_OBJECTS, tests: { rf_wardrobe_pdp_create: 1 } },
+  { objects: WARDROBE_OBJECTS, tests: { rf_wardrobe_sync_on: 1 } },
+  { objects: HALL_EQUIPMENT_OBJECTS, tests: { rf_hall_sync_on: 1 } },
   {
     objects: PERKS_OBJECTS,
     tests: {
@@ -44,8 +46,7 @@ const CHECKS: {
       rf_perks_tactician_gear_knives: 1,
       rf_perks_tactician_gear_quick: 1,
       rf_perks_tactician_gear_bombs: 1,
-      rf_perks_motion_run_a: 3,
-      rf_perks_motion_run_b: 1,
+      rf_perks_motion_run: 2,
       rf_perks_motion_camera: 3,
       rf_perks_spoils_spots: 3,
     },

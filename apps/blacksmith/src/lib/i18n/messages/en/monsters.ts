@@ -230,6 +230,9 @@ export const monsters = {
     flinch: "Fln",
     /** Under the table when every part shares one flinch counter. */
     flinchShared: "Fln is one counter for the whole body: damage to any part counts toward it.",
+    /** Under the table: what the green cells mean. */
+    highlights:
+      "Green: the best part for Cut, Bsh, Sht and KO; for the elements, a part's weakest element.",
     /** Hitzone part names, by the data's part id. Unlisted ids show as they are. */
     parts: {
       all: "All",

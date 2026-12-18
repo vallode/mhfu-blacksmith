@@ -23,13 +23,14 @@
     "table-probe": "tsx src/cli.ts table-probe",
     "message-probe": "tsx src/cli.ts message-probe",
     "test": "tsx --test test/**/*.test.ts",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "game-data": "workspace:*",
-    "meshoptimizer": "0.21.0",
-    "sharp": "0.34.5",
-    "tsx": "^4.22.4"
+    "meshoptimizer": "0.25.0",
+    "sharp": "0.35.6",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^22",
