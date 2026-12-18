@@ -432,14 +432,22 @@ test("with the plates hidden, without the disc's plate code or before the party 
 
 for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
   const disc = realDisc(region);
-  test(`${region}: the name plates' globals and lookup are found`, { skip: disc.skip }, async () => {
-    const source = openDisc(disc.path);
-    const game = await loadGame(source, new PatchableImage(source).iso);
-    const found = findPlateExterns(game.eboot!, codeSegment(game.eboot!)!);
-    assert.deepEqual(Object.keys(found).sort(), ["rf_party_players", "rf_party_save", "rf_party_unit"]);
-    if (region === "EU") {
-      const { rf_party_save, rf_party_players, rf_party_unit } = EXTERNS;
-      assert.deepEqual(found, { rf_party_save, rf_party_players, rf_party_unit });
-    }
-  });
+  test(
+    `${region}: the name plates' globals and lookup are found`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const found = findPlateExterns(game.eboot!, codeSegment(game.eboot!)!);
+      assert.deepEqual(Object.keys(found).sort(), [
+        "rf_party_players",
+        "rf_party_save",
+        "rf_party_unit",
+      ]);
+      if (region === "EU") {
+        const { rf_party_save, rf_party_players, rf_party_unit } = EXTERNS;
+        assert.deepEqual(found, { rf_party_save, rf_party_players, rf_party_unit });
+      }
+    },
+  );
 }
