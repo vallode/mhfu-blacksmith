@@ -476,7 +476,11 @@ What the game does (EU addresses):
   stops the sound (single player only: the system's flag at
   `*0x08A631A0+0xF7A57C`); `unpause` (EU 0x0885683C) sets it to 4 and
   starts the sound again, and `game_task` clears the 4 the next frame.
-  `noPause(save, mode)` (EU 0x0884FA5C) checks the game mode (`+0x2E`).
+  `noPause(save, mode)` (EU 0x0884FA5C) checks the game mode (`+0x2E`): 2
+  in a quest, 3 once it's cleared, and in town whatever the last quest's end
+  left there (4 cleared, 7 abandoned; 0 only after loading a save), which
+  it refuses. Photo mode asks it in quests only: in town it would refuse
+  after any quest.
 - `game_task`'s frame (EU 0x09A62640) runs the play update (hunters,
   monsters, and the camera's update, EU 0x08812BD0) only when not paused.
   Paused, it runs the HUD's update (so hook 0 still runs) and the dimming
