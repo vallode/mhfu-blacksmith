@@ -296,6 +296,12 @@ static void grain_at(struct moving *m) {
 /* Whether any look is on. */
 static int any_look(void) { return toned() || looks.vignette || looks.grain || looks.bars; }
 
+/* Whether a look is being drawn over the frame: 60 FPS (frames60.c) draws no frames in between then,
+ * since a tone is the frame buffer drawn over itself, and that's the buffer the game's own frames use. */
+u32 rf_photo_looking(void) { return on && any_look(); }
+/* frames60.c: it has left the game drawing each buffer's list into the other's frame buffer. */
+__attribute__((weak)) u32 rf_frames60_flip(void);
+
 /* Which frame buffer the list being built will draw into, 0 or 1, or -1 if it can't be
  * known: the one the swap at the start of the next frame clears. */
 static s32 frame_drawn(void) {
@@ -314,7 +320,7 @@ static void draw_looks(void) {
   if (!on || !any_look() || looks_drawn++) return;
   const s32 drawn = frame_drawn();
   if (drawn < 0) return;
-  const u32 fb = rf_photo_buffers[drawn];
+  const u32 fb = rf_photo_buffers[rf_frames60_flip ? (u32)drawn ^ (rf_frames60_flip() & 1) : (u32)drawn];
   make();
   struct moving *m = (struct moving *)((u32)&moving[drawn] | UNCACHED);
   u32 *out = *rf_photo_ge_list;

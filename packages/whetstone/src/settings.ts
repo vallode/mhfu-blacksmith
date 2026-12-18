@@ -374,6 +374,19 @@ const OPTIONS = [
     default: false,
   },
   {
+    key: "camera.frames60",
+    section: "Camera",
+    label: "60 FPS",
+    help: "Draws a frame between each two of the game's, so hunters, monsters and the camera move at 60 frames a second. The game itself still runs 30 times a second, so nothing gets faster and online play is as it was. For emulators only: a real PSP can't draw that many frames, and can show a frame half drawn when it tries.",
+    points: [
+      "The HUD, particles and other flat effects still move 30 times a second",
+      "A cut of the camera has no frame in between",
+    ],
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "camera.photoMode",
     section: "Camera",
     label: "Photo mode",

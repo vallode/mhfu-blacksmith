@@ -273,6 +273,8 @@ struct rf_save_data {
   u32 pact_round;
   /* Decoration names (decoration-names.c): 1 while the smithy's decoration lists show skills, not names */
   u8 deco_skills;
+  /* 60 FPS (frames60.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 frames60;
   /* Guild perks (perks.c): perk_bit's bits 256 on, a bit per perk owned, as `perks` */
   u32 perks_more[RF_PERKS_MORE];
 };
@@ -392,6 +394,7 @@ RF_SAVE_AT(lost_stamina, 3683);
 RF_SAVE_AT(camera_through, 3684);
 RF_SAVE_AT(pact_round, 3688);
 RF_SAVE_AT(deco_skills, 3692);
+RF_SAVE_AT(frames60, 3693);
 RF_SAVE_AT(perks_more, 3696);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
@@ -1153,5 +1156,15 @@ static inline int rf_smithy_improve_box(const u8 *smithy) {
 }
 #define RF_HINT_TEXT_X_SELECT 22
 void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text);
+
+/*
+ * 60 FPS (frames60.c) tells one model from another, between two frames'
+ * display lists, by a no-op command in front of its world matrix: this, of
+ * something the model keeps from frame to frame, such as its own address. The
+ * game's models get theirs from frames60.c; code that writes a world matrix
+ * itself writes its own, as the word before the matrix's command.
+ */
+#define RF_FRAME_TAG_BIT 0x00800000u
+#define RF_FRAME_TAG(of) (RF_FRAME_TAG_BIT | (((u32)(of) >> 2) & (RF_FRAME_TAG_BIT - 1)))
 
 #endif
