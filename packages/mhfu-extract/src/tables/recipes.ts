@@ -42,7 +42,12 @@ export interface EquipCreateEntry {
   equipId: number;
   hide: boolean;
   craft: CraftMaterial[];
-  unkn: number;
+  /**
+   * Per craft slot, whether it's a key material: the smithy lists the entry
+   * once the hunter has found every key (creatable, EU 0x0885DFA0; see
+   * whetstone's `blob/smithy-check.h`). Most entries key their first material.
+   */
+  keys: boolean[];
   unkn2: number;
 }
 
@@ -52,7 +57,7 @@ function readEquipCreateEntry(reader: BinaryReader, off: number, index: number):
     hide: reader.u8(off + 1) !== 0,
     equipId: reader.u16(off + 2),
     craft: readCraftItems(reader, off + 4),
-    unkn: reader.u32(off + 20),
+    keys: [0, 1, 2, 3].map((k) => reader.u8(off + 20 + k) !== 0),
     unkn2: reader.u16(off + 24),
   };
 }

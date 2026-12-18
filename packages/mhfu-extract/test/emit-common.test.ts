@@ -82,6 +82,35 @@ test("resolveMaterials drops unused slots and resolves the rest", () => {
   assert.equal(materials[0]!.name, "Disk Stone");
 });
 
+test("resolveMaterials marks key materials by their craft slot, past dropped slots", () => {
+  const craft = [
+    { itemId: 0, quantity: 0 },
+    { itemId: 201, quantity: 2 },
+    { itemId: 201, quantity: 1 },
+  ];
+  const warnings: unknown[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
+  try {
+    const materials = resolveMaterials(craft, fakeNames, [false, false, true]);
+    assert.deepEqual(
+      materials.map((m) => m.key),
+      [undefined, true],
+    );
+    assert.equal(warnings.length, 0);
+    // A key on a slot that's dropped is warned of.
+    resolveMaterials(craft, fakeNames, [true, false, false]);
+    assert.deepEqual(warnings, ["Warning: key material in empty craft slot 0."]);
+  } finally {
+    console.warn = warn;
+  }
+  // Without keys, nothing is marked.
+  assert.equal(
+    resolveMaterials(craft, fakeNames).some((m) => "key" in m),
+    false,
+  );
+});
+
 test("materialsOrNull returns null for an empty list, the list otherwise", () => {
   assert.equal(materialsOrNull([]), null);
   const list = [{ itemId: 201, name: "Disk Stone", amount: 1, type: "ore", color: "gray" }];
@@ -90,9 +119,9 @@ test("materialsOrNull returns null for an empty list, the list otherwise", () =>
 
 test("groupEquipCreateByEquipId groups by equipId, preserving encounter order for duplicates", () => {
   const entries = [
-    { index: 0, hide: false, equipId: 948, craft: [], unkn: 0, unkn2: 0 },
-    { index: 5, hide: false, equipId: 953, craft: [], unkn: 0, unkn2: 0 },
-    { index: 40, hide: false, equipId: 948, craft: [], unkn: 0, unkn2: 0 },
+    { index: 0, hide: false, equipId: 948, craft: [], keys: [], unkn2: 0 },
+    { index: 5, hide: false, equipId: 953, craft: [], keys: [], unkn2: 0 },
+    { index: 40, hide: false, equipId: 948, craft: [], keys: [], unkn2: 0 },
   ];
   const grouped = groupEquipCreateByEquipId(entries);
   assert.deepEqual(
