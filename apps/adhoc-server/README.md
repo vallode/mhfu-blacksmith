@@ -127,7 +127,9 @@ can stand in for them. On top:
   `EARLY_TESTER_UNTIL` (a date, `2027-01-31`), as the link is made, so
   linking again later doesn't lose it (accounts linked before marks existed
   get it on their first ask, by when they first linked); while that's unset,
-  every link gets it, and keeps it once the date is set. An account shows the mark it picks with the
+  every link gets it, and keeps it once the date is set. Hall Regular goes to
+  an account whose linked hunters have spent 12 hours in the halls between
+  them (the leaderboards' hall time), on its first ask after that. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103), and is answered
