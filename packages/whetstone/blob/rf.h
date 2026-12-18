@@ -978,7 +978,7 @@ void rf_menu_panel(const struct rf_panel *panel);
 struct rf_hit {
   u8 *monster;
   u8 *attack; /* the attack record (RF_ATTACK_*) */
-  u8 *hunter; /* who attacked; 0 for none */
+  u8 *hunter; /* who attacked; 0 for none (a barrel bomb's blast: rf_hit_by in rf-util.h) */
   u8 *hitbox; /* the monster's hitbox that was hit (RF_HITBOX_*) */
   u8 *zone;   /* its hitzone row: lead, cut, bash, shot, fire, water, ice, thunder, dragon, KO */
   s32 damage; /* added to the part's damage: raw and element, before defense */
