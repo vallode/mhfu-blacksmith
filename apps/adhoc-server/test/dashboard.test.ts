@@ -101,13 +101,13 @@ test("close ends a dashboard that is still listening", async () => {
     flushMs: 0,
     sampleMs: 20,
   });
-  const ended = new Promise<void>((resolve) => {
-    http.get({ host: "127.0.0.1", port: server.statsPort, path: "/events" }, (res) => {
-      res.resume();
-      res.on("close", () => resolve());
-    });
+  const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    http
+      .get({ host: "127.0.0.1", port: server.statsPort, path: "/events" }, resolve)
+      .on("error", reject);
   });
-  await new Promise((r) => setTimeout(r, 50));
+  const ended = new Promise<void>((resolve) => res.on("close", () => resolve()));
+  res.resume();
   await server.close();
   await ended;
 });

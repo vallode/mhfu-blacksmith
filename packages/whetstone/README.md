@@ -106,17 +106,23 @@ perks:`. Likewise `New pact:`, `Pact: <its name>` and `Hunter's Pact:`. A
   this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
   note, unless it's labelled `no-note`.
 
-To release, run the "Release Whetstone" workflow from main
-(`.github/workflows/release.yml`). It runs `pnpm release:whetstone`, which
-moves the notes to the top of `src/releases.ts` under today's version, adds
-a randomfu release naming it and deletes the files; then it commits that to
-main and deploys Whetstone. Once it's live it publishes a
-GitHub release, `whetstone-<version>`, with the notes under New, Changed,
-Fixed and Other, ready to post on Discord. The same deploy puts them on the
-site's patch notes page (`apps/whetstone/patch-notes.html`), which lists
-every release made from change notes. The deploy workflow won't put it
-in production with notes unreleased, a randomfu-only fix included: asked for
-"all", it skips it and deploys the rest.
+To release:
+
+1. On a branch from main, run `pnpm release:whetstone`. It moves the notes to
+   the top of `src/releases.ts` under today's version, adds a randomfu release
+   naming it and deletes the files, then prints the notes under New, Changed,
+   Fixed and Other, ready to post on Discord. `RELEASE_INTRO` in the
+   environment puts an intro at the top of them.
+2. Open a pull request titled `Release <version>` and turn on auto-merge, so it
+   lands once CI passes. "Change note" knows a release by the notes it
+   deletes, so it needs no label.
+3. Once it's merged, run the "Deploy to Cloudflare" workflow from main for
+   `whetstone`, or `all`.
+
+The deploy puts the notes on the site's patch notes page
+(`apps/whetstone/patch-notes.html`), which lists every release made from
+change notes. It won't put Whetstone in production with notes unreleased, a
+randomfu-only fix included: asked for "all", it skips it and deploys the rest.
 
 A version is the day it was released, `2026.12.01` (a second release that day
 is `2026.12.01.2`). The newest one's version is `WHETSTONE_VERSION`, which

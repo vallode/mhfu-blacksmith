@@ -1,7 +1,6 @@
 # Build the sites and Mossie and deploy them to Cloudflare, on
 # demand: Actions > Deploy to Cloudflare > Run workflow, picking the branch in
 # "Use workflow from" and what to deploy. randomfu isn't deployed.
-# release.yml calls it too, to deploy a new Whetstone release.
 #
 # Each site is a Cloudflare Worker serving static assets, configured by its
 # app's wrangler.jsonc (apps/blacksmith, apps/whetstone).
@@ -55,14 +54,6 @@ on:
         description: Register Mossie's commands after deploying it
         type: boolean
         default: true
-  workflow_call:
-    inputs:
-      site:
-        type: string
-        required: true
-      ref:
-        description: The commit to deploy, if not the one that started the run
-        type: string
 
 permissions:
   contents: read
@@ -103,7 +94,6 @@ jobs:
 
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
 
       # A production disc's version has to name what's in it. "all" still ships
@@ -114,7 +104,7 @@ jobs:
           SITE: ${{ inputs.site }}
         run: |
           compgen -G 'packages/whetstone/changes/*.md' > /dev/null || exit 0
-          message='Whetstone has unreleased changes: run the "Release Whetstone" workflow'
+          message='Whetstone has unreleased changes: merge a release (packages/whetstone/README.md, "Versions and release notes")'
           if [ "$SITE" != all ]; then
             echo "::error::$message first."
             exit 1

@@ -967,7 +967,8 @@ test("a SOUL in a hall is answered from the beacon, and a change goes to every h
 });
 
 test("a SOUL outside a hall, or with no souls on the hub, goes unanswered; at most SOULS_PER_SECOND a second", () => {
-  const hub = new Hub({ flushMs: 0, souls: new Souls() });
+  let clock = 5000;
+  const hub = new Hub({ flushMs: 0, souls: new Souls(), now: () => clock });
   const v = player(hub, 1, "POKKE", PACT_PORT);
   v.po.take();
   hub.data(v.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
@@ -982,6 +983,9 @@ test("a SOUL outside a hall, or with no souls on the hub, goes unanswered; at mo
   for (let k = 0; k < SOULS_PER_SECOND + 5; k++)
     hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
   assert.equal(datagrams(a.po.take()).length, SOULS_PER_SECOND);
+  clock += 1000;
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
+  assert.equal(datagrams(a.po.take()).length, 1, "the next second");
 });
 
 test("a RELEASE_ASK is answered from the beacon, linked or not, once a second a player", () => {
