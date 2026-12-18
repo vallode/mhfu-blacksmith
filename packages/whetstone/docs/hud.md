@@ -3,8 +3,11 @@
 ## Monster health
 
 `hud.monsterHp` (`painted` or `always`) draws a short gauge for each large
-monster in the hunter's area, on the left edge under the name plate: up to
-three, stacked. It's drawn by the HUD's own routines from the HUD's own pieces,
+monster in the hunter's area, on the left edge under the name plates: up to
+three, stacked. Alone they start where a second plate would end; with a
+Comrade's plate, or online other hunters', they start 4 pixels under the last
+plate (the game's plates are 20 pixels apart, and it draws one for each other
+hunter or Comrade active in the area). It's drawn by the HUD's own routines from the HUD's own pieces,
 so it looks like the hunter's bars: the health bar's frame with its teeth up
 over the stamina bar's with its teeth down, a wooden post at the start as the
 hunter's bars start at the clock's right side, the stamina bar's end cap, and a

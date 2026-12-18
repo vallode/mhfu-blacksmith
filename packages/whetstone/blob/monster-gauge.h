@@ -16,7 +16,7 @@
 #define GAUGE_POST_X 8 /* the name plate's left edge */
 #define GAUGE_POST_W 5
 #define GAUGE_X (GAUGE_POST_X + GAUGE_POST_W)
-#define GAUGE_Y 91 /* its pieces start a pixel lower, but a crown's tip: a comrade's plate ends at 91 */
+#define GAUGE_Y 91 /* its pieces start a pixel lower, but a crown's tip: the second name plate ends at 91 */
 #define GAUGE_ROW 12
 #define GAUGE_WIDTH 96 /* whole 16-pixel tiles of the frame */
 #define GAUGE_FILL_Y 4
@@ -24,6 +24,53 @@
 #define GAUGE_END (GAUGE_X + GAUGE_WIDTH)
 #define GAUGE_CROWN_W 16
 #define GAUGE_CROWN_H 12
+
+/*
+ * The name plates under the hunter's (EU 0x08841908): the hunter's, then each
+ * other place of the party (0 to 3, the hunter's own left out) whose unit is
+ * active and is a player or a Comrade, at x 8 and y 56, 76, 96 and 116, each
+ * 16 pixels tall, none while bit 5 of the HUD's flags is set. The gauges go
+ * under the second plate's place, and with two plates or more a few pixels
+ * under the last (a Comrade's alone, other hunters' online). src/patches/monster-hp.ts finds
+ * the globals and the lookup the plates' routine reads (weak: 0 where its code
+ * doesn't match, and the gauges stay under the second).
+ */
+__attribute__((weak)) extern u8 *const rf_party_save[];    /* the save: u8 own place at +0x28, a record a place */
+__attribute__((weak)) extern u8 *const rf_party_players[]; /* the players, as unit(players, place) takes them */
+__attribute__((weak)) extern const u8 rf_party_unit[];     /* unit(players, place): a place's unit, or 0 */
+#define PLATE_STEP 20
+#define PLATES_UNDER 2 /* the plates GAUGE_Y is under */
+#define PLATE_GAP 4    /* pixels between the last plate and the first gauge */
+#define PARTY_PLACES 4
+#define PARTY_OWN 0x28
+#define PARTY_RECORDS 0x30 /* u8: nonzero while a player is in the place */
+#define PARTY_RECORD_BYTES 0x8c
+#define HUD_PLATES_HIDDEN 0x20
+
+/* How many name plates the game draws this frame, as its routine counts them. */
+static u32 gauge_plates(const u8 *hud) {
+  if (*(const u32 *)(hud + HUD_FLAGS) & HUD_PLATES_HIDDEN) return 0;
+  if (!rf_party_save || !rf_party_players || !rf_party_unit) return 0;
+  const u8 *save = *rf_party_save;
+  u8 *players = *rf_party_players;
+  if (!save || !players) return 1;
+  const u32 own = save[PARTY_OWN];
+  u32 n = 1;
+  for (u32 k = 0; k < PARTY_PLACES; k++) {
+    if (k == own) continue;
+    const u8 *u = (const u8 *)rf_call8(rf_party_unit, (u32)players, k, 0, 0, 0, 0, 0, 0);
+    if (!u || !(u[UNIT_FLAGS] & 1)) continue;
+    if (save[PARTY_RECORDS + k * PARTY_RECORD_BYTES] || u[UNIT_TYPE] == TYPE_COMRADE) n++;
+  }
+  return n;
+}
+
+/* Where the first gauge goes: where the second name plate ends, or a gap under the last with two or more. */
+static u32 gauge_top(const u8 *hud) {
+  const u32 n = gauge_plates(hud);
+  if (n < PLATES_UNDER) return GAUGE_Y;
+  return GAUGE_Y + (n - PLATES_UNDER) * PLATE_STEP + PLATE_GAP;
+}
 
 /* The HUD's routines and sprite table, which src/patches/monster-hp.ts finds. */
 struct gauge_hud {
