@@ -19,6 +19,10 @@
  *   point, that has gathers left or never runs out, the gather starts over
  *   once its item has arrived, before the hunter gets up. A stack that breaks away is followed
  *   by the next best tool.
+ * - A gather whose item didn't go into the pouch doesn't start over: the
+ *   pouch was full, and the game's window asks what to throw away. Another
+ *   gather then would lose its item. The pouch's count, less any tool that
+ *   broke, didn't rise.
  * - A gather that doesn't start over, with ○ held since before its item,
  *   spends the press: hook 8 drops ○'s calls until ○ is let go, so the hunter
  *   doesn't get down again at an empty point after getting up.
@@ -142,6 +146,16 @@ static int carried(u32 item) {
   return n;
 }
 
+/* Everything the pouch holds, counted. */
+static int pouch_total(void) {
+  int n = 0;
+  for (u32 k = 0; k < slots(); k++) {
+    const u16 *slot = pouch_at(k);
+    if (slot && slot[0]) n += slot[1];
+  }
+  return n;
+}
+
 static int blocked(u8 *hunter) {
   return (rf_call8(rf_gather_blocked, (u32)hunter, 0, 0, 0, 0, 0, 0, 0) & 0xff) ||
          (rf_call8(rf_gather_blocked2, (u32)hunter, 0, 0, 0, 0, 0, 0, 0) & 0xff);
@@ -199,6 +213,8 @@ static u8 *held_hunter;
 static u8 *held_node;
 static u8 wait, live;
 static int tools_before; /* how many of the tool the pouch held before this gather */
+static int pouch_before; /* the pouch's count before this gather, or UNKNOWN */
+#define UNKNOWN (-1)
 /* The current area's node list and counts. */
 static u8 *node_list;
 static u16 node_counts[MAX_NODES];
@@ -216,6 +232,7 @@ static void forget(void) {
   wait = live = 0;
   kept = spent = 0;
   tools_before = 0;
+  pouch_before = UNKNOWN;
 }
 
 /* Each quest frame: the point whose count dropped while the hunter gathered. */
@@ -309,7 +326,10 @@ static void pad(u8 *ctrl) {
   if (circle && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) kept = 1;
   const int hand = motion == MOTION_HAND;
   u16 *tool = (u16 *)(hunter + HUNTER_TOOL);
-  if (!hand && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) tools_before = carried(*tool);
+  if (hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) {
+    pouch_before = pouch_total();
+    if (!hand) tools_before = carried(*tool);
+  }
   if (hunter[HUNTER_STEP] != 1 || hunter[HUNTER_GIVEN] != 1 ||
       *(u32 *)(hunter + HUNTER_TIMER) != 0 || *(u16 *)(hunter + UNIT_MOTION) != motion) {
     wait = 0;
@@ -322,6 +342,12 @@ static void pad(u8 *ctrl) {
   }
   if (!held_node) held_node = endless_node(hunter, motion);
   if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) {
+    spent = kept;
+    return;
+  }
+  /* The item didn't fit: the pouch-full window is up, and ○ answers it. */
+  const int broke = hand ? 0 : tools_before - carried(*tool);
+  if (pouch_before != UNKNOWN && pouch_total() + broke <= pouch_before) {
     spent = kept;
     return;
   }
@@ -340,6 +366,7 @@ static void pad(u8 *ctrl) {
     *tool = pouch_at((u32)slot)[0];
   }
   again(hunter, motion, fast);
+  pouch_before = UNKNOWN;
   held_node = 0;
   wait = 0;
 }

@@ -288,9 +288,11 @@ a tool selected works as before. Holding ○ (or □ for a tool) keeps the hunte
 gathering until the point runs out or the last tool breaks, a broken stack
 followed by the next best. Hand gathers repeat without the hunter getting
 up in between, and points that never run out (Stone, Worm) keep giving
-while the button is held. Once a point runs out or the last tool breaks, a ○
-still held does nothing until it's let go, so the hunter doesn't get down again
-after getting up. It's blob code
+while the button is held. A gather whose item didn't fit in a full pouch
+doesn't repeat, so the game's window that asks what to throw away gets its
+answer before another item comes. Once a point runs out, the last tool breaks
+or the pouch is full, a ○ still held does nothing until it's let go, so the
+hunter doesn't get down again after getting up. It's blob code
 (`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
 START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
 A carve in reach comes first, as in the game: there ○ carves, and a held
@@ -308,6 +310,11 @@ details):
   0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
   blend, the item timer and the given flag once the item has arrived: the
   game's own restart of the animation, from the crouch for a hand gather.
+- With the pouch full, the item arrives in the game's swap window, not the
+  pouch, and the gather's motion plays on behind it. A repeat then would
+  start a gather while the window waits for ○, and its item would be lost.
+  The blob counts the pouch while the gather waits for its item and again
+  before a repeat, a tool that broke added back; no rise means no repeat.
 - After the point, `use_at_spot` carves for every mode but 2 (EU
   0x09AA72BC): `carve_kind(*carves, hunter)` (EBOOT 0x0886CF78, `carves` at
   0x08A62C7C, 20 spots) gives the kind of the carve spot in reach, or 0xFFFF

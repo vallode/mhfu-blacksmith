@@ -370,6 +370,7 @@ function heldThrough(left: number, buttons: number) {
   g.node(left);
   g.frame();
   given(g, 0x195);
+  g.pouch([0x5, 1]);
   run(g, buttons);
   return g;
 }
@@ -410,12 +411,17 @@ test("a spent ○ still carves, and the rewards forget it", () => {
   assert.equal(pressedAfter(done), true);
 });
 
-/** A mine or net with an Iron tool: the pouch before the item, and after. */
+/** An ore, the item a mine gives. */
+const ORE = 0x105;
+/**
+ * A mine or net with an Iron tool: the pouch before the item, and after, with
+ * an ore in slot 23 unless the item didn't fit.
+ */
 function swung(
   action: 81 | 82,
   before: [number, number][],
   after: [number, number][],
-  { rate = USUAL, button = SQUARE, carve = false, live = 0, size = 24 } = {},
+  { rate = USUAL, button = SQUARE, carve = false, live = 0, size = 24, fits = true } = {},
 ) {
   const motion = action === 81 ? 0x19f : 0x1a2;
   const g = gathering({ live, size });
@@ -432,6 +438,7 @@ function swung(
   g.pad(button);
   g.node(2);
   g.pouch(...after);
+  if (fits) g.put(23, ORE, 1);
   given(g, motion);
   run(g, button);
   return g;
@@ -561,4 +568,76 @@ test("a gather that took nothing repeats only at a point that never runs out", (
   assert.equal(timer(unending(81, 0xff, { kind: KIND.hand })), 0, "a hand point for a mine");
   assert.equal(timer(unending(71, 0xff, { moved: true })), 0, "not one of the area's points");
   assert.equal(timer(unending(71, 0xff, { listed: false })), 0, "no area list yet");
+});
+
+/** A hand gather that left a point with more, ○ held through it, and the pouch before and after its item. */
+function handFull(before: [number, number][], after: [number, number][]) {
+  const g = gathering();
+  g.node(3);
+  g.frame();
+  g.at(KIND.hand);
+  g.cpu.setU8(HUNTER + 0x299, 71);
+  g.cpu.setU8(HUNTER + 0x1d5, 1);
+  g.pouch(...before);
+  g.frame();
+  g.pad(CIRCLE);
+  g.node(2);
+  g.pouch(...after);
+  given(g, 0x195);
+  run(g, CIRCLE);
+  return g;
+}
+
+test("a held gather stops when its item didn't fit in the pouch", () => {
+  const full = Array.from({ length: 24 }, (_, k): [number, number] => [0x100 + k, 10]);
+  const stuck = handFull(full, full);
+  assert.equal(timer(stuck), 0, "the pouch-full window is up");
+  assert.equal(pressedAfter(stuck), false, "○ held through it is spent");
+  assert.equal(pressedAfter(stuck, 0), true, "until let go");
+  const more = full.map(([item, n], k): [number, number] => [item, k === 3 ? n + 1 : n]);
+  assert.equal(timer(handFull(full, more)), 60, "a stack with room took it");
+  assert.equal(
+    timer(
+      handFull(
+        [[0x5, 3]],
+        [
+          [0x5, 3],
+          [0x6, 2],
+        ],
+      ),
+    ),
+    60,
+    "a free slot took two",
+  );
+});
+
+test("a mine or net stops when its item didn't fit, a broken tool counted", () => {
+  assert.equal(
+    timer(swung(81, [[0x91, 2]], [[0x91, 2]], { fits: false })),
+    0,
+    "the ore didn't fit",
+  );
+  assert.equal(
+    timer(swung(82, [[0x95, 2]], [[0x95, 2]], { fits: false })),
+    0,
+    "the bug didn't fit",
+  );
+  const broke = (fits: boolean) =>
+    timer(
+      swung(
+        81,
+        [
+          [0x91, 1],
+          [0x90, 1],
+        ],
+        [
+          [0, 0],
+          [0x90, 1],
+        ],
+        { fits },
+      ),
+    );
+  assert.equal(broke(true), 60, "a tool broke and the ore went in");
+  assert.equal(broke(false), 0, "a tool broke and the ore didn't fit");
+  assert.equal(timer(swung(81, [], [], { fits: false })), 0, "a kit's tool, the ore didn't fit");
 });
