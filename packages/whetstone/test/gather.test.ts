@@ -30,6 +30,7 @@ const SIZE_FN = 0x0890e310;
 const SPOT = 0x09aa6d70;
 const CALLS = [0x09aa5384, 0x09aa5be8, 0x09aa9530];
 const CIRCLE = 0x2000;
+const CROSS = 0x4000;
 const SQUARE = 0x8000;
 const KIND = { hand: 0, mine: 3, bug: 4 };
 const USUAL = 0x400ccccd;
@@ -127,10 +128,12 @@ function gathering({ carveTest = true, live = 0, size = 24 } = {}) {
     slots.forEach(([item, count], k) => put(k, item, count));
   };
   const frame = () => cpu.call(hooks.stubs[0]!, [HUD]);
+  /** The buttons the game was left with at the last pad read. */
+  let seen = 0;
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
     g.hook(2, CTRL);
-    return cpu.u32(CTRL + 4);
+    return (seen = cpu.u32(CTRL + 4));
   };
   return {
     cpu,
@@ -138,6 +141,7 @@ function gathering({ carveTest = true, live = 0, size = 24 } = {}) {
     put,
     frame,
     pad,
+    seen: () => seen,
     used,
     cast,
     zone: (kind: number) => (zone = kind),
@@ -294,10 +298,11 @@ function given(g: ReturnType<typeof gathering>, motion: number) {
   g.cpu.setU16(HUNTER + 0x324, motion);
   g.cpu.setU32(HUNTER + 0x614, 0x180);
 }
+/** 30 frames with `buttons` held; `g.seen()` is then what the game was left with. */
 const run = (g: ReturnType<typeof gathering>, buttons: number) => {
   for (let k = 0; k < 30; k++) {
     g.frame();
-    assert.equal(g.pad(buttons), buttons, "the pad is left alone");
+    g.pad(buttons);
   }
 };
 const timer = (g: ReturnType<typeof gathering>) => g.cpu.u32(HUNTER + 0x414);
@@ -313,6 +318,7 @@ test("holding ○ starts a hand gather over from the crouch, once an item", () =
   assert.equal(g.cpu.u32(HUNTER + 0x614), 0, "the motion is loaded again");
   assert.equal(timer(g), 60);
   assert.equal(g.cpu.u16(HUNTER + 0x1d6), 0);
+  assert.equal(g.seen(), CIRCLE, "the game still sees ○ held");
   // Without a gather taken since, nothing starts it again.
   given(g, 0x195);
   run(g, CIRCLE);
@@ -320,15 +326,55 @@ test("holding ○ starts a hand gather over from the crouch, once an item", () =
 });
 
 test("a gather ends when the point ran out, the button is up or it was □ by hand", () => {
-  for (const [left, buttons] of [
-    [0, CIRCLE],
-    [1, 0],
-    [1, SQUARE],
+  for (const [left, buttons, seen] of [
+    [0, CIRCLE, 0],
+    [1, 0, 0],
+    [1, SQUARE, SQUARE],
   ] as const) {
     const g = grabbed(left);
     run(g, buttons);
     assert.equal(timer(g), 0);
+    assert.equal(g.seen(), seen);
   }
+});
+
+/*
+ * FUComplete's own hold to gather keeps a gather's action on while the game
+ * sees its button held, whatever the point has left: the button is kept from
+ * the game once Whetstone's hold stops.
+ */
+test("a held gather that stops keeps its buttons from the game until they're let go", () => {
+  const g = heldThrough(0, CIRCLE | CROSS);
+  assert.equal(timer(g), 0);
+  assert.equal(g.seen(), CROSS, "○ is kept from the game, × isn't");
+  assert.equal(g.pad(CIRCLE), 0, "still held: still kept");
+  g.cpu.setU8(HUNTER + 0x299, 0);
+  assert.equal(g.pad(CIRCLE), 0, "the hunter up, still held: still kept");
+  assert.equal(g.pad(SQUARE), SQUARE, "let go");
+  assert.equal(g.pad(CIRCLE), CIRCLE, "and pressed again");
+});
+
+test("a stopped mine or net keeps □ and ○ from the game, a stopped hand gather only ○", () => {
+  const dry = unending(81, 0);
+  assert.equal(timer(dry), 0);
+  assert.equal(dry.seen(), 0, "□ at a dry vein");
+  run(dry, CIRCLE | SQUARE);
+  assert.equal(dry.seen(), 0, "□ and ○");
+  const hand = heldThrough(0, CIRCLE | SQUARE);
+  assert.equal(hand.seen(), SQUARE, "□ isn't the hand's button");
+  const broke = swung(81, [[0x91, 1]], [[0x95, 3]]);
+  assert.equal(timer(broke), 0);
+  assert.equal(broke.seen(), 0, "the last pickaxe broke");
+});
+
+test("a held gather that repeats, or stops for a carve, leaves the pad alone", () => {
+  const mine = swung(81, [[0x91, 2]], [[0x91, 2]]);
+  assert.equal(timer(mine), 60);
+  assert.equal(mine.seen(), SQUARE);
+  assert.equal(unending(71, 0xff).seen(), CIRCLE, "a point that never runs out");
+  const carving = swung(82, [[0x95, 2]], [[0x95, 2]], { button: CIRCLE, carve: true });
+  assert.equal(timer(carving), 0);
+  assert.equal(carving.seen(), CIRCLE, "○ is the game's, to carve");
 });
 
 test("a hand repeat comes sooner when the motion runs faster", () => {
@@ -592,6 +638,7 @@ test("a held gather stops when its item didn't fit in the pouch", () => {
   const full = Array.from({ length: 24 }, (_, k): [number, number] => [0x100 + k, 10]);
   const stuck = handFull(full, full);
   assert.equal(timer(stuck), 0, "the pouch-full window is up");
+  assert.equal(stuck.seen(), 0, "○ is kept from it");
   assert.equal(pressedAfter(stuck), false, "○ held through it is spent");
   assert.equal(pressedAfter(stuck, 0), true, "until let go");
   const more = full.map(([item, n], k): [number, number] => [item, k === 3 ? n + 1 : n]);

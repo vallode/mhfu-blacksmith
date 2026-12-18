@@ -291,8 +291,10 @@ up in between, and points that never run out (Stone, Worm) keep giving
 while the button is held. A gather whose item didn't fit in a full pouch
 doesn't repeat, so the game's window that asks what to throw away gets its
 answer before another item comes. Once a point runs out, the last tool breaks
-or the pouch is full, a ○ still held does nothing until it's let go, so the
-hunter doesn't get down again after getting up. It's blob code
+or the pouch is full, the game doesn't see the gather's buttons (○, and □ for
+a tool) until they're let go, so the hunter gets up and doesn't get down
+again. On a FUComplete disc that also stops FUComplete's own hold to gather,
+which would otherwise go on at an empty point. It's blob code
 (`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
 START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
 A carve in reach comes first, as in the game: there ○ carves, and a held
@@ -310,6 +312,13 @@ details):
   0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
   blend, the item timer and the given flag once the item has arrived: the
   game's own restart of the animation, from the crouch for a hand gather.
+- FUComplete's hold to gather (FUComplete/Patch `mods/hold_gather.asm`)
+  keeps a gather's action on while the hunter's copy of the held buttons
+  (`+0x480`, filled from the pad every frame, EBOOT JP 0x088D8B34) has its
+  button: it skips the return to standing's action reset (JP `game_task`
+  0x09A630C0) and turns the hand gather's end into another (0x09A9CBA4). It
+  never asks the point, so it gathers on at an empty one. Hiding the button
+  at the pad read once Whetstone's hold stops ends both.
 - With the pouch full, the item arrives in the game's swap window, not the
   pouch, and the gather's motion plays on behind it. A repeat then would
   start a gather while the window waits for ○, and its item would be lost.
