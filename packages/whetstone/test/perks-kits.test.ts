@@ -5,6 +5,7 @@ import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { SAVE, bootBlob } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
+import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const HUNTER = 0x09d30000;
@@ -26,7 +27,6 @@ const SIZE_FN = 0x0890e310;
 const GATE_PICKS = saved("gate_picks");
 const GATE_NETS = saved("gate_nets");
 const GATE_GATHERED = saved("gate_gathered");
-const PERKS = saved("perks");
 
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -83,8 +83,9 @@ function game(extra: Record<string, number> = {}, pouch?: { live: number; size: 
   g.init();
   const own = (name: string, on = true) => {
     const k = at(name);
-    const word = cpu.u32(PERKS + (k >> 5) * 4);
-    cpu.setU32(PERKS + (k >> 5) * 4, on ? word | (1 << (k & 31)) : word & ~(1 << (k & 31)));
+    const b = perkSaveBit(k);
+    const word = cpu.u32(b.at);
+    cpu.setU32(b.at, (on ? word | b.mask : word & ~b.mask) >>> 0);
   };
   /** A hook-8 call at `site`, returning what the blob did. */
   const call = (site: number, args: readonly number[] = [], s2 = 0, gameCall = 0) => {

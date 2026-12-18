@@ -5,7 +5,7 @@ import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { HUNTER, bootBlob } from "./game.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const STAGE = 0x09a4f060;
 const MANAGER = 0x09c10f20;
@@ -78,8 +78,8 @@ function world({ map = 3, frames = FRAMES, flag = 1 } = {}) {
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      const word = saved("perks") + (k >> 5) * 4;
-      cpu.setU32(word, cpu.u32(word) | (1 << (k & 31)));
+      const b = perkSaveBit(k);
+      cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
     }
   };
   /** Use a drink: the game's own helper, then the hook's answer. */

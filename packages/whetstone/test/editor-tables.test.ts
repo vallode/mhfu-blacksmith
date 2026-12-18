@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { readChart, readPact, writeChart, writePact } from "../scripts/editor/tables.js";
+import {
+  numberRows,
+  perkRow,
+  readChart,
+  readPact,
+  writeChart,
+  writePact,
+  type Chart,
+} from "../scripts/editor/tables.js";
 import { penaltyIds } from "../scripts/editor/simulate.js";
 
 const chartSrc = readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8");
@@ -54,6 +62,131 @@ test("the editor reads each region's fog reveal and writes a changed one", () =>
   by("Chart Room").reveal = { kind: "G_NONE", n: 0, what: 0, label: null };
   const again = readChart(writeChart(chartSrc, chart));
   assert.deepEqual(again.regions, chart.regions);
+});
+
+const define = (src: string, name: string) =>
+  Number(new RegExp(`#define ${name} (\\d+)`).exec(src)![1]);
+const copy = (c: Chart): Chart => JSON.parse(JSON.stringify(c));
+/** Deletes perk `i` as the page does: its perks link from its `from`, every index past it moves down. */
+function remove(c: Chart, i: number) {
+  const gone = c.perks[i]!;
+  c.perks.forEach((q, k) => {
+    if (k && q.from === i) q.from = gone.from;
+  });
+  c.perks.splice(i, 1);
+  c.perkRegion.splice(i, 1);
+  const shift = (k: number) => (k > i ? k - 1 : k);
+  c.perks.forEach((q, k) => {
+    if (k) q.from = shift(q.from);
+  });
+  for (const r of c.regions) {
+    r.entry = shift(r.entry);
+    if (r.perk >= 0) r.perk = shift(r.perk);
+  }
+  c.areaSurveys = c.areaSurveys.map(shift);
+}
+/** A new perk, as the page adds one, linked from `from`. */
+function add(c: Chart, from: number, bit: number) {
+  c.perks.push({ ...copy(c).perks[from]!, name: "Brand New", effect: "Does a thing.", from, bit });
+  c.perkRegion.push(c.perkRegion[from]!);
+}
+const named = (c: Chart) => (i: number) => c.perks[i]?.name;
+
+test("the perks' tables, written anew, are the file's own text", () => {
+  const chart = readChart(chartSrc);
+  assert.ok(chartSrc.includes(`{\n${chart.perks.map(perkRow).join("\n")}\n}`));
+  assert.ok(chartSrc.includes(`{\n${numberRows(chart.perkRegion, { per: 32 })}\n}`));
+  const bits = chart.perks.map((p) => p.bit);
+  assert.ok(chartSrc.includes(`{\n${numberRows(bits, { width: 100 })}\n}`));
+  assert.equal(chart.perkBits, define(chartSrc, "PERK_BITS"));
+  assert.ok(chart.perkBitsMax > chart.perkBits);
+});
+
+test("a deleted perk takes its save bit along; the rest keep theirs, their links and places", () => {
+  const before = readChart(chartSrc);
+  const i = before.perks.findIndex((p) => p.name === "Bulldrome Tracks");
+  const children = before.perks.filter((p) => p.from === i).map((p) => p.name);
+  assert.ok(children.length, "a perk others link from");
+  const chart = copy(before);
+  remove(chart, i);
+  const out = writeChart(chartSrc, chart);
+  const after = readChart(out);
+  assert.equal(define(out, "PERKS"), before.perks.length - 1);
+  assert.equal(define(out, "PACT_FIRST"), before.pactFirst - 1);
+  assert.equal(define(out, "UNCHARTED_FIRST"), before.unchartedFirst - 1);
+  assert.equal(define(out, "PERK_BITS"), before.perkBits, "a bit is never given back");
+  assert.ok(!after.perks.some((p) => p.bit === before.perks[i]!.bit));
+  const was = new Map(before.perks.map((p) => [p.name, p]));
+  for (const p of after.perks) {
+    const o = was.get(p.name)!;
+    assert.equal(p.bit, o.bit, `${p.name}'s bit`);
+    const from = children.includes(p.name) ? before.perks[i]!.from : o.from;
+    assert.equal(named(after)(p.from), named(before)(from), `${p.name} links from`);
+  }
+  assert.deepEqual(
+    after.regions.map((r) => [named(after)(r.entry), named(after)(r.perk)]),
+    before.regions.map((r) => [named(before)(r.entry), named(before)(r.perk)]),
+  );
+  assert.deepEqual(after.areaSurveys.map(named(after)), before.areaSurveys.map(named(before)));
+  assert.deepEqual(after.perkRegion, chart.perkRegion);
+  assert.equal(writeChart(out, copy(after)), out, "and it reads back as written");
+});
+
+test("a new perk takes the next save bit, after the uncharted perks", () => {
+  const before = readChart(chartSrc);
+  const chart = copy(before);
+  add(chart, 1, before.perkBits);
+  const out = writeChart(chartSrc, chart);
+  const after = readChart(out);
+  assert.equal(define(out, "PERKS"), before.perks.length + 1);
+  assert.equal(define(out, "PERK_BITS"), before.perkBits + 1);
+  assert.equal(define(out, "PACT_FIRST"), before.pactFirst);
+  assert.equal(define(out, "UNCHARTED_FIRST"), before.unchartedFirst);
+  assert.deepEqual(after.perks.at(-1), chart.perks.at(-1));
+  assert.equal(after.perkRegion.at(-1), before.perkRegion[1]);
+  assert.deepEqual(after.perks.slice(0, -1), before.perks);
+});
+
+test("the writer refuses a list of perks the code can't follow", () => {
+  const base = readChart(chartSrc);
+  const refuses = (why: RegExp, edit: (c: Chart) => void, src = chartSrc) => {
+    const c = copy(base);
+    edit(c);
+    assert.throws(() => writeChart(src, c), why);
+  };
+  refuses(/Guild Hall must stay first/, (c) => {
+    c.perks.push(c.perks.shift()!);
+    c.perkRegion.push(c.perkRegion.shift()!);
+  });
+  refuses(/no save bit/, (c) => add(c, 1, -1));
+  refuses(/another perk's too/, (c) => add(c, 1, c.perks[5]!.bit));
+  // A bit deleted in an earlier save, given to a new perk.
+  const gone = copy(base);
+  const goneBit = gone.perks[10]!.bit;
+  remove(gone, 10);
+  const saved = writeChart(chartSrc, gone);
+  const reused = readChart(saved);
+  add(reused, 1, goneBit);
+  assert.throws(() => writeChart(saved, reused), /was used before/);
+  refuses(/no save bits left/, (c) => add(c, 1, base.perkBitsMax));
+  refuses(/Hunter's Pact' perks must all stay/, (c) => remove(c, base.pactFirst));
+  refuses(/uncharted' perks must all stay/, (c) => {
+    const u = base.unchartedFirst;
+    [c.perks[u], c.perks[u + 1]] = [c.perks[u + 1]!, c.perks[u]!];
+  });
+  refuses(/perk_region: \d+ entries/, (c) => {
+    add(c, 1, base.perkBits);
+    c.perkRegion.pop();
+  });
+  refuses(
+    /only in a chart with perk_bit/,
+    (c) => add(c, 1, base.perkBits),
+    chartSrc.replace("static const u16 perk_bit[PERKS]", "static const u16 perk_bits_gone[PERKS]"),
+  );
+  // Within what the code follows, a list that came and went is written.
+  const ok = copy(base);
+  add(ok, 1, base.perkBitsMax - 1);
+  assert.doesNotThrow(() => writeChart(chartSrc, ok));
 });
 
 test("the editor reads pact.c's tables and writes them back", () => {

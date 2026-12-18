@@ -50,6 +50,10 @@ button.primary:disabled {
   background: var(--paper);
   color: var(--ink);
 }
+button.danger:not(:disabled) {
+  color: var(--wax);
+  border-color: var(--wax);
+}
 input,
 select,
 textarea {
@@ -171,6 +175,14 @@ main {
 #perk-list .changed .name::after {
   content: " •";
   color: var(--wax);
+}
+#perk-list .new .name::after {
+  content: " new";
+  color: var(--wax);
+  font-size: 0.85em;
+}
+#add-perk {
+  margin: 0 8px 6px;
 }
 .dot {
   width: 8px;

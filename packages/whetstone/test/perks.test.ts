@@ -16,6 +16,7 @@ import {
   route,
   step,
   unchartedPerk,
+  perkSaveBit,
 } from "./perks-route.js";
 
 const PAD_READ = 0x0890e120;
@@ -102,7 +103,6 @@ const POOGIE_EXTERNS = {
 /** Bonded, Poogie's Pen's milestone, in Whetstone's save data (blob/rf.h). */
 const BONDED = saved("poogie_bonded");
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** The regions whose fog has lifted: a bit a region (blob/rf.h, regions_seen). */
 const REGIONS_SEEN = saved("regions_seen");
 /** Its pact milestones, after the gates' counters. */
@@ -330,7 +330,10 @@ function hall({
         continue;
       }
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   const owns = (name: string) => {
@@ -338,7 +341,8 @@ function hall({
     if (pen >= 0) return ((cpu.u8(POOGIE_OWNED) >> pen) & 1) === 1;
     const sea = UNCHARTED.indexOf(name);
     if (sea >= 0) return ((cpu.u8(UNCHARTED_OWNED) >> sea) & 1) === 1;
-    return ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
+    const b = perkSaveBit(at(name));
+    return (cpu.u32(b.at) & b.mask) !== 0;
   };
 
   /** The stick, as it rests (the system's 128 each way) until `tilt` moves it. */

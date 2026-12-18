@@ -5,6 +5,7 @@ import { HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { GAME_TASK, HUD, bootBlob } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
+import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const HUNTER = 0x09b30000;
@@ -24,7 +25,6 @@ const RATHALOS = 11;
 const BULLDROME = 68;
 const SMALL = 35;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -144,7 +144,10 @@ function quest({ found = true } = {}) {
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   /** A monster in `slot`: active and large, in the hunter's area, with health. */

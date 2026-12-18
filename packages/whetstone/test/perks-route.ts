@@ -5,6 +5,7 @@
  * than a path that a new layout would break.
  */
 import { readFileSync } from "node:fs";
+import { saved } from "./save-data.js";
 
 /** The D-pad's buttons, as the pad reads them. */
 export const PAD = { UP: 0x10, RIGHT: 0x20, DOWN: 0x40, LEFT: 0x80 } as const;
@@ -16,6 +17,27 @@ const define = (name: string) => Number(new RegExp(`#define ${name} (\\d+)`).exe
 export const CHART = [
   ...source.matchAll(/^ {4}\{"([^"]+)", "(?:[^"\\]|\\.)*", \d+, (-?\d+), (-?\d+), (-?\d+),/gm),
 ].map((m) => ({ name: m[1]!, x: Number(m[2]), y: Number(m[3]), from: Number(m[4]) }));
+
+/** Each perk's save bit (`perk_bit`), by its place: its own, kept when perks come and go. */
+export const BIT_OF = /static const u16 perk_bit\[PERKS\] = \{([^}]*)\}/
+  .exec(source)![1]!
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean)
+  .map(Number);
+
+/**
+ * Where perk `k` (its place in the chart) is owned in the save: the word and
+ * the bit of its `perk_bit`, in `perks` below 256 and `perks_more` from there.
+ */
+export function perkSaveBit(k: number, save?: number): { at: number; mask: number } {
+  const b = BIT_OF[k]!;
+  const at =
+    b < 256
+      ? saved("perks", save) + (b >> 5) * 4
+      : saved("perks_more", save) + ((b - 256) >> 5) * 4;
+  return { at, mask: (1 << (b & 31)) >>> 0 };
+}
 
 /** Each perk's region (`perk_region`): the D-pad keeps to one while it has a perk that way. */
 export const REGION_OF = /static const u8 perk_region\[PERKS\] = \{([^}]*)\}/
