@@ -35,7 +35,9 @@
  * then skipped `init`, and the box's first frame jumped to 0.
  * The farm's box stays as it was. It works in an online hall too (Whetstone's
  * online play keeps the network, `no-online.ts`): unlike FUComplete's check,
- * which is offline only, the hook doesn't look.
+ * which is offline only, the hook doesn't look. Online, the hunter's rebuild
+ * after a change loads into a group of resource slots of its own
+ * (`hall-rebuild.ts`), not another hunter's.
  *
  * Online, the blob also brings the game's records up to date after a change
  * in the hall, its own and the others' (`blob/hall-equipment.c`), or a quest
