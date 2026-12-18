@@ -116,6 +116,7 @@ import { improvePips } from "./patches/improve-pips.js";
 import { keyQuests } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
 import { newGear } from "./patches/new-gear.js";
+import { decorationNames } from "./patches/decoration-names.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import {
@@ -342,6 +343,7 @@ export const MENU_FEATURES = {
     overrun,
     weaponTree,
     newGear,
+    decorationNames,
     improvePips,
     favorites,
     weaponHistory,
@@ -435,6 +437,8 @@ export const CALL_ORDER = [
   weaponTree,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
+  // decoration-names.c takes the weapon tree's calls too, likewise.
+  decorationNames,
   itemSets,
   // wardrobe.c knows Item Sets' calls, which it shares, by their targets.
   wardrobe,

@@ -268,6 +268,8 @@ struct rf_save_data {
    * again offers the same cards. 0 before the first.
    */
   u32 pact_round;
+  /* Decoration names (decoration-names.c): 1 while the smithy's decoration lists show skills, not names */
+  u8 deco_skills;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -384,6 +386,7 @@ RF_SAVE_AT(cook_off_tip, 3682);
 RF_SAVE_AT(lost_stamina, 3683);
 RF_SAVE_AT(camera_through, 3684);
 RF_SAVE_AT(pact_round, 3688);
+RF_SAVE_AT(deco_skills, 3692);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

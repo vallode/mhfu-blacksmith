@@ -303,6 +303,46 @@ on the weapon tree's calls of hook 8; the "NEW" marks are printed on layer 3
 (HUD layer 12),
 over the smithy's windows.
 
+## Decoration names
+
+`smithy.decorationNames` lets SELECT switch the smithy's decoration lists
+(Create, Attach and Remove Decoration) between each decoration's name and
+the skill it gives, as P3rd's smithy does: an Attack Jewel shows as
+"Attack +1", a Fierce Jewel as "Attack +3". The skill is the decoration's
+first, the one it's named for, with the game's own skill tree name. A
+"SELECT Skills" (or "SELECT Names") hint sits in the window at the top
+left while a list is in. The choice is kept in the save (`deco_skills` in
+`struct rf_save_data`), and the info window under the list shows the same
+name as the row. The question that asks to attach one has no name in it.
+
+What the game does (EU addresses; US, JP and FUC have the same code
+elsewhere):
+
+- The smithy's object (EU 0x09B10000) is on the Decorations screen when its
+  `+0x23` is 3, and its draw shows a list when its `+0x29` is 3 (4 is the
+  equipment box Attach and Remove pick a piece from first). The screen's
+  update (EU 0x09AA6B40) runs in place of the smithy's own steps and ends
+  with its own two draws (EU 0x09AA71CC and 0x09AA71D8), the same routines
+  the smithy's run ends with.
+- Each of its three list builders (EU 0x09AA72C8, 0x09AA7630, 0x09AA77F0)
+  writes 16-byte rows at `*(object + 0x10)`, `+0x48` of them: the name's
+  pointer at `+4`, from the item's name (text group 1), and the item at
+  `+0xC`. The list draws each row's name through that pointer every frame.
+- `skills(_, item)` (EU 0x0885E834) gives a decoration's skills record: the
+  item record's u16 at `+22` picks a 16-byte record (EU 0x089779D4), 0 for
+  an item that isn't a decoration. A record's skills are (u8 tree, s8
+  points) pairs from `+8`.
+- A skill tree's name is text group 0's, through a table of u16 text IDs by
+  tree (EU 0x089ACC70, "None" first at ID 806), as the equipment card's
+  skill lines read it (EU 0x08823050).
+
+It's blob code (`blob/decoration-names.c`) on the weapon tree's calls of
+hook 8 and the Decorations screen's two draws
+(`src/patches/decoration-names.ts`). It never takes a call: before the
+frame's first draw it points each decoration's row at its skill's name, made
+once in the town bank, or back at the game's name; the hint is printed on
+layer 3 (HUD layer 12).
+
 ## Merchant sells more gear
 
 `smithy.merchantGear`: the Felyne weapon merchant also sells equipment made
