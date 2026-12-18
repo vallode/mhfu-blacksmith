@@ -227,7 +227,8 @@ int gathering_call(u8 *arg) {
 
 /*
  * Gather spot cue: while the hunter stands in a gathering, mining, bug or
- * fishing spot, its icon (a Herb, a mushroom or a Bone, by the point's likeliest item, an Iron Pickaxe, a Net or a Worm) and the
+ * fishing spot, its icon (by hand the point's likeliest item, a Bone for a bone pile; an Iron
+ * Pickaxe, a Net or a Worm) and the
  * button that gathers there float above the hunter's head on a hexagon like
  * the item pouch's, the button (the HUD's own sprite, shrunk) over the icon's
  * lower right. That's ○ by hand; at a mining or bug point or a fishing spot
@@ -291,7 +292,7 @@ static int kits_has_bait(u8 *s, int frog);
 #define CUE_OVERLAP 8        /* how far the button sits over the icon's right edge */
 #define CUE_CIRCLE_SPRITE 50 /* the HUD's button sprites: 50 ○, 51 ×, 52 △, 53 □ */
 #define CUE_SQUARE_SPRITE 53
-#define CUE_ITEM_HAND 163 /* Herb */
+#define CUE_ITEM_HAND 163 /* Herb: a hand point without a table */
 #define CUE_ITEM_BONE 292 /* Bone: a bone pile's */
 #define CUE_ITEM_MINE 145 /* Iron Pickaxe */
 #define CUE_ITEM_BUG 149  /* Bugnet */
@@ -303,13 +304,12 @@ static int kits_has_bait(u8 *s, int frog);
 static const u8 cue_actions[] = {0,  1,  3,  7,  8,  18, 19, 26, 29, 31,  32,
                                  34, 36, 44, 59, 61, 63, 69, 70, 73, 116, 118};
 
-/* A hand point's icon: its likeliest item's when that's a herb or mushroom, a Bone for a bone pile,
- * else the Herb. */
+/* A hand point's icon: its likeliest item's (Dung for a dung pile, Stone or Whetstone for a rock),
+ * a Bone for any bone pile, the Herb without a table. */
 static u32 cue_hand_item(u16 *table) {
   const u16 best = likeliest(table);
   if (in_list(best, bone_items, sizeof bone_items / 2)) return CUE_ITEM_BONE;
-  if (in_list(best, herb_items, sizeof herb_items / 2)) return best;
-  return CUE_ITEM_HAND;
+  return best ? best : CUE_ITEM_HAND;
 }
 
 static int cue_ready(const u8 *hunter) {
