@@ -262,6 +262,12 @@ struct rf_save_data {
   u8 lost_stamina;
   /* Through walls (camera.c): off 0 or on 1, + 1; 0 for the disc's default */
   u8 camera_through;
+  /*
+   * Hunter's Pact (pact.c): the round its offers are drawn in, which moves on
+   * with the village (its roll after a quest, or resting's), so taking a quest
+   * again offers the same cards. 0 before the first.
+   */
+  u32 pact_round;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -377,6 +383,7 @@ RF_SAVE_AT(camera_start, 3681);
 RF_SAVE_AT(cook_off_tip, 3682);
 RF_SAVE_AT(lost_stamina, 3683);
 RF_SAVE_AT(camera_through, 3684);
+RF_SAVE_AT(pact_round, 3688);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -805,6 +812,8 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
 __attribute__((weak)) void rf_reward_elite_draws(u32 draws);
 /* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
 __attribute__((weak)) void rf_elite_rested(void);
+/* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */
+__attribute__((weak)) void rf_pact_rested(void);
 /* and the kitchen has another cook-off (chef-duel.c). */
 __attribute__((weak)) void rf_cook_off_rested(void);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */

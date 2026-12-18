@@ -35,7 +35,18 @@ and the gauges, map and item bar are hidden until it closes. It also holds
 the game's input lock, as shops and dialogues do. The window opens
 as the quest fades in from black, the second frame the quest file and the
 hunter are loaded (up to a third of a second for the hunter). Penalties last
-the quest; the next one draws again. Once sealed, the pacts taken (each
+the quest. The cards are drawn from a round kept in the save
+(`pact_round`) and the quest, not the moment: leaving a quest and taking it
+again offers the same cards, and Second Look and Your Terms redraw the same
+again too. The round moves on as the village does:
+when a quest's end rolls the village and restocks the farm (the game's
+`roll(save)`, EBOOT EU 0x08855428, its call in `game_task` hooked: see
+[Resting moves the village on](village.md#resting-moves-the-village-on)),
+and when the hunter's sleep in the House's bed rolls it
+(`house.bedCycle`). Where that call isn't found,
+a quest cleared moves it on instead. The Added monster is picked from
+the round too. Online, the vote's seed deals them instead
+([Online quests](pact-online.md)). Once sealed, the pacts taken (each
 penalty, then its reward after a ★, as the window showed them; text can't
 show the item icons) take the place of the quest's description, in every language, so the quest's info (Start, View
 Quest Details, page 4, "Quest Details:") shows them for the rest of the

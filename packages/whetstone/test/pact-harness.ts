@@ -21,6 +21,7 @@ import {
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
 import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { BLOB, HOOKS, HUD, HUNTER, QUEST, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
 export { BLOB, HOOKS, HUD, HUNTER, QUEST, SAVE };
 
@@ -82,6 +83,7 @@ export const EXTERNS = {
   rf_pact_refill: REFILL_RETURNS[0],
   rf_pact_refill_more: REFILL_RETURNS[1],
   rf_pact_rest: 0x09a6a1d0, // stamina_add (EU): Winded and Exhausted
+  rf_pact_village_roll: 0x08855428, // roll(save) (EU): the village's roll after a quest, the round's turn
   rf_pact_perks: 0x08a70000,
   rf_pact_hunt: 2,
   rf_pact_stage_manager: 0x08a4f060,
@@ -488,6 +490,8 @@ export function quest(
   ) => {
     cpu.write(HEADER, Buffer.alloc(0x900));
     cpu.write(QUEST + 0x728, Buffer.alloc(0x20));
+    // A round of its own each clock (as a cleared quest or a night's sleep moves it on): the offers are the round's.
+    cpu.setU32(saved("pact_round"), time);
     cpu.setU32(QUEST + 0x10, time);
     cpu.setU32(HEADER + 0x5c, time);
     cpu.setU32(QUEST + 0x14, 900);

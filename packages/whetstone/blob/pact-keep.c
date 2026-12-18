@@ -701,6 +701,8 @@ static void arena_rewards(void) {
 /* The completed quest's rewards are in the box: add the pact's. */
 static void rewards(u8 *arg) {
   (void)arg;
+  /* A quest cleared, where the village's roll isn't found (round_turn): the next one deals anew. */
+  if (!(u32)rf_pact_village_roll) next_round();
   if (state != SEALED) return;
   if (!counted) count_kept();
   if (arena_draws && save) arena_rewards();

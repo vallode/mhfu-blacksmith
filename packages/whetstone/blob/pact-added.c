@@ -365,9 +365,8 @@ static int add_monster(u8 *header) {
     if (fits[k] < sizeof pool[0]) pool[k][fits[k]++] = (u8)e;
   }
   if (!fits[0] && !fits[1]) return 0;
-  /* Before the window's own mixing (new_quest): without it, a boot's first quest always drew the same. */
-  seed ^= now;
-  if (!seed) seed = 0x9e3779b9;
+  /* The round's, as the offers' (round_seed): taking the quest again adds the same monster. */
+  seed = round_seed(*(u16 *)(header + QFILE_ID), 1);
   const u32 k = !fits[0] ? 1 : !fits[1] ? 0 : random(2);
   const u8 *entry = entries + pool[k][random(fits[k])] * ADDED_ENTRY;
   /* The copy: the tables, the first wave's preload list with it added, and its records. */
