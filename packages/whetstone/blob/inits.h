@@ -88,6 +88,8 @@ INIT(colour_blind)
 INIT(button_icons)
 /* Before the weapon tree, whose callbacks take the smithy's calls. */
 INIT(new_gear)
+/* Before the weapon tree too, for the same reason. */
+INIT(decoration_names)
 /* Before the weapon tree, which takes every call of the smithy's task. */
 INIT(weapon_rite)
 INIT(weapon_tree)

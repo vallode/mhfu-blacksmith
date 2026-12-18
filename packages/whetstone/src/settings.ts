@@ -954,6 +954,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "smithy.decorationNames",
+    section: "Smithy menus",
+    label: "Decoration names",
+    help: "SELECT in the smithy's decoration lists (Create, Attach and Remove Decoration) shows each decoration by the skill it gives, such as Attack +1, rather than its name, and SELECT again goes back to the names, as in P3rd. The choice is kept in your save.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.weaponNames",
     section: "Smithy menus",
     label: "Weapon names",
