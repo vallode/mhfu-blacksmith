@@ -10,6 +10,7 @@ import { RUN_WORDS, findRun } from "../src/patches/perks-motion.js";
 import { openDisc, realDisc } from "./real-discs.js";
 import { HUD, bootBlob } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
+import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0890e120;
@@ -71,8 +72,6 @@ const at = (name: string) => {
   assert.ok(k > 0, name);
   return k;
 };
-/** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** Its starter perks, owned by their own bits. */
 const STARTER_PERKS = saved("starter_perks");
 
@@ -142,13 +141,19 @@ function world(extra: Record<string, number> = {}) {
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   const disown = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) & ~(1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) & ~b.mask) >>> 0);
+      }
     }
   };
   /** The spot find_spot returns: its pointer number, and whether it's a carve. */

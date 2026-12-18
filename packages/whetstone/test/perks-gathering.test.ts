@@ -11,7 +11,7 @@ import {
 } from "../src/patches/perks-gathering.js";
 import { USE_AT_SPOT_SIGNATURE } from "../src/patches/perks-kits.js";
 import { HUD, bootBlob, overlayOf } from "./game.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const HUNTER = 0x09b30000;
 const QUEST_GLOBAL = 0x09b90000;
@@ -34,7 +34,6 @@ const HAS_SKILL = 0x088d6a1c;
 const NERVE_CALLS = [
   0x09a6c1fc, 0x09a6c250, 0x09a6bf30, 0x09a6bec4, 0x09a6bee0, 0x09a6bf64, 0x09a6c3d0,
 ];
-const PERKS = saved("perks");
 const GATHER_SITE = FIRST_CALL_SITE + 2 + NERVE_CALLS.length;
 const AREA = 36;
 const KIND_HAND = 0;
@@ -153,7 +152,10 @@ function gathering({
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   own(...owned);

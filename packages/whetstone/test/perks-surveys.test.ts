@@ -5,7 +5,7 @@ import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { HUD, SAVE, bootBlob } from "./game.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const SAVE_GLOBAL = 0x09b80000;
 const HUNTER = 0x09b30000;
@@ -22,7 +22,6 @@ const SAVE_MAP = 0x6af10;
 const AREA = 36;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
@@ -122,7 +121,10 @@ function surveys({ found = true, owned = [] as string[], origins = ORIGINS } = {
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   own(...owned);

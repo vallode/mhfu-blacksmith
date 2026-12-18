@@ -6,6 +6,7 @@ import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { discLimits, STACK_ITEMS } from "../src/patches/perks-tools-pouch.js";
 import { BLOB, bootBlob, elfWith } from "./game.js";
+import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const CTRL = 0x09fff000;
@@ -37,7 +38,6 @@ const EXTERNS = {
   rf_reward_confirm: 0x4000,
   rf_perks_board: 1,
 };
-const PERKS = saved("perks");
 /** The uncharted perks' owned bits, past UNCHARTED_FIRST (blob/rf.h, uncharted_perks). */
 const UNCHARTED_OWNED = saved("uncharted_perks");
 const UNCHARTED = ["Message in a Bottle", "Smuggler's Cache"];
@@ -120,8 +120,9 @@ function game(
       return;
     }
     const k = at(name);
-    const word = cpu.u32(PERKS + (k >> 5) * 4);
-    cpu.setU32(PERKS + (k >> 5) * 4, on ? word | (1 << (k & 31)) : word & ~(1 << (k & 31)));
+    const b = perkSaveBit(k);
+    const word = cpu.u32(b.at);
+    cpu.setU32(b.at, (on ? word | b.mask : word & ~b.mask) >>> 0);
   };
   /** A frame's pad, where the stacks are set and paint's frames alternate. */
   const frame = () => cpu.call(blob.symbols.get("rf_hook2")!, [CTRL]);

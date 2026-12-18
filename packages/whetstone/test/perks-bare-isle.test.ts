@@ -7,7 +7,7 @@ import { perksObjects } from "../src/patches/perks.js";
 import { prepareBareIsle, type BareIsle } from "../src/patches/perks-bare-isle.js";
 import { codeSegment, jalTo, JR_RA, li, ORI, R } from "../src/patches/mips.js";
 import { bootBlob, elfWith, GAME_TASK, overlayWith } from "./game.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const HUNTER = 0x09b30000;
 /** The game's checks (src/patches/perks-bare-isle.ts on the EU disc). */
@@ -42,7 +42,6 @@ const EXTERNS = {
   rf_roll: ROLL,
 };
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** The tree's perks by name (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -88,7 +87,10 @@ function bareIsle() {
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   /** Wears armor: a piece's ID in a slot (`n` 0 head to 4 legs). */

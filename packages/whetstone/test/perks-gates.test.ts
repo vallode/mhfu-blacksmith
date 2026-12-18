@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { pathTo, perkIndex } from "./perks-route.js";
+import { pathTo, perkIndex, perkSaveBit } from "./perks-route.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
@@ -233,7 +233,8 @@ test("G_HR is the game's Hunter Rank, and is off when the gates' code isn't foun
 test("At Ease is bought into its own save byte, past the perks' bits, and refunded", () => {
   const h = hall({ vitals: true });
   const sprinter = at("Sprinter");
-  h.cpu.setU32(PERKS + (sprinter >> 5) * 4, 1 << (sprinter & 31));
+  const bit = perkSaveBit(sprinter);
+  h.cpu.setU32(bit.at, bit.mask);
   for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
   h.open();
   h.press(CROSS);

@@ -335,9 +335,27 @@ its ends. Drag seals, land and marks; edit any field;
 undo with Ctrl+Z. **Save** writes only the values that changed, in place
 (`scripts/editor/tables.ts`); **Check** rebuilds the blob objects and runs
 the perk and pact tests. It drafts change notes from your edits, and after
-a rename lists where the old name still turns up. Perks and pacts can't be
-added, removed or reordered there: an index is a save bit or an enum value
-the code names.
+a rename lists where the old name still turns up.
+
+**New perk** (or A, or "Add a perk from here" on a perk) adds a perk linked
+from the chosen one, in its region; **Delete perk** (or Delete) removes one,
+and what linked from it links from its own `from`. A perk's save bit is its
+own (`perk_bit` in the chart, past 256 in `rf_save_data.perks_more`), not its
+place, so a save's perks stay its own: a new perk takes `PERK_BITS`, the next
+bit never used, and a deleted perk's bit is never given out again. Saving
+writes the perks' tables anew and moves every index into them (routes, the
+regions' entries and fog perks, `area_surveys`, `PACT_FIRST`,
+`UNCHARTED_FIRST`); after a delete it lists where the name still turns up,
+as code that finds a perk by name goes on looking for it. A new perk does
+nothing until its code is written (it's for sale only once a `*_built`
+says so). The Guild Hall, the Hunter's Pact's perks and the uncharted perks
+can't be deleted (their code knows them by place), nor a perk a region's fog
+or the area Charts' surveys name. Pacts can't be added, removed or
+reordered: a penalty's index is an enum value the code names.
+
+Every state the editor can be in, and what moves it between them, is in
+[`scripts/editor/states.md`](scripts/editor/states.md): update it with a
+change to the editor.
 
 **Economy** prices the chart in quests: Guild Points per quest come from
 the quests' clear points (`data/quests/`, a Village quest pays half), and

@@ -1,11 +1,17 @@
+import { readFileSync } from "node:fs";
+
 /**
  * Reads the Guild perks chart (`blob/perks-chart.h`) and the Hunter's Pact's
  * tables (`blob/pact.c`) into plain models for the editor, and writes a model
  * back by replacing only the values that changed, in place: the rest of the
  * file (its layout, comments, every other table) stays byte for byte.
  *
- * Entries are never added, removed or reordered: a perk's index is its bit
- * in the save, and a penalty's its place in the enum the code names.
+ * Penalties are never added, removed or reordered: a penalty's index is its
+ * place in the enum the code names. Perks can be: a perk's save bit is its
+ * own (`perk_bit`), so when the list changes the writer writes the perks'
+ * tables anew and moves every index into them (`from`, regions, the area
+ * surveys, PACT_FIRST, UNCHARTED_FIRST, RETIRED_FIRST). A new perk takes PERK_BITS, the next
+ * bit never used, and a removed perk's bit is never used again.
  */
 
 /** A value in a C initializer: a list `{...}` or one leaf (its source span). */
@@ -181,6 +187,8 @@ export interface Perk {
   cost: number;
   gates: Gate[];
   secret: number;
+  /** Its bit in the save (`perk_bit`): its identity, kept when perks come and go. */
+  bit: number;
 }
 export interface Blob {
   x: number;
@@ -230,6 +238,11 @@ export interface Chart {
   retiredPerks: number;
   pactBlobsFirst: number;
   pactMarksFirst: number;
+  /** The next save bit never used (PERK_BITS), and the last one there's room for. */
+  perkBits: number;
+  perkBitsMax: number;
+  /** The Survey perks the area Charts count (`area_surveys`), as perk indices. */
+  areaSurveys: number[];
 }
 
 export function readChart(src: string): Chart {
@@ -237,8 +250,10 @@ export function readChart(src: string): Chart {
   const def = (name: string) => d.get(name)?.value ?? NaN;
   const spriteNames = enumMembers(src, "M_HILL");
   const has = (name: string) => new RegExp(`static const \\w+ ${name}\\[`).test(src);
+  const bits = has("perk_bit") ? table(src, "perk_bit").items.map(num) : null;
+  const rfh = rfHeader();
   return {
-    perks: table(src, "perks").items.map((n) => {
+    perks: table(src, "perks").items.map((n, i) => {
       const e = list(n).items;
       return {
         name: str(e[0]),
@@ -261,6 +276,7 @@ export function readChart(src: string): Chart {
           };
         }),
         secret: num(e[10]),
+        bit: bits ? bits[i]! : i,
       };
     }),
     blobs: table(src, "blobs").items.map((n) => {
@@ -329,7 +345,62 @@ export function readChart(src: string): Chart {
     retiredPerks: def("RETIRED_PERKS"),
     pactBlobsFirst: def("PACT_BLOBS_FIRST"),
     pactMarksFirst: def("PACT_MARKS_FIRST"),
+    perkBits: d.has("PERK_BITS") ? def("PERK_BITS") : def("PERKS"),
+    perkBitsMax: 256 + 32 * rfh,
+    areaSurveys: has("area_surveys") ? table(src, "area_surveys").items.map(num) : [],
   };
+}
+
+/** RF_PERKS_MORE from `blob/rf.h`: how many words of save bits follow the first 256. */
+let rfPerksMore: number | null = null;
+function rfHeader(): number {
+  if (rfPerksMore === null) {
+    const src = readFileSync(new URL("../../blob/rf.h", import.meta.url), "utf8");
+    rfPerksMore = Number(/#define RF_PERKS_MORE (\d+)/.exec(src)?.[1] ?? 0);
+  }
+  return rfPerksMore;
+}
+
+// ---------------------------------------------------------------------------
+// The perks' tables, written anew when perks come or go, in the file's own layout.
+
+const gateText = (g: Gate) =>
+  `{${g.kind === "G_NONE" ? "0" : g.kind}, ${g.n}, ${g.what}, ${g.label === null ? "0" : cString(g.label)}}`;
+/** One row of `perks`, as the file lays it out. */
+export function perkRow(p: Perk): string {
+  for (const s of [p.kind, ...p.gates.map((g) => g.kind)])
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(s)) throw new Error(`not a symbol: ${s}`);
+  for (const v of [p.icon, p.x, p.y, p.from, p.soon, p.cost, p.secret])
+    if (!Number.isInteger(v)) throw new Error(`not a whole number: ${v}`);
+  return (
+    `    {${cString(p.name)}, ${cString(p.effect)}, ${p.icon}, ${p.x}, ${p.y}, ${p.from}, ${p.kind}, ${p.soon}, ${p.cost},\n` +
+    `     {${p.gates.map(gateText).join(", ")}}, ${p.secret}},`
+  );
+}
+/** Numbers in rows of `per` (or, with `width`, as many as fit that many columns). */
+export function numberRows(values: number[], opts: { per?: number; width?: number }): string {
+  const rows: string[] = [];
+  let line = "   ";
+  let n = 0;
+  for (const v of values) {
+    const piece = ` ${v},`;
+    if (n && (opts.per ? n >= opts.per : line.length + piece.length > opts.width!)) {
+      rows.push(line);
+      line = "   ";
+      n = 0;
+    }
+    line += piece;
+    n++;
+  }
+  if (n) rows.push(line);
+  return rows.join("\n");
+}
+/** Where a table's initializer is: from its `{` to past its `}`. */
+function tableSpan(src: string, name: string): { start: number; end: number } {
+  const m = new RegExp(`\\b${name}\\s*(?:\\[[^\\]]*\\]\\s*)+=\\s*\\{`).exec(src);
+  if (!m) throw new Error(`no table ${name}`);
+  const start = m.index + m[0].length - 1;
+  return { start, end: parseInitializer(src, start).end };
 }
 
 export interface Penalty {
@@ -483,14 +554,64 @@ const sameLength = (what: string, a: unknown[], b: unknown[]) => {
     throw new Error(`${what}: ${b.length} entries, the file has ${a.length}`);
 };
 
+/**
+ * Checks a new list of perks against the file's: the Guild Hall first; the
+ * Hunter's Pact's and the uncharted perks all kept, together and in order
+ * (their code knows them by their place among their own); bits unique and,
+ * for a new perk, never used before. Returns where each group now starts.
+ */
+function checkPerkList(
+  old: Chart,
+  perks: Perk[],
+): { pactFirst: number; unchartedFirst: number; retiredFirst: number; perkBits: number } {
+  if (perks[0]?.bit !== old.perks[0]!.bit) throw new Error("the Guild Hall must stay first");
+  const seen = new Set<number>();
+  const oldBits = new Set(old.perks.map((p) => p.bit));
+  let next = old.perkBits;
+  for (const p of perks) {
+    if (!Number.isInteger(p.bit) || p.bit < 0) throw new Error(`${p.name}: no save bit`);
+    if (seen.has(p.bit)) throw new Error(`${p.name}: save bit ${p.bit} is another perk's too`);
+    seen.add(p.bit);
+    if (!oldBits.has(p.bit)) {
+      if (p.bit < old.perkBits)
+        throw new Error(
+          `${p.name}: save bit ${p.bit} was used before (new ones from ${old.perkBits})`,
+        );
+      next = Math.max(next, p.bit + 1);
+    }
+  }
+  if (next > old.perkBitsMax)
+    throw new Error(
+      `no save bits left: ${next} needed, room for ${old.perkBitsMax} (RF_PERKS_MORE)`,
+    );
+  const group = (what: string, first: number, count: number) => {
+    const bits = old.perks.slice(first, first + count).map((p) => p.bit);
+    const at = perks.findIndex((p) => p.bit === bits[0]);
+    if (at < 0 || bits.some((b, k) => perks[at + k]?.bit !== b))
+      throw new Error(`${what}' perks must all stay, together and in order`);
+    return at;
+  };
+  return {
+    pactFirst: group("the Hunter's Pact", old.pactFirst, old.pactPerks),
+    unchartedFirst: group("the uncharted", old.unchartedFirst, old.unchartedPerks),
+    retiredFirst: group("the retired", old.retiredFirst, old.retiredPerks),
+    perkBits: next,
+  };
+}
+
 /** The chart's source with `chart`'s perks, land and marks. */
 export function writeChart(
   src: string,
-  chart: Pick<Chart, "perks" | "blobs" | "marks"> & Partial<Pick<Chart, "perkRegion" | "regions">>,
+  chart: Pick<Chart, "perks" | "blobs" | "marks"> &
+    Partial<Pick<Chart, "perkRegion" | "regions" | "areaSurveys">>,
 ): string {
   const w = new Writer(src);
   const perks = table(src, "perks").items;
-  sameLength("perks", perks, chart.perks);
+  const old = readChart(src);
+  const sameList =
+    old.perks.length === chart.perks.length &&
+    old.perks.every((p, i) => p.bit === (chart.perks[i]!.bit ?? i));
+  if (!sameList) return writeChart(rewritePerks(src, old, chart), chart);
   perks.forEach((n, i) => {
     const p = chart.perks[i]!;
     const e = list(n).items;
@@ -540,6 +661,7 @@ export function writeChart(
     rows.forEach((n, i) => {
       const r = chart.regions![i]!;
       const e = list(n).items;
+      w.num(e[1], r.entry);
       if (!e[2] || !e[3]) return; // older chart: no reveal
       const [kind, gn, what, label] = list(e[2]).items;
       if (r.reveal.kind === "G_NONE")
@@ -552,6 +674,11 @@ export function writeChart(
       w.num(e[3], r.perk);
     });
   }
+  if (chart.areaSurveys && /area_surveys\[/.test(src)) {
+    const rows = table(src, "area_surveys").items;
+    sameLength("area_surveys", rows, chart.areaSurveys);
+    rows.forEach((n, i) => w.num(n, chart.areaSurveys![i]!));
+  }
   const marks = table(src, "marks").items;
   sameLength("marks", marks, chart.marks);
   marks.forEach((n, i) => {
@@ -561,6 +688,46 @@ export function writeChart(
     w.num(e[1], m.y);
     w.sym(e[2], m.sprite);
   });
+  return w.result();
+}
+
+/**
+ * The chart with its perks' tables (`perks`, `perk_region`, `perk_bit`) and
+ * their counts written anew for a list of perks that came or went; writeChart
+ * then sets the rest in place as ever.
+ */
+function rewritePerks(
+  src: string,
+  old: Chart,
+  chart: Pick<Chart, "perks"> & Partial<Pick<Chart, "perkRegion">>,
+): string {
+  if (!/static const u16 perk_bit\[/.test(src))
+    throw new Error("perks can be added or removed only in a chart with perk_bit");
+  const { pactFirst, unchartedFirst, retiredFirst, perkBits } = checkPerkList(old, chart.perks);
+  const region = chart.perkRegion ?? [];
+  if (region.length !== chart.perks.length)
+    throw new Error(`perk_region: ${region.length} entries for ${chart.perks.length} perks`);
+  const edits: Replacement[] = [];
+  const put = (name: string, body: string) => {
+    const { start, end } = tableSpan(src, name);
+    edits.push({ start, end, text: `{\n${body}\n}` });
+  };
+  put("perks", chart.perks.map(perkRow).join("\n"));
+  put("perk_region", numberRows(region, { per: 32 }));
+  put(
+    "perk_bit",
+    numberRows(
+      chart.perks.map((p) => p.bit),
+      { width: 100 },
+    ),
+  );
+  const w = new Writer(src);
+  w.define("PERKS", chart.perks.length);
+  w.define("PACT_FIRST", pactFirst);
+  w.define("UNCHARTED_FIRST", unchartedFirst);
+  w.define("RETIRED_FIRST", retiredFirst);
+  w.define("PERK_BITS", perkBits);
+  w.edits.push(...edits);
   return w.result();
 }
 

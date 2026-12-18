@@ -5,7 +5,7 @@ import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { bootBlob } from "./game.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const RATE = 0x0890e000;
 const HAS_SKILL = 0x0890e100;
@@ -15,7 +15,6 @@ const BOMB_FLAG_CALL = 0x09b00010;
 const HUNTER = 0x09b30000;
 const INPUT = 0x09b40000;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 
 /** The track's sites: they follow the calls the test assembles. */
 const SITES = {
@@ -92,7 +91,10 @@ function track() {
   g.init();
   const own = (name: string) => {
     const k = at(name);
-    cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+    {
+      const b = perkSaveBit(k);
+      cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+    }
   };
   const tactician = (item1: number, item2: number) =>
     cpu.call(hooks.calls[0]!, [INPUT, item1, item2, 0]) >>> 0;
