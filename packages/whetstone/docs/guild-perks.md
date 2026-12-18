@@ -184,7 +184,7 @@ and night, and the Old Volcano), the Snowy Mountains' Hot Drink (its peak
 too).
 
 The gather cue: with `guild.perks` on, whether or not any perk is owned, an
-icon for the spot the hunter stands in (hand gathering shows its likeliest item's herb, mushroom or bone, else a herb; mine, bug or fishing) and the
+icon for the spot the hunter stands in (by hand, the point's likeliest item: a herb, mushroom, berry, Dung, Stone and so on, and a Bone for any bone pile; a pickaxe, net or Worm at a mining or bug point or fishing spot) and the
 button that gathers there show over their head: ○ by hand, and at a mining
 or bug point or a fishing spot ○ with [Easier gathering](items.md#easier-gathering)
 and □ without it. There the button is left out while no pickaxe, net
