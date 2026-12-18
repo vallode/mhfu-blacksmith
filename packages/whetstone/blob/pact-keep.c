@@ -842,6 +842,13 @@ static void thirst_hit(u8 *arg) {
   if (*(s16 *)(hunter + UNIT_HP_RED) < *hp) *(s16 *)(hunter + UNIT_HP_RED) = *hp;
 }
 
+/* The health the sealed pact holds the hunter to (Frail's 50, Glass's 1), or 0: lost-stamina.c's health track stops there. */
+s32 rf_pact_health_cap(void) {
+  if (state != SEALED) return 0;
+  if (jackpot == GLASS) return 1;
+  return frail ? 50 : 0;
+}
+
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   infest_frame(q);
