@@ -6,9 +6,11 @@
  *
  * - a quest's reward table;
  * - a carve, break or capture of a large or small monster, at the first quest
- *   that has the monster at that rank. Deliveries and gathering tours only
- *   count where no hunt or slaying quest at that rank has it: the monsters in
- *   them are in the way, not the job (Village ★1 "Sinking Feeling"'s Tigrex);
+ *   that has the monster at that rank: the quest's own, even where an Urgent
+ *   Quest counts as the next rank's first star. Deliveries and gathering
+ *   tours only count where no hunt or slaying quest at that rank has it: the
+ *   monsters in them are in the way, not the job (Village ★1 "Sinking
+ *   Feeling"'s Tigrex);
  * - a gathering, mining, bug or fishing point, at the first quest whose map
  *   layout has it (`data/gathering.json` ties each layout to its quests);
  * - a combination, once every ingredient is had;
@@ -415,8 +417,11 @@ export function earliestSources(
     for (const table of q.reward_tables)
       for (const { item } of table.items) add(item, tier, { kind: "reward", quest: id });
     const seen = questType(q.hub, q.goal ?? null) === "gathering" ? met : hunted;
+    // Its monsters are at the quest's own rank: an Urgent Quest that counts as
+    // the next rank's first star (Village ★6's Rathalos) still has them at its own.
+    const rank = ranked(q)?.rank ?? "low-rank";
     for (const { monster } of [...q.large_monsters, ...(q.small_monsters ?? [])]) {
-      const k = `${monster}|${tier.rank}`;
+      const k = `${monster}|${rank}`;
       if (!seen.has(k)) seen.set(k, { tier, quest: id });
     }
     if (q.map && !mapReached.has(q.map)) mapReached.set(q.map, tier);
@@ -437,7 +442,8 @@ export function earliestSources(
   const firstHunt = (monster: string, need: TrainingHunt): Tier | null => {
     for (const [id, tier] of ordered) {
       const q = byId.get(id)!;
-      if (need.hunt !== "any" && tier.rank !== need.hunt) continue;
+      // The quest's own rank, as for drops: not an Urgent Quest's next star.
+      if (need.hunt !== "any" && (ranked(q)?.rank ?? "low-rank") !== need.hunt) continue;
       if (need.hub && q.hub !== need.hub) continue;
       if (questType(q.hub, q.goal ?? null) === "gathering") continue;
       if (q.large_monsters.some((m) => m.monster === monster)) return tier;

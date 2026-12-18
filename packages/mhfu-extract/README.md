@@ -1360,7 +1360,13 @@ Known gaps and approximations, tracked in
   (bytes and decoded fields) to `raw/armor.json`.
 - **`hr`/`elder`** armor unlock requirements aren't in `ArmorValue` and no
   unlock table was found; both stay as committed and are optional in the
-  schema.
+  schema. What the smithy lists goes by key materials instead: each
+  `EquipCreate` entry has a byte per craft slot (+20), and the game lists
+  the entry once the hunter has found every key (creatable, EU
+  0x0885DFA0; Whetstone's `blob/smithy-check.h` has the whole check).
+  Armor's `create_mats` carry them as `"key": true`. On the EU disc 2,036
+  armor recipes key their first material, 75 their first two, and 45 have
+  none (the ones the smithy always lists).
 - **Sharpness** uses a reach-threshold model over `SharpnessTable`. Each
   weapon class has its own run of 8 entries, found through the table's
   `PTR[11]` (one pointer per `WepTypeID`): great sword and long sword start

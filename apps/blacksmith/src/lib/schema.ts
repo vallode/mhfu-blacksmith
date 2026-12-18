@@ -143,6 +143,7 @@ export interface CompactArmor {
   ht?: number; // hunter_type stringIdx
   sk?: [number, number][]; // skills [nameStringIdx, amount]
   cm?: MatTuple[];
+  ky?: number[]; // indexes into cm of the key materials (smithy_keys); absent with cm: [0]
   am?: MatTuple[]; // alternative_create_mats
 }
 
@@ -391,6 +392,16 @@ function decodeNeeds(
   return availability ? { availability, min_rank: earliest(availability) } : {};
 }
 
+/** The key materials, by name: the first when the bundle names none, none for a piece without a recipe. */
+function decodeSmithyKeys(d: Dictionaries, a: CompactArmor): Pick<ArmorPiece, "smithy_keys"> {
+  const keys = (a.ky ?? (a.cm?.length ? [0] : [])).flatMap((i) => {
+    const id = a.cm?.[i]?.[0];
+    const name = id === undefined ? undefined : d.material_ids[id];
+    return name ? [name] : [];
+  });
+  return keys.length ? { smithy_keys: keys } : {};
+}
+
 export function decodeArmor(d: Dictionaries, a: CompactArmor, slot: string): ArmorPiece {
   return {
     name: a.n,
@@ -411,6 +422,7 @@ export function decodeArmor(d: Dictionaries, a: CompactArmor, slot: string): Arm
     hunter_type: a.ht !== undefined ? str(d, a.ht) : undefined,
     skills: a.sk ? a.sk.map(([ni, amt]) => ({ name: str(d, ni), amount: amt })) : undefined,
     create_mats: decodeMats(d, a.cm),
+    ...decodeSmithyKeys(d, a),
     alternative_create_mats: decodeMats(d, a.am),
     rank: RANKS[a.rk],
     ...decodeNeeds(d, a.av),

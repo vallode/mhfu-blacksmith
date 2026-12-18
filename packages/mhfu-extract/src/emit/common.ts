@@ -54,6 +54,8 @@ export interface EmittedMaterial {
   amount: number;
   type: string;
   color: string;
+  /** A key material: the smithy lists the recipe once every key has been found. Only armor's. */
+  key?: true;
 }
 
 /**
@@ -83,16 +85,19 @@ export function resolveMaterial(
   };
 }
 
-/** Resolves a fixed-size `CraftMaterial[]` (from readCraftItems), dropping unused slots. */
+/** Resolves a fixed-size `CraftMaterial[]` (from readCraftItems), dropping unused slots, marking the slots `keys` says are keys; warns of a key on a dropped slot. */
 export function resolveMaterials(
   materials: CraftMaterial[],
   names: NameResolver,
+  keys?: readonly boolean[],
 ): EmittedMaterial[] {
   const out: EmittedMaterial[] = [];
-  for (const m of materials) {
+  materials.forEach((m, slot) => {
     const resolved = resolveMaterial(m, names);
-    if (resolved) out.push(resolved);
-  }
+    if (resolved) out.push(keys?.[slot] ? { ...resolved, key: true } : resolved);
+    // The site would show the piece as always listed, losing the key.
+    else if (keys?.[slot]) console.warn(`Warning: key material in empty craft slot ${slot}.`);
+  });
   return out;
 }
 

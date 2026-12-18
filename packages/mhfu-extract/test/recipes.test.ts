@@ -54,7 +54,7 @@ test("readEquipmentCreate decodes an entry's crafting materials and equipId", ()
   buf.writeUInt16LE(1, off + 2); // EquipID
   buf.writeUInt16LE(201, off + 4); // Craft[0].Item
   buf.writeUInt16LE(1, off + 6); // Craft[0].Quantity
-  buf.writeUInt32LE(0, off + 20); // Unkn
+  buf.writeUInt8(1, off + 20); // Keys[0]
   buf.writeUInt16LE(1, off + 24); // Unkn2
 
   const create = readEquipmentCreate(reader);
@@ -68,7 +68,7 @@ test("readEquipmentCreate decodes an entry's crafting materials and equipId", ()
       { itemId: 0, quantity: 0 },
       { itemId: 0, quantity: 0 },
     ],
-    unkn: 0,
+    keys: [true, false, false, false],
     unkn2: 1,
   });
 });
