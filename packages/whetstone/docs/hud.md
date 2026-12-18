@@ -143,7 +143,9 @@ have no sharpness or affinity to tell (the hunter's weapon and skills aren't
 read for them). A Comrade's hits come through the game's monster hit function
 with the Comrade's unit as the attacker, told from a hunter's as Cat Overboard
 does (kind `+0x1E9` 0, type `+0x1E8` 12).
-Other hunters' hits show nothing. The numbers are drawn with the
+Your barrel bombs' blasts show too, as fixed-damage hits (white, never a
+critical or a weak point), and a Comrade's in green with Comrade numbers on.
+Other hunters' hits, and their bombs', show nothing. The numbers are drawn with the
 HUD, so they hide with it, under the map and the item bar. It runs as blob
 code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
 health, its code goes on every disc.
@@ -166,6 +168,15 @@ What it found (EU, and the same code on JP; `src/patches/damage.ts` and
 - Affinity's roll is on the attack too (`+0x2B`: 0x80 a critical, 0x40 a
   negative one; see [Element by motion value](hunter.md#element-by-motion-value)). Fixed-damage attacks
   (type 0xB at `+0x1F`) never show one.
+- A barrel bomb's blast comes through the same hit function with no
+  attacker (`$s4` 0): its attack's `+0x0E` is 0xFF, which the attack loop
+  (EU 0x09C41E58) reads as none. The bomb spawner (EU 0x09B82110) keeps
+  whoever placed it at the attack's `+0x10`, so the blob takes the hit as
+  theirs, and as fixed damage, as its type (2) isn't 0xB. The game asks no
+  kitchen skill (Felyne Constructor, Felyne Knock-Out) of a hit with no
+  attacker, nor does the blob. Seen in PPSSPPHeadless on EU: a bomb spawned
+  by the Yian Kut-Ku and set off hit it for 80 with `$s4` 0, `+0x0E` 0xFF
+  and the hunter at `+0x10`.
 - The status buildup (`game_sub`, EU 0x09C44F08, `(monster, attack)`, the
   call the hook takes; Element by motion value's replacement also reads who
   attacked from the hit function's `$s4`, so the blob calls it with `$s4`

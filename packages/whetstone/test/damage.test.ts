@@ -427,6 +427,30 @@ test("other hunters' hits show nothing, and nothing shows off screen or behind",
   assert.deepEqual(q.frame(0), []);
 });
 
+test("a barrel bomb's blast, which has no attacker, shows as whoever set it, never a critical or weak point", () => {
+  const blast = (q: ReturnType<typeof quest>, owner: number, o: { noAttacker?: boolean } = {}) => {
+    q.cpu.setU8(ATTACK + 0x0e, o.noAttacker === false ? 0 : 0xff);
+    q.cpu.setU32(ATTACK + 0x10, owner);
+    // The kitchen checks (Felyne Constructor on rocks, Felyne Knock-Out) are the game's: none without an attacker.
+    q.cpu.setU8(MONSTER + 0x1e8, 0x1d);
+    q.kitchen.add(43).add(48);
+    q.hit(80, { by: 0, crit: 0x80, quality: 3, ko: 20, s6: 1 });
+    return q.frame(4).map((p) => p.text);
+  };
+  assert.deepEqual(blast(quest(MODE.total), HUNTER), ["~C0080"], "the hunter's own");
+  // With status numbers, its KO shows, without the meal's tenth.
+  assert.deepEqual(blast(quest(MODE.total, 0, undefined, 2), HUNTER), ["~C0080", "~C06+20"]);
+  assert.deepEqual(blast(quest(MODE.total), OTHER_HUNTER), [], "another hunter's");
+  assert.deepEqual(blast(quest(MODE.total), HUNTER + 2), [], "not a unit's");
+  assert.deepEqual(
+    blast(quest(MODE.total), HUNTER, { noAttacker: false }),
+    [],
+    "no owner without 0xFF",
+  );
+  assert.deepEqual(blast(quest(MODE.total), COMRADE), [], "a Comrade's, with Comrade numbers off");
+  assert.deepEqual(blast(comradeQuest(MODE.total), COMRADE), ["~C2080"], "a Comrade's, on");
+});
+
 test("hits only show: the part's damage is left as the game made it", () => {
   const q = quest(MODE.split);
   assert.equal(q.hit(40, { quality: 3, element: 9, flags: 0x10 }), 40);
