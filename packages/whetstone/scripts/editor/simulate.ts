@@ -120,7 +120,7 @@ export const zennyOf = (reward: string) => {
  * A card's penalty's id: its name in the table; Quota's carries its number,
  * Break's its part, Cursed's its skill (whose weight says which Cursed it is).
  */
-export function penaltyIds(source: string) {
+export function penaltyIds(source: string, timeLimit = 90000) {
   const { penalties } = readPact(source);
   const exact = new Map(penalties.filter((p) => p.name).map((p) => [p.name, p.id]));
   for (const c of readCurses(source)) {
@@ -131,8 +131,22 @@ export function penaltyIds(source: string) {
     penalties.filter((p) => p.name.includes(":")).map((p) => [p.name.split(":")[0]!, p.id]),
   );
   const jackpots = new Set(penalties.filter((p) => typeof p.weight !== "number").map((p) => p.id));
-  const idOf = (name: string) =>
+  // The time limit pacts are named for the minutes they leave on the quest's own limit.
+  const timeId = (name: string, limit: number) => {
+    for (const [id, by] of [
+      ["THIRD_TIME", 3],
+      ["FIFTH_TIME", 5],
+    ] as const) {
+      if (!penalties.some((p) => p.id === id)) continue;
+      const minutes = Math.floor(limit / by / 1800);
+      const text = `Time limit: ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+      if (name === text) return id;
+    }
+    return undefined;
+  };
+  const idOf = (name: string, limit = timeLimit) =>
     exact.get(name) ??
+    timeId(name, limit) ??
     byHead.get(name.split(":")[0]!) ??
     (/^Break\b/.test(name) ? "BREAK" : `? ${name}`);
   return { idOf, jackpots };
@@ -171,7 +185,8 @@ export function simulate(req: SimRequest, objects = buildObjects(req.source)): S
       // A new quest each time: the last window is left open, as the game's next quest replaces it.
       const list = s.draw(q, n);
       if (!list.length) result.empty++;
-      const names = list.map((o) => idOf(o.penalty));
+      const limit = q.cpu.u32(HEADER + 0x5c);
+      const names = list.map((o) => idOf(o.penalty, limit));
       list.forEach((o, k) => {
         const id = names[k]!;
         const p = (result.penalties[id] ??= { offered: 0, kinds: {}, zenny: 0, zennyCount: 0 });

@@ -1,8 +1,9 @@
 # Camera
 
-`camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt` and
-`camera.target` (Modifications → Camera in randomfu's web app), and the Screen
-ratio, Field of view, Camera distance, Camera tilt and Target camera settings
+`camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt`,
+`camera.startTilt`, `camera.throughWalls` and `camera.target` (Modifications
+→ Camera in randomfu's web app), and the Screen ratio, Field of view, Camera
+distance, Camera tilt, Starting tilt, Through walls and Target camera settings
 in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). The option
 picks what a disc starts with; the menu changes it in game, and the save keeps
 it. Like the HUD options, the code goes on every disc. Played on EU at `wider`
@@ -45,6 +46,13 @@ What the game does:
   read: 201 have the EBOOT's presets with preset 2's first word -501.3, 50
   the EBOOT's with preset 4 200 back, and preset 1 is 270, 490, 170 in all
   but st227.
+- Setting the camera up (EU 0x08812A08, JP 0x088137C8, called from two
+  places in the EBOOT) puts the level back on 3, preset 2, with
+  `addiu v1, zero, 3; sb v1, 0x14(s0)` (EU 0x08812AFC, JP and FUC
+  0x088138BC); vanilla EU savestates in the Hall, the Kitchen and a quest
+  all had level 3. FUComplete's vertical camera setting writes
+  CONFIG.BIN's +0x16 into that immediate as it boots (`VertCamSet` in
+  `modloader/preloader_exec.asm`).
 
 How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
 
@@ -225,6 +233,92 @@ quest's HUD.
   at +0x14 (`rf_camera_level`) was seen in EU's RAM; the code that steps it
   and picks the preset from it, in the EBOOT and game_task, is the same on
   the US and JP discs, struct offsets and all, so tilt is on every disc.
+- **Starting tilt** (`camera.startTilt`, `level` by default; "Starting tilt"
+  in the START menu): the step the camera starts on, as FUComplete's
+  setting picks it: `overhead`, `high`, `raised`, `level` (the game's own)
+  or `low`, the levels 0 to 4. The blob writes the step into the setup's
+  immediate (found by its code and the three words after it, the immediate
+  masked) when it loads and when the setting changes, then flushes the data
+  cache and invalidates the instruction cache. It writes only once a step is
+  chosen, in game (`camera_start`, + 1) or for the disc, and only over a
+  word of that shape, so a FUC disc keeps the step its CONFIG.BIN gave until
+  one is chosen. Choosing one in game also moves the camera there: the
+  game's level with its steps, or smooth tilt's angle (that step's pitch,
+  kept in the save) with smooth tilt, where the level stays on the middle.
+  Only quests use the steps: in town the camera stays on preset 2
+  whatever the level (seen on EU, the level 0 and the camera walking with
+  its usual offset). Seen on EU (PPSSPP headless, 2026-12-16): a disc made
+  with `overhead` enters Pokke with level 0 and the word written, one with
+  `level` has level 3 and the game's word, and departing on a quest with
+  the word written starts at camp on the overhead step.
+
+## Through walls
+
+`camera.throughWalls` (off by default; "Through walls" in the START menu's
+Camera tab): the camera stays as far back as it would in the open and goes
+through walls, rock, hills and cave ceilings, rather than moving in close to
+the hunter in front of them or rising over them. With rock between the two,
+the screen can show the rock rather than the hunter: the game draws no wall
+see-through, but the hunter silhouette (`hud.silhouette`) tints the hidden
+hunter in a quest.
+
+What the game does (EU addresses; US 0x100 later in game_sub, JP and FUC
+at 0x09C35A98 and 0x09C31A98; the EBOOT's ground is found by its code):
+
+- The follow camera (EU 0x08886E50, the renderer's +0x150 being its state:
+  eye +0, where it looks +0x10, where the eye wants to be +0x40, the hunter's
+  point +0x50, its yaw +0x80) runs every frame in town and in quests. It
+  keeps the eye out of the stage with two tests in game_sub, which is in
+  memory from boot (no other overlay is loaded at its addresses):
+  - A sweep of a sphere along a line, EU 0x09C3AAA8, `sweep(stage, from, to,
+out, flags)` with the radius in `$f12` (28 or 33) and flags 0x8009 or 4.
+    It returns whether it hit, and where in `out`, which the camera copies
+    into its eye or look point. The follow camera calls it 7 times a frame at
+    most: from the hunter's chest to the look point, from the eye to where it
+    wants to be (a hit there also turns the yaw 0x400 away from the wall),
+    and from the hunter to the eye. Two other camera modes (EU 0x088883C0,
+    0x0888CC10 and 0x0888EAF8) call it 4 more times.
+  - A push out of the stage, EU 0x09C36AA8, `push(stage, depth, eye,
+look)`, which runs game_sub's 0x09C3A820 with flags 0x8001 and moves
+    the eye out of anything it's in, writing how far to `depth` (+0x74), or
+    0 when nothing is in the way. The follow camera calls it twice, after
+    pushing the eye out of large monsters (EU 0x09C36C30, which this leaves
+    alone).
+  - Only the camera calls either: 11 and 2 `jal`s in the EBOOT, none in any
+    of the 298 overlays and no pointer to either, on the EU, US, JP and FUC
+    discs (`test/camera.test.ts`).
+- It also lifts the eye above the ground under it, hills and cliff tops
+  included: `ground(camera, eye, hunter)` (EU 0x0888E5B8) asks game_sub's
+  ground query (EU 0x09C3DA00, which much else uses) at the eye, from 150
+  higher where the hunter stands above the ground there, and the camera
+  keeps the eye (and where it wants to be) at least the preset's +0x18 above
+  that. Only the camera calls it: 3 `jal`s in the EBOOT (two in the follow
+  camera, one in EU 0x088883C0), none in any overlay.
+
+How Whetstone does it: both tests are found in game_sub by their code (the
+sweep by its first 22 words, its one call masked; the push by its first
+14), and the ground in the EBOOT by its 31 words, its global and calls
+masked; each is taken only when it starts with the three words the blob
+expects. With the setting on, the blob writes each one's first words as a
+return that found nothing: `jr ra; move v0, zero` for the sweep, `jr ra; sw
+zero, 0(a1)` for the push (what its own no-hit path writes), and `lui at,
+0xce6e; jr ra; mtc1 at, f0` for the ground, about -1e9, below any stage;
+then it flushes the data cache and invalidates the instruction cache. Turned off, the game's words go
+back. It looks once a frame on the pad hook, so game_sub loaded again would
+be written again, and writes only over the words it expects
+(`camera_through` in the save, + 1, or the disc's choice).
+
+Seen on EU (PPSSPP headless, 2026-12-17, the `eu-quest-gather` savestate:
+the hunter at a mining vein in a cave, the camera turned 180° with D-pad
+left so it backs into the rock): with the game's tests the camera ends on
+the hunter's back, its eye about 25 from the hunter's point; with the sweep
+alone written over, the push keeps it 104 away, inside the cave; with both,
+the eye is where it wants to be, 490 back, outside the cave, and the screen
+shows the rock's far side. Turned part way (0.5 s of D-pad left), where the
+eye passes over rising rock, the ground lifted it from 740 to 775; with the
+ground written over too it stays at 740. A disc made with
+`camera.throughWalls` on (EU, `boot.skip: village`) has the tests written in
+Pokke.
 
 ## Target camera
 
@@ -237,14 +331,32 @@ targeted while it's cloaked. Whetstone keeps the game's own buttons:
 
 - **L** faces the target: the large monster in the hunter's area nearest
   the middle of the screen (or the one already targeted). With no large
-  monster there (or none standing), L is the game's: behind the hunter.
+  monster there (or all slain, captured or burrowed), L is the game's: behind the hunter.
 - **L twice** within 0.4 s is the game's L, behind the hunter.
 - **Hold L, D-pad left or right:** the next large monster to that side.
 - **D-pad left or right** alone turns the camera as ever and lets go.
 
 `tap` turns until the camera faces the target (within 1.4°, 3 s at most),
 following it as it moves, then leaves the camera; `follow` keeps facing it
-until L twice, a D-pad turn, or the target leaves the area or falls.
+until L twice, a D-pad turn, or the target leaves the area, falls, is
+captured (told as for [its gauge](hud.md#monster-health)) or burrows.
+
+A burrowed monster is let go and can't be targeted until some of it is out
+again, when L finds it as ever. It's burrowed when none of its joints is above
+the ground, however it got there:
+
+- Daimyo Hermitaur, Shogun Ceanataur, Blangonga, Basarios, Akantor and Ukanlos
+  sink in their motions, their position staying at ground level.
+- Diablos and Monoblos dig the same way, then travel with their position 1000
+  under the surface (posture 4 at +0x280; the surface is at +0x2A0).
+- Cephadrome, Plesioth and Lavasioth swim in posture 4 too, with a fin or
+  their back showing: those stay targets, until a Cephadrome dives to leave.
+
+Khezu and Shogun Ceanataur on a ceiling hang below their position, but in the
+air (posture 2), so they stay targets as well. Seen on EU in PPSSPP: Diablos,
+Monoblos, Shogun Ceanataur, Akantor and Ukanlos burrowing, Cephadrome swimming
+and diving, Plesioth swimming and Khezu on its ceiling; the rest from their
+motions and code.
 
 While the camera has a target it's marked on screen with a small reticle,
 and for 0.6 s after, fading, the same size at any distance, in amber in the
@@ -364,7 +476,11 @@ What the game does (EU addresses):
   stops the sound (single player only: the system's flag at
   `*0x08A631A0+0xF7A57C`); `unpause` (EU 0x0885683C) sets it to 4 and
   starts the sound again, and `game_task` clears the 4 the next frame.
-  `noPause(save, mode)` (EU 0x0884FA5C) checks the game mode (`+0x2E`).
+  `noPause(save, mode)` (EU 0x0884FA5C) checks the game mode (`+0x2E`): 2
+  in a quest, 3 once it's cleared, and in town whatever the last quest's end
+  left there (4 cleared, 7 abandoned; 0 only after loading a save), which
+  it refuses. Photo mode asks it in quests only: in town it would refuse
+  after any quest.
 - `game_task`'s frame (EU 0x09A62640) runs the play update (hunters,
   monsters, and the camera's update, EU 0x08812BD0) only when not paused.
   Paused, it runs the HUD's update (so hook 0 still runs) and the dimming

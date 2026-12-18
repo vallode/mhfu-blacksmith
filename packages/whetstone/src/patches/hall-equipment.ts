@@ -157,35 +157,20 @@ export function hallSyncExterns(
   game: FeatureContext["game"],
   online: boolean,
 ): { externs: Record<string, number>; why?: string } {
-  const more = {
-    keys: ["manager", "queue"] as const,
-    find: () => {
-      const manager = findNetManager(game);
-      if (typeof manager === "string") return manager;
-      const town = findTownReload(game.lobbyTask);
-      if (typeof town === "string") return town;
-      return { manager, queue: town.queue };
-    },
+  const more = () => {
+    const manager = findNetManager(game);
+    if (typeof manager === "string") return manager;
+    const town = findTownReload(game.lobbyTask);
+    if (typeof town === "string") return town;
+    return { manager, queue: town.queue };
   };
-  return lobbyNetExterns(
-    game,
-    online,
-    (net) => ({
-      rf_hall_sync_pdp_create: net.pdp_create,
-      rf_hall_sync_pdp_delete: net.pdp_delete,
-      rf_hall_sync_pdp_send: net.pdp_send,
-      rf_hall_sync_pdp_recv: net.pdp_recv,
-      rf_hall_sync_ether: net.ether,
-      rf_hall_sync_state: net.state,
-      rf_hall_sync_online: net.online,
-      rf_hall_sync_link: net.link,
-      rf_hall_sync_units: net.units,
-      rf_hall_sync_lobby_draw: net.lobby_draw,
-      rf_hall_sync_net: net.manager,
-      rf_hall_sync_queue: net.queue,
-    }),
-    more,
-  );
+  return lobbyNetExterns(game, online, more, (net) => ({
+    rf_hall_sync_on: net.on,
+    rf_hall_sync_units: net.units,
+    rf_hall_sync_lobby_draw: net.lobby_draw,
+    rf_hall_sync_net: net.manager,
+    rf_hall_sync_queue: net.queue,
+  }));
 }
 
 export const hallEquipmentObjects = () => decodeObjects(HALL_EQUIPMENT_OBJECTS);

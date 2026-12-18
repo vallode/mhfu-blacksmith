@@ -82,6 +82,8 @@ disc stays offline.
 - **Link to Discord.** The row under Online links the save's hunter to a
   Discord account, over the ghosts' network ([Linking to
   Discord](#linking-to-discord)).
+- **New release notices.** When a newer Whetstone is out, a window in
+  town says so once Online is on ([New release notices](#new-release-notices)).
 
 Seen headless across discs, on a local copy of Whetstone's server: an EU and
 a FUC disc each showed the other's ghost and name in the village; FUC's
@@ -237,7 +239,9 @@ counts for 5 seconds more.
 The row is a blob setting,
 so it isn't in the settings string. Going into the Gathering Hall hands the
 network back to the game: the blob tears its own session down when it sees the
-game's online flag.
+game's online flag. The row stays ON meanwhile, and the village's session
+comes up again 2 seconds after the flag clears, once the hunter is back in
+the village; before, the row turned itself OFF in the hall.
 
 What the game does (EU addresses):
 
@@ -357,8 +361,10 @@ is a world matrix and a call.
   are moved to the front of the table, in their order, then the rest in
   theirs, and both meshes' indices renumbered to match; each far entry gives
   their count (`far_verts`). The table is
-  198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,349 KB of its
-  1,680 KB (`BLOB_ROOM`) with the defaults.
+  198 KB. It, the equipment's table, the vertex buffers (252 KB) and the
+  strip calls, about 517 KB, are in the [town bank](code-loader.md#the-town-bank),
+  read in each time the town loads, not in the blob's room, and nothing
+  touches them unless `rf_town_ready()`.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
   `+0x198` and `+0x40198`; the blob stops adding copies short of the list's
   end (the game doesn't check it there). The village uses about 20% of a list,
@@ -511,11 +517,14 @@ Memory:
   Measured on EU headless in the village with Online on, on 2026-12-09
   (#743): about 974 KB of the user partition free, in one block (about 1.12
   MB with Online off: the net's pool takes 128 KB), and the cache got 704 KB.
-  On 2026-12-13, with Whetstone's defaults (everything on), the blob is
+  On 2026-12-13, with Whetstone's defaults (everything on), the blob was
   1,700,000 bytes, against 1,347,000 for everything on at #743, and between
-  384 and 448 KB are free: the cache gets 192 KB. That holds one hunter's
-  set and part of another, so it's the nearest hunter that is drawn
-  equipped. 32 KB of `HEADROOM` would give it 384 KB, three sets.
+  384 and 448 KB were free: the cache got 192 KB, one hunter's set and part
+  of another. On 2026-12-16 the ghosts' 517 KB went to the town bank and the
+  blob to 1,208,832 bytes (EU). Measured on EU headless with the net up, the
+  largest free block before the cache went from 400 KB to 904 KB and the cache
+  from 192 KB to 704 KB: of six peers in six different sets, six were drawn
+  equipped, against two before.
 - A piece is about 16 KB, its mesh and one 64 × 64 texture. A whole armor set that
   no one else wears took about 100 KB. A piece two hunters share is held once.
   With 14 hunters in 14 different sets, 8 were drawn equipped and the rest
@@ -621,7 +630,7 @@ Part of `online.play` (`blob/link.c`, in the village ghosts' part), with no
 option of its own; the plan and what it's for are in the repository's
 `docs/account-linking.md`. In Discord, `/link` or the status message's **Link
 my hunter** button shows the player six d-pad directions, to them only
-(`apps/discord-bot/src/link.ts`). The **Link to Discord** row, under Online,
+(`apps/mossie/src/link.ts`). The **Link to Discord** row, under Online,
 opens a window over the Whetstone window (`rf_menu_panel`, `blob/menu.c`)
 that takes every button (a face button is just a wrong entry, as the server
 only asks for directions): △ ○ × □ and the d-pad fill six slots, drawn with the
@@ -664,3 +673,35 @@ to _name_"; a wrong sequence emptied the slots; Online off showed "Linked to
 Discord." and back on, after the proof, "Linked to Discord as _name_";
 linking the same save again replaced its row. Not seen: a FUC disc, Xbox
 icons, a save reloaded after linking, or the Discord edit.
+
+## New release notices
+
+Part of `online.play`, not an option. When Online comes on, the disc names its
+version (`rf_version`, the START menu window's) to Whetstone's server in a
+`RELEASE_ASK`, 90, 300 and 900 frames after, over the ghosts' socket to the
+beacon as linking's packets go (`blob/release-notice.c`, linked into the
+village ghosts' object). The server reads the Whetstone site's
+`releases.json`, written by `apps/whetstone/build.mjs` from `RELEASES`, every
+10 minutes, so it knows a release once the site can make discs of it
+(`apps/adhoc-server/src/releases.ts`, README "New release notices"). It
+answers only a disc that's behind, with `RELEASE`: the newest version. A disc
+that hears one stops asking for the session.
+
+The welcome window's code (`blob/intro.c`) then shows it, in the same window
+and on the same calm wait, after the welcome when both are due:
+
+```text
+Whetstone 2026.12.20 is out
+Update this disc at whetstone.vallode.com
+```
+
+Saves aren't mentioned: the site says whether they carry over when it updates
+the disc. Closing it hides it for the session, until a newer release than the
+one it named. It isn't kept in the save: Online starts off at each boot, so it
+shows once a session that goes online, while the disc is behind. The version
+must be digits and dots, so the server can't send colour codes. Only the
+village's Online asks; the Gathering Hall's own net doesn't.
+
+Tested on the CPU (`test/intro.test.ts`). Seen headless on EU (a defaults
+disc with `boot.skip: village`, a local server reading a `releases.json` that
+listed newer releases, Online switched on), after the welcome was closed.

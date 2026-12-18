@@ -23,6 +23,7 @@
  * (apps/adhoc-server/src/link.ts): an 8-byte header, the magic 'LNK1', a
  * type byte and three zeros, then the body.
  */
+#include "beacon.h"
 #include "rf.h"
 #include "rf-util.h"
 #include "siphash.h"
@@ -36,8 +37,6 @@ void rf_ghost_save_name(u16 *to);
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 __attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
 
-#define MAGIC 0x314b4e4c /* 'LNK1' */
-#define HEADER 8
 enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET, ENTER, LINKED, WRONG };
 #define ID_LEN 16
 #define KEY_LEN 16
@@ -68,12 +67,6 @@ static u32 nonzero(const u8 *p, u32 n) {
 
 static u32 linked(void) { return data && nonzero(data->discord_id, ID_LEN); }
 
-static void header(u8 *out, u32 type) {
-  *(u32 *)out = MAGIC;
-  out[4] = (u8)type;
-  out[5] = out[6] = out[7] = 0;
-}
-
 static void copy(u8 *to, const u8 *from, u32 n) {
   for (u32 k = 0; k < n; k++) to[k] = from[k];
 }
@@ -89,11 +82,11 @@ static void take_name(const u8 *from) {
 }
 
 static void hello(void) {
-  u32 out[(HEADER + ID_LEN + NAME_WORDS * 2) / 4];
+  u32 out[(RF_LINK_HEADER + ID_LEN + NAME_WORDS * 2) / 4];
   u8 *p = (u8 *)out;
-  header(p, HELLO);
-  copy(p + HEADER, data->discord_id, ID_LEN);
-  rf_ghost_save_name((u16 *)(p + HEADER + ID_LEN));
+  rf_link_header(p, HELLO);
+  copy(p + RF_LINK_HEADER, data->discord_id, ID_LEN);
+  rf_ghost_save_name((u16 *)(p + RF_LINK_HEADER + ID_LEN));
   rf_ghost_to_beacon(out, sizeof out);
 }
 
@@ -101,11 +94,11 @@ static void prove(const u8 *nonce) {
   u8 message[NONCE_LEN + 6];
   copy(message, nonce, NONCE_LEN);
   copy(message + NONCE_LEN, rf_ghost_own_mac(), 6);
-  u32 out[(HEADER + ID_LEN + TAG_LEN) / 4];
+  u32 out[(RF_LINK_HEADER + ID_LEN + TAG_LEN) / 4];
   u8 *p = (u8 *)out;
-  header(p, PROOF);
-  copy(p + HEADER, data->discord_id, ID_LEN);
-  rf_siphash24(data->discord_key, message, sizeof message, p + HEADER + ID_LEN);
+  rf_link_header(p, PROOF);
+  copy(p + RF_LINK_HEADER, data->discord_id, ID_LEN);
+  rf_siphash24(data->discord_key, message, sizeof message, p + RF_LINK_HEADER + ID_LEN);
   rf_ghost_to_beacon(out, sizeof out);
 }
 
@@ -137,13 +130,13 @@ static const char *confirm_glyph(void) {
 }
 
 static void enter(void) {
-  u32 out[(HEADER + 8 + ID_LEN + NAME_WORDS * 2) / 4];
+  u32 out[(RF_LINK_HEADER + 8 + ID_LEN + NAME_WORDS * 2) / 4];
   u8 *p = (u8 *)out;
-  header(p, ENTER);
-  copy(p + HEADER, presses, PRESSES);
-  p[HEADER + 6] = p[HEADER + 7] = 0;
-  copy(p + HEADER + 8, data->discord_id, ID_LEN);
-  rf_ghost_save_name((u16 *)(p + HEADER + 8 + ID_LEN));
+  rf_link_header(p, ENTER);
+  copy(p + RF_LINK_HEADER, presses, PRESSES);
+  p[RF_LINK_HEADER + 6] = p[RF_LINK_HEADER + 7] = 0;
+  copy(p + RF_LINK_HEADER + 8, data->discord_id, ID_LEN);
+  rf_ghost_save_name((u16 *)(p + RF_LINK_HEADER + 8 + ID_LEN));
   if (!rf_ghost_to_beacon(out, sizeof out)) {
     state = OFFLINE;
     return;
@@ -181,13 +174,6 @@ static char *number(char *p, u32 n) {
   if (p < text + sizeof text - 1) *p++ = (char)('0' + n % 10);
   return p;
 }
-
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style; /* style 0: the item card's (and help's) frame */
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
 
 #define WIDTH 360 /* 49 columns inside */
 #define LINES 9
@@ -255,7 +241,7 @@ static void draw(u8 *hud, u8 *printer) {
   box.colour = box.style = 0;
   box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
   box.line_height = ROW;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &box, text, 0xff);
+  rf_draw_window(hud, &box, text, 0xff);
 }
 
 static const struct rf_panel panel = {draw, buttons};
@@ -337,21 +323,21 @@ void rf_link_off(void) {
 
 /* A packet from the beacon. */
 void rf_link_packet(const u8 *in, u32 size) {
-  if (!data || size < HEADER || *(const u32 *)in != MAGIC) return;
-  const u8 *body = in + HEADER;
+  if (!data || size < RF_LINK_HEADER || *(const u32 *)in != RF_LINK_MAGIC) return;
+  const u8 *body = in + RF_LINK_HEADER;
   switch (in[4]) {
   case CHALLENGE:
-    if (size >= HEADER + NONCE_LEN && linked()) {
+    if (size >= RF_LINK_HEADER + NONCE_LEN && linked()) {
       answered = 1;
       prove(body);
     }
     return;
   case KNOWN:
-    if (size >= HEADER + DISCORD_NAME) take_name(body);
+    if (size >= RF_LINK_HEADER + DISCORD_NAME) take_name(body);
     return;
   case FORGET:
     answered = 1;
-    if (size >= HEADER + ID_LEN && linked()) {
+    if (size >= RF_LINK_HEADER + ID_LEN && linked()) {
       for (u32 k = 0; k < ID_LEN; k++) {
         if (body[k] != data->discord_id[k]) return;
       }
@@ -361,7 +347,7 @@ void rf_link_packet(const u8 *in, u32 size) {
     return;
   case LINKED:
     /* Only the answer to a sequence this game just sent. */
-    if (state != CHECKING || size < HEADER + ID_LEN + KEY_LEN + DISCORD_NAME) return;
+    if (state != CHECKING || size < RF_LINK_HEADER + ID_LEN + KEY_LEN + DISCORD_NAME) return;
     copy(data->discord_id, body, ID_LEN);
     copy(data->discord_key, body + ID_LEN, KEY_LEN);
     take_name(body + ID_LEN + KEY_LEN);
@@ -369,7 +355,7 @@ void rf_link_packet(const u8 *in, u32 size) {
     state = DONE_LINKED;
     return;
   case WRONG:
-    if (state != CHECKING || size < HEADER + 1) return;
+    if (state != CHECKING || size < RF_LINK_HEADER + 1) return;
     pressed = 0;
     if (body[0]) {
       tries_left = body[0];

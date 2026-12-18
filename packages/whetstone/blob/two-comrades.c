@@ -28,6 +28,7 @@
  *   moved unit back from walls or ledges, so the push is toward the hunter,
  *   and only on the hunter's level.
  */
+/* @fpu */
 #include "rf.h"
 
 /* Hook 8's sites, in the order of src/patches/two-comrades.ts's calls. */
@@ -68,7 +69,6 @@ enum {
 #define NAME_ID 1       /* record +1 */
 #define NAME_BYTES 20
 
-#define TYPE_COMRADE 12
 #define UNIT_POSITIONS 3
 static const u16 unit_positions[UNIT_POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats */
 #define APART 130.0f /* closer than this, the second is pushed away */
@@ -275,7 +275,7 @@ static float root(float v) {
 static void frame(u8 *hud) {
   (void)hud;
   u8 *unit = alive();
-  if (!unit || rf_paused(save)) return;
+  if (!unit || !rf_played(save)) return;
   u8 *const *slots = (u8 *const *)(*rf_comrades_units + UNITS_SLOTS);
   const u8 *hunter = slots[0], *first = slots[1];
   if (!hunter || !first) return;

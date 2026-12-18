@@ -163,11 +163,21 @@ export default function SaveUpload() {
   // Whether the parsed result is the stored handle's file (picked, and
   // remembered). Dropped or uploaded files must not overwrite the handle's slot.
   const rememberedRef = useRef<Promise<boolean>>(Promise.resolve(false));
+  // A file the browser couldn't read (a dropped folder, or a file moved since
+  // it was picked), with the browser's own message if it gave one.
+  const [readError, setReadError] = useState<{ message?: string } | null>(null);
 
   const processFile = useCallback(
     async (file: File, remembered: Promise<boolean>) => {
       rememberedRef.current = remembered;
-      const buffer = await file.arrayBuffer();
+      setReadError(null);
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await file.arrayBuffer();
+      } catch (err) {
+        setReadError(err instanceof Error && err.message ? { message: err.message } : {});
+        return;
+      }
       // The worker detects the region from the keys that decrypt the file.
       parse(buffer, "us");
     },
@@ -176,13 +186,13 @@ export default function SaveUpload() {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) processFile(file, Promise.resolve(false));
+    if (file) void processFile(file, Promise.resolve(false));
   };
 
   const handlePick = useCallback(async () => {
     const picked = await fileSync.pickFile("us");
     // Only a stored handle gets the hunter's slot (confirmSelection).
-    if (picked) processFile(picked.file, picked.remembered);
+    if (picked) void processFile(picked.file, picked.remembered);
   }, [fileSync, processFile]);
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -196,7 +206,7 @@ export default function SaveUpload() {
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files[0];
-    if (file) processFile(file, Promise.resolve(false));
+    if (file) void processFile(file, Promise.resolve(false));
   };
 
   const selectCharacter = useCallback(
@@ -266,6 +276,11 @@ export default function SaveUpload() {
 
         {loading && <Loading className={cn(notice, "justify-center")}>{text.reading}</Loading>}
         {error && <div className={cn(notice, "text-negative")}>{error}</div>}
+        {readError && (
+          <div className={cn(notice, "text-negative")}>
+            {readError.message ?? t.saveSync.errors.openFailed}
+          </div>
+        )}
         {fileSync.error?.code === "openFailed" && (
           <div className={cn(notice, "text-negative")}>
             {fileSync.error.message ?? t.saveSync.errors.openFailed}

@@ -23,7 +23,9 @@
  *   `progress` counts the characters typed (-1 shows them all). The box is
  *   22 columns a line and reads `~C` colours and `~B` button icons. The HUD
  *   is a global (EU 0x089CBBEC) the talk loads before its call.
- * - Guild Points are the save's u32 at `+0x696EC`.
+ * - Guild Points are the save's u32 at `+0x696EC`. The Village board reads it
+ *   for its elder dragon quests, so perks keep what they spend apart
+ *   (`points_spent`, docs/guild-perks.md).
  * - The quest's minimap asks `has_map(_, hunter)` (EBOOT, EU 0x08844654)
  *   from one place (EU 0x08843260) whether to draw: the Map skill (skill
  *   value 0x33 at 0x85) or a Map (item 0x35F) in the pouch.
@@ -50,7 +52,7 @@ import { findTextExterns, RGBA_SPRITE_TABLE } from "./hud-text.js";
 import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { MITHRIDATISM_OFF, prepareMithridatism } from "./perks-mithridatism.js";
-import { prepareClimate } from "./perks-climate.js";
+import { CLIMATE_OFF, prepareClimate } from "./perks-climate.js";
 import {
   findUnique,
   hiLo,
@@ -311,8 +313,6 @@ export function preparePerks(
     nerveCalls.push({ call, target: hasSkill, overlay: gameTask });
   }
 
-  const climate = prepareClimate(vanillaEboot);
-
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
   const sound = findSoundExterns(vanillaEboot, segment);
@@ -459,13 +459,14 @@ export function preparePerks(
     if (tools.note) notes.push(tools.note);
   }
 
-  // The climate Natives: no heat or cold on their map.
+  // The climate Natives: Heat Cancel and Cold Elimination on their map.
+  const climate = prepareClimate(vanillaEboot, gameTask, gameSub, segment, hasSkill);
+  const climateCalls = typeof climate === "string" ? [] : climate.calls;
   if (typeof climate === "string") {
     notes.push(
       `The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`,
     );
-    externs.rf_stage = 0;
-    externs.rf_perks_climate = 0;
+    Object.assign(externs, CLIMATE_OFF);
   } else {
     Object.assign(externs, climate.externs);
   }
@@ -543,8 +544,7 @@ export function preparePerks(
     Object.assign(externs, {
       rf_perks_motion: 0,
       rf_perks_motion_find_spot: 0,
-      rf_perks_motion_run_a: 0,
-      rf_perks_motion_run_b: 0,
+      rf_perks_motion_run: 0,
       rf_perks_motion_camera: 0,
       rf_perks_motion_hunter: 0,
     });
@@ -579,7 +579,7 @@ export function preparePerks(
   if (typeof bare === "string") notes.push(`The Bare Isle perks aren't in: ${bare}.`);
   Object.assign(externs, typeof bare === "string" ? BARE_ISLE_OFF : bare.externs);
 
-  // The Felyne island: the first part's four calls, then the comrade's three and the Kitchen's
+  // The Felyne island: the first part's three calls, then the comrade's three and the Kitchen's
   // two, each part only when its code was found (the blob counts its sites in that order).
   const felyne: HookCall[] = [];
   const felyneData: Record<string, Buffer> = {};
@@ -665,6 +665,7 @@ export function preparePerks(
       callTrack("rf_perks_surveys_site", surveysCalls),
       callTrack("rf_perks_acclimation_site", acclimationCalls),
       callTrack("rf_perks_mithridatism_site", mithridatismCalls),
+      callTrack("rf_perks_climate_site", climateCalls),
       callTrack("rf_perks_tactician_gear_site", tacticianGear),
       callTrack("rf_perks_motion_site", motionCalls),
       callTrack("rf_perks_starter_site", typeof starter === "string" ? [] : starter.calls),

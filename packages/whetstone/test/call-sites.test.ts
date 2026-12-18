@@ -101,21 +101,6 @@ test("a group whose first call is shared by address has no site", () => {
   assert.deepEqual(sites, { rf_g_site: NO_SITE });
 });
 
-test("a lean loader leaves optional groups out, their sites NO_SITE", () => {
-  const groups = [
-    { ...callTrack("rf_menu_site", own), optional: true },
-    { calls: [{ call: 0x08800600, target: 0x08900600, site: "rf_kept_site" }] },
-  ];
-  const lean = numberCalls(groups, true);
-  assert.deepEqual(lean.calls, [groups[1]!.calls[0]]);
-  assert.deepEqual(lean.sites, { rf_menu_site: NO_SITE, rf_kept_site: FIRST_CALL_SITE });
-  const full = numberCalls(groups);
-  assert.deepEqual(full.sites, {
-    rf_menu_site: FIRST_CALL_SITE,
-    rf_kept_site: FIRST_CALL_SITE + 2,
-  });
-});
-
 test("no groups, no calls", () => {
   assert.deepEqual(numberCalls([]), { calls: [], sites: {} });
 });
@@ -163,14 +148,14 @@ test("menuCallGroups follows the order: features share, the others' groups as th
     [a, "target camera", b, feature("Absent"), "Guild perks"],
   );
   assert.deepEqual(groups, [
-    { calls: [own[0]], share: "address", optional: true },
-    { calls: camera, optional: true },
-    { calls: [own[1]], share: "address", optional: true },
-    { calls: [], share: "address", optional: true },
-    { ...perks[0], optional: true },
+    { calls: [own[0]], share: "address" },
+    { calls: camera },
+    { calls: [own[1]], share: "address" },
+    { calls: [], share: "address" },
+    perks[0],
   ]);
   // Neither other given: the camera's group is empty and the perks have none.
   assert.deepEqual(menuCallGroups(new Map(), {}, ["target camera", "Guild perks"]), [
-    { calls: [], optional: true },
+    { calls: [] },
   ]);
 });

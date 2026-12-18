@@ -160,9 +160,12 @@ function useBundle<I>(
   useEffect(() => {
     if (bundleCache.has(file) && dictionariesCache) return;
     let cancelled = false;
-    Promise.all([getBundle(file), getDictionaries()]).then(() => {
-      if (!cancelled) forceUpdate((n) => n + 1);
-    });
+    Promise.all([getBundle(file), getDictionaries()]).then(
+      () => {
+        if (!cancelled) forceUpdate((n) => n + 1);
+      },
+      (e: unknown) => console.warn(`Could not load ${file}`, e),
+    );
     return () => {
       cancelled = true;
     };
@@ -248,9 +251,12 @@ export function useWeaponOrNull(type: string | null, slug: string | null): Detai
   useEffect(() => {
     if (!file || (bundleCache.has(file) && dictionariesCache)) return;
     let cancelled = false;
-    Promise.all([getBundle(file), getDictionaries()]).then(() => {
-      if (!cancelled) forceUpdate((n) => n + 1);
-    });
+    Promise.all([getBundle(file), getDictionaries()]).then(
+      () => {
+        if (!cancelled) forceUpdate((n) => n + 1);
+      },
+      (e: unknown) => console.warn(`Could not load ${file}`, e),
+    );
     return () => {
       cancelled = true;
     };
@@ -355,9 +361,12 @@ function useBundleList<I>(
   useEffect(() => {
     if (bundleCache.has(file)) return;
     let cancelled = false;
-    getBundle(file).then(() => {
-      if (!cancelled) forceUpdate((n) => n + 1);
-    });
+    getBundle(file).then(
+      () => {
+        if (!cancelled) forceUpdate((n) => n + 1);
+      },
+      (e: unknown) => console.warn(`Could not load ${file}`, e),
+    );
     return () => {
       cancelled = true;
     };
@@ -403,9 +412,12 @@ export function useArmorVersions(slot: string): ArmorVersionRow[][] | null {
   useEffect(() => {
     if (files.every((f) => bundleCache.has(f))) return;
     let cancelled = false;
-    Promise.all(files.map((f) => getBundle(f))).then(() => {
-      if (!cancelled) forceUpdate((n) => n + 1);
-    });
+    Promise.all(files.map((f) => getBundle(f))).then(
+      () => {
+        if (!cancelled) forceUpdate((n) => n + 1);
+      },
+      (e: unknown) => console.warn(`Could not load ${key}`, e),
+    );
     return () => {
       cancelled = true;
     };
@@ -476,9 +488,12 @@ export function useMelodies(notes: string[] | null | undefined) {
       return;
     }
     let cancelled = false;
-    getDictionaries().then((d) => {
-      if (!cancelled) setMelodies(d.melodies[notes.join("-")] ?? null);
-    });
+    getDictionaries().then(
+      (d) => {
+        if (!cancelled) setMelodies(d.melodies[notes.join("-")] ?? null);
+      },
+      (e: unknown) => console.warn("Could not load the dictionaries", e),
+    );
     return () => {
       cancelled = true;
     };

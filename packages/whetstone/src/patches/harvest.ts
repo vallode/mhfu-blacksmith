@@ -338,50 +338,11 @@ export function findPromptHunter(
   return null;
 }
 
-/** The farm's actions in `lobby_task`, the game's addresses and the hook's calls; or why not. */
-export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): Harvest | string {
-  const segment = codeSegment(vanillaEboot);
-  if (!segment) return "the EBOOT isn't an ELF";
-  const box = findBoxCalls(vanillaEboot, segment);
-  if (typeof box === "string") return box;
-  const ebootAt = ebootReader(vanillaEboot, segment);
+/** `buttons(save)`, this frame's presses, as the Item Box menu's update reads them; 0 if not found. */
+export function findBoxButtons(lobbyTask: LoadedOverlay): number {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const words = reader.buf.length >>> 2;
   const at = overlayReader(lobbyTask);
-  const log = findFarmLog(lobbyTask);
-  if (typeof log === "string") return log;
-  const { give, logObject } = log;
-  let itemSound = 0;
-  let soundObject = 0;
-  for (let pc = give; pc < give + GIVE_WORDS * 4; pc += 4) {
-    const w = ebootAt(pc);
-    if (op(w) !== 3) continue;
-    if (
-      !itemSound &&
-      ebootAt(pc + 4) === ITEM_SOUND_SLOT &&
-      op(ebootAt(pc - 4)) === 0x23 &&
-      op(ebootAt(pc - 8)) === 0x0f
-    ) {
-      itemSound = jumpTarget(w, pc);
-      soundObject = luiLwAddress(ebootAt(pc - 8), ebootAt(pc - 4));
-    }
-  }
-  if (!itemSound) return "this game's item messages don't match";
-  // The item's name, as the card prints it: the text getter's third group.
-  const [groups] = findUnique(
-    vanillaEboot,
-    segment,
-    [TEXT_GROUPS.map((w) => w ?? 0x08000000)],
-    (w) => (op(w) === 2 ? 0x08000000 : w),
-  );
-  if (
-    groups == null ||
-    jumpTarget(ebootAt(groups + 4), groups + 4) !== jumpTarget(ebootAt(groups + 16), groups + 16)
-  ) {
-    return "this game's text lookups don't match";
-  }
-
-  // The box: its update's buttons, then the farm's list of row names.
   let cursor = 0;
   for (let k = 0; k + 2 < words && !cursor; k++) {
     const pc = base + k * 4;
@@ -389,7 +350,7 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       cursor = pc;
     }
   }
-  if (!cursor) return "this game's Item Box menu doesn't match";
+  if (!cursor) return 0;
   let update = cursor;
   while (update > cursor - 0x400 && (at(update) >>> 16 !== 0x27bd || !(at(update) & 0x8000))) {
     update -= 4;
@@ -402,24 +363,49 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       break;
     }
   }
-  if (!buttons) return "this game's Item Box menu doesn't match";
+  if (!buttons) return 0;
 
-  // The prompt: its switch on the point's type, the farm box's case and the banner after it.
+  return jumpTarget(at(buttons), buttons);
+}
+
+/**
+ * An Item Box's interaction prompt (`type` 6 the house's, 7 the farm's and
+ * the Gathering Hall's): the call that looks its text up again for the
+ * banner's width (hook 8's, which draws a second line under it), the
+ * hunter lookup before the switch, and the externs a blob draws that line
+ * with (`rf_prompt_*`); or why not.
+ */
+export function findBoxPrompt(
+  vanillaEboot: Buffer,
+  type: number,
+):
+  | {
+      externs: Record<string, number>;
+      labelCall: number;
+      getter: number;
+      hunter: number;
+      players: number;
+    }
+  | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const ebootAt = ebootReader(vanillaEboot, segment);
+  // Its switch on the point's type, the box's case and the banner after it.
   const found = findPromptHunter(vanillaEboot);
   if (!found) return "this game's interaction prompt doesn't match";
   const { prompt, hunter, players } = found;
-  let farmCase = 0;
-  for (let pc = prompt + 8; pc < prompt + 0x20 && !farmCase; pc += 4) {
+  let boxCase = 0;
+  for (let pc = prompt + 8; pc < prompt + 0x20 && !boxCase; pc += 4) {
     const hi = ebootAt(pc);
     const lo = ebootAt(pc + 8);
     if (op(hi) === 0x0f && op(lo) === 0x09 && rs(lo) === rt(hi)) {
-      farmCase = ebootAt(hiLo(hi, lo) + FARM_BOX * 4);
+      boxCase = ebootAt(hiLo(hi, lo) + type * 4);
     }
   }
   // getter(prefix), getter(text), print(printer, x, y, format, prefix, text), getter(text), then b tail.
   const jals: number[] = [];
   let tail = 0;
-  for (let pc = farmCase; pc < farmCase + 0x80 && !tail; pc += 4) {
+  for (let pc = boxCase; pc < boxCase + 0x80 && !tail; pc += 4) {
     const w = ebootAt(pc);
     if (op(w) === 3) jals.push(pc);
     if (w >>> 16 === 0x1000) tail = pc + 4 + signed16(w & 0xffff) * 4;
@@ -456,6 +442,67 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
   if (!format || tailJals.length !== 3) return "this game's interaction prompt doesn't match";
   const [width, banner, icon] = tailJals as [number, number, number];
 
+  return {
+    externs: {
+      rf_prompt_prefix: prefixId,
+      rf_prompt_print: jumpTarget(ebootAt(printCall), printCall),
+      rf_prompt_format: format,
+      rf_prompt_width: width,
+      rf_prompt_banner: banner,
+      rf_prompt_icon: icon,
+    },
+    labelCall,
+    getter,
+    hunter,
+    players,
+  };
+}
+
+/** The farm's actions in `lobby_task`, the game's addresses and the hook's calls; or why not. */
+export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): Harvest | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const box = findBoxCalls(vanillaEboot, segment);
+  if (typeof box === "string") return box;
+  const ebootAt = ebootReader(vanillaEboot, segment);
+  const log = findFarmLog(lobbyTask);
+  if (typeof log === "string") return log;
+  const { give, logObject } = log;
+  let itemSound = 0;
+  let soundObject = 0;
+  for (let pc = give; pc < give + GIVE_WORDS * 4; pc += 4) {
+    const w = ebootAt(pc);
+    if (op(w) !== 3) continue;
+    if (
+      !itemSound &&
+      ebootAt(pc + 4) === ITEM_SOUND_SLOT &&
+      op(ebootAt(pc - 4)) === 0x23 &&
+      op(ebootAt(pc - 8)) === 0x0f
+    ) {
+      itemSound = jumpTarget(w, pc);
+      soundObject = luiLwAddress(ebootAt(pc - 8), ebootAt(pc - 4));
+    }
+  }
+  if (!itemSound) return "this game's item messages don't match";
+  // The item's name, as the card prints it: the text getter's third group.
+  const [groups] = findUnique(
+    vanillaEboot,
+    segment,
+    [TEXT_GROUPS.map((w) => w ?? 0x08000000)],
+    (w) => (op(w) === 2 ? 0x08000000 : w),
+  );
+  if (
+    groups == null ||
+    jumpTarget(ebootAt(groups + 4), groups + 4) !== jumpTarget(ebootAt(groups + 16), groups + 16)
+  ) {
+    return "this game's text lookups don't match";
+  }
+
+  const buttons = findBoxButtons(lobbyTask);
+  if (!buttons) return "this game's Item Box menu doesn't match";
+  const found = findBoxPrompt(vanillaEboot, FARM_BOX);
+  if (typeof found === "string") return found;
+  const { hunter, players, labelCall, getter } = found;
   const fertiliser = findFertiliserCalls(lobbyTask);
   if (!fertiliser) return "this game's field fertilising doesn't match";
   const stock = findBoxStock(lobbyTask);
@@ -464,13 +511,8 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
     externs: {
       ...box,
       rf_farm: FARM,
-      rf_buttons: jumpTarget(at(buttons), buttons),
-      rf_prompt_prefix: prefixId,
-      rf_prompt_print: jumpTarget(ebootAt(printCall), printCall),
-      rf_prompt_format: format,
-      rf_prompt_width: width,
-      rf_prompt_banner: banner,
-      rf_prompt_icon: icon,
+      rf_buttons: buttons,
+      ...found.externs,
       rf_harvest_hunter: hunter,
       rf_harvest_players: players,
       rf_item_name: groups + 12,

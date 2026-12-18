@@ -72,6 +72,7 @@
  *
  * Built with the FPU (single precision only), like camera.c.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 
@@ -461,14 +462,11 @@ static u32 refine(u32 lists, u32 *commands, u32 words, u32 to) {
   return bytes;
 }
 
-__attribute__((weak)) void rf_button_icons_draw(const u32 *commands, u32 words);
-
 /* The hooks' own entry points: the loader's stubs call them with the game's arguments. */
 static s32 menu_side(u32 lists, u32 *commands, u32 words, const struct bounds *b, u32 layer);
 static s32 slide(s32 side);
 
 void rf_hook9(u32 lists, u32 *commands, u32 words, u32 layer) {
-  if (rf_button_icons_draw) rf_button_icons_draw(commands, words);
   follow(lists);
   if (held || as_drawn() || words > MAX_WORDS) return;
   struct bounds found = {32767, -32768, 32767, -32768};
@@ -944,14 +942,6 @@ static void set_width(u32 choice) {
   if (d && choice < WIDTHS) d->hud_width = (u8)(choice + 1);
 }
 
-/* The window's rect, as menu.c's and link.c's: window() reads it. */
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} width_rect;
-
 #define WINDOW_W 256
 #define WINDOW_LINES 3
 #define WINDOW_ROW 16
@@ -998,14 +988,14 @@ static void draw_width(u8 *hud, u8 *printer) {
   if (!wider) p = rf_copy(p, "Only on screens wider than 16:9.");
   *p = 0;
   /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
-  static width_rect box;
+  static rf_rect box;
   box.w = WINDOW_W, box.h = 18 + WINDOW_LINES * WINDOW_ROW;
   box.x = (WIDTH - WINDOW_W) / 2, box.y = (u16)(HEIGHT - 8 - box.h);
   box.glyph_w = box.glyph_h = 14;
   box.colour = box.style = 0;
   box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
   box.line_height = WINDOW_ROW;
-  ((void (*)(u8 *, const width_rect *, const char *, u32))rf_window)(hud, &box, width_text, 0xff);
+  rf_draw_window(hud, &box, width_text, 0xff);
 }
 
 /* Left and right move the sides; confirm or START keeps them, back puts them as they were. */

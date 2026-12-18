@@ -1,12 +1,16 @@
 /*
  * Elite monsters (elites.enabled): now and then a large monster in a quest
  * is an elite, a stronger version of itself, in the spirit of World's
- * Tempered and Sunbreak's Afflicted monsters. Each large monster rolls once
- * when it shows up (rarely in Low Rank, never in the Village's 1★); an elite
+ * Tempered and Sunbreak's Afflicted monsters. Each of a quest's large
+ * monsters is one or isn't by a roll made from the quest, its spawn record
+ * and the round (rarely in Low Rank, never in the Village's 1★): the same
+ * until the hunter sleeps or a quest ends, so the quest counters' cards
+ * show it beforehand, a faint purple band behind the quest's name. An elite
  * has more health, hits harder, moves faster, pauses less between moves,
  * recovers and turns faster, enrages sooner and for longer, and is bigger,
- * and its hide has a faint crimson pulse. The
- * quest it's in pays out more.
+ * and its hide has a faint purple pulse. The
+ * quest it's in pays out more, and the reward screen marks its draws with a
+ * purple gem (reward-colors.c).
  *
  * Health, attack, the pauses and the recoveries go through the shared
  * monster boosts (monsters.h), so
@@ -38,11 +42,24 @@ extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent 
  * between moves, or 1 to leave its idle alone (an extern's address is never 0).
  */
 extern const u8 rf_elite_idle[];
+/* game_task: spawn_record(quest state, monster), the quest file's record it came from. */
+extern const u8 rf_spawn_record[];
+/*
+ * Each quest that can have elites, as u16s: its ID, its rank << 8 | stars,
+ * how many of its large monster spawn records can roll, and each record's
+ * offset in the quest file; an ID of 0 ends it (src/patches/elite.ts).
+ */
+extern const u8 rf_elite_quests[];
+/* The quest counter's card (key-quests.ts): the shown quest's board record, as the card reads it. */
+extern const u8 rf_card_record[];
+extern u8 *const rf_card_hud[]; /* the global holding the town's HUD, which the card draws with */
+extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha) */
+/* Constants: the band behind the card's quest name, and 2 where the card was found, else 1. */
+extern const u8 rf_elite_band_x[];
+extern const u8 rf_elite_band_y[];
+extern const u8 rf_elite_band_w[];
+extern const u8 rf_elite_card[];
 
-/* The renderer's followed entity: the hunter, with its index and area. */
-#define MAX_HUNTERS 4
-/* A hunter's area at or past this isn't one (0xFFFF between areas): game_task's per-stage table (EU 0x09CE5008) has 268 entries. */
-#define MAX_AREA 268
 /* Frames (30 a second) an elite stays engaged with a hunter it can't get to, per change of area. */
 #define CHASE_FRAMES 1800
 /*
@@ -51,9 +68,13 @@ extern const u8 rf_elite_idle[];
  * keep it there.
  */
 #define CHASE_LINGER 60
+/*
+ * Frames (30 a second) its area time is held at, at least, while it fights
+ * the hunter in its area, so it never runs out.
+ */
+#define FIGHT_HOLD 90
 
 /* A monster. */
-#define SLOTS 20
 #define BASE_SCALE 0x270  /* f32: model base scale (rf_apply_size multiplies by SIZE/100) */
 #define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
 #define MODE_STEP 2
@@ -70,12 +91,15 @@ static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 /* The quest state: time left, the quest file in memory and its reward tables. */
 /* The quest file's header. */
 #define FILE_POINTS 0x3c
-#define FILE_ZENNY 0x54
-#define FILE_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
-#define FILE_QUEST_ID 0x64
-#define FILE_STARS 0x66
+/* The arena sets (the School's own gear): nonzero where the roll draws a fixed number, whatever the byte says. */
 #define RANK_HIGH 2
 #define RANK_G 5
+/* The board record's copy of the quest file's ID (file 0x64, from 0x4c). */
+#define RECORD_QUEST_ID 0x18
+/* The band: the reward screen's purple, faint, over the card's title row. */
+#define BAND_H 20
+#define BAND_ALPHA 0x28
+static const u8 BAND[3] = {0xb8, 0x38, 0xd8};
 /* Village quests' IDs (Low and High Rank alike): 10000 up to 11999. */
 #define VILLAGE_FIRST 10000
 #define VILLAGE_END 12000
@@ -86,11 +110,7 @@ static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
  */
 #define LOW_RANK_PERMILLE 10
 #define VILLAGE_LEAST_STARS 2
-/* A reward table: u16 kind, u8, u8 draws, u32 items (from the file's start). */
-#define TABLE_BYTES 8
-#define TABLE_MAIN 0x8000
-#define TABLE_DRAWS 3
-#define TABLE_ITEMS 4
+/* The reward tables' end: a kind. */
 #define TABLE_END 0xffff
 /* An item: u16 chance, u16 item, u16 amount; a chance of 0xFFFF ends the list. */
 #define ITEM_BYTES 6
@@ -111,9 +131,9 @@ static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 /*
  * The tint: each colour channel times (256 + TINT[c] × pulse / 256) / 256,
  * pulse rising and falling between PULSE_LOW and 256 every PULSE_FRAMES:
- * redder, and darker in green and blue.
+ * purple, more red and blue and darker in green.
  */
-static const s16 TINT[3] = {40, -60, -45};
+static const s16 TINT[3] = {30, -60, 40};
 #define PULSE_LOW 128
 #define PULSE_FRAMES 150
 /* What an elite adds to its quest: draws, zenny and points per elite, and rarer items' odds once. */
@@ -133,9 +153,6 @@ static struct slot {
   /* The chase: the areas (monster's, hunter's) it started for, and frames since. */
   u32 chase_key;
   u32 chase_frames;
-  /* The area time the chase cut to CHASE_LINGER, 0 for none, and the area it was cut in. */
-  s16 cut_stay;
-  u16 cut_area;
   /*
    * A cut still to make while they're apart: set at each change of area and
    * each time they're together, made once its area time is above CHASE_LINGER
@@ -146,7 +163,7 @@ static struct slot {
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
-} slots[SLOTS] __attribute__((aligned(4)));
+} slots[MANAGER_SLOTS] __attribute__((aligned(4)));
 
 /* This quest's elites and its rewards as the quest file had them, to add to. */
 static struct {
@@ -160,10 +177,12 @@ static struct {
   u8 draws, wrote_draws;
   u8 items;
   u8 elites;
+  u16 elite_draws; /* bit k: the main table's kth draw is one an elite added */
 } quest;
 
 static s32 time_left;
 static u8 quest_over;
+static u8 in_quest; /* game_task was loaded at the last pad read */
 static u32 frames, checked = ~0u;
 static u32 seed = 0x2545f491;
 
@@ -193,20 +212,91 @@ static u32 random(u8 *m) {
   return seed;
 }
 
-/* This quest's chance of an elite, in tenths of a percent: Low Rank's is far lower. */
-static u32 chance_permille(void) {
+/* A quest's chance of an elite, in tenths of a percent: Low Rank's is far lower. */
+static u32 chance_permille(u32 rank, u32 id, u32 stars) {
   const u32 full = (u32)rf_elite_chance * 10;
-  u8 *file = quest.file;
-  if (!file) return full;
-  const u32 rank = file[FILE_RANK];
   if (rank == RANK_HIGH || rank == RANK_G) return full;
-  const u32 id = *(u16 *)(file + FILE_QUEST_ID);
-  if (id >= VILLAGE_FIRST && id < VILLAGE_END && file[FILE_STARS] < VILLAGE_LEAST_STARS) return 0;
+  if (id >= VILLAGE_FIRST && id < VILLAGE_END && stars < VILLAGE_LEAST_STARS) return 0;
   return full < LOW_RANK_PERMILLE ? full : LOW_RANK_PERMILLE;
 }
 
+/* The round the rolls are made in: the save's, or this blob's own without one. */
+static struct rf_save_data *data;
+static u32 own_round = 1;
+static u32 current_round(void) { return data ? data->elite_round : own_round; }
+
+/* The next round: a quest ended or the hunter slept. */
+static void next_round(void) {
+  if (data) data->elite_round = data->elite_round + 1 ? data->elite_round + 1 : 1;
+  else own_round++;
+}
+
+void rf_elite_rested(void) { next_round(); }
+
+static u32 mix(u32 h) {
+  h ^= h >> 16;
+  h *= 0x85ebca6bu;
+  h ^= h >> 13;
+  h *= 0xc2b2ae35u;
+  h ^= h >> 16;
+  return h;
+}
+
+/* Whether quest `id`'s spawn record at `offset` is an elite this round, at `permille`. */
+static int rolls_elite(u32 id, u32 offset, u32 permille) {
+  if (!permille) return 0;
+  return mix(id * 0x9e3779b1u ^ mix(offset ^ current_round() * 0x27d4eb2fu)) % 1000 < permille;
+}
+
+/* Quest `id`'s entry in rf_elite_quests, or 0 where it can't have elites. */
+static const u16 *quest_entry(u32 id) {
+  const u16 *e = (const u16 *)rf_elite_quests;
+  for (; e[0]; e += 3 + e[2]) {
+    if (e[0] == id) return e;
+  }
+  return 0;
+}
+
+/* Whether quest `id` has an elite this round, as its card shows. */
+static int quest_has_elite(u32 id) {
+  const u16 *e = quest_entry(id);
+  if (!e) return 0;
+  const u32 permille = chance_permille(e[1] >> 8, id, e[1] & 0xff);
+  for (u32 k = 0; k < e[2]; k++) {
+    if (rolls_elite(id, e[3 + k], permille)) return 1;
+  }
+  return 0;
+}
+
+/* Whether monster `m` of the quest being played is an elite: its record's roll, as its card's. */
+static int spawn_is_elite(u8 *m) {
+  u8 *file = quest.file;
+  u8 *qs = *rf_quest;
+  if (!file || !qs) return 0;
+  u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(qs, m);
+  const u32 offset = (u32)(record - file);
+  if (!record || record < file || offset > 0xffff) return 0;
+  const u32 id = *(u16 *)(file + QFILE_ID);
+  const u16 *e = quest_entry(id);
+  if (!e) return 0;
+  for (u32 k = 0; k < e[2]; k++) {
+    if (e[3 + k] != offset) continue;
+    return rolls_elite(id, offset, chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]));
+  }
+  return 0;
+}
+
+/* The card's band, behind the quest's name, when the quest it shows has an elite. */
+static void card(u8 *counter) {
+  (void)counter;
+  u8 *hud = *rf_card_hud;
+  if (!hud || !quest_has_elite(*(const u16 *)(rf_card_record + RECORD_QUEST_ID))) return;
+  rf_call9(rf_fill, (u32)hud, (u32)rf_elite_band_x, (u32)rf_elite_band_y, (u32)rf_elite_band_w,
+           BAND_H, BAND[0], BAND[1], BAND[2], BAND_ALPHA);
+}
+
 static u16 *item_chance(u32 k) {
-  return (u16 *)(quest.file + *(u32 *)(quest.main + TABLE_ITEMS) + k * ITEM_BYTES);
+  return (u16 *)(quest.file + *(u32 *)(quest.main + REWARDS_ITEMS) + k * ITEM_BYTES);
 }
 
 static u32 percent_up(u32 value, u32 pct, u32 cap) {
@@ -216,8 +306,8 @@ static u32 percent_up(u32 value, u32 pct, u32 cap) {
 
 static u8 *find_main_table(u8 *qs) {
   u8 *table = *(u8 **)(qs + QUEST_REWARDS);
-  for (; table && *(u16 *)table != TABLE_END; table += TABLE_BYTES) {
-    if (*(u16 *)table == TABLE_MAIN) return table;
+  for (; table && *(u16 *)table != TABLE_END; table += REWARDS_BYTES) {
+    if (*(u16 *)table == REWARDS_MAIN) return table;
   }
   return 0;
 }
@@ -233,32 +323,34 @@ static void new_quest(u8 *qs) {
    * zenny happens to equal our boosted zenny.
    */
   if (file && file == quest.file && quest.elites &&
-      *(u16 *)(file + FILE_QUEST_ID) == quest.id &&
-      *(u32 *)(file + FILE_ZENNY) == quest.wrote_zenny &&
+      *(u16 *)(file + QFILE_ID) == quest.id &&
+      *(u32 *)(file + QFILE_REWARD) == quest.wrote_zenny &&
       *(u32 *)(file + FILE_POINTS) == quest.wrote_points &&
       (!quest.main || (main_now == quest.main &&
-                       *(u32 *)(main_now + TABLE_ITEMS) == quest.items_offset &&
-                       main_now[TABLE_DRAWS] == quest.wrote_draws))) {
-    *(u32 *)(file + FILE_ZENNY) = quest.zenny;
+                       *(u32 *)(main_now + REWARDS_ITEMS) == quest.items_offset &&
+                       main_now[REWARDS_DRAWS] == quest.wrote_draws))) {
+    *(u32 *)(file + QFILE_REWARD) = quest.zenny;
     *(u32 *)(file + FILE_POINTS) = quest.points;
     if (quest.main) {
-      quest.main[TABLE_DRAWS] = quest.draws;
+      quest.main[REWARDS_DRAWS] = quest.draws;
       for (u32 k = 0; k < quest.items; k++) *item_chance(k) = quest.chances[k];
     }
   }
   quest.file = file;
   quest.elites = 0;
+  quest.elite_draws = 0;
+  if (rf_reward_elite_draws) rf_reward_elite_draws(0);
   quest.main = 0;
   quest.items = 0;
   quest.items_offset = 0;
   if (!file) return;
-  quest.id = *(u16 *)(file + FILE_QUEST_ID);
-  quest.zenny = *(u32 *)(file + FILE_ZENNY);
+  quest.id = *(u16 *)(file + QFILE_ID);
+  quest.zenny = *(u32 *)(file + QFILE_REWARD);
   quest.points = *(u32 *)(file + FILE_POINTS);
   quest.main = main_now;
   if (!quest.main) return;
-  quest.draws = quest.main[TABLE_DRAWS];
-  quest.items_offset = *(u32 *)(quest.main + TABLE_ITEMS);
+  quest.draws = quest.main[REWARDS_DRAWS];
+  quest.items_offset = *(u32 *)(quest.main + REWARDS_ITEMS);
   while (quest.items < MAX_ITEMS && *item_chance(quest.items) != 0xffff) {
     quest.chances[quest.items] = *item_chance(quest.items);
     quest.items++;
@@ -274,15 +366,24 @@ static void reward(void) {
    * Each elite adds its share of the quest's own zenny and points to what's
    * there, so others' bonuses (the Hunter's Pact's) stay.
    */
-  quest.wrote_zenny = *(u32 *)(file + FILE_ZENNY) + quest.zenny * ZENNY_PERCENT / 100;
-  *(u32 *)(file + FILE_ZENNY) = quest.wrote_zenny;
+  quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + quest.zenny * ZENNY_PERCENT / 100;
+  *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;
   quest.wrote_points = *(u32 *)(file + FILE_POINTS) + quest.points * POINTS_PERCENT / 100;
   *(u32 *)(file + FILE_POINTS) = quest.wrote_points;
   if (!quest.main) return;
   /* Another draw on what's there, so others' draws (the Hunter's Pact's) stay. */
-  u32 draws = quest.main[TABLE_DRAWS] + EXTRA_DRAWS;
+  const u32 before = quest.main[REWARDS_DRAWS];
+  u32 draws = before + EXTRA_DRAWS;
   quest.wrote_draws = (u8)(draws > MAX_DRAWS ? MAX_DRAWS : draws);
-  quest.main[TABLE_DRAWS] = quest.wrote_draws;
+  quest.main[REWARDS_DRAWS] = quest.wrote_draws;
+  /*
+   * The draws it added are the table's next, whatever others (the Hunter's
+   * Pact) add after; an arena quest's roll doesn't read the byte, so none.
+   */
+  if (!*(u32 *)(file + QFILE_ARENA)) {
+    for (u32 k = before; k < quest.wrote_draws; k++) quest.elite_draws |= (u16)(1u << k);
+  }
+  if (rf_reward_elite_draws) rf_reward_elite_draws(quest.elite_draws);
   if (n != 1 || !quest.items) return;
   u32 total = 0;
   for (u32 k = 0; k < quest.items; k++) total += quest.chances[k];
@@ -387,10 +488,15 @@ static void boost(u8 *m, struct slot *s) {
  * the hunter's area is named instead, and its engagement doesn't run out
  * while they're apart. It also leaves soon after the hunter does (its area
  * time, which makes it leave at 0, is cut to CHASE_LINGER) and moves quicker
- * on the way. A hunter who walks into its area before it has left gives it
- * back the time that was cut: otherwise it walks off in front of them, and
- * the game's step between areas, which won't go back the way it came unless
- * the goal is next door, can take it right round the map to them.
+ * on the way. It never walks out of a fight: while the hunter is in its area
+ * its area time is held above 0, so a hunter who walks in while it waits
+ * there keeps it (otherwise it walks off in front of them, and the game's
+ * step between areas, which won't go back the way it came unless the goal
+ * is next door, can take it right round the map to them).
+ * A limping elite is left to the game: it limps off to rest and isn't
+ * followed or held. Otherwise each area it limps through names the next on
+ * its way, the chase sends it back to the hunter, it limps off again, and
+ * it circles the map.
  * Base Camp is safe: it isn't followed there (nor anywhere while the camp
  * can't be told), but it stays engaged, so it follows once they come out.
  */
@@ -402,27 +508,20 @@ static void chase(u8 *m, struct slot *s) {
   if (!rf_in_ram(h)) return;
   u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   const u16 area = *(u16 *)(m + UNIT_AREA);
-  /* A cut belongs to its area and its engagement: gone once either is. */
-  if (area != s->cut_area) s->cut_stay = 0;
-  if (!(m[MONSTER_ENGAGED] & (1u << hi))) {
-    s->cut_stay = 0;
-    return;
-  }
+  if (!(m[MONSTER_ENGAGED] & (1u << hi))) return;
   u16 goal = *(u16 *)(h + UNIT_AREA);
   if (goal >= MAX_AREA) return;
   s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
+  const u8 limping = m[MONSTER_LIMP];
   if (area == goal) {
-    /*
-     * Only a cut still running: at 0 it's on its way out, and above the
-     * linger the game set a time of its own.
-     */
-    if (s->cut_stay && *stay > 0 && *stay <= CHASE_LINGER) *stay = s->cut_stay;
-    s->cut_stay = 0;
+    /* In a fight it doesn't run out; at 0 the game already has it leaving. */
+    if (!limping && *stay > 0 && *stay < FIGHT_HOLD) *stay = FIGHT_HOLD;
     /* The hunter leaving again, even back the way they came, is cut for. */
     s->cut_owed = 1;
     rf_monster_to_floor(m, h);
     return;
   }
+  if (limping) return;
   u16 camp;
   if (!rf_map_stages(rf_quest_map(rf_elite_stage_manager), rf_elite_stage_lists, &camp)) return;
   const int in_camp = goal == camp;
@@ -440,8 +539,6 @@ static void chase(u8 *m, struct slot *s) {
   }
   if (!in_camp && s->cut_owed && *stay > CHASE_LINGER) {
     s->cut_owed = 0;
-    s->cut_stay = *stay;
-    s->cut_area = area;
     *stay = CHASE_LINGER;
   }
   /*
@@ -469,7 +566,7 @@ static void chase(u8 *m, struct slot *s) {
 }
 
 static void booster(u8 *m, u32 slot, rf_boost *b) {
-  if (slot >= SLOTS) return;
+  if (slot >= MANAGER_SLOTS) return;
   if (checked != frames) {
     checked = frames;
     check_quest();
@@ -480,7 +577,6 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->enraged = 0;
     s->chase_key = ~0u;
     s->chase_frames = 0;
-    s->cut_stay = 0;
     s->cut_owed = 0;
     s->base_scale = 0;
     s->written_scale = 0;
@@ -490,13 +586,13 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     }
     /*
      * Rolled once it's set up and alive. Fortress siege monsters (Lao/Shen)
-     * and monsters spawning already damaged (repel-carryover Elder Dragons)
-     * never roll elite.
+     * never roll elite, as the patch leaves them out of the quest table too.
+     * One that starts hurt rolls as any other, so the card can tell.
      */
     s16 max_hp = *(s16 *)(m + UNIT_HP_MAX);
     s16 cur_hp = *(s16 *)(m + UNIT_HP);
-    if (max_hp > 0 && cur_hp > 0 && cur_hp >= max_hp && !rf_monster_is_siege(m)) {
-      s->elite = random(m) % 1000 < chance_permille();
+    if (max_hp > 0 && cur_hp > 0 && !rf_monster_is_siege(m)) {
+      s->elite = spawn_is_elite(m);
       if (s->elite) {
         quest.elites++;
         reward();
@@ -518,7 +614,11 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
 static void pad(u8 *p) {
   (void)p;
   frames++;
-  if (!rf_game_task_loaded()) quest_over = 1;
+  const int loaded = rf_game_task_loaded();
+  /* A quest ended (cleared, failed or abandoned): the next round. */
+  if (in_quest && !loaded) next_round();
+  in_quest = loaded;
+  if (!loaded) quest_over = 1;
 }
 
 void rf_elite_init(u32 reason, u8 *save) {
@@ -526,6 +626,11 @@ void rf_elite_init(u32 reason, u8 *save) {
   (void)save;
   time_left = 0;
   quest_over = 1;
+  data = rf_save_data();
+  in_quest = rf_game_task_loaded();
+  /* A save's first round: its own, so two saves' boards differ. */
+  if (data && !data->elite_round) data->elite_round = random((u8 *)data) | 1;
+  if ((u32)rf_elite_card == 2) rf_on(RF_HOOK_QUEST_CARD, card);
   rf_add_booster(booster);
   rf_on(RF_HOOK_PAD, pad);
 }

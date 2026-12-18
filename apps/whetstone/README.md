@@ -41,16 +41,21 @@ and the links between the pages), which `build.mjs` puts in place of
 # from apps/whetstone, or `pnpm --filter whetstone-web <script>` from the root
 pnpm build          # builds dist/: the four pages, app.js, worker.js
 pnpm test           # unit tests (steps and presets, the browser shims)
-pnpm social-card    # builds, then redraws social-card.png (needs Chromium)
+pnpm social-card    # builds, then redraws social-card.png and release-card.jpg (needs Chromium)
 ```
 
 Links to the app unfurl into a card (Discord, Bluesky, Slack, …) from the
 Open Graph tags in each page: its title, description and address
 (`head.html` has the rest), the site green along Discord's edge, and
-`social-card.png`, a 1200×630 picture drawn by the built page itself in
-the site's style. Redraw it with `pnpm social-card` after changing the look
-or the card's wording, and commit it. The tags need absolute URLs, so
-`build.mjs` fills in `%SITE_URL%`: the `SITE_URL` environment variable if
+`social-card.png`, a 1200×630 picture of Pokke Village at night
+(`social-card-night.webp`) that the built page draws with its own font and
+colours. Redraw it with `pnpm social-card` after changing the look or the
+card's wording, and commit it. The patch notes have a picture per release
+instead, and the list of releases shows the newest's: `build.mjs` writes the
+release's version, its day and how many notes it has of each kind
+(`release-card.ts`) over `release-card.jpg`, which `pnpm social-card` also
+draws. The tags need absolute URLs, so `build.mjs` fills in `%SITE_URL%`: the
+`SITE_URL` environment variable if
 set (for a build served elsewhere, such as a preview),
 `https://whetstone.vallode.com` otherwise.
 

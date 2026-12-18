@@ -12,7 +12,10 @@
  *   online; `unpause(save)` (EU 0x0885683C) sets it to 4 and
  *   starts the sound, and game_task clears the 4 after a frame.
  *   `noPause(save, 0)` (EU 0x0884FA5C) is the HUD's other check before it
- *   pauses (the game mode, save `+0x2E`).
+ *   pauses (the game mode, save `+0x2E`: 2 in a quest, 3 once it's cleared).
+ *   In town that byte is left from the last quest's end (4 cleared, 7
+ *   abandoned, 0 only once a save is loaded), which noPause refuses, so
+ *   photo mode checks it in quests alone.
  * - game_task's frame (EU 0x09A62640) runs the play update (the hunters,
  *   monsters, the camera's update EU 0x08812BD0) only when not paused;
  *   paused, it runs the HUD's update and the dimming (EU 0x0885658C: the
@@ -360,16 +363,14 @@ export function findPhotoExterns(
  * or not.
  */
 export function dimsPause(disc: {
-  /** The code loader went in, and whether lean (without the START menu entry). */
+  /** The code loader went in. */
   loader: boolean;
-  lean: boolean;
-  /** Photo mode's code was found, and whether it's on: a lean loader leaves it out when it's off. */
+  /** Photo mode's code was found, so it went in, on or for the START menu to turn on. */
   photo: boolean;
-  photoOn: boolean;
   /** The Hunter's Pact went in. */
   pact: boolean;
 }): boolean {
-  return disc.loader && (disc.pact || (disc.photo && (disc.photoOn || !disc.lean)));
+  return disc.loader && (disc.pact || disc.photo);
 }
 
 /** Patches the dimming in `eboot` (a copy to edit) to draw only for the game's own pause. */

@@ -93,7 +93,7 @@ function PortForm() {
       className="flex flex-col gap-[0.8rem]"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) link.setPort(port);
+        if (valid) void link.setPort(port);
       }}
     >
       <p className={ui.note}>{text.portHint}</p>

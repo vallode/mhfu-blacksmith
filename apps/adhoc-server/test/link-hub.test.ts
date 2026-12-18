@@ -24,6 +24,8 @@ import {
   questVersion,
 } from "../src/events.js";
 import { questFile } from "./quest-file.js";
+import { Releases } from "../src/releases.js";
+import { readRelease, releaseAsk } from "./release-packets.js";
 import {
   ELIGIBLE,
   PACT,
@@ -322,9 +324,13 @@ function beaconAnnounced(ctl: FakeLink): boolean {
   return at >= 129 && bytes[at - 129] === OPCODE_CONNECT;
 }
 
-test("a Whetstone player joining the village group is told of the beacon, for its link packets", () => {
+test("a Whetstone player joining the village group is told of the beacon, for any packet to it", () => {
   const { linker } = makeLinker();
-  const announced = (options: { linker?: Linker }, group: string, product: string) => {
+  const announced = (
+    options: { linker?: Linker; releases?: Releases },
+    group: string,
+    product: string,
+  ) => {
     const hub = new Hub({ flushMs: 0, ...options });
     const ctl = new FakeLink();
     hub.open("ctl", ctl);
@@ -333,10 +339,10 @@ test("a Whetstone player joining the village group is told of the beacon, for it
     return beaconAnnounced(ctl);
   };
   assert.equal(announced({ linker }, "POKKE", "WHST00001"), true);
-  // Not to another group (a Gathering Hall's), another game, or without linking.
+  assert.equal(announced({}, "POKKE", "WHST00001"), true, "without linking too");
+  // Not to another group (a Gathering Hall's) or another game.
   assert.equal(announced({ linker }, "HALL01", "WHST00001"), false);
   assert.equal(announced({ linker }, "POKKE", "ULES01213"), false);
-  assert.equal(announced({}, "POKKE", "WHST00001"), false);
 });
 
 test("linkedOnline: proven hunters and the group each is in, no one else", () => {
@@ -444,7 +450,6 @@ function wired() {
     now: () => 30 * 24 * 3600 * 1000,
     known: (id) => !!store.get(id),
   });
-  let hub: Hub | undefined;
   const linker = new Linker({
     store,
     now: () => 1000,
@@ -452,10 +457,10 @@ function wired() {
     other: (from, payload) => hunts.packet(from, payload),
     replaced: (from, to) => {
       stats.replace(from, to);
-      hub!.forgetHunter(from);
+      hub.forgetHunter(from);
     },
   });
-  hub = new Hub({ flushMs: 0, linker });
+  const hub = new Hub({ flushMs: 0, linker });
   return { stats, store, linker, hub };
 }
 
@@ -962,7 +967,8 @@ test("a SOUL in a hall is answered from the beacon, and a change goes to every h
 });
 
 test("a SOUL outside a hall, or with no souls on the hub, goes unanswered; at most SOULS_PER_SECOND a second", () => {
-  const hub = new Hub({ flushMs: 0, souls: new Souls() });
+  let clock = 5000;
+  const hub = new Hub({ flushMs: 0, souls: new Souls(), now: () => clock });
   const v = player(hub, 1, "POKKE", PACT_PORT);
   v.po.take();
   hub.data(v.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
@@ -977,4 +983,39 @@ test("a SOUL outside a hall, or with no souls on the hub, goes unanswered; at mo
   for (let k = 0; k < SOULS_PER_SECOND + 5; k++)
     hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
   assert.equal(datagrams(a.po.take()).length, SOULS_PER_SECOND);
+  clock += 1000;
+  hub.data(a.po, pdp(BEACON_BSSID, PACT_PORT, soulPacket(0)));
+  assert.equal(datagrams(a.po.take()).length, 1, "the next second");
+});
+
+test("a RELEASE_ASK is answered from the beacon, linked or not, once a second a player", () => {
+  for (const withLinker of [false, true]) {
+    let clock = 5_000_000;
+    const releases = new Releases();
+    releases.set("2026.12.20");
+    const hub = new Hub({
+      flushMs: 0,
+      releases,
+      linker: withLinker ? makeLinker().linker : undefined,
+      now: () => clock,
+    });
+    const port = 20100 + 10000;
+    const a = player(hub, 1, "POKKE", port);
+    a.po.take();
+    hub.data(a.po, pdp(BEACON_BSSID, port, releaseAsk("2026.12.16")));
+    const [answer] = datagrams(a.po.take());
+    assert.deepEqual(answer!.mac, BEACON_BSSID);
+    assert.equal(answer!.port, port);
+    assert.equal(readRelease(answer!.payload), "2026.12.20");
+    hub.data(a.po, pdp(BEACON_BSSID, port, releaseAsk("2026.12.16")));
+    assert.equal(a.po.take().length, 0, "again at once");
+    clock += 1000;
+    hub.data(a.po, pdp(BEACON_BSSID, port, releaseAsk("2026.12.20")));
+    assert.equal(a.po.take().length, 0, "up to date");
+  }
+  const bare = new Hub({ flushMs: 0 });
+  const b = player(bare, 1, "POKKE", 20100);
+  b.po.take();
+  bare.data(b.po, pdp(BEACON_BSSID, 20100, releaseAsk("2026.12.16")));
+  assert.equal(b.po.take().length, 0, "no releases on the hub");
 });

@@ -29,7 +29,11 @@ static u32 before; /* the last resting frame's */
 
 static void rested(void) {
   if (rf_village_night_roll) rf_village_night_roll();
+  if (rf_elite_rested) rf_elite_rested();
+  if (rf_cook_off_rested) rf_cook_off_rested();
   if ((u32)rf_bed_cycle != 2) return;
+  /* The pacts' round moves on with the village (pact.c). */
+  if (rf_pact_rested) rf_pact_rested();
   rf_call8(rf_bed_roll, (u32)*rf_bed_save, 0, 0, 0, 0, 0, 0, 0);
   /* The Seed Shed replants first, as before the quest end's restock (farm-upgrades.c). */
   if (rf_harvest_restock) rf_harvest_restock();

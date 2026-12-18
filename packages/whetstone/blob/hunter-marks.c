@@ -23,26 +23,16 @@
  * answer, and WRONG only answers link.c's button entries.
  */
 #include "beacon.h"
-#include "game.h"
-#include "rf.h"
+#include "net.h"
+#include "rf-util.h"
 #include "siphash.h"
 
 /* Found per disc. */
 extern const u8 rf_marks_cap[];      /* cap(hud, x, y, sprite): the tag's weapon icon */
 extern const u8 rf_marks_site[];     /* hook 8's site for the tag's call to it */
-extern const u8 rf_fill[];           /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
-extern u8 *const rf_marks_state[];   /* the global holding the network state */
-extern const u8 rf_marks_link[];     /* the game's net code's state: +0 its phase, +5 how far it's up */
 extern u8 *const rf_marks_players[]; /* the players table's global */
 extern u8 *const rf_marks_units[];   /* the unit manager's global */
 extern u8 *const rf_marks_members[]; /* the net manager's global: the hall's members */
-extern const u8 rf_marks_pdp_create[];
-extern const u8 rf_marks_pdp_delete[];
-extern const u8 rf_marks_pdp_send[];
-extern const u8 rf_marks_pdp_recv[];
-extern const u8 rf_marks_ether[]; /* sceNetGetLocalEtherAddr */
-/* Constants, not addresses. */
-extern const u8 rf_marks_online[]; /* the network state's online word's offset (bit 0) */
 
 /* The marks' icons, as fills (scripts/mark-icons.mjs, from assets/marks/). */
 #include "mark-icons.h"
@@ -50,22 +40,10 @@ extern const u8 rf_marks_online[]; /* the network state's online word's offset (
 #define ICON_W 12
 #define ICON_H 16
 
-/* The players table and its records (wardrobe.c's). */
-#define OWN 0x28 /* the local hunter's player number */
-#define HUNTER_ID 0x81
-#define HUNTER_ID_BYTES 8
-#define PLAYERS 6
-#define UNIT_PLAYER 0x1e6 /* u16: the unit's player number */
 /* The net manager's lists (the hall's members, a second list, the quest's), 4 members of 0xC8. */
-static const u16 member_lists[] = {0x57c, 0x89c, 0xbc0};
-#define MEMBERS 4
-#define MEMBER_BYTES 0xc8
-#define MEMBER_RECORD 0x10 /* a member's record +0x10.. is at the member's +0x20 */
+static const u16 member_lists[] = NET_MEMBER_LISTS;
 
 /* The packets (apps/adhoc-server/src/marks.ts). */
-#define MARKS_PORT 20103 /* the Wardrobe's is 20102 */
-#define MAGIC 0x314b4e4c /* 'LNK1' */
-#define HEADER 8
 enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define ID_LEN 16
 #define NONCE_LEN 16
@@ -79,10 +57,6 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define ENTRY 8
 #define ASK_EVERY 90  /* frames (30 a second) between asks: 3 s */
 #define OPEN_EVERY 30 /* frames between tries to open the socket: 1 s */
-#define WOULD_BLOCK 0x80410709
-#define NET_UP 1
-#define NET_PROGRESS 5
-#define NET_ALL_UP 4
 #define SOCKET_BUFFER 0x400
 #define READS 4
 
@@ -105,22 +79,8 @@ static struct {
   u8 pad;
 } marks[MARKS_MAX];
 
-/* Online, and the game's ad hoc net all up (wardrobe.c's `online`). */
-static int online(void) {
-  const u8 *state = *rf_marks_state;
-  return state && (*(const u32 *)(state + (u32)rf_marks_online) & 1) &&
-         rf_marks_link[0] == NET_UP && rf_marks_link[NET_PROGRESS] == NET_ALL_UP;
-}
-
-static int same(const u8 *a, const u8 *b, u32 n) {
-  u32 k = 0;
-  while (k < n && a[k] == b[k]) k++;
-  return k == n;
-}
-
 static void close_socket(void) {
-  if (sock >= 0) ((s32(*)(s32, u32))rf_marks_pdp_delete)(sock, 0);
-  sock = -1;
+  sock = rf_net_close(sock);
   known = proven = hellos = heard = 0;
 }
 
@@ -133,12 +93,12 @@ static u32 linked(void) {
 /* A link packet to the beacon (link.c's layout): its header, then `body`. */
 static void to_beacon(u32 type, const u8 *body, u32 size) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 out[(HEADER + ID_LEN + NAME_WORDS * 2) / 4]; /* static: the pad hook's stack is the game's */
+  static u32 out[(RF_LINK_HEADER + ID_LEN + NAME_WORDS * 2) / 4]; /* static: the pad hook's stack is the game's */
   u8 *p = (u8 *)out;
-  out[0] = MAGIC;
+  out[0] = RF_LINK_MAGIC;
   out[1] = type;
-  for (u32 k = 0; k < size; k++) p[HEADER + k] = body[k];
-  rf_call8(rf_marks_pdp_send, (u32)sock, (u32)beacon, MARKS_PORT, (u32)out, HEADER + size, 0, 1, 0);
+  for (u32 k = 0; k < size; k++) p[RF_LINK_HEADER + k] = body[k];
+  rf_net_send(sock, beacon, NET_PORT_MARKS, out, RF_LINK_HEADER + size);
 }
 
 /* HELLO: the hunter's ID, and no save name (the server only reads it on linking). */
@@ -161,16 +121,14 @@ static void prove(const u8 *nonce) {
 /* Asks the beacon for the hall's marks, and takes the answers. */
 static void ask(u8 *ctrl) {
   (void)ctrl;
-  if (!online()) {
+  if (!rf_net_up()) {
     close_socket();
     return;
   }
   frames++;
   if (sock < 0) {
     if (frames % OPEN_EVERY) return;
-    ((s32(*)(u8 *))rf_marks_ether)(own_mac);
-    sock = ((s32(*)(const u8 *, u32, u32, u32))rf_marks_pdp_create)(own_mac, MARKS_PORT,
-                                                                     SOCKET_BUFFER, 0);
+    sock = rf_net_open(own_mac, NET_PORT_MARKS, SOCKET_BUFFER);
     if (sock < 0) return;
     frames = 0; /* ask at once */
   }
@@ -181,22 +139,21 @@ static void ask(u8 *ctrl) {
   }
   if (frames % ASK_EVERY == 0) to_beacon(MARKS_ASK, 0, 0);
   /* Longer than an answer, so a longer one doesn't stick in the queue. */
-  static u32 inbox[(HEADER + 4 + MARKS_MAX * ENTRY) / 4 + 8];
+  static u32 inbox[(RF_LINK_HEADER + 4 + MARKS_MAX * ENTRY) / 4 + 8];
   for (u32 n = 0; n < READS; n++) {
     u8 mac[6];
     u16 port;
     s32 length = sizeof inbox;
-    const u32 r = rf_call8(rf_marks_pdp_recv, (u32)sock, (u32)mac, (u32)&port, (u32)inbox,
-                           (u32)&length, 0, 1, 0);
-    if (r == WOULD_BLOCK) break;
-    if ((s32)r < 0) {
+    const s32 r = rf_net_receive(sock, mac, &port, inbox, &length);
+    if (r == NET_WOULD_BLOCK) break;
+    if (r < 0) {
       close_socket(); /* gone: opened again later */
       break;
     }
     const u8 *in = (const u8 *)inbox;
-    if (!same(mac, beacon, 6) || length < HEADER || inbox[0] != MAGIC) continue;
-    if (in[4] == CHALLENGE && length >= HEADER + NONCE_LEN && linked()) {
-      prove(in + HEADER);
+    if (!rf_same(mac, beacon, 6) || length < RF_LINK_HEADER || inbox[0] != RF_LINK_MAGIC) continue;
+    if (in[4] == CHALLENGE && length >= RF_LINK_HEADER + NONCE_LEN && linked()) {
+      prove(in + RF_LINK_HEADER);
       continue;
     }
     if (in[4] == KNOWN) {
@@ -207,17 +164,17 @@ static void ask(u8 *ctrl) {
       /* The server doesn't know this save's link (/unlink): forget it as link.c does, and stop. */
       hellos = HELLOS;
       struct rf_save_data *data = rf_save_data();
-      if (length >= HEADER + ID_LEN && linked() && same(in + HEADER, data->discord_id, ID_LEN)) {
+      if (length >= RF_LINK_HEADER + ID_LEN && linked() && rf_same(in + RF_LINK_HEADER, data->discord_id, ID_LEN)) {
         for (u32 k = 0; k < ID_LEN; k++) data->discord_id[k] = data->discord_key[k] = 0;
       }
       continue;
     }
-    if (in[4] != MARKS_ANSWER || length < HEADER + 4) continue;
-    const u32 count = in[HEADER];
-    if (count > MARKS_MAX || (u32)length < HEADER + 4 + count * ENTRY) continue;
+    if (in[4] != MARKS_ANSWER || length < RF_LINK_HEADER + 4) continue;
+    const u32 count = in[RF_LINK_HEADER];
+    if (count > MARKS_MAX || (u32)length < RF_LINK_HEADER + 4 + count * ENTRY) continue;
     heard = 1;
     for (u32 k = 0; k < count; k++) {
-      const u8 *e = in + HEADER + 4 + k * ENTRY;
+      const u8 *e = in + RF_LINK_HEADER + 4 + k * ENTRY;
       for (u32 b = 0; b < 6; b++) marks[k].mac[b] = e[b];
       marks[k].mark = e[6];
     }
@@ -228,19 +185,19 @@ static void ask(u8 *ctrl) {
 /* The MAC of the hunter in unit slot `slot`; 0 if it can't be told. */
 static const u8 *mac_of(u32 slot) {
   u8 *units = *rf_marks_units, *players = *rf_marks_players, *net = *rf_marks_members;
-  if (!units || !players || slot >= PLAYERS) return 0;
+  if (!units || !players || slot >= PLAYERS_COUNT) return 0;
   const u8 *unit = ((u8 **)(units + UNITS_SLOTS))[slot];
   if (!unit) return 0;
-  const u32 n = *(const u16 *)(unit + UNIT_PLAYER);
-  if (n >= PLAYERS) return 0;
-  if (n == players[OWN]) return own_mac;
-  const u8 *id = players + PLAYERS_FIRST + n * PLAYER_BYTES + HUNTER_ID;
+  const u32 n = *(const u16 *)(unit + HUNTER_INDEX);
+  if (n >= PLAYERS_COUNT) return 0;
+  if (n == players[SAVE_HUNTER]) return own_mac;
+  const u8 *id = players + PLAYERS_FIRST + n * PLAYER_BYTES + PLAYER_ID;
   for (u32 l = 0; net && l < sizeof member_lists / sizeof *member_lists; l++) {
-    for (u32 m = 0; m < MEMBERS; m++) {
-      const u8 *member = net + member_lists[l] + m * MEMBER_BYTES;
+    for (u32 m = 0; m < NET_MEMBERS; m++) {
+      const u8 *member = net + member_lists[l] + m * NET_MEMBER_BYTES;
       u32 any = 0; /* a member there at all: its MAC */
       for (u32 b = 0; b < 6; b++) any |= member[b];
-      if (any && same(member + MEMBER_RECORD + HUNTER_ID, id, HUNTER_ID_BYTES)) return member;
+      if (any && rf_same(member + NET_MEMBER_RECORD + PLAYER_ID, id, PLAYER_ID_BYTES)) return member;
     }
   }
   return 0;
@@ -250,7 +207,7 @@ static const u8 *mac_of(u32 slot) {
 static u32 mark_of(u32 slot) {
   const u8 *mac = known ? mac_of(slot) : 0;
   for (u32 k = 0; mac && k < known; k++)
-    if (same(marks[k].mac, mac, 6)) return marks[k].mark <= MARKS ? marks[k].mark : 0;
+    if (rf_same(marks[k].mac, mac, 6)) return marks[k].mark <= MARKS ? marks[k].mark : 0;
   return 0;
 }
 

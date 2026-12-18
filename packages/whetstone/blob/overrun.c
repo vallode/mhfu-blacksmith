@@ -27,6 +27,7 @@
  * Each of the others takes the first one's difficulty row and health, which
  * the spawn doesn't set from the record.
  */
+/* @fpu: the pack's ring of start points takes floats */
 #include "rf.h"
 #include "rf-util.h"
 
@@ -56,19 +57,6 @@ extern const u8 rf_overrun_test[];  /* 2: testing: first on the Village Chief's 
 /* A unit: its difficulty row (attack, defense and health from the quest's
  * table), and its health and maximum, set once from that row. */
 #define U_ROW 0x4bc /* s8 */
-
-/* The monster manager's unit slots. */
-#define SLOTS 20
-
-/* Quest file fields. */
-#define F_QUEST_TYPE 76
-#define F_FEE 80
-#define F_REWARD 84
-#define F_PENALTY 88
-#define F_STRINGS 96
-#define F_QUEST_ID 100
-#define F_STARS 102
-#define STORY ((1u << 25) | (1u << 26))
 
 /* The tables (src/patches/overrun.ts). */
 struct data {
@@ -134,6 +122,7 @@ static struct {
   u8 *q;
 } run;
 static u16 list[82];
+static u8 *save;
 /* The pack's records, then the end of the list (an emID of 0xffff). */
 static u8 records[MAX_EXTRAS * RECORD + 4] __attribute__((aligned(4)));
 static u32 load_list[(MAX_ENTRIES + 2) * ENTRY / 4];
@@ -155,17 +144,17 @@ static void write_text(u8 *quest, u32 at) {
   for (u32 k = 0; k < 6; k++, p += 4) put32(quest + p, ptrs[k]);
   const u32 langs = p;
   for (u32 k = 0; k < 7; k++, p += 4) put32(quest + p, block);
-  put32(quest + F_STRINGS, langs);
+  put32(quest + QFILE_STRINGS, langs);
 }
 
 static void patch(u8 *quest) {
   const struct data *d = data();
-  put16(quest + F_QUEST_ID, d->id);
-  quest[F_STARS] = d->stars;
-  put32(quest + F_QUEST_TYPE, get32(quest + F_QUEST_TYPE) & ~STORY);
-  put32(quest + F_FEE, d->fee);
-  put32(quest + F_REWARD, d->reward);
-  put32(quest + F_PENALTY, d->penalty);
+  put16(quest + QFILE_ID, d->id);
+  quest[QFILE_STARS] = d->stars;
+  put32(quest + QFILE_TYPE, get32(quest + QFILE_TYPE) & ~QFILE_TYPE_STORY);
+  put32(quest + QFILE_FEE, d->fee);
+  put32(quest + QFILE_REWARD, d->reward);
+  put32(quest + QFILE_PENALTY, d->penalty);
   put16(quest + QFILE_GOAL + 6, extras() + 1);
   if (d->cut) put16(quest + d->cut, 0xffff);
   write_text(quest, d->text_at);
@@ -225,7 +214,7 @@ static void add_to_board(void) {
 
 static u8 *unit(u32 slot) {
   u8 *m = *rf_monsters;
-  return m && slot < SLOTS ? *(u8 **)(m + MANAGER_MONSTERS + slot * 4) : 0;
+  return m && slot < MANAGER_SLOTS ? *(u8 **)(m + MANAGER_MONSTERS + slot * 4) : 0;
 }
 
 /* The pack's records, from the first one's: out from a ring around where it starts. */
@@ -301,11 +290,12 @@ static void quest_frame(u8 *hud) {
   if (!first) return;
   if (run.phase == WAITING) {
     /* The template's Velocidrome is out: its record has its slot. */
-    if (first[SPAWN_SLOT] >= SLOTS || !unit(first[SPAWN_SLOT])) return;
+    if (first[SPAWN_SLOT] >= MANAGER_SLOTS || !unit(first[SPAWN_SLOT])) return;
     make_records(first);
     run.phase = SPAWNING;
   }
   keep_list(q);
+  if (!rf_played(save)) return; /* paused or under photo mode: no tries, nor a spawn in the frozen field */
   if (run.spawned >= extras() || ++run.tries > MAX_TRIES) {
     if (run.spawned < extras()) short_goal(q);
     run.phase = OUT;
@@ -321,9 +311,9 @@ static void quest_frame(u8 *hud) {
 
 u32 rf_overrun_on(void) { return run.phase != OFF; }
 
-void rf_overrun_init(u32 reason, u8 *save) {
+void rf_overrun_init(u32 reason, u8 *s) {
   (void)reason;
-  (void)save;
+  save = s;
   run.phase = OFF;
   run.pending = 0;
   if (!data()) return;

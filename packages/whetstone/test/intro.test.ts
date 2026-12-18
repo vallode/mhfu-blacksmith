@@ -6,10 +6,12 @@ import {
   type HookSites,
   type MenuSites,
 } from "../src/patches/game-hooks.js";
+import { decodeObjects } from "../src/blob/link.js";
 import { introObjects, prepareIntro } from "../src/patches/intro.js";
 import { jalTo } from "../src/patches/mips.js";
 import { BUTTON, HUD, VADDR, bootBlob } from "./game.js";
 import { saved } from "./save-data.js";
+import { RELEASE_NOTICE_TEST_OBJECTS } from "./release-notice-test-object.js";
 
 /** `struct rf_save_data`'s magic and intro (`blob/rf.h`). */
 const MAGIC = saved("magic");
@@ -31,14 +33,18 @@ const EXTERNS = {
   rf_window: 0x0882e2a0,
   rf_version: VERSION,
 };
+/** village-ghosts.c's send to the beacon, which release-notice.c asks through. */
+const TO_BEACON = 0x08900000;
 const CROSS = BUTTON.cross;
 const CALM = 3;
 
 /** A town drawing its HUD, over a save with (`magic`) or without Whetstone's data. */
-function town({ magic = false, intro = 0 } = {}) {
+function town({ magic = false, intro = 0, notices = false } = {}) {
   const g = bootBlob({
-    objects: introObjects(),
-    externs: EXTERNS,
+    objects: notices
+      ? [...introObjects(), ...decodeObjects(RELEASE_NOTICE_TEST_OBJECTS)]
+      : introObjects(),
+    externs: notices ? { ...EXTERNS, rf_ghost_to_beacon: TO_BEACON } : EXTERNS,
     hooks: { calls: [{ call: CALL, target: LAYER_11 }] },
   });
   const { cpu, blob } = g;
@@ -75,7 +81,26 @@ function town({ magic = false, intro = 0 } = {}) {
     prints.push(cpu.string(reg(7)).replace("%s", cpu.string(reg(8))));
     return 0;
   });
+  const asks: Buffer[] = [];
+  if (notices) {
+    cpu.native.set(TO_BEACON, () => {
+      const at = reg(4);
+      asks.push(Buffer.from(Array.from({ length: reg(5) }, (_, k) => cpu.u8(at + k))));
+      return 1;
+    });
+  }
   g.init();
+  const sym = (name: string) => blob.symbols.get(name)!;
+  /** The village ghosts' frame while Online is on, with a packet from the beacon if any. */
+  const online = (packet?: Buffer) => {
+    cpu.call(sym("rf_release_frame"), []);
+    if (packet) {
+      const at = 0x09a40000;
+      cpu.write(at, packet);
+      cpu.call(sym("rf_release_packet"), [at, packet.length]);
+    }
+  };
+  const offline = () => cpu.call(sym("rf_release_off"), []);
   /** A frame: the pad read with `buttons` held, then the town's HUD. */
   const frame = (buttons = 0, drawn = true) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -85,7 +110,7 @@ function town({ magic = false, intro = 0 } = {}) {
   const frames = (n: number) => {
     for (let k = 0; k < n; k++) frame();
   };
-  return { cpu, frame, frames, windows, prints, layers: () => layers };
+  return { cpu, frame, frames, windows, prints, asks, online, offline, layers: () => layers };
 }
 
 test("a save new to Whetstone gets the window once the town is calm, over the rest", () => {
@@ -232,4 +257,89 @@ test("a town HUD that isn't the one known is left alone", () => {
   );
   const e = eboot();
   assert.equal(prepareIntro(e.elf, e.sites, []), why, "no village menu");
+});
+
+/** The server's RELEASE (apps/adhoc-server/src/releases.ts). */
+function release(version: string, type = 22) {
+  const out = Buffer.alloc(8 + 16);
+  out.writeUInt32LE(0x314b4e4c, 0);
+  out[4] = type;
+  out.write(version, 8, "latin1");
+  return out;
+}
+
+test("Online asks the beacon for newer releases with the disc's version, until it hears", () => {
+  const t = town({ magic: true, notices: true });
+  for (let k = 0; k < 89; k++) t.online();
+  assert.equal(t.asks.length, 0, "not until the beacon's peer entry is in");
+  t.online();
+  assert.equal(t.asks.length, 1);
+  const ask = t.asks[0]!;
+  assert.equal(ask.length, 24);
+  assert.equal(ask.readUInt32LE(0), 0x314b4e4c);
+  assert.equal(ask[4], 21, "RELEASE_ASK");
+  assert.equal(ask.subarray(8).toString("latin1"), "2026.12.04\0\0\0\0\0\0");
+  for (let k = 0; k < 2000; k++) t.online();
+  assert.equal(t.asks.length, 3, "a few times: an up-to-date disc gets no answer");
+  t.offline();
+  for (let k = 0; k < 90; k++) t.online();
+  assert.equal(t.asks.length, 4, "and again when Online comes on again");
+  t.online(release("2026.12.20"));
+  t.offline();
+  for (let k = 0; k < 2000; k++) t.online();
+  assert.equal(t.asks.length, 4, "not once it heard");
+});
+
+test("a newer release gets the window once a session, after the welcome", () => {
+  const t = town({ magic: true, notices: true });
+  t.frames(3 * CALM);
+  assert.equal(t.windows.length, 0, "nothing heard: no window");
+  const fresh = town({ intro: DUE, notices: true });
+  fresh.online(release("2026.12.20"));
+  fresh.frames(CALM);
+  assert.match(fresh.windows.at(-1)!.text, /^~C05Welcome to Whetstone/, "the welcome first");
+  fresh.frame(CROSS);
+  fresh.frame(0);
+  fresh.frames(CALM);
+  assert.match(
+    fresh.windows.at(-1)!.text,
+    /^~C05Whetstone 2026.12.20 is out~C00\n/,
+    "then the notice",
+  );
+
+  const s = town({ magic: true, notices: true });
+  s.online(release("2026.12.20"));
+  s.frames(CALM);
+  assert.equal(s.windows.length, 1);
+  const w = s.windows[0]!;
+  assert.equal(
+    w.text,
+    "~C05Whetstone 2026.12.20 is out~C00\nUpdate this disc at ~C05whetstone.vallode.com~C00",
+  );
+  for (const line of w.text.split("\n")) {
+    assert.ok(line.replace(/~C\d\d/g, "").length <= 60, `"${line}" fits`);
+  }
+  assert.ok(w.y + w.h <= 272, "on screen");
+  s.frame(CROSS);
+  s.frame(0);
+  s.frames(3 * CALM);
+  assert.equal(s.windows.length, 1, "closed: not again for that release");
+  assert.equal(s.cpu.u8(INTRO), SEEN, "the welcome's byte is left alone");
+  s.online(release("2026.12.21"));
+  s.frames(CALM);
+  assert.equal(s.windows.length, 2, "a newer one shows again");
+  assert.match(s.windows[1]!.text, /^~C05Whetstone 2026\.12\.21 is out~C00\n/);
+});
+
+test("the notice takes only a RELEASE of digits and dots", () => {
+  const t = town({ magic: true, notices: true });
+  t.online(release("2026.12.~C05"));
+  t.online(release("2026.12.20", 23));
+  t.online(release(""));
+  t.online(release("2026.12.20").subarray(0, 23));
+  t.frames(3 * CALM);
+  assert.equal(t.windows.length, 0, "none of them taken");
+  t.online(release("2026.12.16.2"));
+  t.frames(CALM);
+  assert.match(t.windows[0]!.text, /^~C05Whetstone 2026\.12\.16\.2 is out/);
 });

@@ -1,8 +1,9 @@
 /*
- * The camera's screen ratio, field of view, distance and tilt (the
- * camera.aspect, camera.fov, camera.distance and camera.tilt options, and four
- * settings in Whetstone's START menu entry). See src/patches/camera.ts, which patches the EBOOT and finds the
- * addresses below on each disc.
+ * The camera's screen ratio, field of view, distance, tilt, starting tilt and
+ * walls (the camera.aspect, camera.fov, camera.distance, camera.tilt,
+ * camera.startTilt and camera.throughWalls options, and six settings in
+ * Whetstone's START menu entry). See src/patches/camera.ts, which patches the
+ * EBOOT and finds the addresses below on each disc.
  *
  * Screen ratio and field of view: the EBOOT's projection update is patched
  * (on every disc this blob is on) to multiply the angle by a float kept in
@@ -44,9 +45,29 @@
  * the game loads the block again. The renderer keeps the level at
  * rf_camera_level - 1; an rf_camera_level of 1 turns tilt off.
  *
+ * Starting tilt: when the game sets the camera up it puts the level back on
+ * a step its code holds, `addiu v1, zero, 3` (rf_camera_start), as
+ * FUComplete's own setting does. This writes the chosen step into that word,
+ * and only once one is chosen (in game, or for the disc): until then a FUC
+ * disc keeps the step its CONFIG.BIN gave the word at boot. Choosing one in
+ * game also moves the camera there at once: the game's level with its steps,
+ * smooth tilt's angle with smooth tilt.
+ *
+ * Through walls: the camera keeps its eye out of the stage with two tests in
+ * game_sub, which only it calls: a sweep along the line from the hunter to
+ * where the eye wants to be (rf_camera_sweep), and a push out of the stage
+ * (rf_camera_push). It also lifts the eye above the ground under it, hills
+ * and cliffs included, with the EBOOT's rf_camera_ground, which only the
+ * camera calls. With the setting on, each one's first words are a return
+ * that found nothing (for the ground, a height far below any stage), and the
+ * game's go back when it's turned off. Seen once a frame, on the pad hook, so
+ * an overlay loaded again is written again; only words of the shape expected
+ * are written over.
+ *
  * Built with the FPU (single precision only), like hitboxes.c. It makes no
  * game calls.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
 
@@ -60,7 +81,25 @@ extern const u8 rf_camera_distance[];
 extern const u8 rf_camera_tilt[];
 /* The renderer's tilt level's offset + 1; 1 where it isn't known (only EU's is), and tilt stays off. */
 extern const u8 rf_camera_level[];
+/*
+ * The camera setup's `addiu v1, zero, step` (EU 0x08812AFC); 1 where it isn't found. A byte
+ * array: a word array's address is known to be aligned, and the test for 1 would go.
+ */
+extern u8 rf_camera_start[];
+/* Constant: the disc's starting step + 1. */
+extern const u8 rf_camera_start_tilt[];
+/*
+ * game_sub's sweep and push against the stage, and the EBOOT's ground under the eye; 1 where
+ * they aren't found. Byte arrays, as above.
+ */
+extern u8 rf_camera_sweep[];
+extern u8 rf_camera_push[];
+extern u8 rf_camera_ground[];
+/* Constant: the disc's through walls, off 0 or on 1, + 1. */
+extern const u8 rf_camera_through[];
 u32 sceKernelGetSystemTimeLow(void);
+void sceKernelDcacheWritebackAll(void);
+void sceKernelIcacheInvalidateAll(void);
 
 #define CHOICES 4
 /*
@@ -93,10 +132,11 @@ static const float tilt_rates[CHOICES] = {0.0f, DEGREES_A_SECOND(30), DEGREES_A_
 
 /* The renderer. */
 #define BUILT_FOV 0x10 /* the field of view the projection was last built with */
-#define HOUSE 0x42     /* the Hunter's House (stage066.ovl) */
 #define LEVELS 5 /* the u32 at rf_camera_level - 1: the tilt step, 0 (the highest) to 4 */
 #define MIDDLE 2 /* preset 1, the usual camera */
 static const u8 level_presets[LEVELS] = {4, 0, 1, 2, 3};
+#define GAME_START 3 /* the level the game sets the camera up on: preset 2 */
+#define START_WORD 0x24030000u /* addiu v1, zero, the level */
 #define BLOCK 0x1bc    /* the camera's block of presets */
 /*
  * A block: the field of view in radians (most stages 50°, 20 of them 50° or
@@ -126,10 +166,6 @@ static const float game_presets[WORDS] = {
 #define LOWEST -0.34f /* 20° up */
 #define FLOOR 40.0f   /* above the ground under the hunter, as the look height is */
 
-/* The D-pad, in the SceCtrlData the pad hook gets. */
-#define UP 0x10
-#define DOWN 0x40
-
 static u32 choice_of(u8 chosen, const u8 *disc, u32 choices) {
   return chosen && chosen <= choices ? chosen - 1u : (u32)disc - 1u;
 }
@@ -151,6 +187,78 @@ static u32 tilt(void) {
   if (!tilt_known()) return 0;
   const struct rf_save_data *d = rf_save_data();
   return choice(d ? d->camera_tilt : 0, rf_camera_tilt);
+}
+static int start_known(void) { return tilt_known() && (u32)rf_camera_start > 1; }
+static u32 start_tilt(void) {
+  const struct rf_save_data *d = rf_save_data();
+  return choice_of(d ? d->camera_start : 0, rf_camera_start_tilt, LEVELS);
+}
+
+/* After writing code: the data cache out to memory, and the instructions read again. */
+static void flush_code(void) {
+  sceKernelDcacheWritebackAll();
+  sceKernelIcacheInvalidateAll();
+}
+
+/*
+ * The step the game sets the camera up on, into its code: once one is chosen, in game or
+ * for the disc, and only over the word's own shape.
+ */
+static void write_start(void) {
+  if (!start_known()) return;
+  const struct rf_save_data *d = rf_save_data();
+  const u8 chosen = d ? d->camera_start : 0;
+  const u32 level = choice_of(chosen, rf_camera_start_tilt, LEVELS);
+  if (!chosen && level == GAME_START) return;
+  volatile u32 *word = (volatile u32 *)rf_camera_start;
+  if ((*word & 0xffff0000u) != START_WORD || *word == (START_WORD | level)) return;
+  *word = START_WORD | level;
+  flush_code();
+}
+
+/*
+ * The tests' first words: the game's, and a return that found nothing. The sweep and the
+ * push change two; their third is the game's in both, there only to make the match surer.
+ */
+#define TEST_WORDS 3 /* TEST_WORDS in src/patches/camera.ts */
+struct test {
+  u8 *at;
+  u32 words[2][TEST_WORDS]; /* the game's, then ours */
+};
+static const struct test tests[] = {
+    /* addiu sp, sp, -0x80; sw ra, 0x3c(sp) / jr ra; move v0, zero: no hit */
+    {rf_camera_sweep, {{0x27bdff80u, 0xafbf003cu, 0xafbe0038u}, {0x03e00008u, 0x00001021u, 0xafbe0038u}}},
+    /* addiu sp, sp, -0xa0; sw ra, 0xc(sp) / jr ra; sw zero, 0(a1): nothing to push out of */
+    {rf_camera_push, {{0x27bdff60u, 0xafbf000cu, 0xafb10008u}, {0x03e00008u, 0xaca00000u, 0xafb10008u}}},
+    /* addiu sp, sp, -0x20; sw ra, 0xc(sp); sw s1, 8(sp) / lui at, 0xce6e; jr ra; mtc1 at, f0: -1e9 */
+    {rf_camera_ground, {{0x27bdffe0u, 0xafbf000cu, 0xafb10008u}, {0x3c01ce6eu, 0x03e00008u, 0x44810000u}}},
+};
+#define TESTS (sizeof tests / sizeof tests[0])
+static int walls_known(void) {
+  for (u32 k = 0; k < TESTS; k++)
+    if ((u32)tests[k].at <= 1) return 0;
+  return 1;
+}
+#define THROUGH_CHOICES 2 /* off, on */
+static u32 through(void) {
+  const struct rf_save_data *d = rf_save_data();
+  return choice_of(d ? d->camera_through : 0, rf_camera_through, THROUGH_CHOICES);
+}
+/* A test's words as `on` has them, if they're the other's; whether it wrote them. */
+static int set_test(const struct test *t, u32 on) {
+  volatile u32 *w = (volatile u32 *)t->at;
+  const u32 *from = t->words[!on], *to = t->words[on];
+  for (u32 k = 0; k < TEST_WORDS; k++)
+    if (w[k] != from[k]) return 0;
+  for (u32 k = TEST_WORDS; k-- > 0;) w[k] = to[k];
+  return 1;
+}
+static void write_walls(void) {
+  if (!walls_known()) return;
+  const u32 on = through();
+  int wrote = 0;
+  for (u32 k = 0; k < TESTS; k++) wrote |= set_test(&tests[k], on);
+  if (wrote) flush_code();
 }
 
 static float root(float x) {
@@ -176,7 +284,7 @@ static void write_float(u32 *at, float f) {
 static int in_house(void) {
   const u8 *r = renderer();
   const u8 *h = r ? *(u8 *const *)(r + CAMERA_SUBJECT) : 0;
-  return rf_in_ram_words(h) && *(const u16 *)(h + UNIT_AREA) == HOUSE;
+  return rf_in_ram_words(h) && *(const u16 *)(h + UNIT_AREA) == AREA_HOUSE;
 }
 static int housed; /* the projection's field of view is the game's own, for the House */
 
@@ -268,6 +376,12 @@ static float clamp_pitch(float p, const float *usual, float s) {
   return p;
 }
 
+/* The pitch of D-pad step `l` (the usual one past the steps), at distance scale `s`. */
+static float level_pitch(u32 l, float s) {
+  return clamp_pitch(pitch_of(original, l < LEVELS ? level_presets[l] : USUAL),
+                     (const float *)original + USUAL * PRESET_WORDS, s);
+}
+
 /* Every preset of `presets` (the game's, scaled) as preset 1, at the pitch, kept in range. */
 static void tilt_all(u32 *presets, const float *usual, float s) {
   const float look = usual[LOOK], up = usual[EYE] - look;
@@ -285,6 +399,7 @@ static void tilt_all(u32 *presets, const float *usual, float s) {
 }
 
 static void follow(u8 *ctrl) {
+  write_walls();
   u8 *r = renderer();
   if (!r) return;
   if (in_house() != housed) {
@@ -345,7 +460,7 @@ static void follow(u8 *ctrl) {
   u32 elapsed = time - last_time;
   last_time = time;
   if (elapsed > LONGEST_FRAME) elapsed = FRAME;
-  const u32 buttons = ctrl ? *(const u32 *)(ctrl + CTRL_BUTTONS) & (UP | DOWN) : 0;
+  const u32 buttons = ctrl ? *(const u32 *)(ctrl + CTRL_BUTTONS) & (RF_BUTTON_UP | RF_BUTTON_DOWN) : 0;
   const u32 pressed = (buttons & ~held1) | (held1 & ~held2); /* this frame or the last */
   held2 = held1;
   held1 = buttons;
@@ -359,8 +474,7 @@ static void follow(u8 *ctrl) {
         pitch = pitch_saved = clamp_pitch((float)d->camera_pitch / 32000.0f, usual, distance_scales[now]);
       } else if (!pitched) {
         /* From the step the game is on, so the camera doesn't move. */
-        pitch = clamp_pitch(pitch_of(original, l < LEVELS ? level_presets[l] : USUAL), usual,
-                            distance_scales[now]);
+        pitch = level_pitch(l, distance_scales[now]);
       }
       pitched = 1;
       loaded = d != 0;
@@ -368,7 +482,7 @@ static void follow(u8 *ctrl) {
     const int lock = locked();
     int stepped = 0;
     if (l < LEVELS && l != MIDDLE) {
-      if ((l == MIDDLE - 1 || l == MIDDLE + 1) && (pressed == UP || pressed == DOWN) && !lock) {
+      if ((l == MIDDLE - 1 || l == MIDDLE + 1) && (pressed == RF_BUTTON_UP || pressed == RF_BUTTON_DOWN) && !lock) {
         holding = buttons & pressed; /* 0 for a tap already let go: it still tilts a frame */
         heading = l < MIDDLE ? 1.0f : -1.0f;
         stepped = 1;
@@ -421,6 +535,8 @@ static const char *const aspect_names[RATIOS] = {"16:9", "16:10", "3:2",  "4:3",
 static const char *const fov_names[CHOICES] = {"NORMAL", "WIDE", "WIDER", "WIDEST"};
 static const char *const distance_names[CHOICES] = {"NORMAL", "FAR", "FARTHER", "FARTHEST"};
 static const char *const tilt_names[CHOICES] = {"STEPS", "SLOW", "SMOOTH", "FAST"};
+static const char *const start_names[LEVELS] = {"OVERHEAD", "HIGH", "RAISED", "LEVEL", "LOW"};
+static const char *const through_names[THROUGH_CHOICES] = {"OFF", "ON"};
 
 static u32 aspect_in_menu(void) {
   const u32 r = aspect();
@@ -445,6 +561,28 @@ static void set_distance(u32 c) {
 static void set_tilt(u32 c) {
   struct rf_save_data *d = rf_save_data();
   if (d && c < CHOICES) d->camera_tilt = (u8)(c + 1);
+}
+/* The step, for the game to set the camera up on, and the camera there now. */
+static void set_start(u32 c) {
+  struct rf_save_data *d = rf_save_data();
+  if (!d || c >= LEVELS) return;
+  d->camera_start = (u8)(c + 1);
+  write_start();
+  u8 *r = renderer();
+  if (!r) return;
+  if (!tilt()) {
+    *(u32 *)(r + (u32)rf_camera_level - 1) = c;
+  } else if (seen) {
+    pitch = level_pitch(c, distance_scales[distance()]);
+    pitched = 1;
+    save_pitch();
+  }
+}
+
+static void set_through(u32 c) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && c < THROUGH_CHOICES) d->camera_through = (u8)(c + 1);
+  write_walls();
 }
 
 static const struct rf_setting aspect_setting = {
@@ -485,6 +623,26 @@ static const struct rf_setting tilt_setting = {
     RF_GROUP_CAMERA,
 };
 
+static const struct rf_setting start_setting = {
+    "Starting tilt",
+    "Which of the five D-pad\nsteps the camera starts\non in a quest, highest to\nlowest. LEVEL is the\ngame's own.",
+    start_names,
+    LEVELS,
+    start_tilt,
+    set_start,
+    RF_GROUP_CAMERA,
+};
+
+static const struct rf_setting through_setting = {
+    "Through walls",
+    "ON, the camera stays as\nfar back as anywhere and\ngoes through walls, rock\nand hills, rather than\nmoving in front of them\nor up over them.",
+    through_names,
+    THROUGH_CHOICES,
+    through,
+    set_through,
+    RF_GROUP_CAMERA,
+};
+
 /* ratio.c's HUD at edges, added after the ratio; it shows in the HUD tab. */
 extern const struct rf_setting rf_ratio_edges_setting __attribute__((weak));
 extern const struct rf_setting rf_ratio_width_setting __attribute__((weak));
@@ -501,6 +659,8 @@ void rf_camera_init(u32 reason, u8 *save) {
   last_time = sceKernelGetSystemTimeLow() - FRAME;
   housed = in_house();
   apply_projection();
+  write_start();
+  write_walls();
   rf_on(RF_HOOK_PAD, follow);
   if (rf_add_setting) {
     rf_add_setting(&aspect_setting);
@@ -509,5 +669,7 @@ void rf_camera_init(u32 reason, u8 *save) {
     rf_add_setting(&fov_setting);
     rf_add_setting(&distance_setting);
     if (tilt_known()) rf_add_setting(&tilt_setting);
+    if (start_known()) rf_add_setting(&start_setting);
+    if (walls_known()) rf_add_setting(&through_setting);
   }
 }

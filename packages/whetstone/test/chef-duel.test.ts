@@ -1,0 +1,630 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { chefDuelHeader, kitchen, strings } from "../scripts/chef-duel-data.js";
+import { H, W, duelPanHeader, pixels, rects } from "../scripts/duel-pan.js";
+import { chefDuelObjects } from "../src/patches/chef-duel.js";
+import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
+import { stayInBedObjects } from "../src/patches/stay-in-bed.js";
+import { defaultWhetstoneSettings } from "../src/settings.js";
+import { floatBits } from "../src/patches/mips.js";
+import { BUTTON, GAME_TASK, HUD, HUNTER, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
+
+test("chef cook-off: the blob's tables are the game data's", () => {
+  const header = readFileSync(new URL("../blob/chef-duel-data.h", import.meta.url), "utf8");
+  assert.equal(header, chefDuelHeader(), "run scripts/chef-duel-data.ts");
+});
+
+test("chef cook-off: the cards' pan is drawn by its fills as it's drawn in the script", () => {
+  const header = readFileSync(new URL("../blob/duel-pan.h", import.meta.url), "utf8");
+  assert.equal(header, duelPanHeader(), "run scripts/duel-pan.ts");
+  const drawn = new Array<number>(W * H).fill(-1);
+  for (const { x, y, w, h, colour } of rects())
+    for (let j = y; j < y + h; j++) drawn.fill(colour, j * W + x, j * W + x + w);
+  assert.deepEqual(drawn, pixels);
+});
+
+test("chef cook-off: on by default", () => {
+  assert.equal(defaultWhetstoneSettings()["house.chefDuel"], true);
+});
+
+/* ---- the duel itself, on the test CPU ---- */
+
+/** An ingredient by its name on the screen. */
+const byName = new Map(
+  kitchen.ingredients.map((i) => [strings.kitchen_ingredient[String(i.id)]!, i]),
+);
+
+// Chefs 0 to 2 are hired: the kitchen's third tier is out, its second in.
+const HIRED = 3;
+const TIER = HIRED - 1;
+const meal = (a: number, b: number) =>
+  kitchen.tiers[TIER]!.meals.find(
+    ({ categories: [x, y] }) => (x === a && y === b) || (x === b && y === a),
+  )?.effects ?? [];
+const isBad = (a: number, b: number) => meal(a, b).some((e) => e.value < 0);
+const isOrderUp = (a: number, b: number) => {
+  const effects = meal(a, b);
+  if (!effects.length || isBad(a, b)) return false;
+  const best = effects.reduce((x, y) => (y.value > x.value ? y : x));
+  return best.stat === "attack" || best.stat === "defense";
+};
+
+const STUBS = 0x08a00000;
+const stub = (n: number) => STUBS + n * 0x10;
+const GLOBALS = 0x08a10000;
+const global = (n: number) => GLOBALS + n * 4;
+const OBJECT = 0x08a20000;
+const ACTORS = 0x090bdf30;
+const CTRL = 0x08a40000;
+const RENDERER = 0x08a50000;
+const CHEFS = SAVE + 0x696fc;
+const CHEF_LEVEL = 3;
+/** A town Felyne's vtable; its blended motion call is at +0x28. */
+const FELYNE_CALLS = 0x08a70000;
+/** What each chef did before the cook-off, and where. */
+const JOB = { motion: 1049, x: 0x459d8000 }; // x 5040, as a float
+/** The look over the shoulders that gives a bluff away. */
+const SHIFTY = 1004;
+/** A motion that freezes the game, and one that crashes PPSSPP: never played. */
+const FORBIDDEN = [1019, 1020, 1086];
+
+/** A chef's byte that keeps the hunter from talking to them, and the red marker off them. */
+const BUSY = 0x482;
+/** A motion track's frame and last frame (floats), and the speed of a Felyne's motions, 1 as a rule. */
+const TRACK = { frame: 0x90, length: 0x9c };
+const RATE = 0x488;
+const MOTION_FRAMES = 60;
+/** The z of the Felynes who wait out of shot. */
+const OFFSTAGE = floatBits(5950);
+
+/** A letter of a number drawn large: the dish's power, or a card's. */
+type Digit = { x: number; y: number; digit: string; gold: boolean };
+/** An item icon drawn. */
+type Icon = { y: number; icon: number };
+type Screen = {
+  text: string[];
+  sounds: number[];
+  voices: number[];
+  digits: Digit[];
+  icons: Icon[];
+  /** Whether the whole screen was filled white. */
+  flash: boolean;
+};
+const nothing = (): Screen => ({
+  text: [],
+  sounds: [],
+  voices: [],
+  digits: [],
+  icons: [],
+  flash: false,
+});
+
+/** `light`: light sensitivity mode's extern, 1 off and 2 on; 0 a disc without it. */
+function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
+  const natives = [
+    "rf_duel_xp",
+    "rf_duel_check",
+    "rf_duel_layer",
+    "rf_duel_look",
+    "rf_duel_names",
+    "rf_duel_filter",
+    "rf_duel_labels",
+    "rf_duel_sound_at",
+    "rf_duel_story",
+    "rf_duel_music_play",
+    "rf_duel_music_fade",
+    "rf_duel_music_pause",
+    "rf_duel_music_back",
+    "rf_duel_music_playing",
+    "rf_print",
+    "rf_window",
+    "rf_fill",
+    "rf_item_icon",
+    "rf_sound",
+    "play_motion",
+    "board_call",
+    "rf_bed_poll",
+  ];
+  const globals = [
+    "rf_duel_kitchen",
+    "rf_duel_save",
+    "rf_duel_hud",
+    "rf_duel_town",
+    "rf_duel_music",
+    "rf_duel_tracks",
+    "rf_pad",
+    "rf_sound_object",
+    "rf_printer",
+  ];
+  const at = Object.fromEntries(natives.map((name, k) => [name, stub(k)]));
+  const where = Object.fromEntries(globals.map((name, k) => [name, global(k)]));
+  const sites = [
+    "rf_duel_nav_site",
+    "rf_duel_cursor_site",
+    "rf_duel_row_site",
+    "rf_duel_row_print_site",
+    "rf_duel_help_site",
+    "rf_duel_help_text_site",
+    "rf_duel_buzz_site",
+  ];
+  const g = bootBlob({
+    objects: [
+      ...chefDuelObjects(),
+      ...stayInBedObjects(),
+      ...(light ? lightSensitivityObjects() : []),
+    ],
+    externs: {
+      ...at,
+      ...where,
+      ...Object.fromEntries(sites.map((name, k) => [name, 0x1000 + k])),
+      rf_duel_box_open: 0x50,
+      rf_duel_title: 0x77,
+      rf_duel_cooking: 0x19f4,
+      // Starts one once the kitchen's chefs are known.
+      rf_duel_test: 2,
+      rf_game_task: GAME_TASK,
+      // The bed: up at once, the village left as it is.
+      rf_bed_stay: 1,
+      rf_bed_cycle: 1,
+      rf_bed_roll: 1,
+      rf_bed_save: 1,
+      rf_bed_farm: 1,
+      rf_bed_farm_object: 1,
+      ...(light && { rf_light_sensitivity: light }),
+    },
+    hooks: {
+      calls: [
+        { call: 0x09a60000, target: at.rf_duel_check! },
+        { call: 0x09a60010, target: at.rf_duel_layer! },
+        { call: 0x09a60020, target: at.rf_duel_look! },
+        { call: 0x09a60030, target: at.rf_bed_poll! },
+      ],
+    },
+    stubs: Object.values(at),
+  });
+  const { cpu } = g;
+  globals.forEach((name, k) => cpu.setU32(global(k), OBJECT + k * 0x1000));
+  cpu.setU32(where.rf_duel_save!, SAVE);
+  cpu.setU32(HUD + 0x530, HUNTER);
+  for (let k = 0; k < HIRED; k++) {
+    const record = CHEFS + k * 0x70;
+    cpu.setU8(record, 3);
+    cpu.setU8(record + 1, k);
+    cpu.setU8(record + CHEF_LEVEL, 4);
+    cpu.setU8(record + 6, k);
+    const actor = ACTORS + k * 0x3050;
+    cpu.setU8(actor + 0x480, 28);
+    cpu.setU32(actor + 0x1e4, k << 16);
+    if (k + 1 < HIRED) cpu.setU32(actor + 0x1c4, actor + 0x3050);
+    cpu.setU32(actor, FELYNE_CALLS);
+    cpu.setU16(actor + 0x324, JOB.motion);
+    cpu.setU32(actor + 0x200, JOB.x);
+  }
+  cpu.setU32(FELYNE_CALLS + 0x28, at.play_motion!);
+
+  let screen = nothing();
+  let letters = "";
+  const xp: number[] = [];
+  const motions: number[] = [];
+  const frames = new Map<number, number>();
+  // Only this call loads a Felyne's motion: its number written to +0x324 changes nothing.
+  cpu.native.set(at.play_motion!, (c) => {
+    assert.equal(c.reg[7]! | 0, -1, "every track");
+    const motion = c.reg[5]! >>> 0;
+    motions.push(motion);
+    const actor = c.reg[4]! >>> 0;
+    c.setU16(actor + 0x324, motion);
+    c.setU32(actor + TRACK.frame, 0);
+    c.setU32(actor + TRACK.length, floatBits(MOTION_FRAMES));
+    frames.set(actor, 0);
+    return 0;
+  });
+  /** Two game frames of every motion played. At its end the Felyne's script plays it again: a jump. */
+  const animate = () => {
+    for (const [actor, was] of frames) {
+      const acting = cpu.u32(actor + 0x208) !== OFFSTAGE && cpu.u16(actor + 0x324) !== JOB.motion;
+      const now = cpu.u32(actor + RATE) === 0 ? was : was + 4;
+      if (acting) assert.ok(now < MOTION_FRAMES, "a motion went round without a blend");
+      frames.set(actor, now % MOTION_FRAMES);
+      cpu.setU32(actor + TRACK.frame, floatBits(now % MOTION_FRAMES));
+    }
+  };
+  // The printer's glyph size: a window leaves it at its own.
+  const printer = OBJECT + globals.indexOf("rf_printer") * 0x1000;
+  const glyph = (size?: number) => {
+    if (size !== undefined) cpu.setU16(printer + 0x12c, size | (size << 8));
+    return cpu.u16(printer + 0x12c);
+  };
+  cpu.native.set(at.rf_print!, (c) => {
+    assert.equal(glyph(), 14 | (14 << 8), "text at its own size, not the last large letter's");
+    screen.text.push(c.string(c.reg[8]! >>> 0));
+    return 0;
+  });
+  // A frameless window is one letter of a shout or a number: ~C19's are the shout's, ~C01's shadows.
+  cpu.native.set(at.rf_window!, (c) => {
+    glyph(c.u8((c.reg[5]! >>> 0) + 8));
+    const text = c.reg[6]! >>> 0;
+    const [, colour, letter] = /^~C(\d\d)(.)$/.exec(text ? c.string(text) : "") ?? [];
+    if (colour === "19") letters += letter;
+    if ((colour === "05" || colour === "00") && /\d/.test(letter!)) {
+      const rect = c.reg[5]! >>> 0;
+      const [x, y] = [c.u16(rect), c.u16(rect + 2)];
+      screen.digits.push({ x, y, digit: letter!, gold: colour === "05" });
+    }
+    return 0;
+  });
+  cpu.native.set(at.rf_fill!, (c) => {
+    // fill(hud, x, y, w, h, r, g, b, [sp] alpha)
+    const [w, h, ...rgb] = [...c.reg.slice(7, 12)].map((v) => v! >>> 0);
+    if (w === 480 && h === 272 && rgb.every((v) => v === 0xff)) screen.flash = true;
+    return 0;
+  });
+  cpu.native.set(at.rf_item_icon!, (c) => {
+    screen.icons.push({ y: c.reg[7]! >>> 0, icon: c.reg[5]! >>> 0 });
+    return 0;
+  });
+  cpu.native.set(at.rf_sound!, (c) => {
+    screen.sounds.push(c.reg[6]! >>> 0);
+    return 0;
+  });
+  cpu.native.set(at.rf_duel_sound_at!, (c) => {
+    screen.voices.push(c.reg[6]! >>> 0);
+    return 0;
+  });
+  cpu.native.set(at.rf_duel_music_playing!, () => 1);
+  cpu.native.set(at.rf_duel_xp!, (c) => {
+    assert.equal(c.reg[5]! >>> 0, 0, "the player's chef, the first on hand");
+    xp.push(c.reg[6]! >>> 0);
+    return 0;
+  });
+  g.init();
+  cpu.setU8(saved("cook_off_tip"), tip);
+
+  const pad = (buttons: number) => {
+    cpu.setU32(CTRL + 4, buttons);
+    g.hook(2, CTRL);
+  };
+  /** A hook call of the town HUD, two frames, `buttons` pressed in the first. */
+  const call = (buttons = 0): Screen & { shout: string; lines: string } => {
+    screen = nothing();
+    letters = "";
+    glyph(22); // whatever the game's HUD printed last
+    pad(buttons);
+    pad(0);
+    // Each chef's update clears the byte, then has the chefs' check.
+    for (let k = 0; k < HIRED; k++) cpu.setU8(ACTORS + k * 0x3050 + BUSY, 0);
+    cpu.call(g.hooks!.calls[0]!, [OBJECT, ACTORS, 1]);
+    animate();
+    cpu.call(g.hooks!.calls[1]!, [HUD]);
+    assert.equal(glyph() & 0xff, 22, "the game's own size back after");
+    cpu.call(g.hooks!.calls[2]!, [RENDERER]);
+    return {
+      ...screen,
+      shout: letters,
+      lines: screen.text.join("\n").replace(/~C\d\d/g, ""),
+    };
+  };
+  /** Calls with nothing pressed, what they showed and played joined, until `done` or `most`. */
+  const watch = (most: number) => {
+    const all = { shouts: new Set<string>(), sounds: [] as number[], voices: [] as number[] };
+    let last = call();
+    for (let k = 1; ; k++) {
+      if (last.shout) all.shouts.add(last.shout);
+      all.sounds.push(...last.sounds);
+      all.voices.push(...last.voices);
+      if (k >= most) return { ...all, lines: last.lines, digits: last.digits, icons: last.icons };
+      last = call();
+    }
+  };
+  for (let k = 0; k < seed; k++) pad(0);
+  // The chefs' check, where the blob finds their actors.
+  cpu.call(g.hooks!.calls[0]!, [OBJECT, ACTORS, 1]);
+  /** The Kitchen Board's call at `site`, its struct rf_menu filled in: what it gives back. */
+  const board = (site: string, args: number[], more = 0) => {
+    const m = 0x08a60000;
+    cpu.fill(m, 0x38, 0);
+    args.forEach((a, k) => cpu.setU32(m + k * 4, a));
+    cpu.setU32(m + 0x18, 0x1000 + sites.indexOf(site));
+    cpu.setU32(m + 0x1c, at.board_call!);
+    cpu.setU32(m + 0x28, more);
+    g.hook(8, m);
+    return cpu.u32(m + 0x24);
+  };
+  /** The Cook-off row as the board draws it: its colour (10 is grey), its help, and × on it. */
+  const row = () => {
+    const BOARD = 0x08a68000;
+    cpu.setU8(BOARD + 5, 6);
+    let colour = -1;
+    let help = "";
+    let sound = -1;
+    const label = board("rf_duel_row_site", [0, 0x77]);
+    cpu.native.set(at.board_call!, (c) => ((colour = c.reg[7]! >>> 0), 0));
+    board("rf_duel_row_print_site", [0, 0, 0, 0], label);
+    cpu.native.set(at.board_call!, () => {
+      help = cpu.string(board("rf_duel_help_text_site", [0, 0]));
+      return 0;
+    });
+    board("rf_duel_help_site", [BOARD, 6, 0]);
+    cpu.native.set(at.board_call!, (c) => ((sound = c.reg[5]! >>> 0), 0));
+    board("rf_duel_buzz_site", [0, 7]);
+    return { grey: colour === 10, help, opened: sound === 0 };
+  };
+  return {
+    ...g,
+    ...{ call, watch, xp, motions, row },
+    /** A quest, and back in the village. */
+    quest: () => {
+      for (const name of ["game_task.ovl", "lobby_task.ovl"]) {
+        cpu.write(GAME_TASK + 0x20, Buffer.from(name.padEnd(16, "\0"), "latin1"));
+        pad(0);
+      }
+    },
+    /** The bed's dialogs done (1), or left for the title (2). */
+    bed: (answer: number) => {
+      cpu.native.set(at.rf_bed_poll!, () => answer);
+      cpu.call(g.hooks!.calls[3]!, [HUNTER]);
+    },
+  };
+}
+
+/** Long enough for any line to be read out, its shout before it. */
+const LINE = 60;
+
+/** In the lines' box, where the rival names its dish; the cards are above it. */
+const isDish = ({ y }: { y: number }) => y >= 186;
+/** Each category's icon. */
+const ICONS = [43, 163, 239, 196, 187, 21, 18];
+
+/** The dish the rival serves, read off the screen, and what it really is. */
+function readDish({ lines, digits, icons }: Pick<Screen, "digits" | "icons"> & { lines: string }) {
+  const said = /Try beating my dish!\n(.+) \+ \n(.+?) *(?:\n|$)/.exec(lines);
+  assert.ok(said, `no dish in:\n${lines}`);
+  const [a, b] = [byName.get(said[1]!), byName.get(said[2]!)];
+  assert.ok(a && b, `not ingredients: ${said[1]}, ${said[2]}`);
+  assert.doesNotMatch(lines, /power/i, "the dish's power is a number alone");
+  assert.deepEqual(
+    icons.filter(isDish).map(({ icon }) => icon),
+    [ICONS[a.category], ICONS[b.category]],
+    "each ingredient's icon, in the line",
+  );
+  assert.ok(
+    [...digits, ...icons].every(({ y }) => y >= 100),
+    "nothing but the chefs' plates at the top",
+  );
+  const power = digits.filter(isDish).map(({ digit }) => digit);
+  return { a, b, power: Number(power.join("")), bluff: isBad(a.category, b.category) };
+}
+
+type Duel = ReturnType<typeof cookOff>;
+const HAND = 5;
+const CARD_PITCH = 74;
+const HAND_X = (480 - HAND * CARD_PITCH + 6) / 2;
+
+/** Every card in the hand, the cursor back on the first: its name from the box, its power off it. */
+function readHand(d: Duel) {
+  const hand = [];
+  for (let k = 0; k < HAND; k++) {
+    const { lines, digits } = d.watch(1);
+    assert.equal(d.cpu.u8(ACTORS + BUSY), 1, "can't be talked to");
+    const name = lines.split("\n").find((line) => byName.has(line));
+    assert.ok(name, `no card in:\n${lines}`);
+    const on = digits.filter((n) => !isDish(n) && Math.floor((n.x - HAND_X) / CARD_PITCH) === k);
+    assert.ok(on.length, `no power on card ${k}`);
+    const power = Number(on.map(({ digit }) => digit).join(""));
+    hand.push({ ingredient: byName.get(name)!, power, gold: on.every(({ gold }) => gold) });
+    d.call(BUTTON.right);
+  }
+  return hand;
+}
+
+type Answer = "call" | number;
+/** Plays a duel to its end by `choose`, checking every turn against the rules; who won, and the turns. */
+function play(
+  d: Duel,
+  choose: (turn: {
+    dish: ReturnType<typeof readDish>;
+    hand: ReturnType<typeof readHand>;
+  }) => Answer,
+) {
+  const affinity = kitchen.chef_types.find((t) => t.id === 0)!.affinity;
+  const whisks = { you: 3, rival: 3 };
+  const seen = new Set<string>();
+  let from = 0; // the dish is served as the entrances' last line is pressed away
+  let shown = d.watch(LINE);
+  for (let turn = 1; ; turn++) {
+    assert.ok(turn <= 5, "three whisks each are five turns at most");
+    const dish = readDish(shown);
+    // The tell: a bluff grumbles where a real dish chimes. (The first call is the last line's.)
+    assert.equal(shown.voices.includes(2), dish.bluff, `turn ${turn}'s tell`);
+    assert.equal(d.motions.slice(from).includes(SHIFTY), dish.bluff, `turn ${turn}'s look`);
+    d.call(BUTTON.cross);
+    assert.deepEqual(readDish(d.watch(8)), dish, "the dish stays up while you pick");
+    const hand = readHand(d);
+    for (const { ingredient, power, gold } of hand) {
+      const { category, id } = ingredient;
+      const own = 1 + (id >> 4) + Math.max(0, affinity[category]!);
+      const pairs = isOrderUp(category, dish.a.category) || isOrderUp(category, dish.b.category);
+      assert.equal(
+        power,
+        own + (pairs ? 3 : 0),
+        `${strings.kitchen_ingredient[String(id)]} against the dish`,
+      );
+      assert.equal(gold, pairs, "gold is a meal pair, whether or not it wins");
+      assert.ok(id >> 4 <= TIER, "an ingredient the kitchen can cook");
+    }
+    const answer = choose({ dish, hand });
+    if (answer !== "call") for (let k = 0; k < answer; k++) d.call(BUTTON.right);
+    d.call(answer === "call" ? BUTTON.square : BUTTON.cross);
+    const clash = d.watch(LINE);
+    const shout = [...clash.shouts].join();
+    seen.add(`${dish.bluff ? "bluff" : "real"} ${shout}`);
+    let won: boolean;
+    if (answer === "call") {
+      won = dish.bluff;
+      assert.equal(shout, won ? "NYA-BJECTION!" : "HOLDIT!");
+      if (won) {
+        assert.match(clash.lines, /That's a bad combo, nya!/);
+        d.call(BUTTON.cross);
+        assert.match(d.watch(LINE).lines, /N-nya\?! You noticed\?!/);
+      } else {
+        assert.match(clash.lines, /That's a real recipe!\nA false call costs two whisks!/);
+      }
+    } else {
+      const { power, gold: order } = hand[answer]!;
+      won = power > dish.power;
+      assert.equal(shout, !won ? "NOGOOD!" : order ? "ORDERUP!" : "TASTETHIS!");
+      assert.doesNotMatch(clash.lines, /power/i);
+      assert.match(
+        clash.lines,
+        !won ? /won't touch my dish/ : order ? /a perfect pair, nya!/ : /tops that/,
+      );
+    }
+    // A false call costs two whisks, or the last one; any other turn lost, one.
+    const loser = won ? "rival" : "you";
+    const dropped = Math.min(answer === "call" && !won ? 2 : 1, whisks[loser]);
+    const left = (whisks[loser] -= dropped);
+    d.call(BUTTON.cross);
+    assert.match(
+      d.watch(LINE).lines,
+      new RegExp(`drops ${dropped === 2 ? "two whisks" : "a whisk"}! ${left} left!`),
+    );
+    from = d.motions.length;
+    d.call(BUTTON.cross);
+    shown = d.watch(LINE);
+    if (left) continue;
+    assert.deepEqual([...shown.shouts], [won ? "VICTORY!" : "DEFEATED!"]);
+    d.call(BUTTON.cross);
+    const result = d.watch(LINE);
+    assert.ok(result.voices.includes(2), "the loser grumbles");
+    assert.match(result.lines, won ? /Your chef wins/ : /Rival takes/);
+    assert.match(result.lines, won ? /Arthur \+50 XP, Lv 4!/ : /Arthur \+20 XP, Lv 4!/);
+    assert.deepEqual(d.xp, [won ? 50 : 20]);
+    d.call(BUTTON.cross);
+    assert.equal(d.watch(4).lines, "", "the kitchen's back");
+    return { won, seen };
+  }
+}
+
+/** From the fade-in to the rival's first dish, past the entrances and the tip if it's due. */
+function enter(d: Duel, tip: boolean) {
+  const entrance = d.watch(LINE + 20);
+  assert.deepEqual([...entrance.shouts], ["COOK-OFF!"]);
+  assert.match(entrance.lines, /So this is Pokke's famous kitchen\?/);
+  d.call(BUTTON.cross);
+  assert.match(d.watch(LINE).lines, /Leave it to me, nya!/);
+  d.call(BUTTON.cross);
+  if (!tip) return;
+  assert.match(d.watch(LINE).lines, /a false call costs two\.\nFirst to zero loses!/);
+  d.call(BUTTON.cross);
+}
+
+test("chef cook-off: the quick tip shows in a save's first only", () => {
+  const first = cookOff();
+  enter(first, true);
+  readDish(first.watch(LINE));
+  assert.equal(first.cpu.u8(saved("cook_off_tip")), 1);
+  const later = cookOff({ tip: 1 });
+  enter(later, false);
+  readDish(later.watch(LINE));
+});
+
+test("chef cook-off: every answer to a real dish and to a bluff ends as the rules say", () => {
+  const seen = new Set<string>();
+  const wins = { won: 0, lost: 0 };
+  const play1 = (seed: number, choose: Parameters<typeof play>[1]) => {
+    const d = cookOff({ tip: 1, seed });
+    enter(d, false);
+    const result = play(d, choose);
+    for (const s of result.seen) seen.add(s);
+    wins[result.won ? "won" : "lost"]++;
+    for (const bad of FORBIDDEN) assert.ok(!d.motions.includes(bad), `motion ${bad} played`);
+    assert.equal(d.cpu.u8(ACTORS + BUSY), 0, "can be talked to again");
+    // Everyone's let go, where they were and doing what they were.
+    assert.equal(d.cpu.u8(HUNTER + 0x299), 0);
+    for (let k = 0; k < HIRED; k++) {
+      const actor = ACTORS + k * 0x3050;
+      assert.equal(d.cpu.u16(actor + 0x324), JOB.motion, `chef ${k}'s motion`);
+      assert.equal(d.cpu.u32(actor + RATE), floatBits(1), `chef ${k} moves`);
+      assert.equal(d.cpu.u32(actor + 0x200), JOB.x, `chef ${k}'s place`);
+    }
+  };
+  for (let seed = 0; seed < 6; seed++) {
+    // Knows every recipe; calls every dish; serves its strongest; serves its weakest.
+    play1(seed, ({ dish, hand }) =>
+      dish.bluff
+        ? "call"
+        : hand.findIndex((c) => c.power === Math.max(...hand.map((h) => h.power))),
+    );
+    play1(seed + 10, () => "call");
+    play1(seed + 20, ({ hand }) =>
+      hand.findIndex((c) => c.power === Math.max(...hand.map((h) => h.power))),
+    );
+    play1(seed + 30, ({ hand }) =>
+      hand.findIndex((c) => c.power === Math.min(...hand.map((h) => h.power))),
+    );
+  }
+  assert.ok(wins.won && wins.lost, JSON.stringify(wins));
+  for (const outcome of [
+    "real TASTETHIS!",
+    "real ORDERUP!",
+    "real NOGOOD!",
+    "real HOLDIT!",
+    "bluff NYA-BJECTION!",
+    "bluff NOGOOD!",
+  ]) {
+    assert.ok(seen.has(outcome), `never saw ${outcome}: ${[...seen].join(", ")}`);
+  }
+});
+
+test("chef cook-off: light sensitivity mode leaves out the white flash of a shout", () => {
+  for (const [light, flashes] of [
+    [0, true], // a disc without the mode
+    [1, true], // off
+    [2, false],
+  ] as const) {
+    const d = cookOff({ tip: 1, light });
+    const calls = Array.from({ length: LINE }, () => d.call());
+    assert.ok(calls.some(({ shout }) => shout === "COOK-OFF!"));
+    assert.equal(
+      calls.some(({ flash }) => flash),
+      flashes,
+      `light sensitivity ${light}`,
+    );
+  }
+});
+
+test("chef cook-off: a press left over from the rival's line serves nothing", () => {
+  const d = cookOff({ tip: 1 });
+  enter(d, false);
+  d.watch(LINE);
+  d.call(BUTTON.cross);
+  for (let k = 0; k < 4; k++) d.call(BUTTON.cross);
+  assert.match(d.watch(2).lines, /Serve {3}~B03 NYA-BJECTION!/);
+});
+
+test("chef cook-off: one until a quest ends, the hunter sleeps or a save loads", () => {
+  for (const [how, again] of [
+    ["quest", (d: Duel) => d.quest()],
+    ["sleep", (d: Duel) => d.bed(1)],
+    ["load", (d: Duel) => d.init()],
+  ] as const) {
+    const d = cookOff({ tip: 1 });
+    enter(d, false);
+    play(d, () => "call");
+    d.bed(0); // the dialogs still up
+    d.bed(2); // Exit game
+    const spent = d.row();
+    assert.ok(spent.grey, how);
+    assert.match(spent.help, /need a break/);
+    assert.equal(spent.opened, false, how);
+    again(d);
+    // A load looks for the chefs again.
+    d.call();
+    const fresh = d.row();
+    assert.equal(fresh.grey, false, how);
+    assert.match(fresh.help, /Pit one of your Chefs/);
+    assert.ok(fresh.opened, how);
+  }
+});

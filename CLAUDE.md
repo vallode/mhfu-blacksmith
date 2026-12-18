@@ -9,9 +9,13 @@ workspace:
   design tokens and sprites at build time (`build.mjs`).
 - `apps/whetstone`: Whetstone's static web app (esbuild). Borrows the site's
   design tokens and sprites at build time, as `apps/randomfu` does.
-- `apps/discord-bot`: a Discord bot as a Cloudflare Worker on Discord's HTTP
+- `apps/mossie`: Mossie, the Discord bot, as a Cloudflare Worker on Discord's HTTP
   interactions endpoint, answering from an index built from `data/`. Its
   `README.md` covers setup and design.
+- `apps/adhoc-server`: Whetstone's ad hoc server, the PRO ad hoc server and
+  aemu_postoffice relay PPSSPP talks to for online play, as one Node process
+  on its own machine, deployed by `.github/workflows/adhoc-server-deploy.yml`.
+  Its `README.md` covers the protocol, limits and deploy.
 - `packages/mhfu-extract`: datamining pipeline from a disc image to `data/`
   and the site's `public/models/`.
 - `packages/whetstone`: Whetstone, an overhaul that patches the user's own
@@ -69,8 +73,8 @@ worktree starts without one.
 
 While iterating, run only the affected package's checks:
 `pnpm --filter <name> <script>` (`blacksmith`, `randomfu-web`,
-`whetstone-web`, `discord-bot`, `mhfu-extract`, `randomfu`, `whetstone`,
-`game-data`), for example
+`whetstone-web`, `mossie`, `adhoc-server`, `mhfu-extract`, `randomfu`,
+`whetstone`, `game-data`), for example
 `pnpm --filter blacksmith test`. The root-wide `pnpm lint`,
 `pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing.
 Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it

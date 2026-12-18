@@ -25,6 +25,9 @@
  *   hunter's joints by the game's joint map for its kind; a bone's matrix is
  *   the mesh's scale, the bone's place in the piece's rest pose taken away,
  *   and the joint's pose.
+ *
+ * rf_ghost_gear is in the town bank (rf.h): nothing here reads it, or the
+ * disc, unless rf_town_ready().
  */
 #include "ghost-gear.h"
 
@@ -49,7 +52,6 @@ extern const u8 rf_ghost_free[];  /* sceKernelFreePartitionMemory */
 #define KIND_WEAPON 7 /* ... and up: 7 and the weapon's class */
 #define CLASSES 11
 #define MASK_ALL 8 /* a helmet's face mask: the whole face, or its material 0 or 1 (2 << material) */
-#define SLOT_BYTES 12
 
 /* The cache's memory. */
 #define USER_PARTITION 2
@@ -667,7 +669,7 @@ static u32 load(const struct want *w) {
 
 void rf_gear_frame(u32 live, u32 cap) {
   if (retry) retry--;
-  if (!live) {
+  if (!live || !rf_town_ready()) {
     nwants = 0;
     disc_close(); /* nothing is read until ghosts are back */
     if (arena_uid >= 0 && ++idle > IDLE) rf_gear_drop();
@@ -746,7 +748,7 @@ static struct entry *need(u32 file, u32 kind, u32 near) {
 }
 
 u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *set) {
-  if (!arena || nhunters == HUNTERS) return 0;
+  if (!arena || nhunters == HUNTERS || !rf_town_ready()) return 0;
   const u32 near = ahead <= 0.0f ? 0 : ahead >= (float)(FAR - 1) ? FAR - 1 : (u32)ahead;
   hunters[nhunters].near = (u16)near;
   hunters[nhunters].need = BONES * BONE_BYTES;
@@ -758,7 +760,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *se
   files[KIND_FACE] = look[1];
   u32 mask = 0;
   for (u32 s = 1; s <= ARMOR_KINDS; s++) {
-    const u8 *slot = gear + s * SLOT_BYTES;
+    const u8 *slot = gear + s * EQUIPMENT_BYTES;
     const u32 kind = slot[1], id = half(slot + 2);
     if (slot[0] != 1 || kind >= ARMOR_KINDS) continue;
     const u8 *table = rf_ghost_gear + KINDS_AT + kind * 8;

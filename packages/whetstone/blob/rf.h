@@ -53,13 +53,13 @@ typedef signed char s8;
  * More of Whetstone's save data: the received Guild Card slot two before
  * RF_SAVE_DATA (the weapon histories have the one between), the same size.
  * rf_init clears it, with its card's summary and table entry, when its magic
- * isn't there, and the spare card slots before it (RF_SPARE_CARD on) with it:
- * with the magic there, they're Whetstone's and empty until a feature takes
- * one. RF_SAVE_MORE must match SAVE_MORE in src/patches/guild-card-space.ts.
+ * isn't there, and the three card slots before it (RF_HUNTS_CARD on) with it:
+ * with the magic there, they're Whetstone's, for the hunts kept (hunt-log.c),
+ * which has a magic of its own. RF_SAVE_MORE must match SAVE_MORE in src/patches/guild-card-space.ts.
  */
 #define RF_SAVE_MORE (RF_SAVE_DATA - 2 * RF_SAVE_DATA_BYTES)
 #define RF_SAVE_MORE_CARD 93 /* its card's number, for the summary and table entry */
-#define RF_SPARE_CARD 90     /* the first card slot the game no longer keeps: KEPT_CARDS */
+#define RF_HUNTS_CARD 90     /* hunt-log.c's first, and the first the game no longer keeps: KEPT_CARDS */
 #define RF_SAVE_MORE_MAGIC 0x32534652 /* "RFS2" */
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24
@@ -235,6 +235,41 @@ struct rf_save_data {
   u8 hud_width;
   /* 1 once Bulldrome's old seven perks (perks-bulldrome.c) were refunded and cleared */
   u8 bulldrome_island;
+  /* Guild perks (perks.c): 1 once `points_spent` holds what the owned perks cost */
+  u8 points_counted;
+  /*
+   * and the Guild Points spent on perks. The game's own count
+   * (RF_SAVE_GUILD_POINTS) only grows, as the Village board's elder dragon
+   * quests read it; the perks' balance is that less this.
+   */
+  u32 points_spent;
+  /*
+   * Elite monsters (elite.c): the round their rolls are made in, which moves
+   * on when the hunter sleeps in the House's bed or a quest ends, so the
+   * quest cards show what the quests will hold until then. 0 before the first
+   */
+  u32 elite_round;
+  /*
+   * Item sets (item-sets.c): the set last loaded or registered, + 1; 0 for none (or
+   * deleted since). Put all (put-all.c) loads it again rather than emptying the pouch.
+   */
+  u8 item_set_loaded;
+  /* The camera's starting tilt (camera.c): its step chosen in game + 1; 0 for the disc's */
+  u8 camera_start;
+  /* The chef cook-off (chef-duel.c): 1 once the first one's quick tip has shown */
+  u8 cook_off_tip;
+  /* Lost stamina (lost-stamina.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 lost_stamina;
+  /* Through walls (camera.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 camera_through;
+  /*
+   * Hunter's Pact (pact.c): the round its offers are drawn in, which moves on
+   * with the village (its roll after a quest, or resting's), so taking a quest
+   * again offers the same cards. 0 before the first.
+   */
+  u32 pact_round;
+  /* Decoration names (decoration-names.c): 1 while the smithy's decoration lists show skills, not names */
+  u8 deco_skills;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -342,6 +377,16 @@ RF_SAVE_AT(damage_comrade, 3665);
 RF_SAVE_AT(swap_confirm, 3666);
 RF_SAVE_AT(hud_width, 3667);
 RF_SAVE_AT(bulldrome_island, 3668);
+RF_SAVE_AT(points_counted, 3669);
+RF_SAVE_AT(points_spent, 3672);
+RF_SAVE_AT(elite_round, 3676);
+RF_SAVE_AT(item_set_loaded, 3680);
+RF_SAVE_AT(camera_start, 3681);
+RF_SAVE_AT(cook_off_tip, 3682);
+RF_SAVE_AT(lost_stamina, 3683);
+RF_SAVE_AT(camera_through, 3684);
+RF_SAVE_AT(pact_round, 3688);
+RF_SAVE_AT(deco_skills, 3692);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -425,13 +470,24 @@ __attribute__((weak)) void rf_history_tag(void);
 __attribute__((weak)) void rf_history_follow(u8 *list, int apply);
 
 /*
- * weapon-rite.c, when it's in the blob (weak: 0 otherwise): its presence adds
- * Weapon Records to Weaponcraft's menu, which the weapon tree then keeps.
+ * The smithy's Improve, when they're in the blob (weak: 0 otherwise):
+ * favorites.c says a filter's pages on the box's page number; weapon-rite.c
+ * says whether a box slot's weapon can be tempered, and whether its windows
+ * are open over the box.
  */
-__attribute__((weak)) u32 rf_weapon_temper(void);
+__attribute__((weak)) void rf_favorites_filtered_pages(u32 pages);
+__attribute__((weak)) u32 rf_weapon_temperable(u32 slot);
+__attribute__((weak)) u32 rf_weapon_rite_open(void);
 
-/* photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode has the game stopped. */
+/*
+ * photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode is
+ * on; and whether it holds the game this frame, in a quest or in town (its
+ * Time lets some frames run). Known from the pad hook on, so the same to every
+ * hook that frame, whichever runs first.
+ */
 __attribute__((weak)) u32 rf_photo_on(void);
+__attribute__((weak)) u32 rf_photo_held(void);
+static inline int rf_photo_holds(void) { return rf_photo_held && rf_photo_held(); }
 /*
  * The endless hunts (endless.c), when it's in the blob (weak: 0 otherwise).
  * rf_endless_on: whether the quest under way is an endless hunt (the Hunter's
@@ -474,7 +530,13 @@ __attribute__((weak)) void rf_endless_add_rewards(const u16 *items, u32 n, u8 ca
 /* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
 __attribute__((weak)) u32 rf_poogie_can(void);
 
-/* The save's Guild Points (u32). */
+/*
+ * The save's Guild Points (u32): what the quest end's tally has added up, never
+ * spent by the game. Its Village board shows Kushala Daora, Lunastra,
+ * Chameleos and Teostra only past 5,000, 10,000, 15,000 and 20,000 of it
+ * (`lobby_task`'s board filter, EU 0x09A8A778), so Guild perks spend from
+ * `points_spent` (perks.c, guild_balance), never from this.
+ */
 #define RF_SAVE_GUILD_POINTS 0x696EC
 
 /*
@@ -555,6 +617,25 @@ struct rf_save_data *rf_save_data(void);
 struct rf_save_more *rf_save_more(void);
 
 /*
+ * The town bank (runtime.c; docs/code-loader.md, "The town bank"): memory
+ * the town (lobby_task.ovl) leaves free and a quest (game_task.ovl) fills.
+ * Zeroed statics declared between RF_TOWN_BEGIN and RF_TOWN_END go there, as
+ * do a feature's town tables (LoaderPart.town); a disc without a bank links
+ * them with the rest. Each time the town loads, the runtime reads the bank's
+ * tables in from the disc and zeroes its statics.
+ *
+ * Code may read or write them only while rf_town_ready(): the bank holds
+ * this load's bytes, and the town is still loaded. Otherwise the memory is a
+ * quest's (or another overlay's on its way in). It's checked each frame, as
+ * it goes false at once when another overlay starts to load. Anything kept
+ * outside the bank that says what's in it (a count of what was made there)
+ * must go with it: put it in the bank too.
+ */
+#define RF_TOWN_BEGIN _Pragma("clang section bss=\".town\"")
+#define RF_TOWN_END _Pragma("clang section bss=\"\"")
+int rf_town_ready(void);
+
+/*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:
  * the game takes it as paused, without the pause's dimming, which the loader
  * patches to draw for 1 only (src/patches/photo.ts).
@@ -568,6 +649,16 @@ struct rf_save_more *rf_save_more(void);
  * feature that counts play time on them skips these frames.
  */
 static inline int rf_paused(const u8 *save) { return save && save[RF_SAVE_PAUSE]; }
+
+/*
+ * Whether the game played this quest frame: under photo mode, a frame its Time
+ * let run (the pause byte is 0 before photo.c's quest frame hook and 2 after,
+ * so it can't tell); otherwise not paused. In town, where the pause byte isn't
+ * the town's, test rf_photo_holds() alone.
+ */
+static inline int rf_played(const u8 *save) {
+  return rf_photo_on && rf_photo_on() ? !rf_photo_holds() : !rf_paused(save);
+}
 
 /* Whether event flag `n` is set in the save (the EBOOT's own test, inline). */
 static inline u32 rf_flag(const u8 *save, u32 n) {
@@ -714,7 +805,20 @@ struct rf_load {
 #define RF_REWARD_CAPTURE 3
 #define RF_REWARD_BREAK 4
 #define RF_REWARD_PACT 5
+#define RF_REWARD_ELITE 6
 __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
+/*
+ * Elite monsters (elite.c) tell reward-colors.c which of the main reward
+ * table's draws they added: bit k for the table's kth draw (from 0). The
+ * quest's reward roll tags those slots Elite, and clears it.
+ */
+__attribute__((weak)) void rf_reward_elite_draws(u32 draws);
+/* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
+__attribute__((weak)) void rf_elite_rested(void);
+/* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */
+__attribute__((weak)) void rf_pact_rested(void);
+/* and the kitchen has another cook-off (chef-duel.c). */
+__attribute__((weak)) void rf_cook_off_rested(void);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
 __attribute__((weak)) u8 rf_reward_category(u32 slot);
 /*
@@ -892,7 +996,7 @@ void rf_menu_panel(const struct rf_panel *panel);
 struct rf_hit {
   u8 *monster;
   u8 *attack; /* the attack record (RF_ATTACK_*) */
-  u8 *hunter; /* who attacked; 0 for none */
+  u8 *hunter; /* who attacked; 0 for none (a barrel bomb's blast: rf_hit_by in rf-util.h) */
   u8 *hitbox; /* the monster's hitbox that was hit (RF_HITBOX_*) */
   u8 *zone;   /* its hitzone row: lead, cut, bash, shot, fire, water, ice, thunder, dragon, KO */
   s32 damage; /* added to the part's damage: raw and element, before defense */
@@ -1004,5 +1108,44 @@ static inline u32 rf_call10(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 
                      "memory" RF_CALL_FPU_CLOBBERS);
   return r2;
 }
+
+/*
+ * A list window as the game's menus draw it (runtime.c): at x, y, w wide,
+ * tall rows high, with `rows` names, its title, and the bar on `cursor`
+ * (-1 for none). Glyphs 14, lines 16; the title is at y + 7.
+ */
+#define RF_LIST_GLYPH 14
+#define RF_LIST_TITLE_Y 7
+#define RF_LIST_WIDTH(columns) ((u32)((RF_LIST_GLYPH * (columns)) / 2 + 0x17) & 0x7ff8)
+void rf_list_window(u8 *hud, u32 x, u32 y, u32 w, u32 tall, u32 rows, const char *const *names,
+                    const char *title, u32 cursor);
+/*
+ * A button and what it does, as the game's own hints ("□Info"): the icon
+ * at 16 and the word at 14, `text_x` on (18 after a round button, as the
+ * game's; 22 after SELECT's wider one), both at the printer's colour
+ * (runtime.c). The printer's glyph size is left at 14.
+ */
+#define RF_HINT_TEXT_X 18
+/*
+ * A page of the equipment box (100 slots of 12 bytes), for a grid's draw that
+ * shows other slots in its place: kept here while it draws, and put back
+ * before it returns (favorites.c, improve-pips.c). Nothing keeps it longer.
+ */
+#define RF_BOX_PAGE_BYTES 1200
+extern u8 rf_box_page[RF_BOX_PAGE_BYTES];
+/* A box grid's cursor after the d-pad, L or R in a list of `last` + 1 cells (runtime.c). */
+u32 rf_grid_step(u32 view, u32 last, u32 buttons);
+/*
+ * The smithy's Improve Weapon box (Weaponcraft's), shown with its windows
+ * slid in: task 2, step 6 (its list), second menu 1, the box's flag.
+ */
+static inline int rf_smithy_improve_box(const u8 *smithy) {
+  return smithy[SMITHY_TASK] == 2 && smithy[SMITHY_SCREEN] != 3 && smithy[SMITHY_STEP] == 6 &&
+         smithy[SMITHY_MENU1] == 0 && smithy[SMITHY_MENU2] == 1 &&
+         (*(const u32 *)(smithy + SMITHY_FLAGS) & SMITHY_FLAG_BOX) &&
+         *(const u32 *)(smithy + SMITHY_SLIDE) == 6;
+}
+#define RF_HINT_TEXT_X_SELECT 22
+void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text);
 
 #endif

@@ -17,7 +17,7 @@
  *   is `sh $2, 0x3B8($s2)`. Hold the Line scales that value down when a
  *   monster in the hunter's area is after them.
  * - A monster's target is the hunter index in `+0x511` (`0xFF` none), its
- *   engagement a bit per hunter in `+0x503`, and its aggro `+0x554[h]` (s16,
+ *   engagement a bit per hunter in `+0x503`, and its aggro `+0x554[h]` (s32,
  *   set at 9000 it stays engaged). Enrage is requested by `+0x638` bit
  *   `0x400`, which the AI checks and turns into a rage (EU 0x09AC5EE4,
  *   `jal` EU 0x09AD23D0). Provoker writes the target and asks for a rage

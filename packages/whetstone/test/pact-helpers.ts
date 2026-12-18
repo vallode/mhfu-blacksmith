@@ -1,6 +1,7 @@
 /** Helpers the pact's test files share (pact.test.ts and the files split from it). */
 import { type PactPool } from "../src/patches/pact-pool.js";
-import { HEADER, LARGE, POOL, quest, type Quest, type Kind, next } from "./pact-harness.js";
+import { SLAY_FLAGS, TYPE_SLAY } from "../src/game/goals.js";
+import { HEADER, LARGE, POOL, quest, type Quest, type Kind, next, offers } from "./pact-harness.js";
 
 /** As `questOffering`, in a quest already set up (its own pool, say). */
 export function questOfferingIn(
@@ -29,19 +30,46 @@ export function questOffering(
 export const penalty = (re: RegExp) => (o: { penalty: string }) => re.test(o.penalty);
 export const reward = (re: RegExp) => (o: { reward: string }) => re.test(o.reward);
 
+/** How often `windows` windows offer each of `names`' rewards; `change` edits each quest once it's set up. */
+export function tally<K extends string>(
+  q: Quest,
+  windows: number,
+  names: Record<K, string>,
+  change?: () => void,
+) {
+  const keys = Object.keys(names) as K[];
+  const seen = Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
+  for (let n = 1; n <= windows; n++) {
+    q.setUpQuest(90000 + n);
+    change?.();
+    q.settle();
+    const list = offers(q.frame());
+    for (const k of keys) seen[k] += list.filter((o) => o.reward === names[k]).length;
+  }
+  return seen;
+}
+
+/** Makes the quest set up a slaying of 15 of `em`. */
+export function slay(q: Quest, em: number) {
+  q.cpu.setU8(HEADER + 0x4c, TYPE_SLAY);
+  q.cpu.load(HEADER + 0x6c, [SLAY_FLAGS, em | (15 << 16)]);
+}
+
 /** What a zenny or draws offer shows: the amount it adds. */
 export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0]);
-/** The penalty's weight, from the names in pact.c. */
-export const weightOf = (o: { penalty: string }) =>
-  JACKPOT.test(o.penalty)
-    ? 4
-    : /\+30%|No supply|Weary|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
-          o.penalty,
-        )
-      ? 1
-      : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
-        ? 3
-        : 2;
+/** The penalty's weight, from the names in pact.c (`baseMinutes`: the quest's time limit). */
+export const weightOf = (o: { penalty: string }, baseMinutes = 50) => {
+  if (JACKPOT.test(o.penalty)) return 4;
+  const time = /^Time limit: (\d+) minutes?$/.exec(o.penalty);
+  if (time) return Number(time[1]) === Math.floor(baseMinutes / 5) ? 3 : 2;
+  return /\+30%|No supply|^Winded|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
+    o.penalty,
+  )
+    ? 1
+    : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
+      ? 3
+      : 2;
+};
 
 /**
  * Quest text: an English block (Japanese, English and Korean point at it,
@@ -85,7 +113,7 @@ export function questText(q: Quest) {
 
 export const glass = penalty(/^Glass: 1 health, a faint fails$/);
 export const JACKPOT =
-  /^(Glass: 1 health, a faint fails|Exhausted: a quarter stamina|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots)$/;
+  /^(Glass: 1 health, a faint fails|Exhausted: seen, no stamina back|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots)$/;
 export const jackpot = penalty(JACKPOT);
 /** Each jackpot's reward on the Low Rank test quest (900z): its share of the rank pay (1000z at 0 stars), its amount of Dragonite Ore (2 a hard pact). */
 export const JACKPOT_REWARDS: Record<string, string> = {

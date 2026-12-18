@@ -1,7 +1,8 @@
 /**
  * Reward screen categories (baked in): tints each occupied quest reward cell's
- * 22x22 background by where it came from (Quest, Bonus, Capture, Break, Pact)
- * and draws a matching source label above the reward box for the hovered slot.
+ * 22x22 background by where it came from (Quest, Bonus, Capture, Break, Pact,
+ * Elite) and draws a matching source label above the reward box for the
+ * hovered slot.
  * The blob code is `blob/reward-colors.c`, on hook 8 (four calls) and the pad hook.
  *
  * What the game does (EBOOT code, EU addresses; matched by signature across discs):
@@ -291,8 +292,8 @@ export const rewardColorsObjects = () => decodeObjects(REWARD_COLORS_OBJECTS);
 export const rewardColorsReport = (): Report => ({
   title: "Reward screen categories",
   notes: [
-    "Quest reward cells are tinted by source (blue Quest, gold Bonus, green Capture, orange Break, purple Pact), with a matching source label above the reward box for the hovered item.",
-    "A pig snout stamped on a reward's corner marks one Poogie's luck made rarer.",
+    "Quest reward cells are tinted by source (blue Quest, gold Bonus, green Capture, orange Break, crimson Pact, purple Elite), with a matching source label above the reward box for the hovered item.",
+    "A pig snout stamped on a reward's corner marks one Poogie's luck made rarer, and a purple gem one an elite monster added.",
   ],
   lines: [],
   summary: "Reward screen categories: on",

@@ -17,6 +17,16 @@ const eslintConfig = [
       "@next/next/no-img-element": "off",
     },
   },
+  {
+    // Type-aware, through tsconfig.json: the one rule here that needs types.
+    files: ["**/*.{ts,tsx}"],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: __dirname },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+    },
+  },
 ];
 
 export default eslintConfig;

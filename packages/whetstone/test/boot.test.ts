@@ -21,7 +21,7 @@ import {
   fadeWords,
   findContTask,
   findDemoTask,
-  findSavePointer,
+  findTitleGlobals,
   handlerWords,
   patchBoot,
   pollWords,
@@ -54,6 +54,7 @@ const FADE = 0x0884d790;
 const FADE_POINTER = 0x089cc01c;
 const CONT_HANDLER = 0x09a5fc00;
 const SAVE_POINTER = 0x089cc438;
+const SAVE_DIALOGS = 0x09a44c60;
 const STUB = 0x0887f690;
 const EU_PAD = 0x08a62c6c;
 const JP_PAD = 0x08a5dd3c;
@@ -265,7 +266,7 @@ test("the title screens are found in EU's layout, with its pad and confirm", () 
     fade: FADE,
     fadePointer: FADE_POINTER,
   });
-  assert.equal(findSavePointer(eboot()), SAVE_POINTER);
+  assert.deepEqual(findTitleGlobals(eboot()), { save: SAVE_POINTER, saveDialogs: SAVE_DIALOGS });
   // JP confirms with ○, keeps its pad elsewhere and has no language choice.
   const jp = findDemoTask(demoTask({ confirm: 0x2000, pad: JP_PAD, language: false }));
   assert.ok(typeof jp !== "string");

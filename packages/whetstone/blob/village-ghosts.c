@@ -18,7 +18,7 @@
  * The network: "Online" in the START menu's Whetstone window joins an ad
  * hoc group of its own (GROUP) with the game's own net code, the way the
  * Gathering Hall does (bring-up, then the system's connect dialog), and
- * opens a PDP socket on PORT. Between the two it scans: Whetstone's server
+ * opens a PDP socket on NET_PORT_GHOSTS. Between the two it scans: Whetstone's server
  * lists a group of its own, the beacon (beacon.h), to a Whetstone disc, and on any other
  * server the row says REFUSED and the net goes down again. Each player sends its self (every other
  * frame while it moves, twice a second while it stands) and, now and then,
@@ -42,25 +42,19 @@
  * The socket also carries link.c's packets (Link to Discord), to and from
  * the beacon's MAC, which Whetstone's server announces in the group.
  */
+/* @fpu */
 #include "beacon.h"
 #include "ghost-gear.h"
+#include "net.h"
 
 /* Found per disc. */
 extern u8 *const rf_ghost_players[]; /* the players table's global */
 extern u8 *const rf_ghost_units[];   /* the unit manager's global */
 extern u8 *const rf_ghost_queue[];   /* the spawn queue's global */
-extern u8 *const rf_ghost_net[];    /* the network state's global; its ONLINE word's bit 0 is set online */
-extern u8 rf_ghost_link[];          /* the net code's state: +0 phase, +8 error */
 extern const u8 rf_ghost_begin[];   /* begin(type, product): bring-up, type 1 ad hoc */
 extern const u8 rf_ghost_tick[];    /* tick(): a step of the phase under way */
 extern const u8 rf_ghost_join[];    /* join(name8): connect to a group */
 extern const u8 rf_ghost_leave[];   /* leave(): disconnect and shut the net down */
-extern const u8 rf_ghost_online[]; /* the network state's online word's offset, a number */
-extern const u8 rf_ghost_ether[];   /* sceNetGetLocalEtherAddr */
-extern const u8 rf_ghost_pdp_create[];
-extern const u8 rf_ghost_pdp_delete[];
-extern const u8 rf_ghost_pdp_send[];
-extern const u8 rf_ghost_pdp_recv[];
 extern const u8 rf_ghost_disconnect[]; /* sceNetAdhocctlDisconnect */
 extern const u8 rf_ghost_del_handler[];
 extern const u8 rf_ghost_ctl_term[];   /* sceNetAdhocctlTerm */
@@ -82,24 +76,19 @@ void rf_link_init(void);
 void rf_link_frame(void);
 void rf_link_off(void);
 void rf_link_packet(const u8 *in, u32 size);
+/* release-notice.c's. */
+void rf_release_frame(void);
+void rf_release_off(void);
+void rf_release_packet(const u8 *in, u32 size);
 
-#define OWN 0x28        /* the players table's own index (u32) */
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
-#define TOWN_TAKEN 0x12d91 /* the town object's u8: a quest is taken (contract-fee.c's) */
 /* sceUtilityNetconfGetStatus: the dialog's steps. */
 #define DIALOG_RUNNING 2
 #define DIALOG_FINISHED 3
 #define DIALOG_SPEED 2 /* sceUtilityNetconfUpdate's argument, as the net code passes it */
-#define ONLINE ((u32)rf_ghost_online) /* EU and US 0xF7A57C, JP 0xF7A3BC */
 
-/* A queue entry: +0 type, +4 player, +8.. the record's bytes from +0x10. */
-#define Q_TYPE 0
-#define Q_PLAYER 4
-#define Q_RECORD 8
-#define Q_STATE 0x420
-#define Q_SPAWN 1
+/* The lobby's queue (game.h's LOBBY_*), as the village uses it. */
 #define Q_DESPAWN 2
-#define RECORD_FROM 0x10
 #define RECORD_TO 0x88
 #define SEX 0x10
 #define WEAPON 0x30 /* 12 bytes: class, id, ... */
@@ -120,7 +109,6 @@ void rf_link_packet(const u8 *in, u32 size);
  * The crowd's copies get tags too (copy_tags, below), queued in the tag
  * loop's first print call each frame.
  */
-#define OWN_HUNTER 0x4a0
 #define NAME_CHARS 8
 #define NAME_WORDS 10 /* u16s a name takes in the box and the packet, the end and a pad included */
 #define TAG_COLOUR 0x44bc /* the players table's byte the tag loop picks its text colour by, offline */
@@ -260,10 +248,16 @@ static u16 live[PEERS];
 /* A template: player `slot + 1`, idle, walking or running where the local hunter is. */
 struct template {
   u32 waiting; /* frames since the spawn was queued, while there's no unit yet */
-  u32 frames;  /* its draws whose joints are kept, so far */
   u8 spawned;
 };
 static struct template templates[TEMPLATES];
+/*
+ * Each template's draws whose joints are kept in the ring, so far: in the
+ * town bank with the ring (below), so a bank read in anew starts both at 0.
+ */
+RF_TOWN_BEGIN
+static u32 kept[TEMPLATES];
+RF_TOWN_END
 static u32 wanted; /* frames the crowd is still wanted for, after its last peer */
 static float last_x, last_z, last_dx, last_dz = 1.0f, last_speed;
 static u32 was_village;
@@ -286,7 +280,7 @@ static u8 *unit(u32 n) {
 /* The local hunter's name, ended, into `to`. */
 static void own_name(u16 *to) {
   const u8 *table = *rf_ghost_players;
-  const u16 *from = (const u16 *)(table + OWN_HUNTER);
+  const u16 *from = (const u16 *)(table + SAVE_FILE);
   u32 k = 0;
   for (; k < NAME_CHARS && from[k]; k++) to[k] = from[k];
   for (; k < NAME_WORDS; k++) to[k] = 0;
@@ -301,18 +295,14 @@ static void take_name(u16 *to, const u16 *from) {
 
 /* The network. */
 #define GROUP "POKKE"
-#define PORT 20100
 #define PDP_BUFFER 0x4000 /* a frame's packets from 63 peers fit many times over */
 #define AD_HOC 1
 static const char product[] = RF_ONLINE_PRODUCT;
-#define PHASE_DOWN 2
-#define PROGRESS 5 /* the net code's state: 1 net up, 2 ad hoc, 3 adhocctl, 4 its handler */
-#define HANDLER 0xc
+#define HANDLER 0xc /* the net code's state: its adhocctl handler */
 #define TICK_UP 1        /* bring-up done */
 #define TICK_JOINED 2
 #define TICK_FAILED 3
 #define TICK_DOWN 5
-#define WOULD_BLOCK 0x80410709
 #define STATE_MAGIC 0x32534847    /* 'GHS2' */
 #define IDENTITY_MAGIC 0x32494847 /* 'GHI2' */
 #define ALIVE_MAGIC 0x32414847    /* 'GHA2': the hub's answer to a state (adhoc-server's ALIVE_PACKET) */
@@ -330,22 +320,15 @@ static const char product[] = RF_ONLINE_PRODUCT;
  */
 #define SILENT 240
 #define SCAN_WAIT 600      /* frames for the scan to end */
-#define JOIN_WAIT 600      /* frames for a JOIN_ADHOC, which takes 1.5 s to 2.5 s */
+#define JOIN_WAIT 600      /* frames for a NETCONF_JOIN, which takes 1.5 s to 2.5 s */
+#define AFTER_HALL 120     /* frames after the game goes offline before the net comes up again */
 #define EVENT_ERROR 0      /* adhocctl handler events */
 #define EVENT_SCAN 3
-/* sceUtilityNetconfInitStart's params: the dialog's common part, then its action and the group. */
-#define NETCONF_ACTION 0x30
-#define NETCONF_ADHOC 0x34 /* pspUtilityNetconfAdhoc *: the group's name, 8 bytes */
-#define CONNECT_ADHOC 2
-#define JOIN_ADHOC 5
 
 typedef void (*begin_fn)(u32, const u8 *);
 typedef s32 (*tick_fn)(void);
 typedef void (*join_fn)(const char *);
 typedef void (*leave_fn)(void);
-typedef s32 (*ether_fn)(u8 *);
-typedef s32 (*create_fn)(const u8 *, u32, u32, u32);
-typedef s32 (*delete_fn)(s32, u32);
 typedef s32 (*call_fn)(void);
 typedef s32 (*handler_fn)(s32);
 
@@ -396,11 +379,12 @@ static volatile u32 scanned;
 static s32 scan_handler = -1;
 /* The game is online (the Gathering Hall), as pad last read it: the ghosts' net stays off. */
 static u32 hall_online;
+static u32 after_hall; /* frames left for the game's net to go down after the hall's */
 /* In the village with no quest taken, as pad last read it: join's dialog may start. */
 static u32 town_now;
-/* The scan listed GROUP: someone's in it, so the join is JOIN_ADHOC. */
+/* The scan listed GROUP: someone's in it, so the join is NETCONF_JOIN. */
 static u32 group_listed;
-/* This try's join is JOIN_ADHOC; should it fail (the group gone meanwhile), the next try connects. */
+/* This try's join is NETCONF_JOIN; should it fail (the group gone meanwhile), the next try connects. */
 static u32 joining;
 static u32 connect_next;
 static u32 net_frames;
@@ -447,34 +431,34 @@ static u32 lobby_place(u32 stage) {
 }
 
 static u32 in_village(u8 *table) {
-  u8 *state = *rf_ghost_net;
-  if (!*rf_ghost_queue || !state || (*(u32 *)(state + ONLINE) & 1)) return 0; /* online, the hall's are real */
+  const u8 *state = *rf_net_state;
+  if (!*rf_ghost_queue || !state || NET_ONLINE(state)) return 0; /* online, the hall's are real */
   return *(u32 *)(table + VILLAGE) == 1;
 }
 
 /* The queue's head is free: nothing is being spawned or despawned. */
-static u32 queue_free(void) { return *(u32 *)(*rf_ghost_queue + Q_TYPE) == 0; }
+static u32 queue_free(void) { return *(u32 *)(*rf_ghost_queue + LOBBY_QUEUE_TYPE) == 0; }
 
 static void spawn(u8 *table, u32 p, u8 sex) {
   u8 *q = *rf_ghost_queue;
-  const u8 *own = record(table, *(u32 *)(table + OWN));
-  for (u32 k = RECORD_FROM; k < RECORD_TO; k += 4) {
-    *(u32 *)(q + Q_RECORD + k - RECORD_FROM) = *(const u32 *)(own + k);
+  const u8 *own = record(table, *(u32 *)(table + SAVE_HUNTER));
+  for (u32 k = LOBBY_RECORD_FROM; k < RECORD_TO; k += 4) {
+    *(u32 *)(q + LOBBY_QUEUE_RECORD + k - LOBBY_RECORD_FROM) = *(const u32 *)(own + k);
   }
-  u8 *r = q + Q_RECORD - RECORD_FROM;
+  u8 *r = q + LOBBY_QUEUE_RECORD - LOBBY_RECORD_FROM;
   r[SEX] = sex;
   for (u32 k = WEAPON; k < ARMOUR_END; k++) r[k] = 0;
   r[WEAPON + 1] = BARE_CLASS;
-  *(u32 *)(q + Q_PLAYER) = p;
-  *(u32 *)(q + Q_STATE) = 0;
-  *(u32 *)(q + Q_TYPE) = Q_SPAWN;
+  *(u32 *)(q + LOBBY_QUEUE_PLAYER) = p;
+  *(u32 *)(q + LOBBY_QUEUE_STATE) = 0;
+  *(u32 *)(q + LOBBY_QUEUE_TYPE) = LOBBY_SPAWN;
 }
 
 static void despawn(u32 p) {
   u8 *q = *rf_ghost_queue;
-  *(u32 *)(q + Q_PLAYER) = p;
-  *(u32 *)(q + Q_STATE) = 0;
-  *(u32 *)(q + Q_TYPE) = Q_DESPAWN;
+  *(u32 *)(q + LOBBY_QUEUE_PLAYER) = p;
+  *(u32 *)(q + LOBBY_QUEUE_STATE) = 0;
+  *(u32 *)(q + LOBBY_QUEUE_TYPE) = Q_DESPAWN;
 }
 
 /*
@@ -503,7 +487,7 @@ static void hold(u8 *g, u32 kind, const float *at) {
 /* The local hunter's state, into rf_ghost_self. */
 static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
-  u32 own = *(u32 *)(table + OWN);
+  u32 own = *(u32 *)(table + SAVE_HUNTER);
   u8 *h = village ? unit(own) : 0;
   if (h && !lobby_place(*(const u16 *)(h + UNIT_AREA) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
@@ -533,9 +517,11 @@ static void publish(u8 *table, u32 village) {
 }
 
 static void forget(void) {
+  /* Without the bank the count isn't there to reset: the next read zeroes it. */
+  const u32 bank = rf_town_ready();
   for (u32 k = 0; k < TEMPLATES; k++) {
     templates[k].spawned = 0;
-    templates[k].frames = 0;
+    if (bank) kept[k] = 0;
   }
 }
 
@@ -555,9 +541,9 @@ static u32 same_mac(const u8 *a, const u8 *b) {
 }
 
 static void close_socket(void) {
-  if (socket >= 0) ((delete_fn)rf_ghost_pdp_delete)(socket, 0);
-  socket = -1;
+  socket = rf_net_close(socket);
   rf_link_off();
+  rf_release_off();
 }
 
 /* For link.c: whether the net is on, and its packets to the beacon. */
@@ -565,7 +551,7 @@ static const u8 beacon[6] = RF_BEACON_BSSID;
 u32 rf_ghost_online_now(void) { return rf_ghost_box.net == NET_ON && socket >= 0; }
 u32 rf_ghost_to_beacon(const void *data, u32 size) {
   if (!rf_ghost_online_now()) return 0;
-  rf_call8(rf_ghost_pdp_send, (u32)socket, (u32)beacon, PORT, (u32)data, size, 0, 1, 0);
+  rf_net_send(socket, beacon, NET_PORT_GHOSTS, data, size);
   return 1;
 }
 const u8 *rf_ghost_own_mac(void) { return own_mac; }
@@ -667,7 +653,7 @@ static void heard_identity(const u8 *mac, const struct identity *p) {
 }
 
 static void post(const void *packet, u32 bytes) {
-  rf_call8(rf_ghost_pdp_send, (u32)socket, (u32)hub, PORT, (u32)packet, bytes, 0, 1, 0);
+  rf_net_send(socket, hub, NET_PORT_GHOSTS, packet, bytes);
 }
 
 /* A heading (-1 to 1) or a speed, as the state carries it. */
@@ -713,7 +699,7 @@ static void tell(void) {
   struct identity now;
   now.magic = IDENTITY_MAGIC;
   own_name(now.name);
-  const u8 *own = record((u8 *)table, *(const u32 *)(table + OWN));
+  const u8 *own = record((u8 *)table, *(const u32 *)(table + SAVE_HUNTER));
   for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[WEAPON + k];
   if (rf_wardrobe_dress) rf_wardrobe_dress(now.gear, own[SEX]); /* in the look worn, if Wardrobe has one */
   const u32 *a = (const u32 *)&now, *b = (const u32 *)&told;
@@ -739,6 +725,7 @@ static void talk(void) {
     if (live[k]) live[k]--;
   }
   rf_link_frame();
+  rf_release_frame();
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
   u32 state = self->move | self->stage << 8 | self->in_village << 16;
@@ -752,9 +739,7 @@ static void talk(void) {
     u8 mac[6];
     u16 port;
     s32 length = sizeof inbox;
-    s32 r = (s32)rf_call8(rf_ghost_pdp_recv, (u32)socket, (u32)mac, (u32)&port, (u32)inbox,
-                          (u32)&length, 0, 1, 0);
-    if (r < 0) return; /* WOULD_BLOCK: nothing more */
+    if (rf_net_receive(socket, mac, &port, inbox, &length) < 0) return; /* NET_WOULD_BLOCK: nothing more */
     if (length == ALIVE_SIZE && inbox[0] == ALIVE_MAGIC && same_mac(mac, hub)) {
       answered_now = 1;
       misses = 0;
@@ -763,6 +748,7 @@ static void talk(void) {
     }
     if (same_mac(mac, beacon)) {
       rf_link_packet((const u8 *)inbox, (u32)length);
+      rf_release_packet((const u8 *)inbox, (u32)length);
       continue;
     }
     if (frozen || same_mac(mac, own_mac)) continue;
@@ -792,8 +778,7 @@ static void hand_over(void) {
   if (progress >= 2) ((call_fn)rf_ghost_adhoc_term)();
   if (progress >= 1) ((call_fn)rf_ghost_net_term)();
   progress = 0;
-  rf_ghost_box.net = NET_OFF;
-  rf_ghost_box.want = 0;
+  rf_ghost_box.net = NET_OFF; /* `want` kept: the row stays ON, and the net comes up again after the hall */
   drop_peers();
   gear_drop(); /* the hall's net wants the memory */
 }
@@ -816,21 +801,21 @@ static u32 beacon_listed(void) {
     for (u32 c = 0; c < 8; c++) same &= e[RF_SCAN_NAME + c] == (u8)group[c];
     group_listed |= same;
   }
-  if (connect_next) group_listed = 0; /* the last JOIN_ADHOC failed */
+  if (connect_next) group_listed = 0; /* the last NETCONF_JOIN failed */
   connect_next = 0;
   return rf_beacon_listed(rf_online_scan, len);
 }
 
 /*
- * join's dialog: CONNECT_ADHOC looks for the group first (on a PSP, and in
+ * join's dialog: NETCONF_CONNECT looks for the group first (on a PSP, and in
  * PPSSPP since late 2026, 3.5 s to 4 s); a group the blob's scan listed takes
- * JOIN_ADHOC instead (the dialog's own scan, 1 s, and the join, 0.5 s; in
+ * NETCONF_JOIN instead (the dialog's own scan, 1 s, and the join, 0.5 s; in
  * older PPSSPPs near instant, against CONNECT's 1 s). An unlisted group keeps
- * CONNECT, which makes it: JOIN_ADHOC waits for a group that's there.
+ * CONNECT, which makes it: NETCONF_JOIN waits for a group that's there.
  */
 static void connecting(struct rf_menu *m) {
   u8 *params = (u8 *)m->args[0];
-  if (m->handled || !group_listed || !params || *(u32 *)(params + NETCONF_ACTION) != CONNECT_ADHOC) return;
+  if (m->handled || !group_listed || !params || *(u32 *)(params + NETCONF_ACTION) != NETCONF_CONNECT) return;
   const u8 *name = *(const u8 **)(params + NETCONF_ADHOC);
   if (!name) return;
   static const char group[8] = GROUP;
@@ -839,7 +824,7 @@ static void connecting(struct rf_menu *m) {
   }
   group_listed = 0; /* this join's */
   joining = 1;
-  *(u32 *)(params + NETCONF_ACTION) = JOIN_ADHOC;
+  *(u32 *)(params + NETCONF_ACTION) = NETCONF_JOIN;
 }
 
 /*
@@ -872,7 +857,7 @@ static void go_down(u32 why) {
   drop_scan_handler();
   group_listed = 0;
   joining = 0;
-  if (rf_ghost_link[0] != PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
+  if (rf_net_link[NET_PHASE] != NET_PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
   trouble = why;
   rf_ghost_box.net = NET_DOWN;
   net_frames = 0;
@@ -934,7 +919,7 @@ static void shut_dialog(void) {
 static u32 may_join(u8 *table) {
   if (*(u32 *)(table + VILLAGE) != 1) return 0;
   const u8 *town = *rf_ghost_town;
-  return !town || !town[TOWN_TAKEN];
+  return !town || !town[TOWN_QUEST_TAKEN];
 }
 
 /* The net, a step a frame: up, scan, join, on, and down again; `town`: join's dialog may start. */
@@ -943,10 +928,8 @@ static void network(u32 town) {
   switch (rf_ghost_box.net) {
   case NET_OFF:
     if (!rf_ghost_box.want) return;
-    if (hall_online) {
-      rf_ghost_box.want = 0; /* the hall's net is the game's: the row waits for the village */
-      return;
-    }
+    /* The hall's net is the game's, and goes down after it: the row waits for the village. */
+    if (hall_online || after_hall) return;
     if (!town) return; /* the row waits for the village, with no quest taken */
     ((begin_fn)rf_ghost_begin)(AD_HOC, (const u8 *)product);
     rf_ghost_box.net = NET_UP;
@@ -966,7 +949,7 @@ static void network(u32 town) {
       }
       rf_ghost_box.net = NET_SCAN;
       net_frames = 0;
-    } else if (rf_ghost_link[0] == PHASE_DOWN || net_frames > GIVE_UP) {
+    } else if (rf_net_link[NET_PHASE] == NET_PHASE_DOWN || net_frames > GIVE_UP) {
       give_up(FAILED);
     }
     return;
@@ -1004,8 +987,7 @@ static void network(u32 town) {
     }
     s32 r = ((tick_fn)rf_ghost_tick)();
     if (r == TICK_JOINED) {
-      ((ether_fn)rf_ghost_ether)(own_mac);
-      socket = ((create_fn)rf_ghost_pdp_create)(own_mac, PORT, PDP_BUFFER, 0);
+      socket = rf_net_open(own_mac, NET_PORT_GHOSTS, PDP_BUFFER);
       if (socket < 0) {
         give_up(FAILED);
         return;
@@ -1106,13 +1088,13 @@ static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
   values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
               : trouble == FAILED   ? "FAILED"
-              : net == NET_ON       ? "ON"
+              : net == NET_ON || hall_online ? "ON"
                                     : "JOINING";
   if (net == NET_ON) count_help();
   setting.help = trouble == BAD_SERVER ? help_bad
                  : trouble == FAILED   ? help_failed
                  : net == NET_ON && rf_ghost_box.want ? help_on
-                 : net != NET_ON && rf_ghost_box.want && !town_now ? help_wait
+                 : net != NET_ON && rf_ghost_box.want && (!town_now || hall_online) ? help_wait
                                                       : help_off;
   return rf_ghost_box.want || trouble != FINE;
 }
@@ -1142,6 +1124,15 @@ static u32 here(u32 k) {
  *   the camera's view), then a call of the mesh's strips, the whole mesh's
  *   for the nearest and the far one's for the rest. The poses drawn are
  *   skinned on the CPU first, once a frame.
+ *
+ * The meshes, the equipment's table (ghost-gear.c), the ring, the strip calls
+ * and the vertex buffers are in the town bank (rf.h), as is what says
+ * they're made (looks_made, kept): none of it is touched unless
+ * rf_town_ready(), checked in the pad hook before the crowd is wanted, and
+ * again in the draw. The GE reads the buffers and calls a frame later, from
+ * the list kicked at the start of the next one; an overlay that loads over
+ * the bank does so only after the town has stopped drawing, at the earliest
+ * in the wait for the frame after it (src/patches/town-bank.ts).
  */
 extern const u8 rf_ghost_meshes[];      /* the bare hunters, male and female (src/patches/ghost-mesh.ts) */
 extern u32 rf_ghost_draw_slot[];         /* the lobby hunter class's draw, in its vtable */
@@ -1210,6 +1201,7 @@ static const struct pose poses[POSES] = {{0, 0}, {1, 0}, {1, 15}, {2, 0}, {2, 9}
 static const u8 ring_size[TEMPLATES] = {1, 16, 10};
 static const u8 ring_at[TEMPLATES] = {0, 1, 17};
 #define RING_FRAMES 27
+RF_TOWN_BEGIN
 static float ring[RING_FRAMES][JOINTS][12];
 
 /*
@@ -1225,6 +1217,7 @@ static struct look looks[SEXES];
 static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
 static u8 buffers[SEXES][POSES][MAX_VERTS * VERTEX_BYTES] __attribute__((aligned(16)));
 static u32 looks_made;
+RF_TOWN_END
 static u32 crowd; /* the crowd is drawn this frame */
 /* Where the crowd's commands start in the local hunter's draw (photo mode hides the hunter's own). */
 u32 *rf_ghost_crowd_at;
@@ -1307,17 +1300,16 @@ static void make_looks(void) {
 static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
   const u8 *model = *(const u8 **)(g + MODEL);
   if (!model) return;
-  struct template *tp = &templates[t];
   /* Frozen, the poses kept stay apart: the same joints each frame would make them one. */
-  if (!frozen || !tp->frames) {
-    float(*to)[12] = ring[ring_at[t] + tp->frames % ring_size[t]];
+  if (!frozen || !kept[t]) {
+    float(*to)[12] = ring[ring_at[t] + kept[t] % ring_size[t]];
     for (u32 j = 0; j < JOINTS; j++) {
       const float *w = (const float *)(model + JOINT_AT + j * JOINT_BYTES);
       for (u32 r = 0; r < 4; r++) {
         for (u32 c = 0; c < 3; c++) to[j][r * 3 + c] = w[r * 4 + c];
       }
     }
-    tp->frames++;
+    kept[t]++;
   }
   u32 *seg = (u32 *)p0;
   u32 words = ((p1 - p0) & (LIST_BYTES - 1)) / 4;
@@ -1326,10 +1318,9 @@ static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
 
 /* A pose's joints: its template's, `delay` of its frames ago. */
 static float (*joints_of(const struct pose *pose))[12] {
-  const struct template *tp = &templates[pose->template];
-  u32 back = pose->delay < tp->frames ? pose->delay : tp->frames - 1;
-  u32 t = pose->template;
-  return ring[ring_at[t] + (tp->frames - 1 - back) % ring_size[t]];
+  const u32 t = pose->template, frames = kept[t];
+  u32 back = pose->delay < frames ? pose->delay : frames - 1;
+  return ring[ring_at[t] + (frames - 1 - back) % ring_size[t]];
 }
 
 /*
@@ -1535,7 +1526,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     seen++;
     const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
     u32 sex = peer->sex ? 1 : 0, pose = pose_of(k);
-    if (!looks[sex].mesh || !templates[poses[pose].template].frames) continue;
+    if (!looks[sex].mesh || !kept[poses[pose].template]) continue;
     const struct shown *s = &shown[k];
     struct copy *c = &copies[n];
     for (u32 r = 0; r < 3; r++) c->t[r] = s->x * V[r] + s->y * V[4 + r] + s->z * V[8 + r] + V[12 + r];
@@ -1715,7 +1706,7 @@ static void queue_templates(void) {
 /* The hunter class's draw, for every hunter unit in the village. */
 static void draw(u8 *g) {
   draw_fn game = (draw_fn)rf_ghost_hunter_draw;
-  if (!crowd) {
+  if (!crowd || !rf_town_ready()) {
     ntags = 0;
     game(g);
     return;
@@ -1765,12 +1756,16 @@ static void out_of_view(const float *own, float *at) {
   at[2] += back_z / l * BEHIND;
 }
 
-/* The templates, while anyone is here; they go some time after the last. */
-static void crowd_frame(u8 *table, u8 *own) {
+/*
+ * The templates, while anyone is here; they go some time after the last,
+ * and at once while the town bank isn't there to draw them from.
+ */
+static void crowd_frame(u8 *table, u8 *own, u32 bank) {
   u32 any = 0;
   for (u32 k = 0; k < PEERS; k++) any |= here(k);
-  if (any) wanted = TIMEOUT;
-  else if (wanted) wanted--;
+  if (!bank) wanted = 0;
+  else if (any) wanted = TIMEOUT;
+  else if (wanted && !frozen) wanted--;
   u32 sex = record(table, own_slot)[SEX];
   float at[3];
   out_of_view((const float *)(own + UNIT_POSITION), at);
@@ -1778,12 +1773,12 @@ static void crowd_frame(u8 *table, u8 *own) {
     struct template *tp = &templates[t];
     u32 p = t + 1;
     u8 *g = unit(p);
-    if (tp->spawned && !g && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0; /* it never came, or went */
+    if (tp->spawned && !g && !frozen && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0; /* it never came, or went */
     if (!wanted) {
       if (g && queue_free()) despawn(p);
       if (g || !tp->spawned) {
         tp->spawned = 0;
-        tp->frames = 0;
+        if (bank) kept[t] = 0;
       }
       continue;
     }
@@ -1792,13 +1787,13 @@ static void crowd_frame(u8 *table, u8 *own) {
         spawn(table, p, (u8)sex);
         tp->spawned = 1;
         tp->waiting = 0;
-        tp->frames = 0;
+        kept[t] = 0;
       }
       continue;
     }
     hold(g, t, at);
   }
-  if (!looks_made) make_looks();
+  if (bank && !looks_made) make_looks();
   if (!frozen) ease();
   crowd = wanted != 0;
 }
@@ -1846,8 +1841,8 @@ static void pad(u8 *ctrl) {
 }
 
 static void town(u8 *table) {
-  frozen = rf_photo_on && rf_photo_on();
-  keep_drawn(frozen && crowd ? unit(*(u32 *)(table + OWN)) : 0);
+  frozen = rf_photo_holds();
+  keep_drawn(frozen && crowd ? unit(*(u32 *)(table + SAVE_HUNTER)) : 0);
   u32 village = in_village(table);
   publish(table, village);
   /*
@@ -1855,14 +1850,19 @@ static void town(u8 *table) {
    * out, seen in the hall and the village): the row forgets an earlier
    * failure, even one long gone down, and the hall says how its own try went.
    */
-  hall_online = *rf_ghost_net && (*(u32 *)(*rf_ghost_net + ONLINE) & 1);
-  if (hall_online) trouble = FINE;
+  hall_online = *rf_net_state && NET_ONLINE(*rf_net_state);
+  if (hall_online) {
+    trouble = FINE;
+    after_hall = AFTER_HALL;
+  } else if (after_hall && !frozen) {
+    after_hall--;
+  }
   if (rf_ghost_box.net != NET_OFF) {
     if (hall_online) {
       hand_over(); /* it takes over */
     } else {
-      progress = rf_ghost_link[PROGRESS];
-      handler = *(s32 *)(rf_ghost_link + HANDLER);
+      progress = rf_net_link[NET_PROGRESS];
+      handler = *(s32 *)(rf_net_link + HANDLER);
     }
   }
   town_now = may_join(table);
@@ -1874,7 +1874,7 @@ static void town(u8 *table) {
     return;
   }
   was_village = 1;
-  u8 *own = unit(*(u32 *)(table + OWN));
+  u8 *own = unit(*(u32 *)(table + SAVE_HUNTER));
   if (own && !lobby_place(*(const u16 *)(own + UNIT_AREA) & 0xff)) own = 0;
   if (!own) {
     /* Between places the game has taken every unit and record away, and queued despawns have nothing to act on. */
@@ -1901,8 +1901,8 @@ static void town(u8 *table) {
       news[k].quiet++;
     }
   }
-  own_slot = *(u32 *)(table + OWN);
-  crowd_frame(table, own);
+  own_slot = *(u32 *)(table + SAVE_HUNTER);
+  crowd_frame(table, own, rf_town_ready());
   gear_live = crowd && rf_ghost_box.net == NET_ON;
 }
 
@@ -1965,7 +1965,7 @@ static void tag(u8 *arg) {
   copy_tags((u8 *)m->args[0]);
   u8 *table = *rf_ghost_players;
   const u32 p = m->s2; /* the tag loop's unit slot, $s2 */
-  if (!table || m->args[3] != (u32)(table + OWN_HUNTER) || p < 1 || p > TEMPLATES) return;
+  if (!table || m->args[3] != (u32)(table + SAVE_FILE) || p < 1 || p > TEMPLATES) return;
   if (!templates[p - 1].spawned) return;
   m->handled = 1;
   m->result = 0;
@@ -2002,6 +2002,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_ghost_box.want = 0;
   trouble = FINE;
   hall_online = 0;
+  after_hall = 0;
   socket = -1;
   scan_handler = -1;
   gear_drop();

@@ -15,7 +15,7 @@ static u8 *header_of(u8 *q) {
 /* The supply box's list: { u16 item, u16 amount } up to an item of 0. */
 #define MAX_SUPPLIES 64
 static u16 *supplies(u8 *header) {
-  const u32 at = *(u32 *)(header + H_SUPPLIES);
+  const u32 at = *(u32 *)(header + QFILE_SUPPLIES);
   return at >= 0x80 && at < 0x10000 && !(at & 3) ? (u16 *)(header + at) : 0;
 }
 
@@ -42,8 +42,8 @@ static int has_large(u8 *header) {
 static u8 *main_table(u8 *q) {
   u8 *t = *(u8 **)(q + HUD_QUEST + QUEST_REWARDS);
   if (!rf_in_ram(t) || ((u32)t & 1)) return 0;
-  for (u32 k = 0; k < MAX_TABLES && *(u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
-    if (*(u16 *)t == TABLE_MAIN) return t;
+  for (u32 k = 0; k < MAX_TABLES && *(u16 *)t != 0xffff; k++, t += REWARDS_BYTES) {
+    if (*(u16 *)t == REWARDS_MAIN) return t;
   }
   return 0;
 }
@@ -54,21 +54,32 @@ static int trap_works(u32 em, u32 kind) { return em < 96 && (rf_pact_capturable[
 
 /* Whether a goal asks for a capture: a kill fails the quest. */
 static int capture_goal(u8 *header) {
-  for (u32 k = 0; k < 2; k++) {
-    if (*(u32 *)(header + H_GOALS + k * 8) & GOAL_CAPTURE) return 1;
+  for (u32 k = 0; k < GOALS; k++) {
+    if (*(u32 *)(header + QFILE_GOAL + k * 8) & GOAL_CAPTURE) return 1;
   }
   return 0;
 }
 
-/* Whether every large monster the quest's tables list can be captured. */
-static int all_capturable(u8 *header) {
-  const u8 *r[LARGE_MAX];
-  const u32 n = large_records(header, r);
-  for (u32 i = 0; i < n; i++) {
-    const u8 *m = r[i];
-    if (*(const u16 *)m && !capturable(*(const u16 *)m)) return 0;
+/* The monster the file's goal `k` is to hunt or slay, or 0. */
+static u32 goal_em(u8 *header, u32 k) {
+  const u8 *g = header + QFILE_GOAL + k * 8;
+  return (*(const u32 *)g & 3) == GOAL_HUNT ? *(const u16 *)(g + 4) : 0;
+}
+
+/*
+ * Whether the quest's goals hunt a large monster, and every large monster
+ * they name can be captured: Capture or nothing's kills are of those alone,
+ * so a quest with none would pay it for nothing.
+ */
+static int targets_capturable(u8 *header) {
+  int any = 0;
+  for (u32 k = 0; k < GOALS; k++) {
+    const u32 em = goal_em(header, k);
+    if (!em || !rf_em_is_large(rf_em_chunks, em)) continue;
+    if (!capturable(em)) return 0;
+    any = 1;
   }
-  return 1;
+  return any;
 }
 
 /*
@@ -125,7 +136,7 @@ static u32 colour(u8 *hunter, s32 sharpness) {
 }
 
 /* Whether the hunter's weapon has sharpness, and the level function was found. */
-static int blade(u8 *hunter) { return hunter && rf_pact_level_fn[0] && hunter[HUNTER_WEAPON_KIND] == MELEE; }
+static int blade(u8 *hunter) { return hunter && rf_pact_level_fn[0] && hunter[HUNTER_WEAPON_KIND] == EQUIPMENT_MELEE; }
 
 /* The most sharpness may be and still be below colour `below`: the top of the colour under it. */
 static s16 top_below(u8 *hunter, u32 below) {
@@ -224,33 +235,43 @@ static u32 cloak_weight(u8 *header) {
 }
 
 /*
- * Whether the quest can be won without a large monster: a delivery (but one
- * time over wins can't be failed by it), or a slaying of something none of
- * its large monsters is. Hunts name their monster in the header only.
+ * Whether the quest is to slay small monsters: something none of its large
+ * monsters is, by its goals (QFILE_GOAL). H_TRIGGERS won't do: many of these
+ * leave it empty, and the Vespoid Queen's quests have her Vespoids there.
  */
-static int sneakable(u8 *header, needs_t kinds) {
-  if (header[H_TYPE] == DELIVERY) return (kinds & NEEDS_DELIVERY) != 0;
-  if (header[H_TYPE] != SLAY || *(u32 *)(header + H_OBJECTIVES) != OBJECTIVE_MONSTER) return 0;
-  for (u32 k = 0; k < 2; k++) {
-    const u8 *o = header + H_OBJECTIVES + k * 8;
-    if (*(const u32 *)o == OBJECTIVE_MONSTER && lists_large(header, *(const u16 *)(o + 4))) return 0;
+static int slays_small(u8 *header) {
+  if (header[QFILE_TYPE] != SLAY || !goal_em(header, 0)) return 0;
+  for (u32 k = 0; k < GOALS; k++) {
+    const u32 em = goal_em(header, k);
+    if (em && lists_large(header, em)) return 0;
   }
   return 1;
 }
 /*
- * The supply box's key items, which No supply box leaves: the quest's item
- * objectives, the Paw Passes, and the siege weapons' shot.
+ * Whether the quest can be won without a large monster: a delivery (but one
+ * time over wins can't be failed by it), or a slaying of small monsters.
+ */
+static int sneakable(u8 *header, needs_t kinds) {
+  return header[QFILE_TYPE] == DELIVERY ? (kinds & NEEDS_DELIVERY) != 0 : slays_small(header);
+}
+/*
+ * The supply box's key items, which No supply box leaves: the items the
+ * quest's goals ask for, the Paw Passes, and the siege weapons' shot.
  */
 #define PAW_PASS 927
 #define LIMITED_PAW_PASS 928
 #define BALLISTA_S 873
 #define CANNON_S 874
 static int paw_pass(u32 item) { return item == PAW_PASS || item == LIMITED_PAW_PASS; }
+/* Whether the quest's first goal is a Paw Pass's delivery: time over wins it, as on the gathering and horde quests. */
+static int pass_goal(u8 *header) {
+  return (*(u32 *)(header + QFILE_GOAL) & 3) == GOAL_DELIVERY_FILE && paw_pass(*(u16 *)(header + QFILE_TARGET));
+}
 static int key_item(u8 *header, u32 item) {
   if (item == PAW_PASS || item == LIMITED_PAW_PASS || item == BALLISTA_S || item == CANNON_S) return 1;
-  for (u32 k = 0; k < 2; k++) {
-    const u8 *o = header + H_OBJECTIVES + k * 8;
-    if (*(const u32 *)o == OBJECTIVE_ITEM && *(const u16 *)(o + 4) == item) return 1;
+  for (u32 k = 0; k < GOALS; k++) {
+    const u8 *g = header + QFILE_GOAL + k * 8;
+    if ((*(const u32 *)g & 3) == GOAL_DELIVERY_FILE && *(const u16 *)(g + 4) == item) return 1;
   }
   return 0;
 }
@@ -367,7 +388,7 @@ static u32 pouch_slots(void);
  */
 static int box_takes(u32 item, u32 *free) {
   const u16 *box = (const u16 *)(save + SAVE_ITEM_BOX);
-  for (u32 s = 0; s < BOX_SLOTS; s++) {
+  for (u32 s = 0; s < ITEM_BOX_SLOTS; s++) {
     if (box[s * 2] == item && box[s * 2 + 1] < STACK) return 1;
   }
   if (!*free) return 0;
@@ -382,7 +403,7 @@ static int losable(const u16 *slot, u32 *free) {
 static u32 losable_items(void) {
   const u16 *box = (const u16 *)(save + SAVE_ITEM_BOX);
   u32 free = 0;
-  for (u32 s = 0; s < BOX_SLOTS; s++) free += !box[s * 2];
+  for (u32 s = 0; s < ITEM_BOX_SLOTS; s++) free += !box[s * 2];
   const u16 *p = (const u16 *)(save + SAVE_POUCH);
   u32 n = 0;
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) n += losable(p + k, &free);
@@ -427,7 +448,7 @@ static int curse_fits(u32 c, u8 *hunter, u32 k) {
   }
   const u32 needs = curses[c].needs;
   if ((needs & CURSE_LARGE) && !(kinds & NEEDS_LARGE)) return 0;
-  if ((needs & CURSE_BLADE) && hunter[HUNTER_WEAPON_KIND] != MELEE) return 0;
+  if ((needs & CURSE_BLADE) && hunter[HUNTER_WEAPON_KIND] != EQUIPMENT_MELEE) return 0;
   if ((needs & CURSE_BOWGUN) && !bowgun(hunter)) return 0;
   if ((needs & CURSE_COMRADE) && !comrade_along()) return 0;
   for (u32 j = 0; j < OFFERS; j++) {
@@ -540,15 +561,16 @@ static needs_t kinds_of(u8 *header) {
   if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   /* Not where a goal asks for a capture already: a kill fails that quest. */
-  if ((k & NEEDS_LARGE) && all_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
+  if ((k & NEEDS_LARGE) && targets_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK1 << (cloak_weight(header) - 1);
   if ((k & NEEDS_LARGE) && (u32)rf_pact_thirst == 2) k |= NEEDS_THIRST;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
-  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
-  if (header[H_TYPE] != DELIVERY || ((k & NEEDS_DELIVERY) && !paw_pass(*(u16 *)(header + H_TARGET_ID)))) k |= NEEDS_CLOCK;
+  if (header[QFILE_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
+  /* A horde quest is a hunt by its type, but a Paw Pass's delivery by its goal: time over wins it too. */
+  if ((header[QFILE_TYPE] != DELIVERY || ((k & NEEDS_DELIVERY) && !paw_pass(*(u16 *)(header + QFILE_TARGET)))) && !pass_goal(header)) k |= NEEDS_CLOCK;
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   /* The gathering pacts (tie_gathered has read the points). */
   if (points) {
@@ -565,7 +587,7 @@ static int has_healing(u8 *header);
 static const char *penalty_name(u32 p);
 
 static u32 rank_band(u8 *header) {
-  const u32 rank = header[H_RANK];
+  const u32 rank = header[QFILE_RANK];
   return rank == 2 ? 1 : rank == 5 ? 2 : 0;
 }
 
@@ -584,7 +606,7 @@ static void tie_gathered(u8 *header) {
   points = quota = 0;
   u32 total = 0;
   const u32 areas = *(u32 *)(header + H_GATHER_AREAS), tables = *(u32 *)(header + H_GATHER_ITEMS);
-  if (header[H_TYPE] != DELIVERY || header[H_MAP] >= GATHER_MAPS) return;
+  if (header[QFILE_TYPE] != DELIVERY || header[H_MAP] >= GATHER_MAPS) return;
   if (!in_file(areas) || (areas & 3) || !in_file(tables) || (tables & 3)) return;
   for (u32 a = 0; a < rf_pact_areas[header[H_MAP]]; a++) {
     u32 at = *(u32 *)(header + areas + a * 4);
@@ -632,7 +654,8 @@ static void tie_quest(u8 *header) {
   tie_gathered(header);
   piles = gathering;
   /* A slaying of something else isn't about the large monster that happens to be there. */
-  const int hunt = header[H_TYPE] != DELIVERY && !sneakable(header, 0);
+  slaying = slays_small(header);
+  const int hunt = header[QFILE_TYPE] != DELIVERY && !slaying;
   /* A training quest's are its rewards alone: what it's played for, not its monster's parts. */
   if (!training) {
     const u8 *r[LARGE_MAX];
@@ -649,15 +672,15 @@ static void tie_quest(u8 *header) {
       }
     }
   }
-  const u32 rewards = *(u32 *)(header + H_REWARDS);
+  const u32 rewards = *(u32 *)(header + QFILE_TABLES);
   if (!in_file(rewards) || (rewards & 3)) return;
   const u8 *t = header + rewards;
-  for (u32 k = 0; k < MAX_TABLES && *(const u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
-    const u32 items = *(const u32 *)(t + 4);
+  for (u32 k = 0; k < MAX_TABLES && *(const u16 *)t != 0xffff; k++, t += REWARDS_BYTES) {
+    const u32 items = *(const u32 *)(t + REWARDS_ITEMS);
     if (!in_file(items) || (items & 1)) continue;
     /* { u16 chance, u16 item, u16 amount }, until a chance of 0xFFFF */
     const u16 *i = (const u16 *)(header + items);
-    for (u32 j = 0; j < 64 && in_file(items + j * 6 + 6) && i[0] != 0xffff; j++, i += 3) {
+    for (u32 j = 0; j < TABLE_ITEMS_MAX && in_file(items + j * 6 + 6) && i[0] != 0xffff; j++, i += 3) {
       tie(i[1]);
     }
   }

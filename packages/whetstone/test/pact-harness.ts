@@ -9,6 +9,7 @@ import {
   pactObjects,
 } from "../src/patches/pact.js";
 import { type PactPool } from "../src/patches/pact-pool.js";
+import { POUCH_GAME_AT } from "../src/patches/pouch-slots.js";
 import {
   encodeCapturable,
   encodeDrops,
@@ -20,6 +21,7 @@ import {
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
 import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { BLOB, HOOKS, HUD, HUNTER, QUEST, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
 export { BLOB, HOOKS, HUD, HUNTER, QUEST, SAVE };
 
@@ -50,6 +52,15 @@ export const POUCH = SAVE + 0x43c8;
 export const ITEM_BOX = SAVE + 0x3428;
 /** The hunter's copy of the pouch, which the game uses in a quest. */
 export const HUNTER_POUCH = HUNTER + 0x568;
+/**
+ * The live pouch (W), which item use reaches through `pouch_slot`, without
+ * pouch-slots.c: the quest's pickups and uses change it, not the save's.
+ */
+export const LIVE_POUCH = SAVE + POUCH_GAME_AT;
+/** The game's `pouch_slot(save, slot)` (EU 0x08856884): W's slot, the first past its bound. */
+export const POUCH_SLOT_FN = 0x08856884;
+/** Where the red bar's two refill calls of add_health return to (EU, game_task). */
+export const REFILL_RETURNS = [0x09a69ad4, 0x09a69aec] as const;
 export const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -69,6 +80,10 @@ export const EXTERNS = {
   rf_pact_test: 1,
   rf_pact_dry: 1,
   rf_pact_dry_site: 20,
+  rf_pact_refill: REFILL_RETURNS[0],
+  rf_pact_refill_more: REFILL_RETURNS[1],
+  rf_pact_rest: 0x09a6a1d0, // stamina_add (EU): Winded and Exhausted
+  rf_pact_village_roll: 0x08855428, // roll(save) (EU): the village's roll after a quest, the round's turn
   rf_pact_perks: 0x08a70000,
   rf_pact_hunt: 2,
   rf_pact_stage_manager: 0x08a4f060,
@@ -110,6 +125,9 @@ export const FREE_SLOT_EU = [
   0x00a3102a, 0x1440fff7, 0x2484000c, 0x3402ffff, 0x8fbf000c, 0x8fb00008, 0x03e00008, 0x27bd0010,
 ];
 export const LARGE = 77;
+/** Marks `em` a large monster's species, as game_task's species table does. */
+export const makeLarge = (cpu: { setU8(at: number, v: number): void }, em: number) =>
+  cpu.setU8(EXTERNS.rf_em_chunks + em * 0x1d0 + 0x14f, 1);
 /** The EBOOT's sharpness level function, and the test weapon's bar: red to 50, orange to 100 ... white to 400. */
 export const LEVEL_FN = 0x088dab94;
 export const CURVE = [50, 100, 150, 200, 250, 400, 400];
@@ -282,6 +300,11 @@ export function quest(
   // The game's own free-slot routine, over a box of `boxSlots`.
   cpu.load(FREE_SLOT_FN, FREE_SLOT_EU);
   cpu.native.set(BOX_SLOTS_FN, () => boxSlots);
+  // pouch_slot(save, slot): W's slot, slot 0 past the bound (25: the 24 and the bow's marker).
+  let livePouch = LIVE_POUCH;
+  let bound = 25;
+  const slotAt = (slot: number) => livePouch + (slot < bound ? slot : 0) * 4;
+  cpu.native.set(POUCH_SLOT_FN, () => slotAt(cpu.reg[5]! >>> 0));
   // quest_cleared(save, id), where a test gives it.
   if (cleared) cpu.native.set(CLEARED_FN, () => cleared(cpu.reg[5]! >>> 0));
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
@@ -436,7 +459,7 @@ export function quest(
   cpu.setU32(EXTERNS.rf_sound_object, SOUND_OBJECT);
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
   cpu.setU32(UNITS, UNIT_MANAGER); // its slots empty: no Comrade along
-  cpu.setU8(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x14f, 1);
+  makeLarge(cpu, LARGE);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU8(HUD + 0x534, 9);
   cpu.setU8(PRINTER + 0x12f, 1);
@@ -467,7 +490,10 @@ export function quest(
   ) => {
     cpu.write(HEADER, Buffer.alloc(0x900));
     cpu.write(QUEST + 0x728, Buffer.alloc(0x20));
+    // A round of its own each clock (as a cleared quest or a night's sleep moves it on): the offers are the round's.
+    cpu.setU32(saved("pact_round"), time);
     cpu.setU32(QUEST + 0x10, time);
+    cpu.setU32(HEADER + 0x5c, time);
     cpu.setU32(QUEST + 0x14, 900);
     cpu.setU32(QUEST + 0x18, 300);
     cpu.setU32(QUEST + 0x4c, HEADER);
@@ -487,6 +513,9 @@ export function quest(
       cpu.setU16(HEADER + 0x640, LARGE);
       cpu.setU16(HEADER + 0x640 + 60, 0xffff);
       cpu.setU8(HEADER + 0x4c, 4);
+      // The goal: hunt it; and in the quest object, left and as set.
+      cpu.load(HEADER + 0x6c, [1, LARGE | (1 << 16)]);
+      for (const at of [0x728, 0x738]) cpu.load(QUEST + at, [0x11, LARGE | (1 << 16)]);
     } else {
       const item = kind === "delivery" ? 300 : 101;
       const count = kind === "delivery" ? 10 : 1;
@@ -621,17 +650,29 @@ export function quest(
       for (let k = 0; k < areas; k++) cpu.setU16(stages + k * 2, CAMP + k);
     },
     /**
+     * Where `pouch_slot` finds the live pouch, `at`, and its bound: pouch-slots.c moves W and
+     * writes the bound for its slots (and the bow's marker).
+     */
+    setLivePouch: (at: number, slots = 24) => {
+      livePouch = at;
+      bound = slots + 1;
+    },
+    /**
      * The game's item use looking at the pouch slot in hand (hook 8, the site Dry's call has):
-     * what the blob answered with, or null where it left the game's own call to run.
+     * what the blob answered with, or null where the game's own slot is what it gets (the
+     * blob's call of it, or the game's own call).
      */
     useSlot: (slot: number) => {
       const m = 0x09b20000;
       cpu.write(m, Buffer.alloc(0x38));
+      cpu.setU32(m, SAVE);
       cpu.setU32(m + 4, slot);
       cpu.setU32(m + 24, EXTERNS.rf_pact_dry_site);
+      cpu.setU32(m + 28, POUCH_SLOT_FN);
       cpu.call(blob.symbols.get("rf_hook8")!, [m]);
       if (!cpu.u32(m + 32)) return null;
       const at = cpu.u32(m + 36);
+      if (at === slotAt(slot)) return null;
       return { item: cpu.u16(at), count: cpu.u16(at + 2) };
     },
     /**
@@ -648,12 +689,13 @@ export function quest(
       return { fills: fills.map((f) => f.slice(0, 8)), layer: cpu.u8(HUD + 0x534) };
     },
     /**
-     * The hunter's health change (hook 13) of `delta` on `hunter` (the quest's own by default):
-     * the change the game goes on with.
+     * The hunter's health change (hook 13) of `delta` on `hunter` (the quest's own by default),
+     * called from `ra` (some other code than the red bar's refill by default): the change the
+     * game goes on with.
      */
-    healHook: (delta: number, hunter = HUNTER) => {
+    healHook: (delta: number, hunter = HUNTER, ra = 0x09a70000) => {
       const regs = 0x09b22000;
-      cpu.load(regs, [hunter, delta >>> 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      cpu.load(regs, [hunter, delta >>> 0, 0, 0, 0, ra, 0, 0, 0, 0]);
       cpu.call(blob.symbols.get("rf_hook13")!, [regs]);
       return (cpu.u32(regs + 4) << 16) >> 16;
     },

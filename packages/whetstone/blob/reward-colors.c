@@ -1,7 +1,8 @@
 /*
  * Reward screen categories (baked in): tints each occupied quest reward cell's
- * 22x22 background by where it came from (Quest, Bonus, Capture, Break, Pact)
- * and draws a matching source label above the reward box for the hovered slot.
+ * 22x22 background by where it came from (Quest, Bonus, Capture, Break, Pact,
+ * Elite) and draws a matching source label above the reward box for the
+ * hovered slot.
  * See src/patches/reward-colors.ts, which finds every address per disc.
  *
  * Hooks (hook 8):
@@ -19,7 +20,8 @@
  *   source label box beside the Zenny box for the hovered slot.
  * - reward_grid's last call, after the icons and the cursor (the same
  *   function with 0): stamps a snout over the rewards Poogie's luck made
- *   rarer (rf_reward_picked, from poogie.c's picker).
+ *   rarer (rf_reward_picked, from poogie.c's picker), and a purple gem over
+ *   an elite's draws (rf_reward_elite_draws, from elite.c).
  *
  * Mod-added rewards (Elder Hoard in perks-fortune.c, Hunter's Pact in pact.c)
  * run in RF_HOOK_REWARDS after the sort and tag their slots via rf_reward_tag.
@@ -39,9 +41,6 @@ extern const u8 rf_reward_grid_end_site[];  /* hook 8 site: reward_grid's last c
 /* Save's reward box: 32 slots of { u16 item, s16 amount }. */
 #define SLOTS 32
 #define QUEST_SLOTS 16
-
-/* Quest object's reward table pointer and main-table kind. */
-#define TABLE_MAIN 0x8000
 
 /* HUD object fields for the reward screen (send-all.c). */
 #define STATE_TAKE 1
@@ -69,32 +68,25 @@ extern const u8 rf_reward_grid_end_site[];  /* hook 8 site: reward_grid's last c
 #define SWATCH_Y 12
 #define SWATCH_SIZE 8
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u16 line_h;
-  u8 pad[2];
-} rf_rect;
-
 static const rf_rect label_rect = {
     LABEL_X, LABEL_Y, LABEL_W, LABEL_H, 14, 14, 0, 0, LABEL_X + 20, 10, 16, {0},
 };
 
 /* Indexed by the colour-blind mode (colour-blind.c), then RF_REWARD_* (0 unused). */
-static const u8 tints[3][6][3] = {
+static const u8 tints[3][7][3] = {
     {
         {0, 0, 0},
         {0x40, 0x80, 0xd0}, /* Quest: steel blue */
         {0xd8, 0xa8, 0x20}, /* Bonus: gold */
         {0x30, 0xb8, 0x60}, /* Capture: emerald green */
         {0xe0, 0x68, 0x20}, /* Break: orange */
-        {0xb8, 0x38, 0xd8}, /* Pact: purple/magenta */
+        {0xb0, 0x00, 0x40}, /* Pact: crimson */
+        {0xb8, 0x38, 0xd8}, /* Elite: purple */
     },
-    /* Red-green: the same five, further apart in lightness. */
-    {{0, 0, 0}, {0x20, 0x58, 0xe8}, {0xff, 0xe0, 0x40}, {0x58, 0xa8, 0x88}, {0xa0, 0x3c, 0x00}, {0xf0, 0xa8, 0xff}},
+    /* Red-green: the same six, further apart in lightness. */
+    {{0, 0, 0}, {0x20, 0x58, 0xe8}, {0xff, 0xe0, 0x40}, {0x58, 0xa8, 0x88}, {0xa0, 0x3c, 0x00}, {0x90, 0x08, 0x70}, {0xf0, 0xa8, 0xff}},
     /* Blue-yellow. */
-    {{0, 0, 0}, {0x2c, 0x58, 0xe0}, {0xff, 0xd8, 0x50}, {0x50, 0xc8, 0x70}, {0xe0, 0x40, 0x10}, {0xc8, 0x78, 0xf0}},
+    {{0, 0, 0}, {0x2c, 0x58, 0xe0}, {0xff, 0xd8, 0x50}, {0x50, 0xc8, 0x70}, {0xe0, 0x40, 0x10}, {0x88, 0x30, 0x58}, {0xc8, 0x78, 0xf0}},
 };
 
 /*
@@ -135,13 +127,50 @@ static const u8 snout[][4] = {
 #undef N
 #undef S
 
-static const char *const labels[6] = {
+/*
+ * An elite's gem, stamped on a cell's top-left corner over the icon, clear of
+ * the snout: a 7x7 purple diamond, as runs as the snout's:
+ *
+ *   ...O...
+ *   ..OLO..
+ *   .OLCCO.
+ *   OLCCCSO
+ *   .OCCSO.
+ *   ..OSO..
+ *   ...O...
+ */
+#define GEM_X 1
+#define GEM_Y 1
+enum { GEM_OUTLINE, GEM_LIGHT, GEM_FACE, GEM_SHADE };
+static const u8 gem_colours[4][3] = {
+    {0x2c, 0x0c, 0x40}, {0xe0, 0xb8, 0xff}, {0xa8, 0x48, 0xe8}, {0x70, 0x28, 0xa8},
+};
+#define O GEM_OUTLINE
+#define L GEM_LIGHT
+#define C GEM_FACE
+#define S GEM_SHADE
+static const u8 gem[][4] = {
+    {3, 0, 1, O},                                                     /* ...O... */
+    {2, 1, 1, O}, {3, 1, 1, L}, {4, 1, 1, O},                         /* ..OLO.. */
+    {1, 2, 1, O}, {2, 2, 1, L}, {3, 2, 2, C}, {5, 2, 1, O},           /* .OLCCO. */
+    {0, 3, 1, O}, {1, 3, 1, L}, {2, 3, 3, C}, {5, 3, 1, S}, {6, 3, 1, O}, /* OLCCCSO */
+    {1, 4, 1, O}, {2, 4, 2, C}, {4, 4, 1, S}, {5, 4, 1, O},           /* .OCCSO. */
+    {2, 5, 1, O}, {3, 5, 1, S}, {4, 5, 1, O},                         /* ..OSO.. */
+    {3, 6, 1, O},                                                     /* ...O... */
+};
+#undef O
+#undef L
+#undef C
+#undef S
+
+static const char *const labels[7] = {
     0,
     "~C22Quest Reward~C00",
     "~C05Bonus Reward~C00",
     "~C03Capture Reward~C00",
     "~C11Break Reward~C00",
-    "~C16Pact Reward~C00",
+    "~C13Pact Reward~C00",
+    "~C16Elite Reward~C00",
 };
 
 static u8 *save;
@@ -157,6 +186,8 @@ static u16 pending_item;
 static u8 active;
 static u8 rolling;
 static u8 main_done;
+static u8 main_draw;    /* the main table's draws so far in this roll */
+static u16 elite_draws; /* bit k: the main table's kth draw is an elite's (elite.c) */
 
 static void reset_roll(void) {
   for (u32 k = 0; k < SLOTS; k++) {
@@ -166,12 +197,13 @@ static void reset_roll(void) {
   }
   rolling = 1;
   main_done = 1;
+  main_draw = 0;
   pending_lucky = 0;
   if (rf_in_ram(rf_reward_quest)) {
     const u8 *q = *rf_reward_quest;
     if (rf_in_ram(q)) {
       const u16 *tables = *(const u16 *const *)(q + QUEST_REWARDS);
-      if (rf_in_ram(tables) && tables[0] == TABLE_MAIN) main_done = 0;
+      if (rf_in_ram(tables) && tables[0] == REWARDS_MAIN) main_done = 0;
     }
   }
   forced_first = !main_done;
@@ -199,7 +231,7 @@ static void mirror_sort(u16 *items, u32 from, u32 to) {
 }
 
 static void tag(u32 slot, u8 category, int take_luck) {
-  if (slot >= SLOTS || category > RF_REWARD_PACT || !save) return;
+  if (slot >= SLOTS || category > RF_REWARD_ELITE || !save) return;
   cat[slot] = category;
   slot_item[slot] = *(const u16 *)(save + SAVE_REWARDS + slot * 4);
   lucky[slot] = take_luck && pending_lucky && pending_item == slot_item[slot];
@@ -232,6 +264,8 @@ void rf_reward_picked(const u16 *quantity, u32 item, u32 is_lucky) {
 
 u8 rf_reward_category(u32 slot) { return slot < SLOTS ? cat[slot] : 0; }
 
+void rf_reward_elite_draws(u32 draws) { elite_draws = (u16)draws; }
+
 static const struct rf_reward_grid stock_grid = {GRID_X, GRID_Y, GRID_STEP_X, GRID_STEP_Y, GRID_CELL, 8};
 
 void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats, const u16 *slots, u32 n,
@@ -242,7 +276,7 @@ void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats, con
   const u32 alpha = dim ? TINT_ALPHA_DIM : TINT_ALPHA;
   for (u32 k = 0; k < n; k++) {
     const u8 c = cats[k];
-    if (!slots[k * 2] || !c || c > RF_REWARD_PACT) continue;
+    if (!slots[k * 2] || !c || c > RF_REWARD_ELITE) continue;
     const u32 x = g->x + (k % g->cols) * g->step_x;
     const u32 y = g->y + (k / g->cols) * g->step_y;
     rf_call9(rf_fill, (u32)hud, x, y, g->cell, g->cell, tint_rgb[c][0], tint_rgb[c][1],
@@ -250,9 +284,9 @@ void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats, con
   }
   if (hovered < 0 || (u32)hovered >= n || state < STATE_TAKE || state > STATE_SWAP) return;
   const u8 c = cats[hovered];
-  if (!slots[hovered * 2] || !c || c > RF_REWARD_PACT || !labels[c]) return;
+  if (!slots[hovered * 2] || !c || c > RF_REWARD_ELITE || !labels[c]) return;
   const u32 la = dim ? LABEL_ALPHA_DIM : LABEL_ALPHA;
-  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &label_rect, labels[c], la);
+  rf_draw_window(hud, &label_rect, labels[c], la);
   rf_call9(rf_fill, (u32)hud, SWATCH_X, SWATCH_Y, SWATCH_SIZE, SWATCH_SIZE, tint_rgb[c][0],
            tint_rgb[c][1], tint_rgb[c][2], la);
 }
@@ -284,20 +318,33 @@ static void draw_grid(u8 *hud) {
   rf_reward_tint(hud, &stock_grid, cat, box, SLOTS, hud[HUD_CURSOR]);
 }
 
-/* Poogie's snout on each reward its luck made rarer, over the icons and the cursor. */
+/* Draws a stamp's runs ({x, y, width, colour}) at (x, y). */
+static void stamp(u8 *hud, u32 x, u32 y, const u8 (*runs)[4], u32 n, const u8 (*colours)[3], u32 alpha) {
+  for (u32 r = 0; r < n; r++) {
+    const u8 *run = runs[r];
+    const u8 *rgb = colours[run[3]];
+    rf_call9(rf_fill, (u32)hud, x + run[0], y + run[1], run[2], 1, rgb[0], rgb[1], rgb[2], alpha);
+  }
+}
+
+/*
+ * Over the icons and the cursor: Poogie's snout on each reward its luck made
+ * rarer, and an elite's gem on each of its draws.
+ */
 static void draw_stamps(u8 *hud) {
   const u16 *box = shown_box(hud);
   if (!box) return;
   const u32 alpha = hud[HUD_STATE] == STATE_SWAP ? LABEL_ALPHA_DIM : LABEL_ALPHA;
   for (u32 k = 0; k < SLOTS; k++) {
-    if (!lucky[k] || !box[k * 2]) continue;
-    const u32 x = GRID_X + (k % 8) * GRID_STEP_X + STAMP_X;
-    const u32 y = GRID_Y + (k / 8) * GRID_STEP_Y + STAMP_Y;
-    for (u32 r = 0; r < sizeof snout / sizeof snout[0]; r++) {
-      const u8 *run = snout[r];
-      const u8 *rgb = snout_colours[run[3]];
-      rf_call9(rf_fill, (u32)hud, x + run[0], y + run[1], run[2], 1, rgb[0], rgb[1], rgb[2],
-               alpha);
+    if (!box[k * 2]) continue;
+    const u32 x = GRID_X + (k % 8) * GRID_STEP_X;
+    const u32 y = GRID_Y + (k / 8) * GRID_STEP_Y;
+    if (cat[k] == RF_REWARD_ELITE) {
+      stamp(hud, x + GEM_X, y + GEM_Y, gem, sizeof gem / sizeof gem[0], gem_colours, alpha);
+    }
+    if (lucky[k]) {
+      stamp(hud, x + STAMP_X, y + STAMP_Y, snout, sizeof snout / sizeof snout[0], snout_colours,
+            alpha);
     }
   }
 }
@@ -316,7 +363,11 @@ static void menu(u8 *arg) {
     const s32 roll = (s32)(r & 0x1f);
     if (roll < threshold) {
       const u32 slot = m->s2 >> 2;
-      if (slot < QUEST_SLOTS) cat[slot] = main_done ? RF_REWARD_BONUS : RF_REWARD_QUEST;
+      if (slot < QUEST_SLOTS) {
+        const int elite = !main_done && main_draw < 16 && ((elite_draws >> main_draw) & 1);
+        cat[slot] = main_done ? RF_REWARD_BONUS : elite ? RF_REWARD_ELITE : RF_REWARD_QUEST;
+      }
+      if (!main_done) main_draw++;
       /* The main table's first passing draw is its forced pick's. */
       if (forced_first && forced_slot == NO_SLOT && !main_done && slot < QUEST_SLOTS) {
         forced_slot = (u8)slot;
@@ -359,6 +410,8 @@ static void menu(u8 *arg) {
       active = 1;
     }
     rolling = 0;
+    /* The quest's one roll is made: the next quest's elites start afresh. */
+    elite_draws = 0;
     return;
   }
 
@@ -380,9 +433,10 @@ static void menu(u8 *arg) {
 
 static void pad(u8 *ctrl) {
   (void)ctrl;
-  if ((active || rolling) && !rf_game_task_loaded()) {
+  if ((active || rolling || elite_draws) && !rf_game_task_loaded()) {
     active = 0;
     rolling = 0;
+    elite_draws = 0;
   }
 }
 
@@ -395,6 +449,8 @@ void rf_reward_colors_init(u32 reason, u8 *s) {
   forced_first = 0;
   forced_slot = NO_SLOT;
   pending_lucky = 0;
+  main_draw = 0;
+  elite_draws = 0;
   for (u32 k = 0; k < SLOTS; k++) {
     cat[k] = 0;
     lucky[k] = 0;

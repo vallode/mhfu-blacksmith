@@ -37,6 +37,7 @@ export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
     this.db = new DatabaseSync(path);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA busy_timeout = 1000;
       CREATE TABLE IF NOT EXISTS hunters (
         id TEXT PRIMARY KEY,
         key BLOB NOT NULL,

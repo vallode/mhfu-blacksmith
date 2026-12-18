@@ -22,7 +22,7 @@ import { codeSegment, findUnique, jumpTarget, masked, maskImmediates } from "./m
 import { findTextExterns } from "./hud-text.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { findNetManager } from "./hall-marks.js";
-import { findGhostNet, wordsOf } from "./village-ghosts.js";
+import { findGhostNet, netExterns, wordsOf } from "./village-ghosts.js";
 
 const TITLE = "Hunter marks";
 
@@ -80,14 +80,7 @@ export const hunterMarks: LoaderFeature = {
       externs: {
         rf_marks_cap: icon.cap,
         rf_fill: text.rf_fill!,
-        rf_marks_state: net.rf_ghost_net!,
-        rf_marks_online: net.rf_ghost_online!,
-        rf_marks_link: net.rf_ghost_link!,
-        rf_marks_pdp_create: net.rf_ghost_pdp_create!,
-        rf_marks_pdp_delete: net.rf_ghost_pdp_delete!,
-        rf_marks_pdp_send: net.rf_ghost_pdp_send!,
-        rf_marks_pdp_recv: net.rf_ghost_pdp_recv!,
-        rf_marks_ether: net.rf_ghost_ether!,
+        ...netExterns(net),
         rf_marks_players: extra.externs.rf_extra_players!,
         rf_marks_units: extra.externs.rf_extra_units!,
         rf_marks_members: members,

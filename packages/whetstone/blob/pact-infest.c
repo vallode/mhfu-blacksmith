@@ -63,8 +63,7 @@ __attribute__((weak)) extern const u32 rf_pact_spawn_fn[];
  */
 #define INFEST_INDEX 0x100
 
-/* The file's header: its spawn sets; and a trigger's kind (H_OBJECTIVES, pact.c) for a monster. */
-#define H_SMALL 0x18
+/* The file's header: its spawn sets; and a trigger's kind (H_TRIGGERS, pact.c) for a monster. */
 #define TRIGGER_MONSTER 1
 /* The quest object: the spawn sets, and the set in use. */
 #define Q_SMALL_SETS 0x718
@@ -184,7 +183,7 @@ static int lists_stage(u8 *file, u32 list, u32 stage, u32 bound) {
 
 /* The header's spawn sets' offset, or 0 for none (or none that can be read). */
 static u32 small_sets(const u8 *header) {
-  const u32 small = *(const u32 *)(header + H_SMALL);
+  const u32 small = *(const u32 *)(header + QFILE_SMALL);
   return small >= 0x80 && small < QUEST_BYTES && !(small & 3) ? small : 0;
 }
 
@@ -226,17 +225,23 @@ static int is_siege(u8 *header) {
  */
 static int infest_fits(u8 *header) {
   if (!infest_spawn_found() || !infest_data()) return 0;
-  const u32 id = *(u16 *)(header + H_QUEST_ID), rank = header[H_RANK];
+  const u32 id = *(u16 *)(header + QFILE_ID), rank = header[QFILE_RANK];
   /* The Training School's and the Challenge quests' own setups, and the quests of no rank. */
   if ((id >= TRAINING_FIRST && id < TRAINING_END) || (id >= CHALLENGE_FIRST && id < CHALLENGE_END) || rank == 3 || rank == 4) return 0;
   /* Nor Snappy Litter!, whose pack needs the free slots, nor an endless hunt, as Added monster leaves them be. */
   if ((rf_endless_on && rf_endless_on()) || (rf_overrun_on && rf_overrun_on())) return 0;
   if (is_siege(header)) return 0;
+  /*
+   * Not beside a held Added monster, whose model and sound are loaded taken
+   * or not: its room was measured against the quest's own small monsters
+   * (pact-added.c, tracks_room), and Infested's are others, and more.
+   */
+  if (added.phase == ADDED_HELD) return 0;
   for (u32 g = 0; g < 2; g++) {
-    const u32 flags = *(u32 *)(header + H_GOALS + g * 8), em = *(u16 *)(header + H_GOALS + g * 8 + 4);
-    if ((flags & 3) == GOAL_HUNT && em > 0 && em < SPECIES && !rf_em_is_large(rf_em_chunks, em)) return 0;
+    const u32 em = goal_em(header, g);
+    if (em > 0 && em < SPECIES && !rf_em_is_large(rf_em_chunks, em)) return 0;
     /* Nor a trigger's: kills of a small monster that let something out (a goal's delivery, on quests 10 and 1018). */
-    const u32 kind = *(u32 *)(header + H_OBJECTIVES + g * 8), tem = *(u16 *)(header + H_OBJECTIVES + g * 8 + 4);
+    const u32 kind = *(u32 *)(header + H_TRIGGERS + g * 8), tem = *(u16 *)(header + H_TRIGGERS + g * 8 + 4);
     if (kind == TRIGGER_MONSTER && tem > 0 && tem < SPECIES && !rf_em_is_large(rf_em_chunks, tem)) return 0;
   }
   const u32 map = header[H_MAP], camp = infest_camp(map);
@@ -360,7 +365,7 @@ static void infest_seal(u8 *q) {
   /* No swap where a goal is a delivery: what's asked for may be the herbivores'. */
   infest_to = (u16)infest_hunter(map);
   for (u32 g = 0; g < 2; g++) {
-    if ((*(u32 *)(header + H_GOALS + g * 8) & 3) == GOAL_DELIVERY_FILE) infest_to = 0;
+    if ((*(u32 *)(header + QFILE_GOAL + g * 8) & 3) == GOAL_DELIVERY_FILE) infest_to = 0;
   }
   infest_later = 0;
   u32 sets[INFEST_SETS];

@@ -89,11 +89,12 @@ u32 rf_pouch_stashing(void);
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 
-#define GAME_SLOTS 24
 #define GAME_PAGES 3 /* of 8 slots */
 #define TOWN_FREE 0
+/* pouch_slot's `ori $at, $at, …` (its whole code is matched), less its offset. */
+#define ORI_AT 0x34210000
 
-static u16 stash[RF_POUCH_MAX - GAME_SLOTS][2];
+static u16 stash[RF_POUCH_MAX - POUCH_SLOTS][2];
 static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
 static u8 checked; /* this quest's stash test is done */
 static u8 *save_at;
@@ -107,42 +108,56 @@ static u8 *hud_at;    /* the quest's HUD, from its frame */
 static u32 eaten;     /* a button kept from the game until it's let go */
 static u8 combining; /* the START menu's Combine ran since the last pad read */
 static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
+static u32 eboot_at; /* the slots and the pages the EBOOT's bounds have, 0 for not known */
+static u32 quest_at; /* the same for game_task's, this time it's in */
 
-/* A stack's most, and the Item Box's slots. */
+/* A stack's most. */
 #define STACK 99
-#define BOX_SLOTS 1000
 
 /* The START menus' Combine entry (combine.c's). */
 #define COMBINE_ENTRY 1
-/* The Item Box: {u16 item, s16 amount} a slot. */
-#define SAVE_BOX 0x3428
 
 static u32 slots(void) {
   u32 n = (u32)rf_pouch_slots;
   if (!n) {
     const u8 owned = rf_save_data()->pouch_perks;
-    n = GAME_SLOTS + 8 * ((owned & 1) + ((owned >> 1) & 1) + ((owned >> 2) & 1));
+    n = POUCH_SLOTS + 8 * ((owned & 1) + ((owned >> 1) & 1) + ((owned >> 2) & 1));
   }
-  return n < GAME_SLOTS ? GAME_SLOTS : n > RF_POUCH_MAX ? RF_POUCH_MAX : n;
+  return n < POUCH_SLOTS ? POUCH_SLOTS : n > RF_POUCH_MAX ? RF_POUCH_MAX : n;
 }
+
+/*
+ * A word PPSSPP's JIT put in the game's code: before 2026-10-11 (every Android build players
+ * run) it writes one over the first word of each block it compiles, so a bound at a loop's head
+ * or a function's start reads back as one once the game has run it.
+ */
+static int emuhack(u32 word) { return (word & 0xfc000000) == 0x68000000; }
 
 /* Whether a site holds the game's instruction, with its bound or one this wrote. */
 static int is_bound(const u32 *site) {
   const u32 now = *(const u32 *)site[0], game = site[1];
   const u32 bound = game & 0xffff, imm = now & 0xffff;
-  return (now & 0xffff0000) == (game & 0xffff0000) && imm >= bound && imm <= bound + RF_POUCH_MAX - GAME_SLOTS;
+  return (now & 0xffff0000) == (game & 0xffff0000) && imm >= bound && imm <= bound + RF_POUCH_MAX - POUCH_SLOTS;
 }
 
-/* Writes each site's bound for `n` slots (the pages are always the slots'); whether any word changed. */
-static int write_bounds(const u32 *site, u32 n) {
+/*
+ * Writes each site's bound for `n` slots (the pages are always the slots'), unless `*done`
+ * says they're written already; whether any word changed. A JIT's word stands for whatever
+ * is under it, so that site is written from the game's, and counts as changed.
+ */
+static int write_bounds(const u32 *site, u32 n, u32 *done) {
+  const u32 key = n | slots() << 8;
+  if (*done == key) return 0;
+  *done = key;
   int changed = 0;
   for (; site[0]; site += 2) {
-    if (!is_bound(site)) continue;
     u32 *w = (u32 *)site[0];
+    if (!is_bound(site) && !emuhack(*w)) continue;
     const u32 bound = site[1] & 0xffff;
-    const u32 want = bound == GAME_PAGES ? slots() / 8 : bound + n - GAME_SLOTS;
-    if ((*w & 0xffff) == want) continue;
-    *w = (*w & 0xffff0000) | want;
+    const u32 want = bound == GAME_PAGES ? slots() / 8 : bound + n - POUCH_SLOTS;
+    const u32 word = (site[1] & 0xffff0000) | want;
+    if (*w == word) continue;
+    *w = word;
     changed = 1;
   }
   return changed;
@@ -153,13 +168,18 @@ static void flush(void) {
   sceKernelIcacheInvalidateAll();
 }
 
-/* Whether game_task's code is in (lobby_task's shares its address). */
+/*
+ * Whether game_task's code is in (lobby_task's shares its address): each site the game's or
+ * a JIT's word, and one at least the game's.
+ */
 static int quest_in(void) {
   if (!rf_pouch_quest[0]) return 0;
+  int seen = 0;
   for (const u32 *site = rf_pouch_quest; site[0]; site += 2) {
-    if (!is_bound(site)) return 0;
+    if (is_bound(site)) seen = 1;
+    else if (!emuhack(*(const u32 *)site[0])) return 0;
   }
-  return 1;
+  return seen;
 }
 
 /* W: rf_init sets the save data up before any feature's init. */
@@ -171,16 +191,16 @@ static u16 (*saved(void))[2] { return (u16(*)[2])(save_at + SAVE_POUCH); }
 /* Points pouch_slot at W's slot `k`: `lui 6` and this `ori`. */
 static void point(u32 k) {
   const u32 low = (u32)((u8 *)live() - save_at) - 0x60000 + k * 4;
-  *rf_pouch_ori = (*rf_pouch_ori & 0xffff0000) | (low & 0xffff);
+  *rf_pouch_ori = ORI_AT | (low & 0xffff);
 }
 
 /* Moves the town's window to slot `to`: P's 24 back into W, then W's from `to` into P. */
 static void shift(u32 to) {
   u16(*w)[2] = live(), (*p)[2] = saved();
-  for (u32 k = 0; k < GAME_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
+  for (u32 k = 0; k < POUCH_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
   off = to;
   rf_save_data()->pouch_window = (u8)off;
-  for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
+  for (u32 k = 0; k < POUCH_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
   point(off);
   flush();
 }
@@ -201,7 +221,7 @@ static int holds(const u16 *s) { return s[0] && (s16)s[1] > 0 && s[1] <= STACK; 
 
 /* In town, the pouch's slot `k` as the town has it: P for the window's, W for the rest. */
 static u16 *town_slot(u32 k) {
-  return k >= off && k < off + GAME_SLOTS ? saved()[k - off] : live()[k];
+  return k >= off && k < off + POUCH_SLOTS ? saved()[k - off] : live()[k];
 }
 
 /* In town, how many of `item` every slot of the pouch holds. */
@@ -221,7 +241,7 @@ static u32 total(u32 item) {
  */
 static u32 spend(u32 item, u32 amount) {
   s32 first = -1;
-  for (u32 k = 0; k < GAME_SLOTS && first < 0; k++) {
+  for (u32 k = 0; k < POUCH_SLOTS && first < 0; k++) {
     if (saved()[k][0] == item) first = (s32)(off + k);
   }
   const u32 has = first < 0 ? 0 : (u32)(s16)town_slot((u32)first)[1];
@@ -240,9 +260,9 @@ static u32 spend(u32 item, u32 amount) {
 
 /* One slot into the Item Box: onto stacks of it first, then a free slot; what doesn't fit stays. */
 static void to_box(u16 *slot) {
-  u16(*box)[2] = (u16(*)[2])(save_at + SAVE_BOX);
+  u16(*box)[2] = (u16(*)[2])(save_at + SAVE_ITEM_BOX);
   for (u32 pass = 0; pass < 2; pass++) {
-    for (u32 s = 0; s < BOX_SLOTS && slot[1]; s++) {
+    for (u32 s = 0; s < ITEM_BOX_SLOTS && slot[1]; s++) {
       if (pass == 0 ? box[s][0] != slot[0] || box[s][1] >= STACK : box[s][0] != 0) continue;
       if (!box[s][0]) box[s][1] = 0;
       box[s][0] = slot[0];
@@ -276,8 +296,6 @@ static void fold(u32 n) {
 }
 
 /* The hunter's slots of W the game's sort keeps selected (its item found again after). */
-#define HUD_HUNTER 0x530
-#define HUNTER_SLOT 0x648 /* u16 */
 #define HUNTER_BAR 0x686  /* u16, 0xFF for none */
 #define HUNTER_PICK 0x5f6 /* u8, 0xFF for none */
 #define NO_SLOT 0xff
@@ -299,18 +317,18 @@ static u32 slot_of(u16 (*w)[2], u32 n, u32 item) {
  */
 static void sort_all(int from_p) {
   const u32 n = slots();
-  if (n == GAME_SLOTS) return;
+  if (n == POUCH_SLOTS) return;
   u16(*w)[2] = live(), (*p)[2] = saved();
   const int town = !quest_in();
   if (town && from_p) {
-    for (u32 k = 0; k < GAME_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
+    for (u32 k = 0; k < POUCH_SLOTS; k++) w[off + k][0] = p[k][0], w[off + k][1] = p[k][1];
   }
   u8 *h = 0;
   u32 items[3] = {0, 0, 0};
   if (!town && hud_at && rf_in_ram_words(hud_at)) h = *(u8 **)(hud_at + HUD_HUNTER);
   if (h && !rf_in_ram_words(h)) h = 0;
   if (h) {
-    const u32 at[3] = {*(u16 *)(h + HUNTER_SLOT), *(u16 *)(h + HUNTER_BAR) & 0xff, h[HUNTER_PICK]};
+    const u32 at[3] = {*(u16 *)(h + HUNTER_POUCH_SLOT), *(u16 *)(h + HUNTER_BAR) & 0xff, h[HUNTER_PICK]};
     for (u32 k = 0; k < 3; k++) items[k] = at[k] < n ? w[at[k]][0] : 0;
   }
   u32 kept = 0;
@@ -342,12 +360,12 @@ static void sort_all(int from_p) {
     const u32 slot = items[0] ? slot_of(w, n, items[0]) : n;
     const u32 bar = items[1] ? slot_of(w, n, items[1]) : n;
     const u32 pick = items[2] ? slot_of(w, n, items[2]) : n;
-    if (slot < n) *(u16 *)(h + HUNTER_SLOT) = (u16)slot;
+    if (slot < n) *(u16 *)(h + HUNTER_POUCH_SLOT) = (u16)slot;
     if (bar < n) *(u16 *)(h + HUNTER_BAR) = (u16)bar;
     if (pick < n) h[HUNTER_PICK] = (u8)pick;
   }
   if (town) {
-    for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
+    for (u32 k = 0; k < POUCH_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];
   }
 }
 
@@ -362,7 +380,7 @@ static void resized(void) {
   const u32 n = slots();
   if (n == had) return;
   if (n < had) {
-    if (off + GAME_SLOTS > n) shift(n - GAME_SLOTS);
+    if (off + POUCH_SLOTS > n) shift(n - POUCH_SLOTS);
     fold(n);
   } else {
     u16(*w)[2] = live();
@@ -376,11 +394,11 @@ static void resized(void) {
 /* The slot holding `item` (0: an empty one), the window's first; or -1. */
 static s32 find(u32 item) {
   const u16(*w)[2] = live(), (*p)[2] = saved();
-  for (u32 k = 0; k < GAME_SLOTS; k++) {
+  for (u32 k = 0; k < POUCH_SLOTS; k++) {
     if (p[k][0] == item) return (s32)(off + k);
   }
   for (u32 k = 0; k < slots(); k++) {
-    if ((k < off || k >= off + GAME_SLOTS) && w[k][0] == item) return (s32)k;
+    if ((k < off || k >= off + POUCH_SLOTS) && w[k][0] == item) return (s32)k;
   }
   return -1;
 }
@@ -391,29 +409,32 @@ static s32 find(u32 item) {
  * room, then its buy) sees all the slots.
  */
 static void seek(u32 item) {
-  if (wide || slots() == GAME_SLOTS || quest_in()) return;
+  if (wide || slots() == POUCH_SLOTS || quest_in()) return;
   s32 at = find(item);
   if (at < 0 && item) at = find(0);
-  if (at < 0 || (at >= off && at < off + GAME_SLOTS)) return;
+  if (at < 0 || (at >= off && at < off + POUCH_SLOTS)) return;
   /* The nearest window with it: from its page down, or up to end with it. */
-  const u32 to = at < off ? (u32)at / 8 * 8 : ((u32)at - GAME_SLOTS + 8) / 8 * 8;
+  const u32 to = at < off ? (u32)at / 8 * 8 : ((u32)at - POUCH_SLOTS + 8) / 8 * 8;
   shift(to);
 }
 
 /* A quest's bounds, the window back at 0 for it, when game_task is in. */
 static void quest_bounds(void) {
-  if (!quest_in()) return;
+  if (!quest_in()) {
+    quest_at = 0;
+    return;
+  }
   if (off) shift(0);
-  const int eboot = write_bounds(rf_pouch_eboot, slots());
-  if (write_bounds(rf_pouch_quest, slots()) | eboot) flush();
+  const int eboot = write_bounds(rf_pouch_eboot, slots(), &eboot_at);
+  if (write_bounds(rf_pouch_quest, slots(), &quest_at) | eboot) flush();
 }
 
 /* Moves slots 24 on to `stash`, empty, unless they're there already. */
 static void stash_extra(void) {
   if (stashed) return;
   u16(*w)[2] = live();
-  for (u32 k = GAME_SLOTS; k < slots(); k++) {
-    stash[k - GAME_SLOTS][0] = w[k][0], stash[k - GAME_SLOTS][1] = w[k][1];
+  for (u32 k = POUCH_SLOTS; k < slots(); k++) {
+    stash[k - POUCH_SLOTS][0] = w[k][0], stash[k - POUCH_SLOTS][1] = w[k][1];
     w[k][0] = w[k][1] = 0;
   }
   stashed = 1;
@@ -421,8 +442,8 @@ static void stash_extra(void) {
 
 static void unstash_extra(void) {
   u16(*w)[2] = live();
-  for (u32 k = GAME_SLOTS; k < slots(); k++) {
-    w[k][0] = stash[k - GAME_SLOTS][0], w[k][1] = stash[k - GAME_SLOTS][1];
+  for (u32 k = POUCH_SLOTS; k < slots(); k++) {
+    w[k][0] = stash[k - POUCH_SLOTS][0], w[k][1] = stash[k - POUCH_SLOTS][1];
   }
   stashed = 0;
 }
@@ -431,7 +452,11 @@ static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
   if (off) shift(0);
   if (l->phase == RF_LOAD_DEPART) checked = 0;
-  if (l->phase != RF_LOAD_ACCEPT) quest_bounds();
+  /* game_task's code may be new from the disc, with the game's bounds. */
+  if (l->phase != RF_LOAD_ACCEPT) {
+    quest_at = 0;
+    quest_bounds();
+  }
 }
 
 static void frame(u8 *hud) {
@@ -450,13 +475,13 @@ static void header(u8 *arg) {
   }
   if (m->handled) return;
   if (m->game == rf_pouch_count) {
-    if (slots() == GAME_SLOTS || quest_in()) return;
+    if (slots() == POUCH_SLOTS || quest_in()) return;
     m->result = (s32)total(m->args[1] & 0xffff);
     m->handled = 1;
     return;
   }
   if (m->game == rf_pouch_spend) {
-    if (slots() == GAME_SLOTS || quest_in()) return;
+    if (slots() == POUCH_SLOTS || quest_in()) return;
     m->args[2] = spend(m->args[1] & 0xffff, (u32)(s16)m->args[2]);
     return;
   }
@@ -473,7 +498,7 @@ static void header(u8 *arg) {
     return;
   }
   if (m->game == rf_pouch_take) {
-    const u16 item = *(const u16 *)(save_at + SAVE_BOX + (m->args[1] & 0xffff) * 4);
+    const u16 item = *(const u16 *)(save_at + SAVE_ITEM_BOX + (m->args[1] & 0xffff) * 4);
     if (item) seek(item);
     return;
   }
@@ -499,9 +524,10 @@ static void pad(u8 *ctrl) {
     else eaten = 0;
   }
   if (quest_in()) return;
+  quest_at = 0;
   if (stashed) unstash_extra();
   resized();
-  const u32 last = slots() - GAME_SLOTS;
+  const u32 last = slots() - POUCH_SLOTS;
   /*
    * The START menu's Combine reaches the pouch through pouch_slot alone, as in a quest:
    * the window at 0 and the bounds at the slots while it runs, so its ingredients and
@@ -509,7 +535,7 @@ static void pad(u8 *ctrl) {
    */
   wide = combine && last;
   if (wide && off) shift(0);
-  if (write_bounds(rf_pouch_eboot, wide ? slots() : GAME_SLOTS)) flush();
+  if (write_bounds(rf_pouch_eboot, wide ? slots() : POUCH_SLOTS, &eboot_at)) flush();
   if (!last || wide) {
     shown = 0;
     return;
@@ -561,17 +587,18 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
    * saved): `fold` brings those in.
    */
   u32 at = d->pouch_window;
-  if (at % 8 || at + GAME_SLOTS > RF_POUCH_MAX) at = 0;
+  if (at % 8 || at + POUCH_SLOTS > RF_POUCH_MAX) at = 0;
   u16(*w)[2] = live(), (*p)[2] = (u16(*)[2])(save + SAVE_POUCH);
-  for (u32 k = 0; k < GAME_SLOTS; k++) w[at + k][0] = p[k][0], w[at + k][1] = p[k][1];
+  for (u32 k = 0; k < POUCH_SLOTS; k++) w[at + k][0] = p[k][0], w[at + k][1] = p[k][1];
   fold(slots());
   had = (u8)slots();
   off = 0;
   d->pouch_window = 0;
-  for (u32 k = 0; k < GAME_SLOTS; k++) p[k][0] = w[k][0], p[k][1] = w[k][1];
+  for (u32 k = 0; k < POUCH_SLOTS; k++) p[k][0] = w[k][0], p[k][1] = w[k][1];
   point(0);
   /* Bounds in town (the game's), or a quest's. */
-  write_bounds(rf_pouch_eboot, GAME_SLOTS);
+  eboot_at = quest_at = 0;
+  write_bounds(rf_pouch_eboot, POUCH_SLOTS, &eboot_at);
   flush();
   quest_bounds();
   rf_on(RF_HOOK_QUEST_LOAD, load);

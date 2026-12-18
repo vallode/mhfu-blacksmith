@@ -1,11 +1,16 @@
 /**
- * Renders social-card.png, the 1200×630 picture link previews (Discord,
- * Bluesky, Slack, …) show for the app; every page points og:image at it
- * (head.html) and build.mjs copies it into dist/. It's drawn by the built
- * page itself, its background, font, design tokens and teal frame, with the
- * card's markup in place of the page's, so it follows the site's look. Rerun
- * it after changing that look or the wording below, and commit the PNG.
- * Needs Playwright's Chromium.
+ * Draws the link-preview pictures (Discord, Bluesky, Slack, …), 1200×630:
+ *
+ * - social-card.png: the one the pages show (head.html).
+ * - release-card.jpg: the picture behind each release's own card, which
+ *   build.mjs puts the release's version, day and counts on (release-card.ts).
+ *
+ * Both are Pokke Village at night (social-card-night.webp: PPSSPP at 4x on a
+ * disc with Whetstone's defaults, brightened), under the game's gold chain.
+ * They're drawn by the built page itself, with its font and design tokens and
+ * the card's markup in place of the page's. Rerun it after changing that look
+ * or the wording below, and commit the pictures. Needs Playwright's Chromium
+ * (CHROMIUM picks another build of it).
  *
  *   pnpm social-card
  */
@@ -15,82 +20,79 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sprite } from "./html.js";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(web, "dist");
-const out = path.join(web, "social-card.png");
 execFileSync(process.execPath, ["--import", "tsx", path.join(web, "build.mjs")], {
   stdio: "inherit",
 });
 
-/**
- * A few of the about page's features (index.html), each with its group's
- * sprite, in two rows of three. `scale` shrinks a sprite that fills more of its
- * square than the rest.
- */
-const FEATURES: { icon: string; tint?: string; scale?: number; name: string }[] = [
-  { icon: "binoculars", tint: "gem-cyan", name: "Camera" },
-  { icon: "fluid", tint: "gem-red", name: "HUD" },
+/** What the card lists along its foot, each with its sprite. */
+const FEATURES: { icon: string; tint?: string; name: string }[] = [
+  { icon: "coin", tint: "gem-yellow", name: "Perks" },
+  { icon: "crown-gold", name: "Challenges" },
+  { icon: "helmet", tint: "gem-cyan", name: "Expanded Online" },
   { icon: "sac", tint: "gem-orange", name: "QoL" },
-  { icon: "coin", tint: "gem-yellow", name: "Guild perks" },
-  { icon: "monsters/rathalos", name: "Aggressive monsters" },
-  { icon: "star", tint: "gem-yellow", scale: 0.7, name: "More!" },
 ];
 
-const CARD = `
+const CARDS: Record<string, string> = {
+  "social-card.png": `
 <div class="card">
-  <h1 class="masthead-title card-title">
-    <img class="logomark" src="images/whetstone-icon.png" alt="" />
-    <img class="wordmark" src="images/whetstone.png" alt="Whetstone" />
-  </h1>
-  <p class="card-sub">A Monster Hunter Freedom Unite overhaul mod</p>
-  <hr class="divider card-divider" />
-  <div class="frame card-frame">
-    <ul class="card-features">
-      ${FEATURES.map(
-        ({ icon, tint, scale, name }) =>
-          `<li><span class="icon" style="--icon: url(images/${icon}.png)` +
-          (tint ? `; --tint: var(--color-${tint})` : "") +
-          (scale ? `; scale: ${scale}` : "") +
-          `"></span>${name}</li>`,
-      ).join("")}
-    </ul>
+  <div class="lit"></div>
+  <div class="title">
+    <img src="images/whetstone.png" alt="" />
+    <p>A Monster Hunter Freedom Unite overhaul</p>
   </div>
-  <p class="card-credit">with &lt;3 by Vallode</p>
-</div>`;
+  <ul class="foot">
+    ${FEATURES.map(
+      ({ icon, tint, name }) => `<li>${sprite(icon, tint && `var(--color-${tint})`)}${name}</li>`,
+    ).join("")}
+  </ul>
+</div>`,
+  "release-card.jpg": `
+<div class="card">
+  <div class="lit release"></div>
+  <div class="title release"><img src="images/whetstone.png" alt="" /></div>
+  <div class="foot"></div>
+</div>`,
+};
 
 const STYLE = `
 body { padding: 0; overflow: hidden; }
-body::before { background-color: #1b2016; }
-.card {
-  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; padding-bottom: 6px; background: rgb(0 0 0 / 0.3);
+.card { position: fixed; inset: 0; overflow: hidden; }
+.card::before {
+  content: ""; position: absolute; inset: -50px 0 0; filter: brightness(1.5) saturate(1.3);
+  background: url(night.webp) center top / 1200px auto no-repeat;
 }
-.card-title { margin: 0; display: flex; align-items: center; gap: 26px; }
-.card-title .logomark { width: 68px; height: 68px; image-rendering: pixelated; }
-.card-title .wordmark { width: 784px; height: auto; max-width: none; image-rendering: pixelated; }
-.card-sub {
-  margin: 14px 0 0; font-size: 30px; color: var(--color-parchment);
-  text-shadow: 0.25rem 0.25rem 0 black;
+.lit {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(transparent 70%, rgb(5 8 20 / 0.5) 86%),
+    radial-gradient(ellipse 760px 170px at 50% 31%, rgb(5 8 24 / 0.6) 30%, transparent);
 }
-.card-divider { margin: 28px calc(50% - 50vw) 0; }
-.card-frame {
-  width: 1100px; max-width: none; margin-top: 30px; padding: 28px 30px;
-  display: flex; flex-direction: column; align-items: center;
+.lit.release {
+  background:
+    linear-gradient(rgb(5 8 22 / 0.35), rgb(5 8 22 / 0.35)),
+    radial-gradient(ellipse 760px 260px at 50% 36%, rgb(5 8 24 / 0.75) 40%, transparent);
 }
-.card-features {
-  display: grid; grid-template-columns: repeat(3, auto); column-gap: 64px; row-gap: 18px;
-  margin: 0; padding: 0; list-style: none; white-space: nowrap;
+.card img { display: block; max-width: none; height: auto; image-rendering: pixelated; filter: drop-shadow(0 4px 0 rgb(0 0 0 / 0.7)); }
+.card p { margin: 0; line-height: 1.2; white-space: nowrap; color: #efe9cb; text-shadow: 3px 3px 0 black; }
+.title { position: absolute; inset: 104px 0 auto; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.title img { width: 1120px; }
+.title.release { top: 48px; }
+.title.release img { width: 720px; }
+.title p { font-size: 40px; }
+.foot {
+  position: absolute; inset: auto 0 0; height: 92px; margin: 0; padding: 12px 48px 0; list-style: none;
+  display: flex; align-items: center; justify-content: space-between;
+  background: var(--image-divider-tile) center top / 32px 16px repeat-x, rgb(8 11 22 / 0.88); image-rendering: pixelated;
 }
-.card-features li {
-  display: flex; align-items: center; gap: 14px; font-size: 28px; color: var(--color-parchment);
-  text-shadow: 0.15rem 0.15rem 0 black;
+.foot li {
+  display: flex; align-items: center; gap: 14px; font-size: 34px; white-space: nowrap; color: white;
+  text-shadow: 3px 3px 0 black;
 }
-.card-credit {
-  position: absolute; right: 28px; bottom: 20px; margin: 0; font-size: 20px;
-  color: var(--color-parchment); text-shadow: 0.15rem 0.15rem 0 black;
-}
-.card-features .icon { width: 56px; height: 56px; }
+.foot .icon { width: 48px; height: 48px; }
 `;
 
 const types: Record<string, string> = {
@@ -101,10 +103,11 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 const server = http.createServer((req, res) => {
-  const file = path.join(
-    dist,
-    path.normalize(new URL(req.url ?? "/", "http://x").pathname).replace(/^\/$/, "/index.html"),
-  );
+  const asked = path.normalize(new URL(req.url ?? "/", "http://x").pathname);
+  const file =
+    asked === "/night.webp"
+      ? path.join(web, "social-card-night.webp")
+      : path.join(dist, asked.replace(/^\/$/, "/index.html"));
   try {
     const body = readFileSync(file);
     res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
@@ -117,26 +120,31 @@ await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   // Only the page's look is wanted, not the app.
   await page.route("**/*.js", (route: { abort(): Promise<void> }) => route.abort());
-  await page.goto(url);
-  await page.evaluate(
-    ({ card, style }: { card: string; style: string }) => {
-      document.body.innerHTML = card;
-      const sheet = document.createElement("style");
-      sheet.textContent = style;
-      document.head.append(sheet);
-    },
-    { card: CARD, style: STYLE },
-  );
-  // The sprites are CSS backgrounds, so wait for the network rather than the <img>.
-  await page.waitForLoadState("networkidle");
-  await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: out });
-  console.log(`Wrote ${path.relative(process.cwd(), out)}`);
+  for (const [file, card] of Object.entries(CARDS)) {
+    await page.goto(url);
+    await page.evaluate(
+      ({ card, style }: { card: string; style: string }) => {
+        document.body.innerHTML = card;
+        const sheet = document.createElement("style");
+        sheet.textContent = style;
+        document.head.append(sheet);
+      },
+      { card, style: STYLE },
+    );
+    // The pictures are CSS backgrounds, so wait for the network rather than the <img>.
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: path.join(web, file),
+      ...(file.endsWith(".jpg") ? { type: "jpeg", quality: 90 } : {}),
+    });
+    console.log(`Wrote ${file}`);
+  }
 } finally {
   await browser.close();
   server.close();

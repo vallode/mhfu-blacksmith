@@ -3,8 +3,8 @@
  * blob code is `blob/perks-felyne.c`; this finds each part's calls, the
  * game's addresses and the tables it needs per disc.
  *
- * The first part (`prepareFelyne`, four calls of hook 8): the Comrade's Bell,
- * the comrade's Attack and Defense, and the Kitchen's three steps.
+ * The first part (`prepareFelyne`, three calls of hook 8): the meal's roll
+ * and the comrade's Attack and Defense.
  *
  * What the game does (EU; the JP (FUC) disc's code matches the signatures,
  * at other addresses):
@@ -19,11 +19,6 @@
  *   0x09A86C10 defense). It asks `has_skill(owner, 0xC0)` and adds 0x28
  *   (+40) to the attack, and `has_skill(owner, 0xC1)` and adds 0x3C (+60) to
  *   the defense. Answering those with 1 is the hook.
- * - When a comrade's faint is checked (EU 0x09A87118), it calls the
- *   EBOOT's animation check (EU 0x08864348) on its downed motion (comrade
- *   + 0x324 == 0x44C) and, on a non-zero answer, clears the fainted flag
- *   (+0x15CB) and the revive latch (+0x15D0). Answering that check with 1
- *   for a comrade (its species, +0x1E8, is 0x0C) ends the faint then.
  *
  * The comrade (`prepareFelyneComrade`, three calls of hook 8, all in
  * `game_task`; EU addresses):
@@ -31,7 +26,10 @@
  * - The comrade's init gets the first Active comrade going on the quest from
  *   `record(save)` (EU 0x09A74148, its `jal` 0x09A741BC to 0x08857C38). We
  *   answer it with a copy of that record whose learned skills have the owned
- *   perks' bits ORed in.
+ *   perks' bits ORed in, Comrade's Bell's faint recovery skill (bit 0x20)
+ *   among them: the comrade state machine (EU 0x09A77DF8, state 4 at
+ *   0x09A7826C) resets its heal timer (+0x15FC) to 14 frames a tick instead
+ *   of 20 while that bit is set (tested at EU 0x09A77FBC and 0x09A782A4).
  * - The comrade's attack asks `element(comrade, &type, &value)` (EU
  *   0x09A87C78, `jal` 0x09B9D1D8). Elemental Claws and Status Claws choose
  *   the skill bit, Partner in Arms writes the hunter's weapon's element or
@@ -116,22 +114,6 @@ const COMRADE_CALL = 8;
 const COMRADE = [
   { skill: 0x240500c0, bonus: 0x26100028 },
   { skill: 0x240500c1, bonus: 0x2610003c },
-] as const;
-
-/** The comrade faint's downed-motion check (EU 0x09A87118), masked around its `jal`. */
-export const COMRADE_FAINT_SIGNATURE = [
-  0x24030000, 0x54830000, 0x8fbf0000, 0x96040000, 0x24030000, 0x14830000, 0x00000000, 0x3c020000,
-  0x44820000, 0x26040000, 0x0c000000, 0x00002821, 0x10400000, 0x00000000, 0xa2000000, 0xa2000000,
-];
-/** Where its `jal` is, in words from the window's start. */
-const FAINT_CALL = 10;
-/** The downed state, motion and the flags the game clears on the answer. */
-const FAINT_WORDS = [
-  [-44, 0x908415d0],
-  [-28, 0x96040324],
-  [-24, 0x2403044c],
-  [0x10, 0xa20015cb],
-  [0x14, 0xa20015d0],
 ] as const;
 
 /** The comrade's init record fetch (EU 0x09A7419C), masked. */
@@ -327,7 +309,7 @@ function bytesAt(buf: Buffer, base: number, vaddr: number, size: number): Buffer
 
 export interface Felyne {
   externs: Record<string, number>;
-  /** Its calls of hook 8: the Kitchen roll's rand(), then attack, defense and the faint check. */
+  /** Its calls of hook 8: the Kitchen roll's rand(), then attack and defense. */
   calls: HookCall[];
 }
 
@@ -358,14 +340,14 @@ export function prepareFelyne(
   const task = gameTask.ovl.reader.buf;
   const taskBase = gameTask.ovl.loadBase;
   const taskAt = (vaddr: number) => vaddr - taskBase;
-  const [attack, defense, faint] = findUnique(
+  const [attack, defense] = findUnique(
     task,
     { offset: 0, vaddr: taskBase, size: task.length },
-    [COMRADE_ATTACK_SIGNATURE, COMRADE_DEFENSE_SIGNATURE, COMRADE_FAINT_SIGNATURE],
+    [COMRADE_ATTACK_SIGNATURE, COMRADE_DEFENSE_SIGNATURE],
     maskImmediates,
   );
   const mismatch = "this game's comrade code doesn't match";
-  if (attack == null || defense == null || faint == null) return mismatch;
+  if (attack == null || defense == null) return mismatch;
   const comradeCalls: HookCall[] = [];
   for (const [k, window] of [attack, defense].entries()) {
     const call = window + COMRADE_CALL * 4;
@@ -376,19 +358,10 @@ export function prepareFelyne(
     if (word(task, at + 0x18) !== COMRADE[k]!.bonus) return mismatch;
     comradeCalls.push({ call, target: hasSkill, overlay: gameTask });
   }
-  const faintCall = faint + FAINT_CALL * 4;
-  const faintAt = taskAt(faintCall);
-  if (word(task, faintAt) >>> 26 !== 0x03) return mismatch;
-  if (FAINT_WORDS.some(([offset, w]) => word(task, faintAt + offset) !== w)) return mismatch;
-  const faintTarget = jumpTarget(word(task, faintAt), faintCall);
 
   return {
     externs: {},
-    calls: [
-      { call: meal + KITCHEN_CALL, target: rand, overlay: gameSub },
-      ...comradeCalls,
-      { call: faintCall, target: faintTarget, overlay: gameTask },
-    ],
+    calls: [{ call: meal + KITCHEN_CALL, target: rand, overlay: gameSub }, ...comradeCalls],
   };
 }
 

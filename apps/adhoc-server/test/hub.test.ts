@@ -351,7 +351,7 @@ test("bad logins and protocol errors close the connection", () => {
   assert.equal(bad.closedWith, "bad login");
 });
 
-test("chat: text ends at its first NUL, one message a second, a slow-down line from Server", () => {
+test("chat: text ends at its first NUL, a burst of five then one a second, a slow-down line from Server", () => {
   let now = 0;
   const hub = new Hub({ flushMs: 0, now: () => now });
   const a = player(hub, 1);
@@ -369,17 +369,37 @@ test("chat: text ends at its first NUL, one message a second, a slow-down line f
   assert.equal(got.length, 1 + 64 + 128);
   assert.deepEqual([...got.subarray(1, 6)], [0x68, 0x69, 0, 0, 0]); // nothing after the NUL
   assert.equal(new TextDecoder().decode(got.subarray(65, 67)), "P1");
-  // Too soon: the sender hears from Server, the group hears nothing.
+  // Four more at once: all through, the burst is five.
+  for (let k = 0; k < 4; k++) hub.data(a.ctl, chatIn([0x61 + k]));
+  assert.equal(b.ctl.take().length, 4 * (1 + 64 + 128));
+  assert.equal(a.ctl.take().length, 0);
+  // A sixth too soon: the sender hears from Server, the group hears nothing.
   now = 400;
   hub.data(a.ctl, chatIn([0x78]));
   assert.equal(b.ctl.take().length, 0);
   const slow = a.ctl.take();
   assert.equal(slow[0], OPCODE_CHAT);
   assert.equal(new TextDecoder().decode(slow.subarray(65, 71)), "Server");
-  // The rejected one didn't restart the clock.
+  // A second after the first spend, one more; the rejected one cost nothing.
   now = 1000;
   hub.data(a.ctl, chatIn([0x79]));
   assert.equal(b.ctl.take()[1], 0x79);
+  hub.data(a.ctl, chatIn([0x7a]));
+  assert.equal(b.ctl.take().length, 0);
+  a.ctl.take();
+  // Refills by whole seconds, from where the last refill left off.
+  now = 3500;
+  for (let k = 0; k < 3; k++) hub.data(a.ctl, chatIn([0x30 + k]));
+  assert.equal(b.ctl.take().length, 2 * (1 + 64 + 128));
+  assert.equal(a.ctl.take().length, 1 + 64 + 128);
+  now = 4000;
+  hub.data(a.ctl, chatIn([0x40]));
+  assert.equal(b.ctl.take()[1], 0x40);
+  // Never more than five banked, however long the wait.
+  now = 60000;
+  for (let k = 0; k < 6; k++) hub.data(a.ctl, chatIn([0x50 + k]));
+  assert.equal(b.ctl.take().length, 5 * (1 + 64 + 128));
+  assert.equal(a.ctl.take().length, 1 + 64 + 128);
   // Outside a group chat goes nowhere.
   const c = new FakeLink();
   hub.open("ctl", c);
@@ -748,7 +768,8 @@ test("the hub is announced in POKKE, first, to the first joiner and later ones, 
   const hall = player(hub, 4, "HALL01");
   assert.deepEqual(connects(hall.ctl.take()), []);
   const other = player(hub, 5, "POKKE", 20100, "WHST00001");
-  assert.deepEqual(connects(other.ctl.take()), ["hub"]);
+  // A Whetstone disc is told of the beacon too (its MAC ends 0xD8), after the hub.
+  assert.deepEqual(connects(other.ctl.take()), ["hub", 0xd8]);
   const near = player(hub, 6, "POKKEX");
   assert.deepEqual(connects(near.ctl.take()), []);
 });
@@ -897,7 +918,7 @@ function mixed(hub: Hub) {
 }
 
 test("versions: each player gets its own version, or what was sent if it hasn't said", () => {
-  let now = 0;
+  const now = 0;
   const hub = new Hub({ flushMs: 0, now: () => now });
   const { v1, v2, quiet, take } = mixed(hub);
   // The v2 player's state, before anyone has a version: as sent.
@@ -1225,7 +1246,7 @@ test("INTEREST_MAX: nothing at all from past the nearest N, but leaving the plac
 });
 
 test("malformed or short ghost packets go through untouched, as opaque datagrams", () => {
-  let now = 0;
+  const now = 0;
   const hub = new Hub({
     flushMs: 0,
     interest: { nearest: 1, farEveryMs: 500, max: 1 },
@@ -1465,4 +1486,141 @@ test("log: a hub with no log runs every logged path all the same", () => {
   assert.equal(ctl.closedWith, "not logged in");
   hub.closed(p.ctl, "silent for 60 s");
   assert.equal(hub.stats().users, 0);
+});
+
+// PPSSPP's port offset (ports.ts): each player's own is added to every port on the relay.
+
+/** A player in `group` with PDP sockets open on these relay ports; their links by port. */
+function offsetPlayer(hub: Hub, n: number, group: string, ports: number[]) {
+  const first = player(hub, n, group, ports[0]);
+  const po = new Map([[ports[0]!, first.po]]);
+  for (const port of ports.slice(1)) {
+    const link = new FakeLink();
+    hub.open("po", link);
+    hub.data(link, init(INIT_PDP, mac(n), port));
+    po.set(port, link);
+  }
+  return { ctl: first.ctl, po };
+}
+
+test("port offsets: a datagram reaches a player whose offset differs, from its port", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = offsetPlayer(hub, 1, "MHP2Q001", [20000, 20102]); // offset 0
+  const b = offsetPlayer(hub, 2, "MHP2Q001", [30000, 30102]); // offset 10000
+  hub.data(a.po.get(20102)!, pdp(mac(2), 20102, Uint8Array.of(1, 2, 3)));
+  assert.deepEqual(datagrams(b.po.get(30102)!.take()), [[1, 30102, Uint8Array.of(1, 2, 3)]]);
+  hub.data(b.po.get(30102)!, pdp(mac(1), 30102, Uint8Array.of(4)));
+  assert.deepEqual(datagrams(a.po.get(20102)!.take()), [[2, 20102, Uint8Array.of(4)]]);
+});
+
+test("port offsets: a broadcast reaches every member on its own offset", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = offsetPlayer(hub, 1, "MHP2Q001", [20000, 20102]);
+  const b = offsetPlayer(hub, 2, "MHP2Q001", [30000, 30102]);
+  const c = offsetPlayer(hub, 3, "MHP2Q001", [20000, 20102]);
+  hub.data(b.po.get(30000)!, pdp(BROADCAST, 30000, Uint8Array.of(7)));
+  assert.deepEqual(datagrams(a.po.get(20000)!.take()), [[2, 20000, Uint8Array.of(7)]]);
+  assert.deepEqual(datagrams(c.po.get(20000)!.take()), [[2, 20000, Uint8Array.of(7)]]);
+});
+
+test("port offsets: a player whose offset isn't known sends and gets ports as they are", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = offsetPlayer(hub, 1, "MHP2Q001", [0]); // port 0 alone: not known
+  const b = offsetPlayer(hub, 2, "MHP2Q001", [30100, 30102]); // 10000
+  hub.data(a.po.get(0)!, pdp(mac(2), 30102, Uint8Array.of(5)));
+  assert.deepEqual(datagrams(b.po.get(30102)!.take()), [[1, 0, Uint8Array.of(5)]]);
+  hub.data(b.po.get(30102)!, pdp(mac(1), 0, Uint8Array.of(6)));
+  assert.deepEqual(datagrams(a.po.get(0)!.take()), [[2, 30102, Uint8Array.of(6)]]);
+});
+
+test("port offsets: an offset that wraps past 65535 reaches one that doesn't", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = offsetPlayer(hub, 1, "POKKE", [20100, 20102]); // 0
+  const b = offsetPlayer(hub, 2, "POKKE", [14564, 14566]); // 60000: 20100 and 20102, wrapped
+  hub.data(a.po.get(20102)!, pdp(mac(2), 20102, Uint8Array.of(1)));
+  assert.deepEqual(datagrams(b.po.get(14566)!.take()), [[1, 14566, Uint8Array.of(1)]]);
+  hub.data(b.po.get(14566)!, pdp(mac(1), 14566, Uint8Array.of(2)));
+  assert.deepEqual(datagrams(a.po.get(20102)!.take()), [[2, 20102, Uint8Array.of(2)]]);
+});
+
+test("port offsets: the offset is forgotten with its sockets, and logged when found", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  const a = offsetPlayer(hub, 1, "MHP2Q001", [20000, 20102]);
+  assert.deepEqual(
+    lines.filter((l) => l.startsWith("offset ")),
+    ['offset 020000000001 "P1": PPSSPP port offset 0'],
+  );
+  hub.closed(a.po.get(20000)!);
+  hub.closed(a.po.get(20102)!);
+  // Opened again at 10000 (a restart with the setting changed): B at 0 still reaches it.
+  const again = new FakeLink();
+  hub.open("po", again);
+  hub.data(again, init(INIT_PDP, mac(1), 30102));
+  const b = offsetPlayer(hub, 2, "MHP2Q001", [20000, 20102]);
+  hub.data(b.po.get(20102)!, pdp(mac(1), 20102, Uint8Array.of(8)));
+  assert.deepEqual(datagrams(again.take()), [[2, 30102, Uint8Array.of(8)]]);
+  assert.equal(lines.filter((l) => l.startsWith("offset ")).length, 3);
+});
+
+test("port offsets: a hall packet to the beacon is the roster's at any offset, not the linker's", () => {
+  let linked = 0;
+  const linker = {
+    packet: () => {
+      linked++;
+      return { replies: [] };
+    },
+  } as unknown as ConstructorParameters<typeof Hub>[0]["linker"];
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = offsetPlayer(hub, 1, "MHP2Q001", [30000, 30100]);
+  hub.data(a.po.get(30000)!, pdp(BEACON_BSSID, 30000, Uint8Array.of(0, 0, 0, 0, 1, 0x10, 0, 2)));
+  assert.equal(linked, 0);
+  // Another port to the beacon is still the linker's.
+  hub.data(a.po.get(30100)!, pdp(BEACON_BSSID, 30100, Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8)));
+  assert.equal(linked, 1);
+});
+
+test("port offsets: PTP connect, accept and data across offsets", () => {
+  const hub = new Hub({ flushMs: 0 });
+  offsetPlayer(hub, 1, "MHP2Q001", [20000, 20102]); // 0
+  offsetPlayer(hub, 2, "MHP2Q001", [30000, 30102]); // 10000
+  const listen = new FakeLink();
+  hub.open("po", listen);
+  hub.data(listen, init(INIT_PTP_LISTEN, mac(1), 30));
+  const conn = new FakeLink();
+  hub.open("po", conn);
+  // B's PPSSPP adds its 10000 to both: its port 4000 and the listener's 30.
+  hub.data(conn, init(INIT_PTP_CONNECT, mac(2), 14000, mac(1), 10030));
+  const request = listen.take();
+  assert.equal(request[5], 2);
+  assert.equal(new DataView(request.buffer).getUint16(8, true), 4000);
+  const accept = new FakeLink();
+  hub.open("po", accept);
+  hub.data(accept, init(INIT_PTP_ACCEPT, mac(1), 30, mac(2), 4000));
+  const toConn = conn.take();
+  assert.equal(toConn[5], 1);
+  assert.equal(new DataView(toConn.buffer).getUint16(8, true), 10030);
+  assert.equal(accept.take()[5], 2);
+  hub.data(conn, Uint8Array.of(4, 0, 0, 0, 1, 2, 3, 4));
+  assert.deepEqual(accept.take(), Uint8Array.of(4, 0, 0, 0, 1, 2, 3, 4));
+  hub.closed(conn);
+  assert.equal(accept.closedWith, "peer closed");
+});
+
+test("port offsets: PTP on one offset still pairs while the connecting end's isn't known", () => {
+  const hub = new Hub({ flushMs: 0 });
+  logIn(hub, 2);
+  offsetPlayer(hub, 1, "MHP2Q001", [30000, 30102]); // 10000; 2 has no PDP socket yet
+  const listen = new FakeLink();
+  hub.open("po", listen);
+  hub.data(listen, init(INIT_PTP_LISTEN, mac(1), 10030));
+  const conn = new FakeLink();
+  hub.open("po", conn);
+  hub.data(conn, init(INIT_PTP_CONNECT, mac(2), 14000, mac(1), 10030));
+  assert.equal(new DataView(listen.take().buffer).getUint16(8, true), 14000);
+  const accept = new FakeLink();
+  hub.open("po", accept);
+  hub.data(accept, init(INIT_PTP_ACCEPT, mac(1), 10030, mac(2), 14000));
+  assert.equal(accept.closedWith, undefined);
+  assert.equal(conn.take()[5], 1);
 });

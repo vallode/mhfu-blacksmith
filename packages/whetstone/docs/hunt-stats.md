@@ -1,0 +1,199 @@
+# Hunt statistics
+
+`quests.huntStats` (on by default; off in randomfu) adds a page of what each
+hunter did on the quest, a column a hunter or Felyne Comrade
+(`src/patches/hunt-stats.ts`, `blob/hunt-stats.c`). The columns are named when
+there's more than one. Every hunt is also kept, added up in the save and one by
+one in a file beside it ([All hunts](#all-hunts)).
+
+## Where it opens
+
+- **Over the reward screen**, with SELECT, as a box under the time left says.
+  It never opens by itself, so the rewards come up as they always did. ×
+  closes it. The reward screen's time runs on, so the page says how much is
+  left.
+- **On a quest**, from "Hunt Statistics" on the START menu's third page: the
+  numbers so far. The game isn't stopped, and a blow closes the page.
+- **In the village and the Gathering Hall**, from the same entry: the last
+  hunt, until the next quest starts or the game is turned off. △ turns to every
+  hunt so far and back; before the first quest after loading, every hunt is all
+  there is.
+
+L and R (or left and right) turn its tabs, and it opens on the last one
+shown on that quest. The game gets no buttons or
+stick while the page is open, nor until what closed it is let go. With two or
+more in the party, the most of each row is yellow, and the Attack tab has a
+bar of each one's share of the damage.
+
+## What each row counts
+
+Attack:
+
+| Row                 | Counts                                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Damage dealt        | What hits took off monsters, large and small, perks and pacts included; a last hit counts only the health left |
+| Share of the damage | Of the party's                                                                                                 |
+| Damage a minute     | Over the hunter's time on the quest, not only in combat                                                        |
+| Elemental damage    | The element's part of Damage dealt                                                                             |
+| Bombs and shells    | Damage of the fixed kind                                                                                       |
+| Average, Biggest    | The biggest is before a last hit is cut to the health left                                                     |
+| Critical, Negative  | Affinity's roll, of the hits that have one: not bombs and shells                                               |
+| Weak point hits     | The hits damage numbers show in orange ([Damage numbers](hud.md#damage-numbers))                               |
+
+Effects: KO, poison, paralysis and sleep are the status built up on monsters
+that can take it, as the status numbers show it ([Damage numbers](hud.md#damage-numbers)).
+Finishing blows are large monsters', and small ones have a row of their own.
+
+Defense:
+
+| Row                   | Counts                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------- |
+| Damage taken          | All health lost: blows, poison, heat                                                     |
+| Times hit             | Blows only                                                                               |
+| Health recovered      | All health won back, red health included; not what a faint gives back                    |
+| Closest call          | The least health lived through                                                           |
+| Longest without a hit | The quest's clock between blows                                                          |
+| Evades                | Rolls and hops whose invincibility the Evade skills lengthen; not getting up from a blow |
+
+Field: carves and gathers are the game's rolls, so one a carve, and for a
+pickaxe or net one a swing. Drinks, food and whetstones count as they start.
+A distance of 100 world units is written as a metre. Time in combat is the
+time within ten seconds of a hit given or taken.
+
+Quest: its time, the monsters slain and captured and the parts broken, the
+party's totals and the reward.
+
+A Comrade has "-" in the rows that can't be a Comrade's.
+
+## All hunts
+
+The village's page, turned with △, has two columns: every hunt together, and
+those with one weapon class, or with lent gear, which up and down change. It starts at the last
+quest's weapon, or the one most hunted with. The rows are the same ones, added
+up (the biggest hit, hardest hit taken, closest call and longest without a hit
+are the best of any hunt), and the Quest tab counts the hunts, how they ended,
+the party's monsters and parts, and the rewards.
+
+A sixth tab, Monsters, is only here: each large monster the party has slain or
+captured, the most first, with a bar of the slain (blue) and the captured
+(yellow), how many that is, and the fastest hunt. That's the quickest quest
+cleared whose only large monster it was, so one always hunted with others has
+"-". Twelve fit, and up and down turn the page. Their names, and which are
+large ones, come from the disc as it's made (`largeMonsterNames`), as the
+species table isn't loaded in the town.
+
+A quest counts once it has been played for a frame, however it ends:
+
+- **Cleared**: its rewards were rolled (`RF_HOOK_REWARDS`).
+- **Failed**: the party's last faint (quest `+6` is 6) or no time left.
+- **Abandoned**: any other end.
+
+It's added before the save the game offers at the quest's end is copied, or
+else as the town loads.
+
+Quests that lend their gear (the Training School's and the Challenge quests,
+which have arena sets) count as any other, in all and in their weapon's
+column. As that weapon isn't the hunter's own, their records are flagged, and
+they're added up once more in the "Lent gear" column.
+
+### In the save
+
+Guild Card slots 90 to 92 ([Save data](code-loader.md#save-data)), so the
+totals go back with the save when an older one is loaded. Slot 90 is
+`struct totals` (`blob/hunt-log.c`): `RHT1` at `+4`, the file's ID, the number
+of hunts, then a `struct hunt_class` for each weapon class and a
+`struct hunt_monster` for each species (the hunter's damage to it, how many were
+slain and captured, the hunts it was on, and the fastest alone, in seconds),
+which the Monsters tab shows, and last a
+`struct hunt_class` of the hunts with lent gear, which are in the others too.
+Slots 91 and 92 are the last 64 hunts'
+records, 32 a slot.
+
+### The file
+
+`SAVEDATA/WHSTONE_<disc>/HUNTS_<ID>.BIN`, beside `MHP2NDG.BIN`: every hunt of
+one hunter, oldest first, with no limit. The ID is eight hex digits made from
+the clock and the hunter's name at the first hunt, so each hunter of the save's
+three has a file; a save copied to play on separately shares its ID, and so its
+file's name. It's on `ms0:` or, on a PSP Go with the save there, `ef0:`.
+
+It's little-endian. A 128-byte header, then 128 bytes a hunt (`blob/hunt-log.h`;
+fields are only ever added at the ends):
+
+| Header  | Is                                                        |
+| ------- | --------------------------------------------------------- |
+| `+0`    | `WHH1`                                                    |
+| `+4`    | u16 the header's size, u16 a record's size: step by these |
+| `+8`    | u32 the ID                                                |
+| `+0xC`  | u32 the first record's number                             |
+| `+0x10` | u32 the last one's: ignore any after it                   |
+| `+0x14` | the hunter's name, 10 UTF-16 characters                   |
+
+| Record  | Is                                                                                  |
+| ------- | ----------------------------------------------------------------------------------- |
+| `+0`    | u32 its number, or 0 for a hunt the file missed: skip it                            |
+| `+4`    | u32 when it ended, the console's local time as seconds since 1970; 0 unknown        |
+| `+8`    | u32 Whetstone's version, `20261217`                                                 |
+| `+0xC`  | u16 the quest, u16 the weapon (among melee or ranged ones)                          |
+| `+0x10` | u8 its class, u8 1 cleared, 2 failed, 3 abandoned, u8 hunters, u8 Comrades          |
+| `+0x14` | u32 the reward, u32 the party's damage                                              |
+| `+0x1C` | u8 each: large monsters slain, captured, parts broken, the party's faints           |
+| `+0x20` | u32 flags: 1 the quest lent the gear                                                |
+| `+0x24` | eight of u8 emID, u8 slain in the low four bits and captured in the high            |
+| `+0x34` | u32 each: damage, elemental, to small ones, bombs and shells                        |
+| `+0x44` | u16 each, the counters from `S_HITS` in order; distance in metres, times in seconds |
+
+**When it's written.** The two calls that copy the save into its file
+(`memcpy(slot, save + 0x4A0, 0x6A938)`) are on hook 8. After one, the save
+dialogs' object says when the memory stick's work is done (`+0x970`) and
+whether it worked (`+0x34`, `sceUtilitySavedata`'s result). Only then, and
+only in the town, whose memory it borrows, is the file opened, brought up to
+date and closed, all in one frame, so none is open if the PSP is put to sleep.
+
+**How.** The save's 64 records are compared with the file's, those that differ
+are written, and the header last. So a write that failed is made good by the
+next save, and a save with no new hunt writes nothing. After an older save is
+loaded, its new hunts take the numbers, and the places, of those that came
+after it. If over 64 hunts go by without a save (or with the file not
+writable), the ones before those leave empty records.
+
+Nothing that holds hunts is emptied: a file with that name that isn't this
+hunter's is renamed to `.OL1` (to `.OL9`), and one that can't be read is left
+for the next save. Deleting the file loses only the hunts older than the last
+64; the totals are the save's.
+
+## How it counts
+
+- **Hits** are the hit hook's, registered after every feature that changes a
+  hit's damage. Critical, negative and weak point hits are the damage
+  numbers' (`rf_hit_look`, `blob/rf-util.h`), and so are the poison,
+  paralysis, sleep and KO (`rf_hit_statuses`, `blob/damage.c`), which are 0
+  with [damage numbers](hud.md#damage-numbers) off. They count only what the
+  monster takes in, as the status numbers show it. A hit that takes no HP
+  (Sleep S) counts only the status it builds, not as a hit.
+- **Health** is compared frame by frame, as the game has no one place for
+  damage taken. A loss of three or more is a blow, and so is a smaller one
+  equal to the hunter's last blow (`s16` at hunter `+0x3B8`): strong armor
+  takes a blow down to a point or two, as poison does. The first two seconds
+  of a quest, and those after a faint, aren't compared.
+- **Evades** are the calls of the roll's invincibility code (EU
+  0x09A8B618), which Skin and Bone hooks too
+  ([Guild perks](guild-perks.md)). Each of its five callers runs it in the
+  evade's first step only, so a call is an evade. The timer it sets, `+0x35E`,
+  also rises as a hunter gets up, so it can't tell.
+- **Carves and gathers** are calls on hook 8, shared with the perks' by
+  address.
+
+## Online
+
+Each disc counts its own hunter. Once a second, on a quest and its reward
+screen, it broadcasts its running totals on a PDP socket of its own, port
+20107 (PPSSPP adds its offset): `HST1`, the quest's ID, the hunter's ID, slot
+and name, then every counter in order. As they're totals, a lost packet
+costs nothing.
+
+A packet counts only if it has that size and mark, is for this quest, and its
+hunter ID is in the game's own record of a hunter on it. A hunter without the
+page (an older release) has no column, and one who leaves keeps the last
+totals heard. Two releases whose counters differ in number don't show each
+other.

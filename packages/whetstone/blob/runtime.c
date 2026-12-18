@@ -1,15 +1,19 @@
 /*
  * The blob's runtime, linked into every feature build: rf_init, and the game
  * hooks' callbacks (see rf.h). Features are linked in when chosen; each has a
- * weak init here, which is 0 when it isn't linked.
+ * weak init (inits.h), which is 0 when it isn't linked.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 64
+#define PER_HOOK 72
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
+
+/* The linker's (src/blob/link.ts): the town bank's address, bytes from the file and in all, and their place in the file. */
+__attribute__((weak)) extern const u8 rf_town_at[], rf_town_stored[], rf_town_bytes[], rf_town_file[];
 
 void rf_on(u32 hook, rf_hook_fn fn) {
   if (hook >= RF_HOOKS) return;
@@ -27,91 +31,29 @@ static void run(u32 hook, u8 *arg) {
 
 void rf_hook0(u8 *arg) { run(RF_HOOK_QUEST_FRAME, arg); }
 void rf_hook1(u8 *arg) { run(RF_HOOK_HUD, arg); }
-void rf_hook2(u8 *arg) { run(RF_HOOK_PAD, arg); }
+
+static void town_pad(u8 *arg);
+static void town_call(u8 *arg);
+/* The blob's header, from rf_init once a save has loaded: 0 before, when no town is. */
+static const u8 *blob_header;
+
+/* The town bank's before any feature's, without taking a callback's place: it's read before the town's first frame. */
+void rf_hook2(u8 *arg) {
+  if (blob_header && (u32)rf_town_bytes) town_pad(arg);
+  run(RF_HOOK_PAD, arg);
+}
 void rf_hook3(u8 *arg) { run(RF_HOOK_QUEST_LOAD, arg); }
 void rf_hook4(u8 *arg) { run(RF_HOOK_REWARDS, arg); }
 void rf_hook6(u8 *arg) { run(RF_HOOK_QUEST_CARD, arg); }
 void rf_hook7(u8 *arg) { run(RF_HOOK_HIT, arg); }
-void rf_hook8(u8 *arg) { run(RF_HOOK_MENU, arg); }
+void rf_hook8(u8 *arg) {
+  if (blob_header && (u32)rf_town_bytes) town_call(arg);
+  run(RF_HOOK_MENU, arg);
+}
 
-__attribute__((weak)) void rf_monster_hp_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_pact_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_pact_vote_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_monsters_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_elite_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_calm_smalls_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_scent_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_dung_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_roam_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_poogie_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_key_quests_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_damage_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_menu_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_ratio_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_hitboxes_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_camera_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_send_all_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_reward_colors_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_quest_end_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_photo_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_target_camera_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_improve_pips_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_harvest_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_farm_upgrades_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_supply_mark_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_wardrobe_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_felyne_rename_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_quick_equip_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_hall_equipment_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_save_anywhere_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_contract_fee_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_shared_urgents_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_chef_bubble_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_peddler_pack_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_merchant_gear_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_swap_confirm_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_swap_confirm_menu_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_quest_time_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_felyne_fling_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_button_icons_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_village_night_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_wounds_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_pact_hits_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_true_values_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_weapon_history_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_weapon_rite_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_weapon_boon_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_endless_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_overrun_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_extra_hunter_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_pouch_slots_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_hunter_marks_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_event_quests_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_village_ghosts_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_hall_marks_init(u32 reason, u8 *save);
+#define INIT(name) __attribute__((weak)) void rf_##name##_init(u32 reason, u8 *save);
+#include "inits.h"
+#undef INIT
 
 static struct rf_save_data *save_data;
 
@@ -173,13 +115,119 @@ static void clear_old_blob(u8 *save) {
   *mark = 0;
 }
 
+/*
+ * The town bank (rf.h): read in each time lobby_task.ovl loads, from after
+ * the blob in its file (src/patches/town-bank.ts says where it goes, and
+ * why that memory is free while the town is loaded).
+ */
+
+__attribute__((weak)) extern const u8 rf_town_region[];   /* overlay region 1's base: lobby_task's and game_task's */
+__attribute__((weak)) extern const u8 rf_overlay_ready[]; /* ready(base, size): the end of every overlay's load */
+__attribute__((weak)) extern const u8 rf_town_lseek[];    /* sceIoLseek */
+/* Weak, as the runtime of a blob without a bank (a test's) needn't be given them. */
+__attribute__((weak)) void sceKernelDcacheWritebackAll(void);
+__attribute__((weak)) s32 sceIoOpen(const char *path, s32 flags, s32 mode);
+__attribute__((weak)) s32 sceIoRead(s32 fd, void *data, u32 size);
+__attribute__((weak)) s32 sceIoClose(s32 fd);
+
+#define TOWN_PATH "disc0:/WHTSTN.BIN" /* code-loader.ts' BLOB_DEVICE_PATH */
+#define TOWN_NAME 0x20                /* an overlay's name, from its base */
+#define TOWN_MAGIC 0x31544652         /* "RFT1": link.ts' TOWN_MAGIC */
+#define TOWN_BUILD 4                  /* the bank's header: the main image's build id, as the blob's own */
+/* A read that fails (a PSP's disc spinning up) is tried again this many frames later, this many times in all. */
+#define TOWN_RETRY 300
+#define TOWN_TRIES 3
+
+static const char lobby_name[16] __attribute__((aligned(4))) = "lobby_task.ovl";
+static u32 town_loaded; /* the bank holds what was read for this load of lobby_task */
+static u32 town_tries, town_wait;
+
+/* Whether lobby_task is the overlay at the region: another's load overwrites its name first. */
+static u32 town_named(void) {
+  const volatile u32 *name = (const volatile u32 *)(rf_town_region + TOWN_NAME);
+  const u32 *want = (const u32 *)lobby_name;
+  for (u32 k = 0; k < sizeof lobby_name / 4; k++) {
+    if (name[k] != want[k]) return 0;
+  }
+  return 1;
+}
+
+/*
+ * Once another overlay's name is there, the bank is gone until lobby_task's
+ * next load reads it again: its name comes back with that load's first bytes,
+ * before the bank is read.
+ */
+static void town_gone(void) {
+  town_loaded = 0;
+  town_tries = TOWN_TRIES;
+}
+
+int rf_town_ready(void) {
+  if (!(u32)rf_town_bytes) return 1;
+  if (town_loaded && !town_named()) town_gone();
+  return town_loaded;
+}
+
+/* The bank's stored bytes from the file, the rest zeroed: 1 if they're all there, from this build. */
+static u32 town_read(void) {
+  u8 *bank = (u8 *)rf_town_at;
+  const u32 stored = (u32)rf_town_stored;
+  u32 ok = 0;
+  s32 fd = sceIoOpen(TOWN_PATH, 1, 0);
+  if (fd >= 0) {
+    /* The offset is 64 bits, which the PSP passes in $a2 and $a3. */
+    rf_call8(rf_town_lseek, (u32)fd, 0, (u32)rf_town_file, 0, 0, 0, 0, 0);
+    ok = sceIoRead(fd, bank, stored) == (s32)stored;
+    sceIoClose(fd);
+  }
+  clear_words(bank + stored, (u32)rf_town_bytes - stored);
+  /* The GE draws from the bank, past the data cache. */
+  sceKernelDcacheWritebackAll();
+  const volatile u32 *header = (const volatile u32 *)bank;
+  return ok && header[0] == TOWN_MAGIC &&
+         header[TOWN_BUILD / 4] == *(const u32 *)(blob_header + TOWN_BUILD);
+}
+
+static void town_try(void) {
+  town_tries++;
+  town_wait = TOWN_RETRY;
+  town_loaded = town_read();
+}
+
+/* Hook 8: the overlay loader's ready() for whatever loaded at the region; the bank is read after lobby_task's. */
+static void town_call(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->game != rf_overlay_ready) return;
+  c->handled = 1;
+  c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
+  if (c->args[0] != (u32)rf_town_region) return;
+  town_loaded = 0;
+  town_tries = 0;
+  if (town_named()) town_try();
+}
+
+/* Each frame: a failed read is tried again while lobby_task is still there. */
+static void town_pad(u8 *p) {
+  (void)p;
+  if (!town_named()) {
+    town_gone();
+    return;
+  }
+  if (town_loaded || !town_tries || town_tries >= TOWN_TRIES) return;
+  if (town_wait && --town_wait) return;
+  town_try();
+}
+
 void rf_init(u32 reason, u8 *save, u8 *blob) {
-  (void)blob;
   /* The game's calls reach the hooks from here on, with nothing registered until a save is loaded. */
   if (reason == RF_BOOT) return;
+  blob_header = blob;
   for (u32 h = 0; h < RF_HOOKS; h++) {
     for (u32 k = 0; k < PER_HOOK; k++) hooks[h][k] = 0;
   }
+  town_loaded = town_tries = 0;
+  /* The save loads before the town, but if the town is already there its bank is read now. */
+  if ((u32)rf_town_bytes && town_named()) town_try();
   clear_old_blob(save);
   save_data = (struct rf_save_data *)(save + RF_SAVE_DATA);
   if (save_data->magic != RF_SAVE_DATA_MAGIC) {
@@ -193,103 +241,75 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (save_more->magic != RF_SAVE_MORE_MAGIC) {
     /*
      * What the slots held were received cards (the game kept more before): this one and the
-     * spare ones before it, each with its summary and table entry.
+     * hunts' three before it, each with its summary and table entry.
      */
-    const u32 slots = RF_SAVE_MORE_CARD + 1 - RF_SPARE_CARD;
-    clear_words(save + CARDS + RF_SPARE_CARD * CARD_BYTES, slots * CARD_BYTES);
-    clear_words(save + CARD_SUMMARIES + RF_SPARE_CARD * CARD_SUMMARY_BYTES, slots * CARD_SUMMARY_BYTES);
-    clear_words(save + CARD_TABLE + RF_SPARE_CARD * 4, slots * 4);
+    const u32 slots = RF_SAVE_MORE_CARD + 1 - RF_HUNTS_CARD;
+    clear_words(save + CARDS + RF_HUNTS_CARD * CARD_BYTES, slots * CARD_BYTES);
+    clear_words(save + CARD_SUMMARIES + RF_HUNTS_CARD * CARD_SUMMARY_BYTES, slots * CARD_SUMMARY_BYTES);
+    clear_words(save + CARD_TABLE + RF_HUNTS_CARD * 4, slots * 4);
     save_more->magic = RF_SAVE_MORE_MAGIC;
   }
-  /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
-  if (rf_swap_confirm_init) rf_swap_confirm_init(reason, save);
-  /* Before the menu, whose draw they make the game's call ahead of. */
-  if (rf_send_all_init) rf_send_all_init(reason, save);
-  if (rf_quest_end_init) rf_quest_end_init(reason, save);
-  /* Before perks, whose capture/break picker call it observes without handling. */
-  if (rf_reward_colors_init) rf_reward_colors_init(reason, save);
-  /* Before the Hunter's Pact and the Guild perks, whose rewards hooks add to what it rolls. */
-  if (rf_endless_init) rf_endless_init(reason, save);
-  /* After the endless hunts, whose board copy it keeps when testing puts both first on one. */
-  if (rf_overrun_init) rf_overrun_init(reason, save);
-  /* Before the features, which add their settings to it. */
-  if (rf_menu_init) rf_menu_init(reason, save);
-  /* Its setting, which the menu's init would have emptied: its pad callback is registered first of all. */
-  if (rf_swap_confirm_menu_init) rf_swap_confirm_menu_init(reason, save);
-  if (rf_ratio_init) rf_ratio_init(reason, save);
-  if (rf_monster_hp_init) rf_monster_hp_init(reason, save);
-  if (rf_pact_init) rf_pact_init(reason, save);
-  if (rf_pact_vote_init) rf_pact_vote_init(reason, save);
-  if (rf_monsters_init) rf_monsters_init(reason, save);
-  if (rf_elite_init) rf_elite_init(reason, save);
-  if (rf_aggression_init) rf_aggression_init(reason, save);
-  if (rf_calm_smalls_init) rf_calm_smalls_init(reason, save);
-  if (rf_scent_init) rf_scent_init(reason, save);
-  if (rf_dung_init) rf_dung_init(reason, save);
-  if (rf_roam_init) rf_roam_init(reason, save);
-  if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
-  if (rf_poogie_init) rf_poogie_init(reason, save);
-  if (rf_key_quests_init) rf_key_quests_init(reason, save);
-  if (rf_damage_init) rf_damage_init(reason, save);
-  if (rf_hitboxes_init) rf_hitboxes_init(reason, save);
-  if (rf_camera_init) rf_camera_init(reason, save);
-  if (rf_target_camera_init) rf_target_camera_init(reason, save);
-  if (rf_photo_init) rf_photo_init(reason, save);
-  if (rf_improve_pips_init) rf_improve_pips_init(reason, save);
-  if (rf_harvest_init) rf_harvest_init(reason, save);
-  if (rf_farm_upgrades_init) rf_farm_upgrades_init(reason, save);
-  if (rf_perks_init) rf_perks_init(reason, save);
-  /* After send-all and the menu, which make the menus' draw call first. */
-  if (rf_combine_init) rf_combine_init(reason, save);
-  if (rf_supply_mark_init) rf_supply_mark_init(reason, save);
-  if (rf_item_sets_init) rf_item_sets_init(reason, save);
-  if (rf_wardrobe_init) rf_wardrobe_init(reason, save);
-  if (rf_felyne_rename_init) rf_felyne_rename_init(reason, save);
-  if (rf_quick_equip_init) rf_quick_equip_init(reason, save);
-  if (rf_face_gender_init) rf_face_gender_init(reason, save);
-  if (rf_gather_init) rf_gather_init(reason, save);
-  if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
-  if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
-  if (rf_hall_equipment_init) rf_hall_equipment_init(reason, save);
-  if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
-  if (rf_save_anywhere_init) rf_save_anywhere_init(reason, save);
-  if (rf_contract_fee_init) rf_contract_fee_init(reason, save);
-  if (rf_shared_urgents_init) rf_shared_urgents_init(reason, save);
-  if (rf_chef_bubble_init) rf_chef_bubble_init(reason, save);
-  if (rf_peddler_pack_init) rf_peddler_pack_init(reason, save);
-  if (rf_merchant_gear_init) rf_merchant_gear_init(reason, save);
-  if (rf_bestiary_init) rf_bestiary_init(reason, save);
-  if (rf_light_sensitivity_init) rf_light_sensitivity_init(reason, save);
-  if (rf_helmet_init) rf_helmet_init(reason, save);
-  if (rf_mitigation_init) rf_mitigation_init(reason, save);
-  if (rf_quest_time_init) rf_quest_time_init(reason, save);
-  if (rf_two_comrades_init) rf_two_comrades_init(reason, save);
-  if (rf_felyne_fling_init) rf_felyne_fling_init(reason, save);
-  if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
-  if (rf_button_icons_init) rf_button_icons_init(reason, save);
-  /* Before the weapon tree, whose callbacks take the smithy's calls. */
-  if (rf_new_gear_init) rf_new_gear_init(reason, save);
-  /* Before the weapon tree, which takes every call of the smithy's task. */
-  if (rf_weapon_rite_init) rf_weapon_rite_init(reason, save);
-  if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
-  if (rf_silhouette_init) rf_silhouette_init(reason, save);
-  if (rf_village_night_init) rf_village_night_init(reason, save);
-  if (rf_area_exits_init) rf_area_exits_init(reason, save);
-  if (rf_wounds_init) rf_wounds_init(reason, save);
-  /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
-  if (rf_pact_hits_init) rf_pact_hits_init(reason, save);
-  if (rf_true_values_init) rf_true_values_init(reason, save);
-  if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
-  /* After the improve pips, which draw the smithy's grid first. */
-  if (rf_favorites_init) rf_favorites_init(reason, save);
-  /* After favorites, which makes Sort's call first. */
-  if (rf_weapon_history_init) rf_weapon_history_init(reason, save);
-  if (rf_weapon_boon_init) rf_weapon_boon_init(reason, save);
-  if (rf_intro_init) rf_intro_init(reason, save);
-  if (rf_extra_hunter_init) rf_extra_hunter_init(reason, save);
-  if (rf_pouch_slots_init) rf_pouch_slots_init(reason, save);
-  if (rf_village_ghosts_init) rf_village_ghosts_init(reason, save);
-  if (rf_hall_marks_init) rf_hall_marks_init(reason, save);
-  if (rf_hunter_marks_init) rf_hunter_marks_init(reason, save);
-  if (rf_event_quests_init) rf_event_quests_init(reason, save);
+#define INIT(name) \
+  if (rf_##name##_init) rf_##name##_init(reason, save);
+#include "inits.h"
+#undef INIT
 }
+
+/* --- A list window, as the game's: box() from a template like its menus'. --- */
+
+__attribute__((weak)) extern const u8 rf_box[]; /* box(hud, list, title, cursor, alpha, names) */
+
+void rf_list_window(u8 *hud, u32 x, u32 y, u32 w, u32 tall, u32 rows, const char *const *names,
+                    const char *title, u32 cursor) {
+  const u16 line = RF_LIST_GLYPH + 2;
+  rf_list l;
+  l.x = (u16)x, l.y = (u16)y, l.w = (u16)w;
+  l.h = (u16)(line * (tall + 1) + 0x10);
+  l.glyph_w = l.glyph_h = RF_LIST_GLYPH;
+  l.colour = 5, l.style = 3;
+  l.text_x = (s16)(x + 8), l.text_y = (s16)(y + 0x19);
+  l.line_height = line, l.rows = (u16)rows;
+  l.names = names;
+  l.flags = 0x8000c040;
+  l.bar_x = (u16)(x + 6), l.bar_y = (u16)(l.text_y - 2), l.bar_w = (u16)(w - 12);
+  l.bar_h = (u16)(line + 1);
+  l.title_x = (u16)(x + 8), l.title_y = (u16)(y + RF_LIST_TITLE_Y);
+  /* 3: the names are string pointers; 0xff opaque. */
+  rf_call8(rf_box, (u32)hud, (u32)&l, (u32)title, cursor, 0xff, 3, 0, 0);
+}
+
+__attribute__((weak)) extern const u8 rf_print[]; /* print(printer, x, y, format, ...) */
+
+void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text) {
+  printer[PRINTER_GLYPH_W] = 14, printer[PRINTER_GLYPH_H] = 16;
+  rf_call8(rf_print, (u32)printer, x, y, (u32)"%s", (u32)icon, 0, 0, 0);
+  printer[PRINTER_GLYPH_H] = 14;
+  rf_call8(rf_print, (u32)printer, x + text_x, y, (u32)"%s", (u32)text, 0, 0, 0);
+}
+
+/*
+ * A box grid's cursor after a press, in a list of `last` + 1 cells, 10 a row
+ * and 100 a page: → and ← wrap through the list, ↓ and ↑ go a row (to the
+ * last cell, or round to the first row's column), L and R a page.
+ */
+u32 rf_grid_step(u32 view, u32 last, u32 b) {
+  const u32 col = view % 10;
+  if (b & RF_BUTTON_RIGHT) return view < last ? view + 1u : 0;
+  if (b & RF_BUTTON_LEFT) return view ? view - 1u : last;
+  if (b & RF_BUTTON_DOWN) {
+    if (view + 10 <= last) return view + 10;
+    return view / 10 == last / 10 ? col : last;
+  }
+  if (b & RF_BUTTON_UP) {
+    if (view >= 10) return view - 10;
+    return last / 10 * 10 + col <= last ? last / 10 * 10 + col : last;
+  }
+  if (b & RF_BUTTON_L) return view >= 100 ? view - 100 : view;
+  if (b & RF_BUTTON_R) {
+    if (view + 100 <= last) return view + 100;
+    if (view / 100 < last / 100) return last;
+  }
+  return view;
+}
+
+u8 rf_box_page[RF_BOX_PAGE_BYTES];

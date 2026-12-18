@@ -1,7 +1,7 @@
 /**
  * What each weapon, item and drops card shows (detail-card.ts), read from
  * data/ at build time. scripts/generate-embeds.ts writes it for the Worker,
- * and the Discord bot's index takes the cards' URLs from it, so both see the
+ * and Mossie's index takes the cards' URLs from it, so both see the
  * same cards and versions.
  */
 import fs from "fs";

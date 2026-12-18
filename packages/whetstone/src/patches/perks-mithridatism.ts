@@ -7,7 +7,7 @@
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { jalsTo, type Segment, word } from "./mips.js";
-import { prepareClimate } from "./perks-climate.js";
+import { findStage } from "./perks-climate.js";
 
 /** Poison Negated (`skill_activation` 11, from Poison +15). */
 export const POISON_NEGATED_SKILL = 0x0b;
@@ -28,10 +28,8 @@ export function prepareMithridatism(
   sites: HookSites,
   hasSkill: number,
 ): Mithridatism | string {
-  const climate = prepareClimate(vanillaEboot);
-  if (typeof climate === "string") return climate;
-  const stage = climate.externs.rf_stage ?? 0;
-  if (!stage) return "this EBOOT's stage manager doesn't match";
+  const stage = findStage(vanillaEboot);
+  if (typeof stage === "string") return stage;
 
   const calls: HookCall[] = [];
   const addCalls = (buf: Buffer, code: Segment, overlay?: LoadedOverlay) => {

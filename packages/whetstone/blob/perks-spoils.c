@@ -10,9 +10,11 @@
  * +0x12, kind at +0x14 (2: a monster's). A spot that's emptied or whose body
  * goes is freed by its pointer number alone, so its count still reads until
  * the slot is taken again. Every quest frame notes what each large monster's
- * spot has left, and keeps that once its slot goes to another. Looking at the
- * spots rather than their registration takes in the ones monsters register
- * from their own code (Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami).
+ * spot has left, and keeps that once its slot goes to another. A new quest
+ * load clears it, whether or not the last quest was cleared, so an endless
+ * hunt's rising clock keeps earlier waves' bodies. Looking at the spots
+ * rather than their registration takes in the ones monsters register from
+ * their own code (Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami).
  *
  * Out-of-reach carves (rewards.carveRescue, on without the perk): a body or
  * tail the hunter never came close enough to carve, as the game's own test
@@ -56,7 +58,6 @@ typedef struct {
 static spoils_t spoils_spot[SPOILS_SPOTS];
 static spoils_gone_t spoils_gone[SPOILS_GONE];
 static u32 spoils_gone_count;
-static u32 spoils_clock;
 
 static int victory_spoils(u32 p) {
   const char *a = perks[p].name, *b = "Victory Spoils";
@@ -187,16 +188,14 @@ static void spoils_sync(const u8 *hunter) {
   }
 }
 
-/* Each quest frame. A new quest's clock is above the last frame's. */
+/* Each quest frame. */
 static void spoils_frame(u8 *hud) {
   if (!spoils_found() || !hud) return;
-  const u32 clock = *(const u32 *)(hud + HUD_QUEST + QUEST_TIME);
-  if (clock > spoils_clock) spoils_forget();
-  spoils_clock = clock;
   const u8 *hunter = *(u8 *const *)(hud + HUD_HUNTER);
   spoils_sync(rf_in_ram(hunter) ? hunter : 0);
 }
 
+/* A new quest is loading: the last one's spots and bodies gone are fresh. */
 static void spoils_load(u8 *arg) {
   (void)arg;
   spoils_forget();
@@ -270,7 +269,6 @@ static void spoils_rewards(u8 *arg) {
 
 static void spoils_init(void) {
   spoils_forget();
-  spoils_clock = 0xffffffff;
   rf_on(RF_HOOK_QUEST_LOAD, spoils_load);
   rf_on(RF_HOOK_QUEST_FRAME, spoils_frame);
   rf_on(RF_HOOK_REWARDS, spoils_rewards);

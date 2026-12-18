@@ -94,6 +94,7 @@ import {
   segmentWords,
   codeWordsOr0,
   hiLo,
+  maskCall,
 } from "./mips.js";
 import { TEXT_GROUPS } from "./game-sites.js";
 
@@ -140,20 +141,12 @@ export const DRAW_CODE = [
 const DRAW_HUD = 6;
 
 /**
- * The run's steps, at their offsets in it: ○ on the second menu (`first`, then
- * step 1), × on Create's class list (which
+ * The run's steps, at their offsets in it: × on Create's class list (which
  * calls `list` and `viewer` and goes to step 4), × on the list (`choose`, then
  * step 8, or `viewer` and step 7), and × on a target (`target`, then step 8).
  * Their fields are the ones the blob sets.
  */
 export const STEP_CODE = {
-  back: {
-    at: 0x1d4,
-    words: [
-      0x0e6a88fc, 0x00000000, 0x8e03004c, 0x2402fffe, 0x00621024, 0xae02004c, 0x82020021,
-      0x2442ffff, 0x10000195, 0xa2020021,
-    ],
-  },
   classes: {
     at: 0x220,
     words: [
@@ -183,7 +176,6 @@ export const STEP_CODE = {
 } as const;
 /** The steps' calls, by word. */
 const CALLS = {
-  backFirst: 0,
   classesList: 5,
   classesViewer: 7,
   pickChoose: 3,
@@ -214,9 +206,6 @@ export const RUN_END = {
 const RUN_END_CALLS = { draw: 1, drawOver: 4 } as const;
 /** The class list's first four rows, two classes each (WepTypeID); the fifth is every ranged weapon. */
 export const CLASS_ROWS = [0, 7, 4, 6, 2, 8, 3, 9];
-
-/** A word without a call's target, which moves between discs. */
-const maskCall = (w: number) => (op(w) === 3 ? 0x0c000000 : w >>> 0);
 
 /**
  * `creatable(_, table, entry, where)` (EBOOT, EU 0x0885DFA0), whole (EU's, the
@@ -387,7 +376,6 @@ export function findWeaponTreeSites(
       rf_tree_pad: luiLwAddress(at(poll + POLL.padLui * 4), at(poll + POLL.padLw * 4)),
       rf_tree_sfx: jumpTarget(at(sfx), sfx),
       rf_tree_hud: luiLwAddress(at(draw + DRAW_HUD * 4), at(draw + (DRAW_HUD + 1) * 4)),
-      rf_tree_first: step("back", CALLS.backFirst),
       rf_tree_list: list,
       rf_tree_viewer: viewer,
       rf_tree_choose: step("pick", CALLS.pickChoose),
@@ -768,7 +756,7 @@ export const weaponTree: LoaderFeature = {
       report: {
         title: "Weapon tree",
         notes: [
-          `The smithy's Weaponcraft opens a tree in place of Create and Improve, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows a weapon's info (notes, shots, coatings) and what it takes by name, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
+          `The smithy's Create Weapon opens a tree, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows a weapon's info (notes, shots, coatings) and what it takes by name, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
         ],
         lines: [],
         summary: "Weapon tree: in the smithy's Weaponcraft",

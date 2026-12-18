@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { prepareItemSets } from "../src/patches/item-sets.js";
+import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/patches/wardrobe.js";
-import { memorySource } from "./fixtures.js";
-import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
-import { type Region, realDisc } from "./real-discs.js";
+import { netExterns } from "../src/patches/village-ghosts.js";
+import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { type Region, openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 const MENU_OBJECT = 0x09b0ac78;
@@ -59,26 +59,14 @@ const EXTERNS = {
   rf_keyboard_object: 0x08a62c60,
   rf_keyboard_busy: 0x74,
   // Saying looks during a session: off unless a test gives NET_EXTERNS.
-  rf_wardrobe_pdp_create: 0,
-  rf_wardrobe_pdp_delete: 0,
-  rf_wardrobe_pdp_send: 0,
-  rf_wardrobe_pdp_recv: 0,
-  rf_wardrobe_ether: 0,
-  rf_wardrobe_state: 0,
-  rf_wardrobe_online: 0,
-  rf_wardrobe_link: 0,
+  ...netExterns("off"),
+  rf_wardrobe_sync_on: 0,
   rf_wardrobe_units: 0,
   rf_wardrobe_lobby_draw: 0,
 };
 const NET_EXTERNS = {
-  rf_wardrobe_pdp_create: 0x0890e3f8,
-  rf_wardrobe_pdp_delete: 0x0890e400,
-  rf_wardrobe_pdp_send: 0x0890e430,
-  rf_wardrobe_pdp_recv: 0x0890e440,
-  rf_wardrobe_ether: 0x0890e460,
-  rf_wardrobe_state: 0x08a631a0,
-  rf_wardrobe_online: 0x100,
-  rf_wardrobe_link: 0x09a1db60,
+  ...NET_EXTERNS_AT,
+  rf_wardrobe_sync_on: 0x0890e3f8,
   rf_wardrobe_units: 0x09a4f0c4,
   rf_wardrobe_lobby_draw: 0x089baf48,
 };
@@ -97,6 +85,15 @@ const SITES: MenuSites[] = [
     draw: { call: 0x0883f854, target: 0x0883fad4 },
   },
 ];
+/** Swap × and ○'s blob, on by default, with no game sites of its own to trade. */
+const SWAPPED = {
+  externs: {
+    rf_swap_confirm: 2,
+    sceKernelDcacheWritebackAll: 0x08800100,
+    sceKernelIcacheInvalidateAll: 0x08800100,
+  },
+  data: { rf_swap_sites: Buffer.alloc(4) },
+};
 const B = { ...BUTTON, back: BUTTON.circle, confirm: BUTTON.cross, select: 0x0001 };
 const ROW = 7;
 
@@ -117,11 +114,20 @@ const NARGA = [402, 362, 401, 340, 393];
 const MIXED = [52, 252, 32, 20, 54];
 
 /** `rows`: the menu's, 8 with Item Sets' row and the Wardrobe's; `top`: the list's, 0 for 8 rows. */
-function wardrobeBox(o: { externs?: Partial<typeof EXTERNS>; rows?: number; top?: number } = {}) {
+function wardrobeBox(
+  o: {
+    externs?: Partial<typeof EXTERNS>;
+    rows?: number;
+    top?: number;
+    /** With Swap × and ○ linked and on. */
+    swapped?: boolean;
+  } = {},
+) {
   const externs = { ...EXTERNS, ...o.externs };
   const g = bootBlob({
-    objects: wardrobeObjects(),
-    externs,
+    objects: o.swapped ? [...wardrobeObjects(), ...swapConfirmObjects()] : wardrobeObjects(),
+    externs: o.swapped ? { ...externs, ...SWAPPED.externs } : externs,
+    data: o.swapped ? SWAPPED.data : undefined,
     hooks: { menus: SITES, calls: CALLS, originals: [{ hook: HOOK.pad, target: PAD_READ }] },
     stubs: [PAD_READ],
   });
@@ -430,6 +436,12 @@ test("a piece the hunter's sex can't wear is grey in the pieces window", () => {
   assert.ok(b.drawn.includes("~C10Helper Skirt~C00"), "female only");
 });
 
+test("with Swap × and ○ on, × leaves the list with the exit bit the menu's traded test wants", () => {
+  const b = wardrobeBox({ swapped: true });
+  b.open();
+  assert.equal(b.frame(B.confirm), BUTTON.cross, "× goes back, returning the traded exit bit");
+});
+
 test("on a disc whose confirm is ○, the help's icons swap", () => {
   const b = wardrobeBox({ externs: { rf_box_confirm: 0x2000, rf_box_back: 0x4000 } });
   b.open();
@@ -680,7 +692,7 @@ const HOOKED: Partial<Record<Region, number[]>> = {
 for (const name of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(name);
   test(`${name}: the Wardrobe's getters and names are found`, { skip: disc.skip }, async () => {
-    const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+    const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const found = findWardrobeLook(game);
     assert.notEqual(typeof found, "string", String(found));
@@ -700,7 +712,7 @@ test(
   "EU: each feature's patch adds its row, the list moving up 16 px a row",
   { skip: eu.skip },
   async () => {
-    const source = new OverlaySource(memorySource(readFileSync(eu.path)));
+    const source = openDisc(eu.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const sets = prepareItemSets(game.eboot!, game.lobbyTask, EXTERNS.rf_box);
     assert.notEqual(typeof sets, "string", String(sets));
@@ -736,7 +748,7 @@ test(
 
 /* --- Looks said during a session (blob/wardrobe.c, "Changes during a session"). --- */
 
-const STATE = 0x09a30000; /* the network state; its online word at +rf_wardrobe_online */
+const STATE = 0x09a30000; /* the network state; its online word at +rf_net_online */
 const UNITS = 0x09a4f07c;
 const LOBBY_CLASS = NET_EXTERNS.rf_wardrobe_lobby_draw - 0xc;
 const QUEST_CLASS = 0x089bb2ac;
@@ -760,13 +772,13 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
   const b = wardrobeBox({ externs: NET_EXTERNS as Partial<typeof EXTERNS> });
   const { cpu } = b;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
-  cpu.setU32(NET_EXTERNS.rf_wardrobe_state, STATE);
-  const setOnline = (on: boolean) => cpu.setU32(STATE + NET_EXTERNS.rf_wardrobe_online, on ? 3 : 2);
+  cpu.setU32(NET_EXTERNS.rf_net_state, STATE);
+  const setOnline = (on: boolean) => cpu.setU32(STATE + NET_EXTERNS.rf_net_online, on ? 3 : 2);
   setOnline(o.online ?? true);
   /** The game's net code: its phase (1 up, 2 going down) and how far up it is (4 all). */
   const setLink = (phase: number, progress: number) => {
-    cpu.setU8(NET_EXTERNS.rf_wardrobe_link, phase);
-    cpu.setU8(NET_EXTERNS.rf_wardrobe_link + 5, progress);
+    cpu.setU8(NET_EXTERNS.rf_net_link, phase);
+    cpu.setU8(NET_EXTERNS.rf_net_link + 5, progress);
   };
   setLink(1, 4);
   cpu.setU32(NET_EXTERNS.rf_wardrobe_units, UNITS);
@@ -781,18 +793,18 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
   cpu.setU8(CHARACTER + 0x13, 1);
   const opens = [...(o.open ?? [SOCKET])];
   const created: number[][] = [];
-  cpu.native.set(NET_EXTERNS.rf_wardrobe_ether, () => {
+  cpu.native.set(NET_EXTERNS.rf_net_ether, () => {
     cpu.write(arg(0), Buffer.from([0, 2, 3, 4, 5, 6]));
     return 0;
   });
-  cpu.native.set(NET_EXTERNS.rf_wardrobe_pdp_create, () => {
+  cpu.native.set(NET_EXTERNS.rf_net_pdp_create, () => {
     created.push([...cpu.bytes(arg(0), 6)], [arg(1), arg(2)]);
     return (opens.shift() ?? SOCKET) >>> 0;
   });
   const deleted: number[] = [];
-  cpu.native.set(NET_EXTERNS.rf_wardrobe_pdp_delete, () => (deleted.push(arg(0)), 0));
+  cpu.native.set(NET_EXTERNS.rf_net_pdp_delete, () => (deleted.push(arg(0)), 0));
   const sent: { to: string; port: number; data: Buffer }[] = [];
-  cpu.native.set(NET_EXTERNS.rf_wardrobe_pdp_send, () => {
+  cpu.native.set(NET_EXTERNS.rf_net_pdp_send, () => {
     assert.equal(arg(0), SOCKET);
     sent.push({
       to: cpu.bytes(arg(1), 6).toString("hex"),
@@ -802,7 +814,7 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
     return 0;
   });
   const inbox: (Buffer | number)[] = [];
-  cpu.native.set(NET_EXTERNS.rf_wardrobe_pdp_recv, () => {
+  cpu.native.set(NET_EXTERNS.rf_net_pdp_recv, () => {
     const next = inbox.shift();
     if (next === undefined) return 0x80410709;
     if (typeof next === "number") return next >>> 0; // an error
@@ -1127,11 +1139,11 @@ test("offline nothing opens; going offline closes the socket and forgets the loo
   assert.equal(n.shown(2), null, "forgotten");
   n.frames(1);
   assert.deepEqual(n.deleted, [SOCKET], "closed once");
-  n.cpu.setU32(NET_EXTERNS.rf_wardrobe_state, 0);
+  n.cpu.setU32(NET_EXTERNS.rf_net_state, 0);
   n.setOnline(true);
   n.frames(60);
   assert.equal(n.created.length, 2, "no network state: offline");
-  n.cpu.setU32(NET_EXTERNS.rf_wardrobe_state, STATE);
+  n.cpu.setU32(NET_EXTERNS.rf_net_state, STATE);
   n.cpu.setU32(EXTERNS.rf_wardrobe_players, 0);
   n.frames(60);
   assert.equal(n.created.length, 2, "no save loaded: offline");
@@ -1141,8 +1153,8 @@ test("without the net's externs (online play off), the Wardrobe runs nothing on 
   const b = wardrobeBox();
   for (let k = 0; k < 60; k++) b.pad(); // strict: a call to 0 would throw
   assert.deepEqual(
-    Object.values(wardrobeNetExterns({} as never, false).externs),
-    Array(10).fill(0),
+    wardrobeNetExterns({} as never, false).externs,
+    Object.fromEntries(Object.keys(NET_EXTERNS).map((name) => [name, 0])),
     "online play off: all 0, and the game isn't searched",
   );
 });
@@ -1153,12 +1165,12 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
     `${name}: with online play on, the net's externs are found`,
     { skip: disc.skip },
     async () => {
-      const source = new OverlaySource(memorySource(readFileSync(disc.path)));
+      const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const { externs: net, why } = wardrobeNetExterns(game, true);
       assert.equal(why, undefined);
       for (const [k, v] of Object.entries(net)) assert.notEqual(v, 0, k);
-      if (name === "EU") assert.deepEqual(net, { ...NET_EXTERNS, rf_wardrobe_online: 0xf7a57c });
+      if (name === "EU") assert.deepEqual(net, { ...NET_EXTERNS, rf_net_online: 0xf7a57c });
     },
   );
 }

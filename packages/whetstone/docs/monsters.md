@@ -48,7 +48,16 @@ the same file).
   ends is data from the EU disc (`src/patches/monster-motions.ts`, from the
   attack sweep the site's attack viewer uses), by species and motion
   record. Moves whose hits the game's code spawns (Tigrex's charge) and
-  walks aren't listed, so they run as they did. It goes in where
+  walks aren't listed, so they run as they did. Nor are the moves whose
+  code does something after the sweep's last hit that a faster move
+  loses or cuts short (`CODE_SPAWNED_TAILS` in `src/patches/aggression.ts`):
+  the game checks a frame against a window as wide as the speed it had the
+  frame before, so the frames just past where the speed-up starts are
+  never checked. Plesioth's land beam spawned its jet there and mostly
+  never fired; so did Cephadrome's and Cephalos's sand spit, Khezu's and
+  Lavasioth's projectiles, Kushala Daora's breath, Rajang's beam and an
+  effect of the Fatalis. Others, from Kirin's bolt to Akantor's and
+  Ukanlos's breath, hit after it. It goes in where
   `game_task`'s speed code matches the EU code; elsewhere the report says
   so.
 
@@ -240,6 +249,44 @@ Rathalos and Nargacuga move between its areas, and Diablos burrows between
 them. The middle of an area is where it comes up on any map, and isn't
 checked against each area's ground: only the Swamp has been played.
 
+## Large monsters scatter small ones
+
+`monsterAi.smallHits` (`src/patches/small-hits.ts`, `blob/small-hits.c`)
+changes what a large monster's attack does to a small monster it lands on:
+
+- It does its full damage. The game quarters every monster's attack on a
+  monster but breakable rocks, so a large monster's attack of power 45 did
+  11 to a Velociprey of 70 health; now it does 44.
+- The small monster gets the game's call to move on, the one Kelbi make for
+  themselves when an aware large monster is in their area. Kelbi, Anteka,
+  Aptonoth, Apceros, Popo, Felynes, Melynx, Cephalos, Blangos and Congas
+  answer it by running off (their AI state 3). The raptors, Mosswine,
+  Bullfango, Vespoids, Hornetaurs, Remobra, Hermitaur, Ceanataur,
+  Shakalakas and the Great Thunderbug have no script that answers it, and
+  only take the damage.
+
+Large monsters' hits on each other are left as the game has them.
+
+What the game does (EU `game_sub` and `game_task`, read statically; the
+call to move on checked headless on Melynx beside a Yian Kut-Ku):
+
+- The attacks' check (0x09C41E58) tests each live attack against the
+  monsters, then the hunters, and a hit on a monster (0x09C43458) is the
+  same function for both. For a monster's attack it takes the attack's
+  power (`+0x1E`) times `+0x77`/100, then quarters it (0x09C44A00) unless
+  the target is emID 29. The sum goes into the part's damage (`+0x3B8`)
+  just before the call hook 7 takes, and the target gets the attack's
+  reaction (`+0x3CA`) and a hit to answer (`+0x285`), as from a hunter.
+  Online, the console that doesn't run the target skips all of it
+  (0x09C44ED8, `+0x6DB`).
+- The call to move on (0x09AD0F70) sets `+0x544` to 1, the reason at
+  `+0x545` and the priority at `+0x53D`, never over a higher one, and
+  `+0x638` bit 0x10. Limping large monsters get it too. The AI reads it
+  with op `1b 00 01` (0x09ABEC10), "if the call is 1", which only the
+  species above have in their scripts. A Melynx that's aware takes state 3
+  on its next decision, at once; unaware ones only when their current
+  state comes back round to its decision, up to about ten seconds later.
+
 ## Small monster bodies stay longer
 
 `monsterAi.smallBodies` (`src/patches/small-bodies.ts`) keeps every slain
@@ -300,8 +347,14 @@ staggered and tripped" by wounds bursting.
 - **It heals** after a minute without a burst, fading over its last three
   seconds. A part slow to flinch keeps it longer: 30 seconds more for each
   100 of its threshold over 200 (Gravios' tail, 700: three and a half
-  minutes), so it lasts until its next flinch at a steady pace. A slain or
-  captured monster's wound goes.
+  minutes), so it lasts until its next flinch at a steady pace. Only time
+  the game plays counts: paused, or with photo mode's time stopped, it
+  neither heals nor drips.
+- **A slain monster keeps it** on its carcass, open in full and healing no
+  more. A wound that kills is kept too: one whose burst finished the
+  monster, or whose part the killing hit flinched (that bleeds as a burst
+  would, with no damage). Its flinch counts stop counting then (the carcass's
+  may change as they like); a monster with health in its slot starts afresh.
 - What it's worth: a wound takes four thresholds of damage on one part
   (three to open it, one more to burst it) and gives back a threshold, plus
   15% of the last. That's about 29% more on the part being focused, whatever
@@ -428,14 +481,28 @@ icon or a glow.
 ## Elite monsters
 
 `elites.enabled` makes some large monsters elites, in the spirit of
-World's Tempered and Sunbreak's Afflicted monsters. Each large monster
-rolls once, when it shows up in a quest, at `elites.chance` percent (12 by
-default) in High and G Rank, so the quest board never tells and a retried
-quest rolls again. Low Rank's elites are rare: 1% (never more than
+World's Tempered and Sunbreak's Afflicted monsters. Each of a quest's
+large monsters is an elite at `elites.chance` percent (12 by default) in
+High and G Rank. Low Rank's elites are rare: 1% (never more than
 `elites.chance`), from the Village's 2★ and the Gathering Hall's 1★, and
 none in the Village's 1★. The rank and stars are the quest file's own
 (`+0x44`: 2 High Rank, 5 G Rank, else Low; `+0x66` the stars), and a
 Village quest is one numbered 10000 to 11999.
+
+Which monsters are elites is settled before the quest, so the quest card
+can tell: a quest with an elite in it has a faint purple band behind its
+name on the quest counter's card, on each of its pages. The roll is a hash
+of the quest, the monster's record in the quest file and a round kept in
+the save (`elite_round`), which moves on when a quest ends (game_task
+unloads) or the hunter sleeps, so the board rolls anew after each quest
+and each night, and a retried quest rolls again. A monster that comes back
+on the same record (an endless quest's next one) gets the same answer in
+the same quest. The patch lists each quest's large monster records
+(`rf_elite_quests`: siege monsters left out), read from the quests on the
+disc as patched; a quest not on the disc (downloaded and server quests)
+has no elites. The card's band needs the quest card hook Key quests uses
+(`findKeyQuestSites`); without it, elites still roll, unannounced.
+
 It runs as blob code on the code loader. An
 elite:
 
@@ -460,11 +527,15 @@ elite:
   hunter it has lost (a minute for most). Base Camp is safe: it never
   follows you there, but it's still after you for that time, wherever it
   wanders meanwhile, so it follows you out if you're back before it gives
-  up;
+  up. Once it's limping it's left alone: it limps off to rest, as any
+  monster would, and doesn't follow you;
+- never walks out of a fight: while it's after you in its area, its time
+  there doesn't run out, so it leaves only when it's limping;
 - is 15% bigger than the quest made it (at most 250%), which the Guild
   Card doesn't record: its size records stay what the quest rolled;
-- has a faint crimson pulse: its hide turns a little redder and darker
-  every five seconds or so, and back. Other monsters of its species keep
+- has a faint purple pulse, like World's tempered monsters: its hide turns
+  a little redder and bluer and darker in green every five seconds or so,
+  and back. Other monsters of its species keep
   their colours.
 
 Each elite in a quest adds a draw to the main reward (on top of what's
@@ -474,7 +545,10 @@ lost) and half the quest's zenny and points again; the first also makes
 the main reward's rarer items (those below the average chance) half again
 as likely. The rewards
 grow when the elite shows up, so they're paid on completing the quest
-whether or not the elite was the target.
+whether or not the elite was the target. On the reward screen, the draws
+the elites added are tinted purple, labelled **Elite Reward** and stamped
+with a purple gem ([Reward screen categories](quests.md#reward-screen-categories));
+on an arena quest, whose roll makes a fixed number of draws, none are.
 
 Health and attack go through the monster boosts the Hunter's Pact
 shares (`blob/monsters.c`), so the two compose, and all of it multiplies whatever
@@ -506,7 +580,16 @@ What it found (EU, and the same code on JP; `src/patches/elite.ts` and
   blob changes it there, and puts it back if the next quest finds it
   unread.
 
-Not yet tried in game.
+The quest counter's card (EU, `findEliteCard`): its function takes the
+counter, and copies the shown quest's board record to `0x09B03F40` (its
+ID at `+0x18`); the town HUD it draws on is a global it loads just
+before the frame's x (`+0x84` on EU and US, `+0x70` on JP and FUComplete).
+Its layout table (`0x09B04728`) has the card's left edge (`+0x18`, 232),
+width (`+0x1C`, 240) and the title's row (`+0xDE`, 62); the band is the
+card's width less 4 each side, 20 tall from 3 above the title, drawn with
+the HUD's fill at alpha `0x28`.
+
+Not yet tried in game (the band only as a probe drawing it on the card).
 
 ## Monster List
 
@@ -544,7 +627,9 @@ linked). The page is the chosen monster's, one of three:
   the mini, as the card checks; the HUD's gold and silver crowns, the gold
   one smaller for a mini, and a dark silhouette of each not yet won; none for a
   monster without crowns), what it's weak to (up to three native `0x8001` gold stars
-  per element) and its weakest spot to cutting.
+  per element, from its named part that takes the element best: the
+  Hermitaurs' and Ceanataurs' tables end in a row of 100s that no part is) and
+  its weakest spot to cutting.
 - Hitzones: a cutaway of the monster seen side on inside a dark translucent
   inset, each part coloured from grey to red by how well the chosen kind of
   damage goes in (cut, impact, shot or an element), and every part's values

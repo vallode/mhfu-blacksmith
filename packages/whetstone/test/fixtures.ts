@@ -11,7 +11,13 @@ import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import type { GameData } from "../src/game/load.js";
 import { LIST_DRAW_CODE, LIST_RUN_CODE } from "../src/patches/bestiary.js";
 import { jalTo } from "../src/patches/mips.js";
-import { OverlaySource, PatchableImage, type ImageSegment } from "../src/disc/image.js";
+import {
+  OverlaySource,
+  PatchableImage,
+  type ImageSegment,
+  readSegment,
+  segmentLength,
+} from "../src/disc/image.js";
 import { encryptGameEboot } from "mhfu-extract/test/prx-fixture.js";
 import { buildIso, buildSfo } from "mhfu-extract/test/iso-fixture.js";
 import { encryptDataBinBlock } from "mhfu-extract/src/container/databin.js";
@@ -1650,9 +1656,8 @@ export function memorySource(image: Buffer): RandomAccessSource {
 
 /** The finished image a run's segments describe over the original. */
 export function assemble(segments: ImageSegment[], original: Buffer): Buffer {
-  return Buffer.concat(
-    segments.map((s) => (s.kind === "original" ? original.subarray(s.start, s.end) : s.data)),
-  );
+  const source = memorySource(original);
+  return Buffer.concat(segments.map((s) => readSegment(s, source, 0, segmentLength(s))));
 }
 
 /** A disc image to patch in memory, as the web app does; `finish` gives the result. */

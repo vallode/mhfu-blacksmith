@@ -16,6 +16,9 @@ const BUCKETS = 0x09300400;
 const VTABLE = 0x09310000;
 const DRAW = 0x09310100;
 
+/** The monster's action group: 4 for flinches, traps and ailments. */
+const ACTION_GROUP = 0x298;
+
 const BLEND = 0x21;
 const MODE = 0xdf;
 const ALPHA = 0x58;
@@ -230,12 +233,15 @@ test("Cloaked takes its objects back out of buckets the game didn't make anew", 
 test("Cloaked shows a monster that's down, and fades it back out once it's up", () => {
   const { q, m } = cloakedQuest();
   for (let k = 0; k < 40; k++) q.frame();
-  for (const [field, size, value] of [
-    [0x521, 1, 2], // asleep
-    [0x521, 1, 5], // knocked out
-    [0x414, 2, 300], // held: a shock trap
-    [0x77a, 2, 520], // a pitfall
+  for (const [field, size, value, group] of [
+    [0x521, 1, 2, 0], // asleep
+    [0x521, 1, 4, 4], // paralysed
+    [0x521, 1, 5, 4], // knocked out
+    [0x5f0, 1, 5, 4], // held: a pitfall
+    [0x5f2, 1, 5, 4], // a shock trap
+    [0x77a, 2, 208, 4], // a Diablos stuck in the ground
   ] as const) {
+    q.cpu.setU8(m + ACTION_GROUP, group);
     if (size === 1) q.cpu.setU8(m + field, value);
     else q.cpu.setU16(m + field, value);
     q.frame();
@@ -251,6 +257,30 @@ test("Cloaked shows a monster that's down, and fades it back out once it's up", 
   q.cpu.setU16(m + 0x2e4, 0);
   q.frame();
   assert.ok(!cloaked(q, m), "dead");
+});
+
+test("Cloaked stays through a stagger, whatever the move it cut short left on its timers", () => {
+  const { q, m } = cloakedQuest();
+  for (let k = 0; k < 40; k++) q.frame();
+  // A Yian Kut-Ku's, traced on EU: a timed move (1, 2) set 38 frames and was cut short; they stayed.
+  q.cpu.setU32(m + 0x414, 38);
+  for (const group of [1, 4, 0, 3]) {
+    q.cpu.setU8(m + ACTION_GROUP, group); // moving, staggered, idle, attacking
+    for (let k = 0; k < 40; k++) q.frame();
+    assert.ok(cloaked(q, m), `cloaked in group ${group}`);
+    assert.notEqual(scene(q, m), m, "still faded");
+  }
+  // A stuck Diablos's frames left over outside a reaction, and a trap's marks run out.
+  q.cpu.setU8(m + ACTION_GROUP, 3);
+  q.cpu.setU16(m + 0x77a, 120);
+  q.cpu.setU8(m + 0x5f0, 0);
+  q.cpu.setU8(m + 0x5f2, 0);
+  q.frame();
+  assert.ok(cloaked(q, m), "not stuck any more");
+  q.cpu.setU8(m + ACTION_GROUP, 4);
+  q.cpu.setU16(m + 0x77a, 0xffff); // a pitfall's count ends below 0
+  q.frame();
+  assert.ok(cloaked(q, m), "a hold that ran out");
 });
 
 test("Cloaked lets go once the quest is over, and leaves a monster gone from the area", () => {

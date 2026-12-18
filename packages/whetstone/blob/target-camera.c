@@ -20,17 +20,17 @@
  * Buttons, as the camera has them (+0x84 held, +0x86 pressed this frame;
  * the game clears both in menus):
  * - L: face the target, the large monster nearest the middle of the screen
- *   unless one is targeted already. With no large monster in the area, L
- *   is the game's own. L twice quickly is the game's L too: behind the
- *   hunter (the newer games' double tap).
+ *   unless one is targeted already. With no large monster standing in the
+ *   area, L is the game's own. L twice quickly is the game's L too: behind
+ *   the hunter (the newer games' double tap).
  * - L held, D-pad left or right: the next large monster to that side,
  *   which the camera turns to.
  * - D-pad left or right alone: the game's turn, and the target camera lets go.
  *
  * Modes: Tap turns the camera to the target once, until it faces it (it
  * follows the target as it turns, then stays put); Follow keeps it facing the
- * target until L twice, the D-pad turns it, or the target leaves the area or
- * falls.
+ * target until L twice, the D-pad turns it, or the target leaves the area,
+ * falls, is captured or burrows out of sight.
  *
  * The target is marked on screen, on the HUD hook, while the camera has it
  * (and for a moment after, fading): a small reticle, the same size at any
@@ -46,8 +46,10 @@
  * never live across a game call: the mark is worked out into `rects` first,
  * then filled.
  */
+/* @fpu */
 #include "rf.h"
 #include "rf-util.h"
+#include "captured.h"
 
 /* Found per disc (src/patches/target-camera.ts). */
 extern const u8 rf_em_chunks[]; /* game_task's species table */
@@ -70,15 +72,15 @@ u32 sceKernelGetSystemTimeLow(void);
 #define HELD 0x84     /* u16: the camera's buttons, held */
 #define PRESSED 0x86  /* and pressed this frame */
 
-/* The monster manager and its monsters (the hunter has the same layout). */
-#define SLOTS 20
-#define POSITION 0x40
+/* A monster. */
 #define JOINT_COUNT 0x1a4 /* u32: how many (48 a Rathalos, 16 a Velocidrome) */
 #define MAX_JOINTS 96
-
-#define L 0x100
-#define RIGHT 0x20
-#define LEFT 0x80
+#define SUNK 10.0f /* a monster with no joint this far above its place is underground */
+/*
+ * How far its highest joint can be under the surface with some of it still showing: a Cephadrome's
+ * is up to 110 down as it swims, 400 and more once it dives; Diablos's 430 to 1000.
+ */
+#define FIN 250.0f
 
 #define DOUBLE_TAP 400000 /* µs between L presses for the game's L */
 #define SWING_TIME 3000000 /* µs a tap's turn lasts at most */
@@ -122,12 +124,44 @@ static float arctan2(float y, float x) {
 
 /* The yaw that looks at `monster` past `hunter`: the angle from the monster to the hunter. */
 static int yaw_to(const u8 *hunter, const u8 *monster, s16 *yaw) {
-  const float *h = (const float *)(hunter + POSITION);
-  const float *m = (const float *)(monster + POSITION);
+  const float *h = (const float *)(hunter + UNIT_PLACE);
+  const float *m = (const float *)(monster + UNIT_PLACE);
   const float x = h[0] - m[0], z = h[2] - m[2];
   if (x * x + z * z < NEAREST * NEAREST) return 0;
   *yaw = (s16)(s32)(arctan2(x, z) * TURN);
   return 1;
+}
+
+/* How many joints `m` has, and where; 0 if they can't be read. */
+static u32 joints_of(const u8 *m, const u8 **joints) {
+  const u32 count = *(const u32 *)(m + JOINT_COUNT);
+  *joints = *(const u8 *const *)(m + UNIT_JOINTS);
+  return rf_in_ram_words(*joints) && count <= MAX_JOINTS ? count : 0;
+}
+
+static float joint_y(const u8 *joints, u32 k) {
+  return ((const float *)(joints + k * JOINT_BYTES + JOINT_MATRIX))[13];
+}
+
+/*
+ * Whether it has burrowed out of sight: none of its joints is above the ground. Most burrowers
+ * (Daimyo Hermitaur, Blangonga, Basarios, Akantor) keep their place at ground level and sink in
+ * their motions. Diablos digs so too, then travels as swimmers do, its place itself under the
+ * surface: 1000 down, all of it hidden, where a Cephadrome at 450 still shows its fin and a
+ * Plesioth its back. One hanging from a ceiling (Khezu, Shogun Ceanataur) is below its place too,
+ * but in the air.
+ */
+static int burrowed(const u8 *m) {
+  const u32 posture = m[MONSTER_POSTURE];
+  if (posture == POSTURE_AIR) return 0;
+  const u8 *joints;
+  const u32 count = joints_of(m, &joints);
+  const float hidden = posture == POSTURE_UNDER ? *(const float *)(m + MONSTER_SURFACE) - FIN
+                                                : ((const float *)(m + UNIT_PLACE))[1] + SUNK;
+  for (u32 k = 0; k < count; k++) {
+    if (joint_y(joints, k) > hidden) return 0;
+  }
+  return count != 0;
 }
 
 static u8 *monster(u32 slot, const u8 *hunter) {
@@ -140,7 +174,7 @@ static u8 *monster(u32 slot, const u8 *hunter) {
   if (!(m[UNIT_FLAGS] & 1) || *(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) return 0;
   /* Cloaked by the Hunter's Pact (pact-cloak.c): the camera can't find it. */
   if (rf_pact_cloaked && rf_pact_cloaked(m)) return 0;
-  return *(const s16 *)(m + UNIT_HP) > 0 ? m : 0;
+  return *(const s16 *)(m + UNIT_HP) > 0 && !captured(m) && !burrowed(m) ? m : 0;
 }
 
 #define NONE 0xff
@@ -160,7 +194,7 @@ static u32 marked_until;   /* µs: the mark shows until then */
  */
 static u32 pick(const u8 *hunter, s16 from, int side) {
   u32 best = NONE, best_by = 0x20000;
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     const u8 *m = monster(slot, hunter);
     s16 yaw;
     if (!m || !yaw_to(hunter, m, &yaw)) continue;
@@ -207,7 +241,7 @@ static void yaw(u8 *arg) {
   const s16 has = *(const s16 *)(follow + YAW);
   const u32 now = sceKernelGetSystemTimeLow();
 
-  if (pressed & L) {
+  if (pressed & RF_BUTTON_L) {
     if (aimed && now - pressed_at < DOUBLE_TAP) {
       /* L twice: the game's, behind the hunter. */
       aimed = 0;
@@ -224,12 +258,12 @@ static void yaw(u8 *arg) {
       return;
     }
     aim(slot, hunter, now, how);
-  } else if ((held & L) && (pressed & (LEFT | RIGHT))) {
+  } else if ((held & RF_BUTTON_L) && (pressed & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT))) {
     const s16 from = state != MODE_OFF ? want : has;
-    const u32 slot = pick(hunter, from, pressed & RIGHT ? 1 : -1);
+    const u32 slot = pick(hunter, from, pressed & RF_BUTTON_RIGHT ? 1 : -1);
     if (slot != NONE) aim(slot, hunter, now, how);
     aimed = 0;
-  } else if (pressed & (LEFT | RIGHT)) {
+  } else if (pressed & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) {
     state = MODE_OFF; /* the player turns the camera */
   }
   if (state == MODE_OFF) return;
@@ -308,15 +342,13 @@ static u32 lifted_at;
 static float lift;
 
 static float body_height(const u8 *m, u32 now) {
-  const u8 *joints = *(u8 *const *)(m + UNIT_JOINTS);
-  const u32 count = *(const u32 *)(m + JOINT_COUNT);
-  const float ground = ((const float *)(m + POSITION))[1];
+  const u8 *joints;
+  const u32 count = joints_of(m, &joints);
+  const float ground = ((const float *)(m + UNIT_PLACE))[1];
   float height = lift;
-  if (rf_in_ram_words(joints) && count && count <= MAX_JOINTS) {
+  if (count) {
     float sum = 0;
-    for (u32 k = 0; k < count; k++) {
-      sum += ((const float *)(joints + k * JOINT_BYTES + JOINT_MATRIX))[13];
-    }
+    for (u32 k = 0; k < count; k++) sum += joint_y(joints, k);
     height = sum / (float)count - ground;
     if (height < 0) height = 0;
   }
@@ -331,7 +363,7 @@ static s32 reticle_x, reticle_y; /* its middle */
 
 /* The chosen mark, the same size whatever the distance, at the monster's body or its feet. */
 static int reticle(const u8 *renderer, const u8 *m, u32 now, u32 shape) {
-  const float *at = (const float *)(m + POSITION);
+  const float *at = (const float *)(m + UNIT_PLACE);
   const float p[3] = {at[0], at[1] + (shape == MARK_GROUND ? 0 : body_height(m, now)), at[2]};
   float fx, fy;
   if (!project(renderer, p, &fx, &fy)) return 0;

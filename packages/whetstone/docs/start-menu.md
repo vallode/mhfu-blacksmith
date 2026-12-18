@@ -16,7 +16,8 @@ Red), the true raw and element (Off, On), the area exit glow (Off, On) and the s
 The settings are in six tabs: HUD (HUD size, minimap size, HUD at edges,
 area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
-of view, camera distance and tilt, target camera and its mark, photo mode),
+of view, camera distance and tilt, starting tilt, through walls, target camera
+and its mark, photo mode),
 Hunter (helmet, silhouette, left-handed), Accessibility (light sensitivity,
 color-blind mode, button icons) and Online (Online, Link to Discord). The
 row under the title bar names the tab, which of how many it is, and L and R
@@ -32,7 +33,7 @@ goes on into a second page as up and down reach it. The window has room for
 they were added. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
-`camera_fov`, `camera_distance`, `camera_tilt`,
+`camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
 `left_handed`, `true_values`, `area_exits`, `sharpness_edge` and `button_icons` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
@@ -143,10 +144,59 @@ letters take the palette's nearest green, red, blue and yellow. A sheet is
 drawn on only if its icons hash to the EU or FUC art (`PSP_ART`). The EU
 file list's best fit for the system files (`filelist-eu.json`) names EU
 33 and 34 `connect` and `demo`, but both hold `resides.tmh`, like 30-32.
-At run time, `rf_hook9` (`blob/ratio.c`) watches flat draws for the 256x256
-8-bit swizzled HUD sheet matching one of the five sets' FNV-1a hashes and
-rewrites the 8 icon cells in place when the chosen set differs.
+At run time the blob finds the HUD sheet the way the game does. The sheet is
+resident: `resides.tmh` is set 0 of the game's table of resident texture
+files, whose base the EBOOT keeps in a global (EU 0x09A0B540, US 0x09A0B680,
+JP and FUC 0x09A07280). The texture lookup (EU 0x088314A0) loads it for an
+ID with 0x8000 set, which is how it's found (`RESIDENT_SETS_WORDS`). The
+table holds 512 entries of u32 set, file, size from base + 0x83C030; the
+sheet's pixels are 0x20 into the file's second image, which follows the
+first (at +0x10) by the first's size (EU 0x09156A60, FUC 0x091527A0). The
+game works this out on every draw and keeps no pointer to the pixels. Once a
+frame (the pad hook) the blob compares two words of the icons with the
+chosen set's and writes the 8 icon cells when they differ; the START menu
+and Swap × and ○ write them at once.
 Not yet seen in game.
+
+## Faster held D-pad
+
+`mods.fastRepeat`: holding a direction in a menu starts repeating after 8
+frames (267 ms) rather than 13 (433 ms), and then repeats every 2 frames
+(15 a second) rather than every 3 (10 a second). Long lists, the Item Box
+and shop quantities scroll faster. A static patch of two words in the
+EBOOT's pad read, no blob code.
+
+What it found (the EBOOT, EU; US, JP and FUC have the same code elsewhere,
+which `src/patches/menu-speed.ts` finds by its words):
+
+- The pad read (EU 0x08868F50) keeps the held, pressed, released and
+  repeating buttons (EU 0x08A62C68 to 0x08A62C74). While the held buttons
+  stay the same, the pad's `+0x14` counts frames; at 13 (`slti $at, $v1, 13`,
+  EU 0x088693A4) the held buttons repeat and the count goes back to 10 (`li
+$v1, 10`, EU 0x088693B0). The patch makes those 8 and 6.
+- Menus read the pressed buttons and the repeating d-pad through one function
+  (EU 0x0884FB6C, 93 calls); a few menus in town and in quests (`game_sub`) read the repeat word
+  themselves, so they repeat faster too. Seen in PPSSPP on the EU disc: holding ↑ on a shop's quantity
+  went from 1 to 58 in four seconds, not 38.
+
+## Instant NPC text
+
+`mods.instantText`: what people say in the village and the Gathering Hall
+(shops, the Guild, the Chief) shows a whole page in the frame it opens, not
+a letter at a time, so one × turns each page where it took two (one to
+finish the page, one to turn it). A static patch of six words in the EBOOT,
+no blob code.
+
+What it found (the EBOOT, EU; US, JP and FUC have the same code elsewhere):
+
+- The town's talk window (EU 0x0883095C, called only from `lobby_task`, 20
+  calls) shows a letter for every 3 frames (`li $a1, 3`, EU 0x08830A58),
+  and waits 15 after a full stop or a question mark (ASCII or full width)
+  and 8 after a Japanese comma, so a 115-letter shop greeting took about 12
+  seconds. × shows the rest of the page and the next × turns it.
+- The patch makes each wait 0, so every letter of the page shows at once.
+  Seen in PPSSPP on the EU disc: the greeting showed whole, and one × opened
+  the shop's Buy and Sell.
 
 ## Light sensitivity mode
 
@@ -164,6 +214,9 @@ in game from the START menu's Whetstone entry.
   480×272 white quad over the scene.
 - `RF_HOOK_FLASH` (`11`) hooks the entry of that draw routine and clears
   `+0x3A0` when the setting is on.
+- The blob's own flashes ask `rf_light_sensitivity_on`: the damage numbers'
+  strobe, the pact window's and the white flash of a
+  [cook-off](chef-cook-off.md)'s shouts.
 
 ## Swap × and ○
 

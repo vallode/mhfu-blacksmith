@@ -274,6 +274,10 @@ row 7 is open and calls Sell's otherwise) and box()'s message lookup (the
 new row's name). Without the blob the row is a second Sell Item. The finder
 matches the EU, US and FUC discs.
 
+The set last loaded or registered is remembered in Whetstone's save data
+(`item_set_loaded`, cleared when that set is deleted): [Put all](item-box.md#put-all)
+at the house's Item Box loads it again rather than emptying the pouch.
+
 ## Easier gathering
 
 `pouch.easyGathering`: ○ at a mining or bug point mines or nets without the
@@ -284,9 +288,13 @@ a tool selected works as before. Holding ○ (or □ for a tool) keeps the hunte
 gathering until the point runs out or the last tool breaks, a broken stack
 followed by the next best. Hand gathers repeat without the hunter getting
 up in between, and points that never run out (Stone, Worm) keep giving
-while the button is held. Once a point runs out or the last tool breaks, a ○
-still held does nothing until it's let go, so the hunter doesn't get down again
-after getting up. It's blob code
+while the button is held. A gather whose item didn't fit in a full pouch
+doesn't repeat, so the game's window that asks what to throw away gets its
+answer before another item comes. Once a point runs out, the last tool breaks
+or the pouch is full, the game doesn't see the gather's buttons (○, and □ for
+a tool) until they're let go, so the hunter gets up and doesn't get down
+again. On a FUComplete disc that also stops FUComplete's own hold to gather,
+which would otherwise go on at an empty point. It's blob code
 (`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
 START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
 A carve in reach comes first, as in the game: there ○ carves, and a held
@@ -304,6 +312,18 @@ details):
   0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
   blend, the item timer and the given flag once the item has arrived: the
   game's own restart of the animation, from the crouch for a hand gather.
+- FUComplete's hold to gather (FUComplete/Patch `mods/hold_gather.asm`)
+  keeps a gather's action on while the hunter's copy of the held buttons
+  (`+0x480`, filled from the pad every frame, EBOOT JP 0x088D8B34) has its
+  button: it skips the return to standing's action reset (JP `game_task`
+  0x09A630C0) and turns the hand gather's end into another (0x09A9CBA4). It
+  never asks the point, so it gathers on at an empty one. Hiding the button
+  at the pad read once Whetstone's hold stops ends both.
+- With the pouch full, the item arrives in the game's swap window, not the
+  pouch, and the gather's motion plays on behind it. A repeat then would
+  start a gather while the window waits for ○, and its item would be lost.
+  The blob counts the pouch while the gather waits for its item and again
+  before a repeat, a tool that broke added back; no rise means no repeat.
 - After the point, `use_at_spot` carves for every mode but 2 (EU
   0x09AA72BC): `carve_kind(*carves, hunter)` (EBOOT 0x0886CF78, `carves` at
   0x08A62C7C, 20 spots) gives the kind of the carve spot in reach, or 0xFFFF
@@ -588,19 +608,30 @@ details):
 ## Supply items
 
 `pouch.supplyMark`: in the item pouch's list (the START menus' Items and
-Combine), the names of the items the quest takes back when it ends are yellow:
-the supply box's First-Aid Med, Ration, Mini Whetstone, Portable Spit, Map and
-the rest, the Paw Pass Tickets and the throwing knives. A greyed or picked row
-in Combine keeps the game's colour, and a count at the carry limit stays red.
-The item bar isn't marked. It's blob code (`blob/supply-mark.c`) on one call of
-the START menu's hook, so it goes in with the START menu entry.
+Combine), a small yellow tab left of a row marks an item the quest takes back
+when it ends: the supply box's First-Aid Med, Ration, Mini Whetstone, Portable
+Spit, Map and the rest, the Paw Pass Tickets and the throwing knives. A cyan
+tab marks an Account Item, one the Guild takes for Pokke Points and gathering
+quests ask for (Mountain Herbs, Special Mushroom, Goldenfish, Popo Tongue,
+Wyvern Egg and the rest). The names keep the game's colours, and a greyed or
+picked row in Combine has no tab. The item bar isn't marked. It's blob code
+(`blob/supply-mark.c`) on two calls of the START menu's hook, so it goes in
+with the START menu entry.
 
 What it found (EU; the same code on US, JP and FUC;
 `src/patches/supply-mark.ts` has the details):
 
 - The test is the game's own: as a quest ends, a loop over the pouch (EBOOT,
   0x088791F8) removes each item whose item table record has bit 2 of `+4`
-  set. A Potion or Paintball from a supply box hasn't it, and is kept.
-- The pouch list (0x088198E4) sets each row's colour before it prints the
-  name, with the row's slot (`u16` item, `s16` amount) in `$s0`; the blob takes
-  that call and gives a supply item's white row yellow (5) instead.
+  set. A Potion or Paintball from a supply box hasn't it, and is kept. Bit 1
+  of `+4` is set on exactly the 36 items whose description ends "(Account
+  Item)".
+- The pouch list (0x088198E4) sets each row's colour (`$s2`: 0 white, 0xA
+  grey), then places its name with `place(printer, x, y)`, with the row's slot
+  (`u16` item, `s16` amount) in `$s0`. The blob takes the place call and draws
+  the tab 8 pixels left of the name with the HUD's fill (0x0882D8DC), on a
+  white row only.
+- The list draws with the HUD it's given, which isn't kept anywhere the blob
+  can read in both town and quests. Its one caller (0x088198BC, a wrapper just
+  before it) passes it, so the blob takes that call too and keeps the HUD
+  while the list draws.

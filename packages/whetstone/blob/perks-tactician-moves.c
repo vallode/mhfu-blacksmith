@@ -11,7 +11,7 @@
  *   the one hook 8's calls take from an overlay.
  * - Provoker: each quest frame, every active large monster in the hunter's
  *   area is made to go for the hunter: the target index (+0x511), its
- *   engagement bit (+0x503) and its aggro (+0x554) are set. After it has
+ *   engagement bit (+0x503) and its aggro (+0x554, s32 per hunter) are set. After it has
  *   gone for the hunter for 5 seconds, the rage is requested (+0x638 bit
  *   0x400), which the game's own AI turns into a rage, sooner than the
  *   script's own gauge would have it.
@@ -32,12 +32,9 @@ extern u8 *const rf_perks_monsters[];            /* game_task's monster manager 
 extern const u8 rf_perks_em_chunks[];            /* game_task's species table */
 extern u8 *const rf_perks_camera[];              /* the renderer, whose subject is the hunter */
 
-/* The monster manager: 20 slots, and a monster's fields. */
-#define SLOTS 20
+/* A monster. */
 #define TARGET 0x511 /* u8: the hunter index it goes for, 0xFF none */
 #define ENRAGE_REQUEST 0x400
-/* The renderer's followed entity: the hunter. */
-#define MAX_HUNTERS 4
 #define AGGRO_KEEP 9000
 /* The hunter's damage added up by the hurt code (the has_skill call's delay slot). */
 #define DAMAGE 0x3b8
@@ -87,7 +84,7 @@ static int after(const u8 *h) {
   u8 *manager = *rf_perks_monsters;
   if (!rf_in_ram_words(manager)) return 0;
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     const u8 *m = large_at(manager, slot, h);
     if (m && (m[TARGET] == hi || (m[MONSTER_ENGAGED] & (1u << hi)))) return 1;
   }
@@ -104,14 +101,14 @@ static void soften(u8 *h) {
 }
 
 /* The frames each slot's monster has gone for the hunter, reset when it changes. */
-static u8 *moves_tracked[SLOTS];
-static u16 went[SLOTS];
+static u8 *moves_tracked[MANAGER_SLOTS];
+static u16 went[MANAGER_SLOTS];
 
 static void provoke(u8 *h) {
   u8 *manager = *rf_perks_monsters;
   if (!rf_in_ram_words(manager)) return;
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  for (u32 slot = 0; slot < SLOTS; slot++) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = large_at(manager, slot, h);
     if (!m) {
       moves_tracked[slot] = 0;
@@ -124,7 +121,7 @@ static void provoke(u8 *h) {
     }
     m[TARGET] = (u8)hi;
     m[MONSTER_ENGAGED] |= (u8)(1u << hi);
-    *(s16 *)(m + MONSTER_AGGRO + hi * 2) = AGGRO_KEEP;
+    *(s32 *)(m + MONSTER_AGGRO + hi * 4) = AGGRO_KEEP;
     u32 flags = *(u32 *)(m + MONSTER_FLAGS);
     if (flags & MONSTER_ENRAGED) {
       went[slot] = 0;
@@ -139,7 +136,7 @@ static void provoke(u8 *h) {
 static void moves_quest_frame(u8 *hud) {
   (void)hud;
   if ((u32)rf_perks_tactician != 1) return;
-  if (rf_paused(save)) return; /* the monsters stand still: the wait for their rage does too */
+  if (!rf_played(save)) return; /* the monsters stand still: the wait for their rage does too */
   u8 *h = hunter();
   if (!h) return;
   find_perks();
@@ -147,7 +144,7 @@ static void moves_quest_frame(u8 *hud) {
     provoke(h);
     return;
   }
-  for (u32 slot = 0; slot < SLOTS; slot++) moves_tracked[slot] = 0, went[slot] = 0;
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) moves_tracked[slot] = 0, went[slot] = 0;
 }
 
 /* Hook 8's calls: 0 is the hurt code's has_skill, the rest the evade code's. */

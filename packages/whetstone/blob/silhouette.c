@@ -29,6 +29,7 @@
  *
  * Built with the FPU (single precision only), like hitboxes.c.
  */
+/* @fpu */
 #include "rf.h"
 
 /* Found per disc (src/patches/silhouette.ts). */
@@ -115,6 +116,7 @@ struct node {
 
 static struct node *seen;   /* the hunter, from the quest's (or town's) frame to its scene */
 static u32 in_quest;        /* whether that frame is a quest's: the silhouette is for those */
+static u32 outlined;        /* and it's drawn that frame: photo mode's pictures go without */
 static struct node *hunter; /* the one our objects draw */
 /* Their commands this frame, from the first object's draw to the last's. */
 static const u32 *commands, *commands_end;
@@ -286,7 +288,7 @@ static void draw_silhouette(void) {
     left[command] = *c;
   }
 
-  if (!in_quest || !chosen()) return; /* town, or only the hand: nothing to tint */
+  if (!in_quest || !outlined) return; /* town, only the hand, or a photo: nothing to tint */
   const u32 colour = colours[chosen()];
   const float term = *(const float *)(*rf_silhouette_camera + PROJECTION_DEPTH);
   u32 *out = *rf_silhouette_list;
@@ -380,7 +382,8 @@ static void scene(u8 *arg) {
 /* Every frame of a quest, before its scene is drawn; photo mode's pictures go without. */
 static void frame(u8 *hud) {
   in_quest = 1;
-  if ((chosen() || left_handed()) && !(rf_photo_on && rf_photo_on())) seen = *(struct node **)(hud + HUD_HUNTER);
+  outlined = chosen() && !(rf_photo_on && rf_photo_on());
+  if (outlined || left_handed()) seen = *(struct node **)(hud + HUD_HUNTER);
 }
 
 /* --- The setting, in Whetstone's START menu entry (menu.c), when the disc has it. --- */

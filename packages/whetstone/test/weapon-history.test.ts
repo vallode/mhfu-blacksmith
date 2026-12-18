@@ -48,7 +48,7 @@ const PRINTER = 0x09a00000;
 const KEYBOARD = 0x09a10000;
 const OSK = 0x09a10200;
 const GAME_NAME = 0x09a10400;
-const { up: UP, cross: CROSS, circle: CIRCLE, down: DOWN } = BUTTON;
+const { up: UP, cross: CROSS, circle: CIRCLE, down: DOWN, triangle: TRIANGLE } = BUTTON;
 const ATTACK = 0x088d8ed4;
 const GETTER = 0x088da398;
 const RAISE = 0x088da740;
@@ -251,7 +251,12 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
   const str = (at: number) => cpu.string(at);
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   /** The smithy: its object, what's pressed, what its windows say and what the game ran. */
-  const smithy = { pressed: 0, windows: [] as string[], typed: "" };
+  const smithy = {
+    pressed: 0,
+    windows: [] as string[],
+    typed: "",
+    drew: [] as number[],
+  };
   cpu.native.set(SMITHY.rf_tree_trigger, () => smithy.pressed);
   cpu.native.set(SMITHY.rf_tree_sfx, () => 0);
   for (const draw of [
@@ -269,7 +274,12 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
     smithy.windows.push(`material ${reg(7)} x${reg(8)}`);
     return 0;
   });
-  cpu.native.set(SMITHY.rf_tree_draw_over, () => 0);
+  for (const at of [SMITHY.rf_tree_draw, SMITHY.rf_tree_draw_over]) {
+    cpu.native.set(at, () => {
+      smithy.drew.push(reg(5));
+      return 0;
+    });
+  }
   cpu.native.set(SMITHY.rf_card_name, () => GAME_NAME);
   cpu.write(GAME_NAME, Buffer.from("Iron Sword\0"));
   cpu.native.set(SMITHY.rf_keyboard, () => {
@@ -293,17 +303,28 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
     smithy.windows.push(str(reg(8)));
     return 0;
   });
-  /** Weaponcraft's menu with the cursor on Temper Weapon, or the first menu. */
-  const menu = (records: boolean) => {
-    cpu.setU8(SHOP + 0x21, records ? 2 : 1);
-    cpu.setU8(SHOP + 0x25, 2);
+  /** Improve Weapon's box, slid in, its cursor on `slot`. */
+  const box = (slot: number) => {
+    cpu.setU8(SHOP + 0x20, 2);
+    cpu.setU8(SHOP + 0x21, 6);
+    cpu.setU8(SHOP + 0x23, 1);
+    cpu.setU8(SHOP + 0x24, 0);
+    cpu.setU8(SHOP + 0x25, 1);
+    cpu.setU32(SHOP + 0x4c, 1 | 4 | 16);
+    cpu.setU32(SHOP + 0x18, 6);
+    cpu.setU32(SHOP + 0x40, slot);
   };
-  /** One frame of the smithy's task; what its windows said. */
+  /** One frame of the smithy's task; what its windows said, and the smithy's own draws. */
   const shop = (pressed = 0) => {
     smithy.pressed = pressed;
     smithy.windows = [];
+    smithy.drew = [];
     call(SMITHY.rf_tree_smithy, 0, [SHOP]);
-    return { text: smithy.windows.join("\n"), took: cpu.u32(ARGS + 32) === 1 };
+    return {
+      text: smithy.windows.join("\n"),
+      took: cpu.u32(ARGS + 32) === 1,
+      drew: [...smithy.drew],
+    };
   };
   /** The card's two calls for `piece`: the name it gets, or null for the game's. */
   const card = (piece: number) => {
@@ -367,6 +388,7 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
     };
   };
   return {
+    symbol: g.symbol,
     greet,
     bubble,
     give,
@@ -382,7 +404,7 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
     smithy,
     shop,
     card,
-    menu,
+    box,
     rows,
   };
 }
@@ -536,48 +558,93 @@ for (const favorites of [false, true]) {
   });
 }
 
-test("Temper Weapon opens in place of the smithy, until back", () => {
+test("△ in Improve's box tempers a weapon with ten notches; × is the game's", () => {
   const g = game();
-  g.menu(true);
-  assert.equal(g.shop().took, false);
-  assert.equal(g.cpu.u8(SHOP + 0x27), 3, "a third row for the game's cursor");
-  g.call(SMITHY.rf_tree_draw, 0, [SHOP]);
-  assert.equal(g.cpu.u8(SHOP + 0x27), 2, "the game draws its own two");
-  assert.equal(g.cpu.u32(ARGS + 32), 0);
-  g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]);
-  assert.deepEqual(g.rows, ["Temper Weapon"]);
-
-  assert.match(g.shop(CROSS).text, /Temper which weapon\?[\s\S]*None of your weapons/);
-  for (const draw of [SMITHY.rf_tree_draw, SMITHY.rf_tree_draw_over]) {
-    g.call(draw, 0, [SHOP]);
-    assert.equal(g.cpu.u32(ARGS + 32), 1, "nothing of the menu behind");
-  }
-  assert.equal(g.shop().took, true);
-  assert.equal(g.shop(CIRCLE).took, true, "the closing press doesn't reach the smithy");
-  assert.equal(g.shop().took, false);
   g.slot(0, 8);
+  g.slot(1, 7);
   g.equip(0);
   for (let n = 0; n < 9; n++) g.clear({ [RATHALOS]: 1 }, { [TIGREX]: 1 });
-  const { text } = g.shop(CROSS);
-  assert.doesNotMatch(text, /Iron Sword|Rathalos|Hunts|Notches/, "not below ten, and no counts");
+  g.box(0);
+  let f = g.shop();
+  assert.equal(f.took, false, "the box is the game's");
+  assert.equal(
+    g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]) && g.rows.length,
+    0,
+    "no hint below ten",
+  );
+  assert.equal(g.shop(TRIANGLE).took, false, "under ten: the game's △");
+  assert.equal(g.cpu.u32(ARGS + 32), 0);
+  g.clear({ [RATHALOS]: 1 });
+  assert.equal(g.shop(CROSS).took, false, "× improves, as the game's");
+  // The hint, over the smithy's drawing.
+  g.rows.length = 0;
+  g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]);
+  assert.equal(g.cpu.u32(ARGS + 32), 0, "the game's draw still runs");
+  assert.deepEqual(
+    g.rows,
+    ["~B02", "Temper"],
+    "the icon at 16 and the word at 14, as the game's own",
+  );
+  g.box(1);
+  g.rows.length = 0;
+  g.call(SMITHY.rf_tree_draw_over, 0, [SHOP]);
+  assert.deepEqual(g.rows, [], "not on another weapon");
+  assert.equal(g.shop(TRIANGLE).took, false, "another weapon, with no record");
+
+  g.box(0);
+  f = g.shop(TRIANGLE);
+  assert.equal(f.took, true);
+  assert.match(f.text, /Execute which tempering\?[\s\S]*Name\n/);
+  assert.deepEqual(f.drew, [], "nothing of the smithy behind");
+  assert.ok(g.shop().took);
+  // ○ is back to the box, the frame drawn by the blob as the game's task isn't run.
+  f = g.shop(CIRCLE);
+  assert.ok(f.took);
+  assert.equal(f.text, "");
+  assert.deepEqual(f.drew, [1, 2]);
+  assert.equal(g.shop().took, false);
+  assert.equal(g.cpu.u8(SHOP + 0x21), 6);
 });
 
-test("only Weaponcraft's third row opens them", () => {
+test("for the box's filter: whether a slot's weapon can be tempered, and whether the windows are open", () => {
   const g = game();
-  g.menu(true);
+  g.slot(0, 8);
+  g.slot(1, 7);
+  g.equip(0);
+  for (let n = 0; n < 10; n++) g.clear({ [RATHALOS]: 1 });
+  const temperable = (slot: number) => g.cpu.call(g.symbol("rf_weapon_temperable"), [slot]);
+  const open = () => g.cpu.call(g.symbol("rf_weapon_rite_open"), []);
+  assert.deepEqual([0, 1, 2, 1000].map(temperable), [1, 0, 0, 0]);
+  g.box(0);
+  assert.equal(open(), 0);
+  g.shop(TRIANGLE);
+  assert.equal(open(), 1);
+  g.shop(CIRCLE);
+  assert.equal(open(), 0);
+});
+
+test("only Improve's box, slid in, tempers", () => {
+  const g = game();
+  g.slot(0, 8);
+  g.equip(0);
+  for (let n = 0; n < 10; n++) g.clear({ [RATHALOS]: 1 });
   for (const [offset, value] of [
     [0x20, 1],
-    [0x21, 1],
+    [0x21, 2],
     [0x23, 3],
     [0x24, 1],
-    [0x25, 1],
+    [0x25, 0],
+    [0x4c, 1],
+    [0x18, 3],
   ] as const) {
-    const was = g.cpu.u8(SHOP + offset);
+    g.box(0);
     g.cpu.setU8(SHOP + offset, value);
-    assert.equal(g.shop(CROSS).took, false);
-    g.cpu.setU8(SHOP + offset, was);
+    assert.equal(g.shop(TRIANGLE).took, false, `+0x${offset.toString(16)} ${value}`);
   }
+  g.box(0);
   assert.equal(g.shop(UP).took, false);
+  assert.equal(g.shop(CROSS).took, false);
+  assert.equal(g.shop(TRIANGLE).took, true);
 });
 
 test("at ten notches the smith speaks once, and the weapon can be named", () => {
@@ -605,15 +672,13 @@ test("at ten notches the smith speaks once, and the weapon can be named", () => 
   assert.equal(g.bubble(1), false);
   assert.equal(g.greet(1), null, "told once");
   g.greet(2);
-  g.menu(true);
-  assert.match(g.shop(CROSS).text, /Temper which weapon\?[\s\S]*Iron Sword/);
+  g.box(3);
   g.smithy.typed = "  Mercy~% ";
-  assert.match(g.shop(CROSS).text, /Execute which tempering\?[\s\S]*Name\n/);
+  assert.match(g.shop(TRIANGLE).text, /Execute which tempering\?[\s\S]*Iron Sword[\s\S]*/);
   g.shop(CROSS);
   const named = g.shop().text;
   assert.match(named, /Mercy/);
   assert.doesNotMatch(named, /Mercy~%/);
-  g.shop(CIRCLE);
   g.shop(CIRCLE);
   assert.equal(g.shop().took, false);
   assert.equal(g.card(BOX + 3 * 12), "Mercy");
@@ -624,9 +689,8 @@ test("at ten notches the smith speaks once, and the weapon can be named", () => 
   assert.equal(g.card(BOX + 3 * 12 + 2), null);
 
   g.smithy.typed = "";
-  g.menu(true);
-  g.shop(CROSS);
-  g.shop(CROSS);
+  g.box(3);
+  g.shop(TRIANGLE);
   g.shop(CROSS);
   g.shop();
   assert.equal(g.card(BOX + 3 * 12), null, "an empty name takes it off");
@@ -660,9 +724,8 @@ function offering(id: number, hunts: number, pouch?: number) {
   g.give(5, RATHALOS_PLATE, 6);
   g.give(6, MACHALITE, 2);
   g.cpu.setU32(ZENNY, 100000);
-  g.menu(true);
-  g.shop(CROSS);
-  return { ...g, text: g.shop(CROSS).text };
+  g.box(0);
+  return { ...g, text: g.shop(TRIANGLE).text };
 }
 
 /** Takes the row `downs` below Name, then answers yes. */
@@ -706,7 +769,8 @@ test("a tempering takes the material and zenny, and the boon is on the stats", (
   assert.equal(g.cpu.u16(ITEM_BOX + 5 * 4), 0);
   assert.deepEqual(g.stats(0), { attack: 260, affinity: 25, element: 25 });
   assert.match(g.shop(DOWN).text, /holds all the boons/);
-  assert.match(g.shop(CIRCLE).text, /Atk Aff Elem/);
+  assert.match(g.shop(UP).text, /Atk Aff Elem/);
+  assert.equal(g.shop(CIRCLE).text, "", "back to the box");
 });
 
 test("an ore is asked in larger amounts, from the Item Box and then the pouch", () => {

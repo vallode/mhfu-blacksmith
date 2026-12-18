@@ -197,17 +197,35 @@ test("Provoker sends the area's large monsters at the hunter, then asks for a ra
   w.frame();
   assert.equal(w.cpu.u8(MONSTER + 0x511), 0xff);
   assert.equal(w.cpu.u8(MONSTER + 0x503), 0);
-  assert.equal(w.cpu.u16(MONSTER + 0x554), 0);
+  assert.equal(w.cpu.u32(MONSTER + 0x554), 0);
 
   w.own("Provoker");
   w.frame();
   assert.equal(w.cpu.u8(MONSTER + 0x511), 0);
   assert.equal(w.cpu.u8(MONSTER + 0x503) & 1, 1);
-  assert.equal(w.cpu.u16(MONSTER + 0x554), 9000);
+  assert.equal(w.cpu.u32(MONSTER + 0x554), 9000);
   assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0, "not at once");
 
   for (let k = 0; k < 150; k++) w.frame();
   assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0x400);
+});
+
+test("Provoker writes each hunter's own aggro entry", () => {
+  for (let hi = 0; hi < 4; hi++) {
+    const w = world();
+    w.own("Provoker");
+    w.monster(0, MONSTER);
+    w.cpu.setU16(HUNTER + 0x1e6, hi);
+    for (let k = 0; k < 4; k++) w.cpu.setU32(MONSTER + 0x554 + k * 4, 100 + k);
+    w.frame();
+    for (let k = 0; k < 4; k++) {
+      assert.equal(
+        w.cpu.u32(MONSTER + 0x554 + k * 4),
+        k === hi ? 9000 : 100 + k,
+        `hunter ${hi}, entry ${k}`,
+      );
+    }
+  }
 });
 
 test("Provoker leaves monsters in other areas and small monsters alone", () => {

@@ -293,13 +293,6 @@ static u32 crowns(u32 em, u32 *big, u32 *mini) {
   return 0;
 }
 
-typedef struct {
-  u16 x, y, w, h;
-  u8 glyph_w, glyph_h, colour, style;
-  s16 text_x, text_y;
-  u8 line_height, pad[3];
-} rf_rect;
-
 static void mh_window(s32 x, s32 y, s32 w, s32 h) {
   rf_rect r;
   r.x = (u16)x, r.y = (u16)y, r.w = (u16)w, r.h = (u16)h;
@@ -307,7 +300,7 @@ static void mh_window(s32 x, s32 y, s32 w, s32 h) {
   r.colour = 0, r.style = 0;
   r.text_x = r.text_y = 0;
   r.line_height = 16;
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+  rf_draw_window(hud, &r, 0, 0xff);
 }
 
 /*
@@ -603,11 +596,15 @@ static void cutaway(const struct entry *e, s32 x0, s32 y0) {
   }
 }
 
-/* A star per tier above 1, for the overview's weaknesses: the part that takes it best. */
+/*
+ * A star per tier above 1, for the overview's weaknesses: the named part that
+ * takes it best. Not every zone row: the Hermitaurs' and Ceanataurs' tables
+ * end in a row of 100s that no part is, which gave every element 3 stars.
+ */
 static u32 stars(const struct entry *e, u32 column) {
   u32 best = 0;
-  for (u32 r = 0; r < e->rows && r < ZONE_ROWS; r++) {
-    if (e->zone[r][column] > best) best = e->zone[r][column];
+  for (u32 p = 0; p < e->parts && p < MAX_PARTS; p++) {
+    if (e->part[p].values[column] > best) best = e->part[p].values[column];
   }
   const u32 t = tier(column, best);
   return t > 1 ? t - 1 : 0;

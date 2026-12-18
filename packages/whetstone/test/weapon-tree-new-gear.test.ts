@@ -56,8 +56,13 @@ test("new gear: a weapon newly listed has a badge in the first menu and the tree
   // Into the tree and back: counted again.
   s.frame(CROSS);
   s.frame(CIRCLE);
+  // Create Weapon's, in Weaponcraft's menu, and Weaponcraft's in the first.
   let f = s.frame();
   assert.deepEqual(badges(f.placed), [rowBadge(0)]);
+  f = s.frame(CIRCLE);
+  f = s.frame();
+  assert.deepEqual(badges(f.placed), [rowBadge(0)]);
+  s.frame(CROSS);
   f = s.frame(CROSS);
   // Its row's and its class's.
   assert.equal(f.prints.filter((p) => p === "NEW").length, 2);
@@ -98,6 +103,7 @@ const ARMOR: Armor[] = [
 /** The smithy at Armorcraft's part menu, Blademaster's armor, with everything listed new. */
 function armorcraft(seeded = 3, newGear: { armor?: Armor[]; tree?: boolean } = {}) {
   const s = smithy({ newGear: { armor: ARMOR, seeded, ...newGear } });
+  s.cpu.setU8(OBJECT + 0x21, 1);
   s.cpu.setU8(OBJECT + 0x24, 1);
   const f = s.frame();
   s.cpu.setU8(OBJECT + 0x21, 3);

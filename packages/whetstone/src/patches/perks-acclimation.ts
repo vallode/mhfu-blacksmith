@@ -17,13 +17,13 @@
  *   hunter update counts those down and plays the ending sound.
  * - The perk takes those two calls, calls the helper with the game's own
  *   arguments, and doubles its answer when the owned perk's map is current.
- *   The map is the stage manager's u32 at +0x284 (the Natives' stage global;
- *   found by the EBOOT's stage set-up, as `perks-climate.ts` does).
+ *   The map is the stage manager's u32 at +0x284 (the stage global from
+ *   `perks-climate.ts`, found by the EBOOT's stage set-up).
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { branchTarget, findUnique, jumpTarget, word } from "./mips.js";
-import { prepareClimate } from "./perks-climate.js";
+import { findStage } from "./perks-climate.js";
 
 /** Keep the item IDs; the branch offsets are the only thing that may move between discs. */
 const maskBranches = (w: number): number => (w >>> 26 === 0x14 ? w & 0xffff0000 : w);
@@ -94,10 +94,8 @@ export function prepareAcclimation(
   );
   if (!hot || !cool) return "this game's drink code doesn't match";
 
-  const climate = prepareClimate(vanillaEboot);
-  if (typeof climate === "string") return climate;
-  const stage = climate.externs.rf_stage ?? 0;
-  if (!stage) return "this EBOOT's stage manager doesn't match";
+  const stage = findStage(vanillaEboot);
+  if (typeof stage === "string") return stage;
 
   return {
     calls: [hot, cool],

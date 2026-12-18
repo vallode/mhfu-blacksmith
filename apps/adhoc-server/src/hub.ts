@@ -19,6 +19,8 @@
  *   datagrams from the beacon, on the port they were sent to (the ghosts'
  *   20100 plus the player's PPSSPP port offset, which the relay sees). A hunter it proves or links is kept on
  *   the player's control connection for the session.
+ * - Port offsets (ports.ts): PPSSPP adds its player's own to every port, so a
+ *   datagram's ports are translated from the sender's offset to the receiver's.
  * - A PDP datagram sent to the broadcast MAC (ff:ff:ff:ff:ff:ff) goes to
  *   everyone else in the sender's group with that port open. PPSSPP sends a
  *   broadcast as a copy per peer, so this only matters to other clients.
@@ -96,8 +98,10 @@ import {
 import { type Linker } from "./link.js";
 import { MARKS_ASK_GAP_MS, isMarksAsk, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
+import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
+import { gamePort, offsetOf, relayPort } from "./ports.js";
 
 /**
  * PACTs a player may send a second, however many connections it has: a disc
@@ -167,6 +171,8 @@ export interface HubOptions {
   marks?: Marks;
   /** Hands out event quests to any disc that asks (events.ts); off when undefined. */
   events?: EventQuests;
+  /** Tells a disc that asks when a newer Whetstone is out (releases.ts); off when undefined. */
+  releases?: Releases;
   /** Runs the Hunter's Pact votes of online quests (pacts.ts); none when undefined. */
   pacts?: Pacts;
   /**
@@ -273,12 +279,17 @@ const AWAY_EVERY_MS = 3000;
 /** A ghost state's move when Online is going off (with in_village 0), in either version. */
 const MOVE_GONE = 4;
 
-/** The stock server's default chat interval and its slow-down line. */
-const CHAT_MIN_INTERVAL_MS = 1000;
+/**
+ * Chat's rate limit, a token bucket per client: a burst of CHAT_BURST
+ * messages, then one more each CHAT_REFILL_MS. Stock allows one a second with
+ * no burst, which drops the second of two quick lines.
+ */
+const CHAT_BURST = 5;
+const CHAT_REFILL_MS = 1000;
 const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
 /**
  * The village ghosts' group (packages/whetstone/blob/village-ghosts.c, GROUP),
- * where Whetstone players link their hunters: the beacon is announced in it as
+ * where Whetstone discs talk to the server: the beacon is announced in it as
  * a peer, since PPSSPP sends a datagram only to a MAC it has been told of.
  */
 const LINK_GROUP = "POKKE";
@@ -316,6 +327,8 @@ class Conn {
   /** On a login: the second its player's event quest asks are counted in, and how many it has made. */
   eventsSecond?: number;
   eventsAsked?: number;
+  /** On a login: when the hub last answered its player's RELEASE_ASK (releases.ts). */
+  releaseAt?: number;
   /** The second its PACTs are counted in, and how many it has sent (PACTS_PER_SECOND). */
   pactsSecond?: number;
   pactsAsked?: number;
@@ -343,8 +356,10 @@ class Conn {
   addr?: string;
   /** Whether it counts against its MAC's relay sockets. */
   counted = false;
-  /** When this client's last accepted chat message came in (hub clock). */
-  lastChatAt = -Infinity;
+  /** Chat messages this client may still send at once (CHAT_BURST at most), as of chatAt. */
+  chatTokens = CHAT_BURST;
+  /** When chatTokens was last brought up to date (hub clock). */
+  chatAt = 0;
   /** The linked hunter this player proved to be this session (link.ts), hex. */
   hunter?: string;
   /** When it was opened (hub clock), for the log. */
@@ -364,6 +379,8 @@ class Conn {
   port = 0;
   dmac?: string;
   dport = 0;
+  /** The MAC a relay socket's init sends to, as a number. */
+  dmacNum = 0;
   peer?: Conn;
   /** When a PTP connect began (hub clock). */
   connectAt?: number;
@@ -396,6 +413,45 @@ class Conn {
   ) {}
 }
 
+/**
+ * What of a Conn means something only in its own process, so the next one isn't told
+ * (Hub.handOver): its link and timers, its output (sent first), its group (which lists its
+ * members) and what it was last given of each sender, which is only sent again. Any other
+ * field goes along by itself; one added to Conn that can't be copied has to be named here.
+ */
+const OWN = [
+  "link",
+  "out",
+  "outLen",
+  "outHint",
+  "timer",
+  "initTimer",
+  "group",
+  "identities",
+  "sentAt",
+  "awaySent",
+] as const satisfies readonly (keyof Conn)[];
+
+/** A Conn for the next process; other connections it points at are places in HubState.conns. */
+type ConnState = Omit<Conn, (typeof OWN)[number] | "peer" | "pactSocket"> & {
+  peer?: number;
+  pactSocket?: { conn: number; port: number };
+};
+
+/** Everything the hub knows, for the process that takes over from this one (handover.ts). */
+export interface HubState {
+  conns: ConnState[];
+  groups: (Omit<Group, "members"> & { members: number[] })[];
+  users: [mac: string, conn: number][];
+  offsets: Map<number, number>;
+  /** Held relay sockets, and PTP connects waiting to be accepted, as places in `conns`. */
+  held: number[];
+  connects: number[];
+  nextIp: number;
+  welcomed: Map<string, number>;
+  totals: Hub["totals"];
+}
+
 /** A PDP socket whose own last ghost state says it's out of the village: on a quest. */
 function away(conn: Conn): boolean {
   return conn.ghost !== undefined && !conn.ghost.inVillage;
@@ -407,6 +463,8 @@ export class Hub {
   private groups = new Map<string, Group>();
   /** PDP sockets by MAC, then port: the relay's lookup for every datagram. */
   private pdps = new Map<number, Map<number, Conn>>();
+  /** Each MAC's PPSSPP port offset, read from its open PDP sockets' ports (ports.ts). */
+  private offsets = new Map<number, number>();
   private listeners = new Map<string, Conn>();
   private connects = new Map<string, Conn>();
   private pending = new Set<Conn>();
@@ -466,17 +524,33 @@ export class Hub {
     conn.heardAt = conn.openedAt;
     if (addr !== undefined) {
       conn.addr = addr;
-      this.perIp.set(addr, (this.perIp.get(addr) ?? 0) + 1);
+      increment(this.perIp, addr);
     }
     this.conns.set(link, conn);
-    if (kind === "po") {
-      conn.initTimer = this.setTimer(() => {
-        conn.initTimer = undefined;
-        if (conn.closed || conn.mode !== "init") return;
-        if (!conn.waitingFor) this.kick(conn, "no init");
-        else this.hold(conn);
-      }, INIT_LIMIT_MS);
-    }
+    if (kind === "po") this.awaitInit(conn, INIT_LIMIT_MS);
+  }
+
+  private awaitInit(conn: Conn, ms: number): void {
+    conn.initTimer = this.setTimer(() => {
+      conn.initTimer = undefined;
+      if (conn.closed || conn.mode !== "init") return;
+      if (!conn.waitingFor) this.kick(conn, "no init");
+      else this.hold(conn);
+    }, ms);
+  }
+
+  /** Finds it again by the player it's `waitingFor`. */
+  private awaitLogin(conn: Conn): void {
+    let sockets = this.waiting.get(conn.waitingFor!);
+    if (!sockets) this.waiting.set(conn.waitingFor!, (sockets = new Set()));
+    sockets.add(conn);
+  }
+
+  /** A player's PDP sockets by port, to add one to. */
+  private portsOf(macNum: number): Map<number, Conn> {
+    let ports = this.pdps.get(macNum);
+    if (!ports) this.pdps.set(macNum, (ports = new Map()));
+    return ports;
   }
 
   data(link: Link, data: Uint8Array): void {
@@ -589,14 +663,22 @@ export class Hub {
         }
         case OPCODE_CHAT:
           {
-            // As the stock server: one message a second per client, answered
-            // by a line from "Server" to the sender; no filter, no mute list.
+            // A burst of CHAT_BURST, then one a second per client; one past
+            // that is dropped and answered by a line from "Server" to the
+            // sender, and costs nothing. No filter, no mute list.
             const now = this.now();
-            if (now - conn.lastChatAt < CHAT_MIN_INTERVAL_MS) {
+            const refilled = Math.floor((now - conn.chatAt) / CHAT_REFILL_MS);
+            if (refilled > 0) {
+              conn.chatTokens = Math.min(CHAT_BURST, conn.chatTokens + refilled);
+              conn.chatAt += refilled * CHAT_REFILL_MS;
+            }
+            if (conn.chatTokens === 0) {
               this.queue(conn, chatPacket(CHAT_SLOW_DOWN, SERVER_NAME));
               break;
             }
-            conn.lastChatAt = now;
+            // A full bucket starts refilling from its first spend.
+            if (conn.chatTokens === CHAT_BURST) conn.chatAt = now;
+            conn.chatTokens--;
             if (!conn.group) break;
             // The text ends at its first NUL (the rest is zeroed) or at 63 bytes.
             const message = new Uint8Array(64);
@@ -681,8 +763,8 @@ export class Hub {
       this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
       this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
     }
-    // The beacon, for link packets (link.ts) to reach it.
-    if (this.options.linker && text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
+    // The beacon, for any packet to it (link.ts, releases.ts and the rest) to reach it.
+    if (text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
       this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
     // And in a hall, for its hall packets: only to a disc that hides it from the game.
     if (group.hall >= 0 && readsRoster(conn.product!))
@@ -786,9 +868,7 @@ export class Hub {
             )
               this.kick(old, "replaced");
         conn.waitingFor = wanted;
-        let sockets = this.waiting.get(wanted);
-        if (!sockets) this.waiting.set(wanted, (sockets = new Set()));
-        sockets.add(conn);
+        this.awaitLogin(conn);
         return;
       }
       const init = conn.inbuf.subarray(0, INIT_SIZE);
@@ -801,6 +881,7 @@ export class Hub {
       conn.port = initPort(init);
       conn.dmac = macKey(init, 14);
       conn.dport = view.getUint16(22, true);
+      conn.dmacNum = macNumber(init, 14);
       if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
       conn.initTimer = undefined;
       const key = `${conn.mac}:${conn.port}`;
@@ -820,11 +901,11 @@ export class Hub {
       switch (type) {
         case INIT_PDP:
         case INIT_PDP_UNRELIABLE: {
-          let ports = this.pdps.get(conn.macNum);
-          if (!ports) this.pdps.set(conn.macNum, (ports = new Map()));
+          const ports = this.portsOf(conn.macNum);
           const old = ports.get(conn.port);
           ports.set(conn.port, conn);
           if (old && old !== conn) this.kick(old, "replaced");
+          this.reoffset(conn);
           conn.mode = "pdp";
           break;
         }
@@ -866,33 +947,78 @@ export class Hub {
     return `${conn.mac}:${conn.port}>${conn.dmac}:${conn.dport}`;
   }
 
+  /**
+   * A port of `from`'s, as `to`'s PPSSPP numbers it: less `from`'s port offset, plus
+   * `to`'s (ports.ts). Unchanged while either offset isn't known, or they're the same.
+   */
+  private portFor(from: number, to: number, port: number): number {
+    const a = this.offsets.get(from);
+    const b = this.offsets.get(to);
+    return a === undefined || b === undefined || a === b ? port : relayPort(gamePort(port, a), b);
+  }
+
+  /** The PDP socket of `to`'s that a datagram `from` sends to `port` (in `from`'s numbering) reaches. */
+  private pdpFor(from: number, to: number, port: number): Conn | undefined {
+    return this.pdps.get(to)?.get(this.portFor(from, to, port));
+  }
+
+  /** PTP's connect packet to `to`, naming `from` and its port as `to`'s PPSSPP numbers it. */
+  private ptpConnectFor(from: Conn, to: Conn): Uint8Array {
+    return ptpConnectPacket(from.macRaw!, this.portFor(from.macNum, to.macNum, from.port));
+  }
+
+  /** A relay socket's player's port offset again, from the PDP sockets it has open now. */
+  private reoffset(conn: Conn): void {
+    const ports = this.pdps.get(conn.macNum);
+    const offset = ports ? offsetOf(ports.keys()) : undefined;
+    if (offset === this.offsets.get(conn.macNum)) return;
+    if (offset === undefined) this.offsets.delete(conn.macNum);
+    else {
+      this.offsets.set(conn.macNum, offset);
+      const ctl = this.users.get(conn.mac!);
+      if (ctl) this.options.log?.(`offset ${who(ctl)}: PPSSPP port offset ${offset}`);
+    }
+  }
+
+  private awaitListener(conn: Conn): void {
+    conn.timer = this.setTimer(() => this.ptpConnect(conn), PTP_CONNECT_RETRY_MS);
+  }
+
   private ptpConnect(conn: Conn): void {
     if (conn.closed) return;
     conn.connectAt ??= this.now();
     const left = PTP_CONNECT_LIMIT_MS - (this.now() - conn.connectAt);
     // The hub takes no PTP: nothing to wait for.
     if (conn.dmac === HUB) return this.kick(conn, "no listener");
-    const listener = this.listeners.get(`${conn.dmac}:${conn.dport}`);
+    const listener = this.listeners.get(
+      `${conn.dmac}:${this.portFor(conn.macNum, conn.dmacNum, conn.dport)}`,
+    );
     if (!listener) {
       // Like the stock relay: wait for the listener, up to the limit.
       if (left > 0) {
-        conn.timer = this.setTimer(() => this.ptpConnect(conn), PTP_CONNECT_RETRY_MS);
+        this.awaitListener(conn);
         return;
       }
       return this.kick(conn, "no listener");
     }
     this.replace(this.connects, this.connectKey(conn), conn);
-    this.queue(listener, ptpConnectPacket(conn.macRaw!, conn.port));
+    this.queue(listener, this.ptpConnectFor(conn, listener));
+    this.awaitAccept(conn, left);
+  }
+
+  private awaitAccept(conn: Conn, ms: number): void {
     conn.timer = this.setTimer(
       () => {
         if (conn.mode === "connect") this.kick(conn, "not accepted");
       },
-      Math.max(left, 0),
+      Math.max(ms, 0),
     );
   }
 
   private ptpAccept(conn: Conn): void {
-    const key = `${conn.dmac}:${conn.dport}>${conn.mac}:${conn.port}`;
+    // The connect's key has the connecting end's ports, as its PPSSPP numbers them.
+    const there = (port: number) => this.portFor(conn.macNum, conn.dmacNum, port);
+    const key = `${conn.dmac}:${there(conn.dport)}>${conn.mac}:${there(conn.port)}`;
     const other = this.connects.get(key);
     if (!other || other.mode !== "connect") return this.kick(conn, "no connect to accept");
     this.connects.delete(key);
@@ -901,8 +1027,8 @@ export class Hub {
     other.mode = "ptp";
     conn.peer = other;
     other.peer = conn;
-    this.queue(other, ptpConnectPacket(conn.macRaw!, conn.port));
-    this.queue(conn, ptpConnectPacket(other.macRaw!, other.port));
+    this.queue(other, this.ptpConnectFor(conn, other));
+    this.queue(conn, this.ptpConnectFor(other, conn));
     // What the connecting end sent before it was accepted.
     if (other.inbuf.length) {
       this.queue(conn, other.inbuf);
@@ -934,7 +1060,7 @@ export class Hub {
   }
 
   private pdp(conn: Conn): void {
-    let buf = conn.inbuf;
+    const buf = conn.inbuf;
     let at = 0;
     while (buf.length - at >= PDP_HEADER && !conn.closed) {
       const size = pdpSize(buf, at);
@@ -955,10 +1081,12 @@ export class Hub {
         // The server's own: no player has the beacon's MAC. In a hall, the game's
         // packets came to it only to be read, above; linking still goes to the linker.
         const hall = (owner ?? this.users.get(conn.mac!))?.group?.hall ?? -1;
-        if (hall >= 0 && dport === HALL_PORT) continue;
-        // The port can't tell: PPSSPP adds each player's own offset to it. With no
+        if (hall >= 0 && gamePort(dport, this.offsets.get(conn.macNum) ?? 0) === HALL_PORT)
+          continue;
+        // Told apart by what they hold, not their port: a player's offset may not be known yet. With no
         // event quests on the hub, types 13 and 15 are the linker's like any other.
         if (this.options.events && isEventsPacket(payload)) this.eventQuests(conn, dport, payload);
+        else if (this.options.releases && isReleaseAsk(payload)) this.release(conn, dport, payload);
         else if (isPact(payload)) this.pact(conn, dport, payload);
         else if (isSoul(payload)) this.soul(conn, dport, payload);
         else if (this.options.linker) this.link(conn, dport, payload);
@@ -980,7 +1108,7 @@ export class Hub {
         if (kind === STATE) this.alive(conn, dport);
         this.fanOut(conn, dport, payload, kind, ghost);
       } else {
-        const target = this.pdps.get(dmac)?.get(dport);
+        const target = this.pdpFor(conn.macNum, dmac, dport);
         if (target) this.route(conn, target, payload, kind, ghost);
       }
     }
@@ -1033,7 +1161,7 @@ export class Hub {
     if (!group) return;
     for (const member of group.members) {
       if (member.macNum === conn.macNum) continue;
-      const target = this.pdps.get(member.macNum)?.get(dport);
+      const target = this.pdpFor(conn.macNum, member.macNum, dport);
       if (target) this.route(conn, target, payload, kind, ghost);
     }
   }
@@ -1133,7 +1261,7 @@ export class Hub {
   private deliver(from: Conn, to: Conn, payload: Uint8Array): void {
     if (to.closed) return;
     this.totals.pdpDelivered++;
-    this.datagram(from.macRaw!, from.port, to, payload);
+    this.datagram(from.macRaw!, this.portFor(from.macNum, to.macNum, from.port), to, payload);
   }
 
   /** A datagram into `to`'s output: the receiver's header (who sent it, from which port), then the payload. */
@@ -1174,6 +1302,21 @@ export class Hub {
     const reply = events.answer(payload);
     if (!reply) return;
     this.datagram(BEACON_BSSID, port, conn, reply);
+  }
+
+  /**
+   * A RELEASE_ASK (releases.ts): answered from the beacon when a newer
+   * Whetstone is out, once a second a player at most (the disc asks a few
+   * times as Online comes on).
+   */
+  private release(conn: Conn, port: number, payload: Uint8Array): void {
+    if (conn.closed) return;
+    const who = (conn.mac !== undefined && this.users.get(conn.mac)) || conn;
+    const now = this.now();
+    if (who.releaseAt !== undefined && now - who.releaseAt < 1000) return;
+    who.releaseAt = now;
+    const reply = this.options.releases!.answer(payload);
+    if (reply) this.datagram(BEACON_BSSID, port, conn, reply);
   }
 
   /**
@@ -1308,7 +1451,7 @@ export class Hub {
     if (group) {
       for (const member of group.members) {
         if (member.mac === to.mac) continue;
-        const peer = this.pdps.get(member.macNum)?.get(to.port)?.ghost;
+        const peer = this.pdpFor(to.macNum, member.macNum, to.port)?.ghost;
         if (!peer || peer.stage !== mine.stage || !peer.inVillage) continue;
         const dx = peer.x - mine.x;
         const dz = peer.z - mine.z;
@@ -1355,7 +1498,9 @@ export class Hub {
     this.flushTimer ??= this.setTimer(() => this.flushAll(), this.options.flushMs);
   }
 
-  private flushAll(): void {
+  /** Sends what waits for its batch (FLUSH_MS) now. */
+  flushAll(): void {
+    if (this.flushTimer !== undefined) this.clearTimer(this.flushTimer);
     this.flushTimer = undefined;
     for (const conn of this.pending) this.flush(conn);
     this.pending.clear();
@@ -1446,6 +1591,7 @@ export class Hub {
     if (ports?.get(conn.port) === conn) {
       ports.delete(conn.port);
       if (!ports.size) this.pdps.delete(conn.macNum);
+      this.reoffset(conn);
     }
     if (this.listeners.get(key) === conn) this.listeners.delete(key);
     if (this.connects.get(this.connectKey(conn)) === conn)
@@ -1455,6 +1601,94 @@ export class Hub {
     if (peer && !peer.closed) {
       peer.peer = undefined;
       this.kick(peer, "peer closed");
+    }
+  }
+
+  // Handing over to another process (handover.ts).
+
+  /**
+   * Everything this hub knows, and each connection's link in the order of the state's
+   * `conns`. From then on this hub knows none of them: they're the next process's.
+   */
+  handOver(): { state: HubState; links: Link[] } {
+    this.flushAll(); // output isn't part of the state
+    const conns = [...this.conns.values()];
+    const at = new Map(conns.map((conn, k) => [conn, k]));
+    const places = (some: Iterable<Conn>) =>
+      [...some].map((conn) => at.get(conn)).filter((k) => k !== undefined);
+    const state: HubState = {
+      conns: conns.map((conn) => {
+        if (conn.timer !== undefined) this.clearTimer(conn.timer);
+        if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
+        const { peer, pactSocket, ...plain } = conn;
+        for (const field of OWN) delete (plain as Partial<Conn>)[field];
+        const pact = pactSocket && at.get(pactSocket.conn);
+        return {
+          ...plain,
+          peer: peer && at.get(peer),
+          pactSocket: pact === undefined ? undefined : { conn: pact, port: pactSocket!.port },
+        };
+      }),
+      groups: [...this.groups.values()].map((g) => ({ ...g, members: places(g.members) })),
+      users: [...this.users].flatMap(([mac, conn]) =>
+        at.has(conn) ? [[mac, at.get(conn)!] as [string, number]] : [],
+      ),
+      offsets: this.offsets,
+      held: places(this.held),
+      connects: places(this.connects.values()),
+      nextIp: this.nextIp,
+      welcomed: this.welcomed,
+      totals: { ...this.totals },
+    };
+    this.conns.clear();
+    return { state, links: conns.map((conn) => conn.link) };
+  }
+
+  /**
+   * Goes on from another process's hub: its state, and a link for each of its `conns`. This
+   * hub is new, with nothing on it. One whose socket didn't make it is then `closed`, as ever.
+   */
+  takeOver(state: HubState, links: Link[]): void {
+    const conns = state.conns.map(({ peer: _peer, pactSocket: _pactSocket, ...plain }, k) =>
+      Object.assign(new Conn(plain.kind, links[k]), plain),
+    );
+    state.conns.forEach(({ peer, pactSocket }, k) => {
+      const conn = conns[k];
+      if (peer !== undefined) conn.peer = conns[peer];
+      if (pactSocket) conn.pactSocket = { conn: conns[pactSocket.conn], port: pactSocket.port };
+      this.conns.set(conn.link, conn);
+      if (conn.addr !== undefined) increment(this.perIp, conn.addr);
+      if (conn.counted && conn.mac) increment(this.perMac, conn.mac);
+      if (conn.waitingFor) this.awaitLogin(conn);
+      if (conn.mode === "pdp") this.portsOf(conn.macNum).set(conn.port, conn);
+      if (conn.mode === "listen") this.listeners.set(`${conn.mac}:${conn.port}`, conn);
+    });
+    for (const { members, ...rest } of state.groups) {
+      const group: Group = { ...rest, members: new Set(members.map((k) => conns[k])) };
+      this.groups.set(group.key, group);
+      for (const member of group.members) member.group = group;
+    }
+    for (const [mac, k] of state.users) this.users.set(mac, conns[k]);
+    for (const [mac, offset] of state.offsets) this.offsets.set(mac, offset);
+    for (const k of state.held) {
+      this.held.add(conns[k]);
+      if (conns[k].addr !== undefined) increment(this.heldPerIp, conns[k].addr);
+    }
+    for (const k of state.connects) this.connects.set(this.connectKey(conns[k]), conns[k]);
+    this.nextIp = state.nextIp;
+    for (const [mac, when] of state.welcomed) this.welcomed.set(mac, when);
+    Object.assign(this.totals, state.totals);
+    // The timers again, for what's left of each.
+    const now = this.now();
+    for (const conn of conns) {
+      if (conn.kind !== "po") continue;
+      if (conn.mode === "init" && !this.held.has(conn))
+        this.awaitInit(conn, Math.max(0, conn.openedAt + INIT_LIMIT_MS - now));
+      else if (conn.mode === "connect") {
+        if (this.connects.get(this.connectKey(conn)) === conn)
+          this.awaitAccept(conn, conn.connectAt! + PTP_CONNECT_LIMIT_MS - now);
+        else this.awaitListener(conn);
+      }
     }
   }
 
@@ -1612,6 +1846,11 @@ function isPdp(type: number): boolean {
 /** The payload size in the PDP datagram header at `at`, read by hand: this runs for every datagram. */
 function pdpSize(buf: Uint8Array, at: number): number {
   return (buf[at + 10] | (buf[at + 11] << 8) | (buf[at + 12] << 16) | (buf[at + 13] << 24)) >>> 0;
+}
+
+/** Counts one more under `key`. */
+function increment(map: Map<string, number>, key: string): void {
+  map.set(key, (map.get(key) ?? 0) + 1);
 }
 
 /** Counts one fewer under `key`, forgetting it at none. */

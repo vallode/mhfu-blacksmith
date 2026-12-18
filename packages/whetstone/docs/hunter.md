@@ -3,56 +3,76 @@
 ## Element by motion value
 
 `weapons.elementMotion` (`src/patches/element-motion.ts`) patches
-`game_task` and `game_sub` so a Blademaster hit carries its weapon's
-element times `(mv / t)^1.5`, `t` being `weapons.elementMotionFrom`, and
-its status times `mv / t`, when that's more than 1. In the game, element
-and status never depend on the move: a Dual Blades slash (motion value 7)
-carries as much as a charged Great Sword slash (110), so slow weapons'
-elements barely count. Raw damage already grows in step with the motion
-value, so a straight `mv / t` would put an elemental weapon the same share
-ahead on every hit; the curve puts it ahead on every swing and further on
-the heavy ones. At the default 26, a Great Sword's side slash (36) carries
-1.6 times its element, its draw slash (48) 2.5 times, its level 1 to 3
-charges (65, 80, 110) 4, 5.4 and 8.7 times; the Hammer's golf swing (100)
-7.5 times, a Long Sword or Lance hit up to 1.9 times, and Dual Blades and
-Sword and Shield hits (6 to 25) stay as they were. Against a monster's
-weak element (median over large monsters' best cut part, 410 element
-against a raw weapon with a quarter more attack at rarity 8), that's a
-Great Sword about 15% ahead on a side slash, 21% on a draw and 42% on a
-level 3 charge, where the game has it 13% behind. An element has no cap;
-status is capped at 2550 shown a hit, and still applies only on every third
-swing, as in the game, now with more on a heavy one.
+`game_sub` so a Blademaster hit carries its weapon's element times
+`min(4, (mv / t)^1.5)`, `t` being `weapons.elementMotionFrom`, and its
+status times `mv / t`, when that's more than 1; a Great Sword's charges
+build up to their last level; and it patches `game_task` so a Bow's arrows
+carry more element. In the game, element and status never depend on the
+move: a Dual Blades slash (motion value 7) carries as much as a charged
+Great Sword slash (110), so slow weapons' elements barely count. Raw damage
+already grows in step with the motion value, so a straight `mv / t` would
+put an elemental weapon the same share ahead on every hit; the curve puts it
+ahead on every swing and further on the heavy ones. At the default 26, a
+Great Sword's side slash (36) carries 1.6 times its element and its draw
+slash (48) 2.5 times; the Hammer's superpound and golf swing are capped at
+4 times, a Long Sword or Lance hit carries up to 1.9 times, and Dual Blades
+and Sword and Shield hits (6 to 25) stay as they were. An element has no
+other cap; status is capped at 2550 shown a hit, and still applies only on
+every third swing, as in the game, now with more on a heavy one.
+
+**Great Sword charges.** On the curve alone, every charge level hit the
+4 times cap (level 1, 65, is already 3.95 times), so charging past level 1
+added raw but no element. A Great Sword's charge now carries 2.5 times its
+element at level 1 (an uncharged draw slash's), 3.25 times at level 2 and
+the curve at its cap of 4 times at level 3, so each level is felt and the
+full charge is the payoff. The level is
+told by the motion value before any critical (60 to 74 level 1, 75 to 99
+level 2, 100 and over level 3: a negative critical's worked-back value can
+be one under), and the weapon by the hunter's class (`+0x1E8`, 0 a Great
+Sword).
+
+**Bow.** `game_task` gives an arrow its element (EU 0x09B8E22C, JP
+0x09B894D4) as the weapon's times a float by the arrow's charge level, from
+a table (EU 0x09C06000): 0.7, 0.85, 1 and 1.125, truncated and held to 1 to 255. The patch multiplies the table by 1.5 (1.05, 1.275, 1.5 and 1.6875).
+Status and paint coatings replace the element from their own tables and
+don't change. The table is found by its code and checked to be the game's
+on every disc.
+
+**Element and Status Attack Up** apply before any of this, in the EBOOT's
+element getter (EU 0x088DA740), each truncated: an element × 1.2 for
+Element Attack Up (skill 0x44), then the Horn's Elemental Attack Up × 1.15
+or 1.2; a status × 1.125 for Status Attack Up (skill 0x43) and × 1.125 for
+a Felyne Kitchen skill (9). The boost multiplies what they give, so they
+keep their share.
 
 What it found (EU and JP; the patch has the details): each melee swing
 builds an attack in `game_task` that copies the move's row from the motion
-value table (EU 0x09BFBEF8; the motion value at `+0x1E`), then asks an
-EBOOT getter (EU 0x088DA398) for the equipped weapon's fire, water,
-thunder, dragon and ice, and every third swing for poison, paralysis and
-sleep, putting the value in `+0x2A` (u8, a tenth of what's shown) and a
-flag in `+0x28`. Then it rolls affinity, a critical multiplying the motion
-value by 1.25. When the attack hits a monster, game_sub's hit function (EU
-0x09C43458) turns `+0x2A` into a float for the attack's element and
-multiplies it by the hit part's elemental hitzone over 100 (and a factor
-not yet traced), summed into the hit's element damage; no motion value
-enters into it. Status goes to the monster's buildup counters (EU
-0x09C44F08) as it is.
+value table (EU 0x09BFBEF8; the motion value at `+0x1E`), then asks the
+getter for the equipped weapon's fire, water, thunder, dragon and ice, and
+every third swing for poison, paralysis and sleep, putting the value in
+`+0x2A` (u8, a tenth of what's shown) and a flag in `+0x28`. Then it rolls
+affinity, a critical multiplying the motion value by 1.25. When the attack
+hits a monster, game_sub's hit function (EU 0x09C43458) turns `+0x2A` into
+a float for the attack's element and multiplies it by the hit part's
+elemental hitzone over 100 and the elemental sharpness, summed into the
+hit's element damage; no motion value enters into it. Status goes to the
+monster's buildup counters (EU 0x09C44F08) as it is.
 
-The patch scales an element in game_sub, as the float (`value × f × √f`,
-`f = mv / threshold`, by the motion value before any critical, worked back
-from the critical flags in `+0x2B`, so affinity leaves the element alone as
-in the game, and before the 1.35 the swing builder then applies in one hunter
-state, probably the Long Sword's spirit, which marks the attack `+0x31` 0 and
-`+0x32` 0x12), for a weapon's motion row only (types 0 to 3 at `+0x1F`: the
-hit function deals type 0xB as fixed damage, its `+0x1E` the damage), when the attack's
-owner is a hunter with a Blademaster weapon (`+0x4E9` is 5, the getter's
-own test). It scales status in game_task: it rewrites the affinity code with
-integer maths (the same results for every input) and uses the room it
-frees to scale `+0x2A` first, `min(255, round(value × mv / threshold))` by
-the motion value before any critical, when the attack has no element. Both
-are checked against the game's code in `packages/randomfu/test/element-motion.test.ts`.
-Element skills multiply first, as before. Kicks, Felyne comrades and Gunner
-shots don't change. Seen in game (EU, the patch written into RAM, a thunder
-220 Great Sword): each hit's element damage was `22 × (mv / 26)^1.5 ×
+The patch scales an element in game_sub, as the float, by the motion value
+before any critical, worked back from the critical flags in `+0x2B`, so
+affinity leaves the element alone as in the game, and before the 1.35 the
+swing builder then applies in Dual Blades Demon Mode, which marks the
+attack `+0x31` 0 and `+0x32` 0x12; for a weapon's motion row only (types 0
+to 3 at `+0x1F`: the hit function deals type 0xB as fixed damage, its
+`+0x1E` the damage), when the attack's owner is a hunter with a
+Blademaster weapon (`+0x4E9` is 5, the getter's own test). The element
+reads have no room to spare, so the Great Sword's 10 words sit at the end
+of the status buildup's room, which the reads branch to and back from.
+Status is scaled in game_sub's buildup, `round(value × mv / threshold)`,
+with the same motion value. Both are checked against the game's code in
+`test/element-motion.test.ts`. Kicks, Felyne comrades and Gunner shots
+don't change. Seen in game (EU, the curve written into RAM, a thunder 220
+Great Sword): each hit's element damage was `22 × (mv / 26)^1.5 ×
 hitzone`, as the tests have it (a level 2 charge on a 25% part 29 against
 the game's 5), and the monster lost raw plus element (`+0x2E4`, 145 HP for
 three hits). With every swing made a critical (a test-only change), a
