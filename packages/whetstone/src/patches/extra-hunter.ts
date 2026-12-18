@@ -102,7 +102,7 @@ export interface Pool {
   template: number;
 }
 
-function findPool(overlay: LoadedOverlay): Pool | string {
+export function findPool(overlay: LoadedOverlay): Pool | string {
   const code = overlay.ovl.reader.buf;
   const found: number[] = [];
   for (let at = 0; at + POOL.length * 4 <= code.length; at += 4) {
