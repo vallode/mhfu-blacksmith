@@ -598,8 +598,13 @@ test("a Wardrobe look on port 20102 goes to the others in the hall; its copy to 
   assert.equal(b.po.take().length, 0);
 });
 
-function marksAsk(): Uint8Array {
-  return linkPacket(MARKS_ASK, HEADER);
+/** A MARKS_ASK: no body (a hall's whole), or naming these MACs (the village's). */
+function marksAsk(...macs: Uint8Array[]): Uint8Array {
+  if (!macs.length) return linkPacket(MARKS_ASK, HEADER);
+  const out = linkPacket(MARKS_ASK, HEADER + 4 + macs.length * 6);
+  out[HEADER] = macs.length;
+  macs.forEach((m, k) => out.set(m, HEADER + 4 + k * 6));
+  return out;
 }
 
 /** A hub with marks, as server.ts wires it, and two proven hunters' rows; `tick` moves its clock past the asks' gap. */
@@ -643,11 +648,80 @@ test("a MARKS_ASK in a hall is answered from the beacon with the hall's marks, t
   assert.equal(datagrams(a.po.take())[0]!.payload[HEADER], 1, "the asker sees its own");
 });
 
-test("a MARKS_ASK outside a hall, or with no marks, goes unanswered", () => {
+test("a MARKS_ASK in the village is answered for the MACs it names in the village, and only with a body", () => {
+  const { hub, keys, tick } = withMarks();
+  const port = MARKS_PORT + 10000;
+  const a = player(hub, 1, "POKKE", port);
+  const b = player(hub, 2, "POKKE", port);
+  const c = player(hub, 3, "POKKE", port); // not linked
+  const d = player(hub, 4, hallGroup(0), port); // linked, in a hall
+  prove(hub, a.po, mac(1), "a1".repeat(16), keys[0]!);
+  prove(hub, b.po, mac(2), "b2".repeat(16), keys[1]!);
+  for (const p of [a, b, c, d]) p.po.take();
+  const answer = (...macs: Uint8Array[]) => {
+    tick();
+    hub.data(c.po, pdp(BEACON_BSSID, port, marksAsk(...macs)));
+    return datagrams(c.po.take());
+  };
+
+  assert.equal(answer().length, 0, "no body: the village isn't listed whole");
+  tick();
+  hub.data(c.po, pdp(BEACON_BSSID, port, linkPacket(MARKS_ASK, HEADER + 4)));
+  assert.equal(datagrams(c.po.take()).length, 0, "a body naming none: nor is it answered");
+  const got = answer(mac(2), mac(3), mac(4), mac(9));
+  assert.equal(got.length, 1);
+  assert.deepEqual(got[0]!.mac, BEACON_BSSID);
+  const packet = got[0]!.payload;
+  assert.equal(packet[4], MARKS);
+  assert.equal(
+    packet[HEADER],
+    1,
+    "Bob only: Alice wasn't named, the hall's and unknown MACs aren't here",
+  );
+  assert.deepEqual([...packet.subarray(HEADER + 4, HEADER + 10)], [...mac(2)]);
+  assert.equal(packet[HEADER + 10], EARLY_TESTER);
+  assert.equal(answer(mac(1), mac(2))[0]!.payload[HEADER], 2);
+});
+
+test("a MARKS_ASK whose body doesn't read goes unanswered", () => {
+  const { hub, tick } = withMarks();
+  const port = MARKS_PORT + 10000;
+  const a = player(hub, 1, hallGroup(0), port);
+  a.po.take();
+  const send = (payload: Uint8Array) => {
+    tick();
+    hub.data(a.po, pdp(BEACON_BSSID, port, payload));
+    return datagrams(a.po.take()).length;
+  };
+  const short = marksAsk(mac(1)).subarray(0, HEADER + 4 + 3);
+  assert.equal(send(short), 0, "a MAC cut short");
+  assert.equal(send(linkPacket(MARKS_ASK, HEADER + 2)), 0, "no room for the count");
+  const many = linkPacket(MARKS_ASK, HEADER + 4 + 17 * 6);
+  many[HEADER] = 17;
+  assert.equal(send(many), 0, "more than MARKS_MAX");
+  assert.equal(send(marksAsk(mac(1))), 1, "a good one still is");
+});
+
+test("a MARKS_ASK in a hall that names MACs is answered for those only", () => {
+  const { hub, keys, tick } = withMarks();
+  const port = MARKS_PORT + 10000;
+  const a = player(hub, 1, hallGroup(2), port);
+  const b = player(hub, 2, hallGroup(2), port);
+  prove(hub, a.po, mac(1), "a1".repeat(16), keys[0]!);
+  prove(hub, b.po, mac(2), "b2".repeat(16), keys[1]!);
+  a.po.take();
+  tick();
+  hub.data(a.po, pdp(BEACON_BSSID, port, marksAsk(mac(2))));
+  const packet = datagrams(a.po.take())[0]!.payload;
+  assert.equal(packet[HEADER], 1);
+  assert.deepEqual([...packet.subarray(HEADER + 4, HEADER + 10)], [...mac(2)]);
+});
+
+test("a MARKS_ASK elsewhere, or with no marks, goes unanswered", () => {
   const { hub } = withMarks();
-  const a = player(hub, 1, "POKKE", MARKS_PORT);
-  hub.data(a.po, pdp(BEACON_BSSID, MARKS_PORT, marksAsk()));
-  assert.equal(a.po.take().length, 0, "the village");
+  const a = player(hub, 1, "OTHER", MARKS_PORT);
+  hub.data(a.po, pdp(BEACON_BSSID, MARKS_PORT, marksAsk(mac(1))));
+  assert.equal(a.po.take().length, 0, "a group that's neither the village nor a hall");
 
   const { linker } = makeLinker();
   const bare = new Hub({ flushMs: 0, linker });

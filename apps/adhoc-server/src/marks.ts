@@ -1,7 +1,8 @@
 /**
  * Hunter marks: a small icon a Discord account has earned, which Whetstone
- * draws on its hunters' name tags in the Online Gathering Hall in place of
- * the weapon icon (packages/whetstone/blob/hunter-marks.c).
+ * draws on its hunters' name tags: in the Online Gathering Hall in place of
+ * the weapon icon, and in Pokke Village left of the name
+ * (packages/whetstone/blob/hunter-marks.c).
  *
  * Marks belong to the Discord account, so every hunter linked to it shows
  * the account's mark, and they are kept forever: an account keeps its marks
@@ -21,12 +22,18 @@
  * An account shows the mark it chose (the bot's /mark, through api.ts's
  * /marks), or none; until it chooses, its lowest.
  *
- * The disc asks in a hall: a MARKS_ASK link packet (link.ts's header, no body)
- * to the beacon, from a PDP socket of its own (MARKS_PORT), every few seconds.
- * The hub answers from the beacon with MARKS: who in the asker's hall has a
- * mark, by MAC, the asker too.
+ * The disc asks with a MARKS_ASK link packet (link.ts's header) to the
+ * beacon, from a PDP socket of its own (MARKS_PORT), every few seconds. The
+ * hub answers from the beacon with MARKS: who of those asked about has a
+ * mark, by MAC.
  *
- *   MARKS_ASK  game    (nothing)
+ * - In a hall the ask has no body: the whole hall, the asker too.
+ * - In the village (HUB_GROUP), which holds far more hunters than a MARKS
+ *   lists, the ask names the MACs whose tags the disc draws, and only those
+ *   in the asker's group are answered. A village ask that names none goes
+ *   unanswered.
+ *
+ *   MARKS_ASK  game    nothing, or count [1], 0 [3], then MAC [6] per hunter
  *   MARKS      server  count [1], 0 [3], then per hunter: MAC [6], mark [1], 0 [1]
  */
 
@@ -45,9 +52,10 @@ export const HALL_REGULAR_SECONDS = 12 * 60 * 60;
 /** The shortest time between two MARKS_ASKs the hub answers from one connection (the disc asks every 3 s). */
 export const MARKS_ASK_GAP_MS = 1000;
 
-/** Hunters listed in one MARKS, at most: a hall room holds six. */
+/** Hunters listed in one MARKS, or asked about in one MARKS_ASK, at most: a hall room holds six. */
 export const MARKS_MAX = 16;
 const ENTRY = 8;
+const MAC_BYTES = 6;
 
 /** Where marks are kept: store.ts's SQLite file, or memory in the tests. */
 export interface MarkStore {
@@ -165,6 +173,30 @@ export function isMarksAsk(payload: Uint8Array): boolean {
       LINK_MAGIC &&
     payload[4] === MARKS_ASK
   );
+}
+
+/**
+ * The MACs a MARKS_ASK names (as hex): undefined when it has no body (the
+ * whole hall), null when its body doesn't read.
+ */
+export function askedMacs(payload: Uint8Array): Set<string> | undefined | null {
+  if (payload.length === HEADER) return undefined;
+  const count = payload[HEADER];
+  if (payload.length < HEADER + 4 || count === undefined || count > MARKS_MAX) return null;
+  if (payload.length < HEADER + 4 + count * MAC_BYTES) return null;
+  const out = new Set<string>();
+  for (let k = 0; k < count; k++) {
+    const at = HEADER + 4 + k * MAC_BYTES;
+    out.add(macHex(payload.subarray(at, at + MAC_BYTES)));
+  }
+  return out;
+}
+
+/** A MAC's bytes as lower-case hex, for `askedMacs`'s set. */
+export function macHex(mac: Uint8Array): string {
+  let out = "";
+  for (const b of mac) out += b.toString(16).padStart(2, "0");
+  return out;
 }
 
 /** EARLY_TESTER_UNTIL: a date (2027-01-31) or a time; undefined when unset, and an error when unreadable. */

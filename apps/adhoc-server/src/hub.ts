@@ -96,7 +96,7 @@ import {
   v1ToState,
 } from "./ghost.js";
 import { type Linker } from "./link.js";
-import { MARKS_ASK_GAP_MS, isMarksAsk, type Marks } from "./marks.js";
+import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
@@ -1382,16 +1382,22 @@ export class Hub {
   private link(conn: Conn, port: number, payload: Uint8Array): void {
     const ctl = this.users.get(conn.mac!);
     if (isMarksAsk(payload)) {
-      // The hall's marks, its members' proven hunters looked up; nothing outside a hall.
+      // The marks of the group's members asked about (all of a hall's, with no body), their
+      // proven hunters looked up; in the village, only those named; nothing elsewhere.
       const group = ctl?.group;
       // At most one answer a MARKS_ASK_GAP_MS a connection: each looks its members up.
       const now = this.now();
       if (conn.marksAt !== undefined && now - conn.marksAt < MARKS_ASK_GAP_MS) return;
-      if (this.options.marks && group && group.hall >= 0 && !conn.closed) {
-        conn.marksAt = now;
-        const members = [...group.members].map((m) => ({ mac: m.macRaw!, hunter: m.hunter }));
-        this.datagram(BEACON_BSSID, port, conn, this.options.marks.packet(members));
+      const asked = askedMacs(payload);
+      if (asked === null || !this.options.marks || !group || conn.closed) return;
+      if (group.hall < 0 && !(group.text === HUB_GROUP && asked?.size)) return;
+      conn.marksAt = now;
+      const members = [];
+      for (const m of group.members) {
+        if (!asked || asked.has(macHex(m.macRaw!)))
+          members.push({ mac: m.macRaw!, hunter: m.hunter });
       }
+      this.datagram(BEACON_BSSID, port, conn, this.options.marks.packet(members));
       return;
     }
     const answer = this.options.linker!.packet(
