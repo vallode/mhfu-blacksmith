@@ -11,6 +11,7 @@ import { openDisc, realDisc } from "./real-discs.js";
 import { HUD, bootBlob } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
 import { perkSaveBit } from "./perks-route.js";
+import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0890e120;
 const HAS_SKILL = 0x088d6a1c;
@@ -71,8 +72,6 @@ const at = (name: string) => {
   assert.ok(k > 0, name);
   return k;
 };
-/** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** Its starter perks, owned by their own bits. */
 const STARTER_PERKS = saved("starter_perks");
 

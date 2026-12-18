@@ -20,7 +20,6 @@ import { perksObjects } from "../src/patches/perks.js";
 import { HUNTER, SAVE, VADDR, bootBlob, elfWith, overlayOf } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { realDisc, type Region } from "./real-discs.js";
-import { saved } from "./save-data.js";
 import { perkSaveBit } from "./perks-route.js";
 
 const STAGE = 0x09a4f060;

@@ -7,7 +7,6 @@ import { perksObjects } from "../src/patches/perks.js";
 import { prepareBareIsle, type BareIsle } from "../src/patches/perks-bare-isle.js";
 import { codeSegment, jalTo, JR_RA, li, ORI, R } from "../src/patches/mips.js";
 import { bootBlob, elfWith, GAME_TASK, overlayWith } from "./game.js";
-import { saved } from "./save-data.js";
 import { perkSaveBit } from "./perks-route.js";
 
 const HUNTER = 0x09b30000;

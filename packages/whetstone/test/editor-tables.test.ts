@@ -104,7 +104,14 @@ test("the perks' tables, written anew, are the file's own text", () => {
 
 test("a deleted perk takes its save bit along; the rest keep theirs, their links and places", () => {
   const before = readChart(chartSrc);
-  const i = before.perks.findIndex((p) => p.name === "Bulldrome Tracks");
+  const fixed = (k: number) =>
+    k === 0 ||
+    (k >= before.pactFirst && k < before.pactFirst + before.pactPerks) ||
+    (k >= before.unchartedFirst && k < before.unchartedFirst + before.unchartedPerks) ||
+    (k >= before.retiredFirst && k < before.retiredFirst + before.retiredPerks) ||
+    before.regions.some((r) => r.entry === k || r.perk === k) ||
+    before.areaSurveys.includes(k);
+  const i = before.perks.findIndex((_, k) => !fixed(k) && before.perks.some((q) => q.from === k));
   const children = before.perks.filter((p) => p.from === i).map((p) => p.name);
   assert.ok(children.length, "a perk others link from");
   const chart = copy(before);
@@ -162,14 +169,15 @@ test("the writer refuses a list of perks the code can't follow", () => {
   refuses(/another perk's too/, (c) => add(c, 1, c.perks[5]!.bit));
   // A bit deleted in an earlier save, given to a new perk.
   const gone = copy(base);
-  const goneBit = gone.perks[10]!.bit;
-  remove(gone, 10);
+  const goneBit = gone.perks[1]!.bit;
+  remove(gone, 1);
   const saved = writeChart(chartSrc, gone);
   const reused = readChart(saved);
   add(reused, 1, goneBit);
   assert.throws(() => writeChart(saved, reused), /was used before/);
   refuses(/no save bits left/, (c) => add(c, 1, base.perkBitsMax));
   refuses(/Hunter's Pact' perks must all stay/, (c) => remove(c, base.pactFirst));
+  refuses(/retired' perks must all stay/, (c) => remove(c, base.retiredFirst));
   refuses(/uncharted' perks must all stay/, (c) => {
     const u = base.unchartedFirst;
     [c.perks[u], c.perks[u + 1]] = [c.perks[u + 1]!, c.perks[u]!];
