@@ -5,25 +5,26 @@ Cloudflare Worker set as the application's **Interactions Endpoint URL**:
 Discord POSTs each slash command and autocomplete keystroke to it and takes
 the response as the reply, so there's no gateway process to keep running.
 
-| Command               | Reply                                                                                                                                  |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `/monster name:`      | The monster page's card, with Hitzones, Drops and Quests buttons and the page link                                                     |
-| `/item name:`         | The item's card: the best monster drops and quest rewards with their chances                                                           |
-| `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                |
-| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                 |
-| `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                                                                  |
-| `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in                                                   |
-| `/playtest`           | Gives you the playtest queue role, or takes it back                                                                                    |
-| `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                  |
-| `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                        |
-| `/liveroles show:`    | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                        |
-| `/mark [show:]`       | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you)      |
-| `/leaderboard stat:`  | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md)) |
-| `/stats [user:]`      | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs     |
-| `/bug`                | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues |
-| `/shortcut`           | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)     |
-| Save as shortcut      | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                   |
-| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                  |
+| Command               | Reply                                                                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/monster name:`      | The monster page's card, with Hitzones, Drops and Quests buttons and the page link                                                                                            |
+| `/item name:`         | The item's card: the best monster drops and quest rewards with their chances                                                                                                  |
+| `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                                                       |
+| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
+| `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
+| `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in                                                                                          |
+| `/playtest`           | Gives you the playtest queue role, or takes it back                                                                                                                           |
+| `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
+| `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
+| `/liveroles show:`    | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
+| `/mark [show:]`       | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you)                                             |
+| `/leaderboard stat:`  | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                        |
+| `/stats [user:]`      | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs                                            |
+| `/bug`                | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues                                        |
+| `/shortcut`           | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)                                            |
+| Save as shortcut      | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                                                          |
+| `/close as:`          | Moderators, in a bug report or suggestion thread: tags it resolved or rejected, locks it, and closes its GitHub issue; posts nothing; see [Closing threads](#closing-threads) |
+| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                                                         |
 
 Each reply is an embed with the site's card as its image, the game icon in
 its author line and the bar in the rarity's colour. A monster's buttons swap
@@ -94,6 +95,25 @@ that binding and `DISCORD_BOT_TOKEN`. It's `src/shortcuts.ts`.
 
 `pnpm register` with `DISCORD_GUILD_ID` keeps a server's shortcuts when it
 replaces the bot's commands there.
+
+## Closing threads
+
+`/close as:resolved` or `as:rejected`, run in a bug report or suggestion
+thread, closes it in one go. It posts nothing: say what you want to in the
+thread yourself, before or after.
+
+1. In a forum, the forum's tag for it, found by name (Resolved, Fixed, Done,
+   Implemented, Added; or Rejected, Won't fix, Declined, Not planned, Not a
+   bug), in place of the thread's status tags (those and Open, In progress,
+   Planned, Pending, Needs info…). Other tags stay. A forum with no such tag
+   just gets none, and the moderator is told.
+2. The thread locked and archived, so only moderators can reopen it.
+3. For a `/bug` report that opened a GitHub issue, that issue closed as
+   completed or not planned (needs `GITHUB_TOKEN`).
+
+Only members who can Manage Threads see it, and the bot checks again. The
+bot needs Manage Threads in those forums; what it did, or couldn't, is told
+only to the moderator. It's `src/close-thread.ts`.
 
 ## The server status
 
