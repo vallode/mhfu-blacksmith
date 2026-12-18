@@ -726,12 +726,22 @@ test("no Added monster on an endless hunt or Snappy Litter!, whose tables are th
   }
 });
 
-test("the first quest after booting doesn't always draw the same monster", () => {
+test("taking the quest again in the same round adds the same monster, whatever the frame", () => {
   const drawn = new Set<number>();
-  for (let frames = 0; frames < 16 && drawn.size < 2; frames++) {
+  for (let frames = 0; frames < 16; frames++) {
     const q = addedQuest();
     for (let f = 0; f < frames; f++) q.frame();
     depart(q, 1);
+    drawn.add(q.cpu.u8(T1 + 0x14));
+  }
+  assert.equal(drawn.size, 1);
+});
+
+test("a new round (a quest cleared, a night's sleep) may add another monster", () => {
+  const drawn = new Set<number>();
+  const q = addedQuest();
+  for (let n = 1; n < 16 && drawn.size < 2; n++) {
+    depart(q, n); // the round is the clock's (pact-harness.ts)
     drawn.add(q.cpu.u8(T1 + 0x14));
   }
   assert.deepEqual(

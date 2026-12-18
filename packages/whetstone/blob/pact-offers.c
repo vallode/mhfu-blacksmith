@@ -409,7 +409,7 @@ static void new_quest(u8 *q, u8 *header) {
     state = SKIPPED;
     return;
   }
-  seed ^= now;
+  seed = round_seed(*(u16 *)(header + QFILE_ID), 0);
   offer[OFFERS - 1].reward = REWARDS; /* no jackpot, until one's drawn */
   drawn_mask = 0;
   perked = rf_pact_perks ? rf_pact_perks() : 0;
@@ -484,6 +484,7 @@ static void new_quest(u8 *q, u8 *header) {
     return;
   }
   draw_offers(hunter);
+  dealt();
   state = PENDING;
 }
 

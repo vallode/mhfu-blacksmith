@@ -41,6 +41,11 @@ extern const u8 rf_pact_refill[];
 extern const u8 rf_pact_refill_more[];
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
+/*
+ * The village's roll after a quest (src/patches/stay-in-bed.ts, findVillageRoll),
+ * the round's turn, or 0 where it isn't found: then a quest cleared turns it.
+ */
+__attribute__((weak)) extern const u8 rf_pact_village_roll[];
 extern const u8 rf_pact_combine_id[]; /* the quest START menu's Combine's label ID */
 __attribute__((weak)) u32 rf_menu_settings(void);
 #define GREYED 0xa /* a menu row's colour byte */
@@ -829,6 +834,67 @@ static u32 random(u32 n) {
   return seed % n;
 }
 
+/*
+ * The offers are drawn from the round and the quest, not the moment: taking
+ * a quest again deals the same cards, and Second Look and Your Terms draw the
+ * same again too. The round (the save's pact_round) moves on as the village
+ * does: when a quest's end rolls the village and restocks the farm (the
+ * game's roll, hook 8: round_turn), and when the hunter sleeps in the House's
+ * bed (stay-in-bed.c, which calls the roll itself). Where the roll isn't
+ * found, a quest cleared (rewards) moves it on. The cards' draw keeps a
+ * stream of its own (offer_seed); what the pacts roll in the quest
+ * (Butterfingers, Hunted...) goes on from the frame.
+ */
+static struct rf_save_data *pact_data;
+static u32 own_round = 1; /* without the save's data */
+static u32 offer_seed;
+
+static void next_round(void) {
+  if (pact_data) pact_data->pact_round = pact_data->pact_round + 1 ? pact_data->pact_round + 1 : 1;
+  else own_round++;
+}
+
+void rf_pact_rested(void) { next_round(); }
+
+/* The village's roll at a quest's end: the round moves on with it, and the game's call goes ahead. */
+static void round_turn(u8 *arg) {
+  const struct rf_menu *m = (const struct rf_menu *)arg;
+  if ((u32)rf_pact_village_roll && m->game == (const void *)rf_pact_village_roll) next_round();
+}
+
+static u32 mix(u32 h) {
+  h ^= h >> 16;
+  h *= 0x85ebca6bu;
+  h ^= h >> 13;
+  h *= 0xc2b2ae35u;
+  h ^= h >> 16;
+  return h;
+}
+
+/* The draw's seed for quest `id` this round; `salt` keeps one draw's stream from another's. */
+static u32 round_seed(u32 id, u32 salt) {
+  const u32 round = pact_data ? pact_data->pact_round : own_round;
+  const u32 h = mix(id * 0x9e3779b1u ^ mix(round * 0x27d4eb2fu ^ salt));
+  return h ? h : 0x9e3779b9u;
+}
+
+/* The cards are dealt: their stream is kept for redraws, and the quest's own rolls go on from the frame. */
+static void dealt(void) {
+  offer_seed = seed;
+  seed ^= mix(now ^ 0x9e3779b9u);
+  if (!seed) seed = 0x9e3779b9u;
+}
+
+/* A redraw (Second Look, Your Terms) from the cards' stream. */
+static int from_offers(int (*change)(u32), u32 k) {
+  const u32 play = seed;
+  seed = offer_seed;
+  const int changed = change(k);
+  offer_seed = seed;
+  seed = play;
+  return changed;
+}
+
 #define HAS(perk) ((perked >> (perk)) & 1)
 /* What a card's piece is drawn from: once a card, however many penalties it tries. */
 static void roll_pieces(void) {
@@ -978,6 +1044,7 @@ static void follow_vote(void) {
     if ((kinds & NEEDS_BREAK) && quest_seen) find_break(quest_seen);
     u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
     draw_offers(rf_in_ram_words(hunter) ? hunter : 0);
+    dealt();
     state = PENDING;
     return;
   }
@@ -1093,7 +1160,7 @@ static void pad(u8 *ctrl) {
     }
     /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
     if ((pressed & RF_BUTTON_SQUARE) && cursor < OFFERS && redraws) {
-      if (redraw(cursor)) {
+      if (from_offers(redraw, cursor)) {
         redraws--;
         flash_age[cursor] = 0;
         stamp_age[cursor] = 0xff;
@@ -1103,7 +1170,7 @@ static void pad(u8 *ctrl) {
       }
     }
     if ((pressed & RF_BUTTON_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) {
-      if (terms(cursor)) {
+      if (from_offers(terms, cursor)) {
         flash_age[cursor] = 0;
         sound(SOUND_MOVE);
       } else {
@@ -1153,6 +1220,7 @@ static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   skip_despawn(arg);
   added_call(arg);
+  round_turn(arg);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;
@@ -1185,6 +1253,9 @@ void rf_pact_init(u32 reason, u8 *s) {
     if (*points < TEST_POINTS + d->points_spent) *points = TEST_POINTS + d->points_spent;
   }
   seed = (u32)s ^ 0x9e3779b9;
+  pact_data = rf_save_data();
+  /* A save's first round: from its zenny, so two saves seldom deal the same. */
+  if (pact_data && !pact_data->pact_round) pact_data->pact_round = mix(*(u32 *)(s + RF_SAVE_ZENNY) ^ 0x2545f491u) | 1;
   state = IDLE;
   stopped = 0;
   rf_on(RF_HOOK_PAD, pad);
