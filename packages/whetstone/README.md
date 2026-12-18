@@ -185,6 +185,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`camera.tilt`](docs/camera.md)                                              | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                                                                                                                  |
 | [`camera.startTilt`](docs/camera.md)                                         | `level`  | The D-pad step the camera starts on, as in FUComplete: `overhead`, `high`, `raised` or `low`                                                                                                                                   |
 | [`camera.throughWalls`](docs/camera.md#through-walls)                        | off      | The camera goes through walls, rock and hills at its usual distance, rather than moving in front of them                                                                                                                       |
+| [`camera.frames60`](docs/frame-rate.md#60-fps)                               | off      | A frame drawn between each two of the game's, for 60 frames a second on an emulator; the game still runs 30 times a second                                                                                                     |
 | [`camera.photoMode`](docs/camera.md#photo-mode)                              | off      | L+R+START in a quest or town stops the game and hides the HUD; the camera flies free, with a panel for focal length, roll, frame-by-frame time and colour looks                                                                |
 | [`camera.target`](docs/camera.md#target-camera)                              | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                                                                                                                          |
 | [`hud.monsterHp`](docs/hud.md#monster-health)                                | off      | Large monsters' health under your name plate: `painted` or `always`                                                                                                                                                            |
@@ -283,6 +284,7 @@ Each option links to its section, which says what it does in detail and what
 was found in the game files for it. The pages, and the sections on them:
 
 - [Camera](docs/camera.md): Target camera; Photo mode
+- [Frame rate](docs/frame-rate.md): 60 FPS
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed

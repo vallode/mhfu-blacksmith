@@ -268,6 +268,8 @@ struct rf_save_data {
    * again offers the same cards. 0 before the first.
    */
   u32 pact_round;
+  /* 60 FPS (frames60.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 frames60;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -384,6 +386,7 @@ RF_SAVE_AT(cook_off_tip, 3682);
 RF_SAVE_AT(lost_stamina, 3683);
 RF_SAVE_AT(camera_through, 3684);
 RF_SAVE_AT(pact_round, 3688);
+RF_SAVE_AT(frames60, 3692);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -1144,5 +1147,15 @@ static inline int rf_smithy_improve_box(const u8 *smithy) {
 }
 #define RF_HINT_TEXT_X_SELECT 22
 void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text);
+
+/*
+ * 60 FPS (frames60.c) tells one model from another, between two frames'
+ * display lists, by a no-op command in front of its world matrix: this, of
+ * something the model keeps from frame to frame, such as its own address. The
+ * game's models get theirs from frames60.c; code that writes a world matrix
+ * itself writes its own, as the word before the matrix's command.
+ */
+#define RF_FRAME_TAG_BIT 0x00800000u
+#define RF_FRAME_TAG(of) (RF_FRAME_TAG_BIT | (((u32)(of) >> 2) & (RF_FRAME_TAG_BIT - 1)))
 
 #endif

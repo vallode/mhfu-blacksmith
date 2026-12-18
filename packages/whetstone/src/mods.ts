@@ -38,6 +38,7 @@ import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
 import { loadPacing } from "./patches/load-pacing.js";
+import { frames60 } from "./patches/frames60.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
@@ -306,7 +307,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind],
+  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind, frames60],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -493,6 +494,8 @@ export const CALL_ORDER = [
   // After the welcome window and the perks, whose town and gathering calls it shares; hunt-stats.c
   // knows its calls by their targets.
   huntStats,
+  // frames60.c knows its calls by their targets.
+  frames60,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

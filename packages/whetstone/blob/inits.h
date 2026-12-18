@@ -115,3 +115,5 @@ INIT(village_ghosts)
 INIT(hall_marks)
 INIT(hunter_marks)
 INIT(event_quests)
+/* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */
+INIT(frames60)
