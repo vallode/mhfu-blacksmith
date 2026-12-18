@@ -467,7 +467,23 @@ function game({ on = true, online = false, panel = true, hudText = true } = {}) 
   const hud = () => cpu.call(hooks.stubs[0]!, [HUD]);
   /** Choosing a START menu's Photo mode: the entry's run. */
   const choose = (menu: number) => cpu.call(cpu.u32(entries[menu]! + 8));
-  return { cpu, frame, hud, town, choose, calls, looks, vec, ambient, drawn, scene, fillScene };
+  /** rf_photo_held: whether photo mode holds the game this frame (Time lets some run). */
+  const photoHeld = () => cpu.call(g.symbol("rf_photo_held"), []);
+  return {
+    cpu,
+    frame,
+    hud,
+    town,
+    choose,
+    calls,
+    looks,
+    vec,
+    ambient,
+    drawn,
+    scene,
+    fillScene,
+    photoHeld,
+  };
 }
 
 const near = (got: number[], want: number[], message?: string) =>
@@ -856,17 +872,22 @@ test("the Time page: a frame on, or the game slowed, with the camera kept", () =
   press(g, R); // Time
   press(g, DOWN); // Next frame
   const eye = g.looks.at(-1)!.eye;
+  assert.equal(g.photoHeld(), 1, "held");
   // Right: the pad read lets the quest's frame run (the byte 0), hook 0 stops it again.
   g.frame(RIGHT, 128, 128, false);
   assert.equal(g.cpu.u8(PAUSE), 0, "the game's frame runs");
   // The game's own camera update moves it meanwhile.
   g.cpu.setU32(RENDERER + 0x20, bits(9999));
+  assert.equal(g.photoHeld(), 0, "let run, from the pad read on: hooks before photo mode's see it");
   g.hud();
   assert.equal(g.cpu.u8(PAUSE), 2);
+  assert.equal(g.photoHeld(), 0, "and after, with the byte back at 2");
   near(g.vec(RENDERER + 0x20), eye, "the camera back where the player has it");
   // One frame for one press.
   g.frame();
+  g.hud();
   assert.equal(g.cpu.u8(PAUSE), 2);
+  assert.equal(g.photoHeld(), 1, "held again");
 
   // 1/2: every other frame runs.
   press(g, UP);
@@ -899,6 +920,7 @@ test("the Time page: a frame on, or the game slowed, with the camera kept", () =
   assert.ok(distance(flown, EYE) > 1);
   g.frame(START);
   assert.deepEqual(g.calls, ["pause", "unpause"]);
+  assert.equal(g.photoHeld(), 0, "photo mode over");
   near(g.vec(RENDERER + 0x20), flown, "not put back where it was");
   assert.equal(g.looks.at(-1)!.fov, float(bits(FOV)));
 });

@@ -287,6 +287,12 @@ test("left-handed in town: the hunter is mirrored, with no silhouette", () => {
   assert.equal(hunter[0], FLIPPED);
   assert.equal(hunter.at(-1), FRONT_FACE >>> 0);
   assert.deepEqual(silhouette, [], "the silhouette is for quests");
+  // In a quest's photo: mirrored too, with no silhouette.
+  const photo = quest([...COMMANDS, ...WORLD], "blue", 2);
+  photo.photo(1);
+  const shot = photo.run(photo.frame());
+  assert.equal(shot.hunter[0], FLIPPED, "left-handed in a photo");
+  assert.deepEqual(shot.silhouette, [], "photo mode's pictures go without the silhouette");
   // Right-handed, the town's scene is the game's, though the silhouette is on.
   assert.deepEqual(quest(COMMANDS, "blue", 1).frame(true, true), [OTHER, HUNTER, MONSTER]);
 });

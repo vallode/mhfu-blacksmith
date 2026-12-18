@@ -137,6 +137,7 @@ static struct {
   u8 zone;
 } runs[MAX_RUNS];
 static u32 run_count, vertex_count, zone_count, ticks;
+static u8 *save;
 static const u8 *zone_list;
 
 static u32 chosen(void) {
@@ -451,7 +452,7 @@ static u32 *strip(u32 *out, u32 first, u32 count) {
 /* Our object's draw, called by the game with the object in $a0, which it takes none of. */
 static void draw_glow(void) {
   const float *view = (const float *)(*rf_exits_camera + CAMERA_VIEW);
-  ticks++;
+  if (rf_played(save)) ticks++; /* the glow holds its breath behind the pause */
   light();
   u32 *out = *rf_exits_list;
   *out++ = OFFSET;
@@ -548,9 +549,9 @@ static const struct rf_setting setting = {
     RF_GROUP_HUD,
 };
 
-void rf_area_exits_init(u32 reason, u8 *save) {
+void rf_area_exits_init(u32 reason, u8 *s) {
   (void)reason;
-  (void)save;
+  save = s;
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_MENU, scene);
   if (rf_add_setting) rf_add_setting(&setting);

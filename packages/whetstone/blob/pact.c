@@ -999,7 +999,7 @@ static void quest_frame(u8 *q) {
     state = SETTLING;
     settle = 0;
   }
-  if (state == SETTLING && ++settle >= SETTLE_MIN) {
+  if (state == SETTLING && rf_played(save) && ++settle >= SETTLE_MIN) {
     u8 *header = header_of(q);
     /* The hunter's pouch and blade feed the offers: wait for them, up to SETTLE_FRAMES. */
     if (header && (rf_in_ram_words(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
@@ -1028,7 +1028,8 @@ static void quest_frame(u8 *q) {
       since = 0;
     }
   }
-  if (state == SEALED && taken) {
+  /* Paused or under photo mode: the pacts' timers (Bleeding, Fumble, Soullink...) wait too. */
+  if (state == SEALED && taken && rf_played(save)) {
     keep(q);
     keep_gathering(q);
   }

@@ -180,6 +180,7 @@ static u32 held;         /* frames the D-pad's direction has been held */
 static u32 ticks;        /* frames photo mode has been on */
 static u32 step_wanted;  /* Next frame */
 static u32 running;      /* the game runs this frame */
+static u32 let_run;      /* `frames` when Time last let the game run (rf_photo_held) */
 static u32 played_frames; /* the game's frames run in photo mode */
 static u32 played_at;     /* played_frames when this photo began */
 static u32 scene_seen;   /* the scene's draw comes through hook 8: the looks can be drawn */
@@ -375,6 +376,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
   rate = 0;
   looks.hunter_hidden = 0;
   held = ticks = step_wanted = running = 0;
+  let_run = frames - 1;
   on = 1;
   ignored = buttons;
   last = 0;
@@ -422,6 +424,7 @@ static void end(u8 *r, u8 *p) {
 static u32 setting(void);
 
 u32 rf_photo_on(void) { return on != 0; }
+u32 rf_photo_held(void) { return on && let_run != frames; }
 
 /* The frame the game ran is over: photo mode's 2 back before the HUD's layers test it, and the
  * camera as the player has it. If the game paused or unpaused itself in that frame, the byte is

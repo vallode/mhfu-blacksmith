@@ -189,6 +189,7 @@ static void play(u8 *r) {
   if (!step_wanted && !(period && ticks % period == 0)) return;
   step_wanted = 0;
   running = 1;
+  let_run = frames;
   played_frames++;
   if (!in_town) save[PAUSE] = 0; /* game_task's frame runs; hook 0 stops it again */
 }

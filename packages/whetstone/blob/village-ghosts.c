@@ -1766,7 +1766,7 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
   for (u32 k = 0; k < PEERS; k++) any |= here(k);
   if (!bank) wanted = 0;
   else if (any) wanted = TIMEOUT;
-  else if (wanted) wanted--;
+  else if (wanted && !frozen) wanted--;
   u32 sex = record(table, own_slot)[SEX];
   float at[3];
   out_of_view((const float *)(own + UNIT_POSITION), at);
@@ -1774,7 +1774,7 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
     struct template *tp = &templates[t];
     u32 p = t + 1;
     u8 *g = unit(p);
-    if (tp->spawned && !g && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0; /* it never came, or went */
+    if (tp->spawned && !g && !frozen && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0; /* it never came, or went */
     if (!wanted) {
       if (g && queue_free()) despawn(p);
       if (g || !tp->spawned) {
@@ -1842,7 +1842,7 @@ static void pad(u8 *ctrl) {
 }
 
 static void town(u8 *table) {
-  frozen = rf_photo_on && rf_photo_on();
+  frozen = rf_photo_holds();
   keep_drawn(frozen && crowd ? unit(*(u32 *)(table + SAVE_HUNTER)) : 0);
   u32 village = in_village(table);
   publish(table, village);

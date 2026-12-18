@@ -37,6 +37,7 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 
 #define BOOSTERS 4
 static rf_booster boosters[BOOSTERS];
+static u8 *save;
 
 /*
  * Per manager slot: whose HP was scaled, the max HP and percentage it was
@@ -221,6 +222,8 @@ static void speed_up(u8 *m, u32 slot, u32 percent) {
 static void frame(u8 *hud) {
   u8 *manager = *rf_monsters;
   if (!boosters[0] || !manager || !rf_game_task_loaded()) return;
+  /* The monsters stand still: so do the boosters' fades and timers (the pacts'). */
+  if (!rf_played(save)) return;
   s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   int new_quest = quest_over || time > last_time;
   int advancing = !new_quest && time < last_time;
@@ -292,9 +295,9 @@ static void pad(u8 *p) {
   if (!rf_game_task_loaded()) quest_over = 1;
 }
 
-void rf_monsters_init(u32 reason, u8 *save) {
+void rf_monsters_init(u32 reason, u8 *s) {
   (void)reason;
-  (void)save;
+  save = s;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) scaled[k] = 0;
   last_time = 0;
   quest_over = 0;

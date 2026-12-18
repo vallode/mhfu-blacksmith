@@ -111,7 +111,7 @@ static void frame(u8 *hud) {
       held[slot].left = 0;
       continue;
     }
-    if (rf_paused(save)) continue;
+    if (!rf_played(save)) continue;
     held[slot].left--;
     call_to(m, h);
   }

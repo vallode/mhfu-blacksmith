@@ -120,7 +120,7 @@ static void monster_hud_frame(u8 *hud) {
   const s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   if (time > last_time) quest_frame = 0;
   last_time = time;
-  if (quest_frame < SIGHTING_FRAMES && !rf_paused(save)) quest_frame++;
+  if (quest_frame < SIGHTING_FRAMES && rf_played(save)) quest_frame++;
 }
 
 static void monster_hud_init(void) {
