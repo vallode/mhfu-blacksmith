@@ -258,7 +258,7 @@ static void apothecary_frame(u8 *hud) {
   (void)hud;
   if (!ap_on()) return;
   if (rf_in_ram_words(rf_perks_apothecary_rate)) ap_code();
-  if (!ap_drip || rf_paused(save)) return;
+  if (!ap_drip || !rf_played(save)) return;
   u8 *h = ap_drip_hunter;
   if (!rf_in_ram_words(h)) {
     ap_drip = 0;

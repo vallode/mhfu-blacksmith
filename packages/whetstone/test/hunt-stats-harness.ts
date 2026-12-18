@@ -302,9 +302,13 @@ export function hunt({
       shot?: number;
       defense?: number;
       monster?: number;
+      /** For a hit with no attacker (`by` 0): who set it, the attack's `+0x10`, as a barrel bomb's blast. */
+      owner?: number;
     } = {},
   ) => {
     const m = o.monster ?? MONSTER;
+    cpu.setU8(ATTACK + 0x0e, o.owner === undefined ? 0 : 0xff);
+    cpu.setU32(ATTACK + 0x10, o.owner ?? 0);
     cpu.setU8(m + 0x1e9, o.monster ? 0 : 1);
     cpu.setU8(m + 0x1e8, o.type ?? KUT_KU);
     cpu.setU16(m + 0x2e4, o.hp ?? 5000);

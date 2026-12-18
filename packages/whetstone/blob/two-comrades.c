@@ -275,7 +275,7 @@ static float root(float v) {
 static void frame(u8 *hud) {
   (void)hud;
   u8 *unit = alive();
-  if (!unit || rf_paused(save)) return;
+  if (!unit || !rf_played(save)) return;
   u8 *const *slots = (u8 *const *)(*rf_comrades_units + UNITS_SLOTS);
   const u8 *hunter = slots[0], *first = slots[1];
   if (!hunter || !first) return;

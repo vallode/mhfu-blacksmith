@@ -466,8 +466,15 @@ __attribute__((weak)) void rf_favorites_filtered_pages(u32 pages);
 __attribute__((weak)) u32 rf_weapon_temperable(u32 slot);
 __attribute__((weak)) u32 rf_weapon_rite_open(void);
 
-/* photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode has the game stopped. */
+/*
+ * photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode is
+ * on; and whether it holds the game this frame, in a quest or in town (its
+ * Time lets some frames run). Known from the pad hook on, so the same to every
+ * hook that frame, whichever runs first.
+ */
 __attribute__((weak)) u32 rf_photo_on(void);
+__attribute__((weak)) u32 rf_photo_held(void);
+static inline int rf_photo_holds(void) { return rf_photo_held && rf_photo_held(); }
 /*
  * The endless hunts (endless.c), when it's in the blob (weak: 0 otherwise).
  * rf_endless_on: whether the quest under way is an endless hunt (the Hunter's
@@ -629,6 +636,16 @@ int rf_town_ready(void);
  * feature that counts play time on them skips these frames.
  */
 static inline int rf_paused(const u8 *save) { return save && save[RF_SAVE_PAUSE]; }
+
+/*
+ * Whether the game played this quest frame: under photo mode, a frame its Time
+ * let run (the pause byte is 0 before photo.c's quest frame hook and 2 after,
+ * so it can't tell); otherwise not paused. In town, where the pause byte isn't
+ * the town's, test rf_photo_holds() alone.
+ */
+static inline int rf_played(const u8 *save) {
+  return rf_photo_on && rf_photo_on() ? !rf_photo_holds() : !rf_paused(save);
+}
 
 /* Whether event flag `n` is set in the save (the EBOOT's own test, inline). */
 static inline u32 rf_flag(const u8 *save, u32 n) {
@@ -964,7 +981,7 @@ void rf_menu_panel(const struct rf_panel *panel);
 struct rf_hit {
   u8 *monster;
   u8 *attack; /* the attack record (RF_ATTACK_*) */
-  u8 *hunter; /* who attacked; 0 for none */
+  u8 *hunter; /* who attacked; 0 for none (a barrel bomb's blast: rf_hit_by in rf-util.h) */
   u8 *hitbox; /* the monster's hitbox that was hit (RF_HITBOX_*) */
   u8 *zone;   /* its hitzone row: lead, cut, bash, shot, fire, water, ice, thunder, dragon, KO */
   s32 damage; /* added to the part's damage: raw and element, before defense */

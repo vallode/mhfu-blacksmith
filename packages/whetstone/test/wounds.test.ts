@@ -7,7 +7,7 @@ import { applyMods } from "../src/mods.js";
 import { findHitSite } from "../src/patches/game-hooks.js";
 import { woundObjects } from "../src/patches/wounds.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
-import { HUD, HUNTER, bootBlob } from "./game.js";
+import { HUD, HUNTER, SAVE, bootBlob } from "./game.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
 const GAME_TASK = 0x09a5f200;
@@ -426,6 +426,41 @@ test("a wound heals after a minute, fading, longer on a part slow to flinch", ()
   assert.equal(lasts(150), 1799, "a minute");
   assert.equal(lasts(200), 1799, "a minute up to 200");
   assert.equal(lasts(300), 1799 + 900, "30 s more for each 100 over");
+});
+
+test("a wound doesn't heal or drip while the game is paused or photo mode has it stopped", () => {
+  const PAUSE = SAVE + 0x6af1a;
+  /** Where the blood's drops are drawn: their vertices' words. */
+  const blood = (q: ReturnType<typeof quest>) => {
+    const c = q.drawn()!.commands;
+    const words: number[] = [];
+    let base = 0;
+    c.forEach((w, k) => {
+      if (w >>> 24 === 0x10) base = (w & 0x0f0000) << 8;
+      if (w >>> 24 === 0x04 && (w & 0xffff) === 24) {
+        const at = (base | (c[k - 1]! & 0xffffff) | 0x40000000) >>> 0;
+        for (let j = 0; j < 24 * 4; j++) words.push(q.cpu.u32(at + j * 4));
+      }
+    });
+    return words;
+  };
+  for (const paused of [1, 2]) {
+    const q = quest();
+    q.flinch(1, 3);
+    q.wait(1700);
+    const drops = blood(q);
+    assert.ok(drops.length > 0, "it drips");
+    q.cpu.setU8(PAUSE, paused);
+    q.wait(2000);
+    assert.equal(q.woundAt(), 1000, `still open, paused with ${paused}`);
+    blood(q);
+    assert.deepEqual(blood(q), drops, "its blood still");
+    q.cpu.setU8(PAUSE, 0);
+    q.wait(990); // 1800 + 900 for a threshold of 300: 10 frames from healing
+    assert.notEqual(q.woundAt(), null, "time runs again from where it stopped");
+    q.wait(10);
+    assert.equal(q.woundAt(), null, "and it heals");
+  }
 });
 
 test("a part of hide is scored, one of shell (its softest cut under 35) cracks", () => {

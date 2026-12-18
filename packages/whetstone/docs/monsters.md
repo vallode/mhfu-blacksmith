@@ -309,7 +309,9 @@ staggered and tripped" by wounds bursting.
 - **It heals** after a minute without a burst, fading over its last three
   seconds. A part slow to flinch keeps it longer: 30 seconds more for each
   100 of its threshold over 200 (Gravios' tail, 700: three and a half
-  minutes), so it lasts until its next flinch at a steady pace.
+  minutes), so it lasts until its next flinch at a steady pace. Only time
+  the game plays counts: paused, or with photo mode's time stopped, it
+  neither heals nor drips.
 - **A slain monster keeps it** on its carcass, open in full and healing no
   more. A wound that kills is kept too: one whose burst finished the
   monster, or whose part the killing hit flinched (that bleeds as a burst

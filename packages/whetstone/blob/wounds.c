@@ -110,6 +110,8 @@ static struct wound {
 
 static u8 *local_hunter; /* the hunter the HUD shows: the one playing here */
 static u32 ticks;
+static u8 *save;
+static u8 stopped; /* the game didn't play this frame: wounds neither heal nor drip */
 static int shell(const u8 *m, u32 part);
 static void aim(struct wound *w, const u8 *m, u32 part);
 
@@ -238,6 +240,9 @@ static void frame(u8 *hud) {
     forget();
     return;
   }
+  /* Paused, or stopped by photo mode: no time passes for a wound either. */
+  stopped = !rf_played(save);
+  if (stopped) return;
   u8 *manager = *rf_monsters;
   if (!rf_in_ram_words(manager)) return;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
@@ -1208,7 +1213,7 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
 
 /* Our object's draw, called by the game with the object in $a0, which it takes none of. */
 static void draw_wounds(void) {
-  ticks++;
+  if (!stopped) ticks++;
   const u8 *renderer = *rf_wounds_camera;
   if (!rf_in_ram_words(renderer)) {
     unwrap();
@@ -1292,9 +1297,10 @@ static void scene(u8 *arg) {
   *tail = &node;
 }
 
-void rf_wounds_init(u32 reason, u8 *save) {
+void rf_wounds_init(u32 reason, u8 *s) {
   (void)reason;
-  (void)save;
+  save = s;
+  stopped = 0;
   forget();
   make_rakes((u8 *)((u32)textures[0] | UNCACHED));
   make_crack((u8 *)((u32)textures[1] | UNCACHED));
