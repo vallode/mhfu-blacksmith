@@ -172,6 +172,18 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.smallHits",
+    section: "Monster stats",
+    label: "Large monsters scatter small ones",
+    help: "A large monster's attack lands on a small monster with its full weight, and sends it running.",
+    points: [
+      "Its hits on small monsters do their full damage, four times what they did",
+      "A small monster it hits runs for another area, where its kind can",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.buttonIcons",
     section: "Buttons",
     label: "Button icons",

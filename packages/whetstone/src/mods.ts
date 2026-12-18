@@ -170,6 +170,7 @@ import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { lostStamina } from "./patches/lost-stamina.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
+import { smallHits } from "./patches/small-hits.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
@@ -362,6 +363,7 @@ export const MENU_FEATURES = {
     villageNight,
     areaExits,
     monsterWounds,
+    smallHits,
     fluteCalls,
     easyGathering,
     sharpnessEdge,
@@ -458,6 +460,8 @@ export const CALL_ORDER = [
   areaExits,
   // wounds.c knows it by its target too: the same call.
   monsterWounds,
+  // No calls.
+  smallHits,
   // flute.c knows its call by its site.
   fluteCalls,
   easyGathering,

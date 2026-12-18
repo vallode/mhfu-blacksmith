@@ -249,6 +249,44 @@ Rathalos and Nargacuga move between its areas, and Diablos burrows between
 them. The middle of an area is where it comes up on any map, and isn't
 checked against each area's ground: only the Swamp has been played.
 
+## Large monsters scatter small ones
+
+`monsterAi.smallHits` (`src/patches/small-hits.ts`, `blob/small-hits.c`)
+changes what a large monster's attack does to a small monster it lands on:
+
+- It does its full damage. The game quarters every monster's attack on a
+  monster but breakable rocks, so a large monster's attack of power 45 did
+  11 to a Velociprey of 70 health; now it does 44.
+- The small monster gets the game's call to move on, the one Kelbi make for
+  themselves when an aware large monster is in their area. Kelbi, Anteka,
+  Aptonoth, Apceros, Popo, Felynes, Melynx, Cephalos, Blangos and Congas
+  answer it by running off (their AI state 3). The raptors, Mosswine,
+  Bullfango, Vespoids, Hornetaurs, Remobra, Hermitaur, Ceanataur,
+  Shakalakas and the Great Thunderbug have no script that answers it, and
+  only take the damage.
+
+Large monsters' hits on each other are left as the game has them.
+
+What the game does (EU `game_sub` and `game_task`, read statically; the
+call to move on checked headless on Melynx beside a Yian Kut-Ku):
+
+- The attacks' check (0x09C41E58) tests each live attack against the
+  monsters, then the hunters, and a hit on a monster (0x09C43458) is the
+  same function for both. For a monster's attack it takes the attack's
+  power (`+0x1E`) times `+0x77`/100, then quarters it (0x09C44A00) unless
+  the target is emID 29. The sum goes into the part's damage (`+0x3B8`)
+  just before the call hook 7 takes, and the target gets the attack's
+  reaction (`+0x3CA`) and a hit to answer (`+0x285`), as from a hunter.
+  Online, the console that doesn't run the target skips all of it
+  (0x09C44ED8, `+0x6DB`).
+- The call to move on (0x09AD0F70) sets `+0x544` to 1, the reason at
+  `+0x545` and the priority at `+0x53D`, never over a higher one, and
+  `+0x638` bit 0x10. Limping large monsters get it too. The AI reads it
+  with op `1b 00 01` (0x09ABEC10), "if the call is 1", which only the
+  species above have in their scripts. A Melynx that's aware takes state 3
+  on its next decision, at once; unaware ones only when their current
+  state comes back round to its decision, up to about ten seconds later.
+
 ## Small monster bodies stay longer
 
 `monsterAi.smallBodies` (`src/patches/small-bodies.ts`) keeps every slain
