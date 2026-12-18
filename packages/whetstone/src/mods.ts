@@ -172,6 +172,7 @@ import { lostStamina } from "./patches/lost-stamina.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
+import { huntingHorn } from "./patches/horn.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
@@ -366,6 +367,7 @@ export const MENU_FEATURES = {
     areaExits,
     monsterWounds,
     smallHits,
+    huntingHorn,
     fluteCalls,
     easyGathering,
     sharpnessEdge,
@@ -466,6 +468,8 @@ export const CALL_ORDER = [
   monsterWounds,
   // No calls.
   smallHits,
+  // horn.c knows its calls by their target.
+  huntingHorn,
   // flute.c knows its call by its site.
   fluteCalls,
   easyGathering,

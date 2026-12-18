@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Edits } from "../src/edits.js";
 import type { GameData } from "../src/game/load.js";
 import {
+  FUC_HORN_ROWS,
   FUCOMPLETE_LOAD_WRITES,
   fucompleteClashes,
   fucompleteReport,
@@ -68,4 +69,20 @@ test("fucomplete: the report names each clash", () => {
     report.notes[0]!,
     /FUComplete rewrites words this disc changed when their code loads: 50:0x09AA8DE8, 50:0x09AA8DEC\./,
   );
+});
+
+test("fucomplete: FUComplete's own Horn bytes in game_task aren't a clash; others are", () => {
+  const game = overlay(0x1b2000);
+  const files = new Map([[51, game]]);
+  const at = FUC_HORN_ROWS.at - LOBBY;
+  const out = Buffer.from(game);
+  for (const [offset, value] of FUC_HORN_ROWS.bytes) out[at + offset] = value;
+  assert.deepEqual(clashes(files, new Map([[51, out]])), []);
+  // Another value there, or a byte of the same word FUComplete doesn't write, is.
+  const other = Buffer.from(out);
+  other[at + 2] = 30;
+  assert.deepEqual(clashes(files, new Map([[51, other]])), ["51:0x09BF7900"]);
+  const beside = Buffer.from(out);
+  beside[at + 3] = 1;
+  assert.deepEqual(clashes(files, new Map([[51, beside]])), ["51:0x09BF7900"]);
 });
