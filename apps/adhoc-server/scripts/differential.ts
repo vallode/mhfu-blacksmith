@@ -575,6 +575,8 @@ const scenarios: Record<string, Scenario> = {
  */
 const STRICT =
   "ours closes the connection, the stock server ignores it; a real PPSSPP never sends this";
+const CHAT_BURST =
+  "stock allows one chat message a second; ours allows a burst of five, then one a second";
 const KNOWN: Record<string, string> = {
   "protocol errors on the control port / join before login": STRICT,
   "protocol errors on the control port / login twice": STRICT,
@@ -593,6 +595,11 @@ const KNOWN: Record<string, string> = {
   "chat: disabled / sender":
     "stock ships with chat off and answers 'Chat is disabled' from Server; ours always relays chat, which PPSSPP's chat window expects to work",
   "chat: disabled / b": "same: stock relays nothing with chat off, ours does",
+  "chat: outside a group / logged in, no group: sender": CHAT_BURST,
+  "chat: rate limit / two at once: sender": CHAT_BURST,
+  "chat: rate limit / two at once: b": CHAT_BURST,
+  "chat: rate limit / 400 ms apart: sender": CHAT_BURST,
+  "chat: rate limit / 400 ms apart: b": CHAT_BURST,
 };
 
 const run0 = Date.now() % 90000; // unique per run: the reference keeps groups between runs
