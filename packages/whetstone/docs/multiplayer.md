@@ -239,7 +239,9 @@ counts for 5 seconds more.
 The row is a blob setting,
 so it isn't in the settings string. Going into the Gathering Hall hands the
 network back to the game: the blob tears its own session down when it sees the
-game's online flag.
+game's online flag. The row stays ON meanwhile, and the village's session
+comes up again 2 seconds after the flag clears, once the hunter is back in
+the village; before, the row turned itself OFF in the hall.
 
 What the game does (EU addresses):
 
