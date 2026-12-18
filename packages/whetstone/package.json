@@ -23,9 +23,9 @@
   "devDependencies": {
     "@types/node": "^22",
     "game-data": "workspace:*",
-    "sharp": "0.34.5",
-    "three": "^0.169.0",
-    "tsx": "^4.22.4",
+    "sharp": "0.35.6",
+    "three": "^0.187.0",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

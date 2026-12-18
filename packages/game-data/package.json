@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "tsx": "^4.22.4"
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^22",

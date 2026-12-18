@@ -27,9 +27,8 @@
  */
 import { initWasm as initResvg, Resvg } from "@resvg/resvg-wasm";
 import resvgWasm from "@resvg/resvg-wasm/index_bg.wasm";
-import satori, { init as initSatori } from "satori/wasm";
-import initYoga from "yoga-wasm-web";
-import yogaWasm from "yoga-wasm-web/dist/yoga.wasm";
+import layoutWasm from "satori/layout.wasm";
+import satori, { init as initSatori } from "satori/standalone";
 import {
   DETAIL_CARD_ASSETS_PATH,
   cardImagePaths,
@@ -143,7 +142,7 @@ function unavailable(what: string, e: unknown): Response {
 // Each WebAssembly module is set up on its own: resvg refuses a second
 // initWasm, so a retry after a failed asset fetch mustn't run it again.
 const initResvgOnce = once(() => initResvg(resvgWasm));
-const initSatoriOnce = once(async () => initSatori(await initYoga(yogaWasm)));
+const initSatoriOnce = once(() => initSatori(layoutWasm));
 
 /** The card's font, frame and sprites. */
 const loadCardAssets = once(async (env: Env, origin: string) => {

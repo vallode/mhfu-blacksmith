@@ -23,10 +23,10 @@
     "@resvg/resvg-wasm": "2.6.2",
     "@types/node": "^22",
     "buffer": "6.0.3",
-    "esbuild": "0.25.10",
+    "esbuild": "0.28.2",
     "postcss": "^8.5.25",
-    "sharp": "0.34.5",
-    "tsx": "^4.22.4",
+    "sharp": "0.35.6",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

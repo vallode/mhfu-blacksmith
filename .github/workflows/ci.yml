@@ -1,6 +1,9 @@
 # Checks pull requests and main: lint, formatting, types and tests, and that
 # the committed blob objects are what their C compiles to. Whether the discs
 # stay the same needs the game's own, so that check is local: pnpm check:discs.
+#
+# Merging requires the ci-ok job, which passes only if every other job did. Add
+# a new job to its `needs`, or it can fail without stopping a merge.
 name: CI
 
 on:
@@ -21,14 +24,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       # The pnpm version comes from packageManager in package.json.
       - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -48,13 +51,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -67,13 +70,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -93,13 +96,13 @@ jobs:
         shard: [1, 2, 3, 4]
     name: test-whetstone (${{ matrix.shard }}/4)
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -116,13 +119,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -148,3 +151,22 @@ jobs:
         env:
           CLANG: ${{ steps.micromamba.outputs.environment-path }}/bin/clang
         run: pnpm --filter whetstone --filter randomfu blob:check
+
+  # The one check from this file that main's ruleset requires, so jobs can be
+  # split or renamed without changing it. It has to run even when a job failed
+  # or was cancelled: GitHub counts a skipped required check as passed.
+  ci-ok:
+    if: ${{ always() }}
+    needs: [checks, lint, test, test-whetstone, blob]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null || {
+            echo "::error::Not every CI job passed."
+            exit 1
+          }
