@@ -126,6 +126,7 @@ import {
   prepareCalmSmalls,
 } from "./patches/calm-smalls.js";
 import { hallEquipment } from "./patches/hall-equipment.js";
+import { hallRebuild } from "./patches/hall-rebuild.js";
 import { fucompleteClashes, fucompleteReport, isFuComplete } from "./patches/fucomplete.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
 import {
@@ -380,6 +381,7 @@ export const MENU_FEATURES = {
     hallMeals,
     hallSmithy,
     hallEquipment,
+    hallRebuild,
     stayInBed,
     saveAnywhere,
     contractFee,
@@ -419,6 +421,8 @@ export const CALL_ORDER = [
   hallSmithy,
   // hall-equipment.c knows its call by its site.
   hallEquipment,
+  // hall-rebuild.c knows its calls by their target, the queue's frame.
+  hallRebuild,
   stayInBed,
   // contract-fee.c knows its calls by their target and size.
   contractFee,
