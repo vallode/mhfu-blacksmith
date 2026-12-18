@@ -208,6 +208,11 @@ test("once the first is out, the rest of the pack comes, one a frame", () => {
   frame();
   assert.equal(spawned.length, 0, "not before the first is out");
   firstOut();
+  // Paused (the game's pause, or photo mode's), none comes into the frozen field.
+  cpu.setU8(SAVE + 0x6af1a, 2);
+  for (let k = 0; k < PACK + 2; k++) frame();
+  assert.equal(spawned.length, 0, "none while paused");
+  cpu.setU8(SAVE + 0x6af1a, 0);
   for (let k = 0; k < PACK + 2; k++) frame();
   assert.equal(spawned.length, PACK - 1);
 
@@ -272,6 +277,11 @@ test("the pack that finds no slot is taken off the goal", () => {
   cpu.setU16(QUEST_OBJ + Q_GOAL_LEFT, PACK - 1); // one slain already
   for (let k = 0; k < 590; k++) frame();
   assert.equal(cpu.u16(QUEST_OBJ + Q_GOAL_LEFT), PACK - 1, "still trying");
+  // Paused, the tries wait.
+  cpu.setU8(SAVE + 0x6af1a, 1);
+  for (let k = 0; k < 100; k++) frame();
+  assert.equal(cpu.u16(QUEST_OBJ + Q_GOAL_LEFT), PACK - 1, "no tries while paused");
+  cpu.setU8(SAVE + 0x6af1a, 0);
   for (let k = 0; k < 20; k++) frame(); // 600 tries in all
   assert.deepEqual(
     [Q_GOAL_LEFT, Q_GOAL_SET].map((o) => cpu.u16(QUEST_OBJ + o)),

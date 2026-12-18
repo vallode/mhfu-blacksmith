@@ -978,6 +978,13 @@ test("bleeding drains a point of health every two seconds, down to 1, and takes 
   for (let k = 0; k < 60; k++) q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 4);
   assert.equal(q.cpu.u16(HUNTER + 0x41c), 4, "no red health to win back");
+  // Paused (the game's pause, or photo mode's): no time passes for it.
+  for (const paused of [1, 2]) {
+    q.cpu.setU8(SAVE + 0x6af1a, paused);
+    for (let k = 0; k < 600; k++) q.frame();
+    assert.equal(q.cpu.u16(HUNTER + 0x2e4), 4, `none drained, paused with ${paused}`);
+  }
+  q.cpu.setU8(SAVE + 0x6af1a, 0);
   for (let k = 0; k < 600; k++) q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 1, "never to a faint");
   assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 7000, "the jackpot holds");

@@ -672,7 +672,7 @@ static void quest_frame(u8 *hud) {
   if (run.phase == FINISHED) {
     if (q[QUEST_STATE] != OVER) return;
     if (run.frames < FINISH_FRAMES) {
-      run.frames++;
+      if (rf_played(save)) run.frames++; /* the banner's time, played */
       return;
     }
     if (q[QUEST_STEP] == BANNER || q[QUEST_STEP] == WAIT) {

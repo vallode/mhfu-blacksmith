@@ -193,7 +193,7 @@ static void starter_frame(u8 *hud) {
   st_time = t;
   const int under_way = !hud[HUD_QUEST + QUEST_STATE];
   if (!st_done) {
-    if (!under_way || ++st_settle < ST_SETTLE) return;
+    if (!under_way || !rf_played(save) || ++st_settle < ST_SETTLE) return;
     st_done = 1;
     st_start(hud);
     st_reward = *(s32 *)(hud + HUD_QUEST + QUEST_REWARD);

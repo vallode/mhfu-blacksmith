@@ -122,6 +122,7 @@ static struct {
   u8 *q;
 } run;
 static u16 list[82];
+static u8 *save;
 /* The pack's records, then the end of the list (an emID of 0xffff). */
 static u8 records[MAX_EXTRAS * RECORD + 4] __attribute__((aligned(4)));
 static u32 load_list[(MAX_ENTRIES + 2) * ENTRY / 4];
@@ -294,6 +295,7 @@ static void quest_frame(u8 *hud) {
     run.phase = SPAWNING;
   }
   keep_list(q);
+  if (!rf_played(save)) return; /* paused or under photo mode: no tries, nor a spawn in the frozen field */
   if (run.spawned >= extras() || ++run.tries > MAX_TRIES) {
     if (run.spawned < extras()) short_goal(q);
     run.phase = OUT;
@@ -309,9 +311,9 @@ static void quest_frame(u8 *hud) {
 
 u32 rf_overrun_on(void) { return run.phase != OFF; }
 
-void rf_overrun_init(u32 reason, u8 *save) {
+void rf_overrun_init(u32 reason, u8 *s) {
   (void)reason;
-  (void)save;
+  save = s;
   run.phase = OFF;
   run.pending = 0;
   if (!data()) return;

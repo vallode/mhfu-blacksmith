@@ -245,7 +245,7 @@ static u32 cloak_ours(const struct cloak_node *n) {
 
 /* The scene's draw (hook 8): our objects take the faded monsters' places among the solid things. */
 static void cloak_scene(struct rf_menu *c) {
-  cloak_tick++;
+  if (rf_played(save)) cloak_tick++; /* the shimmer stills under a pause and photo mode */
   struct cloak_node **buckets = *(struct cloak_node ***)(c->args[0] + SCENE_BUCKETS + CLOAK_SOLID * 4);
   if (!rf_in_ram_words(buckets)) {
     for (u32 k = 0; k < CLOAK_WRAPS; k++) cloak_drawn[k] = 0;

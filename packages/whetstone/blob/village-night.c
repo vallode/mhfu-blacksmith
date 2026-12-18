@@ -2089,7 +2089,7 @@ static void on_menu(u8 *arg) {
     return;
   }
   if (m->game != rf_night_draw) return;
-  frame_tick++;
+  if (!rf_photo_holds()) frame_tick++; /* fires, stars, mist and fireflies still under photo mode */
   pending_lights = 0;
   u16 stage = town_stage;
   town_stage = 0u;
