@@ -28,6 +28,7 @@ export const NO_MARK = "none";
 /** The marks by the number the server and the disc know them by, and how each is earned. */
 export const MARKS = [
   { id: 1, name: "Early Tester", earned: "linked a hunter while Whetstone was in early testing" },
+  { id: 2, name: "Hall Regular", earned: "spent 12 hours in the Online Gathering Halls" },
 ] as const;
 
 const markName = (id: number) => MARKS.find((m) => m.id === id)?.name ?? `Mark ${id}`;
