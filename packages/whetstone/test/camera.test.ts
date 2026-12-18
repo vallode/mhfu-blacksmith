@@ -11,16 +11,25 @@ import {
   START_TILTS,
   aspectFactor,
   cameraObjects,
+  GROUND_CODE,
+  PUSH_CODE,
+  SWEEP_CODE,
+  TEST_WORDS,
+  findCameraCode,
   findCameraStart,
+  findCameraWalls,
   fovScale,
   patchProjection,
   projectionWords,
 } from "../src/patches/camera.js";
 import { READ_WORD, READ_WORDS } from "../src/patches/target-camera.js";
-import { codeSegment } from "../src/patches/mips.js";
-import { HUNTER, SAVE, VADDR, bootBlob, elfWith as elf } from "./game.js";
+import { codeSegment, jalsTo } from "../src/patches/mips.js";
+import { HUNTER, SAVE, VADDR, bootBlob, elfWith as elf, overlayWith } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 import { saved } from "./save-data.js";
+import { PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { openDisc, realDisc, type Region } from "./real-discs.js";
 
 const CODE = 0x100;
 /** EU's projection update and the perspective builder it calls. */
@@ -153,6 +162,8 @@ const SAVED_PITCHED = saved("camera_pitched");
 const SAVED_PITCH = saved("camera_pitch");
 /** camera_start: the starting tilt step chosen in game + 1. */
 const SAVED_START = saved("camera_start");
+/** camera_through: through walls chosen in game, off 0 or on 1, + 1. */
+const SAVED_THROUGH = saved("camera_through");
 /** The renderer's tilt step (0 the highest, preset 4, to 4); the pad hook's SceCtrlData. */
 const LEVEL = RENDERER + 0x14;
 const CTRL = 0x09fff000;
@@ -178,6 +189,17 @@ const PRESETS = [
 /** EU's camera setup: `addiu v1, zero, 3` (the step it starts on), and the words after it. */
 const START = 0x08812afc;
 const START_WORDS = [0x24030003, 0xa2030014, 0xa2000a80, 0xae000a7c];
+/** EU's sweep and push against the stage in game_sub, its ground under the eye, and their first words. */
+const SWEEP = 0x09c3aaa8;
+const PUSH = 0x09c36aa8;
+const GROUND = 0x0888e5b8;
+const SWEEP_GAME = SWEEP_CODE.slice(0, TEST_WORDS);
+const SWEEP_OURS = [0x03e00008, 0x00001021, 0xafbe0038];
+const PUSH_GAME = PUSH_CODE.slice(0, TEST_WORDS);
+const PUSH_OURS = [0x03e00008, 0xaca00000, 0xafb10008];
+const GROUND_GAME = GROUND_CODE.slice(0, TEST_WORDS);
+/** lui at, 0xce6e; jr ra; mtc1 at, f0: the ground far below. */
+const GROUND_OURS = [0x3c01ce6e, 0x03e00008, 0x44810000];
 const ADD_SETTING = 0x08870000;
 const CACHE = 0x08870100;
 
@@ -190,11 +212,16 @@ function game(
   level = 0x14 + 1,
   ratio = 0,
   start: { at?: number; tilt?: number; word?: number } = {},
+  walls: { sweep?: number; push?: number; ground?: number; through?: boolean } = {},
 ) {
   const externs = {
     rf_add_setting: ADD_SETTING,
     rf_camera_start: start.at ?? START,
     rf_camera_start_tilt: (start.tilt ?? 3) + 1,
+    rf_camera_sweep: walls.sweep ?? SWEEP,
+    rf_camera_push: walls.push ?? PUSH,
+    rf_camera_ground: walls.ground ?? GROUND,
+    rf_camera_through: walls.through ? 2 : 1,
     sceKernelDcacheWritebackAll: CACHE,
     sceKernelIcacheInvalidateAll: CACHE,
     rf_camera: 0x089cbbe4,
@@ -224,6 +251,12 @@ function game(
   });
   cpu.native.set(CACHE, () => (flushes.count++, 0));
   cpu.setU32(START, start.word ?? START_WORDS[0]!);
+  const loadGameSub = () => {
+    SWEEP_GAME.forEach((w, k) => cpu.setU32(SWEEP + k * 4, w));
+    PUSH_GAME.forEach((w, k) => cpu.setU32(PUSH + k * 4, w));
+    GROUND_GAME.forEach((w, k) => cpu.setU32(GROUND + k * 4, w));
+  };
+  loadGameSub();
   cpu.native.set(PAD_READ, () => 0);
   const clock = { now: 0x10000000, step: FRAME_US };
   cpu.native.set(TIME, () => (clock.now = (clock.now + clock.step) >>> 0));
@@ -268,7 +301,9 @@ function game(
     };
   };
   init();
-  return { cpu, clock, flushes, frame, init, presets, setting, writeBlock };
+  const words = (at: number) => Array.from({ length: TEST_WORDS }, (_, k) => cpu.u32(at + k * 4));
+  const tests = () => ({ sweep: words(SWEEP), push: words(PUSH), ground: words(GROUND) });
+  return { cpu, clock, flushes, frame, init, loadGameSub, presets, setting, tests, writeBlock };
 }
 
 /** The presets `scale` times as far back: eye height, distance, look height. */
@@ -767,3 +802,172 @@ test("no starting tilt where the setup or the renderer's level isn't known", () 
   assert.equal(noLevel.setting("Starting tilt"), undefined);
   assert.equal(noLevel.cpu.u32(START), 0x24030003);
 });
+
+// --- Through walls ---
+
+const GAME_TESTS = { sweep: SWEEP_GAME, push: PUSH_GAME, ground: GROUND_GAME };
+const OUR_TESTS = { sweep: SWEEP_OURS, push: PUSH_OURS, ground: GROUND_OURS };
+const walls = (through: boolean, more: { sweep?: number; push?: number; ground?: number } = {}) =>
+  game(0, 0, FOV, 0, 0x14 + 1, 0, {}, { through, ...more });
+
+test("the camera's tests against the stage are found by their code", () => {
+  const find = (words: number[]) =>
+    findCameraWalls(overlayWith(0x09c19000, [[0x09c19100, words]], { size: 0x4000 }).ovl);
+  // Its call masked: JP's sweep calls another address.
+  const jp = SWEEP_CODE.map((w, k) => (k === 18 ? 0x0e70d690 : w));
+  assert.deepEqual(find([...jp, ...PUSH_CODE]), {
+    sweep: 0x09c19100,
+    push: 0x09c19100 + jp.length * 4,
+  });
+  assert.deepEqual(find(SWEEP_CODE), { sweep: 0x09c19100, push: null });
+  // Twice is no answer.
+  assert.deepEqual(find([...PUSH_CODE, ...PUSH_CODE]), { sweep: null, push: null });
+  // A word the blob writes over, off (the signature masks it): no answer either.
+  const off = SWEEP_CODE.map((w, k) => (k === 1 ? 0xafbf0040 : w));
+  assert.deepEqual(find(off), { sweep: null, push: null });
+});
+
+test("the camera's ground under the eye is found by its code, with the starting tilt", () => {
+  const find = (words: number[]) => {
+    const eboot = elf(
+      [
+        [GROUND, words],
+        [START, START_WORDS],
+      ],
+      { offset: CODE, size: 0x100000 },
+    );
+    return findCameraCode(eboot, codeSegment(eboot)!);
+  };
+  assert.deepEqual(find(GROUND_CODE), { start: START, ground: GROUND });
+  // JP's global and query elsewhere: masked.
+  const jp = GROUND_CODE.map((w, k) => (k === 4 ? 0x3c0209d3 : k === 7 ? 0x0e70d000 : w));
+  assert.equal(find(jp).ground, GROUND);
+  // A word of its code off, or one the blob writes over.
+  assert.equal(find(GROUND_CODE.map((w, k) => (k === 9 ? 0xc6010208 : w))).ground, null);
+  assert.equal(find(GROUND_CODE.map((w, k) => (k === 1 ? 0xafbf0010 : w))).ground, null);
+});
+
+test("off, the game's tests are left as they are, and the setting shows OFF", () => {
+  const g = walls(false);
+  g.frame();
+  assert.deepEqual(g.tests(), GAME_TESTS);
+  assert.equal(g.flushes.count, 0);
+  assert.equal(g.setting("Through walls")!.get(), 0);
+});
+
+test("a disc made with through walls writes every test at load, with the caches flushed", () => {
+  const g = walls(true);
+  assert.deepEqual(g.tests(), OUR_TESTS);
+  assert.equal(g.flushes.count, 2, "the data cache, then the instructions");
+  assert.equal(g.setting("Through walls")!.get(), 1);
+  // Every frame looks, and finds nothing more to write.
+  g.frame();
+  g.frame();
+  assert.equal(g.flushes.count, 2);
+  // Loaded again over written tests: nothing to do.
+  g.init();
+  assert.deepEqual(g.tests(), OUR_TESTS);
+  assert.equal(g.flushes.count, 2);
+});
+
+test("the tests are written again once game_sub is loaded again", () => {
+  const g = walls(true);
+  g.loadGameSub();
+  g.frame();
+  assert.deepEqual(g.tests(), OUR_TESTS);
+  assert.equal(g.flushes.count, 4);
+});
+
+test("choosing in game writes the tests, or puts the game's back, and keeps the choice", () => {
+  const g = walls(false);
+  const through = g.setting("Through walls")!;
+  through.set(1);
+  assert.equal(g.cpu.u8(SAVED_THROUGH), 2);
+  assert.deepEqual(g.tests(), OUR_TESTS);
+  assert.equal(through.get(), 1);
+  through.set(0);
+  assert.equal(g.cpu.u8(SAVED_THROUGH), 1);
+  assert.deepEqual(g.tests(), GAME_TESTS);
+  assert.equal(through.get(), 0);
+  assert.equal(g.flushes.count, 4);
+  // Out of range: nothing.
+  through.set(2);
+  assert.equal(g.cpu.u8(SAVED_THROUGH), 1);
+  assert.deepEqual(g.tests(), GAME_TESTS);
+});
+
+test("the save's choice wins over the disc's, off included", () => {
+  const g = walls(true);
+  g.cpu.setU8(SAVED_THROUGH, 0 + 1);
+  g.frame();
+  assert.deepEqual(g.tests(), GAME_TESTS, "turned off: the game's words back");
+  assert.equal(g.setting("Through walls")!.get(), 0);
+  const on = walls(false);
+  on.cpu.setU8(SAVED_THROUGH, 1 + 1);
+  on.init();
+  assert.deepEqual(on.tests(), OUR_TESTS);
+});
+
+test("words that aren't the tests' are left alone", () => {
+  const g = walls(false);
+  g.cpu.setU32(SWEEP + 4, 0xafbf0040);
+  g.cpu.setU32(PUSH, 0x27bdff68);
+  g.setting("Through walls")!.set(1);
+  assert.equal(g.cpu.u32(SWEEP), SWEEP_GAME[0]);
+  assert.equal(g.cpu.u32(SWEEP + 4), 0xafbf0040);
+  assert.deepEqual(g.tests().push, [0x27bdff68, PUSH_GAME[1], PUSH_GAME[2]]);
+  assert.deepEqual(g.tests().ground, GROUND_OURS, "the others are written");
+  // The ground's third word off: left as well.
+  const k = walls(false);
+  k.cpu.setU32(GROUND + 8, 0);
+  k.setting("Through walls")!.set(1);
+  assert.deepEqual(k.tests().ground, [GROUND_GAME[0], GROUND_GAME[1], 0]);
+  assert.deepEqual(k.tests().sweep, SWEEP_OURS);
+  // Something else at our words, turned off: also left.
+  const h = walls(true);
+  h.cpu.setU32(SWEEP + 4, 0);
+  h.setting("Through walls")!.set(0);
+  assert.deepEqual(h.tests().sweep, [SWEEP_OURS[0], 0, SWEEP_OURS[2]]);
+  assert.deepEqual(h.tests().push, PUSH_GAME, "the push still goes back");
+});
+
+test("no through walls where any test isn't found", () => {
+  for (const missing of [{ sweep: 1 }, { push: 1 }, { ground: 1 }]) {
+    const g = walls(true, missing);
+    g.frame();
+    assert.equal(g.setting("Through walls"), undefined);
+    assert.deepEqual(g.tests(), GAME_TESTS);
+    assert.equal(g.flushes.count, 0);
+  }
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
+  const disc = realDisc(region);
+  test(
+    `${region}: the camera's tests are found, and only the camera calls them`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const sub = game.gameSub.ovl;
+      const { sweep, push } = findCameraWalls(sub);
+      const { ground } = findCameraCode(game.eboot, codeSegment(game.eboot)!);
+      assert.ok(sweep !== null && push !== null && ground !== null, `${sweep} ${push} ${ground}`);
+      const calls = (buf: Buffer, segment: Parameters<typeof jalsTo>[1]) =>
+        [sweep, push, ground].map((target) => jalsTo(buf, segment, target).length);
+      assert.deepEqual(
+        calls(game.eboot, codeSegment(game.eboot)!),
+        [11, 2, 3],
+        "the EBOOT's camera",
+      );
+      for (const ovl of [sub, game.gameTask.ovl, game.lobbyTask.ovl]) {
+        const buf = ovl.reader.buf;
+        assert.deepEqual(
+          calls(buf, { offset: 0, vaddr: ovl.loadBase, size: buf.length & ~3 }),
+          [0, 0, 0],
+          ovl.name,
+        );
+      }
+    },
+  );
+}

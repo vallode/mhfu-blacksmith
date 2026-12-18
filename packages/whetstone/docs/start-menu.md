@@ -16,7 +16,8 @@ Red), the true raw and element (Off, On), the area exit glow (Off, On) and the s
 The settings are in six tabs: HUD (HUD size, minimap size, HUD at edges,
 area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
-of view, camera distance and tilt, target camera and its mark, photo mode),
+of view, camera distance and tilt, starting tilt, through walls, target camera
+and its mark, photo mode),
 Hunter (helmet, silhouette, left-handed), Accessibility (light sensitivity,
 color-blind mode, button icons) and Online (Online, Link to Discord). The
 row under the title bar names the tab, which of how many it is, and L and R
