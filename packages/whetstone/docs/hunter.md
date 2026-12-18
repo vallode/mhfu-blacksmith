@@ -80,6 +80,44 @@ critical's element was a plain hit's (a level 2 charge on the same 25% part
 29.69 either way) while its raw still grew by 1.25. Negative affinity and
 fixed-damage (type 0xB) attacks are checked only in the tests.
 
+## Hunting Horn rework
+
+`weapons.huntingHorn` (`src/patches/horn.ts`, `blob/horn.c`) is
+FUComplete's Hunting Horn rework (FUComplete/Patch, `mods/hh_rework.asm`,
+and "Fix HH poke MV" in `modloader/fileops.asm`), on every disc. FUComplete
+has it only with its toggle on (FUCTool, `CONFIG.BIN` `+0x18`).
+
+**Notes.** The notes a hunter has played are the bytes at hunter `+0x1102`
+to `+0x110A`. One routine of `game_task` clears them (EU 0x09BB0E08, US
+0x09BB0F08, JP and FUC 0x09BAC0B8), and the game calls it from four places
+(EU 0x09A659EC, 0x09A65E34, 0x09A6718C, 0x09A6CF9C) with the hunter in
+`$a0`, as the hunter is knocked out of what it was doing, so any hit lost
+the notes. Those four calls are hook 8's: the blob answers a call itself,
+and the notes stay, unless FUComplete's check says they go. The check reads
+the high byte of the hunter's upper-body motion (`+0x327`) and the action
+(`+0x298`, the group, then the ID):
+
+| `+0x327` | Clears the notes for                                                                     |
+| -------- | ---------------------------------------------------------------------------------------- |
+| 0        | anything but the short fall (group 0, action 9)                                          |
+| 1        | a KO (2, 0x13), sleep (2, 0x15), paralysis (2, 0x16), a snowman (2, 0x1B), a cart (3, 0) |
+| 4        | putting the weapon away, standing (0, 5) or moving (0, 0xA)                              |
+| other    | nothing                                                                                  |
+
+**Swings and pokes.** The Horn's attack rows (24 bytes each, EU
+`game_task` 0x09BFC690, US 0x09BFC790, JP and FUC 0x09BF7900) get
+FUComplete's bytes: the two swings motion value 31 from 27 and KO 18 from
+15; the two pokes (motion value 12) a byte 9 of 2 rather than 1, so their
+hits count towards a tail cut rather than KO and exhaust (mhfu-extract
+`motion-values.ts`).
+
+**On a FUComplete disc** its loader writes over the routine and the rows as
+`game_task` loads, when its toggle is on. Whetstone changes neither the
+routine nor its calls' words, and writes the rows' bytes FUComplete writes,
+which `src/patches/fucomplete.ts` allows (`FUCOMPLETE_LOAD_BYTES`). With the
+toggle on, a call the blob lets through goes on to FUComplete's check,
+which agrees; with it off, the game's routine clears.
+
 ## Damage mitigation
 
 The first page of Status in the START menu says under Defense how much of a

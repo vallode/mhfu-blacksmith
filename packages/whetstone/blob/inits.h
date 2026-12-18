@@ -99,6 +99,7 @@ INIT(village_night)
 INIT(area_exits)
 INIT(wounds)
 INIT(small_hits)
+INIT(horn)
 /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
 INIT(pact_hits)
 /* After those too, and the menu, to which it adds its entries. */

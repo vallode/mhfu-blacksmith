@@ -41,6 +41,19 @@ const OPTIONS = [
     enabledBy: "weapons.elementMotion",
   },
   {
+    key: "weapons.huntingHorn",
+    section: "Weapons",
+    label: "Hunting Horn rework",
+    help: "FUComplete's Hunting Horn rework, on every disc: the notes you've played stay through hits, and the swings and pokes hit as FUComplete has them.",
+    points: [
+      "Notes are lost only to a fall, a KO, sleep, paralysis, a snowman, a cart or putting the Horn away",
+      "The swings hit harder: motion value 31 from 27, KO 18 from 15",
+      "The pokes count towards a tail cut rather than KO and exhaust",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
