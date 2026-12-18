@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HEADER } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
-import { MODE, monsterHpObjects } from "../src/patches/monster-hp.js";
+import { PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { codeSegment } from "../src/patches/mips.js";
+import { MODE, findPlateExterns, monsterHpObjects } from "../src/patches/monster-hp.js";
 import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob, spawnRecords } from "./game.js";
 import {
   RED,
@@ -14,6 +17,7 @@ import {
   rows,
   type Draw,
 } from "./monster-gauge.js";
+import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0883f270;
@@ -32,7 +36,15 @@ const EXTERNS = {
   rf_crown_groups: 0x0899bf40,
   rf_quest: 0x08a62c7c,
   rf_spawn_record: 0x0886dd3c,
+  rf_party_save: 0x089cc438,
+  rf_party_players: 0x09a4f0c4,
+  rf_party_unit: 0x088dcebc,
 };
+/** The game's save struct and players object, behind rf_party_save and rf_party_players. */
+const PARTY_SAVE = 0x09300000;
+const PLAYERS = 0x09310000;
+/** Other units: a hunter or Comrade a place, 0x2000 apart. */
+const UNITS = 0x09320000;
 const AREA = 0x64;
 const LARGE = 77;
 const SMALL = 35;
@@ -43,14 +55,27 @@ const BLUE_KUT_KU = 38;
 const RAJANG = 11;
 
 /** The blob, the hooks and a quest in a CPU: the HUD routines record what they draw. */
-function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true } = {}) {
-  const { rf_crowns, rf_crown_groups, rf_quest, rf_spawn_record, ...gauge } = EXTERNS;
+function quest(
+  mode: keyof typeof MODE,
+  { crownCode = true, captureCode = true, plateCode = true } = {},
+) {
+  const {
+    rf_crowns,
+    rf_crown_groups,
+    rf_quest,
+    rf_spawn_record,
+    rf_party_save,
+    rf_party_players,
+    rf_party_unit,
+    ...gauge
+  } = EXTERNS;
   const g = bootBlob({
     objects: monsterHpObjects(),
     externs: {
       ...gauge,
       ...(crownCode ? { rf_crowns, rf_crown_groups } : {}),
       ...(captureCode ? { rf_quest, rf_spawn_record } : {}),
+      ...(plateCode ? { rf_party_save, rf_party_players, rf_party_unit } : {}),
       rf_monster_hp_mode: MODE[mode],
     },
     hooks: {
@@ -78,6 +103,27 @@ function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true }
   const painted = new Set<number>();
   cpu.native.set(EXTERNS.rf_map_shows, () => (painted.has(arg(1)) ? 1 : 0));
   const record = spawnRecords(cpu, EXTERNS);
+
+  // The party: the hunter in place 0, and unit(players, place) gives each place's unit.
+  const units = new Map<number, number>([[0, HUNTER]]);
+  cpu.setU32(EXTERNS.rf_party_save, PARTY_SAVE);
+  cpu.setU32(EXTERNS.rf_party_players, PLAYERS);
+  cpu.native.set(EXTERNS.rf_party_unit, () => {
+    assert.equal(arg(0), PLAYERS, "the players object");
+    return units.get(arg(1)) ?? 0;
+  });
+  /** A unit in `place`: a player (its record in the save set) or a Comrade, active or not. */
+  const member = (
+    place: number,
+    { comrade = false, player = !comrade, active = true }: Partial<Record<string, boolean>> = {},
+  ) => {
+    const at = UNITS + place * 0x2000;
+    units.set(place, at);
+    cpu.setU32(at + 4, active ? 1 : 0);
+    cpu.setU8(at + 0x1e8, comrade ? 12 : 0);
+    cpu.setU8(PARTY_SAVE + 0x30 + place * 0x8c, player ? 1 : 0);
+    return at;
+  };
 
   // game_task is loaded, the HUD shows the hunter, and the manager holds no one yet.
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
@@ -126,7 +172,7 @@ function quest(mode: keyof typeof MODE, { crownCode = true, captureCode = true }
     return draws.map((d) => ({ ...d }));
   };
   g.init();
-  return { cpu, blob, hooks, frame, monster, painted, draws, record };
+  return { cpu, blob, hooks, frame, monster, painted, draws, record, member, units };
 }
 
 /** A record of the HUD's sprite table: u, v, w, h, texture 0x8001, set 0. */
@@ -316,3 +362,84 @@ test("the runtime links without features: their inits are weak", () => {
   g.hook(1, HUD);
   assert.deepEqual(g.cpu.calls, []);
 });
+
+test("the gauges go under the other hunters' name plates online, a plate lower for each", () => {
+  const q = quest("always");
+  q.monster(0, LARGE, 300, 480);
+  q.monster(1, LARGE, 100, 100);
+  // The game's plates: 56, 76, 96 and 116, 16 pixels tall. Alone, where the second would end.
+  assert.deepEqual(rows(q.frame()), [91, 103], "alone");
+  q.member(1);
+  assert.deepEqual(rows(q.frame()), [95, 107], "2 hunters: 4 pixels under the second plate");
+  q.member(2);
+  assert.deepEqual(rows(q.frame()), [115, 127], "3 hunters");
+  q.member(3);
+  assert.deepEqual(q.frame().slice(0, gauge(135, 60).length), gauge(135, 60), "4 hunters");
+  assert.deepEqual(rows(q.frame()), [135, 147]);
+});
+
+test("a Comrade's plate counts as a hunter's, two Comrades' too", () => {
+  const q = quest("always");
+  q.monster(0, LARGE, 100, 100);
+  q.member(1, { comrade: true });
+  assert.deepEqual(rows(q.frame()), [95]);
+  q.member(2, { comrade: true });
+  assert.deepEqual(rows(q.frame()), [115]);
+});
+
+test("only the places the game draws a plate for count: the hunter's own once, active units, players or Comrades", () => {
+  const q = quest("always");
+  q.monster(0, LARGE, 100, 100);
+  q.member(1);
+  q.member(2);
+  q.member(3);
+  assert.deepEqual(rows(q.frame()), [135]);
+  // The own place is the hunter's plate, wherever it is in the party, and isn't counted again.
+  q.member(0);
+  q.cpu.setU8(PARTY_SAVE + 0x28, 2);
+  assert.deepEqual(rows(q.frame()), [135], "own place 2, place 0 a player");
+  q.cpu.setU8(PARTY_SAVE + 0x30, 0);
+  assert.deepEqual(rows(q.frame()), [115], "place 0 not a player any more");
+  q.cpu.setU8(PARTY_SAVE + 0x28, 0);
+  // A unit that isn't active in the area, or a place with no unit, has no plate.
+  q.member(3, { active: false });
+  assert.deepEqual(rows(q.frame()), [115], "place 3 inactive");
+  q.units.delete(2);
+  assert.deepEqual(rows(q.frame()), [95], "no unit in place 2");
+  // An active unit that's neither a player nor a Comrade has none either: the hunter's alone.
+  q.member(1, { player: false });
+  assert.deepEqual(rows(q.frame()), [91], "place 1 neither");
+});
+
+test("with the plates hidden, without the disc's plate code or before the party is set up, the gauges stay where the second plate ends", () => {
+  const full = (options = {}) => {
+    const q = quest("always", options);
+    q.monster(0, LARGE, 100, 100);
+    for (const place of [1, 2, 3]) q.member(place);
+    return q;
+  };
+  const hidden = full();
+  hidden.cpu.setU32(HUD + 0x1194, 0x20);
+  assert.deepEqual(rows(hidden.frame()), [91], "plates hidden");
+  assert.deepEqual(rows(full({ plateCode: false }).frame()), [91], "no plate code");
+  const noSave = full();
+  noSave.cpu.setU32(EXTERNS.rf_party_save, 0);
+  assert.deepEqual(rows(noSave.frame()), [91], "no save");
+  const noPlayers = full();
+  noPlayers.cpu.setU32(EXTERNS.rf_party_players, 0);
+  assert.deepEqual(rows(noPlayers.frame()), [91], "no players");
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
+  const disc = realDisc(region);
+  test(`${region}: the name plates' globals and lookup are found`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const found = findPlateExterns(game.eboot!, codeSegment(game.eboot!)!);
+    assert.deepEqual(Object.keys(found).sort(), ["rf_party_players", "rf_party_save", "rf_party_unit"]);
+    if (region === "EU") {
+      const { rf_party_save, rf_party_players, rf_party_unit } = EXTERNS;
+      assert.deepEqual(found, { rf_party_save, rf_party_players, rf_party_unit });
+    }
+  });
+}

@@ -213,6 +213,7 @@ static void vitals_draw(u8 *hud) {
   if (!manager || !hunter) return;
   const u16 area = *(u16 *)(hunter + UNIT_AREA);
   u32 row = 0;
+  const u32 top = gauge_top(hud) + (comrade_shown ? COMRADE_SHIFT : 0);
   for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !vitals_is_large(m[UNIT_TYPE])) continue;
@@ -223,7 +224,7 @@ static void vitals_draw(u8 *hud) {
     if (row == VITALS_ROWS) continue;
     if ((u32)hp > max) hp = (s32)max;
     const u32 w = ((u32)hp * GAUGE_WIDTH + max - 1) / max;
-    const u32 y = GAUGE_Y + row * GAUGE_ROW + (comrade_shown ? COMRADE_SHIFT : 0);
+    const u32 y = top + row * GAUGE_ROW;
     gauge_draw(&vitals_hud, hud, y, w, w, 0);
     row++;
   }

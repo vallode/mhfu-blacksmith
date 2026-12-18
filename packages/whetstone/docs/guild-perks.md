@@ -145,7 +145,7 @@ stopping the hunter, exactly as the skills that block them would (HG
 Earplugs, the wind skills including dragon wind, Quake Res). Its Trophy
 gives it one more carve, body and tail, before Carving Celebrity and Felyne
 Dismantle add theirs. Its Vitals draw its health as a short gauge under the
-hunter's name plate, in the health gauge's own frame, end caps and red fill,
+name plates (as [Monster health](hud.md#monster-health)'s go), in the health gauge's own frame, end caps and red fill,
 up to two at once, while it's alive in the hunter's area; the gauge goes
 when it's slain or captured (with `hud.monsterHp` on too, both gauges
 draw). Its Fortune makes its rarest rewards twice as likely in its body and
