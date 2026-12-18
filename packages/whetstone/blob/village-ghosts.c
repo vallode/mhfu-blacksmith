@@ -71,6 +71,8 @@ extern u8 *const rf_ghost_town[];          /* the global holding the town object
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+/* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y), gets its mark. */
+__attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y);
 /* link.c's. */
 void rf_link_init(void);
 void rf_link_frame(void);
@@ -1950,6 +1952,7 @@ static void copy_tags(u8 *hud) {
     rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
     hud[PRINTER_COLOUR] = colour;
     rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
+    if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], macs[k], x, y);
   }
   hud[PRINTER_COLOUR] = pen;
 }

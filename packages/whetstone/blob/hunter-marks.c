@@ -1,8 +1,9 @@
 /*
  * Hunter marks (online.marks, with online.play): the mark a hunter's
- * Discord account has earned, on their name tag in the Online Gathering
- * Hall in place of the weapon-class icon. A hunter with no mark
- * keeps the icon. src/patches/hunter-marks.ts finds the addresses below and
+ * Discord account has earned, on their name tag: in the Online Gathering
+ * Hall in place of the weapon-class icon (a hunter with no mark keeps the
+ * icon), and in Pokke Village, where the ghosts' tags have no icon, left of
+ * the name. src/patches/hunter-marks.ts finds the addresses below and
  * hands hook 8 the tag loop's call to the icon, `cap(hud, x, y, sprite)`:
  * the icon, a 12x16 sprite, at (x, y), 14 left of the name's start. The
  * call's x and y are u16s, and the loop's $s2 is the tag's unit slot.
@@ -21,6 +22,15 @@
  * this socket once it opens, as link.c does in the village. FORGET (an
  * unlinked save) clears the save's link here too; a wrong proof gets no
  * answer, and WRONG only answers link.c's button entries.
+ *
+ * In the village the socket opens while village-ghosts.c's net is up (the
+ * game's own online state is off there), and link.c has proven the login on
+ * the ghosts' socket already. The village holds far more hunters than a
+ * MARKS lists, so its asks name the MACs of the tags drawn lately:
+ * village-ghosts.c's copy_tags hands each tag to rf_marks_tag, which notes
+ * its MAC and draws its mark, left of the name where the hall's icon would
+ * be. Its answers go into a cache by MAC, so a tag that leaves the screen
+ * and comes back has its mark at once.
  */
 #include "beacon.h"
 #include "net.h"
@@ -33,12 +43,16 @@ extern const u8 rf_marks_site[];     /* hook 8's site for the tag's call to it *
 extern u8 *const rf_marks_players[]; /* the players table's global */
 extern u8 *const rf_marks_units[];   /* the unit manager's global */
 extern u8 *const rf_marks_members[]; /* the net manager's global: the hall's members */
+/* village-ghosts.c's (weak: not in the blob, no village marks): its net is up, with its socket. */
+__attribute__((weak)) u32 rf_ghost_online_now(void);
 
 /* The marks' icons, as fills (scripts/mark-icons.mjs, from assets/marks/). */
 #include "mark-icons.h"
 
 #define ICON_W 12
 #define ICON_H 16
+#define ICON_LEFT 14 /* the icon's x, left of the name's start */
+#define ICON_UP 2    /* ... and its y, above the name's */
 
 /* The net manager's lists (the hall's members, a second list, the quest's), 4 members of 0xC8. */
 static const u16 member_lists[] = NET_MEMBER_LISTS;
@@ -56,14 +70,20 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define MARKS_MAX 16
 #define ENTRY 8
 #define ASK_EVERY 90  /* frames (30 a second) between asks: 3 s */
+/* ... and in the village, after a new tag: well past the server's 1 s between answers, so jitter doesn't drop it. */
+#define ASK_SOON 40
+#define CACHE 32 /* the village's marks kept, by MAC: a crowd's nearest tags, and those just gone */
 #define OPEN_EVERY 30 /* frames between tries to open the socket: 1 s */
 #define SOCKET_BUFFER 0x400
 #define READS 4
 
+enum { NOWHERE, HALL, VILLAGE };
+
 static s32 sock = -1;
+static u32 mode; /* where the socket was opened */
 static u32 frames;
 static u8 own_mac[6];
-static u32 known;  /* marks heard, in `marks` */
+static u32 known;  /* entries in `marks`: the hall's last answer, or the village's cache */
 static u32 proven; /* the server answered this socket's proof */
 static u32 hellos;
 /*
@@ -77,11 +97,31 @@ static struct {
   u8 mac[6];
   u8 mark;
   u8 pad;
-} marks[MARKS_MAX];
+  u32 used; /* the village's: `frames` when last asked about or drawn */
+} marks[CACHE];
+/* The village's tags drawn lately (rf_marks_tag), the ones its asks name. */
+static struct {
+  u8 mac[6];
+  u32 seen; /* `frames` when last drawn */
+} wanted[MARKS_MAX];
+static u32 nwanted;
+static u32 fresh;    /* a tag not asked about yet */
+static u32 asked_at; /* `frames` at the last ask */
+/* The MACs the last village ask named: those the answer leaves out have no mark. */
+static u8 asked[MARKS_MAX][6];
+static u32 nasked;
+
+/* Where marks are asked for now: the hall, the village with the ghosts' net up, or nowhere. */
+static u32 where(void) {
+  if (rf_net_up()) return HALL;
+  if (rf_ghost_online_now && rf_ghost_online_now()) return VILLAGE;
+  return NOWHERE;
+}
 
 static void close_socket(void) {
   sock = rf_net_close(sock);
-  known = proven = hellos = heard = 0;
+  mode = NOWHERE;
+  known = proven = hellos = heard = nwanted = fresh = nasked = 0;
 }
 
 static u32 linked(void) {
@@ -118,26 +158,88 @@ static void prove(const u8 *nonce) {
   to_beacon(PROOF, body, sizeof body);
 }
 
-/* Asks the beacon for the hall's marks, and takes the answers. */
-static void ask(u8 *ctrl) {
-  (void)ctrl;
-  if (!rf_net_up()) {
-    close_socket();
+/* The village's ask: the MACs of the tags drawn in the last ASK_EVERY frames, the others forgotten. */
+static void ask_village(void) {
+  u8 body[4 + MARKS_MAX * 6];
+  u32 n = 0;
+  for (u32 k = 0; k < nwanted; k++) {
+    if (frames - wanted[k].seen > ASK_EVERY) continue;
+    wanted[n] = wanted[k];
+    for (u32 b = 0; b < 6; b++) body[4 + n * 6 + b] = asked[n][b] = wanted[n].mac[b];
+    n++;
+  }
+  nwanted = n;
+  fresh = 0;
+  if (!n) return;
+  nasked = n;
+  body[0] = (u8)n;
+  body[1] = body[2] = body[3] = 0;
+  to_beacon(MARKS_ASK, body, 4 + n * 6);
+}
+
+/* The cache's entry for this MAC, made if it has none (the longest unused one makes room). */
+static u32 cached(const u8 *mac) {
+  u32 k = 0;
+  while (k < known && !rf_same(marks[k].mac, mac, 6)) k++;
+  if (k == known) {
+    if (known < CACHE) {
+      known++;
+    } else {
+      k = 0;
+      for (u32 j = 1; j < CACHE; j++)
+        if (frames - marks[j].used > frames - marks[k].used) k = j;
+    }
+    for (u32 b = 0; b < 6; b++) marks[k].mac[b] = mac[b];
+    marks[k].mark = 0;
+  }
+  marks[k].used = frames;
+  return k;
+}
+
+/* A MARKS answer: the hall's replaces what was known; the village's goes into the cache. */
+static void answered(const u8 *entries, u32 count) {
+  if (mode == HALL) {
+    for (u32 k = 0; k < count; k++) {
+      for (u32 b = 0; b < 6; b++) marks[k].mac[b] = entries[k * ENTRY + b];
+      marks[k].mark = entries[k * ENTRY + 6];
+    }
+    known = count;
     return;
   }
+  for (u32 a = 0; a < nasked; a++) {
+    u8 mark = 0;
+    for (u32 k = 0; k < count; k++)
+      if (rf_same(entries + k * ENTRY, asked[a], 6)) mark = entries[k * ENTRY + 6];
+    marks[cached(asked[a])].mark = mark;
+  }
+}
+
+/* Asks the beacon for the hall's marks, or the village's tags', and takes the answers. */
+static void ask(u8 *ctrl) {
+  (void)ctrl;
+  const u32 now = where();
+  if (sock >= 0 && now != mode) close_socket(); /* the village's net and the hall's aren't one */
+  if (now == NOWHERE) return;
   frames++;
   if (sock < 0) {
     if (frames % OPEN_EVERY) return;
     sock = rf_net_open(own_mac, NET_PORT_MARKS, SOCKET_BUFFER);
     if (sock < 0) return;
+    mode = now;
     frames = 0; /* ask at once */
+    asked_at = 0;
   }
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  if (heard && !proven && hellos < HELLOS && (!hellos || frames % HELLO_EVERY == 0) && linked()) {
+  if (mode == HALL && heard && !proven && hellos < HELLOS && (!hellos || frames % HELLO_EVERY == 0) &&
+      linked()) {
     hello();
     hellos++;
   }
-  if (frames % ASK_EVERY == 0) to_beacon(MARKS_ASK, 0, 0);
+  if (mode == HALL && frames % ASK_EVERY == 0) to_beacon(MARKS_ASK, 0, 0);
+  if (mode == VILLAGE && (frames - asked_at >= ASK_EVERY || (fresh && frames - asked_at >= ASK_SOON))) {
+    asked_at = frames;
+    ask_village();
+  }
   /* Longer than an answer, so a longer one doesn't stick in the queue. */
   static u32 inbox[(RF_LINK_HEADER + 4 + MARKS_MAX * ENTRY) / 4 + 8];
   for (u32 n = 0; n < READS; n++) {
@@ -173,12 +275,7 @@ static void ask(u8 *ctrl) {
     const u32 count = in[RF_LINK_HEADER];
     if (count > MARKS_MAX || (u32)length < RF_LINK_HEADER + 4 + count * ENTRY) continue;
     heard = 1;
-    for (u32 k = 0; k < count; k++) {
-      const u8 *e = in + RF_LINK_HEADER + 4 + k * ENTRY;
-      for (u32 b = 0; b < 6; b++) marks[k].mac[b] = e[b];
-      marks[k].mark = e[6];
-    }
-    known = count;
+    answered(in + RF_LINK_HEADER + 4, count);
   }
 }
 
@@ -203,9 +300,8 @@ static const u8 *mac_of(u32 slot) {
   return 0;
 }
 
-/* The mark of the hunter in unit slot `slot`, 0 for none (or one this disc has no icon for). */
-static u32 mark_of(u32 slot) {
-  const u8 *mac = known ? mac_of(slot) : 0;
+/* The mark of the hunter with this MAC, 0 for none (or one this disc has no icon for). */
+static u32 mark_by_mac(const u8 *mac) {
   for (u32 k = 0; mac && k < known; k++)
     if (rf_same(marks[k].mac, mac, 6)) return marks[k].mark <= MARKS ? marks[k].mark : 0;
   return 0;
@@ -223,13 +319,53 @@ static void draw(u32 hud, u32 n, s32 x, s32 y) {
 static void tag(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
-  if (m->handled || m->site != (u32)rf_marks_site) return;
-  const u32 mark = mark_of(m->s2);
+  if (m->handled || m->site != (u32)rf_marks_site || mode != HALL) return;
+  const u32 mark = known ? mark_by_mac(mac_of(m->s2)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
   draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
   m->handled = 1;
   m->result = 0;
+}
+
+/*
+ * A ghost's name tag in the village (village-ghosts.c's copy_tags), its name
+ * at (x, y) in the HUD layer `layer` (9 to 14): its MAC is asked about, and
+ * its mark drawn where the hall's icon would be. The fill reads nothing of
+ * its HUD but the layer byte (test/hunter-marks.test.ts checks each disc's),
+ * so it's given one of its own.
+ */
+void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y) {
+  if (mode != VILLAGE) return;
+  u32 k = 0;
+  while (k < nwanted && !rf_same(wanted[k].mac, mac, 6)) k++;
+  if (k == nwanted) {
+    if (nwanted < MARKS_MAX) {
+      nwanted++;
+    } else {
+      /* Full: only a tag not drawn for an ask's while makes room, so the asks don't churn. */
+      k = 0;
+      for (u32 j = 1; j < MARKS_MAX; j++)
+        if (wanted[j].seen < wanted[k].seen) k = j;
+      if (frames - wanted[k].seen <= ASK_EVERY) k = MARKS_MAX;
+    }
+    if (k < MARKS_MAX) {
+      for (u32 b = 0; b < 6; b++) wanted[k].mac[b] = mac[b];
+      fresh = 1;
+    }
+  }
+  if (k < MARKS_MAX) wanted[k].seen = frames;
+  u32 mark = 0;
+  for (u32 j = 0; j < known; j++) {
+    if (!rf_same(marks[j].mac, mac, 6)) continue;
+    marks[j].used = frames; /* on screen: kept in the cache */
+    mark = marks[j].mark <= MARKS ? marks[j].mark : 0;
+  }
+  if (!mark) return;
+  static u8 hud_layer;
+  hud_layer = (u8)layer;
+  draw((u32)&hud_layer - HUD_LAYER, mark, x - ICON_LEFT + (ICON_W - MARK_SIZE) / 2,
+       y - ICON_UP + (ICON_H - MARK_SIZE) / 2);
 }
 
 void rf_hunter_marks_init(u32 reason, u8 *save) {
