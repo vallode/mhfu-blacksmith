@@ -30,8 +30,7 @@
     "satori": "0.64.3",
     "tailwind-merge": "^3.7.3",
     "three": "^0.187.0",
-    "tsx": "^4.23.15",
-    "yoga-wasm-web": "0.3.3"
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
