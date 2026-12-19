@@ -115,6 +115,26 @@ static inline int rf_in_ram_words(const void *p) {
 }
 
 /*
+ * Sends a monster's AI to its state 2 after this move, where it decides what
+ * to do: engaged and with area time left, it fights; else it sets off for
+ * another area. Not over a reaction, which is waited out: 0 then.
+ */
+#define MONSTER_DECIDE 2
+#define MONSTER_REACTING 0x30 /* MONSTER_RESUME_FLAGS: a reaction's script is running */
+static inline int rf_monster_decide(u8 *m) {
+  const u32 root = *(const u32 *)(m + MONSTER_AI_ROOT);
+  if ((m[MONSTER_RESUME_FLAGS] & MONSTER_REACTING) || !rf_in_ram((const void *)root) ||
+      !rf_in_ram(*(const void *const *)root))
+    return 0;
+  const u32 script = (*(const u32 *const *)root)[MONSTER_DECIDE];
+  if (!rf_in_ram((const void *)script)) return 0;
+  *(u16 *)(m + MONSTER_AI_STATE) = MONSTER_DECIDE;
+  *(u32 *)(m + MONSTER_RESUME) = script;
+  m[MONSTER_RESUME_FLAGS] = 0;
+  return 1;
+}
+
+/*
  * The quest's map: the stage manager's (the one the global `manager_global`
  * holds), or 0 while it isn't up.
  */

@@ -32,12 +32,7 @@ static const u8 movers[] = {1,  6,  8,  11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 
 /* Maps with the one area to fight in: Fortress, Castle Schrade, the arenas, the Peak. */
 static const u8 arenas[] = {1, 7, 8, 9, 10, 22, 23};
 
-/* A monster; arrays are by hunter. */
-#define REACTING 0x30 /* MONSTER_RESUME_FLAGS: a reaction's script is running */
-
 #define EVERYONE ((1u << MAX_HUNTERS) - 1)
-
-#define DECIDE 2
 
 #define REPEL_FRAMES 1350 /* 45 seconds */
 
@@ -102,18 +97,6 @@ static void forget(u8 *m, u32 h) {
   *(s32 *)(m + MONSTER_SUSPICION + h * 4) = 0;
 }
 
-/* Sends its AI to decide after this move. Not over a reaction: that's waited out. */
-static int decide(u8 *m) {
-  const u32 root = *(const u32 *)(m + MONSTER_AI_ROOT);
-  if ((m[MONSTER_RESUME_FLAGS] & REACTING) || !in_ram(root) || !in_ram(*(const u32 *)root)) return 0;
-  const u32 script = (*(const u32 *const *)root)[DECIDE];
-  if (!in_ram(script)) return 0;
-  *(u16 *)(m + MONSTER_AI_STATE) = DECIDE;
-  *(u32 *)(m + MONSTER_RESUME) = script;
-  m[MONSTER_RESUME_FLAGS] = 0;
-  return 1;
-}
-
 static void repel(u8 *m) {
   const u8 *manager = *rf_monsters;
   if (!in_ram((u32)manager) || *(const s16 *)(m + UNIT_HP) <= 0) return;
@@ -143,7 +126,7 @@ static void repel(u8 *m) {
     if (!(s->found & (1u << h))) forget(m, h);
   }
   *(s16 *)(m + MONSTER_AREA_TIMER) = 0;
-  if (s->restart && decide(m)) s->restart = 0;
+  if (s->restart && rf_monster_decide(m)) s->restart = 0;
 }
 
 static void call(u8 *arg) {

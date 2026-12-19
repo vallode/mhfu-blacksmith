@@ -526,6 +526,24 @@ camera's turn), lets the input lock go, and calls `unpause`; the buttons
 stay cleared until every one is up. If the game leaves the pause by itself
 (the byte isn't 2), or the renderer or pad goes, photo mode ends too.
 
+The attacks' effects (a Plesioth's water beam) have their own manager in
+`game_task` (EU `*0x09C18FD0`, the list at `+0x502C`): its update (EU
+0x09B62C90) runs in the play update, and its draw (EU 0x09B62DA0) in the
+frame's draw, which runs paused too and is passed whether the game is. An
+effect's draw queues each of its models whose `+4` bit 2 is clear and, not
+paused, sets that bit after; its update clears it again on the models still
+to show. The pause skips the update, so the bits the last frame's draw set
+stay and the effects vanish, in the game's own pause as well (seen headless
+on FUC from a savestate mid-beam: the beam went with the pause byte at 1 or
+2, came back with the model's bit cleared, and stayed). As it starts in a
+quest, photo mode runs their update once (a frame on for them), found by
+signature in `game_task` with the manager's global from the play update's
+call; the paused draws then leave the bits clear, so the effects stay in the
+photo. Frames Time lets run draw paused too (the byte is back at 2 before
+the draw), so a model an effect hides in one of them stays until the effect
+ends. Without the update photo mode works as before ("Photo mode's attack
+effects: not applied"). Town doesn't draw them.
+
 Town is `lobby_task`, whose play update (EU 0x09A6C180) every state of the
 village, House, Farm, kitchen and hall runs each frame, and which never tests
 the pause byte. Skipping it whole leaves a black screen, since it also queues
