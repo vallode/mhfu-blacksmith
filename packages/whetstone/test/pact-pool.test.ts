@@ -1055,7 +1055,7 @@ test("item and equipment rewards show their own icons; zenny the game's coin and
 });
 
 /** A quest on a disc whose pause was found, its window just opened. */
-function pausingQuest(online = false) {
+function pausingQuest(refuses = false, online = false) {
   const q = quest(
     POOL,
     [LARGE],
@@ -1066,7 +1066,7 @@ function pausingQuest(online = false) {
     FREE_SLOT_FN,
     EXTERNS,
     null,
-    { online },
+    { refuses, online },
   );
   for (let k = 0; k < 3 && !q.cpu.u8(PAD + 0x17); k++) q.frame();
   return q;
@@ -1116,6 +1116,20 @@ test("where the game can't pause, the window opens all the same", () => {
   q.press(B.cross);
   assert.deepEqual(q.frame(), []);
   assert.deepEqual(q.pauses, []);
+});
+
+test("where the pact can't tell the game is online, the game's pause refuses and the window opens all the same", () => {
+  const q = pausingQuest(false, true);
+  assert.equal(offers(q.frame()).length, 3);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+  assert.ok(q.pauses.length > 0, "asked (each frame), and refused");
+  q.press(B.up);
+  q.press(B.cross);
+  assert.deepEqual(q.frame(), []);
+  assert.ok(
+    q.pauses.every((p) => p === "pause"),
+    "nothing to unpause",
+  );
 });
 
 test("the game's input lock holds while the window is open, and is handed back after", () => {

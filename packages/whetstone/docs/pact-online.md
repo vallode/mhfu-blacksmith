@@ -12,9 +12,16 @@ The quest's host decides, seeing the others' votes. The host is the hunter
 who took the quest, as the hall's state packets say
 ([Online Gathering Hall](online-hall.md)), or else the first to ask.
 
-- The window opens as offline, but the game isn't stopped and its clock
-  runs: the others are playing. The hunter is held still while it's open, as
-  offline.
+- The window opens as offline, and while every hunter on the quest is in the
+  vote the game is paused, as offline: monsters, heat and cold, and the clock
+  wait, and the sound stops. The game's own pause refuses online, so the pact
+  makes its calls itself (the pause byte, the sound's mute and stop); the
+  connection goes on underneath, as the EBOOT's own frame runs the session
+  whatever the pause. Everyone's window opens with the vote and closes when
+  it's decided, so the party stops and goes on together. A hunter on the quest
+  who isn't in the vote (one who came late and can't have what was dealt)
+  plays on, and then the game isn't paused for anyone, and the clock runs;
+  the others are held still while their window is open.
 - Taking a card is a vote. Your own vote is the crimson stamp, as offline;
   each other hunter who has taken the card leaves a small paw print in their
   colour in its top left. Under the foot strip, a legend gives each colour's

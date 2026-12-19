@@ -14,6 +14,7 @@ import {
   dimWords,
   dimsPause,
   findPauseSites,
+  findPauseSound,
   findPhotoSites,
   findLookSites,
   findPanelExterns,
@@ -68,6 +69,13 @@ function eboot(dimCall = PAUSED) {
   const pause = [...PAUSE_SIGNATURE];
   pause[0] = 0x3c020007; // lui v0, 7
   pause[2] = 0x9042af1a; // lbu v0, -0x50e6(v0)
+  // pause's sound calls: mute(*0x08A62D8C, 1), stop(*0x08A62D8C, 4, 0).
+  pause[9] = 0x24050001; // addiu a1, zero, 1
+  pause[23] = 0x3c0208a6; // lui v0, 0x08A6
+  pause[24] = jalTo(0x08882f10);
+  pause[25] = 0x8c442d8c; // lw a0, 0x2D8C(v0)
+  pause[28] = 0x24050004; // addiu a1, zero, 4
+  pause[29] = jalTo(0x08885798);
   return elfWith([
     [PAUSED, pause],
     [DIM - 8, dim],
@@ -96,6 +104,17 @@ test("photo mode finds the game's pause and camera code", () => {
   // The dimming has to call isPaused, as EU's does.
   assert.match(String(findPhotoSites(eboot(0x08850000))), /dimming doesn't match/);
   assert.match(String(findPhotoSites(elfWith([]))), /pause code doesn't match/);
+});
+
+test("pause's sound calls are read from it, for the pact's pause online", () => {
+  assert.deepEqual(findPauseSound(eboot(), PAUSED), {
+    global: 0x08a62d8c,
+    mute: 0x08882f10,
+    muteArg: 1,
+    stop: 0x08885798,
+    stopArg: 4,
+  });
+  assert.match(String(findPauseSound(eboot(), PAUSED + 4)), /pause code doesn't match/);
 });
 
 test("the pause is found where photo mode's own code isn't", () => {
@@ -1224,6 +1243,20 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       const effects = findEffectSites(game.gameTask);
       assert.ok(typeof effects !== "string", String(effects));
       if (region === "EU") assert.deepEqual(effects, { update: 0x09b62c90, manager: 0x09c18fd0 });
+      const pause = findPauseSites(eboot);
+      assert.ok(typeof pause !== "string", String(pause));
+      const sound = findPauseSound(eboot, pause.paused);
+      assert.ok(typeof sound !== "string", String(sound));
+      assert.deepEqual([sound.muteArg, sound.stopArg], [1, 4]);
+      if (region === "EU") {
+        assert.deepEqual(sound, {
+          global: 0x08a62d8c,
+          mute: 0x08882f10,
+          muteArg: 1,
+          stop: 0x08885798,
+          stopArg: 4,
+        });
+      }
     },
   );
 }

@@ -17,6 +17,8 @@ import {
   HEADER,
   HUNTER,
   LARGE,
+  PAUSE,
+  UNIT_MANAGER,
   LEVEL_FN,
   POOL,
   FOOT_Y,
@@ -80,7 +82,9 @@ interface Pact {
 }
 
 /** A disc with the vote linked, online, and its socket's traffic. */
-function online(options: { mac?: number[]; cleared?: (id: number) => number } = {}) {
+function online(
+  options: { mac?: number[]; cleared?: (id: number) => number; noSound?: boolean } = {},
+) {
   const q = quest(
     POOL,
     [LARGE],
@@ -91,10 +95,11 @@ function online(options: { mac?: number[]; cleared?: (id: number) => number } = 
     FREE_SLOT_FN,
     VOTE_EXTERNS as typeof EXTERNS,
     options.cleared ?? null,
-    { online: true },
+    { online: true, noSound: options.noSound },
     [...pactObjects(), ...decodeObjects(PACT_VOTE_OBJECTS)],
   );
   const { cpu } = q;
+  hunters(q, 2);
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const bytes = (at: number, n: number) =>
     Buffer.from(Array.from({ length: n }, (_, k) => cpu.u8(at + k)));
@@ -211,6 +216,12 @@ function online(options: { mac?: number[]; cleared?: (id: number) => number } = 
   };
 }
 
+/** The unit manager's hunter slots: `n` hunters on the quest, this one first. */
+function hunters(q: Quest, n: number) {
+  for (let k = 0; k < 4; k++)
+    q.cpu.setU32(UNIT_MANAGER + 0xc + k * 4, k < n ? HUNTER + k * 0x2000 : 0);
+}
+
 /** Starts a quest and runs frames until the disc has asked. */
 function begin(d: ReturnType<typeof online>, n = 1) {
   d.q.setUpQuest(90000 + n);
@@ -277,14 +288,98 @@ test("two discs given one seed and the same kinds draw the same penalties, whate
   }
 });
 
-test("the window doesn't stop the game online; votes go to the server; the host's decision seals what it took", () => {
+test("online the window stops the game too, with the pause byte, as the game's own pause refuses there", () => {
+  const d = online();
+  begin(d);
+  assert.equal(d.q.cpu.u8(PAUSE), 0, "not while it waits for the vote");
+  d.q.cpu.setU32(QUEST + 0x10, 80000);
+  d.state(Phase.Voting, { host: 1 });
+  d.q.frame();
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3, "drawn from the quest frame, the HUD hook skipped");
+  assert.equal(d.q.cpu.u8(PAUSE), 2, "paused: no play update, so no monsters, heat or cold");
+  // The clock waits, as offline (paused, the game doesn't tick it; held even where it did).
+  d.q.cpu.setU32(QUEST + 0x10, 79990);
+  d.q.frame();
+  assert.equal(d.q.cpu.u32(QUEST + 0x10), 80000);
+  // Decided: the cards show it, still paused, then the game goes on.
+  d.state(Phase.Decided, { taken: 0b001, host: 1 });
+  d.q.frame();
+  assert.equal(d.q.cpu.u8(PAUSE), 2, "still paused while the sealing shows");
+  closeWindow(d.q);
+  d.q.frame();
+  assert.equal(d.q.cpu.u8(PAUSE), 0, "going on, by the game's unpause, as offline");
+  assert.deepEqual(
+    d.q.pauses,
+    ["mute", "stop", "unpause"],
+    "the sound stopped as pause stops it (its own call refuses online), then unpause",
+  );
+});
+
+test("online, the game isn't stopped while a hunter on the quest is out of the vote", () => {
+  const d = online();
+  hunters(d.q, 3);
+  begin(d);
+  d.q.cpu.setU32(QUEST + 0x10, 80000);
+  d.state(Phase.Voting, { host: 1 }); // two voters, three hunters
+  d.q.frame();
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3);
+  assert.equal(d.q.cpu.u8(PAUSE), 0, "the third plays on, so the others do too");
+  // Not stopped, the clock runs: the others play.
+  d.q.cpu.setU32(QUEST + 0x10, 79990);
+  d.q.frame();
+  assert.equal(d.q.cpu.u32(QUEST + 0x10), 79990);
+  assert.deepEqual(d.q.pauses, []);
+  // The third joins the vote: now the party stops.
+  d.state(Phase.Voting, {
+    host: 1,
+    voters: [
+      [OWN_MAC, 0],
+      [OTHER_MAC, 0],
+      [THIRD_MAC, 0],
+    ],
+  });
+  d.q.frame();
+  d.q.frame();
+  assert.equal(d.q.cpu.u8(PAUSE), 2);
+  // A fourth hunter turns up, out of the vote: the game goes on again.
+  hunters(d.q, 4);
+  d.q.frame();
+  assert.equal(d.q.cpu.u8(PAUSE), 0);
+  assert.equal(offers(d.q.frame()).length, 3, "the window stays");
+});
+
+test("online, without pause's sound calls the game isn't stopped", () => {
+  const d = online({ noSound: true });
+  begin(d);
+  d.state(Phase.Voting, { host: 1 });
+  d.q.frame();
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3);
+  assert.equal(d.q.cpu.u8(PAUSE), 0);
+  assert.deepEqual(d.q.pauses, []);
+});
+
+test("leaving the quest with the window open online lets the game go on", () => {
+  const d = online();
+  begin(d);
+  d.state(Phase.Voting, { host: 1 });
+  d.q.frame();
+  d.q.frame();
+  assert.equal(d.q.cpu.u8(PAUSE), 2);
+  d.q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task\0")); // the village's task where game_task was
+  d.q.frame();
+  assert.equal(d.q.cpu.u8(PAUSE), 0);
+});
+
+test("votes go to the server; the host's decision seals what it took", () => {
   const d = online();
   begin(d);
   d.state(Phase.Voting, { host: 1 });
   d.q.frame();
   d.q.frame();
   assert.equal(offers(d.q.frame()).length, 3);
-  assert.deepEqual(d.q.pauses, [], "never paused online");
   // Take the first card: sent at once.
   d.q.press(B.cross);
   assert.equal(d.sent.at(-1)!.votes, 0b001);

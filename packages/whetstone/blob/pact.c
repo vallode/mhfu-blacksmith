@@ -123,9 +123,13 @@ extern const u32 rf_pact_cleared_fn[];
 /*
  * Made per disc (src/patches/pact.ts, encodePause): the EBOOT's pause(save),
  * unpause(save) and noPause(save, 0) (see photo.c); 0s where they weren't
- * found (then only the clock and the hunter stand still).
+ * found (then only the clock and the hunter stand still). Then pause's sound
+ * calls: the global holding the sound, mute(sound, arg) and its arg,
+ * stop(sound, arg, 0) and its arg; 0s where they weren't found (then the
+ * game isn't stopped online).
  */
 extern const u32 rf_pact_pause_fns[];
+enum { PAUSE_FN, UNPAUSE_FN, NO_PAUSE_FN, SOUND, MUTE_FN, MUTE_ARG, STOP_FN, STOP_ARG };
 /*
  * Made per disc (src/patches/pact.ts, encodeOnlineState): the network state's
  * global and its online word's offset (village-ghosts.c); 0s where they weren't
@@ -1006,13 +1010,50 @@ static const struct {
 #include "pact-soul.c"
 
 /*
+ * Online the game is stopped only while every hunter on the quest is in the
+ * vote: each has the window open, so the party stops and goes on together. A
+ * hunter left out of it (one who came late and can't have what was dealt, or
+ * a disc without the vote) plays on, and then so do the others, as the vote's
+ * window doesn't stop the game: hunters stopped beside one playing would fall
+ * out of step with them. The hunters are the unit manager's slots 0-3 (online,
+ * no Comrades); without the manager, the game isn't stopped online.
+ */
+static int party_voting(void) {
+  if (vote->phase != RF_VOTE_OPEN && vote->phase != RF_VOTE_DECIDED) return 0;
+  if (!rf_pact_units[0] || !rf_pact_pause_fns[SOUND]) return 0;
+  u8 *units = *(u8 **)rf_pact_units[0];
+  if (!rf_in_ram_words(units)) return 0;
+  u32 hunters = 0;
+  for (u32 k = 0; k < 4; k++) {
+    if (rf_in_ram_words(((u8 **)(units + UNITS_SLOTS))[k])) hunters++;
+  }
+  return hunters && vote->count >= hunters;
+}
+
+/*
  * The game stopped while the window is open, by its own pause (photo.c), and
  * the sound with it. The menus' sounds still play, as in the game's pauses.
+ *
+ * Online the game's pause(save) refuses: it leaves the byte 0 while the net's
+ * online bit is set, before it stops the sound. The pact makes pause's calls
+ * itself there: the byte, and the sound's mute and stop. Paused, game_task's
+ * frame skips its play update (the hunters, monsters, heat and cold) and its
+ * clock, but the connection goes on: the EBOOT's own frame (EU 0x088590B0)
+ * runs the session's sends and receives, online, whatever the byte. unpause
+ * has no online test, so going on is the same either way.
  */
 static void stop(void) {
-  if (stopped || !save || !rf_pact_pause_fns[0] || save[RF_SAVE_PAUSE]) return;
-  if (((u32(*)(u8 *, u32))rf_pact_pause_fns[2])(save, 0)) return;
-  ((void (*)(u8 *))rf_pact_pause_fns[0])(save);
+  if (stopped || !save || !rf_pact_pause_fns[PAUSE_FN] || save[RF_SAVE_PAUSE]) return;
+  if (((u32(*)(u8 *, u32))rf_pact_pause_fns[NO_PAUSE_FN])(save, 0)) return;
+  if (voted) {
+    if (!rf_pact_pause_fns[SOUND]) return;
+    save[RF_SAVE_PAUSE] = RF_PAUSED;
+    u8 *sound = *(u8 **)rf_pact_pause_fns[SOUND];
+    ((void (*)(u8 *, u32))rf_pact_pause_fns[MUTE_FN])(sound, rf_pact_pause_fns[MUTE_ARG]);
+    ((void (*)(u8 *, u32, u32))rf_pact_pause_fns[STOP_FN])(sound, rf_pact_pause_fns[STOP_ARG], 0);
+  } else {
+    ((void (*)(u8 *))rf_pact_pause_fns[PAUSE_FN])(save);
+  }
   if (save[RF_SAVE_PAUSE] != RF_PAUSED) return; /* the game didn't pause */
   save[RF_SAVE_PAUSE] = RF_STOPPED;
   stopped = 1;
@@ -1023,7 +1064,7 @@ static void go_on(void) {
   stopped = 0;
   if (save[RF_SAVE_PAUSE] != RF_STOPPED) return; /* the game went on by itself */
   save[RF_SAVE_PAUSE] = RF_PAUSED;
-  ((void (*)(u8 *))rf_pact_pause_fns[1])(save);
+  ((void (*)(u8 *))rf_pact_pause_fns[UNPAUSE_FN])(save);
 }
 
 static void draw(u8 *q);
@@ -1075,8 +1116,8 @@ static void quest_frame(u8 *q) {
     else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
   if (state == VOTING) follow_vote();
-  /* Online the game goes on behind the window (the others play), so its clock does too. */
-  if ((state == OPEN || closing) && !voted) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
+  /* The clock waits with the window; online only while the game is stopped, as others may be playing. */
+  if ((state == OPEN || closing) && (!voted || stopped)) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
   if (state == OPEN && voted && !sealing) {
     /* Decided: what the vote took is taken here too. Lost: nothing is. */
     if (vote->phase == RF_VOTE_DECIDED || vote->phase >= RF_VOTE_NONE) {
@@ -1105,7 +1146,7 @@ static void quest_frame(u8 *q) {
   time_seen = t;
   /* The HUD hook opened and drew the window just now; stopped, the game skips that hook. */
   if (stopped) draw(q);
-  if (state == OPEN && !voted) stop();
+  if (state == OPEN && (!voted || party_voting())) stop();
   else if (!closing) go_on();
 }
 
