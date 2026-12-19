@@ -916,6 +916,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "village.bird",
+    section: "Pokke Village",
+    label: "Vallode, the bird",
+    help: "A small bird sits on a fence post in Pokke Village. It's Vallode, who makes Whetstone. It talks to anyone who stands beside it, in the game's own message window, as the village's NPCs do.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "village.peddlerStraps",
     section: "Pokke Village",
     label: "Peddler's strap colors",

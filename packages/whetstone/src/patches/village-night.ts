@@ -44,9 +44,12 @@
  *    pictures' palettes. A disc whose `arcade_task` doesn't match keeps the
  *    daytime pictures.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { decodeObjects } from "../blob/link.js";
 import { VILLAGE_NIGHT_OBJECTS } from "../blob/village-night-object.js";
+import type { Edits } from "../edits.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
@@ -55,12 +58,14 @@ import {
   codeSegment,
   findAll,
   findUnique,
+  hiLo,
   jalsTo,
   jumpTarget,
   luiLwAddress,
   maskImmediates,
   masked,
   op,
+  segmentWordsOr0,
 } from "./mips.js";
 import { prepareSilhouette } from "./silhouette.js";
 import { prepareStayInBed } from "./stay-in-bed.js";
@@ -335,6 +340,94 @@ export function findStageMusic(lobbyTask: LoadedOverlay): StageMusic | string {
   return { music, volume, calls };
 }
 
+/** The night's track (`scripts/night-track.ts`), which the blob reads from the disc at night. */
+const NIGHT_TRACK = fileURLToPath(new URL("../../assets/pokke-night.at3", import.meta.url));
+/** The disc files the blob reads the village's tracks from (`blob/village-night.c`). */
+export const NIGHT_TRACK_ISO_PATH = "/WSNIGHT.AT3";
+export const DAY_TRACK_ISO_PATH = "/WSDAY.AT3";
+/**
+ * Pokke Village's own track, whose ID is its DATA.BIN file: EU and US 6382,
+ * JP and FUC 6330, where the file list says 6327. So it's looked for near
+ * where the list puts it, by its RIFF size, the same on every disc.
+ */
+const VILLAGE_TRACK_PATH = "sound/stream/resides/EF_Gouse.at3";
+const VILLAGE_TRACK_RIFF = 0x252e08;
+const VILLAGE_TRACK_NEAR = 64;
+/** In the EBOOT, from `play(music, channel, track, volume)` (EU 0x08882E24): its call of the inner play, and `stop(music, channel)`. */
+const PLAY_INNER_CALL = 0x5c;
+const STOP = 0x134;
+/** In the inner play (EU 0x08882D9C): `lui $v0` and `lw $a0` of the tracks' global. */
+const INNER_TRACKS_LUI = 0x14;
+const INNER_TRACKS_LW = 0x1c;
+
+export interface VillageTrack {
+  /** The global holding the music's tracks in memory. */
+  tracks: number;
+  /** `stop(music, channel)`. */
+  stop: number;
+  /** The village's track: its ID, its DATA.BIN file. */
+  id: number;
+  /** The day's track, the disc's own, and the night's. */
+  day: Buffer;
+  night: Buffer;
+}
+
+/**
+ * Finds the town's music tracks and how to stop one, from `play`
+ * (`findStageMusic`'s target), and the village's track and the night's, or why
+ * they can't be used. `stop` (EU 0x08882F58) is `lui $v0; j stopChannel; lw $a0,
+ * tracks`, `stopChannel` with a stack frame of its own (`pause`, before it, has none).
+ */
+export function findVillageTrack(
+  game: GameData,
+  edits: Edits,
+  play: number,
+): VillageTrack | string {
+  const why = "this game's music tracks don't match";
+  if (!game.eboot) return why;
+  const segment = codeSegment(game.eboot);
+  if (!segment) return why;
+  const at = segmentWordsOr0(game.eboot, segment);
+  const call = at(play + PLAY_INNER_CALL);
+  if (op(call) !== 3) return why;
+  const inner = jumpTarget(call, play + PLAY_INNER_CALL);
+  const lui = at(inner + INNER_TRACKS_LUI);
+  const lw = at(inner + INNER_TRACKS_LW);
+  if (lui >>> 16 !== 0x3c02 || lw >>> 16 !== 0x8c44) return why;
+  const tracks = hiLo(lui, lw);
+  const stop = play + STOP;
+  const [stopLui, stopJ, stopLw] = [at(stop), at(stop + 4), at(stop + 8)];
+  if (stopLui >>> 16 !== 0x3c02 || op(stopJ) !== 2 || stopLw >>> 16 !== 0x8c44) return why;
+  if (hiLo(stopLui, stopLw) !== tracks) return why;
+  if (at(jumpTarget(stopJ, stop + 4)) !== 0x27bdfff0) return why;
+
+  const listed = [...loadFileList(game.region)].find(
+    ([, name]) => name === VILLAGE_TRACK_PATH,
+  )?.[0];
+  if (listed === undefined) return "no village track on this disc";
+  let id = -1;
+  for (let d = 0; d <= VILLAGE_TRACK_NEAR && id < 0; d++) {
+    for (const i of d ? [listed - d, listed + d] : [listed]) {
+      if (i < 0 || i >= game.dataBin.fileCount) continue;
+      if (game.dataBin.lengthOf(i) < VILLAGE_TRACK_RIFF) continue;
+      const head = game.dataBin.read(i).subarray(0, 8);
+      if (head.toString("latin1", 0, 4) === "RIFF" && head.readUInt32LE(4) === VILLAGE_TRACK_RIFF) {
+        id = i;
+        break;
+      }
+    }
+  }
+  if (id < 0) return "no village track on this disc";
+  const day = edits.dataFileNow(id);
+  const night = readFileSync(NIGHT_TRACK);
+  const riff = (b: Buffer) => b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF";
+  if (!riff(day) || !riff(night)) return "the village's track isn't a RIFF file";
+  // The town's slot holds the day's track whole, so the night's must be no larger.
+  if (night.length > day.length) return "the night's track doesn't fit the village's";
+  if (day.readUInt32LE(4) === night.readUInt32LE(4)) return "the two tracks can't be told apart";
+  return { tracks, stop, id, day, night };
+}
+
 /** Finds the Village ↔ House doors in `lobby_task`, whose "keep the map pack" bit the blob sets by day only. */
 export function findVillageNightDoors(game: GameData): HouseDoors | string {
   let ovlIndex = -1;
@@ -391,9 +484,7 @@ export function villageNightReport(
     notes: [
       first,
       "START → Whetstone → Nighttime switches it in game: sometimes, always night or always day. It takes hold when the village loads next.",
-      ...(music
-        ? ["No music plays in Pokke Village at night, only the fires, the wind and the villagers."]
-        : []),
+      ...(music ? ["Pokke Village and the Hunter's House have their own music at night."] : []),
       when === "random"
         ? "By night the Village and House doors load each stage's own map pack, so the Hunter's House stays warm indoors and sleeping in bed can shift Pokke Village between day and night when you step outside. By day they share one, as they do without Whetstone."
         : when === "night"
@@ -413,7 +504,11 @@ export function villageNightReport(
         ? [
             {
               where: "overlay/lobby_task.ovl",
-              text: "hooked the stage music's start: Pokke Village's track is silent at night",
+              text: "hooked the stage music's start: Pokke Village's track is the night's at night",
+            },
+            {
+              where: "WSNIGHT.AT3 and WSDAY.AT3",
+              text: "added the night's track, and a copy of the village's own to read back by day",
             },
           ]
         : []),
@@ -434,7 +529,7 @@ export const villageNight: LoaderFeature = {
   title: "Pokke Village at night",
   on: (settings) => settings["village.night"],
   inGame: true,
-  prepare: ({ game, settings, sites, menus }) => {
+  prepare: ({ game, edits, settings, sites, menus }) => {
     if (!game.eboot) return "no EBOOT on this disc";
     const initPac = findInitStagePac(game.lobbyTask);
     if (typeof initPac === "string") return initPac;
@@ -447,8 +542,17 @@ export const villageNight: LoaderFeature = {
     if (!townCall) return "this EBOOT's town HUD draw doesn't match";
     // Without the light writers, the night still comes; only the characters keep the moon's light.
     const lights = findLightWriters(game.eboot, game.lobbyTask);
-    // Without the stage music's calls, the night keeps the village's music.
-    const music = findStageMusic(game.lobbyTask);
+    // Without the stage music's calls or the tracks, the night keeps the village's music.
+    const stageMusic = findStageMusic(game.lobbyTask);
+    const track =
+      typeof stageMusic === "string"
+        ? stageMusic
+        : findVillageTrack(game, edits, stageMusic.calls[0]!.target);
+    const music = typeof track === "string" ? track : stageMusic;
+    if (typeof track !== "string") {
+      edits.discFile(NIGHT_TRACK_ISO_PATH, track.night);
+      edits.discFile(DAY_TRACK_ISO_PATH, track.day);
+    }
 
     const calls: LoaderCall[] = [
       ...found.calls,
@@ -492,7 +596,11 @@ export const villageNight: LoaderFeature = {
         rf_night_lights_b: typeof lights === "string" ? 4 : lights.b,
         rf_night_music: typeof music === "string" ? 0 : music.music,
         rf_night_play: typeof music === "string" ? 5 : music.calls[0]!.target,
-        rf_night_volume: typeof music === "string" ? 6 : music.volume,
+        rf_night_stop: typeof track === "string" ? 7 : track.stop,
+        rf_night_tracks: typeof track === "string" ? 0 : track.tracks,
+        rf_night_track: typeof track === "string" ? 0 : track.id,
+        rf_night_riff: typeof track === "string" ? 0 : track.night.readUInt32LE(4),
+        rf_day_riff: typeof track === "string" ? 0 : track.day.readUInt32LE(4),
         // Where Nighttime starts, + 1: an extern's address is never 0 (`blob/village-night.c`).
         rf_night_mode: NIGHT_WHENS.indexOf(when) + 1,
         rf_night_door_a: doorAt(0),

@@ -32,6 +32,11 @@ who took the quest, as the hall's state packets say
 - No pacts for anyone where a hunter on the quest can't have them (the
   first urgent quest not cleared, an endless hunt, a ticket delivery), or
   where the server doesn't answer within 10 seconds.
+- A hunter whose decision hasn't come 10 seconds after the vote's time ran
+  out, as the first open vote it heard of counted it, goes without pacts,
+  while the rest of the party keeps what was decided (a slow link, whose
+  late answers would otherwise hold the hunter in the window for minutes).
+  Later answers don't put the countdown back up.
 
 ## The cards
 
@@ -70,15 +75,18 @@ decision), and sends it to every voter when anything changes.
 - The host is the hunter most of the hall's state packets name as the
   quest's taker; the first to ask if none do.
 - A hunter who asks late (a slow load) joins the vote while it's open, or
-  sees the decision. One who can't have pacts, or lacks what the dealt
+  sees the decision (again, if its answer was lost). One who can't have pacts, or lacks what the dealt
   penalties need, has none, and the others' vote goes on.
 - A hunter who leaves the hall leaves the vote; a host who leaves passes it
   to the next. With no host left, the time running out decides nothing
   taken.
 - A decision is kept for 2 minutes, for a hunter who loads late (it sees the
-  cards sealed at once). A hunter who has seen it, or who wasn't on the
-  quest, asking afresh about the same quest (the party went out on it
-  again) starts a new vote.
+  cards sealed at once). A hunter on another departure than its last ask
+  named (each PACT carries the disc's number for this time out on the
+  quest), or who wasn't on the quest, asking afresh about the same quest
+  (the party went out on it again) starts a new vote. A disc from before
+  departures were numbered starts one asking afresh once it has had the
+  decision.
 - A player's PACTs are answered at most 10 a second.
 
 ## Soullink

@@ -32,7 +32,7 @@ const C = "020000000003";
 const HALL = "WHST00001/MHP2Q000";
 
 function ask(over: Partial<PactAsk> = {}): PactAsk {
-  return { quest: 1234, flags: ELIGIBLE, kinds: 0xff, votes: 0, ...over };
+  return { quest: 1234, flags: ELIGIBLE, kinds: 0xff, votes: 0, departure: 0, ...over };
 }
 
 function out(...macs: string[]): PartyMember[] {
@@ -108,12 +108,14 @@ test("readPact reads a PACT, and nothing else", () => {
   packet[HEADER + 3] = PACT_VERSION;
   view.setUint32(HEADER + 4, 0xdeadbeef, true);
   packet[HEADER + 8] = 0x7f; // bits 3-6 aren't votes
+  packet.set([0x56, 0x34, 0x12], HEADER + 9); // the departure, u24
   assert.ok(isPact(packet));
   assert.deepEqual(readPact(packet), {
     quest: 2001,
     flags: ELIGIBLE | FRESH,
     kinds: 0xdeadbeef,
     votes: 0x07,
+    departure: 0x123456,
   });
 
   assert.equal(readPact(packet.subarray(0, PACT_SIZE - 1)), undefined, "short");
@@ -405,7 +407,7 @@ test("each voter's name goes with its vote, as the hall's roster has it; none wh
   assert.deepEqual(state.names, ["Alice", ""]);
 });
 
-test("a slow load on the quest sees the decision once; asking afresh after that is the next departure", () => {
+test("a slow load on the quest sees the decision once; asking afresh after that is the next departure (a disc that doesn't number departures)", () => {
   const { pacts, tick } = setup();
   // C is out on the quest, but loads too slowly to vote.
   pacts.ask(HALL, out(A, B, C), A, ask(), A);
@@ -433,4 +435,58 @@ test("a vote of one keeps the party's penalties (PARTY) out; of two, in", () => 
     two.pacts.ask(HALL, out(A, B), B, ask({ kinds: (PARTY | 0b01) >>> 0 }), A)!.packet,
   );
   assert.equal(both.kinds, (PARTY | 0b01) >>> 0);
+});
+
+test("numbered departures: the same one asking afresh sees the decision, however late; another is a new vote, however soon", () => {
+  const { pacts, tick } = setup();
+  const fresh = (departure: number) => ask({ flags: ELIGIBLE | FRESH, departure });
+  // C is out on the quest, but loads too slowly to vote.
+  pacts.ask(HALL, out(A, B, C), A, ask({ departure: 11 }), A);
+  pacts.ask(HALL, out(A, B, C), B, ask({ departure: 21 }), A);
+  tick(GATHER_MS);
+  pacts.ask(HALL, out(A, B, C), B, ask({ departure: 21 }), A);
+  tick(VOTE_MS);
+  assert.equal(
+    read(pacts.ask(HALL, out(A, B, C), A, ask({ departure: 11 }), A)!.packet).phase,
+    DECIDED,
+  );
+  // C's first ask comes 40 s after the decision; its answer is lost, and it asks again a second later.
+  tick(40_000);
+  assert.equal(
+    read(pacts.ask(HALL, out(A, B, C), C, fresh(31), A)!.packet).phase,
+    DECIDED,
+    "a slow load",
+  );
+  tick(1000);
+  assert.equal(
+    read(pacts.ask(HALL, out(A, B, C), C, fresh(31), A)!.packet).phase,
+    DECIDED,
+    "the same departure: its answer was lost",
+  );
+  // A voter on the same departure asking afresh (its answers lost all along) sees it too.
+  assert.equal(read(pacts.ask(HALL, out(A, B, C), A, fresh(11), A)!.packet).phase, DECIDED);
+  // Not FRESH, on another departure: nothing ends (it has had a state of this round).
+  assert.equal(
+    read(pacts.ask(HALL, out(A, B, C), A, ask({ departure: 12 }), A)!.packet).phase,
+    DECIDED,
+  );
+});
+
+test("numbered departures: the party out on the same quest again soon after a decision votes again", () => {
+  const { pacts, tick } = voting();
+  pacts.ask(HALL, out(A, B), A, ask({ votes: SEALED, departure: 11 }), A);
+  tick(5000);
+  const again = read(
+    pacts.ask(HALL, out(A, B), A, ask({ flags: ELIGIBLE | FRESH, departure: 12 }), A)!.packet,
+  );
+  assert.equal(again.phase, GATHERING, "another departure, 5 s after the decision");
+});
+
+test("numbered departures: one not on the quest when it opened asking afresh is a new vote", () => {
+  const { pacts } = voting();
+  pacts.ask(HALL, out(A, B), A, ask({ votes: SEALED, departure: 11 }), A);
+  const newcomer = read(
+    pacts.ask(HALL, out(A, B, C), C, ask({ flags: ELIGIBLE | FRESH, departure: 31 }))!.packet,
+  );
+  assert.equal(newcomer.phase, GATHERING);
 });

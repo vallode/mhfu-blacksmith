@@ -225,7 +225,7 @@ the monster loses the hunter; Bleeding never does. The red health is held to
 the hunter's health, seen or not, so wounds don't heal by themselves. The
 drain counts the quest clock's ticks, so it stands still in a pause, a cut
 scene and the pact's window, and stops once the quest is over. The hunter's own hits on a living
-large monster heal a tenth of the health they take off it, up to the top of
+large monster heal an eighth of the health they take off it, up to the top of
 their health; the rest of a point is kept for the next hit, so a pellet's
 few HP count as much as a big hit's. What a hit takes is worked out as the
 game does it (and as damage numbers show it, with the same float rounding):

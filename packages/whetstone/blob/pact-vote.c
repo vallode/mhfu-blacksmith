@@ -12,7 +12,12 @@
  * socket of its own, every SEND_EVERY frames and at once when this hunter's
  * votes change, until the vote is decided; each PACT_STATE that comes back
  * is kept in `vote`. With no answer for LOST_FRAMES (no server, or one
- * without pacts), the vote is lost, and the quest has no pacts.
+ * without pacts), or no decision GRACE after the first open vote's time ran
+ * out, however many states come (a slow link, whose late states would hold
+ * the hunter in the window for minutes), the vote is lost, and this hunter's
+ * quest has no pacts. Each PACT names its departure (a frame count, never 0),
+ * so the server tells a retry whose answer was lost from the party going out
+ * on the same quest again.
  *
  * Soullink, once sealed (rf_soul_begin to rf_soul_end): the same socket
  * (kept open for LINGER frames after the vote, for the seal to take it up)
@@ -43,6 +48,8 @@
 #define VOTER 24 /* MAC [6], votes, 0, name UTF-16 [RF_VOTE_NAME] */
 #define SEND_EVERY 30   /* frames (30 a second) between PACTs: 1 s */
 #define LOST_FRAMES 300 /* frames with no answer before the vote's lost: 10 s */
+/* Frames past the first open vote's time left that a decision may take to come: 10 s, for the link. */
+#define GRACE 300
 #define OPEN_EVERY 15   /* frames between tries to open the socket */
 #define LINGER 90       /* frames the socket stays open after the vote, for Soullink: 3 s */
 #define SOCKET_BUFFER 0x400
@@ -58,6 +65,9 @@ static u16 quest;
 static u32 kinds;
 static u32 frames; /* since the last PACT */
 static u32 quiet;  /* since the last PACT_STATE */
+static u32 deadline; /* frames until the vote's lost, from its first open state; 0 before one */
+static u32 departure; /* this departure's, in PACT */
+static u32 clock;     /* frames since boot: the departures' numbers */
 static s32 sock = -1;
 static u8 own_mac[6];
 /* Soullink's part. */
@@ -81,7 +91,8 @@ struct rf_vote *rf_vote_begin(u32 q, u32 f, u32 k) {
   kinds = k;
   mine = 0;
   fresh = due = 1;
-  frames = quiet = 0;
+  frames = quiet = deadline = 0;
+  departure = (clock & 0xffffff) | 1;
   vote.phase = RF_VOTE_ASKING;
   vote.count = vote.taken = 0;
   vote.host = vote.me = RF_VOTE_NOBODY;
@@ -141,7 +152,7 @@ static void send(void) {
   p[RF_LINK_HEADER + 2] = (u8)(flags | (fresh ? FRESH : 0));
   p[RF_LINK_HEADER + 3] = VERSION;
   out[(RF_LINK_HEADER + 4) / 4] = kinds;
-  out[(RF_LINK_HEADER + 8) / 4] = mine;
+  out[(RF_LINK_HEADER + 8) / 4] = mine | departure << 8;
   rf_net_send(sock, beacon, NET_PORT_PACTS, out, RF_LINK_HEADER + BODY);
   frames = 0;
   due = 0;
@@ -189,7 +200,14 @@ static void take(const u8 *in, s32 length) {
   vote.count = (u8)count;
   vote.seed = get32(in + RF_LINK_HEADER + 4);
   vote.kinds = get32(in + RF_LINK_HEADER + 8);
-  vote.left = (u16)((in[RF_LINK_HEADER + 12] | (u32)in[RF_LINK_HEADER + 13] << 8) * 3); /* tenths of a second to frames */
+  /* Tenths of a second to frames; the first open state sets the deadline, which a late one can't put off. */
+  u32 left = (in[RF_LINK_HEADER + 12] | (u32)in[RF_LINK_HEADER + 13] << 8) * 3;
+  if (phase == RF_VOTE_OPEN && !deadline) deadline = left + GRACE;
+  if (deadline) {
+    const u32 most = deadline > GRACE ? deadline - GRACE : 0;
+    if (left > most) left = most;
+  }
+  vote.left = (u16)left;
   vote.taken = in[RF_LINK_HEADER + 14] & 7;
   vote.host = in[RF_LINK_HEADER + 15] < count ? in[RF_LINK_HEADER + 15] : RF_VOTE_NOBODY;
   vote.me = RF_VOTE_NOBODY;
@@ -249,6 +267,7 @@ static void soul_tick(void) {
 
 static void tick(u8 *ctrl) {
   (void)ctrl;
+  clock++;
   /* Decided: the vote's done with the socket, which Soullink keeps if it's sealed, or soon is. */
   if (asking && over()) {
     asking = 0;
@@ -260,7 +279,7 @@ static void tick(u8 *ctrl) {
     return;
   }
   if (vote.left) vote.left--;
-  if (++quiet > LOST_FRAMES || !rf_net_up()) {
+  if (++quiet > LOST_FRAMES || (deadline && !--deadline) || !rf_net_up()) {
     vote.phase = RF_VOTE_LOST;
     close_socket();
     return;

@@ -156,9 +156,9 @@
  */
 #define CM_SKILLS 0x11e0
 #define CM_OWNER 0x1214 /* its hunter */
-/* The Comrade's skills, by bit. */
+/* The Comrade's skills, by bit (CS_FAINT: faster heal ticks while down or resting). */
 enum {
-  CS_HEAL_HORN = 1, CS_DEMON_HORN, CS_ARMOR_HORN, CS_BARREL, CS_ROB = 7, CS_HYPERDRIVE = 9,
+  CS_HEAL_HORN = 1, CS_DEMON_HORN, CS_ARMOR_HORN, CS_BARREL, CS_FAINT, CS_ROB = 7, CS_HYPERDRIVE = 9,
   CS_FIRE = 10, CS_WATER, CS_THUNDER, CS_ICE, CS_DRAGON, CS_PARALYSIS, CS_POISON, CS_SLEEP,
   CS_ELEMENT_UP, CS_STATUS_UP, CS_BIG_HEAL_HORN, CS_HEALTH_UP, CS_AFFINITY = 24, CS_BOMB_UP = 25
 };
