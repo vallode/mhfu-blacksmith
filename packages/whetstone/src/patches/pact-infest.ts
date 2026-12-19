@@ -36,7 +36,6 @@ import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import { questTier } from "../game/tiers.js";
 import { RECORD, SPECIES } from "./pact-added.js";
-import { findSpawn } from "./overrun.js";
 
 export const INFEST_MAGIC = 0x324e4950; // "PIN2"
 export const INFEST_MAPS = 64;
@@ -261,15 +260,11 @@ export function encodeInfest(
   return out;
 }
 
-/** Everything Infested takes on this disc: its table and the game's spawn; or why not. */
+/** Infested's table on this disc. The game's spawn it takes too, `rf_pact_spawn_fn`, comes from pact.ts. */
 export function prepareInfest(
   game: GameData,
   edits: Pick<Edits, "questNow">,
-): { data: Record<string, Buffer> } | string {
-  const spawn = findSpawn(game);
-  if (typeof spawn === "string") return spawn;
-  const fn = Buffer.alloc(4);
-  fn.writeUInt32LE(spawn);
+): { data: Record<string, Buffer> } {
   const { donors, targets } = infestTables(game, edits);
-  return { data: { rf_pact_infest: encodeInfest(donors, targets), rf_pact_spawn_fn: fn } };
+  return { data: { rf_pact_infest: encodeInfest(donors, targets) } };
 }

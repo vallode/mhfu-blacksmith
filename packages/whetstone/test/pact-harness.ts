@@ -194,11 +194,13 @@ export const setRapidFound = (found: boolean) => {
   rapidFound = found;
 };
 
-/** The Added monster's tables, track call, start spawn and default buffer for the quests built next; none by default. */
+/** The Added monster's tables, track call, start spawn, the game's spawn and default buffer for the quests built next; none by default. */
 let addedSetup: {
   data: Buffer;
   tracks: number;
   start: number;
+  /** The game's spawn, `rf_pact_spawn_fn`, which Infested's setup may give too. */
+  spawn: number;
   buf: number;
   /** endless.c's and overrun.c's "is it under way", as addresses a test stubs. */
   others?: { rf_endless_on?: number; rf_overrun_on?: number };
@@ -287,9 +289,9 @@ export function quest(
         rf_pact_tracks_fn: encodeOptionalFn(addedSetup.tracks),
         rf_pact_start_fn: encodeOptionalFn(addedSetup.start),
       }),
-      ...(infestSetup && {
-        rf_pact_infest: infestSetup.data,
-        rf_pact_spawn_fn: encodeOptionalFn(infestSetup.spawn),
+      ...(infestSetup && { rf_pact_infest: infestSetup.data }),
+      ...((addedSetup || infestSetup) && {
+        rf_pact_spawn_fn: encodeOptionalFn(addedSetup?.spawn || infestSetup?.spawn || null),
       }),
     },
   });
