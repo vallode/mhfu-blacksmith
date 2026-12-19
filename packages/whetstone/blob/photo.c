@@ -33,6 +33,13 @@
  * scroll it by the photo camera's turn. The other ambient effects (animated
  * textures) stay frozen, like the hunters, monsters and their effects.
  *
+ * The attacks' effects (a Plesioth's beam) are drawn paused too, but an effect's draw queues a
+ * model only while its "drawn" bit is clear, and sets it after unless the game is paused; the
+ * effect's update clears it on the models still to show. The pause skips the update, so the
+ * bits the last frame's draw set stay and the effects vanish, in the game's own pause as well.
+ * Starting in a quest, photo mode runs their update once (a frame on for them), which clears
+ * the bits; the paused draws leave them clear, so the effects stay in the photo.
+ *
  * Town: lobby_task's play update doesn't look at the pause byte. Its calls
  * that move anything or draw the HUD come through hook 8 (rf_photo_town has
  * what they call), and photo mode skips them, leaving the ones that draw the
@@ -104,6 +111,10 @@ extern u8 *const rf_ambient[]; /* the global holding the stage's ambient effects
 extern const u8 rf_ambient_list[];
 extern const u8 rf_ambient_next[];
 extern const u8 rf_ambient_slot[];
+/* The global holding the attacks' effects' manager, and their update (game_task); weak: 0 where
+ * not found, and they vanish while photo mode is on, as in the game's pause. */
+__attribute__((weak)) extern u8 *const rf_photo_effects[];
+__attribute__((weak)) extern const u8 rf_photo_effects_update[];
 /* A constant, not an address: the disc's choice + 1 (an extern's address is never 0). */
 extern const u8 rf_photo_mode[];
 /* What the town's play update calls that photo mode skips, its frame (tick(town)) first; 0s where
@@ -324,6 +335,13 @@ static void put_back_angles(u8 *effect) {
   }
 }
 
+/* The attacks' effects' update, once, so the models the last frame's draw hid show again. */
+static void show_effects(void) {
+  if (!rf_photo_effects_update) return; /* found with rf_photo_effects, or neither */
+  u8 *manager = *rf_photo_effects;
+  if (rf_in_ram_words(manager)) ((void (*)(u8 *))rf_photo_effects_update)(manager);
+}
+
 static void write_camera(u8 *r) {
   float *e = (float *)(r + EYE), *t = (float *)(r + TARGET);
   float *ve = (float *)(r + VIEW_EYE), *vt = (float *)(r + VIEW_TARGET);
@@ -354,6 +372,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
   if (save[PAUSE] != PAUSED) return; /* the game didn't pause: online */
   save[PAUSE] = PHOTO;
   in_town = town_now;
+  if (!in_town) show_effects();
   const u32 *words = (const u32 *)(r + EYE);
   for (u32 k = 0; k < 8; k++) kept[k] = words[k];
   words = (const u32 *)(r + VIEW_EYE);

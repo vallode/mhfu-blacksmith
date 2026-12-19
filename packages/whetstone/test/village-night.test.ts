@@ -33,6 +33,7 @@ const NIGHT_FOG_RED = 0x04;
 const PALETTE_AT = 64;
 const IMAGE_BYTES = 128;
 
+const ADD_SETTING = 0x08900010;
 const LIST_GLOBAL = 0x089cc000;
 const CAMERA_GLOBAL = 0x089cbbe4;
 const DRAW_TARGET = 0x0884bb58;
@@ -265,7 +266,7 @@ function makeSyntheticSt139Pac(
   };
 }
 
-function setupRuntime() {
+function setupRuntime(mode = 1) {
   const g = bootBlob({
     objects: villageNightObjects(),
     externs: {
@@ -287,6 +288,8 @@ function setupRuntime() {
       rf_night_riff: NIGHT_FILE.readUInt32LE(4),
       rf_day_riff: DAY_FILE.readUInt32LE(4),
       ...IO,
+      rf_add_setting: ADD_SETTING,
+      rf_night_mode: mode,
       rf_night_door_a: DOOR_A,
       rf_night_door_b: DOOR_B,
     },
@@ -308,6 +311,11 @@ function setupRuntime() {
   const { cpu, blob } = g;
   const hooks = g.hooks!;
   cpu.native.set(SCHOOL_ALLOC_TARGET, () => SCHOOL_BUF);
+  let nighttime = 0;
+  cpu.native.set(ADD_SETTING, (c) => {
+    nighttime = c.reg[4]! >>> 0;
+    return 0;
+  });
   for (const t of [LIGHTS_A_TARGET, LIGHTS_B_TARGET]) {
     cpu.native.set(t, (c) => {
       const at = c.u32(LIST_GLOBAL);
@@ -364,9 +372,10 @@ function setupRuntime() {
 
   // Initialize blob runtime with a fresh save (reason 0 = load save).
   g.init();
+  const setting = () => nighttime;
   const nightFlagOffset = blob.symbols.get("rf_village_night_roll") ? RF_SAVE_DATA : 0;
   assert.ok(nightFlagOffset > 0);
-  return { cpu, blob, hooks, music, disc, reads };
+  return { cpu, blob, hooks, music, disc, reads, setting };
 }
 
 test("findInitStagePac finds lobby_task's stage pack init call across load bases", () => {
@@ -486,6 +495,63 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
   assert.equal(cpu.u8(tex37Pal0), 0);
   assert.equal(cpu.u8(tex37Pal0 + 1), 0);
   assert.equal(cpu.u8(tex37Pal0 + 2), 0);
+});
+
+for (const [mode, name, expected] of [
+  [2, "night", NIGHT_FOG_RED],
+  [3, "day", undefined],
+] as const) {
+  test(`village-night.c keeps Pokke Village at ${name} whatever the roll or the save says`, () => {
+    const { cpu, blob, hooks } = setupRuntime(mode);
+    const initPacStub = hooks.calls[2]!;
+    const rollFn = blob.symbols.get("rf_village_night_roll")!;
+    // Before any roll, with the save's flag clear, and after many rolls: always the same.
+    for (let i = 0; i < 20; i++) {
+      if (i > 0) {
+        cpu.setU32(SAVE, i * 137);
+        cpu.call(rollFn, []);
+      }
+      const { pac, lgtOff } = makeSyntheticSt139Pac();
+      cpu.write(PAC_ADDR, pac);
+      cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+      cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+      if (expected === undefined) {
+        assert.notEqual(
+          cpu.u8(PAC_ADDR + lgtOff + 2),
+          NIGHT_FOG_RED,
+          `roll ${i}: the pack stays day`,
+        );
+      } else {
+        assert.equal(cpu.u8(PAC_ADDR + lgtOff + 2), expected, `roll ${i}: the pack is night`);
+      }
+    }
+  });
+}
+
+test("village-night.c's Nighttime setting switches it in game, over the disc's, and the village follows", () => {
+  const { cpu, hooks, setting } = setupRuntime(1);
+  const initPacStub = hooks.calls[2]!;
+  const at = setting();
+  assert.ok(at, "it adds its setting");
+  const [get, set, count] = [cpu.u32(at + 16), cpu.u32(at + 20), cpu.u32(at + 12)];
+  assert.equal(count, 3);
+  assert.equal(cpu.call(get, []), 0, "the disc's choice to start");
+  const night = () => {
+    const { pac, lgtOff } = makeSyntheticSt139Pac();
+    cpu.write(PAC_ADDR, pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    return cpu.u8(PAC_ADDR + lgtOff + 2) === NIGHT_FOG_RED;
+  };
+  cpu.call(set, [1]);
+  assert.equal(cpu.u8(saved("night_when", SAVE)), 2);
+  assert.equal(cpu.call(get, []), 1);
+  assert.ok(night(), "always night");
+  cpu.call(set, [2]);
+  assert.equal(cpu.u8(saved("night_when", SAVE)), 3);
+  assert.ok(!night(), "always day");
+  cpu.call(set, [0]);
+  assert.equal(cpu.call(get, []), 0);
 });
 
 test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfield+moon in Pokke Village, and stars-only in House", () => {

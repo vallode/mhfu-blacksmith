@@ -5,7 +5,7 @@ import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { bootBlob } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const HAS_SKILL = 0x088d6a1c;
 const STATUS_BUILDUP = 0x09c44f08;
@@ -25,7 +25,6 @@ const CTRL = 0x09b82000;
 const BOMB1 = 0x09b83000;
 const BOMB2 = 0x09b83100;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 const PART = 2;
 
 const NAMES = [
@@ -109,7 +108,10 @@ function world() {
   g.init();
   const own = (name: string) => {
     const k = at(name);
-    cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+    {
+      const b = perkSaveBit(k);
+      cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+    }
   };
   const quick = (tool: number) => {
     cpu.setU16(HUNTER + 0x694, tool);

@@ -185,7 +185,9 @@ function emitSlot(
       }));
 
     const [primaryRecipe] = createByEquipId.get(armor.index) ?? [];
-    const createMats = primaryRecipe ? resolveMaterials(primaryRecipe.craft, names) : [];
+    const createMats = primaryRecipe
+      ? resolveMaterials(primaryRecipe.craft, names, primaryRecipe.keys)
+      : [];
 
     out.push({
       id: armor.index,

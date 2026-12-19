@@ -338,7 +338,17 @@ perks' skills set in its bits: Thick Fur the Health Up skill, Sharp Claws
 Affinity Attack, Hyperdrive, Blast Paws Bomb Strength Up, Big Barrel Large
 Barrel-Bomb, Element Attack Up, Abnormal Status Up, Sticky Paws and Cat
 Burglar Rob 'em Blind, and Comrade's Bell grants the faint recovery skill
-(bit 0x20). Comrade Attack Up and Defense Up answer the game's
+(bit 0x20). A comrade that has learned one of those skills itself gets a
+second helping from its perk instead, per comrade (with Second Comrade, each
+is judged by its own record): Thick Fur its health x1.2 again and Hyperdrive
+its speed x1.25 again (both set once, the quest frame after it starts), Big
+Barrel its large bomb chance and Sharp Claws its critical chance twice (at
+most 100%), Element Attack Up and Abnormal Status Up its element or status
+x1.125 again, Blast Paws half its strong bombs' blast again (x1.5 on the
+skill's x1.5), Comrade's Bell its heal tick from 14 to 10 frames down and
+from 7 to 5 resting, and Sticky Paws the steal chances x1.5, on top of Cat
+Burglar's x2 (at most 90%), when the first comrade along knows Rob 'em
+Blind. Comrade Attack Up and Defense Up answer the game's
 `has_skill(owner, 0xC0)` and `has_skill(owner, 0xC1)`, so the game adds +40
 attack and +60 defense as for the armor skills. Comrade's Bell shortens a
 faint: the comrade's heal timer (its +0x15FC, in the state machine's state 4) ticks every 14 frames instead of 20 while skill bit 0x20 is set, so a

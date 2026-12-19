@@ -94,6 +94,8 @@ describe("earliestSources", () => {
       quest("guild", "low-rank", 3, [], ["Congalala"]),
       quest("guild", "low-rank", 1, [], ["Cephadrome"]),
       quest("village", null, 1, [], ["Congalala"], { goal: "Deliver 10 Mushrooms" }),
+      // High Rank ★9's urgent counts as G Rank's first star, but isn't a G Rank hunt.
+      quest("guild", "high-rank", 9, [], ["Hypnocatrice"], { urgent: true }),
       training(21001, "Yian Kut-Ku", ["Kut-Ku Coin", "Blackbelt Ticket"]),
       training(21002, "Congalala", ["Congalala Coin", "Blackbelt Ticket"]),
       training(21011, "Cephadrome", ["Cephadrome Coin"]),
@@ -167,6 +169,36 @@ describe("earliestSources", () => {
     assert.deepEqual(at("low-rank", 6), { rank: "high-rank", stars: 6 });
     assert.deepEqual(at("high-rank", 9), { rank: "g-rank", stars: 9 });
     assert.deepEqual(at("g-rank", 11), { rank: "g-rank", stars: 11 });
+  });
+
+  it("gives an urgent quest's monsters at its own rank, not the next star's", () => {
+    // Village ★6's urgent Rathalos counts as High Rank ★6, but it's a Low Rank Rathalos.
+    const rathalos: MonsterLike[] = [
+      {
+        name: "Rathalos",
+        drops: {
+          "low rank": { carve: [{ name: "Rathalos Shell" }] },
+          "high rank": { carve: [{ name: "Rathalos Carpace" }] },
+          "g rank": { carve: [{ name: "Rathalos Ruby" }] },
+        },
+      },
+    ];
+    const w = world(
+      [
+        quest("village", "low-rank", 6, [], ["Rathalos"], { urgent: true }),
+        quest("village", null, 5, [], ["Rathalos"], { urgent: true }),
+        quest("guild", "high-rank", 9, [], ["Rathalos"], { urgent: true }),
+        quest("guild", "high-rank", 8, [], ["Rathalos"]),
+        quest("village", "high-rank", 9, [], ["Rathalos"]),
+      ],
+      { monsters: rathalos },
+    );
+    // A village quest without a rank is low rank: its urgent ★5 is the low-rank source.
+    assert.deepEqual(tierOf(w, "rathalos shell"), { rank: "low-rank", stars: 6 });
+    assert.deepEqual(tierOf(w, "rathalos carpace"), { rank: "high-rank", stars: 8 });
+    assert.deepEqual(tierOf(w, "rathalos carpace", "village"), { rank: "high-rank", stars: 9 });
+    // High Rank ★9's urgent counts as G Rank's first star, with High Rank drops.
+    assert.equal(tierOf(w, "rathalos ruby"), undefined);
   });
 
   it("holds a quest back behind the urgent quest it requires", () => {

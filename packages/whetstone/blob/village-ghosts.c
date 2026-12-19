@@ -71,6 +71,8 @@ extern u8 *const rf_ghost_town[];          /* the global holding the town object
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+/* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y), gets its mark. */
+__attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y);
 /* link.c's. */
 void rf_link_init(void);
 void rf_link_frame(void);
@@ -1159,7 +1161,7 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
 #define VERTEX_TYPE 0x1122
 #define TO_S16 128.0f
 #define FROM_S16 256.0f /* the GE reads an s16 position as 1/32768 */
-#define COPY_WORDS 15
+#define COPY_WORDS 16
 #define NEAREST -60.0f /* a copy in front of the camera, which looks down -z */
 /* Outside the view's sides (a little wider than the game's, and a hunter's size more): not drawn. */
 #define SIDE 1.0f
@@ -1473,6 +1475,8 @@ static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale)
     dx *= scale / l;
     dz *= scale / l;
   }
+  /* Whose it is, for 60 FPS: without it the copies are one model drawn many times. */
+  *o++ = RF_FRAME_TAG(s);
   /* Model +z faces the way the peer moves: rows x = (dz, 0, -dx), y, z = (dx, 0, dz). */
   *o++ = cmd(0x3a, 0);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dz * V[r] - dx * V[8 + r]);
@@ -1950,6 +1954,7 @@ static void copy_tags(u8 *hud) {
     rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
     hud[PRINTER_COLOUR] = colour;
     rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
+    if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], macs[k], x, y);
   }
   hud[PRINTER_COLOUR] = pen;
 }

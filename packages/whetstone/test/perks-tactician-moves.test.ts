@@ -5,7 +5,7 @@ import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { HUD, SAVE, bootBlob } from "./game.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const HUD_UPDATE = 0x0890e120;
 const PAD_READ = 0x0890e124;
@@ -21,7 +21,6 @@ const EM_CHUNKS = 0x09b80000;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 /** The game's pause: 1 its own, 2 stopped (the pact's window, photo mode). */
 const PAUSE = SAVE + 0x6af1a;
-const PERKS = saved("perks");
 /** The calls before the tactician track: the talk, the map and the seven Nerve checks. */
 const BEFORE = 9;
 const TACTICIAN_SITE = FIRST_CALL_SITE + BEFORE;
@@ -106,7 +105,10 @@ function world() {
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   /** A monster in `slot`, active and large and (by default) in the hunter's area. */

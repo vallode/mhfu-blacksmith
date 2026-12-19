@@ -13,7 +13,8 @@
  * what they expect. Hall equipment's first version did, and the farm's and the
  * hall's Item Box crashed (`hall-equipment.ts`). `fucompleteClashes` finds
  * any word Whetstone changed that FUComplete writes, for the log, where
- * `pnpm check:discs` fails on it.
+ * `pnpm check:discs` fails on it, unless the change is FUComplete's own
+ * data bytes (`FUC_HORN_ROWS`), which it writes again to the same effect.
  */
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import type { Edits } from "../edits.js";
@@ -28,6 +29,23 @@ export const isFuComplete = (vanillaEboot: Buffer): boolean => vanillaEboot.incl
 /** The words at `at` + each of `bytes` (byte offsets; a byte's word counts). */
 const words = (at: number, ...bytes: number[]) => bytes.map((b) => (at + b) & ~3);
 const run = (at: number, n: number) => Array.from({ length: n }, (_, k) => at + k * 4);
+
+/**
+ * The data bytes FUComplete writes into the Hunting Horn's rows of
+ * `game_task` (51) as it loads ("Fix HH poke MV"): offsets from `at` and
+ * their values, always the same. `horn.ts` writes these too.
+ */
+export const FUC_HORN_ROWS = {
+  at: 0x09bf7900,
+  bytes: [
+    [0x02, 31], // the first swing's motion value, 27
+    [0x14, 18], // its KO, 15
+    [0x1a, 31], // the second swing's motion value
+    [0x2c, 18], // its KO
+    [0x39, 2], // the first poke's kind, 1: a tail cut's, not KO and exhaust
+    [0x51, 2], // the second poke's
+  ] as readonly (readonly [number, number])[],
+};
 
 /** Each overlay's words FUComplete writes as it loads, by DATA.BIN index. */
 export const FUCOMPLETE_LOAD_WRITES: ReadonlyMap<number, readonly number[]> = new Map([
@@ -55,13 +73,22 @@ export const FUCOMPLETE_LOAD_WRITES: ReadonlyMap<number, readonly number[]> = ne
       ...words(0x09a9cba4, 0, 4),
       ...words(0x09a630c0, 0, 4),
       ...words(0x09ac3148, 0, 4, 8, 0xc, 0x7c, 0x80, 0x84, 0x88),
-      ...run(0x09bac0b8, 10),
-      ...words(0x09bf7900, 2, 0x14, 0x1a, 0x2c, 0x39, 0x51),
+      ...run(0x09bac0b8, 10), // the notes routine, all ten words
+      ...words(FUC_HORN_ROWS.at, ...FUC_HORN_ROWS.bytes.map(([at]) => at)),
     ],
   ],
   // ChallengeQuestsAddr1 and 2.
   [53, words(0x09a5ef1c, 0).concat(words(0x09a69514, 0))],
 ]);
+
+/** The game's word `word` at `at` of `game_task` with FUComplete's bytes in it, if any are there. */
+function withFucBytes(word: number, at: number): number {
+  for (const [offset, value] of FUC_HORN_ROWS.bytes) {
+    const k = FUC_HORN_ROWS.at + offset - at;
+    if (k >= 0 && k < 4) word = (word & ~(0xff << (k * 8))) | (value << (k * 8));
+  }
+  return word >>> 0;
+}
 
 /** Each word Whetstone changed that FUComplete's loader writes, as `index:address`. */
 export function fucompleteClashes(game: GameData, edits: Edits): string[] {
@@ -83,10 +110,12 @@ export function fucompleteClashes(game: GameData, edits: Edits): string[] {
       // Outside the file, the list is wrong for this disc and can't be checked: said as a clash.
       if (!inside(before.reader.buf, at) || !inside(after.reader.buf, at)) {
         out.push(`${name} (not in the file)`);
-      } else if (
-        before.reader.buf.readUInt32LE(at - base) !== after.reader.buf.readUInt32LE(at - base)
-      ) {
-        out.push(name);
+      } else {
+        const was = before.reader.buf.readUInt32LE(at - base);
+        const now = after.reader.buf.readUInt32LE(at - base);
+        if (was !== now && (index !== 51 || now !== withFucBytes(was, at))) {
+          out.push(name);
+        }
       }
     }
   }

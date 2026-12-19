@@ -61,6 +61,8 @@ typedef signed char s8;
 #define RF_SAVE_MORE_CARD 93 /* its card's number, for the summary and table entry */
 #define RF_HUNTS_CARD 90     /* hunt-log.c's first, and the first the game no longer keeps: KEPT_CARDS */
 #define RF_SAVE_MORE_MAGIC 0x32534652 /* "RFS2" */
+/* Guild perks' save bits past the first 256 (rf_save_data.perks_more): 32 each */
+#define RF_PERKS_MORE 4
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24
 #define RF_FELYNES 13     /* Comrade records */
@@ -110,7 +112,8 @@ struct rf_save_data {
   u8 item_set_amounts[RF_ITEM_SETS][RF_POUCH_SLOTS];
   /* and each set's name, empty for "Set 1" and so on */
   char item_set_names[RF_ITEM_SETS][RF_ITEM_SET_NAME];
-  /* Guild perks (perks.c): a bit per perk owned, by its place in the tree */
+  /* Guild perks (perks.c): a bit per perk owned, by its perk_bit (perks-chart.h); bits 256 on are
+   * in perks_more */
   u32 perks[8];
   /* Guild perks' gates (perks-gates.c): quest clears counted from now on */
   u16 gate_area[7];  /* by charted area, day and night together */
@@ -270,6 +273,12 @@ struct rf_save_data {
   u32 pact_round;
   /* Decoration names (decoration-names.c): 1 while the smithy's decoration lists show skills, not names */
   u8 deco_skills;
+  /* 60 FPS (frames60.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 frames60;
+  /* Guild perks (perks.c): perk_bit's bits 256 on, a bit per perk owned, as `perks` */
+  u32 perks_more[RF_PERKS_MORE];
+  /* Nighttime (village-night.c): 1 sometimes, 2 always night, 3 always day; 0 for the disc's */
+  u8 night_when;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -387,6 +396,9 @@ RF_SAVE_AT(lost_stamina, 3683);
 RF_SAVE_AT(camera_through, 3684);
 RF_SAVE_AT(pact_round, 3688);
 RF_SAVE_AT(deco_skills, 3692);
+RF_SAVE_AT(frames60, 3693);
+RF_SAVE_AT(perks_more, 3696);
+RF_SAVE_AT(night_when, 3712);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -1147,5 +1159,15 @@ static inline int rf_smithy_improve_box(const u8 *smithy) {
 }
 #define RF_HINT_TEXT_X_SELECT 22
 void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text);
+
+/*
+ * 60 FPS (frames60.c) tells one model from another, between two frames'
+ * display lists, by a no-op command in front of its world matrix: this, of
+ * something the model keeps from frame to frame, such as its own address. The
+ * game's models get theirs from frames60.c; code that writes a world matrix
+ * itself writes its own, as the word before the matrix's command.
+ */
+#define RF_FRAME_TAG_BIT 0x00800000u
+#define RF_FRAME_TAG(of) (RF_FRAME_TAG_BIT | (((u32)(of) >> 2) & (RF_FRAME_TAG_BIT - 1)))
 
 #endif

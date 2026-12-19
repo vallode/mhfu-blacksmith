@@ -45,6 +45,8 @@ References:
 
 - **Materials** (`create_mats`, `improve_mats`, `alternative_create_mats`):
   `{ "item": 202, "amount": 2, "type": "ore", "color": "gray" }` (202 is Iron Ore).
+  An armor recipe's key materials also have `"key": true`: the smithy lists
+  the piece once the hunter has found every key.
 - **Upgrades:** `improve_from: 3` (or a list), `improve_to: [52, 275]`, in
   the weapon's own table.
 - **Drops:** `{ "item": 523, "amount": 1, "chance": "4%" }`. `amount` is

@@ -1,7 +1,9 @@
 /*
  * Left-handed (the hunter.leftHanded option, and a setting in Whetstone's START
  * menu entry) shares this file's hold on the hunter's draw: when it's on, the
- * hunter is drawn mirrored, left to right, in the quest. See "Left-handed" below.
+ * player's hunter is mirrored, left to right, in town and in a quest: their
+ * bones, so the weapon, its hits and what follows it are mirrored with them.
+ * See "Left-handed" below.
  *
  * Hunter silhouette (the hud.silhouette option, and a setting in Whetstone's
  * START menu entry): in a quest, the part of the player's own hunter that's
@@ -42,6 +44,8 @@ extern const u8 rf_silhouette_mode[];
 extern const u8 rf_silhouette_hand[];
 /* The town HUD's layer-11 draw, the target of the call that gives us the town's hunter (1 for none). */
 extern const u8 rf_silhouette_town[];
+/* A hunter's skeleton update, skeleton(hunter): the target of the call that runs it each frame. */
+extern const u8 rf_silhouette_skeleton[];
 
 /* The colours, as the GE takes them: blue, green, red. */
 #define CHOICES 6
@@ -63,10 +67,6 @@ struct node {
   float depth; /* from the camera */
 };
 #define DRAW 3 /* its draw's place in the vtable */
-
-
-/* Hunter fields for detecting roll/evade animations (perks-bare-isle.c, perks-motion.c). */
-#define HUNTER_RUNNING 0xbc  /* u16, bit 0: the animator is playing a motion */
 
 /* The projection, 4 × 4: the term its depth comes from, with the point's own. */
 #define PROJECTION_DEPTH 0xc38
@@ -205,62 +205,91 @@ static u32 *copy(u32 *out) {
  */
 /* The GE's front-face command: 0 the game's winding, 1 the other way round. */
 #define FRONT_FACE 0x9b000000
-#define WORLD_NUMBER 0x3a000000
-#define WORLD_DATA 0x3b
-#define SIGN 0x800000 /* a matrix word is a float's top 24 bits: its sign is the highest of those */
 
-/* Whether the commands recorded last were mirrored, so the silhouette's copies are too. */
+/*
+ * Left-handed. A hunter's skeleton update (`rf_silhouette_skeleton`) animates
+ * their bones, then works out each bone's matrices from the root down: in the
+ * model's own space (+0x90), in the world's (+0xD0, the model's times the
+ * hunter's world matrix at hunter + 0x10) and the one the draw skins the mesh
+ * with (+0x50, the bone's inverse bind pose at +0x10 times the model's). Right
+ * after it, the player's hunter has the x axis of each bone's model matrix
+ * turned round (its first column), and the other two worked out again from
+ * it: the whole hunter is mirrored about their own middle. Everything after
+ * reads these bones: the draw, the weapon (which hangs from a hand's or the
+ * back's), where its hits land and its trail. A mirror turns triangles inside
+ * out, so the hunter's draw has the front face the other way round.
+ */
+struct bone {
+  const void *vtable;
+  u8 pad4[0xc];
+  float bind[16];  /* +0x10: the inverse bind pose */
+  float skin[16];  /* +0x50 */
+  float model[16]; /* +0x90 */
+  float world[16]; /* +0xd0 */
+  u8 pad110[0x38];
+  struct bone *next;  /* +0x148: the next of its parent's children */
+  struct bone *child; /* +0x14c: its first child */
+};
+#define MODEL 0x80          /* the hunter's model */
+#define MODEL_SKELETONS 0x110 /* its skeletons' roots */
+#define MODEL_COUNT 0x120     /* u16: how many */
+#define MAX_SKELETONS 4
+#define MAX_DEPTH 32 /* a hunter's tree is 21 bones */
+#define MAX_BONES 64  /* a skeleton's */
+
+static void multiply(float *out, const float *a, const float *b) {
+  for (u32 r = 0; r < 16; r += 4)
+    for (u32 c = 0; c < 4; c++)
+      out[r + c] = a[r] * b[c] + a[r + 1] * b[4 + c] + a[r + 2] * b[8 + c] + a[r + 3] * b[12 + c];
+}
+
+static u32 bones_left;
+static void mirror(struct bone *b, const float *world, u32 depth) {
+  for (; b && bones_left && depth < MAX_DEPTH; b = b->next) {
+    bones_left--;
+    for (u32 r = 0; r < 16; r += 4) b->model[r] = -b->model[r];
+    multiply(b->world, b->model, world);
+    multiply(b->skin, b->bind, b->model);
+    mirror(b->child, world, depth + 1);
+  }
+}
+
+static u8 *mine;    /* the player's hunter, from the HUD: in a quest's frame, or town's draw */
+static u8 *flipped; /* the hunter whose bones are mirrored: mine, when left-handed */
+/*
+ * With no town call found, only a quest's frame gives `mine` (every frame, its pauses and
+ * menus too): past a few scenes drawn without it the quest is over, and the hunter at that
+ * address in town may not be ours. These count them.
+ */
+static u32 unseen;
+#define STALE 4
+
+/* Hook 8's call of a hunter's skeleton update. */
+static void skeleton(struct rf_menu *m) {
+  u8 *const h = (u8 *)m->args[0];
+  if (h != mine || !left_handed()) {
+    /* The game's update has just made their bones its own again. */
+    if (h == flipped) flipped = 0;
+    return;
+  }
+  rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
+  m->handled = 1;
+  m->result = 0;
+  u8 *const model = h + MODEL;
+  const u32 count = *(const u16 *)(model + MODEL_COUNT);
+  for (u32 k = 0; k < count && k < MAX_SKELETONS; k++) {
+    bones_left = MAX_BONES;
+    mirror(((struct bone **)(model + MODEL_SKELETONS))[k], (const float *)(h + 0x10), 0);
+  }
+  flipped = h;
+}
+
+/* Whether the hunter just drawn was mirrored, so the silhouette's copies are too. */
 static u32 mirrored;
-
-/*
- * Roll / evade animations (rolls, side-rolls, sidesteps, dives) move or tilt the
- * hunter sideways in model space; mirroring them flips left and right. Skip
- * mirroring while a roll is playing: the game sets HUNTER_IFRAMES when one
- * starts, and the same (group, action) keeps running until the motion ends.
- */
-static const struct node *roll_hunter;
-static u8 roll_group, roll_action;
-
-static u32 rolling(const struct node *h) {
-  if (!in_quest) {
-    roll_hunter = 0;
-    return 0;
-  }
-  const u8 *p = (const u8 *)h;
-  if (*(const u16 *)(p + HUNTER_IFRAMES)) {
-    roll_hunter = h;
-    roll_group = p[UNIT_ACTION_GROUP];
-    roll_action = p[UNIT_ACTION];
-    return 1;
-  }
-  if (h == roll_hunter) {
-    if (p[UNIT_ACTION_GROUP] == roll_group && p[UNIT_ACTION] == roll_action &&
-        (*(const u16 *)(p + HUNTER_RUNNING) & 1)) {
-      return 1;
-    }
-    roll_hunter = 0;
-  }
-  return 0;
-}
-
-/*
- * Left-handed: the hunter's own commands are what the game would make, with the
- * x axis of each world matrix (its first three words, in a matrix's 12) turned
- * round: the bones are in the model's space, so the whole hunter, with the
- * weapon on its joint, is mirrored about their own middle. A mirror turns
- * triangles inside out, so the front face is the other way round for them.
- */
-static void mirror(u32 *from, u32 *to) {
-  for (u32 *c = from; c < to; c++) {
-    if (*c != WORLD_NUMBER) continue;
-    u32 *d = c + 1;
-    for (u32 k = 0; k < 3 && d < to && *d >> 24 == WORLD_DATA; k++, d++) *d ^= SIGN;
-  }
-}
 
 static void draw_hunter(void) {
   struct node *h = hunter;
-  mirrored = left_handed() && !rolling(h);
+  mirrored = (u8 *)h == flipped;
   if (mirrored) {
     u32 *out = *rf_silhouette_list;
     *out++ = FRONT_FACE | 1;
@@ -270,7 +299,6 @@ static void draw_hunter(void) {
   ((void (*)(struct node *))h->vtable[DRAW])(h);
   commands_end = *rf_silhouette_list;
   if (mirrored) {
-    mirror((u32 *)commands, (u32 *)commands_end);
     u32 *out = *rf_silhouette_list;
     *out++ = FRONT_FACE;
     *rf_silhouette_list = out;
@@ -342,21 +370,36 @@ static struct node last = {last_vtable, 0, 0, 0.0f};
 
 /* The scene's draw: puts our objects among the solid things, in the hunter's place and last. */
 static void scene(u8 *arg) {
-  const struct rf_menu *m = (const struct rf_menu *)arg;
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->game == rf_silhouette_skeleton) {
+    skeleton(m);
+    return;
+  }
   if (m->game == rf_silhouette_town) {
     /*
      * Every frame in town (the village, the house, the Gathering Hall), from the town HUD's
      * layer-11 draw: the hunter is the HUD's, as in a quest. It only observes: the game's call
      * goes on.
      */
+    mine = *(u8 **)(m->args[0] + HUD_HUNTER);
+    unseen = 0;
     if (!left_handed()) return;
     in_quest = 0;
-    seen = *(struct node **)(m->args[0] + HUD_HUNTER);
+    seen = (struct node *)mine;
     return;
   }
   if (m->game != rf_silhouette_draw) return;
-  struct node *const h = seen;
+  if ((u32)rf_silhouette_town == 1 && unseen < STALE && ++unseen == STALE) mine = 0;
+  struct node *h = seen;
   seen = 0;
+  if (!h && flipped) {
+    /*
+     * Mirrored bones the HUD didn't give this frame (the first of a scene, or one with no HUD
+     * for us): their draw still needs the front face turned round, and nothing more.
+     */
+    h = (struct node *)flipped;
+    in_quest = 0;
+  }
   if (!h) return;
   struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
   if (!buckets) return;
@@ -383,7 +426,9 @@ static void scene(u8 *arg) {
 static void frame(u8 *hud) {
   in_quest = 1;
   outlined = chosen() && !(rf_photo_on && rf_photo_on());
-  if (outlined || left_handed()) seen = *(struct node **)(hud + HUD_HUNTER);
+  mine = *(u8 **)(hud + HUD_HUNTER);
+  unseen = 0;
+  if (outlined || left_handed()) seen = (struct node *)mine;
 }
 
 /* --- The setting, in Whetstone's START menu entry (menu.c), when the disc has it. --- */
@@ -412,7 +457,7 @@ static void set_hand(u32 choice) {
 }
 static const struct rf_setting hand_setting = {
     "Left-handed",
-    "Your hunter holds their\nweapon in the other hand:\nthe hunter is drawn\nmirrored in a quest.",
+    "Your hunter holds their\nweapon in the other hand,\nmirrored left to right,\nand hits on that side.",
     hand_names,
     HANDS,
     left_handed,
@@ -427,6 +472,7 @@ void rf_silhouette_init(u32 reason, u8 *save) {
   rf_on(RF_HOOK_MENU, scene);
   if (rf_add_setting) {
     rf_add_setting(&setting);
-    rf_add_setting(&hand_setting);
+    /* Left-handed needs the skeleton update, which some EBOOT may not have as we know it. */
+    if ((u32)rf_silhouette_skeleton != 1) rf_add_setting(&hand_setting);
   }
 }

@@ -38,6 +38,7 @@ import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
 import { loadPacing } from "./patches/load-pacing.js";
+import { frames60 } from "./patches/frames60.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
@@ -126,6 +127,7 @@ import {
   prepareCalmSmalls,
 } from "./patches/calm-smalls.js";
 import { hallEquipment } from "./patches/hall-equipment.js";
+import { hallRebuild } from "./patches/hall-rebuild.js";
 import { fucompleteClashes, fucompleteReport, isFuComplete } from "./patches/fucomplete.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
 import {
@@ -141,6 +143,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { villageNight } from "./patches/village-night.js";
+import { villageBird } from "./patches/village-bird.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
@@ -172,6 +175,7 @@ import { lostStamina } from "./patches/lost-stamina.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
+import { huntingHorn } from "./patches/horn.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
@@ -307,7 +311,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind],
+  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind, frames60],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -363,9 +367,11 @@ export const MENU_FEATURES = {
     trueValues,
     silhouette,
     villageNight,
+    villageBird,
     areaExits,
     monsterWounds,
     smallHits,
+    huntingHorn,
     fluteCalls,
     easyGathering,
     sharpnessEdge,
@@ -378,6 +384,7 @@ export const MENU_FEATURES = {
     hallMeals,
     hallSmithy,
     hallEquipment,
+    hallRebuild,
     stayInBed,
     saveAnywhere,
     contractFee,
@@ -417,6 +424,8 @@ export const CALL_ORDER = [
   hallSmithy,
   // hall-equipment.c knows its call by its site.
   hallEquipment,
+  // hall-rebuild.c knows its calls by their target, the queue's frame.
+  hallRebuild,
   stayInBed,
   // contract-fee.c knows its calls by their target and size.
   contractFee,
@@ -454,18 +463,22 @@ export const CALL_ORDER = [
   questTime,
   // true-values.c knows its calls by their target.
   trueValues,
-  // silhouette.c knows its call by its target.
+  // silhouette.c knows its calls (the scene's draw, the skeleton update) by their targets.
   silhouette,
   // photo.c knows its town calls by their targets; they share the town's frame with others.
   photoMode,
   // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
   villageNight,
+  // village-bird.c knows its calls (the scene draw, the town HUD) by their targets: the same calls.
+  villageBird,
   // area-exits.c knows it by its target too: the same call.
   areaExits,
   // wounds.c knows it by its target too: the same call.
   monsterWounds,
   // No calls.
   smallHits,
+  // horn.c knows its calls by their target.
+  huntingHorn,
   // flute.c knows its call by its site.
   fluteCalls,
   easyGathering,
@@ -497,6 +510,8 @@ export const CALL_ORDER = [
   // After the welcome window and the perks, whose town and gathering calls it shares; hunt-stats.c
   // knows its calls by their targets.
   huntStats,
+  // frames60.c knows its calls by their targets.
+  frames60,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

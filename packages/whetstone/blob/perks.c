@@ -13,7 +13,8 @@
  *   of its rank pays. One at the tree's edge (no owned perk links from it)
  *   can be refunded for its price (a deposit stays paid).
  * - Owned perks are bits in the save's Whetstone data, so they carry over to
- *   a disc of another seed.
+ *   a disc of another seed. A perk's bit is perk_bit's (perks-chart.h), not
+ *   its place in the tree, so perks can come and go without moving another's.
  *
  * The perks: the tree holds every perk planned; each group's are in a file
  * included below (perks-<group>.c), and built() says which are in. The
@@ -234,6 +235,13 @@ static int uncharted(u32 p) {
   const s32 u = uncharted_perk(p);
   return u >= 0 && !((data->uncharted_found >> u) & 1) && !board_disc();
 }
+/* A save bit (perk_bit): `perks` holds the first 256, `perks_more` the rest. */
+static u32 *bit_word(u32 b) { return b < 256 ? &data->perks[b >> 5] : &data->perks_more[(b - 256) >> 5]; }
+static int bit_get(u32 b) { return (*bit_word(b) >> (b & 31)) & 1; }
+static void bit_set(u32 b, int on) {
+  if (on) *bit_word(b) |= 1u << (b & 31);
+  else *bit_word(b) &= ~(1u << (b & 31));
+}
 /* A retired place (RETIRED_FIRST, perks-chart.h): kept for old saves' bits, never drawn, owned
  * or sold. */
 static int retired(u32 p) { return p >= RETIRED_FIRST && p < RETIRED_FIRST + RETIRED_PERKS; }
@@ -254,7 +262,7 @@ static int owned(u32 p) {
   if (k >= 0) return (data->poogie_perks >> k) & 1;
   const s32 f = felyne_perk(p);
   if (f >= 0) return (data->felyne_perks >> f) & 1;
-  return p == ROOT || (data->perks[p >> 5] >> (p & 31)) & 1;
+  return p == ROOT || bit_get(perk_bit[p]);
 }
 static void set_owned(u32 p, int on) {
   if (retired(p)) return;
@@ -306,8 +314,7 @@ static void set_owned(u32 p, int on) {
     else data->felyne_perks &= ~(1u << f);
     return;
   }
-  if (on) data->perks[p >> 5] |= 1u << (p & 31);
-  else data->perks[p >> 5] &= ~(1u << (p & 31));
+  bit_set(perk_bit[p], on);
 }
 static int ends_with(const char *s, const char *tail) {
   u32 n = 0, m = 0;
@@ -2406,6 +2413,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   starter_init();
   apothecary_init();
   stun_init();
+  felyne_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   spoils_init();
   kits_init(reason, s);
