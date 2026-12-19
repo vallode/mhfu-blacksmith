@@ -103,7 +103,7 @@ extern const u32 rf_photo_buffers[2];
 /* Found per disc (src/patches/photo.ts). */
 extern const u8 rf_pause[];    /* pause(save): the pause byte 1 and the sound stopped, alone */
 extern const u8 rf_unpause[];  /* unpause(save): the byte 4 (0 the next frame), the sound on */
-extern const u8 rf_no_pause[]; /* noPause(save, 0): 1 where the quest can't pause (cleared, online) */
+extern const u8 rf_no_pause[]; /* noPause(save, 0): 1 where the quest can't pause (the game mode: cleared, or in town) */
 extern const u8 rf_look[];     /* look(renderer): the view and projection from the eye and target */
 extern u8 *const rf_ambient[]; /* the global holding the stage's ambient effects (rain) */
 /* Constants, not addresses, from the effects' update: the list's head in the manager, an

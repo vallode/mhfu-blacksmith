@@ -73,6 +73,7 @@ import {
   hiLo,
   jalsTo,
   jumpTarget,
+  luiLwAddress,
   maskImmediates,
   maskWord,
   word,
@@ -347,6 +348,37 @@ export function findPauseSites(vanillaEboot: Buffer): PauseSites | string {
     return "this EBOOT's pause dimming doesn't match";
   }
   return { paused, dim, noPause };
+}
+
+/**
+ * How `pause` stops the sound, read from it (EU 0x08856810): with the sound's
+ * object from a global, `mute(sound, muteArg)` then `stop(sound, stopArg, 0)`.
+ * Online pause refuses before it gets there, so the pact makes the calls itself.
+ */
+export interface PauseSound {
+  global: number;
+  mute: number;
+  muteArg: number;
+  stop: number;
+  stopArg: number;
+}
+
+/** `pause`'s sound calls, at fixed places in PAUSE_SIGNATURE (`paused` is its first word). */
+export function findPauseSound(vanillaEboot: Buffer, paused: number): PauseSound | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const at = segmentWords(vanillaEboot, segment);
+  const w = (k: number) => at(paused + k * 4);
+  if (!PAUSE_SIGNATURE.every((x, k) => maskWord(w(k)) === x)) {
+    return "this EBOOT's pause code doesn't match";
+  }
+  return {
+    global: luiLwAddress(w(23), w(25)),
+    mute: jumpTarget(w(24), paused + 24 * 4),
+    muteArg: w(9) & 0xffff,
+    stop: jumpTarget(w(29), paused + 29 * 4),
+    stopArg: w(28) & 0xffff,
+  };
 }
 
 /** Photo mode's sites: the game's pause (found already), camera and rain code, or why not. */

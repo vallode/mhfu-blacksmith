@@ -141,7 +141,7 @@ import {
   type HookSites,
 } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
-import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
+import { findPauseSound, PAUSE_AT, UNPAUSE_AT, type PauseSites, type PauseSound } from "./photo.js";
 import {
   codeSegment,
   findAllInSegment,
@@ -330,13 +330,24 @@ export function encodeOptionalFn(address: number | null): Buffer {
   return out;
 }
 
-/** `rf_pact_pause_fns`: the EBOOT's `pause`, `unpause` and `noPause`, or 0s (the game isn't stopped). */
-export function encodePause(pause: PauseSites | null): Buffer {
-  const out = Buffer.alloc(12);
+/**
+ * `rf_pact_pause_fns`: the EBOOT's `pause`, `unpause` and `noPause`, or 0s (the
+ * game isn't stopped); then `pause`'s sound calls (`findPauseSound`): the
+ * sound's global, `mute` and its argument, `stop` and its, or 0s (the game
+ * isn't stopped online).
+ */
+export function encodePause(pause: PauseSites | null, sound: PauseSound | null = null): Buffer {
+  const out = Buffer.alloc(32);
   if (!pause) return out;
   out.writeUInt32LE(pause.paused + PAUSE_AT, 0);
   out.writeUInt32LE(pause.paused + UNPAUSE_AT, 4);
   out.writeUInt32LE(pause.noPause, 8);
+  if (!sound) return out;
+  out.writeUInt32LE(sound.global, 12);
+  out.writeUInt32LE(sound.mute, 16);
+  out.writeUInt32LE(sound.muteArg, 20);
+  out.writeUInt32LE(sound.stop, 24);
+  out.writeUInt32LE(sound.stopArg, 28);
   return out;
 }
 
@@ -827,8 +838,11 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       }
       // The game's pause; without it monsters go on behind the window.
       const pause = typeof options.pause === "string" ? null : options.pause;
-      data.rf_pact_pause_fns = encodePause(pause);
+      const sound = pause ? findPauseSound(game.eboot!, pause.paused) : null;
+      data.rf_pact_pause_fns = encodePause(pause, typeof sound === "string" ? null : sound);
       if (!pause) reports.push(notApplied("Hunter's Pact pause", options.pause as string));
+      else if (typeof sound === "string")
+        reports.push(notApplied("Hunter's Pact pause online", sound));
       // Whether the quest is online: then the party votes (pact-vote.ts), or without that there are no pacts.
       const onlineState =
         typeof sites === "string" ? null : findOnlineState(game.eboot!, sites.segment);
