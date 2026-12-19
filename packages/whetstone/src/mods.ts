@@ -142,6 +142,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { villageNight } from "./patches/village-night.js";
+import { villageBird } from "./patches/village-bird.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
@@ -365,6 +366,7 @@ export const MENU_FEATURES = {
     trueValues,
     silhouette,
     villageNight,
+    villageBird,
     areaExits,
     monsterWounds,
     smallHits,
@@ -466,6 +468,8 @@ export const CALL_ORDER = [
   photoMode,
   // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
   villageNight,
+  // village-bird.c knows its calls (the scene draw, the town HUD) by their targets: the same calls.
+  villageBird,
   // area-exits.c knows it by its target too: the same call.
   areaExits,
   // wounds.c knows it by its target too: the same call.

@@ -243,6 +243,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`village.saveAnywhere`](docs/village.md#save-anywhere)                      | on       | The village's START menu gets a third page with Save game, which saves wherever you stand, with the game's own save window, then asks Exit game                                                                                |
 | [`village.chest`](docs/village.md#pokke-village-item-box)                    | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                                                                                                                             |
 | [`village.night`](docs/village.md#pokke-village-at-night)                    | on       | Gives Pokke Village a 1-in-3 chance to appear at night after saving in bed or finishing a quest, with moonlight, dark fog and a glowing campfire; the Farm, Felyne Kitchen, Gathering Hall and Training School share the night |
+| [`village.bird`](docs/vallode-bird.md)                                       | on       | A small bird, Vallode, sits on a fence post in Pokke Village and talks, as the village's NPCs do, when you press the confirm button beside it                                                                                  |
 | [`guild.perks`](docs/guild-perks.md)                                         | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                                                                                                               |
 | [`hall.meals`](docs/village.md#hall-meals)                                   | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                                                                                                                             |
 | [`hall.equipment`](docs/village.md#hall-equipment)                           | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                                                                                                                 |
@@ -305,6 +306,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Flutes](docs/flutes.md): The Flute calls monsters; what the game's flutes do
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
+- [Vallode, the bird](docs/vallode-bird.md): where it sits, how it's drawn, what it says
 - [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No data install; No online play
 - [Loading](docs/loading.md): Load pacing; Faster loading
