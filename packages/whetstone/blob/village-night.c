@@ -53,12 +53,15 @@
  *    On Pokke Farm the Layer 5 tail draws fireflies instead (`emit_fireflies`),
  *    and through Layer 5 GE light 3 is a small green point light at the fly
  *    that lights each character the most (`choose_fly`); the moon keeps 0-2.
- * 3. No music in Pokke Village at night: the stage's track starts on music
- *    channel 0 at volume 0 (hook 8 on `lobby_task`'s `play(music, 0, track,
- *    volume)` calls), and each frame there it is held at 0, so the game's own
- *    fade back up to the stage's volume never sounds. The fire, wind and
- *    villagers stay. Leaving for the House, the Farm or anywhere else, the
- *    game brings the music back as it does by day.
+ * 3. Night music in Pokke Village and the House: the town loads the
+ *    village's track (`rf_night_track`) whole into a slot of the music's
+ *    tracks, and plays it from there. Before a stage starts it (hook 8 on
+ *    `lobby_task`'s `play(music, 0, track, volume)` calls), the blob reads
+ *    the night's track over it from the disc at night (`NIGHT_TRACK_PATH`),
+ *    and the day's back by day (`DAY_TRACK_PATH`, the disc's own, copied),
+ *    whichever isn't there, told apart by their RIFF sizes. A roll that
+ *    changes the night while that track plays (sleeping in the House) stops
+ *    it, so the stage starts it again, as the other one.
  * 4. Real 3D twinkling starfield + glowing silver moon drawn via PSP GE in
  *    Layer 5 at far sky distance (`62000`) with depth test ON and depth write
  *    OFF, so mountains, pine trees, roofs, and the Hunter's House window frame
@@ -85,7 +88,11 @@ extern const u8 rf_night_lights_b[];
 /* The town's music (lobby_task's stage tracks; 5 and 6 if not found). */
 extern u8 *const rf_night_music[];   /* global holding the music object */
 extern const u8 rf_night_play[];     /* play(music, channel, track, volume) */
-extern const u8 rf_night_volume[];   /* volume(music, channel, frames, volume) */
+extern const u8 rf_night_stop[];     /* stop(music, channel); 7 if not found */
+extern u8 *const rf_night_tracks[];  /* global holding the music's tracks in memory */
+extern const u8 rf_night_track[];    /* its value: the village's track, its ID */
+extern const u8 rf_night_riff[];     /* its value: the night track's RIFF size */
+extern const u8 rf_day_riff[];       /* its value: the day track's RIFF size */
 /* lobby_task's Village -> House and House -> Village door entries' flags. */
 extern u8 rf_night_door_a[];
 extern u8 rf_night_door_b[];
@@ -654,6 +661,92 @@ static void night_doors(void) {
   }
 }
 
+/*
+ * The music's tracks: the object rf_night_tracks holds. Two channels first,
+ * 24 bytes each, then each track {data, room, size, id} from 0x30.
+ */
+#define CHANNEL_TRACK 4 /* the index of the track it plays */
+#define TRACKS_FIRST 0x30
+#define TRACKS_COUNT 21
+#define TRACK_BYTES 16
+#define TRACK_ROOM 4
+#define TRACK_SIZE 8
+#define TRACK_ID 0xc
+#define RIFF_SIZE 4
+/* Disc files the patch adds (village-night.ts). */
+#define NIGHT_TRACK_PATH "disc0:/WSNIGHT.AT3"
+#define DAY_TRACK_PATH "disc0:/WSDAY.AT3"
+
+/* Set once a track couldn't be read, so a stage asking every frame doesn't read every frame. */
+static u32 track_failed;
+
+/* The village's track in the music's tracks, and its index; 0 while the town hasn't loaded it. */
+static u8 *village_track(u32 *index) {
+  if (rf_night_stop == (const u8 *)7 || rf_night_play == (const u8 *)5) return 0;
+  u8 *t = *rf_night_tracks;
+  if (!t) return 0;
+  for (u32 i = 0; i < TRACKS_COUNT; i++) {
+    u8 *e = t + TRACKS_FIRST + i * TRACK_BYTES;
+    if (get_u16(e + TRACK_ID) != (u32)rf_night_track) continue;
+    if (!get_u32(e)) return 0;
+    *index = i;
+    return e;
+  }
+  return 0;
+}
+
+static u32 holds(const u8 *e) { return get_u32(*(u8 *const *)e + RIFF_SIZE); }
+
+/* Reads a disc file over the track: whether it went in whole. */
+static u32 read_track(u8 *e, const char *path, u32 riff) {
+  u8 *data = *(u8 **)e;
+  s32 fd = sceIoOpen(path, 1, 0);
+  if (fd < 0) return 0;
+  s32 got = sceIoRead(fd, data, get_u32(e + TRACK_ROOM));
+  sceIoClose(fd);
+  if (got > 0 && holds(e) == riff && (u32)got >= riff + 8u) {
+    *(u32 *)(e + TRACK_SIZE) = (u32)got;
+    return 1;
+  }
+  /* Whatever it left is neither track: the next start reads one again. */
+  if (got > 0) *(u32 *)(data + RIFF_SIZE) = 0;
+  return 0;
+}
+
+/* Whether Pokke Village or the House (the stage being entered, as the save names it) is at night. */
+static u32 home_at_night(void) {
+  if (!game_save || !is_night()) return 0;
+  u16 stage = get_u16(game_save + SAVE_STAGE);
+  return stage == AREA_POKKE || stage == AREA_HOUSE;
+}
+
+/* Puts the track the hour wants in the village track's place: whether it may start. */
+static u32 track_ready(void) {
+  u32 i;
+  u8 *e = village_track(&i);
+  if (!e) return 1;
+  if (home_at_night()) {
+    if (holds(e) == (u32)rf_night_riff) return 1;
+    if (!track_failed && read_track(e, NIGHT_TRACK_PATH, (u32)rf_night_riff)) return 1;
+    track_failed = 1; /* the night keeps the day's music */
+  }
+  if (holds(e) == (u32)rf_day_riff) return 1;
+  return read_track(e, DAY_TRACK_PATH, (u32)rf_day_riff);
+}
+
+/* After a roll: the village's track stops if it plays as the other hour's, so the stage starts it again. */
+static void track_follow_roll(void) {
+  u32 i;
+  u8 *e = village_track(&i);
+  if (!e || !game_save) return;
+  u16 stage = get_u16(game_save + SAVE_STAGE);
+  if (stage != AREA_POKKE && stage != AREA_HOUSE) return;
+  if (get_u32(*rf_night_tracks + CHANNEL_TRACK) != i) return;
+  u32 night = is_night() && !track_failed;
+  if ((holds(e) == (u32)rf_night_riff) == night) return;
+  rf_call8(rf_night_stop, (u32)*rf_night_music, 0, 0, 0, 0, 0, 0, 0);
+}
+
 /* Roll a 1-in-3 chance for Pokke Village to be at night next visit. */
 void rf_village_night_roll(void) {
   struct rf_save_data *d = rf_save_data();
@@ -666,6 +759,7 @@ void rf_village_night_roll(void) {
   rng_state = x ? x : 1u;
   d->village_night = (rng_state % 3u == 0u) ? 1u : 0u;
   night_doors();
+  track_follow_roll();
 }
 
 /* --- Runtime in-place night transform of st139.pac / st066.pac in RAM --- */
@@ -2010,18 +2104,13 @@ static void roll_after_quest(void) {
   rf_village_night_roll();
 }
 
-/* Whether Pokke Village (the stage being entered, as the save names it) is at night. */
-static u32 village_at_night(void) {
-  return game_save && get_u16(game_save + SAVE_STAGE) == AREA_POKKE && is_night();
-}
-
 static void on_menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->game == rf_night_play) {
-    /* The village's track starts silent at night: playing, so the game doesn't start it again. */
-    if (m->handled || !village_at_night()) return;
+    /* The village's track: the night's at night, the day's by day; not started if neither is whole. */
+    if (m->handled || m->args[2] != (u32)rf_night_track || track_ready()) return;
     m->handled = 1;
-    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], 0u);
+    m->result = 0;
     return;
   }
   if (m->game == rf_night_school_alloc) {
@@ -2115,10 +2204,6 @@ static void on_menu(u8 *arg) {
     return;
   }
   if (stage != AREA_POKKE && stage != AREA_HOUSE) return;
-  /* Held silent, over whatever brings the village's track back up. */
-  if (stage == AREA_POKKE && rf_night_play != (const u8 *)5 && *rf_night_music) {
-    rf_call8(rf_night_volume, (u32)*rf_night_music, 0, 1, 0, 0, 0, 0, 0);
-  }
   lit_stage = stage;
   update_light_levels(stage);
 
