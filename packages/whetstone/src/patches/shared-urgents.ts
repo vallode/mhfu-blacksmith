@@ -82,7 +82,7 @@ const AFTER_AT = 16;
 const BEQZ_V0 = 0x1040;
 const B = 0x1000;
 /** `set_cleared`'s read, or and write of the bit: `lw $v1, 0x4428($a0); or $v1, $v1, $a1; sw $v1, 0x4428($a0)`. */
-const SET_WORDS = [0x8c834428, 0x00651825, 0xac834428] as const;
+export const SET_WORDS = [0x8c834428, 0x00651825, 0xac834428] as const;
 /** `urgent()`'s list: `lui $v0, …; lh $a0, …($v0)`, its first ID. */
 const URGENT_LIST = 0x84440000;
 /** The Guild's Urgent Quests, as the list holds them: `blob/shared-urgents.c`'s table. */

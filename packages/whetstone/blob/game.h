@@ -415,6 +415,21 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 #define TOP_LAYER 14
 #define TOP_TEXT_LAYER 5
 
+/*
+ * A town's talk (its object, as the smith's and the Village Chief's greetings
+ * use it): a message is pages of {kind, offset of the text from the first}.
+ */
+#define TALK_MESSAGE 0x2c /* a header whose second word is the pages, from the bank */
+#define TALK_CHARS 0x34   /* characters shown */
+#define TALK_CHOICE 0x38  /* a question's answer, 0 Yes */
+#define TALK_PAGE 0x3c    /* u16 */
+#define TALK_PAGES 0x3e
+#define TALK_BANK 0x12d8c
+/* A page's kind: one more after it, the last, or a question. */
+#define PAGE_MORE 2
+#define PAGE_LAST 0
+#define PAGE_QUESTION 1
+
 /* The game's menu sounds (rf_play_sound). */
 #define SOUND_MOVE 9          /* a list's cursor */
 #define SOUND_CHOOSE 0x13

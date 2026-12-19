@@ -93,6 +93,7 @@ import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
+import { earlyTigrex } from "./patches/early-tigrex.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { chefDuel } from "./patches/chef-duel.js";
@@ -392,6 +393,7 @@ export const MENU_FEATURES = {
     saveAnywhere,
     contractFee,
     sharedUrgents,
+    earlyTigrex,
     chefBubbles,
     chefDuel,
     merchantGear,
@@ -435,6 +437,8 @@ export const CALL_ORDER = [
   contractFee,
   // shared-urgents.c knows its call by its site.
   sharedUrgents,
+  // early-tigrex.c knows its call by its site.
+  earlyTigrex,
   // chef-bubble.c knows its call by its target.
   chefBubbles,
   // merchant-gear.c knows its calls by their targets.

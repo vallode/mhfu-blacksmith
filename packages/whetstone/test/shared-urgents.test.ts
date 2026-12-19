@@ -9,14 +9,20 @@ import {
 } from "../src/patches/shared-urgents.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
-import { SAVE, bootBlob, elfWith, overlayWith } from "./game.js";
+import {
+  QUEST_CLEARED as CLEARED,
+  QUEST_CLEARED_WORDS as CLEARED_WORDS,
+  SAVE,
+  bootBlob,
+  elfWith,
+  overlayWith,
+} from "./game.js";
 
 // EU's addresses.
 const CLEAR = 0x08875194;
 const URGENT = 0x08874190;
 const POSTED = 0x0887ca08;
 const SET = 0x0884fe10;
-const CLEARED = 0x0884fe80;
 const LIST = 0x089a8564;
 const GAME_SUB = 0x09c19000;
 const KEYS_CLEARED = 0x09c1a828;
@@ -47,12 +53,6 @@ function clearWords({ urgent = URGENT, posted = POSTED, set = SET } = {}) {
     0,
   ];
 }
-
-/** quest_cleared()'s words: the signature with EU's immediates. */
-const CLEARED_WORDS = [
-  0x27bdfff0, 0xafbf000c, 0xafb00008, 0x0e213f71, 0x00808021, 0x304300ff, 0x3402ffff, 0x50620011,
-  0x00001021, 0x7c627940, 0x00021080, 0x00501021, 0x8c444428,
-];
 
 const KEYS_WORDS = [
   0x30a200ff, 0x14400008, 0xafb00008, 0x30c200ff, 0x00021880, 0x3c02089b, 0x24421ee8, 0x00431021,

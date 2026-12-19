@@ -1735,6 +1735,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "camera.target": "off",
   "guild.perks": false,
   "quests.alternativeGoals": false,
+  "quests.earlyTigrex": false,
   "quests.endless": false,
   "quests.huntStats": false,
   "quests.liverOfLegend": false,

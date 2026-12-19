@@ -52,15 +52,7 @@ extern const u16 rf_boon_materials[];
 
 /* The smithy's object, and the town it's in. */
 #define TASK_GREETING 1
-/* The talk: a message is entries of {kind, offset of the text from the first entry}. */
-#define TALK_MESSAGE 0x2c /* a header whose second word is the entries, from the bank */
-#define TALK_CHARS 0x34
-#define TALK_CHOICE 0x38
-#define TALK_PAGE 0x3c
-#define TALK_PAGES 0x3e
-#define TALK_BANK 0x12d8c
-#define PAGE_MORE 2
-#define PAGE_LAST 0
+/* The talk: game.h's TALK_* and PAGE_*. */
 /* The hint, left of the box window's "□ Info". */
 #define HINT_X 86
 #define HINT_Y 80
