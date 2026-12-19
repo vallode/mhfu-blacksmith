@@ -22,6 +22,13 @@
  * as Abandon Quest does. The menu keeps its cursor between opens, so while the
  * wait is on that's put on End Quest whenever the menu is closed, for START to
  * open on it, and back where it was for the next quest.
+ *
+ * Online, the game's state 2 is a party sync: each hunter's game sends the
+ * others a ready packet and waits for every hunter's ready bit (set by their
+ * packets too), then a second round, at most 3 minutes each. A hunter who
+ * chooses End Quest leaves when they like, as in the newer games: their game
+ * has every bit set, so it goes on to the rewards at once. It has sent its own
+ * packets by then, so the others' sync doesn't wait for it either.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -37,6 +44,13 @@ extern const u8 rf_abandon_id[]; /* Abandon Quest's label ID */
 #define BANNER 1 /* state 1's steps */
 #define WAIT 2
 #define TREASURE_HUNTING 0x10 /* Q_FLAGS */
+#define SYNC 2                /* the state after OVER: the party's sync, then the rewards */
+#define SYNC_FIRST 1          /* its steps waiting for every hunter's bits in Q_READY */
+#define SYNC_SECOND 2
+/* u32: the hunters there by place, the first round in bits 0-3 and the second in 4-7 */
+#define Q_READY 0x110
+#define FIRST_ALL 0xf
+#define SECOND_ALL 0xff
 
 /* The START menu, in the HUD object. The game doesn't pause for it. */
 #define MENU_STATE 0x57c  /* 0 the list, 1 an entry running; with another the layer draws neither */
@@ -59,6 +73,7 @@ static u8 live;   /* counts down from the quest's last frame */
 static u8 chosen; /* End Quest was, in the menu that's still open: its question is up */
 static u8 no;     /* the question's answer */
 static u8 ending; /* on to the rewards */
+static u8 leaving; /* End Quest was chosen: the sync doesn't wait for the other hunters */
 static u8 moved;  /* the menu's cursor was put on End Quest, from `cursor` */
 static u8 cursor;
 #define RECENT 2
@@ -72,7 +87,15 @@ static void quest_frame(u8 *q) {
   if (drawn) drawn--;
   live = RECENT;
   row = rf_quest_row ? rf_quest_row() : 0;
-  over = q[HUD_QUEST + QUEST_STATE] == OVER;
+  const u8 state = q[HUD_QUEST + QUEST_STATE];
+  over = state == OVER;
+  if (state == SYNC && leaving) {
+    u32 *bits = (u32 *)(q + HUD_QUEST + Q_READY);
+    const u8 sync = q[HUD_QUEST + QUEST_STEP];
+    if (sync == SYNC_FIRST) *bits |= FIRST_ALL;
+    else if (sync == SYNC_SECOND) *bits |= SECOND_ALL;
+  }
+  if (state != OVER && state != SYNC) leaving = 0;
   if (!q[HUD_MENU_OPEN] || !(over || row)) chosen = 0;
   if (!over || row) {
     ending = 0;
@@ -152,7 +175,7 @@ static s32 answer(u8 *q, u32 b) {
   if (b & rf_swap_mask((u32)rf_menu_confirm)) {
     if (no) return (s32)back;
     if (row) row->yes(q + HUD_QUEST + QUEST_STATE); /* the quest object: its state is its first byte */
-    else ending = 1;
+    else ending = leaving = 1;
     return CLOSE;
   }
   return (s32)(b & (back | RF_BUTTON_START));
@@ -256,7 +279,7 @@ static void draw(u8 *q) {
 void rf_quest_end_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
-  over = drawn = live = chosen = no = ending = moved = 0;
+  over = drawn = live = chosen = no = ending = leaving = moved = 0;
   row = 0;
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_HUD, draw);
