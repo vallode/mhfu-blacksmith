@@ -308,6 +308,12 @@ copyFileSync(
   fileURLToPath(import.meta.resolve("whetstone/assets/ICON0.PNG")),
   path.join(dist, "images", "ICON0.PNG"),
 );
+// Pokke Village's night music, added to the user's disc; the worker fetches it too.
+mkdirSync(path.join(dist, "audio"), { recursive: true });
+copyFileSync(
+  fileURLToPath(import.meta.resolve("whetstone/assets/pokke-night.at3")),
+  path.join(dist, "audio", "pokke-night.at3"),
+);
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
 // What crawlers may fetch: the about page, FAQ, patch notes and roadmap. The builder sits behind the invite gate.
 writeFileSync(
