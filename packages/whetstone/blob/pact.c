@@ -499,19 +499,20 @@ static u32 bars(u32 p) {
 }
 /*
  * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
- * times a hard pact's amount of its rare item it gives, and the penalties a
- * window with it leaves out.
+ * times a hard pact's amount of its rare item it gives, the percent of the
+ * time it pays a piece above the quest's stars instead of that item
+ * (jackpot_piece), and the penalties a window with it leaves out.
  */
 static const struct {
   u16 percent;
-  u8 amount;
+  u8 amount, piece;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
-    {500, 3, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
-    {700, 4, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
-    {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
-    {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
+    {1000, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
+    {500, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
+    {700, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
+    {800, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
+    {1000, 5, 50, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60

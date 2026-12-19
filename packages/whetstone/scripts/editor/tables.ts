@@ -414,6 +414,8 @@ export interface Jackpot {
   id: string;
   percent: number;
   amount: number;
+  /** Percent of the time it pays a piece above the quest's stars instead of its item. */
+  piece: number;
   leavesOut: string[];
 }
 export interface Pact {
@@ -470,7 +472,8 @@ export function readPact(src: string): Pact {
         id: ids[first + i] ?? `#${i}`,
         percent: num(e[0]),
         amount: num(e[1]),
-        leavesOut: bits(e[2]),
+        piece: num(e[2]),
+        leavesOut: bits(e[3]),
       };
     }),
     needs: [...d.values()].filter((x) => x.name.startsWith("NEEDS_")),
@@ -754,7 +757,8 @@ export function writePact(
     const e = list(n).items;
     w.num(e[0], j.percent);
     w.num(e[1], j.amount);
-    w.flags(e[2], j.leavesOut, (s) => `PBIT(${s})`);
+    w.num(e[2], j.piece);
+    w.flags(e[3], j.leavesOut, (s) => `PBIT(${s})`);
   });
   for (const t of PACT_NUMBER_TABLES) {
     if (t in pact.tables) w.numbers(table(src, t), pact.tables[t]);
