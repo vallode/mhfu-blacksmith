@@ -1563,6 +1563,7 @@ function renderPact() {
       return `<tr><td>${esc(P[i].name)}</td>
         <td><input type="number" data-jack="${k}" data-jf="percent" value="${j.percent}"> ‰</td>
         <td><input type="number" data-jack="${k}" data-jf="amount" value="${j.amount}"> ×</td>
+        <td><input type="number" data-jack="${k}" data-jf="piece" value="${j.piece}"> %</td>
         <td><div class="flags">${P.slice(0, first)
           .map(
             (p) =>
@@ -1622,8 +1623,8 @@ function renderPact() {
     <p class="lede">The penalty table in <span class="mono">blob/pact.c</span>, in enum order (the order is the code's: it can't change here). A card prints the name in two lines of ${data.pact.cardColumns} columns. Needs: what a quest must have for the pact to be offered (hover a chip for its meaning).</p>
     <table class="grid"><tr><th>#</th><th>Id</th><th>Name</th><th>Weight</th><th>Group</th><th>Needs</th></tr>${rows}</table>
     <h2>Jackpots</h2>
-    <p class="lede">Zenny is a percent of the rank's pay for the quest's stars (rank_pay; 1000 is ten times); the amount is how many times a heavy pact's amount of its rare item. Leaves out: pacts a window with this jackpot never offers beside it.</p>
-    <table class="grid"><tr><th>Jackpot</th><th>Zenny</th><th>Amount</th><th>Leaves out</th></tr>${jackRows}</table>
+    <p class="lede">Zenny is a percent of the rank's pay for the quest's stars (rank_pay; 1000 is ten times); the amount is how many times a heavy pact's amount of its rare item; piece is how often it pays a piece one or two rarities above the quest's stars instead. Leaves out: pacts a window with this jackpot never offers beside it.</p>
+    <table class="grid"><tr><th>Jackpot</th><th>Zenny</th><th>Amount</th><th>Piece</th><th>Leaves out</th></tr>${jackRows}</table>
     <h2>Who meets whom</h2>
     <p class="lede">Each cell is a pair of pacts. Click a jackpot's cell to toggle whether it leaves that pact out.</p>
     <div class="legend"><span><i style="background:var(--faded)"></i>same group</span><span><i style="background:#b89870"></i>kept out by bars()</span><span><i style="background:repeating-linear-gradient(45deg,#d9c49a 0 3px,transparent 3px 6px)"></i>never the same quest</span><span><i style="background:#6a3a9a"></i>jackpot leaves out</span><span><i></i>can meet</span></div>
@@ -2410,11 +2411,15 @@ function changes() {
     const name = cur.pact.penalties[cur.pact.penalties.length - cur.pact.jackpots.length + k].name;
     if (JSON.stringify(j) !== JSON.stringify(o)) {
       out.push({
-        text: `Jackpot ${j.id}: ${o.percent}‰/${o.amount}× → ${j.percent}‰/${j.amount}×; leaves out ${j.leavesOut.join(", ") || "nothing"}`,
+        text: `Jackpot ${j.id}: ${o.percent}‰/${o.amount}×, piece ${o.piece}% → ${j.percent}‰/${j.amount}×, piece ${j.piece}%; leaves out ${j.leavesOut.join(", ") || "nothing"}`,
       });
       if (j.percent !== o.percent)
         notes.push(
           `change: Pact: ${name} pays from ${o.percent / 10}% to ${j.percent / 10}% of the quest's zenny.`,
+        );
+      if (j.piece !== o.piece)
+        notes.push(
+          `change: Pact: ${name} pays a piece of equipment from ${o.piece}% to ${j.piece}% of the time.`,
         );
     }
   });
