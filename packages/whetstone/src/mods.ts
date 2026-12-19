@@ -173,6 +173,7 @@ import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { lostStamina } from "./patches/lost-stamina.js";
+import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
@@ -377,6 +378,7 @@ export const MENU_FEATURES = {
     easyGathering,
     sharpnessEdge,
     lostStamina,
+    hornSongs,
     intro,
     huntStats,
   ],
@@ -488,6 +490,8 @@ export const CALL_ORDER = [
   sharpnessEdge,
   // lost-stamina.c draws on the HUD hook: no calls.
   lostStamina,
+  // horn-songs.c draws on the HUD hook: no calls.
+  hornSongs,
   favorites,
   // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
   weaponHistory,
