@@ -68,7 +68,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Cloaked: monsters turn invisible          | 1/2/3  |
 | Frenzied: rage comes sooner / at once     | 2/3    |
 | Break a part, or fail                     | 2      |
-| Quota: N gathers, or no pay               | 2      |
+| Quota: N gathers, or no pay               | 3      |
 | Butterfingers: a hit drops a find         | 2      |
 | Dry: no healing items                     | 3      |
 | No Flash: a flash bomb fails              | 2      |
@@ -402,7 +402,8 @@ Master Surveyor reads the same), and Quota reads them there:
 - Quota asks for a third of all the points' gathers, in fives (only where
   that's 10 or more); the card says how many. Each gather (a point's count
   going down: by one, or to 0 at once where a mining or bug point runs dry,
-  as the game empties them; a perk's refill doesn't count) shows the tally
+  as the game empties them: one gather for the point, whatever its count was;
+  a perk's refill doesn't count) shows the tally
   in a small strip at the top, and "Quota met" once it's reached. A quest
   that ends short of it, completed or at time over, pays nothing: its zenny
   goes to 0, no pact reward is paid, a jackpot with it is lost, and no marks
