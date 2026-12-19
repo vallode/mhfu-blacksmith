@@ -145,22 +145,27 @@ export const B = {
   square: 0x8000,
 } as const;
 
-/** Low Rank has one of each kind; High Rank only equipment; G Rank nothing. */
+/**
+ * Low Rank has one of each kind; High Rank only equipment; G Rank nothing.
+ * The pieces are made from what the test hunt's monster drops at their rank
+ * (`DEFAULT_DROPS`), as the pact offers no other.
+ */
 export const POOL: PactPool = [
   [
     [{ id: 202, type: 0xff, amount: 10, name: "Iron Ore" }],
     [{ id: 203, type: 0xff, amount: 5, name: "Machalite Ore" }],
     [{ id: 204, type: 0xff, amount: 2, name: "Dragonite Ore" }],
-    [{ id: 40, type: 5, amount: 1, name: "Bone Kris" }],
+    [{ id: 40, type: 5, amount: 1, name: "Bone Kris", materials: [204] }],
   ],
-  [[], [], [], [{ id: 300, type: 1, amount: 1, name: "Rathalos Cap" }]],
+  [[], [], [], [{ id: 300, type: 1, amount: 1, name: "Rathalos Cap", materials: [205] }]],
   [[], [], [], []],
 ];
 
-/** What the test hunt's monster drops: the pool's Low Rank items. */
-export const DEFAULT_DROPS = encodeDrops(
-  [202, 203, 204].map((itemId) => ({ band: "low" as const, emId: LARGE, itemId })),
-);
+/** What the test hunt's monster drops: the pool's Low Rank items, and a High Rank part. */
+export const DEFAULT_DROPS = encodeDrops([
+  ...[202, 203, 204].map((itemId) => ({ band: "low" as const, emId: LARGE, itemId })),
+  { band: "high" as const, emId: LARGE, itemId: 205 },
+]);
 
 export const runtime = () =>
   RUNTIME_OBJECTS.map((o) => ({ name: o.name, data: Buffer.from(o.base64, "base64") }));
@@ -194,11 +199,13 @@ export const setRapidFound = (found: boolean) => {
   rapidFound = found;
 };
 
-/** The Added monster's tables, track call, start spawn and default buffer for the quests built next; none by default. */
+/** The Added monster's tables, track call, start spawn, the game's spawn and default buffer for the quests built next; none by default. */
 let addedSetup: {
   data: Buffer;
   tracks: number;
   start: number;
+  /** The game's spawn, `rf_pact_spawn_fn`, which Infested's setup may give too. */
+  spawn: number;
   buf: number;
   /** endless.c's and overrun.c's "is it under way", as addresses a test stubs. */
   others?: { rf_endless_on?: number; rf_overrun_on?: number };
@@ -287,9 +294,9 @@ export function quest(
         rf_pact_tracks_fn: encodeOptionalFn(addedSetup.tracks),
         rf_pact_start_fn: encodeOptionalFn(addedSetup.start),
       }),
-      ...(infestSetup && {
-        rf_pact_infest: infestSetup.data,
-        rf_pact_spawn_fn: encodeOptionalFn(infestSetup.spawn),
+      ...(infestSetup && { rf_pact_infest: infestSetup.data }),
+      ...((addedSetup || infestSetup) && {
+        rf_pact_spawn_fn: encodeOptionalFn(addedSetup?.spawn || infestSetup?.spawn || null),
       }),
     },
   });

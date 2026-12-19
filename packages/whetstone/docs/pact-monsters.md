@@ -140,9 +140,20 @@ preload list names it too. Until the pact is sealed it's held, at both
 calls, which come through hook 8: the quest start's spawn runs with the
 copy's list ended after the quest's own record (and the record put back for
 track 1 after), and the per-frame call with track 1's "load requested" byte
-set. Sealed with the pact, the byte is cleared, and the game loads and
-spawns it as it would a second wave's monster, a second or two later.
-Without the pact, or on a quest whose window doesn't open, the track is
+set. Sealed with the pact, it's let out at the next per-frame call by the
+game's spawn (EU game_task 0x09AB2958, spawn(monsters, record)), the call
+the quest start's spawn makes for each record on its list, so it comes out
+as a quest's second monster does. It isn't let out by clearing the byte:
+the per-frame call then sets it up as a later wave's monster, and one let
+out that way froze the game as it came into the hunter's area (A Swarm of
+Hermitaurs with a Velocidrome, seen in PPSSPP: the screen filled with
+garbage and the GE was handed bad addresses), where the game's spawn
+didn't. The spawn gives a large monster the first free unit slot, and each
+track's per-frame call looks for its monster in its own (0 and 1), so while
+the quest's own monster is still to come, it waits for it, two minutes at
+most; with no slot free it tries again the next frame. Once it's out, the
+per-frame call finds it in slot 1 and leaves track 1 be. Without the game's
+spawn found, no Added monster is offered. Without the pact, or on a quest whose window doesn't open, the track is
 emptied. The pact's own
 readings of the quest's monsters (Cloaked's weight, the rewards, Capture or
 nothing) leave it out until it's out.
