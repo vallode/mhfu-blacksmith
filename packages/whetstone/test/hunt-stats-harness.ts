@@ -289,6 +289,15 @@ export function hunt({
       cpu.setU32(QUEST + 0x10, --time);
     }
   };
+  /** Another feature's hit callback (RF_HOOK_HIT): adds the next strike's `added` to its part damage. */
+  const ADDER = 0x08800f00;
+  let extra = 0;
+  cpu.native.set(ADDER, () => {
+    const m = cpu.u32(HIT);
+    cpu.setU16(m + 0x3b8, cpu.u16(m + 0x3b8) + extra);
+    extra = 0;
+    return 0;
+  });
   const strike = (
     damage: number,
     o: {
@@ -302,6 +311,8 @@ export function hunt({
       shot?: number;
       defense?: number;
       monster?: number;
+      /** What another feature's hit callback adds to it (a Guild perk's second helping). */
+      added?: number;
       /** For a hit with no attacker (`by` 0): who set it, the attack's `+0x10`, as a barrel bomb's blast. */
       owner?: number;
     } = {},
@@ -317,9 +328,13 @@ export function hunt({
     cpu.setU8(ATTACK + 0x74, o.quality ?? 0);
     cpu.setU8(ATTACK + 0x1f, o.kind ?? 0);
     cpu.setU8(ZONE + 3, o.shot ?? 0);
-    [m, ATTACK, o.by ?? HUNTER, 0, ZONE, damage, floatBits(o.element ?? 0), 0].forEach((v, k) =>
+    [m, ATTACK, o.by ?? HUNTER, 0, ZONE, damage, floatBits(o.element ?? 0), 0, 0].forEach((v, k) =>
       cpu.setU32(HIT + k * 4, v),
     );
+    if (o.added) {
+      extra = o.added;
+      cpu.call(g.symbol("rf_on"), [7, ADDER]);
+    }
     g.hook(7, HIT);
   };
   const pad = (buttons = 0) => {

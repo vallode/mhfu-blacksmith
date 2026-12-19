@@ -80,7 +80,7 @@ test("a barrel bomb's blast, which has no attacker, counts for whoever set it", 
   t.cpu.setU8(COMRADE + 0x1e9, 0);
   t.frames();
   t.strike(80, { by: 0, owner: HUNTER, crit: 0x80, quality: 2 });
-  t.strike(30, { by: 0, owner: COMRADE });
+  t.strike(20, { by: 0, owner: COMRADE, added: 10 }); // and Blast Paws' second helping on it
   t.strike(50, { by: 0, owner: 0x09a7f000 }); // another hunter's
   t.strike(50, { by: 0, owner: HUNTER + 2 }); // not a unit's
   t.strike(50, { by: 0 }); // no owner either: its +0x0E isn't 0xFF
