@@ -62,9 +62,15 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   the frame before. A model of L is paired with the model of P that has its
   tag, wherever in its list P drew it. Where several have the tag, it's the
   one nearest, in place and in turn, to where L's model would have been in P
-  had it stood still, which the two frames' view matrices give exactly; among
-  those that draw the same thing first, or else one within 100 units. The
-  pair's world matrix and each draw's bone matrices are written halfway.
+  had it stood still, which the two frames' view matrices give exactly. A turn
+  is measured on the axes alone, whatever their scale. What the two draw only
+  tells apart models at one place (scenery under one matrix), and one that
+  draws something else is taken only within 100 units. The Felyne Kitchen's
+  chicks are why: they share a tag, their world matrices are scaled about
+  5,000 times and squash as they move, and each draws one of a few meshes in
+  turn, so a chick that took up another's mesh was paired with that one, up
+  to 600 units off, and drawn halfway there. The pair's world matrix and each
+  draw's bone matrices are written halfway.
 - The list's projection matrix goes halfway as well. The camera zooms by it
   when the hunter talks to someone (its scale doubles over 15 frames, as the
   camera moves in), and a zoom left at the later frame's while the camera was

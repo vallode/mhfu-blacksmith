@@ -1,1 +1,0 @@
-fix: Elite monsters: an elite you chase into another area no longer goes back and forth between two areas; one already on its way out when you catch up stays to fight, and one that walked off waits longer for you to follow.

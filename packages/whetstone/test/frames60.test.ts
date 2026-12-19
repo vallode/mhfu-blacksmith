@@ -67,6 +67,9 @@ type Draw = {
   turn?: number;
   tag?: number;
   place?: [number, number, number];
+  /** The world matrix's scale, and its turn in degrees. */
+  scale?: number;
+  facing?: number;
   /** A command of its own, before the rest. */
   raw?: number;
 };
@@ -227,8 +230,11 @@ function world(
       if (d.tag !== undefined) {
         words.push(TAG | d.tag, 0x3a000000);
         worlds.push(at + words.length * 4);
+        const s = d.scale ?? 1;
+        const f = ((d.facing ?? 0) * Math.PI) / 180;
+        const axes = [Math.cos(f), Math.sin(f), 0, -Math.sin(f), Math.cos(f), 0, 0, 0, 1];
         words.push(
-          ...[1, 0, 0, 0, 1, 0, 0, 0, 1, ...(d.place ?? [0, 0, 0])].map((v) => f24(0x3b, v)),
+          ...[...axes.map((v) => v * s), ...(d.place ?? [0, 0, 0])].map((v) => f24(0x3b, v)),
         );
       }
       const r = ((d.turn ?? 0) * Math.PI) / 180;
@@ -747,6 +753,26 @@ test("models that share a tag pair by where the camera's move says each was", ()
   blind.frame(scenery([0, 30, 60]));
   blind.frame(scenery([50, 80]), { see: 0 });
   assert.deepEqual(blind.drawn.at(-1)!.placed, [55, 0, -500]);
+});
+
+test("models that share a tag pair by where each was, not by what they draw", () => {
+  // The Felyne Kitchen's chicks: one tag, scaled thousands of times, each drawing one of a few meshes as it
+  // moves, and squashing. The first turns a little and takes up the mesh the second draws.
+  const chick = (x: number, mesh: number, scale: number, facing: number): Draw => ({
+    model: mesh,
+    at: [0, 0, 0],
+    tag: 9,
+    place: [x, 0, -500],
+    scale,
+    facing,
+  });
+  const w = world();
+  w.frame([chick(0, 0x200, 5000, 0), chick(40, 0x300, 5000, 30)]);
+  const next = w.frame([chick(4, 0x300, 4500, 8), chick(42, 0x300, 5000, 30)], { see: 0 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [2, 0, -500]);
+  assert.deepEqual(next.worlds[0], [4, 0, -500]);
+  w.frame([chick(8, 0x300, 4500, 16), chick(44, 0x300, 5000, 30)], { see: 1 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [43, 0, -500]);
 });
 
 test("a model with none to pair with moves with the camera, as if it stood still", () => {

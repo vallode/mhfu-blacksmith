@@ -18,7 +18,7 @@ import {
   encodePactPool,
   encodePieceMaterials,
 } from "../src/patches/pact-tables.js";
-import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
+import { PAUSE_AT, UNPAUSE_AT, type PauseSites, type PauseSound } from "../src/patches/photo.js";
 import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { BLOB, HOOKS, HUD, HUNTER, QUEST, SAVE, bootBlob } from "./game.js";
 import { saved } from "./save-data.js";
@@ -116,6 +116,15 @@ export const CLEARED_FN = 0x0884fe80;
 /** The game's pause, as photo mode finds it on EU, and its byte in the save. */
 export const PAUSE_SITES: PauseSites = { paused: 0x088567b4, dim: 0x0885658c, noPause: 0x0884fa5c };
 export const PAUSE = SAVE + 0x6af1a;
+/** `pause`'s sound calls (EU): the sound's global, mute(sound, 1), stop(sound, 4, 0). */
+export const PAUSE_SOUND: PauseSound = {
+  global: 0x08a62d8c,
+  mute: 0x08882f10,
+  muteArg: 1,
+  stop: 0x08885798,
+  stopArg: 4,
+};
+const SOUND = 0x09c28000;
 /** The EBOOT's box size, pages × 100, which `freeSlot` calls. */
 export const BOX_SLOTS_FN = 0x08850ec4;
 /** freeSlot(save) as the EU EBOOT has it (EU 0x088506A4, FUC 0x088505E8). */
@@ -242,8 +251,12 @@ export function quest(
   freeSlotFn: number | null = FREE_SLOT_FN,
   externs: typeof EXTERNS = EXTERNS,
   cleared: ((id: number) => number) | null = null,
-  /** The game's pause: found, and whether the game can't pause (online). Not found by default. */
-  pause: { online: boolean } | null = null,
+  /**
+   * The game's pause: found, whether the game is online (its pause() leaves the byte 0), whether
+   * noPause refuses (a quest that can't be paused) and whether its sound calls weren't found. Not
+   * found by default.
+   */
+  pause: { online?: boolean; refuses?: boolean; noSound?: boolean } | null = null,
   /** The pact's objects: the committed ones, or ones built from edited C (the editor's simulator). */
   objects: { name: string; data: Buffer }[] = pactObjects(),
   /** The items only a training quest's jackpot pays (`rf_pact_tokens`). */
@@ -287,7 +300,10 @@ export function quest(
       rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
       rf_pact_skill_list: encodeOptionalFn(skillsFound ? SKILL_LIST : null),
       rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
-      rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
+      rf_pact_pause_fns: encodePause(
+        pause ? PAUSE_SITES : null,
+        pause && !pause.noSound ? PAUSE_SOUND : null,
+      ),
       rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
       ...(addedSetup && {
         rf_pact_added: addedSetup.data,
@@ -344,13 +360,25 @@ export function quest(
   if (live) cpu.native.set(live, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
-  // The game's pause: noPause(save, 0), pause(save) (the byte 1), unpause(save) (4; the game clears it).
+  // The game's pause: noPause(save, 0), pause(save) (the byte 1; online it leaves 0), unpause(save)
+  // (4; the game clears it).
   const pauses: string[] = [];
-  cpu.native.set(PAUSE_SITES.noPause, () => (pause?.online ? 1 : 0));
+  cpu.native.set(PAUSE_SITES.noPause, () => (pause?.refuses ? 1 : 0));
+  cpu.setU32(PAUSE_SOUND.global, SOUND);
+  cpu.native.set(PAUSE_SOUND.mute, () => {
+    assert.deepEqual([arg(0), arg(1)], [SOUND, 1]);
+    pauses.push("mute");
+    return 0;
+  });
+  cpu.native.set(PAUSE_SOUND.stop, () => {
+    assert.deepEqual([arg(0), arg(1), arg(2)], [SOUND, 4, 0]);
+    pauses.push("stop");
+    return 0;
+  });
   cpu.native.set(PAUSE_SITES.paused + PAUSE_AT, () => {
     assert.equal(arg(0), SAVE);
     pauses.push("pause");
-    cpu.setU8(PAUSE, 1);
+    cpu.setU8(PAUSE, pause?.online ? 0 : 1);
     return 0;
   });
   cpu.native.set(PAUSE_SITES.paused + UNPAUSE_AT, () => {

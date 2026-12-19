@@ -24,7 +24,7 @@
     "@types/node": "^22",
     "buffer": "6.0.3",
     "esbuild": "0.28.2",
-    "postcss": "^8.5.25",
+    "postcss": "^8.5.35",
     "tsx": "^4.23.15",
     "typescript": "^5"
   }
