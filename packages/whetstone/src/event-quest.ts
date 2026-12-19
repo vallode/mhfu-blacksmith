@@ -254,3 +254,44 @@ export function buildEventQuest(base: Buffer, spec: EventQuestSpec): EventQuest 
   }
   return { payload, changes };
 }
+
+/** A swarm's request (`blob/swarm.c`, `struct request`): "WSW1". */
+export const SWARM_MAGIC = 0x31575357;
+/** The most extras: the monster manager's 20 slots, less the tracks' two. */
+export const SWARM_MAX = 18;
+
+export interface SwarmRequest {
+  /** How many extras come out once the quest's own large monsters are. */
+  extras: number;
+  /** How many of the quest's own come out first: its tracks' first ones (1 or 2). */
+  base: number;
+  /** Where each extra stands: x, z. */
+  places: [number, number][];
+}
+
+/**
+ * `payload` with a swarm's request appended: its magic, the quest's ID, the
+ * counts and a check word, then each extra's x and z. The blob looks for it
+ * in the file and takes it only with the file's own ID and a good check.
+ */
+export function appendSwarm(payload: Buffer, request: SwarmRequest): Buffer {
+  const extras = int(request.extras, 1, SWARM_MAX, "swarm");
+  const base = int(request.base, 1, 2, "swarm base");
+  if (request.places.length !== extras)
+    throw new Error(`swarm: ${extras} extras need ${extras} places`);
+  const block = Buffer.alloc(12 + extras * 8);
+  block.writeUInt32LE(SWARM_MAGIC, 0);
+  block.writeUInt16LE(payload.readUInt16LE(QUEST_ID), 4);
+  block.writeUInt8(extras, 6);
+  block.writeUInt8(base, 7);
+  block.writeUInt32LE(~(SWARM_MAGIC ^ block.readUInt32LE(4)) >>> 0, 8);
+  request.places.forEach(([x, z], k) => {
+    block.writeFloatLE(x, 12 + k * 8);
+    block.writeFloatLE(z, 16 + k * 8);
+  });
+  const out = Buffer.concat([aligned(payload), block]);
+  if (out.length > QUEST_MAX) {
+    throw new Error(`the quest is ${out.length} bytes with its swarm; a slot holds ${QUEST_MAX}`);
+  }
+  return out;
+}

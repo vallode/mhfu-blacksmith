@@ -530,6 +530,8 @@ struct rf_quest_row {
 __attribute__((weak)) u32 rf_endless_on(void);
 /* overrun.c, when it's in the blob (weak: 0 otherwise): whether the quest departed on is its Snappy Litter!. */
 __attribute__((weak)) u32 rf_overrun_on(void);
+/* swarm.c, when it's in the blob (weak: 0 otherwise): whether the quest departed on lets a swarm out. */
+__attribute__((weak)) u32 rf_swarm_on(void);
 __attribute__((weak)) const struct rf_quest_row *rf_quest_row(void);
 __attribute__((weak)) u32 rf_endless_pile(u16 **slots);
 __attribute__((weak)) void rf_endless_pile_changed(void);

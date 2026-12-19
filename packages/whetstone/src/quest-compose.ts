@@ -53,6 +53,9 @@ import {
   type EventQuest,
   type EventQuestReward,
   type EventQuestSpec,
+  appendSwarm,
+  SWARM_MAX,
+  type SwarmRequest,
 } from "./event-quest.js";
 import {
   CAPTURE_FLAGS,
@@ -76,6 +79,11 @@ export const GOALS_MAX = 2;
 /** Quest IDs from here on are unused copies, never a donor. */
 const UNUSED_QUESTS = 30001;
 const POWER_MAX = 31;
+/**
+ * The quest type's bit that keeps each monster's stat row as its record says
+ * (EBOOT EU 0x08872BFC moves it at random within its band otherwise).
+ */
+const FIXED_ROWS = 0x4000;
 /** `RewardTBL.Unkn1` of the main list. */
 const REWARD_MAIN = 0x8000;
 const QUANTITY_MAX = 5;
@@ -138,6 +146,13 @@ export interface ComposeSpec extends Omit<EventQuestSpec, "text"> {
   goals?: ComposeGoal[];
   /** Every reward list, in place of the one main list `rewards` sets. */
   rewardLists?: RewardListSpec[];
+  /**
+   * More of the first queue's first monster, out at once with the quest's
+   * own (1-18; `blob/swarm.c`), around the middle of the area it starts in.
+   * Each that comes out adds one to its goal, which counts only the quest's
+   * own in the file, so a game without the blob's swarm can clear it.
+   */
+  swarm?: number;
   /** As `EventQuestSpec.text`; `title` and `details` are needed, and the rest default from the monsters and the donor. */
   text: EventQuestSpec["text"] & { title: string; details: string };
 }
@@ -389,6 +404,42 @@ export function composeQuest(
     return { unk1: 1, unk2: 0, preload: spawns.map((s) => s.monster), spawns };
   });
 
+  // ---- a swarm
+  const leader = records[0]![0]!;
+  let swarm: SwarmRequest | undefined;
+  if (spec.swarm !== undefined) {
+    if (
+      !Number.isInteger(spec.swarm) ||
+      (spec.swarm as number) < 1 ||
+      (spec.swarm as number) > SWARM_MAX
+    ) {
+      throw new Error(`swarm must be a whole number from 1 to ${SWARM_MAX}`);
+    }
+    if (donor.small.groups.some((g) => g.spawns.length > 0)) {
+      throw new Error(
+        `swarm: ${mapName} has small monsters at this rank, which would take the swarm's places in memory; pick a map without`,
+      );
+    }
+    if ((spec.monsters?.sizeVariation ?? 0) !== 0) {
+      throw new Error(
+        "swarm: monsters.sizeVariation must be 0, so every game rolls the same sizes",
+      );
+    }
+    swarm = {
+      extras: spec.swarm,
+      base: records.length,
+      places: swarmPlaces(
+        [...starts.values()].filter(
+          (s) => s.stage === leader.stage && Math.abs(s.y - leader.y) < SAME_FLOOR,
+        ),
+        spec.swarm,
+      ),
+    };
+    changes.push(
+      `swarm: ${spec.swarm} more ${names(leader.monster)} out at once, area ${leader.stage}`,
+    );
+  }
+
   // ---- goals
   const all = records.flat();
   const total = (em: number) =>
@@ -450,6 +501,8 @@ export function composeQuest(
   h.unk6a = goals.length;
   const hunts = goals.some((g) => g.flags !== SLAY_FLAGS);
   h.questType = ((h.questType & ~0xff) | (hunts ? TYPE_HUNT : TYPE_SLAY)) >>> 0;
+  // Every game in the quest gives the swarm the same rows: none moved at random.
+  if (swarm) h.questType = (h.questType | FIXED_ROWS) >>> 0;
   doc.large = large;
 
   // Rewards: a quest's at this rank whose first goal is the same monster.
@@ -487,8 +540,11 @@ export function composeQuest(
     return lines.join("\n");
   };
   const article = (name: string) => (/^[AEIOU]/.test(name) ? "an" : "a");
+  // A swarm's goal grows by the extras that come out, as many as fit.
   const some = (g: (typeof goals)[number]) =>
-    `${g.count === 1 ? article(names(g.em)) : g.count} ${names(g.em)}`;
+    swarm && g.em === leader.monster
+      ? `every ${names(g.em)}`
+      : `${g.count === 1 ? article(names(g.em)) : g.count} ${names(g.em)}`;
   // "Hunt a Tigrex and a Rajang": a verb the goal before has isn't said again.
   const goal = fitted(
     "goal",
@@ -511,9 +567,15 @@ export function composeQuest(
     rank: ____,
     rewards: _____,
     rewardLists: ______,
+    swarm: _______,
     ...rest
   } = spec;
-  const built = buildEventQuest(serializeQuest(doc), { ...rest, text });
+  const built = buildEventQuest(serializeQuest(doc), {
+    ...rest,
+    ...(swarm && { monsters: { ...rest.monsters, sizeVariation: 0 } }),
+    text,
+  });
+  if (swarm) built.payload = appendSwarm(built.payload, swarm);
   return {
     ...built,
     donor: donor.header.questId,
@@ -532,6 +594,45 @@ export function composeQuest(
     ],
   };
 }
+
+/** Start points this far apart in height are on another floor of the area. */
+const SAME_FLOOR = 300;
+/** The swarm's rings: six at 0.4 of the area's half-width, then twelve at 0.8. */
+const RINGS = [
+  { count: 6, at: 0.4 },
+  { count: 12, at: 0.8 },
+] as const;
+
+/**
+ * Where a swarm's extras stand: rings round the middle of the box the area's
+ * start points make, the inner one first, so they come out in the room the
+ * disc's own quests use.
+ */
+export function swarmPlaces(
+  points: readonly { x: number; z: number }[],
+  extras: number,
+): [number, number][] {
+  if (points.length === 0) throw new Error("swarm: no start points in the area to place it by");
+  const xs = points.map((p) => p.x);
+  const zs = points.map((p) => p.z);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+  const half = Math.max(Math.min(x1 - x0, z1 - z0) / 2, MIN_HALF);
+  const out: [number, number][] = [];
+  for (const ring of RINGS) {
+    for (let k = 0; k < ring.count && out.length < extras; k++) {
+      const a = (2 * Math.PI * k) / ring.count;
+      out.push([
+        Math.round(cx + Math.cos(a) * half * ring.at),
+        Math.round(cz + Math.sin(a) * half * ring.at),
+      ]);
+    }
+  }
+  return out;
+}
+/** An area with one start point still gets rings this wide. */
+const MIN_HALF = 800;
 
 const sureSlots = (lists: RewardListSpec[]) =>
   lists.reduce((n, l) => n + (l.kind === "main" ? (l.draws ?? 0) : SURE_PICKS[l.kind]), 0);

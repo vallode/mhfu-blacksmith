@@ -228,7 +228,8 @@ static int infest_fits(u8 *header) {
   /* The Training School's and the Challenge quests' own setups, and the quests of no rank. */
   if ((id >= TRAINING_FIRST && id < TRAINING_END) || (id >= CHALLENGE_FIRST && id < CHALLENGE_END) || rank == 3 || rank == 4) return 0;
   /* Nor Snappy Litter!, whose pack needs the free slots, nor an endless hunt, as Added monster leaves them be. */
-  if ((rf_endless_on && rf_endless_on()) || (rf_overrun_on && rf_overrun_on())) return 0;
+  if ((rf_endless_on && rf_endless_on()) || (rf_overrun_on && rf_overrun_on()) ||
+        (rf_swarm_on && rf_swarm_on())) return 0;
   if (is_siege(header)) return 0;
   /*
    * Not beside a held Added monster, whose model and sound are loaded taken
