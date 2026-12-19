@@ -448,7 +448,15 @@ or 4) names the area in `+0x504`/`+0x508` and sets the walk's destination
 `+0x2E0`, clearing `+0x540`; mode 2 is the step. Elites are given the
 hunter's area there (`chase` in `blob/elite.c`). While they're together
 and engaged, an elite's `+0x550` is held at 90 or more, so its area time
-never runs out mid-fight; one the game set to 0 is left to go. A limping
+never runs out mid-fight; one the game set to 0 is left to go. One
+already walking to another area when they meet (`+0x2E0` not its own) is
+called back, once a meeting: its AI is sent to state 2, as Dung Bombs do
+(`rf_monster_decide`), `+0x2E0` is set to its own area and `+0x550` to 90.
+Hits don't end a walk to another area, so without it an elite sent back for
+the hunter a moment before they came walked on to the area they'd left,
+and the two went back and forth. One that walked off from the hunter, who
+stayed in the area they fought in, waits 10 s there (not 2) before going
+back for them. A limping
 monster (`+0x546`) is left to the game, held and followed neither: limping
 off to rest, it names its next area again in each area it passes through,
 and renaming those sent a wounded elite back to the hunter, it limped off

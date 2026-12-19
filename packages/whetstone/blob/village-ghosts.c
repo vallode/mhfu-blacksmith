@@ -1161,7 +1161,7 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
 #define VERTEX_TYPE 0x1122
 #define TO_S16 128.0f
 #define FROM_S16 256.0f /* the GE reads an s16 position as 1/32768 */
-#define COPY_WORDS 15
+#define COPY_WORDS 16
 #define NEAREST -60.0f /* a copy in front of the camera, which looks down -z */
 /* Outside the view's sides (a little wider than the game's, and a hunter's size more): not drawn. */
 #define SIDE 1.0f
@@ -1475,6 +1475,8 @@ static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale)
     dx *= scale / l;
     dz *= scale / l;
   }
+  /* Whose it is, for 60 FPS: without it the copies are one model drawn many times. */
+  *o++ = RF_FRAME_TAG(s);
   /* Model +z faces the way the peer moves: rows x = (dz, 0, -dx), y, z = (dx, 0, dz). */
   *o++ = cmd(0x3a, 0);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dz * V[r] - dx * V[8 + r]);

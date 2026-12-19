@@ -469,6 +469,7 @@ static void draw_glow(void) {
   *out++ = DEPTH_TEST | NEARER_OR_EQUAL;
   *out++ = DEPTH_KEEP | 1;
   /* The view, scaled up from the 32768ths: the GE's own view is the identity. */
+  *out++ = RF_FRAME_TAG(runs); /* for 60 FPS (frames60.c): the glow is one model, frame to frame */
   *out++ = WORLD_NUMBER;
   for (u32 row = 0; row < 4; row++)
     for (u32 column = 0; column < 3; column++)

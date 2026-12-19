@@ -442,7 +442,7 @@ static const struct {
     {"Hunted: monsters follow you", 2, 10, NEEDS_ROAM},
     {"Unseen: being noticed fails", 2, 10, NEEDS_SNEAK},
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
-    {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
+    {"Quota: gathers, or no pay", 3, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
     {"Dry: no healing items", 3, 19, NEEDS_BAG},
     {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
