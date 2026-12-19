@@ -148,20 +148,20 @@ test("bloodthirst drains only while a large monster sees the hunter", () => {
   q.cpu.setU8(m + ENGAGED, 0);
   hit(q, m, 100);
   update(q, m);
-  assert.equal(q.cpu.u16(HP), 110);
+  assert.equal(q.cpu.u16(HP), 112);
   // Red health doesn't come back by itself, seen or not.
   q.cpu.setU16(RED, 130);
   run(q, 1);
-  assert.equal(q.cpu.u16(RED), 110);
+  assert.equal(q.cpu.u16(RED), 112);
   // Seen again: it goes on from where it stopped.
   q.cpu.setU8(m + ENGAGED, 1);
   run(q, 30);
-  assert.equal(q.cpu.u16(HP), 109);
+  assert.equal(q.cpu.u16(HP), 111);
   // Dead, it sees no one.
   q.cpu.setU16(m + 0x2e4, 0);
   run(q, 3);
   run(q, 600);
-  assert.equal(q.cpu.u16(HP), 109);
+  assert.equal(q.cpu.u16(HP), 111);
 });
 
 test("bloodthirst stands still with the clock: a pause, or the clock set at once", () => {
@@ -186,26 +186,26 @@ test("bloodthirst stops once the quest is over", () => {
   assert.equal(q.cpu.u16(HP), 100);
 });
 
-test("bloodthirst: the hunter's hit on a large monster heals a tenth of what it takes, with the red", () => {
+test("bloodthirst: the hunter's hit on a large monster heals an eighth of what it takes, with the red", () => {
   const { q, m } = thirsty(50);
   hit(q, m, 200);
   update(q, m);
-  assert.equal(q.cpu.u16(HP), 70);
-  assert.equal(q.cpu.u16(RED), 70);
+  assert.equal(q.cpu.u16(HP), 75);
+  assert.equal(q.cpu.u16(RED), 75);
   // The monster's defense: what the hit takes off it.
   q.cpu.setU32(m + 0x384, float(0.5));
   hit(q, m, 200);
   update(q, m);
-  assert.equal(q.cpu.u16(HP), 80);
-  // A scratch takes 1 (3 at 0.5): a tenth of a point, kept until ten of them make one.
-  for (let k = 0; k < 9; k++) {
+  assert.equal(q.cpu.u16(HP), 87);
+  // A scratch takes 1 (3 at 0.5): an eighth of a point, kept until the eighth, with the 4 left over, makes one.
+  for (let k = 0; k < 3; k++) {
     hit(q, m, 3);
     update(q, m);
   }
-  assert.equal(q.cpu.u16(HP), 80);
+  assert.equal(q.cpu.u16(HP), 87);
   hit(q, m, 3);
   update(q, m);
-  assert.equal(q.cpu.u16(HP), 81);
+  assert.equal(q.cpu.u16(HP), 88);
   // Never past the top.
   q.cpu.setU32(m + 0x384, float(1));
   hit(q, m, 3000);
@@ -218,13 +218,13 @@ test("bloodthirst: the hunter's hit on a large monster heals a tenth of what it 
 
 test("bloodthirst counts a hit's HP as the game takes it off: a float product, at least 1", () => {
   const { q, m } = thirsty(50);
-  // 10 at 0.7 is a hair under 7 exactly, which the game takes as 7: ten such make 70, 7 points (not 60, 6).
+  // 10 at 0.7 is a hair under 7 exactly, which the game takes as 7: ten such make 70, 8 points (not 60, 7).
   q.cpu.setU32(m + 0x384, float(0.7));
   for (let k = 0; k < 10; k++) {
     hit(q, m, 10);
     update(q, m);
   }
-  assert.equal(q.cpu.u16(HP), 57);
+  assert.equal(q.cpu.u16(HP), 58);
 });
 
 test("bloodthirst: no heal from another's hit, a small monster, a dead one, nothing, or at 0 health", () => {
@@ -264,17 +264,17 @@ test("bloodthirst heals no more than the health the monster had left, this frame
   const { q, m } = thirsty(50);
   q.cpu.setU16(m + 0x2e4, 25);
   hit(q, m, 600);
-  assert.equal(q.cpu.u16(HP), 52, "25 left: 2 points, and 5 kept");
+  assert.equal(q.cpu.u16(HP), 53, "25 left: 3 points, and 1 kept");
   // A second hit the same frame: the first already takes all it had.
   hit(q, m, 600);
-  assert.equal(q.cpu.u16(HP), 52, "nothing left once the first is taken");
+  assert.equal(q.cpu.u16(HP), 53, "nothing left once the first is taken");
   update(q, m);
   // Two hits in one frame on 50: 50 between them.
   q.cpu.setU16(m + 0x2e4, 50);
   hit(q, m, 30);
   hit(q, m, 200);
   update(q, m);
-  assert.equal(q.cpu.u16(HP), 57, "5 kept + 30 + 20 left: 5 points");
+  assert.equal(q.cpu.u16(HP), 59, "1 kept + 30 + 20 left: 6 points");
 });
 
 test("bloodthirst: a defense of 0 takes the game's least, 1 a hit; one that isn't a number, the damage", () => {
@@ -288,7 +288,7 @@ test("bloodthirst: a defense of 0 takes the game's least, 1 a hit; one that isn'
   q.cpu.setU32(m + 0x384, 0x7fc00000); // NaN
   hit(q, m, 200);
   update(q, m);
-  assert.equal(q.cpu.u16(HP), 71);
+  assert.equal(q.cpu.u16(HP), 76);
 });
 
 test("bloodthirst counts what other hits this frame put on the parts as theirs, not this hit's", () => {
@@ -296,7 +296,7 @@ test("bloodthirst counts what other hits this frame put on the parts as theirs, 
   q.cpu.setU16(m + PARTS, 500);
   q.cpu.setU16(m + PARTS + 6, 300);
   hit(q, m, 200);
-  assert.equal(q.cpu.u16(HP), 70);
+  assert.equal(q.cpu.u16(HP), 75);
 });
 
 test("bloodthirst's heal runs after the hit callbacks that add to a hit's damage", () => {

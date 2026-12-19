@@ -523,7 +523,7 @@ static const struct {
  * the next hit's.
  */
 #define THIRST_FRAMES 60
-#define THIRST_SHARE 10
+#define THIRST_SHARE 8
 
 /* The rewards. */
 enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
