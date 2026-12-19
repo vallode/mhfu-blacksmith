@@ -203,11 +203,14 @@ function world(
   g.init(0, SAVE);
   flushes = 0;
 
+  /** The instructions the blob's hooks ran in the last frame. */
+  let spent = 0;
   const hook = (game: number) => {
     cpu.setU32(ARG, GFX);
     cpu.setU32(ARG + 28, game);
     cpu.setU32(ARG + 32, 0);
     cpu.call(blob.symbols.get("rf_hook8")!, [ARG]);
+    spent += cpu.steps;
     return cpu.u32(ARG + 32) === 1;
   };
   /** A list in `buffer`, as the game chains one from its head; where each draw's matrix is. */
@@ -306,6 +309,7 @@ function world(
     const woken = clock;
     clock += f.took ?? 10_000;
     cpu.setU32(VBLANKS, f.overran ? 2 : 0);
+    spent = 0;
     if (!hook(SHOW)) shows.push(`game ${buffer}`);
     clock = Math.max(clock, woken + FRAME_US);
     cpu.setU32(VBLANKS, 0);
@@ -315,6 +319,7 @@ function world(
       matrices: matrices.map(matrixAt),
       worlds: worlds.map(matrixAt),
       buffer,
+      steps: spent,
       ...(lens && { lens: wordAt(lens) }),
     };
   };
@@ -1040,3 +1045,54 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     for (const at of Object.values(found.externs).slice(1)) assert.ok(at > 0x08804000);
   });
 }
+
+/**
+ * A frame as busy as Pokke Village's (697 draws, 62 models): villagers of
+ * their own, each a world matrix and fifteen bones, and scenery sharing a
+ * few stack tags, nine draws a piece; the camera moving, so every matrix
+ * moves with it.
+ */
+const busy = (x: number): Draw[] => {
+  const draws: Draw[] = [];
+  for (let v = 0; v < 22; v++) {
+    for (let b = 0; b < 15; b++) {
+      draws.push({
+        model: 0x1000 + b * 0x10,
+        at: [x + v * 40 + b, b, -500 - v * 10],
+        turn: b,
+        ...(b === 0 && {
+          tag: ((0x09200000 + v * 0x40) >>> 2) & 0x7fffff,
+          place: [x + v * 40, 0, -500 - v * 10],
+        }),
+      });
+    }
+  }
+  for (let s = 0; s < 40; s++) {
+    for (let d = 0; d < 9; d++) {
+      draws.push({
+        model: 0x8000 + (s % 7) * 0x100 + d * 0x10,
+        at: [x + s * 60 + d, d, -900 - s * 15],
+        ...(d === 0 && {
+          tag: ((0x09fff4f0 + (s % 3) * 0x40) >>> 2) & 0x7fffff,
+          place: [x + s * 60, 0, -900 - s * 15],
+        }),
+      });
+    }
+  }
+  return draws;
+};
+
+test("a frame as busy as Pokke Village's is walked and blended in under 600,000 instructions", () => {
+  // About 1.8 ms of a PSP's 333 MHz, of the frame's 33.
+  const w = world();
+  w.frame(busy(0), { camera: 0 });
+  for (let k = 1; k < 3; k++) {
+    // A villager's first bone, and the first piece of scenery under a shared tag.
+    const { steps } = w.frame(busy(k * 5), { camera: k * 5, watch: 0, see: 22 });
+    assert.equal(w.drawn.length, k * 2, "it has a frame in between");
+    const halfway = k * 5 - 2.5;
+    assert.deepEqual(w.drawn.at(-1)!.seen, [halfway, 0, -500]);
+    assert.deepEqual(w.drawn.at(-1)!.placed, [halfway, 0, -900]);
+    assert.ok(steps < 600_000, `${steps} instructions`);
+  }
+});
