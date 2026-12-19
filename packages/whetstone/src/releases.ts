@@ -35,6 +35,130 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.19",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Guild perks: a monster's island stays under fog until that monster is first hunted.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Blind: your HUD is hidden for the whole quest, until it's over.",
+      },
+      {
+        kind: "feature",
+        text: "60 FPS: a new camera setting draws a frame between each two of the game's, for 60 frames a second on an emulator.",
+      },
+      {
+        kind: "feature",
+        text: "Nighttime: START → Whetstone → Accessibility keeps Pokke Village at night or at day for good, not only rolled one time in three.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter's Pact: jackpots now sometimes pay a piece of equipment a rarity or two above the quest's, in place of their item.",
+      },
+      {
+        kind: "feature",
+        text: 'Pokke Village at night: the village and the Hunter\'s House now have their own night music, "Pokke Night".',
+      },
+      {
+        kind: "feature",
+        text: "Vallode, the bird: a small bird now sits on a fence post in Pokke Village and talks when you press the confirm button beside it.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: the Field Guides are gone; their Guild Points are given back.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: the Bestiary's monster islands are scattered across the sea.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: the Bestiary's keystone is gone; its Guild Points are given back.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: the island list scrolls, a row per discovered island.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Bloodthirst heals more, an eighth of the health your hits take off a large monster instead of a tenth.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Quota now pays twice the zenny, a rare item and 3 pact marks.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Blast Paws now stacks with a comrade's own Bomb Strength Up, from 1.5 to 2.25 times bomb damage.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Big Barrel now stacks with a comrade's own Large Barrel-Bomb, doubling its chance.",
+      },
+      { kind: "change", text: "Guild perk: Thick Fur now stacks with a comrade's own Health Up." },
+      {
+        kind: "change",
+        text: "Guild perk: Hyperdrive now stacks with a comrade's own Hyperdrive.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Sharp Claws now stacks with a comrade's own Affinity Attack, doubling its chance.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Element Attack Up now stacks with a comrade's own skill of that name.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Abnormal Status Up now stacks with a comrade's own Abn Status Atk Up.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Sticky Paws now stacks with a comrade's own Rob 'em Blind, raising steal chances by half.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Comrade's Bell now stacks with a comrade's own faint recovery skill.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: pacts now offer equipment made from the quest's own materials, and only rarely another piece.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Added monster no longer freezes the game when it comes into your area.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: an elite you chase into another area no longer goes back and forth between two areas; one already on its way out when you catch up stays to fight, and one that walked off waits longer for you to follow.",
+      },
+      {
+        kind: "fix",
+        text: "Online Gathering Hall: equipment you change in the hall now keeps being sent until every other hunter's game has it, so a lost message can no longer leave them hitting with your old weapon's element.",
+      },
+      { kind: "fix", text: "Left-handed: weapon hits now land on the side the weapon swings." },
+      {
+        kind: "fix",
+        text: "Left-handed: the weapon stays in the same hand through rolls and evades.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: the game is now paused online while the party votes on its pacts.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: on a slow connection, an online pact vote no longer holds you still for minutes.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: monsters' attack effects, such as a Plesioth's water beam, now stay in the photo; they had vanished as it started, as they do in the game's own pause.",
+      },
+    ],
+  },
+  {
     version: "2026.12.18.2",
     savesCarryOver: true,
     changes: [

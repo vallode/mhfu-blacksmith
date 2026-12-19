@@ -1,1 +1,0 @@
-fix: Online Gathering Hall: equipment you change in the hall now keeps being sent until every other hunter's game has it, so a lost message can no longer leave them hitting with your old weapon's element.
