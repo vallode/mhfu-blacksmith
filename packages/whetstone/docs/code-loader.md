@@ -935,7 +935,12 @@ hook 7 takes it (`HIT_SITE_SIGNATURE`, with `ELEMENT_ADD_SIGNATURE` at most
 0x400 bytes before). The stub, a 64-byte frame and 22 words, stores `{$s3,
 $s5, $s4, $s2, $s0, $s1, mfc1 $f26, $s6}` at `sp+16` as a `struct rf_hit`,
 dispatches, then makes the call with `$a0`/`$a1` reloaded and passes its
-`$v0` back. The monster's update (`game_task` EU 0x09AC8350) takes each
+`$v0` back. The runtime runs hook 7's callbacks, some of which add to the
+part damage (a Guild perk's second helping, an open wound's extra), then
+writes what they added, from the monster's part damage before and after, in
+the struct's `added`, and runs the hit's readers (`rf_on_hit_taken`): damage
+numbers and the hunt statistics show `damage + added`, so a feature that
+adds to a hit is shown without telling them. The monster's update (`game_task` EU 0x09AC8350) takes each
 part's damage times the defense multiplier `+0x384` off its HP: the damage
 as a float times the multiplier, rounded to a float, cut to a whole number,
 and at least 1 for a part with damage (EU 0x09AC8378). A multiplier such as

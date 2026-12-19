@@ -285,7 +285,19 @@ function quest(
     cpu.f[12] = factor;
     cpu.call(g.symbol("rf_ratio_set"), []);
   };
-  return { cpu, hit, frame, prints, ratio, buildups, kitchen };
+  /**
+   * Another feature's hit callback (RF_HOOK_HIT), registered after this one's: it adds `extra`
+   * to the hit's part damage, as a Guild perk's second helping or a wound's extra does.
+   */
+  const adds = (extra: number) => {
+    const at = 0x08800f00;
+    cpu.native.set(at, () => {
+      cpu.setU16(MONSTER + 0x3b8 + PART * 2, acc() + extra);
+      return 0;
+    });
+    cpu.call(g.symbol("rf_on"), [7, at]);
+  };
+  return { cpu, hit, frame, prints, ratio, buildups, kitchen, adds };
 }
 
 test("a hit pops its damage at the joint it struck, big, then settling and rising", () => {
@@ -1165,6 +1177,13 @@ test("a Comrade's hit is a smaller number in green, with no weak point or critic
   assert.equal(comrade!.text, "~C2040");
   assert.equal(comrade!.size, own!.size - 2);
   assert.deepEqual(rest, [], "and no sparks");
+});
+
+test("a hit's number has what other features added to it, whenever they registered", () => {
+  const q = quest(MODE.total);
+  q.adds(20);
+  assert.equal(q.hit(40), 60, "the feature added its 20");
+  assert.equal(q.frame(0)[0]!.text, "~C1860");
 });
 
 test("a Comrade's split hit, status and KO read its attack, and the game's meal check of it", () => {

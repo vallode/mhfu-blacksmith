@@ -786,6 +786,9 @@ struct rf_load {
  *   RF_HIT_PART_DAMAGE, s16 per part, which its next update takes off its
  *   HP times its defense multiplier). The argument is a struct rf_hit. A
  *   callback may add to the part's damage. Only in quests (game_sub.ovl).
+ *   A callback that shows or counts what a hit took (damage numbers, hunt
+ *   statistics) registers with rf_on_hit_taken instead: it runs after all of
+ *   these, with what they added in the struct's `added`.
  */
 #define RF_HOOK_HIT 7
 /*
@@ -1032,6 +1035,13 @@ struct rf_hit {
    * makes `damage` ten times raw and element.
    */
   u32 s6;
+  /*
+   * For rf_on_hit_taken's callbacks: what the RF_HOOK_HIT callbacks added to
+   * the monster's part damage for this hit (a Guild perk's second helping, an
+   * open wound's extra), measured by the runtime, so `damage + added` is all
+   * the hit takes before defense.
+   */
+  s32 added;
 };
 #define RF_EM_ROCKS 0x1d                /* unit +0x1E8: breakable rocks */
 #define RF_KITCHEN_CONSTRUCTOR 43       /* Felyne Constructor */
@@ -1042,6 +1052,8 @@ struct rf_hit {
 
 typedef void (*rf_hook_fn)(u8 *arg);
 void rf_on(u32 hook, rf_hook_fn fn);
+/* A hit's (RF_HOOK_HIT) reader: after every rf_on callback of the hit, wherever its feature's init is. */
+void rf_on_hit_taken(rf_hook_fn fn);
 
 /*
  * Calls a game function that takes five to eight arguments, the fifth to

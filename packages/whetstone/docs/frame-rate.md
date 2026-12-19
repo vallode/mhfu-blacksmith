@@ -8,9 +8,9 @@ camera move 60 times a second. The game itself runs as it did, 30 times a
 second: its timers, speeds, hitboxes and online play are untouched, which is
 why this is safe where the usual 60 FPS cheats aren't (below). It's meant for
 emulators only. A PSP draws most scenes with little time to spare and can't
-draw them twice: there the setting does nothing most of the time (it rests,
-below), and when it does draw an in-between frame the PSP can show it torn,
-partly the frame after (nothing waits for the GE, below).
+draw them twice: there the game slows down, and an in-between frame can show
+torn, partly the frame after (nothing waits for the GE, below). The option
+doesn't turn itself down when a device can't keep up; the player turns it off.
 
 In PPSSPP, frameskipping skips the frames in between: Frameskipping set to
 anything but Off skips at least every other frame, so 60 is 30 again, and
@@ -86,7 +86,7 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   everything else, rather than staying where the later frame has it while the
   rest of the picture is half a camera step behind. That needs both frames'
   view matrices. A frame's is read when its first world matrix is written, so
-  a list built while the option rested or was off has none, and neither does
+  a list built while the option stood aside or was off has none, and neither does
   one whose models were written under two different view matrices (a second
   camera): beside such a list a model with no partner is left where the later
   frame has it, and models that share a tag pair by where they are now.
@@ -113,8 +113,8 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   always has, and its show waits for the vblank after. Both clear lists are
   given the same first word each frame, so the blob picks the framebuffer:
   with an in-between frame, L goes into the one on screen, which the
-  in-between frame replaces at the next vblank; without one (a rest, a cut,
-  nothing moved), L goes into the other and is shown from there, turn about
+  in-between frame replaces at the next vblank; without one (a cut, nothing
+  moved), L goes into the other and is shown from there, turn about
   as the game has it, so a frame is never drawn where it can be seen and
   reaches the screen at the same vblank either way.
 - Nothing waits for the GE. An emulator has drawn a list by the time the call
@@ -127,16 +127,14 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   and back when it's off: with a list queued ahead of it, that wait is for the
   in-between frame too. A PSP would still be drawing the list as its matrices
   are put back, and would show a frame partly L's own.
-- The in-between frame has to be queued before the vblank it's for, and the
-  game's frame still has to end within its two vblanks. A frame is timed from
-  the swap to the game's show. If the game's last frame, what the last
-  in-between frame took here, and 7 ms for the GE to draw it don't fit in a
-  frame with 1.5 ms to spare, none is drawn, and what the last in-between
-  frame took counts for a quarter less each time, so one slow frame doesn't
-  end them. If one was drawn and the frame
-  came that close anyway, or the in-between frame missed its vblank, the next
-  2 frames go without, and twice as many at each miss after that, to 64,
-  until 60 frames in a row have had the time.
+- The in-between frame has to be queued before the vblank it's for. One that
+  isn't (a vblank has passed since the main thread was woken) isn't shown,
+  as it would show after the frame it comes before; the next frame has one
+  again. Nothing else is timed: a device too slow for both frames runs the
+  game slower rather than dropping to 30. An earlier version timed each
+  frame and went without in-between frames for up to 64 frames after one
+  that came close to its two vblanks; that's left to the player, who can
+  switch the option off.
 - While a system dialog is open (the connect's, a message's, the keyboard's:
   `sceUtility*GetStatus` above 0), the option stands aside. The system draws
   it into the framebuffer the game is drawing in when the game updates it,
@@ -162,8 +160,7 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   `RF_FRAME_TAG` in front of their world matrix (`blob/rf.h`): the village's
   ghosts each by their peer (without it they'd be one model drawn many
   times), the area exits' glow, and each wound's three matrices.
-- If the GE doesn't take the in-between list, nothing is shown for it and the
-  next frames go without, as after a miss.
+- If the GE doesn't take the in-between list, nothing is shown for it.
 - The setting is kept in the save and switched in game. Off, the game's code
   is its own again, and its frame start too once the clear lists are in the
   disc's order.
@@ -190,6 +187,15 @@ running, turning the camera and swinging the weapon:
 
 The matrices not blended in quests are scaled-up bones that turn about 60
 degrees every frame, which look like effects spun at random.
+
+Those times are from before the walk and the blend were made cheaper
+(2026-12-19): in the tests' MIPS interpreter, a frame as busy as Pokke
+Village's (`test/frames60.test.ts`, which fails over 600,000) went from
+845,000 instructions to 561,000, about 1.7 ms of a PSP's 333 MHz. A matrix
+is told unmoved from its place back, its rows are checked and blended one at
+a time and given up at the first that fails, the twelve words of a matrix in
+the list are checked at once, and a model sharing a tag that's no nearer than
+the nearest yet isn't measured further. Not timed in PPSSPP since.
 
 An earlier version had no tags and paired draws by what they called, in list
 order, in a table of 640 draws. Pokke Village has more draws than that, and

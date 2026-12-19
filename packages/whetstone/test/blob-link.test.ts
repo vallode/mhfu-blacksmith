@@ -116,6 +116,23 @@ test("every feature's callbacks fit a hook's room, with all of them linked", () 
   for (const [hook, count] of perHook) assert.ok(count <= room, `${hook}: ${count} of ${room}`);
 });
 
+test("a hit's readers fit their room: the damage numbers and the hunt statistics", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const room = Number(
+    /#define HIT_TAKEN (\d+)/.exec(readFileSync(new URL("runtime.c", blob), "utf8"))![1],
+  );
+  const readers = readdirSync(blob)
+    .filter((f) => f.endsWith(".c"))
+    .flatMap((file) =>
+      [...readFileSync(new URL(file, blob), "utf8").matchAll(/rf_on_hit_taken\(\w+\)/g)].map(
+        () => file,
+      ),
+    );
+  assert.deepEqual([...new Set(readers)].sort(), ["damage.c", "hunt-stats.c"]);
+  // rf_on_hit_taken drops a reader past the room without a word.
+  assert.ok(readers.length <= room, `${readers.length} of ${room}`);
+});
+
 test("every feature's settings fit the START menu, with all of them linked", () => {
   const blob = new URL("../blob/", import.meta.url);
   const room = Number(

@@ -356,7 +356,8 @@ static void hit(u8 *arg) {
   const u32 crit = look & RF_HIT_CRIT ? CRIT : look & RF_HIT_NEGATIVE ? NEGATIVE : 0;
   const u32 base = comrade ? GREEN : crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
   const u32 lessen = comrade ? 2 : 0; /* a Comrade's numbers are smaller */
-  const u32 damage = (u32)h->damage;
+  /* With what other features added to the hit: what the monster takes. */
+  const u32 damage = (u32)(h->damage + (h->added > 0 ? h->added : 0));
   s32 element = rf_ftoi(h->element);
   /*
    * Felyne Constructor: on breakable rocks, the hit function makes raw and
@@ -697,5 +698,5 @@ void rf_damage_init(u32 reason, u8 *save) {
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_HUD, draw);
   rf_on(RF_HOOK_PAD, pad);
-  rf_on(RF_HOOK_HIT, hit);
+  rf_on_hit_taken(hit);
 }

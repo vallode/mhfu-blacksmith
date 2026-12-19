@@ -342,7 +342,9 @@ Once a quest is completed, the hunter has two minutes to carve, mine and
 gather, and the player ends it when they like: the START menu's Abandon Quest
 row, no use by then, is End Quest, which asks Yes or No (from No, as Abandon Quest
 does) and goes on to the rewards. The menu opens on it, and a window in the bottom
-left corner says "START End Quest" with the time left. It's on every disc with
+left corner says "START End Quest" with the time left. Online, End Quest takes
+that hunter to the rewards at once, as in the newer games; the others hunt on
+until they choose it or their two minutes run out. It's on every disc with
 the START menu entry, with no option; without the entry, the wait is the game's.
 It replaced `quest.endWait` and the START menu's After a quest setting (Normal,
 Short or Instant), which older settings may still carry (`RETIRED_OPTIONS`).
@@ -401,6 +403,15 @@ the EBOOT's steps as they are:
   messages. It can still be ended early.
 - Ending it leaves a frame of step 2, and the game goes on as when the time is
   up.
+- Online, state 2's step 0 sends the others a ready packet (type 0xC) and sets
+  the hunter's own bit in +0x110; the others' packets set theirs (the handler,
+  EU 0x08870548, does so in any state). Step 1 (EU 0x0886B654, which the patch
+  checks) waits until bits 0-3 are all set, empty places counting, or 3
+  minutes, then sends a second packet (0xD); step 2 waits likewise for bits
+  4-7. Ending the quest set only the hunter's own state, so online it waited
+  there for the others' two minutes. After End Quest the blob sets the bits
+  each step waits for, so that hunter goes on at once; their packets were sent
+  first, so the others' sync doesn't wait for them later.
 - End Quest is on the menu's hook (hook 8), which has the row's label, choosing
   it, its run and the menu's layer draw. Choosing it opens it as an entry, whose
   run is its question: Yes closes the menu and ends the quest, No and the back
