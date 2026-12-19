@@ -69,6 +69,12 @@ extern const u8 rf_elite_card[];
  */
 #define CHASE_LINGER 60
 /*
+ * The same when it was the elite that walked off, leaving the hunter where
+ * they fought: they're likely on their way after it, so it waits longer
+ * before going back for them (2 s and they crossed on the way, over and over).
+ */
+#define CHASE_WAIT 300
+/*
  * Frames (30 a second) its area time is held at, at least, while it fights
  * the hunter in its area, so it never runs out.
  */
@@ -146,7 +152,8 @@ static const s16 TINT[3] = {30, -60, 40};
 static struct slot {
   u8 elite;
   u8 enraged;
-  u16 pad;
+  /* The area it was last in with the hunter, 0xFFFF none. */
+  u16 met;
   /* The model's base scale (+0x270) as the game set it, and as scaled for the elite. */
   u32 base_scale;
   u32 written_scale;
@@ -159,7 +166,9 @@ static struct slot {
    * (the game may set it a frame or more after it arrives).
    */
   u8 cut_owed;
-  u8 pad2[3];
+  /* It was called back from its way out of the area since they met there. */
+  u8 recalled;
+  u8 pad2[2];
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
@@ -492,7 +501,11 @@ static void boost(u8 *m, struct slot *s) {
  * its area time is held above 0, so a hunter who walks in while it waits
  * there keeps it (otherwise it walks off in front of them, and the game's
  * step between areas, which won't go back the way it came unless the goal
- * is next door, can take it right round the map to them).
+ * is next door, can take it right round the map to them). One already on
+ * its way out when they meet (sent back for them a moment before they came,
+ * or off of its own accord) is called back to fight, once a meeting: hits
+ * don't stop a monster walking to another area, so it went on to the area
+ * the hunter had just left, the hunter followed, and round it went.
  * A limping elite is left to the game: it limps off to rest and isn't
  * followed or held. Otherwise each area it limps through names the next on
  * its way, the chase sends it back to the hunter, it limps off again, and
@@ -514,6 +527,19 @@ static void chase(u8 *m, struct slot *s) {
   s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
   const u8 limping = m[MONSTER_LIMP];
   if (area == goal) {
+    s->met = area;
+    /*
+     * On its way out (walking to another area, +0x2E0): its AI is sent back
+     * to decide, which, engaged and with time left, is to fight. Its
+     * destination is put back so nothing takes it for one still leaving.
+     */
+    u16 *dest = (u16 *)(m + MONSTER_DEST_AREA);
+    if (!limping && !s->recalled && *dest != area && rf_monster_decide(m)) {
+      s->recalled = 1;
+      *dest = area;
+      *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
+      if (*stay < FIGHT_HOLD) *stay = FIGHT_HOLD;
+    }
     /* In a fight it doesn't run out; at 0 the game already has it leaving. */
     if (!limping && *stay > 0 && *stay < FIGHT_HOLD) *stay = FIGHT_HOLD;
     /* The hunter leaving again, even back the way they came, is cut for. */
@@ -521,6 +547,7 @@ static void chase(u8 *m, struct slot *s) {
     rf_monster_to_floor(m, h);
     return;
   }
+  s->recalled = 0;
   if (limping) return;
   u16 camp;
   if (!rf_map_stages(rf_quest_map(rf_elite_stage_manager), rf_elite_stage_lists, &camp)) return;
@@ -537,9 +564,11 @@ static void chase(u8 *m, struct slot *s) {
     s->chase_frames = 0;
     s->cut_owed = 1;
   }
-  if (!in_camp && s->cut_owed && *stay > CHASE_LINGER) {
+  /* It walked off from where they fought, and the hunter is still there. */
+  const s16 linger = area != s->met && goal == s->met ? CHASE_WAIT : CHASE_LINGER;
+  if (!in_camp && s->cut_owed && *stay > linger) {
     s->cut_owed = 0;
-    *stay = CHASE_LINGER;
+    *stay = linger;
   }
   /*
    * Engaged only for so long, so a hunter it can't get to (or who stays in
@@ -578,6 +607,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->chase_key = ~0u;
     s->chase_frames = 0;
     s->cut_owed = 0;
+    s->recalled = 0;
+    s->met = 0xffff;
     s->base_scale = 0;
     s->written_scale = 0;
     /* Nothing written yet: whatever the materials hold is the base. */

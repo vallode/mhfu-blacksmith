@@ -1185,7 +1185,135 @@ test("a limping elite is left to the game: not followed, cut, held or sped up", 
   at(4);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x504), 3, "followed");
-  assert.equal(q.cpu.u16(m + 0x550), 60, "cut");
+  assert.equal(q.cpu.u16(m + 0x550), 300, "cut, to wait for the hunter it walked off from");
+});
+
+/** Gives monster `m` an AI root whose state 2 (decide) script is `script`. */
+const giveRoot = (q: ReturnType<typeof quest>, m: number, script: number) => {
+  const root = 0x09f00000;
+  const states = root + 0x10;
+  q.cpu.setU32(m + 0x4c8, root);
+  q.cpu.setU32(root, states);
+  q.cpu.setU32(states + 2 * 4, script);
+};
+
+test("an elite already on its way out when the hunter walks in is called back to fight", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  const DECIDE_SCRIPT = 0x09f00100;
+  giveRoot(q, m, DECIDE_SCRIPT);
+  // Sent off for the hunter's area 3; the hunter comes into its area 4 meanwhile.
+  const leaving = () => {
+    q.cpu.setU16(m + 0x29a, 4);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x506, 3);
+    q.cpu.setU16(m + 0x504, 3);
+    q.cpu.setU16(m + 0x508, 3);
+    q.cpu.setU16(m + 0x2e0, 3);
+    q.cpu.setU16(m + 0x540, 0x0007);
+    q.cpu.setU16(m + 0x550, 0);
+    q.cpu.setU16(m + 0x500, 5);
+    q.cpu.setU32(m + 0x4cc, 0);
+    q.cpu.setU8(m + 0x4c1, 0x04);
+  };
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  leaving();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 2, "its AI decides again");
+  assert.equal(q.cpu.u32(m + 0x4cc), DECIDE_SCRIPT, "from state 2's script");
+  assert.equal(q.cpu.u8(m + 0x4c1), 0);
+  assert.equal(q.cpu.u16(m + 0x2e0), 4, "going nowhere");
+  assert.equal(q.cpu.u16(m + 0x540), 0xffff);
+  assert.equal(q.cpu.u16(m + 0x550), 90, "with time to fight");
+
+  // Once a meeting: off again of its own accord, it's let go.
+  leaving();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "let go");
+  assert.equal(q.cpu.u16(m + 0x2e0), 3);
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+
+  // Apart and together again: a new meeting, called back again.
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  leaving();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 2, "a new meeting");
+
+  // In a reaction (flinch, roar...): waited out, then called back.
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  leaving();
+  q.cpu.setU8(m + 0x4c1, 0x10);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "not over a reaction");
+  q.cpu.setU8(m + 0x4c1, 0);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 2, "after it");
+});
+
+test("a recall leaves alone a limping elite, one not engaged, and one with no AI root", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  const leaving = () => {
+    q.cpu.setU16(m + 0x29a, 4);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x2e0, 3);
+    q.cpu.setU16(m + 0x500, 5);
+    q.cpu.setU8(m + 0x4c1, 0);
+    q.cpu.setU8(m + 0x546, 0);
+  };
+  // No AI root found: nothing to send it back to.
+  leaving();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "no root");
+  assert.equal(q.cpu.u16(m + 0x2e0), 3);
+  giveRoot(q, m, 0);
+  leaving();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "no decide script");
+  giveRoot(q, m, 0x09f00100);
+  leaving();
+  q.cpu.setU8(m + 0x546, 1);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "limping");
+  leaving();
+  q.cpu.setU8(m + 0x503, 2);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "engaged with another hunter only");
+  // Not on its way anywhere: its AI is its own.
+  leaving();
+  q.cpu.setU16(m + 0x2e0, 4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "staying");
+  leaving();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 2, "else called back");
+});
+
+test("an elite that walked off from the hunter waits 10 s for them; one the hunter left goes after them in 2 s", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  const at = (monster: number, hunter: number, stay = 5000) => {
+    q.cpu.setU16(m + 0x29a, monster);
+    q.cpu.setU16(HUNTER + 0x29a, hunter);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x550, stay);
+    q.frame();
+    return q.cpu.u16(m + 0x550);
+  };
+  assert.equal(at(3, 3), 5000, "together in 3");
+  assert.equal(at(4, 3), 300, "it walked off to 4: waits");
+  assert.equal(at(4, 4), 5000, "the hunter came: together in 4");
+  assert.equal(at(4, 5), 60, "the hunter left for 5: after them");
+  assert.equal(at(5, 4), 300, "in 5, the hunter back in 4 where they fought: waits");
+  assert.equal(at(5, 6), 60, "the hunter off to 6 instead: after them");
 });
 
 test("an area time the game sets after the elite arrives is still cut", () => {
