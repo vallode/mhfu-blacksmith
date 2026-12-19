@@ -809,14 +809,16 @@ static u8 had_too; /* they're in this card's draw */
 /*
  * Where a card's piece comes from, by weight: those made from the hunted
  * monsters' own parts, those made from the rest of what the quest gives
- * (is_related), or any that fits. On a gathering quest, the cards of the
- * first two pay only what its gathering points give and pieces made from
- * that, never its large monsters' (only_gathered).
+ * (is_related), or, rarely, any that fits. A card that wants the quest's
+ * own and finds none pays something else, never any piece instead. On a
+ * gathering quest, the cards of the first two pay only what its gathering
+ * points give and pieces made from that, never its large monsters'
+ * (only_gathered).
  */
 enum { FROM_ANY, FROM_REST, FROM_PARTS };
 #define PARTS_WEIGHT 70
 #define REST_WEIGHT 30
-#define ANY_WEIGHT 10
+#define ANY_WEIGHT 5
 static u8 from;
 /*
  * A slaying of small monsters (Slay 15 Remobras) pays no piece of its rank's
