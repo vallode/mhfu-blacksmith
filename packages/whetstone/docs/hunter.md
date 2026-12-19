@@ -334,37 +334,58 @@ what the hunter on screen was built with.
 
 ## Left-handed
 
-`hunter.leftHanded`: the hunter is drawn mirrored, left to right, in town and
-in a quest, so a sword or a shield is held in the other hand. Only how it looks changes:
-attacks, hits and the controls are as before. The option picks how a disc
-starts, and the START menu's Whetstone window switches it (Left-handed: Off,
-On), kept in Whetstone's save data (`left_handed`). It's blob code in
-`blob/silhouette.c`, which holds the hunter's place in the scene for the
-[silhouette](hud.md#hunter-silhouette) too, so it goes in with the START menu
-entry whichever of the two is on.
+`hunter.leftHanded`: the player's hunter is mirrored, left to right, in town
+and in a quest, so a sword or a shield is held in the other hand. It's the
+hunter's bones that are mirrored, so their swings, the weapon's hits and its
+trail are on the other side with them; the controls are as before. The option
+picks how a disc starts, and the START menu's Whetstone window switches it
+(Left-handed: Off, On), kept in Whetstone's save data (`left_handed`). It's blob
+code in `blob/silhouette.c`, which holds the hunter's place in the scene for
+the [silhouette](hud.md#hunter-silhouette) too, so it goes in with the START
+menu entry whichever of the two is on.
 
-What it found (EU; `src/patches/silhouette.ts` finds the scene's draw on each
-disc):
+What it found (EU, JP the same code at other addresses;
+`src/patches/silhouette.ts` finds it on each disc):
 
-- A hunter's draw makes GE commands that upload the bones (`0x2A` number, `0x2B`
-  data, 12 words a bone, in the model's own space) and each mesh's world
-  matrix (`0x3A`, then 12 `0x3B` words: x, y and z axes and the position). The
-  commands are all in the frame's list, with no calls or jumps among them.
-- Turning round the first three words of each world matrix (a word is the top
-  24 bits of a float, so its sign is bit 23) mirrors the whole hunter about their own
-  middle, the weapon on its joint with them. Textures and the game's lighting hold.
+- Each frame, in town and in a quest, a loop over the six hunter slots
+  (0x088DB338) calls each hunter's skeleton update (0x088D2894, from
+  0x088DB370). It runs the animation, turns the upper body for the aim, then
+  works out every bone's matrices from the root down (0x088640F8, then
+  0x08860328 per bone): a bone is 0x250 bytes, its matrix in the model's own
+  space at `+0x90`, in the world at `+0xD0` (the model's times the hunter's
+  world matrix at `hunter + 0x10`) and the one the draw skins the mesh with at
+  `+0x50` (the inverse bind pose at `+0x10` times the model's). The tree is
+  `+0x14C` (first child) and `+0x148` (next sibling); the model is at
+  `hunter + 0x80`, its skeletons' roots at `+0x110` and their count at `+0x120`.
+- Hook 8 takes that call. For the player's hunter (the HUD's `+0x530`: the
+  quest's HUD update, or in town the welcome window's call of the town HUD's
+  layer-11 draw, `src/patches/intro.ts`), the blob runs the game's update, then
+  turns round each bone's model x axis (the matrix's first column) and works
+  out its world and skinning matrices again. Other hunters (online players,
+  village ghosts) are as the game makes them.
+- Everything after reads those bones. The draw sends the skinning matrices to
+  the GE (0x0886477C). The weapon's bones hang from the hand's or the back's
+  model matrix (0x088D3F68: bone 9, 10, 17 or 2 by weapon class, the weapon's
+  bones at `hunter + 0x1090`), and where its hits land is worked out from
+  those (0x088D2B90, called from game_sub's hit checks). Seen headless: through
+  a sword swing every weapon bone's x in the model's space changes sign.
 - A mirror turns triangles inside out, so the blob sets the GE's front face
-  (`0x9B`, 1) before the hunter's commands and puts it back (0) after. The game
-  never sets it, so 0 is its own.
-- The silhouette's copies of the hunter's commands are mirrored already; it
-  sets the front face the same way round them.
-- The quest gives the hunter node from the HUD's update (the HUD's `+0x530`),
-  as the silhouette does. In town the same field holds the hunter, and the
-  welcome window's call of the town HUD's layer-11 draw (`src/patches/intro.ts`)
-  gives it every frame there, in the village, the house and the Gathering Hall.
-  The silhouette stays for quests.
-- Not mirrored: the menus' hunters (equipment and the like), which the town's scene
-  doesn't draw, and roll/evade animations in a quest (detected via
-  `hunter + 0x35E` invincibility frames and tracked until `(group, action)` at
-  `+0x298`/`+0x299` or the running bit at `+0xBC` ends), since mirroring flips
-  side-rolls left to right.
+  (`0x9B`, 1) before the hunter's draw and puts it back (0) after, and the same
+  round the silhouette's copies. The game never sets it, so 0 is its own.
+  Textures and the game's lighting hold.
+- Rolls and evades turn the hunter to the stick and roll forward (action 28,
+  motion 28, with a sword or a bowgun out or sheathed), so they look right
+  mirrored and stay mirrored.
+- Not mirrored: the menus' hunters (equipment and the like), which don't go
+  through the hunters' loop.
+- Online, only your own game mirrors you: the other players see your hunter
+  right-handed, swinging on the right, while your game works out your hits on
+  the left. Which side a hit lands on for them depends on which game decides
+  it, which hasn't been looked into.
+- Mirrored bones and the front face go together: the scene's draw turns the
+  front face round for the hunter whose bones were last mirrored, even on a
+  frame the HUD didn't give them (a scene's first). Without the town HUD's call
+  (a disc where `intro.ts` finds none), Left-handed is for quests, and the blob
+  lets go of the hunter four scene draws after the quest's last frame.
+- Without the skeleton update (an EBOOT where it doesn't match), the
+  silhouette still goes in, and the START menu has no Left-handed row.

@@ -38,6 +38,7 @@ import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
 import { loadPacing } from "./patches/load-pacing.js";
+import { frames60 } from "./patches/frames60.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
@@ -142,6 +143,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { villageNight } from "./patches/village-night.js";
+import { villageBird } from "./patches/village-bird.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
@@ -309,7 +311,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind],
+  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind, frames60],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -365,6 +367,7 @@ export const MENU_FEATURES = {
     trueValues,
     silhouette,
     villageNight,
+    villageBird,
     areaExits,
     monsterWounds,
     smallHits,
@@ -460,12 +463,14 @@ export const CALL_ORDER = [
   questTime,
   // true-values.c knows its calls by their target.
   trueValues,
-  // silhouette.c knows its call by its target.
+  // silhouette.c knows its calls (the scene's draw, the skeleton update) by their targets.
   silhouette,
   // photo.c knows its town calls by their targets; they share the town's frame with others.
   photoMode,
   // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
   villageNight,
+  // village-bird.c knows its calls (the scene draw, the town HUD) by their targets: the same calls.
+  villageBird,
   // area-exits.c knows it by its target too: the same call.
   areaExits,
   // wounds.c knows it by its target too: the same call.
@@ -505,6 +510,8 @@ export const CALL_ORDER = [
   // After the welcome window and the perks, whose town and gathering calls it shares; hunt-stats.c
   // knows its calls by their targets.
   huntStats,
+  // frames60.c knows its calls by their targets.
+  frames60,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

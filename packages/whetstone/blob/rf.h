@@ -275,8 +275,12 @@ struct rf_save_data {
   u32 pact_round;
   /* Decoration names (decoration-names.c): 1 while the smithy's decoration lists show skills, not names */
   u8 deco_skills;
+  /* 60 FPS (frames60.c): off 0 or on 1, + 1; 0 for the disc's default */
+  u8 frames60;
   /* Guild perks (perks.c): perk_bit's bits 256 on, a bit per perk owned, as `perks` */
   u32 perks_more[RF_PERKS_MORE];
+  /* Nighttime (village-night.c): 1 sometimes, 2 always night, 3 always day; 0 for the disc's */
+  u8 night_when;
   /* The Guild chart's fog (perks.c): regions 16 on, a bit each, as `regions_seen` */
   u32 regions_more[RF_REGIONS_MORE];
   /* The Guild chart (perks.c): 1 once region 1, the Bestiary until 2026-12, has been forgotten */
@@ -398,9 +402,11 @@ RF_SAVE_AT(lost_stamina, 3683);
 RF_SAVE_AT(camera_through, 3684);
 RF_SAVE_AT(pact_round, 3688);
 RF_SAVE_AT(deco_skills, 3692);
+RF_SAVE_AT(frames60, 3693);
 RF_SAVE_AT(perks_more, 3696);
-RF_SAVE_AT(regions_more, 3712);
-RF_SAVE_AT(bestiary_split, 3716);
+RF_SAVE_AT(night_when, 3712);
+RF_SAVE_AT(regions_more, 3716);
+RF_SAVE_AT(bestiary_split, 3720);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -1161,5 +1167,15 @@ static inline int rf_smithy_improve_box(const u8 *smithy) {
 }
 #define RF_HINT_TEXT_X_SELECT 22
 void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text);
+
+/*
+ * 60 FPS (frames60.c) tells one model from another, between two frames'
+ * display lists, by a no-op command in front of its world matrix: this, of
+ * something the model keeps from frame to frame, such as its own address. The
+ * game's models get theirs from frames60.c; code that writes a world matrix
+ * itself writes its own, as the word before the matrix's command.
+ */
+#define RF_FRAME_TAG_BIT 0x00800000u
+#define RF_FRAME_TAG(of) (RF_FRAME_TAG_BIT | (((u32)(of) >> 2) & (RF_FRAME_TAG_BIT - 1)))
 
 #endif

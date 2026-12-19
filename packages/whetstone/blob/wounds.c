@@ -666,7 +666,7 @@ struct vertex {
 static struct vertex boxes[MAX_DRAWN][BOX_VERTICES] __attribute__((aligned(16)));
 static struct vertex drop_vertices[MAX_DRAWN][MAX_DROPS][24] __attribute__((aligned(16)));
 static u32 palettes[MAX_DRAWN][SHADES] __attribute__((aligned(16)));
-static u32 *put_view(u32 *out, const float *view);
+static u32 *put_view(u32 *out, const float *view, const void *of);
 
 /* c, faded toward white (multiplying by nothing) as k goes to 0. */
 static u32 toward_white(u32 c, float k) {
@@ -697,7 +697,9 @@ static u32 *prim(u32 *out, const struct vertex *v, u32 count) {
   *out++ = PRIM | TRIANGLES | count;
   return out;
 }
-static u32 *put_view(u32 *out, const float *view) {
+/* The view as the world matrix, tagged for 60 FPS (frames60.c) as `of`'s. */
+static u32 *put_view(u32 *out, const float *view, const void *of) {
+  *out++ = RF_FRAME_TAG(of);
   *out++ = WORLD_NUMBER;
   for (u32 row = 0; row < 4; row++)
     for (u32 column = 0; column < 3; column++) *out++ = WORLD_DATA | bits(view[row * 4 + column]);
@@ -1105,7 +1107,7 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   *out++ = BLEND;
   *out++ = CULL;
   *out++ = FOG;
-  out = put_view(out, view);
+  out = put_view(out, view, w);
   *out++ = DEPTH_KEEP | 1;
   *out++ = COLOUR_KEEP | 0xffffff;
   *out++ = ALPHA_KEEP | OTHER_BITS;
@@ -1144,6 +1146,7 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   *out++ = BLEND_SOURCE;
   *out++ = BLEND_TARGET;
   *out++ = DEPTH_TEST | EQUAL;
+  *out++ = RF_FRAME_TAG((const u8 *)w + 4);
   *out++ = WORLD_NUMBER;
   for (u32 j = 0; j < 12; j++) *out++ = WORLD_DATA | bits(world[j]);
   /* Baked, only what's drawn with the texture of the hide it's on: its UVs mean nothing on another's. */
@@ -1161,7 +1164,7 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   /* Take the marks off again: the far faces cover the box's whole footprint. */
   *out++ = OFFSET; /* the monster's commands set their own */
   *out++ = VTYPE | FLOAT_POSITIONS | COLOURS_8888;
-  out = put_view(out, view);
+  out = put_view(out, view, (const u8 *)w + 8);
   *out++ = COLOUR_KEEP | 0xffffff;
   *out++ = DEPTH_TEST | ALWAYS_DEPTH;
   *out++ = STENCIL_TEST | ALWAYS;

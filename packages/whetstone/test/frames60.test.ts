@@ -1,0 +1,1016 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { FileSource } from "mhfu-extract/src/container/source.js";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { NIDS, SYSTEM_TIME_LOW_NID } from "../src/patches/code-loader.js";
+import {
+  GE_LIST_ENQUEUE_NID,
+  GE_LIST_SYNC_NID,
+  SHOW_SIGNATURE,
+  SWAP_SIGNATURE,
+  VBLANK_SIGNATURE,
+  WORLD_SIGNATURE,
+  findFrames60Sites,
+  frames60Objects,
+} from "../src/patches/frames60.js";
+import { jalTo } from "../src/patches/mips.js";
+import { VADDR, bootBlob, elfWith } from "./game.js";
+import { realDisc, type Region } from "./real-discs.js";
+import { saved } from "./save-data.js";
+
+const SWAP = 0x08859224;
+const SHOW = 0x088592a8;
+const CLEARS = 0x0899cd34;
+const VBLANKS = 0x08a62c48;
+const QUEUE = 0x0890e0e0;
+const SYNC = 0x0890e0c0;
+const WAIT = SWAP + 18 * 4;
+const TIME = 0x0890dfb8;
+const ICACHE = 0x0890e078;
+const DELAY = 0x0890df48;
+const FLUSH = 0x0890e070;
+const GFX = 0x08a8c500;
+const WORLD = 0x0884cde4;
+const LIST = 0x089cc000;
+const CAMERA = 0x089cbbe4;
+const CAMERA_OBJECT = 0x09a00000;
+const VIEW = CAMERA_OBJECT + 0xbc0;
+/** Where a call of the game's world matrix writer writes in these tests: not in a list. */
+const SCRATCH = 0x09b00000;
+/** A tag's mark on its no-op command. */
+const TAG = 0x00800000;
+const SAVE = 0x09200000;
+const ARG = 0x09900000;
+const OTHER_CALL = 0x08812345;
+/** A frame of the game: two vblanks. */
+const FRAME_US = 33366;
+/** The clear lists' framebuffers, by buffer. */
+const FRAMEBUFFERS = [0x9c000000, 0x9c044000];
+
+const head = (buffer: number) => GFX + 8 + buffer * 0xa0;
+const body = (buffer: number) => GFX + 0x198 + buffer * 0x40000;
+const f24 = (op: number, value: number) => {
+  const b = Buffer.alloc(4);
+  b.writeFloatLE(value);
+  return ((op << 24) | (b.readUInt32LE() >>> 8)) >>> 0;
+};
+
+/**
+ * A draw: a model's list, called after one bone matrix that puts it at `at`,
+ * turned `turn` degrees. With a `tag` it's a model of its own: the tag and a
+ * world matrix at `place` come first.
+ */
+type Draw = {
+  model: number;
+  at: [number, number, number];
+  turn?: number;
+  tag?: number;
+  place?: [number, number, number];
+  /** A command of its own, before the rest. */
+  raw?: number;
+};
+
+const LOOKING = 0x0890e200;
+
+function world(
+  o: {
+    on?: boolean;
+    photo?: boolean;
+    /** The game as this one left it: the blob is read again, as at a save's load. */
+    after?: { cpu: { u32(at: number): number } };
+  } = {},
+) {
+  const g = bootBlob({
+    objects: frames60Objects(),
+    externs: {
+      rf_frames60: o.on === false ? 1 : 2,
+      rf_frames60_swap: SWAP,
+      rf_frames60_clears: CLEARS,
+      rf_frames60_show: SHOW,
+      rf_frames60_vblanks: VBLANKS,
+      rf_frames60_first: FRAMEBUFFERS[0]!,
+      rf_frames60_second: FRAMEBUFFERS[1]!,
+      rf_frames60_wait: WAIT,
+      rf_frames60_sync: SYNC,
+      rf_frames60_world: WORLD,
+      rf_frames60_world_second: WORLD_SIGNATURE[1]!,
+      rf_frames60_list: LIST,
+      rf_frames60_camera: CAMERA,
+      ...(o.photo && { rf_photo_looking: LOOKING }),
+      sceGeListEnQueue: QUEUE,
+      sceKernelDelayThread: DELAY,
+      sceKernelGetSystemTimeLow: TIME,
+      sceKernelDcacheWritebackAll: FLUSH,
+      sceKernelIcacheInvalidateAll: ICACHE,
+    },
+  });
+  const { cpu, blob } = g;
+  cpu.fill(SAVE, 0x6af40, 0);
+  cpu.fill(GFX, 0x801a0, 0);
+  cpu.setU32(WAIT, jalTo(SYNC));
+  cpu.setU32(CLEARS, FRAMEBUFFERS[0]!);
+  cpu.setU32(CLEARS + 48, FRAMEBUFFERS[1]!);
+  cpu.setU32(VBLANKS, 0);
+  // The world matrix writer: its first two instructions, and the rest as a stand-in.
+  cpu.setU32(WORLD, WORLD_SIGNATURE[0]!);
+  cpu.setU32(WORLD + 4, WORLD_SIGNATURE[1]!);
+  cpu.setU32(LIST, SCRATCH);
+  cpu.setU32(CAMERA, CAMERA_OBJECT);
+  cpu.fill(CAMERA_OBJECT, 0xc00, 0);
+  cpu.setU32(WORLD + 8, 0x08000000 | ((WORLD + 0x100) >>> 2));
+  cpu.setU32(WORLD + 12, 0);
+  if (o.after) {
+    for (const at of [WAIT, WORLD, WORLD + 4, CLEARS, CLEARS + 48, GFX + 4]) {
+      cpu.setU32(at, o.after.cpu.u32(at));
+    }
+  }
+  cpu.native.set(WORLD + 0x100, (c) => {
+    const at = cpu.u32(LIST);
+    cpu.setU32(at, 0x3a000000);
+    for (let k = 0; k < 12; k++) cpu.setU32(at + 4 + k * 4, 0x3b000000);
+    cpu.setU32(LIST, at + 13 * 4);
+    c.reg[29] = (c.reg[29]! + 0x40) | 0;
+    return 0;
+  });
+
+  /** What went on screen, in turn: a buffer's framebuffer, by the game's own call or the blob's. */
+  const shows: string[] = [];
+  /** The lists the blob had drawn: where each was, the framebuffer of a clear, and a look at a matrix. */
+  const drawn: {
+    list: number;
+    framebuffer?: number;
+    seen?: number[];
+    placed?: number[];
+    lens?: number;
+  }[] = [];
+  const delays: number[] = [];
+  let watch = 0;
+  let see = 0;
+  let lensAt = 0;
+  let late = false;
+  let cost = 0;
+  let clock = 5_000_000;
+  let flushes = 0;
+  let looking = false;
+  let refused = false;
+  const matrixAt = (at: number) =>
+    [9, 10, 11].map((k) =>
+      Buffer.from(Uint32Array.of(cpu.u32(at + k * 4) << 8).buffer).readFloatLE(),
+    );
+  const wordAt = (at: number) => Buffer.from(Uint32Array.of(cpu.u32(at) << 8).buffer).readFloatLE();
+  cpu.native.set(SHOW, (c) => {
+    assert.equal(c.reg[4]! >>> 0, GFX);
+    shows.push(`blob ${cpu.u32(GFX + 4)}`);
+    return 0;
+  });
+  cpu.native.set(QUEUE, (c) => {
+    const list = c.reg[4]! >>> 0;
+    if (refused) return 0x80000021 | 0;
+    if (list === CLEARS) {
+      assert.equal(c.reg[6]! | 0, -1);
+      drawn.push({ list, framebuffer: cpu.u32(CLEARS) });
+    } else {
+      // No callback: the game's flag for its own list's end stays the game's.
+      assert.equal(c.reg[6]! | 0, -1);
+      drawn.push({
+        list,
+        ...(watch && { seen: matrixAt(watch) }),
+        ...(see && { placed: matrixAt(see) }),
+        ...(lensAt && { lens: wordAt(lensAt) }),
+      });
+      if (late) cpu.setU32(VBLANKS, 1);
+      clock += cost;
+    }
+    return 0x70 + drawn.length;
+  });
+  cpu.native.set(TIME, () => clock >>> 0);
+  cpu.native.set(ICACHE, () => {
+    flushes++;
+    return 0;
+  });
+  cpu.native.set(DELAY, (c) => {
+    delays.push(c.reg[4]! >>> 0);
+    clock += c.reg[4]! >>> 0;
+    if (delays.length % 3 === 0) cpu.setU32(VBLANKS, cpu.u32(VBLANKS) + 1);
+    return 0;
+  });
+  cpu.native.set(FLUSH, () => 0);
+  cpu.native.set(LOOKING, () => (looking ? 1 : 0));
+  g.init(0, SAVE);
+  flushes = 0;
+
+  const hook = (game: number) => {
+    cpu.setU32(ARG, GFX);
+    cpu.setU32(ARG + 28, game);
+    cpu.setU32(ARG + 32, 0);
+    cpu.call(blob.symbols.get("rf_hook8")!, [ARG]);
+    return cpu.u32(ARG + 32) === 1;
+  };
+  /** A list in `buffer`, as the game chains one from its head; where each draw's matrix is. */
+  const list = (buffer: number, draws: Draw[], lens?: number) => {
+    const at = body(buffer);
+    cpu.setU32(head(buffer), (0x10 << 24) | (((at >>> 24) & 0xf) << 16));
+    cpu.setU32(head(buffer) + 4, ((0x08 << 24) | (at & 0xffffff)) >>> 0);
+    const words: number[] = [];
+    const matrices: number[] = [];
+    const worlds: number[] = [];
+    if (lens !== undefined) {
+      words.push(0x3e000000);
+      lensAt = at + words.length * 4;
+      words.push(
+        ...[lens, 0, 0, 0, 0, lens, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0].map((v) => f24(0x3f, v)),
+      );
+    }
+    for (const d of draws) {
+      if (d.raw !== undefined) words.push(d.raw);
+      if (d.tag !== undefined) {
+        words.push(TAG | d.tag, 0x3a000000);
+        worlds.push(at + words.length * 4);
+        words.push(
+          ...[1, 0, 0, 0, 1, 0, 0, 0, 1, ...(d.place ?? [0, 0, 0])].map((v) => f24(0x3b, v)),
+        );
+      }
+      const r = ((d.turn ?? 0) * Math.PI) / 180;
+      const m = [Math.cos(r), Math.sin(r), 0, -Math.sin(r), Math.cos(r), 0, 0, 0, 1, ...d.at];
+      words.push(0x2a000000);
+      matrices.push(at + words.length * 4);
+      words.push(...m.map((v) => f24(0x2b, v)));
+      words.push(0x0a000000 | d.model);
+    }
+    words.push(0x0f000000, 0x0c000000);
+    words.forEach((w, k) => cpu.setU32(at + k * 4, w));
+    return { matrices, worlds };
+  };
+  /** The game writes a world matrix from the matrix at `from`; what it wrote, from where. */
+  const writeWorld = (from: number) => {
+    cpu.setU32(LIST, SCRATCH);
+    cpu.call(WORLD, [0, from]);
+    return { words: [0, 1, 2].map((k) => cpu.u32(SCRATCH + k * 4)), next: cpu.u32(LIST) };
+  };
+  if (!o.after) {
+    list(0, []);
+    list(1, []);
+  }
+  /**
+   * A frame of the game: `draws` is the list it built since the last one. The
+   * frame start shows the frame before, sleeps until woken, and swaps the buffers.
+   */
+  const frame = (
+    draws: Draw[],
+    f: {
+      took?: number;
+      overran?: boolean;
+      late?: boolean;
+      cost?: number;
+      /** The bone matrix of this draw, as the in-between frame has it. */
+      watch?: number;
+      /** The world matrix of this tagged draw, likewise. */
+      see?: number;
+      /** Where the camera's view matrix puts the world's origin, when the game writes a world matrix this frame. */
+      camera?: number;
+      /** The projection matrix's zoom, when the list sets one. */
+      lens?: number;
+      /** A second camera's, for a world matrix written after the first. */
+      second?: number;
+      /** The GE takes no list. */
+      refused?: boolean;
+    } = {},
+  ) => {
+    const buffer = cpu.u32(GFX + 4);
+    lensAt = 0;
+    const { matrices, worlds } = list(buffer, draws, f.lens);
+    const lens = lensAt;
+    watch = f.watch === undefined ? 0 : matrices[f.watch]!;
+    see = f.see === undefined ? 0 : worlds[f.see]!;
+    if (f.camera !== undefined) {
+      [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, f.camera, 0, 0, 1].forEach((v, k) =>
+        cpu.setU32(VIEW + k * 4, Buffer.from(Float32Array.of(v).buffer).readUInt32LE()),
+      );
+      writeWorld(0x09123450);
+      if (f.second !== undefined) {
+        cpu.setU32(VIEW + 48, Buffer.from(Float32Array.of(f.second).buffer).readUInt32LE());
+        writeWorld(0x09123460);
+      }
+    }
+    refused = f.refused ?? false;
+    late = f.late ?? false;
+    cost = f.cost ?? 0;
+    // The game reaches its show `took` after it was woken, and sleeps to the second vblank.
+    const woken = clock;
+    clock += f.took ?? 10_000;
+    cpu.setU32(VBLANKS, f.overran ? 2 : 0);
+    if (!hook(SHOW)) shows.push(`game ${buffer}`);
+    clock = Math.max(clock, woken + FRAME_US);
+    cpu.setU32(VBLANKS, 0);
+    assert.equal(hook(SWAP), false, "the game's swap always runs");
+    cpu.setU32(GFX + 4, buffer ^ 1);
+    return {
+      matrices: matrices.map(matrixAt),
+      worlds: worlds.map(matrixAt),
+      buffer,
+      ...(lens && { lens: wordAt(lens) }),
+    };
+  };
+  const clears = () => [cpu.u32(CLEARS), cpu.u32(CLEARS + 48)];
+  /** Whether the game's swap still waits for its clear list. */
+  const waits = () => cpu.u32(WAIT) === jalTo(SYNC);
+  return {
+    cpu,
+    hook,
+    frame,
+    shows,
+    drawn,
+    delays,
+    clears,
+    waits,
+    writeWorld,
+    flushes: () => flushes,
+    /** Whether photo mode's look is to take the other framebuffer than the game's own. */
+    flip: () => cpu.call(blob.symbols.get("rf_frames60_flip")!, []),
+    /** Photo mode draws a look over the frame, or stops. */
+    look: (on: boolean) => {
+      looking = on;
+    },
+  };
+}
+
+const hunter = (x: number, turn = 0): Draw => ({ model: 0x100, at: [x, 0, -500], turn });
+
+test("a frame is drawn halfway between two of the game's, and shown a vblank before the later", () => {
+  const w = world();
+  w.frame([hunter(10)]);
+  assert.deepEqual(w.shows, ["game 0"]);
+  assert.deepEqual(w.drawn, []);
+  // With no frame in between, the game's goes in the framebuffer that isn't on screen, as ever.
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
+
+  const second = w.frame([hunter(20)], { watch: 0 });
+  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
+  assert.deepEqual(w.drawn, [
+    { list: CLEARS, framebuffer: FRAMEBUFFERS[0] },
+    { list: head(1), seen: [15, 0, -500] },
+  ]);
+  assert.deepEqual(second.matrices, [[20, 0, -500]], "the list is the game's again");
+  // With one, the game's goes in the one on screen, which the in-between frame is about to replace.
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
+  assert.deepEqual(w.delays, []);
+
+  // The game's own frame waits for the vblank the in-between one shows at.
+  w.frame([hunter(40)], { watch: 0 });
+  assert.equal(w.delays.length, 3);
+  assert.deepEqual(w.shows.slice(3), ["blob 1", "blob 0"]);
+  assert.deepEqual(w.drawn[3], { list: head(0), seen: [30, 0, -500] });
+});
+
+test("a turn goes halfway too", () => {
+  const w = world();
+  w.frame([hunter(10, 0)]);
+  w.frame([hunter(10, 30)], { watch: 0 });
+  assert.equal(w.drawn.length, 2);
+  assert.deepEqual(w.drawn[1]!.seen, [10, 0, -500]);
+});
+
+test("frames that are the same get no frame between them", () => {
+  const w = world();
+  w.frame([hunter(10)]);
+  w.frame([hunter(10)]);
+  w.frame([hunter(10)]);
+  assert.deepEqual(w.drawn, []);
+  // Turn about, as the game has them: none is drawn in the framebuffer on screen.
+  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
+  assert.deepEqual(w.delays, []);
+});
+
+test("a cut has no frame between: a jump too far, or a turn past 45 degrees", () => {
+  const far = world();
+  far.frame([hunter(10)]);
+  far.frame([hunter(900)]);
+  assert.deepEqual(far.drawn, []);
+
+  const turned = world();
+  turned.frame([hunter(10, 0)]);
+  turned.frame([hunter(10, 60)]);
+  assert.deepEqual(turned.drawn, []);
+
+  // One model put somewhere else among others that only moved stays where it is.
+  const one = world();
+  const others = (x: number) =>
+    [1, 2, 3, 4].map((k) => ({ model: k * 0x100, at: [x, k, -500] }) as Draw);
+  one.frame([...others(10), { model: 0x900, at: [0, 0, -500] }]);
+  one.frame([...others(20), { model: 0x900, at: [900, 0, -500] }], { watch: 4 });
+  assert.deepEqual(one.drawn[1]!.seen, [900, 0, -500]);
+  one.frame([...others(30), { model: 0x900, at: [900, 0, -500] }], { watch: 0 });
+  assert.deepEqual(one.drawn[3]!.seen, [25, 1, -500]);
+});
+
+test("a draw that's new stays as it is, and one after a draw that's gone is still found", () => {
+  const w = world();
+  const a = { model: 0x100, at: [10, 0, -500] } as Draw;
+  const gone = { model: 0x200, at: [50, 0, -500] } as Draw;
+  const b = (x: number) => ({ model: 0x300, at: [x, 0, -500] }) as Draw;
+  w.frame([a, gone, b(10)]);
+  w.frame([a, b(20)], { watch: 1 });
+  assert.deepEqual(w.drawn[1]!.seen, [15, 0, -500]);
+
+  const fresh = { model: 0x400, at: [70, 0, -500] } as Draw;
+  w.frame([a, fresh, b(40)], { watch: 1 });
+  assert.deepEqual(w.drawn[3]!.seen, [70, 0, -500]);
+  const last = w.frame([a, fresh, b(60)], { watch: 2 });
+  assert.deepEqual(w.drawn[5]!.seen, [50, 0, -500]);
+  assert.deepEqual(last.matrices, [
+    [10, 0, -500],
+    [70, 0, -500],
+    [60, 0, -500],
+  ]);
+});
+
+/** `n` frames of a hunter walking on from `x`, each with time to spare. */
+const walk = (w: ReturnType<typeof world>, x: number, n: number) => {
+  for (let k = 0; k < n; k++) w.frame([hunter(x + k * 10)]);
+};
+
+test("an in-between frame too late for its vblank isn't shown, and the next frames go without", () => {
+  const w = world();
+  w.frame([hunter(0)]);
+  w.frame([hunter(10)], { late: true });
+  assert.equal(w.drawn.length, 2);
+  assert.deepEqual(w.shows, ["game 0", "blob 1"]);
+  // Two frames of rest, and one to walk a list again.
+  walk(w, 20, 3);
+  assert.equal(w.drawn.length, 2);
+  assert.deepEqual(w.delays, [], "the game's frame doesn't wait for one that isn't coming");
+  w.frame([hunter(50)], { late: true });
+  assert.equal(w.drawn.length, 4);
+  // A miss straight after rests twice as long.
+  walk(w, 60, 5);
+  assert.equal(w.drawn.length, 4);
+  w.frame([hunter(110)]);
+  assert.equal(w.drawn.length, 6);
+  assert.equal(w.shows.at(-1), "blob 0");
+  // After a good run a miss is a short rest again.
+  walk(w, 120, 62);
+  assert.equal(w.drawn.length, 6 + 62 * 2);
+  w.frame([hunter(800)], { late: true });
+  walk(w, 810, 3);
+  assert.equal(w.drawn.length, 6 + 63 * 2);
+  w.frame([hunter(840)]);
+  assert.equal(w.drawn.length, 6 + 64 * 2);
+});
+
+test("a late in-between frame whose own frame then runs long is one miss, not two", () => {
+  const w = world();
+  w.frame([hunter(0)]);
+  w.frame([hunter(10)], { late: true });
+  assert.equal(w.drawn.length, 2);
+  w.frame([hunter(20)], { overran: true });
+  walk(w, 30, 2);
+  assert.equal(w.drawn.length, 2);
+  w.frame([hunter(50)]);
+  assert.equal(w.drawn.length, 4);
+});
+
+test("one slow in-between frame doesn't end them for good", () => {
+  const w = world();
+  w.frame([hunter(0)]);
+  // The thread was away for 30 ms while it was drawn.
+  w.frame([hunter(10)], { cost: 30_000 });
+  assert.equal(w.drawn.length, 2);
+  walk(w, 20, 6);
+  assert.equal(w.drawn.length, 2, "its time counts against the next frames, less each time");
+  walk(w, 80, 4);
+  assert.ok(w.drawn.length > 2);
+});
+
+test("a frame that ran out of time with an in-between one rests them", () => {
+  for (const slow of [{ overran: true }, { took: 32_500 }]) {
+    const w = world();
+    walk(w, 0, 2);
+    assert.equal(w.drawn.length, 2);
+    w.frame([hunter(20)], slow);
+    assert.equal(w.drawn.length, 2);
+    walk(w, 30, 2);
+    assert.equal(w.drawn.length, 2);
+    w.frame([hunter(50)]);
+    assert.equal(w.drawn.length, 4);
+  }
+});
+
+test("a frame of the game's with no time to spare gets no in-between one", () => {
+  const w = world();
+  walk(w, 0, 2);
+  assert.equal(w.drawn.length, 2);
+  w.frame([hunter(20)], { took: 25_000 });
+  w.frame([hunter(30)], { took: 25_000 });
+  assert.equal(w.drawn.length, 2);
+  // With time again: a frame to walk a list, then on.
+  walk(w, 40, 1);
+  assert.equal(w.drawn.length, 2);
+  w.frame([hunter(50)]);
+  assert.equal(w.drawn.length, 4);
+
+  // What the in-between frame itself took counts against the game's frame.
+  const costly = world();
+  costly.frame([hunter(0)]);
+  costly.frame([hunter(10)], { cost: 8000 });
+  assert.equal(costly.drawn.length, 2);
+  costly.frame([hunter(20)], { took: 18_000 });
+  assert.equal(costly.drawn.length, 2);
+  const cheap = world();
+  walk(cheap, 0, 2);
+  cheap.frame([hunter(20)], { took: 18_000 });
+  assert.equal(cheap.drawn.length, 4);
+});
+
+test("the game's wait for its clear list is out while this is on, and back when it's off", () => {
+  const w = world();
+  assert.equal(w.waits(), true);
+  walk(w, 0, 3);
+  assert.equal(w.waits(), false);
+  assert.equal(w.flushes(), 1);
+  w.cpu.setU8(saved("frames60", SAVE), 1);
+  w.frame([hunter(30)]);
+  assert.equal(w.waits(), true);
+  assert.equal(w.flushes(), 2);
+
+  const off = world({ on: false });
+  walk(off, 0, 3);
+  assert.equal(off.waits(), true);
+  assert.equal(off.flushes(), 0);
+});
+
+test("while photo mode draws a look over the frame, the frame start is the game's own", () => {
+  const w = world({ photo: true });
+  walk(w, 0, 3);
+  assert.equal(w.drawn.length, 4);
+  w.look(true);
+  walk(w, 30, 4);
+  assert.equal(w.drawn.length, 4);
+  assert.deepEqual(w.clears(), FRAMEBUFFERS);
+  assert.equal(w.waits(), true);
+  assert.deepEqual(w.shows.slice(-2), ["game 1", "game 0"]);
+  w.look(false);
+  // A frame to walk a list again, then on.
+  walk(w, 70, 3);
+  assert.equal(w.drawn.length, 8);
+});
+
+test("off, the game's frame start is its own", () => {
+  const w = world({ on: false });
+  for (let k = 0; k < 4; k++) w.frame([hunter(k * 10)]);
+  assert.deepEqual(w.shows, ["game 0", "game 1", "game 0", "game 1"]);
+  assert.deepEqual(w.drawn, []);
+  assert.deepEqual(w.clears(), FRAMEBUFFERS);
+});
+
+test("the save's setting goes before the disc's, and switching it off gives the clear lists back", () => {
+  const w = world({ on: false });
+  const field = saved("frames60", SAVE);
+  w.frame([hunter(0)]);
+  w.cpu.setU8(field, 2);
+  w.frame([hunter(10)]);
+  w.frame([hunter(20)]);
+  assert.equal(w.drawn.length, 2);
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[0], FRAMEBUFFERS[0]]);
+
+  // Each framebuffer is in a clear list again, in the order that keeps the game's frames off the screen.
+  w.cpu.setU8(field, 1);
+  w.frame([hunter(30)]);
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
+  w.frame([hunter(40)]);
+  w.frame([hunter(50)]);
+  assert.equal(w.drawn.length, 2);
+  assert.deepEqual(w.shows.slice(-2), ["blob 1", "blob 0"]);
+
+  const on = world();
+  on.cpu.setU8(saved("frames60", SAVE), 1);
+  on.frame([hunter(0)]);
+  on.frame([hunter(10)]);
+  assert.deepEqual(on.drawn, []);
+});
+
+test("standing aside, the game draws into the framebuffer that isn't on screen", () => {
+  const w = world();
+  const field = saved("frames60", SAVE);
+  // One in-between frame leaves the game's buffers and the framebuffers out of step.
+  walk(w, 0, 2);
+  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
+  w.cpu.setU8(field, 1);
+  w.frame([hunter(20)]);
+  // Buffer 0's list is the next drawn, and framebuffer 0 is on screen: it goes into 1.
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
+  assert.equal(w.flip(), 1);
+  walk(w, 30, 4);
+  assert.deepEqual(w.shows.slice(3), ["blob 1", "blob 0", "blob 1", "blob 0", "blob 1"]);
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
+  assert.equal(w.drawn.length, 2);
+  // On again from there, and off in step: the game's own order, and its own show.
+  w.cpu.setU8(field, 2);
+  walk(w, 70, 4);
+  assert.equal(w.drawn.length, 8);
+  w.cpu.setU8(field, 1);
+  walk(w, 100, 3);
+  assert.deepEqual(w.clears(), FRAMEBUFFERS);
+  assert.equal(w.flip(), 0);
+  assert.deepEqual(w.shows.slice(-2), ["game 0", "game 1"]);
+});
+
+test("read again at a save's load, it takes the game up as the last one left it", () => {
+  const first = world();
+  walk(first, 0, 3);
+  assert.equal(first.waits(), false);
+  const [into] = first.clears();
+  // On: the writer still jumps here, and what it replaced is known from the disc.
+  const w = world({ after: first });
+  const tagged = w.writeWorld(0x09123450);
+  assert.deepEqual(tagged.words, [TAG | ((0x09123450 >>> 2) & 0x7fffff), 0x3a000000, 0x3b000000]);
+  assert.equal(w.flushes(), 0);
+  // The frame being drawn is in the one framebuffer both clear lists name, and is shown from there.
+  w.frame([hunter(30)]);
+  assert.deepEqual(w.shows, [`blob ${FRAMEBUFFERS.indexOf(into!)}`]);
+  walk(w, 40, 2);
+  assert.equal(w.drawn.length, 4);
+  w.cpu.setU8(saved("frames60", SAVE), 1);
+  walk(w, 60, 2);
+  assert.equal(w.waits(), true);
+  assert.deepEqual([w.cpu.u32(WORLD), w.cpu.u32(WORLD + 4)], WORLD_SIGNATURE.slice(0, 2));
+  assert.deepEqual(w.writeWorld(0x09123450).words, [0x3a000000, 0x3b000000, 0x3b000000]);
+  assert.deepEqual([...w.clears()].sort(), [...FRAMEBUFFERS].sort());
+
+  // Off and out of step: the show is still made from here.
+  const aside = world();
+  walk(aside, 0, 2);
+  aside.cpu.setU8(saved("frames60", SAVE), 1);
+  aside.frame([hunter(20)]);
+  assert.deepEqual(aside.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
+  const again = world({ after: aside, on: false });
+  assert.equal(again.flip(), 1);
+  walk(again, 30, 2);
+  // Buffer 1's list was drawn into framebuffer 0, and the next the other way round.
+  assert.deepEqual(again.shows, ["blob 0", "blob 1"]);
+  assert.deepEqual(again.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
+});
+
+test("a list the GE doesn't take isn't shown, and the next frames go without", () => {
+  const w = world();
+  w.frame([hunter(0)]);
+  w.frame([hunter(10)], { refused: true });
+  // Only the frame before's own show: the game's frame goes where it would with no in-between one.
+  assert.deepEqual(w.shows, ["game 0", "blob 1"]);
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[0], FRAMEBUFFERS[0]]);
+  // Two frames of rest, and one to walk a list again.
+  walk(w, 20, 3);
+  assert.deepEqual(w.shows.slice(2), ["blob 0", "blob 1", "blob 0"]);
+  assert.equal(w.drawn.length, 0);
+  w.frame([hunter(50)]);
+  assert.equal(w.drawn.length, 2);
+});
+
+test("a list that sets a framebuffer of its own has no in-between frame", () => {
+  const w = world();
+  walk(w, 0, 2);
+  assert.equal(w.drawn.length, 2);
+  w.frame([{ ...hunter(20), raw: 0x9c044000 }]);
+  assert.equal(w.drawn.length, 2);
+});
+
+test("another call through hook 8 is left to the game", () => {
+  const w = world();
+  assert.equal(w.hook(OTHER_CALL), false);
+  assert.deepEqual(w.shows, []);
+  assert.deepEqual(w.clears(), FRAMEBUFFERS);
+});
+
+// --- Tagged models ---
+
+/** A model of its own: tagged, with a world matrix at `x` and one bone. */
+const model = (tag: number, x: number, o: { mesh?: number; bone?: number } = {}): Draw => ({
+  model: o.mesh ?? 0x100,
+  at: [o.bone ?? 0, 0, 0],
+  tag,
+  place: [x, 0, -500],
+});
+
+test("on, the game's world matrix writer tags what it writes; off, it's the game's again", () => {
+  const w = world();
+  assert.deepEqual(w.writeWorld(0x09123450).words, [0x3a000000, 0x3b000000, 0x3b000000]);
+  walk(w, 0, 2);
+  assert.equal(w.cpu.u32(WORLD) >>> 26, 2, "a jump");
+  assert.equal(w.cpu.u32(WORLD + 4), 0);
+  const tagged = w.writeWorld(0x09123450);
+  assert.deepEqual(tagged.words, [TAG | ((0x09123450 >>> 2) & 0x7fffff), 0x3a000000, 0x3b000000]);
+  assert.equal(tagged.next, SCRATCH + 14 * 4);
+  w.cpu.setU8(saved("frames60", SAVE), 1);
+  w.frame([hunter(30)]);
+  assert.deepEqual([w.cpu.u32(WORLD), w.cpu.u32(WORLD + 4)], WORLD_SIGNATURE.slice(0, 2));
+  assert.deepEqual(w.writeWorld(0x09123450).words, [0x3a000000, 0x3b000000, 0x3b000000]);
+});
+
+test("a writer that doesn't start as the game's is left alone", () => {
+  const w = world();
+  w.cpu.setU32(WORLD, 0x08212345);
+  walk(w, 0, 3);
+  assert.equal(w.cpu.u32(WORLD), 0x08212345);
+  assert.equal(w.drawn.length, 4, "and the frames between are drawn without tags");
+});
+
+test("a tagged model goes halfway to its own last frame, wherever that drew it", () => {
+  const w = world();
+  w.frame([model(1, 0, { bone: 10 }), model(2, 400, { bone: 50 })]);
+  // The same mesh twice, the other way round: by its draws alone each would be the other.
+  const next = w.frame([model(2, 420, { bone: 60 }), model(1, 20, { bone: 30 })], {
+    see: 0,
+    watch: 1,
+  });
+  assert.deepEqual(w.drawn[1]!.placed, [410, 0, -500]);
+  assert.deepEqual(w.drawn[1]!.seen, [20, 0, 0]);
+  assert.deepEqual(next.worlds, [
+    [420, 0, -500],
+    [20, 0, -500],
+  ]);
+});
+
+test("models that share a tag pair by where the camera's move says each was", () => {
+  // Scenery 30 apart, written from one matrix on the stack; the camera moves 20 and the first is gone.
+  const scenery = (xs: number[]) => xs.map((x) => model(7, x));
+  const w = world();
+  walk(w, 0, 2);
+  w.frame([hunter(20), ...scenery([0, 30, 60])], { camera: 0 });
+  w.frame([hunter(30), ...scenery([50, 80])], { camera: 20, see: 0 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [40, 0, -500]);
+  w.frame([hunter(40), ...scenery([70, 100])], { camera: 40, see: 1 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [90, 0, -500]);
+
+  // With no camera to go by, it's the nearest to where each is now.
+  const blind = world();
+  blind.frame(scenery([0, 30, 60]));
+  blind.frame(scenery([50, 80]), { see: 0 });
+  assert.deepEqual(blind.drawn.at(-1)!.placed, [55, 0, -500]);
+});
+
+test("a model with none to pair with moves with the camera, as if it stood still", () => {
+  const w = world();
+  walk(w, 0, 2);
+  w.frame([hunter(20), model(1, 100)], { camera: 0 });
+  w.frame([hunter(30), model(1, 120), model(2, 520)], { camera: 20, see: 1 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [510, 0, -500]);
+  // And one put somewhere else: it isn't drawn halfway there.
+  const jumped = w.frame([hunter(40), model(1, 140), model(2, 1500)], { camera: 40, see: 1 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [1490, 0, -500]);
+  assert.deepEqual(jumped.worlds[1], [1500, 0, -500]);
+
+  const blind = world();
+  blind.frame([model(1, 100)]);
+  blind.frame([model(1, 120), model(2, 520)], { see: 1 });
+  assert.deepEqual(blind.drawn.at(-1)!.placed, [520, 0, -500]);
+
+  // Nor with two cameras in a frame: neither says where every model was.
+  const two = world();
+  walk(two, 0, 2);
+  two.frame([hunter(20), model(1, 100)], { camera: 0 });
+  two.frame([hunter(30), model(1, 120), model(2, 520)], { camera: 20, second: 300, see: 1 });
+  assert.deepEqual(two.drawn.at(-1)!.placed, [520, 0, -500]);
+});
+
+test("a list built in a frame that went without doesn't pass for one with a known camera", () => {
+  const w = world();
+  walk(w, 0, 2);
+  // A miss, and two frames of rest, with the camera moving on.
+  w.frame([hunter(20)], { camera: 0, late: true });
+  w.frame([hunter(30)], { camera: 20 });
+  w.frame([hunter(40)], { camera: 40 });
+  // No world matrix written by the game this frame: its camera isn't the one from the rest.
+  w.frame([hunter(50), model(2, 520)]);
+  w.frame([hunter(60), model(2, 540), model(3, 900)], { camera: 80, see: 1 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [900, 0, -500]);
+});
+
+test("a tagged model's part that calls another list keeps its bones' halfway", () => {
+  const w = world();
+  w.frame([model(1, 100, { bone: 10, mesh: 0x100 })]);
+  w.frame([model(1, 100, { bone: 20, mesh: 0x200 })], { watch: 0 });
+  assert.deepEqual(w.drawn[1]!.seen, [15, 0, 0]);
+  // Another mesh somewhere else under the tag is another model.
+  w.frame([model(1, 400, { bone: 40, mesh: 0x300 })], { watch: 0 });
+  assert.equal(w.drawn.length, 2);
+});
+
+test("the camera's zoom goes halfway too, with nothing else moving", () => {
+  const w = world();
+  w.frame([hunter(10)], { lens: 1 });
+  const zoomed = w.frame([hunter(10)], { lens: 2 });
+  assert.equal(w.drawn.length, 2);
+  assert.equal(w.drawn[1]!.lens, 1.5);
+  assert.equal(zoomed.lens, 2, "the list is the game's again");
+  // The same zoom: no frame to add.
+  w.frame([hunter(10)], { lens: 2 });
+  assert.equal(w.drawn.length, 2);
+});
+
+test("a list with more draws than are kept has no in-between frame", () => {
+  const w = world();
+  const crowd = (x: number, n: number) =>
+    Array.from({ length: n }, (_, k) => ({ model: 0x100 + k * 4, at: [x, k, -500] }) as Draw);
+  w.frame(crowd(0, 200));
+  w.frame(crowd(10, 200));
+  assert.equal(w.drawn.length, 2);
+  w.frame(crowd(20, 300));
+  w.frame(crowd(30, 300));
+  assert.equal(w.drawn.length, 2, "past the loose draws kept, for both frames it's in");
+  w.frame(crowd(40, 200));
+  assert.equal(w.drawn.length, 2);
+  w.frame(crowd(50, 200));
+  assert.equal(w.drawn.length, 4);
+});
+
+// --- The finder ---
+
+const SWAP_FN = VADDR + 0x1000;
+const SHOW_FN = VADDR + 0x1100;
+const VBLANK_FN = VADDR + 0x1200;
+const FRAME_START = VADDR + 0x1300;
+const WORLD_FN = VADDR + 0x1500;
+const SETUP = VADDR + 0x1400;
+const INFO = VADDR + 0x2000;
+const TABLE = VADDR + 0x2100;
+const NID_LIST = VADDR + 0x2200;
+const STUBS = VADDR + 0x2300;
+/** The clear lists, inside this EBOOT's file. */
+const CLEAR_LISTS = VADDR + 0x2400;
+const stub = (k: number) => STUBS + k * 8;
+
+/** A stand-in EBOOT: the four routines, a frame start and a setup that call them, and the imports. */
+function eboot(
+  o: {
+    imports?: boolean;
+    frameStart?: number[];
+    swap?: number[];
+    world?: number[];
+    clears?: number[];
+  } = {},
+) {
+  const swap =
+    o.swap ??
+    SWAP_SIGNATURE.map((w, k) =>
+      k === 15
+        ? jalTo(stub(0))
+        : k === 18
+          ? jalTo(stub(1))
+          : k === 4
+            ? 0x3c020000 | (CLEAR_LISTS >>> 16)
+            : k === 10
+              ? 0x24420000 | (CLEAR_LISTS & 0xffff)
+              : w,
+    );
+  const entry = Buffer.alloc(20);
+  entry[8] = 5;
+  entry.writeUInt16LE(6, 10);
+  entry.writeUInt32LE(NID_LIST, 12);
+  entry.writeUInt32LE(STUBS, 16);
+  return elfWith(
+    [
+      [SWAP_FN, swap],
+      [SHOW_FN, SHOW_SIGNATURE],
+      [VBLANK_FN, VBLANK_SIGNATURE],
+      [WORLD_FN, o.world ?? WORLD_SIGNATURE],
+      [FRAME_START, o.frameStart ?? [jalTo(SHOW_FN), 0, jalTo(stub(3)), 0, jalTo(SWAP_FN), 0]],
+      // The setup's swap, before the blob is loaded: not after a cache flush.
+      [SETUP, [0, 0, jalTo(SWAP_FN), 0]],
+      [CLEAR_LISTS, [(o.clears ?? FRAMEBUFFERS)[0]!]],
+      [CLEAR_LISTS + 48, [(o.clears ?? FRAMEBUFFERS)[1]!]],
+      [INFO + 0x2c, [TABLE, TABLE + 20]],
+      [TABLE, entry],
+      [
+        NID_LIST,
+        [
+          GE_LIST_ENQUEUE_NID,
+          GE_LIST_SYNC_NID,
+          NIDS.sceKernelDelayThread,
+          o.imports === false ? 0 : NIDS.sceKernelDcacheWritebackAll,
+          SYSTEM_TIME_LOW_NID,
+          NIDS.sceKernelIcacheInvalidateAll,
+        ],
+      ],
+    ],
+    { paddr: 0x100 + (INFO - VADDR) },
+  );
+}
+
+test("the finder gives the frame start's two calls and the blob's externs", () => {
+  const found = findFrames60Sites(eboot(), true);
+  assert.ok(typeof found !== "string", String(found));
+  assert.deepEqual(found.calls, [
+    { call: FRAME_START + 16, target: SWAP_FN },
+    { call: FRAME_START, target: SHOW_FN },
+  ]);
+  assert.deepEqual(found.externs, {
+    rf_frames60: 2,
+    rf_frames60_swap: SWAP_FN,
+    rf_frames60_clears: CLEAR_LISTS,
+    rf_frames60_first: FRAMEBUFFERS[0],
+    rf_frames60_second: FRAMEBUFFERS[1],
+    rf_frames60_show: SHOW_FN,
+    rf_frames60_vblanks: VBLANKS,
+    rf_frames60_wait: SWAP_FN + 18 * 4,
+    rf_frames60_sync: stub(1),
+    rf_frames60_world: WORLD_FN,
+    rf_frames60_world_second: WORLD_SIGNATURE[1],
+    rf_frames60_list: LIST,
+    rf_frames60_camera: CAMERA,
+    sceGeListEnQueue: stub(0),
+    sceKernelDelayThread: stub(2),
+    sceKernelGetSystemTimeLow: stub(4),
+    sceKernelDcacheWritebackAll: stub(3),
+    sceKernelIcacheInvalidateAll: stub(5),
+  });
+  const off = findFrames60Sites(eboot(), false);
+  assert.ok(typeof off !== "string");
+  assert.equal(off.externs.rf_frames60, 1);
+});
+
+test("the finder says why on an EBOOT it doesn't know", () => {
+  assert.match(String(findFrames60Sites(Buffer.alloc(64), true)), /isn't an ELF/);
+  assert.match(String(findFrames60Sites(elfWith([]), true)), /swap doesn't match/);
+  // The buffer index kept somewhere else than +4.
+  const moved = SWAP_SIGNATURE.map((w, k) => (k === 3 ? 0x8c830008 : w));
+  assert.match(String(findFrames60Sites(eboot({ swap: moved }), true)), /swap doesn't match/);
+  assert.match(
+    String(findFrames60Sites(elfWith([[SWAP_FN, SWAP_SIGNATURE]]), true)),
+    /show doesn't match/,
+  );
+  assert.match(
+    String(
+      findFrames60Sites(
+        elfWith([
+          [SWAP_FN, SWAP_SIGNATURE],
+          [SHOW_FN, SHOW_SIGNATURE],
+        ]),
+        true,
+      ),
+    ),
+    /vblank handler doesn't match/,
+  );
+  assert.match(String(findFrames60Sites(eboot({ world: [0] }), true)), /world matrix writer/);
+  // The view matrix kept somewhere else in the camera.
+  const view = WORLD_SIGNATURE.map((w, k) => (k === 28 ? 0x24630bd0 : w));
+  assert.match(String(findFrames60Sites(eboot({ world: view }), true)), /world matrix writer/);
+  assert.match(String(findFrames60Sites(eboot({ imports: false }), true)), /doesn't import/);
+  // The clear lists outside the file.
+  const far = SWAP_SIGNATURE.map((w, k) =>
+    k === 15 ? jalTo(stub(0)) : k === 18 ? jalTo(stub(1)) : w,
+  );
+  assert.match(String(findFrames60Sites(eboot({ swap: far }), true)), /clear lists don't start/);
+  // The swap queues its clear list with some other call.
+  assert.match(
+    String(findFrames60Sites(eboot({ swap: SWAP_SIGNATURE }), true)),
+    /doesn't queue its clear/,
+  );
+  // Clear lists that start with something else, or with one framebuffer.
+  assert.match(
+    String(findFrames60Sites(eboot({ clears: [0x9c000000, 0x9d000200] }), true)),
+    /clear lists don't start/,
+  );
+  assert.match(
+    String(findFrames60Sites(eboot({ clears: [0x9c000000, 0x9c000000] }), true)),
+    /clear lists don't start/,
+  );
+  // No swap after a cache flush, and no show at all.
+  assert.match(
+    String(
+      findFrames60Sites(eboot({ frameStart: [jalTo(SHOW_FN), 0, 0, 0, jalTo(SWAP_FN), 0] }), true),
+    ),
+    /doesn't swap its lists/,
+  );
+  assert.match(
+    String(
+      findFrames60Sites(eboot({ frameStart: [0, 0, jalTo(stub(3)), 0, jalTo(SWAP_FN), 0] }), true),
+    ),
+    /doesn't show its frame/,
+  );
+});
+
+const SITES: Record<Region, { swapCall: number; swap: number; showCall: number; show: number }> = {
+  EU: { swapCall: 0x08859154, swap: 0x08859224, showCall: 0x08859138, show: 0x088592a8 },
+  US: { swapCall: 0x08859154, swap: 0x08859224, showCall: 0x08859138, show: 0x088592a8 },
+  JP: { swapCall: 0x08859074, swap: 0x08859144, showCall: 0x08859058, show: 0x088591c8 },
+  FUC: { swapCall: 0x08859074, swap: 0x08859144, showCall: 0x08859058, show: 0x088591c8 },
+};
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(`${region}: the frame start's swap and show are found`, { skip: disc.skip }, async () => {
+    const source = new OverlaySource(new FileSource(disc.path));
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const found = findFrames60Sites(game.eboot!, true);
+    assert.ok(typeof found !== "string", String(found));
+    const want = SITES[region];
+    assert.deepEqual(
+      found.calls.map((c) => [c.call, c.target].map((v) => v.toString(16))),
+      [
+        [want.swapCall, want.swap],
+        [want.showCall, want.show],
+      ].map((pair) => pair.map((v) => v.toString(16))),
+    );
+    for (const at of Object.values(found.externs).slice(1)) assert.ok(at > 0x08804000);
+  });
+}

@@ -178,8 +178,10 @@ static void put_reward(u8 *q, const rf_offer *o) {
     if (o->value != NO_ITEM) {
       const rf_entry e_at = entry(o->value), *e = &e_at;
       put_name(e);
-      put(" x");
-      put_number(jackpot_amount(o, e));
+      if (e->type == ITEM) {
+        put(" x");
+        put_number(jackpot_amount(o, e));
+      }
       put(" +");
     } else {
       put("Zenny +");

@@ -185,7 +185,7 @@ test("a piece the hunter already has comes up far less than a new one", () => {
   assert.ok(all > 0 && all * 4 < none.kris + none.axe, JSON.stringify({ none, both }));
 });
 
-test("a piece made from the quest's own materials comes up far more than another", () => {
+test("a piece made from the quest's own materials comes up far more than another, which is rare", () => {
   const kris = POOL[0]![3]![0]!;
   const hunted = { ...kris, name: "Bone Kris", materials: [900, 202] }; // 202: the hunt's monster drops it
   const other = { ...kris, id: 41, name: "Bone Axe", materials: [901] };
@@ -197,18 +197,25 @@ test("a piece made from the quest's own materials comes up far more than another
     return tally(q, 800, { kris: "Bone Kris", axe: "Bone Axe" });
   };
   const both = count([hunted, other]);
-  // 100 to 10, the 10 either.
-  assert.ok(both.axe > 0 && both.axe * 8 < both.kris, JSON.stringify(both));
+  // 100 to 5, the 5 either.
+  assert.ok(both.axe > 0 && both.axe * 15 < both.kris, JSON.stringify(both));
   const none = count([{ ...hunted, materials: [900] }, other]);
-  assert.ok(none.kris + none.axe > 100, `with nothing related, any piece: ${JSON.stringify(none)}`);
-  assert.ok(none.kris < none.axe * 2 && none.axe < none.kris * 2, JSON.stringify(none));
+  const rare = none.kris + none.axe;
+  assert.ok(
+    rare > 0 && rare * 10 < both.kris + both.axe,
+    `with nothing related, rarely any: ${JSON.stringify({ none, both })}`,
+  );
   const had = count([hunted, other], 0x0028_0501);
-  assert.ok(had.axe > had.kris * 3, `related but owned, a new one: ${JSON.stringify(had)}`);
+  assert.ok(
+    had.axe < both.axe * 3,
+    `related but owned: not another instead ${JSON.stringify(had)}`,
+  );
+  assert.ok(had.kris > 0 && had.kris * 4 < both.kris, `owned, seldom: ${JSON.stringify(had)}`);
 });
 
 test("a piece made from a boss's parts comes only from a quest that gives one", () => {
   const bow = { ...POOL[0]![3]![0]!, name: "White Bow", boss: true };
-  const axe = { ...POOL[0]![3]![0]!, id: 41, name: "Bone Axe", materials: [901] };
+  const axe = { ...POOL[0]![3]![0]!, id: 41, name: "Bone Axe", materials: [203] };
   /** How often 300 windows offer the boss's bow and the other piece. */
   const count = (pieces: PactPool[0][0]) => {
     const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
@@ -219,8 +226,80 @@ test("a piece made from a boss's parts comes only from a quest that gives one", 
   assert.equal(other.bow, 0, "the quest's rest, and any piece, leave it out");
   assert.ok(other.axe > 50, JSON.stringify(other));
   const own = count([{ ...bow, materials: [202] }, axe]); // the hunt's monster drops it
-  assert.ok(own.bow > own.axe * 5, JSON.stringify(own));
+  assert.ok(own.bow > 50, JSON.stringify(own));
   assert.equal(count([{ ...bow, materials: [801] }]).bow, 0, "not where it's the only piece");
+});
+
+test("a jackpot sometimes pays a piece a rarity or two above the quest's stars, in place of its item", () => {
+  const blade = (id: number, name: string, rarity: number) => ({
+    ...POOL[0]![3]![0]!,
+    id,
+    name,
+    rarity,
+    materials: [202], // the hunt's monster drops it
+  });
+  const pool: PactPool = [
+    [
+      ...POOL[0]!.slice(0, 3),
+      [blade(40, "Low Blade", 2), blade(41, "High Blade", 4), blade(42, "Top Blade", 5)],
+    ],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  // Low Rank's first stars pay rarity 1 or 2, its last 5; the jackpot's are 3 and 4.
+  const levels = Buffer.alloc(3 * 16, 1 | (2 << 4));
+  levels[15] = 5 | (5 << 4);
+  const q = quest(pool, [LARGE], levels);
+  q.perks(PERK.fate | PERK.armory); // a jackpot in every window, and pieces more often
+  const seen = { piece: 0, item: 0, zenny: 0, beside: 0 };
+  let at = 0;
+  for (let n = 1; n <= 400; n++) {
+    const list = next(q, n);
+    const jack = list.find((o) => JACKPOT.test(o.penalty))!;
+    for (const o of list.filter((o) => o !== jack)) {
+      assert.doesNotMatch(o.reward, /High|Top/, "the quest's stars on the other cards");
+    }
+    assert.doesNotMatch(jack.reward, /Low|Top/, "only above the quest's stars");
+    const pieces = list.filter((o) => o !== jack && /Blade$/.test(o.reward)).length;
+    if (/^High Blade \+\d+z$/.test(jack.reward)) {
+      seen.piece++;
+      at ||= n;
+      assert.equal(pieces, 0, "one piece a window: the jackpot's");
+    } else {
+      // Beside an item jackpot, a card can still pay a piece.
+      seen.beside += pieces;
+      if (/^Zenny/.test(jack.reward)) seen.zenny++;
+      else {
+        assert.match(jack.reward, / x\d+ \+\d+z$/, "its item otherwise");
+        seen.item++;
+      }
+    }
+  }
+  // Glass and Lost pouch 50 and 40 in 100; a gunner has no Broken blade.
+  assert.ok(seen.piece > 60 && seen.item > seen.piece / 2 && seen.beside > 0, JSON.stringify(seen));
+  // Taken and the quest completed: the piece goes to the equipment box, no item to the rewards.
+  q.setUpQuest(90000 + at);
+  q.settle();
+  take(q, (o) => JACKPOT.test(o.penalty));
+  q.complete();
+  assert.equal(q.cpu.u32(EQUIPMENT_BOX), 0x0029_0501, "High Blade, in the first slot");
+  assert.equal(q.cpu.u16(REWARD_BOX), 0, "no item");
+
+  // With none of its own that high, the best of its own there is: the Low Blade, never a weaker one.
+  const below: PactPool = [
+    [...POOL[0]!.slice(0, 3), [blade(40, "Low Blade", 2), blade(43, "Old Blade", 1)]],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  const r = quest(below, [LARGE], levels);
+  r.perks(PERK.fate);
+  const fell = { low: 0, old: 0 };
+  for (let n = 1; n <= 300; n++) {
+    const jack = next(r, n).find((o) => JACKPOT.test(o.penalty))!;
+    if (/^Low Blade \+/.test(jack.reward)) fell.low++;
+    if (/^Old Blade \+/.test(jack.reward)) fell.old++;
+  }
+  assert.ok(fell.low > 40 && fell.old === 0, JSON.stringify(fell));
 });
 
 test("a boss's parts are what only bosses drop", () => {
@@ -293,7 +372,7 @@ test("a slaying of small monsters pays its rank's top rarity next to never, a hu
     id,
     name,
     rarity,
-    materials: [900 + id],
+    materials: [202],
   });
   const pool: PactPool = [
     [[], [], [], [piece(40, "Good Sword", 4), piece(41, "Top Sword", 5)]],
@@ -1286,8 +1365,8 @@ test("equipment rarities follow the quest's place among its rank's star levels",
       [],
       [],
       [
-        { id: 159, type: 5, amount: 1, name: "Hunter's Dagger+", rarity: 1 },
-        { id: 300, type: 5, amount: 1, name: "Late Blade", rarity: 5 },
+        { id: 159, type: 5, amount: 1, name: "Hunter's Dagger+", rarity: 1, materials: [202] },
+        { id: 300, type: 5, amount: 1, name: "Late Blade", rarity: 5, materials: [202] },
       ],
     ],
     [[], [], [], []],

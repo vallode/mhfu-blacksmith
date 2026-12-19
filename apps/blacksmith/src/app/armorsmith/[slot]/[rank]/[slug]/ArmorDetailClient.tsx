@@ -176,7 +176,13 @@ export default function ArmorDetailClient({ slot, rank, slug }: Props) {
                 piece.availability && {
                   id: "unlock",
                   label: t.equipment.availability.tab,
-                  content: <GearAvailability availability={piece.availability} name={name} />,
+                  content: (
+                    <GearAvailability
+                      availability={piece.availability}
+                      name={name}
+                      keys={piece.smithy_keys}
+                    />
+                  ),
                 },
                 piece.alternative_create_mats &&
                   piece.alternative_create_mats.length > 0 && {

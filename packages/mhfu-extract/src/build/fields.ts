@@ -82,6 +82,8 @@ interface Material {
   amount: number;
   type: string;
   color: string;
+  /** Armor: a key material, which lists the recipe in the smithy once found. */
+  key?: true;
 }
 
 type Counts<T> = Map<string, { value: T; n: number }[]>;
@@ -183,7 +185,7 @@ function decorationSkillKeys(value: unknown): string[] {
 }
 
 function materialKey(m: Material, ctx: FieldContext): string {
-  return `${ctx.site.itemIdOf(m.name) ?? `?${m.name}`} x${m.amount}`;
+  return `${ctx.site.itemIdOf(m.name) ?? `?${m.name}`} x${m.amount}${m.key ? " key" : ""}`;
 }
 
 function materialKeys(value: unknown, ctx: FieldContext): string[] {
@@ -419,7 +421,13 @@ function materialsToSite(
     // The game's own name, never an older site spelling of the same item.
     const name = ctx.site.items.get(id)?.name ?? m.name;
     const style = own.get(id) ?? ctx.spellings.materialStyle(id) ?? m;
-    return { name, amount: m.amount, type: style.type, color: style.color };
+    return {
+      name,
+      amount: m.amount,
+      type: style.type,
+      color: style.color,
+      ...(m.key && { key: true as const }),
+    };
   });
 }
 

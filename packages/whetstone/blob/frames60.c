@@ -1,0 +1,807 @@
+/*
+ * 60 FPS (camera.frames60): a frame drawn between each two of the game's, from
+ * the matrices of both. The game runs as it did, 30 times a second; only what's
+ * shown doubles. See src/patches/frames60.ts and docs/frame-rate.md.
+ *
+ * The game builds a frame's display list in one of two buffers, turn about,
+ * and sends it to the GE a frame later, so when a frame starts the list just
+ * built (L) and the one before it (P) are both whole. Models are skinned by
+ * the GE: every pose, and the camera with it, is in the lists as bone and
+ * world matrices. Each list is walked once, into a table of its models and
+ * their draws; where a model of L is found in P's table, L's matrices are
+ * written halfway to P's, L is drawn into the framebuffer that isn't on
+ * screen, and its matrices are put back. The in-between frame shows at the
+ * next vblank, where the game's own would have, and L, drawn by the game as
+ * ever, at the one after.
+ *
+ * Which model of P is which of L isn't in a list, and guessing it from what
+ * the two draw mixes up models that draw the same. So while this is on, the
+ * game's one routine that writes a world matrix also writes a tag in front
+ * of it: the address of the matrix it was given, which a hunter, a monster
+ * or a villager keeps from frame to frame. Scenery is written from a matrix
+ * on the stack and shares its tag, and is told apart by where the camera's
+ * own move says each piece was.
+ *
+ * Nothing here waits for the GE. An emulator has drawn a list by the time
+ * the call that queues it returns, and only says it's busy for as long as a
+ * PSP would be; waiting that out is what would cost the frame its time. So
+ * the in-between list is queued, shown and put back at once, and the game's
+ * own wait in its swap, for the list that clears a framebuffer, is taken out
+ * while this is on. A PSP would be drawing the list as it's put back, and
+ * would show a frame partly L's own.
+ */
+/* @fpu: it blends the display lists' matrices */
+#include "rf.h"
+
+/* Constant, not an address: 1 off, 2 on. */
+extern const u8 rf_frames60[];
+/* swap(gfx): the frame's start trades the two buffers and clears the next framebuffer. */
+extern const u8 rf_frames60_swap[];
+/* The game's two lists that clear a framebuffer and draw to it from then on, by buffer. */
+extern u8 rf_frames60_clears[];
+/* Constants, not addresses: those lists' first words as the disc has them, the two framebuffers. */
+extern const u8 rf_frames60_first[], rf_frames60_second[];
+/* show(gfx): the framebuffer of gfx's buffer index goes on screen at the next vblank. */
+extern const u8 rf_frames60_show[];
+/* The vblanks since the main thread was last woken for a frame. */
+extern volatile u32 rf_frames60_vblanks[];
+int sceGeListEnQueue(const void *list, void *stall, int callback, void *arg);
+int sceKernelDelayThread(u32 us);
+u32 sceKernelGetSystemTimeLow(void);
+void sceKernelDcacheWritebackAll(void);
+void sceKernelIcacheInvalidateAll(void);
+/* The swap's `jal sceGeListSync`, which waits for the clear list, and what it calls. */
+extern u32 rf_frames60_wait[];
+extern const u8 rf_frames60_sync[];
+/* world(?, matrix): writes a model's world matrix, the camera's times `matrix`, into the list. */
+extern u32 rf_frames60_world[];
+/* Constant, not an address: its second instruction as the disc has it, a `lui`. Its first is WORLD_FRAME. */
+extern const u8 rf_frames60_world_second[];
+/* Where the list being built is written next. */
+extern u32 *rf_frames60_list[];
+/* The camera's object, whose view matrix `world` multiplies by. */
+extern u8 *rf_frames60_camera[];
+
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+/* photo-look.c: a look is being drawn over the frame, from the frame buffer itself. */
+__attribute__((weak)) u32 rf_photo_looking(void);
+
+/* The graphics object: the buffer being built, and per buffer its layers' heads and its list. */
+#define GFX_INDEX 4
+#define GFX_HEADS 8
+#define GFX_HEAD_BYTES 0xA0
+#define GFX_END 0x80198   /* the end of both lists */
+#define CLEAR_WORDS 12 /* a clear list */
+#define VIEW_AT 0xBC0 /* the camera's view matrix, four by four */
+#define WORLD_FRAME 0x27bdffc0 /* `world`'s first instruction, its stack frame: WORLD_SIGNATURE[0] in src/patches/frames60.ts */
+
+#define GE_NOP 0x00
+#define GE_PRIM 0x04
+#define GE_JUMP 0x08
+#define GE_CALL 0x0A
+#define GE_END 0x0C
+#define GE_FINISH 0x0F
+#define GE_BASE 0x10
+#define GE_BONE_AT 0x2A  /* which bone matrix, then its words (0x2B) */
+#define GE_WORLD_AT 0x3A /* the world matrix, then its words (0x3B) */
+#define GE_PROJ_AT 0x3E  /* the projection matrix, then its sixteen words (0x3F) */
+#define GE_FRAME_BUFFER 0x9C
+
+/*
+ * A no-op command in front of a world matrix, saying whose it is: this bit,
+ * and the address of the game's matrix it was made from, in words from the
+ * start of memory. A model keeps its matrix where it is from frame to frame.
+ */
+#define TAG RF_FRAME_TAG_BIT
+/* A list's draws, matrices and tagged models that are kept: a list with more has no in-between frame. */
+#define DRAWS 1024
+#define MATRICES 1024
+#define MODELS 192
+#define LOOSE 256
+#define HEADS 256
+/* The models of a frame with no model of the frame before to pair with, that are given one. */
+#define SPARE 64
+/* How far from where it's looked for a model may be the same one, when what it draws has changed. */
+#define NEAR 100.0f
+/* What a turn counts for beside a distance, in telling models at one place apart: units a unit of an axis. */
+#define TURN 100.0f
+/* How far ahead in P a draw of L is looked for, when the two part ways. */
+#define LOOK 64
+/* The jumps of one list: its layers, with room. */
+#define JUMPS 1024
+/* The matrices blended in a frame, to put back. */
+#define BLENDS MATRICES
+/* The longest run of frames without an in-between one, after frames that had no time for theirs. */
+#define REST 64
+/* That many frames in a row with time for theirs, and the next miss starts over. */
+#define STEADY 60
+/* A frame, two vblanks, in microseconds; and how close to it a frame with an in-between one may come. */
+#define FRAME_US 33366
+#define CLOSE_US 1500
+/* What the GE is allowed for drawing the in-between frame, where the game's frame waits for the GE. */
+#define DRAW_US 7000
+
+/* A draw: what tells it from another, and the bone and world matrices set before it. */
+struct draw {
+  u32 key;
+  u32 set; /* the same of its matrices alone: a model's part can change what it calls */
+  u16 first; /* in the list's `matrices` */
+  u16 n;
+};
+
+/* A tagged model: its world matrix and the draws up to the next world matrix. */
+struct model {
+  u32 tag;
+  u32 *world;
+  u16 first; /* in the list's `draws` */
+  u16 count;
+  u16 next;  /* the next model with this tag's hash, from 1; 0 ends them */
+  u8 taken;  /* a model of the next list has been paired with it */
+};
+
+/* A list's draws in turn: L's, which is P's a frame later. */
+struct walked {
+  struct draw draws[DRAWS];
+  u32 *matrices[MATRICES];
+  struct model models[MODELS];
+  u16 heads[HEADS]; /* the first model of each hash, from 1 */
+  u16 loose[LOOSE]; /* the draws of no tagged model */
+  u32 count, tagged, free;
+  u32 frame; /* the frame it was walked in */
+  float view[12]; /* the camera's view matrix its models were written with */
+  u32 *lens;      /* its projection matrix's sixteen words, the first there is */
+  u8 viewed; /* `view` is read */
+  u8 over;   /* it had more than is kept */
+};
+
+/* A blended matrix of L, and P's, which holds L's own words meanwhile. */
+struct blend {
+  u32 *l;
+  const u32 *p;
+};
+
+static struct walked walks[2];
+static struct blend blends[BLENDS];
+static u8 *gfx;
+static u32 frame;    /* frames counted, to know a walk from the frame before */
+static u8 latest;    /* which of `walks` is the last list walked */
+static u32 total, jumped, moved;
+static u32 first[2]; /* the clear lists' own first words, by buffer */
+static u8 known;     /* `shown` is the game's last */
+static u8 flip;      /* the game's buffer and its framebuffer have changed about: it draws buffer 0's list into 1's */
+static u8 shown;     /* the buffer whose framebuffer is on screen, with the game's last frame */
+static u8 into;      /* the buffer whose framebuffer this frame's list is drawn into */
+static u8 engaged;   /* this frame's list is drawn into `into`, and shown from here */
+static u8 late;      /* this frame's in-between one missed its vblank, and is counted */
+static u8 between;   /* an in-between frame waits for its vblank */
+static u8 rest;      /* frames left without one */
+static u8 back;      /* how many the last miss gave */
+static u8 steady;    /* frames in a row that had time */
+static u8 did;       /* this frame drew one */
+static u32 woke;     /* the clock at the swap */
+static u32 used;     /* what this frame's swap took here */
+static u32 spent;    /* what the last in-between frame took */
+static u32 own;      /* the game's last frame, without what was used here */
+static u32 entry[4]; /* `world`'s first two instructions and a jump to its third */
+static float view[12]; /* the view matrix of the list being built, at its first model */
+static u8 viewed;      /* `view` is read: 1, or 2 when a later model had another, a second camera */
+static float back_turn[9], back_shift[3]; /* from L's view space to P's */
+static u8 backed;                         /* those are known */
+static u32 spare[SPARE][12];              /* the matrices made for L's models that P has none for */
+static u32 spared;
+static u32 lens[16]; /* L's projection matrix as the game wrote it, while it's halfway */
+static u32 *zoomed;  /* where that is, when it is */
+
+static u32 setting(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u8 chosen = d ? d->frames60 : 0;
+  return chosen && chosen <= 2 ? chosen - 1u : (u32)rf_frames60 - 1u;
+}
+
+static void set(u32 c) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && c < 2) d->frames60 = (u8)(c + 1);
+}
+
+static const char *const names[2] = {"OFF", "ON"};
+static const struct rf_setting frames60_setting = {
+    "60 FPS",
+    "Draws a frame between each\ntwo of the game's. For\nemulators only: a PSP can\nshow torn frames.",
+    names,
+    2,
+    setting,
+    set,
+    RF_GROUP_CAMERA,
+};
+
+/* What a command is to the walk; most are nothing to it, and passed over. */
+enum { PLAIN, MATRIX_AT, CALL, PRIM, JUMP, BASE, END, KEYED, NOP, TARGET };
+static const u8 kinds[256] = {
+    [GE_NOP] = NOP,
+    [GE_BONE_AT] = MATRIX_AT,
+    [GE_WORLD_AT] = MATRIX_AT,
+    [GE_CALL] = CALL,
+    [GE_PRIM] = PRIM,
+    [GE_JUMP] = JUMP,
+    [GE_BASE] = BASE,
+    [GE_END] = END,
+    [GE_FRAME_BUFFER] = TARGET,
+    /* A matrix word that isn't a whole bone or world matrix: the draw isn't the same without it. */
+    [0x2B ... 0x39] = KEYED,
+    [0x3B ... 0x41] = KEYED,
+};
+
+/*
+ * A list's draws, from its head: each call of a model's list or primitive,
+ * with the whole bone and world matrices set since the draw before. A tagged
+ * world matrix starts a model, which has the draws up to the next world
+ * matrix; the rest are loose. Jumps are followed while they stay in the two
+ * buffers, calls aren't. `seen`: the view matrix was read while it was built.
+ */
+static void walk(u32 *pc, struct walked *out, u32 seen) {
+  u32 *const lo = (u32 *)(gfx + GFX_HEADS), *const hi = (u32 *)(gfx + GFX_END);
+  u32 base = 0, key = 0, seed = 0, n = 0, at = 0, count = 0, jumps = JUMPS, tagged = 0, free = 0;
+  u16 tails[HEADS];
+  struct model *model = 0;
+  for (u32 h = 0; h < HEADS; h++) out->heads[h] = 0;
+  out->over = 0;
+  out->lens = 0;
+  while (pc < hi) {
+    const u32 w = *pc;
+    const u32 kind = kinds[w >> 24];
+    if (kind == PLAIN) {
+      pc++;
+      continue;
+    }
+    if (kind == NOP) {
+      /* A tag has its world matrix right behind it. */
+      u32 k = 0;
+      if (w & TAG && pc + 14 < hi && pc[1] >> 24 == GE_WORLD_AT) {
+        while (k < 12 && pc[2 + k] >> 24 == GE_WORLD_AT + 1) k++;
+      }
+      if (k < 12) {
+        pc++;
+        continue;
+      }
+      if (tagged == MODELS) {
+        out->over = 1;
+        break;
+      }
+      const u32 h = (w ^ w >> 8) & (HEADS - 1);
+      model = &out->models[tagged++];
+      model->tag = w;
+      model->world = pc + 2;
+      model->first = (u16)count;
+      model->count = 0;
+      model->next = 0;
+      model->taken = 0;
+      if (out->heads[h]) out->models[tails[h] - 1].next = (u16)tagged;
+      else out->heads[h] = (u16)tagged;
+      tails[h] = (u16)tagged;
+      key = seed = w;
+      pc += 14;
+    } else if (kind == MATRIX_AT) {
+      /* Which matrix, and from which of its words; then whole matrices, twelve words each. */
+      const u32 data = (w >> 24) + 1;
+      u32 *m = pc + 1;
+      /* A world matrix with no tag: what follows is nobody's. */
+      if (w >> 24 == GE_WORLD_AT && model) {
+        model = 0;
+        seed = 0;
+      }
+      key = key * 33 + w;
+      while (m + 12 < hi) {
+        u32 k = 0;
+        while (k < 12 && m[k] >> 24 == data) k++;
+        if (k < 12) break;
+        if (at + n < MATRICES) out->matrices[at + n] = m;
+        n++;
+        m += 12;
+      }
+      pc = m;
+    } else if (kind == CALL || kind == PRIM) {
+      const u32 set = key;
+      if (kind == CALL) key += base;
+      if (count == DRAWS || at + n > MATRICES || (!model && free == LOOSE)) {
+        out->over = 1;
+        break;
+      }
+      out->draws[count].key = key * 33 + w;
+      out->draws[count].set = set;
+      out->draws[count].first = (u16)at;
+      out->draws[count].n = (u16)n;
+      if (model) model->count++;
+      else out->loose[free++] = (u16)count;
+      count++;
+      at += n;
+      key = seed;
+      n = 0;
+      pc++;
+    } else if (kind == JUMP) {
+      pc = (u32 *)(base | (w & 0x00fffffc));
+      if (pc < lo || !--jumps) break;
+    } else if (kind == BASE) {
+      base = (w & 0x000f0000) << 8;
+      pc++;
+    } else if (kind == END) {
+      if (pc > lo && pc[-1] >> 24 == GE_FINISH) break;
+      pc++;
+    } else if (kind == TARGET) {
+      /* A list that picks its own framebuffer can't be drawn into another: no in-between frame. */
+      out->over = 1;
+      break;
+    } else {
+      if (w >> 24 == GE_PROJ_AT && !out->lens && pc + 17 < hi) {
+        u32 k = 0;
+        while (k < 16 && pc[1 + k] >> 24 == GE_PROJ_AT + 1) k++;
+        if (k == 16) out->lens = pc + 1;
+      }
+      key = key * 33 + w;
+      pc++;
+    }
+  }
+  for (u32 k = 0; k < 12; k++) out->view[k] = view[k];
+  out->viewed = seen == 1;
+  out->count = count;
+  out->tagged = tagged;
+  out->free = free;
+  out->frame = frame;
+}
+
+static float f24(u32 w) {
+  union {
+    u32 u;
+    float f;
+  } x;
+  x.u = w << 8;
+  return x.f;
+}
+
+static u32 w24(u32 w, float f) {
+  union {
+    u32 u;
+    float f;
+  } x;
+  x.f = f;
+  return (w & 0xff000000) | (x.u >> 8);
+}
+
+static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+/*
+ * One 3x4 matrix of P and L, twelve words in a row in each. L's go halfway
+ * to P's and P's take L's own, to put back afterwards, unless the two are too
+ * far apart to be one movement (a cut of the camera, a model put somewhere
+ * else): an axis turned more than 45 degrees, or moved further than half
+ * its distance and 300 units. Whether they were one movement.
+ */
+static u32 matrix(u32 *p, u32 *l) {
+  u32 same = 1;
+  for (u32 k = 0; k < 12; k++) {
+    if ((p[k] ^ l[k]) & 0x00ffffff) same = 0;
+  }
+  total++;
+  if (same) return 1;
+  float a[12], b[12];
+  for (u32 k = 0; k < 12; k++) {
+    a[k] = f24(p[k]);
+    b[k] = f24(l[k]);
+  }
+  u32 ok = moved < BLENDS;
+  for (u32 k = 0; k < 9; k += 3) {
+    const float d = dot(a + k, b + k);
+    if (!(d >= 0.0f) || !(d * d >= 0.5f * dot(a + k, a + k) * dot(b + k, b + k))) ok = 0;
+  }
+  const float t[3] = {b[9] - a[9], b[10] - a[10], b[11] - a[11]};
+  const float from = dot(a + 9, a + 9), to = dot(b + 9, b + 9);
+  if (!(dot(t, t) <= 0.25f * (from > to ? from : to) + 90000.0f)) ok = 0;
+  if (!ok) {
+    jumped++;
+    return 0;
+  }
+  blends[moved].l = l;
+  blends[moved].p = p;
+  moved++;
+  for (u32 k = 0; k < 12; k++) {
+    const u32 own = l[k];
+    l[k] = w24(own, (a[k] + b[k]) * 0.5f);
+    p[k] = own;
+  }
+  return 1;
+}
+
+/* A draw of L and the same draw of P: their matrices, in turn. */
+static void pair(const struct walked *p, const struct draw *was, const struct walked *l, const struct draw *d) {
+  for (u32 m = 0; m < d->n; m++) matrix(p->matrices[was->first + m], l->matrices[d->first + m]);
+}
+
+static u32 same(const struct draw *a, const struct draw *b) { return a->key == b->key && a->n == b->n; }
+
+/* a's three rows of three, times b's. */
+static void turned(float *out, const float *a, const float *b) {
+  for (u32 i = 0; i < 9; i += 3) {
+    for (u32 j = 0; j < 3; j++) out[i + j] = a[i] * b[j] + a[i + 1] * b[3 + j] + a[i + 2] * b[6 + j];
+  }
+}
+
+/* A point as a row, times three rows of three. */
+static void along(float *out, const float *v, const float *m) {
+  for (u32 j = 0; j < 3; j++) out[j] = v[0] * m[j] + v[1] * m[3 + j] + v[2] * m[6 + j];
+}
+
+/*
+ * What takes L's view space to P's: L's view matrix undone, then P's. A
+ * world matrix is a model's own times the view, so one of L times this is
+ * where the model was in P if it stood still. A view matrix turns and moves
+ * and does nothing else, so its turn is undone by its transpose.
+ */
+static void camera(const struct walked *p, const struct walked *l) {
+  backed = p->viewed && l->viewed;
+  if (!backed) return;
+  float undo[9], moved_back[3];
+  for (u32 i = 0; i < 3; i++) {
+    for (u32 j = 0; j < 3; j++) undo[i * 3 + j] = l->view[j * 3 + i];
+  }
+  turned(back_turn, undo, p->view);
+  along(moved_back, l->view + 9, back_turn);
+  for (u32 j = 0; j < 3; j++) back_shift[j] = p->view[9 + j] - moved_back[j];
+}
+
+/* Where a model of L was in P, if it stood still. */
+static void before(float *out, const u32 *world) {
+  float m[12];
+  for (u32 k = 0; k < 12; k++) m[k] = f24(world[k]);
+  if (!backed) {
+    for (u32 k = 0; k < 12; k++) out[k] = m[k];
+    return;
+  }
+  turned(out, m, back_turn);
+  along(out + 9, m + 9, back_turn);
+  for (u32 j = 0; j < 3; j++) out[9 + j] += back_shift[j];
+}
+
+/* A model of L with none of P's to go halfway to goes halfway to where it was if it stood still. */
+static void still(const struct model *mine) {
+  float at[12];
+  if (!backed || spared == SPARE) return;
+  u32 *made = spare[spared++];
+  before(at, mine->world);
+  for (u32 k = 0; k < 12; k++) made[k] = w24(mine->world[k], at[k]);
+  matrix(made, mine->world);
+}
+
+/*
+ * L's draws against P's. A tagged model of L is a model of P with its tag,
+ * wherever P drew it. Several can have one tag, so of those not yet paired
+ * it's the nearest, in place and in turn, to where L's would have been in P
+ * had it stood still, among the ones that draw what it draws; or, when none
+ * does, one within `NEAR` of there. Its draws are looked for among that
+ * model's alone. A model with none, or one too far from its own to be one
+ * movement, is taken to have stood still, so it moves with the camera as the
+ * rest do. The loose draws go in turn: one that isn't P's next is looked for
+ * further on in P (what P drew in between is gone from L), and one that
+ * isn't found is new, and stays as it is.
+ */
+static void blend(struct walked *p, const struct walked *l) {
+  total = jumped = moved = spared = 0;
+  camera(p, l);
+  for (u32 r = 0; r < l->tagged; r++) {
+    const struct model *mine = &l->models[r];
+    float at[12];
+    struct model *was = 0;
+    float least = 0.0f;
+    u32 alike = 0;
+    before(at, mine->world);
+    for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
+      struct model *m = &p->models[q - 1];
+      if (m->tag != mine->tag || m->taken) continue;
+      const u32 like =
+          m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
+      if (alike && !like) continue;
+      float d[3], far, turn = 0.0f;
+      for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
+      far = dot(d, d);
+      if (!like && far > NEAR * NEAR) continue;
+      for (u32 k = 0; k < 9; k++) {
+        const float t = f24(m->world[k]) - at[k];
+        turn += t * t;
+      }
+      far += turn * (TURN * TURN);
+      if (was && like == alike && far >= least) continue;
+      was = m;
+      least = far;
+      alike = like;
+    }
+    if (!was) {
+      still(mine);
+      continue;
+    }
+    was->taken = 1;
+    if (!matrix(was->world, mine->world)) still(mine);
+    u32 j = was->first;
+    const u32 end = j + was->count;
+    for (u32 k = 0; k < mine->count; k++) {
+      const struct draw *d = &l->draws[mine->first + k];
+      u32 from = j;
+      if (!d->n) continue;
+      while (from < end && !same(&p->draws[from], d)) from++;
+      /* Not there with what it calls: the next with its matrices, then. */
+      if (from == end) {
+        from = j;
+        while (from < end && (p->draws[from].set != d->set || p->draws[from].n != d->n)) from++;
+      }
+      if (from == end) continue;
+      pair(p, &p->draws[from], l, d);
+      j = from + 1;
+    }
+  }
+  u32 i = 0;
+  for (u32 k = 0; k < l->free; k++) {
+    const struct draw *d = &l->draws[l->loose[k]];
+    u32 j = i;
+    const u32 end = i + LOOK < p->free ? i + LOOK : p->free;
+    while (j < end && !same(&p->draws[p->loose[j]], d)) j++;
+    if (j == end) continue;
+    pair(p, &p->draws[p->loose[j]], l, d);
+    i = j + 1;
+  }
+}
+
+/*
+ * The projection matrix, which is how far the camera is zoomed in (it zooms
+ * on whoever the hunter talks to): L's goes halfway to P's as well.
+ */
+static void zoom(const struct walked *p, const struct walked *l) {
+  u32 same = 1;
+  zoomed = 0;
+  if (!p->lens || !l->lens) return;
+  for (u32 k = 0; k < 16; k++) {
+    if ((p->lens[k] ^ l->lens[k]) & 0x00ffffff) same = 0;
+  }
+  if (same) return;
+  zoomed = l->lens;
+  for (u32 k = 0; k < 16; k++) {
+    lens[k] = l->lens[k];
+    l->lens[k] = w24(lens[k], (f24(p->lens[k]) + f24(lens[k])) * 0.5f);
+  }
+}
+
+/* L's matrices as the game wrote them. */
+static void restore(void) {
+  if (zoomed) {
+    for (u32 k = 0; k < 16; k++) zoomed[k] = lens[k];
+    zoomed = 0;
+  }
+  for (u32 i = 0; i < moved; i++) {
+    for (u32 k = 0; k < 12; k++) blends[i].l[k] = blends[i].p[k];
+  }
+  moved = 0;
+}
+
+static void show(u32 buffer) {
+  u32 *index = (u32 *)(gfx + GFX_INDEX);
+  const u32 was = *index;
+  *index = buffer;
+  ((void (*)(u8 *))rf_frames60_show)(gfx);
+  *index = was;
+}
+
+/* A frame had no time for its in-between one: the next go without, twice as many at each miss in a row. */
+static void miss(void) {
+  back = back ? (u8)(back < REST ? back * 2 : REST) : 2;
+  rest = back;
+  steady = 0;
+}
+
+/* The game's `world`, with the tag of the matrix it's given written in front of what it writes. */
+static void tagged_world(u32 a, const u8 *from) {
+  u32 *at = rf_frames60_list[0];
+  const u32 *m = (const u32 *)(rf_frames60_camera[0] + VIEW_AT);
+  u32 *mine = (u32 *)view;
+  if (!viewed) {
+    for (u32 k = 0; k < 12; k++) mine[k] = m[k + k / 3];
+    viewed = 1;
+  } else if (viewed == 1) {
+    /* A model seen by another camera: the frame has no one view to tell where its models were. */
+    for (u32 k = 0; k < 12; k++) {
+      if (mine[k] != m[k + k / 3]) viewed = 2;
+    }
+  }
+  *at = RF_FRAME_TAG(from);
+  rf_frames60_list[0] = at + 1;
+  ((void (*)(u32, const u8 *))entry)(a, from);
+}
+
+static u32 put(u32 *at, u32 word) {
+  if (*at == word) return 0;
+  *at = word;
+  return 1;
+}
+
+static u32 jump(const void *to) { return 0x08000000 | (((u32)to & 0x0fffffff) >> 2); }
+
+/* After writing code, or a list the GE reads: the data cache out to memory; and for code, the instructions read again. */
+static void written(u32 code) {
+  sceKernelDcacheWritebackAll();
+  if (code) sceKernelIcacheInvalidateAll();
+}
+
+/*
+ * The game's code as this needs it while it's on, and as it was while it's
+ * off. Its wait for the clear list, in the swap, is taken out; and `world`
+ * starts with a jump to the tagging above, which goes on to the two
+ * instructions the jump replaced (its stack frame and a `lui`, which run as
+ * well anywhere) and the rest of it. What the game had there is known from
+ * the disc, not read here: the blob is read again at each save's load, with
+ * the game's code as the last one left it.
+ */
+static void patch(u32 on) {
+  u32 *site = rf_frames60_wait, *world = rf_frames60_world;
+  const u32 wait = 0x0c000000 | (((u32)rf_frames60_sync & 0x0fffffff) >> 2);
+  u32 changed = 0;
+  /* Only over the game's own words or these: something else may have changed the code first. */
+  if (*site == wait || !*site) changed |= put(site, on ? 0 : wait);
+  if ((world[0] == entry[0] && world[1] == entry[1]) || (world[0] == jump(tagged_world) && !world[1])) {
+    changed |= put(world, on ? jump(tagged_world) : entry[0]);
+    changed |= put(world + 1, on ? 0 : entry[1]);
+  }
+  if (changed) written(1);
+}
+
+/*
+ * The game's call that puts the last frame on screen, once its list is drawn.
+ * With an in-between frame up for the next vblank, the game's own waits for
+ * the one after. A frame that came within a hair of its two vblanks with an
+ * in-between one has no time for it: the next ones go without.
+ */
+static void on_show(struct rf_menu *c) {
+  gfx = (u8 *)c->args[0];
+  if (!engaged) {
+    /* The game's own frame, from the framebuffer its list was drawn into. */
+    shown = (u8)((*(u32 *)(gfx + GFX_INDEX) & 1) ^ flip);
+    known = 1;
+    if (!flip) return;
+    c->handled = 1;
+    show(shown);
+    return;
+  }
+  c->handled = 1;
+  const u32 took = sceKernelGetSystemTimeLow() - woke;
+  /* With no swap of this frame's seen here (the blob was just read again), there's no telling. */
+  own = woke && took > used ? took - used : 0;
+  if (did && !late) {
+    if (took > FRAME_US - CLOSE_US || *rf_frames60_vblanks >= 2) miss();
+    else if (steady < STEADY && ++steady == STEADY) back = 0;
+  }
+  if (between) {
+    for (u32 tries = 0; *rf_frames60_vblanks == 0 && tries < 80; tries++) sceKernelDelayThread(500);
+  }
+  between = 0;
+  show(into);
+  shown = into;
+  known = 1;
+}
+
+/*
+ * The game's buffer swap at the start of a frame, which clears the framebuffer
+ * the last frame's list (L) is about to be drawn in. Before it, L is in the
+ * buffer the object names and the list before it (P) in the other, both whole.
+ * The game's two clear lists differ in their first word, the framebuffer:
+ * while this is on both name the one this frame's list goes in, whichever
+ * the swap picks. With an in-between frame that's the framebuffer on screen,
+ * which the in-between one replaces at the next vblank; without, it's the
+ * other, as in the game's own turn about, so a frame is never drawn where
+ * it can be seen.
+ *
+ * That leaves the game's buffers and the framebuffers out of step half the
+ * time. So when this stands aside (it's off, or photo mode draws a look) the
+ * clear lists get the two framebuffers back in whichever order has the game
+ * draw into the one that isn't on screen, and if that's not the game's, the
+ * show is still made from here (`flip`).
+ */
+static void on_swap(struct rf_menu *c) {
+  u32 *clears = (u32 *)rf_frames60_clears;
+  gfx = (u8 *)c->args[0];
+  const u32 was = engaged;
+  engaged = 0;
+  between = 0;
+  did = 0;
+  late = 0;
+  used = 0;
+  frame++;
+  woke = sceKernelGetSystemTimeLow();
+  /* The list just built has the view matrix read while it was; the next reads its own. */
+  const u32 seen = viewed;
+  viewed = 0;
+  const u32 index = (*(u32 *)(gfx + GFX_INDEX) & 1) ^ 1; /* P's buffer, and the next list's */
+  if (!setting() || !known || (rf_photo_looking && rf_photo_looking())) {
+    if (was) flip = (u8)(index ^ shown ^ 1);
+    if (put(clears, first[flip]) | put(clears + CLEAR_WORDS, first[flip ^ 1])) written(0);
+    patch(0);
+    return;
+  }
+  patch(1);
+  const u32 other = shown ^ 1u;
+  if (rest) {
+    rest--;
+  } else if (own + spent + DRAW_US <= FRAME_US - CLOSE_US) {
+    /* L is walked, and was P when it was walked a frame ago, unless that frame went without. */
+    struct walked *p = &walks[latest];
+    struct walked *l = &walks[latest ^= 1];
+    u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
+    walk((u32 *)list, l, seen);
+    total = jumped = moved = 0;
+    if (p->frame + 1 == frame && !p->over && !l->over) {
+      blend(p, l);
+      zoom(p, l);
+    }
+    /* Nothing moved: no frame to add. Too much jumped: a cut, which has no in-between. */
+    if ((moved || zoomed) && jumped * 4 <= total) {
+      clears[0] = first[other];
+      written(0);
+      if (sceGeListEnQueue(clears, 0, -1, 0) < 0 || sceGeListEnQueue(list, 0, -1, 0) < 0) {
+        /* The GE took no list: nothing was drawn to show. */
+        miss();
+      } else if (*rf_frames60_vblanks == 0) {
+        did = 1;
+        between = 1;
+        show(other);
+      } else {
+        /* Too late for its vblank, it would show after the frame it comes before. */
+        did = 1;
+        miss();
+        late = 1;
+      }
+    }
+    restore();
+    used = sceKernelGetSystemTimeLow() - woke;
+    if (did) spent = used;
+  } else {
+    /* No room by the last one's time: that may have been one slow frame, so it counts for less each time. */
+    spent -= spent >> 2;
+  }
+  into = (u8)(between ? shown : other);
+  /* What standing aside at the next swap would find, for photo mode's list of this frame. */
+  flip = (u8)(index ^ into);
+  clears[0] = first[into];
+  clears[CLEAR_WORDS] = first[into];
+  written(0);
+  engaged = 1;
+}
+
+/* photo-look.c: whether the game's buffers and their framebuffers have changed about. */
+u32 rf_frames60_flip(void) { return flip; }
+
+static void call(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->game == (const void *)rf_frames60_show) on_show(c);
+  else if (c->game == (const void *)rf_frames60_swap) on_swap(c);
+}
+
+/*
+ * At each save's load the blob is read again and starts empty, while the
+ * game's code and its clear lists are as the last one left them. So what the
+ * game had is taken from the disc, and what's on screen from the clear
+ * lists: both naming one framebuffer, this frame's list is drawn into it
+ * and shown from here; the two changed about, `flip`.
+ */
+void rf_frames60_init(u32 reason, u8 *save) {
+  const u32 *clears = (const u32 *)rf_frames60_clears;
+  (void)reason;
+  (void)save;
+  first[0] = (u32)rf_frames60_first;
+  first[1] = (u32)rf_frames60_second;
+  entry[0] = WORLD_FRAME;
+  entry[1] = (u32)rf_frames60_world_second;
+  entry[2] = jump(rf_frames60_world + 2);
+  entry[3] = 0;
+  written(1);
+  if (clears[0] == clears[CLEAR_WORDS]) {
+    into = clears[0] == first[1];
+    engaged = 1;
+  } else {
+    flip = clears[0] == first[1];
+  }
+  rf_on(RF_HOOK_MENU, call);
+  if (rf_add_setting) rf_add_setting(&frames60_setting);
+}

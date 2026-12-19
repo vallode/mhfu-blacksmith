@@ -2458,6 +2458,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   starter_init();
   apothecary_init();
   stun_init();
+  felyne_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   spoils_init();
   kits_init(reason, s);
