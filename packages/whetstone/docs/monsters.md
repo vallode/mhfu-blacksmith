@@ -521,7 +521,10 @@ elite:
 - follows you: when it's after you and you go into another area, it leaves
   within two seconds and walks into yours (a bit quicker than usual) instead
   of off to an area of its own, waiting two seconds in each area on the way.
-  If you walk into an area it's waiting in, it stays there with you. It
+  If it's the one that walked off, leaving you in the area you fought in, it
+  waits ten seconds instead, as you're likely on your way after it. If you
+  walk into an area it's waiting in, it stays there with you, even if it
+  had already set off. It
   stays after you for a minute after each change of area, however long it
   takes to get to you, and then for as long as its species keeps after a
   hunter it has lost (a minute for most). Base Camp is safe: it never
