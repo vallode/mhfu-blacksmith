@@ -30,6 +30,8 @@ const TIME = 0x0890dfb8;
 const ICACHE = 0x0890e078;
 const DELAY = 0x0890df48;
 const FLUSH = 0x0890e070;
+/** The system dialogs' status calls: the connect's, a message's, the keyboard's. */
+const DIALOGS = [0x0890e380, 0x0890e3b0, 0x0890e3d0];
 const GFX = 0x08a8c500;
 const WORLD = 0x0884cde4;
 const LIST = 0x089cc000;
@@ -106,6 +108,9 @@ function world(
       sceKernelGetSystemTimeLow: TIME,
       sceKernelDcacheWritebackAll: FLUSH,
       sceKernelIcacheInvalidateAll: ICACHE,
+      rf_frames60_netconf: DIALOGS[0]!,
+      rf_frames60_message: DIALOGS[1]!,
+      rf_frames60_keyboard: DIALOGS[2]!,
     },
   });
   const { cpu, blob } = g;
@@ -156,6 +161,8 @@ function world(
   let clock = 5_000_000;
   let flushes = 0;
   let looking = false;
+  /** Each system dialog's status; an error, as when none of its kind is open. */
+  const statuses = DIALOGS.map(() => 0x80110005 | 0);
   let refused = false;
   const matrixAt = (at: number) =>
     [9, 10, 11].map((k) =>
@@ -200,6 +207,7 @@ function world(
   });
   cpu.native.set(FLUSH, () => 0);
   cpu.native.set(LOOKING, () => (looking ? 1 : 0));
+  DIALOGS.forEach((at, k) => cpu.native.set(at, () => statuses[k]!));
   g.init(0, SAVE);
   flushes = 0;
 
@@ -337,6 +345,10 @@ function world(
     /** Photo mode draws a look over the frame, or stops. */
     look: (on: boolean) => {
       looking = on;
+    },
+    /** A system dialog's status, by its kind's place in `DIALOGS`. */
+    dialog: (kind: number, status: number) => {
+      statuses[kind] = status;
     },
   };
 }
@@ -560,6 +572,30 @@ test("while photo mode draws a look over the frame, the frame start is the game'
   // A frame to walk a list again, then on.
   walk(w, 70, 3);
   assert.equal(w.drawn.length, 8);
+});
+
+test("while a system dialog is open, the frame start is the game's own", () => {
+  // Each kind: the connect's, a message's, the keyboard's.
+  for (const kind of [0, 1, 2]) {
+    const w = world();
+    walk(w, 0, 3);
+    assert.equal(w.drawn.length, 4);
+    // Shut, or none of that kind open: frames in between go on.
+    w.dialog(kind, 0);
+    walk(w, 30, 2);
+    assert.equal(w.drawn.length, 8);
+    // Started, running, finished and shutting down: none.
+    for (const status of [1, 2, 3, 4]) {
+      w.dialog(kind, status);
+      walk(w, 50 + status * 20, 2);
+      assert.equal(w.drawn.length, 8, `dialog ${kind} at status ${status}`);
+    }
+    assert.deepEqual(w.clears(), FRAMEBUFFERS);
+    assert.equal(w.waits(), true);
+    w.dialog(kind, 0x80110005 | 0);
+    walk(w, 200, 3);
+    assert.equal(w.drawn.length, 12);
+  }
 });
 
 test("off, the game's frame start is its own", () => {
@@ -870,6 +906,7 @@ const stub = (k: number) => STUBS + k * 8;
 function eboot(
   o: {
     imports?: boolean;
+    dialogs?: boolean;
     frameStart?: number[];
     swap?: number[];
     world?: number[];
@@ -891,7 +928,7 @@ function eboot(
     );
   const entry = Buffer.alloc(20);
   entry[8] = 5;
-  entry.writeUInt16LE(6, 10);
+  entry.writeUInt16LE(9, 10);
   entry.writeUInt32LE(NID_LIST, 12);
   entry.writeUInt32LE(STUBS, 16);
   return elfWith(
@@ -916,6 +953,9 @@ function eboot(
           o.imports === false ? 0 : NIDS.sceKernelDcacheWritebackAll,
           SYSTEM_TIME_LOW_NID,
           NIDS.sceKernelIcacheInvalidateAll,
+          0x6332aa39,
+          0x9a1c91d7,
+          o.dialogs === false ? 0 : 0xf3f76017,
         ],
       ],
     ],
@@ -949,6 +989,9 @@ test("the finder gives the frame start's two calls and the blob's externs", () =
     sceKernelGetSystemTimeLow: stub(4),
     sceKernelDcacheWritebackAll: stub(3),
     sceKernelIcacheInvalidateAll: stub(5),
+    rf_frames60_netconf: stub(6),
+    rf_frames60_message: stub(7),
+    rf_frames60_keyboard: stub(8),
   });
   const off = findFrames60Sites(eboot(), false);
   assert.ok(typeof off !== "string");
@@ -982,6 +1025,10 @@ test("the finder says why on an EBOOT it doesn't know", () => {
   const view = WORLD_SIGNATURE.map((w, k) => (k === 28 ? 0x24630bd0 : w));
   assert.match(String(findFrames60Sites(eboot({ world: view }), true)), /world matrix writer/);
   assert.match(String(findFrames60Sites(eboot({ imports: false }), true)), /doesn't import/);
+  assert.match(
+    String(findFrames60Sites(eboot({ dialogs: false }), true)),
+    /doesn't import the system dialogs/,
+  );
   // The clear lists outside the file.
   const far = SWAP_SIGNATURE.map((w, k) =>
     k === 15 ? jalTo(stub(0)) : k === 18 ? jalTo(stub(1)) : w,
