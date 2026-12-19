@@ -277,6 +277,8 @@ struct rf_save_data {
   u8 frames60;
   /* Guild perks (perks.c): perk_bit's bits 256 on, a bit per perk owned, as `perks` */
   u32 perks_more[RF_PERKS_MORE];
+  /* Nighttime (village-night.c): 1 sometimes, 2 always night, 3 always day; 0 for the disc's */
+  u8 night_when;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -396,6 +398,7 @@ RF_SAVE_AT(pact_round, 3688);
 RF_SAVE_AT(deco_skills, 3692);
 RF_SAVE_AT(frames60, 3693);
 RF_SAVE_AT(perks_more, 3696);
+RF_SAVE_AT(night_when, 3712);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
