@@ -26,7 +26,6 @@ const VBLANKS = 0x08a62c48;
 const QUEUE = 0x0890e0e0;
 const SYNC = 0x0890e0c0;
 const WAIT = SWAP + 18 * 4;
-const TIME = 0x0890dfb8;
 const ICACHE = 0x0890e078;
 const DELAY = 0x0890df48;
 const FLUSH = 0x0890e070;
@@ -45,8 +44,6 @@ const TAG = 0x00800000;
 const SAVE = 0x09200000;
 const ARG = 0x09900000;
 const OTHER_CALL = 0x08812345;
-/** A frame of the game: two vblanks. */
-const FRAME_US = 33366;
 /** The clear lists' framebuffers, by buffer. */
 const FRAMEBUFFERS = [0x9c000000, 0x9c044000];
 
@@ -105,7 +102,6 @@ function world(
       ...(o.photo && { rf_photo_looking: LOOKING }),
       sceGeListEnQueue: QUEUE,
       sceKernelDelayThread: DELAY,
-      sceKernelGetSystemTimeLow: TIME,
       sceKernelDcacheWritebackAll: FLUSH,
       sceKernelIcacheInvalidateAll: ICACHE,
       rf_frames60_netconf: DIALOGS[0]!,
@@ -157,8 +153,6 @@ function world(
   let see = 0;
   let lensAt = 0;
   let late = false;
-  let cost = 0;
-  let clock = 5_000_000;
   let flushes = 0;
   let looking = false;
   /** Each system dialog's status; an error, as when none of its kind is open. */
@@ -190,18 +184,15 @@ function world(
         ...(lensAt && { lens: wordAt(lensAt) }),
       });
       if (late) cpu.setU32(VBLANKS, 1);
-      clock += cost;
     }
     return 0x70 + drawn.length;
   });
-  cpu.native.set(TIME, () => clock >>> 0);
   cpu.native.set(ICACHE, () => {
     flushes++;
     return 0;
   });
   cpu.native.set(DELAY, (c) => {
     delays.push(c.reg[4]! >>> 0);
-    clock += c.reg[4]! >>> 0;
     if (delays.length % 3 === 0) cpu.setU32(VBLANKS, cpu.u32(VBLANKS) + 1);
     return 0;
   });
@@ -276,10 +267,8 @@ function world(
   const frame = (
     draws: Draw[],
     f: {
-      took?: number;
       overran?: boolean;
       late?: boolean;
-      cost?: number;
       /** The bone matrix of this draw, as the in-between frame has it. */
       watch?: number;
       /** The world matrix of this tagged draw, likewise. */
@@ -312,14 +301,9 @@ function world(
     }
     refused = f.refused ?? false;
     late = f.late ?? false;
-    cost = f.cost ?? 0;
-    // The game reaches its show `took` after it was woken, and sleeps to the second vblank.
-    const woken = clock;
-    clock += f.took ?? 10_000;
     cpu.setU32(VBLANKS, f.overran ? 2 : 0);
     spent = 0;
     if (!hook(SHOW)) shows.push(`game ${buffer}`);
-    clock = Math.max(clock, woken + FRAME_US);
     cpu.setU32(VBLANKS, 0);
     assert.equal(hook(SWAP), false, "the game's swap always runs");
     cpu.setU32(GFX + 4, buffer ^ 1);
@@ -449,101 +433,38 @@ test("a draw that's new stays as it is, and one after a draw that's gone is stil
   ]);
 });
 
-/** `n` frames of a hunter walking on from `x`, each with time to spare. */
+/** `n` frames of a hunter walking on from `x`. */
 const walk = (w: ReturnType<typeof world>, x: number, n: number) => {
   for (let k = 0; k < n; k++) w.frame([hunter(x + k * 10)]);
 };
 
-test("an in-between frame too late for its vblank isn't shown, and the next frames go without", () => {
+test("an in-between frame too late for its vblank isn't shown, and the next frame has one again", () => {
   const w = world();
   w.frame([hunter(0)]);
   w.frame([hunter(10)], { late: true });
   assert.equal(w.drawn.length, 2);
   assert.deepEqual(w.shows, ["game 0", "blob 1"]);
-  // Two frames of rest, and one to walk a list again.
-  walk(w, 20, 3);
-  assert.equal(w.drawn.length, 2);
+  w.frame([hunter(20)]);
   assert.deepEqual(w.delays, [], "the game's frame doesn't wait for one that isn't coming");
-  w.frame([hunter(50)], { late: true });
   assert.equal(w.drawn.length, 4);
-  // A miss straight after rests twice as long.
-  walk(w, 60, 5);
-  assert.equal(w.drawn.length, 4);
-  w.frame([hunter(110)]);
-  assert.equal(w.drawn.length, 6);
-  assert.equal(w.shows.at(-1), "blob 0");
-  // After a good run a miss is a short rest again.
-  walk(w, 120, 62);
-  assert.equal(w.drawn.length, 6 + 62 * 2);
-  w.frame([hunter(800)], { late: true });
-  walk(w, 810, 3);
-  assert.equal(w.drawn.length, 6 + 63 * 2);
-  w.frame([hunter(840)]);
-  assert.equal(w.drawn.length, 6 + 64 * 2);
+  assert.deepEqual(
+    w.shows.slice(2),
+    ["blob 0", "blob 1"],
+    "the game's frame, then the next in-between one",
+  );
+  // Misses in a row don't stop them: that's the player's to choose, with the option.
+  for (let k = 0; k < 10; k++) w.frame([hunter(30 + k * 10)], { late: true });
+  assert.equal(w.drawn.length, 24);
+  w.frame([hunter(200)]);
+  assert.equal(w.drawn.length, 26);
 });
 
-test("a late in-between frame whose own frame then runs long is one miss, not two", () => {
-  const w = world();
-  w.frame([hunter(0)]);
-  w.frame([hunter(10)], { late: true });
-  assert.equal(w.drawn.length, 2);
-  w.frame([hunter(20)], { overran: true });
-  walk(w, 30, 2);
-  assert.equal(w.drawn.length, 2);
-  w.frame([hunter(50)]);
-  assert.equal(w.drawn.length, 4);
-});
-
-test("one slow in-between frame doesn't end them for good", () => {
-  const w = world();
-  w.frame([hunter(0)]);
-  // The thread was away for 30 ms while it was drawn.
-  w.frame([hunter(10)], { cost: 30_000 });
-  assert.equal(w.drawn.length, 2);
-  walk(w, 20, 6);
-  assert.equal(w.drawn.length, 2, "its time counts against the next frames, less each time");
-  walk(w, 80, 4);
-  assert.ok(w.drawn.length > 2);
-});
-
-test("a frame that ran out of time with an in-between one rests them", () => {
-  for (const slow of [{ overran: true }, { took: 32_500 }]) {
-    const w = world();
-    walk(w, 0, 2);
-    assert.equal(w.drawn.length, 2);
-    w.frame([hunter(20)], slow);
-    assert.equal(w.drawn.length, 2);
-    walk(w, 30, 2);
-    assert.equal(w.drawn.length, 2);
-    w.frame([hunter(50)]);
-    assert.equal(w.drawn.length, 4);
-  }
-});
-
-test("a frame of the game's with no time to spare gets no in-between one", () => {
+test("a frame of the game's that runs long still gets its in-between one", () => {
   const w = world();
   walk(w, 0, 2);
   assert.equal(w.drawn.length, 2);
-  w.frame([hunter(20)], { took: 25_000 });
-  w.frame([hunter(30)], { took: 25_000 });
-  assert.equal(w.drawn.length, 2);
-  // With time again: a frame to walk a list, then on.
-  walk(w, 40, 1);
-  assert.equal(w.drawn.length, 2);
-  w.frame([hunter(50)]);
-  assert.equal(w.drawn.length, 4);
-
-  // What the in-between frame itself took counts against the game's frame.
-  const costly = world();
-  costly.frame([hunter(0)]);
-  costly.frame([hunter(10)], { cost: 8000 });
-  assert.equal(costly.drawn.length, 2);
-  costly.frame([hunter(20)], { took: 18_000 });
-  assert.equal(costly.drawn.length, 2);
-  const cheap = world();
-  walk(cheap, 0, 2);
-  cheap.frame([hunter(20)], { took: 18_000 });
-  assert.equal(cheap.drawn.length, 4);
+  for (let k = 0; k < 5; k++) w.frame([hunter(20 + k * 10)], { overran: true });
+  assert.equal(w.drawn.length, 12);
 });
 
 test("the game's wait for its clear list is out while this is on, and back when it's off", () => {
@@ -699,18 +620,19 @@ test("read again at a save's load, it takes the game up as the last one left it"
   assert.deepEqual(again.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
 });
 
-test("a list the GE doesn't take isn't shown, and the next frames go without", () => {
+test("a list the GE doesn't take isn't shown, and the next frame has one again", () => {
   const w = world();
   w.frame([hunter(0)]);
   w.frame([hunter(10)], { refused: true });
   // Only the frame before's own show: the game's frame goes where it would with no in-between one.
   assert.deepEqual(w.shows, ["game 0", "blob 1"]);
   assert.deepEqual(w.clears(), [FRAMEBUFFERS[0], FRAMEBUFFERS[0]]);
-  // Two frames of rest, and one to walk a list again.
-  walk(w, 20, 3);
-  assert.deepEqual(w.shows.slice(2), ["blob 0", "blob 1", "blob 0"]);
-  assert.equal(w.drawn.length, 0);
-  w.frame([hunter(50)]);
+  w.frame([hunter(20)]);
+  assert.deepEqual(
+    w.shows.slice(2),
+    ["blob 0", "blob 1"],
+    "the game's frame, then the next in-between one",
+  );
   assert.equal(w.drawn.length, 2);
 });
 
@@ -840,13 +762,15 @@ test("a model with none to pair with moves with the camera, as if it stood still
   assert.deepEqual(two.drawn.at(-1)!.placed, [520, 0, -500]);
 });
 
-test("a list built in a frame that went without doesn't pass for one with a known camera", () => {
+test("a list built after frames that went without doesn't pass for one with a known camera", () => {
   const w = world();
   walk(w, 0, 2);
-  // A miss, and two frames of rest, with the camera moving on.
-  w.frame([hunter(20)], { camera: 0, late: true });
+  // Three frames standing aside for a system dialog, with the camera moving on.
+  w.dialog(0, 1);
+  w.frame([hunter(20)], { camera: 0 });
   w.frame([hunter(30)], { camera: 20 });
   w.frame([hunter(40)], { camera: 40 });
+  w.dialog(0, 0x80110005 | 0);
   // No world matrix written by the game this frame: its camera isn't the one from the rest.
   w.frame([hunter(50), model(2, 520)]);
   w.frame([hunter(60), model(2, 540), model(3, 900)], { camera: 80, see: 1 });
@@ -991,7 +915,6 @@ test("the finder gives the frame start's two calls and the blob's externs", () =
     rf_frames60_camera: CAMERA,
     sceGeListEnQueue: stub(0),
     sceKernelDelayThread: stub(2),
-    sceKernelGetSystemTimeLow: stub(4),
     sceKernelDcacheWritebackAll: stub(3),
     sceKernelIcacheInvalidateAll: stub(5),
     rf_frames60_netconf: stub(6),
