@@ -460,7 +460,7 @@ export const CALL_ORDER = [
   questTime,
   // true-values.c knows its calls by their target.
   trueValues,
-  // silhouette.c knows its call by its target.
+  // silhouette.c knows its calls (the scene's draw, the skeleton update) by their targets.
   silhouette,
   // photo.c knows its town calls by their targets; they share the town's frame with others.
   photoMode,

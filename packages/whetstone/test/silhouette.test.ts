@@ -7,11 +7,19 @@ import {
   DRAW_WORDS,
   LAYER_WORDS,
   SILHOUETTES,
+  SKELETON_LOOP_WORDS,
+  SKELETON_WORDS,
+  findSkeletonCall,
   prepareSilhouette,
+  silhouette,
   silhouetteObjects,
   type Silhouette,
 } from "../src/patches/silhouette.js";
 import { BLOB, HUD, HUNTER, SAVE, VADDR, bootBlob, elfWith } from "./game.js";
+import { PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import type { Cpu } from "./mips-cpu.js";
+import { openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
 /** `struct rf_save_data`'s silhouette (`blob/rf.h`). */
@@ -31,6 +39,10 @@ const CALL = 0x0888fdb0;
 /** The town HUD's layer-11 draw and the call of it (the welcome window's). */
 const TOWN = 0x0884cc00;
 const TOWN_CALL = 0x0888fe00;
+/** A hunter's skeleton update, the call of it, and another hunter (an online one). */
+const SKELETON = 0x088d2894;
+const SKELETON_CALL = 0x088db370;
+const OTHER_HUNTER = 0x090c0000;
 const EXTERNS = {
   rf_silhouette_list: 0x089cc000,
   rf_silhouette_camera: 0x089cbbe4,
@@ -38,6 +50,7 @@ const EXTERNS = {
   rf_silhouette_mode: 3, // blue (+ 1)
   rf_silhouette_hand: 1, // right (+ 1)
   rf_silhouette_town: TOWN,
+  rf_silhouette_skeleton: SKELETON,
 };
 const DEPTH = 660;
 const TERM = -60;
@@ -60,12 +73,81 @@ const COMMANDS = [
 ];
 const TRIANGLES = 0x04030030;
 
+// --- A hunter's bones (blob/silhouette.c's struct bone) ---
+
+const BONE = 0x250;
+const BONES = 3;
+/** Where a unit's bones go: after its 0x1000 bytes. */
+const bonesOf = (unit: number) => unit + 0x1000;
+/** The hunter's world matrix (hunter + 0x10): turned a quarter round, then moved. */
+const WORLD_MATRIX = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 100, 5, -40, 1];
+/** Each bone's inverse bind pose and the model matrix the game's update gives it. */
+const bind = (b: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -b, -2 * b, 0, 1];
+const posed = (b: number) => [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 3 + b, 7 * b, -2, 1];
+
+const readFloats = (cpu: Cpu, at: number, n = 16) =>
+  Array.from({ length: n }, (_, k) => cpu.bytes(at + k * 4, 4).readFloatLE());
+const writeFloats = (cpu: Cpu, at: number, values: readonly number[]) =>
+  values.forEach((v, k) => cpu.setU32(at + k * 4, bits(v)));
+const times = (a: readonly number[], b: readonly number[]) =>
+  Array.from({ length: 16 }, (_, k) => {
+    const r = k & ~3;
+    const c = k & 3;
+    return a[r]! * b[c]! + a[r + 1]! * b[4 + c]! + a[r + 2]! * b[8 + c]! + a[r + 3]! * b[12 + c]!;
+  });
+
+/**
+ * A skeleton of three bones: a root, its child, and the child's sibling (the
+ * model at unit + 0x80, its one root at + 0x110, the count at + 0x120).
+ */
+function setUpSkeleton(cpu: Cpu, unit: number) {
+  const at = bonesOf(unit);
+  cpu.setU32(unit + 0x80 + 0x110, at);
+  cpu.setU16(unit + 0x80 + 0x120, 1);
+  writeFloats(cpu, unit + 0x10, WORLD_MATRIX);
+  for (let b = 0; b < BONES; b++) writeFloats(cpu, at + b * BONE + 0x10, bind(b));
+  cpu.setU32(at + 0x14c, at + BONE); // the root's child
+  cpu.setU32(at + BONE + 0x148, at + 2 * BONE); // its sibling
+}
+
+/** What the game's skeleton update leaves: each bone's model, world and skinning matrices. */
+function poseBones(cpu: Cpu, unit: number) {
+  for (let b = 0; b < BONES; b++) {
+    const bone = bonesOf(unit) + b * BONE;
+    writeFloats(cpu, bone + 0x90, posed(b));
+    writeFloats(cpu, bone + 0xd0, times(posed(b), WORLD_MATRIX));
+    writeFloats(cpu, bone + 0x50, times(bind(b), posed(b)));
+  }
+}
+
+/** Whether each of a unit's bones is as the game posed it (false) or mirrored (true). */
+function mirroredBones(cpu: Cpu, unit: number): boolean[] {
+  return Array.from({ length: BONES }, (_, b) => {
+    const bone = bonesOf(unit) + b * BONE;
+    const mirror = posed(b).map((v, k) => (k % 4 === 0 ? -v : v));
+    const model = readFloats(cpu, bone + 0x90);
+    const state = (m: readonly number[]) =>
+      readFloats(cpu, bone + 0x90).every((v, k) => v === m[k]) &&
+      readFloats(cpu, bone + 0xd0).every((v, k) => v === times(m, WORLD_MATRIX)[k]) &&
+      readFloats(cpu, bone + 0x50).every((v, k) => v === times(bind(b), m)[k]);
+    if (state(mirror)) return true;
+    assert.ok(state(posed(b)), `bone ${b} is neither the game's nor mirrored: ${model.join(" ")}`);
+    return false;
+  });
+}
+
 /** A quest's scene: the monster nearer than the hunter, another thing in the hunter's bucket. */
-function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "blue", hand = 1) {
+function quest(
+  commands: readonly number[] = COMMANDS,
+  setting: Silhouette = "blue",
+  hand = 1,
+  externs: Partial<typeof EXTERNS> = {},
+) {
   const g = bootBlob({
     objects: silhouetteObjects(),
     externs: {
       ...EXTERNS,
+      ...externs,
       rf_silhouette_mode: SILHOUETTES.indexOf(setting) + 1,
       rf_silhouette_hand: hand,
       rf_photo_on: PHOTO_ON,
@@ -75,6 +157,7 @@ function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "bl
       calls: [
         { call: CALL, target: EXTERNS.rf_silhouette_draw },
         { call: TOWN_CALL, target: TOWN },
+        { call: SKELETON_CALL, target: SKELETON },
       ],
     },
   });
@@ -85,6 +168,14 @@ function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "bl
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(EXTERNS.rf_silhouette_draw, () => 0);
   cpu.native.set(TOWN, () => 0);
+  const updated: number[] = [];
+  cpu.native.set(SKELETON, () => {
+    const unit = cpu.reg[4]! >>> 0;
+    updated.push(unit);
+    poseBones(cpu, unit);
+    return 0;
+  });
+  for (const unit of [HUNTER, OTHER_HUNTER]) setUpSkeleton(cpu, unit);
   cpu.native.set(HUNTER_DRAW, () => {
     assert.equal(cpu.reg[4]! >>> 0, HUNTER);
     const at = cpu.u32(EXTERNS.rf_silhouette_list);
@@ -111,6 +202,7 @@ function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "bl
   return {
     cpu,
     photo: (on: number) => (photo = on),
+    updated,
     /** A frame: the update, then the scene's draw. Returns the objects in it. */
     frame: (update = true, town = false) => {
       cpu.fill(BUCKETS, 32 * 4, 0);
@@ -120,6 +212,7 @@ function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "bl
       cpu.setU32(BUCKETS + 31 * 4, MONSTER);
       cpu.setU32(MONSTER + 8, 0);
       if (update) cpu.call(town ? hooks.calls[1]! : hooks.stubs[0]!, [HUD]);
+      for (const unit of [OTHER_HUNTER, HUNTER]) cpu.call(hooks.calls[2]!, [unit]);
       cpu.call(hooks.calls[0]!, [SCENE]);
       return objects();
     },
@@ -248,97 +341,160 @@ test("off, in photo mode and out of a quest, the scene is the game's", () => {
   assert.ok(q.run(q.frame()).silhouette.includes(0x544040ff), "red in the START menu");
 });
 
-/** A hunter's world matrix: the number, then its 12 words (x, y, z axes and the position). */
-const WORLD = [
-  0x3a000000,
-  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((v) => 0x3b000000 | (bits(v) >>> 8)),
-];
 const FRONT_FACE = 0x9b000000;
 const FLIPPED = (FRONT_FACE | 1) >>> 0;
+const HAND = saved("left_handed");
 
-test("left-handed: the hunter's x axes are turned round, with the front face the other way", () => {
-  const mirrored = (q: ReturnType<typeof quest>) => q.run(q.frame()).hunter;
-  const mirror = mirrored(quest([...COMMANDS, ...WORLD, ...WORLD], "off", 2));
-  assert.equal(mirror[0], FLIPPED, "the other winding first");
-  assert.equal(mirror.at(-1), FRONT_FACE >>> 0, "the game's again after");
-  const body = mirror.slice(1, -1);
-  assert.equal(body.length, COMMANDS.length + WORLD.length * 2);
-  // Each matrix's first three words change sign (the highest bit of the 24), the rest are as they were.
-  for (let m = 0; m < 2; m++)
-    WORLD.forEach((w, k) => {
-      const got = body[COMMANDS.length + m * WORLD.length + k]!;
-      assert.equal(got, k >= 1 && k <= 3 ? (w ^ 0x800000) >>> 0 : w >>> 0, `word ${k}`);
-    });
-  // The commands before them are as they were, but COMMANDS' own one-word matrix is turned round too.
+test("left-handed: the player's bones are mirrored after the game's update, and drawn the other way round", () => {
+  const q = quest(COMMANDS, "off", 2);
+  const { hunter } = q.run(q.frame());
+  assert.deepEqual(q.updated, [OTHER_HUNTER, HUNTER], "the game's update ran for both");
   assert.deepEqual(
-    body.slice(0, COMMANDS.length),
-    COMMANDS.map((c) => (c === 0x3b3f8000 ? (c ^ 0x800000) >>> 0 : c)),
+    mirroredBones(q.cpu, HUNTER),
+    [true, true, true],
+    "the root, its child and its sibling",
   );
-  // Right-handed and no silhouette: the scene is the game's. With one, the commands are as they were.
-  assert.deepEqual(quest(COMMANDS, "off", 1).frame(), [OTHER, HUNTER, MONSTER]);
-  assert.deepEqual(mirrored(quest([...COMMANDS, ...WORLD], "blue", 1)), [...COMMANDS, ...WORLD]);
+  assert.deepEqual(
+    mirroredBones(q.cpu, OTHER_HUNTER),
+    [false, false, false],
+    "another player's are theirs",
+  );
+  // The draw's commands are the game's (the bones did the mirroring), with the other winding round them.
+  assert.deepEqual(hunter, [FLIPPED, ...COMMANDS, FRONT_FACE >>> 0]);
+});
+
+test("right-handed, the bones and the draw are the game's, though the silhouette is on", () => {
+  const q = quest(COMMANDS, "blue", 1);
+  const { hunter } = q.run(q.frame());
+  assert.deepEqual(q.updated, [OTHER_HUNTER, HUNTER]);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
+  assert.deepEqual(hunter, COMMANDS);
+  assert.deepEqual(
+    quest(COMMANDS, "off", 1).frame(),
+    [OTHER, HUNTER, MONSTER],
+    "nothing else: the game's scene",
+  );
+});
+
+test("switched in game: the save's hand over the disc's, and off again the next frame", () => {
+  const q = quest(COMMANDS, "off", 1);
+  q.cpu.setU8(HAND, 2); // left
+  assert.equal(q.run(q.frame()).hunter[0], FLIPPED);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [true, true, true]);
+  // Right-handed with no silhouette: the scene is the game's again.
+  q.cpu.setU8(HAND, 1);
+  assert.deepEqual(q.frame(), [OTHER, HUNTER, MONSTER]);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
+  // A value out of range is the disc's.
+  q.cpu.setU8(HAND, 9);
+  assert.deepEqual(q.frame(), [OTHER, HUNTER, MONSTER]);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
+});
+
+test("left-handed: before the HUD gives the player's hunter, no hunter is mirrored", () => {
+  const q = quest(COMMANDS, "off", 2);
+  q.frame(false);
+  assert.deepEqual(q.updated, [OTHER_HUNTER, HUNTER]);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
+});
+
+test("left-handed: a skeleton's tree is walked so far and no further", () => {
+  const q = quest(COMMANDS, "off", 2);
+  const root = bonesOf(HUNTER);
+  q.cpu.setU32(root + BONE + 0x14c, root + BONE); // the child its own child: a loop
+  q.frame();
+  assert.ok(
+    mirroredBones(q.cpu, OTHER_HUNTER).every((m) => !m),
+    "and it returned",
+  );
+  // No skeletons, or more than it takes: what's past the fourth isn't read.
+  q.cpu.setU16(HUNTER + 0x80 + 0x120, 0);
+  q.frame();
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
+  q.cpu.setU32(root + BONE + 0x14c, 0);
+  q.cpu.setU16(HUNTER + 0x80 + 0x120, 9);
+  for (let k = 1; k < 9; k++) q.cpu.setU32(HUNTER + 0x80 + 0x110 + k * 4, 0);
+  q.cpu.setU32(HUNTER + 0x80 + 0x110 + 4 * 4, 0x0dead000);
+  q.frame();
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [true, true, true]);
+});
+
+test("left-handed: a sibling chain that loops back stops too, and each skeleton is walked whole", () => {
+  const q = quest(COMMANDS, "off", 2);
+  const root = bonesOf(HUNTER);
+  q.cpu.setU32(root + 0x148, root); // the root its own sibling
+  q.cpu.setU32(root + BONE + 0x148, root + BONE); // and its child's
+  q.frame(); // returns: the budget doesn't wrap round past 0
+  // A second skeleton, the other hunter's bones: both are mirrored.
+  const g = quest(COMMANDS, "off", 2);
+  g.cpu.setU16(HUNTER + 0x80 + 0x120, 2);
+  g.cpu.setU32(HUNTER + 0x80 + 0x110 + 4, bonesOf(OTHER_HUNTER));
+  g.frame();
+  assert.deepEqual(mirroredBones(g.cpu, HUNTER), [true, true, true]);
+});
+
+test("left-handed: mirrored bones are drawn the other way round on a frame with no HUD", () => {
+  const q = quest(COMMANDS, "blue", 2);
+  q.frame();
+  // The HUD skips a frame (a scene's first): the bones are still mirrored, so is the front face.
+  const drawn = q.frame(false);
+  assert.equal(drawn.length, 4);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [true, true, true]);
+  const { hunter, silhouette } = q.run(drawn);
+  assert.deepEqual(hunter, [FLIPPED, ...COMMANDS, FRONT_FACE >>> 0]);
+  assert.deepEqual(silhouette, [], "and no silhouette");
+  // Right-handed again: the game's update makes the bones its own, and the draw is the game's.
+  q.cpu.setU8(HAND, 1);
+  q.frame(false);
+  assert.deepEqual(q.frame(false), [OTHER, HUNTER, MONSTER]);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
+});
+
+test("left-handed with no town call: the hunter is let go a few frames after the quest", () => {
+  const q = quest(COMMANDS, "off", 2, { rf_silhouette_town: 1 });
+  q.frame();
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [true, true, true]);
+  for (let k = 0; k < 3; k++) q.frame(false);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [true, true, true], "a few frames' grace");
+  for (let k = 0; k < 2; k++) q.frame(false);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
+  assert.deepEqual(q.frame(false), [OTHER, HUNTER, MONSTER]);
+  // With the town call, the hunter it last gave is kept (a quest's frames come every frame).
+  const town = quest(COMMANDS, "off", 2);
+  town.frame();
+  for (let k = 0; k < 8; k++) town.frame(false);
+  assert.deepEqual(mirroredBones(town.cpu, HUNTER), [true, true, true]);
 });
 
 test("left-handed in town: the hunter is mirrored, with no silhouette", () => {
-  const q = quest([...COMMANDS, ...WORLD], "blue", 2);
+  const q = quest(COMMANDS, "blue", 2);
   const drawn = q.frame(true, true);
   assert.equal(drawn.length, 4);
   const { hunter, silhouette } = q.run(drawn);
-  assert.equal(hunter[0], FLIPPED);
-  assert.equal(hunter.at(-1), FRONT_FACE >>> 0);
+  assert.deepEqual(mirroredBones(q.cpu, HUNTER), [true, true, true]);
+  assert.deepEqual(hunter, [FLIPPED, ...COMMANDS, FRONT_FACE >>> 0]);
   assert.deepEqual(silhouette, [], "the silhouette is for quests");
   // In a quest's photo: mirrored too, with no silhouette.
-  const photo = quest([...COMMANDS, ...WORLD], "blue", 2);
+  const photo = quest(COMMANDS, "blue", 2);
   photo.photo(1);
   const shot = photo.run(photo.frame());
   assert.equal(shot.hunter[0], FLIPPED, "left-handed in a photo");
   assert.deepEqual(shot.silhouette, [], "photo mode's pictures go without the silhouette");
   // Right-handed, the town's scene is the game's, though the silhouette is on.
-  assert.deepEqual(quest(COMMANDS, "blue", 1).frame(true, true), [OTHER, HUNTER, MONSTER]);
+  const right = quest(COMMANDS, "blue", 1);
+  assert.deepEqual(right.frame(true, true), [OTHER, HUNTER, MONSTER]);
+  assert.deepEqual(mirroredBones(right.cpu, HUNTER), [false, false, false]);
 });
 
-test("left-handed with the silhouette: its copies are mirrored too", () => {
-  const q = quest([...COMMANDS, ...WORLD], "blue", 2);
+test("left-handed with the silhouette: its copies are drawn the other way round too", () => {
+  const q = quest(COMMANDS, "blue", 2);
   const { silhouette } = q.run(q.frame());
   assert.equal(silhouette[0], FLIPPED);
   assert.ok(silhouette.includes(FRONT_FACE >>> 0), "put back at the end");
-  // -1 (as COMMANDS' matrix and WORLD's first word) in each of the two copies.
-  assert.equal(silhouette.filter((c) => c === 0x3bbf8000).length, 4);
-});
-
-test("left-handed skips mirroring during a roll until the motion ends", () => {
-  const q = quest([...COMMANDS, ...WORLD], "blue", 2);
-  const unmirrored = [...COMMANDS, ...WORLD];
-  const draw = () => q.run(q.frame());
-
-  // Standing: mirrored.
-  assert.equal(draw().hunter[0], FLIPPED);
-
-  // Roll starts: i-frames set, action and running bit active -> unmirrored (and silhouette too).
-  q.cpu.setU16(HUNTER + 0xbc, 1);
-  q.cpu.setU8(HUNTER + 0x298, 1);
-  q.cpu.setU8(HUNTER + 0x299, 8);
-  q.cpu.setU16(HUNTER + 0x35e, 6);
-  let res = draw();
-  assert.deepEqual(res.hunter, unmirrored, "unmirrored while i-frames are active");
-  assert.notEqual(res.silhouette[0], FLIPPED, "silhouette matches unmirrored hunter");
-
-  // I-frames expire, same roll action still running -> still unmirrored.
-  q.cpu.setU16(HUNTER + 0x35e, 0);
-  res = draw();
-  assert.deepEqual(res.hunter, unmirrored, "unmirrored for the rest of the roll animation");
-
-  // Action changes (roll ended) -> mirrored again.
-  q.cpu.setU8(HUNTER + 0x299, 0);
-  assert.equal(draw().hunter[0], FLIPPED, "mirrored again once the action changes");
-
-  // Another roll whose motion stops (running bit clears before action changes).
-  q.cpu.setU8(HUNTER + 0x299, 9);
-  q.cpu.setU16(HUNTER + 0x35e, 6);
-  assert.deepEqual(draw().hunter, unmirrored);
-  q.cpu.setU16(HUNTER + 0x35e, 0);
-  q.cpu.setU16(HUNTER + 0xbc, 0);
-  assert.equal(draw().hunter[0], FLIPPED, "mirrored again once the motion stops");
+  // The commands are copied as the game made them.
+  assert.equal(silhouette.filter((c) => c === 0x3b3f8000).length, 2);
+  const right = quest(COMMANDS, "blue", 1);
+  assert.ok(!right.run(right.frame()).silhouette.includes(FLIPPED));
 });
 
 // --- Finding it on a disc ---
@@ -350,8 +506,19 @@ const PROJECTION = DRAW + 0x40;
 const LAYER = DRAW + 0x200;
 const COUNTS = VADDR + 0x1800;
 const SITE = VADDR + 0x1000;
+const LOOP = VADDR + 0x1100;
+const UPDATE = VADDR + 0x1200;
+const LOOP_CALL = LOOP + 14 * 4;
 
-function eboot({ buckets = 32, ground = 8, calls = [SITE] } = {}): Buffer {
+function eboot({
+  buckets = 32,
+  ground = 8,
+  calls = [SITE],
+  loop = [...SKELETON_LOOP_WORDS] as number[],
+  update = [...SKELETON_WORDS] as number[],
+  updateCall = UPDATE,
+} = {}): Buffer {
+  loop[14] = jalTo(updateCall);
   const projection = [...PROJECTION_SIGNATURE];
   projection[0]! |= 0x089d; // lui $v0; lw $a0, -0x4000($v0): the list
   projection[1]! |= 0xc000;
@@ -372,6 +539,8 @@ function eboot({ buckets = 32, ground = 8, calls = [SITE] } = {}): Buffer {
         ],
       ],
       ...calls.map((call): [number, readonly number[]] => [call, [jalTo(DRAW)]]),
+      [LOOP, loop],
+      [UPDATE, update],
     ],
     { offset: CODE, size: SIZE },
   );
@@ -391,6 +560,11 @@ test("finds the scene's draw, its one call and the globals", () => {
     },
     calls: [{ call: SITE, target: DRAW }],
   });
+  assert.equal(
+    (prepareSilhouette(eboot(), "off", true) as { externs: Record<string, number> }).externs
+      .rf_silhouette_hand,
+    2,
+  );
   for (const other of [
     eboot({ buckets: 16 }),
     eboot({ ground: 4 }),
@@ -400,3 +574,60 @@ test("finds the scene's draw, its one call and the globals", () => {
     assert.equal(prepareSilhouette(other, "gold"), "this EBOOT's scene drawing doesn't match");
   assert.equal(typeof prepareSilhouette(Buffer.alloc(0x100), "gold"), "string");
 });
+
+test("finds the call of the hunters' skeleton update in their loop", () => {
+  assert.deepEqual(findSkeletonCall(eboot()), { call: LOOP_CALL, target: UPDATE });
+  const skeletons = "this EBOOT's hunter skeletons don't match";
+  const changed = (words: readonly number[], k: number) =>
+    words.map((w, i) => (i === k ? w ^ 0x100 : w));
+  for (const other of [
+    eboot({ loop: changed(SKELETON_LOOP_WORDS, 10) }),
+    eboot({ update: changed(SKELETON_WORDS, 9) }),
+    eboot({ updateCall: UPDATE + 8 }),
+  ])
+    assert.equal(findSkeletonCall(other), skeletons);
+  assert.equal(findSkeletonCall(Buffer.alloc(0x100)), "the EBOOT isn't an ELF");
+});
+
+test("without the skeleton update, the silhouette still goes in, with no Left-handed", () => {
+  const noSkeleton = eboot({ update: SKELETON_WORDS.map((w, i) => (i === 9 ? w ^ 0x100 : w)) });
+  const prepare = (silhouetteSetting: Silhouette, leftHanded: boolean) =>
+    silhouette.prepare({
+      game: { eboot: noSkeleton },
+      settings: { "hud.silhouette": silhouetteSetting, "hunter.leftHanded": leftHanded },
+      sites: "none",
+    } as never);
+  const part = prepare("blue", true);
+  assert.ok(typeof part !== "string", String(part));
+  assert.equal(part.externs?.rf_silhouette_skeleton, 1);
+  assert.deepEqual(part.calls, [{ call: SITE, target: DRAW }]);
+  assert.match(part.report!.notes.join(" "), /Left-handed isn't on this disc/);
+  assert.ok(!part.report!.summary!.includes("Left-handed"));
+  assert.equal(prepare("off", true), "this EBOOT's hunter skeletons don't match");
+  // Found: its call goes in after the scene's draw.
+  const found = silhouette.prepare({
+    game: { eboot: eboot() },
+    settings: { "hud.silhouette": "off", "hunter.leftHanded": true },
+    sites: "none",
+  } as never);
+  assert.ok(typeof found !== "string", String(found));
+  assert.equal(found.externs?.rf_silhouette_skeleton, UPDATE);
+  assert.deepEqual(found.calls?.at(-1), { call: LOOP_CALL, target: UPDATE });
+});
+
+/** Where it is on each disc: EU and US share their code's addresses, JP and FUC theirs. */
+const SKELETON_CALLS = {
+  EU: { call: 0x088db370, target: 0x088d2894 },
+  US: { call: 0x088db370, target: 0x088d2894 },
+  JP: { call: 0x088ddcb8, target: 0x088d51dc },
+  FUC: { call: 0x088ddcb8, target: 0x088d51dc },
+} as const;
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(`${region}: the hunters' skeleton update is found`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    assert.deepEqual(findSkeletonCall(game.eboot!), SKELETON_CALLS[region]);
+  });
+}
