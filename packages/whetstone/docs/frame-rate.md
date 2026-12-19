@@ -191,6 +191,15 @@ running, turning the camera and swinging the weapon:
 The matrices not blended in quests are scaled-up bones that turn about 60
 degrees every frame, which look like effects spun at random.
 
+Those times are from before the walk and the blend were made cheaper
+(2026-12-19): in the tests' MIPS interpreter, a frame as busy as Pokke
+Village's (`test/frames60.test.ts`, which fails over 600,000) went from
+845,000 instructions to 561,000, about 1.7 ms of a PSP's 333 MHz. A matrix
+is told unmoved from its place back, its rows are checked and blended one at
+a time and given up at the first that fails, the twelve words of a matrix in
+the list are checked at once, and a model sharing a tag that's no nearer than
+the nearest yet isn't measured further. Not timed in PPSSPP since.
+
 An earlier version had no tags and paired draws by what they called, in list
 order, in a table of 640 draws. Pokke Village has more draws than that, and
 what was past the table was drawn where the later frame had it while the
