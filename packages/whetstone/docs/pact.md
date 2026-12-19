@@ -84,6 +84,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Soullink: Comrade / party shares health   | 2      |
 | Bloodthirst: seen, drains, hits heal      | 2      |
 | Infested: small monsters keep coming      | 2      |
+| Blind: your HUD is hidden                 | 3      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -308,6 +309,21 @@ nor Bleeding, whose drain would take everyone's health down with it.
 - Nothing is changed once the quest is over, or on a member with no most
   health.
 
+Blind turns the HUD off with the game's own switch, the one the quest
+START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
+`+0x5DB` every frame, which its layers test, and the game zeroes it as a
+quest's HUD is set up; the same offsets on every disc). It's set every frame
+from the moment the window closes until the quest is over, so the Options
+can't turn it back on; then it's put back as it was, for the game's banner,
+the carving time and the rewards, and as a quest left before then is. What
+the blob draws with the gauges (hook 1: the monsters' health, damage
+numbers, the pacts' own strips) goes with them, as the game skips that hook
+while the HUD is off. The START menu still works, Options too, but for
+the HUD's own row: left and right on it are refused with the game's buzz
+(as the game refuses its next row while the HUD is off), through hook 8 on
+the menu's run of Options, its entry 9 on every disc, whose cursor is HUD
+`+0x57F`. It's offered on any quest, online too.
+
 The penalties that change the monsters (Hunted, Frenzied, Unseen, Cloaked,
 Added monster and Infested) have [a page of their own](pact-monsters.md).
 
@@ -477,13 +493,13 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                          | What it does                                                                                                                                     | Zenny (× pay) | Rare item | Leaves out                             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | -------------------------------------- |
-| Glass: 1 health, a faint fails   | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box     | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        |                                        |
-| Bleeding: health drains to 1     | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | Frail, Soullink, Bloodthirst           |
-| Exhausted: seen, no stamina back | no stamina comes back while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 5×            | ×3        | Winded                                 |
-| Broken blade: red sharpness      | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | Dull, Brittle                          |
+| Jackpot                          | What it does                                                                                                                                     | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- | -------------------------------------- |
+| Glass: 1 health, a faint fails   | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box     | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        | 40%             |                                        |
+| Bleeding: health drains to 1     | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, no stamina back | no stamina comes back while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 5×            | ×3        | 25%             | Winded                                 |
+| Broken blade: red sharpness      | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | 50%             | Dull, Brittle                          |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -511,6 +527,19 @@ that many times the rank's pay for its stars (Glass 10 times: 240000 on a G
 any disc quest shows; another zenny pact taken with it stays within that
 too); only zenny where the rank's pool has no such item. No other pact in
 the window gives its item.
+
+At the odds in the table ("A piece instead", `jackpots[].piece`), it pays a
+piece of equipment in place of that item (`jackpot_piece`): one or two
+rarities above the most the quest's stars pay, as far as the rank's top
+(below it on a slaying of small monsters, as for any card), from where any
+card's piece comes (the quest's own parts, the rest of it, rarely any piece).
+A Low Rank 2★ Rathian hunt's ordinary cards pay Hide Belt; its jackpot
+Rathian Guards. Where the quest's own have no piece that high (High Rank
+Nargacuga's gear stops at rarity 7, its 8★ hunts' jackpots want 8), it pays
+the best of its own there is, down to the rarities its stars pay: a Hidden
+weapon. Where it has none at all, or another card already pays a piece, it
+pays its item. The window still has one piece at most: the
+jackpot is drawn first, so the other cards then pay no piece.
 
 Every jackpot also asks for no faints, and pays for speed (neither the
 window nor the quest's details spell this out):
@@ -672,7 +701,9 @@ Equipment comes from the quest's rank (Low, High or G), drawn per seed on
 a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
 weapons and armor of that rank's rarities (armor both sexes can wear). The
 pool holds 3 pieces for each quest made from its own materials (10 for a
-gathering quest), or all there are (`relatedPieces`), and at least 12 of
+gathering quest), or all there are (`relatedPieces`), as many again of its
+jackpots' rarities (`jackpotRarities`) where there's room once every quest
+has its own (256 a rank, less 12 for each of its rarities), and at least 12 of
 each rarity, whatever they're made from, which a quest offers only where
 made from its own materials, but for the rare card that draws from every
 piece. Those 3 are ones whose recipes take

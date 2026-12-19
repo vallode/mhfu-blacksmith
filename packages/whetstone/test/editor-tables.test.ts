@@ -55,8 +55,13 @@ test("the editor reads each region's fog reveal and writes a changed one", () =>
   assert.equal(by("Guild Hall").reveal.kind, "G_NONE");
   assert.equal(by("Guild Hall").perk, -1);
   assert.deepEqual(by("Chart Room").reveal, { kind: "G_HR", n: 2, what: 0, label: null });
-  assert.equal(by("Tactician").perk, 2);
-  assert.equal(by("Bestiary").reveal.what, "CT_HUNTS");
+  assert.equal(chart.perks[by("Tactician").perk]!.name, "Chart Room");
+  assert.deepEqual(by("Bulldrome").reveal, {
+    kind: "G_MILESTONE",
+    n: 1,
+    what: "CT_HUNT_BULLDROME",
+    label: "Hunted",
+  });
   by("Quest Rewards").reveal = { kind: "G_MILESTONE", n: 5, what: "CT_HUNTS", label: "Hunts" };
   by("Quest Rewards").perk = 7;
   by("Chart Room").reveal = { kind: "G_NONE", n: 0, what: 0, label: null };
@@ -197,6 +202,100 @@ test("the writer refuses a list of perks the code can't follow", () => {
   assert.doesNotThrow(() => writeChart(chartSrc, ok));
 });
 
+test("land and marks come and go, the pact's kept last", () => {
+  const base = readChart(chartSrc);
+  // The tables as the writer lays them out are the file's own.
+  assert.ok(
+    chartSrc.includes(
+      `{\n${base.blobs.map((b) => `    {${b.x}, ${b.y}, ${b.w}, ${b.h}, ${b.style}},`).join("\n")}\n}`,
+    ),
+  );
+  const c = copy(base);
+  c.blobs.splice(3, 1);
+  c.blobs.push({ x: -2000, y: 40, w: 120, h: 90, style: "S_SNOW", pact: false });
+  c.blobs.unshift({ x: 900, y: 900, w: 30, h: 30, style: "S_PACT", pact: true });
+  c.marks.splice(0, 2);
+  c.marks.push({ x: -2000, y: 40, sprite: "M_PINE", pact: false });
+  const out = writeChart(chartSrc, c);
+  const again = readChart(out);
+  assert.equal(again.blobs.length, base.blobs.length + 1);
+  assert.equal(again.pactBlobsFirst, base.pactBlobsFirst);
+  assert.equal(define(out, "PACT_BLOBS_FIRST"), base.pactBlobsFirst);
+  assert.deepEqual(again.blobs[again.pactBlobsFirst - 1], c.blobs.at(-1));
+  assert.deepEqual(again.blobs[again.pactBlobsFirst], c.blobs[0]);
+  assert.ok(again.blobs.slice(again.pactBlobsFirst).every((b) => b.pact));
+  assert.equal(again.marks.length, base.marks.length - 1);
+  assert.equal(again.pactMarksFirst, base.pactMarksFirst - 1);
+  assert.deepEqual(again.marks[again.pactMarksFirst - 1], c.marks.at(-1));
+  // And written again, nothing moves.
+  assert.equal(writeChart(out, again), out);
+  const refuses = (why: RegExp, edit: (c: Chart) => void) => {
+    const d = copy(base);
+    edit(d);
+    assert.throws(() => writeChart(chartSrc, d), why);
+  };
+  refuses(/past 1 to 255/, (d) => d.blobs.push({ ...d.blobs[0]!, w: 256 }));
+  refuses(/off the chart/, (d) => d.blobs.push({ ...d.blobs[0]!, x: 40000 }));
+  refuses(/not a land style/, (d) => d.blobs.push({ ...d.blobs[0]!, style: "S_LAVA" }));
+  refuses(/not a mark/, (d) => d.marks.push({ ...d.marks[0]!, sprite: "M_NOPE" }));
+});
+
+test("islands (regions) come and go, with the enum the code names them by", () => {
+  const base = readChart(chartSrc);
+  assert.equal(base.regions[0]!.id, "R_HOME");
+  const c = copy(base);
+  // A new island: a region, its first perk, its land.
+  add(c, 0, base.perkBits);
+  c.perkRegion[c.perkRegion.length - 1] = c.regions.length;
+  c.regions.push({
+    id: "",
+    name: "Hunter's Rest",
+    entry: c.perks.length - 1,
+    reveal: { kind: "G_NONE", n: 0, what: 0, label: null },
+    perk: -1,
+  });
+  c.regions[2]!.name = "Map Room";
+  const out = writeChart(chartSrc, c);
+  const again = readChart(out);
+  assert.equal(again.regions.length, base.regions.length + 1);
+  assert.equal(again.regions.at(-1)!.id, "R_HUNTERS_REST");
+  assert.equal(again.regions[2]!.name, "Map Room");
+  assert.equal(again.regions[2]!.id, base.regions[2]!.id);
+  assert.match(out, /enum \{ R_HOME, [^}]*, R_HUNTERS_REST, REGIONS \};/);
+  assert.equal(again.perkRegion.at(-1), base.regions.length);
+  assert.equal(writeChart(out, again), out);
+  // Gone again: a region taken out, the ones past it move up.
+  const gone = copy(again);
+  const k = gone.regions.findIndex((r) => r.name === "Quest Rewards");
+  gone.regions.splice(k, 1);
+  gone.perkRegion = gone.perkRegion.map((r) => (r === k ? 0 : r > k ? r - 1 : r));
+  const back = readChart(writeChart(out, gone));
+  assert.deepEqual(
+    back.regions.map((r) => r.id),
+    again.regions.filter((_, i) => i !== k).map((r) => r.id),
+  );
+  const refuses = (why: RegExp, edit: (c: Chart) => void) => {
+    const d = copy(base);
+    edit(d);
+    assert.throws(() => writeChart(chartSrc, d), why);
+  };
+  refuses(/must stay first/, (d) => d.regions.push(d.regions.shift()!));
+  refuses(/room for 48/, (d) => {
+    while (d.regions.length <= 48)
+      d.regions.push({ ...d.regions[1]!, id: "", name: `Isle ${d.regions.length}` });
+  });
+  refuses(/two regions are R_CHARTS/, (d) => {
+    d.regions.push({ ...d.regions[2]! });
+  });
+  refuses(/region 99 of/, (d) => {
+    d.regions.push({ ...d.regions[1]!, id: "" });
+    d.perkRegion[1] = 99;
+  });
+  refuses(/isn't a perk/, (d) => {
+    d.regions.push({ ...d.regions[1]!, id: "", entry: 9999 });
+  });
+});
+
 test("the editor reads pact.c's tables and writes them back", () => {
   const pact = readPact(pactSrc);
   assert.equal(pact.penalties[0]!.id, "ATK_UP");
@@ -210,7 +309,7 @@ test("the editor reads pact.c's tables and writes them back", () => {
   (pact.tables.bonus_percent as number[])[1] = 55;
   pact.tuning.find((d) => d.name === "JACKPOT_ODDS")!.value = 12;
   const out = writePact(pactSrc, pact);
-  assert.match(out, /\{1000, 5, PBIT\(ONE_CART\)\}, \/\* Glass/);
+  assert.match(out, /\{1000, 5, 50, PBIT\(ONE_CART\)\}, \/\* Glass/);
   assert.match(out, /\{"Monsters' attack \+30%", 1, 1, NEEDS_LARGE \| NEEDS_TIME\},/);
   assert.match(out, /bonus_percent\[4\] = \{0, 55, 100, 200\}/);
   assert.match(out, /^#define JACKPOT_ODDS 12$/m);

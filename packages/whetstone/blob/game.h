@@ -19,6 +19,12 @@
 #define HUD_LAYER 0x534         /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define HUD_LAYER_FIRST 9       /* the HUD's first layer, the printer's layer 0 */
 #define HUD_MENU_OPEN 0x52d
+/*
+ * u8: 1 turns the HUD off, as the quest START menu's Options do (their first
+ * setting); the HUD's update copies it to +0x5db every frame, which its gauges,
+ * map and item bar layers test. Zeroed as a quest's HUD is set up.
+ */
+#define HUD_OFF 0x5dc
 #define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */
 /* u32: 2 hides the gauges (the gauge routine checks it too), 0x10 the sharpness */

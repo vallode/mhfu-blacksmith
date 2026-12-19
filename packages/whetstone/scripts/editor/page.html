@@ -8,73 +8,102 @@
   </head>
   <body>
     <header>
-      <h1>Whetstone editor</h1>
-      <nav id="tabs">
-        <button data-tab="perks" class="on">Guild perks</button>
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" />
+          <path d="M12 6v12M6 12h12" />
+        </svg>
+        <b>Chartmaker</b>
+        <span>Whetstone</span>
+      </div>
+      <nav id="tabs" class="segmented" aria-label="Views">
+        <button data-tab="perks" class="on">Chart</button>
         <button data-tab="economy">Economy</button>
         <button data-tab="pact">Hunter's Pact</button>
       </nav>
-      <span id="status"></span>
       <span class="grow"></span>
-      <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
-      <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-      <button id="revert" title="Drop every unsaved change">Revert</button>
-      <button id="save" class="primary" title="Write blob/perks-chart.h and blob/pact.c (Ctrl+S)">
-        Save
-      </button>
-      <button id="check" title="Rebuild the blob objects and run the perk and pact tests">
+      <span id="status" role="status"></span>
+      <div class="btn-group" role="group" aria-label="History">
+        <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
+          <svg viewBox="0 0 24 24">
+            <path d="M9 14 4 9l5-5" />
+            <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+          </svg>
+        </button>
+        <button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+          <svg viewBox="0 0 24 24">
+            <path d="m15 14 5-5-5-5" />
+            <path d="M20 9H10a6 6 0 0 0 0 12h3" />
+          </svg>
+        </button>
+        <button id="revert" title="Drop every unsaved change" aria-label="Revert">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
+      </div>
+      <button
+        id="check"
+        class="quiet"
+        title="Rebuild the blob objects and run the perk and pact tests"
+      >
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="m8 12 3 3 5-6" />
+        </svg>
         Check
+      </button>
+      <button id="save" class="primary" title="Write blob/perks-chart.h and blob/pact.c (Ctrl+S)">
+        <svg viewBox="0 0 24 24">
+          <path d="M5 3h11l3 3v15H5z" />
+          <path d="M8 3v5h7V3" />
+          <rect x="8" y="13" width="8" height="6" />
+        </svg>
+        Save
       </button>
     </header>
     <main>
       <section id="perks-view">
+        <nav id="tools" aria-label="Tools"></nav>
         <aside id="list">
-          <input id="search" type="search" placeholder="Find a perk (name, effect, #index)" />
+          <div class="list-head">
+            <h2>Islands</h2>
+            <button id="new-island" title="A new island from the island generator (G)">
+              + Island
+            </button>
+          </div>
+          <input id="search" type="search" placeholder="Find" aria-label="Find a perk or island" />
           <div class="filters">
-            <label><input type="checkbox" id="only-issues" /> With issues</label>
+            <label><input type="checkbox" id="only-issues" /> Issues</label>
             <label><input type="checkbox" id="only-changed" /> Changed</label>
           </div>
-          <button
-            id="add-perk"
-            title="A new perk linked from the selected one, or from the Guild Hall (A)"
-          >
-            New perk
-          </button>
-          <ol id="perk-list"></ol>
+          <div id="island-list"></div>
         </aside>
         <div id="chart-wrap">
           <div id="toolbar">
-            <span class="group">
-              Show
-              <label><input type="checkbox" data-layer="land" checked /> Land</label>
-              <label><input type="checkbox" data-layer="marks" checked /> Marks</label>
-              <label><input type="checkbox" data-layer="routes" checked /> Routes</label>
-              <label><input type="checkbox" data-layer="labels" checked /> Names</label>
-              <label><input type="checkbox" data-layer="costs" /> Costs</label>
-              <label title="Preview the fog over regions that start hidden"
-                ><input type="checkbox" data-layer="fog" /> Fog</label
-              >
-            </span>
-            <span class="group">
-              Edit
-              <label title="Click and drag islands; resize from the corner handle"
-                ><input type="checkbox" data-unlock="land" /> Land</label
-              >
-              <label title="Click and drag hills, trees, huts, waves"
-                ><input type="checkbox" data-unlock="marks" /> Marks</label
-              >
-            </span>
-            <button id="fit">Fit</button>
-            <span class="hint"
-              >Drag to move · Shift-drag a box to select an island · Arrows nudge (Shift ×10) ·
-              Wheel zooms</span
+            <b id="tool-name"></b>
+            <label><input type="checkbox" data-layer="labels" checked /> Names</label>
+            <label><input type="checkbox" data-layer="costs" /> Costs</label>
+            <label title="The fog over islands that start hidden"
+              ><input type="checkbox" data-layer="fog" /> Fog</label
             >
+            <label title="Drag and draw in steps of 4"
+              ><input type="checkbox" data-opt="snap" checked /> Snap</label
+            >
+            <label title="Each island's room; red where two are too close"
+              ><input type="checkbox" data-opt="gaps" /> Gaps</label
+            >
+            <button id="fit" class="icon-btn small" title="Fit the chart (F)" aria-label="Fit">
+              <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+            </button>
           </div>
           <div id="stage">
             <canvas id="ground"></canvas>
             <svg id="chart" xmlns="http://www.w3.org/2000/svg"></svg>
           </div>
           <div id="pick-banner" hidden>Click the perk this one links from · Esc cancels</div>
+          <footer id="budgets"></footer>
         </div>
         <aside id="inspector"></aside>
       </section>

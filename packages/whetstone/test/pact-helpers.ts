@@ -66,7 +66,7 @@ export const weightOf = (o: { penalty: string }, baseMinutes = 50) => {
     o.penalty,
   )
     ? 1
-    : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
+    : /\+100%|One cart|twice|at once|^Dry|^Blind/.test(o.penalty)
       ? 3
       : 2;
 };

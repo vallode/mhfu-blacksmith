@@ -106,10 +106,16 @@ static u32 free_slot(void) {
   return NO_SLOT;
 }
 
+/* Whether offer o pays a piece: a card's, or a jackpot's (jackpot_piece). */
+static int pays_a_piece(const rf_offer *o) {
+  if (o->reward == R_EQUIPMENT) return 1;
+  return o->reward == R_JACKPOT && o->value != NO_ITEM && entry(o->value).type != ITEM;
+}
+
 /* Whether offer k can be a piece: no other offer is (one a window), and the box has room. */
 static int piece_room(u32 k) {
   for (u32 j = 0; j < OFFERS; j++) {
-    if (j != k && ((drawn_mask >> j) & 1) && offer[j].reward == R_EQUIPMENT) return 0;
+    if (j != k && ((drawn_mask >> j) & 1) && pays_a_piece(&offer[j])) return 0;
   }
   return free_slot() != NO_SLOT;
 }
@@ -254,6 +260,8 @@ static void forget(void) {
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = 0;
   thirst = thirst_ticks = thirst_owed = 0;
+  unblind();
+  blind = 0;
   thirst_clock = -1;
   capture_only = 0;
   seen_alive = 0;
@@ -280,9 +288,37 @@ static void forget(void) {
 }
 
 /*
- * The jackpot `p`, offer `k` (the last): a rare item no other offer gives,
- * from the rank's hardest grade (a gathering quest's own, from the one below
- * where it has none there), and many times the rank's pay for its stars (bonus()).
+ * A jackpot's piece: one or two rarities above the most the quest's stars
+ * pay (level), as far as the rank's top, from where a card's piece comes
+ * (roll_pieces, choose_piece). Where the quest's own have none that high
+ * (High Rank Nargacuga's stop at 7, its 8 star hunts' jackpots want 8), the
+ * best of its own there is, down to its stars'. NONE where there's none, or
+ * no room for it.
+ */
+static u32 jackpot_piece(u32 k) {
+  if (!piece_room(k)) return NONE;
+  roll_pieces();
+  const u8 was = level;
+  const u32 top = rf_pact_levels[band * LEVEL_STARS + LEVEL_STARS - 1] >> 4;
+  if (!top) return NONE; /* a rank with no rarities */
+  u32 least = (u32)(level >> 4) + 1, most = least + 1;
+  if (least > top) least = top;
+  if (most > top) most = top;
+  level = (u8)(least | most << 4);
+  u32 v = choose_piece(k);
+  for (u32 r = least - 1; v == NONE && from != FROM_ANY && r && r >= (u32)(was & 15); r--) {
+    level = (u8)(r | r << 4);
+    v = choose_piece(k);
+  }
+  level = was;
+  return v;
+}
+
+/*
+ * The jackpot `p`, offer `k` (the last): at its own odds a piece above the
+ * quest's stars (jackpot_piece), else a rare item no other offer gives, from
+ * the rank's hardest grade (a gathering quest's own, from the one below
+ * where it has none there); and many times the rank's pay for its stars (bonus()).
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
@@ -293,6 +329,13 @@ static rf_offer draw_jackpot(u32 k, u32 p) {
     tokens = 0;
     if (v != NONE) o.value = (u16)v;
     return o;
+  }
+  if (random(100) < jackpots[p - FIRST_JACKPOT].piece) {
+    const u32 v = jackpot_piece(k);
+    if (v != NONE) {
+      o.value = (u16)v;
+      return o;
+    }
   }
   from = FROM_PARTS;
   piles = 0;

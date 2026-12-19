@@ -536,11 +536,11 @@ export function preparePerks(
     Object.assign(externs, gear.externs);
   }
 
-  // The Lores, the Field Guides and Forager: quicker carving and hand gathers.
+  // The Lores and Forager: quicker carving and hand gathers.
   const motion = prepareMotion(vanillaEboot, segment, gameTask, gameSub, hasSkill);
   const motionCalls = typeof motion === "string" ? [] : motion.calls;
   if (typeof motion === "string") {
-    notes.push(`The Lores, the Field Guides and Forager aren't in: ${motion}.`);
+    notes.push(`The Lores and Forager aren't in: ${motion}.`);
     Object.assign(externs, {
       rf_perks_motion: 0,
       rf_perks_motion_find_spot: 0,
@@ -694,7 +694,7 @@ export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
-    "The Guild Hall Felyne shows the tree of perks Guild Points buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. All are in; the Bestiary's keystone only opens the Bestiary.",
+    "The Guild Hall Felyne shows the tree of perks Guild Points buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. All are in; a monster's island shows once that monster is first hunted.",
     ...notes,
   ],
   lines: [],

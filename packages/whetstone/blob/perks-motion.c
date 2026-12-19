@@ -6,15 +6,13 @@
  *   which sets the animator's playback rates (hunter +0x94 and +0xD4) from
  *   2.0 to 2.6. Picks and bug nets ask the same skill on their own branches;
  *   the action id keeps this to hand gathering.
- * - The elders' Lores (Kirin, Teostra, Chameleos, Kushala) and the five
- *   Field Guides: a carve of a monster they cover sets both rates and the
- *   item timer (hunter +0x414) together, as the skill does for a gather. The
- *   timer is set when the carve's motion starts; the rates are raised again
- *   every quest frame, because the game's own start code writes its value
- *   after the first frame. Lore is 1.3 times the base rate (High Speed
- *   Gathering's 2.6/2.0), a guide half as much faster (1.15); if both cover
- *   a monster the faster wins, and a faster rate the game itself set is
- *   never lowered.
+ * - The elders' Lores (Kirin, Teostra, Chameleos, Kushala): a carve of the
+ *   monster one covers sets both rates and the item timer (hunter +0x414)
+ *   together, as the skill does for a gather. The timer is set when the
+ *   carve's motion starts; the rates are raised again every quest frame,
+ *   because the game's own start code writes its value after the first
+ *   frame. Lore is 1.3 times the base rate (High Speed Gathering's 2.6/2.0),
+ *   and a faster rate the game itself set is never lowered.
  * - Quick Sheathe: the sheathe action (id 5) plays motions 0x3EA/0x3EB (and
  *   0x3E9 or 0x3F2) and starts the next action once the animator's running
  *   bit (hunter +0xBC bit 0) clears. The animator sets these motions' rates
@@ -100,12 +98,10 @@ void sceKernelIcacheInvalidateAll(void);
 /* The perk's speedup over the base 2.0, in percent. */
 #define MOTION_HUNDRED 100
 #define MOTION_LORE 130
-#define MOTION_GUIDE 115
 #define MOTION_TIMER_BASE 60
-/* The rates those speedups give: 2.6f and 2.3f, as IEEE-754 words (the blob
- * is soft-float; all these values are positive, so the words compare). */
+/* The rate Lore gives: 2.6f, as an IEEE-754 word (the blob is soft-float; all these values are
+ * positive, so the words compare). */
 #define MOTION_RATE_LORE 0x40266666u
-#define MOTION_RATE_GUIDE 0x40133333u
 /* Quick Sheathe's speed, 1.3f: the sheathe's rates 2.0 to 2.6. */
 #define MOTION_SPEED_SHEATHE 0x3fa66666u
 /* Field Sharpening: 2.5f, a quarter faster than the whetstone's 2.0. */
@@ -136,12 +132,6 @@ static int motion_same(const char *a, const char *b) {
   while (*a && *a == *b) a++, b++;
   return *a == *b;
 }
-static int motion_starts_with(const char *s, const char *head) {
-  while (*head) {
-    if (*s++ != *head++) return 0;
-  }
-  return 1;
-}
 static void motion_clear(void) {
   motion_hunter = 0;
   motion_action = 0;
@@ -154,28 +144,11 @@ static int motion_row_has(const u8 *row, u32 species) {
   }
   return 0;
 }
-/* A guide's monster islands: the perks off it gated by a monster's hunts (a Lore aside), by
- * that counter. */
-static int motion_guide_covers(u32 guide, u32 species) {
-  for (u32 q = 1; q < PERKS; q++) {
-    if (perks[q].from != (s16)guide) continue;
-    if (ends_with(perks[q].name, " Lore")) continue;
-    const gate_t *g = &perks[q].gate[0];
-    if (g->kind != G_MILESTONE || g->what < CT_HUNT_BULLDROME || g->what > CT_HUNT_UKANLOS)
-      continue;
-    if (motion_row_has(hunt_species[g->what], species)) return 1;
-  }
-  return 0;
-}
-/* The speedup owned Lores and guides give a species, or 0. */
+/* The speedup owned Lores give a species, or 0. */
 static u32 motion_cover(u32 species) {
   u32 speedup = 0;
   for (u32 p = 1; p < PERKS; p++) {
     if (!owned(p)) continue;
-    if (motion_starts_with(perks[p].name, "Field Guide: ")) {
-      if (motion_guide_covers(p, species) && speedup < MOTION_GUIDE) speedup = MOTION_GUIDE;
-      continue;
-    }
     const gate_t *g = &perks[p].gate[0];
     if (g->kind != G_MILESTONE || g->what < CT_HUNT_BULLDROME || g->what > CT_HUNT_UKANLOS)
       continue;
@@ -205,7 +178,7 @@ static u32 motion_carve_speedup(u8 *h) {
   return species ? motion_cover(species) : 0;
 }
 
-/* A carve's motion starts: if its monster's Lores or guides cover it, its
+/* A carve's motion starts: if its monster's Lore covers it, its
  * item timer is shortened to match the faster animation, and the rate is
  * raised each quest frame from here. */
 static void motion_start(u8 *h) {
@@ -282,10 +255,7 @@ static void motion_quest_frame(u8 *hud) {
   const int base = h[UNIT_ACTION_GROUP] == 0; /* sheathe and sharpen are group 0's */
   if (motion_hunter) {
     if (motion_hunter != h || action != motion_action) motion_clear();
-    else if (motion_speedup > MOTION_HUNDRED) {
-      const u32 rate = motion_speedup >= MOTION_LORE ? MOTION_RATE_LORE : MOTION_RATE_GUIDE;
-      motion_raise_rates(h, rate);
-    }
+    else if (motion_speedup > MOTION_HUNDRED) motion_raise_rates(h, MOTION_RATE_LORE);
   }
   if (base && action == MOTION_SHEATHE && motion_owned("Quick Sheathe")) {
     u32 *speed = (u32 *)(h + MOTION_SPEED);
@@ -326,7 +296,6 @@ static int motion_built(u32 p) {
   if (motion_same(perks[p].name, "Sprinter"))
     return (u32)rf_perks_motion_run != 0;
   if (motion_same(perks[p].name, "Quick Sheathe")) return (u32)rf_perks_motion_camera != 0;
-  if (motion_starts_with(perks[p].name, "Field Guide: ")) return 1;
   if (!ends_with(perks[p].name, " Lore")) return 0;
   const gate_t *g = &perks[p].gate[0];
   return g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME && g->what <= CT_HUNT_UKANLOS;
