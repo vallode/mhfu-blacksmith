@@ -102,6 +102,7 @@ import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { eventQuests } from "./patches/event-quests.js";
+import { swarm } from "./patches/swarm.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { putAll } from "./patches/put-all.js";
 import { fluteCalls } from "./patches/flute.js";
@@ -396,6 +397,7 @@ export const MENU_FEATURES = {
     bestiary,
     hunterMarks,
     eventQuests,
+    swarm,
     buttonIconsFeature,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -504,6 +506,8 @@ export const CALL_ORDER = [
   hunterMarks,
   // event-quests.c knows its call by its site.
   eventQuests,
+  // No calls.
+  swarm,
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",

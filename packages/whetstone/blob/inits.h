@@ -24,6 +24,8 @@ INIT(reward_colors)
 INIT(endless)
 /* After the endless hunts, whose board copy it keeps when testing puts both first on one. */
 INIT(overrun)
+/* Before the Hunter's Pact, whose Added monster and Infested leave a swarm's free slots alone. */
+INIT(swarm)
 /* Before the features, which add their settings to it. */
 INIT(menu)
 /* Its setting, which the menu's init would have emptied: its pad callback is registered first of all. */
