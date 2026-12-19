@@ -229,55 +229,24 @@ test("Kirin Lore speeds a Kirin carve: rates and timer together", () => {
   assert.ok(Math.abs(w.rateB() - 2.6) < 1e-6);
 });
 
-test("a Field Guide is half as much faster as a Lore", () => {
-  const w = world();
-  w.spot({ pointer: 101 });
-  w.own("Field Guide: Village 1-2");
-  w.action(124);
-  assert.equal(w.motionStart(TAIL), 1);
-  assert.equal(w.timer(), 52, "60 / 1.15");
-  w.frame();
-  assert.ok(Math.abs(w.rateA() - 2.3) < 1e-6);
-  assert.ok(Math.abs(w.rateB() - 2.3) < 1e-6);
-});
-
-test("a guide's Sighting row names the monster, not the Lore that hangs off it", () => {
+test("a Lore leaves other monsters' carves alone", () => {
   const w = world();
   w.spot({ pointer: 102 });
-  w.own("Field Guide: Village 5-6");
+  w.own("Kirin Lore", "Teostra Lore", "Chameleos Lore", "Kushala Lore");
   w.action(74);
   w.motionStart(BODY);
-  assert.equal(w.timer(), 52, "Rathian is an island on the Village 5-6 row");
-  w.frame();
-  assert.ok(Math.abs(w.rateA() - 2.3) < 1e-6);
-
-  // Kirin is only a Lore on the same row, not an island with a Sighting.
-  w.spot({ pointer: 100 });
-  w.action(74);
-  w.cpu.setU32(HUNTER + 0x414, 60);
-  w.motionStart(BODY);
-  assert.equal(w.timer(), 60, "the guide doesn't cover Kirin");
+  assert.equal(w.timer(), 60, "a Rathian carve is the game's");
   w.cpu.setU32(HUNTER + 0x94, f32(2.0));
   w.cpu.setU32(HUNTER + 0xd4, f32(2.0));
   w.frame();
   assert.equal(w.rateA(), 2.0);
-});
-
-test("a guide the monster isn't on leaves its Lore alone", () => {
-  const w = world();
-  w.spot({ pointer: 100 });
-  w.own("Kirin Lore", "Field Guide: G Rank");
-  w.action(74);
-  w.motionStart(BODY);
-  assert.equal(w.timer(), 46);
-  w.frame();
-  assert.ok(Math.abs(w.rateA() - 2.6) < 1e-6);
+  assert.equal(w.rateB(), 2.0);
 });
 
 test("a faster rate the game set is never lowered", () => {
   const w = world();
   w.spot({ pointer: 100 });
-  w.own("Field Guide: G Rank");
+  w.own("Kirin Lore");
   w.cpu.setU32(HUNTER + 0x94, f32(2.8));
   w.cpu.setU32(HUNTER + 0xd4, f32(2.8));
   w.action(74);

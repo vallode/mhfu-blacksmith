@@ -106,6 +106,27 @@ const BONDED = saved("poogie_bonded");
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 /** The regions whose fog has lifted: a bit a region (blob/rf.h, regions_seen). */
 const REGIONS_SEEN = saved("regions_seen");
+/** ...and past the first 16 (blob/rf.h, regions_more). */
+const REGIONS_MORE = saved("regions_more");
+/** A region's place in the chart (`regions`, blob/perks-chart.h), by its name. */
+const REGION_NAMES = [
+  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
+    /^ {4}\/\* R_\w+ \*\/ \{"([^"]+)"/gm,
+  ),
+].map((m) => m[1]!);
+const regionAt = (name: string) => {
+  const r = REGION_NAMES.indexOf(name);
+  assert.ok(r >= 0, name);
+  return r;
+};
+/** Whether region `name`'s fog has lifted, in the save. */
+const lifted = (cpu: { u16(a: number): number; u32(a: number): number }, name: string) => {
+  const r = regionAt(name);
+  return r < 16 ? (cpu.u16(REGIONS_SEEN) >> r) & 1 : (cpu.u32(REGIONS_MORE) >>> (r - 16)) & 1;
+};
+/** The save's slain count (blob/game.h, SAVE_SLAIN) for a monster's emID. */
+const SLAIN = SAVE + 0x46e8;
+const BULLDROME_EM = 68;
 /** Its pact milestones, after the gates' counters. */
 const PACT_MARKS = saved("pact_marks");
 const PACT_JACKPOTS = PACT_MARKS + 2;
@@ -318,7 +339,7 @@ function hall({
   cpu.setU32(HUNTER + 0x2f4, 0);
   g.init();
   // The fog of war has lifted from every region, unless the test is about the fog.
-  if (!fog) cpu.setU16(REGIONS_SEEN, 0xffff);
+  if (!fog) (cpu.setU16(REGIONS_SEEN, 0xffff), cpu.setU32(REGIONS_MORE, 0xffffffff));
   // Poogie's Pen's perks are owned by their bit in poogie_perks, not `perks` (blob/rf.h).
   const own = (...names: string[]) => {
     for (const n of names) {
@@ -387,6 +408,8 @@ function hall({
     lines.map((l) => Buffer.from(l.replace(/~[CB]\d\d/g, ""), "latin1").toString("utf8"));
   return {
     cpu,
+    /** The perks' init again, as a save loads. */
+    init: () => g.init(),
     frame,
     /** Holds the stick at (x, y), 0 to 255 each way; 128 is at rest. */
     tilt: (x = 128, y = 128) => {
@@ -528,7 +551,6 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
     h.icons.some(([item]) => item === 864),
     "Guild Provisions' seal on the Guild Hall's island",
   );
-  assert.ok(!h.icons.some(([item]) => item === 940), "the Bestiary's seal off in its own region");
   assert.ok(
     h.fills.some(([, , , , r, g, b]) => r === 0xe2 && g === 0xcb && b === 0x8c),
     "land",
@@ -540,27 +562,21 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   assert.equal(cloth(h.fills), 4, "the pennant furled: no perk yet");
   assert.equal(h.cpu.u8(PAD + 0x17), 1);
 
-  // Up: Guild Provisions, on the island; up again, off its coast, the Bestiary's keystone: a
-  // gateway, for sale, its panel saying what it opens.
+  // Up: Guild Provisions, on the island; up again, off its coast, Connections on the quest
+  // rewards' island: for sale, but too dear.
   h.press(UP);
   assert.equal(h.shown().at(-4), "Guild Provisions");
   h.press(UP);
-  assert.equal(h.shown().at(-4), "Bestiary");
-  assert.ok(
-    h.fills.some(([, y, , hh]) => y === 194 && hh === 1),
-    "the panel's rule",
-  );
-  assert.match(h.shown().at(-2)!, /Opens the Bestiary/);
+  assert.equal(h.shown().at(-4), "Connections");
+  assert.match(h.shown().at(-2)!, /Quests pay 10% more zenny/);
   assert.equal(h.shown().at(-1), " Buy   Leave");
   h.press(CROSS);
-  assert.deepEqual(h.sounds, [21], "500 GP: too dear");
-  h.press(UP);
-  assert.deepEqual(
-    h.shown().slice(-4, -2),
-    ["Field Guide: Village 1-2", "5,000 GP"],
-    "one it links from not owned: its price faded",
-  );
-  assert.equal(h.raw().at(-3), "~C105,000 GP~C00");
+  assert.deepEqual(h.sounds, [21], "800 GP: too dear");
+  // Resilience comes after Iron Skull, not owned: its price faded, no Buy.
+  goTo(h, "Resilience", "Connections");
+  assert.deepEqual(h.shown().slice(-4, -2), ["Resilience", "1,500 GP"]);
+  assert.equal(h.raw().at(-3), "~C101,500 GP~C00");
+  assert.equal(h.shown().at(-1), " Leave");
 
   // Exploring: seals stay at full opacity all the way to the card border, and nothing is drawn
   // past it.
@@ -753,15 +769,15 @@ test("the camera glides: it speeds up, slows down, and settles without overshoot
   const h = hall();
   h.open();
   h.press(CROSS);
-  goTo(h, "Bestiary");
+  goTo(h, "Chart Room");
   for (let k = 0; k < 60; k++) h.frame();
-  const bestiary = () => h.icons.find(([item]) => item === 940)?.[2];
-  const start = bestiary()!;
-  // Up, out of the view's box: the view glides north, so the Bestiary's icon slides south.
+  const chartRoom = () => h.icons.find(([item]) => item === 909)?.[2];
+  const start = chartRoom()!;
+  // Up, out of the view's box: the view glides north, so the Chart Room's icon slides south.
   h.frame(UP);
-  assert.equal(h.chosen(), "Field Guide: Village 1-2");
-  const xs = [start, bestiary()!];
-  for (let k = 0; k < 40; k++) (h.frame(), xs.push(bestiary() ?? -999));
+  assert.equal(h.chosen(), "Chart Table");
+  const xs = [start, chartRoom()!];
+  for (let k = 0; k < 40; k++) (h.frame(), xs.push(chartRoom() ?? -999));
   const steps = xs
     .slice(1)
     .map((x, k) => x - xs[k]!)
@@ -964,8 +980,8 @@ test("the D-pad keeps to a region; past its last perk that way, off the coast, t
   h.press(UP);
   assert.equal(h.chosen(), "Guild Provisions");
   h.press(UP);
-  assert.equal(h.chosen(), "Bestiary", "off the Guild Hall's island, north");
-  assert.notEqual(REGION_OF[perkIndex("Bestiary")], REGION_OF[perkIndex("Guild Provisions")]);
+  assert.equal(h.chosen(), "Connections", "off the Guild Hall's island, north");
+  assert.notEqual(REGION_OF[perkIndex("Connections")], REGION_OF[perkIndex("Guild Provisions")]);
   // Every perk is in reach of the D-pad from the Guild Hall, the pact's with Hunter's Pact, but
   // the uncharted ones out at sea, which only the stick finds.
   const seen = new Set([0]);
@@ -997,7 +1013,7 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   assert.deepEqual(s.slice(4, 8), [
     "Guild Hall",
     "0/9",
-    "Bestiary",
+    "Bulldrome",
     `0/${REGION_OF.filter((r, q) => r === 1 && !retiredPerk(q)).length}`,
   ]);
   assert.ok(!s.includes("Hunter's Pact"), "the Pact's only with Hunter's Pact");
@@ -1022,8 +1038,11 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   h.press(UP);
   h.press(UP);
   h.press(UP);
+  // Ten rows in view: at the end, the list's scrolled past its first.
+  assert.ok(h.shown().includes("Ukanlos"));
+  assert.ok(!h.shown().includes("Guild Hall"), "scrolled");
   h.press(CROSS);
-  assert.equal(h.chosen(), "Connections", "past the top, the last: Quest Rewards");
+  assert.equal(h.chosen(), "Ukanlos Sighting", "past the top, the last: Ukanlos");
   const pact = hall({ pact: true, points: 1000 });
   pact.open();
   pact.press(CROSS);
@@ -1031,7 +1050,7 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   assert.ok(pact.shown().includes("Hunter's Pact"), "with Hunter's Pact, its island");
 });
 
-const FOGGED = ["Bestiary", "Chart Room", "Tactician", "Poogie's Pen", "Quest Rewards"];
+const FOGGED = ["Bulldrome", "Chart Room", "Tactician", "Poogie's Pen", "Quest Rewards", "Ukanlos"];
 const islands = (h: ReturnType<typeof hall>) => {
   h.press(SELECT);
   const rows = h.shown();
@@ -1047,6 +1066,7 @@ test("fog of war: regions with a reveal stay hidden, off the island list, until 
   for (const r of ["Guild Hall", "Field Pouch", "Felyne"]) assert.ok(rows.includes(r), r);
   for (const r of FOGGED) assert.ok(!rows.includes(r), `${r} under fog`);
   assert.equal(h.cpu.u16(REGIONS_SEEN), 0, "nothing lifted yet");
+  assert.equal(h.cpu.u32(REGIONS_MORE), 0);
   // Fog is drawn: translucent fills (alpha under 0xff) on the chart.
   assert.ok(
     h.fills.some((f) => f[7]! < 0xff),
@@ -1060,8 +1080,8 @@ test("fog of war: a save from before it has the regions it owns perks in clear, 
   h.own("Daimyo Sighting");
   h.open();
   h.press(CROSS);
-  assert.ok(islands(h).includes("Bestiary"), "its perk's owned: no fog");
-  assert.equal((h.cpu.u16(REGIONS_SEEN) >> 1) & 1, 1, "kept in the save");
+  assert.ok(islands(h).includes("Daimyo Hermitaur"), "its perk's owned: no fog");
+  assert.equal(lifted(h.cpu, "Daimyo Hermitaur"), 1, "kept in the save");
 });
 
 test("fog of war: a met reveal lifts the fog with a sound, and the view goes there", () => {
@@ -1083,6 +1103,58 @@ test("fog of war: a met reveal lifts the fog with a sound, and the view goes the
   again.open();
   again.press(CROSS);
   assert.ok(islands(again).includes("Tactician"));
+});
+
+test("fog of war: a monster's island lifts the first time it's hunted, its bit past the 16th", () => {
+  const h = hall({ fog: true });
+  h.open();
+  h.press(CROSS);
+  assert.ok(!islands(h).includes("Ukanlos"), "not hunted: under fog");
+  for (let k = 0; k < 60; k++) h.frame();
+  assert.ok(!islands(h).includes("Ukanlos"), "still");
+  // Bulldrome slain once: its island lifts, and the view goes to its first perk.
+  h.cpu.setU16(SLAIN + BULLDROME_EM * 2, 1);
+  const before = h.sounds.length;
+  for (let k = 0; k < 40; k++) h.frame();
+  assert.equal(h.sounds.length, before + 1, "one sound");
+  assert.equal(h.chosen(), "Bulldrome Stand");
+  assert.ok(islands(h).includes("Bulldrome"));
+  assert.equal(lifted(h.cpu, "Bulldrome"), 1);
+  assert.ok(regionAt("Ukanlos") >= 16, "a region past regions_seen's 16");
+  // A region past the 16th is kept in regions_more.
+  const again = hall({ fog: true });
+  again.cpu.setU32(REGIONS_MORE, 1 << (regionAt("Ukanlos") - 16));
+  again.open();
+  again.press(CROSS);
+  assert.ok(islands(again).includes("Ukanlos"));
+  assert.ok(!islands(again).includes("Bulldrome"));
+});
+
+test("fog of war: many islands waiting lift together, the view going to the first", () => {
+  const h = hall({ fog: true, points: 0 });
+  // Every monster hunted once before the islands were split: all lift in one go.
+  for (let em = 1; em < 120; em++) h.cpu.setU16(SLAIN + em * 2, 1);
+  h.open();
+  h.press(CROSS);
+  const before = h.sounds.length;
+  for (let k = 0; k < 40; k++) h.frame();
+  assert.equal(h.sounds.length, before + 1, "one sound for them all");
+  assert.equal(h.chosen(), "Bulldrome Stand", "the first: Bulldrome's");
+  for (const r of ["Bulldrome", "Cephadrome", "Ukanlos"]) assert.equal(lifted(h.cpu, r), 1, r);
+});
+
+test("the Bestiary's lifted fog is forgotten once: its place is Bulldrome's island now", () => {
+  const SPLIT = saved("bestiary_split");
+  const h = hall({ fog: true });
+  assert.equal(h.cpu.u8(SPLIT), 1, "a new save: nothing to forget");
+  h.cpu.setU8(SPLIT, 0);
+  h.cpu.setU16(REGIONS_SEEN, 0b110); // the Bestiary's and the Chart Room's fog lifted
+  h.init();
+  assert.equal(h.cpu.u16(REGIONS_SEEN), 0b100, "the Bestiary's place forgotten, the rest kept");
+  assert.equal(h.cpu.u8(SPLIT), 1);
+  h.cpu.setU16(REGIONS_SEEN, 0b110);
+  h.init();
+  assert.equal(h.cpu.u16(REGIONS_SEEN), 0b110, "once only");
 });
 
 test("L and R zoom out and in, the chart drawn plainer zoomed out and within the fill budget", () => {

@@ -10,8 +10,11 @@ import { readFileSync } from "node:fs";
  * place in the enum the code names. Perks can be: a perk's save bit is its
  * own (`perk_bit`), so when the list changes the writer writes the perks'
  * tables anew and moves every index into them (`from`, regions, the area
- * surveys, PACT_FIRST, UNCHARTED_FIRST, RETIRED_FIRST). A new perk takes PERK_BITS, the next
- * bit never used, and a removed perk's bit is never used again.
+ * surveys, PACT_FIRST, UNCHARTED_FIRST, RETIRED_FIRST). A new perk takes
+ * PERK_BITS, the next bit never used, and a removed perk's bit is never used
+ * again. Land, marks and regions (the islands) can come and go too: their
+ * tables are written anew when their counts change, the pact's land and marks
+ * last (PACT_BLOBS_FIRST, PACT_MARKS_FIRST), the regions' enum with them.
  */
 
 /** A value in a C initializer: a list `{...}` or one leaf (its source span). */
@@ -197,8 +200,12 @@ export interface Blob {
   h: number;
   /** Its land style, an S_ name. */
   style: string;
+  /** Drawn only with the Hunter's Pact on: from PACT_BLOBS_FIRST on. */
+  pact: boolean;
 }
 export interface Region {
+  /** Its name in the regions' enum (R_HOME): the code may use it. */
+  id: string;
   name: string;
   /** The perk the island list goes to. */
   entry: number;
@@ -211,6 +218,8 @@ export interface Mark {
   x: number;
   y: number;
   sprite: string;
+  /** Drawn only with the Hunter's Pact on: from PACT_MARKS_FIRST on. */
+  pact: boolean;
 }
 export interface Chart {
   perks: Perk[];
@@ -243,6 +252,8 @@ export interface Chart {
   perkBitsMax: number;
   /** The Survey perks the area Charts count (`area_surveys`), as perk indices. */
   areaSurveys: number[];
+  /** Read only: the most regions there's room for (REGIONS_MAX). */
+  regionsMax: number;
 }
 
 export function readChart(src: string): Chart {
@@ -252,6 +263,11 @@ export function readChart(src: string): Chart {
   const has = (name: string) => new RegExp(`static const \\w+ ${name}\\[`).test(src);
   const bits = has("perk_bit") ? table(src, "perk_bit").items.map(num) : null;
   const rfh = rfHeader();
+  const pactBlobsFirst = def("PACT_BLOBS_FIRST");
+  const pactMarksFirst = def("PACT_MARKS_FIRST");
+  const regionIds = has("regions")
+    ? enumMembers(src, "REGIONS").filter((r) => r !== "REGIONS")
+    : [];
   return {
     perks: table(src, "perks").items.map((n, i) => {
       const e = list(n).items;
@@ -279,7 +295,7 @@ export function readChart(src: string): Chart {
         bit: bits ? bits[i]! : i,
       };
     }),
-    blobs: table(src, "blobs").items.map((n) => {
+    blobs: table(src, "blobs").items.map((n, i) => {
       const e = list(n).items;
       return {
         x: num(e[0]),
@@ -287,15 +303,17 @@ export function readChart(src: string): Chart {
         w: num(e[2]),
         h: num(e[3]),
         style: e[4] ? leaf(e[4]).text : "S_HOME",
+        pact: i >= pactBlobsFirst,
       };
     }),
     // Older charts, before regions and styles: none.
     perkRegion: has("perk_region") ? table(src, "perk_region").items.map(num) : [],
     regions: has("regions")
-      ? table(src, "regions").items.map((n) => {
+      ? table(src, "regions").items.map((n, i) => {
           const e = list(n).items;
           const [kind, gn, what, label] = e[2] ? list(e[2]).items : [];
           return {
+            id: regionIds[i] ?? `R_${i}`,
             name: str(e[0]),
             entry: num(e[1]),
             reveal: kind
@@ -318,9 +336,9 @@ export function readChart(src: string): Chart {
         colours: list(n).items.map((c) => list(c).items.map(num)),
       }));
     })(),
-    marks: table(src, "marks").items.map((n) => {
+    marks: table(src, "marks").items.map((n, i) => {
       const e = list(n).items;
-      return { x: num(e[0]), y: num(e[1]), sprite: leaf(e[2]).text };
+      return { x: num(e[0]), y: num(e[1]), sprite: leaf(e[2]).text, pact: i >= pactMarksFirst };
     }),
     sprites: table(src, "sprites").items.map((n, i) => {
       const [first, count, r] = list(n).items.map(num) as [number, number, number];
@@ -343,11 +361,12 @@ export function readChart(src: string): Chart {
     unchartedPerks: def("UNCHARTED_PERKS"),
     retiredFirst: def("RETIRED_FIRST"),
     retiredPerks: def("RETIRED_PERKS"),
-    pactBlobsFirst: def("PACT_BLOBS_FIRST"),
-    pactMarksFirst: def("PACT_MARKS_FIRST"),
+    pactBlobsFirst,
+    pactMarksFirst,
     perkBits: d.has("PERK_BITS") ? def("PERK_BITS") : def("PERKS"),
     perkBitsMax: 256 + 32 * rfh,
     areaSurveys: has("area_surveys") ? table(src, "area_surveys").items.map(num) : [],
+    regionsMax: REGIONS_MAX,
   };
 }
 
@@ -602,19 +621,35 @@ function checkPerkList(
   };
 }
 
-/** The chart's source with `chart`'s perks, land and marks. */
-export function writeChart(
-  src: string,
-  chart: Pick<Chart, "perks" | "blobs" | "marks"> &
-    Partial<Pick<Chart, "perkRegion" | "regions" | "areaSurveys">>,
-): string {
+/**
+ * The most regions: the save keeps a bit for each one's fog (`regions_seen` and `regions_more`,
+ * blob/rf.h), by its place, so a region keeps its place; the island list scrolls past 10.
+ */
+export const REGIONS_MAX = 48;
+
+type ChartEdit = Pick<Chart, "perks" | "blobs" | "marks"> &
+  Partial<Pick<Chart, "perkRegion" | "regions" | "areaSurveys">>;
+
+/** Land and marks with the pact's last, as the game draws them (PACT_BLOBS_FIRST, PACT_MARKS_FIRST). */
+const pactLast = <T extends { pact?: boolean }>(xs: T[]): T[] => [
+  ...xs.filter((x) => !x.pact),
+  ...xs.filter((x) => x.pact),
+];
+
+/** The chart's source with `chart`'s perks, land, marks and regions. */
+export function writeChart(src: string, edit: ChartEdit): string {
+  const old = readChart(src);
+  const ids = edit.regions && old.regions.length ? regionIds(old, edit.regions) : null;
+  const chart = {
+    ...edit,
+    blobs: pactLast(edit.blobs),
+    marks: pactLast(edit.marks),
+    regions: ids ? edit.regions!.map((r, i) => ({ ...r, id: ids[i]! })) : edit.regions,
+  };
+  const next = restructure(src, old, chart);
+  if (next !== src) return writeChart(next, chart);
   const w = new Writer(src);
   const perks = table(src, "perks").items;
-  const old = readChart(src);
-  const sameList =
-    old.perks.length === chart.perks.length &&
-    old.perks.every((p, i) => p.bit === (chart.perks[i]!.bit ?? i));
-  if (!sameList) return writeChart(rewritePerks(src, old, chart), chart);
   perks.forEach((n, i) => {
     const p = chart.perks[i]!;
     const e = list(n).items;
@@ -664,6 +699,7 @@ export function writeChart(
     rows.forEach((n, i) => {
       const r = chart.regions![i]!;
       const e = list(n).items;
+      w.str(e[0], r.name);
       w.num(e[1], r.entry);
       if (!e[2] || !e[3]) return; // older chart: no reveal
       const [kind, gn, what, label] = list(e[2]).items;
@@ -695,43 +731,140 @@ export function writeChart(
 }
 
 /**
- * The chart with its perks' tables (`perks`, `perk_region`, `perk_bit`) and
- * their counts written anew for a list of perks that came or went; writeChart
- * then sets the rest in place as ever.
+ * The chart with the tables whose entries came or went written anew, with
+ * their counts: the perks' (`perks`, `perk_region`, `perk_bit`), the land's,
+ * the marks' and the regions' (with their enum). writeChart then sets the rest
+ * in place as ever.
  */
-function rewritePerks(
-  src: string,
-  old: Chart,
-  chart: Pick<Chart, "perks"> & Partial<Pick<Chart, "perkRegion">>,
-): string {
-  if (!/static const u16 perk_bit\[/.test(src))
-    throw new Error("perks can be added or removed only in a chart with perk_bit");
-  const { pactFirst, unchartedFirst, retiredFirst, perkBits } = checkPerkList(old, chart.perks);
-  const region = chart.perkRegion ?? [];
-  if (region.length !== chart.perks.length)
-    throw new Error(`perk_region: ${region.length} entries for ${chart.perks.length} perks`);
-  const edits: Replacement[] = [];
+function restructure(src: string, old: Chart, chart: ChartEdit): string {
+  const w = new Writer(src);
   const put = (name: string, body: string) => {
     const { start, end } = tableSpan(src, name);
-    edits.push({ start, end, text: `{\n${body}\n}` });
+    w.edits.push({ start, end, text: `{\n${body}\n}` });
   };
-  put("perks", chart.perks.map(perkRow).join("\n"));
-  put("perk_region", numberRows(region, { per: 32 }));
-  put(
-    "perk_bit",
-    numberRows(
-      chart.perks.map((p) => p.bit),
-      { width: 100 },
-    ),
-  );
-  const w = new Writer(src);
-  w.define("PERKS", chart.perks.length);
-  w.define("PACT_FIRST", pactFirst);
-  w.define("UNCHARTED_FIRST", unchartedFirst);
-  w.define("RETIRED_FIRST", retiredFirst);
-  w.define("PERK_BITS", perkBits);
-  w.edits.push(...edits);
+  const sameList =
+    old.perks.length === chart.perks.length &&
+    old.perks.every((p, i) => p.bit === (chart.perks[i]!.bit ?? i));
+  if (!sameList) {
+    if (!/static const u16 perk_bit\[/.test(src))
+      throw new Error("perks can be added or removed only in a chart with perk_bit");
+    const { pactFirst, unchartedFirst, retiredFirst, perkBits } = checkPerkList(old, chart.perks);
+    const region = chart.perkRegion ?? [];
+    if (region.length !== chart.perks.length)
+      throw new Error(`perk_region: ${region.length} entries for ${chart.perks.length} perks`);
+    put("perks", chart.perks.map(perkRow).join("\n"));
+    put("perk_region", numberRows(region, { per: 32 }));
+    put(
+      "perk_bit",
+      numberRows(
+        chart.perks.map((p) => p.bit),
+        { width: 100 },
+      ),
+    );
+    w.define("PERKS", chart.perks.length);
+    w.define("PACT_FIRST", pactFirst);
+    w.define("UNCHARTED_FIRST", unchartedFirst);
+    w.define("RETIRED_FIRST", retiredFirst);
+    w.define("PERK_BITS", perkBits);
+  }
+  const moved = <T extends { pact?: boolean }>(a: T[], b: { pact: boolean }[]) =>
+    a.length !== b.length || a.some((x, i) => !!x.pact !== b[i]!.pact);
+  if (moved(chart.blobs, old.blobs)) {
+    const styles = new Set(enumMembers(src, "STYLES"));
+    put("blobs", chart.blobs.map((b) => blobRow(b, styles)).join("\n"));
+    w.define("PACT_BLOBS_FIRST", chart.blobs.filter((b) => !b.pact).length);
+  }
+  if (moved(chart.marks, old.marks)) {
+    const sprites = new Set(enumMembers(src, "M_HILL"));
+    const rows: string[] = [];
+    chart.marks.forEach((m, i) => {
+      if (i % 4 === 0) rows.push("   ");
+      rows[rows.length - 1] += ` ${markItem(m, sprites)},`;
+    });
+    put("marks", rows.join("\n"));
+    w.define("PACT_MARKS_FIRST", chart.marks.filter((m) => !m.pact).length);
+  }
+  const regions = chart.regions;
+  if (
+    regions &&
+    /static const region_t regions\[/.test(src) &&
+    (regions.length !== old.regions.length || regions.some((r, i) => r.id !== old.regions[i]!.id))
+  ) {
+    const ids = regions.map((r) => r.id);
+    put(
+      "regions",
+      regions
+        .map(
+          (r, i) =>
+            `    /* ${ids[i]} */ {${cString(r.name)}, ${r.entry}, ${gateText(r.reveal)}, ${r.perk}},`,
+        )
+        .join("\n"),
+    );
+    const e = /enum \{[^}]*\bREGIONS \};/.exec(src);
+    if (!e) throw new Error("no regions' enum");
+    w.edits.push({
+      start: e.index,
+      end: e.index + e[0].length,
+      text: `enum { ${[...ids, "REGIONS"].join(", ")} };`,
+    });
+  }
+  if (regions) {
+    const n = regions.length;
+    for (const [i, r] of (chart.perkRegion ?? []).entries())
+      if (!Number.isInteger(r) || r < 0 || r >= n)
+        throw new Error(`${chart.perks[i]?.name ?? `perk ${i}`}: region ${r} of ${n}`);
+    for (const r of regions) {
+      if (!Number.isInteger(r.entry) || r.entry < 0 || r.entry >= chart.perks.length)
+        throw new Error(`${r.name}: its list entry ${r.entry} isn't a perk`);
+      if (!Number.isInteger(r.perk) || r.perk < -1 || r.perk >= chart.perks.length)
+        throw new Error(`${r.name}: its fog's perk ${r.perk} isn't a perk`);
+    }
+  }
   return w.result();
+}
+
+const S16 = (v: number) => Number.isInteger(v) && v >= -32768 && v <= 32767;
+/** One row of `blobs`. */
+function blobRow(b: Blob, styles: Set<string>): string {
+  if (!S16(b.x) || !S16(b.y)) throw new Error(`land at (${b.x}, ${b.y}): off the chart`);
+  for (const v of [b.w, b.h])
+    if (!Number.isInteger(v) || v < 1 || v > 255)
+      throw new Error(`land at (${b.x}, ${b.y}): ${b.w} by ${b.h}, past 1 to 255`);
+  if (!styles.has(b.style) || b.style === "STYLES") throw new Error(`not a land style: ${b.style}`);
+  return `    {${b.x}, ${b.y}, ${b.w}, ${b.h}, ${b.style}},`;
+}
+/** One entry of `marks`. */
+function markItem(m: Mark, sprites: Set<string>): string {
+  if (!S16(m.x) || !S16(m.y)) throw new Error(`mark at (${m.x}, ${m.y}): off the chart`);
+  if (!sprites.has(m.sprite)) throw new Error(`not a mark: ${m.sprite}`);
+  return `{${m.x}, ${m.y}, ${m.sprite}}`;
+}
+/**
+ * The regions' enum names: each its own, a new one's (no id) made from its name. The first must
+ * stay (the code names R_HOME), and there's room for REGIONS_MAX.
+ */
+function regionIds(old: Chart, regions: Region[]): string[] {
+  if (!regions.length || regions[0]!.id !== old.regions[0]?.id)
+    throw new Error(`the Guild Hall's region (${old.regions[0]?.id}) must stay first`);
+  if (regions.length > REGIONS_MAX)
+    throw new Error(`${regions.length} regions: the save has room for ${REGIONS_MAX}`);
+  const taken = new Set<string>();
+  return regions.map((r) => {
+    let id = r.id;
+    if (!id) {
+      const base = `R_${r.name
+        .toUpperCase()
+        .replace(/'/g, "")
+        .replace(/[^A-Z0-9]+/g, "_")
+        .replace(/^_|_$/g, "")}`;
+      id = base;
+      for (let n = 2; taken.has(id) || regions.some((q) => q.id === id); n++) id = `${base}_${n}`;
+    }
+    if (!/^R_[A-Z0-9_]+$/.test(id)) throw new Error(`not a region's name: ${id}`);
+    if (taken.has(id)) throw new Error(`two regions are ${id}`);
+    taken.add(id);
+    return id;
+  });
 }
 
 /** pact.c with `pact`'s penalties, jackpots and tuning. */

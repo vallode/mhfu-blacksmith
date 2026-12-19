@@ -63,6 +63,8 @@ typedef signed char s8;
 #define RF_SAVE_MORE_MAGIC 0x32534652 /* "RFS2" */
 /* Guild perks' save bits past the first 256 (rf_save_data.perks_more): 32 each */
 #define RF_PERKS_MORE 4
+/* The Guild chart's regions past the first 16 (rf_save_data.regions_more): 32 each */
+#define RF_REGIONS_MORE 1
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24
 #define RF_FELYNES 13     /* Comrade records */
@@ -279,6 +281,10 @@ struct rf_save_data {
   u32 perks_more[RF_PERKS_MORE];
   /* Nighttime (village-night.c): 1 sometimes, 2 always night, 3 always day; 0 for the disc's */
   u8 night_when;
+  /* The Guild chart's fog (perks.c): regions 16 on, a bit each, as `regions_seen` */
+  u32 regions_more[RF_REGIONS_MORE];
+  /* The Guild chart (perks.c): 1 once region 1, the Bestiary until 2026-12, has been forgotten */
+  u8 bestiary_split;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -399,6 +405,8 @@ RF_SAVE_AT(deco_skills, 3692);
 RF_SAVE_AT(frames60, 3693);
 RF_SAVE_AT(perks_more, 3696);
 RF_SAVE_AT(night_when, 3712);
+RF_SAVE_AT(regions_more, 3716);
+RF_SAVE_AT(bestiary_split, 3720);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
