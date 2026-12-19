@@ -677,6 +677,18 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "quests.earlyTigrex",
+    section: "Key quests",
+    label: "Early Tigrex",
+    help: "Hunt Sinking Feeling's Tigrex (Village 1★) and, once Absolute Power (Village 5★) is posted, the Village Chief offers to count it as cleared.",
+    points: [
+      "Yes opens Village 6★; Absolute Power stays on the board to hunt whenever you like",
+      "She asks once, whichever you answer",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "quests.overrun",
     section: "Challenge quests",
     label: "Snappy Litter!",

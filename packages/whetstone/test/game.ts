@@ -22,6 +22,12 @@ export const BLOB = 0x09d65500;
 export const HOOKS = 0x08901d38;
 /** The game's save struct. */
 export const SAVE = 0x09999c60;
+/** quest_cleared(save, id), and its words: perks-gates' signature with EU's immediates. */
+export const QUEST_CLEARED = 0x0884fe80;
+export const QUEST_CLEARED_WORDS = [
+  0x27bdfff0, 0xafbf000c, 0xafb00008, 0x0e213f71, 0x00808021, 0x304300ff, 0x3402ffff, 0x50620011,
+  0x00001021, 0x7c627940, 0x00021080, 0x00501021, 0x8c444428,
+];
 export const HUD = 0x09a04ba0;
 /** The quest object, in the HUD's. */
 export const QUEST = HUD + 0x1220;
