@@ -23,7 +23,9 @@
  *
  *   PACT         game    quest u16, flags u8 (ELIGIBLE, FRESH), version u8,
  *                        kinds u32, votes u8 (bits 0-2 the cards taken,
- *                        SEALED), 0 [3]
+ *                        SEALED), departure u24 (the disc's own number
+ *                        for this time out on the quest; 0 from a disc
+ *                        before it)
  *   PACT_STATE   server  quest u16, phase u8 (GATHERING, VOTING, DECIDED, NONE),
  *                        voters u8, seed u32, kinds u32, left u16 (tenths of
  *                        a second the vote has left), taken u8 (DECIDED's
@@ -93,6 +95,8 @@ export interface PactAsk {
   flags: number;
   kinds: number;
   votes: number;
+  /** Which time out on the quest this is, the disc's own number; 0 if it doesn't say. */
+  departure: number;
 }
 
 interface Voter {
@@ -114,8 +118,10 @@ interface Round {
   taken: number;
   /** Who was on the quest when the vote opened: voters, and members the hall's packets put on it. */
   party: Set<string>;
-  /** Who has had a state of this round: a FRESH PACT from one of them is the next departure. */
+  /** Who has had a state of this round: a FRESH PACT from one of them is the next departure (a disc that doesn't number them). */
   answered: Set<string>;
+  /** Each hunter's departure, as its PACTs to this round number it. */
+  departures: Map<string, number>;
 }
 
 /** What Pacts.handOver gives. */
@@ -146,6 +152,7 @@ export function readPact(payload: Uint8Array): PactAsk | undefined {
     flags: payload[HEADER + 2],
     kinds: view.getUint32(HEADER + 4, true),
     votes: payload[HEADER + 8] & (CARDS | SEALED),
+    departure: payload[HEADER + 9] | (payload[HEADER + 10] << 8) | (payload[HEADER + 11] << 16),
   };
 }
 
@@ -210,9 +217,11 @@ export class Pacts {
         taken: 0,
         party: new Set(),
         answered: new Set(),
+        departures: new Map(),
       };
       this.rounds.set(group, round);
     }
+    if (ask.departure) round.departures.set(from, ask.departure);
     const inGroup = new Set(members.map((m) => m.mac));
     let changed = this.prune(round, inGroup);
     let voter = round.voters.find((v) => v.mac === from);
@@ -264,18 +273,22 @@ export class Pacts {
 
   /**
    * Whether a round is over for this PACT: another quest, one kept too
-   * long, or a decided one asked about afresh by a hunter who has had its
-   * state, or who wasn't on the quest when it opened: the party went out on
-   * the quest again. A FRESH PACT from one of the party who hasn't had it is
-   * a slow load, which sees the decision.
+   * long, or a decided one asked about afresh by a hunter on another
+   * departure than its last PACT to the round named (by a disc that doesn't
+   * number them, one who has had its state), or who wasn't on the quest when
+   * it opened: the party went out on the quest again. A FRESH PACT from one
+   * of the party on the same departure, or its first, is a slow load or an
+   * answer lost on a slow link, which sees the decision.
    */
   private stale(round: Round, ask: PactAsk, from: string, now: number): boolean {
     if (round.quest !== ask.quest) return true;
     if (now - round.at >= KEEP_MS) return true;
     const over = round.phase === DECIDED || round.phase === NONE;
-    return (
-      over && (ask.flags & FRESH) !== 0 && (round.answered.has(from) || !round.party.has(from))
-    );
+    if (!over || (ask.flags & FRESH) === 0) return false;
+    if (!round.party.has(from)) return true;
+    if (!ask.departure) return round.answered.has(from);
+    const last = round.departures.get(from);
+    return last !== undefined && last !== ask.departure;
   }
 
   /** Voters who left the group, out; the host passes on. Whether anything changed. */
