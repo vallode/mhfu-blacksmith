@@ -47,7 +47,6 @@ extern const u8 rf_frames60_show[];
 extern volatile u32 rf_frames60_vblanks[];
 int sceGeListEnQueue(const void *list, void *stall, int callback, void *arg);
 int sceKernelDelayThread(u32 us);
-u32 sceKernelGetSystemTimeLow(void);
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 /* The swap's `jal sceGeListSync`, which waits for the clear list, and what it calls. */
@@ -118,15 +117,6 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 #define JUMPS 1024
 /* The matrices blended in a frame, to put back. */
 #define BLENDS MATRICES
-/* The longest run of frames without an in-between one, after frames that had no time for theirs. */
-#define REST 64
-/* That many frames in a row with time for theirs, and the next miss starts over. */
-#define STEADY 60
-/* A frame, two vblanks, in microseconds; and how close to it a frame with an in-between one may come. */
-#define FRAME_US 33366
-#define CLOSE_US 1500
-/* What the GE is allowed for drawing the in-between frame, where the game's frame waits for the GE. */
-#define DRAW_US 7000
 
 /* A draw: what tells it from another, and the bone and world matrices set before it. */
 struct draw {
@@ -179,16 +169,7 @@ static u8 flip;      /* the game's buffer and its framebuffer have changed about
 static u8 shown;     /* the buffer whose framebuffer is on screen, with the game's last frame */
 static u8 into;      /* the buffer whose framebuffer this frame's list is drawn into */
 static u8 engaged;   /* this frame's list is drawn into `into`, and shown from here */
-static u8 late;      /* this frame's in-between one missed its vblank, and is counted */
 static u8 between;   /* an in-between frame waits for its vblank */
-static u8 rest;      /* frames left without one */
-static u8 back;      /* how many the last miss gave */
-static u8 steady;    /* frames in a row that had time */
-static u8 did;       /* this frame drew one */
-static u32 woke;     /* the clock at the swap */
-static u32 used;     /* what this frame's swap took here */
-static u32 spent;    /* what the last in-between frame took */
-static u32 own;      /* the game's last frame, without what was used here */
 static u32 entry[4]; /* `world`'s first two instructions and a jump to its third */
 static float view[12]; /* the view matrix of the list being built, at its first model */
 static u8 viewed;      /* `view` is read: 1, or 2 when a later model had another, a second camera */
@@ -639,13 +620,6 @@ static u32 dialog(void) {
          ((s32(*)(void))rf_frames60_keyboard)() > 0;
 }
 
-/* A frame had no time for its in-between one: the next go without, twice as many at each miss in a row. */
-static void miss(void) {
-  back = back ? (u8)(back < REST ? back * 2 : REST) : 2;
-  rest = back;
-  steady = 0;
-}
-
 /* The game's `world`, with the tag of the matrix it's given written in front of what it writes. */
 static void tagged_world(u32 a, const u8 *from) {
   u32 *at = rf_frames60_list[0];
@@ -704,8 +678,7 @@ static void patch(u32 on) {
 /*
  * The game's call that puts the last frame on screen, once its list is drawn.
  * With an in-between frame up for the next vblank, the game's own waits for
- * the one after. A frame that came within a hair of its two vblanks with an
- * in-between one has no time for it: the next ones go without.
+ * the one after.
  */
 static void on_show(struct rf_menu *c) {
   gfx = (u8 *)c->args[0];
@@ -719,13 +692,6 @@ static void on_show(struct rf_menu *c) {
     return;
   }
   c->handled = 1;
-  const u32 took = sceKernelGetSystemTimeLow() - woke;
-  /* With no swap of this frame's seen here (the blob was just read again), there's no telling. */
-  own = woke && took > used ? took - used : 0;
-  if (did && !late) {
-    if (took > FRAME_US - CLOSE_US || *rf_frames60_vblanks >= 2) miss();
-    else if (steady < STEADY && ++steady == STEADY) back = 0;
-  }
   if (between) {
     for (u32 tries = 0; *rf_frames60_vblanks == 0 && tries < 80; tries++) sceKernelDelayThread(500);
   }
@@ -758,11 +724,7 @@ static void on_swap(struct rf_menu *c) {
   const u32 was = engaged;
   engaged = 0;
   between = 0;
-  did = 0;
-  late = 0;
-  used = 0;
   frame++;
-  woke = sceKernelGetSystemTimeLow();
   /* The list just built has the view matrix read while it was; the next reads its own. */
   const u32 seen = viewed;
   viewed = 0;
@@ -775,44 +737,31 @@ static void on_swap(struct rf_menu *c) {
   }
   patch(1);
   const u32 other = shown ^ 1u;
-  if (rest) {
-    rest--;
-  } else if (own + spent + DRAW_US <= FRAME_US - CLOSE_US) {
-    /* L is walked, and was P when it was walked a frame ago, unless that frame went without. */
-    struct walked *p = &walks[latest];
-    struct walked *l = &walks[latest ^= 1];
-    u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
-    walk((u32 *)list, l, seen);
-    total = jumped = moved = 0;
-    if (p->frame + 1 == frame && !p->over && !l->over) {
-      blend(p, l);
-      zoom(p, l);
-    }
-    /* Nothing moved: no frame to add. Too much jumped: a cut, which has no in-between. */
-    if ((moved || zoomed) && jumped * 4 <= total) {
-      clears[0] = first[other];
-      written(0);
-      if (sceGeListEnQueue(clears, 0, -1, 0) < 0 || sceGeListEnQueue(list, 0, -1, 0) < 0) {
-        /* The GE took no list: nothing was drawn to show. */
-        miss();
-      } else if (*rf_frames60_vblanks == 0) {
-        did = 1;
-        between = 1;
-        show(other);
-      } else {
-        /* Too late for its vblank, it would show after the frame it comes before. */
-        did = 1;
-        miss();
-        late = 1;
-      }
-    }
-    restore();
-    used = sceKernelGetSystemTimeLow() - woke;
-    if (did) spent = used;
-  } else {
-    /* No room by the last one's time: that may have been one slow frame, so it counts for less each time. */
-    spent -= spent >> 2;
+  /* L is walked, and was P when it was walked a frame ago, unless this stood aside then. */
+  struct walked *p = &walks[latest];
+  struct walked *l = &walks[latest ^= 1];
+  u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
+  walk((u32 *)list, l, seen);
+  total = jumped = moved = 0;
+  if (p->frame + 1 == frame && !p->over && !l->over) {
+    blend(p, l);
+    zoom(p, l);
   }
+  /* Nothing moved: no frame to add. Too much jumped: a cut, which has no in-between. */
+  if ((moved || zoomed) && jumped * 4 <= total) {
+    clears[0] = first[other];
+    written(0);
+    /*
+     * Not shown if the GE took no list (nothing was drawn), or if it's too
+     * late for its vblank: it would show after the frame it comes before.
+     */
+    if (sceGeListEnQueue(clears, 0, -1, 0) >= 0 && sceGeListEnQueue(list, 0, -1, 0) >= 0 &&
+        *rf_frames60_vblanks == 0) {
+      between = 1;
+      show(other);
+    }
+  }
+  restore();
   into = (u8)(between ? shown : other);
   /* What standing aside at the next swap would find, for photo mode's list of this frame. */
   flip = (u8)(index ^ into);

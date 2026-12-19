@@ -34,7 +34,7 @@ import { decodeObjects } from "../blob/link.js";
 import { FRAMES60_OBJECTS } from "../blob/frames60-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
-import { findImports, NIDS, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
+import { findImports, NIDS } from "./code-loader.js";
 import type { HookCall } from "./game-hooks.js";
 import {
   codeSegment,
@@ -146,17 +146,15 @@ export function findFrames60Sites(
   const sync = imports.get(GE_LIST_SYNC_NID);
   const delay = imports.get(NIDS.sceKernelDelayThread);
   const flush = imports.get(NIDS.sceKernelDcacheWritebackAll);
-  const time = imports.get(SYSTEM_TIME_LOW_NID);
   const icache = imports.get(NIDS.sceKernelIcacheInvalidateAll);
   if (
     queue === undefined ||
     sync === undefined ||
     delay === undefined ||
     flush === undefined ||
-    time === undefined ||
     icache === undefined
   ) {
-    return "this EBOOT doesn't import the GE list, delay, clock and cache calls";
+    return "this EBOOT doesn't import the GE list, delay and cache calls";
   }
   const dialogs: Record<string, number> = {};
   for (const [name, nid] of Object.entries(DIALOG_STATUS_NIDS)) {
@@ -219,7 +217,6 @@ export function findFrames60Sites(
       ),
       sceGeListEnQueue: queue,
       sceKernelDelayThread: delay,
-      sceKernelGetSystemTimeLow: time,
       sceKernelDcacheWritebackAll: flush,
       sceKernelIcacheInvalidateAll: icache,
       ...dialogs,
