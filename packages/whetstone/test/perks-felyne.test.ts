@@ -67,6 +67,10 @@ const HITBOX = 0x09c30000;
 const TABLES = 0x09c40000;
 const ROWS = 0x09c50000;
 const COMRADE = 0x09c60000;
+/** The hit hook's monster, hitbox and part. */
+const HIT_MONSTER = 0x09c64000;
+const HIT_HITBOX = 0x09c65000;
+const HIT_PART = 3;
 /** The Felyne island's perks, by their bit in felyne_perks (`blob/perks-felyne.c`). */
 const FELYNE = [
   "Kitchen Hand",
@@ -237,8 +241,11 @@ function felyne({ found = true, init = true } = {}) {
   /** A comrade's has_skill(owner, skill). */
   const hasSkill = (which = 0) =>
     cpu.call(hooks.calls[1 + which]!, [HUNTER, which ? 0xc1 : 0xc0]) >>> 0;
-  /** The comrade's record fetch at its init. */
-  const record = () => cpu.call(hooks.calls[3]!, [0x09b10000, 0, 0, 0]) >>> 0;
+  /** The comrade's record fetch at its init, whose `$s0` is the comrade's unit. */
+  const record = (unit = 0) => {
+    cpu.reg[16] = unit;
+    return cpu.call(hooks.calls[3]!, [0x09b10000, 0, 0, 0]) >>> 0;
+  };
   /** The comrade's attack's element(comrade, &type, &value). */
   const element = (c: number, type: number, value: number) =>
     cpu.call(hooks.calls[4]!, [c, type, value, 0]) >>> 0;
@@ -256,9 +263,35 @@ function felyne({ found = true, init = true } = {}) {
     return cpu.call(hooks.stubs[0]!, [CTRL]) >>> 0;
   };
 
+  /** A quest frame (hook 0). */
+  const questFrame = () => g.hook(HOOK.questFrame, 0x09b40000);
+  /** A call to the quest loader (hook 3): a `struct rf_load`, phase 0 accepting, 1 departing. */
+  const questLoad = (phase: number) => {
+    const at = 0x09b48000;
+    [0x09b49000, 0, 0, 0, phase].forEach((v, k) => cpu.setU32(at + k * 4, v));
+    g.hook(HOOK.questLoad, at);
+  };
+  /**
+   * A hit as the hit hook gets it (`struct rf_hit`): the damage already on the part.
+   * `by` is the attacker, 0 for an attack with none (then the attack's +0x10 says whose).
+   */
+  const hit = (attack: number, by: number, damage: number) => {
+    const at = 0x09b50000;
+    cpu.setU16(HIT_MONSTER + 0x3b8 + HIT_PART * 2, damage);
+    cpu.setU16(HIT_HITBOX + 6, HIT_PART);
+    [HIT_MONSTER, attack, by, HIT_HITBOX, 0x09b52000, damage, 0, 0].forEach((v, k) =>
+      cpu.setU32(at + k * 4, v),
+    );
+    g.hook(HOOK.hit, at);
+    return cpu.u16(HIT_MONSTER + 0x3b8 + HIT_PART * 2);
+  };
+
   return {
     cpu,
     own,
+    questFrame,
+    questLoad,
+    hit,
     kitchen,
     hasSkill,
     record,
@@ -735,4 +768,319 @@ test("without the disc's code the Felyne perks leave every call alone", () => {
   assert.equal(f.hasSkill(0), 0);
   assert.equal(f.hasSkill(1), 0);
   assert.equal(f.skillCalls(), 2);
+});
+
+/** Comrade units: their kind and type (a Comrade's), and the fields the second helpings change. */
+const UNIT = 0x09c66000;
+const OTHER_UNIT = 0x09c68000;
+const CM_HEALTH = 0x2e4;
+const CM_HEALTH_MOST = 0x41e;
+const CM_HEALTH_GAUGE = 0x1142;
+const CM_SPEED = 0x11d0;
+const CM_BARREL_CHANCE = 0x1207;
+const CM_AFFINITY = 0x1209;
+const CM_STATE = 0x120c;
+const CM_HEAL_TIMER = 0x15fc;
+/** The comrade skills' bits (`blob/game.h`). */
+const CS = {
+  barrel: 4,
+  faint: 5,
+  rob: 7,
+  hyperdrive: 9,
+  elementUp: 18,
+  statusUp: 19,
+  healthUp: 21,
+  affinity: 24,
+  bombUp: 25,
+} as const;
+const bits = (...skills: number[]) => skills.reduce((b, k) => (b | (1 << k)) >>> 0, 0);
+
+/**
+ * A comrade unit that starts (the record fetch, `$s0` the unit) from a record that knows
+ * `skills`, then the init's fields as the game sets them.
+ */
+function spawn(f: ReturnType<typeof felyne>, unit: number, skills: number, record = 0x09c84000) {
+  f.cpu.setU8(unit + 0x1e8, 12);
+  f.cpu.setU8(unit + 0x1e9, 0);
+  f.cpu.setU32(record + 0x34, skills);
+  f.fetchResult(record);
+  f.record(unit);
+  f.cpu.setU16(unit + CM_HEALTH_MOST, 120);
+  f.cpu.setU16(unit + CM_HEALTH, 120);
+  f.cpu.setU16(unit + CM_HEALTH_GAUGE, 120);
+  f.cpu.setU32(unit + CM_SPEED, 0x3fa00000); // 1.25
+  f.cpu.setU8(unit + CM_BARREL_CHANCE, 30);
+  f.cpu.setU8(unit + CM_AFFINITY, 70);
+}
+const ALL = [
+  "Thick Fur",
+  "Hyperdrive",
+  "Big Barrel",
+  "Sharp Claws",
+  "Comrade's Bell",
+  "Element Attack Up",
+  "Abnormal Status Up",
+  "Blast Paws",
+  "Sticky Paws",
+];
+
+test("a perk whose skill the comrade knows gives the init's stats a second helping, once", () => {
+  const f = felyne();
+  f.own(...ALL);
+  spawn(f, UNIT, bits(CS.healthUp, CS.hyperdrive, CS.barrel, CS.affinity));
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH_MOST), 144, "health x1.2 again");
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH), 144);
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH_GAUGE), 144);
+  assert.equal(f.cpu.u32(UNIT + CM_SPEED), 0x3fc80000, "speed 1.25 x 1.25 = 1.5625");
+  assert.equal(f.cpu.u8(UNIT + CM_BARREL_CHANCE), 60, "large bomb chance twice");
+  assert.equal(f.cpu.u8(UNIT + CM_AFFINITY), 100, "affinity twice, at most 100");
+
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH_MOST), 144, "only once");
+  assert.equal(f.cpu.u32(UNIT + CM_SPEED), 0x3fc80000);
+  assert.equal(f.cpu.u8(UNIT + CM_BARREL_CHANCE), 60);
+
+  // A unit spawning again is noted again.
+  spawn(f, UNIT, bits(CS.healthUp));
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH_MOST), 144, "health again");
+  assert.equal(f.cpu.u32(UNIT + CM_SPEED), 0x3fa00000, "Hyperdrive isn't its own skill now");
+});
+
+test("health stops at an s16's most", () => {
+  const f = felyne();
+  f.own("Thick Fur");
+  spawn(f, UNIT, bits(CS.healthUp));
+  f.cpu.setU16(UNIT + CM_HEALTH_MOST, 30000);
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH_MOST), 0x7fff);
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH), 144);
+});
+
+test("no second helping without the perk, without the comrade's own skill, or for a unit not a comrade", () => {
+  const f = felyne();
+  f.own("Thick Fur", "Hyperdrive");
+  spawn(f, UNIT, bits(CS.barrel, CS.affinity, CS.hyperdrive)); // Big Barrel, Sharp Claws not owned
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH_MOST), 120, "Thick Fur: the comrade lacks Health Up");
+  assert.equal(f.cpu.u8(UNIT + CM_BARREL_CHANCE), 30, "Big Barrel not owned");
+  assert.equal(f.cpu.u8(UNIT + CM_AFFINITY), 70, "Sharp Claws not owned");
+  assert.equal(f.cpu.u32(UNIT + CM_SPEED), 0x3fc80000, "Hyperdrive: owned and known");
+
+  // A unit that isn't a Comrade (by type, then by kind) by the next frame.
+  for (const [at, v] of [
+    [0x1e8, 7],
+    [0x1e9, 1],
+  ] as const) {
+    const g = felyne();
+    g.own("Thick Fur");
+    spawn(g, UNIT, bits(CS.healthUp));
+    g.cpu.setU8(UNIT + at, v);
+    g.questFrame();
+    assert.equal(g.cpu.u16(UNIT + CM_HEALTH_MOST), 120, `+0x${at.toString(16)} ${v}`);
+  }
+
+  // No perk granting a skill: the game's record, nothing noted.
+  const bare = felyne();
+  bare.own("Comrade Attack Up");
+  spawn(bare, UNIT, bits(CS.healthUp));
+  bare.questFrame();
+  assert.equal(bare.cpu.u16(UNIT + CM_HEALTH_MOST), 120);
+
+  // The record fetch answered 0: nothing noted.
+  const none = felyne();
+  none.own("Thick Fur");
+  none.cpu.setU8(UNIT + 0x1e8, 12);
+  none.fetchResult(0);
+  assert.equal(none.record(UNIT), 0);
+  none.cpu.setU16(UNIT + CM_HEALTH_MOST, 120);
+  none.questFrame();
+  assert.equal(none.cpu.u16(UNIT + CM_HEALTH_MOST), 120);
+
+  // Without the comrade's code, the frame does nothing.
+  const lost = felyne({ found: false });
+  lost.own("Thick Fur");
+  lost.cpu.setU16(UNIT + CM_HEALTH_MOST, 120);
+  lost.questFrame();
+  assert.equal(lost.cpu.u16(UNIT + CM_HEALTH_MOST), 120);
+});
+
+test("each comrade unit keeps its own second helpings", () => {
+  const f = felyne();
+  f.own("Thick Fur");
+  spawn(f, UNIT, bits(CS.healthUp), 0x09c84000);
+  spawn(f, OTHER_UNIT, 0, 0x09c85000);
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEALTH_MOST), 144, "the one that knows Health Up");
+  assert.equal(f.cpu.u16(OTHER_UNIT + CM_HEALTH_MOST), 120, "the one the perk taught");
+});
+
+test("a departing quest forgets the last quest's comrades", () => {
+  const f = felyne();
+  f.own("Comrade's Bell");
+  spawn(f, UNIT, bits(CS.faint));
+  f.cpu.setU8(UNIT + CM_STATE, 4);
+  f.questLoad(0);
+  f.cpu.setU16(UNIT + CM_HEAL_TIMER, 14);
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEAL_TIMER), 10, "accepting a quest keeps them");
+  f.questLoad(1);
+  f.cpu.setU16(UNIT + CM_HEAL_TIMER, 14);
+  f.questFrame();
+  assert.equal(
+    f.cpu.u16(UNIT + CM_HEAL_TIMER),
+    14,
+    "departing forgets them, until a record fetch notes them",
+  );
+  spawn(f, UNIT, bits(CS.faint));
+  f.cpu.setU8(UNIT + CM_STATE, 4);
+  f.cpu.setU16(UNIT + CM_HEAL_TIMER, 14);
+  f.questFrame();
+  assert.equal(f.cpu.u16(UNIT + CM_HEAL_TIMER), 10, "noted again at its init");
+});
+
+test("Comrade's Bell on the faint recovery skill: the heal ticks every 10 frames down, 5 resting", () => {
+  const f = felyne();
+  f.own("Comrade's Bell");
+  spawn(f, UNIT, bits(CS.faint));
+  const timer = (state: number, value: number) => {
+    f.cpu.setU8(UNIT + CM_STATE, state);
+    f.cpu.setU16(UNIT + CM_HEAL_TIMER, value);
+    f.questFrame();
+    return f.cpu.u16(UNIT + CM_HEAL_TIMER);
+  };
+  assert.equal(timer(4, 14), 10, "down");
+  assert.equal(timer(4, 9), 9, "down, under 10: left");
+  assert.equal(timer(3, 7), 5, "resting");
+  assert.equal(timer(3, 4), 4, "resting, under 5: left");
+  assert.equal(timer(13, 30), 30, "another state's timer");
+  assert.equal(timer(2, 14), 14, "state 2 only picks");
+
+  const plain = felyne();
+  plain.own("Comrade's Bell");
+  spawn(plain, UNIT, 0);
+  plain.cpu.setU8(UNIT + CM_STATE, 4);
+  plain.cpu.setU16(UNIT + CM_HEAL_TIMER, 14);
+  plain.questFrame();
+  assert.equal(plain.cpu.u16(UNIT + CM_HEAL_TIMER), 14, "the perk taught it: no second helping");
+});
+
+test("Element and Abnormal Status Attack Up on the comrade's own: x1.125 again", () => {
+  const type = 0x09c90000;
+  const value = 0x09c90004;
+  const attack = (f: ReturnType<typeof felyne>, t: number, v: number) => {
+    f.cpu.setU16(type, t);
+    f.cpu.setU16(value, v);
+    assert.equal(f.element(UNIT, type, value), 1, "the game's result");
+    return f.cpu.u16(value);
+  };
+  const f = felyne();
+  f.own("Element Attack Up", "Abnormal Status Up");
+  spawn(f, UNIT, bits(CS.elementUp));
+  assert.equal(attack(f, 0x10, 39), 43, "fire: element up again");
+  assert.equal(attack(f, 0x100, 39), 43, "dragon");
+  assert.equal(attack(f, 2, 39), 39, "poison: Status Up isn't its own");
+  assert.equal(f.elementCalls.length, 3, "the game's call each time");
+
+  const s = felyne();
+  s.own("Abnormal Status Up");
+  spawn(s, UNIT, bits(CS.statusUp));
+  assert.equal(attack(s, 1, 40), 45, "sleep: status up again");
+  assert.equal(attack(s, 0x20, 40), 40, "water: Element Up isn't its own");
+
+  const plain = felyne();
+  plain.own("Element Attack Up");
+  spawn(plain, UNIT, 0);
+  assert.equal(attack(plain, 0x10, 39), 39, "the perk taught it");
+  assert.equal(plain.elementCalls.length, 1);
+});
+
+test("Element Attack Up stacks on Partner in Arms' element too", () => {
+  const f = felyne();
+  const hunter = 0x09c70000;
+  f.own("Partner in Arms", "Element Attack Up");
+  spawn(f, UNIT, bits(CS.elementUp));
+  f.cpu.setU32(UNIT + CM_OWNER, hunter);
+  f.cpu.setU32(UNIT + CM_SKILLS, bits(CS.elementUp)); // as the init copies them
+  f.weaponAnswer((kind) => (kind === 0 ? 80 : 0)); // fire
+  const type = 0x09c90000;
+  const value = 0x09c90004;
+  assert.equal(f.element(UNIT, type, value), 1);
+  assert.equal(f.cpu.u16(type), 0x10);
+  assert.equal(f.cpu.u16(value), 101, "80 x 9/8 = 90, then x 9/8 = 101");
+});
+
+test("Blast Paws on the comrade's own Bomb Strength Up: its strong blasts hit half again", () => {
+  const f = felyne();
+  f.own("Blast Paws");
+  spawn(f, UNIT, bits(CS.bombUp));
+  const ATTACK = 0x09c6a000;
+  const blast = (kind: number, strong: number, owner = UNIT) => {
+    f.cpu.setU8(ATTACK + 0x0d, kind);
+    f.cpu.setU8(ATTACK + 0x0e, 0xff);
+    f.cpu.setU32(ATTACK + 0x10, owner);
+    f.cpu.setU8(ATTACK + 0x8a, strong);
+  };
+  blast(0x37, 1);
+  assert.equal(f.hit(ATTACK, UNIT, 18), 27, "a small bomb's: 18 + 9");
+  blast(0x38, 1);
+  assert.equal(f.hit(ATTACK, UNIT, 60), 90, "a large bomb's: 60 + 30");
+  assert.equal(f.hit(ATTACK, 0, 60), 90, "no attacker: the blast's thrower");
+  assert.equal(f.hit(ATTACK, UNIT, 0), 0, "no damage");
+  blast(0x38, 0);
+  assert.equal(f.hit(ATTACK, UNIT, 40), 40, "not a strong blast");
+  blast(0x29, 1);
+  assert.equal(f.hit(ATTACK, UNIT, 40), 40, "another kind");
+  blast(0x38, 1, OTHER_UNIT);
+  assert.equal(f.hit(ATTACK, 0, 40), 40, "thrown by a comrade we didn't see start");
+  spawn(f, OTHER_UNIT, 0, 0x09c85000);
+  assert.equal(f.hit(ATTACK, OTHER_UNIT, 40), 40, "by one the perk taught");
+  f.cpu.setU8(UNIT + 0x1e8, 7);
+  blast(0x38, 1);
+  assert.equal(f.hit(ATTACK, UNIT, 40), 40, "by a unit that isn't a Comrade");
+});
+
+test("Sticky Paws on the first comrade along's own Rob 'em Blind: steal chances x1.5, with Cat Burglar x3", () => {
+  const disc = [10, 50, 60, 100, 5, 80, 44, 90, 91, 0, 12, 33];
+  const robs = (owned: string[], records: [number, number][]) => {
+    const f = felyne();
+    disc.forEach((v, k) => f.cpu.setU32(f.disc.rob + k * 4, v));
+    f.own(...owned);
+    records.forEach(([flags, skills], i) => {
+      f.cpu.setU8(SAVE_COMRADES + i * RECORD_BYTES, flags);
+      f.cpu.setU32(SAVE_COMRADES + i * RECORD_BYTES + 0x34, skills);
+    });
+    f.questFrame();
+    return disc.map((_, k) => f.cpu.u32(ROB + k * 4));
+  };
+  const rob = bits(CS.rob);
+  const scaled = (n: number) => disc.map((v) => Math.min(Math.floor((v * n) / 2), 90));
+  assert.deepEqual(robs(["Sticky Paws"], [[3, rob]]), scaled(3), "x1.5");
+  assert.deepEqual(robs(["Sticky Paws", "Cat Burglar"], [[3, rob]]), scaled(6), "x3");
+  assert.deepEqual(robs(["Cat Burglar"], [[3, rob]]), scaled(4), "Cat Burglar alone: x2");
+  assert.deepEqual(robs(["Sticky Paws"], [[3, 0]]), disc, "the first along lacks it");
+  assert.deepEqual(
+    robs(
+      ["Sticky Paws"],
+      [
+        [1, rob],
+        [3, rob],
+      ],
+    ),
+    scaled(3),
+    "a record not along is passed over",
+  );
+  assert.deepEqual(
+    robs(
+      ["Sticky Paws"],
+      [
+        [3, 0],
+        [3, rob],
+      ],
+    ),
+    disc,
+    "only the first along brings items back",
+  );
+  assert.deepEqual(robs([], [[3, rob]]), disc, "no perk: the disc's");
 });

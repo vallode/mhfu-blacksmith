@@ -30,8 +30,12 @@
  *   (Comrade's Bell, bit 0x20), which makes the comrade's faint heal timer
  *   tick every 14 frames instead of 20. Rob 'em Blind's steal is rolled
  *   at the quest's end against two EBOOT tables of chances by Fondness tier;
- *   at the init we write them doubled (up to 90%) for Cat Burglar, or back as
- *   the disc has them.
+ *   we write them doubled (up to 90%) for Cat Burglar, or back as the disc
+ *   has them, at the init and each quest frame.
+ * - A perk whose skill the comrade has learned itself stacks: the init's
+ *   record fetch has the comrade's unit in $s0, so each unit's own skills
+ *   the perks would grant are noted, and get a second helping (felyne_frame,
+ *   felyne_hit, the element call below; the numbers are by the code).
  * - The comrade's attack asks `element(comrade, &type, &value)`, which gives
  *   the first element or status skill learned (elements before statuses).
  *   Elemental Claws and Status Claws make that call with only the chosen
@@ -94,6 +98,7 @@ enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 #define CHEF_LEVEL 3   /* +3, 1-9 */
 #define CHEF_MAX_LEVEL 9
 #define COMRADES 13
+#define ACTIVE_COMRADES 3 /* the Active Roster: the first records */
 #define COMRADE_ALONG 0x02  /* +0: the comrade goes on the quest */
 #define COMRADE_LEVEL 0x16  /* level - 1, 0-19 */
 #define COMRADE_XP 0x26     /* u16, up to 10000 */
@@ -104,6 +109,7 @@ enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 #define CM_TARGET 0x1218 /* s16: the target's +0x4AC, -1 for none */
 #define CM_HITBOX 0x121c /* its collision record; the hitzone part is the s16 at +4 */
 #define CS_KINDS (0xffu << CS_FIRE) /* the element and status bits */
+#define ATTACK_ELEMENTS 0x10 /* the attack's type: statuses 1, 2, 4; elements from 0x10 */
 /* The monster: its id, species, hitzone table, statuses (threshold, buildup) and those active. */
 #define MONSTER_ID 0x4ac
 #define ZONE_ROW 10 /* bytes 4-8: fire, water, ice, thunder, dragon */
@@ -281,29 +287,85 @@ static void felyne_first(struct rf_menu *m, u32 k) {
   }
 }
 
-/* The comrade skills owned perks grant. */
-static u32 granted(void) {
-  static const u8 grants[][2] = {
-      {FP_THICK_FUR, CS_HEALTH_UP}, {FP_SHARP_CLAWS, CS_AFFINITY}, {FP_HYPERDRIVE, CS_HYPERDRIVE},
-      {FP_BLAST_PAWS, CS_BOMB_UP},  {FP_BIG_BARREL, CS_BARREL},    {FP_ELEMENT_UP, CS_ELEMENT_UP},
-      {FP_STATUS_UP, CS_STATUS_UP}, {FP_STICKY_PAWS, CS_ROB},      {FP_CAT_BURGLAR, CS_ROB},
-  };
+/* The comrade skill each perk grants, by its bit; Comrade's Bell's is the faint recovery skill. */
+static const u8 grants[][2] = {
+    {FP_THICK_FUR, CS_HEALTH_UP}, {FP_SHARP_CLAWS, CS_AFFINITY}, {FP_HYPERDRIVE, CS_HYPERDRIVE},
+    {FP_BLAST_PAWS, CS_BOMB_UP},  {FP_BIG_BARREL, CS_BARREL},    {FP_ELEMENT_UP, CS_ELEMENT_UP},
+    {FP_STATUS_UP, CS_STATUS_UP}, {FP_STICKY_PAWS, CS_ROB},      {FP_CAT_BURGLAR, CS_ROB},
+    {FP_BELL, CS_FAINT},
+};
+/*
+ * The comrade skills owned perks grant; with `stacking`, only the perks that stack on the skill
+ * when the comrade knows it itself (Cat Burglar's doubled steal stacks on its own).
+ */
+static u32 granted_by(int stacking) {
   u32 bits = 0;
   for (u32 k = 0; k < sizeof grants / sizeof grants[0]; k++) {
+    if (stacking && grants[k][0] == FP_CAT_BURGLAR) continue;
     if (felyne_has(grants[k][0])) bits |= 1u << grants[k][1];
   }
-  /* Comrade's Bell: the skill bit that shortens the comrade's faint heal timer. */
-  if (felyne_has(FP_BELL)) bits |= 0x20;
   return bits;
 }
-/* Rob 'em Blind's chances: doubled (up to 90) for Cat Burglar, else as on the disc. */
+static u32 granted(void) { return granted_by(0); }
+
+/*
+ * A perk whose skill the comrade has learned itself gives it a second helping: the perk's skill
+ * bits it already had, noted per comrade unit at its init (two with Second Comrade).
+ * `pending`: the init's one-off boosts are still to give (the next quest frame, once the init
+ * has set what they scale).
+ */
+#define STACKED_UNITS 4
+static struct {
+  u8 *unit;
+  u32 skills;
+  u32 pending;
+} stacked[STACKED_UNITS];
+static u32 stacked_next;
+static void stack_note(u8 *unit, u32 skills) {
+  u32 at = stacked_next;
+  for (u32 k = 0; k < STACKED_UNITS; k++) {
+    if (stacked[k].unit == unit) at = k;
+  }
+  if (at == stacked_next) stacked_next = (stacked_next + 1) % STACKED_UNITS;
+  stacked[at].unit = unit;
+  stacked[at].skills = skills;
+  stacked[at].pending = skills != 0;
+}
+/* The skills a comrade unit gets a second helping of: 0 for one we didn't see start. */
+static u32 stacked_skills(const u8 *unit) {
+  if (!unit) return 0;
+  for (u32 k = 0; k < STACKED_UNITS; k++) {
+    if (stacked[k].unit == unit) return stacked[k].skills;
+  }
+  return 0;
+}
+static int stacks_on(const u8 *unit, u32 skill) { return (stacked_skills(unit) >> skill) & 1; }
+
+/*
+ * Rob 'em Blind's chances: doubled for Cat Burglar, and half again for Sticky Paws when the
+ * comrade bringing items back (the first Active one along) knows Rob 'em Blind itself; at most
+ * 90, else as on the disc.
+ */
 #define ROB_CHANCES 12
+#define ROB_MOST 90
+static u32 rob_scale(void) {
+  u32 scale = felyne_has(FP_CAT_BURGLAR) ? 4 : 2; /* in halves */
+  if (!felyne_has(FP_STICKY_PAWS)) return scale;
+  for (u32 i = 0; i < ACTIVE_COMRADES; i++) {
+    const u8 *r = comrade(i);
+    if (!(r[0] & COMRADE_ALONG)) continue;
+    if ((*(const u32 *)(r + COMRADE_SKILLS) >> CS_ROB) & 1) scale += scale / 2;
+    break;
+  }
+  return scale;
+}
 static void rob_chances(void) {
   if (!rf_felyne_rob_disc) return;
-  const int burglar = felyne_has(FP_CAT_BURGLAR);
+  const u32 scale = rob_scale();
   for (u32 k = 0; k < ROB_CHANCES; k++) {
     const u32 disc = rf_felyne_rob_disc[k];
-    rf_felyne_rob[k] = burglar ? (disc * 2 > 90 ? 90 : disc * 2) : disc;
+    const u32 want = scale == 2 ? disc : (disc * scale / 2 > ROB_MOST ? ROB_MOST : disc * scale / 2);
+    if (rf_felyne_rob[k] != want) rf_felyne_rob[k] = want;
   }
 }
 static u8 comrade_copy[FELYNE_BYTES] __attribute__((aligned(4)));
@@ -380,17 +442,53 @@ static int partner(const u8 *c, u16 *type, s16 *value) {
 }
 static u8 claws_turn;
 
+/* The attack's element or status: Partner in Arms', or the game's call with only the Claws' bit. */
+static void felyne_element(struct rf_menu *m, u8 *c) {
+  const u32 *a = m->args;
+  if (felyne_has(FP_PARTNER)) {
+    u16 type;
+    s16 value;
+    if (partner(c, &type, &value)) {
+      m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
+      *(u16 *)a[1] = type;
+      *(s16 *)a[2] = value;
+      m->handled = 1;
+      return;
+    }
+  }
+  const int element = felyne_has(FP_ELEMENTAL_CLAWS), status = felyne_has(FP_STATUS_CLAWS);
+  if (!element && !status) return;
+  const u8 *target = comrade_target(c);
+  if (!target) return;
+  s32 bit = -1;
+  if (element && status) claws_turn ^= 1;
+  if (element && (!status || claws_turn)) bit = weakest_element(c, target);
+  if (bit < 0 && status) bit = weakest_status(target);
+  if (bit < 0 && element) bit = weakest_element(c, target);
+  if (bit < 0) return;
+  u32 *skills = (u32 *)(c + CM_SKILLS);
+  const u32 had = *skills;
+  *skills = (had & ~CS_KINDS) | (1u << bit);
+  m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
+  *skills = had;
+  m->handled = 1;
+}
+
 /* The comrade's calls: its record at the init, its attack's element, the post-quest update. */
 static void felyne_comrade_call(struct rf_menu *m, u32 k) {
   const u32 *a = m->args;
   if (k == 0) {
-    /* The record the comrade starts from: a copy with the granted skills. */
+    /* The record the comrade starts from: a copy with the granted skills. Its unit is $s0. */
     rob_chances();
     const u32 bits = granted();
-    if (!bits) return;
+    if (!bits) {
+      stack_note(m->s0, 0);
+      return;
+    }
     const u8 *record = (const u8 *)rf_forward(m, a[0], a[1], a[2], a[3]);
     m->handled = 1;
     m->result = (s32)record;
+    stack_note(m->s0, record ? *(const u32 *)(record + COMRADE_SKILLS) & granted_by(1) : 0);
     if (!record) return;
     for (u32 b = 0; b < FELYNE_BYTES; b++) comrade_copy[b] = record[b];
     *(u32 *)(comrade_copy + COMRADE_SKILLS) |= bits;
@@ -399,33 +497,17 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
     /* The attack's element or status: the game's call, with only the chosen skill's bit. */
     u8 *c = (u8 *)a[0];
     if (!c) return;
-    if (felyne_has(FP_PARTNER)) {
-      u16 type;
-      s16 value;
-      if (partner(c, &type, &value)) {
-        m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
-        *(u16 *)a[1] = type;
-        *(s16 *)a[2] = value;
-        m->handled = 1;
-        return;
-      }
+    felyne_element(m, c);
+    /* A second helping of Element or Abnormal Status Attack Up: x1.125 again. */
+    if (!stacks_on(c, CS_ELEMENT_UP) && !stacks_on(c, CS_STATUS_UP)) return;
+    if (!m->handled) {
+      m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
+      m->handled = 1;
     }
-    const int element = felyne_has(FP_ELEMENTAL_CLAWS), status = felyne_has(FP_STATUS_CLAWS);
-    if (!element && !status) return;
-    const u8 *target = comrade_target(c);
-    if (!target) return;
-    s32 bit = -1;
-    if (element && status) claws_turn ^= 1;
-    if (element && (!status || claws_turn)) bit = weakest_element(c, target);
-    if (bit < 0 && status) bit = weakest_status(target);
-    if (bit < 0 && element) bit = weakest_element(c, target);
-    if (bit < 0) return;
-    u32 *skills = (u32 *)(c + CM_SKILLS);
-    const u32 had = *skills;
-    *skills = (had & ~CS_KINDS) | (1u << bit);
-    m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
-    *skills = had;
-    m->handled = 1;
+    /* element() writes type and value 0 first, so with neither there's 0 to scale. */
+    const u16 type = *(const u16 *)a[1];
+    s16 *value = (s16 *)a[2];
+    if (stacks_on(c, type >= ATTACK_ELEMENTS ? CS_ELEMENT_UP : CS_STATUS_UP)) *value = (s16)(*value * 9 / 8);
   } else if (k == 2) {
     /* The comrades' training at home: what it gave, again. */
     if (!felyne_has(FP_DRILL)) return;
@@ -460,6 +542,121 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
       rf_call8(rf_felyne_unlock, a[0], 0, 0, 0, 0, 0, 0, 0);
     }
   }
+}
+
+/*
+ * The comrade unit's fields the second helpings change (game_task EU): its health (+0x2E4), the
+ * most (+0x41E) and the gauge's (+0x1142), which the init sets x1.2 for Health Up; its speed
+ * (+0x11D0, a float the init sets x1.25 for Hyperdrive); the chances by its fighting style the
+ * init writes (EU 0x09A87F28), in percent: a large barrel bomb for Large Barrel-Bomb (+0x1207)
+ * and a critical hit for Affinity Attack (+0x1209). Its state (+0x120C): 3 resting with health
+ * left, 4 down, in which the faint recovery skill resets its heal timer (+0x15FC) to 7 frames, not
+ * 10, and 14, not 20 (state 2 picks one, EU 0x09A77F84).
+ */
+#define CM_HEALTH 0x2e4
+#define CM_HEALTH_MOST 0x41e
+#define CM_HEALTH_GAUGE 0x1142
+#define CM_SPEED 0x11d0
+#define CM_BARREL_CHANCE 0x1207
+#define CM_AFFINITY 0x1209
+#define CM_STATE 0x120c
+#define CM_RESTING 3
+#define CM_DOWN 4
+#define CM_HEAL_TIMER 0x15fc
+/* The heal timer with the skill's x0.7 twice: 10 frames down, 5 resting. */
+#define HEAL_DOWN_TWICE 10
+#define HEAL_RESTING_TWICE 5
+#define CHANCE_MOST 100
+
+/* v * 6 / 5 for a health, at most an s16's. */
+static void health_up(u8 *c, u32 at) {
+  s16 *v = (s16 *)(c + at);
+  const s32 up = *v * 6 / 5;
+  *v = (s16)(up > 0x7fff ? 0x7fff : up);
+}
+/* A positive float's bits times 1.25, without the FPU. */
+static u32 times_five_quarters(u32 bits) {
+  u32 exponent = bits & 0x7f800000;
+  if (!exponent || exponent == 0x7f800000) return bits;
+  u32 mantissa = ((bits & 0x7fffff) | 0x800000) * 5 / 4;
+  if (mantissa >= 0x1000000) mantissa >>= 1, exponent += 0x800000;
+  return (bits & 0x80000000) | exponent | (mantissa & 0x7fffff);
+}
+static void chance_twice(u8 *c, u32 at) {
+  const u32 twice = c[at] * 2u;
+  c[at] = (u8)(twice > CHANCE_MOST ? CHANCE_MOST : twice);
+}
+static int comrade_unit(const u8 *c) {
+  return rf_in_ram_words(c) && c[UNIT_KIND] == 0 && c[UNIT_TYPE] == TYPE_COMRADE;
+}
+
+/* Each quest frame: the steal's chances, and each stacked comrade's second helpings. */
+static void felyne_frame(u8 *hud) {
+  (void)hud;
+  if ((u32)rf_felyne_comrade != 1) return;
+  rob_chances();
+  for (u32 k = 0; k < STACKED_UNITS; k++) {
+    u8 *c = stacked[k].unit;
+    const u32 skills = stacked[k].skills;
+    if (!skills || !comrade_unit(c)) continue;
+    if (stacked[k].pending) {
+      /* The init's: x1.2 health again, x1.25 speed again, the chances twice. */
+      stacked[k].pending = 0;
+      if ((skills >> CS_HEALTH_UP) & 1) {
+        health_up(c, CM_HEALTH_MOST);
+        health_up(c, CM_HEALTH);
+        health_up(c, CM_HEALTH_GAUGE);
+      }
+      if ((skills >> CS_HYPERDRIVE) & 1) {
+        u32 *speed = (u32 *)(c + CM_SPEED);
+        *speed = times_five_quarters(*speed);
+      }
+      if ((skills >> CS_BARREL) & 1) chance_twice(c, CM_BARREL_CHANCE);
+      if ((skills >> CS_AFFINITY) & 1) chance_twice(c, CM_AFFINITY);
+    }
+    /* Resting or down, the heal timer the skill resets to 7 or 14 frames ticks every 5 or 10. */
+    if (!((skills >> CS_FAINT) & 1)) continue;
+    const u8 state = c[CM_STATE];
+    const s16 most = state == CM_DOWN ? HEAL_DOWN_TWICE : state == CM_RESTING ? HEAL_RESTING_TWICE : 0;
+    s16 *timer = (s16 *)(c + CM_HEAL_TIMER);
+    if (most && *timer > most) *timer = most;
+  }
+}
+
+/*
+ * A comrade's bomb blast (game_task EU 0x09B810E0 sets it up): its kind (+0x0D, 0x37 or 0x38 for
+ * a small or large bomb's), who threw it (+0x10, rf_hit_by) and whether Bomb Strength Up made it
+ * stronger (+0x8A, from the bomb's +0xE0; x1.5 on the hit). A second helping: half the hit again.
+ */
+#define BLAST_KIND 0x0d
+#define BLAST_SMALL 0x37
+#define BLAST_LARGE 0x38
+#define BLAST_STRONG 0x8a
+static void felyne_hit(u8 *arg) {
+  const struct rf_hit *h = (const struct rf_hit *)arg;
+  if ((u32)rf_felyne_comrade != 1 || !h->attack || !h->monster || h->damage <= 0) return;
+  const u8 kind = h->attack[BLAST_KIND];
+  if ((kind != BLAST_SMALL && kind != BLAST_LARGE) || h->attack[BLAST_STRONG] != 1) return;
+  const u8 *by = rf_hit_by(h);
+  if (!comrade_unit(by) || !stacks_on(by, CS_BOMB_UP)) return;
+  const u32 part = *(const u16 *)(h->hitbox + RF_HITBOX_PART) & 7;
+  *(s16 *)(h->monster + RF_HIT_PART_DAMAGE + part * 2) += (s16)((h->damage + 1) / 2);
+}
+
+static void stack_forget(void) {
+  for (u32 k = 0; k < STACKED_UNITS; k++) stacked[k].unit = 0, stacked[k].skills = 0, stacked[k].pending = 0;
+}
+/* A quest departing: its comrades are noted afresh, none carried from the last quest's units. */
+static void felyne_load(u8 *arg) {
+  const struct rf_load *load = (const struct rf_load *)arg;
+  if (load && load->phase == RF_LOAD_DEPART) stack_forget();
+}
+
+static void felyne_init(void) {
+  stack_forget();
+  rf_on(RF_HOOK_QUEST_LOAD, felyne_load);
+  rf_on(RF_HOOK_QUEST_FRAME, felyne_frame);
+  rf_on(RF_HOOK_HIT, felyne_hit);
 }
 
 /* A chef's XP for a meal: the first working chef's counts the meal eaten (the chef route's gate). */
