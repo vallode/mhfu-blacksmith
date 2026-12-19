@@ -314,7 +314,7 @@ const TRAINING_POOL: PactPool = [
     [...TIED_POOL[0]![0]!, { id: 884, type: 0xff, amount: 3, name: "Kut-Ku Coin" }],
     TIED_POOL[0]![1]!,
     [...TIED_POOL[0]![2]!, { id: 925, type: 0xff, amount: 1, name: "Blackbelt Ticket" }],
-    [{ id: 40, type: 5, amount: 1, name: "Bone Kris" }],
+    [{ id: 40, type: 5, amount: 1, name: "Bone Kris", materials: [205] }], // the Tigrex's
   ],
   [[], [], [], []],
   [[], [], [], []],

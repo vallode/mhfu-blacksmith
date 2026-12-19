@@ -140,17 +140,15 @@ static u32 draw_entry(u32 k, const rf_span *s, int where) {
 }
 
 /*
- * A piece for offer k: from where the card wants it (`from`), or where
- * there's none, the quest's others, then any that fits. NONE if there's none.
+ * A piece for offer k: from where the card wants it (`from`), or where the
+ * quest's own parts or the rest of it has none, the other. NONE if there's
+ * none: a card that wants the quest's own never pays any piece instead.
  */
 static u32 choose_piece(u32 k) {
   const rf_span *s = span(band, EQUIPMENT_KIND);
-  u32 v = NONE;
-  if (from != FROM_ANY) {
-    v = draw_entry(k, s, from);
-    if (v == NONE) v = draw_entry(k, s, from == FROM_PARTS ? FROM_REST : FROM_PARTS);
-  }
-  return v == NONE ? draw_entry(k, s, FROM_ANY) : v;
+  const u32 v = draw_entry(k, s, from);
+  if (v != NONE || from == FROM_ANY) return v;
+  return draw_entry(k, s, from == FROM_PARTS ? FROM_REST : FROM_PARTS);
 }
 
 /* Whether the quest has an item in `grade` that no other offer gives. */

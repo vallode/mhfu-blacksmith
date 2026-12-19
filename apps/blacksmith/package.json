@@ -27,10 +27,11 @@
     "next": "^15.5.29",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "satori": "0.64.3",
+    "satori": "0.12.2",
     "tailwind-merge": "^3.7.3",
     "three": "^0.187.0",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.15",
+    "yoga-wasm-web": "0.3.3"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",

@@ -29,10 +29,11 @@
  * Until the pact is sealed it's held, at both calls, which come through
  * hook 8: the quest start's spawn runs with the copy's list ended after the
  * quest's own record, and the per-frame call with track 1's "load
- * requested" byte set. Sealed with the pact,
- * the byte is cleared and the game loads and spawns it as it would any
- * second monster; without, the track is emptied. The pact's own readings of
- * the quest's monsters leave it out until it's out (large_records).
+ * requested" byte set. Sealed with the pact, it's let out at the next
+ * per-frame call by the game's spawn, the call the quest start's spawn
+ * makes for each monster on its list (added_spawn); without, the track is
+ * emptied. The pact's own readings of the quest's monsters leave it out
+ * until it's out (large_records).
  *
  * What the game can hold at once is the disc's own quests on the map: two
  * monsters out at once need the same overlay or one of them none, and the
@@ -50,6 +51,12 @@ __attribute__((weak)) extern const u8 rf_pact_added[];
 __attribute__((weak)) extern const u32 rf_pact_tracks_fn[];
 /* The quest start's spawn of the first wave (src/patches/pact-added.ts, findStartSpawnCall), or 0 where it wasn't found. */
 __attribute__((weak)) extern const u32 rf_pact_start_fn[];
+/*
+ * spawn(monsters, record), EU game_task 0x09AB2958 (src/patches/overrun.ts,
+ * findSpawn), which lets the Added monster out, and Infested's small
+ * monsters; 0 where it wasn't found.
+ */
+__attribute__((weak)) extern const u32 rf_pact_spawn_fn[];
 /* Where the quest loader decrypts with buffer 0. */
 __attribute__((weak)) extern u8 rf_pact_default_buf[];
 
@@ -98,6 +105,8 @@ static struct {
   u8 weight; /* 2 or 3, its pact's */
   u8 pending; /* a departing load is under way */
   u8 seen;    /* this quest's window was decided (new_quest): its state is this quest's */
+  u8 spawn;   /* sealed, and not out yet: the next per-frame calls let it out (added_spawn) */
+  u16 waited; /* per-frame calls it has waited for track 0's monster's slot */
 } added;
 /* The copy of the tables: waves, the first wave's preload list and its two records. */
 static u32 added_tables[WAVES_MAX * 4 + 4];
@@ -412,8 +421,10 @@ static void added_load(u8 *arg) {
   if (l->quest[RF_QUEST_LOADER_STEP]) return; /* a load under way */
   added.phase = ADDED_NONE;
   added.seen = 0;
+  added.spawn = 0;
   added.pending = l->phase == RF_LOAD_DEPART && added_data() && rf_pact_tracks_fn && rf_pact_tracks_fn[0] &&
-                  rf_pact_start_fn && rf_pact_start_fn[0] && rf_pact_default_buf;
+                  rf_pact_start_fn && rf_pact_start_fn[0] && rf_pact_spawn_fn && rf_pact_spawn_fn[0] &&
+                  rf_pact_default_buf;
 }
 
 /* Track 1 is the Added monster's, still to come. */
@@ -421,12 +432,13 @@ static int added_track(u8 *quest) {
   return *(u8 **)(quest + T1_RECORD) == ADDED_RECORD && quest[T1_COUNT] == 1 && !quest[T1_CURRENT];
 }
 
-/* Sealed with the pact: let out, and its hunt the second goal. */
+/* Sealed with the pact: let out at the next per-frame calls (added_spawn), and its hunt the second goal. */
 static void added_release(u8 *q) {
   u8 *quest = q + HUD_QUEST;
   if (added.phase != ADDED_HELD || !added_track(quest)) return;
   added.phase = ADDED_OUT;
-  quest[T1_REQUESTED] = 0;
+  added.spawn = 1;
+  added.waited = 0;
   for (u32 g = HUD_QUEST + QUEST_GOALS; g <= Q_GOALS_SET; g += Q_GOALS_SET - (HUD_QUEST + QUEST_GOALS)) {
     *(u32 *)(q + g + 8) = GOAL_USED | GOAL_HUNT;
     *(u16 *)(q + g + 12) = added.em;
@@ -460,6 +472,39 @@ static void added_start(struct rf_menu *c) {
   *em = was;
 }
 
+/*
+ * Track 0's monster's slot: the spawn gives a large monster the first free
+ * slot, and the tracks' calls look for each track's monster in its own (0
+ * and 1). So while track 0's is still to come, it waits, two minutes at
+ * most (a quest whose monster comes later); with none to come, it may
+ * take slot 0.
+ */
+#define ADDED_WAIT 3600
+#define T0_COUNT (QUEST_TRACK + 0x1e)
+#define T0_CURRENT (QUEST_TRACK + 0x1f)
+
+/*
+ * Lets the sealed Added monster out, through the game's spawn, as the quest
+ * start's spawn lets a quest's second monster out. Not by clearing track 1's
+ * "load requested" byte for the per-frame call: that sets a monster up as a
+ * later wave, and one let out that way froze the game as it came into the
+ * hunter's area (drawing from memory that wasn't its own). Once it's out,
+ * the per-frame call finds it in its slot and leaves track 1 be.
+ */
+static void added_spawn(u8 *quest) {
+  if (!added_track(quest)) {
+    added.spawn = 0; /* the tables were rewritten since: nothing to let out */
+    return;
+  }
+  quest[T1_REQUESTED] = 1; /* the per-frame call stays off it */
+  u8 *manager = *rf_monsters;
+  if (!rf_in_ram_words(manager)) return;
+  u8 **slots = (u8 **)(manager + MANAGER_MONSTERS);
+  if (!slots[0] && quest[T0_CURRENT] < quest[T0_COUNT] && ++added.waited < ADDED_WAIT) return;
+  u8 *unit = ((u8 * (*)(u8 *, u8 *))rf_pact_spawn_fn[0])(manager, ADDED_RECORD);
+  if (unit) added.spawn = 0; /* else no free slot: again next frame */
+}
+
 /* The per-frame track call and the quest start's spawn (hook 8): held until the pact is sealed. */
 static void added_call(u8 *arg) {
   struct rf_menu *c = (struct rf_menu *)arg;
@@ -469,8 +514,12 @@ static void added_call(u8 *arg) {
     return;
   }
   if (!rf_pact_tracks_fn || !rf_pact_tracks_fn[0] || c->game != (const void *)rf_pact_tracks_fn[0]) return;
-  if (added.phase != ADDED_HELD) return;
   u8 *quest = (u8 *)c->args[0];
+  if (added.phase == ADDED_OUT && added.spawn) {
+    if (rf_in_ram_words(quest)) added_spawn(quest);
+    return;
+  }
+  if (added.phase != ADDED_HELD) return;
   if (!rf_in_ram_words(quest) || !added_track(quest)) {
     added.phase = ADDED_NONE; /* the tables were rewritten after it was added */
     return;

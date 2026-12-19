@@ -140,7 +140,7 @@ static const char *const talks[TALKS][PAGES] = {
      "~C05whetstone.vallode.com~C00",
      0},
     {"Did you know?\n"
-     "You can change 28\n"
+     "You can change 29\n"
      "Whetstone settings\n"
      "in game, from the\n"
      "START menu.",
@@ -153,7 +153,7 @@ static const char *const talks[TALKS][PAGES] = {
      0,
      0},
     {"Did you know?\n"
-     "2,559 tests keep\n"
+     "2,627 tests keep\n"
      "Whetstone from\n"
      "breaking.",
      0,

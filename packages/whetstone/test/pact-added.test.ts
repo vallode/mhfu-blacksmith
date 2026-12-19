@@ -19,6 +19,7 @@ import {
   setInfest,
   HEADER,
   LARGE,
+  MANAGER,
   QUEST,
   quest,
   offers,
@@ -35,6 +36,11 @@ const ADDED = /^Added monster/;
 const TRACKS = 0x0886a648;
 /** The quest start's spawn, as findStartSpawnCall gives it on EU. */
 const START = 0x08871bc4;
+/** The game's spawn, spawn(monsters, record), as findSpawn gives it on EU. */
+const SPAWN = 0x09ab2958;
+/** The monster manager's unit slots, and where the stubbed spawn puts its units. */
+const SLOTS = MANAGER + 0x1220;
+const UNIT = 0x090f0000;
 const BUF = 0x09e80000;
 const LOAD = 0x09c50000;
 /** The quest object's tracks: track 1's record pointers, species, count, current and "load requested". */
@@ -42,6 +48,10 @@ const T0 = QUEST + 0x768;
 const T1 = QUEST + 0x794;
 const T1_COUNT = T1 + 0x1e;
 const T1_REQUESTED = T1 + 0x25;
+const T0_COUNT = T0 + 0x1e;
+const T0_CURRENT = T0 + 0x1f;
+/** The calls the Added monster waits for track 0's monster's slot (ADDED_WAIT in pact-added.c). */
+const ADDED_WAIT = 3600;
 const GOAL_COUNT = QUEST + 0x67c;
 
 const MAP = 3;
@@ -100,11 +110,37 @@ function addedQuest(
   t: AddedTables | null = tables(),
   others?: { rf_endless_on?: number; rf_overrun_on?: number },
 ) {
-  setAdded(t && { data: encodeAdded(t), tracks: TRACKS, start: START, buf: BUF, others });
+  setAdded(
+    t && { data: encodeAdded(t), tracks: TRACKS, start: START, spawn: SPAWN, buf: BUF, others },
+  );
   const q = quest();
   setAdded(null);
+  stubSpawn(q);
   return q;
 }
+
+/**
+ * The game's spawn, stubbed: the records it was asked for, each let out into
+ * the first free slot, as the game's does; none while `free` says no slot is.
+ */
+function stubSpawn(q: Quest, free = () => true) {
+  const asked: number[] = [];
+  q.cpu.native.set(SPAWN, () => {
+    assert.equal(q.cpu.reg[4]! >>> 0, MANAGER, "the monster manager");
+    asked.push(q.cpu.reg[5]! >>> 0);
+    if (!free()) return 0;
+    for (let k = 0; k < 20; k++) {
+      if (q.cpu.u32(SLOTS + k * 4)) continue;
+      q.cpu.setU32(SLOTS + k * 4, UNIT + k * 0x100);
+      return UNIT + k * 0x100;
+    }
+    return 0;
+  });
+  return asked;
+}
+
+/** The quest's own monster out in slot 0, as the quest start's spawn lets it out. */
+const ownOut = (q: Quest) => q.cpu.setU32(SLOTS, UNIT);
 
 interface Setup {
   id?: number;
@@ -337,10 +373,12 @@ test("the quest start's spawn leaves the Added monster out, and track 1 keeps it
   assert.deepEqual(spawned, [LARGE], "the quest's own monster alone");
   assert.equal(q.called(), 1, "the game's result");
   assert.equal(q.cpu.u16(q.cpu.u32(T1)), em, "its record is back for track 1");
-  // Sealed with the pact, the per-frame call lets it out.
+  // Sealed with the pact, the per-frame call lets it out through the game's spawn.
+  const asked = stubSpawn(q);
+  ownOut(q);
   take(q, penalty(ADDED));
   trackCall(q);
-  assert.equal(q.cpu.u8(T1_REQUESTED), 0);
+  assert.deepEqual(asked, [q.cpu.u32(T1)]);
 });
 
 test("not taken before the quest start's spawn, the Added monster is still left out", () => {
@@ -370,13 +408,18 @@ test("the quest start's spawn is the game's own where no Added monster is held",
   assert.equal(startSpawn(q, 0x08871000).handled, false);
 });
 
-test("the Added monster sealed is let out and joins the goals", () => {
+test("the Added monster sealed is let out by the game's spawn, not the per-frame call, and joins the goals", () => {
   const q = addedQuest();
   offering(q);
   const em = q.cpu.u8(T1 + 0x14);
+  const asked = stubSpawn(q);
+  ownOut(q);
   take(q, penalty(ADDED));
-  trackCall(q);
-  assert.equal(q.cpu.u8(T1_REQUESTED), 0, "let out");
+  assert.deepEqual(asked, [], "not before the per-frame call");
+  assert.equal(trackCall(q), false, "the game's call goes on");
+  assert.deepEqual(asked, [q.cpu.u32(T1)], "its record, to the game's spawn");
+  assert.equal(q.cpu.u32(SLOTS + 4), UNIT + 0x100, "out in slot 1, track 1's");
+  assert.equal(q.cpu.u8(T1_REQUESTED), 1, "the per-frame call keeps off it");
   assert.equal(q.cpu.u8(T1_COUNT), 1);
   for (const at of [0x730, 0x740]) {
     assert.equal(q.cpu.u32(QUEST + at), 0x11);
@@ -386,7 +429,85 @@ test("the Added monster sealed is let out and joins the goals", () => {
   // The quest's details list it.
   for (let k = 0; k < 5; k++) q.frame();
   trackCall(q);
-  assert.equal(q.cpu.u8(T1_REQUESTED), 0, "and stays out");
+  assert.equal(asked.length, 1, "let out once");
+  assert.equal(q.cpu.u8(T1_REQUESTED), 1);
+});
+
+test("sealed, it waits for the quest's own monster to take slot 0, two minutes at most", () => {
+  // Still to come: it waits, and comes out once the quest's own is out.
+  let q = addedQuest();
+  offering(q);
+  let asked = stubSpawn(q);
+  take(q, penalty(ADDED));
+  for (let k = 0; k < 5; k++) trackCall(q);
+  assert.deepEqual(asked, [], "track 0's monster isn't out yet");
+  assert.equal(q.cpu.u8(T1_REQUESTED), 1, "held meanwhile");
+  ownOut(q);
+  trackCall(q);
+  assert.equal(asked.length, 1);
+  assert.equal(q.cpu.u32(SLOTS + 4), UNIT + 0x100, "in slot 1");
+  // Never out: let out after the wait anyway.
+  q = addedQuest();
+  offering(q);
+  asked = stubSpawn(q);
+  take(q, penalty(ADDED));
+  for (let k = 1; k < ADDED_WAIT; k++) trackCall(q);
+  assert.deepEqual(asked, [], "not before the wait is up");
+  trackCall(q);
+  assert.equal(asked.length, 1, "after it");
+  // Track 0 has none to come: out at once, slot 0 free.
+  q = addedQuest();
+  offering(q);
+  asked = stubSpawn(q);
+  q.cpu.setU8(T0_CURRENT, q.cpu.u8(T0_COUNT));
+  take(q, penalty(ADDED));
+  trackCall(q);
+  assert.equal(asked.length, 1);
+});
+
+test("sealed with no free slot, it's tried again at the next per-frame call", () => {
+  const q = addedQuest();
+  offering(q);
+  let free = false;
+  const asked = stubSpawn(q, () => free);
+  ownOut(q);
+  take(q, penalty(ADDED));
+  trackCall(q);
+  assert.equal(asked.length, 1);
+  assert.equal(q.cpu.u8(T1_REQUESTED), 1, "still held from the per-frame call");
+  free = true;
+  trackCall(q);
+  trackCall(q);
+  assert.equal(asked.length, 2, "out at the second try, and then left be");
+});
+
+test("sealed, it isn't let out where the tables were rewritten, nor without the monster manager", () => {
+  // Another feature's tables on track 1 since: given up.
+  let q = addedQuest();
+  offering(q);
+  let asked = stubSpawn(q);
+  ownOut(q);
+  take(q, penalty(ADDED));
+  const rec = q.cpu.u32(T1);
+  q.cpu.setU32(T1, 0x09a00000);
+  q.cpu.setU8(T1_REQUESTED, 0);
+  trackCall(q);
+  q.cpu.setU32(T1, rec);
+  trackCall(q);
+  assert.deepEqual(asked, []);
+  assert.equal(q.cpu.u8(T1_REQUESTED), 0, "left alone");
+  // No monster manager this frame: tried again once there is one.
+  q = addedQuest();
+  offering(q);
+  asked = stubSpawn(q);
+  ownOut(q);
+  take(q, penalty(ADDED));
+  q.cpu.setU32(0x09c121b0, 0);
+  trackCall(q);
+  assert.deepEqual(asked, []);
+  q.cpu.setU32(0x09c121b0, MANAGER);
+  trackCall(q);
+  assert.equal(asked.length, 1);
 });
 
 test("not taken, the Added monster's track is emptied", () => {
@@ -464,15 +585,20 @@ test("Capture or nothing comes beside it only where it can be captured", () => {
 
 test("no Added monster without its tables, its track call or its start spawn", () => {
   neverAdded(addedQuest(null));
-  setAdded({ data: encodeAdded(tables()), tracks: 0, start: START, buf: BUF });
+  setAdded({ data: encodeAdded(tables()), tracks: 0, start: START, spawn: SPAWN, buf: BUF });
   const q = quest();
   setAdded(null);
   neverAdded(q);
   // Nor without the quest start's spawn, where it would come out unheld.
-  setAdded({ data: encodeAdded(tables()), tracks: TRACKS, start: 0, buf: BUF });
+  setAdded({ data: encodeAdded(tables()), tracks: TRACKS, start: 0, spawn: SPAWN, buf: BUF });
   const r = quest();
   setAdded(null);
   neverAdded(r);
+  // Nor without the game's spawn, which lets it out.
+  setAdded({ data: encodeAdded(tables()), tracks: TRACKS, start: START, spawn: 0, buf: BUF });
+  const s = quest();
+  setAdded(null);
+  neverAdded(s);
 });
 
 test("no Added monster on a training, Challenge or unranked quest", () => {
@@ -559,7 +685,7 @@ test("Infested isn't offered beside a held Added monster, whose room its small m
     r[4] = 3;
     return { stage, species: [BULLFANGO], records: [r] };
   };
-  setAdded({ data: encodeAdded(t), tracks: TRACKS, start: START, buf: BUF });
+  setAdded({ data: encodeAdded(t), tracks: TRACKS, start: START, spawn: SPAWN, buf: BUF });
   setInfest({
     data: encodeInfest(new Map([[ROAM_MAP, [donor(CAMP + 1), donor(CAMP + 2)]]]), new Map()),
     spawn: 0x09ab2958,

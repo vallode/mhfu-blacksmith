@@ -34,6 +34,13 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
+      # From 0.64, satori shapes text with harfbuzzjs, whose loader looks for
+      # its hb.wasm at self.location, which a Cloudflare Worker hasn't got,
+      # and satori/standalone takes no way to hand it one: every card the
+      # site's Worker draws failed (apps/blacksmith/src/cloudflare/worker.ts).
+      # 0.64 also replaced Yoga and its layout defaults. Upgrade it by hand.
+      - dependency-name: satori
+      - dependency-name: yoga-wasm-web
 
   - package-ecosystem: github-actions
     directory: /

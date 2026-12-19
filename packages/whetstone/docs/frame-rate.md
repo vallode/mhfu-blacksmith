@@ -1,0 +1,211 @@
+# Frame rate
+
+## 60 FPS
+
+`camera.frames60` (off by default; "60 FPS" in the START menu's Camera tab): a
+frame is drawn between each two of the game's, so hunters, monsters and the
+camera move 60 times a second. The game itself runs as it did, 30 times a
+second: its timers, speeds, hitboxes and online play are untouched, which is
+why this is safe where the usual 60 FPS cheats aren't (below). It's meant for
+emulators only. A PSP draws most scenes with little time to spare and can't
+draw them twice: there the setting does nothing most of the time (it rests,
+below), and when it does draw an in-between frame the PSP can show it torn,
+partly the frame after (nothing waits for the GE, below).
+
+What it costs: the game's own frames reach the screen one vblank (16.7 ms)
+later than they did, as the in-between frame takes the vblank they had. What
+stays at 30: anything that isn't in a matrix, so the HUD, text, most particles
+and effects drawn as flat quads, and scrolling textures.
+
+### What the game does
+
+Found in the EU EBOOT and in savestates' memory (EU addresses):
+
+- A vblank handler (`0x08859188`) counts vblanks (`0x08A62C48`) and wakes the
+  main thread at every second one, if the thread has reached its sleep: 30
+  frames a second, and fewer when a frame takes longer.
+- The graphics object (`*0x08A62C40`) holds two display list buffers of 256 KB
+  (`+0x198`, `+0x40198`) and builds a frame in the one its `+4` names, as about
+  twenty layers chained by jumps from a table of heads (`+8`, `0xA0` bytes a
+  buffer). The last jump goes to a static list that ends the frame.
+- The frame's start (`0x088590B0`, called only from the main loop) waits for
+  the GE to finish the list it has, shows that list's framebuffer at the next
+  vblank (`0x088592A8`), sleeps until woken, then swaps the buffers
+  (`0x08859224`): it queues one of two small lists that clear a framebuffer
+  and point the GE at it (`0x0899CD34`, `0x30` bytes each; they differ only in
+  their first word, the framebuffer), waits for it, and queues the list built
+  last frame. So a list is drawn a frame after it's built and seen a frame
+  after that, and at the swap the last two lists are both whole in memory.
+- Models are skinned by the GE. A list holds each model's bone matrices, and
+  each prop's world matrix, with the camera already in them (the view matrix
+  is the identity), before a call of the model's own list in VRAM. There are
+  two framebuffers and a depth buffer in VRAM and the rest holds those model
+  lists, so there's no room for a third framebuffer.
+
+### What the option does
+
+`blob/frames60.c`, on the frame start's swap and show calls
+(`src/patches/frames60.ts` finds them on each disc):
+
+- While the option is on, the game's routine that writes a world matrix
+  (`0x0884CDE4`: the camera's view matrix, at `+0xBC0` of the object at
+  `*0x089CBBE4`, times the matrix it's given) starts with a jump to the blob,
+  which first writes a tag into the list: a no-op command holding the address
+  of the matrix it was given. Every model drawn in 3D goes through that
+  routine, from the EBOOT and from the overlays alike. A hunter, a monster or
+  a villager is written from a matrix of its own, which stays where it is
+  from frame to frame, so its tag says which one it is. Scenery is written
+  from a matrix on the stack, and many pieces share a tag.
+- At the swap, the list just built (L) is walked once, into a table of its
+  tagged models and their draws: each call of a model's list with the bone
+  matrices set before it. The table of the list before it (P) is kept from
+  the frame before. A model of L is paired with the model of P that has its
+  tag, wherever in its list P drew it. Where several have the tag, it's the
+  one nearest, in place and in turn, to where L's model would have been in P
+  had it stood still, which the two frames' view matrices give exactly; among
+  those that draw the same thing first, or else one within 100 units. The
+  pair's world matrix and each draw's bone matrices are written halfway.
+- The list's projection matrix goes halfway as well. The camera zooms by it
+  when the hunter talks to someone (its scale doubles over 15 frames, as the
+  camera moves in), and a zoom left at the later frame's while the camera was
+  half a step behind made that move jerk.
+- A model with no partner (it's new, or came into view) is given one: where it
+  would have been had it stood still. So it moves with the camera like
+  everything else, rather than staying where the later frame has it while the
+  rest of the picture is half a camera step behind. That needs both frames'
+  view matrices. A frame's is read when its first world matrix is written, so
+  a list built while the option rested or was off has none, and neither does
+  one whose models were written under two different view matrices (a second
+  camera): beside such a list a model with no partner is left where the later
+  frame has it, and models that share a tag pair by where they are now.
+- Draws under no tag (a handful in a frame, none in the quests looked at) are
+  paired in turn, by the call and its matrix commands, looking up to 64 draws
+  ahead in P.
+- A list with more than is kept (1,024 draws, 1,024 matrices, 192 tagged
+  models) gets no in-between frame. The busiest seen, in Pokke Village, had
+  697 draws, 662 matrices and 62 models; a quest's pack of small monsters, 114
+  models. The tables are 52 KB of the blob. A tag is one more word for each
+  world matrix, about a hundred in a list of 256 KB, of which the fullest
+  list in 17 savestates (the smithy) used 77 KB.
+- A list that sets a framebuffer itself (`0x9C`) gets none either, since it
+  can't be drawn into another. None of those 17 savestates' lists has one:
+  the framebuffer is only ever set by the clear lists.
+- A matrix whose axes turned more than 45 degrees, or that moved more than
+  half its distance from the camera plus 300 units, isn't blended: a model put
+  somewhere else, or a cut. If more than a quarter of the frame's matrices are
+  like that, the frame is a cut and gets no in-between frame at all. Neither
+  does a frame where nothing moved.
+- L is then queued, with its halfway matrices, to be drawn into the
+  framebuffer that isn't on screen, that framebuffer is shown at the next
+  vblank, and L's matrices are put back. The game goes on to draw L as it
+  always has, and its show waits for the vblank after. Both clear lists are
+  given the same first word each frame, so the blob picks the framebuffer:
+  with an in-between frame, L goes into the one on screen, which the
+  in-between frame replaces at the next vblank; without one (a rest, a cut,
+  nothing moved), L goes into the other and is shown from there, turn about
+  as the game has it, so a frame is never drawn where it can be seen and
+  reaches the screen at the same vblank either way.
+- Nothing waits for the GE. An emulator has drawn a list by the time the call
+  that queues it returns, and only reports the GE busy for as long as a PSP's
+  would be (PPSSPP: `GPUCommon::ProcessDLQueue`), about 6.5 ms for one of
+  these frames. Waiting for the in-between list before showing it and putting
+  the matrices back, as a PSP would need, spent that time out of every frame
+  for nothing. For the same reason the swap's own wait for its clear list
+  (`jal sceGeListSync`, `0x0885926C`) is written out while the option is on,
+  and back when it's off: with a list queued ahead of it, that wait is for the
+  in-between frame too. A PSP would still be drawing the list as its matrices
+  are put back, and would show a frame partly L's own.
+- The in-between frame has to be queued before the vblank it's for, and the
+  game's frame still has to end within its two vblanks. A frame is timed from
+  the swap to the game's show. If the game's last frame, what the last
+  in-between frame took here, and 7 ms for the GE to draw it don't fit in a
+  frame with 1.5 ms to spare, none is drawn, and what the last in-between
+  frame took counts for a quarter less each time, so one slow frame doesn't
+  end them. If one was drawn and the frame
+  came that close anyway, or the in-between frame missed its vblank, the next
+  2 frames go without, and twice as many at each miss after that, to 64,
+  until 60 frames in a row have had the time.
+- While photo mode draws a look over the frame, the option stands aside: a
+  tone is the framebuffer drawn over itself, and has its address in the list,
+  which can't then be drawn into two.
+- Each in-between frame leaves the game's buffers and the framebuffers one
+  step further out: the game would draw buffer 0's list into framebuffer 0,
+  which may now be the one on screen. So when the option stands aside (off, or
+  for photo mode) the clear lists get their two framebuffers back in whichever
+  order keeps the game drawing into the one that isn't on screen. If that's
+  the other order from the disc's, the show is still made from the blob, with
+  the other framebuffer, and photo mode's look reads that one
+  (`rf_frames60_flip`).
+- The blob is read again at each save's load and starts empty, while the
+  game's code and clear lists are as the last one left them. So what the
+  game had there comes from the disc (the writer's first two instructions,
+  the swap's wait, the clear lists' framebuffers; `frames60.ts` passes them),
+  not from memory, and the framebuffer in use is read back from the clear
+  lists. The code is only written over those words or the blob's own.
+- Whetstone's own models are tagged where they're written, with
+  `RF_FRAME_TAG` in front of their world matrix (`blob/rf.h`): the village's
+  ghosts each by their peer (without it they'd be one model drawn many
+  times), the area exits' glow, and each wound's three matrices.
+- If the GE doesn't take the in-between list, nothing is shown for it and the
+  next frames go without, as after a miss.
+- The setting is kept in the save and switched in game. Off, the game's code
+  is its own again, and its frame start too once the clear lists are in the
+  disc's order.
+
+The swap is also called once from the graphics setup, before Whetstone's code
+is loaded, so the call that's taken is the frame start's own, told apart by
+the cache flush before it.
+
+Seen on EU in PPSSPP (headless, 2026-12-18). Pokke Village at real speed:
+every vblank shows a different picture, in even steps, where the game alone
+shows each picture for two. Counted with the hunter running a loop around
+Pokke Village for 20 seconds, and with the option's code put into the
+`eu-quest-monster` and `eu-quest-smalls` savestates, 40 seconds of each
+running, turning the camera and swinging the weapon:
+
+|                                                | Village   | Monster   | Small monsters |
+| ---------------------------------------------- | --------- | --------- | -------------- |
+| Tagged models a frame                          | 51        | 34        | 83             |
+| Of them with no partner                        | 0.2       | 0.5       | 0.8            |
+| Draws under no tag                             | 1.1       | 0         | 0              |
+| Draws of a paired model not found              | 0         | 0         | 0              |
+| Matrices not blended (turned or moved too far) | 0.1       | 5.4       | 4.1            |
+| Walk and blend, emulated ms (most)             | 2.4 (3.3) | 2.6 (3.1) | 2.4 (4.8)      |
+
+The matrices not blended in quests are scaled-up bones that turn about 60
+degrees every frame, which look like effects spun at random.
+
+An earlier version had no tags and paired draws by what they called, in list
+order, in a table of 640 draws. Pokke Village has more draws than that, and
+what was past the table was drawn where the later frame had it while the
+rest was half a camera step behind: villagers shook in place whenever the
+camera moved. Scenery coming into view shifted the order and did the same to
+whatever shared its model.
+
+### Other ways to 60 looked at
+
+- Running the game's own draw pass twice. The engine does keep drawing apart
+  from updating: one routine (`0x0884BB58`, called once a frame from
+  `0x0888FDB0`) walks twenty layers of nodes and calls each one's draw. But
+  the frame in between needs the state halfway between two updates, and that
+  state is each object's own, in thousands of fields. The matrices the draw
+  pass writes are the only place it all comes together, which is where this
+  option takes it from.
+- Taking the matrices where they're written rather than from the finished
+  list. Bones are written by one routine (`0x0886477C`) and world matrices by
+  another, so both could be recorded as they go. That's what the tag is; the
+  list is still walked, since it's the list that has to be redrawn.
+- Running the game at 60 updates a second: the cheat, below.
+
+### Why not the 60 FPS cheat
+
+The cheat that goes around for this game has the vblank handler wake the main
+thread at every vblank (`slti v1, a0, 2` at `0x088591A4`) and then halves the
+engine's time step wherever it's found, about 45 places (constants of 2.0
+made 1.0, such as the hunter's animation speed at `0x088D5DDC`). Everything
+the game counts in frames rather than in that time step then runs twice as
+fast: monsters leave an area in half the time, some hitboxes are out for half
+as long, and each of the 298 overlays has counters of its own. Fixing that
+means finding every per-frame counter in the game, and a disc that plays at a
+different speed can't play online with one that doesn't. Drawing frames in
+between changes nothing the game computes.

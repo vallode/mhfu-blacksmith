@@ -652,6 +652,17 @@ after saving in bed or finishing a quest and returning to town, with zero
   the Farm and the rest set their own volume as they load, as by day. Both
   are found by their calls (`findStageMusic`); without them the night keeps
   its music.
+- Nighttime is a setting in game only, not an option: START → Whetstone →
+  Accessibility → Nighttime (Sometimes, Night, Day), kept in the save's
+  `night_when` byte (the choice + 1; 0 for the disc's). A disc starts it at
+  Sometimes, or at Day when `village.night` is off (`rf_night_mode`, the
+  choice + 1, an extern's address). `is_night()` answers 1 (Night) or 0 (Day)
+  whatever the save's `village_night` byte says, so a save that was at day or
+  night before follows at once, and the roll writes the same byte. Choosing
+  Night or Day rolls at once, which also puts the Village ↔ House doors'
+  shared map pack right for it, so the village changes when it loads next:
+  through a door, or back from a quest. Day is the game's own day with the
+  night's hooks idle.
 - Rolling night/day: `rf_village_night_roll()` runs on any quest return
   (completed, failed, or abandoned via `RF_HOOK_QUEST_FRAME`) and when
   saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when
