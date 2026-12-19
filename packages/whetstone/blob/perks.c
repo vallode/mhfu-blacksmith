@@ -21,10 +21,8 @@
  * Nerve perks are here: while owned, their monster's roars, wind pressure
  * and tremors don't stop the hunter (its subspecies and rare species too),
  * by answering the reaction handlers' has_skill(hunter, skill) calls with 1
- * for it. Every other perk is in too, in its group's file. The Bestiary's
- * keystone is a gateway: its planned effect (a monster's name when first
- * seen) isn't built, so it only opens the Bestiary, and its panel says so.
- * The gates' counts are perks-gates.c's.
+ * for it. Every other perk is in too, in its group's file. The gates' counts
+ * are perks-gates.c's.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
@@ -332,15 +330,6 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-/* The Bestiary's keystone, a gateway: it opens the Bestiary and does nothing
- * itself (its planned effect, a monster's name when first seen, isn't built). */
-static const char GATEWAY_NAME[] = "Bestiary";
-static const char GATEWAY_EFFECT[] = "Opens the Bestiary: every monster's perks lead from here.";
-static int gateway(u32 p) {
-  const char *a = perks[p].name, *b = GATEWAY_NAME;
-  while (*a && *a == *b) a++, b++;
-  return *a == *b;
-}
 static int charts_built(u32 p);
 static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
 static int vitals_built(u32 p); /* blob/perks-vitals.c */
@@ -372,7 +361,7 @@ static int bulldrome_built(u32 p); /* blob/perks-bulldrome.c */
 static void starter_resilience(u8 *h, s16 *dmg);
 static int starter_has(u32 bit);
 static int built(u32 p) {
-  return gateway(p) || nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
+  return nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
@@ -426,10 +415,19 @@ static int for_sale(u32 p) { return built(p) || board_disc(); }
 /*
  * Fog of war: a region with a reveal (regions[].reveal and .perk, in perks-chart.h) is hidden under
  * fog until it's met. fog[r] is 255 while it hides, then the fog thinning out, 0 gone. The
- * fog lifting is kept in the save (regions_seen), so it stays lifted; a fogged region's perks
- * aren't shown: no land, marks, seals or routes, the cursor doesn't stop on them and the island
- * list leaves it out.
+ * fog lifting is kept in the save (regions_seen, regions_more past 16, by the region's place),
+ * so it stays lifted; a fogged region's perks aren't shown: no land, marks, seals or routes, the
+ * cursor doesn't stop on them and the island list leaves it out. Each monster's island is a
+ * region, under fog until that monster is first hunted or captured.
  */
+_Static_assert(REGIONS <= 16 + 32 * RF_REGIONS_MORE, "the Guild chart's regions: no save bits left");
+static int region_seen(u32 r) {
+  return r < 16 ? (data->regions_seen >> r) & 1 : (data->regions_more[(r - 16) >> 5] >> ((r - 16) & 31)) & 1;
+}
+static void region_see(u32 r) {
+  if (r < 16) data->regions_seen |= (u16)(1u << r);
+  else data->regions_more[(r - 16) >> 5] |= 1u << ((r - 16) & 31);
+}
 #define FOG 255
 #define NO_REGION 0xff
 static u8 fog[REGIONS];
@@ -455,6 +453,27 @@ static void refund_points(u32 cost) {
   }
   *guild_points() += cost - data->points_spent;
   data->points_spent = 0;
+}
+/*
+ * Perks gone in 2026-12: the Bestiary's keystone, which every monster's island led from, and the
+ * five Field Guides up its spine (Village 1-2, 3-4, 5-6, High Rank, G Rank), each carving its
+ * row's monsters a little quicker. Their bits are never given to another perk (PERK_BITS,
+ * perks-chart.h), so on every load any still set is refunded at its price and cleared. Region 1,
+ * the Bestiary's, is Bulldrome's island now: its fog's bit is forgotten once.
+ */
+#define GONE_PERKS 6
+static const u16 gone_bit[GONE_PERKS] = {1, 6, 35, 85, 129, 163};
+static const u32 gone_cost[GONE_PERKS] = {500, 5000, 12500, 50000, 120000, 200000};
+static void gone_refund(void) {
+  for (u32 k = 0; k < GONE_PERKS; k++) {
+    if (!bit_get(gone_bit[k])) continue;
+    refund_points(gone_cost[k]);
+    bit_set(gone_bit[k], 0);
+  }
+  if (!data->bestiary_split) {
+    data->regions_seen &= (u16)~(1u << 1);
+    data->bestiary_split = 1;
+  }
 }
 static void count_points(void) {
   if (data->points_counted) return;
@@ -1878,10 +1897,25 @@ static void deposit_slip(u8 *hud, u32 p) {
 static int region_shown(u32 r) { return shown(regions[r].entry); }
 #define LIST_W 248
 #define LIST_ROW 15
+#define LIST_ROWS 10 /* rows in view; past them the list scrolls */
+static u8 list_top;  /* the first row in view, counting shown regions */
+/* A small gold arrow, pointing up (dir -1) or down (1), its tip at (x, y). */
+static void list_arrow(u8 *hud, s32 x, s32 y, s32 dir) {
+  for (s32 k = 0; k < 3; k++) fill(hud, x - k, y + dir * k, (u32)(2 * k + 1), 1, TRIM, 0xff);
+}
 static void island_list(u8 *hud) {
-  u32 rows = 0;
-  for (u32 r = 0; r < REGIONS; r++) rows += region_shown(r);
-  const s32 w = LIST_W, h = 52 + (s32)rows * LIST_ROW;
+  u32 rows = 0, at = 0;
+  for (u32 r = 0; r < REGIONS; r++) {
+    if (!region_shown(r)) continue;
+    if (r == list_row) at = rows;
+    rows++;
+  }
+  if (at < list_top) list_top = (u8)at;
+  if (at >= list_top + LIST_ROWS) list_top = (u8)(at + 1 - LIST_ROWS);
+  if (rows <= LIST_ROWS) list_top = 0;
+  else if (list_top + LIST_ROWS > rows) list_top = (u8)(rows - LIST_ROWS);
+  const u32 in_view = rows < LIST_ROWS ? rows : LIST_ROWS;
+  const s32 w = LIST_W, h = 52 + (s32)in_view * LIST_ROW;
   const s32 sx = BX + (BW - w) / 2, sy = CHART_Y + (CHART_H - h) / 2;
   fill(hud, CX0 + 1, CY0 + 2, (u32)(CX1 - CX0 - 2), (u32)(CY1 - CY0 - 4), 0, 0, 0, 0x78);
   window(hud, (u32)sx, (u32)sy, (u32)w, (u32)h);
@@ -1889,8 +1923,10 @@ static void island_list(u8 *hud) {
   line_print_shadow(sx + 14, sy + 8);
   fill(hud, sx + 12, sy + 24, (u32)(w - 24), 1, TRIM, 0xc0);
   s32 y = sy + 28;
+  u32 row = 0;
   for (u32 r = 0; r < REGIONS; r++) {
     if (!region_shown(r)) continue;
+    if (row++ < list_top || row > list_top + LIST_ROWS) continue;
     u32 have = 0, all = 0;
     for (u32 q = 0; q < PERKS; q++) {
       if (perk_region[q] != r || !shown(q) || q == ROOT || uncharted_perk(q) >= 0) continue;
@@ -1913,6 +1949,8 @@ static void island_list(u8 *hud) {
     }
     y += LIST_ROW;
   }
+  if (list_top) list_arrow(hud, sx + w / 2, sy + 17, -1);
+  if (list_top + LIST_ROWS < rows) list_arrow(hud, sx + w / 2, sy + h - 21, 1);
   line_put(confirm_icon());
   line_put(C_WHITE " Go  ");
   line_put(back_icon());
@@ -1928,13 +1966,13 @@ static int reveal_met(u32 r) {
 }
 static void fog_open(void) {
   fog_assign();
-  u8 kept[REGIONS] = {0};
-  for (u32 q = 1; q < PERKS; q++) kept[perk_region[q]] |= (u8)owned(q);
   for (u32 r = 0; r < REGIONS; r++) {
     const region_t *g = &regions[r];
     const int none = g->reveal.kind == G_NONE && g->perk < 0;
-    const int clear = none || board_disc() || !gate_on() || kept[r] || (data->regions_seen >> r) & 1;
-    if (clear && !none) data->regions_seen |= (u16)(1u << r);
+    int kept = 0; /* a perk in it owned (an array of these would need memset) */
+    for (u32 q = 1; q < PERKS && !kept && !none; q++) kept = perk_region[q] == r && owned(q);
+    const int clear = none || board_disc() || !gate_on() || kept || region_seen(r);
+    if (clear && !none) region_see(r);
     fog[r] = clear ? 0 : FOG;
   }
   reveal_wait = 30;
@@ -1942,6 +1980,7 @@ static void fog_open(void) {
 /* Each frame: the fog thinning where it's lifting, and the next region whose reveal is met: its fog
  * lifts, with a sound, and the view glides there. */
 #define SOUND_FOG SOUND_BOUGHT
+#define REVEAL_ONE 2
 static void fog_step(void) {
   for (u32 r = 0; r < REGIONS; r++) {
     if (fog[r] && fog[r] != FOG) fog[r] = fog[r] > 6 ? (u8)(fog[r] - 6) : 0;
@@ -1951,16 +1990,23 @@ static void fog_step(void) {
     return;
   }
   if (slip || listing) return;
+  /* One at a time, the view gliding to each; past REVEAL_ONE waiting (a save with many monsters
+   * hunted before their islands were), all at once, the view going to the first. */
+  u32 waiting = 0;
+  for (u32 r = 0; r < REGIONS; r++) waiting += fog[r] == FOG && reveal_met(r);
+  if (!waiting) return;
+  s32 first = -1;
   for (u32 r = 0; r < REGIONS; r++) {
     if (fog[r] != FOG || !reveal_met(r)) continue;
-    data->regions_seen |= (u16)(1u << r);
+    region_see(r);
     fog[r] = FOG - 1;
-    sound(SOUND_FOG);
-    cursor = regions[r].entry;
-    jumped = refocus = 1;
-    reveal_wait = 120;
-    return;
+    if (first < 0) first = (s32)r;
+    if (waiting <= REVEAL_ONE) break;
   }
+  sound(SOUND_FOG);
+  cursor = regions[first].entry;
+  jumped = refocus = 1;
+  reveal_wait = 120;
 }
 
 static void tree(u8 *hud, int opened) {
@@ -2022,9 +2068,7 @@ static void tree(u8 *hud, int opened) {
     line_print_shadow_right(RIGHT - 2, PANEL_Y + 8);
   }
   line_put(C_WHITE);
-  line_put(hidden(p)    ? "Kept secret until its conditions are met."
-           : gateway(p) ? GATEWAY_EFFECT
-                        : perks[p].effect);
+  line_put(hidden(p) ? "Kept secret until its conditions are met." : perks[p].effect);
   line_print_shadow(x + 2, PANEL_Y + 26);
   if (open_to_buy(p) && for_sale(p)) {
     line_put(confirm_icon());
@@ -2406,6 +2450,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   tactician_moves_init();
   fortune_init();
   bulldrome_init();
+  gone_refund();
   count_points();
   tactician_gear_init();
   motion_init();

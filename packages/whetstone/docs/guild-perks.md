@@ -28,7 +28,8 @@ perk that way, off the coast, it goes on to the nearest region that way.
 SELECT lists the regions (Islands) in a notched window with a forest-green
 highlight, each with how many of its perks are owned: × or ○ goes to the chosen
 one's hub, the chart centred on it, and the back button or SELECT closes the
-list. A region can start under fog (below). L zooms out and R back in, through
+list. It shows ten rows and scrolls past them, a gold arrow at the top or
+bottom when there are more that way. A region can start under fog (below). L zooms out and R back in, through
 full, half, a quarter and an eighth size, easing between them; zoomed out the
 chart is drawn plainer to stay within the fills a frame takes: from half size
 the land is its shoal, coast and land only, without marks, and the seals are
@@ -49,8 +50,8 @@ in, an area's by its quests there, the rest 15, 30 or 60 quests (small,
 notable, keystone) at the rank its gates ask. The early tree is cheaper, so a new hunter
 buys a first perk within a few quests: the hubs off the Guild Hall cost 500
 (Poogie's Pen 1,000), a road's first perk 1,500 and its second 4,000 to
-8,000, and the Bestiary's Village 1-2 row a third of the rest's rate and
-its Village 3-4 row half (Bulldrome, a monster hunted a few times and then
+8,000, and the islands of the Village's 1 and 2 star monsters a third of
+the rest's rate and of its 3 and 4 star ones half (Bulldrome, a monster hunted a few times and then
 left, less still). The whole tree costs about 7.6 million (8 million with
 the Hunter's Pact), a monster's island 2,550 to 330,000 in hunt perks, so
 Guild Points run out long before the tree does. With `guild.perks` on, a
@@ -72,17 +73,19 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 287 perks past the Guild Hall, 299 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
+The tree holds 281 perks past the Guild Hall, 293 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
 a stat:
 
-- The Bestiary (north): five field guides up a spine, in the order a new
-  hunter meets the monsters, the Village's quests first (Village 1-2 stars,
-  Village 3-4 stars, Village 5-6 stars, then High Rank from HR 4, with
-  Tigrex, whom the Village never sends you after, and G Rank from HR 7),
-  each with a row of islands, one a monster, no two the same shape, the
-  earlier monsters nearer the spine. A monster's perks open as that monster
+- The Bestiary (north): an island for each monster, no two the same shape,
+  scattered over the sea north of the Guild Hall, those a new hunter meets
+  first (the Village's 1 and 2 star quests) nearest it and the High and G
+  Rank monsters farthest out. Each is a region of its own, named for its
+  monster and under fog until that monster is first hunted or captured
+  ([Fog of war](#fog-of-war)); its first perk is bought straight from the
+  Guild Hall. A monster's perks open as that monster
   is hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15 (5
-  on the Village 1-2 row, 8 on the Village 3-4 row),
+  for the monsters of the Village's 1 and 2 star quests, 8 for those of its
+  3 and 4 star quests),
   Captor (its map icon pulses when it can be captured) at 30, Tracks (Psychoserum
   all quest) and Nerve (its roars, wind and tremors don't stop you) at 50,
   Fortune (its rare rewards more common) at 75 and its Trophy (one more
@@ -131,10 +134,7 @@ a stat:
   by drinks and heals taken. See [The Apothecary](guild-perks-apothecary.md).
 
 Notables are larger seals, keystones larger still. A perk that isn't in
-yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
-a gateway: its planned effect (a large monster's name when it's first seen)
-isn't built, so its panel says it opens the Bestiary, which all 173 of the
-Bestiary's perks lead from, and it does nothing else. The rest:
+yet shows "Not in yet" and can't be bought; every perk is in now. The rest:
 
 The Bestiary: a monster's Sighting puts its icon on the map, in any area, for
 the quest's first 10 seconds, as Psychoserum would, and Tracks for the whole
@@ -153,15 +153,15 @@ tail carves, its capture and break rewards, and the quest's rewards once
 it's been slain or captured there (with Poogie's luck too, both apply).
 An elder's Hoard adds one more main quest reward when it was slain or
 captured in that quest, and its Lore speeds carving it as High Speed
-Gathering speeds a gather (animation rate 2.6, the item timer to match). A
-Field Guide speeds carving the monsters on its row half as much (2.3):
-Village 1-2 Bulldrome, Cephadrome, Yian Kut-Ku and Congalala; Village 3-4
-Daimyo Hermitaur, Gypceros, Khezu, Plesioth, Blangonga and Basarios (and
-Kushala Daora's Lore); Village 5-6 Rathian, Rathalos, Diablos and Gravios
-(and the Lores of Kirin, Teostra and Chameleos); High Rank Hypnoc, Rajang,
-Nargacuga, Tigrex and Akantor; G Rank Lavasioth and Ukanlos. The faster of a Lore
-and a guide wins, and a faster rate the game set is never lowered. Each
-covers the monster's subspecies and rare species too.
+Gathering speeds a gather (animation rate 2.6, the item timer to match); a
+faster rate the game set is never lowered, and it covers the monster's
+subspecies and rare species too.
+
+Until 2026-12 the Bestiary had a keystone that every monster's island led
+from, and five Field Guides up a spine from it, each carving its row's
+monsters a little quicker. They're gone; a save that owned any gets its
+Guild Points back for them (500 for the keystone; 5,000, 12,500, 50,000,
+120,000 and 200,000 for the guides) when it loads.
 
 The Chart Room: the Chart Room and the seven area Charts draw the quest's
 minimap with no Map skill or Map in the pouch, an area Chart on its map (day
@@ -737,21 +737,25 @@ moves them. The look and its numbers come from the editor's fog lab
 (`pnpm --filter whetstone editor`, then `/fog-lab`), which draws five ways of
 doing the fog at the PSP's resolution with only fills, and counts them.
 
-| Region                          | Reveal                                               |
-| ------------------------------- | ---------------------------------------------------- |
-| Guild Hall, Field Pouch, Felyne | Always clear                                         |
-| Chart Room                      | Hunter Rank 2                                        |
-| Tactician                       | Chart Room's first perk owned                        |
-| Bestiary                        | One hunt (`CT_HUNTS`: every hunt the counters count) |
-| Quest Rewards                   | Hunter Rank 4                                        |
-| Poogie's Pen                    | Bonded 20                                            |
-| Hunter's Pact                   | Only with the pact (as before); no fog               |
+| Region                          | Reveal                                                                                                          |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Guild Hall, Field Pouch, Felyne | Always clear                                                                                                    |
+| Chart Room                      | Hunter Rank 2                                                                                                   |
+| Tactician                       | Chart Room's first perk owned                                                                                   |
+| Each monster's island           | That monster hunted or captured once (its `CT_HUNT_` counter, which counts its subspecies and rare species too) |
+| Quest Rewards                   | Hunter Rank 4                                                                                                   |
+| Poogie's Pen                    | Bonded 20                                                                                                       |
+| Hunter's Pact                   | Only with the pact (as before); no fog                                                                          |
 
-The fog lifts for good: its bit is in `rf_save_data.regions_seen`, set when the
-reveal is met. When the chart is open and one is met (a purchase, or on opening
+The fog lifts for good: its bit is in `rf_save_data.regions_seen` (regions 16
+on in `regions_more`), by the region's place, set when the reveal is met. When the chart is open and one is met (a purchase, or on opening
 after the quest that earned it), the next region's fog thins out over about a
 second, down to the clear sea round its coast, with the purchase sound, and the view glides to its first perk and
-chooses it. One region at a time, a couple of seconds apart. A save from before
+chooses it. One region at a time, a couple of seconds apart; with more than
+two waiting (a save with many monsters hunted before their islands had fog),
+all of them at once, the view going to the first. Region 1 was the Bestiary
+until 2026-12 and is Bulldrome's island now: its bit is cleared once, on
+load (`bestiary_split`), so Bulldrome's fog lifts on its own hunt. A save from before
 the fog that already owns a perk in a region (and the design board's disc, and a
 disc without the gates) has no fog there, with no ceremony. The editor's Fog
 box previews it, and its inspector sets each region's reveal.

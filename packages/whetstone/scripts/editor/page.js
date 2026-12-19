@@ -20,11 +20,28 @@ let redo = [];
 let lastKey = null;
 let lastTime = 0;
 let tab = "perks";
-let sel = new Set(); // "p:12", "b:3", "m:40"
+let sel = new Set(); // "p:12" a perk, "i:3" an island, "b:3" a piece of land, "m:40" a mark
 let pactSel = -1;
 let picking = false;
+let tool = "select";
 const layers = { land: true, marks: true, routes: true, labels: true, costs: false, fog: false };
-const unlocked = { land: false, marks: false };
+const opts = { snap: true, gaps: false };
+/** The island generator's settings, and the island it reshapes (a region), if any. */
+const gen = {
+  shape: "round",
+  w: 320,
+  h: 240,
+  lobes: 4,
+  rough: 3,
+  style: "S_GRASS",
+  seed: 4821,
+  at: null,
+  target: null,
+};
+/** Decoration's counts. */
+const deco = { trees: 8, hills: 3, tufts: 10, rocks: 4, huts: 1, waves: true, seed: 917 };
+/** The Mark stamp's sprite. */
+let stamp = "M_TREE";
 let view = { x: -700, y: -1300, w: 1400, h: 1500 };
 let itemsById = new Map();
 let saveResult = null;
@@ -84,7 +101,7 @@ const origJson = (() => {
 })();
 const dirty = () => JSON.stringify(cur) !== origJson();
 
-function mutate(fn, key = null, opts = {}) {
+function mutate(fn, key = null, o = {}) {
   const now = Date.now();
   if (!(key && key === lastKey && now - lastTime < 1500)) {
     undo.push(JSON.stringify(cur));
@@ -94,12 +111,12 @@ function mutate(fn, key = null, opts = {}) {
   lastKey = key;
   lastTime = now;
   fn();
-  changed(opts);
+  changed(o);
 }
-function changed(opts = {}) {
+function changed(o = {}) {
   if (!localStorage.getItem(baseKey())) localStorage.setItem(baseKey(), origJson());
   localStorage.setItem(draftKey(), JSON.stringify(cur));
-  render(opts);
+  render(o);
 }
 function doUndo() {
   if (!undo.length) return;
@@ -244,7 +261,7 @@ function chartIssues() {
         (b, k) =>
           Math.abs(p.x - b.x) <= b.w / 2 &&
           Math.abs(p.y - b.y) <= b.h / 2 &&
-          (isPact(i) || k < data.chart.pactBlobsFirst),
+          (isPact(i) || !b.pact),
       );
       if (on < 0)
         add(
@@ -271,6 +288,22 @@ function chartIssues() {
     if (r.reveal.kind === "G_DEPOSIT")
       add(r.entry, "error", `${r.name}'s reveal can't be a deposit.`);
   });
+  // Islands: one with no perks gives its land to another; the list has only so many rows.
+  cur.chart.regions.forEach((r, k) => {
+    if (!perks.some((_, i) => regionOf(i) === k && !isRetired(i)))
+      out.push({
+        key: `i:${k}`,
+        level: "error",
+        msg: "No perks: its land goes to its neighbours.",
+      });
+    if (!r.name.trim()) out.push({ key: `i:${k}`, level: "error", msg: "No name." });
+  });
+  if (cur.chart.regions.length > data.chart.regionsMax)
+    out.push({
+      key: "i:0",
+      level: "error",
+      msg: `${cur.chart.regions.length} islands: the save has room for ${data.chart.regionsMax}.`,
+    });
   const pactRegion = regionOf(perks.findIndex((p) => isPactPerk(p)));
   perks.forEach((p, i) => {
     if (isPact(i) !== (regionOf(i) === pactRegion))
@@ -294,6 +327,737 @@ function chartIssues() {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Islands. An island is a region (regions in perks-chart.h): its perks, and the land and marks
+// the game gives it as the chart opens (fog_assign in blob/perks.c): a piece of land is its
+// nearest perk's region's, a mark too if that perk is within MARK_REACH, else it's at sea.
+
+const MARK_REACH = 120;
+/** The room kept round an island's land, for the Gaps view. */
+const GAP = 40;
+/** The pieces decoration scatters and replaces. */
+const DECOR = new Set([
+  "M_HILL",
+  "M_TUFT",
+  "M_RANGE",
+  "M_TREE",
+  "M_PINE",
+  "M_PALM",
+  "M_ROCKS",
+  "M_HUT",
+  "M_WAVES",
+]);
+const NO_GATE = () => ({ kind: "G_NONE", n: 0, what: 0, label: null });
+const snap = (v) => (opts.snap ? Math.round(v / 4) * 4 : Math.round(v));
+
+let ownersMemo = { key: null };
+/** Each piece of land's and mark's island, as the game works them out. */
+function owners() {
+  const c = cur.chart;
+  const key = JSON.stringify([c.perks.map((p) => [p.x, p.y]), c.perkRegion, c.blobs, c.marks]);
+  if (ownersMemo.key === key) return ownersMemo;
+  const pts = [];
+  c.perks.forEach((p, q) => {
+    if (!isUncharted(q)) pts.push([p.x, p.y, q]); // alone at sea: no land or marks are its
+  });
+  const nearest = (x, y) => {
+    let best = 0;
+    let bd = Infinity;
+    for (const [px, py, q] of pts) {
+      const d = (px - x) ** 2 + (py - y) ** 2;
+      if (d < bd) ((best = q), (bd = d));
+    }
+    return [best, bd];
+  };
+  const blobRegion = c.blobs.map((b) => c.perkRegion[nearest(b.x, b.y)[0]]);
+  const markNear = c.marks.map((m) => {
+    const [q, d] = nearest(m.x, m.y);
+    return [c.perkRegion[q], d];
+  });
+  const markRegion = markNear.map(([r, d]) => (d <= MARK_REACH * MARK_REACH ? r : null));
+  ownersMemo = { key, nearest, blobRegion, markNear, markRegion };
+  return ownersMemo;
+}
+/** The island at a point: its nearest perk's. */
+const islandAt = (x, y) => cur.chart.perkRegion[owners().nearest(x, y)[0]];
+/** An island's perks, by index (not the retired places, which aren't on the chart). */
+const islandPerks = (k) =>
+  cur.chart.perkRegion.flatMap((r, i) => (r === k && !isRetired(i) ? [i] : []));
+const islandBlobs = (k) => owners().blobRegion.flatMap((r, i) => (r === k ? [i] : []));
+/** The box round an island's land (or its perks, if it has none), `pad` wider all round, or null. */
+function islandBox(k, pad = 0) {
+  const c = cur.chart;
+  let box = null;
+  const grow = (x0, y0, x1, y1) => {
+    if (!box) box = { x0, y0, x1, y1 };
+    else
+      box = {
+        x0: Math.min(box.x0, x0),
+        y0: Math.min(box.y0, y0),
+        x1: Math.max(box.x1, x1),
+        y1: Math.max(box.y1, y1),
+      };
+  };
+  for (const i of islandBlobs(k)) {
+    const b = c.blobs[i];
+    grow(b.x - b.w / 2, b.y - b.h / 2, b.x + b.w / 2, b.y + b.h / 2);
+  }
+  if (!box)
+    for (const i of islandPerks(k)) {
+      const p = c.perks[i];
+      if (!isUncharted(i)) grow(p.x - 20, p.y - 20, p.x + 20, p.y + 20);
+    }
+  return box && { x0: box.x0 - pad, y0: box.y0 - pad, x1: box.x1 + pad, y1: box.y1 + pad };
+}
+const boxCentre = (b) => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
+/** An island's marks: the game's (near its perks), and its decoration's waves just off its coast. */
+function islandMarks(k) {
+  const o = owners();
+  const box = islandBox(k, 90);
+  return cur.chart.marks.flatMap((m, i) =>
+    o.markRegion[i] === k ||
+    (o.markNear[i][0] === k &&
+      box &&
+      m.x >= box.x0 &&
+      m.x <= box.x1 &&
+      m.y >= box.y0 &&
+      m.y <= box.y1)
+      ? [i]
+      : [],
+  );
+}
+/** An island's land styles, each once. */
+const islandStyles = (k) => new Set(islandBlobs(k).map((i) => cur.chart.blobs[i].style));
+/** An island's land style: most of its land's. */
+function islandStyle(k) {
+  const n = new Map();
+  for (const i of islandBlobs(k)) {
+    const s = cur.chart.blobs[i].style;
+    n.set(s, (n.get(s) ?? 0) + 1);
+  }
+  let best = k === regionOf(ROOT) ? "S_HOME" : "S_GRASS";
+  let most = 0;
+  for (const [s, c] of n) if (c > most) ((best = s), (most = c));
+  return best;
+}
+const pactIsland = () => regionOf(cur.chart.perks.findIndex((p) => isPactPerk(p)));
+const styleColours = (name) => {
+  const st = data.chart.styles.find((s) => s.name === name) ?? data.chart.styles[0];
+  return st ? st.colours.map(hex) : ["#9c8058", "#e6d6ac", "#dcca9a"];
+};
+const STYLE_NAMES = {
+  S_HOME: "Parchment",
+  S_GRASS: "Meadow",
+  S_JUNGLE: "Jungle",
+  S_SWAMP: "Swamp",
+  S_SAND: "Desert",
+  S_SNOW: "Snow",
+  S_ASH: "Volcanic",
+  S_PACT: "The pact's",
+};
+const styleName = (s) => STYLE_NAMES[s] ?? s;
+
+/** The next save bit never used, or -1 with none left. */
+function nextBit() {
+  const bit = Math.max(data.chart.perkBits, ...cur.chart.perks.map((p) => p.bit + 1));
+  return bit < data.chart.perkBitsMax ? bit : -1;
+}
+const NO_BITS = () =>
+  alert(
+    `No save bits left: room for ${data.chart.perkBitsMax} (RF_PERKS_MORE in blob/rf.h). Raise it to add more.`,
+  );
+function uniqueName(base, taken) {
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
+  return name;
+}
+const perkName = (base = "New perk") =>
+  uniqueName(base, new Set(cur.chart.perks.map((p) => p.name)));
+const islandName = (base = "New island") =>
+  uniqueName(base, new Set(cur.chart.regions.map((r) => r.name)));
+/** A new perk's fields, like `like`'s (its icon, its gates' count). */
+function newPerk(fields, like = cur.chart.perks[ROOT]) {
+  return {
+    name: perkName(),
+    effect: "",
+    icon: like.icon || 1,
+    x: 0,
+    y: 0,
+    from: ROOT,
+    kind: "SMALL",
+    soon: 1,
+    cost: 500,
+    gates: like.gates.map(NO_GATE),
+    secret: 0,
+    bit: nextBit(),
+    ...fields,
+  };
+}
+
+/**
+ * Takes perk `i` out of the lists: what links from it links from its own `from`, and every index
+ * past it moves down. The caller sees to a region whose list goes to it.
+ */
+function removePerk(c, i) {
+  const gone = c.perks[i];
+  c.perks.forEach((q, k) => {
+    if (k !== ROOT && q.from === i) q.from = gone.from;
+  });
+  c.perks.splice(i, 1);
+  c.perkRegion.splice(i, 1);
+  const shift = (k) => (k > i ? k - 1 : k);
+  c.perks.forEach((q, k) => {
+    if (k !== ROOT) q.from = shift(q.from);
+  });
+  for (const r of c.regions) {
+    r.entry = shift(r.entry);
+    if (r.perk >= 0) r.perk = r.perk === i ? -1 : shift(r.perk);
+  }
+  if (c.areaSurveys) c.areaSurveys = c.areaSurveys.map(shift);
+}
+
+/** A new island: a region, its first perk at `at` (the one its list goes to), and its land. */
+function createIsland(pieces, style, at, name = islandName()) {
+  const c = cur.chart;
+  if (c.regions.length >= data.chart.regionsMax)
+    return alert(`The save has room for ${data.chart.regionsMax} islands.`);
+  if (nextBit() < 0) return NO_BITS();
+  const k = c.regions.length;
+  // Its first perk on its land: the piece nearest `at`, if `at` is at sea.
+  const on = pieces.some((b) => Math.abs(at.x - b.x) < b.w / 2 && Math.abs(at.y - b.y) < b.h / 2);
+  if (!on && pieces.length) {
+    const b = pieces.reduce((m, q) =>
+      Math.hypot(q.x - at.x, q.y - at.y) < Math.hypot(m.x - at.x, m.y - at.y) ? q : m,
+    );
+    at = { x: b.x, y: b.y };
+  }
+  mutate(() => {
+    const i = c.perks.length;
+    c.perks.push(newPerk({ name: perkName(name), x: snap(at.x), y: snap(at.y) }));
+    c.perkRegion.push(k);
+    c.regions.push({ id: "", name, entry: i, reveal: NO_GATE(), perk: -1 });
+    for (const b of pieces) c.blobs.push({ ...b, style, pact: false });
+    sel = new Set([`i:${k}`]);
+    tool = "select";
+  });
+}
+/** Why island `k` can't be deleted, or null. */
+function islandDeleteBlock(k) {
+  const c = cur.chart;
+  if (k === regionOf(ROOT)) return "it holds the Guild Hall.";
+  const perks = islandPerks(k);
+  if (perks.some(isPact)) return "the Hunter's Pact's perks are known by their place.";
+  if (perks.some(isUncharted)) return "it holds uncharted perks, known by their place.";
+  const survey = perks.find((i) => c.areaSurveys?.includes(i));
+  if (survey !== undefined)
+    return `the area Charts count ${c.perks[survey].name} as a Survey perk (area_surveys).`;
+  const fog = c.regions.find((r, q) => q !== k && perks.includes(r.perk));
+  if (fog) return `${fog.name}'s fog lifts once one of its perks is owned.`;
+  return null;
+}
+function deleteIsland(k) {
+  const c = cur.chart;
+  const why = islandDeleteBlock(k);
+  if (why) return alert(`${c.regions[k].name} can't be deleted: ${why}`);
+  const perks = islandPerks(k);
+  if (!confirm(`Delete ${c.regions[k].name}, its ${perks.length} perks, its land and its marks?`))
+    return;
+  const blobs = new Set(islandBlobs(k));
+  const marks = new Set(islandMarks(k));
+  mutate(() => {
+    // The retired places it holds go to the Guild Hall's region: they're never drawn.
+    c.perkRegion.forEach((r, i) => {
+      if (r === k && isRetired(i)) c.perkRegion[i] = regionOf(ROOT);
+    });
+    for (const i of [...perks].sort((a, b) => b - a)) removePerk(c, i);
+    c.blobs = c.blobs.filter((_, i) => !blobs.has(i));
+    c.marks = c.marks.filter((_, i) => !marks.has(i));
+    c.regions.splice(k, 1);
+    c.perkRegion = c.perkRegion.map((r) => (r > k ? r - 1 : r));
+    sel = new Set();
+  });
+}
+/** A copy of island `k` beside it: new perks (new save bits), its land and marks. */
+function duplicateIsland(k) {
+  const c = cur.chart;
+  if (k === regionOf(ROOT) || k === pactIsland())
+    return alert("The Guild Hall's and the Hunter's Pact's islands are one of a kind.");
+  if (c.regions.length >= data.chart.regionsMax)
+    return alert(`The save has room for ${data.chart.regionsMax} islands.`);
+  const perks = islandPerks(k).filter((i) => !isUncharted(i));
+  const first = nextBit();
+  if (first < 0 || first + perks.length > data.chart.perkBitsMax) return NO_BITS();
+  const box = islandBox(k);
+  const dx = snap(box.x1 - box.x0 + 2 * GAP + 40);
+  const blobs = islandBlobs(k);
+  const marks = islandMarks(k);
+  const n = c.regions.length;
+  mutate(() => {
+    const map = new Map(perks.map((i, j) => [i, c.perks.length + j]));
+    const taken = new Set(c.perks.map((p) => p.name));
+    perks.forEach((i, j) => {
+      const p = c.perks[i];
+      const name = uniqueName(`${p.name} copy`, taken);
+      taken.add(name);
+      c.perks.push({
+        ...clone(p),
+        name,
+        x: p.x + dx,
+        from: map.get(p.from) ?? p.from,
+        bit: first + j,
+      });
+      c.perkRegion.push(n);
+    });
+    const r = c.regions[k];
+    c.regions.push({
+      id: "",
+      name: islandName(`${r.name} copy`),
+      entry: map.get(r.entry) ?? c.perks.length - perks.length,
+      reveal: clone(r.reveal),
+      perk: -1,
+    });
+    for (const i of blobs) c.blobs.push({ ...c.blobs[i], x: c.blobs[i].x + dx, pact: false });
+    for (const i of marks) c.marks.push({ ...c.marks[i], x: c.marks[i].x + dx, pact: false });
+    sel = new Set([`i:${n}`]);
+  });
+}
+/** Lays island `k`'s perks out as a tree, a row a step from where they join it. */
+function arrangeIsland(k) {
+  const c = cur.chart;
+  const perks = islandPerks(k).filter((i) => !isUncharted(i) && i !== ROOT);
+  if (!perks.length) return;
+  const mine = new Set(perks);
+  const kids = new Map();
+  const roots = [];
+  for (const i of perks) {
+    const f = c.perks[i].from;
+    if (mine.has(f)) kids.set(f, [...(kids.get(f) ?? []), i]);
+    else roots.push(i);
+  }
+  // Each perk's column: leaves one each, a parent centred over its children.
+  const STEP_X = 64;
+  const STEP_Y = 56;
+  const at = new Map();
+  let next = 0;
+  const place = (i, depth) => {
+    const ks = kids.get(i) ?? [];
+    for (const q of ks) place(q, depth + 1);
+    const col = ks.length ? (at.get(ks[0]).col + at.get(ks.at(-1)).col) / 2 : next++;
+    at.set(i, { col, depth });
+  };
+  for (const r of roots) place(r, 0);
+  const cols = Math.max(...[...at.values()].map((a) => a.col));
+  const depth = Math.max(...[...at.values()].map((a) => a.depth));
+  const centre = boxCentre(islandBox(k));
+  mutate(() => {
+    for (const [i, a] of at) {
+      c.perks[i].x = snap(centre.x + (a.col - cols / 2) * STEP_X);
+      c.perks[i].y = snap(centre.y + (a.depth - depth / 2) * STEP_Y);
+    }
+  });
+}
+/** Land hugging island `k`'s perks and the routes between them, in place of its land. */
+function fitLand(k) {
+  const c = cur.chart;
+  const perks = islandPerks(k).filter((i) => !isUncharted(i));
+  if (!perks.length) return;
+  const n = noise2(gen.seed);
+  const rough = gen.rough / 6;
+  const dots = perks.map((i) => [c.perks[i].x, c.perks[i].y, sealSize(c.perks[i], i) / 2 + 24]);
+  const lines = perks.flatMap((i) => {
+    const p = c.perks[i];
+    const f = c.perks[p.from];
+    return i !== ROOT && f && perks.includes(p.from) ? [[f.x, f.y, p.x, p.y]] : [];
+  });
+  const toLine = (x, y, [ax, ay, bx, by]) => {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  };
+  const inside = (x, y) => {
+    const wobble = (n(x / 40, y / 40) - 0.5) * 40 * (0.4 + rough);
+    return (
+      dots.some(([px, py, r]) => Math.hypot(x - px, y - py) < r + wobble) ||
+      lines.some((l) => toLine(x, y, l) < 20 + wobble / 2)
+    );
+  };
+  const xs = dots.map((d) => d[0]);
+  const ys = dots.map((d) => d[1]);
+  setLand(
+    k,
+    landFrom(
+      inside,
+      Math.min(...xs) - 80,
+      Math.min(...ys) - 80,
+      Math.max(...xs) + 80,
+      Math.max(...ys) + 80,
+    ),
+  );
+}
+/** Island `k`'s land replaced by `pieces`, in its style. */
+function setLand(k, pieces) {
+  const c = cur.chart;
+  const style = islandStyle(k);
+  const pact = k === pactIsland();
+  const gone = new Set(islandBlobs(k));
+  mutate(() => {
+    c.blobs = c.blobs.filter((_, i) => !gone.has(i));
+    for (const b of pieces) c.blobs.push({ ...b, style, pact });
+  });
+}
+/** Moves island `k` whole: its perks, land and marks. The items, to move from where they are now. */
+function islandItems(k) {
+  const c = cur.chart;
+  return [
+    ...islandPerks(k).map((i) => c.perks[i]),
+    ...islandBlobs(k).map((i) => c.blobs[i]),
+    ...islandMarks(k).map((i) => c.marks[i]),
+  ].map((o) => ({ o, x: o.x, y: o.y }));
+}
+
+// The island generator. A shape is a field: soft discs laid out by the shape, bent by noise; land
+// is where it's past a half. The land is then cells of CELL, merged into as few rects as runs allow.
+function rng(seed) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const nextSeed = (s) => (Math.imul(s, 48271) + 11) >>> 0;
+/** Smooth value noise from 0 to 1, a bump each unit. */
+function noise2(seed) {
+  const hash = (i, j) => {
+    let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(seed, 2246822519);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const ease = (t) => t * t * (3 - 2 * t);
+  return (x, y) => {
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    const u = ease(x - i);
+    const v = ease(y - j);
+    const a = hash(i, j);
+    const b = hash(i + 1, j);
+    const c = hash(i, j + 1);
+    const d = hash(i + 1, j + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+}
+/** A rect, centred at (x, y), in pieces no bigger than `max` across. */
+function tiles(x, y, w, h, max = 240) {
+  const nx = Math.ceil(w / max);
+  const ny = Math.ceil(h / max);
+  const out = [];
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const tw = w / nx;
+      const th = h / ny;
+      out.push({
+        x: snap(x - w / 2 + tw * (i + 0.5)),
+        y: snap(y - h / 2 + th * (j + 0.5)),
+        w: Math.min(255, snap(tw + (nx > 1 ? 8 : 0))),
+        h: Math.min(255, snap(th + (ny > 1 ? 8 : 0))),
+      });
+    }
+  return out;
+}
+const CELL = 12;
+/** The most cells a piece spans, so it stays within 255 with its overlap. */
+const CELLS_MAX = Math.floor((255 - 8) / CELL);
+/**
+ * Land where `inside(x, y)` holds in the box: cells of CELL, the coast smoothed once (a cell
+ * takes most of its neighbours'), specks and pinholes dropped, then each row's runs merged down
+ * into rects. Each piece is 8 bigger than its cells, so stepped corners meet their neighbours'.
+ */
+function landFrom(inside, x0, y0, x1, y1) {
+  const cols = Math.ceil((x1 - x0) / CELL);
+  const rows = Math.ceil((y1 - y0) / CELL);
+  let on = [];
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) on.push(inside(x0 + (i + 0.5) * CELL, y0 + (j + 0.5) * CELL));
+  const at = (g, i, j) => i >= 0 && j >= 0 && i < cols && j < rows && g[j * cols + i];
+  on = on.map((v, n) => {
+    const i = n % cols;
+    const j = Math.floor(n / cols);
+    let k = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) k += at(on, i + a, j + b) ? 1 : 0;
+    return k >= 5 || (v && k >= 4);
+  });
+  // Specks under 5 cells go.
+  const seen = new Uint8Array(on.length);
+  for (let n = 0; n < on.length; n++) {
+    if (!on[n] || seen[n]) continue;
+    const group = [n];
+    seen[n] = 1;
+    for (let q = 0; q < group.length; q++) {
+      const i = group[q] % cols;
+      const j = Math.floor(group[q] / cols);
+      for (const [a, b] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const m = (j + b) * cols + i + a;
+        if (at(on, i + a, j + b) && !seen[m]) ((seen[m] = 1), group.push(m));
+      }
+    }
+    if (group.length < 5) for (const m of group) on[m] = false;
+  }
+  // Rows' runs (no longer than CELLS_MAX), each carried down while the next row has the same run.
+  const out = [];
+  let open = new Map();
+  for (let j = 0; j <= rows; j++) {
+    const runs = new Map();
+    if (j < rows)
+      for (let i = 0; i < cols;) {
+        if (!at(on, i, j)) {
+          i++;
+          continue;
+        }
+        let e = i;
+        while (e < cols && at(on, e, j) && e - i < CELLS_MAX) e++;
+        runs.set(`${i}:${e}`, [i, e]);
+        i = e;
+      }
+    const next = new Map();
+    for (const [key, r] of open) {
+      if (runs.has(key) && r.j1 - r.j0 < CELLS_MAX) {
+        r.j1 = j + 1;
+        next.set(key, r);
+        runs.delete(key);
+      } else out.push(r);
+    }
+    for (const [key, [i0, i1]] of runs) next.set(key, { i0, i1, j0: j, j1: j + 1 });
+    open = next;
+  }
+  return out.map((r) => ({
+    x: snap(x0 + ((r.i0 + r.i1) / 2) * CELL),
+    y: snap(y0 + ((r.j0 + r.j1) / 2) * CELL),
+    w: Math.min(255, (r.i1 - r.i0) * CELL + 8),
+    h: Math.min(255, (r.j1 - r.j0) * CELL + 8),
+  }));
+}
+/** The generator's shapes: where their discs go, in a box from -1 to 1 each way. */
+const SHAPES = {
+  round: [
+    "Round",
+    (g, r) => {
+      const out = [{ u: 0, v: 0, s: 0.62 }];
+      for (let k = 0; k < g.lobes; k++) {
+        const a = (2 * Math.PI * k) / g.lobes + r() * 1.2;
+        const d = 0.4 + 0.3 * r();
+        out.push({ u: Math.cos(a) * d, v: Math.sin(a) * d, s: 0.22 + 0.2 * r() });
+      }
+      return out;
+    },
+  ],
+  long: [
+    "Long",
+    (g, r) => {
+      const n = g.lobes + 3;
+      const bend = (r() - 0.5) * 0.8;
+      return Array.from({ length: n }, (_, k) => {
+        const t = (k / (n - 1)) * 1.6 - 0.8;
+        return { u: t, v: bend * (1 - t * t * 1.5) + (r() - 0.5) * 0.25, s: 0.2 + 0.18 * r() };
+      });
+    },
+  ],
+  crescent: [
+    "Crescent",
+    (g, r) => {
+      const n = g.lobes + 4;
+      const turn = r() * 2 * Math.PI;
+      return Array.from({ length: n }, (_, k) => {
+        const a = turn + Math.PI * (0.15 + (1.3 * k) / (n - 1));
+        const end = Math.min(k, n - 1 - k);
+        return {
+          u: Math.cos(a) * 0.62,
+          v: Math.sin(a) * 0.62,
+          s: 0.14 + Math.min(0.14, end * 0.05) + 0.06 * r(),
+        };
+      });
+    },
+  ],
+  islets: [
+    "Islets",
+    (g, r) => {
+      const out = [{ u: 0, v: 0, s: 0.3 }];
+      for (let tries = 0; out.length < g.lobes + 2 && tries < 300; tries++) {
+        const p = { u: (r() - 0.5) * 1.6, v: (r() - 0.5) * 1.6, s: 0.12 + 0.16 * r() };
+        if (out.every((q) => Math.hypot(q.u - p.u, q.v - p.v) > (q.s + p.s) * 1.5)) out.push(p);
+      }
+      return out;
+    },
+  ],
+  jagged: [
+    "Jagged",
+    (g, r) => {
+      // A body with headlands: spokes of shrinking discs reaching for the box's edge.
+      const out = [{ u: 0, v: 0, s: 0.4 }];
+      const spokes = g.lobes + 2;
+      for (let k = 0; k < spokes; k++) {
+        const a = (2 * Math.PI * k) / spokes + (r() - 0.5) * 0.9;
+        const reach = 0.55 + 0.4 * r();
+        const steps = 4;
+        let wob = 0;
+        for (let t = 1; t <= steps; t++) {
+          wob += (r() - 0.5) * 0.35;
+          const d = (reach * t) / steps;
+          out.push({
+            u: Math.cos(a + wob) * d,
+            v: Math.sin(a + wob) * d,
+            s: 0.17 - t * 0.025 + 0.04 * r(),
+          });
+        }
+      }
+      return out;
+    },
+  ],
+  atoll: [
+    "Atoll",
+    (g, r) => {
+      // A ring round a lagoon, broken by a channel or two.
+      const n = 14 + g.lobes * 2;
+      const gaps = 1 + Math.floor(r() * 2);
+      const cut = Array.from({ length: gaps }, () => Math.floor(r() * n));
+      const out = [];
+      for (let k = 0; k < n; k++) {
+        if (cut.some((c) => Math.min(Math.abs(k - c), n - Math.abs(k - c)) < 2)) continue;
+        const a = (2 * Math.PI * k) / n;
+        const d = 0.62 + (r() - 0.5) * 0.12;
+        out.push({ u: Math.cos(a) * d, v: Math.sin(a) * d, s: 0.13 + 0.08 * r() });
+      }
+      return out;
+    },
+  ],
+  chain: [
+    "Chain",
+    (g, r) => {
+      // Islands strung along an arc, big to small.
+      const n = g.lobes + 2;
+      const bend = (r() - 0.5) * 1.2;
+      const tilt = (r() - 0.5) * 0.8;
+      return Array.from({ length: n }, (_, k) => {
+        const t = (k / (n - 1)) * 1.7 - 0.85;
+        return {
+          u: t,
+          v: bend * (1 - t * t * 1.4) + tilt * t,
+          s: 0.15 - (k / n) * 0.05 + 0.03 * r(),
+        };
+      });
+    },
+  ],
+};
+function generate(g, cx, cy) {
+  const r = rng(g.seed);
+  const n = noise2(g.seed);
+  const discs = (SHAPES[g.shape] ?? SHAPES.round)[1](g, r);
+  const rough = (g.rough / 6) * (g.shape === "jagged" ? 1.6 : 1);
+  const rx = g.w / 2;
+  const ry = g.h / 2;
+  const inside = (x, y) => {
+    const u = (x - cx) / rx;
+    const v = (y - cy) / ry;
+    let f = 0;
+    for (const d of discs) f += Math.exp(-((u - d.u) ** 2 + (v - d.v) ** 2) / (d.s * d.s));
+    // Bays and headlands, then a rougher coast, both fading in from the middle.
+    const coast = Math.min(1, Math.hypot(u, v) * 1.3);
+    f += (n(x / 56, y / 56) - 0.5) * 1.1 * rough * coast;
+    f += (n(x / 18 + 71, y / 18 - 13) - 0.5) * 0.6 * rough * coast;
+    // Nothing past the box.
+    f -= Math.max(0, u * u + v * v - 0.9) * 4;
+    return f > 0.5;
+  };
+  return landFrom(inside, cx - rx - CELL, cy - ry - CELL, cx + rx + CELL, cy + ry + CELL);
+}
+/** Where the generator's island goes: where it was clicked, else the view's middle. */
+function genCentre() {
+  if (gen.target !== null) {
+    const b = islandBox(gen.target);
+    if (b) return boxCentre(b);
+  }
+  return gen.at ?? { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+}
+const genPieces = () => {
+  const at = genCentre();
+  return generate(gen, at.x, at.y);
+};
+
+// Decoration: marks scattered on an island's land, clear of its seals, and waves off its coast.
+const TREES = { S_SNOW: "M_PINE", S_SAND: "M_PALM", S_JUNGLE: "M_PALM", S_ASH: "M_ROCKS" };
+const DECO_KINDS = [
+  ["trees", "Trees", (st) => TREES[st] ?? "M_TREE"],
+  ["hills", "Hills", (st, n) => (st === "S_ASH" ? "M_VOLCANO" : n % 3 ? "M_HILL" : "M_RANGE")],
+  ["tufts", "Tufts", () => "M_TUFT"],
+  ["rocks", "Rocks", () => "M_ROCKS"],
+  ["huts", "Huts", () => "M_HUT"],
+];
+function scatter(k) {
+  const c = cur.chart;
+  const r = rng(deco.seed);
+  const box = islandBox(k);
+  if (!box) return [];
+  const land = islandBlobs(k).map((i) => c.blobs[i]);
+  const onLand = (x, y, m = 0) =>
+    land.some((b) => Math.abs(x - b.x) <= b.w / 2 - m && Math.abs(y - b.y) <= b.h / 2 - m);
+  const anyLand = (x, y) =>
+    c.blobs.some((b) => Math.abs(x - b.x) <= b.w / 2 + 6 && Math.abs(y - b.y) <= b.h / 2 + 6);
+  const seals = islandPerks(k).map((i) => c.perks[i]);
+  const out = [];
+  const style = islandStyle(k);
+  const pact = k === pactIsland();
+  for (const [key, , sprite] of DECO_KINDS) {
+    let n = 0;
+    for (let tries = 0; n < deco[key] && tries < 400; tries++) {
+      const x = Math.round(box.x0 + r() * (box.x1 - box.x0));
+      const y = Math.round(box.y0 + r() * (box.y1 - box.y0));
+      if (!onLand(x, y, 8)) continue;
+      if (seals.some((p) => Math.hypot(p.x - x, p.y - y) < 26)) continue;
+      if (out.some((m) => Math.hypot(m.x - x, m.y - y) < 14)) continue;
+      out.push({ x, y, sprite: sprite(style, n), pact });
+      n++;
+    }
+  }
+  if (deco.waves) {
+    const edge = 34;
+    const w = box.x1 - box.x0 + 2 * edge;
+    const h = box.y1 - box.y0 + 2 * edge;
+    for (let t = r() * 40; t < 2 * (w + h); t += 64 + r() * 30) {
+      const [x, y] =
+        t < w
+          ? [box.x0 - edge + t, box.y0 - edge]
+          : t < w + h
+            ? [box.x1 + edge, box.y0 - edge + t - w]
+            : t < 2 * w + h
+              ? [box.x1 + edge - (t - w - h), box.y1 + edge]
+              : [box.x0 - edge, box.y1 + edge - (t - 2 * w - h)];
+      const px = Math.round(x + (r() - 0.5) * 12);
+      const py = Math.round(y + (r() - 0.5) * 12);
+      if (!anyLand(px, py)) out.push({ x: px, y: py, sprite: "M_WAVES", pact });
+    }
+  }
+  return out;
+}
+/** The marks decoration takes off island `k`: its own of the kinds it scatters. */
+const decorGone = (k) => islandMarks(k).filter((i) => DECOR.has(cur.chart.marks[i].sprite));
+function applyDecoration(k) {
+  const add = scatter(k);
+  const gone = new Set(decorGone(k));
+  mutate(() => {
+    cur.chart.marks = cur.chart.marks.filter((_, i) => !gone.has(i));
+    cur.chart.marks.push(...add);
+    deco.seed = nextSeed(deco.seed);
+    tool = "select";
+    sel = new Set([`i:${k}`]);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -348,10 +1112,9 @@ function stepped(x, y, w, h, e) {
 
 const layer = {};
 function initChart() {
-  svg.innerHTML =
-    '<g id="L-hits"></g><g id="L-routes"></g><g id="L-seals"></g><g id="L-sel"></g>' +
-    '<rect class="selbox" id="selbox" width="0" height="0" visibility="hidden"/>';
-  for (const id of ["hits", "routes", "seals", "sel"]) layer[id] = { el: $(`#L-${id}`), key: null };
+  const ids = ["hits", "gaps", "routes", "seals", "ghost", "sel"];
+  svg.innerHTML = `${ids.map((id) => `<g id="L-${id}"></g>`).join("")}<g id="L-draw"></g>`;
+  for (const id of ids) layer[id] = { el: $(`#L-${id}`), key: null };
 }
 /** Sets a layer's content when its key changes. */
 function paint(id, key, html) {
@@ -424,22 +1187,7 @@ function drawGround(force = false) {
 }
 /** The fog's plan, as blob/perks.c works it out: each piece of land's region by its nearest perk, and a mark's too within 120. */
 function fogPlan() {
-  const { blobs, marks, perks, perkRegion } = cur.chart;
-  const nearest = (x, y) => {
-    let best = 0;
-    let bd = Infinity;
-    perks.forEach((p, q) => {
-      if (isUncharted(q)) return; // alone at sea: no land or marks are its
-      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
-      if (d < bd) ((best = q), (bd = d));
-    });
-    return [best, bd];
-  };
-  const blobRegion = blobs.map((b) => perkRegion[nearest(b.x, b.y)[0]]);
-  const markRegion = marks.map((m) => {
-    const [q, d] = nearest(m.x, m.y);
-    return d <= 120 * 120 ? perkRegion[q] : null;
-  });
+  const { blobRegion, markRegion } = owners();
   return {
     hidden: (r) => r !== null && r !== undefined && hasReveal(r) && r !== regionOf(ROOT),
     blobRegion,
@@ -617,32 +1365,137 @@ function queueRender() {
   });
 }
 
+// Land and marks drawn in SVG, for what isn't on the ground yet (the generator's island, the
+// decoration about to go on): the same rings and pieces drawGround paints.
+function landSvg(pieces, style, opacity = 0.85) {
+  let out = `<g opacity="${opacity}">`;
+  for (const [r, e] of LAND_RINGS.entries()) {
+    const colour = ringColour(style, r);
+    for (const b of pieces) {
+      if (e < 0 && (b.w < 21 || b.h < 21)) continue;
+      for (let [x, y, w, h] of stepped(b.x, b.y, b.w, b.h, e)) {
+        // As the canvas fills it: a rect of negative size reaches back from its corner.
+        if (w < 0) ((x += w), (w = -w));
+        if (h < 0) ((y += h), (h = -h));
+        out += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${colour}"/>`;
+      }
+    }
+  }
+  return `${out}</g>`;
+}
+function marksSvg(marks) {
+  const sprites = new Map(data.chart.sprites.map((s) => [s.name, s]));
+  const colours = data.chart.markColours.map((c) => hex(c));
+  let out = "";
+  for (const m of marks) {
+    const s = sprites.get(m.sprite);
+    if (!s) continue;
+    for (let k = 0; k < s.count; k++) {
+      const q = data.chart.pieces[s.first + k];
+      out += `<rect x="${m.x + q.x}" y="${m.y + q.y}" width="${q.w}" height="${q.h}" fill="${colours[q.c] ?? "#000"}"/>`;
+    }
+  }
+  return out;
+}
+
 function hitsHtml() {
   let out = "";
-  if (unlocked.land) {
-    cur.chart.blobs.forEach((b, k) => {
-      out += `<rect class="landhit" data-k="b:${k}" data-blob="${k}" x="${b.x - b.w / 2}" y="${b.y - b.h / 2}" width="${b.w}" height="${b.h}" fill="transparent"/>`;
-    });
-  }
-  if (unlocked.marks) {
+  cur.chart.blobs.forEach((b, k) => {
+    out += `<rect class="landhit" data-k="b:${k}" x="${b.x - b.w / 2}" y="${b.y - b.h / 2}" width="${b.w}" height="${b.h}"/>`;
+  });
+  if (tool === "mark") {
     const r = new Map(data.chart.sprites.map((s) => [s.name, s.r]));
     cur.chart.marks.forEach((m, k) => {
       const s = (r.get(m.sprite) ?? 4) + 1;
-      out += `<rect class="markhit" data-k="m:${k}" data-mark="${k}" x="${m.x - s}" y="${m.y - s}" width="${2 * s}" height="${2 * s}" fill="transparent"/>`;
+      out += `<rect class="markhit" data-k="m:${k}" x="${m.x - s}" y="${m.y - s}" width="${2 * s}" height="${2 * s}"/>`;
     });
   }
   return out;
 }
+/** The land in pieces that touch: each islet's box and its island (several islets can be one). */
+function islets() {
+  const { blobs } = cur.chart;
+  const o = owners();
+  const up = blobs.map((_, i) => i);
+  const find = (i) => (up[i] === i ? i : (up[i] = find(up[i])));
+  const touch = (a, b) =>
+    Math.abs(a.x - b.x) <= (a.w + b.w) / 2 + 6 && Math.abs(a.y - b.y) <= (a.h + b.h) / 2 + 6;
+  for (let i = 0; i < blobs.length; i++)
+    for (let j = i + 1; j < blobs.length; j++) if (touch(blobs[i], blobs[j])) up[find(i)] = find(j);
+  const out = new Map();
+  blobs.forEach((b, i) => {
+    const r = find(i);
+    const box = out.get(r) ?? {
+      x0: Infinity,
+      y0: Infinity,
+      x1: -Infinity,
+      y1: -Infinity,
+      k: o.blobRegion[i],
+    };
+    box.x0 = Math.min(box.x0, b.x - b.w / 2);
+    box.y0 = Math.min(box.y0, b.y - b.h / 2);
+    box.x1 = Math.max(box.x1, b.x + b.w / 2);
+    box.y1 = Math.max(box.y1, b.y + b.h / 2);
+    out.set(r, box);
+  });
+  return [...out.values()];
+}
+function gapsHtml() {
+  if (!opts.gaps) return "";
+  const h = GAP / 2;
+  const boxes = islets().map((b) => ({
+    ...b,
+    x0: b.x0 - h,
+    y0: b.y0 - h,
+    x1: b.x1 + h,
+    y1: b.y1 + h,
+  }));
+  const near = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  return boxes
+    .map((b) => {
+      // Too close to another island's land; islets of one island may sit as close as they like.
+      const bad = boxes.some((o) => o !== b && o.k !== b.k && near(b, o));
+      return `<rect class="gap${bad ? " bad" : ""}" x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="16"/>`;
+    })
+    .join("");
+}
+function ghostHtml() {
+  if (tool === "shape") {
+    const style = gen.target !== null ? islandStyle(gen.target) : gen.style;
+    const pieces = genPieces();
+    // Its room, red where it comes too close to another island's land.
+    const h = GAP / 2;
+    const b = {
+      x0: Math.min(...pieces.map((q) => q.x - q.w / 2)) - h,
+      y0: Math.min(...pieces.map((q) => q.y - q.h / 2)) - h,
+      x1: Math.max(...pieces.map((q) => q.x + q.w / 2)) + h,
+      y1: Math.max(...pieces.map((q) => q.y + q.h / 2)) + h,
+    };
+    const bad = islets().some(
+      (o) =>
+        o.k !== gen.target &&
+        o.x0 - h < b.x1 &&
+        b.x0 < o.x1 + h &&
+        o.y0 - h < b.y1 &&
+        b.y0 < o.y1 + h,
+    );
+    return `${landSvg(pieces, style, 0.75)}<rect class="gap${bad ? " bad" : ""}" x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="16"/>`;
+  }
+  if (tool === "scatter" && decoIsland() !== null) return marksSvg(scatter(decoIsland()));
+  return "";
+}
 function routesHtml() {
   const perks = cur.chart.perks;
+  const isl = selIsland();
   return perks
     .map((p, i) => {
       if (i === ROOT || isUncharted(i) || isRetired(i)) return ""; // the game draws none to these
       const f = perks[p.from];
       if (!f) return "";
-      const on = sel.has(`p:${i}`) || sel.has(`p:${p.from}`);
+      const on =
+        sel.has(`p:${i}`) || sel.has(`p:${p.from}`) || (isl !== null && regionOf(i) === isl);
       const bad = issueLevels.get(`p:${i}`) === "error";
-      // To another region: the game draws only its ends, off each island.
+      // To another region: the game draws none.
       const cross = regionOf(i) !== regionOf(p.from);
       return `<line class="route${on ? " sel" : ""}${bad ? " bad" : ""}${cross ? " cross" : ""}" data-a="${p.from}" data-b="${i}" x1="${f.x}" y1="${f.y}" x2="${p.x}" y2="${p.y}"/>`;
     })
@@ -687,17 +1540,30 @@ function selectionHtml() {
     const [t, n] = k.split(":");
     if (t === "p") {
       const p = cur.chart.perks[n];
+      if (!p) continue;
       const s = sealSize(p, Number(n)) + 8;
       out += `<rect class="selmark" data-sel="${k}" x="${p.x - s / 2}" y="${p.y - s / 2}" width="${s}" height="${s}"/>`;
     } else if (t === "b") {
       const b = cur.chart.blobs[n];
+      if (!b) continue;
       out += `<rect class="selmark" data-sel="${k}" x="${b.x - b.w / 2}" y="${b.y - b.h / 2}" width="${b.w}" height="${b.h}"/>`;
-      if (sel.size === 1 && unlocked.land)
+      if (sel.size === 1 && tool === "land")
         out += `<rect class="handle" data-resize="${n}" x="${b.x + b.w / 2 - 4}" y="${b.y + b.h / 2 - 4}" width="8" height="8"/>`;
     } else if (t === "m") {
       const m = cur.chart.marks[n];
+      if (!m) continue;
       out += `<rect class="selmark" data-sel="${k}" x="${m.x - 8}" y="${m.y - 8}" width="16" height="16"/>`;
+    } else if (t === "i") {
+      const b = islandBox(Number(n), 14);
+      if (b)
+        out += `<rect class="islandmark" x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="22"/>`;
     }
+  }
+  const d = decoIsland();
+  if (tool === "scatter" && d !== null && !sel.has(`i:${d}`)) {
+    const b = islandBox(d, 14);
+    if (b)
+      out += `<rect class="islandmark" x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="22"/>`;
   }
   return out;
 }
@@ -709,7 +1575,8 @@ function currentIssues() {
   const key =
     JSON.stringify(cur.chart.perks) +
     JSON.stringify(cur.chart.blobs) +
-    JSON.stringify(cur.chart.perkRegion);
+    JSON.stringify(cur.chart.perkRegion) +
+    JSON.stringify(cur.chart.regions);
   if (key !== issuesMemo.key) {
     const issues = chartIssues();
     issueLevels = new Map();
@@ -726,9 +1593,10 @@ function renderChart() {
   const perksKey = JSON.stringify(cur.chart.perks) + JSON.stringify(cur.chart.perkRegion);
   const selKey = [...sel].join();
   svg.classList.toggle("picking", picking);
+  svg.dataset.tool = tool;
   drawGround();
-  paint("hits", `${unlocked.land}${unlocked.marks}${groundKey}`, hitsHtml);
-  layer.hits.el.style.pointerEvents = unlocked.land || unlocked.marks ? "auto" : "none";
+  paint("hits", `${tool === "mark"}${groundKey}`, hitsHtml);
+  paint("gaps", `${opts.gaps}${groundKey}${perksKey}`, gapsHtml);
   paint("routes", `${layers.routes}${perksKey}${selKey}${issuesMemo.key}`, () =>
     layers.routes ? routesHtml() : "",
   );
@@ -737,12 +1605,17 @@ function renderChart() {
     `${layers.labels}${layers.costs}${layers.fog}${JSON.stringify(cur.chart.regions)}${iconsLoaded}${perksKey}${issuesMemo.key}`,
     sealsHtml,
   );
-  paint("sel", `${selKey}${perksKey}${groundKey}${unlocked.land}`, selectionHtml);
+  paint(
+    "ghost",
+    `${tool}${JSON.stringify(gen)}${JSON.stringify(deco)}${selKey}${tool === "shape" || tool === "scatter" ? `${groundKey}${perksKey}${tool === "shape" && !gen.at ? JSON.stringify(view) : ""}` : ""}`,
+    ghostHtml,
+  );
+  paint("sel", `${selKey}${perksKey}${groundKey}${tool}`, selectionHtml);
   applyView();
   return issues;
 }
 
-/** Moves the drawn items in `keys` to their place in `cur`, without redrawing the chart. */
+/** Moves the drawn perks in `keys` to their place in `cur`, without redrawing the chart. */
 function moveDom(keys) {
   const perks = cur.chart.perks;
   let ground = false;
@@ -779,6 +1652,10 @@ function moveDom(keys) {
 
 const itemOf = (k) => {
   const [t, n] = k.split(":");
+  if (t === "i") {
+    const b = islandBox(Number(n));
+    return b ? boxCentre(b) : cur.chart.perks[ROOT];
+  }
   return t === "p" ? cur.chart.perks[n] : t === "b" ? cur.chart.blobs[n] : cur.chart.marks[n];
 };
 function toChart(e) {
@@ -787,106 +1664,323 @@ function toChart(e) {
   pt.y = e.clientY;
   return pt.matrixTransform(svg.getScreenCTM().inverse());
 }
+/** The island selected, or the selected perk's, piece's or mark's; or null. */
+function selIsland() {
+  if (sel.size !== 1) return null;
+  const [t, n] = [...sel][0].split(":");
+  const i = Number(n);
+  if (t === "i") return i;
+  if (t === "p") return regionOf(i);
+  if (t === "b") return owners().blobRegion[i] ?? null;
+  if (t === "m") return owners().markNear[i]?.[0] ?? null;
+  return null;
+}
+/** The island the Decorate tool works on. */
+const decoIsland = () => {
+  const k = selIsland();
+  return k !== null && islandBox(k) ? k : null;
+};
+
+// ---------------------------------------------------------------------------
+// The tools, and the pointer on the chart.
+
+const TOOLS = [
+  ["select", "Select", "V", '<path d="M5 3l14 8-6 2-2 6z"/>'],
+  ["island", "New island", "I", '<path d="M4 15c2-5 5-7 8-7s6 2 8 7z"/><path d="M2 19h20"/>'],
+  [
+    "land",
+    "Land brush",
+    "B",
+    '<rect x="4" y="6" width="16" height="12" rx="3"/><path d="M12 9v6M9 12h6"/>',
+  ],
+  ["mark", "Mark stamp", "M", '<path d="M12 3 6 13h12z"/><path d="M12 13v7"/>'],
+  [
+    "route",
+    "Route",
+    "R",
+    '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M7.5 16.5 16.5 7.5"/>',
+  ],
+  ["perk", "New perk", "P", '<path d="M9 3h6l6 6v6l-6 6H9l-6-6V9z"/><path d="M12 9v6M9 12h6"/>'],
+  null,
+  [
+    "shape",
+    "Island generator",
+    "G",
+    '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.2"/><circle cx="16" cy="16" r="1.2"/><circle cx="12" cy="12" r="1.2"/>',
+  ],
+  [
+    "scatter",
+    "Decorate",
+    "D",
+    '<path d="M4 20l7-7"/><path d="M11 13l3-3 4 4-3 3z"/><path d="M17 4v2M20 7h-2M19.5 4.5 18 6"/>',
+  ],
+];
+const TOOL_HINTS = {
+  select: "Click a perk or an island · drag a selected island to move it · Shift-drag a box",
+  island: "Drag a box on the sea for a new island",
+  land: "Drag to draw land · drag a piece to move it · Delete removes it",
+  mark: "Click to stamp · drag a mark to move it · Alt-click removes it",
+  route: "Drag from a perk to the perk it leads to",
+  perk: "Click where the new perk goes",
+  shape: "Click the sea where the island goes",
+  scatter: "Click an island to decorate",
+};
+const ICONS = {
+  plus: '<path d="M9 3h6l6 6v6l-6 6H9l-6-6V9z"/><path d="M12 9v6M9 12h6"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>',
+  arrange: '<path d="M4 6h16M4 12h10M4 18h16"/>',
+  dice: TOOLS[7][3],
+  brush: TOOLS[8][3],
+  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  pick: '<circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+};
+const iconSvg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const iconBtn = (id, icon, title, cls = "", attrs = "") =>
+  `<button ${id ? `id="${id}"` : ""} class="icon-btn ${cls}" title="${esc(title)}" aria-label="${esc(title)}" ${attrs}>${iconSvg(ICONS[icon] ?? icon)}</button>`;
+
+function setTool(t) {
+  tool = t;
+  if (t === "shape" && gen.target !== null && selIsland() !== gen.target) gen.target = null;
+  if (t !== "land") sel = new Set([...sel].filter((k) => !k.startsWith("b:")));
+  if (t !== "mark") sel = new Set([...sel].filter((k) => !k.startsWith("m:")));
+  render();
+}
+function renderTools() {
+  $("#tools").innerHTML = TOOLS.map((t) =>
+    t
+      ? `<button class="tool${t[0] === tool ? " on" : ""}" data-tool="${t[0]}" title="${t[1]} (${t[2]})" aria-label="${t[1]}">${iconSvg(t[3])}</button>`
+      : '<span class="rule"></span>',
+  ).join("");
+  const t = TOOLS.find((x) => x?.[0] === tool);
+  $("#tool-name").innerHTML = `${t[1]} <span class="muted">· ${esc(TOOL_HINTS[tool])}</span>`;
+}
+$("#tools").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tool]");
+  if (b) setTool(b.dataset.tool);
+});
 
 let drag = null;
+let spaceDown = false;
+function startPan(e, click = null) {
+  drag = {
+    type: "pan",
+    client: { x: e.clientX, y: e.clientY },
+    view: { ...view },
+    moved: false,
+    click,
+  };
+  svg.classList.add("panning");
+  svg.setPointerCapture(e.pointerId);
+}
+const drawLayer = () => $("#L-draw");
 svg.addEventListener("pointerdown", (e) => {
+  if (e.button === 1 || (e.button === 0 && spaceDown)) return startPan(e);
   if (e.button !== 0) return;
   const at = toChart(e);
   const resize = e.target.closest("[data-resize]");
-  if (resize) {
-    const n = Number(resize.dataset.resize);
-    drag = {
-      type: "resize",
-      n,
-      at,
-      snap: JSON.stringify(cur),
-      start: { ...cur.chart.blobs[n] },
-      moved: false,
-    };
-    svg.setPointerCapture(e.pointerId);
-    return;
-  }
   const hit = e.target.closest("[data-k]");
   const key = hit?.dataset.k;
+  const kind = key?.[0];
+  const capture = () => svg.setPointerCapture(e.pointerId);
   if (picking) {
-    if (key?.startsWith("p:")) setFrom(Number(key.slice(2)));
+    if (kind === "p") setFrom(Number(key.slice(2)));
     return;
   }
-  if (key) {
-    if (e.shiftKey || e.metaKey) {
-      if (sel.has(key)) sel.delete(key);
-      else sel.add(key);
-    } else if (!sel.has(key)) sel = new Set([key]);
-    const start = new Map([...sel].map((k) => [k, { x: itemOf(k).x, y: itemOf(k).y }]));
+  const startMove = (keys) => {
+    const start = new Map(keys.map((k) => [k, { x: itemOf(k).x, y: itemOf(k).y }]));
     drag = { type: "move", at, start, snap: JSON.stringify(cur), moved: false };
-  } else if (e.shiftKey) {
-    drag = { type: "box", at, moved: false };
-  } else {
-    drag = { type: "pan", client: { x: e.clientX, y: e.clientY }, view: { ...view }, moved: false };
-    svg.classList.add("panning");
+    capture();
+  };
+  const pick = (k) => {
+    if (e.shiftKey || e.metaKey) {
+      if (sel.has(k)) sel.delete(k);
+      else sel.add(k);
+    } else if (!sel.has(k)) sel = new Set([k]);
+  };
+  if (tool === "select") {
+    if (kind === "p") {
+      pick(key);
+      return startMove([...sel].filter((k) => k[0] !== "i"));
+    }
+    if (kind === "b") {
+      const k = owners().blobRegion[Number(key.slice(2))];
+      // A selected island moves when dragged; one not selected yet is chosen by a click.
+      if (sel.has(`i:${k}`)) {
+        drag = { type: "island", at, items: islandItems(k), snap: JSON.stringify(cur) };
+        return capture();
+      }
+      return startPan(e, () => select(`i:${k}`));
+    }
+    if (e.shiftKey) {
+      drag = { type: "box", at, moved: false };
+      return capture();
+    }
+    return startPan(e, () => {
+      sel = new Set();
+      render();
+    });
   }
-  svg.setPointerCapture(e.pointerId);
+  if (tool === "land") {
+    if (resize) {
+      const n = Number(resize.dataset.resize);
+      drag = { type: "resize", n, at, snap: JSON.stringify(cur), start: { ...cur.chart.blobs[n] } };
+      return capture();
+    }
+    if (kind === "b") {
+      if (e.altKey) return removeItems([key]);
+      pick(key);
+      return startMove([...sel].filter((k) => k[0] === "b"));
+    }
+    drag = { type: "draw", at, moved: false };
+    return capture();
+  }
+  if (tool === "island") {
+    drag = { type: "draw", at, moved: false };
+    return capture();
+  }
+  if (tool === "mark") {
+    if (kind === "m") {
+      if (e.altKey) return removeItems([key]);
+      pick(key);
+      return startMove([...sel].filter((k) => k[0] === "m"));
+    }
+    return startPan(e, () => {
+      const k = cur.chart.marks.length;
+      const isl = islandAt(at.x, at.y);
+      mutate(() => {
+        cur.chart.marks.push({
+          x: snap(at.x),
+          y: snap(at.y),
+          sprite: stamp,
+          pact: isl === pactIsland(),
+        });
+        sel = new Set([`m:${k}`]);
+      });
+    });
+  }
+  if (tool === "route") {
+    if (kind !== "p") return startPan(e);
+    drag = { type: "route", a: Number(key.slice(2)), at };
+    return capture();
+  }
+  if (tool === "perk") return startPan(e, () => addPerkAt(at));
+  if (tool === "shape")
+    return startPan(e, () => {
+      gen.at = { x: snap(at.x), y: snap(at.y) };
+      render();
+    });
+  if (tool === "scatter")
+    return startPan(e, () => {
+      if (kind === "b" || kind === "p")
+        sel = new Set([
+          `i:${kind === "b" ? owners().blobRegion[Number(key.slice(2))] : regionOf(Number(key.slice(2)))}`,
+        ]);
+      render();
+    });
 });
 svg.addEventListener("pointermove", (e) => {
   if (!drag) return;
   if (drag.type === "pan") {
     const m = svg.getScreenCTM();
-    view.x = drag.view.x - (e.clientX - drag.client.x) / m.a;
-    view.y = drag.view.y - (e.clientY - drag.client.y) / m.d;
+    const dx = e.clientX - drag.client.x;
+    const dy = e.clientY - drag.client.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    view.x = drag.view.x - dx / m.a;
+    view.y = drag.view.y - dy / m.d;
     drag.moved = true;
     queueView();
     return;
   }
   const at = toChart(e);
-  const dx = Math.round(at.x - drag.at.x);
-  const dy = Math.round(at.y - drag.at.y);
-  if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
+  const dx = snap(at.x - drag.at.x);
+  const dy = snap(at.y - drag.at.y);
+  if (!drag.moved && Math.abs(at.x - drag.at.x) + Math.abs(at.y - drag.at.y) < 3) return;
   drag.moved = true;
   if (drag.type === "move") {
     for (const [k, p] of drag.start) Object.assign(itemOf(k), { x: p.x + dx, y: p.y + dy });
     moveDom(drag.start.keys());
+  } else if (drag.type === "island") {
+    for (const it of drag.items) Object.assign(it.o, { x: it.x + dx, y: it.y + dy });
+    queueRender();
   } else if (drag.type === "resize") {
     const b = cur.chart.blobs[drag.n];
     b.w = Math.max(4, Math.min(255, drag.start.w + dx * 2));
     b.h = Math.max(4, Math.min(255, drag.start.h + dy * 2));
     queueRender();
-  } else if (drag.type === "box") {
-    const box = $("#selbox");
-    box.setAttribute("visibility", "visible");
-    box.setAttribute("x", Math.min(at.x, drag.at.x));
-    box.setAttribute("y", Math.min(at.y, drag.at.y));
-    box.setAttribute("width", Math.abs(at.x - drag.at.x));
-    box.setAttribute("height", Math.abs(at.y - drag.at.y));
+  } else if (drag.type === "box" || drag.type === "draw") {
+    const x0 = Math.min(at.x, drag.at.x);
+    const y0 = Math.min(at.y, drag.at.y);
+    drawLayer().innerHTML = `<rect class="${drag.type === "box" ? "selbox" : "drawbox"}" x="${x0}" y="${y0}" width="${Math.abs(at.x - drag.at.x)}" height="${Math.abs(at.y - drag.at.y)}"/>`;
     drag.to = at;
+  } else if (drag.type === "route") {
+    const a = cur.chart.perks[drag.a];
+    drawLayer().innerHTML = `<line class="drawline" x1="${a.x}" y1="${a.y}" x2="${at.x}" y2="${at.y}"/>`;
   }
 });
-svg.addEventListener("pointerup", () => {
+svg.addEventListener("pointerup", (e) => {
   if (!drag) return;
   const d = drag;
   drag = null;
   svg.classList.remove("panning");
-  $("#selbox").setAttribute("visibility", "hidden");
+  drawLayer().innerHTML = "";
   if (d.type === "pan") {
-    if (d.moved) return;
-    sel = new Set();
-    render();
-  } else if (d.type === "box" && d.to) {
+    if (!d.moved && d.click) d.click();
+    return;
+  }
+  if (d.type === "box" && d.to) {
     const x0 = Math.min(d.at.x, d.to.x);
     const x1 = Math.max(d.at.x, d.to.x);
     const y0 = Math.min(d.at.y, d.to.y);
     const y1 = Math.max(d.at.y, d.to.y);
-    const inBox = (o) => o.x >= x0 && o.x <= x1 && o.y >= y0 && o.y <= y1;
     sel = new Set();
-    cur.chart.perks.forEach((p, i) => inBox(p) && sel.add(`p:${i}`));
-    if (unlocked.land) cur.chart.blobs.forEach((b, i) => inBox(b) && sel.add(`b:${i}`));
-    if (unlocked.marks) cur.chart.marks.forEach((m, i) => inBox(m) && sel.add(`m:${i}`));
-    render();
-  } else if ((d.type === "move" || d.type === "resize") && d.moved) {
+    cur.chart.perks.forEach(
+      (p, i) =>
+        !isRetired(i) && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && sel.add(`p:${i}`),
+    );
+    return render();
+  }
+  if (d.type === "draw") {
+    const to = d.to ?? d.at;
+    const w = Math.abs(to.x - d.at.x);
+    const h = Math.abs(to.y - d.at.y);
+    const cx = (to.x + d.at.x) / 2;
+    const cy = (to.y + d.at.y) / 2;
+    if (tool === "island") {
+      if (w < 24 || h < 24) return render();
+      return createIsland(tiles(cx, cy, snap(w), snap(h)), gen.style, { x: cx, y: cy });
+    }
+    if (w < 8 || h < 8) {
+      sel = new Set();
+      return render();
+    }
+    // A piece of the island it's drawn on (or the selected one), in its style.
+    const k = selIsland() ?? islandAt(cx, cy);
+    const n = cur.chart.blobs.length;
+    return mutate(() => {
+      for (const b of tiles(cx, cy, snap(w), snap(h), 255))
+        cur.chart.blobs.push({ ...b, style: islandStyle(k), pact: k === pactIsland() });
+      sel = new Set([`b:${n}`]);
+    });
+  }
+  if (d.type === "route") {
+    const b = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-perk]");
+    const to = b ? Number(b.dataset.perk) : -1;
+    if (to < 0 || to === d.a || to === ROOT) return render();
+    return mutate(() => {
+      cur.chart.perks[to].from = d.a;
+      sel = new Set([`p:${to}`]);
+    });
+  }
+  if ((d.type === "move" || d.type === "resize" || d.type === "island") && d.moved) {
     undo.push(d.snap);
     redo = [];
     lastKey = null;
-    changed();
-  } else render();
+    return changed();
+  }
+  render();
 });
 svg.addEventListener(
   "wheel",
@@ -901,7 +1995,7 @@ svg.addEventListener(
   },
   { passive: false },
 );
-function fit(points = cur.chart.perks) {
+function fit(points = cur.chart.perks.filter((_, i) => !isRetired(i))) {
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const pad = 80;
@@ -921,9 +2015,20 @@ function centreOn(p) {
   const h = (view.h / view.w) * w;
   view = { x: p.x - w / 2, y: p.y - h / 2, w, h };
 }
+/** Takes land pieces and marks off the chart. */
+function removeItems(keys) {
+  const gone = { b: new Set(), m: new Set() };
+  for (const k of keys) if (k[0] in gone) gone[k[0]].add(Number(k.slice(2)));
+  if (!gone.b.size && !gone.m.size) return;
+  mutate(() => {
+    cur.chart.blobs = cur.chart.blobs.filter((_, i) => !gone.b.has(i));
+    cur.chart.marks = cur.chart.marks.filter((_, i) => !gone.m.has(i));
+    sel = new Set();
+  });
+}
 
 // ---------------------------------------------------------------------------
-// The list and the inspector.
+// The island list, the budgets and the inspector.
 
 let listKey = null;
 let listOrig = null;
@@ -931,21 +2036,62 @@ function renderList() {
   const q = $("#search").value.trim().toLowerCase();
   const onlyIssues = $("#only-issues").checked;
   const onlyChanged = $("#only-changed").checked;
-  const key = `${q}${onlyIssues}${onlyChanged}${[...sel].join()}${issuesMemo.key}${origJson() === listOrig ? "" : ((listOrig = origJson()), Math.random())}`;
+  const open = selIsland();
+  const key = `${q}${onlyIssues}${onlyChanged}${[...sel].join()}${issuesMemo.key}${ownersMemo.key?.length}${origJson() === listOrig ? "" : ((listOrig = origJson()), Math.random())}`;
   if (key === listKey) return;
   listKey = key;
-  const ol = $("#perk-list");
-  ol.innerHTML = cur.chart.perks
-    .map((p, i) => {
-      const key = `p:${i}`;
-      const level = issueLevels.get(key);
-      const ch = perkChanged(p);
-      if (q && !`#${i} ${p.name} ${p.effect}`.toLowerCase().includes(q)) return "";
-      if (onlyIssues && !level) return "";
-      if (onlyChanged && !ch) return "";
-      return `<li data-perk="${i}" class="${sel.has(key) ? "sel" : ""} ${ch ? "changed" : ""} ${origOf(p) ? "" : "new"}"><span class="idx">${i}</span><span class="kind ${p.kind}"></span><span class="name">${esc(p.name)}</span>${level ? `<span class="dot ${level}"></span>` : ""}</li>`;
+  const c = cur.chart;
+  const filtering = q || onlyIssues || onlyChanged;
+  $("#island-list").innerHTML = c.regions
+    .map((r, k) => {
+      const [coast, land] = styleColours(islandStyle(k));
+      const perks = islandPerks(k).filter((i) => {
+        const p = c.perks[i];
+        if (q && !`#${i} ${p.name} ${p.effect} ${r.name}`.toLowerCase().includes(q)) return false;
+        if (onlyIssues && !issueLevels.get(`p:${i}`)) return false;
+        if (onlyChanged && !perkChanged(p)) return false;
+        return true;
+      });
+      if (filtering && !perks.length && !(q && r.name.toLowerCase().includes(q))) return "";
+      const level = issueLevels.get(`i:${k}`);
+      const rows =
+        open === k || filtering
+          ? `<ol>${perks
+              .map((i) => {
+                const p = c.perks[i];
+                const lv = issueLevels.get(`p:${i}`);
+                const ch = perkChanged(p);
+                return `<li data-goto="p:${i}" class="${sel.has(`p:${i}`) ? "sel" : ""} ${ch ? "changed" : ""} ${origOf(p) ? "" : "new"}"><span class="kind ${i === ROOT ? "ROOT" : p.kind}"></span><span class="name">${esc(p.name)}</span>${lv ? `<span class="dot ${lv}"></span>` : ""}</li>`;
+              })
+              .join("")}</ol>`
+          : "";
+      return `<div class="island${sel.has(`i:${k}`) ? " sel" : ""}"><button data-goto="i:${k}"><span class="swatch" style="border-color:${coast};background:${land}"></span><b>${esc(r.name)}</b>${level ? `<span class="dot ${level}"></span>` : ""}<span class="n">${islandPerks(k).length}</span></button>${rows}</div>`;
     })
     .join("");
+}
+$("#island-list").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-goto]");
+  if (a) select(a.dataset.goto, true);
+});
+$("#new-island").addEventListener("click", () => {
+  gen.target = null;
+  setTool("shape");
+});
+
+function renderBudgets() {
+  const c = cur.chart;
+  const used = Math.max(data.chart.perkBits, ...c.perks.map((p) => p.bit + 1));
+  const bar = (n, max) =>
+    `<span class="bar"><span style="width:${Math.min(100, (100 * n) / max)}%"></span></span>`;
+  const delta = (n, was) =>
+    n === was ? "" : ` <span class="muted">(${n > was ? "+" : ""}${n - was})</span>`;
+  $("#budgets").innerHTML = [
+    `<span title="Save bits: a perk's own, never given to another (PERK_BITS, RF_PERKS_MORE)">Save bits ${bar(used, data.chart.perkBitsMax)} <b>${used} / ${data.chart.perkBitsMax}</b></span>`,
+    `<span title="Islands: the island list's rows">Islands ${bar(c.regions.length, data.chart.regionsMax)} <b>${c.regions.length} / ${data.chart.regionsMax}</b></span>`,
+    `<span>Perks <b>${c.perks.length - data.chart.retiredPerks}</b>${delta(c.perks.length, orig.chart.perks.length)}</span>`,
+    `<span title="Every piece is drawn each frame on a PSP">Land pieces <b>${c.blobs.length.toLocaleString("en-US")}</b>${delta(c.blobs.length, orig.chart.blobs.length)}</span>`,
+    `<span>Marks <b>${c.marks.length.toLocaleString("en-US")}</b>${delta(c.marks.length, orig.chart.marks.length)}</span>`,
+  ].join("");
 }
 
 function iconHtml(itemId) {
@@ -958,62 +2104,76 @@ const field = (label, html) =>
   `<label class="field"><span>${label}</span><span class="row">${html}</span></label>`;
 const count = (s, max) =>
   `<span class="count ${s.length > max ? "over" : ""}">${s.length}/${max}</span>`;
+const swatches = (current, attr, list = data.chart.styles.map((s) => s.name)) =>
+  `<div class="swatches">${list
+    .map((s) => {
+      const [coast, land] = styleColours(s);
+      return `<button class="swatch-btn${s === current ? " on" : ""}" ${attr}="${s}" title="${styleName(s)}" aria-label="${styleName(s)}" style="border-color:${coast};background:${land}"></button>`;
+    })
+    .join("")}</div>`;
+const issueLabel = (key) => {
+  const [t, n] = key.split(":");
+  return t === "i"
+    ? (cur.chart.regions[n]?.name ?? key)
+    : `#${n} ${cur.chart.perks[n]?.name ?? ""}`;
+};
 
-/** The regions' fog: a region with a gate and/or a perk to own starts hidden, and its fog lifts, for good, once both are met. */
-function fogHtml() {
+/** An island's fog: with a gate and/or a perk to own it starts hidden, and lifts, for good, once both are met. */
+function fogHtml(k) {
   const kinds = {
-    G_NONE: "None",
-    G_HR: "Hunter Rank",
+    G_NONE: "Never fogged",
+    G_HR: "Hunter Rank reached",
     G_VILLAGE: "Village key quests (stars)",
-    G_MILESTONE: "Milestone",
+    G_MILESTONE: "A milestone is counted",
   };
-  const rows = cur.chart.regions
-    .map((r, k) => {
-      const g = r.reveal;
-      const perk = cur.chart.perks[r.perk];
-      return (
-        `<div class="gate"><b>${esc(r.name)}</b>${k === regionOf(ROOT) ? ' <span class="muted">(the Guild Hall: always clear)</span>' : ""}` +
-        field(
-          "Reveal",
-          `<select data-region="${k}" data-rf="kind">${Object.entries(kinds)
-            .map(([v, l]) => `<option value="${v}" ${v === g.kind ? "selected" : ""}>${l}</option>`)
+  const r = cur.chart.regions[k];
+  const g = r.reveal;
+  const perk = cur.chart.perks[r.perk];
+  if (k === regionOf(ROOT)) return '<p class="muted">Holds the Guild Hall: never fogged.</p>';
+  return (
+    field(
+      "Fog",
+      `<select data-region="${k}" data-rf="kind">${Object.entries(kinds)
+        .map(([v, l]) => `<option value="${v}" ${v === g.kind ? "selected" : ""}>${l}</option>`)
+        .join("")}</select>`,
+    ) +
+    (g.kind !== "G_NONE"
+      ? field(
+          "Amount",
+          `<input type="number" min="1" data-region="${k}" data-rf="n" value="${g.n}">`,
+        )
+      : "") +
+    (g.kind === "G_MILESTONE"
+      ? field(
+          "Counts",
+          `<select data-region="${k}" data-rf="counter">${data.chart.counters
+            .map(
+              (c) =>
+                `<option value="${c}" ${c === g.what ? "selected" : ""}>${counterName(c)}</option>`,
+            )
             .join("")}</select>`,
         ) +
-        (g.kind !== "G_NONE"
-          ? field(
-              "Amount",
-              `<input type="number" min="1" data-region="${k}" data-rf="n" value="${g.n}">`,
-            )
-          : "") +
-        (g.kind === "G_MILESTONE"
-          ? field(
-              "Counts",
-              `<select data-region="${k}" data-rf="counter">${data.chart.counters
-                .map(
-                  (c) =>
-                    `<option value="${c}" ${c === g.what ? "selected" : ""}>${counterName(c)}</option>`,
-                )
-                .join("")}</select>`,
-            ) +
-            field(
-              "Label",
-              `<input type="text" data-region="${k}" data-rf="label" value="${esc(g.label ?? "")}" placeholder="what the chip says">`,
-            )
-          : "") +
         field(
-          "Owns perk",
-          `<input list="perk-names" data-region="${k}" data-rf="perk" value="${esc(perk ? `#${r.perk} ${perk.name}` : "")}" placeholder="none" style="flex:1">`,
-        ) +
-        "</div>"
-      );
-    })
-    .join("");
-  return `<h3>Fog of war</h3><p class="muted">A region with a reveal starts hidden under fog (turn on Fog above to preview it); its islands and perks aren't shown until the hunter meets it, once, for good. A save that already owns a perk there skips the fog.</p>${rows}`;
+          "Label",
+          `<input type="text" data-region="${k}" data-rf="label" value="${esc(g.label ?? "")}" placeholder="what the chip says">`,
+        )
+      : "") +
+    field(
+      "Owns perk",
+      `<input list="perk-names" data-region="${k}" data-rf="perk" value="${esc(perk ? `#${r.perk} ${perk.name}` : "")}" placeholder="none" style="flex:1">`,
+    )
+  );
 }
 function regionChange(t) {
-  const r = cur.chart.regions[Number(t.dataset.region)];
+  const k = Number(t.dataset.region);
+  const r = cur.chart.regions[k];
   const g = r.reveal;
   const f = t.dataset.rf;
+  if (f === "name") return render();
+  if (f === "entry") {
+    const id = parseId(t.value);
+    return Number.isInteger(id) ? mutate(() => (r.entry = id)) : render();
+  }
   if (f === "kind")
     return mutate(() => {
       g.kind = t.value;
@@ -1031,62 +2191,178 @@ function regionChange(t) {
     return Number.isInteger(id) ? mutate(() => (r.perk = id)) : render();
   }
 }
+
+function generatorHtml() {
+  const reshape = gen.target !== null;
+  const sliders = [
+    ["Width", "w", 80, 640, 8],
+    ["Height", "h", 80, 640, 8],
+    ["Lobes", "lobes", 1, 9, 1],
+    ["Rugged", "rough", 0, 6, 1],
+  ];
+  return (
+    `<h2 class="with-icon">${iconSvg(ICONS.dice)}${reshape ? `Reshape ${esc(cur.chart.regions[gen.target].name)}` : "New island"}</h2>` +
+    sliders
+      .map(
+        ([label, k, min, max, step]) =>
+          `<label class="slider">${label}<input type="range" min="${min}" max="${max}" step="${step}" value="${gen[k]}" data-gen="${k}"><b>${gen[k]}</b></label>`,
+      )
+      .join("") +
+    `<div class="segmented shapes">${Object.entries(SHAPES)
+      .map(
+        ([k, [label]]) =>
+          `<button class="${k === gen.shape ? "on" : ""}" data-gen-shape="${k}">${label}</button>`,
+      )
+      .join("")}</div>` +
+    (reshape ? "" : swatches(gen.style, "data-gen-style")) +
+    `<div class="actions">${iconBtn("reroll", "dice", "Reroll")}<span class="muted mono">#${gen.seed} · ${genPieces().length} pieces</span><span class="grow"></span><button id="apply-gen" class="primary">${reshape ? "Replace land" : "Add island"}</button></div>` +
+    `<p class="muted">${reshape ? "Its perks stay; its land is drawn anew round them." : "Click the sea to place it."}</p>`
+  );
+}
+function decorateHtml() {
+  const k = decoIsland();
+  if (k === null)
+    return `<h2 class="with-icon">${iconSvg(ICONS.brush)}Decorate</h2><p class="muted">Click an island.</p>`;
+  const add = scatter(k);
+  const st = islandStyle(k);
+  return (
+    `<h2 class="with-icon">${iconSvg(ICONS.brush)}Decorate ${esc(cur.chart.regions[k].name)}</h2>` +
+    DECO_KINDS.map(
+      ([key, label, sprite]) =>
+        `<label class="slider"><span class="with-mark"><svg viewBox="-8 -8 16 16">${marksSvg([{ x: 0, y: 0, sprite: sprite(st, 1) }])}</svg>${label}</span><input type="range" min="0" max="24" value="${deco[key]}" data-deco="${key}"><b>${deco[key]}</b></label>`,
+    ).join("") +
+    `<label class="check"><input type="checkbox" data-deco="waves" ${deco.waves ? "checked" : ""}> Waves round the coast</label>` +
+    `<div class="actions">${iconBtn("reroll", "dice", "Reroll")}<span class="muted">${add.length} marks, ${decorGone(k).length} replaced</span><span class="grow"></span><button id="apply-deco" class="primary">Apply</button></div>`
+  );
+}
+function stampHtml() {
+  const sprites = data.chart.sprites.filter(
+    (s) => !/^M_G[0-9A-Z]+$|^M_GSLASH$|^M_GQ$/.test(s.name),
+  );
+  return `<h3>Stamp</h3><div class="stamps">${sprites
+    .map(
+      (s) =>
+        `<button class="stamp${s.name === stamp ? " on" : ""}" data-stamp="${s.name}" title="${s.name.slice(2).toLowerCase().replace(/_/g, " ")}"><svg viewBox="${-s.r - 2} ${-s.r - 2} ${2 * s.r + 4} ${2 * s.r + 4}">${marksSvg([{ x: 0, y: 0, sprite: s.name }])}</svg></button>`,
+    )
+    .join("")}</div>`;
+}
+function islandHtml(k) {
+  const c = cur.chart;
+  const r = c.regions[k];
+  const st = islandStyle(k);
+  const [coast, land] = styleColours(st);
+  const why = islandDeleteBlock(k);
+  const fixed = k === regionOf(ROOT) ? "Root" : k === pactIsland() ? "Pact" : null;
+  const perks = islandPerks(k);
+  const mine = currentIssues().filter(
+    (x) => x.key === `i:${k}` || (x.key[0] === "p" && perks.includes(Number(x.key.slice(2)))),
+  );
+  const entry = c.perks[r.entry];
+  return (
+    `<h2 class="with-icon"><span class="swatch big" style="border-color:${coast};background:${land}"></span>${esc(r.name)}</h2>` +
+    `<p class="muted">${perks.length} perks · ${islandBlobs(k).length} pieces of land · ${islandMarks(k).length} marks</p>` +
+    (mine.length
+      ? `<ul class="issues">${mine
+          .slice(0, 12)
+          .map(
+            (x) =>
+              `<li class="${x.level}">${x.key[0] === "p" ? `<a data-goto="${x.key}">${esc(issueLabel(x.key))}</a>: ` : ""}${esc(x.msg)}</li>`,
+          )
+          .join("")}</ul>`
+      : "") +
+    field(
+      "Name",
+      `<input type="text" data-region="${k}" data-rf="name" value="${esc(r.name)}" style="flex:1">`,
+    ) +
+    field(
+      '<span title="The perk the island list goes to">Entry</span>',
+      `<input list="perk-names" data-region="${k}" data-rf="entry" value="${esc(entry ? `#${r.entry} ${entry.name}` : "")}" style="flex:1">`,
+    ) +
+    `<div class="field"><span title="${islandStyles(k).size > 1 ? "Its land has several styles: one picked here is all of its land's" : "Its land's style"}">Land${islandStyles(k).size > 1 ? " (mixed)" : ""}</span>${swatches(islandStyles(k).size > 1 ? null : st, "data-island-style")}</div>` +
+    fogHtml(k) +
+    `<div class="actions">` +
+    iconBtn("island-perk", "plus", "New perk here") +
+    iconBtn("island-copy", "copy", "Duplicate island", "", fixed ? "disabled" : "") +
+    iconBtn("island-arrange", "arrange", "Arrange perks as a tree") +
+    iconBtn("island-reshape", "dice", "Reshape: new random land (G)") +
+    iconBtn("island-decorate", "brush", "Scatter marks and waves (D)") +
+    iconBtn("island-fit", "fit", "Fit land to perks") +
+    '<span class="grow"></span>' +
+    (fixed
+      ? `<span class="locked" title="${esc(why ?? "")}">${iconSvg(ICONS.lock)}${fixed}</span>`
+      : iconBtn(
+          "island-delete",
+          "trash",
+          why ? `Can't be deleted: ${why}` : "Delete island and its perks",
+          "danger",
+          why ? "disabled" : "",
+        )) +
+    "</div>"
+  );
+}
+function issuesHtml(issues) {
+  const errors = issues.filter((i) => i.level === "error").length;
+  const warns = issues.length - errors;
+  return (
+    `<h2>Issues</h2><p class="muted">${errors} errors, ${warns} warnings</p>` +
+    `<ul class="issues">${issues
+      .slice(0, 80)
+      .map(
+        (i) =>
+          `<li class="${i.level}"><a data-goto="${i.key}">${esc(issueLabel(i.key))}</a>: ${esc(i.msg)}</li>`,
+      )
+      .join("")}</ul>`
+  );
+}
 function renderInspector(issues) {
   const el = $("#inspector");
-  const perkKeys = [...sel].filter((k) => k.startsWith("p:"));
-  if (sel.size === 0) {
-    const errors = issues.filter((i) => i.level === "error").length;
-    const warns = issues.length - errors;
-    el.innerHTML =
-      `<h2>Guild perks chart</h2><p class="muted">${cur.chart.perks.length} perks, ${cur.chart.blobs.length} pieces of land, ${cur.chart.marks.length} marks. Click a perk to edit it; Shift-drag a box round an island to move it whole (turn on Edit Land and Marks to take them along).</p>` +
-      `<h3>Issues</h3><p>${errors} errors, ${warns} warnings</p><ul class="issues">${issues
-        .slice(0, 80)
-        .map(
-          (i) =>
-            `<li class="${i.level}"><a data-goto="${i.key}">#${i.key.slice(2)} ${esc(cur.chart.perks[i.key.slice(2)].name)}</a>: ${esc(i.msg)}</li>`,
-        )
-        .join("")}</ul>` +
-      fogHtml();
-    return;
+  if (tool === "shape") return (el.innerHTML = generatorHtml());
+  if (tool === "scatter") return (el.innerHTML = decorateHtml());
+  const keys = [...sel];
+  const perkKeys = keys.filter((k) => k.startsWith("p:"));
+  const stampPanel = tool === "mark" ? stampHtml() : "";
+  if (sel.size === 0) return (el.innerHTML = stampPanel + issuesHtml(issues));
+  if (sel.size === 1) {
+    const [t, n] = keys[0].split(":");
+    if (t === "i") return (el.innerHTML = islandHtml(Number(n)));
+    if (t === "b") {
+      const b = cur.chart.blobs[n];
+      const k = owners().blobRegion[n];
+      return (el.innerHTML =
+        `<h2>Land</h2><p class="muted">A piece of <a class="links" data-goto="i:${k}">${esc(cur.chart.regions[k]?.name ?? "?")}</a>${b.pact ? ", drawn only with the Hunter's Pact on" : ""}.</p>` +
+        ["x", "y", "w", "h"]
+          .map((f) =>
+            field(
+              f,
+              `<input type="number" data-blob-f="${f}" value="${b[f]}" ${f === "w" || f === "h" ? 'min="1" max="255"' : ""}>`,
+            ),
+          )
+          .join("") +
+        `<div class="field"><span>Style</span>${swatches(b.style, "data-blob-style")}</div>` +
+        `<div class="actions"><span class="grow"></span>${iconBtn("remove-items", "trash", "Delete (Delete)", "danger")}</div>`);
+    }
+    if (t === "m") {
+      const m = cur.chart.marks[n];
+      return (el.innerHTML =
+        `<h2>Mark</h2>` +
+        field("x", `<input type="number" data-mark-f="x" value="${m.x}">`) +
+        field("y", `<input type="number" data-mark-f="y" value="${m.y}">`) +
+        field(
+          "Sprite",
+          `<select data-mark-f="sprite">${data.chart.sprites.map((s) => `<option ${s.name === m.sprite ? "selected" : ""}>${s.name}</option>`).join("")}</select>`,
+        ) +
+        `<div class="actions"><span class="grow"></span>${iconBtn("remove-items", "trash", "Delete (Delete)", "danger")}</div>` +
+        stampPanel);
+    }
   }
   if (sel.size > 1 || !perkKeys.length) {
-    if (sel.size === 1) {
-      const [t, n] = [...sel][0].split(":");
-      if (t === "b") {
-        const b = cur.chart.blobs[n];
-        el.innerHTML =
-          `<h2>Land #${n}</h2><p class="muted">${Number(n) >= data.chart.pactBlobsFirst ? "Pact island: drawn only with the Hunter's Pact on." : "A piece of an island."}</p>` +
-          ["x", "y", "w", "h"]
-            .map((f) =>
-              field(
-                f,
-                `<input type="number" data-blob-f="${f}" value="${b[f]}" ${f === "w" || f === "h" ? 'min="1" max="255"' : ""}>`,
-              ),
-            )
-            .join("") +
-          field(
-            "Style",
-            `<select data-blob-f="style">${data.chart.styles.map((s) => `<option ${s.name === b.style ? "selected" : ""}>${s.name}</option>`).join("")}</select>`,
-          );
-        return;
-      }
-      if (t === "m") {
-        const m = cur.chart.marks[n];
-        el.innerHTML =
-          `<h2>Mark #${n}</h2>` +
-          field("x", `<input type="number" data-mark-f="x" value="${m.x}">`) +
-          field("y", `<input type="number" data-mark-f="y" value="${m.y}">`) +
-          field(
-            "Sprite",
-            `<select data-mark-f="sprite">${data.chart.sprites.map((s) => `<option ${s.name === m.sprite ? "selected" : ""}>${s.name}</option>`).join("")}</select>`,
-          );
-        return;
-      }
-    }
-    const counts = { p: 0, b: 0, m: 0 };
+    const counts = { p: 0, b: 0, m: 0, i: 0 };
     for (const k of sel) counts[k[0]]++;
     el.innerHTML =
-      `<h2>${sel.size} selected</h2><p class="muted">${counts.p} perks, ${counts.b} land, ${counts.m} marks. Drag any of them, or use the arrow keys, to move them together.</p>` +
+      `<h2>${sel.size} selected</h2><p class="muted">${counts.p} perks, ${counts.b} land, ${counts.m} marks.</p>` +
+      (counts.b || counts.m
+        ? `<div class="actions"><span class="grow"></span>${iconBtn("remove-items", "trash", "Delete the land and marks (Delete)", "danger")}</div>`
+        : "") +
       (counts.p
         ? `<h3>Perks</h3><p class="links">${perkKeys.map((k) => `<a data-goto="${k}">${esc(cur.chart.perks[k.slice(2)].name)}</a>`).join(" ")}</p>`
         : "") +
@@ -1096,18 +2372,24 @@ function renderInspector(issues) {
             "Cost ×",
             '<input type="number" id="bulk-scale" value="1" step="0.05" min="0"><button id="bulk-scale-go">Scale costs</button>',
           )
-        : "");
+        : "") +
+      stampPanel;
     return;
   }
   const i = Number(perkKeys[0].slice(2));
+  el.innerHTML = perkHtml(i, issues);
+}
+function perkHtml(i, issues) {
   const p = cur.chart.perks[i];
   const o = origOf(p);
+  const c = SEAL_COLOURS[i === ROOT ? "ROOT" : p.kind];
   const maxName = Math.max(...orig.chart.perks.map((q) => q.name.length));
   const maxEffect = Math.max(...orig.chart.perks.map((q) => q.effect.length));
   const children = cur.chart.perks
     .map((q, k) => [q, k])
     .filter(([q, k]) => q.from === i && k !== ROOT);
   const mine = issues.filter((x) => x.key === `p:${i}`);
+  const why = deleteBlock(i);
   const gate = (g, k) => {
     let html = `<select data-gate="${k}" data-gate-f="kind">${Object.entries(GATES)
       .map(([v, l]) => `<option value="${v}" ${v === g.kind ? "selected" : ""}>${l}</option>`)
@@ -1127,8 +2409,8 @@ function renderInspector(issues) {
         "Counts",
         `<select data-gate="${k}" data-gate-f="counter">${data.chart.counters
           .map(
-            (c, ci) =>
-              `<option value="${c}" ${c === g.what ? "selected" : ""}>${counterName(c)} (board ${data.chart.boardCounters[ci]})</option>`,
+            (c2, ci) =>
+              `<option value="${c2}" ${c2 === g.what ? "selected" : ""}>${counterName(c2)} (board ${data.chart.boardCounters[ci]})</option>`,
           )
           .join("")}</select>`,
       );
@@ -1140,12 +2422,12 @@ function renderInspector(issues) {
       );
     return `<div class="gate">${html}</div>`;
   };
-  el.innerHTML =
-    `<h2>${esc(p.name) || "<i>no name</i>"}</h2><div><span class="badge">#${i}</span>${isPact(i) ? '<span class="badge pact">Pact island</span>' : ""}${isUncharted(i) ? '<span class="badge">Uncharted</span>' : ""}${i === ROOT ? '<span class="badge">Root</span>' : ""}${!o ? '<span class="badge" style="color:var(--wax)">new</span>' : perkChanged(p) ? '<span class="badge" style="color:var(--wax)">changed</span>' : ""}</div>` +
+  return (
+    `<h2 class="with-icon"><svg viewBox="-12 -12 24 24" class="seal-icon"><path d="${octagon(22)}" fill="${c.rim}"/><path d="${octagon(18)}" fill="${c.face}"/></svg>${esc(p.name) || "<i>no name</i>"}</h2>` +
+    `<p class="muted">${i === ROOT ? "The root" : KINDS[p.kind]} · <a class="links" data-goto="i:${regionOf(i)}">${esc(cur.chart.regions[regionOf(i)]?.name ?? "?")}</a> · save bit ${p.bit}${isPact(i) ? " · Pact" : ""}${isUncharted(i) ? " · Uncharted" : ""}${!o ? ' · <span class="wax">new</span>' : perkChanged(p) ? ' · <span class="wax">changed</span>' : ""}</p>` +
     (mine.length
       ? `<ul class="issues">${mine.map((x) => `<li class="${x.level}">${esc(x.msg)}</li>`).join("")}</ul>`
       : "") +
-    "<h3>Perk</h3>" +
     field(
       "Name",
       `<input type="text" data-f="name" value="${esc(p.name)}" style="flex:1">${count(p.name, maxName)}`,
@@ -1163,22 +2445,21 @@ function renderInspector(issues) {
     ) +
     field(
       "Cost",
-      `<input type="number" min="0" step="50" data-f="cost" value="${p.cost}"> Guild Points${o && o.cost !== p.cost ? ` <span class="muted">(was ${o.cost})</span>` : ""}`,
+      `<input type="number" min="0" step="50" data-f="cost" value="${p.cost}"> GP${o && o.cost !== p.cost ? ` <span class="muted">(was ${o.cost})</span>` : ""}`,
     ) +
     field(
       "Flags",
       `<label><input type="checkbox" data-f="secret" ${p.secret ? "checked" : ""}> Secret</label>`,
     ) +
-    "<h3>Route</h3>" +
     (i === ROOT
-      ? '<p class="muted">The Guild Hall: every route starts here.</p>'
+      ? ""
       : field(
           "From",
-          `<input list="perk-names" data-f="from" value="${esc(cur.chart.perks[p.from] ? `#${p.from} ${cur.chart.perks[p.from].name}` : `#${p.from}`)}" style="flex:1"><button id="pick-from" title="Click the perk on the chart">Pick</button>`,
+          `<input list="perk-names" data-f="from" value="${esc(cur.chart.perks[p.from] ? `#${p.from} ${cur.chart.perks[p.from].name}` : `#${p.from}`)}" style="flex:1">${iconBtn("pick-from", "pick", "Click the perk on the chart", "small")}`,
         )) +
     field(
-      "Region",
-      `<select data-f="region">${data.chart.regions.map((r, k) => `<option value="${k}" ${k === regionOf(i) ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select>`,
+      "Island",
+      `<select data-f="region">${cur.chart.regions.map((r, k) => `<option value="${k}" ${k === regionOf(i) ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select>`,
     ) +
     (children.length
       ? `<p class="links muted">Leads to: ${children.map(([q, k]) => `<a data-goto="p:${k}">${esc(q.name)}</a>`).join("")}</p>`
@@ -1189,13 +2470,13 @@ function renderInspector(issues) {
     ) +
     "<h3>Gates</h3>" +
     p.gates.map(gate).join("") +
-    (o && perkChanged(p) ? '<p><button id="reset-perk">Reset this perk</button></p>' : "") +
-    "<h3>Add or delete</h3>" +
-    `<p><button id="add-perk-here" title="A new perk linked from this one (A)">Add a perk from here</button> ` +
-    `<button id="delete-perk" class="danger" ${deleteBlock(i) ? "disabled" : ""} title="${esc(deleteBlock(i) ?? "Delete this perk (Delete)")}">Delete perk</button></p>` +
-    (deleteBlock(i)
-      ? `<p class="muted">Can't be deleted: ${esc(deleteBlock(i))}</p>`
-      : `<p class="muted">${children.length ? `What links from it will link from ${esc(cur.chart.perks[p.from]?.name ?? "?")} instead. ` : ""}${o ? `Its save bit (${p.bit}) is never given to another perk, so a save that owns it keeps nothing it shouldn't.` : "New: not saved yet."}</p>`);
+    `<div class="actions">${iconBtn("add-perk-here", "plus", "New perk from here (A)")}${o && perkChanged(p) ? iconBtn("reset-perk", "reset", "Reset this perk") : ""}<span class="grow"></span>${iconBtn("delete-perk", "trash", why ? `Can't be deleted: ${why}` : "Delete perk (Delete)", "danger", why ? "disabled" : "")}</div>` +
+    (why
+      ? `<p class="muted">Can't be deleted: ${esc(why)}</p>`
+      : children.length
+        ? `<p class="muted">Deleted, what links from it links from ${esc(cur.chart.perks[p.from]?.name ?? "?")}.</p>`
+        : "")
+  );
 }
 
 /** Why perk `i` can't be deleted, or null. */
@@ -1209,10 +2490,10 @@ function deleteBlock(i) {
   if (c.areaSurveys?.includes(i))
     return "the area Charts count it as a Survey perk (area_surveys in perks-chart.h).";
   const fog = c.regions.find((r) => r.perk === i);
-  if (fog) return `${fog.name}'s fog lifts once it's owned: change that under Fog of war first.`;
+  if (fog) return `${fog.name}'s fog lifts once it's owned: change that on its island first.`;
   const entry = c.regions.find((r) => r.entry === i);
   if (entry && !c.perks.some((_, k) => k !== i && c.perkRegion[k] === c.perkRegion[i]))
-    return `it's the last perk of ${entry.name}.`;
+    return `it's the last perk of ${entry.name}: delete the island instead.`;
   return null;
 }
 /** Deletes perk `i`: what links from it links from its own `from`, and every index past it moves down. */
@@ -1233,58 +2514,46 @@ function deletePerk(i) {
           ? child
           : c.perks.findIndex((_, k) => same(k));
     }
-    c.perks.forEach((q, k) => {
-      if (k !== ROOT && q.from === i) q.from = gone.from;
-    });
-    c.perks.splice(i, 1);
-    c.perkRegion.splice(i, 1);
-    const shift = (k) => (k > i ? k - 1 : k);
-    c.perks.forEach((q, k) => {
-      if (k !== ROOT) q.from = shift(q.from);
-    });
-    for (const r of c.regions) {
-      r.entry = shift(r.entry);
-      if (r.perk >= 0) r.perk = shift(r.perk);
-    }
-    if (c.areaSurveys) c.areaSurveys = c.areaSurveys.map(shift);
+    removePerk(c, i);
     sel = new Set();
   });
 }
-/** A new perk linked from perk `from`, beside it, in its region, with the next unused save bit. */
+/** A new perk linked from perk `from`, beside it, in its island, with the next unused save bit. */
 function addPerk(from = ROOT) {
+  const f = cur.chart.perks[from] ?? cur.chart.perks[ROOT];
+  addPerkAt({ x: f.x + 40, y: f.y + 40 }, from);
+}
+/** A new perk at `at`: on the island there, linked from `from` or its nearest perk there. */
+function addPerkAt(at, from = null) {
   const c = cur.chart;
-  const f = c.perks[from] ?? c.perks[ROOT];
-  const bit = Math.max(data.chart.perkBits, ...c.perks.map((p) => p.bit + 1));
-  if (bit >= data.chart.perkBitsMax) {
-    alert(
-      `No save bits left: room for ${data.chart.perkBitsMax} (RF_PERKS_MORE in blob/rf.h). Raise it to add more.`,
-    );
-    return;
+  if (nextBit() < 0) return NO_BITS();
+  const k = from !== null ? regionOf(from) : islandAt(at.x, at.y);
+  if (from === null) {
+    let bd = Infinity;
+    from = ROOT;
+    c.perks.forEach((p, q) => {
+      if (regionOf(q) !== k || isRetired(q) || isUncharted(q)) return;
+      const d = (p.x - at.x) ** 2 + (p.y - at.y) ** 2;
+      if (d < bd) ((bd = d), (from = q));
+    });
   }
-  const names = new Set(c.perks.map((p) => p.name));
-  let name = "New perk";
-  for (let n = 2; names.has(name); n++) name = `New perk ${n}`;
+  const f = c.perks[from];
   const i = c.perks.length;
   mutate(() => {
-    c.perks.push({
-      name,
-      effect: "",
-      icon: f.icon || 1,
-      x: f.x + 40,
-      y: f.y + 40,
-      from,
-      kind: "SMALL",
-      soon: 1,
-      cost: from === ROOT ? 500 : Math.max(50, f.cost),
-      gates: f.gates.map(() => ({ kind: "G_NONE", n: 0, what: 0, label: null })),
-      secret: 0,
-      bit,
-    });
-    c.perkRegion.push(c.perkRegion[from] ?? 0);
+    c.perks.push(
+      newPerk(
+        {
+          x: snap(at.x),
+          y: snap(at.y),
+          from,
+          cost: from === ROOT ? 500 : Math.max(50, f.cost),
+        },
+        f,
+      ),
+    );
+    c.perkRegion.push(k);
     sel = new Set([`p:${i}`]);
   });
-  centreOn(c.perks[i]);
-  render();
 }
 
 function setFrom(f) {
@@ -1301,6 +2570,22 @@ const parseId = (s) => {
 
 $("#inspector").addEventListener("input", (e) => {
   const t = e.target;
+  if (t.dataset.gen) {
+    gen[t.dataset.gen] = Number(t.value);
+    t.nextElementSibling.textContent = t.value;
+    return queueRender();
+  }
+  if (t.dataset.deco && t.type === "range") {
+    deco[t.dataset.deco] = Number(t.value);
+    t.nextElementSibling.textContent = t.value;
+    return queueRender();
+  }
+  if (t.dataset.rf === "name") {
+    const k = Number(t.dataset.region);
+    return mutate(() => (cur.chart.regions[k].name = t.value), `r:${k}:name`, {
+      inspector: false,
+    });
+  }
   const i = Number([...sel][0]?.slice(2));
   if (t.dataset.f && ["name", "effect"].includes(t.dataset.f)) {
     mutate(() => (cur.chart.perks[i][t.dataset.f] = t.value), `p:${i}:${t.dataset.f}`, {
@@ -1324,21 +2609,26 @@ $("#inspector").addEventListener("input", (e) => {
 });
 $("#inspector").addEventListener("change", (e) => {
   const t = e.target;
+  if (t.dataset.gen || (t.dataset.deco && t.type === "range")) return render();
+  if (t.dataset.deco === "waves") {
+    deco.waves = t.checked;
+    return render();
+  }
   if (t.dataset.region !== undefined) return regionChange(t);
   const [kind, n] = ([...sel][0] ?? "").split(":");
   const i = Number(n);
   if (t.id === "bulk-scale") return;
   if (kind === "b" && t.dataset.blobF)
-    return mutate(
-      () =>
-        (cur.chart.blobs[i][t.dataset.blobF] =
-          t.dataset.blobF === "style" ? t.value : Number(t.value)),
-    );
+    return mutate(() => {
+      const v = Math.round(Number(t.value) || 0);
+      cur.chart.blobs[i][t.dataset.blobF] =
+        t.dataset.blobF === "w" || t.dataset.blobF === "h" ? Math.max(1, Math.min(255, v)) : v;
+    });
   if (kind === "m" && t.dataset.markF)
     return mutate(
       () =>
         (cur.chart.marks[i][t.dataset.markF] =
-          t.dataset.markF === "sprite" ? t.value : Number(t.value)),
+          t.dataset.markF === "sprite" ? t.value : Math.round(Number(t.value) || 0)),
     );
   if (kind !== "p") return;
   const p = cur.chart.perks[i];
@@ -1383,54 +2673,121 @@ $("#inspector").addEventListener("change", (e) => {
   if (gf === "label") return render();
 });
 $("#inspector").addEventListener("click", (e) => {
-  const t = e.target;
+  const t = e.target.closest("button, a");
+  if (!t) return;
   if (t.dataset.goto) return select(t.dataset.goto, true);
-  if (t.id === "pick-from") {
-    picking = true;
-    $("#pick-banner").hidden = false;
+  const k = selIsland();
+  const i = Number([...sel][0]?.slice(2));
+  if (t.dataset.genShape) {
+    gen.shape = t.dataset.genShape;
     return render();
   }
-  if (t.id === "reset-perk") {
-    const i = Number([...sel][0].slice(2));
-    const o = origOf(cur.chart.perks[i]);
-    if (!o) return;
-    // Its `from` as it was, by save bit; where that perk's gone, the one it links from now.
-    const from = indexOfBit(orig.chart.perks[o.from]?.bit);
-    return mutate(
-      () =>
-        (cur.chart.perks[i] = {
-          ...clone(o),
-          from: i === ROOT ? o.from : from >= 0 ? from : cur.chart.perks[i].from,
-        }),
-    );
+  if (t.dataset.genStyle) {
+    gen.style = t.dataset.genStyle;
+    return render();
   }
-  if (t.id === "add-perk-here") return addPerk(Number([...sel][0].slice(2)));
-  if (t.id === "delete-perk") return deletePerk(Number([...sel][0].slice(2)));
-  if (t.id === "bulk-scale-go") {
-    const k = Number($("#bulk-scale").value);
-    if (!(k >= 0)) return;
+  if (t.dataset.stamp) {
+    stamp = t.dataset.stamp;
+    return render();
+  }
+  if (t.dataset.islandStyle) {
+    const blobs = islandBlobs(k);
     return mutate(() => {
-      for (const key of sel) {
-        if (!key.startsWith("p:")) continue;
-        const p = cur.chart.perks[key.slice(2)];
-        p.cost = Math.round((p.cost * k) / 50) * 50;
-      }
+      for (const b of blobs) cur.chart.blobs[b].style = t.dataset.islandStyle;
     });
+  }
+  if (t.dataset.blobStyle) return mutate(() => (cur.chart.blobs[i].style = t.dataset.blobStyle));
+  switch (t.id) {
+    case "reroll":
+      if (tool === "shape") gen.seed = nextSeed(gen.seed);
+      else deco.seed = nextSeed(deco.seed);
+      return render();
+    case "apply-gen": {
+      const pieces = genPieces();
+      if (gen.target !== null) {
+        const target = gen.target;
+        gen.target = null;
+        gen.seed = nextSeed(gen.seed);
+        tool = "select";
+        sel = new Set([`i:${target}`]);
+        return setLand(target, pieces);
+      }
+      const at = genCentre();
+      gen.seed = nextSeed(gen.seed);
+      gen.at = null;
+      return createIsland(pieces, gen.style, at);
+    }
+    case "apply-deco":
+      return applyDecoration(decoIsland());
+    case "island-perk": {
+      const b = islandBox(k);
+      return addPerkAt(b ? boxCentre(b) : cur.chart.perks[ROOT], cur.chart.regions[k].entry);
+    }
+    case "island-copy":
+      return duplicateIsland(k);
+    case "island-arrange":
+      return arrangeIsland(k);
+    case "island-reshape":
+      gen.target = k;
+      tool = "shape";
+      return render();
+    case "island-decorate":
+      return setTool("scatter");
+    case "island-fit":
+      return fitLand(k);
+    case "island-delete":
+      return deleteIsland(k);
+    case "remove-items":
+      return removeItems([...sel]);
+    case "pick-from":
+      picking = true;
+      $("#pick-banner").hidden = false;
+      return render();
+    case "reset-perk": {
+      const o = origOf(cur.chart.perks[i]);
+      if (!o) return;
+      // Its `from` as it was, by save bit; where that perk's gone, the one it links from now.
+      const from = indexOfBit(orig.chart.perks[o.from]?.bit);
+      return mutate(
+        () =>
+          (cur.chart.perks[i] = {
+            ...clone(o),
+            from: i === ROOT ? o.from : from >= 0 ? from : cur.chart.perks[i].from,
+          }),
+      );
+    }
+    case "add-perk-here":
+      return addPerk(i);
+    case "delete-perk":
+      return deletePerk(i);
+    case "bulk-scale-go": {
+      const f = Number($("#bulk-scale").value);
+      if (!(f >= 0)) return;
+      return mutate(() => {
+        for (const key of sel) {
+          if (!key.startsWith("p:")) continue;
+          const p = cur.chart.perks[key.slice(2)];
+          p.cost = Math.round((p.cost * f) / 50) * 50;
+        }
+      });
+    }
   }
 });
 function select(key, centre = false) {
   sel = new Set([key]);
-  if (centre) centreOn(itemOf(key));
+  if (tool === "shape" || (key[0] === "i" && tool !== "scatter")) tool = "select";
+  if (centre) {
+    if (key[0] === "i") {
+      const b = islandBox(Number(key.slice(2)), 60);
+      if (b)
+        fit([
+          { x: b.x0, y: b.y0 },
+          { x: b.x1, y: b.y1 },
+        ]);
+    } else centreOn(itemOf(key));
+  }
   render();
 }
-$("#perk-list").addEventListener("click", (e) => {
-  const li = e.target.closest("li");
-  if (li) select(`p:${li.dataset.perk}`, true);
-});
-$("#add-perk").addEventListener("click", () => {
-  const k = [...sel][0];
-  addPerk(sel.size === 1 && k.startsWith("p:") ? Number(k.slice(2)) : ROOT);
-});
 for (const id of ["#search", "#only-issues", "#only-changed"])
   $(id).addEventListener("input", () => render());
 for (const box of document.querySelectorAll("[data-layer]")) {
@@ -1439,10 +2796,9 @@ for (const box of document.querySelectorAll("[data-layer]")) {
     render();
   });
 }
-for (const box of document.querySelectorAll("[data-unlock]")) {
+for (const box of document.querySelectorAll("[data-opt]")) {
   box.addEventListener("change", () => {
-    unlocked[box.dataset.unlock] = box.checked;
-    if (!box.checked) sel = new Set([...sel].filter((k) => k[0] !== box.dataset.unlock[0]));
+    opts[box.dataset.opt] = box.checked;
     render();
   });
 }
@@ -2377,15 +3733,45 @@ function changes() {
     });
     if (d.length) out.push({ key: `p:${i}`, text: `#${i} ${name}: ${d.join("; ")}` });
   });
-  const landMoved = cur.chart.blobs.filter(
-    (b, i) => JSON.stringify(b) !== JSON.stringify(orig.chart.blobs[i]),
-  ).length;
-  const marksMoved = cur.chart.marks.filter(
-    (m, i) => JSON.stringify(m) !== JSON.stringify(orig.chart.marks[i]),
-  ).length;
-  if (landMoved) out.push({ text: `${landMoved} pieces of land changed` });
-  if (marksMoved) out.push({ text: `${marksMoved} marks changed` });
-  if (moved || landMoved || marksMoved)
+  // Land and marks: as many as differ, either way.
+  const differ = (a, b) => {
+    const n = new Map();
+    for (const x of b) n.set(JSON.stringify(x), (n.get(JSON.stringify(x)) ?? 0) + 1);
+    let more = 0;
+    for (const x of a) {
+      const k = JSON.stringify(x);
+      if (n.get(k)) n.set(k, n.get(k) - 1);
+      else more++;
+    }
+    return more;
+  };
+  const landNew = differ(cur.chart.blobs, orig.chart.blobs);
+  const landGone = differ(orig.chart.blobs, cur.chart.blobs);
+  const marksNew = differ(cur.chart.marks, orig.chart.marks);
+  const marksGone = differ(orig.chart.marks, cur.chart.marks);
+  if (landNew || landGone)
+    out.push({ text: `Land: ${landNew} pieces new or changed, ${landGone} gone or changed` });
+  if (marksNew || marksGone)
+    out.push({ text: `Marks: ${marksNew} new or changed, ${marksGone} gone or changed` });
+  // Islands, by their enum name (a new one has none yet).
+  const was = new Map(orig.chart.regions.map((r) => [r.id, r]));
+  const now = new Set(cur.chart.regions.map((r) => r.id));
+  for (const r of orig.chart.regions)
+    if (!now.has(r.id)) {
+      out.push({ text: `Island ${r.name}: deleted` });
+      notes.push(`change: Guild perks: ${r.name} is no longer on the chart.`);
+    }
+  cur.chart.regions.forEach((r, k) => {
+    const o = was.get(r.id);
+    if (!o) {
+      out.push({ key: `i:${k}`, text: `Island ${r.name}: new` });
+      notes.push(`feature: Guild perks: a new island, ${r.name}.`);
+    } else if (o.name !== r.name) {
+      out.push({ key: `i:${k}`, text: `Island ${r.name}: renamed from ${o.name}` });
+      notes.push(`change: Guild perks: ${o.name} is now ${r.name}.`);
+    }
+  });
+  if (moved || landNew || landGone || marksNew || marksGone)
     notes.push("change: Guild perks: the chart is laid out anew.");
   cur.pact.penalties.forEach((p, i) => {
     const o = orig.pact.penalties[i];
@@ -2554,7 +3940,10 @@ for (const b of document.querySelectorAll("#tabs button"))
   b.addEventListener("click", () => showTab(b.dataset.tab));
 
 document.addEventListener("keydown", (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? "");
+  const el = document.activeElement;
+  const typing =
+    /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName ?? "") &&
+    !/^(checkbox|range|radio|button)$/.test(el.type);
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === "s") {
     e.preventDefault();
@@ -2565,36 +3954,64 @@ document.addEventListener("keydown", (e) => {
     return e.shiftKey ? doRedo() : doUndo();
   }
   if (typing || tab !== "perks") return;
+  if (e.key === " ") {
+    e.preventDefault();
+    spaceDown = true;
+    svg.classList.add("pan-ready");
+    return;
+  }
   if (e.key === "Escape") {
     picking = false;
     $("#pick-banner").hidden = true;
+    if (tool !== "select") return setTool("select");
     sel = new Set();
     return render();
   }
-  const perkSel =
-    sel.size === 1 && [...sel][0].startsWith("p:") ? Number([...sel][0].slice(2)) : -1;
-  if (tab === "perks" && perkSel >= 0 && (e.key === "Delete" || e.key === "Backspace")) {
+  const keys = [...sel];
+  const perkSel = sel.size === 1 && keys[0].startsWith("p:") ? Number(keys[0].slice(2)) : -1;
+  if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
-    return deletePerk(perkSel);
+    if (perkSel >= 0) return deletePerk(perkSel);
+    if (keys.some((k) => k[0] === "b" || k[0] === "m")) return removeItems(keys);
+    if (sel.size === 1 && keys[0][0] === "i") return deleteIsland(Number(keys[0].slice(2)));
+    return;
   }
-  if (tab === "perks" && (e.key === "a" || e.key === "A") && !e.ctrlKey && !e.metaKey) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key === "a") {
     e.preventDefault();
     return addPerk(perkSel >= 0 ? perkSel : ROOT);
+  }
+  if (key === "f") {
+    fit();
+    return render();
+  }
+  const t = TOOLS.find((x) => x && x[2].toLowerCase() === key);
+  if (t) {
+    if (t[0] === "shape") gen.target = null;
+    return setTool(t[0]);
   }
   const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   if (dirs[e.key] && sel.size) {
     e.preventDefault();
     const [dx, dy] = dirs[e.key].map((v) => v * (e.shiftKey ? 10 : 1));
-    mutate(
-      () => {
-        for (const k of sel) {
-          const o = itemOf(k);
-          o.x += dx;
-          o.y += dy;
-        }
-      },
-      `nudge:${[...sel].join()}`,
-    );
+    mutate(() => {
+      const items = new Set();
+      for (const k of sel) {
+        if (k[0] === "i") for (const it of islandItems(Number(k.slice(2)))) items.add(it.o);
+        else items.add(itemOf(k));
+      }
+      for (const o of items) {
+        o.x += dx;
+        o.y += dy;
+      }
+    }, `nudge:${keys.join()}`);
+  }
+});
+document.addEventListener("keyup", (e) => {
+  if (e.key === " ") {
+    spaceDown = false;
+    svg.classList.remove("pan-ready");
   }
 });
 window.addEventListener("beforeunload", (e) => {
@@ -2606,10 +4023,10 @@ window.addEventListener("beforeunload", (e) => {
 let renderedNames = "";
 let renderedDrawer = "";
 let drawerDirty = false;
-function render(opts = {}) {
+function render(o = {}) {
   const curJson = JSON.stringify(cur);
   const isDirty = curJson !== origJson();
-  $("#status").textContent = isDirty ? "Unsaved changes" : "Saved";
+  $("#status").textContent = isDirty ? "Unsaved changes" : "All saved";
   $("#status").classList.toggle("dirty", isDirty);
   $("#save").disabled = !isDirty;
   $("#revert").disabled = !isDirty;
@@ -2624,9 +4041,11 @@ function render(opts = {}) {
   }
   if (tab === "perks") {
     const issues = renderChart();
+    renderTools();
     renderList();
-    if (opts.inspector !== false) renderInspector(issues);
-  } else if (tab === "pact" && opts.pact !== false) renderPact();
+    renderBudgets();
+    if (o.inspector !== false) renderInspector(issues);
+  } else if (tab === "pact" && o.pact !== false) renderPact();
   else if (tab === "economy") renderEconomy();
   const drawerKey = `${curJson}${drawerOpen}`;
   if (drawerKey !== renderedDrawer || drawerDirty) {

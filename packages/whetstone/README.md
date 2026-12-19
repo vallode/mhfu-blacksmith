@@ -326,20 +326,31 @@ tables in `blob/pact.c` (penalties, jackpots, rewards) have an editor:
 pnpm --filter whetstone editor   # then open http://localhost:4319/
 ```
 
-It draws the chart as the game does, with each perk's route, gates and
-issues (a broken route, overlapping seals, a seal at sea, text longer than
-the panel holds), and the pacts as group lanes, a table and a matrix of
-which pacts can share a window. A perk's region (the D-pad keeps to it, and
-the in-game island list names it) and a piece of land's style are fields
-there too; a route between regions is drawn faint, as the game draws only
-its ends. Drag seals, land and marks; edit any field;
-undo with Ctrl+Z. **Save** writes only the values that changed, in place
-(`scripts/editor/tables.ts`); **Check** rebuilds the blob objects and runs
-the perk and pact tests. It drafts change notes from your edits, and after
-a rename lists where the old name still turns up.
+The **Chart** tab draws the chart as the game does, with each perk's route,
+gates and issues (a broken route, overlapping seals, a seal at sea, text
+longer than the panel holds); the **Hunter's Pact** tab draws the pacts as
+group lanes, a table and a matrix of which pacts can share a window.
 
-**New perk** (or A, or "Add a perk from here" on a perk) adds a perk linked
-from the chosen one, in its region; **Delete perk** (or Delete) removes one,
+On the Chart, islands are objects: an island is a region (its name in the
+in-game island list, the perk the list goes to, its fog), with its perks, and
+the land and marks the game gives it (a piece of land is its nearest perk's
+island's). Select an island in the list or by its land; drag it, once
+selected, to move it whole. Tools draw the rest: **New island** (a box),
+**Land brush** (pieces of land), **Mark stamp**, **Route** (drag from a perk
+to the one it leads to), **New perk**, the **Island generator** (random
+land in one of seven shapes, by size, lobes and ruggedness, for a new island or to reshape one) and
+**Decorate** (trees, hills, tufts, rocks, huts and waves scattered on an
+island). An island can be duplicated, its perks arranged as a tree, and its
+land fitted to its perks; **Gaps** shows where islands come too close. Edit
+any field; undo with Ctrl+Z. **Save** writes only the values that changed,
+in place, and writes a table anew only when its count changes
+(`scripts/editor/tables.ts`); **Check** rebuilds the blob objects and runs
+the perk and pact tests. It drafts change notes from your edits, and after a
+rename lists where the old name still turns up. The island list has room for
+12 islands (`REGIONS_MAX`).
+
+**New perk** (the tool, A, or "New perk from here" on a perk) adds a perk
+linked from the chosen one, in its island; **Delete perk** (or Delete) removes one,
 and what linked from it links from its own `from`. A perk's save bit is its
 own (`perk_bit` in the chart, past 256 in `rf_save_data.perks_more`), not its
 place, so a save's perks stay its own: a new perk takes `PERK_BITS`, the next
