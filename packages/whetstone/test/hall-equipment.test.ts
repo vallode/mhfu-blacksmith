@@ -275,6 +275,8 @@ const THEIR_ID = [9, 10, 11, 12, 13, 14, 15, 16];
 const OWN_MAC = [0, 2, 3, 4, 5, 6];
 const THEIR_MAC = [0, 9, 9, 9, 9, 9];
 const MAGIC = 0x31514548;
+const ACK = 0x41514548;
+const THEIR_HEX = Buffer.from(THEIR_MAC).toString("hex");
 
 /** Equipment as a record holds it: a word, the weapon (present, box type, ID), five armour pieces. */
 function gear(type: number, weapon: number, armour = [402, 362, 401, 340, 393]): Buffer {
@@ -426,17 +428,118 @@ test("hall sync: the socket opens on its own port; going offline or the net goin
 test("hall sync: a change in the hall goes into the own record and members, said 5 frames in a row", () => {
   const h = hall();
   h.frames(1);
-  assert.equal(h.sent.length, 0, "unchanged: said only every 60 frames");
+  assert.equal(h.sent.length, 0, "unchanged: said only while a hunter hasn't answered");
   h.cpu.write(CHARACTER_GEAR, NEW);
   h.frames(1);
   assert.deepEqual(h.gearAt(RECORD(1)), NEW);
   assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
   assert.deepEqual([h.member(0x57c, 1), h.gearAt(RECORD(2))], [OLD, OLD], "the other's are theirs");
   assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: 20106, data: packet(OWN_ID, NEW) }]);
-  h.frames(10);
+  h.frames(4);
   assert.equal(h.sent.length, 5, "a burst, in case one is lost");
+  h.frames(15);
+  assert.equal(h.sent.length, 6, "said again every 15 frames until answered");
+  h.frames(15);
+  assert.equal(h.sent.length, 7);
+});
+
+test("hall sync: said until every hunter in the hall answers for the equipment as it is", () => {
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(5);
+  // An answer for the old equipment, or from a hunter ID that isn't in the hall, isn't one.
+  h.inbox.push(
+    { data: packet(THEIR_ID, OLD, ACK) },
+    { data: packet([7, 7, 7, 7, 7, 7, 7, 7], NEW, ACK) },
+  );
+  h.sent.length = 0;
+  h.frames(30);
+  assert.equal(h.sent.length, 2);
+  h.inbox.push({ data: packet(THEIR_ID, NEW, ACK) });
+  h.sent.length = 0;
+  h.frames(120);
+  assert.equal(h.sent.length, 0, "answered: quiet");
+  // A hunter joins: a record with a hunter ID that hasn't answered.
+  const JOINED = [21, 22, 23, 24, 25, 26, 27, 28];
+  h.cpu.setU8(RECORD(3), 1);
+  JOINED.forEach((v, k) => h.cpu.setU8(RECORD(3) + 0x81 + k, v));
+  h.frames(15);
+  assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: 20106, data: packet(OWN_ID, NEW) }]);
+  h.inbox.push({ data: packet(JOINED, NEW, ACK) });
+  h.frames(1);
+  h.sent.length = 0;
   h.frames(60);
-  assert.equal(h.sent.length, 6, "said again for anyone who joined since");
+  assert.equal(h.sent.length, 0);
+  // They leave and another takes their record: told again. Then that record empties: quiet.
+  JOINED.forEach((v, k) => h.cpu.setU8(RECORD(3) + 0x81 + k, v + 10));
+  h.frames(15);
+  assert.equal(h.sent.length, 1);
+  h.cpu.setU8(RECORD(3), 0);
+  h.frames(60);
+  assert.equal(h.sent.length, 1);
+  // Another change: everyone answers again.
+  h.cpu.write(CHARACTER_GEAR, OLD);
+  h.frames(5);
+  h.sent.length = 0;
+  h.frames(15);
+  assert.equal(h.sent.length, 1, "their answer was for the equipment before");
+});
+
+test("hall sync: nothing is said outside the hall; back in it, a change still unanswered is said again", () => {
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  h.setUnit(1, QUEST_CLASS); // departed within the burst
+  h.sent.length = 0;
+  h.frames(60);
+  assert.equal(h.sent.length, 0);
+  h.setUnit(1, LOBBY_CLASS); // back in the hall: the burst's rest, then every 15 frames
+  h.frames(4);
+  assert.equal(h.sent.length, 4);
+  assert.ok(h.sent.every((s) => s.data.equals(packet(OWN_ID, NEW))));
+  h.frames(15);
+  assert.equal(h.sent.length, 5);
+});
+
+test("hall sync: a change heard is answered to its sender once their members hold it", () => {
+  const h = hall();
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(1);
+  assert.deepEqual(h.sent, [{ to: THEIR_HEX, port: 20106, data: packet(OWN_ID, NEW, ACK) }]);
+  // Heard again, unchanged: answered again (the last answer may have been lost).
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(1);
+  assert.equal(h.sent.length, 2);
+  // In a quest the members take it: answered too.
+  h.setUnit(1, QUEST_CLASS);
+  h.inbox.push({ data: packet(THEIR_ID, OLD) });
+  h.frames(1);
+  assert.deepEqual(h.sent[2], { to: THEIR_HEX, port: 20106, data: packet(OWN_ID, OLD, ACK) });
+});
+
+test("hall sync: no answer without a member to hold it, for equipment not the game's, or before the own hunter ID", () => {
+  const h = hall();
+  // No member with that MAC and hunter ID: not taken, so not answered.
+  h.inbox.push({ data: packet(THEIR_ID, NEW), from: [0, 7, 7, 7, 7, 7] });
+  h.inbox.push({ data: packet([7, 7, 7, 7, 7, 7, 7, 7], NEW) });
+  h.inbox.push({ data: packet(THEIR_ID, gear(5, 1150)) });
+  h.frames(1);
+  assert.equal(h.sent.length, 0);
+  for (let k = 0; k < 8; k++) h.cpu.setU8(RECORD(1) + 0x81 + k, 0);
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(1);
+  assert.equal(h.member(0x57c, 1).equals(NEW), true, "taken");
+  assert.equal(h.sent.length, 0, "but not answered without a hunter ID to answer with");
+});
+
+test("hall sync: an answer heard from the own MAC is dropped", () => {
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(5);
+  h.inbox.push({ data: packet(THEIR_ID, NEW, ACK), from: OWN_MAC });
+  h.sent.length = 0;
+  h.frames(30);
+  assert.equal(h.sent.length, 2);
 });
 
 test("hall sync: in a quest, between units, or before the record has a hunter ID, nothing is said or changed", () => {
