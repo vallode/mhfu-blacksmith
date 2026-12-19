@@ -530,6 +530,7 @@ static void seal(u8 *q) {
       break;
     case FRAIL: frail = 1; break;
     case THIRST: thirst = 1; break;
+    case BLIND: blind = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
     case CLOAKED:
@@ -810,7 +811,7 @@ static void thirst_seen(u8 *arg) {
 
 /*
  * RF_HOOK_HIT, last of the hit callbacks (rf_pact_hits_init), Bloodthirst:
- * the hunter's own hits on a living large monster heal them a tenth of what
+ * the hunter's own hits on a living large monster heal them an eighth of what
  * they take off it, up to their health's top; the rest of a point is kept
  * for the next hit, so a pellet's few HP count as much as a big hit's. What
  * a hit takes is its damage, with what the other callbacks added to it since
@@ -851,9 +852,34 @@ s32 rf_pact_health_cap(void) {
   return frail ? 50 : 0;
 }
 
+/* Blind: the HUD's own off switch as it was, once the HUD is shown again. */
+static void unblind(void) {
+  if (blind_was >= 0 && quest_seen) quest_seen[HUD_OFF] = (u8)blind_was;
+  blind_was = -1;
+}
+
+/*
+ * Blind, every quest frame it's sealed: the HUD is off (the game's own
+ * switch, set again each frame so its Options can't turn it back on) from
+ * the window's close until the quest is over, when the game's banner and
+ * what follows show again. What the HUD's hook draws goes with it (the
+ * pact's own strips too: theirs wait for the end, rather than show late).
+ */
+static void blind_frame(u8 *q) {
+  if (!blind) return;
+  if (closing || q[HUD_QUEST + QUEST_STATE]) {
+    unblind();
+    return;
+  }
+  if (blind_was < 0) blind_was = q[HUD_OFF];
+  q[HUD_OFF] = 1;
+  toast_frames = tally_due = 0;
+}
+
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   infest_frame(q);
+  blind_frame(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!rf_in_ram_words(hunter)) return;
   dry_hunter = dry ? hunter : 0;

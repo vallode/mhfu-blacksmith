@@ -1,6 +1,5 @@
 /**
- * Guild perks: the elders' Lores and the five Field Guides (carving is
- * quicker), and Forager (gathering by hand is quicker). The blob code is
+ * Guild perks: the elders' Lores (carving is quicker), and Forager (gathering by hand is quicker). The blob code is
  * `blob/perks-motion.c`; this finds the game's carve and gather action code,
  * its carve spot lookup and the species of every carve list per disc.
  *

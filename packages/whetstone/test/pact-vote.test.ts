@@ -79,6 +79,7 @@ interface Pact {
   flags: number;
   kinds: number;
   votes: number;
+  departure: number;
 }
 
 /** A disc with the vote linked, online, and its socket's traffic. */
@@ -141,6 +142,7 @@ function online(
       flags: p[10]!,
       kinds: p.readUInt32LE(12),
       votes: p[16]!,
+      departure: p[17]! | (p[18]! << 8) | (p[19]! << 16),
     });
     return 0;
   });
@@ -510,6 +512,85 @@ test("no pacts for the party, or no word from the server: no window", () => {
   down.q.setOnline(true); // the pact still takes the quest for online; the vote's net is gone
   for (let k = 0; k < 5; k++) down.q.frame();
   assert.deepEqual(down.q.windows(), []);
+});
+
+test("a slow link: late states that never decide don't hold the hunter past 30 seconds from the quest's start", () => {
+  const d = online();
+  begin(d);
+  const start = d.sent.length;
+  // A state every second, each as old as the link: the vote always 20 s from its end.
+  d.state(Phase.Voting, { left: 200 });
+  d.q.frame();
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3);
+  d.q.press(B.cross);
+  d.q.press(B.down);
+  d.q.press(B.cross);
+  assert.ok(d.sent.length > start);
+  let frames = 0;
+  let shown = 99;
+  while (d.q.windows().length && frames < 2000) {
+    if (frames % 30 === 0) d.state(Phase.Voting, { left: 200 });
+    const lines = d.q.frame();
+    const seconds = lines.map((l) => /(\d+)s /.exec(l)).find(Boolean);
+    if (seconds) shown = Math.min(shown, Number(seconds[1]));
+    frames++;
+  }
+  assert.ok(frames < 900, `let go by the deadline: ${frames} frames`);
+  assert.ok(
+    shown <= 1,
+    `the countdown runs down to the deadline, not the late states' 20 s: ${shown}`,
+  );
+  // Lost: nothing sealed, nothing more asked.
+  const sends = d.sent.length;
+  for (let k = 0; k < 60; k++) d.q.frame();
+  assert.equal(d.sent.length, sends);
+  assert.deepEqual(d.q.windows(), []);
+});
+
+test("the deadline runs from the first open vote, not the quest's start: a slow gathering still votes and seals", () => {
+  const d = online();
+  begin(d);
+  // 25 s of gathering (late answers), then the vote opens with its 20 s.
+  for (let k = 0; k < 750; k++) {
+    if (k % 30 === 0) d.state(Phase.Gathering, { seed: 0, voters: [[OWN_MAC, 0]] });
+    d.q.frame();
+  }
+  d.state(Phase.Voting, { left: 200, host: 1 });
+  d.q.frame();
+  d.q.frame();
+  // The decision comes 27 s later, past the vote's 20 s but within its 10 s of grace.
+  for (let k = 0; k < 810; k++) {
+    if (k % 30 === 0) d.state(Phase.Voting, { left: 0, host: 1 });
+    d.q.frame();
+  }
+  const cards = offers(d.q.frame());
+  assert.equal(cards.length, 3, "still open");
+  d.state(Phase.Decided, { taken: 0b001, host: 1 });
+  d.q.frame();
+  assert.deepEqual(
+    offers(d.q.frame()).map((o) => [o.penalty, o.taken]),
+    [[cards[0]!.penalty, true]],
+  );
+});
+
+test("each PACT names its departure: the same through one quest, another on the next", () => {
+  const d = online();
+  begin(d, 1);
+  for (let k = 0; k < 70; k++) d.q.frame();
+  const first = d.sent.map((p) => p.departure);
+  assert.ok(first.length >= 3);
+  assert.ok(first[0]! > 0 && first[0]! < 1 << 24);
+  assert.ok(first.every((n) => n === first[0]));
+  // Back to the village, and out on the same quest again.
+  d.q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task\0"));
+  for (let k = 0; k < 10; k++) d.q.frame();
+  d.q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+  const sends = d.sent.length;
+  begin(d, 1);
+  for (let k = 0; k < 40 && d.sent.length === sends; k++) d.q.frame();
+  assert.ok(d.sent.length > sends, "asked about the next quest");
+  assert.notEqual(d.sent.at(-1)!.departure, first[0]);
 });
 
 test("a vote decided before this hunter saw it open shows the cards and seals them at once", () => {

@@ -164,23 +164,33 @@ when they differ, and into that hunter's members (found by the record's
 hunter ID, `+0x81`, 8 bytes), and says it on a PDP socket of its own (port
 20106, beside the game's and the [Wardrobe](items.md#wardrobe)'s 20102):
 broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
-(a broadcast isn't answered, and one could be lost) and then every 2 s for
-anyone who joined since. A hunter hearing a change checks it's the game's
+and then every half second until every hunter in the hall has answered for
+it. A hunter hearing a change checks it's the game's
 (each piece absent, or present with its part's box type, armour 0 to 4 by
 part, 5 a Blademaster's weapon, 6 a Gunner's, and an ID inside its table,
 the largest in `data/` plus one), writes it into that hunter's members and
 record and has the hall respawn them with the lobby's spawn request (the
 Wardrobe's), so their new weapon and armour are drawn. In a quest only the
 members take it; while the local hunter is between units in the hall (its
-own respawn) the record takes it and the respawn waits.
+own respawn) the record takes it and the respawn waits. Once a member of
+theirs holds it, the hunter answers the sender alone: `HEQA`, its own hunter
+ID and the equipment it took, the same size as a change.
+
+The answers make the sync heal itself. The changer keeps a hunter ID per
+record that answered for the equipment as it is now, cleared at each change.
+While a record in the hall has a hunter ID that hasn't answered, the change
+is said again every half second, so a lost change, or a lost answer, is said
+again, and a hunter who joins is told. A change made and departed on before
+anyone answered still goes to that quest with the old equipment (a quest
+takes no changes), but it's said again once the changer is back in the hall,
+before the next. A disc from before the answers (2026.12.13 to 2026.12.18.2)
+takes the change but never answers, so it's told every half second for as
+long as both are in the hall; it takes the same equipment again without a
+respawn. One from before 2026.12.13 has no sync at all.
 
 Members are told apart by their MAC (the member's `+0`, the packet's
 sender) as well as the hunter ID, which two players share when they play
 copies of one save.
-
-A change made and departed on within a few frames, with all five packets
-lost, still reaches the others' quest with the old equipment: the repeat
-every 2 s stops once the quest starts, and a quest takes no changes.
 
 Seen on EU with two headless instances on a local server, Hall 01: the
 second instance's weapon changed from a Blademaster's to a gun (save only, as
@@ -191,6 +201,22 @@ icon in the party list). Again with both instances on one save (one
 hunter ID): each game changed only the changer's members and record, told
 apart by MAC (the packet's sender is the member's `+0`), and respawned them
 with the gun.
+
+The answers, seen on EU with two headless instances on a local server that
+could drop either kind of packet, both on one save, in Hall 01: joining, each
+said its equipment once and was answered. A change (written to the save) went
+out five frames in a row, each answered, then nothing. With the changes
+dropped it was said every half second until they got through, then once
+answered nothing more; with only the answers dropped the same, the other
+game's record taking the change at once. Both held 30 frames a second.
+
+The same run showed that the game itself carries a hunter's member to the
+others in the hall: with every change and answer dropped, the other game's
+members took the new weapon within half a second, from the changer's own
+member, while its record (what it draws) kept the old. So for the quest
+what matters most is the changer's own disc putting the change into its own
+members; the packets carry it to the record and the hunter drawn in the
+hall.
 
 ### Online: the rebuild keeps the others' models
 
@@ -639,19 +665,40 @@ after saving in bed or finishing a quest and returning to town, with zero
   two views outdoors (1.25). Both calls are found by the block between
   them (`findSchoolPictures`); a disc whose `arcade_task` doesn't match
   keeps the pictures as by day.
-- No music in Pokke Village at night; the fire, wind and villagers stay.
-  The town's music is an object (EU `*0x08A62D8C`) with two channels, 0 the
-  stage's own track. When channel 0 isn't playing the stage's track, a stage
-  starts it with `play(music, 0, track, volume)` (EU `0x08882E24`, five calls
-  in `lobby_task`), and when it already is, brings it back to the stage's
-  volume with `volume(music, 0, 16, volume)` (EU `0x08882C24`). Hook 8 takes
-  the five calls: while the save's stage (`+0x6AF0E`) is the village
-  (`0x8b`) at night, the track starts at volume 0, so it counts as playing
-  and the game doesn't start it again. Each frame in the village at night
-  the blob calls `volume(music, 0, 1, 0)`, over any fade back up. The House,
-  the Farm and the rest set their own volume as they load, as by day. Both
-  are found by their calls (`findStageMusic`); without them the night keeps
-  its music.
+- Pokke Village and the House have their own music at night, "Pokke
+  Night" (`assets/pokke-night.at3`, made by `scripts/night-track.ts`, whose
+  comment has the steps). The game's music is ATRAC3 at 132 kbps in RIFF
+  files, and the town loads each track it may play whole into a slot of its
+  own when it loads, the village's (EU file 6382, JP and FUC 6330: the file
+  list has JP 3 files off there, so `findVillageTrack` looks near its entry
+  for the track's RIFF size) in a slot of 0x253000 bytes, exactly its size.
+  The House plays the same track, more quietly. The tracks' table is an
+  object (EU `*0x08A62D94`): two channels of 24 bytes (`+4` the track
+  playing), then from `+0x30` 21 tracks of `{data, room, size, id}`, the
+  id being the track's DATA.BIN file. A stage starts its track on channel 0
+  with `play(music, 0, track, volume)` (EU `0x08882E24`, five calls in
+  `lobby_task`, `findStageMusic`) whenever it isn't playing. Hook 8 takes
+  those calls: before the village's track starts, the blob reads the
+  night's track over it from the disc (`WSNIGHT.AT3`, which the patch adds)
+  at night in the village or the House, and the day's back by day
+  (`WSDAY.AT3`, a copy of the disc's own, so no DATA.BIN cipher is needed),
+  when the slot holds the other: they are told apart by their RIFF sizes.
+  It sets the track's size to what it read. The night track is 1.6 MB, so
+  it fits. A read is about a second of UMD on a PSP, done as the stage
+  starts, and only when the hour changes. Sleeping can change the hour in
+  the House while the track plays: a roll that does so stops channel 0
+  (`stop(music, 0)`, EU `0x08882F58`, `play` + 0x134), and the House starts
+  the track again, the other one. If the night's track can't be read, the
+  day's is read back and the night keeps the village's music; if neither
+  can, the track doesn't start. Without `findStageMusic` or
+  `findVillageTrack` the night keeps the village's music.
+  - libatrac3plus refuses a track whose `fact` chunk counts every sample
+    of its frames, as `atracdenc` writes it, so the script writes it as
+    Sony's encoder does: the samples of sound and the delay before them
+    (`DECODER_LAG` − 0x45, which starts the track on the input's first
+    sample), then a `smpl` loop over the whole track. Seen headless (EU,
+    night forced): the track plays from the start, loops every 96.018 s,
+    and a day disc plays the village's own.
 - Nighttime is a setting in game only, not an option: START → Whetstone →
   Accessibility → Nighttime (Sometimes, Night, Day), kept in the save's
   `night_when` byte (the choice + 1; 0 for the disc's). A disc starts it at
@@ -662,7 +709,9 @@ after saving in bed or finishing a quest and returning to town, with zero
   Night or Day rolls at once, which also puts the Village ↔ House doors'
   shared map pack right for it, so the village changes when it loads next:
   through a door, or back from a quest. Day is the game's own day with the
-  night's hooks idle.
+  night's hooks idle. Choosing Sometimes changes no roll, but can change
+  the hour (from a forced one to the save's), so it stops the village's
+  track as a roll does when that track plays as the other hour's.
 - Rolling night/day: `rf_village_night_roll()` runs on any quest return
   (completed, failed, or abandoned via `RF_HOOK_QUEST_FRAME`) and when
   saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when

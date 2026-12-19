@@ -230,6 +230,78 @@ test("a piece made from a boss's parts comes only from a quest that gives one", 
   assert.equal(count([{ ...bow, materials: [801] }]).bow, 0, "not where it's the only piece");
 });
 
+test("a jackpot sometimes pays a piece a rarity or two above the quest's stars, in place of its item", () => {
+  const blade = (id: number, name: string, rarity: number) => ({
+    ...POOL[0]![3]![0]!,
+    id,
+    name,
+    rarity,
+    materials: [202], // the hunt's monster drops it
+  });
+  const pool: PactPool = [
+    [
+      ...POOL[0]!.slice(0, 3),
+      [blade(40, "Low Blade", 2), blade(41, "High Blade", 4), blade(42, "Top Blade", 5)],
+    ],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  // Low Rank's first stars pay rarity 1 or 2, its last 5; the jackpot's are 3 and 4.
+  const levels = Buffer.alloc(3 * 16, 1 | (2 << 4));
+  levels[15] = 5 | (5 << 4);
+  const q = quest(pool, [LARGE], levels);
+  q.perks(PERK.fate | PERK.armory); // a jackpot in every window, and pieces more often
+  const seen = { piece: 0, item: 0, zenny: 0, beside: 0 };
+  let at = 0;
+  for (let n = 1; n <= 400; n++) {
+    const list = next(q, n);
+    const jack = list.find((o) => JACKPOT.test(o.penalty))!;
+    for (const o of list.filter((o) => o !== jack)) {
+      assert.doesNotMatch(o.reward, /High|Top/, "the quest's stars on the other cards");
+    }
+    assert.doesNotMatch(jack.reward, /Low|Top/, "only above the quest's stars");
+    const pieces = list.filter((o) => o !== jack && /Blade$/.test(o.reward)).length;
+    if (/^High Blade \+\d+z$/.test(jack.reward)) {
+      seen.piece++;
+      at ||= n;
+      assert.equal(pieces, 0, "one piece a window: the jackpot's");
+    } else {
+      // Beside an item jackpot, a card can still pay a piece.
+      seen.beside += pieces;
+      if (/^Zenny/.test(jack.reward)) seen.zenny++;
+      else {
+        assert.match(jack.reward, / x\d+ \+\d+z$/, "its item otherwise");
+        seen.item++;
+      }
+    }
+  }
+  // Glass and Lost pouch 50 and 40 in 100; a gunner has no Broken blade.
+  assert.ok(seen.piece > 60 && seen.item > seen.piece / 2 && seen.beside > 0, JSON.stringify(seen));
+  // Taken and the quest completed: the piece goes to the equipment box, no item to the rewards.
+  q.setUpQuest(90000 + at);
+  q.settle();
+  take(q, (o) => JACKPOT.test(o.penalty));
+  q.complete();
+  assert.equal(q.cpu.u32(EQUIPMENT_BOX), 0x0029_0501, "High Blade, in the first slot");
+  assert.equal(q.cpu.u16(REWARD_BOX), 0, "no item");
+
+  // With none of its own that high, the best of its own there is: the Low Blade, never a weaker one.
+  const below: PactPool = [
+    [...POOL[0]!.slice(0, 3), [blade(40, "Low Blade", 2), blade(43, "Old Blade", 1)]],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  const r = quest(below, [LARGE], levels);
+  r.perks(PERK.fate);
+  const fell = { low: 0, old: 0 };
+  for (let n = 1; n <= 300; n++) {
+    const jack = next(r, n).find((o) => JACKPOT.test(o.penalty))!;
+    if (/^Low Blade \+/.test(jack.reward)) fell.low++;
+    if (/^Old Blade \+/.test(jack.reward)) fell.old++;
+  }
+  assert.ok(fell.low > 40 && fell.old === 0, JSON.stringify(fell));
+});
+
 test("a boss's parts are what only bosses drop", () => {
   const drop = (emId: number | undefined, itemId: number) => ({
     band: "high" as const,

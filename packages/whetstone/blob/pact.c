@@ -342,6 +342,7 @@ enum {
   SOULLINK2,
   THIRST,
   INFESTED,
+  BLIND,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -470,6 +471,7 @@ static const struct {
     {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
     {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_THIRST},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
+    {"Blind: your HUD is hidden", 3, 26, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: seen, no stamina back", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -503,19 +505,20 @@ static u32 bars(u32 p) {
 }
 /*
  * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
- * times a hard pact's amount of its rare item it gives, and the penalties a
- * window with it leaves out.
+ * times a hard pact's amount of its rare item it gives, the percent of the
+ * time it pays a piece above the quest's stars instead of that item
+ * (jackpot_piece), and the penalties a window with it leaves out.
  */
 static const struct {
   u16 percent;
-  u8 amount;
+  u8 amount, piece;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
-    {500, 3, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
-    {700, 4, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
-    {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
-    {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
+    {1000, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
+    {500, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
+    {700, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
+    {800, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
+    {1000, 5, 50, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
@@ -527,7 +530,7 @@ static const struct {
  * the next hit's.
  */
 #define THIRST_FRAMES 60
-#define THIRST_SHARE 10
+#define THIRST_SHARE 8
 
 /* The rewards. */
 enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
@@ -752,6 +755,9 @@ static u8 carts;            /* the drops seen in it since the seal: the game's f
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
 static u8 thirst;         /* Bloodthirst is sealed */
+static u8 blind;          /* Blind is sealed */
+static s16 blind_was = -1; /* Blind: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
+static void unblind(void);
 static u8 thirst_ticks;   /* clock ticks since it last took health */
 static s32 thirst_clock;  /* the quest's clock as of the last frame; -1 not yet read */
 static s32 thirst_parts;  /* the hit's monster's part damage this frame, before the other hit callbacks added to it */
@@ -1165,6 +1171,7 @@ static void pad(u8 *ctrl) {
   if (state != IDLE && !rf_game_task_loaded()) {
     if (voted) rf_vote_end();
     soul_forget();
+    unblind();
     voted = 0;
     home_due = 0;
     state = IDLE;
@@ -1259,11 +1266,39 @@ static void pad(u8 *ctrl) {
  * monster's hold at the quest start's spawn and the per-frame track call (added_call) come the same way.
  */
 #define MENU_COMBINE 1
+/*
+ * The quest START menu's Options, its entry 9 on every disc: each frame it
+ * runs, `run(hud, 9, buttons)` moves its cursor (HUD +0x57F) with up and
+ * down, then left or right turns its row's setting. Row 0 is the HUD's off
+ * switch (HUD_OFF).
+ */
+#define MENU_OPTIONS 9
+#define OPTIONS_CURSOR 0x57f
+/*
+ * Blind, while it hides the HUD: the Options still open and work, but left
+ * and right on the HUD's row are refused, with the game's buzz, as the game
+ * refuses its row 1 while the HUD is off. Up or down in the same frame may
+ * land on it, so they keep left and right out too.
+ */
+static void blind_options(struct rf_menu *m) {
+  if (blind_was < 0 || m->handled || m->site != RF_MENU_QUEST * 4 + RF_MENU_RUN || (m->args[1] & 0xff) != MENU_OPTIONS)
+    return;
+  const u32 b = m->args[2];
+  const u32 turn = RF_BUTTON_LEFT | RF_BUTTON_RIGHT;
+  if (!(b & turn)) return;
+  const u8 *hud = (const u8 *)m->args[0];
+  if (hud[OPTIONS_CURSOR] && !(b & (RF_BUTTON_UP | RF_BUTTON_DOWN))) return;
+  sound(SOUND_REFUSED);
+  m->result = (s32)rf_forward(m, m->args[0], m->args[1], b & ~turn, m->args[3]);
+  m->handled = 1;
+}
+
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   skip_despawn(arg);
   added_call(arg);
   round_turn(arg);
+  blind_options(m);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;

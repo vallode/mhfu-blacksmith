@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { LoadedOverlay } from "../src/game/load.js";
+import { PatchableImage } from "../src/disc/image.js";
+import { Edits } from "../src/edits.js";
+import { loadGame, type LoadedOverlay } from "../src/game/load.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
@@ -8,9 +10,11 @@ import {
   findLightWriters,
   findSchoolPictures,
   findStageMusic,
+  findVillageTrack,
   LIGHT_WRITER_SIGNATURES,
   villageNightObjects,
 } from "../src/patches/village-night.js";
+import { openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 import { GAME_TASK, HUD, HUNTER, SAVE, bootBlob, overlayOf } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
@@ -54,8 +58,26 @@ const CALL_LIGHTS_B = 0x09ab8750;
 const MUSIC_GLOBAL = 0x08a62d8c;
 const MUSIC = 0x09300000;
 const PLAY_TARGET = 0x08882e24;
-const VOLUME_TARGET = 0x08882c24;
+const STOP_TARGET = 0x08882f58;
 const CALL_PLAY = 0x09a74920;
+// The music's tracks: the global holding them, and the village's in its slot (EU's 9th).
+const TRACKS_GLOBAL = 0x08a62d94;
+const TRACKS = 0x09310000;
+const VILLAGE_TRACK = 0x18ee;
+const VILLAGE_SLOT = 9;
+const SLOT_ENTRY = TRACKS + 0x30 + VILLAGE_SLOT * 16;
+const SLOT_DATA = 0x09400000;
+const SLOT_ROOM = 0x1000;
+const IO = { sceIoOpen: 0x08900040, sceIoRead: 0x08900048, sceIoClose: 0x08900050 };
+/** A stand-in track: a RIFF header with its size, then bytes to fill it. */
+const riffOf = (size: number, fill: number) => {
+  const b = Buffer.alloc(size + 8, fill);
+  b.write("RIFF", 0, "latin1");
+  b.writeUInt32LE(size, 4);
+  return b;
+};
+const NIGHT_FILE = riffOf(0x600, 0x4e);
+const DAY_FILE = riffOf(0x900, 0x44);
 /** What the stand-in writers put in the list, so a test can tell where theirs ends. */
 const GAME_LIGHTS = 0x5f000000;
 // lobby_task's Village -> House and House -> Village door entries (EU's +0x2C and +0x40 into the table).
@@ -260,7 +282,12 @@ function setupRuntime(mode = 1) {
       rf_night_lights_b: LIGHTS_B_TARGET,
       rf_night_music: MUSIC_GLOBAL,
       rf_night_play: PLAY_TARGET,
-      rf_night_volume: VOLUME_TARGET,
+      rf_night_stop: STOP_TARGET,
+      rf_night_tracks: TRACKS_GLOBAL,
+      rf_night_track: VILLAGE_TRACK,
+      rf_night_riff: NIGHT_FILE.readUInt32LE(4),
+      rf_day_riff: DAY_FILE.readUInt32LE(4),
+      ...IO,
       rf_add_setting: ADD_SETTING,
       rf_night_mode: mode,
       rf_night_door_a: DOOR_A,
@@ -299,13 +326,42 @@ function setupRuntime(mode = 1) {
   }
   // The music's calls, as [target, $a0-$a3].
   const music: number[][] = [];
-  for (const t of [PLAY_TARGET, VOLUME_TARGET]) {
+  for (const t of [PLAY_TARGET, STOP_TARGET]) {
     cpu.native.set(t, (c) => {
       music.push([t, ...[4, 5, 6, 7].map((r) => c.reg[r]! >>> 0)]);
       return 0;
     });
   }
   cpu.setU32(MUSIC_GLOBAL, MUSIC);
+  // The disc's files, and each read of one.
+  const disc = new Map<string, Buffer>([
+    ["disc0:/WSNIGHT.AT3", NIGHT_FILE],
+    ["disc0:/WSDAY.AT3", DAY_FILE],
+  ]);
+  const reads: string[] = [];
+  const open: string[] = [];
+  cpu.native.set(IO.sceIoOpen, (c) => {
+    const path = c.string(c.reg[4]! >>> 0);
+    if (!disc.has(path)) return 0x80010002 | 0;
+    return open.push(path) - 1;
+  });
+  cpu.native.set(IO.sceIoRead, (c) => {
+    const path = open[c.reg[4]!]!;
+    reads.push(path.slice("disc0:/".length));
+    const data = disc.get(path)!.subarray(0, c.reg[6]! >>> 0);
+    c.write(c.reg[5]! >>> 0, data);
+    return data.length;
+  });
+  cpu.native.set(IO.sceIoClose, () => 0);
+  // The town's tracks, the village's in its slot as the town loads it: the day's.
+  cpu.setU32(TRACKS_GLOBAL, TRACKS);
+  for (let i = 0; i < 21; i++)
+    cpu.setU16(TRACKS + 0x30 + i * 16 + 0xc, i < 10 ? 0x18e0 + i : 0xffff);
+  cpu.setU32(SLOT_ENTRY, SLOT_DATA);
+  cpu.setU32(SLOT_ENTRY + 4, SLOT_ROOM);
+  cpu.setU32(SLOT_ENTRY + 8, SLOT_ROOM);
+  cpu.setU16(SLOT_ENTRY + 0xc, VILLAGE_TRACK);
+  cpu.write(SLOT_DATA, DAY_FILE);
   cpu.setU32(LIST_GLOBAL, LIST);
   cpu.setU32(CAMERA_GLOBAL, RENDERER);
   // Identity 4x4 view matrix at RENDERER + 0xB80.
@@ -319,7 +375,7 @@ function setupRuntime(mode = 1) {
   const setting = () => nighttime;
   const nightFlagOffset = blob.symbols.get("rf_village_night_roll") ? RF_SAVE_DATA : 0;
   assert.ok(nightFlagOffset > 0);
-  return { cpu, blob, hooks, music, setting };
+  return { cpu, blob, hooks, music, disc, reads, setting };
 }
 
 test("findInitStagePac finds lobby_task's stage pack init call across load bases", () => {
@@ -1311,35 +1367,167 @@ test("findStageMusic finds each stage's start of its track and the music's volum
   refuses([...start, 0, ...back, 0, ...back.slice(0, 4), jalTo(volume + 8), back[5]!]);
 });
 
-test("village-night.c starts Pokke Village's music silent at night and holds it there", () => {
-  const { cpu, blob, hooks, music } = setupRuntime();
-  const play = hooks.calls[7]!;
-  const village = [10509, -700, 8600];
-  // By day the village's track plays at its volume, and nothing holds it.
-  cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
-  cpu.call(play, [MUSIC, 0, 0x18f6, 100]);
-  frame(cpu, hooks, 0x8b, village);
-  assert.deepEqual(music.splice(0), [[PLAY_TARGET, MUSIC, 0, 0x18f6, 100]]);
-
-  nightVillage(cpu, blob, hooks.calls[2]!);
-  cpu.call(play, [MUSIC, 0, 0x18f6, 100]);
-  frame(cpu, hooks, 0x8b, village);
-  assert.deepEqual(music.splice(0), [
-    [PLAY_TARGET, MUSIC, 0, 0x18f6, 0],
-    [VOLUME_TARGET, MUSIC, 0, 1, 0],
-  ]);
-
-  // The House, the Farm and the Kitchen keep theirs at night.
-  for (const stage of [0x42, 0x2e, 0x0d]) {
-    cpu.setU16(SAVE + SAVE_STAGE, stage);
-    cpu.call(play, [MUSIC, 0, 0x18f7, 100]);
-    frame(cpu, hooks, stage, [0, 0, 0]);
-    assert.deepEqual(music.splice(0), [[PLAY_TARGET, MUSIC, 0, 0x18f7, 100]], `stage ${stage}`);
+/**
+ * Rolls until the night is `night`, as sleeping in bed does, and forgets the
+ * music's calls of the rolls that missed it.
+ */
+function rollTo(
+  { cpu, blob, music }: Pick<ReturnType<typeof setupRuntime>, "cpu" | "blob" | "music">,
+  night: boolean,
+) {
+  const roll = blob.symbols.get("rf_village_night_roll")!;
+  for (let i = 0; i < 60; i++) {
+    const before = music.length;
+    cpu.setU32(SAVE, 777 + i * 131);
+    cpu.call(roll, []);
+    if ((cpu.u8(saved("village_night")) !== 0) === night) return;
+    music.length = before;
   }
-  // No music object yet: nothing to hold.
-  cpu.setU32(MUSIC_GLOBAL, 0);
-  frame(cpu, hooks, 0x8b, village);
+  throw new Error(`never ${night ? "night" : "day"}`);
+}
+
+/** Whether the village's slot holds `file`, and its entry says so. */
+const slotHolds = (cpu: Cpu, file: Buffer) =>
+  cpu.bytes(SLOT_DATA, file.length).equals(file) && cpu.u32(SLOT_ENTRY + 8) === file.length;
+
+test("village-night.c plays the night's track in Pokke Village and the House at night, and the day's by day", () => {
+  const { cpu, hooks, music, reads } = setupRuntime();
+  const play = hooks.calls[7]!;
+  // By day the village's own track starts as the town loaded it: nothing read.
+  cpu.setU8(saved("village_night"), 0);
+  cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
+  assert.deepEqual(music.splice(0), [[PLAY_TARGET, MUSIC, 0, VILLAGE_TRACK, 100]]);
+  assert.deepEqual(reads.splice(0), []);
+
+  // At night the night's is read over it first, once, for the village and the House.
+  cpu.setU8(saved("village_night"), 1);
+  for (const stage of [0x8b, 0x42]) {
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 55]);
+    assert.deepEqual(music.splice(0), [[PLAY_TARGET, MUSIC, 0, VILLAGE_TRACK, 55]]);
+    assert.ok(slotHolds(cpu, NIGHT_FILE));
+  }
+  assert.deepEqual(reads.splice(0), ["WSNIGHT.AT3"]);
+
+  // Another track, and the Farm, are left alone.
+  cpu.call(play, [MUSIC, 0, 0x18f7, 100]);
+  cpu.setU16(SAVE + SAVE_STAGE, 0x2e);
+  cpu.call(play, [MUSIC, 0, 0x18f7, 100]);
+  assert.equal(music.splice(0).length, 2);
+  assert.deepEqual(reads.splice(0), []);
+
+  // By day again the day's is read back.
+  cpu.setU8(saved("village_night"), 0);
+  cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
+  assert.deepEqual(reads.splice(0), ["WSDAY.AT3"]);
+  assert.ok(slotHolds(cpu, DAY_FILE));
+  assert.equal(music.splice(0).length, 1);
+
+  // The village's track not among the tracks, or no tracks: it starts, nothing read.
+  cpu.setU8(saved("village_night"), 1);
+  cpu.setU16(SLOT_ENTRY + 0xc, 0xffff);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
+  cpu.setU16(SLOT_ENTRY + 0xc, VILLAGE_TRACK);
+  cpu.setU32(SLOT_ENTRY, 0);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
+  cpu.setU32(SLOT_ENTRY, SLOT_DATA);
+  cpu.setU32(TRACKS_GLOBAL, 0);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
+  assert.equal(music.splice(0).length, 3);
+  assert.deepEqual(reads.splice(0), []);
+});
+
+test("village-night.c keeps the day's track at night when the night's can't be read, and tries no more", () => {
+  const { cpu, hooks, music, disc, reads } = setupRuntime();
+  const play = hooks.calls[7]!;
+  cpu.setU8(saved("village_night"), 1);
+  cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+  // Larger than the slot: what was read is neither track, so the day's goes back.
+  disc.set("disc0:/WSNIGHT.AT3", riffOf(SLOT_ROOM + 0x100, 0x4e));
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
+  assert.deepEqual(reads.splice(0), ["WSNIGHT.AT3", "WSDAY.AT3"]);
+  assert.ok(slotHolds(cpu, DAY_FILE));
+  assert.equal(music.splice(0).length, 1);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
+  assert.deepEqual(reads.splice(0), []);
+  assert.equal(music.splice(0).length, 1);
+});
+
+test("village-night.c doesn't start the village's track while neither track is whole", () => {
+  const { cpu, hooks, music, disc } = setupRuntime();
+  const play = hooks.calls[7]!;
+  cpu.setU8(saved("village_night"), 1);
+  cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+  disc.delete("disc0:/WSNIGHT.AT3");
+  disc.delete("disc0:/WSDAY.AT3");
+  cpu.setU32(SLOT_DATA + 4, 0); // what a failed read leaves
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
   assert.deepEqual(music.splice(0), []);
+});
+
+test("village-night.c stops the village's track when sleeping turns the hour it plays for", () => {
+  const g = setupRuntime();
+  const { cpu, hooks, music } = g;
+  const play = hooks.calls[7]!;
+  cpu.setU16(SAVE + SAVE_STAGE, 0x42);
+  cpu.setU32(TRACKS + 4, VILLAGE_SLOT); // channel 0 plays the village's track
+  // Day to day: it plays on.
+  rollTo(g, false);
+  rollTo(g, false);
+  assert.deepEqual(music.splice(0), []);
+  // Day to night: stopped, and its next start is the night's.
+  rollTo(g, true);
+  assert.deepEqual(music.splice(0), [[STOP_TARGET, MUSIC, 0, 0, 0]]);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 55]);
+  assert.ok(slotHolds(cpu, NIGHT_FILE));
+  music.splice(0);
+  // Night to night: plays on; night to day: stopped again.
+  rollTo(g, true);
+  assert.deepEqual(music.splice(0), []);
+  rollTo(g, false);
+  assert.deepEqual(music.splice(0), [[STOP_TARGET, MUSIC, 0, 0, 0]]);
+  cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 55]);
+  music.splice(0);
+  // Channel 0 on another track, or away from the village and the House: left playing.
+  cpu.setU32(TRACKS + 4, 3);
+  rollTo(g, true);
+  rollTo(g, false);
+  cpu.setU32(TRACKS + 4, VILLAGE_SLOT);
+  cpu.setU16(SAVE + SAVE_STAGE, 0x2e);
+  rollTo(g, true);
+  assert.deepEqual(music.splice(0), []);
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(
+    `${region}: findVillageTrack finds the music's tracks, their stop and Pokke Village's track`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const music = findStageMusic(game.lobbyTask);
+      if (typeof music === "string") throw new Error(music);
+      const found = findVillageTrack(game, new Edits(game), music.calls[0]!.target);
+      if (typeof found === "string") throw new Error(found);
+      assert.equal(found.id, region === "JP" || region === "FUC" ? 6330 : 6382);
+      if (region === "EU") {
+        assert.equal(found.tracks, TRACKS_GLOBAL);
+        assert.equal(found.stop, STOP_TARGET);
+      }
+      assert.equal(found.day.length, 0x253000);
+      assert.ok(found.night.length < found.day.length);
+    },
+  );
+}
+
+test("findVillageTrack refuses an EBOOT whose play doesn't match", () => {
+  const game = { eboot: Buffer.alloc(64), region: "eu" } as unknown as Parameters<
+    typeof findVillageTrack
+  >[0];
+  assert.equal(typeof findVillageTrack(game, {} as Edits, PLAY_TARGET), "string");
 });
 
 test("village-night.c keeps the Village <-> House map pack by day and loads each stage's own by night", () => {

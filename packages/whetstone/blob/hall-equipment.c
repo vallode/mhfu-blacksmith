@@ -49,13 +49,22 @@ static void menu(u8 *arg) {
  * record 0 copies it (EU 0x08852A60). When they differ, the save's goes into
  * the record and into the hunter's members in the lists, and is said on a
  * PDP socket of the blob's own (as the Wardrobe says looks): broadcast,
- * NET_PORT_GEAR, the record's hunter ID and the equipment, BURST frames in a row
- * (a broadcast isn't answered, so one could be lost) and then every
- * SAY_EVERY frames for anyone who joined since. A hunter hearing it checks
- * the equipment is the game's (valid()), writes it into the sender's members
- * and the record with their hunter ID, and has the hall respawn them (the
- * lobby's spawn request, which takes the unit away first) so their new
- * weapon and armour are drawn. A quest then builds everyone from the lists.
+ * NET_PORT_GEAR, the record's hunter ID and the equipment, BURST frames in a
+ * row and then every RETRY_EVERY frames until every hunter in the hall has
+ * answered that it has it. A hunter hearing it checks the equipment is the
+ * game's (valid()), writes it into the sender's members and the record with
+ * their hunter ID, and has the hall respawn them (the lobby's spawn request,
+ * which takes the unit away first) so their new weapon and armour are drawn.
+ * Once the sender's members hold it, it answers the sender alone, ACK_MAGIC,
+ * its own hunter ID and the equipment it took. A quest then builds everyone
+ * from the lists.
+ *
+ * The answers make it heal itself: a lost packet is said again, a hunter who
+ * joins (a record with a hunter ID that hasn't answered) is told, and one who
+ * hasn't heard it before a quest departs is told back in the hall, before
+ * the next. A disc from before the answers never answers, so it's told every
+ * RETRY_EVERY frames for as long as both are in the hall; it takes the same
+ * equipment again without a respawn.
  *
  * Members are told apart by MAC as well as hunter ID: two players from
  * copies of one save share an ID. The local hunter's members are those with
@@ -74,7 +83,8 @@ extern u8 *const rf_hall_sync_queue[]; /* the lobby's spawn queue: 8 requests of
 static const u16 member_lists[] = NET_MEMBER_LISTS;
 
 #define GEAR_MAGIC 0x31514548 /* 'HEQ1' */
-#define SAY_EVERY 60 /* frames: 2 s */
+#define ACK_MAGIC 0x41514548  /* 'HEQA': an answer, the same size */
+#define RETRY_EVERY 15 /* frames: half a second, while a hunter hasn't answered */
 #define BURST 5     /* frames a change is said in a row */
 #define OPEN_EVERY 30
 #define SOCKET_BUFFER 0x1000
@@ -115,6 +125,8 @@ static s32 gear_socket = -1;
 static u32 gear_frames;
 static u8 own_mac[MAC_BYTES];
 static u8 burst;   /* frames left of saying a change in a row */
+/* The hunter ID that answered for the own equipment as it is, by record; zero for none. */
+static u8 answered[PLAYERS_COUNT][PLAYER_ID_BYTES];
 static u8 respawn; /* records (bit n) whose hunter waits to be respawned */
 
 /* Copies n bytes; whether any changed. */
@@ -141,17 +153,56 @@ static void close_socket(void) {
   respawn = burst = 0;
 }
 
-/* The equipment into every member with this MAC sent with this hunter ID. */
-static void into_members(const u8 *mac, const u8 *id, const u8 *gear) {
+/* The equipment into every member with this MAC sent with this hunter ID; how many there are. */
+static u32 into_members(const u8 *mac, const u8 *id, const u8 *gear) {
   u8 *net = *rf_hall_sync_net;
+  u32 found = 0;
   for (u32 l = 0; net && l < sizeof member_lists / sizeof *member_lists; l++) {
     for (u32 m = 0; m < NET_MEMBERS; m++) {
       u8 *member = net + member_lists[l] + m * NET_MEMBER_BYTES;
       u8 *record = member + NET_MEMBER_RECORD;
-      if (rf_same(member, mac, MAC_BYTES) && rf_same(record + PLAYER_ID, id, PLAYER_ID_BYTES))
+      if (rf_same(member, mac, MAC_BYTES) && rf_same(record + PLAYER_ID, id, PLAYER_ID_BYTES)) {
         put(record + GEAR, gear, GEAR_BYTES);
+        found++;
+      }
     }
   }
+  return found;
+}
+
+/* Whether some other hunter in the hall hasn't answered for the own equipment as it is. */
+static int unanswered(u32 own) {
+  for (u32 n = 0; n < PLAYERS_COUNT; n++) {
+    const u8 *record = save + PLAYERS_FIRST + n * PLAYER_BYTES;
+    if (n != own && record[0] && !rf_same(answered[n], record + PLAYER_ID, PLAYER_ID_BYTES)) return 1;
+  }
+  return 0;
+}
+
+/* An answer: the records with its hunter ID have the own equipment, if it's the equipment as it is. */
+static void heard_answer(const struct gear_packet *in) {
+  const u32 own = save[SAVE_HUNTER];
+  if (!rf_same(in->gear, save + SAVE_FILE + CHARACTER_GEAR, GEAR_BYTES)) return;
+  for (u32 n = 0; n < PLAYERS_COUNT; n++) {
+    const u8 *record = save + PLAYERS_FIRST + n * PLAYER_BYTES;
+    if (n != own && rf_same(record + PLAYER_ID, in->id, PLAYER_ID_BYTES))
+      put(answered[n], in->id, PLAYER_ID_BYTES);
+  }
+}
+
+/* Tells `mac` its equipment is in the members, under the own hunter ID, once that's known. */
+static void answer(const u8 *mac, u32 own, const u8 *gear) {
+  const u8 *id = save + PLAYERS_FIRST + own * PLAYER_BYTES + PLAYER_ID;
+  u32 known = 0;
+  for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= id[k];
+  if (!known) return;
+  static struct gear_packet out; /* static: the pad hook runs on the game's stack */
+  static u8 to[MAC_BYTES];
+  out.magic = ACK_MAGIC;
+  put(out.id, id, PLAYER_ID_BYTES);
+  put(out.gear, gear, GEAR_BYTES);
+  put(to, mac, MAC_BYTES);
+  rf_net_send(gear_socket, to, NET_PORT_GEAR, &out, sizeof out);
 }
 
 /*
@@ -161,8 +212,8 @@ static void into_members(const u8 *mac, const u8 *id, const u8 *gear) {
  */
 static void hear(const u8 *mac, const struct gear_packet *in) {
   if (!valid(in->gear)) return;
-  into_members(mac, in->id, in->gear);
   const u32 own = save[SAVE_HUNTER];
+  if (into_members(mac, in->id, in->gear)) answer(mac, own, in->gear);
   const u8 *me = unit(own);
   if (me && !in_lobby(me)) return;
   for (u32 n = 0; n < PLAYERS_COUNT; n++) {
@@ -219,9 +270,10 @@ static void gear_online(u8 *ctrl) {
     const u8 *gear = save + SAVE_FILE + CHARACTER_GEAR;
     if (put(record + GEAR, gear, GEAR_BYTES)) {
       into_members(own_mac, record + PLAYER_ID, gear);
+      rf_zero(answered, sizeof answered);
       burst = BURST;
     }
-    if (burst || !(gear_frames % SAY_EVERY)) {
+    if (burst || (!(gear_frames % RETRY_EVERY) && unanswered(own))) {
       if (burst) burst--;
       static struct gear_packet out; /* static: the pad hook runs on the game's stack */
       out.magic = GEAR_MAGIC;
@@ -243,7 +295,9 @@ static void gear_online(u8 *ctrl) {
       break;
     }
     const struct gear_packet *in = (const struct gear_packet *)inbox;
-    if (length == sizeof *in && in->magic == GEAR_MAGIC && !rf_same(mac, own_mac, MAC_BYTES)) hear(mac, in);
+    if (length != sizeof *in || rf_same(mac, own_mac, MAC_BYTES)) continue;
+    if (in->magic == GEAR_MAGIC) hear(mac, in);
+    else if (in->magic == ACK_MAGIC) heard_answer(in);
   }
   redraw();
 }

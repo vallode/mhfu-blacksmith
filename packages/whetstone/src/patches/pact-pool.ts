@@ -32,8 +32,6 @@ export const RELATED_PIECES = 3;
 export const GATHERED_PIECES = 10;
 /** A piece serves a quest when its recipe takes nearly as much from it as the last of the best it needs. */
 const SHARE_NEAR = 0.6;
-/** Pieces per rank drawn for that, at most: room for `EQUIPMENT_PER_RARITY` of every rarity is left. */
-const RELATED_PER_RANK = 180;
 /** Materials kept for a piece, at most: `blob/pact.c`'s too. */
 export const PIECE_MATERIALS = 4;
 /** Marks a piece's material as a gathering quest's (`blob/pact.c`). */
@@ -294,17 +292,21 @@ function tyingMaterials(
 
 /**
  * Pieces of `gear` such that each quest has `RELATED_PIECES` (a gathering quest `GATHERED_PIECES`) that fit its
- * stars and are made from its materials, and as many made from its monsters' own parts, or all there are: each time the one
- * that serves the most quests still short, the first in `gear` of equals. A
+ * stars and are made from its materials, and as many made from its monsters' own parts, or all there are; and
+ * as many again of its jackpots' rarities (`jackpotRarities`), `most` in all: each time the one
+ * that serves the most quests still short, the first in `gear` of equals,
+ * every quest's own stars before any jackpot's. A
  * quest's are the ones whose recipes take most from it, as far as it needs.
  */
 function relatedPieces<T extends { rarity: number; materials: readonly number[]; recipe: number }>(
   gear: readonly T[],
   quests: readonly PactQuest[],
   levels: Buffer,
+  most: number,
 ): Set<T> {
-  const short = quests.flatMap((q) => {
-    const [least, most] = paidRarities(q, levels);
+  const paid = quests.flatMap((q) => shortOf(q, paidRarities(q, levels)));
+  const jackpots = quests.flatMap((q) => shortOf(q, jackpotRarities(q, levels)));
+  function shortOf(q: PactQuest, [least, most]: [number, number]) {
     const made = (from: (id: number) => boolean, need: number) => {
       const fits = gear
         .filter((e) => e.rarity >= least && e.rarity <= most)
@@ -325,20 +327,23 @@ function relatedPieces<T extends { rarity: number; materials: readonly number[];
     if (!own) return [related];
     const parts = made((id) => own.has(id), RELATED_PIECES);
     return parts.fits.size < RELATED_PIECES ? [parts, related] : [parts];
-  });
+  }
   const taken = new Set<T>();
-  while (taken.size < RELATED_PER_RANK) {
-    const serves = new Map<T, number>();
-    for (const { fits, need } of short) {
-      if (need > 0) for (const [e, share] of fits) serves.set(e, (serves.get(e) ?? 0) + share);
+  // The quests' own stars first, then their jackpots': a jackpot's piece never crowds out a card's.
+  for (const short of [paid, jackpots]) {
+    while (taken.size < most) {
+      const serves = new Map<T, number>();
+      for (const { fits, need } of short) {
+        if (need > 0) for (const [e, share] of fits) serves.set(e, (serves.get(e) ?? 0) + share);
+      }
+      let best: T | undefined;
+      for (const e of gear) {
+        if ((serves.get(e) ?? 0) > (best ? serves.get(best)! : 0)) best = e;
+      }
+      if (!best) break;
+      taken.add(best);
+      for (const q of [...paid, ...jackpots]) if (q.fits.delete(best)) q.need--;
     }
-    let best: T | undefined;
-    for (const e of gear) {
-      if ((serves.get(e) ?? 0) > (best ? serves.get(best)! : 0)) best = e;
-    }
-    if (!best) break;
-    taken.add(best);
-    for (const q of short) if (q.fits.delete(best)) q.need--;
   }
   return taken;
 }
@@ -439,7 +444,14 @@ export function pactPool(
         };
       });
     const gear = sample(fitting, fitting.length, rng);
-    const taken = relatedPieces(gear, ranked, levels);
+    // As many as leave room in the rank's RANK_PIECES for EQUIPMENT_PER_RARITY of every rarity.
+    const [lo, hi] = BAND_RARITIES[band];
+    const taken = relatedPieces(
+      gear,
+      ranked,
+      levels,
+      RANK_PIECES - (hi - lo + 1) * EQUIPMENT_PER_RARITY,
+    );
     const count = new Map<number, number>();
     for (const e of taken) {
       if (!e.boss) count.set(e.rarity, (count.get(e.rarity) ?? 0) + 1);
@@ -471,6 +483,18 @@ function paidRarities(quest: PactQuest, levels: Buffer): [number, number] {
   const level = levels[levelAt(quest)]!;
   const most = quest.slaying ? BAND_RARITIES[quest.band][1] - 1 : Infinity;
   return [Math.min(level & 15, most), Math.min(level >> 4, most)];
+}
+
+/**
+ * The rarities a quest's jackpot pieces have: one or two above the most its
+ * stars pay (`pactLevels`), as far as the rank's top, and short of it for a
+ * slaying of small monsters (`blob/pact-offers.c`, `jackpot_piece`).
+ */
+export function jackpotRarities(quest: PactQuest, levels: Buffer): [number, number] {
+  const top = BAND_RARITIES[quest.band][1];
+  const most = quest.slaying ? top - 1 : top;
+  const above = levels[levelAt(quest)]! >> 4;
+  return [Math.min(above + 1, most), Math.min(above + 2, most)];
 }
 
 /**
