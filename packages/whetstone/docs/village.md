@@ -164,23 +164,33 @@ when they differ, and into that hunter's members (found by the record's
 hunter ID, `+0x81`, 8 bytes), and says it on a PDP socket of its own (port
 20106, beside the game's and the [Wardrobe](items.md#wardrobe)'s 20102):
 broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
-(a broadcast isn't answered, and one could be lost) and then every 2 s for
-anyone who joined since. A hunter hearing a change checks it's the game's
+and then every half second until every hunter in the hall has answered for
+it. A hunter hearing a change checks it's the game's
 (each piece absent, or present with its part's box type, armour 0 to 4 by
 part, 5 a Blademaster's weapon, 6 a Gunner's, and an ID inside its table,
 the largest in `data/` plus one), writes it into that hunter's members and
 record and has the hall respawn them with the lobby's spawn request (the
 Wardrobe's), so their new weapon and armour are drawn. In a quest only the
 members take it; while the local hunter is between units in the hall (its
-own respawn) the record takes it and the respawn waits.
+own respawn) the record takes it and the respawn waits. Once a member of
+theirs holds it, the hunter answers the sender alone: `HEQA`, its own hunter
+ID and the equipment it took, the same size as a change.
+
+The answers make the sync heal itself. The changer keeps a hunter ID per
+record that answered for the equipment as it is now, cleared at each change.
+While a record in the hall has a hunter ID that hasn't answered, the change
+is said again every half second, so a lost change, or a lost answer, is said
+again, and a hunter who joins is told. A change made and departed on before
+anyone answered still goes to that quest with the old equipment (a quest
+takes no changes), but it's said again once the changer is back in the hall,
+before the next. A disc from before the answers (2026.12.13 to 2026.12.18.2)
+takes the change but never answers, so it's told every half second for as
+long as both are in the hall; it takes the same equipment again without a
+respawn. One from before 2026.12.13 has no sync at all.
 
 Members are told apart by their MAC (the member's `+0`, the packet's
 sender) as well as the hunter ID, which two players share when they play
 copies of one save.
-
-A change made and departed on within a few frames, with all five packets
-lost, still reaches the others' quest with the old equipment: the repeat
-every 2 s stops once the quest starts, and a quest takes no changes.
 
 Seen on EU with two headless instances on a local server, Hall 01: the
 second instance's weapon changed from a Blademaster's to a gun (save only, as
@@ -191,6 +201,22 @@ icon in the party list). Again with both instances on one save (one
 hunter ID): each game changed only the changer's members and record, told
 apart by MAC (the packet's sender is the member's `+0`), and respawned them
 with the gun.
+
+The answers, seen on EU with two headless instances on a local server that
+could drop either kind of packet, both on one save, in Hall 01: joining, each
+said its equipment once and was answered. A change (written to the save) went
+out five frames in a row, each answered, then nothing. With the changes
+dropped it was said every half second until they got through, then once
+answered nothing more; with only the answers dropped the same, the other
+game's record taking the change at once. Both held 30 frames a second.
+
+The same run showed that the game itself carries a hunter's member to the
+others in the hall: with every change and answer dropped, the other game's
+members took the new weapon within half a second, from the changer's own
+member, while its record (what it draws) kept the old. So for the quest
+what matters most is the changer's own disc putting the change into its own
+members; the packets carry it to the record and the hunter drawn in the
+hall.
 
 ### Online: the rebuild keeps the others' models
 
