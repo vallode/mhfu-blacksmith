@@ -324,6 +324,7 @@ export function quest(
   let icons: number[][] = [];
   let pieces: number[][] = [];
   let sounds: number[] = [];
+  let ranWith = -1;
   let buttons = 0;
   let stickY = 0x80;
   let stickX = 0x80;
@@ -430,6 +431,11 @@ export function quest(
     assert.equal(arg(0), HUD);
     onTop();
     pieces.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
+    return 0;
+  });
+  // The START menu's entry run: the buttons the game's own got.
+  cpu.native.set(MENU_SITES.run.target, () => {
+    ranWith = arg(2);
     return 0;
   });
   // sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0)
@@ -637,8 +643,14 @@ export function quest(
     },
     /** × on entry `cursor` of the list: 0 opens it, else it's refused. */
     menuSelect: (cursor: number) => cpu.call(hooks.menus[0]!.select, [HUD, cursor]),
-    /** A frame of entry `cursor` running: 0 stays in it, 8 closes the menu. */
-    menuRun: (cursor: number) => cpu.call(hooks.menus[0]!.run, [HUD, cursor, 0]),
+    /** A frame of entry `cursor` running, `pressed` held: 0 stays in it, 8 closes the menu. */
+    menuRun: (cursor: number, pressed = 0) => {
+      sounds = [];
+      ranWith = -1;
+      return cpu.call(hooks.menus[0]!.run, [HUD, cursor, pressed]);
+    },
+    /** The buttons the game's entry run got in the last `menuRun`, or -1 where it wasn't called. */
+    ranWith: () => ranWith,
     /** What the pact asked of the game's pause, in order. */
     pauses,
     layers,
