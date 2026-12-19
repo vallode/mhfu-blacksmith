@@ -626,7 +626,8 @@ static void felyne_frame(u8 *hud) {
 /*
  * A comrade's bomb blast (game_task EU 0x09B810E0 sets it up): its kind (+0x0D, 0x37 or 0x38 for
  * a small or large bomb's), who threw it (+0x10, rf_hit_by) and whether Bomb Strength Up made it
- * stronger (+0x8A, from the bomb's +0xE0; x1.5 on the hit). A second helping: half the hit again.
+ * stronger (+0x8A, from the bomb's +0xE0: 1 when its thrower's skills at +0x11E0 have Bomb Strength
+ * Up; x1.5 on the hit). A second helping: half the hit again.
  */
 #define BLAST_KIND 0x0d
 #define BLAST_SMALL 0x37

@@ -1,0 +1,1 @@
+fix: Damage numbers: they now show all the damage a hit does, with Blast Paws' extra bomb damage on a comrade with its own Bomb Strength Up, Weighted Knives' extra and an open wound's extra; the hunt statistics count them too.

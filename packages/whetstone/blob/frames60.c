@@ -108,6 +108,8 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 #define NEAR 100.0f
 /* What a turn counts for beside a distance, in telling models apart: units a radian, near enough. */
 #define TURN 20.0f
+/* Over what `apart`'s turns can round to below none: three axes of a few float steps each, times TURN squared. */
+#define ROUNDING 0.001f
 /* What drawing something else counts for beside a distance, in units squared: it only tells apart models at one place. */
 #define UNLIKE 1.0f
 /* How far ahead in P a draw of L is looked for, when the two part ways. */
@@ -236,6 +238,15 @@ static const u8 kinds[256] = {
     [0x3B ... 0x41] = KEYED,
 };
 
+/* Twelve words of command `op` in a row at `m`: a whole bone or world matrix. The first tells most. */
+static inline __attribute__((always_inline)) u32 whole(const u32 *m, u32 op) {
+  u32 other = 0;
+  if (m[0] >> 24 != op) return 0;
+#pragma clang loop unroll(full)
+  for (u32 k = 1; k < 12; k++) other |= (m[k] >> 24) ^ op;
+  return !other;
+}
+
 /*
  * A list's draws, from its head: each call of a model's list or primitive,
  * with the whole bone and world matrices set since the draw before. A tagged
@@ -260,11 +271,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
     }
     if (kind == NOP) {
       /* A tag has its world matrix right behind it. */
-      u32 k = 0;
-      if (w & TAG && pc + 14 < hi && pc[1] >> 24 == GE_WORLD_AT) {
-        while (k < 12 && pc[2 + k] >> 24 == GE_WORLD_AT + 1) k++;
-      }
-      if (k < 12) {
+      if (!(w & TAG && pc + 14 < hi && pc[1] >> 24 == GE_WORLD_AT && whole(pc + 2, GE_WORLD_AT + 1))) {
         pc++;
         continue;
       }
@@ -295,10 +302,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
         seed = 0;
       }
       key = key * 33 + w;
-      while (m + 12 < hi) {
-        u32 k = 0;
-        while (k < 12 && m[k] >> 24 == data) k++;
-        if (k < 12) break;
+      while (m + 12 < hi && whole(m, data)) {
         if (at + n < MATRICES) out->matrices[at + n] = m;
         n++;
         m += 12;
@@ -387,36 +391,43 @@ static float sqrt_f(float x) {
  * its distance and 300 units. Whether they were one movement.
  */
 static u32 matrix(u32 *p, u32 *l) {
-  u32 same = 1;
-  for (u32 k = 0; k < 12; k++) {
-    if ((p[k] ^ l[k]) & 0x00ffffff) same = 0;
-  }
+  u32 k = 12, half[12];
   total++;
-  if (same) return 1;
-  float a[12], b[12];
-  for (u32 k = 0; k < 12; k++) {
-    a[k] = f24(p[k]);
-    b[k] = f24(l[k]);
-  }
-  u32 ok = moved < BLENDS;
-  for (u32 k = 0; k < 9; k += 3) {
-    const float d = dot(a + k, b + k);
-    if (!(d >= 0.0f) || !(d * d >= 0.5f * dot(a + k, a + k) * dot(b + k, b + k))) ok = 0;
-  }
-  const float t[3] = {b[9] - a[9], b[10] - a[10], b[11] - a[11]};
-  const float from = dot(a + 9, a + 9), to = dot(b + 9, b + 9);
-  if (!(dot(t, t) <= 0.25f * (from > to ? from : to) + 90000.0f)) ok = 0;
-  if (!ok) {
+  /* From the place back, which is what tells apart most that moved. */
+  while (k && !((p[k - 1] ^ l[k - 1]) & 0x00ffffff)) k--;
+  if (!k) return 1;
+  /* A row at a time, three axes and then the place, so little is held at once; out at the first that fails. */
+  if (moved == BLENDS) {
     jumped++;
     return 0;
+  }
+#pragma clang loop unroll(full)
+  for (u32 r = 0; r < 12; r += 3) {
+    const float a[3] = {f24(p[r]), f24(p[r + 1]), f24(p[r + 2])};
+    const float b[3] = {f24(l[r]), f24(l[r + 1]), f24(l[r + 2])};
+    u32 ok;
+    if (r < 9) {
+      const float d = dot(a, b);
+      ok = d >= 0.0f && d * d >= 0.5f * dot(a, a) * dot(b, b);
+    } else {
+      const float t[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+      const float from = dot(a, a), to = dot(b, b);
+      ok = dot(t, t) <= 0.25f * (from > to ? from : to) + 90000.0f;
+    }
+    if (!ok) {
+      jumped++;
+      return 0;
+    }
+#pragma clang loop unroll(full)
+    for (u32 j = 0; j < 3; j++) half[r + j] = w24(l[r + j], (a[j] + b[j]) * 0.5f);
   }
   blends[moved].l = l;
   blends[moved].p = p;
   moved++;
-  for (u32 k = 0; k < 12; k++) {
-    const u32 own = l[k];
-    l[k] = w24(own, (a[k] + b[k]) * 0.5f);
-    p[k] = own;
+#pragma clang loop unroll(full)
+  for (k = 0; k < 12; k++) {
+    p[k] = l[k];
+    l[k] = half[k];
   }
   return 1;
 }
@@ -482,15 +493,12 @@ static void still(const struct model *mine) {
 }
 
 /*
- * How far a model of P is from `at`, where one of L would have been: the
- * distance squared, and each axis's turn, whatever its length. A model can
+ * How far a model of P is from `at`, where one of L would have been: `far`,
+ * the distance squared, and each axis's turn, whatever its length. A model can
  * be scaled thousands of times (the Felyne Kitchen's chicks are), and squash
  * as it moves, which is no turn.
  */
-static float apart(const u32 *world, const float *at) {
-  float d[3], far;
-  for (u32 k = 0; k < 3; k++) d[k] = f24(world[9 + k]) - at[9 + k];
-  far = dot(d, d);
+static float apart(const u32 *world, const float *at, float far) {
   for (u32 k = 0; k < 9; k += 3) {
     const float a[3] = {f24(world[k]), f24(world[k + 1]), f24(world[k + 2])};
     const float lengths = dot(a, a) * dot(at + k, at + k);
@@ -527,12 +535,19 @@ static void blend(struct walked *p, const struct walked *l) {
     for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
       struct model *m = &p->models[q - 1];
       if (m->tag != mine->tag || m->taken) continue;
-      const u32 like =
-          m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
       float d[3];
       for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
-      if (!like && dot(d, d) > NEAR * NEAR) continue;
-      const float far = apart(m->world, at) + (like ? 0.0f : UNLIKE);
+      const float near = dot(d, d);
+      /*
+       * No nearer than the nearest yet, whatever its turn and what it draws.
+       * A turn is never less than none, but can round to a hair under it, so
+       * with room for that.
+       */
+      if (was && near >= least + ROUNDING) continue;
+      const u32 like =
+          m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
+      if (!like && near > NEAR * NEAR) continue;
+      const float far = apart(m->world, at, near) + (like ? 0.0f : UNLIKE);
       if (was && far >= least) continue;
       was = m;
       least = far;
@@ -598,6 +613,7 @@ static void restore(void) {
     zoomed = 0;
   }
   for (u32 i = 0; i < moved; i++) {
+#pragma clang loop unroll(full)
     for (u32 k = 0; k < 12; k++) blends[i].l[k] = blends[i].p[k];
   }
   moved = 0;

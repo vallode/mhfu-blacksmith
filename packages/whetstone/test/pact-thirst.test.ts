@@ -78,7 +78,7 @@ const PARTS = 0x3b8;
  */
 function hit(q: Quest, m: number, damage: number, hunter = HUNTER) {
   q.cpu.setU16(m + PARTS, q.cpu.u16(m + PARTS) + damage);
-  [m, 0, hunter, 0, 0, damage, 0, 0].forEach((v, k) => q.cpu.setU32(HIT + k * 4, v));
+  [m, 0, hunter, 0, 0, damage, 0, 0, 0].forEach((v, k) => q.cpu.setU32(HIT + k * 4, v));
   q.cpu.call(q.symbol("rf_hook7"), [HIT]);
 }
 

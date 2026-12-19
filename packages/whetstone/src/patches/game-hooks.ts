@@ -761,9 +761,10 @@ export function assembleHooks(
 
   if (hit !== undefined) {
     // The hit: `struct rf_hit` at sp+16 from the hit function's registers
-    // (monster, attack, hunter, hitbox, zone, damage, element, $s6),
-    // dispatched before the status buildup call it replaces.
-    const frame = { hit: 16, ra: 48, a0: 52, a1: 56, size: 64 } as const;
+    // (monster, attack, hunter, hitbox, zone, damage, element, $s6) and
+    // room for `added`, which the runtime sets, dispatched before the status
+    // buildup call it replaces.
+    const frame = { hit: 16, ra: 52, a0: 56, a1: 60, size: 64 } as const;
     const [s0, s1, s2, s3, s4, s5] = S;
     a.label("hit");
     a.i(ADDIU, SP, SP, -frame.size);

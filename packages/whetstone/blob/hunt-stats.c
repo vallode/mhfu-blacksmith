@@ -5,8 +5,8 @@
  * row counts.
  *
  * Counting. A column a hunter, by their unit's slot: the local hunter's, and
- * offline their Comrades' (slots 1 to 3). Hits are the hit hook's, after
- * every feature that adds to one (rf_hunt_stats_hits_init). Health is
+ * offline their Comrades' (slots 1 to 3). Hits are the hit hook's, with what
+ * every feature added to one (rf_on_hit_taken). Health is
  * compared frame by frame: the game has no event for damage taken, a heal or
  * a faint. Carves, hand gathers and evades are calls of the game's own code
  * for each (hook 8), a pickaxe's or net's gathers what leaves their points,
@@ -159,7 +159,8 @@ static void hit(u8 *arg) {
   if (!h->damage) return;
   const u32 defense = *(const u32 *)(m + MONSTER_DEFENSE);
   const int large = rf_em_is_large(rf_em_chunks, m[UNIT_TYPE]);
-  u32 damage = rf_damage_taken((u32)h->damage, defense);
+  /* With what other features added to the hit (a Guild perk's second helping, a wound's extra). */
+  u32 damage = rf_damage_taken((u32)(h->damage + (h->added > 0 ? h->added : 0)), defense);
   /* A finishing blow takes what's left. */
   most(&v[S_BEST], damage);
   if (damage >= (u32)health) {
@@ -1244,11 +1245,11 @@ void rf_hunt_stats_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_HUD, draw);
 }
 
-/* After every hit callback that adds to a hit's damage, and the menu, which empties its entries. */
+/* After the menu, which empties its entries. */
 void rf_hunt_stats_hits_init(u32 reason, u8 *s) {
   (void)reason;
   (void)s;
-  rf_on(RF_HOOK_HIT, hit);
+  rf_on_hit_taken(hit);
   if (!rf_add_entry) return;
   rf_add_entry(RF_MENU_QUEST, &quest_entry);
   rf_add_entry(RF_MENU_VILLAGE, &village_entry);
