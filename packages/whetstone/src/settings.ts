@@ -381,6 +381,7 @@ const OPTIONS = [
     points: [
       "The HUD, particles and other flat effects still move 30 times a second",
       "A cut of the camera has no frame in between",
+      "In PPSSPP, leave Frameskipping and Auto frameskip off: they skip the frames in between",
     ],
     inGame: true,
     type: { kind: "boolean" },
