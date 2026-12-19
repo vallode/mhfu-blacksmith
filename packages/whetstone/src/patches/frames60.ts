@@ -99,6 +99,12 @@ const WORLD_EXACT = [0, 28, 44];
 
 export const GE_LIST_ENQUEUE_NID = 0xab49e76a;
 export const GE_LIST_SYNC_NID = 0x03444eb4;
+/** The system dialogs that draw over the game's frame, by their `sceUtility*GetStatus`. */
+const DIALOG_STATUS_NIDS = {
+  rf_frames60_netconf: 0x6332aa39, // sceUtilityNetconfGetStatus: the connect's
+  rf_frames60_message: 0x9a1c91d7, // sceUtilityMsgDialogGetStatus
+  rf_frames60_keyboard: 0xf3f76017, // sceUtilityOskGetStatus
+} as const;
 
 export interface Frames60Sites {
   calls: HookCall[];
@@ -151,6 +157,12 @@ export function findFrames60Sites(
     icache === undefined
   ) {
     return "this EBOOT doesn't import the GE list, delay, clock and cache calls";
+  }
+  const dialogs: Record<string, number> = {};
+  for (const [name, nid] of Object.entries(DIALOG_STATUS_NIDS)) {
+    const stub = imports.get(nid);
+    if (stub === undefined) return "this EBOOT doesn't import the system dialogs' status calls";
+    dialogs[name] = stub;
   }
   const queueCall = swap + SWAP_QUEUE * 4;
   if (
@@ -210,6 +222,7 @@ export function findFrames60Sites(
       sceKernelGetSystemTimeLow: time,
       sceKernelDcacheWritebackAll: flush,
       sceKernelIcacheInvalidateAll: icache,
+      ...dialogs,
     },
   };
 }

@@ -62,6 +62,9 @@ extern u32 *rf_frames60_list[];
 /* The camera's object, whose view matrix `world` multiplies by. */
 extern u8 *rf_frames60_camera[];
 
+/* sceUtility*GetStatus of the system dialogs that draw over a frame: the connect's, a message's, the keyboard's. */
+extern const u8 rf_frames60_netconf[], rf_frames60_message[], rf_frames60_keyboard[];
+
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 /* photo-look.c: a look is being drawn over the frame, from the frame buffer itself. */
 __attribute__((weak)) u32 rf_photo_looking(void);
@@ -624,6 +627,18 @@ static void show(u32 buffer) {
   *index = was;
 }
 
+/*
+ * A system dialog is open: the connect's, a message's or the keyboard's. The
+ * system draws one over the framebuffer the game is drawing in, when the
+ * game updates it, so an in-between frame wouldn't have it and the dialog
+ * would flash at 30 a second. A status above 0 is a dialog of that kind
+ * between its start and its shutdown; another kind's open gives an error.
+ */
+static u32 dialog(void) {
+  return ((s32(*)(void))rf_frames60_netconf)() > 0 || ((s32(*)(void))rf_frames60_message)() > 0 ||
+         ((s32(*)(void))rf_frames60_keyboard)() > 0;
+}
+
 /* A frame had no time for its in-between one: the next go without, twice as many at each miss in a row. */
 static void miss(void) {
   back = back ? (u8)(back < REST ? back * 2 : REST) : 2;
@@ -752,7 +767,7 @@ static void on_swap(struct rf_menu *c) {
   const u32 seen = viewed;
   viewed = 0;
   const u32 index = (*(u32 *)(gfx + GFX_INDEX) & 1) ^ 1; /* P's buffer, and the next list's */
-  if (!setting() || !known || (rf_photo_looking && rf_photo_looking())) {
+  if (!setting() || !known || dialog() || (rf_photo_looking && rf_photo_looking())) {
     if (was) flip = (u8)(index ^ shown ^ 1);
     if (put(clears, first[flip]) | put(clears + CLEAR_WORDS, first[flip ^ 1])) written(0);
     patch(0);

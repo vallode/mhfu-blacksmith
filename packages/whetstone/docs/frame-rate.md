@@ -12,6 +12,12 @@ draw them twice: there the setting does nothing most of the time (it rests,
 below), and when it does draw an in-between frame the PSP can show it torn,
 partly the frame after (nothing waits for the GE, below).
 
+In PPSSPP, frameskipping skips the frames in between: Frameskipping set to
+anything but Off skips at least every other frame, so 60 is 30 again, and
+Auto frameskip skips frames whenever the device falls behind, which drawing
+twice as many can make it do in the busiest scenes (the village outside, not
+the house). Leave both off.
+
 What it costs: the game's own frames reach the screen one vblank (16.7 ms)
 later than they did, as the in-between frame takes the vblank they had. What
 stays at 30: anything that isn't in a matrix, so the HUD, text, most particles
@@ -131,6 +137,10 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   came that close anyway, or the in-between frame missed its vblank, the next
   2 frames go without, and twice as many at each miss after that, to 64,
   until 60 frames in a row have had the time.
+- While a system dialog is open (the connect's, a message's, the keyboard's:
+  `sceUtility*GetStatus` above 0), the option stands aside. The system draws
+  it into the framebuffer the game is drawing in when the game updates it,
+  so an in-between frame wouldn't have it, and the dialog flashed.
 - While photo mode draws a look over the frame, the option stands aside: a
   tone is the framebuffer drawn over itself, and has its address in the list,
   which can't then be drawn into two.
