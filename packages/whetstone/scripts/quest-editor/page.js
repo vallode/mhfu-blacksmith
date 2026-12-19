@@ -48,6 +48,7 @@ function newForm(kind) {
     map: map?.map,
     rank: map?.ranks[0] ?? "low",
     large: [[{ em: map?.monsters[0]?.em, power: "", area: "", quantity: "1" }], []],
+    swarm: "",
     goalsAuto: true,
     goals: [],
     text: blankText(),
@@ -115,6 +116,7 @@ function toSpec(f) {
           }),
         ),
       );
+    if (num(f.swarm) !== undefined) spec.swarm = num(f.swarm);
     if (!f.goalsAuto) {
       spec.goals = f.goals.map((g) => prune({ kind: g.kind, monster: g.em, count: num(g.count) }));
     }
@@ -156,6 +158,7 @@ function fromSpec(name, spec) {
     );
     f.map = map?.map ?? spec.map;
     f.rank = spec.rank;
+    f.swarm = str(spec.swarm);
     const em = (m) =>
       typeof m === "number"
         ? m
@@ -339,6 +342,9 @@ function mapSection(f) {
     </div>
     <p class="hint">A queue's next monster comes once the one before it is gone. Monsters out together must share their code's overlay, or one needs none; the build says when they can't. Power is the stat row (0-31), by default the one the disc gives it at this rank. Areas are numbered as on the map screen; the build's lines name the stage.</p>
     ${queue(0)}${queue(1)}
+    <div class="row">
+      <label title="More of the first queue's first monster, out at once with the quest's own, in the middle of its area: a map with no small monsters, and the size spread 0">Swarm ${numberInput("swarm", f.swarm, "none", 'min="1" max="18" style="width:60px"')} more at once</label>
+    </div>
     <h3 style="font-size:12px;margin:8px 0 4px">Goals</h3>
     <label><input type="checkbox" data-k="goalsAuto" data-re${f.goalsAuto ? " checked" : ""} /> Every kind of monster in the quest (Hunt where the game lets it be captured, else Slay)</label>
     ${goals}

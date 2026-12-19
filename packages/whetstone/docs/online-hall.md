@@ -407,6 +407,13 @@ the map's parts:
   picks alone come to more than 16. The quest editor shows a spec's
   `rewardLists` and keeps them; they're edited in its `.json`.
 
+- `swarm`: 1 to 18 more of the first queue's first monster, out at once
+  with the quest's own ([Swarms](#swarms)). The file's goal counts the
+  quest's own, and its goal line says "every"; each extra that comes out
+  adds one, so a game without swarms can still clear it. The map
+  must have no small monsters at the rank (the donor's), and
+  `monsters.sizeVariation` is made 0.
+
 What it takes from where:
 
 - **The donor**: the smallest Hunt or Slay quest on the map at the rank with
@@ -453,6 +460,65 @@ Seen headless on EU: "Weekly: Royal Couple" above, Teostra and Lunastra
 together, which no quest on the disc has, came to the board as a Slaying
 Quest, and departing on it put both out at once (monster slots 0 and 1,
 full HP), moving about the Volcano.
+
+### Swarms
+
+A quest made with `swarm` has many large monsters out at once, not the two
+the game's tracks allow (`blob/swarm.c`, `src/patches/swarm.ts`, on with
+`online.eventQuests`). It's Snappy Litter!'s pack
+([Snappy Litter!](quests.md#snappy-litter)) for any event quest, online.
+
+- **The request.** The tool appends a block to the file: `WSW1`, the
+  quest's ID, how many extras, how many of the quest's own come out first
+  (one per queue), a check word, then each extra's x and z. The blob reads
+  it as the quest is departed on (the quest load hook), and only with the
+  file's own ID and a good check, so a block an earlier quest left in the
+  buffer never counts. Its places are rings round the middle of the box the
+  area's start points make (on the floor the first monster starts on):
+  six at 0.4 of its half-width, then twelve at 0.8.
+- **Letting them out.** Once the quest's own are out, in slots 0 and 1 and
+  nothing else in the monster manager, one extra a frame comes out through
+  the game's spawn, from a copy of track 0's first record with an index of
+  its own and the request's place; the quest's load list is copied with an
+  entry for their records, so a kill finds its record, and each takes the
+  first one's difficulty row and health, as Snappy Litter!'s pack does,
+  and adds one to the goal (quest `+0x72E` left, `+0x73E` as set).
+- **Online.** Every game makes its own monsters from its own copy of the
+  quest file; the game keeps them in step with monster packets (type 8)
+  that carry the unit's manager slot (0-19): `game_task` EU 0x09ACD758 sends
+  one from the game that runs the monster (`+0x6DB`), and 0x09AB3540 applies
+  one to the unit in that slot (position, angles, area, action, health),
+  dropping it if the slot is empty. So every game must put extra k in the
+  same slot: the next one after the quest's own and the extras before it.
+  One that comes out anywhere else stops the rest. The sizes aren't in the
+  packets, so a swarm's quest rolls none (size variation 0), and its rows
+  are fixed (quest type bit 0x4000), so every game rolls the same ones. A
+  map with small monsters would put them in the slots first; the tool
+  refuses one.
+- **Room.** Hunters and monsters share one heap (512 KB on EU, at
+  `*0x08A62C5C + 0x80000`, which the spawn itself reads); its free blocks
+  are a list from `+0x10`, each with its size in 16 bytes at `+0x14` and
+  the next at `+8`. The spawn doesn't check what it asks for (`count ×
+0x250` bytes at EU 0x09AB3EC0): out of room it writes through a null and
+  the game crashes. So an extra comes out only while the largest free block
+  holds what the last one took (96 KB for the first) and 24 KB more for the
+  rest of the quest. A Tigrex takes 31 KB (0x7A00) at any size; each hunter
+  about 43 KB. Those that don't fit are given up, the same ones on every
+  game, as each has the same hunters.
+- Added monster and Infested aren't offered on a swarm's quest, which needs
+  the free slots.
+
+Seen headless on EU (PPSSPP, four instances on a local server, Hall 01):
+"Weekly: Tiny Tigrex Swarm" (Arena (Large), G, two Tigrex queues and
+`swarm: 18`, size 40%) was posted and joined by all four, and departing put
+10 Tigrex out on every game, slots 0-9 at the same places and health, all
+run by the host, with 38 KB of the heap left: the other 8 didn't fit with
+four hunters, and every game's goal went from 2 to 10. In the arena they
+fought the hunters and each other with the same health on every game; an
+extra slain on the host was slain on all four (goal 10 to 9 on each), and
+slaying the rest completed the quest on all four at once. The instances kept
+30 frames a second. Alone, offline, 15 Tigrex fit in that arena (2 and 13
+more) before the heap ran out.
 
 ## Joining
 

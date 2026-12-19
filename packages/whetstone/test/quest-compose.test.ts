@@ -7,6 +7,7 @@ import {
   composeQuest,
   type ComposeSpec,
 } from "../src/quest-compose.js";
+import { SWARM_MAGIC } from "../src/event-quest.js";
 
 const TEOSTRA = 65;
 const LUNASTRA = 64;
@@ -46,6 +47,8 @@ interface Fixture {
   reward: number;
   supplies?: number;
   objective?: boolean;
+  /** No small monsters, as in an arena. */
+  noSmalls?: boolean;
 }
 
 function quest(f: Fixture): QuestDoc {
@@ -100,11 +103,13 @@ function quest(f: Fixture): QuestDoc {
       { kind: 0x8001, param: 0, items: [{ chance: 100, item: 9, amount: 1 }] },
     ],
     positions: null,
-    small: {
-      sets: [0, 0, 0],
-      lists: [{ areas: [{ stage: 7, group: 0 }], stamp: 0 }],
-      groups: [{ preload: [24], spawns: [{ ...spawn(24, 0, 0), attr1: 0, attr2: 0 }] }],
-    },
+    small: f.noSmalls
+      ? { sets: [], lists: [], groups: [] }
+      : {
+          sets: [0, 0, 0],
+          lists: [{ areas: [{ stage: 7, group: 0 }], stamp: 0 }],
+          groups: [{ preload: [24], spawns: [{ ...spawn(24, 0, 0), attr1: 0, attr2: 0 }] }],
+        },
     large: f.large.map((spawns) => ({
       unk1: 1,
       unk2: 0,
@@ -179,6 +184,19 @@ const DISC: QuestDoc[] = [
     goal: [0x201, KIRIN],
     large: [[spawn(KIRIN, 40, 12)]],
     reward: 107,
+  }),
+  // An arena: two Tigrex points on its floor and a ledge above, no small monsters.
+  quest({
+    id: 3213,
+    map: 9,
+    goal: [1, TIGREX],
+    large: [
+      [{ ...spawn(TIGREX, 90, 9), x: 9000, y: 0, z: 8000 }],
+      [{ ...spawn(TIGREX, 90, 9), x: 11000, y: 0, z: 11000 }],
+      [{ ...spawn(RAJANG, 90, 9), x: 5000, y: 1200, z: 7000 }],
+    ],
+    reward: 109,
+    noSmalls: true,
   }),
   quest({
     id: 30500,
@@ -640,6 +658,7 @@ test("the choices a form offers: maps with a donor, by rank, and who starts wher
     choices.map((c) => [c.map, c.ranks]),
     [
       [3, ["high"]],
+      [9, ["g"]],
       [11, ["g"]],
       [19, ["high", "g"]],
     ],
@@ -668,4 +687,50 @@ test("the choices a form offers: maps with a donor, by rank, and who starts wher
 
 test("capturable: the monsters a playable quest's Hunt goal names", () => {
   assert.deepEqual(capturableMonsters(DISC), [RATHALOS, TIGREX]);
+});
+
+const swarmSpec = (spec: Partial<ComposeSpec> = {}) =>
+  compose({ map: 9, large: [[TIGREX], [TIGREX]], ...spec });
+
+test("a swarm: its request appended, counted in the goal, with rows and sizes the same on every game", () => {
+  const made = swarmSpec({ swarm: 18, monsters: { size: 40 } });
+  const doc = parseQuest(made.payload);
+  const h = doc.header;
+  assert.deepEqual(
+    [h.targetId, h.targetNum],
+    [TIGREX, 2],
+    "the quest's own: the blob adds each extra",
+  );
+  assert.ok(h.questType & 0x4000, "rows fixed");
+  assert.equal(made.payload[0x4a], 0, "no size variation");
+  const at = made.payload.length - (12 + 18 * 8);
+  assert.equal(made.payload.readUInt32LE(at), SWARM_MAGIC);
+  assert.deepEqual(
+    [made.payload.readUInt16LE(at + 4), made.payload[at + 6], made.payload[at + 7]],
+    [60200, 18, 2],
+  );
+  // Rings round the middle of the floor's points, the ledge left out: (10000, 9500), half-width 1000.
+  const x = made.payload.readFloatLE(at + 12);
+  const z = made.payload.readFloatLE(at + 16);
+  assert.deepEqual([x, z], [10400, 9500]);
+  assert.ok(made.changes.includes("swarm: 18 more Tigrex out at once, area 90"));
+  assert.equal(doc.text.blocks[doc.text.slots[0]!]![1], "Hunt every Tigrex");
+  // One queue: one of its own first.
+  const one = swarmSpec({ large: [[TIGREX]], swarm: 3 }).payload;
+  assert.equal(one[one.length - (12 + 3 * 8) + 7], 1);
+});
+
+test("a swarm refuses what every game couldn't agree on", () => {
+  for (const swarm of [0, 19, 1.5]) {
+    assert.throws(() => swarmSpec({ swarm }), /swarm must be a whole number from 1 to 18/);
+  }
+  assert.throws(() => compose({ swarm: 4 }), /has small monsters/);
+  assert.throws(
+    () => swarmSpec({ swarm: 4, monsters: { sizeVariation: 2 } }),
+    /sizeVariation must be 0/,
+  );
+  assert.ok(swarmSpec({ swarm: 4, monsters: { sizeVariation: 0 } }));
+  // Without one, the quest is as before: no request, rows as the donor has them.
+  const plain = swarmSpec({});
+  assert.notEqual(plain.payload.readUInt32LE(plain.payload.length - 12 - 8), SWARM_MAGIC);
 });

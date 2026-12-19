@@ -410,7 +410,8 @@ static void added_load(u8 *arg) {
      * Endless hunts and Snappy Litter! set their own tables up from the same
      * hook, registered before this one (runtime.c): theirs are left alone.
      */
-    if ((rf_endless_on && rf_endless_on()) || (rf_overrun_on && rf_overrun_on())) return;
+    if ((rf_endless_on && rf_endless_on()) || (rf_overrun_on && rf_overrun_on()) ||
+        (rf_swarm_on && rf_swarm_on())) return;
     if (add_monster(header)) {
       added.phase = ADDED_HELD;
       /* The file now points at the copy: the next load reads it again. */
