@@ -161,6 +161,7 @@ import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { prepareAdded } from "./pact-added.js";
 import { prepareInfest } from "./pact-infest.js";
+import { findSpawn } from "./overrun.js";
 import { findRecovery } from "./pact-rest.js";
 import { findVillageRoll } from "./stay-in-bed.js";
 import { findSoundExterns } from "./send-all.js";
@@ -851,15 +852,23 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const cloak = findCloakSites(game.eboot!);
       if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
       const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
+      // The game's spawn, which lets the Added monster and Infested's small monsters out; without it, neither is offered.
+      const spawn = findSpawn(game);
+      data.rf_pact_spawn_fn = encodeOptionalFn(typeof spawn === "string" ? null : spawn);
       // The Added monster: the quest loader's hook, the per-frame track call, the quest start's spawn, and the monsters each map takes.
-      const added = typeof sites === "string" ? sites : prepareAdded(game, edits, sites.segment);
+      const added =
+        typeof sites === "string"
+          ? sites
+          : typeof spawn === "string"
+            ? spawn
+            : prepareAdded(game, edits, sites.segment);
       // Bloodthirst's heal: the hunter's hits (hook 7), the site damage numbers take; without it, it isn't offered.
       const hit = findHitSite(game.gameSub.ovl.reader.buf, game.gameSub.ovl.loadBase);
       if (typeof hit === "string") reports.push(notApplied("Hunter's Pact Bloodthirst", hit));
       if (typeof added === "string") reports.push(notApplied("Hunter's Pact Added monster", added));
       else Object.assign(data, added.data);
       // Infested: each map's small monster areas, and the game's spawn.
-      const infest = prepareInfest(game, edits);
+      const infest = typeof spawn === "string" ? spawn : prepareInfest(game, edits);
       if (typeof infest === "string") reports.push(notApplied("Hunter's Pact Infested", infest));
       else Object.assign(data, infest.data);
       // Winded and Exhausted: the hunter's stamina recovery; without it, neither is offered.

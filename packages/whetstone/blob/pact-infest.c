@@ -43,8 +43,7 @@
  * hunter's own area once they've left it, as its species are loaded.
  */
 __attribute__((weak)) extern const u8 rf_pact_infest[];
-/* spawn(monsters, record), EU game_task 0x09AB2958 (src/patches/overrun.ts, findSpawn); 0 where it wasn't found. */
-__attribute__((weak)) extern const u32 rf_pact_spawn_fn[];
+/* The game's spawn, rf_pact_spawn_fn, is declared in pact-added.c, which comes first. */
 
 #define INFEST_MAGIC 0x324e4950 /* "PIN2" */
 #define INFEST_DIR 24           /* after the magic, the maps and the herbivores' bits */
