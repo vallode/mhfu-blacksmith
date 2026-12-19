@@ -285,6 +285,8 @@ struct rf_save_data {
   u32 regions_more[RF_REGIONS_MORE];
   /* The Guild chart (perks.c): 1 once region 1, the Bestiary until 2026-12, has been forgotten */
   u8 bestiary_split;
+  /* Horn songs (horn-songs.c): off 0, notes 1 or numbers 2, + 1; 0 for the disc's default */
+  u8 horn_songs;
   /*
    * Early Tigrex (early-tigrex.c): 1 once Sinking Feeling was cleared with its
    * Tigrex hunted, 2 once the Village Chief has asked about it
@@ -412,7 +414,8 @@ RF_SAVE_AT(perks_more, 3696);
 RF_SAVE_AT(night_when, 3712);
 RF_SAVE_AT(regions_more, 3716);
 RF_SAVE_AT(bestiary_split, 3720);
-RF_SAVE_AT(early_tigrex, 3721);
+RF_SAVE_AT(horn_songs, 3721);
+RF_SAVE_AT(early_tigrex, 3722);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -789,6 +792,9 @@ struct rf_load {
  *   RF_HIT_PART_DAMAGE, s16 per part, which its next update takes off its
  *   HP times its defense multiplier). The argument is a struct rf_hit. A
  *   callback may add to the part's damage. Only in quests (game_sub.ovl).
+ *   A callback that shows or counts what a hit took (damage numbers, hunt
+ *   statistics) registers with rf_on_hit_taken instead: it runs after all of
+ *   these, with what they added in the struct's `added`.
  */
 #define RF_HOOK_HIT 7
 /*
@@ -1035,6 +1041,13 @@ struct rf_hit {
    * makes `damage` ten times raw and element.
    */
   u32 s6;
+  /*
+   * For rf_on_hit_taken's callbacks: what the RF_HOOK_HIT callbacks added to
+   * the monster's part damage for this hit (a Guild perk's second helping, an
+   * open wound's extra), measured by the runtime, so `damage + added` is all
+   * the hit takes before defense.
+   */
+  s32 added;
 };
 #define RF_EM_ROCKS 0x1d                /* unit +0x1E8: breakable rocks */
 #define RF_KITCHEN_CONSTRUCTOR 43       /* Felyne Constructor */
@@ -1045,6 +1058,8 @@ struct rf_hit {
 
 typedef void (*rf_hook_fn)(u8 *arg);
 void rf_on(u32 hook, rf_hook_fn fn);
+/* A hit's (RF_HOOK_HIT) reader: after every rf_on callback of the hit, wherever its feature's init is. */
+void rf_on_hit_taken(rf_hook_fn fn);
 
 /*
  * Calls a game function that takes five to eight arguments, the fifth to

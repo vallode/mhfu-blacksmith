@@ -403,6 +403,50 @@ pixel. The most health resets as a quest departs (the quest load hook). The
 pact's cap is `rf_pact_health_cap` (`blob/pact-keep.c`). See
 `src/patches/lost-stamina.ts`.
 
+## Horn songs
+
+`hud.hornSongs` ("Horn songs" in the START menu, `notes` by default):
+in a quest with a Hunting Horn, holding L for a third of a second lists the
+songs the horn can play in a window at the bottom left, as MHP3rd does, until
+L is let go. Each song is its notes in playing order, then the song's effect.
+The setting picks how the notes are drawn, and the START menu switches it at
+any time:
+
+- `notes`: as the HUD's staff under the sharpness bar draws them, the game's
+  own note sprite in the note's colour, at three quarters of its size.
+- `numbers`: each note as its number on the horn, numbered in the game's
+  order, as the smithy's weapon info shows them: 1 is always its white or
+  purple note. Each number is in its note's colour (white, magenta for
+  purple, light blue, yellow, red, green, cyan for aqua).
+- `off`: no list.
+
+The songs come in the game's table order, so the list is the site's.
+A note that a song lets the hunter play once more (white, white and a third
+white) is left out, as the site leaves it out. The list isn't drawn while
+the HUD is hidden, a menu is open or the game is paused.
+
+What the game has (`game_task`, the same code on every disc, only addresses
+moved; EU addresses): the HUD's note staff (EBOOT 0x08841520) runs for a
+hunter whose weapon class (`+0x1E8`) is 8. Playing a note k (EU 0x09BB0FC8)
+moves the notes at `+0x1103` on one, counts it at `+0x1102`, and puts
+`sets[hunter[+0x5F5] * 3 + k]` first, from the EBOOT's note sets (EU
+0x089B7E18, three colour bytes a set: 1 white, 2 purple, 3 blue, 4 yellow,
+5 red, 6 green, 7 aqua). It then calls the song check (EU 0x09BB1088),
+which reads the songs (EU 0x09C0BC38): 47 of four bytes, the notes last
+played first, a note with `0x80` the optional one; then an all-zero entry;
+then a byte a song, its effect (mhfu-extract `tables/horn.ts`).
+`src/patches/horn-songs.ts` finds the note routine by its code and both
+tables through it, and checks each table's shape. The staff (EBOOT, EU
+0x088415D0) draws a note it shows with the tinted sprite routine
+(`sprite(hud, x, y, w, h, r, g, b, [sp] alpha, [sp] sprite)`, EU 0x0882C11C),
+sprite 0x177 at 12×16, tinted from a table of r, g, b, a by colour (EU
+0x0893ACE0); the patch finds that code and reads the colours and sprite from
+it, and takes the routine from the HUD text's finder (`rf_hud_sprite_rgba`,
+`src/patches/hud-text.ts`) under a name of its own, as the Guild perks leave
+that one out where its sheet isn't theirs. The blob
+(`blob/horn-songs.c`) counts L's frames on the pad hook and draws on the
+HUD hook, with the effects' names its own (English on every disc).
+
 ## Nodes on the map
 
 **Nodes on the map** (`mods.nodeMap`, randomfu only, `src/patches/node-map.ts`) draws a

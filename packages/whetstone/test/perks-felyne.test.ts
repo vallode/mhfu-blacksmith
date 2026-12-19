@@ -279,12 +279,14 @@ function felyne({ found = true, init = true } = {}) {
     const at = 0x09b50000;
     cpu.setU16(HIT_MONSTER + 0x3b8 + HIT_PART * 2, damage);
     cpu.setU16(HIT_HITBOX + 6, HIT_PART);
-    [HIT_MONSTER, attack, by, HIT_HITBOX, 0x09b52000, damage, 0, 0].forEach((v, k) =>
+    [HIT_MONSTER, attack, by, HIT_HITBOX, 0x09b52000, damage, 0, 0, 0].forEach((v, k) =>
       cpu.setU32(at + k * 4, v),
     );
     g.hook(HOOK.hit, at);
     return cpu.u16(HIT_MONSTER + 0x3b8 + HIT_PART * 2);
   };
+  /** What the last hit's callbacks added to it (`struct rf_hit`'s `added`), which the damage numbers show. */
+  const added = () => cpu.u32(0x09b50000 + 32) | 0;
 
   return {
     cpu,
@@ -292,6 +294,7 @@ function felyne({ found = true, init = true } = {}) {
     questFrame,
     questLoad,
     hit,
+    added,
     kitchen,
     hasSkill,
     record,
@@ -1026,8 +1029,10 @@ test("Blast Paws on the comrade's own Bomb Strength Up: its strong blasts hit ha
   assert.equal(f.hit(ATTACK, UNIT, 18), 27, "a small bomb's: 18 + 9");
   blast(0x38, 1);
   assert.equal(f.hit(ATTACK, UNIT, 60), 90, "a large bomb's: 60 + 30");
+  assert.equal(f.added(), 30, "the hit says what it added, for the damage numbers");
   assert.equal(f.hit(ATTACK, 0, 60), 90, "no attacker: the blast's thrower");
   assert.equal(f.hit(ATTACK, UNIT, 0), 0, "no damage");
+  assert.equal(f.added(), 0, "nothing added");
   blast(0x38, 0);
   assert.equal(f.hit(ATTACK, UNIT, 40), 40, "not a strong blast");
   blast(0x29, 1);

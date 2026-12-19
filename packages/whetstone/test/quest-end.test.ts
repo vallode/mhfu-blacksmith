@@ -32,7 +32,7 @@ import {
 import { ARROWS_SIGNATURE, BOX_SIGNATURE } from "../src/patches/menu.js";
 import { codeSegment, hi16, jalTo } from "../src/patches/mips.js";
 import { QUEST_REWARD_SIGNATURE } from "../src/patches/poogie-luck.js";
-import { findQuestEndExterns, questEndObjects, STEPS } from "../src/patches/quest-end.js";
+import { findQuestEndExterns, questEndObjects, STEPS, SYNC } from "../src/patches/quest-end.js";
 import { HELP_DRAW_SIGNATURE, REWARD_UPDATE_SIGNATURE } from "../src/patches/send-all.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { buildFixtureDisc, patchInMemory } from "./fixtures.js";
@@ -68,6 +68,7 @@ const AT = {
   menuIds: VADDR + 0x7800,
   rewardUpdate: VADDR + 0x8000,
   sound: VADDR + 0x8c00,
+  sync: VADDR + 0x9000,
 };
 /** The quest menu's label IDs: Items to Abandon Quest, and the placeholder. */
 const MENU_IDS = Array.from({ length: 12 }, (_, k) => 0x6d + k);
@@ -86,7 +87,11 @@ const JP_STEPS = STEPS.map((word, k) => {
 const OTHER_STEPS = STEPS.map((word, k) => (k === 17 ? 0x24020097 : word));
 
 /** `syntheticGame`'s EBOOT (the code loader's sites) over `onto`, with `steps`, the hooks' sites and the prompt's. */
-function eboot(steps: readonly number[], onto: Buffer = Buffer.alloc(CODE + SIZE)): Buffer {
+function eboot(
+  steps: readonly number[],
+  onto: Buffer = Buffer.alloc(CODE + SIZE),
+  sync: readonly number[] = SYNC,
+): Buffer {
   const elf = Buffer.from(onto);
   syntheticGame().elf.copy(elf);
   elf.writeUInt32LE(SIZE, 0x44);
@@ -111,6 +116,7 @@ function eboot(steps: readonly number[], onto: Buffer = Buffer.alloc(CODE + SIZE
   put(AT.rewardRoll + 0x40, QUEST_REWARD_SIGNATURE);
   put(AT.calls, [jalTo(AT.gauges), 0, jalTo(AT.rewardRoll), 0]);
   put(AT.steps, steps);
+  put(AT.sync, sync);
   put(AT.help, HELP_DRAW_SIGNATURE);
   put(AT.help + 0x25c, [0x3c100000 | hi16(AT.helpRect), 0x26100000 | (AT.helpRect & 0xffff)]);
   // The reward screen's update, for the menus' sound.
@@ -193,6 +199,15 @@ test("the quest end steps are found, with Abandon Quest and what the prompt is d
 test("an EBOOT without the game's quest end steps is left out", () => {
   assert.match(String(externsOf(eboot([]))), /quest end doesn't match/);
   assert.match(String(externsOf(eboot(OTHER_STEPS))), /quest end doesn't match/);
+});
+
+test("an EBOOT whose party sync isn't the game's is left out", () => {
+  assert.match(String(externsOf(eboot(STEPS, undefined, []))), /party sync doesn't match/);
+  const other = SYNC.map((word, k) => (k === 1 ? 0x2402000e : word)); // waits for three hunters
+  assert.match(String(externsOf(eboot(STEPS, undefined, other))), /party sync doesn't match/);
+  const twice = eboot(STEPS);
+  SYNC.forEach((w, k) => twice.writeUInt32LE(w, CODE + AT.sync + 0x20 - VADDR + k * 4));
+  assert.match(String(externsOf(twice)), /party sync doesn't match/);
 });
 
 test("a help bar whose window isn't where it should be is left out", () => {
@@ -422,7 +437,7 @@ function game(flags = HUNT, confirm: number = CROSS) {
     cpu.setU8(QUEST, 1);
     cpu.setU8(STEP, 0);
   };
-  return { cpu, frame, until, end, open, close, label, menuCall, messages, hud };
+  return { cpu, frame, until, end, open, close, label, menuCall, messages, hud, confirm };
 }
 
 test("a hunt under way shows nothing and leaves Abandon Quest to the game", () => {
@@ -681,4 +696,80 @@ test("the next quest starts over", () => {
   g.end();
   assert.equal(g.until(300), 0);
   assert.equal(g.cpu.u8(MENU_CURSOR), ABANDON);
+});
+
+// --- Online: End Quest leaves the party ---
+
+const READY = QUEST + 0x110;
+
+/**
+ * The game's state 2, as it runs online with other hunters who haven't ended:
+ * step 0 sets this hunter's bit (place 0), steps 1 and 2 wait for every
+ * hunter's bits; the rewards (state 3) after.
+ */
+function sync(g: ReturnType<typeof game>) {
+  if (g.cpu.u8(QUEST) !== 2) return;
+  const step = g.cpu.u8(STEP);
+  const bits = g.cpu.u32(READY);
+  if (step === 0) {
+    g.cpu.setU32(READY, bits | 1);
+    g.cpu.setU8(STEP, 1);
+  } else if (step === 1 && (bits & 0xf) === 0xf) {
+    g.cpu.setU32(READY, bits | 0x10);
+    g.cpu.setU8(STEP, 2);
+  } else if (step === 2 && (bits & 0xff) === 0xff) {
+    g.cpu.setU8(QUEST, 3);
+  }
+}
+
+/** Frames, the sync run after each, until the rewards; 0 if it's still waiting after `most`. */
+function rewards(g: ReturnType<typeof game>, most: number) {
+  for (let n = 1; n <= most; n++) {
+    g.frame();
+    sync(g);
+    if (g.cpu.u8(QUEST) === 3) return n;
+  }
+  return 0;
+}
+
+test("online, End Quest goes on to the rewards without waiting for the other hunters", () => {
+  const g = game();
+  g.end();
+  g.frame();
+  g.open();
+  g.frame(CROSS);
+  g.frame(LEFT);
+  g.frame(CROSS);
+  const frames = rewards(g, 60);
+  assert.ok(frames > 0 && frames <= 6, `${frames} frames`);
+});
+
+test("online, a wait that runs out is the game's: it waits for the other hunters", () => {
+  const g = game();
+  g.end();
+  g.frame();
+  g.frame();
+  g.cpu.setU32(COUNTDOWN, 2);
+  assert.equal(rewards(g, 300), 0);
+  assert.equal(g.cpu.u8(QUEST), 2);
+  assert.equal(g.cpu.u32(READY), 1, "only its own bit");
+});
+
+test("leaving is for that quest only", () => {
+  const g = game();
+  g.end();
+  g.frame();
+  g.open();
+  g.frame(CROSS);
+  g.frame(LEFT);
+  g.frame(CROSS);
+  assert.ok(rewards(g, 60) > 0);
+  g.cpu.setU8(QUEST, 0);
+  g.cpu.setU32(READY, 0);
+  g.frame();
+  g.end();
+  g.frame();
+  g.frame();
+  g.cpu.setU32(COUNTDOWN, 2);
+  assert.equal(rewards(g, 300), 0);
 });

@@ -107,11 +107,12 @@ INIT(small_hits)
 INIT(horn)
 /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
 INIT(pact_hits)
-/* After those too, and the menu, to which it adds its entries. */
+/* After the menu, to which it adds its entries. */
 INIT(hunt_stats_hits)
 INIT(true_values)
 INIT(sharpness_edge)
 INIT(lost_stamina)
+INIT(horn_songs)
 /* After the improve pips, which draw the smithy's grid first. */
 INIT(favorites)
 /* After favorites, which makes Sort's call first. */

@@ -11,6 +11,9 @@
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
+/* A hit's readers (rf_on_hit_taken): test/blob-link.test.ts checks they fit. */
+#define HIT_TAKEN 4
+static rf_hook_fn hit_taken[HIT_TAKEN];
 
 /* The linker's (src/blob/link.ts): the town bank's address, bytes from the file and in all, and their place in the file. */
 __attribute__((weak)) extern const u8 rf_town_at[], rf_town_stored[], rf_town_bytes[], rf_town_file[];
@@ -29,6 +32,23 @@ static void run(u32 hook, u8 *arg) {
   for (u32 k = 0; k < PER_HOOK && hooks[hook][k]; k++) hooks[hook][k](arg);
 }
 
+void rf_on_hit_taken(rf_hook_fn fn) {
+  for (u32 k = 0; k < HIT_TAKEN; k++) {
+    if (!hit_taken[k]) {
+      hit_taken[k] = fn;
+      return;
+    }
+  }
+}
+
+/* The monster's part damage this frame, all its parts. */
+static s32 part_damage(const u8 *m) {
+  if (!rf_in_ram_words(m)) return 0;
+  s32 sum = 0;
+  for (u32 k = 0; k < 8; k++) sum += *(const s16 *)(m + RF_HIT_PART_DAMAGE + k * 2);
+  return sum;
+}
+
 void rf_hook0(u8 *arg) { run(RF_HOOK_QUEST_FRAME, arg); }
 void rf_hook1(u8 *arg) { run(RF_HOOK_HUD, arg); }
 
@@ -45,7 +65,17 @@ void rf_hook2(u8 *arg) {
 void rf_hook3(u8 *arg) { run(RF_HOOK_QUEST_LOAD, arg); }
 void rf_hook4(u8 *arg) { run(RF_HOOK_REWARDS, arg); }
 void rf_hook6(u8 *arg) { run(RF_HOOK_QUEST_CARD, arg); }
-void rf_hook7(u8 *arg) { run(RF_HOOK_HIT, arg); }
+/*
+ * A hit: the callbacks that add to it, then its readers, with all they added
+ * however they added it, so damage numbers can't miss a feature's extra.
+ */
+void rf_hook7(u8 *arg) {
+  struct rf_hit *h = (struct rf_hit *)arg;
+  const s32 before = part_damage(h->monster);
+  run(RF_HOOK_HIT, arg);
+  h->added = part_damage(h->monster) - before;
+  for (u32 k = 0; k < HIT_TAKEN && hit_taken[k]; k++) hit_taken[k](arg);
+}
 void rf_hook8(u8 *arg) {
   if (blob_header && (u32)rf_town_bytes) town_call(arg);
   run(RF_HOOK_MENU, arg);
@@ -225,6 +255,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   for (u32 h = 0; h < RF_HOOKS; h++) {
     for (u32 k = 0; k < PER_HOOK; k++) hooks[h][k] = 0;
   }
+  for (u32 k = 0; k < HIT_TAKEN; k++) hit_taken[k] = 0;
   town_loaded = town_tries = 0;
   /* The save loads before the town, but if the town is already there its bank is read now. */
   if ((u32)rf_town_bytes && town_named()) town_try();

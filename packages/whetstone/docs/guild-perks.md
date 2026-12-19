@@ -345,7 +345,7 @@ its speed x1.25 again (both set once, the quest frame after it starts), Big
 Barrel its large bomb chance and Sharp Claws its critical chance twice (at
 most 100%), Element Attack Up and Abnormal Status Up its element or status
 x1.125 again, Blast Paws half its strong bombs' blast again (x1.5 on the
-skill's x1.5), Comrade's Bell its heal tick from 14 to 10 frames down and
+skill's x1.5, which the damage numbers and hunt statistics count), Comrade's Bell its heal tick from 14 to 10 frames down and
 from 7 to 5 resting, and Sticky Paws the steal chances x1.5, on top of Cat
 Burglar's x2 (at most 90%), when the first comrade along knows Rob 'em
 Blind. Comrade Attack Up and Defense Up answer the game's

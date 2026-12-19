@@ -47,7 +47,6 @@ extern const u8 rf_frames60_show[];
 extern volatile u32 rf_frames60_vblanks[];
 int sceGeListEnQueue(const void *list, void *stall, int callback, void *arg);
 int sceKernelDelayThread(u32 us);
-u32 sceKernelGetSystemTimeLow(void);
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 /* The swap's `jal sceGeListSync`, which waits for the clear list, and what it calls. */
@@ -108,6 +107,8 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 #define NEAR 100.0f
 /* What a turn counts for beside a distance, in telling models apart: units a radian, near enough. */
 #define TURN 20.0f
+/* Over what `apart`'s turns can round to below none: three axes of a few float steps each, times TURN squared. */
+#define ROUNDING 0.001f
 /* What drawing something else counts for beside a distance, in units squared: it only tells apart models at one place. */
 #define UNLIKE 1.0f
 /* How far ahead in P a draw of L is looked for, when the two part ways. */
@@ -116,15 +117,6 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 #define JUMPS 1024
 /* The matrices blended in a frame, to put back. */
 #define BLENDS MATRICES
-/* The longest run of frames without an in-between one, after frames that had no time for theirs. */
-#define REST 64
-/* That many frames in a row with time for theirs, and the next miss starts over. */
-#define STEADY 60
-/* A frame, two vblanks, in microseconds; and how close to it a frame with an in-between one may come. */
-#define FRAME_US 33366
-#define CLOSE_US 1500
-/* What the GE is allowed for drawing the in-between frame, where the game's frame waits for the GE. */
-#define DRAW_US 7000
 
 /* A draw: what tells it from another, and the bone and world matrices set before it. */
 struct draw {
@@ -177,16 +169,7 @@ static u8 flip;      /* the game's buffer and its framebuffer have changed about
 static u8 shown;     /* the buffer whose framebuffer is on screen, with the game's last frame */
 static u8 into;      /* the buffer whose framebuffer this frame's list is drawn into */
 static u8 engaged;   /* this frame's list is drawn into `into`, and shown from here */
-static u8 late;      /* this frame's in-between one missed its vblank, and is counted */
 static u8 between;   /* an in-between frame waits for its vblank */
-static u8 rest;      /* frames left without one */
-static u8 back;      /* how many the last miss gave */
-static u8 steady;    /* frames in a row that had time */
-static u8 did;       /* this frame drew one */
-static u32 woke;     /* the clock at the swap */
-static u32 used;     /* what this frame's swap took here */
-static u32 spent;    /* what the last in-between frame took */
-static u32 own;      /* the game's last frame, without what was used here */
 static u32 entry[4]; /* `world`'s first two instructions and a jump to its third */
 static float view[12]; /* the view matrix of the list being built, at its first model */
 static u8 viewed;      /* `view` is read: 1, or 2 when a later model had another, a second camera */
@@ -236,6 +219,15 @@ static const u8 kinds[256] = {
     [0x3B ... 0x41] = KEYED,
 };
 
+/* Twelve words of command `op` in a row at `m`: a whole bone or world matrix. The first tells most. */
+static inline __attribute__((always_inline)) u32 whole(const u32 *m, u32 op) {
+  u32 other = 0;
+  if (m[0] >> 24 != op) return 0;
+#pragma clang loop unroll(full)
+  for (u32 k = 1; k < 12; k++) other |= (m[k] >> 24) ^ op;
+  return !other;
+}
+
 /*
  * A list's draws, from its head: each call of a model's list or primitive,
  * with the whole bone and world matrices set since the draw before. A tagged
@@ -260,11 +252,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
     }
     if (kind == NOP) {
       /* A tag has its world matrix right behind it. */
-      u32 k = 0;
-      if (w & TAG && pc + 14 < hi && pc[1] >> 24 == GE_WORLD_AT) {
-        while (k < 12 && pc[2 + k] >> 24 == GE_WORLD_AT + 1) k++;
-      }
-      if (k < 12) {
+      if (!(w & TAG && pc + 14 < hi && pc[1] >> 24 == GE_WORLD_AT && whole(pc + 2, GE_WORLD_AT + 1))) {
         pc++;
         continue;
       }
@@ -295,10 +283,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
         seed = 0;
       }
       key = key * 33 + w;
-      while (m + 12 < hi) {
-        u32 k = 0;
-        while (k < 12 && m[k] >> 24 == data) k++;
-        if (k < 12) break;
+      while (m + 12 < hi && whole(m, data)) {
         if (at + n < MATRICES) out->matrices[at + n] = m;
         n++;
         m += 12;
@@ -387,36 +372,43 @@ static float sqrt_f(float x) {
  * its distance and 300 units. Whether they were one movement.
  */
 static u32 matrix(u32 *p, u32 *l) {
-  u32 same = 1;
-  for (u32 k = 0; k < 12; k++) {
-    if ((p[k] ^ l[k]) & 0x00ffffff) same = 0;
-  }
+  u32 k = 12, half[12];
   total++;
-  if (same) return 1;
-  float a[12], b[12];
-  for (u32 k = 0; k < 12; k++) {
-    a[k] = f24(p[k]);
-    b[k] = f24(l[k]);
-  }
-  u32 ok = moved < BLENDS;
-  for (u32 k = 0; k < 9; k += 3) {
-    const float d = dot(a + k, b + k);
-    if (!(d >= 0.0f) || !(d * d >= 0.5f * dot(a + k, a + k) * dot(b + k, b + k))) ok = 0;
-  }
-  const float t[3] = {b[9] - a[9], b[10] - a[10], b[11] - a[11]};
-  const float from = dot(a + 9, a + 9), to = dot(b + 9, b + 9);
-  if (!(dot(t, t) <= 0.25f * (from > to ? from : to) + 90000.0f)) ok = 0;
-  if (!ok) {
+  /* From the place back, which is what tells apart most that moved. */
+  while (k && !((p[k - 1] ^ l[k - 1]) & 0x00ffffff)) k--;
+  if (!k) return 1;
+  /* A row at a time, three axes and then the place, so little is held at once; out at the first that fails. */
+  if (moved == BLENDS) {
     jumped++;
     return 0;
+  }
+#pragma clang loop unroll(full)
+  for (u32 r = 0; r < 12; r += 3) {
+    const float a[3] = {f24(p[r]), f24(p[r + 1]), f24(p[r + 2])};
+    const float b[3] = {f24(l[r]), f24(l[r + 1]), f24(l[r + 2])};
+    u32 ok;
+    if (r < 9) {
+      const float d = dot(a, b);
+      ok = d >= 0.0f && d * d >= 0.5f * dot(a, a) * dot(b, b);
+    } else {
+      const float t[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+      const float from = dot(a, a), to = dot(b, b);
+      ok = dot(t, t) <= 0.25f * (from > to ? from : to) + 90000.0f;
+    }
+    if (!ok) {
+      jumped++;
+      return 0;
+    }
+#pragma clang loop unroll(full)
+    for (u32 j = 0; j < 3; j++) half[r + j] = w24(l[r + j], (a[j] + b[j]) * 0.5f);
   }
   blends[moved].l = l;
   blends[moved].p = p;
   moved++;
-  for (u32 k = 0; k < 12; k++) {
-    const u32 own = l[k];
-    l[k] = w24(own, (a[k] + b[k]) * 0.5f);
-    p[k] = own;
+#pragma clang loop unroll(full)
+  for (k = 0; k < 12; k++) {
+    p[k] = l[k];
+    l[k] = half[k];
   }
   return 1;
 }
@@ -482,15 +474,12 @@ static void still(const struct model *mine) {
 }
 
 /*
- * How far a model of P is from `at`, where one of L would have been: the
- * distance squared, and each axis's turn, whatever its length. A model can
+ * How far a model of P is from `at`, where one of L would have been: `far`,
+ * the distance squared, and each axis's turn, whatever its length. A model can
  * be scaled thousands of times (the Felyne Kitchen's chicks are), and squash
  * as it moves, which is no turn.
  */
-static float apart(const u32 *world, const float *at) {
-  float d[3], far;
-  for (u32 k = 0; k < 3; k++) d[k] = f24(world[9 + k]) - at[9 + k];
-  far = dot(d, d);
+static float apart(const u32 *world, const float *at, float far) {
   for (u32 k = 0; k < 9; k += 3) {
     const float a[3] = {f24(world[k]), f24(world[k + 1]), f24(world[k + 2])};
     const float lengths = dot(a, a) * dot(at + k, at + k);
@@ -527,12 +516,19 @@ static void blend(struct walked *p, const struct walked *l) {
     for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
       struct model *m = &p->models[q - 1];
       if (m->tag != mine->tag || m->taken) continue;
-      const u32 like =
-          m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
       float d[3];
       for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
-      if (!like && dot(d, d) > NEAR * NEAR) continue;
-      const float far = apart(m->world, at) + (like ? 0.0f : UNLIKE);
+      const float near = dot(d, d);
+      /*
+       * No nearer than the nearest yet, whatever its turn and what it draws.
+       * A turn is never less than none, but can round to a hair under it, so
+       * with room for that.
+       */
+      if (was && near >= least + ROUNDING) continue;
+      const u32 like =
+          m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
+      if (!like && near > NEAR * NEAR) continue;
+      const float far = apart(m->world, at, near) + (like ? 0.0f : UNLIKE);
       if (was && far >= least) continue;
       was = m;
       least = far;
@@ -598,6 +594,7 @@ static void restore(void) {
     zoomed = 0;
   }
   for (u32 i = 0; i < moved; i++) {
+#pragma clang loop unroll(full)
     for (u32 k = 0; k < 12; k++) blends[i].l[k] = blends[i].p[k];
   }
   moved = 0;
@@ -621,13 +618,6 @@ static void show(u32 buffer) {
 static u32 dialog(void) {
   return ((s32(*)(void))rf_frames60_netconf)() > 0 || ((s32(*)(void))rf_frames60_message)() > 0 ||
          ((s32(*)(void))rf_frames60_keyboard)() > 0;
-}
-
-/* A frame had no time for its in-between one: the next go without, twice as many at each miss in a row. */
-static void miss(void) {
-  back = back ? (u8)(back < REST ? back * 2 : REST) : 2;
-  rest = back;
-  steady = 0;
 }
 
 /* The game's `world`, with the tag of the matrix it's given written in front of what it writes. */
@@ -688,8 +678,7 @@ static void patch(u32 on) {
 /*
  * The game's call that puts the last frame on screen, once its list is drawn.
  * With an in-between frame up for the next vblank, the game's own waits for
- * the one after. A frame that came within a hair of its two vblanks with an
- * in-between one has no time for it: the next ones go without.
+ * the one after.
  */
 static void on_show(struct rf_menu *c) {
   gfx = (u8 *)c->args[0];
@@ -703,13 +692,6 @@ static void on_show(struct rf_menu *c) {
     return;
   }
   c->handled = 1;
-  const u32 took = sceKernelGetSystemTimeLow() - woke;
-  /* With no swap of this frame's seen here (the blob was just read again), there's no telling. */
-  own = woke && took > used ? took - used : 0;
-  if (did && !late) {
-    if (took > FRAME_US - CLOSE_US || *rf_frames60_vblanks >= 2) miss();
-    else if (steady < STEADY && ++steady == STEADY) back = 0;
-  }
   if (between) {
     for (u32 tries = 0; *rf_frames60_vblanks == 0 && tries < 80; tries++) sceKernelDelayThread(500);
   }
@@ -742,11 +724,7 @@ static void on_swap(struct rf_menu *c) {
   const u32 was = engaged;
   engaged = 0;
   between = 0;
-  did = 0;
-  late = 0;
-  used = 0;
   frame++;
-  woke = sceKernelGetSystemTimeLow();
   /* The list just built has the view matrix read while it was; the next reads its own. */
   const u32 seen = viewed;
   viewed = 0;
@@ -759,44 +737,31 @@ static void on_swap(struct rf_menu *c) {
   }
   patch(1);
   const u32 other = shown ^ 1u;
-  if (rest) {
-    rest--;
-  } else if (own + spent + DRAW_US <= FRAME_US - CLOSE_US) {
-    /* L is walked, and was P when it was walked a frame ago, unless that frame went without. */
-    struct walked *p = &walks[latest];
-    struct walked *l = &walks[latest ^= 1];
-    u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
-    walk((u32 *)list, l, seen);
-    total = jumped = moved = 0;
-    if (p->frame + 1 == frame && !p->over && !l->over) {
-      blend(p, l);
-      zoom(p, l);
-    }
-    /* Nothing moved: no frame to add. Too much jumped: a cut, which has no in-between. */
-    if ((moved || zoomed) && jumped * 4 <= total) {
-      clears[0] = first[other];
-      written(0);
-      if (sceGeListEnQueue(clears, 0, -1, 0) < 0 || sceGeListEnQueue(list, 0, -1, 0) < 0) {
-        /* The GE took no list: nothing was drawn to show. */
-        miss();
-      } else if (*rf_frames60_vblanks == 0) {
-        did = 1;
-        between = 1;
-        show(other);
-      } else {
-        /* Too late for its vblank, it would show after the frame it comes before. */
-        did = 1;
-        miss();
-        late = 1;
-      }
-    }
-    restore();
-    used = sceKernelGetSystemTimeLow() - woke;
-    if (did) spent = used;
-  } else {
-    /* No room by the last one's time: that may have been one slow frame, so it counts for less each time. */
-    spent -= spent >> 2;
+  /* L is walked, and was P when it was walked a frame ago, unless this stood aside then. */
+  struct walked *p = &walks[latest];
+  struct walked *l = &walks[latest ^= 1];
+  u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
+  walk((u32 *)list, l, seen);
+  total = jumped = moved = 0;
+  if (p->frame + 1 == frame && !p->over && !l->over) {
+    blend(p, l);
+    zoom(p, l);
   }
+  /* Nothing moved: no frame to add. Too much jumped: a cut, which has no in-between. */
+  if ((moved || zoomed) && jumped * 4 <= total) {
+    clears[0] = first[other];
+    written(0);
+    /*
+     * Not shown if the GE took no list (nothing was drawn), or if it's too
+     * late for its vblank: it would show after the frame it comes before.
+     */
+    if (sceGeListEnQueue(clears, 0, -1, 0) >= 0 && sceGeListEnQueue(list, 0, -1, 0) >= 0 &&
+        *rf_frames60_vblanks == 0) {
+      between = 1;
+      show(other);
+    }
+  }
+  restore();
   into = (u8)(between ? shown : other);
   /* What standing aside at the next swap would find, for photo mode's list of this frame. */
   flip = (u8)(index ^ into);

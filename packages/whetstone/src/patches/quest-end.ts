@@ -24,6 +24,11 @@
  *     party (in single player at once) and moves on to the reward screen.
  *   The hunter keeps control while the countdowns run: that's the time to
  *   carve.
+ *   Online, state 2 is a party sync (step 0 sends the others a ready packet
+ *   and sets its own bit in `+0x110`; their packets set theirs; step 1 waits
+ *   for all four, empty places counting, or 3 minutes; step 2 likewise, a
+ *   second round), so a hunter who ends early would wait there for the rest:
+ *   the blob sets the bits for them, and they leave at once.
  * - The START menu works through them, but greys Abandon Quest (its row 10)
  *   and refuses it (EU 0x08849B6C, by the game's state, save `+0x2E`).
  */
@@ -58,6 +63,13 @@ const stepMask = (word: number): number => {
 };
 const SIGNATURE = STEPS.map(stepMask);
 
+/**
+ * State 2's party sync (EU 0x0886B654): the test that every hunter's ready bit
+ * (the quest's `+0x110`, low 4 bits) is in. After End Quest online, the blob
+ * sets these bits, so the hunter leaves without waiting; compared whole.
+ */
+export const SYNC = [0x8e230110, 0x2402000f, 0x3063000f, 0x50620005];
+
 /** The blob's externs, or why it can't go in. */
 export function findQuestEndExterns(
   vanillaEboot: Buffer,
@@ -66,6 +78,8 @@ export function findQuestEndExterns(
 ): Record<string, number> | string {
   const [steps] = findUnique(vanillaEboot, sites.segment, [SIGNATURE], stepMask);
   if (steps == null) return "this EBOOT's quest end doesn't match";
+  const [sync] = findUnique(vanillaEboot, sites.segment, [SYNC], (word) => word);
+  if (sync == null) return "this EBOOT's party sync doesn't match";
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
   const helpRect = findHelpRect(vanillaEboot, sites.segment);
