@@ -84,6 +84,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Soullink: Comrade / party shares health   | 2      |
 | Bloodthirst: seen, drains, hits heal      | 2      |
 | Infested: small monsters keep coming      | 2      |
+| Blind: your HUD is hidden                 | 3      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -307,6 +308,21 @@ nor Bleeding, whose drain would take everyone's health down with it.
   was down comes back to the whole's share.
 - Nothing is changed once the quest is over, or on a member with no most
   health.
+
+Blind turns the HUD off with the game's own switch, the one the quest
+START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
+`+0x5DB` every frame, which its layers test, and the game zeroes it as a
+quest's HUD is set up; the same offsets on every disc). It's set every frame
+from the moment the window closes until the quest is over, so the Options
+can't turn it back on; then it's put back as it was, for the game's banner,
+the carving time and the rewards, and as a quest left before then is. What
+the blob draws with the gauges (hook 1: the monsters' health, damage
+numbers, the pacts' own strips) goes with them, as the game skips that hook
+while the HUD is off. The START menu still works, Options too, but for
+the HUD's own row: left and right on it are refused with the game's buzz
+(as the game refuses its next row while the HUD is off), through hook 8 on
+the menu's run of Options, its entry 9 on every disc, whose cursor is HUD
+`+0x57F`. It's offered on any quest, online too.
 
 The penalties that change the monsters (Hunted, Frenzied, Unseen, Cloaked,
 Added monster and Infested) have [a page of their own](pact-monsters.md).
