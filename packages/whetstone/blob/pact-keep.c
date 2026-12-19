@@ -810,7 +810,7 @@ static void thirst_seen(u8 *arg) {
 
 /*
  * RF_HOOK_HIT, last of the hit callbacks (rf_pact_hits_init), Bloodthirst:
- * the hunter's own hits on a living large monster heal them a tenth of what
+ * the hunter's own hits on a living large monster heal them an eighth of what
  * they take off it, up to their health's top; the rest of a point is kept
  * for the next hit, so a pellet's few HP count as much as a big hit's. What
  * a hit takes is its damage, with what the other callbacks added to it since
