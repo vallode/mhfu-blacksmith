@@ -33,6 +33,15 @@
  *   0xD): its update moves it to the camera and scrolls its texture. Paused,
  *   it stays where the camera was; photo mode runs its update and puts the
  *   scroll back.
+ * - The attacks' effects (a Plesioth's beam) have a manager in game_task (EU
+ *   `*0x09C18FD0`): its update (EU 0x09B62C90) in the play update, its draw
+ *   (EU 0x09B62DA0) in the frame's draw, which runs paused too and is passed
+ *   whether the game is. An effect's draw queues each of its models whose
+ *   `+4` bit 2 is clear and, not paused, sets the bit after; its update
+ *   clears it again on the models still to show. Paused, the bits the last
+ *   frame's draw set stay, so the effects vanish (in the game's own pause
+ *   too). Photo mode runs their update once as it starts, which shows them
+ *   again a frame on; the paused draws don't set the bits, so they stay.
  * - In town, lobby_task's play update (EU 0x09A6C180, which every state of
  *   the village, House, Farm, kitchen and hall runs each frame) doesn't test
  *   the pause byte. It calls the spawn queue, the hunters', townsfolk's,
@@ -123,6 +132,56 @@ export const AMBIENT_SET_SIGNATURE = [
 ];
 
 /**
+ * The attacks' effects' update (EU 0x09B62C90, in game_task): each effect's
+ * update through its vtable (+0xC), then the finished ones taken out of the
+ * list and freed. With `maskImmediates`.
+ */
+export const EFFECTS_UPDATE_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0xafb20000, 0xafb10000, 0xafb00000, 0x8c830000, 0x10600000, 0x00809021,
+  0x8e510000, 0x52200000, 0x8fbf0000, 0x8e390000, 0x8f390000, 0x0320f809, 0x02202021, 0x02208021,
+  0x8e310000, 0x0c000000, 0x02002021, 0x30440000, 0x24030000, 0x14830000, 0x00000000, 0x8e040000,
+];
+
+/**
+ * The global a call passes in a0, `lui r, hi; jal f; lw a0, lo(r)`, or null
+ * if the call isn't made so.
+ */
+function a0Global(at: (vaddr: number) => number, call: number): number | null {
+  const [lui, lw] = [at(call - 4), at(call + 4)];
+  if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23 || ((lw >>> 16) & 31) !== 4) return null;
+  if (((lw >>> 21) & 31) !== ((lui >>> 16) & 31)) return null;
+  return hiLo(lui, lw);
+}
+
+export interface EffectSites {
+  /** Their update. */
+  update: number;
+  /** The global holding their manager. */
+  manager: number;
+}
+
+/**
+ * The attacks' effects' update, and their manager's global from the play
+ * update's call of it (`lui v0, hi; jal update; lw a0, lo(v0)`), from the
+ * disc's game_task, or why not.
+ */
+export function findEffectSites(gameTask: LoadedOverlay): EffectSites | string {
+  const { reader, loadBase: base } = gameTask.ovl;
+  const code = reader.buf;
+  const segment = { offset: 0, vaddr: base, size: code.length };
+  const [update] = findUnique(code, segment, [EFFECTS_UPDATE_SIGNATURE], maskImmediates);
+  if (update == null) return "this game's attack effects code doesn't match";
+  const at = segmentWordsOr0(code, segment);
+  const globals = new Set<number>();
+  for (const call of jalsTo(code, segment, update)) {
+    const global = a0Global(at, call);
+    if (global != null) globals.add(global);
+  }
+  if (globals.size !== 1) return "this game's attack effects manager isn't where it's expected";
+  return { update, manager: [...globals][0]! };
+}
+
+/**
  * The main loop's frame start (EU 0x08859224, `swap(lists)`): the lists'
  * `+4`, the frame buffer drawn into, turned over, and that buffer's clear
  * list queued, from 0x30-byte lists one after another (EU 0x0899CD34, `lui
@@ -168,10 +227,8 @@ export function findFrameSites(vanillaEboot: Buffer, segment: Segment): FrameSit
     const start = functionStart(vanillaEboot, segment, call);
     if (start == null) continue;
     for (const outer of jalsTo(vanillaEboot, segment, start)) {
-      const [lui, lw] = [at(outer - 4), at(outer + 4)];
-      if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23 || ((lw >>> 16) & 31) !== 4) continue;
-      if (((lw >>> 21) & 31) !== ((lui >>> 16) & 31)) continue;
-      globals.add(hiLo(lui, lw));
+      const global = a0Global(at, outer);
+      if (global != null) globals.add(global);
     }
   }
   if (globals.size !== 1) return noMatch;
@@ -331,19 +388,11 @@ export function findPhotoExterns(
   if (typeof renderer === "string") return renderer;
   const at = segmentWords(vanillaEboot, segment);
   // `lui v0, hi; jal padRead; lw a0, lo(pad)(v0)`: the pad object's global.
-  const [lui, lw] = [at(sites.pad - 4), at(sites.pad + 4)];
-  const luiReg = (lui >>> 16) & 31;
-  if (
-    lui >>> 26 !== 0x0f ||
-    lw >>> 26 !== 0x23 ||
-    ((lw >>> 16) & 31) !== 4 ||
-    ((lw >>> 21) & 31) !== luiReg
-  ) {
-    return "this EBOOT's pad read doesn't load the pad as expected";
-  }
+  const pad = a0Global(at, sites.pad);
+  if (pad == null) return "this EBOOT's pad read doesn't load the pad as expected";
   return {
     rf_camera: renderer,
-    rf_pad: hiLo(lui, lw),
+    rf_pad: pad,
     rf_pause: photo.paused + PAUSE_AT,
     rf_unpause: photo.paused + UNPAUSE_AT,
     rf_no_pause: photo.noPause,
@@ -481,6 +530,11 @@ export const photoMode: LoaderFeature = {
       reports.push(notApplied("Photo mode's effects", looks));
     }
     const lookSites = typeof looks === "string" ? null : looks;
+    // Without them, the attacks' effects vanish while photo mode is on, as in the game's pause.
+    const effects = findEffectSites(game.gameTask);
+    if (typeof effects === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode's attack effects", effects));
+    }
     const buffers = Buffer.alloc(8);
     lookSites?.frame.buffers.forEach((b, k) => buffers.writeUInt32LE(b, k * 4));
     return {
@@ -491,6 +545,9 @@ export const photoMode: LoaderFeature = {
         rf_photo_scene_draw: lookSites?.draw ?? 1,
         rf_photo_ge_list: lookSites?.list ?? 1,
         rf_photo_lists: lookSites?.frame.lists ?? 1,
+        ...(typeof effects === "string"
+          ? {}
+          : { rf_photo_effects: effects.manager, rf_photo_effects_update: effects.update }),
       },
       data: {
         rf_photo_town: sitesInTown?.targets ?? Buffer.alloc(TOWN_SKIPPED.length * 4),
