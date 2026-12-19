@@ -829,7 +829,7 @@ const OPTIONS = [
     key: "hunter.leftHanded",
     section: "Hair & Clothes",
     label: "Left-handed",
-    help: "Your hunter is drawn mirrored, in town and in a quest, holding their weapon in the other hand. Only how it looks changes: moves, hits and the controls are as before.",
+    help: "Your hunter is mirrored, in town and in a quest, holding their weapon in the other hand: its swings and their hits are on the other side. The controls are as before.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,
