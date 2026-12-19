@@ -154,6 +154,16 @@ export const equipment = {
     /** The tab on item pages: where it's first had. */
     itemTab: "Earliest",
     tableLabel: (name: string) => `When ${name} is first available`,
+    /**
+     * Armor: what lists it in the smithy, the game's key materials. Found
+     * once is enough, at any rank; the table below is when it can be made.
+     */
+    listed: (materials: ReactNode): ReactNode =>
+      createElement(Fragment, null, "Listed in the smithy once you've found ", materials, "."),
+    /** Joins two key materials: both must be found. */
+    and: "and",
+    /** Over the table: the earliest star at which everything it takes can be had. */
+    madeFrom: "Can first be made from:",
     /** A board's star level, as the quest lists show it: "5★", "G2★". */
     stars: (stars: number, g: boolean) => `${g ? "G" : ""}${stars}★`,
     tracks: {

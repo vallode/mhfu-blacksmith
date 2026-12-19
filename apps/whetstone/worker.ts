@@ -120,18 +120,25 @@ async function check(iso: File): Promise<Response> {
   return { type: "checked", ...disc, previous, undoProblem, fuc };
 }
 
-/** Fetches the build's cover art for the shared code, which reads it as a file. */
-async function loadCoverArt(): Promise<void> {
-  const response = await fetch("images/ICON0.PNG");
-  if (!response.ok) throw new Error("Couldn't load the cover art. Reload the page and try again.");
-  provideFile("assets/ICON0.PNG", new Uint8Array(await response.arrayBuffer()));
+/** Fetches a file of the build, for the shared code to read as a file. */
+async function fetchAsset(url: string, what: string): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Couldn't load ${what}. Reload the page and try again.`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/** Fetches the build's cover art and Pokke Village's night music. */
+async function loadAssets(): Promise<void> {
+  provideFile("assets/ICON0.PNG", await fetchAsset("images/ICON0.PNG", "the cover art"));
+  const night = await fetchAsset("audio/pokke-night.at3", "the night music");
+  provideFile("assets/pokke-night.at3", night);
 }
 
 async function run(
   request: Extract<Request, { type: "run" }>,
 ): Promise<{ response: Response; transfer: ArrayBuffer[] }> {
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
-  await loadCoverArt();
+  await loadAssets();
   // Kept for DATA.BIN's chunks, which are read from it as they're made.
   const source = new BlobSource(request.iso);
   const result = await runWhetstone(source, settings, request.options, (line) =>

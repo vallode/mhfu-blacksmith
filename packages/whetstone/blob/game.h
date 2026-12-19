@@ -17,6 +17,7 @@
 /* The HUD object (the global rf_hud and the like; the hooks' argument). */
 #define HUD_HUNTER 0x530        /* the hunter the HUD shows */
 #define HUD_LAYER 0x534         /* the layer the HUD draws into: 9 to 14, drawn in order */
+#define HUD_LAYER_FIRST 9       /* the HUD's first layer, the printer's layer 0 */
 #define HUD_MENU_OPEN 0x52d
 /*
  * u8: 1 turns the HUD off, as the quest START menu's Options do (their first
@@ -161,9 +162,9 @@
  */
 #define CM_SKILLS 0x11e0
 #define CM_OWNER 0x1214 /* its hunter */
-/* The Comrade's skills, by bit. */
+/* The Comrade's skills, by bit (CS_FAINT: faster heal ticks while down or resting). */
 enum {
-  CS_HEAL_HORN = 1, CS_DEMON_HORN, CS_ARMOR_HORN, CS_BARREL, CS_ROB = 7, CS_HYPERDRIVE = 9,
+  CS_HEAL_HORN = 1, CS_DEMON_HORN, CS_ARMOR_HORN, CS_BARREL, CS_FAINT, CS_ROB = 7, CS_HYPERDRIVE = 9,
   CS_FIRE = 10, CS_WATER, CS_THUNDER, CS_ICE, CS_DRAGON, CS_PARALYSIS, CS_POISON, CS_SLEEP,
   CS_ELEMENT_UP, CS_STATUS_UP, CS_BIG_HEAL_HORN, CS_HEALTH_UP, CS_AFFINITY = 24, CS_BOMB_UP = 25
 };

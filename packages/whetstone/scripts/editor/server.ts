@@ -7,6 +7,8 @@
  *
  * and open the address it prints. Saving writes the C only; "Check" then
  * rebuilds the blob objects (blob/build.mjs) and runs the perk and pact tests.
+ * Perks can be added and deleted: they're paired across a save by their save
+ * bit (`perk_bit`), not their place.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -181,9 +183,11 @@ function save(body: { chart: Chart; pact: Pact; versions: { chart: string; pact:
   const newPact = writePact(pactSrc, body.pact);
   if (newChart !== chartSrc) writeFileSync(CHART, newChart);
   if (newPact !== pactSrc) writeFileSync(PACT, newPact);
+  // Perks are paired by save bit: their places move when perks come or go.
+  const byBit = new Map(body.chart.perks.map((p, i) => [p.bit ?? i, p]));
   const renamed = [
     ...oldChart.perks
-      .filter((p, i) => p.name && p.name !== body.chart.perks[i]!.name)
+      .filter((p) => p.name && byBit.has(p.bit) && p.name !== byBit.get(p.bit)!.name)
       .map((p) => p.name),
     ...oldPact.penalties
       .filter((p, i) => p.name && p.name !== body.pact.penalties[i]!.name)
@@ -198,6 +202,7 @@ function save(body: { chart: Chart; pact: Pact; versions: { chart: string; pact:
         newPact !== pactSrc && "blob/pact.c",
       ].filter(Boolean),
       renamed: mentions(renamed),
+      removed: mentions(oldChart.perks.filter((p) => !byBit.has(p.bit)).map((p) => p.name)),
     },
   };
 }

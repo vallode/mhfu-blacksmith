@@ -95,21 +95,38 @@ export function GearReason({ at: { via, also } }: { at: At<GearVia> }) {
   );
 }
 
-/** When a weapon, armor piece or decoration can first be made. */
+/**
+ * When a weapon, armor piece or decoration can first be made: the earliest
+ * star at which everything it takes can be had, which isn't when the smithy
+ * lists it. Armor shows that too: its key materials (`keys`), found once.
+ */
 export function GearAvailability({
   availability,
   name,
+  keys,
 }: {
   availability: Availability<GearVia>;
   name: string;
+  /** The materials whose finding lists it in the smithy. */
+  keys?: string[];
 }) {
   const ta = useT().equipment.availability;
   return (
-    <AvailabilityTable
-      availability={availability}
-      label={ta.tableLabel(name)}
-      via={(at) => (at.via || at.also?.length ? <GearReason at={at} /> : null)}
-    />
+    <div className="flex flex-col gap-[1.3rem]">
+      {keys?.length ? (
+        <>
+          <p className="text-small text-muted">
+            {ta.listed(<ItemLinks names={keys} joiner={` ${ta.and} `} />)}
+          </p>
+          <p className="text-small text-muted">{ta.madeFrom}</p>
+        </>
+      ) : null}
+      <AvailabilityTable
+        availability={availability}
+        label={ta.tableLabel(name)}
+        via={(at) => (at.via || at.also?.length ? <GearReason at={at} /> : null)}
+      />
+    </div>
   );
 }
 

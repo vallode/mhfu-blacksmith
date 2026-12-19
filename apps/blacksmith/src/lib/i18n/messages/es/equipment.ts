@@ -111,6 +111,10 @@ export const equipment: Messages["equipment"] = {
     tab: "Desbloqueo",
     itemTab: "Más pronto",
     tableLabel: (name: string) => `Cuándo está disponible ${name}`,
+    listed: (materials: ReactNode): ReactNode =>
+      createElement(Fragment, null, "Aparece en la herrería cuando encuentres ", materials, "."),
+    and: "y",
+    madeFrom: "Se puede forjar desde:",
     stars: (stars: number, g: boolean) => `${g ? "G" : ""}${stars}★`,
     tracks: {
       village: "Aldea",

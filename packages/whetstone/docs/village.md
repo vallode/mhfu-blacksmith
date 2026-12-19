@@ -192,6 +192,60 @@ hunter ID): each game changed only the changer's members and record, told
 apart by MAC (the packet's sender is the member's `+0`), and respawned them
 with the gun.
 
+### Online: the rebuild keeps the others' models
+
+A change to the local hunter's look in town (Change Equipment, [Hide
+helmet](hunter.md#hide-helmet), the [Wardrobe](items.md#wardrobe)) asks the
+town's rebuild queue (`lobby_task`, `*0x09B23690`) for a rebuild, and Change
+Equipment's cursor for preloads of the piece under it. The queue was written
+for the house, where the hunter is alone, and in an online hall it broke the
+second hunter's model: changing weapon next to another hunter froze PPSSPP
+(the display list never finished) or crashed it at address 0 (FUComplete,
+Windows, "Bad Execution Address", PC in the hunter's draw calling its weapon
+object's 0 entry).
+
+What it found (EU addresses; `src/patches/hall-rebuild.ts`):
+
+- The hunters' files are in the resource manager's slots (`*0x08A62C5C`,
+  tables from `+0x80000`: the pool and buffer size `+0xA8`, 8 bytes a slot;
+  the buffer `+0x258`; the file's size `+0x318`; its state `+0x3D8`, 3
+  loaded; its file `+0x408`), eight a group (legs, face, head, chest, arms,
+  waist, weapon, its motions) and a group a unit: the spawn of unit n loads
+  group n. The lobby gives groups 0 to 3 buffers; 4 and 5 have none.
+- The rebuild (request 3) loads the new files into group 1, swaps groups 0
+  and 1 (`swap(res, 0, 1, 1)`, EU 0x09A7E064, copying the buffers' contents)
+  and frees group 1 (`free(units, 1)`, which also clears the unit manager's
+  `+0x28`). Requests 4 and 5 load a piece into group 1 too. In the house
+  group 1 is spare; in an online hall it's the second hunter's.
+- The queue runs only its first request, from `frame(queue)` (EU
+  0x09A7C8C8), called by the town's frame and the hall's (EU 0x09A78604,
+  0x09A6C198); 1 is a hunter's spawn, 2 their leaving.
+
+Seen live on FUC with two headless instances on a local server: after one
+change of weapon by the hunter in unit 0, with the other close by, group 1's
+slots were all free (state 0, file 0xFFFF) while unit 1 still drew from
+them, and the instance froze. With the other hunter far away it went on
+until they came near. Alone in an online hall it never froze.
+
+With online play, the town's pool gets a fifth group of buffers (group 4,
+0x29000 bytes more, the first player's eight entries of the slot template
+copied, as [Six hunters in a hall room](multiplayer.md#six-hunters-in-a-hall-room) does for players 4 and
+5), which no hunter in the hall has. The blob (`blob/hall-rebuild.c`, on the
+frame's calls of hook 8) then runs requests 3, 4 and 5, while unit 1 has a
+hunter, with group 1's slot entries exchanged for those of the last group
+whose unit is empty and whose slots have buffers (group 4), and exchanged
+back after. The models point at the buffers, which stay where they are, so
+the hunter in unit 1 keeps theirs. As only the first request runs, nobody
+spawns into or leaves a group while a request of the rebuild's is under way,
+so each of its frames finds the same spare group. Should none be spare (more
+than four hunters, a test build's), the call is the game's.
+
+Seen on FUC with headless instances on a local server, the others beside the
+box: with two hunters, eight changes of weapon in a row; with four, seven.
+Every game went on at 30 fps and drew every hunter, the others' slots kept
+their files, group 4 had its buffers and was freed after each rebuild, and
+the changer's group 0 took the new weapon.
+
 ## Hall smithy
 
 `hall.smithy`: the crate at the front of the Gathering Hall (towards the
@@ -585,19 +639,53 @@ after saving in bed or finishing a quest and returning to town, with zero
   two views outdoors (1.25). Both calls are found by the block between
   them (`findSchoolPictures`); a disc whose `arcade_task` doesn't match
   keeps the pictures as by day.
-- No music in Pokke Village at night; the fire, wind and villagers stay.
-  The town's music is an object (EU `*0x08A62D8C`) with two channels, 0 the
-  stage's own track. When channel 0 isn't playing the stage's track, a stage
-  starts it with `play(music, 0, track, volume)` (EU `0x08882E24`, five calls
-  in `lobby_task`), and when it already is, brings it back to the stage's
-  volume with `volume(music, 0, 16, volume)` (EU `0x08882C24`). Hook 8 takes
-  the five calls: while the save's stage (`+0x6AF0E`) is the village
-  (`0x8b`) at night, the track starts at volume 0, so it counts as playing
-  and the game doesn't start it again. Each frame in the village at night
-  the blob calls `volume(music, 0, 1, 0)`, over any fade back up. The House,
-  the Farm and the rest set their own volume as they load, as by day. Both
-  are found by their calls (`findStageMusic`); without them the night keeps
-  its music.
+- Pokke Village and the House have their own music at night, "Pokke
+  Night" (`assets/pokke-night.at3`, made by `scripts/night-track.ts`, whose
+  comment has the steps). The game's music is ATRAC3 at 132 kbps in RIFF
+  files, and the town loads each track it may play whole into a slot of its
+  own when it loads, the village's (EU file 6382, JP and FUC 6330: the file
+  list has JP 3 files off there, so `findVillageTrack` looks near its entry
+  for the track's RIFF size) in a slot of 0x253000 bytes, exactly its size.
+  The House plays the same track, more quietly. The tracks' table is an
+  object (EU `*0x08A62D94`): two channels of 24 bytes (`+4` the track
+  playing), then from `+0x30` 21 tracks of `{data, room, size, id}`, the
+  id being the track's DATA.BIN file. A stage starts its track on channel 0
+  with `play(music, 0, track, volume)` (EU `0x08882E24`, five calls in
+  `lobby_task`, `findStageMusic`) whenever it isn't playing. Hook 8 takes
+  those calls: before the village's track starts, the blob reads the
+  night's track over it from the disc (`WSNIGHT.AT3`, which the patch adds)
+  at night in the village or the House, and the day's back by day
+  (`WSDAY.AT3`, a copy of the disc's own, so no DATA.BIN cipher is needed),
+  when the slot holds the other: they are told apart by their RIFF sizes.
+  It sets the track's size to what it read. The night track is 1.6 MB, so
+  it fits. A read is about a second of UMD on a PSP, done as the stage
+  starts, and only when the hour changes. Sleeping can change the hour in
+  the House while the track plays: a roll that does so stops channel 0
+  (`stop(music, 0)`, EU `0x08882F58`, `play` + 0x134), and the House starts
+  the track again, the other one. If the night's track can't be read, the
+  day's is read back and the night keeps the village's music; if neither
+  can, the track doesn't start. Without `findStageMusic` or
+  `findVillageTrack` the night keeps the village's music.
+  - libatrac3plus refuses a track whose `fact` chunk counts every sample
+    of its frames, as `atracdenc` writes it, so the script writes it as
+    Sony's encoder does: the samples of sound and the delay before them
+    (`DECODER_LAG` − 0x45, which starts the track on the input's first
+    sample), then a `smpl` loop over the whole track. Seen headless (EU,
+    night forced): the track plays from the start, loops every 96.018 s,
+    and a day disc plays the village's own.
+- Nighttime is a setting in game only, not an option: START → Whetstone →
+  Accessibility → Nighttime (Sometimes, Night, Day), kept in the save's
+  `night_when` byte (the choice + 1; 0 for the disc's). A disc starts it at
+  Sometimes, or at Day when `village.night` is off (`rf_night_mode`, the
+  choice + 1, an extern's address). `is_night()` answers 1 (Night) or 0 (Day)
+  whatever the save's `village_night` byte says, so a save that was at day or
+  night before follows at once, and the roll writes the same byte. Choosing
+  Night or Day rolls at once, which also puts the Village ↔ House doors'
+  shared map pack right for it, so the village changes when it loads next:
+  through a door, or back from a quest. Day is the game's own day with the
+  night's hooks idle. Choosing Sometimes changes no roll, but can change
+  the hour (from a forced one to the save's), so it stops the village's
+  track as a roll does when that track plays as the other hour's.
 - Rolling night/day: `rf_village_night_roll()` runs on any quest return
   (completed, failed, or abandoned via `RF_HOOK_QUEST_FRAME`) and when
   saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when

@@ -18,6 +18,8 @@ import {
   findLookSites,
   findPanelExterns,
   findTownSites,
+  findEffectSites,
+  EFFECTS_UPDATE_SIGNATURE,
   TOWN_SKIPPED,
   TOWN_UPDATE_SIGNATURE,
   patchDim,
@@ -187,6 +189,10 @@ const RAIN_UPDATE = 0x09cbab70;
 const RAIN_ANGLES = 0x20001000;
 const OTHER_UPDATE = 0x09cbab90;
 const RENDERER = 0x09998d30;
+/** The attacks' effects: their manager's global, the manager, their update. */
+const EFFECTS = 0x09c18fd0;
+const EFFECTS_MANAGER = 0x09c12730;
+const EFFECTS_UPDATE = 0x09b62c90;
 const CTRL = 0x09fff000;
 /** `rf_add_entry`, which the blob calls with each START menu's Photo mode. */
 const ADD_ENTRY = 0x09a71000;
@@ -236,8 +242,16 @@ const COMMANDS = 0x09a40000;
 const CROWD_AT = 0x09a31300;
 
 /** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
-function game({ on = true, online = false, panel = true, hudText = true, noPause = false } = {}) {
+function game({
+  on = true,
+  online = false,
+  panel = true,
+  hudText = true,
+  noPause = false,
+  effects = true,
+} = {}) {
   const externs = {
+    ...(effects && { rf_photo_effects: EFFECTS, rf_photo_effects_update: EFFECTS_UPDATE }),
     ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
     ...(panel && { rf_box: BOX, rf_arrows: ARROWS }),
     rf_ghost_crowd_at: CROWD_AT,
@@ -435,6 +449,14 @@ function game({ on = true, online = false, panel = true, hudText = true, noPause
     ambient.other++;
     return 0;
   });
+  /** Times the attacks' effects were updated. */
+  const attacks = { updates: 0 };
+  cpu.setU32(EFFECTS, EFFECTS_MANAGER);
+  cpu.native.set(EFFECTS_UPDATE, (c) => {
+    assert.equal(c.reg[4]! >>> 0, EFFECTS_MANAGER);
+    attacks.updates++;
+    return 0;
+  });
   cpu.native.set(LOOK, (c) => {
     assert.equal(c.reg[4]! >>> 0, RENDERER);
     // The view is built from the second pair, which agrees with the first.
@@ -488,6 +510,7 @@ function game({ on = true, online = false, panel = true, hudText = true, noPause
     looks,
     vec,
     ambient,
+    attacks,
     drawn,
     scene,
     fillScene,
@@ -670,6 +693,41 @@ test("with no ambient effects (no stage loaded), photo mode updates none", () =>
   g.frame();
   assert.equal(g.cpu.u8(PAUSE), 2);
   assert.equal(g.ambient.frames, 0);
+});
+
+test("starting in a quest, the attacks' effects are updated once, so the paused draws show them", () => {
+  const g = game();
+  g.frame();
+  assert.equal(g.attacks.updates, 0);
+  g.frame(L | R | START);
+  assert.equal(g.cpu.u8(PAUSE), 2);
+  assert.equal(g.attacks.updates, 1);
+  for (let k = 0; k < 5; k++) g.frame();
+  assert.equal(g.attacks.updates, 1, "once, not each frame: they stay still");
+  g.frame(START);
+  g.frame();
+  assert.equal(g.attacks.updates, 1, "not as it ends");
+});
+
+test("the attacks' effects aren't updated in town, with no manager, or where they weren't found", () => {
+  const t = game();
+  t.town();
+  t.town(L | R | START);
+  assert.equal(t.cpu.u8(PAUSE), 2);
+  assert.equal(t.attacks.updates, 0, "town");
+
+  const none = game();
+  none.cpu.setU32(EFFECTS, 0);
+  none.frame();
+  none.frame(L | R | START);
+  assert.equal(none.cpu.u8(PAUSE), 2);
+  assert.equal(none.attacks.updates, 0, "no manager");
+
+  const missing = game({ effects: false });
+  missing.frame();
+  missing.frame(L | R | START);
+  assert.equal(missing.cpu.u8(PAUSE), 2);
+  assert.equal(missing.attacks.updates, 0, "not found");
 });
 
 test("photo mode ends, the game going on, if the renderer goes", () => {
@@ -857,6 +915,41 @@ test("the town's calls are found in its update, the town's frame first", () => {
 
   code.writeUInt32LE(0, 0x100);
   assert.match(String(findTownSites(lobby)), /doesn't match/);
+});
+
+test("the attacks' effects' update and manager are found in game_task", () => {
+  const base = GAME_TASK;
+  const update = base + 0x400;
+  const code = Buffer.alloc(0x1000);
+  EFFECTS_UPDATE_SIGNATURE.forEach((w, k) => code.writeUInt32LE(w, 0x400 + k * 4));
+  // The play update's call: `lui v0, 0x09C2; jal update; lw a0, -0x7030(v0)`.
+  const call = (at: number, lui = 0x3c0209c2, lw = 0x8c448fd0) => {
+    code.writeUInt32LE(lui, at - 4);
+    code.writeUInt32LE(jalTo(update), at);
+    code.writeUInt32LE(lw, at + 4);
+  };
+  call(0x104);
+  const task = overlayOf(code, base);
+  assert.deepEqual(findEffectSites(task), { update, manager: EFFECTS });
+
+  // Calls that don't pass the manager from a global are passed over: one with something else
+  // in its delay slot, a load into another register, one from a register the lui didn't set,
+  // and one after something other than a lui.
+  call(0x204, 0x3c0209c2, 0x00000000);
+  call(0x224, 0x3c0209c2, 0x8c458fd0);
+  call(0x244, 0x3c0209c2, 0x8c648fd0);
+  call(0x264, 0x00000000);
+  assert.deepEqual(findEffectSites(overlayOf(code, base)), { update, manager: EFFECTS });
+
+  // Two globals: which is the manager isn't known.
+  call(0x284, 0x3c0209c3);
+  assert.match(String(findEffectSites(overlayOf(code, base))), /manager isn't where/);
+  // No call at all.
+  const alone = Buffer.alloc(0x1000);
+  EFFECTS_UPDATE_SIGNATURE.forEach((w, k) => alone.writeUInt32LE(w, 0x400 + k * 4));
+  assert.match(String(findEffectSites(overlayOf(alone, base))), /manager isn't where/);
+  // No update.
+  assert.match(String(findEffectSites(overlayOf(Buffer.alloc(0x1000), base))), /doesn't match/);
 });
 
 /** Photo mode started in a quest, its panel open. */
@@ -1111,19 +1204,26 @@ test("without the game's list window or the HUD's text SELECT puts the camera ba
 
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
-  test(`${region}: photo mode's panel and looks are found`, { skip: disc.skip }, async () => {
-    const source = openDisc(disc.path);
-    const game = await loadGame(source, new PatchableImage(source).iso);
-    const eboot = game.eboot!;
-    const segment = codeSegment(eboot)!;
-    const looks = findLookSites(eboot, segment);
-    assert.ok(typeof looks !== "string", String(looks));
-    assert.deepEqual(looks.frame.buffers, [0x04000000, 0x04044000]);
-    assert.equal(looks.calls.length, 1);
-    const ovl = game.gameTask.ovl;
-    const sites = findHookSites(eboot, ovl.reader.buf, ovl.loadBase);
-    assert.ok(typeof sites !== "string", String(sites));
-    const panel = findPanelExterns(eboot, sites);
-    assert.ok(typeof panel !== "string", String(panel));
-  });
+  test(
+    `${region}: photo mode's panel, looks and attack effects are found`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const eboot = game.eboot!;
+      const segment = codeSegment(eboot)!;
+      const looks = findLookSites(eboot, segment);
+      assert.ok(typeof looks !== "string", String(looks));
+      assert.deepEqual(looks.frame.buffers, [0x04000000, 0x04044000]);
+      assert.equal(looks.calls.length, 1);
+      const ovl = game.gameTask.ovl;
+      const sites = findHookSites(eboot, ovl.reader.buf, ovl.loadBase);
+      assert.ok(typeof sites !== "string", String(sites));
+      const panel = findPanelExterns(eboot, sites);
+      assert.ok(typeof panel !== "string", String(panel));
+      const effects = findEffectSites(game.gameTask);
+      assert.ok(typeof effects !== "string", String(effects));
+      if (region === "EU") assert.deepEqual(effects, { update: 0x09b62c90, manager: 0x09c18fd0 });
+    },
+  );
 }

@@ -38,6 +38,7 @@ const editable = (d) => ({
     marks: d.chart.marks,
     perkRegion: d.chart.perkRegion,
     regions: d.chart.regions,
+    areaSurveys: d.chart.areaSurveys,
   },
   pact: {
     penalties: d.pact.penalties,
@@ -119,13 +120,43 @@ function doRedo() {
 // The chart's rules.
 
 const ROOT = 0;
-const isPact = (i) => i >= data.chart.pactFirst && i < data.chart.pactFirst + data.chart.pactPerks;
+// A perk is known by its save bit (p.bit): its index moves when perks come or go.
+const memo = (of, fn) => {
+  let key = null;
+  let value;
+  return () => (of() === key ? value : ((key = of()), (value = fn())));
+};
+const groupBits = (first, count) =>
+  new Set(data.chart.perks.slice(first, first + count).map((p) => p.bit));
+const pactBits = memo(
+  () => data,
+  () => groupBits(data.chart.pactFirst, data.chart.pactPerks),
+);
+const unchartedBits = memo(
+  () => data,
+  () => groupBits(data.chart.unchartedFirst, data.chart.unchartedPerks),
+);
+const retiredBits = memo(
+  () => data,
+  () => groupBits(data.chart.retiredFirst, data.chart.retiredPerks),
+);
+const isPactPerk = (p) => pactBits().has(p?.bit);
+const isPact = (i) => isPactPerk(cur.chart.perks[i]);
 /** An uncharted perk: alone at sea, no route drawn, unseen in the game until the cursor finds it. */
-const isUncharted = (i) =>
-  i >= data.chart.unchartedFirst && i < data.chart.unchartedFirst + data.chart.unchartedPerks;
+const isUncharted = (i) => unchartedBits().has(cur.chart.perks[i]?.bit);
+const origByBit = memo(
+  () => orig,
+  () => new Map(orig.chart.perks.map((p, i) => [p.bit, i])),
+);
+/** The saved perk `p` was, or undefined for a new one. */
+const origOf = (p) => orig.chart.perks[origByBit().get(p?.bit)];
+/** A perk as JSON with its `from` as a save bit, to compare across lists that came and went. */
+const norm = (p, perks) => p && JSON.stringify({ ...p, from: perks[p.from]?.bit ?? p.from });
+const perkChanged = (p) => norm(p, cur.chart.perks) !== norm(origOf(p), orig.chart.perks);
+/** The perk a save bit is now, by index, or -1. */
+const indexOfBit = (bit) => cur.chart.perks.findIndex((p) => p.bit === bit);
 /** A retired place: an old save's bit, not in the game's chart, so not drawn here. */
-const isRetired = (i) =>
-  i >= data.chart.retiredFirst && i < data.chart.retiredFirst + data.chart.retiredPerks;
+const isRetired = (i) => retiredBits().has(cur.chart.perks[i]?.bit);
 const sealSize = (p, i) =>
   i === ROOT ? 36 : data.chart.designs[p.kind === "KEYSTONE" ? 0 : p.kind === "SMALL" ? 1 : 2].size;
 const KINDS = { SMALL: "Small", NOTABLE: "Notable", KEYSTONE: "Keystone" };
@@ -224,7 +255,7 @@ function chartIssues() {
     }
   });
   // Regions: each list entry in its own region, and the pact's perks in the pact's.
-  data.chart.regions.forEach((r, k) => {
+  cur.chart.regions.forEach((r, k) => {
     if (regionOf(r.entry) !== k)
       add(r.entry, "error", `The island list goes here for ${r.name}, but it's in another region.`);
   });
@@ -240,7 +271,7 @@ function chartIssues() {
     if (r.reveal.kind === "G_DEPOSIT")
       add(r.entry, "error", `${r.name}'s reveal can't be a deposit.`);
   });
-  const pactRegion = regionOf(data.chart.pactFirst);
+  const pactRegion = regionOf(perks.findIndex((p) => isPactPerk(p)));
   perks.forEach((p, i) => {
     if (isPact(i) !== (regionOf(i) === pactRegion))
       add(i, "error", "The Hunter's Pact's perks, and only they, belong in its region.");
@@ -908,11 +939,11 @@ function renderList() {
     .map((p, i) => {
       const key = `p:${i}`;
       const level = issueLevels.get(key);
-      const ch = JSON.stringify(p) !== JSON.stringify(orig.chart.perks[i]);
+      const ch = perkChanged(p);
       if (q && !`#${i} ${p.name} ${p.effect}`.toLowerCase().includes(q)) return "";
       if (onlyIssues && !level) return "";
       if (onlyChanged && !ch) return "";
-      return `<li data-perk="${i}" class="${sel.has(key) ? "sel" : ""} ${ch ? "changed" : ""}"><span class="idx">${i}</span><span class="kind ${p.kind}"></span><span class="name">${esc(p.name)}</span>${level ? `<span class="dot ${level}"></span>` : ""}</li>`;
+      return `<li data-perk="${i}" class="${sel.has(key) ? "sel" : ""} ${ch ? "changed" : ""} ${origOf(p) ? "" : "new"}"><span class="idx">${i}</span><span class="kind ${p.kind}"></span><span class="name">${esc(p.name)}</span>${level ? `<span class="dot ${level}"></span>` : ""}</li>`;
     })
     .join("");
 }
@@ -1070,7 +1101,7 @@ function renderInspector(issues) {
   }
   const i = Number(perkKeys[0].slice(2));
   const p = cur.chart.perks[i];
-  const o = orig.chart.perks[i];
+  const o = origOf(p);
   const maxName = Math.max(...orig.chart.perks.map((q) => q.name.length));
   const maxEffect = Math.max(...orig.chart.perks.map((q) => q.effect.length));
   const children = cur.chart.perks
@@ -1110,7 +1141,7 @@ function renderInspector(issues) {
     return `<div class="gate">${html}</div>`;
   };
   el.innerHTML =
-    `<h2>${esc(p.name) || "<i>no name</i>"}</h2><div><span class="badge">#${i}</span>${isPact(i) ? '<span class="badge pact">Pact island</span>' : ""}${isUncharted(i) ? '<span class="badge">Uncharted</span>' : ""}${i === ROOT ? '<span class="badge">Root</span>' : ""}${JSON.stringify(p) !== JSON.stringify(o) ? '<span class="badge" style="color:var(--wax)">changed</span>' : ""}</div>` +
+    `<h2>${esc(p.name) || "<i>no name</i>"}</h2><div><span class="badge">#${i}</span>${isPact(i) ? '<span class="badge pact">Pact island</span>' : ""}${isUncharted(i) ? '<span class="badge">Uncharted</span>' : ""}${i === ROOT ? '<span class="badge">Root</span>' : ""}${!o ? '<span class="badge" style="color:var(--wax)">new</span>' : perkChanged(p) ? '<span class="badge" style="color:var(--wax)">changed</span>' : ""}</div>` +
     (mine.length
       ? `<ul class="issues">${mine.map((x) => `<li class="${x.level}">${esc(x.msg)}</li>`).join("")}</ul>`
       : "") +
@@ -1132,7 +1163,7 @@ function renderInspector(issues) {
     ) +
     field(
       "Cost",
-      `<input type="number" min="0" step="50" data-f="cost" value="${p.cost}"> Guild Points${o.cost !== p.cost ? ` <span class="muted">(was ${o.cost})</span>` : ""}`,
+      `<input type="number" min="0" step="50" data-f="cost" value="${p.cost}"> Guild Points${o && o.cost !== p.cost ? ` <span class="muted">(was ${o.cost})</span>` : ""}`,
     ) +
     field(
       "Flags",
@@ -1158,9 +1189,102 @@ function renderInspector(issues) {
     ) +
     "<h3>Gates</h3>" +
     p.gates.map(gate).join("") +
-    (JSON.stringify(p) !== JSON.stringify(o)
-      ? '<p><button id="reset-perk">Reset this perk</button></p>'
-      : "");
+    (o && perkChanged(p) ? '<p><button id="reset-perk">Reset this perk</button></p>' : "") +
+    "<h3>Add or delete</h3>" +
+    `<p><button id="add-perk-here" title="A new perk linked from this one (A)">Add a perk from here</button> ` +
+    `<button id="delete-perk" class="danger" ${deleteBlock(i) ? "disabled" : ""} title="${esc(deleteBlock(i) ?? "Delete this perk (Delete)")}">Delete perk</button></p>` +
+    (deleteBlock(i)
+      ? `<p class="muted">Can't be deleted: ${esc(deleteBlock(i))}</p>`
+      : `<p class="muted">${children.length ? `What links from it will link from ${esc(cur.chart.perks[p.from]?.name ?? "?")} instead. ` : ""}${o ? `Its save bit (${p.bit}) is never given to another perk, so a save that owns it keeps nothing it shouldn't.` : "New: not saved yet."}</p>`);
+}
+
+/** Why perk `i` can't be deleted, or null. */
+function deleteBlock(i) {
+  const c = cur.chart;
+  if (i === ROOT) return "the Guild Hall is where every route starts.";
+  if (isPact(i))
+    return "the Hunter's Pact's perks are known by their place on its island (rf_pact_perks).";
+  if (isUncharted(i)) return "the uncharted perks are known by their place (uncharted_perks).";
+  if (isRetired(i)) return "a retired place, kept for old saves (RETIRED_FIRST).";
+  if (c.areaSurveys?.includes(i))
+    return "the area Charts count it as a Survey perk (area_surveys in perks-chart.h).";
+  const fog = c.regions.find((r) => r.perk === i);
+  if (fog) return `${fog.name}'s fog lifts once it's owned: change that under Fog of war first.`;
+  const entry = c.regions.find((r) => r.entry === i);
+  if (entry && !c.perks.some((_, k) => k !== i && c.perkRegion[k] === c.perkRegion[i]))
+    return `it's the last perk of ${entry.name}.`;
+  return null;
+}
+/** Deletes perk `i`: what links from it links from its own `from`, and every index past it moves down. */
+function deletePerk(i) {
+  if (deleteBlock(i)) return;
+  const c = cur.chart;
+  const gone = c.perks[i];
+  mutate(() => {
+    for (const r of c.regions) {
+      if (r.entry !== i) continue;
+      // The island list goes to another perk of the region: the one it links from, if there, else
+      // one that links from it, else the first.
+      const same = (k) => k !== i && c.perkRegion[k] === c.perkRegion[i];
+      const child = c.perks.findIndex((q, k) => same(k) && q.from === i);
+      r.entry = same(gone.from)
+        ? gone.from
+        : child >= 0
+          ? child
+          : c.perks.findIndex((_, k) => same(k));
+    }
+    c.perks.forEach((q, k) => {
+      if (k !== ROOT && q.from === i) q.from = gone.from;
+    });
+    c.perks.splice(i, 1);
+    c.perkRegion.splice(i, 1);
+    const shift = (k) => (k > i ? k - 1 : k);
+    c.perks.forEach((q, k) => {
+      if (k !== ROOT) q.from = shift(q.from);
+    });
+    for (const r of c.regions) {
+      r.entry = shift(r.entry);
+      if (r.perk >= 0) r.perk = shift(r.perk);
+    }
+    if (c.areaSurveys) c.areaSurveys = c.areaSurveys.map(shift);
+    sel = new Set();
+  });
+}
+/** A new perk linked from perk `from`, beside it, in its region, with the next unused save bit. */
+function addPerk(from = ROOT) {
+  const c = cur.chart;
+  const f = c.perks[from] ?? c.perks[ROOT];
+  const bit = Math.max(data.chart.perkBits, ...c.perks.map((p) => p.bit + 1));
+  if (bit >= data.chart.perkBitsMax) {
+    alert(
+      `No save bits left: room for ${data.chart.perkBitsMax} (RF_PERKS_MORE in blob/rf.h). Raise it to add more.`,
+    );
+    return;
+  }
+  const names = new Set(c.perks.map((p) => p.name));
+  let name = "New perk";
+  for (let n = 2; names.has(name); n++) name = `New perk ${n}`;
+  const i = c.perks.length;
+  mutate(() => {
+    c.perks.push({
+      name,
+      effect: "",
+      icon: f.icon || 1,
+      x: f.x + 40,
+      y: f.y + 40,
+      from,
+      kind: "SMALL",
+      soon: 1,
+      cost: from === ROOT ? 500 : Math.max(50, f.cost),
+      gates: f.gates.map(() => ({ kind: "G_NONE", n: 0, what: 0, label: null })),
+      secret: 0,
+      bit,
+    });
+    c.perkRegion.push(c.perkRegion[from] ?? 0);
+    sel = new Set([`p:${i}`]);
+  });
+  centreOn(c.perks[i]);
+  render();
 }
 
 function setFrom(f) {
@@ -1268,8 +1392,20 @@ $("#inspector").addEventListener("click", (e) => {
   }
   if (t.id === "reset-perk") {
     const i = Number([...sel][0].slice(2));
-    return mutate(() => (cur.chart.perks[i] = clone(orig.chart.perks[i])));
+    const o = origOf(cur.chart.perks[i]);
+    if (!o) return;
+    // Its `from` as it was, by save bit; where that perk's gone, the one it links from now.
+    const from = indexOfBit(orig.chart.perks[o.from]?.bit);
+    return mutate(
+      () =>
+        (cur.chart.perks[i] = {
+          ...clone(o),
+          from: i === ROOT ? o.from : from >= 0 ? from : cur.chart.perks[i].from,
+        }),
+    );
   }
+  if (t.id === "add-perk-here") return addPerk(Number([...sel][0].slice(2)));
+  if (t.id === "delete-perk") return deletePerk(Number([...sel][0].slice(2)));
   if (t.id === "bulk-scale-go") {
     const k = Number($("#bulk-scale").value);
     if (!(k >= 0)) return;
@@ -1290,6 +1426,10 @@ function select(key, centre = false) {
 $("#perk-list").addEventListener("click", (e) => {
   const li = e.target.closest("li");
   if (li) select(`p:${li.dataset.perk}`, true);
+});
+$("#add-perk").addEventListener("click", () => {
+  const k = [...sel][0];
+  addPerk(sel.size === 1 && k.startsWith("p:") ? Number(k.slice(2)) : ROOT);
 });
 for (const id of ["#search", "#only-issues", "#only-changed"])
   $(id).addEventListener("input", () => render());
@@ -1423,6 +1563,7 @@ function renderPact() {
       return `<tr><td>${esc(P[i].name)}</td>
         <td><input type="number" data-jack="${k}" data-jf="percent" value="${j.percent}"> ‰</td>
         <td><input type="number" data-jack="${k}" data-jf="amount" value="${j.amount}"> ×</td>
+        <td><input type="number" data-jack="${k}" data-jf="piece" value="${j.piece}"> %</td>
         <td><div class="flags">${P.slice(0, first)
           .map(
             (p) =>
@@ -1482,8 +1623,8 @@ function renderPact() {
     <p class="lede">The penalty table in <span class="mono">blob/pact.c</span>, in enum order (the order is the code's: it can't change here). A card prints the name in two lines of ${data.pact.cardColumns} columns. Needs: what a quest must have for the pact to be offered (hover a chip for its meaning).</p>
     <table class="grid"><tr><th>#</th><th>Id</th><th>Name</th><th>Weight</th><th>Group</th><th>Needs</th></tr>${rows}</table>
     <h2>Jackpots</h2>
-    <p class="lede">Zenny is a percent of the rank's pay for the quest's stars (rank_pay; 1000 is ten times); the amount is how many times a heavy pact's amount of its rare item. Leaves out: pacts a window with this jackpot never offers beside it.</p>
-    <table class="grid"><tr><th>Jackpot</th><th>Zenny</th><th>Amount</th><th>Leaves out</th></tr>${jackRows}</table>
+    <p class="lede">Zenny is a percent of the rank's pay for the quest's stars (rank_pay; 1000 is ten times); the amount is how many times a heavy pact's amount of its rare item; piece is how often it pays a piece one or two rarities above the quest's stars instead. Leaves out: pacts a window with this jackpot never offers beside it.</p>
+    <table class="grid"><tr><th>Jackpot</th><th>Zenny</th><th>Amount</th><th>Piece</th><th>Leaves out</th></tr>${jackRows}</table>
     <h2>Who meets whom</h2>
     <p class="lede">Each cell is a pair of pacts. Click a jackpot's cell to toggle whether it leaves that pact out.</p>
     <div class="legend"><span><i style="background:var(--faded)"></i>same group</span><span><i style="background:#b89870"></i>kept out by bars()</span><span><i style="background:repeating-linear-gradient(45deg,#d9c49a 0 3px,transparent 3px 6px)"></i>never the same quest</span><span><i style="background:#6a3a9a"></i>jackpot leaves out</span><span><i></i>can meet</span></div>
@@ -1732,7 +1873,7 @@ function progression(perks, include) {
   for (;;) {
     let best = -1;
     perks.forEach((p, i) => {
-      if (owned.has(i) || !include(i) || !owned.has(p.from)) return;
+      if (owned.has(i) || !include(p) || !owned.has(p.from)) return;
       if (best < 0 || p.cost < perks[best].cost) best = i;
     });
     if (best < 0) break;
@@ -1744,7 +1885,7 @@ function progression(perks, include) {
 }
 
 function progressChart(income) {
-  const include = (i) => econPact || !isPact(i);
+  const include = (p) => econPact || !isPactPerk(p);
   const now = progression(cur.chart.perks, include);
   const saved = progression(orig.chart.perks, include);
   const W = Math.max(480, econView.clientWidth - 60);
@@ -1805,12 +1946,16 @@ function renderEconomy() {
   const P = cur.chart.perks;
   const O = orig.chart.perks;
   const total = (perks, ids) => ids.reduce((n, i) => n + (i === ROOT ? 0 : perks[i].cost), 0);
+  // What the saved tree cost: the saved perks the ids are now (a new perk none), or all the saved
+  // perks of a kind.
+  const was = (ids) => ids.reduce((n, i) => n + (i === ROOT ? 0 : (origOf(P[i])?.cost ?? 0)), 0);
+  const savedAll = O.map((_, i) => i);
   const all = P.map((_, i) => i);
   const noPact = all.filter((i) => !isPact(i));
   const tile = (label, now, was) =>
     `<div class="tile"><div class="tile-label">${label}</div><div class="tile-value">${fmt(now)} GP</div><div class="tile-sub">${fmt(now / income)} quests${now !== was ? ` · <span class="${now > was ? "up" : "down"}">${now > was ? "+" : "−"}${fmt(Math.abs(now - was))} GP</span> vs saved` : ""}</div></div>`;
   const rows = list
-    .map((isl) => ({ ...isl, now: total(P, isl.perks), was: total(O, isl.perks) }))
+    .map((isl) => ({ ...isl, now: total(P, isl.perks), was: was(isl.perks) }))
     .sort((a, b) => b.now - a.now);
   const maxNow = Math.max(...rows.map((r) => r.now), 1);
   const depth = depths(P);
@@ -1841,7 +1986,7 @@ function renderEconomy() {
               (
                 i,
               ) => `<tr><td class="mono">${i}</td><td><a class="links" data-goto="p:${i}">${esc(P[i].name)}</a></td><td>${KINDS[P[i].kind]}</td><td class="num">${depth[i]}</td>
-                <td><input type="number" min="0" step="50" data-econ-cost="${i}" value="${P[i].cost}">${P[i].cost !== O[i].cost ? ` <span class="muted">was ${fmt(O[i].cost)}</span>` : ""}</td>
+                <td><input type="number" min="0" step="50" data-econ-cost="${i}" value="${P[i].cost}">${origOf(P[i]) && P[i].cost !== origOf(P[i]).cost ? ` <span class="muted">was ${fmt(origOf(P[i]).cost)}</span>` : ""}</td>
                 <td class="num">${(P[i].cost / income).toFixed(1)}</td><td class="muted">${P[
                   i
                 ].gates
@@ -1866,9 +2011,23 @@ function renderEconomy() {
       <span class="muted">Guild Points a cleared quest pays: a Guild quest's clear points, a Village quest's half (data/quests).</span>
     </div>
     <div class="tiles">
-      ${tile("Whole tree", total(P, all), total(O, all))}
-      ${tile("Without the Pact island", total(P, noPact), total(O, noPact))}
-      ${tile("Pact island", total(P, all.filter(isPact)), total(O, all.filter(isPact)))}
+      ${tile("Whole tree", total(P, all), total(O, savedAll))}
+      ${tile(
+        "Without the Pact island",
+        total(P, noPact),
+        total(
+          O,
+          savedAll.filter((i) => !isPactPerk(O[i])),
+        ),
+      )}
+      ${tile(
+        "Pact island",
+        total(P, all.filter(isPact)),
+        total(
+          O,
+          savedAll.filter((i) => isPactPerk(O[i])),
+        ),
+      )}
     </div>
     <h2>Perks bought over quests</h2>
     <p class="lede">Buying the cheapest perk open to buy each time, gates aside: how many perks the quests buy. Edits show against the saved tree.</p>
@@ -2160,10 +2319,24 @@ function changes() {
   const out = [];
   const notes = [];
   let moved = 0;
+  const kept = new Set(cur.chart.perks.map((p) => p.bit));
+  orig.chart.perks.forEach((o, i) => {
+    if (kept.has(o.bit)) return;
+    out.push({ text: `Deleted #${i} ${o.name} (save bit ${o.bit}, never used again)` });
+    notes.push(`change: Guild perk: ${o.name} is no longer on the chart.`);
+  });
   cur.chart.perks.forEach((p, i) => {
-    const o = orig.chart.perks[i];
+    const o = origOf(p);
     const name = p.name;
     const d = [];
+    if (!o) {
+      out.push({
+        key: `p:${i}`,
+        text: `#${i} ${name}: new, links from ${cur.chart.perks[p.from]?.name ?? "?"}, save bit ${p.bit}`,
+      });
+      notes.push(`feature: New guild perk: ${name}: ${p.effect}`);
+      return;
+    }
     if (p.name !== o.name) {
       d.push(`renamed from “${o.name}”`);
       notes.push(`change: Guild perk: ${name}: renamed from ${o.name}.`);
@@ -2180,8 +2353,10 @@ function changes() {
     }
     if (p.kind !== o.kind) d.push(`${KINDS[o.kind]} → ${KINDS[p.kind]}`);
     if (p.icon !== o.icon) d.push(`icon ${itemName(o.icon)} → ${itemName(p.icon)}`);
-    if (p.from !== o.from) {
-      d.push(`links from #${p.from} ${cur.chart.perks[p.from]?.name ?? "?"} (was #${o.from})`);
+    if (cur.chart.perks[p.from]?.bit !== orig.chart.perks[o.from]?.bit) {
+      d.push(
+        `links from #${p.from} ${cur.chart.perks[p.from]?.name ?? "?"} (was ${orig.chart.perks[o.from]?.name ?? `#${o.from}`})`,
+      );
       notes.push(
         `change: Guild perk: ${name} now follows ${cur.chart.perks[p.from]?.name ?? "?"}.`,
       );
@@ -2236,11 +2411,15 @@ function changes() {
     const name = cur.pact.penalties[cur.pact.penalties.length - cur.pact.jackpots.length + k].name;
     if (JSON.stringify(j) !== JSON.stringify(o)) {
       out.push({
-        text: `Jackpot ${j.id}: ${o.percent}‰/${o.amount}× → ${j.percent}‰/${j.amount}×; leaves out ${j.leavesOut.join(", ") || "nothing"}`,
+        text: `Jackpot ${j.id}: ${o.percent}‰/${o.amount}×, piece ${o.piece}% → ${j.percent}‰/${j.amount}×, piece ${j.piece}%; leaves out ${j.leavesOut.join(", ") || "nothing"}`,
       });
       if (j.percent !== o.percent)
         notes.push(
           `change: Pact: ${name} pays from ${o.percent / 10}% to ${j.percent / 10}% of the quest's zenny.`,
+        );
+      if (j.piece !== o.piece)
+        notes.push(
+          `change: Pact: ${name} pays a piece of equipment from ${o.piece}% to ${j.piece}% of the time.`,
         );
     }
   });
@@ -2271,6 +2450,15 @@ function renderDrawer() {
   }
   if (saveResult) {
     html += `<h3>Saved</h3><p>${saveResult.written.length ? `Wrote ${saveResult.written.map((w) => `<span class="mono">${w}</span>`).join(" and ")}.` : "Nothing to write."} Press <b>Check</b> to rebuild the blob objects and run the tests.</p>`;
+    const removed = Object.entries(saveResult.removed ?? {});
+    if (removed.length) {
+      html += `<p>Deleted: their names still turn up here (code that finds a perk by name, tests, docs):</p><ul>${removed
+        .map(
+          ([n, at]) =>
+            `<li><b>${esc(n)}</b>: ${at.length ? at.map((a) => `<span class="mono">${esc(a)}</span>`).join(", ") : "nowhere"}</li>`,
+        )
+        .join("")}</ul>`;
+    }
     const renamed = Object.entries(saveResult.renamed ?? {});
     if (renamed.length) {
       html += `<p>Renamed: the old names still turn up here (tests, docs, code):</p><ul>${renamed
@@ -2387,6 +2575,16 @@ document.addEventListener("keydown", (e) => {
     $("#pick-banner").hidden = true;
     sel = new Set();
     return render();
+  }
+  const perkSel =
+    sel.size === 1 && [...sel][0].startsWith("p:") ? Number([...sel][0].slice(2)) : -1;
+  if (tab === "perks" && perkSel >= 0 && (e.key === "Delete" || e.key === "Backspace")) {
+    e.preventDefault();
+    return deletePerk(perkSel);
+  }
+  if (tab === "perks" && (e.key === "a" || e.key === "A") && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    return addPerk(perkSel >= 0 ? perkSel : ROOT);
   }
   const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   if (dirs[e.key] && sel.size) {

@@ -443,7 +443,7 @@ static const struct {
     {"Hunted: monsters follow you", 2, 10, NEEDS_ROAM},
     {"Unseen: being noticed fails", 2, 10, NEEDS_SNEAK},
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
-    {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
+    {"Quota: gathers, or no pay", 3, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
     {"Dry: no healing items", 3, 19, NEEDS_BAG},
     {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
@@ -501,19 +501,20 @@ static u32 bars(u32 p) {
 }
 /*
  * Each jackpot's zenny (a percent of the rank's pay, rank_pay), how many
- * times a hard pact's amount of its rare item it gives, and the penalties a
- * window with it leaves out.
+ * times a hard pact's amount of its rare item it gives, the percent of the
+ * time it pays a piece above the quest's stars instead of that item
+ * (jackpot_piece), and the penalties a window with it leaves out.
  */
 static const struct {
   u16 percent;
-  u8 amount;
+  u8 amount, piece;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
-    {500, 3, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
-    {700, 4, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
-    {800, 4, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
-    {1000, 5, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
+    {1000, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
+    {500, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
+    {700, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
+    {800, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
+    {1000, 5, 50, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
@@ -525,7 +526,7 @@ static const struct {
  * the next hit's.
  */
 #define THIRST_FRAMES 60
-#define THIRST_SHARE 10
+#define THIRST_SHARE 8
 
 /* The rewards. */
 enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
@@ -814,14 +815,16 @@ static u8 had_too; /* they're in this card's draw */
 /*
  * Where a card's piece comes from, by weight: those made from the hunted
  * monsters' own parts, those made from the rest of what the quest gives
- * (is_related), or any that fits. On a gathering quest, the cards of the
- * first two pay only what its gathering points give and pieces made from
- * that, never its large monsters' (only_gathered).
+ * (is_related), or, rarely, any that fits. A card that wants the quest's
+ * own and finds none pays something else, never any piece instead. On a
+ * gathering quest, the cards of the first two pay only what its gathering
+ * points give and pieces made from that, never its large monsters'
+ * (only_gathered).
  */
 enum { FROM_ANY, FROM_REST, FROM_PARTS };
 #define PARTS_WEIGHT 70
 #define REST_WEIGHT 30
-#define ANY_WEIGHT 10
+#define ANY_WEIGHT 5
 static u8 from;
 /*
  * A slaying of small monsters (Slay 15 Remobras) pays no piece of its rank's

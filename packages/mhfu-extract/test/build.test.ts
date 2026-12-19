@@ -844,3 +844,25 @@ test("melodies compare as a set of whole melodies, combo order included", () => 
   const longer = { ...wr, duration: "3 mins" };
   assert.notEqual(canonical(spec, [wr], "site", ctx), canonical(spec, [longer], "disc", ctx));
 });
+
+test("armor's key materials compare as part of the recipe and are written with it", () => {
+  const spec = { field: "create_mats", kind: "materials" as const };
+  const ctx = {
+    site: {
+      itemIdOf: (name: string) =>
+        ({ "Azure Rthlos Shl": 565, "Lg Monster Bone": 283 })[name] ?? null,
+      items: new Map([
+        [565, { name: "Azure Rthlos Shl" }],
+        [283, { name: "Lg Monster Bone" }],
+      ]),
+    },
+    spellings: { materialStyle: () => undefined },
+  } as unknown as FieldContext;
+  const shell = { name: "Azure Rthlos Shl", amount: 3, type: "shell", color: "blue" };
+  const bone = { name: "Lg Monster Bone", amount: 2, type: "bone", color: "white" };
+  const disc = [{ ...shell, key: true as const }, bone];
+  // A committed recipe without the key disagrees, so build-data rewrites it.
+  assert.notEqual(canonical(spec, [shell, bone], "site", ctx), canonical(spec, disc, "disc", ctx));
+  assert.equal(canonical(spec, disc, "site", ctx), canonical(spec, disc, "disc", ctx));
+  assert.deepEqual(toSite(spec, disc, { create_mats: [shell, bone] }, ctx), disc);
+});

@@ -66,11 +66,14 @@ test("the built worker loads and patches a disc without Node", async () => {
   // A bare context: none of Node's globals, only these of a browser worker's.
   vm.runInNewContext(code, {
     self,
-    // The worker fetches the build's cover art, which build.mjs copies from the package.
+    // The worker fetches the build's cover art and night music, which build.mjs copies from the package.
     fetch: async (url: string) => {
-      assert.equal(url, "images/ICON0.PNG");
-      const art = readFileSync(new URL(import.meta.resolve("whetstone/assets/ICON0.PNG")));
-      return { ok: true, arrayBuffer: async () => new Uint8Array(art).buffer };
+      const asset = { "images/ICON0.PNG": "ICON0.PNG", "audio/pokke-night.at3": "pokke-night.at3" }[
+        url
+      ];
+      assert.ok(asset, url);
+      const file = readFileSync(new URL(import.meta.resolve(`whetstone/assets/${asset}`)));
+      return { ok: true, arrayBuffer: async () => new Uint8Array(file).buffer };
     },
     FileReaderSync: class {
       readAsArrayBuffer = (slice: ArrayBuffer) => slice;

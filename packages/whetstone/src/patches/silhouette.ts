@@ -27,6 +27,19 @@
  *   memory, with nothing in it jumping elsewhere.
  * - The frame buffer is 16 bits a pixel (5551), so the stencil is one bit. The
  *   list that clears the screen sets it to 0, and nothing else uses it.
+ *
+ * Left-handed mirrors the player's hunter's bones instead (see `docs/hunter.md`):
+ *
+ * - Each frame, in town and in a quest, a loop over the six hunter slots
+ *   (EU 0x088DB338) calls each hunter's skeleton update, `skeleton(hunter)`
+ *   (EU 0x088D2894, from EU 0x088DB370; JP 0x088D51DC from 0x088DDCB8). It
+ *   animates the bones, then works out their matrices from the root down
+ *   (EU 0x088640F8, the model at hunter + 0x80, the hunter's world matrix at
+ *   + 0x10), each bone's 0x250 bytes: model space at +0x90, world at +0xD0,
+ *   the skinning matrix the draw sends the GE at +0x50.
+ * - The weapon's bones hang from those (a hand's or the back's model matrix,
+ *   EU 0x088D3F68), and its hits are where they are (EU 0x088D2B90), so
+ *   mirroring the hunter's moves the weapon and its hits with them.
  */
 import { decodeObjects } from "../blob/link.js";
 import { SILHOUETTE_OBJECTS } from "../blob/silhouette-object.js";
@@ -34,7 +47,15 @@ import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { WhetstoneSettings } from "../settings.js";
 import { PROJECTION_SIGNATURE, findRendererGlobal } from "./hitboxes.js";
 import { prepareIntro } from "./intro.js";
-import { codeSegment, findUnique, hiLo, jalsTo, maskImmediates } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jalsTo,
+  jumpTarget,
+  maskImmediates,
+  maskWord,
+} from "./mips.js";
 
 export type Silhouette = WhetstoneSettings["hud.silhouette"];
 /** In the blob's order, `off` first. */
@@ -48,6 +69,27 @@ export const SILHOUETTES: readonly Silhouette[] = ["off", "white", "blue", "gree
 const LAYER_BUCKETS = [
   [5, 32],
   [6, 8],
+] as const;
+
+/**
+ * The loop over the hunter slots that updates each one's skeleton, with the
+ * call of it at SKELETON_CALL; the same on every disc but the call's target.
+ */
+export const SKELETON_LOOP_WORDS = [
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x00808021, 0x00008821, 0x8e04000c, 0x50800009,
+  0x26310001, 0x8c830004, 0x30630001, 0x0003182b, 0x10600003, 0x00000000, 0x0c000000, 0x00000000,
+  0x26310001, 0x2a230006, 0x1460fff3, 0x26100004,
+] as const;
+const SKELETON_CALL = 14 * 4;
+/**
+ * A hunter's skeleton update: the animation, the aim's turn of the upper body,
+ * then the bones' matrices from the model at hunter + 0x80 and the world matrix
+ * at hunter + 0x10 (`blob/silhouette.c`'s MODEL).
+ */
+export const SKELETON_WORDS = [
+  0x27bdfff0, 0xafbf000c, 0xafb00008, 0x0c000000, 0x00808021, 0x0c000000, 0x02002021, 0x3c023f80,
+  0x44826000, 0x26040080, 0x26050010, 0x46006346, 0x0c000000, 0x46006386, 0x8fbf000c, 0x8fb00008,
+  0x03e00008, 0x27bd0010,
 ] as const;
 
 /** The scene's draw, its first words: `addiu $sp, -0x70` and the registers it saves. */
@@ -142,6 +184,21 @@ export function prepareSilhouette(
   };
 }
 
+/** The call of a hunter's skeleton update in the loop over the hunter slots, or why it can't be found. */
+export function findSkeletonCall(vanillaEboot: Buffer): LoaderCall | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const [loop, skeleton] = findUnique(vanillaEboot, segment, [
+    SKELETON_LOOP_WORDS.map(maskWord),
+    SKELETON_WORDS.map(maskWord),
+  ]);
+  const noMatch = "this EBOOT's hunter skeletons don't match";
+  if (loop == null || skeleton == null) return noMatch;
+  const call = loop + SKELETON_CALL;
+  const word = vanillaEboot.readUInt32LE(segment.offset + (call - segment.vaddr));
+  return jumpTarget(word, call) === skeleton ? { call, target: skeleton } : noMatch;
+}
+
 export const silhouetteObjects = () => decodeObjects(SILHOUETTE_OBJECTS);
 
 export const silhouette: LoaderFeature = {
@@ -153,15 +210,28 @@ export const silhouette: LoaderFeature = {
     const leftHanded = settings["hunter.leftHanded"];
     const found = prepareSilhouette(game.eboot!, setting, leftHanded);
     if (typeof found === "string") return found;
+    // Left-handed's: the hunters' skeleton updates. Without them the silhouette still goes in,
+    // and the in-game Left-handed row doesn't.
+    const skeleton = findSkeletonCall(game.eboot!);
+    const noHand = typeof skeleton === "string" ? skeleton : undefined;
+    if (noHand && setting === "off") return noHand;
     // Left-handed in town: the town HUD's draw gives the hunter, as the welcome window finds it
     // (its call, with its site, so it works whichever of the two takes the call first). Without
-    // it the town's hunter is as the game draws them.
+    // it, Left-handed is for quests: the blob lets go of the hunter a few frames after one ends.
     const town = typeof sites === "string" ? undefined : prepareIntro(game.eboot!, sites, menus);
     const townCall = typeof town === "string" ? undefined : town?.calls[0];
     return {
       ...found,
-      externs: { ...found.externs, rf_silhouette_town: townCall?.target ?? 1 },
-      calls: townCall ? [...found.calls, townCall] : found.calls,
+      externs: {
+        ...found.externs,
+        rf_silhouette_town: townCall?.target ?? 1,
+        rf_silhouette_skeleton: typeof skeleton === "string" ? 1 : skeleton.target,
+      },
+      calls: [
+        ...found.calls,
+        ...(typeof skeleton === "string" ? [] : [skeleton]),
+        ...(townCall ? [townCall] : []),
+      ],
       objects: silhouetteObjects(),
       report: {
         title: leftHanded && setting === "off" ? "Left-handed" : "Hunter silhouette",
@@ -171,16 +241,18 @@ export const silhouette: LoaderFeature = {
             : [
                 `Where something solid hides your hunter in a quest, they show faintly in ${setting}; START → Whetstone → Hunter silhouette changes the color or turns it off.`,
               ]),
-          ...(leftHanded
-            ? [
-                "Your hunter is left-handed, mirrored left to right; START → Whetstone → Left-handed changes it.",
-              ]
-            : []),
+          ...(noHand
+            ? [`Left-handed isn't on this disc (${noHand}).`]
+            : leftHanded
+              ? [
+                  "Your hunter is left-handed, mirrored left to right, and their weapon hits on that side; START → Whetstone → Left-handed changes it.",
+                ]
+              : []),
         ],
         lines: [],
         summary: [
           ...(setting === "off" ? [] : [`Hunter silhouette: ${setting} (change it in game)`]),
-          ...(leftHanded ? ["Left-handed hunter (change it in game)"] : []),
+          ...(leftHanded && !noHand ? ["Left-handed hunter (change it in game)"] : []),
         ].join("; "),
       },
     };

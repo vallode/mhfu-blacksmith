@@ -6,7 +6,7 @@ import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { SAVE, bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
-import { saved } from "./save-data.js";
+import { perkSaveBit } from "./perks-route.js";
 
 const FIND_SPOT = 0x08910000;
 const PICKER = 0x08910100;
@@ -70,7 +70,6 @@ const EXTERNS = {
 };
 
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 /** The reward box: 32 slots of item and amount, 4 bytes each. */
 const BOX = SAVE + 0x390;
 
@@ -200,7 +199,10 @@ function fortune({
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+      {
+        const b = perkSaveBit(k);
+        cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+      }
     }
   };
   const carve = () => cpu.call(hooks.calls[CARVE]!, [QUEST, HUNTER]);

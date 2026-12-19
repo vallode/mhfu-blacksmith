@@ -5,6 +5,7 @@ import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { HUD, bootBlob } from "./game.js";
+import { perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const PAD_READ = 0x0890e120;
@@ -48,7 +49,6 @@ const at = (name: string) => {
   return k;
 };
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = saved("perks");
 
 /** A pointer number to species table: four carves the test knows, and the rest none. */
 function speciesTable() {
@@ -94,7 +94,10 @@ function carves({ rewards = 1 } = {}) {
 
   const own = (name: string) => {
     const k = at(name);
-    cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+    {
+      const b = perkSaveBit(k);
+      cpu.setU32(b.at, (cpu.u32(b.at) | b.mask) >>> 0);
+    }
   };
   /** Registers a spot: its pointer number, kind and carves left; what the count became. */
   const register = (pointer: number, kind = 2, count = 4, call = 0) => {

@@ -121,7 +121,8 @@ can stand in for them. On top:
   table and dropped with the account's last hunter.
 - **Hunter marks** (with `LINK_SECRET`; `src/marks.ts`). A Discord account
   earns marks, small icons Whetstone draws on its hunters' name tags in the
-  Online Gathering Hall in place of the weapon icon. They are the account's
+  Online Gathering Hall in place of the weapon icon, and in the village
+  beside the name. They are the account's
   for good, kept in the links file's `marks` table even when it unlinks every
   hunter. Early Tester goes to every account that links a hunter before
   `EARLY_TESTER_UNTIL` (a date, `2027-01-31`), as the link is made, so
@@ -133,8 +134,10 @@ can stand in for them. On top:
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103), and is answered
-  with the mark of each hunter in the hall who has one, by MAC; at most once
-  a second a connection (`MARKS_ASK_GAP_MS`), as each answer looks its
+  with the mark of each hunter in the hall who has one, by MAC. In the
+  village (`POKKE`) the ask names the MACs whose tags the disc draws, and is
+  answered for those in the village; an ask there that names none isn't. At
+  most once a second a connection (`MARKS_ASK_GAP_MS`), as each answer looks its
   hunters up.
 - **Event quests** (with `EVENT_QUESTS_DIR`; `src/events.ts`). The plain
   quest files (`.mib`, QuestCipher off) in that folder, the first six by

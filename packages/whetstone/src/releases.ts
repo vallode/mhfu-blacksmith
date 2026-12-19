@@ -35,6 +35,56 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.18.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Online: hunter marks get their own art, a scroll for Early Tester, and a second mark, Hall Regular, a tankard for 12 hours in the Online Gathering Halls.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter marks: marks now show on other hunters' name tags in Pokke Village too, left of the name.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter marks: marks now show on hunters' name plates on the left in an online quest.",
+      },
+      {
+        kind: "feature",
+        text: "Hunting Horn rework: FUComplete's rework is now on every disc; notes stay through hits, and swings hit harder.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: on a FUComplete disc, holding the button no longer keeps gathering at an empty point; the hunter now gets up, as on the other discs.",
+      },
+      {
+        kind: "fix",
+        text: "Hall equipment: changing equipment next to another hunter in an online Gathering Hall no longer freezes or crashes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Hide helmet: switching it in an online Gathering Hall no longer freezes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Monster health: online, the gauges now go under the other names and icons.",
+      },
+      {
+        kind: "fix",
+        text: "Online: the Online row now stays on through a visit to the Gathering Hall or Group Training, and the village's online play comes back by itself afterwards.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: it starts in town again after a quest, in the village, House, Farm and kitchen; it had started there only until the first quest after loading the save.",
+      },
+      {
+        kind: "misc",
+        text: "Guild perks: each perk now keeps its own place in the save, so new perks no longer move owned ones.",
+      },
+    ],
+  },
+  {
     version: "2026.12.18",
     savesCarryOver: true,
     changes: [
