@@ -87,6 +87,7 @@ extern u8 *const rf_night_music[];   /* global holding the music object */
 extern const u8 rf_night_play[];     /* play(music, channel, track, volume) */
 extern const u8 rf_night_volume[];   /* volume(music, channel, frames, volume) */
 /* lobby_task's Village -> House and House -> Village door entries' flags. */
+extern const u8 rf_night_mode[];     /* the disc's start for Nighttime, + 1: 1 sometimes, 2 always night, 3 always day */
 extern u8 rf_night_door_a[];
 extern u8 rf_night_door_b[];
 
@@ -362,7 +363,17 @@ static u32 fcmd(u32 op, float v) {
   return (op << 24) | (x.u >> 8);
 }
 
+/* Nighttime, as chosen in game, or the disc's: 1 sometimes, 2 always night, 3 always day. */
+static u32 night_when(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u8 chosen = d ? d->night_when : 0;
+  return chosen && chosen <= 3u ? chosen : (u32)rf_night_mode;
+}
+
 static u32 is_night(void) {
+  u32 when = night_when();
+  if (when == 2u) return 1u;
+  if (when == 3u) return 0u;
   struct rf_save_data *d = rf_save_data();
   return d && d->village_night != 0;
 }
@@ -654,7 +665,7 @@ static void night_doors(void) {
   }
 }
 
-/* Roll a 1-in-3 chance for Pokke Village to be at night next visit. */
+/* Roll a 1-in-3 chance for Pokke Village to be at night next visit (or keep it at night or day, by Nighttime). */
 void rf_village_night_roll(void) {
   struct rf_save_data *d = rf_save_data();
   if (!d) return;
@@ -664,7 +675,8 @@ void rf_village_night_roll(void) {
   x ^= x >> 17;
   x ^= x << 5;
   rng_state = x ? x : 1u;
-  d->village_night = (rng_state % 3u == 0u) ? 1u : 0u;
+  u32 when = night_when();
+  d->village_night = when == 2u ? 1u : when == 3u ? 0u : (rng_state % 3u == 0u) ? 1u : 0u;
   night_doors();
 }
 
@@ -2153,6 +2165,34 @@ static void on_quest_frame(u8 *arg) {
   frame_tick++;
 }
 
+/* --- The START menu's Nighttime --- */
+
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+
+#define WHENS 3
+static const char *const when_names[WHENS] = {"SOMETIMES", "NIGHT", "DAY"};
+
+static u32 when_get(void) { return night_when() - 1u; }
+
+/* A forced night or day is rolled at once, and the doors reload the village's pack for it. */
+static void when_set(u32 c) {
+  struct rf_save_data *d = rf_save_data();
+  if (!d || c >= WHENS) return;
+  d->night_when = (u8)(c + 1u);
+  if (c) rf_village_night_roll();
+  else night_doors();
+}
+
+static const struct rf_setting when_setting = {
+    "Nighttime",
+    "Pokke Village at night, at\nday, or rolled one time in\nthree. It takes hold when the\nvillage loads next: through\na door or back from a quest.",
+    when_names,
+    WHENS,
+    when_get,
+    when_set,
+    RF_GROUP_ACCESS,
+};
+
 void rf_village_night_init(u32 reason, u8 *save) {
   (void)reason;
   game_save = save;
@@ -2168,6 +2208,7 @@ void rf_village_night_init(u32 reason, u8 *save) {
   fly_lit = 0u;
   fly_frame = 0xffffffffu;
   fly_view_frame = 0xffffffffu;
+  if (rf_add_setting) rf_add_setting(&when_setting);
   rf_on(RF_HOOK_MENU, on_menu);
   rf_on(RF_HOOK_QUEST_FRAME, on_quest_frame);
 }

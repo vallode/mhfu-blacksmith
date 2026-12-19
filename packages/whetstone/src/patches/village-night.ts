@@ -358,20 +358,47 @@ export function findVillageNightDoors(game: GameData): HouseDoors | string {
 
 export const villageNightObjects = () => decodeObjects(VILLAGE_NIGHT_OBJECTS);
 
+/** Nighttime's choices, in the order of the extern (+ 1) and the save's byte. */
+const NIGHT_WHENS = ["random", "night", "day"] as const;
+
 /**
  * `school`: whether arcade_task's picture load was found and hooked; `music`:
  * whether the stage music's calls were.
+ * `off`: the option is off, so the night starts as day and only the window turns it on.
  */
-export function villageNightReport(school: boolean, music: boolean): Report {
+export function villageNightReport(
+  school: boolean,
+  music: boolean,
+  when: (typeof NIGHT_WHENS)[number] = "random",
+  off = false,
+): Report {
+  const look =
+    "under a midnight sky with dark fog, cool moonlight and warm pools of firelight on the snow; hunters and villagers are lit by the three nearest fires and lanterns, each flickering on its own.";
+  const first =
+    when === "night"
+      ? `Pokke Village is always at night, ${look}`
+      : when === "day"
+        ? off
+          ? "Pokke Village starts at day, as in the game."
+          : "Pokke Village is always at day, whatever the save says about the night."
+        : `After saving in bed or returning from a quest, Pokke Village has a 1-in-3 chance to appear at night ${look}`;
   return {
     title: "Pokke Village at night",
-    summary: "Pokke Village at night: random chance after resting in bed or finishing a quest",
+    summary:
+      when === "random"
+        ? "Pokke Village at night: random chance after resting in bed or finishing a quest"
+        : `Pokke Village at night: always ${when}`,
     notes: [
-      "After saving in bed or returning from a quest, Pokke Village has a 1-in-3 chance to appear at night under a midnight sky with dark fog, cool moonlight and warm pools of firelight on the snow; hunters and villagers are lit by the three nearest fires and lanterns, each flickering on its own.",
+      first,
+      "START → Whetstone → Nighttime switches it in game: sometimes, always night or always day. It takes hold when the village loads next.",
       ...(music
         ? ["No music plays in Pokke Village at night, only the fires, the wind and the villagers."]
         : []),
-      "By night the Village and House doors load each stage's own map pack, so the Hunter's House stays warm indoors and sleeping in bed can shift Pokke Village between day and night when you step outside. By day they share one, as they do without Whetstone.",
+      when === "random"
+        ? "By night the Village and House doors load each stage's own map pack, so the Hunter's House stays warm indoors and sleeping in bed can shift Pokke Village between day and night when you step outside. By day they share one, as they do without Whetstone."
+        : when === "night"
+          ? "By night the Village and House doors load each stage's own map pack, so the Hunter's House stays warm indoors."
+          : "By day the Village and House doors share one map pack, as they do without Whetstone.",
     ],
     lines: [
       {
@@ -406,6 +433,7 @@ export function villageNightReport(school: boolean, music: boolean): Report {
 export const villageNight: LoaderFeature = {
   title: "Pokke Village at night",
   on: (settings) => settings["village.night"],
+  inGame: true,
   prepare: ({ game, settings, sites, menus }) => {
     if (!game.eboot) return "no EBOOT on this disc";
     const initPac = findInitStagePac(game.lobbyTask);
@@ -447,6 +475,8 @@ export const villageNight: LoaderFeature = {
       );
     }
 
+    // Nighttime starts as Sometimes, or as day with the night off; the window changes it.
+    const when = settings["village.night"] ? "random" : "day";
     const doorAt = (i: number) => (game.lobbyTask.ovl.loadBase + doors.flagOffsets[i]!) >>> 0;
     return {
       externs: {
@@ -463,12 +493,19 @@ export const villageNight: LoaderFeature = {
         rf_night_music: typeof music === "string" ? 0 : music.music,
         rf_night_play: typeof music === "string" ? 5 : music.calls[0]!.target,
         rf_night_volume: typeof music === "string" ? 6 : music.volume,
+        // Where Nighttime starts, + 1: an extern's address is never 0 (`blob/village-night.c`).
+        rf_night_mode: NIGHT_WHENS.indexOf(when) + 1,
         rf_night_door_a: doorAt(0),
         rf_night_door_b: doorAt(1),
       },
       calls,
       objects: villageNightObjects(),
-      report: villageNightReport(typeof school !== "string", typeof music !== "string"),
+      report: villageNightReport(
+        typeof school !== "string",
+        typeof music !== "string",
+        when,
+        !settings["village.night"],
+      ),
     };
   },
 };
