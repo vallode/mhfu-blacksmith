@@ -128,7 +128,7 @@
 #define UNIT_Y 0x204             /* f32 */
 #define UNIT_Z 0x208             /* f32 */
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
-#define UNIT_TYPE 0x1e8          /* u8: a monster's emID, or TYPE_COMRADE */
+#define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
 #define UNIT_KIND 0x1e9          /* u8: 0 for hunters and Comrades */
 #define UNIT_SCALE 0x220         /* f32: the model's size */
