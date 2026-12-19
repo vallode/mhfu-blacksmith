@@ -44,7 +44,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "feature",
-        text: "New pact: Blind: your HUD is hidden for the whole quest, until it's over.",
+        text: "New pact: Blind: your HUD is hidden.",
       },
       {
         kind: "feature",
@@ -52,7 +52,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "feature",
-        text: "Nighttime: START → Whetstone → Accessibility keeps Pokke Village at night or at day for good, not only rolled one time in three.",
+        text: "Nighttime: START → Whetstone → Accessibility keeps Pokke Village at night or at day for good.",
       },
       {
         kind: "feature",
@@ -60,19 +60,11 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "feature",
-        text: 'Pokke Village at night: the village and the Hunter\'s House now have their own night music, "Pokke Night".',
-      },
-      {
-        kind: "feature",
-        text: "Vallode, the bird: a small bird now sits on a fence post in Pokke Village and talks when you press the confirm button beside it.",
+        text: 'Pokke Village at night: the village and the Hunter\'s House now have their own night music, "Pokke Night". Thank you Heddy!',
       },
       {
         kind: "change",
         text: "Guild perks: the Field Guides are gone; their Guild Points are given back.",
-      },
-      {
-        kind: "change",
-        text: "Guild perks: the Bestiary's monster islands are scattered across the sea.",
       },
       {
         kind: "change",
@@ -84,7 +76,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "change",
-        text: "Pact: Bloodthirst heals more, an eighth of the health your hits take off a large monster instead of a tenth.",
+        text: "Pact: Bloodthirst heals more, 1/8th instead of 1/10th",
       },
       {
         kind: "change",
@@ -133,7 +125,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "fix",
-        text: "Elite monsters: an elite you chase into another area no longer goes back and forth between two areas; one already on its way out when you catch up stays to fight, and one that walked off waits longer for you to follow.",
+        text: "Elite monsters: an elite you chase into another area no longer goes back and forth between two areas.",
       },
       {
         kind: "fix",
