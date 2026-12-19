@@ -103,8 +103,10 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 #define SPARE 64
 /* How far from where it's looked for a model may be the same one, when what it draws has changed. */
 #define NEAR 100.0f
-/* What a turn counts for beside a distance, in telling models at one place apart: units a unit of an axis. */
-#define TURN 100.0f
+/* What a turn counts for beside a distance, in telling models apart: units a radian, near enough. */
+#define TURN 20.0f
+/* What drawing something else counts for beside a distance, in units squared: it only tells apart models at one place. */
+#define UNLIKE 1.0f
 /* How far ahead in P a draw of L is looked for, when the two part ways. */
 #define LOOK 64
 /* The jumps of one list: its layers, with room. */
@@ -368,6 +370,12 @@ static u32 w24(u32 w, float f) {
 
 static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
+static float sqrt_f(float x) {
+  float r;
+  __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(x));
+  return r;
+}
+
 /*
  * One 3x4 matrix of P and L, twelve words in a row in each. L's go halfway
  * to P's and P's take L's own, to put back afterwards, unless the two are too
@@ -471,11 +479,33 @@ static void still(const struct model *mine) {
 }
 
 /*
+ * How far a model of P is from `at`, where one of L would have been: the
+ * distance squared, and each axis's turn, whatever its length. A model can
+ * be scaled thousands of times (the Felyne Kitchen's chicks are), and squash
+ * as it moves, which is no turn.
+ */
+static float apart(const u32 *world, const float *at) {
+  float d[3], far;
+  for (u32 k = 0; k < 3; k++) d[k] = f24(world[9 + k]) - at[9 + k];
+  far = dot(d, d);
+  for (u32 k = 0; k < 9; k += 3) {
+    const float a[3] = {f24(world[k]), f24(world[k + 1]), f24(world[k + 2])};
+    const float lengths = dot(a, a) * dot(at + k, at + k);
+    /* Two unit axes this far apart: the angle between them squared, near enough. */
+    if (lengths > 0.0f) far += (2.0f - 2.0f * dot(a, at + k) / sqrt_f(lengths)) * (TURN * TURN);
+  }
+  return far;
+}
+
+/*
  * L's draws against P's. A tagged model of L is a model of P with its tag,
  * wherever P drew it. Several can have one tag, so of those not yet paired
  * it's the nearest, in place and in turn, to where L's would have been in P
- * had it stood still, among the ones that draw what it draws; or, when none
- * does, one within `NEAR` of there. Its draws are looked for among that
+ * had it stood still. What it draws only tells apart models at one place
+ * (scenery under one matrix): the Felyne Kitchen's chicks share a tag and
+ * each draws one of a few meshes as it moves, so another chick drawing this
+ * one's mesh isn't it. One that draws something else is taken only within
+ * `NEAR` of there. Its draws are looked for among that
  * model's alone. A model with none, or one too far from its own to be one
  * movement, is taken to have stood still, so it moves with the camera as the
  * rest do. The loose draws go in turn: one that isn't P's next is looked for
@@ -490,27 +520,19 @@ static void blend(struct walked *p, const struct walked *l) {
     float at[12];
     struct model *was = 0;
     float least = 0.0f;
-    u32 alike = 0;
     before(at, mine->world);
     for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
       struct model *m = &p->models[q - 1];
       if (m->tag != mine->tag || m->taken) continue;
       const u32 like =
           m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
-      if (alike && !like) continue;
-      float d[3], far, turn = 0.0f;
+      float d[3];
       for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
-      far = dot(d, d);
-      if (!like && far > NEAR * NEAR) continue;
-      for (u32 k = 0; k < 9; k++) {
-        const float t = f24(m->world[k]) - at[k];
-        turn += t * t;
-      }
-      far += turn * (TURN * TURN);
-      if (was && like == alike && far >= least) continue;
+      if (!like && dot(d, d) > NEAR * NEAR) continue;
+      const float far = apart(m->world, at) + (like ? 0.0f : UNLIKE);
+      if (was && far >= least) continue;
       was = m;
       least = far;
-      alike = like;
     }
     if (!was) {
       still(mine);
