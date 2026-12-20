@@ -20,21 +20,24 @@ import { findGhostNet, netExterns } from "./village-ghosts.js";
 
 const TITLE = "Signal bars";
 
-const report = (applied: boolean): Report => ({
+const report = (applied: boolean, on: boolean): Report => ({
   title: TITLE,
-  notes: [
-    applied
-      ? "In an online quest, each hunter's connection to Whetstone's server shows as three bars in place of the weapon icon on their name plate."
-      : "Not on this disc: the code loader isn't on it.",
-  ],
+  notes: applied
+    ? [
+        "In an online quest, each hunter's connection to Whetstone's server shows as three bars in place of the weapon icon on their name plate.",
+        `It starts ${on ? "on" : "off"}; START → Whetstone → Signal bars switches it.`,
+      ]
+    : ["Not on this disc: the code loader isn't on it."],
   lines: [],
-  summary: applied ? TITLE : `${TITLE}: not applied`,
+  summary: applied ? `${TITLE}: ${on ? "on" : "off"} (switch it in game)` : `${TITLE}: not applied`,
 });
 
 export const signalBars: LoaderFeature = {
   title: TITLE,
   on: (settings) => settings["online.signal"] && settings["online.play"],
-  prepare: ({ game, sites }) => {
+  inGame: true,
+  prepare: ({ game, settings, sites }) => {
+    if (!settings["online.play"]) return "Online is off";
     if (typeof sites === "string") return sites;
     const who = findWho(game);
     if (typeof who === "string") return who;
@@ -48,6 +51,7 @@ export const signalBars: LoaderFeature = {
       objects: decodeObjects(SIGNAL_BARS_OBJECTS),
       externs: {
         rf_fill: text.rf_fill!,
+        rf_signal_mode: Number(settings["online.signal"]) + 1,
         sceKernelGetSystemTimeLow: time,
         ...netExterns(net),
         ...who.externs,
@@ -60,7 +64,7 @@ export const signalBars: LoaderFeature = {
           siteWhenShared: true,
         },
       ],
-      finish: report,
+      finish: (applied) => report(applied, settings["online.signal"]),
     };
   },
 };
