@@ -13,7 +13,6 @@ import {
   linkBlob,
   type TownBank,
 } from "../src/blob/link.js";
-import { VILLAGE_GHOSTS_OBJECTS } from "../src/blob/village-ghosts-object.js";
 import { OverlaySource, PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import {
@@ -30,25 +29,14 @@ import {
   townRoom,
 } from "../src/patches/town-bank.js";
 import { BLOB, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./game.js";
+import { AT, CALL, IO, READY, REGION, ROOM, bootGhosts } from "./ghosts-boot.js";
 import { realDisc, type Region } from "./real-discs.js";
 import { syntheticGame } from "./synthetic-game.js";
 import { TOWN_TEST_OBJECTS } from "./town-test-object.js";
 
 /** EU's: overlay region 1, where lobby_task ends, and game_sub's base. */
-const REGION = 0x09a5f200;
-const AT = 0x09b23b40;
-const ROOM = 0x09c19000 - AT;
 const GAME_SUB = 0x09c19000;
-const READY = 0x0890dd9c;
-const CALL = 0x08890248;
 const OTHER = 0x0890e100; // another game function hook 8 takes
-const IO = {
-  sceIoOpen: 0x0890de90,
-  sceIoRead: 0x0890de60,
-  sceIoClose: 0x0890de70,
-  sceKernelDcacheWritebackAll: 0x0890e070,
-  rf_town_lseek: 0x0890de98,
-};
 const TABLE = Buffer.from([9, 1, 2, 3, 40, 5, 6, 7]);
 const TOWN = { at: AT, room: ROOM, tables: { rf_test_table: TABLE } } satisfies TownBank;
 const TOUCH_BASE = 9 + 40 + 7; // the table's first byte, the byte rf_test_ref points at, rf_test_resident
@@ -413,26 +401,9 @@ const G = {
 const OWN_STAGE = 0x8b;
 
 test("the village ghosts touch the bank only while it's ready", () => {
-  const objects = decodeObjects(VILLAGE_GHOSTS_OBJECTS);
   const externs: Record<string, number> = { rf_net_online: 0x10 };
-  const tables = { rf_ghost_meshes: Buffer.alloc(0x200), rf_ghost_gear: Buffer.alloc(0x400) };
-  let g: ReturnType<typeof bootBlob> | undefined;
-  for (let k = 0; !g; k++) {
-    try {
-      g = bootBlob({
-        objects,
-        externs: { ...IO, rf_town_region: REGION, rf_overlay_ready: READY, ...externs },
-        town: { at: AT, room: ROOM, tables },
-        hooks: { calls: [{ call: CALL, target: READY }] },
-      });
-    } catch (e) {
-      const name = /(\S+) is undefined/.exec(String(e))?.[1];
-      if (!name || k > 200) throw e;
-      externs[name] = G.ext + k * 0x40;
-    }
-  }
+  const g = bootGhosts(externs, G.ext);
   const { cpu, blob, symbol } = g;
-  for (const at of Object.values(externs)) if (at >= 0x08000000) cpu.native.set(at, () => 0);
   cpu.native.set(READY, () => 0);
   cpu.native.set(IO.sceIoOpen, () => 3);
   cpu.native.set(IO.rf_town_lseek, () => 0);

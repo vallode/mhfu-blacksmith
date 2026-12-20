@@ -1,0 +1,133 @@
+// Linking to Discord's window (blob/link.c): an entered sequence is sent again
+// while it waits, and a late LINKED is still taken.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeObjects } from "../src/blob/link.js";
+import { BUTTON, SAVE, bootBlob } from "./game.js";
+import { LINK_ALONE_TEST_OBJECTS } from "./link-alone-test-object.js";
+import { saved } from "./save-data.js";
+
+const MAGIC = 0x314b4e4c; // 'LNK1'
+const ENTER = 6;
+const LINKED = 7;
+const WRONG = 8;
+const HEADER = 8;
+const ANSWER_WAIT = 300;
+const RESEND_EVERY = 60;
+/** What link.c calls of village-ghosts.c's and menu.c's, as natives. */
+const NATIVES = {
+  rf_ghost_online_now: 0x08900000,
+  rf_ghost_to_beacon: 0x08900010,
+  rf_ghost_own_mac: 0x08900020,
+  rf_ghost_save_name: 0x08900030,
+  rf_add_setting: 0x08900040,
+  rf_menu_panel: 0x08900050,
+  rf_window: 0x08900060,
+};
+const MAC = 0x09a50000;
+const PACKET = 0x09a40000;
+const SEQUENCE = [BUTTON.up, BUTTON.right, BUTTON.down, BUTTON.left, BUTTON.up, BUTTON.up];
+
+function linkWindow() {
+  let online = true;
+  const g = bootBlob({ objects: decodeObjects(LINK_ALONE_TEST_OBJECTS), externs: NATIVES });
+  const { cpu, arg } = g;
+  const sent: Buffer[] = [];
+  let setting = 0;
+  let panel = 0;
+  cpu.native.set(NATIVES.rf_ghost_online_now, () => (online ? 1 : 0));
+  cpu.native.set(NATIVES.rf_ghost_to_beacon, () => {
+    sent.push(cpu.bytes(arg(0), arg(1)));
+    return online ? 1 : 0;
+  });
+  cpu.native.set(NATIVES.rf_ghost_own_mac, () => MAC);
+  cpu.native.set(NATIVES.rf_ghost_save_name, () => 0);
+  cpu.native.set(NATIVES.rf_add_setting, () => {
+    setting = arg(0);
+    return 0;
+  });
+  cpu.native.set(NATIVES.rf_menu_panel, () => {
+    panel = arg(0);
+    return 0;
+  });
+  g.init(0, SAVE);
+  cpu.call(g.symbol("rf_link_init"), []);
+  assert.ok(setting, "the row is added");
+  const frame = () => cpu.call(g.symbol("rf_link_frame"), []);
+  /** Opens the window and presses the six buttons. */
+  const enter = () => {
+    cpu.call(cpu.u32(setting + 0x14), [1]); // the row's set
+    assert.ok(panel, "the window opens");
+    for (const button of SEQUENCE) cpu.call(cpu.u32(panel + 4), [button]);
+  };
+  const answer = (type: number, body: number[]) => {
+    const packet = Buffer.alloc(HEADER + 16 + 16 + 32);
+    packet.writeUInt32LE(MAGIC, 0);
+    packet[4] = type;
+    Buffer.from(body).copy(packet, HEADER);
+    cpu.write(PACKET, packet);
+    cpu.call(g.symbol("rf_link_packet"), [PACKET, packet.length]);
+  };
+  /** The window's buttons: whether START, the one that closes it while it checks, would close it. */
+  const closesOnStart = () => cpu.call(cpu.u32(panel + 4), [BUTTON.start]) !== 0;
+  const id = () => [...cpu.bytes(saved("discord_id"), 16)];
+  const goOffline = () => (online = false);
+  return { frame, enter, answer, sent, id, closesOnStart, goOffline };
+}
+
+test("the entered sequence goes out once, then again every RESEND_EVERY frames until its answer", () => {
+  const w = linkWindow();
+  w.frame(); // Online on
+  w.enter();
+  assert.equal(w.sent.length, 1);
+  const first = w.sent[0]!;
+  assert.equal(first.readUInt32LE(0), MAGIC);
+  assert.equal(first[4], ENTER);
+  assert.deepEqual([...first.subarray(HEADER, HEADER + 6)], [4, 5, 6, 7, 4, 4]);
+  for (let k = 1; k < RESEND_EVERY; k++) w.frame();
+  assert.equal(w.sent.length, 1, "not before RESEND_EVERY frames");
+  w.frame();
+  assert.equal(w.sent.length, 2);
+  assert.deepEqual(w.sent[1], first, "the same packet");
+  w.answer(WRONG, [3]);
+  for (let k = 0; k < 2 * RESEND_EVERY; k++) w.frame();
+  assert.equal(w.sent.length, 2, "nothing more once it's answered");
+});
+
+test("past ANSWER_WAIT it stops sending, and a LINKED that comes late is still taken", () => {
+  const w = linkWindow();
+  w.frame();
+  w.enter();
+  for (let k = 0; k <= ANSWER_WAIT; k++) w.frame();
+  const copies = w.sent.length;
+  assert.equal(copies, 1 + Math.floor(ANSWER_WAIT / RESEND_EVERY));
+  for (let k = 0; k < 2 * RESEND_EVERY; k++) w.frame();
+  assert.equal(w.sent.length, copies, "no answer: no more copies");
+  const id = Array.from({ length: 16 }, (_, k) => 0x40 + k);
+  w.answer(LINKED, id);
+  assert.deepEqual(w.id(), id, "the save keeps the hunter's ID");
+});
+
+test("a LINKED that answers nothing this game sent is ignored", () => {
+  const w = linkWindow();
+  w.frame();
+  w.answer(
+    LINKED,
+    Array.from({ length: 16 }, (_, k) => 0x40 + k),
+  );
+  assert.deepEqual(w.id(), new Array(16).fill(0));
+});
+
+test("a copy that can't be sent is let go; the window waits out ANSWER_WAIT all the same", () => {
+  const w = linkWindow();
+  w.frame();
+  w.enter();
+  w.goOffline();
+  for (let k = 0; k < ANSWER_WAIT; k++) w.frame();
+  assert.equal(w.closesOnStart(), true, "still checking: START cancels");
+  w.frame();
+  assert.equal(w.closesOnStart(), true, "no answer: START closes it");
+  const id = Array.from({ length: 16 }, (_, k) => 0x40 + k);
+  w.answer(LINKED, id);
+  assert.deepEqual(w.id(), id);
+});

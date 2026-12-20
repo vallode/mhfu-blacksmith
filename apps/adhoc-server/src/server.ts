@@ -370,6 +370,23 @@ export async function startServer(options: ServerOptions, heir = false): Promise
   const ctl = net.createServer(accept("ctl"));
   const po = net.createServer(accept("po"));
 
+  /**
+   * An HTTP handler's throw (a bug, a SQLite write that fails) would end the
+   * process, and every player's session: the request alone fails instead, a
+   * 500, counted and logged as the hub's own (`Hub.failed`).
+   */
+  const guarded =
+    (handler: http.RequestListener): http.RequestListener =>
+    (req, res) => {
+      try {
+        handler(req, res);
+      } catch (error) {
+        hub.failed(error, undefined, `http ${req.url ?? "?"}`);
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      }
+    };
+
   let stats: http.Server | undefined;
   let monitor: Monitor | undefined;
   let history: HistoryFile | undefined;
@@ -443,90 +460,95 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       },
     });
 
-    stats = http.createServer((req, res) => {
-      if (req.method !== "GET") {
-        res.writeHead(405).end();
-        return;
-      }
-      if (req.url === "/stats") {
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(statsJson()));
-        return;
-      }
-      if (req.url === "/") {
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.setHeader("Cache-Control", "no-store");
-        res.end(DASHBOARD_HTML);
-        return;
-      }
-      if (req.url === "/events") {
-        // Server-sent events: the history once, then each second's sample.
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-store",
-          Connection: "keep-alive",
-        });
-        const send = eventSender(res, options.eventsOutLimit);
-        send("hello", {
-          release: options.release,
-          startedAt,
-          everyMs,
-          ...monitor!.history(),
-          live: live(Date.now()),
-        });
-        const unsubscribe = monitor!.subscribe((sample) => {
-          if (!send("sample", { sample, live: live(sample.at) })) unsubscribe();
-        });
-        res.on("close", unsubscribe);
-        return;
-      }
-      res.writeHead(404).end();
-    });
+    stats = http.createServer(
+      guarded((req, res) => {
+        if (req.method !== "GET") {
+          res.writeHead(405).end();
+          return;
+        }
+        if (req.url === "/stats") {
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(statsJson()));
+          return;
+        }
+        if (req.url === "/") {
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(DASHBOARD_HTML);
+          return;
+        }
+        if (req.url === "/events") {
+          // Server-sent events: the history once, then each second's sample.
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-store",
+            Connection: "keep-alive",
+          });
+          const send = eventSender(res, options.eventsOutLimit);
+          send("hello", {
+            release: options.release,
+            startedAt,
+            everyMs,
+            ...monitor!.history(),
+            live: live(Date.now()),
+          });
+          const unsubscribe = monitor!.subscribe((sample) => {
+            if (!send("sample", { sample, live: live(sample.at) })) unsubscribe();
+          });
+          res.on("close", unsubscribe);
+          return;
+        }
+        res.writeHead(404).end();
+      }),
+    );
   }
 
   // Anyone may ask, so it says little and holds few connections, briefly.
   let status: http.Server | undefined;
   if (options.statusPort !== undefined) {
-    status = http.createServer((req, res) => {
-      res.shouldKeepAlive = false;
-      const api = API_PATHS.has(req.url ?? "") || BOARD_PATHS.has(req.url ?? "");
-      if (req.method === "POST" && linker && api) {
-        const path = req.url!;
-        readBody(req, MAX_BODY).then(
-          (body) => {
-            if (body === undefined) return void res.writeHead(413).end();
-            const header = req.headers[SIGNATURE_HEADER];
-            const signed = verify(
-              options.linkSecret!,
-              typeof header === "string" ? header : undefined,
-              "POST",
-              path,
-              body,
-              Math.floor(Date.now() / 1000),
-            );
-            if (!signed) {
-              // The bot shows any failure as the server not answering: a wrong secret or a clock off.
-              options.log?.(`api ${path}: refused, bad signature`);
-              return void res.writeHead(401).end();
-            }
-            const reply = BOARD_PATHS.has(path)
-              ? handleBoards(statsStore!, store!, path, body, Date.now())
-              : handleApi(linker!, path, body, live, marks);
-            if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
-            res.writeHead(reply.status, { "Content-Type": "application/json" });
-            res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
-          },
-          () => res.writeHead(400).end(),
-        );
-        return;
-      }
-      if (req.method !== "GET" || req.url !== "/status") {
-        res.writeHead(404).end();
-        return;
-      }
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify(hub.counts()));
-    });
+    status = http.createServer(
+      guarded((req, res) => {
+        res.shouldKeepAlive = false;
+        const api = API_PATHS.has(req.url ?? "") || BOARD_PATHS.has(req.url ?? "");
+        if (req.method === "POST" && linker && api) {
+          const path = req.url!;
+          readBody(req, MAX_BODY).then(
+            (body) =>
+              guarded(() => {
+                if (body === undefined) return void res.writeHead(413).end();
+                const header = req.headers[SIGNATURE_HEADER];
+                const signed = verify(
+                  options.linkSecret!,
+                  typeof header === "string" ? header : undefined,
+                  "POST",
+                  path,
+                  body,
+                  Math.floor(Date.now() / 1000),
+                );
+                if (!signed) {
+                  // The bot shows any failure as the server not answering: a wrong secret or a clock off.
+                  options.log?.(`api ${path}: refused, bad signature`);
+                  return void res.writeHead(401).end();
+                }
+                const reply = BOARD_PATHS.has(path)
+                  ? handleBoards(statsStore!, store!, path, body, Date.now())
+                  : handleApi(linker!, path, body, live, marks);
+                if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
+                res.writeHead(reply.status, { "Content-Type": "application/json" });
+                res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
+              })(req, res),
+            () => res.writeHead(400).end(),
+          );
+          return;
+        }
+        if (req.method !== "GET" || req.url !== "/status") {
+          res.writeHead(404).end();
+          return;
+        }
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(hub.counts()));
+      }),
+    );
     status.maxConnections = 64;
     status.setTimeout(5000, (socket) => socket.destroy());
   }

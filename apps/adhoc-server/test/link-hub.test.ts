@@ -1093,3 +1093,96 @@ test("a RELEASE_ASK is answered from the beacon, linked or not, once a second a 
   bare.data(b.po, pdp(BEACON_BSSID, 20100, releaseAsk("2026.12.16")));
   assert.equal(b.po.take().length, 0, "no releases on the hub");
 });
+
+// A bug's throw on the way in (Hub.failed): counted, logged, and only its own connection dropped.
+
+test("a throw while a packet is handled drops that connection alone, and is counted and logged", () => {
+  const { store, linker } = makeLinker();
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, linker, log: (line) => lines.push(line) });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  a.ctl.take();
+  b.ctl.take();
+  const get = store.get.bind(store);
+  store.get = () => {
+    throw new Error("database is locked");
+  };
+  const id = Uint8Array.from({ length: ID_LEN }, (_, k) => 0x11 + k);
+  assert.doesNotThrow(() => hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hello(id))));
+  assert.equal(hub.totals.errors, 1);
+  assert.equal(a.po.closedWith, "server error");
+  assert.ok(
+    lines.some((line) => /^error from po 020000000001: Error: database is locked\n/.test(line)),
+  );
+  assert.equal(a.ctl.closedWith, undefined, "the player's other connections go on");
+
+  store.get = get;
+  hub.data(b.po, pdp(BEACON_BSSID, LINK_PORT, hello(id)));
+  assert.equal(datagrams(b.po.take())[0]!.payload[4], FORGET, "the others are still answered");
+  assert.equal(hub.totals.errors, 1);
+});
+
+test("a control connection whose drop throws too is still let go of", () => {
+  const lines: string[] = [];
+  const hub = new Hub({
+    flushMs: 0,
+    log: (line) => {
+      if (line.startsWith("login ") || line.startsWith("logout ")) throw new Error(`log: ${line}`);
+      lines.push(line);
+    },
+  });
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  assert.doesNotThrow(() => hub.data(ctl, login(mac(1), "P1")));
+  assert.equal(hub.totals.errors, 1);
+  assert.equal(ctl.closedWith, "server error");
+  assert.equal(hub.stats().connections, 0);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /^error from ctl 020000000001: Error: log: login /);
+  // What comes after it is ignored, as from any closed connection.
+  assert.doesNotThrow(() => hub.data(ctl, connect("POKKE")));
+  assert.equal(hub.totals.errors, 1);
+});
+
+test("a throw as a connection closes, or is swept, is caught", () => {
+  let now = 0;
+  const lines: string[] = [];
+  const hub = new Hub({
+    flushMs: 0,
+    now: () => now,
+    log: (line) => {
+      if (line.startsWith("logout ")) throw new Error("log failed");
+      lines.push(line);
+    },
+  });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  assert.doesNotThrow(() => hub.closed(a.ctl));
+  assert.equal(hub.totals.errors, 1);
+  now += 10 * 60_000;
+  assert.doesNotThrow(() => hub.sweep());
+  assert.equal(hub.totals.errors, 2);
+  assert.equal(b.ctl.closedWith, "server error");
+  assert.equal(lines.filter((line) => line.startsWith("error from ctl")).length, 2);
+});
+
+test("a throw in a timer's callback is caught and counted", () => {
+  const timers: (() => void)[] = [];
+  const lines: string[] = [];
+  const hub = new Hub({
+    flushMs: 0,
+    setTimer: (fn) => timers.push(fn),
+    clearTimer: () => {},
+    log: (line) => {
+      if (line.startsWith("relay from ")) throw new Error("log failed");
+      lines.push(line);
+    },
+  });
+  const po = new FakeLink();
+  hub.open("po", po); // no init: its timer kicks it
+  assert.equal(timers.length, 1);
+  assert.doesNotThrow(() => timers[0]!());
+  assert.equal(hub.totals.errors, 1);
+  assert.match(lines[0]!, /^error: Error: log failed/);
+});

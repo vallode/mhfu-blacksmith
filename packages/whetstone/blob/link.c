@@ -50,6 +50,13 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET, ENTER, LINKED, WRONG };
  * entry is in by then), and again at each later mark until the server answers. */
 static const u16 hello_at[] = {60, 240, 600};
 #define ANSWER_WAIT 300 /* frames an entered sequence waits for its answer */
+/*
+ * ... sending it again this often meanwhile: a socket that broke or a buffer
+ * that overflowed loses a packet. The server answers a copy as it did the
+ * first: the same LINKED, or a WRONG that costs no second try
+ * (apps/adhoc-server/src/link.ts, RESENT_MS).
+ */
+#define RESEND_EVERY 60
 
 static struct rf_save_data *data;
 static u32 frames;     /* while Online is on */
@@ -110,6 +117,8 @@ static u8 presses[PRESSES];
 static u32 pressed;
 static u32 tries_left; /* from the last WRONG, shown until the next press; 0 for none */
 static u32 sent_at;
+/* The ENTER sent, for its copies. */
+static u32 sent[(RF_LINK_HEADER + 8 + ID_LEN + NAME_WORDS * 2) / 4];
 
 /* The buttons a sequence is made of, by the number the server knows them by. */
 static const u16 masks[8] = {RF_BUTTON_TRIANGLE, RF_BUTTON_CIRCLE, RF_BUTTON_CROSS,
@@ -130,14 +139,13 @@ static const char *confirm_glyph(void) {
 }
 
 static void enter(void) {
-  u32 out[(RF_LINK_HEADER + 8 + ID_LEN + NAME_WORDS * 2) / 4];
-  u8 *p = (u8 *)out;
+  u8 *p = (u8 *)sent;
   rf_link_header(p, ENTER);
   copy(p + RF_LINK_HEADER, presses, PRESSES);
   p[RF_LINK_HEADER + 6] = p[RF_LINK_HEADER + 7] = 0;
   copy(p + RF_LINK_HEADER + 8, data->discord_id, ID_LEN);
   rf_ghost_save_name((u16 *)(p + RF_LINK_HEADER + 8 + ID_LEN));
-  if (!rf_ghost_to_beacon(out, sizeof out)) {
+  if (!rf_ghost_to_beacon(sent, sizeof sent)) {
     state = OFFLINE;
     return;
   }
@@ -312,7 +320,11 @@ void rf_link_frame(void) {
     hello();
     hellos++;
   }
-  if (state == CHECKING && frames - sent_at > ANSWER_WAIT) state = NO_ANSWER;
+  if (state == CHECKING) {
+    const u32 waited = frames - sent_at;
+    if (waited > ANSWER_WAIT) state = NO_ANSWER;
+    else if (waited % RESEND_EVERY == 0) rf_ghost_to_beacon(sent, sizeof sent);
+  }
 }
 
 /* Online went off: the name comes again with the next proof. */
@@ -346,8 +358,8 @@ void rf_link_packet(const u8 *in, u32 size) {
     }
     return;
   case LINKED:
-    /* Only the answer to a sequence this game just sent. */
-    if (state != CHECKING || size < RF_LINK_HEADER + ID_LEN + KEY_LEN + DISCORD_NAME) return;
+    /* Only the answer to a sequence this game just sent, late or not. */
+    if ((state != CHECKING && state != NO_ANSWER) || size < RF_LINK_HEADER + ID_LEN + KEY_LEN + DISCORD_NAME) return;
     copy(data->discord_id, body, ID_LEN);
     copy(data->discord_key, body + ID_LEN, KEY_LEN);
     take_name(body + ID_LEN + KEY_LEN);
