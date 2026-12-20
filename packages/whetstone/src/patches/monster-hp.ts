@@ -65,6 +65,7 @@ import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTER_HP_OBJECTS } from "../blob/monster-hp-object.js";
 import type { LoaderFeature } from "../mods.js";
+import { findHitSite } from "./game-hooks.js";
 import {
   findUnique,
   hiLo,
@@ -393,6 +394,9 @@ export const monsterHp: LoaderFeature = {
   inGame: true,
   prepare: ({ game, settings, sites }) => {
     if (typeof sites === "string") return sites;
+    // The hunter's hits (hook 7) put the gauge on the monster they hit.
+    const hit = findHitSite(game.gameSub.ovl.reader.buf, game.gameSub.ovl.loadBase);
+    if (typeof hit === "string") return hit;
     const { ovl } = game.gameTask;
     const externs = findMonsterHpExterns(
       game.eboot!,
@@ -402,6 +406,6 @@ export const monsterHp: LoaderFeature = {
       ovl,
       settings["hud.monsterHp"],
     );
-    return typeof externs === "string" ? externs : { objects: monsterHpObjects(), externs };
+    return typeof externs === "string" ? externs : { objects: monsterHpObjects(), externs, hit };
   },
 };

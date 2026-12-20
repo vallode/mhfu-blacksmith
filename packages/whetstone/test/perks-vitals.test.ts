@@ -189,7 +189,7 @@ test("an owned Vitals draws its monster's gauge under the name plate", () => {
   assert.deepEqual(q.frame(), gauge(91, 60));
 });
 
-test("with monster health in, it draws the Vitals gauges with its own: one a monster, whatever its mode", () => {
+test("with monster health in, it draws the Vitals gauge with its own: one gauge, whatever its mode", () => {
   for (const mode of ["off", "painted"] as const) {
     const q = quest({ monsterHp: mode });
     q.monster(0, RATHALOS);
@@ -198,11 +198,12 @@ test("with monster health in, it draws the Vitals gauges with its own: one a mon
     q.own("Rathian Vitals");
     assert.deepEqual(q.frame(), gauge(91, 60), mode);
   }
+  // The owned monster has a gauge before a hit, spotted or not; one that isn't owned or spotted has none.
   const q = quest({ monsterHp: "always" });
   q.own("Rathian Vitals");
   q.monster(0, RATHALOS, { hp: 120, max: 480 });
   q.monster(1, RATHIAN, { hp: 300, max: 480 });
-  assert.deepEqual(q.frame(), [...gauge(91, 24), ...gauge(103, 60)]);
+  assert.deepEqual(q.frame(), gauge(91, 60));
 });
 
 test("a Vitals covers its monster, its subspecies and its rare species, and no other", () => {
