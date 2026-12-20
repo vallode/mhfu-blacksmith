@@ -475,6 +475,29 @@ spot over and over. While a chased monster is in the air with its hunter's
 area and no floor, it's slid towards the hunter (`rf_monster_to_floor` in
 `blob/monsters.c`), for elites and the Hunted pact.
 
+### Out of its areas
+
+Each frame, before the rest of its thinking, a monster's update (EU
+0x09AC5CEC) asks 0x09ADA4D8 whether its area is one its species fights in
+on this map: the first word of its `emChunk` entry points to a list per map
+(by the save's `+0x6AF10`) of stage IDs, ended by 0xFFFF, with night stages
+matched through 0x09CE5008/0x09CE5220. Out of the list, or in the hunter's
+area with no floor under it, the answer is no, and the update skips its
+senses ("Senses" below), vtable `+0x90` and sight with them. The game only
+sends a monster through such areas, but an elite's chase or the Hunted pact
+can bring one there to fight (a Rathalos in Forest and Hills' Area 1), and
+a Flash Bomb is checked in the sight (0x09AD3DF8, from 0x09ACAFF8), so it
+was never blinded there. `blob/monsters.c` goes around the call
+(`src/patches/monster-sight.ts`): when the answer is no for a monster
+engaged with a hunter and over a floor, it runs the sight (0x09AC9BB8)
+itself, and the rest of the update is skipped as before.
+
+The flash check itself leaves a monster be while `+0x35E` or `+0x4C0` is
+above 0, `+0x6DB` (this machine runs it) is 0, `+0x522` has bit 0x10, or
+the monster manager's `+0x20A` (any flash out) is 0; then each of the 32
+flash records at the manager's `+0x188` in its area (u16 `+0x18`), in
+range (f32 `+0x10`) and in its sight's cone sets `+0x638` bit 0x1000.
+
 ### Leaving mid-fight
 
 Engaged or not, a monster leaves an area when its area time runs out.

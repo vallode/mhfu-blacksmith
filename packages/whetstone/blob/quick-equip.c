@@ -19,7 +19,9 @@
  * - Change Equipment's call of its equipment grid's run, run(menu, buttons)
  *   (rf_quick_change_site): when the grid opens its confirmation for putting
  *   on a piece ("Change Equipment." or "Equip."), the blob runs it again at
- *   once with the confirm button, so the piece goes on in the same frame.
+ *   once with the confirm button, so the piece goes on in the same frame:
+ *   the button as the player presses it (rf_swap_mask), since Swap × and ○
+ *   trades the confirmation's test too.
  *   Taking a piece off, and a weapon of another kind (whose confirmation says
  *   the armor comes off), still ask. While the grid then waits for the new
  *   look ("Equipping...", its step 2, which takes no buttons until the
@@ -127,7 +129,7 @@ static void change(struct rf_menu *m) {
   m->result = (s32)grid(m, buttons);
   if (was == GRID && q[GRID_STEP] == CONFIRMING && *(const u32 *)(q + PIECE) &&
       q[KIND] != OTHER_KIND)
-    m->result = (s32)grid(m, (u32)rf_quick_confirm);
+    m->result = (s32)grid(m, rf_swap_mask((u32)rf_quick_confirm));
   loading = q[GRID_STEP] == EQUIPPING ? q : 0;
 }
 

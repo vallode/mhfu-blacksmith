@@ -9,7 +9,7 @@ import type { Edits } from "./edits.js";
 import type { GameData } from "./game/load.js";
 import type { BlobObject, LoaderFeature, LoaderPart, ModSettings, ModsOptions } from "./mods.js";
 import type { CalmSites } from "./patches/calm-smalls.js";
-import type { HookSites, MenuSites, PadSites } from "./patches/game-hooks.js";
+import type { HookSites, LoaderCall, MenuSites, PadSites } from "./patches/game-hooks.js";
 import type { PauseSites } from "./patches/photo.js";
 import type { Perks } from "./patches/perks.js";
 import type { hudSizesSet, RatioSites } from "./patches/ratio.js";
@@ -83,6 +83,8 @@ export interface LoaderPlan {
   ratioWanted: boolean;
   hudSizes: ReturnType<typeof hudSizesSet>;
   elites: boolean;
+  /** The monster update's area test, where elites or the pact link the shared monster code (`monster-sight.ts`). */
+  sightCalls: LoaderCall[];
   /** The quest counter's card and its call, where elites mark it and key quests don't. */
   questCard?: { call: number; card: number };
   aggressionIdle: boolean;

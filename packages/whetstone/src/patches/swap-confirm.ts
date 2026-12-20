@@ -93,12 +93,18 @@ const SWAP_SKIP = 0x7fff;
 /**
  * `rf_swap_sites`, or why the disc's code isn't what the table has. Read from
  * the vanilla files; an overlay the disc doesn't have is left out. A group a
- * file: u32 its first site's address, u32 how many entries, then an entry a
- * u16 (padded to a word): the words from the site before, shifted left once,
+ * file: u32 its first site's address, u32 how many entries (always even),
+ * then an entry a u16: the words from the site before, shifted left once,
  * and 1 where the disc's word has × (0x4000) rather than ○. An entry of
  * `SWAP_SKIP` words is a step with no site, for a gap the entry can't hold
- * and to pad the entries to a word.
- * Then a u32 0.
+ * and to pad the entries to a word. Then a u8 an entry, padded to a word:
+ * the disc's word, as its place in the list of words after the groups.
+ * Then a u32 0, and that list, a u32 a word.
+ *
+ * The blob needs the whole word where PPSSPP before 2.0 has put its own over
+ * it (an emuhack, at the start of each block of code it has compiled): it
+ * can't read the site then, and writes the word it wants over PPSSPP's, which
+ * makes PPSSPP compile the block again from it. A step with no site has 0.
  *
  * On a FUComplete disc a site its loader rewrites as the overlay loads
  * (`loadWrites`, by DATA.BIN index) is left out: the blob would undo it.
@@ -111,6 +117,13 @@ export function swapSites(
   const table = SWAP_SITES[game.region === "jp" ? "jp" : "eu"];
   const fuc = isFuComplete(game.eboot);
   const words: number[] = [];
+  /** The disc's words the sites have, each once: an entry's u8 is a word's place here. */
+  const dictionary: number[] = [];
+  const place = (word: number): number => {
+    let k = dictionary.indexOf(word);
+    if (k < 0) k = dictionary.push(word) - 1;
+    return k;
+  };
   for (const file of SWAP_SITE_FILES) {
     let read: (offset: number) => [address: number, word: number] | null;
     let rewritten: ReadonlySet<number> = new Set();
@@ -131,6 +144,7 @@ export function swapSites(
         offset + 4 <= buf.length ? [overlay.ovl.loadBase + offset, buf.readUInt32LE(offset)] : null;
     }
     const entries: number[] = [];
+    const places: number[] = [];
     let first = 0;
     let last = 0;
     for (const offset of swapSiteOffsets(table[file])) {
@@ -140,28 +154,41 @@ export function swapSites(
       if (rewritten.has(address)) continue;
       if (!entries.length) first = last = address;
       let step = (address - last) / 4;
-      for (; step > SWAP_STEP_MAX; step -= SWAP_SKIP) entries.push(SWAP_SKIP << 1);
+      for (; step > SWAP_STEP_MAX; step -= SWAP_SKIP) {
+        entries.push(SWAP_SKIP << 1);
+        places.push(0);
+      }
       entries.push((step << 1) | (word & CROSS ? 1 : 0));
+      places.push(place(word));
       last = address;
     }
     if (!entries.length) continue;
     // A step with no site pads the entries to a word.
-    if (entries.length % 2) entries.push((SWAP_SKIP << 1) | 1);
+    if (entries.length % 2) {
+      entries.push((SWAP_SKIP << 1) | 1);
+      places.push(0);
+    }
     words.push(first, entries.length);
     for (let k = 0; k < entries.length; k += 2) words.push(entries[k]! | (entries[k + 1]! << 16));
+    for (let k = 0; k < places.length; k += 4) {
+      words.push(places.slice(k, k + 4).reduce((w, p, j) => w | (p << (8 * j)), 0));
+    }
   }
-  words.push(0);
+  if (dictionary.length > 0x100) return "its tests have more words than a byte can tell apart";
+  words.push(0, ...dictionary);
   const out = Buffer.alloc(words.length * 4);
   words.forEach((value, k) => out.writeUInt32LE(value >>> 0, k * 4));
   return out;
 }
 
-/** `rf_swap_sites` back as {address, the disc's word has ×} a site, for tests. */
-export function readSwapSites(table: Buffer): { address: number; cross: boolean }[] {
-  const out: { address: number; cross: boolean }[] = [];
-  for (let at = 0; table.readUInt32LE(at);) {
+/** `rf_swap_sites` back as {address, the disc's word has ×, the disc's word} a site, for tests. */
+export function readSwapSites(table: Buffer): { address: number; cross: boolean; word: number }[] {
+  const groups: { address: number; cross: boolean; place: number }[] = [];
+  let at = 0;
+  for (; table.readUInt32LE(at);) {
     let address = table.readUInt32LE(at);
     const n = table.readUInt32LE(at + 4);
+    const places = at + 8 + n * 2;
     for (let k = 0; k < n; k++) {
       const entry = table.readUInt16LE(at + 8 + k * 2);
       if (entry >> 1 === SWAP_SKIP) {
@@ -169,11 +196,16 @@ export function readSwapSites(table: Buffer): { address: number; cross: boolean 
         continue;
       }
       address += (entry >> 1) * 4;
-      out.push({ address, cross: (entry & 1) === 1 });
+      groups.push({ address, cross: (entry & 1) === 1, place: table[places + k]! });
     }
-    at += 8 + n * 2;
+    at = places + Math.ceil(n / 4) * 4;
   }
-  return out;
+  const words = at + 4;
+  return groups.map(({ address, cross, place }) => ({
+    address,
+    cross,
+    word: table.readUInt32LE(words + place * 4),
+  }));
 }
 
 export const swapConfirmObjects = () => decodeObjects(SWAP_CONFIRM_OBJECTS);

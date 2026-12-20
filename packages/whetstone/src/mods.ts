@@ -69,6 +69,7 @@ import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { findMonsterBase, prepareElites } from "./patches/elite.js";
+import { findSightGate } from "./patches/monster-sight.js";
 import {
   type CallGroup,
   callTrack,
@@ -967,6 +968,7 @@ function prepareLoader(
   const base = findMonsterBase(plan);
   const eliteTails = prepareElites(plan, base);
   const aggressionTails = prepareAggressionPauses(plan, base);
+  prepareSightGate(plan);
   addFixed(plan, "monsters");
   prepareCalmSmalls(plan, ai.calmChoices, cephalos);
   if (eliteTails || aggressionTails) plan.data.rf_motion_tails = encodeMotionTails();
@@ -982,6 +984,22 @@ function prepareLoader(
   addMenuFeatures(plan, "last");
   prepareTargetCameraCode(plan);
   return plan;
+}
+
+/**
+ * Where elites or the pact link the shared monster code: Flash Bombs on a
+ * monster they bring to an area its species only passes through
+ * (`monster-sight.ts`).
+ */
+function prepareSightGate(plan: LoaderPlan) {
+  if (!plan.objects.some((o) => o.name === "monsters.o")) return;
+  const found = findSightGate(plan.context.game.gameTask);
+  if (typeof found === "string") {
+    plan.reports.push(notApplied("Flash Bombs on chased monsters", found));
+    return;
+  }
+  Object.assign(plan.externs, found.externs);
+  plan.sightCalls = [found.call];
 }
 
 /** An empty plan: the runtime's objects, and the game's sites the features run on. */
@@ -1021,6 +1039,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     ratioWanted: aspectFactor(settings["camera.aspect"]) !== 1 || hudSizes.length > 0,
     hudSizes,
     elites: false,
+    sightCalls: [],
     aggressionIdle: false,
     calmSites: null,
     boosts: {
@@ -1313,7 +1332,7 @@ function hitSite({ pactPart }: LoaderPlan, cut: LoaderCut): HitSite | undefined 
 
 /** Hook 8's calls in the order they're numbered, which is part of the disc. */
 function hookEightCalls(
-  { fixedParts, calmSites, onlineParts, parts, rewardColors }: LoaderPlan,
+  { fixedParts, calmSites, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
   menuCalls: readonly CallGroup[],
   cut: LoaderCut,
   town: LoaderCall | null,
@@ -1336,6 +1355,8 @@ function hookEightCalls(
     { calls: roam?.calls ?? [] },
     // load-pacing.c knows its call by its target.
     { calls: loads?.calls ?? [] },
+    // monsters.c knows its call by its target.
+    { calls: sightCalls },
     // Online play's calls, with the menu: its parts know them by their target, and both
     // take the connect's dialog call, hooked once.
     {
