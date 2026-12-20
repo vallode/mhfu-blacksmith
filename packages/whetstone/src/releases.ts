@@ -35,6 +35,38 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.20",
+    savesCarryOver: true,
+    changes: [
+      { kind: "feature", text: "Signal bars: switch them in game, from START, Whetstone, Online." },
+      {
+        kind: "change",
+        text: "Sprint: holding R while no large monster has spotted you is now the sprint, the dash 1.3 times as fast.",
+      },
+      { kind: "change", text: "Sprint: running without R is the game's run again." },
+      {
+        kind: "fix",
+        text: "Pact: Hunted monsters are now blinded by Flash Bombs in areas they don't usually go to, such as Rathalos in Forest and Hills' Area 1.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: an elite that follows you into an area it doesn't usually go to is now blinded by Flash Bombs there.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: Change Equipment in the Item Box puts a piece on again; with the swap on, it backed out of the confirmation instead.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: Change Face, Change Gender and Change Voice take O to confirm and X to go back, as the game's menus do while it's on.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: switching it on or off in game now changes every menu's buttons on PPSSPP before 2.0 too, instead of leaving some with the old ones (a quest that neither X nor O would accept).",
+      },
+    ],
+  },
+  {
     version: "2026.12.19.2",
     savesCarryOver: true,
     changes: [
