@@ -1,6 +1,14 @@
-# Build the sites and Mossie and deploy them to Cloudflare, on
-# demand: Actions > Deploy to Cloudflare > Run workflow, picking the branch in
-# "Use workflow from" and what to deploy. randomfu isn't deployed.
+# Deploys the sites and Mossie to Cloudflare, and the ad hoc server to its
+# machine.
+#
+# - On demand: Actions > Deploy > Run workflow, picking the branch in "Use
+#   workflow from" and what to deploy. "all" is the sites and Mossie.
+# - On its own: every push to main that changes apps/adhoc-server deploys the
+#   ad hoc server. Nothing else deploys without being asked.
+#
+# randomfu isn't deployed.
+#
+# Cloudflare
 #
 # Each site is a Cloudflare Worker serving static assets, configured by its
 # app's wrangler.jsonc (apps/blacksmith, apps/whetstone).
@@ -36,9 +44,32 @@
 # DISCORD_BOT_TOKEN is that environment's secret: a run from another branch
 # can't read it, even with its own copy of this file. The token is set in both
 # places, so a new one has to be too.
-name: Deploy to Cloudflare
+#
+# The ad hoc server
+#
+# The ad hoc server (apps/adhoc-server) runs on a Hetzner CX33, from main only.
+# Its job tests and bundles the server into one file (dist/server.mjs) and
+# sends it over SSH to the deploy user, whose key can only run
+# deploy/receive.sh: it switches to the new release, reloads the service and
+# checks it answers, switching back if not. Players stay connected: the old
+# release hands them to the new one (the app's README, "Nobody is dropped").
+#
+# The machine is set up once with apps/adhoc-server/deploy/setup.sh (see the
+# app's README, "Deploy"). The job runs in the adhoc-server environment, which
+# only main may use, with its secrets:
+# - ADHOC_SERVER_HOST: the machine's host name or IP.
+# - ADHOC_SERVER_SSH_KEY: the deploy key's private half.
+# - ADHOC_SERVER_HOST_KEY: the machine's SSH host key ("ssh-ed25519 AAAA..."),
+#   which setup.sh prints, so the job can't be talked to by another machine.
+name: Deploy
 
 on:
+  # Not this file too: it holds the Cloudflare jobs, and each deploy restarts
+  # the server. After changing the ad hoc job, run it by hand.
+  push:
+    branches: [main]
+    paths:
+      - apps/adhoc-server/**
   workflow_dispatch:
     inputs:
       site:
@@ -49,6 +80,7 @@ on:
           - blacksmith
           - whetstone
           - discord-bot
+          - adhoc-server
         default: all
       register:
         description: Register Mossie's commands after deploying it
@@ -58,15 +90,18 @@ on:
 permissions:
   contents: read
 
-# One deploy per branch at a time, so an older build can't finish last.
+# The ad hoc server one deploy at a time, in order: a newer push waits for the
+# one running. The rest one deploy per branch at a time, so an older build
+# can't finish last.
 concurrency:
-  group: cloudflare-deploy-${{ github.ref }}
+  group: deploy-${{ (github.event_name == 'push' || inputs.site == 'adhoc-server') && 'adhoc-server' || github.ref }}
 
 env:
   WRANGLER_VERSION: 4.152.0
 
 jobs:
-  deploy:
+  sites:
+    if: github.event_name == 'workflow_dispatch' && inputs.site != 'adhoc-server'
     runs-on: ubuntu-latest
     outputs:
       subdomain: ${{ steps.account.outputs.subdomain }}
@@ -200,7 +235,7 @@ jobs:
 
   # After the site, so the cards the bot's index names are the ones it serves.
   discord-bot:
-    needs: deploy
+    needs: sites
     if: (inputs.site == 'all' || inputs.site == 'discord-bot') && github.ref_name == 'main'
     runs-on: ubuntu-latest
     environment: discord-bot
@@ -223,7 +258,7 @@ jobs:
 
       - name: Deploy Mossie
         env:
-          SUBDOMAIN: ${{ needs.deploy.outputs.subdomain }}
+          SUBDOMAIN: ${{ needs.sites.outputs.subdomain }}
           MESSAGE: Deployed from GitHub Actions by ${{ github.actor }} (${{ github.ref_name }} ${{ github.sha }})
         run: |
           # wrangler.jsonc's build command writes the bot's index first.
@@ -243,3 +278,58 @@ jobs:
           fi
           set -o pipefail
           pnpm --filter mossie register | tee -a "$GITHUB_STEP_SUMMARY"
+
+  adhoc-server:
+    if: github.event_name == 'push' || inputs.site == 'adhoc-server'
+    runs-on: ubuntu-latest
+    environment: adhoc-server
+    timeout-minutes: 15
+    steps:
+      - name: Check the branch
+        if: github.ref_name != 'main'
+        run: |
+          echo "::error::The ad hoc server deploys from main only."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          # What the server runs (deploy/setup.sh installs it).
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter adhoc-server
+
+      - name: Test and bundle
+        run: |
+          pnpm --filter adhoc-server typecheck
+          pnpm --filter adhoc-server test
+          pnpm --filter adhoc-server build
+
+      - name: Send the release
+        env:
+          HOST: ${{ secrets.ADHOC_SERVER_HOST }}
+          SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
+        run: |
+          for name in HOST SSH_KEY HOST_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The adhoc-server environment's ADHOC_SERVER_$name secret isn't set."
+              exit 1
+            fi
+          done
+          dir="$RUNNER_TEMP/ssh"
+          mkdir -m 700 "$dir"
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          chmod 600 "$dir/key"
+          printf '%s %s\n' "$HOST" "$HOST_KEY" > "$dir/known_hosts"
+          ssh -i "$dir/key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o BatchMode=yes \
+            "deploy@$HOST" "release $GITHUB_SHA" < apps/adhoc-server/dist/server.mjs
+          rm -rf "$dir"
+          echo "Deployed the ad hoc server at $GITHUB_SHA to $HOST" >> "$GITHUB_STEP_SUMMARY"

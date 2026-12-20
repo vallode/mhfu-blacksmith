@@ -103,8 +103,8 @@ perks:`. Likewise `New pact:`, `Pact: <its name>` and `Hunter's Pact:`. A
   "again", numbers "from 3 to 5". A fix says what works now
   (`Gathering Hall: eating no longer crashes the game.`), not the bug. A file per PR
   keeps PRs from conflicting. The PR doesn't touch either `releases.ts` for
-  this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
-  note, unless it's labelled `no-note`.
+  this. CI's `change-note` job fails a PR that changes `src/` or `blob/` and has
+  no note, unless it's labelled `no-note` (then re-run the failed jobs).
 
 To release:
 
@@ -114,9 +114,9 @@ To release:
    Fixed and Other, ready to post on Discord. `RELEASE_INTRO` in the
    environment puts an intro at the top of them.
 2. Open a pull request titled `Release <version>` and turn on auto-merge, so it
-   lands once CI passes. "Change note" knows a release by the notes it
+   lands once CI passes. `change-note` knows a release by the notes it
    deletes, so it needs no label.
-3. Once it's merged, run the "Deploy to Cloudflare" workflow from main for
+3. Once it's merged, run the "Deploy" workflow from main for
    `whetstone`, or `all`.
 
 The deploy puts the notes on the site's patch notes page

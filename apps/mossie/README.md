@@ -271,7 +271,7 @@ To set them up:
    token out of the repository's own secrets, which every branch's runs can
    read. It registers them globally.
 
-After that, Deploy to Cloudflare deploys the bot from main and registers its
+After that, the Deploy workflow deploys the bot from main and registers its
 commands: on its own (`discord-bot`), or after the site with `all`, which
 keeps the bot's card links on the cards the site has.
 

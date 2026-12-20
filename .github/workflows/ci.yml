@@ -1,6 +1,7 @@
-# Checks pull requests and main: lint, formatting, types and tests, and that
-# the committed blob objects are what their C compiles to. Whether the discs
-# stay the same needs the game's own, so that check is local: pnpm check:discs.
+# Checks pull requests and main: lint, formatting, types and tests, that the
+# committed blob objects are what their C compiles to, and that a pull request
+# changing Whetstone's disc leaves a change note. Whether the discs stay the
+# same needs the game's own, so that check is local: pnpm check:discs.
 #
 # Merging requires the ci-ok job, which passes only if every other job did. Add
 # a new job to its `needs`, or it can fail without stopping a merge.
@@ -113,6 +114,7 @@ jobs:
       - working-directory: packages/whetstone
         run: |
           files="$(pnpm -s exec tsx scripts/test-shard.ts ${{ matrix.shard }}/4)"
+          # shellcheck disable=SC2086 # One argument a file.
           pnpm exec tsx --test $files
 
   blob:
@@ -152,12 +154,48 @@ jobs:
           CLANG: ${{ steps.micromamba.outputs.environment-path }}/bin/clang
         run: pnpm --filter whetstone --filter randomfu blob:check
 
+  # A pull request that changes what goes on the disc leaves a note for the
+  # next release (packages/whetstone/README.md, "Versions and release notes"),
+  # or has the "no-note" label when players won't notice. A release, which
+  # moves the notes into releases.ts and deletes them, needs none. The labels
+  # are read when the job runs, not from the event, so after labelling a pull
+  # request, re-running the failed jobs passes it.
+  change-note:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Look for a change note
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | "\(.status) \(.filename)"')"
+          if ! grep -qE ' packages/whetstone/(src|blob)/' <<<"$files"; then
+            echo "Nothing on the disc changed."
+          elif grep -qE '^(added|modified|renamed|copied) packages/whetstone/changes/[^/]+\.md$' <<<"$files"; then
+            echo "Has a change note."
+          elif grep -qxF 'modified packages/whetstone/src/releases.ts' <<<"$files" &&
+            grep -qE '^removed packages/whetstone/changes/[^/]+\.md$' <<<"$files"; then
+            echo "Releases the notes."
+          elif gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.labels[].name' | grep -qxF no-note; then
+            echo "Labelled no-note."
+          else
+            echo "::error::This changes Whetstone's disc but has no change note. Add packages/whetstone/changes/<name>.md with a short line such as 'fix: Straight to Press START: the title screen is no longer silent.' (feature, change, fix or misc; see the README's 'Versions and release notes'), or label the pull request no-note if players won't notice and re-run the failed jobs."
+            exit 1
+          fi
+
   # The one check from this file that main's ruleset requires, so jobs can be
   # split or renamed without changing it. It has to run even when a job failed
   # or was cancelled: GitHub counts a skipped required check as passed.
+  # change-note is skipped on main, where there's no pull request.
   ci-ok:
     if: ${{ always() }}
-    needs: [checks, lint, test, test-whetstone, blob]
+    needs: [checks, lint, test, test-whetstone, blob, change-note]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -166,7 +204,10 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null || {
+          jq -e 'all(to_entries[];
+            .value.result == "success" or
+            (.key == "change-note" and .value.result == "skipped" and env.GITHUB_EVENT_NAME != "pull_request"))' \
+            <<<"$NEEDS" > /dev/null || {
             echo "::error::Not every CI job passed."
             exit 1
           }

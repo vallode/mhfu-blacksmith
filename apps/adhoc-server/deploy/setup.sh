@@ -5,7 +5,7 @@
 #   scp -r apps/adhoc-server/deploy root@<server>:adhoc-deploy
 #   ssh root@<server> sh adhoc-deploy/setup.sh "<the deploy key's public half>"
 #
-# After it, GitHub Actions (.github/workflows/adhoc-server-deploy.yml) sends
+# After it, GitHub Actions (.github/workflows/deploy.yml) sends
 # each release; nothing else needs doing on the machine. Running it again is
 # safe, and is how a new receive.sh, unit or key gets there; it restarts the
 # server, which drops whoever is playing.

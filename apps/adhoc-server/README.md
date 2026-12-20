@@ -313,8 +313,8 @@ counters and CPU.
 It runs on the Hetzner CX33 at `adhoc.vallode.com`, as a systemd service
 beside the machine's Dokku, which it doesn't touch. Every push to main that changes
 `apps/adhoc-server` deploys itself
-(`.github/workflows/adhoc-server-deploy.yml`; Actions › Deploy the ad hoc
-server › Run workflow does it on demand). The job tests the server, bundles it
+(`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
+`adhoc-server` does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
 needs only Node 26) and sends it over SSH to the CX33. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
@@ -393,7 +393,7 @@ in the kernel, and nothing is lost.
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
    `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
    dashboard at `http://localhost:8888/`.
-5. Run the workflow once (Actions › Deploy the ad hoc server › Run workflow).
+5. Run the workflow once (Actions › Deploy › Run workflow, `adhoc-server`).
 6. Give it a name: `adhoc.vallode.com` has an `A` record to the server's IPv4
    and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On
    Cloudflare DNS they must be **DNS only** (grey cloud): Cloudflare's proxy

@@ -1,6 +1,6 @@
 // The MHFU Blacksmith site on Cloudflare: a Worker serving the static export
-// in out/. Deployed by the "Deploy to Cloudflare" workflow
-// (.github/workflows/cloudflare-deploy.yml) after `pnpm build` has written
+// in out/. Deployed by the "Deploy" workflow
+// (.github/workflows/deploy.yml) after `pnpm build` has written
 // out/.
 {
   "name": "mhfu-blacksmith",
