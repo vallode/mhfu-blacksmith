@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { faceGenderObjects } from "../src/patches/face-gender.js";
+import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 
 const CHARACTER = SAVE + 0x4a0;
@@ -68,10 +69,21 @@ const ARMOR = [
   EXTERNS.rf_look_armor4,
 ];
 
-function house() {
+/** Swap × and ○ on, with no sites of its own. */
+const SWAPPED = {
+  externs: {
+    rf_swap_confirm: 2,
+    sceKernelDcacheWritebackAll: 0x08800100,
+    sceKernelIcacheInvalidateAll: 0x08800100,
+  },
+  data: { rf_swap_sites: Buffer.alloc(4) },
+};
+
+function house(swapped = false) {
   const g = bootBlob({
-    objects: faceGenderObjects(),
-    externs: EXTERNS,
+    objects: swapped ? [...faceGenderObjects(), ...swapConfirmObjects()] : faceGenderObjects(),
+    externs: swapped ? { ...EXTERNS, ...SWAPPED.externs } : EXTERNS,
+    data: swapped ? SWAPPED.data : undefined,
     hooks: { menus: SITES, calls: CALLS },
   });
   const { cpu, arg } = g;
@@ -272,6 +284,21 @@ test("Change Face: up wraps to the last face, left and right turn a page", () =>
   assert.match(h.drawn[0]!, /^Face List 1\/4~C00: .*>Type 08$/);
   h.frame(B.left);
   assert.match(h.drawn[0]!, /^Face List 4\/4~C00: .*>Type 32$/);
+});
+
+test("with Swap × and ○ on, ○ picks a face and × goes back", () => {
+  const h = house(true);
+  h.open(2);
+  h.frame();
+  h.frame(B.down);
+  h.frame(B.cross);
+  assert.equal(h.face(), 16, "× is back now: the own face put back");
+  h.open(2);
+  h.frame();
+  h.frame(B.down);
+  h.frame(B.circle);
+  assert.equal(h.face(), 17);
+  assert.equal(h.caption(), "Changing...");
 });
 
 test("the face the hunter has is refused, and nothing reloads", () => {

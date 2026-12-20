@@ -174,7 +174,7 @@ static const char *help(u8 *q) {
 /* A frame of the open row; what the menu's update gets back. */
 static u32 run(u8 *q) {
   const u32 b = ((u32(*)(u8 *))rf_look_buttons)(save) & 0xffff;
-  const u32 confirm = (u32)rf_look_confirm, back = (u32)rf_look_back;
+  const u32 confirm = rf_swap_mask((u32)rf_look_confirm), back = rf_swap_mask((u32)rf_look_back);
   const int gender = q[ROW] == GENDER_ROW;
   const int face = q[ROW] == FACE_ROW;
   const u32 count = choices(q);
