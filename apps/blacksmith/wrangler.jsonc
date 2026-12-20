@@ -36,6 +36,17 @@
   "ratelimits": [
     { "name": "CARD_LIMITER", "namespace_id": "417004", "simple": { "limit": 30, "period": 60 } },
   ],
+  // Workers Logs and traces (Workers & Pages > mhfu-blacksmith > Observability), from
+  // the plan's observability allowance: Paid includes 50 GB of ingestion a
+  // billing cycle, shared by every Worker on the account, kept 7 days. Every
+  // request is kept (head sampling 1): only the set builder, share
+  // links and cards run the script, far below that allowance.
+  // Issues groups the script's errors.
+  "observability": {
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true },
+    "traces": { "enabled": true, "head_sampling_rate": 1 },
+    "issues": { "enabled": true },
+  },
   // Production at mhfu-blacksmith.<account>.workers.dev, and a preview URL
   // per branch (see the workflow).
   "workers_dev": true,

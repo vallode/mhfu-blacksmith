@@ -62,12 +62,16 @@ const SITE = 0x30624000; // andi $2, $3, 0x4000
 const INDEX: Record<string, number> = { "lobby_task.ovl": 50, "game_task.ovl": 51 };
 
 /** A game with an andi at every EU site, and the overlays at their EU addresses. */
-function fakeGame(o: { arcade?: boolean; spoil?: string; fuc?: boolean } = {}): GameData {
+function fakeGame(
+  o: { arcade?: boolean; spoil?: string; fuc?: boolean; distinct?: number } = {},
+): GameData {
   const files: Record<string, Buffer> = {};
+  let n = 0;
   for (const file of SWAP_SITE_FILES) {
     const offsets = swapSiteOffsets(SWAP_SITES.eu[file]);
     const buf = Buffer.alloc(offsets.at(-1)! + 0x100);
-    for (const at of offsets) buf.writeUInt32LE(SITE, at);
+    // `distinct` words, from the immediate's low bits: andi $2, $3, 0x4000 | k.
+    for (const at of offsets) buf.writeUInt32LE(SITE | (o.distinct ? n++ % o.distinct : 0), at);
     if (o.spoil === file) buf.writeUInt32LE(0, offsets[3]!);
     files[file] = buf;
   }
@@ -111,7 +115,33 @@ test("swap × and ○ gives the blob each site's address and the disc's button, 
     lobby.some((o, k) => k && (o - lobby[k - 1]!) / 4 > SWAP_STEP_MAX),
     "the table has such a gap",
   );
-  assert.ok(table.length < 1600, `${table.length} bytes`);
+  assert.ok(
+    all.every((s) => s.word === SITE),
+    "each site's word, from the list after the groups",
+  );
+  assert.equal(table.readUInt32LE(table.length - 8), 0, "the groups end, and one word follows");
+  assert.ok(table.length < 2200, `${table.length} bytes`);
+});
+
+test("swap × and ○ gives each site the disc's whole word, each word once", () => {
+  const game = fakeGame({ distinct: 200 });
+  const table = swapSites(game) as Buffer;
+  const all = readSwapSites(table);
+  assert.equal(new Set(all.map((s) => s.word)).size, 200);
+  assert.deepEqual(
+    all.slice(0, 3).map((s) => s.word),
+    [SITE, SITE | 1, SITE | 2],
+  );
+  assert.equal(all[260]!.word, SITE | 60, "the list goes on from file to file");
+  assert.equal(all[675]!.word, SITE | (675 % 200));
+});
+
+test("swap × and ○ refuses a disc with more words in its tests than a byte tells apart", () => {
+  assert.ok(Buffer.isBuffer(swapSites(fakeGame({ distinct: 256 }))), "256 fit");
+  assert.equal(
+    swapSites(fakeGame({ distinct: 257 })),
+    "its tests have more words than a byte can tell apart",
+  );
 });
 
 test("swap × and ○ marks which sites have ○ on the disc", () => {
@@ -124,6 +154,7 @@ test("swap × and ○ marks which sites have ○ on the disc", () => {
     edit.map((s) => s.cross),
     edit.map((_, k) => k !== 1),
   );
+  assert.equal(edit[1]!.word, 0x30622000, "its word, ○ and all");
 });
 
 test("swap × and ○ leaves out a site FUComplete's loader rewrites, on a FUComplete disc only", () => {
@@ -182,6 +213,10 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
       const crosses = all.filter((s) => s.cross).length;
       const jp = region === "JP" || region === "FUC";
       assert.ok(jp ? crosses < 676 / 2 : crosses > 676 / 2, `${crosses} of 676 with ×`);
+      assert.ok(
+        all.every((s) => isSwapSite(s.word) && !(s.word & 0x4000) === !s.cross),
+        "each site's word a test, with its button",
+      );
     },
   );
 }
@@ -199,22 +234,46 @@ const TRADED = [0x30622000, 0x34632008, 0x30824000, 0x24042000, 0x30622000, 0x30
 const SECOND = CODE + 0x100;
 const ADDRESSES = [CODE, CODE + 8, CODE + 0xc, CODE + 0x10, SECOND, SECOND + 0x40];
 
-/** u16 entries packed two a word, padded with a step with no site (0xffff). */
-function entries(...e: number[]): number[] {
-  const out: number[] = [];
-  for (let k = 0; k < e.length; k += 2) out.push((e[k]! | ((e[k + 1] ?? 0xffff) << 16)) >>> 0);
+/** The disc's words, each once: a site's u8 is its place here. */
+const DISC_WORDS = [0x30624000, 0x34634008, 0x30822000, 0x24044000, 0x30622000];
+
+/**
+ * A file's group, as swapSites has it: {first, entries, the entries, the places}. An entry is
+ * the words from the site before, shifted left once, and 1 where the disc has ×; padded to an
+ * even count with a step with no site (0xffff). A site's place is its word's in `DISC_WORDS`.
+ */
+function group(first: number, sites: [entry: number, place: number][]): number[] {
+  const e = sites.map(([entry]) => entry);
+  const p = sites.map(([, place]) => place);
+  if (e.length % 2) (e.push(0xffff), p.push(0));
+  const out = [first, e.length];
+  for (let k = 0; k < e.length; k += 2) out.push((e[k]! | (e[k + 1]! << 16)) >>> 0);
+  for (let k = 0; k < p.length; k += 4) {
+    out.push(p.slice(k, k + 4).reduce((w, v, j) => (w | (v << (8 * j))) >>> 0, 0));
+  }
   return out;
 }
 
+/** The groups, 0, then the disc's words. */
+function table(...groups: number[][]): Buffer {
+  return Buffer.from(new Uint32Array([...groups.flat(), 0, ...DISC_WORDS]).buffer);
+}
+
+/** A word PPSSPP before 2.0 puts over a block's first instruction once it has compiled it. */
+const JIT = 0x68000123;
+
 function setup(on: boolean) {
-  // The patch's format (swapSites): {first, entries, the entries} a file, then 0. An entry is
-  // the words from the site before, shifted left once, and 1 where the disc has ×.
-  const sites = Buffer.from(
-    new Uint32Array([
-      ...[CODE, 4, ...entries(1, (2 << 1) | 1, 1 << 1, (1 << 1) | 1)],
-      ...[SECOND, 2, ...entries(1, 0x10 << 1)],
-      0,
-    ]).buffer,
+  const sites = table(
+    group(CODE, [
+      [1, 0],
+      [(2 << 1) | 1, 1],
+      [1 << 1, 2],
+      [(1 << 1) | 1, 3],
+    ]),
+    group(SECOND, [
+      [1, 0],
+      [0x10 << 1, 4],
+    ]),
   );
   const g = bootBlob({
     objects: swapConfirmObjects(),
@@ -272,8 +331,8 @@ test("swap × and ○ trades an overlay's sites again when it's loaded again", (
 test("swap × and ○ trades a file whose sites are far apart, past an entry's reach", () => {
   // Two sites with three steps with no site between them, and the padding: six entries.
   const FAR = CODE + (3 * 0x7fff + 0x10) * 4;
-  const steps = entries(1, 0x7fff << 1, 0x7fff << 1, 0x7fff << 1, (0x10 << 1) | 1);
-  const sites = Buffer.from(new Uint32Array([CODE, 6, ...steps, 0]).buffer);
+  const skip: [number, number] = [0x7fff << 1, 0];
+  const sites = table(group(CODE, [[1, 0], skip, skip, skip, [(0x10 << 1) | 1, 0]]));
   const g = bootBlob({
     objects: swapConfirmObjects(),
     externs: {
@@ -315,6 +374,76 @@ test("swap × and ○ leaves a file that isn't loaded, and a site another featur
   cpu.setU32(CODE + 8, 0x0c000000); // a jal where one of the first file's four was
   frame();
   assert.deepEqual(code(), [TRADED[0], 0x0c000000, TRADED[2], TRADED[3], lw, WORDS[5]]);
+});
+
+test("swap × and ○ writes the traded word over a JIT's word, from the disc's", () => {
+  const { cpu, code, frame, flushes } = setup(true);
+  cpu.setU32(CODE + 0xc, JIT); // the disc's ○ there
+  cpu.setU32(SECOND, JIT);
+  frame();
+  assert.deepEqual(code(), TRADED);
+  assert.equal(flushes(), 2);
+});
+
+test("swap × and ○ off leaves a JIT's word while it has nothing to put back", () => {
+  const { cpu, code, frame, flushes } = setup(false);
+  cpu.setU32(CODE + 0xc, JIT);
+  frame();
+  assert.deepEqual(code(), [WORDS[0], WORDS[1], JIT, ...WORDS.slice(3)]);
+  assert.equal(flushes(), 0);
+});
+
+test("swap × and ○ takes a JIT's word in a file it has made for what it wrote", () => {
+  const { cpu, code, frame, flushes } = setup(true);
+  frame();
+  cpu.setU32(CODE + 0xc, JIT); // compiled from the traded word
+  frame();
+  assert.deepEqual(code(), [TRADED[0], TRADED[1], JIT, ...TRADED.slice(3)]);
+  assert.equal(flushes(), 2, "nothing written");
+});
+
+test("swap × and ○ writes over a JIT's word again when the file was loaded again", () => {
+  const { cpu, code, frame } = setup(true);
+  frame();
+  // Loaded again, and a block compiled from the disc's word before this frame.
+  cpu.setU32(CODE, WORDS[0]!);
+  cpu.setU32(CODE + 0xc, JIT);
+  frame();
+  assert.deepEqual(code(), TRADED);
+});
+
+test("swap × and ○ writes over a JIT's word again when the setting changes", () => {
+  const { cpu, setting, code, frame } = setup(true);
+  frame();
+  cpu.setU32(CODE + 8, JIT);
+  cpu.call(cpu.u32(setting() + 20), [0]);
+  frame();
+  assert.deepEqual(code(), WORDS, "the disc's word over it");
+});
+
+test("swap × and ○ writes over a JIT's word again after the next load", () => {
+  const { g, cpu, code, frame } = setup(true);
+  frame();
+  cpu.setU32(CODE + 8, JIT);
+  g.init(0, SAVE);
+  frame();
+  assert.deepEqual(code(), TRADED);
+});
+
+test("swap × and ○ counts a file as loaded without its JIT's words, and not with only those", () => {
+  const { cpu, code, frame } = setup(true);
+  // The first file: three of four a JIT's, the one left a test. The second: both a JIT's.
+  cpu.setU32(CODE, JIT);
+  cpu.setU32(CODE + 8, JIT);
+  cpu.setU32(CODE + 0x10, JIT);
+  cpu.setU32(SECOND, JIT);
+  cpu.setU32(SECOND + 0x40, JIT);
+  frame();
+  assert.deepEqual(code(), [...TRADED.slice(0, 4), JIT, JIT]);
+  // A JIT's word and another overlay's code: not this file.
+  cpu.setU32(SECOND + 0x40, 0x8c620010);
+  frame();
+  assert.deepEqual(code().slice(4), [JIT, 0x8c620010]);
 });
 
 test("swap × and ○ follows the setting in the save and the START menu", () => {

@@ -60,5 +60,16 @@
   // The status message and live roles, every minute: the status message needs
   // the STATUS_CHANNEL_ID secret, live roles the vars above.
   "triggers": { "crons": ["* * * * *"] },
+  // Workers Logs and traces (Workers & Pages > mhfu-discord-bot > Observability), from
+  // the plan's observability allowance: Paid includes 50 GB of ingestion a
+  // billing cycle, shared by every Worker on the account, kept 7 days. Every
+  // request is kept (head sampling 1): slash commands and the
+  // minute cron are a few thousand invocations a day, far below that allowance.
+  // Issues groups the script's errors.
+  "observability": {
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true },
+    "traces": { "enabled": true, "head_sampling_rate": 1 },
+    "issues": { "enabled": true },
+  },
   "workers_dev": true,
 }

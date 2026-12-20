@@ -42,6 +42,10 @@
  *   frame's draw set stay, so the effects vanish (in the game's own pause
  *   too). Photo mode runs their update once as it starts, which shows them
  *   again a frame on; the paused draws don't set the bits, so they stay.
+ * - Particles (a fire, smoke, sparks) are scene nodes of their own, in layers 5
+ *   to 7: each is drawn through an emitter (node `+0x24`), which has what made
+ *   it at `+0xC`. A hunter's are theirs, so hiding the hunter also takes the
+ *   BBQ Spit's fire and smoke (their stand and meat are in the hunter's draw).
  * - In town, lobby_task's play update (EU 0x09A6C180, which every state of
  *   the village, House, Farm, kitchen and hall runs each frame) doesn't test
  *   the pause byte. It calls the spawn queue, the hunters', townsfolk's,
@@ -180,6 +184,30 @@ export function findEffectSites(gameTask: LoadedOverlay): EffectSites | string {
   }
   if (globals.size !== 1) return "this game's attack effects manager isn't where it's expected";
   return { update, manager: [...globals][0]! };
+}
+
+/**
+ * The scene's particle node's draw (EU 0x09C56DC0, in game_sub): a node in a
+ * scene bucket whose `+0x24` is an emitter, drawn through the emitter's vtable
+ * (+0x10). Each emitter keeps what made it at `+0xC`; a hunter's are theirs
+ * (the BBQ Spit's fire and smoke). With `maskImmediates`.
+ */
+export const PARTICLE_DRAW_SIGNATURE = [
+  0x27bdfff0, 0xafbf000c, 0x00802821, 0x8c840024, 0x50800006, 0x8fbf000c, 0x8c990000, 0x8f390010,
+  0x0320f809, 0x00000000, 0x8fbf000c, 0x03e00008, 0x27bd0010,
+].map(maskImmediates);
+
+/** The particle node's draw, from the disc's game_sub, or why not. */
+export function findParticleDraw(gameSub: LoadedOverlay): number | string {
+  const { reader, loadBase: base } = gameSub.ovl;
+  const code = reader.buf;
+  const [draw] = findUnique(
+    code,
+    { offset: 0, vaddr: base, size: code.length },
+    [PARTICLE_DRAW_SIGNATURE],
+    maskImmediates,
+  );
+  return draw ?? "this game's particle draw doesn't match";
 }
 
 /**
@@ -567,6 +595,11 @@ export const photoMode: LoaderFeature = {
     if (typeof effects === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode's attack effects", effects));
     }
+    // Without it, a hidden hunter's own effects (the BBQ Spit's fire) stay drawn.
+    const particles = findParticleDraw(game.gameSub);
+    if (typeof particles === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode hiding the hunter's effects", particles));
+    }
     const buffers = Buffer.alloc(8);
     lookSites?.frame.buffers.forEach((b, k) => buffers.writeUInt32LE(b, k * 4));
     return {
@@ -580,6 +613,7 @@ export const photoMode: LoaderFeature = {
         ...(typeof effects === "string"
           ? {}
           : { rf_photo_effects: effects.manager, rf_photo_effects_update: effects.update }),
+        ...(typeof particles === "string" ? {} : { rf_photo_particle_draw: particles }),
       },
       data: {
         rf_photo_town: sitesInTown?.targets ?? Buffer.alloc(TOWN_SKIPPED.length * 4),

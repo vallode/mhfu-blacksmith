@@ -289,6 +289,32 @@ void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   }
 }
 
+/*
+ * The monster update's test of whether its area is one its species fights in
+ * on this map (rf_sight_gate, returns non-zero if so), and its sight
+ * (rf_monster_sight), which the update calls only then: the sight is also
+ * where a Flash Bomb blinds it. A monster the Hunter's Pact or an elite's
+ * chase brought to an area its species only passes through (a Rathalos in
+ * Forest and Hills' Area 1) would fight there blind to flashes. One that's
+ * engaged with a hunter, over a floor, has its sight all the same; the rest
+ * of the update goes on as the test said.
+ */
+extern const u8 rf_sight_gate[] __attribute__((weak));
+extern const u8 rf_monster_sight[] __attribute__((weak));
+
+static void sight(u8 *p) {
+  struct rf_menu *c = (struct rf_menu *)p;
+  if (!rf_sight_gate || c->game != rf_sight_gate) return;
+  c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
+  c->handled = 1;
+  u8 *m = (u8 *)c->args[0];
+  if ((c->result & 0xff) || !rf_in_ram_words(m) || !m[MONSTER_ENGAGED]) return;
+  /* Without a floor the game is flying it off to find one: as the game has it. */
+  const u16 floor = *(const u16 *)(m + FLOOR);
+  if (!floor || (floor & NO_FLOOR)) return;
+  ((void (*)(u8 *))rf_monster_sight)(m);
+}
+
 /* Every frame: the village loads lobby_task where game_task was, so a quest ended. */
 static void pad(u8 *p) {
   (void)p;
@@ -303,4 +329,5 @@ void rf_monsters_init(u32 reason, u8 *s) {
   quest_over = 0;
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_PAD, pad);
+  if (rf_sight_gate) rf_on(RF_HOOK_MENU, sight);
 }

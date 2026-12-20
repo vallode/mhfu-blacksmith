@@ -37,6 +37,10 @@
  * (village-ghosts.c says where they start): theirs are kept. Whether the
  * scene keeps its objects from a stopped frame to the next or the game puts
  * them in again, the hunter shows again as soon as they're not hidden.
+ * Their particles (the BBQ Spit's fire and smoke) aren't in that draw: each is
+ * a node of its own in layers 5 to 7, drawn through an emitter, whose `+0xC`
+ * is who made it. While the hunter is hidden, the nodes of their emitters are
+ * taken out of the buckets.
  *
  * Built with the FPU (single precision only), as photo.c is.
  */
@@ -461,6 +465,38 @@ static int listed_in(struct node ***at, const struct node *node) {
   return **at != 0; /* too long to tell: as if there */
 }
 
+/*
+ * A particle node: its emitter at +0x24, drawn through it; the emitter's +0xC is what made it.
+ * They are in layers 5 to 7, of 32, 8 and 64 buckets.
+ */
+#define PARTICLE_EMITTER 0x24
+#define EMITTER_OWNER 0x0c
+#define PARTICLE_LAYERS 3
+static const u8 particle_buckets[PARTICLE_LAYERS] = {32, 8, 64};
+
+/* The particles the hunter made taken out of the scene's buckets (the game puts them in again). */
+static void hide_particles(u8 *scene, const u8 *hunter) {
+  if (!rf_photo_particle_draw) return;
+  u32 count = MAX_OBJECTS;
+  for (u32 layer = 0; layer < PARTICLE_LAYERS; layer++) {
+    struct node **buckets = *(struct node ***)(scene + SCENE_BUCKETS + (SOLID + layer) * 4);
+    for (u32 k = 0; buckets && k < particle_buckets[layer]; k++) {
+      struct node **at = &buckets[k];
+      while (*at && count) {
+        struct node *n = *at;
+        count--;
+        const int particle = rf_in_ram_words(n->vtable) && n->vtable[DRAW] == (const void *)rf_photo_particle_draw;
+        const u8 *emitter = particle ? *(u8 *const *)((u8 *)n + PARTICLE_EMITTER) : 0;
+        if (rf_in_ram_words(emitter) && *(u8 *const *)(emitter + EMITTER_OWNER) == hunter) {
+          *at = n->next;
+        } else {
+          at = &n->next;
+        }
+      }
+    }
+  }
+}
+
 /* The scene's draw (hook 8): our objects into it, while photo mode is on. */
 static void scene_call(u8 *arg) {
   const struct rf_menu *m = (const struct rf_menu *)arg;
@@ -477,6 +513,7 @@ static void scene_call(u8 *arg) {
     }
   }
   if (looks.hunter_hidden && rf_in_ram_words(scene_hunter)) {
+    hide_particles(scene, scene_hunter);
     struct node **buckets = *(struct node ***)(scene + SCENE_BUCKETS + SOLID * 4);
     u32 count = MAX_OBJECTS;
     for (u32 k = 0; buckets && k < SOLID_BUCKETS; k++) {
