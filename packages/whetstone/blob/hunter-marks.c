@@ -73,8 +73,11 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define NONCE_LEN 16
 #define TAG_LEN 8
 #define NAME_WORDS 10
-#define HELLO_EVERY 150 /* frames between HELLOs until the server answers: 5 s */
-#define HELLOS 4
+/* Frames between HELLOs until the server says KNOWN or FORGET: 10 s. A lost
+ * CHALLENGE, PROOF or KNOWN, or a server restarted between the challenge and
+ * the proof, costs only the wait for the next; HELLOS of them, 5 minutes. */
+#define HELLO_EVERY 300
+#define HELLOS 30
 #define MARKS_ASK 11
 #define MARKS_ANSWER 12
 #define MARKS_MAX 16
@@ -94,7 +97,7 @@ static u32 mode; /* where the socket was opened */
 static u32 frames;
 static u8 own_mac[6];
 static u32 known;  /* entries in `marks`: the hall's last answer, or the village's cache */
-static u32 proven; /* the server answered this socket's proof */
+static u32 proven; /* the server said KNOWN on this socket */
 static u32 hellos;
 /*
  * A MARKS answer came on this socket. Until then the beacon may not be a

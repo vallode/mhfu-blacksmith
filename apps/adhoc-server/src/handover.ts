@@ -31,7 +31,8 @@
  * changes nothing. After that there's no way back: if the new one fails, the
  * old one exits and systemd starts the release afresh, dropping everyone, as
  * a plain restart does. It does that too when the new one can't read its
- * state (STATE_VERSION).
+ * state (STATE_VERSION). A plain restart, or a crash, still keeps what
+ * state-file.ts saves of the parts' states.
  *
  * systemd follows the service to the new process by its PID file.
  */
@@ -60,6 +61,11 @@ import type { TrackerState } from "./stats.js";
 export const STATE_VERSION = 1;
 /** The versions this release can go on from. */
 const READS = [STATE_VERSION];
+
+/** Whether this release can go on from a state of this version: a handed one, or state-file.ts's. */
+export function canRead(version: unknown): boolean {
+  return READS.includes(version as number);
+}
 
 /** What the parts of the server that keep something tell the next one's, each by its handOver. */
 export interface PartStates {

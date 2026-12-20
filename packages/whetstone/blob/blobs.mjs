@@ -22,6 +22,8 @@ const TEST_BLOBS = {
   "link-test": [["link-test.c"]],
   // release-notice.c alone, which the village ghosts' object links in, for test/intro.test.ts.
   "release-notice-test": [["release-notice.c"]],
+  // link.c alone, likewise, for test/discord-link.test.ts.
+  "discord-link-test": [["link.c"]],
   demo: [["test/demo.c"]],
   "siphash-test": [["test/siphash.c"]],
   "common-test": [["test/common-a.c", "test/common-b.c"], ["-fcommon"]],

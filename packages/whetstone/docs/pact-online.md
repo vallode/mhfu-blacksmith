@@ -38,7 +38,12 @@ who took the quest, as the hall's state packets say
 - Every window then seals what was decided, whatever its own hunter took.
 - No pacts for anyone where a hunter on the quest can't have them (the
   first urgent quest not cleared, an endless hunt, a ticket delivery), or
-  where the server doesn't answer within 10 seconds.
+  where the server doesn't answer within 10 seconds. Once it has answered,
+  a hunter waits 20 seconds of silence before going without (the relay
+  socket opening again, or the server restarting: it saves the votes every
+  2 seconds and goes on from them, `apps/adhoc-server/src/state-file.ts`),
+  within the deadline below. The server keeps the hunter in the vote all
+  the same, and decides it for the others.
 - A hunter whose decision hasn't come 10 seconds after the vote's time ran
   out, as the first open vote it heard of counted it, goes without pacts,
   while the rest of the party keeps what was decided (a slow link, whose
@@ -141,4 +146,9 @@ the quest when the whole changes.
   at most. A hall keeps 4 quests' at once (two parties, or a disc still on
   the last quest), the least lately heard from going first, until the hall's
   group is gone. A hunter's first SOUL to a quest sets where their sum and
-  faints start, so a server restarted mid-quest counts nothing twice.
+  faints start, so a server restarted mid-quest counts nothing twice; the
+  server saves the quests' health every 2 seconds and on stopping, and a
+  restart within a minute goes on from it (`apps/adhoc-server/src/state-file.ts`),
+  so only the changes since its last save are lost. A hunter who has left
+  keeps their place and what they took off the whole, which is the party's
+  health either way.
