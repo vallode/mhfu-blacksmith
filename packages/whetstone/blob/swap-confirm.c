@@ -11,6 +11,18 @@
  * gets them on the next frame, before the game reads the pad. Overlays share their address:
  * a file whose sites aren't mostly tests is another overlay's code, and is left alone.
  *
+ * PPSSPP before 2.0 (every release to v1.20.4, and Android's) writes its own word, an emuhack
+ * (0x68xxxxxx), over the first instruction of each block of code it compiles, and a site that
+ * starts a block (the return address of a call, a branch's target) reads back as one once the
+ * game has run it. Change Equipment's confirmation tests its button right after a call. The
+ * word can't be read there, so the table has the disc's whole word too, and the blob writes the
+ * one it wants over PPSSPP's: PPSSPP then compiles that block again from it. It does that once
+ * for each file after the file loads and after the setting changes, and takes a JIT's word
+ * after that for what it wrote; a site with the disc's word again while it's on says the file
+ * was loaded again, and it does it once more. The EBOOT imports only
+ * sceKernelIcacheInvalidateAll, which PPSSPP before 2.0 takes as "drop the blocks whose words
+ * changed": it doesn't put the game's words back over its own.
+ *
  * Whetstone's own menus follow through rf_swap_mask (runtime.c). The icons the game draws
  * for the two buttons (text's ~B00 and ~B01, the HUD's) are cells of one texture, which
  * button-icons.c rewrites with the circle and cross cells traded while this is on
@@ -22,9 +34,10 @@
 extern const u8 rf_swap_confirm[];
 /*
  * The tests the EU release traded (src/patches/swap-confirm.ts, swapSites): a group a file,
- * u32 its first site's address and u32 its entries, then a u16 an entry, padded to a word:
- * the words from the site before, shifted left once, and 1 where the disc's word has ×.
- * An entry of SKIP words is a step with no site. Then 0.
+ * u32 its first site's address and u32 its entries (even), then a u16 an entry: the words from
+ * the site before, shifted left once, and 1 where the disc's word has ×. An entry of SKIP words
+ * is a step with no site. Then a u8 an entry, padded to a word: the disc's word, as its place
+ * in the list after the groups. Then 0, and that list of words.
  */
 extern const u32 rf_swap_sites[];
 
@@ -35,11 +48,18 @@ void sceKernelIcacheInvalidateAll(void);
 
 #define CHOICES 2
 #define SKIP 0x7fffu
+/* The files a table has room for: there are six. */
+#define GROUPS 8
 
 static const char *const names[CHOICES] = {"OFF", "ON"};
 
 /* A site may hold the traded word: until a pass while off changes nothing, off has work. */
 static u8 written;
+/*
+ * A file's sites made for the setting + 1 since it loaded, so a JIT's word at one stands for
+ * what this wrote; 0 when that isn't known.
+ */
+static u8 settled[GROUPS];
 
 static u32 setting(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -57,31 +77,56 @@ static int shaped(u32 word) {
   return !(word & RF_BUTTON_CIRCLE) != !(word & RF_BUTTON_CROSS);
 }
 
+/* A word PPSSPP's JIT put over the first instruction of a block it compiled. */
+static int jit_word(u32 word) { return (word & 0xfc000000u) == 0x68000000u; }
+
+static u32 entries(const u32 *group) { return group[1]; }
+/* A group's words: the two, its u16 entries, its u8 places. */
+static u32 group_words(const u32 *group) { return 2 + entries(group) / 2 + (entries(group) + 3) / 4; }
+
+/* The disc's words, after the groups. */
+static const u32 *disc_words(void) {
+  const u32 *group = rf_swap_sites;
+  while (group[0]) group += group_words(group);
+  return group + 1;
+}
+
 /*
  * One file's sites: with `on` 2, whether it's loaded (at least three in four of its sites,
- * steps with no site not counted, have a site's shape); otherwise each made as `on` wants it
- * (× where the disc has ○ while it's on), and whether any word changed.
+ * steps with no site and a JIT's words not counted, have a site's shape); otherwise each made
+ * as `on` wants it (× where the disc has ○ while it's on), and whether any word changed. With
+ * `known`, a JIT's word stands for what this wrote; without, the wanted word goes over it.
  */
-static u32 walk(const u32 *group, u32 on) {
+static u32 walk(const u32 *group, u32 on, u32 known) {
   u32 *word = (u32 *)group[0];
   const u16 *entry = (const u16 *)(group + 2);
-  u32 count = 0, sites = 0;
-  for (u32 k = 0; k < group[1]; k++) {
+  const u8 *place = (const u8 *)(entry + entries(group));
+  const u32 *disc = known || on == 2 ? 0 : disc_words();
+  u32 count = 0, sites = 0, jit = 0;
+  for (u32 k = 0; k < entries(group); k++) {
     const u32 step = entry[k] >> 1;
     word += step;
     if (step == SKIP) continue;
     sites++;
+    const u32 cross = (entry[k] & 1) ^ on;
+    if (jit_word(*word)) {
+      jit++;
+      if (on == 2 || known) continue;
+      const u32 was = disc[place[k]];
+      *word = cross == (entry[k] & 1) ? was : was ^ (RF_BUTTON_CIRCLE | RF_BUTTON_CROSS);
+      count = 1;
+      continue;
+    }
     if (!shaped(*word)) continue;
     if (on == 2) {
       count++;
       continue;
     }
-    const u32 cross = (entry[k] & 1) ^ on;
     if (!(*word & RF_BUTTON_CROSS) == !cross) continue;
     *word ^= RF_BUTTON_CIRCLE | RF_BUTTON_CROSS;
     count = 1;
   }
-  return on == 2 ? count * 4 >= sites * 3 : count;
+  return on == 2 ? count && count * 4 >= (sites - jit) * 3 : count;
 }
 
 /*
@@ -93,9 +138,19 @@ static void pad(u8 *ctrl) {
   (void)ctrl;
   const u32 on = setting();
   if (!on && !written) return;
-  u32 changed = 0;
-  for (const u32 *group = rf_swap_sites; group[0]; group += 2 + (group[1] + 1) / 2) {
-    if (walk(group, 2)) changed |= walk(group, on);
+  u32 changed = 0, g = 0;
+  for (const u32 *group = rf_swap_sites; group[0]; group += group_words(group), g++) {
+    u8 *mine = g < GROUPS ? &settled[g] : 0;
+    if (!walk(group, 2, 0)) {
+      if (mine) *mine = 0;
+      continue;
+    }
+    const u32 known = mine && *mine == on + 1;
+    u32 c = walk(group, on, known);
+    /* A word to change in a file this had made: loaded again, maybe compiled from the disc's. */
+    if (known && c) walk(group, on, 0);
+    if (mine) *mine = (u8)(on + 1);
+    changed |= c;
   }
   if (!changed) {
     /* Off, and every loaded file has the disc's words: one loaded later comes with them too. */
@@ -127,6 +182,8 @@ static const struct rf_setting swap_confirm_setting = {
 void rf_swap_confirm_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
+  /* What PPSSPP compiled before this, the EBOOT's above all, isn't known. */
+  for (u32 g = 0; g < GROUPS; g++) settled[g] = 0;
   rf_on(RF_HOOK_PAD, pad);
 }
 
