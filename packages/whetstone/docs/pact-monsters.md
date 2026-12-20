@@ -28,6 +28,11 @@ priority is given back once Hunted leaves the monster be (the hunter in Base
 Camp, after it gave up, the monster down, or the quest over), and kept while
 the hunter is between areas.
 
+A species only passes through some areas of a map, and the game doesn't
+let a monster sense anything there, Flash Bombs among it. One Hunted brings
+to such an area to fight is given its sight there all the same, so a flash
+blinds it (`monster-ai.md`, [Out of its areas](monster-ai.md#out-of-its-areas)).
+
 ## Frenzied
 
 Frenzied makes every large monster that enrages do so sooner and stay enraged
