@@ -115,6 +115,9 @@ extern const u8 rf_ambient_slot[];
  * not found, and they vanish while photo mode is on, as in the game's pause. */
 __attribute__((weak)) extern u8 *const rf_photo_effects[];
 __attribute__((weak)) extern const u8 rf_photo_effects_update[];
+/* The scene's particle node's draw (game_sub); weak: 0 where not found, and a hidden hunter's
+ * fire and smoke stay drawn. */
+__attribute__((weak)) extern const u8 rf_photo_particle_draw[];
 /* A constant, not an address: the disc's choice + 1 (an extern's address is never 0). */
 extern const u8 rf_photo_mode[];
 /* What the town's play update calls that photo mode skips, its frame (tick(town)) first; 0s where

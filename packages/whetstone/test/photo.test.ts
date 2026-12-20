@@ -20,6 +20,8 @@ import {
   findPanelExterns,
   findTownSites,
   findEffectSites,
+  findParticleDraw,
+  PARTICLE_DRAW_SIGNATURE,
   EFFECTS_UPDATE_SIGNATURE,
   TOWN_SKIPPED,
   TOWN_UPDATE_SIGNATURE,
@@ -259,6 +261,19 @@ const SCENE = 0x09a30000;
 const COMMANDS = 0x09a40000;
 /** village-ghosts.c's rf_ghost_crowd_at. */
 const CROWD_AT = 0x09a31300;
+/** The scene's particle nodes' draw, and what the tests' nodes and emitters are made of. */
+const PARTICLE_DRAW = 0x09a33000;
+const OTHER_DRAW = 0x09a33040;
+const PARTICLE_VTABLE = 0x09a33100;
+const NOT_PARTICLE_VTABLE = 0x09a33140;
+const NODES = 0x09a34000;
+const EMITTERS = 0x09a35000;
+/** The buckets of scene layers 5, 6 and 7, and how many each has. */
+const LAYER_BUCKETS: Record<number, [number, number]> = {
+  5: [SCENE + 0x800, 32],
+  6: [SCENE + 0x980, 8],
+  7: [SCENE + 0xa00, 64],
+};
 
 /** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
 function game({
@@ -268,8 +283,10 @@ function game({
   hudText = true,
   noPause = false,
   effects = true,
+  particles = true,
 } = {}) {
   const externs = {
+    ...(particles && { rf_photo_particle_draw: PARTICLE_DRAW }),
     ...(effects && { rf_photo_effects: EFFECTS, rf_photo_effects_update: EFFECTS_UPDATE }),
     ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
     ...(panel && { rf_box: BOX, rf_arrows: ARROWS }),
@@ -358,6 +375,8 @@ function game({
     crowd: false,
     commands: [] as number[],
     hunterCommands: [] as number[],
+    /** The nodes in layers 5 to 7 when the scene was drawn. */
+    seen: [] as number[],
   };
   const HUNTER_NODE = 0x09a31000;
   const HUNTER_VTABLE = 0x09a31100;
@@ -379,7 +398,20 @@ function game({
     c.setU32(GE_LIST, at);
     return 0;
   });
+  cpu.native.set(PARTICLE_DRAW, () => 0);
+  cpu.native.set(OTHER_DRAW, () => 0);
   cpu.native.set(SCENE_DRAW, (c) => {
+    scene.seen = [];
+    for (const [layer, [, count]] of Object.entries(LAYER_BUCKETS)) {
+      const buckets = c.u32(SCENE + 0x1bc + Number(layer) * 4);
+      if (!buckets) continue;
+      for (let k = 0; k < count; k++) {
+        let n = 0;
+        for (let node = c.u32(buckets + k * 4); node && n++ < 1000; node = c.u32(node + 8)) {
+          scene.seen.push(node);
+        }
+      }
+    }
     for (const layer of [5, 9]) {
       const buckets = c.u32(SCENE + 0x1bc + layer * 4);
       for (let node = c.u32(buckets); node; node = c.u32(node + 8)) {
@@ -404,7 +436,36 @@ function game({
     cpu.setU32(HUNTER_VTABLE + 12, HUNTER_DRAW);
     cpu.setU32(SCENE + 0x1bc + 9 * 4, SCENE + 0x900);
     cpu.setU32(SCENE + 0x900, 0);
+    for (const [layer, [at, count]] of Object.entries(LAYER_BUCKETS)) {
+      cpu.setU32(SCENE + 0x1bc + Number(layer) * 4, at);
+      for (let k = Number(layer) === 5 ? 1 : 0; k < count; k++) cpu.setU32(at + k * 4, 0);
+    }
+    made = 0;
   };
+  /** Nodes made so far by `particle`. */
+  let made = 0;
+  /**
+   * A node first in a bucket of a layer, drawn through an emitter made by `owner`; the draw and
+   * its vtable, and the emitter, can be left out. Its address is returned.
+   */
+  const particle = (
+    layer: number,
+    bucket: number,
+    { owner = HUNTER_NODE, draw = true, vtable = true, emitter = true } = {},
+  ) => {
+    const node = NODES + made * 0x40;
+    const emitterAt = EMITTERS + made * 0x40;
+    made++;
+    const head = LAYER_BUCKETS[layer]![0] + bucket * 4;
+    cpu.setU32(node, vtable ? (draw ? PARTICLE_VTABLE : NOT_PARTICLE_VTABLE) : 0);
+    cpu.setU32(node + 8, cpu.u32(head));
+    cpu.setU32(node + 0x24, emitter ? emitterAt : 0);
+    cpu.setU32(emitterAt + 0xc, owner);
+    cpu.setU32(head, node);
+    return node;
+  };
+  cpu.setU32(PARTICLE_VTABLE + 12, PARTICLE_DRAW);
+  cpu.setU32(NOT_PARTICLE_VTABLE + 12, OTHER_DRAW);
   fillScene();
   cpu.setU32(HUD + 0x530, HUNTER_NODE);
   /** The town's calls that reached the game. */
@@ -533,6 +594,7 @@ function game({
     drawn,
     scene,
     fillScene,
+    particle,
     photoHeld,
   };
 }
@@ -984,6 +1046,95 @@ const press = (g: ReturnType<typeof game>, buttons: number) => {
   g.frame(buttons);
   g.frame();
 };
+
+/** Photo mode started, the Hunter row on Hidden. */
+function hidden(options?: Parameters<typeof game>[0]) {
+  const g = started(options); // on the Camera page
+  for (let k = 0; k < 3; k++) press(g, DOWN);
+  press(g, RIGHT);
+  assert.ok(g.drawn.printed.includes("Hidden"));
+  g.fillScene();
+  return g;
+}
+
+test("Hunter: Hidden also takes out the particles the hunter made, such as the BBQ Spit's fire", () => {
+  const g = hidden();
+  const own = [
+    g.particle(7, 63),
+    g.particle(7, 0),
+    g.particle(6, 7),
+    g.particle(5, 31),
+    // Two in a row in a bucket: the second isn't skipped after the first is taken out.
+    g.particle(7, 5),
+    g.particle(7, 5),
+  ];
+  const kept = [
+    g.particle(7, 63, { owner: 0x09a37000 }), // another's: a monster's
+    g.particle(7, 1, { draw: false }), // not a particle node, whoever made it
+    g.particle(7, 2, { emitter: false }), // no emitter yet
+    g.particle(7, 3, { vtable: false }), // no vtable: not read through
+  ];
+  g.frame();
+  // The hunter's own node is the blob's stand-in for them; the others are all there is.
+  assert.equal(g.scene.seen.length, kept.length + 1, "the stand-in, and the others");
+  assert.ok(
+    kept.every((n) => g.scene.seen.includes(n)),
+    "the others stay",
+  );
+  assert.equal(
+    own.some((n) => g.scene.seen.includes(n)),
+    false,
+    "the hunter's own are out",
+  );
+
+  // Shown again, the game's own lists have them all.
+  press(g, LEFT);
+  g.fillScene();
+  const again = [g.particle(7, 63), g.particle(6, 7), g.particle(5, 31)];
+  g.frame();
+  assert.deepEqual([...g.scene.seen].sort(), [0x09a31000, ...again].sort());
+});
+
+test("a particle is the hunter's only while the hunter is hidden, and where its draw was found", () => {
+  // Not hidden: the Camera page's Hunter row is Shown.
+  const shown = started();
+  shown.fillScene();
+  const fire = shown.particle(7, 63);
+  shown.frame();
+  assert.ok(shown.scene.seen.includes(fire));
+
+  // A layer with no buckets, and a bucket whose list loops, don't stop the frame.
+  const odd = hidden();
+  odd.cpu.setU32(SCENE + 0x1bc + 6 * 4, 0);
+  const fireToo = odd.particle(7, 0);
+  const loop = odd.particle(7, 63, { draw: false });
+  odd.cpu.setU32(loop + 8, loop);
+  odd.frame();
+  assert.equal(odd.scene.seen.includes(fireToo), false);
+  assert.ok(odd.scene.seen.includes(loop));
+
+  // The particle draw not found: the hunter is hidden, their particles stay.
+  const without = hidden({ particles: false });
+  const stays = without.particle(7, 63);
+  without.frame();
+  assert.ok(without.scene.seen.includes(stays));
+});
+
+test("the scene's particle draw is found in game_sub", () => {
+  const base = 0x09c40000;
+  const code = Buffer.alloc(0x1000);
+  PARTICLE_DRAW_SIGNATURE.forEach((w, k) => code.writeUInt32LE(w, 0x400 + k * 4));
+  assert.equal(findParticleDraw(overlayOf(code, base)), base + 0x400);
+  // Another with other offsets (the immediates are masked) is found just the same.
+  const other = Buffer.from(code);
+  other.writeUInt32LE((PARTICLE_DRAW_SIGNATURE[3]! | 0x24) >>> 0, 0x400 + 12);
+  assert.equal(findParticleDraw(overlayOf(other, base)), base + 0x400);
+  // Two of them: which isn't known.
+  PARTICLE_DRAW_SIGNATURE.forEach((w, k) => code.writeUInt32LE(w, 0x800 + k * 4));
+  assert.match(String(findParticleDraw(overlayOf(code, base))), /doesn't match/);
+  // None.
+  assert.match(String(findParticleDraw(overlayOf(Buffer.alloc(0x1000), base))), /doesn't match/);
+});
 
 test("the Camera page: focal length in a lens's stops, and the roll turns the projection", () => {
   const g = started();

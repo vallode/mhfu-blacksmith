@@ -444,22 +444,31 @@ Camera page, puts the camera back where it started. On a disc where the list
 window or the HUD's text isn't found there's no panel, and SELECT puts the
 camera back instead (reported as "Photo mode's panel: not applied").
 
-| Page   | Row          | Values                                                                                                          |
-| ------ | ------------ | --------------------------------------------------------------------------------------------------------------- |
-| Camera | Focal length | 10 to 400 mm in a lens's stops, as a 35 mm camera's of the same view across                                     |
-|        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                       |
-|        | Camera speed | Slow, Normal, Fast: how fast the stick and buttons fly it                                                       |
-|        | Hunter       | Shown or Hidden (the village's online ghosts stay)                                                              |
-|        | Reset camera | where it started, its focal length and no roll                                                                  |
-| Time   | Time         | Stopped, 1/8, 1/4, 1/2 or Normal: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's |
-|        | Next frame   | one frame on                                                                                                    |
-| Effect | Filter       | Normal, Warm, Cool, Faded, Mono, Sepia, Noir                                                                    |
-|        | Exposure     | -5 to 5, a fifth of a stop each                                                                                 |
-|        | Contrast     | -5 to 5                                                                                                         |
-|        | Highlights   | -5 to 5, the brighter half only                                                                                 |
-|        | Vignette     | Off, 1 to 5                                                                                                     |
-|        | Grain        | Off, 1 to 5, moving as the game's frames run                                                                    |
-|        | Frame        | Off, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                          |
+| Page   | Row          | Values                                                                                                                  |
+| ------ | ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Camera | Focal length | 10 to 400 mm in a lens's stops, as a 35 mm camera's of the same view across                                             |
+|        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                               |
+|        | Camera speed | Slow, Normal, Fast: how fast the stick and buttons fly it                                                               |
+|        | Hunter       | Shown or Hidden (the village's online ghosts stay); Hidden takes the hunter's own particles too, as the BBQ Spit's fire |
+|        | Reset camera | where it started, its focal length and no roll                                                                          |
+| Time   | Time         | Stopped, 1/8, 1/4, 1/2 or Normal: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's         |
+|        | Next frame   | one frame on                                                                                                            |
+| Effect | Filter       | Normal, Warm, Cool, Faded, Mono, Sepia, Noir                                                                            |
+|        | Exposure     | -5 to 5, a fifth of a stop each                                                                                         |
+|        | Contrast     | -5 to 5                                                                                                                 |
+|        | Highlights   | -5 to 5, the brighter half only                                                                                         |
+|        | Vignette     | Off, 1 to 5                                                                                                             |
+|        | Grain        | Off, 1 to 5, moving as the game's frames run                                                                            |
+|        | Frame        | Off, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                  |
+
+Hidden is the hunter's draw turned into nothing; the particles they made (the
+BBQ Spit's fire and smoke) are scene nodes of their own in layers 5 to 7, each
+drawn through an emitter whose `+0xC` is who made it (EU: the node's draw is
+`0x09C56DC0`, in game_sub, found by `PARTICLE_DRAW_SIGNATURE`; the emitter is
+the node's `+0x24`), so those whose emitter is the hunter's are taken out of
+the buckets for each frame. Seen on EU in PPSSPP (headless): with the spit up,
+the stand and meat went with the hunter and the fire stayed; with those nodes
+out, the fire goes too. A disc without the draw found hides the hunter only.
 
 Hunter and the Effect page are there only where the disc's scene draw was found
 (every disc so far). The looks and the camera speed stay set for the next
