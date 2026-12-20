@@ -75,6 +75,8 @@ INIT(stay_in_bed)
 INIT(save_anywhere)
 INIT(contract_fee)
 INIT(shared_urgents)
+/* Its call, the Village Chief's greeting, is its own. */
+INIT(early_tigrex)
 /* Before the chefs' bubbles, whose check it answers during a cook-off. */
 INIT(chef_duel)
 INIT(chef_bubble)
@@ -110,6 +112,7 @@ INIT(hunt_stats_hits)
 INIT(true_values)
 INIT(sharpness_edge)
 INIT(lost_stamina)
+INIT(horn_songs)
 /* After the improve pips, which draw the smithy's grid first. */
 INIT(favorites)
 /* After favorites, which makes Sort's call first. */

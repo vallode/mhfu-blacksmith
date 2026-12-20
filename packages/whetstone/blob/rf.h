@@ -285,6 +285,13 @@ struct rf_save_data {
   u32 regions_more[RF_REGIONS_MORE];
   /* The Guild chart (perks.c): 1 once region 1, the Bestiary until 2026-12, has been forgotten */
   u8 bestiary_split;
+  /* Horn songs (horn-songs.c): off 0, notes 1 or numbers 2, + 1; 0 for the disc's default */
+  u8 horn_songs;
+  /*
+   * Early Tigrex (early-tigrex.c): 1 once Sinking Feeling was cleared with its
+   * Tigrex hunted, 2 once the Village Chief has asked about it
+   */
+  u8 early_tigrex;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -407,6 +414,8 @@ RF_SAVE_AT(perks_more, 3696);
 RF_SAVE_AT(night_when, 3712);
 RF_SAVE_AT(regions_more, 3716);
 RF_SAVE_AT(bestiary_split, 3720);
+RF_SAVE_AT(horn_songs, 3721);
+RF_SAVE_AT(early_tigrex, 3722);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

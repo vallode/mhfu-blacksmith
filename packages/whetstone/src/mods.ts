@@ -93,6 +93,7 @@ import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
+import { earlyTigrex } from "./patches/early-tigrex.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { chefDuel } from "./patches/chef-duel.js";
@@ -173,6 +174,7 @@ import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { lostStamina } from "./patches/lost-stamina.js";
+import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
@@ -377,6 +379,7 @@ export const MENU_FEATURES = {
     easyGathering,
     sharpnessEdge,
     lostStamina,
+    hornSongs,
     intro,
     huntStats,
   ],
@@ -390,6 +393,7 @@ export const MENU_FEATURES = {
     saveAnywhere,
     contractFee,
     sharedUrgents,
+    earlyTigrex,
     chefBubbles,
     chefDuel,
     merchantGear,
@@ -433,6 +437,8 @@ export const CALL_ORDER = [
   contractFee,
   // shared-urgents.c knows its call by its site.
   sharedUrgents,
+  // early-tigrex.c knows its call by its site.
+  earlyTigrex,
   // chef-bubble.c knows its call by its target.
   chefBubbles,
   // merchant-gear.c knows its calls by their targets.
@@ -488,6 +494,8 @@ export const CALL_ORDER = [
   sharpnessEdge,
   // lost-stamina.c draws on the HUD hook: no calls.
   lostStamina,
+  // horn-songs.c draws on the HUD hook: no calls.
+  hornSongs,
   favorites,
   // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
   weaponHistory,

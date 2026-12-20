@@ -549,6 +549,30 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hud.hornSongs",
+    section: "HUD",
+    label: "Horn songs",
+    help: "In a quest with a Hunting Horn, hold L to list the songs it can play, as in MHP3rd.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "off", label: "Off", help: "No list." },
+        {
+          value: "notes",
+          label: "Notes",
+          help: "Each song's notes as the HUD's staff draws them, in their colors.",
+        },
+        {
+          value: "numbers",
+          label: "Numbers",
+          help: "Each note as its number on the horn, in its color: 1 is its white or purple note.",
+        },
+      ],
+    },
+    default: "notes",
+  },
+  {
     key: "hud.size",
     section: "HUD",
     label: "HUD size",
@@ -672,6 +696,18 @@ const OPTIONS = [
     points: [
       "Only once your own Hunter Rank and key quests have reached it: no rank is skipped",
       "Your Hunter Rank rises with it, as it does for the hunter who posted it",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "quests.earlyTigrex",
+    section: "Key quests",
+    label: "Early Tigrex",
+    help: "Hunt Sinking Feeling's Tigrex (Village 1★) and, once Absolute Power (Village 5★) is posted, the Village Chief offers to count it as cleared.",
+    points: [
+      "Yes opens Village 6★; Absolute Power stays on the board to hunt whenever you like",
+      "She asks once, whichever you answer",
     ],
     type: { kind: "boolean" },
     default: true,
