@@ -15,7 +15,7 @@
  * - /link, the status message's Link my hunter button and /unlink, through
  *   the ad hoc server's signed API (link.ts);
  * - /leaderboard, /stats and its name button, through the same API
- *   (leaderboard.ts);
+ *   (leaderboard.ts), and /ping (ping.ts);
  * - /shortcut, Save as shortcut, and the shortcuts moderators make with them
  *   (shortcuts.ts);
  * - /close, locking a bug report or suggestion thread as resolved or
@@ -62,6 +62,7 @@ import {
   type LiveRolesEnv,
 } from "./live-roles.js";
 import { markInteraction } from "./marks.js";
+import { pingInteraction } from "./ping.js";
 import { messageLookup } from "./message-lookup.js";
 import { roleCommand } from "./roles.js";
 import {
@@ -304,6 +305,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       options.fetcher,
     );
     if (marked) return marked;
+
+    const pinged = await pingInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (pinged) return pinged;
 
     const boards = await boardInteraction(
       interaction,

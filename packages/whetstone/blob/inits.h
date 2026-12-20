@@ -123,6 +123,8 @@ INIT(extra_hunter)
 INIT(pouch_slots)
 INIT(village_ghosts)
 INIT(hall_marks)
+/* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows without them. */
+INIT(signal_bars)
 INIT(hunter_marks)
 INIT(event_quests)
 /* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */

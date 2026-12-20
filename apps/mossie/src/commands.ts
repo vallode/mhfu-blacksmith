@@ -16,6 +16,7 @@ import { LINK_COMMAND, UNLINK_COMMAND } from "./link.js";
 import { LIVE_ROLES_COMMAND } from "./live-roles.js";
 import { MARK_COMMAND, MARK_OPTIONS } from "./marks.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
+import { PING_COMMAND } from "./ping.js";
 import { CLOSE_COMMANDS } from "./close-thread.js";
 import { SHORTCUT_COMMANDS } from "./shortcuts.js";
 import { COLOR_COMMAND, COLOR_ROLES, PLAYTEST_COMMAND } from "./roles.js";
@@ -109,6 +110,11 @@ export const COMMANDS = [
   {
     name: UNLINK_COMMAND,
     description: "Unlink one of your Whetstone hunters from your Discord account",
+  },
+  {
+    name: PING_COMMAND,
+    description:
+      "Your round trip to Whetstone's online server, measured on your linked hunter's PPSSPP",
   },
   {
     name: LIVE_ROLES_COMMAND,

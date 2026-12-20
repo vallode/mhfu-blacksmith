@@ -35,6 +35,7 @@ export const GAME_PORTS: readonly number[] = [
   PACT_PORT,
   20106, // hall equipment
   20107, // hunt statistics
+  20108, // signal bars (signal.ts)
 ];
 
 const PORT_RANGE = 0x10000;

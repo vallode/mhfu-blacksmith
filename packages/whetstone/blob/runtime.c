@@ -6,11 +6,18 @@
 #include "rf.h"
 #include "rf-util.h"
 
-/* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 80
+/*
+ * Callbacks a hook can take, hook 8's (RF_HOOK_MENU, the last) apart, which
+ * nearly every feature takes: test/blob-link.test.ts checks the features'
+ * rf_on calls fit.
+ */
+#define PER_HOOK 56
+#define PER_MENU 80
+#define HOOK_SLOTS ((RF_HOOKS - 1) * PER_HOOK + PER_MENU)
+_Static_assert(RF_HOOK_MENU == RF_HOOKS - 1, "hook 8's room is the pool's last");
 
-/* Zeroed data comes zeroed from the file, so every load starts empty. */
-static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
+/* Every hook's callbacks, hook after hook. Zeroed data comes zeroed from the file, so every load starts empty. */
+static rf_hook_fn hooks[HOOK_SLOTS];
 /* A hit's readers (rf_on_hit_taken): test/blob-link.test.ts checks they fit. */
 #define HIT_TAKEN 4
 static rf_hook_fn hit_taken[HIT_TAKEN];
@@ -18,18 +25,28 @@ static rf_hook_fn hit_taken[HIT_TAKEN];
 /* The linker's (src/blob/link.ts): the town bank's address, bytes from the file and in all, and their place in the file. */
 __attribute__((weak)) extern const u8 rf_town_at[], rf_town_stored[], rf_town_bytes[], rf_town_file[];
 
+/* A hook's room: its callbacks from `hook`'s first slot, `*room` of them at most. */
+static rf_hook_fn *slots(u32 hook, u32 *room) {
+  *room = hook == RF_HOOK_MENU ? PER_MENU : PER_HOOK;
+  return hooks + hook * PER_HOOK;
+}
+
 void rf_on(u32 hook, rf_hook_fn fn) {
   if (hook >= RF_HOOKS) return;
-  for (u32 k = 0; k < PER_HOOK; k++) {
-    if (!hooks[hook][k]) {
-      hooks[hook][k] = fn;
+  u32 room;
+  rf_hook_fn *at = slots(hook, &room);
+  for (u32 k = 0; k < room; k++) {
+    if (!at[k]) {
+      at[k] = fn;
       return;
     }
   }
 }
 
 static void run(u32 hook, u8 *arg) {
-  for (u32 k = 0; k < PER_HOOK && hooks[hook][k]; k++) hooks[hook][k](arg);
+  u32 room;
+  rf_hook_fn *at = slots(hook, &room);
+  for (u32 k = 0; k < room && at[k]; k++) at[k](arg);
 }
 
 void rf_on_hit_taken(rf_hook_fn fn) {
@@ -252,9 +269,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   /* The game's calls reach the hooks from here on, with nothing registered until a save is loaded. */
   if (reason == RF_BOOT) return;
   blob_header = blob;
-  for (u32 h = 0; h < RF_HOOKS; h++) {
-    for (u32 k = 0; k < PER_HOOK; k++) hooks[h][k] = 0;
-  }
+  for (u32 k = 0; k < HOOK_SLOTS; k++) hooks[k] = 0;
   for (u32 k = 0; k < HIT_TAKEN; k++) hit_taken[k] = 0;
   town_loaded = town_tries = 0;
   /* The save loads before the town, but if the town is already there its bank is read now. */

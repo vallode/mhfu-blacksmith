@@ -107,11 +107,11 @@ const NET = {
   rf_marks_cap: CAP,
   rf_marks_site: FIRST_CALL_SITE,
   rf_marks_plate_site: FIRST_CALL_SITE + 2,
-  rf_marks_plate_colours: COLOURS,
+  rf_who_plate_colours: COLOURS,
   rf_fill: 0x0882e000,
-  rf_marks_players: 0x08a70100,
-  rf_marks_units: 0x08a70104,
-  rf_marks_members: 0x08a70108,
+  rf_who_players: 0x08a70100,
+  rf_who_units: 0x08a70104,
+  rf_who_members: 0x08a70108,
   ...NET_EXTERNS_AT,
   /* village-ghosts.c's, a native here: its net is up. */
   rf_ghost_online_now: 0x08a80000,
@@ -174,9 +174,9 @@ function marksBlob({ village = false } = {}) {
   cpu.setU8(NET.rf_net_link, 1);
   cpu.setU8(NET.rf_net_link + 5, 4);
   // Two units: slot 0 the local hunter (player 0), slot 1 player 1, a member of the hall.
-  cpu.setU32(NET.rf_marks_units, UNITS);
-  cpu.setU32(NET.rf_marks_players, PLAYERS);
-  cpu.setU32(NET.rf_marks_members, MEMBERS);
+  cpu.setU32(NET.rf_who_units, UNITS);
+  cpu.setU32(NET.rf_who_players, PLAYERS);
+  cpu.setU32(NET.rf_who_members, MEMBERS);
   cpu.setU8(PLAYERS + 0x28, 0);
   for (const n of [0, 1]) {
     cpu.setU32(UNITS + 0xc + n * 4, UNIT(n));

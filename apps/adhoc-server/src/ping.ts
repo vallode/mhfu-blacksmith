@@ -1,0 +1,185 @@
+/**
+ * Mossie's /ping: how far a linked player's PPSSPP is from this server, as
+ * the kernel measures it on that player's own connections.
+ *
+ *   POST /ping {discordId} → {linked, hunters: [{name, village, hall?, ms?, lowMs?, jitterMs?, resent?}]}
+ *
+ * Neither PPSSPP nor the PRO protocol answer anything the server could time
+ * (PPSSPP's pings only go one way), but TCP times every segment the server
+ * sends until it's acknowledged. `ss -ti` reads that from the kernel for each
+ * connection: the smoothed round trip (`rtt:<srtt>/<rttvar>`), the lowest seen
+ * in the last few minutes (`minrtt:`), and how many segments were sent again
+ * (`retrans:<now>/<total>` against `segs_out:`). It's the real path the
+ * game's packets take, PPSSPP's relay included, with no change to the disc;
+ * it only needs the player online, with a proven hunter (link.ts).
+ *
+ * Each hunter's figures come from its login's control connection and its
+ * relay sockets: `ms` and `jitterMs` from the busiest (most segments sent,
+ * so the most samples), `lowMs` the lowest of any, `resent` the share of all
+ * their segments that were sent again. A typical round trip above the
+ * lowest is queueing on the way or the far end acknowledging late. A hunter
+ * online whose connections `ss` doesn't know (no `ss`, or it failed) is
+ * listed without figures.
+ */
+
+import { execFile } from "node:child_process";
+import type { ApiReply } from "./api.js";
+import { hallOf, VILLAGE_GROUP } from "./live.js";
+
+/** What the kernel knows of one connection, in ms. */
+export interface TcpInfo {
+  rtt: number;
+  rttVar: number;
+  minRtt?: number;
+  /** Segments sent, and of those sent again. */
+  segsOut: number;
+  retrans: number;
+}
+
+/** A connection's far end, as Node gives it (`::ffff:1.2.3.4` for IPv4 on a dual-stack socket). */
+export interface Peer {
+  address: string;
+  port: number;
+}
+
+/** The key a connection is found by: its far end, IPv4 as IPv4. */
+export function peerKey(address: string, port: number): string {
+  const plain = address.replace(/^\[|\]$/g, "").replace(/^::ffff:(?=\d+\.)/i, "");
+  return `${plain.toLowerCase()}|${port}`;
+}
+
+const number = (info: string, re: RegExp): number | undefined => {
+  const m = re.exec(info);
+  return m ? Number(m[1]) : undefined;
+};
+
+/**
+ * `ss -tinH state established ...`'s output, by far end. With one state asked
+ * for, a connection is a line `Recv-Q Send-Q local peer`, then its details
+ * on an indented line.
+ */
+export function parseSs(output: string): Map<string, TcpInfo> {
+  const out = new Map<string, TcpInfo>();
+  let peer: string | undefined;
+  for (const line of output.split("\n")) {
+    if (!line.trim()) continue;
+    if (!/^\s/.test(line)) {
+      const fields = line.trim().split(/\s+/);
+      const m = /^(.*):(\d+)$/.exec(fields[fields.length - 1] ?? "");
+      peer = m ? peerKey(m[1]!, Number(m[2])) : undefined;
+      continue;
+    }
+    if (!peer) continue;
+    const rtt = /\brtt:([\d.]+)\/([\d.]+)/.exec(line);
+    if (rtt) {
+      out.set(peer, {
+        rtt: Number(rtt[1]),
+        rttVar: Number(rtt[2]),
+        minRtt: number(line, /\bminrtt:([\d.]+)/),
+        segsOut: number(line, /\bsegs_out:(\d+)/) ?? 0,
+        retrans: number(line, /\bretrans:\d+\/(\d+)/) ?? 0,
+      });
+    }
+    peer = undefined;
+  }
+  return out;
+}
+
+/** How long `ss` may take. */
+const SS_MS = 2000;
+
+/** The kernel's view of every established connection to `ports`, from `ss`; empty where there's no `ss` (macOS). */
+export function readTcpInfo(ports: number[]): Promise<Map<string, TcpInfo>> {
+  const filter = ["("];
+  ports.forEach((port, i) => filter.push(...(i ? ["or"] : []), "sport", "=", `:${port}`));
+  filter.push(")");
+  return new Promise((resolve) => {
+    execFile(
+      "ss",
+      ["-tinH", "state", "established", ...filter],
+      { timeout: SS_MS, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout) => resolve(error ? new Map() : parseSs(stdout)),
+    );
+  });
+}
+
+/** One login of a linked hunter, with the far end of each of its connections (hub.ts's linkedLinks). */
+export interface HunterPeers {
+  hunter: string;
+  group?: string;
+  peers: Peer[];
+}
+
+export interface PingHunter {
+  name: string;
+  village: boolean;
+  hall?: number;
+  /** The busiest connection's smoothed round trip, and how much it varies; left out when `ss` can't tell. */
+  ms?: number;
+  jitterMs?: number;
+  /** The lowest round trip of any of its connections lately. */
+  lowMs?: number;
+  /** The share of its segments sent again, 0 to 1. */
+  resent?: number;
+}
+
+const round = (ms: number) => Math.round(ms * 10) / 10;
+
+/** One login's figures from its connections' kernel info; undefined when none of them is known. */
+export function summarise(
+  peers: Peer[],
+  info: Map<string, TcpInfo>,
+): Required<Omit<PingHunter, "name" | "village" | "hall">> | undefined {
+  const known = peers.flatMap((p) => info.get(peerKey(p.address, p.port)) ?? []);
+  if (!known.length) return undefined;
+  const busiest = known.reduce((a, b) => (b.segsOut > a.segsOut ? b : a));
+  const low = Math.min(...known.map((k) => k.minRtt ?? k.rtt));
+  const segs = known.reduce((n, k) => n + k.segsOut, 0);
+  const again = known.reduce((n, k) => n + k.retrans, 0);
+  return {
+    ms: round(busiest.rtt),
+    jitterMs: round(busiest.rttVar),
+    lowMs: round(low),
+    resent: segs ? Math.round((again / segs) * 10000) / 10000 : 0,
+  };
+}
+
+export interface PingParts {
+  /** The account's linked hunters (link.ts's Linker.hunters). */
+  hunters(discordId: string): { id: string; saveName: string }[];
+  /** The logins of these hunters online now. */
+  online(hunters: ReadonlySet<string>): HunterPeers[];
+  /** The kernel's view of the server's connections (readTcpInfo). */
+  tcpInfo(): Promise<Map<string, TcpInfo>>;
+}
+
+export const PING_PATH = "/ping";
+
+const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,24}$/.test(v);
+
+/** A signed POST /ping. */
+export async function handlePing(parts: PingParts, body: string): Promise<ApiReply> {
+  let input: Record<string, unknown>;
+  try {
+    input = JSON.parse(body) as Record<string, unknown>;
+    if (!input || typeof input !== "object") throw new Error();
+  } catch {
+    return { status: 400, json: { error: "not JSON" } };
+  }
+  if (!isId(input.discordId)) return { status: 400, json: { error: "discordId" } };
+  const rows = parts.hunters(input.discordId);
+  const names = new Map(rows.map((r) => [r.id, r.saveName]));
+  const logins = rows.length ? parts.online(new Set(names.keys())) : [];
+  const info = logins.length ? await parts.tcpInfo() : new Map<string, TcpInfo>();
+  const hunters: PingHunter[] = [];
+  for (const login of logins) {
+    const hall = hallOf(login.group);
+    hunters.push({
+      name: names.get(login.hunter) ?? "",
+      village: login.group === VILLAGE_GROUP,
+      ...(hall === undefined ? {} : { hall }),
+      ...summarise(login.peers, info),
+    });
+  }
+  return { status: 200, json: { linked: rows.length > 0, hunters } };
+}

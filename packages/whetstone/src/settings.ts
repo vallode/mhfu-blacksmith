@@ -1073,6 +1073,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "online.signal",
+    section: "Online",
+    label: "Signal bars",
+    help: "In an online quest, three bars in place of the weapon icon on each hunter's name plate show their connection to Whetstone's server: three green under 100 ms there and back, two green under 180, one yellow under 300, one red past that, and none lit when nothing came back for 5 seconds. Your own come from your game timing its round trip each second; the others' from theirs, so a hunter on an older Whetstone shows none. Only with Online on.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "online.eventQuests",
     section: "Online",
     label: "Event quests from the server",
