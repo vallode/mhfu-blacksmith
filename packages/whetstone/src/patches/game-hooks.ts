@@ -204,6 +204,12 @@ export const NO_SITE = 0xffff;
 export interface LoaderCall extends HookCall {
   /** The extern given the call's number (`rf_menu`'s `site`), for blob code that tells it by that. */
   site?: string;
+  /**
+   * Under `share: "address"`, given the earlier call's number as its `site`
+   * all the same, where it would be left unset: for a call two features
+   * share (Hunter marks' and Signal bars' quest name plate icon).
+   */
+  siteWhenShared?: boolean;
 }
 
 /**
@@ -255,7 +261,7 @@ export function numberCalls(groups: readonly CallGroup[]): {
               (share === "address" || other.overlay?.index === call.overlay?.index),
           );
       if (k < 0) return FIRST_CALL_SITE + calls.push(call) - 1;
-      return share === "address" ? undefined : FIRST_CALL_SITE + k;
+      return share === "address" && !call.siteWhenShared ? undefined : FIRST_CALL_SITE + k;
     });
     if (group.site) sites[group.site] = numbers[0] ?? NO_SITE;
     group.calls.forEach((call, k) => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hub, PACTS_PER_SECOND, SOULS_PER_SECOND, questTaker, type Link } from "../src/hub.js";
+import { NONE, PING, PINGS, PINGS_PER_SECOND, PING_SIZE, STALE_MS } from "../src/signal.js";
 import { FULL, SOUL, SOUL_SIZE, SOUL_STATE, SOUL_VERSION, Souls } from "../src/souls.js";
 import {
   INIT_PDP,
@@ -358,6 +359,35 @@ test("linkedOnline: proven hunters and the group each is in, no one else", () =>
   assert.deepEqual(hub.linkedOnline(), [{ hunter: id, group: "MHP2Q003" }]);
   hub.closed(a.ctl);
   assert.deepEqual(hub.linkedOnline(), []);
+});
+
+test("linkedLinks: the asked-for proven hunters' logins, each with its control and relay links", () => {
+  const { store, linker } = makeLinker();
+  const id = "c3".repeat(ID_LEN);
+  const other = "d4".repeat(ID_LEN);
+  const key = Uint8Array.from({ length: 16 }, (_, k) => k + 7);
+  const otherKey = Uint8Array.from({ length: 16 }, (_, k) => k + 9);
+  store.put(row(id, key, "Alice"));
+  store.put(row(other, otherKey, "Bob"));
+  const hub = new Hub({ flushMs: 0, linker });
+  const a = player(hub, 1, "MHP2Q003");
+  const b = player(hub, 2);
+  player(hub, 3); // unproven
+  assert.deepEqual(hub.linkedLinks(new Set([id])), [], "not proven yet");
+  prove(hub, a.po, mac(1), id, key);
+  prove(hub, b.po, mac(2), other, otherKey);
+  assert.deepEqual(hub.linkedLinks(new Set([id])), [
+    { hunter: id, group: "MHP2Q003", links: [a.ctl, a.po] },
+  ]);
+  assert.deepEqual(hub.linkedLinks(new Set()), [], "none asked for");
+  hub.closed(a.po);
+  assert.deepEqual(
+    hub.linkedLinks(new Set([id])),
+    [{ hunter: id, group: "MHP2Q003", links: [a.ctl] }],
+    "its relay socket gone",
+  );
+  hub.closed(a.ctl);
+  assert.deepEqual(hub.linkedLinks(new Set([id])), []);
 });
 
 test("a HUNT is answered only once the connection's hunter is proven, and only for that hunter", () => {
@@ -1092,4 +1122,113 @@ test("a RELEASE_ASK is answered from the beacon, linked or not, once a second a 
   b.po.take();
   bare.data(b.po, pdp(BEACON_BSSID, 20100, releaseAsk("2026.12.16")));
   assert.equal(b.po.take().length, 0, "no releases on the hub");
+});
+
+const SIGNAL_PORT = 20108;
+
+function pingPacket(stamp: number, ms = NONE): Uint8Array {
+  const out = linkPacket(PING, PING_SIZE);
+  const view = new DataView(out.buffer);
+  view.setUint32(HEADER, stamp, true);
+  view.setUint16(HEADER + 4, ms, true);
+  return out;
+}
+
+/** A PINGS's stamp and its members, MACs as hex. */
+function readPings(payload: Uint8Array): { stamp: number; members: [string, number][] } {
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.length);
+  const members: [string, number][] = [];
+  for (let k = 0; k < payload[HEADER + 4]!; k++) {
+    const at = HEADER + 8 + k * 8;
+    members.push([
+      Buffer.from(payload.subarray(at, at + 6)).toString("hex"),
+      view.getUint16(at + 6, true),
+    ]);
+  }
+  return { stamp: view.getUint32(HEADER, true), members };
+}
+
+/** The one PINGS a player's relay socket got, from the beacon on its own port. */
+function onePings(po: FakeLink, port: number) {
+  const got = datagrams(po.take());
+  assert.equal(got.length, 1);
+  assert.deepEqual(got[0]!.mac, BEACON_BSSID);
+  assert.equal(got[0]!.port, port);
+  assert.equal(got[0]!.payload[4], PINGS);
+  return readPings(got[0]!.payload);
+}
+
+test("a PING is echoed at once from the beacon, with the hall's others' round trips; NONE once stale", () => {
+  let clock = 10_000;
+  // Write batches that never go out by themselves: the PINGS must not wait for one.
+  const hub = new Hub({ flushMs: 50, now: () => clock, setTimer: () => 0, clearTimer: () => {} });
+  const hall = hallGroup(4);
+  const a = player(hub, 1, hall, SIGNAL_PORT);
+  const b = player(hub, 2, hall, SIGNAL_PORT + 10000);
+  const c = player(hub, 3, hall, SIGNAL_PORT);
+  for (const p of [a, b, c]) p.po.take();
+  const hexOf = (n: number) => Buffer.from(mac(n)).toString("hex");
+
+  // Nobody has told a round trip yet: none listed, and the first PING tells none either.
+  hub.data(a.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(0xdeadbeef)));
+  assert.deepEqual(onePings(a.po, SIGNAL_PORT), { stamp: 0xdeadbeef, members: [] });
+
+  hub.data(b.po, pdp(BEACON_BSSID, SIGNAL_PORT + 10000, pingPacket(7, 182)));
+  assert.deepEqual(onePings(b.po, SIGNAL_PORT + 10000), { stamp: 7, members: [] }, "not its own");
+  hub.data(c.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(8, 40)));
+  assert.deepEqual(onePings(c.po, SIGNAL_PORT).members, [[hexOf(2), 182]]);
+
+  clock += 1000;
+  hub.data(a.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(9, 75)));
+  assert.deepEqual(onePings(a.po, SIGNAL_PORT).members, [
+    [hexOf(2), 182],
+    [hexOf(3), 40],
+  ]);
+
+  // b tells nothing more: past STALE_MS it's NONE, while c's newer one stands.
+  clock += STALE_MS;
+  hub.data(c.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(10, 41)));
+  onePings(c.po, SIGNAL_PORT);
+  hub.data(a.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(11, 76)));
+  assert.deepEqual(onePings(a.po, SIGNAL_PORT).members, [
+    [hexOf(2), NONE],
+    [hexOf(3), 41],
+  ]);
+
+  // A member gone from the hall isn't listed.
+  hub.closed(b.ctl);
+  hub.data(a.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(12, 76)));
+  assert.deepEqual(onePings(a.po, SIGNAL_PORT).members, [[hexOf(3), 41]]);
+});
+
+test("a PING in the village is echoed with nobody listed; one with no login goes unanswered", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const v = player(hub, 1, "POKKE", SIGNAL_PORT);
+  const w = player(hub, 2, "POKKE", SIGNAL_PORT);
+  for (const p of [v, w]) p.po.take();
+  hub.data(w.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(1, 90)));
+  w.po.take();
+  hub.data(v.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(2, 80)));
+  assert.deepEqual(
+    onePings(v.po, SIGNAL_PORT),
+    { stamp: 2, members: [] },
+    "the village lists nobody",
+  );
+
+  hub.closed(v.ctl);
+  hub.data(v.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(3, 80)));
+  assert.equal(v.po.take().length, 0, "logged out");
+});
+
+test("at most PINGS_PER_SECOND PINGs a login are answered a second", () => {
+  let clock = 3000;
+  const hub = new Hub({ flushMs: 0, now: () => clock });
+  const p = player(hub, 1, hallGroup(0), SIGNAL_PORT);
+  p.po.take();
+  for (let k = 0; k < PINGS_PER_SECOND + 2; k++)
+    hub.data(p.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(k, 50)));
+  assert.equal(datagrams(p.po.take()).length, PINGS_PER_SECOND);
+  clock += 1000;
+  hub.data(p.po, pdp(BEACON_BSSID, SIGNAL_PORT, pingPacket(99, 50)));
+  assert.equal(datagrams(p.po.take()).length, 1, "the next second");
 });

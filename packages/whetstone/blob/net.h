@@ -33,6 +33,7 @@ extern const u8 rf_net_pdp_recv[];
 #define NET_PORT_PACTS 20105
 #define NET_PORT_GEAR 20106   /* hall equipment's */
 #define NET_PORT_STATS 20107  /* hunt statistics' */
+#define NET_PORT_SIGNAL 20108 /* signal bars' */
 
 /* The net code's state. */
 #define NET_PHASE 0

@@ -12,9 +12,7 @@
  * the game is online, the blob asks for them on a PDP socket of its own:
  * MARKS_ASK, a link packet (link.c's header) to the beacon's MAC every
  * ASK_EVERY frames, answered with MARKS, a mark per hall member's MAC. A tag
- * finds its hunter's MAC through its unit (the player number at +0x1E6), that
- * player's record and the net manager's member with the same record hunter
- * ID (wardrobe.c's lists); the local hunter's is its own.
+ * finds its hunter's MAC through its unit (who.h).
  *
  * The server knows whose mark is whose by the linked hunter each login has
  * proven (link.c's HELLO, CHALLENGE and PROOF), and the hall is a login of
@@ -32,26 +30,20 @@
  * be. Its answers go into a cache by MAC, so a tag that leaves the screen
  * and comes back has its mark at once.
  *
- * A quest's name plates draw the icon with a coloured sprite routine,
- * `sprite(hud, x, y, r, g, b, sprite, 0)`, the colour read from `$s0`: the
- * plate's colour table plus (player & 3) × 4. The plate's unit is in no
- * register hook 8 keeps, so it's the one hunter in the unit table whose
- * player number gives that colour; with two (a hall of six has players 4
- * and 5), neither is told, and the game's icon stays.
+ * A quest's name plates draw the icon with a coloured sprite routine, whose
+ * hunter who.h finds from `$s0`; when it can't be told, the game's icon
+ * stays.
  */
 #include "beacon.h"
 #include "net.h"
+#include "who.h"
 #include "rf-util.h"
 #include "siphash.h"
 
 /* Found per disc. */
 extern const u8 rf_marks_cap[];      /* cap(hud, x, y, sprite): the tag's weapon icon */
 extern const u8 rf_marks_site[];     /* hook 8's site for the tag's call to it */
-extern u8 *const rf_marks_players[]; /* the players table's global */
-extern u8 *const rf_marks_units[];   /* the unit manager's global */
-extern u8 *const rf_marks_members[]; /* the net manager's global: the hall's members */
-extern const u8 rf_marks_plate_site[];    /* hook 8's site for a quest name plate's icon */
-extern const u8 rf_marks_plate_colours[]; /* the plate's colour table: 4 bytes a player, by number & 3 */
+extern const u8 rf_marks_plate_site[]; /* hook 8's site for a quest name plate's icon */
 /* village-ghosts.c's (weak: not in the blob, no village marks): its net is up, with its socket. */
 __attribute__((weak)) u32 rf_ghost_online_now(void);
 
@@ -60,12 +52,8 @@ __attribute__((weak)) u32 rf_ghost_online_now(void);
 
 #define ICON_W 12
 #define ICON_H 16
-#define PLATE_COLOURS 4
 #define ICON_LEFT 14 /* the icon's x, left of the name's start */
 #define ICON_UP 2    /* ... and its y, above the name's */
-
-/* The net manager's lists (the hall's members, a second list, the quest's), 4 members of 0xC8. */
-static const u16 member_lists[] = NET_MEMBER_LISTS;
 
 /* The packets (apps/adhoc-server/src/marks.ts). */
 enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
@@ -289,31 +277,6 @@ static void ask(u8 *ctrl) {
   }
 }
 
-/* The unit in unit slot `slot`, or 0. */
-static const u8 *unit_in(u32 slot) {
-  u8 *units = *rf_marks_units;
-  return units && slot < PLAYERS_COUNT ? ((u8 **)(units + UNITS_SLOTS))[slot] : 0;
-}
-
-/* The MAC of the hunter whose unit this is; 0 if it can't be told. */
-static const u8 *mac_of(const u8 *unit) {
-  u8 *players = *rf_marks_players, *net = *rf_marks_members;
-  if (!unit || !players) return 0;
-  const u32 n = *(const u16 *)(unit + HUNTER_INDEX);
-  if (n >= PLAYERS_COUNT) return 0;
-  if (n == players[SAVE_HUNTER]) return own_mac;
-  const u8 *id = players + PLAYERS_FIRST + n * PLAYER_BYTES + PLAYER_ID;
-  for (u32 l = 0; net && l < sizeof member_lists / sizeof *member_lists; l++) {
-    for (u32 m = 0; m < NET_MEMBERS; m++) {
-      const u8 *member = net + member_lists[l] + m * NET_MEMBER_BYTES;
-      u32 any = 0; /* a member there at all: its MAC */
-      for (u32 b = 0; b < 6; b++) any |= member[b];
-      if (any && rf_same(member + NET_MEMBER_RECORD + PLAYER_ID, id, PLAYER_ID_BYTES)) return member;
-    }
-  }
-  return 0;
-}
-
 /* The mark of the hunter with this MAC, 0 for none (or one this disc has no icon for). */
 static u32 mark_by_mac(const u8 *mac) {
   for (u32 k = 0; mac && k < known; k++)
@@ -330,27 +293,9 @@ static void draw(u32 hud, u32 n, s32 x, s32 y) {
   }
 }
 
-/*
- * The hunter whose quest name plate has this colour (`$s0`): the only active
- * hunter in the unit table whose player number gives it; 0 if none or more.
- */
-static const u8 *plate_unit(u32 colour) {
-  const u32 at = colour - (u32)rf_marks_plate_colours;
-  if (at % PLATE_COLOURS || at / PLATE_COLOURS >= 4) return 0;
-  const u8 *found = 0;
-  for (u32 slot = 0; slot < PLAYERS_COUNT; slot++) {
-    const u8 *unit = unit_in(slot);
-    if (!unit || !(unit[UNIT_FLAGS] & 1) || unit[UNIT_TYPE] == TYPE_COMRADE) continue;
-    if ((*(const u16 *)(unit + HUNTER_INDEX) & 3) != at / PLATE_COLOURS) continue;
-    if (found) return 0;
-    found = unit;
-  }
-  return found;
-}
-
 /* A quest name plate's icon: `sprite(hud, x, y, r, g, b, sprite, 0)`, the mark in its place. */
 static void plate(struct rf_menu *m) {
-  const u32 mark = known ? mark_by_mac(mac_of(plate_unit((u32)m->s0))) : 0;
+  const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
   draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
@@ -367,7 +312,7 @@ static void tag(u8 *arg) {
   }
   /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
   if (m->site != (u32)rf_marks_site) return;
-  const u32 mark = known ? mark_by_mac(mac_of(unit_in(m->s2))) : 0;
+  const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_unit(m->s2), own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
   draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);

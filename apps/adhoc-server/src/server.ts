@@ -50,7 +50,8 @@ import http from "node:http";
 import net from "node:net";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify } from "./api.js";
+import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
+import { handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import {
@@ -487,9 +488,27 @@ export async function startServer(options: ServerOptions, heir = false): Promise
   // Anyone may ask, so it says little and holds few connections, briefly.
   let status: http.Server | undefined;
   if (options.statusPort !== undefined) {
+    /** /ping (ping.ts): the linked hunters' connections, as their far ends, and `ss` on both ports. */
+    const pingParts: PingParts = {
+      hunters: (discordId) => linker!.hunters(discordId),
+      online: (hunters) =>
+        hub.linkedLinks(hunters).map(({ hunter, group, links }) => ({
+          hunter,
+          group,
+          peers: links.flatMap((link) => {
+            const socket = socketOf.get(link);
+            return socket?.remoteAddress && socket.remotePort
+              ? [{ address: socket.remoteAddress, port: socket.remotePort }]
+              : [];
+          }),
+        })),
+      tcpInfo: () =>
+        readTcpInfo([ctl, po].map((server) => (server.address() as net.AddressInfo).port)),
+    };
     status = http.createServer((req, res) => {
       res.shouldKeepAlive = false;
-      const api = API_PATHS.has(req.url ?? "") || BOARD_PATHS.has(req.url ?? "");
+      const api =
+        API_PATHS.has(req.url ?? "") || BOARD_PATHS.has(req.url ?? "") || req.url === PING_PATH;
       if (req.method === "POST" && linker && api) {
         const path = req.url!;
         readBody(req, MAX_BODY).then(
@@ -509,12 +528,18 @@ export async function startServer(options: ServerOptions, heir = false): Promise
               options.log?.(`api ${path}: refused, bad signature`);
               return void res.writeHead(401).end();
             }
-            const reply = BOARD_PATHS.has(path)
-              ? handleBoards(statsStore!, store!, path, body, Date.now())
-              : handleApi(linker!, path, body, live, marks);
-            if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
-            res.writeHead(reply.status, { "Content-Type": "application/json" });
-            res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
+            const answer = (reply: ApiReply) => {
+              if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
+              res.writeHead(reply.status, { "Content-Type": "application/json" });
+              res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
+            };
+            if (path === PING_PATH)
+              return void handlePing(pingParts, body).then(answer, () => answer({ status: 500 }));
+            answer(
+              BOARD_PATHS.has(path)
+                ? handleBoards(statsStore!, store!, path, body, Date.now())
+                : handleApi(linker!, path, body, live, marks),
+            );
           },
           () => res.writeHead(400).end(),
         );

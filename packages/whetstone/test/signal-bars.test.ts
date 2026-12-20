@@ -1,0 +1,435 @@
+/**
+ * Signal bars (blob/signal-bars.c) on the CPU: a hall of two, the local
+ * hunter player 0 and a member player 1, timing PINGs against a clock the
+ * test moves, and the bars drawn in place of the quest name plates' icons.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeObjects } from "../src/blob/link.js";
+import { SIGNAL_BARS_OBJECTS } from "../src/blob/signal-bars-object.js";
+import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
+import { HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+
+const SPRITE = 0x0882b624;
+const CAP = 0x0882a9dc;
+const PLATE_CALL = 0x08841c30;
+/** Another hooked call, to something else: not a plate's. */
+const OTHER_CALL = 0x08830000;
+const COLOURS = 0x0893abac;
+const PAD_READ = 0x08868f50;
+const CTRL = 0x09a40000;
+const EXTERNS = {
+  rf_signal_site: FIRST_CALL_SITE,
+  rf_fill: 0x0882e000,
+  sceKernelGetSystemTimeLow: 0x08a80010,
+  rf_who_plate_colours: COLOURS,
+  rf_who_players: 0x08a70100,
+  rf_who_units: 0x08a70104,
+  rf_who_members: 0x08a70108,
+  ...NET_EXTERNS_AT,
+};
+/** Hunter marks' own, for the two together. */
+const MARKS_EXTERNS = {
+  rf_marks_cap: CAP,
+  rf_marks_site: FIRST_CALL_SITE + 1,
+  rf_marks_plate_site: FIRST_CALL_SITE,
+  rf_ghost_online_now: 0x08a80000,
+};
+const STATE = 0x09a30000;
+const PLAYERS = 0x09a50000;
+const UNITS = 0x09a4f07c;
+const MEMBERS = 0x09a60000;
+const UNIT = (n: number) => 0x09b70000 + n * 0x1000;
+const OWN_MAC = [0, 2, 3, 4, 5, 6];
+const THEIR_MAC = [0, 2, 9, 9, 9, 9];
+const THEIR_ID = [1, 2, 3, 4, 5, 6, 7, 8];
+const BEACON = Buffer.from([0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8]);
+const LNK1 = 0x314b4e4c;
+const PING = 23;
+const PINGS = 24;
+const NONE = 0xffff;
+const SIGNAL_PORT = 20108;
+const MARKS_PORT = 20103;
+const GREEN = 0x6cd84c;
+const YELLOW = 0xf0c830;
+const RED = 0xe84030;
+const GREY = 0x494949;
+const BODIES = new Set([GREEN, YELLOW, RED, GREY]);
+const BAR_FILLS = 16;
+
+/** PINGS: the stamp back, then each member's MAC and round trip. */
+function pingsAnswer(
+  stamp: number,
+  members: [number[], number][],
+  { type = PINGS, count = -1 } = {},
+) {
+  const out = Buffer.alloc(16 + members.length * 8);
+  out.writeUInt32LE(LNK1, 0);
+  out[4] = type;
+  out.writeUInt32LE(stamp >>> 0, 8);
+  out[12] = count < 0 ? members.length : count;
+  members.forEach(([mac, ms], k) => {
+    Buffer.from(mac).copy(out, 16 + k * 8);
+    out.writeUInt16LE(ms, 16 + k * 8 + 6);
+  });
+  return out;
+}
+
+function signalBlob({ marks = false } = {}) {
+  const g = bootBlob({
+    objects: [
+      ...decodeObjects(SIGNAL_BARS_OBJECTS),
+      ...(marks ? decodeObjects(HUNTER_MARKS_OBJECTS) : []),
+    ],
+    externs: marks ? { ...EXTERNS, ...MARKS_EXTERNS } : EXTERNS,
+    hooks: {
+      calls: [
+        { call: PLATE_CALL, target: SPRITE },
+        { call: OTHER_CALL, target: CAP },
+      ],
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+    },
+    stubs: [PAD_READ],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  g.init(0, SAVE);
+  let clock = 1_000_000;
+  cpu.native.set(EXTERNS.sceKernelGetSystemTimeLow, () => clock >>> 0);
+  if (marks) cpu.native.set(MARKS_EXTERNS.rf_ghost_online_now, () => 0);
+  // Online, the net all up.
+  cpu.setU32(EXTERNS.rf_net_state, STATE);
+  const online = (on: boolean) => {
+    cpu.setU32(STATE + EXTERNS.rf_net_online, on ? 1 : 0);
+    cpu.setU8(EXTERNS.rf_net_link, 1);
+    cpu.setU8(EXTERNS.rf_net_link + 5, 4);
+  };
+  online(true);
+  // Two units: slot 0 the local hunter (player 0), slot 1 player 1, a member of the hall.
+  cpu.setU32(EXTERNS.rf_who_units, UNITS);
+  cpu.setU32(EXTERNS.rf_who_players, PLAYERS);
+  cpu.setU32(EXTERNS.rf_who_members, MEMBERS);
+  cpu.setU8(PLAYERS + 0x28, 0);
+  const unit = (slot: number, player: number, type = 0, flags = 1) => {
+    cpu.setU32(UNITS + 0xc + slot * 4, UNIT(slot));
+    cpu.setU16(UNIT(slot) + 0x1e6, player);
+    cpu.setU8(UNIT(slot) + 0x1e8, type);
+    cpu.setU32(UNIT(slot) + 4, flags);
+  };
+  unit(0, 0);
+  unit(1, 1);
+  THEIR_ID.forEach((v, k) => cpu.setU8(PLAYERS + 0x30 + 0x8c + 0x81 + k, v));
+  const member = MEMBERS + 0x57c + 0xc8;
+  cpu.write(member, Buffer.from(THEIR_MAC));
+  THEIR_ID.forEach((v, k) => cpu.setU8(member + 0x10 + 0x81 + k, v));
+
+  cpu.native.set(EXTERNS.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
+  let opened = 0;
+  let deleted = 0;
+  // A socket a port, numbered by it: signal bars' 20108, Hunter marks' 20103.
+  cpu.native.set(EXTERNS.rf_net_pdp_create, () => (arg(1) === SIGNAL_PORT && opened++, arg(1)));
+  cpu.native.set(EXTERNS.rf_net_pdp_delete, () => (arg(0) === SIGNAL_PORT && deleted++, 0));
+  const sent: Buffer[] = [];
+  const marksSent: Buffer[] = [];
+  cpu.native.set(EXTERNS.rf_net_pdp_send, () => {
+    assert.deepEqual(cpu.bytes(arg(1), 6), BEACON);
+    assert.equal(arg(2), arg(0), "to the beacon's same port");
+    (arg(0) === SIGNAL_PORT ? sent : marksSent).push(
+      Buffer.from(cpu.bytes(arg(3), cpu.reg[8]! >>> 0)),
+    );
+    return 0;
+  });
+  const inbox = new Map<number, { from: Buffer; data: Buffer }[]>();
+  let recvFails = false;
+  let reads = 0;
+  cpu.native.set(EXTERNS.rf_net_pdp_recv, () => {
+    if (arg(0) === SIGNAL_PORT) reads++;
+    if (recvFails) return 0x80410001;
+    const next = inbox.get(arg(0))?.shift();
+    if (!next) return 0x80410709;
+    cpu.write(arg(1), next.from);
+    cpu.write(arg(3), next.data);
+    cpu.setU32(cpu.reg[8]! >>> 0, next.data.length);
+    return 0;
+  });
+  const fills: { x: number; y: number; w: number; h: number; rgb: number }[] = [];
+  // EABI: hud, x, y, w, h, r, g, b in $a0-$t3, alpha on the stack.
+  cpu.native.set(EXTERNS.rf_fill, () => {
+    fills.push({
+      x: arg(1),
+      y: arg(2),
+      w: arg(3),
+      h: cpu.reg[8]! >>> 0,
+      rgb: ((cpu.reg[9]! & 0xff) << 16) | ((cpu.reg[10]! & 0xff) << 8) | (cpu.reg[11]! & 0xff),
+    });
+    return 0;
+  });
+  let icons = 0;
+  cpu.native.set(SPRITE, () => (icons++, 0));
+  cpu.native.set(CAP, () => 0);
+  return {
+    cpu,
+    sent,
+    tick: (ms: number) => (clock += ms * 1000),
+    frames: (n: number) => {
+      for (let k = 0; k < n; k++) cpu.call(hooks.stubs[0]!, [CTRL]);
+    },
+    /** The last PING's stamp and the round trip it told. */
+    lastPing: () => {
+      const p = sent.at(-1)!;
+      assert.equal(p.readUInt32LE(0), LNK1);
+      assert.equal(p[4], PING);
+      assert.equal(p.length, 16);
+      return { stamp: p.readUInt32LE(8), ms: p.readUInt16LE(12) };
+    },
+    answer: (data: Buffer, from: Buffer = BEACON, port = SIGNAL_PORT) => {
+      if (!inbox.has(port)) inbox.set(port, []);
+      inbox.get(port)!.push({ from, data });
+    },
+    marksSent,
+    /**
+     * The plate of player `n` (its colour in $s0), its icon at (40, 60): the
+     * bars' bodies' colours left to right and their top left, or undefined
+     * when none were drawn; and whether the game's icon was drawn.
+     */
+    plate: (n: number, { call = 0, s0 = COLOURS + n * 4 } = {}) => {
+      fills.length = 0;
+      icons = 0;
+      cpu.reg[16] = s0;
+      cpu.reg[8] = 0xff;
+      cpu.reg[9] = 0xff;
+      cpu.reg[10] = 0x1e0;
+      cpu.reg[11] = 0;
+      cpu.call(hooks.calls[call]!, [HUD, 40, 60, 0xff]);
+      // The bars are 16 fills, three of them bodies in a level's colour or grey;
+      // anything else is Hunter marks' mark.
+      const bodies = fills
+        .filter((f) => f.w === 3 && f.h > 1 && BODIES.has(f.rgb))
+        .sort((a, b) => a.x - b.x);
+      const drawn = bodies.length === 3;
+      return {
+        icon: icons > 0,
+        /** Fills that aren't the bars' (Hunter marks' mark). */
+        others: fills.length - (drawn ? BAR_FILLS : 0),
+        bars: drawn
+          ? {
+              lit: bodies.map((f) => f.rgb),
+              x: Math.min(...fills.map((f) => f.x)),
+              y: Math.min(...fills.map((f) => f.y)),
+              bottom: Math.max(...fills.map((f) => f.y + f.h)),
+              right: Math.max(...fills.map((f) => f.x + f.w)),
+            }
+          : undefined,
+      };
+    },
+    unit,
+    online,
+    sockets: () => ({ opened, deleted }),
+    failReceives: () => (recvFails = true),
+    /** Reads of its socket since the last call. */
+    reads: () => [reads, (reads = 0)][0]!,
+  };
+}
+
+test("online, a PING goes to the beacon at once from its own socket, then every second", () => {
+  const b = signalBlob();
+  b.frames(30); // the socket opens on the first try, and pings
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 });
+  assert.equal(b.sent.length, 1);
+  assert.deepEqual(b.lastPing(), { stamp: 1_000_000, ms: NONE }, "no round trip yet");
+  b.frames(29);
+  assert.equal(b.sent.length, 1);
+  b.frames(1);
+  assert.equal(b.sent.length, 2);
+});
+
+test("its own plate shows its round trip: the answer's time, smoothed, and told in the next PING", () => {
+  const b = signalBlob();
+  b.frames(30);
+  const { stamp } = b.lastPing();
+  b.tick(40);
+  b.answer(pingsAnswer(stamp, []));
+  b.frames(1);
+  assert.deepEqual(b.plate(0).bars?.lit, [GREEN, GREEN, GREEN]);
+  b.frames(29);
+  assert.equal(b.lastPing().ms, 40);
+  // 200 ms: smoothed to (40 × 3 + 200) / 4 = 80.
+  const next = b.lastPing().stamp;
+  b.tick(200);
+  b.answer(pingsAnswer(next, []));
+  b.frames(1);
+  b.frames(29);
+  assert.equal(b.lastPing().ms, 80);
+});
+
+test("the bars take the icon's place, top and bottom on its ring", () => {
+  const b = signalBlob();
+  b.frames(30);
+  b.answer(pingsAnswer(b.lastPing().stamp, []));
+  b.frames(1);
+  const p = b.plate(0);
+  assert.equal(p.icon, false, "the game's icon isn't drawn");
+  assert.equal(p.others, 0);
+  assert.deepEqual(
+    { x: p.bars!.x, y: p.bars!.y, right: p.bars!.right, bottom: p.bars!.bottom },
+    { x: 40, y: 60 + 2, right: 40 + 13, bottom: 60 + 2 + 12 },
+  );
+});
+
+test("a member's bars are the round trip the server lists for its MAC, by how long", () => {
+  const b = signalBlob();
+  b.frames(30);
+  // Each answered in turn: once answered, the socket isn't read until the next PING.
+  const answer = (members: [number[], number][]) => {
+    b.answer(pingsAnswer(b.lastPing().stamp, members));
+    b.frames(1);
+    const plate = b.plate(1);
+    b.frames(29);
+    return plate;
+  };
+  for (const [ms, lit] of [
+    [99, [GREEN, GREEN, GREEN]],
+    [100, [GREEN, GREEN, GREY]],
+    [179, [GREEN, GREEN, GREY]],
+    [180, [YELLOW, GREY, GREY]],
+    [299, [YELLOW, GREY, GREY]],
+    [300, [RED, GREY, GREY]],
+    [NONE, [GREY, GREY, GREY]],
+  ] as const) {
+    assert.deepEqual(answer([[THEIR_MAC, ms]]).bars?.lit, lit, `${ms} ms`);
+  }
+  const other = answer([[[0, 2, 7, 7, 7, 7], 50]]);
+  assert.equal(other.bars, undefined, "not listed (an older Whetstone): no bars");
+  assert.equal(other.icon, true, "the weapon icon instead");
+});
+
+test("with no answer for 5 seconds its own bars go dark and the members' go", () => {
+  const b = signalBlob();
+  b.frames(30);
+  b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
+  b.frames(1);
+  b.frames(150);
+  assert.deepEqual(b.plate(0).bars?.lit, [GREEN, GREEN, GREEN], "within 5 s");
+  b.frames(1);
+  assert.deepEqual(b.plate(0).bars?.lit, [GREY, GREY, GREY]);
+  assert.equal(b.plate(1).bars, undefined);
+  b.frames(29);
+  assert.equal(b.lastPing().ms, NONE, "and tells none");
+});
+
+test("before any answer its own bars are dark, and nobody else has any", () => {
+  const b = signalBlob();
+  b.frames(30);
+  assert.deepEqual(b.plate(0).bars?.lit, [GREY, GREY, GREY]);
+  assert.equal(b.plate(1).bars, undefined);
+});
+
+test("answers that aren't a round trip are ignored", () => {
+  const b = signalBlob();
+  b.frames(30);
+  const stamp = b.lastPing().stamp;
+  const bad: [string, Buffer, Buffer?][] = [
+    ["not from the beacon", pingsAnswer(stamp, []), Buffer.from(THEIR_MAC)],
+    ["another type", pingsAnswer(stamp, [], { type: 12 })],
+    ["more members than its room", pingsAnswer(stamp, [[THEIR_MAC, 50]], { count: 16 })],
+    ["shorter than its count", pingsAnswer(stamp, [[THEIR_MAC, 50]], { count: 2 })],
+    ["too short for its header", pingsAnswer(stamp, []).subarray(0, 15)],
+    ["another magic", Buffer.concat([Buffer.from("XXXX"), pingsAnswer(stamp, []).subarray(4)])],
+    ["a PING more than 5 s old", pingsAnswer(stamp - 5_000_001, [])],
+  ];
+  for (const [why, data, from] of bad) {
+    b.answer(data, from);
+    b.frames(1);
+    assert.deepEqual(b.plate(0).bars?.lit, [GREY, GREY, GREY], why);
+  }
+  b.answer(pingsAnswer(stamp - 5_000_000, []));
+  b.frames(1);
+  assert.equal(b.plate(0).bars?.lit.length, 3, "5 s exactly still counts");
+  assert.deepEqual(b.plate(0).bars?.lit, [RED, GREY, GREY]);
+});
+
+test("only a plate's icon call, with a plate's colour and one hunter in it, gets bars", () => {
+  const b = signalBlob();
+  b.frames(30);
+  b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
+  b.frames(1);
+  assert.equal(b.plate(1, { call: 1 }).bars, undefined, "another call");
+  assert.equal(b.plate(1, { s0: COLOURS + 2 }).bars, undefined, "between colours");
+  assert.equal(b.plate(4).bars, undefined, "past the colour table");
+  assert.equal(b.plate(3).bars, undefined, "no hunter with that colour");
+  b.unit(2, 1, 12);
+  assert.ok(b.plate(1).bars, "a Comrade with the colour doesn't count");
+  b.unit(3, 1, 0, 0);
+  assert.ok(b.plate(1).bars, "nor a hunter in another area");
+  b.unit(4, 5); // player 5 has player 1's colour: which plate is whose can't be told
+  assert.equal(b.plate(1).bars, undefined);
+});
+
+test("offline there's no socket and no bars; going offline closes it, and a failed receive too", () => {
+  const b = signalBlob();
+  b.online(false);
+  b.frames(60);
+  assert.deepEqual(b.sockets(), { opened: 0, deleted: 0 });
+  assert.equal(b.plate(0).bars, undefined);
+  b.online(true);
+  b.frames(30);
+  b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
+  b.frames(1);
+  b.online(false);
+  b.frames(1);
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 1 });
+  assert.equal(b.plate(0).bars, undefined);
+  b.online(true);
+  b.frames(30);
+  assert.deepEqual(b.sockets(), { opened: 2, deleted: 1 });
+  assert.deepEqual(b.plate(0).bars?.lit, [GREY, GREY, GREY], "nothing kept from before");
+  assert.equal(b.plate(1).bars, undefined);
+  b.failReceives();
+  b.frames(1);
+  assert.deepEqual(b.sockets(), { opened: 2, deleted: 2 });
+});
+
+test("with Hunter marks taking the plate's call too, the bars win, and a mark shows only without them", () => {
+  const b = signalBlob({ marks: true });
+  b.frames(30);
+  assert.equal(b.marksSent[0]?.[4], 11, "Hunter marks asks on its own socket");
+  b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
+  // MARKS: the member has mark 1.
+  const marks = Buffer.alloc(8 + 4 + 8);
+  marks.writeUInt32LE(LNK1, 0);
+  marks[4] = 12;
+  marks[8] = 1;
+  Buffer.from(THEIR_MAC).copy(marks, 12);
+  marks[18] = 1;
+  b.answer(marks, BEACON, MARKS_PORT);
+  b.frames(1);
+  const p = b.plate(1);
+  assert.equal(p.icon, false);
+  assert.equal(p.others, 0, "no mark under or over the bars");
+  assert.deepEqual(p.bars?.lit, [GREEN, GREEN, GREEN]);
+  // The next answer leaves the member out (an older Whetstone): its mark is drawn.
+  b.frames(29);
+  b.answer(pingsAnswer(b.lastPing().stamp, []));
+  b.frames(1);
+  const unlisted = b.plate(1);
+  assert.equal(unlisted.bars, undefined);
+  assert.equal(unlisted.icon, false, "the mark in the icon's place");
+  assert.ok(unlisted.others > 0, "the mark drawn");
+});
+
+test("its socket is read only while a PING is unanswered", () => {
+  const b = signalBlob();
+  b.frames(30);
+  assert.ok(b.reads() > 0, "the first PING's answer is awaited");
+  b.frames(5);
+  assert.equal(b.reads(), 5, "a read a frame while it's due");
+  b.answer(pingsAnswer(b.lastPing().stamp, []));
+  b.frames(1);
+  b.reads();
+  b.frames(23); // to frame 29 after the socket opened
+  assert.equal(b.reads(), 0, "answered: none until the next PING");
+  b.frames(1);
+  assert.equal(b.reads(), 1, "the next PING's");
+});

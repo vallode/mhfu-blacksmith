@@ -124,8 +124,9 @@ and 17 above its bottom.
 `online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
 `blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
 shows it on their name tag in the hall, in place of the weapon-class icon,
-and likewise on their name plate on the left in an online quest; a hunter
-with no mark, or not linked, keeps the icon. Online in Pokke Village, the
+and likewise on their name plate on the left in an online quest, unless
+[Signal bars](#signal-bars) are there; a hunter with no mark, or not linked,
+keeps the icon. Online in Pokke Village, the
 [ghosts'](multiplayer.md#online-play) tags, which have no icon, show it left
 of the name. The marks
 (`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
@@ -191,6 +192,44 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
 Seen on EU, PPSSPP master, two instances on a local Whetstone server: the
 linked hunter's tag had the gem on both screens from the moment it came in,
 the unlinked one's kept its Dual Swords icon.
+
+## Signal bars
+
+`online.signal` (on, with `online.play`; `src/patches/signal-bars.ts`,
+`blob/signal-bars.c`): in an online quest, three bars in place of the
+weapon icon on each hunter's name plate on the left show their connection to
+Whetstone's server: all
+three green under 100 ms there and back, two green under 180, one yellow
+under 300, one red past that, none lit when the disc has had no answer for 5
+seconds. A Comrade, or a hunter whose disc doesn't time it (an older
+Whetstone), keeps the icon, or their [mark](#hunter-marks). The space past
+the plate is the game's own: its icon for a monster after that hunter, and a
+Comrade's state, go there.
+
+- **Timing.** A PDP socket of its own, port 20108, while the game is online
+  (the hall and its quests): PING (23) to the beacon's MAC every 30 frames,
+  with `sceKernelGetSystemTimeLow`'s stamp and the disc's last round trip in
+  ms (0xFFFF before the first). The server answers at once, not with its
+  next write batch, with PINGS (24): the stamp back, a count, 3 zero bytes,
+  then 8 bytes a member of the asker's hall group, its MAC and the round trip
+  it last told, 0xFFFF once 5 seconds old (`apps/adhoc-server/src/signal.ts`).
+  The disc reads its socket once a frame while a PING is unanswered, so its
+  round trip is the server's and PPSSPP's relay's, plus up to a frame
+  (33 ms). It's smoothed, 3 parts the last to 1 the new answer.
+- **Drawing.** From the plate's weapon icon call (EU 0x08841C30, JP and FUC
+  0x08841C4C), the one [Hunter marks](#hunter-marks) takes: a call is hooked
+  once, so with both on they share it, and both know it by its site: the
+  call is Hunter marks', and Signal bars' `siteWhenShared` gives its
+  `rf_signal_site` the same number. Signal bars' callback comes first
+  (`blob/inits.h`) and handles the call where it draws, so the game's icon
+  is skipped and Hunter marks leaves it alone. The plate's hunter is found
+  from `$s0` as Hunter marks finds it (`blob/who.h`). The bars are 13 × 12 at
+  the icon's x and 2 down, on the icon's ring: three bars 3 wide rising to
+  the right, each in a dark outline with a lighter top row, lit ones in the
+  level's colour, the rest grey; 16 fills a plate. They were first past the
+  plate, 96 right of the icon, but the game draws its own 12 × 16 icons there
+  (the halfwords at EU 0x0893B5A4: x + 96, y + 0): sprite 0x19 while a large
+  monster is after the hunter, and 0x1EC or 0x1ED for a Comrade.
 
 ## Event quests from the server
 

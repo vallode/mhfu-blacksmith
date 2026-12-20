@@ -119,6 +119,14 @@ can stand in for them. On top:
   account turning its live roles on or off). `/online` leaves out accounts
   that turned them off, a choice kept in the links file's `presence_off`
   table and dropped with the account's last hunter.
+- **Ping** (`src/ping.ts`), signed the same way, for the bot's `/ping`:
+  `POST /ping` (`{discordId}`) answers with each of the account's linked
+  hunters online now, where it is, and its round trip to the server: the
+  kernel's smoothed RTT on its busiest connection (control or relay), how
+  much that varies, the lowest of any lately (`minrtt`) and the share of
+  segments sent again. They come from `ss -ti` on the control and relay
+  ports, as neither PPSSPP nor the protocol answers anything the server
+  could time. Without `ss` (macOS) a hunter online is listed without them.
 - **Hunter marks** (with `LINK_SECRET`; `src/marks.ts`). A Discord account
   earns marks, small icons Whetstone draws on its hunters' name tags in the
   Online Gathering Hall in place of the weapon icon, and in the village

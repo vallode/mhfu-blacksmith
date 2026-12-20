@@ -128,6 +128,17 @@ export function linkPart(
 ): LoaderPart {
   plan.prepared.add(feature);
   to.push(...part.objects);
+  // Every feature's externs share one namespace in the blob: a name two
+  // features give different values would leave one of them calling or
+  // reading the other's address.
+  for (const [name, value] of Object.entries(part.externs)) {
+    const had = plan.externs[name];
+    if (had !== undefined && value !== undefined && had !== value) {
+      throw new Error(
+        `${feature.title}: extern ${name} is 0x${value.toString(16)}, but an earlier feature gave it 0x${had.toString(16)}`,
+      );
+    }
+  }
   Object.assign(plan.externs, part.externs);
   Object.assign(plan.data, part.data);
   Object.assign(plan.town, part.town);

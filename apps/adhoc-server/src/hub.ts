@@ -101,6 +101,7 @@ import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js
 import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
+import { PINGS_PER_SECOND, isPing, pingsPacket, readPing, toldNow, type Told } from "./signal.js";
 import { gamePort, offsetOf, relayPort } from "./ports.js";
 
 /**
@@ -335,6 +336,11 @@ class Conn {
   /** The second its SOULs are counted in, and how many it has sent (SOULS_PER_SECOND). */
   soulsSecond?: number;
   soulsAsked?: number;
+  /** On a login: the second its PINGs are counted in, and how many it has sent (signal.ts). */
+  pingSecond?: number;
+  pingsAsked?: number;
+  /** On a login: the round trip its disc last told in a PING, and when (hub clock). */
+  told?: { ms: number; at: number };
   /** What's waiting to be sent, in one buffer: out[0..outLen). */
   out?: Uint8Array;
   outLen = 0;
@@ -453,6 +459,12 @@ export interface HubState {
 }
 
 /** A PDP socket whose own last ghost state says it's out of the village: on a quest. */
+/** The name of the group a login is in (POKKE, MHP2Q003), without its game's part of the key. */
+function groupName(conn: Conn): string | undefined {
+  const key = conn.group?.key;
+  return key?.slice(key.indexOf("/") + 1);
+}
+
 function away(conn: Conn): boolean {
   return conn.ghost !== undefined && !conn.ghost.inVillage;
 }
@@ -1089,6 +1101,7 @@ export class Hub {
         else if (this.options.releases && isReleaseAsk(payload)) this.release(conn, dport, payload);
         else if (isPact(payload)) this.pact(conn, dport, payload);
         else if (isSoul(payload)) this.soul(conn, dport, payload);
+        else if (isPing(payload)) this.ping(conn, dport, payload);
         else if (this.options.linker) this.link(conn, dport, payload);
         continue;
       }
@@ -1376,6 +1389,36 @@ export class Hub {
       if (socket && !socket.conn.closed)
         this.datagram(BEACON_BSSID, socket.port, socket.conn, packet);
     }
+  }
+
+  /**
+   * A PING from a player's signal socket (signal.ts): its round trip kept,
+   * and PINGS back at once, with its hall's other members' round trips.
+   */
+  private ping(conn: Conn, port: number, payload: Uint8Array): void {
+    const ctl = conn.mac === undefined ? undefined : this.users.get(conn.mac);
+    if (!ctl || conn.closed) return;
+    const now = this.now();
+    const second = Math.floor(now / 1000);
+    if (ctl.pingSecond !== second) {
+      ctl.pingSecond = second;
+      ctl.pingsAsked = 0;
+    }
+    if (ctl.pingsAsked! >= PINGS_PER_SECOND) return;
+    ctl.pingsAsked!++;
+    const { stamp, ms } = readPing(payload);
+    if (ms !== undefined) ctl.told = { ms, at: now };
+    const members: Told[] = [];
+    const group = ctl.group;
+    if (group && group.hall >= 0) {
+      for (const m of group.members) {
+        if (m !== ctl && m.told && m.macRaw)
+          members.push({ mac: m.macRaw, ms: toldNow(m.told, now) });
+      }
+    }
+    this.datagram(BEACON_BSSID, port, conn, pingsPacket(stamp, members));
+    // Now, not with the next write batch: the disc times the answer.
+    this.flush(conn);
   }
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
@@ -1727,8 +1770,26 @@ export class Hub {
     const out: { hunter: string; group?: string }[] = [];
     for (const conn of this.users.values()) {
       if (!conn.hunter) continue;
-      const key = conn.group?.key;
-      out.push({ hunter: conn.hunter, group: key?.slice(key.indexOf("/") + 1) });
+      out.push({ hunter: conn.hunter, group: groupName(conn) });
+    }
+    return out;
+  }
+
+  /**
+   * These linked hunters' logins, the name of the group each is in, and its
+   * connections: the control one and its player's PDP relay sockets
+   * (ping.ts). A hunter on two logins is listed twice.
+   */
+  linkedLinks(hunters: ReadonlySet<string>): { hunter: string; group?: string; links: Link[] }[] {
+    const out: { hunter: string; group?: string; links: Link[] }[] = [];
+    for (const conn of this.users.values()) {
+      if (!conn.hunter || !hunters.has(conn.hunter)) continue;
+      const relays = this.pdps.get(conn.macNum)?.values() ?? [];
+      out.push({
+        hunter: conn.hunter,
+        group: groupName(conn),
+        links: [conn.link, ...[...relays].map((r) => r.link)],
+      });
     }
     return out;
   }

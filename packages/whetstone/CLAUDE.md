@@ -88,6 +88,9 @@ Look here before writing it again in a feature:
   second feature needs moves here; one feature's own stay in its file.
 - `blob/rf-util.h`: text, sounds, buttons by disc, and `rf_rect` with
   `rf_draw_window`. `rf.h` has `RF_BUTTON_*`.
+- `blob/who.h`: who a hunter on screen is: a unit slot's unit, a unit's
+  MAC on the network, a quest name plate's hunter. Its patch spreads
+  `findWho(game).externs` (`src/patches/hunter-marks.ts`) into its externs.
 - `blob/net.h`: whether the game is online, and a PDP socket of a feature's own.
   Its patch spreads `netExterns(findGhostNet(game))` into its externs. A new
   feature takes a port of its own: a `NET_PORT_*` there, and `GAME_PORTS` in
@@ -104,7 +107,7 @@ in `blob/*.c` against the define.
 
 | Budget                             | Defined                                                            | Past it                                                                 | Shown by                                                                |
 | ---------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Callbacks per `rf_on` hook         | `PER_HOOK`, `blob/runtime.c`                                       | the callback is dropped                                                 | `test/blob-link.test.ts`                                                |
+| Callbacks per `rf_on` hook         | `PER_HOOK` (hook 8 `PER_MENU`), `blob/runtime.c`                   | the callback is dropped                                                 | `test/blob-link.test.ts`                                                |
 | In-game settings                   | `MAX_SETTINGS`, `blob/menu.c`                                      | `rf_add_setting` drops it                                               | `test/blob-link.test.ts`                                                |
 | START menu entries (third page)    | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                                                |
 | Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                          |

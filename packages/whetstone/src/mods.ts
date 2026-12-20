@@ -101,6 +101,7 @@ import { extraHunter } from "./patches/extra-hunter.js";
 import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
+import { signalBars } from "./patches/signal-bars.js";
 import { eventQuests } from "./patches/event-quests.js";
 import { swarm } from "./patches/swarm.js";
 import { wardrobe } from "./patches/wardrobe.js";
@@ -398,6 +399,7 @@ export const MENU_FEATURES = {
     peddlerPack,
     bestiary,
     hunterMarks,
+    signalBars,
     eventQuests,
     swarm,
     buttonIconsFeature,
@@ -508,6 +510,8 @@ export const CALL_ORDER = [
   saveAnywhere,
   // hunter-marks.c knows its call by its site.
   hunterMarks,
+  // signal-bars.c knows its call by its site; it shares Hunter marks' plate icon call.
+  signalBars,
   // event-quests.c knows its call by its site.
   eventQuests,
   // No calls.
