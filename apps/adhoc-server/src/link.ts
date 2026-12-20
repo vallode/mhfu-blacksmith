@@ -87,6 +87,13 @@ export const ALL_TRIES = 50;
 export const TRIES_MS = 10 * 60 * 1000;
 /** Sequences waiting at once; past it /link is refused (start gives undefined). */
 export const MAX_WAITING = 512;
+/**
+ * A game sends an entered sequence again every 2 s while it waits for the
+ * answer (packages/whetstone/blob/link.c, RESEND_EVERY): the same wrong
+ * sequence from the same player within this long is that copy, answered as
+ * the first was, and costs no try.
+ */
+export const RESENT_MS = 15 * 1000;
 /** How long a challenge waits for its proof. */
 const CHALLENGE_MS = 30 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -290,6 +297,31 @@ export interface LinkerState {
   waitingFor: Map<string, string>;
   challenges: Map<string, { id: string; nonce: Uint8Array; at: number }>;
   wrong: Map<string, { count: number; since: number }>;
+  /** Absent from a release before it, as is `lastWrong`. */
+  entered?: Map<string, Entered>;
+  lastWrong?: Map<string, LastWrong>;
+}
+
+/** A player's last wrong entry, for its copies (RESENT_MS). */
+interface LastWrong {
+  key: string;
+  at: number;
+  left: number;
+}
+
+/**
+ * A sequence that made a link, kept for the rest of its time: the same game
+ * entering it again (its LINKED lost, or late past the game's wait) is sent
+ * the same LINKED, not a WRONG that costs it a try.
+ */
+interface Entered {
+  /** The player that entered it, MAC hex. */
+  mac: string;
+  /** The hunter it made, hex. */
+  id: string;
+  key: Uint8Array;
+  linked: Uint8Array;
+  expiresAt: number;
 }
 
 /** The wrong-entry count of everyone together. */
@@ -306,6 +338,10 @@ export class Linker {
   private challenges = new Map<string, { id: string; nonce: Uint8Array; at: number }>();
   /** Wrong entries by player (MAC hex) and by address. */
   private wrong = new Map<string, { count: number; since: number }>();
+  /** Sequences that made a link, by their buttons (Entered). */
+  private entered = new Map<string, Entered>();
+  /** Each player's last wrong entry, by MAC hex. */
+  private lastWrong = new Map<string, LastWrong>();
 
   constructor(private readonly options: LinkerOptions) {
     this.store = options.store;
@@ -318,8 +354,8 @@ export class Linker {
    * takes over (handover.ts); `takeOver` goes on with them.
    */
   handOver(): LinkerState {
-    const { waiting, waitingFor, challenges, wrong } = this;
-    return { waiting, waitingFor, challenges, wrong };
+    const { waiting, waitingFor, challenges, wrong, entered, lastWrong } = this;
+    return { waiting, waitingFor, challenges, wrong, entered, lastWrong };
   }
 
   takeOver(state: LinkerState): void {
@@ -327,6 +363,8 @@ export class Linker {
     this.waitingFor = state.waitingFor;
     this.challenges = state.challenges;
     this.wrong = state.wrong;
+    this.entered = state.entered ?? new Map();
+    this.lastWrong = state.lastWrong ?? new Map();
   }
 
   /**
@@ -458,11 +496,21 @@ export class Linker {
     const key = sequenceKey(buttons);
     const waiting = buttons.every((b) => b < 8) ? this.waiting.get(key) : undefined;
     const mac = hex(from.mac);
+    const again = waiting ? undefined : this.entered.get(key);
+    // While the link it made stands: unlinked or relinked since, it's a sequence like any other.
+    if (again?.mac === mac && this.store.get(again.id)?.key.every((b, k) => b === again.key[k])) {
+      this.options.log?.(`enter ${mac}: entered again, sent its LINKED again`);
+      return { replies: [again.linked], hunter: again.id };
+    }
     if (left <= 0) {
       this.options.log?.(`enter ${mac}: locked out, too many wrong tries`);
       return { replies: [this.wrongPacket(0)] };
     }
     if (!waiting) {
+      const copy = this.lastWrong.get(mac);
+      if (copy?.key === key && now - copy.at < RESENT_MS)
+        return { replies: [this.wrongPacket(copy.left)] };
+      this.lastWrong.set(mac, { key, at: now, left: left - 1 });
       this.options.log?.(
         `enter ${mac}: no link waits for that sequence (${left - 1} tries left)` +
           (buttons.every((b) => b < 8) ? "" : ", bad buttons"),
@@ -509,6 +557,13 @@ export class Linker {
     out.set(idBytes, HEADER);
     out.set(keyBytes, HEADER + ID_LEN);
     ascii(out, HEADER + ID_LEN + KEY_LEN, row.discordName);
+    this.entered.set(key, {
+      mac,
+      id: row.id,
+      key: keyBytes,
+      linked: out,
+      expiresAt: waiting.expiresAt,
+    });
     return { replies: [out], hunter: row.id };
   }
 
@@ -544,6 +599,8 @@ export class Linker {
     for (const [who, c] of this.challenges)
       if (now - c.at > CHALLENGE_MS) this.challenges.delete(who);
     for (const [key, w] of this.wrong) if (now - w.since >= TRIES_MS) this.wrong.delete(key);
+    for (const [key, e] of this.entered) if (e.expiresAt <= now) this.entered.delete(key);
+    for (const [who, w] of this.lastWrong) if (now - w.at >= RESENT_MS) this.lastWrong.delete(who);
   }
 }
 

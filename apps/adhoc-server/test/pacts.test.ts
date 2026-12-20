@@ -367,6 +367,22 @@ test("a round ends with another quest, a voter asking afresh once it's decided, 
   assert.equal(fresh.phase, GATHERING, "kept too long");
 });
 
+test("sweep drops the rounds nobody has asked about for KEEP_MS, in any hall, and keeps the rest", () => {
+  const { pacts, tick } = voting();
+  const OTHER = "WHST00001/MHP2Q001";
+  tick(KEEP_MS - 1000);
+  pacts.ask(OTHER, out(C), C, ask(), C);
+  pacts.sweep();
+  assert.equal(pacts.size, 2, "neither is KEEP_MS old");
+  tick(1000);
+  pacts.sweep();
+  assert.equal(pacts.size, 1, "the first hall's is");
+  assert.equal(read(pacts.ask(OTHER, out(C), C, ask(), C)!.packet).voters[0]!.mac, C);
+  tick(KEEP_MS);
+  pacts.sweep();
+  assert.equal(pacts.size, 0);
+});
+
 test("forget drops a hall's round", () => {
   const { pacts } = voting();
   assert.equal(pacts.size, 1);

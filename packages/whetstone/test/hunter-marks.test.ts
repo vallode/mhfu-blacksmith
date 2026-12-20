@@ -281,6 +281,8 @@ function marksBlob({ village = false } = {}) {
       cpu.write(saved("discord_key"), Buffer.alloc(16, 0x5a));
     },
     types: () => sent.map((p) => p[4]),
+    /** HELLOs sent so far. */
+    hellos: () => sent.filter((p) => p[4] === 1).length,
   };
 }
 
@@ -337,13 +339,36 @@ test("a FORGET for another ID stops the HELLOs but keeps this save's link", () =
   assert.equal(b.types().filter((t) => t === 1).length, 1);
 });
 
-test("without FORGET or KNOWN, a linked save sends HELLO four times, 5 s apart", () => {
+test("without FORGET or KNOWN, a linked save says HELLO every 10 s, 30 times at most", () => {
   const b = marksBlob();
   b.link();
   b.frames(30);
   b.inbox.push(marksAnswer([]));
-  b.frames(900);
-  assert.equal(b.types().filter((t) => t === 1).length, 4);
+  const at: number[] = [];
+  for (let k = 0; k < 300 * 40; k++) {
+    const before = b.hellos();
+    b.frames(1);
+    if (b.hellos() > before) at.push(k);
+  }
+  assert.equal(at.length, 30);
+  for (let k = 2; k < at.length; k++) assert.equal(at[k]! - at[k - 1]!, 300);
+});
+
+test("a CHALLENGE gets its PROOF but isn't the answer: the HELLOs go on until KNOWN", () => {
+  const b = marksBlob();
+  b.link();
+  b.frames(30);
+  b.inbox.push(marksAnswer([]));
+  b.frames(2);
+  b.inbox.push(linkPacket(2, Buffer.alloc(16, 0x33))); // CHALLENGE
+  b.frames(1);
+  assert.equal(b.types().at(-1), 3, "PROOF");
+  b.frames(300);
+  assert.equal(b.hellos(), 2, "the PROOF or its KNOWN was lost: HELLO again");
+  b.inbox.push(linkPacket(4, Buffer.alloc(32))); // KNOWN
+  b.frames(1);
+  b.frames(1200);
+  assert.equal(b.hellos(), 2, "KNOWN: no HELLO more");
 });
 
 /** The MACs a village MARKS_ASK names. */

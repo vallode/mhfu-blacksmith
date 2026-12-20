@@ -29,7 +29,7 @@
  *   equipped armour the five 12-byte records from +0x4CC (ID at +2).
  */
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, findUnique, masked, maskImmediates, word } from "./mips.js";
+import { codeSegment, findUnique, masked, maskImmediates, word, type Segment } from "./mips.js";
 
 /**
  * `quest_cleared(save, id)` (EU 0x0884FE80), every immediate masked. The
@@ -47,15 +47,18 @@ export interface Gates {
   calls: HookCall[];
 }
 
+export const CLEARED_MISMATCH = "this EBOOT's cleared-quest code doesn't match";
+
+/** Whether `CLEARED_SIGNATURE`'s match at `cleared` reads the save's cleared bits. */
+export const readsClearedBits = (eboot: Buffer, segment: Segment, cleared: number): boolean =>
+  word(eboot, segment.offset + (cleared - segment.vaddr) + CLEARED_BITS) === 0x8c444428;
+
 /** The gates' externs, or why they can't be found. */
 export function prepareGates(vanillaEboot: Buffer): Gates | string {
-  const mismatch = "this EBOOT's cleared-quest code doesn't match";
   const segment = codeSegment(vanillaEboot);
-  if (!segment) return mismatch;
+  if (!segment) return CLEARED_MISMATCH;
   const [cleared] = findUnique(vanillaEboot, segment, [CLEARED_SIGNATURE], maskImmediates);
-  if (cleared == null) return mismatch;
-  const at = segment.offset + (cleared - segment.vaddr);
-  if (word(vanillaEboot, at + CLEARED_BITS) !== 0x8c444428) return mismatch;
+  if (cleared == null || !readsClearedBits(vanillaEboot, segment, cleared)) return CLEARED_MISMATCH;
   return {
     externs: { rf_gates_cleared: cleared, rf_perks_gates: 1 },
     calls: [],

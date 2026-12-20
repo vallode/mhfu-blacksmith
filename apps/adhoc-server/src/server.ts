@@ -21,6 +21,8 @@
  *   STATUS_PORT       public status port, on HOST (default 27314; 0 turns it off)
  *   HISTORY_FILE      where the dashboard's minute history is kept (default
  *                     $STATE_DIRECTORY/history.jsonl, which systemd sets; none without either)
+ *   STATE_FILE        where pact rounds, Soullink and waiting links are saved for a crash or
+ *                     restart (state-file.ts; default $STATE_DIRECTORY/state.bin; none without either)
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
@@ -70,6 +72,7 @@ import {
   writePidFile,
 } from "./handover.js";
 import { type HistoryFile, openHistory } from "./history.js";
+import { openStateFile } from "./state-file.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
@@ -118,6 +121,8 @@ export interface ServerOptions extends HubOptions {
   sampleMs?: number;
   /** Where the dashboard's minute history is saved (history.ts); undefined: nowhere. */
   historyFile?: string;
+  /** Where the parts' states are saved for a cold start (state-file.ts); undefined: nowhere. */
+  stateFile?: string;
   /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
   eventsOutLimit?: number;
 }
@@ -371,6 +376,23 @@ export async function startServer(options: ServerOptions, heir = false): Promise
   const ctl = net.createServer(accept("ctl"));
   const po = net.createServer(accept("po"));
 
+  /**
+   * An HTTP handler's throw (a bug, a SQLite write that fails) would end the
+   * process, and every player's session: the request alone fails instead, a
+   * 500, counted and logged as the hub's own (`Hub.failed`).
+   */
+  const guarded =
+    (handler: http.RequestListener): http.RequestListener =>
+    (req, res) => {
+      try {
+        handler(req, res);
+      } catch (error) {
+        hub.failed(error, undefined, `http ${req.url ?? "?"}`);
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      }
+    };
+
   let stats: http.Server | undefined;
   let monitor: Monitor | undefined;
   let history: HistoryFile | undefined;
@@ -444,45 +466,47 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       },
     });
 
-    stats = http.createServer((req, res) => {
-      if (req.method !== "GET") {
-        res.writeHead(405).end();
-        return;
-      }
-      if (req.url === "/stats") {
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(statsJson()));
-        return;
-      }
-      if (req.url === "/") {
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.setHeader("Cache-Control", "no-store");
-        res.end(DASHBOARD_HTML);
-        return;
-      }
-      if (req.url === "/events") {
-        // Server-sent events: the history once, then each second's sample.
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-store",
-          Connection: "keep-alive",
-        });
-        const send = eventSender(res, options.eventsOutLimit);
-        send("hello", {
-          release: options.release,
-          startedAt,
-          everyMs,
-          ...monitor!.history(),
-          live: live(Date.now()),
-        });
-        const unsubscribe = monitor!.subscribe((sample) => {
-          if (!send("sample", { sample, live: live(sample.at) })) unsubscribe();
-        });
-        res.on("close", unsubscribe);
-        return;
-      }
-      res.writeHead(404).end();
-    });
+    stats = http.createServer(
+      guarded((req, res) => {
+        if (req.method !== "GET") {
+          res.writeHead(405).end();
+          return;
+        }
+        if (req.url === "/stats") {
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(statsJson()));
+          return;
+        }
+        if (req.url === "/") {
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(DASHBOARD_HTML);
+          return;
+        }
+        if (req.url === "/events") {
+          // Server-sent events: the history once, then each second's sample.
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-store",
+            Connection: "keep-alive",
+          });
+          const send = eventSender(res, options.eventsOutLimit);
+          send("hello", {
+            release: options.release,
+            startedAt,
+            everyMs,
+            ...monitor!.history(),
+            live: live(Date.now()),
+          });
+          const unsubscribe = monitor!.subscribe((sample) => {
+            if (!send("sample", { sample, live: live(sample.at) })) unsubscribe();
+          });
+          res.on("close", unsubscribe);
+          return;
+        }
+        res.writeHead(404).end();
+      }),
+    );
   }
 
   // Anyone may ask, so it says little and holds few connections, briefly.
@@ -505,66 +529,77 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       tcpInfo: () =>
         readTcpInfo([ctl, po].map((server) => (server.address() as net.AddressInfo).port)),
     };
-    status = http.createServer((req, res) => {
-      res.shouldKeepAlive = false;
-      const api =
-        API_PATHS.has(req.url ?? "") || BOARD_PATHS.has(req.url ?? "") || req.url === PING_PATH;
-      if (req.method === "POST" && linker && api) {
-        const path = req.url!;
-        readBody(req, MAX_BODY).then(
-          (body) => {
-            if (body === undefined) return void res.writeHead(413).end();
-            const header = req.headers[SIGNATURE_HEADER];
-            const signed = verify(
-              options.linkSecret!,
-              typeof header === "string" ? header : undefined,
-              "POST",
-              path,
-              body,
-              Math.floor(Date.now() / 1000),
-            );
-            if (!signed) {
-              // The bot shows any failure as the server not answering: a wrong secret or a clock off.
-              options.log?.(`api ${path}: refused, bad signature`);
-              return void res.writeHead(401).end();
-            }
-            const answer = (reply: ApiReply) => {
-              if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
-              res.writeHead(reply.status, { "Content-Type": "application/json" });
-              res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
-            };
-            if (path === PING_PATH)
-              return void handlePing(pingParts, body).then(answer, () => answer({ status: 500 }));
-            answer(
-              BOARD_PATHS.has(path)
-                ? handleBoards(statsStore!, store!, path, body, Date.now())
-                : handleApi(linker!, path, body, live, marks),
-            );
-          },
-          () => res.writeHead(400).end(),
-        );
-        return;
-      }
-      if (req.method !== "GET" || req.url !== "/status") {
-        res.writeHead(404).end();
-        return;
-      }
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify(hub.counts()));
-    });
+    status = http.createServer(
+      guarded((req, res) => {
+        res.shouldKeepAlive = false;
+        const api =
+          API_PATHS.has(req.url ?? "") || BOARD_PATHS.has(req.url ?? "") || req.url === PING_PATH;
+        if (req.method === "POST" && linker && api) {
+          const path = req.url!;
+          readBody(req, MAX_BODY).then(
+            (body) =>
+              guarded(() => {
+                if (body === undefined) return void res.writeHead(413).end();
+                const header = req.headers[SIGNATURE_HEADER];
+                const signed = verify(
+                  options.linkSecret!,
+                  typeof header === "string" ? header : undefined,
+                  "POST",
+                  path,
+                  body,
+                  Math.floor(Date.now() / 1000),
+                );
+                if (!signed) {
+                  // The bot shows any failure as the server not answering: a wrong secret or a clock off.
+                  options.log?.(`api ${path}: refused, bad signature`);
+                  return void res.writeHead(401).end();
+                }
+                const answer = (reply: ApiReply) => {
+                  if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
+                  res.writeHead(reply.status, { "Content-Type": "application/json" });
+                  res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
+                };
+                if (path === PING_PATH)
+                  return void handlePing(pingParts, body).then(answer, (error) => {
+                    hub.failed(error, undefined, `http ${path}`);
+                    answer({ status: 500 });
+                  });
+                answer(
+                  BOARD_PATHS.has(path)
+                    ? handleBoards(statsStore!, store!, path, body, Date.now())
+                    : handleApi(linker!, path, body, live, marks),
+                );
+              })(req, res),
+            () => res.writeHead(400).end(),
+          );
+          return;
+        }
+        if (req.method !== "GET" || req.url !== "/status") {
+          res.writeHead(404).end();
+          return;
+        }
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(hub.counts()));
+      }),
+    );
     status.maxConnections = 64;
     status.setTimeout(5000, (socket) => socket.destroy());
   }
 
   const startTimers = () => {
     // Silent connections go (Hub.sweep).
-    sweepTimer = setInterval(() => hub.sweep(), 1000);
+    sweepTimer = setInterval(() => {
+      hub.sweep();
+      pacts.sweep();
+    }, 1000);
     sweepTimer.unref();
     monitor?.start();
     if (tracker) boardTimer = sampleBoards(tracker, () => hub.linkedPresence());
+    saved?.start();
   };
   const stopTimers = () => {
     monitor?.stop();
+    saved?.stop();
     for (const timer of [sweepTimer, boardTimer, eventsTimer, releasesTimer]) clearInterval(timer);
   };
 
@@ -576,6 +611,11 @@ export async function startServer(options: ServerOptions, heir = false): Promise
   };
   const parts: Parts = { pacts, souls, linker, tracker, monitor, releases };
   const partNames = Object.keys(parts) as PartName[];
+  // An heir has the parts' states handed to it, and writes the file once it goes on with them.
+  const saved =
+    options.stateFile !== undefined
+      ? openStateFile({ path: options.stateFile, parts, log: options.log })
+      : undefined;
   if (heir) {
     const goOn: Heir = {
       restore(state, partStates, handed) {
@@ -608,7 +648,11 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       },
     };
     await takeOver(goOn);
-  } else startTimers();
+  } else {
+    const taken = saved?.load() ?? [];
+    if (taken.length) options.log?.(`went on from the saved state: ${taken.join(", ")}`);
+    startTimers();
+  }
   /** Has it listen, unless a takeover brought it listening, and gives its port; 0 without a server. */
   const open = (server: net.Server | undefined, port = 0, host = "") =>
     new Promise<number>((resolve, reject) => {
@@ -683,6 +727,9 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       statsStore?.close();
     },
     async close() {
+      // First, while the groups are whole: their sockets' ends empty them, and their rounds go.
+      pacts.sweep();
+      saved?.save();
       for (const socket of socketOf.values()) socket.destroy();
       // The minute under way is saved, so a restart loses none of it.
       monitor?.flush();
@@ -718,6 +765,7 @@ function fromEnv(): ServerOptions {
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
     statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
     historyFile: env.HISTORY_FILE ?? (stateDir ? join(stateDir, "history.jsonl") : undefined),
+    stateFile: env.STATE_FILE ?? (stateDir ? join(stateDir, "state.bin") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),

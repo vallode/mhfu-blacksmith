@@ -506,11 +506,15 @@ export class Hub {
     pdpDelivered: 0,
     pdpSkipped: 0,
     refused: 0,
+    /** Throws caught on the way in (Hub.failed): a bug, each one logged with its stack. */
+    errors: 0,
   };
 
   constructor(private readonly options: HubOptions) {
     this.now = options.now ?? Date.now;
-    this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    // A timer's throw would end the process from the event loop, as a packet's would.
+    this.setTimer = (fn, ms) => setTimer(() => this.guard(undefined, fn), ms);
     this.clearTimer =
       options.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   }
@@ -574,8 +578,44 @@ export class Hub {
     this.totals.msgsIn++;
     this.totals.bytesIn += data.length;
     conn.inbuf = conn.inbuf.length ? concat([conn.inbuf, data]) : data;
-    if (conn.kind === "ctl") this.ctl(conn);
-    else this.po(conn);
+    this.guard(conn, () => (conn.kind === "ctl" ? this.ctl(conn) : this.po(conn)));
+  }
+
+  /** Runs `fn`, and what it throws goes to `failed`, for `conn` if one. */
+  private guard(conn: Conn | undefined, fn: () => void): void {
+    try {
+      fn();
+    } catch (error) {
+      this.failed(error, conn);
+    }
+  }
+
+  /**
+   * A throw caught where it would otherwise end the process, and with it every
+   * player's session (systemd starts another, but halls and quests are over):
+   * counted (`errors`) and logged with its stack, and the connection it came
+   * from, if any, dropped, as what the hub knows of it may be half changed.
+   * Everyone else goes on. server.ts's API calls come here too, as `where`.
+   */
+  failed(error: unknown, conn?: Conn, where?: string): void {
+    this.totals.errors++;
+    const from = conn
+      ? `error from ${conn.kind} ${conn.mac ?? conn.waitingFor ?? conn.addr ?? "?"}`
+      : where
+        ? `${where}: error`
+        : "error";
+    this.options.log?.(`${from}: ${(error as Error)?.stack ?? String(error)}`);
+    if (!conn) return;
+    try {
+      this.drop(conn, "server error");
+    } catch {
+      // It threw again: drop takes it off the connections first, before what can throw.
+    }
+    try {
+      conn.link.close("server error");
+    } catch {
+      // Already gone.
+    }
   }
 
   /**
@@ -596,14 +636,15 @@ export class Hub {
             ? HELD_IDLE_MS
             : Infinity;
       const quiet = now - conn.heardAt;
-      if (quiet >= limit) this.kick(conn, `silent for ${Math.round(quiet / 1000)} s`);
+      if (quiet >= limit)
+        this.guard(conn, () => this.kick(conn, `silent for ${Math.round(quiet / 1000)} s`));
     }
   }
 
   /** The other end closed it, or server.ts did (`reason`, such as an idle timeout). */
   closed(link: Link, reason = "closed by the player"): void {
     const conn = this.conns.get(link);
-    if (conn) this.drop(conn, reason);
+    if (conn) this.guard(conn, () => this.drop(conn, reason));
   }
 
   // The PRO ad hoc control protocol.
@@ -1616,10 +1657,11 @@ export class Hub {
 
   private drop(conn: Conn, reason: string): void {
     if (conn.closed) return;
-    this.logDrop(conn, reason);
+    // First what can't throw, so a throw after (Hub.failed) leaves it gone.
     conn.closed = true;
     this.conns.delete(conn.link);
     this.pending.delete(conn);
+    this.logDrop(conn, reason);
     if (conn.addr !== undefined) decrement(this.perIp, conn.addr);
     if (conn.counted && conn.mac) decrement(this.perMac, conn.mac);
     if (conn.timer !== undefined) this.clearTimer(conn.timer);

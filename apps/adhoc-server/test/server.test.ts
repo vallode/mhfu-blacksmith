@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { deserialize, serialize } from "node:v8";
 import { sign } from "../src/api.js";
 import { EventQuests } from "../src/events.js";
 import type { HubOptions } from "../src/hub.js";
+import { STATE_VERSION } from "../src/handover.js";
+import { ELIGIBLE, Pacts } from "../src/pacts.js";
 import { startServer, type Server } from "../src/server.js";
+import type { Written } from "../src/state-file.js";
 
 function connect(port: number): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -196,6 +203,49 @@ test("/ping answers only signed requests, with the account's online hunters", as
   }
 });
 
+test("an API call that throws is a 500, counted, and the server goes on", async () => {
+  const secret = "board secret";
+  const lines: string[] = [];
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statusPort: 0,
+    flushMs: 0,
+    linkSecret: secret,
+    boardSampleMs: 0,
+    log: (line) => lines.push(line),
+  });
+  const url = `http://127.0.0.1:${server.statusPort}`;
+  const body = JSON.stringify({ discordId: "42", stat: "playtime", period: "all" });
+  const stats = server.stats!;
+  const board = stats.board.bind(stats);
+  stats.board = () => {
+    throw new Error("disk I/O error");
+  };
+  const t = Math.floor(Date.now() / 1000);
+  const failed = await fetch(`${url}/leaderboard`, {
+    method: "POST",
+    headers: { "x-link-signature": sign(secret, t, "POST", "/leaderboard", body) },
+    body,
+  });
+  assert.equal(failed.status, 500);
+  assert.equal(server.hub.totals.errors, 1);
+  assert.ok(
+    lines.some((line) => line.startsWith("http /leaderboard: error: Error: disk I/O error")),
+  );
+  stats.board = board;
+  const ok = await fetch(`${url}/leaderboard`, {
+    method: "POST",
+    headers: { "x-link-signature": sign(secret, t, "POST", "/leaderboard", body) },
+    body,
+  });
+  assert.equal(ok.status, 200);
+  assert.equal((await fetch(`${url}/status`)).status, 200);
+  await server.close();
+});
+
 test("event quests given ready-made, with no folder, reach the hub", async () => {
   const events = new EventQuests();
   const server = await startServer({
@@ -211,5 +261,39 @@ test("event quests given ready-made, with no folder, reach the hub", async () =>
     assert.equal(options.events, events);
   } finally {
     await server.close();
+  }
+});
+
+test("a plain start goes on from the saved state, and closing saves it again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-server-state-"));
+  try {
+    const stateFile = join(dir, "state.bin");
+    const pacts = new Pacts();
+    const ask = { quest: 1, flags: ELIGIBLE, kinds: 0xff, votes: 0, departure: 1 };
+    pacts.ask("WHST00002/MHP2Q000", [{ mac: "020000000001", state: 5 }], "020000000001", ask);
+    const written: Written = {
+      version: STATE_VERSION,
+      at: Date.now(),
+      parts: { pacts: pacts.handOver() },
+    };
+    writeFileSync(stateFile, serialize(written));
+    const logged: string[] = [];
+    const server = await startServer({
+      host: "127.0.0.1",
+      ctlPort: 0,
+      poPort: 0,
+      statsHost: "127.0.0.1",
+      flushMs: 0,
+      stateFile,
+      log: (line) => logged.push(line),
+    });
+    assert.ok(logged.includes("went on from the saved state: pacts"), logged.join("\n"));
+    await server.close();
+    const again = deserialize(readFileSync(stateFile)) as Written;
+    assert.equal(again.version, STATE_VERSION);
+    assert.equal(again.parts.pacts!.rounds.size, 1, "the round, saved as the server closed");
+    assert.equal(again.parts.linker, undefined, "no linker without LINK_SECRET");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
