@@ -146,9 +146,10 @@ Earplugs, the wind skills including dragon wind, Quake Res). Its Trophy
 gives it one more carve, body and tail, before Carving Celebrity and Felyne
 Dismantle add theirs. Its Vitals draw its health as a short gauge under the
 name plates (as [Monster health](hud.md#monster-health)'s go), in the health gauge's own frame, end caps and red fill,
-up to two at once, while it's alive in the hunter's area; the gauge goes
-when it's slain or captured (with `hud.monsterHp` on too, both gauges
-draw). Its Fortune makes its rarest rewards twice as likely in its body and
+while it's alive in the hunter's area and the one gauge of
+[Monster health](hud.md#monster-health) is on it (its code is on every disc,
+and draws the Vitals' monsters itself, so no monster has two); the gauge goes
+when it's slain or captured. Its Fortune makes its rarest rewards twice as likely in its body and
 tail carves, its capture and break rewards, and the quest's rewards once
 it's been slain or captured there (with Poogie's luck too, both apply).
 An elder's Hoard adds one more main quest reward when it was slain or

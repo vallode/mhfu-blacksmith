@@ -2,10 +2,10 @@
 
 ## Monster health
 
-`hud.monsterHp` (`painted` or `always`) draws a short gauge for each large
-monster in the hunter's area, on the left edge under the name plates: up to
-three, stacked. Alone they start where a second plate would end; with a
-Comrade's plate, or online other hunters', they start 4 pixels under the last
+`hud.monsterHp` (`painted` or `always`) draws a short gauge for one large
+monster in the hunter's area: the one the hunter hit last. It's on the left
+edge under the name plates, where a second plate would end; with a
+Comrade's plate, or online other hunters', it starts 4 pixels under the last
 plate (the game's plates are 20 pixels apart, and it draws one for each other
 hunter or Comrade active in the area). It's drawn by the HUD's own routines from the HUD's own pieces,
 so it looks like the hunter's bars: the health bar's frame with its teeth up
@@ -18,10 +18,28 @@ while it's cloaked. It runs as blob code on the [code loader](../README.md#code-
 disc, off or not: the option picks the mode a disc starts in, and the START
 menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entry)) changes it in game.
 
+**Which monster.** There's one gauge, as quests like the eight Velocidromes
+and server quest swarms have more large monsters out than a stack of gauges
+could show. A hit of the hunter's own on a large monster moves it there: their
+barrel bombs' too, but not a Comrade's or another hunter's, nor a hit on a
+small monster, breakable rocks, or one already dead or captured. It stays
+until the next hit, and the monster's HP is shown as it falls, trail and all.
+Before the first hit, and once the monster it's on is dead, captured, gone out
+of the area or inactive (or the mode doesn't show it any more: on the map, once
+its mark wears off), it goes to the nearest large monster that has spotted the
+hunter (the game's own "engaged with this hunter" bit, `+0x503`; a siege
+monster always has, and a monster a Vitals perk shows counts as having), and stays on that one until a hit moves it. With none
+that has, there's no gauge: a monster that hasn't noticed you has none until
+you hit it. Nearest is by position on the ground. A quest's end clears it.
+Online, the game runs a monster's hits on one console only (`+0x6DB`), so on
+another the hunter's hits don't reach the gauge, and it stays on the monster
+that spotted them; the hit-sharing fix that damage numbers and hunt
+statistics need goes for this too.
+
 - **`painted`** shows a monster's gauge while the map shows its icon: the
   game's own test, so from a Paintball hit until the mark wears off (18000
   frames).
-- **`always`** shows every large monster in the area.
+- **`always`** shows the gauge for whichever monster it's on, painted or not.
 
 The largest and smallest monsters get the HUD's gold crown in the end cap's
 place, whenever the gauge shows: those that would get the Guild Card's gold or
@@ -32,7 +50,8 @@ thresholds (mhfu-extract's README, "Monster size"). On a disc where the
 crown code isn't found, the gauges show without crowns.
 
 The Guild's Vitals perks show a monster's gauge too, in every mode, `off`
-included. Monster health draws those with its own, so a monster never gets two.
+included: a monster they show is one the single gauge can be on. Monster
+health draws those with its own, so a monster never gets two.
 
 A captured monster's gauge goes once it's captured, though it lies asleep
 with health left until the quest ends. On a disc where the capture code
