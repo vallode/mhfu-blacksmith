@@ -61,6 +61,8 @@ static struct rf_save_data *data(void) { return (struct rf_save_data *)(save + R
 #define L_ENTRY 14
 #define LIST_ROWS 8
 #define SLID_IN 6
+#define S_INFO 0x22       /* □'s info on the list: 1 shown, 2 on its way out */
+#define S_INFO_SLIDE 0x38 /* its windows' slide, in frames: 6 when they're in, 0 with no info */
 
 /* The armor's create entries. */
 #define ARMOR_ENTRIES 2156
@@ -327,6 +329,8 @@ static s32 name_end(const u8 *row) {
   while (n < 64 && name[n]) n++;
   return NAME_X + n * ADVANCE;
 }
+/* □'s info takes the list's place, so its rows' badges stay off its windows. */
+static u32 info_shown(const u8 *object) { return object[S_INFO] || object[S_INFO_SLIDE]; }
 static void list_badges(u8 *object) {
   const s32 count = *(const s32 *)(object + SMITHY_COUNT);
   const s32 page = *(const s16 *)(object + SMITHY_LIST_PAGE);
@@ -337,6 +341,7 @@ static void list_badges(u8 *object) {
     if ((s32)entry != last_entry) leave_list();
     last_entry = (s32)entry;
   }
+  if (info_shown(object)) return;
   for (s32 r = 0; r < LIST_ROWS; r++) {
     const s32 k = page * LIST_ROWS + r;
     if (k >= count) break;
