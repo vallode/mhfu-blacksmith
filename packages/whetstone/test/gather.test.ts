@@ -291,9 +291,11 @@ function grabbed(left: number) {
   return g;
 }
 /** The gather has given its item: the motion still runs. */
-function given(g: ReturnType<typeof gathering>, motion: number) {
+function given(g: ReturnType<typeof gathering>, motion: number, carried = false) {
   g.cpu.setU8(HUNTER + 0x1d5, 1);
   g.cpu.setU8(HUNTER + 0x1d6, 1);
+  // The game's flag for an item carried in both hands, set as it gives it.
+  g.cpu.setU8(HUNTER + 0x1d7, carried ? 1 : 0);
   g.cpu.setU32(HUNTER + 0x414, 0);
   g.cpu.setU16(HUNTER + 0x324, motion);
   g.cpu.setU32(HUNTER + 0x614, 0x180);
@@ -467,7 +469,15 @@ function swung(
   action: 81 | 82,
   before: [number, number][],
   after: [number, number][],
-  { rate = USUAL, button = SQUARE, carve = false, live = 0, size = 24, fits = true } = {},
+  {
+    rate = USUAL,
+    button = SQUARE,
+    carve = false,
+    live = 0,
+    size = 24,
+    fits = true,
+    carried = false,
+  } = {},
 ) {
   const motion = action === 81 ? 0x19f : 0x1a2;
   const g = gathering({ live, size });
@@ -485,7 +495,7 @@ function swung(
   g.node(2);
   g.pouch(...after);
   if (fits) g.put(23, ORE, 1);
-  given(g, motion);
+  given(g, motion, carried);
   run(g, button);
   return g;
 }
@@ -617,7 +627,7 @@ test("a gather that took nothing repeats only at a point that never runs out", (
 });
 
 /** A hand gather that left a point with more, ○ held through it, and the pouch before and after its item. */
-function handFull(before: [number, number][], after: [number, number][]) {
+function handFull(before: [number, number][], after: [number, number][], carried = false) {
   const g = gathering();
   g.node(3);
   g.frame();
@@ -629,7 +639,7 @@ function handFull(before: [number, number][], after: [number, number][]) {
   g.pad(CIRCLE);
   g.node(2);
   g.pouch(...after);
-  given(g, 0x195);
+  given(g, 0x195, carried);
   run(g, CIRCLE);
   return g;
 }
@@ -687,4 +697,66 @@ test("a mine or net stops when its item didn't fit, a broken tool counted", () =
   assert.equal(broke(true), 60, "a tool broke and the ore went in");
   assert.equal(broke(false), 0, "a tool broke and the ore didn't fit");
   assert.equal(timer(swung(81, [], [], { fits: false })), 0, "a kit's tool, the ore didn't fit");
+});
+
+/** Sootstone Ore, which the game carries in both hands. */
+const SOOTSTONE = 879;
+
+test("a hand gather's carried item doesn't start another, and ○ is kept from the carry", () => {
+  const free: [number, number][] = [[0x5, 3]];
+  const took: [number, number][] = [
+    [0x5, 3],
+    [SOOTSTONE, 1],
+  ];
+  assert.equal(timer(handFull(free, took)), 60, "the same item, not carried, repeats");
+  const g = handFull(free, took, true);
+  assert.equal(timer(g), 0, "the carried item starts nothing");
+  assert.equal(g.cpu.u8(HUNTER + 0x1d7), 1, "the game's flag for the carry is as it left it");
+  assert.equal(g.seen(), 0, "○ is kept from the game");
+  assert.equal(g.pad(CIRCLE), 0, "still held: still kept");
+  g.cpu.setU8(HUNTER + 0x299, 0);
+  assert.equal(g.pad(CIRCLE), 0, "the hunter on to carrying, still held: still kept");
+  assert.equal(g.pad(0), 0, "let go");
+  assert.equal(g.pad(CIRCLE), CIRCLE, "and pressed again");
+  assert.equal(pressedAfter(handFull(free, took, true)), false, "○ held through it is spent");
+});
+
+test("a mine or net's carried item starts nothing, and □ and ○ are kept from the carry", () => {
+  for (const [action, tool] of [
+    [81, 0x91],
+    [82, 0x95],
+  ] as const) {
+    const before: [number, number][] = [[tool, 2]];
+    assert.equal(timer(swung(action, before, before)), 60, "not carried, it repeats");
+    for (const button of [SQUARE, CIRCLE]) {
+      const g = swung(action, before, before, { carried: true, button });
+      assert.equal(timer(g), 0, "no repeat");
+      assert.equal(g.seen(), 0, "the button is kept");
+      assert.equal(g.pad(CIRCLE | SQUARE), 0, "and the other");
+      assert.equal(g.pad(CIRCLE | SQUARE | CROSS), CROSS, "× isn't");
+      assert.equal(g.pad(SQUARE), 0, "○ let go, □ still held: still kept");
+      assert.equal(g.pad(0), 0, "let go");
+      assert.equal(g.pad(SQUARE), SQUARE, "and pressed again");
+    }
+  }
+});
+
+test("a carried item is left alone before its gather gives it, and without a button held", () => {
+  const g = grabbed(2);
+  g.cpu.setU8(HUNTER + 0x1d6, 0);
+  g.cpu.setU8(HUNTER + 0x1d7, 1);
+  run(g, CIRCLE);
+  assert.equal(g.seen(), CIRCLE, "the item hasn't arrived: ○ goes on to the game");
+  const idle = handFull(
+    [[0x5, 3]],
+    [
+      [0x5, 3],
+      [SOOTSTONE, 1],
+    ],
+    true,
+  );
+  idle.cpu.setU8(HUNTER + 0x299, 0);
+  run(idle, 0);
+  assert.equal(timer(idle), 0, "no button, nothing started");
+  assert.equal(idle.pad(CIRCLE), CIRCLE, "and nothing is kept from a press after");
 });
