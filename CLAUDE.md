@@ -14,7 +14,7 @@ workspace:
   `README.md` covers setup and design.
 - `apps/adhoc-server`: Whetstone's ad hoc server, the PRO ad hoc server and
   aemu_postoffice relay PPSSPP talks to for online play, as one Node process
-  on its own machine, deployed by `.github/workflows/adhoc-server-deploy.yml`.
+  on its own machine, deployed by `.github/workflows/deploy.yml`.
   Its `README.md` covers the protocol, limits and deploy.
 - `packages/mhfu-extract`: datamining pipeline from a disc image to `data/`
   and the site's `public/models/`.

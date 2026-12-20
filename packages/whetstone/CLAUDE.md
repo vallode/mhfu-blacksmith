@@ -271,7 +271,8 @@ note in `changes/`, so running it checks yours:
   to 5". A fix says what works now, not what the bug was.
 
 CI fails a PR that changes `src/` or `blob/` without a note; one players won't
-notice (a refactor) gets the `no-note` label instead. Don't edit either
+notice (a refactor) gets the `no-note` label instead, and then a re-run
+of the failed jobs (`gh run rerun --failed <run>`). Don't edit either
 `releases.ts` or pick a version: `pnpm release:whetstone` does that, when the
 user asks for a release (README, "Versions and release notes"). If you run it
 only to preview the patch notes page, revert `src/releases.ts`, randomfu's

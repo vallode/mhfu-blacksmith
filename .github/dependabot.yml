@@ -15,7 +15,7 @@
 #
 # Merging an update to main runs CI, and the ad hoc server's deploy when it
 # changes apps/adhoc-server (its package.json), which restarts the server.
-# The Cloudflare deploys only run on demand.
+# The rest of the Deploy workflow only runs on demand.
 version: 2
 updates:
   - package-ecosystem: npm
