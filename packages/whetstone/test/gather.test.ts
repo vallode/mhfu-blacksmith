@@ -294,8 +294,9 @@ function grabbed(left: number) {
 function given(g: ReturnType<typeof gathering>, motion: number, carried = false) {
   g.cpu.setU8(HUNTER + 0x1d5, 1);
   g.cpu.setU8(HUNTER + 0x1d6, 1);
-  // The game's flag for an item carried in both hands, set as it gives it.
-  g.cpu.setU8(HUNTER + 0x1d7, carried ? 1 : 0);
+  // The game's flag for an item carried in both hands, set as it gives one; only a
+  // gather's start clears it (see the test after a carried one).
+  if (carried) g.cpu.setU8(HUNTER + 0x1d7, 1);
   g.cpu.setU32(HUNTER + 0x414, 0);
   g.cpu.setU16(HUNTER + 0x324, motion);
   g.cpu.setU32(HUNTER + 0x614, 0x180);
@@ -738,6 +739,45 @@ test("a mine or net's carried item starts nothing, and □ and ○ are kept from
       assert.equal(g.pad(0), 0, "let go");
       assert.equal(g.pad(SQUARE), SQUARE, "and pressed again");
     }
+  }
+});
+
+test("a gather after a carried one repeats again: the game clears the carry flag as a gather starts", () => {
+  for (const button of [CIRCLE, SQUARE]) {
+    const hand = button === CIRCLE;
+    const g = hand
+      ? handFull(
+          [[0x5, 3]],
+          [
+            [0x5, 3],
+            [SOOTSTONE, 1],
+          ],
+          true,
+        )
+      : swung(81, [[0x91, 2]], [[0x91, 2]], { carried: true, button });
+    assert.equal(timer(g), 0, "the carried item started nothing");
+    assert.equal(g.cpu.u8(HUNTER + 0x1d7), 1, "the flag is set when the carry begins");
+    // The carry plays out and is put down; the button is let go.
+    g.cpu.setU8(HUNTER + 0x299, 0);
+    run(g, 0);
+    // The next gather: the game's start of a gather clears the given flag and the carry flag
+    // (game_task 0x09AA0D80) and starts the item timer.
+    g.cpu.setU8(HUNTER + 0x299, hand ? 71 : 81);
+    g.cpu.setU8(HUNTER + 0x1d5, 1);
+    g.cpu.setU8(HUNTER + 0x1d6, 0);
+    g.cpu.setU8(HUNTER + 0x1d7, 0);
+    g.cpu.setU32(HUNTER + 0x414, 60);
+    g.pouch(hand ? [0x5, 3] : [0x91, 2]);
+    g.frame();
+    g.pad(button);
+    g.node(1);
+    g.pouch(hand ? [0x5, 4] : [0x91, 2]);
+    if (!hand) g.put(23, ORE, 1);
+    g.frame();
+    given(g, hand ? 0x195 : 0x19f);
+    run(g, button);
+    assert.equal(timer(g), 60, "an ordinary item after a carried one repeats");
+    assert.equal(g.cpu.u8(HUNTER + 0x1d7), 0);
   }
 });
 
