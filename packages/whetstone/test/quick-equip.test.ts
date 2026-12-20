@@ -14,6 +14,7 @@ import {
   prepareQuickEquip,
   quickEquipObjects,
 } from "../src/patches/quick-equip.js";
+import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { BUTTON, GAME_TASK as LOBBY, bootBlob, overlayOf } from "./game.js";
 
 // ---------------------------------------------------------------- the finder
@@ -169,16 +170,28 @@ const CALLS = [
 const CIRCLE = BUTTON.circle;
 const RESULT = 0x55;
 
-function game() {
+/** Swap × and ○ on, with no sites of its own: the grid below then has the two traded. */
+const SWAPPED = {
+  externs: {
+    rf_swap_confirm: 2,
+    sceKernelDcacheWritebackAll: 0x08800100,
+    sceKernelIcacheInvalidateAll: 0x08800100,
+  },
+  data: { rf_swap_sites: Buffer.alloc(4) },
+};
+
+function game(swapped = false) {
   const g = bootBlob({
-    objects: quickEquipObjects(),
+    objects: swapped ? [...quickEquipObjects(), ...swapConfirmObjects()] : quickEquipObjects(),
     externs: {
       rf_quick_rebuild_site: FIRST_CALL_SITE,
       rf_quick_change_site: FIRST_CALL_SITE + 1,
       rf_quick_waits: FADE,
       rf_quick_hide: HIDE + 1,
       rf_quick_confirm: CONFIRM,
+      ...(swapped ? SWAPPED.externs : {}),
     },
+    data: swapped ? SWAPPED.data : undefined,
     hooks: { calls: CALLS },
   });
   const { cpu, arg } = g;
@@ -208,7 +221,9 @@ function game() {
   // into its code without the button); there it equips, ○ goes back. Step 2
   // waits for the queue, then works out the stats (+0x3B 1), and the frame
   // after goes back to the grid. In the grid, ○ closes Change Equipment
-  // (step 7 here, standing for the parent's close).
+  // (step 7 here, standing for the parent's close). With Swap × and ○ on,
+  // the game's tests have the two traded.
+  const [CONFIRM_TEST, BACK_TEST] = swapped ? [CIRCLE, CONFIRM] : [CONFIRM, CIRCLE];
   const equipped: number[] = [];
   const pressed: { step: number; buttons: number }[] = [];
   let busy = false;
@@ -218,13 +233,13 @@ function game() {
     const buttons = arg(1);
     const step = cpu.u8(MENU + 0x3a);
     pressed.push({ step, buttons });
-    if (step === 0 && buttons & CONFIRM) cpu.setU8(MENU + 0x3a, 1);
-    else if (step === 0 && buttons & CIRCLE) cpu.setU8(MENU + 0x3a, 7);
-    else if (step === 1 && buttons & CONFIRM) {
+    if (step === 0 && buttons & CONFIRM_TEST) cpu.setU8(MENU + 0x3a, 1);
+    else if (step === 0 && buttons & BACK_TEST) cpu.setU8(MENU + 0x3a, 7);
+    else if (step === 1 && buttons & CONFIRM_TEST) {
       equipped.push(cpu.u32(MENU + 0x50));
       cpu.setU8(MENU + 0x3a, 2);
       cpu.setU8(MENU + 0x3b, 0);
-    } else if (step === 1 && buttons & CIRCLE) cpu.setU8(MENU + 0x3a, 0);
+    } else if (step === 1 && buttons & BACK_TEST) cpu.setU8(MENU + 0x3a, 0);
     else if (step === 2 && cpu.u8(MENU + 0x3b) === 0) {
       if (!busy) {
         stats++;
@@ -309,6 +324,17 @@ test("the confirm button on a piece puts it on in the same frame", () => {
   assert.deepEqual(
     g.pressed.map((p) => p.buttons),
     [CONFIRM, CONFIRM],
+  );
+});
+
+test("with Swap × and ○ on, ○ on a piece puts it on: the confirmation gets ○ too", () => {
+  const g = game(true);
+  g.grid(CIRCLE, 7);
+  assert.deepEqual(g.equipped, [7]);
+  assert.equal(g.gridStep(), 2);
+  assert.deepEqual(
+    g.pressed.map((p) => p.buttons),
+    [CIRCLE, CIRCLE],
   );
 });
 
