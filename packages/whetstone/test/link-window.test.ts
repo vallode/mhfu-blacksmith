@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeObjects } from "../src/blob/link.js";
 import { BUTTON, SAVE, bootBlob } from "./game.js";
-import { LINK_ALONE_TEST_OBJECTS } from "./link-alone-test-object.js";
+import { DISCORD_LINK_TEST_OBJECTS } from "./discord-link-test-object.js";
 import { saved } from "./save-data.js";
 
 const MAGIC = 0x314b4e4c; // 'LNK1'
@@ -30,7 +30,7 @@ const SEQUENCE = [BUTTON.up, BUTTON.right, BUTTON.down, BUTTON.left, BUTTON.up, 
 
 function linkWindow() {
   let online = true;
-  const g = bootBlob({ objects: decodeObjects(LINK_ALONE_TEST_OBJECTS), externs: NATIVES });
+  const g = bootBlob({ objects: decodeObjects(DISCORD_LINK_TEST_OBJECTS), externs: NATIVES });
   const { cpu, arg } = g;
   const sent: Buffer[] = [];
   let setting = 0;

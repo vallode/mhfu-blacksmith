@@ -15,7 +15,10 @@
  * server sends a nonce and the game proves it holds the key with
  * SipHash-2-4(key, nonce ‖ its MAC) (siphash.h), without sending the key.
  * The server answers with the Discord account's name for the row's help, or
- * FORGET when the link was undone with /unlink.
+ * FORGET when the link was undone with /unlink. Until one of those comes, the
+ * HELLOs go on: a CHALLENGE, PROOF or KNOWN lost, or a server restarted
+ * between the challenge and the proof (it keeps challenges in memory), costs
+ * only the wait for the next.
  *
  * The packets go over the village ghosts' PDP socket (village-ghosts.c) to
  * the beacon's MAC, which the server announces as a peer in the ghosts'
@@ -47,7 +50,10 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET, ENTER, LINKED, WRONG };
 #define PRESSES 6
 
 /* HELLO goes out this many frames after Online comes on (the beacon's peer
- * entry is in by then), and again at each later mark until the server answers. */
+ * entry is in by then), and again at each later mark, then every HELLO_EVERY
+ * frames, until the server says KNOWN or FORGET: HELLOS in all, some 5 minutes. */
+#define HELLO_EVERY 300 /* 10 s */
+#define HELLOS 32
 static const u16 hello_at[] = {60, 240, 600};
 #define ANSWER_WAIT 300 /* frames an entered sequence waits for its answer */
 /*
@@ -62,7 +68,8 @@ static struct rf_save_data *data;
 static u32 frames;     /* while Online is on */
 static u32 on;         /* Online was on at the last frame */
 static u32 hellos;     /* HELLOs sent since it came on */
-static u32 answered;   /* the server answered this session's HELLO */
+static u32 next_hello; /* the frame the next one goes out at */
+static u32 answered;   /* the server said KNOWN or FORGET (or LINKED) this session */
 static u32 known;      /* the server named the Discord account, in `name` */
 static char name[DISCORD_NAME + 1];
 
@@ -313,12 +320,17 @@ void rf_link_frame(void) {
   if (!on) {
     on = 1;
     frames = hellos = answered = 0;
+    next_hello = hello_at[0];
   }
   frames++;
-  if (data && linked() && !answered && hellos < sizeof hello_at / sizeof *hello_at &&
-      frames == hello_at[hellos]) {
+  /* At or past its frame: a save linked later in the session says HELLO at once. */
+  if (data && linked() && !answered && hellos < HELLOS && frames >= next_hello) {
     hello();
     hellos++;
+    /* The next mark, if it's still ahead (a save linked late has passed some), else in 10 s. */
+    next_hello = hellos < sizeof hello_at / sizeof *hello_at && hello_at[hellos] > frames
+                     ? hello_at[hellos]
+                     : frames + HELLO_EVERY;
   }
   if (state == CHECKING) {
     const u32 waited = frames - sent_at;
@@ -339,13 +351,13 @@ void rf_link_packet(const u8 *in, u32 size) {
   const u8 *body = in + RF_LINK_HEADER;
   switch (in[4]) {
   case CHALLENGE:
-    if (size >= RF_LINK_HEADER + NONCE_LEN && linked()) {
-      answered = 1;
-      prove(body);
-    }
+    /* Not an answer yet: the proof, or the KNOWN for it, can still be lost. */
+    if (size >= RF_LINK_HEADER + NONCE_LEN && linked()) prove(body);
     return;
   case KNOWN:
-    if (size >= RF_LINK_HEADER + DISCORD_NAME) take_name(body);
+    if (size < RF_LINK_HEADER + DISCORD_NAME) return;
+    take_name(body);
+    answered = 1;
     return;
   case FORGET:
     answered = 1;

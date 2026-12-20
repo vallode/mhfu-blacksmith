@@ -110,7 +110,10 @@ can stand in for them. On top:
   are kept in SQLite (`src/store.ts`, `LINK_DB`, by default
   `$STATE_DIRECTORY/links.db`): a random ID and key, the Discord account and
   name, the save name, and the day last seen; no MACs or addresses. A
-  linked game proves it holds its key each time it goes online. When two
+  linked game proves it holds its key each time it goes online, saying HELLO
+  every 10 s until it hears KNOWN or FORGET; each HELLO gets a new
+  challenge, and a proof for an older one, or one the server never sent
+  (a restart lost it), gets no answer, so the next HELLO tries again. When two
   logins on one MAC prove different hunters, both hear that their PPSSPPs
   share a MAC. A game sends its entered buttons again every 2 s until it's
   answered: the same player entering a sequence that linked it, while the
@@ -185,7 +188,8 @@ can stand in for them. On top:
   one seed and the penalties that fit them all, and sends each voter the
   vote's state when it changes. The host (who took the quest) decides by
   sealing, or after 20 seconds with what they had taken
-  ([docs](../../packages/whetstone/docs/pact-online.md)).
+  ([docs](../../packages/whetstone/docs/pact-online.md)). A round nobody
+  has asked about for 2 minutes goes (`Pacts.sweep`, each second).
 - **Soullink** (`src/souls.ts`). With the party's Soullink pact sealed, each
   disc sends SOUL from the same port: its hunter's own changes to their
   health, as a running sum, and their faints. The server keeps the party's
@@ -338,6 +342,19 @@ in the kernel, and nothing is lost.
   check names the places it's missing from.
 - A crash, `systemctl restart`, running setup.sh or rebooting still drop
   everyone: discs in the village rejoin, but a hall or a quest is over.
+  What the parts keep in memory isn't lost with them, though:
+  `src/state-file.ts` writes their handover states (pact votes, Soullink's
+  health, links waiting for their buttons, challenges and wrong tries) to
+  `state.bin` in the `StateDirectory` (`STATE_FILE` elsewhere; nothing
+  without either) every 2 s and as the server stops, and a plain start
+  goes on from each that is still young enough to matter: pact votes 2
+  minutes old at most, Soullink 1 minute, links 10 minutes. So a link's
+  buttons still work after a crash, and a vote or a Soullink goes on where
+  it was for each disc that reaches the server again in time (whether
+  PPSSPP takes a hunter in a hall or a quest back into its group hasn't been
+  seen). A file of another `STATE_VERSION`, or one it
+  can't make sense of, is passed over, with a line in the log. The groups and
+  connections aren't kept: their sockets are gone.
 
 ### Setting it up, once
 
@@ -400,6 +417,9 @@ one player), a line for each step a player takes getting online:
   packet reaches the server.
 - `took over from <release>: N connections, M hunters, in T ms`: a deploy or
   reload, and how long players' pause was.
+- `went on from the saved state: pacts, souls, linker`: a plain start that
+  found `state.bin` young enough; `state ... passed over: why` when it
+  wasn't one this release can read.
 - `logout <MAC> after N s: <reason>; group, relay sockets, hunter`, and
   `relay from ... dropped` / `control from ... dropped before login`: why a
   connection ended.

@@ -17,7 +17,8 @@
  * every second while it waits for a decision, and at once when its votes
  * change; the hub answers each with PACT_STATE, and sends it to every voter
  * when anything changes. Nothing here keeps a timer: the discs' PACTs come
- * often enough for each step to be taken as the next one comes in.
+ * often enough for each step to be taken as the next one comes in; `sweep`
+ * drops the rounds nobody asks about any more.
  *
  * Little endian, after link.ts's 8-byte header:
  *
@@ -269,6 +270,17 @@ export class Pacts {
   /** The hall's group is gone: its round with it. */
   forget(group: string): void {
     this.rounds.delete(group);
+  }
+
+  /**
+   * Drops the rounds kept KEEP_MS, which a PACT would find stale anyway: those
+   * of a hall nobody asks from again, which would wait for its group to empty
+   * (server.ts, every second; before the state is saved, state-file.ts).
+   */
+  sweep(): void {
+    const now = this.now();
+    for (const [group, round] of this.rounds)
+      if (now - round.at >= KEEP_MS) this.rounds.delete(group);
   }
 
   /**

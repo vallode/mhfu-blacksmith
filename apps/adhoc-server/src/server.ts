@@ -21,6 +21,8 @@
  *   STATUS_PORT       public status port, on HOST (default 27314; 0 turns it off)
  *   HISTORY_FILE      where the dashboard's minute history is kept (default
  *                     $STATE_DIRECTORY/history.jsonl, which systemd sets; none without either)
+ *   STATE_FILE        where pact rounds, Soullink and waiting links are saved for a crash or
+ *                     restart (state-file.ts; default $STATE_DIRECTORY/state.bin; none without either)
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
@@ -69,6 +71,7 @@ import {
   writePidFile,
 } from "./handover.js";
 import { type HistoryFile, openHistory } from "./history.js";
+import { openStateFile } from "./state-file.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
@@ -117,6 +120,8 @@ export interface ServerOptions extends HubOptions {
   sampleMs?: number;
   /** Where the dashboard's minute history is saved (history.ts); undefined: nowhere. */
   historyFile?: string;
+  /** Where the parts' states are saved for a cold start (state-file.ts); undefined: nowhere. */
+  stateFile?: string;
   /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
   eventsOutLimit?: number;
 }
@@ -555,13 +560,18 @@ export async function startServer(options: ServerOptions, heir = false): Promise
 
   const startTimers = () => {
     // Silent connections go (Hub.sweep).
-    sweepTimer = setInterval(() => hub.sweep(), 1000);
+    sweepTimer = setInterval(() => {
+      hub.sweep();
+      pacts.sweep();
+    }, 1000);
     sweepTimer.unref();
     monitor?.start();
     if (tracker) boardTimer = sampleBoards(tracker, () => hub.linkedPresence());
+    saved?.start();
   };
   const stopTimers = () => {
     monitor?.stop();
+    saved?.stop();
     for (const timer of [sweepTimer, boardTimer, eventsTimer, releasesTimer]) clearInterval(timer);
   };
 
@@ -573,6 +583,11 @@ export async function startServer(options: ServerOptions, heir = false): Promise
   };
   const parts: Parts = { pacts, souls, linker, tracker, monitor, releases };
   const partNames = Object.keys(parts) as PartName[];
+  // An heir has the parts' states handed to it, and writes the file once it goes on with them.
+  const saved =
+    options.stateFile !== undefined
+      ? openStateFile({ path: options.stateFile, parts, log: options.log })
+      : undefined;
   if (heir) {
     const goOn: Heir = {
       restore(state, partStates, handed) {
@@ -605,7 +620,11 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       },
     };
     await takeOver(goOn);
-  } else startTimers();
+  } else {
+    const taken = saved?.load() ?? [];
+    if (taken.length) options.log?.(`went on from the saved state: ${taken.join(", ")}`);
+    startTimers();
+  }
   /** Has it listen, unless a takeover brought it listening, and gives its port; 0 without a server. */
   const open = (server: net.Server | undefined, port = 0, host = "") =>
     new Promise<number>((resolve, reject) => {
@@ -680,6 +699,9 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       statsStore?.close();
     },
     async close() {
+      // First, while the groups are whole: their sockets' ends empty them, and their rounds go.
+      pacts.sweep();
+      saved?.save();
       for (const socket of socketOf.values()) socket.destroy();
       // The minute under way is saved, so a restart loses none of it.
       monitor?.flush();
@@ -715,6 +737,7 @@ function fromEnv(): ServerOptions {
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
     statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
     historyFile: env.HISTORY_FILE ?? (stateDir ? join(stateDir, "history.jsonl") : undefined),
+    stateFile: env.STATE_FILE ?? (stateDir ? join(stateDir, "state.bin") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
