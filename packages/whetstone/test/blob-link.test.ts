@@ -101,9 +101,9 @@ test("a common symbol is the same object as a definition of its name, or of anot
 
 test("every feature's callbacks fit a hook's room, with all of them linked", () => {
   const blob = new URL("../blob/", import.meta.url);
-  const room = Number(
-    /#define PER_HOOK (\d+)/.exec(readFileSync(new URL("runtime.c", blob), "utf8"))![1],
-  );
+  const runtime = readFileSync(new URL("runtime.c", blob), "utf8");
+  const define = (name: string) => Number(new RegExp(`#define ${name} (\\d+)`).exec(runtime)![1]);
+  const roomOf = (hook: string) => define(hook === "RF_HOOK_MENU" ? "PER_MENU" : "PER_HOOK");
   const perHook = new Map<string, number>();
   for (const file of readdirSync(blob).filter((f) => f.endsWith(".c"))) {
     const source = readFileSync(new URL(file, blob), "utf8");
@@ -113,7 +113,8 @@ test("every feature's callbacks fit a hook's room, with all of them linked", () 
   }
   assert.ok(perHook.size > 0);
   // rf_on drops a callback past the room without a word.
-  for (const [hook, count] of perHook) assert.ok(count <= room, `${hook}: ${count} of ${room}`);
+  for (const [hook, count] of perHook)
+    assert.ok(count <= roomOf(hook), `${hook}: ${count} of ${roomOf(hook)}`);
 });
 
 test("a hit's readers fit their room: the damage numbers and the hunt statistics", () => {

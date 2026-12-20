@@ -114,6 +114,32 @@ export function findPlateIcon(
   };
 }
 
+/**
+ * What `blob/who.h` needs to tell who a hunter on screen is, and the
+ * quest name plate's weapon icon call it tells a plate's hunter at; or why
+ * not. Shared by the features that show something per hunter online.
+ */
+export function findWho(game: GameData) {
+  const icon = findIconCall(game);
+  if (typeof icon === "string") return icon;
+  const extra = findExtraHunter(game);
+  if (typeof extra === "string") return extra;
+  const members = findNetManager(game);
+  if (typeof members === "string") return members;
+  const plate = findPlateIcon(game, icon.table);
+  if (typeof plate === "string") return plate;
+  return {
+    externs: {
+      rf_who_players: extra.externs.rf_extra_players!,
+      rf_who_units: extra.externs.rf_extra_units!,
+      rf_who_members: members,
+      rf_who_plate_colours: plate.colours,
+    },
+    icon,
+    plate: { call: plate.call, sprite: plate.sprite },
+  };
+}
+
 const report = (applied: boolean, why?: string): Report => ({
   title: TITLE,
   notes: [
@@ -130,28 +156,20 @@ export const hunterMarks: LoaderFeature = {
   on: (settings) => settings["online.marks"] && settings["online.play"],
   prepare: ({ game, sites }) => {
     if (typeof sites === "string") return sites;
-    const icon = findIconCall(game);
-    if (typeof icon === "string") return icon;
+    const who = findWho(game);
+    if (typeof who === "string") return who;
+    const { icon, plate } = who;
     const text = findTextExterns(game.eboot, sites);
     if (typeof text === "string") return text;
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
-    const extra = findExtraHunter(game);
-    if (typeof extra === "string") return extra;
-    const members = findNetManager(game);
-    if (typeof members === "string") return members;
-    const plate = findPlateIcon(game, icon.table);
-    if (typeof plate === "string") return plate;
     return {
       objects: decodeObjects(HUNTER_MARKS_OBJECTS),
       externs: {
         rf_marks_cap: icon.cap,
         rf_fill: text.rf_fill!,
         ...netExterns(net),
-        rf_marks_players: extra.externs.rf_extra_players!,
-        rf_marks_units: extra.externs.rf_extra_units!,
-        rf_marks_members: members,
-        rf_marks_plate_colours: plate.colours,
+        ...who.externs,
       },
       // Known by its site in the blob: other features may take cap's other calls.
       calls: [

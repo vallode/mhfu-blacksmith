@@ -19,7 +19,8 @@
  * `show`, a mark it has, or 0 for none, to show from now on (`changed` false
  * when it doesn't have that mark).
  *
- * and live.ts's /linked, /online and /presence, for live roles.
+ * and live.ts's /linked, /online and /presence, for live roles, and
+ * ping.ts's /ping, which server.ts answers itself as it waits on `ss`.
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";

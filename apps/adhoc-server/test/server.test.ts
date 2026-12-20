@@ -173,6 +173,36 @@ test("the leaderboards' API answers only signed, fresh requests, beside /status"
   await server.close();
 });
 
+test("/ping answers only signed requests, with the account's online hunters", async () => {
+  const secret = "ping secret";
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statusPort: 0,
+    flushMs: 0,
+    linkSecret: secret,
+  });
+  try {
+    const url = `http://127.0.0.1:${server.statusPort}`;
+    const body = JSON.stringify({ discordId: "42" });
+    const post = (header?: string) =>
+      fetch(`${url}/ping`, {
+        method: "POST",
+        headers: header ? { "x-link-signature": header } : {},
+        body,
+      });
+    assert.equal((await post()).status, 401, "unsigned");
+    const t = Math.floor(Date.now() / 1000);
+    const ok = await post(sign(secret, t, "POST", "/ping", body));
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { linked: false, hunters: [] });
+  } finally {
+    await server.close();
+  }
+});
+
 test("an API call that throws is a 500, counted, and the server goes on", async () => {
   const secret = "board secret";
   const lines: string[] = [];

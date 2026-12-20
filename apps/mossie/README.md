@@ -16,6 +16,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/playtest`           | Gives you the playtest queue role, or takes it back                                                                                                                           |
 | `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
 | `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
+| `/ping`               | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
 | `/liveroles show:`    | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
 | `/mark [show:]`       | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you)                                             |
 | `/leaderboard stat:`  | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                        |
