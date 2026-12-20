@@ -40,13 +40,12 @@ export const RELEASES: readonly Release[] = [
     changes: [
       { kind: "feature", text: "Signal bars: switch them in game, from START, Whetstone, Online." },
       {
-        kind: "change",
-        text: "Sprint: holding R while no large monster has spotted you is now the sprint, the dash 1.3 times as fast.",
+        kind: "fix",
+        text: "Sprint: no more cartoon running, sprinting while no large monster has spotted you is now faster.",
       },
-      { kind: "change", text: "Sprint: running without R is the game's run again." },
       {
         kind: "fix",
-        text: "Pact: Hunted monsters are now blinded by Flash Bombs in areas they don't usually go to, such as Rathalos in Forest and Hills' Area 1.",
+        text: "Pact: Hunted monsters are now blinded by Flash Bombs in areas they don't usually go to.",
       },
       {
         kind: "fix",
@@ -54,7 +53,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "fix",
-        text: "Swap X and O: Change Equipment in the Item Box puts a piece on again; with the swap on, it backed out of the confirmation instead.",
+        text: "Swap X and O: Change Equipment in the Item Box puts a piece on again, before it backed out of the confirmation instead.",
       },
       {
         kind: "fix",
