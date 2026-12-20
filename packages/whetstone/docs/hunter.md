@@ -392,48 +392,53 @@ What it found (EU, JP the same code at other addresses;
 
 ## Sprint
 
-`hunter.sprint` (on by default): out of a fight in a quest, the hunter
-covers ground faster, so there's less reason to fast-forward the emulator
-to the monster. Running with the weapon away (the stick, not the R dash)
-while no large monster in the area is after you is a sprint: the hunter
-bank's motion 38, which the game never plays, leaning in with the arms
-pumping, at 1.15 times its speed. That covers about 1.5 times the run's
-ground once up to speed (EU, the first area of a quest: about 21 a frame
-against 14.7). It drops back to the run, from its loop, the moment a living
-large monster in your area is engaged with you, or a siege monster is
-there; a captured one doesn't count. Any other action (a hit, drawing the
-weapon, a roll, the dash) replaces the motion and the speed as the game
-always does. Town is left as it is.
+`hunter.sprint` (on by default): in a quest, holding R with the weapon away
+while no large monster has spotted you is a sprint, so there's less reason
+to fast-forward the emulator to the monster. It's the game's own dash,
+played faster: the same lean-forward run, its rate raised from 2.5 to 3.25
+(the motion 1.625 times as fast as the run's), so the legs keep pace with
+the ground it covers. That's about 1.25 times the dash and 1.9 times the run
+(EU, the first area of a quest, once up to speed: 29.2 a frame, against the
+dash's 23.7 and the run's 15.3). The moment a living, uncaptured large
+monster in your area is engaged with you, or a siege monster is there, the
+dash is the game's again, from the next frame. It costs stamina as the dash
+does, about 16 a second. Running without R is the game's run. Town has no
+dash, so it's left as it is. With the Guild perk Sprinter
+([Guild perks](guild-perks.md)) the dash's 3.125 sprints at 4.0625: each
+1.3 times as fast.
 
-It's blob code (`blob/sprint.c`) on the pad hook, once a frame before the
-game's task, in a quest only. The window doesn't switch it.
+It's blob code (`blob/sprint.c`) on one of hook 8's calls, the dash's, in a
+quest only; the window doesn't switch it. Every hunter's dash makes the
+call and is judged by their own engagement bit (`MONSTER_ENGAGED`), so each
+console moves the others as they move themselves online. Not yet seen with
+two consoles.
 
-What it found (the EBOOT and `game_task.ovl`, EU; the patch finds the
-addresses on each disc by the finders it shares with the extra hunter and
-monster health):
+What it found (the EBOOT and `game_task.ovl`, EU; the patch finds the dash
+on each disc with Sprinter's finder):
 
-- A hunter's run in a quest is group 0's action 1 (also 36, the run straight
-  after sheathing) playing `plcom_tbl`'s motion 3: 78 frames, its loop from
-  frame 30, with no root movement in its channels. How far it moves follows
-  the motion and its rate: at 1.5 times the rate it covers 1.5 times the
-  ground, and motion 38 at the run's rate already covers about 1.15 times.
-  Walls stop the sprint where they stop the run (the first area's lake
-  edge, within a few units).
-- The animator step (EU 0x088D5C7C, called from `game_task` EU 0x09A668EC)
-  sets a motion's rate to 2.0 times the
-  hunter's `+0x69C` for every motion but 3, 0x22, 0x23 and 0x731, and
-  motions 0x195 to 0x1A7 (the gathers) to at least 2.0. The action change
-  (`game_task` EU 0x09A67530) sets `+0x69C` back to 1.0. The motion fields:
-  ids at `+0x324` (upper body = lower + 100), start frames `+0x32C`, blends
-  `+0x334`, and clearing `+0x614`'s 0x180 has the animator load them.
-- The hunters are the unit manager's (EU `*0x09A4F0C4`, units at `+0xC`, by
-  player slot).
+- The stick alone runs: group 0's action 1 (also 36, the run straight after
+  sheathing) playing `plcom_tbl`'s motion 3 (78 frames, its loop from frame 30) at the rate 2.0. R held is the dash, action 31 (EU 0x09A9E188): the
+  same motion, its rate set to 2.5 every frame by four `lui $v0, 0x4020`
+  (`+0x3C`, `+0x80`, `+0xAC`, `+0xD8`) and stored at `+0x94` and `+0xD4`,
+  and a constant step of 5.0 a frame along the hunter's facing from two
+  `lui $v1, 0x40A0` (`+0x1EC`, `+0x22C`). The hunter is in `$s1` throughout.
+- Every frame after its first, right after storing its rates, the dash calls
+  EU 0x09A6A380 with the hunter in `$a0` and -1 in `$a1` (`+0xE8`), before
+  the animator reads them. Rates raised there hold: headless, with that call
+  going through a stub that stores 3.25 first, the dash covered 29.2 a
+  frame, as with the code's own constant at 3.25.
+- A quest run covers ground with the motion's rate: each 0.5 of rate added
+  to the dash is about 3.3 a frame (3.0 gives 27.0, 3.25 29.2, 3.5 31.6),
+  with the legs keeping pace; the step is a slide on top, left at 5.0.
+- The dash takes stamina (`+0x55A`) as it goes, about 11 in 0.7 seconds.
+- In the `eu-quest-monster` savestate the Kut-Ku in the hunter's area has
+  the hunter's bit in `+0x503`: the dash there is the game's.
+- `plcom_tbl` has one other run: motion 38 (32 frames, upright with the arms
+  pumping), which the game never plays. Sprint used it once, on the stick
+  run out of a fight; it looks like running away, so it isn't used. The bank's
+  other looping motions of group 0 (5, 10, 34, 35, 37, 39, 49, 52, 53, 59)
+  are walks, carries and crouches.
 - Town has nothing to use: the local hunter only walks (action 1, motion
-  0x40 in the village, 2 in the Gathering Hall), the quest's motion 38
-  freezes there, and town's motion 0x27, which the follow code plays for
-  remote hunters (`lobby_task` EU 0x09AAE308), is a tired stagger, not a run.
-
-Online, each console runs the other hunters' actions itself
-([Flutes](flutes.md)) and works out engagement per hunter, so every hunter
-in the quest is checked by their own engagement bit (`MONSTER_ENGAGED`) and
-sprints on every console. Not yet seen with two consoles.
+  0x40 in the village, 2 in the Gathering Hall), and town's motion 0x27,
+  which the follow code plays for remote hunters (`lobby_task` EU
+  0x09AAE308), is a tired stagger, not a run.
