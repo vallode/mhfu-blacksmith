@@ -321,7 +321,9 @@ test("a link asked for before the handover is made after it, and wrong tries sti
   assert.equal(old.packet(from, enter(wrong)).replies[0]![8], 4);
   const next = new Linker({ store });
   next.takeOver(copy(old.handOver()));
-  assert.equal(next.packet(from, enter(wrong)).replies[0]![8], 3);
+  // Another wrong sequence: the same one again so soon would be the game's copy of it.
+  const another = wrong.map((b, k) => (k ? b : 6));
+  assert.equal(next.packet(from, enter(another)).replies[0]![8], 3);
   assert.ok(next.packet(from, enter(asked.buttons)).hunter);
   assert.equal(store.byDiscord("42").length, 1);
 });

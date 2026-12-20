@@ -46,9 +46,14 @@ hunter, which in an online hall broke another hunter's model
   beacon's could still make one. PPSSPP puts each group a scan lists in front,
   so the beacon, sent last, is first in the list.
 - **The row.** Online is OFF at each boot. ON shows JOINING until the village's
-  group is joined; a scan without the beacon shows REFUSED and a failed
-  bring-up or join FAILED, with help saying to pick `adhoc.vallode.com` with
-  relay mode on, until the row is set again. The row is the village's: the
+  group is joined. A scan without the beacon shows REFUSED, with help saying
+  to pick `adhoc.vallode.com` with relay mode on, until the row is set again.
+  A failed bring-up, scan or join shows RETRYING, with the same help, and
+  tries again by itself, the row still on: 5 seconds after the first failure,
+  then twice as long after each one that follows, up to a minute
+  (`RETRY_FIRST`, `RETRY_MOST`), and from 5 seconds again once it's on. So a
+  server that restarts or crashes, or a network that drops, is joined again
+  once it's back; setting the row tries again at once. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
 - **Not in a quest.** The join's connect dialog needs the system's volatile
@@ -640,7 +645,13 @@ disc's own icons (`~B` codes, so Xbox icons show as A B X Y) and the font's
 arrows; SELECT takes the last back and START cancels. The sixth press sends
 them to the server, which links the hunter to the account that asked and
 answers with an ID and a key; the window says "Linked to _name_" and to save,
-and the server edits the Discord reply itself.
+and the server edits the Discord reply itself. While the window waits for the
+answer (10 seconds, then "No answer from the server"), it sends the sequence
+again every 2 seconds (`RESEND_EVERY`), as a socket that broke or a buffer
+that overflowed loses a packet: the server answers the same player's copy as
+it did the first, with the same ID and key, or with a WRONG that costs no
+second try (`RESENT_MS`). An answer that comes after the window gave up is
+still taken.
 
 - **Save data.** `discord_id` and `discord_key`, 16 bytes each, zero when not
   linked (`struct rf_save_data`). Not saving loses the link, and linking

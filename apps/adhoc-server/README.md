@@ -94,6 +94,13 @@ can stand in for them. On top:
   bot shows it ([`apps/mossie`](../mossie/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
+- **Errors.** A throw while the server handles a connection's bytes, its
+  close, the idle sweep, a timer or a bot's API call (a bug, a SQLite write
+  that fails) would end the process and every player's session with it. It's
+  caught instead: logged with its stack (`error from <kind> <MAC>: ...`,
+  `http <path>: error: ...`), counted in `/stats` as `totals.errors`, and only
+  the connection it came from is dropped (an HTTP request gets a 500); everyone
+  else goes on.
 - **Linking** (with `LINK_SECRET`). Players link their hunters to Discord
   accounts: the bot asks for six buttons and the player presses them in game
   (`src/link.ts`; the game's side is [Linking to
@@ -108,7 +115,11 @@ can stand in for them. On top:
   challenge, and a proof for an older one, or one the server never sent
   (a restart lost it), gets no answer, so the next HELLO tries again. When two
   logins on one MAC prove different hunters, both hear that their PPSSPPs
-  share a MAC.
+  share a MAC. A game sends its entered buttons again every 2 s until it's
+  answered: the same player entering a sequence that linked it, while the
+  sequence's 10 minutes last and the link stands, is sent the same LINKED
+  again, and the same wrong sequence again within `RESENT_MS` (15 s) the same
+  WRONG, at no cost of a try.
 - **Linking API**, for the bot, on the status port: `POST /link`
   (`{discordId, discordName, token}` → `{buttons, expiresAt}`), `POST
 /unlink` and `POST /hunters`, each signed with `LINK_SECRET`

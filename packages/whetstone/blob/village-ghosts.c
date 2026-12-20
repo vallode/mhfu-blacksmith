@@ -324,6 +324,15 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define SCAN_WAIT 600      /* frames for the scan to end */
 #define JOIN_WAIT 600      /* frames for a NETCONF_JOIN, which takes 1.5 s to 2.5 s */
 #define AFTER_HALL 120     /* frames after the game goes offline before the net comes up again */
+/*
+ * A failure to get online doesn't turn Online off: the net comes up again by
+ * itself after RETRY_FIRST frames, then twice as long each time it fails
+ * again, up to RETRY_MOST. A server that was down (a crash, a restart) or a
+ * network that dropped is joined again once it's back. Only REFUSED, another
+ * ad hoc server, waits for the player.
+ */
+#define RETRY_FIRST 150 /* 5 s */
+#define RETRY_MOST 1800 /* a minute */
 #define EVENT_ERROR 0      /* adhocctl handler events */
 #define EVENT_SCAN 3
 
@@ -376,6 +385,8 @@ static u32 shut_then;
 /* Why the net went down by itself, for the row: none, not Whetstone's server, or no connection. */
 enum { FINE, BAD_SERVER, FAILED };
 static u32 trouble;
+static u32 retry_after = RETRY_FIRST; /* frames the next failure waits */
+static u32 retry_wait;                /* frames left before the next try */
 /* The scan's end, as the blob's own adhocctl handler hears it: 0 not yet, else EVENT_SCAN + 1 or EVENT_ERROR + 1. */
 static volatile u32 scanned;
 static s32 scan_handler = -1;
@@ -865,15 +876,27 @@ static void go_down(u32 why) {
   net_frames = 0;
 }
 
-/* The net goes down by itself: why, for the row. */
+/* The net goes down by itself: REFUSED waits for the player, FAILED tries again later. */
 static void give_up(u32 why) {
   go_down(why);
-  rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
+  if (why == BAD_SERVER) {
+    rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
+    return;
+  }
+  retry_wait = retry_after;
+  retry_after = retry_after * 2 < RETRY_MOST ? retry_after * 2 : RETRY_MOST;
+}
+
+/* Fine again, and tries again at once, then from the first wait: the player asked, or it's on. */
+static void retry_now(void) {
+  trouble = FINE;
+  retry_wait = 0;
+  retry_after = RETRY_FIRST;
 }
 
 /* Back up again at once, connecting: the group went between the scan and the join. */
 static void reconnect(void) {
-  give_up(FINE);
+  go_down(FINE);
   connect_next = 1;
   rf_ghost_box.want = 1;
 }
@@ -930,6 +953,10 @@ static void network(u32 town) {
   switch (rf_ghost_box.net) {
   case NET_OFF:
     if (!rf_ghost_box.want) return;
+    if (retry_wait) {
+      retry_wait--;
+      return;
+    }
     /* The hall's net is the game's, and goes down after it: the row waits for the village. */
     if (hall_online || after_hall) return;
     if (!town) return; /* the row waits for the village, with no quest taken */
@@ -958,7 +985,7 @@ static void network(u32 town) {
   }
   case NET_SCAN:
     if (!rf_ghost_box.want) {
-      give_up(FINE);
+      go_down(FINE);
       return;
     }
     if (!scanned) {
@@ -996,6 +1023,7 @@ static void network(u32 town) {
       }
       rf_ghost_box.net = NET_ON;
       net_frames = 0;
+      retry_now();
       answered_now = 0;
       silent_frames = 0;
       told_since = TELL_EVERY; /* the identity goes with the first state */
@@ -1045,14 +1073,14 @@ static void network(u32 town) {
 
 /*
  * The row: OFF, or ON as JOINING until the net's up, and after it went down
- * by itself, REFUSED or FAILED with help saying what to do, until it's
- * set again.
+ * by itself, REFUSED until it's set again, or RETRYING until it's up again,
+ * with help saying what to do.
  */
 static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
 static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
 static const char help_wait[] = "Joins in the village, with\nno quest taken.";
-static const char help_failed[] = "Couldn't connect. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
+static const char help_failed[] = "Couldn't connect; trying\nagain by itself. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
 #define ONLINE_AT 15 /* the counts' places in help_on */
@@ -1075,7 +1103,7 @@ static void count_help(void) {
 static u32 get_on(void);
 static void set_on(u32 choice) {
   rf_ghost_box.want = choice;
-  trouble = FINE;
+  retry_now();
 }
 static struct rf_setting setting = {
     "Online",
@@ -1089,7 +1117,7 @@ static struct rf_setting setting = {
 static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
   values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
-              : trouble == FAILED   ? "FAILED"
+              : trouble == FAILED   ? "RETRYING"
               : net == NET_ON || hall_online ? "ON"
                                     : "JOINING";
   if (net == NET_ON) count_help();
