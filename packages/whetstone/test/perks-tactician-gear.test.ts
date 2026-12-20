@@ -150,9 +150,9 @@ function world() {
   const bomb = (
     at: number,
     o: {
-      item?: number;
+      subtype?: number;
       owner?: number;
-      grounded?: number;
+      setOff?: number;
       active?: number;
       kind?: number;
       hit?: number;
@@ -162,8 +162,12 @@ function world() {
   ) => {
     cpu.setU8(at + 0x0c, o.kind ?? 0x0a);
     cpu.setU8(at + 0x140, o.active ?? 1);
-    cpu.setU8(at + 0x3c, o.grounded ?? 1);
-    cpu.setU16(at + 0x18, o.item ?? 84);
+    // A placed bomb as the game has it at rest: +0x3C and +0x76 are 0, +0x0D
+    // is the spawner's subtype (a Lg Barrel-Bomb 0 or 1) and +0x18 the area it
+    // was placed in, not an item (seen on the EU disc, headless).
+    cpu.setU8(at + 0x3c, o.setOff ?? 0);
+    cpu.setU8(at + 0x0d, o.subtype ?? 1);
+    cpu.setU16(at + 0x18, 36);
     cpu.setU32(at + 0x10, o.owner ?? HUNTER);
     cpu.setU8(at + 0x76, o.hit ?? 0);
     cpu.setU8(at + 0x14, o.state ?? 9);
@@ -248,21 +252,45 @@ function double(w: ReturnType<typeof world>) {
   return [w.pad(SELECT), w.pad(0), w.pad(SELECT), w.pad(0)];
 }
 
-test("Remote Detonation sets off the hunter's grounded barrel bombs on SELECT twice", () => {
+test("Remote Detonation sets off the hunter's barrel bombs on SELECT twice", () => {
   const w = world();
   w.bomb(BOMB1);
   w.link(BOMB1);
   assert.deepEqual(double(w), [SELECT, 0, SELECT, 0], "unowned: the game's kick");
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "unowned: untouched");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 0, "unowned: untouched");
 
   w.own("Remote Detonation");
   assert.equal(w.pad(SELECT), 0, "the first press is held back");
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "one press isn't enough");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 0, "one press isn't enough");
   w.pad(0);
   assert.equal(w.pad(SELECT), 0, "nor the second: no kick");
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "the hit flag");
-  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1, "still grounded");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1, "set off, which the bomb's update acts on");
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "and the hit flag the game's own trigger sets with it");
   assert.equal(w.cpu.u8(BOMB1 + 0x14), 9, "its own state is left alone");
+  assert.equal(w.cpu.u16(BOMB1 + 0x18), 36, "and its area");
+});
+
+test("Remote Detonation sets off both Large Barrel-Bomb subtypes, and only those", () => {
+  for (const [subtype, expected] of [
+    [0, 1], // a Lg Barrel-Bomb without Bomb Strength Up's check
+    [1, 1], // the + one, and the supply Lg Barrel-Bomb
+    [4, 0], // a trap
+    [5, 0], // an Anti-Dragon Bomb
+    [6, 0], // a Polytan Bomb
+    [7, 0], // a JUMP Barrel-Bomb
+  ] as const) {
+    const w = world();
+    w.own("Remote Detonation");
+    w.bomb(BOMB1, { subtype });
+    w.link(BOMB1);
+    const seen = double(w);
+    assert.equal(w.cpu.u8(BOMB1 + 0x3c), expected, `subtype ${subtype}`);
+    assert.deepEqual(
+      seen.map((b) => b & SELECT),
+      expected ? [0, 0, 0, 0] : [SELECT, 0, SELECT, 0],
+      `subtype ${subtype}: SELECT ${expected ? "kept from" : "left to"} the game`,
+    );
+  }
 });
 
 test("Remote Detonation gives a single SELECT back as the kick", () => {
@@ -277,7 +305,7 @@ test("Remote Detonation gives a single SELECT back as the kick", () => {
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, SELECT, SELECT],
     "after the window, two frames of SELECT",
   );
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "and no blast");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 0, "and no blast");
   assert.equal(w.pad(SELECT), 0, "a new press is held back again");
 });
 
@@ -290,22 +318,48 @@ test("Remote Detonation leaves SELECT alone with no bomb down", () => {
   assert.deepEqual(double(w), [SELECT, 0, SELECT, 0], "another hunter's bomb");
 });
 
-test("Remote Detonation leaves other bombs, items and hunters alone", () => {
+test("Remote Detonation leaves other bombs, objects and hunters alone", () => {
   const w = world();
   w.own("Remote Detonation");
   w.bomb(BOMB1, { next: BOMB2 });
-  w.bomb(BOMB2, { owner: OTHER_HUNTER, item: 86 });
+  w.bomb(BOMB2, { owner: OTHER_HUNTER });
   w.link(BOMB1);
   double(w);
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "the hunter's Small Barrel-Bomb");
-  assert.equal(w.cpu.u8(BOMB2 + 0x76), 0, "another hunter's");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1, "the hunter's Large Barrel-Bomb");
+  assert.equal(w.cpu.u8(BOMB2 + 0x3c), 0, "another hunter's");
+  assert.equal(w.cpu.u8(BOMB2 + 0x76), 0);
 
-  for (const o of [{ item: 88 }, { grounded: 0 }, { active: 0 }, { kind: 0x09 }]) {
+  for (const o of [{ setOff: 1 }, { active: 0 }, { kind: 0x09 }] as {
+    setOff?: number;
+    active?: number;
+    kind?: number;
+  }[]) {
     w.bomb(BOMB1, o);
     w.link(BOMB1);
-    double(w);
+    w.cpu.setU8(BOMB1 + 0x76, 0);
+    const seen = double(w);
     assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, JSON.stringify(o));
+    assert.deepEqual(
+      seen.map((b) => b & SELECT),
+      [SELECT, 0, SELECT, 0],
+      `${JSON.stringify(o)}: no bomb to set off, so the game's SELECT`,
+    );
   }
+});
+
+test("Remote Detonation counts a bomb at rest whatever area it was placed in", () => {
+  const w = world();
+  w.own("Remote Detonation");
+  w.bomb(BOMB1);
+  w.cpu.setU16(BOMB1 + 0x18, 84); // an area that is also a barrel bomb's item id
+  w.link(BOMB1);
+  double(w);
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1);
+  w.bomb(BOMB1);
+  w.cpu.setU16(BOMB1 + 0x18, 9);
+  w.link(BOMB1);
+  double(w);
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1);
 });
 
 test("Remote Detonation wants two presses, not a held button", () => {
@@ -316,19 +370,34 @@ test("Remote Detonation wants two presses, not a held button", () => {
   w.pad(SELECT);
   w.pad(SELECT);
   w.pad(SELECT);
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "held");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 0, "held");
   w.pad(0);
   w.pad(SELECT);
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "let go, then pressed again");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1, "let go, then pressed again");
 });
 
-test("Remote Detonation sets every grounded barrel bomb", () => {
+test("Remote Detonation sets every bomb at rest, not one already set off", () => {
   const w = world();
   w.own("Remote Detonation");
   w.bomb(BOMB1, { next: BOMB2 });
-  w.bomb(BOMB2, { item: 87 });
+  w.bomb(BOMB2, { subtype: 0 });
   w.link(BOMB1);
   double(w);
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1);
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1);
+  assert.equal(w.cpu.u8(BOMB2 + 0x3c), 1);
   assert.equal(w.cpu.u8(BOMB2 + 0x76), 1);
+});
+
+test("Remote Detonation gives SELECT back once the bombs have gone off", () => {
+  const w = world();
+  w.own("Remote Detonation");
+  w.bomb(BOMB1);
+  w.link(BOMB1);
+  double(w);
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1);
+  assert.deepEqual(
+    double(w),
+    [SELECT, 0, SELECT, 0],
+    "a bomb already set off isn't one to wait for",
+  );
 });
