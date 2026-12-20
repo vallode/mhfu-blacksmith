@@ -330,7 +330,7 @@ const FIXED_FEATURES = {
   /** On the monsters' update, after Aggression's pauses and before calm small monsters. */
   monsters: [khezuScent, dungBombs, roamAnyMap],
   /** On the pad hook alone, after calm small monsters. */
-  lobby: [poogieLuck, keyQuests, sprint],
+  lobby: [poogieLuck, keyQuests],
   /** On the load step's call and the pad hook. */
   loading: [loadPacing],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -378,6 +378,7 @@ export const MENU_FEATURES = {
     smallHits,
     huntingHorn,
     fluteCalls,
+    sprint,
     easyGathering,
     sharpnessEdge,
     lostStamina,
@@ -492,6 +493,8 @@ export const CALL_ORDER = [
   huntingHorn,
   // flute.c knows its call by its site.
   fluteCalls,
+  // sprint.c knows its call by its site.
+  sprint,
   easyGathering,
   // sharpness-edge.c knows its call by its target.
   sharpnessEdge,

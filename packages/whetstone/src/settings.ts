@@ -817,7 +817,7 @@ const OPTIONS = [
     key: "hunter.sprint",
     section: "Moving around",
     label: "Sprint",
-    help: "Out of a fight in a quest, your hunter covers ground faster: running with the weapon away while no large monster in the area is after you is a sprint, about 1.5 times as fast. It drops back to a run the moment one is.",
+    help: "In a quest, holding R with the weapon away while no large monster has spotted you is a sprint: the dash, 1.3 times as fast, with the legs keeping pace. Once one has, it's the game's dash. It uses stamina as the dash does; the run without R is the game's.",
     type: { kind: "boolean" },
     default: true,
   },

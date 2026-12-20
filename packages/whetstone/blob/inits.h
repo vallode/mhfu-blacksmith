@@ -129,5 +129,5 @@ INIT(hunter_marks)
 INIT(event_quests)
 /* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */
 INIT(frames60)
-/* Its pad callback touches only the hunters' motion and speed, not the pad: its place doesn't matter. */
+/* Its call (the dash's, by its site) is its own: its place doesn't matter. */
 INIT(sprint)
