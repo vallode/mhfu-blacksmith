@@ -39,6 +39,19 @@
   ],
   // The ad hoc server's counts, for `/online.json` (invite/online.ts).
   "vars": { "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status" },
+  // Workers Logs and traces (Workers & Pages > mhfu-whetstone > Observability), from
+  // the plan's observability allowance: Paid includes 50 GB of ingestion a
+  // billing cycle, shared by every Worker on the account, kept 7 days. Every
+  // request is kept (head sampling 1): only the builder, its invite
+  // gate and /online.json run the script, far below that allowance.
+  // Issues groups the script's errors.
+  "observability": {
+    // Invite links carry their code in ?invite=, so query strings stay out of the logs.
+    "redact_query_string": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true },
+    "traces": { "enabled": true, "head_sampling_rate": 1 },
+    "issues": { "enabled": true },
+  },
   // Production at whetstone.vallode.com (a custom domain on the Worker) and
   // mhfu-whetstone.<account>.workers.dev, and a preview URL per branch (see
   // the workflow).
