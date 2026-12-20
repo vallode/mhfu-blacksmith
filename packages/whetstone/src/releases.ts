@@ -40,7 +40,7 @@ export const RELEASES: readonly Release[] = [
     changes: [
       {
         kind: "feature",
-        text: "Early Tigrex: once Sinking Feeling's Tigrex is hunted, the Village Chief offers to count Absolute Power as cleared.",
+        text: "Quest: once Sinking Feeling's Tigrex is hunted, the Village Chief offers to count Absolute Power as cleared.",
       },
       {
         kind: "feature",
@@ -62,7 +62,7 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "fix",
-        text: "End Quest: online, it now goes on to the rewards at once, without waiting for the other hunters.",
+        text: "End Quest: online, it now goes on to the rewards at once, without you waiting for other hunters.",
       },
       {
         kind: "fix",
