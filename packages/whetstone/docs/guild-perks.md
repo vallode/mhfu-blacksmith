@@ -229,8 +229,9 @@ the hunter. Long Roll is Evade Distance Up. Weighted Knives makes a thrown
 knife (Throwing, Poison, Sleep, Paralyze or Tranq) hit 1.5 times as hard to
 the part, and a Poison, Sleep or Paralyze knife build 1.5 times the status.
 Quick Trapper sets Pitfall and Shock Traps (the supply ones too) as fast as
-Trap Master does. Remote Detonation sets off every Small or Large Barrel-Bomb
-(and the + ones) the hunter has placed when SELECT is pressed twice. SELECT
+Trap Master does. Remote Detonation sets off every Large Barrel-Bomb
+(and the + one, and the supply one) the hunter has placed when SELECT is
+pressed twice, with the same trigger a hit on the bomb uses. SELECT
 is the kick too: while a bomb is down, two quick presses set them off with
 no kick, and a single press still kicks, a moment late. Sprinter dashes 25% faster (the dash's step
 5.0 to 6.25 a frame, its animation 2.5 to 3.125), and Quick Sheathe plays

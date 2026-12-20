@@ -17,14 +17,17 @@
  *   with 1 only while the tool is a trap (Pitfall 78, Shock 79, and the supply
  *   Portable Shock 868 and Supply Pitfall 871), so the game's own speed-up
  *   runs for traps and nothing else changes.
- * - Remote Detonation: the bombs live in the manager's list at
- *   `manager + 0x502C`; each has kind +0x0C 0x0A, item +0x18, owner +0x10,
- *   active +0x140, grounded +0x3C and the hit flag +0x76. The attack code's
- *   trigger for a bomb near a hit sets +0x76 and +0x3C to 1. SELECT pressed
- *   twice sets +0x76 on every grounded Small or Large Barrel-Bomb (84 to 87)
- *   the hunter owns. SELECT is the kick too: while any are down, the blob
- *   keeps it from the game and gives a single press back once the double
- *   press's window has passed.
+ * - Remote Detonation: the placed bombs live in the manager's list at
+ *   `manager + 0x502C`; each has kind +0x0C 0x0A, subtype +0x0D (the spawner's
+ *   argument: 0 or 1 a Large Barrel-Bomb, 4 a trap, 5 an Anti-Dragon Bomb, 6 a
+ *   Polytan Bomb, 7 a JUMP Barrel-Bomb), owner +0x10, active +0x140 and, at
+ *   +0x18, the area it was placed in (not an item). A bomb at rest has +0x3C 0
+ *   and +0x76 0; the attack code's trigger for a bomb near a hit sets both to
+ *   1, and +0x3C is what sets it off (seen headless: +0x76 alone does nothing).
+ *   SELECT pressed twice sets both on every Large Barrel-Bomb the hunter has
+ *   put down and not yet set off. SELECT is the kick too: while any are down,
+ *   the blob keeps it from the game and gives a single press back once the
+ *   double press's window has passed.
  *
  * Hooks: hook 8's calls (perks.c hands them over as `tactician_gear_call`):
  * the trap tool's has_skill call, found per disc in
@@ -73,14 +76,13 @@ extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose 
 #define BOMB_NEXT 0x4
 #define BOMB_KIND 0x0c
 #define BOMB_OWNER 0x10
-#define BOMB_ITEM 0x18
-#define BOMB_GROUNDED 0x3c
-#define BOMB_HIT 0x76
+#define BOMB_SUBTYPE 0x0d
+#define BOMB_SET_OFF 0x3c /* 0 at rest; 1 once it is set off, which is what does it */
+#define BOMB_HIT 0x76     /* 0 at rest; the game's trigger sets it with +0x3C */
 #define BOMB_ACTIVE 0x140
 #define BOMB_KIND_ATTACK 0x0a
-/* The barrel bombs the perk sets off. */
-#define BARREL_FIRST 84
-#define BARREL_LAST 87
+/* The subtypes of the Large Barrel-Bombs (86 and 87, and the supply 872) the perk sets off. */
+#define BARREL_LAST 1
 
 static int tactician_gear_named(u32 p, const char *name) {
   const char *s = perks[p].name;
@@ -168,7 +170,7 @@ static u32 tactician_gear_frame;
 static u32 tactician_gear_first;
 static u32 tactician_gear_replay;
 
-/* The hunter's grounded barrel bombs: how many, and set off with `fire`. */
+/* The hunter's Large Barrel-Bombs not yet set off: how many, and set off with `fire`. */
 static u32 tactician_gear_bombs(int fire) {
   u8 *camera = *rf_perks_tactician_gear_camera;
   u8 *manager = *rf_perks_tactician_gear_bomb_manager;
@@ -179,13 +181,13 @@ static u32 tactician_gear_bombs(int fire) {
   u8 *obj = *(u8 **)(manager + BOMB_LIST);
   for (u32 n = 0; obj && n < 64 && rf_in_ram_words(obj); n++) {
     u8 *next = *(u8 **)(obj + BOMB_NEXT);
-    if (obj[BOMB_KIND] == BOMB_KIND_ATTACK && obj[BOMB_ACTIVE] && obj[BOMB_GROUNDED] &&
-        *(u8 **)(obj + BOMB_OWNER) == hunter) {
-      const u16 item = *(const u16 *)(obj + BOMB_ITEM);
-      if (item >= BARREL_FIRST && item <= BARREL_LAST) {
-        count++;
-        /* The flag the hit trigger (found per disc) sets. */
-        if (fire) obj[BOMB_HIT] = 1;
+    if (obj[BOMB_KIND] == BOMB_KIND_ATTACK && obj[BOMB_ACTIVE] && !obj[BOMB_SET_OFF] &&
+        *(u8 **)(obj + BOMB_OWNER) == hunter && obj[BOMB_SUBTYPE] <= BARREL_LAST) {
+      count++;
+      /* What the hit trigger (found per disc) sets. */
+      if (fire) {
+        obj[BOMB_HIT] = 1;
+        obj[BOMB_SET_OFF] = 1;
       }
     }
     obj = next;
@@ -194,7 +196,7 @@ static u32 tactician_gear_bombs(int fire) {
 }
 
 /*
- * RF_HOOK_PAD: SELECT twice sets off the hunter's grounded barrel bombs.
+ * RF_HOOK_PAD: SELECT twice sets off the hunter's barrel bombs.
  * SELECT is the kick too, so while any are down the blob keeps SELECT from
  * the game: two presses within TACTICIAN_GEAR_DOUBLE frames set them off
  * with no kick, and a single press is given back to the game as a press

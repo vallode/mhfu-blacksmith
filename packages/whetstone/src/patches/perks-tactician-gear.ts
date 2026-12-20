@@ -19,12 +19,16 @@
  *   there.
  * - The bombs live in the manager's list at `manager + 0x502C` (the manager
  *   is the EBOOT global EU 0x09C18FD0, FUC 0x09C14250): each is an object
- *   with kind `+0x0C` 0x0A, item `+0x18`, owner `+0x10`, active `+0x140` and
- *   grounded `+0x3C`. The attack code's trigger for a bomb near a hit (EU
- *   0x09B66D50) sets the nearest matching bomb's `+0x76` and `+0x3C` to 1,
- *   which is the state a hit leaves it in; its `+0xC2` is the fuse the
- *   update counts. Remote Detonation writes those fields for every grounded
- *   barrel bomb the hunter owns.
+ *   with kind `+0x0C` 0x0A, subtype `+0x0D`, owner `+0x10`, area `+0x18` (not
+ *   an item), active `+0x140` and set-off `+0x3C`. The placing code
+ *   (EU 0x09AAB080) gives a Lg Barrel-Bomb subtype 0 or 1 (a trap 4, an
+ *   Anti-Dragon Bomb 5, a Polytan Bomb 6, a JUMP Barrel-Bomb 7). A bomb at
+ *   rest has `+0x3C` and `+0x76` 0. The attack code's trigger for a bomb near
+ *   a hit (EU 0x09B66D50) sets the nearest matching bomb's `+0x76` and
+ *   `+0x3C` to 1, which sets it off (headless on EU: `+0x3C` alone does,
+ *   `+0x76` alone doesn't); its `+0xC2` is the fuse the update counts. Remote
+ *   Detonation writes both for every Large Barrel-Bomb the hunter owns that
+ *   isn't set off yet.
  */
 import type { LoadedOverlay } from "../game/load.js";
 import { findHitSite, type HookCall } from "./game-hooks.js";
