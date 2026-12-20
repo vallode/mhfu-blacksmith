@@ -297,6 +297,52 @@ test("new gear: in the armor list, NEW is after a long name", () => {
   ]);
 });
 
+test("new gear: □'s info on the armor list has no badges over its windows", () => {
+  const { s } = armorcraft(3, {
+    armor: [
+      { kind: 1, id: 1, name: "Cap" },
+      { kind: 1, id: 2, name: "Hood" },
+    ],
+  });
+  s.frame();
+  let f = s.frame(CROSS);
+  assert.equal(badges(f.placed).length, 2, "the list's rows have theirs");
+  // The info shown (its page, then on its way out), and its windows sliding in or out.
+  for (const [at, value] of [
+    [0x22, 1],
+    [0x22, 2],
+    [0x38, 6],
+    [0x38, 1],
+  ] as const) {
+    s.cpu.setU8(OBJECT + at, value);
+    f = s.frame();
+    assert.deepEqual(badges(f.placed), [], `none with +0x${at.toString(16)} at ${value}`);
+    s.cpu.setU8(OBJECT + at, 0);
+  }
+  f = s.frame();
+  assert.equal(badges(f.placed).length, 2, "back with the info closed");
+});
+
+test("new gear: the piece under the cursor is seen while □'s info is shown", () => {
+  const { s } = armorcraft(3, {
+    armor: [
+      { kind: 1, id: 1, name: "Cap" },
+      { kind: 1, id: 2, name: "Hood" },
+    ],
+  });
+  s.frame();
+  s.frame(CROSS);
+  s.cpu.setU8(OBJECT + 0x22, 1);
+  s.cpu.setU8(OBJECT + 0x38, 6);
+  s.frame();
+  // Down, with the info open: the first piece is seen though its badge isn't drawn.
+  s.cpu.setU32(OBJECT + 0x40, 1);
+  s.cpu.setU16(OBJECT + 0x3c, 1);
+  const f = s.frame();
+  assert.deepEqual(badges(f.placed), []);
+  assert.equal(seenBit(s, NEW_ARMOR, 0), 1);
+});
+
 test("new gear without the weapon tree: Armorcraft's marks, none on Weaponcraft", () => {
   const { s, first } = armorcraft(3, { tree: false });
   assert.deepEqual(badges(first.placed), [rowBadge(1)]);
