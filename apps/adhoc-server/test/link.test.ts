@@ -497,6 +497,58 @@ test("PROOF: a wrong tag, the wrong hunter, no challenge, an old challenge or an
   assert.deepEqual(linker.packet(from, proof(bytesOf(gone), goneTag)), { replies: [] });
 });
 
+test("HELLO again (the disc's next, its proof or KNOWN lost): a new challenge, and the proof for the old one is silence", () => {
+  const store = new MemoryStore();
+  const id = id32(0x55);
+  const key = Uint8Array.from({ length: KEY_LEN }, (_, k) => k + 1);
+  store.put(row(id, { key }));
+  let n = 0;
+  const nonces = () => Uint8Array.from({ length: NONCE_LEN }, (_, k) => (n * 31 + k) & 0xff);
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: (len) => (len === NONCE_LEN ? (n++, nonces()) : new Uint8Array(len)),
+  });
+  const from: Sender = { mac: mac(1) };
+  const idBytes = bytesOf(id);
+  const first = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  const second = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  assert.notDeepEqual(first, second, "each HELLO its own nonce");
+  const stale = siphash24(key, concat(first, from.mac));
+  assert.deepEqual(linker.packet(from, proof(idBytes, stale)), { replies: [] });
+  // The stale proof used the challenge up: the disc's next HELLO, 10 s on, proves.
+  const third = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  const answer = linker.packet(from, proof(idBytes, siphash24(key, concat(third, from.mac))));
+  assert.equal(answer.replies[0]![4], KNOWN);
+  assert.equal(answer.hunter, id);
+  // Proven again later in the session (a HELLO after KNOWN was lost): KNOWN again, the same hunter.
+  const fourth = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  const again = linker.packet(from, proof(idBytes, siphash24(key, concat(fourth, from.mac))));
+  assert.equal(again.hunter, id);
+});
+
+test("a server restarted between the challenge and the proof: the proof is silence, the next HELLO proves", () => {
+  const store = new MemoryStore();
+  const id = id32(0x56);
+  const key = Uint8Array.from({ length: KEY_LEN }, (_, k) => k + 1);
+  store.put(row(id, { key }));
+  const nonce = Uint8Array.from({ length: NONCE_LEN }, (_, k) => 0x40 + k);
+  const make = () =>
+    new Linker({
+      store,
+      now: () => 0,
+      random: (len) => (len === NONCE_LEN ? nonce : new Uint8Array(len)),
+    });
+  const from: Sender = { mac: mac(1) };
+  const idBytes = bytesOf(id);
+  make().packet(from, hello(idBytes));
+  const restarted = make();
+  const tag = siphash24(key, concat(nonce, from.mac));
+  assert.deepEqual(restarted.packet(from, proof(idBytes, tag)), { replies: [] });
+  restarted.packet(from, hello(idBytes));
+  assert.equal(restarted.packet(from, proof(idBytes, tag)).hunter, id);
+});
+
 test("packets that are too short, have the wrong magic or an unknown type are ignored", () => {
   const store = new MemoryStore();
   const id = id32(0x55);

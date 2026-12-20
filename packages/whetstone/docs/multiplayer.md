@@ -654,13 +654,22 @@ and the server edits the Discord reply itself.
   The ghosts' read buffer is 128 bytes, as a datagram that doesn't fit stays
   first in PPSSPP's queue and every read after it fails.
 - **Proof.** Each time Online comes on, a linked save sends HELLO with its ID
-  (1, 4 and 10 seconds in, until answered); the server sends a nonce and the
-  game answers SipHash-2-4(key, nonce ‖ its MAC) (`blob/siphash.h`, checked
-  against the reference vectors on the tests' CPU, `test/siphash.test.ts`),
-  so the key crosses the network only once. A right proof brings the Discord
-  name, for the row's help; an ID the server doesn't know brings FORGET,
-  which clears the save's link (`/unlink`). The name is forgotten when Online
-  goes off.
+  (2, 8 and 20 seconds in, then every 10 seconds); the server sends a nonce
+  and the game answers SipHash-2-4(key, nonce ‖ its MAC) (`blob/siphash.h`,
+  checked against the reference vectors on the tests' CPU,
+  `test/siphash.test.ts`), so the key crosses the network only once. A right
+  proof brings the Discord name (KNOWN), for the row's help; an ID the server
+  doesn't know brings FORGET, which clears the save's link (`/unlink`). Only
+  those two end the HELLOs, not the CHALLENGE: a CHALLENGE, PROOF or KNOWN
+  lost, or a server restarted between the challenge and the proof (it keeps
+  challenges in memory, and a crash loses those after its last save), costs
+  the wait for the next HELLO rather than the session's live roles, marks
+  and leaderboard minutes. Each HELLO gets a new nonce, and a proof for an
+  older one gets no answer, so a late proof costs one more round at worst.
+  After 32 HELLOs (some 5 minutes) with neither, the save stops until Online
+  comes on again. A save linked during the session says HELLO at once. The
+  name is forgotten when Online goes off; `test/discord-link.test.ts` runs
+  `blob/link.c` alone on the tests' CPU.
 - **The row.** Its value is Link or Linked. Its help says to turn Online on
   and use `/link`, or how, or which account it's linked to. Choosing it does
   nothing while Online is off.

@@ -183,10 +183,12 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
 - **Proof.** The hall is a server login of its own, after the village's, and
   the server knows whose mark is whose by the linked hunter a login has
   proven. So once the first MARKS comes back, a linked save sends HELLO on
-  this socket (up to four times, 5 seconds apart, until answered) and answers the
-  CHALLENGE as [linking](multiplayer.md#linking-to-discord) does; a MAC alone
-  proves nothing. A FORGET (a save unlinked with `/unlink`) clears the save's
-  link there too and stops the HELLOs; a wrong proof gets no answer.
+  this socket (at once, then every 10 seconds, 30 at most, until KNOWN or
+  FORGET) and answers the CHALLENGE as
+  [linking](multiplayer.md#linking-to-discord) does; a MAC alone proves
+  nothing. A CHALLENGE isn't an answer: a proof or KNOWN lost costs the wait
+  for the next HELLO. A FORGET (a save unlinked with `/unlink`) clears the
+  save's link there too and stops the HELLOs; a wrong proof gets no answer.
 
 Seen on EU, PPSSPP master, two instances on a local Whetstone server: the
 linked hunter's tag had the gem on both screens from the moment it came in,

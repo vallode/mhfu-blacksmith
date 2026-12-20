@@ -12,8 +12,9 @@
  * socket of its own, every SEND_EVERY frames and at once when this hunter's
  * votes change, until the vote is decided; each PACT_STATE that comes back
  * is kept in `vote`. With no answer for LOST_FRAMES (no server, or one
- * without pacts), or no decision GRACE after the first open vote's time ran
- * out, however many states come (a slow link, whose late states would hold
+ * without pacts), for LOST_HEARD once a state has come (its relay socket
+ * opening again, or the server restarting, which keeps the round), or no
+ * decision GRACE after the first open vote's time ran out, however many states come (a slow link, whose late states would hold
  * the hunter in the window for minutes), the vote is lost, and this hunter's
  * quest has no pacts. Each PACT names its departure (a frame count, never 0),
  * so the server tells a retry whose answer was lost from the party going out
@@ -48,6 +49,7 @@
 #define VOTER 24 /* MAC [6], votes, 0, name UTF-16 [RF_VOTE_NAME] */
 #define SEND_EVERY 30   /* frames (30 a second) between PACTs: 1 s */
 #define LOST_FRAMES 300 /* frames with no answer before the vote's lost: 10 s */
+#define LOST_HEARD 600  /* ... and with none since the last, once one came: 20 s */
 /* Frames past the first open vote's time left that a decision may take to come: 10 s, for the link. */
 #define GRACE 300
 #define OPEN_EVERY 15   /* frames between tries to open the socket */
@@ -279,7 +281,7 @@ static void tick(u8 *ctrl) {
     return;
   }
   if (vote.left) vote.left--;
-  if (++quiet > LOST_FRAMES || (deadline && !--deadline) || !rf_net_up()) {
+  if (++quiet > (fresh ? LOST_FRAMES : LOST_HEARD) || (deadline && !--deadline) || !rf_net_up()) {
     vote.phase = RF_VOTE_LOST;
     close_socket();
     return;

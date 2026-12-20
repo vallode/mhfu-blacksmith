@@ -514,6 +514,34 @@ test("no pacts for the party, or no word from the server: no window", () => {
   assert.deepEqual(down.q.windows(), []);
 });
 
+test("once a state has come, the vote waits 20 s of silence for the next (a relay reopening, a server restart)", () => {
+  const d = online();
+  begin(d);
+  d.state(Phase.Gathering, { seed: 0, voters: [[OWN_MAC, 0]] });
+  d.q.frame();
+  // 15 s with no answer: past the 10 s that a disc with no word at all gives up after.
+  for (let k = 0; k < 450; k++) d.q.frame();
+  const asks = d.sent.length;
+  for (let k = 0; k < 31; k++) d.q.frame();
+  assert.ok(d.sent.length > asks, "still asking, once a second");
+  d.state(Phase.Voting, { left: 200 });
+  d.q.frame();
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3, "the vote goes on");
+
+  const gone = online();
+  begin(gone);
+  gone.state(Phase.Gathering, { seed: 0, voters: [[OWN_MAC, 0]] });
+  gone.q.frame();
+  for (let k = 0; k < 610; k++) gone.q.frame();
+  const sends = gone.sent.length;
+  for (let k = 0; k < 60; k++) gone.q.frame();
+  assert.equal(gone.sent.length, sends, "20 s: lost, it stops asking");
+  gone.state(Phase.Voting, { left: 200 });
+  for (let k = 0; k < 5; k++) gone.q.frame();
+  assert.deepEqual(gone.q.windows(), []);
+});
+
 test("a slow link: late states that never decide don't hold the hunter past 30 seconds from the quest's start", () => {
   const d = online();
   begin(d);
