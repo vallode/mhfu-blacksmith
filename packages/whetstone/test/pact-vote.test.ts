@@ -515,10 +515,15 @@ test("no pacts for the party, or no word from the server: no window", () => {
 });
 
 test("once a state has come, the vote waits 20 s of silence for the next (a relay reopening, a server restart)", () => {
-  const d = online();
-  begin(d);
-  d.state(Phase.Gathering, { seed: 0, voters: [[OWN_MAC, 0]] });
-  d.q.frame();
+  /** A disc that has heard a gathering state. */
+  const heard = () => {
+    const disc = online();
+    begin(disc);
+    disc.state(Phase.Gathering, { seed: 0, voters: [[OWN_MAC, 0]] });
+    disc.q.frame();
+    return disc;
+  };
+  const d = heard();
   // 15 s with no answer: past the 10 s that a disc with no word at all gives up after.
   for (let k = 0; k < 450; k++) d.q.frame();
   const asks = d.sent.length;
@@ -529,10 +534,7 @@ test("once a state has come, the vote waits 20 s of silence for the next (a rela
   d.q.frame();
   assert.equal(offers(d.q.frame()).length, 3, "the vote goes on");
 
-  const gone = online();
-  begin(gone);
-  gone.state(Phase.Gathering, { seed: 0, voters: [[OWN_MAC, 0]] });
-  gone.q.frame();
+  const gone = heard();
   for (let k = 0; k < 610; k++) gone.q.frame();
   const sends = gone.sent.length;
   for (let k = 0; k < 60; k++) gone.q.frame();

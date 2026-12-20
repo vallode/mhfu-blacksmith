@@ -6,14 +6,20 @@ import { after, mock, test } from "node:test";
 import { serialize } from "node:v8";
 import { STATE_VERSION, type Parts } from "../src/handover.js";
 import {
+  ENTER,
+  ENTER_SIZE,
   HEADER,
   HELLO,
+  HELLO_SIZE,
+  ID_LEN,
   KNOWN,
-  LINK_MAGIC,
+  LINKED,
   Linker,
   MemoryStore,
   NONCE_LEN,
   PROOF,
+  PROOF_SIZE,
+  packet,
 } from "../src/link.js";
 import { siphash24 } from "../src/siphash.js";
 import {
@@ -105,18 +111,15 @@ test("saved and taken up by a cold start: the vote, the shared health and the wa
   const soul = after.souls.ask(HALL, A, { seed: 99, sum: -1500, faints: 0 })!;
   assert.equal(whole(soul.to[0]!.packet), FULL - 1500);
   // The buttons still link.
-  const enter = new Uint8Array(HEADER + 8 + 16 + 20);
-  new DataView(enter.buffer).setUint32(0, LINK_MAGIC, true);
-  enter[4] = 6;
+  const { out: enter } = packet(ENTER, ENTER_SIZE);
   enter.set(buttons, HEADER);
   const linked = after.linker.packet({ mac: Uint8Array.of(2, 0, 0, 0, 0, 1) }, enter);
-  assert.equal(linked.replies[0]![4], 7, "LINKED");
+  assert.equal(linked.replies[0]![4], LINKED);
 });
 
 test("each part takes its state only while it matters: pacts for KEEP_MS, Soullink a minute, links 10 minutes", () => {
   const path = freshPath();
   const clock = { now: 1_000_000 };
-  busy(server(clock));
   const s = server(clock);
   busy(s);
   openStateFile({ path, parts: s.parts, now: () => clock.now }).save();
@@ -235,6 +238,20 @@ test("a write that fails is said once, until one works again", () => {
   assert.match(logged[0]!, /no such dir/);
 });
 
+test("an idle server writes its empty state once, not again until something changes", () => {
+  const path = freshPath();
+  const s = server({ now: 0 });
+  const file = openStateFile({ path, parts: s.parts, now: () => 0 });
+  file.save();
+  assert.equal(existsSync(path), true);
+  rmSync(path);
+  file.save();
+  assert.equal(existsSync(path), false, "still empty: not written again");
+  busy(s);
+  file.save();
+  assert.equal(existsSync(path), true, "something to keep");
+});
+
 test("started, it writes every SAVE_MS until stopped", () => {
   mock.timers.enable({ apis: ["setInterval"] });
   try {
@@ -278,9 +295,7 @@ test("a challenge saved before the crash still takes its proof", () => {
   });
   const from = { mac: Uint8Array.of(2, 0, 0, 0, 0, 1) };
   const s = server(clock, store);
-  const hello = new Uint8Array(HEADER + 16 + 20);
-  new DataView(hello.buffer).setUint32(0, LINK_MAGIC, true);
-  hello[4] = HELLO;
+  const { out: hello } = packet(HELLO, HELLO_SIZE);
   hello.set(id, HEADER);
   const nonce = s.linker.packet(from, hello).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
   openStateFile({ path, parts: s.parts, now: () => 0 }).save();
@@ -290,11 +305,9 @@ test("a challenge saved before the crash still takes its proof", () => {
   const message = new Uint8Array(NONCE_LEN + 6);
   message.set(nonce);
   message.set(from.mac, NONCE_LEN);
-  const proof = new Uint8Array(HEADER + 16 + 8);
-  new DataView(proof.buffer).setUint32(0, LINK_MAGIC, true);
-  proof[4] = PROOF;
+  const { out: proof } = packet(PROOF, PROOF_SIZE);
   proof.set(id, HEADER);
-  proof.set(siphash24(key, message), HEADER + 16);
+  proof.set(siphash24(key, message), HEADER + ID_LEN);
   const answer = later.linker.packet(from, proof);
   assert.equal(answer.replies[0]![4], KNOWN);
   assert.equal(answer.hunter, Buffer.from(id).toString("hex"));

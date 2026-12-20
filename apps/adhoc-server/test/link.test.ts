@@ -511,18 +511,21 @@ test("HELLO again (the disc's next, its proof or KNOWN lost): a new challenge, a
   });
   const from: Sender = { mac: mac(1) };
   const idBytes = bytesOf(id);
-  const first = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
-  const second = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  /** A HELLO's challenge: its nonce. */
+  const challenge = () =>
+    linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  const first = challenge();
+  const second = challenge();
   assert.notDeepEqual(first, second, "each HELLO its own nonce");
   const stale = siphash24(key, concat(first, from.mac));
   assert.deepEqual(linker.packet(from, proof(idBytes, stale)), { replies: [] });
   // The stale proof used the challenge up: the disc's next HELLO, 10 s on, proves.
-  const third = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  const third = challenge();
   const answer = linker.packet(from, proof(idBytes, siphash24(key, concat(third, from.mac))));
   assert.equal(answer.replies[0]![4], KNOWN);
   assert.equal(answer.hunter, id);
   // Proven again later in the session (a HELLO after KNOWN was lost): KNOWN again, the same hunter.
-  const fourth = linker.packet(from, hello(idBytes)).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  const fourth = challenge();
   const again = linker.packet(from, proof(idBytes, siphash24(key, concat(fourth, from.mac))));
   assert.equal(again.hunter, id);
 });

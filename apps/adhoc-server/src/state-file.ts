@@ -5,7 +5,8 @@
  * the linker's links waiting for their buttons, challenges and wrong tries.
  * Each part's handOver state, the same a deploy passes on, is written every
  * SAVE_MS and as the server closes (SIGTERM), with v8's serializer, which
- * keeps the Maps, Sets and byte arrays as they are. A cold start takes up
+ * keeps the Maps, Sets and byte arrays as they are (an idle server's empty
+ * state only once). A cold start takes up
  * each part whose state is young enough to matter still (KEEP_MS); the
  * linker's entries carry their own times, which it goes on to judge. The
  * hub's connections aren't kept: their sockets are gone, and the players
@@ -39,17 +40,18 @@ export const KEEP_MS = {
 type Saved = keyof typeof KEEP_MS;
 const SAVED = Object.keys(KEEP_MS) as Saved[];
 
-/** Whether a state read back has the shape its part's takeOver expects. */
-const VALID: { [K in Saved]: (state: unknown) => state is PartStates[K] } = {
-  pacts: (s): s is PartStates["pacts"] => maps(s, ["rounds"]),
-  souls: (s): s is PartStates["souls"] => maps(s, ["halls"]),
-  linker: (s): s is PartStates["linker"] =>
-    maps(s, ["waiting", "waitingFor", "challenges", "wrong"]),
+/** Each part's state's Maps: a state read back must have them all to be taken up. */
+const MAPS: Record<Saved, string[]> = {
+  pacts: ["rounds"],
+  souls: ["halls"],
+  linker: ["waiting", "waitingFor", "challenges", "wrong"],
 };
 
-function maps(state: unknown, fields: string[]): boolean {
-  if (typeof state !== "object" || state === null) return false;
-  return fields.every((f) => (state as Record<string, unknown>)[f] instanceof Map);
+/** The state's Maps, or undefined if it lacks one. */
+function mapsOf(state: unknown, name: Saved): Map<unknown, unknown>[] | undefined {
+  if (typeof state !== "object" || state === null) return undefined;
+  const maps = MAPS[name].map((f) => (state as Record<string, unknown>)[f]);
+  return maps.every((m) => m instanceof Map) ? (maps as Map<unknown, unknown>[]) : undefined;
 }
 
 /** The file's contents. */
@@ -84,18 +86,25 @@ export function openStateFile(options: StateFileOptions): StateFile {
   const log = options.log ?? (() => {});
   let timer: ReturnType<typeof setInterval> | undefined;
   let failed = false;
+  /** The file last written holds nothing: an idle server doesn't write it again. */
+  let wroteEmpty = false;
 
   const save = () => {
-    const states: Partial<PartStates> = {};
+    const states: Record<string, unknown> = {};
+    let empty = true;
     for (const name of SAVED) {
-      const part = parts[name];
-      if (part) Object.assign(states, { [name]: part.handOver() });
+      const state = parts[name]?.handOver();
+      if (state === undefined) continue;
+      states[name] = state;
+      if (mapsOf(state, name)?.some((m) => m.size)) empty = false;
     }
+    if (empty && wroteEmpty) return;
     const written: Written = { version: STATE_VERSION, at: now(), parts: states };
     try {
       writeFileSync(`${path}.new`, serialize(written));
       renameSync(`${path}.new`, path);
       failed = false;
+      wroteEmpty = empty;
     } catch (error) {
       // Said once, not every two seconds.
       if (!failed) log(`state ${path}: ${(error as Error).message}`);
@@ -133,7 +142,7 @@ export function openStateFile(options: StateFileOptions): StateFile {
       const part = parts[name];
       const state = (states as Record<string, unknown>)[name];
       if (!part || state === undefined || age > KEEP_MS[name] || age < 0) continue;
-      if (!VALID[name](state)) {
+      if (!mapsOf(state, name)) {
         log(`state ${path}: ${name} passed over, not its shape`);
         continue;
       }

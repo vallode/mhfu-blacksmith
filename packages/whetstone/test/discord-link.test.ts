@@ -80,10 +80,12 @@ function linkBlob({ linked = true } = {}) {
     frame,
     from,
     link,
-    off: () => cpu.call(g.symbol("rf_link_off"), []),
+    /** Online goes off: the next frame it's on again counts from 1. */
+    off: () => {
+      cpu.call(g.symbol("rf_link_off"), []);
+      frames = 0;
+    },
     hellos: () => sent.filter((s) => s.type === Type.Hello).map((s) => s.at),
-    /** The frame Online came on at counts from 0 again after `off`. */
-    restart: () => (frames = 0),
   };
 }
 
@@ -151,13 +153,11 @@ test("Online off and on again starts the HELLOs afresh, after an answer or the 3
   b.frame(FIRST[0]!);
   b.from(packet(Type.Known, Buffer.alloc(32)));
   b.off();
-  b.restart();
   b.frame(FIRST[0]!);
   assert.equal(b.hellos().length, 2, "a new session proves itself again");
   b.frame(FIRST[2]! + EVERY * 40);
   assert.equal(b.hellos().length, 1 + HELLOS);
   b.off();
-  b.restart();
   b.frame(FIRST[0]!);
   assert.equal(b.hellos().length, 2 + HELLOS);
 });
