@@ -27,6 +27,7 @@
 
 /* Found per disc. */
 extern const u8 rf_signal_site[]; /* hook 8's site for a quest name plate's icon */
+extern const u8 rf_signal_mode[]; /* the disc's choice, + 1: 1 off, 2 on */
 u32 sceKernelGetSystemTimeLow(void);
 
 #define PING 23
@@ -47,6 +48,15 @@ u32 sceKernelGetSystemTimeLow(void);
 #define THREE_UNDER 100 /* all three lit, green */
 #define TWO_UNDER 180   /* two, green */
 #define YELLOW_UNDER 300 /* one, yellow; past it one, red */
+
+/* Whether the bars are on: the START menu's choice, or the disc's until there is one. */
+static u32 chosen(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u8 c = d ? d->signal_bars : 0;
+  return c && c <= 2 ? c - 1u : (u32)rf_signal_mode - 1u;
+}
+
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 static s32 sock = -1;
 static u32 frames;
@@ -100,7 +110,7 @@ static void answered(const u8 *in, u32 length) {
 /* Each frame online: a PING every PING_EVERY frames, and the answers. */
 static void tick(u8 *ctrl) {
   (void)ctrl;
-  if (!rf_net_up()) {
+  if (!rf_net_up() || !chosen()) {
     if (sock >= 0) close_socket();
     return;
   }
@@ -170,7 +180,7 @@ static void bars(u32 hud, s32 x, s32 y, u32 lit, u32 rgb) {
 /* A quest name plate's icon: its hunter's bars in its place, or the icon if there are none. */
 static void plate(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->handled || m->site != (u32)rf_signal_site || sock < 0) return;
+  if (m->handled || m->site != (u32)rf_signal_site || sock < 0 || !chosen()) return;
   const u8 *mac = rf_who_mac(rf_who_plate_unit((u32)m->s0), own_mac);
   if (!mac) return;
   u32 ms = rtt;
@@ -187,10 +197,27 @@ static void plate(u8 *arg) {
   m->result = 0;
 }
 
+static void set(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < 2) d->signal_bars = (u8)(choice + 1);
+}
+
+static const char *const names[2] = {"OFF", "ON"};
+static const struct rf_setting setting = {
+    "Signal bars",
+    "In an online quest, three\nbars on each hunter's\nname plate show their\nconnection to the server.",
+    names,
+    2,
+    chosen,
+    set,
+    RF_GROUP_ONLINE,
+};
+
 void rf_signal_bars_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   forget();
+  if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_MENU, plate);
   rf_on(RF_HOOK_PAD, tick);
 }

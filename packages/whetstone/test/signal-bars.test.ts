@@ -10,6 +10,7 @@ import { SIGNAL_BARS_OBJECTS } from "../src/blob/signal-bars-object.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
 const SPRITE = 0x0882b624;
 const CAP = 0x0882a9dc;
@@ -21,6 +22,8 @@ const PAD_READ = 0x08868f50;
 const CTRL = 0x09a40000;
 const EXTERNS = {
   rf_signal_site: FIRST_CALL_SITE,
+  rf_signal_mode: 2,
+  rf_add_setting: 0x08a80020,
   rf_fill: 0x0882e000,
   sceKernelGetSystemTimeLow: 0x08a80010,
   rf_who_plate_colours: COLOURS,
@@ -76,13 +79,14 @@ function pingsAnswer(
   return out;
 }
 
-function signalBlob({ marks = false } = {}) {
+/** `mode` is the disc's choice (1 off, 2 on), `chosen` the START menu's, 0 or none for the disc's. */
+function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
   const g = bootBlob({
     objects: [
       ...decodeObjects(SIGNAL_BARS_OBJECTS),
       ...(marks ? decodeObjects(HUNTER_MARKS_OBJECTS) : []),
     ],
-    externs: marks ? { ...EXTERNS, ...MARKS_EXTERNS } : EXTERNS,
+    externs: { ...EXTERNS, rf_signal_mode: mode, ...(marks ? MARKS_EXTERNS : {}) },
     hooks: {
       calls: [
         { call: PLATE_CALL, target: SPRITE },
@@ -94,8 +98,11 @@ function signalBlob({ marks = false } = {}) {
   });
   const { cpu } = g;
   const hooks = g.hooks!;
+  const added: number[] = [];
+  cpu.native.set(EXTERNS.rf_add_setting, () => (added.push(cpu.reg[4]! >>> 0), 0));
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   g.init(0, SAVE);
+  cpu.setU8(saved("signal_bars", SAVE), chosen);
   let clock = 1_000_000;
   cpu.native.set(EXTERNS.sceKernelGetSystemTimeLow, () => clock >>> 0);
   if (marks) cpu.native.set(MARKS_EXTERNS.rf_ghost_online_now, () => 0);
@@ -189,6 +196,20 @@ function signalBlob({ marks = false } = {}) {
       inbox.get(port)!.push({ from, data });
     },
     marksSent,
+    /** The `rf_setting`s it added: its name, choices, `get` and `set`. */
+    settings: () =>
+      added.map((at) => ({
+        name: cpu.string(cpu.u32(at)),
+        choices: Array.from({ length: cpu.u32(at + 12) }, (_, k) =>
+          cpu.string(cpu.u32(cpu.u32(at + 8) + k * 4)),
+        ),
+        get: () => cpu.call(cpu.u32(at + 16), []) >>> 0,
+        set: (choice: number) => cpu.call(cpu.u32(at + 20), [choice]),
+        group: cpu.u32(at + 24),
+      })),
+    /** The START menu's choice: 1 off, 2 on. */
+    saved: () => cpu.u8(saved("signal_bars", SAVE)),
+    choose: (c: number) => cpu.setU8(saved("signal_bars", SAVE), c),
     /**
      * The plate of player `n` (its colour in $s0), its icon at (40, 60): the
      * bars' bodies' colours left to right and their top left, or undefined
@@ -432,4 +453,62 @@ test("its socket is read only while a PING is unanswered", () => {
   assert.equal(b.reads(), 0, "answered: none until the next PING");
   b.frames(1);
   assert.equal(b.reads(), 1, "the next PING's");
+});
+
+test("switched off in game, or off on the disc until chosen, it sends nothing and draws no bars", () => {
+  for (const options of [{ chosen: 1 }, { mode: 1 }, { mode: 2, chosen: 1 }]) {
+    const b = signalBlob(options);
+    b.frames(60);
+    assert.deepEqual(b.sockets(), { opened: 0, deleted: 0 }, JSON.stringify(options));
+    assert.equal(b.sent.length, 0);
+    assert.equal(b.plate(0).bars, undefined);
+  }
+});
+
+test("the START menu's choice wins over the disc's, either way", () => {
+  const on = signalBlob({ mode: 1, chosen: 2 });
+  on.frames(30);
+  assert.equal(on.sent.length, 1);
+  assert.notEqual(on.plate(0).bars, undefined);
+  const off = signalBlob({ mode: 2, chosen: 1 });
+  off.frames(30);
+  assert.equal(off.sent.length, 0);
+});
+
+test("turned off while online, the socket closes and the plate has no bars", () => {
+  const b = signalBlob();
+  b.frames(30);
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 });
+  b.choose(1);
+  b.frames(1);
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 1 });
+  assert.equal(b.plate(0).bars, undefined);
+});
+
+test("it adds one setting, OFF and ON on the Online tab, that reads and writes its save byte", () => {
+  const b = signalBlob({ mode: 1 });
+  const [setting, ...more] = b.settings();
+  assert.equal(more.length, 0);
+  assert.equal(setting!.name, "Signal bars");
+  assert.deepEqual(setting!.choices, ["OFF", "ON"]);
+  assert.equal(setting!.group, 5);
+  assert.equal(setting!.get(), 0, "the disc's own, off, until chosen");
+  setting!.set(1);
+  assert.equal(b.saved(), 2);
+  assert.equal(setting!.get(), 1);
+  setting!.set(0);
+  assert.equal(b.saved(), 1);
+  assert.equal(setting!.get(), 0);
+  setting!.set(2);
+  assert.equal(b.saved(), 1, "a choice past the last is ignored");
+});
+
+test("a save byte past ON is no choice: the disc's goes", () => {
+  for (const [mode, expected] of [
+    [1, 0],
+    [2, 1],
+  ] as const) {
+    const b = signalBlob({ mode, chosen: 3 });
+    assert.equal(b.settings()[0]!.get(), expected, `disc ${mode}`);
+  }
 });

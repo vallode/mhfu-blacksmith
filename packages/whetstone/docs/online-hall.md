@@ -198,7 +198,9 @@ the unlinked one's kept its Dual Swords icon.
 ## Signal bars
 
 `online.signal` (on, with `online.play`; `src/patches/signal-bars.ts`,
-`blob/signal-bars.c`): in an online quest, three bars in place of the
+`blob/signal-bars.c`; START → Whetstone → Signal bars, on the Online tab,
+switches it, and the save keeps that: the option only picks how a disc
+starts; off, the disc stops timing, so the others see its bars dark): in an online quest, three bars in place of the
 weapon icon on each hunter's name plate on the left show their connection to
 Whetstone's server: all
 three green under 100 ms there and back, two green under 180, one yellow
