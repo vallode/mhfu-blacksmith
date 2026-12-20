@@ -179,6 +179,7 @@ import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
+import { sprint } from "./patches/sprint.js";
 import { huntingHorn } from "./patches/horn.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
@@ -329,7 +330,7 @@ const FIXED_FEATURES = {
   /** On the monsters' update, after Aggression's pauses and before calm small monsters. */
   monsters: [khezuScent, dungBombs, roamAnyMap],
   /** On the pad hook alone, after calm small monsters. */
-  lobby: [poogieLuck, keyQuests],
+  lobby: [poogieLuck, keyQuests, sprint],
   /** On the load step's call and the pad hook. */
   loading: [loadPacing],
 } satisfies Record<string, readonly LoaderFeature[]>;

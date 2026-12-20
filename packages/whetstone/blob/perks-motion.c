@@ -80,7 +80,6 @@ void sceKernelIcacheInvalidateAll(void);
 #define MOTION_RATE_A 0x94
 #define MOTION_RATE_B 0xd4
 #define MOTION_RUNNING 0xbc /* bit 0: the animator is playing a motion */
-#define MOTION_SPEED 0x69c  /* f32: the animator's 2.0 is multiplied by it */
 
 /* The actions: hand gather, carves (subtypes 3 and 7), running and sheathing. */
 #define MOTION_GATHER 71
@@ -258,7 +257,7 @@ static void motion_quest_frame(u8 *hud) {
     else if (motion_speedup > MOTION_HUNDRED) motion_raise_rates(h, MOTION_RATE_LORE);
   }
   if (base && action == MOTION_SHEATHE && motion_owned("Quick Sheathe")) {
-    u32 *speed = (u32 *)(h + MOTION_SPEED);
+    u32 *speed = (u32 *)(h + HUNTER_MOTION_SPEED);
     if (*speed < MOTION_SPEED_SHEATHE) *speed = MOTION_SPEED_SHEATHE;
   }
   if (base && action == MOTION_SHARPEN && motion_owned("Field Sharpening"))

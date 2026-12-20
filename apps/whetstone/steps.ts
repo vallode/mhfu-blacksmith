@@ -51,9 +51,16 @@ const optionSteps: Step[] = [
     title: "Quests",
     icon: "ticket",
     tint: "var(--color-gem-green)",
-    sections: ["Endless hunts", "Challenge quests", "Reward screen", "Key quests", "Monster List"],
+    sections: [
+      "Moving around",
+      "Endless hunts",
+      "Challenge quests",
+      "Reward screen",
+      "Key quests",
+      "Monster List",
+    ],
     intro:
-      "Endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
+      "A sprint between fights, endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
   },
   {
     id: "village",
@@ -119,6 +126,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
   "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
   Online: { icon: "binoculars", tint: "var(--color-gem-blue)" },
+  "Moving around": { icon: "binoculars", tint: "var(--color-gem-green)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
   "Item Box": { icon: "star", tint: "var(--color-gem-yellow)" },
   House: { icon: "sac", tint: "var(--color-gem-yellow)" },
