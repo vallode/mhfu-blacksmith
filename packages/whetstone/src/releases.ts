@@ -35,6 +35,63 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.19.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Early Tigrex: once Sinking Feeling's Tigrex is hunted, the Village Chief offers to count Absolute Power as cleared.",
+      },
+      {
+        kind: "feature",
+        text: "Horn songs: hold L in a quest with a Hunting Horn to list its songs, as notes or numbers.",
+      },
+      {
+        kind: "feature",
+        text: "Server Quest board: a server quest can now have many large monsters out at once, not only two.",
+      },
+      {
+        kind: "feature",
+        text: "Signal bars: in an online quest, three bars in place of each hunter's weapon icon show their connection to the server.",
+      },
+      { kind: "feature", text: "Sprint: out of a fight in a quest, the hunter now sprints." },
+      { kind: "change", text: "60 FPS: each frame in between takes a third less time to make." },
+      {
+        kind: "change",
+        text: "60 FPS: no longer drops to 30 for a while when the device falls behind.",
+      },
+      {
+        kind: "fix",
+        text: "End Quest: online, it now goes on to the rewards at once, without waiting for the other hunters.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the connecting screen, messages and the keyboard no longer flash.",
+      },
+      { kind: "fix", text: "60 FPS: the Felyne Kitchen's chicks no longer jump about." },
+      {
+        kind: "fix",
+        text: "Link to Discord: a lost answer from the server no longer leaves the hunter without live roles, marks and leaderboard minutes for the session.",
+      },
+      {
+        kind: "fix",
+        text: "Link to Discord: linking now works when the server's answer is slow or lost, and entering the same buttons again no longer costs a try.",
+      },
+      {
+        kind: "fix",
+        text: "Online: after a failure to connect it now shows RETRYING and connects again by itself once the server or network is back.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: online, the vote now waits 20 seconds, from 10, for a server that has answered before going without pacts.",
+      },
+      {
+        kind: "fix",
+        text: "Damage numbers: they now show all the damage a hit does, with Blast Paws' extra bomb damage on a comrade with its own Bomb Strength Up, Weighted Knives' extra and an open wound's extra; the hunt statistics count them too.",
+      },
+    ],
+  },
+  {
     version: "2026.12.19",
     savesCarryOver: true,
     changes: [
