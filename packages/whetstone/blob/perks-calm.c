@@ -26,28 +26,10 @@ static int at_ease(u32 p) {
 }
 static int calm_built(u32 p) { return (u32)rf_perks_vitals == 1 && at_ease(p); }
 
-/* Whether a large monster in the hunter's area is engaged with them, or is a siege's. */
-static int calm_spotted(const u8 *hunter) {
-  const u8 *manager = *rf_perks_vitals_monsters;
-  if (!manager) return 0;
-  const u32 bit = 1u << (*(const u16 *)(hunter + HUNTER_INDEX) & 7);
-  u8 **slots = (u8 **)(manager + MANAGER_MONSTERS);
-  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
-    u8 *m = slots[k];
-    if (!m || !(m[UNIT_FLAGS] & 1)) continue;
-    if (!(m[MONSTER_ENGAGED] & bit) && !rf_monster_is_siege(m)) continue;
-    if (*(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) continue;
-    if (vitals_is_large(m[UNIT_TYPE]) && *(const s16 *)(m + UNIT_HP) > 0 &&
-        !captured(m))
-      return 1;
-  }
-  return 0;
-}
-
 static void calm_frame(u8 *hud) {
   if ((u32)rf_perks_vitals != 1 || !data || !data->at_ease || !hud) return;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
-  if (!hunter || calm_spotted(hunter)) return;
+  if (!hunter || rf_hunter_in_fight(*rf_perks_vitals_monsters, rf_perks_vitals_em_chunks, hunter)) return;
   const s16 max = *(const s16 *)(hunter + HUNTER_STAMINA_MAX);
   if (*(s16 *)(hunter + HUNTER_STAMINA) < max) *(s16 *)(hunter + HUNTER_STAMINA) = max;
 }

@@ -814,6 +814,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hunter.sprint",
+    section: "Moving around",
+    label: "Sprint",
+    help: "Out of a fight in a quest, your hunter covers ground faster: running with the weapon away while no large monster in the area is after you is a sprint, about 1.5 times as fast. It drops back to a run the moment one is.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "pouch.easyGathering",
     section: "Item pouch",
     label: "Easier gathering",

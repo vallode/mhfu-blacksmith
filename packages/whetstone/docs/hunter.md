@@ -389,3 +389,51 @@ What it found (EU, JP the same code at other addresses;
   lets go of the hunter four scene draws after the quest's last frame.
 - Without the skeleton update (an EBOOT where it doesn't match), the
   silhouette still goes in, and the START menu has no Left-handed row.
+
+## Sprint
+
+`hunter.sprint` (on by default): out of a fight in a quest, the hunter
+covers ground faster, so there's less reason to fast-forward the emulator
+to the monster. Running with the weapon away (the stick, not the R dash)
+while no large monster in the area is after you is a sprint: the hunter
+bank's motion 38, which the game never plays, leaning in with the arms
+pumping, at 1.15 times its speed. That covers about 1.5 times the run's
+ground once up to speed (EU, the first area of a quest: about 21 a frame
+against 14.7). It drops back to the run, from its loop, the moment a living
+large monster in your area is engaged with you, or a siege monster is
+there; a captured one doesn't count. Any other action (a hit, drawing the
+weapon, a roll, the dash) replaces the motion and the speed as the game
+always does. Town is left as it is.
+
+It's blob code (`blob/sprint.c`) on the pad hook, once a frame before the
+game's task, in a quest only. The window doesn't switch it.
+
+What it found (the EBOOT and `game_task.ovl`, EU; the patch finds the
+addresses on each disc by the finders it shares with the extra hunter and
+monster health):
+
+- A hunter's run in a quest is group 0's action 1 (also 36, the run straight
+  after sheathing) playing `plcom_tbl`'s motion 3: 78 frames, its loop from
+  frame 30, with no root movement in its channels. How far it moves follows
+  the motion and its rate: at 1.5 times the rate it covers 1.5 times the
+  ground, and motion 38 at the run's rate already covers about 1.15 times.
+  Walls stop the sprint where they stop the run (the first area's lake
+  edge, within a few units).
+- The animator step (EU 0x088D5C7C, called from `game_task` EU 0x09A668EC)
+  sets a motion's rate to 2.0 times the
+  hunter's `+0x69C` for every motion but 3, 0x22, 0x23 and 0x731, and
+  motions 0x195 to 0x1A7 (the gathers) to at least 2.0. The action change
+  (`game_task` EU 0x09A67530) sets `+0x69C` back to 1.0. The motion fields:
+  ids at `+0x324` (upper body = lower + 100), start frames `+0x32C`, blends
+  `+0x334`, and clearing `+0x614`'s 0x180 has the animator load them.
+- The hunters are the unit manager's (EU `*0x09A4F0C4`, units at `+0xC`, by
+  player slot).
+- Town has nothing to use: the local hunter only walks (action 1, motion
+  0x40 in the village, 2 in the Gathering Hall), the quest's motion 38
+  freezes there, and town's motion 0x27, which the follow code plays for
+  remote hunters (`lobby_task` EU 0x09AAE308), is a tired stagger, not a run.
+
+Online, each console runs the other hunters' actions itself
+([Flutes](flutes.md)) and works out engagement per hunter, so every hunter
+in the quest is checked by their own engagement bit (`MONSTER_ENGAGED`) and
+sprints on every console. Not yet seen with two consoles.

@@ -78,10 +78,7 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define HUNTER_GIVEN 0x1d6
 #define HUNTER_SHOWN 0x1d7
 #define HUNTER_FRAMES 0x3f4
-#define HUNTER_START 0x32c  /* u16 start frame, lower and (+2) upper */
-#define HUNTER_BLEND 0x334  /* s16, lower and (+2) upper */
 #define HUNTER_LOADED 0x614 /* bit 0 also bars the item in hand's use */
-#define MOTION_LOADED 0x180
 #define ITEM_BARRED 1
 #define HUNTER_NO_ITEM 0x641 /* a byte that bars the item in hand's use */
 #define HUNTER_RATE 0x94
@@ -89,7 +86,6 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define MOTION_HAND 0x195
 #define MOTION_MINE 0x19f
 #define MOTION_NET 0x1a2
-#define MOTION_UPPER 100
 #define TIMER 60
 #define TIMER_TOOL_FAST 40
 #define BLEND (-7)
@@ -295,13 +291,7 @@ static u8 *endless_node(u8 *hunter, u32 motion) {
 /* Back to the start of the gather; a hand gather from the crouch. */
 static void again(u8 *hunter, u32 motion, int fast) {
   const int hand = motion == MOTION_HAND;
-  *(u16 *)(hunter + UNIT_MOTION) = (u16)motion;
-  *(u16 *)(hunter + UNIT_MOTION + 2) = (u16)(motion + MOTION_UPPER);
-  *(u16 *)(hunter + HUNTER_START) = hand ? HAND_START : 0;
-  *(u16 *)(hunter + HUNTER_START + 2) = hand ? HAND_START : 0;
-  *(u16 *)(hunter + HUNTER_BLEND) = (u16)BLEND;
-  *(u16 *)(hunter + HUNTER_BLEND + 2) = (u16)BLEND;
-  *(u32 *)(hunter + HUNTER_LOADED) &= ~(u32)MOTION_LOADED;
+  rf_set_motion(hunter, (u16)motion, hand ? HAND_START : 0, (u16)BLEND);
   hunter[HUNTER_GIVEN] = 0;
   hunter[HUNTER_SHOWN] = 0;
   *(u32 *)(hunter + HUNTER_FRAMES) = 0;

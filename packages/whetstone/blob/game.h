@@ -150,6 +150,17 @@
 #define UNIT_HP 0x2e4            /* s16: health */
 /* u16: the motion record + 1000; a hunter's lower body, then upper */
 #define UNIT_MOTION 0x324
+/* A hunter's motion, as the game's motion call (EU 0x088D5C34) sets it: the upper body's ID is
+ * the lower's + 100, then u16 start frames and blends, lower then upper, and clearing the flags'
+ * load bits has the animator load it. */
+#define UNIT_MOTION_UPPER 100
+#define UNIT_MOTION_START 0x32c
+#define UNIT_MOTION_BLEND 0x334
+#define UNIT_MOTION_FLAGS 0x614
+#define UNIT_MOTION_LOAD 0x180
+/* f32: the animator step (EU 0x088D5C7C) multiplies most motions' 2.0 rate by it; the action
+ * change sets it back to 1.0. */
+#define HUNTER_MOTION_SPEED 0x69c
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
 
@@ -377,6 +388,18 @@ enum {
 #define EM_RED_KHEZU 45
 /* Great Thunderbug: its species has a stat set, as large monsters' do (base HP 40), but it is a small monster. */
 #define EM_GREAT_THUNDERBUG 56
+
+/* Gives hunter `h` motion `m` from frame `start`, blended over `blend` frames, as the motion call does. */
+static inline void rf_set_motion(u8 *h, u16 m, u16 start, u16 blend) {
+  u16 *motion = (u16 *)(h + UNIT_MOTION);
+  u16 *from = (u16 *)(h + UNIT_MOTION_START);
+  u16 *over = (u16 *)(h + UNIT_MOTION_BLEND);
+  motion[0] = m;
+  motion[1] = (u16)(m + UNIT_MOTION_UPPER);
+  from[0] = from[1] = start;
+  over[0] = over[1] = blend;
+  *(u32 *)(h + UNIT_MOTION_FLAGS) &= ~(u32)UNIT_MOTION_LOAD;
+}
 
 /* A large monster's species: one with a stat set in game_task's species table (`chunks`), but Great Thunderbug. */
 static inline int rf_em_is_large(const u8 *chunks, u32 em) {

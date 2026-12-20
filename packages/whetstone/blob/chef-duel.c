@@ -98,11 +98,6 @@ extern u8 *const rf_duel_tracks[];     /* the global holding the tracks' object:
 #define POS_A 0x40
 #define POS_C 0x210
 #define FACING 0x1f4    /* u16: 0 faces +z, 0x4000 +x */
-/* Its motion is UNIT_MOTION: u16 lower body, then upper. */
-#define MOTION_START 0x32c /* u16 each, lower then upper */
-#define MOTION_BLEND 0x334 /* u16 each, lower then upper */
-#define MOTION_FLAGS 0x614 /* bits 0x180 cleared: load the motion */
-#define MOTION_LOAD 0x180
 #define PLAY_MOTION 0x28       /* a town Felyne's vtable: its blended motion call */
 /* A motion track, the first of an actor's: */
 #define TRACK_FRAME 0x90  /* float: where it is */
@@ -119,7 +114,6 @@ extern u8 *const rf_duel_tracks[];     /* the global holding the tracks' object:
 /* The hunter's town action: category, sub-action and step (set() in lobby_task writes them). */
 /* Sub-action 8 at step 1 waits on its motion, leaving it be: the hunter holds a pose there. */
 #define HOLD 8
-#define UPPER 100     /* a motion's upper body: the lower's + 100 */
 #define M_ARMS_FOLDED 660
 
 /* The renderer: the camera's eye and target, and the view's, eased towards them before look(). */
@@ -923,17 +917,6 @@ static void play(u8 *a, u32 m, u32 frames_) {
   ((void (*)(u8 *, u32, const u8 *, s32))*(void *const *)(calls + PLAY_MOTION))(a, m, 0, -1);
 }
 
-/* The hunter's, as the game's motion call (EU 0x088D5C34) gives it: both halves of the body, the
- * upper's the lower's + 100. */
-static void give_motion(u8 *a, u16 m, u32 frames_) {
-  u16 *motion = (u16 *)(a + UNIT_MOTION), *start = (u16 *)(a + MOTION_START);
-  u16 *blend = (u16 *)(a + MOTION_BLEND);
-  motion[0] = m, motion[1] = (u16)(m + UPPER);
-  start[0] = start[1] = 0;
-  blend[0] = blend[1] = (u16)frames_;
-  *(u32 *)(a + MOTION_FLAGS) &= ~(u32)MOTION_LOAD;
-}
-
 /* Whether a motion is about to run out. */
 static int ending(const u8 *a) { return *(const float *)(a + TRACK_FRAME) >= *(const float *)(a + TRACK_LENGTH) - 4.0f; }
 
@@ -1023,7 +1006,7 @@ static void pose(u8 *hunter) {
   hunter[UNIT_ACTION] = HOLD;
   hunter[HUNTER_STEP] = 1;
   if (*(u16 *)(hunter + UNIT_MOTION) == M_ARMS_FOLDED && !ending(hunter)) return;
-  give_motion(hunter, M_ARMS_FOLDED, BLEND_SOFT);
+  rf_set_motion(hunter, M_ARMS_FOLDED, 0, BLEND_SOFT);
 }
 
 static u8 *actor_of(u32 i) {
