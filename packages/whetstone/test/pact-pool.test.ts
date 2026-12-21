@@ -1345,7 +1345,7 @@ test("a jackpot's pile stops at the item's share of what recipes need", () => {
   ];
   const { q } = questOfferingIn(quest(capped), glass);
   const list = offers(q.frame());
-  assert.equal(list.find(glass)!.reward, "Dragonite Ore x5 +10000z");
+  assert.equal(list.find(glass)!.reward, "Dragonite Ore x5 +8000z");
   take(q, glass);
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 5]);

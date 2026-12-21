@@ -1304,7 +1304,7 @@ test("Cursed names a skill from its weight's pool, and pays as its weight does",
       const curse = curseOf(o);
       assert.ok(curse, `${o.penalty} is in the pool`);
       seen.add(o.penalty);
-      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [500, 1000, 2000][curse.weight - 1]);
+      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [400, 800, 1600][curse.weight - 1]);
     }
   }
   // A gunner who isn't a bowgunner: neither the whetstone's nor the reload's.

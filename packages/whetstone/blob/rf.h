@@ -582,7 +582,7 @@ __attribute__((weak)) u32 rf_poogie_can(void);
  * it; without the Guild perks it isn't linked (weak: 0).
  */
 enum {
-  RF_PACT_HEAD,      /* Hunter's Pact: zenny a quarter higher */
+  RF_PACT_HEAD,      /* Hunter's Pact: zenny a quarter higher, a jackpot's aside */
   RF_PACT_LUCKY,     /* Lucky Star: jackpots one window in 8 */
   RF_PACT_CLOVER,    /* Four-Leaf: jackpots one window in 6 */
   RF_PACT_WIND,      /* Second Wind: a jackpot outlasts a faint */
