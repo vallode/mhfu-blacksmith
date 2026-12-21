@@ -13,7 +13,7 @@ import {
   hallSyncExterns,
 } from "../src/patches/hall-equipment.js";
 import { hi16, jalTo, jTo } from "../src/patches/mips.js";
-import { BLOB, GAME_TASK, HUNTER, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { BLOB, GAME_TASK, HUNTER, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob } from "./game.js";
 import type { Cpu } from "./mips-cpu.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
@@ -381,7 +381,7 @@ function hall({ theirId = THEIR_ID } = {}) {
     player: cpu.u32(QUEUE + 4),
     record: cpu.bytes(QUEUE + 8, 0x7c),
   });
-  frames(30); // the socket opens on the 30th frame
+  frames(30); // the socket opens on the first frame
   sent.length = 0;
   return {
     ...t,
@@ -408,9 +408,9 @@ test("hall sync: without the net's externs (online play off) nothing runs on the
   assert.deepEqual(t.cpu.bytes(RECORD(1) + GEAR, GEAR_BYTES), OLD);
 });
 
-test("hall sync: the socket opens on its own port; going offline or the net going down closes it", () => {
+test("hall sync: the shared socket opens on its port; going offline or the net going down closes it", () => {
   const h = hall();
-  assert.deepEqual(h.created, [OWN_MAC, [20106, 0x1000]]);
+  assert.deepEqual(h.created, [OWN_MAC, [SHARED_PORT, 0x4000]]);
   h.setOnline(false);
   h.frames(1);
   assert.deepEqual(h.deleted, [SOCKET]);
@@ -434,7 +434,7 @@ test("hall sync: a change in the hall goes into the own record and members, said
   assert.deepEqual(h.gearAt(RECORD(1)), NEW);
   assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
   assert.deepEqual([h.member(0x57c, 1), h.gearAt(RECORD(2))], [OLD, OLD], "the other's are theirs");
-  assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: 20106, data: packet(OWN_ID, NEW) }]);
+  assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: SHARED_PORT, data: packet(OWN_ID, NEW) }]);
   h.frames(4);
   assert.equal(h.sent.length, 5, "a burst, in case one is lost");
   h.frames(15);
@@ -464,7 +464,7 @@ test("hall sync: said until every hunter in the hall answers for the equipment a
   h.cpu.setU8(RECORD(3), 1);
   JOINED.forEach((v, k) => h.cpu.setU8(RECORD(3) + 0x81 + k, v));
   h.frames(15);
-  assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: 20106, data: packet(OWN_ID, NEW) }]);
+  assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: SHARED_PORT, data: packet(OWN_ID, NEW) }]);
   h.inbox.push({ data: packet(JOINED, NEW, ACK) });
   h.frames(1);
   h.sent.length = 0;
@@ -505,7 +505,7 @@ test("hall sync: a change heard is answered to its sender once their members hol
   const h = hall();
   h.inbox.push({ data: packet(THEIR_ID, NEW) });
   h.frames(1);
-  assert.deepEqual(h.sent, [{ to: THEIR_HEX, port: 20106, data: packet(OWN_ID, NEW, ACK) }]);
+  assert.deepEqual(h.sent, [{ to: THEIR_HEX, port: SHARED_PORT, data: packet(OWN_ID, NEW, ACK) }]);
   // Heard again, unchanged: answered again (the last answer may have been lost).
   h.inbox.push({ data: packet(THEIR_ID, NEW) });
   h.frames(1);
@@ -514,7 +514,7 @@ test("hall sync: a change heard is answered to its sender once their members hol
   h.setUnit(1, QUEST_CLASS);
   h.inbox.push({ data: packet(THEIR_ID, OLD) });
   h.frames(1);
-  assert.deepEqual(h.sent[2], { to: THEIR_HEX, port: 20106, data: packet(OWN_ID, OLD, ACK) });
+  assert.deepEqual(h.sent[2], { to: THEIR_HEX, port: SHARED_PORT, data: packet(OWN_ID, OLD, ACK) });
 });
 
 test("hall sync: no answer without a member to hold it, for equipment not the game's, or before the own hunter ID", () => {

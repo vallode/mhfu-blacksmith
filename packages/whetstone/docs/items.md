@@ -586,7 +586,7 @@ details):
   records hold the look of the hall join. So while the game is online (the
   network state's online word, EU `*0x08A631A0` +0xF7A57C, bit 0) and its
   ad hoc net is all up (the net code's state, EU 0x09A1DB60: phase +0 is 1,
-  progress +5 is 4), the blob opens a PDP socket of its own on port 20102, beside the game's in the
+  progress +5 is 4), the blob says it on the online features' [shared socket](online-hall.md#the-features-shared-socket), port 20109, beside the game's in the
   hall's ad hoc group (online play meets only Whetstone discs, so every
   peer has one; the [village ghosts](multiplayer.md#village-ghosts) use 20100), with
   [Online](multiplayer.md#online)'s calls. Each hunter broadcasts 20 bytes, `WRD1`,
