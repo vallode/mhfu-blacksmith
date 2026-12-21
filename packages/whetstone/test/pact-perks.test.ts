@@ -364,6 +364,7 @@ const TRAINING_JACKPOTS: Record<string, string> = {
   Glass: "Blackbelt Ticket x5 +9000z",
   Exhausted: "Blackbelt Ticket x3 +4500z",
   Bleeding: "Blackbelt Ticket x4 +6300z",
+  Brawl: "Blackbelt Ticket x4 +6300z",
 };
 
 test("a training quest's pacts pay its own zenny and rewards, no pieces or monster parts", () => {
@@ -427,7 +428,7 @@ test("a training quest's jackpots pay its tickets and its own zenny; Lost pouch 
     assert.match(again.reward, /^Blackbelt Ticket x\d \+\d+z$/);
   }
   assert.ok(redrawn > 200, `${redrawn} of 299`);
-  assert.deepEqual([...seen].sort(), ["Bleeding", "Exhausted", "Glass"]);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Brawl", "Exhausted", "Glass"]);
 
   // A training quest that gives no ticket: the jackpot pays zenny alone, never a coin.
   for (let k = 1; k < 100; k++) {
