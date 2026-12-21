@@ -539,7 +539,7 @@ test("the prompt is the item bar's name strip in the bottom left corner, START E
     sprites.map(({ id, w, h }) => [id, w, h]),
     [
       [33, 10, 20],
-      [34, 124, 20],
+      [34, 94, 20],
       [35, 10, 20],
     ],
     "the ring caps and the stretched middle",

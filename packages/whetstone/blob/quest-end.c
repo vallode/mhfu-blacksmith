@@ -234,8 +234,8 @@ static void menu(u8 *arg) {
 
 /*
  * --- The prompt: the item bar's name strip (as under its item, "Potion") in the bottom left
- * corner, its twin: as wide, level with it and as far in from the edge, with the START button
- * and End Quest in it at the item's name's size and height. It's in the gauges' layer, so boxes'
+ * corner, level with it and as far in from the edge, with the START button and End Quest in it
+ * at the item's name's size and height, and as wide as they need. It's in the gauges' layer, so boxes'
  * windows cover it. ---
  */
 
@@ -249,11 +249,11 @@ extern const u8 rf_hud_sprites[]; /* the table it indexes: what the cast to a sp
 #define STRIP_H 20
 /* As the game draws the item's name in its strip (seen in PPSSPP: "Potion" matches to the pixel). */
 #define PROMPT_GLYPH 14
-#define PROMPT_W 144 /* the item bar's strip: 319 to 462 */
-#define PROMPT_X 17  /* as far in from the left as that is from the right */
+#define PROMPT_X 17 /* as far in from the left as the item bar's (319 to 462) is from the right */
 #define PROMPT_Y 240
 #define TEXT_Y (PROMPT_Y + 4)
 #define CONTENT_W 82 /* "~B06 End Quest" as the game draws it at PROMPT_GLYPH */
+#define PROMPT_W (CONTENT_W + 2 * (STRIP_CAP + 6))
 
 static void sprite(u8 *q, s32 x, s32 w, u32 id) {
   rf_call8(rf_hud_sprite, (u32)q, (u32)x, PROMPT_Y, (u32)w, STRIP_H, id, 0, 0);
