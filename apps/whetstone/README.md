@@ -1,9 +1,11 @@
 # Whetstone web app
 
 Whetstone's front end: the overhaul (`packages/whetstone`) as a static web
-app that runs entirely in the browser. It has four pages: an about page
-(`index.html`), a FAQ (`faq.html`), the patch notes (`patch-notes.html`)
-and the builder (`build.html`). The
+app that runs entirely in the browser. Its pages: an about page
+(`index.html`), a FAQ (`faq.html`), every pact (`pacts.html`) and Guild
+perk (`perks.html`), read from the blob's tables as the site builds, the
+patch notes (`patch-notes.html`), the roadmap (`roadmap.html`) and the
+builder (`build.html`). The
 builder goes step by step: pick your ISO, review, and download the patched
 ISO and its log. Nothing is uploaded. For now there are no option toggles:
 `SHOW_OPTIONS` in `steps.ts` is false and every disc gets `EVERYTHING_ON`

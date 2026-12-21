@@ -1429,10 +1429,10 @@ input[type="range"] {
    with the game's arrow cursor in the room every link keeps before it. */
 .site-nav {
   grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 1.6rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 1.6rem;
   margin-top: 1.2rem;
   padding-top: 0.8rem;
   border-top: 2px solid var(--color-hr);
@@ -1473,7 +1473,6 @@ input[type="range"] {
        end, the game's arrow inside it in white. On the builder itself the
        label turns yellow, as the selected row's would. */
     &[href="build.html"] {
-      margin-inline-start: auto;
       padding: 0.2rem calc(1.2rem - var(--trail)) 0.2rem 3rem;
       border: 2px solid var(--color-positive);
       background: var(--color-accent);
@@ -1512,6 +1511,71 @@ input[type="range"] {
       }
     }
   }
+}
+
+/* The links but Patch, wrapping as the page narrows, set down to the middle
+   of Patch's first line. */
+.site-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.6rem;
+  padding-top: 0.4rem;
+}
+
+/* The masthead's More: a small menu under it, of the pages that are lists. */
+.site-nav-more {
+  position: relative;
+
+  & > summary {
+    padding-inline-start: 2.2rem;
+    cursor: pointer;
+    list-style: none;
+    color: rgb(255 255 255 / 0.75);
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::after {
+      content: " ▾";
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        color: white;
+        text-decoration: underline;
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 2px;
+    }
+  }
+
+  &:has([aria-current="page"]) > summary {
+    color: var(--color-gold);
+  }
+
+  &[open] > summary::after {
+    content: " ▴";
+  }
+}
+
+.site-nav-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 0.6rem);
+  left: -1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 12rem;
+  padding: 0.8rem 1.2rem 0.8rem 1rem;
+  border: 1px solid rgb(110 144 95 / 0.5);
+  background: var(--color-selector);
+  box-shadow: 0.2rem 0.2rem 0 black;
 }
 
 .page {
@@ -2213,6 +2277,248 @@ a.button {
 @media screen and (max-width: 899px) {
   .roadmap {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The pacts and perks pages (pacts.ts, perks.ts): a section a table or an island. */
+.list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+
+  & + .list-section {
+    margin-top: 1.4rem;
+  }
+
+  & > .subheading {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--color-hr);
+  }
+}
+
+.list-table-wrap {
+  overflow-x: auto;
+}
+
+/* As a roadmap column: the grey header bar, rows parted by thin lines. */
+.list-table {
+  width: 100%;
+  border: 1px solid rgb(110 144 95 / 0.5);
+  border-collapse: collapse;
+  background: rgb(0 0 0 / 0.3);
+  font-size: var(--text-small);
+  line-height: 1.5;
+  color: rgb(255 255 255 / 0.85);
+
+  & th,
+  & td {
+    padding: 0.8rem 1.2rem;
+    text-align: left;
+    vertical-align: top;
+    font-weight: normal;
+  }
+
+  & thead th {
+    background: var(--color-selector);
+    font-size: var(--text-fine);
+    letter-spacing: 0.1ch;
+    text-transform: uppercase;
+    color: var(--color-stat);
+    text-shadow: 0.15rem 0.15rem 0 black;
+  }
+
+  & tbody tr + tr {
+    border-top: 1px solid rgb(110 144 95 / 0.5);
+  }
+
+  & tbody th b {
+    font-weight: normal;
+    color: white;
+  }
+}
+
+/* A penalty's rule under its name, as the card breaks it after its colon. */
+.pact-rule {
+  display: block;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.pact-tier {
+  white-space: nowrap;
+}
+
+.pact-stars {
+  color: var(--color-gold);
+  letter-spacing: 0.1em;
+  text-shadow: 0.1rem 0.1rem 0 black;
+}
+
+.pact-curses {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+  line-height: 1.6;
+  color: rgb(255 255 255 / 0.85);
+
+  & .pact-stars {
+    display: inline-block;
+    min-width: 3.6rem;
+  }
+}
+
+/* An island's count of perks. */
+.island-count {
+  padding: 0 0.6rem;
+  background: rgb(0 0 0 / 0.4);
+  font-size: var(--text-fine);
+  color: var(--color-parchment);
+}
+
+.perks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.perk {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.8rem 1.2rem;
+  border: 1px solid rgb(110 144 95 / 0.5);
+  background: rgb(0 0 0 / 0.3);
+  font-size: var(--text-small);
+  line-height: 1.5;
+
+  & details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+}
+
+.perk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.8rem;
+}
+
+.perk-name {
+  font-weight: normal;
+  color: white;
+}
+
+/* Notable and keystone, in the chart's wax: a keystone's scalloped seal gold. */
+.perk-kind {
+  padding: 0 0.6rem;
+  background: rgb(0 0 0 / 0.4);
+  font-size: var(--text-fine);
+  color: var(--color-gem-cyan);
+
+  &.kind-keystone {
+    color: var(--color-gold);
+  }
+}
+
+.perk-cost {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--color-stat);
+}
+
+.perk-effect {
+  margin: 0;
+  color: rgb(255 255 255 / 0.85);
+}
+
+.perk-gates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    padding: 0 0.6rem;
+    border-left: 3px solid var(--color-gem-orange);
+    background: rgb(0 0 0 / 0.4);
+    font-size: var(--text-fine);
+    color: rgb(255 255 255 / 0.85);
+  }
+}
+
+/* A secret or uncharted perk: ??? as on the chart until it's opened. */
+.perk.spoiler summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.8rem;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+  }
+}
+
+.spoiler-hint {
+  font-size: var(--text-fine);
+  color: var(--color-gem-orange);
+
+  @media (hover: hover) {
+    summary:hover > & {
+      text-decoration: underline;
+    }
+  }
+}
+
+/* Open, the summary is only Hide, over the perk it shows. */
+.perk.spoiler details:not([open]) .spoiler-open,
+.perk.spoiler details[open] .spoiler-closed {
+  display: none;
+}
+
+@media screen and (max-width: 899px) {
+  .perks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* On a phone, cells pad less, and a penalty's row stacks: its name and tier, then what it's offered with. */
+@media screen and (max-width: 599px) {
+  .list-table :is(th, td) {
+    padding: 0.8rem;
+  }
+
+  .pact-penalties {
+    & thead {
+      display: none;
+    }
+
+    & tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    & tbody td:last-child {
+      grid-column: 1 / -1;
+      padding-top: 0;
+      color: rgb(255 255 255 / 0.6);
+    }
   }
 }
 

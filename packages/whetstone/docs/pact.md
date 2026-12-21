@@ -245,11 +245,12 @@ nor with Unseen, where being noticed fails the quest before it drains.
 ### Winded and Exhausted
 
 Winded (weight 1) halves the hunter's stamina recovery, and the Exhausted
-jackpot stops it, while a large monster sees the hunter: one alive and not
+jackpot cuts it to a fifth (80% less), while a large monster sees the
+hunter, so getting to it costs nothing. Seen is one alive and not
 captured whose engagement bits (`+0x503`) have the hunter's, as Unseen
 reads them, or a siege monster in the hunter's area (whether one ever
 engages a hunter isn't known). The bar keeps its length, so a roll, a
-sprint or a guard still costs what it does; the stamina comes back once
+sprint or a guard still costs what it does; the recovery comes back once
 the monster loses the hunter, a few frames after, and an Energy Drink's or
 a rest's gain is the game's as ever. Both need a large monster, and only
 one comes in a window.
@@ -262,8 +263,9 @@ stamina where it is, calls `stamina_add(hunter, 2)` (EU 0x09A6A1D0; US
 second. There are seven calls, one for each branch of the state; the block
 ends with the run's drain, `stamina_use(hunter, -1)` (EU 0x09A6A270). The
 pact takes the seven through hook 8 (`src/patches/pact-rest.ts`): while
-the hunter is seen, Exhausted answers each without calling the game, and
-Winded calls it with half the gain. The other gains are other calls, which
+the hunter is seen, Winded calls it with half the gain and Exhausted with
+a fifth, each keeping what's left of a point for the next call (the game's
+2 a frame becomes 1 a frame, and 2 every five frames). The other gains are other calls, which
 it leaves alone. Where the block isn't found, neither is offered.
 
 They were first caps on the bar (half, and a quarter, of its length at the
@@ -406,8 +408,8 @@ Rank (hunters there bring their own loadout), nor where the box holds only key i
 the game hands out supplies later (header +0x46, SupplyCond) and the box
 holds a key item, since moving it up the list could change which part
 comes later. The blade pacts (Dull and Brittle
-blade, and Broken blade below) are only for a Blademaster, and never two
-in a window.
+blade, and the Clean cuts jackpot below) are only for a Blademaster, and
+Dull and Brittle never come together.
 
 The gathering pacts are offered on a delivery whose map
 has gathering points (their items are what it pays, "Rewards" below). The
@@ -488,18 +490,19 @@ bow never comes from a Remobra slaying. Its materials in the pool are those
 parts alone: a Rathalos hunt doesn't pay a Shinobi Mask, which takes a
 Rathalos scale but Fatalis Webbing too.
 
-About one window in 10, on a quest with a large monster or gathering points, the last pact is
+About one window in 10, on a quest with a large monster (every jackpot needs one: a gathering run never offers one), the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                          | What it does                                                                                                                                     | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- | -------------------------------------- |
-| Glass: 1 health, a faint fails   | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box     | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        | 40%             |                                        |
-| Bleeding: health drains to 1     | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
-| Exhausted: seen, no stamina back | no stamina comes back while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 5×            | ×3        | 25%             | Winded                                 |
-| Broken blade: red sharpness      | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | 50%             | Dull, Brittle                          |
+| Jackpot                           | What it does                                                                                                                                     | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- | -------------------------------------- |
+| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        | 40%             |                                        |
+| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))             | 5×            | ×3        | 25%             | Winded                                 |
+| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye             | 7×            | ×4        | 33%             |                                        |
+| Brawl: stay close or bleed        | with a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1           | 7×            | ×4        | 33%             | Unseen                                 |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -510,8 +513,33 @@ item box can take count: onto a stack of the item with room, else into a free
 slot. The seal reads the weapon again and goes by the one held then: if that
 leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
 
-Glass and Lost pouch fit a quest with gathering points and no large
-monster too; the others need one.
+Clean cuts and Brawl ask for skill rather than patience: neither makes the
+hunt longer for a hunter who plays it well, and both are the same for every
+weapon.
+
+- **Clean cuts** judges each of the hunter's hits on a living large monster
+  as the game does. The hit function (game_sub, EU 0x09C43C3C onward) grades
+  a melee hit by hitzone × sharpness into the hunter's `+0x397`: 3 at 1.0 or
+  more, 2 at 0.45, 1 (a bounce) at 0.25 or under (0.29 with a global flag),
+  else 0, and copies it to the attack's `+0x74`. A bounce that Mind's Eye
+  (activation 0x1F), or the weapon's own state (a charged swing), stops is
+  set back to 0 in the hunter's byte but not the attack's, so the pact reads
+  the hunter's on the hit hook (`clean_hit`): only a bounce the hunter sees
+  loses it. A bounce off a small monster's shell doesn't count. It needs the
+  hit hook (as Bloodthirst does), and isn't offered to a hunter whose active
+  skills hold Mind's Eye, which would make it free (`NEEDS_BOUNCE`; online,
+  not if any voter's do). Dull and Brittle blade can
+  come beside it: they make more of the hunt's hits bounce.
+- **Brawl** drains health while the hunter keeps away from the fight: a
+  living large monster on the ground (`+0x280` 0: not in the air, nor under
+  sand or lava) in the hunter's area, and none of any large monster's joints
+  (the world matrices at `+0x190`, `+0x1A4` of them) within 600 units of the
+  hunter along the ground (about three hunters' height; 1200 for a gunner).
+  After two seconds of that (and from the seal), a point of health every 10
+  quest frames, the red health with it, down to 1. A monster flying off,
+  burrowed or in another area holds the drain where it is, so chasing it
+  costs nothing; a siege monster, or one whose joints can't be read, holds it
+  off. Back in reach, the two seconds start over.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
@@ -615,8 +643,8 @@ EU and FUC discs):
   melee hit asks it of the sharpness left, so writing that changes the
   damage at once.
 
-Dull blade and Broken blade find the top of the colour below the bar's
-best (Dull) or of red (Broken) by asking `level` (a binary search), then
+Dull blade finds the top of the colour below the bar's best by asking
+`level` (a binary search), then
 hold both the length and what's left there every frame: a whetstone
 sharpens up to it, and after a cart the game's refill is cut back. Dull
 blade is only offered where the best colour is at least an eighth of the

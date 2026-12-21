@@ -275,7 +275,7 @@ test("a jackpot sometimes pays a piece a rarity or two above the quest's stars, 
       }
     }
   }
-  // Glass and Lost pouch 50 and 40 in 100; a gunner has no Broken blade.
+  // Glass and Lost pouch 50 and 40 in 100.
   assert.ok(seen.piece > 60 && seen.item > seen.piece / 2 && seen.beside > 0, JSON.stringify(seen));
   // Taken and the quest completed: the piece goes to the equipment box, no item to the rewards.
   q.setUpQuest(90000 + at);
@@ -1526,7 +1526,7 @@ test("the Training School's tokens: what it gives with no price that stacks, in 
   for (let g = 0; g < 3; g++) assert.ok(!ids(1, g).some(([id]) => id === 925 || id === 147));
 });
 
-const BLADE = /^(Dull blade|Brittle blade|Broken blade)/;
+const BLADE = /^(Dull blade|Brittle blade)/;
 /** A quest for a Blademaster (melee weapon kind 5), its offers until one matches. */
 function bladeQuestOffering(wanted: (o: { penalty: string; reward: string }) => boolean) {
   const q = quest();
@@ -1555,10 +1555,10 @@ test("blade pacts only for a Blademaster, and only where the level function was 
       const name = BLADE.exec(o.penalty)?.[1];
       if (name) found.add(name);
     }
-    // One sharpness pact a window: Dull and Brittle share a group, and Broken leaves both out.
+    // One sharpness pact a window: Dull and Brittle share a group.
     assert.ok(list.filter(penalty(BLADE)).length <= 1, list.map((o) => o.penalty).join(", "));
   }
-  assert.deepEqual([...found].sort(), ["Brittle blade", "Broken blade", "Dull blade"]);
+  assert.deepEqual([...found].sort(), ["Brittle blade", "Dull blade"]);
 });
 
 test("dull blade: the bar ends a colour lower, and a whetstone sharpens only to there", () => {
@@ -1593,20 +1593,6 @@ test("brittle blade: hits wear it twice as fast, a whetstone sharpens as ever", 
   q.cpu.setU16(HUNTER + 0x10f2, 140); // a hit took 160: twice is more than is left
   q.frame();
   assert.equal(sharpness(q)[0], 0, "never below nothing");
-});
-
-test("broken blade: a jackpot, sharpness held at red", () => {
-  const broken = penalty(/^Broken blade: red sharpness$/);
-  const q = bladeQuestOffering(broken);
-  const list = take(q, broken);
-  assert.equal(list.findIndex(broken), 2, "the last pact");
-  assert.equal(list[2]!.reward, "Dragonite Ore x10 +10000z", "as much as Glass");
-  assert.ok(!list.slice(0, 2).some(penalty(/^(Dull|Brittle) blade/)));
-  assert.deepEqual(sharpness(q), [50, 50]);
-  q.cpu.setU16(HUNTER + 0x10f2, 300);
-  q.frame();
-  assert.equal(sharpness(q)[0], 50);
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000);
 });
 
 /** level(hunter, sharpness) as the EU and FUC EBOOTs have it (EU 0x088DAB94, FUC 0x088DD4DC). */

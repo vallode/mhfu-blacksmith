@@ -1,11 +1,11 @@
-/** The Hunter's Pact's Winded and Exhausted (blob/pact-keep.c, rest_call): stamina recovery while a large monster sees the hunter. */
+/** The Hunter's Pact's Winded and Exhausted (blob/pact-keep.c, rest_call): stamina recovery halved, or cut by 80%, while a large monster sees the hunter. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EXTERNS, HUNTER, QUEST, next, quest, take, type Quest } from "./pact-harness.js";
 import { penalty, questOffering } from "./pact-helpers.js";
 
 const WINDED = penalty(/^Winded: seen, half stamina back$/);
-const EXHAUSTED = penalty(/^Exhausted: seen, no stamina back$/);
+const EXHAUSTED = penalty(/^Exhausted: seen, 80% less stamina$/);
 const STAMINA_ADD = EXTERNS.rf_pact_rest;
 const ENGAGED = 0x503;
 const HP = 0x2e4;
@@ -37,17 +37,17 @@ test("Winded: half the recovery while a large monster sees the hunter, all of it
   assert.equal(recover(q), true);
   assert.deepEqual(gains, [1], "half of 2");
   assert.equal(recover(q, 1), true);
-  assert.deepEqual(gains, [1], "half of 1 is none");
+  assert.deepEqual(gains, [1], "half of 1 is none yet: it's carried to the next");
   assert.equal(recover(q, -1), false, "a drain is the game's");
   assert.equal(q.call(0x09a6a270, HUNTER, 2), false, "and another function's call");
 });
 
-test("Exhausted: no recovery while seen; a few frames after the monster loses the hunter, it comes back", () => {
-  const { q, m, gains } = sealed(EXHAUSTED);
+test("Winded: a few frames after the monster loses the hunter, the recovery comes back", () => {
+  const { q, m, gains } = sealed(WINDED);
   q.cpu.setU8(m + ENGAGED, 1);
   q.frame();
   assert.equal(recover(q), true);
-  assert.deepEqual(gains, [], "none");
+  assert.deepEqual(gains, [1], "half");
   q.cpu.setU8(m + ENGAGED, 0);
   q.frame();
   assert.equal(recover(q), true, "still held, a frame after");
@@ -55,8 +55,8 @@ test("Exhausted: no recovery while seen; a few frames after the monster loses th
   assert.equal(recover(q), false);
 });
 
-test("Exhausted: a monster engaged with another hunter, a dead one, or the quest over doesn't hold it", () => {
-  const { q, m } = sealed(EXHAUSTED);
+test("Winded: a monster engaged with another hunter, a dead one, or the quest over doesn't hold it", () => {
+  const { q, m } = sealed(WINDED);
   q.cpu.setU8(m + ENGAGED, 2);
   for (let k = 0; k < 4; k++) q.frame();
   assert.equal(recover(q), false, "another hunter's");
@@ -72,8 +72,8 @@ test("Exhausted: a monster engaged with another hunter, a dead one, or the quest
   assert.equal(recover(q), false, "the quest over");
 });
 
-test("Exhausted: a siege monster in the hunter's area holds it, one elsewhere doesn't", () => {
-  const { q, m } = sealed(EXHAUSTED);
+test("Winded: a siege monster in the hunter's area holds it, one elsewhere doesn't", () => {
+  const { q, m } = sealed(WINDED);
   q.cpu.setU8(EXTERNS.rf_em_chunks + SIEGE * 0x1d0 + 0x14f, 1); // a large monster's chunk, as the harness's own
   q.cpu.setU8(m + 0x1e8, SIEGE);
   q.cpu.setU16(m + AREA, 3);
@@ -83,6 +83,21 @@ test("Exhausted: a siege monster in the hunter's area holds it, one elsewhere do
   q.cpu.setU16(HUNTER + AREA, 3);
   q.frame();
   assert.equal(recover(q), true, "in its area");
+});
+
+test("Exhausted: a fifth of the recovery while seen, what's held back of a point carried on; unseen, all of it", () => {
+  const { q, m, gains } = sealed(EXHAUSTED);
+  q.frame();
+  assert.equal(recover(q), false, "unseen, on the way to it: the game's own");
+  q.cpu.setU8(m + ENGAGED, 1);
+  q.frame();
+  // The game's 2 a frame: a point every two or three calls.
+  const taken = Array.from({ length: 10 }, () => recover(q));
+  assert.ok(taken.every(Boolean), "every call the pact's");
+  assert.deepEqual(gains, [1, 1, 1, 1], "4 of the 20");
+  q.cpu.setU8(m + ENGAGED, 0);
+  for (let k = 0; k < 4; k++) q.frame();
+  assert.equal(recover(q), false, "a few frames after the monster loses the hunter");
 });
 
 test("without them, the game's recovery is untouched", () => {
