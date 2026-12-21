@@ -30,7 +30,7 @@
     "game-data": "workspace:*",
     "meshoptimizer": "0.25.0",
     "sharp": "0.35.6",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/node": "^22",
