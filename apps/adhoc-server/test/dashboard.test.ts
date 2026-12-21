@@ -6,12 +6,51 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DASHBOARD_HTML } from "../src/dashboard.js";
 import { parseLine } from "../src/history.js";
+import { LOOK, SPRITES, themeTokens, utilityImage } from "../src/look.js";
 import { eventSender, startServer } from "../src/server.js";
 
 test("the dashboard's script parses", () => {
   const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
   assert.ok(script);
   assert.doesNotThrow(() => new Function(script));
+});
+
+test("the look reads the site's tokens, not those of blocks inside its @theme, and its frames", () => {
+  const css =
+    "a { --not: 0; } @theme static { --spacing: 0.4rem; @keyframes k { from { --nested: 0; } }" +
+    " --color-stat:\n  #ffff50; } @utility card-frame-teal { border-style: solid;" +
+    ' border-image-source: url("data:image/png;base64,AAAA"); }';
+  assert.deepEqual(Object.fromEntries(themeTokens(css)), {
+    "--spacing": "0.4rem",
+    "--color-stat": "#ffff50",
+  });
+  assert.equal(utilityImage(css, "card-frame-teal"), "data:image/png;base64,AAAA");
+  // card-frame isn't card-frame-teal.
+  assert.throws(() => utilityImage(css, "card-frame"), /card-frame/);
+  assert.throws(() => themeTokens("@theme { --spacing: 1px; }"), /no colour tokens/);
+});
+
+test("every token, frame and sprite the dashboard names is in its look", () => {
+  const page = DASHBOARD_HTML.replace(LOOK, "");
+  assert.notEqual(page, DASHBOARD_HTML);
+  // The look's properties, and the page's own (in its style and style attributes).
+  const defined = new Set([...DASHBOARD_HTML.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  // What the page names: in var(), and as strings its script puts in var().
+  const used = new Set([
+    ...[...page.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]),
+    ...[...page.matchAll(/"(--[\w-]+)"/g)].map((m) => m[1]),
+  ]);
+  assert.ok(
+    used.has("--sprite-whetstone") && used.has("--color-gem-cyan") && used.has("--sprite-note"),
+  );
+  for (const name of used) assert.ok(defined.has(name), `${name} isn't defined`);
+  // And each sprite the look carries is one the page shows.
+  for (const name of Object.keys(SPRITES)) assert.ok(used.has(`--sprite-${name}`), name);
+  for (const name of Object.keys(SPRITES)) {
+    assert.match(LOOK, new RegExp(`--sprite-${name}:url\\("data:(image|font)/`));
+  }
+  assert.match(LOOK, /^@font-face\{font-family:"BIZ UDGothic";[^}]*url\("data:font\/woff2;base64,/);
+  assert.match(LOOK, /--image-card-frame-teal:url\("data:image\/png;base64,/);
 });
 
 function get(port: number, path: string): Promise<{ status: number; type?: string; body: string }> {
