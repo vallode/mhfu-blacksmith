@@ -229,7 +229,8 @@ test("a long packet past the frame's room waits for the next frame, and is dropp
   const s = share();
   s.hall(true);
   s.frames(1);
-  for (let k = 0; k < 4; k++) s.inbox.push({ from: [0, 0, 0, 0, 0, k], data: Buffer.alloc(LONGEST, k) });
+  for (let k = 0; k < 4; k++)
+    s.inbox.push({ from: [0, 0, 0, 0, 0, k], data: Buffer.alloc(LONGEST, k) });
   const small = { from: [1, 1, 1, 1, 1, 1], data: Buffer.from("HST1") };
   s.inbox.push({ from: [9, 9, 9, 9, 9, 9], data: Buffer.alloc(FRAME_BYTES - 0x100, 2) }, small);
   s.frames(1);
