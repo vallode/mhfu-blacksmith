@@ -130,9 +130,11 @@ void rf_hook13(u32 *r) {
 }
 /*
  * Hook 8: the hunter's frame's stamina recovery, stamina_add(hunter, 2)
- * (src/patches/pact-rest.ts). While a large monster sees the hunter,
- * Winded gives half of it and Exhausted none; a drink's or a rest's gain
- * is another call, left alone.
+ * (src/patches/pact-rest.ts). While a large monster sees the hunter, Winded
+ * gives half of it and Exhausted a fifth, what's held back of a point kept
+ * for the next call (2 every five frames of the game's 2 a frame). Unseen,
+ * on the way to the monster, it's the game's. A drink's or a rest's gain is
+ * another call, left alone.
  */
 static void rest_call(struct rf_menu *m) {
   if (m->handled || !rest || !hunter_seen || !(u32)rf_pact_rest || m->game != (const void *)rf_pact_rest) return;
@@ -140,7 +142,10 @@ static void rest_call(struct rf_menu *m) {
   if (gain <= 0) return;
   m->handled = 1;
   m->result = 0;
-  if (rest == REST_HALF && gain / 2 > 0) ((void (*)(u32, s32))m->game)(m->args[0], gain / 2);
+  const u32 owed = rest_owed + (u32)gain;
+  const s32 give = (s32)(owed / rest);
+  rest_owed = (u8)(owed % rest);
+  if (give > 0) ((void (*)(u32, s32))m->game)(m->args[0], give);
 }
 
 /*
@@ -305,13 +310,6 @@ static void keep_gathering(u8 *q) {
   if (no_flash || no_traps) watch_items(q, hunter);
 }
 
-/* Sharpness held at the top of the colour under `below` (Dull and Broken blade). */
-static void cap_edge(u8 *hunter, u32 below) {
-  if (!blade(hunter) || !below) return;
-  edge_cap = top_below(hunter, below);
-  edge_capped = 1;
-}
-
 /*
  * The gunner pacts. A bowgun's shots are items in the pouch (SHOT_ITEM on),
  * read from the hunter's copy of it (HUNTER_POUCH), and its clip is the
@@ -424,8 +422,14 @@ static void jam_frame(u8 *hunter) {
 /* A blade pact's penalty, on a hunter that can be read. */
 static void blade_penalty(u8 *hunter, u32 p) {
   if (!blade(hunter)) return;
-  if (p == DULL) cap_edge(hunter, colour(hunter, *(s16 *)(hunter + HUNTER_SHARPNESS_MAX)));
-  if (p == BROKEN) cap_edge(hunter, 1); /* red */
+  if (p == DULL) {
+    /* Sharpness held at the top of the colour under the bar's best. */
+    const u32 best = colour(hunter, *(s16 *)(hunter + HUNTER_SHARPNESS_MAX));
+    if (best) {
+      edge_cap = top_below(hunter, best);
+      edge_capped = 1;
+    }
+  }
   if (p == BRITTLE) {
     brittle = 1;
     edge_seen = *(s16 *)(hunter + HUNTER_SHARPNESS);
@@ -570,7 +574,7 @@ static void seal(u8 *q) {
     case CURSE:
     case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;
-    case EXHAUSTED: rest = REST_NONE; break;
+    case EXHAUSTED: rest = EXHAUSTED_SHARE; break;
     case LOST_POUCH:
       lose_pouch(q, hunter);
       if (header && capture_goal(header)) stock = 1;
@@ -580,13 +584,12 @@ static void seal(u8 *q) {
       stock = 1;
       break;
     case DULL:
-    case BROKEN:
     case BRITTLE:
       if (hunter) blade_penalty(hunter, offer[k].penalty);
       else blade_due |= BIT(offer[k].penalty - DULL);
       break;
     case WEARY:
-      if (rest < REST_HALF) rest = REST_HALF;
+      if (rest < WINDED_SHARE) rest = WINDED_SHARE;
       break;
     }
     switch (offer[k].reward) {
@@ -810,6 +813,18 @@ static void thirst_seen(u8 *arg) {
 }
 
 /*
+ * RF_HOOK_HIT: the quest's hunter, where this hit is theirs on a living
+ * large monster while a pact is sealed and the quest under way; else 0.
+ */
+static u8 *own_large_hit(const struct rf_hit *h) {
+  if (state != SEALED || !quest_seen || quest_seen[HUD_QUEST + QUEST_STATE]) return 0;
+  u8 *hunter = *(u8 **)(quest_seen + HUD_HUNTER);
+  const u8 *m = h->monster;
+  if (!h->hunter || h->hunter != hunter || !rf_in_ram_words(hunter) || !rf_in_ram_words(m)) return 0;
+  return *(const s16 *)(m + UNIT_HP) > 0 && rf_monster_is_large(m) ? hunter : 0;
+}
+
+/*
  * RF_HOOK_HIT, last of the hit callbacks (rf_pact_hits_init), Bloodthirst:
  * the hunter's own hits on a living large monster heal them an eighth of what
  * they take off it, up to their health's top; the rest of a point is kept
@@ -821,11 +836,10 @@ static void thirst_seen(u8 *arg) {
  */
 static void thirst_hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
-  if (!thirst || state != SEALED || !quest_seen || quest_seen[HUD_QUEST + QUEST_STATE]) return;
-  u8 *hunter = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!thirst || h->damage <= 0) return;
+  u8 *hunter = own_large_hit(h);
+  if (!hunter) return;
   u8 *m = h->monster;
-  if (!h->hunter || h->hunter != hunter || !rf_in_ram_words(hunter) || !rf_in_ram_words(m)) return;
-  if (h->damage <= 0 || *(s16 *)(m + UNIT_HP) <= 0 || !rf_monster_is_large(m)) return;
   s16 *hp = (s16 *)(hunter + UNIT_HP);
   const s16 top = *(s16 *)(hunter + UNIT_HP_MAX);
   if (*hp <= 0 || *hp >= top) return;
@@ -843,6 +857,31 @@ static void thirst_hit(u8 *arg) {
   if (!heal) return;
   *hp = (s16)((u32)(top - *hp) < heal ? top : *hp + (s16)heal);
   if (*(s16 *)(hunter + UNIT_HP_RED) < *hp) *(s16 *)(hunter + UNIT_HP_RED) = *hp;
+}
+
+/*
+ * Brawl, every quest frame it's sealed and the quest is under way: with a
+ * large monster on the ground in the hunter's area (brawl_watch) and none in
+ * reach for BRAWL_GRACE frames, a point of health every BRAWL_FRAMES, down
+ * to 1 (never a faint of its own), and the red health with it, so the drain
+ * doesn't heal back. One in the air, under the ground or in another area
+ * holds the drain where it is: chasing it costs nothing.
+ */
+static void brawl_frame(u8 *hunter) {
+  const int fight = brawl_fight != 0;
+  if (brawl_fight) brawl_fight--;
+  /* The grace runs whether or not the monster is down to fight. */
+  if (brawl_far < BRAWL_GRACE) {
+    brawl_far++;
+    return;
+  }
+  if (!fight || ++brawl_far < BRAWL_GRACE + BRAWL_FRAMES) return;
+  brawl_far = BRAWL_GRACE;
+  s16 *hp = (s16 *)(hunter + UNIT_HP);
+  if (*hp <= 1) return;
+  --*hp;
+  s16 *red = (s16 *)(hunter + UNIT_HP_RED);
+  if (*red > *hp) --*red;
 }
 
 /* The health the sealed pact holds the hunter to (Frail's 50, Glass's 1), or 0: lost-stamina.c's health track stops there. */
@@ -891,10 +930,9 @@ static void keep(u8 *q) {
   if (jammed) jam_frame(hunter);
   if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(q, hunter);
   if (hunter_seen) hunter_seen--;
-  for (u32 p = 0; blade_due; p++) {
-    if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
-    blade_due &= ~BIT(p);
-  }
+  if (blade_due & BIT(0)) blade_penalty(hunter, DULL);
+  if (blade_due & BIT(1)) blade_penalty(hunter, BRITTLE);
+  blade_due = 0;
   /*
    * Brittle blade: what the hits took since last frame, taken again (a
    * whetstone's sharpening, and the cart's refill, aren't). Then the cap:
@@ -929,6 +967,7 @@ static void keep(u8 *q) {
     }
     clamp(hunter, UNIT_HP_RED, *hp);
   }
+  if (jackpot == BRAWL && under_way) brawl_frame(hunter);
   /*
    * A faint (health at 0) while the quest is under way loses the jackpot,
    * whether or not one cart fails the quest. Once the quest is completed, a
