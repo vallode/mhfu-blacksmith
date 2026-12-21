@@ -54,6 +54,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "weapons.sharpenStrokes",
+    section: "Weapons",
+    label: "Sharpening strokes",
+    help: "Each stroke of the whetstone sharpens a little: the first a fifth of the sharpness your blade is missing, the next two a tenth each, and the finish the rest, so a full sharpening gives as much as ever. Knocked out of it by a hit or a roar, you keep what the strokes gave.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
@@ -497,7 +505,7 @@ const OPTIONS = [
     key: "hud.attackHitboxes",
     section: "HUD",
     label: "Attack hitboxes",
-    help: "A faint red shading over every monster attack that can hit you right now, fireballs and other projectiles too. A few attacks aren't drawn.",
+    help: "Marks every monster attack that can hit you right now in red: a ring on the ground under it, fading behind it as it sweeps, and a bubble round one in the air, fireballs too, on a stem down to the ground. A few attacks aren't drawn.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,

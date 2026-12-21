@@ -107,8 +107,8 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   point is on screen get wider bounds to match. The sound's panning, which
   projects too (EU 0x08884F6C), gets the point as it is. The target
   camera's mark is squashed about its own point, damage numbers are printed
-  moved out to where the squash brings them back, and attack hitboxes aren't
-  squashed, as they lie on the scene. It's blob code, so the title screens,
+  moved out to where the squash brings them back, and attack hitboxes are
+  in the scene itself. It's blob code, so the title screens,
   drawn before a save loads, stretch.
 - **HUD at the edges** (`camera.hudEdges`, on by default; "HUD at edges" in
   the START menu): on a narrower screen, the quest HUD sits at its top and
