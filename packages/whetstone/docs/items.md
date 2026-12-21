@@ -7,10 +7,8 @@ Item Box") gets a second line, "△ :Harvest All to Item Box", while the farm
 holds anything. △ sends everything every spot holds (the field, the Mining
 Points, Insect Thickets, Mushroom Tree, Bee Hive and the farm's Dung) to the Item Box, clears
 the seed and fertiliser of each field plot it empties, as the game's own
-harvest does, replants each emptied field plot with its last planted seed from
-the Item Box (when one is there, and with [Farm upgrades](#farm-upgrades)' Seed
-Shed built), puts each replanted plot's last fertiliser on it from the box (with
-the Fertilizer Shed built), and shows a card (a game window) of the items
+harvest does (with [Farm upgrades](#farm-upgrades) it leaves them bare, to sow with
+anything else; the restock replants them, with the Seed Shed built), and shows a card (a game window) of the items
 sent, in two columns with an icon, name and count for each kind (up to 18, then
 how many more); × closes it, and it goes when the hunter leaves the box. △ also fishes
 the Fishing Pier's two spots with the pier's own bait (3, 6 or 9 a quest by the pier's
@@ -93,23 +91,28 @@ matches the EU, US, JP and FUC discs.
 `farm.upgrades`: the farm's Renovate list (the farm Felyne's, paid in Pokke
 Points) gets two rows after the Field Rows:
 
-- **Seed Shed**, 1500 pts: [Harvest all](#harvest-all) replants each field
-  row it empties with that row's last seed from the Item Box, and the farm's
-  restock after every quest (and after resting, with
-  [Resting moves the village on](village.md#resting-moves-the-village-on)) first replants each row
-  emptied since, by hand or not, so it grows with the restock. A row without
-  its seed in the box stays bare.
+- **Seed Shed**, 1500 pts: the farm's restock after every quest (and after
+  resting, with
+  [Resting moves the village on](village.md#resting-moves-the-village-on)) first
+  replants each field row emptied since, by hand or by [Harvest all](#harvest-all),
+  with that row's last seed from the Item Box, so it grows with the restock. A
+  row without its seed in the box stays bare. A row sown by hand in between is
+  left as sown. Harvest all doesn't replant itself: a row replanted at once
+  stands seeded with nothing grown, and the game can't dig that up for another
+  crop (the field screen sows only a plot with no seed, and a harvest clears the
+  seed only with the crop), so a Herb row replanted from a box full of Herbs
+  could never be changed.
 - **Fertilizer Shed**, 2500 pts: each replanted row also gets the
   fertilizer last put on it, from the box. Without it, nothing is spent and
   each row keeps what it last had, for when it's built. It's listed locked
   until the Seed Shed is built, as it fertilizes only the rows that one
   replants.
 
-Without the sheds, Harvest all neither replants nor refertilizes. Farm
-upgrades needs Harvest all, which has the replanting: the sheds aren't
+Without the sheds, nothing replants or refertilizes. Farm
+upgrades needs Harvest all's finders: the sheds aren't
 listed if Harvest all isn't on the disc or found no Item Box stock to
 replant from; with Farm upgrades
-off, Harvest all replants and refertilizes as before, with no shed. It's
+off, Harvest all replants and refertilizes itself, with no shed. It's
 blob code (`blob/farm-upgrades.c`) on calls of the START menu's hook, so it
 goes in with the START menu entry.
 
@@ -151,7 +154,8 @@ Dung's) and price into the table, adds their rows after the builder with its
 helpers, names them for the text calls, and after the purchase of one sets
 its bit in the farm's `+6`: 0x10 the Seed Shed, 0x20 the Fertilizer Shed.
 The bits travel in the game's save. Before the restock call it replants with
-Harvest all's code.
+Harvest all's code (the restock's growing then finds the seed), and Harvest all
+no longer replants on its own where the sheds are on the disc.
 
 ## Bulk combine
 

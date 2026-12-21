@@ -144,7 +144,7 @@ export const site = {
     intro:
       "Playing on PPSSPP? Link the site to it and your hunter comes straight from the game whenever you switch back to this tab, saved or not.",
     setup:
-      "In PPSSPP, turn on Settings → Tools → Developer tools → Allow remote debugger. The first time, the site finds PPSSPP's port by itself (it asks PPSSPP's own server, report.ppsspp.org, then tries the ports PPSSPP can pick from), which can take a few seconds.",
+      "In PPSSPP, turn on Settings → Tools → Developer tools → Allow remote debugger. The first time, the site finds PPSSPP's port by itself (it asks PPSSPP's own server, report.ppsspp.org, then tries the ports PPSSPP can pick from), which can take a few seconds. This needs PPSSPP 1.20.4 or older: PPSSPP 2.0 and later only let web pages from the same computer use the remote debugger.",
     link: "Link to PPSSPP",
     unlink: "Unlink",
     syncNow: "Sync now",
@@ -152,6 +152,9 @@ export const site = {
     searching: "Looking for PPSSPP…",
     linked: (game: string, ago: string) => `Linked to ${game}, synced ${ago}`,
     notFound: "PPSSPP didn't answer. Is it running, with the remote debugger allowed?",
+    refused: "PPSSPP is running, but it won't talk to this page.",
+    refusedHelp:
+      "Since PPSSPP 2.0 (builds from November 2026), the remote debugger turns away every web page that isn't served from the same computer, and this site is one of them. No setting in PPSSPP lets it in. To link, use PPSSPP 1.20.4 or older. Otherwise, load your save file instead: on the Save File page, choose the save PPSSPP wrote (PSP/SAVEDATA).",
     noGame: "PPSSPP is open, but no game is running.",
     otherGame: (game: string) => `PPSSPP is running another game (${game}).`,
     noHunter: "Load a hunter in the game, then come back to this tab.",

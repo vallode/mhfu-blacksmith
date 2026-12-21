@@ -74,6 +74,18 @@ export const COLLISION_SIGNATURE = [
   0x3c020000, 0x0c000000, 0x8c440000, 0xe6000030, 0x2403ffff, 0xa2030034, 0xa2000090,
 ] as const;
 
+/** The global holding the stage's collision, or why it can't be found. */
+export function findStageCollision(vanillaEboot: Buffer): number | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "no code segment";
+  const [collision] = findUnique(vanillaEboot, segment, [COLLISION_SIGNATURE.map(maskWord)]);
+  const at = segmentWords(vanillaEboot, segment);
+  if (collision == null || maskImmediates(at(collision + 8)) !== 0x8c440000) {
+    return "this EBOOT's ground query doesn't match";
+  }
+  return hiLo(at(collision), at(collision + 8));
+}
+
 export interface AreaExitSites {
   externs: Record<string, number>;
   /** Hook 8's call: the main loop's of the scene's draw. */

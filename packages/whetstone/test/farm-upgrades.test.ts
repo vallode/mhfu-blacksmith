@@ -180,13 +180,50 @@ test("without the Seed Shed, Harvest all doesn't replant", () => {
   assert.equal(f.box.get(140), 3);
 });
 
-test("with the Seed Shed alone, Harvest all replants but spends no fertilizer", () => {
+test("with the Seed Shed, Harvest all leaves the row bare, to sow another crop, and the restock replants it", () => {
+  const f = upgrades();
+  f.facilities(SEED_BIT | FERTILIZER_BIT);
+  f.box.set(140, 3);
+  f.box.set(DUNG, 3);
+  grown(f);
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 0, "not replanted where it can't be dug up");
+  assert.equal(f.fertiliser(0), 0);
+  assert.equal(f.box.get(140), 3);
+  assert.equal(f.box.get(DUNG), 3);
+  // Left alone, the restock sows its last seed and fertilizer, and the row grows.
+  f.menu.restock();
+  assert.deepEqual(f.menu.restocked, [[140, 0, 0]], "the restock found the seed in");
+  assert.equal(f.box.get(140), 2);
+  assert.equal(f.fertiliser(0), 2);
+  assert.equal(f.box.get(DUNG), 2);
+});
+
+test("a row Harvest all emptied can be sown with another crop, which the restock then keeps", () => {
+  const f = upgrades();
+  f.facilities(SEED_BIT);
+  f.box.set(140, 3);
+  f.box.set(145, 3);
+  grown(f);
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 0);
+  // The field screen sows the row, as the game's plant call does.
+  f.seed(0, 145);
+  f.pad();
+  f.menu.restock();
+  assert.equal(f.seed(0), 145);
+  assert.equal(f.box.get(140), 3, "the old seed stays in the box");
+  assert.equal(f.box.get(145), 3, "a row already sown takes no seed");
+});
+
+test("with the Seed Shed alone, the restock replants but spends no fertilizer", () => {
   const f = upgrades();
   f.facilities(SEED_BIT);
   f.box.set(140, 3);
   f.box.set(DUNG, 3);
   grown(f);
   f.prompt(TRIANGLE);
+  f.menu.restock();
   assert.equal(f.seed(0), 140);
   assert.equal(f.box.get(140), 2);
   assert.equal(f.fertiliser(0), 0);
@@ -196,18 +233,7 @@ test("with the Seed Shed alone, Harvest all replants but spends no fertilizer", 
   f.pad();
   f.plot(0, [[141, 2]]);
   f.prompt(TRIANGLE);
-  assert.equal(f.fertiliser(0), 2);
-  assert.equal(f.box.get(DUNG), 2);
-});
-
-test("with both sheds, Harvest all replants and refertilizes", () => {
-  const f = upgrades();
-  f.facilities(SEED_BIT | FERTILIZER_BIT);
-  f.box.set(140, 3);
-  f.box.set(DUNG, 3);
-  grown(f);
-  f.prompt(TRIANGLE);
-  assert.equal(f.seed(0), 140);
+  f.menu.restock();
   assert.equal(f.fertiliser(0), 2);
   assert.equal(f.box.get(DUNG), 2);
 });

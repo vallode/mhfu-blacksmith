@@ -139,7 +139,7 @@ export const site: Messages["site"] = {
     intro:
       "¿Juegas en PPSSPP? Enlaza el sitio con él y tu cazador llega directamente del juego cada vez que vuelves a esta pestaña, hayas guardado o no.",
     setup:
-      "En PPSSPP, activa Ajustes → Herramientas → Herramientas de desarrollo → Permitir depurador remoto. La primera vez, el sitio encuentra el puerto de PPSSPP por sí solo (pregunta al servidor de PPSSPP, report.ppsspp.org, y luego prueba los puertos que PPSSPP puede elegir), lo que puede tardar unos segundos.",
+      "En PPSSPP, activa Ajustes → Herramientas → Herramientas de desarrollo → Permitir depurador remoto. La primera vez, el sitio encuentra el puerto de PPSSPP por sí solo (pregunta al servidor de PPSSPP, report.ppsspp.org, y luego prueba los puertos que PPSSPP puede elegir), lo que puede tardar unos segundos. Hace falta PPSSPP 1.20.4 o anterior: PPSSPP 2.0 y posteriores solo permiten usar el depurador remoto a páginas web del mismo ordenador.",
     link: "Enlazar con PPSSPP",
     unlink: "Desenlazar",
     syncNow: "Sincronizar",
@@ -147,6 +147,9 @@ export const site: Messages["site"] = {
     searching: "Buscando PPSSPP…",
     linked: (game: string, ago: string) => `Enlazado con ${game}, sincronizado ${ago}`,
     notFound: "PPSSPP no responde. ¿Está abierto y con el depurador remoto permitido?",
+    refused: "PPSSPP está abierto, pero no habla con esta página.",
+    refusedHelp:
+      "Desde PPSSPP 2.0 (versiones de noviembre de 2026), el depurador remoto rechaza toda página web que no se sirva desde el mismo ordenador, y este sitio es una de ellas. Ningún ajuste de PPSSPP la deja entrar. Para enlazar, usa PPSSPP 1.20.4 o anterior. Si no, carga tu archivo de guardado: en la página Archivo de guardado, elige el que PPSSPP escribió (PSP/SAVEDATA).",
     noGame: "PPSSPP está abierto, pero sin ningún juego.",
     otherGame: (game: string) => `PPSSPP está ejecutando otro juego (${game}).`,
     noHunter: "Carga un cazador en el juego y vuelve a esta pestaña.",
