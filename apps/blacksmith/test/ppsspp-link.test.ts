@@ -5,10 +5,20 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { before, test } from "node:test";
 import type { WorkerResult } from "../src/hooks/useSaveWorker";
-import { HUNTER_SIZE, findHunters, looksLikeHunter, regionForGame } from "../src/lib/ppsspp-link";
+import {
+  HUNTER_SIZE,
+  PpssppDebugger,
+  answersHttp,
+  findHunters,
+  firstAnsweringPort,
+  looksLikeHunter,
+  regionForGame,
+} from "../src/lib/ppsspp-link";
 
 const root = path.resolve(__dirname, "..");
 const SAVE = path.join(root, "test/fixtures/MHP2NDG.BIN");
@@ -94,4 +104,26 @@ test("regionForGame", () => {
   assert.equal(regionForGame("ULJM05500"), "jp");
   assert.equal(regionForGame("ULES01213"), "us");
   assert.equal(regionForGame("ULUS10391"), "us");
+});
+
+// PPSSPP 2.0's debugger answers 403 to a page whose Origin isn't this machine
+// (see `answersHttp`): the browser shows that as a connection that won't open,
+// so the link tells it from "PPSSPP isn't running" by whether HTTP answers.
+test("a debugger that turns the page away still answers HTTP; a closed port doesn't", async () => {
+  const server = http.createServer((_req, res) => res.writeHead(200).end("listing"));
+  server.on("upgrade", (_req, socket) => {
+    socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 19\r\n\r\nOrigin not allowed.");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    await assert.rejects(PpssppDebugger.open(port, 1000));
+    assert.equal(await answersHttp(port), true);
+    assert.equal(await firstAnsweringPort([1, port]), port);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.equal(await answersHttp(port, 500), false);
+  assert.equal(await firstAnsweringPort([port]), null);
 });
