@@ -38,6 +38,8 @@
 __attribute__((weak)) extern u8 *const rf_party_save[];    /* the save: u8 own place at +0x28, a record a place */
 __attribute__((weak)) extern u8 *const rf_party_players[]; /* the players, as unit(players, place) takes them */
 __attribute__((weak)) extern const u8 rf_party_unit[];     /* unit(players, place): a place's unit, or 0 */
+#define PLATE_FIRST_Y 56 /* the hunter's plate; the next ones PLATE_STEP lower */
+#define PLATE_H 16
 #define PLATE_STEP 20
 #define PLATES_UNDER 2 /* the plates GAUGE_Y is under */
 #define PLATE_GAP 4    /* pixels between the last plate and the first gauge */
@@ -46,6 +48,13 @@ __attribute__((weak)) extern const u8 rf_party_unit[];     /* unit(players, plac
 #define PARTY_RECORDS 0x30 /* u8: nonzero while a player is in the place */
 #define PARTY_RECORD_BYTES 0x8c
 #define HUD_PLATES_HIDDEN 0x20
+
+/* Whether the party's place k has a name plate: its unit is active and is a player or a Comrade. */
+static int gauge_plate_at(const u8 *save, u8 *players, u32 k) {
+  const u8 *u = (const u8 *)rf_call8(rf_party_unit, (u32)players, k, 0, 0, 0, 0, 0, 0);
+  if (!u || !(u[UNIT_FLAGS] & 1)) return 0;
+  return save[PARTY_RECORDS + k * PARTY_RECORD_BYTES] || u[UNIT_TYPE] == TYPE_COMRADE;
+}
 
 /* How many name plates the game draws this frame, as its routine counts them. */
 static u32 gauge_plates(const u8 *hud) {
@@ -57,10 +66,25 @@ static u32 gauge_plates(const u8 *hud) {
   const u32 own = save[PARTY_OWN];
   u32 n = 1;
   for (u32 k = 0; k < PARTY_PLACES; k++) {
-    if (k == own) continue;
-    const u8 *u = (const u8 *)rf_call8(rf_party_unit, (u32)players, k, 0, 0, 0, 0, 0, 0);
-    if (!u || !(u[UNIT_FLAGS] & 1)) continue;
-    if (save[PARTY_RECORDS + k * PARTY_RECORD_BYTES] || u[UNIT_TYPE] == TYPE_COMRADE) n++;
+    if (k != own && gauge_plate_at(save, players, k)) n++;
+  }
+  return n;
+}
+
+/*
+ * Which plate, counting the hunter's as 0, the party's place `place` has: the plates
+ * before it are the places under it, the hunter's own left out. Without the plates' code
+ * it is the place itself (the hunter's own is 0 solo).
+ */
+__attribute__((unused)) static u32 gauge_plate_of(u32 place) {
+  if (!rf_party_save || !rf_party_players || !rf_party_unit) return place;
+  const u8 *save = *rf_party_save;
+  u8 *players = *rf_party_players;
+  if (!save || !players) return place;
+  const u32 own = save[PARTY_OWN];
+  u32 n = 1;
+  for (u32 k = 0; k < place && k < PARTY_PLACES; k++) {
+    if (k != own && gauge_plate_at(save, players, k)) n++;
   }
   return n;
 }
