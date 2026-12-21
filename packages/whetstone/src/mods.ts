@@ -488,6 +488,8 @@ export const CALL_ORDER = [
   areaExits,
   // wounds.c knows it by its target too: the same call.
   monsterWounds,
+  // hitboxes.c knows it by its target too: the same call.
+  attackHitboxes,
   // No calls.
   smallHits,
   // horn.c knows its calls by their target.

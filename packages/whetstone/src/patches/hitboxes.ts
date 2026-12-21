@@ -1,8 +1,9 @@
 /**
  * Attack hitboxes (`hud.attackHitboxes`): every monster attack that can hit
- * right now, its shapes filled in translucent red over the scene by blob code
- * (`blob/hitboxes.c`) on the code loader's HUD hook (`game-hooks.ts`). This
- * finds the game's addresses the blob reads and calls, per disc.
+ * right now leaves a red footprint on the ground under it, fading behind it
+ * as a trail, drawn by blob code (`blob/hitboxes.c`) from the code loader's
+ * quest frame hook (`game-hooks.ts`) and the scene's draw. This finds the
+ * game's addresses the blob reads and calls, per disc.
  *
  * What the game does (EU addresses; found statically and checked on
  * savestates of a Yian Kut-Ku fight):
@@ -26,12 +27,14 @@
  *   and the 3D projection at `+0xC00` (which the draw loop, EU 0x0884BB58,
  *   sends to the GE). The GE's own view matrix is the identity: the game
  *   folds the view into every model's world matrix.
- * - The HUD's translucent fill, `fill(hud, x, y, w, h, r, g, b, alpha)` (EU
- *   0x0882D8DC; the Hunter's Pact shades the screen with it), draws an RGBA
- *   rectangle in its current layer. The blob fills each shape's outline on
- *   screen with it, in strips 2 pixels tall, clipped to the screen first
- *   (coordinates are u16). The HUD also has an opaque line routine (EU
- *   0x0882DAC0, 5551 colour), tried first: outlines read as too loud.
+ * - The footprints lie on the stage's floor collision, as the area exit
+ *   glow's do (`area-exits.ts`, `blob/floor.h`), and are drawn in the 3D
+ *   scene by an object of the blob's after all the ground, on the scene's
+ *   draw (hook 8's call, `silhouette.ts`). Before them the overlay filled
+ *   each shape's outline on screen with the HUD's translucent fill (EU
+ *   0x0882D8DC) in 2-pixel strips: overlapping shapes stacked up nearly
+ *   opaque, and the strips' steps were blocky at an emulator's higher
+ *   resolutions.
  *
  * Every address is found by code signature, which match the EU and JP
  * (FUC) discs. The blob only reads game state.
@@ -39,10 +42,19 @@
 import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { HITBOXES_OBJECTS } from "../blob/hitboxes-object.js";
-import type { LoaderFeature } from "../mods.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
-import { FILL_SIGNATURE } from "./hud-text.js";
-import { findUnique, hiLo, maskWord, type Segment, word, segmentWords } from "./mips.js";
+import { COLLISION_SIGNATURE } from "./area-exits.js";
+import { prepareSilhouette } from "./silhouette.js";
+import {
+  findUnique,
+  hiLo,
+  maskImmediates,
+  maskWord,
+  type Segment,
+  word,
+  segmentWords,
+} from "./mips.js";
 
 /** The attack list's offset in the pool. */
 const ATTACK_LIST = 0x502c;
@@ -60,8 +72,6 @@ const PROJECTION_WORDS: readonly [number, number][] = [
   [0x1c, 0x3c023e00], // lui v0, 0x3E00: the projection command
   [0x38, 0x8f240c00], // lw a0, 0xC00(t9): its first float
 ];
-/** The camera's look-at into the renderer: `jal lookAt; addiu a0,s3,0xBC0; addiu v1,s3,0xB80; addiu a0,s3,0xC80`. */
-export const VIEW_SIGNATURE = [0x0c000000, 0x26640bc0, 0x26630b80, 0x26640c80];
 /**
  * `game_sub` placing a shape on its owner's joint (EU 0x09C37798), masked:
  * joint × 0x250 by shifts, `+0xD0`, the scale at `+0x220`. The blob places
@@ -119,7 +129,7 @@ export function findRendererGlobal(vanillaEboot: Buffer, segment: Segment): numb
   return hiLo(at32(projection + 0x0c), at32(projection + 0x10));
 }
 
-/** The blob's externs for attack hitboxes, or why they can't be found. */
+/** The blob's externs and its hook 8 call for attack hitboxes, or why they can't be found. */
 export function findHitboxExterns(
   vanillaEboot: Buffer,
   segment: Segment,
@@ -127,18 +137,20 @@ export function findHitboxExterns(
   ovl: OvlFile,
   gameSub: Buffer,
   on: boolean,
-): Record<string, number> | string {
-  const [projection, view, fill] = findUnique(vanillaEboot, segment, [
+): { externs: Record<string, number>; calls: LoaderCall[] } | string {
+  const [projection, collision] = findUnique(vanillaEboot, segment, [
     PROJECTION_SIGNATURE,
-    VIEW_SIGNATURE,
-    FILL_SIGNATURE.map(maskWord),
+    COLLISION_SIGNATURE.map(maskWord),
   ]);
   const at32 = segmentWords(vanillaEboot, segment);
   if (projection == null || PROJECTION_WORDS.some(([k, w]) => at32(projection + k) !== w)) {
     return "this EBOOT's projection code doesn't match";
   }
-  if (view == null) return "this EBOOT's camera code doesn't match";
-  if (fill == null) return "this EBOOT's HUD fill code doesn't match";
+  if (collision == null || maskImmediates(at32(collision + 8)) !== 0x8c440000) {
+    return "this EBOOT's ground query doesn't match";
+  }
+  const scene = prepareSilhouette(vanillaEboot, "off");
+  if (typeof scene === "string") return scene;
 
   const places = findInOverlay(gameSub, PLACE_SIGNATURE);
   if (places.length !== 1 || PLACE_WORDS.some(([k, w]) => word(gameSub, places[0]! + k) !== w)) {
@@ -150,13 +162,18 @@ export function findHitboxExterns(
   const monsters = findMonsterExterns(gameTask, ovl);
   if (typeof monsters === "string") return monsters;
   return {
-    rf_game_task: monsters.rf_game_task!,
-    rf_monsters: monsters.rf_monsters!,
-    rf_attacks: [...pools][0]!,
-    rf_camera: hiLo(at32(projection + 0x0c), at32(projection + 0x10)),
-    rf_fill: fill,
-    // Off or on, + 1: an extern's address is never 0 (`blob/hitboxes.c`).
-    rf_hitboxes_mode: on ? 2 : 1,
+    externs: {
+      rf_game_task: monsters.rf_game_task!,
+      rf_monsters: monsters.rf_monsters!,
+      rf_attacks: [...pools][0]!,
+      rf_camera: hiLo(at32(projection + 0x0c), at32(projection + 0x10)),
+      rf_hitboxes_list: scene.externs.rf_silhouette_list!,
+      rf_hitboxes_draw: scene.externs.rf_silhouette_draw!,
+      rf_hitboxes_collision: hiLo(at32(collision), at32(collision + 8)),
+      // Off or on, + 1: an extern's address is never 0 (`blob/hitboxes.c`).
+      rf_hitboxes_mode: on ? 2 : 1,
+    },
+    calls: scene.calls,
   };
 }
 
@@ -169,7 +186,7 @@ export const attackHitboxes: LoaderFeature = {
   prepare: ({ game, settings, sites }) => {
     if (typeof sites === "string") return sites;
     const { ovl } = game.gameTask;
-    const externs = findHitboxExterns(
+    const found = findHitboxExterns(
       game.eboot!,
       sites.segment,
       ovl.reader.buf,
@@ -177,6 +194,6 @@ export const attackHitboxes: LoaderFeature = {
       game.gameSub.ovl.reader.buf,
       settings["hud.attackHitboxes"],
     );
-    return typeof externs === "string" ? externs : { objects: hitboxObjects(), externs };
+    return typeof found === "string" ? found : { objects: hitboxObjects(), ...found };
   },
 };
