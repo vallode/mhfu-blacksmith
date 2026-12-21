@@ -227,7 +227,8 @@ have the one the disc doesn't. Menus, prompts and talking to people swap; the
 hunter's actions (attacks, rolls, gathering, carving, the Supply Box, the item
 bar) keep the disc's buttons. It can be switched in game from the START
 menu's Whetstone entry and is off unless the disc's option or the save says
-otherwise.
+otherwise. It runs from boot, the title menu, Options, Download and Install
+included, with the disc's option until a save is loaded and the save's after.
 
 - The game has no setting for it. Each menu and prompt tests the pad's bits
   with an immediate (`andi v0, v1, 0x4000` for × on EU and US, `0x2000` for
@@ -239,11 +240,14 @@ otherwise.
   lists those tests (generated): every instruction with an immediate holding
   one of the two bits (`andi`, `ori`, `xori`, `addiu` from `$zero`), lined up
   with the other disc's by the code around it, where the other disc's has the
-  bits traded. Each disc has 676: 261 in the EBOOT, 262 in `lobby_task` (the
+  bits traded. An EU or US disc has 739: 261 in the EBOOT, 262 in `lobby_task` (the
   town, talking to people included), 40 in `game_sub`, 8 in `game_task`
-  (against its 67 the two discs share, the hunter's), 29 in `edit_task` and
-  76 in `arcade_task`. EU and US have them at the same offsets, and JP and
-  FUComplete likewise. The title screen's (`demo_task`) are left out.
+  (against its 67 the two discs share, the hunter's), 29 in `edit_task`, 76 in
+  `arcade_task` and the title's overlays: 7 in `demo_task` (Press START, the
+  Game Menu and, on EU, the boot notice), 3 in `option_task`, 34 in
+  `download_task` and 19 in `install_task`; a JP or FUComplete disc has 737
+  (6 and 2 in the first two). EU and US have them at the same offsets, and JP
+  and FUComplete likewise.
 - The blob gets each site's address and which button the disc has in it
   (`rf_swap_sites`, about 1.4 KB: a file's first address, then two bytes a
   site). On the pad hook, every frame before the game reads the pad, it
@@ -271,8 +275,11 @@ otherwise.
   of the faces (`system/demo.tmh`) isn't in that texture and stays as it is.
 - Training and tips text that names ○ or × for an action shows the traded icon.
 - The setting is in the save, and the blob registers its hooks once a save is
-  loaded (`rf_init` returns early on `RF_BOOT`), so the swap starts then: the
-  boot notice and the title screen have the disc's own buttons.
+  loaded (`rf_init` returns early on `RF_BOOT`), except this one's pad
+  callback, which `rf_init` registers at boot too: until a save is loaded
+  (`rf_save_data()` is 0) it follows the disc's option, and the title menu,
+  Options, Download and Install, which are all before the save, swap with it.
+  The save's choice takes over when it loads.
 
 ## Colour-blind mode
 

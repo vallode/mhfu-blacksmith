@@ -137,6 +137,16 @@ static void frame(u8 *ctrl) {
   }
 }
 
+/*
+ * At boot, before a save (runtime.c): the icons follow the build's choice, and the swap's, as
+ * the pad callbacks of Swap X and O do, so a prompt before the save is loaded draws the button
+ * that works.
+ */
+void rf_button_icons_boot(void) {
+  sheet = 0;
+  rf_on(RF_HOOK_PAD, frame);
+}
+
 void rf_button_icons_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;

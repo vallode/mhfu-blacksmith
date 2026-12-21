@@ -16,8 +16,12 @@
  * By disc family (`eu`: EU and US, whose code is at the same offsets; `jp`:
  * JP and FUComplete, likewise), then by file: the sites' offsets in the
  * file, in words, each as the base-36 difference from the one before it.
- * The EBOOT's are offsets in the ELF file. The title screen's (`demo_task`)
- * are left out: the swap starts once a save is loaded.
+ * The EBOOT's are offsets in the ELF file. The title's overlays (`demo_task`,
+ * `option_task`, `download_task`, `install_task`) are here too: the swap runs from
+ * boot, with the build's setting until a save is loaded. A few sites are in one
+ * disc's overlay only (the EU boot notice's confirm in `demo_task`, and a second
+ * test of Options' back in `option_task`); they're the EU release's own, and
+ * trade like the rest.
  */
 export const SWAP_SITE_FILES = [
   "EBOOT.BIN",
@@ -26,6 +30,10 @@ export const SWAP_SITE_FILES = [
   "lobby_task.ovl",
   "edit_task.ovl",
   "arcade_task.ovl",
+  "demo_task.ovl",
+  "option_task.ovl",
+  "download_task.ovl",
+  "install_task.ovl",
 ] as const;
 
 export type SwapSiteFile = (typeof SWAP_SITE_FILES)[number];
@@ -42,6 +50,11 @@ export const SWAP_SITES: Readonly<Record<"eu" | "jp", Readonly<Record<SwapSiteFi
     "edit_task.ovl": "2p m d5 2 26 i 2 20 2 28 2 bu 2 1r 5o 2 1q 4c 2 18 cq by 5 3 2 2t2 16 4z 2",
     "arcade_task.ovl":
       "nk o 42 2 3 5j 9w 2 9y 3t p ca n 7i 3s 2 6k t 6j 1v 7p q 70 3u 2f 79 i 4s 1l t 7f 88 22 3 79 t 5i 58 r 62 p 67 1c 4 45 2l 7a 3a 3l p 5y 58 2 58 2n 6j 2 6u 14 2 49 49 q 3f 3h t 2e 1h 4 4o 1m 2 5j 14 2 3vq",
+    "demo_task.ovl": "k4 51 21 3i 9j p7 2",
+    "option_task.ovl": "69 2 r",
+    "download_task.ovl":
+      "a19 3gx i 58 33 70 5 1k 3f f 7 9 13 k7 7c 1m 16 3j 2 b5 2w 1q a8 1b8 eh 39 2nj f njp j o d2 4h u",
+    "install_task.ovl": "43 2 3f i 2 4b 1p 8r 2 i 1v x 1a 2 i jk 2 i 2x",
   },
   jp: {
     "EBOOT.BIN":
@@ -54,5 +67,19 @@ export const SWAP_SITES: Readonly<Record<"eu" | "jp", Readonly<Record<SwapSiteFi
     "edit_task.ovl": "2o m cm 2 26 i 2 20 2 28 2 bu 2 1r 5o 2 1q 4c 2 18 cq by 5 3 2 2t2 16 4z 2",
     "arcade_task.ovl":
       "na o 42 2 3 5j 9w 2 9y 3t p ca n 7i 3s 2 6k t 6j 1v 7p q 70 3u 2f 79 i 4s 1l t 7f 88 22 3 79 t 5i 58 r 62 p 67 1c 4 45 2l 7a 3a 3l p 5y 58 2 58 2n 6j 2 6u 14 2 49 49 q 3f 3h t 2e 1h 4 4o 1m 2 5j 14 2 3vk",
+    "demo_task.ovl": "fk 51 21 3i 98 2",
+    "option_task.ovl": "5u 2",
+    "download_task.ovl":
+      "gab 3gx i 58 33 70 5 1k 3f f 7 9 13 k7 7c 1m 16 3j 2 b5 2w 1q a8 1b8 eh 39 2nj f n4l j o d2 4e u",
+    "install_task.ovl": "43 2 3f i 2 4b 1p 8r 2 i 1v x 1a 2 i j4 2 i 2x",
   },
+};
+
+/**
+ * What a US disc has differently from `eu`: its title menu (`demo_task`) has the
+ * same seven tests, at other offsets (a US disc has no language choice, and
+ * loads its overlays 0x100 higher).
+ */
+export const SWAP_SITES_US: Readonly<Partial<Record<SwapSiteFile, string>>> = {
+  "demo_task.ovl": "iq 51 21 3i 9j p7 2",
 };

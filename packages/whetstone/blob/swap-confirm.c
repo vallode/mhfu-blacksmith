@@ -23,6 +23,10 @@
  * sceKernelIcacheInvalidateAll, which PPSSPP before 2.0 takes as "drop the blocks whose words
  * changed": it doesn't put the game's words back over its own.
  *
+ * The pad callback is registered at boot too (runtime.c's rf_init), when there is no save:
+ * the title menu, Options, Download and Install come before it, and follow the build's choice
+ * (`rf_swap_confirm`) until the save's is known. The save load registers it again.
+ *
  * Whetstone's own menus follow through rf_swap_mask (runtime.c). The icons the game draws
  * for the two buttons (text's ~B00 and ~B01, the HUD's) are cells of one texture, which
  * button-icons.c rewrites with the circle and cross cells traded while this is on
@@ -48,8 +52,8 @@ void sceKernelIcacheInvalidateAll(void);
 
 #define CHOICES 2
 #define SKIP 0x7fffu
-/* The files a table has room for: there are six. */
-#define GROUPS 8
+/* The files a table has room for: there are ten. */
+#define GROUPS 12
 
 static const char *const names[CHOICES] = {"OFF", "ON"};
 
@@ -184,6 +188,8 @@ void rf_swap_confirm_init(u32 reason, u8 *save) {
   (void)save;
   /* What PPSSPP compiled before this, the EBOOT's above all, isn't known. */
   for (u32 g = 0; g < GROUPS; g++) settled[g] = 0;
+  /* A pass at boot traded words if the build has this on, which this load of the file doesn't remember. */
+  written = (u32)rf_swap_confirm == 2;
   rf_on(RF_HOOK_PAD, pad);
 }
 
