@@ -430,6 +430,8 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
     rf_menu_back: 0x2000,
     rf_sound: 0x08883988,
     rf_sound_object: 0x08a62d8c,
+    rf_hud_sprite: 0x0882c000,
+    rf_hud_sprites: 0x089391a8,
   };
   const prompt = (size: number) => {
     const g = game(true, 0, size, { objects: questEndObjects(), externs });
@@ -444,13 +446,16 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
       return 0;
     };
     const drawn: number[][][] = [];
-    cpu.native.set(externs.rf_window, () =>
-      nested(() => {
-        const b = block(cpu, FRAME);
-        b.link();
-        drawn.push(b.drawn());
-      }),
-    );
+    // The window (the question's) and the HUD's sprites (the prompt's strip) each draw a block.
+    for (const routine of [externs.rf_window, externs.rf_hud_sprite]) {
+      cpu.native.set(routine, () =>
+        nested(() => {
+          const b = block(cpu, FRAME);
+          b.link();
+          drawn.push(b.drawn());
+        }),
+      );
+    }
     let queued = 0;
     cpu.native.set(externs.rf_print, () => {
       const at = TEXTS + 12 * (1 + queued++);
@@ -474,7 +479,7 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
     return { drawn, queued, texts };
   };
   const full = prompt(0);
-  assert.deepEqual(full.drawn, [FRAME]);
+  assert.deepEqual(full.drawn, [FRAME, FRAME, FRAME], "the strip's two caps and its middle");
   assert.equal(full.queued, 2);
   for (const size of [1, 2]) assert.deepEqual(prompt(size), full, `${HUD_SIZES[size]}%`);
 });
