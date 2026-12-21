@@ -1,9 +1,10 @@
 /**
  * Farm upgrades (`farm.upgrades`): the farm's Renovate list (Pokke Points,
  * at the farm's Felyne) gets two rows, the Seed Shed and the Fertilizer
- * Shed. Harvest all (`blob/harvest.c`) replants and refertilizes the field
- * only with them built, and with the Seed Shed the farm's restock after a
- * quest replants too. The Fertilizer Shed is listed locked until the Seed
+ * Shed. With the Seed Shed built the farm's restock after a quest replants
+ * the field's emptied rows (Harvest all, `blob/harvest.c`, leaves them bare:
+ * a row replanted at once couldn't be dug up for another crop), and with the
+ * Fertilizer Shed it refertilizes them. The Fertilizer Shed is listed locked until the Seed
  * Shed is built, and neither is listed when Harvest all isn't on the disc or
  * found no Item Box stock, as they'd do nothing. The blob code is `blob/farm-upgrades.c`, on calls of
  * hook 8; this finds them per disc.
@@ -228,7 +229,7 @@ export const farmUpgrades: LoaderFeature = {
       report: {
         title: "Farm upgrades",
         notes: [
-          "The farm's Renovate list gets a Seed Shed (1500 pts) and a Fertilizer Shed (2500 pts). With the Seed Shed, Harvest all replants each emptied field row with its last seed from the Item Box, and so does the farm's restock after each quest; with the Fertilizer Shed, each replanted row gets its last fertilizer from the box too.",
+          "The farm's Renovate list gets a Seed Shed (1500 pts) and a Fertilizer Shed (2500 pts). With the Seed Shed, the farm's restock after each quest replants each emptied field row with its last seed from the Item Box; with the Fertilizer Shed, each replanted row gets its last fertilizer from the box too.",
         ],
         lines: [],
         summary: "Farm upgrades: Seed Shed and Fertilizer Shed",
