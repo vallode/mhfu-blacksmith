@@ -11,6 +11,9 @@
  * wants the query's trees and one more. A tree's levels are tried weakest
  * first, and the first that no set reaches ends the tree: a stronger one
  * needs more points.
+ *
+ * bonusSkills asks the same of one result's armor: which skills its free
+ * slots could add (re-gemming the set, as the checks do before searching).
  * Pure and synchronous, like set-search.ts; the page runs it in the worker.
  */
 import { DecoSolver, type SolverBin } from "./deco-solver";
@@ -77,20 +80,28 @@ export function reachCandidates(
     .filter((c) => c.levels.length > 0);
 }
 
-/** What doesn't change between checks of one query. */
-interface CheckContext {
+/** What re-gemming a set under one query's options needs (see regems). */
+interface GemContext {
+  /** The decorations the query's quest progress allows. */
   decorations: Deco[];
   limits: Map<string, number>;
+}
+
+/** What doesn't change between checks of one query. */
+interface CheckContext extends GemContext {
   /** The searches' setup, for skills that include the query's. */
   base: SearchBase;
 }
 
-function checkContext(data: SearchData, query: SearchQuery): CheckContext {
+function gemContext(data: SearchData, query: SearchQuery): GemContext {
   return {
     decorations: data.decorations.filter((d) => canMake(d.reach, query.progress ?? null)),
     limits: badSkillLimits(data.trees),
-    base: searchBase(data, query),
   };
+}
+
+function checkContext(data: SearchData, query: SearchQuery): CheckContext {
+  return { ...gemContext(data, query), base: searchBase(data, query) };
 }
 
 /**
@@ -100,7 +111,7 @@ function checkContext(data: SearchData, query: SearchQuery): CheckContext {
 function regems(
   data: SearchData,
   query: SearchQuery,
-  ctx: CheckContext,
+  ctx: GemContext,
   pieces: Piece[],
   skills: string[],
 ): boolean {
@@ -204,4 +215,46 @@ export function reachableSkills(
     options.onTree?.(reach, i + 1, candidates.length);
   });
   return { base: "ok", trees };
+}
+
+/** A skill a set's armor could also activate (see bonusSkills). */
+export interface BonusSkill {
+  tree: string;
+  /** The strongest level within reach, by activation name. */
+  skill: string;
+}
+
+/**
+ * The skills one set (`pieces`, a result's armor) could also activate, one at
+ * a time, along with the query's skills: more decorations in its free slots
+ * (the ones it has may move between pieces, and a decoration still fits in
+ * one piece's slots). Under the query's options: its weapon slots, quest
+ * progress (which decorations can be made) and bad skills. Per tree, the
+ * strongest level within reach; `totals`, the set's points as it stands,
+ * leaves out the levels it already activates. Exact (the decoration solver),
+ * so meant for the set on show, not every result.
+ */
+export function bonusSkills(
+  data: SearchData,
+  query: SearchQuery,
+  pieces: Piece[],
+  totals: Record<string, number>,
+): BonusSkill[] {
+  const ctx = gemContext(data, query);
+  const bonus: BonusSkill[] = [];
+  for (const tree of data.trees) {
+    if (tree.tree === TORSO_UP_TREE) continue;
+    const levels = levelsAbove(tree, Math.max(0, totals[tree.tree] ?? 0));
+    if (levels.length === 0) continue;
+    // The wanted skills, with this tree's (if any) replaced by the level tried.
+    const others = query.skills.filter((n) => !tree.skills.some((s) => s.name === n));
+    let best: string | null = null;
+    // Weakest first: a stronger level needs more points.
+    for (const level of levels) {
+      if (!regems(data, query, ctx, pieces, [...others, level.name])) break;
+      best = level.name;
+    }
+    if (best) bonus.push({ tree: tree.tree, skill: best });
+  }
+  return bonus;
 }

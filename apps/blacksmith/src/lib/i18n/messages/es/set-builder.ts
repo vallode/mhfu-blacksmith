@@ -200,6 +200,7 @@ export const setBuilder: Messages["setBuilder"] = {
     nextSet: "Conjunto siguiente",
     // Short, so the set bar fits a phone beside the edit icon and "60/60".
     setNumber: (n: number) => `Conj. ${n}`,
+    variantNumber: (set: number, variant: number) => `Conj. ${set}, variante ${variant}`,
     pieceLabel: (slot: string, name: string) => `${slot}: ${name}. Cambiar`,
     emptyLabel: (slot: string) => `${slot}: vacío. Elegir una pieza`,
     choose: "- Elegir -",
@@ -255,6 +256,18 @@ export const setBuilder: Messages["setBuilder"] = {
       total === 0 ? "Sin ranuras" : `${used} de ${total} ranuras usadas`,
     otherPiece: (slot: string) => `Otras piezas: ${slot}`,
     otherPieceNote: "Elige una para usarla en todos los conjuntos: la búsqueda se repite con ella.",
+    variants: (n: number) => `${n} ${s(n, "variante", "variantes")}`,
+    variantsNote: "El mismo conjunto con una pieza cambiada. Elige uno para verlo.",
+    variantRow: (slot: string, name: string) => `${slot}: ${name}`,
+    bonusTitle: "También podría activar",
+    bonusNote:
+      "De una en una, con adornos en sus ranuras libres. Toca una para buscar también con ella.",
+    bonusChecking: "Comprobando sus ranuras libres…",
+    bonusNone: "Sus ranuras no dan para otra habilidad.",
+    bonusFailed: "No se pudieron comprobar sus ranuras libres.",
+    bonusAdd: (skill: string) => `Añadir ${skill} a tus habilidades y buscar de nuevo`,
+    bonusMore: (n: number) => `+${n} más`,
+    bonusFewer: "Ver menos",
   },
 
   weapons: {

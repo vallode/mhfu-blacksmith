@@ -23,6 +23,7 @@ import { useSave } from "@/context/SaveContext";
 import { useToast } from "@/context/ToastContext";
 import { useSetSearch, type SetSearchError } from "@/hooks/useSetSearch";
 import type { ArmorRank, ArmorSlot } from "@/lib/constants";
+import { useBonusSkills } from "@/hooks/useBonusSkills";
 import { useSkillReach } from "@/hooks/useSkillReach";
 import { cn } from "@/lib/cn";
 import { useEquipmentIds } from "@/lib/equipment";
@@ -67,6 +68,7 @@ import {
   type Piece,
   type SearchQuery,
 } from "@/lib/set-search";
+import { groupVariants, membersOf, placeOf } from "@/lib/set-variants";
 import {
   menuRow,
   pressable,
@@ -350,9 +352,30 @@ export default function SetBuilderClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restored, data]);
 
-  const sets = result?.sets ?? [];
-  const set = sets[Math.min(index, sets.length - 1)] ?? null;
-  const step = (by: 1 | -1) => setIndex((index + by + sets.length) % sets.length);
+  const sets = useMemo(() => result?.sets ?? [], [result]);
+  const shownIndex = Math.min(index, sets.length - 1);
+  const set = sets[shownIndex] ?? null;
+  // Sets that differ from a better one in one piece fold under it: the
+  // arrows step from group to group, landing on each group's leader.
+  const groups = useMemo(() => groupVariants(sets), [sets]);
+  const place = placeOf(groups, shownIndex) ?? { group: 0, member: 0 };
+  const group = groups[place.group];
+  const step = (by: 1 | -1) =>
+    setIndex(groups[(place.group + by + groups.length) % groups.length].leader);
+  const bonus = useBonusSkills(data, searched, set, !searching);
+  // A skill from a result's free slots: the search behind the results again,
+  // with it in place of its tree's wanted level (like changePieces).
+  const addSkill = (name: string) => {
+    if (!data || !searched) return;
+    const tree = data.trees.find((tr) => tr.skills.some((sk) => sk.name === name));
+    const skills = [
+      ...searched.skills.filter((n) => !tree?.skills.some((sk) => sk.name === n)),
+      name,
+    ];
+    setForm((f) => ({ ...f, skills }));
+    if (searching) cancel();
+    search({ ...searched, skills });
+  };
 
   // The set in the editor. Its hunter type and sex are the form's: changing
   // them in the form changes the set's, and opening a set sets the form's.
@@ -831,9 +854,20 @@ export default function SetBuilderClient() {
                     <div className="flex flex-col gap-[1.3rem]">
                       <ResultView
                         set={set}
-                        index={index}
-                        count={sets.length}
+                        index={place.group}
+                        count={groups.length}
                         onStep={step}
+                        variants={
+                          group && group.variants.length > 0
+                            ? {
+                                sets: membersOf(group).map((i) => sets[i]),
+                                current: place.member,
+                                onPick: (member) => setIndex(membersOf(group)[member]),
+                              }
+                            : undefined
+                        }
+                        bonus={bonus}
+                        onAddSkill={addSkill}
                         weaponSlots={searched?.weaponSlots ?? 0}
                         hunterType={searched?.hunterType ?? form.hunterType}
                         sex={searched?.sex ?? form.sex}

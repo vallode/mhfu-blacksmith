@@ -233,6 +233,8 @@ export const setBuilder = {
     previousSet: "Previous set",
     nextSet: "Next set",
     setNumber: (n: number) => `Set ${n}`,
+    /** A set listed under a better one it differs from in one piece (see lib/set-variants.ts). */
+    variantNumber: (set: number, variant: number) => `Set ${set}, variant ${variant}`,
     /** `slot` is the translated slot name. */
     pieceLabel: (slot: string, name: string) => `${slot}: ${name}. Change`,
     emptyLabel: (slot: string) => `${slot}: empty. Choose a piece`,
@@ -297,6 +299,21 @@ export const setBuilder = {
     /** The piece sheet's list of the slot's other pieces. */
     otherPiece: (slot: string) => `Other ${slot.toLowerCase()} pieces`,
     otherPieceNote: "Pick one to use it in every set: the search runs again with it.",
+    /** Sets that differ from the one shown in one piece, folded under it. */
+    variants: (n: number) => `${n} ${s(n, "variant", "variants")}`,
+    variantsNote: "The same set with one piece changed. Pick one to see it.",
+    /** A variant's row: the piece it changes. `slot` is the translated slot name. */
+    variantRow: (slot: string, name: string) => `${slot}: ${name}`,
+    /** The skills the set's free slots could add, one at a time (lib/skill-reach.ts). */
+    bonusTitle: "Could also add",
+    bonusNote: "One at a time, with jewels in its free slots. Tap one to search with it too.",
+    bonusChecking: "Checking its free slots…",
+    bonusNone: "Its slots can't add another skill.",
+    bonusFailed: "Couldn't check its free slots.",
+    bonusAdd: (skill: string) => `Add ${skill} to your skills and search again`,
+    /** Shows the rest of a long list of them. */
+    bonusMore: (n: number) => `+${n} more`,
+    bonusFewer: "Show fewer",
   },
 
   /** Weapons for a result's slots (WeaponSuggestions). */
