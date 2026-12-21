@@ -16,7 +16,7 @@ import type { Report } from "../report.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import { findTextExterns } from "./hud-text.js";
 import { findWho } from "./hunter-marks.js";
-import { findGhostNet, netExterns } from "./village-ghosts.js";
+import { findGhostNet, netExterns, netShareObjects } from "./village-ghosts.js";
 
 const TITLE = "Signal bars";
 
@@ -48,7 +48,7 @@ export const signalBars: LoaderFeature = {
     const time = findImports(game.eboot, sites.segment).get(SYSTEM_TIME_LOW_NID);
     if (time === undefined) return "this EBOOT doesn't import sceKernelGetSystemTimeLow";
     return {
-      objects: decodeObjects(SIGNAL_BARS_OBJECTS),
+      objects: [...decodeObjects(SIGNAL_BARS_OBJECTS), ...netShareObjects()],
       externs: {
         rf_fill: text.rf_fill!,
         rf_signal_mode: Number(settings["online.signal"]) + 1,

@@ -26,7 +26,7 @@
  *
  * Getting them (apps/adhoc-server/src/events.ts): while the Online
  * Gathering Hall is up (the game's own online state, not the village
- * ghosts' net), a PDP socket of its own asks the beacon for the list
+ * ghosts' net), the features' shared socket (net-share.c) asks the beacon for the list
  * (EVENTS_ASK), and the server answers EVENTS_LIST: each quest's ID, size
  * and version. The blob then fetches each quest it lacks, one at a time:
  * it asks for each part (EVENTS_GET), and the server answers EVENTS_PART,
@@ -68,12 +68,9 @@ extern u8 rf_events_fuc_stub[] __attribute__((weak)); /* written: not const */
 #define FIRST_ID 60000     /* an event quest's */
 #define LAST_ID 60999
 
-#define OPEN_EVERY 30      /* frames between tries to open the socket: 1 s */
 #define ASK_EVERY 150      /* frames between asks until a list is heard: 5 s */
 #define ASK_AGAIN 9000     /* and after: 5 minutes */
 #define GET_EVERY 2        /* frames between asks for a part */
-#define SOCKET_BUFFER 0x2000
-#define READS 4
 
 struct quest {
   u16 id;
@@ -107,12 +104,11 @@ static u32 live;          /* FUComplete's bundled board reads files[] where it s
 /* A version that came whole but isn't a quest, a place each: not fetched again while listed. */
 static struct quest bad[EVENTS_MAX];
 
-static s32 sock = -1;
+static u32 seen; /* rf_net_ready's */
 static u32 frames;
-static u32 heard; /* a list came on this socket */
+static u32 heard; /* a list came on this socket, since it was taken */
 static u32 ask_now; /* the list's out of date: ask for it at the next frame */
 static u32 next;  /* the place looked at first for the next quest to fetch */
-static u8 own_mac[6];
 
 static u32 parts_of(u32 size) {
   return (size + PART_BYTES - 1) / PART_BYTES;
@@ -128,10 +124,6 @@ static void set(struct quest *to, const struct quest *from) {
   to->version = from->version;
 }
 
-static void close_socket(void) {
-  sock = rf_net_close(sock);
-  heard = 0;
-}
 
 /* A link packet to the beacon: its header, then `body` (at most 4 bytes). */
 static void to_beacon(u32 type, u32 body, u32 size) {
@@ -140,7 +132,7 @@ static void to_beacon(u32 type, u32 body, u32 size) {
   out[0] = RF_LINK_MAGIC;
   out[1] = type;
   out[2] = body;
-  rf_net_send(sock, beacon, NET_PORT_EVENTS, out, RF_LINK_HEADER + size);
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, RF_LINK_HEADER + size);
 }
 
 /* The incoming quest into files[fetching], its first word last. */
@@ -305,38 +297,23 @@ static void fuc_board(void) {
 static void network(u8 *ctrl) {
   (void)ctrl;
   fuc_board();
-  if (!rf_net_up()) {
-    close_socket();
-    return;
-  }
+  const u32 ready = rf_net_up() ? rf_net_ready(&seen) : 0;
+  if (ready != 1) heard = 0; /* off line, or a new socket: asked again */
+  if (!ready) return;
   frames++;
-  if (sock < 0) {
-    if (frames % OPEN_EVERY) return;
-    sock = rf_net_open(own_mac, NET_PORT_EVENTS, SOCKET_BUFFER);
-    if (sock < 0) return;
-    frames = 0; /* ask at once */
-  }
+  if (ready == 2) frames = 0; /* ask at once */
   if (ask_now || frames % (heard ? ASK_AGAIN : ASK_EVERY) == 0) {
     ask_now = 0;
     to_beacon(EVENTS_ASK, 0, 0);
   }
   else if (heard && frames % GET_EVERY == 0) ask_part();
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 inbox[(RF_LINK_HEADER + PART_HEAD + PART_BYTES) / 4 + 8];
-  for (u32 n = 0; n < READS; n++) {
-    u8 mac[6];
-    u16 port;
-    s32 length = sizeof inbox;
-    const s32 r = rf_net_receive(sock, mac, &port, inbox, &length);
-    if (r == NET_WOULD_BLOCK) break;
-    if (r < 0) {
-      close_socket(); /* gone: opened again later */
-      break;
-    }
-    const u8 *in = (const u8 *)inbox;
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const u8 *in = (const u8 *)p->data;
+    const u32 length = p->length;
     u32 same = 1;
-    for (u32 b = 0; b < 6; b++) same &= mac[b] == beacon[b];
-    if (!same || length < RF_LINK_HEADER || inbox[0] != RF_LINK_MAGIC) continue;
+    for (u32 b = 0; b < 6; b++) same &= p->mac[b] == beacon[b];
+    if (!same || length < RF_LINK_HEADER || p->data[0] != RF_LINK_MAGIC) continue;
     if (in[4] == EVENTS_LIST && length >= RF_LINK_HEADER + 4) {
       heard |= take_list(in + RF_LINK_HEADER, length - RF_LINK_HEADER);
     } else if (in[4] == EVENTS_PART) {

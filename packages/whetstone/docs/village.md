@@ -161,8 +161,8 @@ five armour pieces, 12 bytes each), is the save character's `+0x1C` to
 0x08852A60). With [online play](multiplayer.md#online-play) on, each frame
 in an online hall the blob puts the save's into the local hunter's record
 when they differ, and into that hunter's members (found by the record's
-hunter ID, `+0x81`, 8 bytes), and says it on a PDP socket of its own (port
-20106, beside the game's and the [Wardrobe](items.md#wardrobe)'s 20102):
+hunter ID, `+0x81`, 8 bytes), and says it on the online features' [shared socket](online-hall.md#the-features-shared-socket) (port
+20109, beside the game's):
 broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
 and then every half second until every hunter in the hall has answered for
 it. A hunter hearing a change checks it's the game's

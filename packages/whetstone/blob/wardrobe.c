@@ -193,9 +193,9 @@ static void stamp(u8 *record, const u16 *look, u32 sex) {
  * joins a Gathering Hall, so a look changed in the hall would wait for the
  * next join (and a quest takes its records from the hall's list). While the
  * game is online (a hall and its quests), each hunter also says its look on
- * a PDP socket of the blob's own, in the hall's ad hoc group beside the
+ * the features' shared socket (net-share.c), in the hall's ad hoc group beside the
  * game's sockets (online play is Whetstone's only, so every peer has it):
- * NET_PORT_LOOKS, broadcast, the record's hunter ID and the look as `stamp`
+ * NET_PORT_SHARED, broadcast, the record's hunter ID and the look as `stamp`
  * packs it, when the look changes and every SAY_EVERY frames for anyone who
  * joined since. Each look heard is kept by hunter ID and wins over the
  * member lists. A change has the hall respawn that hunter with the lobby's
@@ -325,9 +325,6 @@ void rf_hook15(u32 *r) {
 
 #define LOOK_MAGIC 0x31445257 /* 'WRD1' */
 #define SAY_EVERY 60        /* frames (30 a second) between sayings of an unchanged look: 2 s */
-#define OPEN_EVERY 30       /* frames between tries to open the socket: 1 s */
-#define SOCKET_BUFFER 0x1000
-#define READS 16            /* packets read a frame, at most */
 
 struct look_packet {
   u32 magic;
@@ -336,7 +333,7 @@ struct look_packet {
   u8 pad[2];
 };
 
-static s32 look_socket = -1;
+static u32 seen; /* rf_net_ready's */
 static u32 look_frames;
 static u8 said[LOOK_BYTES];
 static u8 said_any;
@@ -351,10 +348,6 @@ static int in_lobby(const u8 *u) {
   return u && *(const u32 *)u == (u32)rf_wardrobe_lobby_draw - LOBBY_CLASS_DRAW;
 }
 
-static void close_socket(void) {
-  look_socket = rf_net_close(look_socket);
-  said_any = 0;
-}
 
 /*
  * The hall respawns each hunter whose look changed. A look waits while the
@@ -407,7 +400,7 @@ static void say_look(u8 *players, const u8 *own) {
   out.pad[0] = out.pad[1] = 0;
   if (!changed && look_frames % SAY_EVERY) return;
   static const u8 everyone[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-  rf_net_send(look_socket, everyone, NET_PORT_LOOKS, &out, sizeof out);
+  rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, sizeof out);
   for (u32 k = 0; k < LOOK_BYTES; k++) said[k] = out.bits[k];
   said_any = 1;
 }
@@ -453,36 +446,20 @@ static void hear(const struct look_packet *in) {
 static void looks_online(u8 *ctrl) {
   (void)ctrl;
   u8 *players = *rf_wardrobe_players;
-  if (!players || !rf_net_up()) {
-    close_socket();
+  const u32 ready = players && rf_net_up() ? rf_net_ready(&seen) : 0;
+  if (ready != 1) said_any = 0; /* off line, or a new socket: said again */
+  if (!ready) {
     for (u32 h = 0; h < HEARD; h++) heard[h].used = heard[h].redraw = 0;
     return;
   }
   look_frames++;
-  if (look_socket < 0) {
-    if (look_frames % OPEN_EVERY) return;
-    u8 mac[6];
-    look_socket = rf_net_open(mac, NET_PORT_LOOKS, SOCKET_BUFFER);
-    if (look_socket < 0) return;
-  }
   const u8 *own = players + PLAYERS_FIRST + players[SAVE_HUNTER] * PLAYER_BYTES;
   u32 known = 0;
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= own[PLAYER_ID + k];
   if (known) say_look(players, own);
-  /* Static: the pad hook runs on the game's stack. Longer than a packet, so a longer one doesn't stick in the queue. */
-  static u32 inbox[64];
-  for (u32 n = 0; n < READS; n++) {
-    u8 mac[6];
-    u16 port;
-    s32 length = sizeof inbox;
-    const s32 r = rf_net_receive(look_socket, mac, &port, inbox, &length);
-    if (r == NET_WOULD_BLOCK) break; /* nothing more */
-    if (r < 0) {
-      close_socket(); /* gone: opened again later */
-      break;
-    }
-    const struct look_packet *in = (const struct look_packet *)inbox;
-    if (length == sizeof *in && in->magic == LOOK_MAGIC && !same_id(in->id, own + PLAYER_ID)) hear(in);
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const struct look_packet *in = (const struct look_packet *)p->data;
+    if (p->length == sizeof *in && in->magic == LOOK_MAGIC && !same_id(in->id, own + PLAYER_ID)) hear(in);
   }
   redraw(players);
 }

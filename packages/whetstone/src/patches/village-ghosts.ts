@@ -50,6 +50,7 @@
  */
 import type { Region } from "mhfu-extract/src/container/sfo.js";
 import { decodeObjects } from "../blob/link.js";
+import { NET_SHARE_OBJECTS } from "../blob/net-share-object.js";
 import { VILLAGE_GHOSTS_OBJECTS } from "../blob/village-ghosts-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
@@ -232,6 +233,12 @@ const NET_EXTERNS = [
  * names and the last one's values are linked, so they say nothing of the
  * feature: one that goes in without its net says so in an extern of its own.
  */
+/**
+ * The online features' shared socket (blob/net-share.c, net.h's rf_net_sock):
+ * each feature that talks on it lists this object too, and the link keeps one.
+ */
+export const netShareObjects = () => decodeObjects(NET_SHARE_OBJECTS);
+
 export function netExterns(net: Record<string, number> | string): Record<string, number> {
   return Object.fromEntries(
     NET_EXTERNS.map((name) => [name, typeof net === "string" ? 0 : net[name]!]),

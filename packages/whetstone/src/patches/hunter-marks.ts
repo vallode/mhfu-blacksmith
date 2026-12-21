@@ -34,7 +34,7 @@ import { PLATE_SIGNATURE } from "./two-comrades.js";
 import { findTextExterns } from "./hud-text.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { findNetManager } from "./hall-marks.js";
-import { findGhostNet, netExterns, wordsOf } from "./village-ghosts.js";
+import { findGhostNet, netExterns, netShareObjects, wordsOf } from "./village-ghosts.js";
 
 const TITLE = "Hunter marks";
 
@@ -164,7 +164,7 @@ export const hunterMarks: LoaderFeature = {
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
     return {
-      objects: decodeObjects(HUNTER_MARKS_OBJECTS),
+      objects: [...decodeObjects(HUNTER_MARKS_OBJECTS), ...netShareObjects()],
       externs: {
         rf_marks_cap: icon.cap,
         rf_fill: text.rf_fill!,

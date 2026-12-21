@@ -47,9 +47,9 @@ static void menu(u8 *arg) {
  * checked against the save. Its equipment (record +0x2C to +0x77) is the
  * save character's +0x1C to +0x67 byte for byte, as the game's own fill of
  * record 0 copies it (EU 0x08852A60). When they differ, the save's goes into
- * the record and into the hunter's members in the lists, and is said on a
- * PDP socket of the blob's own (as the Wardrobe says looks): broadcast,
- * NET_PORT_GEAR, the record's hunter ID and the equipment, BURST frames in a
+ * the record and into the hunter's members in the lists, and is said on
+ * the features' shared socket (net-share.c), as the Wardrobe says looks: broadcast,
+ * NET_PORT_SHARED, the record's hunter ID and the equipment, BURST frames in a
  * row and then every RETRY_EVERY frames until every hunter in the hall has
  * answered that it has it. A hunter hearing it checks the equipment is the
  * game's (valid()), writes it into the sender's members and the record with
@@ -86,9 +86,6 @@ static const u16 member_lists[] = NET_MEMBER_LISTS;
 #define ACK_MAGIC 0x41514548  /* 'HEQA': an answer, the same size */
 #define RETRY_EVERY 15 /* frames: half a second, while a hunter hasn't answered */
 #define BURST 5     /* frames a change is said in a row */
-#define OPEN_EVERY 30
-#define SOCKET_BUFFER 0x1000
-#define READS 16
 
 #define MAC_BYTES 6
 
@@ -121,9 +118,8 @@ struct gear_packet {
   u8 gear[GEAR_BYTES];
 };
 
-static s32 gear_socket = -1;
+static u32 seen; /* rf_net_ready's */
 static u32 gear_frames;
-static u8 own_mac[MAC_BYTES];
 static u8 burst;   /* frames left of saying a change in a row */
 /* The hunter ID that answered for the own equipment as it is, by record; zero for none. */
 static u8 answered[PLAYERS_COUNT][PLAYER_ID_BYTES];
@@ -148,10 +144,8 @@ static int in_lobby(const u8 *u) {
   return u && *(const u32 *)u == (u32)rf_hall_sync_lobby_draw - LOBBY_CLASS_DRAW;
 }
 
-static void close_socket(void) {
-  gear_socket = rf_net_close(gear_socket);
-  respawn = burst = 0;
-}
+/* Off line: what was due to be said or redrawn goes. */
+static void forget(void) { respawn = burst = 0; }
 
 /* The equipment into every member with this MAC sent with this hunter ID; how many there are. */
 static u32 into_members(const u8 *mac, const u8 *id, const u8 *gear) {
@@ -202,7 +196,7 @@ static void answer(const u8 *mac, u32 own, const u8 *gear) {
   put(out.id, id, PLAYER_ID_BYTES);
   put(out.gear, gear, GEAR_BYTES);
   put(to, mac, MAC_BYTES);
-  rf_net_send(gear_socket, to, NET_PORT_GEAR, &out, sizeof out);
+  rf_net_send(rf_net_sock, to, NET_PORT_SHARED, &out, sizeof out);
 }
 
 /*
@@ -252,16 +246,11 @@ static void redraw(void) {
 
 static void gear_online(u8 *ctrl) {
   (void)ctrl;
-  if (!save || !rf_net_up()) {
-    close_socket();
+  if (!save || !rf_net_up() || !rf_net_ready(&seen)) {
+    forget();
     return;
   }
   gear_frames++;
-  if (gear_socket < 0) {
-    if (gear_frames % OPEN_EVERY) return;
-    gear_socket = rf_net_open(own_mac, NET_PORT_GEAR, SOCKET_BUFFER);
-    if (gear_socket < 0) return;
-  }
   const u32 own = save[SAVE_HUNTER];
   u8 *record = save + PLAYERS_FIRST + own * PLAYER_BYTES;
   u32 known = 0;
@@ -269,7 +258,7 @@ static void gear_online(u8 *ctrl) {
   if (known && in_lobby(unit(own))) {
     const u8 *gear = save + SAVE_FILE + CHARACTER_GEAR;
     if (put(record + GEAR, gear, GEAR_BYTES)) {
-      into_members(own_mac, record + PLAYER_ID, gear);
+      into_members(rf_net_own_mac, record + PLAYER_ID, gear);
       rf_zero(answered, sizeof answered);
       burst = BURST;
     }
@@ -280,23 +269,13 @@ static void gear_online(u8 *ctrl) {
       put(out.id, record + PLAYER_ID, PLAYER_ID_BYTES);
       put(out.gear, gear, GEAR_BYTES);
       static const u8 everyone[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-      rf_net_send(gear_socket, everyone, NET_PORT_GEAR, &out, sizeof out);
+      rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, sizeof out);
     }
   }
-  static u32 inbox[32]; /* longer than a packet, so a longer one doesn't stick in the queue */
-  for (u32 n = 0; n < READS; n++) {
-    u8 mac[MAC_BYTES];
-    u16 port;
-    s32 length = sizeof inbox;
-    const s32 r = rf_net_receive(gear_socket, mac, &port, inbox, &length);
-    if (r == NET_WOULD_BLOCK) break;
-    if (r < 0) {
-      close_socket();
-      break;
-    }
-    const struct gear_packet *in = (const struct gear_packet *)inbox;
-    if (length != sizeof *in || rf_same(mac, own_mac, MAC_BYTES)) continue;
-    if (in->magic == GEAR_MAGIC) hear(mac, in);
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const struct gear_packet *in = (const struct gear_packet *)p->data;
+    if (p->length != sizeof *in || rf_same(p->mac, rf_net_own_mac, MAC_BYTES)) continue;
+    if (in->magic == GEAR_MAGIC) hear(p->mac, in);
     else if (in->magic == ACK_MAGIC) heard_answer(in);
   }
   redraw();

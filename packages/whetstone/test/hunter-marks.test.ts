@@ -8,7 +8,7 @@ import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { findIconCall, findPlateIcon } from "../src/patches/hunter-marks.js";
 import { FILL_SIGNATURE } from "../src/patches/hud-text.js";
 import { codeSegment } from "../src/patches/mips.js";
-import { HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { HUD, SAVE, NET_EXTERNS_AT, bootBlob, netShareObjects } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -150,7 +150,7 @@ function marksAnswer(entries: [number[], number][]) {
 
 function marksBlob({ village = false } = {}) {
   const g = bootBlob({
-    objects: decodeObjects(HUNTER_MARKS_OBJECTS),
+    objects: [...decodeObjects(HUNTER_MARKS_OBJECTS), ...netShareObjects()],
     externs: NET,
     hooks: {
       calls: [
@@ -381,7 +381,7 @@ function asked(packet: Buffer): number[][] {
 
 test("in the village, a ghost's tag is asked about soon after it's first drawn, and gets its mark left of the name", () => {
   const b = marksBlob({ village: true });
-  b.frames(30);
+  b.frames(1);
   assert.deepEqual(b.types(), [], "no ask before a tag is drawn: the village isn't listed whole");
   assert.equal(b.ghostTag(THEIR_MAC), undefined, "no mark known yet");
   b.frames(39);
@@ -400,7 +400,7 @@ test("in the village, a ghost's tag is asked about soon after it's first drawn, 
 
 test("in the village, the asks name only the tags drawn lately, and repeat every 3 s", () => {
   const b = marksBlob({ village: true });
-  b.frames(30);
+  b.frames(1);
   b.ghostTag(THEIR_MAC);
   b.ghostTag(OWN_MAC);
   b.frames(40);
@@ -428,7 +428,7 @@ test("in the village, a linked save sends no HELLO (link.c proved it), and the h
 
 test("going from the village to the hall opens a new socket, and the hall's marks replace the village's", () => {
   const b = marksBlob({ village: true });
-  b.frames(30);
+  b.frames(1);
   b.ghostTag(THEIR_MAC);
   b.frames(40);
   b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
@@ -436,7 +436,11 @@ test("going from the village to the hall opens a new socket, and the hall's mark
   assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 });
   b.toHall();
   b.frames(1);
-  assert.deepEqual(b.sockets(), { opened: 1, deleted: 1 }, "the village's socket closed");
+  assert.deepEqual(
+    b.sockets(),
+    { opened: 2, deleted: 1 },
+    "the village's socket closed, the hall's opened",
+  );
   assert.equal(b.ghostTag(THEIR_MAC), undefined, "no village marks in the hall");
   assert.equal(b.tag(1), "icon", "nothing heard in the hall yet");
   b.frames(30);

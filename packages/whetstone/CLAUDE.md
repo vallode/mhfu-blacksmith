@@ -91,10 +91,13 @@ Look here before writing it again in a feature:
 - `blob/who.h`: who a hunter on screen is: a unit slot's unit, a unit's
   MAC on the network, a quest name plate's hunter. Its patch spreads
   `findWho(game).externs` (`src/patches/hunter-marks.ts`) into its externs.
-- `blob/net.h`: whether the game is online, and a PDP socket of a feature's own.
-  Its patch spreads `netExterns(findGhostNet(game))` into its externs. A new
-  feature takes a port of its own: a `NET_PORT_*` there, and `GAME_PORTS` in
-  `apps/adhoc-server/src/ports.ts`.
+- `blob/net.h`: whether the game is online, and the online features' one PDP
+  socket (`blob/net-share.c`): a feature sends on `rf_net_sock`, walks the
+  frame's packets with `rf_net_next`, and tells its own by their first word;
+  `rf_net_ready` says when the socket is new. Its patch spreads
+  `netExterns(findGhostNet(game))` into its externs and `netShareObjects()`
+  into its objects. Don't open a socket of a feature's own: each opening
+  stalls PPSSPP's relay mode for a round trip.
 - `blob/captured.h`: whether a monster has been captured. Its patch spreads
   `findCaptureExterns(…)` (`src/patches/monster-hp.ts`) into its externs.
 - `blob/pad-lock.h`: the buttons held from the game while a window is open.
