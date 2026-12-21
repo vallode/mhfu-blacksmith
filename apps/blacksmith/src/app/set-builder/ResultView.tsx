@@ -451,9 +451,9 @@ function SkillLine({
   const t = useT().setBuilder;
   const text = t.setView;
   const game = useGameText();
-  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(false);
   const extra = bonus ?? [];
-  const shown = all ? extra : extra.slice(0, BONUS_SHOWN);
+  const shown = extra.slice(0, BONUS_SHOWN);
   const more = extra.length - BONUS_SHOWN;
   const cells = set.skills.length + shown.length + (more > 0 ? 1 : 0);
   if (cells === 0) {
@@ -461,56 +461,85 @@ function SkillLine({
   }
   // Lines between skills; a lone one needs none.
   const cell = cn("py-[0.4rem]", cells > 1 && "border-b border-white/10");
-  const button = cn(pressable, "w-full py-[0.4rem] text-white/45 hover:text-white");
   return (
-    <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-x-[1.6rem] p-0 text-small">
-      {set.skills.map((sk) => (
-        <li
-          key={sk.tree}
-          className={cn(
-            cell,
-            sk.threshold < 0
-              ? "text-negative"
-              : wanted.includes(sk.name)
-                ? "text-stat"
-                : "text-white/80",
-          )}
-        >
-          {game.name("skill", sk.name)}
-        </li>
-      ))}
-      {shown.map((b) => {
-        const name = game.name("skill", b.skill);
-        return (
+    <>
+      <ul className={skillGrid}>
+        {set.skills.map((sk) => (
+          <li
+            key={sk.tree}
+            className={cn(
+              cell,
+              sk.threshold < 0
+                ? "text-negative"
+                : wanted.includes(sk.name)
+                  ? "text-stat"
+                  : "text-white/80",
+            )}
+          >
+            {game.name("skill", sk.name)}
+          </li>
+        ))}
+        {shown.map((b) => (
           <li key={`+${b.tree}`} className={cn(cell, "py-0")}>
+            <BonusButton skill={b.skill} onAdd={onAdd} />
+          </li>
+        ))}
+        {more > 0 && (
+          <li className={cn(cell, "py-0")}>
             <button
               type="button"
-              className={button}
-              aria-label={t.result.bonusAdd(name)}
-              title={t.result.bonusAdd(name)}
-              onClick={() => onAdd(b.skill)}
+              aria-haspopup="dialog"
+              className={bonusButton}
+              onClick={() => setOpen(true)}
             >
-              <span aria-hidden="true" className="text-stat/70">
-                +
-              </span>
-              {name}
+              {t.result.bonusMore(more)}
             </button>
           </li>
-        );
-      })}
-      {more > 0 && (
-        <li className={cn(cell, "py-0")}>
-          <button
-            type="button"
-            aria-expanded={all}
-            className={button}
-            onClick={() => setAll((a) => !a)}
-          >
-            {all ? t.result.bonusFewer : t.result.bonusMore(more)}
-          </button>
-        </li>
-      )}
-    </ul>
+        )}
+      </ul>
+      <Sheet open={open} onClose={() => setOpen(false)} title={t.result.bonusTitle}>
+        <ul className={skillGrid}>
+          {extra.map((b) => (
+            <li key={b.tree} className="border-b border-white/10">
+              <BonusButton
+                skill={b.skill}
+                onAdd={(name) => {
+                  setOpen(false);
+                  onAdd(name);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+    </>
+  );
+}
+
+/** The Activate Skill grid: a cell per skill, as many columns as fit. */
+const skillGrid =
+  "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-x-[1.6rem] p-0 text-small";
+
+/** A dimmed cell of the Activate Skill grid that does something. */
+const bonusButton = cn(pressable, "w-full py-[0.4rem] text-white/45 hover:text-white");
+
+/** A skill the free slots could add, "+Guard +1": tap to add it and search again. */
+function BonusButton({ skill, onAdd }: { skill: string; onAdd: (name: string) => void }) {
+  const text = useT().setBuilder.result;
+  const name = useGameText().name("skill", skill);
+  return (
+    <button
+      type="button"
+      className={bonusButton}
+      aria-label={text.bonusAdd(name)}
+      title={text.bonusAdd(name)}
+      onClick={() => onAdd(skill)}
+    >
+      <span aria-hidden="true" className="text-stat/70">
+        +
+      </span>
+      {name}
+    </button>
   );
 }
 

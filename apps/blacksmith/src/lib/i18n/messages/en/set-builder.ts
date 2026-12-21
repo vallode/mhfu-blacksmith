@@ -306,9 +306,9 @@ export const setBuilder = {
     variantRow: (slot: string, name: string) => `${slot}: ${name}`,
     /** The skills the set's free slots could add, one at a time (lib/skill-reach.ts), after its own. */
     bonusAdd: (skill: string) => `Add ${skill} to your skills and search again`,
-    /** Shows the rest of a long list of them. */
+    /** Opens the rest of a long list of them, in a sheet with this title. */
     bonusMore: (n: number) => `${n} more…`,
-    bonusFewer: "Show fewer",
+    bonusTitle: "Free slots can add",
   },
 
   /** Weapons for a result's slots (WeaponSuggestions). */

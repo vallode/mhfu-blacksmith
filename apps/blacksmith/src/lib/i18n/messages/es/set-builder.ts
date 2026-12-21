@@ -261,7 +261,7 @@ export const setBuilder: Messages["setBuilder"] = {
     variantRow: (slot: string, name: string) => `${slot}: ${name}`,
     bonusAdd: (skill: string) => `Añadir ${skill} a tus habilidades y buscar de nuevo`,
     bonusMore: (n: number) => `${n} más…`,
-    bonusFewer: "Ver menos",
+    bonusTitle: "Las ranuras libres pueden añadir",
   },
 
   weapons: {
