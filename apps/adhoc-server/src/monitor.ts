@@ -26,6 +26,12 @@ export interface Reading {
   /** process.cpuUsage(), user + system, in µs. */
   cpuMicros: number;
   rss: number;
+  /** The hub's running totals of caught errors, logins and logouts (0 if not read). */
+  errors?: number;
+  logins?: number;
+  logouts?: number;
+  /** The event loop's longest delay since the last reading, in ms. */
+  lagMs?: number;
 }
 
 export interface Sample {
@@ -45,6 +51,12 @@ export interface Sample {
   /** Share of one core, 0–1 (or more, briefly). */
   cpu: number;
   rss: number;
+  /** The event loop's longest delay, in ms: how long a packet could wait to be read. */
+  lag: number;
+  /** Caught errors (Hub.failed), logins and logouts in the span. */
+  errors: number;
+  logins: number;
+  logouts: number;
 }
 
 export interface MonitorOptions {
@@ -180,6 +192,9 @@ export class Monitor {
     const seconds = Math.max(now.at - last.at, 1) / 1000;
     // A counter can only go down if its process was replaced (CPU time, after a handover): 0 then.
     const rate = (a: number, b: number) => Math.max(b - a, 0) / seconds;
+    // A total the last reading lacks (an older release's, after a handover) counts from now.
+    const since = (key: "errors" | "logins" | "logouts") =>
+      Math.max((now[key] ?? 0) - (last[key] ?? now[key] ?? 0), 0);
     const sample: Sample = {
       at: now.at,
       hunters: now.hunters,
@@ -193,6 +208,10 @@ export class Monitor {
       refused: Math.max(now.refused - last.refused, 0),
       cpu: rate(last.cpuMicros, now.cpuMicros) / 1e6,
       rss: now.rss,
+      lag: now.lagMs ?? 0,
+      errors: since("errors"),
+      logins: since("logins"),
+      logouts: since("logouts"),
     };
     this.recent.push(sample);
     this.minute.push(sample);
@@ -227,11 +246,13 @@ export class Monitor {
 /**
  * A span's samples as one, stamped with the start of the `unit` (a minute or
  * an hour) the first falls in: the most hunters and connections seen, the
- * mean rates, the refusals summed.
+ * mean rates, the longest lag, the refusals, errors, logins and logouts
+ * summed. A sample from before the health fields has them as 0.
  */
 export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
-  const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key]));
+  const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key] ?? 0));
   const mean = (key: keyof Sample) => samples.reduce((n, s) => n + s[key], 0) / samples.length;
+  const sum = (key: keyof Sample) => samples.reduce((n, s) => n + (s[key] ?? 0), 0);
   return {
     at: Math.floor(samples[0]!.at / unit) * unit,
     hunters: max("hunters"),
@@ -242,8 +263,12 @@ export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
     bytesIn: mean("bytesIn"),
     bytesOut: mean("bytesOut"),
     pdpIn: mean("pdpIn"),
-    refused: samples.reduce((n, s) => n + s.refused, 0),
+    refused: sum("refused"),
     cpu: mean("cpu"),
     rss: max("rss"),
+    lag: max("lag"),
+    errors: sum("errors"),
+    logins: sum("logins"),
+    logouts: sum("logouts"),
   };
 }

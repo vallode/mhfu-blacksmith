@@ -1,0 +1,375 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ALERT_RULES, Alerts, webhookPoster } from "../src/alerts.js";
+import type { LogLine } from "../src/logbook.js";
+import type { Sample } from "../src/monitor.js";
+
+function sample(overrides: Partial<Sample> = {}): Sample {
+  return {
+    at: 0,
+    hunters: 0,
+    village: 0,
+    halls: 0,
+    connections: 0,
+    msgsIn: 0,
+    bytesIn: 0,
+    bytesOut: 0,
+    pdpIn: 0,
+    refused: 0,
+    cpu: 0,
+    rss: 0,
+    lag: 0,
+    errors: 0,
+    logins: 0,
+    logouts: 0,
+    ...overrides,
+  };
+}
+
+function logLine(level: LogLine["level"], text: string): LogLine {
+  return { at: 0, level, text };
+}
+
+/** An Alerts with a hand-cranked clock and a list of what it posted. */
+function alertsAt(start = 1_000_000) {
+  let now = start;
+  const posted: string[] = [];
+  const alerts = new Alerts({
+    post: (text) => posted.push(text),
+    now: () => now,
+  });
+  return {
+    alerts,
+    posted,
+    set: (at: number) => {
+      now = at;
+    },
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+const M = 60_000;
+const H = 3_600_000;
+
+test("started without a crash names the release cut to seven characters", () => {
+  const { alerts, posted } = alertsAt();
+  alerts.started("abcdefghijk");
+  alerts.started(undefined);
+  assert.deepEqual(posted, [
+    "started abcdefg cold: everyone online was dropped",
+    "started ? cold: everyone online was dropped",
+  ]);
+});
+
+test("started with a crash includes it in a code block, escaping fences", () => {
+  const { alerts, posted } = alertsAt();
+  alerts.started("v1.2.3", "boom\n  at game```end");
+  assert.equal(
+    posted[0],
+    "started v1.2.3 cold: everyone online was dropped, after a crash:\n```\nboom\n  at game'''end\n```",
+  );
+});
+
+test("line ignores info and warn lines", () => {
+  const { alerts, posted, advance } = alertsAt();
+  alerts.line(logLine("info", "all good"));
+  alerts.line(logLine("warn", "careful"));
+  advance(ALERT_RULES.errorWindowMs);
+  alerts.sample(sample());
+  assert.deepEqual(posted, []);
+});
+
+test("line posts the first error at once", () => {
+  const { alerts, posted } = alertsAt();
+  alerts.line(logLine("error", "boom"));
+  assert.deepEqual(posted, ["error caught, the player it came from dropped:\n```\nboom\n```"]);
+});
+
+test("line counts later errors in the window without posting; sample sums them once it has passed", () => {
+  const { alerts, posted, set } = alertsAt();
+  const t0 = 1_000_000;
+  alerts.line(logLine("error", "first"));
+  assert.equal(posted.length, 1);
+
+  set(t0 + 1000);
+  alerts.line(logLine("error", "second"));
+  alerts.line(logLine("error", "third"));
+  assert.equal(posted.length, 1);
+
+  set(t0 + ALERT_RULES.errorWindowMs - 1);
+  alerts.sample(sample());
+  assert.equal(posted.length, 1);
+
+  set(t0 + ALERT_RULES.errorWindowMs);
+  alerts.sample(sample());
+  assert.deepEqual(posted.slice(1), [
+    "2 more errors in the last 10 minutes; the latest:\n```\nthird\n```",
+  ]);
+
+  // The summary reset the count; a later sample has nothing to add.
+  alerts.sample(sample());
+  assert.equal(posted.length, 2);
+});
+
+test("sample's error summary says one more error in the singular", () => {
+  const { alerts, posted, set } = alertsAt();
+  const t0 = 1_000_000;
+  alerts.line(logLine("error", "first"));
+  set(t0 + 1000);
+  alerts.line(logLine("error", "second"));
+  set(t0 + ALERT_RULES.errorWindowMs);
+  alerts.sample(sample());
+  assert.deepEqual(posted[1], "1 more error in the last 10 minutes; the latest:\n```\nsecond\n```");
+});
+
+test("sample says nothing about errors when none are pending", () => {
+  const { alerts, posted, set } = alertsAt();
+  const t0 = 1_000_000;
+  alerts.line(logLine("error", "first"));
+  set(t0 + ALERT_RULES.errorWindowMs);
+  alerts.sample(sample());
+  assert.equal(posted.length, 1);
+});
+
+test("a long error line is cut inside the code block", () => {
+  const { alerts, posted } = alertsAt();
+  alerts.line(logLine("error", "e".repeat(5000)));
+  assert.equal(
+    posted[0],
+    "error caught, the player it came from dropped:\n```\n" + "e".repeat(1700) + "\n…\n```",
+  );
+  assert.ok(posted[0]!.length < 1900);
+});
+
+test("lag at or over lagNowMs posts at once", () => {
+  const { alerts, posted } = alertsAt();
+  alerts.sample(sample({ lag: ALERT_RULES.lagNowMs, hunters: 2, cpu: 0.5 }));
+  assert.deepEqual(posted, [
+    `slow: the event loop was held up ${ALERT_RULES.lagNowMs} ms, with 2 hunters on and CPU at 50%`,
+  ]);
+});
+
+test("lag over lagMs for lagSeconds in a row posts, and a dip below resets the run", () => {
+  const { alerts, posted } = alertsAt();
+  for (let i = 0; i < ALERT_RULES.lagSeconds - 1; i++)
+    alerts.sample(sample({ lag: ALERT_RULES.lagMs + 50 }));
+  assert.deepEqual(posted, []);
+
+  // Exactly lagMs is not over it, so the run starts again.
+  alerts.sample(sample({ lag: ALERT_RULES.lagMs }));
+  for (let i = 0; i < ALERT_RULES.lagSeconds - 1; i++)
+    alerts.sample(sample({ lag: ALERT_RULES.lagMs + 50 }));
+  assert.deepEqual(posted, []);
+
+  alerts.sample(sample({ lag: ALERT_RULES.lagMs + 50 }));
+  assert.deepEqual(posted, [
+    `slow: the event loop was held up ${ALERT_RULES.lagMs + 50} ms ` +
+      `(over ${ALERT_RULES.lagMs} ms for ${ALERT_RULES.lagSeconds} s), with 0 hunters on and CPU at 0%`,
+  ]);
+
+  // A dip to no lag also resets the run.
+  const { alerts: dipped, posted: dippedPosted } = alertsAt();
+  for (let i = 0; i < ALERT_RULES.lagSeconds - 1; i++)
+    dipped.sample(sample({ lag: ALERT_RULES.lagMs + 50 }));
+  dipped.sample(sample({ lag: 0 }));
+  for (let i = 0; i < ALERT_RULES.lagSeconds - 1; i++)
+    dipped.sample(sample({ lag: ALERT_RULES.lagMs + 50 }));
+  assert.deepEqual(dippedPosted, []);
+});
+
+test("lag keeps quiet during its cooldown and posts again once it has passed", () => {
+  const { alerts, posted, set } = alertsAt();
+  const t0 = 1_000_000;
+  alerts.sample(sample({ lag: ALERT_RULES.lagNowMs }));
+  assert.equal(posted.length, 1);
+
+  set(t0 + 30 * M - 1);
+  alerts.sample(sample({ lag: ALERT_RULES.lagNowMs }));
+  assert.equal(posted.length, 1);
+
+  set(t0 + 30 * M);
+  alerts.sample(sample({ lag: ALERT_RULES.lagNowMs }));
+  assert.equal(posted.length, 2);
+  assert.ok(posted[1]!.startsWith("slow:"));
+});
+
+test("quiet posts after quietSeconds with hunters on and nothing read", () => {
+  const { alerts, posted, advance } = alertsAt();
+  for (let i = 0; i < ALERT_RULES.quietSeconds - 1; i++) {
+    advance(1000);
+    alerts.sample(sample({ hunters: 2, msgsIn: 0 }));
+  }
+  assert.deepEqual(posted, []);
+  advance(1000);
+  alerts.sample(sample({ hunters: 2, msgsIn: 0 }));
+  assert.deepEqual(posted, [
+    `quiet: 2 hunters logged in, but nothing read from anyone for ${ALERT_RULES.quietSeconds} s`,
+  ]);
+});
+
+test("quiet resets when a message comes in or when no hunters are on", () => {
+  const { alerts, posted, advance } = alertsAt();
+  const run = (n: number, s: Partial<Sample>) => {
+    for (let i = 0; i < n; i++) {
+      advance(1000);
+      alerts.sample(sample(s));
+    }
+  };
+
+  run(ALERT_RULES.quietSeconds - 1, { hunters: 2, msgsIn: 0 });
+  run(1, { hunters: 2, msgsIn: 1 });
+  run(ALERT_RULES.quietSeconds - 1, { hunters: 2, msgsIn: 0 });
+  assert.equal(posted.length, 0);
+
+  run(1, { hunters: 0, msgsIn: 0 });
+  run(ALERT_RULES.quietSeconds - 1, { hunters: 2, msgsIn: 0 });
+  assert.equal(posted.length, 0);
+
+  run(1, { hunters: 2, msgsIn: 0 });
+  assert.equal(posted.length, 1);
+  assert.ok(posted[0]!.startsWith("quiet: 2 hunters logged in"));
+});
+
+test("cpu posts only after 60 samples whose mean is at or over the limit", () => {
+  const quietFree = { hunters: 1, msgsIn: 1 };
+
+  const below = alertsAt();
+  for (let i = 0; i < 60; i++)
+    below.alerts.sample(sample({ ...quietFree, cpu: ALERT_RULES.cpu - 0.01 }));
+  assert.deepEqual(below.posted, []);
+
+  const high = alertsAt();
+  for (let i = 0; i < 60; i++)
+    high.alerts.sample(sample({ ...quietFree, cpu: ALERT_RULES.cpu + 0.05 }));
+  assert.deepEqual(high.posted, [
+    `busy: ${Math.round((ALERT_RULES.cpu + 0.05) * 100)}% of a core for a minute, with 1 hunter on`,
+  ]);
+
+  const atLimit = alertsAt();
+  for (let i = 0; i < 60; i++)
+    atLimit.alerts.sample(sample({ ...quietFree, cpu: ALERT_RULES.cpu }));
+  assert.equal(atLimit.posted.length, 1);
+});
+
+test("cpu does not post before 60 samples, and only the last 60 count", () => {
+  const { alerts, posted } = alertsAt();
+  for (let i = 0; i < 59; i++) alerts.sample(sample({ cpu: 1 }));
+  assert.deepEqual(posted, []);
+  alerts.sample(sample({ cpu: 1 }));
+  assert.equal(posted.length, 1);
+
+  // A 61st sample shifts the window, and the cooldown stops a second alert.
+  alerts.sample(sample({ cpu: 1 }));
+  assert.equal(posted.length, 1);
+
+  // Ten idle samples leave the mean under the limit at 60; one more high
+  // sample shifts an idle one out and the window's mean reaches the limit.
+  const { alerts: shifted, posted: shiftedPosted } = alertsAt();
+  for (let i = 0; i < 10; i++) shifted.sample(sample({ cpu: 0 }));
+  for (let i = 0; i < 50; i++) shifted.sample(sample({ cpu: 1 }));
+  assert.deepEqual(shiftedPosted, []);
+  shifted.sample(sample({ cpu: 1 }));
+  assert.equal(shiftedPosted.length, 1);
+});
+
+test("cpu's cooldown allows another alert after six hours", () => {
+  const { alerts, posted, set } = alertsAt();
+  const t0 = 1_000_000;
+  for (let i = 0; i < 60; i++) alerts.sample(sample({ cpu: 0.9 }));
+  assert.equal(posted.length, 1);
+  set(t0 + 6 * H - 1);
+  alerts.sample(sample({ cpu: 0.9 }));
+  assert.equal(posted.length, 1);
+  set(t0 + 6 * H);
+  alerts.sample(sample({ cpu: 0.9 }));
+  assert.equal(posted.length, 2);
+});
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+function webhook() {
+  const warnings: string[] = [];
+  const calls: { url: string; init: RequestInit }[] = [];
+  const pending: { resolve: (res: Response) => void; reject: (error: Error) => void }[] = [];
+  const fetcher = ((url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Promise<Response>((resolve, reject) => pending.push({ resolve, reject }));
+  }) as unknown as typeof fetch;
+  const post = webhookPoster(
+    "https://example.test/webhook",
+    (line) => warnings.push(line),
+    fetcher,
+  );
+  return { post, warnings, calls, pending };
+}
+
+const ok = { ok: true, status: 200 } as Response;
+const fail = (status: number) => ({ ok: false, status }) as Response;
+
+test("webhookPoster posts content and allowed_mentions to the URL as JSON", async () => {
+  const h = webhook();
+  h.post("hello hunters");
+  assert.equal(h.calls.length, 1);
+  const { url, init } = h.calls[0]!;
+  assert.equal(url, "https://example.test/webhook");
+  assert.equal(init.method, "POST");
+  assert.deepEqual(init.headers, { "Content-Type": "application/json" });
+  assert.deepEqual(JSON.parse(String(init.body)), {
+    username: "Ad hoc server",
+    content: "hello hunters",
+    allowed_mentions: { parse: [] },
+  });
+  h.pending[0]!.resolve(ok);
+  await tick();
+  assert.deepEqual(h.warnings, []);
+});
+
+test("webhookPoster warns once on a non-ok response until a post succeeds", async () => {
+  const h = webhook();
+
+  h.post("one");
+  h.pending[0]!.resolve(fail(500));
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: HTTP 500"]);
+
+  h.post("two");
+  h.pending[1]!.resolve(fail(503));
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: HTTP 500"]);
+
+  h.post("three");
+  h.pending[2]!.resolve(ok);
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: HTTP 500"]);
+
+  h.post("four");
+  h.pending[3]!.resolve(fail(502));
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: HTTP 500", "alert not sent: HTTP 502"]);
+});
+
+test("webhookPoster warns once on a rejected fetch until a post succeeds", async () => {
+  const h = webhook();
+
+  h.post("one");
+  h.pending[0]!.reject(new Error("boom"));
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: boom"]);
+
+  h.post("two");
+  h.pending[1]!.reject(new Error("network down"));
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: boom"]);
+
+  h.post("three");
+  h.pending[2]!.resolve(ok);
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: boom"]);
+
+  h.post("four");
+  h.pending[3]!.reject(new Error("timeout"));
+  await tick();
+  assert.deepEqual(h.warnings, ["alert not sent: boom", "alert not sent: timeout"]);
+});

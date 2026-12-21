@@ -179,9 +179,10 @@ export interface HubOptions {
   /**
    * A line for the server's log (journald stamps the time): each login, group
    * joined, kick and control connection's end, for working out why a player
-   * can't get online. None when undefined.
+   * can't get online. None when undefined. A caught error (Hub.failed) comes
+   * as level "error".
    */
-  log?: (line: string) => void;
+  log?: (line: string, level?: "warn" | "error") => void;
   /** Keeps Soullink's shared health on online quests (souls.ts); none when undefined. */
   souls?: Souls;
   now?: () => number;
@@ -266,6 +267,9 @@ export const CTL_HALL_IDLE_MS = 60_000;
  * that shares the MAC.
  */
 const STALE_LOGIN_MS = 10_000;
+const HOUR_MS = 3_600_000;
+/** Logins kept a MAC, for ClientStats.loginsHour. */
+const LOGINS_KEPT = 20;
 /** What a relay socket may have sent that nothing is reading yet: a PTP connect's bytes before its accept. */
 const PTP_EARLY_MAX = 64 * 1024;
 /** How often a player's nearest-peers radius is worked out again. */
@@ -456,6 +460,8 @@ export interface HubState {
   nextIp: number;
   welcomed: Map<string, number>;
   totals: Hub["totals"];
+  /** Optional: an older release's state has none. */
+  loginsOf?: Map<string, number[]>;
 }
 
 /** A PDP socket whose own last ghost state says it's out of the village: on a quest. */
@@ -508,7 +514,12 @@ export class Hub {
     refused: 0,
     /** Throws caught on the way in (Hub.failed): a bug, each one logged with its stack. */
     errors: 0,
+    /** Control logins, and the ends of logged-in control connections. */
+    logins: 0,
+    logouts: 0,
   };
+  /** Each MAC's latest logins (hub clock), the newest LOGINS_KEPT, for spotting a reconnect loop. */
+  private loginsOf = new Map<string, number[]>();
 
   constructor(private readonly options: HubOptions) {
     this.now = options.now ?? Date.now;
@@ -604,7 +615,7 @@ export class Hub {
       : where
         ? `${where}: error`
         : "error";
-    this.options.log?.(`${from}: ${(error as Error)?.stack ?? String(error)}`);
+    this.options.log?.(`${from}: ${(error as Error)?.stack ?? String(error)}`, "error");
     if (!conn) return;
     try {
       this.drop(conn, "server error");
@@ -762,6 +773,8 @@ export class Hub {
         if (this.now() - other.heardAt >= STALE_LOGIN_MS) this.kick(other, "logged in again");
     const old = this.users.get(mac);
     this.users.set(mac, conn);
+    this.totals.logins++;
+    this.noteLogin(mac);
     this.options.log?.(
       `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
         (old && !old.closed ? " (another login on this MAC is still open: a shared MAC?)" : ""),
@@ -777,6 +790,18 @@ export class Hub {
         if (!socket.closed) this.po(socket);
       }
     }
+  }
+
+  private noteLogin(mac: string): void {
+    const now = this.now();
+    // Forget the hour-old ones now and then, so the map holds an hour's players at most.
+    if (this.loginsOf.size >= 1024) {
+      for (const [other, times] of this.loginsOf)
+        if (now - times[times.length - 1]! >= HOUR_MS) this.loginsOf.delete(other);
+    }
+    const times = this.loginsOf.get(mac) ?? [];
+    times.push(now);
+    this.loginsOf.set(mac, times.slice(-LOGINS_KEPT));
   }
 
   private welcome(conn: Conn): void {
@@ -1624,6 +1649,7 @@ export class Hub {
    * socket replaced, a PTP connection closing) are everyday.
    */
   private logDrop(conn: Conn, reason: string): void {
+    if (conn.kind === "ctl" && conn.mac) this.totals.logouts++;
     const log = this.options.log;
     if (!log) return;
     if (conn.kind === "po") {
@@ -1730,6 +1756,7 @@ export class Hub {
       nextIp: this.nextIp,
       welcomed: this.welcomed,
       totals: { ...this.totals },
+      loginsOf: this.loginsOf,
     };
     this.conns.clear();
     return { state, links: conns.map((conn) => conn.link) };
@@ -1761,6 +1788,7 @@ export class Hub {
     }
     for (const [mac, k] of state.users) this.users.set(mac, conns[k]);
     for (const [mac, offset] of state.offsets) this.offsets.set(mac, offset);
+    for (const [mac, times] of state.loginsOf ?? []) this.loginsOf.set(mac, times);
     for (const k of state.held) {
       this.held.add(conns[k]);
       if (conns[k].addr !== undefined) increment(this.heldPerIp, conns[k].addr);
@@ -1871,7 +1899,8 @@ export class Hub {
   }
 
   stats() {
-    const clients: Record<string, Counters & { name?: string; group?: string; conns: number }> = {};
+    const now = this.now();
+    const clients: Record<string, ClientStats> = {};
     for (const conn of this.conns.values()) {
       if (!conn.mac) continue;
       const c = (clients[conn.mac] ??= {
@@ -1880,16 +1909,34 @@ export class Hub {
         msgsOut: 0,
         bytesOut: 0,
         conns: 0,
+        logins: 0,
+        relays: 0,
+        heardAt: 0,
+        loginsHour: 0,
       });
       c.conns++;
       c.msgsIn += conn.counters.msgsIn;
       c.bytesIn += conn.counters.bytesIn;
       c.msgsOut += conn.counters.msgsOut;
       c.bytesOut += conn.counters.bytesOut;
+      c.heardAt = Math.max(c.heardAt, conn.heardAt);
       if (conn.kind === "ctl") {
-        c.name = conn.name ? fieldText(conn.name, 0, NICKNAME_LEN) : undefined;
-        c.group = conn.group?.text;
-      }
+        c.logins++;
+        // The newest login's, as the hub routes to it (Hub.users).
+        if (this.users.get(conn.mac) === conn || c.since === undefined) {
+          c.name = conn.name ? fieldText(conn.name, 0, NICKNAME_LEN) : undefined;
+          c.group = conn.group?.text;
+          c.since = conn.openedAt;
+          c.addr = conn.addr;
+          c.product = conn.product;
+          c.hunter = conn.hunter !== undefined;
+          const offset = this.offsets.get(conn.macNum);
+          if (offset !== undefined) c.offset = offset;
+          c.loginsHour = (this.loginsOf.get(conn.mac) ?? []).filter(
+            (at) => now - at < HOUR_MS,
+          ).length;
+        }
+      } else c.relays++;
     }
     return {
       at: this.now(),
@@ -1915,6 +1962,33 @@ export function questTaker(members: Iterable<{ hallTaker?: string }>): string | 
   let best: string | undefined;
   for (const [mac, n] of counts) if (best === undefined || n > counts.get(best)!) best = mac;
   return best;
+}
+
+/**
+ * A player in /stats, by MAC: their connections' counters summed, and what
+ * the dashboard flags (no relay, a shared MAC, a reconnect loop, gone quiet).
+ */
+export interface ClientStats extends Counters {
+  name?: string;
+  group?: string;
+  /** All their connections. */
+  conns: number;
+  /** Control connections: more than one is two PPSSPPs on one MAC, or a login left open. */
+  logins: number;
+  /** Relay sockets: none, for a logged-in player, is PPSSPP's relay off. */
+  relays: number;
+  /** When any of them last sent anything (hub clock). */
+  heardAt: number;
+  /** When the newest login opened (hub clock). */
+  since?: number;
+  addr?: string;
+  product?: string;
+  /** Proved to be a linked hunter (link.ts) this session. */
+  hunter?: boolean;
+  /** PPSSPP's port offset, read from their relay sockets (ports.ts). */
+  offset?: number;
+  /** Logins on this MAC in the last hour (LOGINS_KEPT at most). */
+  loginsHour: number;
 }
 
 /** A player for the log: MAC and PPSSPP nickname. */
