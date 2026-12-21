@@ -40,7 +40,10 @@ export function useBonusSkills(
       ? `${JSON.stringify(query)}|${set.pieces.map((p) => p.id).join()}|${JSON.stringify(set.totals)}`
       : null;
   const [, setDone] = useState(0);
-  const [error, setError] = useState<{ key: string; message: string } | null>(null);
+  /** Failed checks: key -> the error's message. */
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const fail = (keys: string[], message: string) =>
+    setErrors((prev) => new Map([...prev, ...keys.map((k) => [k, message] as const)]));
   const worker = useRef<Worker | null>(null);
   /** Checks posted and not yet answered, by id. */
   const posted = useRef(new Map<number, string>());
@@ -75,7 +78,7 @@ export function useBonusSkills(
         const done = posted.current.get(msg.id);
         if (done === undefined) return;
         if (msg.type === "bonus") remember(done, msg.skills);
-        else if (msg.type === "error") setError({ key: done, message: msg.error });
+        else if (msg.type === "error") fail([done], msg.error);
         else return;
         posted.current.delete(msg.id);
         setDone((n) => n + 1);
@@ -87,7 +90,8 @@ export function useBonusSkills(
         const keys = [...posted.current.values()];
         posted.current.clear();
         const message = event.message || "Worker failed";
-        if (keys.length) setError({ key: keys[keys.length - 1], message });
+        // Every check the worker had, not just the last: none will answer.
+        if (keys.length) fail(keys, message);
       };
     }
     const id = ++ids.current;
@@ -104,10 +108,10 @@ export function useBonusSkills(
   }, [active, data, key]);
 
   const skills = key ? (cache.get(key) ?? null) : null;
-  const failed = !!key && error?.key === key && !skills;
+  const failed = !!key && errors.has(key) && !skills;
   return {
     skills,
     checking: !!key && active && !skills && !failed,
-    error: failed ? error!.message : null,
+    error: failed ? errors.get(key)! : null,
   };
 }

@@ -68,11 +68,18 @@ const rarityColor = (rarity?: number) =>
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 const resColor = (n: number) => (n > 0 ? "text-positive" : n < 0 ? "text-negative" : "text-white");
 
-/** Horizontal swipes on the element step the set. */
+/**
+ * Horizontal swipes on the element step the set. Not those in a sheet it
+ * opens: React passes a portal's touches up to the element too.
+ */
 function useSwipe(onStep: (by: 1 | -1) => void) {
   const start = useRef<{ x: number; y: number } | null>(null);
   return {
     onTouchStart: (e: React.TouchEvent) => {
+      if (!e.currentTarget.contains(e.target as Node)) {
+        start.current = null;
+        return;
+      }
       const t = e.touches[0];
       start.current = { x: t.clientX, y: t.clientY };
     },
