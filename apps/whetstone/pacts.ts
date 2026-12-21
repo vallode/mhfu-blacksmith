@@ -39,6 +39,7 @@ const WHEN: Record<string, string> = {
   NEEDS_PARTY: "Online, with two hunters or more",
   NEEDS_CAPTURE: "Every target can be captured",
   NEEDS_BLADE: "Blademasters",
+  NEEDS_BOUNCE: "Blademasters without Mind's Eye",
   NEEDS_TOP: "",
   NEEDS_SUPPLIES: "Low Rank, with a supply box",
   NEEDS_POUCH: "",
@@ -67,6 +68,8 @@ const WHEN: Record<string, string> = {
   NEEDS_ADDED3: "A large monster",
   NEEDS_THIRST: "A large monster",
   NEEDS_INFEST: "Offline, small monsters on the map",
+  NEEDS_HIT: "A large monster",
+  NEEDS_OFFLINE: "Offline",
 };
 
 const source = (file: string) =>
