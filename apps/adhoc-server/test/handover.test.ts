@@ -18,6 +18,7 @@ import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { deserialize, serialize } from "node:v8";
 import { build } from "esbuild";
+import { BUNDLE } from "../scripts/build.js";
 import { ghostPacket, statePacket } from "../src/ghost.js";
 import { type PartStates, type Parts, STATE_VERSION, type ServerState } from "../src/handover.js";
 import { Hub, type Link } from "../src/hub.js";
@@ -477,10 +478,8 @@ async function releases(t: TestContext) {
     }
     rmSync(root, { recursive: true, force: true });
   });
-  const { outputFiles } = await build({
-    entryPoints: [join(import.meta.dirname, "../src/server.ts")],
-    ...{ bundle: true, platform: "node", format: "esm", write: false },
-  });
+  // As a release is bundled, so its dashboard has its look.
+  const { outputFiles } = await build({ ...BUNDLE, write: false });
   const bundle = outputFiles[0]!.text;
   const add = (name: string, text = bundle) => {
     mkdirSync(join(root, name));
