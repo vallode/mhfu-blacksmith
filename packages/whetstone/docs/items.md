@@ -290,8 +290,10 @@ followed by the next best. Hand gathers repeat without the hunter getting
 up in between, and points that never run out (Stone, Worm) keep giving
 while the button is held. A gather whose item didn't fit in a full pouch
 doesn't repeat, so the game's window that asks what to throw away gets its
-answer before another item comes. Once a point runs out, the last tool breaks
-or the pouch is full, the game doesn't see the gather's buttons (○, and □ for
+answer before another item comes, and neither does one that gave an item the
+hunter carries in both hands (Sootstone Ore, Powderstone, an egg), which the
+game then takes the hunter into the carry with. Once a point runs out, the
+last tool breaks, the pouch is full or a carried item came, the game doesn't see the gather's buttons (○, and □ for
 a tool) until they're let go, so the hunter gets up and doesn't get down
 again. On a FUComplete disc that also stops FUComplete's own hold to gather,
 which would otherwise go on at an empty point. It's blob code
@@ -324,6 +326,12 @@ details):
   start a gather while the window waits for ○, and its item would be lost.
   The blob counts the pouch while the gather waits for its item and again
   before a repeat, a tool that broke added back; no rise means no repeat.
+- An item carried in both hands goes in the pouch like any other, so the
+  count rises, but the gather also sets the hunter's `+0x1D7` byte as it gives
+  it, and about 14 frames later the game puts the hunter in the carry action
+  (`+0x298` 5, `+0x299` 9). A repeat before then, or a button still held
+  through it, drops the item as it's picked up; the blob stops on that byte,
+  as it does for a full pouch.
 - After the point, `use_at_spot` carves for every mode but 2 (EU
   0x09AA72BC): `carve_kind(*carves, hunter)` (EBOOT 0x0886CF78, `carves` at
   0x08A62C7C, 20 spots) gives the kind of the carve spot in reach, or 0xFFFF

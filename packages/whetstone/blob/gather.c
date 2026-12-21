@@ -26,6 +26,12 @@
  * - A gather that doesn't start over, with ○ held since before its item,
  *   spends the press: hook 8 drops ○'s calls until ○ is let go, so the hunter
  *   doesn't get down again at an empty point after getting up.
+ * - A carried item (Sootstone Ore, Powderstone, an egg or a treasure carried in
+ *   both hands) doesn't start over either. The game gives it as it does any
+ *   item, but also sets the hunter's +0x1D7 byte, and some 14 frames later
+ *   puts the hunter in the carry action (+0x298 5, +0x299 9). Starting the
+ *   gather over before that, and with its button still held through it, the
+ *   hunter drops the item as it picks it up.
  * - The buttons that gather held when it doesn't start over are kept from the
  *   game until they're let go. FUComplete has its own hold to gather, which
  *   keeps a gather's action on while its button is held and never asks the
@@ -76,7 +82,7 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define ACTION_NET 82
 /* The gather's step bytes, timer and motion (see above). */
 #define HUNTER_GIVEN 0x1d6
-#define HUNTER_SHOWN 0x1d7
+#define HUNTER_SHOWN 0x1d7 /* a gather's item is carried in both hands: the carry action follows */
 #define HUNTER_FRAMES 0x3f4
 #define HUNTER_LOADED 0x614 /* bit 0 also bars the item in hand's use */
 #define ITEM_BARRED 1
@@ -346,6 +352,11 @@ static void pad(u8 *ctrl) {
   if (hunter[HUNTER_STEP] != 1 || hunter[HUNTER_GIVEN] != 1 ||
       *(u32 *)(hunter + HUNTER_TIMER) != 0 || *(u16 *)(hunter + UNIT_MOTION) != motion) {
     wait = 0;
+    return;
+  }
+  /* The item is carried, not pouched: no repeat, and no button for the carry. */
+  if (hunter[HUNTER_SHOWN]) {
+    stop(buttons, down, hand);
     return;
   }
   const int fast = *(u32 *)(hunter + HUNTER_RATE) > RATE_USUAL;
