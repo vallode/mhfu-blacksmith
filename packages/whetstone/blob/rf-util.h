@@ -114,6 +114,14 @@ static inline int rf_in_ram_words(const void *p) {
   return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
 }
 
+/* How many joints a monster has (48 a Rathalos, 16 a Velocidrome), and where; 0 if they can't be read. */
+#define RF_MAX_JOINTS 96
+static inline u32 rf_monster_joints(const u8 *monster, const u8 **joints) {
+  const u32 count = *(const u32 *)(monster + UNIT_JOINT_COUNT);
+  *joints = *(const u8 *const *)(monster + UNIT_JOINTS);
+  return rf_in_ram_words(*joints) && count <= RF_MAX_JOINTS ? count : 0;
+}
+
 /*
  * Sends a monster's AI to its state 2 after this move, where it decides what
  * to do: engaged and with area time left, it fights; else it sets off for

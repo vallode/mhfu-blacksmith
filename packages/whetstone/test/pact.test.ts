@@ -722,12 +722,17 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
     assert.equal(list[2]!.reward, JACKPOT_REWARDS[name]);
     const others = list.slice(0, 2);
     assert.ok(!others.some(reward(/^Dragonite/)), "its item no other pact gives");
-    const left = { Glass: /^One cart|^Frail/, Exhausted: /^Winded/, Bleeding: /^Frail/ }[name];
+    const left = {
+      Glass: /^One cart|^Frail/,
+      Exhausted: /^Winded/,
+      Bleeding: /^Frail/,
+      Brawl: /^Unseen/,
+    }[name];
     if (left) assert.ok(!others.some(penalty(left)), list.map((o) => o.penalty).join(", "));
   }
-  // About one window in 10, and each of the four comes up.
+  // About one window in 10, and each of the five comes up (Clean cuts is a Blademaster's: the test hunter has no blade).
   assert.ok(windows > 90 && windows < 220, `${windows} of 1499`);
-  assert.deepEqual([...seen].sort(), ["Bleeding", "Exhausted", "Glass", "Lost"]);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Brawl", "Exhausted", "Glass", "Lost"]);
   for (const kind of ["delivery"] as const) {
     for (let n = 1; n < 300; n++) {
       assert.ok(
@@ -889,7 +894,7 @@ test("a faint loses the jackpot: no item, its zenny off the reward, and no speed
 });
 
 test("a cart that loses a jackpot costs the ordinary penalty, not the quest's reward", () => {
-  const exhausted = penalty(/^Exhausted: seen, no stamina back$/);
+  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
   // The game's own cart takes the penalty off the reward: not yet, in the frame health reaches 0, or a frame before.
   for (const when of ["later", "same frame", "frame before"] as const) {
     const { q } = questOffering(exhausted);
@@ -915,7 +920,7 @@ test("a cart that loses a jackpot costs the ordinary penalty, not the quest's re
 });
 
 test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's share when a second one loses it", () => {
-  const exhausted = penalty(/^Exhausted: seen, no stamina back$/);
+  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
   const { q } = questOffering(exhausted, 1, "hunt", perked(PERK.wind | PERK.fate));
   const plain = q.cpu.u32(QUEST + 0x14);
   const third = q.cpu.u32(QUEST + 0x18);

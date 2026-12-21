@@ -1,47 +1,24 @@
 /** The Hunter's Pact's Bloodthirst (blob/pact-keep.c): health drains while a large monster sees the hunter, whose hits give it back. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  EXTERNS,
-  HUNTER,
-  LARGE,
-  QUEST,
-  next,
-  offers,
-  quest,
-  take,
-  type Quest,
-} from "./pact-harness.js";
+import { HUNTER, LARGE, QUEST, next, offers, quest, take, type Quest } from "./pact-harness.js";
 import { readInits } from "./inits.js";
-import { JACKPOT, penalty, questOffering, weightOf } from "./pact-helpers.js";
+import {
+  HP,
+  JACKPOT,
+  OTHER_HUNTER,
+  RED,
+  SMALL,
+  TOP,
+  float,
+  hitHooked,
+  hookHit,
+  penalty,
+  questOffering,
+  weightOf,
+} from "./pact-helpers.js";
 
 const THIRST = /^Bloodthirst/;
-const ON = { ...EXTERNS, rf_pact_thirst: 2 };
-const on = (): Parameters<typeof quest> => [
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  ON,
-];
-
-const HP = HUNTER + 0x2e4;
-const RED = HUNTER + 0x41c;
-const TOP = HUNTER + 0x41e;
-/** A `struct rf_hit` (blob/rf.h) for hook 7. */
-const HIT = 0x09a12100;
-const OTHER_HUNTER = 0x09a14000;
-const SMALL = 7;
-
-const float = (v: number) => {
-  const f = Buffer.alloc(4);
-  f.writeFloatLE(v);
-  return f.readUInt32LE();
-};
-
 /** The monster's engagement bits, one a hunter. */
 const ENGAGED = 0x503;
 
@@ -50,7 +27,7 @@ const ENGAGED = 0x503;
  * the hunter, who is at `hp` of 150.
  */
 function thirsty(hp = 100) {
-  const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...on()));
+  const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...hitHooked()));
   const m = q.monster(0, 3000, 1);
   q.cpu.setU32(m + 0x384, float(1));
   q.cpu.setU8(m + ENGAGED, 1);
@@ -78,8 +55,7 @@ const PARTS = 0x3b8;
  */
 function hit(q: Quest, m: number, damage: number, hunter = HUNTER) {
   q.cpu.setU16(m + PARTS, q.cpu.u16(m + PARTS) + damage);
-  [m, 0, hunter, 0, 0, damage, 0, 0, 0].forEach((v, k) => q.cpu.setU32(HIT + k * 4, v));
-  q.cpu.call(q.symbol("rf_hook7"), [HIT]);
+  hookHit(q, m, damage, hunter);
 }
 
 /** The monster's update: it takes the frame's part damage off its health (as far as a test needs). */
@@ -95,19 +71,19 @@ test("bloodthirst is offered only where the hit hook went in, and only with a la
     return false;
   };
   assert.equal(offered(quest(), "hunt"), false, "no hit hook");
-  assert.equal(offered(quest(...on()), "delivery"), false, "no large monster");
-  assert.equal(offered(quest(...on()), "hunt"), true);
+  assert.equal(offered(quest(...hitHooked()), "delivery"), false, "no large monster");
+  assert.equal(offered(quest(...hitHooked()), "hunt"), true);
 });
 
 test("bloodthirst: a weight-2 pact, never a jackpot", () => {
-  const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...on()));
+  const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...hitHooked()));
   const card = offers(q.frame()).find(penalty(THIRST))!;
   assert.equal(weightOf(card), 2);
   assert.ok(!JACKPOT.test(card.penalty));
 });
 
 test("bloodthirst never shares a window with Glass, Bleeding or a Recovery Speed curse", () => {
-  const q = quest(...on());
+  const q = quest(...hitHooked());
   let seen = 0;
   for (let n = 1; n < 1500; n++) {
     const list = next(q, n);
@@ -249,7 +225,7 @@ test("bloodthirst: no heal from another's hit, a small monster, a dead one, noth
 });
 
 test("without bloodthirst sealed, hits heal nothing and health doesn't drain", () => {
-  const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...on()));
+  const { q } = questOffering(penalty(THIRST), 1, "hunt", quest(...hitHooked()));
   const m = q.monster(0, 3000, 1);
   q.cpu.setU32(m + 0x384, float(1));
   take(q, () => false);

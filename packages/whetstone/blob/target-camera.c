@@ -73,8 +73,6 @@ u32 sceKernelGetSystemTimeLow(void);
 #define PRESSED 0x86  /* and pressed this frame */
 
 /* A monster. */
-#define JOINT_COUNT 0x1a4 /* u32: how many (48 a Rathalos, 16 a Velocidrome) */
-#define MAX_JOINTS 96
 #define SUNK 10.0f /* a monster with no joint this far above its place is underground */
 /*
  * How far its highest joint can be under the surface with some of it still showing: a Cephadrome's
@@ -132,13 +130,6 @@ static int yaw_to(const u8 *hunter, const u8 *monster, s16 *yaw) {
   return 1;
 }
 
-/* How many joints `m` has, and where; 0 if they can't be read. */
-static u32 joints_of(const u8 *m, const u8 **joints) {
-  const u32 count = *(const u32 *)(m + JOINT_COUNT);
-  *joints = *(const u8 *const *)(m + UNIT_JOINTS);
-  return rf_in_ram_words(*joints) && count <= MAX_JOINTS ? count : 0;
-}
-
 static float joint_y(const u8 *joints, u32 k) {
   return ((const float *)(joints + k * JOINT_BYTES + JOINT_MATRIX))[13];
 }
@@ -155,7 +146,7 @@ static int burrowed(const u8 *m) {
   const u32 posture = m[MONSTER_POSTURE];
   if (posture == POSTURE_AIR) return 0;
   const u8 *joints;
-  const u32 count = joints_of(m, &joints);
+  const u32 count = rf_monster_joints(m, &joints);
   const float hidden = posture == POSTURE_UNDER ? *(const float *)(m + MONSTER_SURFACE) - FIN
                                                 : ((const float *)(m + UNIT_PLACE))[1] + SUNK;
   for (u32 k = 0; k < count; k++) {
@@ -343,7 +334,7 @@ static float lift;
 
 static float body_height(const u8 *m, u32 now) {
   const u8 *joints;
-  const u32 count = joints_of(m, &joints);
+  const u32 count = rf_monster_joints(m, &joints);
   const float ground = ((const float *)(m + UNIT_PLACE))[1];
   float height = lift;
   if (count) {
