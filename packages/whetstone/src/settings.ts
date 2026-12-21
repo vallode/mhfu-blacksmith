@@ -830,6 +830,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hunter.climbSpeed",
+    section: "Moving around",
+    label: "Faster climbing",
+    help: "Climbing ivy and vines is 1.5 times as fast. Holding R, the game's quick climb, is twice as fast as it was, about three times the plain climb, and uses the same stamina for the height climbed.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "pouch.easyGathering",
     section: "Item pouch",
     label: "Easier gathering",
