@@ -522,9 +522,54 @@ on each disc with Sprinter's finder):
 - `plcom_tbl` has one other run: motion 38 (32 frames, upright with the arms
   pumping), which the game never plays. Sprint used it once, on the stick
   run out of a fight; it looks like running away, so it isn't used. The bank's
-  other looping motions of group 0 (5, 10, 34, 35, 37, 39, 49, 52, 53, 59)
-  are walks, carries and crouches.
+  other looping motions of group 0 (5, 10, 37, 39, 49, 52, 53, 59) are
+  walks, carries and crouches; 34 and 35 are the climb
+  ([Faster climbing](#faster-climbing)).
 - Town has nothing to use: the local hunter only walks (action 1, motion
   0x40 in the village, 2 in the Gathering Hall), and town's motion 0x27,
   which the follow code plays for remote hunters (`lobby_task` EU
   0x09AAE308), is a tired stagger, not a run.
+
+## Faster climbing
+
+`hunter.climbSpeed` (on by default): climbing ivy and vines, up or down, is
+1.5 times as fast. Holding R while climbing is the game's own quick climb,
+and that is twice as fast as it was: about three times the game's plain
+climb. The quick climb costs stamina for the height climbed, as it does in
+the game, so a wall takes the same stamina, only less time. It's a patch of
+the climb's code words in `game_task` (`src/patches/climb.ts`), on every
+disc where its words match. Online, each console runs the other hunters'
+climbs with its own code, so they climb as fast there too.
+
+What it found (`game_task.ovl`, EU; the patch finds both routines by their
+words on each disc):
+
+- On a wall the hunter is in group 0's climbing actions: 39 holding on, 40
+  climbing up (EU 0x09A9ECD8) and 41 down (EU 0x09A9EEF8). They play
+  `plcom_tbl`'s motions 34 and 35 in turn, each handing over at a matching
+  frame (46, 90 or 44) so the hands stay in step.
+- The climb's input check (EU 0x09AA99B0), from actions 39 and 40, reads the
+  hunter's copy of the pad (`+0x480`): up (bit `0x100000`) starts 40 and
+  down (`0x400000`) 41, or, with R (`0x200`) held and `+0x410` bit 3 clear,
+  119 and 120, which run the same two routines with `$a1` 1. Pressing × (`0x4000`
+  in `+0x484`) lets go (action 48), as stamina (`+0x55A`) running out does.
+- Each routine stores the animator's rates (`+0x94` and `+0xD4`) every
+  frame, before anything else: `lui`/`ori` 1.6 for the plain climb, and for
+  the quick one 2.5 up (a `lui` alone) and 2.6 down (`lui` and `ori`). The
+  animator leaves motions 34 and 35 at the rate the action set (as it does
+  the dash's), and the hunter rises or drops as the motion plays, so the
+  rate is the climb's speed. A routine also pushes the hunter 3 a frame
+  towards the wall (EU 0x09AA9810).
+- Nothing else climbs: in a quest's memory (the EBOOT and `game_task`) only
+  these routines and holding on start motions 34 and 35, and only the two
+  rewritten words store 1.6 to `+0x94`. Each action change (EU 0x09A67530)
+  sets the rates afresh, so holding on after a quick climb doesn't keep its
+  rate: headless, the hold sat at 2.0 on a paused frame and didn't move.
+- Headless (`eu-quest`, the hunter put into action 39 with the input check
+  made to read up, and R for the quick climb), 4.2 seconds: the plain climb
+  rose 298 at the game's 1.6 and 429 at 2.4; the quick climb 433 for 120
+  stamina (of 300) at 2.5, and 870 for 225 at 5.0.
+
+Whetstone writes 2.4 for the plain climb, 5.0 for the quick climb up and
+5.2 down. Up's 5.0 fits its single `lui`. Getting on the wall (action 38),
+the climb over the top (27) and dropping off are the game's.
