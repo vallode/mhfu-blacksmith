@@ -25,6 +25,10 @@ function sample(at: number, more: Partial<Sample> = {}): Sample {
     refused: 0,
     cpu: 0,
     rss: 0,
+    lag: 0,
+    errors: 0,
+    logins: 0,
+    logouts: 0,
     ...more,
   };
 }

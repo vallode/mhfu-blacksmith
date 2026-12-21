@@ -1,0 +1,171 @@
+/**
+ * Alerts to a Discord channel through a webhook (ALERT_WEBHOOK), so trouble is
+ * heard of without the dashboard open: a cold start (everyone was dropped),
+ * after a crash with its stack; caught errors; the event loop running slow;
+ * the server hearing nothing while hunters are on; and most of a core in use
+ * for a minute. Each kind says itself at most once in its cooldown. It reads
+ * the monitor's second samples and the log's error lines, and sets no timers
+ * of its own. What it can't see is the server down or the machine unreachable:
+ * that needs a check from outside.
+ *
+ * The channel sees MACs in the error lines, so keep it private.
+ */
+
+import type { LogLine } from "./logbook.js";
+import type { Sample } from "./monitor.js";
+
+export const ALERT_RULES = {
+  /** The event loop slower than this (ms) ... */
+  lagMs: 250,
+  /** ... for this many seconds running, or any one delay this long, is said. */
+  lagSeconds: 5,
+  lagNowMs: 2000,
+  /** Hunters online but not a byte read for this many seconds. */
+  quietSeconds: 60,
+  /** The mean share of a core over the last minute. */
+  cpu: 0.85,
+  /** Errors after the first are summed and said once this long has passed. */
+  errorWindowMs: 10 * 60_000,
+};
+
+/** How long each kind keeps quiet after saying itself. */
+const COOLDOWN_MS = {
+  lag: 30 * 60_000,
+  quiet: 30 * 60_000,
+  cpu: 6 * 3_600_000,
+};
+/** What a code block may hold: with its few words around it, under Discord's 2000. */
+const MAX_BLOCK = 1700;
+
+export interface AlertOptions {
+  /** Sends one message; a failure is its own to report. */
+  post: (text: string) => void;
+  now?: () => number;
+}
+
+export class Alerts {
+  private readonly now: () => number;
+  private said = new Map<keyof typeof COOLDOWN_MS, number>();
+  private slowFor = 0;
+  private quietFor = 0;
+  private cpu: number[] = [];
+  private errorSaidAt = -Infinity;
+  private errorsSince = 0;
+  private lastError?: string;
+
+  constructor(private readonly options: AlertOptions) {
+    this.now = options.now ?? Date.now;
+  }
+
+  /** A cold start: everyone was dropped. `crash`, what the last process left as it crashed. */
+  started(release: string | undefined, crash?: string): void {
+    const what = `started ${release ? release.slice(0, 7) : "?"} cold: everyone online was dropped`;
+    this.post(crash ? `${what}, after a crash:\n${block(crash)}` : what);
+  }
+
+  /** A line of the log; error lines are said. */
+  line(line: LogLine): void {
+    if (line.level !== "error") return;
+    const now = this.now();
+    if (now - this.errorSaidAt >= ALERT_RULES.errorWindowMs) {
+      this.errorSaidAt = now;
+      this.errorsSince = 0;
+      this.post(`error caught, the player it came from dropped:\n${block(line.text)}`);
+      return;
+    }
+    this.errorsSince++;
+    this.lastError = line.text;
+  }
+
+  /** A second's sample from the monitor. */
+  sample(s: Sample): void {
+    const now = this.now();
+    if (this.errorsSince && now - this.errorSaidAt >= ALERT_RULES.errorWindowMs) {
+      const n = this.errorsSince;
+      this.errorSaidAt = now;
+      this.errorsSince = 0;
+      this.post(
+        `${n} more error${n === 1 ? "" : "s"} in the last ${ALERT_RULES.errorWindowMs / 60_000} minutes; the latest:\n${block(this.lastError ?? "")}`,
+      );
+    }
+
+    this.slowFor = s.lag > ALERT_RULES.lagMs ? this.slowFor + 1 : 0;
+    if (s.lag >= ALERT_RULES.lagNowMs || this.slowFor >= ALERT_RULES.lagSeconds)
+      this.once(
+        "lag",
+        `slow: the event loop was held up ${Math.round(s.lag)} ms` +
+          (this.slowFor > 1 ? ` (over ${ALERT_RULES.lagMs} ms for ${this.slowFor} s)` : "") +
+          `, with ${hunters(s.hunters)} on and CPU at ${Math.round(s.cpu * 100)}%`,
+      );
+
+    this.quietFor = s.hunters > 0 && s.msgsIn === 0 ? this.quietFor + 1 : 0;
+    if (this.quietFor >= ALERT_RULES.quietSeconds)
+      this.once(
+        "quiet",
+        `quiet: ${hunters(s.hunters)} logged in, but nothing read from anyone for ${this.quietFor} s`,
+      );
+
+    this.cpu.push(s.cpu);
+    if (this.cpu.length > 60) this.cpu.shift();
+    const mean = this.cpu.reduce((n, c) => n + c, 0) / this.cpu.length;
+    if (this.cpu.length === 60 && mean >= ALERT_RULES.cpu)
+      this.once(
+        "cpu",
+        `busy: ${Math.round(mean * 100)}% of a core for a minute, with ${hunters(s.hunters)} on`,
+      );
+  }
+
+  private once(kind: keyof typeof COOLDOWN_MS, text: string): void {
+    const now = this.now();
+    if (now - (this.said.get(kind) ?? -Infinity) < COOLDOWN_MS[kind]) return;
+    this.said.set(kind, now);
+    this.post(text);
+  }
+
+  /** Every text is a line or two of its own and at most one block, so it fits a message. */
+  private post(text: string): void {
+    this.options.post(text);
+  }
+}
+
+/** Text as a code block, cut to fit a message. */
+function block(text: string): string {
+  const cut = text.length > MAX_BLOCK ? text.slice(0, MAX_BLOCK) + "\n…" : text;
+  return "```\n" + cut.replace(/```/g, "'''") + "\n```";
+}
+
+const hunters = (n: number) => `${n} hunter${n === 1 ? "" : "s"}`;
+
+/**
+ * Posts to a Discord webhook as "Ad hoc server", mentioning nobody. A failure
+ * is logged once until a post goes through again.
+ */
+export function webhookPoster(
+  url: string,
+  warn: (line: string) => void,
+  fetcher: typeof fetch = fetch,
+): (text: string) => void {
+  let failing = false;
+  return (text) => {
+    const failed = (why: string) => {
+      if (!failing) warn(`alert not sent: ${why}`);
+      failing = true;
+    };
+    fetcher(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "Ad hoc server",
+        content: text,
+        allowed_mentions: { parse: [] },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    }).then(
+      (res) => {
+        if (res.ok) failing = false;
+        else failed(`HTTP ${res.status}`);
+      },
+      (error: Error) => failed(error.message),
+    );
+  };
+}

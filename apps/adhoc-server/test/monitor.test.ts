@@ -61,6 +61,10 @@ test("a sample's rates are per second over its span", () => {
     refused: 1,
     cpu: 0.25,
     rss: 99,
+    lag: 0,
+    errors: 0,
+    logins: 0,
+    logouts: 0,
   });
 });
 
@@ -146,6 +150,10 @@ test("fold keeps the most of the counts, the mean of the rates and the sum of re
     refused: 0,
     cpu: 0,
     rss: 0,
+    lag: 0,
+    errors: 0,
+    logins: 0,
+    logouts: 0,
   };
   const folded = fold([
     {
@@ -198,6 +206,10 @@ function minuteSample(at: number, hunters = 1): Sample {
     refused: 0,
     cpu: 0,
     rss: 0,
+    lag: 0,
+    errors: 0,
+    logins: 0,
+    logouts: 0,
   };
 }
 
@@ -325,4 +337,35 @@ test("flush with no minute under way does nothing, and ticking goes on after it"
   monitor.flush(); // 1:01, partial
   monitor.tick(); // 2:02 ends a minute that holds nothing since the flush
   assert.deepEqual(saved, [60_000]);
+});
+
+test("errors, logins and logouts are counted for the span, and lag passes through", () => {
+  const monitor = scripted([
+    reading(0, { errors: 2, logins: 10, logouts: 4 }),
+    reading(1000, { errors: 3, logins: 12, logouts: 4, lagMs: 37 }),
+  ]);
+  const sample = monitor.tick()!;
+  assert.equal(sample.errors, 1);
+  assert.equal(sample.logins, 2);
+  assert.equal(sample.logouts, 0);
+  assert.equal(sample.lag, 37);
+});
+
+test("a total the last reading lacks (an older release's) counts from now, not from 0", () => {
+  const monitor = scripted([reading(0), reading(1000, { errors: 5, logins: 40, logouts: 30 })]);
+  const sample = monitor.tick()!;
+  assert.equal(sample.errors, 0);
+  assert.equal(sample.logins, 0);
+  assert.equal(sample.lag, 0);
+});
+
+test("fold keeps the longest lag and sums errors, logins and logouts", () => {
+  const base = fold([
+    { ...minuteSample(0), lag: 5, errors: 1, logins: 2, logouts: 1 },
+    { ...minuteSample(1000), lag: 90, errors: 0, logins: 1, logouts: 3 },
+  ]);
+  assert.equal(base.lag, 90);
+  assert.equal(base.errors, 1);
+  assert.equal(base.logins, 3);
+  assert.equal(base.logouts, 4);
 });

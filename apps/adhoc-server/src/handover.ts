@@ -43,6 +43,7 @@ import net from "node:net";
 import { join } from "node:path";
 import type { HubState } from "./hub.js";
 import type { LinkerState } from "./link.js";
+import type { LogState } from "./logbook.js";
 import type { MonitorState } from "./monitor.js";
 import type { PactsState } from "./pacts.js";
 import type { ReleasesState } from "./releases.js";
@@ -75,6 +76,7 @@ export interface PartStates {
   tracker: TrackerState;
   monitor: MonitorState;
   releases: ReleasesState;
+  log: LogState;
 }
 export type PartName = keyof PartStates;
 /**

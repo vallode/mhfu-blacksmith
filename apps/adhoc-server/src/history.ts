@@ -7,7 +7,7 @@
  * trims the file again without blocking the relay: the reads and writes are
  * asynchronous, each line is judged by its leading "at" alone, and the
  * minutes recorded meanwhile wait and are appended once the new file is in
- * place. A minute's line is about 200 bytes, so 30 days is some 9 MB.
+ * place. A minute's line is about 250 bytes, so 30 days is some 11 MB.
  *
  * In production the file is $STATE_DIRECTORY/history.jsonl: systemd makes
  * /var/lib/adhoc-server for the unit's StateDirectory= and says so in that
@@ -34,6 +34,8 @@ const FIELDS = [
   "cpu",
   "rss",
 ] as const satisfies readonly (keyof Sample)[];
+/** Fields added later: a line from before them has them as 0. */
+const LATER = ["lag", "errors", "logins", "logouts"] as const satisfies readonly (keyof Sample)[];
 
 export interface HistoryFile {
   /** What was kept, oldest first. */
@@ -78,14 +80,18 @@ export function parseLine(line: string): Sample | undefined {
     if (typeof n !== "number" || !Number.isFinite(n)) return undefined;
     sample[field] = n;
   }
+  for (const field of LATER) {
+    const n = record[field];
+    sample[field] = typeof n === "number" && Number.isFinite(n) ? n : 0;
+  }
   return sample;
 }
 
 /** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%. */
 export function formatLine(sample: Sample): string {
   const out: Record<string, number> = {};
-  for (const field of FIELDS) {
-    const n = sample[field];
+  for (const field of [...FIELDS, ...LATER]) {
+    const n = sample[field] ?? 0;
     out[field] = field === "cpu" ? Math.round(n * 1e4) / 1e4 : Math.round(n);
   }
   return JSON.stringify(out) + "\n";

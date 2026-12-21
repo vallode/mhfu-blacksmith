@@ -6,12 +6,12 @@ on reaches it with relay mode on, so players need no special build. It carries
 Whetstone's online play: village ghosts and the Online Gathering Hall; [Online play](../../packages/whetstone/docs/online-play.md)
 is the short version.
 
-| Port           | Stream                                                                         |
-| -------------- | ------------------------------------------------------------------------------ |
-| TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                     |
-| TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link |
-| TCP 27314      | `GET /status`: how many hunters are online and where, for anyone               |
-| 127.0.0.1:8888 | `GET /`: the live dashboard; `GET /stats`: its counters as JSON (local only)   |
+| Port           | Stream                                                                                    |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                                |
+| TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link            |
+| TCP 27314      | `GET /status`: how many hunters are online and where, for anyone                          |
+| 127.0.0.1:8888 | `GET /`: the live dashboard; `/stats`: its counters as JSON; `/log`: the log (local only) |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
 can stand in for them. On top:
@@ -217,17 +217,42 @@ can stand in for them. On top:
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
 - **Dashboard.** `GET /` on the stats port is a live page: hunters online and
-  where, traffic, CPU and memory, charted over the last 10 minutes, 24 hours or
-  30 days, with every group and every player (name, MAC, place, traffic). It
-  warns when groups hold more places than there are players, the mark of two
-  PPSSPPs sharing a MAC. `src/monitor.ts` samples the server each second and
-  folds the samples into minutes and hours; `src/history.ts` appends each
-  minute to `history.jsonl` and reads the last 30 days back on start, so the
-  history outlives restarts and deploys (about 9 MB a month). On the server the
-  file is in `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
+  where, traffic, CPU and memory, the event loop's delay (the longest a packet
+  waited to be read), and logins, logouts and caught errors, charted over the
+  last 10 minutes, 24 hours or 30 days, with every group and every player
+  (name, MAC, place, time online, traffic). It warns when groups hold more
+  places than there are players, the mark of two PPSSPPs sharing a MAC, and
+  when the server caught an error in the last 10 minutes. Each player is
+  flagged for what the server can see is wrong: **Shared MAC** (two logins
+  open on it), **No relay** (logged in, no relay socket: PPSSPP's relay is
+  off), **N logins in an hour** (a connection that keeps dropping), **Quiet**
+  (nothing heard for 30 s), their PPSSPP port **Offset**, and **Linked**.
+  `src/monitor.ts` samples the server each second and folds the samples into
+  minutes and hours; `src/history.ts` appends each minute to `history.jsonl`
+  and reads the last 30 days back on start, so the history outlives restarts
+  and deploys (about 11 MB a month). On the server the file is in
+  `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
   `HISTORY_FILE` names it, and without it nothing is saved. `src/dashboard.ts`
   is the page, fed by `GET /events` (server-sent events). It shows names and
-  MACs, so it stays on the local-only port.
+  MACs, so it stays on the local-only port; Cloudflare Access guards it from
+  outside ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
+- **The log, without sudo.** `src/logbook.ts` keeps the log's last 5,000
+  lines in memory too, handed over on a deploy (a restart starts it empty;
+  the journal has everything). The dashboard shows them live under the
+  tables: type words or a MAC to search the whole book, or click a player's
+  name for their lines. `GET /log` gives them as text, one a line as in the
+  journal (`?q=words&level=warn|error&limit=n`, `&format=json` for JSON).
+- **Alerts** (with `ALERT_WEBHOOK`, a Discord webhook URL, in `/etc/adhoc-server.env`; `src/alerts.ts`).
+  Posts to a channel, mentioning nobody: a cold start (everyone was
+  dropped), with the crash's stack if the last process crashed (`main`
+  writes it to `crash.txt` in the `StateDirectory`, `CRASH_FILE` elsewhere,
+  and the next start reports and removes it); the first caught error at
+  once and then a count every 10 minutes while they go on; the event loop
+  held up over 250 ms for 5 s running or 2 s at once; hunters logged in but
+  nothing read for 60 s; and a mean of 85% of a core over a minute. Each
+  kind but errors says itself at most every 30 minutes (CPU every 6 hours).
+  It can't say the server is down: that needs a check from outside. Error
+  lines carry MACs, so make the channel private.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
 (`test/hub.test.ts` drives it with bytes); `src/server.ts` is the TCP
@@ -392,7 +417,8 @@ in the kernel, and nothing is lost.
 4. Open TCP 27312, 27313 and 27314 in the Hetzner Cloud firewall, if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
    `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
-   dashboard at `http://localhost:8888/`.
+   dashboard at `http://localhost:8888/`; or put it behind Cloudflare Access
+   ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
 5. Run the workflow once (Actions › Deploy › Run workflow, `adhoc-server`).
 6. Give it a name: `adhoc.vallode.com` has an `A` record to the server's IPv4
    and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On
@@ -410,7 +436,8 @@ Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl reload adhoc-server`, which drops nobody (addresses
 and ports are the exception: those need `restart`). `journalctl -u adhoc-server`
 shows its log (`sudo journalctl -u adhoc-server --since -1h | grep <MAC>` for
-one player), a line for each step a player takes getting online:
+one player; the dashboard's log and `curl -s 'http://127.0.0.1:8888/log?q=<MAC>'`
+need no sudo), a line for each step a player takes getting online:
 
 - `login <MAC> "<nickname>" <product> from <address>`: PPSSPP reached the
   control port. "Another login on this MAC is still open" is two PPSSPPs
@@ -443,6 +470,44 @@ entered`: a link asked for with no `enter` line never reached the server
 deploy key, shows the running release and its stats. Running setup.sh again
 is safe, and is how a changed `receive.sh` or unit, or a new key, gets there;
 it restarts the server, so do it when nobody is on.
+
+### The dashboard from anywhere
+
+A Cloudflare Tunnel puts the dashboard at `https://adhoc-dash.vallode.com`
+without opening a port: `cloudflared` on the server connects out to
+Cloudflare and carries requests back to `127.0.0.1:8888`. Cloudflare Access
+stands in front, so only the emails you list get past its login (a code
+mailed to them, or GitHub). The dashboard, `/events`, `/stats` and `/log` all
+go through it; nothing changes on the server, and the SSH tunnel still works.
+Free on Cloudflare's Zero Trust plan, up to 50 people.
+
+1. In the Cloudflare dashboard, Zero Trust › Networks › Tunnels › Create a
+   tunnel, of type Cloudflared, named `adhoc-dashboard`. Copy its token from
+   the install command it shows (the long string after `service install`).
+2. On the server, as root, with the token on stdin:
+
+   ```bash
+   scp apps/adhoc-server/deploy/tunnel.sh <you>@<server>:
+   ssh -t <you>@<server> "sudo sh tunnel.sh"
+   ```
+
+   Paste the token, then Enter and Ctrl-D. The tunnel shows HEALTHY.
+
+3. Before the hostname exists, guard it: Zero Trust › Access ›
+   Applications › Add an application, Self-hosted, on
+   `adhoc-dash.vallode.com`, with a policy that allows only your email (and
+   anyone else who should see it). Its login methods are under Settings ›
+   Authentication: One-time PIN is there by default; GitHub can be added.
+4. In the tunnel's Public Hostnames, add `adhoc-dash` on `vallode.com`, of
+   type HTTP, to `127.0.0.1:8888`. Cloudflare makes the DNS record. Open it
+   in a private window: Access's login should come first.
+
+The page shows player names and MACs, so never add the hostname without the
+Access application in front of it. When the server moves machines, run
+`tunnel.sh` with the same token on the new one and `systemctl disable --now
+cloudflared` on the old: a tunnel with two machines on it shares requests
+between them. The dashboard is dark when the server is; the alerts above say
+so for a crash, not for a machine that's down.
 
 ## Where it can run
 

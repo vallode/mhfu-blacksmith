@@ -41,17 +41,22 @@
  *                     link is made (none without it)
  *   RUNTIME_DIRECTORY where the PID file and control socket go, which systemd sets;
  *                     without it the server can't hand over (handover.ts)
+ *   ALERT_WEBHOOK     a Discord webhook to post alerts to (alerts.ts); none without it
+ *   CRASH_FILE        where a crash leaves its stack for the next start to report
+ *                     (default $STATE_DIRECTORY/crash.txt; none without either)
  *
  * `reload` as the first argument asks the running server to hand over to a new
  * process instead, with these settings: nobody is dropped. Addresses and ports
  * are the exception: the listening sockets go along as they are.
  */
 
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { basename, dirname, join } from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
+import { Alerts, webhookPoster } from "./alerts.js";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
 import { handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
@@ -82,6 +87,7 @@ import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } fro
 import { Pacts } from "./pacts.js";
 import { Souls } from "./souls.js";
 import { Live } from "./live.js";
+import { type Level, LogBook, parseLogQuery } from "./logbook.js";
 import { Monitor } from "./monitor.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
 import { SqliteStore } from "./store.js";
@@ -125,6 +131,10 @@ export interface ServerOptions extends HubOptions {
   stateFile?: string;
   /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
   eventsOutLimit?: number;
+  /** A Discord webhook for alerts (alerts.ts); undefined: none. */
+  alertWebhook?: string;
+  /** Where a crash left its stack (main writes it): reported, and removed, on a cold start. */
+  crashFile?: string;
 }
 
 export interface Server {
@@ -133,6 +143,8 @@ export interface Server {
   stats?: StatsStore;
   /** The dashboard's samples; undefined without stats. */
   monitor?: Monitor;
+  /** The log's last lines, as the dashboard shows them. */
+  book: LogBook;
   ctlPort: number;
   poPort: number;
   statsPort: number;
@@ -257,14 +269,30 @@ export function onLinked(
 }
 
 /** The parts only the server's timers feed: with those stopped, they're handed on before the players' pause. */
-const TIMED = new Set<PartName>(["tracker", "monitor", "releases"]);
+const TIMED = new Set<PartName>(["tracker", "monitor", "releases", "log"]);
+
+/** The event loop delay histogram's resolution (ms), which every reading includes. */
+const LAG_RESOLUTION_MS = 10;
 
 /**
  * Starts a server, or as the `heir` goes on as the one that started this
  * process: its connections, listening sockets and state. Its timers start
  * only then, so nothing looks at an empty server first.
  */
-export async function startServer(options: ServerOptions, heir = false): Promise<Server> {
+export async function startServer(given: ServerOptions, heir = false): Promise<Server> {
+  // Every line goes to the book too, for the dashboard.
+  const book = new LogBook();
+  const log = (line: string, level?: "warn" | "error") => {
+    given.log?.(line, level);
+    book.add(line, level ?? "info");
+  };
+  const options: ServerOptions = { ...given, log };
+  const alerts = options.alertWebhook
+    ? new Alerts({
+        post: webhookPoster(options.alertWebhook, (line) => log(line, "warn"), options.fetcher),
+      })
+    : undefined;
+  if (alerts) book.subscribe((line) => alerts.line(line));
   let store: SqliteStore | undefined;
   let linker: Linker | undefined;
   let marks: Marks | undefined;
@@ -413,7 +441,7 @@ export async function startServer(options: ServerOptions, heir = false): Promise
         onError(error) {
           // Said once, not every minute; the server goes on without it.
           const text = String(error);
-          if (text !== lastError) console.error(`history ${options.historyFile}: ${text}`);
+          if (text !== lastError) log(`history ${options.historyFile}: ${text}`, "error");
           lastError = text;
         },
       });
@@ -425,6 +453,7 @@ export async function startServer(options: ServerOptions, heir = false): Promise
     const readLive = () => {
       const s = hub.stats();
       return {
+        at: s.at,
         users: s.users,
         connections: s.connections,
         groups: s.groups,
@@ -440,11 +469,15 @@ export async function startServer(options: ServerOptions, heir = false): Promise
       }
       return liveCache;
     };
+    const lag = monitorEventLoopDelay({ resolution: LAG_RESOLUTION_MS });
+    lag.enable();
     monitor = new Monitor({
       everyMs,
       seed: history?.samples,
       onMinute: (minute) => history?.record(minute),
       read() {
+        const lagMs = Math.max(lag.max / 1e6 - LAG_RESOLUTION_MS, 0);
+        lag.reset();
         const s = hub.summary();
         const counts = hub.counts();
         halls = counts.halls;
@@ -462,9 +495,14 @@ export async function startServer(options: ServerOptions, heir = false): Promise
           refused: s.totals.refused,
           cpuMicros: cpu.user + cpu.system,
           rss: process.memoryUsage.rss(),
+          errors: s.totals.errors,
+          logins: s.totals.logins,
+          logouts: s.totals.logouts,
+          lagMs,
         };
       },
     });
+    if (alerts) monitor.subscribe((sample) => alerts.sample(sample));
 
     stats = http.createServer(
       guarded((req, res) => {
@@ -472,9 +510,26 @@ export async function startServer(options: ServerOptions, heir = false): Promise
           res.writeHead(405).end();
           return;
         }
-        if (req.url === "/stats") {
+        const url = new URL(req.url ?? "/", "http://stats");
+        if (url.pathname === "/stats") {
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(statsJson()));
+          return;
+        }
+        if (url.pathname === "/log") {
+          // ?q=words&level=warn|error&limit=n; one line a line, as the journal has them.
+          const lines = book.find(parseLogQuery(url.searchParams));
+          if (url.searchParams.get("format") === "json") {
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify(lines));
+            return;
+          }
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.end(
+            lines
+              .map((l) => `${new Date(l.at).toISOString()} ${levelMark(l.level)}${l.text}\n`)
+              .join(""),
+          );
           return;
         }
         if (req.url === "/") {
@@ -497,11 +552,19 @@ export async function startServer(options: ServerOptions, heir = false): Promise
             everyMs,
             ...monitor!.history(),
             live: live(Date.now()),
+            log: book.find({ limit: LOG_SENT }),
           });
           const unsubscribe = monitor!.subscribe((sample) => {
-            if (!send("sample", { sample, live: live(sample.at) })) unsubscribe();
+            if (!send("sample", { sample, live: live(sample.at) })) stop();
           });
-          res.on("close", unsubscribe);
+          const unlog = book.subscribe((line) => {
+            if (!send("log", line)) stop();
+          });
+          const stop = () => {
+            unsubscribe();
+            unlog();
+          };
+          res.on("close", stop);
           return;
         }
         res.writeHead(404).end();
@@ -609,7 +672,7 @@ export async function startServer(options: ServerOptions, heir = false): Promise
     stats,
     status,
   };
-  const parts: Parts = { pacts, souls, linker, tracker, monitor, releases };
+  const parts: Parts = { pacts, souls, linker, tracker, monitor, releases, log: book };
   const partNames = Object.keys(parts) as PartName[];
   // An heir has the parts' states handed to it, and writes the file once it goes on with them.
   const saved =
@@ -651,6 +714,9 @@ export async function startServer(options: ServerOptions, heir = false): Promise
   } else {
     const taken = saved?.load() ?? [];
     if (taken.length) options.log?.(`went on from the saved state: ${taken.join(", ")}`);
+    const crash = options.crashFile ? takeCrash(options.crashFile) : undefined;
+    if (crash) log(`the last process crashed: ${crash}`, "error");
+    alerts?.started(options.release, crash);
     startTimers();
   }
   /** Has it listen, unless a takeover brought it listening, and gives its port; 0 without a server. */
@@ -671,6 +737,7 @@ export async function startServer(options: ServerOptions, heir = false): Promise
     hub,
     stats: statsStore,
     monitor,
+    book,
     ctlPort,
     poPort,
     statsPort,
@@ -748,6 +815,23 @@ export async function startServer(options: ServerOptions, heir = false): Promise
   };
 }
 
+/** How many of the log's lines an opening dashboard is sent; /log has the rest. */
+const LOG_SENT = 1000;
+
+/** A level as /log's plain text marks it: nothing for info. */
+const levelMark = (level: Level) => (level === "info" ? "" : `${level.toUpperCase()} `);
+
+/** What a crash left (main's uncaughtException), and the file gone, so it's said once. */
+function takeCrash(path: string): string | undefined {
+  try {
+    const text = readFileSync(path, "utf8");
+    rmSync(path, { force: true });
+    return text.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The directory systemd gives the service for its state, or for as long as it runs, if it's one. */
 const systemdDir = (kind: "STATE" | "RUNTIME") =>
   process.env[`${kind}_DIRECTORY`]?.split(":")[0] || undefined;
@@ -765,6 +849,8 @@ function fromEnv(): ServerOptions {
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
     statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
     historyFile: env.HISTORY_FILE ?? (stateDir ? join(stateDir, "history.jsonl") : undefined),
+    crashFile: env.CRASH_FILE ?? (stateDir ? join(stateDir, "crash.txt") : undefined),
+    alertWebhook: env.ALERT_WEBHOOK || undefined,
     stateFile: env.STATE_FILE ?? (stateDir ? join(stateDir, "state.bin") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
@@ -805,7 +891,25 @@ async function main(): Promise<void> {
   }
 
   const heir = isHeir();
-  const options = { ...fromEnv(), log: (line: string) => console.log(line) };
+  const options = {
+    ...fromEnv(),
+    log: (line: string, level?: Level) => (level ? console.error(line) : console.log(line)),
+  };
+  // Left for the next start to report (alerts.ts), then the crash as Node would have it.
+  process.on("uncaughtException", (error) => {
+    if (options.crashFile) {
+      try {
+        writeFileSync(
+          options.crashFile,
+          `${new Date().toISOString()} ${error?.stack ?? String(error)}`,
+        );
+      } catch {
+        // Nowhere to say it but the journal.
+      }
+    }
+    console.error(error);
+    process.exit(1);
+  });
   const server = await startServer(options, heir);
   console.log(
     `ad hoc server on ${options.host}: control ${server.ctlPort}, relay ${server.poPort}` +

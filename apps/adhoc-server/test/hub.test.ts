@@ -1624,3 +1624,58 @@ test("port offsets: PTP on one offset still pairs while the connecting end's isn
   assert.equal(accept.closedWith, undefined);
   assert.equal(conn.take()[5], 1);
 });
+
+test("stats: each player's logins, relay sockets, recent logins, offset and when last heard", () => {
+  let now = 1_000;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  // Player 1 logs in, drops and comes back three times in the hour; player 2 has no relay.
+  for (let k = 0; k < 3; k++) {
+    const [ctl] = logIn(hub, 1);
+    now += 60_000;
+    if (k < 2) hub.closed(ctl!);
+  }
+  const po = new FakeLink();
+  hub.open("po", po);
+  hub.data(po, init(INIT_PDP, mac(1), 30100));
+  now += 1_000;
+  logIn(hub, 2);
+  now += 20_000;
+  const { clients, totals } = hub.stats();
+  const one = clients["020000000001"]!;
+  assert.equal(one.logins, 1);
+  assert.equal(one.relays, 1);
+  assert.equal(one.loginsHour, 3);
+  assert.equal(one.since, 121_000);
+  assert.equal(one.heardAt, 181_000);
+  const two = clients["020000000002"]!;
+  assert.equal(two.relays, 0);
+  assert.equal(two.loginsHour, 1);
+  assert.equal(two.hunter, false);
+  assert.equal(totals.logins, 4);
+  assert.equal(totals.logouts, 2);
+  // An hour on, the old logins no longer count.
+  now += 3_600_000;
+  assert.equal(hub.stats().clients["020000000001"]!.loginsHour, 0);
+});
+
+test("stats: two open logins on one MAC show as two, the newest's name and place", () => {
+  const hub = new Hub({ flushMs: 0 });
+  logIn(hub, 1);
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(1), "Second"));
+  hub.data(ctl, connect("POKKE"));
+  const one = hub.stats().clients["020000000001"]!;
+  assert.equal(one.logins, 2);
+  assert.equal(one.name, "Second");
+  assert.equal(one.group, "POKKE");
+});
+
+test("a caught error is logged at level error", () => {
+  const lines: [string, string | undefined][] = [];
+  const hub = new Hub({ flushMs: 0, log: (l, level) => lines.push([l, level]) });
+  hub.failed(new Error("boom"), undefined, "http /x");
+  assert.equal(hub.totals.errors, 1);
+  assert.equal(lines[0]![1], "error");
+  assert.match(lines[0]![0], /^http \/x: error: Error: boom/);
+});

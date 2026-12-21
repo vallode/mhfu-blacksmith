@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DASHBOARD_HTML } from "../src/dashboard.js";
-import { formatLine, parseLine } from "../src/history.js";
+import { parseLine } from "../src/history.js";
 import { eventSender, startServer } from "../src/server.js";
 
 test("the dashboard's script parses", () => {
@@ -86,6 +86,28 @@ test("the stats port serves the dashboard, its events and the stats", async () =
     assert.equal(sample!.data.sample.hunters, 0);
     assert.equal(typeof sample!.data.sample.cpu, "number");
     assert.deepEqual(sample!.data.live.clients, {});
+    assert.ok(Array.isArray(hello!.data.log));
+
+    // The log: every line the server logs, found by words, a MAC with colons, or level.
+    server.book.add('login 0200000000aa "Aly" WHST00002 from ::1');
+    server.book.add("error from ctl 0200000000aa: Error: boom", "error");
+    server.book.add('join 0200000000bb "Bo" POKKE');
+    const all = await get(server.statsPort, "/log");
+    assert.equal(all.type, "text/plain; charset=utf-8");
+    assert.match(all.body, /Z login 0200000000aa "Aly"/);
+    assert.match(all.body, /Z ERROR error from ctl/);
+    const found = JSON.parse(
+      (await get(server.statsPort, "/log?format=json&q=02:00:00:00:00:aa")).body,
+    );
+    assert.deepEqual(
+      found.map((l: { text: string }) => l.text.split(" ")[0]),
+      ["login", "error"],
+    );
+    const errors = JSON.parse((await get(server.statsPort, "/log?format=json&level=error")).body);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].level, "error");
+    const last = JSON.parse((await get(server.statsPort, "/log?format=json&limit=1")).body);
+    assert.equal(last[0].text, 'join 0200000000bb "Bo" POKKE');
   } finally {
     await server.close();
   }
@@ -130,7 +152,8 @@ test("the dashboard starts from the saved history", async () => {
     cpu: 0.05,
     rss: 1e8,
   };
-  writeFileSync(historyFile, formatLine(saved));
+  // As an older release wrote it, before the health fields.
+  writeFileSync(historyFile, JSON.stringify(saved) + "\n");
   const server = await startServer({
     host: "127.0.0.1",
     ctlPort: 0,
@@ -143,7 +166,8 @@ test("the dashboard starts from the saved history", async () => {
   });
   try {
     const [hello] = await events(server.statsPort, 1);
-    assert.deepEqual(hello!.data.minutes, [saved]);
+    // A line from before the health fields reads them as 0.
+    assert.deepEqual(hello!.data.minutes, [{ ...saved, lag: 0, errors: 0, logins: 0, logouts: 0 }]);
   } finally {
     await server.close();
     rmSync(dir, { recursive: true, force: true });

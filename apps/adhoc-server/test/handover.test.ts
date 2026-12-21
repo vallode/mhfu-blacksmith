@@ -26,6 +26,7 @@ import { Monitor } from "../src/monitor.js";
 import { PACT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
 import { BEACON_BSSID, HUB_MAC } from "../src/protocol.js";
 import { Releases } from "../src/releases.js";
+import { LogBook } from "../src/logbook.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { StatsStore, Tracker } from "../src/stats.js";
 
@@ -396,6 +397,7 @@ test("this release goes on from the state of the first of its version", () => {
         }),
       }),
       releases: new Releases(),
+      log: new LogBook(),
     }) satisfies Parts;
   if (process.env.WRITE_STATE) {
     const world = new World();

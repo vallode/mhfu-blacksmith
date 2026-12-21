@@ -1,9 +1,12 @@
 /**
  * The live dashboard, served at / on the stats port (local only: it shows
- * player names and MACs). One page with no dependencies: it opens /events,
- * gets the monitor's history (monitor.ts: seconds, minutes and hours) and the
- * hub's picture, then a sample a second, and draws the charts and tables
- * itself, folding minutes and hours as the monitor does.
+ * player names and MACs; Cloudflare Access guards it from outside, see the
+ * README). One page with no dependencies: it opens /events, gets the
+ * monitor's history (monitor.ts: seconds, minutes and hours), the hub's
+ * picture and the log's last lines (logbook.ts), then a sample a second and
+ * each new line, and draws the charts and tables itself, folding minutes and
+ * hours as the monitor does. A search of the log asks /log for the whole
+ * book.
  *
  * Kept as a String.raw string so the bundle stays one file and the page's
  * backslashes stay as written; the page itself must use no backtick or
@@ -67,6 +70,21 @@ tr:last-child td{border-bottom:0}
 .n{text-align:right}
 .empty{color:var(--ink2);padding:14px 8px}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--ink2)}
+.banner.crit{border-left-color:var(--crit)}
+.banner.crit .icon{background:var(--crit);color:#fff}
+.flag{display:inline-block;font-size:11px;font-weight:600;line-height:16px;padding:0 6px;border-radius:8px;margin-right:4px;background:var(--grid);color:var(--ink2);cursor:help}
+.flag.crit{background:var(--crit);color:#fff}
+.flag.warn{background:var(--warn);color:#0b0b0b}
+.flag.good{background:var(--good);color:#fff}
+.who{cursor:pointer;text-decoration:underline dotted var(--axis);text-underline-offset:3px}
+.logbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:8px}
+.logbar input[type=search]{font:inherit;font-size:13px;flex:1 1 240px;min-width:0;padding:5px 10px;border:1px solid var(--ring);border-radius:8px;background:var(--plane);color:var(--ink)}
+.logbar label{color:var(--ink2);font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.log{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;max-height:420px;overflow:auto;background:var(--plane);border-radius:8px;padding:8px 10px}
+.log div{white-space:pre-wrap;word-break:break-word;border-left:3px solid transparent;padding-left:8px}
+.log time{color:var(--ink2);margin-right:8px}
+.log .warn{border-left-color:var(--warn)}
+.log .error{border-left-color:var(--crit);color:var(--crit)}
 @media (max-width:820px){.top,.tables,.charts{grid-template-columns:1fr}}
 </style>
 </head>
@@ -80,6 +98,11 @@ tr:last-child td{border-bottom:0}
     <span id="uptime"></span>
   </div>
 </header>
+
+<div class="card banner crit" id="errs" role="status">
+  <span class="icon" aria-hidden="true">!</span>
+  <div><strong id="errs-title"></strong><p>Each was a throw the server caught, and the player it came from was dropped. Their stacks are in the log below.</p></div>
+</div>
 
 <div class="card banner" id="dupes" role="status">
   <span class="icon" aria-hidden="true">!</span>
@@ -101,6 +124,9 @@ tr:last-child td{border-bottom:0}
     <div class="card tile"><div class="label">Traffic in</div><div class="value" id="t-in">–</div><div class="sub" id="t-in-sub"></div></div>
     <div class="card tile"><div class="label">Traffic out</div><div class="value" id="t-out">–</div><div class="sub" id="t-out-sub"></div></div>
     <div class="card tile"><div class="label">Datagrams relayed</div><div class="value" id="t-pdp">–</div><div class="sub">PDP in, per second</div></div>
+    <div class="card tile"><div class="label">Event loop delay</div><div class="value" id="t-lag">–</div><div class="sub" id="t-lag-sub"></div></div>
+    <div class="card tile"><div class="label">Logins, last hour</div><div class="value" id="t-logins">–</div><div class="sub" id="t-logins-sub"></div></div>
+    <div class="card tile"><div class="label">Errors, 24 hours</div><div class="value" id="t-errors">–</div><div class="sub" id="t-errors-sub"></div></div>
   </div>
 </section>
 
@@ -118,6 +144,17 @@ tr:last-child td{border-bottom:0}
 <section class="tables">
   <div class="card"><h2>Places</h2><div class="scroll" id="places"></div></div>
   <div class="card"><h2>Hunters</h2><div class="scroll" id="clients"></div></div>
+</section>
+
+<section class="card" style="margin-top:12px">
+  <div class="logbar">
+    <h2>Log</h2>
+    <input type="search" id="log-q" placeholder="Words to find, or a MAC (click a hunter's name)" aria-label="Find in the log">
+    <label><input type="checkbox" id="log-bad"> Warnings and errors only</label>
+    <label><input type="checkbox" id="log-follow" checked> Follow</label>
+    <span class="sub" id="log-count"></span>
+  </div>
+  <div class="log" id="log" aria-live="off"></div>
 </section>
 </main>
 
@@ -140,6 +177,7 @@ tr:last-child td{border-bottom:0}
     return (i && n < 10 ? n.toFixed(1) : Math.round(n)) + " " + u[i];
   }
   function rate(n) { return bytes(n) + "/s"; }
+  function ms(n) { return Math.round(n || 0) + " ms"; }
   function pct(n) { var p = n * 100; return (p < 10 ? p.toFixed(1) : Math.round(p)) + "%"; }
   function compact(n) {
     if (n >= 1e6) return +(n / 1e6).toFixed(1) + "M";
@@ -166,13 +204,15 @@ tr:last-child td{border-bottom:0}
   // A span's samples as one, as monitor.ts folds them.
   function fold(list, unit) {
     unit = unit || MINUTE;
-    function max(k) { return Math.max.apply(null, list.map(function (s) { return s[k]; })); }
+    function max(k) { return Math.max.apply(null, list.map(function (s) { return s[k] || 0; })); }
+    function sum(k) { return list.reduce(function (n, s) { return n + (s[k] || 0); }, 0); }
     function mean(k) { return list.reduce(function (n, s) { return n + s[k]; }, 0) / list.length; }
     return {
       at: Math.floor(list[0].at / unit) * unit,
       hunters: max("hunters"), village: max("village"), halls: max("halls"), connections: max("connections"),
       msgsIn: mean("msgsIn"), bytesIn: mean("bytesIn"), bytesOut: mean("bytesOut"), pdpIn: mean("pdpIn"),
-      refused: list.reduce(function (n, s) { return n + s.refused; }, 0), cpu: mean("cpu"), rss: max("rss")
+      refused: sum("refused"), cpu: mean("cpu"), rss: max("rss"),
+      lag: max("lag"), errors: sum("errors"), logins: sum("logins"), logouts: sum("logouts")
     };
   }
   function minuteOf(t) { return Math.floor(t / MINUTE); }
@@ -204,7 +244,11 @@ tr:last-child td{border-bottom:0}
     { id: "cpu", title: "CPU", sub: "Share of one core", minTop: 0.1, fmt: pct, axis: function (n) { return Math.round(n * 100) + "%"; }, area: true,
       series: [{ k: "cpu", label: "CPU", c: "--s1" }] },
     { id: "rss", title: "Memory", sub: "Resident set size", minTop: 1e7, fmt: bytes, axis: bytes, area: true,
-      series: [{ k: "rss", label: "Memory", c: "--s1" }] }
+      series: [{ k: "rss", label: "Memory", c: "--s1" }] },
+    { id: "lag", title: "Event loop delay", sub: "The longest a packet waited to be read, in ms", minTop: 50, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, most: true,
+      series: [{ k: "lag", label: "Delay", c: "--s1" }] },
+    { id: "churn", title: "Logins and errors", sub: "In each second, minute or hour", int: true, minTop: 4, fmt: int, sums: true,
+      series: [{ k: "logins", label: "Logins", c: "--s1" }, { k: "logouts", label: "Logouts", c: "--s2" }, { k: "errors", label: "Errors", c: "--crit" }] }
   ];
   var root = document.getElementById("charts");
   CHARTS.forEach(function (ch) {
@@ -243,7 +287,7 @@ tr:last-child td{border-bottom:0}
     var pw = w - m.l - m.r, ph = h - m.t - m.b;
     var end = list.length ? list[list.length - 1].at : Date.now(), start = end - d.span;
     var max = ch.minTop;
-    list.forEach(function (s) { ch.series.forEach(function (se) { if (s[se.k] > max) max = s[se.k]; }); });
+    list.forEach(function (s) { ch.series.forEach(function (se) { if ((s[se.k] || 0) > max) max = s[se.k]; }); });
     var step = niceStep(max / 4, ch.int), top = Math.ceil(max / step) * step;
     var x = function (t) { return m.l + (t - start) / d.span * pw; };
     var y = function (v) { return m.t + ph - v / top * ph; };
@@ -271,13 +315,13 @@ tr:last-child td{border-bottom:0}
         if (s.at < start) return;
         // A gap of more than a few samples (a restart) breaks the line.
         if (i && s.at - list[i - 1].at > d.step * 3) flush();
-        run.push([x(s.at), y(s[se.k])]);
+        run.push([x(s.at), y(s[se.k] || 0)]);
       });
       flush();
       if (areaPath) out.push("<path d=\"" + areaPath + "\" fill=\"" + c + "\" fill-opacity=\"0.1\"/>");
       out.push("<path d=\"" + path + "\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>");
       var last = list[list.length - 1];
-      if (last) out.push("<circle cx=\"" + x(last.at) + "\" cy=\"" + y(last[se.k]) + "\" r=\"4\" fill=\"" + c + "\" stroke=\"" + color("--surface") + "\" stroke-width=\"2\"/>");
+      if (last) out.push("<circle cx=\"" + x(last.at) + "\" cy=\"" + y(last[se.k] || 0) + "\" r=\"4\" fill=\"" + c + "\" stroke=\"" + color("--surface") + "\" stroke-width=\"2\"/>");
     });
     out.push("<g class=\"hover\"></g>");
     if (!list.length) out.push("<text x=\"" + (m.l + pw / 2) + "\" y=\"" + (m.t + ph / 2) + "\" text-anchor=\"middle\">Waiting for the first sample</text>");
@@ -298,11 +342,11 @@ tr:last-child td{border-bottom:0}
     var xx = geo.x(s.at), parts = ["<line x1=\"" + xx + "\" x2=\"" + xx + "\" y1=\"" + geo.m.t + "\" y2=\"" + geo.y(0) + "\" stroke=\"" + color("--axis") + "\"/>"];
     var rows = ch.series.map(function (se) {
       var c = color(se.c);
-      parts.push("<circle cx=\"" + xx + "\" cy=\"" + geo.y(s[se.k]) + "\" r=\"4\" fill=\"" + c + "\" stroke=\"" + color("--surface") + "\" stroke-width=\"2\"/>");
-      return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + se.label + "<b>" + ch.fmt(s[se.k]) + "</b></div>";
+      parts.push("<circle cx=\"" + xx + "\" cy=\"" + geo.y(s[se.k] || 0) + "\" r=\"4\" fill=\"" + c + "\" stroke=\"" + color("--surface") + "\" stroke-width=\"2\"/>");
+      return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + se.label + "<b>" + ch.fmt(s[se.k] || 0) + "</b></div>";
     });
     g.innerHTML = parts.join("");
-    var most = ch.id === "hunters" ? "'s most" : "'s mean";
+    var most = ch.sums ? "'s total" : ch.id === "hunters" || ch.most ? "'s most" : "'s mean";
     // An hour is the server's (a UTC hour), so it's shown as the local span it covers.
     var when = geo.step < MINUTE ? clock(s.at, true) : geo.step === MINUTE ? clock(s.at) + " (the minute" + most + ")" : day(s.at) + ", " + clock(s.at) + "\u2013" + clock(s.at + HOUR) + " (the hour" + most + ")";
     ch.tip.innerHTML = "<div class=\"t\">" + when + "</div>" + rows.join("");
@@ -339,6 +383,19 @@ tr:last-child td{border-bottom:0}
       set("t-out", rate(s.bytesOut));
       set("t-out-sub", "10-minute mean " + rate(mean("bytesOut")));
       set("t-pdp", int(s.pdpIn));
+      var worst = Math.max.apply(null, state.recent.map(function (x) { return x.lag || 0; }));
+      set("t-lag", ms(s.lag));
+      set("t-lag-sub", "10-minute worst " + ms(worst));
+      var logins = total("logins", HOUR), logouts = total("logouts", HOUR), errors = total("errors", 86400000);
+      set("t-logins", int(logins));
+      set("t-logins-sub", int(logouts) + " logouts");
+      set("t-errors", int(errors));
+      var lastErr = null;
+      logState.all.forEach(function (l) { if (l.level === "error") lastErr = l; });
+      set("t-errors-sub", errors ? (lastErr ? "latest at " + clock(lastErr.at) : "see the log") : "none in 24 hours");
+      var recentErrors = state.recent.reduce(function (n, x) { return n + (x.errors || 0); }, 0);
+      document.getElementById("errs").classList.toggle("on", recentErrors > 0);
+      set("errs-title", recentErrors === 1 ? "1 error in the last 10 minutes" : recentErrors + " errors in the last 10 minutes");
     }
     if (state.startedAt) set("uptime", "up " + duration(Date.now() - state.startedAt));
     if (!live) return;
@@ -362,20 +419,96 @@ tr:last-child td{border-bottom:0}
     var macs = Object.keys(live.clients).sort(function (a, b) {
       return (live.clients[a].name || "").localeCompare(live.clients[b].name || "", undefined, { numeric: true, sensitivity: "base" }) || (a < b ? -1 : 1);
     });
-    document.getElementById("clients").innerHTML = macs.length ? "<table><thead><tr><th>Name</th><th>MAC</th><th>Place</th><th class=\"n\">Sockets</th><th class=\"n\">In</th><th class=\"n\">Out</th><th class=\"n\">Total in</th><th class=\"n\">Total out</th></tr></thead><tbody>" +
+    var at = live.at || state.liveAt;
+    document.getElementById("clients").innerHTML = macs.length ? "<table><thead><tr><th>Name</th><th>MAC</th><th>Place</th><th>Online</th><th></th><th class=\"n\">Sockets</th><th class=\"n\">In</th><th class=\"n\">Out</th><th class=\"n\">Total in</th><th class=\"n\">Total out</th></tr></thead><tbody>" +
       macs.map(function (mac) {
         var c = live.clients[mac], p = prev[mac];
         var inRate = p ? Math.max(c.bytesIn - p.bytesIn, 0) / secs : 0, outRate = p ? Math.max(c.bytesOut - p.bytesOut, 0) / secs : 0;
-        return "<tr><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + "</td><td class=\"mono\">" + esc(macText(mac)) + "</td><td>" +
-          (c.group ? esc(place(c.group)) : "<span class=\"sub\">none</span>") + "</td><td class=\"n\">" + c.conns + "</td><td class=\"n\">" + rate(inRate) +
+        return "<tr><td><span class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\">" + (c.name ? esc(c.name) : "(relay only)") + "</span></td><td class=\"mono\">" + esc(macText(mac)) + "</td><td>" +
+          (c.group ? esc(place(c.group)) : "<span class=\"sub\">none</span>") + "</td><td>" + (c.since !== undefined ? duration(at - c.since) : "") + "</td><td>" + flags(c, at) + "</td><td class=\"n\">" + c.conns + "</td><td class=\"n\">" + rate(inRate) +
           "</td><td class=\"n\">" + rate(outRate) + "</td><td class=\"n\">" + bytes(c.bytesIn) + "</td><td class=\"n\">" + bytes(c.bytesOut) + "</td></tr>";
       }).join("") + "</tbody></table>" : "<div class=\"empty\">Nobody is online.</div>";
+  }
+
+  // What a key adds up to over the last span ms: the minutes', and the minute under way's seconds.
+  function total(k, span) {
+    var last = state.recent[state.recent.length - 1];
+    if (!last) return 0;
+    var from = last.at - span, n = 0;
+    state.minutes.forEach(function (m) { if (m.at >= from) n += m[k] || 0; });
+    currentMinute().forEach(function (x) { n += x[k] || 0; });
+    return n;
+  }
+
+  // What's wrong with a player, as far as the server can tell.
+  function flags(c, at) {
+    var out = [];
+    function flag(kind, text, title) { out.push("<span class=\"flag " + kind + "\" title=\"" + esc(title) + "\">" + esc(text) + "</span>"); }
+    if (c.logins > 1) flag("crit", "Shared MAC", c.logins + " logins are open on this MAC: two PPSSPPs share it (a copied config), so only the newest is reachable, or an old login hasn't closed yet.");
+    if (c.name && !c.relays && c.since !== undefined && at - c.since > 10000) flag("crit", "No relay", "Logged in but no relay socket: PPSSPP's relay is off (Settings, Networking), so no ghost, hall or link packet reaches the server.");
+    if (c.loginsHour >= 3) flag("warn", c.loginsHour + " logins in an hour", "Logged in " + c.loginsHour + " times in the last hour: a connection that keeps dropping (Wi-Fi, a phone sending PPSSPP to the background).");
+    if (at - c.heardAt > 30000) flag("warn", "Quiet " + Math.round((at - c.heardAt) / 1000) + " s", "Nothing heard from this player for " + duration(at - c.heardAt) + ": PPSSPP paused or frozen, or the connection is gone and the server hasn't been told.");
+    if (c.offset) flag("", "Offset " + c.offset, "PPSSPP adds " + c.offset + " to its ports; the server translates between players whose offsets differ.");
+    if (c.hunter) flag("good", "Linked", "Proved to be a linked hunter this session.");
+    return out.join("");
   }
 
   function setLive(live, at) {
     state.prev = state.live; state.prevAt = state.liveAt;
     state.live = live; state.liveAt = at;
   }
+
+  // The log: the stream's lines, or, while searching, the whole book's matches (/log) and the stream's after.
+  var LOG_KEEP = 2000, MAC_COLONS = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
+  var logState = { all: [], found: null, q: "", bad: false, asked: 0, queued: false };
+  var logEl = document.getElementById("log"), logQ = document.getElementById("log-q"), logBad = document.getElementById("log-bad"), logFollow = document.getElementById("log-follow");
+  function logWords() {
+    return logState.q.split(/\s+/).filter(Boolean).map(function (w) { return (MAC_COLONS.test(w) ? w.replace(/:/g, "") : w).toLowerCase(); });
+  }
+  function logMatch(l) {
+    if (logState.bad && l.level === "info") return false;
+    var t = l.text.toLowerCase();
+    return logWords().every(function (w) { return t.indexOf(w) >= 0; });
+  }
+  function logTime(t) {
+    var d = new Date(t);
+    return (d.toDateString() === new Date().toDateString() ? "" : day(t) + " ") + clock(t, true);
+  }
+  function drawLog() {
+    logState.queued = false;
+    var lines = logState.found || logState.all;
+    logEl.innerHTML = lines.length ? lines.map(function (l) {
+      return "<div class=\"" + l.level + "\"><time>" + logTime(l.at) + "</time>" + esc(l.text) + "</div>";
+    }).join("") : "<div class=\"sub\">" + (logState.found ? "No line matches." : "Nothing logged yet.") + "</div>";
+    set("log-count", (logState.found ? lines.length + " found" : lines.length + " lines") + (logState.found && lines.length >= LOG_KEEP ? ", the newest shown" : ""));
+    if (logFollow.checked) logEl.scrollTop = logEl.scrollHeight;
+  }
+  function queueLog() { if (!logState.queued) { logState.queued = true; requestAnimationFrame(drawLog); } }
+  function addLine(l) {
+    push(logState.all, l, LOG_KEEP);
+    if (logState.found && logMatch(l)) push(logState.found, l, LOG_KEEP);
+    queueLog();
+  }
+  function searchLog() {
+    logState.q = logQ.value.trim(); logState.bad = logBad.checked;
+    if (!logState.q && !logState.bad) { logState.found = null; queueLog(); return; }
+    var asked = ++logState.asked;
+    fetch("log?format=json&limit=" + LOG_KEEP + "&q=" + encodeURIComponent(logState.q) + (logState.bad ? "&level=warn" : ""))
+      .then(function (r) { return r.json(); })
+      .then(function (lines) { if (asked === logState.asked) { logState.found = lines; queueLog(); } })
+      .catch(function () {});
+  }
+  var searchTimer = 0;
+  logQ.addEventListener("input", function () { clearTimeout(searchTimer); searchTimer = setTimeout(searchLog, 250); });
+  logBad.addEventListener("change", searchLog);
+  logFollow.addEventListener("change", queueLog);
+  document.getElementById("clients").addEventListener("click", function (e) {
+    var who = e.target.closest && e.target.closest(".who");
+    if (!who) return;
+    logQ.value = who.dataset.mac;
+    searchLog();
+    logEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
 
   // The stream.
   var badge = document.getElementById("live");
@@ -386,6 +519,8 @@ tr:last-child td{border-bottom:0}
     state.step = h.everyMs || 1000; state.recent = h.recent; state.minutes = h.minutes; state.hours = h.hours || []; state.startedAt = h.startedAt;
     state.prev = null; state.live = null;
     setLive(h.live, Date.now());
+    logState.all = (h.log || []).slice(-LOG_KEEP);
+    if (logState.q || logState.bad) searchLog(); else queueLog();
     set("release", h.release ? "release " + h.release.slice(0, 7) : "");
     connected(true, "Live");
     render(); drawCharts();
@@ -397,6 +532,7 @@ tr:last-child td{border-bottom:0}
     setLive(msg.live, s.at);
     render(); drawCharts();
   });
+  source.addEventListener("log", function (e) { addLine(JSON.parse(e.data)); });
   source.onerror = function () { connected(false, "Reconnecting"); };
 
   document.querySelectorAll(".seg button").forEach(function (b) {
