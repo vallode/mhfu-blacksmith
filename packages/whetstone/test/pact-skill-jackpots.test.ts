@@ -74,11 +74,11 @@ test("clean cuts isn't offered to a hunter with Mind's Eye, which keeps hits fro
 
 test("clean cuts pays as Bleeding does, and a bounce on a large monster loses it", () => {
   const { q, m, list } = clean();
-  assert.equal(list[2]!.reward, "Dragonite Ore x8 +7000z");
-  assert.equal(q.cpu.u32(REWARD), 900 + 7000);
+  assert.equal(list[2]!.reward, "Dragonite Ore x8 +5500z");
+  assert.equal(q.cpu.u32(REWARD), 900 + 5500);
   for (const quality of [0, 2, 3]) hit(q, m, quality);
   q.frame();
-  assert.equal(q.cpu.u32(REWARD), 900 + 7000, "a weak, fair or strong hit keeps it");
+  assert.equal(q.cpu.u32(REWARD), 900 + 5500, "a weak, fair or strong hit keeps it");
   hit(q, m, 1);
   q.frame();
   assert.equal(q.cpu.u32(REWARD), 900, "the bounce lost it");
@@ -89,7 +89,7 @@ test("clean cuts: only the hunter's own bounce on a living large monster while t
     const { q, m } = clean();
     change(q, m);
     hit(q, m, 1, hunter); // a loss shows at once (lose_jackpot)
-    assert.equal(q.cpu.u32(REWARD), 900 + 7000, why);
+    assert.equal(q.cpu.u32(REWARD), 900 + 5500, why);
   };
   kept("another hunter's bounce", () => {}, OTHER_HUNTER);
   kept("a small monster's shell", (q, m) => q.cpu.setU8(m + 0x1e8, SMALL));
@@ -143,7 +143,7 @@ const hp = (q: Quest) => q.cpu.u16(HP);
 
 test("brawl: any hunter's jackpot on a hunt, paying as Bleeding does", () => {
   const { list } = brawl();
-  assert.equal(list[2]!.reward, "Dragonite Ore x8 +7000z");
+  assert.equal(list[2]!.reward, "Dragonite Ore x8 +5500z");
   assert.ok(!list.slice(0, 2).some(penalty(/^Unseen/)), "never with Unseen");
 });
 

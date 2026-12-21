@@ -140,8 +140,8 @@ test("a zenny reward pays the amount it shows", () => {
   const { q } = questOffering((o) => /^Zenny/.test(o.reward) && !/^One cart/.test(o.penalty));
   const list = take(q, reward(/^Zenny/));
   const zenny = list.find(reward(/^Zenny/))!;
-  // Low Rank 0 stars: half, all or twice the rank pay, 1000z.
-  assert.equal(amount(zenny), [500, 1000, 2000][weightOf(zenny) - 1]);
+  // Low Rank 0 stars: 40%, 80% or 160% of the rank pay, 1000z.
+  assert.equal(amount(zenny), [400, 800, 1600][weightOf(zenny) - 1]);
   assert.equal(q.cpu.u32(QUEST + 0x14), 900 + amount(zenny));
   assert.equal(q.cpu.u32(QUEST + 0x18), Math.floor((300 * (900 + amount(zenny))) / 900));
   assert.equal(q.cpu.u32(HEADER + 0x3c), 50, "HRP as it was");
@@ -169,7 +169,7 @@ test("a zenny pact pays its rank's pay for the quest's stars, whatever the quest
       }
       assert.deepEqual(
         [...paid].sort(),
-        [`1 ${pay / 2}`, `2 ${pay}`, `3 ${pay * 2}`],
+        [`1 ${(pay * 2) / 5}`, `2 ${(pay * 4) / 5}`, `3 ${(pay * 8) / 5}`],
         `rank ${rank}, ${stars}★, quest ${questPay}z`,
       );
     }
@@ -199,7 +199,7 @@ test("a quest of no rank's zenny pact pays a share of its own pay", () => {
     }
     assert.deepEqual(
       [...paid].sort(),
-      [`1 ${pay / 2}`, `2 ${pay}`, `3 ${pay * 2}`],
+      [`1 ${(pay * 2) / 5}`, `2 ${(pay * 4) / 5}`, `3 ${(pay * 8) / 5}`],
       `rank ${rank}, quest ${id}`,
     );
   }
@@ -852,10 +852,10 @@ test("a jackpot shows its item's icon and no more words; zenny alone where the r
     "faints only in penalties",
   );
   assert.ok(on.at(-1)!.includes("Choose"), "the controls, last");
-  // High Rank's pool has no items: ten times its pay, 50000z.
+  // High Rank's pool has no items: eight times its pay, 40000z.
   const high = questOffering(glass, 2).q;
   const list = offers(high.frame());
-  assert.equal(list.find(glass)!.reward, "Zenny +50000z");
+  assert.equal(list.find(glass)!.reward, "Zenny +40000z");
   assert.ok(
     high.icons().some(([id]) => id === COIN_ITEM),
     "the game's coin",
@@ -871,7 +871,7 @@ test("Glass holds health at 1, one cart, and pays its jackpot for a completed qu
   q.cpu.setU16(HUNTER + 0x2e4, 80);
   q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 1);
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000);
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000);
   assert.equal(q.cpu.u32(QUEST + 0x18), q.cpu.u32(QUEST + 0x14), "a faint fails");
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 10]);
@@ -942,8 +942,8 @@ test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's sha
 
 test("the speed bonus: the jackpot's zenny again, times the share of the time left", () => {
   for (const [left, extra] of [
-    [0.5, 5000],
-    [0.25, 2500],
+    [0.5, 4000],
+    [0.25, 2000],
     [0, 0],
   ] as const) {
     const { q } = questOffering(glass);
@@ -951,14 +951,14 @@ test("the speed bonus: the jackpot's zenny again, times the share of the time le
     const start = q.cpu.u32(QUEST + 0x10);
     q.cpu.setU32(QUEST + 0x10, Math.floor(start * left));
     q.frame();
-    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000, "nothing while it's under way");
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000, "nothing while it's under way");
     q.cpu.setU8(QUEST, 1); // completed (or, with no time left, timed out)
     q.frame();
     q.frame();
-    // A share in whole percents of 10000z: 49% of the clock is 4900z.
+    // A share in whole percents of 8000z: 49% of the clock is 3920z.
     const share = Math.floor((Math.floor(start * left) * 100) / start);
-    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000 + 100 * share, `${left} left`);
-    assert.ok(Math.abs(100 * share - extra) <= 100);
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000 + 80 * share, `${left} left`);
+    assert.ok(Math.abs(80 * share - extra) <= 80);
   }
 });
 
@@ -992,7 +992,7 @@ test("bleeding drains a point of health every two seconds, down to 1, and takes 
   q.cpu.setU8(SAVE + 0x6af1a, 0);
   for (let k = 0; k < 600; k++) q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 1, "never to a faint");
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 7000, "the jackpot holds");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 5500, "the jackpot holds");
   // Once the quest is completed, it stops.
   q.cpu.setU16(HUNTER + 0x2e4, 50);
   q.cpu.setU8(QUEST, 1);

@@ -387,7 +387,7 @@ hard 3, a jackpot 6), and some jackpots kept too:
 
 | Perk          | Gate                   | Effect                                                   |
 | ------------- | ---------------------- | -------------------------------------------------------- |
-| Hunter's Pact |                        | zenny a pact pays a quarter higher                       |
+| Hunter's Pact |                        | zenny a pact pays a quarter higher, not a jackpot's      |
 | Lucky Star    | 10 marks               | jackpots one window in 8, not 10                         |
 | Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                 |
 | Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes |

@@ -12,7 +12,8 @@ static u32 bonus(u8 *q, const rf_offer *o) {
   /* A quest of no rank's is a share of its own pay (a training quest's pays little, and is quick to play again). */
   const u32 of = star_pay ? star_pay : base > 1000000 ? 0 : base;
   u32 b = of * percent / 100;
-  if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
+  /* The island's head: a quarter more, but not a jackpot's, which pays plenty already. */
+  if (HAS(RF_PACT_HEAD) && !big) b += b / 4;
   /* A jackpot's would pass six digits on a quest that pays well: as much as fits. */
   if (big && base + b > ZENNY_MAX) return base < ZENNY_MAX ? ZENNY_MAX - base : 0;
   return b;
