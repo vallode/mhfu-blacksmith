@@ -1,6 +1,6 @@
 /**
  * How often someone may change their color: COLOR_CHANGES in any COLOR_WINDOW_MS.
- * Workers' rate limiting binding (SET_LIMITER) counts over a minute at most, so
+ * Workers' rate limiting binding counts over a minute at most, so
  * the times of each user's changes are in a Durable Object of their own.
  */
 

@@ -5,10 +5,6 @@
  * to the site's page away.
  */
 
-export type ArmorSlot = "helmet" | "plate" | "gauntlets" | "waist" | "leggings";
-export type ArmorRank = "low-rank" | "high-rank" | "g-rank";
-export type HunterType = "Blademaster" | "Gunner";
-
 export interface MonsterEntry {
   /** The game's `emID`. */
   id: number;
@@ -172,31 +168,10 @@ export interface QuestMonsterEntry {
 /** How many of a quest's main rewards the index keeps. */
 export const QUEST_REWARDS = 8;
 
-export interface SkillEntry {
-  /** The activation's name ("Evade +2"). */
-  name: string;
-  tree: string;
-  points: number;
-  /** The tree's other spellings in data/ ("Defence"). */
-  aliases: string[];
-}
-
-export interface ArmorEntry {
-  slot: ArmorSlot;
-  rank: ArmorRank;
-  name: string;
-  slug: string;
-  hunterType: HunterType | "Both";
-  sex: "Male" | "Female" | "Both";
-}
-
 export interface BotIndex {
   monsters: MonsterEntry[];
   items: ItemEntry[];
   weapons: WeaponEntry[];
   /** Every quest the site has a page for, by board, then stars, then ID. */
   quests: QuestEntry[];
-  /** Every positive activation the set builder takes, in skills.json's order. */
-  skills: SkillEntry[];
-  armor: ArmorEntry[];
 }

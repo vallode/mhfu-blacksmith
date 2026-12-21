@@ -11,11 +11,9 @@
     "bundle-size": "tsx scripts/build-index.ts && esbuild src/worker.ts --bundle --format=esm --platform=neutral --conditions=workerd,worker,browser --main-fields=module,main --external:node:* --minify --outfile=dist/worker.js --metafile=dist/meta.json && gzip -c dist/worker.js | wc -c",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsx scripts/build-index.ts && tsc --noEmit -p .",
-    "test": "tsx scripts/build-index.ts && tsx --test test/**/*.test.ts",
-    "eval:check": "pnpm index && tsx eval/check.ts"
+    "test": "tsx scripts/build-index.ts && tsx --test test/**/*.test.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
     "blacksmith": "workspace:*",
     "game-data": "workspace:*",
     "randomfu": "workspace:*"
