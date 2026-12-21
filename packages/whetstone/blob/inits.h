@@ -131,3 +131,5 @@ INIT(event_quests)
 INIT(frames60)
 /* Its call (the dash's, by its site) is its own: its place doesn't matter. */
 INIT(sprint)
+/* Its calls (the whetstone action's, by their sites) are its own: its place doesn't matter. */
+INIT(sharpen_strokes)

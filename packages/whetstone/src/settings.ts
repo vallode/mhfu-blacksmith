@@ -54,6 +54,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "weapons.sharpenStrokes",
+    section: "Weapons",
+    label: "Sharpening strokes",
+    help: "Each stroke of the whetstone sharpens a little: the first a fifth of the sharpness your blade is missing, the next two a tenth each, and the finish the rest, so a full sharpening gives as much as ever. Knocked out of it by a hit or a roar, you keep what the strokes gave.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",

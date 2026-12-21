@@ -181,6 +181,7 @@ import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
 import { sprint } from "./patches/sprint.js";
+import { sharpenStrokes } from "./patches/sharpen-strokes.js";
 import { huntingHorn } from "./patches/horn.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
@@ -380,6 +381,7 @@ export const MENU_FEATURES = {
     huntingHorn,
     fluteCalls,
     sprint,
+    sharpenStrokes,
     easyGathering,
     sharpnessEdge,
     lostStamina,
@@ -498,6 +500,8 @@ export const CALL_ORDER = [
   fluteCalls,
   // sprint.c knows its call by its site.
   sprint,
+  // sharpen-strokes.c knows its calls by their sites.
+  sharpenStrokes,
   easyGathering,
   // sharpness-edge.c knows its call by its target.
   sharpnessEdge,
