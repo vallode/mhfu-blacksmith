@@ -472,15 +472,12 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
     g.blobCall("rf_hook2", [0x09ffe000]);
     g.blobCall("rf_hook0", [HUD]);
     pinned(g, PANEL_CALL_SITE, g.symbol("rf_hook1"), [HUD]);
-    const texts = [1, 2].map((k) => [
-      ...unpair(cpu.u32(TEXTS + k * 12)),
-      cpu.u32(TEXTS + k * 12 + 4),
-    ]);
+    const texts = [1].map((k) => [...unpair(cpu.u32(TEXTS + k * 12)), cpu.u32(TEXTS + k * 12 + 4)]);
     return { drawn, queued, texts };
   };
   const full = prompt(0);
   assert.deepEqual(full.drawn, [FRAME, FRAME, FRAME], "the strip's two caps and its middle");
-  assert.equal(full.queued, 2);
+  assert.equal(full.queued, 1);
   for (const size of [1, 2]) assert.deepEqual(prompt(size), full, `${HUD_SIZES[size]}%`);
 });
 

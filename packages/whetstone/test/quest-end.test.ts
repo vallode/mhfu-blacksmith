@@ -527,19 +527,19 @@ test("a finished quest waits two minutes, without the game's message", () => {
   }
 });
 
-test("the prompt is the item bar's name strip at the top middle, START End Quest in it a size smaller", () => {
+test("the prompt is the item bar's name strip in the bottom left corner, START End Quest in it as the item's name is", () => {
   const g = game();
   g.frame();
   g.end();
   g.frame();
   const { texts, sizes, sprites } = g.frame();
-  assert.deepEqual(texts, ["~B06", "End Quest"]);
-  assert.deepEqual(sizes, [12, 12]);
+  assert.deepEqual(texts, ["~B06 End Quest"]);
+  assert.deepEqual(sizes, [14], "the item's name's size");
   assert.deepEqual(
     sprites.map(({ id, w, h }) => [id, w, h]),
     [
       [33, 10, 20],
-      [34, 80, 20],
+      [34, 124, 20],
       [35, 10, 20],
     ],
     "the ring caps and the stretched middle",
@@ -550,10 +550,14 @@ test("the prompt is the item bar's name strip at the top middle, START End Quest
     (typeof sprites)[0],
   ];
   assert.deepEqual([left.x + left.w, middle.x + middle.w], [middle.x, right.x], "the pieces meet");
-  assert.equal(left.x + (right.x + right.w), 480, "centred on the screen");
+  assert.equal(
+    left.x,
+    480 - 463,
+    "as far in from the left as the item bar's strip is from the right",
+  );
   assert.ok(
-    sprites.every(({ y }) => y === 44),
-    "under the hunter's bars",
+    sprites.every(({ y }) => y === 240),
+    "level with the item bar's strip",
   );
   assert.deepEqual(
     [g.cpu.u8(PRINTER + PRINTER_GLYPH_W), g.cpu.u8(PRINTER + PRINTER_GLYPH_H)],
@@ -561,7 +565,7 @@ test("the prompt is the item bar's name strip at the top middle, START End Quest
     "the printer's size is put back",
   );
   for (let n = 0; n < 1700; n++) g.frame();
-  assert.deepEqual(g.frame().texts, ["~B06", "End Quest"], "no time left on it");
+  assert.deepEqual(g.frame().texts, ["~B06 End Quest"], "no time left on it");
 });
 
 test("once it's over, the START menu's Abandon Quest is End Quest, and only that row", () => {
@@ -728,7 +732,7 @@ test("a Treasure Hunting quest keeps the game's wait, its time to deliver, and c
   const g = game(TREASURE);
   g.end();
   g.frame();
-  assert.deepEqual(g.frame().texts, ["~B06", "End Quest"], "it can end early during the banner");
+  assert.deepEqual(g.frame().texts, ["~B06 End Quest"], "it can end early during the banner");
   const frames = g.until(1000);
   assert.ok(frames >= 747 && frames <= 751, `${frames} frames`);
   assert.deepEqual(g.messages, [20]);
@@ -764,7 +768,7 @@ test("the HUD coming back during the banner brings the prompt, two minutes from 
   for (let n = 0; n < 60; n++) g.frame();
   g.hud.on = true;
   g.frame();
-  assert.deepEqual(g.frame().texts, ["~B06", "End Quest"]);
+  assert.deepEqual(g.frame().texts, ["~B06 End Quest"]);
   const frames = 62 + g.until(4000);
   assert.ok(frames >= 3600 && frames <= 3603, `${frames} frames`);
   assert.deepEqual(g.messages, []);

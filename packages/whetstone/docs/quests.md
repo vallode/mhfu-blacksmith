@@ -341,10 +341,11 @@ spawn on the disc and adds the quest's board record.
 Once a quest is completed, the hunter has two minutes to carve, mine and
 gather, and the player ends it when they like: the START menu's Abandon Quest
 row, no use by then, is End Quest, which asks Yes or No (from No, as Abandon Quest
-does) and goes on to the rewards. The menu opens on it, and a strip at the top
-middle says "START End Quest": the item bar's name strip (HUD sprites 33, 34 and 35,
-as under the item's name), with the button and the words a size smaller than the
-HUD's text (glyph 12), and no time. Online, End Quest takes
+does) and goes on to the rewards. The menu opens on it, and a strip in the bottom
+left corner says "START End Quest": the item bar's name strip (HUD sprites 33, 34
+and 35, as under the item's name), its twin: as wide (144), level with it and as far
+in from the edge, with the words at the item's name's size (glyph 14) and height,
+and no time. Online, End Quest takes
 that hunter to the rewards at once, as in the newer games; the others hunt on
 until they choose it or their two minutes run out. It's on every disc with
 the START menu entry, with no option; without the entry, the wait is the game's.

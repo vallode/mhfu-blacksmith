@@ -1,8 +1,8 @@
 /*
  * Ending a quest when the player wants to: once a quest is over, the hunter
  * has up to two minutes to carve, mine and gather, and End Quest in the
- * START menu goes on to the rewards at once. A small strip at the top middle
- * says so ("START End Quest"). See src/patches/quest-end.ts, which checks the game's code and
+ * START menu goes on to the rewards at once. A small strip in the bottom left
+ * corner says so ("START End Quest"). See src/patches/quest-end.ts, which checks the game's code and
  * finds the addresses below on each disc.
  *
  * The quest (in the HUD object, hooks 0 and 1's argument) is in state 1 from
@@ -233,9 +233,10 @@ static void menu(u8 *arg) {
 }
 
 /*
- * --- The prompt: the item bar's name strip (as under its item, "Potion") at the top middle, under
- * the hunter's bars and clear of the name plates and the map, with the START button and End Quest
- * in it, a size smaller than the HUD's text. It's in the gauges' layer, so boxes' windows cover it. ---
+ * --- The prompt: the item bar's name strip (as under its item, "Potion") in the bottom left
+ * corner, its twin: as wide, level with it and as far in from the edge, with the START button
+ * and End Quest in it at the item's name's size and height. It's in the gauges' layer, so boxes'
+ * windows cover it. ---
  */
 
 extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, sprite): a sprite stretched to w×h */
@@ -246,16 +247,13 @@ extern const u8 rf_hud_sprites[]; /* the table it indexes: what the cast to a sp
 #define STRIP_RIGHT 35
 #define STRIP_CAP 10
 #define STRIP_H 20
-#define PROMPT_GLYPH 12
-/* As the game draws them at PROMPT_GLYPH: the button, a gap, End Quest (seen in PPSSPP). */
-#define ICON_W 12
-#define ICON_GAP 4
-#define WORDS_W 52
-#define CONTENT_W (ICON_W + ICON_GAP + WORDS_W)
-#define PROMPT_W (CONTENT_W + 2 * (STRIP_CAP + 6))
-#define PROMPT_X ((480 - PROMPT_W) / 2)
-#define PROMPT_Y 44
-#define TEXT_Y (PROMPT_Y + (STRIP_H - PROMPT_GLYPH) / 2)
+/* As the game draws the item's name in its strip (seen in PPSSPP: "Potion" matches to the pixel). */
+#define PROMPT_GLYPH 14
+#define PROMPT_W 144 /* the item bar's strip: 319 to 462 */
+#define PROMPT_X 17  /* as far in from the left as that is from the right */
+#define PROMPT_Y 240
+#define TEXT_Y (PROMPT_Y + 4)
+#define CONTENT_W 82 /* "~B06 End Quest" as the game draws it at PROMPT_GLYPH */
 
 static void sprite(u8 *q, s32 x, s32 w, u32 id) {
   rf_call8(rf_hud_sprite, (u32)q, (u32)x, PROMPT_Y, (u32)w, STRIP_H, id, 0, 0);
@@ -268,9 +266,7 @@ static void prompt(u8 *q) {
   u8 *printer = *rf_printer;
   const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H];
   printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = PROMPT_GLYPH;
-  const s32 x = (480 - CONTENT_W) / 2;
-  print(x, TEXT_Y, "~B06");
-  print(x + ICON_W + ICON_GAP, TEXT_Y, "End Quest");
+  print(PROMPT_X + (PROMPT_W - CONTENT_W) / 2, TEXT_Y, "~B06 End Quest");
   printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h;
 }
 
