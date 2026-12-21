@@ -67,6 +67,7 @@ import {
   op,
   segmentWordsOr0,
 } from "./mips.js";
+import { findStageCollision } from "./area-exits.js";
 import { prepareSilhouette } from "./silhouette.js";
 import { prepareStayInBed } from "./stay-in-bed.js";
 import {
@@ -537,6 +538,7 @@ export const villageNight: LoaderFeature = {
     if (typeof doors === "string") return doors;
     const found = prepareSilhouette(game.eboot, "off", false);
     if (typeof found === "string") return found;
+    const collision = findStageCollision(game.eboot);
     const town = typeof sites === "string" ? undefined : prepareIntro(game.eboot, sites, menus);
     const townCall = typeof town === "string" ? undefined : town?.calls[0];
     if (!townCall) return "this EBOOT's town HUD draw doesn't match";
@@ -587,6 +589,8 @@ export const villageNight: LoaderFeature = {
         rf_night_list: found.externs.rf_silhouette_list!,
         rf_night_camera: found.externs.rf_silhouette_camera!,
         rf_night_draw: found.externs.rf_silhouette_draw!,
+        // Where the ground is, for the glows laid on it; they hang level without it (1).
+        rf_night_collision: typeof collision === "string" ? 1 : collision,
         rf_night_town: townCall.target,
         rf_night_init_pac: initPac.target,
         rf_night_bed_poll: bedPollTarget,
