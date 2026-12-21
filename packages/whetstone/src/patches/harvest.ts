@@ -68,7 +68,6 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import {
   codeSegment,
-  findUnique,
   hiLo,
   jumpTarget,
   luiLwAddress,
@@ -80,7 +79,7 @@ import {
 } from "./mips.js";
 import { findBoxStock } from "./combine.js";
 import { findBoxCalls } from "./send-all.js";
-import { CURSOR_WORDS, TEXT_GROUPS } from "./game-sites.js";
+import { CURSOR_WORDS, findItemName } from "./game-sites.js";
 
 /** The farm's offset in the save, as `lui $at, 6; ori $at, $at, 0xa238`. */
 const FARM_LUI = 0x3c010006;
@@ -485,18 +484,8 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
   }
   if (!itemSound) return "this game's item messages don't match";
   // The item's name, as the card prints it: the text getter's third group.
-  const [groups] = findUnique(
-    vanillaEboot,
-    segment,
-    [TEXT_GROUPS.map((w) => w ?? 0x08000000)],
-    (w) => (op(w) === 2 ? 0x08000000 : w),
-  );
-  if (
-    groups == null ||
-    jumpTarget(ebootAt(groups + 4), groups + 4) !== jumpTarget(ebootAt(groups + 16), groups + 16)
-  ) {
-    return "this game's text lookups don't match";
-  }
+  const itemName = findItemName(vanillaEboot, segment);
+  if (itemName === null) return "this game's text lookups don't match";
 
   const buttons = findBoxButtons(lobbyTask);
   if (!buttons) return "this game's Item Box menu doesn't match";
@@ -515,7 +504,7 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       ...found.externs,
       rf_harvest_hunter: hunter,
       rf_harvest_players: players,
-      rf_item_name: groups + 12,
+      rf_item_name: itemName,
       rf_log_object: logObject,
       rf_item_sound: itemSound,
       rf_item_sound_object: soundObject,

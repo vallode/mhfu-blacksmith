@@ -82,6 +82,7 @@ static struct {
   u8 fainted;   /* the party's third faint ended it */
   u8 kept;      /* it's in the hunts kept (hunt-log.c) */
   u8 lent;      /* it lends the gear, as the Training School's and the Challenges do */
+  u8 rank;      /* 1 low, 2 high, 3 G */
   u32 hunters;
   u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
   u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
@@ -379,6 +380,7 @@ static void keep(void) {
                 : quest.fainted || quest.left <= 0 ? HUNT_FAILED
                                                    : HUNT_ABANDONED,
       .lent = quest.lent,
+      .rank = quest.rank,
   };
   rf_hunts_add(&h);
 }
@@ -415,6 +417,7 @@ static void frame(u8 *q) {
   if (rf_in_ram_words(header)) {
     quest.id = *(const u16 *)(header + QFILE_ID);
     quest.lent = *(const u32 *)(header + QFILE_ARENA) != 0;
+    quest.rank = header[QFILE_RANK] == 5 ? 3 : header[QFILE_RANK] == 2 ? 2 : 1;
   }
   quest.endless = rf_endless_on && rf_endless_on();
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);

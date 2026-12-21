@@ -89,6 +89,9 @@ struct hunt_monster {
 /* One hunt: the file's, and the save's last HUNT_LOG of them. */
 #define HUNT_MONSTERS 8
 #define HUNT_LENT 1 /* the quest lent the gear: the Training School's and the Challenge quests */
+/* Its rank, in the two bits from HUNT_RANK_SHIFT: 1 low, 2 high, 3 G; 0 in hunts kept before it was. */
+#define HUNT_RANK_SHIFT 1
+#define HUNT_RANK(flags) ((flags) >> HUNT_RANK_SHIFT & 3)
 #define HUNT_COUNTS 30
 struct hunt_record {
   u32 number;       /* from 1, in order */
@@ -102,7 +105,7 @@ struct hunt_record {
   u32 zenny;
   u32 party_damage;
   u8 slain, captured, parts, party_faints; /* the party's; large monsters only */
-  u32 flags;        /* HUNT_LENT; the other bits 0 */
+  u32 flags;        /* HUNT_LENT and HUNT_RANK; the other bits 0 */
   struct {
     u8 em;
     u8 count;       /* slain in the low four bits, captured in the high */
@@ -124,6 +127,7 @@ struct hunt {
   u16 quest, weapon;
   u8 weapon_class, result;
   u8 lent;                    /* the quest lends the gear: the weapon isn't the hunter's own */
+  u8 rank;                    /* the quest's: 1 low, 2 high, 3 G */
 };
 
 void rf_hunts_load(u8 *save);
@@ -135,6 +139,8 @@ void rf_hunts_frame(void);
 const struct hunt_class *rf_hunts_class(u32 weapon_class);
 /* A species', small monsters' too. */
 const struct hunt_monster *rf_hunts_monster(u32 em);
+/* A hunt kept in the save: `back` before the last (0 the last), or 0 if there isn't one. */
+const struct hunt_record *rf_hunts_recent(u32 back);
 
 /* Adds to a total, which stops at the most it can be. */
 static inline void rf_hunts_sum(u32 *to, u32 n) { *to = *to + n < *to ? 0xffffffffu : *to + n; }
