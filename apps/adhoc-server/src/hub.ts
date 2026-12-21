@@ -102,7 +102,7 @@ import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
 import { PINGS_PER_SECOND, isPing, pingsPacket, readPing, toldNow, type Told } from "./signal.js";
-import { gamePort, offsetOf, relayPort } from "./ports.js";
+import { bridgedPort, gamePort, offsetOf, relayPort } from "./ports.js";
 
 /**
  * PACTs a player may send a second, however many connections it has: a disc
@@ -1040,6 +1040,22 @@ export class Hub {
     return this.pdps.get(to)?.get(this.portFor(from, to, port));
   }
 
+  /**
+   * As pdpFor, for what players send each other; with no socket there, an
+   * older disc's feature socket and a newer one's shared socket stand in for
+   * each other (ports.ts, bridgedPort).
+   */
+  private peerPdp(from: number, to: number, port: number, payload: Uint8Array): Conn | undefined {
+    const sockets = this.pdps.get(to);
+    if (!sockets) return undefined;
+    const there = sockets.get(this.portFor(from, to, port));
+    if (there) return there;
+    const bridged = bridgedPort(gamePort(port, this.offsets.get(from) ?? 0), payload);
+    return bridged === undefined
+      ? undefined
+      : sockets.get(relayPort(bridged, this.offsets.get(to) ?? 0));
+  }
+
   /** PTP's connect packet to `to`, naming `from` and its port as `to`'s PPSSPP numbers it. */
   private ptpConnectFor(from: Conn, to: Conn): Uint8Array {
     return ptpConnectPacket(from.macRaw!, this.portFor(from.macNum, to.macNum, from.port));
@@ -1187,7 +1203,7 @@ export class Hub {
         if (kind === STATE) this.alive(conn, dport);
         this.fanOut(conn, dport, payload, kind, ghost);
       } else {
-        const target = this.pdpFor(conn.macNum, dmac, dport);
+        const target = this.peerPdp(conn.macNum, dmac, dport, payload);
         if (target) this.route(conn, target, payload, kind, ghost);
       }
     }
@@ -1240,7 +1256,7 @@ export class Hub {
     if (!group) return;
     for (const member of group.members) {
       if (member.macNum === conn.macNum) continue;
-      const target = this.pdpFor(conn.macNum, member.macNum, dport);
+      const target = this.peerPdp(conn.macNum, member.macNum, dport, payload);
       if (target) this.route(conn, target, payload, kind, ghost);
     }
   }

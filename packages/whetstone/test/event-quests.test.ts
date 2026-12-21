@@ -10,7 +10,7 @@ import {
   findDownloadSlots,
   type DownloadSlots,
 } from "../src/patches/event-quests.js";
-import { SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob, netShareObjects } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 
 /** `load`, its call, `title` and the slots on each disc (`blob/event-quests.c`). */
@@ -104,7 +104,7 @@ function eventsBlob(
   fucStub = 0,
 ) {
   const g = bootBlob({
-    objects: decodeObjects(EVENT_QUESTS_OBJECTS),
+    objects: [...decodeObjects(EVENT_QUESTS_OBJECTS), ...netShareObjects()],
     externs: {
       ...NET,
       rf_events_slots: layout.slots,
@@ -140,7 +140,7 @@ function eventsBlob(
   const sent: Buffer[] = [];
   cpu.native.set(NET.rf_net_pdp_send, () => {
     assert.deepEqual(cpu.bytes(arg(1), 6), BEACON);
-    assert.equal(arg(2), 20104);
+    assert.equal(arg(2), SHARED_PORT);
     sent.push(Buffer.from(cpu.bytes(arg(3), cpu.reg[8]! >>> 0)));
     return 0;
   });
@@ -202,7 +202,7 @@ function fetchAll(
   b: ReturnType<typeof eventsBlob>,
   files: Map<number, { version: number; data: Buffer }>,
 ) {
-  b.frames(30); // the socket opens, and asks
+  b.frames(1); // the socket opens, and asks
   b.receive(list([...files].map(([id, f]) => ({ id, size: f.data.length, version: f.version }))));
   for (let round = 0; round < 200; round++) {
     const since = b.sent.length;
@@ -212,9 +212,9 @@ function fetchAll(
   b.frames(2);
 }
 
-test("online, the blob asks the beacon for the list on its own port", () => {
+test("online, the blob asks the beacon for the list from the shared socket", () => {
   const b = eventsBlob();
-  b.frames(30);
+  b.frames(1);
   assert.equal(b.sockets(), 1);
   assert.deepEqual(b.types(), [ASK]);
   b.frames(150);
@@ -228,12 +228,12 @@ test("offline, no socket and nothing sent; going offline closes it", () => {
   assert.equal(b.sockets(), 0);
   assert.deepEqual(b.sent, []);
   b.setOnline(true);
-  b.frames(30);
+  b.frames(1);
   assert.equal(b.sockets(), 1);
   b.setOnline(false);
   b.frames(1);
   b.setOnline(true);
-  b.frames(30);
+  b.frames(1);
   assert.equal(b.sockets(), 2, "opened again");
 });
 
@@ -307,7 +307,7 @@ test("a slot holding a quest with the same ID is the one it goes in, empty or no
 test("a part that doesn't fit is dropped: wrong version, wrong length, past the end, not from the beacon", () => {
   const b = eventsBlob();
   const quest = questFile(60100, 1500);
-  b.frames(30);
+  b.frames(1);
   b.receive(list([{ id: 60100, size: 1500, version: 3 }]));
   b.frames(1);
   b.receive(part(60100, 0, 4, quest.subarray(0, 1024))); // another version
@@ -349,7 +349,7 @@ test("a quest that isn't one (its magic, its ID) is never put in a slot", () => 
 
 test("list entries out of range are skipped: an ID outside 60000-60999, too small or too big", () => {
   const b = eventsBlob();
-  b.frames(30);
+  b.frames(1);
   b.receive(
     list([
       { id: 1234, size: 500, version: 1 },
@@ -443,7 +443,7 @@ test("a new list keeps what's still listed; what changed goes on the boards at t
 
 test("one quest is fetched at a time, the next once it's in (on FUComplete, once one waiting is on the board)", () => {
   const b = eventsBlob();
-  b.frames(30);
+  b.frames(1);
   b.receive(
     list([
       { id: 60100, size: 2500, version: 1 },
@@ -461,7 +461,7 @@ test("one quest is fetched at a time, the next once it's in (on FUComplete, once
 test("a list that drops or changes the quest being fetched stops it; its parts are no use", () => {
   const b = eventsBlob();
   const quest = questFile(60100, 1500);
-  b.frames(30);
+  b.frames(1);
   b.receive(list([{ id: 60100, size: 1500, version: 1 }]));
   b.frames(2);
   b.receive(part(60100, 0, 1, quest.subarray(0, PART_BYTES)));
@@ -508,7 +508,7 @@ test("a version that isn't a quest isn't fetched again, and the version shown st
     "listed again as it was: still not",
   );
   b.receive(list([{ id: 60100, size: 400, version: 3 }]));
-  b.frames(2);
+  b.frames(4); // a part is asked for every second frame
   assert.ok(
     b.sent.slice(since).some((p) => p[4] === GET),
     "a new version is fetched",
@@ -518,7 +518,7 @@ test("a version that isn't a quest isn't fetched again, and the version shown st
 test("a part of another version of the quest being fetched asks for the list at once, and stops the asks for parts", () => {
   const b = eventsBlob();
   const quest = questFile(60100, 1500);
-  b.frames(30);
+  b.frames(1);
   b.receive(list([{ id: 60100, size: 1500, version: 1 }]));
   b.frames(2);
   const since = b.sent.length;
@@ -568,7 +568,7 @@ test("off FUComplete, quests replacing those shown all come in before the board 
 
 test("a list that doesn't add up isn't heard: the next ask comes in seconds, not minutes", () => {
   const b = eventsBlob();
-  b.frames(30);
+  b.frames(1);
   const asks = () => b.types().filter((t) => t === ASK).length;
   b.receive(packet(LIST, Buffer.from([7, 0, 0, 0]))); // more than it keeps
   b.frames(150);
@@ -583,7 +583,7 @@ test("a list that doesn't add up isn't heard: the next ask comes in seconds, not
 
 test("after a list, it's asked for again every five minutes", () => {
   const b = eventsBlob();
-  b.frames(30);
+  b.frames(1);
   b.receive(list([]));
   b.frames(1);
   const asks = () => b.types().filter((t) => t === ASK).length;
@@ -674,7 +674,7 @@ test("on FUComplete's board a quest shows only whole, and changes only as the sa
   const b = eventsBlob(FUC_LAYOUT, STUB);
   writeStub(b.cpu);
   const quest = questFile(60100, 2500);
-  b.frames(30);
+  b.frames(1);
   b.receive(list([{ id: 60100, size: 2500, version: 1 }]));
   b.frames(2);
   b.receive(part(60100, 0, 1, quest.subarray(0, PART_BYTES)));

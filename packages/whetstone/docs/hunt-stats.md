@@ -187,8 +187,8 @@ for the next save. Deleting the file loses only the hunts older than the last
 ## Online
 
 Each disc counts its own hunter. Once a second, on a quest and its reward
-screen, it broadcasts its running totals on a PDP socket of its own, port
-20107 (PPSSPP adds its offset): `HST1`, the quest's ID, the hunter's ID, slot
+screen, it broadcasts its running totals on the online features' [shared socket](online-hall.md#the-features-shared-socket), port
+20109 (PPSSPP adds its offset): `HST1`, the quest's ID, the hunter's ID, slot
 and name, then every counter in order. As they're totals, a lost packet
 costs nothing.
 

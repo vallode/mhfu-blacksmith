@@ -11,11 +11,11 @@
  *
  * The round trip is the disc's own (apps/adhoc-server/src/signal.ts): while
  * the game is online it sends PING to the beacon every PING_EVERY frames from
- * a PDP socket of its own, with the microsecond clock's stamp and its last
+ * the features' shared socket (net-share.c), with the microsecond clock's stamp and its last
  * round trip; the server answers at once with PINGS, the stamp back and the
  * round trip each of the hall's other members last told, by MAC. The answer
  * is read on the next frame, so a round trip is up to a frame (33 ms) long.
- * The socket is read only while an answer is due.
+ * Its packets are looked for only while an answer is due.
  *
  * A plate's hunter is who.h's, from `$s0`; a member the server doesn't
  * list (an older Whetstone, a Comrade) keeps the weapon icon.
@@ -37,9 +37,6 @@ u32 sceKernelGetSystemTimeLow(void);
 #define ENTRY 8
 #define PING_EVERY 30  /* frames (30 a second) between PINGs: 1 s */
 #define LOST_AFTER 150 /* frames with no answer before the hunter's own shows lost: 5 s */
-#define OPEN_EVERY 30
-#define SOCKET_BUFFER 0x400
-#define READS 4
 #define TOO_OLD_US 5000000 /* an answer to a PING older than this isn't a round trip */
 
 /* The bars: where, from the icon's top left, and how many lit by round trip. */
@@ -58,9 +55,8 @@ static u32 chosen(void) {
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
-static s32 sock = -1;
+static u32 seen; /* rf_net_ready's */
 static u32 frames;
-static u8 own_mac[6];
 static const u8 beacon[6] = RF_BEACON_BSSID;
 static u32 rtt;      /* ms, smoothed, or NONE */
 static u32 heard_at; /* `frames` at the last answer */
@@ -77,17 +73,13 @@ static void forget(void) {
   nmembers = 0;
 }
 
-static void close_socket(void) {
-  sock = rf_net_close(sock);
-  forget();
-}
 
 static void ping(void) {
   static u32 out[(RF_LINK_HEADER + 8) / 4]; /* static: the pad hook's stack is the game's */
   rf_link_header((u8 *)out, PING);
   out[2] = sceKernelGetSystemTimeLow();
   out[3] = rtt; /* and two zero bytes */
-  rf_net_send(sock, beacon, NET_PORT_SIGNAL, out, sizeof out);
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, sizeof out);
 }
 
 /* PINGS: the round trip, and the members' as they told them. */
@@ -110,39 +102,26 @@ static void answered(const u8 *in, u32 length) {
 /* Each frame online: a PING every PING_EVERY frames, and the answers. */
 static void tick(u8 *ctrl) {
   (void)ctrl;
-  if (!rf_net_up() || !chosen()) {
-    if (sock >= 0) close_socket();
+  if (!chosen()) seen = 0; /* switched on again: a PING at once */
+  const u32 ready = rf_net_up() && chosen() ? rf_net_ready(&seen) : 0;
+  if (!ready) {
+    forget();
     return;
   }
   frames++;
-  if (sock < 0) {
-    if (frames % OPEN_EVERY) return;
-    sock = rf_net_open(own_mac, NET_PORT_SIGNAL, SOCKET_BUFFER);
-    if (sock < 0) return;
-    heard_at = frames = 0; /* a PING at once */
-  }
+  if (ready == 2) heard_at = frames = 0; /* a new socket: a PING at once */
   if (frames % PING_EVERY == 0) {
     ping();
     awaiting = 1;
   }
   if (frames - heard_at > LOST_AFTER) forget(); /* lost: the members' too, as nothing says how they are */
   if (!awaiting) return;
-  static u32 inbox[(RF_LINK_HEADER + 8 + MEMBERS_MAX * ENTRY) / 4 + 8];
-  for (u32 n = 0; n < READS; n++) {
-    u8 mac[6];
-    u16 port;
-    s32 length = sizeof inbox;
-    const s32 r = rf_net_receive(sock, mac, &port, inbox, &length);
-    if (r == NET_WOULD_BLOCK) break;
-    if (r < 0) {
-      close_socket(); /* gone: opened again later */
-      break;
-    }
-    const u8 *in = (const u8 *)inbox;
-    if (!rf_same(mac, beacon, 6) || length < RF_LINK_HEADER + 8 || inbox[0] != RF_LINK_MAGIC ||
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const u8 *in = (const u8 *)p->data;
+    if (!rf_same(p->mac, beacon, 6) || p->length < RF_LINK_HEADER + 8 || p->data[0] != RF_LINK_MAGIC ||
         in[4] != PINGS)
       continue;
-    answered(in, (u32)length);
+    answered(in, p->length);
   }
 }
 
@@ -180,11 +159,11 @@ static void bars(u32 hud, s32 x, s32 y, u32 lit, u32 rgb) {
 /* A quest name plate's icon: its hunter's bars in its place, or the icon if there are none. */
 static void plate(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->handled || m->site != (u32)rf_signal_site || sock < 0 || !chosen()) return;
-  const u8 *mac = rf_who_mac(rf_who_plate_unit((u32)m->s0), own_mac);
+  if (m->handled || m->site != (u32)rf_signal_site || rf_net_sock < 0 || !seen || !chosen()) return;
+  const u8 *mac = rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac);
   if (!mac) return;
   u32 ms = rtt;
-  if (mac != own_mac) {
+  if (mac != rf_net_own_mac) {
     u32 k = 0;
     while (k < nmembers && !rf_same(members[k].mac, mac, 6)) k++;
     if (k == nmembers) return; /* not listed: no bars */

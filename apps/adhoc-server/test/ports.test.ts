@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gamePort, offsetOf, relayPort } from "../src/ports.js";
+import { SHARED_PORT, bridgedPort, gamePort, offsetOf, relayPort } from "../src/ports.js";
 
 test("relayPort and gamePort wrap past 65535 as PPSSPP does", () => {
   assert.equal(relayPort(20100, 10000), 30100);
@@ -38,4 +38,34 @@ test("offsetOf: what most sockets agree on beats a rounder offset", () => {
 test("offsetOf: a socket on no game port doesn't spoil the rest", () => {
   assert.equal(offsetOf([4000, 30100, 30102]), 10000);
   assert.equal(offsetOf([0, 30100]), 10000);
+});
+
+const word = (text: string, more = 4) => {
+  const out = new Uint8Array(4 + more);
+  out.set(new TextEncoder().encode(text));
+  return out;
+};
+
+test("bridgedPort: a feature's own port goes to the shared socket, whatever it holds", () => {
+  for (const port of [20102, 20106, 20107])
+    assert.equal(bridgedPort(port, word("JUNK")), SHARED_PORT);
+});
+
+test("bridgedPort: the shared socket's packets go to their feature's own port, by their first word", () => {
+  assert.equal(bridgedPort(SHARED_PORT, word("WRD1")), 20102);
+  assert.equal(bridgedPort(SHARED_PORT, word("HEQ1")), 20106);
+  assert.equal(bridgedPort(SHARED_PORT, word("HEQA")), 20106);
+  assert.equal(bridgedPort(SHARED_PORT, word("HST1")), 20107);
+});
+
+test("bridgedPort: nothing for another word, a packet too short, or another port", () => {
+  assert.equal(bridgedPort(SHARED_PORT, word("LNK1")), undefined);
+  assert.equal(bridgedPort(SHARED_PORT, Uint8Array.of(0x57, 0x52, 0x44)), undefined);
+  for (const port of [20100, 20103, 20104, 20105, 20108, 10000])
+    assert.equal(bridgedPort(port, word("WRD1")), undefined);
+});
+
+test("offsetOf: the shared socket alone reads as offset 0, or PPSSPP's default", () => {
+  assert.equal(offsetOf([SHARED_PORT]), 0);
+  assert.equal(offsetOf([SHARED_PORT + 10000, 30100]), 10000);
 });

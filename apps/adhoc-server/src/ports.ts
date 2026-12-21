@@ -36,7 +36,43 @@ export const GAME_PORTS: readonly number[] = [
   20106, // hall equipment
   20107, // hunt statistics
   20108, // signal bars (signal.ts)
+  20109, // the features' one socket, since 2026.12.20 (SHARED_PORT)
 ];
+
+/**
+ * Whetstone's online features' one socket (NET_PORT_SHARED,
+ * packages/whetstone/blob/net-share.c). Discs before it opened one a feature,
+ * on 20102 to 20108, and each opening stalls PPSSPP's relay mode for a round
+ * trip to the server.
+ */
+export const SHARED_PORT = 20109;
+
+/**
+ * The older discs' ports for what players send each other (not the server),
+ * by the packet's first word: the Wardrobe's looks, hall equipment and its
+ * answers, hunt statistics.
+ */
+const OWN_PORT_BY_MAGIC: ReadonlyMap<number, number> = new Map([
+  [0x31445257, 20102], // 'WRD1'
+  [0x31514548, 20106], // 'HEQ1'
+  [0x41514548, 20106], // 'HEQA'
+  [0x31545348, 20107], // 'HST1'
+]);
+const OWN_PORTS: ReadonlySet<number> = new Set(OWN_PORT_BY_MAGIC.values());
+
+/**
+ * Where a packet sent to game port `port` goes for a player with no socket
+ * there: one for a feature's own port to the shared socket, and one for the
+ * shared socket to the feature's own, by what it holds; undefined otherwise.
+ * So older discs and newer ones see each other.
+ */
+export function bridgedPort(port: number, payload: Uint8Array): number | undefined {
+  if (OWN_PORTS.has(port)) return SHARED_PORT;
+  if (port !== SHARED_PORT || payload.length < 4) return undefined;
+  const magic =
+    (payload[0]! | (payload[1]! << 8) | (payload[2]! << 16) | (payload[3]! << 24)) >>> 0;
+  return OWN_PORT_BY_MAGIC.get(magic);
+}
 
 const PORT_RANGE = 0x10000;
 
