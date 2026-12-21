@@ -35,6 +35,79 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.20.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Faster climbing: climbing ivy and vines is now faster, and much faster while holding R.",
+      },
+      {
+        kind: "feature",
+        text: "Sharpening strokes: each whetstone stroke now sharpens a little, and a sharpening cut short keeps it.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Clean cuts: lose the jackpot if any hit bounces.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Brawl: your health drains while you stay out of a monster's reach.",
+      },
+      {
+        kind: "change",
+        text: "End Quest: the prompt after a quest is redesigned",
+      },
+      {
+        kind: "change",
+        text: "Attack hitboxes: redesigned, showing ground coverage and hopefully easier to get information from",
+      },
+      {
+        kind: "change",
+        text: "Monster health: shows one large monster, the one you hit last, or the nearest one that spotted you if first",
+      },
+      { kind: "change", text: "Hunter's Pact: Broken blade is gone, replaced by Clean cuts." },
+      {
+        kind: "change",
+        text: "Pact: Exhausted: now 80% less stamina recovery while a monster sees you, instead of none.",
+      },
+      {
+        kind: "fix",
+        text: "Harvest all: a field row it empties is no longer replanted at once, so you can sow something else; with the Seed Shed the next quest's restock replants it.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: holding the gather button no longer drops a carried item, such as Sootstone Ore, the moment it's picked up.",
+      },
+      {
+        kind: "fix",
+        text: "New gear: NEW no longer shows over the armor list's info windows when you press □.",
+      },
+      {
+        kind: "fix",
+        text: "Pokke Village at night: the ground round the campfire no longer shows a dark green triangle in the middle of the firelight.",
+      },
+      { kind: "fix", text: "Online: coming back to the hall from a quest now hitches less." },
+      { kind: "fix", text: "Photo mode: hiding the hunter now hides the BBQ Spit's fire too." },
+      {
+        kind: "fix",
+        text: "Guild perk: Remote Detonation: pressing SELECT twice now sets off the Large Barrel-Bombs you have placed.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Watchful Eye: the second Comrade now has a health line under its name plate too.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: the title menu, Options, Download and Install now follow it from boot, icons included.",
+      },
+      {
+        kind: "fix",
+        text: "Monster wounds: water and the ground no longer draw stretched once a monster is wounded.",
+      },
+    ],
+  },
+  {
     version: "2026.12.20",
     savesCarryOver: true,
     changes: [

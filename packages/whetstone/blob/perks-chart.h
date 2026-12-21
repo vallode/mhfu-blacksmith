@@ -475,7 +475,7 @@ static const perk_t perks[PERKS] = {
      {{G_MILESTONE, 500, CT_GATHERED, "Gathered"}, {0, 0, 0, 0}}, 0},
     {"Forager's Luck", "Rare finds by hand are twice as common.", 1193, 892, -79, 228, KEYSTONE, 1, 78000,
      {{G_MILESTONE, 1000, CT_GATHERED, "Gathered"}, {0, 0, 0, 0}}, 0},
-    {"Hunter's Pact", "Zenny a pact pays is a quarter higher.", 902, 105, 261, 0, SMALL, 0, 500,
+    {"Hunter's Pact", "Zenny a pact pays, not a jackpot, is a quarter higher.", 902, 105, 261, 0, SMALL, 0, 500,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Lucky Star", "Pact jackpots come up one window in 8, not 10.", 390, 360, 587, 230, SMALL, 0, 6000,
      {{G_MILESTONE, 10, CT_PACT_MARKS, "Pact marks"}, {0, 0, 0, 0}}, 0},

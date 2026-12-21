@@ -517,17 +517,21 @@ addresses; `src/patches/quick-equip.ts` has the details):
 
 ## Wardrobe
 
-`box.wardrobe`: layered armor. The Item Box's menu gets a Wardrobe row,
-after Item Sets (or after Sell Item without them), with 8 looks beside the
-highlighted look's pieces, a part a line. A look is the armor worn when it
-was registered (△, or × on an empty look; a part with nothing on stays
-the real piece). × wears a look: the hunter is drawn in it at once (the
+`box.wardrobe`: layered armor and weapons. The Item Box's menu gets a
+Wardrobe row, after Item Sets (or after Sell Item without them), with 8
+looks beside the highlighted look's weapon and pieces, a line each. A look
+is the armor worn and the weapon held when it was registered (△, or × on
+an empty look; a part with nothing on stays the real piece). × wears a look: the hunter is drawn in it at once (the
 game rebuilds the hunter, as Change Clothing does) and the list marks it
 Worn, while the real armor stays on, with its defense and skills; × on
 the look worn takes it off. □ deletes a look and SELECT names it with the
 game's keyboard, as [Item sets](#item-sets) do; registering over a look
 and deleting one ask first. A piece the hunter's sex can't wear is grey
-in the list and the real piece shows in its place. The look shows in
+in the list and the real piece shows in its place. The look's weapon is
+drawn only over a weapon of the same type (a great sword over a great
+sword): over any other it's grey in the list and the real weapon shows. It
+changes only how the weapon looks; its attack, sharpness and the rest stay
+the real weapon's. The look shows in
 town, in quests and in the Gathering Hall, and other players see it
 online: it goes with your hunter when you join a Gathering Hall, and a look
 worn or taken off in a hall shows to the others within moments, and on the
@@ -551,6 +555,22 @@ details):
   town builder, game_sub and arcade_task all see the same look. The players
   table is the save struct: records at +0x30, 0x8C each, the local
   hunter's index at +0x28.
+- A weapon's model is its row's first u16 in the melee (24-byte rows) or
+  ranged (28-byte rows) weapon table, and its type that model's byte in the
+  table of models' types, so the game's motions follow the model: hence
+  only a weapon of the same type. Three EBOOT getters read the model (EU
+  addresses): by player record `(players, n)` 0x08851F20 (the part loader's
+  call after the armor's model(), and how every hunter builder fills the
+  weapon's model cache, hunter +0x534, beside the head's), by equipment
+  slot `(save, slot)` 0x08851F94 and by kind and ID `(save, kind, id)`
+  0x08851EC8 (JP and FUC 0x08851E4C, 0x08851EC0, 0x08851DF4). The first
+  shares hook 14: the shadow record gets the look's weapon too. The others
+  share hook 15, for two callers only: lobby_task's rebuild asks the slot
+  getter with the character's weapon slot (save +0x4C0), which gets a
+  shadow slot, and the house's weapon change (lobby queue type 5, EU
+  0x09A7E498) asks the kind getter twice, told by the calls' return
+  addresses (EU 0x09A7E52C, 0x09A7E580). The smithy's weapon viewer and
+  the box keep asking about the real weapon.
 - The armor model tables (40-byte rows, +0 the male model, +2 the female
   one, 0 for none) are model()'s; an armor's name is the text getter's
   group 7 (head), 9 (chest), 11 (arms), 13 (waist) or 15 (legs).
@@ -590,8 +610,11 @@ details):
   hall's ad hoc group (online play meets only Whetstone discs, so every
   peer has one; the [village ghosts](multiplayer.md#village-ghosts) use 20100), with
   [Online](multiplayer.md#online)'s calls. Each hunter broadcasts 20 bytes, `WRD1`,
-  the record's hunter ID and the look's 6 bytes as packed for the record,
-  when the look changes and every 2 seconds for anyone who joined since.
+  the record's hunter ID, the look's 6 bytes as packed for the record and
+  the look's weapon (a u16, kind << 12 | ID; the spare bytes have no room
+  for it, so a hunter's weapon look reaches the others with the first of
+  these, a moment after they join; discs before it sent 0 there), when
+  the look changes and every 2 seconds for anyone who joined since.
   Each look heard is kept by hunter ID (8 at most, the longest unheard
   forgotten) and wins over the member lists; one said as none shows the
   real armor. A look that differs from the one the hunter is drawn in (the

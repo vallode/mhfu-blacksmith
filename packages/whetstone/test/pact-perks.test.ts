@@ -68,14 +68,14 @@ function offeringFrom(
 /** The marks a kept pact adds: its weight, a jackpot 6. */
 const marksOf = (o: { penalty: string }) => (JACKPOT.test(o.penalty) ? 6 : weightOf(o));
 
-test("Hunter's Pact, the island's head: a quarter more zenny", () => {
+test("Hunter's Pact, the island's head: a quarter more zenny, but not a jackpot's", () => {
   const { q } = questOffering(reward(/^Zenny/), 1, "hunt", perked(PERK.head));
   const list = take(q, reward(/^Zenny/));
   const zenny = list.find(reward(/^Zenny/))!;
-  assert.equal(amount(zenny), [625, 1250, 2500][weightOf(zenny) - 1]);
+  assert.equal(amount(zenny), [500, 1000, 2000][weightOf(zenny) - 1]);
   assert.equal(q.cpu.u32(QUEST + 0x14), 900 + amount(zenny));
   const glassy = questOffering(glass, 1, "hunt", perked(PERK.head | PERK.fate)).q;
-  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x10 +12500z");
+  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x10 +8000z");
 });
 
 test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four-Leaf one in 6", () => {
@@ -101,11 +101,11 @@ test("Second Wind: the jackpot outlasts the first faint, but not its speed bonus
   q.cpu.setU16(HUNTER + 0x2e4, 0);
   q.frame();
   q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000, "the first faint keeps it");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000, "the first faint keeps it");
   q.cpu.setU8(QUEST, 1); // completed with time to spare
   q.frame();
   q.frame();
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000, "no speed bonus");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000, "no speed bonus");
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 10]);
 
@@ -138,7 +138,7 @@ test("Heavy Haul: an item pact and a jackpot give one more", () => {
   }
   assert.equal(seen.size, 5);
   const glassy = questOffering(glass, 1, "hunt", perked(PERK.haul | PERK.fate)).q;
-  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x11 +10000z");
+  assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x11 +8000z");
   // It's paid as shown.
   const ore = reward(/^Iron Ore x11$/);
   const n = offeringFrom(q, ore, 1000);
@@ -201,7 +201,7 @@ test("Master's Due: every pact pays a grade up, and a hard one twice over", () =
       if (/^Machalite/.test(o.reward)) assert.equal(amount(o), [5, 10, 20][w - 1]);
       if (/^Dragonite/.test(o.reward))
         assert.equal(o.reward, w === 3 ? "Dragonite Ore x4" : "Dragonite Ore x2");
-      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [1000, 2000, 4000][w - 1]);
+      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [800, 1600, 3200][w - 1]);
       if (/^Quest rewards/.test(o.reward)) assert.equal(amount(o), Math.min(w + 1, 3));
     }
   }
@@ -361,10 +361,10 @@ function training(q: Quest, n: number, id = 21001, ticket = true) {
 
 /** Each jackpot's reward on the training quest (900z): its share of that alone, and Blackbelt Tickets. */
 const TRAINING_JACKPOTS: Record<string, string> = {
-  Glass: "Blackbelt Ticket x5 +9000z",
-  Exhausted: "Blackbelt Ticket x3 +4500z",
-  Bleeding: "Blackbelt Ticket x4 +6300z",
-  Brawl: "Blackbelt Ticket x4 +6300z",
+  Glass: "Blackbelt Ticket x5 +7200z",
+  Exhausted: "Blackbelt Ticket x3 +3600z",
+  Bleeding: "Blackbelt Ticket x4 +4950z",
+  Brawl: "Blackbelt Ticket x4 +4950z",
 };
 
 test("a training quest's pacts pay its own zenny and rewards, no pieces or monster parts", () => {
@@ -381,8 +381,8 @@ test("a training quest's pacts pay its own zenny and rewards, no pieces or monst
         if (jackpot(o)) continue;
         assert.doesNotMatch(o.reward, /Ticket/, "a ticket is a jackpot's");
         seen.add(o.reward.replace(/\d+/g, "N"));
-        // Half, all or twice its 900z, without the rank's floor (600, 1200, 2400).
-        if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [450, 900, 1800][weightOf(o) - 1]);
+        // 40%, 80% or 160% of its 900z, not of the rank's pay.
+        if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [360, 720, 1440][weightOf(o) - 1]);
       }
     }
   }

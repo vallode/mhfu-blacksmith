@@ -516,12 +516,12 @@ static const struct {
   u8 amount, piece;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
-    {500, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
-    {700, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
-    {800, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
-    {700, 4, 33, 0},           /* Clean cuts: Dull and Brittle blade make more of a hunt's hits bounce, so they go with it */
-    {700, 4, 33, PBIT(UNSEEN)}, /* Brawl can't be kept unseen */
+    {800, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
+    {400, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
+    {550, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
+    {650, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
+    {550, 4, 33, 0},           /* Clean cuts: Dull and Brittle blade make more of a hunt's hits bounce, so they go with it */
+    {550, 4, 33, PBIT(UNSEEN)}, /* Brawl can't be kept unseen */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
@@ -558,7 +558,7 @@ enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
  * a rank and stars, so a gathering quest that pays 12z and a hunt that pays
  * 60000z of the same stars pay alike.
  */
-static const u8 bonus_percent[4] = {0, 50, 100, 200};
+static const u8 bonus_percent[4] = {0, 40, 80, 160};
 /*
  * A rank's pay by the quest's stars (0 to 11; more count as 11): about what
  * its quests of those stars pay. Stars the rank has none of take its nearest.

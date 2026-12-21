@@ -434,18 +434,18 @@ Master Surveyor reads the same), and Quota reads them there:
   pouch does; a strip with the item's icon says so.
   Each penalty's weight picks its reward:
 
-| Weight | Rewards                                                       |
-| ------ | ------------------------------------------------------------- |
-| 1      | zenny (half), quest rewards +1, 3 to 10 of a common item      |
-| 2      | zenny (as much), quest rewards +2, 2 to 5 of an uncommon item |
-| 3      | zenny (twice), quest rewards +3, 1 to 3 of a rare item        |
+| Weight | Rewards                                                   |
+| ------ | --------------------------------------------------------- |
+| 1      | zenny (40%), quest rewards +1, 3 to 10 of a common item   |
+| 2      | zenny (80%), quest rewards +2, 2 to 5 of an uncommon item |
+| 3      | zenny (160%), quest rewards +3, 1 to 3 of a rare item     |
 
 Zenny is a set amount for the quest's rank and stars (`rank_pay`), about
 what its quests of those stars pay, so a gathering quest that pays 12z and a
-hunt that pays 60000z of the same stars pay alike. Weight 2 pays it, weight 1
-half, weight 3 twice. The window shows the amount:
+hunt that pays 60000z of the same stars pay alike. Weight 1 pays 40% of it,
+weight 2 80%, weight 3 160%. The window shows the amount:
 
-| Rank | Stars: weight 2 pays                                 |
+| Rank | Stars: the rank's pay                                |
 | ---- | ---------------------------------------------------- |
 | Low  | 1★ 1000, 2★ 1500, 3★ 2000, 4★ 3000, 5★ 4500, 6★ 6000 |
 | High | 6★ 5000, 7★ 7500, 8★ 10000, 9★ 12000                 |
@@ -453,7 +453,7 @@ half, weight 3 twice. The window shows the amount:
 
 A quest of no rank (the Training School, Treasure Hunting, Subjugation
 Training and the Challenge quests) pays a share of its own pay instead:
-half, all or twice it.
+40%, 80% or 160% of it.
 
 A piece of equipment is worth several hunts' materials, so it's rolled for
 first, at odds of its own (`piece_percent`), by the penalty's own weight,
@@ -497,12 +497,12 @@ the quest:
 
 | Jackpot                           | What it does                                                                                                                                     | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- | -------------------------------------- |
-| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        | 40%             |                                        |
-| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
-| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))             | 5×            | ×3        | 25%             | Winded                                 |
-| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye             | 7×            | ×4        | 33%             |                                        |
-| Brawl: stay close or bleed        | with a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1           | 7×            | ×4        | 33%             | Unseen                                 |
+| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 6.5×          | ×4        | 40%             |                                        |
+| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))             | 4×            | ×3        | 25%             | Winded                                 |
+| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye             | 5.5×          | ×4        | 33%             |                                        |
+| Brawl: stay close or bleed        | with a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1           | 5.5×          | ×4        | 33%             | Unseen                                 |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -584,7 +584,7 @@ window nor the quest's details spell this out):
 
 With `guild.perks` on too, the Guild perks' chart has a Pact
 island ([Guild perks](guild-perks.md)), whose perks the pact reads as
-it draws each window: zenny a quarter higher; jackpots one window in 8, in
+it draws each window: zenny a quarter higher (not a jackpot's); jackpots one window in 8, in
 6, or every window with a large monster; a jackpot outlasting the first
 faint (its speed bonus goes instead); one more of an item or jackpot item,
 one more quest reward draw; pieces more often; every pact a grade
@@ -705,8 +705,8 @@ its pacts pay only in what it's played for:
 
 - Items are its own reward tables' (Kut-Ku Coin, Legend Coin G, Small
   Goldenfish), never its monster's parts, and no equipment.
-- Zenny is a share of its own pay, not of the rank's (half its 150z, not
-  500z), a jackpot's too (Glass 10 times its pay).
+- Zenny is a share of its own pay, not of the rank's (40% of its 150z,
+  not of 500z), a jackpot's too (Glass 8 times its pay).
 - Jackpots come as on any quest, and pay one of the tickets or pickaxes it
   gives (`rf_pact_tokens`: Blackbelt and Expert Ticket, the Veggie Elder's
   tickets, Expand Pickaxe), that jackpot's amount of them (Glass ×5,
