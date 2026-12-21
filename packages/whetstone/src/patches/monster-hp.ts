@@ -111,9 +111,9 @@ export const ICON_PANEL_SIGNATURE = [
   0x02002021, 0x5040000c, 0x8fbf0000, 0x3263ffff, 0x24630014, 0x3065ffff, 0x3243ffff, 0x24630007,
   0x90470001, 0x90480002,
 ];
-const ICON_PANEL_SPRITE_CALL = 0x30;
+export const ICON_PANEL_SPRITE_CALL = 0x30;
 /** The sprite table's address: `lui` and `addiu` in the cap and stretch routines. */
-const SPRITE_TABLE_WORDS = { cap: [0x20, 0x28], sprite: [0x28, 0x30] } as const;
+export const SPRITE_TABLE_WORDS = { cap: [0x20, 0x28], sprite: [0x28, 0x30] } as const;
 
 /**
  * The crown group lookup (EU 0x0884FC74) and the one after it, immediates

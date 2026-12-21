@@ -31,6 +31,11 @@ import {
 } from "../src/patches/hud-text.js";
 import { ARROWS_SIGNATURE, BOX_SIGNATURE } from "../src/patches/menu.js";
 import { codeSegment, hi16, jalTo } from "../src/patches/mips.js";
+import {
+  ICON_PANEL_SIGNATURE,
+  ICON_PANEL_SPRITE_CALL,
+  SPRITE_TABLE_WORDS,
+} from "../src/patches/monster-hp.js";
 import { QUEST_REWARD_SIGNATURE } from "../src/patches/poogie-luck.js";
 import { findQuestEndExterns, questEndObjects, STEPS, SYNC } from "../src/patches/quest-end.js";
 import { HELP_DRAW_SIGNATURE, REWARD_UPDATE_SIGNATURE } from "../src/patches/send-all.js";
@@ -69,7 +74,11 @@ const AT = {
   rewardUpdate: VADDR + 0x8000,
   sound: VADDR + 0x8c00,
   sync: VADDR + 0x9000,
+  iconPanel: VADDR + 0x9400,
+  sprite: VADDR + 0x9800,
 };
+/** The HUD's sprite table, as the stretched-sprite routine loads it. */
+const SPRITE_TABLE = 0x089391a8;
 /** The quest menu's label IDs: Items to Abandon Quest, and the placeholder. */
 const MENU_IDS = Array.from({ length: 12 }, (_, k) => 0x6d + k);
 const ABANDON_ID = 0x77;
@@ -116,6 +125,11 @@ function eboot(
   put(AT.rewardRoll + 0x40, QUEST_REWARD_SIGNATURE);
   put(AT.calls, [jalTo(AT.gauges), 0, jalTo(AT.rewardRoll), 0]);
   put(AT.steps, steps);
+  // The monster icon panel, whose sprite call is the stretched-sprite routine, which loads the table.
+  put(AT.iconPanel, ICON_PANEL_SIGNATURE);
+  put(AT.iconPanel + ICON_PANEL_SPRITE_CALL, [jalTo(AT.sprite)]);
+  put(AT.sprite + SPRITE_TABLE_WORDS.sprite[0], [0x3c020000 | hi16(SPRITE_TABLE)]);
+  put(AT.sprite + SPRITE_TABLE_WORDS.sprite[1], [0x24420000 | (SPRITE_TABLE & 0xffff)]);
   put(AT.sync, sync);
   put(AT.help, HELP_DRAW_SIGNATURE);
   put(AT.help + 0x25c, [0x3c100000 | hi16(AT.helpRect), 0x26100000 | (AT.helpRect & 0xffff)]);
@@ -192,6 +206,8 @@ test("the quest end steps are found, with Abandon Quest and what the prompt is d
       rf_window: AT.window,
       rf_printer: 0x08a631a8,
       rf_print: AT.print,
+      rf_hud_sprite: AT.sprite,
+      rf_hud_sprites: SPRITE_TABLE,
     });
   }
 });
@@ -199,6 +215,16 @@ test("the quest end steps are found, with Abandon Quest and what the prompt is d
 test("an EBOOT without the game's quest end steps is left out", () => {
   assert.match(String(externsOf(eboot([]))), /quest end doesn't match/);
   assert.match(String(externsOf(eboot(OTHER_STEPS))), /quest end doesn't match/);
+});
+
+test("an EBOOT without the HUD's sprite code is left out", () => {
+  const elf = eboot(STEPS);
+  elf.fill(
+    0,
+    CODE + AT.iconPanel - VADDR,
+    CODE + AT.iconPanel - VADDR + ICON_PANEL_SIGNATURE.length * 4,
+  );
+  assert.match(String(externsOf(elf)), /HUD sprite code doesn't match/);
 });
 
 test("an EBOOT whose party sync isn't the game's is left out", () => {
@@ -283,6 +309,11 @@ const PRINTER = 0x08a70000;
 const PRINTER_GLOBAL = 0x08a631a8;
 const WINDOW = 0x0882fc50;
 const PRINT = 0x088920a8;
+const SPRITE = 0x0882c000;
+/** The printer's glyph width and height (blob/game.h), and the HUD's own size, put back after the prompt. */
+const PRINTER_GLYPH_W = 0x12c;
+const PRINTER_GLYPH_H = 0x12d;
+const HUD_GLYPH = 20;
 const HELP_RECT = 0x0893b16c;
 const SOUND = 0x08883988;
 const SOUND_OBJECT = 0x08a62d8c;
@@ -311,6 +342,8 @@ function game(flags = HUNT, confirm: number = CROSS) {
       rf_window: WINDOW,
       rf_print: PRINT,
       rf_printer: PRINTER_GLOBAL,
+      rf_hud_sprite: SPRITE,
+      rf_hud_sprites: SPRITE_TABLE,
       rf_help_rect: HELP_RECT,
       rf_abandon_id: ABANDON_ID,
       rf_menu_confirm: confirm,
@@ -321,9 +354,25 @@ function game(flags = HUNT, confirm: number = CROSS) {
   });
   const { cpu } = g;
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
+  cpu.setU8(PRINTER + PRINTER_GLYPH_W, HUD_GLYPH);
+  cpu.setU8(PRINTER + PRINTER_GLYPH_H, HUD_GLYPH);
   cpu.setU32(FLAGS, flags);
   const texts: string[] = [];
-  let windows = 0;
+  /** Each print's glyph size, as the printer has it then. */
+  const sizes: number[] = [];
+  /** The HUD sprites drawn: where, how wide and which. */
+  const sprites: { x: number; y: number; w: number; h: number; id: number }[] = [];
+  cpu.native.set(SPRITE, (c) => {
+    const [x, y, w, h, id] = [5, 6, 7, 8, 9].map((r) => c.reg[r]! >>> 0) as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    sprites.push({ x, y, w, h, id });
+    return 0;
+  });
   const helps: string[] = [];
   const questions: string[] = [];
   let sounds = 0;
@@ -331,11 +380,14 @@ function game(flags = HUNT, confirm: number = CROSS) {
   cpu.native.set(WINDOW, (c) => {
     const text = c.reg[6]! >>> 0;
     if (c.reg[5]! >>> 0 === HELP_RECT) helps.push(c.string(text));
-    else if (text) questions.push(c.string(text));
-    else windows++;
+    else questions.push(c.string(text));
     return 0;
   });
-  cpu.native.set(PRINT, (c) => (texts.push(c.string(c.reg[8]! >>> 0)), 0));
+  cpu.native.set(PRINT, (c) => {
+    texts.push(c.string(c.reg[8]! >>> 0));
+    sizes.push(c.u8(PRINTER + PRINTER_GLYPH_W));
+    return 0;
+  });
   /** The menu's state and help message, as the game's own layer draw sees them. */
   const drawn: { state: number; message: number }[] = [];
   cpu.native.set(GAME_CALL, (c) => {
@@ -414,14 +466,21 @@ function game(flags = HUNT, confirm: number = CROSS) {
   };
   /** A frame with `buttons` pressed in the menu, if it's open; what's drawn. */
   const frame = (buttons = 0) => {
-    texts.length = helps.length = questions.length = drawn.length = windows = sounds = 0;
+    texts.length =
+      sizes.length =
+      sprites.length =
+      helps.length =
+      questions.length =
+      drawn.length =
+      sounds =
+        0;
     hook(0, HUD);
     if (cpu.u8(MENU_OPEN)) input(buttons);
     if (cpu.u8(MENU_OPEN) && menuCall(DRAW_CALL, HUD) === null) cpu.call(GAME_CALL, [HUD]);
     if (hud.on) hook(1, HUD);
     if (!cpu.u8(PAUSE)) state1();
     return {
-      ...{ texts: [...texts], windows, sounds },
+      ...{ texts: [...texts], sizes: [...sizes], sprites: [...sprites], sounds },
       ...{ helps: [...helps], questions: [...questions], drawn: [...drawn] },
     };
   };
@@ -444,8 +503,8 @@ test("a hunt under way shows nothing and leaves Abandon Quest to the game", () =
   const g = game();
   g.cpu.setU8(MENU_CURSOR, 3);
   for (let n = 0; n < 60; n++) {
-    const { texts, windows, helps, drawn } = g.frame();
-    assert.deepEqual([texts, windows, helps, drawn], [[], 0, [], []]);
+    const { texts, sprites, helps, drawn } = g.frame();
+    assert.deepEqual([texts, sprites, helps, drawn], [[], [], [], []]);
   }
   assert.equal(g.cpu.u8(MENU_CURSOR), 3);
   g.cpu.setU8(MENU_CURSOR, ABANDON);
@@ -468,16 +527,41 @@ test("a finished quest waits two minutes, without the game's message", () => {
   }
 });
 
-test("the prompt names the button and counts the time left", () => {
+test("the prompt is the item bar's name strip at the top middle, START End Quest in it a size smaller", () => {
   const g = game();
   g.frame();
   g.end();
   g.frame();
-  const { texts, windows } = g.frame();
-  assert.deepEqual(texts, ["~B06 ~C05End Quest~C00", "2:00"]);
-  assert.equal(windows, 1);
+  const { texts, sizes, sprites } = g.frame();
+  assert.deepEqual(texts, ["~B06", "End Quest"]);
+  assert.deepEqual(sizes, [12, 12]);
+  assert.deepEqual(
+    sprites.map(({ id, w, h }) => [id, w, h]),
+    [
+      [33, 10, 20],
+      [34, 80, 20],
+      [35, 10, 20],
+    ],
+    "the ring caps and the stretched middle",
+  );
+  const [left, middle, right] = sprites as [
+    (typeof sprites)[0],
+    (typeof sprites)[0],
+    (typeof sprites)[0],
+  ];
+  assert.deepEqual([left.x + left.w, middle.x + middle.w], [middle.x, right.x], "the pieces meet");
+  assert.equal(left.x + (right.x + right.w), 480, "centred on the screen");
+  assert.ok(
+    sprites.every(({ y }) => y === 44),
+    "under the hunter's bars",
+  );
+  assert.deepEqual(
+    [g.cpu.u8(PRINTER + PRINTER_GLYPH_W), g.cpu.u8(PRINTER + PRINTER_GLYPH_H)],
+    [HUD_GLYPH, HUD_GLYPH],
+    "the printer's size is put back",
+  );
   for (let n = 0; n < 1700; n++) g.frame();
-  assert.equal(g.frame().texts[1], "1:04");
+  assert.deepEqual(g.frame().texts, ["~B06", "End Quest"], "no time left on it");
 });
 
 test("once it's over, the START menu's Abandon Quest is End Quest, and only that row", () => {
@@ -621,12 +705,12 @@ test("the START menu, the pause and hidden gauges hide the prompt", () => {
     for (let n = 0; n < 10; n++) g.frame();
     g.cpu.setU8(flag, on);
     for (let n = 0; n < 60; n++) {
-      const { texts, windows } = g.frame();
-      assert.deepEqual([texts, windows], [[], 0]);
+      const { texts, sprites } = g.frame();
+      assert.deepEqual([texts, sprites], [[], []]);
     }
     g.cpu.setU8(flag, 0);
     g.frame();
-    assert.equal(g.frame().windows, 1);
+    assert.equal(g.frame().sprites.length, 3);
     assert.equal(g.cpu.u8(QUEST), 1);
   }
 });
@@ -644,7 +728,7 @@ test("a Treasure Hunting quest keeps the game's wait, its time to deliver, and c
   const g = game(TREASURE);
   g.end();
   g.frame();
-  assert.equal(g.frame().texts.length, 1, "no time during the banner: the game picks the wait");
+  assert.deepEqual(g.frame().texts, ["~B06", "End Quest"], "it can end early during the banner");
   const frames = g.until(1000);
   assert.ok(frames >= 747 && frames <= 751, `${frames} frames`);
   assert.deepEqual(g.messages, [20]);
@@ -680,7 +764,7 @@ test("the HUD coming back during the banner brings the prompt, two minutes from 
   for (let n = 0; n < 60; n++) g.frame();
   g.hud.on = true;
   g.frame();
-  assert.equal(g.frame().texts[1], "1:58");
+  assert.deepEqual(g.frame().texts, ["~B06", "End Quest"]);
   const frames = 62 + g.until(4000);
   assert.ok(frames >= 3600 && frames <= 3603, `${frames} frames`);
   assert.deepEqual(g.messages, []);

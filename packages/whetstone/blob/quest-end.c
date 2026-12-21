@@ -1,8 +1,8 @@
 /*
  * Ending a quest when the player wants to: once a quest is over, the hunter
  * has up to two minutes to carve, mine and gather, and End Quest in the
- * START menu goes on to the rewards at once. A small window in the bottom left
- * corner says so, with the time left. See src/patches/quest-end.ts, which checks the game's code and
+ * START menu goes on to the rewards at once. A small strip at the top middle
+ * says so ("START End Quest"). See src/patches/quest-end.ts, which checks the game's code and
  * finds the addresses below on each disc.
  *
  * The quest (in the HUD object, hooks 0 and 1's argument) is in state 1 from
@@ -233,36 +233,45 @@ static void menu(u8 *arg) {
 }
 
 /*
- * --- The prompt, tucked in the bottom left corner: clear of the gauges, the map and the item
- * bar. It's in the gauges' layer, so boxes' windows cover it. ---
+ * --- The prompt: the item bar's name strip (as under its item, "Potion") at the top middle, under
+ * the hunter's bars and clear of the name plates and the map, with the START button and End Quest
+ * in it, a size smaller than the HUD's text. It's in the gauges' layer, so boxes' windows cover it. ---
  */
 
-#define W 182
-#define H 24
-#define X 6
-#define Y (272 - 6 - H)
-#define PAD 10
+extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, sprite): a sprite stretched to w×h */
+extern const u8 rf_hud_sprites[]; /* the table it indexes: what the cast to a sprite is for */
+
+#define STRIP_LEFT 33 /* the name strip's ring cap, 10×20 */
+#define STRIP_MIDDLE 34
+#define STRIP_RIGHT 35
+#define STRIP_CAP 10
+#define STRIP_H 20
+#define PROMPT_GLYPH 12
+/* As the game draws them at PROMPT_GLYPH: the button, a gap, End Quest (seen in PPSSPP). */
+#define ICON_W 12
+#define ICON_GAP 4
+#define WORDS_W 52
+#define CONTENT_W (ICON_W + ICON_GAP + WORDS_W)
+#define PROMPT_W (CONTENT_W + 2 * (STRIP_CAP + 6))
+#define PROMPT_X ((480 - PROMPT_W) / 2)
+#define PROMPT_Y 44
+#define TEXT_Y (PROMPT_Y + (STRIP_H - PROMPT_GLYPH) / 2)
+
+static void sprite(u8 *q, s32 x, s32 w, u32 id) {
+  rf_call8(rf_hud_sprite, (u32)q, (u32)x, PROMPT_Y, (u32)w, STRIP_H, id, 0, 0);
+}
 
 static void prompt(u8 *q) {
-  rf_rect r;
-  r.x = X, r.y = Y, r.w = W, r.h = H;
-  r.glyph_w = r.glyph_h = GLYPH;
-  r.colour = 0, r.style = 0;
-  r.text_x = r.text_y = 0;
-  r.line_height = 16;
-  rf_draw_window(q, &r, 0, 0xff);
-  print(X + PAD, Y + 5, "~B06 ~C05End Quest~C00");
-  if (q[HUD_QUEST + QUEST_STEP] == WAIT) {
-    const s32 left = *(const s32 *)(q + HUD_QUEST + QUEST_COUNTDOWN);
-    const u32 s = left > 0 ? ((u32)left + SECOND - 1) / SECOND : 0;
-    char time[5];
-    time[0] = (char)('0' + s / 60);
-    time[1] = ':';
-    time[2] = (char)('0' + s % 60 / 10);
-    time[3] = (char)('0' + s % 10);
-    time[4] = 0;
-    print(X + W - PAD - 4 * COLUMN, Y + 5, time);
-  }
+  sprite(q, PROMPT_X, STRIP_CAP, STRIP_LEFT);
+  sprite(q, PROMPT_X + STRIP_CAP, PROMPT_W - 2 * STRIP_CAP, STRIP_MIDDLE);
+  sprite(q, PROMPT_X + PROMPT_W - STRIP_CAP, STRIP_CAP, STRIP_RIGHT);
+  u8 *printer = *rf_printer;
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H];
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = PROMPT_GLYPH;
+  const s32 x = (480 - CONTENT_W) / 2;
+  print(x, TEXT_Y, "~B06");
+  print(x + ICON_W + ICON_GAP, TEXT_Y, "End Quest");
+  printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h;
 }
 
 static void draw(u8 *q) {
