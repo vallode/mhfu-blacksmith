@@ -259,14 +259,8 @@ export const setBuilder: Messages["setBuilder"] = {
     variants: (n: number) => `${n} ${s(n, "variante", "variantes")}`,
     variantsNote: "El mismo conjunto con una pieza cambiada. Elige uno para verlo.",
     variantRow: (slot: string, name: string) => `${slot}: ${name}`,
-    bonusTitle: "También podría activar",
-    bonusNote:
-      "De una en una, con adornos en sus ranuras libres. Toca una para buscar también con ella.",
-    bonusChecking: "Comprobando sus ranuras libres…",
-    bonusNone: "Sus ranuras no dan para otra habilidad.",
-    bonusFailed: "No se pudieron comprobar sus ranuras libres.",
     bonusAdd: (skill: string) => `Añadir ${skill} a tus habilidades y buscar de nuevo`,
-    bonusMore: (n: number) => `+${n} más`,
+    bonusMore: (n: number) => `${n} más…`,
     bonusFewer: "Ver menos",
   },
 

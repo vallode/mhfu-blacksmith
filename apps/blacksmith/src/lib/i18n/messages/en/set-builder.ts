@@ -304,15 +304,10 @@ export const setBuilder = {
     variantsNote: "The same set with one piece changed. Pick one to see it.",
     /** A variant's row: the piece it changes. `slot` is the translated slot name. */
     variantRow: (slot: string, name: string) => `${slot}: ${name}`,
-    /** The skills the set's free slots could add, one at a time (lib/skill-reach.ts). */
-    bonusTitle: "Could also add",
-    bonusNote: "One at a time, with jewels in its free slots. Tap one to search with it too.",
-    bonusChecking: "Checking its free slots…",
-    bonusNone: "Its slots can't add another skill.",
-    bonusFailed: "Couldn't check its free slots.",
+    /** The skills the set's free slots could add, one at a time (lib/skill-reach.ts), after its own. */
     bonusAdd: (skill: string) => `Add ${skill} to your skills and search again`,
     /** Shows the rest of a long list of them. */
-    bonusMore: (n: number) => `+${n} more`,
+    bonusMore: (n: number) => `${n} more…`,
     bonusFewer: "Show fewer",
   },
 

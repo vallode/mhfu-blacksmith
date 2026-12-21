@@ -12,13 +12,14 @@
  *
  * Sets that differ from a better one in one piece are its variants
  * (lib/set-variants.ts): the arrows step over them, and a list under the
- * selector shows them. Under the skills, the skills the set's free slots
- * could add (useBonusSkills): tapping one adds it and searches again.
+ * selector shows them. After the skills, with a plus, the skills the set's
+ * free slots could add (useBonusSkills): tapping one adds it and searches again.
  */
 import { useRef, useState } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import type { BonusSkillsState } from "@/hooks/useBonusSkills";
+import type { BonusSkill } from "@/lib/skill-reach";
 import type { ArmorSlot } from "@/lib/constants";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
@@ -29,14 +30,7 @@ import { usedSlots } from "@/lib/set-build";
 import { differingPieces } from "@/lib/set-variants";
 import type { QuestProgress } from "@/lib/quest-progress";
 import type { ArmorSet, DecoBin, Piece, SearchQuery, SortKey } from "@/lib/set-search";
-import {
-  chip,
-  chipOff,
-  pressable,
-  primaryButton,
-  resultRow,
-  secondaryButton,
-} from "@/styles/set-builder";
+import { pressable, primaryButton, resultRow, secondaryButton } from "@/styles/set-builder";
 import * as ui from "@/styles/settings";
 import { binLabel, SetHeader } from "./ArmorSetView";
 import { PiecePicker } from "./Pickers";
@@ -186,9 +180,8 @@ export default function ResultView({
         />
         <div className="flex flex-col gap-[0.6rem]">
           <h3 className="m-0 text-sub font-normal text-stat">{text.setView.activeSkills}</h3>
-          <SkillLine set={set} wanted={wanted} />
+          <SkillLine set={set} wanted={wanted} bonus={bonus.skills} onAdd={onAddSkill} />
         </div>
-        <BonusSkills bonus={bonus} free={set.freeSlots} onAdd={onAddSkill} />
       </div>
       {/* Inline when they fit; otherwise the wishlist keeps its label on its own
           line and the other two share a full second row. */}
@@ -434,26 +427,48 @@ function PieceRows({
   );
 }
 
+/** How many of the skills the set's free slots could add show before "+N more". */
+const BONUS_SHOWN = 6;
+
 /**
  * The activated skills, one to a cell like the game's Activate Skill list (a
  * wrapped line ran them together): wanted in yellow, others in white, bad in
- * red.
+ * red. After them, dimmed with a plus, the skills the set's free slots could
+ * add (one at a time): tap one to add it to the wanted skills and search again.
  */
-function SkillLine({ set, wanted }: { set: Pick<ArmorSet, "skills">; wanted: string[] }) {
-  const text = useT().setBuilder.setView;
+function SkillLine({
+  set,
+  wanted,
+  bonus,
+  onAdd,
+}: {
+  set: Pick<ArmorSet, "skills">;
+  wanted: string[];
+  /** The skills the free slots could add; null until checked. */
+  bonus: BonusSkill[] | null;
+  onAdd: (name: string) => void;
+}) {
+  const t = useT().setBuilder;
+  const text = t.setView;
   const game = useGameText();
-  if (set.skills.length === 0) {
+  const [all, setAll] = useState(false);
+  const extra = bonus ?? [];
+  const shown = all ? extra : extra.slice(0, BONUS_SHOWN);
+  const more = extra.length - BONUS_SHOWN;
+  const cells = set.skills.length + shown.length + (more > 0 ? 1 : 0);
+  if (cells === 0) {
     return <p className="m-0 text-small text-white/40">{text.noSkills}</p>;
   }
+  // Lines between skills; a lone one needs none.
+  const cell = cn("py-[0.4rem]", cells > 1 && "border-b border-white/10");
+  const button = cn(pressable, "w-full py-[0.4rem] text-white/45 hover:text-white");
   return (
     <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-x-[1.6rem] p-0 text-small">
       {set.skills.map((sk) => (
         <li
           key={sk.tree}
           className={cn(
-            "py-[0.4rem]",
-            // Lines between skills; a lone one needs none.
-            set.skills.length > 1 && "border-b border-white/10",
+            cell,
             sk.threshold < 0
               ? "text-negative"
               : wanted.includes(sk.name)
@@ -464,6 +479,37 @@ function SkillLine({ set, wanted }: { set: Pick<ArmorSet, "skills">; wanted: str
           {game.name("skill", sk.name)}
         </li>
       ))}
+      {shown.map((b) => {
+        const name = game.name("skill", b.skill);
+        return (
+          <li key={`+${b.tree}`} className={cn(cell, "py-0")}>
+            <button
+              type="button"
+              className={button}
+              aria-label={t.result.bonusAdd(name)}
+              title={t.result.bonusAdd(name)}
+              onClick={() => onAdd(b.skill)}
+            >
+              <span aria-hidden="true" className="text-stat/70">
+                +
+              </span>
+              {name}
+            </button>
+          </li>
+        );
+      })}
+      {more > 0 && (
+        <li className={cn(cell, "py-0")}>
+          <button
+            type="button"
+            aria-expanded={all}
+            className={button}
+            onClick={() => setAll((a) => !a)}
+          >
+            {all ? t.result.bonusFewer : t.result.bonusMore(more)}
+          </button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -559,88 +605,6 @@ function VariantList({
           </ul>
         </>
       )}
-    </div>
-  );
-}
-
-/** How many skills the set's free slots could add show before "+N more". */
-const BONUS_SHOWN = 8;
-
-/**
- * The skills the set's free slots could add, one at a time, as chips: tap
- * one to add it to the wanted skills and search again.
- */
-function BonusSkills({
-  bonus,
-  free,
-  onAdd,
-}: {
-  bonus: BonusSkillsState;
-  /** The set's free slots: with none, an empty list goes unsaid. */
-  free: number;
-  onAdd: (name: string) => void;
-}) {
-  const text = useT().setBuilder.result;
-  const game = useGameText();
-  const [all, setAll] = useState(false);
-  let body: React.ReactNode = null;
-  if (bonus.error) body = <p className={ui.error}>{text.bonusFailed}</p>;
-  else if (!bonus.skills) {
-    if (bonus.checking && free > 0)
-      body = (
-        <p role="status" className={ui.note}>
-          {text.bonusChecking}
-        </p>
-      );
-  } else if (bonus.skills.length === 0) {
-    if (free > 0) body = <p className="m-0 text-small text-white/40">{text.bonusNone}</p>;
-  } else {
-    const shown = all ? bonus.skills : bonus.skills.slice(0, BONUS_SHOWN);
-    const more = bonus.skills.length - BONUS_SHOWN;
-    body = (
-      <>
-        <p className={ui.note}>{text.bonusNote}</p>
-        <ul className="m-0 flex list-none flex-wrap gap-[0.8rem] p-0">
-          {shown.map((b) => {
-            const name = game.name("skill", b.skill);
-            return (
-              <li key={b.tree}>
-                <button
-                  type="button"
-                  className={cn(chip, chipOff)}
-                  aria-label={text.bonusAdd(name)}
-                  title={text.bonusAdd(name)}
-                  onClick={() => onAdd(b.skill)}
-                >
-                  <span aria-hidden="true" className="text-stat">
-                    +
-                  </span>
-                  {name}
-                </button>
-              </li>
-            );
-          })}
-          {more > 0 && (
-            <li>
-              <button
-                type="button"
-                aria-expanded={all}
-                className={cn(chip, chipOff, "border-dashed")}
-                onClick={() => setAll((a) => !a)}
-              >
-                {all ? text.bonusFewer : text.bonusMore(more)}
-              </button>
-            </li>
-          )}
-        </ul>
-      </>
-    );
-  }
-  if (!body) return null;
-  return (
-    <div className="flex flex-col gap-[0.6rem]">
-      <h3 className="m-0 text-sub font-normal text-stat">{text.bonusTitle}</h3>
-      {body}
     </div>
   );
 }
