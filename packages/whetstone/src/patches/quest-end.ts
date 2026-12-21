@@ -37,6 +37,7 @@ import { QUEST_END_OBJECTS } from "../blob/quest-end-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { MENU, type HookSites, type MenuSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
+import { findSpriteExterns } from "./monster-hp.js";
 import { findUnique, maskImmediates } from "./mips.js";
 import { findHelpRect, findSoundExterns } from "./send-all.js";
 
@@ -86,6 +87,8 @@ export function findQuestEndExterns(
   if (helpRect == null) return "this EBOOT's help bar doesn't match";
   const sound = findSoundExterns(vanillaEboot, sites.segment);
   if (typeof sound === "string") return sound;
+  const sprite = findSpriteExterns(vanillaEboot, sites.segment);
+  if (!sprite) return "this EBOOT's HUD sprite code doesn't match";
   const abandon = menus.find((m) => m.menu === MENU.quest)?.abandon;
   if (!abandon) return "this EBOOT's Abandon Quest wasn't found";
   return {
@@ -96,6 +99,7 @@ export function findQuestEndExterns(
     rf_window: text.rf_window!,
     rf_printer: text.rf_printer!,
     rf_print: text.rf_print!,
+    ...sprite,
   };
 }
 
