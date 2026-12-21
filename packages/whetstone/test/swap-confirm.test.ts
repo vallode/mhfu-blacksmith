@@ -11,7 +11,7 @@ import {
   swapSiteOffsets,
   swapSites,
 } from "../src/patches/swap-confirm.js";
-import { SWAP_SITE_FILES, SWAP_SITES } from "../src/patches/swap-confirm-sites.js";
+import { SWAP_SITE_FILES, SWAP_SITES, SWAP_SITES_US } from "../src/patches/swap-confirm-sites.js";
 import { bootBlob, elfWith, overlayOf } from "./game.js";
 import { readInits } from "./inits.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
@@ -19,21 +19,26 @@ import { saved } from "./save-data.js";
 
 /* --- The sites' table and the patch (src/patches/swap-confirm.ts). --- */
 
-/** Sites a disc, by file: the same in both families. */
+/** Sites a disc, by file: the same in both families but the title's (the EU boot notice, Options' second back). */
 const COUNTS = {
-  "EBOOT.BIN": 261,
-  "game_sub.ovl": 40,
-  "game_task.ovl": 8,
-  "lobby_task.ovl": 262,
-  "edit_task.ovl": 29,
-  "arcade_task.ovl": 76,
-};
+  "EBOOT.BIN": [261, 261],
+  "game_sub.ovl": [40, 40],
+  "game_task.ovl": [8, 8],
+  "lobby_task.ovl": [262, 262],
+  "edit_task.ovl": [29, 29],
+  "arcade_task.ovl": [76, 76],
+  "demo_task.ovl": [7, 6],
+  "option_task.ovl": [3, 2],
+  "download_task.ovl": [34, 34],
+  "install_task.ovl": [19, 19],
+} as const;
+const TOTAL = { eu: 739, jp: 737 };
 
 test("swap × and ○'s table has each file's sites in order, as many in both families", () => {
   for (const family of ["eu", "jp"] as const) {
     for (const file of SWAP_SITE_FILES) {
       const offsets = swapSiteOffsets(SWAP_SITES[family][file]);
-      assert.equal(offsets.length, COUNTS[file], `${family} ${file}`);
+      assert.equal(offsets.length, COUNTS[file][family === "eu" ? 0 : 1], `${family} ${file}`);
       for (let k = 1; k < offsets.length; k++) assert.ok(offsets[k]! > offsets[k - 1]!);
     }
   }
@@ -72,7 +77,7 @@ function fakeGame(
     const buf = Buffer.alloc(offsets.at(-1)! + 0x100);
     // `distinct` words, from the immediate's low bits: andi $2, $3, 0x4000 | k.
     for (const at of offsets) buf.writeUInt32LE(SITE | (o.distinct ? n++ % o.distinct : 0), at);
-    if (o.spoil === file) buf.writeUInt32LE(0, offsets[3]!);
+    if (o.spoil === file) buf.writeUInt32LE(0, offsets[Math.min(3, offsets.length - 1)]!);
     files[file] = buf;
   }
   const code = files["EBOOT.BIN"]!.subarray(EBOOT_OFFSET);
@@ -89,6 +94,10 @@ function fakeGame(
     lobbyTask: overlay("lobby_task.ovl", OVERLAY_BASE),
     editTask: overlay("edit_task.ovl", OVERLAY_BASE),
     arcadeTask: o.arcade === false ? null : overlay("arcade_task.ovl", OVERLAY_BASE),
+    demoTask: overlay("demo_task.ovl", OVERLAY_BASE),
+    optionTask: overlay("option_task.ovl", OVERLAY_BASE),
+    downloadTask: overlay("download_task.ovl", OVERLAY_BASE),
+    installTask: overlay("install_task.ovl", OVERLAY_BASE),
   } as unknown as GameData;
 }
 
@@ -96,7 +105,7 @@ test("swap × and ○ gives the blob each site's address and the disc's button, 
   const table = swapSites(fakeGame());
   assert.ok(Buffer.isBuffer(table));
   const all = readSwapSites(table);
-  assert.equal(all.length, 676);
+  assert.equal(all.length, TOTAL.eu);
   assert.ok(
     all.every((s) => s.cross),
     "the disc's tests have ×",
@@ -120,7 +129,7 @@ test("swap × and ○ gives the blob each site's address and the disc's button, 
     "each site's word, from the list after the groups",
   );
   assert.equal(table.readUInt32LE(table.length - 8), 0, "the groups end, and one word follows");
-  assert.ok(table.length < 2200, `${table.length} bytes`);
+  assert.ok(table.length < 2500, `${table.length} bytes`);
 });
 
 test("swap × and ○ gives each site the disc's whole word, each word once", () => {
@@ -133,7 +142,7 @@ test("swap × and ○ gives each site the disc's whole word, each word once", ()
     [SITE, SITE | 1, SITE | 2],
   );
   assert.equal(all[260]!.word, SITE | 60, "the list goes on from file to file");
-  assert.equal(all[675]!.word, SITE | (675 % 200));
+  assert.equal(all[738]!.word, SITE | (738 % 200));
 });
 
 test("swap × and ○ refuses a disc with more words in its tests than a byte tells apart", () => {
@@ -167,17 +176,79 @@ test("swap × and ○ leaves out a site FUComplete's loader rewrites, on a FUCom
   const addresses = (fuc: boolean) =>
     readSwapSites(swapSites(fakeGame({ fuc }), writes) as Buffer).map((s) => s.address);
   const fuc = addresses(true);
-  assert.equal(fuc.length, 676 - 2);
+  assert.equal(fuc.length, TOTAL.eu - 2);
   // The EBOOT's 261 and game_sub's 40, then game_task's and lobby_task's, one fewer each.
   assert.ok(!fuc.slice(301, 308).includes(task), "game_task's");
   assert.ok(!fuc.slice(308, 308 + 261).includes(lobby), "lobby_task's");
-  assert.equal(addresses(false).length, 676, "another disc's loader rewrites nothing");
+  assert.equal(addresses(false).length, TOTAL.eu, "another disc's loader rewrites nothing");
 });
 
 test("swap × and ○ leaves out an overlay the disc doesn't have", () => {
   const table = swapSites(fakeGame({ arcade: false }));
   assert.ok(Buffer.isBuffer(table));
-  assert.equal(readSwapSites(table).length, 676 - 76);
+  assert.equal(readSwapSites(table).length, TOTAL.eu - 76);
+});
+
+test("swap × and ○ has the title's overlays, each at its own sites, and leaves one the disc lacks", () => {
+  const titles = [
+    "demo_task.ovl",
+    "option_task.ovl",
+    "download_task.ovl",
+    "install_task.ovl",
+  ] as const;
+  const all = readSwapSites(swapSites(fakeGame()) as Buffer);
+  let first = TOTAL.eu - 63;
+  for (const file of titles) {
+    const offsets = swapSiteOffsets(SWAP_SITES.eu[file]);
+    assert.deepEqual(
+      all.slice(first, first + offsets.length).map((s) => s.address),
+      offsets.map((o) => OVERLAY_BASE + o),
+      file,
+    );
+    first += offsets.length;
+  }
+  assert.equal(first, TOTAL.eu, "they are the table's last");
+  for (const [file, key, count] of [
+    ["demo_task.ovl", "demoTask", 7],
+    ["option_task.ovl", "optionTask", 3],
+    ["download_task.ovl", "downloadTask", 34],
+    ["install_task.ovl", "installTask", 19],
+  ] as const) {
+    const game = { ...fakeGame(), [key]: null } as unknown as GameData;
+    assert.equal(readSwapSites(swapSites(game) as Buffer).length, TOTAL.eu - count, `no ${file}`);
+    const spoiled = fakeGame({ spoil: file });
+    assert.equal(swapSites(spoiled), `this disc's ${file} doesn't match`);
+  }
+});
+
+test("swap × and ○ has a US disc's title menu at its own offsets, and the rest as the EU disc has them", () => {
+  const eu = fakeGame();
+  const us = swapSiteOffsets(SWAP_SITES_US["demo_task.ovl"]!);
+  assert.equal(us.length, 7);
+  assert.notDeepEqual(us, swapSiteOffsets(SWAP_SITES.eu["demo_task.ovl"]));
+  const demo = eu.demoTask!.ovl.reader.buf;
+  for (const at of us) demo.writeUInt32LE(SITE, at);
+  const addresses = (region: string) =>
+    readSwapSites(swapSites({ ...eu, region } as unknown as GameData) as Buffer).map(
+      (s) => s.address,
+    );
+  const first = TOTAL.eu - 63;
+  assert.deepEqual(
+    addresses("us").slice(first, first + 7),
+    us.map((o) => OVERLAY_BASE + o),
+  );
+  assert.equal(addresses("us").length, TOTAL.eu);
+  assert.deepEqual(
+    addresses("eu").slice(first, first + 7),
+    swapSiteOffsets(SWAP_SITES.eu["demo_task.ovl"]).map((o) => OVERLAY_BASE + o),
+  );
+  // A US disc whose title menu has the EU's offsets isn't what the table has.
+  const wrong = fakeGame();
+  wrong.demoTask!.ovl.reader.buf.writeUInt32LE(0, us[0]!);
+  assert.equal(
+    swapSites({ ...wrong, region: "us" } as unknown as GameData),
+    "this disc's demo_task.ovl doesn't match",
+  );
 });
 
 test("swap × and ○ says which file doesn't match when a site isn't one", () => {
@@ -208,11 +279,18 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
       const table = swapSites(game);
       assert.ok(Buffer.isBuffer(table), String(table));
       const all = readSwapSites(table);
-      assert.equal(all.length, 676, "none is a word FUComplete's loader rewrites");
+      const jp = region === "JP" || region === "FUC";
+      assert.equal(
+        all.length,
+        jp ? TOTAL.jp : TOTAL.eu,
+        "none is a word FUComplete's loader rewrites",
+      );
       // More of them test confirm than back: × on EU and US, ○ on JP and FUC.
       const crosses = all.filter((s) => s.cross).length;
-      const jp = region === "JP" || region === "FUC";
-      assert.ok(jp ? crosses < 676 / 2 : crosses > 676 / 2, `${crosses} of 676 with ×`);
+      assert.ok(
+        jp ? crosses < all.length / 2 : crosses > all.length / 2,
+        `${crosses} of ${all.length} with ×`,
+      );
       assert.ok(
         all.every((s) => isSwapSite(s.word) && !(s.word & 0x4000) === !s.cross),
         "each site's word a test, with its button",
@@ -262,7 +340,7 @@ function table(...groups: number[][]): Buffer {
 /** A word PPSSPP before 2.0 puts over a block's first instruction once it has compiled it. */
 const JIT = 0x68000123;
 
-function setup(on: boolean) {
+function setup(on: boolean, boot = false) {
   const sites = table(
     group(CODE, [
       [1, 0],
@@ -297,7 +375,8 @@ function setup(on: boolean) {
   });
   g.cpu.fill(SAVE, 0x6af40, 0);
   ADDRESSES.forEach((at, k) => g.cpu.setU32(at, WORDS[k]!));
-  g.init(0, SAVE);
+  if (boot) g.init(2, 0);
+  else g.init(0, SAVE);
   const code = () => ADDRESSES.map((at) => g.cpu.u32(at));
   const frame = () => g.hook(2, 0x09310000);
   return { g, cpu: g.cpu, setting: () => setting, flushes: () => flushes, code, frame };
@@ -479,13 +558,38 @@ test("swap × and ○ follows the setting in the save and the START menu", () =>
   assert.equal(cpu.u8(SAVED), 2);
 });
 
+test("swap × and ○ trades at boot, before a save, as the build has it, and follows the save when it loads", () => {
+  // On in the build: the title's tests trade with no save yet (rf_save_data is 0).
+  const on = setup(true, true);
+  on.frame();
+  assert.deepEqual(on.code(), TRADED);
+  // A save with it off: the next load puts the disc's words back, though it doesn't remember trading them.
+  assert.equal(on.setting(), 0, "the setting isn't added at boot");
+  on.cpu.fill(SAVE, 0x6af40, 0);
+  on.g.init(0, SAVE);
+  on.cpu.fill(SAVED, 1, 1);
+  on.frame();
+  assert.deepEqual(on.code(), WORDS, "the save has it off");
+  // Off in the build: nothing at boot.
+  const off = setup(false, true);
+  off.frame();
+  assert.deepEqual(off.code(), WORDS);
+  assert.equal(off.flushes(), 0);
+  // On in the build and in the save: stays traded across the load.
+  const kept = setup(true, true);
+  kept.frame();
+  kept.g.init(0, SAVE);
+  kept.frame();
+  assert.deepEqual(kept.code(), TRADED);
+});
+
 test("swap × and ○'s report says what trades and that the icons follow only when Button icons went in", () => {
   const text = (icons: boolean) => swapConfirmReport(icons).notes.join(" ");
   assert.match(text(true), /menus and prompts/);
   assert.match(text(true), /keep theirs/);
   assert.match(text(true), /icons in the game's text and HUD follow/);
   assert.match(text(false), /icons in the game's text and HUD stay as they are/);
-  assert.match(text(true), /once the save loads/);
+  assert.match(text(true), /from boot/);
 });
 
 test("rf_init registers the pad callback and, after the menu's init, the setting", () => {
