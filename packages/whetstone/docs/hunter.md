@@ -118,6 +118,92 @@ which `src/patches/fucomplete.ts` allows (`FUCOMPLETE_LOAD_BYTES`). With the
 toggle on, a call the blob lets through goes on to FUComplete's check,
 which agrees; with it off, the game's routine clears.
 
+## Sharpening strokes
+
+`weapons.sharpenStrokes` (`src/patches/sharpen-strokes.ts`,
+`blob/sharpen-strokes.c`) makes each stroke of the whetstone sharpen a
+little, so a sharpening cut short by a hit or a roar still gives some
+sharpness back. (The hunter can't roll out of it.)
+
+The strokes' shares are of what the blade is missing, taken at the first
+stroke, and never of more than the whetstone gives. A blade missing little
+gets little from them, so cutting sharpenings short isn't a quicker way to
+keep an edge: a sharpening cut short gives at most two fifths of what was
+missing, and the rest only comes at the finish.
+
+| Moment               | Motion frame | Share of what's missing | Missing 40 | Missing 150 or more (Whetstone) |
+| -------------------- | ------------ | ----------------------- | ---------- | ------------------------------- |
+| First stroke         | 108          | a fifth                 | 8          | 30                              |
+| Second stroke        | 152          | a tenth                 | 4          | 15                              |
+| Third stroke         | 204          | a tenth                 | 4          | 15                              |
+| Finish (blade flash) | 260          | the amount less those   | 134        | 90                              |
+
+The finish gives the whetstone's amount less what the strokes gave, which
+the game keeps within the bar, so a sharpening seen through gives what the
+game's does. A full blade gets nothing from the strokes. Fractions round
+down. A Mini Whetstone's shares are of at most 100. Sharpening Half halves
+the amount the shares are of (at most 75: missing 50 gives 10, 5, 5, then
+55).
+
+Speed Sharpening's strokes come at the same points of its own, shorter
+motion, so they come sooner and the same share of the way through gives the
+same share. The motion jumps from frame 98, before the first push ends, to
+238, near the end of the fourth: after the kneel (to 65) a sharpening has
+195 frames of strokes, Speed Sharpening's 55 (65 to 98, then 238 to 260).
+The strokes come 43, 87 and 139 frames into the 195, so with the skill they
+come 12, 24.5 and 39 frames into the 55: frames 77, 90 and (after the jump)
+244, against 108, 152 and 204.
+
+| Stroke | Share of what's missing | Frame | With Speed Sharpening |
+| ------ | ----------------------- | ----- | --------------------- |
+| First  | a fifth                 | 108   | 77                    |
+| Second | a tenth                 | 152   | 90                    |
+| Third  | a tenth                 | 204   | 244                   |
+
+The Field Sharpening perk plays the motion a quarter
+quicker (the rate 2.5, `perks-motion.c`); the strokes go by the motion's
+frame, not by time, so each still comes once.
+The game's use of the item, which it makes at the finish, is made at the
+first stroke instead, so a sharpening that has given sharpness has used the
+whetstone: on screen the pouch's Whetstone count drops (14 to 13) at the
+first stroke, and a sharpening cut short has used one.
+
+**What the game does** (EU addresses; the action is found by signature on
+every disc). Using a whetstone is `game_task`'s action 97 (EU 0x09AA39B0).
+Its first frame starts motion 413 (`motion/plcom_tbl.bin` group 2, slot 13,
+362 frames at one a vblank). Every frame after that it asks
+`has_skill(hunter, 0x26)`, Speed Sharpening, which jumps the motion from
+frame 98 to 238. As the motion reaches frame 260 it checks the game's mode
+(`(save, 1)`, nonzero where items do nothing), uses one of the item in hand
+(`use(hunter, item, -1, 0)`), takes the amount by the item (`hunter +
+0x694`: 0x363 100; 0x99 and 0xE5 150), halves it with Sharpening Half
+(0x27), and calls `sharpen(hunter, amount, 0)` once. `sharpen` adds it to
+what's left (`+0x10F2`) within the bar's length (`+0x60C`) and shows the
+game's message when the colour changes or the bar is full; it and `use` do
+nothing for any hunter but the console's own.
+
+In the motion the hunter draws the weapon and kneels (frames 0 to 65), then
+pushes the stone along the blade four times, each push of the right forearm
+with its own sound, ending about frames 108, 152, 204 and 244, and raises
+the blade at 260, where it flashes. Found from the motion's channels and a
+headless run on EU with the audio dumped and the motion frame (`hunter +
+0x90`) logged. Seen in PPSSPPHeadless on an EU disc made with the defaults:
+with a bar of 400 and 40 missing, a sharpening seen through gives 368, 372,
+376 and then 400; with 60 missing, one knocked out after the second stroke
+stays at 358. With every skill switched on (Speed Sharpening, and
+Sharpening Half halving the amount to 75) and 40 missing, it gives 368 at
+frame 77, 372 at 90, 376 after the jump and 400 at the finish, 124 frames in
+all against 264.
+
+**How.** The action's three calls are hook 8's. The Speed Sharpening check,
+every frame, gives the local hunter the next stroke's share with the game's
+`sharpen` once the motion frame passes it (the first stroke uses the
+whetstone too, and takes what's missing: `+0x60C` less `+0x10F2`, at most
+the amount); the finish's `use` is skipped once a stroke used it; the
+finish's `sharpen` gets the amount less what the strokes gave. The check's
+own answer picks the strokes' frames. A frame before the first stroke
+starts the count over.
+
 ## Damage mitigation
 
 The first page of Status in the START menu says under Defense how much of a
