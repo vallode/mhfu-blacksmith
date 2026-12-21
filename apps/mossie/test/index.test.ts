@@ -15,8 +15,6 @@ describe("the index", () => {
     assert.ok(index.monsters.length > 70);
     assert.ok(index.items.length > 1000);
     assert.ok(index.weapons.length > 1000);
-    assert.ok(index.skills.length > 100);
-    assert.ok(index.armor.length > 1500);
     assert.ok(index.quests.length > 400);
   });
 
@@ -26,11 +24,6 @@ describe("the index", () => {
     const labels = index.quests.map((q) => `${q.title}|${q.where}|${q.variant ?? ""}`);
     assert.equal(new Set(labels).size, labels.length);
     assert.ok(!index.quests.some((q) => q.title === "Gathering - Snowy Mountains" && q.id > 30000));
-  });
-
-  it("gives each armor piece its own page", () => {
-    const hrefs = index.armor.map((a) => `${a.slot}/${a.rank}/${a.slug}`);
-    assert.equal(new Set(hrefs).size, hrefs.length);
   });
 
   it("gives every weapon and item its card, and monsters theirs at each rank", () => {

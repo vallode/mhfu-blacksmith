@@ -1,9 +1,8 @@
 /**
  * Search links: a set builder address that opens with a search filled in
  * and runs it, `/set-builder/?skill=Evade+%2B2&skill=Auto-Reload&type=gunner`.
- * Mossie's set search replies with one, and anything else that turns
- * a request into the set builder's terms (a search box that takes plain
- * English) can too.
+ * Anything that turns a request into the set builder's terms (a search box
+ * that takes plain English) can link to one.
  *
  * Only what a search asks for is in it: the wanted skills, hunter type, rank,
  * weapon slots and the pieces to always or never use. Everything else (sex,
@@ -14,8 +13,7 @@
  * names (`never=Fatalis`: every Fatalis, Crimson, White and "Wht" Fatalis
  * piece), which keeps "no Fatalis gear" one short parameter.
  *
- * Pure and import-free: shared by the page and the bot's Worker, which
- * bundles it.
+ * Pure and import-free.
  */
 
 export interface SearchLink {

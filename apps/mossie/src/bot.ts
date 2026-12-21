@@ -19,35 +19,25 @@
  * - /shortcut, Save as shortcut, and the shortcuts moderators make with them
  *   (shortcuts.ts);
  * - /close, locking a bug report or suggestion thread as resolved or
- *   rejected (close-thread.ts);
- * - /sets with a deferred reply ("thinking…"), since the model can take
- *   longer than the 3 seconds Discord waits, edited into the answer once
- *   the request is translated. Each user gets a few per minute (SET_LIMITER).
+ *   rejected (close-thread.ts).
  */
 import { BUG_COMMAND, bugModal, bugModalSubmit } from "./bug-report.js";
-import { claudeTranslator } from "./claude.js";
 import type { ColorLimiterNamespace } from "./color-limit.js";
-import { DEEPSEEK_MODEL, deepseekTranslator } from "./deepseek.js";
 import {
-  clip,
   editOriginal,
   EPHEMERAL,
-  LIMITS,
   focusedOption,
   InteractionType,
   optionValue,
   ResponseType,
   userOf,
-  verbatim,
   verifySignature,
-  type Embed,
   type Interaction,
   type InteractionResponse,
   type MessageData,
 } from "./discord.js";
 import {
   autocomplete,
-  EMBED_COLOR,
   lookupReply,
   monsterView,
   parseMonsterComponent,
@@ -65,13 +55,6 @@ import { markInteraction } from "./marks.js";
 import { pingInteraction } from "./ping.js";
 import { messageLookup } from "./message-lookup.js";
 import { roleCommand } from "./roles.js";
-import {
-  keywordTranslator,
-  resolveSetRequest,
-  TranslateError,
-  type ResolvedRequest,
-  type Translator,
-} from "./set-request.js";
 import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from "./adhoc-status.js";
 import { settingsReply } from "./settings.js";
 import { COMMANDS } from "./commands.js";
@@ -84,22 +67,9 @@ export interface Env extends LiveRolesEnv {
   DISCORD_PUBLIC_KEY: string;
   /** The bot's token, a secret: /playtest, /color, /bug, the status message and live roles need it. */
   DISCORD_BOT_TOKEN?: string;
-  /**
-   * The /sets model: deepseek-v4.1-flash (the default) or a claude-* model. Its
-   * key is a secret; without it /sets matches names as written
-   * (keywordTranslator).
-   */
-  NL_MODEL?: string;
-  /** OpenCode pay-as-you-go API key, for the DeepSeek model. */
-  OPENCODE_API_KEY?: string;
-  /** Another host serving the DeepSeek model through the same API. */
-  NL_API_URL?: string;
-  ANTHROPIC_API_KEY?: string;
   SITE_URL?: string;
   /** Where embed images come from, if not SITE_URL: a local test's tunnel. */
   ASSET_URL?: string;
-  /** Workers rate limiting binding (wrangler.jsonc), keyed by Discord user. */
-  SET_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** Durable Objects counting each user's /color changes (color-limit.ts). */
   COLOR_LIMITER?: ColorLimiterNamespace;
   /** Discord channel or forum ID where /bug posts reports. */
@@ -134,12 +104,6 @@ const BUILT_IN: ReadonlySet<string> = new Set(COMMANDS.map((c) => c.name));
 
 const LOOKUPS: readonly LookupKind[] = ["monster", "item", "weapon", "quest"];
 
-const RANK_LABEL = {
-  "low-rank": "Low Rank",
-  "high-rank": "High Rank",
-  "g-rank": "G Rank",
-} as const;
-
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -150,101 +114,11 @@ const message = (data: MessageData): InteractionResponse => ({
 
 const onlyYou = (content: string): InteractionResponse => message({ content, flags: EPHEMERAL });
 
-/** The /sets reply for a resolved request. */
-export function setsMessage(request: string, r: ResolvedRequest, siteUrl: string): MessageData {
-  // The request and the model's words are the user's length, not ours.
-  const words = r.unmatched.filter((w) => w.trim());
-  const unmatched = words.length ? verbatim(words.join(", "), 300) : "";
-  if (r.link.skills.length === 0) {
-    const missed = unmatched ? ` (couldn't match: ${unmatched})` : "";
-    return {
-      content: `I couldn't find a skill to search for in ${verbatim(request, 300)}${missed}. Name at least one, like Evade +2 or Attack Up (Large).`,
-    };
-  }
-  const lines = [`**Skills:** ${r.link.skills.join(", ")}`];
-  if (r.link.hunterType) lines.push(`**Hunter:** ${r.link.hunterType}`);
-  if (r.link.rank) lines.push(`**Armor up to:** ${RANK_LABEL[r.link.rank]}`);
-  if (r.link.weaponSlots) lines.push(`**Weapon slots:** ${r.link.weaponSlots}`);
-  if (r.locked.length) {
-    const name = (p: ResolvedRequest["locked"][number]) =>
-      p.sex === "Both" ? p.name : `${p.name} (${p.sex.toLowerCase()})`;
-    lines.push(`**Always:** ${r.locked.map(name).join(", ")}`);
-  }
-  if (r.link.never.length) {
-    lines.push(`**Leaving out:** ${r.link.never.join(", ")} armor (${r.excluded.length} pieces)`);
-  }
-  if (r.monster) lines.push(`**For:** [${r.monster.name}](${siteUrl}${r.monster.path})`);
-  if (unmatched) lines.push(`**Couldn't match:** ${unmatched}`);
-  const embed: Embed = {
-    title: "Open this search in the set builder",
-    url: `${siteUrl}${r.path}`,
-    description: clip(lines.join("\n"), LIMITS.embedDescription),
-    color: EMBED_COLOR,
-  };
-  return { embeds: [embed], allowed_mentions: { parse: [] } };
-}
-
-/** The /sets translator NL_MODEL names, if its key is set; keywords if not. */
-export function modelFor(
-  index: BotIndex,
-  env: Env,
-  fetcher?: typeof fetch,
-): { translate: Translator; reader: "claude" | "deepseek" | "keywords" } {
-  const model = env.NL_MODEL || DEEPSEEK_MODEL;
-  if (model.startsWith("claude-") && env.ANTHROPIC_API_KEY)
-    return {
-      translate: claudeTranslator(index, { apiKey: env.ANTHROPIC_API_KEY, model }),
-      reader: "claude",
-    };
-  if (!model.startsWith("claude-") && env.OPENCODE_API_KEY)
-    return {
-      translate: deepseekTranslator(index, {
-        apiKey: env.OPENCODE_API_KEY,
-        model,
-        baseUrl: env.NL_API_URL,
-        fetcher,
-      }),
-      reader: "deepseek",
-    };
-  return { translate: keywordTranslator(index), reader: "keywords" };
-}
-
 export interface BotOptions {
-  /** The translator for an Env; by default the NL_MODEL with its key, keywords without. */
-  translator?: (env: Env) => Translator;
   fetcher?: typeof fetch;
 }
 
 export function createBot(index: BotIndex, options: BotOptions = {}) {
-  const translatorFor =
-    options.translator ?? ((env: Env) => modelFor(index, env, options.fetcher).translate);
-
-  async function answerSets(interaction: Interaction, request: string, env: Env): Promise<void> {
-    const siteUrl = env.SITE_URL ?? SITE_URL;
-    const translate = translatorFor(env);
-    let reply: MessageData;
-    try {
-      reply = setsMessage(request, resolveSetRequest(index, await translate(request)), siteUrl);
-    } catch (e) {
-      const why = e instanceof TranslateError ? e.message : "Something went wrong reading that";
-      reply = {
-        content: `${why}. Try again, or build the search yourself: ${siteUrl}/set-builder/`,
-      };
-    }
-    try {
-      await editOriginal(interaction, reply, options.fetcher);
-    } catch {
-      // Discord refused the reply (too long, say): don't leave "thinking…" up.
-      await editOriginal(
-        interaction,
-        {
-          content: `I couldn't send that answer. Build the search yourself: ${siteUrl}/set-builder/`,
-        },
-        options.fetcher,
-      ).catch(() => {});
-    }
-  }
-
   async function handle(
     interaction: Interaction,
     env: Env,
@@ -389,17 +263,6 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       options.fetcher,
     );
     if (closed) return closed;
-
-    if (name === "sets") {
-      const request = (optionValue(interaction, "request") ?? "").trim();
-      if (!request) return onlyYou("Describe the set you want.");
-      const user = userOf(interaction)?.id ?? "anonymous";
-      if (env.SET_LIMITER && !(await env.SET_LIMITER.limit({ key: user })).success) {
-        return onlyYou("That's a lot of set searches at once. Try again in a minute.");
-      }
-      ctx.waitUntil(answerSets(interaction, request, env));
-      return { type: ResponseType.DeferredChannelMessage };
-    }
 
     // Last: a moderator's shortcut, which can't take a built-in command's name.
     const answer = await shortcutReply(interaction, env).catch(() => undefined);

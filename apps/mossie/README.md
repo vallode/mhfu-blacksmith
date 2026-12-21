@@ -12,7 +12,6 @@ the response as the reply, so there's no gateway process to keep running.
 | `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                                                       |
 | `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
 | `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
-| `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in                                                                                          |
 | `/playtest`           | Gives you the playtest queue role, or takes it back                                                                                                                           |
 | `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
 | `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
@@ -146,22 +145,12 @@ deleted. It's `src/adhoc-status.ts`.
 - `src/bot.ts` checks each request's Ed25519 signature against the
   application's public key, then answers it. `/settings` decodes with
   randomfu's own settings module.
-- `/sets` defers its reply and translates the request with a model: by
-  default DeepSeek V4.1 Flash through OpenCode's API (`src/deepseek.ts`), or Claude (`src/claude.ts`)
-  when `NL_MODEL` names one. The prompt lists the skills, armor words and
-  monsters from `data/` (`src/set-request.ts`), and the bot checks every name
-  in the answer again, so a search never names gear that doesn't exist. It
-  replies with a search link (`apps/blacksmith/src/lib/search-link.ts`). The
-  set builder reads it, fills in the search and runs it in the visitor's
-  browser, as it always does. Without the model's key, `/sets` matches names
-  as written (`keywordTranslator`). `eval/` compares the models on 36
-  requests.
-- Each Discord user gets four `/sets` a minute (`SET_LIMITER` in
-  `wrangler.jsonc`). Their `/color` changes are counted in a Durable Object per
-  user (`src/color-limit.ts`), since that limiter's longest period is a minute.
+- Each Discord user's `/color` changes are counted in a Durable Object per
+  user (`src/color-limit.ts`), since Workers' rate limiting binding counts
+  over a minute at most.
 
 See [docs/mossie.md](../../docs/mossie.md) for why it's built this
-way, the model choice and what it costs.
+way and what it costs.
 
 ## Linking hunters
 
@@ -230,16 +219,13 @@ To set them up:
 1. In the [Discord Developer Portal](https://discord.com/developers/applications),
    make an application with a bot. Note its application ID and public key
    (General Information) and the bot token (Bot).
-2. Add credits and make an API key in the OpenCode console
-   (https://opencode.ai/console), for its pay-as-you-go models; an OpenCode
-   Go key doesn't work outside opencode. Deploy the Worker (Actions > Deploy
+2. Deploy the Worker (Actions > Deploy
    to Cloudflare > Run workflow on main, with `discord-bot` and **Register
    Mossie's commands** unticked, since it can't answer them yet; or
-   `pnpx wrangler@4.152.0 deploy` from this directory) and give it its secrets:
+   `pnpx wrangler@4.152.0 deploy` from this directory) and give it its public key:
 
    ```sh
    pnpx wrangler@4.152.0 secret put DISCORD_PUBLIC_KEY
-   pnpx wrangler@4.152.0 secret put OPENCODE_API_KEY
    ```
 
 3. Set the Worker's URL (`https://mhfu-discord-bot.<account>.workers.dev/`)
@@ -291,7 +277,7 @@ and prints its gzipped size.
 
 Run the Worker locally behind a tunnel and point a test application's
 Interactions Endpoint URL at the tunnel. Secrets go in `.dev.vars`
-(`DISCORD_PUBLIC_KEY=…`, `OPENCODE_API_KEY=…`, and `DISCORD_BOT_TOKEN=…` for
+(`DISCORD_PUBLIC_KEY=…`, and `DISCORD_BOT_TOKEN=…` for
 `/playtest` and `/color`). `pnpm --filter blacksmith
 generate-embeds` draws the embed images into the site's `public/`. The Worker
 serves them itself, so `ASSET_URL` takes icons and monster cards from the

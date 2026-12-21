@@ -27,20 +27,15 @@ import {
   type QuestAppearance,
 } from "blacksmith/src/lib/quests.js";
 import { getHuntStars } from "blacksmith/src/lib/quests-data.js";
-import { armorSlugs, slugify } from "blacksmith/src/lib/slug.js";
+import { slugify } from "blacksmith/src/lib/slug.js";
 import { MONSTER_NICKNAMES } from "../src/nicknames.js";
 import type {
-  ArmorEntry,
-  ArmorRank,
-  ArmorSlot,
   BotIndex,
-  HunterType,
   ItemEntry,
   MonsterEntry,
   MonsterQuest,
   QuestEntry,
   QuestMonsterEntry,
-  SkillEntry,
   WeaponEntry,
 } from "../src/types.js";
 import { ITEM_SOURCES, QUEST_REWARDS } from "../src/types.js";
@@ -72,9 +67,6 @@ const WEAPON_TYPES = [
   "heavy-bowgun",
   "bow",
 ] as const;
-
-const ARMOR_SLOTS: ArmorSlot[] = ["helmet", "plate", "gauntlets", "waist", "leggings"];
-const ARMOR_RANKS: ArmorRank[] = ["low-rank", "high-rank", "g-rank"];
 
 /** Hitzone columns, and the element each one is. */
 const ELEMENT_ZONES = { fir: "Fire", wtr: "Water", thn: "Thunder", ice: "Ice", drg: "Dragon" };
@@ -388,46 +380,6 @@ function weapons(): WeaponEntry[] {
   );
 }
 
-function skills(): SkillEntry[] {
-  const { skills } = readData<{
-    skills: { tree: string; aliases?: string[]; skills: { name: string; points: number }[] }[];
-  }>(DATA_DIR, "skills.json");
-  return skills
-    .filter((t) => t.tree !== "Torso Inc")
-    .flatMap((t) =>
-      t.skills
-        .filter((s) => s.points > 0)
-        .map((s) => ({ name: s.name, tree: t.tree, points: s.points, aliases: t.aliases ?? [] })),
-    );
-}
-
-function hunterType(value: string | undefined): HunterType | "Both" {
-  const v = value ?? "";
-  const b = v.includes("Blademaster");
-  const g = v.includes("Gunner");
-  return b && !g ? "Blademaster" : g && !b ? "Gunner" : "Both";
-}
-
-function armor(): ArmorEntry[] {
-  return ARMOR_SLOTS.flatMap((slot) => {
-    const all = readData<{
-      armor: { name: string; rank: string; sex?: string; hunter_type?: string }[];
-    }>(DATA_DIR, "armor", `${slot}.json`).armor;
-    return ARMOR_RANKS.flatMap((rank) => {
-      const pieces = all.filter((p) => p.rank === rank);
-      const slugs = armorSlugs(pieces);
-      return pieces.map((p, i) => ({
-        slot,
-        rank,
-        name: p.name,
-        slug: slugs[i]!,
-        hunterType: hunterType(p.hunter_type),
-        sex: p.sex === "Male" || p.sex === "Female" ? p.sex : "Both",
-      }));
-    });
-  });
-}
-
 export function buildIndex(): BotIndex {
   const strings = readData<Strings>(DATA_DIR, "strings", "en.json");
   const allMonsters = monsters(strings);
@@ -436,7 +388,5 @@ export function buildIndex(): BotIndex {
     items: items(strings),
     weapons: weapons(),
     quests: quests(allMonsters),
-    skills: skills(),
-    armor: armor(),
   };
 }

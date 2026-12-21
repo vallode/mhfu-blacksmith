@@ -67,19 +67,6 @@ export const COMMANDS = [
     ],
   },
   {
-    name: "sets",
-    description: "Describe the armor set you want, and get a set builder search for it",
-    options: [
-      {
-        type: OptionType.String,
-        name: "request",
-        description: "e.g. G rank gunner set with Evade +2 and Auto-Reload, no Fatalis gear",
-        required: true,
-        max_length: 500,
-      },
-    ],
-  },
-  {
     name: ONLINE_COMMAND,
     description: "Who's on Whetstone's online server right now",
   },

@@ -15,5 +15,5 @@
     // each other's types through the site's alias.
     "paths": { "@/*": ["../blacksmith/src/*"] }
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", "eval/**/*.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
 }

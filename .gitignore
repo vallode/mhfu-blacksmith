@@ -60,8 +60,5 @@ apps/adhoc-server/dist/
 # The event quest editor's saved quests (pnpm --filter whetstone quest-editor)
 packages/whetstone/event-quests/
 
-# Eval runs (apps/mossie/eval)
-.claude/hillclimb/
-
 # Dev server and tool logs
 *.log
