@@ -253,24 +253,50 @@ slots were all free (state 0, file 0xFFFF) while unit 1 still drew from
 them, and the instance froze. With the other hunter far away it went on
 until they came near. Alone in an online hall it never froze.
 
-With online play, the town's pool gets a fifth group of buffers (group 4,
-0x29000 bytes more, the first player's eight entries of the slot template
-copied, as [Six hunters in a hall room](multiplayer.md#six-hunters-in-a-hall-room) does for players 4 and
-5), which no hunter in the hall has. The blob (`blob/hall-rebuild.c`, on the
-frame's calls of hook 8) then runs requests 3, 4 and 5, while unit 1 has a
-hunter, with group 1's slot entries exchanged for those of the last group
-whose unit is empty and whose slots have buffers (group 4), and exchanged
-back after. The models point at the buffers, which stay where they are, so
-the hunter in unit 1 keeps theirs. As only the first request runs, nobody
-spawns into or leaves a group while a request of the rebuild's is under way,
-so each of its frames finds the same spare group. Should none be spare (more
-than four hunters, a test build's), the call is the game's.
+With online play the blob (`blob/hall-rebuild.c`, on the frame's calls of
+hook 8) runs requests 3, 4 and 5, while unit 1 has a hunter, with group 1's
+slot entries exchanged for those of a spare group, and exchanged back after.
+The models point at the buffers, which stay where they are, so the hunter in
+unit 1 keeps theirs. As only the first request runs, nobody spawns into or
+leaves a group while a request of the rebuild's is under way, so each of its
+frames finds the same spare group.
+
+The spare group is the last group whose unit is empty and whose slots have
+buffers: 3, then 2 (or 5 and 4, in a build that gives them buffers, as
+[Six hunters in a hall room](multiplayer.md#six-hunters-in-a-hall-room)
+does). With four hunters there's none, and group 4 is given a group's
+buffers for the request (0x29000 bytes, cut as group 0's slots are) from the
+heap the pool itself comes from: setPool (EU 0x08866AA4) takes the pool with
+`alloc(heap, 2, size)` (EU 0x08898694, heap `*0x09A0B540`, the load arena)
+the first time the town loads, and keeps it, in quests too. The heap keeps
+a record of each block, its tag, address and size (`+0x83C030`, 12 bytes,
+0x200 of them; the size is the one asked for), and frees and finds blocks by
+their tag (EU 0x08898748 and 0x08898898, right after the allocator). The
+blob's block has a tag of its own, 0x7266 (the game's are 1 to 0x19), and is
+freed on the queue's first frame with no rebuild or preload, unless a file
+is still loading into it (state 1 or 2), or on a quest's load; group 4's
+slots are left without buffers again. So a preload's files don't stay for
+the rebuild, which loads them again. A block the heap no longer holds is
+forgotten, and group 4 cleared, and should the town's slot setup clear group
+4 while the block is held, it is cut again. Should the heap have no room,
+or a fifth hunter have group 4, the call is the game's.
+
+Group 4 used to be part of the pool for good (0x29000 bytes more, from the
+first town on, quests included). That comes out of the same arena as the town's own model files
+(`load(table, entry, file, size)`, FUC 0x088E0EC0, takes a block there for
+the entries below 0x15 and goes on with 0 when there's no room), and the
+town builds a model's bones from its file without checking it. A player's
+FUC disc crashed entering the Gathering Hall online in that build (PC
+0x09AD6918, a read of 0xCE4: the bone build, FUC 0x09AD6778, called from
+0x09AD64E8 for the town model table's entry 0x14), as a file at 0 would.
 
 Seen on FUC with headless instances on a local server, the others beside the
 box: with two hunters, eight changes of weapon in a row; with four, seven.
 Every game went on at 30 fps and drew every hunter, the others' slots kept
 their files, group 4 had its buffers and was freed after each rebuild, and
-the changer's group 0 took the new weapon.
+the changer's group 0 took the new weapon. That was with group 4 part of
+the pool: groups 3 and 2 as spare and the block taken and freed for a
+request have been run only on the CPU in the tests.
 
 ## Hall smithy
 
