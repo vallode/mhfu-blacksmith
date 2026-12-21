@@ -101,8 +101,39 @@ const nothing = (): Screen => ({
   flash: false,
 });
 
-/** `light`: light sensitivity mode's extern, 1 off and 2 on; 0 a disc without it. */
-function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
+/**
+ * A hunt kept in the save, as hunt-log.c's record has it: its rank (1 low, 2 high, 3 G; 0 one kept
+ * before records had it), whether the quest lent the gear, its large monsters.
+ */
+type Hunt = { rank: number; lent?: boolean; monsters: readonly number[] };
+/** Where the test keeps the hunt records rf_hunts_recent gives, and the item names. */
+const RECORDS = 0x08a80000;
+const RECORD = { bytes: 128, flags: 0x20, monsters: 0x24 };
+const NAMES = 0x08a90000;
+
+/**
+ * `light`: light sensitivity mode's extern, 1 off and 2 on; 0 a disc without it. `hunts`, the last
+ * first: the hunts kept (none: a disc without Hunt Statistics). `box`: how many of an item the Item
+ * Box holds; `full`, the items it has no room for.
+ */
+function cookOff({
+  tip = 0,
+  seed = 0,
+  light = 0,
+  hunts,
+  box = {},
+  full = [],
+  boxFound = true,
+}: {
+  tip?: number;
+  seed?: number;
+  light?: number;
+  hunts?: readonly Hunt[];
+  box?: Record<number, number>;
+  full?: readonly number[];
+  /** Whether the disc's Item Box calls were found: all of them, or none. */
+  boxFound?: boolean;
+} = {}) {
   const natives = [
     "rf_duel_xp",
     "rf_duel_check",
@@ -126,6 +157,12 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
     "play_motion",
     "board_call",
     "rf_bed_poll",
+    "rf_hunts_recent",
+    "rf_can_store",
+    "rf_add_to_box",
+    "rf_item_seen",
+    "rf_item_name",
+    "rf_box_count",
   ];
   const globals = [
     "rf_duel_kitchen",
@@ -137,8 +174,21 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
     "rf_pad",
     "rf_sound_object",
     "rf_printer",
+    "rf_can_store_object",
   ];
   const at = Object.fromEntries(natives.map((name, k) => [name, stub(k)]));
+  // A disc without Hunt Statistics has no hunts kept.
+  const externs = {
+    ...at,
+    ...(!hunts && { rf_hunts_recent: 0 }),
+    ...(!boxFound && {
+      rf_can_store: 0,
+      rf_add_to_box: 0,
+      rf_item_seen: 0,
+      rf_item_name: 0,
+      rf_box_count: 0,
+    }),
+  };
   const where = Object.fromEntries(globals.map((name, k) => [name, global(k)]));
   const sites = [
     "rf_duel_nav_site",
@@ -156,7 +206,7 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
       ...(light ? lightSensitivityObjects() : []),
     ],
     externs: {
-      ...at,
+      ...externs,
       ...where,
       ...Object.fromEntries(sites.map((name, k) => [name, 0x1000 + k])),
       rf_duel_box_open: 0x50,
@@ -182,7 +232,7 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
         { call: 0x09a60030, target: at.rf_bed_poll! },
       ],
     },
-    stubs: Object.values(at),
+    stubs: Object.values(externs).filter(Boolean),
   });
   const { cpu } = g;
   globals.forEach((name, k) => cpu.setU32(global(k), OBJECT + k * 0x1000));
@@ -279,6 +329,37 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
     xp.push(c.reg[6]! >>> 0);
     return 0;
   });
+  // The hunts kept and the Item Box.
+  const sent: { item: number; amount: number }[] = [];
+  const marked: number[] = [];
+  cpu.native.set(at.rf_hunts_recent!, (c) => {
+    const back = c.reg[4]! >>> 0;
+    const hunt = hunts?.[back];
+    if (!hunt) return 0;
+    const r = RECORDS + back * RECORD.bytes;
+    cpu.fill(r, RECORD.bytes, 0);
+    cpu.setU32(r + RECORD.flags, (hunt.lent ? 1 : 0) | (hunt.rank << 1));
+    hunt.monsters.forEach((em, k) => cpu.setU8(r + RECORD.monsters + k * 2, em));
+    return r;
+  });
+  cpu.native.set(at.rf_can_store!, (c) => {
+    assert.equal(c.reg[4]! >>> 0, OBJECT + globals.indexOf("rf_can_store_object") * 0x1000);
+    return 1;
+  });
+  cpu.native.set(at.rf_box_count!, (c) => box[c.reg[5]! >>> 0] ?? 0);
+  cpu.native.set(at.rf_add_to_box!, (c) => {
+    const [save, item, amount, slot] = c.reg.slice(4, 8).map((v) => v! >>> 0);
+    assert.equal(save, SAVE);
+    assert.equal(slot, 0xffff, "any slot");
+    if (full.includes(item!)) return amount!;
+    sent.push({ item: item!, amount: amount! });
+    return 0;
+  });
+  cpu.native.set(at.rf_item_seen!, (c) => (marked.push(c.reg[5]! >>> 0), 0));
+  cpu.native.set(at.rf_item_name!, (c) => {
+    cpu.write(NAMES, Buffer.from(`Part ${c.reg[5]! >>> 0}\0`, "latin1"));
+    return NAMES;
+  });
   g.init();
   cpu.setU8(saved("cook_off_tip"), tip);
 
@@ -353,7 +434,7 @@ function cookOff({ tip = 0, seed = 0, light = 0 } = {}) {
   };
   return {
     ...g,
-    ...{ call, watch, xp, motions, row },
+    ...{ call, watch, xp, motions, row, sent, marked },
     /** A quest, and back in the village. */
     quest: () => {
       for (const name of ["game_task.ovl", "lobby_task.ovl"]) {
@@ -501,9 +582,16 @@ function play(
     assert.match(result.lines, won ? /Your chef wins/ : /Rival takes/);
     assert.match(result.lines, won ? /Arthur \+50 XP, Lv 4!/ : /Arthur \+20 XP, Lv 4!/);
     assert.deepEqual(d.xp, [won ? 50 : 20]);
-    d.call(BUTTON.cross);
-    assert.equal(d.watch(4).lines, "", "the kitchen's back");
-    return { won, seen };
+    // Anything after, until the kitchen's back: a part found in the dish.
+    const after: { lines: string; shouts: string[] }[] = [];
+    for (;;) {
+      d.call(BUTTON.cross);
+      const next = d.watch(LINE);
+      if (!next.lines) break;
+      assert.ok(after.length < 2, "two lines at most after the result");
+      after.push({ lines: next.lines, shouts: [...next.shouts] });
+    }
+    return { won, seen, after };
   }
 }
 
@@ -537,6 +625,7 @@ test("chef cook-off: every answer to a real dish and to a bluff ends as the rule
     const d = cookOff({ tip: 1, seed });
     enter(d, false);
     const result = play(d, choose);
+    assert.deepEqual(result.after, [], "no hunts kept, no part found");
     for (const s of result.seen) seen.add(s);
     wins[result.won ? "won" : "lost"]++;
     for (const bad of FORBIDDEN) assert.ok(!d.motions.includes(bad), `motion ${bad} played`);
@@ -627,4 +716,108 @@ test("chef cook-off: one until a quest ends, the hunter sleeps or a save loads",
     assert.match(fresh.help, /Pit one of your Chefs/);
     assert.ok(fresh.opened, how);
   }
+});
+
+/** Wins a cook-off: every bluff called, the strongest card served. */
+const winning: Parameters<typeof play>[1] = ({ dish, hand }) =>
+  dish.bluff ? "call" : hand.findIndex((c) => c.power === Math.max(...hand.map((h) => h.power)));
+/** The first seed's cook-off with these hunts and box that ends `won` (or lost) by `choose`. */
+function ended(
+  options: Parameters<typeof cookOff>[0],
+  choose: Parameters<typeof play>[1],
+  wins = true,
+) {
+  for (let seed = 0; seed < 40; seed++) {
+    const d = cookOff({ tip: 1, seed, ...options });
+    enter(d, false);
+    const result = play(d, choose);
+    if (result.won === wins) return { ...result, sent: d.sent, marked: d.marked };
+  }
+  throw new Error(`no seed ${wins ? "wins" : "loses"}`);
+}
+/** A won cook-off: what came after the result. */
+const won = (options: Parameters<typeof cookOff>[0]) => ended(options, winning);
+
+// Rathalos (emID 11): its G rank parts, rarest first (blob/chef-duel-data.h).
+const RATHALOS = 11;
+const G = 3;
+const RATHALOS_G = [553, 552, 561, 558]; // HvnlyRathalosScl, Rathalos Ruby, ...
+const [RARE, NEXT] = RATHALOS_G as [number, number];
+/** Tigrex (emID 75)'s rarest G rank part. */
+const TIGREX = 75;
+const TIGREX_RARE = 596;
+/** The most of a part the box holds and still gets one: fewer than 2. */
+const FILLED = 2;
+
+test("chef cook-off: a win finds a rare part of a recent hunt's monster in the dish", () => {
+  const { after, sent, marked } = won({ hunts: [{ rank: G, monsters: [RATHALOS] }] });
+  assert.deepEqual(after[0]?.shouts, ["WHAT'STHIS?"]);
+  assert.match(
+    after[0]!.lines,
+    new RegExp(
+      `Something crunched in my dish, nya\\.\\.\\.\nA Part ${RARE}\\? From one of your hunts!`,
+    ),
+  );
+  assert.match(after[1]!.lines, new RegExp(`Part ${RARE} sent to the Item Box!`));
+  assert.deepEqual(sent, [{ item: RARE, amount: 1 }]);
+  assert.deepEqual(marked, [RARE]);
+});
+
+test("chef cook-off: the part found is the one the Item Box holds fewest of", () => {
+  const hunts = [{ rank: G, monsters: [RATHALOS] }];
+  assert.deepEqual(won({ hunts, box: { [RARE]: 5 } }).sent, [{ item: NEXT, amount: 1 }]);
+  // A tie goes to the rarer.
+  assert.deepEqual(won({ hunts, box: Object.fromEntries(RATHALOS_G.map((i) => [i, 1])) }).sent, [
+    { item: RARE, amount: 1 },
+  ]);
+});
+
+test("chef cook-off: a part is only found while the box holds fewer than two: it fills in", () => {
+  const rathalos = { rank: G, monsters: [RATHALOS] };
+  const filled = Object.fromEntries(RATHALOS_G.map((i) => [i, FILLED]));
+  // The rarest once it holds two: the next it lacks.
+  assert.deepEqual(won({ hunts: [rathalos], box: { [RARE]: FILLED } }).sent, [
+    { item: NEXT, amount: 1 },
+  ]);
+  // Every part of the monster held twice: nothing.
+  const none = won({ hunts: [rathalos], box: filled });
+  assert.deepEqual([none.after, none.sent], [[], []]);
+  // Another recent hunt's monster that still lacks one: always that one's.
+  const tigrex = { rank: G, monsters: [TIGREX] };
+  for (const hunts of [
+    [rathalos, tigrex],
+    [tigrex, rathalos],
+  ]) {
+    assert.deepEqual(won({ hunts, box: filled }).sent, [{ item: TIGREX_RARE, amount: 1 }]);
+  }
+});
+
+test("chef cook-off: no part found without a hunt of a rank, or room for it", () => {
+  for (const [why, options] of [
+    ["no hunts kept", { hunts: [] }],
+    ["a quest that lent the gear", { hunts: [{ rank: G, lent: true, monsters: [RATHALOS] }] }],
+    ["a hunt kept with no rank", { hunts: [{ rank: 0, monsters: [RATHALOS] }] }],
+    ["a monster with no parts", { hunts: [{ rank: G, monsters: [63] }] }],
+    ["the box full of it", { hunts: [{ rank: G, monsters: [RATHALOS] }], full: [RARE] }],
+    [
+      "no Item Box calls found on the disc",
+      { hunts: [{ rank: G, monsters: [RATHALOS] }], boxFound: false },
+    ],
+  ] as const) {
+    const { after, sent } = won(options);
+    assert.deepEqual(after, [], why);
+    assert.deepEqual(sent, [], why);
+  }
+});
+
+test("chef cook-off: a loss finds no part", () => {
+  const lost = ended({ hunts: [{ rank: G, monsters: [RATHALOS] }] }, () => "call", false);
+  assert.deepEqual([lost.after, lost.sent], [[], []]);
+});
+
+test("chef cook-off: the part is from one of the last five hunts only", () => {
+  const old = { rank: G, monsters: [RATHALOS] };
+  const training = { rank: 1, lent: true, monsters: [RATHALOS] };
+  const { sent } = won({ hunts: [training, training, training, training, training, old] });
+  assert.deepEqual(sent, []);
 });
