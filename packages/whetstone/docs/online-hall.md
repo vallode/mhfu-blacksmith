@@ -7,8 +7,33 @@ in it, and "● Hunters inside" under the list; with the cursor on such a hall,
 the list's heading says who's in it: "In the hall:" and the hunters there,
 and "On a quest:" and those out on one. Joining a hall is quicker too. In a
 hall and its quests, the [Wardrobe](items.md#wardrobe) says each hunter's look
-on a PDP socket of its own, port 20102, so a look changed there reaches the
+on the online features' shared socket, so a look changed there reaches the
 others.
+
+## The features' shared socket
+
+The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
+statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
+bars](#signal-bars), [event quests](#event-quests-from-the-server) and
+[pact votes](pact-online.md) share one PDP socket, port 20109 (PPSSPP adds its
+offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
+(the hall and its quests), and in the village while the ghosts' net is up,
+as hunter marks asks for that; tried again every second if it won't open.
+Once a frame it reads what came in, first of the pad callbacks, and each
+feature goes through those packets and takes its own by their first word.
+
+In relay mode PPSSPP connects a new PDP socket to the relay server there and
+then, on the emulator's thread, and the game stops for a round trip or more.
+The game's net goes down and up again around the hall's quests; with a
+socket a feature, as discs before 2026.12.20 had (ports 20102 to 20108),
+coming back meant a hitch for each. Now it's one.
+
+The server keeps the older ports: what players send each other (`WRD1`,
+`HEQ1`, `HEQA`, `HST1`) goes to the receiver's socket on the port it was sent
+to, or, with none there, from a feature's own port to the shared one and back
+by that first word (`bridgedPort`, `apps/adhoc-server/src/ports.ts`), so
+older and newer discs still see each other. What goes to the server it tells
+apart by what it holds, not the port.
 
 ## What the game does
 
@@ -147,7 +172,7 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   rectangles (`blob/mark-icons.h`, made from the PNGs by
   `scripts/mark-icons.mjs`), 18 × 18: the 16 × 16 icon with a dark 1 px
   outline added, so it reads over the hall's torches, centred on the icon.
-- **Packets.** A PDP socket of its own, port 20103 (PPSSPP adds its offset),
+- **Packets.** The [shared socket](#the-features-shared-socket), port 20109 (PPSSPP adds its offset),
   to the beacon's MAC: MARKS_ASK (11) every 3 seconds, answered with MARKS
   (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark
   and a zero (`apps/adhoc-server/src/marks.ts`). The server answers only in a
@@ -210,7 +235,7 @@ Whetstone), keeps the icon, or their [mark](#hunter-marks). The space past
 the plate is the game's own: its icon for a monster after that hunter, and a
 Comrade's state, go there.
 
-- **Timing.** A PDP socket of its own, port 20108, while the game is online
+- **Timing.** The [shared socket](#the-features-shared-socket), while the game is online
   (the hall and its quests): PING (23) to the beacon's MAC every 30 frames,
   with `sceKernelGetSystemTimeLow`'s stamp and the disc's last round trip in
   ms (0xFFFF before the first). The server answers at once, not with its
@@ -285,7 +310,7 @@ noCopy)` (EU 0x088C022C, called once, from EU 0x088C3028; JP and FUC
   last (a first word of 0 the lobby skips), and a new version, or a quest
   the server drops, changes the board only in `load`, as the save is read
   again for it.
-- **Packets.** A PDP socket of its own, port 20104 (PPSSPP adds its offset),
+- **Packets.** The [shared socket](#the-features-shared-socket), port 20109 (PPSSPP adds its offset),
   to the beacon's MAC, with linking's 8-byte header
   (`apps/adhoc-server/src/events.ts`): EVENTS_ASK (13) every 5 seconds until
   the list comes, then every 5 minutes, answered with EVENTS_LIST (14): a

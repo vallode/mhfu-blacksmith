@@ -227,11 +227,14 @@ function WeaponSlots({
 export function SetHeader({
   index,
   count,
+  variant = 0,
   onStep,
   action,
 }: {
   index: number;
   count: number;
+  /** Which of the set's variants is shown (lib/set-variants.ts): 0 for the set itself. */
+  variant?: number;
   onStep: (by: 1 | -1) => void;
   /** A button shown beside the set number. */
   action?: React.ReactNode;
@@ -259,7 +262,7 @@ export function SetHeader({
         )}
         aria-live="polite"
       >
-        {text.setNumber(index + 1)}
+        {variant > 0 ? text.variantNumber(index + 1, variant) : text.setNumber(index + 1)}
       </span>
       {action}
       <span className={cn("text-main text-white text-shadow-[0.15rem_0.15rem_black]")}>

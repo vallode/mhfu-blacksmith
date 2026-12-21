@@ -876,9 +876,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           : typeof spawn === "string"
             ? spawn
             : prepareAdded(game, edits, sites.segment);
-      // Bloodthirst's heal: the hunter's hits (hook 7), the site damage numbers take; without it, it isn't offered.
+      // Bloodthirst's heal and Clean cuts' bounce: the hunter's hits (hook 7), the site damage numbers take; without it, neither is offered.
       const hit = findHitSite(game.gameSub.ovl.reader.buf, game.gameSub.ovl.loadBase);
-      if (typeof hit === "string") reports.push(notApplied("Hunter's Pact Bloodthirst", hit));
+      if (typeof hit === "string")
+        reports.push(notApplied("Hunter's Pact Bloodthirst and Clean cuts", hit));
       if (typeof added === "string") reports.push(notApplied("Hunter's Pact Added monster", added));
       else Object.assign(data, added.data);
       // Infested: each map's small monster areas, and the game's spawn.

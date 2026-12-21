@@ -156,6 +156,7 @@ import { patchPlainData, plainDataReport } from "./patches/plain-data.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
+import { climbReport, patchClimbSpeed } from "./patches/climb.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
@@ -793,6 +794,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["monsterAi.smallBodies"],
     apply: ({ game, edits }) => smallBodiesReport(patchSmallBodies(game.gameTask, edits)),
+  },
+  {
+    on: ({ settings }) => settings["hunter.climbSpeed"],
+    apply: ({ game, edits }) => climbReport(patchClimbSpeed(game.gameTask, edits)),
   },
   {
     on: ({ settings }) => settings["pouch.rareSound"],

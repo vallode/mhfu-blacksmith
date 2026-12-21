@@ -12,8 +12,9 @@
  *   element value × the part's element hitzone × elemental sharpness). The
  *   attack's `+0x28` flags say which element: 0x10 fire, 0x20 water, 0x40
  *   thunder, 0x80 ice, 0x100 dragon. For a melee hit it writes the hit's
- *   quality, hitzone × sharpness, to the attack's `+0x74`: 3 at 1.0 or more,
- *   2 at 0.45, then 1 and 0; shots leave it 0 and use the part's shot
+ *   quality, hitzone × sharpness, to the attack's `+0x74` (and the hunter's
+ *   `+0x397`): 3 at 1.0 or more, 2 at 0.45, 1 (a bounce) at 0.25 or under,
+ *   else 0; shots leave it 0 and use the part's shot
  *   hitzone (the hitzone row's fourth byte). Affinity's roll is in the
  *   attack's `+0x2B`: 0x80 a critical, 0x40 a negative one.
  * - A monster's update takes the frame's part damage (`+0x3B8`, an s16 per

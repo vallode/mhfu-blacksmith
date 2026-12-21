@@ -123,6 +123,7 @@
 #define UNIT_FLAGS 0x4           /* bit 0: active in the hunter's area (the map's test checks it) */
 #define UNIT_PLACE 0x40          /* f32 x, y, z: where code puts it */
 #define UNIT_JOINTS 0x190        /* its joints' array, JOINT_BYTES each */
+#define UNIT_JOINT_COUNT 0x1a4   /* u32: how many (rf_monster_joints, monsters.h) */
 #define UNIT_POSITION 0x200      /* f32 x, y, z: UNIT_X, UNIT_Y, UNIT_Z */
 #define UNIT_X 0x200             /* f32 */
 #define UNIT_Y 0x204             /* f32 */

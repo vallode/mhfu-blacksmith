@@ -9,7 +9,7 @@
  * call's x and y are u16s, and the loop's $s2 is the tag's unit slot.
  *
  * Who has which mark is the server's (apps/adhoc-server/src/marks.ts). While
- * the game is online, the blob asks for them on a PDP socket of its own:
+ * the game is online, the blob asks for them on the features' shared socket (net-share.c):
  * MARKS_ASK, a link packet (link.c's header) to the beacon's MAC every
  * ASK_EVERY frames, answered with MARKS, a mark per hall member's MAC. A tag
  * finds its hunter's MAC through its unit (who.h).
@@ -74,16 +74,12 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 /* ... and in the village, after a new tag: well past the server's 1 s between answers, so jitter doesn't drop it. */
 #define ASK_SOON 40
 #define CACHE 32 /* the village's marks kept, by MAC: a crowd's nearest tags, and those just gone */
-#define OPEN_EVERY 30 /* frames between tries to open the socket: 1 s */
-#define SOCKET_BUFFER 0x400
-#define READS 4
 
 enum { NOWHERE, HALL, VILLAGE };
 
-static s32 sock = -1;
-static u32 mode; /* where the socket was opened */
+static u32 seen; /* rf_net_ready's */
+static u32 mode; /* where the socket was taken */
 static u32 frames;
-static u8 own_mac[6];
 static u32 known;  /* entries in `marks`: the hall's last answer, or the village's cache */
 static u32 proven; /* the server said KNOWN on this socket */
 static u32 hellos;
@@ -119,8 +115,7 @@ static u32 where(void) {
   return NOWHERE;
 }
 
-static void close_socket(void) {
-  sock = rf_net_close(sock);
+static void forget(void) {
   mode = NOWHERE;
   known = proven = hellos = heard = nwanted = fresh = nasked = 0;
 }
@@ -139,7 +134,7 @@ static void to_beacon(u32 type, const u8 *body, u32 size) {
   out[0] = RF_LINK_MAGIC;
   out[1] = type;
   for (u32 k = 0; k < size; k++) p[RF_LINK_HEADER + k] = body[k];
-  rf_net_send(sock, beacon, NET_PORT_MARKS, out, RF_LINK_HEADER + size);
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, RF_LINK_HEADER + size);
 }
 
 /* HELLO: the hunter's ID, and no save name (the server only reads it on linking). */
@@ -153,7 +148,7 @@ static void hello(void) {
 static void prove(const u8 *nonce) {
   u8 message[NONCE_LEN + 6], body[ID_LEN + TAG_LEN];
   for (u32 k = 0; k < NONCE_LEN; k++) message[k] = nonce[k];
-  for (u32 k = 0; k < 6; k++) message[NONCE_LEN + k] = own_mac[k];
+  for (u32 k = 0; k < 6; k++) message[NONCE_LEN + k] = rf_net_own_mac[k];
   for (u32 k = 0; k < ID_LEN; k++) body[k] = rf_save_data()->discord_id[k];
   rf_siphash24(rf_save_data()->discord_key, message, sizeof message, body + ID_LEN);
   to_beacon(PROOF, body, sizeof body);
@@ -219,13 +214,12 @@ static void answered(const u8 *entries, u32 count) {
 static void ask(u8 *ctrl) {
   (void)ctrl;
   const u32 now = where();
-  if (sock >= 0 && now != mode) close_socket(); /* the village's net and the hall's aren't one */
-  if (now == NOWHERE) return;
+  /* The village's net and the hall's aren't one: net-share.c opens it again for the other. */
+  const u32 ready = now != NOWHERE ? rf_net_ready(&seen) : 0;
+  if (ready != 1 && mode != NOWHERE) forget();
+  if (!ready) return;
   frames++;
-  if (sock < 0) {
-    if (frames % OPEN_EVERY) return;
-    sock = rf_net_open(own_mac, NET_PORT_MARKS, SOCKET_BUFFER);
-    if (sock < 0) return;
+  if (ready == 2) {
     mode = now;
     frames = 0; /* ask at once */
     asked_at = 0;
@@ -241,20 +235,10 @@ static void ask(u8 *ctrl) {
     asked_at = frames;
     ask_village();
   }
-  /* Longer than an answer, so a longer one doesn't stick in the queue. */
-  static u32 inbox[(RF_LINK_HEADER + 4 + MARKS_MAX * ENTRY) / 4 + 8];
-  for (u32 n = 0; n < READS; n++) {
-    u8 mac[6];
-    u16 port;
-    s32 length = sizeof inbox;
-    const s32 r = rf_net_receive(sock, mac, &port, inbox, &length);
-    if (r == NET_WOULD_BLOCK) break;
-    if (r < 0) {
-      close_socket(); /* gone: opened again later */
-      break;
-    }
-    const u8 *in = (const u8 *)inbox;
-    if (!rf_same(mac, beacon, 6) || length < RF_LINK_HEADER || inbox[0] != RF_LINK_MAGIC) continue;
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const u8 *in = (const u8 *)p->data;
+    const u32 length = p->length;
+    if (!rf_same(p->mac, beacon, 6) || length < RF_LINK_HEADER || p->data[0] != RF_LINK_MAGIC) continue;
     if (in[4] == CHALLENGE && length >= RF_LINK_HEADER + NONCE_LEN && linked()) {
       prove(in + RF_LINK_HEADER);
       continue;
@@ -298,7 +282,7 @@ static void draw(u32 hud, u32 n, s32 x, s32 y) {
 
 /* A quest name plate's icon: `sprite(hud, x, y, r, g, b, sprite, 0)`, the mark in its place. */
 static void plate(struct rf_menu *m) {
-  const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), own_mac)) : 0;
+  const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
   draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
@@ -315,7 +299,7 @@ static void tag(u8 *arg) {
   }
   /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
   if (m->site != (u32)rf_marks_site) return;
-  const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_unit(m->s2), own_mac)) : 0;
+  const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_unit(m->s2), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
   draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
@@ -368,4 +352,5 @@ void rf_hunter_marks_init(u32 reason, u8 *save) {
   (void)save;
   rf_on(RF_HOOK_MENU, tag);
   rf_on(RF_HOOK_PAD, ask);
+  rf_net_village = 1;
 }

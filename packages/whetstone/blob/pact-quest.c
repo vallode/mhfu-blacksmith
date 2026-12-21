@@ -564,7 +564,7 @@ static needs_t kinds_of(u8 *header) {
   if ((k & NEEDS_LARGE) && targets_capturable(header) && !capture_goal(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   if ((k & NEEDS_LARGE) && (u32)rf_pact_cloak == 2) k |= NEEDS_CLOAK1 << (cloak_weight(header) - 1);
-  if ((k & NEEDS_LARGE) && (u32)rf_pact_thirst == 2) k |= NEEDS_THIRST;
+  if ((k & NEEDS_LARGE) && (u32)rf_pact_thirst == 2) k |= NEEDS_HIT;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
@@ -577,7 +577,6 @@ static needs_t kinds_of(u8 *header) {
     k |= NEEDS_GATHER;
     if (quota >= QUOTA_LEAST) k |= NEEDS_QUOTA;
   }
-  if (k & (NEEDS_LARGE | NEEDS_GATHER)) k |= NEEDS_FIELD;
   if (infest_fits(header)) k |= NEEDS_INFEST;
   return k;
 }

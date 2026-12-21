@@ -9,7 +9,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { PACT_VOTE_OBJECTS } from "../blob/pact-vote-object.js";
 import type { LoaderFeature } from "../mods.js";
-import { findGhostNet, netExterns } from "./village-ghosts.js";
+import { findGhostNet, netExterns, netShareObjects } from "./village-ghosts.js";
 
 const TITLE = "Hunter's Pact votes";
 
@@ -20,7 +20,7 @@ export const pactVote: LoaderFeature = {
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
     return {
-      objects: decodeObjects(PACT_VOTE_OBJECTS),
+      objects: [...decodeObjects(PACT_VOTE_OBJECTS), ...netShareObjects()],
       externs: netExterns(net),
       finish: (applied) => ({
         title: TITLE,

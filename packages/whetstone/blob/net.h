@@ -22,18 +22,13 @@ extern const u8 rf_net_pdp_send[];
 extern const u8 rf_net_pdp_recv[];
 
 /*
- * The features' ports (the game's are 10000, 20000 and 20001). The ad hoc
+ * The blob's ports (the game's are 10000, 20000 and 20001). The ad hoc
  * server tells a PPSSPP's port offset from the ports it has open, so a new one
- * also goes in GAME_PORTS, apps/adhoc-server/src/ports.ts.
+ * also goes in GAME_PORTS, apps/adhoc-server/src/ports.ts. Older discs had a
+ * socket a feature on 20102 to 20108, which the server still knows.
  */
-#define NET_PORT_GHOSTS 20100
-#define NET_PORT_LOOKS 20102  /* the Wardrobe's */
-#define NET_PORT_MARKS 20103
-#define NET_PORT_EVENTS 20104
-#define NET_PORT_PACTS 20105
-#define NET_PORT_GEAR 20106   /* hall equipment's */
-#define NET_PORT_STATS 20107  /* hunt statistics' */
-#define NET_PORT_SIGNAL 20108 /* signal bars' */
+#define NET_PORT_GHOSTS 20100 /* the village ghosts' own net */
+#define NET_PORT_SHARED 20109 /* every other feature's: net-share.c */
 
 /* The net code's state. */
 #define NET_PHASE 0
@@ -74,6 +69,39 @@ static inline s32 rf_net_open(u8 *own_mac, u32 port, u32 buffer) {
 static inline s32 rf_net_close(s32 sock) {
   if (sock >= 0) ((s32(*)(s32, u32))rf_net_pdp_delete)(sock, 0);
   return -1;
+}
+
+/*
+ * The features' shared socket (net-share.c, linked with each of them): open
+ * while the game's net is up (rf_net_up), or the village ghosts' if
+ * rf_net_village is set; below 0 otherwise. A feature that sees
+ * rf_net_opened change has a new socket, so the server and the others may
+ * have lost what it said; rf_net_ready tells it.
+ */
+extern s32 rf_net_sock;
+extern u32 rf_net_opened;     /* times it has opened */
+extern u8 rf_net_own_mac[6];  /* this console's, from its opening */
+extern u8 rf_net_village;     /* open in the village too, while the ghosts' net is up */
+
+/* A packet in this frame's, which the pad callbacks go through with rf_net_next. */
+struct rf_net_packet {
+  u8 mac[6];  /* its sender */
+  u16 length; /* of `data`, in bytes */
+  u32 data[]; /* word aligned */
+};
+/* The frame's first packet (`after` 0), or the one after `after`; 0 past the last. */
+const struct rf_net_packet *rf_net_next(const struct rf_net_packet *after);
+
+/*
+ * Whether the shared socket is open: 0 not, 1 open, 2 open and new to the
+ * caller, whose `*seen` then takes it. A caller sets `*seen` to 0 to have
+ * the socket it has taken for new again.
+ */
+static inline u32 rf_net_ready(u32 *seen) {
+  if (rf_net_sock < 0) return 0;
+  if (*seen == rf_net_opened) return 1;
+  *seen = rf_net_opened;
+  return 2;
 }
 
 /* Sends to `mac` without waiting. `data` is static: the pad hook runs on the game's stack. */
