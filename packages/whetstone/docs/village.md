@@ -576,16 +576,23 @@ after saving in bed or finishing a quest and returning to town, with zero
 - `blob/village-night.c` (hook 8 on `draw(scene)` and the town HUD draw):
   while in Pokke Village at night, inserts nodes around Layer 5 (solid
   moving entities) for light 3, then draws warm additive halos at the six
-  sources and five flat pools of firelight just above the ground (the
+  sources and five pools of firelight just above the ground (the
   campfire, and outside the Item Shop, Armory, Smithy and Gathering Hall):
   the night palettes leave the ground too dark for its vertex colours alone
-  to show a doorway's light. Last comes the ground mist: a 13 by 13 grid
-  of additive triangles over the square (340 units a cell, a little above
-  the ground), drawn at two heights half a cell apart. Each grid point
-  drifts between two random brightnesses at its own pace, the rim is
-  always clear, and near a fire the pale grey takes the fire's colour. The
-  ground's rises cut through the sheets, so the mist lies in the low
-  parts. Layer 2's tail draws a 3D twinkling starfield (112 stars
+  to show a doorway's light. A pool is three rings of ten points round its
+  middle, and the mist's grid below has a point every 340 units; each lies
+  on the stage's floor, read from its collision once a load (the global
+  that `hud.areaExits` and `hud.attackHitboxes` find, `findStageCollision`),
+  14 units above it for a pool and 24 for the mist. A point with no floor
+  under it, past the cliff's edge, is dark. They once hung level at the
+  campfire's height, and a rise of the ground higher than that hid them, so
+  the grass patch round the fire showed as a dark green triangle with hard
+  edges, in the middle of its glow. Without a collision, or with none under
+  the square, they hang level as before. Last comes the ground mist: a 13
+  by 13 grid of additive triangles over the square, drawn at two heights
+  half a cell apart. Each grid point drifts between two random
+  brightnesses at its own pace, the rim is always clear, and near a fire
+  the pale grey takes the fire's colour. Layer 2's tail draws a 3D twinkling starfield (112 stars
   across 3 magnitudes) and glowing silver moon at sky distance (`62000`)
   with depth test ON and depth write OFF so mountains, pines, roofs, and
   the House window frame naturally occlude them.

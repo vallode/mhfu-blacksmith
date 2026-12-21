@@ -3,6 +3,7 @@ import test from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { Edits } from "../src/edits.js";
 import { loadGame, type LoadedOverlay } from "../src/game/load.js";
+import { findStageCollision, prepareAreaExits } from "../src/patches/area-exits.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
@@ -266,13 +267,22 @@ function makeSyntheticSt139Pac(
   };
 }
 
-function setupRuntime(mode = 1) {
+/** The global holding the stage's collision, and where the collision and its floor lie. */
+const COLLISION_GLOBAL = 0x089cbc10;
+const COLLISION = 0x09d19780;
+const FLOOR = 0x09463b18;
+const FLOOR_GRID = 0x09464000;
+const FLOOR_CELL = 0x09468000;
+const FLOOR_TRIANGLES = 0x09469000;
+
+function setupRuntime(mode = 1, collision = 1) {
   const g = bootBlob({
     objects: villageNightObjects(),
     externs: {
       rf_night_list: LIST_GLOBAL,
       rf_night_camera: CAMERA_GLOBAL,
       rf_night_draw: DRAW_TARGET,
+      rf_night_collision: collision,
       rf_night_town: TOWN_TARGET,
       rf_night_init_pac: INIT_PAC_TARGET,
       rf_night_bed_poll: 1,
@@ -597,10 +607,9 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
   assert.ok(cmds.includes(0x1b000001), "should enable GE Light 3");
   assert.ok(cmds.includes(0x1b000000), "should disable GE Light 3 after Layer 5");
   assert.ok(cmds.includes(0x0403018c), "should emit GU_TRIANGLES for 396 star+moon vertices");
-  assert.ok(
-    cmds.includes(0x0403014a),
-    "should emit GU_TRIANGLES for 330 vertices: 6 halos and 5 ground pools",
-  );
+  assert.ok(cmds.includes(0x040300b4), "should emit GU_TRIANGLES for the 6 halos' 180 vertices");
+  // The 5 ground pools: 50 triangles each, as indices into 31 points each.
+  assert.ok(cmds.includes(0x040302ee), "should emit GU_TRIANGLES for the 5 pools' 750 indices");
 
   // The ground mist: one sheet of 12 x 12 cells (864 indices), drawn at two heights.
   assert.equal(cmds.filter((c) => c === 0x04030360).length, 2, "two sheets of ground mist");
@@ -636,7 +645,8 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
   assert.ok(!houseCmds.includes(0x1b000001), "the House leaves Light 3 off");
   assert.ok(houseCmds.includes(0x0403018c), "House should draw 3D starfield+moon through window");
   assert.ok(!houseCmds.includes(0x04030360), "House should not draw the village's mist");
-  assert.ok(!houseCmds.includes(0x0403014a), "House should not draw outdoor village halos");
+  assert.ok(!houseCmds.includes(0x040300b4), "House should not draw outdoor village halos");
+  assert.ok(!houseCmds.includes(0x040302ee), "House should not draw the village's pools");
 });
 
 test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall into the night, and leaves other packs alone", () => {
@@ -1592,4 +1602,155 @@ test("village-night.c keeps the Village <-> House map pack by day and loads each
   cpu.setU8(night, 0);
   load(0x8b);
   assert.deepEqual(doors(), [0x5a, 0xad]);
+});
+
+const FLOOR_BASE = -690; // the floor's height at x = 10509, the campfire's
+const FLOOR_SLOPE = 0.1; // and how much it climbs along x
+
+/** A floor on a slope across x in [8000, `east`], z in [7000, 12000], as the stage's collision holds it. */
+function layFloor(cpu: Cpu, east: number) {
+  const bits = (v: number) => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(v);
+    return b.readUInt32LE();
+  };
+  cpu.setU32(COLLISION_GLOBAL, COLLISION);
+  cpu.setU32(COLLISION + 0x214, FLOOR);
+  cpu.load(FLOOR, [16384, 16384, 1, 1]);
+  cpu.setU32(FLOOR + 0x18, FLOOR_GRID);
+  cpu.setU32(FLOOR_GRID, FLOOR_CELL);
+  const height = (x: number) => FLOOR_BASE + FLOOR_SLOPE * (x - 10509);
+  const quad = [
+    [
+      [8000, 7000],
+      [east, 7000],
+      [east, 12000],
+    ],
+    [
+      [8000, 7000],
+      [east, 12000],
+      [8000, 12000],
+    ],
+  ];
+  quad.forEach((triangle, k) => {
+    const at = FLOOR_TRIANGLES + k * 0x38;
+    // The plane y = height(x): -0.1 x + y = height(0), so d = -height(0).
+    const floats = [
+      ...triangle.flatMap(([x, z]) => [x!, height(x!), z!]),
+      -FLOOR_SLOPE,
+      1,
+      0,
+      -height(0),
+    ];
+    floats.forEach((v, j) => cpu.setU32(at + 4 + j * 4, bits(v)));
+    cpu.setU32(FLOOR_CELL + k * 4, at);
+  });
+  cpu.setU32(FLOOR_CELL + quad.length * 4, 0xffffffff);
+  return height;
+}
+
+/** A vertex of the glow drawn by the `n`th prim of `count` indices or vertices, read as the GE would. */
+function glowVertex(cpu: Cpu, cmds: number[], count: number, n: number, index: number) {
+  let seen = -1;
+  let at = -1;
+  cmds.forEach((c, k) => {
+    if (c === 0x04030000 + count && ++seen === n) at = k;
+  });
+  assert.ok(at >= 0, `prim ${n} of ${count}`);
+  // The vertex buffer's address from the BASE and VADDR commands before it (the first pair).
+  let vaddr = -1;
+  for (let k = at - 1; k >= 0 && vaddr < 0; k--) {
+    if (cmds[k]! >>> 24 === 0x01)
+      vaddr = (((cmds[k - 1]! & 0x0f0000) << 8) | (cmds[k]! & 0xffffff)) >>> 0;
+  }
+  assert.ok(vaddr >= 0, "a vertex address");
+  const v = (0x40000000 | (vaddr + index * 12)) >>> 0; // written through the uncached alias
+  const s16 = (a: number) => (cpu.u16(a) << 16) >> 16;
+  return { colour: cpu.u32(v), x: s16(v + 4), y: s16(v + 6), z: s16(v + 8) };
+}
+
+/** One night frame in Pokke Village with the hunter by the campfire: the commands the GE would run. */
+function villageGlows(
+  cpu: Cpu,
+  blob: ReturnType<typeof setupRuntime>["blob"],
+  hooks: ReturnType<typeof setupRuntime>["hooks"],
+) {
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  frame(cpu, hooks, 0x8b, [10509, -690, 8400]);
+  const tail = cpu.u32(BUCKETS + 31 * 4);
+  assert.ok(tail !== 0, "Layer 5's tail has the glows");
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
+  return listWords(cpu);
+}
+
+test("village-night.c lays its firelight pools and mist on the floor and leaves the dark past its edge dark", () => {
+  const { cpu, blob, hooks } = setupRuntime(1, COLLISION_GLOBAL);
+  const height = layFloor(cpu, 10600);
+  const cmds = villageGlows(cpu, blob, hooks);
+  const POOL_PRIM = 750;
+  const mid = glowVertex(cpu, cmds, POOL_PRIM, 0, 0);
+  assert.ok(
+    Math.abs(mid.y - (height(10509) + 14)) <= 1,
+    `the campfire pool's middle is on the floor: ${mid.y}`,
+  );
+  assert.notEqual(mid.colour, 0xff000000, "and it glows");
+  // The first ring's point at 180 degrees, on the floor's slope.
+  const west = glowVertex(cpu, cmds, POOL_PRIM, 0, 1 + 5);
+  assert.ok(Math.abs(west.x - (10509 - 160)) <= 1);
+  assert.ok(Math.abs(west.y - (height(west.x) + 14)) <= 1, `a ring follows the slope: ${west.y}`);
+  assert.notEqual(west.colour, 0xff000000);
+  // East of the floor's edge (x = 10600) a point has no floor, and no light.
+  const east = glowVertex(cpu, cmds, POOL_PRIM, 0, 1 + 0);
+  assert.ok(east.x > 10600);
+  assert.equal(east.colour, 0xff000000, "no glow in the air past the floor");
+
+  // The mist's grid point (5, 6) is on the floor, (9, 6) is past its edge.
+  const MIST_PRIM = 864;
+  const cell = (i: number, j: number) => glowVertex(cpu, cmds, MIST_PRIM, 0, j * 13 + i);
+  const on = cell(5, 6);
+  assert.ok(
+    Math.abs(on.y - (height(8200 + 5 * 340) + 24)) <= 1,
+    `the mist follows the floor: ${on.y}`,
+  );
+  assert.equal(cell(9, 6).colour, 0xff000000, "no mist past the floor's edge");
+});
+
+test("village-night.c hangs its pools and mist level when the stage has no floor under the square", () => {
+  for (const collision of [1, COLLISION_GLOBAL]) {
+    const { cpu, blob, hooks } = setupRuntime(1, collision);
+    // Without a collision at all, or with one far from the village.
+    if (collision !== 1) layFloor(cpu, 8100);
+    const cmds = villageGlows(cpu, blob, hooks);
+    const mid = glowVertex(cpu, cmds, 750, 0, 0);
+    assert.equal(mid.y, -700, "the campfire pool at its own height");
+    const rim = glowVertex(cpu, cmds, 750, 0, 1 + 0);
+    assert.equal(rim.y, -700);
+    assert.equal(glowVertex(cpu, cmds, 864, 0, 6 * 13 + 5).y, -684, "the mist's sheet at its own");
+  }
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(
+    `${region}: findStageCollision finds the global the area exit glow reads`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const found = findStageCollision(game.eboot!);
+      assert.equal(typeof found, "number", String(found));
+      assert.ok(
+        (found as number) >= 0x08800000 && (found as number) < 0x0a000000,
+        "an address in RAM",
+      );
+      const exits = prepareAreaExits(game.eboot!, game.gameTask.ovl.reader.buf, true);
+      if (typeof exits === "string") throw new Error(exits);
+      assert.equal(found, exits.externs.rf_exits_collision, "the area exit glow's own");
+    },
+  );
+}
+
+test("findStageCollision refuses an EBOOT whose ground query doesn't match", () => {
+  assert.equal(typeof findStageCollision(Buffer.alloc(64)), "string");
 });

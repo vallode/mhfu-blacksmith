@@ -71,10 +71,12 @@
  */
 /* @fpu */
 #include "rf.h"
+#include "floor.h"
 
 /* Found per disc (src/patches/village-night.ts). */
 extern u32 *rf_night_list[];         /* global holding where the next GE command goes */
 extern u8 *const rf_night_camera[];  /* global holding the renderer (view matrix at +0xB80) */
+extern const u8 rf_night_collision[]; /* global holding the stage's collision (1 if not found) */
 extern const u8 rf_night_draw[];     /* scene draw(scene): hook 8's `game` */
 extern const u8 rf_night_town[];     /* town HUD layer-11 draw: gives us the town hunter */
 extern const u8 rf_night_init_pac[]; /* lobby_task's initStagePac(mgr, pac, reload) */
@@ -230,10 +232,15 @@ static u8 sky_built;
 /* 3D world-space additive warm lantern glow halos (campfire + shops + doorways). */
 #define HALO_SEGMENTS 10u
 /*
- * Pools of firelight on the ground: flat additive discs just above it, bright
- * in the middle and fading to nothing at the rim. The night palettes leave the
+ * Pools of firelight on the ground: additive discs just above it, bright in
+ * the middle and fading to nothing at the rim. The night palettes leave the
  * ground too dark for its vertex colours alone to show a doorway's light.
- * Pool i is warm light i's, and burns at its level.
+ * Pool i is warm light i's, and burns at its level. A disc is rings of points
+ * that each lie on the stage's floor (`read_ground`), so it follows the ground
+ * rather than hanging level: a flat disc was hidden wherever the ground rose
+ * above it, which left the grass round the campfire a dark triangle in the
+ * middle of its glow, and showed in the air past the cliff's edge. Where
+ * there is no floor under a point it is dark.
  */
 struct pool {
   float x, y, z;
@@ -253,8 +260,27 @@ static const struct pool pools[POOL_COUNT] = {
     /* Out of the Gathering Hall's door. */
     {8980.0f, -698.0f, 9150.0f, 400.0f, 90u, 56u, 18u},
 };
-#define HALO_VERTS ((WARM_LIGHT_COUNT + POOL_COUNT) * HALO_SEGMENTS * 3u)
+#define HALO_VERTS (WARM_LIGHT_COUNT * HALO_SEGMENTS * 3u)
 static struct sky_vert halo_verts[HALO_VERTS] __attribute__((aligned(16)));
+/* A pool: its middle, then POOL_RINGS rings of HALO_SEGMENTS points, the last at its rim. */
+#define POOL_RINGS 3u
+#define POOL_POINTS (1u + POOL_RINGS * HALO_SEGMENTS)
+#define POOL_TRIANGLES (HALO_SEGMENTS * (1u + 2u * (POOL_RINGS - 1u)))
+#define POOL_VERTS (POOL_COUNT * POOL_POINTS)
+#define POOL_INDICES (POOL_COUNT * POOL_TRIANGLES * 3u)
+_Static_assert(POOL_VERTS <= 256u, "a pool's points are u8 indices");
+static struct sky_vert pool_verts[POOL_VERTS] __attribute__((aligned(16)));
+static u8 pool_index[POOL_INDICES] __attribute__((aligned(4)));
+static u8 pool_on[POOL_VERTS];   /* a floor under the point */
+static u8 pool_fade[POOL_VERTS]; /* its share of the middle's colour, in 255ths */
+/* How far above the floor the glows lie, and what height counts as the village's ground. */
+#define POOL_ABOVE 14.0f
+#define MIST_ABOVE 24.0f
+#define GROUND_LOW -1000.0f
+#define GROUND_HIGH -300.0f
+/* The floor the glows were laid on (0: none to follow, they hang level), and whether they were. */
+static const u8 *ground_floor;
+static u8 ground_read;
 
 /*
  * Ground mist: a sheet of additive triangles a little above the square's
@@ -276,6 +302,7 @@ static struct sky_vert mist_verts[MIST_VERTS] __attribute__((aligned(16)));
 static u8 mist_index[MIST_INDICES] __attribute__((aligned(4)));
 static u8 mist_low[MIST_VERTS], mist_high[MIST_VERTS], mist_phase[MIST_VERTS];
 static u8 mist_warm[MIST_VERTS];
+static u8 mist_on[MIST_VERTS]; /* a floor under the grid point */
 static u8 mist_built;
 
 struct node {
@@ -1597,6 +1624,7 @@ static void build_mist(void) {
       float x = MIST_X + (float)i * MIST_CELL, z = MIST_Z + (float)j * MIST_CELL;
       mv[n].x = clamp_s16(x);
       mv[n].y = clamp_s16(MIST_Y);
+      mist_on[n] = 1u;
       mv[n].z = clamp_s16(z);
       mv[n].pad = 0u;
       /* How far in from the rim, in grid points: 0 on it, so the sheet has no edge. */
@@ -1648,6 +1676,10 @@ static u32 *emit_mist(u32 *out, const float *V) {
   if (!mist_built) build_mist();
   struct sky_vert *mv = (struct sky_vert *)((u32)mist_verts | UNCACHED);
   for (u32 n = 0; n < MIST_VERTS; n++) {
+    if (!mist_on[n]) {
+      mv[n].colour = 0xff000000u; /* past the ground's edge, nothing */
+      continue;
+    }
     u32 t = ((frame_tick >> 2) + mist_phase[n]) & 255u;
     u32 tri = t < 128u ? t : 255u - t; /* 0..127 */
     u32 d = (mist_low[n] * (127u - tri) + mist_high[n] * tri) >> 7;
@@ -1674,16 +1706,99 @@ static u32 *emit_mist(u32 *out, const float *V) {
   return out;
 }
 
+/* A circle in HALO_SEGMENTS steps, the first point repeated at the end. */
+static const float halo_cx[HALO_SEGMENTS + 1] = {
+    1.0000f,  0.8090f,  0.3090f,  -0.3090f, -0.8090f, -1.0000f,
+    -0.8090f, -0.3090f, 0.3090f,  0.8090f,  1.0000f,
+};
+static const float halo_sy[HALO_SEGMENTS + 1] = {
+    0.0000f,  0.5878f,  0.9511f,  0.9511f,  0.5878f,  0.0000f,
+    -0.5878f, -0.9511f, -0.9511f, -0.5878f, 0.0000f,
+};
+
+/* The ground at (x, z): its height in *y, or 0 with no floor to follow or none there. */
+static int ground_y(float x, float z, float *y) {
+  return ground_floor && floor_at(ground_floor, x, z, GROUND_LOW, GROUND_HIGH, y);
+}
+
+/* Where each pool's points lie: on the floor, or level where there is none to follow. */
+static void lay_pools(void) {
+  struct sky_vert *pv = (struct sky_vert *)((u32)pool_verts | UNCACHED);
+  for (u32 i = 0; i < POOL_COUNT; i++) {
+    const struct pool *P = &pools[i];
+    for (u32 j = 0; j < POOL_POINTS; j++) {
+      u32 ring = j ? 1u + (j - 1u) / HALO_SEGMENTS : 0u, k = j ? (j - 1u) % HALO_SEGMENTS : 0u;
+      float reach = P->radius * (float)ring * (1.0f / (float)POOL_RINGS);
+      float x = P->x + (j ? halo_cx[k] * reach : 0.0f), z = P->z + (j ? halo_sy[k] * reach : 0.0f);
+      float y = P->y;
+      u32 n = i * POOL_POINTS + j;
+      pool_on[n] = ground_floor ? (u8)ground_y(x, z, &y) : 1u;
+      if (ground_floor && pool_on[n]) y += POOL_ABOVE;
+      pool_fade[n] = (u8)((POOL_RINGS - ring) * 255u / POOL_RINGS);
+      pv[n].x = clamp_s16(x);
+      pv[n].y = clamp_s16(y);
+      pv[n].z = clamp_s16(z);
+      pv[n].pad = 0u;
+    }
+  }
+  u8 *ix = pool_index;
+  for (u32 i = 0; i < POOL_COUNT; i++) {
+    u32 base = i * POOL_POINTS;
+    for (u32 k = 0; k < HALO_SEGMENTS; k++) {
+      u32 k1 = (k + 1u) % HALO_SEGMENTS;
+      *ix++ = (u8)base; /* the middle to the first ring */
+      *ix++ = (u8)(base + 1u + k);
+      *ix++ = (u8)(base + 1u + k1);
+      for (u32 ring = 1; ring < POOL_RINGS; ring++) { /* each ring to the next, in quads */
+        u32 a = base + 1u + (ring - 1u) * HALO_SEGMENTS, b = a + HALO_SEGMENTS;
+        *ix++ = (u8)(a + k);
+        *ix++ = (u8)(b + k);
+        *ix++ = (u8)(b + k1);
+        *ix++ = (u8)(a + k);
+        *ix++ = (u8)(b + k1);
+        *ix++ = (u8)(a + k1);
+      }
+    }
+  }
+}
+
+/* The mist's grid points on the floor too. */
+static void lay_mist(void) {
+  if (!mist_built) build_mist();
+  struct sky_vert *mv = (struct sky_vert *)((u32)mist_verts | UNCACHED);
+  for (u32 j = 0; j < MIST_N; j++) {
+    for (u32 i = 0; i < MIST_N; i++) {
+      u32 n = j * MIST_N + i;
+      float y = MIST_Y;
+      mist_on[n] = ground_floor ? (u8)ground_y(MIST_X + (float)i * MIST_CELL, MIST_Z + (float)j * MIST_CELL, &y) : 1u;
+      if (ground_floor && mist_on[n]) y += MIST_ABOVE;
+      mv[n].y = clamp_s16(y);
+    }
+  }
+}
+
+/*
+ * The glows lie on the stage's floor, read again whenever it is a new one (the
+ * village loads it again after a door or a quest). A floor with nothing under
+ * the middle of the square is not the village's: they hang level, as they
+ * were drawn before there was a floor to follow.
+ */
+static void read_ground(void) {
+  /* 1: not found, and nothing to read; a byte array, so the compiler can't take its address for a pointer's. */
+  const u8 *collision = (u32)rf_night_collision > 1u ? *(u8 *const *)rf_night_collision : 0;
+  const u8 *floor = rf_in_ram(collision) ? *(const u8 *const *)(collision + COLLISION_FLOOR) : 0;
+  if (ground_read && floor == ground_floor) return;
+  float y;
+  ground_floor = floor;
+  if (floor && !ground_y(pools[0].x, pools[0].z, &y)) ground_floor = 0;
+  ground_read = 1u;
+  lay_pools();
+  lay_mist();
+}
+
 /* Draws camera-facing 3D additive warm golden lantern/firelight glow halos in Pokke Village. */
 static void emit_lantern_halos(void) {
-  static const float cx[HALO_SEGMENTS + 1] = {
-      1.0000f,  0.8090f,  0.3090f,  -0.3090f, -0.8090f, -1.0000f,
-      -0.8090f, -0.3090f, 0.3090f,  0.8090f,  1.0000f,
-  };
-  static const float sy[HALO_SEGMENTS + 1] = {
-      0.0000f,  0.5878f,  0.9511f,  0.9511f,  0.5878f,  0.0000f,
-      -0.5878f, -0.9511f, -0.9511f, -0.5878f, 0.0000f,
-  };
+  const float *cx = halo_cx, *sy = halo_sy;
   const u8 *cam = *rf_night_camera;
   if (!cam) return;
   const float *V = (const float *)(cam + CAMERA_VIEW);
@@ -1721,27 +1836,16 @@ static void emit_lantern_halos(void) {
     }
   }
 
+  read_ground();
+  struct sky_vert *pv = (struct sky_vert *)((u32)pool_verts | UNCACHED);
   for (u32 i = 0; i < POOL_COUNT; i++) {
     const struct pool *P = &pools[i];
     /* Brighter and darker with its light, and redder as it dims. */
     float l = light_level[i];
-    u32 center_col = 0xff000000u | ((u32)clamp_u8(P->b * l * l * l) << 16) |
-                     ((u32)clamp_u8(P->g * l * l) << 8) | clamp_u8(P->r * l);
-    for (u32 k = 0; k < HALO_SEGMENTS; k++) {
-      struct sky_vert *v = &hv[((WARM_LIGHT_COUNT + i) * HALO_SEGMENTS + k) * 3u];
-      v[0].colour = center_col;
-      v[0].x = clamp_s16(P->x);
-      v[0].y = clamp_s16(P->y);
-      v[0].z = clamp_s16(P->z);
-      v[0].pad = 0u;
-      for (u32 j = 0; j < 2u; j++) {
-        u32 idx = k + j;
-        v[1 + j].colour = 0xff000000u;
-        v[1 + j].x = clamp_s16(P->x + cx[idx] * P->radius);
-        v[1 + j].y = clamp_s16(P->y);
-        v[1 + j].z = clamp_s16(P->z + sy[idx] * P->radius);
-        v[1 + j].pad = 0u;
-      }
+    u32 mid_r = clamp_u8(P->r * l), mid_g = clamp_u8(P->g * l * l), mid_b = clamp_u8(P->b * l * l * l);
+    for (u32 j = 0; j < POOL_POINTS; j++) {
+      u32 n = i * POOL_POINTS + j, f = pool_on[n] ? pool_fade[n] : 0u;
+      pv[n].colour = 0xff000000u | (((mid_b * f) >> 8) << 16) | (((mid_g * f) >> 8) << 8) | ((mid_r * f) >> 8);
     }
   }
 
@@ -1768,6 +1872,13 @@ static void emit_lantern_halos(void) {
   *out++ = cmd(GE_BASE, (at >> 8) & 0x0f0000u);
   *out++ = cmd(GE_VADDR, at & 0xffffffu);
   *out++ = cmd(GE_PRIM, (3u << 16) | HALO_VERTS);
+  u32 pat = (u32)pool_verts, pit = (u32)pool_index;
+  *out++ = cmd(GE_VTYPE, 0x00091cu); /* the same, with u8 indices */
+  *out++ = cmd(GE_BASE, (pat >> 8) & 0x0f0000u);
+  *out++ = cmd(GE_VADDR, pat & 0xffffffu);
+  *out++ = cmd(GE_BASE, (pit >> 8) & 0x0f0000u);
+  *out++ = cmd(GE_IADDR, pit & 0xffffffu);
+  *out++ = cmd(GE_PRIM, (3u << 16) | POOL_INDICES);
   out = emit_mist(out, V);
 
   *out++ = cmd(GE_LIGHTING, 1u);
@@ -2291,6 +2402,8 @@ void rf_village_night_init(u32 reason, u8 *save) {
   was_in_quest = 0u;
   sky_built = 0u;
   mist_built = 0u;
+  ground_read = 0u;
+  ground_floor = 0;
   fly_built = 0u;
   fly_ground_set = 0u;
   fly_lit = 0u;

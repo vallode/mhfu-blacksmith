@@ -40,6 +40,7 @@ export default function PpssppLink() {
       case "otherGame":
         return text.otherGame(link.gameId ?? "");
       case "notFound":
+      case "refused":
       case "noGame":
       case "noHunter":
       case "searching":
@@ -60,6 +61,7 @@ export default function PpssppLink() {
           <PortForm />
         </>
       )}
+      {link.status === "refused" && <p className={ui.note}>{text.refusedHelp}</p>}
       {link.error && <p className={ui.error}>{link.error}</p>}
       <div className={ui.actions}>
         <button

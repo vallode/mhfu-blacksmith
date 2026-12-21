@@ -15,6 +15,7 @@ import { saveFromCharacter } from "@/lib/save-store";
 import {
   connectFirst,
   discoverPorts,
+  firstAnsweringPort,
   HUNTER_ADDRESSES,
   readLiveHunter,
   scanPorts,
@@ -27,12 +28,14 @@ import {
  * - `searching`: looking for PPSSPP (the first sync, or after losing it).
  * - `linked`: the hunter loaded in the game was read.
  * - `notFound`: no PPSSPP answered (not running, or the remote debugger is off).
+ * - `refused`: PPSSPP answers, but its debugger turns this page away (PPSSPP
+ *   2.0 and later only let pages from the same machine in).
  * - `noGame`: PPSSPP is running without a game.
  * - `otherGame`: PPSSPP is running another game.
  * - `noHunter`: MHFU is running, but no hunter is loaded (the title screen).
  */
 export type LinkStatus =
-  "off" | "searching" | "linked" | "notFound" | "noGame" | "otherGame" | "noHunter";
+  "off" | "searching" | "linked" | "notFound" | "refused" | "noGame" | "otherGame" | "noHunter";
 
 export interface PpssppLinkState {
   enabled: boolean;
@@ -139,21 +142,43 @@ export function PpssppLinkProvider({ children }: { children: React.ReactNode }) 
     );
   }, []);
 
-  const connect = useCallback(async (): Promise<PpssppDebugger | null> => {
+  /**
+   * A debugger connection, or none: `refused` then says PPSSPP is there but
+   * turned the page away, so the port scan (thousands of closed ports) is
+   * skipped and the player is told why.
+   */
+  const connect = useCallback(async (): Promise<{
+    dbg: PpssppDebugger | null;
+    refused: boolean;
+  }> => {
     const stored = readStored();
     if (stored.port) {
       const known = await connectFirst([stored.port]);
       if (known) {
         patch({ port: known.port });
-        return known.debugger;
+        return { dbg: known.debugger, refused: false };
       }
+      if (await firstAnsweringPort([stored.port])) return { dbg: null, refused: true };
     }
     patch({ status: "searching" });
-    const found = (await connectFirst(await discoverPorts())) ?? (await scanPorts());
-    if (!found) return null;
-    writeStored({ port: found.port });
-    patch({ port: found.port });
-    return found.debugger;
+    const listed = await discoverPorts();
+    const found = await connectFirst(listed);
+    if (found) {
+      writeStored({ port: found.port });
+      patch({ port: found.port });
+      return { dbg: found.debugger, refused: false };
+    }
+    const refusing = await firstAnsweringPort(listed);
+    if (refusing) {
+      writeStored({ port: refusing });
+      patch({ port: refusing });
+      return { dbg: null, refused: true };
+    }
+    const scanned = await scanPorts();
+    if (!scanned) return { dbg: null, refused: false };
+    writeStored({ port: scanned.port });
+    patch({ port: scanned.port });
+    return { dbg: scanned.debugger, refused: false };
   }, [patch]);
 
   const syncOnce = useCallback(async () => {
@@ -162,9 +187,14 @@ export function PpssppLinkProvider({ children }: { children: React.ReactNode }) 
     patch({ syncing: true, error: null });
     let dbg: PpssppDebugger | null = null;
     try {
-      dbg = await connect();
+      const connection = await connect();
+      dbg = connection.dbg;
       if (!dbg) {
-        patch({ status: "notFound", syncing: false, gameId: null });
+        patch({
+          status: connection.refused ? "refused" : "notFound",
+          syncing: false,
+          gameId: null,
+        });
         return;
       }
       const stored = readStored();

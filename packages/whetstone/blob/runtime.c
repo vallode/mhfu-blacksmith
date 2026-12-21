@@ -101,6 +101,7 @@ void rf_hook8(u8 *arg) {
 #define INIT(name) __attribute__((weak)) void rf_##name##_init(u32 reason, u8 *save);
 #include "inits.h"
 #undef INIT
+__attribute__((weak)) void rf_button_icons_boot(void);
 
 static struct rf_save_data *save_data;
 
@@ -266,8 +267,16 @@ static void town_pad(u8 *p) {
 }
 
 void rf_init(u32 reason, u8 *save, u8 *blob) {
-  /* The game's calls reach the hooks from here on, with nothing registered until a save is loaded. */
-  if (reason == RF_BOOT) return;
+  /*
+   * The game's calls reach the hooks from here on, with nothing registered until a save is
+   * loaded, but Swap × and ○'s pad callback, which the title's menus need and which follows the
+   * build's choice until there is a save, and the button icons that follow it.
+   */
+  if (reason == RF_BOOT) {
+    if (rf_swap_confirm_init) rf_swap_confirm_init(reason, save);
+    if (rf_swap_confirm_init && rf_button_icons_boot) rf_button_icons_boot();
+    return;
+  }
   blob_header = blob;
   for (u32 k = 0; k < HOOK_SLOTS; k++) hooks[k] = 0;
   for (u32 k = 0; k < HIT_TAKEN; k++) hit_taken[k] = 0;

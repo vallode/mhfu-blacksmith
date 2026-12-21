@@ -52,7 +52,12 @@ import { buttonIconsFeature } from "./button-icons.js";
 import { FUCOMPLETE_LOAD_WRITES, isFuComplete } from "./fucomplete.js";
 import { codeSegment } from "./mips.js";
 import { notApplied, type Report } from "../report.js";
-import { SWAP_SITE_FILES, SWAP_SITES, type SwapSiteFile } from "./swap-confirm-sites.js";
+import {
+  SWAP_SITE_FILES,
+  SWAP_SITES,
+  SWAP_SITES_US,
+  type SwapSiteFile,
+} from "./swap-confirm-sites.js";
 
 /** The two bits, ○ and ×. */
 const CIRCLE = 0x2000;
@@ -84,6 +89,10 @@ const overlayOf = (game: GameData, file: SwapSiteFile): LoadedOverlay | null | u
     "lobby_task.ovl": game.lobbyTask,
     "edit_task.ovl": game.editTask,
     "arcade_task.ovl": game.arcadeTask,
+    "demo_task.ovl": game.demoTask,
+    "option_task.ovl": game.optionTask,
+    "download_task.ovl": game.downloadTask,
+    "install_task.ovl": game.installTask,
   })[file];
 
 /** A table entry's most words from the site before: one more is a step with no site. */
@@ -114,7 +123,9 @@ export function swapSites(
   game: GameData,
   loadWrites: ReadonlyMap<number, readonly number[]> = FUCOMPLETE_LOAD_WRITES,
 ): Buffer | string {
-  const table = SWAP_SITES[game.region === "jp" ? "jp" : "eu"];
+  const family = SWAP_SITES[game.region === "jp" ? "jp" : "eu"];
+  const us = game.region === "us";
+  const table = (file: SwapSiteFile) => (us && SWAP_SITES_US[file]) || family[file];
   const fuc = isFuComplete(game.eboot);
   const words: number[] = [];
   /** The disc's words the sites have, each once: an entry's u8 is a word's place here. */
@@ -147,7 +158,7 @@ export function swapSites(
     const places: number[] = [];
     let first = 0;
     let last = 0;
-    for (const offset of swapSiteOffsets(table[file])) {
+    for (const offset of swapSiteOffsets(table(file))) {
       const site = read(offset);
       if (!site || !isSwapSite(site[1])) return `this disc's ${file} doesn't match`;
       const [address, word] = site;
@@ -220,7 +231,7 @@ export function swapConfirmReport(icons: boolean): Report {
       icons
         ? "The button icons in the game's text and HUD follow, and it can be switched in game from the START menu's Whetstone entry."
         : "The button icons in the game's text and HUD stay as they are: Button icons isn't on this disc.",
-      "The buttons swap once the save loads: the boot notice and the title screen still have the disc's own.",
+      "The buttons swap from boot, the title menu, Options, Download and Install included, as the build has them until the save loads and as the save has them after.",
     ],
     lines: [],
   };
