@@ -604,6 +604,35 @@ static void toast_strip(u8 *q, u8 *printer) {
   if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
+/*
+ * The hunter's own health and stamina along the window's bottom, with what the
+ * pacts taken would hold health to (Frail's 50, Glass's 1), so a pact's cost
+ * is plain before it's sealed. Stamina is kept three times over: 75 to 450.
+ */
+#define STATS_Y (FOOT_Y + FOOT_H + 6)
+static void stats_line(u8 *q) {
+  const u8 *hunter = *(u8 **)(q + HUD_HUNTER);
+  if (!rf_in_ram_words(hunter)) return;
+  const s32 health = *(const s16 *)(hunter + UNIT_HP_MAX), stamina = *(const s16 *)(hunter + HUNTER_STAMINA_MAX) / 3;
+  s32 held = 0;
+  for (u32 k = 0; k < OFFERS; k++) {
+    if (!((taken >> k) & 1)) continue;
+    if (offer[k].penalty == FRAIL && (!held || held > 50)) held = 50;
+    if (offer[k].penalty == GLASS) held = 1;
+  }
+  for (u32 pass = 0; pass < 2; pass++) {
+    put(pass ? C_PEACH "Health " C_WHITE : C_BLACK "Health ");
+    put_number((u32)health);
+    if (held && held < health) {
+      put(pass ? " to " C_RED : " to ");
+      put_number((u32)held);
+    }
+    put(pass ? C_PEACH "   Stamina " C_WHITE : "   Stamina ");
+    put_number((u32)stamina);
+    text_centre(PX + PW / 2 + (pass ? 0 : 1), STATS_Y + (pass ? 0 : 1));
+  }
+}
+
 static void draw(u8 *q) {
   u8 *printer = *rf_printer;
   if (!rf_in_ram_words(printer) || (state != OPEN && !closing)) return;
@@ -723,6 +752,7 @@ static void draw(u8 *q) {
     else put(cursor < OFFERS ? ((taken >> cursor) & 1 ? " Undo" : " Take") : taken ? " Seal" : " Hunt");
     text_right(PX + PW - 12, FOOT_Y + 7);
   }
+  if (!fading) stats_line(q);
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
