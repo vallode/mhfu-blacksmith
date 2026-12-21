@@ -263,6 +263,43 @@ export async function connectFirst(
 }
 
 /**
+ * Whether something on this machine answers HTTP on `port`. PPSSPP's debugger
+ * shares its web server's port, so when the WebSocket won't open but this
+ * answers, PPSSPP is there and turned the page away: since PPSSPP 2.0 (change
+ * bea3fcdeab, 5 November 2026) the debugger answers 403 to any page whose
+ * `Origin` isn't this machine (`localhost`, `127.0.0.1`, `[::1]`), a LAN IP
+ * the server itself served the page from, or PPSSPP's own web debugger. A
+ * browser reports that refusal only as a failed connection, and no setting
+ * lets other sites in, so this tells it apart from PPSSPP not running (a
+ * closed port fails at once).
+ */
+export async function answersHttp(port: number, timeoutMs = 1500): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    // no-cors: PPSSPP sends no CORS headers, and any status counts as an answer.
+    await fetch(`http://127.0.0.1:${port}/`, {
+      mode: "no-cors",
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The first of `ports` that answers HTTP on this machine, for `answersHttp`. */
+export async function firstAnsweringPort(ports: number[]): Promise<number | null> {
+  for (const port of [...new Set(ports)]) {
+    if (await answersHttp(port)) return port;
+  }
+  return null;
+}
+
+/**
  * PPSSPP lets the system pick its port (`RemoteISOPort` is 0 until the
  * debugger first starts), so it lands in the system's dynamic range, 49152
  * to 65535 on Apple systems and Windows. Refused connections to this machine

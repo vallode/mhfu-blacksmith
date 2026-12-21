@@ -545,7 +545,10 @@ static void harvest(void) {
   record_seeds();
   kinds = sent = left = 0;
   each(take, take_plot);
-  replant();
+  /* With the sheds on the disc the restock replants (above), just before it grows a row:
+   * a row replanted here would stand seeded and empty, with no way to dig it up and sow
+   * another crop until it had grown and been gathered. */
+  if (!(u32)rf_farm_sheds) replant();
   random_state = (frames + 1) * 2654435761u ^ (u32)save;
   random_next();
   fish();
