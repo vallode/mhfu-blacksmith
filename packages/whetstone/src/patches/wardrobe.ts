@@ -39,7 +39,7 @@ import { findNetManager } from "./hall-marks.js";
 import { prepareHelmet } from "./helmet.js";
 import { prepareItemSets } from "./item-sets.js";
 import { findExtraHunter } from "./extra-hunter.js";
-import { findGhostNet, findLobbyDrawSlot, netExterns } from "./village-ghosts.js";
+import { findGhostNet, findLobbyDrawSlot, netExterns, netShareObjects } from "./village-ghosts.js";
 import {
   codeSegment,
   findUnique,
@@ -194,7 +194,7 @@ export function findWardrobeLook(
   };
 }
 
-export const wardrobeObjects = () => decodeObjects(WARDROBE_OBJECTS);
+export const wardrobeObjects = () => [...decodeObjects(WARDROBE_OBJECTS), ...netShareObjects()];
 
 /** lobbyNetExterns' why when online play is off. */
 export const ONLINE_OFF = "online play is off";

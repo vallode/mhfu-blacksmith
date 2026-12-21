@@ -7,7 +7,7 @@ import { prepareItemSets } from "../src/patches/item-sets.js";
 import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/patches/wardrobe.js";
 import { netExterns } from "../src/patches/village-ghosts.js";
-import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob } from "./game.js";
 import { type Region, openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -840,18 +840,16 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
   return { ...b, setOnline, setLink, created, deleted, sent, inbox, frames, shown, queue };
 }
 
-test("online, the socket opens on its own port, tried again every second until it does", () => {
+test("online, the shared socket opens at once, tried again every second until it does", () => {
   const n = netBox({ open: [-1, SOCKET] });
-  n.frames(29);
-  assert.equal(n.created.length, 0, "not before the first try");
   n.frames(1);
   assert.deepEqual(
     n.created,
     [
       [0, 2, 3, 4, 5, 6],
-      [20102, 0x1000],
+      [SHARED_PORT, 0x4000],
     ],
-    "the local MAC, port 20102",
+    "the local MAC, the shared port",
   );
   assert.equal(n.sent.length, 0, "failed: nothing said");
   n.frames(29);
@@ -867,7 +865,7 @@ test("the look worn is said to everyone when it changes and every 2 seconds (60 
   n.frames(30);
   assert.deepEqual(
     n.sent,
-    [{ to: "ffffffffffff", port: 20102, data: packet(OWN_ID, null) }],
+    [{ to: "ffffffffffff", port: SHARED_PORT, data: packet(OWN_ID, null) }],
     "none worn",
   );
   n.frames(5);
@@ -1145,8 +1143,12 @@ test("offline nothing opens; going offline closes the socket and forgets the loo
   assert.equal(n.created.length, 2, "no network state: offline");
   n.cpu.setU32(NET_EXTERNS.rf_net_state, STATE);
   n.cpu.setU32(EXTERNS.rf_wardrobe_players, 0);
+  n.inbox.push(packet(THEIR_ID, MIXED));
+  const said = n.sent.length;
   n.frames(60);
-  assert.equal(n.created.length, 2, "no save loaded: offline");
+  assert.equal(n.created.length, 4, "the shared socket opens: the net's up");
+  assert.equal(n.sent.length, said, "no save loaded: nothing said");
+  assert.equal(n.shown(2), null, "nor heard");
 });
 
 test("without the net's externs (online play off), the Wardrobe runs nothing on the pad", () => {

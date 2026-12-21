@@ -29,7 +29,7 @@ import {
   maskImmediates,
 } from "./mips.js";
 import { isFuComplete } from "./fucomplete.js";
-import { findGhostNet, netExterns, wordsOf } from "./village-ghosts.js";
+import { findGhostNet, netExterns, netShareObjects, wordsOf } from "./village-ghosts.js";
 
 const TITLE = "Event quests from the server";
 
@@ -107,7 +107,7 @@ export const eventQuests: LoaderFeature = {
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
     return {
-      objects: decodeObjects(EVENT_QUESTS_OBJECTS),
+      objects: [...decodeObjects(EVENT_QUESTS_OBJECTS), ...netShareObjects()],
       externs: {
         rf_events_title: slots.title,
         rf_events_slots: slots.slots,

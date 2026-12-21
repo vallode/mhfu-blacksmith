@@ -9,7 +9,7 @@ import { decodeObjects } from "../src/blob/link.js";
 import { SIGNAL_BARS_OBJECTS } from "../src/blob/signal-bars-object.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
-import { HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { HUD, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob, netShareObjects } from "./game.js";
 import { saved } from "./save-data.js";
 
 const SPRITE = 0x0882b624;
@@ -52,8 +52,6 @@ const LNK1 = 0x314b4e4c;
 const PING = 23;
 const PINGS = 24;
 const NONE = 0xffff;
-const SIGNAL_PORT = 20108;
-const MARKS_PORT = 20103;
 const GREEN = 0x6cd84c;
 const YELLOW = 0xf0c830;
 const RED = 0xe84030;
@@ -85,6 +83,7 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
     objects: [
       ...decodeObjects(SIGNAL_BARS_OBJECTS),
       ...(marks ? decodeObjects(HUNTER_MARKS_OBJECTS) : []),
+      ...netShareObjects(),
     ],
     externs: { ...EXTERNS, rf_signal_mode: mode, ...(marks ? MARKS_EXTERNS : {}) },
     hooks: {
@@ -135,26 +134,32 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
   cpu.native.set(EXTERNS.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
   let opened = 0;
   let deleted = 0;
-  // A socket a port, numbered by it: signal bars' 20108, Hunter marks' 20103.
-  cpu.native.set(EXTERNS.rf_net_pdp_create, () => (arg(1) === SIGNAL_PORT && opened++, arg(1)));
-  cpu.native.set(EXTERNS.rf_net_pdp_delete, () => (arg(0) === SIGNAL_PORT && deleted++, 0));
+  // The one socket, the features' shared one, numbered by its port.
+  cpu.native.set(EXTERNS.rf_net_pdp_create, () => {
+    assert.equal(arg(1), SHARED_PORT);
+    opened++;
+    return arg(1);
+  });
+  cpu.native.set(
+    EXTERNS.rf_net_pdp_delete,
+    () => (assert.equal(arg(0), SHARED_PORT), deleted++, 0),
+  );
   const sent: Buffer[] = [];
   const marksSent: Buffer[] = [];
   cpu.native.set(EXTERNS.rf_net_pdp_send, () => {
+    assert.equal(arg(0), SHARED_PORT);
     assert.deepEqual(cpu.bytes(arg(1), 6), BEACON);
-    assert.equal(arg(2), arg(0), "to the beacon's same port");
-    (arg(0) === SIGNAL_PORT ? sent : marksSent).push(
-      Buffer.from(cpu.bytes(arg(3), cpu.reg[8]! >>> 0)),
-    );
+    assert.equal(arg(2), SHARED_PORT, "to the beacon's same port");
+    const packet = Buffer.from(cpu.bytes(arg(3), cpu.reg[8]! >>> 0));
+    (packet[4] === PING ? sent : marksSent).push(packet);
     return 0;
   });
-  const inbox = new Map<number, { from: Buffer; data: Buffer }[]>();
+  const inbox: { from: Buffer; data: Buffer }[] = [];
   let recvFails = false;
-  let reads = 0;
   cpu.native.set(EXTERNS.rf_net_pdp_recv, () => {
-    if (arg(0) === SIGNAL_PORT) reads++;
+    assert.equal(arg(0), SHARED_PORT);
     if (recvFails) return 0x80410001;
-    const next = inbox.get(arg(0))?.shift();
+    const next = inbox.shift();
     if (!next) return 0x80410709;
     cpu.write(arg(1), next.from);
     cpu.write(arg(3), next.data);
@@ -191,10 +196,7 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
       assert.equal(p.length, 16);
       return { stamp: p.readUInt32LE(8), ms: p.readUInt16LE(12) };
     },
-    answer: (data: Buffer, from: Buffer = BEACON, port = SIGNAL_PORT) => {
-      if (!inbox.has(port)) inbox.set(port, []);
-      inbox.get(port)!.push({ from, data });
-    },
+    answer: (data: Buffer, from: Buffer = BEACON) => inbox.push({ from, data }),
     marksSent,
     /** The `rf_setting`s it added: its name, choices, `get` and `set`. */
     settings: () =>
@@ -249,14 +251,12 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
     online,
     sockets: () => ({ opened, deleted }),
     failReceives: () => (recvFails = true),
-    /** Reads of its socket since the last call. */
-    reads: () => [reads, (reads = 0)][0]!,
   };
 }
 
-test("online, a PING goes to the beacon at once from its own socket, then every second", () => {
+test("online, a PING goes to the beacon at once from the shared socket, then every second", () => {
   const b = signalBlob();
-  b.frames(30); // the socket opens on the first try, and pings
+  b.frames(1); // the socket opens on the first try, and pings
   assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 });
   assert.equal(b.sent.length, 1);
   assert.deepEqual(b.lastPing(), { stamp: 1_000_000, ms: NONE }, "no round trip yet");
@@ -268,7 +268,7 @@ test("online, a PING goes to the beacon at once from its own socket, then every 
 
 test("its own plate shows its round trip: the answer's time, smoothed, and told in the next PING", () => {
   const b = signalBlob();
-  b.frames(30);
+  b.frames(1);
   const { stamp } = b.lastPing();
   b.tick(40);
   b.answer(pingsAnswer(stamp, []));
@@ -287,7 +287,7 @@ test("its own plate shows its round trip: the answer's time, smoothed, and told 
 
 test("the bars take the icon's place, top and bottom on its ring", () => {
   const b = signalBlob();
-  b.frames(30);
+  b.frames(1);
   b.answer(pingsAnswer(b.lastPing().stamp, []));
   b.frames(1);
   const p = b.plate(0);
@@ -301,7 +301,7 @@ test("the bars take the icon's place, top and bottom on its ring", () => {
 
 test("a member's bars are the round trip the server lists for its MAC, by how long", () => {
   const b = signalBlob();
-  b.frames(30);
+  b.frames(1);
   // Each answered in turn: once answered, the socket isn't read until the next PING.
   const answer = (members: [number[], number][]) => {
     b.answer(pingsAnswer(b.lastPing().stamp, members));
@@ -328,7 +328,7 @@ test("a member's bars are the round trip the server lists for its MAC, by how lo
 
 test("with no answer for 5 seconds its own bars go dark and the members' go", () => {
   const b = signalBlob();
-  b.frames(30);
+  b.frames(1);
   b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
   b.frames(1);
   b.frames(150);
@@ -342,14 +342,14 @@ test("with no answer for 5 seconds its own bars go dark and the members' go", ()
 
 test("before any answer its own bars are dark, and nobody else has any", () => {
   const b = signalBlob();
-  b.frames(30);
+  b.frames(1);
   assert.deepEqual(b.plate(0).bars?.lit, [GREY, GREY, GREY]);
   assert.equal(b.plate(1).bars, undefined);
 });
 
 test("answers that aren't a round trip are ignored", () => {
   const b = signalBlob();
-  b.frames(30);
+  b.frames(1);
   const stamp = b.lastPing().stamp;
   const bad: [string, Buffer, Buffer?][] = [
     ["not from the beacon", pingsAnswer(stamp, []), Buffer.from(THEIR_MAC)],
@@ -373,7 +373,7 @@ test("answers that aren't a round trip are ignored", () => {
 
 test("only a plate's icon call, with a plate's colour and one hunter in it, gets bars", () => {
   const b = signalBlob();
-  b.frames(30);
+  b.frames(1);
   b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
   b.frames(1);
   assert.equal(b.plate(1, { call: 1 }).bars, undefined, "another call");
@@ -395,7 +395,7 @@ test("offline there's no socket and no bars; going offline closes it, and a fail
   assert.deepEqual(b.sockets(), { opened: 0, deleted: 0 });
   assert.equal(b.plate(0).bars, undefined);
   b.online(true);
-  b.frames(30);
+  b.frames(1);
   b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
   b.frames(1);
   b.online(false);
@@ -403,7 +403,7 @@ test("offline there's no socket and no bars; going offline closes it, and a fail
   assert.deepEqual(b.sockets(), { opened: 1, deleted: 1 });
   assert.equal(b.plate(0).bars, undefined);
   b.online(true);
-  b.frames(30);
+  b.frames(1);
   assert.deepEqual(b.sockets(), { opened: 2, deleted: 1 });
   assert.deepEqual(b.plate(0).bars?.lit, [GREY, GREY, GREY], "nothing kept from before");
   assert.equal(b.plate(1).bars, undefined);
@@ -414,8 +414,9 @@ test("offline there's no socket and no bars; going offline closes it, and a fail
 
 test("with Hunter marks taking the plate's call too, the bars win, and a mark shows only without them", () => {
   const b = signalBlob({ marks: true });
-  b.frames(30);
-  assert.equal(b.marksSent[0]?.[4], 11, "Hunter marks asks on its own socket");
+  b.frames(1);
+  assert.equal(b.marksSent[0]?.[4], 11, "Hunter marks asks on the same socket");
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 }, "one socket for both");
   b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
   // MARKS: the member has mark 1.
   const marks = Buffer.alloc(8 + 4 + 8);
@@ -424,7 +425,7 @@ test("with Hunter marks taking the plate's call too, the bars win, and a mark sh
   marks[8] = 1;
   Buffer.from(THEIR_MAC).copy(marks, 12);
   marks[18] = 1;
-  b.answer(marks, BEACON, MARKS_PORT);
+  b.answer(marks);
   b.frames(1);
   const p = b.plate(1);
   assert.equal(p.icon, false);
@@ -440,27 +441,32 @@ test("with Hunter marks taking the plate's call too, the bars win, and a mark sh
   assert.ok(unlisted.others > 0, "the mark drawn");
 });
 
-test("its socket is read only while a PING is unanswered", () => {
+test("an answer is taken only while a PING is unanswered", () => {
   const b = signalBlob();
-  b.frames(30);
-  assert.ok(b.reads() > 0, "the first PING's answer is awaited");
-  b.frames(5);
-  assert.equal(b.reads(), 5, "a read a frame while it's due");
-  b.answer(pingsAnswer(b.lastPing().stamp, []));
   b.frames(1);
-  b.reads();
-  b.frames(23); // to frame 29 after the socket opened
-  assert.equal(b.reads(), 0, "answered: none until the next PING");
+  const { stamp } = b.lastPing();
+  b.tick(40);
+  b.answer(pingsAnswer(stamp, []));
   b.frames(1);
-  assert.equal(b.reads(), 1, "the next PING's");
+  // Answered: another answer to the same PING, later, isn't a round trip.
+  b.tick(400);
+  b.answer(pingsAnswer(stamp, []));
+  b.frames(28);
+  assert.deepEqual(b.plate(0).bars?.lit, [GREEN, GREEN, GREEN]);
+  b.frames(1);
+  assert.equal(b.lastPing().ms, 40, "the next PING tells the first answer's");
 });
 
 test("switched off in game, or off on the disc until chosen, it sends nothing and draws no bars", () => {
   for (const options of [{ chosen: 1 }, { mode: 1 }, { mode: 2, chosen: 1 }]) {
     const b = signalBlob(options);
     b.frames(60);
-    assert.deepEqual(b.sockets(), { opened: 0, deleted: 0 }, JSON.stringify(options));
-    assert.equal(b.sent.length, 0);
+    assert.deepEqual(
+      b.sockets(),
+      { opened: 1, deleted: 0 },
+      "the shared socket, open for the others",
+    );
+    assert.equal(b.sent.length, 0, JSON.stringify(options));
     assert.equal(b.plate(0).bars, undefined);
   }
 });
@@ -475,14 +481,22 @@ test("the START menu's choice wins over the disc's, either way", () => {
   assert.equal(off.sent.length, 0);
 });
 
-test("turned off while online, the socket closes and the plate has no bars", () => {
+test("turned off while online, it stops its PINGs and the plate has no bars; on again, it PINGs at once", () => {
   const b = signalBlob();
   b.frames(30);
-  assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 });
+  const sent = b.sent.length;
   b.choose(1);
-  b.frames(1);
-  assert.deepEqual(b.sockets(), { opened: 1, deleted: 1 });
+  b.frames(90);
+  assert.equal(b.sent.length, sent, "no PING while off");
+  assert.deepEqual(
+    b.sockets(),
+    { opened: 1, deleted: 0 },
+    "the shared socket stays open for the others",
+  );
   assert.equal(b.plate(0).bars, undefined);
+  b.choose(2);
+  b.frames(1);
+  assert.equal(b.sent.length, sent + 1, "a PING at once");
 });
 
 test("it adds one setting, OFF and ON on the Online tab, that reads and writes its save byte", () => {

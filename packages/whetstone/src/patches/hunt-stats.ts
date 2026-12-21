@@ -45,6 +45,7 @@ import { findCarveCall } from "./perks-fortune.js";
 import { prepareGathering } from "./perks-gathering.js";
 import { REWARD_DRAW_SIGNATURE } from "./send-all.js";
 import { findUnitManager } from "./two-comrades.js";
+import { netShareObjects } from "./village-ghosts.js";
 import { lobbyNetExterns } from "./wardrobe.js";
 
 const TITLE = "Hunt statistics";
@@ -89,7 +90,7 @@ export function largeMonsterNames(
   return out;
 }
 
-export const huntStatsObjects = () => decodeObjects(HUNT_STATS_OBJECTS);
+export const huntStatsObjects = () => [...decodeObjects(HUNT_STATS_OBJECTS), ...netShareObjects()];
 
 export const huntStats: LoaderFeature = {
   title: TITLE,

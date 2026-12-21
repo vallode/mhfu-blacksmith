@@ -8,6 +8,8 @@
  * A new feature goes after whatever must hook a shared call before it; say
  * so in a comment when its place matters.
  */
+/* First of the pad callbacks: it reads the frame's packets, which the online features' go through. */
+INIT(net_share)
 /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
 INIT(swap_confirm)
 /*
