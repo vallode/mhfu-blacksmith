@@ -36,6 +36,17 @@
  * Hide helmet answers model() for the head before the getter runs, so a
  * hidden helmet stays hidden under a look.
  *
+ * A look also keeps the weapon held when it was registered, drawn over the
+ * weapon held only when both are of the same type (the game takes a weapon's
+ * type, and so its motions, from its model). Three getters read a weapon's
+ * model: by player record, (players, n), which every hunter builder asks
+ * for the hunter's model cache (+0x534), on rf_hook14 with the armour's; by
+ * equipment slot, (save, slot), which the town's rebuild asks with the
+ * character's weapon slot; and by kind and id, (save, kind, id), which the
+ * house's weapon change asks twice. Those two are on rf_hook15, told from the
+ * armour's by the slot's address and by the calls' return addresses, so
+ * the weapon screens (the smithy's viewer) keep the real weapon.
+ *
  * Wearing a look has the game rebuild the hunter from the save, with
  * lobby_task's reload(queue), as Hide helmet does.
  *
@@ -73,6 +84,13 @@ extern const u8 rf_box_template[];         /* the list's template: its top at +2
 extern const u8 rf_box_confirm[];
 extern const u8 rf_box_back[];
 extern const u8 rf_box_exit[]; /* traded by Swap × and ○ with the menu's tests (item-sets.c) */
+extern const u8 rf_wardrobe_melee[];      /* the weapon tables: a row's first u16 its model */
+extern const u8 rf_wardrobe_ranged[];
+extern const u8 rf_wardrobe_model_type[]; /* a model's weapon type, a byte each */
+extern const u8 rf_wardrobe_melee_name[]; /* name(_, id) of a melee and a ranged weapon */
+extern const u8 rf_wardrobe_ranged_name[];
+extern const u8 rf_wardrobe_change_test[]; /* where the house's weapon change's two calls return */
+extern const u8 rf_wardrobe_change_load[];
 
 /* The Item Box menu's object (item-sets.c's). */
 #define CURSOR 0x36
@@ -108,6 +126,50 @@ static const u8 shown_parts[PARTS] = {1, 2, 3, 4, 0};
 
 static u8 shadow_record[PLAYER_BYTES] __attribute__((aligned(4)));
 static u8 shadow_character[CHARACTER_BYTES] __attribute__((aligned(4)));
+static u8 shadow_slot[12] __attribute__((aligned(4)));
+
+/*
+ * The weapon: a look's is kept as its kind << 12 | its ID (0 for none), in
+ * a look's array after the parts. An equipment slot is 12 bytes: present,
+ * kind, the ID (u16), the decorations; a record's weapon slot is at +0x30,
+ * the character's at +0x20.
+ */
+#define WEAPON PARTS
+#define LOOK_WORDS (PARTS + 1)
+#define RECORD_WEAPON 0x30
+#define CHARACTER_WEAPON 0x20
+#define KIND_MELEE 5
+#define KIND_RANGED 6
+#define MELEE_ROW 24
+#define RANGED_ROW 28
+#define MELEE_IDS 1150
+#define RANGED_IDS 354
+#define MODELS 553
+#define NO_TYPE 0xff
+
+/* A weapon's type, by its model; NO_TYPE for none. */
+static u32 weapon_type(u32 kind, u32 id) {
+  u32 model;
+  if (kind == KIND_MELEE && id < MELEE_IDS) model = *(const u16 *)(rf_wardrobe_melee + id * MELEE_ROW);
+  else if (kind == KIND_RANGED && id < RANGED_IDS)
+    model = *(const u16 *)(rf_wardrobe_ranged + id * RANGED_ROW);
+  else return NO_TYPE;
+  return model < MODELS ? rf_wardrobe_model_type[model] : NO_TYPE;
+}
+
+/* Whether a look's weapon `w` is drawn over weapon (kind, id): one of the same type. */
+static int weapon_fits(u32 w, u32 kind, u32 id) {
+  const u32 type = w ? weapon_type(w >> 12, w & 0xfff) : NO_TYPE;
+  return type != NO_TYPE && type == weapon_type(kind, id);
+}
+
+/* A slot's weapon (kind and ID) to a look's weapon `w`, if it fits; whether it did. */
+static int arm(u8 *slot, u32 w) {
+  if (!slot[0] || !weapon_fits(w, slot[1], slot[2] | slot[3] << 8)) return 0;
+  slot[1] = (u8)(w >> 12);
+  slot[2] = (u8)w, slot[3] = (u8)((w & 0xfff) >> 8);
+  return 1;
+}
 
 static const u8 *table(u32 p) {
   switch (p) {
@@ -134,11 +196,14 @@ static int fits(u32 p, u32 id, u32 sex) {
   return id && id < part_ids[p] && *(const u16 *)(table(p) + id * ROW + (sex ? 2 : 0)) != 0;
 }
 
-/* The look worn, or 0. */
+/* The look worn (its parts, then its weapon), or 0. */
 static const u16 *worn(void) {
+  static u16 look[LOOK_WORDS];
   const struct rf_save_data *d = rf_save_data();
   if (!d || !d->wardrobe_worn || d->wardrobe_worn > LOOKS) return 0;
-  return d->wardrobe_looks[d->wardrobe_worn - 1];
+  for (u32 p = 0; p < PARTS; p++) look[p] = d->wardrobe_looks[d->wardrobe_worn - 1][p];
+  look[WEAPON] = d->wardrobe_weapons[d->wardrobe_worn - 1];
+  return look;
 }
 
 static void layer(u8 *to, const u8 *ids, u32 sex, const u16 *look) {
@@ -195,8 +260,8 @@ static void stamp(u8 *record, const u16 *look, u32 sex) {
  * game is online (a hall and its quests), each hunter also says its look on
  * the features' shared socket (net-share.c), in the hall's ad hoc group beside the
  * game's sockets (online play is Whetstone's only, so every peer has it):
- * NET_PORT_SHARED, broadcast, the record's hunter ID and the look as `stamp`
- * packs it, when the look changes and every SAY_EVERY frames for anyone who
+ * NET_PORT_SHARED, broadcast, the record's hunter ID, the look as `stamp`
+ * packs it and its weapon (which the spare bytes have no room for), when the look changes and every SAY_EVERY frames for anyone who
  * joined since. Each look heard is kept by hunter ID and wins over the
  * member lists. A change has the hall respawn that hunter with the lobby's
  * spawn request (which takes an existing unit away first), so their model
@@ -213,6 +278,7 @@ extern const u8 rf_wardrobe_lobby_draw[]; /* the lobby hunter class's draw, in i
 static struct {
   u8 id[PLAYER_ID_BYTES];
   u8 bits[LOOK_BYTES];
+  u16 weapon; /* the look's weapon, as kept in the save */
   u8 used;
   u8 redraw; /* changed: their hunter waits to be respawned */
   u32 at;    /* the frame it was last heard, to forget the oldest when full */
@@ -223,6 +289,7 @@ static int same_id(const u8 *a, const u8 *b) { return rf_same(a, b, PLAYER_ID_BY
 /* A look's 6 bytes (as `stamp` packs them) unpacked; 0 if they say there's none. */
 static int unpack(const u8 *bits, u16 *look) {
   if (!(bits[LOOK_BIT / 8] >> LOOK_BIT % 8 & 1)) return 0;
+  look[WEAPON] = 0; /* not in the spare bytes: said (below) */
   for (u32 p = 0; p < PARTS; p++) {
     look[p] = 0;
     for (u32 i = 0; i < ID_BITS; i++) {
@@ -260,7 +327,10 @@ static int their_look(u8 *record, u16 *look) {
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= record[PLAYER_ID + k];
   if (!known) return 0;
   for (u32 h = 0; h < HEARD; h++) {
-    if (heard[h].used && same_id(heard[h].id, record + PLAYER_ID)) return unpack(heard[h].bits, look);
+    if (!heard[h].used || !same_id(heard[h].id, record + PLAYER_ID)) continue;
+    if (!unpack(heard[h].bits, look)) return 0;
+    look[WEAPON] = heard[h].weapon;
+    return 1;
   }
   u8 *sent = member_record(record + PLAYER_ID);
   return sent && unstamp(sent, look);
@@ -273,7 +343,8 @@ static int their_look(u8 *record, u16 *look) {
  * them in it (ghost-gear.c). `gear` is that copy, here dressed in the look
  * worn: the worn pieces go in their slots (a slot with nothing in it gets
  * the piece's kind, in the order the ghosts' gear reads them: chest, arms,
- * waist, legs, head). Pieces that don't fit `sex` stay as they were.
+ * waist, legs, head). Pieces that don't fit `sex`, and a weapon of another
+ * type, stay as they were.
  */
 #define GEAR_FROM 0x30 /* the record's weapon, where `gear` starts */
 static const u8 part_kinds[PARTS] = {3, 4, 0, 1, 2};
@@ -289,29 +360,48 @@ void rf_wardrobe_dress(u8 *gear, u32 sex) {
     }
     *(u16 *)(slot + 2) = look[p];
   }
+  arm(gear, look[WEAPON]); /* gear starts at the weapon */
 }
 
-/* model(), has_model(players, n, part) and the row byte getter: $a0 players, $a1 n. */
+/* model(), has_model(players, n, part), the row byte getter and the weapon's model(players, n): $a0
+ * players, $a1 n. */
 void rf_hook14(u32 *r) {
   u8 *players = *rf_wardrobe_players;
   if (!players || (u8 *)r[0] != players) return;
   const u32 n = r[1] & 0xff;
   u8 *record = players + PLAYERS_FIRST + n * PLAYER_BYTES;
-  u16 theirs[PARTS];
+  u16 theirs[LOOK_WORDS];
   const u16 *look = n == players[SAVE_HUNTER] ? worn() : their_look(record, theirs) ? theirs : 0;
   if (!look) return;
   const u32 *from = (const u32 *)record;
   u32 *to = (u32 *)shadow_record;
   for (u32 k = 0; k < PLAYER_BYTES / 4; k++) to[k] = from[k];
   layer(shadow_record, record_id, shadow_record[RECORD_SEX], look);
+  arm(shadow_record + RECORD_WEAPON, look[WEAPON]);
   r[0] = (u32)shadow_record - PLAYERS_FIRST - n * PLAYER_BYTES;
 }
 
-/* saved_model(), saved has_model(save, part) and its row byte getter: $a0 the save. */
+/*
+ * saved_model(), saved has_model(save, part) and its row byte getter: $a0 the
+ * save; and the weapon's model by slot (save, slot) and by kind (save, kind,
+ * id), only for the character's weapon slot and the house's weapon change.
+ */
 void rf_hook15(u32 *r) {
   u8 *save = *rf_wardrobe_players;
   if (!save || (u8 *)r[0] != save) return;
   const u16 *look = worn();
+  if (r[1] == (u32)(save + SAVE_FILE + CHARACTER_WEAPON)) {
+    const u32 *from = (const u32 *)r[1];
+    u32 *to = (u32 *)shadow_slot;
+    for (u32 k = 0; k < sizeof shadow_slot / 4; k++) to[k] = from[k];
+    if (look && arm(shadow_slot, look[WEAPON])) r[1] = (u32)shadow_slot;
+    return;
+  }
+  if (r[5] == (u32)rf_wardrobe_change_test || r[5] == (u32)rf_wardrobe_change_load) {
+    if (look && weapon_fits(look[WEAPON], r[1] & 0xff, r[2] & 0xffff))
+      r[1] = look[WEAPON] >> 12, r[2] = look[WEAPON] & 0xfff;
+    return;
+  }
   if (!save[SAVE_HUNTER]) stamp(save + PLAYERS_FIRST, look, save[SAVE_FILE + SAVED_SEX]);
   if (!look) return;
   const u32 *from = (const u32 *)(save + SAVE_FILE);
@@ -330,12 +420,13 @@ struct look_packet {
   u32 magic;
   u8 id[PLAYER_ID_BYTES];
   u8 bits[LOOK_BYTES];
-  u8 pad[2];
+  u16 weapon; /* the look's weapon (0 none); 0 from discs before it, where this was padding */
 };
 
 static u32 seen; /* rf_net_ready's */
 static u32 look_frames;
 static u8 said[LOOK_BYTES];
+static u16 said_weapon;
 static u8 said_any;
 
 static u8 *unit(u32 n) {
@@ -389,7 +480,8 @@ static void redraw(u8 *players) {
 static void say_look(u8 *players, const u8 *own) {
   static struct look_packet out;
   static u8 record[PLAYER_BYTES]; /* static: the pad hook runs on the game's stack */
-  stamp(record, worn(), players[SAVE_FILE + SAVED_SEX]);
+  const u16 *look = worn();
+  stamp(record, look, players[SAVE_FILE + SAVED_SEX]);
   u32 changed = !said_any;
   out.magic = LOOK_MAGIC;
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) out.id[k] = own[PLAYER_ID + k];
@@ -397,11 +489,13 @@ static void say_look(u8 *players, const u8 *own) {
     out.bits[k] = *spare(record, k);
     changed |= out.bits[k] != said[k];
   }
-  out.pad[0] = out.pad[1] = 0;
+  out.weapon = look ? look[WEAPON] : 0;
+  changed |= out.weapon != said_weapon;
   if (!changed && look_frames % SAY_EVERY) return;
   static const u8 everyone[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
   rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, sizeof out);
   for (u32 k = 0; k < LOOK_BYTES; k++) said[k] = out.bits[k];
+  said_weapon = out.weapon;
   said_any = 1;
 }
 
@@ -427,18 +521,22 @@ static void hear(const struct look_packet *in) {
   }
   /* What they're drawn in now: the look last heard, or the one they joined with. */
   u8 was[LOOK_BYTES] = {0};
+  u32 was_weapon = 0; /* a member's record doesn't carry one */
   if (heard[slot].used && same_id(heard[slot].id, in->id)) {
     for (u32 k = 0; k < LOOK_BYTES; k++) was[k] = heard[slot].bits[k];
+    was_weapon = worn_bits(was, LOOK_BIT / 8) ? heard[slot].weapon : 0;
   } else {
     u8 *sent = member_record(in->id);
     for (u32 k = 0; sent && k < LOOK_BYTES; k++) was[k] = *spare(sent, k);
   }
   u32 same = 1;
   for (u32 k = 0; k < LOOK_BYTES; k++) same &= worn_bits(was, k) == worn_bits(in->bits, k);
+  same &= was_weapon == (worn_bits(in->bits, LOOK_BIT / 8) ? in->weapon : 0u);
   heard[slot].at = look_frames;
   if (same && heard[slot].used && same_id(heard[slot].id, in->id)) return;
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) heard[slot].id[k] = in->id[k];
   for (u32 k = 0; k < LOOK_BYTES; k++) heard[slot].bits[k] = in->bits[k];
+  heard[slot].weapon = in->weapon;
   heard[slot].used = 1;
   heard[slot].redraw = !same;
 }
@@ -480,24 +578,42 @@ static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
 static u16 *look_of(u32 k) { return rf_save_data()->wardrobe_looks[k]; }
+static u16 *weapon_of(u32 k) { return &rf_save_data()->wardrobe_weapons[k]; }
 static char *look_name(u32 k) { return rf_save_data()->wardrobe_names[k]; }
 static u32 sex(void) { return save[SAVE_FILE + SAVED_SEX] ? 1 : 0; }
 
+/* Whether a look (its parts, then its weapon) has nothing in it. */
 static int none(const u16 *look) {
-  for (u32 p = 0; p < PARTS; p++)
+  for (u32 p = 0; p < LOOK_WORDS; p++)
     if (look[p]) return 0;
   return 1;
 }
 
-/* The armour worn, as a look (0 for a part with nothing on). */
+/* Look k, its parts then its weapon, into `out`. */
+static const u16 *look_at(u32 k, u16 *out) {
+  for (u32 p = 0; p < PARTS; p++) out[p] = look_of(k)[p];
+  out[WEAPON] = *weapon_of(k);
+  return out;
+}
+
+static int empty(u32 k) {
+  u16 look[LOOK_WORDS];
+  return none(look_at(k, look));
+}
+
+/* The equipment worn, as a look (0 for a part with nothing on, or no weapon held). */
 static void wearing(u16 *out) {
   const u8 *c = save + SAVE_FILE;
   for (u32 p = 0; p < PARTS; p++)
     out[p] = c[saved_id[p] - 2] ? *(const u16 *)(c + saved_id[p]) : 0;
+  const u8 *w = c + CHARACTER_WEAPON;
+  out[WEAPON] = w[0] && (w[1] == KIND_MELEE || w[1] == KIND_RANGED)
+                    ? (u16)(w[1] << 12 | ((w[2] | w[3] << 8) & 0xfff))
+                    : 0;
 }
 
 static int nothing_worn(void) {
-  u16 look[PARTS];
+  u16 look[LOOK_WORDS];
   wearing(look);
   return none(look);
 }
@@ -541,7 +657,10 @@ static void wear(u32 k) {
 }
 
 static void register_look(u32 k) {
-  wearing(look_of(k));
+  u16 look[LOOK_WORDS];
+  wearing(look);
+  for (u32 p = 0; p < PARTS; p++) look_of(k)[p] = look[p];
+  *weapon_of(k) = look[WEAPON];
   if (rf_save_data()->wardrobe_worn == k + 1) pending = 1;
   say(k, "~C03", "Registered.");
   rf_play_sound(SOUND_MOVED);
@@ -550,6 +669,7 @@ static void register_look(u32 k) {
 static void delete_look(u32 k) {
   struct rf_save_data *d = rf_save_data();
   for (u32 p = 0; p < PARTS; p++) look_of(k)[p] = 0;
+  *weapon_of(k) = 0;
   say(k, "~C03", "Deleted.");
   look_name(k)[0] = 0;
   if (d->wardrobe_worn == k + 1) d->wardrobe_worn = 0, pending = 1;
@@ -573,7 +693,7 @@ static void naming(void) {
   rf_play_sound(SOUND_MOVED);
 }
 
-static const char nothing_on[] = "~C02No armor is worn.~C00";
+static const char nothing_on[] = "~C02Nothing is worn.~C00";
 
 static void refuse(const char *why) {
   message = why;
@@ -625,15 +745,15 @@ static u32 run(u8 *q, u32 b) {
     message = 0;
     rf_play_sound(SOUND_MOVE);
   } else if (b & confirm) {
-    if (!none(look_of(cursor))) wear(cursor);
+    if (!empty(cursor)) wear(cursor);
     else if (nothing_worn()) refuse(nothing_on);
     else ask(ASK_REGISTER);
   } else if (b & RF_BUTTON_TRIANGLE) {
     if (nothing_worn()) refuse(nothing_on);
-    else if (!none(look_of(cursor))) ask(ASK_REGISTER);
+    else if (!empty(cursor)) ask(ASK_REGISTER);
     else register_look(cursor);
   } else if (b & RF_BUTTON_SQUARE) {
-    if (!none(look_of(cursor))) ask(ASK_DELETE);
+    if (!empty(cursor)) ask(ASK_DELETE);
     else rf_play_sound(SOUND_REFUSED);
   } else if (b & RF_BUTTON_SELECT) {
     message = 0;
@@ -655,8 +775,8 @@ static u32 run(u8 *q, u32 b) {
 #define HELP_Y(top) ((top) + LINE * (LOOKS + 1) + 0x10 + 4)
 #define PIECES_X 180
 #define PIECES_W 292
-#define PIECES_H (LINE * (PARTS + 1) + 0x10)
-#define PART_W (6 * ADVANCE)
+#define PIECES_H (LINE * (LOOK_WORDS + 1) + 0x10)
+#define PART_W (7 * ADVANCE)
 #define PIECE_COLUMNS 32
 
 /* Their tops follow the list's (draw). */
@@ -678,8 +798,8 @@ static char help[160];
 #define CONFIRM_ICON '1'
 #define BACK_ICON '0'
 static char hints[] = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name";
-static char ask_register[] = "Register the armor\nyou wear as this\nlook?\n~B01Yes  ~B00No";
-static char ask_replace[] = "Replace this look\nwith the armor\nyou wear?\n~B01Yes  ~B00No";
+static char ask_register[] = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
+static char ask_replace[] = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
 static char ask_delete[] = "Delete this look?\n\n\n~B01Yes  ~B00No";
 static const char empty_look[] = "~C10Empty~C00";
 static const char worn_mark[] = "~C03Worn~C00";
@@ -722,20 +842,41 @@ static void draw(void) {
   rf_list_window(hud, LIST_X, top, LIST_W, LOOKS, LOOKS, list_names, title, cursor);
   for (u32 k = 0; k < LOOKS; k++) {
     const u32 y = (top + 0x19 + k * LINE);
-    if (none(look_of(k))) print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, y, empty_look);
+    if (empty(k)) print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, y, empty_look);
     else if (on == k + 1) print(printer, LIST_X + LIST_W - 8 - 4 * ADVANCE, y, worn_mark);
   }
 
-  /* The highlighted look's pieces, a part a line from the head down; one the hunter's sex can't
-   * wear in grey. */
+  /* The highlighted look's weapon, then its pieces, a part a line from the head down; a weapon of
+   * another type than the one held, or a piece the hunter's sex can't wear, in grey. */
   char *t = name_of(rf_copy(pieces_title, "~C05"), cursor);
   if (on == cursor + 1) t = rf_copy(t, " ~C03(Worn)");
   *rf_copy(t, "~C00") = 0;
   rf_draw_window(hud, &pieces_rect, pieces_title, ALPHA);
   const u16 *look = look_of(cursor);
+  {
+    const u32 w = *weapon_of(cursor), kind = w >> 12, id = w & 0xfff;
+    const u32 y = top + 9 + LINE;
+    print(printer, PIECES_X + 8, y, "Weapon");
+    char *s = piece;
+    if (!w) {
+      s = rf_copy(s, "~C10-~C00");
+    } else if (weapon_type(kind, id) == NO_TYPE) {
+      s = rf_copy(s, "~C10?~C00"); /* not a weapon: a damaged save */
+    } else {
+      const u8 *getter = kind == KIND_MELEE ? rf_wardrobe_melee_name : rf_wardrobe_ranged_name;
+      const char *n = ((const char *(*)(u8 *, u32))getter)(save, id);
+      const u8 *held = save + SAVE_FILE + CHARACTER_WEAPON;
+      const int grey = !held[0] || !weapon_fits(w, held[1], held[2] | held[3] << 8);
+      if (grey) s = rf_copy(s, "~C10");
+      s = cut(s, n ? n : "?", PIECE_COLUMNS);
+      if (grey) s = rf_copy(s, "~C00");
+    }
+    *s = 0;
+    print(printer, PIECES_X + 8 + PART_W, y, piece);
+  }
   for (u32 line = 0; line < PARTS; line++) {
     const u32 p = shown_parts[line];
-    const u32 y = top + 9 + LINE * (1 + line);
+    const u32 y = top + 9 + LINE * (2 + line);
     print(printer, PIECES_X + 8, y, part_names[p]);
     char *s = piece;
     if (!look[p]) {
@@ -755,7 +896,7 @@ static void draw(void) {
 
   const char *text = hints;
   if (view == ASK_DELETE) text = ask_delete;
-  else if (view == ASK_REGISTER) text = none(look) ? ask_register : ask_replace;
+  else if (view == ASK_REGISTER) text = empty(cursor) ? ask_register : ask_replace;
   else if (message) {
     char *p = rf_copy(help, hints);
     *p++ = '\n';
