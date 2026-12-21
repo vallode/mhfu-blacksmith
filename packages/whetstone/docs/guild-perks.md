@@ -310,7 +310,7 @@ Sticky Paws, Cat Burglar, Blast Paws, Big Barrel, Watchful Eye and Second Comrad
 | Cat Burglar        | Comrade level 16, HR 4            |       39,000 | The comrade steals, its chance doubled, up to 90%                |
 | Blast Paws         | Comrade level 10                  |        1,500 | The comrade's bombs hit harder                                   |
 | Big Barrel         | Comrade level 12                  |        6,000 | The comrade's small bombs sometimes come out large               |
-| Watchful Eye       | Comrade level 10                  |        6,000 | A health line under the comrade's name plate                     |
+| Watchful Eye       | Comrade level 10                  |        6,000 | A health line under each comrade's name plate                    |
 | Second Comrade     | Comrade level 12, Village 6 stars |       78,000 | Two comrades come on quests                                      |
 
 The chef route changes the Kitchen. The game rolls each working chef once
@@ -780,8 +780,8 @@ place, and No Comrade sends both home. The box over the list names both, and
 the windows under it sit a line lower. Both fight, and both gain XP,
 points, Fondness and the skills the quest's monsters teach. The items a
 Comrade brings back are the first one's (the one higher in the roster), as
-is anything else that reads "the Comrade", such as Watchful Eye's health
-line and Rob 'em Blind. Without the perk, or with it refunded, the game
+is anything else that reads "the Comrade", such as Rob 'em Blind (Watchful
+Eye draws a health line under each Comrade's name plate). Without the perk, or with it refunded, the game
 takes its one Comrade, and the list leaves only the first of two marked.
 It's blob code (`blob/two-comrades.c`), linked with the perks.
 

@@ -139,10 +139,17 @@ function quest({ found = true, units = true, monsterHp }: QuestOptions = {}) {
   g.init();
   /** Watchful Eye, by its bit in felyne_perks (`blob/perks-felyne.c`). */
   const watchful = () => cpu.setU32(saved("felyne_perks"), (1 << 25) >>> 0);
-  /** The comrade in the units table's slot 1: a Felyne, active, with health. */
-  const comrade = ({ hp = 65, max = 130, species = 0x0c, active = true, present = true } = {}) => {
-    const c = 0x09b50000;
-    cpu.setU32(UNITS + 0xc + 4, present ? c : 0);
+  /** The comrade in the units table's `slot` (1, or 2 with Second Comrade): a Felyne, active, with health. */
+  const comrade = ({
+    hp = 65,
+    max = 130,
+    species = 0x0c,
+    active = true,
+    present = true,
+    slot = 1,
+  } = {}) => {
+    const c = 0x09b50000 + (slot - 1) * 0x1000;
+    cpu.setU32(UNITS + 0xc + 4 * slot, present ? c : 0);
     cpu.setU8(c + 0x1e8, species);
     cpu.setU8(c + 0x4, active ? 1 : 0);
     cpu.setU16(c + 0x2e4, hp);
@@ -179,7 +186,18 @@ function quest({ found = true, units = true, monsterHp }: QuestOptions = {}) {
     assert.equal(cpu.call(hooks.stubs[0]!, [HUD]), 0x5678, "the gauges' result is passed back");
     return draws.map((d) => ({ ...d }));
   };
-  return { cpu, own, watchful, comrade, monster, record, frame, draws };
+  /**
+   * The game's name plates: the party's places are the units table's slots, the hunter's own
+   * place 0, and `hunters` online players' units in the places after it (before the comrades').
+   */
+  const plates = () => {
+    const save = 0x09300000;
+    const players = 0x09310000;
+    cpu.setU32(EXTERNS.rf_party_save, save);
+    cpu.setU32(EXTERNS.rf_party_players, players);
+    cpu.native.set(EXTERNS.rf_party_unit, () => cpu.u32(UNITS + 0xc + 4 * cpu.reg[5]!));
+  };
+  return { cpu, own, watchful, comrade, monster, record, frame, draws, plates };
 }
 
 test("an owned Vitals draws its monster's gauge under the name plate", () => {
@@ -290,6 +308,72 @@ test("Watchful Eye draws a green line the width of the comrade's plate, and mons
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN);
   assert.deepEqual(rows(q.frame()), [95], "the monster's gauge 4 pixels lower");
+});
+
+test("Watchful Eye gives each of two comrades a line under its own name plate", () => {
+  for (const withPlates of [false, true]) {
+    const q = quest();
+    if (withPlates) q.plates();
+    q.watchful();
+    q.comrade({ hp: 96, max: 96 });
+    q.comrade({ hp: 96, max: 96, slot: 2 });
+    q.frame();
+    q.comrade({ hp: 48, max: 96, slot: 2 });
+    const second = (w: number, colour: number[]) => ({ ...line(w, colour), y: 112 });
+    assert.deepEqual(
+      q.frame(),
+      [line(96, GREEN), second(96, RED), second(95, GREEN)],
+      `${withPlates ? "the game's plates" : "no plate code"}: the second is the third plate's`,
+    );
+    q.own("Rathian Vitals");
+    q.monster(0, RATHIAN);
+    const frame = q.frame();
+    assert.deepEqual(rows(frame), [115], "the monster's gauge under the lowest line");
+    q.comrade({ present: false, slot: 2 });
+    q.frame();
+    assert.deepEqual(rows(q.frame()), [95], "back under the one line when the second goes home");
+  }
+});
+
+test("Watchful Eye puts a second comrade's line under the plate it has, by the plates the game draws", () => {
+  const q = quest();
+  q.plates();
+  q.watchful();
+  q.comrade({ hp: 96, max: 96, slot: 2 });
+  assert.deepEqual(
+    q.frame(),
+    [{ ...line(96, GREEN), y: 92 }],
+    "no first comrade: the second plate",
+  );
+  // Another hunter in place 1 takes the second plate, so the comrade in slot 2 is the third.
+  const other = 0x09320000;
+  q.cpu.setU32(UNITS + 0xc + 4, other);
+  q.cpu.setU32(other + 4, 1);
+  q.cpu.setU8(0x09300000 + 0x30 + 0x8c, 1);
+  assert.deepEqual(q.frame(), [{ ...line(96, GREEN), y: 112 }]);
+});
+
+test("Watchful Eye tracks each comrade's health on its own", () => {
+  const q = quest();
+  q.watchful();
+  q.comrade({ hp: 96, max: 96 });
+  q.comrade({ hp: 96, max: 96, slot: 2 });
+  q.frame();
+  q.comrade({ hp: 48, max: 96, slot: 2 });
+  const f = q.frame();
+  assert.deepEqual(
+    f.filter((d) => d.y === 92),
+    [line(96, GREEN)],
+    "the first's is untouched",
+  );
+  assert.deepEqual(
+    f.filter((d) => d.y === 112),
+    [
+      { ...line(96, RED), y: 112 },
+      { ...line(95, GREEN), y: 112 },
+    ],
+    "the second's slides",
+  );
 });
 
 test("online, the Vitals gauges go under the other hunters' name plates, a plate lower for each", () => {
