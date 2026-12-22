@@ -39,6 +39,9 @@ extern const u8 rf_pact_dry_site[];
 /* Dry: where the red bar's refill calls add_health return to, the heals it lets through (rf_hook13) */
 extern const u8 rf_pact_refill[];
 extern const u8 rf_pact_refill_more[];
+/* Glass (src/patches/pact.ts, findDrain): the health drain (heat, poison, lava), or 0 where it isn't found */
+__attribute__((weak)) extern const u8 rf_pact_drain[]; /* weak, so a 0 reads as none */
+#define DRAIN_RETURN 0x54 /* where its call of add_health returns to, from its start */
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
 /*
@@ -742,6 +745,7 @@ static u32 rapid_was;         /* and what they were */
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
+static u8 *glass_hunter;    /* Glass: the hunter heat (drain_call) and bombs (rf_hook13) don't hurt, else 0 */
 #define COMRADE_SLOTS 3
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */

@@ -279,6 +279,7 @@ static void forget(void) {
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   dry = 0;
   dry_hunter = 0;
+  glass_hunter = 0;
   curse = NO_CURSE;
   uncurse();
   gathers = 0;
