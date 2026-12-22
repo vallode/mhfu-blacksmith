@@ -95,6 +95,7 @@ export const EXTERNS = {
   rf_pact_ge_list: 0x08a70200,
   rf_pact_scene_draw: 0x0884bb58,
   rf_pact_map_test: 0x08844578,
+  rf_pact_hud_off_set: 0x0883f8b4, // Blind's: called right after the HUD update decides if the HUD shows (EU)
   // menu.c's, never called: there when the START menu's calls are.
   rf_menu_settings: 0x08a70100,
 };
