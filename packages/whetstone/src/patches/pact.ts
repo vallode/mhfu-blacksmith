@@ -150,6 +150,7 @@ import {
   jTo,
   jumpTarget,
   luiLwAddress,
+  maskCall,
   masked,
   maskImmediates,
   maskWord,
@@ -466,6 +467,32 @@ const NO_CLOAK = {
   rf_pact_scene_draw: 1,
   rf_pact_map_test: 1,
 };
+
+/**
+ * The HUD update's step that sets the HUD off this frame (EU 0x0883F580):
+ * hud `+0x5DB` is `+0x5DC`, the Options' switch, unless the hunter's `+0x614`
+ * bit 0 is set (L held, picking an item), when it stays 0. Then a countdown
+ * (hud `+0x577`), and `jal` (its target 0 here) with the HUD.
+ */
+export const HUD_OFF_WORDS = [
+  0x8e220530, 0x8c420614, 0x30420001, 0x0002102b, 0x54400004, 0x92220577, 0x922205dc, 0xa22205db,
+  0x92220577, 0x50400004, 0x02202021, 0x2442ffff, 0xa2220577, 0x02202021, 0x0c000000, 0x00000000,
+] as const;
+const HUD_OFF_CALL = 14;
+
+/**
+ * Blind's hook 8 call: the one right after the HUD update decides whether
+ * the HUD shows this frame, before it draws any of it.
+ */
+export function findBlindSite(vanillaEboot: Buffer): LoaderCall | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const [at] = findUnique(vanillaEboot, segment, [HUD_OFF_WORDS], maskCall);
+  if (at == null) return "this EBOOT's HUD update doesn't match";
+  const call = at + HUD_OFF_CALL * 4;
+  const word = vanillaEboot.readUInt32LE(segment.offset + call - segment.vaddr);
+  return { call, target: jumpTarget(word, call) };
+}
 
 /** The blob's externs for the pact (and the monster boosts it uses), or why they can't be found. */
 export function findPactExterns(
@@ -866,6 +893,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const cloak = findCloakSites(game.eboot!);
       if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
       const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
+      // Blind with L held; without it, Blind is still offered, and L shows the HUD.
+      const blind = findBlindSite(game.eboot!);
+      if (typeof blind === "string")
+        reports.push(notApplied("Hunter's Pact Blind while L is held", blind));
       // The game's spawn, which lets the Added monster and Infested's small monsters out; without it, neither is offered.
       const spawn = findSpawn(game);
       data.rf_pact_spawn_fn = encodeOptionalFn(typeof spawn === "string" ? null : spawn);
@@ -910,6 +941,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
           ...(typeof dry === "string" ? NO_DRY : dry.externs),
+          rf_pact_hud_off_set: typeof blind === "string" ? 1 : blind.target,
         },
         data,
         ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),
@@ -918,6 +950,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         ...((units !== null ||
           typeof dry !== "string" ||
           cloakCalls.length > 0 ||
+          typeof blind !== "string" ||
           typeof added !== "string" ||
           typeof rest !== "string" ||
           villageCall.length > 0) && {
@@ -925,6 +958,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
             ...(units !== null ? [despawn!] : []),
             ...(typeof dry !== "string" ? dry.calls : []),
             ...cloakCalls,
+            ...(typeof blind !== "string" ? [blind] : []),
             ...(typeof added !== "string" ? added.calls : []),
             ...(typeof rest !== "string" ? rest.calls : []),
             ...villageCall,
