@@ -1,5 +1,5 @@
 /**
- * /playtest and /color: which roles they give and take, and what they say.
+ * /color: which roles it gives and takes, and what it says.
  * Discord's API is a stub that records what the bot asks of it.
  */
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ import {
   type Interaction,
   type MessageData,
 } from "../src/discord.js";
-import { COLOR_ROLES, PLAYTEST_ROLE } from "../src/roles.js";
+import { COLOR_ROLES } from "../src/roles.js";
 import { call, context, interaction } from "./helpers.js";
 
 const GUILD = "100";
@@ -48,7 +48,7 @@ interface Stub {
   since?: string;
 }
 
-const ROLES = [PLAYTEST_ROLE, ...COLOR_ROLES.values()].map((id) => ({ id, permissions: "0" }));
+const ROLES = [...COLOR_ROLES.values()].map((id) => ({ id, permissions: "0" }));
 
 function command(name: string, has: string[] = [], color?: string): Interaction {
   const options = color ? [{ name: "color", type: 3, value: color }] : [];
@@ -147,20 +147,6 @@ async function refused(body: Interaction, why: RegExp, env = ENV) {
   assert.equal(data.flags, EPHEMERAL);
 }
 
-describe("/playtest", () => {
-  it("gives the playtest queue role, and leaves colors alone", async () => {
-    const r = await run(command("playtest", [RED]));
-    assert.deepEqual(r.changes, [`PUT ${PLAYTEST_ROLE}`]);
-    assert.ok(r.said.startsWith(`You now have <@&${PLAYTEST_ROLE}>.`));
-  });
-
-  it("takes it off who has it", async () => {
-    const r = await run(command("playtest", [PLAYTEST_ROLE]));
-    assert.deepEqual(r.changes, [`DELETE ${PLAYTEST_ROLE}`]);
-    assert.equal(r.said, `You no longer have <@&${PLAYTEST_ROLE}>.`);
-  });
-});
-
 describe("/color", () => {
   it("offers each color it has a role for", async () => {
     const color = COMMANDS.find((c) => c.name === "color");
@@ -177,7 +163,7 @@ describe("/color", () => {
   });
 
   it("replaces the color they have, and no other role", async () => {
-    const r = await run(command("color", [PLAYTEST_ROLE, RED, "7"], "blue"));
+    const r = await run(command("color", [RED, "7"], "blue"));
     assert.deepEqual(r.changes, [`PUT ${BLUE}`, `DELETE ${RED}`]);
     assert.ok(r.said.startsWith(`You now have <@&${BLUE}>.`));
   });
@@ -253,11 +239,10 @@ describe("/color's limit", () => {
     assert.match(await off(), /You no longer have/);
   });
 
-  it("is each user's own, and not /playtest's", async () => {
+  it("is each user's own", async () => {
     const { limiter, users } = colorLimiter();
     for (let i = 0; i < 3; i++) await run(command("color", [], "red"), { limiter });
     assert.match((await run(command("color", [], "red"), { limiter })).said, LIMITED);
-    assert.match((await run(command("playtest"), { limiter })).said, /You now have/);
     assert.deepEqual([...users.keys()], ["42"]);
     const other = limiter.get(limiter.idFromName("43"));
     const taken = await (await other.fetch("https://color-limiter/take")).json();
@@ -334,12 +319,15 @@ describe("/color's limit", () => {
 
 describe("role commands", () => {
   it("need a server and the bot's token", async () => {
-    await refused({ ...command("playtest"), guild_id: undefined }, /only works in a server/);
-    await refused(command("playtest"), /token isn't set/, {} as typeof ENV);
+    await refused(
+      { ...command("color", [], "red"), guild_id: undefined },
+      /only works in a server/,
+    );
+    await refused(command("color", [], "red"), /token isn't set/, {} as typeof ENV);
   });
 
   it("say what went wrong", async () => {
-    const said = async (stub: Stub) => (await run(command("playtest"), stub)).said;
+    const said = async (stub: Stub) => (await run(command("color", [], "red"), stub)).said;
     assert.match(await said({ status: 404, code: 10011 }), /doesn't have that role/);
     assert.match(await said({ readStatus: 404, code: 10004 }), /Invite me/);
     assert.match(await said({ readStatus: 403, code: 50001 }), /Invite me/);
@@ -351,33 +339,33 @@ describe("role commands", () => {
 
   it("check what a change that got no answer did", async () => {
     const said = async (stub: Stub, has?: string[]) =>
-      (await run(command("playtest", has), stub)).said;
+      (await run(command("color", has, "red"), stub)).said;
     assert.match(await said({ silent: "made" }), /You now have/);
-    assert.match(await said({ silent: "made" }, [PLAYTEST_ROLE]), /You no longer have/);
+    assert.match(await said({ silent: "made" }, [RED]), /You no longer have/);
     assert.match(await said({ silent: "lost" }), /Try again/);
     assert.match(await said({ silent: "down" }), /can't tell/);
   });
 
   it("give nothing in a server without the roles", async () => {
-    const r = await run(command("playtest"), { roles: [{ id: GUILD, permissions: "0" }] });
+    const r = await run(command("color", [], "red"), { roles: [{ id: GUILD, permissions: "0" }] });
     assert.deepEqual(r.changes, []);
     assert.match(r.said, /doesn't have that role/);
   });
 
   it("don't give a role that has moderator permissions", async () => {
-    const roles = [{ id: PLAYTEST_ROLE, permissions: String(1 << 13) }]; // Manage Messages
-    const r = await run(command("playtest"), { roles });
+    const roles = [{ id: RED, permissions: String(1 << 13) }]; // Manage Messages
+    const r = await run(command("color", [], "red"), { roles });
     assert.deepEqual(r.changes, []);
     assert.match(r.said, /moderator permissions/);
   });
 
   it("wait out a rate limit", async () => {
-    const r = await run(command("playtest"), { limited: 2 });
+    const r = await run(command("color", [], "red"), { limited: 2 });
     assert.equal(r.changes.length, 1);
     assert.match(r.said, /You now have/);
   });
 
   it("send the answer again when it beat the deferred reply", async () => {
-    assert.match((await run(command("playtest"), { lateReply: 1 })).said, /You now have/);
+    assert.match((await run(command("color", [], "red"), { lateReply: 1 })).said, /You now have/);
   });
 });

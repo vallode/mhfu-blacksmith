@@ -10,8 +10,8 @@
  * - a press of a monster reply's tab buttons, or a pick from its rank menu,
  *   by editing that reply (or, for someone other than who asked, with a
  *   copy only they see);
- * - /playtest and /color by giving or taking a role, in a deferred reply
- *   (roles.ts), /color a few times an hour for each user (COLOR_LIMITER);
+ * - /color by giving or taking a role, in a deferred reply (roles.ts), a few
+ *   times an hour for each user (COLOR_LIMITER);
  * - /link, the status message's Link my hunter button and /unlink, through
  *   the ad hoc server's signed API (link.ts);
  * - /leaderboard, /stats and its name button, through the same API
@@ -65,7 +65,7 @@ import type { BotIndex } from "./types.js";
 export interface Env extends LiveRolesEnv {
   /** The application's public key (Developer Portal > General Information), hex. */
   DISCORD_PUBLIC_KEY: string;
-  /** The bot's token, a secret: /playtest, /color, /bug, the status message and live roles need it. */
+  /** The bot's token, a secret: /color, /bug, the status message and live roles need it. */
   DISCORD_BOT_TOKEN?: string;
   SITE_URL?: string;
   /** Where embed images come from, if not SITE_URL: a local test's tunnel. */
