@@ -345,7 +345,9 @@ does) and goes on to the rewards. The menu opens on it, and a strip in the botto
 left corner says "START End Quest": the item bar's name strip (HUD sprites 33, 34
 and 35, as under the item's name), level with it and as far in from the edge, as
 wide as its words need, with them at the item's name's size (glyph 14) and height,
-and no time. Online, End Quest takes
+and no time. It shrinks with HUD size towards its corner, and goes to the
+screen's side and bottom with HUD width and HUD at edges, as the item bar does
+(`rf_ratio_corner`, `blob/ratio.c`). Online, End Quest takes
 that hunter to the rewards at once, as in the newer games; the others hunt on
 until they choose it or their two minutes run out. It's on every disc with
 the START menu entry, with no option; without the entry, the wait is the game's.

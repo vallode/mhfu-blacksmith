@@ -255,7 +255,9 @@ towards the part's own corner, (8, 8) and (472, 260).
   item bar. Left out, it stayed at full size beside a smaller list.
 - Features that draw on the HUD hook are inside the panel's call. The monster
   health, Vitals and comrade gauges sit under the name plate, so they shrink
-  with it. Damage numbers and the quest end's prompt wrap themselves in
+  with it. The quest end's prompt is a part of its own
+  (`rf_ratio_corner`): it shrinks towards the bottom left corner, (8, 260), as
+  the item bar does towards the other. Damage numbers wrap themselves in
   `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and the target
   mark, the gathering cue and the hitboxes are covered by `rf_ratio_about`
   and `rf_ratio_hold`.
@@ -572,7 +574,9 @@ towards the part's own corner, (8, 8) and (472, 260).
   item bar. Left out, it stayed at full size beside a smaller list.
 - Features that draw on the HUD hook are inside the panel's call. The monster
   health, Vitals and comrade gauges sit under the name plate, so they shrink
-  with it. Damage numbers and the quest end's prompt wrap themselves in
+  with it. The quest end's prompt is a part of its own
+  (`rf_ratio_corner`): it shrinks towards the bottom left corner, (8, 260), as
+  the item bar does towards the other. Damage numbers wrap themselves in
   `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and the target
   mark, the gathering cue and the hitboxes are covered by `rf_ratio_about`
   and `rf_ratio_hold`.

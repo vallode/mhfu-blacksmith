@@ -43,8 +43,11 @@ import {
   jumpTarget,
   op,
   segmentWordsOr0,
+  type Segment,
 } from "./mips.js";
-import { findSoundExterns } from "./send-all.js";
+import { findBoxStock } from "./combine.js";
+import { findItemName } from "./game-sites.js";
+import { findBoxCalls, findSoundExterns } from "./send-all.js";
 
 /**
  * The chefs' and Comrades' names over their heads, coloured by level: the function that reads
@@ -307,6 +310,22 @@ const SOUND_AT_ONE_WORD = 0x3c023f80; // lui v0, 0x3f80
 const SOUND_AT_CHECK = 0xf8;
 const SOUND_CHECK = 0x78;
 
+/**
+ * The Item Box calls a part found in the dish takes (`rf_can_store`, `rf_can_store_object`,
+ * `rf_add_to_box`, `rf_item_seen`, `rf_box_count`) and the item names (`rf_item_name`), as Send All,
+ * Combine and Harvest All find them; all 0 where they can't be, and the cook-off finds no parts.
+ */
+function findPartExterns(game: GameData, segment: Segment): Record<string, number> {
+  const box = findBoxCalls(game.eboot!, segment);
+  const name = findItemName(game.eboot!, segment);
+  const count = findBoxStock(game.lobbyTask)?.count;
+  if (typeof box !== "string" && name !== null && count !== undefined) {
+    return { ...box, rf_item_name: name, rf_box_count: count };
+  }
+  const none = ["rf_can_store", "rf_can_store_object", "rf_add_to_box", "rf_item_seen"];
+  return Object.fromEntries([...none, "rf_item_name", "rf_box_count"].map((k) => [k, 0]));
+}
+
 export function prepareChefDuel(
   game: GameData,
   sites: HookSites,
@@ -381,6 +400,7 @@ export function prepareChefDuel(
       rf_duel_test: test === "kitchen" ? 2 : test ? 1 : 0,
       rf_game_task: game.gameTask.ovl.loadBase,
       ...music,
+      ...findPartExterns(game, segment),
     },
     calls: [
       ...board.calls,
@@ -400,7 +420,7 @@ export const chefDuelObjects = () => decodeObjects(CHEF_DUEL_OBJECTS);
 export const chefDuelReport = (): Report => ({
   title: "Chef cook-off",
   notes: [
-    "The Felyne Kitchen's board has a Cook-off row above BBQ Service once the Village's 3★ urgent quest is cleared. Pick one of your chefs to take on a rival chef on the kitchen's stove, to the kitchen's cooking music, three whisks each. The rival serves a dish of two ingredients: beat its power with a card, make a real Attack or Defense meal with one of them (Order up!), or call out a bad recipe (Nya-bjection!). The turn's loser drops a whisk. Your chef earns experience, more for a win. After a cook-off, the row opens again once you sleep in your House's bed or a quest ends.",
+    "The Felyne Kitchen's board has a Cook-off row above BBQ Service once the Village's 3★ urgent quest is cleared. Pick one of your chefs to take on a rival chef on the kitchen's stove, to the kitchen's cooking music, three whisks each. The rival serves a dish of two ingredients: beat its power with a card, make a real Attack or Defense meal with one of them (Order up!), or call out a bad recipe (Nya-bjection!). The turn's loser drops a whisk. Your chef earns experience, more for a win, and one win in four finds a rare part of a monster from your last five hunts in the dish, one your Item Box holds fewer than two of, sent there. After a cook-off, the row opens again once you sleep in your House's bed or a quest ends.",
   ],
   lines: [],
   summary: "Chef cook-off: a card duel against a rival chef from the Kitchen Board, for experience",

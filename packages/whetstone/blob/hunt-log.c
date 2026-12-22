@@ -110,6 +110,11 @@ const struct hunt_class *rf_hunts_class(u32 c) {
 
 const struct hunt_monster *rf_hunts_monster(u32 em) { return &totals->monsters[em]; }
 
+const struct hunt_record *rf_hunts_recent(u32 back) {
+  if (!totals || back >= HUNT_LOG || back >= totals->count) return 0;
+  return record(totals->count - back);
+}
+
 static u16 capped(u32 n) { return (u16)(n > 0xffff ? 0xffff : n); }
 static u8 byte(u32 n) { return (u8)(n > 0xff ? 0xff : n); }
 static void add_half(u16 *to, u32 n) { *to = capped(*to + n); }
@@ -171,7 +176,7 @@ void rf_hunts_add(const struct hunt *h) {
     }
     kinds++;
   }
-  r->flags = h->lent ? HUNT_LENT : 0;
+  r->flags = (h->lent ? HUNT_LENT : 0) | (u32)h->rank << HUNT_RANK_SHIFT;
   r->slain = byte(slain);
   r->captured = byte(captured);
   r->damage = h->v[S_DAMAGE];

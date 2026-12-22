@@ -608,7 +608,7 @@ static void turn(const struct place *to) {
   shift_x = rounded((float)(home_x - MIDDLE_X) * (back_x - 1.0f));
 }
 
-static struct place outer; /* how rf_ratio_middle or rf_ratio_full found it */
+static struct place outer; /* how rf_ratio_middle, rf_ratio_full or rf_ratio_corner found it */
 
 void rf_ratio_middle(void) {
   outer = at;
@@ -848,7 +848,7 @@ static u32 width_choice(void) {
  * size's setting, the side it goes towards, and a box round where the game
  * draws it, for the width's panel to show.
  */
-enum { PANEL, MAP, ITEMS, REST, AMMO };
+enum { PANEL, MAP, ITEMS, CORNER, REST, AMMO };
 static const struct {
   signed char edge, side;
   s16 x, y;
@@ -858,7 +858,26 @@ static const struct {
     [PANEL] = {TOP, LEFT, 8, 8, hud_size, 8, 6, 200, 46},
     [MAP] = {TOP, RIGHT, 468, 32, map_size, 316, 32, 468, 184}, /* drawn 152 x 152 at (316, 32) */
     [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 384, 222, 472, 260},
+    /* Ours, across from the item bar (rf_ratio_corner): not always there, so not in the width's panel. */
+    [CORNER] = {BOTTOM, LEFT, 8, 260, hud_size, 0, 0, 0, 0},
 };
+
+/* How one of the HUD's parts is placed, by the settings. */
+static void part_place(u32 part, struct place *p) {
+  p->edge = edges_on() ? parts[part].edge : MIDDLE;
+  p->side = parts[part].side;
+  p->part = p->fixed = 1;
+  p->size = sizes[parts[part].size()];
+  p->x = parts[part].x;
+  p->y = parts[part].y;
+}
+
+void rf_ratio_corner(void) {
+  struct place corner;
+  part_place(CORNER, &corner);
+  outer = at;
+  turn(&corner);
+}
 
 static void pin(u8 *arg) {
   /* The panel, the minimap's two, the item bar, the names, the scope, the ammo's two, the item bar's cursor. */
@@ -871,14 +890,7 @@ static void pin(u8 *arg) {
   u32 part = calls[k];
   /* The gunner's loaded shots: in the panel, or mid-screen in the scope. */
   if (part == AMMO) part = ((const signed char *)m->args[0])[HUD_SCOPE] ? PANEL : REST;
-  if (part != REST) {
-    if (edges_on()) next.edge = parts[part].edge;
-    next.size = sizes[parts[part].size()];
-    next.x = parts[part].x;
-    next.y = parts[part].y;
-    next.side = parts[part].side;
-    next.part = 1;
-  }
+  if (part != REST) part_place(part, &next);
   next.fixed = 1;
   turn(&next);
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);

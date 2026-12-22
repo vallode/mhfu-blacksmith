@@ -905,8 +905,10 @@ __attribute__((weak)) void rf_reward_tint(u8 *hud, const struct rf_reward_grid *
  * What's drawn from the HUD hook shrinks with the hunter's panel (hud.size),
  * as a gauge under it should. What sits elsewhere keeps its size inside
  * rf_ratio_about, rf_ratio_hold or rf_ratio_middle, or, where it only isn't
- * part of the panel, between rf_ratio_full and rf_ratio_middle_done. Text
- * needs one of the last two.
+ * part of the panel, between rf_ratio_full and rf_ratio_middle_done. What
+ * sits in the bottom left corner is placed and sized as the item bar in the
+ * other one between rf_ratio_corner and rf_ratio_middle_done. Text needs one
+ * of the last three.
  */
 #ifdef __mips_hard_float
 __attribute__((weak)) void rf_ratio_set(float factor);
@@ -917,6 +919,7 @@ __attribute__((weak)) void rf_ratio_done(void);
 __attribute__((weak)) void rf_ratio_out(s32 *x, s32 *y);
 __attribute__((weak)) void rf_ratio_middle(void);
 __attribute__((weak)) void rf_ratio_full(void);
+__attribute__((weak)) void rf_ratio_corner(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
 /*
  * On a wider screen with HUD width, a menu's windows go out towards the

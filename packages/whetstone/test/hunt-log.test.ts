@@ -16,6 +16,8 @@ const LOG = 64;
 const CLEARED = 1;
 const FAILED = 2;
 const ABANDONED = 3;
+/** A record's rank, in its flags from bit 1, for a quest file's rank byte other than 2 and 5. */
+const LOW = 1;
 
 const stickWithSave = () => new Map([[`${FOLDER}MHP2NDG.BIN`, Buffer.alloc(16)]]);
 
@@ -132,6 +134,28 @@ test("every hunt stays in the file, past what the save has room for", () => {
   assert.deepEqual([first, last, numbers.length], [1, LOG + 21, LOG + 21]);
 });
 
+test("the hunts kept are the last first, as far back as the save keeps them", () => {
+  const t = hunt({ files: stickWithSave() });
+  t.frames();
+  /** The number of the hunt `back` before the last, or 0 for none. */
+  const recent = (back: number) => {
+    const r = t.cpu.call(t.symbol("rf_hunts_recent"), [back]) >>> 0;
+    return r && t.cpu.u32(r);
+  };
+  assert.equal(recent(0), 0, "none yet");
+  for (let n = 0; n < 3; n++) {
+    t.home();
+    t.depart();
+  }
+  t.home();
+  assert.deepEqual([0, 1, 2, 3, 4].map(recent), [4, 3, 2, 1, 0]);
+  for (let n = 0; n < LOG; n++) {
+    t.depart();
+    t.home();
+  }
+  assert.deepEqual([recent(0), recent(LOG - 1), recent(LOG)], [LOG + 4, 5, 0]);
+});
+
 test("hunts that came and went between two writes leave places with no number", () => {
   const t = hunt({ files: stickWithSave() });
   t.frames();
@@ -215,6 +239,20 @@ test("a new save's slots start empty, and each reads as no Guild Card to the gam
   assert.equal(t.cpu.bytes(TOTALS + 4, 4).toString("latin1"), "RHT1");
 });
 
+test("each hunt keeps its quest's rank: 1 low, 2 high, 3 G", () => {
+  const t = hunt({ files: stickWithSave() });
+  t.frames();
+  t.home();
+  for (const byte of [5, 2, 0]) {
+    t.cpu.setU8(HEADER + 0x44, byte); // the quest file's rank: 5 G, 2 high, else low
+    t.depart();
+    t.home();
+  }
+  t.save();
+  const ranks = history(t.files).records.map((r) => (r.readUInt32LE(0x20) >> 1) & 3);
+  assert.deepEqual(ranks.slice(-3), [3, 2, LOW]);
+});
+
 test("a quest that lends its gear counts as any other, flagged in the file and with a column of its own", () => {
   const t = hunt({ files: stickWithSave() });
   t.frames();
@@ -226,7 +264,7 @@ test("a quest that lends its gear counts as any other, flagged in the file and w
   t.home();
   t.save();
   const flags = history(t.files).records.map((r) => r.readUInt32LE(0x20));
-  assert.deepEqual(flags, [0, 1]);
+  assert.deepEqual(flags, [LOW << 1, (LOW << 1) | 1], "low rank both, the second lent");
   t.village();
   const all = press(t, BUTTON.triangle);
   assert.deepEqual(t.row(all, "Damage dealt"), ["400", "400"], "in all, and in its weapon's");
