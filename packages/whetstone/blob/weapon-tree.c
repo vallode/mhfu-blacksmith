@@ -356,7 +356,9 @@ static s32 create_entry(u32 id) {
 _Static_assert(SEEN_ALL <= sizeof(((struct rf_save_data *)0)->new_weapons) * 8, "new_weapons is too small");
 static u8 available[(SEEN_ALL + 7) / 8]; /* by seen_index: listed now */
 static u16 new_classes;                 /* a bit per class (class_type's order) with a new weapon */
+static u16 wl_classes;                  /* a bit per class with a wishlisted weapon */
 static u32 new_on(void) { return rf_new_badge != 0; }
+static u32 wl_on(void) { return rf_wishlist_has_weapon != 0; }
 static u8 *seen_bits(void) { return ((struct rf_save_data *)(save + RF_SAVE_DATA))->new_weapons; }
 /* Its bit, in the class's table: SEEN_ALL for none. */
 static u32 seen_index(u32 id) {
@@ -399,6 +401,7 @@ static void scan(void) {
   const u32 was = ranged;
   clear(available, sizeof available);
   new_classes = 0;
+  wl_classes = 0;
   for (ranged = 0; ranged < 2; ranged++) {
     const u32 n = weapons();
     count_owned();
@@ -406,6 +409,10 @@ static void scan(void) {
       if (listed(k)) set_at(available, seen_index(created(k)));
     }
     for (u32 id = 1; id < n; id++) {
+      if (wl_on() && rf_wishlist_has_weapon(ranged, id)) {
+        const u32 type = exists(id) ? type_of(id) : NO_CLASS;
+        if (type < CLASSES) wl_classes |= (u16)(1 << class_index(type));
+      }
       if (!bit(tree.owned_bits, id)) continue;
       set_at(seen, seen_index(id)); /* had: not new again if it's sold or improved away */
       const u16 *t = targets(id);
@@ -632,7 +639,9 @@ static u32 top;    /* the first of shown drawn */
 static u8 info;    /* its info is shown, in place of the card on the left */
 static u32 page;   /* the info window's page */
 static u32 shown_count;
-static u8 only_new; /* SELECT's view: the class's new weapons only, in a flat list */
+enum { FILTER_ALL, FILTER_NEW, FILTER_WISHLIST };
+static u8 filter; /* SELECT's view: all, new only, or wishlisted only */
+static u8 before_owned; /* box count of the weapon being crafted, to clear wishlist on craft */
 
 /* A row's branch, folded by its weapon: the rows change when more is revealed. */
 static u32 is_folded(u32 r) { return bit(tree.folded, tree.rows[r].id); }
@@ -648,9 +657,16 @@ static void list_rows(void) {
   u32 hide_below = 0xff; /* rows deeper than this are inside a folded branch */
   for (u32 r = 0; r < row_count; r++) {
     const struct row *row = &tree.rows[r];
-    if (only_new) {
+    if (filter == FILTER_NEW) {
       /* The class's own: the sibling class's at the top have their own view. */
       if ((row->flags & ROW_NEW) && (is_shard(row->id) || type_of(row->id) == shown_type)) {
+        tree.shown[shown_count++] = (u16)r;
+      }
+      continue;
+    }
+    if (filter == FILTER_WISHLIST) {
+      if (!(row->flags & ROW_ALIAS) && !is_shard(row->id) && type_of(row->id) == shown_type &&
+          wl_on() && rf_wishlist_has_weapon(ranged, row->id)) {
         tree.shown[shown_count++] = (u16)r;
       }
       continue;
@@ -818,9 +834,21 @@ static u32 class_row(u32 type) {
   return 4;
 }
 
+/* How many copies of a weapon are in the equipment box. */
+static u32 owned_count(u32 id) {
+  const u32 k = kind();
+  const u8 *slot = save + SAVE_EQUIPMENT;
+  u32 n = 0;
+  for (u32 i = 0; i < EQUIPMENT_SLOTS; i++, slot += EQUIPMENT_BYTES) {
+    if (slot[0] && slot[1] == k && *(const u16 *)(slot + 2) == id) n++;
+  }
+  return n;
+}
+
 /* Has the smithy ask whether to make a row's weapon that way; 0, with nothing changed, if it wouldn't. */
 static u32 ask(u8 *object, u32 r, s32 way) {
   const u32 id = tree.rows[r].id;
+  before_owned = (u8)owned_count(id);
   const u32 improve = way == IMPROVE, upgrade = way == UPGRADE;
   const s32 slot = improve ? slot_of(parent_of(r)) : upgrade ? slot_of(id) : 0;
   if (slot < 0) return 0;
@@ -868,6 +896,9 @@ static void made(u8 *object) {
   copy_menu(object, 1);
   const struct row *was = &tree.rows[tree.shown[cursor]];
   const u32 id = was->id, alias = was->flags & ROW_ALIAS;
+  if (!is_shard(id) && rf_wishlist_crafted_weapon && owned_count(id) > before_owned) {
+    rf_wishlist_crafted_weapon(ranged, id);
+  }
   count_items();
   scan();
   build(klass);
@@ -903,48 +934,64 @@ static void open_tree(void) {
   info = 0;
   note = 0;
   picked = NO_WAY;
-  only_new = 0;
+  filter = FILTER_ALL;
   count_items();
   scan();
   show_class(klass < CLASSES ? klass : 0);
 }
 
-/* The next class from k in a direction (1 or CLASSES - 1) with something new, or k. */
-static u32 next_new_class(u32 k, u32 step) {
+/* The next class from k in a direction (1 or CLASSES - 1) matching `mask`, or k. */
+static u32 next_class_in(u32 mask, u32 k, u32 step) {
   for (u32 n = 1; n < CLASSES; n++) {
     const u32 c = (k + n * step) % CLASSES;
-    if ((new_classes >> c) & 1) return c;
+    if ((mask >> c) & 1) return c;
   }
   return k;
 }
-/* SELECT: the new weapons only, or the whole tree again. */
-static void toggle_new(void) {
-  if (only_new) {
-    /* The whole tree, the cursor on the row it was on. */
-    const u32 r = shown_count ? tree.shown[cursor] : 0;
-    only_new = 0;
-    list_rows();
-    for (u32 k = 0; k < shown_count; k++) {
-      if (tree.shown[k] == r) cursor = k;
-    }
-    sound(SFX_BACK);
-    return;
+/* Restores the full tree, keeping the cursor on its row. */
+static void show_all_rows(void) {
+  const u32 r = shown_count ? tree.shown[cursor] : 0;
+  filter = FILTER_ALL;
+  list_rows();
+  for (u32 k = 0; k < shown_count; k++) {
+    if (tree.shown[k] == r) cursor = k;
   }
-  scan();
-  const u32 here = (new_classes >> klass) & 1;
-  if (!new_classes) {
-    note = "Nothing new";
-    sound(SFX_REFUSE);
-    return;
-  }
-  only_new = 1;
-  if (here) {
+}
+/* Switches into a filtered view (`FILTER_NEW` or `FILTER_WISHLIST`). */
+static void enter_filter(u8 next, u32 mask) {
+  filter = next;
+  if ((mask >> klass) & 1) {
     cursor = top = 0;
     list_rows();
   } else {
-    show_class(next_new_class(klass, 1));
+    show_class(next_class_in(mask, klass, 1));
   }
-  sound(SFX_CONFIRM);
+}
+/* SELECT: cycles All -> New (if on) -> Wishlist (if on) -> All. */
+static void toggle_filter(void) {
+  scan();
+  if (filter == FILTER_ALL) {
+    if (new_on() && new_classes) {
+      enter_filter(FILTER_NEW, new_classes);
+      sound(SFX_CONFIRM);
+      return;
+    }
+    if (wl_on() && wl_classes) {
+      enter_filter(FILTER_WISHLIST, wl_classes);
+      sound(SFX_CONFIRM);
+      return;
+    }
+    note = new_on() ? "Nothing new" : "Wishlist is empty";
+    sound(SFX_REFUSE);
+    return;
+  }
+  if (filter == FILTER_NEW && wl_on() && wl_classes) {
+    enter_filter(FILTER_WISHLIST, wl_classes);
+    sound(SFX_CONFIRM);
+    return;
+  }
+  show_all_rows();
+  sound(SFX_BACK);
 }
 
 /* For new-gear.c: whether the smithy lists a weapon new to the hunter now, and whether the tree's showing. */
@@ -969,20 +1016,53 @@ static void press(u8 *object, u32 b) {
     close_tree();
     return;
   }
-  if (new_on() && (b & RF_BUTTON_SELECT)) {
-    toggle_new();
+  if ((new_on() || wl_on()) && (b & RF_BUTTON_SELECT)) {
+    toggle_filter();
     return;
   }
   if (b & (RF_BUTTON_L | RF_BUTTON_R)) {
     const u32 step = (b & RF_BUTTON_R) ? 1 : CLASSES - 1;
     scan();
-    show_class(only_new ? next_new_class(klass, step) : (klass + step) % CLASSES);
+    const u32 next = filter == FILTER_NEW       ? next_class_in(new_classes, klass, step)
+                     : filter == FILTER_WISHLIST ? next_class_in(wl_classes, klass, step)
+                                                : (klass + step) % CLASSES;
+    show_class(next);
     sound(SFX_CURSOR);
     return;
   }
   if (!shown_count) return;
   const u32 r = tree.shown[cursor];
   const struct row *row = &tree.rows[r];
+  if (rf_wishlist_toggle_weapon && (b & RF_BUTTON_START)) {
+    if (is_shard(row->id)) {
+      note = "Shards can't be wishlisted";
+      sound(SFX_REFUSE);
+      return;
+    }
+    s32 way = way_of(row);
+    if (way == UPGRADE) {
+      way = next_entry(row->id, -1);
+      if (way < 0) way = NO_WAY;
+    }
+    if (way == NO_WAY && !(wl_on() && rf_wishlist_has_weapon(ranged, row->id))) {
+      note = "Not made at the smithy";
+      sound(SFX_REFUSE);
+      return;
+    }
+    const s32 res = rf_wishlist_toggle_weapon(ranged, row->id, way);
+    if (res < 0) {
+      note = "Wishlist is full";
+      sound(SFX_REFUSE);
+    } else {
+      scan();
+      if (filter == FILTER_WISHLIST && !res) {
+        list_rows();
+        if (!shown_count) show_all_rows();
+      }
+      sound(res ? SFX_CONFIRM : SFX_BACK);
+    }
+    return;
+  }
   if (b & rf_confirm_button()) {
     const s32 way = way_of(row);
     if (!can(row, way)) {
@@ -1023,7 +1103,7 @@ static void press(u8 *object, u32 b) {
   } else if (b & RF_BUTTON_DOWN) {
     cursor = cursor + 1 < shown_count ? cursor + 1 : 0;
     sound(SFX_CURSOR);
-  } else if (only_new) {
+  } else if (filter != FILTER_ALL) {
     /* A flat list: nothing to fold. */
   } else if (b & RF_BUTTON_LEFT) {
     if ((row->flags & ROW_CHILDREN) && !is_folded(r)) {
@@ -1266,10 +1346,17 @@ static void draw_list(void) {
   }
   const s32 title_end = l.title_x + (s32)used * ADVANCE;
   print(l.title_x, l.title_y, YELLOW);
-  if (new_on() && ((new_classes >> klass) & 1)) rf_new_badge(hud, title_end + 6, l.title_y + 1);
+  s32 mark_x = title_end + 6;
+  if (new_on() && ((new_classes >> klass) & 1)) {
+    rf_new_badge(hud, mark_x, l.title_y + 1);
+    mark_x += RF_NEW_BADGE_W + 4;
+  }
+  if (filter == FILTER_WISHLIST && rf_wishlist_star) {
+    rf_wishlist_star(hud, mark_x, l.title_y + 3, ALPHA);
+  }
   rf_call8(rf_tree_pages, (u32)hud, PAGES_X, l.title_y, klass, CLASSES, 0, 0, 0);
   if (!shown_count) {
-    put(only_new ? "Nothing new" : "No weapons");
+    put(filter == FILTER_NEW ? "Nothing new" : filter == FILTER_WISHLIST ? "No wishlisted" : "No weapons");
     print(TREE_X, ROWS_Y, GREY);
     return;
   }
@@ -1277,19 +1364,28 @@ static void draw_list(void) {
     const u32 r = tree.shown[top + n];
     const struct row *row = &tree.rows[r];
     const s32 y = ROWS_Y + (s32)n * ROW_H;
-    if (!only_new) connectors(r, row, y);
-    const s32 x = TREE_X + (only_new ? 0 : (s32)row->depth * INDENT);
+    const u32 flat = filter != FILTER_ALL;
+    if (!flat) connectors(r, row, y);
+    const s32 x = TREE_X + (flat ? 0 : (s32)row->depth * INDENT);
     weapon_icon(row->id, x, y - 1, ICON, (row->flags & ROW_ALIAS) != 0);
     const u32 colour = row_colour(row);
-    const u32 more = !only_new && (row->flags & ROW_CHILDREN) && is_folded(r);
+    const u32 more = !flat && (row->flags & ROW_CHILDREN) && is_folded(r);
     const u32 badge = (row->flags & ROW_NEW) != 0;
-    s32 room = (NAME_RIGHT - (x + NAME_GAP)) / ADVANCE - (more ? 2 : 0);
-    if (badge) room -= (RF_NEW_BADGE_W + 4) / ADVANCE + 1;
+    const u32 starred = !is_shard(row->id) && wl_on() && rf_wishlist_has_weapon(ranged, row->id);
+    s32 right = NAME_RIGHT;
+    if (badge) right -= RF_NEW_BADGE_W + 4;
+    if (starred) right -= RF_WISHLIST_STAR_W + 2;
+    s32 room = (right - (x + NAME_GAP)) / ADVANCE - (more ? 2 : 0);
+    if (room < 1) room = 1;
     put_cut(row_name(row->id), room);
     /* A folded branch: a yellow + after its name. */
     if (more) put(" ~C05+");
     print(x + NAME_GAP, y, colour);
     if (badge) rf_new_badge(hud, NAME_RIGHT - RF_NEW_BADGE_W, y);
+    if (starred && rf_wishlist_star) {
+      rf_wishlist_star(hud, (badge ? NAME_RIGHT - RF_NEW_BADGE_W - 4 : NAME_RIGHT) - RF_WISHLIST_STAR_W,
+                       y + 3, ALPHA);
+    }
   }
   /* The scroll bar, inside the list's right edge. */
   if (shown_count > ROWS) {
@@ -1531,7 +1627,14 @@ static void draw_help(void) {
   put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page, weapon" : "~B09 Weapon");
   put("  ~B04~B05 Class");
   put(back ? "  ~B00 Make" : "  ~B01 Make");
-  if (new_on()) put(only_new ? "  ~B07 All" : "  ~B07 New");
+  if (new_on() || wl_on()) {
+    if (filter == FILTER_WISHLIST) put("  ~B07 All");
+    else if (filter == FILTER_NEW) put(wl_on() && wl_classes ? "  ~B07 Wishlist" : "  ~B07 All");
+    else put(new_on() ? "  ~B07 New" : "  ~B07 Wishlist");
+  }
+  if (rf_wishlist_toggle_weapon && shown_count && !is_shard(tree.rows[tree.shown[cursor]].id)) {
+    put(wl_on() && rf_wishlist_has_weapon(ranged, tree.rows[tree.shown[cursor]].id) ? "  ~B06 Unpin" : "  ~B06 Pin");
+  }
   /* Where × has another way to make it: what △ goes to. */
   if (shown_count) {
     const struct row *row = &tree.rows[tree.shown[cursor]];

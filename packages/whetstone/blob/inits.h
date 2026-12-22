@@ -93,6 +93,8 @@ INIT(two_comrades)
 INIT(felyne_fling)
 INIT(colour_blind)
 INIT(button_icons)
+/* Before new_gear and weapon_tree, so its smithy window and wishlist-first sorting run ahead of them. */
+INIT(wishlist)
 /* Before the weapon tree, whose callbacks take the smithy's calls. */
 INIT(new_gear)
 /* Before the weapon tree too, for the same reason. */

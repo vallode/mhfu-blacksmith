@@ -218,6 +218,49 @@ id)`: group 1 is the items' names, 3 the melee weapons', 5 the ranged
 It's blob code (`blob/weapon-tree.c`) on the START menu's hook, so it goes
 in with the START menu entry.
 
+## Wishlist
+
+`smithy.wishlist` lets hunters pin up to 32 weapons, armor pieces and
+decorations at the smithy and track the materials needed for each piece or
+across the whole wishlist, in town and on hunts.
+
+- **Pinning:** press START on any weapon in the Weapon Tree or Improve Weapon
+  target list, any armor piece in Create Armor (or New Armor), or any
+  decoration in Create Decoration to pin or unpin it. Wishlisted gear is marked
+  with a gold star (7 × 7, as [favorite equipment](items.md#favorite-equipment)
+  draws it).
+- **Sorting and filtering at the smithy:** wishlisted armor pieces and
+  decorations sort stably to the top when entering a Create Armor or Create
+  Decoration list; in the Weapon Tree, SELECT cycles through All, New (when
+  [new gear](#new-gear) is on) and Wishlist, with L and R stepping between
+  classes that have wishlisted weapons.
+- **Wishlist screen:** opened from a fourth **Wishlist** row on the smithy's
+  first menu or from **Wishlist** on page 3 of the Village and Quest START
+  menus. **Items** shows each pinned piece's recipe, zenny cost, live
+  `Pouch(Box)/Need` counts and `READY` status (△ adjusts a decoration's
+  quantity from 1 to 9 or switches a weapon between Improve and Create; SELECT
+  removes the entry). L and R switch to **Materials**, which aggregates every
+  material across all wishlisted entries (short materials first, SELECT hides
+  met materials), lists which entries need the highlighted material, and totals
+  the zenny needed.
+- **Auto-clear on craft:** crafting a wishlisted weapon or armor piece removes
+  it from the wishlist; crafting a decoration decrements its wanted count and
+  removes it once met.
+- **Quest toast and rewards:** on a hunt, picking up a material the wishlist
+  still needs shows a brief HUD toast in the bottom-left with the updated
+  `have/need` total and announces when an entry becomes ready to craft. On the
+  Quest Reward screen, needed drops are stamped with a gold star in the top
+  right of their cell (clear of Elite gems and Poogie snouts), and hovering a
+  wishlisted material shows live `Wishlist: have+take/need` progress beside the
+  category box.
+
+Up to 32 entries are stored in Whetstone's second save slot (`rf_save_more`:
+`wishlist_kind`, `wishlist_flags`, `wishlist_id`, `wishlist_aux`, 192 bytes in
+all). The blob code is `blob/wishlist.c` (with weak hooks called by
+`blob/weapon-tree.c` and `blob/reward-colors.c`); `src/patches/wishlist.ts`
+locates the EBOOT's decoration create table, item table and five armor value
+tables alongside the smithy and town HUD calls.
+
 ## New gear
 
 `smithy.newGear` marks what the smithy has newly listed with a yellow
