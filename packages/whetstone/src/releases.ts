@@ -35,28 +35,10 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.22.2",
+    version: "2026.12.22",
     savesCarryOver: true,
     intro:
       "Happy holidays, hunters! This is Whetstone's first beta. Expect rough edges and the odd crash, so save often and back up your save before you update. Thank you for playing, and tell us what breaks!",
-    changes: [
-      {
-        kind: "fix",
-        text: "Elite monsters: ground and burrowing elites now follow you along the shortest route, no longer walk off mid-fight when you catch up to them, and stay put when you enter areas their species can't reach or while resting wounded in their nest.",
-      },
-      {
-        kind: "fix",
-        text: "Hunter's House: a second Item Box no longer blocks the Felyne Kitchen's doorway before you hire a chef.",
-      },
-      {
-        kind: "fix",
-        text: "HUD width: the smithy's weapon screens stay centred on wider screens, so the weapon and hunter preview sits in its panel again.",
-      },
-    ],
-  },
-  {
-    version: "2026.12.22",
-    savesCarryOver: true,
     changes: [
       {
         kind: "feature",
@@ -94,6 +76,18 @@ export const RELEASES: readonly Release[] = [
       {
         kind: "fix",
         text: "Hunter's Pact: extra quest rewards are now marked Pact Reward on the reward screen.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: ground and burrowing elites now follow you along the shortest route, no longer walk off mid-fight when you catch up to them, and stay put when you enter areas their species can't reach or while resting wounded in their nest.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's House: a second Item Box no longer blocks the Felyne Kitchen's doorway before you hire a chef.",
+      },
+      {
+        kind: "fix",
+        text: "HUD width: the smithy's weapon screens stay centred on wider screens, so the weapon and hunter preview sits in its panel again.",
       },
     ],
   },
