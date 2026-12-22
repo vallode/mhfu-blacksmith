@@ -901,21 +901,27 @@ static void thirst_hit(u8 *arg) {
 
 /*
  * Brawl, every quest frame it's sealed and the quest is under way: with a
- * large monster on the ground in the hunter's area (brawl_watch) and none in
+ * large monster on the ground in the hunter's area that has spotted them
+ * (brawl_watch) and none in
  * reach for BRAWL_GRACE frames, a point of health every BRAWL_FRAMES, down
  * to 1 (never a faint of its own), and the red health with it, so the drain
  * doesn't heal back. One in the air, under the ground or in another area
- * holds the drain where it is: chasing it costs nothing.
+ * stops the drain, and the grace starts over when it's back: chasing it
+ * costs nothing.
  */
 static void brawl_frame(u8 *hunter) {
   const int fight = brawl_fight != 0;
   if (brawl_fight) brawl_fight--;
-  /* The grace runs whether or not the monster is down to fight. */
+  /* With none to fight here, the grace waits: being spotted, or its landing, starts it over. */
+  if (!fight) {
+    brawl_far = 0;
+    return;
+  }
   if (brawl_far < BRAWL_GRACE) {
     brawl_far++;
     return;
   }
-  if (!fight || ++brawl_far < BRAWL_GRACE + BRAWL_FRAMES) return;
+  if (++brawl_far < BRAWL_GRACE + BRAWL_FRAMES) return;
   brawl_far = BRAWL_GRACE;
   s16 *hp = (s16 *)(hunter + UNIT_HP);
   if (*hp <= 1) return;

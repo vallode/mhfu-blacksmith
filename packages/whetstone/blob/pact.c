@@ -535,8 +535,8 @@ static const struct {
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
 /*
- * Brawl: while a large monster is on the ground in the hunter's area and
- * none of its joints is within BRAWL_REACH of them along the ground (a
+ * Brawl: while a large monster on the ground in the hunter's area has spotted
+ * them and none of its joints is within BRAWL_REACH of them along the ground (a
  * gunner twice as far), after BRAWL_GRACE quest frames a point of health
  * every BRAWL_FRAMES.
  */
@@ -783,8 +783,8 @@ static s32 reward_seen;     /* the reward as of the last frame: a faint's penalt
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
-static u8 brawl_far;   /* Brawl: quest frames out of reach, held at BRAWL_GRACE once the drain starts */
-static u8 brawl_fight; /* Brawl: frames left of a large monster on the ground in the hunter's area (seen by the boosters) */
+static u8 brawl_far;   /* Brawl: quest frames out of a grounded monster's reach, held at BRAWL_GRACE once the drain starts */
+static u8 brawl_fight; /* Brawl: frames left of such a monster on the ground in the hunter's area (seen by the boosters) */
 static u8 thirst;         /* Bloodthirst is sealed */
 static u8 blind;          /* Blind is sealed */
 static s16 blind_was = -1; /* Blind: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */

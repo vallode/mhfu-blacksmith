@@ -508,7 +508,7 @@ the quest:
 | Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                                  | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
 | Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 4×            | ×3        | 25%             | Winded                                 |
 | Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye                       | 5.5×          | ×4        | 33%             |                                        |
-| Brawl: stay close or bleed        | with a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1                     | 5.5×          | ×4        | 33%             | Unseen                                 |
+| Brawl: stay close or bleed        | spotted by a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1               | 5.5×          | ×4        | 33%             | Unseen                                 |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -554,14 +554,15 @@ weapon.
   come beside it: they make more of the hunt's hits bounce.
 - **Brawl** drains health while the hunter keeps away from the fight: a
   living large monster on the ground (`+0x280` 0: not in the air, nor under
-  sand or lava) in the hunter's area, and none of any large monster's joints
+  sand or lava) in the hunter's area that has spotted them (as for Unseen), and none of any large monster's joints
   (the world matrices at `+0x190`, `+0x1A4` of them) within 600 units of the
   hunter along the ground (about three hunters' height; 1200 for a gunner).
-  After two seconds of that (and from the seal), a point of health every 10
-  quest frames, the red health with it, down to 1. A monster flying off,
-  burrowed or in another area holds the drain where it is, so chasing it
-  costs nothing; a siege monster, or one whose joints can't be read, holds it
-  off. Back in reach, the two seconds start over.
+  After two seconds of that, a point of health every 10 quest frames, the red
+  health with it, down to 1. Unspotted, or with the monster flying off, burrowed
+  or in another area, nothing drains, so chasing it costs nothing; a siege monster, or one whose
+  joints can't be read, holds it off. Back in reach, or once the monster is
+  there to fight again (once it spots the hunter, or on its landing), the two
+  seconds start over.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
