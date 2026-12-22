@@ -472,6 +472,17 @@ and FUC, whose code differs: JP's makes the digits full width):
   `time` again with the quest's clock set to the limit less what's left for
   that call, so the value is in the game's own digits on every disc.
 
+## Skip empty Comrade's items
+
+`rewards.skipEmptyComrade`: after a quest the game shows a Felyne Comrade's
+items on a reward screen of their own, empty when they brought nothing back.
+With this on, the results go straight on, as they do without a Comrade.
+
+The quest's results step (EU 0x08874C58) fades that screen in before it rolls
+the items, so the blob (`blob/empty-comrade.c`) takes the fade's call and the
+second fill's: the fade waits for the items, and with all 16 slots empty the
+step's phase goes past the screen.
+
 ## Send All to Item Box
 
 `rewards.sendAll` adds a row to the reward screen's menu after a quest,

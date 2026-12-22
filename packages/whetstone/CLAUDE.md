@@ -158,6 +158,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `pouch.easyGathering`                                             | `gather.ts`                                            | `gather.c`                                                          |
 | `farm.harvestAll`                                                 | `harvest.ts`                                           | `harvest.c`                                                         |
 | `online.play`                                                     | `online.ts`, `village-ghosts.ts`, `hall-marks.ts`      | `village-ghosts.c`, `hall-marks.c`                                  |
+| `rewards.skipEmptyComrade`                                        | `empty-comrade.ts`                                     | `empty-comrade.c`                                                   |
 | `boot.skip`                                                       | `boot.ts`                                              | none                                                                |
 
 ## Writing a test
