@@ -13,7 +13,8 @@
  *   `earlyTesterUntil`. Given as the link is made (`linked`), so linking the
  *   hunter again later, which stamps it anew, can't lose it; accounts that
  *   linked before marks existed get it on the first ask instead, from their
- *   hunters' link times. With no cutoff set yet, every link is still early.
+ *   hunters' link times, or as the server starts (server.ts). With no cutoff,
+ *   every link is early.
  * - Hall Regular (2): an account whose linked hunters have spent
  *   HALL_REGULAR_SECONDS between them in the Online Gathering Halls (stats.ts's
  *   hall time). Given on the first ask after that, which is in a hall, as
@@ -46,6 +47,8 @@ export const MARKS = 12;
 
 export const EARLY_TESTER = 1;
 export const HALL_REGULAR = 2;
+/** The end of 22 December 2026 (Pacific), before Whetstone's holiday beta: EARLY_TESTER_UNTIL's default. */
+export const DEFAULT_EARLY_TESTER_UNTIL = "2026-12-23T00:00:00-08:00";
 /** Hall time an account's hunters need for Hall Regular: 12 hours. */
 export const HALL_REGULAR_SECONDS = 12 * 60 * 60;
 
@@ -71,7 +74,7 @@ export interface MarkStore {
 export interface MarksOptions {
   links: LinkStore;
   store: MarkStore;
-  /** Accounts that first linked before this (ms) are Early Testers; none set: all are, so far. */
+  /** Accounts that first linked before this (ms) are Early Testers; undefined: all are. */
   earlyTesterUntil?: number;
   /** A linked hunter's time in the halls, in seconds (stats.ts); none: no Hall Regular. */
   hallSeconds?: (hunter: string) => number;
@@ -199,7 +202,7 @@ export function macHex(mac: Uint8Array): string {
   return out;
 }
 
-/** EARLY_TESTER_UNTIL: a date (2027-01-31) or a time; undefined when unset, and an error when unreadable. */
+/** EARLY_TESTER_UNTIL: a date (2027-01-31) or a time; undefined when empty, and an error when unreadable. */
 export function parseCutoff(text: string | undefined): number | undefined {
   if (!text) return undefined;
   const at = Date.parse(text);
