@@ -26,7 +26,7 @@ typedef signed char s8;
 /* rf_init's reason. */
 #define RF_SAVE_LOADED 0
 #define RF_NEW_GAME 1
-#define RF_BOOT 2 /* no save yet: runtime.c returns at once, so features never see it */
+#define RF_BOOT 2 /* no save yet: only the inits runtime.c's rf_init names run */
 
 /* Save struct offsets, shared by EU and JP. */
 #define RF_SAVE_ZENNY 0x696F0

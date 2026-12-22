@@ -91,6 +91,35 @@ padding:
   menu's case and JP's ○, and traced in PPSSPP from the task slots, the
   select object, the fade and the options.
 
+## Last played
+
+`boot.lastPlayed`: on the character select screen, a tab on the top edge of
+one card reads "Last played": the character last saved. A character loaded
+and left without saving doesn't take it. The save screens draw the same cards,
+so it shows there too. `src/patches/last-played.ts` finds the code and
+`blob/last-played.c` draws the tab.
+
+What the game does (EU addresses; the code and the cards' places are the same
+on EU, US, JP and FUC):
+
+- The save file is read whole into a buffer of the select object's
+  (`*0x09A44C60`, `+0x94C`). Its `+0x24` is the slot saved last, from 1 (0
+  for none), which only a save (EU 0x088BB3E0) and a new character's first
+  (EU 0x088BC4BC) set. Load Game puts its cursor there.
+- The slots start at `+0x1000`, 0x6B100 bytes each, with the name first (8
+  UTF-16 characters) and a used flag at `+0x12`.
+- One routine, `cards(select, file)` (EU 0x088C0940), draws the three cards
+  every frame: each one's window (EU 0x088BA5BC, 152 by 64 from x 12, y 56,
+  124 and 192), its text, then a used slot's name with the plain print (the
+  call at EU 0x088C0AEC, JP 0x088C3440).
+
+Hook 8 takes that last call. When the name it's given is the last saved slot's,
+the blob has the game print it, then draws the tab with two fills (the frame's
+orange round a dark one) and the text over the card's edge. It isn't
+on the name's row because 8 full-width characters on JP fill that. The screen
+comes before any save is loaded, so `rf_init` registers this callback at boot
+too ([Load moment](code-loader.md#load-moment)).
+
 ## Save folder
 
 Every disc Whetstone writes saves in a folder of its own (not an option;
