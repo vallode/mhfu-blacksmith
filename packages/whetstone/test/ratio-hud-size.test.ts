@@ -419,7 +419,7 @@ test("vertices by a base that isn't their own stay whole pixels", () => {
   ]);
 });
 
-test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
+test("the quest end's prompt shrinks towards the bottom left corner, whatever the panel's is", () => {
   const HUD = 0x09a04ba0;
   const externs = {
     rf_window: 0x0882fc50,
@@ -478,7 +478,32 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
   const full = prompt(0);
   assert.deepEqual(full.drawn, [FRAME, FRAME, FRAME], "the strip's two caps and its middle");
   assert.equal(full.queued, 1);
-  for (const size of [1, 2]) assert.deepEqual(prompt(size), full, `${HUD_SIZES[size]}%`);
+  for (const [size, block, glyph] of [
+    [
+      1,
+      [
+        [239, 89],
+        [353, 203],
+      ],
+      [10, 11, 11],
+    ],
+    [
+      2,
+      [
+        [162, 146],
+        [238, 222],
+      ],
+      [8, 7, 7],
+    ],
+  ] as const) {
+    const small = prompt(size);
+    assert.deepEqual(small.drawn, [block, block, block], `${HUD_SIZES[size]}%`);
+    const [, y, glyphs] = small.texts[0]!;
+    const [, fullY] = full.texts[0]!;
+    const k = Number(HUD_SIZES[size]) / 100;
+    assert.equal(y, Math.round(260 + (fullY! - 260) * k), "the words, with the strip");
+    assert.deepEqual([glyphs! & 0xff, (glyphs! >> 8) & 0xff, glyphs! >>> 24], glyph);
+  }
 });
 
 test("a smaller textured sprite's coordinates come in from its edges, its colour kept", () => {
