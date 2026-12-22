@@ -1,1 +1,0 @@
-fix: Elite monsters: ground and burrowing elites now follow you along the shortest route, no longer walk off mid-fight when you catch up to them, and stay put when you enter areas their species can't reach or while resting wounded in their nest.
