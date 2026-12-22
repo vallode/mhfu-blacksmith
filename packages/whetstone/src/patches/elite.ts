@@ -78,6 +78,7 @@ import { findKeyQuestSites } from "./key-quests.js";
 import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { findStageGlobals } from "./perks-charts.js";
+import { type EliteChaseOps, findEliteChaseOps } from "./roam.js";
 import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
 
 /**
@@ -108,6 +109,7 @@ export function findEliteExterns(
   segment: Segment,
   ovl: OvlFile,
   chance: number,
+  chaseOps: EliteChaseOps | string = "monster AI ops weren't supplied",
 ): Record<string, number> | string {
   const end = segment.offset + segment.size;
   const rands = findAll(vanillaEboot, RAND_SIGNATURE, segment.offset, end).filter(
@@ -161,6 +163,7 @@ export function findEliteExterns(
     ...chaseExterns(
       findRendererGlobal(vanillaEboot, segment),
       findStageGlobals(vanillaEboot, segment),
+      chaseOps,
       quest,
     ),
     rf_quest: quest,
@@ -276,24 +279,29 @@ export function findEliteCard(
 }
 
 /** Why elites don't follow the hunter, where `chaseExterns` turned it off. */
-export const CHASE_PROBLEM = "this game's renderer or map code doesn't match";
+export const CHASE_PROBLEM = "this game's renderer, map or monster AI code doesn't match";
 
 /**
- * The chase's externs. Following the hunter needs the renderer, and the
- * stage lists to keep out of Base Camp; without either, `rf_elite_chase` is 1
- * and the elites still run, they just don't follow. The globals are then
- * never read, so they're `fallback` (an extern's address just has to be one).
+ * The chase's externs. Following the hunter needs the renderer, the stage
+ * lists to keep out of Base Camp, and game_task's area-change AI ops (`06`
+ * and `3F`) plus stage twins; without any of them, `rf_elite_chase` is 1 and
+ * the elites still run, they just don't follow. The globals are then never
+ * read, so they're `fallback` (an extern's address just has to be one).
  */
 export function chaseExterns(
   renderer: number | string,
   stages: { manager: number; lists: number } | string,
+  ops: EliteChaseOps | string,
   fallback: number,
 ): Record<string, number> {
-  if (typeof renderer === "string" || typeof stages === "string") {
+  if (typeof renderer === "string" || typeof stages === "string" || typeof ops === "string") {
     return {
       rf_elite_renderer: fallback,
       rf_elite_stage_manager: fallback,
       rf_elite_stage_lists: fallback,
+      rf_elite_op_route: fallback,
+      rf_elite_op_move: fallback,
+      rf_elite_stage_twins: fallback,
       rf_elite_chase: 1,
     };
   }
@@ -301,6 +309,9 @@ export function chaseExterns(
     rf_elite_renderer: renderer,
     rf_elite_stage_manager: stages.manager,
     rf_elite_stage_lists: stages.lists,
+    rf_elite_op_route: ops.opRoute,
+    rf_elite_op_move: ops.opMove,
+    rf_elite_stage_twins: ops.stageTwins,
     rf_elite_chase: 2,
   };
 }
@@ -332,9 +343,16 @@ export function prepareElites(
   const { sites, reports } = plan;
   if (!settings["elites.enabled"]) return false;
   const { ovl } = game.gameTask;
+  const chaseOps = findEliteChaseOps(game.gameTask);
   let found: Record<string, number> | string = base!;
   if (typeof sites !== "string" && typeof found !== "string") {
-    const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
+    const elite = findEliteExterns(
+      game.eboot!,
+      sites.segment,
+      ovl,
+      settings["elites.chance"],
+      chaseOps,
+    );
     const spawn = findCaptureExterns(game.eboot!, sites.segment, ovl.reader.buf, ovl);
     found =
       typeof elite === "string"
@@ -379,6 +397,8 @@ export function prepareElites(
   plan.elites = true;
   if (found.rf_elite_chase !== 2) {
     reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
+  } else if (typeof chaseOps !== "string") {
+    plan.eliteCalls = chaseOps.calls;
   }
   const idleWhy = idleCapProblem(ovl.reader.buf);
   if (idleWhy) reports.push(notApplied("Elite monsters' shorter pauses", idleWhy));

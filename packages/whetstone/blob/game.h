@@ -230,6 +230,7 @@ enum {
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
 #define MONSTER_AI_ROOT 0x4c8
 #define MONSTER_RESUME 0x4cc        /* where its AI goes on after this move */
+#define MONSTER_3F_RESUME 0x4fc     /* where its AI goes on after an op 3F exit path */
 #define MONSTER_AI_STATE 0x500      /* u16: its AI's state */
 #define MONSTER_ENGAGED 0x503       /* u8: a bit per hunter it's engaged with */
 #define MONSTER_ROUTE_AREA 0x504    /* u16: the area the route op names */
@@ -239,6 +240,7 @@ enum {
 /* s16 by hunter: frames until it gives up if it can't see them */
 #define MONSTER_ENGAGE_TIMER 0x514
 #define MONSTER_MOVE_PRIORITY 0x53d /* u8: the standing call to move on's priority */
+#define MONSTER_CAME_FROM 0x53e     /* u16: the area it came from */
 #define MONSTER_ROUTE_GOAL 0x540    /* u16: the step op's remembered goal, 0xFFFF none */
 #define MONSTER_MOVE_CALL 0x544     /* u8: 1, a call to move on standing */
 #define MONSTER_MOVE_REASON 0x545   /* u8: the species' reason for it */
@@ -261,6 +263,8 @@ enum {
 #define EM_CHUNK_ZONES 0x10c   /* its hitzone tables */
 #define EM_CHUNK_ENGAGE 0x146  /* s16: frames it stays engaged without seeing the hunter */
 #define EM_CHUNK_SET 0x14f     /* the species' stat set: 0 for small monsters */
+#define EM_CHUNK_DATA 0x158    /* the species' data in its overlay (movement table at +0x18) */
+#define EM_CHUNK_WALKS 0x15c   /* its walks between areas, per map; 0 for one that only uses op 3F */
 #define EM_CHUNK_RAGE 0x1ac    /* the species' rage parameters, or 0: s16 threshold first */
 
 /* A joint, in UNIT_JOINTS. */

@@ -83,6 +83,8 @@ export interface LoaderPlan {
   ratioWanted: boolean;
   hudSizes: ReturnType<typeof hudSizesSet>;
   elites: boolean;
+  /** The AI ops (`06` and `3F`) an elite's chase hooks (`elite.ts`), shared with `roam.c` when on. */
+  eliteCalls: LoaderCall[];
   /** The monster update's area test, where elites or the pact link the shared monster code (`monster-sight.ts`). */
   sightCalls: LoaderCall[];
   /** The quest counter's card and its call, where elites mark it and key quests don't. */
