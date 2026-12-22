@@ -12,7 +12,7 @@
  * rf_on calls fit.
  */
 #define PER_HOOK 56
-#define PER_MENU 80
+#define PER_MENU 96
 #define HOOK_SLOTS ((RF_HOOKS - 1) * PER_HOOK + PER_MENU)
 _Static_assert(RF_HOOK_MENU == RF_HOOKS - 1, "hook 8's room is the pool's last");
 
