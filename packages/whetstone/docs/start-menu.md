@@ -274,9 +274,9 @@ included, with the disc's option until a save is loaded and the save's after.
   PSP's art), swaps the buttons and not their icons. The title screen's copy
   of the faces (`system/demo.tmh`) isn't in that texture and stays as it is.
 - Training and tips text that names ○ or × for an action shows the traded icon.
-- The setting is in the save, and the blob registers its hooks once a save is
-  loaded (`rf_init` returns early on `RF_BOOT`), except this one's pad
-  callback, which `rf_init` registers at boot too: until a save is loaded
+- The setting is in the save, and most features register their hooks once a
+  save is loaded. This one's pad callback registers at boot too (see "Load
+  moment" in [code-loader.md](code-loader.md)): until a save is loaded
   (`rf_save_data()` is 0) it follows the disc's option, and the title menu,
   Options, Download and Install, which are all before the save, swap with it.
   The save's choice takes over when it loads.
