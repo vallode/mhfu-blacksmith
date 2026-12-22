@@ -608,7 +608,7 @@ static void turn(const struct place *to) {
   shift_x = rounded((float)(home_x - MIDDLE_X) * (back_x - 1.0f));
 }
 
-static struct place outer; /* how rf_ratio_middle, rf_ratio_full or rf_ratio_corner found it */
+static struct place outer; /* how rf_ratio_middle, rf_ratio_full, rf_ratio_corner or rf_ratio_bottom found it */
 
 void rf_ratio_middle(void) {
   outer = at;
@@ -848,7 +848,7 @@ static u32 width_choice(void) {
  * size's setting, the side it goes towards, and a box round where the game
  * draws it, for the width's panel to show.
  */
-enum { PANEL, MAP, ITEMS, CORNER, REST, AMMO };
+enum { PANEL, MAP, ITEMS, CORNER, BOTTOM_CENTER, REST, AMMO };
 static const struct {
   signed char edge, side;
   s16 x, y;
@@ -860,6 +860,8 @@ static const struct {
     [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 384, 222, 472, 260},
     /* Ours, across from the item bar (rf_ratio_corner): not always there, so not in the width's panel. */
     [CORNER] = {BOTTOM, LEFT, 8, 260, hud_size, 0, 0, 0, 0},
+    /* Ours, centred along the bottom edge (rf_ratio_bottom: monster health): stays centred on wider screens. */
+    [BOTTOM_CENTER] = {BOTTOM, 0, MIDDLE_X, 269, hud_size, 0, 0, 0, 0},
 };
 
 /* How one of the HUD's parts is placed, by the settings. */
@@ -877,6 +879,13 @@ void rf_ratio_corner(void) {
   part_place(CORNER, &corner);
   outer = at;
   turn(&corner);
+}
+
+void rf_ratio_bottom(void) {
+  struct place bottom;
+  part_place(BOTTOM_CENTER, &bottom);
+  outer = at;
+  turn(&bottom);
 }
 
 static void pin(u8 *arg) {

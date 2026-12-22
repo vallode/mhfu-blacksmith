@@ -1,11 +1,11 @@
 /*
- * The Bestiary's Vitals perks (part of guild.perks): a health gauge, under the
- * hunter's name plate, for a monster whose Vitals is owned.
+ * The Bestiary's Vitals perks (part of guild.perks): a health gauge, centred
+ * along the bottom edge, for a monster whose Vitals is owned.
  *
  * Every "<Monster> Vitals" covers the monster, its subspecies and its rare
  * species, through the same hunt counter rows as Sighting, Tracks, Nerve and
- * Trophy. While one of them is alive in the hunter's area, this draws a short
- * gauge below the name plate (monster-gauge.h), two at most. Where
+ * Trophy. While one of them is alive in the hunter's area, this draws a gauge
+ * along the bottom edge (monster-gauge.h), two at most. Where
  * hud.monsterHp is in, it draws them with its own. A dead monster is at
  * 0 HP and a captured one leaves its spawn record's state at 8, so both lose
  * their gauge.
@@ -14,12 +14,8 @@
  * hook 8 call. The monster manager, the species table, the HUD's gauge
  * routines and the capture record come from the addresses hud.monsterHp
  * already finds (src/patches/monster-hp.ts), under this track's own externs.
- * The position is hud.monsterHp's: the HUD's own layout table (EU
- * 0x0893B57C) puts the hunter's health and stamina bars at x=56, y=12 and
- * y=21, and the panel's item bar below them at y=72, so the monster gauges
- * line up on the panel's left edge under it, where randomfu's monster health
- * gauges were played. ratio.c squashes the HUD and these draws alike, so it
- * stays under the plate at every screen ratio.
+ * gauge_draw wraps itself in rf_ratio_bottom, so it stays centred along the
+ * bottom edge at every screen ratio and HUD size.
  */
 #include "rf.h"
 #include "monster-gauge.h"
@@ -119,7 +115,6 @@ static int vitals_is_large(u32 em) { return rf_em_is_large(rf_perks_vitals_em_ch
  * the second with Second Comrade; felyne-fling.ts finds the table's global); they're the same
  * entity layout, so their health is the hunter's offsets. The plate each sits under is the
  * game's: the plates are one a party place that has a unit, the hunter's first (monster-gauge.h).
- * The monster gauges start under the lowest line (rf_comrade_gauge, for hud.monsterHp's).
  *
  * Each behaves as the hunter's health bar does (EU 0x088405E4, its update at 0x0883F3F8): green,
  * sliding a point a frame towards the health either way, over red. The hunter's red is the
@@ -132,9 +127,7 @@ typedef struct {
   u32 max, green, red, last, hold;
 } comrade_line_t;
 static comrade_line_t comrade_lines[COMRADES_ALONG];
-static u32 comrade_shift; /* how far under the plates' gauges the lowest line puts the monster gauges */
 static int comrade_gauge_built(void) { return (u32)rf_perks_vitals == 1; }
-u32 rf_comrade_gauge(void) { return comrade_shift; } /* pixels */
 /* The comrade in the units table's `slot`, or 0. */
 static u8 *comrade_gauge_entity(u8 *hud, u32 slot) {
   if (!felyne_has(FP_WATCHFUL)) return 0;
@@ -153,7 +146,6 @@ static u8 *comrade_gauge_entity(u8 *hud, u32 slot) {
 #define COMRADE_LINE_W 96
 #define COMRADE_LINE_H 2
 #define COMRADE_LINE_UNDER (PLATE_FIRST_Y + PLATE_H) /* under the hunter's plate; each plate PLATE_STEP lower */
-#define COMRADE_CLEAR 3  /* a monster gauge starts this far under a line's top */
 #define COMRADE_RED_HOLD 30 /* HUD frames the lost health stays red after a hit */
 /* The hunter's health green. */
 #define COMRADE_G_R 0x10
@@ -198,14 +190,7 @@ static u32 comrade_gauge_one(u8 *hud, u32 slot) {
   return y;
 }
 static void comrade_gauge_draw(u8 *hud) {
-  u32 lowest = 0;
-  for (u32 slot = 1; slot <= COMRADES_ALONG; slot++) {
-    const u32 y = comrade_gauge_one(hud, slot);
-    if (y > lowest) lowest = y;
-  }
-  /* The gauges' top is already under the last plate; the lowest line may reach past it. */
-  const u32 top = gauge_top(hud);
-  comrade_shift = lowest && lowest + COMRADE_CLEAR > top ? lowest + COMRADE_CLEAR - top : 0;
+  for (u32 slot = 1; slot <= COMRADES_ALONG; slot++) comrade_gauge_one(hud, slot);
 }
 
 static const struct gauge_hud vitals_hud = {rf_perks_vitals_hud_frame, rf_perks_vitals_hud_fill,
@@ -220,7 +205,6 @@ int rf_vitals_shows(const u8 *monster) {
 /* Every HUD frame: a gauge for each owned Vitals' living monster in the area, two at most. */
 static void vitals_draw(u8 *hud) {
   if ((u32)rf_perks_vitals != 1 || !hud) return;
-  comrade_shift = 0;
   if (*(u32 *)(hud + HUD_FLAGS) & VITALS_HUD_GAUGES_HIDDEN) return;
   if (!vitals_game_task_loaded()) return;
   comrade_gauge_draw(hud);
@@ -230,7 +214,6 @@ static void vitals_draw(u8 *hud) {
   if (!manager || !hunter) return;
   const u16 area = *(u16 *)(hunter + UNIT_AREA);
   u32 row = 0;
-  const u32 top = gauge_top(hud) + comrade_shift;
   for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !vitals_is_large(m[UNIT_TYPE])) continue;
@@ -241,7 +224,7 @@ static void vitals_draw(u8 *hud) {
     if (row == VITALS_ROWS) continue;
     if ((u32)hp > max) hp = (s32)max;
     const u32 w = ((u32)hp * GAUGE_WIDTH + max - 1) / max;
-    const u32 y = top + row * GAUGE_ROW;
+    const u32 y = GAUGE_Y - row * GAUGE_ROW;
     gauge_draw(&vitals_hud, hud, y, w, w, 0);
     row++;
   }
