@@ -135,10 +135,11 @@
 #define UNIT_SCALE 0x220         /* f32: the model's size */
 /*
  * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or
- * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was, and
- * UNIT_REACTION the attack's reaction
+ * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was (0 for a bomb's blast),
+ * UNIT_HIT_ATTACK the attack object, and UNIT_REACTION the attack's reaction
  */
 #define UNIT_HIT 0x285
+#define UNIT_HIT_ATTACK 0x2f0
 #define UNIT_HIT_BY 0x2f4
 #define UNIT_REACTION 0x3ca      /* u16 */
 /*

@@ -113,6 +113,20 @@ static int is_healing(u32 item) {
 }
 static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
 /*
+ * Whether a monster's attack is what hurts the hunter: a hit waits for its
+ * reaction, and is a monster's, or a bomb's a monster set (its blast has no
+ * attacker: rf_hit_by, rf-util.h).
+ */
+static int hit_by_monster(const u8 *hunter) {
+  if (!hunter[UNIT_HIT]) return 0;
+  const u8 *by = *(u8 *const *)(hunter + UNIT_HIT_BY);
+  if (!by) {
+    const u8 *attack = *(u8 *const *)(hunter + UNIT_HIT_ATTACK);
+    if (rf_in_ram_words(attack)) by = *(u8 *const *)(attack + RF_ATTACK_OWNER);
+  }
+  return rf_in_ram_words(by) && by[UNIT_KIND] != 0;
+}
+/*
  * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
  * delta)`; `r` is the routine's saved registers, $ra at r[5], which it is run
  * with again): under Dry no positive change lands on the hunter, so neither
@@ -120,8 +134,17 @@ static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
  * Flute. A hunter at 0 health (a faint's own refill), every loss and the red
  * bar coming back (its two calls, rf_pact_refill and rf_pact_refill_more, told
  * by where they return to) are the game's.
+ *
+ * Under Glass a loss lands only from a monster's attack, large or small, or
+ * from the game's drain (told by where its call returns to), which is then
+ * poison's or lava's: drain_call has stopped the heat's. The hunter's own or
+ * another's bombs, and items that hurt, take nothing.
  */
 void rf_hook13(u32 *r) {
+  if ((u32)rf_pact_drain && glass_hunter && r[0] == (u32)glass_hunter && (s16)r[1] < 0) {
+    if (r[5] != (u32)rf_pact_drain + DRAIN_RETURN && !hit_by_monster(glass_hunter)) r[1] = 0;
+    return;
+  }
   if (!dry || !dry_hunter || r[0] != (u32)dry_hunter || (s16)r[1] <= 0) return;
   if (*(s16 *)(dry_hunter + UNIT_HP) <= 0) return;
   if (r[5] == (u32)rf_pact_refill || r[5] == (u32)rf_pact_refill_more) return;
@@ -168,8 +191,21 @@ static void dry_call(u8 *arg) {
   m->result = (s32)(u32)slot;
 }
 
-/* Hook 8, the sealed pact's calls: Dry's and the stamina recovery's. */
+/*
+ * Hook 8: the drain's calls for the heat and for a carried Powderstone or
+ * Khezu Whelp (its others, poison's and lava's, aren't hooked). Under Glass
+ * neither takes the hunter's last point: answered 0, not fainted.
+ */
+static void drain_call(struct rf_menu *m) {
+  if (m->handled || !glass_hunter || !(u32)rf_pact_drain || m->game != (const void *)rf_pact_drain) return;
+  if (m->args[0] != (u32)glass_hunter) return;
+  m->handled = 1;
+  m->result = 0;
+}
+
+/* Hook 8, the sealed pact's calls: Dry's, the stamina recovery's and the health drain's. */
 static void keep_calls(u8 *arg) {
+  drain_call((struct rf_menu *)arg);
   dry_call(arg);
   rest_call((struct rf_menu *)arg);
 }
@@ -926,6 +962,7 @@ static void keep(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!rf_in_ram_words(hunter)) return;
   dry_hunter = dry ? hunter : 0;
+  glass_hunter = jackpot == GLASS ? hunter : 0;
   if (frail) {
     clamp(hunter, UNIT_HP_MAX, 50);
     clamp(hunter, UNIT_HP, 50);

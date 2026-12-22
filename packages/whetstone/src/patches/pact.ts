@@ -623,6 +623,50 @@ const DRY_REFILL_SIGNATURE = masked([
 /** Where `DRY_REFILL_SIGNATURE`'s two `add_health` calls return to, in bytes from its start. */
 export const DRY_REFILL_RETURNS = [45 * 4, 51 * 4] as const;
 
+/**
+ * The drain (game_task, EU 0x09A6DD70, `drain(hunter, amount, red)`): what
+ * heat, poison and lava take off the hunter, a point or two at a time,
+ * through `add_health(hunter, -amount)`, and the faint if none is left. That
+ * call's return address (`DRAIN_RETURN`, `blob/pact.c`) is how Glass tells it
+ * from a hit. Masked: 27 words.
+ */
+const DRAIN_SIGNATURE = masked([
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x3c02089d, 0x8c42c438, 0x948301e6, 0x00c08021,
+  0x90420028, 0x00621026, 0x2c420001, 0x14400003, 0x00808821, 0x10000040, 0x00001021, 0x8c990000,
+  0x7c051620, 0x00021023, 0x8f390068, 0x0320f809, 0x7c022e20, 0x7c101620, 0x50400004, 0x862202e4,
+  0x862202e4, 0xa622041c, 0x862202e4,
+]);
+/** The heat's wait set again (`sh $v0, 0x696($s2)`), three words before its call of the drain. */
+const HEAT_WAIT = 0xa6420696;
+/** Every 30th frame (`mfhi $v1`), four words before a carried item's call of the drain. */
+const CARRY_TICK = 0x00001810;
+
+export interface Drain {
+  /** The drain itself (`rf_pact_drain`). */
+  target: number;
+  /** Its calls for a carried Powderstone or Khezu Whelp and for the heat, through hook 8. */
+  calls: LoaderCall[];
+}
+
+/**
+ * The drain and the two calls of it that Glass skips, or why they can't be
+ * had. It has four, in one function: poison's, a carried item's, the heat's
+ * and hot ground's (lava).
+ */
+export function findDrain(gameTask: LoadedOverlay): Drain | string {
+  const { reader, loadBase } = gameTask.ovl;
+  const code = { offset: 0, vaddr: loadBase, size: reader.buf.length };
+  const why = "this game's health drain code doesn't match";
+  const [target] = findUnique(reader.buf, code, [DRAIN_SIGNATURE], maskImmediates);
+  if (target == null) return why;
+  const calls = jalsTo(reader.buf, code, target);
+  const at = (vaddr: number) => word(reader.buf, vaddr - loadBase);
+  const [, carry, heat] = calls;
+  if (calls.length !== 4 || at(carry! - 16) !== CARRY_TICK || at(heat! - 12) !== HEAT_WAIT)
+    return why;
+  return { target, calls: [carry!, heat!].map((call) => ({ call, target, overlay: gameTask })) };
+}
+
 export interface DryHooks {
   entryHooks: EntryHook[];
   calls: LoaderCall[];
@@ -862,6 +906,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ? "this EBOOT's code isn't known"
           : findDryHooks(game.eboot!, sites.segment, game.gameTask);
       if (typeof dry === "string") reports.push(notApplied("Hunter's Pact Dry", dry));
+      // Glass spares the hunter heat and bombs, by the drain's calls and Dry's hook on the health change; without them, those faint too.
+      const drain = typeof dry === "string" ? dry : findDrain(game.gameTask);
+      if (typeof drain === "string")
+        reports.push(notApplied("Hunter's Pact Glass against heat and bombs", drain));
       // Cloaked's scene draw and map test; without them it isn't offered.
       const cloak = findCloakSites(game.eboot!);
       if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
@@ -904,6 +952,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ...found,
           rf_pact_test: options.test ? 2 : 1,
           rf_pact_dry: typeof dry === "string" ? 0 : 1,
+          rf_pact_drain: typeof drain === "string" ? 0 : drain.target,
           rf_pact_thirst: typeof hit === "string" ? 1 : 2,
           rf_pact_rest: typeof rest === "string" ? 0 : rest.target,
           rf_pact_village_roll: typeof village === "string" ? 0 : village.roll,
@@ -920,6 +969,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           cloakCalls.length > 0 ||
           typeof added !== "string" ||
           typeof rest !== "string" ||
+          typeof drain !== "string" ||
           villageCall.length > 0) && {
           calls: [
             ...(units !== null ? [despawn!] : []),
@@ -927,6 +977,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
             ...cloakCalls,
             ...(typeof added !== "string" ? added.calls : []),
             ...(typeof rest !== "string" ? rest.calls : []),
+            ...(typeof drain !== "string" ? drain.calls : []),
             ...villageCall,
           ],
         }),
