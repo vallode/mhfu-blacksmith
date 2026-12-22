@@ -64,6 +64,14 @@ export interface RoamSites {
   externs: Record<string, number>;
 }
 
+/** The AI ops and stage twin table an elite's chase hooks (`blob/elite.c`). */
+export interface EliteChaseOps {
+  calls: HookCall[];
+  opRoute: number;
+  opMove: number;
+  stageTwins: number;
+}
+
 const OP_LUI = 0x0f;
 const OP_ADDIU = 0x09;
 const OP_LW = 0x23;
@@ -220,6 +228,36 @@ export function nativeMaps(
     }
   }
   return Buffer.from(masks.buffer);
+}
+
+/** The AI ops (`06` route, `3F` exit path) and stage twin table an elite's chase needs. */
+export function findEliteChaseOps(gameTask: LoadedOverlay): EliteChaseOps | string {
+  const { ovl } = gameTask;
+  const task = ovl.reader.buf;
+  const code = taskCode(gameTask);
+  const word = (vaddr: number) => task.readUInt32LE(vaddr - ovl.loadBase);
+  const [think] = findUnique(task, code, [THINK_SIGNATURE], (w) => w);
+  if (think == null) return "game_task's monster AI doesn't match";
+  const cases = opCases(word, think);
+  const pick = (n: number) => {
+    const at = cases.get(n);
+    return at === undefined ? null : opCall(word, at);
+  };
+  const route = pick(0x06);
+  const move = pick(0x3f);
+  const list = pick(0x18);
+  if (!route || !move || !list) return "game_task's monster AI area ops weren't found";
+  const [, , stageTwins] = luiAddius(word, list.target, 0x60);
+  if (stageTwins === undefined) return "game_task's stage tables weren't found";
+  return {
+    calls: [
+      { call: route.call, target: route.target, overlay: gameTask },
+      { call: move.call, target: move.target, overlay: gameTask },
+    ],
+    opRoute: route.target,
+    opMove: move.target,
+    stageTwins,
+  };
 }
 
 /** The AI ops' calls and the tables the blob reads, or why not. */

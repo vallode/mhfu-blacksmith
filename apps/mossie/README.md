@@ -12,7 +12,6 @@ the response as the reply, so there's no gateway process to keep running.
 | `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                                                       |
 | `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
 | `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
-| `/playtest`           | Gives you the playtest queue role, or takes it back                                                                                                                           |
 | `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
 | `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
 | `/ping`               | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
@@ -53,12 +52,12 @@ link to the message it answers, or all of them in one. Discord sends the
 message's text with the command, so the bot needs no message content intent.
 It's `src/message-lookup.ts`.
 
-**/playtest** and **/color** change the roles of whoever runs them, and only
-they see the answer. Running the same one again takes the role off, and a new
-color replaces the old one. Each user gets three `/color` changes an hour;
-taking a color off doesn't count, nor does a change that fails. The role IDs
-are in `src/roles.ts` and belong to one server: in any other, the commands
-give nothing. Keep those roles free of moderator permissions, since anyone can
+**/color** changes the roles of whoever runs it, and only they see the
+answer. Picking the same color again takes the role off, and a new color
+replaces the old one. Each user gets three changes an hour; taking a color
+off doesn't count, nor does a change that fails. The role IDs are in
+`src/roles.ts` and belong to one server: in any other, the command gives
+nothing. Keep those roles free of moderator permissions, since anyone can
 take them; the bot won't give one that has any.
 
 `name` autocompletes: by name, the data's other spellings and the community's
@@ -208,7 +207,7 @@ To set them up:
    for Online: In-game, to taste). Copy each one's ID (Developer Mode on, right-click >
    Copy Role ID).
 2. Move the bot's own role above all of them, and make sure it has Manage
-   Roles (the same as for `/playtest` and `/color`).
+   Roles (the same as for `/color`).
 3. Set the IDs in `wrangler.jsonc`'s `vars`, beside `LIVE_ROLES_GUILD_ID`
    (the server's ID), or leave out a role you don't want. The bot token
    (`DISCORD_BOT_TOKEN`) and `ADHOC_API_SECRET` must be set.
@@ -239,10 +238,10 @@ To set them up:
    ```
 
 5. Invite the bot with the `applications.commands` scope (OAuth2 > URL
-   Generator). For `/playtest` and `/color`, invite it with the `bot` scope
+   Generator). For `/color`, invite it with the `bot` scope
    and the Manage Roles permission too, move its role above the ones it gives
    out (Server Settings > Roles), and give the Worker the bot token. Without
-   the token, everything but those two, the status message and live roles
+   the token, everything but `/color`, the status message and live roles
    works:
 
    ```sh
@@ -278,7 +277,7 @@ and prints its gzipped size.
 Run the Worker locally behind a tunnel and point a test application's
 Interactions Endpoint URL at the tunnel. Secrets go in `.dev.vars`
 (`DISCORD_PUBLIC_KEY=…`, and `DISCORD_BOT_TOKEN=…` for
-`/playtest` and `/color`). `pnpm --filter blacksmith
+`/color`). `pnpm --filter blacksmith
 generate-embeds` draws the embed images into the site's `public/`. The Worker
 serves them itself, so `ASSET_URL` takes icons and monster cards from the
 tunnel and links still go to the live site. The weapon, item and drops cards

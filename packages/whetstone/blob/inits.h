@@ -139,3 +139,5 @@ INIT(sprint)
 INIT(sharpen_strokes)
 /* Its call (a character card's name, by its site) is its own: its place doesn't matter. */
 INIT(last_played)
+/* Its calls (the Comrade items' fade and fill, by their sites) are its own: its place doesn't matter. */
+INIT(empty_comrade)

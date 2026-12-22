@@ -81,7 +81,7 @@ import { openStateFile } from "./state-file.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
-import { Marks, parseCutoff } from "./marks.js";
+import { DEFAULT_EARLY_TESTER_UNTIL, Marks, parseCutoff } from "./marks.js";
 import { EventQuests, questDirReader } from "./events.js";
 import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } from "./releases.js";
 import { Pacts } from "./pacts.js";
@@ -109,7 +109,7 @@ export interface ServerOptions extends HubOptions {
   linkDb?: string;
   /** The bot's application ID, to edit its reply once a link is made. */
   discordAppId?: string;
-  /** Accounts that first linked before this (ms) are Early Testers (marks.ts); unset: all so far. */
+  /** Accounts that first linked before this (ms) are Early Testers (marks.ts); undefined: all are. */
   earlyTesterUntil?: number;
   /** The folder of event quests to hand out (events.ts), read again every minute; none: no event quests. */
   eventQuestsDir?: string;
@@ -323,6 +323,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       earlyTesterUntil: options.earlyTesterUntil,
       hallSeconds: (hunter) => stats.hallSeconds(hunter),
     });
+    // Accounts from before marks that never asked for theirs: a relink would stamp them late.
+    for (const { discordId, since } of store.accounts()) marks.linked(discordId, since);
   }
   let events: EventQuests | undefined;
   let eventsTimer: ReturnType<typeof setInterval> | undefined;
@@ -873,7 +875,7 @@ function fromEnv(): ServerOptions {
     linkSecret: env.LINK_SECRET || undefined,
     linkDb: env.LINK_DB ?? (stateDir ? join(stateDir, "links.db") : "links.db"),
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
-    earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL),
+    earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL ?? DEFAULT_EARLY_TESTER_UNTIL),
     eventQuestsDir: env.EVENT_QUESTS_DIR || undefined,
     // Empty: no release notices.
     releasesUrl: (env.RELEASES_URL ?? DEFAULT_RELEASES_URL) || undefined,

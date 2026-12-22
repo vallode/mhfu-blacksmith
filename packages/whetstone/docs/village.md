@@ -463,37 +463,48 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   (EU 0x088C859C) draws a mesh scaled, turned about one axis and moved:
   `{u16 axes (2 = Y), f32 angle in radians at +4, position at +0x10, scale
 at +0x20}`, with the turn `x' = x cos + z sin`, `z' = -x sin + z cos` and
-  the move not turned. Traced headless, the village draws `entry[2]`'s
-  meshes 0-10, 18 and 19 and the House 9 and 13-17: meshes 11 and 12
-  (House-coordinate props, 2,288 bytes of display lists and data, each
-  with a material nothing else uses) are drawn by neither.
+  the move not turned. `entry[2]`'s 20 meshes are all drawn: the village
+  draws 0-10, 18 and 19, the House 9 and 13-17, and until a Felyne chef is
+  hired (save `+0x696F4` is 0) the House's own code (`stage066.ovl` `+0x270`,
+  not its draw list) also draws 11 and 12, the woven screen across the
+  Felyne Kitchen's doorway. (Until 2026-12-22 the patch took those two for
+  unused and made them the chest, so a new hunter's House had a second,
+  smaller Item Box in that doorway in place of the screen.)
 - At stage load each model copies its display lists, from `dlBase` to its
   end, into VRAM, `entry[2]`'s straight after `entry[0]`'s, and the GE
   draws from those copies. So a group in `entry[2]` reaches `entry[0]`'s
   display lists at `offset - entry[0]'s length` (negative).
-- `entry[2]`'s mesh 11 becomes the chest: group 0 points at the House
-  chest's display list in `entry[0]` (`mesh[19]` group 1, 168 vertices,
-  105 triangles, unchanged), and group 1, mesh 12's, holds new back and
-  side panels (mirrored from its wood-textured front and sides, plus a back
-  lid closure) in meshes 11 and 12's own bytes, which the House never
-  needed. Both their materials take the chest's (texture already in the
-  pack's `.TMH`).
+- `entry[2]` gets a 21st mesh, 20, the chest: group 0 points at the House
+  chest's display list in `entry[0]` (`mesh[19]` group 1, 168 vertices, 105
+  triangles, unchanged), and group 1 holds new back and side panels
+  (mirrored from its wood-textured front and sides, plus a back lid closure)
+  after the props' own display lists. Both use a 25th material, a copy of the
+  chest's (texture already in the pack's `.TMH`). The game sizes its copies
+  of a model's materials and flags from the model's own counts, and the
+  panels add 0x190 bytes to the 0x4BF30 the pack takes of the 0x4E200 of VRAM
+  kept for a stage's models.
 - `HITS` (`entry[5]`'s first sub-file) is one grid of 501-unit cells for
   both stages, each slot holding its list of triangles, every empty cell
   with its own 4-byte end mark. Giving the empty cells one shared end mark
-  frees about 5 KB, so the triangles move up and 6 more go after them: a
-  3-sided box (front, north, south; its back is the village wall) listed
-  in cells `(20, 17)` and `(20, 18)`. Every other cell keeps its triangles.
+  frees about 5 KB: `HITS` gives up what `entry[2]` grows by (0x1E0 bytes),
+  so the pack keeps its size and only what lies between them moves, and 6
+  more triangles go after its own: a 3-sided box (front, north, south; its
+  back is the village wall) listed in cells `(20, 17)` and `(20, 18)`. Every
+  other cell keeps its triangles.
 - `overlay/stage139.ovl` moves its 4 emitters, its dynamic draw parameters
   and its 5 dynamic draw entries (their only references are `StageInfo`
   and `RenderInfo`), using the 96-byte zero slack before the static
   constructor (`+0x7A0..+0x7FF`), to add a 7th interaction point (`type = 6`
   at `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 6th
-  dynamic draw entry (`0x0B800005`: type 5, `entry[2]`'s mesh 11) scaled by
+  dynamic draw entry (`0x14800005`: type 5, `entry[2]`'s mesh 20) scaled by
   `entry[0]`'s scale over `entry[2]`'s, turned by 3π/4 and moved to the
-  square. Checked headless on the EU disc (2026-12-16): the chest draws as
-  before, and the House, entered from the village with the pack kept, has
-  its own Item Box and walls.
+  square.
+- `village.night` tells the pack by its mesh and texture counts, so
+  `pack_shapes` (`blob/village-night.c`) lists it with 20 props and with 21.
+- Checked headless on the EU disc (2026-12-22), by day and by night: the
+  chest draws whole in the square with its prompt, and the House, entered
+  from the village with no Felyne chef hired, has the kitchen's screen and
+  its own Item Box alone.
 
 ## Pokke Village at night
 

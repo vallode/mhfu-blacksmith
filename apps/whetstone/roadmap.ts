@@ -31,21 +31,17 @@ export interface Roadmap {
 }
 
 export const ROADMAP: Roadmap = {
-  updated: "2026-12-16",
+  updated: "2026-12-22",
   items: [
     { column: "now", text: "Guild perk rework" },
     { column: "now", text: "Hunter's Pacts changes/adjustments" },
     { column: "now", text: "Bug fixes" },
-    { column: "now", text: "Post-hunt statistics" },
 
     { column: "next", text: "A bigger Bombs tree of Guild perks" },
     { column: "next", text: "A smoother online experience" },
     { column: "next", text: "Less crashes lol" },
-    { column: "next", text: "A Felyne mini-game" },
-    { column: "next", text: "Online cosmetic badges" },
 
     { column: "exploring", text: "Elemental damage balancing" },
-    { column: "exploring", text: "Hunting Horn adjustements" },
     { column: "exploring", text: "More than four hunters in a quest" },
     { column: "exploring", text: "Sharing decorations between gear" },
     { column: "exploring", text: "Pity for rare drops" },

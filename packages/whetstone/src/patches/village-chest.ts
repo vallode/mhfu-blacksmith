@@ -18,15 +18,15 @@
  *    village the House draws from `st139.pac`, and after the Gathering Hall
  *    or the Farm the village draws from `st066.pac`. Both get the same edits,
  *    none of them to anything either stage already draws.
- * 2. Entry 2's meshes 11 and 12 are drawn by neither stage (traced headless).
- *    Mesh 11 becomes the village chest: its first group points at the House
- *    chest's display list, unchanged in entry 0, and its second (mesh 12's)
- *    holds new back and side panels, which the House never needed. At stage
- *    load each model copies its display lists, from `dlBase` to its end, to
- *    VRAM, entry 2's straight after entry 0's, and the GE draws from those
- *    copies: so the group's offset, from entry 2's display lists, is
- *    `dlStart - entry 0's length`. Meshes 11 and 12's materials, which
- *    nothing else uses, take the chest's.
+ * 2. Entry 2 gets a 21st mesh (20), the village chest: its first group points
+ *    at the House chest's display list, unchanged in entry 0, and its second
+ *    holds new back and side panels, which the House never needed. Its own 20
+ *    are all drawn: the village and the House share them, and the House draws
+ *    11 and 12, the screen across the Felyne Kitchen's doorway, only until a
+ *    Felyne chef is hired. At stage load each model copies its display lists,
+ *    from `dlBase` to its end, to VRAM, entry 2's straight after entry 0's,
+ *    and the GE draws from those copies: so the first group's offset, from
+ *    entry 2's display lists, is `dlStart - entry 0's length`.
  * 3. `overlay/stage139.ovl` gets a 6th dynamic draw entry: type 5 draws a
  *    mesh of entry 2 scaled, turned about one axis and moved. Scaling entry
  *    2's normalised positions by entry 0's scale over entry 2's gives back
@@ -37,8 +37,9 @@
  * 4. The wall collision (`HITS`, entry 5's first sub-file) is one grid for
  *    both stages, each cell with its own list of triangles, an empty cell
  *    its own 4-byte end mark. Giving every empty cell one shared end mark
- *    frees room to add 6 wall triangles (the chest's front and sides) to the
- *    chest's cells. Every other cell keeps the same triangles.
+ *    frees room for the 21st mesh, so the pack keeps its size, and to add 6
+ *    wall triangles (the chest's front and sides) to the chest's cells. Every
+ *    other cell keeps the same triangles.
  */
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { decodeVertexType } from "mhfu-extract/src/models/ge.js";
@@ -75,9 +76,9 @@ export const CHEST_COLLISION_BOUNDS = {
   minY: -1800,
   maxY: 1430,
 } as const;
-/** Entry 2's meshes drawn by neither stage: the chest, then the mesh whose group becomes its panels. */
-export const CHEST_PROP_MESH = 11;
-/** The village's draw entry: type 5 (scaled, turned, moved), alpha test 0x80, entry 2's mesh 11. */
+/** The village chest in entry 2, after the 20 meshes the village and the House draw. */
+export const CHEST_PROP_MESH = 20;
+/** The village's draw entry: type 5 (scaled, turned, moved), alpha test 0x80, entry 2's mesh 20. */
 export const CHEST_DRAW_ENTRY = ((CHEST_PROP_MESH << 24) | 0x800005) >>> 0;
 /** Type 5's axis flag for turning about Y. */
 const DRAW_TURN_Y = 2;
@@ -93,6 +94,11 @@ const GROUP_STRIDE = 0x10;
 const MATERIAL_STRIDE = 0x10;
 /** Entry 2's mesh count (the dynamic props of Pokke Village and the House). */
 const PROP_MESH_COUNT = 20;
+
+/** What the chest adds to entry 2's tables: a mesh (padded to 16 bytes), two groups and a material. */
+const CHEST_TABLE_BYTES = 0x20 + 2 * GROUP_STRIDE + MATERIAL_STRIDE;
+/** VRAM the game keeps for a stage's models, from 0x0414E000; the largest stage uses 0x4d970 (st011.pac, EU). */
+const STAGE_MODEL_VRAM = 0x4e200;
 
 // Offsets inside `overlay/stage139.ovl` (identical on EU, US, JP and FUC; only `loadBase` differs).
 const OVL_MIN_LEN = 0x850;
@@ -177,26 +183,30 @@ export interface ChestMeshInfo {
   };
 }
 
-/** Entry 2's meshes 11 and 12, which the chest takes over; offsets are from entry 2's start. */
+/** Entry 2, the props' model, which the chest is added to; offsets are from entry 2's start. */
 export interface ChestPropInfo {
   pmoOffset: number;
   pmoLength: number;
   dlBase: number;
   scale: [number, number, number];
-  meshHeaderOffset: number;
-  /** Groups 0 (mesh 11's) and 1 (mesh 12's) of the chest mesh. */
-  groupOffsets: [number, number];
-  /** Their materials in entry 2's material table. */
-  materialOffsets: [number, number];
-  /** Bytes holding meshes 11 and 12's display lists and data, free for the panels. */
-  roomStart: number;
-  roomEnd: number;
+  meshTable: number;
+  groupTable: number;
+  groupCount: number;
+  materialMap: number;
+  /** Material slots used in the map; the chest's two go in its padding. */
+  slotCount: number;
+  materialTable: number;
+  materialCount: number;
+  /** Bytes the chest adds: its table rows, then its panels (a multiple of 16). */
+  growth: number;
 }
 
 export interface ChestHitsInfo {
   /** Byte offset and length of the `HITS` wall sub-file inside the pack. */
   hitsOffset: number;
   hitsLength: number;
+  /** Bytes given up to the chest's mesh (entry 2's growth), so the pack keeps its size. */
+  spare: number;
   /** Each grid cell's triangles (offsets from the triangles' start). */
   cells: number[][];
   /** The existing triangles, kept in order. */
@@ -750,9 +760,9 @@ function buildClosingFaces(
 }
 
 /**
- * Validates entry 2's meshes 11 and 12: one group each, consecutive, with
- * consecutive material slots whose materials no other mesh uses, and their
- * display lists and data in one run of bytes no other group reaches into.
+ * Validates entry 2: Pokke's 20 props, with its tables one after the other
+ * (meshes, groups, material map, materials, display lists), so that each can
+ * take the chest's rows at its end.
  */
 export function inspectChestProps(
   pacBuf: Buffer,
@@ -774,78 +784,47 @@ export function inspectChestProps(
   const meshCount = pmo.readUInt16LE(0x1c);
   const materialCount = pmo.readUInt16LE(0x1e);
   const meshTable = pmo.readUInt32LE(0x20);
-  const vgTable = pmo.readUInt32LE(0x24);
+  const groupTable = pmo.readUInt32LE(0x24);
   const materialMap = pmo.readUInt32LE(0x28);
   const materialTable = pmo.readUInt32LE(0x30);
   const dlBase = pmo.readUInt32LE(0x34);
   if (meshCount !== PROP_MESH_COUNT)
     return `${name} entry 2 doesn't have Pokke's ${PROP_MESH_COUNT} props`;
-  if (materialTable + materialCount * MATERIAL_STRIDE > pmo.length || dlBase >= pmo.length) {
-    return `${name} entry 2's tables are out of range`;
+  if (
+    groupTable !== meshTable + meshCount * MESH_STRIDE ||
+    materialMap <= groupTable ||
+    materialMap >= materialTable ||
+    pmo.readUInt32LE(0x2c) !== materialTable ||
+    dlBase !== materialTable + materialCount * MATERIAL_STRIDE ||
+    dlBase >= pmo.length
+  ) {
+    return `${name} entry 2's tables don't follow one another`;
   }
 
-  interface Group {
-    mesh: number;
-    at: number;
-    material: number;
-    dl: number;
-    data: number[];
-  }
-  const groups: Group[] = [];
+  let groupCount = 0;
+  let slotCount = 0;
   for (let m = 0; m < meshCount; m++) {
     const h = meshTable + m * MESH_STRIDE;
-    const matBase = pmo.readUInt16LE(h + 0x12);
-    const count = pmo.readUInt16LE(h + 0x14);
-    const first = pmo.readUInt16LE(h + 0x16);
-    for (let g = 0; g < count; g++) {
-      const at = vgTable + (first + g) * GROUP_STRIDE;
-      if (at + GROUP_STRIDE > pmo.length) return `${name} entry 2's groups are out of range`;
-      groups.push({
-        mesh: m,
-        at,
-        material: pmo[materialMap + matBase + pmo[at]!]!,
-        dl: pmo.readUInt32LE(at + 4),
-        data: [4, 8, 12].map((k) => pmo.readUInt32LE(at + k)),
-      });
-    }
+    slotCount = Math.max(slotCount, pmo.readUInt16LE(h + 0x12) + pmo.readUInt16LE(h + 0x10));
+    groupCount = Math.max(groupCount, pmo.readUInt16LE(h + 0x16) + pmo.readUInt16LE(h + 0x14));
   }
-  const mine = groups.filter((g) => g.mesh === CHEST_PROP_MESH || g.mesh === CHEST_PROP_MESH + 1);
-  const [a, b] = mine;
-  if (mine.length !== 2 || !a || !b || a.mesh !== CHEST_PROP_MESH || b.at !== a.at + GROUP_STRIDE) {
-    return `${name} entry 2's meshes 11 and 12 aren't one group each, in a row`;
+  if (groupTable + groupCount * GROUP_STRIDE !== materialMap) {
+    return `${name} entry 2's groups don't fill their table`;
   }
-  const head = meshTable + CHEST_PROP_MESH * MESH_STRIDE;
-  const matBase = pmo.readUInt16LE(head + 0x12);
-  if (pmo[a.at] !== 0 || pmo[materialMap + matBase + 1] !== b.material) {
-    return `${name} entry 2's meshes 11 and 12 don't have their materials in a row`;
-  }
-  if (
-    groups.some(
-      (g) => g !== a && g !== b && (g.material === a.material || g.material === b.material),
-    )
-  ) {
-    return `${name} entry 2's meshes 11 and 12 share a material with another mesh`;
-  }
-  if (a.material >= materialCount || b.material >= materialCount) {
-    return `${name} entry 2's meshes 11 and 12's materials are out of range`;
-  }
-
-  // Their bytes: from their first display list to the next group's, which no other group's data enters.
-  const roomStart = Math.min(...a.data, ...b.data);
-  const roomEnd = Math.min(
-    pmo.length - dlBase,
-    ...groups.filter((g) => g !== a && g !== b && g.dl > roomStart).map((g) => g.dl),
-  );
-  if (roomStart !== a.dl || Math.max(...a.data, ...b.data) >= roomEnd) {
-    return `${name} entry 2's meshes 11 and 12 don't lie in one run of bytes`;
-  }
-  if (groups.some((g) => g !== a && g !== b && g.data.some((o) => o >= roomStart && o < roomEnd))) {
-    return `${name} entry 2's meshes 11 and 12's bytes are shared`;
+  if (materialMap + slotCount + 2 > materialTable) {
+    return `${name} entry 2's material map has no room for the chest's`;
   }
 
   // The VRAM copies: entry 2's starts where entry 0's ends, unpadded only if that is 16-byte aligned.
-  if ((chest.pmoLength - chest.dlBase) % 16 !== 0) {
-    return `${name} entry 0's display lists don't end on 16 bytes`;
+  const chestBytes = chest.pmoLength - chest.dlBase;
+  if (chestBytes % 16 !== 0) return `${name} entry 0's display lists don't end on 16 bytes`;
+  if ((pmoLength - dlBase) % 16 !== 0 || pmoLength % 16 !== 0) {
+    return `${name} entry 2's display lists don't end on 16 bytes`;
+  }
+  const chestPmo = pacBuf.subarray(chest.pmoOffset, chest.pmoOffset + chest.pmoLength);
+  const panelBytes = chestPanels(chest, chestPmo).bytes.length;
+  if (chestBytes + pmoLength - dlBase + panelBytes > STAGE_MODEL_VRAM) {
+    return `${name}'s models leave no VRAM for the chest's panels`;
   }
 
   return {
@@ -853,22 +832,22 @@ export function inspectChestProps(
     pmoLength,
     dlBase,
     scale,
-    meshHeaderOffset: head,
-    groupOffsets: [a.at, b.at],
-    materialOffsets: [
-      materialTable + a.material * MATERIAL_STRIDE,
-      materialTable + b.material * MATERIAL_STRIDE,
-    ],
-    roomStart,
-    roomEnd,
+    meshTable,
+    groupTable,
+    groupCount,
+    materialMap,
+    slotCount,
+    materialTable,
+    materialCount,
+    growth: CHEST_TABLE_BYTES + panelBytes,
   };
 }
 
-/** The panels' display list, vertices and indices, laid out from `start` (relative to entry 2's `dlBase`). */
+/** The panels as they go into entry 2: display list, vertices, indices, padded to 16 bytes. */
 function chestPanels(
   chest: ChestMeshInfo,
   chestPmo: Buffer,
-): { dl: number[]; vertices: Buffer; indices: Buffer } {
+): { bytes: Buffer; vRel: number; iRel: number } {
   const closing = buildClosingFaces(chestPmo, chest);
   const vertices = Buffer.alloc(closing.extraVerts.length * chest.stride);
   closing.extraVerts.forEach((ev, i) => {
@@ -879,10 +858,8 @@ function chestPanels(
       vertices.writeInt16LE(quantizeS16(ev.worldPos[k]!, chest.scale[k]!), p + k * 2);
   });
   const indices = Buffer.from(closing.extraTris.flat().map((v) => v - chest.vertexCount));
-  const dlWords = 9;
-  const vRel = (dlWords * 4 + 15) & ~15;
-  const iRel = vRel + vertices.length;
-  const dl = [
+  // The list's length doesn't depend on the offsets in it.
+  const list = (vRel: number, iRel: number) => [
     GE_ORIGIN_ADDR << 24,
     GE_BASE << 24,
     ((GE_VADDR << 24) | vRel) >>> 0,
@@ -893,55 +870,74 @@ function chestPanels(
     GE_OFFSET_ADDR << 24,
     GE_RET << 24,
   ];
-  return { dl, vertices, indices };
-}
-
-/** Bytes the panels take in entry 2. */
-export function chestPanelBytes(pacBuf: Buffer, chest: ChestMeshInfo): number {
-  const chestPmo = pacBuf.subarray(chest.pmoOffset, chest.pmoOffset + chest.pmoLength);
-  const { vertices, indices } = chestPanels(chest, chestPmo);
-  return ((9 * 4 + 15) & ~15) + vertices.length + indices.length;
+  const vRel = (list(0, 0).length * 4 + 15) & ~15;
+  const iRel = vRel + vertices.length;
+  const bytes = Buffer.alloc((iRel + indices.length + 15) & ~15);
+  list(vRel, iRel).forEach((w, i) => bytes.writeUInt32LE(w, i * 4));
+  vertices.copy(bytes, vRel);
+  indices.copy(bytes, iRel);
+  return { bytes, vRel, iRel };
 }
 
 /**
- * Turns entry 2's mesh 11 into the village chest: group 0 draws the House
- * chest's display list in entry 0 (through the VRAM copies), group 1 (mesh
- * 12's) the new back and side panels, both with the chest's material.
+ * Entry 2 with the village chest as mesh 20: group 0 draws the House chest's
+ * display list in entry 0 (through the VRAM copies), group 1 the new back and
+ * side panels at the end, both with a copy of the chest's material. The 20
+ * props keep their numbers, groups, materials and display lists.
  */
-export function applyChestProps(pacBuf: Buffer, chest: ChestMeshInfo, props: ChestPropInfo): void {
+export function buildChestProps(
+  pacBuf: Buffer,
+  chest: ChestMeshInfo,
+  props: ChestPropInfo,
+): Buffer {
   const chestPmo = pacBuf.subarray(chest.pmoOffset, chest.pmoOffset + chest.pmoLength);
-  const pmo = pacBuf.subarray(props.pmoOffset, props.pmoOffset + props.pmoLength);
+  const old = pacBuf.subarray(props.pmoOffset, props.pmoOffset + props.pmoLength);
 
-  // Mesh 11: the chest mesh's UV scale, flags and blend, both groups, two material slots.
-  chestPmo.copy(pmo, props.meshHeaderOffset, chest.meshHeaderOffset, chest.meshHeaderOffset + 0x10);
-  pmo.writeUInt16LE(2, props.meshHeaderOffset + 0x10);
-  pmo.writeUInt16LE(2, props.meshHeaderOffset + 0x14);
+  // The chest mesh's UV scale, flags and blend, then two material slots and two groups of its own.
+  const mesh = Buffer.alloc(0x20);
+  chestPmo.copy(mesh, 0, chest.meshHeaderOffset, chest.meshHeaderOffset + 0x10);
+  mesh.writeUInt16LE(2, 0x10);
+  mesh.writeUInt16LE(props.slotCount, 0x12);
+  mesh.writeUInt16LE(2, 0x14);
+  mesh.writeUInt16LE(props.groupCount, 0x16);
 
-  // Group 0: the House chest, from entry 2's VRAM copy back into entry 0's.
-  const [g0, g1] = props.groupOffsets;
+  // Group 0: the House chest, from entry 2's VRAM copy back into entry 0's. Group 1: the panels.
+  const { bytes: panelBytes, vRel, iRel } = chestPanels(chest, chestPmo);
   const back = (off: number) => (off - chest.pmoLength) >>> 0;
-  pmo.writeUInt32LE(0, g0);
-  pmo.writeUInt32LE(back(chest.dlStart), g0 + 4);
-  pmo.writeUInt32LE(back(chest.vertexOffset), g0 + 8);
-  pmo.writeUInt32LE(back(chest.indexOffset), g0 + 12);
+  const panels = props.pmoLength - props.dlBase;
+  const groups = Buffer.alloc(2 * GROUP_STRIDE);
+  [
+    [0, back(chest.dlStart), back(chest.vertexOffset), back(chest.indexOffset)],
+    [1, panels, panels + vRel, panels + iRel],
+  ]
+    .flat()
+    .forEach((w, i) => groups.writeUInt32LE(w, i * 4));
 
-  // Group 1: the panels, in meshes 11 and 12's own bytes.
-  const { dl, vertices, indices } = chestPanels(chest, chestPmo);
-  const start = props.dlBase + props.roomStart;
-  pmo.fill(0, start, props.dlBase + props.roomEnd);
-  dl.forEach((w, i) => pmo.writeUInt32LE(w, start + i * 4));
-  const vRel = (dl.length * 4 + 15) & ~15;
-  vertices.copy(pmo, start + vRel);
-  indices.copy(pmo, start + vRel + vertices.length);
-  pmo.writeUInt32LE(1, g1);
-  pmo.writeUInt32LE(props.roomStart, g1 + 4);
-  pmo.writeUInt32LE(props.roomStart + vRel, g1 + 8);
-  pmo.writeUInt32LE(props.roomStart + vRel + vertices.length, g1 + 12);
+  const map = Buffer.from(old.subarray(props.materialMap, props.materialTable));
+  map.fill(props.materialCount, props.slotCount, props.slotCount + 2);
 
-  // Both materials become the chest's (colours and texture).
-  for (const at of props.materialOffsets) {
-    chestPmo.copy(pmo, at, chest.materialOffset, chest.materialOffset + MATERIAL_STRIDE);
-  }
+  const pmo = Buffer.concat([
+    old.subarray(0, props.groupTable),
+    mesh,
+    old.subarray(props.groupTable, props.materialMap),
+    groups,
+    map,
+    old.subarray(props.materialTable, props.dlBase),
+    chestPmo.subarray(chest.materialOffset, chest.materialOffset + MATERIAL_STRIDE),
+    old.subarray(props.dlBase),
+    panelBytes,
+  ]);
+  const mapAt = props.materialMap + mesh.length + groups.length;
+  const materialsAt = mapAt + map.length;
+  pmo.writeUInt32LE(pmo.length, 0x08);
+  pmo.writeUInt16LE(PROP_MESH_COUNT + 1, 0x1c);
+  pmo.writeUInt16LE(props.materialCount + 1, 0x1e);
+  pmo.writeUInt32LE(props.groupTable + mesh.length, 0x24);
+  pmo.writeUInt32LE(mapAt, 0x28);
+  pmo.writeUInt32LE(materialsAt, 0x2c);
+  pmo.writeUInt32LE(materialsAt, 0x30);
+  pmo.writeUInt32LE(props.dlBase + CHEST_TABLE_BYTES, 0x34);
+  return pmo;
 }
 
 /** Where type 5 draws the chest so it stands at `CHEST_MODEL_POS`, its front turned to face west. */
@@ -964,7 +960,7 @@ export function chestPlacement(chest: ChestMeshInfo, props: ChestPropInfo): Ches
 
 /** The pack's `HITS` wall sub-file (entry 5's first), or why not. */
 function findHitsWalls(pacBuf: Buffer, name: string): { offset: number; length: number } | string {
-  if (pacBuf.readUInt32LE(0) < 6) return `${name} has no entry 5`;
+  if (pacBuf.readUInt32LE(0) !== 6) return `${name} doesn't have 6 entries`;
   const colOff = pacBuf.readUInt32LE(4 + 5 * 8);
   const colLen = pacBuf.readUInt32LE(8 + 5 * 8);
   if (colOff + colLen > pacBuf.length || colLen < 12) return `${name} entry 5 out of range`;
@@ -973,6 +969,16 @@ function findHitsWalls(pacBuf: Buffer, name: string): { offset: number; length: 
   const subOff = col.readUInt32LE(4);
   const subLen = col.readUInt32LE(8);
   if (subOff + subLen > col.length) return `${name} entry 5's walls are out of range`;
+  // The chest's mesh moves everything from entry 2's end up to the walls, which must lie in order.
+  for (let i = 2; i < 5; i++) {
+    const end = pacBuf.readUInt32LE(4 + i * 8) + pacBuf.readUInt32LE(8 + i * 8);
+    if (end > pacBuf.readUInt32LE(4 + (i + 1) * 8)) return `${name}'s entries aren't in order`;
+  }
+  for (let i = 1; i < col.readUInt32LE(0); i++) {
+    if (col.readUInt32LE(4 + i * 8) < subOff + subLen) {
+      return `${name} entry 5's walls aren't its first file`;
+    }
+  }
   return { offset: colOff + subOff, length: subLen };
 }
 
@@ -981,12 +987,13 @@ function findHitsWalls(pacBuf: Buffer, name: string): { offset: number; length: 
  * `+0x14` cells across and deep, `+0x20` the grid's offset - 8, `+0x24` the
  * triangles' offset - 8; each grid slot holds its list's offset - 8, a list
  * of triangle offsets ending in `0xffffffff`), and checks the chest's 6
- * walls fit once every empty cell shares one end mark.
+ * walls fit, in `spare` bytes less, once every empty cell shares one end mark.
  */
 export function inspectChestHits(
   hitsBuf: Buffer,
   hitsOffset: number,
   name = "the pack",
+  spare = 0,
 ): ChestHitsInfo | string {
   if (hitsBuf.length < 0x30 || hitsBuf.readUInt32LE(0) !== HITS_MAGIC) {
     return `${name} entry 5 sub-entry 0 is not a HITS file`;
@@ -1040,12 +1047,13 @@ export function inspectChestHits(
   const info: ChestHitsInfo = {
     hitsOffset,
     hitsLength: hitsBuf.length,
+    spare,
     cells,
     triangles: Buffer.from(hitsBuf.subarray(triStart)),
     targetSlots,
   };
   if (hitsListsEnd(info, listsStart) > newTriStart(info)) {
-    return `${name} HITS has no room for the chest's walls`;
+    return `${name} HITS has no room for the chest`;
   }
   return info;
 }
@@ -1053,7 +1061,7 @@ export function inspectChestHits(
 const CHEST_WALL_COUNT = 6;
 
 function newTriStart(hits: ChestHitsInfo): number {
-  return hits.hitsLength - hits.triangles.length - CHEST_WALL_COUNT * HITS_TRI_STRIDE;
+  return hits.hitsLength - hits.spare - hits.triangles.length - CHEST_WALL_COUNT * HITS_TRI_STRIDE;
 }
 
 /** Where the compacted lists end: one shared end mark, then each non-empty cell's list. */
@@ -1105,13 +1113,16 @@ function writeHitsWallTri(
 }
 
 /**
- * Rewrites the `HITS` walls with the chest's 3-sided box (front, north and
- * south; its back is the village wall): the grid and its order stay, every
- * empty cell shares one end mark, the triangles move up to make room for 6
- * more after them, and the chest's cells list those 6 too.
+ * The `HITS` walls, `spare` bytes shorter, with the chest's 3-sided box
+ * (front, north and south; its back is the village wall): the grid and its
+ * order stay, every empty cell shares one end mark, the triangles move up to
+ * make room for 6 more after them, and the chest's cells list those 6 too.
  */
-export function applyChestHits(pacBuf: Buffer, hits: ChestHitsInfo): void {
-  const hitsBuf = pacBuf.subarray(hits.hitsOffset, hits.hitsOffset + hits.hitsLength);
+export function buildChestHits(pacBuf: Buffer, hits: ChestHitsInfo): Buffer {
+  const hitsBuf = Buffer.from(
+    pacBuf.subarray(hits.hitsOffset, hits.hitsOffset + hits.hitsLength - hits.spare),
+  );
+  hitsBuf.writeUInt32LE(hitsBuf.length, 0x04);
   const nx = hitsBuf.readUInt32LE(0x10);
   const nz = hitsBuf.readUInt32LE(0x14);
   const gridBase = hitsBuf.readUInt32LE(0x20) + 8;
@@ -1183,32 +1194,53 @@ export function applyChestHits(pacBuf: Buffer, hits: ChestHitsInfo): void {
   wallTris.forEach(([v0, v1, v2], i) =>
     writeHitsWallTri(hitsBuf, triStart + walls[i]!, v0, v1, v2),
   );
+  return hitsBuf;
 }
 
-/** Checks a map pack (`st139.pac` or `st066.pac`) holds the House chest, the free props and room in the walls. */
+/** Checks a map pack (`st139.pac` or `st066.pac`) holds the House chest, Pokke's props and room in the walls. */
 export function inspectChestPack(pacBuf: Buffer, name: string): ChestPackInfo | string {
   const chest = inspectChestMesh(pacBuf, name);
   if (typeof chest === "string") return chest;
   const props = inspectChestProps(pacBuf, name, chest);
   if (typeof props === "string") return props;
-  if (chestPanelBytes(pacBuf, chest) > props.roomEnd - props.roomStart) {
-    return `${name} entry 2's meshes 11 and 12 have no room for the chest's panels`;
-  }
   const walls = findHitsWalls(pacBuf, name);
   if (typeof walls === "string") return walls;
   const hits = inspectChestHits(
     pacBuf.subarray(walls.offset, walls.offset + walls.length),
     walls.offset,
     name,
+    props.growth,
   );
   if (typeof hits === "string") return hits;
   return { chest, props, hits };
 }
 
-/** Adds the village chest to a map pack: entry 2's mesh 11 and the wall collision. */
+/**
+ * Adds the village chest to a map pack: entry 2's mesh 20 and the wall
+ * collision. Entry 2 grows by what the walls give up, so only what lies
+ * between them moves and the pack keeps its size.
+ */
 export function applyChestPack(pacBuf: Buffer, info: ChestPackInfo): void {
-  applyChestProps(pacBuf, info.chest, info.props);
-  applyChestHits(pacBuf, info.hits);
+  const { chest, props, hits } = info;
+  const pmo = buildChestProps(pacBuf, chest, props);
+  const walls = buildChestHits(pacBuf, hits);
+  const between = Buffer.from(pacBuf.subarray(props.pmoOffset + props.pmoLength, hits.hitsOffset));
+  const entry = (i: number) => 4 + i * 8;
+  const add = (buf: Buffer, at: number, by: number) =>
+    buf.writeUInt32LE(buf.readUInt32LE(at) + by, at);
+
+  // The walls are entry 5's first sub-file: the table in front of them, in `between`, moves with them.
+  const collision = between.subarray(
+    pacBuf.readUInt32LE(entry(5)) - (props.pmoOffset + props.pmoLength),
+  );
+  const files = collision.readUInt32LE(0);
+  for (let i = 1; i < files; i++) add(collision, entry(i), -props.growth);
+  add(collision, entry(0) + 4, -props.growth);
+
+  Buffer.concat([pmo, between, walls]).copy(pacBuf, props.pmoOffset);
+  add(pacBuf, entry(2) + 4, props.growth);
+  for (let i = 3; i <= 5; i++) add(pacBuf, entry(i), props.growth);
+  add(pacBuf, entry(5) + 4, -props.growth);
 }
 
 /** Finds and validates `overlay/stage139.ovl`, `stage/st139.pac` and `stage/st066.pac` in `game`. */

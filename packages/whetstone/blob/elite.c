@@ -34,7 +34,11 @@ extern u8 *const rf_elite_renderer[]; /* the renderer, whose subject is the hunt
 extern u8 *const rf_elite_stage_manager[]; /* the global holding the stage manager */
 /* game_sub's stage-list table, at the map's pointer: {count, u16 *stages} per map. */
 extern const u8 rf_elite_stage_lists[];
-/* A constant: 2 where the renderer and stage lists were found and elites follow the hunter, else 1. */
+/* game_task's area-change AI ops (06 route, 3F exit path) and game_sub's day/night stage twins. */
+extern const u8 rf_elite_op_route[];
+extern const u8 rf_elite_op_move[];
+extern const u16 rf_elite_stage_twins[];
+/* A constant: 2 where the renderer, stage lists and chase AI ops were found, else 1. */
 extern const u8 rf_elite_chase[];
 extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent */
 /*
@@ -85,6 +89,14 @@ extern const u8 rf_elite_card[];
 #define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
 #define MODE_STEP 2
 #define MODE_AREA 3
+#define MODE_MOVE 9       /* op 3F: following an exit path from its movement table */
+#define MONSTER_ROUTE_MODE2 0x50a
+#define MONSTER_SUBSCRIPT_DEPTH 0x520
+#define MONSTER_ROUTE_VARIANT 0x5f3
+#define EM_CHUNK_LIMP_AREAS 0x1a8 /* s16 * of nest areas (-1 ends), or 0 */
+#define DATA_MOVES 0x18           /* species data +0x18: op 3F movement table */
+#define MOVE_ENTRY_BYTES 24       /* {u16 to, u16 npoints, ...} */
+#define BFS_MAX 32
 /* Its model's materials, its own copy: 16 bytes each from MATERIALS up to MATERIALS_END. */
 #define MATERIALS 0x58
 #define MATERIALS_END 0x5c
@@ -150,25 +162,27 @@ static const s16 TINT[3] = {30, -60, 40};
 
 /* Per manager slot: whether its monster is an elite, and what was last written to it. */
 static struct slot {
+  u8 *who; /* this slot's living elite, for the AI op hook */
   u8 elite;
   u8 enraged;
   /* The area it was last in with the hunter, 0xFFFF none. */
   u16 met;
+  /* Highest HP seen while limping (0 none): keeps nest-limpers in their nest while wounded. */
+  s16 limp_hp;
+  /*
+   * A cut still to make while they're apart: set at each change of area and
+   * each time they're together, made once its area time is above the linger
+   * (the game may set it a frame or more after it arrives).
+   */
+  u8 cut_owed;
+  /* It was called back from its way out of the area since they met there. */
+  u8 recalled;
   /* The model's base scale (+0x270) as the game set it, and as scaled for the elite. */
   u32 base_scale;
   u32 written_scale;
   /* The chase: the areas (monster's, hunter's) it started for, and frames since. */
   u32 chase_key;
   u32 chase_frames;
-  /*
-   * A cut still to make while they're apart: set at each change of area and
-   * each time they're together, made once its area time is above CHASE_LINGER
-   * (the game may set it a frame or more after it arrives).
-   */
-  u8 cut_owed;
-  /* It was called back from its way out of the area since they met there. */
-  u8 recalled;
-  u8 pad2[2];
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
@@ -490,54 +504,277 @@ static void boost(u8 *m, struct slot *s) {
 }
 
 /*
- * An elite engaged with the hunter follows them into another area. The game
- * has its monsters walk off to an area it names (route op mode 3: the area in
- * +0x504 and +0x508, the walk's destination in +0x2E0, the remembered goal
- * +0x540 cleared) and steps there through the neighbours. When it names one,
- * the hunter's area is named instead, and its engagement doesn't run out
- * while they're apart. It also leaves soon after the hunter does (its area
- * time, which makes it leave at 0, is cut to CHASE_LINGER) and moves quicker
- * on the way. It never walks out of a fight: while the hunter is in its area
- * its area time is held above 0, so a hunter who walks in while it waits
- * there keeps it (otherwise it walks off in front of them, and the game's
- * step between areas, which won't go back the way it came unless the goal
- * is next door, can take it right round the map to them). One already on
- * its way out when they meet (sent back for them a moment before they came,
- * or off of its own accord) is called back to fight, once a meeting: hits
- * don't stop a monster walking to another area, so it went on to the area
- * the hunter had just left, the hunter followed, and round it went.
- * A limping elite is left to the game: it limps off to rest and isn't
- * followed or held. Otherwise each area it limps through names the next on
- * its way, the chase sends it back to the hunter, it limps off again, and
- * it circles the map.
- * Base Camp is safe: it isn't followed there (nor anywhere while the camp
- * can't be told), but it stays engaged, so it follows once they come out.
+ * An elite engaged with the hunter follows them into another area.
+ *
+ * MHFU's large monsters move between areas through two mechanisms:
+ * - op 06 mode 3 (`walks`, emChunk +0x15C): flyers and jumpers (Rathalos,
+ *   Kut-Ku, Tigrex, Khezu, elders, ...) route through a per-map neighbour
+ *   graph and fly across intermediate areas without landing until
+ *   DEST_AREA == ROUTE_GOAL.
+ * - op 3F (`moves`, species data +0x18): ground runners, burrowers and
+ *   leapers (the dromes, Diablos, Gravios, Hermitaur/Ceanataur, Cephadrome,
+ *   Plesioth, Kirin, Rajang, Bulldrome, and Congalala/Blangonga) follow
+ *   explicit 1-hop exit paths from their movement table.
+ *
+ * We hook both ops directly on RF_HOOK_MENU instead of polling mode 3 after
+ * the fact. A BFS over `walks` or `moves` tells whether the hunter's area is
+ * reachable for this species and gives the true shortest-path first hop:
+ * - For op 3F, the operand is rewritten to that 1-hop neighbour so every
+ *   ground/burrow species follows cleanly along genuine exits (even over
+ *   multiple hops, and even when its script passes 0xFFFF for nearest exit).
+ * - For op 06 mode 3, CAME_FROM is cleared and the operand is rewritten to
+ *   the hunter's area so flyers head straight there without detouring round
+ *   the map; if the hunter moves to another reachable area mid-flight,
+ *   ROUTE_GOAL is updated so the monster lands there instead of flying past.
+ * - Unreachable areas (Base Camp, caves, or areas outside the species'
+ *   movement graph) are never chased into and never cut the area timer: the
+ *   elite keeps its engagement for up to CHASE_FRAMES and follows once the
+ *   hunter steps back into a reachable area.
+ *
+ * While together in a fight, area time is held above 0. If the monster is
+ * actively on its way out when they meet (an active op 3F path, or op 06
+ * mode 3 with a valid different destination — never a stale 0xFFFF left by
+ * `3F FF FF`), its AI is reset to state 0 (as the game's own 0x09AC8A78
+ * does), which is every species' root dispatcher and returns cleanly to
+ * combat without assuming state 2 is "decide" (on the dromes, state 2 is
+ * unaware roaming).
+ *
+ * A limping elite is left to the game; a nest-limping species (`limp_areas`
+ * non-null) that has limped into its nest stays there while still at or
+ * below its limp HP, so it isn't lured out only to limp straight back.
  */
-static void chase(u8 *m, struct slot *s) {
-  if ((u32)rf_elite_chase < 2) return;
+static u16 stage_twin(u16 st) {
+  if (st >= MAX_AREA || !rf_in_ram(rf_elite_stage_twins)) return st;
+  const u16 t = rf_elite_stage_twins[st];
+  return t == 0 || t >= MAX_AREA ? st : t;
+}
+
+static int same_stage(u16 a, u16 b) {
+  return a == b || (a < MAX_AREA && b < MAX_AREA && stage_twin(a) == b);
+}
+
+static int in_limp_area(const u8 *m, u16 area) {
+  const s16 *areas =
+      *(const s16 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_LIMP_AREAS);
+  if (!rf_in_ram(areas) || ((u32)areas & 1)) return 0;
+  for (u32 k = 0; k < 32; k++) {
+    if (areas[k] < 0) return 0;
+    if (same_stage((u16)areas[k], area)) return 1;
+  }
+  return 0;
+}
+
+static const u8 *moves_table(const u8 *m) {
+  const u8 *d = *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_DATA);
+  if (!rf_in_ram_words(d)) return 0;
+  const u8 *mv = *(const u8 *const *)(d + DATA_MOVES);
+  return rf_in_ram_words(mv) ? mv : 0;
+}
+
+static const u8 *find_moves_rec(const u8 *mv, u16 area) {
+  for (u32 k = 0; k < 128; k++) {
+    const u8 *rec = mv + k * 8;
+    const s16 a = *(const s16 *)rec;
+    if (a < 0) return 0;
+    if (same_stage((u16)a, area)) return rec;
+  }
+  return 0;
+}
+
+static int moves_has_edge(const u8 *rec) {
+  if (!rec) return 0;
+  s16 cnt = *(const s16 *)(rec + 2);
+  const u8 *ent = *(const u8 *const *)(rec + 4);
+  if (cnt <= 0 || !rf_in_ram_words(ent)) return 0;
+  if (cnt > 16) cnt = 16;
+  for (s16 k = 0; k < cnt; k++) {
+    if (*(const u16 *)(ent + k * MOVE_ENTRY_BYTES) < MAX_AREA) return 1;
+  }
+  return 0;
+}
+
+/* Shortest-path first hop from `from` to `goal` in the species' op 3F movement table, or 0xFFFF. */
+static u16 moves_next_hop(const u8 *m, u16 from, u16 goal, int *in_graph) {
+  *in_graph = 0;
+  const u8 *mv = moves_table(m);
+  if (!mv || !moves_has_edge(find_moves_rec(mv, from))) return 0xffff;
+  *in_graph = 1;
+  u16 q[BFS_MAX], hop[BFS_MAX];
+  u32 head = 0, tail = 1;
+  q[0] = from;
+  hop[0] = 0xffff;
+  while (head < tail) {
+    const u16 u = q[head], h0 = hop[head];
+    head++;
+    const u8 *rec = find_moves_rec(mv, u);
+    if (!rec) continue;
+    s16 cnt = *(const s16 *)(rec + 2);
+    const u8 *ent = *(const u8 *const *)(rec + 4);
+    if (cnt <= 0 || !rf_in_ram_words(ent)) continue;
+    if (cnt > 16) cnt = 16;
+    for (s16 k = 0; k < cnt; k++) {
+      const u16 to = *(const u16 *)(ent + k * MOVE_ENTRY_BYTES);
+      if (to >= MAX_AREA) continue;
+      const u16 fh = h0 == 0xffff ? to : h0;
+      if (same_stage(to, goal)) return fh;
+      u32 j = 0;
+      while (j < tail && !same_stage(q[j], to)) j++;
+      if (j == tail && tail < BFS_MAX) {
+        q[tail] = to;
+        hop[tail] = fh;
+        tail++;
+      }
+    }
+  }
+  return 0xffff;
+}
+
+static const u8 *walks_entries(const u8 *m) {
+  const u8 *walks =
+      *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_WALKS);
+  if (!rf_in_ram_words(walks)) return 0;
+  const u32 map = rf_quest_map(rf_elite_stage_manager);
+  if (map >= 32) return 0;
+  const u8 *ml = *(const u8 *const *)(walks + map * 4);
+  if (!rf_in_ram_words(ml)) return 0;
+  const u8 variant = m[MONSTER_ROUTE_VARIANT];
+  for (u32 k = 0; k < 16; k++) {
+    const u32 v = *(const u32 *)(ml + k * 8);
+    if (v == 0xffffffffu || v == variant) {
+      const u8 *ent = *(const u8 *const *)(ml + k * 8 + 4);
+      return rf_in_ram_words(ent) ? ent : 0;
+    }
+  }
+  return 0;
+}
+
+static const s16 *find_walks_nbrs(const u8 *entries, u16 area) {
+  for (u32 k = 0; k < 32; k++) {
+    const s16 a = *(const s16 *)(entries + k * 8);
+    if (a < 0) return 0;
+    if (same_stage((u16)a, area)) {
+      const s16 *nbrs = *(const s16 *const *)(entries + k * 8 + 4);
+      return rf_in_ram(nbrs) && !((u32)nbrs & 1) ? nbrs : 0;
+    }
+  }
+  return 0;
+}
+
+/* Shortest-path first hop from `from` to `goal` in the species' op 06 walks graph, or 0xFFFF. */
+static u16 walks_next_hop(const u8 *m, u16 from, u16 goal, int *in_graph) {
+  *in_graph = 0;
+  const u8 *entries = walks_entries(m);
+  if (!entries || !find_walks_nbrs(entries, from)) return 0xffff;
+  *in_graph = 1;
+  u16 q[BFS_MAX], hop[BFS_MAX];
+  u32 head = 0, tail = 1;
+  q[0] = from;
+  hop[0] = 0xffff;
+  while (head < tail) {
+    const u16 u = q[head], h0 = hop[head];
+    head++;
+    const s16 *nbrs = find_walks_nbrs(entries, u);
+    if (!nbrs) continue;
+    for (u32 k = 0; k < 8; k++) {
+      if (nbrs[k] < 0) break;
+      const u16 to = (u16)nbrs[k];
+      if (to >= MAX_AREA) continue;
+      const u16 fh = h0 == 0xffff ? to : h0;
+      if (same_stage(to, goal)) return fh;
+      u32 j = 0;
+      while (j < tail && !same_stage(q[j], to)) j++;
+      if (j == tail && tail < BFS_MAX) {
+        q[tail] = to;
+        hop[tail] = fh;
+        tail++;
+      }
+    }
+  }
+  return 0xffff;
+}
+
+/*
+ * Whether `goal` is reachable from `from` for this species: exact when the
+ * species has a native walks or moves graph for `from`, and true on foreign
+ * maps (event quests under roam.c) where neither table lists `from`.
+ */
+static int chase_reachable(const u8 *m, u16 from, u16 goal) {
+  int in_walks = 0, in_moves = 0;
+  if (walks_next_hop(m, from, goal, &in_walks) != 0xffff) return 1;
+  if (moves_next_hop(m, from, goal, &in_moves) != 0xffff) return 1;
+  return !in_walks && !in_moves;
+}
+
+/* Whether `m` is actively leaving `area` (an in-progress op 3F path or op 06 mode 3 route). */
+static int is_leaving(const u8 *m, u16 area) {
+  const u16 mode = *(const u16 *)(m + MONSTER_ROUTE_MODE);
+  if (mode == MODE_MOVE && *(const u32 *)(m + MONSTER_3F_RESUME)) return 1;
+  if (mode == MODE_AREA) {
+    const u16 dest = *(const u16 *)(m + MONSTER_DEST_AREA);
+    if (dest < MAX_AREA && !same_stage(dest, area)) return 1;
+  }
+  return 0;
+}
+
+/*
+ * Resets a monster's AI to state 0 (as the game's own 0x09AC8A78 does) after
+ * its current move, clearing any active route/3F path and sub-script stack.
+ * State 0 is every species' root dispatcher; not over a reaction (0 then).
+ */
+static int reset_ai(u8 *m, u16 area) {
+  const u32 root = *(const u32 *)(m + MONSTER_AI_ROOT);
+  if ((m[MONSTER_RESUME_FLAGS] & MONSTER_REACTING) || !rf_in_ram((const void *)root) ||
+      !rf_in_ram(*(const void *const *)root))
+    return 0;
+  const u32 script = (*(const u32 *const *)root)[0];
+  if (!rf_in_ram((const void *)script)) return 0;
+  *(u16 *)(m + MONSTER_AI_STATE) = 0;
+  *(u32 *)(m + MONSTER_RESUME) = script;
+  m[MONSTER_RESUME_FLAGS] = 0;
+  m[MONSTER_SUBSCRIPT_DEPTH] = 0;
+  *(u32 *)(m + MONSTER_3F_RESUME) = 0;
+  *(u16 *)(m + MONSTER_ROUTE_MODE) = 0;
+  *(u16 *)(m + MONSTER_ROUTE_MODE2) = 0;
+  *(u16 *)(m + MONSTER_DEST_AREA) = area;
+  *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
+  return 1;
+}
+
+/* The hunter `m` is engaged with, and both areas; 0 when chase isn't active. */
+static int chase_hunter(const u8 *m, u16 *out_area, u16 *out_goal, u32 *out_hi, u8 **out_h) {
+  if ((u32)rf_elite_chase < 2) return 0;
   u8 *r = *rf_elite_renderer;
-  if (!rf_in_ram(r)) return;
+  if (!rf_in_ram(r)) return 0;
   u8 *h = *(u8 **)(r + CAMERA_SUBJECT);
-  if (!rf_in_ram(h)) return;
-  u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  const u16 area = *(u16 *)(m + UNIT_AREA);
-  if (!(m[MONSTER_ENGAGED] & (1u << hi))) return;
-  u16 goal = *(u16 *)(h + UNIT_AREA);
-  if (goal >= MAX_AREA) return;
+  if (!rf_in_ram(h)) return 0;
+  const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
+  if (!(m[MONSTER_ENGAGED] & (1u << hi))) return 0;
+  const u16 goal = *(const u16 *)(h + UNIT_AREA);
+  if (goal >= MAX_AREA) return 0;
+  *out_area = *(const u16 *)(m + UNIT_AREA);
+  *out_goal = goal;
+  *out_hi = hi;
+  *out_h = h;
+  return 1;
+}
+
+static void chase(u8 *m, struct slot *s) {
+  u16 area, goal;
+  u32 hi;
+  u8 *h;
+  if (!chase_hunter(m, &area, &goal, &hi, &h)) return;
   s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
   const u8 limping = m[MONSTER_LIMP];
+  const s16 hp = *(const s16 *)(m + UNIT_HP);
+  if (limping) {
+    if (hp > s->limp_hp) s->limp_hp = hp;
+  } else if (s->limp_hp > 0 && hp > s->limp_hp) {
+    s->limp_hp = 0;
+  }
   if (area == goal) {
     s->met = area;
-    /*
-     * On its way out (walking to another area, +0x2E0): its AI is sent back
-     * to decide, which, engaged and with time left, is to fight. Its
-     * destination is put back so nothing takes it for one still leaving.
-     */
-    u16 *dest = (u16 *)(m + MONSTER_DEST_AREA);
-    if (!limping && !s->recalled && *dest != area && rf_monster_decide(m)) {
+    if (!limping && !s->recalled && is_leaving(m, area) && reset_ai(m, area)) {
       s->recalled = 1;
-      *dest = area;
-      *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
       if (*stay < FIGHT_HOLD) *stay = FIGHT_HOLD;
     }
     /* In a fight it doesn't run out; at 0 the game already has it leaving. */
@@ -548,17 +785,17 @@ static void chase(u8 *m, struct slot *s) {
     return;
   }
   s->recalled = 0;
-  if (limping) return;
+  if (limping || (s->limp_hp > 0 && in_limp_area(m, area))) return;
   u16 camp;
   if (!rf_map_stages(rf_quest_map(rf_elite_stage_manager), rf_elite_stage_lists, &camp)) return;
-  const int in_camp = goal == camp;
+  const int reachable = goal != camp && chase_reachable(m, area, goal);
   /*
-   * Once per change of area (going into camp and out again is two): its area
-   * time is cut short, and the game's own sets it again in the next. While the
-   * hunter is in camp its own wandering is no change, so its engagement is
-   * held for one CHASE_FRAMES however often it moves.
+   * Once per change of area (going into Base Camp or another unreachable
+   * area and out again is two): its area time is cut short, and the game's
+   * own sets it again in the next. While the hunter is unreachable its own
+   * wandering is no change, so its engagement is held for one CHASE_FRAMES.
    */
-  u32 key = (in_camp ? 0xffffu : area) << 16 | goal;
+  const u32 key = reachable ? ((u32)area << 16 | goal) : 0xffffffffu;
   if (key != s->chase_key) {
     s->chase_key = key;
     s->chase_frames = 0;
@@ -566,7 +803,7 @@ static void chase(u8 *m, struct slot *s) {
   }
   /* It walked off from where they fought, and the hunter is still there. */
   const s16 linger = area != s->met && goal == s->met ? CHASE_WAIT : CHASE_LINGER;
-  if (!in_camp && s->cut_owed && *stay > linger) {
+  if (reachable && s->cut_owed && *stay > linger) {
     s->cut_owed = 0;
     *stay = linger;
   }
@@ -578,20 +815,83 @@ static void chase(u8 *m, struct slot *s) {
     const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
     *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
   }
-  if (in_camp) return;
-  u16 mode = *(u16 *)(m + MONSTER_ROUTE_MODE);
+  if (!reachable) return;
+  const u16 mode = *(const u16 *)(m + MONSTER_ROUTE_MODE);
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
-  u8 group = m[UNIT_ACTION_GROUP];
-  if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
+  const u8 group = m[UNIT_ACTION_GROUP];
+  if ((mode == MODE_STEP || mode == MODE_AREA || mode == MODE_MOVE) && (group == 1 || group == 2) &&
       m[MONSTER_SPEED_BONUS] < CHASE_SPEED) {
     m[MONSTER_SPEED_BONUS] = CHASE_SPEED;
   }
-  if (mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
-    *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
-    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
-    *(u16 *)(m + MONSTER_DEST_AREA) = goal;
-    *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
+  /*
+   * Mid-flight destination tracking: if the hunter moved to another reachable
+   * area while a flyer is already en route, update ROUTE_GOAL so it lands
+   * there or re-routes cleanly at the next area boundary.
+   */
+  if (mode == MODE_AREA) {
+    u16 *rg = (u16 *)(m + MONSTER_ROUTE_GOAL);
+    if (*rg < MAX_AREA && !same_stage(*rg, goal)) *rg = goal;
   }
+}
+
+static struct slot *find_elite(const u8 *m) {
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
+    if (slots[k].elite && slots[k].who == m) return &slots[k];
+  }
+  return 0;
+}
+
+/*
+ * Hook 8 on AI op 06 (route) and op 3F (exit path): redirects a chasing
+ * elite's area choice at the exact moment its AI picks where to go.
+ */
+static void op_call(u8 *p) {
+  struct rf_menu *c = (struct rf_menu *)p;
+  if (c->handled || (u32)rf_elite_chase < 2) return;
+  const int is_route = c->game == rf_elite_op_route;
+  const int is_move = c->game == rf_elite_op_move;
+  if (!is_route && !is_move) return;
+  u8 *m = (u8 *)c->args[0];
+  const u8 *pc = (const u8 *)c->args[1];
+  if (!rf_in_ram_words(m) || !rf_in_ram(pc)) return;
+  struct slot *s = find_elite(m);
+  if (!s || *(const s16 *)(m + UNIT_HP) <= 0) return;
+  u16 area, goal;
+  u32 hi;
+  u8 *h;
+  if (!chase_hunter(m, &area, &goal, &hi, &h) || area == goal) return;
+  if (m[MONSTER_LIMP] || (s->limp_hp > 0 && in_limp_area(m, area))) return;
+  u16 camp;
+  if (!rf_map_stages(rf_quest_map(rf_elite_stage_manager), rf_elite_stage_lists, &camp) ||
+      goal == camp)
+    return;
+  if (is_move) {
+    int in_moves = 0;
+    u16 hop = moves_next_hop(m, area, goal, &in_moves);
+    if (hop == 0xffff) {
+      if (in_moves) return;
+      hop = goal; /* foreign map: let roam.c's movement table lookup supply the path */
+    }
+    u8 copy[3] = {(u8)(hop >> 8), (u8)hop, pc[2]};
+    const u8 *next = (const u8 *)rf_forward(c, c->args[0], (u32)copy, c->args[2], c->args[3]);
+    u32 *resume = (u32 *)(m + MONSTER_3F_RESUME);
+    if (*resume >= (u32)copy && *resume <= (u32)copy + sizeof copy)
+      *resume = (u32)pc + (*resume - (u32)copy);
+    if (next >= copy && next <= copy + sizeof copy) next = pc + (next - copy);
+    c->result = (s32)next;
+    c->handled = 1;
+    return;
+  }
+  /* op 06: only intercept mode 3 (explicit area route). */
+  if (pc[0] != MODE_AREA) return;
+  int in_walks = 0;
+  if (walks_next_hop(m, area, goal, &in_walks) == 0xffff && in_walks) return;
+  *(u16 *)(m + MONSTER_CAME_FROM) = 0xffff;
+  u8 copy[4] = {MODE_AREA, pc[1], (u8)(goal >> 8), (u8)goal};
+  const u8 *next = (const u8 *)rf_forward(c, c->args[0], (u32)copy, c->args[2], c->args[3]);
+  if (next >= copy && next <= copy + sizeof copy) next = pc + (next - copy);
+  c->result = (s32)next;
+  c->handled = 1;
 }
 
 static void booster(u8 *m, u32 slot, rf_boost *b) {
@@ -602,6 +902,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   }
   struct slot *s = &slots[slot];
   if (rf_monster_is_new(slot)) {
+    s->who = 0;
     s->elite = 0;
     s->enraged = 0;
     s->chase_key = ~0u;
@@ -609,6 +910,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->cut_owed = 0;
     s->recalled = 0;
     s->met = 0xffff;
+    s->limp_hp = 0;
     s->base_scale = 0;
     s->written_scale = 0;
     /* Nothing written yet: whatever the materials hold is the base. */
@@ -636,8 +938,11 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_idle(b, (u32)rf_elite_idle - 1u);
   rf_boost_speed(b, TAIL_SPEED);
   if (*(s16 *)(m + UNIT_HP) > 0) {
+    s->who = m;
     boost(m, s);
     chase(m, s);
+  } else {
+    s->who = 0;
   }
 }
 
@@ -647,7 +952,10 @@ static void pad(u8 *p) {
   frames++;
   const int loaded = rf_game_task_loaded();
   /* A quest ended (cleared, failed or abandoned): the next round. */
-  if (in_quest && !loaded) next_round();
+  if (in_quest && !loaded) {
+    next_round();
+    for (u32 k = 0; k < MANAGER_SLOTS; k++) slots[k].who = 0;
+  }
   in_quest = loaded;
   if (!loaded) quest_over = 1;
 }
@@ -662,6 +970,7 @@ void rf_elite_init(u32 reason, u8 *save) {
   /* A save's first round: its own, so two saves' boards differ. */
   if (data && !data->elite_round) data->elite_round = random((u8 *)data) | 1;
   if ((u32)rf_elite_card == 2) rf_on(RF_HOOK_QUEST_CARD, card);
+  if ((u32)rf_elite_chase >= 2) rf_on(RF_HOOK_MENU, op_call);
   rf_add_booster(booster);
   rf_on(RF_HOOK_PAD, pad);
 }

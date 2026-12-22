@@ -518,20 +518,24 @@ elite:
   one winning);
 - enrages after 60% of the damage it would otherwise take, and stays
   enraged half again as long (monsters that don't enrage skip this);
-- follows you: when it's after you and you go into another area, it leaves
-  within two seconds and walks into yours (a bit quicker than usual) instead
-  of off to an area of its own, waiting two seconds in each area on the way.
-  If it's the one that walked off, leaving you in the area you fought in, it
-  waits ten seconds instead, as you're likely on your way after it. If you
-  walk into an area it's waiting in, it stays there with you, even if it
-  had already set off. It
-  stays after you for a minute after each change of area, however long it
-  takes to get to you, and then for as long as its species keeps after a
-  hunter it has lost (a minute for most). Base Camp is safe: it never
-  follows you there, but it's still after you for that time, wherever it
-  wanders meanwhile, so it follows you out if you're back before it gives
-  up. Once it's limping it's left alone: it limps off to rest, as any
-  monster would, and doesn't follow you;
+- follows you: when it's after you and you go into another area its species
+  can enter, it leaves within two seconds and takes the shortest route to
+  yours (a bit quicker than usual), whether its species flies between areas
+  or moves along exit paths (the dromes, Diablos, Gravios, Hermitaur,
+  Ceanataur, Kirin, Rajang, Bulldrome and the rest). Flyers update their
+  destination mid-flight if you move to another area they can reach. If it's
+  the one that walked off, leaving you in the area you fought in, it waits
+  ten seconds instead, as you're likely on your way after it. If you walk
+  into an area it's waiting in, it stays there with you, and one actively
+  on its way out is called back to fight cleanly through its AI's root
+  state. It stays after you for a minute after each change of area, however
+  long it takes to get to you, and then for as long as its species keeps
+  after a hunter it has lost (a minute for most). Base Camp and areas its
+  species cannot enter are safe: it won't chase you there or leave its own
+  area early, but it stays after you for that time and follows once you
+  come back into an area it can reach. Once it's limping it's left alone to
+  limp off to rest, and a wounded elite resting in its nest stays there
+  unless it heals above its limp threshold;
 - never walks out of a fight: while it's after you in its area, its time
   there doesn't run out, so it leaves only when it's limping;
 - is 15% bigger than the quest made it (at most 250%), which the Guild

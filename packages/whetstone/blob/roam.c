@@ -62,10 +62,7 @@ extern const u8 rf_roam_stage_bounds[];
 #define MAX_EXITS 64
 #define ROLL 0x322 /* u16: its AI's roll for this move */
 #define OP_DIG 1   /* rf_roam_ops: op 3F, the dig path */
-#define EM_CHUNK_DATA 0x158 /* the species' data in its overlay */
-#define EM_CHUNK_WALKS 0x15c /* its walks between areas, per map; 0 for one that only burrows */
 #define DATA_MOVES 0x18  /* its movement table: {s16 area, s16 count, entries} each, 0xFFFF last */
-#define RESUME 0x4fc     /* u32: where its script goes on once there */
 #define BOUNDS_WIDTH 0x10
 #define BOUNDS_DEPTH 0x14
 #define BELOW 0xc47a0000u /* -1000.0f: underground, as the game's own paths arrive */
@@ -75,7 +72,6 @@ extern const u8 rf_roam_stage_bounds[];
 #define FIELDS 4
 static const u16 FIELD[FIELDS] = {MONSTER_ROUTE_GOAL, MONSTER_ROUTE_AREA, MONSTER_ROUTE_AREA2,
                                   MONSTER_DEST_AREA};
-#define CAME_FROM 0x53e /* u16: the area it came from */
 
 #define CACHE 8
 #define MAX_REFS 24
@@ -345,7 +341,7 @@ static void dig(struct rf_menu *c, const struct roamer *r) {
   copy[3] = pc[3];
   u8 *m = (u8 *)c->args[0];
   const u8 *next = (const u8 *)rf_forward(c, c->args[0], (u32)copy, c->args[2], c->args[3]);
-  u32 *resume = (u32 *)(m + RESUME);
+  u32 *resume = (u32 *)(m + MONSTER_3F_RESUME);
   if (*resume >= (u32)copy && *resume <= (u32)copy + sizeof copy) *resume = (u32)pc + (*resume - (u32)copy);
   /* Past the op, or the move script it jumps to. */
   if (next >= copy && next <= copy + sizeof copy) next = pc + (next - copy);
@@ -355,6 +351,7 @@ static void dig(struct rf_menu *c, const struct roamer *r) {
 
 static void call(u8 *p) {
   struct rf_menu *c = (struct rf_menu *)p;
+  if (c->handled) return;
   if (c->game == rf_roam_lookup) {
     lookup(c);
     return;
@@ -365,7 +362,7 @@ static void call(u8 *p) {
   struct roamer *r = roamer(m);
   if (!r->foreign) return;
   u16 *area = (u16 *)(m + UNIT_AREA);
-  u16 *came = (u16 *)(m + CAME_FROM);
+  u16 *came = (u16 *)(m + MONSTER_CAME_FROM);
   if (*area != r->last_area) {
     r->last_area = *area;
     r->seed = (u16)(r->seed * 5 + 3 + *(const u16 *)(m + ROLL));
