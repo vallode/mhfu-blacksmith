@@ -235,7 +235,8 @@ static void menu(u8 *arg) {
 /*
  * --- The prompt: the item bar's name strip (as under its item, "Potion") in the bottom left
  * corner, level with it and as far in from the edge, with the START button and End Quest in it
- * at the item's name's size and height, and as wide as they need. It's in the gauges' layer, so boxes'
+ * at the item's name's size and height, and as wide as they need. It shrinks (HUD size) and moves
+ * out (HUD width, HUD at edges) as the item bar does. It's in the gauges' layer, so boxes'
  * windows cover it. ---
  */
 
@@ -276,7 +277,7 @@ static void draw(u8 *q) {
   if (gauges_hidden(q)) return;
   drawn = RECENT;
   if (!quest || !over || ending || row || q[HUD_MENU_OPEN] || rf_paused(save)) return;
-  if (rf_ratio_full) rf_ratio_full(); /* not part of the hunter's panel */
+  if (rf_ratio_corner) rf_ratio_corner(); /* sized and placed as the item bar is, not with the hunter's panel */
   prompt(q);
   if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
