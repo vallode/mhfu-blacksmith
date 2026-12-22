@@ -501,14 +501,14 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                           | What it does                                                                                                                                     | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- | -------------------------------------- |
-| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 6.5×          | ×4        | 40%             |                                        |
-| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
-| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))             | 4×            | ×3        | 25%             | Winded                                 |
-| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye             | 5.5×          | ×4        | 33%             |                                        |
-| Brawl: stay close or bleed        | with a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1           | 5.5×          | ×4        | 33%             | Unseen                                 |
+| Jackpot                           | What it does                                                                                                                                               | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | --------- | --------------- | -------------------------------------- |
+| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit of a monster's faints, and so do poison and lava (heat and hunters' bombs don't); and one cart | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots           | 6.5×          | ×4        | 40%             |                                        |
+| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                                  | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 4×            | ×3        | 25%             | Winded                                 |
+| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye                       | 5.5×          | ×4        | 33%             |                                        |
+| Brawl: stay close or bleed        | with a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1                     | 5.5×          | ×4        | 33%             | Unseen                                 |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -518,6 +518,22 @@ jackpot costs what it pays for; any other hunter needs one. Only stacks the
 item box can take count: onto a stack of the item with room, else into a free
 slot. The seal reads the weapon again and goes by the one held then: if that
 leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
+
+- **Glass** spares the hunter the heat, which would be a faint within seconds
+  of the seal, and what isn't a danger of the hunt. Heat, poison and lava take
+  health through one drain (game_task, EU 0x09A6DD70), with four calls:
+  poison's, a carried Powderstone's or Khezu Whelp's, the heat's and hot
+  ground's. Hook 8 takes the carried item's and the heat's (`findDrain`) and
+  skips them (`drain_call`); poison and lava are the game's, and faint.
+- Every other loss comes through `rf_hook13` (Dry's hook on `add_health`, EU
+  0x088D6594), which lets only a monster's attack through, large or small. A
+  hit's loss comes in the step after it lands: the hunter's `+0x285` is set
+  and `+0x2F4` is the attacker, whose `+0x1E9` is 0 for a hunter or a Comrade.
+  A bomb's blast has no attacker, and counts as whoever set it (the attack,
+  `+0x2F0`, its `+0x10`): the hunters' own do nothing, a Felyne's faints. Items
+  that hurt take nothing. Where the drain or Dry's hooks aren't found, Glass is
+  still offered and every loss counts (reported). Read in the code, not seen
+  in game.
 
 Clean cuts and Brawl ask for skill rather than patience: neither makes the
 hunt longer for a hunter who plays it well, and both are the same for every
