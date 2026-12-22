@@ -8,7 +8,8 @@ import {
   CHEST_INTERACT_TYPE,
   CHEST_DRAW_ENTRY,
   CHEST_MODEL_POS,
-  applyChestHits,
+  buildChestHits,
+  CHEST_PROP_MESH,
   applyChestPack,
   applyStage139Ovl,
   chestPlacement,
@@ -200,17 +201,8 @@ const PROPS_GROUPS = PROPS_MESH_TABLE + PROPS_MESHES * 0x18;
 const PROPS_MATERIAL_MAP = PROPS_GROUPS + PROPS_MESHES * 0x10;
 const PROPS_MATERIALS = (PROPS_MATERIAL_MAP + PROPS_MESHES + 15) & ~15;
 const PROPS_DL_BASE = PROPS_MATERIALS + PROPS_MESHES * 0x10;
-/** Meshes 11 and 12's bytes, from their first display list. */
-const PROPS_ROOM_START = 11 * 0x20;
-const PROPS_ROOM = 0x800;
-
-/** Each prop mesh's display list, from `dlBase`: 0x20 bytes each, meshes 11 and 12 sharing the room. */
-function propDl(mesh: number): number {
-  if (mesh < 11) return mesh * 0x20;
-  if (mesh === 11) return PROPS_ROOM_START;
-  if (mesh === 12) return PROPS_ROOM_START + 0x40;
-  return PROPS_ROOM_START + PROPS_ROOM + (mesh - 13) * 0x20;
-}
+/** Each prop mesh's display list, from `dlBase`: 0x20 bytes each. */
+const propDl = (mesh: number) => mesh * 0x20;
 
 /** Entry 2: the props, 20 meshes of one group each, every one with its own material. */
 function makePropsPmo(): Buffer {
@@ -225,6 +217,7 @@ function makePropsPmo(): Buffer {
   pmo.writeUInt32LE(PROPS_MESH_TABLE, 0x20);
   pmo.writeUInt32LE(PROPS_GROUPS, 0x24);
   pmo.writeUInt32LE(PROPS_MATERIAL_MAP, 0x28);
+  pmo.writeUInt32LE(PROPS_MATERIALS, 0x2c);
   pmo.writeUInt32LE(PROPS_MATERIALS, 0x30);
   pmo.writeUInt32LE(PROPS_DL_BASE, 0x34);
   for (let m = 0; m < PROPS_MESHES; m++) {
@@ -298,6 +291,13 @@ function makeHits(sharedEnd = false): { hits: Buffer; triangles: Buffer } {
   return { hits, triangles };
 }
 
+const COLLISION_HEAD = 0x14;
+/** Entry 5's second file, the floor. */
+const FLOOR = Buffer.alloc(0x40, 0x5a);
+/** Entries 3 and 4, told apart. */
+const LIGHTS = Buffer.alloc(0x1a, 0x33);
+const EFFECTS = Buffer.alloc(0x10, 0x44);
+
 /** A map pack: entry 0 the static model, entry 2 the props, entry 5 the collision (walls first). */
 function makePack(
   opts: { sharedEnd?: boolean; entries?: number; props?: (pmo: Buffer) => void } = {},
@@ -305,19 +305,15 @@ function makePack(
   const props = makePropsPmo();
   opts.props?.(props);
   const { hits } = makeHits(opts.sharedEnd);
-  const collision = Buffer.alloc(0x10 + hits.length);
-  collision.writeUInt32LE(1, 0);
-  collision.writeUInt32LE(0x10, 4);
+  const collision = Buffer.alloc(COLLISION_HEAD + hits.length + FLOOR.length);
+  collision.writeUInt32LE(2, 0);
+  collision.writeUInt32LE(COLLISION_HEAD, 4);
   collision.writeUInt32LE(hits.length, 8);
-  hits.copy(collision, 0x10);
-  const all = [
-    makeStaticPmo(),
-    Buffer.alloc(0x10),
-    props,
-    Buffer.alloc(0x10),
-    Buffer.alloc(0x10),
-    collision,
-  ];
+  collision.writeUInt32LE(COLLISION_HEAD + hits.length, 12);
+  collision.writeUInt32LE(FLOOR.length, 16);
+  hits.copy(collision, COLLISION_HEAD);
+  FLOOR.copy(collision, COLLISION_HEAD + hits.length);
+  const all = [makeStaticPmo(), Buffer.alloc(0x10), props, LIGHTS, EFFECTS, collision];
   const entries = all.slice(0, opts.entries ?? all.length);
   const offsets: number[] = [];
   let off = 0x40;
@@ -332,7 +328,7 @@ function makePack(
     pac.writeUInt32LE(e.length, 8 + i * 8);
     e.copy(pac, offsets[i]!);
   });
-  return { pac, offsets, hitsAt: (offsets[5] ?? 0) + 0x10 };
+  return { pac, offsets, hitsAt: (offsets[5] ?? 0) + COLLISION_HEAD };
 }
 
 /** Turns `[x, y, z]` about Y as type 5 does: x' = x cos + z sin, z' = -x sin + z cos. */
@@ -342,7 +338,7 @@ function turnY([x, y, z]: number[], angle: number): [number, number, number] {
   return [x! * c + z! * s, y!, -x! * s + z! * c];
 }
 
-test("stage139.ovl adds a type-6 Item Box interaction point and a type-5 draw of prop mesh 11", () => {
+test("stage139.ovl adds a type-6 Item Box interaction point and a type-5 draw of prop mesh 20", () => {
   const placement = {
     angle: 2.25,
     position: [1, -2, 3] as [number, number, number],
@@ -388,7 +384,7 @@ test("stage139.ovl adds a type-6 Item Box interaction point and a type-5 draw of
       assert.equal(buf.readUInt32LE(0x7a0 + i * 8 + 4), expectedDynPtrs[i]);
     }
     assert.equal(buf.readUInt32LE(0x7a0 + 5 * 8), CHEST_DRAW_ENTRY);
-    assert.equal(CHEST_DRAW_ENTRY, 0x0b800005);
+    assert.equal(CHEST_DRAW_ENTRY, 0x14800005);
     const params = buf.readUInt32LE(0x7a0 + 5 * 8 + 4) - loadBase;
     assert.equal(params, 0x7d0);
     assert.equal(buf.readUInt16LE(params), 2, "turned about Y");
@@ -432,17 +428,40 @@ test("stage139.ovl is refused when its layout or slack doesn't match", () => {
   );
 });
 
-test("a map pack draws the House Item Box again as prop mesh 11, closed on its back and sides, and leaves the House alone", () => {
+test("a map pack draws the House Item Box again as prop mesh 20, closed on its back and sides, and leaves the House alone", () => {
   const { pac, offsets } = makePack();
   const before = Buffer.from(pac);
   const info = inspectChestPack(pac, "st139.pac");
   assert.ok(typeof info !== "string", String(info));
   assert.equal(info.chest.vertexCount, 9);
-  assert.equal(info.props.roomStart, PROPS_ROOM_START);
-  assert.equal(info.props.roomEnd, PROPS_ROOM_START + PROPS_ROOM);
 
   applyChestPack(pac, info);
   assert.equal(pac.length, before.length);
+
+  // Entry 2 grows by what the walls give up; what lies between them moves, unchanged.
+  const { growth } = info.props;
+  assert.equal(growth % 16, 0);
+  const at = (buf: Buffer, i: number) => buf.readUInt32LE(4 + i * 8);
+  const size = (buf: Buffer, i: number) => buf.readUInt32LE(8 + i * 8);
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((i) => at(pac, i) - at(before, i)),
+    [0, 0, 0, growth, growth, growth],
+  );
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((i) => size(pac, i) - size(before, i)),
+    [0, 0, growth, 0, 0, -growth],
+  );
+  const file = (i: number) => pac.subarray(at(pac, i), at(pac, i) + size(pac, i));
+  assert.ok(file(3).equals(LIGHTS));
+  assert.ok(file(4).equals(EFFECTS));
+  const collision = file(5);
+  assert.equal(size(collision, 0), collision.readUInt32LE(4 + 8) - at(collision, 0));
+  const walls = collision.subarray(at(collision, 0), at(collision, 0) + size(collision, 0));
+  assert.equal(walls.readUInt32LE(0), 0x53544948);
+  assert.equal(walls.readUInt32LE(4), walls.length);
+  assert.ok(
+    collision.subarray(at(collision, 1), at(collision, 1) + size(collision, 1)).equals(FLOOR),
+  );
 
   // Entry 0, which the House draws, is unchanged.
   const staticLen = pac.readUInt32LE(8);
@@ -454,28 +473,54 @@ test("a map pack draws the House Item Box again as prop mesh 11, closed on its b
 
   const pmo = pac.subarray(offsets[2]!, offsets[2]! + pac.readUInt32LE(24));
   const staticPmo = pac.subarray(offsets[0]!, offsets[0]! + staticLen);
-  const mesh11 = PROPS_MESH_TABLE + 11 * 0x18;
+  const old = before.subarray(offsets[2]!, offsets[2]! + before.readUInt32LE(24));
+  const u32 = (k: number) => pmo.readUInt32LE(k);
+  const [meshes, groups, map, materials, dlBase] = [0x20, 0x24, 0x28, 0x30, 0x34].map(u32) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  assert.equal(u32(0x08), pmo.length);
+  assert.equal(u32(0x2c), materials);
+  assert.equal(pmo.readUInt16LE(0x1c), PROPS_MESHES + 1);
+  assert.equal(pmo.readUInt16LE(0x1e), PROPS_MESHES + 1);
+  assert.equal(dlBase % 16, 0);
+
+  // The 20 props both stages draw keep their meshes, groups, materials and display lists. The House
+  // draws 11 and 12, the screen across the kitchen's doorway, until a Felyne chef is hired.
+  const same = (now: number, was: number, length: number) =>
+    assert.ok(pmo.subarray(now, now + length).equals(old.subarray(was, was + length)));
+  same(meshes, PROPS_MESH_TABLE, PROPS_MESHES * 0x18);
+  same(groups, PROPS_GROUPS, PROPS_MESHES * 0x10);
+  same(map, PROPS_MATERIAL_MAP, PROPS_MESHES);
+  same(materials, PROPS_MATERIALS, PROPS_MESHES * 0x10);
+  same(dlBase, PROPS_DL_BASE, old.length - PROPS_DL_BASE);
+
+  const mesh20 = meshes + CHEST_PROP_MESH * 0x18;
+  assert.equal(CHEST_PROP_MESH, PROPS_MESHES);
   const mesh19 = info.chest.meshHeaderOffset;
-  // Mesh 11 takes the chest's UV scale, flags and blend, and two groups from its own first.
-  assert.ok(pmo.subarray(mesh11, mesh11 + 0x10).equals(staticPmo.subarray(mesh19, mesh19 + 0x10)));
+  // Mesh 20 takes the chest's UV scale, flags and blend, with two groups and two slots of its own.
+  assert.ok(pmo.subarray(mesh20, mesh20 + 0x10).equals(staticPmo.subarray(mesh19, mesh19 + 0x10)));
   assert.deepEqual(
-    [0x10, 0x12, 0x14, 0x16].map((k) => pmo.readUInt16LE(mesh11 + k)),
-    [2, 11, 2, 11],
+    [0x10, 0x12, 0x14, 0x16].map((k) => pmo.readUInt16LE(mesh20 + k)),
+    [2, PROPS_MESHES, 2, PROPS_MESHES],
   );
 
   // Group 0 reaches the House chest's display list back through the VRAM copies: entry 2's follows entry 0's.
-  const g0 = PROPS_GROUPS + 11 * 0x10;
+  const g0 = groups + PROPS_MESHES * 0x10;
   assert.equal(pmo[g0], 0);
   const fromDl = (k: number) => (pmo.readUInt32LE(g0 + k) | 0) + staticLen;
   assert.equal(fromDl(4), info.chest.dlStart);
   assert.equal(fromDl(8), info.chest.vertexOffset);
   assert.equal(fromDl(12), info.chest.indexOffset);
 
-  // Group 1 draws the panels from the room, with the chest's vertex format.
-  const g1 = PROPS_GROUPS + 12 * 0x10;
+  // Group 1 draws the panels from the end, with the chest's vertex format.
+  const g1 = g0 + 0x10;
   assert.equal(pmo[g1], 1);
-  const [dl, vaddr, iaddr] = [4, 8, 12].map((k) => PROPS_DL_BASE + pmo.readUInt32LE(g1 + k));
-  assert.equal(dl, PROPS_DL_BASE + PROPS_ROOM_START);
+  const [dl, vaddr, iaddr] = [4, 8, 12].map((k) => dlBase + pmo.readUInt32LE(g1 + k));
+  assert.equal(dl, dlBase + old.length - PROPS_DL_BASE);
   const words: number[] = [];
   for (let p = dl!; ; p += 4) {
     words.push(pmo.readUInt32LE(p));
@@ -487,10 +532,7 @@ test("a map pack draws the House Item Box again as prop mesh 11, closed on its b
   assert.equal(words.find((w) => w >>> 24 === 0x12)! & 0xffffff, info.chest.vtype);
   const indexCount = words.find((w) => w >>> 24 === 0x04)! & 0xffff;
   assert.equal(indexCount % 3, 0);
-  assert.ok(
-    iaddr! + indexCount <= PROPS_DL_BASE + PROPS_ROOM_START + PROPS_ROOM,
-    "the panels fit the room",
-  );
+  assert.ok(iaddr! + indexCount <= pmo.length, "the panels are in entry 2");
   const panelVerts = (iaddr! - vaddr!) / info.chest.stride;
   const panelTris: number[][] = [];
   for (let i = 0; i < indexCount; i += 3) {
@@ -499,30 +541,15 @@ test("a map pack draws the House Item Box again as prop mesh 11, closed on its b
     panelTris.push(tri);
   }
 
-  // Both of mesh 11's materials are the chest's.
+  // Both of mesh 20's materials are the chest's.
   const chestMaterial = staticPmo.subarray(
     info.chest.materialOffset,
     info.chest.materialOffset + 0x10,
   );
-  for (const m of [11, 12]) {
-    assert.ok(
-      pmo
-        .subarray(PROPS_MATERIALS + m * 0x10, PROPS_MATERIALS + (m + 1) * 0x10)
-        .equals(chestMaterial),
-    );
+  for (const slot of [0, 1]) {
+    const m = pmo[map + PROPS_MESHES + slot]!;
+    assert.ok(pmo.subarray(materials + m * 0x10, materials + (m + 1) * 0x10).equals(chestMaterial));
   }
-
-  // Nothing else in entry 2 changes.
-  const propsBefore = before.subarray(offsets[2]!, offsets[2]! + pmo.length);
-  const mask = (b: Buffer) => {
-    const c = Buffer.from(b);
-    c.fill(0, mesh11, mesh11 + 0x18);
-    c.fill(0, g0, g1 + 0x10);
-    c.fill(0, PROPS_MATERIALS + 11 * 0x10, PROPS_MATERIALS + 13 * 0x10);
-    c.fill(0, PROPS_DL_BASE + PROPS_ROOM_START, PROPS_DL_BASE + PROPS_ROOM_START + PROPS_ROOM);
-    return c;
-  };
-  assert.ok(mask(pmo).equals(mask(propsBefore)));
 
   // Placed as type 5 draws it (entry 2's positions scaled, turned, moved), the chest stands at
   // CHEST_MODEL_POS with its lock on the West (-X) face, and the panels close its back (+X) and south (+Z).
@@ -577,43 +604,45 @@ test("a map pack draws the House Item Box again as prop mesh 11, closed on its b
   assert.equal(typeof inspectChestPack(pac, "st139.pac"), "string");
 });
 
-test("a map pack is refused when the chest, the free props or the walls don't match", () => {
+test("a map pack is refused when the chest, the props or the walls don't match", () => {
   const why = (opts: Parameters<typeof makePack>[0]) =>
     String(inspectChestPack(makePack(opts).pac, "st066.pac"));
   assert.match(why({ entries: 2 }), /st066\.pac has no entry 2/);
-  assert.match(why({ entries: 5 }), /has no entry 5/);
+  assert.match(why({ entries: 5 }), /doesn't have 6 entries/);
   assert.match(why({ props: (p) => p.writeUInt16LE(19, 0x1c) }), /doesn't have Pokke's 20 props/);
+  for (const k of [0x24, 0x2c, 0x34]) {
+    assert.match(
+      why({ props: (p) => p.writeUInt32LE(p.readUInt32LE(k) + 0x10, k) }),
+      /tables don't follow one another/,
+    );
+  }
   assert.match(
-    why({ props: (p) => p.writeUInt16LE(13, PROPS_MESH_TABLE + 12 * 0x18 + 0x16) }),
-    /meshes 11 and 12 aren't one group each, in a row/,
+    why({ props: (p) => p.writeUInt16LE(2, PROPS_MESH_TABLE + 19 * 0x18 + 0x14) }),
+    /groups don't fill their table/,
   );
   assert.match(
-    why({ props: (p) => (p[PROPS_MATERIAL_MAP + 3] = 12) }),
-    /share a material with another mesh/,
+    why({ props: (p) => p.writeUInt16LE(12, PROPS_MESH_TABLE + 19 * 0x18 + 0x10) }),
+    /material map has no room/,
+  );
+  assert.match(why({ sharedEnd: true }), /HITS has no room for the chest/);
+
+  const moved = (edit: (pac: Buffer, offsets: number[]) => void) => {
+    const { pac, offsets } = makePack();
+    edit(pac, offsets);
+    return String(inspectChestPack(pac, "st066.pac"));
+  };
+  assert.match(
+    moved((p, o) => p.writeUInt32LE(o[2]!, 4 + 3 * 8)),
+    /entries aren't in order/,
   );
   assert.match(
-    why({ props: (p) => p.writeUInt32LE(PROPS_ROOM_START + 0x100, PROPS_GROUPS + 3 * 0x10 + 8) }),
-    /bytes are shared/,
+    moved((p, o) => p.writeUInt32LE(COLLISION_HEAD, o[5]! + 12)),
+    /walls aren't its first file/,
   );
   assert.match(
-    why({
-      props: (p) =>
-        p.writeUInt32LE(PROPS_ROOM_START + PROPS_ROOM + 0x10, PROPS_GROUPS + 12 * 0x10 + 12),
-    }),
-    /don't lie in one run of bytes/,
+    moved((p) => p.writeUInt32LE(p.readUInt32LE(8 + 2 * 8) - 4, 8 + 2 * 8)),
+    /entry 2's display lists don't end on 16 bytes/,
   );
-  assert.match(
-    why({
-      props: (p) => {
-        // Mesh 13 starts right after mesh 12's data: no room left for the panels.
-        p.writeUInt32LE(PROPS_ROOM_START + 0x60, PROPS_GROUPS + 13 * 0x10 + 4);
-        p.writeUInt32LE(PROPS_ROOM_START + 0x70, PROPS_GROUPS + 13 * 0x10 + 8);
-        p.writeUInt32LE(PROPS_ROOM_START + 0x78, PROPS_GROUPS + 13 * 0x10 + 12);
-      },
-    }),
-    /no room for the chest's panels/,
-  );
-  assert.match(why({ sharedEnd: true }), /HITS has no room for the chest's walls/);
 });
 
 test("the walls share one end mark among empty cells and add the chest's front and sides to its cells", () => {
@@ -624,9 +653,10 @@ test("the walls share one end mark among empty cells and add the chest's front a
   assert.deepEqual(info.hits.targetSlots, CHEST_SLOTS);
   const { triangles } = makeHits();
 
-  applyChestHits(pac, info.hits);
-  const hits = pac.subarray(hitsAt, hitsAt + info.hits.hitsLength);
-  assert.equal(hits.readUInt32LE(0x04), hits.length, "the walls keep their size");
+  const hits = buildChestHits(pac, info.hits);
+  assert.equal(info.hits.spare, info.props.growth);
+  assert.equal(hits.length, info.hits.hitsLength - info.props.growth);
+  assert.equal(hits.readUInt32LE(0x04), hits.length);
 
   // The triangles move up, unchanged, with the chest's 6 after them.
   const triStart = hits.readUInt32LE(0x24) + 8;
