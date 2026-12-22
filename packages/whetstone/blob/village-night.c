@@ -1366,6 +1366,7 @@ struct pack_shape {
 };
 static const struct pack_shape pack_shapes[] = {
     {AREA_POKKE, 22u, 20u, 42u},
+    {AREA_POKKE, 22u, 21u, 42u}, /* with the village's Item Box (src/patches/village-chest.ts) */
     {AREA_FARM, 9u, 73u, 44u},   /* every one of the Farm's 17 packs */
     {AREA_KITCHEN, 7u, 47u, 49u},
     {AREA_HALL, 4u, 9u, 29u},

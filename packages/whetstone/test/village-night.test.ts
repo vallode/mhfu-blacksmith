@@ -6,6 +6,7 @@ import { loadGame, type LoadedOverlay } from "../src/game/load.js";
 import { findStageCollision, prepareAreaExits } from "../src/patches/area-exits.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
+import { CHEST_PROP_MESH } from "../src/patches/village-chest.js";
 import {
   findInitStagePac,
   findLightWriters,
@@ -647,6 +648,22 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
   assert.ok(!houseCmds.includes(0x04030360), "House should not draw the village's mist");
   assert.ok(!houseCmds.includes(0x040300b4), "House should not draw outdoor village halos");
   assert.ok(!houseCmds.includes(0x040302ee), "House should not draw the village's pools");
+});
+
+test("village-night.c takes the village and the House into the night with or without the village's Item Box in their pack", () => {
+  const { cpu, hooks } = setupRuntime(2); // always night
+  const load = (stage: number, dynamicMeshes: number) => {
+    const sample = makeSyntheticSt139Pac({ staticMeshes: 22, dynamicMeshes, textures: 42 });
+    cpu.write(PAC_ADDR, sample.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+    return !cpu.bytes(PAC_ADDR, sample.pac.length).equals(sample.pac);
+  };
+  for (const stage of [0x8b, 0x42]) {
+    assert.ok(load(stage, CHEST_PROP_MESH), "the disc's own pack");
+    assert.ok(load(stage, CHEST_PROP_MESH + 1), "with the Item Box as one more prop");
+    assert.ok(!load(stage, CHEST_PROP_MESH + 2), "a pack of another shape is left alone");
+  }
 });
 
 test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall into the night, and leaves other packs alone", () => {
