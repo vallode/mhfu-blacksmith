@@ -661,7 +661,8 @@ Rewards are paid only for a completed quest:
 - zenny added to the quest's own (a faint costs the same share of the new
   reward as of the old);
 - quest rewards as more draws from the quest's main reward table: the
-  reward screen lists that many more of the quest's own rewards. The game
+  reward screen lists that many more of the quest's own rewards, marked
+  **Pact Reward** ([Reward screen categories](quests.md#reward-screen-categories)). The game
   draws at most 9 times, so quest rewards +N is offered only where all N
   fit (+3 on a quest that draws 6 times or fewer) On an arena
   quest (one with arena sets, header `+0x7C`: the Training School's and the
