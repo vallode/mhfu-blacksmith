@@ -40,7 +40,7 @@ export const RELEASES: readonly Release[] = [
     changes: [
       {
         kind: "feature",
-        text: "Chef cook-off: one win in four, your chef finds a rare part from a recent hunt that your Item Box holds fewer than two of.",
+        text: "Chef cook-off: your chef can now find a rare item in their food.",
       },
       {
         kind: "feature",
@@ -52,27 +52,23 @@ export const RELEASES: readonly Release[] = [
       },
       {
         kind: "feature",
-        text: "Wardrobe: a look now also keeps the weapon held, drawn over any weapon of the same type.",
+        text: "Wardrobe: you can now layer weapons of the same type as transmog.",
       },
       {
         kind: "change",
-        text: "Monster health: now a wider boss bar centred along the bottom edge, with symmetrical eye caps on both ends.",
+        text: "Monster health: now a wider boss bar centred along the bottom edge.",
       },
       {
         kind: "change",
-        text: "Hunter's Pact: Brawl only drains your health once the monster has spotted you, two seconds after it does.",
+        text: "Hunter's Pact: Brawl only drains your health once the monster has spotted you.",
       },
       { kind: "change", text: "Hunter's Pact: pacts and jackpots pay about a fifth less zenny." },
       { kind: "change", text: "Pact: Glass no longer takes health from heat or hunters' bombs." },
-      {
-        kind: "change",
-        text: "Guild perks: Hunter's Pact's quarter more zenny no longer applies to jackpots.",
-      },
       { kind: "fix", text: "End Quest prompt: now follows HUD size, HUD width and HUD at edges." },
       { kind: "fix", text: "60 FPS: screens with a lot of text or HUD no longer fall back to 30." },
       {
         kind: "fix",
-        text: "Hall equipment: entering the Gathering Hall online no longer risks a crash from memory kept aside for changing equipment there; a full hall now takes that memory only while equipment changes.",
+        text: "Hall equipment: entering the Gathering Hall online no longer risks a crash from memory kept aside for changing equipment there.",
       },
       { kind: "fix", text: "Pact: Blind: holding L no longer shows the HUD." },
       {
