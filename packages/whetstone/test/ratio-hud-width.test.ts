@@ -622,3 +622,61 @@ test("a submenu that runs on below the window it's from still goes with it", () 
   ]);
   close(below(), middled([176, 320]), "below");
 });
+
+test("two columns that fill the screen between them stay in the middle, however they're drawn", () => {
+  // The smithy's weapon screens: the camera keeps their preview's model in the middle.
+  for (const order of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    const g = on("32:9", 10);
+    const columns: [number, number][] = [
+      [10, 230],
+      [231, 470],
+    ];
+    const read = order.map((c, n) => {
+      const [left, right] = columns[c]!;
+      // A corner first, as windows come, then the rest of the column.
+      const at = c ? right - 8 : left;
+      const corner = piece(g, n * 2, [
+        [at, 24],
+        [at + 8, 32],
+      ]);
+      const rest = piece(g, n * 2 + 1, [
+        [left, 24],
+        [right, 250],
+      ]);
+      return [
+        [corner, [at, at + 8]],
+        [rest, [left, right]],
+      ] as const;
+    });
+    // The title over the right column, right of the middle by itself.
+    const title = piece(g, 4, [
+      [220, 2],
+      [470, 23],
+    ]);
+    for (const [drawn, xs] of read.flat()) close(drawn(), middled([...xs]), `${order}`);
+    close(title(), middled([220, 470]), `the title, ${order}`);
+  }
+  // Drawn before the columns, it comes back once they're in.
+  const g = on("32:9", 10);
+  const title = piece(g, 0, [
+    [220, 2],
+    [470, 23],
+  ]);
+  close(
+    title(),
+    middled([220, 470]).map((x) => x + SLIDE),
+    "alone, it's on the right",
+  );
+  piece(g, 1, [
+    [231, 24],
+    [470, 250],
+  ]);
+  piece(g, 2, [
+    [10, 24],
+    [230, 250],
+  ]);
+  close(title(), middled([220, 470]), "with the screen");
+});
