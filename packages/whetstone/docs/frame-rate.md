@@ -93,10 +93,18 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
 - Draws under no tag (a handful in a frame, none in the quests looked at) are
   paired in turn, by the call and its matrix commands, looking up to 64 draws
   ahead in P.
+- A draw with no matrix set before it has nothing to go halfway, and isn't
+  kept: scenery's further calls under one world matrix, and every quad of the
+  HUD and its text. Only a model's first draw is kept either way, as it tells
+  what the model is. They used to be kept and counted, and a screen with a
+  lot of text went over: a player's game (FUComplete, 2026-12-21) had 1,111
+  draws a frame, 749 of them with no matrix and 393 of those quads, so frames
+  on either side of 1,024 came and went and it showed 41 to 56 frames a
+  second. The smithy's list reached 1,013.
 - A list with more than is kept (1,024 draws, 1,024 matrices, 192 tagged
   models) gets no in-between frame. The busiest seen, in Pokke Village, had
-  697 draws, 662 matrices and 62 models; a quest's pack of small monsters, 114
-  models. The tables are 52 KB of the blob. A tag is one more word for each
+  697 draws (with those of no matrix, then), 662 matrices and 62 models; a
+  quest's pack of small monsters, 114 models. The tables are 52 KB of the blob. A tag is one more word for each
   world matrix, about a hundred in a list of 256 KB, of which the fullest
   list in 17 savestates (the smithy) used 77 KB.
 - A list that sets a framebuffer itself (`0x9C`) gets none either, since it

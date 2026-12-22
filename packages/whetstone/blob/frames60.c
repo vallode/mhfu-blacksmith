@@ -229,8 +229,9 @@ static inline __attribute__((always_inline)) u32 whole(const u32 *m, u32 op) {
 }
 
 /*
- * A list's draws, from its head: each call of a model's list or primitive,
- * with the whole bone and world matrices set since the draw before. A tagged
+ * A list's draws, from its head: each call of a model's list or primitive
+ * that has whole bone or world matrices set since the draw before, with them,
+ * and each model's first whether it has or not. A tagged
  * world matrix starts a model, which has the draws up to the next world
  * matrix; the rest are loose. Jumps are followed while they stay in the two
  * buffers, calls aren't. `seen`: the view matrix was read while it was built.
@@ -292,18 +293,26 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
     } else if (kind == CALL || kind == PRIM) {
       const u32 set = key;
       if (kind == CALL) key += base;
-      if (count == DRAWS || at + n > MATRICES || (!model && free == LOOSE)) {
-        out->over = 1;
-        break;
+      /*
+       * A draw with no matrix of its own has nothing to go halfway, and most
+       * are like that: scenery's further calls, and every quad of the HUD and
+       * its text, which follow the last model. Only a model's first is kept,
+       * which tells what the model is.
+       */
+      if (n || (model && !model->count)) {
+        if (count == DRAWS || at + n > MATRICES || (!model && free == LOOSE)) {
+          out->over = 1;
+          break;
+        }
+        out->draws[count].key = key * 33 + w;
+        out->draws[count].set = set;
+        out->draws[count].first = (u16)at;
+        out->draws[count].n = (u16)n;
+        if (model) model->count++;
+        else out->loose[free++] = (u16)count;
+        count++;
+        at += n;
       }
-      out->draws[count].key = key * 33 + w;
-      out->draws[count].set = set;
-      out->draws[count].first = (u16)at;
-      out->draws[count].n = (u16)n;
-      if (model) model->count++;
-      else out->loose[free++] = (u16)count;
-      count++;
-      at += n;
       key = seed;
       n = 0;
       pc++;
