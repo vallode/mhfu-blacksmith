@@ -35,6 +35,53 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.22",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Chef cook-off: one win in four, your chef finds a rare part from a recent hunt that your Item Box holds fewer than two of.",
+      },
+      {
+        kind: "feature",
+        text: 'Character select: a "Last played" tab now marks the character you last saved with.',
+      },
+      {
+        kind: "feature",
+        text: "Skip empty Comrade's items: no items screen for a Comrade who brought nothing back.",
+      },
+      {
+        kind: "feature",
+        text: "Wardrobe: a look now also keeps the weapon held, drawn over any weapon of the same type.",
+      },
+      {
+        kind: "change",
+        text: "Monster health: now a wider boss bar centred along the bottom edge, with symmetrical eye caps on both ends.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: Brawl only drains your health once the monster has spotted you, two seconds after it does.",
+      },
+      { kind: "change", text: "Hunter's Pact: pacts and jackpots pay about a fifth less zenny." },
+      { kind: "change", text: "Pact: Glass no longer takes health from heat or hunters' bombs." },
+      {
+        kind: "change",
+        text: "Guild perks: Hunter's Pact's quarter more zenny no longer applies to jackpots.",
+      },
+      { kind: "fix", text: "End Quest prompt: now follows HUD size, HUD width and HUD at edges." },
+      { kind: "fix", text: "60 FPS: screens with a lot of text or HUD no longer fall back to 30." },
+      {
+        kind: "fix",
+        text: "Hall equipment: entering the Gathering Hall online no longer risks a crash from memory kept aside for changing equipment there; a full hall now takes that memory only while equipment changes.",
+      },
+      { kind: "fix", text: "Pact: Blind: holding L no longer shows the HUD." },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: extra quest rewards are now marked Pact Reward on the reward screen.",
+      },
+    ],
+  },
+  {
     version: "2026.12.20.2",
     savesCarryOver: true,
     changes: [
