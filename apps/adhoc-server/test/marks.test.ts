@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { HEADER, LINK_MAGIC, MemoryStore, type HunterRow } from "../src/link.js";
 import {
+  DEFAULT_EARLY_TESTER_UNTIL,
   EARLY_TESTER,
   HALL_REGULAR,
   HALL_REGULAR_SECONDS,
@@ -12,7 +16,7 @@ import {
   parseCutoff,
   MARKS_ASK,
 } from "../src/marks.js";
-import { onLinked } from "../src/server.js";
+import { onLinked, startServer } from "../src/server.js";
 import { StatsStore } from "../src/stats.js";
 import { SqliteStore } from "../src/store.js";
 
@@ -227,6 +231,43 @@ test("server.ts's link callback gives Early Tester, then edits the bot's reply",
   // No marks (no LINK_SECRET) or no bot: the rest still runs.
   onLinked(() => undefined)(waiting, row("b", "2", 9 * DAY));
   assert.deepEqual(store.marks("2"), []);
+});
+
+test("the default cutoff is the end of 22 December 2026 in Pacific time", () => {
+  assert.equal(parseCutoff(DEFAULT_EARLY_TESTER_UNTIL), Date.UTC(2026, 11, 23, 8));
+});
+
+test("a server gives Early Tester as it starts to accounts linked before the cutoff, and no others", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "marks-"));
+  const linkDb = join(dir, "links.db");
+  try {
+    const before = new SqliteStore(linkDb);
+    before.put(row("early", "1", 9 * DAY));
+    before.put(row("onTheDot", "2", 10 * DAY));
+    before.put(row("late", "3", 11 * DAY));
+    before.close();
+    const server = await startServer({
+      host: "127.0.0.1",
+      ctlPort: 0,
+      poPort: 0,
+      statsHost: "127.0.0.1",
+      linkSecret: "secret",
+      linkDb,
+      earlyTesterUntil: 10 * DAY,
+      boardSampleMs: 0,
+      flushMs: 10,
+      aliveEvery: 0,
+    });
+    await server.close();
+    const after = new SqliteStore(linkDb);
+    assert.deepEqual(
+      ["1", "2", "3"].map((id) => after.marks(id)),
+      [[EARLY_TESTER], [], []],
+    );
+    after.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** Marks whose hunters' hall time is `hall`, by hunter ID; Early Tester off by a cutoff before every link. */

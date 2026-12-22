@@ -156,7 +156,7 @@ keeps the icon. Online in Pokke Village, the
 of the name. The marks
 (`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
 given to every account that linked a hunter before the server's
-`EARLY_TESTER_UNTIL` (or to all, while that's unset), and Hall Regular, a
+`EARLY_TESTER_UNTIL` (the end of 22 December 2026), and Hall Regular, a
 tankard, given to an account whose hunters have spent 12 hours in the Online
 Gathering Halls. Marks are the server's
 and permanent; `/mark` in Discord picks which one shows, or none.
