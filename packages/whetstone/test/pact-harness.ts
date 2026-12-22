@@ -61,6 +61,9 @@ export const LIVE_POUCH = SAVE + POUCH_GAME_AT;
 export const POUCH_SLOT_FN = 0x08856884;
 /** Where the red bar's two refill calls of add_health return to (EU, game_task). */
 export const REFILL_RETURNS = [0x09a69ad4, 0x09a69aec] as const;
+/** The health drain (heat, poison, lava; EU, game_task), and where its call of add_health returns to. */
+export const DRAIN = 0x09a6dd70;
+export const DRAIN_RETURN = 0x09a6ddc4;
 export const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -82,6 +85,7 @@ export const EXTERNS = {
   rf_pact_dry_site: 20,
   rf_pact_refill: REFILL_RETURNS[0],
   rf_pact_refill_more: REFILL_RETURNS[1],
+  rf_pact_drain: DRAIN,
   rf_pact_rest: 0x09a6a1d0, // stamina_add (EU): Winded and Exhausted
   rf_pact_village_roll: 0x08855428, // roll(save) (EU): the village's roll after a quest, the round's turn
   rf_pact_perks: 0x08a70000,
@@ -95,6 +99,7 @@ export const EXTERNS = {
   rf_pact_ge_list: 0x08a70200,
   rf_pact_scene_draw: 0x0884bb58,
   rf_pact_map_test: 0x08844578,
+  rf_pact_hud_off_set: 0x0883f8b4, // Blind's: called right after the HUD update decides if the HUD shows (EU)
   // menu.c's, never called: there when the START menu's calls are.
   rf_menu_settings: 0x08a70100,
 };

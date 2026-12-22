@@ -26,7 +26,7 @@ typedef signed char s8;
 /* rf_init's reason. */
 #define RF_SAVE_LOADED 0
 #define RF_NEW_GAME 1
-#define RF_BOOT 2 /* no save yet: runtime.c returns at once, so features never see it */
+#define RF_BOOT 2 /* no save yet: only the inits runtime.c's rf_init names run */
 
 /* Save struct offsets, shared by EU and JP. */
 #define RF_SAVE_ZENNY 0x696F0
@@ -853,6 +853,8 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
  * quest's reward roll tags those slots Elite, and clears it.
  */
 __attribute__((weak)) void rf_reward_elite_draws(u32 draws);
+/* As rf_reward_elite_draws, for the draws the Hunter's Pact added (pact.c): tagged Pact. */
+__attribute__((weak)) void rf_reward_pact_draws(u32 draws);
 /* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
 __attribute__((weak)) void rf_elite_rested(void);
 /* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */

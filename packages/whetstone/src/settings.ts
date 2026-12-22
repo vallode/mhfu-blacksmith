@@ -1141,6 +1141,14 @@ const OPTIONS = [
     default: "title",
   },
   {
+    key: "boot.lastPlayed",
+    section: "Boot",
+    label: "Last played",
+    help: "The character select screen marks the character you last saved with.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "boot.loadPacing",
     section: "Boot",
     label: "Load pacing",

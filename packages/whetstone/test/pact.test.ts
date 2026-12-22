@@ -4,6 +4,8 @@ import {
   HUD,
   QUEST,
   HEADER,
+  DRAIN,
+  DRAIN_RETURN,
   HUNTER,
   TABLES,
   SAVE,
@@ -877,6 +879,42 @@ test("Glass holds health at 1, one cart, and pays its jackpot for a completed qu
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 10]);
 });
 
+test("Glass: heat, a hunter's bomb and an item don't hurt; a monster's attack, poison and lava do", () => {
+  const { q } = questOffering(glass);
+  const monster = 0x09b30000;
+  const attack = 0x09b31000;
+  const hit = (by: number, setBy = 0) => {
+    q.cpu.setU8(HUNTER + 0x285, 2);
+    q.cpu.setU32(HUNTER + 0x2f4, by);
+    q.cpu.setU32(HUNTER + 0x2f0, attack);
+    q.cpu.setU32(attack + 0x10, setBy);
+  };
+  q.cpu.setU8(monster + 0x1e9, 1);
+  q.cpu.setU8(HUNTER + 0x1e9, 0);
+  assert.equal(q.healHook(-30), -30, "before it is sealed");
+  assert.equal(q.call(DRAIN, HUNTER, 1), false, "nor is the heat stopped");
+  take(q, glass);
+  q.frame();
+  assert.equal(q.healHook(-1, HUNTER, DRAIN_RETURN), -1, "poison and lava");
+  assert.equal(q.healHook(-10), 0, "an item, no hit waiting");
+  assert.equal(q.call(DRAIN, HUNTER, 1), true, "the heat's tick is skipped");
+  assert.equal(q.call(DRAIN, monster, 1), false, "only the hunter's");
+  hit(monster);
+  assert.equal(q.healHook(-30), -30, "a monster's attack");
+  assert.equal(q.healHook(-30, monster), -30, "another unit's health is the game's");
+  assert.equal(q.healHook(20), 20, "a heal is the game's");
+  hit(HUNTER);
+  assert.equal(q.healHook(-30), 0, "a hunter's attack");
+  hit(0, HUNTER);
+  assert.equal(q.healHook(-30), 0, "a hunter's bomb");
+  hit(0, monster);
+  assert.equal(q.healHook(-30), -30, "a monster's bomb");
+  hit(0);
+  assert.equal(q.healHook(-30), 0, "nobody's");
+  q.cpu.setU32(HUNTER + 0x2f0, 0);
+  assert.equal(q.healHook(-30), 0, "no attack to read");
+});
+
 test("a faint loses the jackpot: no item, its zenny off the reward, and no speed bonus", () => {
   const { q } = questOffering(glass);
   take(q, glass);
@@ -1330,6 +1368,44 @@ test("more quest rewards: the main table draws as many more times", () => {
   assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff, "the file is read afresh next time");
   q.complete();
   assert.deepEqual(rewardBox(q), [], "the game's roll makes them, not the pact");
+});
+
+/** A quest with reward-colors.c stood in for: what the pact tells the reward screen. */
+function tellingQuest() {
+  const told = { draws: [] as number[], tags: [] as number[][] };
+  const at = { rf_reward_pact_draws: 0x08900000, rf_reward_tag: 0x08900010 };
+  const q = quest(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    ...EXTERNS,
+    ...at,
+  });
+  q.cpu.native.set(at.rf_reward_pact_draws, (cpu) => (told.draws.push(cpu.reg[4]! >>> 0), 0));
+  q.cpu.native.set(at.rf_reward_tag, (cpu) => (told.tags.push([cpu.reg[4]!, cpu.reg[5]!]), 0));
+  return { q, told };
+}
+
+test("the reward screen is told which of the main table's draws the pact added", () => {
+  const { q, told } = tellingQuest();
+  for (let n = 1; !offers(q.frame()).some(moreDraws); n++) {
+    q.setUpQuest(90000 + n);
+    q.settle();
+  }
+  const more = amount(take(q, moreDraws).find(moreDraws)!);
+  // The table draws 3 times of its own: the added ones are the next.
+  assert.deepEqual(told.draws, [((1 << more) - 1) << 3]);
+});
+
+test("an arena quest's added rewards are tagged Pact", () => {
+  const { q, told } = tellingQuest();
+  for (let n = 1; !arenaQuest(q, n).some(moreDraws); n++);
+  take(q, moreDraws);
+  for (let k = 0; k < 4; k++) q.cpu.load(REWARD_BOX + k * 4, [0x0001_0007]);
+  q.complete();
+  assert.ok(told.tags.length > 0);
+  for (const [slot, category] of told.tags) {
+    assert.ok(slot! >= 4 && slot! < 16, `slot ${slot}`);
+    assert.equal(category, 5, "RF_REWARD_PACT");
+  }
+  assert.deepEqual(told.draws, [], "its roll doesn't read the byte");
 });
 
 test("more quest rewards are offered only where all of them fit in 9 draws", () => {

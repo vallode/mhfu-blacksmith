@@ -289,8 +289,10 @@ The game's overlays, by the task switcher's number (EU 0x08895644, its table at
 | 6    | options                | 3          | 13   | arcade                                 | 10, 11        |
 | 7    | Gallery                | 3, **11**  | 14   | movies                                 | 10            |
 
-At boot `rf_init` returns at once (`RF_BOOT`). No feature has registered for a
-hook then, so every stub makes the game's call alone. What isn't on such a
+At boot (`RF_BOOT`) `rf_init` registers only what the title's menus need (Swap ×
+and ○'s pad callback, the button icons that follow it, and [Last
+played](boot.md#last-played)'s) and returns, so every other stub makes the
+game's call alone. What isn't on such a
 list has to mind that `rf_save_data()` is 0 until a save is loaded: `rf_hook5`
 and the entry hooks 9–11.
 

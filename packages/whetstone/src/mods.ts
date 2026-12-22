@@ -114,6 +114,7 @@ import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
+import { lastPlayed } from "./patches/last-played.js";
 import { mitigation } from "./patches/mitigation.js";
 import { questTime } from "./patches/quest-time.js";
 import { trueValues } from "./patches/true-values.js";
@@ -411,6 +412,7 @@ export const MENU_FEATURES = {
     eventQuests,
     swarm,
     buttonIconsFeature,
+    lastPlayed,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -540,6 +542,8 @@ export const CALL_ORDER = [
   huntStats,
   // frames60.c knows its calls by their targets.
   frames60,
+  // last-played.c knows its call by its site.
+  lastPlayed,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

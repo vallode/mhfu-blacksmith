@@ -317,7 +317,13 @@ START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
 quest's HUD is set up; the same offsets on every disc). It's set every frame
 from the moment the window closes until the quest is over, so the Options
 can't turn it back on; then it's put back as it was, for the game's banner,
-the carving time and the rewards, and as a quest left before then is. What
+the carving time and the rewards, and as a quest left before then is. The
+game leaves `+0x5DB` 0, so the HUD on, while the hunter holds L to pick an
+item (hunter `+0x614` bit 0), whatever the switch says; so Blind also sets
+`+0x5DB` itself, through hook 8 on the call the update makes right after
+(EU 0x0883F5B8), before it draws anything. Picking an item with L still
+works, unseen. The supply box's window isn't part of the HUD, and still
+shows and works. What
 the blob draws with the gauges (hook 1: the monsters' health, damage
 numbers, the pacts' own strips) goes with them, as the game skips that hook
 while the HUD is off. The START menu still works, Options too, but for
@@ -495,14 +501,14 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                           | What it does                                                                                                                                     | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- | -------------------------------------- |
-| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 6.5×          | ×4        | 40%             |                                        |
-| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
-| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))             | 4×            | ×3        | 25%             | Winded                                 |
-| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye             | 5.5×          | ×4        | 33%             |                                        |
-| Brawl: stay close or bleed        | with a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1           | 5.5×          | ×4        | 33%             | Unseen                                 |
+| Jackpot                           | What it does                                                                                                                                               | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | --------- | --------------- | -------------------------------------- |
+| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit of a monster's faints, and so do poison and lava (heat and hunters' bombs don't); and one cart | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots           | 6.5×          | ×4        | 40%             |                                        |
+| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                                  | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 4×            | ×3        | 25%             | Winded                                 |
+| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye                       | 5.5×          | ×4        | 33%             |                                        |
+| Brawl: stay close or bleed        | spotted by a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1               | 5.5×          | ×4        | 33%             | Unseen                                 |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -512,6 +518,22 @@ jackpot costs what it pays for; any other hunter needs one. Only stacks the
 item box can take count: onto a stack of the item with room, else into a free
 slot. The seal reads the weapon again and goes by the one held then: if that
 leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
+
+- **Glass** spares the hunter the heat, which would be a faint within seconds
+  of the seal, and what isn't a danger of the hunt. Heat, poison and lava take
+  health through one drain (game_task, EU 0x09A6DD70), with four calls:
+  poison's, a carried Powderstone's or Khezu Whelp's, the heat's and hot
+  ground's. Hook 8 takes the carried item's and the heat's (`findDrain`) and
+  skips them (`drain_call`); poison and lava are the game's, and faint.
+- Every other loss comes through `rf_hook13` (Dry's hook on `add_health`, EU
+  0x088D6594), which lets only a monster's attack through, large or small. A
+  hit's loss comes in the step after it lands: the hunter's `+0x285` is set
+  and `+0x2F4` is the attacker, whose `+0x1E9` is 0 for a hunter or a Comrade.
+  A bomb's blast has no attacker, and counts as whoever set it (the attack,
+  `+0x2F0`, its `+0x10`): the hunters' own do nothing, a Felyne's faints. Items
+  that hurt take nothing. Where the drain or Dry's hooks aren't found, Glass is
+  still offered and every loss counts (reported). Read in the code, not seen
+  in game.
 
 Clean cuts and Brawl ask for skill rather than patience: neither makes the
 hunt longer for a hunter who plays it well, and both are the same for every
@@ -532,14 +554,15 @@ weapon.
   come beside it: they make more of the hunt's hits bounce.
 - **Brawl** drains health while the hunter keeps away from the fight: a
   living large monster on the ground (`+0x280` 0: not in the air, nor under
-  sand or lava) in the hunter's area, and none of any large monster's joints
+  sand or lava) in the hunter's area that has spotted them (as for Unseen), and none of any large monster's joints
   (the world matrices at `+0x190`, `+0x1A4` of them) within 600 units of the
   hunter along the ground (about three hunters' height; 1200 for a gunner).
-  After two seconds of that (and from the seal), a point of health every 10
-  quest frames, the red health with it, down to 1. A monster flying off,
-  burrowed or in another area holds the drain where it is, so chasing it
-  costs nothing; a siege monster, or one whose joints can't be read, holds it
-  off. Back in reach, the two seconds start over.
+  After two seconds of that, a point of health every 10 quest frames, the red
+  health with it, down to 1. Unspotted, or with the monster flying off, burrowed
+  or in another area, nothing drains, so chasing it costs nothing; a siege monster, or one whose
+  joints can't be read, holds it off. Back in reach, or once the monster is
+  there to fight again (once it spots the hunter, or on its landing), the two
+  seconds start over.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
@@ -661,7 +684,8 @@ Rewards are paid only for a completed quest:
 - zenny added to the quest's own (a faint costs the same share of the new
   reward as of the old);
 - quest rewards as more draws from the quest's main reward table: the
-  reward screen lists that many more of the quest's own rewards. The game
+  reward screen lists that many more of the quest's own rewards, marked
+  **Pact Reward** ([Reward screen categories](quests.md#reward-screen-categories)). The game
   draws at most 9 times, so quest rewards +N is offered only where all N
   fit (+3 on a quest that draws 6 times or fewer) On an arena
   quest (one with arena sets, header `+0x7C`: the Training School's and the

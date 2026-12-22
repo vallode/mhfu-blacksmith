@@ -150,6 +150,7 @@ import {
   jTo,
   jumpTarget,
   luiLwAddress,
+  maskCall,
   masked,
   maskImmediates,
   maskWord,
@@ -467,6 +468,32 @@ const NO_CLOAK = {
   rf_pact_map_test: 1,
 };
 
+/**
+ * The HUD update's step that sets the HUD off this frame (EU 0x0883F580):
+ * hud `+0x5DB` is `+0x5DC`, the Options' switch, unless the hunter's `+0x614`
+ * bit 0 is set (L held, picking an item), when it stays 0. Then a countdown
+ * (hud `+0x577`), and `jal` (its target 0 here) with the HUD.
+ */
+export const HUD_OFF_WORDS = [
+  0x8e220530, 0x8c420614, 0x30420001, 0x0002102b, 0x54400004, 0x92220577, 0x922205dc, 0xa22205db,
+  0x92220577, 0x50400004, 0x02202021, 0x2442ffff, 0xa2220577, 0x02202021, 0x0c000000, 0x00000000,
+] as const;
+const HUD_OFF_CALL = 14;
+
+/**
+ * Blind's hook 8 call: the one right after the HUD update decides whether
+ * the HUD shows this frame, before it draws any of it.
+ */
+export function findBlindSite(vanillaEboot: Buffer): LoaderCall | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const [at] = findUnique(vanillaEboot, segment, [HUD_OFF_WORDS], maskCall);
+  if (at == null) return "this EBOOT's HUD update doesn't match";
+  const call = at + HUD_OFF_CALL * 4;
+  const word = vanillaEboot.readUInt32LE(segment.offset + call - segment.vaddr);
+  return { call, target: jumpTarget(word, call) };
+}
+
 /** The blob's externs for the pact (and the monster boosts it uses), or why they can't be found. */
 export function findPactExterns(
   vanillaEboot: Buffer,
@@ -622,6 +649,50 @@ const DRY_REFILL_SIGNATURE = masked([
 ]);
 /** Where `DRY_REFILL_SIGNATURE`'s two `add_health` calls return to, in bytes from its start. */
 export const DRY_REFILL_RETURNS = [45 * 4, 51 * 4] as const;
+
+/**
+ * The drain (game_task, EU 0x09A6DD70, `drain(hunter, amount, red)`): what
+ * heat, poison and lava take off the hunter, a point or two at a time,
+ * through `add_health(hunter, -amount)`, and the faint if none is left. That
+ * call's return address (`DRAIN_RETURN`, `blob/pact.c`) is how Glass tells it
+ * from a hit. Masked: 27 words.
+ */
+const DRAIN_SIGNATURE = masked([
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x3c02089d, 0x8c42c438, 0x948301e6, 0x00c08021,
+  0x90420028, 0x00621026, 0x2c420001, 0x14400003, 0x00808821, 0x10000040, 0x00001021, 0x8c990000,
+  0x7c051620, 0x00021023, 0x8f390068, 0x0320f809, 0x7c022e20, 0x7c101620, 0x50400004, 0x862202e4,
+  0x862202e4, 0xa622041c, 0x862202e4,
+]);
+/** The heat's wait set again (`sh $v0, 0x696($s2)`), three words before its call of the drain. */
+const HEAT_WAIT = 0xa6420696;
+/** Every 30th frame (`mfhi $v1`), four words before a carried item's call of the drain. */
+const CARRY_TICK = 0x00001810;
+
+export interface Drain {
+  /** The drain itself (`rf_pact_drain`). */
+  target: number;
+  /** Its calls for a carried Powderstone or Khezu Whelp and for the heat, through hook 8. */
+  calls: LoaderCall[];
+}
+
+/**
+ * The drain and the two calls of it that Glass skips, or why they can't be
+ * had. It has four, in one function: poison's, a carried item's, the heat's
+ * and hot ground's (lava).
+ */
+export function findDrain(gameTask: LoadedOverlay): Drain | string {
+  const { reader, loadBase } = gameTask.ovl;
+  const code = { offset: 0, vaddr: loadBase, size: reader.buf.length };
+  const why = "this game's health drain code doesn't match";
+  const [target] = findUnique(reader.buf, code, [DRAIN_SIGNATURE], maskImmediates);
+  if (target == null) return why;
+  const calls = jalsTo(reader.buf, code, target);
+  const at = (vaddr: number) => word(reader.buf, vaddr - loadBase);
+  const [, carry, heat] = calls;
+  if (calls.length !== 4 || at(carry! - 16) !== CARRY_TICK || at(heat! - 12) !== HEAT_WAIT)
+    return why;
+  return { target, calls: [carry!, heat!].map((call) => ({ call, target, overlay: gameTask })) };
+}
 
 export interface DryHooks {
   entryHooks: EntryHook[];
@@ -862,10 +933,18 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ? "this EBOOT's code isn't known"
           : findDryHooks(game.eboot!, sites.segment, game.gameTask);
       if (typeof dry === "string") reports.push(notApplied("Hunter's Pact Dry", dry));
+      // Glass spares the hunter heat and bombs, by the drain's calls and Dry's hook on the health change; without them, those faint too.
+      const drain = typeof dry === "string" ? dry : findDrain(game.gameTask);
+      if (typeof drain === "string")
+        reports.push(notApplied("Hunter's Pact Glass against heat and bombs", drain));
       // Cloaked's scene draw and map test; without them it isn't offered.
       const cloak = findCloakSites(game.eboot!);
       if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
       const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
+      // Blind with L held; without it, Blind is still offered, and L shows the HUD.
+      const blind = findBlindSite(game.eboot!);
+      if (typeof blind === "string")
+        reports.push(notApplied("Hunter's Pact Blind while L is held", blind));
       // The game's spawn, which lets the Added monster and Infested's small monsters out; without it, neither is offered.
       const spawn = findSpawn(game);
       data.rf_pact_spawn_fn = encodeOptionalFn(typeof spawn === "string" ? null : spawn);
@@ -904,12 +983,14 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ...found,
           rf_pact_test: options.test ? 2 : 1,
           rf_pact_dry: typeof dry === "string" ? 0 : 1,
+          rf_pact_drain: typeof drain === "string" ? 0 : drain.target,
           rf_pact_thirst: typeof hit === "string" ? 1 : 2,
           rf_pact_rest: typeof rest === "string" ? 0 : rest.target,
           rf_pact_village_roll: typeof village === "string" ? 0 : village.roll,
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
           ...(typeof dry === "string" ? NO_DRY : dry.externs),
+          rf_pact_hud_off_set: typeof blind === "string" ? 1 : blind.target,
         },
         data,
         ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),
@@ -918,15 +999,19 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         ...((units !== null ||
           typeof dry !== "string" ||
           cloakCalls.length > 0 ||
+          typeof blind !== "string" ||
           typeof added !== "string" ||
           typeof rest !== "string" ||
+          typeof drain !== "string" ||
           villageCall.length > 0) && {
           calls: [
             ...(units !== null ? [despawn!] : []),
             ...(typeof dry !== "string" ? dry.calls : []),
             ...cloakCalls,
+            ...(typeof blind !== "string" ? [blind] : []),
             ...(typeof added !== "string" ? added.calls : []),
             ...(typeof rest !== "string" ? rest.calls : []),
+            ...(typeof drain !== "string" ? drain.calls : []),
             ...villageCall,
           ],
         }),

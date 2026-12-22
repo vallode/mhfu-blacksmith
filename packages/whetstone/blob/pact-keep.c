@@ -113,6 +113,20 @@ static int is_healing(u32 item) {
 }
 static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
 /*
+ * Whether a monster's attack is what hurts the hunter: a hit waits for its
+ * reaction, and is a monster's, or a bomb's a monster set (its blast has no
+ * attacker: rf_hit_by, rf-util.h).
+ */
+static int hit_by_monster(const u8 *hunter) {
+  if (!hunter[UNIT_HIT]) return 0;
+  const u8 *by = *(u8 *const *)(hunter + UNIT_HIT_BY);
+  if (!by) {
+    const u8 *attack = *(u8 *const *)(hunter + UNIT_HIT_ATTACK);
+    if (rf_in_ram_words(attack)) by = *(u8 *const *)(attack + RF_ATTACK_OWNER);
+  }
+  return rf_in_ram_words(by) && by[UNIT_KIND] != 0;
+}
+/*
  * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
  * delta)`; `r` is the routine's saved registers, $ra at r[5], which it is run
  * with again): under Dry no positive change lands on the hunter, so neither
@@ -120,8 +134,17 @@ static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
  * Flute. A hunter at 0 health (a faint's own refill), every loss and the red
  * bar coming back (its two calls, rf_pact_refill and rf_pact_refill_more, told
  * by where they return to) are the game's.
+ *
+ * Under Glass a loss lands only from a monster's attack, large or small, or
+ * from the game's drain (told by where its call returns to), which is then
+ * poison's or lava's: drain_call has stopped the heat's. The hunter's own or
+ * another's bombs, and items that hurt, take nothing.
  */
 void rf_hook13(u32 *r) {
+  if ((u32)rf_pact_drain && glass_hunter && r[0] == (u32)glass_hunter && (s16)r[1] < 0) {
+    if (r[5] != (u32)rf_pact_drain + DRAIN_RETURN && !hit_by_monster(glass_hunter)) r[1] = 0;
+    return;
+  }
   if (!dry || !dry_hunter || r[0] != (u32)dry_hunter || (s16)r[1] <= 0) return;
   if (*(s16 *)(dry_hunter + UNIT_HP) <= 0) return;
   if (r[5] == (u32)rf_pact_refill || r[5] == (u32)rf_pact_refill_more) return;
@@ -168,8 +191,21 @@ static void dry_call(u8 *arg) {
   m->result = (s32)(u32)slot;
 }
 
-/* Hook 8, the sealed pact's calls: Dry's and the stamina recovery's. */
+/*
+ * Hook 8: the drain's calls for the heat and for a carried Powderstone or
+ * Khezu Whelp (its others, poison's and lava's, aren't hooked). Under Glass
+ * neither takes the hunter's last point: answered 0, not fainted.
+ */
+static void drain_call(struct rf_menu *m) {
+  if (m->handled || !glass_hunter || !(u32)rf_pact_drain || m->game != (const void *)rf_pact_drain) return;
+  if (m->args[0] != (u32)glass_hunter) return;
+  m->handled = 1;
+  m->result = 0;
+}
+
+/* Hook 8, the sealed pact's calls: Dry's, the stamina recovery's and the health drain's. */
 static void keep_calls(u8 *arg) {
+  drain_call((struct rf_menu *)arg);
   dry_call(arg);
   rest_call((struct rf_menu *)arg);
 }
@@ -632,8 +668,12 @@ static void seal(u8 *q) {
   if (main && header && *(u32 *)(header + QFILE_ARENA)) {
     arena_draws = (u8)draws;
   } else if (main) {
-    const u32 n = main[REWARDS_DRAWS] + draws;
-    main[REWARDS_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
+    const u32 before = main[REWARDS_DRAWS];
+    u32 n = before + draws;
+    if (n > MAX_DRAWS) n = MAX_DRAWS;
+    main[REWARDS_DRAWS] = (u8)n;
+    /* The draws added are the table's next: the reward screen tags them Pact. */
+    if (rf_reward_pact_draws && n > before) rf_reward_pact_draws((1u << n) - (1u << before));
   }
   jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: Time limit cuts it first */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
@@ -698,7 +738,7 @@ static void arena_rewards(void) {
     if (s == QUEST_SLOTS) return;
     box[s * 2] = e[1];
     box[s * 2 + 1] = e[2];
-    if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_QUEST);
+    if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_PACT);
   }
 }
 
@@ -861,21 +901,27 @@ static void thirst_hit(u8 *arg) {
 
 /*
  * Brawl, every quest frame it's sealed and the quest is under way: with a
- * large monster on the ground in the hunter's area (brawl_watch) and none in
+ * large monster on the ground in the hunter's area that has spotted them
+ * (brawl_watch) and none in
  * reach for BRAWL_GRACE frames, a point of health every BRAWL_FRAMES, down
  * to 1 (never a faint of its own), and the red health with it, so the drain
  * doesn't heal back. One in the air, under the ground or in another area
- * holds the drain where it is: chasing it costs nothing.
+ * stops the drain, and the grace starts over when it's back: chasing it
+ * costs nothing.
  */
 static void brawl_frame(u8 *hunter) {
   const int fight = brawl_fight != 0;
   if (brawl_fight) brawl_fight--;
-  /* The grace runs whether or not the monster is down to fight. */
+  /* With none to fight here, the grace waits: being spotted, or its landing, starts it over. */
+  if (!fight) {
+    brawl_far = 0;
+    return;
+  }
   if (brawl_far < BRAWL_GRACE) {
     brawl_far++;
     return;
   }
-  if (!fight || ++brawl_far < BRAWL_GRACE + BRAWL_FRAMES) return;
+  if (++brawl_far < BRAWL_GRACE + BRAWL_FRAMES) return;
   brawl_far = BRAWL_GRACE;
   s16 *hp = (s16 *)(hunter + UNIT_HP);
   if (*hp <= 1) return;
@@ -922,6 +968,7 @@ static void keep(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!rf_in_ram_words(hunter)) return;
   dry_hunter = dry ? hunter : 0;
+  glass_hunter = jackpot == GLASS ? hunter : 0;
   if (frail) {
     clamp(hunter, UNIT_HP_MAX, 50);
     clamp(hunter, UNIT_HP, 50);

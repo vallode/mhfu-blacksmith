@@ -135,3 +135,5 @@ INIT(frames60)
 INIT(sprint)
 /* Its calls (the whetstone action's, by their sites) are its own: its place doesn't matter. */
 INIT(sharpen_strokes)
+/* Its call (a character card's name, by its site) is its own: its place doesn't matter. */
+INIT(last_played)

@@ -25,6 +25,8 @@
  * map and item bar layers test. Zeroed as a quest's HUD is set up.
  */
 #define HUD_OFF 0x5dc
+/* u8: the HUD is off this frame: HUD_OFF's copy, but 0 while the hunter holds L to pick an item (+0x614 bit 0). */
+#define HUD_OFF_NOW 0x5db
 #define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */
 /* u32: 2 hides the gauges (the gauge routine checks it too), 0x10 the sharpness */
@@ -135,10 +137,11 @@
 #define UNIT_SCALE 0x220         /* f32: the model's size */
 /*
  * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or
- * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was, and
- * UNIT_REACTION the attack's reaction
+ * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was (0 for a bomb's blast),
+ * UNIT_HIT_ATTACK the attack object, and UNIT_REACTION the attack's reaction
  */
 #define UNIT_HIT 0x285
+#define UNIT_HIT_ATTACK 0x2f0
 #define UNIT_HIT_BY 0x2f4
 #define UNIT_REACTION 0x3ca      /* u16 */
 /*

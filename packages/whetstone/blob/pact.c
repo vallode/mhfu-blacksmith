@@ -39,6 +39,9 @@ extern const u8 rf_pact_dry_site[];
 /* Dry: where the red bar's refill calls add_health return to, the heals it lets through (rf_hook13) */
 extern const u8 rf_pact_refill[];
 extern const u8 rf_pact_refill_more[];
+/* Glass (src/patches/pact.ts, findDrain): the health drain (heat, poison, lava), or 0 where it isn't found */
+__attribute__((weak)) extern const u8 rf_pact_drain[]; /* weak, so a 0 reads as none */
+#define DRAIN_RETURN 0x54 /* where its call of add_health returns to, from its start */
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
 /*
@@ -165,6 +168,12 @@ extern const u8 rf_pact_thirst[];
 extern u32 *rf_pact_ge_list[];        /* the global holding where the next GE command goes */
 extern const u8 rf_pact_scene_draw[]; /* the scene's draw, draw(scene): hook 8's `game` */
 extern const u8 rf_pact_map_test[];   /* the map's per-monster test, test(hud, monster): hook 8's `game` */
+/*
+ * Blind's (src/patches/pact.ts, findBlindSite): what the HUD's update calls
+ * right after it sets HUD_OFF_NOW, call(hud): hook 8's `game`. Not found, a
+ * 1, and holding L shows the HUD.
+ */
+extern const u8 rf_pact_hud_off_set[];
 extern u8 *const rf_pact_stage_manager[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOptionalFn): the address of the
@@ -526,8 +535,8 @@ static const struct {
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
 /*
- * Brawl: while a large monster is on the ground in the hunter's area and
- * none of its joints is within BRAWL_REACH of them along the ground (a
+ * Brawl: while a large monster on the ground in the hunter's area has spotted
+ * them and none of its joints is within BRAWL_REACH of them along the ground (a
  * gunner twice as far), after BRAWL_GRACE quest frames a point of health
  * every BRAWL_FRAMES.
  */
@@ -736,6 +745,7 @@ static u32 rapid_was;         /* and what they were */
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
+static u8 *glass_hunter;    /* Glass: the hunter heat (drain_call) and bombs (rf_hook13) don't hurt, else 0 */
 #define COMRADE_SLOTS 3
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
@@ -773,8 +783,8 @@ static s32 reward_seen;     /* the reward as of the last frame: a faint's penalt
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
-static u8 brawl_far;   /* Brawl: quest frames out of reach, held at BRAWL_GRACE once the drain starts */
-static u8 brawl_fight; /* Brawl: frames left of a large monster on the ground in the hunter's area (seen by the boosters) */
+static u8 brawl_far;   /* Brawl: quest frames out of a grounded monster's reach, held at BRAWL_GRACE once the drain starts */
+static u8 brawl_fight; /* Brawl: frames left of such a monster on the ground in the hunter's area (seen by the boosters) */
 static u8 thirst;         /* Bloodthirst is sealed */
 static u8 blind;          /* Blind is sealed */
 static s16 blind_was = -1; /* Blind: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
@@ -1314,8 +1324,14 @@ static void blind_options(struct rf_menu *m) {
   m->handled = 1;
 }
 
+/* Blind, while it hides the HUD: off with L held too, which the game shows it for. */
+static void blind_held(const struct rf_menu *m) {
+  if (blind_was >= 0 && m->game == rf_pact_hud_off_set) ((u8 *)m->args[0])[HUD_OFF_NOW] = 1;
+}
+
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  blind_held(m);
   skip_despawn(arg);
   added_call(arg);
   round_turn(arg);
