@@ -17,6 +17,8 @@
  * Three tabs, each the whole window with no page scroll on a screen big
  * enough: Overview (the figures and the charts), Hunters (the players and
  * the places) and Log. The tab is kept in the address (#hunters, #log).
+ * The page's title carries the errors of the last 10 minutes and who's
+ * online, so a background tab shows how things stand.
  *
  * Kept as a String.raw string so the bundle stays one file and the page's
  * backslashes stay as written; the page itself must use no backtick or
@@ -276,7 +278,7 @@ tbody tr.who{cursor:pointer}
 (function () {
   "use strict";
   var RECENT = 600, MINUTES = 1440, HOURS = 720, MINUTE = 60000, HOUR = 3600000;
-  var state = { step: 1000, recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0 };
+  var state = { step: 1000, recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0, on: false };
 
   // The tab's icon: the logomark, from the look.
   var logo = /url\(\s*["']?([^"')]+)/.exec(getComputedStyle(document.documentElement).getPropertyValue("--sprite-whetstone"));
@@ -526,6 +528,7 @@ tbody tr.who{cursor:pointer}
       set("errs-title", recentErrors === 1 ? "1 error in the last 10 minutes." : recentErrors + " errors in the last 10 minutes.");
       set("tab-log-n", recentErrors ? String(recentErrors) : "");
     }
+    retitle();
     if (state.startedAt) set("uptime", "up " + duration(Date.now() - state.startedAt));
     if (!live) return;
     set("t-halls-sub", live.halls.length === 1 ? "Halls, 1 open" : "Halls, " + live.halls.length + " open");
@@ -560,6 +563,19 @@ tbody tr.who{cursor:pointer}
           "<td class=\"n\">" + rate(inRate) + "<span class=\"sub\">" + bytes(c.bytesIn) + "</span></td><td class=\"n\">" + rate(outRate) + "<span class=\"sub\">" + bytes(c.bytesOut) + "</span></td>" +
           "<td class=\"n\">" + c.conns + "</td></tr>";
       }).join("") + "</tbody></table>" : "<div class=\"empty\">Nobody is online.</div>";
+  }
+
+  // The tab's title, so a background tab shows how things stand: errors in the last 10 minutes first, then who's on.
+  function retitle() {
+    var s = state.recent[state.recent.length - 1], parts = [];
+    if (!state.on) parts.push(state.startedAt ? "Reconnecting" : "Connecting");
+    else if (s) {
+      var errs = state.recent.reduce(function (n, x) { return n + (x.errors || 0); }, 0);
+      if (errs) parts.push(errs === 1 ? "1 error" : int(errs) + " errors");
+      parts.push(int(s.hunters) + " online" + (s.halls ? ", " + int(s.halls) + " in halls" : ""));
+    }
+    parts.push("Ad hoc server");
+    document.title = parts.join(" \u00b7 ");
   }
 
   // What a key adds up to over the last span ms: the minutes', and the minute under way's seconds.
@@ -670,7 +686,7 @@ tbody tr.who{cursor:pointer}
 
   // The stream.
   var badge = document.getElementById("live");
-  function connected(on, text) { badge.classList.toggle("off", !on); badge.lastChild.textContent = text; }
+  function connected(on, text) { badge.classList.toggle("off", !on); badge.lastChild.textContent = text; state.on = on; retitle(); }
   var source = new EventSource("events");
   source.addEventListener("hello", function (e) {
     var h = JSON.parse(e.data);
