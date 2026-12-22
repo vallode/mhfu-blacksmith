@@ -22,6 +22,8 @@
  *   function with 0): stamps a snout over the rewards Poogie's luck made
  *   rarer (rf_reward_picked, from poogie.c's picker), and a purple gem over
  *   an elite's draws (rf_reward_elite_draws, from elite.c).
+ *   The main table's draws the Hunter's Pact added are tagged Pact
+ *   (rf_reward_pact_draws, from pact.c).
  *
  * Mod-added rewards (Elder Hoard in perks-fortune.c, Hunter's Pact in pact.c)
  * run in RF_HOOK_REWARDS after the sort and tag their slots via rf_reward_tag.
@@ -188,6 +190,7 @@ static u8 rolling;
 static u8 main_done;
 static u8 main_draw;    /* the main table's draws so far in this roll */
 static u16 elite_draws; /* bit k: the main table's kth draw is an elite's (elite.c) */
+static u16 pact_draws;  /* and the Hunter's Pact's (pact.c) */
 
 static void reset_roll(void) {
   for (u32 k = 0; k < SLOTS; k++) {
@@ -265,6 +268,8 @@ void rf_reward_picked(const u16 *quantity, u32 item, u32 is_lucky) {
 u8 rf_reward_category(u32 slot) { return slot < SLOTS ? cat[slot] : 0; }
 
 void rf_reward_elite_draws(u32 draws) { elite_draws = (u16)draws; }
+
+void rf_reward_pact_draws(u32 draws) { pact_draws = (u16)draws; }
 
 static const struct rf_reward_grid stock_grid = {GRID_X, GRID_Y, GRID_STEP_X, GRID_STEP_Y, GRID_CELL, 8};
 
@@ -365,7 +370,11 @@ static void menu(u8 *arg) {
       const u32 slot = m->s2 >> 2;
       if (slot < QUEST_SLOTS) {
         const int elite = !main_done && main_draw < 16 && ((elite_draws >> main_draw) & 1);
-        cat[slot] = main_done ? RF_REWARD_BONUS : elite ? RF_REWARD_ELITE : RF_REWARD_QUEST;
+        const int pact = !main_done && main_draw < 16 && ((pact_draws >> main_draw) & 1);
+        cat[slot] = main_done ? RF_REWARD_BONUS
+                    : elite   ? RF_REWARD_ELITE
+                    : pact    ? RF_REWARD_PACT
+                              : RF_REWARD_QUEST;
       }
       if (!main_done) main_draw++;
       /* The main table's first passing draw is its forced pick's. */
@@ -410,8 +419,9 @@ static void menu(u8 *arg) {
       active = 1;
     }
     rolling = 0;
-    /* The quest's one roll is made: the next quest's elites start afresh. */
+    /* The quest's one roll is made: the next quest's elites and pacts start afresh. */
     elite_draws = 0;
+    pact_draws = 0;
     return;
   }
 
@@ -433,10 +443,11 @@ static void menu(u8 *arg) {
 
 static void pad(u8 *ctrl) {
   (void)ctrl;
-  if ((active || rolling || elite_draws) && !rf_game_task_loaded()) {
+  if ((active || rolling || elite_draws || pact_draws) && !rf_game_task_loaded()) {
     active = 0;
     rolling = 0;
     elite_draws = 0;
+    pact_draws = 0;
   }
 }
 
@@ -451,6 +462,7 @@ void rf_reward_colors_init(u32 reason, u8 *s) {
   pending_lucky = 0;
   main_draw = 0;
   elite_draws = 0;
+  pact_draws = 0;
   for (u32 k = 0; k < SLOTS; k++) {
     cat[k] = 0;
     lucky[k] = 0;

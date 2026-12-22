@@ -561,7 +561,8 @@ calls). On the
 quest reward screen, each occupied 22 × 22 slot's black background is tinted by
 where the reward came from — blue **Quest** (main table `0x8000`), gold
 **Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
-**Capture**, orange **Break**, crimson **Pact** (Hunter's Pact) and purple
+**Capture**, orange **Break**, crimson **Pact** (Hunter's Pact: its items, and
+the main table's draws its quest rewards added) and purple
 **Elite** (the draws [elite monsters](monsters.md#elite-monsters) add) — and a
 matching source label box with a colour swatch sits above the reward box beside
 the Zenny box (`x = 216, y = 4, w = 140, h = 24`) for the hovered item.

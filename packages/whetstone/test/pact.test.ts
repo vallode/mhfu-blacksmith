@@ -1332,6 +1332,44 @@ test("more quest rewards: the main table draws as many more times", () => {
   assert.deepEqual(rewardBox(q), [], "the game's roll makes them, not the pact");
 });
 
+/** A quest with reward-colors.c stood in for: what the pact tells the reward screen. */
+function tellingQuest() {
+  const told = { draws: [] as number[], tags: [] as number[][] };
+  const at = { rf_reward_pact_draws: 0x08900000, rf_reward_tag: 0x08900010 };
+  const q = quest(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    ...EXTERNS,
+    ...at,
+  });
+  q.cpu.native.set(at.rf_reward_pact_draws, (cpu) => (told.draws.push(cpu.reg[4]! >>> 0), 0));
+  q.cpu.native.set(at.rf_reward_tag, (cpu) => (told.tags.push([cpu.reg[4]!, cpu.reg[5]!]), 0));
+  return { q, told };
+}
+
+test("the reward screen is told which of the main table's draws the pact added", () => {
+  const { q, told } = tellingQuest();
+  for (let n = 1; !offers(q.frame()).some(moreDraws); n++) {
+    q.setUpQuest(90000 + n);
+    q.settle();
+  }
+  const more = amount(take(q, moreDraws).find(moreDraws)!);
+  // The table draws 3 times of its own: the added ones are the next.
+  assert.deepEqual(told.draws, [((1 << more) - 1) << 3]);
+});
+
+test("an arena quest's added rewards are tagged Pact", () => {
+  const { q, told } = tellingQuest();
+  for (let n = 1; !arenaQuest(q, n).some(moreDraws); n++);
+  take(q, moreDraws);
+  for (let k = 0; k < 4; k++) q.cpu.load(REWARD_BOX + k * 4, [0x0001_0007]);
+  q.complete();
+  assert.ok(told.tags.length > 0);
+  for (const [slot, category] of told.tags) {
+    assert.ok(slot! >= 4 && slot! < 16, `slot ${slot}`);
+    assert.equal(category, 5, "RF_REWARD_PACT");
+  }
+  assert.deepEqual(told.draws, [], "its roll doesn't read the byte");
+});
+
 test("more quest rewards are offered only where all of them fit in 9 draws", () => {
   const q = quest();
   for (const base of [7, 9]) {
