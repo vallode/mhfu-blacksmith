@@ -443,7 +443,7 @@ const OPTIONS = [
     key: "hud.monsterHp",
     section: "HUD",
     label: "Monster health",
-    help: "A health gauge for each large monster in your area, under your name plate.",
+    help: "A health gauge for the large monster you hit last, centred along the bottom edge.",
     inGame: true,
     type: {
       kind: "choice",
@@ -746,6 +746,14 @@ const OPTIONS = [
     section: "Reward screen",
     label: "Send All to Item Box",
     help: "The reward screen gets a Send All to Item Box row: every reward that fits, the comrade's too, in one go.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "rewards.skipEmptyComrade",
+    section: "Reward screen",
+    label: "Skip empty Comrade's items",
+    help: "A Felyne Comrade who brought nothing back from a quest has no items screen.",
     type: { kind: "boolean" },
     default: true,
   },

@@ -253,10 +253,10 @@ function sprite(u: number, v: number, w: number, h: number) {
   return record;
 }
 
-test("a large monster gets a short gauge, from a post like the clock's to the stamina bar's cap", () => {
+test("a large monster gets a slim boss gauge along the bottom edge, with mirrored eye caps on both ends", () => {
   const q = quest("always");
   q.monster(0, LARGE, 300, 480);
-  assert.deepEqual(q.frame(), gauge(91, 60));
+  assert.deepEqual(q.frame(), gauge(259, 180));
 });
 
 test("the largest and the smallest monsters get the gold crown in the cap's place, as the Guild Card decides", () => {
@@ -268,11 +268,11 @@ test("the largest and the smallest monsters get the gold crown in the cap's plac
     return q.frame();
   };
   for (const size of [123, 125, 90, 75]) {
-    assert.deepEqual(at(size), gauge(91, 60, { crown: true }), `size ${size}`);
+    assert.deepEqual(at(size), gauge(259, 180, { crown: true }), `size ${size}`);
   }
   // Silver is no extreme, and 0 is no size yet, not a tiny monster.
   for (const size of [122, 119, 118, 100, 91, 0]) {
-    assert.deepEqual(at(size), gauge(91, 60), `size ${size}`);
+    assert.deepEqual(at(size), gauge(259, 180), `size ${size}`);
   }
 });
 
@@ -280,7 +280,7 @@ test("without the disc's crown code the gauge still shows, with no crowns", () =
   const q = quest("always", { crownCode: false });
   q.monster(0, LARGE, 300, 480, 125);
   const draws = q.frame();
-  assert.equal(fills(draws)[0]!.w, 60);
+  assert.equal(fills(draws)[0]!.w, 180);
   assert.deepEqual(crowns(draws), []);
 });
 
@@ -289,7 +289,7 @@ test("a subspecies takes its group's crown entry, and a monster without threshol
   q.monster(0, BLUE_KUT_KU, 100, 100, 122);
   q.monster(1, KUT_KU, 100, 100, 121);
   q.monster(2, RAJANG, 100, 100, 50);
-  assert.deepEqual(crowns(q.frame()), [91]);
+  assert.deepEqual(crowns(q.frame()), [259]);
 });
 
 test("the crown goes with the gauge: none for a monster whose gauge isn't drawn", () => {
@@ -324,24 +324,24 @@ test("a captured monster's gauge goes, though it has health left", () => {
   const q = quest("always");
   const captured = q.monster(0, LARGE, 300, 480);
   q.record(captured, 0);
-  assert.equal(fills(q.frame())[0]!.w, 60);
+  assert.equal(fills(q.frame())[0]!.w, 180);
   // The capture code sets 8 in the record's state; a monster with no record keeps its gauge.
   q.record(captured, 8);
   assert.deepEqual(q.frame(), []);
   // The gauge goes on to another that has spotted the hunter.
   q.monster(1, LARGE, 120, 480);
-  assert.deepEqual(rows(q.frame()), [91]);
-  assert.equal(fills(q.frame())[0]!.w, 24);
+  assert.deepEqual(rows(q.frame()), [259]);
+  assert.equal(fills(q.frame())[0]!.w, 72);
 });
 
 test("without the disc's capture code, or outside a quest, a captured monster keeps its gauge", () => {
   const q = quest("always", { captureCode: false });
   q.record(q.monster(0, LARGE, 300, 480), 8);
-  assert.equal(fills(q.frame())[0]!.w, 60);
+  assert.equal(fills(q.frame())[0]!.w, 180);
   const r = quest("always");
   r.record(r.monster(0, LARGE, 300, 480), 8);
   r.cpu.setU32(EXTERNS.rf_quest, 0);
-  assert.equal(fills(r.frame())[0]!.w, 60);
+  assert.equal(fills(r.frame())[0]!.w, 180);
 });
 
 test("the gauge shows only while the map shows the monster, in the painted mode", () => {
@@ -349,7 +349,7 @@ test("the gauge shows only while the map shows the monster, in the painted mode"
   const m = q.monster(0, LARGE, 480, 480);
   assert.deepEqual(q.frame(), []);
   q.painted.add(m);
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
 });
 
 test("off draws nothing, and a mode chosen in game wins over the disc's", () => {
@@ -359,23 +359,23 @@ test("off draws nothing, and a mode chosen in game wins over the disc's", () => 
   // `struct rf_save_data`'s monster_hp (`blob/rf.h`): the menu's choice + 1.
   const setting = saved("monster_hp");
   q.cpu.setU8(setting, 3); // always
-  assert.equal(fills(q.frame())[0]!.w, 60);
+  assert.equal(fills(q.frame())[0]!.w, 180);
   q.cpu.setU8(setting, 2); // on the map
   assert.deepEqual(q.frame(), []);
   q.painted.add(m);
-  assert.equal(fills(q.frame())[0]!.w, 60);
+  assert.equal(fills(q.frame())[0]!.w, 180);
 });
 
-test("damage leaves a yellow trail that drains a pixel a frame", () => {
+test("damage leaves a yellow trail that drains three pixels a frame", () => {
   const q = quest("always");
   const m = q.monster(0, LARGE, 480, 480);
   q.frame();
-  q.cpu.setU16(m + 0x2e4, 300); // 60 of 96 px
+  q.cpu.setU16(m + 0x2e4, 300); // 180 of 288 px
   assert.deepEqual(fills(q.frame()), [
-    { what: "fill", x: 73, y: 95, w: 36, h: 3, colour: YELLOW },
-    { what: "fill", x: 13, y: 95, w: 60, h: 3, colour: RED },
+    { what: "fill", x: 276, y: 264, w: 108, h: 3, colour: YELLOW },
+    { what: "fill", x: 96, y: 264, w: 180, h: 3, colour: RED },
   ]);
-  assert.equal(fills(q.frame())[0]!.w, 35);
+  assert.equal(fills(q.frame())[0]!.w, 105);
   for (let k = 0; k < 34; k++) q.frame();
   assert.deepEqual(
     fills(q.frame()).map((d) => d.colour),
@@ -386,7 +386,7 @@ test("damage leaves a yellow trail that drains a pixel a frame", () => {
 test("one gauge, however many large monsters are out", () => {
   const q = quest("always");
   for (let slot = 0; slot < 10; slot++) q.monster(slot, LARGE, 100, 100, 100, { x: slot });
-  assert.deepEqual(rows(q.frame()), [91]);
+  assert.deepEqual(rows(q.frame()), [259]);
 });
 
 test("a hit by the hunter puts the gauge on the monster it hit, nearer ones or not", () => {
@@ -394,18 +394,18 @@ test("a hit by the hunter puts the gauge on the monster it hit, nearer ones or n
   const near = q.monster(0, LARGE, 100, 100, 100, { x: 10 });
   const far = q.monster(1, LARGE, 60, 100, 100, { x: 900 });
   const farthest = q.monster(2, LARGE, 30, 100, 100, { x: 5000 });
-  assert.equal(fills(q.frame())[0]!.w, 96, "the nearest, before a hit");
+  assert.equal(fills(q.frame())[0]!.w, 288, "the nearest, before a hit");
   q.hit(farthest);
-  assert.equal(fills(q.frame())[0]!.w, 29, "the one hit");
+  assert.equal(fills(q.frame())[0]!.w, 87, "the one hit");
   q.hit(far);
-  assert.equal(fills(q.frame())[0]!.w, 58);
+  assert.equal(fills(q.frame())[0]!.w, 173);
   q.hit(near);
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
   // One that hasn't spotted the hunter is on a gauge once it's hit.
   const unaware = q.monster(3, LARGE, 50, 100, 100, { engaged: 0 });
   q.hit(unaware);
-  assert.deepEqual(rows(q.frame()), [91]);
-  assert.equal(fills(q.frame())[0]!.w, 48);
+  assert.deepEqual(rows(q.frame()), [259]);
+  assert.equal(fills(q.frame())[0]!.w, 144);
 });
 
 test("the gauge stays on the one hit while others come and go, and its trail starts again on another", () => {
@@ -419,7 +419,7 @@ test("the gauge stays on the one hit while others come and go, and its trail sta
   q.cpu.setU16(b + 0x2e4, 300);
   assert.deepEqual(
     fills(q.frame()).map((d) => d.w),
-    [36, 60],
+    [108, 180],
     "b's trail",
   );
   q.hit(a);
@@ -428,7 +428,7 @@ test("the gauge stays on the one hit while others come and go, and its trail sta
     [RED],
     "no trail from before it was shown",
   );
-  assert.equal(fills(q.frame())[0]!.w, 20);
+  assert.equal(fills(q.frame())[0]!.w, 60);
 });
 
 test("hits that aren't the hunter's own leave the gauge where it is", () => {
@@ -441,15 +441,15 @@ test("hits that aren't the hunter's own leave the gauge where it is", () => {
   q.cpu.setU8(COMRADE + 0x1e8, 12);
   q.hit(first, { by: COMRADE });
   q.hit(first, { by: OTHER_HUNTER });
-  assert.equal(fills(q.frame())[0]!.w, 48, "a Comrade's and another hunter's");
+  assert.equal(fills(q.frame())[0]!.w, 144, "a Comrade's and another hunter's");
   // A hit with no attacker (a barrel bomb's blast) is its owner's: the hunter's, or not.
   q.hit(first, { by: 0, owner: COMRADE });
-  assert.equal(fills(q.frame())[0]!.w, 48, "a Comrade's bomb");
+  assert.equal(fills(q.frame())[0]!.w, 144, "a Comrade's bomb");
   q.hit(first, { by: 0, owner: HUNTER });
-  assert.equal(fills(q.frame())[0]!.w, 96, "the hunter's bomb");
+  assert.equal(fills(q.frame())[0]!.w, 288, "the hunter's bomb");
   // A hit with neither attacker nor owner isn't anyone's.
   q.hit(second, { by: 0 });
-  assert.equal(fills(q.frame())[0]!.w, 96, "no one's");
+  assert.equal(fills(q.frame())[0]!.w, 288, "no one's");
 });
 
 test("hits on small monsters, rocks, the Great Thunderbug, dead or captured monsters, and none, leave the gauge", () => {
@@ -464,9 +464,9 @@ test("hits on small monsters, rocks, the Great Thunderbug, dead or captured mons
   q.record(captured, 8);
   for (const target of [small, bug, dead, captured, 0]) q.hit(target);
   assert.equal(fills(q.frame()).length, 1);
-  assert.equal(fills(q.frame())[0]!.w, 96, "still the monster it was on");
+  assert.equal(fills(q.frame())[0]!.w, 288, "still the monster it was on");
   q.hit(kept);
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
 });
 
 test("a hit before the HUD has drawn a frame, or with the game's hit hook not linked, changes nothing", () => {
@@ -474,15 +474,15 @@ test("a hit before the HUD has drawn a frame, or with the game's hit hook not li
   const a = q.monster(0, LARGE, 100, 100, 100, { x: 1 });
   const b = q.monster(1, LARGE, 50, 100, 100, { x: 2 });
   q.hit(b); // no frame yet: the hunter isn't known
-  assert.equal(fills(q.frame())[0]!.w, 96, "the nearest");
+  assert.equal(fills(q.frame())[0]!.w, 288, "the nearest");
   q.hit(b);
-  assert.equal(fills(q.frame())[0]!.w, 48);
+  assert.equal(fills(q.frame())[0]!.w, 144);
   // Without a hit site the hook doesn't exist, and the gauge is the nearest that has spotted the hunter.
   const r = quest("always", { hooked: false });
   r.monster(0, LARGE, 100, 100, 100, { x: 1 });
   r.monster(1, LARGE, 50, 100, 100, { x: 2 });
   assert.equal(r.hooks.hit, undefined);
-  assert.equal(fills(r.frame())[0]!.w, 96);
+  assert.equal(fills(r.frame())[0]!.w, 288);
   void a;
 });
 
@@ -491,29 +491,29 @@ test("before a hit it's the nearest monster that has spotted the hunter, which i
   q.monster(0, LARGE, 100, 100, 100, { x: 100, engaged: 0 });
   const far = q.monster(1, LARGE, 80, 100, 100, { x: 3000 });
   const near = q.monster(2, LARGE, 60, 100, 100, { x: -500 });
-  assert.equal(fills(q.frame())[0]!.w, 58, "the nearest of those that have spotted the hunter");
+  assert.equal(fills(q.frame())[0]!.w, 173, "the nearest of those that have spotted the hunter");
   // Nearer ground doesn't take the gauge off the one it's on.
   q.cpu.setU32(far + 0x200, f32(0));
   q.cpu.setU32(near + 0x200, f32(1000));
-  assert.equal(fills(q.frame())[0]!.w, 58);
+  assert.equal(fills(q.frame())[0]!.w, 173);
   // Distance is on the ground: the height counts for nothing.
   const q2 = quest("always");
   q2.monster(0, LARGE, 100, 100);
   const high = q2.monster(1, LARGE, 50, 100);
   q2.cpu.setU32(high + 0x204, f32(9000));
   q2.cpu.setU32(q2.cpu.u32(MANAGER + 0x1220) + 0x208, f32(5));
-  assert.equal(fills(q2.frame())[0]!.w, 48);
+  assert.equal(fills(q2.frame())[0]!.w, 144);
 });
 
 test("a faraway monster is still compared: distances are capped, and the first keeps a tie", () => {
   const q = quest("always");
   q.monster(0, LARGE, 100, 100, 100, { x: -40000 });
   q.monster(1, LARGE, 50, 100, 100, { x: 30000 });
-  assert.equal(fills(q.frame())[0]!.w, 96, "both as far as the cap");
+  assert.equal(fills(q.frame())[0]!.w, 288, "both as far as the cap");
   const r = quest("always");
   r.monster(0, LARGE, 100, 100, 100, { x: -40000 });
   r.monster(1, LARGE, 50, 100, 100, { x: 29000 });
-  assert.equal(fills(r.frame())[0]!.w, 48, "29000 is nearer");
+  assert.equal(fills(r.frame())[0]!.w, 144, "29000 is nearer");
 });
 
 test("no gauge before a hit while no large monster has spotted the hunter, but a siege monster always has", () => {
@@ -525,18 +525,18 @@ test("no gauge before a hit while no large monster has spotted the hunter, but a
   q.monster(1, LARGE, 100, 100, 100, { engaged: 0b0010 });
   assert.deepEqual(q.frame(), []);
   q.monster(2, LARGE, 100, 100, 100, { engaged: 0b0001 });
-  assert.deepEqual(rows(q.frame()), [91]);
+  assert.deepEqual(rows(q.frame()), [259]);
   const s = quest("always");
   s.cpu.setU8(EXTERNS.rf_em_chunks + SIEGE * 0x1d0 + 0x14f, 1);
   s.monster(0, SIEGE, 100, 100, 100, { engaged: 0 });
-  assert.deepEqual(rows(s.frame()), [91]);
+  assert.deepEqual(rows(s.frame()), [259]);
   // The hunter in another player slot has that slot's bit.
   const t = quest("always");
   t.cpu.setU16(HUNTER + 0x1e6, 2);
   t.monster(0, LARGE, 100, 100, 100, { engaged: 0b0001 });
   assert.deepEqual(t.frame(), [], "slot 0's bit");
   t.monster(1, LARGE, 100, 100, 100, { engaged: 0b0100 });
-  assert.deepEqual(rows(t.frame()), [91]);
+  assert.deepEqual(rows(t.frame()), [259]);
 });
 
 test("once the monster it was on dies, leaves, is captured or goes inactive, the gauge goes to the nearest that has spotted the hunter, or none", () => {
@@ -545,26 +545,26 @@ test("once the monster it was on dies, leaves, is captured or goes inactive, the
   const other = q.monster(1, LARGE, 40, 100, 100, { x: 5, engaged: 1 });
   const unaware = q.monster(2, LARGE, 20, 100, 100, { x: 2, engaged: 0 });
   q.hit(hit);
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
   q.cpu.setU16(hit + 0x2e4, 0); // dies
   assert.equal(
     fills(q.frame())[0]!.w,
-    39,
+    116,
     "to the one that has spotted the hunter, not the nearer",
   );
   q.cpu.setU16(hit + 0x2e4, 100); // alive again, new memory: not remembered
-  assert.equal(fills(q.frame())[0]!.w, 39);
+  assert.equal(fills(q.frame())[0]!.w, 116);
   q.hit(hit);
   q.cpu.setU16(hit + 0x29a, AREA + 1); // leaves the area
-  assert.equal(fills(q.frame())[0]!.w, 39);
+  assert.equal(fills(q.frame())[0]!.w, 116);
   q.cpu.setU16(hit + 0x29a, AREA);
   q.hit(hit);
   q.cpu.setU32(hit + 4, 2); // inactive
-  assert.equal(fills(q.frame())[0]!.w, 39);
+  assert.equal(fills(q.frame())[0]!.w, 116);
   q.cpu.setU32(hit + 4, 3);
   q.hit(hit);
   q.record(hit, 8); // captured
-  assert.equal(fills(q.frame())[0]!.w, 39);
+  assert.equal(fills(q.frame())[0]!.w, 116);
   q.record(other, 8);
   assert.deepEqual(q.frame(), [], "none has spotted the hunter");
   void unaware;
@@ -575,7 +575,7 @@ test("a quest's end forgets the monster: the next one's, in the same memory, isn
   const m = q.monster(0, LARGE, 100, 100, 100, { engaged: 0 });
   q.frame();
   q.hit(m);
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task\0"));
   assert.deepEqual(q.frame(), []);
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
@@ -601,15 +601,15 @@ test("the mode still decides: on the map the monster hit shows only while painte
   q.hit(a);
   assert.deepEqual(q.frame(), [], "unpainted");
   q.painted.add(b);
-  assert.equal(fills(q.frame())[0]!.w, 48, "the painted one that has spotted the hunter");
+  assert.equal(fills(q.frame())[0]!.w, 144, "the painted one that has spotted the hunter");
   q.painted.add(a);
   q.hit(a);
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
   // Hit but not painted any more: gone, then back once painted, on the fallback's choice.
   q.painted.delete(a);
-  assert.equal(fills(q.frame())[0]!.w, 48);
+  assert.equal(fills(q.frame())[0]!.w, 144);
   q.painted.add(a);
-  assert.equal(fills(q.frame())[0]!.w, 48, "it stays on the one it moved to");
+  assert.equal(fills(q.frame())[0]!.w, 144, "it stays on the one it moved to");
 });
 
 test("a Vitals perk shows its monster in any mode, and the pact's Cloaked hides one whatever shows it", () => {
@@ -618,14 +618,14 @@ test("a Vitals perk shows its monster in any mode, and the pact's Cloaked hides 
   const b = q.monster(1, LARGE, 50, 100, 100, { x: 2 });
   assert.deepEqual(q.frame(), [], "off, and no perk shows one");
   q.vitals.add(b);
-  assert.equal(fills(q.frame())[0]!.w, 48);
+  assert.equal(fills(q.frame())[0]!.w, 144);
   q.hit(a);
-  assert.equal(fills(q.frame())[0]!.w, 48, "a hit on a monster no perk shows");
+  assert.equal(fills(q.frame())[0]!.w, 144, "a hit on a monster no perk shows");
   q.vitals.add(a);
   q.hit(a);
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
   q.cloaked.add(a);
-  assert.equal(fills(q.frame())[0]!.w, 48, "cloaked: not shown, whatever perk or hit");
+  assert.equal(fills(q.frame())[0]!.w, 144, "cloaked: not shown, whatever perk or hit");
   const r = quest("always");
   const c = r.monster(0, LARGE, 100, 100);
   r.cloaked.add(c);
@@ -636,7 +636,7 @@ test("a Vitals perk shows its monster in any mode, and the pact's Cloaked hides 
   const unaware = p.monster(0, LARGE, 100, 100, 100, { engaged: 0 });
   assert.deepEqual(p.frame(), []);
   p.vitals.add(unaware);
-  assert.deepEqual(rows(p.frame()), [91]);
+  assert.deepEqual(rows(p.frame()), [259]);
   // Without the perks or the pact in the blob, nothing is asked of them.
   const s = quest("off", { guests: false });
   s.monster(0, LARGE, 100, 100);
@@ -677,7 +677,7 @@ test("the hooks keep the caller's registers, and do nothing when the blob doesn'
   q.monster(0, LARGE, 100, 100);
   for (const r of [16, 17, 18, 19, 20, 21, 22, 23, 30]) q.cpu.reg[r] = 0x1000 + r;
   q.cpu.reg[29] = 0x09fff000;
-  assert.deepEqual(q.frame(), gauge(91, 96));
+  assert.deepEqual(q.frame(), gauge(259, 288));
   for (const r of [16, 17, 18, 19, 20, 21, 22, 23, 30]) assert.equal(q.cpu.reg[r], 0x1000 + r);
   assert.equal(q.cpu.reg[29], 0x09fff000);
 
@@ -692,70 +692,22 @@ test("the runtime links without features: their inits are weak", () => {
   assert.deepEqual(g.cpu.calls, []);
 });
 
-test("the gauges go under the other hunters' name plates online, a plate lower for each", () => {
+test("the gauge stays along the bottom edge, unaffected by online name plates or Comrades", () => {
   const q = quest("always");
   q.monster(0, LARGE, 300, 480);
-  // The game's plates: 56, 76, 96 and 116, 16 pixels tall. Alone, where the second would end.
-  assert.deepEqual(rows(q.frame()), [91], "alone");
-  q.member(1);
-  assert.deepEqual(rows(q.frame()), [95], "2 hunters: 4 pixels under the second plate");
-  q.member(2);
-  assert.deepEqual(rows(q.frame()), [115], "3 hunters");
-  q.member(3);
-  assert.deepEqual(q.frame().slice(0, gauge(135, 60).length), gauge(135, 60), "4 hunters");
-  assert.deepEqual(rows(q.frame()), [135]);
-});
-
-test("a Comrade's plate counts as a hunter's, two Comrades' too", () => {
-  const q = quest("always");
-  q.monster(0, LARGE, 100, 100);
-  q.member(1, { comrade: true });
-  assert.deepEqual(rows(q.frame()), [95]);
-  q.member(2, { comrade: true });
-  assert.deepEqual(rows(q.frame()), [115]);
-});
-
-test("only the places the game draws a plate for count: the hunter's own once, active units, players or Comrades", () => {
-  const q = quest("always");
-  q.monster(0, LARGE, 100, 100);
+  assert.deepEqual(rows(q.frame()), [259], "alone");
   q.member(1);
   q.member(2);
   q.member(3);
-  assert.deepEqual(rows(q.frame()), [135]);
-  // The own place is the hunter's plate, wherever it is in the party, and isn't counted again.
-  q.member(0);
-  q.cpu.setU8(PARTY_SAVE + 0x28, 2);
-  assert.deepEqual(rows(q.frame()), [135], "own place 2, place 0 a player");
-  q.cpu.setU8(PARTY_SAVE + 0x30, 0);
-  assert.deepEqual(rows(q.frame()), [115], "place 0 not a player any more");
-  q.cpu.setU8(PARTY_SAVE + 0x28, 0);
-  // A unit that isn't active in the area, or a place with no unit, has no plate.
-  q.member(3, { active: false });
-  assert.deepEqual(rows(q.frame()), [115], "place 3 inactive");
-  q.units.delete(2);
-  assert.deepEqual(rows(q.frame()), [95], "no unit in place 2");
-  // An active unit that's neither a player nor a Comrade has none either: the hunter's alone.
-  q.member(1, { player: false });
-  assert.deepEqual(rows(q.frame()), [91], "place 1 neither");
-});
-
-test("with the plates hidden, without the disc's plate code or before the party is set up, the gauges stay where the second plate ends", () => {
-  const full = (options = {}) => {
-    const q = quest("always", options);
-    q.monster(0, LARGE, 100, 100);
-    for (const place of [1, 2, 3]) q.member(place);
-    return q;
-  };
-  const hidden = full();
-  hidden.cpu.setU32(HUD + 0x1194, 0x20);
-  assert.deepEqual(rows(hidden.frame()), [91], "plates hidden");
-  assert.deepEqual(rows(full({ plateCode: false }).frame()), [91], "no plate code");
-  const noSave = full();
-  noSave.cpu.setU32(EXTERNS.rf_party_save, 0);
-  assert.deepEqual(rows(noSave.frame()), [91], "no save");
-  const noPlayers = full();
-  noPlayers.cpu.setU32(EXTERNS.rf_party_players, 0);
-  assert.deepEqual(rows(noPlayers.frame()), [91], "no players");
+  assert.deepEqual(q.frame(), gauge(259, 180), "4 hunters");
+  const c = quest("always");
+  c.monster(0, LARGE, 100, 100);
+  c.member(1, { comrade: true });
+  c.member(2, { comrade: true });
+  assert.deepEqual(rows(c.frame()), [259], "two Comrades");
+  const noPlates = quest("always", { plateCode: false });
+  noPlates.monster(0, LARGE, 100, 100);
+  assert.deepEqual(rows(noPlates.frame()), [259], "no plate code");
 });
 
 for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {

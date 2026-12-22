@@ -576,9 +576,9 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   from the species' chunks (EU 0x09BB89B0) and its status thresholds on the
   monster (+0x444, +0x450 and +0x456).
 - A monster's Vitals reuse what `hud.monsterHp` finds and draw on the HUD
-  hook just after the hunter's own gauges (the call EU 0x0883FA68), on the
-  panel's left edge at y=92, two rows 14 pixels apart: the HUD's layout
-  table (EU 0x0893B57C) puts the hunter's bars at y=12 and 21.
+  hook just after the hunter's own gauges (the call EU 0x0883FA68), centred
+  along the bottom edge at y=259 (stacking upward 12 pixels apart when
+  `hud.monsterHp` isn't linked).
 - The weighted picker (EU 0x0887265C) rolls every carve, capture and break
   from a per-monster list. A carve's comes from the EBOOT's carve function
   (EU 0x0886CFA0), called from one `game_task` `jal` (EU 0x09AAA7C8); the

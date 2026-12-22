@@ -2,18 +2,19 @@
 
 ## Monster health
 
-`hud.monsterHp` (`painted` or `always`) draws a short gauge for one large
-monster in the hunter's area: the one the hunter hit last. It's on the left
-edge under the name plates, where a second plate would end; with a
-Comrade's plate, or online other hunters', it starts 4 pixels under the last
-plate (the game's plates are 20 pixels apart, and it draws one for each other
-hunter or Comrade active in the area). It's drawn by the HUD's own routines from the HUD's own pieces,
-so it looks like the hunter's bars: the health bar's frame with its teeth up
-over the stamina bar's with its teeth down, a wooden post at the start as the
-hunter's bars start at the clock's right side, the stamina bar's end cap, and a
-peg through it at each third. The fill is 3 pixels of the hunter's health red,
-and a yellow trail drains a pixel a frame after a hit, as the hunter's red
-recoverable health does. A monster the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides has no gauge
+`hud.monsterHp` (`painted` or `always`) draws a slim boss gauge for one large
+monster in the hunter's area: the one the hunter hit last. It sits centred
+along the bottom edge of the screen (`x = 96..384`, `y = 259`, clearing the
+item bar's name strip underneath), and follows `HUD size` and `HUD at edges`
+through `rf_ratio_bottom` while staying centred on wider screens. It's drawn by
+the HUD's own routines from the HUD's own pieces, so it looks like the hunter's
+bars: the health bar's frame with its teeth up over the stamina bar's with its
+teeth down, a peg through it at each third, and the stamina bar's eye and
+feathers on both ends (mirrored on the left with a negative sprite width). The
+fill is 3 pixels of the hunter's health red, and a yellow trail drains three
+pixels a frame after a hit (the same share of the 288-pixel bar as one pixel of
+the old 96-pixel gauge), as the hunter's red recoverable health does. A monster
+the Hunter's Pact's [Cloaked](pact-monsters.md#cloaked) hides has no gauge
 while it's cloaked. It runs as blob code on the [code loader](../README.md#code-loader). Its code goes on every
 disc, off or not: the option picks the mode a disc starts in, and the START
 menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entry)) changes it in game.
@@ -253,14 +254,16 @@ towards the part's own corner, (8, 8) and (472, 260).
   held: its cursor, arrows and button icons) is drawn by a call of its own in
   the HUD's update, right after the minimap's (EU 0x0883FD44), and goes with the
   item bar. Left out, it stayed at full size beside a smaller list.
-- Features that draw on the HUD hook are inside the panel's call. The monster
-  health, Vitals and comrade gauges sit under the name plate, so they shrink
-  with it. The quest end's prompt is a part of its own
-  (`rf_ratio_corner`): it shrinks towards the bottom left corner, (8, 260), as
-  the item bar does towards the other. Damage numbers wrap themselves in
-  `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and the target
-  mark, the gathering cue and the hitboxes are covered by `rf_ratio_about`
-  and `rf_ratio_hold`.
+- Features that draw on the HUD hook are inside the panel's call. The comrade
+  gauges sit under the name plates, so they shrink with it. The monster health
+  and Vitals gauges are a part of their own (`rf_ratio_bottom`): they shrink
+  towards the bottom middle, (240, 269), move to the bottom edge on narrower
+  screens, and stay centred on wider ones. The quest end's prompt is a part of
+  its own (`rf_ratio_corner`): it shrinks towards the bottom left corner,
+  (8, 260), as the item bar does towards the other. Damage numbers wrap
+  themselves in `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and
+  the target mark, the gathering cue and the hitboxes are covered by
+  `rf_ratio_about` and `rf_ratio_hold`.
 - The shrunk parts' vertices, the minimap's too, become floats, so they keep
   fractions of a pixel. Rounded to whole ones, the health gauge's fill sat half
   a pixel below its frame at 50% and was too thin at 75%, plain to see on an
@@ -572,14 +575,16 @@ towards the part's own corner, (8, 8) and (472, 260).
   held: its cursor, arrows and button icons) is drawn by a call of its own in
   the HUD's update, right after the minimap's (EU 0x0883FD44), and goes with the
   item bar. Left out, it stayed at full size beside a smaller list.
-- Features that draw on the HUD hook are inside the panel's call. The monster
-  health, Vitals and comrade gauges sit under the name plate, so they shrink
-  with it. The quest end's prompt is a part of its own
-  (`rf_ratio_corner`): it shrinks towards the bottom left corner, (8, 260), as
-  the item bar does towards the other. Damage numbers wrap themselves in
-  `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and the target
-  mark, the gathering cue and the hitboxes are covered by `rf_ratio_about`
-  and `rf_ratio_hold`.
+- Features that draw on the HUD hook are inside the panel's call. The comrade
+  gauges sit under the name plates, so they shrink with it. The monster health
+  and Vitals gauges are a part of their own (`rf_ratio_bottom`): they shrink
+  towards the bottom middle, (240, 269), move to the bottom edge on narrower
+  screens, and stay centred on wider ones. The quest end's prompt is a part of
+  its own (`rf_ratio_corner`): it shrinks towards the bottom left corner,
+  (8, 260), as the item bar does towards the other. Damage numbers wrap
+  themselves in `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and
+  the target mark, the gathering cue and the hitboxes are covered by
+  `rf_ratio_about` and `rf_ratio_hold`.
 - The shrunk parts' vertices, the minimap's too, become floats, so they keep
   fractions of a pixel. Rounded to whole ones, the health gauge's fill sat half
   a pixel below its frame at 50% and was too thin at 75%, plain to see on an

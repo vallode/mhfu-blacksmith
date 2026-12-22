@@ -95,6 +95,7 @@ import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
 import { earlyTigrex } from "./patches/early-tigrex.js";
+import { emptyComrade } from "./patches/empty-comrade.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { chefDuel } from "./patches/chef-duel.js";
@@ -413,6 +414,7 @@ export const MENU_FEATURES = {
     swarm,
     buttonIconsFeature,
     lastPlayed,
+    emptyComrade,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -544,6 +546,8 @@ export const CALL_ORDER = [
   frames60,
   // last-played.c knows its call by its site.
   lastPlayed,
+  // empty-comrade.c knows its calls by their sites.
+  emptyComrade,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
