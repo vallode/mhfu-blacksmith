@@ -443,7 +443,7 @@ const OPTIONS = [
     key: "hud.monsterHp",
     section: "HUD",
     label: "Monster health",
-    help: "A health gauge for each large monster in your area, under your name plate.",
+    help: "A health gauge for the large monster you hit last, centred along the bottom edge.",
     inGame: true,
     type: {
       kind: "choice",

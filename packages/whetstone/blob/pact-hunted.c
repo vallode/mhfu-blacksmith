@@ -186,8 +186,8 @@ static void seen_watch(u8 *m) {
 
 /*
  * Brawl: a living large monster in the hunter's area, on the ground (not
- * flying, nor under sand or lava), keeps the drain going for a frame or two
- * (brawl_frame); any of its joints within reach of the hunter along the
+ * flying, nor under sand or lava) that has spotted the hunter keeps the drain
+ * going for a frame or two (brawl_frame); any of its joints within reach of the hunter along the
  * ground holds it off. A siege monster, fought from where the map puts the
  * hunter, always holds it off, as does one whose joints can't be read.
  */
@@ -196,7 +196,8 @@ static void brawl_watch(u8 *m) {
   /* The boosters see only large monsters. */
   if (!rf_in_ram_words(h) || *(u16 *)(m + UNIT_AREA) != *(u16 *)(h + UNIT_AREA)) return;
   if (*(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
-  if (!m[MONSTER_POSTURE]) brawl_fight = BRAWL_FIGHT;
+  if (!m[MONSTER_POSTURE] && (m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1)))))
+    brawl_fight = BRAWL_FIGHT;
   const u8 *joints;
   const u32 count = rf_monster_joints(m, &joints);
   if (rf_monster_is_siege(m) || !count) {

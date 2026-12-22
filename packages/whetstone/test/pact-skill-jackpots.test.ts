@@ -122,8 +122,7 @@ const away = (q: Quest, m: number) =>
 
 /**
  * Brawl sealed (a gunner's, the test hunter's weapon), its large monster in slot 0 in the
- * hunter's area and in reach (the sealing's frames spend the grace the seal starts), the hunter
- * at `hp` of 150.
+ * hunter's area and in reach, the hunter at `hp` of 150.
  */
 function brawl(hp = 100, blade = false) {
   const q = quest();
@@ -131,6 +130,7 @@ function brawl(hp = 100, blade = false) {
   questOfferingIn(q, BRAWL);
   const m = q.monster(0, 3000, 1);
   joints(q, m, [[100, 0]]);
+  q.cpu.setU8(m + 0x503, 1); // it has spotted the hunter
   const list = take(q, BRAWL);
   assert.equal(list.findIndex(BRAWL), 2, "the last pact");
   run(q, 3);
@@ -187,7 +187,7 @@ test("brawl: a joint within reach holds the drain off, a gunner's reach twice a 
   }
 });
 
-test("brawl: no drain with no large monster to fight on the ground in the hunter's area", () => {
+test("brawl: no drain without a large monster on the ground in the hunter's area that has spotted them", () => {
   const still = (change: (q: Quest, m: number) => void, why: string) => {
     const { q, m } = brawl(100);
     away(q, m);
@@ -196,6 +196,8 @@ test("brawl: no drain with no large monster to fight on the ground in the hunter
     assert.equal(hp(q), 100, why);
   };
   still((q, m) => q.cpu.setU16(m + 0x29a, 5), "in another area");
+  still((q, m) => q.cpu.setU8(m + 0x503, 0), "not spotted");
+  still((q, m) => q.cpu.setU8(m + 0x503, 2), "spotted another hunter only");
   still((q, m) => q.cpu.setU8(m + 0x280, 2), "in the air");
   still((q, m) => q.cpu.setU8(m + 0x280, 4), "under the ground");
   still((q, m) => q.cpu.setU16(m + 0x2e4, 0), "dead");
@@ -219,4 +221,38 @@ test("brawl: back in reach, the grace starts over", () => {
   away(q, m);
   run(q, 55);
   assert.equal(hp(q), was, "the grace again");
+});
+
+test("brawl: the grace starts when the monster is there to fight, not at the seal", () => {
+  const back = (
+    leave: (q: Quest, m: number) => void,
+    arrive: (q: Quest, m: number, area: number) => void,
+    why: string,
+  ) => {
+    const { q, m } = brawl(100);
+    const area = q.cpu.u16(m + 0x29a);
+    away(q, m);
+    leave(q, m);
+    run(q, 200);
+    arrive(q, m, area);
+    run(q, 55);
+    assert.equal(hp(q), 100, why);
+    run(q, 40);
+    assert.ok(hp(q) < 100, `${why}: then the drain`);
+  };
+  back(
+    (q, m) => q.cpu.setU16(m + 0x29a, 5),
+    (q, m, area) => q.cpu.setU16(m + 0x29a, area),
+    "arriving in its area",
+  );
+  back(
+    (q, m) => q.cpu.setU8(m + 0x280, 2),
+    (q, m) => q.cpu.setU8(m + 0x280, 0),
+    "its landing",
+  );
+  back(
+    (q, m) => q.cpu.setU8(m + 0x503, 0),
+    (q, m) => q.cpu.setU8(m + 0x503, 1),
+    "spotting the hunter",
+  );
 });

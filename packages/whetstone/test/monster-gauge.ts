@@ -52,8 +52,9 @@ export function gauge(y: number, w: number, { crown = false } = {}): Draw[] {
     h: number,
     u: number,
     v: number,
+    uw = w,
     vh = h,
-  ): Draw => ({ what: "sprite", x, y: y + dy, w, h, sprite: [u, v, w, vh, -0x7fff, 0] });
+  ): Draw => ({ what: "sprite", x, y: y + dy, w, h, sprite: [u, v, uw, vh, -0x7fff, 0] });
   const fill = (x: number, dy: number, w: number, h: number, colour: number[]): Draw => ({
     what: "fill",
     x,
@@ -65,24 +66,25 @@ export function gauge(y: number, w: number, { crown = false } = {}): Draw[] {
   const peg = (x: number) => [
     fill(x, 3, 4, 6, [0, 0, 0]),
     fill(x + 1, 2, 2, 8, [0x84, 0x54, 0x2d]),
-    fill(x + 1, 4, 2, 3, [0xac, 0x6e, 0x38]),
+    fill(x + 1, 5, 2, 3, [0xac, 0x6e, 0x38]),
   ];
   return [
     // The health bar's frame, teeth up, and the stamina bar's, teeth down.
-    { what: "frame", x: 13, y, w: 96, h: 7, sprite: 3 },
-    { what: "frame", x: 13, y: y + 4, w: 96, h: 8, sprite: 4 },
-    // The post: the top of the clock's right side, then the same upside down.
-    sprite(8, 1, 5, 5, 43, 39),
-    sprite(8, 6, 5, 5, 43, 44, -5),
-    fill(13, 4, w, 3, RED),
-    ...peg(41),
-    ...peg(73),
+    { what: "frame", x: 96, y, w: 288, h: 7, sprite: 3 },
+    { what: "frame", x: 96, y: y + 4, w: 288, h: 8, sprite: 4 },
+    // Left cap: the stamina bar's feathers and eye, mirrored (negative width).
+    sprite(72, 3, 10, 7, 76, 44, -10, 7),
+    sprite(82, 3, 14, 5, 66, 44, -14, 5),
+    sprite(85, 8, 11, 1, 63, 49, -11, 1),
+    fill(96, 5, w, 3, RED),
+    ...peg(188),
+    ...peg(284),
     ...(crown
-      ? [sprite(124, 3, 10, 7, 66, 44), sprite(109, 0, 16, 12, 232, 52)]
+      ? [sprite(399, 3, 10, 7, 66, 44), sprite(384, 0, 16, 12, 232, 52)]
       : [
-          sprite(123, 3, 10, 7, 66, 44),
-          sprite(109, 3, 14, 5, 52, 44),
-          sprite(109, 8, 11, 1, 52, 49),
+          sprite(398, 3, 10, 7, 66, 44),
+          sprite(384, 3, 14, 5, 52, 44),
+          sprite(384, 8, 11, 1, 52, 49),
         ]),
   ];
 }
