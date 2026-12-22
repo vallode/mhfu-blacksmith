@@ -631,6 +631,7 @@ void rf_ratio_full(void) {
 #define NEAR 2 /* pieces this close are one window */
 #define DEAD 24 /* a window whose middle is this near the screen's stays in the middle */
 #define BESIDE 24 /* a submenu opens no further than this from the side of the window it's from */
+#define FULL 24   /* windows beside each other that reach this near both sides are a whole screen */
 
 static struct {
   struct bounds b;
@@ -638,6 +639,7 @@ static struct {
   u8 layer;
   s8 parent; /* the window it opened beside (a submenu), whose side it takes; -1 none */
   s8 pinned; /* its side is rf_ratio_side's */
+  s8 screen; /* with its submenus, it covers the screen from side to side */
 } groups[GROUPS];
 static struct {
   u32 *commands;
@@ -743,12 +745,38 @@ static void place(u32 g, s32 side, u32 depth) {
   }
 }
 
+/* Grows `s` to cover window `w` and its submenus. */
+static void span(struct bounds *s, u32 w) {
+  for (u32 g = 0; g < group_count; g++) {
+    if (g != w && groups[g].parent != (s8)w) continue;
+    if (groups[g].b.left < s->left) s->left = groups[g].b.left;
+    if (groups[g].b.right > s->right) s->right = groups[g].b.right;
+    if (groups[g].b.top < s->top) s->top = groups[g].b.top;
+    if (groups[g].b.bottom > s->bottom) s->bottom = groups[g].b.bottom;
+  }
+}
+
+/* Whether window `g` touches the whole screen at `w`: its title, its help bar. */
+static int on_screen(u32 g, u32 w) {
+  if (g == w || !groups[w].screen || groups[g].pinned || groups[g].layer != groups[w].layer) {
+    return 0;
+  }
+  struct bounds s = groups[w].b;
+  span(&s, w);
+  const struct bounds *b = &groups[g].b;
+  return b->left <= s.right + NEAR && b->right >= s.left - NEAR && b->top <= s.bottom + NEAR &&
+         b->bottom >= s.top - NEAR;
+}
+
 /* After a window found from its pieces grows: what it's a submenu of, its side, and its submenus. */
 static void settle_group(u32 o) {
   if (groups[o].pinned) return;
   const struct bounds *b = &groups[o].b;
-  s32 p = groups[o].parent;
-  if (p >= 0 && !beside(b, &groups[p].b)) p = -1;
+  s32 p = -1;
+  for (u32 g = 0; p < 0 && g < group_count; g++) {
+    if (on_screen(o, g)) p = (s32)g;
+  }
+  if (p < 0 && groups[o].parent >= 0 && beside(b, &groups[groups[o].parent].b)) p = groups[o].parent;
   for (u32 g = 0; p < 0 && g < group_count; g++) {
     if (g != o && groups[g].layer == groups[o].layer && groups[g].parent != (s8)o &&
         beside(b, &groups[g].b)) {
@@ -756,7 +784,21 @@ static void settle_group(u32 o) {
     }
   }
   groups[o].parent = (s8)p;
-  const s32 side = p >= 0 ? groups[p].side : side_of(b);
+  const u32 root = p >= 0 ? (u32)p : o;
+  s32 side = p >= 0 ? groups[p].side : side_of(b);
+  if (!groups[root].pinned) {
+    /*
+     * Two columns that fill the screen (the smithy's weapon screens), not a menu and its
+     * submenu: it all stays in the middle, where the game's camera keeps the preview's model.
+     */
+    struct bounds s = *b;
+    span(&s, root);
+    if (groups[root].screen || (s.left <= FULL && s.right >= WIDTH - FULL)) {
+      groups[root].screen = 1;
+      side = 0;
+      if (groups[root].side) place(root, 0, 0);
+    }
+  }
   if (side != groups[o].side) place(o, side, 0);
   for (u32 g = 0; g < group_count; g++) {
     if (g == o || (s32)g == p || groups[g].parent >= 0 || groups[g].pinned ||
@@ -765,6 +807,12 @@ static void settle_group(u32 o) {
     }
     groups[g].parent = (s8)o;
     if (groups[g].side != groups[o].side) place(g, groups[o].side, 0);
+  }
+  /* What was drawn before the screen was known to be one. */
+  for (u32 g = 0; g < group_count; g++) {
+    if (g == root || groups[g].parent >= 0 || !on_screen(g, root)) continue;
+    groups[g].parent = (s8)root;
+    if (groups[g].side) place(g, 0, 0);
   }
 }
 
@@ -787,6 +835,7 @@ static s32 menu_side(u32 lists, u32 *commands, u32 words, const struct bounds *b
     groups[open_group].b = *b;
     groups[open_group].layer = (u8)layer;
     groups[open_group].parent = -1;
+    groups[open_group].screen = 0;
     groups[open_group].pinned = forced != RF_RATIO_AUTO;
     groups[open_group].side = (s8)(forced != RF_RATIO_AUTO ? forced : side_of(b));
     group_lists = lists;

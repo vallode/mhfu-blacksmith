@@ -150,6 +150,11 @@ to 176, y 24 to 136). So a window takes the submenus drawn before it as it
 grows, and moves them with it. Layer 9, which holds the names over the
 world in town, stays as it was.
 
+Two windows beside each other that reach within 24 pixels of both sides are
+one screen, not a menu and its submenu: the smithy's weapon screens stay in
+the middle, with their title and help bar. Their preview's model is placed by
+the game's camera, so it can't go out with its frame.
+
 Pressing left, right or the confirm button on the row opens a panel over the
 menu instead of stepping the value: the screen dims, 16:9's sides show as grey
 lines, the HUD's sides as amber ones, with a box where each of the panel, the
