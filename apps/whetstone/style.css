@@ -1621,6 +1621,10 @@ input[type="range"] {
     font-weight: normal;
     color: var(--color-gold);
   }
+
+  & a {
+    color: var(--color-stat);
+  }
 }
 
 /* The about page's feature sections: the grey selector bar of the
@@ -2124,10 +2128,6 @@ a.button {
 /* The invite gate card (invite.html). */
 .invite-lead {
   margin-bottom: 0.6rem;
-
-  & a {
-    color: var(--color-stat);
-  }
 }
 
 .invite-form {

@@ -1,12 +1,12 @@
 /**
- * Roles people give themselves: /playtest puts them in the playtest queue and
- * /color gives their name a color. Running the same one again takes the role
- * off, and another color replaces the one they have. The roles are one
- * server's, by ID, so the commands give nothing in any other.
+ * Roles people give themselves: /color gives their name a color. Picking the
+ * same one again takes the role off, and another color replaces the one they
+ * have. The roles are one server's, by ID, so the command gives nothing in
+ * any other.
  *
  * Giving out roles takes the bot's token (DISCORD_BOT_TOKEN), the bot in the
  * server with Manage Roles, and the bot's own role above the ones it gives.
- * Anyone can run the commands, so a role that has come to moderate isn't given.
+ * Anyone can run the command, so a role that has come to moderate isn't given.
  * Each user gets a few /color changes an hour (color-limit.ts).
  */
 import {
@@ -25,10 +25,7 @@ import {
   type InteractionResponse,
 } from "./discord.js";
 
-export const PLAYTEST_COMMAND = "playtest";
 export const COLOR_COMMAND = "color";
-
-export const PLAYTEST_ROLE = "1577766217689595904";
 
 /** /color's choices, in the order Discord lists them, and the role of each. */
 export const COLOR_ROLES = new Map([
@@ -165,7 +162,7 @@ const onlyYou = (content: string): InteractionResponse => ({
 });
 
 /**
- * The reply to /playtest or /color, or null for any other command. It's
+ * The reply to /color, or null for any other command. It's
  * deferred, since it takes a request or more to Discord, and only the one who
  * ran the command sees it.
  */
@@ -176,24 +173,20 @@ export function roleCommand(
   waitUntil: (work: Promise<unknown>) => void,
   fetcher?: typeof fetch,
 ): InteractionResponse | null {
-  const name = interaction.data?.name;
-  if (name !== PLAYTEST_COMMAND && name !== COLOR_COMMAND) return null;
-  const role =
-    name === PLAYTEST_COMMAND
-      ? PLAYTEST_ROLE
-      : COLOR_ROLES.get(optionValue(interaction, "color") ?? "");
+  if (interaction.data?.name !== COLOR_COMMAND) return null;
+  const role = COLOR_ROLES.get(optionValue(interaction, "color") ?? "");
   if (!role) return onlyYou(`Pick a color: ${[...COLOR_ROLES.keys()].join(", ")}.`);
   const { guild_id: guildId, member } = interaction;
   if (!guildId || !member) return onlyYou("That only works in a server.");
   if (!token) return onlyYou(NOT_SET_UP);
 
-  const colors = name === COLOR_COMMAND ? [...COLOR_ROLES.values()] : [];
+  const colors = [...COLOR_ROLES.values()];
   const otherColors = (roles: string[]) => colors.filter((r) => r !== role && roles.includes(r));
   const has = member.roles ?? [];
   // With another color still on, a swap was cut short: finish it.
   const takeOff = has.includes(role) && otherColors(has).length === 0;
   // Only a new color counts: taking one off or finishing a swap is never turned away.
-  const limiter = name === COLOR_COMMAND && !has.includes(role) ? colorLimiter : undefined;
+  const limiter = !has.includes(role) ? colorLimiter : undefined;
   /** Whether this gave a color they didn't have, or may have. */
   let gave = false;
 
@@ -201,7 +194,7 @@ export function roleCommand(
     const deadline = Date.now() + CHANGE_MS;
     const memberPath = `/guilds/${guildId}/members/${member.user.id}`;
     const send = (method: "GET" | "PUT" | "DELETE", path: string, by = deadline) =>
-      asBot(method, path, `Ran /${name}`, token, by, fetcher);
+      asBot(method, path, `Ran /${COLOR_COMMAND}`, token, by, fetcher);
     const rolesNow = async (by?: number) =>
       ((await (await send("GET", memberPath, by)).json()) as { roles: string[] }).roles;
     const setRole = async (id: string, on: boolean) => {
@@ -244,8 +237,7 @@ export function roleCommand(
     }
     try {
       // Read again, since another /color may have given one after this was sent.
-      if (colors.length)
-        for (const other of otherColors(await rolesNow())) await setRole(other, false);
+      for (const other of otherColors(await rolesNow())) await setRole(other, false);
     } catch (e) {
       return `You now have <@&${role}>, but another color may still be on. ${trouble(e)}`;
     }
