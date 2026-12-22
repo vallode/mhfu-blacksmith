@@ -952,11 +952,11 @@ export function randomize(
       },
     });
   }
-  // Every randomized disc is offline (`NOT_OFFERED`).
+  // Every randomized disc is offline, and without the Item List (`NOT_OFFERED`).
   const mods = applyMods(
     game,
     edits,
-    { ...settings, "online.play": false },
+    { ...settings, "online.play": false, "monsterList.items": false },
     {
       poogieTest: options.poogieTest,
       // The Hunter's Pact's reward pool, drawn from the seed.
