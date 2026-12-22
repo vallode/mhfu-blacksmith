@@ -317,7 +317,13 @@ START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
 quest's HUD is set up; the same offsets on every disc). It's set every frame
 from the moment the window closes until the quest is over, so the Options
 can't turn it back on; then it's put back as it was, for the game's banner,
-the carving time and the rewards, and as a quest left before then is. What
+the carving time and the rewards, and as a quest left before then is. The
+game leaves `+0x5DB` 0, so the HUD on, while the hunter holds L to pick an
+item (hunter `+0x614` bit 0), whatever the switch says; so Blind also sets
+`+0x5DB` itself, through hook 8 on the call the update makes right after
+(EU 0x0883F5B8), before it draws anything. Picking an item with L still
+works, unseen. The supply box's window isn't part of the HUD, and still
+shows and works. What
 the blob draws with the gauges (hook 1: the monsters' health, damage
 numbers, the pacts' own strips) goes with them, as the game skips that hook
 while the HUD is off. The START menu still works, Options too, but for

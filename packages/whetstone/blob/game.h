@@ -25,6 +25,8 @@
  * map and item bar layers test. Zeroed as a quest's HUD is set up.
  */
 #define HUD_OFF 0x5dc
+/* u8: the HUD is off this frame: HUD_OFF's copy, but 0 while the hunter holds L to pick an item (+0x614 bit 0). */
+#define HUD_OFF_NOW 0x5db
 #define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */
 /* u32: 2 hides the gauges (the gauge routine checks it too), 0x10 the sharpness */

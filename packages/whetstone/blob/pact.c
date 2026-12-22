@@ -168,6 +168,12 @@ extern const u8 rf_pact_thirst[];
 extern u32 *rf_pact_ge_list[];        /* the global holding where the next GE command goes */
 extern const u8 rf_pact_scene_draw[]; /* the scene's draw, draw(scene): hook 8's `game` */
 extern const u8 rf_pact_map_test[];   /* the map's per-monster test, test(hud, monster): hook 8's `game` */
+/*
+ * Blind's (src/patches/pact.ts, findBlindSite): what the HUD's update calls
+ * right after it sets HUD_OFF_NOW, call(hud): hook 8's `game`. Not found, a
+ * 1, and holding L shows the HUD.
+ */
+extern const u8 rf_pact_hud_off_set[];
 extern u8 *const rf_pact_stage_manager[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOptionalFn): the address of the
@@ -1318,8 +1324,14 @@ static void blind_options(struct rf_menu *m) {
   m->handled = 1;
 }
 
+/* Blind, while it hides the HUD: off with L held too, which the game shows it for. */
+static void blind_held(const struct rf_menu *m) {
+  if (blind_was >= 0 && m->game == rf_pact_hud_off_set) ((u8 *)m->args[0])[HUD_OFF_NOW] = 1;
+}
+
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  blind_held(m);
   skip_despawn(arg);
   added_call(arg);
   round_turn(arg);
