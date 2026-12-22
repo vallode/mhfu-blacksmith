@@ -1058,6 +1058,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     ratioWanted: aspectFactor(settings["camera.aspect"]) !== 1 || hudSizes.length > 0,
     hudSizes,
     elites: false,
+    eliteCalls: [],
     sightCalls: [],
     aggressionIdle: false,
     calmSites: null,
@@ -1351,7 +1352,7 @@ function hitSite({ pactPart }: LoaderPlan, cut: LoaderCut): HitSite | undefined 
 
 /** Hook 8's calls in the order they're numbered, which is part of the disc. */
 function hookEightCalls(
-  { fixedParts, calmSites, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
+  { fixedParts, calmSites, eliteCalls, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
   menuCalls: readonly CallGroup[],
   cut: LoaderCut,
   town: LoaderCall | null,
@@ -1370,8 +1371,9 @@ function hookEightCalls(
     { calls: (scent ?? dung)?.calls ?? [] },
     // calm-smalls.c knows its call by its target.
     { calls: calmSites?.calls ?? [] },
-    // roam.c knows its calls by their targets.
+    // roam.c knows its calls by their targets; elite.c shares op 06 and op 3F with it.
     { calls: roam?.calls ?? [] },
+    { calls: eliteCalls, share: "file" },
     // load-pacing.c knows its call by its target.
     { calls: loads?.calls ?? [] },
     // monsters.c knows its call by its target.
