@@ -853,6 +853,8 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
  * quest's reward roll tags those slots Elite, and clears it.
  */
 __attribute__((weak)) void rf_reward_elite_draws(u32 draws);
+/* As rf_reward_elite_draws, for the draws the Hunter's Pact added (pact.c): tagged Pact. */
+__attribute__((weak)) void rf_reward_pact_draws(u32 draws);
 /* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
 __attribute__((weak)) void rf_elite_rested(void);
 /* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */

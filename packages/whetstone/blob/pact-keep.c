@@ -632,8 +632,12 @@ static void seal(u8 *q) {
   if (main && header && *(u32 *)(header + QFILE_ARENA)) {
     arena_draws = (u8)draws;
   } else if (main) {
-    const u32 n = main[REWARDS_DRAWS] + draws;
-    main[REWARDS_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
+    const u32 before = main[REWARDS_DRAWS];
+    u32 n = before + draws;
+    if (n > MAX_DRAWS) n = MAX_DRAWS;
+    main[REWARDS_DRAWS] = (u8)n;
+    /* The draws added are the table's next: the reward screen tags them Pact. */
+    if (rf_reward_pact_draws && n > before) rf_reward_pact_draws((1u << n) - (1u << before));
   }
   jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: Time limit cuts it first */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
@@ -698,7 +702,7 @@ static void arena_rewards(void) {
     if (s == QUEST_SLOTS) return;
     box[s * 2] = e[1];
     box[s * 2 + 1] = e[2];
-    if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_QUEST);
+    if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_PACT);
   }
 }
 
