@@ -750,6 +750,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "rewards.skipEmptyComrade",
+    section: "Reward screen",
+    label: "Skip empty Comrade's items",
+    help: "A Felyne Comrade who brought nothing back from a quest has no items screen.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "rewards.carveRescue",
     section: "Reward screen",
     label: "Out-of-reach carves",
