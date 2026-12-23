@@ -63,7 +63,7 @@ const WHEN: Record<string, string> = {
   NEEDS_CLOAK1: "A large monster; harder ones, more stars",
   NEEDS_CLOAK2: "A large monster; harder ones, more stars",
   NEEDS_CLOAK3: "A large monster; harder ones, more stars",
-  NEEDS_CLOCK: "A time limit that can fail the quest",
+  NEEDS_CLOCK: "A time limit that can fail the quest; not a siege",
   NEEDS_ADDED2: "A large monster",
   NEEDS_ADDED3: "A large monster",
   NEEDS_THIRST: "A large monster",

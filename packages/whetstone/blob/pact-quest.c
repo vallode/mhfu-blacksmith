@@ -182,6 +182,27 @@ static int has_follower(u8 *header) {
   return 0;
 }
 
+/* The siege maps (header +0x68). */
+#define MAP_FORTRESS 1
+#define MAP_TOWER_2 14
+
+/*
+ * Whether the quest is a siege's: on the Fortress or Tower 2, or a large
+ * monster its tables list is Lao-Shan Lung (and Ashen), Shen Gaoren or Yama
+ * Tsukami. No time limit pact there (the time is what a siege is against),
+ * nor Infested (a siege map has small monsters in one area at most).
+ */
+static int is_siege(u8 *header) {
+  if (header[H_MAP] == MAP_FORTRESS || header[H_MAP] == MAP_TOWER_2) return 1;
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  for (u32 i = 0; i < n; i++) {
+    const u32 em = *(const u16 *)r[i];
+    if (rf_em_is_siege(em) || em == EM_YAMA_TSUKAMI) return 1;
+  }
+  return 0;
+}
+
 /* Whether any large monster the quest's tables list is of a species that enrages (a rage chunk). */
 static int has_enrager(u8 *header) {
   const u8 *r[LARGE_MAX];
@@ -570,7 +591,7 @@ static needs_t kinds_of(u8 *header) {
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
   if (header[QFILE_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
   /* A horde quest is a hunt by its type, but a Paw Pass's delivery by its goal: time over wins it too. */
-  if ((header[QFILE_TYPE] != DELIVERY || ((k & NEEDS_DELIVERY) && !paw_pass(*(u16 *)(header + QFILE_TARGET)))) && !pass_goal(header)) k |= NEEDS_CLOCK;
+  if ((header[QFILE_TYPE] != DELIVERY || ((k & NEEDS_DELIVERY) && !paw_pass(*(u16 *)(header + QFILE_TARGET)))) && !pass_goal(header) && !is_siege(header)) k |= NEEDS_CLOCK;
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   /* The gathering pacts (tie_gathered has read the points). */
   if (points) {
