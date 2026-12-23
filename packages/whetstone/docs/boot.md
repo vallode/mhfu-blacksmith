@@ -130,23 +130,43 @@ overwrites a vanilla save, and the four discs don't share one. To carry a
 hunter over, copy the files from the old folder into the new one.
 `src/patches/save-folder.ts` does it.
 
-The game saves `MHP2NDG.BIN` in a folder named by a copy of its disc ID in
-the EBOOT (EU 0x089B4DB8), which four places `strcpy` into
-`sceUtilitySavedata`'s parameter block (save, load, check, delete). The
-patch finds the string as the ID followed within 16 bytes by `MHP2NDG.BIN`,
-and writes the folder name over it; the slot is 12 bytes, so names are 11
-characters at most. The other copies of the ID (the data install's
-`...DAT`, which no Whetstone disc reads (see [No data install](#no-data-install)), a game ID the network code uses, Freedom's `ULES00851`) stay.
+The game saves `MHP2NDG.BIN` in a folder `sceUtilitySavedata` names by
+joining two strings of its parameter block: the game's name, a copy of its
+disc ID in the EBOOT (EU 0x089B4DB8), and the save's, the `<>` after it
+(0x089B4DC4), which stands for none. Four places (save, load, check, delete)
+`strcpy` both in. The patch finds the ID as the one followed within 16 bytes
+by `MHP2NDG.BIN`, writes `WHSTONE` and `_EU` over its 12 bytes, and points
+the four loads of the `<>` that follow a load of the ID at the second. The
+other copies of the ID (the data install's `...DAT`, which no Whetstone disc
+reads (see [No data install](#no-data-install)), a game ID the network code
+uses, Freedom's `ULES00851`) stay, and so does the `<>`, which other places
+use.
+
+On an EU, US or JP disc whose code was changed so the loads aren't found, the
+whole `WHSTONE_EU` goes over the ID instead: PPSSPP still saves apart from the
+unmodified game, and the log says a PSP or a Vita can't save.
+
+The two names matter on a PSP or a Vita. The firmware's savedata utility
+takes only A to Z and 0 to 9 in the game's name, and refuses anything else
+before it looks for a file: 0x80110308 for a load, 0x80110388 for a save,
+0x801103C8 for the size check at startup. Discs up to 2026.12.22 gave it
+`WHSTONE_EU` whole, underscore and all, so they could neither load nor save
+there (a Vita player reported "load failed 80110308"). PPSSPP doesn't check.
+The save's name may have an underscore, and the folder is the same, so saves
+made in PPSSPP carry on. Checked by running the code of firmware 6.61's
+`savedata_auto_dialog.prx` that checks the names, joins them and picks the
+error, on what each of the four discs' code fills in: every request was
+refused before and is taken now. Not yet seen on hardware.
+
 FUComplete is told apart from JP, which shares `ULJM05500`, by the
 `disc0:/FUC/PRELOAD.BIN` in its EBOOT. Its `PRELOAD.BIN` (installed in
 `SAVEDATA/FUCDAT` on the memory stick) runs at boot and copies `ULUS10391`
 (or `ULES01213`) over the game's three copies of the ID, so a name written
 there is lost, and a FUC hunter shares the US save's folder. On FUC the
-name goes in three words of padding after a function's return (0x0880D7B4:
-nothing jumps, branches or points to it), and the four `lui`/`addiu` pairs
-that load the ID's string point there. The patch finds the padding and the
-pairs itself; the ID's string is left for `PRELOAD.BIN` to overwrite. Found
-on all four discs; not played.
+names go in four words of padding after a function's return (0x0880CE70:
+nothing jumps, branches or points to it), and the `lui`/`addiu` pairs that
+load the ID point there too. The patch finds the padding and the pairs
+itself; the ID's string is left for `PRELOAD.BIN` to overwrite.
 
 ## No data install
 
