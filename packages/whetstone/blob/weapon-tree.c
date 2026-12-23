@@ -797,6 +797,7 @@ static s32 slot_of(u32 id) {
 static u8 making, upgrading;
 static u8 menu[S_END - S_MESSAGE];
 static const char *note; /* why × did nothing, until a button's pressed */
+static u16 note_weapon;  /* and the weapon named after it, if any */
 
 /* Keeps the menus' fields, or puts them back: all but the task's state and the viewer's. */
 static void copy_menu(u8 *object, u32 put_back) {
@@ -933,6 +934,7 @@ static void open_tree(void) {
   open = 1;
   info = 0;
   note = 0;
+  note_weapon = 0;
   picked = NO_WAY;
   filter = FILTER_ALL;
   count_items();
@@ -1066,7 +1068,13 @@ static void press(u8 *object, u32 b) {
   if (b & rf_confirm_button()) {
     const s32 way = way_of(row);
     if (!can(row, way)) {
-      if (locked(row, way)) note = "Not available yet";
+      if (locked(row, way)) {
+        note = "Not available yet";
+      } else if (way == IMPROVE && !(row->flags & ROW_IMPROVE)) {
+        /* What it improves from isn't in the box: its materials alone don't make it. */
+        note_weapon = (u16)parent_of(r);
+        if (note_weapon) note = "Needs ";
+      }
       sound(SFX_REFUSE);
     } else if (ask(object, r, way)) {
       sound(SFX_CONFIRM);
@@ -1128,7 +1136,10 @@ static void press(u8 *object, u32 b) {
 }
 static void run(u8 *object, u32 b) {
   const u32 was_class = klass, was = cursor;
-  if (b) note = 0;
+  if (b) {
+    note = 0;
+    note_weapon = 0;
+  }
   press(object, b);
   if (klass != was_class || cursor != was) picked = NO_WAY;
 }
@@ -1452,6 +1463,11 @@ static void draw_cost(u32 id, s32 way, s32 y) {
   put("z");
   print(INFO_IN, y, zenny() >= cost(id) ? WHITE : RED);
 }
+/* Why × did nothing, in at most `room` columns. */
+static void put_note(s32 room) {
+  put(note);
+  if (note_weapon) put_cut(name_of(note_weapon), room - 6);
+}
 static void draw_owned(const struct row *row, s32 right, s32 y) {
   if (!(row->flags & ROW_OWNED)) return;
   put("In your box");
@@ -1517,7 +1533,7 @@ static void draw_more(void) {
   s32 y = TAKES_Y + 10;
   draw_cost(id, way, y);
   if (note) {
-    put(note);
+    put_note((MORE_W - 24) / ADVANCE - 8); /* after the zenny */
     print_right(INFO_X + MORE_W - 12, y, RED);
   } else {
     draw_owned(row, INFO_X + MORE_W - 12, y);
@@ -1616,7 +1632,7 @@ static void draw_info(void) {
   if (way == NO_WAY) return;
   draw_materials(materials_of(id, way));
   if (note) {
-    put(note);
+    put_note((INFO_RIGHT - INFO_IN) / ADVANCE);
     print(INFO_IN, COST_Y - ROW_H - 2, RED);
   }
 }
@@ -1753,6 +1769,7 @@ void rf_weapon_tree_init(u32 reason, u8 *s) {
   save = s;
   open = making = upgrading = info = 0;
   note = 0;
+  note_weapon = 0;
   picked = NO_WAY;
   town = 0;
   rf_on(RF_HOOK_MENU, hook);

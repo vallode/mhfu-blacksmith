@@ -238,7 +238,7 @@ test("the tree runs in place of the smithy", () => {
   f = s.frame(B.right);
   assert.ok(f.prints.includes("Steel Sword ~C05+~C00"), "and unfolded, Steel Sword's still folded");
 
-  // × on Dark Long, which needs a Steel Sword: refused.
+  // × on Dark Long, which needs a Steel Sword: refused, though its material and zenny are there.
   s.frame(B.down);
   s.frame(B.down);
   s.frame(B.right);
@@ -246,6 +246,23 @@ test("the tree runs in place of the smithy", () => {
   f = s.frame(CROSS);
   assert.deepEqual(f.sounds, [7], "refused");
   assert.ok(!f.ran);
+  assert.ok(f.prints.includes("Needs Steel Sword"), "says what it improves from");
+  f = s.frame(SQUARE);
+  assert.ok(!f.prints.includes("Needs Steel Sword"), "until a button's pressed");
+  f = s.frame(CROSS);
+  assert.ok(f.prints.includes("Needs Steel Sword"), "and in the info");
+});
+
+test("a weapon refused with what it improves from in the box names no weapon", () => {
+  const s = smithy();
+  s.cpu.setU16(SAVE + 0x3428 + 2, 1); // one of item 200, where Steel Sword takes 2
+  s.frame(CROSS);
+  s.frame(B.down);
+  s.frame(B.down);
+  const f = s.frame(CROSS);
+  assert.ok(f.prints.includes("Steel Sword"));
+  assert.deepEqual(f.sounds, [7], "refused");
+  assert.ok(!f.prints.some((p) => p.startsWith("Needs")));
 });
 
 test("the weapon card's rarity colour, slots and sharpness gauge, and the list inside its window", () => {
@@ -599,6 +616,7 @@ test("a weapon the game holds back says so, when the hunter has what it takes", 
   let f = s.frame(CROSS);
   assert.deepEqual(f.sounds, [7]);
   assert.ok(!f.prints.includes("Not available yet"), "its pip is red");
+  assert.ok(!f.prints.some((p) => p.startsWith("Needs")), "created, from nothing");
   s.cpu.setU16(SAVE + 0x342c, 100);
   s.cpu.setU16(SAVE + 0x342e, 1);
   s.frame(CIRCLE);

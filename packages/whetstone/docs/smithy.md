@@ -121,8 +121,10 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   they are now. Improving uses up a spare copy before the equipped weapon,
   one with no decorations first. ×
   on any other weapon plays the refusal sound, and says so when the
-  equipment box is full, or when the hunter has what it takes but the game
-  holds the weapon back (G rank's).
+  equipment box is full, when the hunter has what it takes but the game
+  holds the weapon back (G rank's), or when it's to be improved from a weapon
+  that isn't in the box ("Needs" and that weapon's name), as its pips and
+  zenny can be all there without it.
 - A Light or Heavy Bowgun in the box has no improvements to go to: they're
   levelled up and fitted with parts. × on it makes another when the hunter
   can, and else opens the smithy's own Improve list for that bowgun, as × on
