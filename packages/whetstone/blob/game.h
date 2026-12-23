@@ -235,6 +235,7 @@ enum {
 #define MONSTER_HITS 0x482          /* s16 by hunter: changes with each hit */
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
+#define MONSTER_RATE 0x4b0          /* f32: its animations' speed, 1.0 as made; rage raises it */
 #define MONSTER_AI_ROOT 0x4c8
 #define MONSTER_RESUME 0x4cc        /* where its AI goes on after this move */
 #define MONSTER_3F_RESUME 0x4fc     /* where its AI goes on after an op 3F exit path */
@@ -477,5 +478,18 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 #define SOUND_BACK 0x14
 #define SOUND_REFUSED 0x15
 #define SOUND_MENU_MOVE 0x17  /* the START menu's cursor */
+
+/*
+ * The graphics object's frame lists (the swap's first argument): +4 names the
+ * buffer being built, each buffer's twenty layers have a head of two words
+ * (BASE, JUMP), and the two lists follow, one after the other.
+ */
+#define GFX_INDEX 4
+#define GFX_HEADS 8
+#define GFX_HEAD_BYTES 0xA0
+#define GFX_LISTS 0x198
+#define GFX_LIST_BYTES 0x40000
+/* Where the list just built ends: its write pointer, until the swap. */
+#define GFX_LIST_END 0x80198
 
 #endif

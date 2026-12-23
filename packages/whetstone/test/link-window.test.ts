@@ -18,6 +18,7 @@ const RESEND_EVERY = 60;
 const NATIVES = {
   rf_ghost_online_now: 0x08900000,
   rf_ghost_to_beacon: 0x08900010,
+  rf_ghost_no_relay: 0x08900070,
   rf_ghost_own_mac: 0x08900020,
   rf_ghost_save_name: 0x08900030,
   rf_add_setting: 0x08900040,
@@ -30,12 +31,19 @@ const SEQUENCE = [BUTTON.up, BUTTON.right, BUTTON.down, BUTTON.left, BUTTON.up, 
 
 function linkWindow() {
   let online = true;
+  let relay = true;
+  let shown = "";
   const g = bootBlob({ objects: decodeObjects(DISCORD_LINK_TEST_OBJECTS), externs: NATIVES });
   const { cpu, arg } = g;
   const sent: Buffer[] = [];
   let setting = 0;
   let panel = 0;
   cpu.native.set(NATIVES.rf_ghost_online_now, () => (online ? 1 : 0));
+  cpu.native.set(NATIVES.rf_ghost_no_relay, () => (online && !relay ? 1 : 0));
+  cpu.native.set(NATIVES.rf_window, () => {
+    shown = cpu.string(arg(2));
+    return 0;
+  });
   cpu.native.set(NATIVES.rf_ghost_to_beacon, () => {
     sent.push(cpu.bytes(arg(0), arg(1)));
     return online ? 1 : 0;
@@ -54,10 +62,13 @@ function linkWindow() {
   cpu.call(g.symbol("rf_link_init"), []);
   assert.ok(setting, "the row is added");
   const frame = () => cpu.call(g.symbol("rf_link_frame"), []);
-  /** Opens the window and presses the six buttons. */
-  const enter = () => {
+  const open = () => {
     cpu.call(cpu.u32(setting + 0x14), [1]); // the row's set
     assert.ok(panel, "the window opens");
+  };
+  /** Opens the window and presses the six buttons. */
+  const enter = () => {
+    open();
     for (const button of SEQUENCE) cpu.call(cpu.u32(panel + 4), [button]);
   };
   const answer = (type: number, body: number[]) => {
@@ -72,7 +83,18 @@ function linkWindow() {
   const closesOnStart = () => cpu.call(cpu.u32(panel + 4), [BUTTON.start]) !== 0;
   const id = () => [...cpu.bytes(saved("discord_id"), 16)];
   const goOffline = () => (online = false);
-  return { frame, enter, answer, sent, id, closesOnStart, goOffline };
+  const setRelay = (on: boolean) => (relay = on);
+  /** What the window says. */
+  const text = () => {
+    cpu.call(cpu.u32(panel), [0, 0]);
+    return shown;
+  };
+  /** The row's help. */
+  const help = () => {
+    cpu.call(cpu.u32(setting + 0x10), []);
+    return cpu.string(cpu.u32(setting + 4));
+  };
+  return { open, setRelay, text, help, frame, enter, answer, sent, id, closesOnStart, goOffline };
 }
 
 test("the entered sequence goes out once, then again every RESEND_EVERY frames until its answer", () => {
@@ -130,4 +152,34 @@ test("a copy that can't be sent is let go; the window waits out ANSWER_WAIT all 
   const id = Array.from({ length: 16 }, (_, k) => 0x40 + k);
   w.answer(LINKED, id);
   assert.deepEqual(w.id(), id);
+});
+
+test("with PPSSPP's relay off the window says so up front, and takes and sends no buttons", () => {
+  const w = linkWindow();
+  w.frame();
+  assert.match(w.help(), /^Run \/link/);
+  w.setRelay(false);
+  assert.match(w.help(), /relay, which is off/);
+  for (const line of w.help().split("\n")) assert.ok(line.length <= 26, line);
+  w.enter();
+  assert.match(w.text(), /PPSSPP's relay is off or blocked/);
+  assert.doesNotMatch(w.text(), /Press the six buttons|No answer/);
+  assert.equal(w.sent.length, 0);
+  assert.equal(w.closesOnStart(), true);
+  const id = Array.from({ length: 16 }, (_, k) => 0x40 + k);
+  w.answer(LINKED, id);
+  assert.deepEqual(w.id(), new Array(16).fill(0), "nothing was asked for");
+  w.setRelay(true);
+  w.open();
+  assert.match(w.text(), /Press the six buttons/);
+});
+
+test("buttons entered before the relay is known to be off end on the same words, not No answer", () => {
+  const w = linkWindow();
+  w.frame();
+  w.enter();
+  for (let k = 0; k <= ANSWER_WAIT; k++) w.frame();
+  assert.match(w.text(), /No answer from the server/);
+  w.setRelay(false);
+  assert.match(w.text(), /PPSSPP's relay is off or blocked/);
 });

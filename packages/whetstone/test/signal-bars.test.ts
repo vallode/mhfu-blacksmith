@@ -505,7 +505,7 @@ test("it adds one setting, OFF and ON on the Online tab, that reads and writes i
   assert.equal(more.length, 0);
   assert.equal(setting!.name, "Signal bars");
   assert.deepEqual(setting!.choices, ["OFF", "ON"]);
-  assert.equal(setting!.group, 5);
+  assert.equal(setting!.group, 6);
   assert.equal(setting!.get(), 0, "the disc's own, off, until chosen");
   setting!.set(1);
   assert.equal(b.saved(), 2);

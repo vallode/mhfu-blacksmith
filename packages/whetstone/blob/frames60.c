@@ -32,6 +32,8 @@
  */
 /* @fpu: it blends the display lists' matrices */
 #include "rf.h"
+#include "game.h"
+#include "save-file.h"
 
 /* Constant, not an address: 1 off, 2 on. */
 extern const u8 rf_frames60[];
@@ -69,9 +71,6 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 __attribute__((weak)) u32 rf_photo_looking(void);
 
 /* The graphics object: the buffer being built, and per buffer its layers' heads and its list. */
-#define GFX_INDEX 4
-#define GFX_HEADS 8
-#define GFX_HEAD_BYTES 0xA0
 #define GFX_END 0x80198   /* the end of both lists */
 #define CLEAR_WORDS 12 /* a clear list */
 #define VIEW_AT 0xBC0 /* the camera's view matrix, four by four */
@@ -95,16 +94,23 @@ __attribute__((weak)) u32 rf_photo_looking(void);
  * start of memory. A model keeps its matrix where it is from frame to frame.
  */
 #define TAG RF_FRAME_TAG_BIT
-/* A list's draws, matrices and tagged models that are kept: a list with more has no in-between frame. */
+/* A list's draws, matrices and tagged models that are kept: a list with more has nothing halfway. */
 #define DRAWS 1024
-#define MATRICES 1024
-#define MODELS 192
+#define MATRICES 1536
+#define MODELS 384
 #define LOOSE 256
 #define HEADS 256
 /* The models of a frame with no model of the frame before to pair with, that are given one. */
 #define SPARE 64
 /* How far from where it's looked for a model may be the same one, when what it draws has changed. */
 #define NEAR 100.0f
+/*
+ * How near scenery that stood still is to where it's looked for: matrices'
+ * words are rounded to 15 bits, so a few units, and a little more the further
+ * it is from the camera.
+ */
+#define EXACT 2.0f
+#define EXACT_PER_UNIT (1.0f / 4096.0f)
 /* What a turn counts for beside a distance, in telling models apart: units a radian, near enough. */
 #define TURN 20.0f
 /* Over what `apart`'s turns can round to below none: three axes of a few float steps each, times TURN squared. */
@@ -134,6 +140,7 @@ struct model {
   u16 count;
   u16 next;  /* the next model with this tag's hash, from 1; 0 ends them */
   u8 taken;  /* a model of the next list has been paired with it */
+  u8 shared; /* another model of its list has its tag: scenery, written from a matrix on the stack */
 };
 
 /* A list's draws in turn: L's, which is P's a frame later. */
@@ -149,6 +156,7 @@ struct walked {
   u32 *lens;      /* its projection matrix's sixteen words, the first there is */
   u8 viewed; /* `view` is read */
   u8 over;   /* it had more than is kept */
+  u8 own;    /* it sets a framebuffer itself, so it can't be drawn into another */
 };
 
 /* A blended matrix of L, and P's, which holds L's own words meanwhile. */
@@ -170,6 +178,7 @@ static u8 shown;     /* the buffer whose framebuffer is on screen, with the game
 static u8 into;      /* the buffer whose framebuffer this frame's list is drawn into */
 static u8 engaged;   /* this frame's list is drawn into `into`, and shown from here */
 static u8 between;   /* an in-between frame waits for its vblank */
+static u8 asked;     /* the game has shown its frame since the last swap */
 static u32 entry[4]; /* `world`'s first two instructions and a jump to its third */
 static float view[12]; /* the view matrix of the list being built, at its first model */
 static u8 viewed;      /* `view` is read: 1, or 2 when a later model had another, a second camera */
@@ -180,9 +189,25 @@ static u32 spared;
 static u32 lens[16]; /* L's projection matrix as the game wrote it, while it's halfway */
 static u32 *zoomed;  /* where that is, when it is */
 
-static u32 setting(void) {
+/*
+ * The choice in a character's save. On the title and Load Game no character
+ * has loaded yet, so it's the one last saved whose choice they go by, from
+ * when the save file is first read.
+ */
+static u8 choice(void) {
+  static u8 early;
   const struct rf_save_data *d = rf_save_data();
-  const u8 chosen = d ? d->frames60 : 0;
+  if (d) return d->frames60;
+  const u8 *slot = rf_last_slot();
+  if (slot) {
+    d = (const struct rf_save_data *)(slot + RF_SAVE_DATA - SLOT_FROM);
+    if (d->magic == RF_SAVE_DATA_MAGIC) early = d->frames60;
+  }
+  return early;
+}
+
+static u32 setting(void) {
+  const u8 chosen = choice();
   return chosen && chosen <= 2 ? chosen - 1u : (u32)rf_frames60 - 1u;
 }
 
@@ -234,7 +259,8 @@ static inline __attribute__((always_inline)) u32 whole(const u32 *m, u32 op) {
  * and each model's first whether it has or not. A tagged
  * world matrix starts a model, which has the draws up to the next world
  * matrix; the rest are loose. Jumps are followed while they stay in the two
- * buffers, calls aren't. `seen`: the view matrix was read while it was built.
+ * buffers, calls aren't. A list with more than is kept is still walked to
+ * its end, for a framebuffer of its own. `seen`: the view matrix was read while it was built.
  */
 static void walk(u32 *pc, struct walked *out, u32 seen) {
   u32 *const lo = (u32 *)(gfx + GFX_HEADS), *const hi = (u32 *)(gfx + GFX_END);
@@ -242,7 +268,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
   u16 tails[HEADS];
   struct model *model = 0;
   for (u32 h = 0; h < HEADS; h++) out->heads[h] = 0;
-  out->over = 0;
+  out->over = out->own = 0;
   out->lens = 0;
   while (pc < hi) {
     const u32 w = *pc;
@@ -257,9 +283,11 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
         pc++;
         continue;
       }
-      if (tagged == MODELS) {
+      if (tagged == MODELS || out->over) {
         out->over = 1;
-        break;
+        model = 0;
+        pc += 14;
+        continue;
       }
       const u32 h = (w ^ w >> 8) & (HEADS - 1);
       model = &out->models[tagged++];
@@ -269,6 +297,13 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
       model->count = 0;
       model->next = 0;
       model->taken = 0;
+      model->shared = 0;
+      for (u32 q = out->heads[h]; q; q = out->models[q - 1].next) {
+        if (out->models[q - 1].tag == w) {
+          out->models[q - 1].shared = model->shared = 1;
+          break;
+        }
+      }
       if (out->heads[h]) out->models[tails[h] - 1].next = (u16)tagged;
       else out->heads[h] = (u16)tagged;
       tails[h] = (u16)tagged;
@@ -299,11 +334,12 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
        * its text, which follow the last model. Only a model's first is kept,
        * which tells what the model is.
        */
-      if (n || (model && !model->count)) {
-        if (count == DRAWS || at + n > MATRICES || (!model && free == LOOSE)) {
-          out->over = 1;
-          break;
-        }
+      if (out->over) {
+        /* Nothing more is kept. */
+      } else if ((n || (model && !model->count)) &&
+                 (count == DRAWS || at + n > MATRICES || (!model && free == LOOSE))) {
+        out->over = 1;
+      } else if (n || (model && !model->count)) {
         out->draws[count].key = key * 33 + w;
         out->draws[count].set = set;
         out->draws[count].first = (u16)at;
@@ -326,8 +362,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
       if (pc > lo && pc[-1] >> 24 == GE_FINISH) break;
       pc++;
     } else if (kind == TARGET) {
-      /* A list that picks its own framebuffer can't be drawn into another: no in-between frame. */
-      out->over = 1;
+      out->own = 1;
       break;
     } else {
       if (w >> 24 == GE_PROJ_AT && !out->lens && pc + 17 < hi) {
@@ -499,71 +534,132 @@ static float apart(const u32 *world, const float *at, float far) {
 }
 
 /*
- * L's draws against P's. A tagged model of L is a model of P with its tag,
+ * The model of P that a tagged model of L is, or none: one with its tag,
  * wherever P drew it. Several can have one tag, so of those not yet paired
- * it's the nearest, in place and in turn, to where L's would have been in P
- * had it stood still. What it draws only tells apart models at one place
+ * it's the nearest, in place and in turn, to `at`, where L's would have been
+ * in P had it stood still. What it draws only tells apart models at one place
  * (scenery under one matrix): the Felyne Kitchen's chicks share a tag and
  * each draws one of a few meshes as it moves, so another chick drawing this
  * one's mesh isn't it. One that draws something else is taken only within
- * `NEAR` of there. Its draws are looked for among that
- * model's alone. A model with none, or one too far from its own to be one
- * movement, is taken to have stood still, so it moves with the camera as the
- * rest do. The loose draws go in turn: one that isn't P's next is looked for
- * further on in P (what P drew in between is gone from L), and one that
- * isn't found is new, and stays as it is.
+ * `NEAR` of there. `place`: how far the one found is, its distance squared.
+ */
+static struct model *partner(struct walked *p, const struct walked *l, const struct model *mine, const float *at,
+                             float *place) {
+  float least = 0.0f;
+  struct model *was = 0;
+  for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
+    struct model *m = &p->models[q - 1];
+    if (m->tag != mine->tag || m->taken) continue;
+    float d[3];
+    for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
+    const float near = dot(d, d);
+    /*
+     * No nearer than the nearest yet, whatever its turn and what it draws.
+     * A turn is never less than none, but can round to a hair under it, so
+     * with room for that.
+     */
+    if (was && near >= least + ROUNDING) continue;
+    const u32 like =
+        m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
+    if (!like && near > NEAR * NEAR) continue;
+    const float far = apart(m->world, at, near) + (like ? 0.0f : UNLIKE);
+    if (was && far >= least) continue;
+    was = m;
+    least = far;
+    *place = near;
+  }
+  return was;
+}
+
+/* A tagged model of L and its model of P, or none: its world matrix and its draws, among that model's alone. */
+static void pair_model(struct walked *p, const struct walked *l, const struct model *mine, struct model *was) {
+  if (!was) {
+    still(mine);
+    return;
+  }
+  was->taken = 1;
+  if (!matrix(was->world, mine->world)) still(mine);
+  u32 j = was->first;
+  const u32 end = j + was->count;
+  for (u32 k = 0; k < mine->count; k++) {
+    const struct draw *d = &l->draws[mine->first + k];
+    u32 from = j;
+    if (!d->n) continue;
+    while (from < end && !same(&p->draws[from], d)) from++;
+    /* Not there with what it calls: the next with its matrices, then. */
+    if (from == end) {
+      from = j;
+      while (from < end && (p->draws[from].set != d->set || p->draws[from].n != d->n)) from++;
+    }
+    if (from == end) continue;
+    pair(p, &p->draws[from], l, d);
+    j = from + 1;
+  }
+}
+
+/* Whether a model of L draws what another does: the same draws, starting with the same one. */
+static u32 alike(const struct walked *l, const struct model *a, const struct model *b) {
+  return a->count == b->count && (!a->count || same(&l->draws[a->first], &l->draws[b->first]));
+}
+
+/*
+ * Whether a piece of scenery of L with its tag and what it draws stood still
+ * since P (`settled`, by model): then this one, which didn't, is new, however
+ * near it is to one of P's going out of view. Scenery is still or it isn't.
+ */
+static u32 scenery(const struct walked *l, const struct model *mine, const u8 *settled) {
+  for (u32 q = l->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = l->models[q - 1].next) {
+    const struct model *m = &l->models[q - 1];
+    if (m->tag == mine->tag && settled[q - 1] && alike(l, m, mine)) return 1;
+  }
+  return 0;
+}
+
+/*
+ * L's draws against P's. Each tagged model of L goes with its `partner`,
+ * and one with none, or too far from its own to be one movement, is taken to
+ * have stood still, so it moves with the camera as the rest do.
+ *
+ * Models that share a tag pair in two rounds, once the camera says where
+ * they were: those that stood still first, then the rest. As the camera
+ * turns, pieces of scenery come into view and go out of it, and the Volcano's
+ * lava (2026-12-23) is many pieces of one mesh under one tag: a piece coming
+ * in took the nearest of P's, which was one going out, or the partner of one
+ * later in the list, and was drawn halfway there for a frame. So one that
+ * didn't stand still, where another drawing what it does did, is new; others
+ * (the Felyne Kitchen's chicks, which move) pair as ever, after the scenery.
+ *
+ * The loose draws go in turn: one that isn't P's next is looked for further
+ * on in P (what P drew in between is gone from L), and one that isn't found
+ * is new, and stays as it is.
  */
 static void blend(struct walked *p, const struct walked *l) {
+  u16 later[MODELS];
+  u8 settled[MODELS];
+  u32 waiting = 0;
   total = jumped = moved = spared = 0;
   camera(p, l);
   for (u32 r = 0; r < l->tagged; r++) {
     const struct model *mine = &l->models[r];
-    float at[12];
-    struct model *was = 0;
-    float least = 0.0f;
+    float at[12], place = 0.0f;
     before(at, mine->world);
-    for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
-      struct model *m = &p->models[q - 1];
-      if (m->tag != mine->tag || m->taken) continue;
-      float d[3];
-      for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
-      const float near = dot(d, d);
-      /*
-       * No nearer than the nearest yet, whatever its turn and what it draws.
-       * A turn is never less than none, but can round to a hair under it, so
-       * with room for that.
-       */
-      if (was && near >= least + ROUNDING) continue;
-      const u32 like =
-          m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
-      if (!like && near > NEAR * NEAR) continue;
-      const float far = apart(m->world, at, near) + (like ? 0.0f : UNLIKE);
-      if (was && far >= least) continue;
-      was = m;
-      least = far;
-    }
-    if (!was) {
-      still(mine);
-      continue;
-    }
-    was->taken = 1;
-    if (!matrix(was->world, mine->world)) still(mine);
-    u32 j = was->first;
-    const u32 end = j + was->count;
-    for (u32 k = 0; k < mine->count; k++) {
-      const struct draw *d = &l->draws[mine->first + k];
-      u32 from = j;
-      if (!d->n) continue;
-      while (from < end && !same(&p->draws[from], d)) from++;
-      /* Not there with what it calls: the next with its matrices, then. */
-      if (from == end) {
-        from = j;
-        while (from < end && (p->draws[from].set != d->set || p->draws[from].n != d->n)) from++;
+    struct model *was = partner(p, l, mine, at, &place);
+    settled[r] = 0;
+    if (backed && mine->shared && was) {
+      const float exact = EXACT + sqrt_f(dot(at + 9, at + 9)) * EXACT_PER_UNIT;
+      if (place > exact * exact) {
+        later[waiting++] = (u16)r;
+        continue;
       }
-      if (from == end) continue;
-      pair(p, &p->draws[from], l, d);
-      j = from + 1;
+      settled[r] = 1;
     }
+    pair_model(p, l, mine, was);
+  }
+  for (u32 k = 0; k < waiting; k++) {
+    const struct model *mine = &l->models[later[k]];
+    float at[12], place = 0.0f;
+    before(at, mine->world);
+    pair_model(p, l, mine, scenery(l, mine, settled) ? 0 : partner(p, l, mine, at, &place));
   }
   u32 i = 0;
   for (u32 k = 0; k < l->free; k++) {
@@ -690,6 +786,7 @@ static void patch(u32 on) {
  * the one after.
  */
 static void on_show(struct rf_menu *c) {
+  asked = 1;
   gfx = (u8 *)c->args[0];
   if (!engaged) {
     /* The game's own frame, from the framebuffer its list was drawn into. */
@@ -717,8 +814,8 @@ static void on_show(struct rf_menu *c) {
  * The game's two clear lists differ in their first word, the framebuffer:
  * while this is on both name the one this frame's list goes in, whichever
  * the swap picks. With an in-between frame that's the framebuffer on screen,
- * which the in-between one replaces at the next vblank; without, it's the
- * other, as in the game's own turn about, so a frame is never drawn where
+ * which the in-between one replaces at the next vblank; without (it was too
+ * late), it's the other, as in the game's own turn about, so a frame is never drawn where
  * it can be seen.
  *
  * That leaves the game's buffers and the framebuffers out of step half the
@@ -726,11 +823,16 @@ static void on_show(struct rf_menu *c) {
  * clear lists get the two framebuffers back in whichever order has the game
  * draw into the one that isn't on screen, and if that's not the game's, the
  * show is still made from here (`flip`).
+ *
+ * While a movie plays (the title's, left alone) the game doesn't show its own
+ * frames: the movie puts its pictures on screen itself. This stands aside
+ * then too, with the clear lists as the disc has them.
  */
 static void on_swap(struct rf_menu *c) {
   u32 *clears = (u32 *)rf_frames60_clears;
   gfx = (u8 *)c->args[0];
-  const u32 was = engaged;
+  const u32 was = engaged, movie = !asked;
+  asked = 0;
   engaged = 0;
   between = 0;
   frame++;
@@ -738,8 +840,9 @@ static void on_swap(struct rf_menu *c) {
   const u32 seen = viewed;
   viewed = 0;
   const u32 index = (*(u32 *)(gfx + GFX_INDEX) & 1) ^ 1; /* P's buffer, and the next list's */
-  if (!setting() || !known || dialog() || (rf_photo_looking && rf_photo_looking())) {
-    if (was) flip = (u8)(index ^ shown ^ 1);
+  if (!setting() || !known || movie || dialog() || (rf_photo_looking && rf_photo_looking())) {
+    if (movie) flip = 0;
+    else if (was) flip = (u8)(index ^ shown ^ 1);
     if (put(clears, first[flip]) | put(clears + CLEAR_WORDS, first[flip ^ 1])) written(0);
     patch(0);
     return;
@@ -752,12 +855,19 @@ static void on_swap(struct rf_menu *c) {
   u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
   walk((u32 *)list, l, seen);
   total = jumped = moved = 0;
-  if (p->frame + 1 == frame && !p->over && !l->over) {
+  if (p->frame + 1 == frame && !p->over && !l->over && !p->own && !l->own) {
     blend(p, l);
     zoom(p, l);
   }
-  /* Nothing moved: no frame to add. Too much jumped: a cut, which has no in-between. */
-  if ((moved || zoomed) && jumped * 4 <= total) {
+  /* Too much jumped: a cut, which has nothing halfway. */
+  if (jumped * 4 > total) restore();
+  /*
+   * With nothing halfway (a cut, a still screen, a list past what's kept),
+   * the frame added is L itself, a vblank early. It's still added: an
+   * emulator counts the frames that are drawn, and one that comes and goes
+   * reads as 60 dropping to 30.
+   */
+  if (!l->own) {
     clears[0] = first[other];
     written(0);
     /*
@@ -794,11 +904,11 @@ static void call(u8 *arg) {
  * game's code and its clear lists are as the last one left them. So what the
  * game had is taken from the disc, and what's on screen from the clear
  * lists: both naming one framebuffer, this frame's list is drawn into it
- * and shown from here; the two changed about, `flip`.
+ * and shown from here; the two changed about, `flip`. It's read at boot too,
+ * for the title and Load Game, where there's no menu to put the setting in.
  */
 void rf_frames60_init(u32 reason, u8 *save) {
   const u32 *clears = (const u32 *)rf_frames60_clears;
-  (void)reason;
   (void)save;
   first[0] = (u32)rf_frames60_first;
   first[1] = (u32)rf_frames60_second;
@@ -814,5 +924,5 @@ void rf_frames60_init(u32 reason, u8 *save) {
     flip = clears[0] == first[1];
   }
   rf_on(RF_HOOK_MENU, call);
-  if (rf_add_setting) rf_add_setting(&frames60_setting);
+  if (reason != RF_BOOT && rf_add_setting) rf_add_setting(&frames60_setting);
 }

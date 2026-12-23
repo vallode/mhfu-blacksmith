@@ -28,7 +28,6 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 #define ATTACK 0x380  /* f32, rewritten at spawn and at rage start and end */
 /* What it's doing: its move's group, its body's motion, and its AI's "think now" flag. */
 #define IDLE_MOTION 1001   /* record 1: every species' looping idle (except siege) */
-#define RAGE_SPEED 0x4b0   /* f32: animation speed multiplier (1.0 normal, >1.0 enraged) */
 #define THINK 0x4b5        /* u8: the AI picks its next move the next frame */
 /* Its body's first animation channel: the frame it's at (f32, two a game frame). */
 #define MOTION_FRAME 0x90
@@ -180,7 +179,7 @@ static int in_tail(const u8 *m, u32 bonus) {
     if (r > record) return 0;
     u32 start = (u32)(entries[k] >> 8) * 4;
     if (start == 0) return 2;
-    u32 rage = speed_pct(*(const u32 *)(m + RAGE_SPEED));
+    u32 rage = speed_pct(*(const u32 *)(m + MONSTER_RATE));
     return whole(*(const u32 *)(m + MOTION_FRAME)) * 10000 >= start * (100 + bonus) * rage ? 1 : 0;
   }
   return 0;
