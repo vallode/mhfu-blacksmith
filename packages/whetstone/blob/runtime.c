@@ -280,7 +280,10 @@ static void town_pad(u8 *p) {
   town_try();
 }
 
-void rf_init(u32 reason, u8 *save, u8 *blob) {
+/* In the loader's status words, from rf_init once a save has loaded: RF_KEPT_* (rf.h). */
+u32 *rf_kept;
+
+void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept) {
   /*
    * The game's calls reach the hooks from here on, with nothing registered until a save is
    * loaded, but Swap × and ○'s pad callback, which the title's menus need and which follows the
@@ -295,6 +298,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
     return;
   }
   blob_header = blob;
+  rf_kept = kept;
   for (u32 k = 0; k < HOOK_SLOTS; k++) hooks[k] = 0;
   for (u32 k = 0; k < HIT_TAKEN; k++) hit_taken[k] = hit_elsewhere[k] = 0;
   town_loaded = town_tries = 0;

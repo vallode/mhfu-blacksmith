@@ -210,6 +210,7 @@ test("after a save load the loader copies the save, then loads the blob and runs
   assert.equal(status(STATUS.reason), REASON.saveLoaded);
   assert.equal(status(STATUS.open), 3);
   assert.equal(status(STATUS.read), blob.image.length);
+  cpu.setU32(loader.status + STATUS.kept, 5);
 
   // Loading again reads the blob again, its data as the file has it.
   cpu.calls.length = 0;
@@ -217,6 +218,7 @@ test("after a save load the loader copies the save, then loads the blob and runs
   assert.equal(cpu.u32(SAVE + ZENNY), 8526 + 1000);
   assert.equal(nativeCalls(cpu).length, 6);
   assert.equal(status(STATUS.runs), 2);
+  assert.equal(status(STATUS.kept), 5, "the blob's own word is left alone");
 });
 
 test("callee-saved registers and the stack survive the loader", () => {
@@ -238,6 +240,7 @@ test("rf_init may use the O32 argument area in the loader's frame", () => {
   cpu.native.set(blob.image.readUInt32LE(HEADER.init), (c) => {
     const sp = c.reg[29]! >>> 0;
     for (let k = 0; k < 16; k += 4) c.setU32(sp + k, 0xdeadbeef);
+    assert.equal(c.reg[7]! >>> 0, loader.status + STATUS.kept, "$a3: the blob's own word");
     ran = true;
     return 0;
   });
@@ -591,7 +594,7 @@ test("the cave holds the loader alone, whatever the hooks", () => {
     ...{ saveStruct: 0x09999c60, blob: BLOB, room: 0x60000, build: 1 },
     ...{ bootSetup: 0x08898590, memcpy: 0x08800000, memset: 0x08800010, imports },
   }).code.length;
-  assert.equal(words, 86);
+  assert.equal(words, 88);
   assert.equal(space.freeCaveWords, 276);
 });
 

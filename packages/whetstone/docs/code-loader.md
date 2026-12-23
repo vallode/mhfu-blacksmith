@@ -314,7 +314,7 @@ A file inside DATA.BIN would need the game's decrypting, asynchronous
 reader. A loose file reads with plain synchronous calls the EBOOT already
 imports: it opens `disc0:/PSP_GAME/USRDIR/DATA.BIN` itself.
 
-The loader takes 86 cave words, path, status and the three entries included.
+The loader takes 88 cave words, path, status and the three entries included.
 Each entry puts the game's function in `$t9` and the reason in `$t8` and
 branches to one body, which makes the game's call and then, in the same
 frame, loads:
@@ -328,8 +328,8 @@ frame, loads:
    DATA.BIN: without the blob the hooked calls have nowhere to go. A disc
    whose `WHTSTN.BIN` was taken away or swapped stays on a black screen.
 3. `sceKernelDcacheWritebackAll`, `sceKernelIcacheInvalidateAll`.
-4. It calls `rf_init(reason, save, blob)`, where `reason` is 0 for a save
-   load, 1 for a new game and 2 for boot.
+4. It calls `rf_init(reason, save, blob, kept)`, where `reason` is 0 for a save
+   load, 1 for a new game and 2 for boot, and `kept` is below.
 
 **Nothing runs the blob while it's read.** A save load reads it over itself,
 and `sceIoRead` writes the start of the file before the rest. But the four
@@ -340,10 +340,13 @@ threads reaches a hooked call (checked on EU and FUC from each
 decoders, the save's checksums, the exit check, the priority changer, the
 download, Wake-on-LAN and JPEG ones, and the movie player's.
 
-Four status words after the path (`STATUS`; the build log prints their
+Five status words after the path (`STATUS`; the build log prints their
 address) record how many times the loader ran, the last reason, and what
 `sceIoOpen` and `sceIoRead` returned (−1 before a read). A savestate shows
-from them when it last ran and why a blob didn't load.
+from them when it last ran and why a blob didn't load. The fifth, `kept`, is
+the blob's (`rf_kept`, `blob/rf.h`): every static is wiped when a save load
+reads the blob in anew, and this word isn't, so it's for what must last until
+the game closes.
 
 The stubs are found by NID through the module info (the first program
 header's `p_paddr`). This EBOOT's `sceIoClose` NID is 0x810C4BC3.

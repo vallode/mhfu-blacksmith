@@ -46,6 +46,36 @@ to Yes, and set a nickname. PPSSPP greys the relay setting out while a game
 runs. It's saved per game too: a game with its own config (a gear on its icon)
 needs it set in that game's Game Settings, not the main ones.
 
+## The disc's own setup
+
+A disc can do the above itself (`blob/ppsspp-setup.c`). When Online is turned
+on with PPSSPP's networking off, on another server (REFUSED) or with no relay
+(NO RELAY), a window asks to set PPSSPP up. On Yes it writes the three settings
+to `ms0:/PSP/SYSTEM/WHST00001_ppsspp.ini`, PPSSPP's settings for this game
+alone, which it reads as the game next starts. The row says RESTART until then.
+Networking is read from the PSP's wireless switch, which PPSSPP answers with
+its setting. A server that's down isn't a missing setting: that stays RETRYING.
+
+- PPSSPP takes a game's buttons and post-processing shaders from its own file
+  alone once it has one, defaults and none if they aren't in it. So the disc
+  copies `[ControlMapping]` from `controls.ini`, and `[PostShaderSetting]` and
+  `[PostShaderList]` from `ppsspp.ini`.
+- Nothing is offered where the game already has a file: PPSSPP writes its own
+  settings over it as the game closes. Nor where `ppsspp.ini` has all three
+  already, as something else is wrong then (a blocked port, say), nor without
+  a `ppsspp.ini`, as on a PSP.
+- That they're written is kept in the loader's `kept` word
+  ([Reading the file](code-loader.md#reading-the-file)), so RESTART lasts when
+  another save is loaded, and goes when the game closes.
+- The game has no call to remove a file, so a write that fails leaves an empty
+  `WHST00001_ppsspp.new`, which the next try writes over.
+- From then on Whetstone's settings are its own: PPSSPP writes them all to the
+  file, and later changes to the main settings don't reach the game. The window
+  says so.
+- PPSSPPHeadless doesn't read a game's settings file, and turns networking on
+  itself. To see the prompt there, pass an `--appendconfig` with
+  `EnableWlan = False`; to see the file work, use the app.
+
 ## Finding other players
 
 `whetstone.vallode.com/link` redirects to the Whetstone Discord
