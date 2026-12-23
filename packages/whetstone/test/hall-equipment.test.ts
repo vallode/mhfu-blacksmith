@@ -270,6 +270,8 @@ const GEAR = 0x2c;
 const GEAR_BYTES = 0x4c;
 const CHARACTER_GEAR = SAVE + 0x4a0 + 0x1c;
 const MEMBER = (list: number, m: number) => NET + list + m * 0xc8;
+/** The record the local hunter joined with, as the net manager keeps it (its +0x10 on at +0x38). */
+const JOINED_WITH = NET + 0x28;
 const OWN_ID = [1, 2, 3, 4, 5, 6, 7, 8];
 const THEIR_ID = [9, 10, 11, 12, 13, 14, 15, 16];
 const OWN_MAC = [0, 2, 3, 4, 5, 6];
@@ -341,6 +343,8 @@ function hall({ theirId = THEIR_ID } = {}) {
       cpu.write(MEMBER(list, m) + 0x10 + GEAR, OLD);
     });
   }
+  OWN_ID.forEach((v, k) => cpu.setU8(JOINED_WITH + 0x81 + k, v));
+  cpu.write(JOINED_WITH + GEAR, OLD);
   const created: number[][] = [];
   cpu.native.set(SYNC.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
   cpu.native.set(SYNC.rf_net_pdp_create, () => {
@@ -441,6 +445,51 @@ test("hall sync: a change in the hall goes into the own record and members, said
   assert.equal(h.sent.length, 6, "said again every 15 frames until answered");
   h.frames(15);
   assert.equal(h.sent.length, 7);
+});
+
+test("hall sync: a change the game has already put into the record still reaches the members and is said", () => {
+  // Quick equipment change: the rebuild's fill of the record is done before the pad hook's next frame.
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.cpu.write(RECORD(1) + GEAR, NEW);
+  h.frames(1);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
+  assert.deepEqual(h.member(0x57c, 1), OLD, "the other's are theirs");
+  assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: SHARED_PORT, data: packet(OWN_ID, NEW) }]);
+  h.frames(4);
+  assert.equal(h.sent.length, 5, "the burst");
+  // Unchanged after that: only until it's answered.
+  h.inbox.push({ data: packet(THEIR_ID, NEW, ACK) });
+  h.frames(1);
+  h.sent.length = 0;
+  h.frames(60);
+  assert.equal(h.sent.length, 0);
+});
+
+test("hall sync: the game's copy of the record joined with doesn't bring the old equipment back", () => {
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  // The game's refill of the list: the own member from the record joined with.
+  assert.deepEqual(h.gearAt(JOINED_WITH), NEW);
+  h.cpu.write(MEMBER(0x57c, 0) + 0x20, h.cpu.bytes(JOINED_WITH + 0x10, 0x7c));
+  assert.deepEqual(h.member(0x57c, 0), NEW);
+  // A member that's old again with the record already new is put right the next frame.
+  h.cpu.write(MEMBER(0x57c, 0) + 0x10 + GEAR, OLD);
+  h.frames(1);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x57c, 1)], [NEW, OLD]);
+});
+
+test("hall sync: a joined-with record under another hunter ID, or no net manager, is left alone", () => {
+  const h = hall();
+  h.cpu.setU8(JOINED_WITH + 0x81, 0x77);
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  assert.deepEqual([h.gearAt(JOINED_WITH), h.member(0x57c, 0)], [OLD, NEW]);
+  h.cpu.setU32(SYNC.rf_hall_sync_net, 0);
+  h.cpu.write(CHARACTER_GEAR, OLD);
+  h.frames(1); // strict: a write through 0 would throw
+  assert.deepEqual([h.gearAt(RECORD(1)), h.member(0x57c, 0)], [OLD, NEW]);
 });
 
 test("hall sync: said until every hunter in the hall answers for the equipment as it is", () => {

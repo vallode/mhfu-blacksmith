@@ -33,21 +33,28 @@ static void menu(u8 *arg) {
 }
 
 /*
- * Equipment changed in an online hall. The game sends a hunter's record (the
- * players table's, +0x10 to +0x8B) only when they join a Gathering Hall, and
- * a quest takes its records from the net manager's member lists, where each
- * member's record is kept as sent. A change in the hall (Change Equipment
- * here, or the hall's smithy improving what's worn) reaches the save and the
- * town's hunter, but not the hunter's own record or anybody's lists, so the
- * quest's hunter was built from the old record: an old Long Sword's class
+ * Equipment changed in an online hall. The game puts a hunter's record (the
+ * players table's, +0x10 to +0x8B) into the net manager's member lists only
+ * when they join a Gathering Hall, and what it sends the others is that
+ * member's record, so a quest, which takes its records from the lists, has
+ * everyone's as they joined. A change in the hall (Change Equipment here, or
+ * the hall's smithy improving what's worn) reaches the save, the town's hunter
+ * and, as the town's rebuild of them ends, the hunter's own record, but
+ * nobody's lists: the quest's hunter was built with an old Long Sword's class
  * (spirit gauge, sharpness) with the new Heavy Bowgun's model, and the
  * others' games kept the old weapon too.
  *
- * So while online, each frame in the hall the local hunter's record is
- * checked against the save. Its equipment (record +0x2C to +0x77) is the
- * save character's +0x1C to +0x67 byte for byte, as the game's own fill of
- * record 0 copies it (EU 0x08852A60). When they differ, the save's goes into
- * the record and into the hunter's members in the lists, and is said on
+ * So while online, each frame in the hall the save's equipment (the
+ * character's +0x1C to +0x67, which a record has at +0x2C to +0x77 byte for
+ * byte, as the game's own fill of record 0 copies it, EU 0x08852A60) goes
+ * into the local hunter's record, their members in the lists, and the net
+ * manager's copy of the record they joined with (NET_JOIN_RECORD), which the
+ * game puts over their member when a join's member list arrives (EU
+ * 0x0889A444). When any of them had other equipment, it's a change: the
+ * record alone can't tell, as the rebuild often fills it before this sees the
+ * save's change. The other hunters' members in that arriving list aren't old
+ * either: once a second the game sends its own member's record again (EU
+ * 0x0889D6EC), and a list is made from the last one sent. A change is said on
  * the features' shared socket (net-share.c), as the Wardrobe says looks: broadcast,
  * NET_PORT_SHARED, the record's hunter ID and the equipment, BURST frames in a
  * row and then every RETRY_EVERY frames until every hunter in the hall has
@@ -147,8 +154,11 @@ static int in_lobby(const u8 *u) {
 /* Off line: what was due to be said or redrawn goes. */
 static void forget(void) { respawn = burst = 0; }
 
-/* The equipment into every member with this MAC sent with this hunter ID; how many there are. */
-static u32 into_members(const u8 *mac, const u8 *id, const u8 *gear) {
+/*
+ * The equipment into every member with this MAC sent with this hunter ID; how
+ * many there are. `*changed` is set if one had other equipment.
+ */
+static u32 into_members(const u8 *mac, const u8 *id, const u8 *gear, int *changed) {
   u8 *net = *rf_hall_sync_net;
   u32 found = 0;
   for (u32 l = 0; net && l < sizeof member_lists / sizeof *member_lists; l++) {
@@ -156,12 +166,22 @@ static u32 into_members(const u8 *mac, const u8 *id, const u8 *gear) {
       u8 *member = net + member_lists[l] + m * NET_MEMBER_BYTES;
       u8 *record = member + NET_MEMBER_RECORD;
       if (rf_same(member, mac, MAC_BYTES) && rf_same(record + PLAYER_ID, id, PLAYER_ID_BYTES)) {
-        put(record + GEAR, gear, GEAR_BYTES);
+        *changed |= put(record + GEAR, gear, GEAR_BYTES);
         found++;
       }
     }
   }
   return found;
+}
+
+/* The own equipment into the record, the members and the join's copy; whether any had other equipment. */
+static int into_own(u8 *record, const u8 *gear) {
+  u8 *net = *rf_hall_sync_net;
+  int changed = put(record + GEAR, gear, GEAR_BYTES);
+  into_members(rf_net_own_mac, record + PLAYER_ID, gear, &changed);
+  if (net && rf_same(net + NET_JOIN_RECORD + PLAYER_ID, record + PLAYER_ID, PLAYER_ID_BYTES))
+    changed |= put(net + NET_JOIN_RECORD + GEAR, gear, GEAR_BYTES);
+  return changed;
 }
 
 /* Whether some other hunter in the hall hasn't answered for the own equipment as it is. */
@@ -207,7 +227,8 @@ static void answer(const u8 *mac, u32 own, const u8 *gear) {
 static void hear(const u8 *mac, const struct gear_packet *in) {
   if (!valid(in->gear)) return;
   const u32 own = save[SAVE_HUNTER];
-  if (into_members(mac, in->id, in->gear)) answer(mac, own, in->gear);
+  int changed = 0;
+  if (into_members(mac, in->id, in->gear, &changed)) answer(mac, own, in->gear);
   const u8 *me = unit(own);
   if (me && !in_lobby(me)) return;
   for (u32 n = 0; n < PLAYERS_COUNT; n++) {
@@ -257,8 +278,7 @@ static void gear_online(u8 *ctrl) {
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= record[PLAYER_ID + k];
   if (known && in_lobby(unit(own))) {
     const u8 *gear = save + SAVE_FILE + CHARACTER_GEAR;
-    if (put(record + GEAR, gear, GEAR_BYTES)) {
-      into_members(rf_net_own_mac, record + PLAYER_ID, gear);
+    if (into_own(record, gear)) {
       rf_zero(answered, sizeof answered);
       burst = BURST;
     }
