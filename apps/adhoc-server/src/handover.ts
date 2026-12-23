@@ -42,10 +42,13 @@ import { renameSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
 import type { HubState } from "./hub.js";
+import type { DaysState } from "./days.js";
+import type { LatencyState } from "./latency.js";
 import type { LinkerState } from "./link.js";
 import type { LogState } from "./logbook.js";
 import type { MonitorState } from "./monitor.js";
 import type { PactsState } from "./pacts.js";
+import type { RecordsState } from "./records.js";
 import type { ReleasesState } from "./releases.js";
 import type { SoulsState } from "./souls.js";
 import type { TrackerState } from "./stats.js";
@@ -77,6 +80,9 @@ export interface PartStates {
   monitor: MonitorState;
   releases: ReleasesState;
   log: LogState;
+  days: DaysState;
+  latency: LatencyState;
+  records: RecordsState;
 }
 export type PartName = keyof PartStates;
 /**

@@ -71,6 +71,9 @@ function server(clock: { now: number }, store = new MemoryStore()) {
     tracker: undefined,
     monitor: undefined,
     releases: undefined,
+    days: undefined,
+    latency: undefined,
+    records: undefined,
   };
   return { pacts, souls, linker, parts };
 }
