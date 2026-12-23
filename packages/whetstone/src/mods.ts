@@ -717,6 +717,23 @@ const EARLY_MODS: readonly StaticMod[] = [
           : "the EBOOT wasn't loaded",
       ),
   },
+  // DATA.BIN stored plain, read without its cipher: before the blob's features, as the village
+  // ghosts' table tells the blob whether to decipher what it reads (`Edits.plainDataBin`).
+  {
+    on: ({ settings }) => !!settings["boot.fastLoads"],
+    apply: ({ game, edits }) =>
+      plainDataReport(
+        game.eboot
+          ? patchPlainData(
+              game.eboot,
+              game.region,
+              isFuComplete(game.eboot),
+              game.dataBin.encrypted,
+              edits,
+            )
+          : { applied: false, why: "the EBOOT wasn't loaded" },
+      ),
+  },
 ];
 
 /** The patches every disc gets, after the code loader. */
@@ -755,22 +772,6 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
     apply: ({ game, edits }) =>
       saveFolderReport(
         game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
-      ),
-  },
-  // DATA.BIN stored plain, read without its cipher.
-  {
-    on: ({ settings }) => !!settings["boot.fastLoads"],
-    apply: ({ game, edits }) =>
-      plainDataReport(
-        game.eboot
-          ? patchPlainData(
-              game.eboot,
-              game.region,
-              isFuComplete(game.eboot),
-              game.dataBin.encrypted,
-              edits,
-            )
-          : { applied: false, why: "the EBOOT wasn't loaded" },
       ),
   },
   // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.
