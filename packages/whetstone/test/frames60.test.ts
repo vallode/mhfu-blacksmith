@@ -721,6 +721,43 @@ test("models that share a tag pair by where the camera's move says each was", ()
   assert.deepEqual(blind.drawn.at(-1)!.placed, [55, 0, -500]);
 });
 
+test("scenery coming into view as the camera turns isn't drawn halfway to another piece", () => {
+  // The Volcano's lava: pieces of one mesh under one tag. The camera moves 20 between two frames.
+  const scenery = (xs: number[], mesh?: number) => xs.map((x) => model(7, x, { mesh }));
+  const between = (was: readonly Draw[], now: readonly Draw[], see: number) => {
+    const w = world();
+    walk(w, 0, 2);
+    w.frame([hunter(20), ...was], { camera: 0 });
+    w.frame([hunter(30), ...now], { camera: 20, see });
+    return w.drawn.at(-1)!.placed;
+  };
+  // The piece at 0 goes out of view and one at 330 comes in, listed before the piece at 420, which was at 400.
+  const turned = [scenery([0, 400]), scenery([330, 420])] as const;
+  assert.deepEqual(between(...turned, 0), [320, 0, -500], "the new piece moves with the camera");
+  assert.deepEqual(between(...turned, 1), [410, 0, -500], "the other keeps its own");
+  // Nor one far from any piece, nor one near the piece going out: neither is the same piece.
+  assert.deepEqual(between(scenery([0, 600]), scenery([330, 620]), 0), [320, 0, -500]);
+  assert.deepEqual(between(scenery([0, 400]), scenery([80, 420]), 0), [70, 0, -500]);
+  // Far from the camera a matrix's place is rounded by more than a few units, and still stood still.
+  assert.deepEqual(between(scenery([0, 1_000_000]), scenery([330, 1_000_020]), 0), [320, 0, -500]);
+
+  // What moves under a shared tag pairs as ever, however far, after what stood still: with nothing of its
+  // mesh still, or with only another mesh still.
+  assert.deepEqual(between(scenery([0, 1000]), scenery([170, 1130]), 0), [85, 0, -500]);
+  assert.deepEqual(between(scenery([0, 1000]), scenery([170, 1130]), 1), [1065, 0, -500]);
+  const mixed = [
+    [...scenery([0], 0x200), ...scenery([400])],
+    [...scenery([170], 0x200), ...scenery([420])],
+  ] as const;
+  assert.deepEqual(between(...mixed, 0), [85, 0, -500]);
+
+  // With no camera to go by, nothing is known to have stood still: the nearest to where each is now.
+  const blind = world();
+  blind.frame(scenery([0, 400]));
+  blind.frame(scenery([330, 400]), { see: 0 });
+  assert.deepEqual(blind.drawn.at(-1)!.placed, [365, 0, -500]);
+});
+
 test("models that share a tag pair by where each was, not by what they draw", () => {
   // The Felyne Kitchen's chicks: one tag, scaled thousands of times, each drawing one of a few meshes as it
   // moves, and squashing. The first turns a little and takes up the mesh the second draws.

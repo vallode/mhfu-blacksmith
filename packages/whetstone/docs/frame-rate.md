@@ -75,8 +75,17 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   chicks are why: they share a tag, their world matrices are scaled about
   5,000 times and squash as they move, and each draws one of a few meshes in
   turn, so a chick that took up another's mesh was paired with that one, up
-  to 600 units off, and drawn halfway there. The pair's world matrix and each
-  draw's bone matrices are written halfway.
+  to 600 units off, and drawn halfway there. With both view matrices known,
+  models whose tag several share pair in two rounds: first those within 2
+  units of where they'd have been (a little more far from the camera, as a
+  matrix's words are rounded), which is scenery that stood still, then the
+  rest. One of the rest that draws what a piece that stood still draws is new,
+  and gets no partner. The Volcano's lava is why (2026-12-23): as the camera
+  turned, a piece coming into view took a piece going out of it, or the
+  partner of a piece later in the list, and was drawn halfway there for a
+  frame, floating over the floor. What moves under a shared tag, as the chicks
+  do, still pairs with the nearest, however far. The pair's world matrix and
+  each draw's bone matrices are written halfway.
 - The list's projection matrix goes halfway as well. The camera zooms by it
   when the hunter talks to someone (its scale doubles over 15 frames, as the
   camera moves in), and a zoom left at the later frame's while the camera was
