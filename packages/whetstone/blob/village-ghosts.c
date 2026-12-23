@@ -1514,16 +1514,17 @@ struct copy {
   float t[3], ahead;
   u8 peer, sex, pose, far;
   u8 worn; /* drawn in its equipment: its place in `sets`, from 1 */
+  u16 apart; /* how far it is from the local hunter */
 };
 static struct copy copies[PEERS];
 /*
- * The nearest copies wear their players' equipment (ghost-gear.c) when its
+ * The copies nearest the local hunter wear their players' equipment (ghost-gear.c) when its
  * pieces are in the cache; a set is about 4,300 indices, a little more than
  * the whole bare mesh.
  */
 #define WORN_NEAR RF_GEAR_HUNTERS
 static struct rf_gear_set sets[WORN_NEAR];
-static u8 order[PEERS]; /* the copies, nearest first */
+static u8 order[PEERS]; /* the copies, nearest the camera first */
 
 /* Copy `c`'s world matrix: its heading, its place and the view, a model unit `scale` long. */
 static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale) {
@@ -1586,6 +1587,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   rf_ghost_box.frames++;
   /* The copies in view, nearest first. */
   u32 n = 0, seen = 0, behind = 0;
+  u8 beside[PEERS]; /* the copies, nearest the local hunter first */
   for (u32 k = 0; k < PEERS; k++) {
     if (!here(k) || !shown[k].known) continue;
     seen++;
@@ -1604,12 +1606,22 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     c->peer = (u8)k;
     c->sex = (u8)sex;
     c->pose = (u8)pose;
+    c->worn = 0;
+    const float ox = s->x - rf_ghost_box.self.x, oy = s->y - rf_ghost_box.self.y, oz = s->z - rf_ghost_box.self.z;
+    const float apart = root(ox * ox + oy * oy + oz * oz);
+    c->apart = apart < 65535.0f ? (u16)apart : 65535;
     u32 at = n;
     while (at && copies[order[at - 1]].ahead > c->ahead) {
       order[at] = order[at - 1];
       at--;
     }
-    order[at] = (u8)n++;
+    order[at] = (u8)n;
+    at = n;
+    while (at && copies[beside[at - 1]].apart > c->apart) {
+      beside[at] = beside[at - 1];
+      at--;
+    }
+    beside[at] = (u8)n++;
   }
   /*
    * Whole meshes for the nearest, far ones after, while the GE has time. A
@@ -1620,21 +1632,33 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   const u32 fixed = first + (tail_end - tail) + 128 + n * (COPY_WORDS + 8);
   const u32 room = (u32)(end - out) > fixed ? (u32)(end - out) - fixed : 0;
   rf_gear_begin(rf_ghost_box.frames);
+  /*
+   * Who the equipment's cache goes to when it can't hold everyone's: the
+   * hunters nearest the local one, wherever the camera is. By how far ahead
+   * of the camera they were, one at the view's edge took it from the one the
+   * player stood beside, and it changed hands as the camera turned.
+   */
+  for (u32 i = 0; i < n && i < WORN_NEAR; i++) {
+    struct copy *c = &copies[beside[i]];
+    /* A weapon says the peer's identity has come: every hunter has one. */
+    if (rf_ghost_box.gear[c->peer][0] == 1 &&
+        rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, c->apart, &sets[i])) {
+      c->worn = (u8)(i + 1);
+    }
+  }
   for (; drawn < n; drawn++) {
     struct copy *c = &copies[order[drawn]];
     const struct look *l = &looks[c->sex];
-    c->worn = 0;
-    /* A weapon says the peer's identity has come: every hunter has one. */
-    if (drawn < WORN_NEAR && rf_ghost_box.gear[c->peer][0] == 1) {
-      struct rf_gear_set *set = &sets[worn];
-      if (rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, c->ahead, set) &&
-          indices + set->indices <= INDEX_BUDGET && gear_words + set->words + COPY_WORDS <= room) {
-        c->worn = (u8)++worn;
+    if (c->worn) {
+      const struct rf_gear_set *set = &sets[c->worn - 1];
+      if (indices + set->indices <= INDEX_BUDGET && gear_words + set->words + COPY_WORDS <= room) {
+        worn++;
         c->far = 0;
         indices += set->indices;
         gear_words += set->words + COPY_WORDS;
         continue;
       }
+      c->worn = 0;
     }
     c->far = drawn >= FULL_NEAR || indices + l->full_indices > INDEX_BUDGET;
     u32 cost = c->far ? l->far_indices : l->full_indices;
