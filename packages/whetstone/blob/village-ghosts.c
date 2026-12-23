@@ -323,15 +323,11 @@ static const char product[] = RF_ONLINE_PRODUCT;
 /*
  * Frames without the server's answer, once it has answered, before joining
  * again: it answers every 4th state, at least every 60 frames (IDLE_EVERY).
+ * And without a first one before the row says NO RELAY: the server answers a
+ * session's first state at once, but the packets only reach it with PPSSPP's
+ * relay on (which Auto leaves off for a server typed in) and its port open.
  */
 #define SILENT 240
-/*
- * ... and without a first one, once it's on, before the row says NO RELAY: the
- * server answers a session's first state at once, but the packets only reach it
- * with PPSSPP's relay on (which Auto leaves off for a server typed in) and its
- * port open.
- */
-#define NO_RELAY_AFTER 240
 #define SCAN_WAIT 600      /* frames for the scan to end */
 #define JOIN_WAIT 600      /* frames for a NETCONF_JOIN, which takes 1.5 s to 2.5 s */
 #define AFTER_HALL 120     /* frames after the game goes offline before the net comes up again */
@@ -424,7 +420,7 @@ static u32 net_frames;
  * answers is that, and the net goes down and joins again, in the village
  * with no quest taken (on a quest it waits). One that never answers (an
  * older one) is never taken for gone, nor is one that didn't answer
- * MISSES sessions in a row after a silence (it's taken for older).
+ * MISSES sessions in a row after a silence (it's taken for older, and the row says NO RELAY).
  */
 #define MISSES 3
 static u32 misses = MISSES;
@@ -576,7 +572,7 @@ static void close_socket(void) {
 static const u8 beacon[6] = RF_BEACON_BSSID;
 u32 rf_ghost_online_now(void) { return rf_ghost_box.net == NET_ON && socket >= 0; }
 /* On, but nothing has come from the server: PPSSPP's relay is off, or its port is blocked. */
-u32 rf_ghost_no_relay(void) { return rf_ghost_online_now() && !answered_now && net_frames > NO_RELAY_AFTER; }
+u32 rf_ghost_no_relay(void) { return rf_ghost_online_now() && !answered_now && net_frames > SILENT; }
 u32 rf_ghost_to_beacon(const void *data, u32 size) {
   if (!rf_ghost_online_now()) return 0;
   rf_net_send(socket, beacon, NET_PORT_GHOSTS, data, size);

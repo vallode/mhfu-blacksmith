@@ -57,7 +57,7 @@ hunter, which in an online hall broke another hunter's model
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
 - **No relay.** The server answers a session's first state at once
-  (`GHA2`), so 8 seconds on (`NO_RELAY_AFTER`, 240 frames) with no answer
+  (`GHA2`), so 8 seconds on (`SILENT`, 240 frames) with no answer
   means that nothing gets through the relay: PPSSPP's relay mode is off, or
   port 27313 is blocked. The row then says NO RELAY, with help naming the
   setting, until an answer comes. Online stays on. The setting is

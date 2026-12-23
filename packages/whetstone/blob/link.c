@@ -119,6 +119,7 @@ static void prove(const u8 *nonce) {
 
 /* --- The window. --- */
 
+/* Past CHECKING it has ended: no buttons are taken or shown. */
 enum { CLOSED, ENTERING, CHECKING, DONE_LINKED, DONE_LOCKED, NO_ANSWER, NO_RELAY, OFFLINE };
 static u32 state;
 static u8 presses[PRESSES];
@@ -208,8 +209,7 @@ static void draw(u8 *hud, u8 *printer) {
   /* The slots, each two columns, two apart: 22 columns in the middle. */
   p = put(p, "              ");
   for (u32 k = 0; k < PRESSES; k++) {
-    if (state == DONE_LINKED || state == DONE_LOCKED || state == OFFLINE || state == NO_ANSWER ||
-        state == NO_RELAY)
+    if (state > CHECKING)
       p = put(p, "  ");
     else if (k < pressed)
       p = put(p, glyph(presses[k]));

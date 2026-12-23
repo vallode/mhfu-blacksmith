@@ -23,7 +23,6 @@ const NET_PHASE_DOWN = 2;
 const RETRY_FIRST = 150;
 const RETRY_MOST = 1800;
 const SILENT = 240;
-const NO_RELAY_AFTER = 240;
 const WOULD_BLOCK = 0x80410709;
 const HUB = [0x02, 0x57, 0x48, 0x53, 0x54, 0x00];
 const BEACON = [0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8];
@@ -240,7 +239,7 @@ test("on, but the server never answers: NO RELAY, with what to set, until it doe
   g.server.up = true;
   g.set(1);
   while (g.net() !== NET_ON) g.frames(1);
-  g.frames(NO_RELAY_AFTER);
+  g.frames(SILENT);
   assert.equal(g.noRelay(), false);
   assert.deepEqual(g.row(), { on: true, value: "ON" });
   assert.match(g.help(), /^Others online/);
@@ -272,7 +271,7 @@ test("the Online row's help fits its window: six lines of 26 letters", () => {
   const g = ghosts();
   g.server.up = true;
   g.set(1);
-  g.frames(10 + NO_RELAY_AFTER);
+  g.frames(10 + SILENT);
   g.row();
   const lines = g.help().split("\n");
   assert.ok(lines.length <= 6);
