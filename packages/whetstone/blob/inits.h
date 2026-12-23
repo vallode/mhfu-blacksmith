@@ -45,6 +45,8 @@ INIT(dung)
 INIT(roam)
 INIT(unknown_quests)
 INIT(poogie)
+/* Its calls (the town's NPCs') are its own: its place doesn't matter. */
+INIT(poogie_follow)
 INIT(key_quests)
 /* Load pacing takes the load step's call alone, so its place is free. */
 INIT(load_pacing)
