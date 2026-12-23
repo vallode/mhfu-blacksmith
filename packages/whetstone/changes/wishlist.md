@@ -1,0 +1,1 @@
+feature: Wishlist: pin up to 32 weapons, armor pieces and decorations with START at the smithy, sort and filter wishlisted gear there, check per-item or combined materials from the smithy or START menu, and see hunt pickup toasts and Quest Reward star marks.

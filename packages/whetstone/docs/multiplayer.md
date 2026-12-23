@@ -68,6 +68,14 @@ hunter, which in an online hall broke another hunter's model
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
   and waits for Back.
+- **Down on a village quest.** PPSSPP doesn't change its speed
+  (fast-forward) while the game is connected to an ad hoc group, unless its
+  own setting allows it. A village quest is played alone, so the session goes
+  down as the quest starts (`RF_LOAD_DEPART`), with a goodbye to the others,
+  and is joined again back in the village once no quest is taken. The row
+  stays on and says PAUSED meanwhile. The hall's quests are on the game's own
+  net and stay online. The server doesn't see a hunter on a village quest, so
+  that time isn't counted as online (live roles, leaderboards).
 - **Back after a session lost.** Whetstone's server answers every 4th
   state sent to its hub with a 4-byte `GHA2` from the hub
   (`apps/adhoc-server`'s `ALIVE_PACKET`), so at least every 60 frames at
@@ -76,7 +84,7 @@ hunter, which in an online hall broke another hunter's model
   hunters: a gone state goes out, in case only what comes in stopped, and
   the net goes down with the row still ON (JOINING) and joins again. The
   frames are counted in the village with no quest taken only, as joining
-  waits for it: on a quest, or with one taken, the net stays as it is. This is for PPSSPP back from
+  waits for it: with one taken, the net stays as it is until the quest starts. This is for PPSSPP back from
   Android's background: the server has logged the player out (after 3
   minutes of silence, or the connection was cut), and PPSSPP neither logs
   in again by itself nor tells the game; it opens the relay socket again,
