@@ -323,6 +323,9 @@ static const char product[] = RF_ONLINE_PRODUCT;
 /*
  * Frames without the server's answer, once it has answered, before joining
  * again: it answers every 4th state, at least every 60 frames (IDLE_EVERY).
+ * And without a first one before the row says NO RELAY: the server answers a
+ * session's first state at once, but the packets only reach it with PPSSPP's
+ * relay on (which Auto leaves off for a server typed in) and its port open.
  */
 #define SILENT 240
 #define SCAN_WAIT 600      /* frames for the scan to end */
@@ -417,7 +420,7 @@ static u32 net_frames;
  * answers is that, and the net goes down and joins again, in the village
  * with no quest taken (on a quest it waits). One that never answers (an
  * older one) is never taken for gone, nor is one that didn't answer
- * MISSES sessions in a row after a silence (it's taken for older).
+ * MISSES sessions in a row after a silence (it's taken for older, and the row says NO RELAY).
  */
 #define MISSES 3
 static u32 misses = MISSES;
@@ -568,6 +571,8 @@ static void close_socket(void) {
 /* For link.c: whether the net is on, and its packets to the beacon. */
 static const u8 beacon[6] = RF_BEACON_BSSID;
 u32 rf_ghost_online_now(void) { return rf_ghost_box.net == NET_ON && socket >= 0; }
+/* On, but nothing has come from the server: PPSSPP's relay is off, or its port is blocked. */
+u32 rf_ghost_no_relay(void) { return rf_ghost_online_now() && !answered_now && net_frames > SILENT; }
 u32 rf_ghost_to_beacon(const void *data, u32 size) {
   if (!rf_ghost_online_now()) return 0;
   rf_net_send(socket, beacon, NET_PORT_GHOSTS, data, size);
@@ -1080,7 +1085,8 @@ static void network(u32 town) {
 /*
  * The row: OFF, or ON as JOINING until the net's up, and after it went down
  * by itself, REFUSED until it's set again, or RETRYING until it's up again;
- * PAUSED on a village quest; with help saying what to do.
+ * PAUSED on a village quest; NO RELAY while it's on and hears nothing from the
+ * server; with help saying what to do.
  */
 static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
@@ -1088,6 +1094,7 @@ static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set i
 static const char help_wait[] = "Joins in the village, with\nno quest taken.";
 static const char help_quest[] = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
 static const char help_failed[] = "Couldn't connect; trying\nagain by itself. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
+static const char help_relay[] = "No answer by relay. Close\nthe game, then in PPSSPP's\nNetworking settings set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
 #define ONLINE_AT 15 /* the counts' places in help_on */
@@ -1123,14 +1130,17 @@ static struct rf_setting setting = {
 };
 static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
+  const u32 no_relay = rf_ghost_no_relay();
   values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
               : trouble == FAILED   ? "RETRYING"
+              : no_relay            ? "NO RELAY"
               : net == NET_ON || hall_online ? "ON"
               : departed             ? "PAUSED"
                                     : "JOINING";
   if (net == NET_ON) count_help();
   setting.help = trouble == BAD_SERVER ? help_bad
                  : trouble == FAILED   ? help_failed
+                 : no_relay && rf_ghost_box.want ? help_relay
                  : net == NET_ON && rf_ghost_box.want ? help_on
                  : departed && rf_ghost_box.want && !hall_online ? help_quest
                  : net != NET_ON && rf_ghost_box.want && (!town_now || hall_online) ? help_wait
