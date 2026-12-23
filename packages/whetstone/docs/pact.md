@@ -247,11 +247,12 @@ nor with Unseen, where being noticed fails the quest before it drains.
 ### Winded and Exhausted
 
 Winded (weight 1) halves the hunter's stamina recovery, and the Exhausted
-jackpot stops it, while a large monster sees the hunter: one alive and not
+jackpot cuts it to a fifth (80% less), while a large monster sees the
+hunter, so getting to it costs nothing. Seen is one alive and not
 captured whose engagement bits (`+0x503`) have the hunter's, as Unseen
 reads them, or a siege monster in the hunter's area (whether one ever
 engages a hunter isn't known). The bar keeps its length, so a roll, a
-sprint or a guard still costs what it does; the stamina comes back once
+sprint or a guard still costs what it does; the recovery comes back once
 the monster loses the hunter, a few frames after, and an Energy Drink's or
 a rest's gain is the game's as ever. Both need a large monster, and only
 one comes in a window.
@@ -264,8 +265,9 @@ stamina where it is, calls `stamina_add(hunter, 2)` (EU 0x09A6A1D0; US
 second. There are seven calls, one for each branch of the state; the block
 ends with the run's drain, `stamina_use(hunter, -1)` (EU 0x09A6A270). The
 pact takes the seven through hook 8 (`src/patches/pact-rest.ts`): while
-the hunter is seen, Exhausted answers each without calling the game, and
-Winded calls it with half the gain. The other gains are other calls, which
+the hunter is seen, Winded calls it with half the gain and Exhausted with
+a fifth, each keeping what's left of a point for the next call (the game's
+2 a frame becomes 1 a frame, and 2 every five frames). The other gains are other calls, which
 it leaves alone. Where the block isn't found, neither is offered.
 
 They were first caps on the bar (half, and a quarter, of its length at the
@@ -317,7 +319,13 @@ START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
 quest's HUD is set up; the same offsets on every disc). It's set every frame
 from the moment the window closes until the quest is over, so the Options
 can't turn it back on; then it's put back as it was, for the game's banner,
-the carving time and the rewards, and as a quest left before then is. What
+the carving time and the rewards, and as a quest left before then is. The
+game leaves `+0x5DB` 0, so the HUD on, while the hunter holds L to pick an
+item (hunter `+0x614` bit 0), whatever the switch says; so Blind also sets
+`+0x5DB` itself, through hook 8 on the call the update makes right after
+(EU 0x0883F5B8), before it draws anything. Picking an item with L still
+works, unseen. The supply box's window isn't part of the HUD, and still
+shows and works. What
 the blob draws with the gauges (hook 1: the monsters' health, damage
 numbers, the pacts' own strips) goes with them, as the game skips that hook
 while the HUD is off. The START menu still works, Options too, but for
@@ -408,8 +416,8 @@ Rank (hunters there bring their own loadout), nor where the box holds only key i
 the game hands out supplies later (header +0x46, SupplyCond) and the box
 holds a key item, since moving it up the list could change which part
 comes later. The blade pacts (Dull and Brittle
-blade, and Broken blade below) are only for a Blademaster, and never two
-in a window.
+blade, and the Clean cuts jackpot below) are only for a Blademaster, and
+Dull and Brittle never come together.
 
 The gathering pacts are offered on a delivery whose map
 has gathering points (their items are what it pays, "Rewards" below). The
@@ -434,18 +442,18 @@ Master Surveyor reads the same), and Quota reads them there:
   pouch does; a strip with the item's icon says so.
   Each penalty's weight picks its reward:
 
-| Weight | Rewards                                                       |
-| ------ | ------------------------------------------------------------- |
-| 1      | zenny (half), quest rewards +1, 3 to 10 of a common item      |
-| 2      | zenny (as much), quest rewards +2, 2 to 5 of an uncommon item |
-| 3      | zenny (twice), quest rewards +3, 1 to 3 of a rare item        |
+| Weight | Rewards                                                   |
+| ------ | --------------------------------------------------------- |
+| 1      | zenny (40%), quest rewards +1, 3 to 10 of a common item   |
+| 2      | zenny (80%), quest rewards +2, 2 to 5 of an uncommon item |
+| 3      | zenny (160%), quest rewards +3, 1 to 3 of a rare item     |
 
 Zenny is a set amount for the quest's rank and stars (`rank_pay`), about
 what its quests of those stars pay, so a gathering quest that pays 12z and a
-hunt that pays 60000z of the same stars pay alike. Weight 2 pays it, weight 1
-half, weight 3 twice. The window shows the amount:
+hunt that pays 60000z of the same stars pay alike. Weight 1 pays 40% of it,
+weight 2 80%, weight 3 160%. The window shows the amount:
 
-| Rank | Stars: weight 2 pays                                 |
+| Rank | Stars: the rank's pay                                |
 | ---- | ---------------------------------------------------- |
 | Low  | 1★ 1000, 2★ 1500, 3★ 2000, 4★ 3000, 5★ 4500, 6★ 6000 |
 | High | 6★ 5000, 7★ 7500, 8★ 10000, 9★ 12000                 |
@@ -453,7 +461,7 @@ half, weight 3 twice. The window shows the amount:
 
 A quest of no rank (the Training School, Treasure Hunting, Subjugation
 Training and the Challenge quests) pays a share of its own pay instead:
-half, all or twice it.
+40%, 80% or 160% of it.
 
 A piece of equipment is worth several hunts' materials, so it's rolled for
 first, at odds of its own (`piece_percent`), by the penalty's own weight,
@@ -490,18 +498,19 @@ bow never comes from a Remobra slaying. Its materials in the pool are those
 parts alone: a Rathalos hunt doesn't pay a Shinobi Mask, which takes a
 Rathalos scale but Fatalis Webbing too.
 
-About one window in 10, on a quest with a large monster or gathering points, the last pact is
+About one window in 10, on a quest with a large monster (every jackpot needs one: a gathering run never offers one), the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                          | What it does                                                                                                                                     | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | --------- | --------------- | -------------------------------------- |
-| Glass: 1 health, a faint fails   | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                                                 | 10×           | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box     | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots | 8×            | ×4        | 40%             |                                        |
-| Bleeding: health drains to 1     | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                        | 7×            | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
-| Exhausted: seen, no stamina back | no stamina comes back while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 5×            | ×3        | 25%             | Winded                                 |
-| Broken blade: red sharpness      | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                                                    | 10×           | ×5        | 50%             | Dull, Brittle                          |
+| Jackpot                           | What it does                                                                                                                                               | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | --------- | --------------- | -------------------------------------- |
+| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit of a monster's faints, and so do poison and lava (heat and hunters' bombs don't); and one cart | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots           | 6.5×          | ×4        | 40%             |                                        |
+| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                                  | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 4×            | ×3        | 25%             | Winded                                 |
+| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye                       | 5.5×          | ×4        | 33%             |                                        |
+| Brawl: stay close or bleed        | spotted by a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1               | 5.5×          | ×4        | 33%             | Unseen                                 |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
@@ -512,8 +521,50 @@ item box can take count: onto a stack of the item with room, else into a free
 slot. The seal reads the weapon again and goes by the one held then: if that
 leaves too little to lose, it's neither held nor paid. A bow fires without its coatings, which go.
 
-Glass and Lost pouch fit a quest with gathering points and no large
-monster too; the others need one.
+- **Glass** spares the hunter the heat, which would be a faint within seconds
+  of the seal, and what isn't a danger of the hunt. Heat, poison and lava take
+  health through one drain (game_task, EU 0x09A6DD70), with four calls:
+  poison's, a carried Powderstone's or Khezu Whelp's, the heat's and hot
+  ground's. Hook 8 takes the carried item's and the heat's (`findDrain`) and
+  skips them (`drain_call`); poison and lava are the game's, and faint.
+- Every other loss comes through `rf_hook13` (Dry's hook on `add_health`, EU
+  0x088D6594), which lets only a monster's attack through, large or small. A
+  hit's loss comes in the step after it lands: the hunter's `+0x285` is set
+  and `+0x2F4` is the attacker, whose `+0x1E9` is 0 for a hunter or a Comrade.
+  A bomb's blast has no attacker, and counts as whoever set it (the attack,
+  `+0x2F0`, its `+0x10`): the hunters' own do nothing, a Felyne's faints. Items
+  that hurt take nothing. Where the drain or Dry's hooks aren't found, Glass is
+  still offered and every loss counts (reported). Read in the code, not seen
+  in game.
+
+Clean cuts and Brawl ask for skill rather than patience: neither makes the
+hunt longer for a hunter who plays it well, and both are the same for every
+weapon.
+
+- **Clean cuts** judges each of the hunter's hits on a living large monster
+  as the game does. The hit function (game_sub, EU 0x09C43C3C onward) grades
+  a melee hit by hitzone × sharpness into the hunter's `+0x397`: 3 at 1.0 or
+  more, 2 at 0.45, 1 (a bounce) at 0.25 or under (0.29 with a global flag),
+  else 0, and copies it to the attack's `+0x74`. A bounce that Mind's Eye
+  (activation 0x1F), or the weapon's own state (a charged swing), stops is
+  set back to 0 in the hunter's byte but not the attack's, so the pact reads
+  the hunter's on the hit hook (`clean_hit`): only a bounce the hunter sees
+  loses it. A bounce off a small monster's shell doesn't count. It needs the
+  hit hook (as Bloodthirst does), and isn't offered to a hunter whose active
+  skills hold Mind's Eye, which would make it free (`NEEDS_BOUNCE`; online,
+  not if any voter's do). Dull and Brittle blade can
+  come beside it: they make more of the hunt's hits bounce.
+- **Brawl** drains health while the hunter keeps away from the fight: a
+  living large monster on the ground (`+0x280` 0: not in the air, nor under
+  sand or lava) in the hunter's area that has spotted them (as for Unseen), and none of any large monster's joints
+  (the world matrices at `+0x190`, `+0x1A4` of them) within 600 units of the
+  hunter along the ground (about three hunters' height; 1200 for a gunner).
+  After two seconds of that, a point of health every 10 quest frames, the red
+  health with it, down to 1. Unspotted, or with the monster flying off, burrowed
+  or in another area, nothing drains, so chasing it costs nothing; a siege monster, or one whose
+  joints can't be read, holds it off. Back in reach, or once the monster is
+  there to fight again (once it spots the hunter, or on its landing), the two
+  seconds start over.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
@@ -558,7 +609,7 @@ window nor the quest's details spell this out):
 
 With `guild.perks` on too, the Guild perks' chart has a Pact
 island ([Guild perks](guild-perks.md)), whose perks the pact reads as
-it draws each window: zenny a quarter higher; jackpots one window in 8, in
+it draws each window: zenny a quarter higher (not a jackpot's); jackpots one window in 8, in
 6, or every window with a large monster; a jackpot outlasting the first
 faint (its speed bonus goes instead); one more of an item or jackpot item,
 one more quest reward draw; pieces more often; every pact a grade
@@ -617,8 +668,8 @@ EU and FUC discs):
   melee hit asks it of the sharpness left, so writing that changes the
   damage at once.
 
-Dull blade and Broken blade find the top of the colour below the bar's
-best (Dull) or of red (Broken) by asking `level` (a binary search), then
+Dull blade finds the top of the colour below the bar's best by asking
+`level` (a binary search), then
 hold both the length and what's left there every frame: a whetstone
 sharpens up to it, and after a cart the game's refill is cut back. Dull
 blade is only offered where the best colour is at least an eighth of the
@@ -635,7 +686,8 @@ Rewards are paid only for a completed quest:
 - zenny added to the quest's own (a faint costs the same share of the new
   reward as of the old);
 - quest rewards as more draws from the quest's main reward table: the
-  reward screen lists that many more of the quest's own rewards. The game
+  reward screen lists that many more of the quest's own rewards, marked
+  **Pact Reward** ([Reward screen categories](quests.md#reward-screen-categories)). The game
   draws at most 9 times, so quest rewards +N is offered only where all N
   fit (+3 on a quest that draws 6 times or fewer) On an arena
   quest (one with arena sets, header `+0x7C`: the Training School's and the
@@ -679,8 +731,8 @@ its pacts pay only in what it's played for:
 
 - Items are its own reward tables' (Kut-Ku Coin, Legend Coin G, Small
   Goldenfish), never its monster's parts, and no equipment.
-- Zenny is a share of its own pay, not of the rank's (half its 150z, not
-  500z), a jackpot's too (Glass 10 times its pay).
+- Zenny is a share of its own pay, not of the rank's (40% of its 150z,
+  not of 500z), a jackpot's too (Glass 8 times its pay).
 - Jackpots come as on any quest, and pay one of the tickets or pickaxes it
   gives (`rf_pact_tokens`: Blackbelt and Expert Ticket, the Veggie Elder's
   tickets, Expand Pickaxe), that jackpot's amount of them (Glass ×5,

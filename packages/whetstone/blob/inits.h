@@ -8,6 +8,8 @@
  * A new feature goes after whatever must hook a shared call before it; say
  * so in a comment when its place matters.
  */
+/* First of the pad callbacks: it reads the frame's packets, which the online features' go through. */
+INIT(net_share)
 /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
 INIT(swap_confirm)
 /*
@@ -83,6 +85,7 @@ INIT(chef_bubble)
 INIT(peddler_pack)
 INIT(merchant_gear)
 INIT(bestiary)
+INIT(item_list)
 INIT(light_sensitivity)
 INIT(helmet)
 INIT(mitigation)
@@ -91,6 +94,8 @@ INIT(two_comrades)
 INIT(felyne_fling)
 INIT(colour_blind)
 INIT(button_icons)
+/* Before new_gear and weapon_tree, so its smithy window and wishlist-first sorting run ahead of them. */
+INIT(wishlist)
 /* Before the weapon tree, whose callbacks take the smithy's calls. */
 INIT(new_gear)
 /* Before the weapon tree too, for the same reason. */
@@ -133,3 +138,7 @@ INIT(frames60)
 INIT(sprint)
 /* Its calls (the whetstone action's, by their sites) are its own: its place doesn't matter. */
 INIT(sharpen_strokes)
+/* Its call (a character card's name, by its site) is its own: its place doesn't matter. */
+INIT(last_played)
+/* Its calls (the Comrade items' fade and fill, by their sites) are its own: its place doesn't matter. */
+INIT(empty_comrade)

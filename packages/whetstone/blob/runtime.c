@@ -12,7 +12,7 @@
  * rf_on calls fit.
  */
 #define PER_HOOK 56
-#define PER_MENU 80
+#define PER_MENU 96
 #define HOOK_SLOTS ((RF_HOOKS - 1) * PER_HOOK + PER_MENU)
 _Static_assert(RF_HOOK_MENU == RF_HOOKS - 1, "hook 8's room is the pool's last");
 
@@ -270,11 +270,13 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   /*
    * The game's calls reach the hooks from here on, with nothing registered until a save is
    * loaded, but Swap × and ○'s pad callback, which the title's menus need and which follows the
-   * build's choice until there is a save, and the button icons that follow it.
+   * build's choice until there is a save, the button icons that follow it, and Last played's,
+   * which marks a card of Load Game's.
    */
   if (reason == RF_BOOT) {
     if (rf_swap_confirm_init) rf_swap_confirm_init(reason, save);
     if (rf_swap_confirm_init && rf_button_icons_boot) rf_button_icons_boot();
+    if (rf_last_played_init) rf_last_played_init(reason, save);
     return;
   }
   blob_header = blob;

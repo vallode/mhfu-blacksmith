@@ -200,11 +200,11 @@ function quest({ found = true, units = true, monsterHp }: QuestOptions = {}) {
   return { cpu, own, watchful, comrade, monster, record, frame, draws, plates };
 }
 
-test("an owned Vitals draws its monster's gauge under the name plate", () => {
+test("an owned Vitals draws its monster's gauge along the bottom edge", () => {
   const q = quest();
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN, { hp: 300, max: 480 });
-  assert.deepEqual(q.frame(), gauge(91, 60));
+  assert.deepEqual(q.frame(), gauge(259, 180));
 });
 
 test("with monster health in, it draws the Vitals gauge with its own: one gauge, whatever its mode", () => {
@@ -214,14 +214,14 @@ test("with monster health in, it draws the Vitals gauge with its own: one gauge,
     q.monster(1, RATHIAN, { hp: 300, max: 480 });
     assert.deepEqual(q.frame(), [], `${mode}: neither Vitals is owned, nor the map marked`);
     q.own("Rathian Vitals");
-    assert.deepEqual(q.frame(), gauge(91, 60), mode);
+    assert.deepEqual(q.frame(), gauge(259, 180), mode);
   }
   // The owned monster has a gauge before a hit, spotted or not; one that isn't owned or spotted has none.
   const q = quest({ monsterHp: "always" });
   q.own("Rathian Vitals");
   q.monster(0, RATHALOS, { hp: 120, max: 480 });
   q.monster(1, RATHIAN, { hp: 300, max: 480 });
-  assert.deepEqual(q.frame(), gauge(91, 60));
+  assert.deepEqual(q.frame(), gauge(259, 180));
 });
 
 test("a Vitals covers its monster, its subspecies and its rare species, and no other", () => {
@@ -244,13 +244,13 @@ test("nothing is drawn without an owned Vitals, and other tracks' gauges stay of
   assert.deepEqual(q.frame(), []);
 });
 
-test("two owned monsters stack, and a third waits below the two rows", () => {
+test("two owned monsters stack upward from the bottom edge, and a third waits past the two rows", () => {
   const q = quest();
   q.own("Rathian Vitals", "Kut-Ku Vitals", "Rathalos Vitals");
   q.monster(0, RATHIAN);
   q.monster(1, KUT_KU);
   q.monster(2, RATHALOS);
-  assert.deepEqual(rows(q.frame()), [91, 103]);
+  assert.deepEqual(rows(q.frame()), [259, 247]);
 });
 
 test("a dead, captured, inactive, elsewhere or small monster has no gauge", () => {
@@ -278,9 +278,9 @@ test("a full-health monster's fill is the whole bar, and more HP than max is cla
   const q = quest();
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN, { hp: 480, max: 480 });
-  assert.deepEqual(q.frame(), gauge(91, 96));
+  assert.deepEqual(q.frame(), gauge(259, 288));
   q.monster(0, RATHIAN, { hp: 600, max: 480 });
-  assert.equal(fills(q.frame())[0]!.w, 96);
+  assert.equal(fills(q.frame())[0]!.w, 288);
 });
 
 test("with the HUD hidden, or the track not found, nothing is drawn", () => {
@@ -299,7 +299,7 @@ test("with the HUD hidden, or the track not found, nothing is drawn", () => {
 const GREEN = [0x10, 0xc0, 0x10];
 const line = (w: number, colour: number[]) => ({ what: "fill", x: 8, y: 92, w, h: 2, colour });
 
-test("Watchful Eye draws a green line the width of the comrade's plate, and monster rows start below it", () => {
+test("Watchful Eye draws a green line the width of the comrade's plate, while monster gauges stay along the bottom", () => {
   const q = quest();
   q.comrade({ hp: 65, max: 130 });
   assert.deepEqual(q.frame(), [], "not owned: nothing");
@@ -307,7 +307,7 @@ test("Watchful Eye draws a green line the width of the comrade's plate, and mons
   assert.deepEqual(q.frame(), [line(48, GREEN)]);
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN);
-  assert.deepEqual(rows(q.frame()), [95], "the monster's gauge 4 pixels lower");
+  assert.deepEqual(rows(q.frame()), [259], "the monster's gauge stays at the bottom");
 });
 
 test("Watchful Eye gives each of two comrades a line under its own name plate", () => {
@@ -328,10 +328,10 @@ test("Watchful Eye gives each of two comrades a line under its own name plate", 
     q.own("Rathian Vitals");
     q.monster(0, RATHIAN);
     const frame = q.frame();
-    assert.deepEqual(rows(frame), [115], "the monster's gauge under the lowest line");
+    assert.deepEqual(rows(frame), [259], "the monster's gauge stays along the bottom edge");
     q.comrade({ present: false, slot: 2 });
     q.frame();
-    assert.deepEqual(rows(q.frame()), [95], "back under the one line when the second goes home");
+    assert.deepEqual(rows(q.frame()), [259]);
   }
 });
 
@@ -376,7 +376,7 @@ test("Watchful Eye tracks each comrade's health on its own", () => {
   );
 });
 
-test("online, the Vitals gauges go under the other hunters' name plates, a plate lower for each", () => {
+test("online, the Vitals gauges stay along the bottom edge regardless of other hunters' name plates", () => {
   const q = quest();
   q.own("Rathian Vitals");
   q.monster(0, RATHIAN);
@@ -386,13 +386,12 @@ test("online, the Vitals gauges go under the other hunters' name plates, a plate
   q.cpu.setU32(EXTERNS.rf_party_players, players);
   const units = new Map<number, number>();
   q.cpu.native.set(EXTERNS.rf_party_unit, () => units.get(q.cpu.reg[5]!) ?? 0);
-  const hunters = [91, 95, 115, 135];
   for (let place = 1; place < 4; place++) {
     const unit = 0x09320000 + place * 0x2000;
     units.set(place, unit);
     q.cpu.setU32(unit + 4, 1);
     q.cpu.setU8(save + 0x30 + place * 0x8c, 1);
-    assert.deepEqual(rows(q.frame()), [hunters[place]], `${place + 1} hunters`);
+    assert.deepEqual(rows(q.frame()), [259], `${place + 1} hunters`);
   }
 });
 

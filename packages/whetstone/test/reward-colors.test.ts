@@ -256,7 +256,11 @@ function harness() {
   /** elite.c telling it which of the main table's draws are elites' (bit k the kth). */
   const eliteDraws = (bits: number) => cpu.call(g.symbol("rf_reward_elite_draws"), [bits]);
 
+  /** pact.c telling it which of the main table's draws the pact added. */
+  const pactDraws = (bits: number) => cpu.call(g.symbol("rf_reward_pact_draws"), [bits]);
+
   return {
+    pactDraws,
     cpu,
     fills,
     windows,
@@ -469,6 +473,44 @@ test("elites' draws are forgotten when the quest ends without a roll", () => {
   h.drawGrid(1, 0);
   assert.equal(h.windows[0]!.text, "~C22Quest Reward~C00");
   assert.deepEqual(gemSlots(h.fills), []);
+});
+
+test("the draws the Hunter's Pact added are labelled Pact, for that roll alone", () => {
+  const h = harness();
+  h.pactDraws((1 << 1) | (1 << 2));
+  h.rollDraw(0, 32, 5, 100);
+  h.rollDraw(1, 32, 5, 200);
+  h.rollDraw(2, 32, 5, 300);
+  h.rollDraw(3, 0, 0);
+  // An extra table's draws aren't the main table's: its second is a Bonus.
+  h.rollDraw(3, 32, 1, 400);
+  h.rollDraw(4, 32, 1, 500);
+  h.rollDraw(5, 0, 0);
+  h.finishRoll([]);
+  const labels = [0, 1, 2, 3, 4].map((slot) => {
+    h.drawGrid(1, slot);
+    return h.windows.at(-1)!.text;
+  });
+  const quest = "~C22Quest Reward~C00";
+  const pact = "~C13Pact Reward~C00";
+  const bonus = "~C05Bonus Reward~C00";
+  assert.deepEqual(labels, [quest, pact, pact, bonus, bonus]);
+
+  // Used up by the roll; and forgotten when a quest ends without one.
+  const next = () => {
+    h.rollDraw(0, 32, 5, 100);
+    h.rollDraw(1, 32, 5, 200);
+    h.rollDraw(2, 0, 0);
+    h.finishRoll([]);
+    h.drawGrid(1, 1);
+    return h.windows.at(-1)!.text;
+  };
+  assert.equal(next(), quest);
+  h.pactDraws(1 << 1);
+  h.setGameTask(false);
+  h.stepPad();
+  h.setGameTask(true);
+  assert.equal(next(), quest);
 });
 
 /** The runs of one snout: an 8x6 stamp, each run 1 high. */

@@ -3,6 +3,7 @@
  * an earlier Whetstone means. Pure: no DOM, so the tests can read it.
  */
 import type { Release } from "whetstone/src/releases.js";
+import type { DiscOutcome } from "./analytics/events.js";
 import { formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Response } from "./protocol.js";
 
@@ -93,6 +94,19 @@ export function checkedMessage(
     return { text: `${discName(r)} is supported. Ready when you are!`, tone: "ok" };
   }
   return unsupported;
+}
+
+/** `checkedMessage`'s answer in one word, for the events. */
+export function discOutcome(
+  r: Checked,
+  current: string,
+  releases: readonly Release[],
+): DiscOutcome {
+  const usable = discUsable(r, current, releases);
+  if (usable) return r.patched ? "update" : "new";
+  if (!r.supported && (r.previous || !r.patched)) return "unsupported";
+  if (r.previous) return "newer";
+  return r.undoProblem ? "cant-undo" : "old-patch";
 }
 
 /** Whether the disc can be patched: what `checkedMessage` passes. */

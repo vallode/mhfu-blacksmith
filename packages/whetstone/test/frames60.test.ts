@@ -71,6 +71,8 @@ type Draw = {
   facing?: number;
   /** A command of its own, before the rest. */
   raw?: number;
+  /** Draws with no matrix after it: this many quads, as the HUD and its text are. */
+  quads?: number;
 };
 
 const LOOKING = 0x0890e200;
@@ -245,6 +247,7 @@ function world(
       matrices.push(at + words.length * 4);
       words.push(...m.map((v) => f24(0x2b, v)));
       words.push(0x0a000000 | d.model);
+      for (let k = 0; k < (d.quads ?? 0); k++) words.push(0x04000000 | (k & 0xffff));
     }
     words.push(0x0f000000, 0x0c000000);
     words.forEach((w, k) => cpu.setU32(at + k * 4, w));
@@ -813,6 +816,25 @@ test("a list with more draws than are kept has no in-between frame", () => {
   assert.equal(w.drawn.length, 2);
   w.frame(crowd(50, 200));
   assert.equal(w.drawn.length, 4);
+});
+
+test("draws with no matrix don't count against what's kept: a screen full of text keeps its in-between frames", () => {
+  // Seen in a player's game: 1,111 draws a frame, 749 of them with no matrix, 393 the HUD's quads.
+  for (const tag of [undefined, 0x123456]) {
+    const w = world();
+    const scene = (x: number, quads: number): Draw[] => [
+      { model: 0x100, at: [x, 0, -500], ...(tag !== undefined && { tag }), quads: 600 },
+      { model: 0x104, at: [x, 5, -500], quads },
+    ];
+    w.frame(scene(0, 1500));
+    w.frame(scene(10, 1500), { watch: 1 });
+    assert.equal(w.drawn.length, 2);
+    assert.deepEqual(w.drawn[1]!.seen, [5, 5, -500]);
+    // The text changes from frame to frame, and the draws after it are still found.
+    w.frame(scene(20, 900), { watch: 1 });
+    assert.equal(w.drawn.length, 4);
+    assert.deepEqual(w.drawn[3]!.seen, [15, 5, -500]);
+  }
 });
 
 // --- The finder ---

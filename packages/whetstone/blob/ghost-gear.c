@@ -793,6 +793,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *se
     set->indices += e->indices;
     set->words += e->words;
   }
+  const u32 body = set->n; /* the hunter's own pieces to draw, before the weapon */
   /* The weapon: a file and its class. One the crowd can't draw is left off. */
   const u32 kind = gear[1];
   if (gear[0] == 1 && (kind == 5 || kind == 6)) {
@@ -810,7 +811,8 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *se
     }
   }
   nhunters++;
-  return !missing;
+  /* With none of its pieces drawable there'd be a name and nobody under it: bare instead. */
+  return !missing && body;
 }
 
 static u32 *texture_out(u32 *o, const struct tex *t) {

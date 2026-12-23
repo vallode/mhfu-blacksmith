@@ -35,7 +35,16 @@ export default tseslint.config(
     // TypeScript only: the .mjs build scripts sit outside every tsconfig.
     files: ["**/*.{ts,mts}"],
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      parserOptions: {
+        projectService: {
+          // Checked under Whetstone's tsconfig.site.json, not its tsconfig.json.
+          allowDefaultProject: [
+            "packages/whetstone/scripts/item-reference-data.ts",
+            "packages/whetstone/test/item-reference-data.test.ts",
+          ],
+        },
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     rules: {
       "@typescript-eslint/no-floating-promises": [

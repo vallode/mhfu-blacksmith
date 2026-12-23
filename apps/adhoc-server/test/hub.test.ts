@@ -1580,6 +1580,54 @@ test("port offsets: a hall packet to the beacon is the roster's at any offset, n
   assert.equal(linked, 1);
 });
 
+// Whetstone's shared socket (ports.ts, SHARED_PORT): a disc from before it and one after see each other.
+
+const magic = (text: string) => {
+  const out = new Uint8Array(12);
+  out.set(new TextEncoder().encode(text));
+  return out;
+};
+
+test("shared socket: a newer disc's broadcast reaches an older one's feature socket, by its word", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const newer = offsetPlayer(hub, 1, "HALL01", [20100, 20109]);
+  const older = offsetPlayer(hub, 2, "HALL01", [30100, 30102, 30106, 30107]); // offset 10000
+  const same = offsetPlayer(hub, 3, "HALL01", [20100, 20109]);
+  const look = magic("WRD1");
+  hub.data(newer.po.get(20109)!, pdp(BROADCAST, 20109, look));
+  assert.deepEqual(datagrams(older.po.get(30102)!.take()), [[1, 30109, look]]);
+  assert.equal(older.po.get(30106)!.take().length, 0);
+  assert.deepEqual(
+    datagrams(same.po.get(20109)!.take()),
+    [[1, 20109, look]],
+    "a newer one as before",
+  );
+  const gear = magic("HEQ1");
+  hub.data(newer.po.get(20109)!, pdp(BROADCAST, 20109, gear));
+  assert.deepEqual(datagrams(older.po.get(30106)!.take()), [[1, 30109, gear]]);
+  const stats = magic("HST1");
+  hub.data(newer.po.get(20109)!, pdp(mac(2), 20109, stats));
+  assert.deepEqual(datagrams(older.po.get(30107)!.take()), [[1, 30109, stats]], "to its MAC too");
+  hub.data(newer.po.get(20109)!, pdp(BROADCAST, 20109, magic("ZZZZ")));
+  for (const port of [30100, 30102, 30106, 30107])
+    assert.equal(older.po.get(port)!.take().length, 0);
+});
+
+test("shared socket: an older disc's feature packets reach a newer one's shared socket", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const older = offsetPlayer(hub, 1, "HALL01", [20100, 20102, 20106]);
+  const newer = offsetPlayer(hub, 2, "HALL01", [30100, 30109]); // offset 10000
+  const look = magic("WRD1");
+  hub.data(older.po.get(20102)!, pdp(BROADCAST, 20102, look));
+  assert.deepEqual(datagrams(newer.po.get(30109)!.take()), [[1, 30102, look]]);
+  const answer = magic("HEQA");
+  hub.data(older.po.get(20106)!, pdp(mac(2), 20106, answer));
+  assert.deepEqual(datagrams(newer.po.get(30109)!.take()), [[1, 30106, answer]]);
+  // Hunter marks' port, which players don't send each other on: nothing stands in for it.
+  hub.data(older.po.get(20100)!, pdp(mac(2), 20103, look));
+  assert.equal(newer.po.get(30109)!.take().length, 0);
+});
+
 test("port offsets: PTP connect, accept and data across offsets", () => {
   const hub = new Hub({ flushMs: 0 });
   offsetPlayer(hub, 1, "MHP2Q001", [20000, 20102]); // 0

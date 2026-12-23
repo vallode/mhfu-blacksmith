@@ -405,6 +405,7 @@ export function hunt({
   };
   return {
     cpu,
+    symbol: g.symbol,
     files,
     stick,
     home,

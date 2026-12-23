@@ -2,7 +2,8 @@
  * The hunter's rebuild in an online Gathering Hall, with online play: a change
  * to the local hunter's look there no longer breaks another hunter's model.
  * The blob code is `blob/hall-rebuild.c`, on two calls of hook 8; this finds
- * them per disc, and grows the town's resource pool by a group of slots.
+ * them per disc, and the game's allocator a full hall's spare group takes
+ * its buffers from.
  *
  * What the game does (`lobby_task.ovl`, EU addresses; US, JP and FUC have the
  * same code elsewhere):
@@ -19,6 +20,16 @@
  *   groups 0 and 1 (`swap(res, 0, 1, 1)`, EU 0x09A7E064) and frees group 1
  *   (`free(units, 1)`), which is the second hunter's in an online hall.
  *
+ * - The town sets the pool up, `setPool(res, size, vram)` (EU 0x08866AA4,
+ *   `findPool`): its first part is `alloc(heap, 2, size)` (EU 0x08898694) on
+ *   the load arena (`*0x09A0B540`), which keeps a record of each block, its
+ *   tag, address and size, at `+0x83C030` (12 bytes, 0x200 of them), and
+ *   frees and finds blocks by their tag (`FREE_BY_TAG`, `FIND_BY_TAG`). The
+ *   pool is set up once and kept, in quests too. The arena is where the
+ *   town's model files are loaded too, and a load goes on with a block of 0
+ *   when there's no room: a model's bones built from that are a crash
+ *   entering the Gathering Hall (FUC PC 0x09AD6918, a read of 0xCE4).
+ *
  * The signature is that swap and free, from which come the two globals.
  */
 import { HALL_REBUILD_OBJECTS } from "../blob/hall-rebuild-object.js";
@@ -26,17 +37,21 @@ import { decodeObjects } from "../blob/link.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
-import { addPlayers, findPool } from "./extra-hunter.js";
+import { findPool } from "./extra-hunter.js";
 import { findTownReload } from "./helmet.js";
 import { QUEUE_CASES } from "./quick-equip.js";
 import {
+  codeSegment,
   codeWordsOr0,
   findUnique,
   functionStart,
   jalsTo,
+  jumpTarget,
   luiLwAddress,
+  maskCall,
   masked,
   maskImmediates,
+  segmentWordsOr0,
 } from "./mips.js";
 
 /**
@@ -101,16 +116,82 @@ export function prepareHallRebuild(lobbyTask: LoadedOverlay): HallRebuild | stri
   };
 }
 
+/** `lui $v0, hi; lw $a0, lo($v0); jal alloc; li $a1, 2`: setPool's allocation of the pool. */
+const POOL_ALLOC = [0x3c020000, 0x8c440000, 0x0c000000, 0x24050002] as const;
+/** How far into setPool its allocation is. */
+const SET_POOL_WORDS = 16;
+/**
+ * The heap's free(heap, tag) and find(heap, tag), which come after the
+ * allocator (`ALLOC_TO_FREE`, `ALLOC_TO_FIND` bytes on): both walk the
+ * records of its blocks (tag, address, size at `+0x83C030`, 0x200 of them)
+ * for the tag, and free calls the heap's free (a `jal`, masked) on each
+ * block with it.
+ */
+const FREE_BY_TAG = [
+  0x27bdffe0, 0xafbf001c, 0xafb30018, 0xafb20014, 0xafb10010, 0xafb0000c, 0x00809821, 0x00a09021,
+  0x00008821, 0x02608021, 0x3c030084, 0x02031821, 0x8c63c030, 0x5472000b, 0x26310001, 0x3c020084,
+  0x02021021, 0x8c45c034, 0x0c000000, 0x02602021, 0x3c030084, 0x2404ffff, 0x02031821, 0xac64c030,
+  0x26310001, 0x2a230200, 0x1460ffef, 0x2610000c, 0x8fbf001c, 0x8fb30018, 0x8fb20014, 0x8fb10010,
+  0x8fb0000c, 0x03e00008, 0x27bd0020,
+] as const;
+const FIND_BY_TAG = [
+  0x00003021, 0x00801821, 0x3c020084, 0x00621021, 0x8c42c030, 0x54450009, 0x24c60001, 0x00061040,
+  0x00461021, 0x00021080, 0x00441821, 0x3c020084, 0x00621021, 0x10000005, 0x8c42c034, 0x28c20200,
+  0x1440fff1, 0x2463000c, 0x00001021, 0x03e00008,
+] as const;
+const ALLOC_TO_FREE = 0xb4;
+const ALLOC_TO_FIND = 0x204;
+/** setPool's call in the pool setup (`POOL` in extra-hunter.ts), in words from the `lui`. */
+const SET_POOL_CALL = 3;
+
+export interface PoolAlloc {
+  rf_rebuild_alloc: number;
+  rf_rebuild_free: number;
+  rf_rebuild_find: number;
+  rf_rebuild_heap: number;
+}
+
+/** The allocator and heap the town's pool comes from, with the heap's free and find by tag, or why not. */
+export function findPoolAlloc(eboot: Buffer, lobbyTask: LoadedOverlay): PoolAlloc | string {
+  const why = "this game's resource pool allocation doesn't match";
+  const segment = codeSegment(eboot);
+  if (!segment) return why;
+  const pool = findPool(lobbyTask);
+  if (typeof pool === "string") return pool;
+  const { reader, loadBase } = lobbyTask.ovl;
+  const call = pool.lui + SET_POOL_CALL * 4;
+  const setPool = jumpTarget(reader.buf.readUInt32LE(call), loadBase + call);
+  const at = segmentWordsOr0(eboot, segment);
+  for (let k = 0; k < SET_POOL_WORDS; k++) {
+    const pc = setPool + k * 4;
+    const words = POOL_ALLOC.map((_, j) => at(pc + j * 4));
+    if (!words.every((w, j) => maskImmediates(w) === maskImmediates(POOL_ALLOC[j]!))) continue;
+    if (words[3] !== POOL_ALLOC[3]) continue;
+    const alloc = jumpTarget(words[2]!, pc + 8);
+    const matches = (start: number, code: readonly number[]) =>
+      code.every((w, i) => maskCall(at(start + i * 4)) === w);
+    if (!matches(alloc + ALLOC_TO_FREE, FREE_BY_TAG)) continue;
+    if (!matches(alloc + ALLOC_TO_FIND, FIND_BY_TAG)) continue;
+    return {
+      rf_rebuild_alloc: alloc,
+      rf_rebuild_free: alloc + ALLOC_TO_FREE,
+      rf_rebuild_find: alloc + ALLOC_TO_FIND,
+      rf_rebuild_heap: luiLwAddress(words[0]!, words[1]!),
+    };
+  }
+  return why;
+}
+
 export const hallRebuildObjects = () => decodeObjects(HALL_REBUILD_OBJECTS);
 
-/** The group the lobby's pool is grown by: no unit of the hall's has it. */
+/** The group given buffers in a full hall: no unit of the hall's has it. */
 export const SPARE_GROUP = 4;
 
 const report: Report = {
   title: "Hall rebuild",
   notes: [
     "Online, a change to the hunter's look in the Gathering Hall leaves the other hunters' models as they were.",
-    `The town's resource pool has a group of slots more (group ${SPARE_GROUP}, 0x29000 bytes) for the rebuild to load into.`,
+    `The rebuild loads into an empty hunter's group of slots; in a full hall, group ${SPARE_GROUP}, given buffers from the game's memory for the change and freed after.`,
   ],
   lines: [],
   summary: "Hall rebuild: the hunter's look changes safely in an online hall",
@@ -122,14 +203,13 @@ export const hallRebuild: LoaderFeature = {
   prepare: ({ game }) => {
     const found = prepareHallRebuild(game.lobbyTask);
     if (typeof found === "string") return found;
-    const pool = findPool(game.lobbyTask);
-    if (typeof pool === "string") return pool;
+    const alloc = findPoolAlloc(game.eboot, game.lobbyTask);
+    if (typeof alloc === "string") return alloc;
     return {
       ...found,
+      externs: { ...found.externs, ...alloc },
       objects: hallRebuildObjects(),
       report,
-      // The spare group's buffers: the first player's eight template entries, the pool grown by them.
-      patch: (edits) => addPlayers(edits.overlay(game.lobbyTask), pool, [SPARE_GROUP]),
     };
   },
 };

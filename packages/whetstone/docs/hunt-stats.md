@@ -129,19 +129,19 @@ fields are only ever added at the ends):
 | `+0x10` | u32 the last one's: ignore any after it                   |
 | `+0x14` | the hunter's name, 10 UTF-16 characters                   |
 
-| Record  | Is                                                                                  |
-| ------- | ----------------------------------------------------------------------------------- |
-| `+0`    | u32 its number, or 0 for a hunt the file missed: skip it                            |
-| `+4`    | u32 when it ended, the console's local time as seconds since 1970; 0 unknown        |
-| `+8`    | u32 Whetstone's version, `20261217`                                                 |
-| `+0xC`  | u16 the quest, u16 the weapon (among melee or ranged ones)                          |
-| `+0x10` | u8 its class, u8 1 cleared, 2 failed, 3 abandoned, u8 hunters, u8 Comrades          |
-| `+0x14` | u32 the reward, u32 the party's damage                                              |
-| `+0x1C` | u8 each: large monsters slain, captured, parts broken, the party's faints           |
-| `+0x20` | u32 flags: 1 the quest lent the gear                                                |
-| `+0x24` | eight of u8 emID, u8 slain in the low four bits and captured in the high            |
-| `+0x34` | u32 each: damage, elemental, to small ones, bombs and shells                        |
-| `+0x44` | u16 each, the counters from `S_HITS` in order; distance in metres, times in seconds |
+| Record  | Is                                                                                                  |
+| ------- | --------------------------------------------------------------------------------------------------- |
+| `+0`    | u32 its number, or 0 for a hunt the file missed: skip it                                            |
+| `+4`    | u32 when it ended, the console's local time as seconds since 1970; 0 unknown                        |
+| `+8`    | u32 Whetstone's version, `20261217`                                                                 |
+| `+0xC`  | u16 the quest, u16 the weapon (among melee or ranged ones)                                          |
+| `+0x10` | u8 its class, u8 1 cleared, 2 failed, 3 abandoned, u8 hunters, u8 Comrades                          |
+| `+0x14` | u32 the reward, u32 the party's damage                                                              |
+| `+0x1C` | u8 each: large monsters slain, captured, parts broken, the party's faints                           |
+| `+0x20` | u32 flags: 1 the quest lent the gear; bits 1–2 its rank, 1 low, 2 high, 3 G (0 from older versions) |
+| `+0x24` | eight of u8 emID, u8 slain in the low four bits and captured in the high                            |
+| `+0x34` | u32 each: damage, elemental, to small ones, bombs and shells                                        |
+| `+0x44` | u16 each, the counters from `S_HITS` in order; distance in metres, times in seconds                 |
 
 **When it's written.** The two calls that copy the save into its file
 (`memcpy(slot, save + 0x4A0, 0x6A938)`) are on hook 8. After one, the save
@@ -187,8 +187,8 @@ for the next save. Deleting the file loses only the hunts older than the last
 ## Online
 
 Each disc counts its own hunter. Once a second, on a quest and its reward
-screen, it broadcasts its running totals on a PDP socket of its own, port
-20107 (PPSSPP adds its offset): `HST1`, the quest's ID, the hunter's ID, slot
+screen, it broadcasts its running totals on the online features' [shared socket](online-hall.md#the-features-shared-socket), port
+20109 (PPSSPP adds its offset): `HST1`, the quest's ID, the hunter's ID, slot
 and name, then every counter in order. As they're totals, a lost packet
 costs nothing.
 

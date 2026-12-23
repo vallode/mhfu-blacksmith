@@ -73,7 +73,7 @@ who took the quest, as the hall's state packets say
 ## The server
 
 `apps/adhoc-server/src/pacts.ts` runs the vote. A disc sends PACT, a link
-packet, to the beacon from a PDP socket of its own (port 20105) every
+packet, to the beacon from the online features' [shared socket](online-hall.md#the-features-shared-socket) (port 20109) every
 second while it waits for a decision, and at once when its votes change: the
 quest, whether it can have pacts, the penalties that fit its hunter, and its
 votes.
@@ -113,7 +113,7 @@ it.
 
 The whole is the server's (`apps/adhoc-server/src/souls.ts`), as one disc
 can't tell another hunter's own hits from the changes it was handed. Once
-sealed, the disc sends SOUL from the vote's socket (port 20105): the vote's
+sealed, the disc sends SOUL from the same socket: the vote's
 seed, which names the quest, and its own hunter's changes since the seal as a
 running sum of shares (a hit down, a heal up) and its hunter's faints as
 the disc counts them, at most ten a second while

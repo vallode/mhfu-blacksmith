@@ -39,6 +39,9 @@ extern const u8 rf_pact_dry_site[];
 /* Dry: where the red bar's refill calls add_health return to, the heals it lets through (rf_hook13) */
 extern const u8 rf_pact_refill[];
 extern const u8 rf_pact_refill_more[];
+/* Glass (src/patches/pact.ts, findDrain): the health drain (heat, poison, lava), or 0 where it isn't found */
+__attribute__((weak)) extern const u8 rf_pact_drain[]; /* weak, so a 0 reads as none */
+#define DRAIN_RETURN 0x54 /* where its call of add_health returns to, from its start */
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
 /*
@@ -165,6 +168,12 @@ extern const u8 rf_pact_thirst[];
 extern u32 *rf_pact_ge_list[];        /* the global holding where the next GE command goes */
 extern const u8 rf_pact_scene_draw[]; /* the scene's draw, draw(scene): hook 8's `game` */
 extern const u8 rf_pact_map_test[];   /* the map's per-monster test, test(hud, monster): hook 8's `game` */
+/*
+ * Blind's (src/patches/pact.ts, findBlindSite): what the HUD's update calls
+ * right after it sets HUD_OFF_NOW, call(hud): hook 8's `game`. Not found, a
+ * 1, and holding L shows the HUD.
+ */
+extern const u8 rf_pact_hud_off_set[];
 extern u8 *const rf_pact_stage_manager[];
 /*
  * Made per disc (src/patches/pact.ts, encodeOptionalFn): the address of the
@@ -348,7 +357,8 @@ enum {
   EXHAUSTED,
   BLEEDING,
   LOST_POUCH,
-  BROKEN,
+  CLEAN,
+  BRAWL,
   PENALTIES
 };
 #define FIRST_JACKPOT GLASS
@@ -372,7 +382,7 @@ typedef unsigned long long needs_t;
 /* A quest won without a large monster, from Base Camp, on a map with ways around: Unseen. */
 #define NEEDS_SNEAK 512
 #define NEEDS_GATHER 2048 /* gathering points on the map: a delivery's or a gathering quest's (tie_gathered) */
-#define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
+#define NEEDS_BOUNCE 4096 /* a blade whose hits can bounce: NEEDS_BLADE, and no Mind's Eye */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
 #define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
@@ -401,8 +411,8 @@ typedef unsigned long long needs_t;
 /* The Added monster's, by its weight: one was picked and is held as the quest loaded (pact-added.c). */
 #define NEEDS_ADDED2 0x20000000
 #define NEEDS_ADDED3 0x40000000
-/* A large monster, and the hit hook in (rf_pact_thirst): Bloodthirst. */
-#define NEEDS_THIRST 0x80000000u
+/* A large monster, and the hit hook in (rf_pact_thirst). */
+#define NEEDS_HIT 0x80000000u
 /*
  * Online, two hunters on the quest or more, and Soullink's talk with the
  * server linked (pact-vote.c). The server keeps this bit only where two or
@@ -414,7 +424,7 @@ typedef unsigned long long needs_t;
 #define NEEDS_OFFLINE NEEDS_INFEST
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
- * monster, its last pact is one of the jackpots, which pay far more than
+ * monster (every jackpot needs one: a hunt, not a gathering run), its last pact is one of the jackpots, which pay far more than
  * any other. A faint while the quest is under way loses it; finishing
  * with time left pays more of its zenny (keep()). Weight 4 is theirs.
  */
@@ -469,14 +479,15 @@ static const struct {
     {"Added monster", 3, 23, NEEDS_ADDED3},
     {"Soullink: Comrade shares health", 2, 19, NEEDS_COMRADE},
     {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
-    {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_THIRST},
+    {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_HIT},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
     {"Blind: your HUD is hidden", 3, 26, 0},
-    {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
-    {"Exhausted: seen, no stamina back", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
+    {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
+    {"Exhausted: seen, 80% less stamina", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
-    {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_FIELD | NEEDS_POUCH},
-    {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
+    {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_POUCH},
+    {"Clean cuts: a bounce loses it", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BOUNCE | NEEDS_HIT},
+    {"Brawl: stay close or bleed", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
 };
 #define BIT(p) (1u << (p))
 /* A set of penalties: there are more than 32. */
@@ -514,14 +525,29 @@ static const struct {
   u8 amount, piece;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {1000, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
-    {500, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
-    {700, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
-    {800, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
-    {1000, 5, 50, PBIT(DULL) | PBIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
+    {800, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
+    {400, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
+    {550, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
+    {650, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
+    {550, 4, 33, 0},           /* Clean cuts: Dull and Brittle blade make more of a hunt's hits bounce, so they go with it */
+    {550, 4, 33, PBIT(UNSEEN)}, /* Brawl can't be kept unseen */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
 #define BLEED_FRAMES 60
+/*
+ * Brawl: while a large monster on the ground in the hunter's area has spotted
+ * them and none of its joints is within BRAWL_REACH of them along the ground (a
+ * gunner twice as far), after BRAWL_GRACE quest frames a point of health
+ * every BRAWL_FRAMES.
+ */
+#define BRAWL_REACH 600 /* about three hunters' height */
+#define BRAWL_GRACE 60
+#define BRAWL_FRAMES 10
+#define BRAWL_FIGHT 2 /* frames a monster on the ground keeps the fight on, as the boosters see it */
+/* Clean cuts: the hit's quality (game_sub's hit function) when it bounces, and Mind's Eye, which stops it. */
+#define HUNTER_HIT_QUALITY 0x397
+#define QUALITY_BOUNCE 1
+#define MINDS_EYE 0x1f
 /*
  * Bloodthirst: a point of health every this many ticks of the quest's clock
  * while a large monster sees the hunter (30 a second; two seconds, as
@@ -541,7 +567,7 @@ enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
  * a rank and stars, so a gathering quest that pays 12z and a hunt that pays
  * 60000z of the same stars pay alike.
  */
-static const u8 bonus_percent[4] = {0, 50, 100, 200};
+static const u8 bonus_percent[4] = {0, 40, 80, 160};
 /*
  * A rank's pay by the quest's stars (0 to 11; more count as 11): about what
  * its quests of those stars pay. Stars the rank has none of take its nearest.
@@ -719,6 +745,7 @@ static u32 rapid_was;         /* and what they were */
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
+static u8 *glass_hunter;    /* Glass: the hunter heat (drain_call) and bombs (rf_hook13) don't hurt, else 0 */
 #define COMRADE_SLOTS 3
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
@@ -736,12 +763,14 @@ static u8 toast_kind, toast_frames;
 static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
 /*
- * Winded (REST_HALF) and Exhausted (REST_NONE): the hunter's stamina
- * recovery while a large monster sees them (rest_call). And the frames
- * left of being seen, Bloodthirst's too (boost sets it, keep counts it down).
+ * Winded and Exhausted: `rest` is 1/n of the hunter's stamina recovery
+ * while a large monster sees them, 0 for all of it (rest_call), with what's
+ * held back of a point in rest_owed. And the frames left of being seen,
+ * Bloodthirst's too (boost sets it, keep counts it down).
  */
-enum { REST_FULL, REST_HALF, REST_NONE };
-static u8 rest, hunter_seen;
+#define WINDED_SHARE 2    /* half */
+#define EXHAUSTED_SHARE 5 /* a fifth, 80% less */
+static u8 rest, hunter_seen, rest_owed;
 #define SEEN_FRAMES 3
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
@@ -754,6 +783,8 @@ static s32 reward_seen;     /* the reward as of the last frame: a faint's penalt
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
+static u8 brawl_far;   /* Brawl: quest frames out of a grounded monster's reach, held at BRAWL_GRACE once the drain starts */
+static u8 brawl_fight; /* Brawl: frames left of such a monster on the ground in the hunter's area (seen by the boosters) */
 static u8 thirst;         /* Bloodthirst is sealed */
 static u8 blind;          /* Blind is sealed */
 static s16 blind_was = -1; /* Blind: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
@@ -765,7 +796,7 @@ static u8 thirst_owed;    /* health taken off monsters since the last point heal
 static u8 capture_only;   /* Capture or nothing is sealed, and no kill yet */
 static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive while the quest was under way */
 static u8 *quest_seen;    /* the quest state the quest frame hook was last handed */
-static u8 edge_capped;    /* Dull or Broken blade: sharpness held at edge_cap */
+static u8 edge_capped;    /* Dull blade: sharpness held at edge_cap */
 static s16 edge_cap;
 static u8 brittle;        /* Brittle blade: every bit of wear taken twice */
 static s16 edge_seen;     /* the sharpness last frame */
@@ -1293,8 +1324,14 @@ static void blind_options(struct rf_menu *m) {
   m->handled = 1;
 }
 
+/* Blind, while it hides the HUD: off with L held too, which the game shows it for. */
+static void blind_held(const struct rf_menu *m) {
+  if (blind_was >= 0 && m->game == rf_pact_hud_off_set) ((u8 *)m->args[0])[HUD_OFF_NOW] = 1;
+}
+
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  blind_held(m);
   skip_despawn(arg);
   added_call(arg);
   round_turn(arg);
@@ -1312,11 +1349,12 @@ static void menu_hook(u8 *arg) {
   }
 }
 
-/* Bloodthirst's heal, after the hit callbacks that add to the hit's damage (runtime.c's order). */
+/* Bloodthirst's heal, after the hit callbacks that add to the hit's damage (runtime.c's order), and Clean cuts' bounce. */
 void rf_pact_hits_init(u32 reason, u8 *s) {
   (void)reason;
   (void)s;
   rf_on(RF_HOOK_HIT, thirst_hit);
+  rf_on(RF_HOOK_HIT, clean_hit);
 }
 
 void rf_pact_init(u32 reason, u8 *s) {

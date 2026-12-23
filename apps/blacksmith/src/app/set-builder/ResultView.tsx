@@ -9,10 +9,17 @@
  * locks it and searches again), and Always use / Never use (lock and exclude
  * for the next search). Tapping the weapon suggests weapons with its slots,
  * or finds any weapon of a class by name (WeaponSuggestions).
+ *
+ * Sets that differ from a better one in one piece are its variants
+ * (lib/set-variants.ts): the arrows step over them, and a list under the
+ * selector shows them. After the skills, with a plus, the skills the set's
+ * free slots could add (useBonusSkills): tapping one adds it and searches again.
  */
 import { useRef, useState } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import type { BonusSkillsState } from "@/hooks/useBonusSkills";
+import type { BonusSkill } from "@/lib/skill-reach";
 import type { ArmorSlot } from "@/lib/constants";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
@@ -20,6 +27,7 @@ import { ARMOR_SLOTS, type WeaponType } from "@/lib/constants";
 import { damageMitigation } from "@/lib/defense";
 import { readLastWeapon } from "@/lib/last-weapon";
 import { usedSlots } from "@/lib/set-build";
+import { differingPieces } from "@/lib/set-variants";
 import type { QuestProgress } from "@/lib/quest-progress";
 import type { ArmorSet, DecoBin, Piece, SearchQuery, SortKey } from "@/lib/set-search";
 import { pressable, primaryButton, resultRow, secondaryButton } from "@/styles/set-builder";
@@ -60,11 +68,18 @@ const rarityColor = (rarity?: number) =>
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 const resColor = (n: number) => (n > 0 ? "text-positive" : n < 0 ? "text-negative" : "text-white");
 
-/** Horizontal swipes on the element step the set. */
+/**
+ * Horizontal swipes on the element step the set. Not those in a sheet it
+ * opens: React passes a portal's touches up to the element too.
+ */
 function useSwipe(onStep: (by: 1 | -1) => void) {
   const start = useRef<{ x: number; y: number } | null>(null);
   return {
     onTouchStart: (e: React.TouchEvent) => {
+      if (!e.currentTarget.contains(e.target as Node)) {
+        start.current = null;
+        return;
+      }
       const t = e.touches[0];
       start.current = { x: t.clientX, y: t.clientY };
     },
@@ -101,9 +116,13 @@ export default function ResultView({
   sort,
   wanted,
   actions,
+  variants,
+  bonus,
+  onAddSkill,
   children,
 }: {
   set: ArmorSet;
+  /** The set's place among the results, counting a set and its variants once. */
   index: number;
   count: number;
   onStep: (by: 1 | -1) => void;
@@ -129,6 +148,15 @@ export default function ResultView({
   /** The wanted skills, highlighted under [Activate Skill]. */
   wanted: string[];
   actions: PieceActions;
+  /**
+   * The set's group (lib/set-variants.ts): `sets` is its leader, then its
+   * variants; `current` is the one shown. Omitted for a set without variants.
+   */
+  variants?: { sets: ArmorSet[]; current: number; onPick: (member: number) => void };
+  /** The skills the set's free slots could add. */
+  bonus: BonusSkillsState;
+  /** Add a skill to the wanted ones (in place of its tree's) and search again. */
+  onAddSkill: (name: string) => void;
   /** Notes under the selector bar (the search stopped early). */
   children?: React.ReactNode;
 }) {
@@ -144,7 +172,8 @@ export default function ResultView({
   const swipe = useSwipe(onStep);
   return (
     <div className="flex flex-col gap-[1.2rem]">
-      <SetHeader index={index} count={count} onStep={onStep} />
+      <SetHeader index={index} count={count} variant={variants?.current} onStep={onStep} />
+      {variants && variants.sets.length > 1 && <VariantList {...variants} number={index + 1} />}
       {children}
       <div className="flex flex-col gap-[1.2rem]" {...swipe}>
         <StatusStrip set={set} sort={sort} />
@@ -158,7 +187,7 @@ export default function ResultView({
         />
         <div className="flex flex-col gap-[0.6rem]">
           <h3 className="m-0 text-sub font-normal text-stat">{text.setView.activeSkills}</h3>
-          <SkillLine set={set} wanted={wanted} />
+          <SkillLine set={set} wanted={wanted} bonus={bonus.skills} onAdd={onAddSkill} />
         </div>
       </div>
       {/* Inline when they fit; otherwise the wishlist keeps its label on its own
@@ -405,37 +434,214 @@ function PieceRows({
   );
 }
 
+/** How many of the skills the set's free slots could add show before "+N more". */
+const BONUS_SHOWN = 6;
+
 /**
  * The activated skills, one to a cell like the game's Activate Skill list (a
  * wrapped line ran them together): wanted in yellow, others in white, bad in
- * red.
+ * red. After them, dimmed with a plus, the skills the set's free slots could
+ * add (one at a time): tap one to add it to the wanted skills and search again.
  */
-function SkillLine({ set, wanted }: { set: Pick<ArmorSet, "skills">; wanted: string[] }) {
-  const text = useT().setBuilder.setView;
+function SkillLine({
+  set,
+  wanted,
+  bonus,
+  onAdd,
+}: {
+  set: Pick<ArmorSet, "skills">;
+  wanted: string[];
+  /** The skills the free slots could add; null until checked. */
+  bonus: BonusSkill[] | null;
+  onAdd: (name: string) => void;
+}) {
+  const t = useT().setBuilder;
+  const text = t.setView;
   const game = useGameText();
-  if (set.skills.length === 0) {
+  const [open, setOpen] = useState(false);
+  const extra = bonus ?? [];
+  const shown = extra.slice(0, BONUS_SHOWN);
+  const more = extra.length - BONUS_SHOWN;
+  const cells = set.skills.length + shown.length + (more > 0 ? 1 : 0);
+  if (cells === 0) {
     return <p className="m-0 text-small text-white/40">{text.noSkills}</p>;
   }
+  // Lines between skills; a lone one needs none.
+  const cell = cn("py-[0.4rem]", cells > 1 && "border-b border-white/10");
   return (
-    <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-x-[1.6rem] p-0 text-small">
-      {set.skills.map((sk) => (
-        <li
-          key={sk.tree}
-          className={cn(
-            "py-[0.4rem]",
-            // Lines between skills; a lone one needs none.
-            set.skills.length > 1 && "border-b border-white/10",
-            sk.threshold < 0
-              ? "text-negative"
-              : wanted.includes(sk.name)
-                ? "text-stat"
-                : "text-white/80",
-          )}
-        >
-          {game.name("skill", sk.name)}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className={skillGrid}>
+        {set.skills.map((sk) => (
+          <li
+            key={sk.tree}
+            className={cn(
+              cell,
+              sk.threshold < 0
+                ? "text-negative"
+                : wanted.includes(sk.name)
+                  ? "text-stat"
+                  : "text-white/80",
+            )}
+          >
+            {game.name("skill", sk.name)}
+          </li>
+        ))}
+        {shown.map((b) => (
+          <li key={`+${b.tree}`} className={cn(cell, "py-0")}>
+            <BonusButton skill={b.skill} onAdd={onAdd} />
+          </li>
+        ))}
+        {more > 0 && (
+          <li className={cn(cell, "py-0")}>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              className={bonusButton}
+              onClick={() => setOpen(true)}
+            >
+              {t.result.bonusMore(more)}
+            </button>
+          </li>
+        )}
+      </ul>
+      <Sheet open={open} onClose={() => setOpen(false)} title={t.result.bonusTitle}>
+        <ul className={skillGrid}>
+          {extra.map((b) => (
+            <li key={b.tree} className="border-b border-white/10">
+              <BonusButton
+                skill={b.skill}
+                onAdd={(name) => {
+                  setOpen(false);
+                  onAdd(name);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+    </>
+  );
+}
+
+/** The Activate Skill grid: a cell per skill, as many columns as fit. */
+const skillGrid =
+  "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-x-[1.6rem] p-0 text-small";
+
+/** A dimmed cell of the Activate Skill grid that does something. */
+const bonusButton = cn(pressable, "w-full py-[0.4rem] text-white/45 hover:text-white");
+
+/** A skill the free slots could add, "+Guard +1": tap to add it and search again. */
+function BonusButton({ skill, onAdd }: { skill: string; onAdd: (name: string) => void }) {
+  const text = useT().setBuilder.result;
+  const name = useGameText().name("skill", skill);
+  return (
+    <button
+      type="button"
+      className={bonusButton}
+      aria-label={text.bonusAdd(name)}
+      title={text.bonusAdd(name)}
+      onClick={() => onAdd(skill)}
+    >
+      <span aria-hidden="true" className="text-stat/70">
+        +
+      </span>
+      {name}
+    </button>
+  );
+}
+
+/**
+ * A set's variants, folded under it: "4 variants", which opens a list of the
+ * set and each variant by the piece it changes. Picking one shows it.
+ */
+function VariantList({
+  sets,
+  current,
+  onPick,
+  number,
+}: {
+  sets: ArmorSet[];
+  current: number;
+  onPick: (member: number) => void;
+  /** The set's number in the selector. */
+  number: number;
+}) {
+  const t = useT();
+  const text = t.setBuilder;
+  const game = useGameText();
+  const { formatNumber } = useLocale();
+  const [open, setOpen] = useState(false);
+  const leader = sets[0];
+  return (
+    <div className="flex flex-col gap-[0.6rem]">
+      <button
+        type="button"
+        aria-expanded={open}
+        className={cn(
+          pressable,
+          "flex min-h-[4rem] items-center gap-[0.8rem] border-b border-white/10 px-[0.6rem] text-small text-white/80",
+        )}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span aria-hidden="true" className="w-[1.2rem] text-stat">
+          {open ? "▾" : "▸"}
+        </span>
+        <span className="flex-1">{text.result.variants(sets.length - 1)}</span>
+        {current > 0 && (
+          <span className="text-fine text-white/50">
+            {current}/{sets.length - 1}
+          </span>
+        )}
+      </button>
+      {open && (
+        <>
+          <p className={ui.note}>{text.result.variantsNote}</p>
+          <ul className="m-0 flex list-none flex-col p-0">
+            {sets.map((s, i) => {
+              const slot = i === 0 ? undefined : differingPieces(leader, s)[0];
+              const piece = slot === undefined ? undefined : s.pieces[slot];
+              return (
+                <li key={s.pieces.map((p) => p.id).join()}>
+                  <button
+                    type="button"
+                    aria-current={i === current}
+                    className={cn(
+                      pressable,
+                      "flex min-h-[4.4rem] w-full items-center gap-[0.8rem] border-b border-white/10 px-[0.4rem] text-small",
+                      i === current ? "text-stat" : "text-white/80",
+                    )}
+                    onClick={() => onPick(i)}
+                  >
+                    {piece ? (
+                      <Icon
+                        type={piece.slot}
+                        size="mini"
+                        rarity={piece.rarity}
+                        alt=""
+                        className="mr-0 scale-75"
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="w-[2.4rem] flex-none" />
+                    )}
+                    <span className="flex-1 truncate">
+                      {piece
+                        ? text.result.variantRow(
+                            binLabel(t, piece.slot),
+                            game.name("armor", piece.name),
+                          )
+                        : text.setView.setNumber(number)}
+                    </span>
+                    <span className="flex-none text-fine text-white/50">
+                      {text.result.defValue(formatNumber(s.defence))}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 

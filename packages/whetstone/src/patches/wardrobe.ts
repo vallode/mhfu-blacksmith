@@ -39,9 +39,11 @@ import { findNetManager } from "./hall-marks.js";
 import { prepareHelmet } from "./helmet.js";
 import { prepareItemSets } from "./item-sets.js";
 import { findExtraHunter } from "./extra-hunter.js";
-import { findGhostNet, findLobbyDrawSlot, netExterns } from "./village-ghosts.js";
+import { findGhostNet, findLobbyDrawSlot, netExterns, netShareObjects } from "./village-ghosts.js";
+import { findTextNames, findWeaponTables } from "./weapon-tree.js";
 import {
   codeSegment,
+  codeWordsOr0,
   findUnique,
   jTo,
   jumpTarget,
@@ -178,12 +180,21 @@ export function findWardrobeLook(
     return "this EBOOT's players table doesn't match";
   const net = findNetManager(game);
   if (typeof net === "string") return net;
+  const weapon = findWardrobeWeapon(game, at, loader);
+  if (typeof weapon === "string") return weapon;
+  for (const f of [weapon.getters.record, weapon.getters.slot, weapon.getters.kind])
+    if ([at(f), at(f + 4)].some((w) => w === JR_RA || (op(w) >= 1 && op(w) <= 7)))
+      return `this EBOOT's weapon getter at 0x${f.toString(16)} starts with a jump`;
   return {
     hooks: [
       ...getters.slice(0, 3).map((f) => hook(f, HOOK.wardrobePlayers)),
       ...getters.slice(3).map((f) => hook(f, HOOK.wardrobeSave)),
+      hook(weapon.getters.record, HOOK.wardrobePlayers),
+      hook(weapon.getters.slot, HOOK.wardrobeSave),
+      hook(weapon.getters.kind, HOOK.wardrobeSave),
     ],
     externs: {
+      ...weapon.externs,
       rf_wardrobe_players: luiLwAddress(playersHi, playersLo),
       rf_wardrobe_net: net,
       rf_wardrobe_reload: helmet.externs.rf_helmet_reload!,
@@ -194,7 +205,109 @@ export function findWardrobeLook(
   };
 }
 
-export const wardrobeObjects = () => decodeObjects(WARDROBE_OBJECTS);
+/** The armour part loader's weapon calls, from its model() call: model(players, n), then load. */
+const WEAPON_MODEL_CALL = 0x88;
+const WEAPON_LOAD_CALL = 0x9c;
+/** The weapon model getters, from model(players, n) (EU 0x08851F20): (save, slot) and (save, kind, id). */
+const SLOT_GETTER = 0x74;
+const KIND_GETTER = -0x58;
+/** Each getter's first word: `lbu $v1, 0x61($v0)` (at +0x18), `lbu $v1, 1($a1)`, `andi $v1, $a1, 0xff`. */
+const RECORD_KIND = 0x90430061;
+const SLOT_FIRST = 0x90a30001;
+const KIND_FIRST = 0x30a300ff;
+/** Where each getter's `lui; addiu` of the melee and ranged weapon tables are. */
+const WEAPON_TABLES_AT = { record: [0x30, 0x50], slot: [0x14, 0x34], kind: [0x20, 0x40] } as const;
+const MELEE_ROW = 24;
+const MELEE_ROWS = 1150;
+
+/**
+ * The weapon's model: three EBOOT getters read a weapon's model from the
+ * melee or ranged weapon table (its row's first u16), by a player record's
+ * weapon, `(players, n)`, by an equipment slot, `(save, slot)`, and by kind and
+ * id, `(save, kind, id)`. The first is the part loader's (beside the
+ * armour's model() call) and fills the hunter's model cache (+0x534) in every
+ * hunter builder, as model() fills the head's; the town's rebuild asks the
+ * second with the character's weapon slot; the house's weapon change (lobby
+ * queue type 5) asks the third, twice, with the new weapon. Hooking those
+ * two calls by their return address, as nothing else tells them apart, leaves
+ * the weapon screens' own calls (the smithy's viewer) on the real weapon.
+ * The weapon's type is the model's (`modelToWeaponType`), so a look's weapon
+ * is drawn only over a weapon of the same type.
+ */
+function findWardrobeWeapon(
+  game: Game,
+  at: (vaddr: number) => number,
+  loader: number,
+):
+  | { getters: { record: number; slot: number; kind: number }; externs: Record<string, number> }
+  | string {
+  const why = "this EBOOT's weapon model getters don't match";
+  const [modelCall, loadCall] = [loader + WEAPON_MODEL_CALL, loader + WEAPON_LOAD_CALL];
+  if (op(at(modelCall)) !== JAL || op(at(loadCall)) !== JAL) return why;
+  const record = jumpTarget(at(modelCall), modelCall);
+  const load = jumpTarget(at(loadCall), loadCall);
+  const getters = { record, slot: record + SLOT_GETTER, kind: record + KIND_GETTER };
+  if (
+    at(record + 0x18) !== RECORD_KIND ||
+    at(getters.slot) !== SLOT_FIRST ||
+    at(getters.kind) !== KIND_FIRST
+  )
+    return why;
+  const tableAt = (pc: number) => {
+    const [hi, lo] = [at(pc), at(pc + 4)];
+    if (op(hi) !== LUI || op(lo) !== ADDIU || ((hi ^ lo) & 0x001f0000) !== 0) return undefined;
+    return ((hi << 16) + ((lo << 16) >> 16)) >>> 0;
+  };
+  const tables = Object.entries(WEAPON_TABLES_AT).map(([name, [melee, ranged]]) => {
+    const f = getters[name as keyof typeof getters];
+    return [tableAt(f + melee), tableAt(f + ranged)] as const;
+  });
+  const [melee, ranged] = tables[0]!;
+  if (
+    melee === undefined ||
+    ranged !== melee + MELEE_ROWS * MELEE_ROW ||
+    !tables.every(([m, r]) => m === melee && r === ranged)
+  )
+    return "this EBOOT's weapon tables aren't laid out as the blob expects";
+  const weapons = findWeaponTables(game);
+  if (typeof weapons === "string") return weapons;
+  if (weapons.rf_tree_melee_values !== melee || weapons.rf_tree_ranged_values !== ranged)
+    return "this EBOOT's weapon tables aren't where expected";
+  const names = findTextNames(game.eboot!);
+  if (typeof names === "string") return names;
+
+  // The house's weapon change: its kind getter's call before the load, and the one before that.
+  const { reader, loadBase: base } = game.lobbyTask.ovl;
+  const lobby = codeWordsOr0(reader.buf, base);
+  const kindCall = (pc: number) =>
+    op(lobby(pc)) === JAL && jumpTarget(lobby(pc), pc) === getters.kind;
+  const changes: number[] = [];
+  for (let pc = base; pc < base + reader.buf.length; pc += 4) {
+    const next = pc + 0x14;
+    if (kindCall(pc) && op(lobby(next)) === JAL && jumpTarget(lobby(next), next) === load)
+      changes.push(pc);
+  }
+  if (changes.length !== 1) return "this game's weapon change in town doesn't match";
+  const second = changes[0]!;
+  const firsts: number[] = [];
+  for (let pc = second - 0x80; pc < second; pc += 4) if (kindCall(pc)) firsts.push(pc);
+  if (firsts.length !== 1) return "this game's weapon change in town doesn't match";
+  return {
+    getters,
+    externs: {
+      rf_wardrobe_melee: melee,
+      rf_wardrobe_ranged: ranged,
+      rf_wardrobe_model_type: weapons.rf_tree_model_type!,
+      rf_wardrobe_melee_name: names.rf_tree_melee_name!,
+      rf_wardrobe_ranged_name: names.rf_tree_ranged_name!,
+      // Where the two calls return to.
+      rf_wardrobe_change_test: firsts[0]! + 8,
+      rf_wardrobe_change_load: second + 8,
+    },
+  };
+}
+
+export const wardrobeObjects = () => [...decodeObjects(WARDROBE_OBJECTS), ...netShareObjects()];
 
 /** lobbyNetExterns' why when online play is off. */
 export const ONLINE_OFF = "online play is off";
@@ -291,7 +404,7 @@ export const wardrobe: LoaderFeature = {
       report: {
         title: "Wardrobe",
         notes: [
-          `The Item Box's menu has a Wardrobe row after ${after}: 8 looks of layered armour. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one.`,
+          `The Item Box's menu has a Wardrobe row after ${after}: 8 looks of layered armour. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn and the weapon held as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one, and the look's weapon shows only over a weapon of the same type.`,
           net.why === undefined
             ? "Other hunters online see the look, also when it changes in the Gathering Hall."
             : `Other hunters online see the look worn when the hunter joined the Gathering Hall (a change there reaches them when they join again: ${net.why}).`,

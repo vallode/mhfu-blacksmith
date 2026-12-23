@@ -19,7 +19,7 @@ import { MESSAGE_LOOKUP } from "./message-lookup.js";
 import { PING_COMMAND } from "./ping.js";
 import { CLOSE_COMMANDS } from "./close-thread.js";
 import { SHORTCUT_COMMANDS } from "./shortcuts.js";
-import { COLOR_COMMAND, COLOR_ROLES, PLAYTEST_COMMAND } from "./roles.js";
+import { COLOR_COMMAND, COLOR_ROLES } from "./roles.js";
 
 const nameOption = (description: string) => ({
   type: OptionType.String,
@@ -69,11 +69,6 @@ export const COMMANDS = [
   {
     name: ONLINE_COMMAND,
     description: "Who's on Whetstone's online server right now",
-  },
-  {
-    name: PLAYTEST_COMMAND,
-    description: "Join the playtest queue, or leave it",
-    ...IN_SERVERS,
   },
   {
     name: COLOR_COMMAND,

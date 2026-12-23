@@ -1,7 +1,51 @@
 /** Helpers the pact's test files share (pact.test.ts and the files split from it). */
 import { type PactPool } from "../src/patches/pact-pool.js";
 import { SLAY_FLAGS, TYPE_SLAY } from "../src/game/goals.js";
-import { HEADER, LARGE, POOL, quest, type Quest, type Kind, next, offers } from "./pact-harness.js";
+import {
+  EXTERNS,
+  HEADER,
+  HUNTER,
+  LARGE,
+  POOL,
+  quest,
+  type Quest,
+  type Kind,
+  next,
+  offers,
+} from "./pact-harness.js";
+
+/** The hunter's health, red health and bar's length. */
+export const HP = HUNTER + 0x2e4;
+export const RED = HUNTER + 0x41c;
+export const TOP = HUNTER + 0x41e;
+export const OTHER_HUNTER = 0x09a14000;
+/** A small monster's species. */
+export const SMALL = 7;
+
+export const float = (v: number) => {
+  const f = Buffer.alloc(4);
+  f.writeFloatLE(v);
+  return f.readUInt32LE();
+};
+
+/** `quest`'s arguments with the hit hook found (rf_pact_thirst 2): Bloodthirst and Clean cuts need it. */
+export const hitHooked = (): Parameters<typeof quest> => [
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  { ...EXTERNS, rf_pact_thirst: 2 },
+];
+
+/** A `struct rf_hit` (blob/rf.h) for hook 7: a hit by `hunter` on `m` of `damage`. */
+const HIT = 0x09a12100;
+export function hookHit(q: Quest, m: number, damage: number, hunter = HUNTER) {
+  [m, 0, hunter, 0, 0, damage, 0, 0, 0].forEach((v, k) => q.cpu.setU32(HIT + k * 4, v));
+  q.cpu.call(q.symbol("rf_hook7"), [HIT]);
+}
 
 /** As `questOffering`, in a quest already set up (its own pool, say). */
 export function questOfferingIn(
@@ -113,14 +157,15 @@ export function questText(q: Quest) {
 
 export const glass = penalty(/^Glass: 1 health, a faint fails$/);
 export const JACKPOT =
-  /^(Glass: 1 health, a faint fails|Exhausted: seen, no stamina back|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots)$/;
+  /^(Glass: 1 health, a faint fails|Exhausted: seen, 80% less stamina|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots|Clean cuts: a bounce loses it|Brawl: stay close or bleed)$/;
 export const jackpot = penalty(JACKPOT);
-/** Each jackpot's reward on the Low Rank test quest (900z): its share of the rank pay (1000z at 0 stars), its amount of Dragonite Ore (2 a hard pact). */
+/** Each jackpot's reward on the Low Rank test quest (900z): its share of the rank pay (1000z at 0 stars: Glass 8×, Lost pouch 6.5×, Bleeding and Brawl 5.5×, Exhausted 4×), its amount of Dragonite Ore (2 a hard pact). */
 export const JACKPOT_REWARDS: Record<string, string> = {
-  Glass: "Dragonite Ore x10 +10000z",
-  Exhausted: "Dragonite Ore x6 +5000z",
-  Bleeding: "Dragonite Ore x8 +7000z",
-  Lost: "Dragonite Ore x8 +8000z",
+  Glass: "Dragonite Ore x10 +8000z",
+  Exhausted: "Dragonite Ore x6 +4000z",
+  Bleeding: "Dragonite Ore x8 +5500z",
+  Lost: "Dragonite Ore x8 +6500z",
+  Brawl: "Dragonite Ore x8 +5500z",
 };
 
 /** The game's coin (Tigrex Coin's icon, gold) for zenny, and its "?" (Khezu Whelp Ice Cream's, white) for more rewards. */

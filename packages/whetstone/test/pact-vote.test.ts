@@ -8,6 +8,7 @@ import { pactObjects } from "../src/patches/pact.js";
 import { readFileSync } from "node:fs";
 import { apart, channels, seen } from "./colour-vision.js";
 import { saved } from "./save-data.js";
+import { SHARED_PORT, netShareObjects } from "./game.js";
 import {
   ANY_LEVEL,
   B,
@@ -43,7 +44,7 @@ const SOUL_STATE = 20;
 const FULL = 0x10000;
 const PARTY = 4;
 const WOULD_BLOCK = 0x80410709;
-const PORT = 20105;
+const PORT = SHARED_PORT;
 enum Phase {
   Gathering,
   Voting,
@@ -97,7 +98,7 @@ function online(
     VOTE_EXTERNS as typeof EXTERNS,
     options.cleared ?? null,
     { online: true, noSound: options.noSound },
-    [...pactObjects(), ...decodeObjects(PACT_VOTE_OBJECTS)],
+    [...pactObjects(), ...decodeObjects(PACT_VOTE_OBJECTS), ...netShareObjects()],
   );
   const { cpu } = q;
   hunters(q, 2);
@@ -429,7 +430,7 @@ test("votes go to the server; the host's decision seals what it took", () => {
   const sends = d.sent.length;
   for (let k = 0; k < 100; k++) d.q.frame();
   assert.equal(d.sent.length, sends, "decided: no more asking");
-  assert.ok(d.closed() >= 1, "and its socket closed, once no Soullink takes it up");
+  assert.equal(d.closed(), 0, "the shared socket stays open for the other features");
 });
 
 test("the host is told it decides, and the others' votes show as paw prints on the cards", () => {
@@ -684,12 +685,11 @@ test("Second Look's redraw is off online: the cards are the party's", () => {
   assert.deepEqual(penalties(d.q), before);
 });
 
-test("leaving the quest ends the vote and closes its socket", () => {
+test("leaving the quest ends the vote: nothing more is sent", () => {
   const d = online();
   begin(d);
   d.q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task\0")); // the village's task where game_task was
   d.q.frame();
-  assert.ok(d.closed() >= 1);
   const sends = d.sent.length;
   for (let k = 0; k < 40; k++) d.q.frame();
   assert.equal(d.sent.length, sends);
@@ -906,7 +906,7 @@ test("Soullink online: the whole run out on this hunter's change is their faint;
 
 test("Soullink online: the game's own faint is one more of this hunter's, sent, and counted once", () => {
   const d = souled();
-  assert.equal(d.closed(), 0, "the vote's socket stays Soullink's");
+  assert.equal(d.closed(), 0, "the shared socket stays open");
   d.soul(FULL, 0);
   d.q.frame();
   d.q.cpu.setU16(HUNTER + HP, 0);
@@ -946,7 +946,6 @@ test("Soullink online: no word from the server for long, and the pact isn't held
   const d = souled();
   for (let k = 0; k < 300 + 600 + 5; k++) d.q.frame();
   const sends = d.souls.length;
-  assert.ok(d.closed() >= 1, "the socket closed");
   for (let k = 0; k < 40; k++) d.q.frame();
   assert.equal(d.souls.length, sends, "no more SOULs");
   // An answer now changes nothing.
@@ -987,16 +986,14 @@ test("Soullink online: a state for another seed, or a whole out of range, change
   assert.equal(hp(d), 45, "the server's gone quiet: their own");
 });
 
-test("Soullink online: leaving the quest stops the SOULs and closes the socket; offline closes it too", () => {
+test("Soullink online: leaving the quest stops the SOULs; offline closes the shared socket", () => {
   const d = souled();
   for (let k = 0; k < 20; k++) d.q.frame();
   d.q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task\0"));
   d.q.frame();
   const sends = d.souls.length;
-  const closed = d.closed();
   for (let k = 0; k < 40; k++) d.q.frame();
   assert.equal(d.souls.length, sends);
-  assert.ok(closed >= 1);
   const e = souled();
   for (let k = 0; k < 20; k++) e.q.frame();
   const before = e.closed();

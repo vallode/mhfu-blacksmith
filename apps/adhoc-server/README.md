@@ -147,15 +147,17 @@ can stand in for them. On top:
   beside the name. They are the account's
   for good, kept in the links file's `marks` table even when it unlinks every
   hunter. Early Tester goes to every account that links a hunter before
-  `EARLY_TESTER_UNTIL` (a date, `2027-01-31`), as the link is made, so
+  `EARLY_TESTER_UNTIL` (a date, `2027-01-31`; by default the end of 22
+  December 2026, Pacific time, before the holiday beta), as the link is made, so
   linking again later doesn't lose it (accounts linked before marks existed
-  get it on their first ask, by when they first linked); while that's unset,
-  every link gets it, and keeps it once the date is set. Hall Regular goes to
+  get it as the server starts, by when they first linked). Set empty, every
+  link gets it. A mark given stays given, so a later date only adds
+  accounts and an earlier one takes none away. Hall Regular goes to
   an account whose linked hunters have spent 12 hours in the halls between
   them (the leaderboards' hall time), on its first ask after that. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, its lowest. In a hall, a disc asks the beacon every few
-  seconds (`MARKS_ASK`, a link packet, from its port 20103), and is answered
+  seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109), and is answered
   with the mark of each hunter in the hall who has one, by MAC. In the
   village (`POKKE`) the ask names the MACs whose tags the disc draws, and is
   answered for those in the village; an ask there that names none isn't. At
@@ -178,7 +180,7 @@ can stand in for them. On top:
   asks only while it's in the Online Gathering Hall (the game's own online
   state, not the village's), though the hub answers wherever it asks
   from: first for the list (`EVENTS_ASK`, a link packet from its port
-  20104), then each quest's 1 KB parts (`EVENTS_GET`), at most 40 asks a
+  20104, or 20109), then each quest's 1 KB parts (`EVENTS_GET`), at most 40 asks a
   second a player.
 - **New release notices** (`src/releases.ts`). The server reads the
   Whetstone site's `releases.json` (each release's version, written by
@@ -191,7 +193,7 @@ can stand in for them. On top:
   shows a window in town saying so, once a session. At most one answer a
   second a player.
 - **Hunter's Pact votes** (`src/pacts.ts`). On an online quest, each disc
-  sends PACT from its port 20105 to the beacon every second until the vote
+  sends PACT from its port 20105 (20109 since 2026.12.20) to the beacon every second until the vote
   is decided; the server waits for the hunters out on the quest, hands them
   one seed and the penalties that fit them all, and sends each voter the
   vote's state when it changes. The host (who took the quest) decides by
@@ -233,7 +235,12 @@ can stand in for them. On top:
   and deploys (about 11 MB a month). On the server the file is in
   `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
   `HISTORY_FILE` names it, and without it nothing is saved. `src/dashboard.ts`
-  is the page, fed by `GET /events` (server-sent events). It shows names and
+  is the page, fed by `GET /events` (server-sent events): one screen, in the
+  look of the Blacksmith and Whetstone sites. Their tokens, in-game frame,
+  font and game sprites come from `apps/blacksmith` (and Whetstone's
+  logomark from `apps/whetstone`) through `src/look.ts`, inlined, since the
+  server ships as one file: `pnpm build` (`scripts/build.ts`) writes them
+  into the bundle. It shows names and
   MACs, so it stays on the local-only port; Cloudflare Access guards it from
   outside ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
 - **The log, without sudo.** `src/logbook.ts` keeps the log's last 5,000

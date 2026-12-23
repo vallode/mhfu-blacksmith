@@ -185,6 +185,55 @@ static void seen_watch(u8 *m) {
 }
 
 /*
+ * Brawl: a living large monster in the hunter's area, on the ground (not
+ * flying, nor under sand or lava) that has spotted the hunter keeps the drain
+ * going for a frame or two (brawl_frame); any of its joints within reach of the hunter along the
+ * ground holds it off. A siege monster, fought from where the map puts the
+ * hunter, always holds it off, as does one whose joints can't be read.
+ */
+static void brawl_watch(u8 *m) {
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  /* The boosters see only large monsters. */
+  if (!rf_in_ram_words(h) || *(u16 *)(m + UNIT_AREA) != *(u16 *)(h + UNIT_AREA)) return;
+  if (*(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  if (!m[MONSTER_POSTURE] && (m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1)))))
+    brawl_fight = BRAWL_FIGHT;
+  const u8 *joints;
+  const u32 count = rf_monster_joints(m, &joints);
+  if (rf_monster_is_siege(m) || !count) {
+    brawl_far = 0;
+    return;
+  }
+  /* Whole units, without an FPU (rf_ftoi): a map is well within 2^15 of its middle, so the squares fit. */
+  const s32 reach = h[HUNTER_WEAPON_KIND] == EQUIPMENT_MELEE ? BRAWL_REACH : 2 * BRAWL_REACH;
+  const s32 x = rf_ftoi(*(const u32 *)(h + UNIT_X)), z = rf_ftoi(*(const u32 *)(h + UNIT_Z));
+  for (u32 k = 0; k < count; k++) {
+    const u32 *at = (const u32 *)(joints + k * JOINT_BYTES + JOINT_MATRIX);
+    const s32 dx = rf_ftoi(at[12]) - x, dz = rf_ftoi(at[14]) - z;
+    if (dx > -reach && dx < reach && dz > -reach && dz < reach && dx * dx + dz * dz <= reach * reach) {
+      brawl_far = 0;
+      return;
+    }
+  }
+}
+
+/*
+ * RF_HOOK_HIT, Clean cuts: one of the hunter's hits on a living large
+ * monster bounced, and the jackpot is lost (as to a faint). The hit
+ * function grades a melee hit by hitzone × sharpness into the hunter's
+ * HUNTER_HIT_QUALITY, a bounce at 0.25 or under, and takes it back to 0 where
+ * Mind's Eye, or the weapon's own state (a charged swing), keeps it from
+ * bouncing: so only a bounce the hunter sees counts. Shots never bounce.
+ */
+static void clean_hit(u8 *arg) {
+  if (jackpot != CLEAN || jackpot_lost) return;
+  const u8 *h = own_large_hit((const struct rf_hit *)arg);
+  if (!h || h[HUNTER_HIT_QUALITY] != QUALITY_BOUNCE) return;
+  say(NOTICE_RED "A hit bounced: the jackpot is lost");
+  lose_jackpot(quest_seen);
+}
+
+/*
  * No Flash and No Traps: one fewer of them in the hunter's pouch than the
  * frame before is one thrown or set, and ends the quest as Unseen does.
  */
@@ -233,12 +282,15 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
     }
     if (breaking && !closing && !quest_seen[HUD_QUEST + QUEST_STATE]) watch_break(m);
   }
-  if (hunted && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) hunt(m, slot);
+  /* Sealed, and the quest under way. */
+  const int live = state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE];
+  if (hunted && live) hunt(m, slot);
   else let_go(m); /* the quest over, or no Hunted: none held */
-  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) frenzy(m, slot);
+  if (frenzy_needs && live) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
-  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
-  if ((rest || thirst) && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) seen_watch(m);
+  if (unseen && live && !closing) watch(m);
+  if ((rest || thirst) && live) seen_watch(m);
+  if (jackpot == BRAWL && live) brawl_watch(m);
   cloak(m, slot);
   /*
    * Capture or nothing: one of the quest's targets seen alive while the

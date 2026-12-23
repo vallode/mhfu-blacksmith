@@ -5,7 +5,8 @@
  * player picks one of their chefs, a rival chef comes to the kitchen's big
  * stove, and the two trade dishes on its top while the hunter stands by, arms
  * folded, and the camera cuts between them. The player's chef earns
- * experience, more for a win. See src/patches/chef-duel.ts, which finds the
+ * experience, more for a win, and a win now and then finds a monster's part in
+ * the dish ("What's this?"), one of the recent hunts', for the Item Box. See src/patches/chef-duel.ts, which finds the
  * game's addresses on each disc, and docs/chef-cook-off.md.
  *
  * The rules: three whisks each, and the loser of a turn drops one. Each turn
@@ -36,6 +37,7 @@
 #include "rf-util.h"
 #include "chef-duel-data.h"
 #include "duel-pan.h"
+#include "hunt-log.h"
 
 /* Found per disc (src/patches/chef-duel.ts). */
 extern u8 *const rf_duel_kitchen[];   /* the global holding the Felyne Kitchen */
@@ -72,6 +74,17 @@ extern const u8 rf_duel_music_back[];  /* back(music, channel, frames): up to it
 extern const u8 rf_duel_music_playing[]; /* playing(music, channel): whether its track still plays */
 extern const u8 rf_duel_cooking[];     /* its value: the track the chefs cook a meal to */
 extern u8 *const rf_duel_tracks[];     /* the global holding the tracks' object: their files in memory */
+/*
+ * The Item Box for a part found in the dish, besides rf-util.h's (src/patches/chef-duel.ts): all of
+ * them and rf_add_to_box found, or all 0 and no parts found.
+ */
+extern const u8 rf_item_seen[]; /* item_seen(save, item), as the game after a send */
+extern const u8 rf_item_name[]; /* name(save, item): its name, in the game's text */
+extern const u8 rf_box_count[]; /* count(0, item): how many the box holds */
+/* Weak here so its test for 0 stands: rf-util.h's declaration would let the compiler drop it. */
+extern const u8 rf_add_to_box[] __attribute__((weak));
+/* The hunts kept, with Hunt Statistics (hunt-log.c); none without it. */
+extern const struct hunt_record *rf_hunts_recent(u32 back) __attribute__((weak));
 
 /* The save's chefs (SAVE_CHEFS): five records. */
 #define CHEF_COUNT 5
@@ -206,6 +219,9 @@ static const u8 ends[MOTIONS] = {
 #define BLUFF 33           /* the chance, in 100, that a dish is a bluff */
 #define BLUFF_CORNERED 50  /* and with the rival on its last whisk */
 #define BLUFF_MORE 3       /* a bluff's power over its worth: this, or one more */
+#define FIND_CHANCE 4      /* one win in this many finds a part in the dish */
+#define FIND_HUNTS 5       /* the recent hunts it can be one of */
+#define FILL_TO 2          /* a part is found only while the Item Box holds fewer than this */
 
 typedef struct {
   u8 cat, ingredient;
@@ -812,6 +828,61 @@ static void whisk_drop(void) {
   step = c->whisks ? S_RIVAL_SERVE : S_RESULT;
 }
 
+/* ---- What's this? A part in the winning dish ---- */
+
+/* The parts a monster's dish can hold at a rank (0 low to 2 G), rarest first; none for most. */
+static const u16 *finds_of(u32 em, u32 rank) {
+  for (u32 k = 0; k < DUEL_FIND_MONSTERS; k++) {
+    if (duel_find_monsters[k] == em) return duel_find_rows[duel_finds[k][rank]];
+  }
+  return duel_find_rows[0];
+}
+
+static u32 storable(u32 item) {
+  return ((u32(*)(u8 *, u32))rf_can_store)(*rf_can_store_object, item) & 0xff;
+}
+static u32 boxed(u32 item) { return ((u32(*)(u32, u32))rf_box_count)(0, item) & 0xffff; }
+
+/* Of a monster's parts, the one the box holds fewest of (the rarer of two), if fewer than FILL_TO; else 0. */
+static u32 lacking(const u16 *f) {
+  u32 part = 0, fewest = FILL_TO;
+  for (u32 k = 0; k < DUEL_FIND_PICKS && f[k]; k++) {
+    const u32 held = boxed(f[k]);
+    if (held < fewest && storable(f[k])) part = f[k], fewest = held;
+  }
+  return part;
+}
+
+/*
+ * The part, filling in rather than farming: a large monster of one of the last FIND_HUNTS hunts, at
+ * that quest's rank, one that has a part the box holds fewer than FILL_TO of, and of its parts the
+ * one the box holds fewest of (the rarer of two). Sent to the box; 0 if none was: every part held,
+ * the box full or the hunts with no part (or no rank: those kept by older versions).
+ */
+static u32 find_part(void) {
+  if (!rf_hunts_recent || !(u32)rf_add_to_box) return 0;
+  u32 part = 0, n = 0;
+  for (u32 back = 0; back < FIND_HUNTS; back++) {
+    const struct hunt_record *r = rf_hunts_recent(back);
+    if (!r) break;
+    /* Lent gear's quests (the Arena's, the Training School's) and hunts kept with no rank have none. */
+    const u32 rank = HUNT_RANK(r->flags);
+    if (!rank || (r->flags & HUNT_LENT)) continue;
+    for (u32 k = 0; k < HUNT_MONSTERS && r->monsters[k].em; k++) {
+      const u32 lacked = lacking(finds_of(r->monsters[k].em, rank - 1));
+      if (lacked && !rnd(++n)) part = lacked; /* each with the same chance, picked as they come */
+    }
+  }
+  if (!part || ((u32(*)(u8 *, u32, u32, u32))rf_add_to_box)(save(), part, 1, 0xffff) & 0xffff) return 0;
+  ((void (*)(u8 *, u32))rf_item_seen)(save(), part);
+  return part;
+}
+
+/* The part's name, gold. */
+static void add_part(line_t *l, u32 part) {
+  add(l, "~C05"), add(l, ((const char *(*)(u8 *, u32))rf_item_name)(save(), part)), add(l, "~C00");
+}
+
 static void result(void) {
   const u32 won = loser == RIVAL;
   const chef_t *me = &chefs[ME];
@@ -836,6 +907,18 @@ static void result(void) {
   add(l, " XP, Lv ");
   add_number(l, record(me->record)[CHEF_LEVEL]);
   add(l, "!");
+  const u32 part = won && ((u32)rf_duel_test || !rnd(FIND_CHANCE)) ? find_part() : 0;
+  if (part) {
+    l = line(ME, "WHAT'S THIS?");
+    l->motion[ME] = MO_ANSWER;
+    l->voice = MEOW, l->volume = VOICE_VOLUME;
+    add(l, "Something crunched in my dish, nya...\nA ");
+    add_part(l, part);
+    add(l, "? From one of your hunts!");
+    l = line(KITCHEN, 0);
+    add_part(l, part);
+    add(l, " sent to the Item Box!");
+  }
   step = S_DONE;
 }
 

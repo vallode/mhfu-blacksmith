@@ -400,10 +400,11 @@ const G = {
 };
 const OWN_STAGE = 0x8b;
 
-test("the village ghosts touch the bank only while it's ready", () => {
+/** The ghosts booted with the bank's file served and an arena to give; `arrive` loads the town. */
+function bankedGhosts() {
   const externs: Record<string, number> = { rf_net_online: 0x10 };
   const g = bootGhosts(externs, G.ext);
-  const { cpu, blob, symbol } = g;
+  const { cpu, blob } = g;
   cpu.native.set(READY, () => 0);
   cpu.native.set(IO.sceIoOpen, () => 3);
   cpu.native.set(IO.rf_town_lseek, () => 0);
@@ -413,9 +414,19 @@ test("the village ghosts touch the bank only while it's ready", () => {
     return n;
   });
   for (const at of [IO.sceIoClose, IO.sceKernelDcacheWritebackAll]) cpu.native.set(at, () => 0);
+  cpu.native.set(externs.rf_ghost_alloc!, () => 7);
+  cpu.native.set(externs.rf_ghost_block!, () => G.arena);
+  const arrive = () => {
+    cpu.write(REGION + 0x20, LOBBY);
+    cpu.call(g.hooks!.calls[0]!, [REGION, 0x1000]);
+  };
+  return { g, externs, arrive };
+}
+
+test("the village ghosts touch the bank only while it's ready", () => {
+  const { g, externs, arrive } = bankedGhosts();
+  const { cpu, blob, symbol } = g;
   const ext = (name: string) => externs[name]!;
-  cpu.native.set(ext("rf_ghost_alloc"), () => 7);
-  cpu.native.set(ext("rf_ghost_block"), () => G.arena);
   const draws: number[] = [];
   cpu.native.set(ext("rf_ghost_hunter_draw"), () => (draws.push(g.arg(0)), 0));
 
@@ -460,8 +471,7 @@ test("the village ghosts touch the bank only while it's ready", () => {
   assert.equal(cpu.call(symbol("rf_gear_resolve"), [G.list, 0, 0, G.list + 0x100]), 0);
 
   // Ready: a template is queued, the looks made in the bank, the crowd drawn from it.
-  cpu.write(REGION + 0x20, LOBBY);
-  cpu.call(g.hooks!.calls[0]!, [REGION, 0x1000]);
+  arrive();
   const read = bank();
   frames(2);
   assert.equal(cpu.u32(G.queue), 1, "a template's spawn is queued");
@@ -493,6 +503,29 @@ test("the village ghosts touch the bank only while it's ready", () => {
   cpu.setU16(G.own + 0x29a, 0x2e); // a new place too: forget() runs
   frames(40);
   assert.deepEqual(bank(), gone, "the bank isn't touched");
+});
+
+test("a ghost none of whose own pieces can be drawn is drawn bare, not as a name alone", () => {
+  const { g, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  // Every file named, and none of them a piece: DATA.BIN reads as zeros.
+  cpu.native.set(IO.sceIoRead, () => {
+    cpu.fill(g.arg(1), g.arg(2), 0);
+    return g.arg(2);
+  });
+  // The hunter's own files, 8 a sex: 1, 2 and so on, none missing.
+  const table = symbol("rf_ghost_gear");
+  for (let k = 0; k < 16; k++) cpu.setU16(table + 8 + k * 2, k + 1);
+  for (let frame = 1; frame < 60; frame++) {
+    cpu.call(symbol("rf_gear_frame"), [1, 0]);
+    cpu.call(symbol("rf_gear_begin"), [frame]);
+    const dressed = cpu.call(symbol("rf_gear_resolve"), [G.list + 0x200, 0, 0, G.list + 0x100]);
+    assert.equal(dressed, 0, `frame ${frame}`);
+  }
+  const loads = cpu.u32(symbol("rf_gear_stats") + 12);
+  assert.equal(loads, 7, "every piece was read: the skin, four clothes, hair, face");
 });
 
 // The finder.

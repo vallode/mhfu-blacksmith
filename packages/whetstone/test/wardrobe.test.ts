@@ -7,7 +7,7 @@ import { prepareItemSets } from "../src/patches/item-sets.js";
 import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/patches/wardrobe.js";
 import { netExterns } from "../src/patches/village-ghosts.js";
-import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, bootBlob } from "./game.js";
+import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob } from "./game.js";
 import { type Region, openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -21,6 +21,21 @@ const NET = 0x09997048;
 /** The list's template: its top at +2, rows at +0xA (EU's). */
 const TEMPLATE = 0x09b0afa8;
 const CHARACTER = SAVE + 0x4a0;
+/** The weapon tables (24- and 28-byte rows, a model first) and each model's type, a byte each. */
+const MELEE = TABLES + 5 * 0x8000;
+const RANGED = MELEE + 1150 * 24;
+const MODEL_TYPE = TABLES + 7 * 0x8000;
+/** Where the house's weapon change's two calls of the kind getter return. */
+const CHANGE_TEST = 0x09a7e52c;
+const CHANGE_LOAD = 0x09a7e580;
+/** Weapons, as a look keeps them (kind << 12 | ID): their models, and those models' types. */
+const W = (kind: number, id: number) => (kind << 12) | id;
+const WEAPONS: Record<number, [model: number, type: number, name: string]> = {
+  [W(5, 10)]: [100, 0, "Iron Sword"],
+  [W(5, 11)]: [101, 0, "Buster Sword"],
+  [W(5, 12)]: [102, 3, "Iron Katana"],
+  [W(6, 5)]: [300, 9, "Hunter's Bow"],
+};
 /** The players' records: the save's +0x30, 0x8C each. */
 const RECORD = (n: number) => SAVE + 0x30 + n * 0x8c;
 /** A look's parts: legs, head, chest, arms, waist; in the character and in a record. */
@@ -43,6 +58,13 @@ const EXTERNS = {
   rf_wardrobe_draw: CALLS[2]!.target,
   rf_wardrobe_reload: 0x09a7d000,
   rf_wardrobe_queue: 0x09b23690,
+  rf_wardrobe_melee: MELEE,
+  rf_wardrobe_ranged: RANGED,
+  rf_wardrobe_model_type: MODEL_TYPE,
+  rf_wardrobe_melee_name: 0x08851700,
+  rf_wardrobe_ranged_name: 0x0885170c,
+  rf_wardrobe_change_test: CHANGE_TEST,
+  rf_wardrobe_change_load: CHANGE_LOAD,
   rf_item_sets_names: 0x09b05058,
   rf_item_sets_farm_names: 0x09b05068,
   rf_box_confirm: 0x4000,
@@ -158,6 +180,22 @@ function wardrobeBox(
       return names.get(`${part},${arg(1)}`) ?? 0;
     }),
   );
+  const weaponNames = new Map<number, number>();
+  for (const [w, [model, type, name]] of Object.entries(WEAPONS).map(
+    ([w, v]) => [Number(w), v] as const,
+  )) {
+    const [kind, id] = [w >> 12, w & 0xfff];
+    cpu.setU16(kind === 5 ? MELEE + id * 24 : RANGED + id * 28, model);
+    cpu.setU8(MODEL_TYPE + model, type);
+    cpu.write(at, Buffer.from(`${name}\0`, "latin1"));
+    weaponNames.set(w, at);
+    at += 0x20;
+  }
+  for (const [kind, getter] of [
+    [5, EXTERNS.rf_wardrobe_melee_name],
+    [6, EXTERNS.rf_wardrobe_ranged_name],
+  ] as const)
+    cpu.native.set(getter, () => weaponNames.get(W(kind, arg(1))) ?? 0);
   const reloads: number[] = [];
   cpu.native.set(EXTERNS.rf_wardrobe_reload, () => (reloads.push(arg(0)), 0));
   const sounds: number[] = [];
@@ -221,8 +259,16 @@ function wardrobeBox(
       cpu.setU16(CHARACTER + SAVED_ID[p]!, id);
     });
   };
+  /** The weapon held, in the save's character's weapon slot (0: none). */
+  const hold = (w: number) => {
+    cpu.setU8(CHARACTER + 0x20, w ? 1 : 0);
+    cpu.setU8(CHARACTER + 0x21, w >> 12);
+    cpu.setU16(CHARACTER + 0x22, w & 0xfff);
+  };
   const look = (k: number) =>
     Array.from({ length: 5 }, (_, p) => cpu.u16(saved("wardrobe_looks") + (k * 5 + p) * 2));
+  const weapon = (k: number) => cpu.u16(saved("wardrobe_weapons") + k * 2);
+  const setWeapon = (k: number, w: number) => cpu.setU16(saved("wardrobe_weapons") + k * 2, w);
   const setLook = (k: number, ids: readonly number[]) =>
     ids.forEach((id, p) => cpu.setU16(saved("wardrobe_looks") + (k * 5 + p) * 2, id));
   return {
@@ -235,8 +281,11 @@ function wardrobeBox(
     keyboards,
     finishKeyboard,
     wear,
+    hold,
     look,
     setLook,
+    weapon,
+    setWeapon,
     worn: () => cpu.u8(saved("wardrobe_worn")),
     name: (k: number) => cpu.string(saved("wardrobe_names") + k * 40),
     open: (row = ROW) => {
@@ -262,8 +311,16 @@ function wardrobeBox(
     hook: (n: number, a0: number, a1 = 0) => {
       cpu.setU32(REGS, a0);
       cpu.setU32(REGS + 4, a1);
+      cpu.setU32(REGS + 20, 0);
       g.hook(n, REGS);
       return cpu.u32(REGS);
+    },
+    /** rf_hook`n` with $a0-$a2 and $ra; the $a0-$a2 it leaves. */
+    hookRegs: (n: number, a: readonly number[], ra = 0) => {
+      [0, 1, 2].forEach((k) => cpu.setU32(REGS + k * 4, a[k] ?? 0));
+      cpu.setU32(REGS + 20, ra);
+      g.hook(n, REGS);
+      return [0, 1, 2].map((k) => cpu.u32(REGS + k * 4));
     },
   };
 }
@@ -360,11 +417,11 @@ test("with no armour worn, registering is refused; an empty look's confirm asks 
   b.frame(B.triangle);
   b.frame(B.confirm);
   assert.deepEqual(b.look(0), [0, 0, 0, 0, 0]);
-  assert.ok(b.drawn.some((d) => d.includes("No armor is worn.")));
+  assert.ok(b.drawn.some((d) => d.includes("Nothing is worn.")));
   assert.equal(b.sounds.filter((s) => s === 0x15).length, 2);
   b.wear([0, 252, 0, 0, 0]);
   b.frame(B.confirm);
-  assert.ok(b.drawn.some((d) => d.startsWith("Register the armor")));
+  assert.ok(b.drawn.some((d) => d.startsWith("Register what you")));
   b.frame(B.back);
   assert.deepEqual(b.look(0), [0, 0, 0, 0, 0], "back cancels");
   b.frame(B.confirm);
@@ -491,6 +548,138 @@ test("the players' getters see the look on the local hunter's record only", () =
   assert.equal(b.hook(14, 0x09a00000, 1), 0x09a00000, "another table");
 });
 
+/* --- The look's weapon. --- */
+
+const IRON_SWORD = W(5, 10);
+const BUSTER_SWORD = W(5, 11);
+const IRON_KATANA = W(5, 12);
+const BOW = W(6, 5);
+
+/** A record's or slot's weapon: present, kind, ID. */
+const weaponAt = (cpu: ReturnType<typeof wardrobeBox>["cpu"], slot: number) =>
+  cpu.u8(slot) ? W(cpu.u8(slot + 1), cpu.u16(slot + 2)) : 0;
+
+test("registering keeps the weapon held with the armour, and deleting clears it", () => {
+  const b = wardrobeBox();
+  b.wear(NARGA);
+  b.hold(BUSTER_SWORD);
+  b.open();
+  b.frame(B.triangle);
+  assert.equal(b.weapon(0), BUSTER_SWORD);
+  assert.deepEqual(b.look(0), NARGA);
+  b.frame(B.square);
+  b.frame(B.confirm);
+  assert.equal(b.weapon(0), 0, "deleted");
+});
+
+test("a weapon alone is a look; with nothing on and no weapon, registering is refused", () => {
+  const b = wardrobeBox();
+  b.wear([0, 0, 0, 0, 0]);
+  b.hold(BOW);
+  b.open();
+  b.frame(B.triangle);
+  assert.equal(b.weapon(0), BOW);
+  b.frame(B.down);
+  b.hold(0);
+  b.frame(B.triangle);
+  assert.equal(b.weapon(1), 0);
+  assert.ok(b.drawn.some((d) => d.includes("Nothing is worn.")));
+  b.frame(B.up);
+  b.frame(B.confirm);
+  assert.equal(b.worn(), 1, "the weapon-only look is worn, not empty");
+});
+
+test("the pieces window names the look's weapon first, grey over a weapon of another type", () => {
+  const b = wardrobeBox();
+  b.setLook(0, NARGA);
+  b.setWeapon(0, BUSTER_SWORD);
+  b.hold(IRON_SWORD);
+  b.open();
+  b.frame();
+  const at = b.drawn.indexOf("Weapon");
+  assert.ok(at >= 0);
+  assert.equal(b.drawn[at + 1], "Buster Sword", "a great sword over a great sword");
+  assert.equal(b.drawn[at + 2], "Head", "then the parts");
+  b.hold(IRON_KATANA);
+  b.frame();
+  assert.ok(b.drawn.includes("~C10Buster Sword~C00"), "over a long sword");
+  b.hold(0);
+  b.frame();
+  assert.ok(b.drawn.includes("~C10Buster Sword~C00"), "over no weapon");
+  b.setWeapon(0, W(5, 1200));
+  b.frame();
+  assert.ok(b.drawn.includes("~C10?~C00"), "an ID past the table");
+  b.setWeapon(0, 0);
+  b.frame();
+  assert.equal(b.drawn[b.drawn.indexOf("Weapon") + 1], "~C10-~C00", "none");
+});
+
+test("the players' weapon getter sees the look's weapon over one of the same type only", () => {
+  const b = wardrobeBox();
+  const set = (w: number) => {
+    b.cpu.setU8(RECORD(1) + 0x30, w ? 1 : 0);
+    b.cpu.setU8(RECORD(1) + 0x31, w >> 12);
+    b.cpu.setU16(RECORD(1) + 0x32, w & 0xfff);
+  };
+  const drawn = () => {
+    const a0 = b.hook(14, SAVE, 1);
+    return a0 === SAVE ? null : weaponAt(b.cpu, a0 + 0x30 + 0x8c + 0x30);
+  };
+  set(IRON_SWORD);
+  b.setLook(0, [0, 0, 0, 0, 0]);
+  b.setWeapon(0, BUSTER_SWORD);
+  assert.equal(drawn(), null, "no look worn");
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  assert.equal(drawn(), BUSTER_SWORD);
+  assert.equal(weaponAt(b.cpu, RECORD(1) + 0x30), IRON_SWORD, "the record keeps the real one");
+  set(IRON_KATANA);
+  assert.equal(drawn(), IRON_KATANA, "another type: the real one");
+  set(BOW);
+  assert.equal(drawn(), BOW, "another class");
+  set(0);
+  assert.equal(drawn(), 0, "no weapon held");
+  set(IRON_SWORD);
+  b.setWeapon(0, 0);
+  assert.equal(drawn(), IRON_SWORD, "a look without a weapon");
+  b.setWeapon(0, W(7, 10));
+  assert.equal(drawn(), IRON_SWORD, "a kind that isn't a weapon's");
+});
+
+test("the town's rebuild asks the slot getter with the character's weapon: it gets a shadow slot", () => {
+  const b = wardrobeBox();
+  const slot = CHARACTER + 0x20;
+  b.hold(IRON_SWORD);
+  b.setWeapon(0, BUSTER_SWORD);
+  assert.equal(b.hookRegs(15, [SAVE, slot])[1], slot, "no look worn");
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  const shadow = b.hookRegs(15, [SAVE, slot])[1]!;
+  assert.notEqual(shadow, slot);
+  assert.equal(weaponAt(b.cpu, shadow), BUSTER_SWORD);
+  assert.equal(weaponAt(b.cpu, slot), IRON_SWORD, "the save keeps the real one");
+  assert.equal(b.hookRegs(15, [SAVE, slot + 12])[1], slot + 12, "another slot (the box's)");
+  assert.equal(b.hookRegs(15, [0x09a00000, slot])[1], slot, "another struct");
+  b.hold(IRON_KATANA);
+  assert.equal(b.hookRegs(15, [SAVE, slot])[1], slot, "another type");
+  b.hold(0);
+  assert.equal(b.hookRegs(15, [SAVE, slot])[1], slot, "no weapon held");
+});
+
+test("the house's weapon change gets the look's weapon from its two calls only", () => {
+  const b = wardrobeBox();
+  b.setWeapon(0, BUSTER_SWORD);
+  const ask = (w: number, ra: number) => {
+    const [, kind, id] = b.hookRegs(15, [SAVE, w >> 12, w & 0xfff], ra);
+    return W(kind!, id!);
+  };
+  assert.equal(ask(IRON_SWORD, CHANGE_LOAD), IRON_SWORD, "no look worn");
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  assert.equal(ask(IRON_SWORD, CHANGE_TEST), BUSTER_SWORD);
+  assert.equal(ask(IRON_SWORD, CHANGE_LOAD), BUSTER_SWORD);
+  assert.equal(ask(IRON_SWORD, 0x09a85918), IRON_SWORD, "another caller (the smithy's viewer)");
+  assert.equal(ask(IRON_KATANA, CHANGE_LOAD), IRON_KATANA, "another type");
+  assert.equal(ask(BOW, CHANGE_LOAD), BOW, "another class");
+});
+
 test("the village's ghosts are sent the equipment dressed in the look worn", () => {
   const b = wardrobeBox();
   const dress = (sex: number, gear: number[]) => {
@@ -525,6 +714,20 @@ test("the village's ghosts are sent the equipment dressed in the look worn", () 
     dress(1, gearOf([0, 0, 0, 0, 0])),
     gearOf([0, 252, 32, 20, 54]),
     "empty slots get the pieces' kinds; Guardian Boots is male only",
+  );
+  const armed = (w: number) => {
+    const g = gearOf(NARGA);
+    g[1] = w >> 12;
+    g[2] = w & 0xff;
+    g[3] = (w & 0xfff) >> 8;
+    return g;
+  };
+  b.setWeapon(0, BUSTER_SWORD);
+  assert.deepEqual(dress(1, armed(IRON_SWORD)).slice(0, 4), armed(BUSTER_SWORD).slice(0, 4));
+  assert.deepEqual(
+    dress(1, armed(IRON_KATANA)).slice(0, 4),
+    armed(IRON_KATANA).slice(0, 4),
+    "another type",
   );
 });
 
@@ -683,11 +886,23 @@ const FOUND: Partial<Record<Region, Record<string, number>>> = {
     rf_wardrobe_chest: 0x08967674,
     rf_wardrobe_arms: 0x0896b814,
     rf_wardrobe_waist: 0x0896f84c,
+    rf_wardrobe_melee: 0x08959fcc,
+    rf_wardrobe_ranged: 0x08960b9c,
+    rf_wardrobe_model_type: 0x08978488,
+    rf_wardrobe_change_test: 0x09a7e52c,
+    rf_wardrobe_change_load: 0x09a7e580,
   },
 };
 const HOOKED: Partial<Record<Region, number[]>> = {
-  EU: [0x0885187c, 0x08851c3c, 0x08851dbc, 0x08851a68, 0x08851cc8, 0x08851e54],
-  JP: [0x088517a8, 0x08851b68, 0x08851ce8, 0x08851994, 0x08851bf4, 0x08851d80],
+  // The armour's six, then the weapon's model by record, by slot and by kind.
+  EU: [
+    0x0885187c, 0x08851c3c, 0x08851dbc, 0x08851a68, 0x08851cc8, 0x08851e54, 0x08851f20, 0x08851f94,
+    0x08851ec8,
+  ],
+  JP: [
+    0x088517a8, 0x08851b68, 0x08851ce8, 0x08851994, 0x08851bf4, 0x08851d80, 0x08851e4c, 0x08851ec0,
+    0x08851df4,
+  ],
 };
 for (const name of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(name);
@@ -697,7 +912,7 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
     const found = findWardrobeLook(game);
     assert.notEqual(typeof found, "string", String(found));
     const { hooks, externs } = found as Exclude<typeof found, string>;
-    assert.equal(hooks.length, 6);
+    assert.equal(hooks.length, 9);
     if (HOOKED[name])
       assert.deepEqual(
         hooks.map((h) => h.site),
@@ -758,12 +973,13 @@ const THEIR_ID = [1, 2, 3, 4, 5, 6, 7, 8];
 const MAGIC = 0x31445257; // 'WRD1'
 const SOCKET = 7;
 
-/** A look said on the wire: 'WRD1', the hunter ID, the 6 spare bytes, 2 zeros. */
-function packet(id: readonly number[], look: readonly number[] | null, magic = MAGIC) {
+/** A look said on the wire: 'WRD1', the hunter ID, the 6 spare bytes, its weapon (u16). */
+function packet(id: readonly number[], look: readonly number[] | null, magic = MAGIC, weapon = 0) {
   const out = Buffer.alloc(20);
   out.writeUInt32LE(magic, 0);
   Buffer.from(id).copy(out, 4);
   if (look) Buffer.from(spares(look).flat()).copy(out, 12);
+  out.writeUInt16LE(weapon, 18);
   return out;
 }
 
@@ -840,18 +1056,16 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
   return { ...b, setOnline, setLink, created, deleted, sent, inbox, frames, shown, queue };
 }
 
-test("online, the socket opens on its own port, tried again every second until it does", () => {
+test("online, the shared socket opens at once, tried again every second until it does", () => {
   const n = netBox({ open: [-1, SOCKET] });
-  n.frames(29);
-  assert.equal(n.created.length, 0, "not before the first try");
   n.frames(1);
   assert.deepEqual(
     n.created,
     [
       [0, 2, 3, 4, 5, 6],
-      [20102, 0x1000],
+      [SHARED_PORT, 0x4000],
     ],
-    "the local MAC, port 20102",
+    "the local MAC, the shared port",
   );
   assert.equal(n.sent.length, 0, "failed: nothing said");
   n.frames(29);
@@ -867,7 +1081,7 @@ test("the look worn is said to everyone when it changes and every 2 seconds (60 
   n.frames(30);
   assert.deepEqual(
     n.sent,
-    [{ to: "ffffffffffff", port: 20102, data: packet(OWN_ID, null) }],
+    [{ to: "ffffffffffff", port: SHARED_PORT, data: packet(OWN_ID, null) }],
     "none worn",
   );
   n.frames(5);
@@ -884,6 +1098,52 @@ test("the look worn is said to everyone when it changes and every 2 seconds (60 
   n.frames(1);
   assert.equal(n.sent.length, 3, "said again at 60 frames");
   assert.deepEqual(n.sent[2]!.data, n.sent[1]!.data);
+});
+
+test("the look's weapon is said in the packet's last two bytes, and a change of it alone is said at once", () => {
+  const n = netBox();
+  n.setLook(0, MIXED);
+  n.setWeapon(0, BUSTER_SWORD);
+  n.cpu.setU8(saved("wardrobe_worn"), 1);
+  n.frames(30);
+  assert.deepEqual(n.sent.at(-1)!.data, packet(OWN_ID, [0, 252, 32, 20, 54], MAGIC, BUSTER_SWORD));
+  const said = n.sent.length;
+  n.setWeapon(0, BOW);
+  n.frames(1);
+  assert.equal(n.sent.length, said + 1);
+  assert.deepEqual(n.sent.at(-1)!.data, packet(OWN_ID, [0, 252, 32, 20, 54], MAGIC, BOW));
+  n.cpu.setU8(saved("wardrobe_worn"), 0);
+  n.frames(1);
+  assert.deepEqual(n.sent.at(-1)!.data, packet(OWN_ID, null), "taken off: no weapon either");
+});
+
+test("another hunter's weapon heard is drawn over theirs of the same type, and a change of it alone respawns them", () => {
+  const n = netBox();
+  n.cpu.setU8(RECORD(2) + 0x30, 1);
+  n.cpu.setU8(RECORD(2) + 0x31, 5);
+  n.cpu.setU16(RECORD(2) + 0x32, 10); // the Iron Sword
+  const weaponOf = () => {
+    const a0 = n.hook(14, SAVE, 2);
+    return a0 === SAVE ? null : weaponAt(n.cpu, a0 + 0x30 + 2 * 0x8c + 0x30);
+  };
+  n.frames(30);
+  n.inbox.push(packet(THEIR_ID, [0, 252, 0, 0, 0], MAGIC, BUSTER_SWORD));
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "respawned");
+  assert.equal(weaponOf(), BUSTER_SWORD);
+  n.cpu.setU32(QUEUE, 0);
+  n.inbox.push(packet(THEIR_ID, [0, 252, 0, 0, 0], MAGIC, BUSTER_SWORD));
+  n.frames(1);
+  assert.equal(n.queue().type, 0, "the same again: nothing");
+  n.inbox.push(packet(THEIR_ID, [0, 252, 0, 0, 0], MAGIC, IRON_KATANA));
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "only the weapon changed: respawned");
+  assert.equal(weaponOf(), IRON_SWORD, "a long sword isn't drawn over a great sword");
+  n.cpu.setU32(QUEUE, 0);
+  n.inbox.push(packet(THEIR_ID, [0, 252, 0, 0, 0]));
+  n.frames(1);
+  assert.equal(n.queue().type, 1, "from an older disc: no weapon");
+  assert.equal(weaponOf(), IRON_SWORD);
 });
 
 test("a local hunter without a hunter ID says nothing, but still hears", () => {
@@ -1145,8 +1405,12 @@ test("offline nothing opens; going offline closes the socket and forgets the loo
   assert.equal(n.created.length, 2, "no network state: offline");
   n.cpu.setU32(NET_EXTERNS.rf_net_state, STATE);
   n.cpu.setU32(EXTERNS.rf_wardrobe_players, 0);
+  n.inbox.push(packet(THEIR_ID, MIXED));
+  const said = n.sent.length;
   n.frames(60);
-  assert.equal(n.created.length, 2, "no save loaded: offline");
+  assert.equal(n.created.length, 4, "the shared socket opens: the net's up");
+  assert.equal(n.sent.length, said, "no save loaded: nothing said");
+  assert.equal(n.shown(2), null, "nor heard");
 });
 
 test("without the net's externs (online play off), the Wardrobe runs nothing on the pad", () => {

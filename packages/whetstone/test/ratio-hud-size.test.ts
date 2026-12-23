@@ -419,7 +419,7 @@ test("vertices by a base that isn't their own stay whole pixels", () => {
   ]);
 });
 
-test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
+test("the quest end's prompt shrinks towards the bottom left corner, whatever the panel's is", () => {
   const HUD = 0x09a04ba0;
   const externs = {
     rf_window: 0x0882fc50,
@@ -430,6 +430,8 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
     rf_menu_back: 0x2000,
     rf_sound: 0x08883988,
     rf_sound_object: 0x08a62d8c,
+    rf_hud_sprite: 0x0882c000,
+    rf_hud_sprites: 0x089391a8,
   };
   const prompt = (size: number) => {
     const g = game(true, 0, size, { objects: questEndObjects(), externs });
@@ -444,13 +446,16 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
       return 0;
     };
     const drawn: number[][][] = [];
-    cpu.native.set(externs.rf_window, () =>
-      nested(() => {
-        const b = block(cpu, FRAME);
-        b.link();
-        drawn.push(b.drawn());
-      }),
-    );
+    // The window (the question's) and the HUD's sprites (the prompt's strip) each draw a block.
+    for (const routine of [externs.rf_window, externs.rf_hud_sprite]) {
+      cpu.native.set(routine, () =>
+        nested(() => {
+          const b = block(cpu, FRAME);
+          b.link();
+          drawn.push(b.drawn());
+        }),
+      );
+    }
     let queued = 0;
     cpu.native.set(externs.rf_print, () => {
       const at = TEXTS + 12 * (1 + queued++);
@@ -467,16 +472,38 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
     g.blobCall("rf_hook2", [0x09ffe000]);
     g.blobCall("rf_hook0", [HUD]);
     pinned(g, PANEL_CALL_SITE, g.symbol("rf_hook1"), [HUD]);
-    const texts = [1, 2].map((k) => [
-      ...unpair(cpu.u32(TEXTS + k * 12)),
-      cpu.u32(TEXTS + k * 12 + 4),
-    ]);
+    const texts = [1].map((k) => [...unpair(cpu.u32(TEXTS + k * 12)), cpu.u32(TEXTS + k * 12 + 4)]);
     return { drawn, queued, texts };
   };
   const full = prompt(0);
-  assert.deepEqual(full.drawn, [FRAME]);
-  assert.equal(full.queued, 2);
-  for (const size of [1, 2]) assert.deepEqual(prompt(size), full, `${HUD_SIZES[size]}%`);
+  assert.deepEqual(full.drawn, [FRAME, FRAME, FRAME], "the strip's two caps and its middle");
+  assert.equal(full.queued, 1);
+  for (const [size, block, glyph] of [
+    [
+      1,
+      [
+        [239, 89],
+        [353, 203],
+      ],
+      [10, 11, 11],
+    ],
+    [
+      2,
+      [
+        [162, 146],
+        [238, 222],
+      ],
+      [8, 7, 7],
+    ],
+  ] as const) {
+    const small = prompt(size);
+    assert.deepEqual(small.drawn, [block, block, block], `${HUD_SIZES[size]}%`);
+    const [, y, glyphs] = small.texts[0]!;
+    const [, fullY] = full.texts[0]!;
+    const k = Number(HUD_SIZES[size]) / 100;
+    assert.equal(y, Math.round(260 + (fullY! - 260) * k), "the words, with the strip");
+    assert.deepEqual([glyphs! & 0xff, (glyphs! >> 8) & 0xff, glyphs! >>> 24], glyph);
+  }
 });
 
 test("a smaller textured sprite's coordinates come in from its edges, its colour kept", () => {
@@ -521,4 +548,51 @@ test("a smaller textured sprite's coordinates come in from its edges, its colour
       [6, 6, 0x55667788, 39.5, 20, 0xffff],
     ],
   );
+});
+
+test("rf_ratio_bottom shrinks towards the bottom middle, stays centred on wider screens, and follows the bottom edge on narrower ones", () => {
+  const BAR: [number, number][] = [
+    [96, 259],
+    [384, 269],
+  ];
+  const drawBottom = (
+    size: number,
+    { ratio, width = 0 }: { ratio?: number; width?: number } = {},
+  ) => {
+    const g = game(true, 0, size, { objects: [], externs: { rf_hud_width: width + 1 } });
+    g.load();
+    if (ratio != null) g.set(ratio);
+    printer(g.cpu);
+    const b = block(g.cpu, BAR);
+    g.blobCall("rf_ratio_bottom");
+    b.link();
+    g.blobCall("rf_ratio_middle_done");
+    return b.drawn();
+  };
+  assert.deepEqual(drawBottom(0), BAR, "100%");
+  assert.deepEqual(
+    drawBottom(1),
+    [
+      [132, 261.5],
+      [348, 269],
+    ],
+    "75% towards (240, 269)",
+  );
+  assert.deepEqual(
+    drawBottom(2),
+    [
+      [168, 264],
+      [312, 269],
+    ],
+    "50% towards (240, 269)",
+  );
+  // On a wider screen with full HUD width, stays dead-centred (left + right = 480).
+  const wide = drawBottom(0, { ratio: aspectFactor("21:9"), width: 10 });
+  assert.ok(Math.abs(wide[0]![0]! + wide[1]![0]! - 480) < 0.01, "centred on ultrawide");
+  // On a narrower screen with HUD at edges, moves towards the bottom edge (272).
+  const narrow = drawBottom(0, { ratio: 0.5 });
+  assert.deepEqual(narrow, [
+    [96, 265.5],
+    [384, 270.5],
+  ]);
 });

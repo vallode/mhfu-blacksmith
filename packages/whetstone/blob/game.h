@@ -25,6 +25,8 @@
  * map and item bar layers test. Zeroed as a quest's HUD is set up.
  */
 #define HUD_OFF 0x5dc
+/* u8: the HUD is off this frame: HUD_OFF's copy, but 0 while the hunter holds L to pick an item (+0x614 bit 0). */
+#define HUD_OFF_NOW 0x5db
 #define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */
 /* u32: 2 hides the gauges (the gauge routine checks it too), 0x10 the sharpness */
@@ -123,6 +125,7 @@
 #define UNIT_FLAGS 0x4           /* bit 0: active in the hunter's area (the map's test checks it) */
 #define UNIT_PLACE 0x40          /* f32 x, y, z: where code puts it */
 #define UNIT_JOINTS 0x190        /* its joints' array, JOINT_BYTES each */
+#define UNIT_JOINT_COUNT 0x1a4   /* u32: how many (rf_monster_joints, monsters.h) */
 #define UNIT_POSITION 0x200      /* f32 x, y, z: UNIT_X, UNIT_Y, UNIT_Z */
 #define UNIT_X 0x200             /* f32 */
 #define UNIT_Y 0x204             /* f32 */
@@ -134,10 +137,11 @@
 #define UNIT_SCALE 0x220         /* f32: the model's size */
 /*
  * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or
- * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was, and
- * UNIT_REACTION the attack's reaction
+ * Comrade at 0 health answers with a faint); UNIT_HIT_BY the unit whose attack it was (0 for a bomb's blast),
+ * UNIT_HIT_ATTACK the attack object, and UNIT_REACTION the attack's reaction
  */
 #define UNIT_HIT 0x285
+#define UNIT_HIT_ATTACK 0x2f0
 #define UNIT_HIT_BY 0x2f4
 #define UNIT_REACTION 0x3ca      /* u16 */
 /*
@@ -226,6 +230,7 @@ enum {
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
 #define MONSTER_AI_ROOT 0x4c8
 #define MONSTER_RESUME 0x4cc        /* where its AI goes on after this move */
+#define MONSTER_3F_RESUME 0x4fc     /* where its AI goes on after an op 3F exit path */
 #define MONSTER_AI_STATE 0x500      /* u16: its AI's state */
 #define MONSTER_ENGAGED 0x503       /* u8: a bit per hunter it's engaged with */
 #define MONSTER_ROUTE_AREA 0x504    /* u16: the area the route op names */
@@ -235,6 +240,7 @@ enum {
 /* s16 by hunter: frames until it gives up if it can't see them */
 #define MONSTER_ENGAGE_TIMER 0x514
 #define MONSTER_MOVE_PRIORITY 0x53d /* u8: the standing call to move on's priority */
+#define MONSTER_CAME_FROM 0x53e     /* u16: the area it came from */
 #define MONSTER_ROUTE_GOAL 0x540    /* u16: the step op's remembered goal, 0xFFFF none */
 #define MONSTER_MOVE_CALL 0x544     /* u8: 1, a call to move on standing */
 #define MONSTER_MOVE_REASON 0x545   /* u8: the species' reason for it */
@@ -257,6 +263,8 @@ enum {
 #define EM_CHUNK_ZONES 0x10c   /* its hitzone tables */
 #define EM_CHUNK_ENGAGE 0x146  /* s16: frames it stays engaged without seeing the hunter */
 #define EM_CHUNK_SET 0x14f     /* the species' stat set: 0 for small monsters */
+#define EM_CHUNK_DATA 0x158    /* the species' data in its overlay (movement table at +0x18) */
+#define EM_CHUNK_WALKS 0x15c   /* its walks between areas, per map; 0 for one that only uses op 3F */
 #define EM_CHUNK_RAGE 0x1ac    /* the species' rage parameters, or 0: s16 threshold first */
 
 /* A joint, in UNIT_JOINTS. */

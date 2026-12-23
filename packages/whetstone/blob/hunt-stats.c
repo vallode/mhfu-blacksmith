@@ -13,7 +13,7 @@
  * and the rest the hunter's actions as they start. It only reads game state.
  *
  * Online each disc counts its own hunter, and says the running totals once a
- * second on a PDP socket of the blob's own: broadcast, with the quest's ID
+ * second on the features' shared socket (net-share.c): broadcast, with the quest's ID
  * and the hunter's, which the others find in their players' records. So a
  * hunter without the page is missing from it, and one who leaves keeps the
  * last totals heard.
@@ -82,6 +82,7 @@ static struct {
   u8 fainted;   /* the party's third faint ended it */
   u8 kept;      /* it's in the hunts kept (hunt-log.c) */
   u8 lent;      /* it lends the gear, as the Training School's and the Challenges do */
+  u8 rank;      /* 1 low, 2 high, 3 G */
   u32 hunters;
   u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
   u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
@@ -379,6 +380,7 @@ static void keep(void) {
                 : quest.fainted || quest.left <= 0 ? HUNT_FAILED
                                                    : HUNT_ABANDONED,
       .lent = quest.lent,
+      .rank = quest.rank,
   };
   rf_hunts_add(&h);
 }
@@ -415,6 +417,7 @@ static void frame(u8 *q) {
   if (rf_in_ram_words(header)) {
     quest.id = *(const u16 *)(header + QFILE_ID);
     quest.lent = *(const u32 *)(header + QFILE_ARENA) != 0;
+    quest.rank = header[QFILE_RANK] == 5 ? 3 : header[QFILE_RANK] == 2 ? 2 : 1;
   }
   quest.endless = rf_endless_on && rf_endless_on();
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
@@ -452,8 +455,6 @@ static void frame(u8 *q) {
 extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or heard */
 
 #define STATS_MAGIC 0x31545348 /* 'HST1' */
-#define SOCKET_BUFFER 0x1000
-#define READS 8
 #define MAC_BYTES 6
 
 struct packet {
@@ -465,10 +466,7 @@ struct packet {
   u32 v[STATS];
 };
 
-static s32 socket = -1;
-static u8 own_mac[MAC_BYTES];
-
-static void close_socket(void) { socket = rf_net_close(socket); }
+static u32 seen; /* rf_net_ready's */
 
 /* The other hunter on the quest with this ID, the slot they say first: copies of one save share an ID. */
 static s32 sender(const struct packet *in) {
@@ -492,15 +490,7 @@ static void hear(const struct packet *in) {
 
 /* Once a second on a quest and its reward screen, and everything heard. */
 static void net(void) {
-  if (!rf_net_up() || fresh) {
-    close_socket();
-    return;
-  }
-  if (socket < 0) {
-    if (frames % SECOND) return;
-    socket = rf_net_open(own_mac, NET_PORT_STATS, SOCKET_BUFFER);
-    if (socket < 0) return;
-  }
+  if (!rf_net_up() || fresh || !rf_net_ready(&seen)) return;
   if (!(frames % SECOND)) {
     static struct packet out; /* static: the pad hook runs on the game's stack */
     static const u8 everyone[MAC_BYTES] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
@@ -511,21 +501,12 @@ static void net(void) {
     out.slot = (u16)me;
     take_name(out.name, columns[me].name);
     for (u32 k = 0; k < STATS; k++) out.v[k] = columns[me].v[k];
-    rf_net_send(socket, everyone, NET_PORT_STATS, &out, sizeof out);
+    rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, sizeof out);
   }
-  static u32 inbox[64]; /* longer than a packet, so a longer one doesn't stick in the queue */
-  for (u32 n = 0; n < READS; n++) {
-    u8 mac[MAC_BYTES + 2];
-    u16 port;
-    s32 length = sizeof inbox;
-    const s32 r = rf_net_receive(socket, mac, &port, inbox, &length);
-    if (r == NET_WOULD_BLOCK) break;
-    if (r < 0) {
-      close_socket();
-      break;
-    }
-    const struct packet *in = (const struct packet *)inbox;
-    if (length == sizeof *in && in->magic == STATS_MAGIC && !rf_same(mac, own_mac, MAC_BYTES)) hear(in);
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const struct packet *in = (const struct packet *)p->data;
+    if (p->length == sizeof *in && in->magic == STATS_MAGIC && !rf_same(p->mac, rf_net_own_mac, MAC_BYTES))
+      hear(in);
   }
 }
 

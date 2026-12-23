@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { NET_SHARE_OBJECTS } from "../src/blob/net-share-object.js";
 import { decodeObjects, linkBlob, type LinkedBlob, type TownBank } from "../src/blob/link.js";
 import type { LoadedOverlay } from "../src/game/load.js";
 import {
@@ -47,6 +48,13 @@ export const NET_EXTERNS_AT = {
   rf_net_pdp_send: 0x0890e430,
   rf_net_pdp_recv: 0x0890e440,
 };
+
+/**
+ * The online features' shared socket (blob/net-share.c): its object, linked with
+ * each of them, and its port, which a test's PdpCreate stub numbers its socket by.
+ */
+export const netShareObjects = () => decodeObjects(NET_SHARE_OBJECTS);
+export const SHARED_PORT = 20109;
 
 /** The pad's buttons. */
 export const BUTTON = {

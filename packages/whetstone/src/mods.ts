@@ -95,6 +95,7 @@ import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
 import { earlyTigrex } from "./patches/early-tigrex.js";
+import { emptyComrade } from "./patches/empty-comrade.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { chefDuel } from "./patches/chef-duel.js";
@@ -113,13 +114,16 @@ import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
+import { itemList } from "./patches/item-list.js";
 import { intro } from "./patches/intro.js";
+import { lastPlayed } from "./patches/last-played.js";
 import { mitigation } from "./patches/mitigation.js";
 import { questTime } from "./patches/quest-time.js";
 import { trueValues } from "./patches/true-values.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { keyQuests } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
+import { wishlist } from "./patches/wishlist.js";
 import { newGear } from "./patches/new-gear.js";
 import { decorationNames } from "./patches/decoration-names.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
@@ -156,6 +160,7 @@ import { patchPlainData, plainDataReport } from "./patches/plain-data.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
+import { climbReport, patchClimbSpeed } from "./patches/climb.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
@@ -353,6 +358,7 @@ export const MENU_FEATURES = {
     endlessHunt,
     overrun,
     weaponTree,
+    wishlist,
     newGear,
     decorationNames,
     improvePips,
@@ -405,11 +411,14 @@ export const MENU_FEATURES = {
     merchantGear,
     peddlerPack,
     bestiary,
+    itemList,
     hunterMarks,
     signalBars,
     eventQuests,
     swarm,
     buttonIconsFeature,
+    lastPlayed,
+    emptyComrade,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -459,6 +468,8 @@ export const CALL_ORDER = [
   supplyMark,
   // weapon-tree.c knows its calls by their target.
   weaponTree,
+  // wishlist.c takes the smithy's calls and the town HUD's layer-11 draw, known by their targets.
+  wishlist,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
   // decoration-names.c takes the weapon tree's calls too, likewise.
@@ -471,6 +482,8 @@ export const CALL_ORDER = [
   felyneRename,
   quickEquip,
   bestiary,
+  // item-list.c knows its calls by their sites.
+  itemList,
   faceGender,
   hideHelmet,
   mitigation,
@@ -539,6 +552,10 @@ export const CALL_ORDER = [
   huntStats,
   // frames60.c knows its calls by their targets.
   frames60,
+  // last-played.c knows its call by its site.
+  lastPlayed,
+  // empty-comrade.c knows its calls by their sites.
+  emptyComrade,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
@@ -708,6 +725,23 @@ const EARLY_MODS: readonly StaticMod[] = [
           : "the EBOOT wasn't loaded",
       ),
   },
+  // DATA.BIN stored plain, read without its cipher: before the blob's features, as the village
+  // ghosts' table tells the blob whether to decipher what it reads (`Edits.plainDataBin`).
+  {
+    on: ({ settings }) => !!settings["boot.fastLoads"],
+    apply: ({ game, edits }) =>
+      plainDataReport(
+        game.eboot
+          ? patchPlainData(
+              game.eboot,
+              game.region,
+              isFuComplete(game.eboot),
+              game.dataBin.encrypted,
+              edits,
+            )
+          : { applied: false, why: "the EBOOT wasn't loaded" },
+      ),
+  },
 ];
 
 /** The patches every disc gets, after the code loader. */
@@ -748,22 +782,6 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
         game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
       ),
   },
-  // DATA.BIN stored plain, read without its cipher.
-  {
-    on: ({ settings }) => !!settings["boot.fastLoads"],
-    apply: ({ game, edits }) =>
-      plainDataReport(
-        game.eboot
-          ? patchPlainData(
-              game.eboot,
-              game.region,
-              isFuComplete(game.eboot),
-              game.dataBin.encrypted,
-              edits,
-            )
-          : { applied: false, why: "the EBOOT wasn't loaded" },
-      ),
-  },
   // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.
   { apply: ({ edits }) => patchCoverArt(edits) },
   // Every disc has a game ID of its own, so PPSSPP keeps its cheats and states apart.
@@ -793,6 +811,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["monsterAi.smallBodies"],
     apply: ({ game, edits }) => smallBodiesReport(patchSmallBodies(game.gameTask, edits)),
+  },
+  {
+    on: ({ settings }) => settings["hunter.climbSpeed"],
+    apply: ({ game, edits }) => climbReport(patchClimbSpeed(game.gameTask, edits)),
   },
   {
     on: ({ settings }) => settings["pouch.rareSound"],
@@ -1045,6 +1067,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     ratioWanted: aspectFactor(settings["camera.aspect"]) !== 1 || hudSizes.length > 0,
     hudSizes,
     elites: false,
+    eliteCalls: [],
     sightCalls: [],
     aggressionIdle: false,
     calmSites: null,
@@ -1338,7 +1361,7 @@ function hitSite({ pactPart }: LoaderPlan, cut: LoaderCut): HitSite | undefined 
 
 /** Hook 8's calls in the order they're numbered, which is part of the disc. */
 function hookEightCalls(
-  { fixedParts, calmSites, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
+  { fixedParts, calmSites, eliteCalls, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
   menuCalls: readonly CallGroup[],
   cut: LoaderCut,
   town: LoaderCall | null,
@@ -1357,8 +1380,9 @@ function hookEightCalls(
     { calls: (scent ?? dung)?.calls ?? [] },
     // calm-smalls.c knows its call by its target.
     { calls: calmSites?.calls ?? [] },
-    // roam.c knows its calls by their targets.
+    // roam.c knows its calls by their targets; elite.c shares op 06 and op 3F with it.
     { calls: roam?.calls ?? [] },
+    { calls: eliteCalls, share: "file" },
     // load-pacing.c knows its call by its target.
     { calls: loads?.calls ?? [] },
     // monsters.c knows its call by its target.

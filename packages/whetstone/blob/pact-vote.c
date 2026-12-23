@@ -8,8 +8,8 @@
  * decision (the host's, for now).
  *
  * While pact.c waits on a vote (rf_vote_begin to rf_vote_end), the pad hook
- * sends PACT, a link packet (link.c's header) to the beacon's MAC from a PDP
- * socket of its own, every SEND_EVERY frames and at once when this hunter's
+ * sends PACT, a link packet (link.c's header) to the beacon's MAC from the
+ * features' shared socket (net-share.c), every SEND_EVERY frames and at once when this hunter's
  * votes change, until the vote is decided; each PACT_STATE that comes back
  * is kept in `vote`. With no answer for LOST_FRAMES (no server, or one
  * without pacts), for LOST_HEARD once a state has come (its relay socket
@@ -21,7 +21,7 @@
  * on the same quest again.
  *
  * Soullink, once sealed (rf_soul_begin to rf_soul_end): the same socket
- * (kept open for LINGER frames after the vote, for the seal to take it up)
+ * (kept for LINGER frames after the vote, for the seal to take it up)
  * sends SOUL, this hunter's own changes to its health so far and its
  * faints, every
  * SOUL_EVERY frames, and within SOUL_SOON of a change; each SOUL_STATE that
@@ -52,10 +52,7 @@
 #define LOST_HEARD 600  /* ... and with none since the last, once one came: 20 s */
 /* Frames past the first open vote's time left that a decision may take to come: 10 s, for the link. */
 #define GRACE 300
-#define OPEN_EVERY 15   /* frames between tries to open the socket */
 #define LINGER 90       /* frames the socket stays open after the vote, for Soullink: 3 s */
-#define SOCKET_BUFFER 0x400
-#define READS 4
 
 static struct rf_vote vote;
 static u8 asking;  /* between rf_vote_begin and rf_vote_end */
@@ -70,8 +67,7 @@ static u32 quiet;  /* since the last PACT_STATE */
 static u32 deadline; /* frames until the vote's lost, from its first open state; 0 before one */
 static u32 departure; /* this departure's, in PACT */
 static u32 clock;     /* frames since boot: the departures' numbers */
-static s32 sock = -1;
-static u8 own_mac[6];
+static u32 seen; /* rf_net_ready's */
 /* Soullink's part. */
 static struct rf_soul soul;
 static u8 souling; /* between rf_soul_begin and rf_soul_end */
@@ -81,9 +77,8 @@ static s32 soul_sum;
 static u16 soul_faints;
 static u8 linger; /* frames left before the decided vote's socket closes */
 
-static void close_socket(void) {
-  sock = rf_net_close(sock);
-}
+/* Lets the shared socket go: the next to use it takes it as new, and says everything again. */
+static void close_socket(void) { seen = 0; }
 
 static int over(void) { return vote.phase >= RF_VOTE_DECIDED; }
 
@@ -155,7 +150,7 @@ static void send(void) {
   p[RF_LINK_HEADER + 3] = VERSION;
   out[(RF_LINK_HEADER + 4) / 4] = kinds;
   out[(RF_LINK_HEADER + 8) / 4] = mine | departure << 8;
-  rf_net_send(sock, beacon, NET_PORT_PACTS, out, RF_LINK_HEADER + BODY);
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, RF_LINK_HEADER + BODY);
   frames = 0;
   due = 0;
 }
@@ -170,7 +165,7 @@ static void send_soul(void) {
   out[RF_LINK_HEADER / 4] = soul_seed;
   out[(RF_LINK_HEADER + 4) / 4] = (u32)soul_sum;
   out[(RF_LINK_HEADER + 8) / 4] = VERSION | (u32)soul_faints << 16;
-  rf_net_send(sock, beacon, NET_PORT_PACTS, out, RF_LINK_HEADER + SOUL_BODY);
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, RF_LINK_HEADER + SOUL_BODY);
   frames = 0;
   soul_due = 0;
 }
@@ -217,37 +212,21 @@ static void take(const u8 *in, s32 length) {
     const u8 *v = in + RF_LINK_HEADER + STATE_HEAD + k * VOTER;
     vote.votes[k] = v[6];
     for (u32 c = 0; c < RF_VOTE_NAME; c++) vote.names[k][c] = (u16)(v[8 + 2 * c] | (u32)v[9 + 2 * c] << 8);
-    if (rf_same(v, own_mac, 6)) vote.me = (u8)k;
+    if (rf_same(v, rf_net_own_mac, 6)) vote.me = (u8)k;
   }
 }
 
 static void receive(void) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 inbox[(RF_LINK_HEADER + STATE_HEAD + RF_VOTE_VOTERS * VOTER) / 4 + 8];
-  for (u32 n = 0; n < READS; n++) {
-    u8 mac[6];
-    u16 port;
-    s32 length = sizeof inbox;
-    const s32 r = rf_net_receive(sock, mac, &port, inbox, &length);
-    if (r == NET_WOULD_BLOCK) break;
-    if (r < 0) {
-      close_socket(); /* gone: opened again */
-      break;
-    }
-    const u8 *in = (const u8 *)inbox;
-    if (!rf_same(mac, beacon, 6) || length < RF_LINK_HEADER || inbox[0] != RF_LINK_MAGIC) continue;
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const u8 *in = (const u8 *)p->data;
+    const s32 length = p->length;
+    if (!rf_same(p->mac, beacon, 6) || length < RF_LINK_HEADER || p->data[0] != RF_LINK_MAGIC) continue;
     if (in[4] == SOUL_STATE) take_soul(in, length);
     else if (in[4] == PACT_STATE && asking && length >= RF_LINK_HEADER + STATE_HEAD) take(in, length);
   }
 }
 
-/* Opens the socket, every OPEN_EVERY frames while it's closed; whether it's open. */
-static int open_socket(void) {
-  if (sock >= 0) return 1;
-  if (quiet % OPEN_EVERY != 1) return 0;
-  sock = rf_net_open(own_mac, NET_PORT_PACTS, SOCKET_BUFFER);
-  return sock >= 0;
-}
 
 /* Soullink's talk, after the vote. */
 static void soul_tick(void) {
@@ -257,8 +236,9 @@ static void soul_tick(void) {
     return;
   }
   if (++quiet > LOST_FRAMES) soul.heard = 0;
-  if (sock < 0) {
-    if (!open_socket()) return;
+  const u32 ready = rf_net_ready(&seen);
+  if (!ready) return;
+  if (ready == 2) {
     soul_due = 1;
     frames = SOUL_SOON;
   }
@@ -286,10 +266,9 @@ static void tick(u8 *ctrl) {
     close_socket();
     return;
   }
-  if (sock < 0) {
-    if (!open_socket()) return;
-    due = 1;
-  }
+  const u32 ready = rf_net_ready(&seen);
+  if (!ready) return;
+  if (ready == 2) due = 1;
   if (due || ++frames >= SEND_EVERY) send();
   receive();
 }

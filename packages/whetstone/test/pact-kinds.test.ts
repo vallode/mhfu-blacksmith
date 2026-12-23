@@ -92,7 +92,7 @@ function gatheringOffering(
   throw new Error("no offer matched");
 }
 
-test("gathering points bring the gathering pacts, and the jackpots that need no monster", () => {
+test("gathering points bring the gathering pacts, and no jackpot: every one needs a large monster", () => {
   const seen = (points: Point[]) => {
     const q = quest();
     const out = new Set<string>();
@@ -103,10 +103,13 @@ test("gathering points bring the gathering pacts, and the jackpots that need no 
     return out;
   };
   const hand = seen(SIX);
-  for (const p of ["Quota", "Butterfingers", "Glass", "Lost pouch"]) {
+  for (const p of ["Quota", "Butterfingers"]) {
     assert.ok(hand.has(p), `${p} in ${[...hand].join(", ")}`);
   }
   for (const p of [
+    "Glass",
+    "Lost pouch",
+    "Brawl",
     "Bleeding",
     "Exhausted",
     "Winded",
@@ -1301,7 +1304,7 @@ test("Cursed names a skill from its weight's pool, and pays as its weight does",
       const curse = curseOf(o);
       assert.ok(curse, `${o.penalty} is in the pool`);
       seen.add(o.penalty);
-      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [500, 1000, 2000][curse.weight - 1]);
+      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [400, 800, 1600][curse.weight - 1]);
     }
   }
   // A gunner who isn't a bowgunner: neither the whetstone's nor the reload's.

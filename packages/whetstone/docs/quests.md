@@ -341,8 +341,13 @@ spawn on the disc and adds the quest's board record.
 Once a quest is completed, the hunter has two minutes to carve, mine and
 gather, and the player ends it when they like: the START menu's Abandon Quest
 row, no use by then, is End Quest, which asks Yes or No (from No, as Abandon Quest
-does) and goes on to the rewards. The menu opens on it, and a window in the bottom
-left corner says "START End Quest" with the time left. Online, End Quest takes
+does) and goes on to the rewards. The menu opens on it, and a strip in the bottom
+left corner says "START End Quest": the item bar's name strip (HUD sprites 33, 34
+and 35, as under the item's name), level with it and as far in from the edge, as
+wide as its words need, with them at the item's name's size (glyph 14) and height,
+and no time. It shrinks with HUD size towards its corner, and goes to the
+screen's side and bottom with HUD width and HUD at edges, as the item bar does
+(`rf_ratio_corner`, `blob/ratio.c`). Online, End Quest takes
 that hunter to the rewards at once, as in the newer games; the others hunt on
 until they choose it or their two minutes run out. It's on every disc with
 the START menu entry, with no option; without the entry, the wait is the game's.
@@ -467,6 +472,17 @@ and FUC, whose code differs: JP's makes the digits full width):
   `time` again with the quest's clock set to the limit less what's left for
   that call, so the value is in the game's own digits on every disc.
 
+## Skip empty Comrade's items
+
+`rewards.skipEmptyComrade`: after a quest the game shows a Felyne Comrade's
+items on a reward screen of their own, empty when they brought nothing back.
+With this on, the results go straight on, as they do without a Comrade.
+
+The quest's results step (EU 0x08874C58) fades that screen in before it rolls
+the items, so the blob (`blob/empty-comrade.c`) takes the fade's call and the
+second fill's: the fade waits for the items, and with all 16 slots empty the
+step's phase goes past the screen.
+
 ## Send All to Item Box
 
 `rewards.sendAll` adds a row to the reward screen's menu after a quest,
@@ -556,7 +572,8 @@ calls). On the
 quest reward screen, each occupied 22 × 22 slot's black background is tinted by
 where the reward came from — blue **Quest** (main table `0x8000`), gold
 **Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
-**Capture**, orange **Break**, crimson **Pact** (Hunter's Pact) and purple
+**Capture**, orange **Break**, crimson **Pact** (Hunter's Pact: its items, and
+the main table's draws its quest rewards added) and purple
 **Elite** (the draws [elite monsters](monsters.md#elite-monsters) add) — and a
 matching source label box with a colour swatch sits above the reward box beside
 the Zenny box (`x = 216, y = 4, w = 140, h = 24`) for the hovered item.

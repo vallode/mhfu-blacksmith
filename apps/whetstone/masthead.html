@@ -11,11 +11,22 @@
   </h1>
   <p class="masthead-sub">Monster Hunter Freedom Unite overhaul</p>
   <nav class="site-nav" aria-label="Pages">
-    <a href="./">About</a>
-    <a href="faq.html">FAQ</a>
-    <a href="patch-notes.html">Patch notes</a>
-    <a href="roadmap.html">Roadmap</a>
-    <a href="link">Discord</a>
+    <!-- The links wrap in their own column, so Patch keeps the first line's end. -->
+    <div class="site-nav-links">
+      <a href="./">About</a>
+      <a href="faq.html">FAQ</a>
+      <a href="patch-notes.html">Patch notes</a>
+      <a href="roadmap.html">Roadmap</a>
+      <a href="link">Discord</a>
+      <!-- Lists to look things up in, kept out of the way. -->
+      <details class="site-nav-more">
+        <summary>More</summary>
+        <div class="site-nav-menu">
+          <a href="pacts.html">Pacts</a>
+          <a href="perks.html">Perks</a>
+        </div>
+      </details>
+    </div>
     <a href="build.html">Patch<span class="visually-hidden"> your disc</span></a>
   </nav>
 </header>

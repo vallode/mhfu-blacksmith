@@ -1,11 +1,11 @@
 /*
  * Monster HP (the hud.monsterHp option): a gauge for one large monster, the
- * one the hunter hit last, under the name plate, drawn with the HUD's gauge
- * routines, sprites and colours. Before a hit, or once that monster is dead,
- * gone or captured, it's on the nearest large monster that has spotted the
- * hunter (or that a Vitals perk shows), and stays on it until a hit moves it.
- * See ../docs/code-loader.md and src/patches/monster-hp.ts, which finds the
- * game's addresses below on each disc. It only reads game state.
+ * one the hunter hit last, centred along the bottom edge, drawn with the HUD's
+ * gauge routines, sprites and colours. Before a hit, or once that monster is
+ * dead, gone or captured, it's on the nearest large monster that has spotted
+ * the hunter (or that a Vitals perk shows), and stays on it until a hit moves
+ * it. See ../docs/code-loader.md and src/patches/monster-hp.ts, which finds
+ * the game's addresses below on each disc. It only reads game state.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -73,9 +73,7 @@ typedef u32 (*map_shows_fn)(u8 *hud, u8 *m);
 
 static const struct gauge_hud gauge_hud = {rf_hud_frame, rf_hud_fill, rf_hud_sprite, rf_hud_sprites};
 
-/* perks-vitals.c, when the Guild perks are in (weak: 0 otherwise): the pixels Watchful Eye's line takes while it shows. */
-__attribute__((weak)) u32 rf_comrade_gauge(void);
-/* Likewise: whether an owned Vitals perk shows this monster's health, whatever the mode. */
+/* Whether an owned Vitals perk shows this monster's health, whatever the mode. */
 __attribute__((weak)) int rf_vitals_shows(const u8 *monster);
 /* Its presence leaves the Vitals perks' gauges to this, so no two are drawn in one place. */
 void rf_monster_gauges(void) {}
@@ -153,12 +151,14 @@ static void draw(u8 *hud) {
   s32 hp = *(short *)(m + UNIT_HP);
   const u32 max = *(u16 *)(m + UNIT_HP_MAX);
   if ((u32)hp > max) hp = (s32)max;
+/* Same share of the bar a frame as 1 pixel of the old 96-pixel gauge. */
+#define TRAIL_STEP 3
+
   const u32 w = ((u32)hp * GAUGE_WIDTH + max - 1) / max;
   if (trail_of != m || trail < w) trail = (u16)w;
   trail_of = m;
-  const u32 y = gauge_top(hud) + (rf_comrade_gauge ? rf_comrade_gauge() : 0);
-  gauge_draw(&gauge_hud, hud, y, w, trail, crowned(m[UNIT_TYPE], *(u16 *)(m + MONSTER_SIZE)));
-  if (trail > w) trail--;
+  gauge_draw(&gauge_hud, hud, GAUGE_Y, w, trail, crowned(m[UNIT_TYPE], *(u16 *)(m + MONSTER_SIZE)));
+  if (trail > w) trail = (u16)(trail - w > TRAIL_STEP ? trail - TRAIL_STEP : w);
 }
 
 /*
@@ -187,7 +187,7 @@ static void set_mode(u32 choice) {
 }
 static const struct rf_setting setting = {
     "Monster health",
-    "A health gauge for the large\nmonster you hit last, under\nyour name; before a hit, the\nnearest that has spotted you.\nON MAP: while the map shows\nit, from a Paintball hit until\nthe mark wears off.",
+    "A health gauge for the large\nmonster you hit last, along\nthe bottom; before a hit, the\nnearest that has spotted you.\nON MAP: while the map shows\nit, from a Paintball hit until\nthe mark wears off.",
     mode_names,
     MODES,
     get_mode,

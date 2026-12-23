@@ -4,6 +4,8 @@ import {
   HUD,
   QUEST,
   HEADER,
+  DRAIN,
+  DRAIN_RETURN,
   HUNTER,
   TABLES,
   SAVE,
@@ -140,8 +142,8 @@ test("a zenny reward pays the amount it shows", () => {
   const { q } = questOffering((o) => /^Zenny/.test(o.reward) && !/^One cart/.test(o.penalty));
   const list = take(q, reward(/^Zenny/));
   const zenny = list.find(reward(/^Zenny/))!;
-  // Low Rank 0 stars: half, all or twice the rank pay, 1000z.
-  assert.equal(amount(zenny), [500, 1000, 2000][weightOf(zenny) - 1]);
+  // Low Rank 0 stars: 40%, 80% or 160% of the rank pay, 1000z.
+  assert.equal(amount(zenny), [400, 800, 1600][weightOf(zenny) - 1]);
   assert.equal(q.cpu.u32(QUEST + 0x14), 900 + amount(zenny));
   assert.equal(q.cpu.u32(QUEST + 0x18), Math.floor((300 * (900 + amount(zenny))) / 900));
   assert.equal(q.cpu.u32(HEADER + 0x3c), 50, "HRP as it was");
@@ -169,7 +171,7 @@ test("a zenny pact pays its rank's pay for the quest's stars, whatever the quest
       }
       assert.deepEqual(
         [...paid].sort(),
-        [`1 ${pay / 2}`, `2 ${pay}`, `3 ${pay * 2}`],
+        [`1 ${(pay * 2) / 5}`, `2 ${(pay * 4) / 5}`, `3 ${(pay * 8) / 5}`],
         `rank ${rank}, ${stars}★, quest ${questPay}z`,
       );
     }
@@ -199,7 +201,7 @@ test("a quest of no rank's zenny pact pays a share of its own pay", () => {
     }
     assert.deepEqual(
       [...paid].sort(),
-      [`1 ${pay / 2}`, `2 ${pay}`, `3 ${pay * 2}`],
+      [`1 ${(pay * 2) / 5}`, `2 ${(pay * 4) / 5}`, `3 ${(pay * 8) / 5}`],
       `rank ${rank}, quest ${id}`,
     );
   }
@@ -722,12 +724,17 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
     assert.equal(list[2]!.reward, JACKPOT_REWARDS[name]);
     const others = list.slice(0, 2);
     assert.ok(!others.some(reward(/^Dragonite/)), "its item no other pact gives");
-    const left = { Glass: /^One cart|^Frail/, Exhausted: /^Winded/, Bleeding: /^Frail/ }[name];
+    const left = {
+      Glass: /^One cart|^Frail/,
+      Exhausted: /^Winded/,
+      Bleeding: /^Frail/,
+      Brawl: /^Unseen/,
+    }[name];
     if (left) assert.ok(!others.some(penalty(left)), list.map((o) => o.penalty).join(", "));
   }
-  // About one window in 10, and each of the four comes up.
+  // About one window in 10, and each of the five comes up (Clean cuts is a Blademaster's: the test hunter has no blade).
   assert.ok(windows > 90 && windows < 220, `${windows} of 1499`);
-  assert.deepEqual([...seen].sort(), ["Bleeding", "Exhausted", "Glass", "Lost"]);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Brawl", "Exhausted", "Glass", "Lost"]);
   for (const kind of ["delivery"] as const) {
     for (let n = 1; n < 300; n++) {
       assert.ok(
@@ -847,10 +854,10 @@ test("a jackpot shows its item's icon and no more words; zenny alone where the r
     "faints only in penalties",
   );
   assert.ok(on.at(-1)!.includes("Choose"), "the controls, last");
-  // High Rank's pool has no items: ten times its pay, 50000z.
+  // High Rank's pool has no items: eight times its pay, 40000z.
   const high = questOffering(glass, 2).q;
   const list = offers(high.frame());
-  assert.equal(list.find(glass)!.reward, "Zenny +50000z");
+  assert.equal(list.find(glass)!.reward, "Zenny +40000z");
   assert.ok(
     high.icons().some(([id]) => id === COIN_ITEM),
     "the game's coin",
@@ -897,10 +904,46 @@ test("Glass holds health at 1, one cart, and pays its jackpot for a completed qu
   q.cpu.setU16(HUNTER + 0x2e4, 80);
   q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 1);
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000);
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000);
   assert.equal(q.cpu.u32(QUEST + 0x18), q.cpu.u32(QUEST + 0x14), "a faint fails");
   q.complete();
   assert.deepEqual([q.cpu.u16(REWARD_BOX), q.cpu.u16(REWARD_BOX + 2)], [204, 10]);
+});
+
+test("Glass: heat, a hunter's bomb and an item don't hurt; a monster's attack, poison and lava do", () => {
+  const { q } = questOffering(glass);
+  const monster = 0x09b30000;
+  const attack = 0x09b31000;
+  const hit = (by: number, setBy = 0) => {
+    q.cpu.setU8(HUNTER + 0x285, 2);
+    q.cpu.setU32(HUNTER + 0x2f4, by);
+    q.cpu.setU32(HUNTER + 0x2f0, attack);
+    q.cpu.setU32(attack + 0x10, setBy);
+  };
+  q.cpu.setU8(monster + 0x1e9, 1);
+  q.cpu.setU8(HUNTER + 0x1e9, 0);
+  assert.equal(q.healHook(-30), -30, "before it is sealed");
+  assert.equal(q.call(DRAIN, HUNTER, 1), false, "nor is the heat stopped");
+  take(q, glass);
+  q.frame();
+  assert.equal(q.healHook(-1, HUNTER, DRAIN_RETURN), -1, "poison and lava");
+  assert.equal(q.healHook(-10), 0, "an item, no hit waiting");
+  assert.equal(q.call(DRAIN, HUNTER, 1), true, "the heat's tick is skipped");
+  assert.equal(q.call(DRAIN, monster, 1), false, "only the hunter's");
+  hit(monster);
+  assert.equal(q.healHook(-30), -30, "a monster's attack");
+  assert.equal(q.healHook(-30, monster), -30, "another unit's health is the game's");
+  assert.equal(q.healHook(20), 20, "a heal is the game's");
+  hit(HUNTER);
+  assert.equal(q.healHook(-30), 0, "a hunter's attack");
+  hit(0, HUNTER);
+  assert.equal(q.healHook(-30), 0, "a hunter's bomb");
+  hit(0, monster);
+  assert.equal(q.healHook(-30), -30, "a monster's bomb");
+  hit(0);
+  assert.equal(q.healHook(-30), 0, "nobody's");
+  q.cpu.setU32(HUNTER + 0x2f0, 0);
+  assert.equal(q.healHook(-30), 0, "no attack to read");
 });
 
 test("a faint loses the jackpot: no item, its zenny off the reward, and no speed bonus", () => {
@@ -920,7 +963,7 @@ test("a faint loses the jackpot: no item, its zenny off the reward, and no speed
 });
 
 test("a cart that loses a jackpot costs the ordinary penalty, not the quest's reward", () => {
-  const exhausted = penalty(/^Exhausted: seen, no stamina back$/);
+  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
   // The game's own cart takes the penalty off the reward: not yet, in the frame health reaches 0, or a frame before.
   for (const when of ["later", "same frame", "frame before"] as const) {
     const { q } = questOffering(exhausted);
@@ -946,7 +989,7 @@ test("a cart that loses a jackpot costs the ordinary penalty, not the quest's re
 });
 
 test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's share when a second one loses it", () => {
-  const exhausted = penalty(/^Exhausted: seen, no stamina back$/);
+  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
   const { q } = questOffering(exhausted, 1, "hunt", perked(PERK.wind | PERK.fate));
   const plain = q.cpu.u32(QUEST + 0x14);
   const third = q.cpu.u32(QUEST + 0x18);
@@ -968,8 +1011,8 @@ test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's sha
 
 test("the speed bonus: the jackpot's zenny again, times the share of the time left", () => {
   for (const [left, extra] of [
-    [0.5, 5000],
-    [0.25, 2500],
+    [0.5, 4000],
+    [0.25, 2000],
     [0, 0],
   ] as const) {
     const { q } = questOffering(glass);
@@ -977,14 +1020,14 @@ test("the speed bonus: the jackpot's zenny again, times the share of the time le
     const start = q.cpu.u32(QUEST + 0x10);
     q.cpu.setU32(QUEST + 0x10, Math.floor(start * left));
     q.frame();
-    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000, "nothing while it's under way");
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000, "nothing while it's under way");
     q.cpu.setU8(QUEST, 1); // completed (or, with no time left, timed out)
     q.frame();
     q.frame();
-    // A share in whole percents of 10000z: 49% of the clock is 4900z.
+    // A share in whole percents of 8000z: 49% of the clock is 3920z.
     const share = Math.floor((Math.floor(start * left) * 100) / start);
-    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 10000 + 100 * share, `${left} left`);
-    assert.ok(Math.abs(100 * share - extra) <= 100);
+    assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000 + 80 * share, `${left} left`);
+    assert.ok(Math.abs(80 * share - extra) <= 80);
   }
 });
 
@@ -1018,7 +1061,7 @@ test("bleeding drains a point of health every two seconds, down to 1, and takes 
   q.cpu.setU8(SAVE + 0x6af1a, 0);
   for (let k = 0; k < 600; k++) q.frame();
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 1, "never to a faint");
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 7000, "the jackpot holds");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 5500, "the jackpot holds");
   // Once the quest is completed, it stops.
   q.cpu.setU16(HUNTER + 0x2e4, 50);
   q.cpu.setU8(QUEST, 1);
@@ -1356,6 +1399,44 @@ test("more quest rewards: the main table draws as many more times", () => {
   assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff, "the file is read afresh next time");
   q.complete();
   assert.deepEqual(rewardBox(q), [], "the game's roll makes them, not the pact");
+});
+
+/** A quest with reward-colors.c stood in for: what the pact tells the reward screen. */
+function tellingQuest() {
+  const told = { draws: [] as number[], tags: [] as number[][] };
+  const at = { rf_reward_pact_draws: 0x08900000, rf_reward_tag: 0x08900010 };
+  const q = quest(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    ...EXTERNS,
+    ...at,
+  });
+  q.cpu.native.set(at.rf_reward_pact_draws, (cpu) => (told.draws.push(cpu.reg[4]! >>> 0), 0));
+  q.cpu.native.set(at.rf_reward_tag, (cpu) => (told.tags.push([cpu.reg[4]!, cpu.reg[5]!]), 0));
+  return { q, told };
+}
+
+test("the reward screen is told which of the main table's draws the pact added", () => {
+  const { q, told } = tellingQuest();
+  for (let n = 1; !offers(q.frame()).some(moreDraws); n++) {
+    q.setUpQuest(90000 + n);
+    q.settle();
+  }
+  const more = amount(take(q, moreDraws).find(moreDraws)!);
+  // The table draws 3 times of its own: the added ones are the next.
+  assert.deepEqual(told.draws, [((1 << more) - 1) << 3]);
+});
+
+test("an arena quest's added rewards are tagged Pact", () => {
+  const { q, told } = tellingQuest();
+  for (let n = 1; !arenaQuest(q, n).some(moreDraws); n++);
+  take(q, moreDraws);
+  for (let k = 0; k < 4; k++) q.cpu.load(REWARD_BOX + k * 4, [0x0001_0007]);
+  q.complete();
+  assert.ok(told.tags.length > 0);
+  for (const [slot, category] of told.tags) {
+    assert.ok(slot! >= 4 && slot! < 16, `slot ${slot}`);
+    assert.equal(category, 5, "RF_REWARD_PACT");
+  }
+  assert.deepEqual(told.draws, [], "its roll doesn't read the byte");
 });
 
 test("more quest rewards are offered only where all of them fit in 9 draws", () => {

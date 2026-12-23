@@ -56,6 +56,7 @@ import type { Report } from "../report.js";
 import { findNetManager } from "./hall-marks.js";
 import { findPromptHunter } from "./harvest.js";
 import { findTownReload } from "./helmet.js";
+import { netShareObjects } from "./village-ghosts.js";
 import { lobbyNetExterns, ONLINE_OFF } from "./wardrobe.js";
 import { hiLo, imm, jumpTarget, op, rs, rt } from "./mips.js";
 
@@ -175,7 +176,10 @@ export function hallSyncExterns(
   }));
 }
 
-export const hallEquipmentObjects = () => decodeObjects(HALL_EQUIPMENT_OBJECTS);
+export const hallEquipmentObjects = () => [
+  ...decodeObjects(HALL_EQUIPMENT_OBJECTS),
+  ...netShareObjects(),
+];
 
 export const hallEquipmentReport = (syncWhy?: string): Report => ({
   title: "Hall equipment",

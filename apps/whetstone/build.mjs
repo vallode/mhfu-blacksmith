@@ -1,6 +1,7 @@
 /**
  * Builds the Whetstone web app into dist/: its pages (index.html, the about
- * page; faq.html; patch-notes.html, the releases' notes, from whetstone's
+ * page; faq.html; pacts.html and perks.html, every pact and Guild perk, from
+ * pacts.ts and perks.ts; patch-notes.html, the releases' notes, from whetstone's
  * RELEASES; roadmap.html, from roadmap.ts; and build.html, the builder), each with style.css inlined,
  * the builder's app.js and worker.js, and the few images and the font it
  * shares with the MHFU Blacksmith site. The masthead's wordmark
@@ -26,6 +27,7 @@
  * `node --import tsx build.mjs`.
  */
 import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import postcss from "postcss";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -34,7 +36,9 @@ import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { shimmed } from "./bundle.ts";
 import { escape } from "./html.ts";
+import { pactsHtml } from "./pacts.ts";
 import { patchNoteReleases, patchNotesHtml, releasePage, releaseTitleHtml } from "./patch-notes.ts";
+import { perksHtml } from "./perks.ts";
 import { releaseCard, releaseCardAlt } from "./release-card.ts";
 import { roadmapHtml, roadmapUpdatedHtml } from "./roadmap.ts";
 
@@ -42,11 +46,22 @@ const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
 const dist = path.join(web, "dist");
 
+/** The commit the build is made from, which every analytics event carries. */
+function buildId() {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 8);
+  try {
+    return execFileSync("git", ["rev-parse", "--short=8", "HEAD"], { cwd: web }).toString().trim();
+  } catch {
+    return "dev";
+  }
+}
+
 mkdirSync(dist, { recursive: true });
 await build({
   entryPoints: { app: path.join(web, "app.ts"), worker: path.join(web, "worker.ts") },
   outdir: dist,
   ...shimmed,
+  define: { ...shimmed.define, BUILD_ID: JSON.stringify(buildId()) },
   minify: true,
   sourcemap: true,
   legalComments: "linked",
@@ -125,7 +140,7 @@ const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 
 /**
- * The pages: the about page, the FAQ, the patch notes, the roadmap, the builder, and the invite gate the
+ * The pages: the about page, the FAQ, the pacts and perks, the patch notes, the roadmap, the builder, and the invite gate the
  * Worker serves in place of the builder until a visitor unlocks it. Each gets
  * head.html and masthead.html in place of its <!--HEAD--> and <!--MASTHEAD-->,
  * and its own link in the masthead marked as the current page. They sit side
@@ -134,6 +149,8 @@ const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 const pages = {
   "index.html": "./",
   "faq.html": "faq.html",
+  "pacts.html": "pacts.html",
+  "perks.html": "perks.html",
   "patch-notes.html": "patch-notes.html",
   "roadmap.html": "roadmap.html",
   "build.html": "build.html",
@@ -145,6 +162,8 @@ const pages = {
  */
 const generated = {
   "patch-notes.html": { "<!--RELEASES-->": (version) => patchNotesHtml(RELEASES, version) },
+  "pacts.html": { "<!--PACTS-->": () => pactsHtml() },
+  "perks.html": { "<!--PERKS-->": () => perksHtml() },
   "roadmap.html": {
     "<!--ROADMAP-->": () => roadmapHtml(),
     "<!--UPDATED-->": () => roadmapUpdatedHtml(),
@@ -315,7 +334,7 @@ copyFileSync(
   path.join(dist, "audio", "pokke-night.at3"),
 );
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
-// What crawlers may fetch: the about page, FAQ, patch notes and roadmap. The builder sits behind the invite gate.
+// What crawlers may fetch: the about page, FAQ, pacts, perks, patch notes and roadmap. The builder sits behind the invite gate.
 writeFileSync(
   path.join(dist, "robots.txt"),
   production
@@ -327,6 +346,8 @@ writeFileSync(
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[
     "/",
     "/faq",
+    "/pacts",
+    "/perks",
     "/patch-notes",
     "/roadmap",
     ...releasePages.map(([page]) => `/${page.replace(/\.html$/, "")}`),

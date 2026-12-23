@@ -1,9 +1,11 @@
 # Whetstone web app
 
 Whetstone's front end: the overhaul (`packages/whetstone`) as a static web
-app that runs entirely in the browser. It has four pages: an about page
-(`index.html`), a FAQ (`faq.html`), the patch notes (`patch-notes.html`)
-and the builder (`build.html`). The
+app that runs entirely in the browser. Its pages: an about page
+(`index.html`), a FAQ (`faq.html`), every pact (`pacts.html`) and Guild
+perk (`perks.html`), read from the blob's tables as the site builds, the
+patch notes (`patch-notes.html`), the roadmap (`roadmap.html`) and the
+builder (`build.html`). The
 builder goes step by step: pick your ISO, review, and download the patched
 ISO and its log. Nothing is uploaded. For now there are no option toggles:
 `SHOW_OPTIONS` in `steps.ts` is false and every disc gets `EVERYTHING_ON`
@@ -74,6 +76,22 @@ the builder loads only its own scripts, styles and images; the invite page
 one exception on every page is Cloudflare Web Analytics, whose beacon
 Cloudflare injects as it serves the page: the policy lets it load and report,
 and nothing else.
+
+## Analytics
+
+Cloudflare Web Analytics counts page views. How patching goes is counted by
+the app itself: the builder sends events (disc checked, patching started,
+finished or failed, downloads, errors) to `/e`, and the invite gate counts
+what it did. The Worker writes them to the `whetstone_events` [Workers
+Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
+dataset, which keeps them for three months. `analytics/events.ts` lists the
+events and their columns. No cookies, file names, invite codes or IP
+addresses are kept. Read them back with a token that has Account Analytics:
+Read:
+
+```sh
+CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm --filter whetstone-web analytics --days 7
+```
 
 ## Invite gate
 

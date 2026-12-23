@@ -161,8 +161,8 @@ five armour pieces, 12 bytes each), is the save character's `+0x1C` to
 0x08852A60). With [online play](multiplayer.md#online-play) on, each frame
 in an online hall the blob puts the save's into the local hunter's record
 when they differ, and into that hunter's members (found by the record's
-hunter ID, `+0x81`, 8 bytes), and says it on a PDP socket of its own (port
-20106, beside the game's and the [Wardrobe](items.md#wardrobe)'s 20102):
+hunter ID, `+0x81`, 8 bytes), and says it on the online features' [shared socket](online-hall.md#the-features-shared-socket) (port
+20109, beside the game's):
 broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
 and then every half second until every hunter in the hall has answered for
 it. A hunter hearing a change checks it's the game's
@@ -253,24 +253,50 @@ slots were all free (state 0, file 0xFFFF) while unit 1 still drew from
 them, and the instance froze. With the other hunter far away it went on
 until they came near. Alone in an online hall it never froze.
 
-With online play, the town's pool gets a fifth group of buffers (group 4,
-0x29000 bytes more, the first player's eight entries of the slot template
-copied, as [Six hunters in a hall room](multiplayer.md#six-hunters-in-a-hall-room) does for players 4 and
-5), which no hunter in the hall has. The blob (`blob/hall-rebuild.c`, on the
-frame's calls of hook 8) then runs requests 3, 4 and 5, while unit 1 has a
-hunter, with group 1's slot entries exchanged for those of the last group
-whose unit is empty and whose slots have buffers (group 4), and exchanged
-back after. The models point at the buffers, which stay where they are, so
-the hunter in unit 1 keeps theirs. As only the first request runs, nobody
-spawns into or leaves a group while a request of the rebuild's is under way,
-so each of its frames finds the same spare group. Should none be spare (more
-than four hunters, a test build's), the call is the game's.
+With online play the blob (`blob/hall-rebuild.c`, on the frame's calls of
+hook 8) runs requests 3, 4 and 5, while unit 1 has a hunter, with group 1's
+slot entries exchanged for those of a spare group, and exchanged back after.
+The models point at the buffers, which stay where they are, so the hunter in
+unit 1 keeps theirs. As only the first request runs, nobody spawns into or
+leaves a group while a request of the rebuild's is under way, so each of its
+frames finds the same spare group.
+
+The spare group is the last group whose unit is empty and whose slots have
+buffers: 3, then 2 (or 5 and 4, in a build that gives them buffers, as
+[Six hunters in a hall room](multiplayer.md#six-hunters-in-a-hall-room)
+does). With four hunters there's none, and group 4 is given a group's
+buffers for the request (0x29000 bytes, cut as group 0's slots are) from the
+heap the pool itself comes from: setPool (EU 0x08866AA4) takes the pool with
+`alloc(heap, 2, size)` (EU 0x08898694, heap `*0x09A0B540`, the load arena)
+the first time the town loads, and keeps it, in quests too. The heap keeps
+a record of each block, its tag, address and size (`+0x83C030`, 12 bytes,
+0x200 of them; the size is the one asked for), and frees and finds blocks by
+their tag (EU 0x08898748 and 0x08898898, right after the allocator). The
+blob's block has a tag of its own, 0x7266 (the game's are 1 to 0x19), and is
+freed on the queue's first frame with no rebuild or preload, unless a file
+is still loading into it (state 1 or 2), or on a quest's load; group 4's
+slots are left without buffers again. So a preload's files don't stay for
+the rebuild, which loads them again. A block the heap no longer holds is
+forgotten, and group 4 cleared, and should the town's slot setup clear group
+4 while the block is held, it is cut again. Should the heap have no room,
+or a fifth hunter have group 4, the call is the game's.
+
+Group 4 used to be part of the pool for good (0x29000 bytes more, from the
+first town on, quests included). That comes out of the same arena as the town's own model files
+(`load(table, entry, file, size)`, FUC 0x088E0EC0, takes a block there for
+the entries below 0x15 and goes on with 0 when there's no room), and the
+town builds a model's bones from its file without checking it. A player's
+FUC disc crashed entering the Gathering Hall online in that build (PC
+0x09AD6918, a read of 0xCE4: the bone build, FUC 0x09AD6778, called from
+0x09AD64E8 for the town model table's entry 0x14), as a file at 0 would.
 
 Seen on FUC with headless instances on a local server, the others beside the
 box: with two hunters, eight changes of weapon in a row; with four, seven.
 Every game went on at 30 fps and drew every hunter, the others' slots kept
 their files, group 4 had its buffers and was freed after each rebuild, and
-the changer's group 0 took the new weapon.
+the changer's group 0 took the new weapon. That was with group 4 part of
+the pool: groups 3 and 2 as spare and the block taken and freed for a
+request have been run only on the CPU in the tests.
 
 ## Hall smithy
 
@@ -437,37 +463,48 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   (EU 0x088C859C) draws a mesh scaled, turned about one axis and moved:
   `{u16 axes (2 = Y), f32 angle in radians at +4, position at +0x10, scale
 at +0x20}`, with the turn `x' = x cos + z sin`, `z' = -x sin + z cos` and
-  the move not turned. Traced headless, the village draws `entry[2]`'s
-  meshes 0-10, 18 and 19 and the House 9 and 13-17: meshes 11 and 12
-  (House-coordinate props, 2,288 bytes of display lists and data, each
-  with a material nothing else uses) are drawn by neither.
+  the move not turned. `entry[2]`'s 20 meshes are all drawn: the village
+  draws 0-10, 18 and 19, the House 9 and 13-17, and until a Felyne chef is
+  hired (save `+0x696F4` is 0) the House's own code (`stage066.ovl` `+0x270`,
+  not its draw list) also draws 11 and 12, the woven screen across the
+  Felyne Kitchen's doorway. (Until 2026-12-22 the patch took those two for
+  unused and made them the chest, so a new hunter's House had a second,
+  smaller Item Box in that doorway in place of the screen.)
 - At stage load each model copies its display lists, from `dlBase` to its
   end, into VRAM, `entry[2]`'s straight after `entry[0]`'s, and the GE
   draws from those copies. So a group in `entry[2]` reaches `entry[0]`'s
   display lists at `offset - entry[0]'s length` (negative).
-- `entry[2]`'s mesh 11 becomes the chest: group 0 points at the House
-  chest's display list in `entry[0]` (`mesh[19]` group 1, 168 vertices,
-  105 triangles, unchanged), and group 1, mesh 12's, holds new back and
-  side panels (mirrored from its wood-textured front and sides, plus a back
-  lid closure) in meshes 11 and 12's own bytes, which the House never
-  needed. Both their materials take the chest's (texture already in the
-  pack's `.TMH`).
+- `entry[2]` gets a 21st mesh, 20, the chest: group 0 points at the House
+  chest's display list in `entry[0]` (`mesh[19]` group 1, 168 vertices, 105
+  triangles, unchanged), and group 1 holds new back and side panels
+  (mirrored from its wood-textured front and sides, plus a back lid closure)
+  after the props' own display lists. Both use a 25th material, a copy of the
+  chest's (texture already in the pack's `.TMH`). The game sizes its copies
+  of a model's materials and flags from the model's own counts, and the
+  panels add 0x190 bytes to the 0x4BF30 the pack takes of the 0x4E200 of VRAM
+  kept for a stage's models.
 - `HITS` (`entry[5]`'s first sub-file) is one grid of 501-unit cells for
   both stages, each slot holding its list of triangles, every empty cell
   with its own 4-byte end mark. Giving the empty cells one shared end mark
-  frees about 5 KB, so the triangles move up and 6 more go after them: a
-  3-sided box (front, north, south; its back is the village wall) listed
-  in cells `(20, 17)` and `(20, 18)`. Every other cell keeps its triangles.
+  frees about 5 KB: `HITS` gives up what `entry[2]` grows by (0x1E0 bytes),
+  so the pack keeps its size and only what lies between them moves, and 6
+  more triangles go after its own: a 3-sided box (front, north, south; its
+  back is the village wall) listed in cells `(20, 17)` and `(20, 18)`. Every
+  other cell keeps its triangles.
 - `overlay/stage139.ovl` moves its 4 emitters, its dynamic draw parameters
   and its 5 dynamic draw entries (their only references are `StageInfo`
   and `RenderInfo`), using the 96-byte zero slack before the static
   constructor (`+0x7A0..+0x7FF`), to add a 7th interaction point (`type = 6`
   at `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 6th
-  dynamic draw entry (`0x0B800005`: type 5, `entry[2]`'s mesh 11) scaled by
+  dynamic draw entry (`0x14800005`: type 5, `entry[2]`'s mesh 20) scaled by
   `entry[0]`'s scale over `entry[2]`'s, turned by 3π/4 and moved to the
-  square. Checked headless on the EU disc (2026-12-16): the chest draws as
-  before, and the House, entered from the village with the pack kept, has
-  its own Item Box and walls.
+  square.
+- `village.night` tells the pack by its mesh and texture counts, so
+  `pack_shapes` (`blob/village-night.c`) lists it with 20 props and with 21.
+- Checked headless on the EU disc (2026-12-22), by day and by night: the
+  chest draws whole in the square with its prompt, and the House, entered
+  from the village with no Felyne chef hired, has the kitchen's screen and
+  its own Item Box alone.
 
 ## Pokke Village at night
 

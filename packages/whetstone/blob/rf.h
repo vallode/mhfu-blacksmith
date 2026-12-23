@@ -26,7 +26,7 @@ typedef signed char s8;
 /* rf_init's reason. */
 #define RF_SAVE_LOADED 0
 #define RF_NEW_GAME 1
-#define RF_BOOT 2 /* no save yet: runtime.c returns at once, so features never see it */
+#define RF_BOOT 2 /* no save yet: only the inits runtime.c's rf_init names run */
 
 /* Save struct offsets, shared by EU and JP. */
 #define RF_SAVE_ZENNY 0x696F0
@@ -75,6 +75,7 @@ typedef signed char s8;
 #define RF_POUCH_ROOM 49 /* RF_POUCH_MAX and the marker */
 #define RF_WARDROBE_PARTS 5 /* legs, head, chest, arms, waist */
 #define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
+#define RF_WISHLIST_MAX 32  /* wishlist entries kept in rf_save_more (wishlist.c) */
 struct rf_save_data {
   u32 empty; /* always 0: an empty Guild Card slot to the game */
   u32 magic;
@@ -294,6 +295,8 @@ struct rf_save_data {
   u8 early_tigrex;
   /* Signal bars (signal-bars.c): off 0 + 1 or on 1 + 1, so 1 off and 2 on; 0 for the disc's */
   u8 signal_bars;
+  /* Wardrobe (wardrobe.c): each look's weapon, its kind (5 melee, 6 ranged) << 12 | its ID; 0 none */
+  u16 wardrobe_weapons[RF_WARDROBE_LOOKS];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -306,6 +309,11 @@ struct rf_save_more {
   /* Item sets (item-sets.c): each set's slots 24 on (more pouch slots), as item_set_items/amounts */
   u16 item_set_items[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
   u8 item_set_amounts[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
+  /* Wishlist (wishlist.c): up to RF_WISHLIST_MAX pinned weapons, armor and decorations */
+  u8 wishlist_kind[RF_WISHLIST_MAX];  /* 0 empty, 1 melee, 2 ranged, 3 armor, 4 decoration */
+  u8 wishlist_flags[RF_WISHLIST_MAX]; /* weapon: 0 improve/1 create; armor: box kind; deco: qty */
+  u16 wishlist_id[RF_WISHLIST_MAX];   /* weapon ID, armor piece ID or decoration item ID */
+  u16 wishlist_aux[RF_WISHLIST_MAX];  /* create entry index (weapon, armor or decoration) */
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -419,6 +427,7 @@ RF_SAVE_AT(bestiary_split, 3720);
 RF_SAVE_AT(horn_songs, 3721);
 RF_SAVE_AT(early_tigrex, 3722);
 RF_SAVE_AT(signal_bars, 3723);
+RF_SAVE_AT(wardrobe_weapons, 3724);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -427,6 +436,10 @@ RF_MORE_AT(empty, 0);
 RF_MORE_AT(magic, 4);
 RF_MORE_AT(item_set_items, 8);
 RF_MORE_AT(item_set_amounts, 776);
+RF_MORE_AT(wishlist_kind, 1160);
+RF_MORE_AT(wishlist_flags, 1192);
+RF_MORE_AT(wishlist_id, 1224);
+RF_MORE_AT(wishlist_aux, 1288);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
@@ -493,6 +506,22 @@ __attribute__((weak)) u32 rf_colour_blind(void);
 __attribute__((weak)) void rf_new_badge(u8 *hud, s32 x, s32 y);
 __attribute__((weak)) u32 rf_weapon_tree_new(void);
 __attribute__((weak)) u32 rf_weapon_tree_open(void);
+
+/*
+ * Wishlist (wishlist.c), when it's in the blob (weak: 0 otherwise).
+ * weapon-tree.c calls the weapon hooks for START pinning, gold star marks,
+ * SELECT filtering and auto-clearing on craft; reward-colors.c calls
+ * rf_wishlist_draw_rewards on the reward grid's end draw.
+ */
+#define RF_WISHLIST_STAR_W 9
+__attribute__((weak)) u32 rf_wishlist_has_weapon(u32 ranged, u32 id);
+__attribute__((weak)) s32 rf_wishlist_toggle_weapon(u32 ranged, u32 id, s32 way);
+__attribute__((weak)) void rf_wishlist_crafted_weapon(u32 ranged, u32 id);
+__attribute__((weak)) void rf_wishlist_star(u8 *hud, s32 x, s32 y, u32 alpha);
+__attribute__((weak)) u32 rf_wishlist_open(void);
+__attribute__((weak)) void rf_wishlist_sort_smithy(u8 *object);
+__attribute__((weak)) void rf_wishlist_draw_rewards(u8 *hud, const u16 *box, s32 hovered,
+                                                    u32 alpha);
 
 /*
  * weapon-history.c, when it's in the blob (weak: 0 otherwise): around the
@@ -579,7 +608,7 @@ __attribute__((weak)) u32 rf_poogie_can(void);
  * it; without the Guild perks it isn't linked (weak: 0).
  */
 enum {
-  RF_PACT_HEAD,      /* Hunter's Pact: zenny a quarter higher */
+  RF_PACT_HEAD,      /* Hunter's Pact: zenny a quarter higher, a jackpot's aside */
   RF_PACT_LUCKY,     /* Lucky Star: jackpots one window in 8 */
   RF_PACT_CLOVER,    /* Four-Leaf: jackpots one window in 6 */
   RF_PACT_WIND,      /* Second Wind: a jackpot outlasts a faint */
@@ -850,6 +879,8 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
  * quest's reward roll tags those slots Elite, and clears it.
  */
 __attribute__((weak)) void rf_reward_elite_draws(u32 draws);
+/* As rf_reward_elite_draws, for the draws the Hunter's Pact added (pact.c): tagged Pact. */
+__attribute__((weak)) void rf_reward_pact_draws(u32 draws);
 /* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
 __attribute__((weak)) void rf_elite_rested(void);
 /* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */
@@ -902,8 +933,11 @@ __attribute__((weak)) void rf_reward_tint(u8 *hud, const struct rf_reward_grid *
  * What's drawn from the HUD hook shrinks with the hunter's panel (hud.size),
  * as a gauge under it should. What sits elsewhere keeps its size inside
  * rf_ratio_about, rf_ratio_hold or rf_ratio_middle, or, where it only isn't
- * part of the panel, between rf_ratio_full and rf_ratio_middle_done. Text
- * needs one of the last two.
+ * part of the panel, between rf_ratio_full and rf_ratio_middle_done. What
+ * sits in the bottom left corner is placed and sized as the item bar in the
+ * other one between rf_ratio_corner and rf_ratio_middle_done, and what sits
+ * centred along the bottom edge between rf_ratio_bottom and
+ * rf_ratio_middle_done. Text needs one of the last four.
  */
 #ifdef __mips_hard_float
 __attribute__((weak)) void rf_ratio_set(float factor);
@@ -914,6 +948,8 @@ __attribute__((weak)) void rf_ratio_done(void);
 __attribute__((weak)) void rf_ratio_out(s32 *x, s32 *y);
 __attribute__((weak)) void rf_ratio_middle(void);
 __attribute__((weak)) void rf_ratio_full(void);
+__attribute__((weak)) void rf_ratio_corner(void);
+__attribute__((weak)) void rf_ratio_bottom(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
 /*
  * On a wider screen with HUD width, a menu's windows go out towards the

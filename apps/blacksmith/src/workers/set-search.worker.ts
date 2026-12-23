@@ -6,7 +6,9 @@
  * page decides from all of them whether another round is needed.
  *
  * The same worker also finds the skills within reach of a query
- * (lib/skill-reach.ts, for hooks/useSkillReach.ts), in a worker of its own.
+ * (lib/skill-reach.ts, for hooks/useSkillReach.ts), in a worker of its own,
+ * and the skills a result's free slots could add (bonusSkills, for
+ * hooks/useBonusSkills.ts), in another.
  */
 import {
   prepareSearch,
@@ -17,7 +19,13 @@ import {
   type SearchQuery,
   type SearchResult,
 } from "@/lib/set-search";
-import { reachableSkills, type ReachBase, type ReachTree } from "@/lib/skill-reach";
+import {
+  bonusSkills,
+  reachableSkills,
+  type BonusSkill,
+  type ReachBase,
+  type ReachTree,
+} from "@/lib/skill-reach";
 
 export type SetSearchRequest =
   | { type: "init"; data: SearchData }
@@ -31,7 +39,18 @@ export type SetSearchRequest =
   /** The search is over: let go of what it prepared. */
   | { type: "done"; id: number }
   /** Find the skills within reach of `query` (see lib/skill-reach.ts). */
-  | { type: "reach"; id: number; query: SearchQuery };
+  | { type: "reach"; id: number; query: SearchQuery }
+  /**
+   * The skills a result's armor (`pieces`, by id) could also activate, its
+   * points standing at `totals` (see lib/skill-reach.ts's bonusSkills).
+   */
+  | {
+      type: "bonus";
+      id: number;
+      query: SearchQuery;
+      pieces: number[];
+      totals: Record<string, number>;
+    };
 
 export type SetSearchResponse =
   | { type: "progress"; id: number; found: number }
@@ -40,6 +59,7 @@ export type SetSearchResponse =
   /** A tree checked for "reach": `checked` of `total` trees so far. */
   | { type: "reach-tree"; id: number; tree: ReachTree; checked: number; total: number }
   | { type: "reach-done"; id: number; base: ReachBase }
+  | { type: "bonus"; id: number; skills: BonusSkill[] }
   /** `reason`: the data wasn't sent yet, or the search threw (`error` is its message). */
   | { type: "error"; id: number; reason: "not-loaded" | "failed"; error: string };
 
@@ -74,6 +94,13 @@ scope.onmessage = ({ data: message }) => {
           scope.postMessage({ type: "reach-tree", id, tree, checked, total }),
       });
       scope.postMessage({ type: "reach-done", id, base });
+      return;
+    }
+    if (message.type === "bonus") {
+      const all = data.pieces;
+      const pieces = message.pieces.map((p) => all[p]);
+      const skills = bonusSkills(data, query, pieces, message.totals);
+      scope.postMessage({ type: "bonus", id, skills });
       return;
     }
     const { round, shard } = message;

@@ -57,7 +57,6 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import {
   codeSegment,
-  findUnique,
   hiLo,
   jumpTarget,
   luiLwAddress,
@@ -69,7 +68,7 @@ import {
   codeWordsOr0,
 } from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
-import { CURSOR_WORDS, TEXT_GROUPS } from "./game-sites.js";
+import { CURSOR_WORDS, findItemName } from "./game-sites.js";
 
 const ROWS = 6;
 /** Around the cursor move: the hud for nav (`lui $v0; lw $a0`), back and confirm tests. */
@@ -421,19 +420,8 @@ export function prepareItemSets(
   if (!sound) return mismatch;
 
   // The text getter's group 1 (item names) and the item table's stack limits.
-  const [groups] = findUnique(
-    vanillaEboot,
-    segment,
-    [TEXT_GROUPS.map((w) => w ?? 0x08000000)],
-    (w) => (op(w) === 2 ? 0x08000000 : w),
-  );
-  if (
-    groups == null ||
-    jumpTarget(ebootAt(groups + 4), groups + 4) !== jumpTarget(ebootAt(groups + 16), groups + 16)
-  ) {
-    return "this EBOOT's text lookups don't match";
-  }
-  const itemName = groups + 12;
+  const itemName = findItemName(vanillaEboot, segment);
+  if (itemName === null) return "this EBOOT's text lookups don't match";
   // can_store reads the limit: `lui $v0, hi; addiu $v0, $v0, lo` on the item's row.
   const canStore = boxCalls.rf_can_store!;
   let limits = 0;

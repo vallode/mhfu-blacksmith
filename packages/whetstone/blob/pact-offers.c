@@ -12,7 +12,8 @@ static u32 bonus(u8 *q, const rf_offer *o) {
   /* A quest of no rank's is a share of its own pay (a training quest's pays little, and is quick to play again). */
   const u32 of = star_pay ? star_pay : base > 1000000 ? 0 : base;
   u32 b = of * percent / 100;
-  if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
+  /* The island's head: a quarter more, but not a jackpot's, which pays plenty already. */
+  if (HAS(RF_PACT_HEAD) && !big) b += b / 4;
   /* A jackpot's would pass six digits on a quest that pays well: as much as fits. */
   if (big && base + b > ZENNY_MAX) return base < ZENNY_MAX ? ZENNY_MAX - base : 0;
   return b;
@@ -254,11 +255,11 @@ static void forget(void) {
   breaking = whole_for = 0;
   failed_spent = -1;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0;
-  rest = hunter_seen = 0;
+  rest = hunter_seen = rest_owed = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
-  bleed = 0;
+  bleed = brawl_far = brawl_fight = 0;
   thirst = thirst_ticks = thirst_owed = 0;
   unblind();
   blind = 0;
@@ -278,6 +279,7 @@ static void forget(void) {
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   dry = 0;
   dry_hunter = 0;
+  glass_hunter = 0;
   curse = NO_CURSE;
   uncurse();
   gathers = 0;
@@ -488,6 +490,9 @@ static void new_quest(u8 *q, u8 *header) {
     const u32 best = colour(hunter, max);
     /* An all-red bar has nothing for a blade pact to take. */
     if (best) kinds |= NEEDS_BLADE;
+    /* Clean cuts not for one with Mind's Eye, which keeps their hits from bouncing. */
+    const u8 *list = skill_list(hunter);
+    if (best && (!list || skill_slot(list, MINDS_EYE) < 0)) kinds |= NEEDS_BOUNCE;
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
   }
@@ -564,13 +569,13 @@ static void draw_offers(u8 *hunter) {
   u32 rare = 0;
   penalties_t leaves_out = 0, fit = 0;
   /* The jackpot perks are one hunter's: online, the window's odds are everyone's. */
-  if ((kinds & NEEDS_FIELD) && !deal_random(voted ? JACKPOT_ODDS : jackpot_odds())) {
+  if ((kinds & NEEDS_LARGE) && !deal_random(voted ? JACKPOT_ODDS : jackpot_odds())) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
       if ((penalty[p].needs & kinds) == penalty[p].needs && rest_fits(p)) fits[m++] = (u8)p;
     }
-    const u32 p = fits[deal_random(m)]; /* Glass, at least: it needs only a large monster or points */
+    const u32 p = fits[deal_random(m)]; /* Glass, at least: it needs only a large monster */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
     offer[OFFERS - 1] = draw_jackpot(0, p);
     drawn_mask = 1u << (OFFERS - 1);
@@ -647,11 +652,12 @@ static int redraw(u32 k) {
   penalties_t leaves_out;
   u32 used = others(k, &groups, &leaves_out, &jack);
   drawn_mask &= (u8) ~(1u << k);
+  u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
   if (HAS(RF_PACT_GAMBLER) && !jack && (kinds & NEEDS_LARGE) && !random(jackpot_odds())) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
-      if (p == old.penalty || (penalty[p].needs & kinds) != penalty[p].needs) continue;
+      if (p == old.penalty || (penalty[p].needs & kinds) != penalty[p].needs || !rest_fits(p)) continue;
       penalties_t clash = 0;
       for (u32 j = 0; j < OFFERS; j++) {
         if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & PBIT(offer[j].penalty);
@@ -671,7 +677,6 @@ static int redraw(u32 k) {
   }
   u8 can[PENALTIES];
   u32 n = 0;
-  u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (p == old.penalty || (leaves_out & PBIT(p)) || (groups & bars(p))) continue;
     if ((penalty[p].needs & kinds) == penalty[p].needs && curse_allows(p, hunter, k)) can[n++] = (u8)p;

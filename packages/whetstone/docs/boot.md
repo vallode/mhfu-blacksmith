@@ -91,6 +91,35 @@ padding:
   menu's case and JP's ○, and traced in PPSSPP from the task slots, the
   select object, the fade and the options.
 
+## Last played
+
+`boot.lastPlayed`: on the character select screen, a tab on the top edge of
+one card reads "Last played": the character last saved. A character loaded
+and left without saving doesn't take it. The save screens draw the same cards,
+so it shows there too. `src/patches/last-played.ts` finds the code and
+`blob/last-played.c` draws the tab.
+
+What the game does (EU addresses; the code and the cards' places are the same
+on EU, US, JP and FUC):
+
+- The save file is read whole into a buffer of the select object's
+  (`*0x09A44C60`, `+0x94C`). Its `+0x24` is the slot saved last, from 1 (0
+  for none), which only a save (EU 0x088BB3E0) and a new character's first
+  (EU 0x088BC4BC) set. Load Game puts its cursor there.
+- The slots start at `+0x1000`, 0x6B100 bytes each, with the name first (8
+  UTF-16 characters) and a used flag at `+0x12`.
+- One routine, `cards(select, file)` (EU 0x088C0940), draws the three cards
+  every frame: each one's window (EU 0x088BA5BC, 152 by 64 from x 12, y 56,
+  124 and 192), its text, then a used slot's name with the plain print (the
+  call at EU 0x088C0AEC, JP 0x088C3440).
+
+Hook 8 takes that last call. When the name it's given is the last saved slot's,
+the blob has the game print it, then draws the tab with two fills (the frame's
+orange round a dark one) and the text over the card's edge. It isn't
+on the name's row because 8 full-width characters on JP fill that. The screen
+comes before any save is loaded, so `rf_init` registers this callback at boot
+too ([Load moment](code-loader.md#load-moment)).
+
 ## Save folder
 
 Every disc Whetstone writes saves in a folder of its own (not an option;
@@ -101,23 +130,43 @@ overwrites a vanilla save, and the four discs don't share one. To carry a
 hunter over, copy the files from the old folder into the new one.
 `src/patches/save-folder.ts` does it.
 
-The game saves `MHP2NDG.BIN` in a folder named by a copy of its disc ID in
-the EBOOT (EU 0x089B4DB8), which four places `strcpy` into
-`sceUtilitySavedata`'s parameter block (save, load, check, delete). The
-patch finds the string as the ID followed within 16 bytes by `MHP2NDG.BIN`,
-and writes the folder name over it; the slot is 12 bytes, so names are 11
-characters at most. The other copies of the ID (the data install's
-`...DAT`, which no Whetstone disc reads (see [No data install](#no-data-install)), a game ID the network code uses, Freedom's `ULES00851`) stay.
+The game saves `MHP2NDG.BIN` in a folder `sceUtilitySavedata` names by
+joining two strings of its parameter block: the game's name, a copy of its
+disc ID in the EBOOT (EU 0x089B4DB8), and the save's, the `<>` after it
+(0x089B4DC4), which stands for none. Four places (save, load, check, delete)
+`strcpy` both in. The patch finds the ID as the one followed within 16 bytes
+by `MHP2NDG.BIN`, writes `WHSTONE` and `_EU` over its 12 bytes, and points
+the four loads of the `<>` that follow a load of the ID at the second. The
+other copies of the ID (the data install's `...DAT`, which no Whetstone disc
+reads (see [No data install](#no-data-install)), a game ID the network code
+uses, Freedom's `ULES00851`) stay, and so does the `<>`, which other places
+use.
+
+On an EU, US or JP disc whose code was changed so the loads aren't found, the
+whole `WHSTONE_EU` goes over the ID instead: PPSSPP still saves apart from the
+unmodified game, and the log says a PSP or a Vita can't save.
+
+The two names matter on a PSP or a Vita. The firmware's savedata utility
+takes only A to Z and 0 to 9 in the game's name, and refuses anything else
+before it looks for a file: 0x80110308 for a load, 0x80110388 for a save,
+0x801103C8 for the size check at startup. Discs up to 2026.12.22 gave it
+`WHSTONE_EU` whole, underscore and all, so they could neither load nor save
+there (a Vita player reported "load failed 80110308"). PPSSPP doesn't check.
+The save's name may have an underscore, and the folder is the same, so saves
+made in PPSSPP carry on. Checked by running the code of firmware 6.61's
+`savedata_auto_dialog.prx` that checks the names, joins them and picks the
+error, on what each of the four discs' code fills in: every request was
+refused before and is taken now. Not yet seen on hardware.
+
 FUComplete is told apart from JP, which shares `ULJM05500`, by the
 `disc0:/FUC/PRELOAD.BIN` in its EBOOT. Its `PRELOAD.BIN` (installed in
 `SAVEDATA/FUCDAT` on the memory stick) runs at boot and copies `ULUS10391`
 (or `ULES01213`) over the game's three copies of the ID, so a name written
 there is lost, and a FUC hunter shares the US save's folder. On FUC the
-name goes in three words of padding after a function's return (0x0880D7B4:
-nothing jumps, branches or points to it), and the four `lui`/`addiu` pairs
-that load the ID's string point there. The patch finds the padding and the
-pairs itself; the ID's string is left for `PRELOAD.BIN` to overwrite. Found
-on all four discs; not played.
+names go in four words of padding after a function's return (0x0880CE70:
+nothing jumps, branches or points to it), and the `lui`/`addiu` pairs that
+load the ID point there too. The patch finds the padding and the pairs
+itself; the ID's string is left for `PRELOAD.BIN` to overwrite.
 
 ## No data install
 

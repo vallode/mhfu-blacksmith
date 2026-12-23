@@ -25,7 +25,7 @@
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY, and
   // DISCORD_BOT_TOKEN for
-  // /playtest, /color, and /bug (with BUG_REPORT_CHANNEL_ID); GITHUB_TOKEN
+  // /color and /bug (with BUG_REPORT_CHANNEL_ID); GITHUB_TOKEN
   // lets /bug open GitHub issues too. ADHOC_API_SECRET (the ad hoc server's
   // LINK_SECRET) turns on /link and /unlink.
   //

@@ -608,7 +608,7 @@ static void turn(const struct place *to) {
   shift_x = rounded((float)(home_x - MIDDLE_X) * (back_x - 1.0f));
 }
 
-static struct place outer; /* how rf_ratio_middle or rf_ratio_full found it */
+static struct place outer; /* how rf_ratio_middle, rf_ratio_full, rf_ratio_corner or rf_ratio_bottom found it */
 
 void rf_ratio_middle(void) {
   outer = at;
@@ -631,6 +631,7 @@ void rf_ratio_full(void) {
 #define NEAR 2 /* pieces this close are one window */
 #define DEAD 24 /* a window whose middle is this near the screen's stays in the middle */
 #define BESIDE 24 /* a submenu opens no further than this from the side of the window it's from */
+#define FULL 24   /* windows beside each other that reach this near both sides are a whole screen */
 
 static struct {
   struct bounds b;
@@ -638,6 +639,7 @@ static struct {
   u8 layer;
   s8 parent; /* the window it opened beside (a submenu), whose side it takes; -1 none */
   s8 pinned; /* its side is rf_ratio_side's */
+  s8 screen; /* with its submenus, it covers the screen from side to side */
 } groups[GROUPS];
 static struct {
   u32 *commands;
@@ -743,12 +745,38 @@ static void place(u32 g, s32 side, u32 depth) {
   }
 }
 
+/* Grows `s` to cover window `w` and its submenus. */
+static void span(struct bounds *s, u32 w) {
+  for (u32 g = 0; g < group_count; g++) {
+    if (g != w && groups[g].parent != (s8)w) continue;
+    if (groups[g].b.left < s->left) s->left = groups[g].b.left;
+    if (groups[g].b.right > s->right) s->right = groups[g].b.right;
+    if (groups[g].b.top < s->top) s->top = groups[g].b.top;
+    if (groups[g].b.bottom > s->bottom) s->bottom = groups[g].b.bottom;
+  }
+}
+
+/* Whether window `g` touches the whole screen at `w`: its title, its help bar. */
+static int on_screen(u32 g, u32 w) {
+  if (g == w || !groups[w].screen || groups[g].pinned || groups[g].layer != groups[w].layer) {
+    return 0;
+  }
+  struct bounds s = groups[w].b;
+  span(&s, w);
+  const struct bounds *b = &groups[g].b;
+  return b->left <= s.right + NEAR && b->right >= s.left - NEAR && b->top <= s.bottom + NEAR &&
+         b->bottom >= s.top - NEAR;
+}
+
 /* After a window found from its pieces grows: what it's a submenu of, its side, and its submenus. */
 static void settle_group(u32 o) {
   if (groups[o].pinned) return;
   const struct bounds *b = &groups[o].b;
-  s32 p = groups[o].parent;
-  if (p >= 0 && !beside(b, &groups[p].b)) p = -1;
+  s32 p = -1;
+  for (u32 g = 0; p < 0 && g < group_count; g++) {
+    if (on_screen(o, g)) p = (s32)g;
+  }
+  if (p < 0 && groups[o].parent >= 0 && beside(b, &groups[groups[o].parent].b)) p = groups[o].parent;
   for (u32 g = 0; p < 0 && g < group_count; g++) {
     if (g != o && groups[g].layer == groups[o].layer && groups[g].parent != (s8)o &&
         beside(b, &groups[g].b)) {
@@ -756,7 +784,21 @@ static void settle_group(u32 o) {
     }
   }
   groups[o].parent = (s8)p;
-  const s32 side = p >= 0 ? groups[p].side : side_of(b);
+  const u32 root = p >= 0 ? (u32)p : o;
+  s32 side = p >= 0 ? groups[p].side : side_of(b);
+  if (!groups[root].pinned) {
+    /*
+     * Two columns that fill the screen (the smithy's weapon screens), not a menu and its
+     * submenu: it all stays in the middle, where the game's camera keeps the preview's model.
+     */
+    struct bounds s = *b;
+    span(&s, root);
+    if (groups[root].screen || (s.left <= FULL && s.right >= WIDTH - FULL)) {
+      groups[root].screen = 1;
+      side = 0;
+      if (groups[root].side) place(root, 0, 0);
+    }
+  }
   if (side != groups[o].side) place(o, side, 0);
   for (u32 g = 0; g < group_count; g++) {
     if (g == o || (s32)g == p || groups[g].parent >= 0 || groups[g].pinned ||
@@ -765,6 +807,12 @@ static void settle_group(u32 o) {
     }
     groups[g].parent = (s8)o;
     if (groups[g].side != groups[o].side) place(g, groups[o].side, 0);
+  }
+  /* What was drawn before the screen was known to be one. */
+  for (u32 g = 0; g < group_count; g++) {
+    if (g == root || groups[g].parent >= 0 || !on_screen(g, root)) continue;
+    groups[g].parent = (s8)root;
+    if (groups[g].side) place(g, 0, 0);
   }
 }
 
@@ -787,6 +835,7 @@ static s32 menu_side(u32 lists, u32 *commands, u32 words, const struct bounds *b
     groups[open_group].b = *b;
     groups[open_group].layer = (u8)layer;
     groups[open_group].parent = -1;
+    groups[open_group].screen = 0;
     groups[open_group].pinned = forced != RF_RATIO_AUTO;
     groups[open_group].side = (s8)(forced != RF_RATIO_AUTO ? forced : side_of(b));
     group_lists = lists;
@@ -848,7 +897,7 @@ static u32 width_choice(void) {
  * size's setting, the side it goes towards, and a box round where the game
  * draws it, for the width's panel to show.
  */
-enum { PANEL, MAP, ITEMS, REST, AMMO };
+enum { PANEL, MAP, ITEMS, CORNER, BOTTOM_CENTER, REST, AMMO };
 static const struct {
   signed char edge, side;
   s16 x, y;
@@ -858,7 +907,35 @@ static const struct {
     [PANEL] = {TOP, LEFT, 8, 8, hud_size, 8, 6, 200, 46},
     [MAP] = {TOP, RIGHT, 468, 32, map_size, 316, 32, 468, 184}, /* drawn 152 x 152 at (316, 32) */
     [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 384, 222, 472, 260},
+    /* Ours, across from the item bar (rf_ratio_corner): not always there, so not in the width's panel. */
+    [CORNER] = {BOTTOM, LEFT, 8, 260, hud_size, 0, 0, 0, 0},
+    /* Ours, centred along the bottom edge (rf_ratio_bottom: monster health): stays centred on wider screens. */
+    [BOTTOM_CENTER] = {BOTTOM, 0, MIDDLE_X, 269, hud_size, 0, 0, 0, 0},
 };
+
+/* How one of the HUD's parts is placed, by the settings. */
+static void part_place(u32 part, struct place *p) {
+  p->edge = edges_on() ? parts[part].edge : MIDDLE;
+  p->side = parts[part].side;
+  p->part = p->fixed = 1;
+  p->size = sizes[parts[part].size()];
+  p->x = parts[part].x;
+  p->y = parts[part].y;
+}
+
+void rf_ratio_corner(void) {
+  struct place corner;
+  part_place(CORNER, &corner);
+  outer = at;
+  turn(&corner);
+}
+
+void rf_ratio_bottom(void) {
+  struct place bottom;
+  part_place(BOTTOM_CENTER, &bottom);
+  outer = at;
+  turn(&bottom);
+}
 
 static void pin(u8 *arg) {
   /* The panel, the minimap's two, the item bar, the names, the scope, the ammo's two, the item bar's cursor. */
@@ -871,14 +948,7 @@ static void pin(u8 *arg) {
   u32 part = calls[k];
   /* The gunner's loaded shots: in the panel, or mid-screen in the scope. */
   if (part == AMMO) part = ((const signed char *)m->args[0])[HUD_SCOPE] ? PANEL : REST;
-  if (part != REST) {
-    if (edges_on()) next.edge = parts[part].edge;
-    next.size = sizes[parts[part].size()];
-    next.x = parts[part].x;
-    next.y = parts[part].y;
-    next.side = parts[part].side;
-    next.part = 1;
-  }
+  if (part != REST) part_place(part, &next);
   next.fixed = 1;
   turn(&next);
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);

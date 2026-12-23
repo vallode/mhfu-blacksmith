@@ -8,161 +8,281 @@
  * hours as the monitor does. A search of the log asks /log for the whole
  * book.
  *
+ * It looks like the MHFU Blacksmith and Whetstone sites: their tokens,
+ * in-game frame, font and background (look.ts, inlined in place of the LOOK
+ * mark in the style), with few sprites: the panels' titles. Its text
+ * follows the Whetstone site's: only the four sizes of the type scale, none
+ * under 14px, on the game's character pitch; white for what's read, 70%
+ * white for what's beside it.
+ * Three tabs, each the whole window with no page scroll on a screen big
+ * enough: Overview (the figures and the charts), Hunters (the players and
+ * the places) and Log. The tab is kept in the address (#hunters, #log).
+ * The page's title carries the errors of the last 10 minutes and who's
+ * online, so a background tab shows how things stand.
+ *
  * Kept as a String.raw string so the bundle stays one file and the page's
  * backslashes stay as written; the page itself must use no backtick or
  * dollar-brace (test/dashboard.test.ts checks that it parses).
  */
+import { LOOK } from "./look.js";
 
-export const DASHBOARD_HTML = String.raw`<!doctype html>
+const PAGE = String.raw`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ad hoc server</title>
+<link rel="icon" id="favicon">
 <style>
-:root{color-scheme:light;--plane:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.10);--s1:#257de0;--s2:#f47230;--s3:#00b894;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--plane:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--plane);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:1240px;margin:0 auto;padding:24px 20px 48px}
-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin-bottom:18px}
-h1{font-size:20px;font-weight:600;margin:0}
-h2{font-size:15px;font-weight:600;margin:0}
-h3{font-size:14px;font-weight:600;margin:0}
-.meta{color:var(--ink2);display:flex;gap:16px;flex-wrap:wrap}
-.live{display:inline-flex;align-items:center;gap:6px}
-.live i{width:8px;height:8px;border-radius:50%;background:var(--good)}
-.live.off i{background:var(--crit)}
-.card{background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:16px}
-.banner{display:none;align-items:flex-start;gap:10px;margin-bottom:12px;border-left:4px solid var(--warn)}
-.banner.on{display:flex}
-.banner .icon{flex:none;width:20px;height:20px;border-radius:50%;background:var(--warn);color:#0b0b0b;font-weight:700;display:grid;place-items:center;font-size:13px}
-.banner p{margin:2px 0 0;color:var(--ink2)}
-.top{display:grid;grid-template-columns:minmax(220px,1fr) 3fr;gap:12px}
-.label{color:var(--ink2);font-size:13px}
-.hero .value{font-size:56px;font-weight:600;line-height:1.1;margin:6px 0 4px}
-.sub{color:var(--ink2);font-size:12px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
-.tile .value{font-size:22px;font-weight:600;margin:4px 0 2px}
-.bar{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;gap:12px}
-.seg{display:inline-flex;border:1px solid var(--ring);border-radius:8px;padding:2px;background:var(--plane)}
-.seg button{font:inherit;font-size:13px;border:0;border-radius:6px;background:transparent;color:var(--ink2);padding:5px 12px;cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--ring)}
-.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.chart .sub{margin:2px 0 8px}
-.legend{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--ink2);font-size:12px;margin-bottom:4px;min-height:17px}
-.key{display:inline-block;width:12px;height:2px;border-radius:1px;vertical-align:middle;margin-right:6px}
-.plot{position:relative;height:190px;cursor:crosshair}
+/*LOOK*/
+:root{color-scheme:dark;--rule:rgb(255 255 255 / .1);--dim:rgb(255 255 255 / .7);--shadow:.15rem .15rem 0 #000}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:62.5%;line-height:1.5;color:#fff;background:#1b2016}
+body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;gap:1rem;padding:1rem 1.4rem 1.4rem;overflow:hidden;
+  font-family:"BIZ UDGothic",ui-monospace,monospace;font-size:var(--text-small);letter-spacing:.14em}
+@supports (letter-spacing:1%){body{letter-spacing:var(--tracking-game)}}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:center/cover no-repeat var(--sprite-bg);image-rendering:pixelated}
+button,input{font:inherit;letter-spacing:inherit;color:inherit}
+h1,h2,h3{margin:0;font-weight:normal}
+
+/* A game sprite (--icon), tinted like the sites' icons: a mask in its shape, multiplied over it in --tint. */
+.icon{position:relative;display:inline-block;flex:none;width:2.4rem;height:2.4rem;background:var(--icon) center/contain no-repeat;image-rendering:pixelated}
+.icon::before{content:"";position:absolute;inset:0;background:var(--tint,transparent);-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat;mix-blend-mode:multiply}
+
+/* The masthead: the tabs and the connection. */
+.masthead{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:.8rem 1.4rem;padding:.2rem .4rem .8rem;border-bottom:2px solid var(--color-hr)}
+.meta{margin-left:auto;display:flex;align-items:center;gap:.6rem 2rem;flex-wrap:wrap;justify-content:flex-end;font-size:var(--text-fine);color:var(--dim);text-shadow:var(--shadow)}
+.live{display:inline-flex;align-items:center;gap:.8rem;color:#fff}
+.live i{width:.9rem;height:.9rem;background:var(--color-positive);box-shadow:.2rem .2rem 0 #000}
+.live.off i{width:1.6rem;height:2rem;background:var(--sprite-loading) center/contain no-repeat;box-shadow:none;image-rendering:pixelated}
+
+/* Choices as the game's menus: the chosen one gold, after the game's cursor (which points left as drawn). */
+.tabs{display:flex;gap:.4rem 2.6rem}
+.ranges{margin-left:auto;display:flex;gap:.4rem 1.6rem;font-size:var(--text-fine)}
+.tabs button,.ranges button{display:inline-flex;align-items:center;gap:.6rem;padding:.2rem 0;border:0;background:none;cursor:pointer;color:rgb(255 255 255 / .8);text-shadow:var(--shadow)}
+.tabs button{font-size:var(--text-main)}
+.tabs button::before,.ranges button::before{content:"";width:1rem;height:1.4rem;background:var(--sprite-arrow) center/contain no-repeat;image-rendering:pixelated;transform:scaleX(-1);visibility:hidden}
+.tabs button[aria-selected=true],.ranges button[aria-pressed=true]{color:var(--color-gold)}
+.tabs button[aria-selected=true]::before,.ranges button[aria-pressed=true]::before{visibility:visible}
+.tabs button:focus-visible,.ranges button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (hover:hover){.tabs button:hover,.ranges button:hover{color:#fff}}
+.tabs b{font-weight:normal;font-size:var(--text-small);color:var(--dim)}
+.tabs b.bad{color:var(--color-negative)}
+
+/* Warnings: a dark bar with a red or yellow edge, shown only while there's something to say. */
+.alerts{flex:none;display:flex;flex-direction:column;gap:.6rem}
+.alerts:not(:has(.on)){display:none}
+.alert{display:none;padding:.8rem 1.4rem;background:rgb(0 0 0 / .72);border-left:.6rem solid var(--color-gem-yellow);font-size:var(--text-small)}
+.alert.on{display:block}
+.alert.crit{border-left-color:var(--color-negative)}
+.alert strong{font-weight:normal;color:var(--color-gem-yellow)}
+.alert.crit strong{color:var(--color-negative)}
+.alert span{color:var(--dim)}
+
+/* A tab's page: the rest of the window. */
+.page{flex:1;min-height:0;display:grid;gap:1rem;grid-template-rows:minmax(0,1fr)}
+.page[hidden]{display:none}
+#page-overview{grid-template-columns:minmax(36rem,44rem) minmax(0,1fr)}
+#page-hunters{grid-template-columns:minmax(0,1fr) minmax(32rem,44rem)}
+#page-log{grid-template-columns:minmax(0,1fr)}
+
+/* A panel in the sites' teal in-game frame (card-frame-teal). Longhands: Safari doesn't
+   reliably draw a border-image shorthand built from var()s. */
+.panel{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;padding:2rem 2.2rem 1.8rem;
+  border:3px solid;border-image-source:var(--image-card-frame-teal);border-image-slice:24 fill;border-image-width:18px;border-image-repeat:round;image-rendering:pixelated}
+.panel>*{image-rendering:auto}
+/* Its title: the yellow words on the game's flat grey selector bar, after the panel's one sprite. */
+.head{flex:none;display:flex;align-items:center;gap:1rem;margin:-.4rem -1rem 1rem;padding:.4rem 1.2rem;min-height:3.8rem;border-bottom:3px solid rgb(255 255 255 / .45);background:var(--color-selector)}
+.head h2{font-size:var(--text-sub);letter-spacing:.2em;text-transform:uppercase;color:var(--color-stat);text-shadow:var(--shadow)}
+.head .icon{width:2.8rem;height:2.8rem}
+.head .aside{margin-left:auto;font-size:var(--text-fine);color:var(--dim)}
+.fill{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--color-hr) transparent}
+.sub{font-size:var(--text-fine);color:var(--dim)}
+.empty{padding:1.2rem .4rem;font-size:var(--text-fine);color:var(--dim)}
+
+/* The figures: hunters online, where they are, and the server's as rows of the game's status screen. */
+.hero{flex:none;padding:0 .4rem}
+.hero .label{font-size:var(--text-sub);color:#fff}
+.hero .value{font-size:7.2rem;line-height:1.05;color:var(--color-stat);text-shadow:.3rem .3rem 0 #000;font-variant-numeric:tabular-nums}
+.peak{margin-top:.2rem}
+.where{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:1.4rem 0 1rem}
+.where div{padding:.6rem 1rem;background:rgb(0 0 0 / .35);border:1px solid var(--color-line)}
+.where b{display:block;font-weight:normal;font-size:var(--text-main);line-height:1.2;font-variant-numeric:tabular-nums}
+.where span{font-size:var(--text-fine);white-space:nowrap;color:var(--dim)}
+.stats{list-style:none;margin:0;padding:0}
+.stats li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:baseline;padding:.8rem .4rem;border-bottom:1px solid var(--rule)}
+.stats li:last-child{border-bottom:0}
+.stats .name{font-size:var(--text-small);color:#fff}
+.stats b{font-weight:normal;font-size:var(--text-sub);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats .sub{grid-column:1 / -1;line-height:1.3}
+.stats li.bad b{color:var(--color-negative)}
+
+/* The charts. */
+.charts{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:1.6rem 2.4rem}
+.chart{display:flex;flex-direction:column;min-height:0;min-width:0}
+.chart-head{flex:none;display:flex;align-items:center;gap:.8rem;min-height:2.6rem;padding-bottom:.2rem;border-bottom:1px solid var(--rule);cursor:help}
+.chart-head h3{font-size:var(--text-small);color:#fff;white-space:nowrap}
+.legend{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 1.4rem;font-size:var(--text-fine);color:var(--dim);min-width:0}
+.legend span{white-space:nowrap}
+.legend b{font-weight:normal;color:#fff;font-variant-numeric:tabular-nums}
+.key{display:inline-block;width:.8rem;height:.8rem;margin-right:.5rem;vertical-align:.05em;box-shadow:.15rem .15rem 0 #000}
+.plot{position:relative;flex:1;min-height:6rem;margin-top:.6rem;cursor:crosshair}
+.plot .svg{position:absolute;inset:0}
 .plot svg{display:block;width:100%;height:100%;overflow:visible}
-.plot text{fill:var(--ink2);font-size:11px;font-variant-numeric:tabular-nums}
-.tip{position:absolute;top:0;pointer-events:none;background:var(--surface);border:1px solid var(--ring);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,.14);white-space:nowrap;display:none;z-index:2}
-.tip .t{color:var(--ink2);margin-bottom:4px}
-.tip .r{display:flex;align-items:center;gap:6px}
-.tip .r b{margin-left:auto;padding-left:14px;font-weight:600;font-variant-numeric:tabular-nums}
-.sw{width:8px;height:8px;border-radius:50%;flex:none}
-.tables{display:grid;grid-template-columns:minmax(260px,1fr) 2.3fr;gap:12px;margin-top:12px}
-.tables h2{margin-bottom:8px}
-.scroll{overflow-x:auto}
+.plot text{fill:var(--dim);font-size:var(--text-fine);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.tip{position:absolute;top:0;z-index:2;display:none;pointer-events:none;padding:.8rem 1rem;white-space:nowrap;font-size:var(--text-fine);
+  background:var(--color-sheet);border:1px solid var(--color-hr);box-shadow:.3rem .3rem 0 rgb(0 0 0 / .6)}
+.tip .t{color:var(--dim);margin-bottom:.4rem}
+.tip .r{display:flex;align-items:center;gap:.6rem}
+.tip .r b{margin-left:auto;padding-left:1.4rem;font-weight:normal;font-variant-numeric:tabular-nums}
+.sw{width:.8rem;height:.8rem;flex:none}
+
+/* Tables, as the sites': gold first heading, orange the rest. */
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-th{text-align:left;color:var(--ink2);font-weight:500;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--grid);white-space:nowrap}
-td{padding:7px 8px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{position:sticky;top:0;z-index:1;padding:.4rem .8rem .5rem;text-align:left;font-weight:normal;font-size:var(--text-fine);color:var(--color-warm);white-space:nowrap;background:var(--color-sheet);border-bottom:2px solid var(--color-hr)}
+th:first-child{color:var(--color-gold)}
+td{padding:.5rem .8rem;border-bottom:1px solid var(--rule);white-space:nowrap;vertical-align:middle;font-size:var(--text-small)}
 tr:last-child td{border-bottom:0}
 .n{text-align:right}
-.empty{color:var(--ink2);padding:14px 8px}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--ink2)}
-.banner.crit{border-left-color:var(--crit)}
-.banner.crit .icon{background:var(--crit);color:#fff}
-.flag{display:inline-block;font-size:11px;font-weight:600;line-height:16px;padding:0 6px;border-radius:8px;margin-right:4px;background:var(--grid);color:var(--ink2);cursor:help}
-.flag.crit{background:var(--crit);color:#fff}
-.flag.warn{background:var(--warn);color:#0b0b0b}
-.flag.good{background:var(--good);color:#fff}
-.who{cursor:pointer;text-decoration:underline dotted var(--axis);text-underline-offset:3px}
-.logbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:8px}
-.logbar input[type=search]{font:inherit;font-size:13px;flex:1 1 240px;min-width:0;padding:5px 10px;border:1px solid var(--ring);border-radius:8px;background:var(--plane);color:var(--ink)}
-.logbar label{color:var(--ink2);font-size:13px;display:inline-flex;align-items:center;gap:6px}
-.log{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;max-height:420px;overflow:auto;background:var(--plane);border-radius:8px;padding:8px 10px}
-.log div{white-space:pre-wrap;word-break:break-word;border-left:3px solid transparent;padding-left:8px}
-.log time{color:var(--ink2);margin-right:8px}
-.log .warn{border-left-color:var(--warn)}
-.log .error{border-left-color:var(--crit);color:var(--crit)}
-@media (max-width:820px){.top,.tables,.charts{grid-template-columns:1fr}}
+td .sub{display:block;line-height:1.3;font-size:var(--text-fine)}
+.mono{font-size:var(--text-fine);color:var(--dim)}
+tbody tr.who{cursor:pointer}
+@media (hover:hover){tbody tr.who:hover{background:var(--gradient-hover-glow)}}
+/* A player's flags, under their name and MAC. */
+.flags{display:flex;flex-wrap:wrap;gap:.3rem .4rem;margin:.3rem 0 .1rem;max-width:40rem;white-space:normal}
+.flag{display:inline-block;padding:0 .5rem;border:1px solid currentColor;font-size:var(--text-fine);line-height:1.5;white-space:nowrap;cursor:help;color:var(--color-muted)}
+.flag.crit{color:var(--color-negative)}
+.flag.warn{color:var(--color-gem-yellow)}
+.flag.good{color:var(--color-positive)}
+.flag.info{color:var(--color-gem-cyan)}
+
+/* The log. */
+.logbar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1.4rem;margin-bottom:.8rem;font-size:var(--text-fine)}
+.logbar input[type=search]{flex:0 1 48rem;min-width:0;padding:.5rem .9rem;border:1px solid var(--color-hr);background:rgb(0 0 0 / .5);font-size:var(--text-fine)}
+.logbar input[type=search]::placeholder{color:rgb(255 255 255 / .4)}
+.logbar input[type=search]:focus-visible{outline:2px solid var(--color-hr);outline-offset:0}
+.logbar label{display:inline-flex;align-items:center;gap:.6rem;color:var(--dim);cursor:pointer}
+.logbar input[type=checkbox]{accent-color:var(--color-accent);margin:0}
+.log{padding:.6rem .8rem;background:rgb(0 0 0 / .5);border:1px solid var(--color-line);font-size:var(--text-fine);line-height:1.5;letter-spacing:.02em}
+.log div{white-space:pre-wrap;overflow-wrap:anywhere;padding-left:.8rem;border-left:3px solid transparent;color:rgb(255 255 255 / .85)}
+.log time{margin-right:.8rem;color:rgb(255 255 255 / .5)}
+.log .warn{border-left-color:var(--color-gem-yellow)}
+.log .error{border-left-color:var(--color-negative);color:var(--color-negative)}
+
+/* Narrower screens: two charts across. */
+@media (max-width:1499px){.charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Too small for a page to fit: its panels stack and the page scrolls. */
+@media (max-width:1099px),(max-height:619px){
+  body{height:auto;min-height:100vh;overflow:visible}
+  #page-overview,#page-hunters{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
+  .history{height:80rem}
+  .hunters,.places,.logs{height:80vh}
+  .side .fill{overflow:visible}
+}
+@media (max-width:820px){
+  .tabs{order:3;width:100%;margin-left:0}
+}
+@media (max-width:640px){
+  body{padding:.6rem}
+  .ranges button::before{display:none}
+  .tabs button{font-size:var(--text-sub)}
+  .tabs{gap:.4rem 1.6rem}
+  .charts{grid-template-columns:minmax(0,1fr)}
+  .history{height:130rem}
+}
 </style>
 </head>
 <body>
-<main>
-<header>
-  <h1>Ad hoc server</h1>
+<header class="masthead">
+  <nav class="tabs" role="tablist" aria-label="Pages">
+    <button type="button" role="tab" id="tab-overview" aria-controls="page-overview" aria-selected="true">Overview</button>
+    <button type="button" role="tab" id="tab-hunters" aria-controls="page-hunters" aria-selected="false" tabindex="-1">Hunters <b id="tab-hunters-n"></b></button>
+    <button type="button" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1">Log <b class="bad" id="tab-log-n" title="Errors in the last 10 minutes"></b></button>
+  </nav>
   <div class="meta">
-    <span class="live off" id="live"><i></i><span>Connecting</span></span>
     <span id="release"></span>
     <span id="uptime"></span>
+    <span class="live off" id="live"><i></i><span>Connecting</span></span>
   </div>
 </header>
 
-<div class="card banner crit" id="errs" role="status">
-  <span class="icon" aria-hidden="true">!</span>
-  <div><strong id="errs-title"></strong><p>Each was a throw the server caught, and the player it came from was dropped. Their stacks are in the log below.</p></div>
+<div class="alerts">
+  <div class="alert crit" id="errs" role="status"><strong id="errs-title"></strong> <span>Each was a throw the server caught, and the player it came from was dropped. Their stacks are in the log.</span></div>
+  <div class="alert" id="dupes" role="status"><strong>Shared MAC address.</strong> <span id="dupes-text"></span></div>
 </div>
 
-<div class="card banner" id="dupes" role="status">
-  <span class="icon" aria-hidden="true">!</span>
-  <div><strong>Warning: shared MAC address</strong><p id="dupes-text"></p></div>
-</div>
+<main class="page" id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
+  <section class="panel side" aria-label="Now">
+    <div class="hero">
+      <div class="label">Hunters online</div>
+      <div class="value" id="hunters">–</div>
+      <div class="sub peak" id="peak"></div>
+    </div>
+    <div class="where">
+      <div><b id="t-village">–</b><span>Pokke Village</span></div>
+      <div><b id="t-halls">–</b><span id="t-halls-sub">Gathering Halls</span></div>
+    </div>
+    <div class="fill">
+      <ul class="stats">
+        <li><span class="name">Connections</span><b id="t-conns">–</b><span class="sub" id="t-conns-sub"></span></li>
+        <li><span class="name">Logins, last hour</span><b id="t-logins">–</b><span class="sub" id="t-logins-sub"></span></li>
+        <li id="row-errors"><span class="name">Errors, 24 hours</span><b id="t-errors">–</b><span class="sub" id="t-errors-sub"></span></li>
+        <li><span class="name">CPU, of one core</span><b id="t-cpu">–</b><span class="sub" id="t-cpu-sub"></span></li>
+        <li><span class="name">Memory</span><b id="t-mem">–</b><span class="sub">resident</span></li>
+        <li><span class="name">Event loop delay</span><b id="t-lag">–</b><span class="sub" id="t-lag-sub"></span></li>
+        <li><span class="name">Traffic in</span><b id="t-in">–</b><span class="sub" id="t-in-sub"></span></li>
+        <li><span class="name">Traffic out</span><b id="t-out">–</b><span class="sub" id="t-out-sub"></span></li>
+        <li><span class="name">Datagrams relayed</span><b id="t-pdp">–</b><span class="sub">PDP in, per second</span></li>
+      </ul>
+    </div>
+  </section>
 
-<section class="top">
-  <div class="card hero">
-    <div class="label">Hunters online</div>
-    <div class="value" id="hunters">–</div>
-    <div class="sub" id="peak"></div>
-  </div>
-  <div class="tiles">
-    <div class="card tile"><div class="label">In Pokke Village</div><div class="value" id="t-village">–</div><div class="sub">village ghosts</div></div>
-    <div class="card tile"><div class="label">In Gathering Halls</div><div class="value" id="t-halls">–</div><div class="sub" id="t-halls-sub"></div></div>
-    <div class="card tile"><div class="label">Connections</div><div class="value" id="t-conns">–</div><div class="sub" id="t-conns-sub"></div></div>
-    <div class="card tile"><div class="label">CPU, of one core</div><div class="value" id="t-cpu">–</div><div class="sub" id="t-cpu-sub"></div></div>
-    <div class="card tile"><div class="label">Memory</div><div class="value" id="t-mem">–</div><div class="sub">resident</div></div>
-    <div class="card tile"><div class="label">Traffic in</div><div class="value" id="t-in">–</div><div class="sub" id="t-in-sub"></div></div>
-    <div class="card tile"><div class="label">Traffic out</div><div class="value" id="t-out">–</div><div class="sub" id="t-out-sub"></div></div>
-    <div class="card tile"><div class="label">Datagrams relayed</div><div class="value" id="t-pdp">–</div><div class="sub">PDP in, per second</div></div>
-    <div class="card tile"><div class="label">Event loop delay</div><div class="value" id="t-lag">–</div><div class="sub" id="t-lag-sub"></div></div>
-    <div class="card tile"><div class="label">Logins, last hour</div><div class="value" id="t-logins">–</div><div class="sub" id="t-logins-sub"></div></div>
-    <div class="card tile"><div class="label">Errors, 24 hours</div><div class="value" id="t-errors">–</div><div class="sub" id="t-errors-sub"></div></div>
-  </div>
-</section>
+  <section class="panel history" aria-label="History">
+    <div class="head">
+      <span class="icon" style="--icon:var(--sprite-star);--tint:var(--color-gem-yellow)" aria-hidden="true"></span>
+      <h2>History</h2>
+      <div class="ranges" role="group" aria-label="Time range">
+        <button type="button" data-range="recent" aria-pressed="true">10 min</button>
+        <button type="button" data-range="minutes" aria-pressed="false">24 hours</button>
+        <button type="button" data-range="hours" aria-pressed="false">30 days</button>
+      </div>
+    </div>
+    <div class="charts" id="charts"></div>
+  </section>
+</main>
 
-<div class="bar">
-  <h2>History</h2>
-  <div class="seg" role="group" aria-label="Time range">
-    <button type="button" data-range="recent" aria-pressed="true">10 minutes</button>
-    <button type="button" data-range="minutes" aria-pressed="false">24 hours</button>
-    <button type="button" data-range="hours" aria-pressed="false">30 days</button>
-  </div>
-</div>
+<main class="page" id="page-hunters" role="tabpanel" aria-labelledby="tab-hunters" hidden>
+  <section class="panel hunters" aria-label="Hunters">
+    <div class="head"><span class="icon" style="--icon:var(--sprite-helmet);--tint:var(--color-gem-pink)" aria-hidden="true"></span><h2>Hunters</h2><span class="aside" id="clients-count"></span></div>
+    <div class="fill" id="clients"></div>
+  </section>
+  <section class="panel places" aria-label="Places">
+    <div class="head"><span class="icon" style="--icon:var(--sprite-ticket);--tint:var(--color-gem-green)" aria-hidden="true"></span><h2>Places</h2><span class="aside" id="places-count"></span></div>
+    <div class="fill" id="places"></div>
+  </section>
+</main>
 
-<section class="charts" id="charts"></section>
-
-<section class="tables">
-  <div class="card"><h2>Places</h2><div class="scroll" id="places"></div></div>
-  <div class="card"><h2>Hunters</h2><div class="scroll" id="clients"></div></div>
-</section>
-
-<section class="card" style="margin-top:12px">
-  <div class="logbar">
-    <h2>Log</h2>
-    <input type="search" id="log-q" placeholder="Words to find, or a MAC (click a hunter's name)" aria-label="Find in the log">
-    <label><input type="checkbox" id="log-bad"> Warnings and errors only</label>
-    <label><input type="checkbox" id="log-follow" checked> Follow</label>
-    <span class="sub" id="log-count"></span>
-  </div>
-  <div class="log" id="log" aria-live="off"></div>
-</section>
+<main class="page" id="page-log" role="tabpanel" aria-labelledby="tab-log" hidden>
+  <section class="panel logs" aria-label="Log">
+    <div class="head"><span class="icon" style="--icon:var(--sprite-note);--tint:var(--color-gem-slate)" aria-hidden="true"></span><h2>Log</h2><span class="aside" id="log-count"></span></div>
+    <div class="logbar">
+      <input type="search" id="log-q" placeholder="Find words or a MAC (click a hunter)" aria-label="Find in the log">
+      <label><input type="checkbox" id="log-bad"> Warnings and errors only</label>
+      <label><input type="checkbox" id="log-follow" checked> Follow</label>
+    </div>
+    <div class="fill log" id="log" aria-live="off"></div>
+  </section>
 </main>
 
 <script>
 (function () {
   "use strict";
   var RECENT = 600, MINUTES = 1440, HOURS = 720, MINUTE = 60000, HOUR = 3600000;
-  var state = { step: 1000, recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0 };
+  var state = { step: 1000, recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0, on: false };
+
+  // The tab's icon: the logomark, from the look.
+  var logo = /url\(\s*["']?([^"')]+)/.exec(getComputedStyle(document.documentElement).getPropertyValue("--sprite-whetstone"));
+  if (logo) document.getElementById("favicon").href = logo[1];
 
   // Formatting.
   function esc(s) {
@@ -235,33 +355,32 @@ tr:last-child td{border-bottom:0}
     return state.recent.filter(function (s) { return minuteOf(s.at) === m; });
   }
 
-  // Charts.
+  // Charts: each with its series in the sites' gem colours, and in its legend the latest values.
   var CHARTS = [
     { id: "hunters", title: "Hunters", sub: "Online, and in each place", int: true, minTop: 4, fmt: int,
-      series: [{ k: "hunters", label: "Online", c: "--s1" }, { k: "village", label: "Pokke Village", c: "--s2" }, { k: "halls", label: "Gathering Halls", c: "--s3" }] },
+      series: [{ k: "hunters", label: "Online", c: "--color-gem-cyan" }, { k: "village", label: "Pokke", c: "--color-gem-orange" }, { k: "halls", label: "Halls", c: "--color-gem-green" }] },
     { id: "traffic", title: "Traffic", sub: "Bytes a second, all players", minTop: 1000, fmt: rate, axis: function (n) { return bytes(n); },
-      series: [{ k: "bytesIn", label: "In", c: "--s1" }, { k: "bytesOut", label: "Out", c: "--s2" }] },
+      series: [{ k: "bytesIn", label: "In", c: "--color-gem-cyan" }, { k: "bytesOut", label: "Out", c: "--color-gem-orange" }] },
+    { id: "churn", title: "Logins", sub: "Logins, logouts and errors in each second, minute or hour", int: true, minTop: 4, fmt: int, sums: true,
+      series: [{ k: "logins", label: "In", c: "--color-gem-cyan" }, { k: "logouts", label: "Out", c: "--color-gem-orange" }, { k: "errors", label: "Errors", c: "--color-negative" }] },
     { id: "cpu", title: "CPU", sub: "Share of one core", minTop: 0.1, fmt: pct, axis: function (n) { return Math.round(n * 100) + "%"; }, area: true,
-      series: [{ k: "cpu", label: "CPU", c: "--s1" }] },
+      series: [{ k: "cpu", label: "CPU", c: "--color-gem-orange" }] },
     { id: "rss", title: "Memory", sub: "Resident set size", minTop: 1e7, fmt: bytes, axis: bytes, area: true,
-      series: [{ k: "rss", label: "Memory", c: "--s1" }] },
-    { id: "lag", title: "Event loop delay", sub: "The longest a packet waited to be read, in ms", minTop: 50, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, most: true,
-      series: [{ k: "lag", label: "Delay", c: "--s1" }] },
-    { id: "churn", title: "Logins and errors", sub: "In each second, minute or hour", int: true, minTop: 4, fmt: int, sums: true,
-      series: [{ k: "logins", label: "Logins", c: "--s1" }, { k: "logouts", label: "Logouts", c: "--s2" }, { k: "errors", label: "Errors", c: "--crit" }] }
+      series: [{ k: "rss", label: "Memory", c: "--color-gem-slate" }] },
+    { id: "lag", title: "Loop delay", sub: "Event loop delay: the longest a packet waited to be read, in ms", minTop: 50, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, most: true,
+      series: [{ k: "lag", label: "Delay", c: "--color-gem-yellow" }] }
   ];
   var root = document.getElementById("charts");
   CHARTS.forEach(function (ch) {
     var card = document.createElement("div");
-    card.className = "card chart";
-    card.innerHTML = "<h3>" + ch.title + "</h3><div class=\"sub\">" + ch.sub + "</div>" +
-      "<div class=\"legend\">" + (ch.series.length > 1 ? ch.series.map(function (s) {
-        return "<span><span class=\"key\" style=\"background:var(" + s.c + ")\"></span>" + s.label + "</span>";
-      }).join("") : "") + "</div><div class=\"plot\"><div class=\"svg\"></div><div class=\"tip\"></div></div>";
+    card.className = "chart";
+    card.innerHTML = "<div class=\"chart-head\" title=\"" + esc(ch.sub) + "\"><h3>" + ch.title + "</h3>" +
+      "<div class=\"legend\"></div></div><div class=\"plot\"><div class=\"svg\"></div><div class=\"tip\"></div></div>";
     root.appendChild(card);
     ch.plot = card.querySelector(".plot");
     ch.svg = card.querySelector(".svg");
     ch.tip = card.querySelector(".tip");
+    ch.legend = card.querySelector(".legend");
     ch.mouse = null;
     ch.plot.addEventListener("mousemove", function (e) { ch.mouse = e.clientX - ch.plot.getBoundingClientRect().left; hover(ch); });
     ch.plot.addEventListener("mouseleave", function () { ch.mouse = null; hover(ch); });
@@ -283,25 +402,29 @@ tr:last-child td{border-bottom:0}
 
   function draw(ch) {
     var d = data(), list = d.list;
-    var w = ch.plot.clientWidth, h = ch.plot.clientHeight, m = { l: 48, r: 10, t: 6, b: 22 };
+    var w = ch.plot.clientWidth, h = ch.plot.clientHeight, m = { l: 58, r: 8, t: 8, b: 24 };
+    if (!w || !h) return;
     var pw = w - m.l - m.r, ph = h - m.t - m.b;
     var end = list.length ? list[list.length - 1].at : Date.now(), start = end - d.span;
     var max = ch.minTop;
     list.forEach(function (s) { ch.series.forEach(function (se) { if ((s[se.k] || 0) > max) max = s[se.k]; }); });
-    var step = niceStep(max / 4, ch.int), top = Math.ceil(max / step) * step;
+    // Fewer lines on a short chart.
+    var lines = ph < 90 ? 2 : ph < 150 ? 3 : 4;
+    var step = niceStep(max / lines, ch.int), top = Math.ceil(max / step) * step;
     var x = function (t) { return m.l + (t - start) / d.span * pw; };
     var y = function (v) { return m.t + ph - v / top * ph; };
     ch.geo = { list: list, x: x, y: y, start: start, end: end, span: d.span, m: m, pw: pw, step: d.step };
-    var out = [];
+    var out = [], rule = color("--rule"), sheet = color("--color-sheet");
     for (var v = 0; v <= top + step / 2; v += step) {
       var yy = Math.round(y(v)) + 0.5;
-      out.push("<line x1=\"" + m.l + "\" x2=\"" + (w - m.r) + "\" y1=\"" + yy + "\" y2=\"" + yy + "\" stroke=\"" + color(v === 0 ? "--axis" : "--grid") + "\"/>");
-      out.push("<text x=\"" + (m.l - 8) + "\" y=\"" + (yy + 4) + "\" text-anchor=\"end\">" + esc((ch.axis || compact)(v)) + "</text>");
+      out.push("<line x1=\"" + m.l + "\" x2=\"" + (w - m.r) + "\" y1=\"" + yy + "\" y2=\"" + yy + "\" stroke=\"" + (v === 0 ? color("--color-hr") : rule) + "\"" + (v === 0 ? " stroke-width=\"2\"" : "") + "/>");
+      out.push("<text x=\"" + (m.l - 8) + "\" y=\"" + (yy + 5) + "\" text-anchor=\"end\">" + esc((ch.axis || compact)(v)) + "</text>");
     }
-    var ts = TIME_STEPS.filter(function (s) { return d.span / s <= 6; })[0] || TIME_STEPS[TIME_STEPS.length - 1];
+    var ticks = pw < 260 ? 3 : 5;
+    var ts = TIME_STEPS.filter(function (s) { return d.span / s <= ticks; })[0] || TIME_STEPS[TIME_STEPS.length - 1];
     var off = -new Date().getTimezoneOffset() * 60000;
     for (var t = Math.ceil((start + off) / ts) * ts - off; t <= end; t += ts) {
-      out.push("<text x=\"" + x(t) + "\" y=\"" + (h - 6) + "\" text-anchor=\"middle\">" + (ts >= 86400e3 ? day(t) : clock(t)) + "</text>");
+      out.push("<text x=\"" + x(t) + "\" y=\"" + (h - 4) + "\" text-anchor=\"middle\">" + (ts >= 86400e3 ? day(t) : clock(t)) + "</text>");
     }
     ch.series.slice().reverse().forEach(function (se) {
       var c = color(se.c), path = "", areaPath = "", run = [];
@@ -318,14 +441,20 @@ tr:last-child td{border-bottom:0}
         run.push([x(s.at), y(s[se.k] || 0)]);
       });
       flush();
-      if (areaPath) out.push("<path d=\"" + areaPath + "\" fill=\"" + c + "\" fill-opacity=\"0.1\"/>");
+      if (areaPath) out.push("<path d=\"" + areaPath + "\" fill=\"" + c + "\" fill-opacity=\"0.14\"/>");
       out.push("<path d=\"" + path + "\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>");
       var last = list[list.length - 1];
-      if (last) out.push("<circle cx=\"" + x(last.at) + "\" cy=\"" + y(last[se.k] || 0) + "\" r=\"4\" fill=\"" + c + "\" stroke=\"" + color("--surface") + "\" stroke-width=\"2\"/>");
+      if (last) out.push("<rect x=\"" + (x(last.at) - 3.5) + "\" y=\"" + (y(last[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
     });
     out.push("<g class=\"hover\"></g>");
     if (!list.length) out.push("<text x=\"" + (m.l + pw / 2) + "\" y=\"" + (m.t + ph / 2) + "\" text-anchor=\"middle\">Waiting for the first sample</text>");
     ch.svg.innerHTML = "<svg viewBox=\"0 0 " + w + " " + h + "\" role=\"img\" aria-label=\"" + ch.title + " chart\">" + out.join("") + "</svg>";
+    // The legend: each series' latest value.
+    var now = list[list.length - 1];
+    ch.legend.innerHTML = ch.series.map(function (se) {
+      var value = now ? ch.fmt(now[se.k] || 0) : "–";
+      return "<span><span class=\"key\" style=\"background:var(" + se.c + ")\"></span>" + (ch.series.length > 1 ? se.label + " " : "") + "<b>" + value + "</b></span>";
+    }).join("");
     hover(ch);
   }
 
@@ -339,10 +468,10 @@ tr:last-child td{border-bottom:0}
     if (lo > 0 && Math.abs(list[lo - 1].at - t) < Math.abs(list[lo].at - t)) lo--;
     var s = list[lo];
     if (s.at < geo.start) { g.innerHTML = ""; ch.tip.style.display = "none"; return; }
-    var xx = geo.x(s.at), parts = ["<line x1=\"" + xx + "\" x2=\"" + xx + "\" y1=\"" + geo.m.t + "\" y2=\"" + geo.y(0) + "\" stroke=\"" + color("--axis") + "\"/>"];
+    var xx = geo.x(s.at), sheet = color("--color-sheet"), parts = ["<line x1=\"" + xx + "\" x2=\"" + xx + "\" y1=\"" + geo.m.t + "\" y2=\"" + geo.y(0) + "\" stroke=\"" + color("--color-parchment") + "\" stroke-dasharray=\"3 3\"/>"];
     var rows = ch.series.map(function (se) {
       var c = color(se.c);
-      parts.push("<circle cx=\"" + xx + "\" cy=\"" + geo.y(s[se.k] || 0) + "\" r=\"4\" fill=\"" + c + "\" stroke=\"" + color("--surface") + "\" stroke-width=\"2\"/>");
+      parts.push("<rect x=\"" + (xx - 3.5) + "\" y=\"" + (geo.y(s[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
       return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + se.label + "<b>" + ch.fmt(s[se.k] || 0) + "</b></div>";
     });
     g.innerHTML = parts.join("");
@@ -358,7 +487,7 @@ tr:last-child td{border-bottom:0}
 
   function drawCharts() { CHARTS.forEach(draw); }
 
-  // Tiles and tables.
+  // The side and the tables.
   function set(id, text) { document.getElementById(id).textContent = text; }
   function render() {
     var s = state.recent[state.recent.length - 1], live = state.live;
@@ -368,7 +497,7 @@ tr:last-child td{border-bottom:0}
       state.minutes.concat(state.recent).forEach(function (x) { if (x.hunters > peak) peak = x.hunters; });
       state.hours.forEach(function (x) { if (x.hunters > peakMonth) peakMonth = x.hunters; });
       peakMonth = Math.max(peak, peakMonth);
-      set("peak", "Most at once: " + int(peak) + " in 24 hours, " + int(peakMonth) + " in 30 days");
+      set("peak", "Most at once: " + int(peak) + " in 24 h, " + int(peakMonth) + " in 30 days");
       set("t-village", int(s.village));
       set("t-halls", int(s.halls));
       set("t-conns", int(s.connections));
@@ -390,25 +519,28 @@ tr:last-child td{border-bottom:0}
       set("t-logins", int(logins));
       set("t-logins-sub", int(logouts) + " logouts");
       set("t-errors", int(errors));
+      document.getElementById("row-errors").classList.toggle("bad", errors > 0);
       var lastErr = null;
       logState.all.forEach(function (l) { if (l.level === "error") lastErr = l; });
       set("t-errors-sub", errors ? (lastErr ? "latest at " + clock(lastErr.at) : "see the log") : "none in 24 hours");
       var recentErrors = state.recent.reduce(function (n, x) { return n + (x.errors || 0); }, 0);
       document.getElementById("errs").classList.toggle("on", recentErrors > 0);
-      set("errs-title", recentErrors === 1 ? "1 error in the last 10 minutes" : recentErrors + " errors in the last 10 minutes");
+      set("errs-title", recentErrors === 1 ? "1 error in the last 10 minutes." : recentErrors + " errors in the last 10 minutes.");
+      set("tab-log-n", recentErrors ? String(recentErrors) : "");
     }
+    retitle();
     if (state.startedAt) set("uptime", "up " + duration(Date.now() - state.startedAt));
     if (!live) return;
-    set("t-halls-sub", live.halls.length === 1 ? "1 hall open" : live.halls.length + " halls open");
+    set("t-halls-sub", live.halls.length === 1 ? "Halls, 1 open" : "Halls, " + live.halls.length + " open");
 
     var members = live.groups.reduce(function (n, g) { return n + g.members; }, 0);
-    var dupes = document.getElementById("dupes");
-    dupes.classList.toggle("on", members > live.users);
+    document.getElementById("dupes").classList.toggle("on", members > live.users);
     if (members > live.users) {
       set("dupes-text", members + " group places are held by " + live.users + " logged-in hunters. Two PPSSPPs share a MAC address (a copied config), so one replaces the other and nobody sees it.");
     }
 
     var groups = live.groups.slice().sort(function (a, b) { return b.members - a.members || (a.name < b.name ? -1 : 1); });
+    set("places-count", groups.length ? groups.length + (groups.length === 1 ? " group" : " groups") : "");
     document.getElementById("places").innerHTML = groups.length ? "<table><thead><tr><th>Place</th><th>Game</th><th class=\"n\">Hunters</th></tr></thead><tbody>" +
       groups.map(function (g) {
         var cut = g.name.indexOf("/"), game = g.name.slice(0, cut), text = g.name.slice(cut + 1);
@@ -420,14 +552,30 @@ tr:last-child td{border-bottom:0}
       return (live.clients[a].name || "").localeCompare(live.clients[b].name || "", undefined, { numeric: true, sensitivity: "base" }) || (a < b ? -1 : 1);
     });
     var at = live.at || state.liveAt;
-    document.getElementById("clients").innerHTML = macs.length ? "<table><thead><tr><th>Name</th><th>MAC</th><th>Place</th><th>Online</th><th></th><th class=\"n\">Sockets</th><th class=\"n\">In</th><th class=\"n\">Out</th><th class=\"n\">Total in</th><th class=\"n\">Total out</th></tr></thead><tbody>" +
+    set("clients-count", macs.length ? macs.length + (macs.length === 1 ? " player" : " players") : "");
+    set("tab-hunters-n", String(macs.length));
+    document.getElementById("clients").innerHTML = macs.length ? "<table><thead><tr><th>Name</th><th>Place</th><th>Online</th><th class=\"n\" title=\"Now, and in all\">In</th><th class=\"n\" title=\"Now, and in all\">Out</th><th class=\"n\" title=\"Connections open: logins and relay sockets\">Conns</th></tr></thead><tbody>" +
       macs.map(function (mac) {
         var c = live.clients[mac], p = prev[mac];
         var inRate = p ? Math.max(c.bytesIn - p.bytesIn, 0) / secs : 0, outRate = p ? Math.max(c.bytesOut - p.bytesOut, 0) / secs : 0;
-        return "<tr><td><span class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\">" + (c.name ? esc(c.name) : "(relay only)") + "</span></td><td class=\"mono\">" + esc(macText(mac)) + "</td><td>" +
-          (c.group ? esc(place(c.group)) : "<span class=\"sub\">none</span>") + "</td><td>" + (c.since !== undefined ? duration(at - c.since) : "") + "</td><td>" + flags(c, at) + "</td><td class=\"n\">" + c.conns + "</td><td class=\"n\">" + rate(inRate) +
-          "</td><td class=\"n\">" + rate(outRate) + "</td><td class=\"n\">" + bytes(c.bytesIn) + "</td><td class=\"n\">" + bytes(c.bytesOut) + "</td></tr>";
+        return "<tr class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\"><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + "<span class=\"mono sub\">" + esc(macText(mac)) + "</span>" + flags(c, at) + "</td><td>" +
+          (c.group ? esc(place(c.group)) : "<span class=\"sub\">none</span>") + "</td><td>" + (c.since !== undefined ? duration(at - c.since) : "") + "</td>" +
+          "<td class=\"n\">" + rate(inRate) + "<span class=\"sub\">" + bytes(c.bytesIn) + "</span></td><td class=\"n\">" + rate(outRate) + "<span class=\"sub\">" + bytes(c.bytesOut) + "</span></td>" +
+          "<td class=\"n\">" + c.conns + "</td></tr>";
       }).join("") + "</tbody></table>" : "<div class=\"empty\">Nobody is online.</div>";
+  }
+
+  // The tab's title, so a background tab shows how things stand: errors in the last 10 minutes first, then who's on.
+  function retitle() {
+    var s = state.recent[state.recent.length - 1], parts = [];
+    if (!state.on) parts.push(state.startedAt ? "Reconnecting" : "Connecting");
+    else if (s) {
+      var errs = state.recent.reduce(function (n, x) { return n + (x.errors || 0); }, 0);
+      if (errs) parts.push(errs === 1 ? "1 error" : int(errs) + " errors");
+      parts.push(int(s.hunters) + " online" + (s.halls ? ", " + int(s.halls) + " in halls" : ""));
+    }
+    parts.push("Ad hoc server");
+    document.title = parts.join(" \u00b7 ");
   }
 
   // What a key adds up to over the last span ms: the minutes', and the minute under way's seconds.
@@ -448,9 +596,9 @@ tr:last-child td{border-bottom:0}
     if (c.name && !c.relays && c.since !== undefined && at - c.since > 10000) flag("crit", "No relay", "Logged in but no relay socket: PPSSPP's relay is off (Settings, Networking), so no ghost, hall or link packet reaches the server.");
     if (c.loginsHour >= 3) flag("warn", c.loginsHour + " logins in an hour", "Logged in " + c.loginsHour + " times in the last hour: a connection that keeps dropping (Wi-Fi, a phone sending PPSSPP to the background).");
     if (at - c.heardAt > 30000) flag("warn", "Quiet " + Math.round((at - c.heardAt) / 1000) + " s", "Nothing heard from this player for " + duration(at - c.heardAt) + ": PPSSPP paused or frozen, or the connection is gone and the server hasn't been told.");
-    if (c.offset) flag("", "Offset " + c.offset, "PPSSPP adds " + c.offset + " to its ports; the server translates between players whose offsets differ.");
+    if (c.offset) flag("info", "Offset " + c.offset, "PPSSPP adds " + c.offset + " to its ports; the server translates between players whose offsets differ.");
     if (c.hunter) flag("good", "Linked", "Proved to be a linked hunter this session.");
-    return out.join("");
+    return out.length ? "<span class=\"flags\">" + out.join("") + "</span>" : "";
   }
 
   function setLive(live, at) {
@@ -507,12 +655,38 @@ tr:last-child td{border-bottom:0}
     if (!who) return;
     logQ.value = who.dataset.mac;
     searchLog();
-    logEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    location.hash = "log";
   });
+
+  // The tabs: one page at a time, named in the address.
+  var TABS = ["overview", "hunters", "log"];
+  function show(name) {
+    if (TABS.indexOf(name) < 0) name = "overview";
+    TABS.forEach(function (t) {
+      var tab = document.getElementById("tab-" + t);
+      document.getElementById("page-" + t).hidden = t !== name;
+      tab.setAttribute("aria-selected", String(t === name));
+      tab.tabIndex = t === name ? 0 : -1;
+    });
+    if (name === "log") queueLog();
+    if (name === "overview") drawCharts();
+  }
+  TABS.forEach(function (t, i) {
+    var tab = document.getElementById("tab-" + t);
+    tab.addEventListener("click", function () { location.hash = t; });
+    tab.addEventListener("keydown", function (e) {
+      var step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      var next = TABS[(i + step + TABS.length) % TABS.length];
+      location.hash = next;
+      document.getElementById("tab-" + next).focus();
+    });
+  });
+  addEventListener("hashchange", function () { show(location.hash.slice(1)); });
 
   // The stream.
   var badge = document.getElementById("live");
-  function connected(on, text) { badge.classList.toggle("off", !on); badge.lastChild.textContent = text; }
+  function connected(on, text) { badge.classList.toggle("off", !on); badge.lastChild.textContent = text; state.on = on; retitle(); }
   var source = new EventSource("events");
   source.addEventListener("hello", function (e) {
     var h = JSON.parse(e.data);
@@ -535,18 +709,22 @@ tr:last-child td{border-bottom:0}
   source.addEventListener("log", function (e) { addLine(JSON.parse(e.data)); });
   source.onerror = function () { connected(false, "Reconnecting"); };
 
-  document.querySelectorAll(".seg button").forEach(function (b) {
+  document.querySelectorAll(".ranges button").forEach(function (b) {
     b.addEventListener("click", function () {
       state.range = b.dataset.range;
-      document.querySelectorAll(".seg button").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      document.querySelectorAll(".ranges button").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
       drawCharts();
     });
   });
-  addEventListener("resize", drawCharts);
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawCharts);
-  drawCharts();
+  // The charts follow their boxes, which the grid sizes.
+  if (window.ResizeObserver) new ResizeObserver(drawCharts).observe(root);
+  else addEventListener("resize", drawCharts);
+  show(location.hash.slice(1));
 })();
 </script>
 </body>
 </html>
 `;
+
+/** The page, in the sites' look. */
+export const DASHBOARD_HTML = PAGE.replace("/*LOOK*/", () => LOOK);
