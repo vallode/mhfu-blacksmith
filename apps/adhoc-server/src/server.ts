@@ -59,15 +59,13 @@ import http from "node:http";
 import net from "node:net";
 import { basename, dirname, join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { Alerts, webhookPoster } from "./alerts.js";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
 import { handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
-import { Days, type DayTotals, parseDay, totalsOf } from "./days.js";
+import { Days } from "./days.js";
 import {
   type Heir,
   type ListenerName,
@@ -87,7 +85,7 @@ import { type HistoryFile, openHistory } from "./history.js";
 import { openStateFile } from "./state-file.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
-import { LATENCY_EVERY_MS, Latency, type LatencyLine, LatencySummary } from "./latency.js";
+import { LATENCY_EVERY_MS, Latency } from "./latency.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { DEFAULT_EARLY_TESTER_UNTIL, Marks, parseCutoff } from "./marks.js";
 import { EventQuests, questDirReader } from "./events.js";
@@ -95,9 +93,10 @@ import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } fro
 import { Pacts } from "./pacts.js";
 import { Souls } from "./souls.js";
 import { Live } from "./live.js";
-import { type Level, LogBook, type LogLine, matcher, parseLogQuery } from "./logbook.js";
+import { type Level, LogBook } from "./logbook.js";
 import { Monitor } from "./monitor.js";
-import { dayOf, KEEP_DAYS, lastDays, Records } from "./records.js";
+import { Records } from "./records.js";
+import { handleRecords, RECORDS_PATHS } from "./records-api.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
 import { SqliteStore } from "./store.js";
 
@@ -314,21 +313,21 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     book.add(line, level ?? "info");
   };
   const options: ServerOptions = { ...given, log };
-  const records = options.recordsDir
-    ? new Records({
-        dir: options.recordsDir,
-        held: heir,
-        onError: (message) => log(`records: ${message}`, "error"),
-      })
-    : undefined;
-  if (records) book.subscribe((line) => records.add("log", line.at, line));
-  const days =
-    records &&
-    new Days({
+  const keep = (dir: string) => {
+    const records = new Records({
+      dir,
+      held: heir,
+      onError: (message) => log(`records: ${message}`, "error"),
+    });
+    book.subscribe((line) => records.add("log", line.at, line));
+    const days = new Days({
       save: (day, text) => records.put("players", day, text),
       saved: (day) => records.dayNow("players", day),
     });
-  const latency = records && new Latency();
+    return { records, days, latency: new Latency() };
+  };
+  /** What's kept on disk; undefined with nowhere to. */
+  const kept = options.recordsDir ? keep(options.recordsDir) : undefined;
   const alerts = options.alertWebhook
     ? new Alerts({
         post: webhookPoster(options.alertWebhook, (line) => log(line, "warn"), options.fetcher),
@@ -397,7 +396,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     releases: releases ?? options.releases,
     pacts,
     souls,
-    days,
+    days: kept?.days,
   });
   const live = store && new Live(store, () => hub.linkedOnline());
   let boardTimer: ReturnType<typeof setInterval> | undefined;
@@ -467,12 +466,12 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     (options.tcpInfo ?? readTcpInfo)(
       [ctl, po].map((server) => (server.address() as net.AddressInfo).port),
     );
-  const sampleLatency = async () => {
+  const sampleLatency = async ({ latency, records }: NonNullable<typeof kept>) => {
     if (!hub.counts().hunters) return;
     const info = await tcpInfo();
     const players = hub.playerLinks().map((p) => ({ ...p, peers: peersOf(p.links) }));
     const at = Date.now();
-    for (const line of latency!.sample(at, players, info)) records!.add("latency", at, line);
+    for (const line of latency.sample(at, players, info)) records.add("latency", at, line);
   };
 
   /**
@@ -587,26 +586,14 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           res.end(JSON.stringify(statsJson()));
           return;
         }
-        if (records && days && recordsPath(url)) {
-          answerRecords(url, res, records, days).catch((error) => {
+        if (RECORDS_PATHS.has(url.pathname)) {
+          handleRecords(url, res, book, kept).catch((error) => {
             // Whoever asked has gone away: no fault of the server's.
             if ((error as NodeJS.ErrnoException).code === "ERR_STREAM_PREMATURE_CLOSE") return;
             hub.failed(error, undefined, `http ${req.url}`);
             if (!res.headersSent) res.writeHead(500);
             res.end();
           });
-          return;
-        }
-        if (url.pathname === "/log") {
-          // ?q=words&level=warn|error&limit=n; one line a line, as the journal has them.
-          const lines = book.find(parseLogQuery(url.searchParams));
-          if (url.searchParams.get("format") === "json") {
-            res.setHeader("Content-Type", "application/json");
-            res.end(JSON.stringify(lines));
-            return;
-          }
-          res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(lines.map(logText).join(""));
           return;
         }
         if (req.url === "/") {
@@ -725,12 +712,12 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     sweepTimer = setInterval(() => {
       hub.sweep();
       pacts.sweep();
-      days?.tick(hub.online());
+      kept?.days.tick(hub.online());
     }, 1000);
     sweepTimer.unref();
-    if (records) {
+    if (kept) {
       latencyTimer = setInterval(() => {
-        sampleLatency().catch((error) => hub.failed(error, undefined, "latency"));
+        sampleLatency(kept).catch((error) => hub.failed(error, undefined, "latency"));
       }, options.latencyMs ?? LATENCY_EVERY_MS);
       latencyTimer.unref();
     }
@@ -759,9 +746,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     monitor,
     releases,
     log: book,
-    days,
-    latency,
-    records,
+    days: kept?.days,
+    latency: kept?.latency,
+    records: kept?.records,
   };
   const partNames = Object.keys(parts) as PartName[];
   // An heir has the parts' states handed to it, and writes the file once it goes on with them.
@@ -787,8 +774,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         );
         void history?.trim();
         // A release from before the records hands no day over; one before that may have saved it.
-        if (!partStates.days) days?.resume();
-        records?.go();
+        if (!partStates.days) kept?.days.resume();
+        kept?.records.go();
       },
       listener(name, server, accepted) {
         const mine = listeners[name];
@@ -805,7 +792,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     };
     await takeOver(goOn);
   } else {
-    days?.resume();
+    kept?.days.resume();
     const taken = saved?.load() ?? [];
     if (taken.length) options.log?.(`went on from the saved state: ${taken.join(", ")}`);
     const crash = options.crashFile ? takeCrash(options.crashFile) : undefined;
@@ -845,7 +832,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // What can go first does, with the game still going on.
       stopTimers();
       await history?.close();
-      await records?.hold();
+      await kept?.records.hold();
       await Promise.all(sendParts(true));
       const open = Object.entries(listeners).filter(([, server]) => server);
       await Promise.all(
@@ -907,8 +894,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         ),
       );
       // Everyone's logout is in the log by now.
-      days?.save();
-      await records?.close();
+      kept?.days.save();
+      await kept?.records.close();
       store?.close();
       statsStore?.close();
     },
@@ -917,100 +904,6 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
 
 /** How many of the log's lines an opening dashboard is sent; /log has the rest. */
 const LOG_SENT = 1000;
-
-/** A level as /log's plain text marks it: nothing for info. */
-const levelMark = (level: Level) => (level === "info" ? "" : `${level.toUpperCase()} `);
-
-/** A line of the log as /log's plain text has it. */
-const logText = (l: LogLine) => `${new Date(l.at).toISOString()} ${levelMark(l.level)}${l.text}\n`;
-
-/** Whether /log's query asks for days on disk, or it's one of the paths only the records answer. */
-function recordsPath(url: URL): boolean {
-  if (url.pathname === "/log") return url.searchParams.has("days") || url.searchParams.has("day");
-  return url.pathname === "/latency" || url.pathname === "/days";
-}
-
-/** `day=YYYY-MM-DD`, or the last `days=n` (default `most`); undefined if either isn't one. */
-export function askedDays(search: URLSearchParams, now: number, most = KEEP_DAYS) {
-  const day = search.get("day");
-  if (day !== null) return /^\d{4}-\d\d-\d\d$/.test(day) ? [day] : undefined;
-  const n = Number(search.get("days") ?? most);
-  return Number.isInteger(n) && n >= 1 && n <= most ? lastDays(n, now) : undefined;
-}
-
-/**
- * What's kept on disk (records.ts), read a piece at a time so the relay goes on meanwhile:
- *   /log?days=n or day=YYYY-MM-DD, with /log's q, level, limit and format
- *   /latency[?days=n|day=..]: each player's round trips summed up; with q=<MAC or name>, their lines
- *   /days: each day's totals; day=..: that day's with its players
- */
-async function answerRecords(
-  url: URL,
-  res: http.ServerResponse,
-  records: Records,
-  days: Days,
-): Promise<void> {
-  const search = url.searchParams;
-  const asked = askedDays(search, Date.now());
-  if (!asked) {
-    res.writeHead(400).end(`day=YYYY-MM-DD, or days=1 to ${KEEP_DAYS}\n`);
-    return;
-  }
-  const json = (value: unknown) => {
-    res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify(value));
-  };
-  const query = parseLogQuery(search);
-  if (url.pathname === "/log") {
-    const wanted = matcher(query);
-    const lines = async function* () {
-      for await (const value of records.read("log", asked)) {
-        const line = value as LogLine;
-        if (typeof line.text === "string" && wanted(line)) yield line;
-      }
-    };
-    const asJson = search.get("format") === "json";
-    let found: AsyncIterable<LogLine> | LogLine[] = lines();
-    if (query.limit !== undefined) {
-      const newest: LogLine[] = [];
-      for await (const line of found) if (newest.push(line) > query.limit) newest.shift();
-      found = newest;
-    }
-    const text = async function* () {
-      let any = false;
-      if (asJson) yield "[";
-      for await (const line of found) {
-        yield asJson ? (any ? "," : "") + JSON.stringify(line) : logText(line);
-        any = true;
-      }
-      if (asJson) yield "]";
-    };
-    res.setHeader("Content-Type", asJson ? "application/json" : "text/plain; charset=utf-8");
-    await pipeline(Readable.from(text()), res);
-    return;
-  }
-  if (url.pathname === "/latency") {
-    const wanted = query.q === undefined ? undefined : matcher({ q: query.q });
-    const summary = new LatencySummary();
-    const lines: LatencyLine[] = [];
-    for await (const value of records.read("latency", asked)) {
-      const line = value as LatencyLine;
-      if (!wanted) summary.add(line);
-      else if (wanted({ at: line.at, level: "info", text: `${line.mac} ${line.name}` }))
-        lines.push(line);
-    }
-    return json(wanted ? lines : summary.result());
-  }
-  const totals: DayTotals[] = [];
-  for (const day of asked) {
-    const one =
-      day === dayOf(Date.now()) ? days.today : parseDay(await records.day("players", day));
-    if (!one) continue;
-    if (search.has("day")) return json({ ...totalsOf(one), who: one.players });
-    totals.push(totalsOf(one));
-  }
-  json(totals);
-}
 
 /** What a crash left (main's uncaughtException), and the file gone, so it's said once. */
 function takeCrash(path: string): string | undefined {

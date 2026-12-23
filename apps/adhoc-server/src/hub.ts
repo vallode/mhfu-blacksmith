@@ -705,15 +705,7 @@ export class Hub {
         "with no relay socket: PPSSPP's relay is off, or the relay port is blocked",
     );
     if (!this.options.relayHelp || !WHETSTONE_PRODUCT.test(conn.product!)) return;
-    const last = this.relayHelped.get(conn.mac!);
-    if (last !== undefined && now - last < RELAY_HELP_EVERY_MS) return;
-    // Forget the old ones now and then, as `welcome` does.
-    if (this.relayHelped.size >= 1024) {
-      for (const [mac, at] of this.relayHelped)
-        if (now - at >= RELAY_HELP_EVERY_MS) this.relayHelped.delete(mac);
-    }
-    this.relayHelped.set(conn.mac!, now);
-    this.queue(conn, chatPacket(chatText(this.options.relayHelp), SERVER_NAME));
+    this.chatOnce(conn, this.options.relayHelp, this.relayHelped, RELAY_HELP_EVERY_MS);
   }
 
   /** The other end closed it, or server.ts did (`reason`, such as an idle timeout). */
@@ -851,7 +843,8 @@ export class Hub {
       `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
         (old && !old.closed ? " (another login on this MAC is still open: a shared MAC?)" : ""),
     );
-    if (this.options.welcome && WHETSTONE_PRODUCT.test(product)) this.welcome(conn);
+    if (this.options.welcome && WHETSTONE_PRODUCT.test(product))
+      this.chatOnce(conn, this.options.welcome, this.welcomed, WELCOME_EVERY_MS);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
     const waiting = this.waiting.get(mac);
     if (waiting) {
@@ -876,17 +869,17 @@ export class Hub {
     this.loginsOf.set(mac, times.slice(-LOGINS_KEPT));
   }
 
-  private welcome(conn: Conn): void {
+  /** A chat line from Server, once `everyMs` a player at most; `told` has when each last had it. */
+  private chatOnce(conn: Conn, text: string, told: Map<string, number>, everyMs: number): void {
     const now = this.now();
-    const last = this.welcomed.get(conn.mac!);
-    if (last !== undefined && now - last < WELCOME_EVERY_MS) return;
-    // Forget the day-old ones now and then, so the map holds a day's players at most.
-    if (this.welcomed.size >= 1024) {
-      for (const [mac, at] of this.welcomed)
-        if (now - at >= WELCOME_EVERY_MS) this.welcomed.delete(mac);
+    const last = told.get(conn.mac!);
+    if (last !== undefined && now - last < everyMs) return;
+    // Forget the old ones now and then, so the map holds one period's players at most.
+    if (told.size >= 1024) {
+      for (const [mac, at] of told) if (now - at >= everyMs) told.delete(mac);
     }
-    this.welcomed.set(conn.mac!, now);
-    this.queue(conn, chatPacket(chatText(this.options.welcome!), SERVER_NAME));
+    told.set(conn.mac!, now);
+    this.queue(conn, chatPacket(chatText(text), SERVER_NAME));
   }
 
   private join(conn: Conn, text: string): void {

@@ -17,6 +17,7 @@
 import { createReadStream, mkdirSync, readFileSync } from "node:fs";
 import { appendFile, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DAY_MS } from "./stats.js";
 
 export const KEEP_DAYS = 30;
 /** How long lines are gathered before they're written. */
@@ -25,7 +26,6 @@ const FLUSH_MS = 1000;
 const MAX_FILE_BYTES = 32 << 20;
 /** A failure is said at most this often: saying it writes to the log, which may fail again. */
 const SAY_EVERY_MS = 3_600_000;
-const DAY_MS = 86_400_000;
 
 export type Kind = "log" | "latency" | "players";
 

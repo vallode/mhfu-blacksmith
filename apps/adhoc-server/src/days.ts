@@ -96,6 +96,8 @@ export interface DaysOptions {
 
 export class Days {
   private day: Day;
+  /** How many `day` holds, kept so a flood of made-up MACs costs no recount each. */
+  private size = 0;
   private tickAt?: number;
   private savedAt: number;
   private readonly now: () => number;
@@ -110,7 +112,12 @@ export class Days {
   resume(): void {
     const today = dayOf(this.now());
     const saved = parseDay(this.options.saved?.(today));
-    if (saved?.day === today) this.day = saved;
+    if (saved?.day === today) this.goOn(saved);
+  }
+
+  private goOn(day: Day): void {
+    this.day = day;
+    this.size = Object.keys(day.players).length;
   }
 
   /** Today so far. */
@@ -124,14 +131,15 @@ export class Days {
     const today = dayOf(this.now());
     if (this.day.day === today) return;
     this.save();
-    this.day = { day: today, peak: 0, players: {} };
+    this.goOn({ day: today, peak: 0, players: {} });
   }
 
   private player(mac: string, name: string): DayPlayer | undefined {
     const { players } = this.day;
     let player = players[mac];
     if (!player) {
-      if (Object.keys(players).length >= MAX_PLAYERS) return undefined;
+      if (this.size >= MAX_PLAYERS) return undefined;
+      this.size++;
       player = players[mac] = { name, seconds: 0, logins: 0, relay: false, noRelay: false };
     }
     player.name = name;
@@ -172,7 +180,7 @@ export class Days {
   }
 
   takeOver(state: DaysState): void {
-    this.day = state.day;
+    this.goOn(state.day);
     this.tickAt = state.tickAt;
   }
 }

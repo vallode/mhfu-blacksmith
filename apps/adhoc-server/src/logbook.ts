@@ -34,18 +34,29 @@ export interface LogQuery {
 const RANK: Record<Level, number> = { info: 0, warn: 1, error: 2 };
 const COLON_MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 
-/** Whether a line matches a query, its `limit` aside. */
-export function matcher(query: LogQuery): (line: LogLine) => boolean {
-  const words = (query.q ?? "")
+/** Whether a text has all the words of `q`, as LogQuery's says. */
+export function textMatcher(q = ""): (text: string) => boolean {
+  const words = q
     .split(/\s+/)
     .filter(Boolean)
     .map((w) => (COLON_MAC.test(w) ? w.replace(/:/g, "") : w).toLowerCase());
-  const least = RANK[query.level ?? "info"];
-  return (line) => {
-    if (RANK[line.level] < least) return false;
-    const text = line.text.toLowerCase();
-    return words.every((w) => text.includes(w));
+  return (text) => {
+    const lower = text.toLowerCase();
+    return words.every((w) => lower.includes(w));
   };
+}
+
+/** Whether a line matches a query, its `limit` aside. */
+export function matcher(query: LogQuery): (line: LogLine) => boolean {
+  const wanted = textMatcher(query.q);
+  const least = RANK[query.level ?? "info"];
+  return (line) => RANK[line.level] >= least && wanted(line.text);
+}
+
+/** A line as /log's plain text has it, as in the journal. */
+export function logText({ at, level, text }: LogLine): string {
+  const mark = level === "info" ? "" : `${level.toUpperCase()} `;
+  return `${new Date(at).toISOString()} ${mark}${text}\n`;
 }
 
 export class LogBook {

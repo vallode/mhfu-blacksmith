@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,14 +13,15 @@ import { ELIGIBLE, Pacts } from "../src/pacts.js";
 import type { TcpInfo } from "../src/ping.js";
 import { peerKey } from "../src/ping.js";
 import {
-  askedDays,
   DEFAULT_RELAY_HELP,
   DEFAULT_WELCOME,
   endReason,
   startServer,
   type Server,
 } from "../src/server.js";
+import { askedDays } from "../src/records-api.js";
 import type { Written } from "../src/state-file.js";
+import { until } from "./until.js";
 
 function connect(port: number): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -317,12 +318,6 @@ function recorded(dir: string, more: Partial<Parameters<typeof startServer>[0]> 
   });
 }
 const ask = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`);
-async function until(what: string, ok: () => boolean | Promise<boolean>) {
-  for (const end = Date.now() + 5000; !(await ok());) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
 
 test("the log, round trips and the day's players are on disk, on the stats port and not the public one", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
@@ -361,7 +356,8 @@ test("the log, round trips and the day's players are on disk, on the stats port 
     logins.map((l: any) => l.text.slice(0, 18)),
     ["login 020000000001", "login 020000000002"],
   );
-  assert.equal((await json("/log?days=1&q=login&format=json&limit=1")).length, 1);
+  const newest = await json("/log?days=1&q=login&format=json&limit=1");
+  assert.deepEqual(newest, logins.slice(-1));
   assert.deepEqual(await json("/log?day=2020-01-01&format=json"), []);
   assert.equal(await (await ask(statsPort, "/log?days=1&level=error")).text(), "");
   for (const bad of ["/log?days=0", "/latency?days=31", "/days?day=today"])
@@ -402,11 +398,8 @@ test("a server stopping, a player leaving and one that stopped reading are told 
   a.ctl.end();
   await until("the player's end", () => logout(1) !== undefined);
   assert.match(logout(1)!, /: closed by the player;/);
-  // C reads nothing while B chats at them, past what the kernel and the server hold for it.
+  // C reads nothing while sent more than the kernel and the server hold for them.
   c.ctl.pause();
-  const crowd = Buffer.alloc(9);
-  crowd[0] = 2;
-  crowd.write("POKKE", 1);
   const hubLink = [...(server.hub as any).conns.values()].find(
     (x: any) => x.kind === "ctl" && x.mac.endsWith("3"),
   ).link;
@@ -434,13 +427,39 @@ test("with no folder for records, /latency and /days aren't there and /log is th
   }
 });
 
+test("/log?limit= over days on disk: the newest that match, oldest first, from as many days as it takes", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const server = await recorded(dir);
+  try {
+    const at = [2, 1].map((ago) => Date.now() - ago * 86_400_000);
+    for (const [k, time] of at.entries()) {
+      const lines = Array.from({ length: 5 }, (_, n) => ({
+        ...{ at: time, level: n % 2 ? "warn" : "info", text: `mark ${k}${n}` },
+      }));
+      const file = `log-${new Date(time).toISOString().slice(0, 10)}.jsonl`;
+      writeFileSync(join(dir, file), lines.map((l) => JSON.stringify(l) + "\n").join(""));
+    }
+    const marks = async (more: string) => {
+      const answer = await ask(server.statsPort, `/log?days=3&q=mark&format=json${more}`);
+      return ((await answer.json()) as { text: string }[]).map((l) => l.text.slice(5));
+    };
+    assert.deepEqual(await marks("&limit=2"), ["13", "14"]);
+    assert.deepEqual(await marks("&limit=7"), ["03", "04", "10", "11", "12", "13", "14"]);
+    assert.deepEqual(await marks("&limit=3&level=warn"), ["03", "11", "13"]);
+    assert.equal((await marks("&limit=50")).length, 10);
+    assert.equal((await marks("")).length, 10);
+  } finally {
+    await server.close();
+  }
+});
+
 test("a failure reading the records fails the request alone", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const server = await recorded(join(dir, "records"));
   try {
     // A folder where a day's file goes can't be read as one.
-    const { mkdirSync } = await import("node:fs");
     mkdirSync(join(dir, "records", "latency-2026-01-01.jsonl"));
     assert.equal((await ask(server.statsPort, "/latency?day=2026-01-01")).status, 500);
     assert.equal(server.hub.totals.errors, 1);

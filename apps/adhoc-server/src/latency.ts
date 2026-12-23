@@ -6,7 +6,7 @@
  * MAC. Without `ss` (macOS) there are none.
  */
 
-import { type Peer, type TcpInfo, peerKey, summarise } from "./ping.js";
+import { type Peer, type TcpInfo, peerKey, resentShare, summarise } from "./ping.js";
 
 export const LATENCY_EVERY_MS = 60_000;
 
@@ -74,38 +74,54 @@ export class Latency {
   }
 }
 
-const median = (values: number[]) =>
-  values.length ? values.sort((a, b) => a - b)[values.length >> 1]! : 0;
+/** Values with how many times each came: a month of a player's minutes is a few hundred. */
+type Tally = Map<number, number>;
+
+const count = (tally: Tally, value: number) => tally.set(value, (tally.get(value) ?? 0) + 1);
+
+function median(tally: Tally): number {
+  let left = [...tally.values()].reduce((a, b) => a + b, 0) >> 1;
+  for (const [value, times] of [...tally].sort(([a], [b]) => a - b))
+    if ((left -= times) < 0) return value;
+  return 0;
+}
+
+interface PlayerSum {
+  name: string;
+  minutes: number;
+  ms: Tally;
+  lowMs: number;
+  sent: number;
+  again: number;
+}
 
 /** Lines added up: each player's typical round trip, and everyone's, each player counting once. */
 export class LatencySummary {
-  private players = new Map<
-    string,
-    { name: string; ms: number[]; lowMs: number; sent: number; again: number }
-  >();
+  private players = new Map<string, PlayerSum>();
 
   add(line: LatencyLine): void {
     let p = this.players.get(line.mac);
-    if (!p)
-      this.players.set(line.mac, (p = { name: "", ms: [], lowMs: Infinity, sent: 0, again: 0 }));
+    if (!p) {
+      p = { name: "", minutes: 0, ms: new Map(), lowMs: Infinity, sent: 0, again: 0 };
+      this.players.set(line.mac, p);
+    }
     p.name = line.name;
-    p.ms.push(line.ms);
+    p.minutes++;
+    count(p.ms, line.ms);
     p.lowMs = Math.min(p.lowMs, line.lowMs);
     p.sent += line.sent;
     p.again += line.again;
   }
 
   result() {
+    const medians: Tally = new Map();
     const players = [...this.players]
-      .map(([mac, p]) => ({
-        mac,
-        name: p.name,
-        minutes: p.ms.length,
-        medianMs: median(p.ms),
-        lowMs: p.lowMs,
-        resent: p.sent ? Math.round((p.again / p.sent) * 10_000) / 10_000 : 0,
-      }))
+      .map(([mac, { name, minutes, ms, lowMs, sent, again }]) => {
+        const medianMs = median(ms);
+        count(medians, medianMs);
+        return { mac, name, minutes, medianMs, lowMs, resent: resentShare(again, sent) };
+      })
       .sort((a, b) => b.minutes - a.minutes);
-    return { medianMs: median(players.map((p) => p.medianMs)), players };
+    return { medianMs: median(medians), players };
   }
 }

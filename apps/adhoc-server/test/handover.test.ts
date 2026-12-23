@@ -33,6 +33,7 @@ import { Releases } from "../src/releases.js";
 import { LogBook } from "../src/logbook.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { StatsStore, Tracker } from "../src/stats.js";
+import { until } from "./until.js";
 
 // Packets, as PPSSPP sends them.
 
@@ -518,13 +519,6 @@ const alive = (pid: number) => {
     return false;
   }
 };
-
-async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 10_000) {
-  for (const end = Date.now() + ms; !(await ok());) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 async function start(t: TestContext) {
   const files = await releases(t);

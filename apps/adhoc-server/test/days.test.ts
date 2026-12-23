@@ -108,13 +108,17 @@ test("the next process goes on counting where the last stopped", () => {
 
 test("a day holds so many players and no more; those it has still count", () => {
   const { days } = make();
-  for (let k = 0; k < 20_000; k++) days.today.players[`p${k}`] = { ...EMPTY };
+  for (let k = 0; k < 20_000; k++) days.login(`p${k}`, "");
   days.login("late", "L");
   days.tick([on("late"), on("p1", { name: "One" })]);
   assert.equal(days.today.players["late"], undefined);
   assert.equal(days.today.players["p1"]!.name, "One");
+  // The next process counts those handed over.
+  const next = make().days;
+  next.takeOver(days.handOver());
+  next.login("late", "L");
+  assert.equal(next.today.players["late"], undefined);
 });
-const EMPTY = { name: "", seconds: 0, logins: 0, relay: false, noRelay: false };
 
 test("parseDay takes a saved day and refuses anything else", () => {
   const day = { day: "2026-12-23", peak: 1, players: {} };
