@@ -318,9 +318,15 @@ export class Cpu {
         } else if (op === 0x04 || op === 0x05) {
           if ((r[rs] === r[rt]) === (op === 0x04)) target = pc + 4 + simm * 4;
         } else if (op === 0x01) {
-          if (rt === 0x00 && r[rs]! < 0) target = pc + 4 + simm * 4;
-          else if (rt === 0x01 && r[rs]! >= 0) target = pc + 4 + simm * 4;
-          else if (rt !== 0x00 && rt !== 0x01) throw this.fault(`regimm ${rt}`, pc);
+          // bltz, bgez, and their likely forms, which skip the delay slot when not taken.
+          if (rt > 0x03) throw this.fault(`regimm ${rt}`, pc);
+          if (r[rs]! < 0 === ((rt & 1) === 0)) target = pc + 4 + simm * 4;
+          else if (rt & 2) {
+            pc = next + 4;
+            next = pc + 4;
+            jumped = true;
+            continue;
+          }
         } else if (op === 0x02 || op === 0x03) {
           if (op === 0x03) r[31] = pc + 8;
           target = ((pc + 4) & 0xf0000000) | ((w & 0x03ffffff) << 2);
@@ -335,6 +341,15 @@ export class Cpu {
           }
         } else if (op === 0x06 || op === 0x07) {
           if (r[rs]! <= 0 === (op === 0x06)) target = pc + 4 + simm * 4;
+        } else if (op === 0x16 || op === 0x17) {
+          // blezl, bgtzl, likewise.
+          if (r[rs]! <= 0 === (op === 0x16)) target = pc + 4 + simm * 4;
+          else {
+            pc = next + 4;
+            next = pc + 4;
+            jumped = true;
+            continue;
+          }
         } else if (op === 0x0a) {
           to = rt;
           v = r[rs]! < simm ? 1 : 0;

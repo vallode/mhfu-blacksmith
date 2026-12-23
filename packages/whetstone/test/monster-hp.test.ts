@@ -50,6 +50,7 @@ const UNITS = 0x09320000;
 const ATTACK = 0x090c0000;
 const HITBOX = 0x090c1000;
 const ZONE = 0x090c2000;
+const HIT = 0x090c3000;
 /** Other hunters' units, and the extern stubs the Guild perks and the pact would define. */
 const OTHER_HUNTER = 0x090b8000;
 const COMRADE = 0x090b9000;
@@ -226,6 +227,7 @@ function quest(
     cpu,
     blob,
     hooks,
+    hook16: g.symbol("rf_hook16"),
     frame,
     monster,
     painted,
@@ -450,6 +452,30 @@ test("hits that aren't the hunter's own leave the gauge where it is", () => {
   // A hit with neither attacker nor owner isn't anyone's.
   q.hit(second, { by: 0 });
   assert.equal(fills(q.frame())[0]!.w, 288, "no one's");
+});
+
+test("online, the hunter's hit on a monster another console runs puts the gauge on it, another hunter's doesn't", () => {
+  const q = quest("always");
+  const near = q.monster(0, LARGE, 100, 100, 100, { x: 1 });
+  const far = q.monster(1, LARGE, 50, 100, 100, { x: 5 });
+  q.hit(near);
+  q.frame();
+  q.hit(near);
+  const elsewhere = (by: number) => {
+    q.cpu.setU8(ATTACK + 0x1e, 40);
+    q.cpu.setU8(ATTACK + 0x0e, 0);
+    const one = 0x3f800000;
+    [far, ATTACK, by, HITBOX, ZONE, 0, 0, 1, 0, one, one, 0].forEach((v, k) =>
+      q.cpu.setU32(HIT + k * 4, v),
+    );
+    const before = Buffer.from(q.cpu.bytes(far, 0x800));
+    q.cpu.call(q.hook16, [HIT]);
+    assert.deepEqual(q.cpu.bytes(far, 0x800), before, "the monster is only read");
+  };
+  elsewhere(OTHER_HUNTER);
+  assert.equal(fills(q.frame())[0]!.w, 288);
+  elsewhere(HUNTER);
+  assert.equal(fills(q.frame())[0]!.w, 144);
 });
 
 test("hits on small monsters, rocks, the Great Thunderbug, dead or captured monsters, and none, leave the gauge", () => {

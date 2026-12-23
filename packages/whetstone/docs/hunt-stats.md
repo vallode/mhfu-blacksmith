@@ -192,6 +192,27 @@ screen, it broadcasts its running totals on the online features' [shared socket]
 and name, then every counter in order. As they're totals, a lost packet
 costs nothing.
 
+A large monster's hits are the exception. One disc runs each large monster
+(`+0x6DB`), the first hunter's in its area until they leave it, and only the
+hits that land on that disc take anything off it. The others' hit functions stop
+before the hit hook, and what they see can differ: every disc looks for each
+swing's hits itself, a moment apart, so with two EU discs on a local server a
+swing landed on the hunter's own and not on the one that ran the monster. So the
+disc that runs it counts every hunter's hits on it, by their place on the quest
+(the same on every disc), and says them once a second in a packet of its own:
+`HSC1`, the same quest, ID and slot; the large monsters it runs, a bit for each
+place in the monster manager; then for each of the four hunters the counters
+from damage to the finishing blows, and the damage by species. These are totals
+too. Each disc adds what's new in them to its own hunter's.
+
+It also says so at once when what it runs changes, and the others count none of
+their own hits on a monster a disc has said it runs in the last five seconds.
+On one no disc speaks for (its hunter has an older release, or no Whetstone), a
+hunter's own disc counts the hits it saw, as the running one works them out
+([the code](code-loader.md#damage-numbers)). Its copy of the monster's health
+is seconds behind, so it can't tell a killing blow, which then counts as its
+whole damage. Small monsters are each disc's own, and so are the hits on them.
+
 A packet counts only if it has that size and mark, is for this quest, and its
 hunter ID is in the game's own record of a hunter on it. A hunter without the
 page (an older release) has no column, and one who leaves keeps the last

@@ -50,7 +50,7 @@ import {
   HOOK,
   assembleHooks,
   hookCode,
-  writeHitCall,
+  writeHitCalls,
   writeMenuCalls,
   writeHookCalls,
   writePickHook,
@@ -115,7 +115,7 @@ export const NIDS = {
 export type Imports = Record<keyof typeof NIDS, number>;
 
 /** The most the blob may take after the game's own memory. */
-export const BLOB_ROOM = 0x1ab000;
+export const BLOB_ROOM = 0x1ad000;
 /** The kernel hands out memory in 256-byte units. */
 const BLOCK_ALIGN = 0x100;
 
@@ -476,6 +476,7 @@ export function addCodeLoader(
       hooks?.calls,
       hooks?.pick,
       entryHooks,
+      hooks?.hit?.elsewhere?.target,
     );
     entries = placed;
     const out = Buffer.alloc(placed.code.length * 4);
@@ -546,7 +547,7 @@ export function addCodeLoader(
   const hex = (n: number) => `0x${n.toString(16)}`;
   const { town } = blob;
   if (hooks && entries) {
-    const { stubs, questLoad, hit, menus, calls: callEntries, pick } = entries;
+    const { stubs, questLoad, hit, hitElsewhere, menus, calls: callEntries, pick } = entries;
     for (const [k, entry] of entryHooks.entries()) {
       writeEntryHook(out, segment, entry, entries.entryHooks[k]!);
     }
@@ -562,7 +563,7 @@ export function addCodeLoader(
       writeQuestLoadCalls(lobbyTask, gameTask, hooks.questLoad.sites, questLoad);
     }
     if (hooks.hit && hit !== undefined) {
-      writeHitCall(edits.overlay(gameSub), hooks.hit, hit);
+      writeHitCalls(edits.overlay(gameSub), hooks.hit, { hit, hitElsewhere });
     }
     for (const [k, menu] of (hooks.menus ?? []).entries()) {
       writeMenuCalls(out, segment, menu, menus[k]!);
