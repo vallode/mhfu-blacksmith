@@ -62,6 +62,7 @@ import {
 } from "../src/link.js";
 
 class FakeLink implements Link {
+  ip?: string;
   got: Uint8Array[] = [];
   closedWith?: string;
   send(data: Uint8Array) {
@@ -287,6 +288,34 @@ test("two control logins on one MAC with different hunters both hear from Server
     assert.equal(got[0], OPCODE_CHAT);
     assert.equal(new TextDecoder().decode(got.subarray(65, 71)), "Server");
   }
+});
+
+test("a login given its shared MAC back isn't taken for the other player's hunter", () => {
+  const { store, linker } = makeLinker();
+  const hunter = "b2".repeat(16);
+  const key = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(hunter, key, "Bob"));
+  const hub = new Hub({ flushMs: 0, linker });
+  const open = (kind: "ctl" | "po", ip: string, first: Uint8Array) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open(kind, link);
+    hub.data(link, first);
+    return link;
+  };
+  open("ctl", "10.0.0.1", login(mac(1), "Alice"));
+  const bob = open("ctl", "10.0.0.2", login(mac(1), "Bob"));
+  const before = open("po", "10.0.0.2", init(INIT_PDP, mac(1), LINK_PORT));
+  hub.closed(bob);
+  const after = open("po", "10.0.0.2", init(INIT_PDP, mac(1), LINK_PORT));
+  for (const socket of [before, after]) {
+    hub.data(socket, pdp(BEACON_BSSID, LINK_PORT, hello(bytesOf(hunter))));
+    assert.equal(socket.take().length, 0);
+  }
+  // Alice's own socket is answered, and proves who she is.
+  const hers = open("po", "10.0.0.1", init(INIT_PDP, mac(1), LINK_PORT));
+  prove(hub, hers, mac(1), hunter, key);
+  assert.equal(hub.linkedPresence().length, 1);
 });
 
 test("two control logins on one MAC proving the same hunter hear no warning", () => {
