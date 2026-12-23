@@ -259,6 +259,7 @@ test("checkDisc spots a disc Whetstone or randomfu already patched", () => {
   const eboot = (text: string) => ({ path: "PSP_GAME/SYSDIR/EBOOT.BIN", data: Buffer.from(text) });
   assert.equal(patched([sfo("ULES01213"), eboot("ULES01213\0MHP2NDG.BIN")]), false);
   assert.equal(patched([sfo("ULES01213"), eboot("WHSTONE_EU\0\0MHP2NDG.BIN")]), true);
+  assert.equal(patched([sfo("ULES01213"), eboot("WHSTONE\0_EU\0<>\0\0MHP2NDG.BIN")]), true);
   // The game ID of its own, then each place the loader's file has been.
   assert.equal(patched([sfo("WHST00001")]), true);
   for (const path of ["WHTSTN.BIN", "PSP_GAME/USRDIR/WHTSTN.BIN", "PSP_GAME/USRDIR/RANDOMFU.BIN"]) {

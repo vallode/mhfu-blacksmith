@@ -56,7 +56,9 @@ can stand in for them. On top:
   shared MAC. A PDP relay socket whose player isn't logged in by the init
   limit (5 s) is held, its datagrams let go, until it has said nothing for
   3 minutes: PPSSPP opens another as soon as one is dropped, each a
-  stutter in the game. A player may have 8 held (the newest taking the
+  stutter in the game. A relay socket left open after its player's login is
+  gone (a network lost without a word) goes after the same 3 minutes of
+  silence. A player may have 8 held (the newest taking the
   oldest's place), an address 64 and the server 1000; past those, and for
   PTP, it's dropped as before. A held one is replaced by one opened again
   from the same address on the same port.

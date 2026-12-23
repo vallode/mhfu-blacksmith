@@ -7,10 +7,39 @@ import {
 } from "../src/patches/save-folder.js";
 import { VADDR, elfWith } from "./game.js";
 
-/** An EBOOT with the game's copies of `id` and the save's file name after one. */
-function eboot(id: string, extra = ""): Buffer {
-  const text = `${id}\0\0\0\0\0\0\0MHP2NDG.BIN\0\0${id}DAT\0MHP2Q0\0${id}\0${extra}`;
-  return Buffer.from(text.padEnd(0x100, "\0"), "latin1");
+const CODE = 0x100;
+const at = (vaddr: number) => CODE + vaddr - VADDR;
+const ID_ADDRESS = VADDR + 0x400;
+const NONE_ADDRESS = ID_ADDRESS + 12;
+const PAD_ADDRESS = VADDR + 0x1c;
+/** Where the save's parameters are filled in, and where the data install's are, which has no save name of ours. */
+const SITES = [0x100, 0x200];
+const OTHER_SITE = 0x300;
+const hi = (address: number) => ((address + 0x8000) >>> 16) & 0xffff;
+
+/** The game's strings: the ID, the `<>` for no save name and the file's name, then the ID's other copies. */
+const strings = (id: string) => `${id}\0\0\0<>\0\0MHP2NDG.BIN\0${id}DAT\0MHP2Q0\0${id}\0`;
+/** `lui a1, hi; nop; addiu a1, a1, lo`, as the game loads a string to copy. */
+const loadOf = (address: number) => [0x3c050000 | hi(address), 0, 0x24a50000 | (address & 0xffff)];
+
+type Part = [number, readonly number[] | Buffer];
+type Shape = { fuc?: boolean; pad?: number; saveNames?: boolean; shared?: number };
+/** `shared`: a load whose `lui` a second instruction uses too. */
+function eboot(id: string, { fuc = false, pad = 4, saveNames = true, shared }: Shape = {}): Buffer {
+  const parts: Part[] = [
+    [VADDR + 0x14, [0x03e00008]], // jr ra
+    [VADDR + 0x18, [0x27bd0010]], // delay slot
+    [PAD_ADDRESS + pad * 4, [0x27bdffe0]], // the next function
+    [VADDR + OTHER_SITE, loadOf(NONE_ADDRESS)],
+    [ID_ADDRESS, Buffer.from(strings(id), "latin1")],
+  ];
+  for (const site of SITES) {
+    parts.push([VADDR + site, loadOf(ID_ADDRESS)]);
+    if (saveNames) parts.push([VADDR + site + 0x10, loadOf(NONE_ADDRESS)]);
+  }
+  if (shared) parts.push([VADDR + shared + 4, [0x8ca20000]]); // lw v0, 0(a1)
+  if (fuc) parts.push([VADDR + 0x500, Buffer.from("disc0:/FUC/PRELOAD.BIN\0")]);
+  return elfWith(parts, { size: 0x600 });
 }
 
 function patched(source: Buffer, id: string) {
@@ -19,77 +48,101 @@ function patched(source: Buffer, id: string) {
   return { result, copy };
 }
 
+/** The string the code at `site` loads. */
+function loaded(elf: Buffer, site: number): string {
+  const low = (elf.readUInt16LE(at(VADDR + site + 8)) << 16) >> 16;
+  const from = at(((elf.readUInt16LE(at(VADDR + site)) << 16) + low) >>> 0);
+  return elf.toString("latin1", from, elf.indexOf(0, from));
+}
+
+const DISCS = [
+  ["ULES01213", false],
+  ["ULUS10391", false],
+  ["ULJM05500", false],
+  ["ULJM05500", true],
+] as const;
+
 test("each disc gets its own folder", () => {
-  const names = [
-    whetstoneSaveFolder("ULES01213", false),
-    whetstoneSaveFolder("ULUS10391", false),
-    whetstoneSaveFolder("ULJM05500", false),
-    whetstoneSaveFolder("ULJM05500", true),
-  ];
-  assert.equal(new Set(names).size, 4);
-  for (const name of names) assert.ok(name && name.length <= 11);
+  const names = DISCS.map(([id, fuc]) => whetstoneSaveFolder(id, fuc));
+  assert.deepEqual(names, ["WHSTONE_EU", "WHSTONE_US", "WHSTONE_JP", "WHSTONE_FUC"]);
+});
+
+test("the folder is asked for as a game's and a save's name a PSP takes", () => {
+  for (const [id, fuc] of DISCS) {
+    const { result, copy } = patched(eboot(id, { fuc }), id);
+    const to = whetstoneSaveFolder(id, fuc);
+    assert.deepEqual(result, { from: id, to, where: fuc ? "padding" : "in place" });
+    for (const site of SITES) {
+      const game = loaded(copy, site);
+      const save = loaded(copy, site + 0x10);
+      // The firmware's rule: anything but A to Z and 0 to 9 here is 0x80110308 on a load.
+      assert.match(game, /^[A-Z0-9]{1,12}$/);
+      assert.ok(save.length < 20);
+      assert.equal(game + save, to);
+    }
+    // The other users of the empty name, and the name itself, are left alone.
+    assert.equal(loaded(copy, OTHER_SITE), "<>");
+  }
 });
 
 test("only the save's copy of the ID is renamed", () => {
   const source = eboot("ULES01213");
-  const { result, copy } = patched(source, "ULES01213");
-  assert.deepEqual(result, { from: "ULES01213", to: "WHSTONE_EU", where: "in place" });
-  assert.equal(copy.toString("latin1", 0, 11), "WHSTONE_EU\0");
-  assert.equal(copy.indexOf("MHP2NDG.BIN"), source.indexOf("MHP2NDG.BIN"));
-  assert.equal(copy.indexOf("ULES01213DAT"), source.indexOf("ULES01213DAT"));
-  assert.equal(copy.toString("latin1").split("ULES01213").length - 1, 2);
+  const { copy } = patched(source, "ULES01213");
+  const from = at(NONE_ADDRESS);
+  const end = at(ID_ADDRESS) + strings("ULES01213").length;
+  assert.ok(copy.subarray(from, end).equals(source.subarray(from, end)));
 });
 
-test("FUComplete's EBOOT is told apart from JP's", () => {
-  const jp = patched(eboot("ULJM05500"), "ULJM05500").result;
-  assert.deepEqual(jp, { from: "ULJM05500", to: "WHSTONE_JP", where: "in place" });
-  assert.equal(whetstoneSaveFolder("ULJM05500", true), "WHSTONE_FUC");
-});
-
-const CODE = 0x100;
-const at = (vaddr: number) => CODE + vaddr - VADDR;
-const ID_ADDRESS = VADDR + 0x400;
-const PAD_ADDRESS = VADDR + 0x1c;
-
-/** A FUComplete-like EBOOT: a function with padding after it, and code loading the ID's string. */
-function fucEboot(): Buffer {
-  const parts: [number, readonly number[] | Buffer][] = [
-    [VADDR + 0x14, [0x03e00008]], // jr ra
-    [VADDR + 0x18, [0x27bd0010]], // delay slot
-    [VADDR + 0x28, [0x27bdffe0]], // the next function
-  ];
-  // Two places load the ID's string: lui a1, hi; addiu a1, a1, lo.
-  for (const site of [0x100, 0x200]) {
-    parts.push(
-      [VADDR + site, [0x3c050000 | (((ID_ADDRESS + 0x8000) >>> 16) & 0xffff)]],
-      [VADDR + site + 8, [0x24a50000 | (ID_ADDRESS & 0xffff)]],
-    );
-  }
-  parts.push(
-    [ID_ADDRESS, Buffer.from("ULJM05500\0\0\0\0\0\0\0MHP2NDG.BIN\0")],
-    [VADDR + 0x500, Buffer.from("disc0:/FUC/PRELOAD.BIN\0")],
-  );
-  return elfWith(parts, { size: 0x600 });
-}
-
-test("FUComplete's name goes in padding that the code is pointed at", () => {
-  const source = fucEboot();
-  const { result, copy } = patched(source, "ULJM05500");
-  assert.deepEqual(result, { from: "ULJM05500", to: "WHSTONE_FUC", where: "padding" });
-  assert.equal(copy.toString("latin1", at(PAD_ADDRESS), at(PAD_ADDRESS) + 12), "WHSTONE_FUC\0");
-  // The ID's own string, which FUC overwrites at boot, is left alone.
+test("FUComplete's names go in padding, as its loader overwrites the ID at boot", () => {
+  const { copy } = patched(eboot("ULJM05500", { fuc: true }), "ULJM05500");
+  assert.equal(copy.toString("latin1", at(PAD_ADDRESS), at(PAD_ADDRESS) + 13), "WHSTONE\0_FUC\0");
   assert.equal(copy.toString("latin1", at(ID_ADDRESS), at(ID_ADDRESS) + 9), "ULJM05500");
-  for (const site of [0x100, 0x200]) {
-    const hi = copy.readUInt16LE(at(VADDR + site));
-    const lo = (copy.readUInt16LE(at(VADDR + site + 8)) << 16) >> 16;
-    assert.equal(((hi << 16) + lo) >>> 0, PAD_ADDRESS);
+});
+
+test("an EBOOT it can't patch is reported, not changed", () => {
+  const cases: [Buffer, string, RegExp][] = [
+    [Buffer.from("nothing here".padEnd(64, "\0")), "ULES01213", /found 0 times/],
+    [eboot("ULES01213"), "ULES01500", /no folder is set/],
+    [eboot("ULJM05500", { fuc: true, saveNames: false }), "ULJM05500", /no save name after it/],
+    [eboot("ULJM05500", { fuc: true, shared: SITES[0] }), "ULJM05500", /is shared/],
+    [eboot("ULJM05500", { fuc: true, shared: SITES[0]! + 0x10 }), "ULJM05500", /is shared/],
+    // Too few zeros, and more than padding has.
+    [eboot("ULJM05500", { fuc: true, pad: 3 }), "ULJM05500", /no padding/],
+    [eboot("ULJM05500", { fuc: true, pad: 5 }), "ULJM05500", /no padding/],
+  ];
+  for (const [source, id, why] of cases) {
+    const { result, copy } = patched(source, id);
+    assert.match(String(result), why);
+    assert.ok(copy.equals(source));
+    assert.match(saveFolderReport(result).summary ?? "", /not separated/);
+    assert.match(saveFolderReport(result).notes.join(" "), /isn't in this image/);
   }
 });
 
-test("an EBOOT without the save string is reported, not changed", () => {
-  const source = Buffer.from("nothing here".padEnd(64, "\0"));
-  const { result, copy } = patched(source, "ULES01213");
-  assert.equal(typeof result, "string");
-  assert.ok(copy.equals(source));
-  assert.match(saveFolderReport(result).summary ?? "", /not separated/);
+test("a disc whose names can't be split still saves apart from the unmodified game", () => {
+  const cases: [Buffer, RegExp][] = [
+    [Buffer.from(strings("ULES01213"), "latin1"), /isn't an ELF/],
+    [Buffer.from(strings("ULES01213").replace("<>", "\0\0"), "latin1"), /isn't an ELF/],
+    [eboot("ULES01213", { saveNames: false }), /no save name after it/],
+    [eboot("ULES01213", { shared: SITES[1]! + 0x10 }), /is shared/],
+  ];
+  for (const [source, why] of cases) {
+    const { result, copy } = patched(source, "ULES01213");
+    assert.ok(typeof result !== "string");
+    assert.equal(result.to, "WHSTONE_EU");
+    assert.match(result.whole ?? "", why);
+    const from = source.indexOf("ULES01213\0");
+    assert.equal(copy.toString("latin1", from, from + 12), "WHSTONE_EU\0\0");
+    // Nothing else changes, and the log says what's missing.
+    source.copy(copy, from, from, from + 12);
+    assert.ok(copy.equals(source));
+    assert.match(saveFolderReport(result).notes.join(" "), /PS Vita isn't in this image/);
+  }
+});
+
+test("a shared load the patch doesn't rewrite is no problem", () => {
+  for (const shared of [OTHER_SITE, SITES[0]!]) {
+    const { result } = patched(eboot("ULES01213", { shared }), "ULES01213");
+    assert.deepEqual(result, { from: "ULES01213", to: "WHSTONE_EU", where: "in place" });
+  }
 });
