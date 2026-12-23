@@ -233,6 +233,25 @@ each was made on. PPSSPP's own slots are saved over all the time.
 - Headless presses on the EU disc: × (`0x4000`) talks to an NPC, □ (`0x8000`)
   opens a box or departs, ○ (`0x2000`) backs out of a menu.
 
+## Showing a change
+
+Anything a player will see (a menu, a window, the HUD, a model) ends with
+pictures of it, before and after, without being asked:
+
+1. `pnpm --filter whetstone blob` if `blob/` changed, then
+   `pnpm --filter whetstone hunt compare <scenes>` for the screens you touched
+   (`hunt scenes` lists them; `--steps` goes on from one).
+2. Read the pictures it names. A wrong row, text past its window or an
+   unexpected difference is yours to fix first.
+3. Put them in your final reply, by absolute path, with a line on what to look
+   at. The user judges them. They go in the thread only, never in a commit, a
+   PR or an issue: the repo is public and they're the game's art.
+4. A new screen gets a line in `scripts/hunt/tour/scenes.ts`.
+
+If it can't be reached (online, another disc), say so in the reply instead.
+`docs/screenshots.md` has the details, and the tour's savestates, which also
+get you to a screen to test on.
+
 ## Which check to run
 
 - `pnpm --filter whetstone typecheck`, `lint` and `test` (one file while

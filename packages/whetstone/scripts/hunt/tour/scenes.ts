@@ -1,0 +1,174 @@
+/**
+ * The tour: every screen it knows how to reach. A scene goes on from another's
+ * savestate, or from the village's gate, with a line of steps (steps.ts), so
+ * a screen three menus deep costs one press.
+ *
+ * To add one, try its steps out from the nearest scene with `hunt shot`, then
+ * put the line here. Keep a scene's name: comparisons go by it.
+ */
+export interface Scene {
+  name: string;
+  /** The scene it goes on from; none for the village as `prepare` leaves it. */
+  from?: string;
+  steps: string;
+}
+
+/** Name, the scene it's from ("" for the village's gate), steps. */
+type Row = [name: string, from: string, steps: string];
+
+/** Stands before one of the village's people and talks: they answer when faced. */
+const talk = (at: string) => `tp:${at} cross:1.5`;
+/** Out of the village with the quest on the card, to where its Base Camp fades in. */
+const DEPART = "tp:11088,-4,12121 wait:1 square:1 until:quest";
+/** Everything a hunt can show on: numbers, gauges, hitboxes (rf_save_data in blob/rf.h). */
+const HUD_ON = "save:13=03 save:14=03 save:15=02 save:3664=02 save:3665=02";
+
+const VILLAGE: Row[] = [
+  // Day or night is a roll: the tour's village is always the same one.
+  ["village", "", "save:3712=03 wait:1"],
+  [
+    "village-night",
+    "",
+    "save:3712=02 tp:10270,-200,11420 square:5 until:town wait:1 square:5 until:town tp:11088,-4,12121,180 wait:2",
+  ],
+  ["village-square", "village", "tp:10120,-704,9300,200 wait:2"],
+  ["village-item-shop", "village", talk("10813,-703,9541,180") + " cross:1.5"],
+  ["village-item-shop-buy", "village-item-shop", "cross:1.5"],
+  ["village-item-shop-sell", "village-item-shop", "down cross:1.5"],
+  ["village-item-shop-buy-to-box", "village-item-shop", "down*2 cross:1.5"],
+  ["village-gear-shop", "village", talk("11411,-590,9993,180") + " cross:1.5"],
+  ["village-gear-shop-kinds", "village-gear-shop", "cross:1.5"],
+  ["village-gear-shop-weapons", "village-gear-shop-kinds", "cross:1.5"],
+  ["village-peddler", "village", talk("9439,-688,8903,237") + " cross:1.5"],
+  ["village-peddler-buy", "village-peddler", "cross:1.5"],
+  ["village-comrades", "village", talk("11000,-3,11811,180") + " cross:1.5"],
+  ["village-comrades-hire", "village-comrades", "cross:1.5"],
+];
+
+const SMITHY: Row[] = [
+  ["smithy", "village", talk("11277,-688,9821,170") + " cross:1.5"],
+  ["smithy-weapons", "smithy", "cross:1.5"],
+  ["smithy-weapon-tree", "smithy-weapons", "cross:1.5"],
+  ["smithy-weapon-tree-bow", "smithy-weapon-tree", "ltrigger:1"],
+  ["smithy-weapon-make", "smithy-weapon-tree", "down*2 cross:1.5"],
+  ["smithy-weapon-info", "smithy-weapon-tree", "square:1.5"],
+  ["smithy-weapon-improve", "smithy-weapons", "down cross:1.5"],
+  ["smithy-weapon-improve-pick", "smithy-weapon-improve", "right*7:0.2 cross:1.5"],
+  ["smithy-armor", "smithy", "down cross:1.5"],
+  ["smithy-armor-create", "smithy-armor", "cross:1.5"],
+  ["smithy-armor-create-list", "smithy-armor-create", "cross:1.5"],
+  ["smithy-armor-improve", "smithy-armor", "down cross:1.5"],
+  ["smithy-decorations", "smithy", "down*2 cross:1.5"],
+  ["smithy-decorations-create", "smithy-decorations", "cross:1.5"],
+  ["smithy-decorations-attach", "smithy-decorations", "down cross:1.5"],
+];
+
+const START_MENU: Row[] = [
+  ["start", "village", "start:1"],
+  ["start-items", "start", "cross:1"],
+  ["start-combine", "start", "down cross:1"],
+  ["start-guild-card", "start", "down*5 cross:1 cross:1.5"],
+  ["start-page-2", "start", "right:0.7"],
+  ["start-status", "start-page-2", "cross:1.5"],
+  ["start-status-2", "start-status", "right:1"],
+  ["start-status-3", "start-status-2", "right:1"],
+  ["start-equipment", "start-page-2", "down cross:1.5"],
+  ["start-reference", "start-page-2", "down*2 cross:1.5"],
+  ["start-combo-list", "start-reference", "cross:1.5"],
+  ["start-monster-list", "start-reference", "down cross:1.5"],
+  ["start-monster-hitzones", "start-monster-list", "rtrigger:1.5"],
+  ["start-monster-status", "start-monster-hitzones", "rtrigger:1.5"],
+  ["start-item-list", "start-reference", "down*3 cross:1.5"],
+  ["start-options", "start-page-2", "down*3 cross:1.5"],
+  ["start-page-3", "start-page-2", "right:0.7"],
+  ["start-wishlist", "start-page-3", "down cross:1.5"],
+  ["start-hunt-statistics", "start-page-3", "down*2 cross:1.5"],
+  ["start-hunt-statistics-monsters", "start-hunt-statistics", "ltrigger:1"],
+  ["start-photo-mode", "start-page-3", "down*3 cross:2"],
+  ["whetstone-hud", "start-page-2", "down*6 cross:1.5"],
+  ["whetstone-numbers", "whetstone-hud", "rtrigger:0.7"],
+  ["whetstone-camera", "whetstone-numbers", "rtrigger:0.7"],
+  ["whetstone-hunter", "whetstone-camera", "rtrigger:0.7"],
+  ["whetstone-accessibility", "whetstone-hunter", "rtrigger:0.7"],
+  ["whetstone-online", "whetstone-accessibility", "rtrigger:0.7"],
+];
+
+const BOX: Row[] = [
+  ["box", "village", "tp:10120,-704,9100,90 square:1.5"],
+  ["box-put", "box", "cross:1"],
+  ["box-take", "box", "down cross:1"],
+  ["box-combine", "box", "down*2 cross:1.5"],
+  ["box-equipment", "box", "down*3 cross:1.5"],
+  ["box-change-equipment", "box-equipment", "cross:1.5"],
+  ["box-skill-info", "box-change-equipment", "square:1.5"],
+  ["box-equipment-sets", "box-equipment", "down cross:1.5"],
+  ["box-sort", "box-change-equipment", "select:1.5"],
+  ["box-item-sets", "box", "down*6 cross:1"],
+  ["box-layered-armor", "box", "down*7 cross:1.5"],
+];
+
+const HOUSE: Row[] = [
+  ["house", "village", "tp:10270,-200,11420 square:5 until:town wait:2"],
+  ["house-bed", "house", "tp:2340,0,640 square:2"],
+  ["house-box", "house", "tp:2150,0,1300,300 square:1.5"],
+  ["kitchen", "house", "tp:1790,0,965 square:5 until:town wait:2"],
+  ["kitchen-order", "kitchen", "tp:5038,0,5274,180 square:2 cross:1.5"],
+  ["kitchen-order-second", "kitchen-order", "cross:1.5"],
+  ["kitchen-board", "kitchen", "tp:5450,0,5725 square:2"],
+  ["kitchen-board-skills", "kitchen-board", "down cross:1.5 cross:1.5"],
+  ["kitchen-board-active", "kitchen-board", "down*2 cross:1.5 cross:1.5"],
+  ["kitchen-board-armor", "kitchen-board", "down*3 cross:1.5"],
+];
+
+const HALL: Row[] = [
+  ["hall", "village", "tp:9126,-700,9130 square:5 until:town wait:2"],
+  ["hall-low-rank", "hall", talk("4110,4,5555,270") + " cross:2"],
+  ["hall-low-rank-board", "hall-low-rank", "cross:1.5 cross:2"],
+  ["hall-high-rank", "hall", talk("4130,4,5400,270") + " cross:2"],
+  ["hall-shop", "hall", talk("4902,4,4619,180") + " cross:1.5"],
+  ["hall-perks", "hall", talk("5378,4,5322,180") + " cross:3"],
+  ["hall-perks-zoomed-out", "hall-perks", "ltrigger:1.5"],
+  ["hall-perks-islands", "hall-perks", "select:3"],
+];
+
+const FARM: Row[] = [
+  ["farm", "village", "tp:12283,-110,11787 square:6 until:town wait:2"],
+  ["farm-field", "farm", "tp:11568,60,9061,192 wait:1.5"],
+  ["farm-fishing", "farm", "tp:7803,113,9465,320 wait:1.5"],
+  ["farm-box", "farm", "tp:11790,-20,7482 square:1.5"],
+];
+
+const QUEST: Row[] = [
+  ["chief", "village", "tp:10540,-781,8577 cross:1.5 cross:2"],
+  ["chief-quest", "chief", "up*3 cross:2 cross:2 right*7"],
+  ["chief-quest-details", "chief-quest", "down:1"],
+  ["nekoht", "village", talk("10220,-735,8465,180") + " cross:2"],
+  ["nekoht-urgent", "nekoht", "cross:1.5 cross:2"],
+  // A Swarm of Hermitaurs: a Base Camp, large and small monsters, a pact.
+  ["pact", "chief-quest", `cross:1.5 cross:2 cross:1.5 ${HUD_ON} ${DEPART} wait:4`],
+  ["pact-picked", "pact", "cross:1"],
+  ["pact-seal", "pact-picked", "down:1"],
+  ["quest-camp", "pact-picked", "down cross:8"],
+  ["quest-start", "quest-camp", "start:1"],
+  ["quest-start-page-2", "quest-start", "right:0.7"],
+  ["quest-start-page-3", "quest-start-page-2", "right:0.7"],
+  ["quest-info", "quest-start", "down*2 cross:1.5"],
+  ["quest-area", "quest-camp", "area:111 wait:1"],
+  // Akantor's one arena: a large monster at once.
+  ["fight-intro", "nekoht-urgent", `cross:1.5 cross:2 cross:1.5 ${HUD_ON} ${DEPART} wait:12`],
+  ["fight-pact", "fight-intro", "wait:20"],
+  ["fight", "fight-pact", "down cross:4"],
+  ["fight-hit", "fight", "triangle:0.5 strike wait:0.2"],
+  ["fight-end", "fight", "triangle:0.5 weaken strike wait:4"],
+  ["fight-carving", "fight-end", "wait:12"],
+  ["quest-end", "fight-carving", "start:1"],
+  ["quest-end-ask", "quest-end", "cross:1"],
+  ["results", "quest-end-ask", "left cross:20"],
+  ["results-rewards", "results", "cross:1"],
+  ["results-statistics", "results", "select:1.5"],
+  ["results-sent", "results", "down*2 cross:1.5"],
+];
+
+export const SCENES: Scene[] = [VILLAGE, SMITHY, START_MENU, BOX, HOUSE, HALL, FARM, QUEST]
+  .flat()
+  .map(([name, from, steps]) => ({ name, steps, ...(from ? { from } : {}) }));
