@@ -301,7 +301,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Camera](docs/camera.md): Target camera; Photo mode
 - [Frame rate](docs/frame-rate.md): 60 FPS
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
-- [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
+- [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Sound volume; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
 - [Sieges](docs/sieges.md): Siege monsters march faster; Slain anywhere (on every disc, not an option)
