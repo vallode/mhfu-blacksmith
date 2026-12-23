@@ -23,6 +23,8 @@
  *                     $STATE_DIRECTORY/history.jsonl, which systemd sets; none without either)
  *   STATE_FILE        where pact rounds, Soullink and waiting links are saved for a crash or
  *                     restart (state-file.ts; default $STATE_DIRECTORY/state.bin; none without either)
+ *   RECORDS_DIR       where the log, players' round trips and each day's players are kept for
+ *                     30 days (records.ts; default $STATE_DIRECTORY/records; none without either)
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
@@ -33,6 +35,8 @@
  *   MAX_PER_MAC       relay sockets of one player (default 20)
  *   WELCOME           chat line to a Whetstone disc as it logs in, once a day
  *                     per player (default: the Discord link; empty turns it off)
+ *   RELAY_HELP        chat line to a Whetstone disc in a group with no relay socket, once an
+ *                     hour per player (default: what to set in PPSSPP; empty turns it off)
  *   LINK_SECRET       Mossie's API secret (api.ts); linking is off without it
  *   LINK_DB           the links' SQLite file (default $STATE_DIRECTORY/links.db,
  *                     which systemd's StateDirectory sets, else links.db), which
@@ -55,12 +59,15 @@ import http from "node:http";
 import net from "node:net";
 import { basename, dirname, join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { Alerts, webhookPoster } from "./alerts.js";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
 import { handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
+import { Days, type DayTotals, parseDay, totalsOf } from "./days.js";
 import {
   type Heir,
   type ListenerName,
@@ -80,6 +87,7 @@ import { type HistoryFile, openHistory } from "./history.js";
 import { openStateFile } from "./state-file.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
+import { LATENCY_EVERY_MS, Latency, type LatencyLine, LatencySummary } from "./latency.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { DEFAULT_EARLY_TESTER_UNTIL, Marks, parseCutoff } from "./marks.js";
 import { EventQuests, questDirReader } from "./events.js";
@@ -87,8 +95,9 @@ import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } fro
 import { Pacts } from "./pacts.js";
 import { Souls } from "./souls.js";
 import { Live } from "./live.js";
-import { type Level, LogBook, parseLogQuery } from "./logbook.js";
+import { type Level, LogBook, type LogLine, matcher, parseLogQuery } from "./logbook.js";
 import { Monitor } from "./monitor.js";
+import { dayOf, KEEP_DAYS, lastDays, Records } from "./records.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
 import { SqliteStore } from "./store.js";
 
@@ -129,6 +138,12 @@ export interface ServerOptions extends HubOptions {
   historyFile?: string;
   /** Where the parts' states are saved for a cold start (state-file.ts); undefined: nowhere. */
   stateFile?: string;
+  /** Where the log, round trips and each day's players are kept (records.ts); undefined: nowhere. */
+  recordsDir?: string;
+  /** How often players' round trips are recorded (default LATENCY_EVERY_MS). */
+  latencyMs?: number;
+  /** For the tests: what reads the kernel's figures (ping.ts). */
+  tcpInfo?: typeof readTcpInfo;
   /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
   eventsOutLimit?: number;
   /** A Discord webhook for alerts (alerts.ts); undefined: none. */
@@ -159,6 +174,18 @@ export interface Server {
 
 /** The welcome chat line (`WELCOME`): where to find other players. */
 export const DEFAULT_WELCOME = "Welcome! Find hunters on Discord: whetstone.vallode.com/link";
+
+/** The chat line to a player with no relay (`RELAY_HELP`): 63 bytes at most. */
+export const DEFAULT_RELAY_HELP = "No relay link: close the game, set PPSSPP's packet relay to Yes";
+
+/** Why a socket ended, for the log, from its error if it had one. */
+export function endReason(error: NodeJS.ErrnoException | undefined): string | undefined {
+  if (!error) return undefined;
+  const code = error.code ?? error.message;
+  if (code === "ECONNRESET") return "connection reset (ECONNRESET)";
+  if (code === "ETIMEDOUT") return "connection timed out (ETIMEDOUT)";
+  return `connection error (${code})`;
+}
 
 /** What the bot's reply becomes once its buttons are pressed in game. */
 export function linkedMessage(row: HunterRow) {
@@ -287,6 +314,21 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     book.add(line, level ?? "info");
   };
   const options: ServerOptions = { ...given, log };
+  const records = options.recordsDir
+    ? new Records({
+        dir: options.recordsDir,
+        held: heir,
+        onError: (message) => log(`records: ${message}`, "error"),
+      })
+    : undefined;
+  if (records) book.subscribe((line) => records.add("log", line.at, line));
+  const days =
+    records &&
+    new Days({
+      save: (day, text) => records.put("players", day, text),
+      saved: (day) => records.dayNow("players", day),
+    });
+  const latency = records && new Latency();
   const alerts = options.alertWebhook
     ? new Alerts({
         post: webhookPoster(options.alertWebhook, (line) => log(line, "warn"), options.fetcher),
@@ -355,6 +397,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     releases: releases ?? options.releases,
     pacts,
     souls,
+    days,
   });
   const live = store && new Live(store, () => hub.linkedOnline());
   let boardTimer: ReturnType<typeof setInterval> | undefined;
@@ -365,12 +408,16 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       : undefined;
   const socketOf = new Map<Link, net.Socket>();
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
+  let latencyTimer: ReturnType<typeof setInterval> | undefined;
+  /** Why this end closed a socket itself, for the log. */
+  const cut = new WeakMap<net.Socket, string>();
 
   const linkOf = (socket: net.Socket): Link => {
     const link: Link = {
       ip: socket.remoteAddress,
       send(data) {
         if (socket.writableLength > OUT_LIMIT) {
+          cut.set(socket, "stopped reading");
           socket.destroy();
           return;
         }
@@ -389,10 +436,11 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   /** Feeds the hub what a connection it knows as `link` reads. */
   const wire = (socket: net.Socket, link: Link) => {
     socket.on("data", (chunk) => hub.data(link, chunk));
-    socket.on("error", () => {});
+    let error: NodeJS.ErrnoException | undefined;
+    socket.on("error", (e) => (error ??= e));
     socket.on("close", () => {
       socketOf.delete(link);
-      hub.closed(link);
+      hub.closed(link, cut.get(socket) ?? endReason(error));
     });
   };
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
@@ -405,6 +453,27 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
 
   const ctl = net.createServer(accept("ctl"));
   const po = net.createServer(accept("po"));
+
+  /** Connections as their far ends. */
+  const peersOf = (links: Link[]) =>
+    links.flatMap((link) => {
+      const socket = socketOf.get(link);
+      return socket?.remoteAddress && socket.remotePort
+        ? [{ address: socket.remoteAddress, port: socket.remotePort }]
+        : [];
+    });
+  /** The kernel's view of the players' connections, on both ports. */
+  const tcpInfo = () =>
+    (options.tcpInfo ?? readTcpInfo)(
+      [ctl, po].map((server) => (server.address() as net.AddressInfo).port),
+    );
+  const sampleLatency = async () => {
+    if (!hub.counts().hunters) return;
+    const info = await tcpInfo();
+    const players = hub.playerLinks().map((p) => ({ ...p, peers: peersOf(p.links) }));
+    const at = Date.now();
+    for (const line of latency!.sample(at, players, info)) records!.add("latency", at, line);
+  };
 
   /**
    * An HTTP handler's throw (a bug, a SQLite write that fails) would end the
@@ -518,6 +587,16 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           res.end(JSON.stringify(statsJson()));
           return;
         }
+        if (records && days && recordsPath(url)) {
+          answerRecords(url, res, records, days).catch((error) => {
+            // Whoever asked has gone away: no fault of the server's.
+            if ((error as NodeJS.ErrnoException).code === "ERR_STREAM_PREMATURE_CLOSE") return;
+            hub.failed(error, undefined, `http ${req.url}`);
+            if (!res.headersSent) res.writeHead(500);
+            res.end();
+          });
+          return;
+        }
         if (url.pathname === "/log") {
           // ?q=words&level=warn|error&limit=n; one line a line, as the journal has them.
           const lines = book.find(parseLogQuery(url.searchParams));
@@ -527,11 +606,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             return;
           }
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(
-            lines
-              .map((l) => `${new Date(l.at).toISOString()} ${levelMark(l.level)}${l.text}\n`)
-              .join(""),
-          );
+          res.end(lines.map(logText).join(""));
           return;
         }
         if (req.url === "/") {
@@ -584,15 +659,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         hub.linkedLinks(hunters).map(({ hunter, group, links }) => ({
           hunter,
           group,
-          peers: links.flatMap((link) => {
-            const socket = socketOf.get(link);
-            return socket?.remoteAddress && socket.remotePort
-              ? [{ address: socket.remoteAddress, port: socket.remotePort }]
-              : [];
-          }),
+          peers: peersOf(links),
         })),
-      tcpInfo: () =>
-        readTcpInfo([ctl, po].map((server) => (server.address() as net.AddressInfo).port)),
+      tcpInfo,
     };
     status = http.createServer(
       guarded((req, res) => {
@@ -656,8 +725,15 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     sweepTimer = setInterval(() => {
       hub.sweep();
       pacts.sweep();
+      days?.tick(hub.online());
     }, 1000);
     sweepTimer.unref();
+    if (records) {
+      latencyTimer = setInterval(() => {
+        sampleLatency().catch((error) => hub.failed(error, undefined, "latency"));
+      }, options.latencyMs ?? LATENCY_EVERY_MS);
+      latencyTimer.unref();
+    }
     monitor?.start();
     if (tracker) boardTimer = sampleBoards(tracker, () => hub.linkedPresence());
     saved?.start();
@@ -665,7 +741,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const stopTimers = () => {
     monitor?.stop();
     saved?.stop();
-    for (const timer of [sweepTimer, boardTimer, eventsTimer, releasesTimer]) clearInterval(timer);
+    for (const timer of [sweepTimer, latencyTimer, boardTimer, eventsTimer, releasesTimer])
+      clearInterval(timer);
   };
 
   const listeners: Record<ListenerName, net.Server | http.Server | undefined> = {
@@ -674,7 +751,18 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     stats,
     status,
   };
-  const parts: Parts = { pacts, souls, linker, tracker, monitor, releases, log: book };
+  const parts: Parts = {
+    pacts,
+    souls,
+    linker,
+    tracker,
+    monitor,
+    releases,
+    log: book,
+    days,
+    latency,
+    records,
+  };
   const partNames = Object.keys(parts) as PartName[];
   // An heir has the parts' states handed to it, and writes the file once it goes on with them.
   const saved =
@@ -698,6 +786,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             `${hub.counts().hunters} hunters, in ${Date.now() - state.at} ms`,
         );
         void history?.trim();
+        // A release from before the records hands no day over; one before that may have saved it.
+        if (!partStates.days) days?.resume();
+        records?.go();
       },
       listener(name, server, accepted) {
         const mine = listeners[name];
@@ -714,6 +805,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     };
     await takeOver(goOn);
   } else {
+    days?.resume();
     const taken = saved?.load() ?? [];
     if (taken.length) options.log?.(`went on from the saved state: ${taken.join(", ")}`);
     const crash = options.crashFile ? takeCrash(options.crashFile) : undefined;
@@ -753,6 +845,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // What can go first does, with the game still going on.
       stopTimers();
       await history?.close();
+      await records?.hold();
       await Promise.all(sendParts(true));
       const open = Object.entries(listeners).filter(([, server]) => server);
       await Promise.all(
@@ -800,6 +893,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       pacts.sweep();
       saved?.save();
       for (const socket of socketOf.values()) socket.destroy();
+      // Now, not as each socket says so, which may be after the log's last line is written.
+      for (const link of [...socketOf.keys()]) hub.closed(link, "the server stopped");
       // The minute under way is saved, so a restart loses none of it.
       monitor?.flush();
       stopTimers();
@@ -811,6 +906,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
         ),
       );
+      // Everyone's logout is in the log by now.
+      days?.save();
+      await records?.close();
       store?.close();
       statsStore?.close();
     },
@@ -822,6 +920,97 @@ const LOG_SENT = 1000;
 
 /** A level as /log's plain text marks it: nothing for info. */
 const levelMark = (level: Level) => (level === "info" ? "" : `${level.toUpperCase()} `);
+
+/** A line of the log as /log's plain text has it. */
+const logText = (l: LogLine) => `${new Date(l.at).toISOString()} ${levelMark(l.level)}${l.text}\n`;
+
+/** Whether /log's query asks for days on disk, or it's one of the paths only the records answer. */
+function recordsPath(url: URL): boolean {
+  if (url.pathname === "/log") return url.searchParams.has("days") || url.searchParams.has("day");
+  return url.pathname === "/latency" || url.pathname === "/days";
+}
+
+/** `day=YYYY-MM-DD`, or the last `days=n` (default `most`); undefined if either isn't one. */
+export function askedDays(search: URLSearchParams, now: number, most = KEEP_DAYS) {
+  const day = search.get("day");
+  if (day !== null) return /^\d{4}-\d\d-\d\d$/.test(day) ? [day] : undefined;
+  const n = Number(search.get("days") ?? most);
+  return Number.isInteger(n) && n >= 1 && n <= most ? lastDays(n, now) : undefined;
+}
+
+/**
+ * What's kept on disk (records.ts), read a piece at a time so the relay goes on meanwhile:
+ *   /log?days=n or day=YYYY-MM-DD, with /log's q, level, limit and format
+ *   /latency[?days=n|day=..]: each player's round trips summed up; with q=<MAC or name>, their lines
+ *   /days: each day's totals; day=..: that day's with its players
+ */
+async function answerRecords(
+  url: URL,
+  res: http.ServerResponse,
+  records: Records,
+  days: Days,
+): Promise<void> {
+  const search = url.searchParams;
+  const asked = askedDays(search, Date.now());
+  if (!asked) {
+    res.writeHead(400).end(`day=YYYY-MM-DD, or days=1 to ${KEEP_DAYS}\n`);
+    return;
+  }
+  const json = (value: unknown) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(value));
+  };
+  const query = parseLogQuery(search);
+  if (url.pathname === "/log") {
+    const wanted = matcher(query);
+    const lines = async function* () {
+      for await (const value of records.read("log", asked)) {
+        const line = value as LogLine;
+        if (typeof line.text === "string" && wanted(line)) yield line;
+      }
+    };
+    const asJson = search.get("format") === "json";
+    let found: AsyncIterable<LogLine> | LogLine[] = lines();
+    if (query.limit !== undefined) {
+      const newest: LogLine[] = [];
+      for await (const line of found) if (newest.push(line) > query.limit) newest.shift();
+      found = newest;
+    }
+    const text = async function* () {
+      let any = false;
+      if (asJson) yield "[";
+      for await (const line of found) {
+        yield asJson ? (any ? "," : "") + JSON.stringify(line) : logText(line);
+        any = true;
+      }
+      if (asJson) yield "]";
+    };
+    res.setHeader("Content-Type", asJson ? "application/json" : "text/plain; charset=utf-8");
+    await pipeline(Readable.from(text()), res);
+    return;
+  }
+  if (url.pathname === "/latency") {
+    const wanted = query.q === undefined ? undefined : matcher({ q: query.q });
+    const summary = new LatencySummary();
+    const lines: LatencyLine[] = [];
+    for await (const value of records.read("latency", asked)) {
+      const line = value as LatencyLine;
+      if (!wanted) summary.add(line);
+      else if (wanted({ at: line.at, level: "info", text: `${line.mac} ${line.name}` }))
+        lines.push(line);
+    }
+    return json(wanted ? lines : summary.result());
+  }
+  const totals: DayTotals[] = [];
+  for (const day of asked) {
+    const one =
+      day === dayOf(Date.now()) ? days.today : parseDay(await records.day("players", day));
+    if (!one) continue;
+    if (search.has("day")) return json({ ...totalsOf(one), who: one.players });
+    totals.push(totalsOf(one));
+  }
+  json(totals);
+}
 
 /** What a crash left (main's uncaughtException), and the file gone, so it's said once. */
 function takeCrash(path: string): string | undefined {
@@ -854,6 +1043,7 @@ function fromEnv(): ServerOptions {
     crashFile: env.CRASH_FILE ?? (stateDir ? join(stateDir, "crash.txt") : undefined),
     alertWebhook: env.ALERT_WEBHOOK || undefined,
     stateFile: env.STATE_FILE ?? (stateDir ? join(stateDir, "state.bin") : undefined),
+    recordsDir: env.RECORDS_DIR ?? (stateDir ? join(stateDir, "records") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
@@ -872,6 +1062,7 @@ function fromEnv(): ServerOptions {
           }
         : undefined,
     welcome: (env.WELCOME ?? DEFAULT_WELCOME) || undefined,
+    relayHelp: (env.RELAY_HELP ?? DEFAULT_RELAY_HELP) || undefined,
     linkSecret: env.LINK_SECRET || undefined,
     linkDb: env.LINK_DB ?? (stateDir ? join(stateDir, "links.db") : "links.db"),
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,

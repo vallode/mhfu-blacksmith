@@ -95,6 +95,7 @@ import {
   v1ToIdentity,
   v1ToState,
 } from "./ghost.js";
+import type { Days, Online } from "./days.js";
 import { type Linker } from "./link.js";
 import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
@@ -166,6 +167,14 @@ export interface HubOptions {
    * day per player (MAC); none when undefined. At most 63 bytes.
    */
   welcome?: string;
+  /**
+   * A chat line from Server to a Whetstone disc in a group with no relay
+   * socket (NO_RELAY_MS), at most once an hour per player; none when
+   * undefined. At most 63 bytes.
+   */
+  relayHelp?: string;
+  /** Counts each day's players (days.ts); none when undefined. */
+  days?: Pick<Days, "login">;
   /** Links hunters to Discord accounts (link.ts); off when undefined. */
   linker?: Linker;
   /** Answers a disc's MARKS_ASK in a hall with its hunters' marks (marks.ts); with `linker` only. */
@@ -318,6 +327,16 @@ export const ALIVE_EVERY = 4;
 /** How long a player who was welcomed isn't welcomed again. */
 const WELCOME_EVERY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * A player in a group for this long with no relay socket has none coming:
+ * PPSSPP's relay is off, or its port doesn't get through. Counted from
+ * joining, as a disc opens its sockets only then: one reading the hall list
+ * has none, and nothing wrong.
+ */
+export const NO_RELAY_MS = 10_000;
+/** How long a player who was told so (HubOptions.relayHelp) isn't told again; each hall or village is a login. */
+const RELAY_HELP_EVERY_MS = 60 * 60 * 1000;
+
 /** A chat message's 64 bytes: the text, cut at 63, then NULs. */
 function chatText(text: string): Uint8Array {
   const out = new Uint8Array(64);
@@ -376,6 +395,17 @@ class Conn {
   openedAt = 0;
   /** Relay sockets its player opened while it was logged in, for the log. */
   relaySockets = 0;
+  /** Its scans, and when it last asked for one, for the log. */
+  scans = 0;
+  scanAt = 0;
+  /** When it joined the group it's in. */
+  groupAt = 0;
+  /** The group it last left and when, for the log. */
+  left?: { group: string; at: number };
+  /** Leaves it sent with no group to leave, for the log. */
+  strayLeaves = 0;
+  /** In a group with no relay socket for NO_RELAY_MS (Hub.checkRelay), until it opens one. */
+  noRelay = false;
   /** Its hunter's name, from its hall packets (hall.ts): UTF-16, 8 characters. */
   hallName?: Uint8Array;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
@@ -462,6 +492,8 @@ export interface HubState {
   totals: Hub["totals"];
   /** Optional: an older release's state has none. */
   loginsOf?: Map<string, number[]>;
+  /** Optional, likewise. */
+  relayHelped?: Map<string, number>;
 }
 
 /** A PDP socket whose own last ghost state says it's out of the village: on a quest. */
@@ -497,6 +529,8 @@ export class Hub {
   private nextIp = 1;
   /** When each player (MAC) was last welcomed, for `welcome`. */
   private welcomed = new Map<string, number>();
+  /** When each player (MAC) was last told their relay is off, for `relayHelp`. */
+  private relayHelped = new Map<string, number>();
   private readonly now: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -633,8 +667,8 @@ export class Hub {
    * Drops what has said nothing for too long: control connections (CTL_IDLE_MS, or
    * CTL_HALL_IDLE_MS in a hall), and relay sockets whose player isn't logged in, held
    * or left open after their login went (HELD_IDLE_MS). By what came in
-   * only: a busy group's news to a frozen player isn't a sign of life. server.ts calls it
-   * every second.
+   * only: a busy group's news to a frozen player isn't a sign of life. And looks for
+   * players with no relay (checkRelay). server.ts calls it every second.
    */
   sweep(): void {
     const now = this.now();
@@ -650,7 +684,36 @@ export class Hub {
       const quiet = now - conn.heardAt;
       if (quiet >= limit)
         this.guard(conn, () => this.kick(conn, `silent for ${Math.round(quiet / 1000)} s`));
+      else if (conn.group) this.guard(conn, () => this.checkRelay(conn, now));
     }
+  }
+
+  /** Whether a login's player has a relay socket, one from before this login too, or has had one in it. */
+  private hasRelay(conn: Conn): boolean {
+    return conn.relaySockets > 0 || this.perMac.has(conn.mac!);
+  }
+
+  /**
+   * A login in a group for NO_RELAY_MS with no relay socket: the player sees nobody and nobody
+   * sees them, though PPSSPP shows them online. Logged once a login, and said to a Whetstone disc.
+   */
+  private checkRelay(conn: Conn, now: number): void {
+    if (conn.noRelay || now - conn.groupAt < NO_RELAY_MS || this.hasRelay(conn)) return;
+    conn.noRelay = true;
+    this.options.log?.(
+      `no relay ${who(conn)}: ${Math.round((now - conn.groupAt) / 1000)} s in ${conn.group!.text} ` +
+        "with no relay socket: PPSSPP's relay is off, or the relay port is blocked",
+    );
+    if (!this.options.relayHelp || !WHETSTONE_PRODUCT.test(conn.product!)) return;
+    const last = this.relayHelped.get(conn.mac!);
+    if (last !== undefined && now - last < RELAY_HELP_EVERY_MS) return;
+    // Forget the old ones now and then, as `welcome` does.
+    if (this.relayHelped.size >= 1024) {
+      for (const [mac, at] of this.relayHelped)
+        if (now - at >= RELAY_HELP_EVERY_MS) this.relayHelped.delete(mac);
+    }
+    this.relayHelped.set(conn.mac!, now);
+    this.queue(conn, chatPacket(chatText(this.options.relayHelp), SERVER_NAME));
   }
 
   /** The other end closed it, or server.ts did (`reason`, such as an idle timeout). */
@@ -708,11 +771,18 @@ export class Hub {
           break;
         }
         case OPCODE_DISCONNECT:
-          if (!conn.group) return this.kick(conn, "not in a group");
-          this.leave(conn);
+          // With no group, nothing to do, as aemu_postoffice. The PRO server drops the player,
+          // whose PPSSPP then logs in again; games do leave twice.
+          if (!conn.group) conn.strayLeaves++;
+          else {
+            conn.left = { group: conn.group.text, at: this.now() };
+            this.leave(conn);
+          }
           break;
         case OPCODE_SCAN: {
           if (conn.group) return this.kick(conn, "scan in a group");
+          conn.scans++;
+          conn.scanAt = this.now();
           const game = gameKey(conn.product!);
           const roster = readsRoster(conn.product!);
           for (const group of this.groups.values()) {
@@ -776,6 +846,7 @@ export class Hub {
     this.users.set(mac, conn);
     this.totals.logins++;
     this.noteLogin(mac);
+    this.options.days?.login(mac, fieldText(name, 0, NICKNAME_LEN));
     this.options.log?.(
       `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
         (old && !old.closed ? " (another login on this MAC is still open: a shared MAC?)" : ""),
@@ -851,6 +922,7 @@ export class Hub {
     conn.hallState = 0;
     group.members.add(conn);
     conn.group = group;
+    conn.groupAt = this.now();
     this.options.log?.(`join ${who(conn)} ${text} (${group.members.size} in it)`);
     this.queue(conn, bssidPacket(group.bssid));
   }
@@ -975,6 +1047,8 @@ export class Hub {
       conn.counted = true;
       // The first says PPSSPP's relay is on: without it no ghost or link packet reaches us.
       const ctl = this.users.get(conn.mac);
+      if (ctl) ctl.noRelay = false;
+      this.relayHelped.delete(conn.mac);
       if (ctl && ctl.relaySockets++ === 0)
         this.options.log?.(`relay ${who(ctl)}: first socket, port ${conn.port}`);
       switch (type) {
@@ -1683,9 +1757,23 @@ export class Hub {
     }
     log(
       `logout ${who(conn)} after ${seconds} s: ${reason}; ` +
-        `group ${conn.group?.text ?? "none"}, relay sockets ${conn.relaySockets}, ` +
+        `group ${this.whereabouts(conn)}, relay sockets ${conn.relaySockets}, ` +
         `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
     );
+  }
+
+  /** The group a login ends in; with none, how far it got, to tell why a player never joined one. */
+  private whereabouts(conn: Conn): string {
+    if (conn.group) return conn.group.text;
+    const ago = (at: number) => `${Math.round((this.now() - at) / 1000)} s before`;
+    const notes = [
+      conn.left ? `left ${conn.left.group} ${ago(conn.left.at)}` : "never joined",
+      conn.scans
+        ? `${conn.scans} ${conn.scans === 1 ? "scan" : "scans, the last"} ${ago(conn.scanAt)}`
+        : "no scan",
+    ];
+    if (conn.strayLeaves) notes.push(`left with no group ${conn.strayLeaves}x`);
+    return `none (${notes.join("; ")})`;
   }
 
   private kick(conn: Conn, reason: string): void {
@@ -1774,6 +1862,7 @@ export class Hub {
       welcomed: this.welcomed,
       totals: { ...this.totals },
       loginsOf: this.loginsOf,
+      relayHelped: this.relayHelped,
     };
     this.conns.clear();
     return { state, links: conns.map((conn) => conn.link) };
@@ -1801,11 +1890,15 @@ export class Hub {
     for (const { members, ...rest } of state.groups) {
       const group: Group = { ...rest, members: new Set(members.map((k) => conns[k])) };
       this.groups.set(group.key, group);
-      for (const member of group.members) member.group = group;
+      for (const member of group.members) {
+        member.group = group;
+        member.groupAt ||= this.now(); // an older release's state doesn't say
+      }
     }
     for (const [mac, k] of state.users) this.users.set(mac, conns[k]);
     for (const [mac, offset] of state.offsets) this.offsets.set(mac, offset);
     for (const [mac, times] of state.loginsOf ?? []) this.loginsOf.set(mac, times);
+    for (const [mac, at] of state.relayHelped ?? []) this.relayHelped.set(mac, at);
     for (const k of state.held) {
       this.held.add(conns[k]);
       if (conns[k].addr !== undefined) increment(this.heldPerIp, conns[k].addr);
@@ -1871,14 +1964,33 @@ export class Hub {
     const out: { hunter: string; group?: string; links: Link[] }[] = [];
     for (const conn of this.users.values()) {
       if (!conn.hunter || !hunters.has(conn.hunter)) continue;
-      const relays = this.pdps.get(conn.macNum)?.values() ?? [];
-      out.push({
-        hunter: conn.hunter,
-        group: groupName(conn),
-        links: [conn.link, ...[...relays].map((r) => r.link)],
-      });
+      out.push({ hunter: conn.hunter, group: groupName(conn), links: this.linksOf(conn) });
     }
     return out;
+  }
+
+  /** Everyone logged in, for the day's totals (days.ts). */
+  online(): Online[] {
+    return [...this.users].map(([mac, conn]) => ({
+      mac,
+      name: fieldText(conn.name!, 0, NICKNAME_LEN),
+      relay: this.hasRelay(conn),
+      noRelay: conn.noRelay,
+    }));
+  }
+
+  /** Everyone logged in and their connections, as linkedLinks: for latency.ts. */
+  playerLinks(): { mac: string; name: string; links: Link[] }[] {
+    return [...this.users].map(([mac, conn]) => ({
+      mac,
+      name: fieldText(conn.name!, 0, NICKNAME_LEN),
+      links: this.linksOf(conn),
+    }));
+  }
+
+  /** A login's connection and its player's PDP relay sockets. */
+  private linksOf(conn: Conn): Link[] {
+    return [conn.link, ...[...(this.pdps.get(conn.macNum)?.values() ?? [])].map((r) => r.link)];
   }
 
   /**
@@ -1947,6 +2059,7 @@ export class Hub {
           c.addr = conn.addr;
           c.product = conn.product;
           c.hunter = conn.hunter !== undefined;
+          c.noRelay = conn.noRelay;
           const offset = this.offsets.get(conn.macNum);
           if (offset !== undefined) c.offset = offset;
           c.loginsHour = (this.loginsOf.get(conn.mac) ?? []).filter(
@@ -1992,8 +2105,10 @@ export interface ClientStats extends Counters {
   conns: number;
   /** Control connections: more than one is two PPSSPPs on one MAC, or a login left open. */
   logins: number;
-  /** Relay sockets: none, for a logged-in player, is PPSSPP's relay off. */
+  /** Relay sockets. */
   relays: number;
+  /** In a group with none for a while: PPSSPP's relay is off, or its port is blocked (NO_RELAY_MS). */
+  noRelay?: boolean;
   /** When any of them last sent anything (hub clock). */
   heardAt: number;
   /** When the newest login opened (hub clock). */

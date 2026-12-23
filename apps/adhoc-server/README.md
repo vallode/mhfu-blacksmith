@@ -6,12 +6,12 @@ on reaches it with relay mode on, so players need no special build. It carries
 Whetstone's online play: village ghosts and the Online Gathering Hall; [Online play](../../packages/whetstone/docs/online-play.md)
 is the short version.
 
-| Port           | Stream                                                                                    |
-| -------------- | ----------------------------------------------------------------------------------------- |
-| TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                                |
-| TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link            |
-| TCP 27314      | `GET /status`: how many hunters are online and where, for anyone                          |
-| 127.0.0.1:8888 | `GET /`: the live dashboard; `/stats`: its counters as JSON; `/log`: the log (local only) |
+| Port           | Stream                                                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                                                                         |
+| TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link                                                     |
+| TCP 27314      | `GET /status`: how many hunters are online and where, for anyone                                                                   |
+| 127.0.0.1:8888 | `GET /`: the live dashboard; `/stats`: its counters as JSON; `/log`, `/latency`, `/days`: [the records](#the-records) (local only) |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
 can stand in for them. On top:
@@ -217,6 +217,19 @@ can stand in for them. On top:
   hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
   sums and hall-with-others spans by hunter ID, in `links.db`, kept forever. The bot reads them signed: `POST
 /leaderboard`, `POST /stats` and `POST /stats/public` (`src/boards.ts`).
+- **No relay.** A player 10 s in a group (`NO_RELAY_MS`) without one relay
+  socket has PPSSPP's relay off, or a network that blocks port 27313: the two
+  look the same from here. It's logged once a login (`no relay <MAC>`), and a
+  Whetstone disc's player is sent one chat line from Server saying which
+  setting to check, at most once an hour per MAC however often they log in
+  again, until a relay socket of theirs opens. `RELAY_HELP` changes the line;
+  empty turns it off. The time counts from joining the group, not from the
+  login, as a player reading the hall list has no socket to open yet.
+- **Leaving with no group.** A DISCONNECT from a player in no group is let go,
+  as aemu_postoffice does. The PRO server built into PPSSPP logs the player
+  out for it, and this one did until December 2026. Some games send it twice,
+  so each kick cost a login: PPSSPP waits for no reply to it, and logs in again
+  at the next scan. The `logout` line counts them (`left with no group 2x`).
 - **Welcome.** A Whetstone disc that logs in hears one chat line from Server,
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
@@ -228,8 +241,8 @@ can stand in for them. On top:
   places than there are players, the mark of two PPSSPPs sharing a MAC, and
   when the server caught an error in the last 10 minutes. Each player is
   flagged for what the server can see is wrong: **Shared MAC** (two logins
-  open on it), **No relay** (logged in, no relay socket: PPSSPP's relay is
-  off), **N logins in an hour** (a connection that keeps dropping), **Quiet**
+  open on it), **No relay** (10 s in a group, no relay socket: PPSSPP's relay is
+  off, or the port is blocked), **N logins in an hour** (a connection that keeps dropping), **Quiet**
   (nothing heard for 30 s), their PPSSPP port **Offset**, and **Linked**.
   `src/monitor.ts` samples the server each second and folds the samples into
   minutes and hours; `src/history.ts` appends each minute to `history.jsonl`
@@ -247,10 +260,11 @@ can stand in for them. On top:
   outside ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
 - **The log, without sudo.** `src/logbook.ts` keeps the log's last 5,000
   lines in memory too, handed over on a deploy (a restart starts it empty;
-  the journal has everything). The dashboard shows them live under the
+  [the records](#the-records) go back 30 days). The dashboard shows them live under the
   tables: type words or a MAC to search the whole book, or click a player's
   name for their lines. `GET /log` gives them as text, one a line as in the
-  journal (`?q=words&level=warn|error&limit=n`, `&format=json` for JSON).
+  journal (`?q=words&level=warn|error&limit=n`, `&format=json` for JSON);
+  with `days=` or `day=`, from the records on disk.
 - **Alerts** (with `ALERT_WEBHOOK`, a Discord webhook URL, in `/etc/adhoc-server.env`; `src/alerts.ts`).
   Posts to a channel, mentioning nobody: a cold start (everyone was
   dropped), with the crash's stack if the last process crashed (`main`
@@ -267,6 +281,40 @@ can stand in for them. On top:
 (`test/hub.test.ts` drives it with bytes); `src/server.ts` is the TCP
 listeners around it (`test/server.test.ts` runs two clients through it);
 `src/handover.ts` moves it all to another process.
+
+## The records
+
+30 days of what happened, on the server's disk, read on the stats port without
+sudo (`src/records.ts`):
+
+| Read                           | What                                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/log?days=7&q=<MAC>`          | the log's lines, oldest first; also `day=2026-12-23`, `level`, `limit`, `format=json`                                                                  |
+| `/latency?days=30`, `&q=<MAC>` | each player's median round trip, how much it varies and the share sent again, and the median over players                                              |
+| `/days?days=30`                | each day (UTC): players, logins, hours played, most hunters at once, how many had no relay (`relayOff`) and how many of those got it on (`relayFixed`) |
+| `/days?day=2026-12-23`         | one day, with its players (`who`)                                                                                                                      |
+
+```bash
+ssh <you>@<server> "curl -s '127.0.0.1:8888/latency?days=30'"
+```
+
+The round trips are the kernel's (`ss`, as for `/ping`), one line a player a
+minute, so there are none on macOS. They're to choose where the server should
+stand: compare the medians with those of a machine elsewhere.
+
+**What is stored:** player nicknames and MACs in all three, IP addresses in the
+log's `login` lines, and the Discord names links log. The files are in
+`records/` in the `StateDirectory` (`RECORDS_DIR` elsewhere; without either
+nothing is kept), readable by the service's user only:
+`log-<day>.jsonl`, `latency-<day>.jsonl` and `players-<day>.json`. A day's
+files are deleted after 30 days (`KEEP_DAYS`), and one stops growing at 32 MB.
+None of it is on the public status port. The dashboard's hostname carries the
+stats port, so whoever Cloudflare Access lets in can read it all.
+
+Across a deploy one process writes at a time: the old release stops writing and
+hands over what it hadn't written, and the day so far, with the connections.
+Writes go out once a second, so a crash loses the last second of them; the
+journal has those lines.
 
 ## Playing on it
 
@@ -456,16 +504,21 @@ need no sudo), a line for each step a player takes getting online:
   server translates ports between players whose offsets differ, so a player
   on 0 and one on PPSSPP's default 10000 still reach each other.
 - `join <MAC> ... POKKE`: Online came on in the village (a hall is `HALL..`).
-- `relay <MAC>: first socket`: PPSSPP's relay is on. A player with no such
-  line (`relay sockets 0` when they leave) has it off, so no ghost or link
-  packet reaches the server.
+- `relay <MAC>: first socket`: PPSSPP's relay is on.
+- `no relay <MAC> "<nickname>": N s in <group> with no relay socket`: it's off,
+  or port 27313 is blocked on their network, so no ghost or link packet
+  reaches the server.
 - `took over from <release>: N connections, M hunters, in T ms`: a deploy or
   reload, and how long players' pause was.
 - `went on from the saved state: pacts, souls, linker`: a plain start that
   found `state.bin` young enough; `state ... passed over: why` when it
   wasn't one this release can read.
-- `logout <MAC> after N s: <reason>; group, relay sockets, hunter`, and
-  `relay from ... dropped` / `control from ... dropped before login`: why a
+- `logout <MAC> after N s: <reason>; group, relay sockets, hunter`: the reason
+  tells PPSSPP closing the connection from a reset, a network that timed out,
+  one that stopped reading, silence and the server stopping. With no group it
+  says how far they got: `group none (never joined; 2 scans, the last 4 s
+before)`, or `none (left POKKE 4 s before; ...)`.
+- `relay from ... dropped` / `control from ... dropped before login`: why a
   connection ended.
 - `link asked by "<Discord name>"`, then `enter <MAC>: linked`, `no link
 waits` (wrong sequence) or `locked out`, or `link ... expired, never
@@ -486,8 +539,8 @@ A Cloudflare Tunnel puts the dashboard at `https://adhoc-dash.vallode.com`
 without opening a port: `cloudflared` on the server connects out to
 Cloudflare and carries requests back to `127.0.0.1:8888`. Cloudflare Access
 stands in front, so only the emails you list get past its login (a code
-mailed to them, or GitHub). The dashboard, `/events`, `/stats` and `/log` all
-go through it; nothing changes on the server, and the SSH tunnel still works.
+mailed to them, or GitHub). The dashboard, `/events`, `/stats` and the records
+all go through it; nothing changes on the server, and the SSH tunnel still works.
 Free on Cloudflare's Zero Trust plan, up to 50 people.
 
 1. In the Cloudflare dashboard, Zero Trust › Networks › Tunnels › Create a

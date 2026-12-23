@@ -10,7 +10,16 @@ import { EventQuests } from "../src/events.js";
 import type { HubOptions } from "../src/hub.js";
 import { STATE_VERSION } from "../src/handover.js";
 import { ELIGIBLE, Pacts } from "../src/pacts.js";
-import { startServer, type Server } from "../src/server.js";
+import type { TcpInfo } from "../src/ping.js";
+import { peerKey } from "../src/ping.js";
+import {
+  askedDays,
+  DEFAULT_RELAY_HELP,
+  DEFAULT_WELCOME,
+  endReason,
+  startServer,
+  type Server,
+} from "../src/server.js";
 import type { Written } from "../src/state-file.js";
 
 function connect(port: number): Promise<net.Socket> {
@@ -296,4 +305,171 @@ test("a plain start goes on from the saved state, and closing saves it again", a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// What's kept on disk (records.ts), and what the stats port gives of it.
+
+function recorded(dir: string, more: Partial<Parameters<typeof startServer>[0]> = {}) {
+  return startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
+    ...{ statusPort: 0, flushMs: 0, recordsDir: dir },
+    ...more,
+  });
+}
+const ask = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`);
+async function until(what: string, ok: () => boolean | Promise<boolean>) {
+  for (const end = Date.now() + 5000; !(await ok());) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test("the log, round trips and the day's players are on disk, on the stats port and not the public one", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sockets: net.Socket[] = [];
+  const tcpInfo = async () => {
+    const info = new Map<string, TcpInfo>();
+    for (const s of sockets)
+      if (!s.destroyed)
+        info.set(peerKey(s.localAddress!, s.localPort!), {
+          ...{ rtt: 120, rttVar: 4, minRtt: 100, segsOut: 10, retrans: 1 },
+        });
+    return info;
+  };
+  let server = await recorded(dir, { tcpInfo, latencyMs: 20 });
+  const p1 = await player(server, 1);
+  const p2 = await player(server, 2);
+  sockets.push(p1.ctl, p1.po, p2.ctl, p2.po);
+  const { statsPort, statusPort } = server;
+  const json = async (path: string) => (await ask(statsPort, path)).json() as Promise<any>;
+  await until("the round trips", async () => (await json("/latency")).players.length === 2);
+  assert.equal((await json("/latency?days=1")).medianMs, 120);
+  const lines = await json("/latency?q=02:00:00:00:00:01");
+  assert.ok(lines.length >= 1 && lines.every((l: any) => l.mac === "020000000001"));
+  assert.equal(lines[0].ip ?? lines[0].address, undefined);
+
+  p2.ctl.resetAndDestroy();
+  await until("the logout", () => server.book.list().some((l) => l.text.startsWith("logout")));
+  const logout = await (await ask(statsPort, "/log?days=1&q=logout")).text();
+  assert.match(
+    logout,
+    /^\S+Z logout 020000000002 "P2" .*: connection reset \(ECONNRESET\); group POKKE/,
+  );
+  const logins = await json("/log?days=1&q=login&format=json");
+  assert.deepEqual(
+    logins.map((l: any) => l.text.slice(0, 18)),
+    ["login 020000000001", "login 020000000002"],
+  );
+  assert.equal((await json("/log?days=1&q=login&format=json&limit=1")).length, 1);
+  assert.deepEqual(await json("/log?day=2020-01-01&format=json"), []);
+  assert.equal(await (await ask(statsPort, "/log?days=1&level=error")).text(), "");
+  for (const bad of ["/log?days=0", "/latency?days=31", "/days?day=today"])
+    assert.equal((await ask(statsPort, bad)).status, 400, bad);
+  for (const path of ["/log?days=1", "/latency", "/days"])
+    assert.equal((await ask(statusPort, path)).status, 404, `${path} on the public port`);
+
+  const [today] = await json("/days");
+  assert.equal(today.players, 2);
+  assert.equal(today.logins, 2);
+  p1.ctl.destroy();
+  p1.po.destroy();
+  p2.po.destroy();
+  await server.close();
+
+  // A restart goes on from the day's file, and the log's.
+  server = await recorded(dir);
+  try {
+    const { day } = today;
+    const again = (await (await ask(server.statsPort, `/days?day=${day}`)).json()) as any;
+    assert.equal(again.logins, 2);
+    assert.equal(again.who["020000000001"].name, "P1");
+    const log = await (await ask(server.statsPort, "/log?days=2&q=login")).text();
+    assert.equal(log.trim().split("\n").length, 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a server stopping, a player leaving and one that stopped reading are told apart in the log", async () => {
+  const lines: string[] = [];
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", flushMs: 0 },
+    log: (l) => lines.push(l),
+  });
+  const logout = (n: number) => lines.find((l) => l.startsWith(`logout 02000000000${n}`));
+  const [a, b, c] = [await player(server, 1), await player(server, 2), await player(server, 3)];
+  a.ctl.end();
+  await until("the player's end", () => logout(1) !== undefined);
+  assert.match(logout(1)!, /: closed by the player;/);
+  // C reads nothing while B chats at them, past what the kernel and the server hold for it.
+  c.ctl.pause();
+  const crowd = Buffer.alloc(9);
+  crowd[0] = 2;
+  crowd.write("POKKE", 1);
+  const hubLink = [...(server.hub as any).conns.values()].find(
+    (x: any) => x.kind === "ctl" && x.mac.endsWith("3"),
+  ).link;
+  while (!logout(3)) {
+    hubLink.send(Buffer.alloc(1 << 18));
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.match(logout(3)!, /: stopped reading;/);
+  await server.close();
+  assert.match(logout(2)!, /: the server stopped;/);
+  for (const p of [a, b, c]) (p.ctl.destroy(), p.po.destroy());
+});
+
+test("with no folder for records, /latency and /days aren't there and /log is the memory's", async () => {
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
+    flushMs: 0,
+  });
+  try {
+    for (const path of ["/latency", "/days"])
+      assert.equal((await ask(server.statsPort, path)).status, 404);
+    assert.equal((await ask(server.statsPort, "/log?days=1")).status, 200);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a failure reading the records fails the request alone", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const server = await recorded(join(dir, "records"));
+  try {
+    // A folder where a day's file goes can't be read as one.
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(join(dir, "records", "latency-2026-01-01.jsonl"));
+    assert.equal((await ask(server.statsPort, "/latency?day=2026-01-01")).status, 500);
+    assert.equal(server.hub.totals.errors, 1);
+    assert.equal((await ask(server.statsPort, "/stats")).status, 200);
+  } finally {
+    await server.close();
+  }
+});
+
+test("why a socket ended, from its error", () => {
+  const error = (code?: string) => Object.assign(new Error("odd"), { code });
+  assert.equal(endReason(undefined), undefined);
+  assert.equal(endReason(error("ECONNRESET")), "connection reset (ECONNRESET)");
+  assert.equal(endReason(error("ETIMEDOUT")), "connection timed out (ETIMEDOUT)");
+  assert.equal(endReason(error("EPIPE")), "connection error (EPIPE)");
+  assert.equal(endReason(error()), "connection error (odd)");
+});
+
+test("askedDays: one day, or the last n, up to those kept", () => {
+  const now = Date.UTC(2026, 11, 23);
+  const days = (search: string) => askedDays(new URLSearchParams(search), now);
+  assert.deepEqual(days("day=2026-12-01"), ["2026-12-01"]);
+  assert.deepEqual(days("days=2"), ["2026-12-22", "2026-12-23"]);
+  assert.equal(days("")!.length, 30);
+  for (const bad of ["day=../x", "days=0", "days=31", "days=1.5", "days=x"])
+    assert.equal(days(bad), undefined, bad);
+});
+
+test("the server's chat lines fit in one", () => {
+  for (const line of [DEFAULT_WELCOME, DEFAULT_RELAY_HELP])
+    assert.ok(Buffer.byteLength(line) <= 63, line);
 });
