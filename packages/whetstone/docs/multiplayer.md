@@ -47,8 +47,9 @@ hunter, which in an online hall broke another hunter's model
   so the beacon, sent last, is first in the list.
 - **The row.** Online is OFF at each boot. ON shows JOINING until the village's
   group is joined. A scan without the beacon shows REFUSED, with help saying
-  to pick `adhoc.vallode.com` with relay mode on, until the row is set again.
-  A failed bring-up, scan or join shows RETRYING, with the same help, and
+  to close the game, pick `adhoc.vallode.com` and set packet relay to Yes,
+  until the row is set again.
+  A failed bring-up, scan or join shows RETRYING, with the same settings, and
   tries again by itself, the row still on: 5 seconds after the first failure,
   then twice as long after each one that follows, up to a minute
   (`RETRY_FIRST`, `RETRY_MOST`), and from 5 seconds again once it's on. So a

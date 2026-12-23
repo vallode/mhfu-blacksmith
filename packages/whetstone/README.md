@@ -317,7 +317,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Uncharted perks](docs/guild-perks-uncharted.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen; Poogie follows
-- [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
+- [Smithy](docs/smithy.md): Improve pips; Weapon tree; Wishlist; New gear; Decoration names; Merchant sells more gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Farm upgrades; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
 - [The Item Box](docs/item-box.md): Put all
 - [Flutes](docs/flutes.md): The Flute calls monsters; what the game's flutes do

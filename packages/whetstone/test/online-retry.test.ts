@@ -134,6 +134,13 @@ function ghosts() {
   };
 }
 
+/** The help's window: six lines of 26 letters. */
+function fits(help: string) {
+  const lines = help.split("\n");
+  assert.ok(lines.length <= 6, help);
+  for (const line of lines) assert.ok(line.length <= 26, line);
+}
+
 test("a failure keeps Online on and tries again, waiting twice as long each time, up to a minute", () => {
   const g = ghosts();
   g.set(1);
@@ -147,6 +154,8 @@ test("a failure keeps Online on and tries again, waiting twice as long each time
   );
   assert.equal(g.want(), 1);
   assert.deepEqual(g.row(), { on: true, value: "RETRYING" });
+  fits(g.help());
+  assert.match(g.help(), /game closed, set\npacket relay to Yes/);
 });
 
 test("the server back, it's on; a failure after that waits the first wait again", () => {
@@ -179,6 +188,8 @@ test("another ad hoc server (no beacon) is REFUSED, and waits for the player", (
   assert.equal(g.want(), 0);
   assert.equal(g.net(), NET_OFF);
   assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
+  fits(g.help());
+  assert.match(g.help(), /Close\nthe game[^]*packet relay to Yes/);
   assert.equal(g.untilBegin(4 * RETRY_MOST), Infinity, "never tries again by itself");
 });
 
@@ -246,6 +257,7 @@ test("on, but the server never answers: NO RELAY, with what to set, until it doe
   g.frames(1);
   assert.equal(g.noRelay(), true);
   assert.deepEqual(g.row(), { on: true, value: "NO RELAY" });
+  fits(g.help());
   assert.match(g.help(), /packet\nrelay to Yes/);
   assert.equal(g.net(), NET_ON, "it stays on: the relay may come yet");
   g.alive();
@@ -273,7 +285,5 @@ test("the Online row's help fits its window: six lines of 26 letters", () => {
   g.set(1);
   g.frames(10 + SILENT);
   g.row();
-  const lines = g.help().split("\n");
-  assert.ok(lines.length <= 6);
-  for (const line of lines) assert.ok(line.length <= 26, line);
+  fits(g.help());
 });

@@ -376,6 +376,8 @@ enum {
 #define SAVE_EQUIPMENT 0x548       /* the equipment box: EQUIPMENT_SLOTS of EQUIPMENT_BYTES */
 #define SAVE_ITEM_BOX 0x3428       /* the item box: ITEM_BOX_SLOTS of { u16 item, u16 amount } */
 #define SAVE_POUCH 0x43c8
+/* the pouch a quest uses, copied from SAVE_POUCH and back; with pouch-slots.c in, rf_pouch_live's instead */
+#define SAVE_LIVE_POUCH 0x6aea6
 /* EQUIPPED_PIECES equipment box slots, the weapon's first; 0xFFFF for none */
 #define SAVE_EQUIPPED 0x44c0
 #define SAVE_CAPTURED 0x44cc

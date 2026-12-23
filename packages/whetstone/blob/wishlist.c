@@ -138,6 +138,7 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define ROWS_Y 50
 #define ROW_H 16
 #define VIEW_ROWS 11
+#define USED_BY_ROWS 7 /* above the total; the last says how many more there are when they don't fit */
 #define HELP_Y 258
 #define ICON 16
 #define PIP 3
@@ -155,7 +156,6 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define RW_STATE_SWAP 3
 
 /* Quest HUD toast timing and placement (clear of both nameplates and post-slay "[START] End Quest"). */
-#define SAVE_LIVE_POUCH 0x6aea6
 #define TOAST_FRAMES 150
 #define TOAST_X 8
 #define TOAST_Y 196
@@ -905,8 +905,10 @@ static void draw_mats_left(u8 *h, u32 shown) {
   y += 15;
 
   const u32 n = entry_count();
-  u32 shown_uses = 0;
-  for (u32 i = 0; i < n && shown_uses < 5; i++) {
+  u32 uses = 0, shown_uses = 0;
+  for (u32 i = 0; i < n; i++) uses += (mat->used_mask >> i) & 1;
+  const u32 fit = uses > USED_BY_ROWS ? USED_BY_ROWS - 1 : uses;
+  for (u32 i = 0; i < n && shown_uses < fit; i++) {
     if (!((mat->used_mask >> i) & 1)) continue;
     draw_entry_icon(h, i, LEFT_X + 8, y - 1);
     reset_line();
@@ -918,6 +920,13 @@ static void draw_mats_left(u8 *h, u32 shown) {
     print_right(LEFT_X + LEFT_W - 10, y, YELLOW, SMALL);
     y += 17;
     shown_uses++;
+  }
+  if (uses > fit) {
+    reset_line();
+    put("+");
+    put_num(uses - fit);
+    put(" more");
+    print_at(LEFT_X + 26, y, GREY, SMALL);
   }
 
   /* Total zenny needed at bottom of left panel. */

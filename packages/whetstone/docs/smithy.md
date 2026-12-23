@@ -241,7 +241,8 @@ across the whole wishlist, in town and on hunts.
   quantity from 1 to 9 or switches a weapon between Improve and Create; SELECT
   removes the entry). L and R switch to **Materials**, which aggregates every
   material across all wishlisted entries (short materials first, SELECT hides
-  met materials), lists which entries need the highlighted material, and totals
+  met materials), lists which entries need the highlighted material (seven at most, or six and
+  how many more), and totals
   the zenny needed.
 - **Auto-clear on craft:** crafting a wishlisted weapon or armor piece removes
   it from the wishlist; crafting a decoration decrements its wanted count and

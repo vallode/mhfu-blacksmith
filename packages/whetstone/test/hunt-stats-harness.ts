@@ -76,7 +76,7 @@ const NET = {
 };
 const WOULD_BLOCK = 0x80410709;
 export const PACKET_BYTES = 164;
-export const CREDIT_BYTES = 436;
+export const CREDIT_BYTES = 444;
 /** Another hunter's unit, online. */
 export const PEER = 0x09a52000;
 

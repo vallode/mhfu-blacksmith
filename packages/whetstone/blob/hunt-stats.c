@@ -109,6 +109,11 @@ struct credit {
 };
 static struct credit given[COLUMNS]; /* by the hunter's column */
 static struct credit got[COLUMNS];   /* the last heard, by the sender's */
+/* Which of a sender's credits that was: the count they're totals of, the one before it, and its number. */
+static struct {
+  u32 since, past, nth;
+} heard[COLUMNS];
+static u32 since; /* `frames` as this count started */
 /* The large monsters each other disc says it runs, a bit a place in the monster manager, and when. */
 static struct {
   u32 runs, at;
@@ -140,6 +145,8 @@ static void restart(void) {
   rf_zero(columns, sizeof columns);
   rf_zero(given, sizeof given);
   rf_zero(got, sizeof got);
+  rf_zero(heard, sizeof heard);
+  since = frames;
   rf_zero(told, sizeof told);
   rf_zero(watches, sizeof watches);
   rf_zero(&quest, sizeof quest);
@@ -555,6 +562,8 @@ struct packet {
 struct credits {
   struct head head;
   u32 runs;                  /* the large monsters the sender runs, as place_bit's */
+  u32 since;                 /* the sender's: another once it has started over */
+  u32 nth;                   /* rises with each one said */
   struct credit to[COLUMNS]; /* `given` */
 };
 
@@ -596,11 +605,18 @@ static u32 running(void) {
 static void hear_credits(const struct credits *in) {
   const s32 n = sender(&in->head);
   if (n < 0) return;
+  struct credit *before = &got[n];
+  if (in->since != heard[n].since) {
+    if (in->since == heard[n].past) return; /* late, from before it started over */
+    heard[n].past = heard[n].since, heard[n].since = in->since;
+    rf_zero(before, sizeof *before);
+  } else if (in->nth <= heard[n].nth) {
+    return; /* late, or a copy */
+  }
+  heard[n].nth = in->nth;
   told[n].runs = in->runs, told[n].at = frames;
   const struct credit *now = &in->to[own()];
-  struct credit *before = &got[n];
   u32 *v = columns[own()].v;
-  if (now->v[S_HITS] < before->v[S_HITS]) rf_zero(before, sizeof *before); /* it has started over */
   for (u32 k = 0; k < HIT_STATS; k++) {
     if (k == S_BEST) most(&v[k], now->v[k]);
     else v[k] += now->v[k] - before->v[k];
@@ -636,6 +652,8 @@ static void net(void) {
   const u32 runs = running();
   if (!(frames % SECOND) || runs != also.runs) {
     also.runs = runs;
+    also.since = since;
+    also.nth++;
     address(&also.head, CREDIT_MAGIC);
     for (u32 k = 0; k < COLUMNS; k++) copy_credit(&also.to[k], &given[k]);
     rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &also, sizeof also);
