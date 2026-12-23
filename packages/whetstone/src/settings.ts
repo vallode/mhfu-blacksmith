@@ -1049,6 +1049,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "smithy.wishlist",
+    section: "Smithy menus",
+    label: "Wishlist",
+    help: "Pin up to 32 weapons, armor pieces and decorations with START at the smithy, sort and filter wishlisted gear in its lists, and check per-item or combined materials from the smithy or page 3 of the START menu. On a hunt, picking up a needed material shows a brief toast and the Quest Reward screen marks needed drops with a gold star.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.newGear",
     section: "Smithy menus",
     label: "New gear",
