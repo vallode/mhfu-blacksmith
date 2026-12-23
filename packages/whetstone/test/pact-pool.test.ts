@@ -428,6 +428,34 @@ test("the pool's pieces for a slaying of small monsters stop short of the rank's
   assert.ok(!tied(false).includes(4), "a hunt at those stars has the top's alone");
 });
 
+test("a jackpot on a slaying of small monsters pays its item, never a piece", () => {
+  const SMALL = 63;
+  const blade = { ...POOL[0]![3]![0]!, id: 41, name: "High Blade", rarity: 4, materials: [202] };
+  const pool: PactPool = [[...POOL[0]!.slice(0, 3), [blade]], POOL[1]!, POOL[2]!];
+  // The stars pay rarity 1 or 2, the rank's last 5: the jackpot's are 3 and 4.
+  const levels = Buffer.alloc(3 * 16, 1 | (2 << 4));
+  levels[15] = 5 | (5 << 4);
+  /** What the jackpots of 300 windows pay on a slaying of `target`. */
+  const count = (target: number) => {
+    const q = quest(pool, [LARGE], levels);
+    q.perks(PERK.fate);
+    const seen = { piece: 0, item: 0 };
+    for (let n = 1; n <= 300; n++) {
+      q.setUpQuest(90000 + n);
+      slay(q, target);
+      q.settle();
+      const jack = offers(q.frame()).find((o) => JACKPOT.test(o.penalty));
+      if (/^High Blade/.test(jack?.reward ?? "")) seen.piece++;
+      if (/ x\d+ \+\d+z$/.test(jack?.reward ?? "")) seen.item++;
+    }
+    return seen;
+  };
+  const small = count(SMALL);
+  assert.ok(small.piece === 0 && small.item > 100, JSON.stringify(small));
+  const large = count(LARGE);
+  assert.ok(large.piece > 30, `a slaying of the large monster is a hunt: ${JSON.stringify(large)}`);
+});
+
 test("a piece made from the hunted monster's own parts comes up over twice as often as one from the rest", () => {
   const piece = (id: number, name: string, material: number) => ({
     ...POOL[0]![3]![0]!,

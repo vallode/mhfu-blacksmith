@@ -269,6 +269,11 @@ const scenarios: Record<string, Scenario> = {
       ["broadcast MAC", (c) => c.send(login(BROADCAST, "P6"))],
       ["zero MAC", (c) => c.send(login(Buffer.alloc(6), "P7"))],
       ["lowercase product", (c) => c.send(login(mac(8, 6), "P8", "ules01213"))],
+      ["leave with no group", (c) => c.send(login(mac(10, 6), "P10"), op(3), op(3))],
+      [
+        "leave twice, then join",
+        (c) => c.send(login(mac(11, 6), "P11"), join("LEFT"), op(3), op(3), join("BACK")),
+      ],
       ["short product", (c) => c.send(login(mac(9, 6), "P9", "ABC"))],
     ];
     for (const [label, run] of cases) {

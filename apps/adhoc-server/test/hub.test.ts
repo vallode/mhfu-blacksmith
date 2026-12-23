@@ -1743,3 +1743,222 @@ test("a caught error is logged at level error", () => {
   assert.equal(lines[0]![1], "error");
   assert.match(lines[0]![0], /^http \/x: error: Error: boom/);
 });
+
+// Players with no relay (Hub.checkRelay).
+
+/** What Server said to a control connection since the last call. */
+function serverSaid(link: FakeLink): string[] {
+  const bytes = Buffer.from(link.take());
+  const out: string[] = [];
+  for (let at = 0; (at = bytes.indexOf("Server\0", at)) >= 0; at += 7)
+    out.push(bytes.toString("latin1", at - 64, at).replace(/\0+$/, ""));
+  return out;
+}
+
+/** A hub on a clock, swept each second as server.ts does. */
+function sweptHub(more: Partial<ConstructorParameters<typeof Hub>[0]> = {}) {
+  let now = 1_000_000;
+  const lines: string[] = [];
+  const hub = new Hub({
+    ...{ flushMs: 0, now: () => now, log: (l: string) => lines.push(l), relayHelp: "Relay?" },
+    ...more,
+  });
+  const pass = (seconds: number, ...alive: FakeLink[]) => {
+    for (let k = 0; k < seconds; k++) {
+      now += 1000;
+      for (const link of alive) hub.data(link, Uint8Array.of(OPCODE_PING));
+      hub.sweep();
+    }
+  };
+  const enter = (n: number, group?: string, product = "WHST00002") => {
+    const ctl = new FakeLink();
+    hub.open("ctl", ctl);
+    hub.data(ctl, login(mac(n), `P${n}`, product));
+    if (group) hub.data(ctl, connect(group));
+    return ctl;
+  };
+  const relay = (n: number) => {
+    const po = new FakeLink();
+    hub.open("po", po);
+    hub.data(po, init(INIT_PDP, mac(n), 20100));
+    return po;
+  };
+  const warned = () => lines.filter((l) => l.startsWith("no relay "));
+  return { hub, pass, enter, relay, lines, warned, now: () => now };
+}
+
+test("no relay: said and logged once, 10 s after joining, and flagged until a relay socket opens", () => {
+  const h = sweptHub();
+  const ctl = h.enter(1, "POKKE");
+  h.pass(9, ctl);
+  assert.deepEqual(serverSaid(ctl), []);
+  assert.deepEqual(h.warned(), []);
+  assert.equal(h.hub.stats().clients["020000000001"]!.noRelay, false);
+  assert.equal(h.hub.online()[0]!.noRelay, false);
+  h.pass(1, ctl);
+  assert.deepEqual(serverSaid(ctl), ["Relay?"]);
+  assert.equal(h.warned().length, 1);
+  assert.match(h.warned()[0]!, /^no relay 020000000001 "P1": 10 s in POKKE /);
+  assert.equal(h.hub.stats().clients["020000000001"]!.noRelay, true);
+  assert.deepEqual(h.hub.online(), [
+    { mac: "020000000001", name: "P1", relay: false, noRelay: true },
+  ]);
+  h.pass(60, ctl);
+  assert.deepEqual(serverSaid(ctl), []);
+  assert.equal(h.warned().length, 1);
+  h.relay(1);
+  assert.equal(h.hub.stats().clients["020000000001"]!.noRelay, false);
+  assert.deepEqual(h.hub.online(), [
+    { mac: "020000000001", name: "P1", relay: true, noRelay: false },
+  ]);
+});
+
+test("no relay: not for a player with a relay socket, or one who closed it, or in no group", () => {
+  const h = sweptHub();
+  const [a, b, c] = [h.enter(1, "POKKE"), h.enter(2, "POKKE"), h.enter(3)];
+  h.relay(1);
+  h.hub.closed(h.relay(2));
+  h.pass(30, a, b, c);
+  assert.deepEqual(h.warned(), []);
+  assert.deepEqual(serverSaid(c), []);
+  // Logged in long ago, but the 10 s are from joining.
+  h.hub.data(c, connect("POKKE"));
+  h.pass(9, c);
+  assert.deepEqual(h.warned(), []);
+  h.pass(1, c);
+  assert.equal(h.warned().length, 1);
+});
+
+test("no relay: a relay socket left from the login before counts", () => {
+  const h = sweptHub();
+  const first = h.enter(1, "POKKE");
+  h.relay(1);
+  h.hub.closed(first);
+  const again = h.enter(1, "POKKE");
+  h.pass(20, again);
+  assert.deepEqual(h.warned(), []);
+});
+
+test("no relay: logged each login but said at most once an hour, and again after the relay worked", () => {
+  const h = sweptHub();
+  const visit = () => {
+    const ctl = h.enter(1, "POKKE");
+    h.pass(10, ctl);
+    const said = serverSaid(ctl).length;
+    h.hub.data(ctl, Uint8Array.of(OPCODE_DISCONNECT));
+    h.hub.closed(ctl);
+    return said;
+  };
+  assert.deepEqual([visit(), visit()], [1, 0]);
+  assert.equal(h.warned().length, 2);
+  h.pass(3580);
+  assert.equal(visit(), 1, "an hour on");
+  const ctl = h.enter(1, "POKKE");
+  const po = h.relay(1);
+  h.hub.closed(po);
+  h.hub.closed(ctl);
+  assert.equal(visit(), 1, "it worked in between: news again");
+});
+
+test("no relay: a disc that isn't Whetstone's, or no line set, is logged only", () => {
+  const stock = sweptHub();
+  const ctl = stock.enter(1, "POKKE", "ULES01213");
+  stock.pass(10, ctl);
+  assert.equal(stock.warned().length, 1);
+  assert.deepEqual(serverSaid(ctl), []);
+  const quiet = sweptHub({ relayHelp: undefined, log: undefined });
+  const other = quiet.enter(1, "POKKE");
+  quiet.pass(10, other);
+  assert.equal(quiet.hub.online()[0]!.noRelay, true);
+  assert.deepEqual(serverSaid(other), []);
+});
+
+test("no relay: players told over an hour ago are forgotten once there are many", () => {
+  const h = sweptHub({ limits: { conns: 1e6, perIp: 1e6, perMac: 20 } });
+  const crowd = (from: number, n: number) => {
+    for (let k = from; k < from + n; k++) {
+      const ctl = new FakeLink();
+      h.hub.open("ctl", ctl);
+      h.hub.data(ctl, login(Uint8Array.of(2, 1, 0, 0, k >> 8, k & 255), "X", "WHST00002"));
+      h.hub.data(ctl, connect("POKKE"));
+    }
+  };
+  crowd(0, 1024);
+  h.pass(10);
+  h.pass(3600); // they've gone quiet and been dropped meanwhile
+  crowd(2000, 1);
+  h.pass(10);
+  assert.equal(h.hub.handOver().state.relayHelped!.size, 1);
+});
+
+test("no relay: the next process doesn't say it again, and counts from joining where the state says", () => {
+  const h = sweptHub();
+  h.enter(1, "POKKE");
+  h.pass(10);
+  h.enter(2, "POKKE");
+  h.pass(5);
+  const { state } = h.hub.handOver();
+  // Player 2's join time is one an older release's state lacks.
+  const older = state.conns.find((c) => c.mac === "020000000002")!;
+  delete (older as { groupAt?: number }).groupAt;
+  const lines: string[] = [];
+  let now = h.now();
+  const hub = new Hub({
+    ...{ flushMs: 0, now: () => now, log: (l: string) => lines.push(l), relayHelp: "Relay?" },
+  });
+  const links = state.conns.map(() => new FakeLink());
+  hub.takeOver(state, links);
+  now += 9000;
+  hub.sweep();
+  assert.deepEqual(lines, []);
+  now += 1000;
+  hub.sweep();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /^no relay 020000000002/);
+  assert.deepEqual(
+    links.map((l) => serverSaid(l).length),
+    [0, 1],
+  );
+});
+
+test("a leave with no group is let be, as the stock relay's server does, and the login goes on", () => {
+  const h = sweptHub();
+  const ctl = h.enter(1, "POKKE");
+  h.hub.data(ctl, Uint8Array.of(OPCODE_DISCONNECT, OPCODE_DISCONNECT));
+  assert.equal(ctl.closedWith, undefined);
+  assert.equal(h.hub.counts().hunters, 1);
+  h.hub.data(ctl, connect("MHP2Q000"));
+  assert.deepEqual(h.hub.counts().halls, [{ hall: 1, hunters: 1 }]);
+});
+
+test("log: a logout in no group says how far the player got", () => {
+  const h = sweptHub();
+  const end = (...steps: Uint8Array[]) => {
+    const ctl = h.enter(1);
+    for (const step of steps) {
+      h.hub.data(ctl, step);
+      h.pass(2, ctl);
+    }
+    h.hub.closed(ctl);
+    return /group (.*), relay sockets/.exec(h.lines.at(-1)!)![1];
+  };
+  const [scan, leave] = [Uint8Array.of(OPCODE_SCAN), Uint8Array.of(OPCODE_DISCONNECT)];
+  assert.equal(end(), "none (never joined; no scan)");
+  assert.equal(end(scan), "none (never joined; 1 scan 2 s before)");
+  assert.equal(end(scan, scan), "none (never joined; 2 scans, the last 2 s before)");
+  assert.equal(
+    end(scan, connect("POKKE"), leave, leave),
+    "none (left POKKE 4 s before; 1 scan 8 s before; left with no group 1x)",
+  );
+  assert.equal(end(connect("POKKE")), "POKKE");
+});
+
+test("each login is counted for the day, by MAC and nickname", () => {
+  const logins: string[][] = [];
+  const hub = new Hub({ flushMs: 0, days: { login: (...who) => logins.push(who) } });
+  logIn(hub, 1, 2);
+  assert.deepEqual(logins, [
+    ["020000000001", "P1"],
+    ["020000000002", "P2"],
+  ]);
+});

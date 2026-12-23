@@ -140,9 +140,13 @@ export function summarise(
     ms: round(busiest.rtt),
     jitterMs: round(busiest.rttVar),
     lowMs: round(low),
-    resent: segs ? Math.round((again / segs) * 10000) / 10000 : 0,
+    resent: resentShare(again, segs),
   };
 }
+
+/** The share of segments sent again, to a hundredth of a percent. */
+export const resentShare = (again: number, sent: number) =>
+  sent ? Math.round((again / sent) * 10_000) / 10_000 : 0;
 
 export interface PingParts {
   /** The account's linked hunters (link.ts's Linker.hunters). */

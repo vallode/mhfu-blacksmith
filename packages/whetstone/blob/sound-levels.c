@@ -15,6 +15,10 @@
  * as silent (the player takes it for 0), but still says what it is without
  * the level, so whatever the game starts or fades meanwhile comes back as it
  * should be. The save's byte stays the game's own 0.
+ *
+ * A villager's voice has a reverb of its own, which the game adds past the
+ * level: turned down, the voice was mostly its echo. So the cue the game looks
+ * up for a sound comes back with that reverb at the effects' level too.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -25,6 +29,7 @@ extern const u8 rf_level_effects[];   /* set(sound, level): the sound effects' *
 extern const u8 rf_level_volume[];    /* volume(sound, channel, volume): of what plays, at its level */
 extern u8 *const rf_level_sound[];    /* the global holding the sound object */
 extern u8 *const rf_level_channels[]; /* the global holding the music's channels */
+extern const u8 rf_level_cue[];       /* cue(bank, id): a sound's record */
 /* The menus' sound (src/patches/menu-pages.ts; weak: without it, a silent change). */
 __attribute__((weak)) extern const u8 rf_menu_sound[];
 __attribute__((weak)) extern u8 *const rf_menu_sound_object[];
@@ -48,7 +53,8 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 static u8 *game; /* the save */
 
-#define MUSIC_LEVEL 0x5623d4 /* the sound object's, an s32 */
+#define EFFECTS_LEVEL 0x5623d0 /* the sound object's, s32s */
+#define MUSIC_LEVEL 0x5623d4
 #define MUTED (-MOST)
 
 /*
@@ -125,6 +131,28 @@ static void mute(u8 *arg) {
   if (!*now) *now = MUTED;
 }
 
+#define CUE_WORDS 8
+#define CUE_REVERB 0x1e /* s16: added to what the caller of the sound asks for */
+
+/* A sound's cue, its own reverb at the effects' level. The game is done with one before it asks for the next. */
+static void cue(u8 *arg) {
+  static u32 scaled[CUE_WORDS];
+  struct rf_menu *call = (struct rf_menu *)arg;
+  if (call->handled || call->game != rf_level_cue) return;
+  const u8 *sound = *rf_level_sound;
+  if (!rf_in_ram_words(sound)) return;
+  const s32 now = *(const s32 *)(sound + EFFECTS_LEVEL);
+  if (now < 0 || now >= MOST) return;
+  const u32 *found = ((const u32 *(*)(u32, u32))rf_level_cue)(call->args[0], call->args[1]);
+  call->handled = 1;
+  call->result = (s32)found;
+  if (!found || !*(const s16 *)((const u8 *)found + CUE_REVERB)) return;
+  for (u32 k = 0; k < CUE_WORDS; k++) scaled[k] = found[k];
+  s16 *reverb = (s16 *)((u8 *)scaled + CUE_REVERB);
+  *reverb = (s16)(*reverb * now / MOST);
+  call->result = (s32)scaled;
+}
+
 static u32 music(void) { return level(OPTION_MUSIC); }
 static void set_music(u32 now) { change(OPTION_MUSIC, rf_level_music, 0, now, now ? (s32)now : MUTED); }
 
@@ -163,6 +191,7 @@ void rf_sound_levels_init(u32 reason, u8 *save) {
   game = save;
   kept[0].level = kept[1].level = MOST + 1;
   rf_on(RF_HOOK_PAD, mute);
+  rf_on(RF_HOOK_MENU, cue);
   if (!rf_add_setting) return;
   rf_add_setting(&music_setting);
   rf_add_setting(&effects_setting);

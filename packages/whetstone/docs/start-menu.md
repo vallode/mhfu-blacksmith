@@ -75,6 +75,10 @@ object's music level is -7, not 0: just as silent, but the volumes the game sets
 meanwhile keep what they are, so a track that starts or fades at OFF comes back
 right.
 
+The villagers' voices have a reverb of their own, which the game adds past the
+level, from the title's FX LEVEL too: at a low level they were mostly echo. It
+goes down with the level now, and at 7 nothing changes.
+
 ## START menu pages
 
 Both START menus have a third page of entries features add (`rf_add_entry`,

@@ -571,7 +571,7 @@ export const CALL_ORDER = [
   lastPlayed,
   // empty-comrade.c knows its calls by their sites.
   emptyComrade,
-  // No calls.
+  // sound-levels.c knows its call by its target.
   soundLevels,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 

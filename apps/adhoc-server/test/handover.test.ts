@@ -23,13 +23,17 @@ import { ghostPacket, statePacket } from "../src/ghost.js";
 import { type PartStates, type Parts, STATE_VERSION, type ServerState } from "../src/handover.js";
 import { Hub, type Link } from "../src/hub.js";
 import { Linker, MemoryStore, packet } from "../src/link.js";
+import { Days } from "../src/days.js";
+import { Latency } from "../src/latency.js";
 import { Monitor } from "../src/monitor.js";
 import { PACT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
 import { BEACON_BSSID, HUB_MAC } from "../src/protocol.js";
+import { Records } from "../src/records.js";
 import { Releases } from "../src/releases.js";
 import { LogBook } from "../src/logbook.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { StatsStore, Tracker } from "../src/stats.js";
+import { until } from "./until.js";
 
 // Packets, as PPSSPP sends them.
 
@@ -377,11 +381,13 @@ test("the dashboard's samples and the minute under way go on over a handover", (
  * or raise STATE_VERSION, which restarts plainly instead, and write the new version's:
  * WRITE_STATE=1 pnpm --filter adhoc-server exec tsx --test test/handover.test.ts
  */
-test("this release goes on from the state of the first of its version", () => {
+test("this release goes on from the state of the first of its version", (t) => {
   const path = join(import.meta.dirname, `handover-state-${STATE_VERSION}.bin`);
   type Written = { state: ServerState; parts: Required<PartStates> };
   const stats = new StatsStore(":memory:");
   const A = "a".repeat(32);
+  const recordsDir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
+  t.after(() => rmSync(recordsDir, { recursive: true, force: true }));
   /** A server's, around `world`'s. Typed so a part added to the server is missed here. */
   const partsOf = (world: World) =>
     ({
@@ -399,6 +405,9 @@ test("this release goes on from the state of the first of its version", () => {
       }),
       releases: new Releases(),
       log: new LogBook(),
+      days: new Days({ save: () => {} }),
+      latency: new Latency(),
+      records: new Records({ dir: recordsDir, held: true }),
     }) satisfies Parts;
   if (process.env.WRITE_STATE) {
     const world = new World();
@@ -443,8 +452,9 @@ test("this release goes on from the state of the first of its version", () => {
   next.hub.takeOver(state.hub, links);
   next.now = state.at;
   const parts = partsOf(next);
+  // One the state has nothing of came later: server.ts leaves it as it starts.
   for (const [name, part] of Object.entries(parts))
-    part.takeOver(from[name as keyof PartStates] as never);
+    if (from[name as keyof PartStates]) part.takeOver(from[name as keyof PartStates] as never);
   assert.equal(parts.linker.handOver().waiting.size, 1);
   assert.equal(parts.linker.handOver().wrong.size, 2); // by player and by address
   assert.deepEqual([...parts.tracker.handOver().last], [A]);
@@ -510,13 +520,6 @@ const alive = (pid: number) => {
   }
 };
 
-async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 10_000) {
-  for (const end = Date.now() + ms; !(await ok());) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 async function start(t: TestContext) {
   const files = await releases(t);
   const { root } = files;
@@ -553,6 +556,7 @@ async function start(t: TestContext) {
     ports: { ctl, po, stats, status },
     pid,
     stats: () => get(stats, "stats"),
+    records: (what: string) => get(stats, what),
     status: () => get(status, "status"),
     /** Starts the current release; resolves with the process. */
     async run() {
@@ -687,6 +691,14 @@ test(
     assert.equal(others.filter((s) => s.destroyed).length, 0);
     assert.equal(a.closed + b.closed, 0);
     assert.deepEqual(await server.status(), { hunters: 2, village: 2, halls: [] });
+
+    // One log, whole: each release's lines, and each player's one login.
+    const log = (await server.records("log?days=2&format=json")) as unknown as { text: string }[];
+    const said = (start: string) => log.filter(({ text }) => text.startsWith(start)).length;
+    assert.deepEqual([said("login "), said("join "), said("took over from ")], [2, 2, 2]);
+    const totals = (await server.records("days?days=1")) as unknown as Record<string, number>[];
+    assert.equal(totals[0]!.players, 2);
+    assert.equal(totals[0]!.logins, 2);
 
     // The group is the same one: B leaving is news to A.
     const news = a.news;

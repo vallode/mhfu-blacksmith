@@ -305,7 +305,7 @@ function relatedPieces<T extends { rarity: number; materials: readonly number[];
   most: number,
 ): Set<T> {
   const paid = quests.flatMap((q) => shortOf(q, paidRarities(q, levels)));
-  const jackpots = quests.flatMap((q) => shortOf(q, jackpotRarities(q, levels)));
+  const jackpots = quests.flatMap((q) => (q.slaying ? [] : shortOf(q, jackpotRarities(q, levels))));
   function shortOf(q: PactQuest, [least, most]: [number, number]) {
     const made = (from: (id: number) => boolean, need: number) => {
       const fits = gear
@@ -487,12 +487,11 @@ function paidRarities(quest: PactQuest, levels: Buffer): [number, number] {
 
 /**
  * The rarities a quest's jackpot pieces have: one or two above the most its
- * stars pay (`pactLevels`), as far as the rank's top, and short of it for a
- * slaying of small monsters (`blob/pact-offers.c`, `jackpot_piece`).
+ * stars pay (`pactLevels`), as far as the rank's top (`blob/pact-offers.c`,
+ * `jackpot_piece`). A slaying of small monsters' jackpots pay none.
  */
 export function jackpotRarities(quest: PactQuest, levels: Buffer): [number, number] {
-  const top = BAND_RARITIES[quest.band][1];
-  const most = quest.slaying ? top - 1 : top;
+  const most = BAND_RARITIES[quest.band][1];
   const above = levels[levelAt(quest)]! >> 4;
   return [Math.min(above + 1, most), Math.min(above + 2, most)];
 }
