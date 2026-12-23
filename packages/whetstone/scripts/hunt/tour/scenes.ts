@@ -126,6 +126,7 @@ const HALL: Row[] = [
   ["hall-low-rank-board", "hall-low-rank", "cross:1.5 cross:2"],
   ["hall-high-rank", "hall", talk("4130,4,5400,270") + " cross:2"],
   ["hall-shop", "hall", talk("4902,4,4619,180") + " cross:1.5"],
+  ["hall-poogie", "hall", "walk:0,1:1 walk:1,0:1.5 wait:5"],
   ["hall-perks", "hall", talk("5378,4,5322,180") + " cross:3"],
   ["hall-perks-zoomed-out", "hall-perks", "ltrigger:1.5"],
   ["hall-perks-islands", "hall-perks", "select:3"],

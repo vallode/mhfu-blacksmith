@@ -929,6 +929,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "poogie.follow",
+    section: "Pokke Village",
+    label: "Poogie follows",
+    help: "Once you've met, Poogie follows you around Pokke Village and into the Gathering Hall, where you can pet it for its luck as at home. After it knocks you over, it stays away until your next hunt.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "house.bedCycle",
     section: "House",
     label: "Resting moves the village on",
