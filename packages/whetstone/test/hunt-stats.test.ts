@@ -212,6 +212,35 @@ test("the quest's tab: its clock, monsters, parts and reward", () => {
   assert.equal(fact("Reward"), "1500z");
 });
 
+test("with elites on, the quest's tab and every hunt count those downed", () => {
+  let downed = 0;
+  const t = hunt({ elites: () => downed });
+  t.frames();
+  downed = 2;
+  t.frames();
+  t.page();
+  const shown = t.press(BUTTON.l);
+  assert.equal(shown[shown.indexOf("Elites slain or captured") - 1], "2");
+  t.press(BUTTON.cross);
+  t.home();
+  t.depart();
+  downed = 1;
+  t.frames();
+  t.home();
+  t.village();
+  t.press(BUTTON.triangle, t.town);
+  t.press(BUTTON.l, t.town); // the Monsters tab
+  const all = t.press(BUTTON.l, t.town);
+  assert.equal(t.row(all, "Elites slain or captured")[0], "3");
+});
+
+test("without elites, there is no row for them", () => {
+  const t = hunt();
+  t.frames();
+  t.page();
+  assert.ok(!t.press(BUTTON.l).includes("Elites slain or captured"));
+});
+
 test("the rewards come up without it, saying SELECT opens it, with the buttons the game's", () => {
   const t = hunt();
   t.frames();
@@ -297,7 +326,7 @@ test("online: says its own totals once a second, and shows what the quest's othe
   assert.equal(t.sent.length, 2, "one a second");
   const out = t.sent.at(-1)!;
   assert.equal(out.length, PACKET_BYTES);
-  assert.equal(out.toString("latin1", 0, 4), "HST1");
+  assert.equal(out.toString("latin1", 0, 4), "HST2");
   assert.equal(out.readUInt16LE(4), QUEST_ID);
   assert.deepEqual([...out.subarray(6, 14)], OWN_ID);
   assert.equal(out.readUInt32LE(32), 60, "the damage is first");

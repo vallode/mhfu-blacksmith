@@ -61,7 +61,9 @@ A distance of 100 world units is written as a metre. Time in combat is the
 time within ten seconds of a hit given or taken.
 
 Quest: its time, the monsters slain and captured and the parts broken, the
-party's totals and the reward.
+party's totals and the reward. With [elites](monsters.md#elite-monsters) on, also the elite
+monsters the party slew or captured (`rf_elites_downed`, `blob/elite.c`),
+which all hunts add up too.
 
 A Comrade has "-" in the rows that can't be a Comrade's.
 
@@ -188,7 +190,7 @@ for the next save. Deleting the file loses only the hunts older than the last
 
 Each disc counts its own hunter. Once a second, on a quest and its reward
 screen, it broadcasts its running totals on the online features' [shared socket](online-hall.md#the-features-shared-socket), port
-20109 (PPSSPP adds its offset): `HST1`, the quest's ID, the hunter's ID, slot
+20109 (PPSSPP adds its offset): `HST2`, the quest's ID, the hunter's ID, slot
 and name, then every counter in order. As they're totals, a lost packet
 costs nothing.
 

@@ -43,6 +43,8 @@ extern u8 *const rf_stats_units[];      /* the unit manager's global */
 extern const u8 rf_em_chunks[];         /* game_task's species table */
 extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into its file are on hook 8 (hunt-log.ts) */
 
+/* elite.c's, where elites are on. */
+__attribute__((weak)) u32 rf_elites_downed(void);
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 /* damage.c's, where it's linked: the poison, paralysis, sleep and KO a hit builds. */
 __attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, s32 *built);
@@ -423,6 +425,7 @@ static void frame(u8 *q) {
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   quest.zenny = *(const s32 *)(quest_now + QUEST_REWARD);
   tally(quest_now);
+  if (rf_elites_downed) columns[me].v[S_ELITES] = rf_elites_downed();
   most(&quest.hunters, party_size());
   for (u32 k = 0; k < COLUMNS; k++) {
     const u8 *u = k == me ? *(u8 *const *)(q + HUD_HUNTER) : unit(k);
@@ -454,7 +457,7 @@ static void frame(u8 *q) {
 
 extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or heard */
 
-#define STATS_MAGIC 0x31545348 /* 'HST1' */
+#define STATS_MAGIC 0x32545348 /* 'HST2' */
 #define MAC_BYTES 6
 
 struct packet {
@@ -796,8 +799,7 @@ static void put_value(const struct row *r, u32 n) {
 static void stripe(u8 *q, s32 y) { fill(q, IN, y - 1, SCREEN_W - 2 * IN, ROW_H, 0xffffff, 0x10); }
 
 /* Row r's stripe and name, the first row being at `top`: where it is. */
-static s32 row_name(u8 *q, s32 top, u32 r, const char *name) {
-  const s32 y = top + (s32)r * ROW_H;
+static s32 row_name(u8 *q, s32 y, u32 r, const char *name) {
   if (r & 1) stripe(q, y);
   put(name);
   print(IN + 4, y, C_WHITE);
@@ -850,7 +852,7 @@ static void draw_table(u8 *q) {
   else if (!alone) hunters_heads(q, shown, n);
   for (u32 r = 0; r < tabs[tab].count; r++) {
     const struct row *row = &tabs[tab].rows[r];
-    const s32 y = row_name(q, top_y, r, row->name);
+    const s32 y = row_name(q, top_y + (s32)r * ROW_H, r, row->name);
     /* The most, if someone's is and there's anyone to beat. */
     u32 top = 0, ties = 0;
     for (u32 i = 0; i < n; i++) {
@@ -907,7 +909,7 @@ static void draw_monsters(u8 *q) {
   for (u32 r = 0; r < MONSTER_ROWS && first + r < kinds; r++) {
     const u32 em = hunted[first + r];
     const struct hunt_monster *m = rf_hunts_monster(em);
-    const s32 y = row_name(q, ROW_Y, r, &rf_stats_names[em * MONSTER_NAME]);
+    const s32 y = row_name(q, ROW_Y + (s32)r * ROW_H, r, &rf_stats_names[em * MONSTER_NAME]);
     const s32 slain = part(m->slain, most_hunted), captured = part(m->captured, most_hunted);
     fill(q, BARS_X, y + 2, slain, 8, SLAIN_COLOUR, 0xff);
     fill(q, BARS_X + slain, y + 2, captured, 8, CAPTURED_COLOUR, 0xff);
@@ -929,16 +931,21 @@ static void fact(u8 *q, u32 k, const char *name) {
 }
 
 /* The Quest tab's rows in the view of every hunt. */
-enum { HUNTS, CLEARED, FAILED, LEFT, RATE, TIME, MEAN, SLAIN, CAPTURED, PARTS, SMALL_ONES, EARNED, FACTS };
+enum { HUNTS, CLEARED, FAILED, LEFT, RATE, TIME, MEAN, SLAIN, CAPTURED, ELITES, PARTS, SMALL_ONES, EARNED, FACTS };
+#define FACT_H 14 /* a pixel closer than ROW_H: all of them fit over the hints */
 static const char *const fact_names[FACTS] = {
     "Hunts",         "Cleared",    "Failed",        "Abandoned",         "Clear rate", "Time on quests", "Average time",
-    "Large monsters slain", "Monsters captured", "Parts broken", "Small monsters slain", "Rewards",
+    "Large monsters slain", "Monsters captured", "Elites slain or captured", "Parts broken",
+    "Small monsters slain", "Rewards",
 };
 
 static void draw_hunts(u8 *q) {
   hunts_heads(q);
+  u32 r = 0;
   for (u32 f = 0; f < FACTS; f++) {
-    const s32 y = row_name(q, ROW_Y, f, fact_names[f]);
+    if (f == ELITES && !rf_elites_downed) continue;
+    const s32 y = row_name(q, ROW_Y + (s32)r * FACT_H, r, fact_names[f]);
+    r++;
     for (u32 k = 0; k < 2; k++) {
       const struct hunt_sums *c = &sums[k].sums;
       const u32 time = sums[k].v[S_TIME];
@@ -958,6 +965,7 @@ static void draw_hunts(u8 *q) {
           break;
         case SLAIN: number(c->slain); break;
         case CAPTURED: number(c->captured); break;
+        case ELITES: number(sums[k].v[S_ELITES]); break;
         case PARTS: number(c->parts); break;
         case SMALL_ONES: number(c->small); break;
         case EARNED: number(c->zenny), put("z"); break;
@@ -979,6 +987,10 @@ static void draw_quest(u8 *q) {
   fact(q, k++, "Large monsters slain");
   number(quest.captured);
   fact(q, k++, "Monsters captured");
+  if (rf_elites_downed) {
+    number(columns[own()].v[S_ELITES]);
+    fact(q, k++, "Elites slain or captured");
+  }
   number(quest.parts);
   fact(q, k++, "Parts broken");
   number(quest.small);
