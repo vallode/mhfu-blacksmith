@@ -760,9 +760,9 @@ static struct entry *need(u32 file, u32 kind, u32 near) {
   return 0;
 }
 
-u32 rf_gear_resolve(const u8 *gear, u32 sex, float ahead, struct rf_gear_set *set) {
+u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set) {
   if (!arena || nhunters == HUNTERS || !rf_town_ready()) return 0;
-  const u32 near = ahead <= 0.0f ? 0 : ahead >= (float)(FAR - 1) ? FAR - 1 : (u32)ahead;
+  const u32 near = apart < FAR ? apart : FAR - 1;
   hunters[nhunters].near = (u16)near;
   hunters[nhunters].need = BONES * BONE_BYTES;
   hunters[nhunters].asked = 0; /* the last piece's bones, as its file is read */

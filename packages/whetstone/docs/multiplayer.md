@@ -582,7 +582,12 @@ about: a bad GE command at the first eviction before, none in 50 after.
 
 When the cache is full, a piece is given up (`evict`) for one a nearer hunter
 wants, and the rest of the cache moves down over the gap. Each piece keeps
-how far from the camera the nearest hunter that asked for it is. So that
+how far from the player's own hunter the nearest hunter that asked for it is.
+(Until 2026-12-23 it was how far ahead of the camera. In a player's game, with
+room for one set and part of another, a hunter at the view's edge held the
+cache while the one the player stood beside, in the middle of the view, was
+bare, and turning the camera moved the pieces about: 133 evictions in six
+minutes with three hunters there.) So that
 hunters passing each other don't trade pieces back and forth, each trade a
 disc read on the game's thread:
 
