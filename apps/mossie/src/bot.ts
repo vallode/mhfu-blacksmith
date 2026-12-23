@@ -12,6 +12,7 @@
  *   copy only they see);
  * - /color by giving or taking a role, in a deferred reply (roles.ts), a few
  *   times an hour for each user (COLOR_LIMITER);
+ * - /pings by giving or taking the announcement and poll ping roles (pings.ts);
  * - /link, the status message's Link my hunter button and /unlink, through
  *   the ad hoc server's signed API (link.ts);
  * - /leaderboard, /stats and its name button, through the same API
@@ -53,6 +54,7 @@ import {
 } from "./live-roles.js";
 import { markInteraction } from "./marks.js";
 import { pingInteraction } from "./ping.js";
+import { pingsInteraction } from "./pings.js";
 import { messageLookup } from "./message-lookup.js";
 import { roleCommand } from "./roles.js";
 import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from "./adhoc-status.js";
@@ -84,6 +86,9 @@ export interface Env extends LiveRolesEnv {
   STATUS_CHANNEL_ID?: string;
   /** The Durable Object remembering the status message. */
   STATUS_MESSAGE?: StatusNamespace;
+  /** Roles /pings gives for announcement and poll pings (pings.ts), each optional. */
+  ANNOUNCEMENT_ROLE_ID?: string;
+  POLL_ROLE_ID?: string;
 }
 
 export interface ExecutionContext {
@@ -240,6 +245,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       options.fetcher,
     );
     if (role) return role;
+
+    const pings = await pingsInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (pings) return pings;
 
     if (name === ONLINE_COMMAND) {
       const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
