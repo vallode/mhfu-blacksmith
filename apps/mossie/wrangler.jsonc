@@ -23,9 +23,9 @@
     // "LINKED_ROLE_ID": "",
     // "ONLINE_ROLE_ID": "",
     // Ping roles (src/pings.ts): the roles /pings gives for announcement and
-    // poll pings, each optional. Uncomment once the roles exist in Discord.
-    // "ANNOUNCEMENT_ROLE_ID": "",
-    // "POLL_ROLE_ID": "",
+    // poll pings, each optional.
+    "ANNOUNCEMENT_ROLE_ID": "1585369916070957117",
+    "POLL_ROLE_ID": "1585369963202486472",
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY, and
   // DISCORD_BOT_TOKEN for
