@@ -108,7 +108,25 @@ function ghosts() {
   };
   const set = (choice: number) => cpu.call(cpu.u32(online + 0x14), [choice]);
   const alive = () => inbox.push({ mac: HUB, data: Buffer.from("GHA2", "latin1") });
-  return { server, net, frames, untilBegin, row, set, alive, want: () => cpu.u32(box + 0x28) };
+  /** The quest loader's call: 0 as a quest is accepted, 1 as it starts. */
+  const load = (phase: number) => {
+    cpu.setU32(0x08b00100 + 16, phase);
+    g.hook(3, 0x08b00100);
+  };
+  /** Whether the hunter is in the village (the players table's flags word). */
+  const village = (yes: boolean) => cpu.setU32(TABLE + 0x6af14, yes ? 1 : 0);
+  return {
+    load,
+    village,
+    server,
+    net,
+    frames,
+    untilBegin,
+    row,
+    set,
+    alive,
+    want: () => cpu.u32(box + 0x28),
+  };
 }
 
 test("a failure keeps Online on and tries again, waiting twice as long each time, up to a minute", () => {
@@ -171,4 +189,41 @@ test("the player turning Online off ends the retries; on again, it tries at once
   assert.equal(g.untilBegin(2 * RETRY_MOST), Infinity);
   g.set(1);
   assert.equal(g.untilBegin(), 1);
+});
+
+test("leaving on a village quest takes the net down, for PPSSPP's fast-forward; back in the village it joins again", () => {
+  const g = ghosts();
+  g.server.up = true;
+  g.set(1);
+  g.frames(10);
+  assert.equal(g.net(), NET_ON);
+  g.load(0);
+  g.frames(10);
+  assert.equal(g.net(), NET_ON, "a quest accepted, still in the village");
+
+  g.village(false);
+  g.load(1);
+  g.frames(1);
+  assert.equal(g.net(), NET_DOWN);
+  assert.equal(g.untilBegin(1000), Infinity, "stays down through the quest");
+  assert.equal(g.net(), NET_OFF);
+  assert.equal(g.want(), 1);
+  assert.deepEqual(g.row(), { on: true, value: "PAUSED" });
+
+  g.village(true);
+  assert.equal(g.untilBegin(), 1, "at once, back in the village");
+  assert.deepEqual(g.row(), { on: true, value: "JOINING" });
+  g.frames(10);
+  assert.equal(g.net(), NET_ON);
+  assert.deepEqual(g.row(), { on: true, value: "ON" });
+});
+
+test("away from the village without a quest (the Training School), it stays on", () => {
+  const g = ghosts();
+  g.server.up = true;
+  g.set(1);
+  g.frames(10);
+  g.village(false);
+  g.frames(500);
+  assert.equal(g.net(), NET_ON);
 });
