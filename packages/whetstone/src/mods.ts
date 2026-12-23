@@ -114,6 +114,7 @@ import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
+import { itemList } from "./patches/item-list.js";
 import { intro } from "./patches/intro.js";
 import { lastPlayed } from "./patches/last-played.js";
 import { mitigation } from "./patches/mitigation.js";
@@ -410,6 +411,7 @@ export const MENU_FEATURES = {
     merchantGear,
     peddlerPack,
     bestiary,
+    itemList,
     hunterMarks,
     signalBars,
     eventQuests,
@@ -480,6 +482,8 @@ export const CALL_ORDER = [
   felyneRename,
   quickEquip,
   bestiary,
+  // item-list.c knows its calls by their sites.
+  itemList,
   faceGender,
   hideHelmet,
   mitigation,

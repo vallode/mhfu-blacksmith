@@ -60,7 +60,7 @@ const optionSteps: Step[] = [
       "Monster List",
     ],
     intro:
-      "A sprint on R until a monster spots you, quicker climbing, endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
+      "A sprint on R until a monster spots you, quicker climbing, endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, the Bestiary and the Item List.",
   },
   {
     id: "village",
@@ -155,7 +155,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Recommended",
     points: [
-      "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary, and a ★ on the key quests",
+      "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary and the Item List, and a ★ on the key quests",
       "More aggressive monsters that spend less time out of reach, with elites and the Hunter's Pact",
       "Heavy hits carry more element",
       "Straight to the title screen",
