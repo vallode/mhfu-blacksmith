@@ -291,8 +291,8 @@ The game's overlays, by the task switcher's number (EU 0x08895644, its table at
 | 7    | Gallery                | 3, **11**  | 14   | movies                                 | 10            |
 
 At boot (`RF_BOOT`) `rf_init` registers only what the title's menus need (Swap ×
-and ○'s pad callback, the button icons that follow it, and [Last
-played](boot.md#last-played)'s) and returns, so every other stub makes the
+and ○'s pad callback, the button icons that follow it, [Last
+played](boot.md#last-played)'s, and [60 FPS](frame-rate.md#60-fps)'s) and returns, so every other stub makes the
 game's call alone. What isn't on such a
 list has to mind that `rf_save_data()` is 0 until a save is loaded: `rf_hook5`
 and the entry hooks 9–11.

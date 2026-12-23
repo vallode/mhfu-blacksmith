@@ -570,7 +570,7 @@ static void seal(u8 *q) {
       break;
     case FRAIL: frail = 1; break;
     case THIRST: thirst = 1; break;
-    case BLIND: blind = 1; break;
+    case INSTINCT: instinct = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
     case CLOAKED:
@@ -937,26 +937,26 @@ s32 rf_pact_health_cap(void) {
   return frail ? 50 : 0;
 }
 
-/* Blind: the HUD's own off switch as it was, once the HUD is shown again. */
-static void unblind(void) {
-  if (blind_was >= 0 && quest_seen) quest_seen[HUD_OFF] = (u8)blind_was;
-  blind_was = -1;
+/* Instinct: the HUD's own off switch as it was, once the HUD is shown again. */
+static void hud_back(void) {
+  if (hud_was >= 0 && quest_seen) quest_seen[HUD_OFF] = (u8)hud_was;
+  hud_was = -1;
 }
 
 /*
- * Blind, every quest frame it's sealed: the HUD is off (the game's own
+ * Instinct, every quest frame it's sealed: the HUD is off (the game's own
  * switch, set again each frame so its Options can't turn it back on) from
  * the window's close until the quest is over, when the game's banner and
  * what follows show again. What the HUD's hook draws goes with it (the
  * pact's own strips too: theirs wait for the end, rather than show late).
  */
-static void blind_frame(u8 *q) {
-  if (!blind) return;
+static void instinct_frame(u8 *q) {
+  if (!instinct) return;
   if (closing || q[HUD_QUEST + QUEST_STATE]) {
-    unblind();
+    hud_back();
     return;
   }
-  if (blind_was < 0) blind_was = q[HUD_OFF];
+  if (hud_was < 0) hud_was = q[HUD_OFF];
   q[HUD_OFF] = 1;
   toast_frames = tally_due = 0;
 }
@@ -964,7 +964,7 @@ static void blind_frame(u8 *q) {
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   infest_frame(q);
-  blind_frame(q);
+  instinct_frame(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!rf_in_ram_words(hunter)) return;
   dry_hunter = dry ? hunter : 0;
