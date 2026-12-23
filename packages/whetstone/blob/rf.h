@@ -75,6 +75,7 @@ typedef signed char s8;
 #define RF_POUCH_ROOM 49 /* RF_POUCH_MAX and the marker */
 #define RF_WARDROBE_PARTS 5 /* legs, head, chest, arms, waist */
 #define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
+#define RF_WISHLIST_MAX 32  /* wishlist entries kept in rf_save_more (wishlist.c) */
 struct rf_save_data {
   u32 empty; /* always 0: an empty Guild Card slot to the game */
   u32 magic;
@@ -308,6 +309,11 @@ struct rf_save_more {
   /* Item sets (item-sets.c): each set's slots 24 on (more pouch slots), as item_set_items/amounts */
   u16 item_set_items[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
   u8 item_set_amounts[RF_ITEM_SETS][RF_POUCH_MAX - RF_POUCH_SLOTS];
+  /* Wishlist (wishlist.c): up to RF_WISHLIST_MAX pinned weapons, armor and decorations */
+  u8 wishlist_kind[RF_WISHLIST_MAX];  /* 0 empty, 1 melee, 2 ranged, 3 armor, 4 decoration */
+  u8 wishlist_flags[RF_WISHLIST_MAX]; /* weapon: 0 improve/1 create; armor: box kind; deco: qty */
+  u16 wishlist_id[RF_WISHLIST_MAX];   /* weapon ID, armor piece ID or decoration item ID */
+  u16 wishlist_aux[RF_WISHLIST_MAX];  /* create entry index (weapon, armor or decoration) */
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -430,6 +436,10 @@ RF_MORE_AT(empty, 0);
 RF_MORE_AT(magic, 4);
 RF_MORE_AT(item_set_items, 8);
 RF_MORE_AT(item_set_amounts, 776);
+RF_MORE_AT(wishlist_kind, 1160);
+RF_MORE_AT(wishlist_flags, 1192);
+RF_MORE_AT(wishlist_id, 1224);
+RF_MORE_AT(wishlist_aux, 1288);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
@@ -496,6 +506,22 @@ __attribute__((weak)) u32 rf_colour_blind(void);
 __attribute__((weak)) void rf_new_badge(u8 *hud, s32 x, s32 y);
 __attribute__((weak)) u32 rf_weapon_tree_new(void);
 __attribute__((weak)) u32 rf_weapon_tree_open(void);
+
+/*
+ * Wishlist (wishlist.c), when it's in the blob (weak: 0 otherwise).
+ * weapon-tree.c calls the weapon hooks for START pinning, gold star marks,
+ * SELECT filtering and auto-clearing on craft; reward-colors.c calls
+ * rf_wishlist_draw_rewards on the reward grid's end draw.
+ */
+#define RF_WISHLIST_STAR_W 9
+__attribute__((weak)) u32 rf_wishlist_has_weapon(u32 ranged, u32 id);
+__attribute__((weak)) s32 rf_wishlist_toggle_weapon(u32 ranged, u32 id, s32 way);
+__attribute__((weak)) void rf_wishlist_crafted_weapon(u32 ranged, u32 id);
+__attribute__((weak)) void rf_wishlist_star(u8 *hud, s32 x, s32 y, u32 alpha);
+__attribute__((weak)) u32 rf_wishlist_open(void);
+__attribute__((weak)) void rf_wishlist_sort_smithy(u8 *object);
+__attribute__((weak)) void rf_wishlist_draw_rewards(u8 *hud, const u16 *box, s32 hovered,
+                                                    u32 alpha);
 
 /*
  * weapon-history.c, when it's in the blob (weak: 0 otherwise): around the

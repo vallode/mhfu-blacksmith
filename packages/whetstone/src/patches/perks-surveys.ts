@@ -52,6 +52,8 @@ export const SURVEYS_MINIMAP_SIGNATURE = [
   0x10000005, 0x00000000, 0x44826000, 0x2405013c, 0x0e10be9f, 0x24060020, 0x8fbf000c, 0x8fb00008,
   0x03e00008, 0x27bd0010,
 ].map(maskImmediates);
+/** Where the views' two `lui`s of their scale are, the zoomed one's first (EU 0x08842F24). */
+const SCALES = 0x3c;
 /** Where the normal view's `jal` is, in bytes from the dispatch's start. */
 const VIEW_CALL = 0x50;
 /** Where the zoomed view's `jal` is (HUD `+0x576` set). */
@@ -79,6 +81,7 @@ export const SURVEYS_OFF: Record<string, number> = {
   rf_perks_surveys_nodes: 0,
   rf_perks_surveys_quest: 0,
   rf_perks_surveys_origins: 0,
+  rf_perks_surveys_scales: 0,
 };
 
 export interface Surveys {
@@ -162,6 +165,7 @@ export function prepareSurveys(
       rf_perks_surveys_nodes: nodes,
       rf_perks_surveys_quest: quest,
       rf_perks_surveys_origins: origins,
+      rf_perks_surveys_scales: dispatch + SCALES,
     },
   };
 }

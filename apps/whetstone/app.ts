@@ -8,6 +8,8 @@
  * cipher, as Blobs the worker made a chunk at a time), so a whole disc
  * image is never copied into memory.
  */
+import { track, watchErrors, type Props } from "./analytics/client.js";
+import type { DiscOutcome } from "./analytics/events.js";
 import { formatOption, type OptionDef } from "whetstone/src/options.js";
 import { RELEASES } from "whetstone/src/releases.js";
 import {
@@ -25,7 +27,13 @@ import {
 } from "whetstone/src/settings.js";
 import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
-import { checkedMessage, discName, discUsable, outputName as discFileName } from "./update.js";
+import {
+  checkedMessage,
+  discName,
+  discOutcome,
+  discUsable,
+  outputName as discFileName,
+} from "./update.js";
 import {
   EVERYTHING_ON,
   OPTION_STEPS,
@@ -61,6 +69,8 @@ let settings: WhetstoneSettings = defaultWhetstoneSettings();
 let current = "game";
 /** Steps the player has been to: the step bar lets them go back to any of these. */
 const reached = new Set<string>(["game"]);
+/** Steps counted as shown this visit: the first is counted by `builder`. */
+const shown = new Set<string>(["game"]);
 /** A run has started, so the run step has something to show. */
 let ranOnce = false;
 let busy = false;
@@ -101,6 +111,8 @@ function getWorker(): Worker {
       resolve?.(event.data);
     };
     worker.onerror = (event: ErrorEvent) => {
+      // A script that fails to load gives a plain Event, with no message.
+      track("js_error", { error: event.message || "Worker failed to load", detail: "worker" });
       failPending(event.message || "The background worker crashed.");
     };
     worker.onmessageerror = () => {
@@ -557,6 +569,10 @@ function blocker(step: string): string | null {
 }
 
 function go(id: string): void {
+  if (!shown.has(id)) {
+    shown.add(id);
+    track("step", { detail: id });
+  }
   current = id;
   reached.add(id);
   say($("nav-status"), "");
@@ -619,6 +635,18 @@ function downloadNow(): void {
   void run();
 }
 
+// ---------------------------------------------------------------- what's counted
+
+/** The checked disc, as the events describe it; nothing else of it is sent. */
+function discFacts(): Props {
+  return {
+    region: disc?.fuc ? "fuc" : (disc?.region ?? ""),
+    discId: disc?.discId ?? "",
+    from: disc?.previous?.version ?? "",
+    sizeMb: iso ? Math.round(iso.size / 1024 / 1024) : 0,
+  };
+}
+
 // ---------------------------------------------------------------- files
 
 function setFile(file: File | null): void {
@@ -659,18 +687,29 @@ async function checkFiles(): Promise<void> {
   checking = true;
   checkError = null;
   checked("Checking your disc…", "busy");
+  const sizeMb = Math.round(iso.size / 1024 / 1024);
+  const started = performance.now();
   const r = await ask({ type: "check", iso });
   if (token !== checkToken) return;
+  const ms = Math.round(performance.now() - started);
   checking = false;
   say($("nav-status"), "");
   if (r.type === "error") {
     disc = null;
     checkError = r.message;
+    track("disc_error", { error: r.message, ms, sizeMb });
     checked(r.message, "err");
     return render();
   }
   if (r.type !== "checked") return;
   disc = r;
+  const outcome: DiscOutcome = discOutcome(r, WHETSTONE_VERSION, RELEASES);
+  track("disc", {
+    ...discFacts(),
+    detail: outcome,
+    ok: discUsable(r, WHETSTONE_VERSION, RELEASES),
+    ms,
+  });
   const { text, tone } = checkedMessage(r, WHETSTONE_VERSION, RELEASES);
   checked(text, tone);
   render();
@@ -752,6 +791,10 @@ async function run(): Promise<void> {
     log.textContent += `${line}\n`;
     log.scrollTop = log.scrollHeight;
   };
+  const facts = discFacts();
+  const started = performance.now();
+  const ms = () => Math.round(performance.now() - started);
+  track("run_start", facts);
   try {
     const r = await ask({ type: "run", iso: file, settings, options: testing });
     if (r.type === "error") throw new Error(r.message);
@@ -766,6 +809,7 @@ async function run(): Promise<void> {
       const blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
       const link = download(outputName(file), blob, "Download patched ISO");
       link.prepend(icon({ icon: "max" }));
+      link.addEventListener("click", () => track("download", { ...facts, detail: "iso" }));
       links.push(link);
     }
     const logLink = download(
@@ -774,11 +818,14 @@ async function run(): Promise<void> {
       "Download log",
     );
     logLink.className = "button";
+    logLink.addEventListener("click", () => track("download", { ...facts, detail: "log" }));
     links.push(logLink);
     $("downloads").replaceChildren(...links);
     say($("run-status"), "Done! Download your ISO and good hunting.", "ok");
+    track("run_done", { ...facts, ms: ms(), ok: r.segments !== null });
     if (r.segments) showPlayOnline();
   } catch (error) {
+    track("run_error", { ...facts, ms: ms(), error: (error as Error).message });
     $("log").textContent += `\nError: ${(error as Error).message}\n`;
     $<HTMLDetailsElement>("log-wrap").open = true;
     say($("run-status"), (error as Error).message, "err");
@@ -793,6 +840,8 @@ async function run(): Promise<void> {
 // ---------------------------------------------------------------- start
 
 function init(): void {
+  watchErrors();
+  track("builder");
   restore();
   if (!SHOW_OPTIONS) $("share-block").hidden = true;
   buildOptionPanels();

@@ -68,6 +68,14 @@ hunter, which in an online hall broke another hunter's model
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
   and waits for Back.
+- **Down on a village quest.** PPSSPP doesn't change its speed
+  (fast-forward) while the game is connected to an ad hoc group, unless its
+  own setting allows it. A village quest is played alone, so the session goes
+  down as the quest starts (`RF_LOAD_DEPART`), with a goodbye to the others,
+  and is joined again back in the village once no quest is taken. The row
+  stays on and says PAUSED meanwhile. The hall's quests are on the game's own
+  net and stay online. The server doesn't see a hunter on a village quest, so
+  that time isn't counted as online (live roles, leaderboards).
 - **Back after a session lost.** Whetstone's server answers every 4th
   state sent to its hub with a 4-byte `GHA2` from the hub
   (`apps/adhoc-server`'s `ALIVE_PACKET`), so at least every 60 frames at
@@ -76,7 +84,7 @@ hunter, which in an online hall broke another hunter's model
   hunters: a gone state goes out, in case only what comes in stopped, and
   the net goes down with the row still ON (JOINING) and joins again. The
   frames are counted in the village with no quest taken only, as joining
-  waits for it: on a quest, or with one taken, the net stays as it is. This is for PPSSPP back from
+  waits for it: with one taken, the net stays as it is until the quest starts. This is for PPSSPP back from
   Android's background: the server has logged the player out (after 3
   minutes of silence, or the connection was cut), and PPSSPP neither logs
   in again by itself nor tells the game; it opens the relay socket again,
@@ -318,6 +326,12 @@ is a world matrix and a call.
   so the game animates them. A template spawns away from there and runs to
   it, and the follow code never walks a running hunter, so the walking one
   gets a target of 0 (a stop) while it runs.
+- While a menu has the town (the town object's state, 0 while the hunter walks
+  about), the idle template, player 1, is despawned, and idle copies hold the
+  pose last kept. The smithy's and shop's weapon previews are queued preloads,
+  read back from player 1's buffers, which [Hall
+  equipment](village.md#hall-equipment) keeps them out of while unit 1 has a
+  hunter: they showed the template's weapon.
 - Their joints are the model's own, so where they stand doesn't change the
   copies. Behind the camera, they're out of view: kept where the local hunter
   was, their footsteps kicked up dust at its feet even hidden (seen in
@@ -430,7 +444,8 @@ The 12 ghosts nearest the hunter wear their players' own armor and carry
 their weapon, sheathed (`blob/ghost-gear.c`,
 `src/patches/ghost-gear.ts`); the rest stay bare, as the crowd draws them. A
 ghost is bare until its identity, with its equipment, has arrived and every
-piece it wears is loaded, and goes on being bare if the cache has no memory.
+piece it wears is loaded, and goes on being bare if the cache has no memory
+or none of its armor, hair and face can be drawn.
 The hair is the default hairstyle in one colour for everyone, since neither
 a hairstyle nor a hair colour is sent. A helmet hides the face's materials it
 covers, or the whole face.
@@ -447,8 +462,10 @@ Where the equipment comes from:
   inner wear for the rest.
 - `rf_ghost_gear`, built when the disc is patched, says which file of DATA.BIN each piece is.
   Little endian, offsets from the table's start:
-  - word 0: flags, bit 0 set when DATA.BIN is stored through the game's
-    cipher; word 1: the offset of the cipher's 256-byte decode table, or 0;
+  - word 0: flags, bit 0 set when the disc being made stores DATA.BIN through
+    the game's cipher, which [Faster loading](loading.md#faster-loading)
+    takes off (`Edits.plainDataBin`); word 1: the offset of the cipher's
+    256-byte decode table, or 0;
   - from byte 8, a sex (male, female), 8 u16 file numbers: the hairstyle a
     hunter without a helmet has, the face, the skin's textures, and the
     clothes in place of a missing plate, gauntlets, waist and leggings;

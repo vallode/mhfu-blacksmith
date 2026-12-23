@@ -39,6 +39,10 @@
  * no way to stop one, but the player can cancel it, and PPSSPP's gives up
  * by itself after 15 s and waits for Back.
  *
+ * Leaving on a village quest takes the net down (NET_ON, `departed`), and it
+ * comes up again back in the village: a village quest is played alone, and
+ * PPSSPP doesn't change its speed (fast-forward) while adhocctl is connected.
+ *
  * The socket also carries link.c's packets (Link to Discord), to and from
  * the beacon's MAC, which Whetstone's server announces in the group.
  */
@@ -67,7 +71,7 @@ extern const u8 rf_ghost_netconf[];    /* sceUtilityNetconfInitStart: join's dia
 extern const u8 rf_ghost_netconf_status[]; /* sceUtilityNetconfGetStatus: 0 once no dialog is open */
 extern const u8 rf_ghost_netconf_update[]; /* sceUtilityNetconfUpdate */
 extern const u8 rf_ghost_netconf_shut[];   /* sceUtilityNetconfShutdownStart */
-extern u8 *const rf_ghost_town[];          /* the global holding the town object, with the quest-taken flag */
+extern u8 *const rf_ghost_town[];          /* the global holding the town object: its state, the quest-taken flag */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
@@ -395,6 +399,8 @@ static u32 hall_online;
 static u32 after_hall; /* frames left for the game's net to go down after the hall's */
 /* In the village with no quest taken, as pad last read it: join's dialog may start. */
 static u32 town_now;
+/* Left on a quest (game_task's loader call), until back in the village with none taken: the net stays down. */
+static u32 departed;
 /* The scan listed GROUP: someone's in it, so the join is NETCONF_JOIN. */
 static u32 group_listed;
 /* This try's join is NETCONF_JOIN; should it fail (the group gone meanwhile), the next try connects. */
@@ -1042,7 +1048,7 @@ static void network(u32 town) {
     shut_dialog();
     return;
   case NET_ON:
-    if (!rf_ghost_box.want) {
+    if (!rf_ghost_box.want || departed) {
       send(0);
       close_socket();
       ((leave_fn)rf_ghost_leave)();
@@ -1050,7 +1056,7 @@ static void network(u32 town) {
       net_frames = 0;
       return;
     }
-    if (!town) silent_frames = 0; /* counted in the village only: away, the hub may not answer */
+    if (!town) silent_frames = 0; /* counted in the village only, with no quest taken */
     else if (misses < MISSES && ++silent_frames > SILENT) {
       /* The session's gone: down, `want` kept, and up again. */
       if (!answered_now) misses++;
@@ -1073,13 +1079,14 @@ static void network(u32 town) {
 
 /*
  * The row: OFF, or ON as JOINING until the net's up, and after it went down
- * by itself, REFUSED until it's set again, or RETRYING until it's up again,
- * with help saying what to do.
+ * by itself, REFUSED until it's set again, or RETRYING until it's up again;
+ * PAUSED on a village quest; with help saying what to do.
  */
 static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
 static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
 static const char help_wait[] = "Joins in the village, with\nno quest taken.";
+static const char help_quest[] = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
 static const char help_failed[] = "Couldn't connect; trying\nagain by itself. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
@@ -1119,11 +1126,13 @@ static u32 get_on(void) {
   values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
               : trouble == FAILED   ? "RETRYING"
               : net == NET_ON || hall_online ? "ON"
+              : departed             ? "PAUSED"
                                     : "JOINING";
   if (net == NET_ON) count_help();
   setting.help = trouble == BAD_SERVER ? help_bad
                  : trouble == FAILED   ? help_failed
                  : net == NET_ON && rf_ghost_box.want ? help_on
+                 : departed && rf_ghost_box.want && !hall_online ? help_quest
                  : net != NET_ON && rf_ghost_box.want && (!town_now || hall_online) ? help_wait
                                                       : help_off;
   return rf_ghost_box.want || trouble != FINE;
@@ -1789,6 +1798,19 @@ static void out_of_view(const float *own, float *at) {
 }
 
 /*
+ * Whether a menu has the town: the smithy, a shop, a box, the START menu (the
+ * town object's state, 0 while the hunter walks about). Their weapon previews
+ * load into player 1's buffers, and hall-rebuild.c keeps them out of those
+ * while unit 1 has a hunter: the preview would show what that hunter holds.
+ * So the idle template, unit 1, goes meanwhile, and idle copies hold the pose
+ * last kept from it.
+ */
+static u32 in_menu(void) {
+  const u8 *town = *rf_ghost_town;
+  return town && *(const u32 *)town != 0;
+}
+
+/*
  * The templates, while anyone is here; they go some time after the last,
  * and at once while the town bank isn't there to draw them from.
  */
@@ -1814,12 +1836,22 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
       }
       continue;
     }
+    if (p == 1 && in_menu()) {
+      /* A spawn still queued is despawned once its unit shows. */
+      if (g && queue_free()) {
+        despawn(p);
+        tp->spawned = 0;
+      } else if (g) {
+        hold(g, t, at);
+      }
+      continue;
+    }
     if (!g) {
       if (!tp->spawned && queue_free()) {
         spawn(table, p, (u8)sex);
         tp->spawned = 1;
         tp->waiting = 0;
-        kept[t] = 0;
+        if (t) kept[t] = 0; /* idle's one pose stands in until the new one draws */
       }
       continue;
     }
@@ -1898,6 +1930,7 @@ static void town(u8 *table) {
     }
   }
   town_now = may_join(table);
+  if (town_now) departed = 0;
   network(town_now);
   crowd = 0;
   if (!village) {
@@ -2004,9 +2037,10 @@ static void tag(u8 *arg) {
   m->result = 0;
 }
 
-/* A quest loads every present record: take the templates' away first. */
+/* A quest loads every present record: take the templates' away first. And its start takes the net down. */
 static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
+  if (l->phase == RF_LOAD_DEPART) departed = 1;
   if (l->phase != RF_LOAD_ACCEPT) return;
   u8 *table = *rf_ghost_players;
   if (!table) return;
@@ -2036,6 +2070,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   trouble = FINE;
   hall_online = 0;
   after_hall = 0;
+  departed = 0;
   socket = -1;
   scan_handler = -1;
   gear_drop();

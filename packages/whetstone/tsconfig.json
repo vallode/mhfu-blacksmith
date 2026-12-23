@@ -13,5 +13,7 @@
     "noEmit": true,
     "isolatedModules": true
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
+  // tsconfig.site.json's
+  "exclude": ["scripts/item-reference-data.ts", "test/item-reference-data.test.ts"]
 }

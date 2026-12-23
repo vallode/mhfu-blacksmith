@@ -12,6 +12,7 @@ import {
   verifyToken,
   type InviteEnv,
 } from "../invite/gate.js";
+import { BLOBS } from "../analytics/events.js";
 
 const ORIGIN = "https://whetstone.vallode.com";
 const NOW = 1_800_000_000;
@@ -361,4 +362,27 @@ test("local HTTP omits Secure cookie flag, trailing slashes canonicalize, and IN
   const openInvite = await handleInviteRequest(new Request(`${ORIGIN}/invite`), openEnv, NOW);
   assert.equal(openInvite.status, 302);
   assert.equal(openInvite.headers.get("location"), "/build");
+});
+
+test("the gate counts what it did, without the code", async () => {
+  const points: { blobs: string[] }[] = [];
+  const env = makeEnv({ EVENTS: { writeDataPoint: (point) => points.push(point) } });
+  const headers = { "user-agent": "Mozilla/5.0 Chrome/140.0" };
+  const get = (path: string) => new Request(`${ORIGIN}${path}`, { headers });
+  await handleInviteRequest(get("/build"), env, NOW);
+  await handleInviteRequest(get("/build?invite=nope"), env, NOW);
+  await handleInviteRequest(get("/build?invite=pokke-alpha"), env, NOW);
+  const detail = BLOBS.indexOf("detail");
+  assert.deepEqual(
+    points.map((p) => p.blobs[detail]),
+    ["shown", "wrong", "unlocked-link"],
+  );
+  assert.doesNotMatch(JSON.stringify(points.map((p) => p.blobs)), /alpha|nope/i);
+  // Past the limit the gate still answers, and writes nothing.
+  env.EVENT_LIMITER = { limit: async () => ({ success: false }) };
+  const limited = new Request(`${ORIGIN}/build`, {
+    headers: { ...headers, "cf-connecting-ip": "192.0.2.1" },
+  });
+  assert.equal((await handleInviteRequest(limited, env, NOW)).status, 200);
+  assert.equal(points.length, 3);
 });

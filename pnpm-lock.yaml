@@ -283,6 +283,9 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.20.8
+      blacksmith:
+        specifier: workspace:*
+        version: link:../../apps/blacksmith
       game-data:
         specifier: workspace:*
         version: link:../game-data

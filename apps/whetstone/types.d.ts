@@ -8,3 +8,6 @@ declare module "*.csv" {
 declare class FileReaderSync {
   readAsArrayBuffer(blob: Blob): ArrayBuffer;
 }
+
+/** The commit the build was made from (build.mjs), sent with analytics events. */
+declare const BUILD_ID: string;

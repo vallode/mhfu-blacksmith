@@ -57,8 +57,9 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 222 KB to be left for what's built per disc: about 218 KB on EU and JP
-  with the defaults on 2026-12-16, the Bestiary 84 KB of it. It was 430 KB
+  requires 313 KB to be left for the tables: about 218 KB built per disc on EU and JP
+  with the defaults on 2026-12-16, the Bestiary 84 KB of it, and the [Item
+  List](item-list.md)'s 90 KB, the same on every disc. The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
   bank](#the-town-bank), which the test holds to its own room, and 404 KB
   before that, which let an overflow through. It can't see a per-disc table

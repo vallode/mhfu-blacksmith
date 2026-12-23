@@ -197,6 +197,7 @@ static u32 merge(u8 *object) {
   *(s32 *)(object + SMITHY_CURSOR) = 0;
   *(s16 *)(object + SMITHY_LIST_PAGE) = 0;
   *(s16 *)(object + SMITHY_LIST_ROW) = 0;
+  if (rf_wishlist_sort_smithy) rf_wishlist_sort_smithy(object);
   merged_count = n;
   merged_first = *(const u16 *)(l + L_ENTRY);
   object[S_PART] = (u8)row_of_kind(create(merged_first)[0]);

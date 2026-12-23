@@ -114,6 +114,7 @@ import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
+import { itemList } from "./patches/item-list.js";
 import { intro } from "./patches/intro.js";
 import { lastPlayed } from "./patches/last-played.js";
 import { mitigation } from "./patches/mitigation.js";
@@ -122,6 +123,7 @@ import { trueValues } from "./patches/true-values.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { keyQuests } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
+import { wishlist } from "./patches/wishlist.js";
 import { newGear } from "./patches/new-gear.js";
 import { decorationNames } from "./patches/decoration-names.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
@@ -356,6 +358,7 @@ export const MENU_FEATURES = {
     endlessHunt,
     overrun,
     weaponTree,
+    wishlist,
     newGear,
     decorationNames,
     improvePips,
@@ -408,6 +411,7 @@ export const MENU_FEATURES = {
     merchantGear,
     peddlerPack,
     bestiary,
+    itemList,
     hunterMarks,
     signalBars,
     eventQuests,
@@ -464,6 +468,8 @@ export const CALL_ORDER = [
   supplyMark,
   // weapon-tree.c knows its calls by their target.
   weaponTree,
+  // wishlist.c takes the smithy's calls and the town HUD's layer-11 draw, known by their targets.
+  wishlist,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
   // decoration-names.c takes the weapon tree's calls too, likewise.
@@ -476,6 +482,8 @@ export const CALL_ORDER = [
   felyneRename,
   quickEquip,
   bestiary,
+  // item-list.c knows its calls by their sites.
+  itemList,
   faceGender,
   hideHelmet,
   mitigation,
@@ -717,6 +725,23 @@ const EARLY_MODS: readonly StaticMod[] = [
           : "the EBOOT wasn't loaded",
       ),
   },
+  // DATA.BIN stored plain, read without its cipher: before the blob's features, as the village
+  // ghosts' table tells the blob whether to decipher what it reads (`Edits.plainDataBin`).
+  {
+    on: ({ settings }) => !!settings["boot.fastLoads"],
+    apply: ({ game, edits }) =>
+      plainDataReport(
+        game.eboot
+          ? patchPlainData(
+              game.eboot,
+              game.region,
+              isFuComplete(game.eboot),
+              game.dataBin.encrypted,
+              edits,
+            )
+          : { applied: false, why: "the EBOOT wasn't loaded" },
+      ),
+  },
 ];
 
 /** The patches every disc gets, after the code loader. */
@@ -755,22 +780,6 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
     apply: ({ game, edits }) =>
       saveFolderReport(
         game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
-      ),
-  },
-  // DATA.BIN stored plain, read without its cipher.
-  {
-    on: ({ settings }) => !!settings["boot.fastLoads"],
-    apply: ({ game, edits }) =>
-      plainDataReport(
-        game.eboot
-          ? patchPlainData(
-              game.eboot,
-              game.region,
-              isFuComplete(game.eboot),
-              game.dataBin.encrypted,
-              edits,
-            )
-          : { applied: false, why: "the EBOOT wasn't loaded" },
       ),
   },
   // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.

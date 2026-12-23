@@ -147,10 +147,12 @@ can stand in for them. On top:
   beside the name. They are the account's
   for good, kept in the links file's `marks` table even when it unlinks every
   hunter. Early Tester goes to every account that links a hunter before
-  `EARLY_TESTER_UNTIL` (a date, `2027-01-31`), as the link is made, so
+  `EARLY_TESTER_UNTIL` (a date, `2027-01-31`; by default the end of 22
+  December 2026, Pacific time, before the holiday beta), as the link is made, so
   linking again later doesn't lose it (accounts linked before marks existed
-  get it on their first ask, by when they first linked); while that's unset,
-  every link gets it, and keeps it once the date is set. Hall Regular goes to
+  get it as the server starts, by when they first linked). Set empty, every
+  link gets it. A mark given stays given, so a later date only adds
+  accounts and an earlier one takes none away. Hall Regular goes to
   an account whose linked hunters have spent 12 hours in the halls between
   them (the leaderboards' hall time), on its first ask after that. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it

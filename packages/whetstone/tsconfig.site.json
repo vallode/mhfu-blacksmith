@@ -1,0 +1,13 @@
+{
+  // What reads the site's own modules (the item reference's generator and its
+  // test), which are written without noUncheckedIndexedAccess and import each
+  // other's types through the site's alias.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "noUncheckedIndexedAccess": false,
+    "paths": { "@/*": ["../../apps/blacksmith/src/*"] }
+  },
+  "include": ["scripts/item-reference-data.ts", "test/item-reference-data.test.ts"],
+  "exclude": []
+}
