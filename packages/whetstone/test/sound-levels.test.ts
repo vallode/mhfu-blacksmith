@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { codeSegment, jalTo } from "../src/patches/mips.js";
 import {
+  CUE_CALL_WORDS,
+  CUE_RECORD_WORDS,
+  CUE_REVERB_WORDS,
   findSoundLevels,
   JINGLE_WORDS,
   PLAYS_ABOVE_0,
@@ -20,6 +23,9 @@ const JINGLE = 0x08883ad8;
 const LOAD = 0x088bd270;
 const MENU_SOUND = 0x08883988;
 const ADD_SETTING = 0x08890000;
+const CUE_CALL = 0x088a616c;
+const CUE = 0x088a6040;
+const CUE_CALLBACK = 0x0887fa14;
 const SOUND = 0x09300000;
 const CHANNELS = 0x09310000;
 const MUSIC = SAVE + 0x6adda;
@@ -27,7 +33,15 @@ const EFFECTS = SAVE + 0x6addb;
 
 /** EU's words: both setters, volume() and the save's load that calls the setters. */
 function eboot(
-  o: { music?: number; sound?: number; twice?: boolean; jingles?: number } = {},
+  o: {
+    music?: number;
+    sound?: number;
+    twice?: boolean;
+    jingles?: number;
+    cueCalls?: number;
+    record?: number;
+    callbacks?: number;
+  } = {},
 ): Buffer {
   const volume: number[] = [...VOLUME_WORDS];
   volume[13] = jalTo(0x08880884);
@@ -42,8 +56,16 @@ function eboot(
   ];
   const jingle: number[] = [...JINGLE_WORDS];
   jingle[3] = jalTo(0x08880884);
+  const cueCall: number[] = [...CUE_CALL_WORDS];
+  cueCall[2] = jalTo(CUE);
+  const record: number[] = [...CUE_RECORD_WORDS];
+  record[0] = o.record ?? record[0]!;
+  const copies = (n = 1) => Array.from({ length: n }, (_, k) => 0x200 * k);
   return elfWith(
     [
+      ...copies(o.cueCalls).map((k) => [CUE_CALL - 8 + k, cueCall] as const),
+      [CUE + 0x2c, record],
+      ...copies(o.callbacks).map((k) => [CUE_CALLBACK + k, CUE_REVERB_WORDS] as const),
       [SETTERS, SETTERS_WORDS],
       [VOLUME, volume],
       ...Array.from({ length: o.jingles ?? 1 }, (_, k) => [JINGLE + 0x200 * k, jingle] as const),
@@ -63,8 +85,10 @@ test("the levels' code is found, or refused with a reason", () => {
       rf_level_volume: VOLUME,
       rf_level_sound: SOUND_GLOBAL,
       rf_level_channels: CHANNELS_GLOBAL,
+      rf_level_cue: CUE,
     },
     jingleTest: JINGLE + 0x14,
+    cueCall: { call: CUE_CALL, target: CUE },
   });
   const why = "this EBOOT's sound levels don't match";
   assert.equal(findSoundLevels(elfWith([], { size: 0x1000 })), why);
@@ -73,6 +97,10 @@ test("the levels' code is found, or refused with a reason", () => {
   assert.equal(findSoundLevels(eboot({ sound: 0x2d90 })), why, "two sound objects");
   assert.equal(findSoundLevels(eboot({ jingles: 0 })), why, "no jingles");
   assert.equal(findSoundLevels(eboot({ jingles: 2 })), why, "two of the jingles");
+  assert.equal(findSoundLevels(eboot({ cueCalls: 0 })), why, "no call for a cue");
+  assert.equal(findSoundLevels(eboot({ cueCalls: 2 })), why, "two calls for a cue");
+  assert.equal(findSoundLevels(eboot({ record: 0x00051100 })), why, "cues of another size");
+  assert.equal(findSoundLevels(eboot({ callbacks: 0 })), why, "a cue's reverb isn't added");
   assert.equal(findSoundLevels(eboot(), null), "the EBOOT isn't an ELF");
 });
 
@@ -94,6 +122,7 @@ function game(o: { music?: number; effects?: number; volume?: number } = {}) {
   const settings: number[] = [];
   cpu.native.set(ADD_SETTING, () => settings.push(arg(0)));
   cpu.setU32(SOUND + 0x5623d4, levels.music);
+  cpu.setU32(SOUND + 0x5623d0, levels.effects);
   const scaled = (volume: number, level: number) => Math.trunc((volume * level) / 7);
   cpu.fill(SAVE, 0x6af40, 0);
   cpu.fill(CHANNELS, 0x40, 0);
@@ -111,6 +140,7 @@ function game(o: { music?: number; effects?: number; volume?: number } = {}) {
   cpu.native.set(SETTERS, () => {
     assert.equal(arg(0), SOUND);
     levels.effects = arg(1);
+    cpu.setU32(SOUND + 0x5623d0, arg(1));
     return 0;
   });
   cpu.native.set(SETTERS + 0x10, () => {
@@ -157,6 +187,8 @@ function game(o: { music?: number; effects?: number; volume?: number } = {}) {
       cpu.setU16(CHANNELS + at, scaled(volume, cpu.u32(SOUND + 0x5623d4) | 0) & 0xffff),
     /** A frame of the pad's hook. */
     frame: () => g.hook(2, 0),
+    menu: (at: number) => g.hook(8, at),
+    arg,
     names: settings.map((at) => cpu.string(cpu.u32(at))),
   };
 }
@@ -340,6 +372,76 @@ test("a channel with no player, no channels or no sound object is left alone", (
   early.music.set(1);
   assert.equal(early.levels.music, 7);
   assert.equal(early.cpu.u8(MUSIC), 7);
+});
+
+const MENU_CALL = 0x09400000;
+const RECORD = 0x09410000;
+/** A cue's record but its reverb. */
+const others = (g: ReturnType<typeof game>, at: number) =>
+  Array.from({ length: 0x1e }, (_, k) => g.cpu.u8(at + k));
+/** The engine's call for a cue whose own reverb is `reverb`: the record it gets, or null for the game's own call. */
+function cue(
+  g: ReturnType<typeof game>,
+  reverb: number,
+  o: { target?: number; none?: boolean } = {},
+) {
+  const { cpu } = g;
+  for (let k = 0; k < 0x20; k += 4) cpu.setU32(RECORD + k, 0x01010101 * (k + 1));
+  cpu.setU16(RECORD + 0x1e, reverb & 0xffff);
+  const asked: number[][] = [];
+  cpu.native.set(CUE, () => {
+    asked.push([g.arg(0), g.arg(1)]);
+    return o.none ? 0 : RECORD;
+  });
+  cpu.fill(MENU_CALL, 0x38, 0);
+  cpu.setU32(MENU_CALL, 7);
+  cpu.setU32(MENU_CALL + 4, 0x5d);
+  cpu.setU32(MENU_CALL + 28, o.target ?? CUE);
+  g.menu(MENU_CALL);
+  if (!cpu.u32(MENU_CALL + 32)) {
+    assert.deepEqual(asked, []);
+    return null;
+  }
+  assert.deepEqual(asked, [[7, 0x5d]]);
+  const at = cpu.u32(MENU_CALL + 36);
+  return {
+    at,
+    reverb: at ? (cpu.u16(at + 0x1e) << 16) >> 16 : 0,
+    rest: at ? others(g, at) : null,
+  };
+}
+
+test("a voice's own reverb goes down with the effects' level", () => {
+  const g = game();
+  assert.equal(cue(g, 40), null, "at full the game's own call runs");
+  for (const [level, own, scaled] of [
+    [6, 40, 34],
+    [3, 40, 17],
+    [3, -30, -12],
+    [1, 35, 5],
+    [0, 40, 0],
+  ] as const) {
+    g.effects.set(level);
+    const got = cue(g, own)!;
+    assert.equal(got.reverb, scaled, `${own} at ${level}`);
+    assert.notEqual(got.at, RECORD, "a copy: the bank keeps its own");
+    assert.equal(g.cpu.u16(RECORD + 0x1e), own & 0xffff);
+    assert.deepEqual(got.rest, others(g, RECORD));
+  }
+  g.music.set(1);
+  g.effects.set(7);
+  assert.equal(cue(g, 40), null, "the music's level has no part in it");
+});
+
+test("a cue with no reverb of its own, or none, comes back as it is", () => {
+  const g = game({ effects: 3 });
+  assert.equal(cue(g, 0)!.at, RECORD);
+  assert.equal(cue(g, 40, { none: true })!.at, 0);
+  assert.equal(cue(g, 40, { target: CUE + 4 }), null, "another call");
+  g.cpu.setU32(SOUND + 0x5623d0, -1);
+  assert.equal(cue(g, 40), null, "a level out of range");
+  g.cpu.setU32(SOUND_GLOBAL, 0);
+  assert.equal(cue(g, 40), null, "no sound object");
 });
 
 test("a level out of range is neither shown nor set", () => {
