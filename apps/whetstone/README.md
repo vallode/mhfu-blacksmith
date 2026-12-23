@@ -77,6 +77,22 @@ one exception on every page is Cloudflare Web Analytics, whose beacon
 Cloudflare injects as it serves the page: the policy lets it load and report,
 and nothing else.
 
+## Analytics
+
+Cloudflare Web Analytics counts page views. How patching goes is counted by
+the app itself: the builder sends events (disc checked, patching started,
+finished or failed, downloads, errors) to `/e`, and the invite gate counts
+what it did. The Worker writes them to the `whetstone_events` [Workers
+Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
+dataset, which keeps them for three months. `analytics/events.ts` lists the
+events and their columns. No cookies, file names, invite codes or IP
+addresses are kept. Read them back with a token that has Account Analytics:
+Read:
+
+```sh
+CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm --filter whetstone-web analytics --days 7
+```
+
 ## Invite gate
 
 Patching is gated behind an invite code on Cloudflare so About and FAQ can

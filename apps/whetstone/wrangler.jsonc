@@ -1,6 +1,6 @@
 // Whetstone's web app on Cloudflare: a Worker serving the static assets in
-// dist/, with a script only for the builder's invite gate and the online count
-// (`invite/worker.ts`).
+// dist/, with a script only for the builder's invite gate, its events and the online
+// count (`invite/worker.ts`).
 // Deployed by the "Deploy" workflow
 // (.github/workflows/deploy.yml) after `pnpm build` has written
 // dist/. Response headers for static assets are in _headers, which build.mjs
@@ -28,15 +28,20 @@
       "/invite/*",
       "/invite.html",
       "/online.json",
+      "/e",
     ],
   },
   // Invite attempts per minute from one address, per Cloudflare location
   // (approximate): stops brute-forcing codes while allowing typos and shared
   // addresses. The namespace_id must be unique on the account (randomfu uses
   // 417001, Mossie uses 417002).
+  // EVENT_LIMITER: events per minute from one address (analytics/worker.ts).
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "417003", "simple": { "limit": 20, "period": 60 } },
+    { "name": "EVENT_LIMITER", "namespace_id": "417007", "simple": { "limit": 600, "period": 60 } },
   ],
+  // How patching goes: the builder's and the invite gate's events (analytics/events.ts).
+  "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "whetstone_events" }],
   // The ad hoc server's counts, for `/online.json` (invite/online.ts).
   "vars": { "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status" },
   // Workers Logs and traces (Workers & Pages > mhfu-whetstone > Observability), from
