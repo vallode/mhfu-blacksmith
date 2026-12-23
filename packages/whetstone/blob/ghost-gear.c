@@ -36,6 +36,7 @@ extern const u8 rf_ghost_lseek[]; /* sceIoLseek */
 extern const u8 rf_ghost_alloc[]; /* sceKernelAllocPartitionMemory */
 extern const u8 rf_ghost_block[]; /* sceKernelGetBlockHeadAddr */
 extern const u8 rf_ghost_free[];  /* sceKernelFreePartitionMemory */
+extern const u8 rf_ghost_ge_sync[]; /* sceGeDrawSync */
 
 /* rf_ghost_gear. */
 #define NO_FILE 0xffff
@@ -298,7 +299,18 @@ static u32 read_file(u32 start, u32 sectors, u8 *to) {
   return sectors * SECTOR;
 }
 
+/*
+ * Waits until the GE has drawn every list it was given. A list calls the
+ * cache's meshes where they were as it was built, and is drawn a frame later:
+ * with 60 FPS on (frames60.c) in PPSSPP, or on a PSP, it can still be waiting
+ * when the next frame's pad comes. A piece moved or freed under it leaves the
+ * GE running whatever is there now as commands, which can go on for ever: the
+ * game froze in Pokke Village at the cache's first eviction (2026-12-23).
+ */
+static void ge_done(void) { ((s32(*)(s32))rf_ghost_ge_sync)(0); }
+
 static void system_free(void) {
+  if (arena) ge_done();
   if (arena_uid >= 0) ((s32(*)(s32))rf_ghost_free)(arena_uid);
   arena_uid = -1;
 }
@@ -349,10 +361,11 @@ static struct entry *find(u32 file) {
   return 0;
 }
 
-/* An entry goes: what's above it in the cache moves down over it. */
+/* An entry goes: what's above it in the cache moves down over it, once no list the GE has needs it where it is. */
 static void evict(struct entry *e) {
   const u32 bytes = e->bytes;
   u8 *const at = e->at;
+  ge_done();
   move(at, at + bytes, (u32)(arena + arena_top - (at + bytes)));
   arena_top -= bytes;
   e->state = FREE;
