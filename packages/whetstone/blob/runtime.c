@@ -5,6 +5,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "hit-sum.h"
 
 /*
  * Callbacks a hook can take, hook 8's (RF_HOOK_MENU, the last) apart, which
@@ -21,6 +22,8 @@ static rf_hook_fn hooks[HOOK_SLOTS];
 /* A hit's readers (rf_on_hit_taken): test/blob-link.test.ts checks they fit. */
 #define HIT_TAKEN 4
 static rf_hook_fn hit_taken[HIT_TAKEN];
+/* And of the hits on a monster another console runs (rf_on_hit_elsewhere), likewise. */
+static rf_hook_fn hit_elsewhere[HIT_TAKEN];
 
 /* The linker's (src/blob/link.ts): the town bank's address, bytes from the file and in all, and their place in the file. */
 __attribute__((weak)) extern const u8 rf_town_at[], rf_town_stored[], rf_town_bytes[], rf_town_file[];
@@ -49,14 +52,16 @@ static void run(u32 hook, u8 *arg) {
   for (u32 k = 0; k < room && at[k]; k++) at[k](arg);
 }
 
-void rf_on_hit_taken(rf_hook_fn fn) {
+static void add_reader(rf_hook_fn *readers, rf_hook_fn fn) {
   for (u32 k = 0; k < HIT_TAKEN; k++) {
-    if (!hit_taken[k]) {
-      hit_taken[k] = fn;
+    if (!readers[k]) {
+      readers[k] = fn;
       return;
     }
   }
 }
+void rf_on_hit_taken(rf_hook_fn fn) { add_reader(hit_taken, fn); }
+void rf_on_hit_elsewhere(rf_hook_fn fn) { add_reader(hit_elsewhere, fn); }
 
 /* The monster's part damage this frame, all its parts. */
 static s32 part_damage(const u8 *m) {
@@ -92,6 +97,15 @@ void rf_hook7(u8 *arg) {
   run(RF_HOOK_HIT, arg);
   h->added = part_damage(h->monster) - before;
   for (u32 k = 0; k < HIT_TAKEN && hit_taken[k]; k++) hit_taken[k](arg);
+}
+/* Online, a hit on a monster another console runs: its readers, with the damage the hit function stops short of. */
+void rf_hook16(u8 *arg) {
+  struct rf_hit_elsewhere *e = (struct rf_hit_elsewhere *)arg;
+  struct rf_hit *h = &e->hit;
+  if (!h->monster || !h->attack || (e->spent & 0xff)) return;
+  h->damage = rf_damage_elsewhere(e);
+  h->added = 0;
+  for (u32 k = 0; k < HIT_TAKEN && hit_elsewhere[k]; k++) hit_elsewhere[k]((u8 *)h);
 }
 void rf_hook8(u8 *arg) {
   if (blob_header && (u32)rf_town_bytes) town_call(arg);
@@ -282,7 +296,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   }
   blob_header = blob;
   for (u32 k = 0; k < HOOK_SLOTS; k++) hooks[k] = 0;
-  for (u32 k = 0; k < HIT_TAKEN; k++) hit_taken[k] = 0;
+  for (u32 k = 0; k < HIT_TAKEN; k++) hit_taken[k] = hit_elsewhere[k] = 0;
   town_loaded = town_tries = 0;
   /* The save loads before the town, but if the town is already there its bank is read now. */
   if ((u32)rf_town_bytes && town_named()) town_try();

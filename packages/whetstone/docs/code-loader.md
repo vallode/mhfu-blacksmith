@@ -30,17 +30,18 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1,708 KB (`BLOB_ROOM`; it was
+reads the blob into it at boot. A blob can be up to 1,716 KB (`BLOB_ROOM`; it was
 512 KB until every option on outgrew it, 1 MB until online play's village
 ghosts went in with the defaults, then 1.25 MB until every option was on by
 default and the ghosts wore armor: 1,349 KB, then 1.5 MB until event quests
 and monsters roaming any map filled it, then 1.625 MB until the smithy's own
 check of what it lists filled the last bytes, then 1,680 KB until Put all
 filled it, then 1,684 KB until load pacing and the Added monster's room check
-did, then 1,700 KB until the faster siege marches and Poogie following did). The memory only grows by the
-blob's own size, and a 1,708 KB blob would end at 0x09F10500 on EU, inside
+did, then 1,700 KB until the faster siege marches and Poogie following did, then
+1,708 KB until the see-through walls and online hits did). The memory only grows by the
+blob's own size, and a 1,716 KB blob would end at 0x09F12500 on EU, inside
 the free block the [PRX alternative](#prx-alternative-not-built) found in a
-PPSSPP savestate (up to 0x09FE1C00), with about 837 KB above it, of which the modules
+PPSSPP savestate (up to 0x09FE1C00), with about 829 KB above it, of which the modules
 the system loads after the blob take about 340 KB. What the blob
 doesn't take stays the system's: the village ghosts' armor cache asks for its
 block from it and leaves 192 KB free
@@ -965,6 +966,28 @@ the unit's class `+0x1E9` is 1 and its type `+0x1E8` 0x1D. The stub passes
 it. Damage a
 callback adds to the part's would be taken like the game's own (damage
 numbers only read it).
+
+**A hit on a monster another console runs.** Online, one console runs each
+large monster. The hit function asks `(monster)` (EU 0x09C44ED8: 1 for a
+unit that isn't a hunter and whose `+0x6DB` is 0) and, told 1, stops (EU
+0x09C447D0 to 0x09C448AC), before the damage and hook 7. By then it has the
+hitzone and sharpness (`$f29`), the hunter's attack multiplier (`$f27`) and
+the element (`$f26`). Hook 16 takes that call (`ELSEWHERE_SIGNATURE`): the
+stub, an 80-byte frame, makes the call and, when it says 1, passes a `struct
+rf_hit_elsewhere` to the runtime's `rf_hook16`, which does the rest of the function's sum
+(EU 0x09C448B0 to 0x09C44AC0) in its order and rounding: the attack's power
+(`+0x1E`) by its percentage (`+0x77`), three times on a sleeping monster
+(`+0x3CF` 2, `+0x4C0` run out), 1.1 times for `+0x3CF` 3 and 4, by `$f29` and
+`$f27`, a quarter from a monster, at least 1, then the element and Felyne
+Constructor (`rf_damage_elsewhere`, `blob/hit-sum.h`). It hands the hit to the
+readers `rf_on_hit_elsewhere` registered: damage numbers, monster health and
+hunt statistics. `$fp` isn't 0 for a hit that does none. The answer matches the
+other console's: the affinity in the power, and the swings that carry a
+status, come from the hunter's `+0x322`, rolled as a move starts (EU
+0x09A67584) and sent in its packet (EU 0x09A71BB4, 0x09A72250).
+`test/hit-elsewhere.test.ts` runs the disc's own function both ways and
+compares them. A call is either hook 7's or hook 16's, so a hit never shows
+twice as a monster changes hands.
 
 For melee hits the function writes the hit's quality, hitzone × sharpness,
 to `attack+0x74` (and the hunter's `+0x397`): 3 at 1.0 and up, 2 at 0.45,

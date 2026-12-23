@@ -16,7 +16,11 @@
  * second on the features' shared socket (net-share.c): broadcast, with the quest's ID
  * and the hunter's, which the others find in their players' records. So a
  * hunter without the page is missing from it, and one who leaves keeps the
- * last totals heard.
+ * last totals heard. A large monster's hits are the exception: one disc runs
+ * the monster, and only what lands there counts. So that disc counts every
+ * hunter's on it and tells them (struct credits), and each adds what it's told
+ * to its own. Where the disc that runs it doesn't tell, a hunter's own disc
+ * counts the hits it saw (rf_on_hit_elsewhere).
  *
  * Showing. Over the reward screen with SELECT, as a box on its menu says: it
  * never opens by itself; and from the START menu, in a quest (so far) and in
@@ -41,6 +45,7 @@ extern const u8 rf_stats_nodes[];       /* nodes(quest, stage): the area's gathe
 extern u8 *const rf_stats_quest[];      /* the global holding the quest object they take */
 extern u8 *const rf_stats_units[];      /* the unit manager's global */
 extern const u8 rf_em_chunks[];         /* game_task's species table */
+extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or heard */
 extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into its file are on hook 8 (hunt-log.ts) */
 
 /* elite.c's, where elites are on. */
@@ -91,6 +96,32 @@ static struct {
   u32 hurt[EM_SPECIES];                    /* the local hunter's damage */
 } quest;
 
+/*
+ * The hits of another hunter on the large monsters this disc runs, as it
+ * would count them for its own: the hit counters and the damage by species.
+ * Totals, as what's said of a column, so a lost packet costs nothing.
+ */
+#define HIT_STATS (S_SMALL_SLAIN + 1)
+#define HURT_KINDS 8 /* species: more large ones than a quest has at once */
+_Static_assert(S_DAMAGE == 0 && S_BEST < HIT_STATS && S_TAKEN == HIT_STATS, "the hit counters come first");
+struct credit {
+  u32 v[HIT_STATS];
+  u32 hurt[HURT_KINDS];
+  u8 species[HURT_KINDS];
+};
+static struct credit given[COLUMNS]; /* by the hunter's column */
+static struct credit got[COLUMNS];   /* the last heard, by the sender's */
+/* The large monsters each other disc says it runs, a bit a place in the monster manager, and when. */
+static struct {
+  u32 runs, at;
+} told[COLUMNS];
+#define TOLD_FOR (5 * SECOND) /* how long what it said holds: it says it every second */
+
+/* By words: assigning the struct would call memcpy, which the blob doesn't have. */
+static void copy_credit(struct credit *to, const struct credit *from) {
+  for (u32 k = 0; k < sizeof *to / 4; k++) ((u32 *)to)[k] = ((const u32 *)from)[k];
+}
+
 #define HUD_REWARD_TIME 0x1214 /* s32: the reward screen's frames left */
 #define SETTLE (2 * SECOND)
 #define BLOW 3          /* health lost in a frame that's surely a blow, not poison or the heat */
@@ -109,6 +140,9 @@ static u32 own(void) { return save[SAVE_HUNTER] < COLUMNS ? save[SAVE_HUNTER] : 
 
 static void restart(void) {
   rf_zero(columns, sizeof columns);
+  rf_zero(given, sizeof given);
+  rf_zero(got, sizeof got);
+  rf_zero(told, sizeof told);
   rf_zero(watches, sizeof watches);
   rf_zero(&quest, sizeof quest);
   last_group = last_action = 0;
@@ -139,18 +173,69 @@ static void most(u32 *v, u32 n) {
   if (n > *v) *v = n;
 }
 
-/* --- Hits (hook 7). --- */
+/* --- Hits (hook 7, and hook 16's on a monster another disc runs). --- */
 
-static void hit(u8 *arg) {
-  const struct rf_hit *h = (const struct rf_hit *)arg;
+/* The element's part of a hit that took `damage`. */
+static u32 element_of(const struct rf_hit *h, u32 defense, u32 damage) {
+  const s32 element = rf_ftoi(h->element);
+  if (element <= 0 || element > h->damage) return 0;
+  const u32 e = (u32)rf_ftoi(rf_mul_f(rf_float_n((u32)element), defense));
+  return e < damage ? e : damage;
+}
+
+/* The column of another hunter on the quest, online; -1 for anyone else. */
+static s32 other_hunter(const u8 *attacker) {
+  if (!attacker || !rf_stats_sync_on || !rf_net_up()) return -1;
+  for (u32 k = 0; k < COLUMNS; k++) {
+    if (k != own() && attacker == unit(k) && !is_comrade(attacker)) return (s32)k;
+  }
+  return -1;
+}
+
+/* A monster's bit in `runs`: the monster manager's places are the same on every disc. */
+static u32 place_bit(const u8 *m) {
+  const u8 *manager = *rf_monsters;
+  for (u32 k = 0; rf_in_ram_words(manager) && k < MANAGER_SLOTS; k++) {
+    if (*(u8 *const *)(manager + MANAGER_MONSTERS + k * 4) == m) return 1u << k;
+  }
+  return 0;
+}
+
+/* Whether the disc that runs this monster counts the hunter's hits on it. */
+static int is_told(const u8 *m) {
+  const u32 bit = place_bit(m);
+  for (u32 k = 0; k < COLUMNS; k++) {
+    if ((told[k].runs & bit) && frames - told[k].at < TOLD_FOR) return 1;
+  }
+  return 0;
+}
+
+/* Damage to a species, if there's room for another. */
+static void credit_hurt(struct credit *c, u32 em, u32 damage) {
+  for (u32 k = 0; k < HURT_KINDS; k++) {
+    if (c->hurt[k] && c->species[k] != em) continue;
+    c->species[k] = (u8)em;
+    c->hurt[k] += damage;
+    return;
+  }
+}
+
+static void count(const struct rf_hit *h, u32 elsewhere) {
   u8 *m = h->monster;
   if (!m || h->damage < 0 || !m[UNIT_KIND] || m[UNIT_TYPE] == RF_EM_ROCKS) return;
   const s32 health = *(const s16 *)(m + UNIT_HP);
   if (!h->attack || !h->zone) return;
-  const s32 at = column_of(rf_hit_by(h)); /* a barrel bomb's blast is its owner's */
-  if (at < 0 || health <= 0) return;
-  u32 *v = columns[at].v;
-  const u32 comrade = (u32)at != own();
+  if (health <= 0) return;
+  const u8 *by = rf_hit_by(h); /* a barrel bomb's blast is its owner's */
+  const int large = rf_em_is_large(rf_em_chunks, m[UNIT_TYPE]);
+  const s32 at = column_of(by);
+  /* Another hunter's hit on a large monster run here is theirs, by credit. */
+  const s32 other = at < 0 && large && !elsewhere ? other_hunter(by) : -1;
+  if (at < 0 && other < 0) return;
+  if (at >= 0 && h->damage) watches[at].fighting = COMBAT;
+  if (elsewhere && is_told(m)) return;
+  u32 *v = other >= 0 ? given[other].v : columns[at].v;
+  const u32 comrade = at >= 0 && (u32)at != own();
   if (rf_hit_statuses) {
     s32 built[4];
     rf_hit_statuses(h, built);
@@ -161,20 +246,19 @@ static void hit(u8 *arg) {
   /* A hit that takes no HP (Sleep S has no power) counts only the status it builds. */
   if (!h->damage) return;
   const u32 defense = *(const u32 *)(m + MONSTER_DEFENSE);
-  const int large = rf_em_is_large(rf_em_chunks, m[UNIT_TYPE]);
   /* With what other features added to the hit (a Guild perk's second helping, a wound's extra). */
   u32 damage = rf_damage_taken((u32)(h->damage + (h->added > 0 ? h->added : 0)), defense);
-  /* A finishing blow takes what's left. */
+  /* A finishing blow takes what's left. On a monster another disc runs, only that one knows it. */
   most(&v[S_BEST], damage);
-  if (damage >= (u32)health) {
+  if (!elsewhere && damage >= (u32)health) {
     damage = (u32)health;
     v[large ? S_LARGE_SLAIN : S_SMALL_SLAIN]++;
   }
   v[S_DAMAGE] += damage;
-  if ((u32)at == own() && m[UNIT_TYPE] < EM_SPECIES) quest.hurt[m[UNIT_TYPE]] += damage;
+  if (other >= 0) credit_hurt(&given[other], m[UNIT_TYPE], damage);
+  else if ((u32)at == own() && m[UNIT_TYPE] < EM_SPECIES) quest.hurt[m[UNIT_TYPE]] += damage;
   v[S_HITS]++;
   if (!large) v[S_SMALL] += damage;
-  watches[at].fighting = COMBAT;
   const u32 look = rf_hit_look(h, comrade);
   if (look & RF_HIT_FIXED) {
     v[S_FIXED] += damage;
@@ -184,12 +268,11 @@ static void hit(u8 *arg) {
     if (look & RF_HIT_NEGATIVE) v[S_NEGATIVE]++;
     if (look & RF_HIT_WEAK) v[S_WEAK]++;
   }
-  s32 element = rf_ftoi(h->element);
-  if (element > 0 && element <= h->damage) {
-    const u32 e = (u32)rf_ftoi(rf_mul_f(rf_float_n((u32)element), defense));
-    v[S_ELEMENT] += e < damage ? e : damage;
-  }
+  v[S_ELEMENT] += element_of(h, defense, damage);
 }
+
+static void hit(u8 *arg) { count((const struct rf_hit *)arg, 0); }
+static void hit_elsewhere(u8 *arg) { count((const struct rf_hit *)arg, 1); }
 
 /* --- Each quest frame (hook 0). --- */
 
@@ -455,24 +538,33 @@ static void frame(u8 *q) {
 
 /* --- Between discs. --- */
 
-extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or heard */
 
 #define STATS_MAGIC 0x32545348 /* 'HST2' */
+#define CREDIT_MAGIC 0x31435348 /* 'HSC1' */
 #define MAC_BYTES 6
 
-struct packet {
+struct head {
   u32 magic;
   u16 quest;
   u8 id[PLAYER_ID_BYTES];
   u16 slot; /* the sender's own */
+};
+struct packet {
+  struct head head;
   u16 name[NAME];
   u32 v[STATS];
+};
+/* A packet of its own, so a release from before it still reads the other. */
+struct credits {
+  struct head head;
+  u32 runs;                  /* the large monsters the sender runs, as place_bit's */
+  struct credit to[COLUMNS]; /* `given` */
 };
 
 static u32 seen; /* rf_net_ready's */
 
 /* The other hunter on the quest with this ID, the slot they say first: copies of one save share an ID. */
-static s32 sender(const struct packet *in) {
+static s32 sender(const struct head *in) {
   for (u32 k = 0; k < COLUMNS; k++) {
     const u32 n = (in->slot + k) % COLUMNS;
     if (n != own() && record(n)[0] && rf_same(record(n) + PLAYER_ID, in->id, PLAYER_ID_BYTES)) return (s32)n;
@@ -481,8 +573,7 @@ static s32 sender(const struct packet *in) {
 }
 
 static void hear(const struct packet *in) {
-  if (in->quest != quest.id) return;
-  const s32 n = sender(in);
+  const s32 n = sender(&in->head);
   if (n < 0) return;
   struct column *c = &columns[n];
   c->live = 1;
@@ -491,25 +582,72 @@ static void hear(const struct packet *in) {
   for (u32 k = 0; k < STATS; k++) c->v[k] = in->v[k];
 }
 
+/* The large monsters this disc runs. */
+static u32 running(void) {
+  const u8 *manager = rf_game_task_loaded() ? *rf_monsters : 0;
+  u32 runs = 0;
+  for (u32 k = 0; rf_in_ram_words(manager) && k < MANAGER_SLOTS; k++) {
+    const u8 *m = *(u8 *const *)(manager + MANAGER_MONSTERS + k * 4);
+    if (rf_in_ram_words(m) && (m[UNIT_FLAGS] & 1) && m[MONSTER_CONTROLLED] == 1 &&
+        rf_em_is_large(rf_em_chunks, m[UNIT_TYPE]))
+      runs |= 1u << k;
+  }
+  return runs;
+}
+
+/* What another disc runs, and of the local hunter's hits there what's new since it last said. */
+static void hear_credits(const struct credits *in) {
+  const s32 n = sender(&in->head);
+  if (n < 0) return;
+  told[n].runs = in->runs, told[n].at = frames;
+  const struct credit *now = &in->to[own()];
+  struct credit *before = &got[n];
+  u32 *v = columns[own()].v;
+  if (now->v[S_HITS] < before->v[S_HITS]) rf_zero(before, sizeof *before); /* it has started over */
+  for (u32 k = 0; k < HIT_STATS; k++) {
+    if (k == S_BEST) most(&v[k], now->v[k]);
+    else v[k] += now->v[k] - before->v[k];
+  }
+  for (u32 k = 0; k < HURT_KINDS; k++) {
+    if (now->species[k] < EM_SPECIES) quest.hurt[now->species[k]] += now->hurt[k] - before->hurt[k];
+  }
+  copy_credit(before, now);
+}
+
+static void address(struct head *to, u32 magic) {
+  const u32 me = own();
+  to->magic = magic;
+  to->quest = quest.id;
+  for (u32 k = 0; k < PLAYER_ID_BYTES; k++) to->id[k] = record(me)[PLAYER_ID + k];
+  to->slot = (u16)me;
+}
+
 /* Once a second on a quest and its reward screen, and everything heard. */
 static void net(void) {
   if (!rf_net_up() || fresh || !rf_net_ready(&seen)) return;
+  static const u8 everyone[MAC_BYTES] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
   if (!(frames % SECOND)) {
     static struct packet out; /* static: the pad hook runs on the game's stack */
-    static const u8 everyone[MAC_BYTES] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
     const u32 me = own();
-    out.magic = STATS_MAGIC;
-    out.quest = quest.id;
-    for (u32 k = 0; k < PLAYER_ID_BYTES; k++) out.id[k] = record(me)[PLAYER_ID + k];
-    out.slot = (u16)me;
+    address(&out.head, STATS_MAGIC);
     take_name(out.name, columns[me].name);
     for (u32 k = 0; k < STATS; k++) out.v[k] = columns[me].v[k];
     rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, sizeof out);
   }
+  /* What it runs, at once when that changes, and what the others are credited with. */
+  static struct credits also;
+  const u32 runs = running();
+  if (!(frames % SECOND) || runs != also.runs) {
+    also.runs = runs;
+    address(&also.head, CREDIT_MAGIC);
+    for (u32 k = 0; k < COLUMNS; k++) copy_credit(&also.to[k], &given[k]);
+    rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &also, sizeof also);
+  }
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
-    const struct packet *in = (const struct packet *)p->data;
-    if (p->length == sizeof *in && in->magic == STATS_MAGIC && !rf_same(p->mac, rf_net_own_mac, MAC_BYTES))
-      hear(in);
+    const struct head *in = (const struct head *)p->data;
+    if (p->length < sizeof *in || in->quest != quest.id || rf_same(p->mac, rf_net_own_mac, MAC_BYTES)) continue;
+    if (in->magic == STATS_MAGIC && p->length == sizeof(struct packet)) hear((const struct packet *)in);
+    if (in->magic == CREDIT_MAGIC && p->length == sizeof(struct credits)) hear_credits((const struct credits *)in);
   }
 }
 
@@ -1243,6 +1381,7 @@ void rf_hunt_stats_hits_init(u32 reason, u8 *s) {
   (void)reason;
   (void)s;
   rf_on_hit_taken(hit);
+  rf_on_hit_elsewhere(hit_elsewhere);
   if (!rf_add_entry) return;
   rf_add_entry(RF_MENU_QUEST, &quest_entry);
   rf_add_entry(RF_MENU_VILLAGE, &village_entry);
