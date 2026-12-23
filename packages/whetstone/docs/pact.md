@@ -392,7 +392,9 @@ delivery ones a delivery (they raise
 the number to deliver, rounding up, and the goal line shows the new one). The
 time limit pacts need a clock that can fail the quest, so a gathering quest
 (a delivery of nothing, or of a Paw Pass) or a horde quest, which time over
-wins, never offers either. They share a group, so a window never offers both,
+wins, never offers either. Nor does a siege's: the Fortress or
+Tower 2, or a quest with Lao-Shan Lung (or Ashen), Shen Gaoren or Yama
+Tsukami. They share a group, so a window never offers both,
 and each is named for the minutes it leaves, rounded down ("Time limit: 5
 minutes"). They make the
 loaded quest file's time limit (`+0x5C`, which the quest object's `+0x68`
