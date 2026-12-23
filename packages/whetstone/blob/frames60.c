@@ -31,7 +31,7 @@
  * would show a frame partly L's own.
  */
 /* @fpu: it blends the display lists' matrices */
-#include "rf.h"
+#include "save-file.h"
 
 /* Constant, not an address: 1 off, 2 on. */
 extern const u8 rf_frames60[];
@@ -95,10 +95,10 @@ __attribute__((weak)) u32 rf_photo_looking(void);
  * start of memory. A model keeps its matrix where it is from frame to frame.
  */
 #define TAG RF_FRAME_TAG_BIT
-/* A list's draws, matrices and tagged models that are kept: a list with more has no in-between frame. */
+/* A list's draws, matrices and tagged models that are kept: a list with more has nothing halfway. */
 #define DRAWS 1024
-#define MATRICES 1024
-#define MODELS 192
+#define MATRICES 1536
+#define MODELS 384
 #define LOOSE 256
 #define HEADS 256
 /* The models of a frame with no model of the frame before to pair with, that are given one. */
@@ -149,6 +149,7 @@ struct walked {
   u32 *lens;      /* its projection matrix's sixteen words, the first there is */
   u8 viewed; /* `view` is read */
   u8 over;   /* it had more than is kept */
+  u8 own;    /* it sets a framebuffer itself, so it can't be drawn into another */
 };
 
 /* A blended matrix of L, and P's, which holds L's own words meanwhile. */
@@ -170,6 +171,7 @@ static u8 shown;     /* the buffer whose framebuffer is on screen, with the game
 static u8 into;      /* the buffer whose framebuffer this frame's list is drawn into */
 static u8 engaged;   /* this frame's list is drawn into `into`, and shown from here */
 static u8 between;   /* an in-between frame waits for its vblank */
+static u8 asked;     /* the game has shown its frame since the last swap */
 static u32 entry[4]; /* `world`'s first two instructions and a jump to its third */
 static float view[12]; /* the view matrix of the list being built, at its first model */
 static u8 viewed;      /* `view` is read: 1, or 2 when a later model had another, a second camera */
@@ -180,9 +182,25 @@ static u32 spared;
 static u32 lens[16]; /* L's projection matrix as the game wrote it, while it's halfway */
 static u32 *zoomed;  /* where that is, when it is */
 
-static u32 setting(void) {
+/*
+ * The choice in a character's save. On the title and Load Game no character
+ * has loaded yet, so it's the one last saved whose choice they go by, from
+ * when the save file is first read.
+ */
+static u8 choice(void) {
+  static u8 early;
   const struct rf_save_data *d = rf_save_data();
-  const u8 chosen = d ? d->frames60 : 0;
+  if (d) return d->frames60;
+  const u8 *slot = rf_last_slot();
+  if (slot) {
+    d = (const struct rf_save_data *)(slot + RF_SAVE_DATA - SLOT_FROM);
+    if (d->magic == RF_SAVE_DATA_MAGIC) early = d->frames60;
+  }
+  return early;
+}
+
+static u32 setting(void) {
+  const u8 chosen = choice();
   return chosen && chosen <= 2 ? chosen - 1u : (u32)rf_frames60 - 1u;
 }
 
@@ -234,7 +252,8 @@ static inline __attribute__((always_inline)) u32 whole(const u32 *m, u32 op) {
  * and each model's first whether it has or not. A tagged
  * world matrix starts a model, which has the draws up to the next world
  * matrix; the rest are loose. Jumps are followed while they stay in the two
- * buffers, calls aren't. `seen`: the view matrix was read while it was built.
+ * buffers, calls aren't. A list with more than is kept is still walked to
+ * its end, for a framebuffer of its own. `seen`: the view matrix was read while it was built.
  */
 static void walk(u32 *pc, struct walked *out, u32 seen) {
   u32 *const lo = (u32 *)(gfx + GFX_HEADS), *const hi = (u32 *)(gfx + GFX_END);
@@ -242,7 +261,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
   u16 tails[HEADS];
   struct model *model = 0;
   for (u32 h = 0; h < HEADS; h++) out->heads[h] = 0;
-  out->over = 0;
+  out->over = out->own = 0;
   out->lens = 0;
   while (pc < hi) {
     const u32 w = *pc;
@@ -257,9 +276,11 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
         pc++;
         continue;
       }
-      if (tagged == MODELS) {
+      if (tagged == MODELS || out->over) {
         out->over = 1;
-        break;
+        model = 0;
+        pc += 14;
+        continue;
       }
       const u32 h = (w ^ w >> 8) & (HEADS - 1);
       model = &out->models[tagged++];
@@ -299,11 +320,12 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
        * its text, which follow the last model. Only a model's first is kept,
        * which tells what the model is.
        */
-      if (n || (model && !model->count)) {
-        if (count == DRAWS || at + n > MATRICES || (!model && free == LOOSE)) {
-          out->over = 1;
-          break;
-        }
+      if (out->over) {
+        /* Nothing more is kept. */
+      } else if ((n || (model && !model->count)) &&
+                 (count == DRAWS || at + n > MATRICES || (!model && free == LOOSE))) {
+        out->over = 1;
+      } else if (n || (model && !model->count)) {
         out->draws[count].key = key * 33 + w;
         out->draws[count].set = set;
         out->draws[count].first = (u16)at;
@@ -326,8 +348,7 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
       if (pc > lo && pc[-1] >> 24 == GE_FINISH) break;
       pc++;
     } else if (kind == TARGET) {
-      /* A list that picks its own framebuffer can't be drawn into another: no in-between frame. */
-      out->over = 1;
+      out->own = 1;
       break;
     } else {
       if (w >> 24 == GE_PROJ_AT && !out->lens && pc + 17 < hi) {
@@ -690,6 +711,7 @@ static void patch(u32 on) {
  * the one after.
  */
 static void on_show(struct rf_menu *c) {
+  asked = 1;
   gfx = (u8 *)c->args[0];
   if (!engaged) {
     /* The game's own frame, from the framebuffer its list was drawn into. */
@@ -717,8 +739,8 @@ static void on_show(struct rf_menu *c) {
  * The game's two clear lists differ in their first word, the framebuffer:
  * while this is on both name the one this frame's list goes in, whichever
  * the swap picks. With an in-between frame that's the framebuffer on screen,
- * which the in-between one replaces at the next vblank; without, it's the
- * other, as in the game's own turn about, so a frame is never drawn where
+ * which the in-between one replaces at the next vblank; without (it was too
+ * late), it's the other, as in the game's own turn about, so a frame is never drawn where
  * it can be seen.
  *
  * That leaves the game's buffers and the framebuffers out of step half the
@@ -726,11 +748,16 @@ static void on_show(struct rf_menu *c) {
  * clear lists get the two framebuffers back in whichever order has the game
  * draw into the one that isn't on screen, and if that's not the game's, the
  * show is still made from here (`flip`).
+ *
+ * While a movie plays (the title's, left alone) the game doesn't show its own
+ * frames: the movie puts its pictures on screen itself. This stands aside
+ * then too, with the clear lists as the disc has them.
  */
 static void on_swap(struct rf_menu *c) {
   u32 *clears = (u32 *)rf_frames60_clears;
   gfx = (u8 *)c->args[0];
-  const u32 was = engaged;
+  const u32 was = engaged, movie = !asked;
+  asked = 0;
   engaged = 0;
   between = 0;
   frame++;
@@ -738,8 +765,9 @@ static void on_swap(struct rf_menu *c) {
   const u32 seen = viewed;
   viewed = 0;
   const u32 index = (*(u32 *)(gfx + GFX_INDEX) & 1) ^ 1; /* P's buffer, and the next list's */
-  if (!setting() || !known || dialog() || (rf_photo_looking && rf_photo_looking())) {
-    if (was) flip = (u8)(index ^ shown ^ 1);
+  if (!setting() || !known || movie || dialog() || (rf_photo_looking && rf_photo_looking())) {
+    if (movie) flip = 0;
+    else if (was) flip = (u8)(index ^ shown ^ 1);
     if (put(clears, first[flip]) | put(clears + CLEAR_WORDS, first[flip ^ 1])) written(0);
     patch(0);
     return;
@@ -752,12 +780,19 @@ static void on_swap(struct rf_menu *c) {
   u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
   walk((u32 *)list, l, seen);
   total = jumped = moved = 0;
-  if (p->frame + 1 == frame && !p->over && !l->over) {
+  if (p->frame + 1 == frame && !p->over && !l->over && !p->own && !l->own) {
     blend(p, l);
     zoom(p, l);
   }
-  /* Nothing moved: no frame to add. Too much jumped: a cut, which has no in-between. */
-  if ((moved || zoomed) && jumped * 4 <= total) {
+  /* Too much jumped: a cut, which has nothing halfway. */
+  if (jumped * 4 > total) restore();
+  /*
+   * With nothing halfway (a cut, a still screen, a list past what's kept),
+   * the frame added is L itself, a vblank early. It's still added: an
+   * emulator counts the frames that are drawn, and one that comes and goes
+   * reads as 60 dropping to 30.
+   */
+  if (!l->own) {
     clears[0] = first[other];
     written(0);
     /*
@@ -794,11 +829,11 @@ static void call(u8 *arg) {
  * game's code and its clear lists are as the last one left them. So what the
  * game had is taken from the disc, and what's on screen from the clear
  * lists: both naming one framebuffer, this frame's list is drawn into it
- * and shown from here; the two changed about, `flip`.
+ * and shown from here; the two changed about, `flip`. It's read at boot too,
+ * for the title and Load Game, where there's no menu to put the setting in.
  */
 void rf_frames60_init(u32 reason, u8 *save) {
   const u32 *clears = (const u32 *)rf_frames60_clears;
-  (void)reason;
   (void)save;
   first[0] = (u32)rf_frames60_first;
   first[1] = (u32)rf_frames60_second;
@@ -814,5 +849,5 @@ void rf_frames60_init(u32 reason, u8 *save) {
     flip = clears[0] == first[1];
   }
   rf_on(RF_HOOK_MENU, call);
-  if (rf_add_setting) rf_add_setting(&frames60_setting);
+  if (reason != RF_BOOT && rf_add_setting) rf_add_setting(&frames60_setting);
 }
