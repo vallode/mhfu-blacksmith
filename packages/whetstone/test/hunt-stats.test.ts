@@ -25,6 +25,11 @@ import {
   UNITS,
 } from "./hunt-stats-harness.js";
 
+/** In a packet of credits: when its count started, its number, and the four hunters' credits. */
+const SINCE_AT = 20;
+const NTH_AT = 24;
+const CREDITS_AT = 28;
+
 /** Past the first two seconds, whose health changes aren't counted. */
 const SETTLED = 62;
 
@@ -540,14 +545,61 @@ test("online, credits of another quest, from nobody on it, cut short or its own 
   assert.equal(dealt(), "0");
   hear(() => {});
   assert.equal(dealt(), "90");
-  const mine = 20 + (CREDIT_BYTES - 20) / 4;
-  hear((b) => b.fill(0, 20)); // the host has started over
+  const mine = CREDITS_AT + (CREDIT_BYTES - CREDITS_AT) / 4;
+  const again = (nth: number) => (b: Buffer) => {
+    b.writeUInt32LE(0x7777, SINCE_AT);
+    b.writeUInt32LE(nth, NTH_AT);
+    b.fill(0, CREDITS_AT);
+  };
+  hear(again(1)); // the host has started over
   hear((b) => {
-    b.fill(0, 20);
+    again(2)(b);
     b.writeUInt32LE(7, mine); // the damage
     b.writeUInt32LE(1, mine + 16); // and the hits
   });
   assert.equal(dealt(), "97");
+  hear(() => {}); // late, from before it started over
+  assert.equal(dealt(), "97");
+});
+
+test("online, credits that come late or twice add nothing", () => {
+  const { host, guest, strike } = pair();
+  const said = () => {
+    host.sent.length = 0;
+    host.frames(30);
+    return host.sent.find((b) => magic(b) === "HSC1")!;
+  };
+  const hear = (data: Buffer) => {
+    guest.inbox.push({ mac: PEER_MAC, data });
+    guest.frames();
+  };
+  strike(90);
+  const first = said();
+  strike(10);
+  const second = said();
+  for (const data of [first, second, first, second]) hear(data);
+  assert.deepEqual(guest.row(guest.page(), "Damage dealt"), ["0", "100"]);
+});
+
+test("online, a console that starts over with only statuses credited counts on from 0", () => {
+  const { host, guest } = pair();
+  host.sent.length = 0;
+  host.frames(30);
+  const credit = host.sent.find((b) => magic(b) === "HSC1")!;
+  const sleep = CREDITS_AT + (CREDIT_BYTES - CREDITS_AT) / 4 + 12 * 4;
+  const hear = (since: number, nth: number, n: number) => {
+    const data = Buffer.from(credit);
+    data.writeUInt32LE(since, SINCE_AT);
+    data.writeUInt32LE(nth, NTH_AT);
+    data.writeUInt32LE(n, sleep);
+    guest.inbox.push({ mac: PEER_MAC, data });
+    guest.frames();
+  };
+  hear(0x7777, 1, 50);
+  hear(0x8888, 1, 20); // no hits before it or after
+  hear(0x8888, 2, 30);
+  guest.page();
+  assert.deepEqual(guest.row(guest.press(BUTTON.r), "Sleep"), ["0", "80"]);
 });
 
 test("offline nothing is sent, nor while the network isn't up", () => {

@@ -275,7 +275,7 @@ static void count_slots(const u16 *slot, u32 n) {
     if (slot[0] == item && (s16)slot[1] > 0) owned += slot[1];
   }
 }
-/* Weak: the pouch's own past the save's 24 slots (pouch-slots.c). */
+/* Weak: the pouch in a quest, and in town its slots past the save's 24 (pouch-slots.c). */
 __attribute__((weak)) u16 *rf_pouch_live(void);
 __attribute__((weak)) u32 rf_pouch_size(void);
 __attribute__((weak)) void rf_pouch_home(void);
@@ -283,6 +283,13 @@ static void count_owned(void) {
   owned = 0;
   if (!save) return;
   count_slots((const u16 *)(save + SAVE_ITEM_BOX), ITEM_BOX_SLOTS);
+  if (rf_game_task_loaded()) {
+    /* The save's pouch is as it was at departure until the quest ends. */
+    const u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
+    if (w) count_slots(w, rf_pouch_size());
+    else count_slots((const u16 *)(save + SAVE_LIVE_POUCH), POUCH_SLOTS);
+    return;
+  }
   if (rf_pouch_live && rf_pouch_size && rf_pouch_home && rf_pouch_size() > POUCH_SLOTS) {
     rf_pouch_home();
     const u16 *w = rf_pouch_live();

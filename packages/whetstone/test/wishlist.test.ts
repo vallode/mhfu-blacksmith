@@ -535,6 +535,36 @@ test("wishlist: Smithy 4th bar opens UI with Items and aggregated Materials tabs
   assert.equal(h.cpu.u32(BLOB), 0x31554652); // sanity check blob still intact
 });
 
+test("wishlist: a material's Used by lists seven entries, or six and how many more", () => {
+  for (const [entries, listed, more] of [
+    [7, 7, undefined],
+    [8, 6, "+2 more"],
+    [32, 6, "+26 more"],
+  ] as const) {
+    const h = makeHarness();
+    const { cpu } = h;
+    for (let k = 0; k < entries; k++) {
+      writeUpgradeEntry(cpu, MELEE_UPGRADE, 100 + k, [[13, k + 1]]);
+      cpu.setU8(WL_KIND + k, 1);
+      cpu.setU16(WL_ID + k * 2, 100 + k);
+    }
+    cpu.setU8(OBJECT + 0x20, 2);
+    cpu.setU8(OBJECT + 0x21, 1);
+    cpu.setU8(OBJECT + 0x23, 2);
+    cpu.setU8(OBJECT + 0x24, 3);
+    h.setTrigger(BTN_CROSS);
+    h.callMenu(SMITHY_TASK);
+    h.prints.length = 0;
+    h.setTrigger(BTN_R);
+    h.callMenu(SMITHY_TASK);
+    assert.equal(h.prints.filter((p) => /^Melee1\d\d$/.test(p)).length, listed);
+    assert.equal(
+      h.prints.find((p) => p.endsWith(" more")),
+      more,
+    );
+  }
+});
+
 test("wishlist: mid-hunt pickup toast fires when a needed material increases and shows Ready when met", () => {
   const h = makeHarness();
   const { cpu } = h;

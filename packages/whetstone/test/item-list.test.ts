@@ -10,11 +10,12 @@ import {
   NAV_AT,
   NAV_CODE,
   RUN_START,
+  findJewelCreate,
   findReferenceCalls,
   itemListObjects,
   itemListTable,
 } from "../src/patches/item-list.js";
-import { BUTTON as B, HUD, SAVE, bootBlob, elfWith } from "./game.js";
+import { BUTTON as B, GAME_TASK, HUD, SAVE, bootBlob, elfWith } from "./game.js";
 
 const jal = (to: number) => (0x0c000000 | ((to >>> 2) & 0x03ffffff)) >>> 0;
 
@@ -75,6 +76,31 @@ test("an EBOOT whose Reference is otherwise is left alone, and says why", () => 
   }
 });
 
+test("the decorations' create entries are taken only whole and in the EBOOT's memory", () => {
+  const elf = elfWith([], { vaddr: 0x08804000, offset: 0x100, size: 0x20000 });
+  const find = (offset: number) =>
+    findJewelCreate({ eboot: elf, resolver: { resolve: () => offset } });
+  const start = 0x100;
+  const at = find(start);
+  assert.ok(typeof at === "number", String(at));
+  const jewels = at - 0x08804000;
+  const last = 0x20000 - jewels - 192 * 26;
+  assert.equal(find(start + last), at + last, "up to the segment's end");
+  assert.match(String(find(start + last + 1)), /isn't where expected/);
+  assert.match(String(find(start - jewels - 1)), /isn't where expected/);
+  const unread = () => {
+    throw new Error("no such table");
+  };
+  assert.match(
+    String(findJewelCreate({ eboot: elf, resolver: { resolve: unread } })),
+    /can't be read/,
+  );
+  assert.match(
+    String(findJewelCreate({ eboot: Buffer.alloc(16), resolver: { resolve: unread } })),
+    /isn't an ELF/,
+  );
+});
+
 const PRINTER = 0x08b10000;
 const NAMES = 0x08b20000;
 const TABLES = 0x08c00000;
@@ -91,6 +117,7 @@ const EXTERNS = {
   rf_sound_object: 0x08a62d8c,
   rf_sound: 0x08870000,
   rf_items_site: FIRST_CALL_SITE,
+  rf_game_task: GAME_TASK,
   rf_items_values: TABLES,
   rf_items_armor: TABLES + 0x10000,
   rf_items_weapons: TABLES + 0x20000,
@@ -118,9 +145,17 @@ const OPEN = HUD + 0x57e;
 const ROW = HUD + 0x57f;
 const HELP = HUD + 0x5fc;
 
-type Setup = { sprites?: boolean; dummy?: string; about?: string };
-function book({ sprites = true, dummy, about }: Setup = {}) {
-  const externs: Record<string, number> = { ...EXTERNS, ...GETTER_AT };
+type Setup = {
+  sprites?: boolean;
+  dummy?: string;
+  about?: string;
+  /** More pouch slots, linked: how many, with the live pouch at `LIVE`. */
+  slots?: number;
+};
+const POUCH = { rf_pouch_live: 0x08850100, rf_pouch_size: 0x08850110, rf_pouch_home: 0x08850120 };
+const LIVE = 0x08d00000;
+function book({ sprites = true, dummy, about, slots }: Setup = {}) {
+  const externs: Record<string, number> = { ...EXTERNS, ...GETTER_AT, ...(slots ? POUCH : {}) };
   if (!sprites) {
     delete externs.rf_window;
     delete externs.rf_hud_sprite;
@@ -148,6 +183,11 @@ function book({ sprites = true, dummy, about }: Setup = {}) {
   });
   const { cpu, arg } = g;
   const calls = g.hooks!.calls;
+  if (slots) {
+    cpu.native.set(POUCH.rf_pouch_live, () => LIVE);
+    cpu.native.set(POUCH.rf_pouch_size, () => slots);
+    cpu.native.set(POUCH.rf_pouch_home, () => 0);
+  }
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU8(HUD + 0x534, 10);
   cpu.setU8(PRINTER + 0x12f, 3);
@@ -360,6 +400,28 @@ test("the header has the item's values and how many the hunter has", () => {
   g.cpu.setU8(EXTERNS.rf_items_values + (POTION + 1) * 24 + 3, 255);
   g.frame(B.down);
   assert.ok(g.texts.includes("Owned 0"), "no carry limit and no price: neither is said");
+});
+
+test("in a quest the pouch counted is the quest's, not the save's as it was at departure", () => {
+  const stack = (n: number) => POTION | (n << 16);
+  for (const [slots, quest, owned] of [
+    [undefined, false, 13],
+    [undefined, true, 15],
+    [24, false, 13],
+    [24, true, 17],
+    [32, false, 14],
+    [32, true, 18],
+  ] as const) {
+    const g = book({ slots });
+    g.cpu.setU32(SAVE + 0x3428, stack(10));
+    g.cpu.setU32(SAVE + 0x43c8, stack(3));
+    g.cpu.setU32(SAVE + 0x6aea6, stack(5));
+    g.cpu.setU32(LIVE, stack(7));
+    g.cpu.setU32(LIVE + 24 * 4, stack(1));
+    if (quest) g.cpu.write(GAME_TASK + 0x20, Buffer.from("game_task"));
+    g.open(quest ? 1 : 0);
+    assert.ok(g.has(`Owned ${owned}`), `${slots} slots, ${quest ? "in a quest" : "in town"}`);
+  }
 });
 
 test("what an item makes comes from the game's recipes, but not what the disc doesn't have", () => {

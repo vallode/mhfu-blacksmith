@@ -15,8 +15,8 @@ in, join a group, learn who's in it) and, in relay mode, aemu_postoffice (TCP
 matters. Stock PPSSPP has relay mode from 1.20.
 
 `apps/adhoc-server` is both, as one Node process, on a Hetzner CX33. Players
-use any PPSSPP from 1.20 on, with `adhoc.vallode.com` added as an ad hoc
-server with relay mode ticked; no special build. A Whetstone disc online logs in as
+use any PPSSPP from 1.20 on, with `adhoc.vallode.com` as the ad hoc
+server and packet relay set to Yes ([below](#pointing-ppsspp-at-it)); no special build. A Whetstone disc online logs in as
 `WHST00002` ("WHST" and a version) rather than the game's own code, so it meets
 only Whetstone discs (the server crosslinks version 2 with version 1, which
 lacked only the hall's roster); the server keeps each code's

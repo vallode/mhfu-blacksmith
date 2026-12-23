@@ -203,9 +203,12 @@ swing landed on the hunter's own and not on the one that ran the monster. So the
 disc that runs it counts every hunter's hits on it, by their place on the quest
 (the same on every disc), and says them once a second in a packet of its own:
 `HSC1`, the same quest, ID and slot; the large monsters it runs, a bit for each
-place in the monster manager; then for each of the four hunters the counters
+place in the monster manager; when the sender's count started and the packet's
+number; then for each of the four hunters the counters
 from damage to the finishing blows, and the damage by species. These are totals
-too. Each disc adds what's new in them to its own hunter's.
+too. Each disc adds what's new in them to its own hunter's. One that comes late
+or twice (its number isn't past the last one's) is dropped, and a new start
+means the sender's totals are from 0 again.
 
 It also says so at once when what it runs changes, and the others count none of
 their own hits on a monster a disc has said it runs in the last five seconds.

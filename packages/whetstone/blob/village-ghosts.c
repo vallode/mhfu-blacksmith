@@ -1090,10 +1090,10 @@ static void network(u32 town) {
  */
 static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
-static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
+static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game, then in PPSSPP's\nNetworking settings set it\nto adhoc.vallode.com and\npacket relay to Yes.";
 static const char help_wait[] = "Joins in the village, with\nno quest taken.";
 static const char help_quest[] = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
-static const char help_failed[] = "Couldn't connect; trying\nagain by itself. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
+static const char help_failed[] = "Couldn't connect; retrying\nby itself. In PPSSPP, turn\nnetworking on and set the\nserver: adhoc.vallode.com.\nWith the game closed, set\npacket relay to Yes.";
 static const char help_relay[] = "No answer by relay. Close\nthe game, then in PPSSPP's\nNetworking settings set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
