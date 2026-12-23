@@ -228,6 +228,7 @@ enum {
 #define MONSTER_HITS 0x482          /* s16 by hunter: changes with each hit */
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
+#define MONSTER_RATE 0x4b0          /* f32: its animations' speed, 1.0 as made; rage raises it */
 #define MONSTER_AI_ROOT 0x4c8
 #define MONSTER_RESUME 0x4cc        /* where its AI goes on after this move */
 #define MONSTER_3F_RESUME 0x4fc     /* where its AI goes on after an op 3F exit path */

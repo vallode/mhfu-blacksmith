@@ -184,6 +184,8 @@ import { lostStamina } from "./patches/lost-stamina.js";
 import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
+import { patchSiegeCap, siegeCapReport } from "./patches/siege-cap.js";
+import { siegeMarch } from "./patches/siege-march.js";
 import { smallHits } from "./patches/small-hits.js";
 import { sprint } from "./patches/sprint.js";
 import { sharpenStrokes } from "./patches/sharpen-strokes.js";
@@ -335,7 +337,7 @@ const STANDALONE_FEATURES = {
  */
 const FIXED_FEATURES = {
   /** On the monsters' update, after Aggression's pauses and before calm small monsters. */
-  monsters: [khezuScent, dungBombs, roamAnyMap],
+  monsters: [khezuScent, dungBombs, roamAnyMap, siegeMarch],
   /** On the pad hook alone, after calm small monsters. */
   lobby: [poogieLuck, keyQuests],
   /** On the load step's call and the pad hook. */
@@ -775,6 +777,8 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
       );
     },
   },
+  // Every disc's siege monsters can be slain before the Fortress's last area.
+  { apply: ({ game, edits }) => siegeCapReport(patchSiegeCap(game.gameTask, edits)) },
   // Every disc saves in a folder of its own.
   {
     apply: ({ game, edits }) =>
@@ -1500,6 +1504,7 @@ function pushLoaderReports(
   finish(fixedParts.get(dungBombs));
   finish(fixedParts.get(roamAnyMap));
   finish(fixedParts.get(khezuScent));
+  finish(fixedParts.get(siegeMarch));
   if (plan.rewardColors) {
     reports.push(
       applied ? rewardColorsReport() : notApplied("Reward screen categories", NO_LOADER),
