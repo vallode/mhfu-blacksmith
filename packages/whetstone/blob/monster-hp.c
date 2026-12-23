@@ -164,8 +164,7 @@ static void draw(u8 *hud) {
 /*
  * A hit (RF_HOOK_HIT): the hunter's own, their barrel bombs' too, on a large monster that's still
  * standing, puts the gauge on it. A Comrade's or another hunter's don't, nor a small monster's or
- * breakable rocks'. Online the game runs a monster's hits only on the console that runs the monster,
- * so on another the gauge is where the hunter's sight put it.
+ * breakable rocks'. Online, their hit on a monster another console runs does too (rf_on_hit_elsewhere).
  */
 static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
@@ -200,5 +199,6 @@ void rf_monster_hp_init(u32 reason, u8 *save) {
   (void)save;
   rf_on(RF_HOOK_HUD, draw);
   rf_on(RF_HOOK_HIT, hit);
+  rf_on_hit_elsewhere(hit);
   if (rf_add_setting) rf_add_setting(&setting);
 }

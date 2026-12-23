@@ -868,6 +868,13 @@ struct rf_load {
 /* Wardrobe (wardrobe.c): the armour model getters by player record (`rf_hook14(u32 r[10])`) and by save (`rf_hook15`), whose $a0 it may point at a shadow copy. */
 #define RF_HOOK_WARDROBE_PLAYERS 14
 #define RF_HOOK_WARDROBE_SAVE 15
+/*
+ * Online, a hit on a monster another console runs: the hit function stops
+ * there before the damage, so RF_HOOK_HIT never comes. Runtime.c's
+ * `rf_hook16(struct rf_hit_elsewhere *h)`, on the consoles that don't run it,
+ * every hunter's hits: features read them with rf_on_hit_elsewhere, not rf_on.
+ */
+#define RF_HOOK_HIT_ELSEWHERE 16
 
 /*
  * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's
@@ -1045,9 +1052,10 @@ struct rf_setting {
 #define RF_GROUP_NUMBERS 1
 #define RF_GROUP_CAMERA 2
 #define RF_GROUP_HUNTER 3
-#define RF_GROUP_ACCESS 4
-#define RF_GROUP_ONLINE 5
-#define RF_GROUPS 6
+#define RF_GROUP_SOUND 4
+#define RF_GROUP_ACCESS 5
+#define RF_GROUP_ONLINE 6
+#define RF_GROUPS 7
 void rf_add_setting(const struct rf_setting *setting);
 
 /*
@@ -1101,6 +1109,16 @@ struct rf_hit {
    */
   s32 added;
 };
+/*
+ * RF_HOOK_HIT_ELSEWHERE's: the hit, all but its `damage` and `added`, and what
+ * the hit function has worked out towards the damage where it stops.
+ */
+struct rf_hit_elsewhere {
+  struct rf_hit hit;
+  u32 zone;   /* a float's bits: the hitzone times sharpness (a shot's: its hitzone) */
+  u32 attack; /* a float's bits: the attacker's attack multiplier */
+  u32 spent;  /* its low byte isn't 0 for a hit that does no damage */
+};
 #define RF_EM_ROCKS 0x1d                /* unit +0x1E8: breakable rocks */
 #define RF_KITCHEN_CONSTRUCTOR 43       /* Felyne Constructor */
 #define RF_HIT_PART_DAMAGE 0x3b8 /* s16[8], by hitbox part & 7 */
@@ -1112,6 +1130,12 @@ typedef void (*rf_hook_fn)(u8 *arg);
 void rf_on(u32 hook, rf_hook_fn fn);
 /* A hit's (RF_HOOK_HIT) reader: after every rf_on callback of the hit, wherever its feature's init is. */
 void rf_on_hit_taken(rf_hook_fn fn);
+/*
+ * A reader of the hits RF_HOOK_HIT doesn't get online: those on a monster another console runs, every
+ * hunter's. It gets a `struct rf_hit` too, `damage` worked out as that console does and `added` 0 (what
+ * only that console knows). It only reads: the monster's damage and health are the other console's.
+ */
+void rf_on_hit_elsewhere(rf_hook_fn fn);
 
 /*
  * Calls a game function that takes five to eight arguments, the fifth to

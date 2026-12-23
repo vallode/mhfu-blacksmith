@@ -219,6 +219,18 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.siegeMarch",
+    section: "Monster stats",
+    label: "Siege monsters march faster",
+    help: "Lao-Shan Lung and Shen Gaoren walk through the Fortress twice as fast while no hunter is in their area.",
+    points: [
+      "Their pace is as before while a hunter is in their area, and in the Fortress's last area",
+      "They can be there up to 10 minutes sooner, so leave them alone and the Fortress can fall before time runs out",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.buttonIcons",
     section: "Buttons",
     label: "Button icons",
@@ -386,7 +398,7 @@ const OPTIONS = [
     key: "camera.throughWalls",
     section: "Camera",
     label: "Through walls",
-    help: "The camera stays as far back as anywhere else and goes through walls, rock, hills and cave ceilings, rather than moving in close to your hunter, rising over them or turning away from them. With rock between you, it can show the rock rather than your hunter.",
+    help: "The camera stays as far back as anywhere else and goes through walls, rock, hills and cave ceilings, rather than moving in close to your hunter, rising over them or turning away from them. Rock between you turns see-through.",
     points: [
       "In a quest, the hunter silhouette shows your hunter through what hides them",
       "Off, the camera keeps out of walls as the game's own does",
@@ -939,6 +951,14 @@ const OPTIONS = [
     section: "House",
     label: "Stay in bed",
     help: "After resting in your house's bed, your hunter stays lying with the house's music playing, until you press △, ○, × or □ to get up.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "poogie.follow",
+    section: "Pokke Village",
+    label: "Poogie follows",
+    help: "Once you've met, Poogie follows you around Pokke Village and into the Gathering Hall, where you can pet it for its luck as at home. After it knocks you over, it stays away until your next hunt.",
     type: { kind: "boolean" },
     default: true,
   },

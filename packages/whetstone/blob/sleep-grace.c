@@ -12,6 +12,10 @@
  * QUIET frames. From then on the game goes on as ever: the next hit wakes it
  * and does triple damage.
  *
+ * Online that's the console that runs the monster. The others follow the same
+ * hits but leave the count alone, so their damage numbers can tell which
+ * weren't tripled (rf_sleeps_through).
+ *
  * Built with the FPU (single precision only), as the defense multiplier is a float.
  */
 /* @fpu */
@@ -20,7 +24,6 @@
 
 extern const u8 rf_em_chunks[]; /* game_task's per-species table */
 
-#define MONSTER_RUN_HERE 0x6db    /* u8: 0 where another console runs this monster and its hits */
 #define EM_CHUNK_SHOCK 0x14c      /* s8: how long a shock trap holds the species; -1 not at all */
 #define ATTACK_REACTION 0x1f      /* u8 */
 /* Traps' reactions: the pitfall's two, and the shock trap's. */
@@ -68,7 +71,7 @@ static void frame(u8 *hud) {
     }
     if (g->left <= 0) continue;
     if (++g->quiet > QUIET) g->left = 0;
-    else if (m[MONSTER_RUN_HERE] && *pause < HOLD) *pause = HOLD;
+    else if (m[MONSTER_CONTROLLED] && *pause < HOLD) *pause = HOLD;
   }
 }
 
@@ -100,7 +103,15 @@ static s32 taken(const u8 *m) {
   return sum;
 }
 
-/* Each hit on a monster, with all it takes: the game runs this only on the console that runs the monster. */
+/* For the hits on a monster another console runs (hit-sum.h). */
+int rf_sleeps_through(const u8 *m);
+int rf_sleeps_through(const u8 *m) {
+  for (u32 k = 0; k < MANAGER_SLOTS; k++)
+    if (graces[k].monster == m) return graces[k].left > 0 && !m[MONSTER_CONTROLLED];
+  return 0;
+}
+
+/* Each hit on a monster, with all it takes, whichever console runs it. */
 static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   u8 *m = h->monster;
@@ -139,4 +150,5 @@ void rf_sleep_grace_init(u32 reason, u8 *s) {
   for (u32 k = 0; k < MANAGER_SLOTS; k++) graces[k].monster = 0;
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on_hit_taken(hit);
+  rf_on_hit_elsewhere(hit);
 }

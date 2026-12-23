@@ -31,6 +31,8 @@
  * would show a frame partly L's own.
  */
 /* @fpu: it blends the display lists' matrices */
+#include "rf.h"
+#include "game.h"
 #include "save-file.h"
 
 /* Constant, not an address: 1 off, 2 on. */
@@ -69,9 +71,6 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 __attribute__((weak)) u32 rf_photo_looking(void);
 
 /* The graphics object: the buffer being built, and per buffer its layers' heads and its list. */
-#define GFX_INDEX 4
-#define GFX_HEADS 8
-#define GFX_HEAD_BYTES 0xA0
 #define GFX_END 0x80198   /* the end of both lists */
 #define CLEAR_WORDS 12 /* a clear list */
 #define VIEW_AT 0xBC0 /* the camera's view matrix, four by four */

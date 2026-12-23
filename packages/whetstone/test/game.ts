@@ -85,6 +85,8 @@ export type HookOptions = {
   calls?: readonly HookCall[];
   pick?: PickSite;
   entryHooks?: readonly EntryHook[];
+  /** The check of who runs a monster, for hook 16. */
+  elsewhere?: number;
 };
 export type BootOptions = {
   /** The features' objects; the runtime's go first unless `runtime` is false. */
@@ -148,6 +150,7 @@ export function bootBlob(o: BootOptions) {
       h.calls ?? [],
       h.pick,
       h.entryHooks ?? [],
+      h.elsewhere,
     );
     cpu.load(at, hooks.code);
   }

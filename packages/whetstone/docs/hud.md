@@ -32,10 +32,9 @@ hunter (the game's own "engaged with this hunter" bit, `+0x503`; a siege
 monster always has, and a monster a Vitals perk shows counts as having), and stays on that one until a hit moves it. With none
 that has, there's no gauge: a monster that hasn't noticed you has none until
 you hit it. Nearest is by position on the ground. A quest's end clears it.
-Online, the game runs a monster's hits on one console only (`+0x6DB`), so on
-another the hunter's hits don't reach the gauge, and it stays on the monster
-that spotted them; the hit-sharing fix that damage numbers and hunt
-statistics need goes for this too.
+Online, a hit of yours on a monster another console runs moves the gauge too
+([Damage numbers](#damage-numbers) says how it's known). The health it shows is
+your console's copy, which follows the other's a moment behind.
 
 - **`painted`** shows a monster's gauge while the map shows its icon: the
   game's own test, so from a Paintball hit until the mark wears off (18000
@@ -174,6 +173,21 @@ Other hunters' hits, and their bombs', show nothing. The numbers are drawn with 
 HUD, so they hide with it, under the map and the item bar. It runs as blob
 code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
 health, its code goes on every disc.
+
+Online, your hits show whoever runs the monster. Each large monster is run by
+one console, the first hunter's in its area until they leave it (`+0x6DB`, 1
+there and 0 on the others), and only that one takes the hits off it,
+everyone's. On the others the hit function works out most of a hit, then
+stops short of the damage and of the hook. So there the blob finishes the sum
+([the code](code-loader.md#damage-numbers)) and shows your own hits: nothing
+is sent, and the console that runs the monster needs no Whetstone. It's the
+number that console takes: affinity isn't rolled a console at a time but from
+a number rolled with the hunter's move and sent with it. Whether a swing lands is
+each console's own to say, though, so with a slow connection a hit can show here
+that the other console never had. What the other
+console's own mods add to your hit is left out (Weighted Knives, when its
+hunter has the perk). An open wound's extra isn't missing: each hunter's own
+console adds it, so on a monster another one runs there is none.
 
 The option picks the mode a disc starts in, and the [START menu
 entry](start-menu.md#the-start-menu-entry) changes it in game.
@@ -355,10 +369,9 @@ hunter (the game's own "engaged with this hunter" bit, `+0x503`; a siege
 monster always has, and a monster a Vitals perk shows counts as having), and stays on that one until a hit moves it. With none
 that has, there's no gauge: a monster that hasn't noticed you has none until
 you hit it. Nearest is by position on the ground. A quest's end clears it.
-Online, the game runs a monster's hits on one console only (`+0x6DB`), so on
-another the hunter's hits don't reach the gauge, and it stays on the monster
-that spotted them; the hit-sharing fix that damage numbers and hunt
-statistics need goes for this too.
+Online, a hit of yours on a monster another console runs moves the gauge too
+([Damage numbers](#damage-numbers) says how it's known). The health it shows is
+your console's copy, which follows the other's a moment behind.
 
 - **`painted`** shows a monster's gauge while the map shows its icon: the
   game's own test, so from a Paintball hit until the mark wears off (18000
@@ -497,6 +510,21 @@ Other hunters' hits, and their bombs', show nothing. The numbers are drawn with 
 HUD, so they hide with it, under the map and the item bar. It runs as blob
 code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
 health, its code goes on every disc.
+
+Online, your hits show whoever runs the monster. Each large monster is run by
+one console, the first hunter's in its area until they leave it (`+0x6DB`, 1
+there and 0 on the others), and only that one takes the hits off it,
+everyone's. On the others the hit function works out most of a hit, then
+stops short of the damage and of the hook. So there the blob finishes the sum
+([the code](code-loader.md#damage-numbers)) and shows your own hits: nothing
+is sent, and the console that runs the monster needs no Whetstone. It's the
+number that console takes: affinity isn't rolled a console at a time but from
+a number rolled with the hunter's move and sent with it. Whether a swing lands is
+each console's own to say, though, so with a slow connection a hit can show here
+that the other console never had. What the other
+console's own mods add to your hit is left out (Weighted Knives, when its
+hunter has the perk). An open wound's extra isn't missing: each hunter's own
+console adds it, so on a monster another one runs there is none.
 
 The option picks the mode a disc starts in, and the [START menu
 entry](start-menu.md#the-start-menu-entry) changes it in game.

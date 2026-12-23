@@ -138,6 +138,17 @@ test("a hit's readers fit their room: the damage numbers, the hunt statistics an
   assert.ok(readers.length <= room, `${readers.length} of ${room}`);
 });
 
+test("so do the readers of hits on a monster another console runs", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const read = (file: string) => readFileSync(new URL(file, blob), "utf8");
+  const room = Number(/#define HIT_TAKEN (\d+)/.exec(read("runtime.c"))![1]);
+  const readers = readdirSync(blob)
+    .filter((f) => f.endsWith(".c"))
+    .filter((f) => / rf_on_hit_elsewhere\(\w+\);/.test(read(f)));
+  assert.deepEqual(readers.sort(), ["damage.c", "hunt-stats.c", "monster-hp.c", "sleep-grace.c"]);
+  assert.ok(readers.length <= room);
+});
+
 test("every feature's settings fit the START menu, with all of them linked", () => {
   const blob = new URL("../blob/", import.meta.url);
   const room = Number(

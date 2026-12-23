@@ -112,6 +112,30 @@ export interface Frames60Sites {
   externs: Record<string, number>;
 }
 
+/**
+ * The swap, the frame start's call of it (the one after its cache flush; the
+ * other is the setup's, before the blob loads) and the flush, or why they
+ * can't be found. See-through walls' too.
+ */
+export function findSwapCall(
+  eboot: Buffer,
+  segment: Segment,
+): { swap: number; call: number; flush: number } | string {
+  const [swap] = findUnique(eboot, segment, [SWAP_SIGNATURE.map(maskImmediates)], maskImmediates);
+  const offsetOf = segmentOffset(segment);
+  const at = (vaddr: number) => eboot.readUInt32LE(offsetOf(vaddr));
+  if (swap == null || SWAP_EXACT.some((k) => at(swap + k * 4) !== SWAP_SIGNATURE[k])) {
+    return "this EBOOT's display list swap doesn't match";
+  }
+  const flush = findImports(eboot, segment).get(NIDS.sceKernelDcacheWritebackAll);
+  if (flush === undefined) return "this EBOOT doesn't import the cache flush";
+  const calls = jalsTo(eboot, segment, swap).filter(
+    (call) => jumpTarget(at(call - 8), call - 8) === flush && at(call - 8) >>> 26 === 3,
+  );
+  if (calls.length !== 1) return "this EBOOT's frame start doesn't swap its lists as expected";
+  return { swap, call: calls[0]!, flush };
+}
+
 /** The frame start's swap and show calls and the blob's externs, or why they can't be found. */
 export function findFrames60Sites(
   eboot: Buffer,
@@ -170,11 +194,8 @@ export function findFrames60Sites(
   ) {
     return "this EBOOT's display list swap doesn't queue its clear as expected";
   }
-  // The frame start's swap, after its cache flush; the other is the setup's, before the blob loads.
-  const swaps = jalsTo(eboot, segment, swap).filter(
-    (call) => jumpTarget(at(call - 8), call - 8) === flush && at(call - 8) >>> 26 === 3,
-  );
-  if (swaps.length !== 1) return "this EBOOT's frame start doesn't swap its lists as expected";
+  const swapped = findSwapCall(eboot, segment);
+  if (typeof swapped === "string") return swapped;
   const shows = jalsTo(eboot, segment, show);
   if (shows.length !== 1) return "this EBOOT's frame start doesn't show its frame as expected";
   const clears =
@@ -195,7 +216,7 @@ export function findFrames60Sites(
   const [lui, lw] = VBLANK_COUNT.map((k) => at(vblank + k * 4)) as [number, number];
   return {
     calls: [
-      { call: swaps[0]!, target: swap },
+      { call: swapped.call, target: swap },
       { call: shows[0]!, target: show },
     ],
     externs: {

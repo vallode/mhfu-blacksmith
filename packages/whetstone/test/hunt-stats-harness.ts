@@ -56,7 +56,11 @@ export const NODE_LIST = 0x09a41000;
 const HIT = 0x09a42000;
 const ATTACK = 0x09a43000;
 const ZONE = 0x09a44000;
-const MONSTER = 0x09a45000;
+export const MONSTER = 0x09a45000;
+/** The monster manager and its global: `MONSTER` is in its third place. */
+const MONSTERS_GLOBAL = 0x09c121b0;
+export const MANAGER = 0x09a53000;
+export const PLACE = 2;
 export const COMRADE = 0x09a50000;
 export const STATE = 0x09a60000;
 export const LINK = 0x08a70000;
@@ -72,6 +76,9 @@ const NET = {
 };
 const WOULD_BLOCK = 0x80410709;
 export const PACKET_BYTES = 164;
+export const CREDIT_BYTES = 436;
+/** Another hunter's unit, online. */
+export const PEER = 0x09a52000;
 
 export const ONE = 0x3f800000;
 export const KUT_KU = 6;
@@ -117,6 +124,7 @@ export function hunt({
       rf_net_ether: NET.ether,
       rf_game_task: GAME_TASK,
       rf_em_chunks: CHUNKS,
+      rf_monsters: MONSTERS_GLOBAL,
       rf_printer: PRINTER_GLOBAL,
       rf_print: PRINT,
       rf_window: WINDOW,
@@ -254,6 +262,10 @@ export function hunt({
   loaded(true);
   cpu.setU32(QUEST_GLOBAL, 0x09a70000);
   cpu.setU32(UNITS_GLOBAL, UNITS);
+  cpu.setU32(MONSTERS_GLOBAL, MANAGER);
+  cpu.setU32(MANAGER + 0x1220 + PLACE * 4, MONSTER);
+  cpu.setU32(MONSTER + 4, 1);
+  cpu.setU8(MONSTER + 0x1e8, KUT_KU);
   cpu.setU32(PAD_GLOBAL, PAD);
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
   cpu.setU32(STATE_GLOBAL, STATE);
@@ -315,6 +327,8 @@ export function hunt({
       added?: number;
       /** For a hit with no attacker (`by` 0): who set it, the attack's `+0x10`, as a barrel bomb's blast. */
       owner?: number;
+      /** Online, on a monster another console runs (hook 16): `damage` is the attack's power. */
+      elsewhere?: boolean;
     } = {},
   ) => {
     const m = o.monster ?? MONSTER;
@@ -331,6 +345,13 @@ export function hunt({
     [m, ATTACK, o.by ?? HUNTER, 0, ZONE, damage, floatBits(o.element ?? 0), 0, 0].forEach((v, k) =>
       cpu.setU32(HIT + k * 4, v),
     );
+    if (o.elsewhere) {
+      cpu.setU8(ATTACK + 0x1e, damage);
+      cpu.setU32(HIT + 20, 0x5555); // not worked out yet
+      [ONE, ONE, 0].forEach((v, k) => cpu.setU32(HIT + 36 + k * 4, v));
+      g.hook(16, HIT);
+      return;
+    }
     if (o.added) {
       extra = o.added;
       cpu.call(g.symbol("rf_on"), [7, ADDER]);

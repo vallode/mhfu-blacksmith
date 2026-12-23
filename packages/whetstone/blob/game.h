@@ -134,6 +134,13 @@
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
 #define UNIT_KIND 0x1e9          /* u8: 0 for hunters and Comrades */
+#define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
+/*
+ * u8, online: 1 on the one console that runs a large monster (the first hunter's in its area),
+ * which takes every hunter's hits off it; 0 on the others. 1 offline, and on small monsters,
+ * which each console runs itself.
+ */
+#define MONSTER_CONTROLLED 0x6db
 #define UNIT_SCALE 0x220         /* f32: the model's size */
 /*
  * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or
@@ -233,6 +240,7 @@ enum {
 #define MONSTER_STATUS_PAUSE 0x4c0
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
+#define MONSTER_RATE 0x4b0          /* f32: its animations' speed, 1.0 as made; rage raises it */
 #define MONSTER_AI_ROOT 0x4c8
 #define MONSTER_RESUME 0x4cc        /* where its AI goes on after this move */
 #define MONSTER_3F_RESUME 0x4fc     /* where its AI goes on after an op 3F exit path */
@@ -486,5 +494,18 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 #define SOUND_BACK 0x14
 #define SOUND_REFUSED 0x15
 #define SOUND_MENU_MOVE 0x17  /* the START menu's cursor */
+
+/*
+ * The graphics object's frame lists (the swap's first argument): +4 names the
+ * buffer being built, each buffer's twenty layers have a head of two words
+ * (BASE, JUMP), and the two lists follow, one after the other.
+ */
+#define GFX_INDEX 4
+#define GFX_HEADS 8
+#define GFX_HEAD_BYTES 0xA0
+#define GFX_LISTS 0x198
+#define GFX_LIST_BYTES 0x40000
+/* Where the list just built ends: its write pointer, until the swap. */
+#define GFX_LIST_END 0x80198
 
 #endif

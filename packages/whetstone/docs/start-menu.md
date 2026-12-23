@@ -13,12 +13,13 @@ Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
 Red), the true raw and element (Off, On), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
-The settings are in six tabs: HUD (HUD size, minimap size, HUD at edges,
+The settings are in seven tabs: HUD (HUD size, minimap size, HUD at edges,
 area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
 of view, camera distance and tilt, starting tilt, through walls, target camera
 and its mark, photo mode),
-Hunter (helmet, silhouette, left-handed), Accessibility (light sensitivity,
+Hunter (helmet, silhouette, left-handed), Sound (music and effects volume),
+Accessibility (light sensitivity,
 color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord). The
 row under the title bar names the tab, which of how many it is, and L and R
 either side: L and R turn the tabs, round, skipping any with nothing in it,
@@ -28,9 +29,10 @@ menu and START closes it. The window is as tall as the tallest tab, so it
 doesn't change size from tab to tab, and the tab stays the one last open
 until the game is loaded again. A tab holds 11 rows a page; one with more
 goes on into a second page as up and down reach it. The window has room for
-36 settings in all. A setting names its tab in its `group` (`RF_GROUP_*`,
+40 settings in all. A setting names its tab in its `group` (`RF_GROUP_*`,
 `struct rf_setting` in `blob/rf.h`), and its tab lists them in the order
-they were added. The choice is kept in Whetstone's save data, so it
+they were added. The choice (but the Sound tab's, the
+game's own: [Sound volume](#sound-volume)) is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
@@ -50,6 +52,28 @@ What it found (EU, and the same code on JP; `src/patches/menu.ts` and
 The menu entry has been played in PPSSPP on EU, in the village. The game's
 help bar for the placeholder is empty, so the entry clears it
 (`docs/code-loader.md`).
+
+## Sound volume
+
+The Whetstone window's **Sound** tab has **Music volume** and **Effects
+volume**, OFF and 1 to 7: the title screen's BGM LEVEL and FX LEVEL, which the
+game has nowhere else (its Options in the village and in a quest have only
+SOUND, the stereo mode). Not an option: it's on every disc with the START menu
+entry. The levels are the game's own, not in Whetstone's save data, so the
+title screen shows what was set in game and the other way round, and the
+next save of any kind keeps them, for all three characters. What's playing
+changes at once for the music; a sound effect takes the new level when it next
+plays (looping ambience within two seconds), and changing it plays the
+cursor's sound to hear it by. Checked in PPSSPP on EU, in the village and a quest:
+OFF for both is silent, and the levels come back after a save and a restart.
+
+What it found (`src/patches/sound-levels.ts` has the details): the levels are
+bytes in the save (`+0x6ADDA`, `+0x6ADDB`) and words in the sound object, and a
+volume is multiplied by level / 7 as it's set, so the blob gives the music's
+two channels theirs again, and a fade under way its two ends. At OFF the sound
+object's music level is -7, not 0: just as silent, but the volumes the game sets
+meanwhile keep what they are, so a track that starts or fades at OFF comes back
+right.
 
 ## START menu pages
 

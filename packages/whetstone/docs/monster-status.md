@@ -31,7 +31,8 @@ already on their way.
 - Only the sleep status (weapons, shots, knives, drugged meat). A monster
   that goes off to rest wakes as it always did.
 - Online, the game that runs the monster runs everyone's hits on it, so it's
-  that player's game that needs Whetstone.
+  that player's game that needs Whetstone. The others follow the same hits, so
+  their damage numbers show the ones slept through at normal damage too.
 
 What the game does (EU `game_task` and `game_sub`, read statically):
 

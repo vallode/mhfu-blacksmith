@@ -56,7 +56,7 @@ function setup({ asleep = true, pause = 30, here = 1, hp = HP } = {}) {
   };
   /** Whether the next hit would find it held asleep: the count is up after its update. */
   const held = () => cpu.u8(PAUSE) - 1 > 0;
-  return { cpu, frames, hit, held, sleep };
+  return { cpu, frames, hit, held, sleep, symbol: g.symbol };
 }
 
 test("a monster put to sleep is held asleep past the game's 30 frames, until 4 seconds without a hit", () => {
@@ -174,6 +174,45 @@ test("one awake, already long asleep, or run by another console is left alone", 
   const away = setup({ here: 0 });
   away.frames(40);
   assert.equal(away.cpu.u8(PAUSE), 0);
+});
+
+test("where another console runs it, its hits aren't tripled during the grace, and the monster is only read", () => {
+  const setupAway = () => {
+    const q = setup({ here: 0 });
+    const { cpu, symbol } = q;
+    cpu.setU8(MONSTER + 0x3cf, 2);
+    /** What the runtime works out for a hit of this power, which stops before its damage here. */
+    const elsewhere = (power: number, { flags = 0 } = {}) => {
+      const one = 0x3f800000;
+      cpu.setU8(ATTACK + 0x1e, power);
+      cpu.setU8(ATTACK + 0x1f, 0);
+      cpu.setU16(ATTACK + 0x28, flags);
+      [MONSTER, ATTACK, HUNTER, BOX, 0, 0, 0, 0, 0, one, one, 0].forEach((v, k) =>
+        cpu.setU32(HIT + k * 4, v),
+      );
+      cpu.call(symbol("rf_hook16"), [HIT]);
+      return cpu.u32(HIT + 20);
+    };
+    return { ...q, elsewhere };
+  };
+  const used = setupAway();
+  used.frames(40);
+  assert.equal(used.cpu.u8(PAUSE), 0, "the game's count has run out here");
+  assert.equal(used.elsewhere(100), 100); // 50 of 100, after defense
+  used.frames(100);
+  assert.equal(used.elsewhere(100), 100, "the first hit started the 4 seconds again");
+  assert.equal(used.cpu.u8(PAUSE), 0);
+  used.frames();
+  assert.equal(used.elsewhere(100), 300, "used up: the next is tripled");
+
+  const quiet = setupAway();
+  quiet.frames(QUIET + 1);
+  assert.equal(quiet.elsewhere(10), 30, "and after 4 seconds without a hit");
+
+  const caught = setupAway();
+  caught.frames(40);
+  caught.elsewhere(0, { flags: 8 });
+  assert.equal(caught.elsewhere(10), 30, "and after a tranquilizer");
 });
 
 test("a monster put to sleep again has its grace again", () => {

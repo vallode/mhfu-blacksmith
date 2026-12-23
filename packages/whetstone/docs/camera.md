@@ -262,10 +262,8 @@ quest's HUD.
 `camera.throughWalls` (off by default; "Through walls" in the START menu's
 Camera tab): the camera stays as far back as it would in the open and goes
 through walls, rock, hills and cave ceilings, rather than moving in close to
-the hunter in front of them or rising over them. With rock between the two,
-the screen can show the rock rather than the hunter: the game draws no wall
-see-through, but the hunter silhouette (`hud.silhouette`) tints the hidden
-hunter in a quest.
+the hunter in front of them or rising over them. What's then between the
+camera and the hunter is drawn see-through ("See-through walls" below).
 
 What the game does (EU addresses; US 0x100 later in game_sub, JP and FUC
 at 0x09C35A98 and 0x09C31A98; the EBOOT's ground is found by its code):
@@ -324,6 +322,44 @@ eye passes over rising rock, the ground lifted it from 740 to 775; with the
 ground written over too it stays at 740. A disc made with
 `camera.throughWalls` on (EU, `boot.skip: village`) has the tests written in
 Pokke.
+
+### See-through walls
+
+`blob/see-through.c`, with the setting on. The game draws nothing
+see-through by itself, so the stage is drawn again:
+
+- The frame's list is twenty layers, each with a head (`BASE`, `JUMP`) in the
+  graphics object. Layer 3 is the stage: the sky first, drawn without a depth
+  test, then its meshes, each a call of a list in video memory, under one
+  world matrix. Monsters and hunters are in layer 5.
+- At the frame start's swap, when the list is finished, the stage's commands
+  are copied twice past the list's end (`+0x80198` of the graphics object),
+  and the heads of layers 4 and 8 sent there on the way. A split depth is
+  taken 45 units in front of the camera's hunter point.
+- Before layer 4, a clear of the depth buffer alone, then the stage with the
+  minimum depth at the split (`0xD6`): what's behind a wall is now drawn, and
+  where nothing is behind it, the wall's colour stays. The sky is left out,
+  as it would cover the wall.
+- After the scene's last layer, the stage with the maximum depth at the split
+  (`0xD7`), blended at 0x50 of 0xFF with no depth written: the wall, faintly,
+  over the hunter and monsters. Where it lies over itself it looks as it did.
+- It's done only when something is in the way. The sweep is written as a jump
+  to the blob, which runs the game's sweep, keeps its answer for the line
+  from the hunter to where the eye wants to be, and returns no hit.
+  The answer counts only while the sweep is still that jump (Through walls
+  on); with no new sweep, as in a pause, only while the camera hasn't moved.
+- After the second pass, blending and depth writing are put back as the
+  scene's list last had them.
+
+The second and third draw of the stage are only the GE's work (the CPU
+copies the layer's commands, some 500 words in a cave). Its cost on a real
+PSP isn't measured.
+
+Seen on EU (PPSSPP headless, 2026-12-23, the `eu-quest-gather` cave with the
+camera turned into the rock): the hunter and the cave behind the rock, with
+60 FPS on too. Forest, volcano and hill quests with nothing in the way draw
+as before. Not seen: a village wall, the other discs in game, a real PSP,
+PPSSPP's hardware renderers.
 
 ## Target camera
 
