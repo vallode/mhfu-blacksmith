@@ -444,7 +444,8 @@ The 12 ghosts nearest the hunter wear their players' own armor and carry
 their weapon, sheathed (`blob/ghost-gear.c`,
 `src/patches/ghost-gear.ts`); the rest stay bare, as the crowd draws them. A
 ghost is bare until its identity, with its equipment, has arrived and every
-piece it wears is loaded, and goes on being bare if the cache has no memory.
+piece it wears is loaded, and goes on being bare if the cache has no memory
+or none of its armor, hair and face can be drawn.
 The hair is the default hairstyle in one colour for everyone, since neither
 a hairstyle nor a hair colour is sent. A helmet hides the face's materials it
 covers, or the whole face.
@@ -461,8 +462,10 @@ Where the equipment comes from:
   inner wear for the rest.
 - `rf_ghost_gear`, built when the disc is patched, says which file of DATA.BIN each piece is.
   Little endian, offsets from the table's start:
-  - word 0: flags, bit 0 set when DATA.BIN is stored through the game's
-    cipher; word 1: the offset of the cipher's 256-byte decode table, or 0;
+  - word 0: flags, bit 0 set when the disc being made stores DATA.BIN through
+    the game's cipher, which [Faster loading](loading.md#faster-loading)
+    takes off (`Edits.plainDataBin`); word 1: the offset of the cipher's
+    256-byte decode table, or 0;
   - from byte 8, a sex (male, female), 8 u16 file numbers: the hairstyle a
     hunter without a helmet has, the face, the skin's textures, and the
     clothes in place of a missing plate, gauntlets, waist and leggings;

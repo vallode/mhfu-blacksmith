@@ -351,7 +351,7 @@ export function onlinePartReport(
 export const villageGhosts: LoaderFeature = {
   title: TITLE,
   on: (settings) => settings["online.play"],
-  prepare: ({ game, sites }) => {
+  prepare: ({ game, edits, sites }) => {
     const externs = findVillageGhosts(game);
     if (typeof externs === "string") return externs;
     if (typeof sites === "string") return sites;
@@ -366,7 +366,7 @@ export const villageGhosts: LoaderFeature = {
     if (typeof questLoad === "string") return questLoad;
     const meshes = buildGhostMeshes(game);
     if (typeof meshes === "string") return meshes;
-    const gear = buildGhostGear(game);
+    const gear = buildGhostGear(game, game.dataBin.encrypted && !edits.plainDataBin);
     if (typeof gear === "string") return gear;
     const netconf = netconfCall(game);
     if (typeof netconf === "string") return netconf;

@@ -444,17 +444,28 @@ test("ghostGear says when the EBOOT isn't readable", () => {
 });
 
 test("buildGhostGear returns ghostGear's reason as it is", () => {
-  assert.equal(buildGhostGear(stubGame({ eboot: undefined })), "the EBOOT isn't readable");
+  assert.equal(buildGhostGear(stubGame({ eboot: undefined }), false), "the EBOOT isn't readable");
   const small = stubGame({ eboot: Buffer.alloc(16) });
-  assert.equal(buildGhostGear(small), ghostGear(small));
-  assert.equal(typeof buildGhostGear(small), "string");
+  assert.equal(buildGhostGear(small, false), ghostGear(small));
+  assert.equal(typeof buildGhostGear(small, false), "string");
 });
 
 test("buildGhostGear lays out what ghostGear found", () => {
   const game = stubGame();
   const gear = ghostGear(game);
   assert.equal(typeof gear, "object");
-  assert.deepEqual(buildGhostGear(game), layoutGhostGear(gear as GhostGear));
+  assert.deepEqual(
+    buildGhostGear(game, game.dataBin.encrypted),
+    layoutGhostGear(gear as GhostGear),
+  );
+});
+
+test("buildGhostGear's cipher flag is the made disc's, not the original's", () => {
+  const plain = stubGame();
+  const encrypted = { ...plain, dataBin: { ...plain.dataBin, encrypted: true } } as GameData;
+  const flag = (table: Buffer | string) => (table as Buffer).readUInt32LE(0);
+  assert.equal(flag(buildGhostGear(encrypted, true)), 1);
+  assert.equal(flag(buildGhostGear(encrypted, false)), 0, "Faster loading took the cipher off");
 });
 
 test("layoutOrReason gives the reason a hunter's own file doesn't fit the table", () => {
@@ -485,7 +496,10 @@ test("layoutOrReason lays out a table that fits", () => {
 test("buildGhostGear returns the layout's reason when a hunter's own file doesn't fit the table", () => {
   const big = stubGame({}, 7000, () => (MOST_SECTORS + 1) * 2048);
   assert.equal(typeof ghostGear(big), "object");
-  assert.match(buildGhostGear(big) as string, /the m hunter's file \d+ doesn't fit the table/);
+  assert.match(
+    buildGhostGear(big, false) as string,
+    /the m hunter's file \d+ doesn't fit the table/,
+  );
 });
 
 test("ghostGear sizes each file it names once, in whole sectors, and never NO_FILE", () => {
@@ -661,7 +675,7 @@ test("the EU disc's gear table", { skip: EU.skip }, async (t) => {
   });
 
   await t.test("builds the table from what it found, within the blob's room", () => {
-    const table = buildGhostGear(game);
+    const table = buildGhostGear(game, game.dataBin.encrypted);
     assert.ok(Buffer.isBuffer(table));
     assert.deepEqual(table, layoutGhostGear(g));
     assert.ok((table as Buffer).length < 40 * 1024, `${(table as Buffer).length} bytes`);

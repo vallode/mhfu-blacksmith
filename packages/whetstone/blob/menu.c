@@ -239,6 +239,9 @@ static void menu(u8 *arg) {
       hud[HUD_HELP] &= (u8)~HELP_BAR; /* the entry's description, under the list */
       m->result = 0;
     } else {
+      /* The game's HUD, not `hud`: draw() may have dropped the window with the entry still running. */
+      hud = (u8 *)m->args[0];
+      which = menu;
       const u32 b = m->args[2];
       const u32 back = rf_back_button();
       const u32 confirm = rf_confirm_button();

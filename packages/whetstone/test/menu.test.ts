@@ -300,6 +300,23 @@ both("the window goes when the menu does", (menu) => {
   assert.deepEqual(g.windows, []);
 });
 
+both("an entry still running after a draw dropped the window can go back", (menu) => {
+  const g = game(menu);
+  g.cpu.setU8(HUD + 0x5e8, 0x4);
+  g.select(g.entry);
+  g.open();
+  g.cpu.setU8(HUD + FIELDS[menu]!.open, 0);
+  g.run(g.entry, 0); // its draw drops the window
+  g.open();
+  assert.equal(g.run(g.entry, 0), 0);
+  assert.deepEqual(g.windows, [3, 0], "the window is back");
+  g.cpu.setU8(HUD + FIELDS[menu]!.open, 0);
+  g.run(g.entry, 0);
+  g.open();
+  assert.equal(g.run(g.entry, B.circle), 0x2000, "no write through a dropped HUD");
+  assert.equal(g.cpu.u8(HUD + 0x5e8), 0x4, "and the help bar is back");
+});
+
 test("one menu's window doesn't draw in the other's layer", () => {
   const g = game(MENU.quest);
   g.select(g.entry);
