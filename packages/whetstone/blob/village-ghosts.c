@@ -1114,8 +1114,14 @@ static void count_help(void) {
   put_count(help_on + ONLINE_AT, online);
   put_count(help_on + HERE_AT, with);
 }
+/* ppsspp-setup.c's: PPSSPP's settings, which it offers to write. */
+u32 rf_setup_no_network(void);
+const char *rf_setup_offer(void);
+void rf_setup_again(void);
+void rf_setup_init(void);
 static u32 get_on(void);
 static void set_on(u32 choice) {
+  if (choice) rf_setup_again();
   rf_ghost_box.want = choice;
   retry_now();
 }
@@ -1138,6 +1144,14 @@ static u32 get_on(void) {
               : departed             ? "PAUSED"
                                     : "JOINING";
   if (net == NET_ON) count_help();
+  /* A setting of PPSSPP's is missing: no server's own failure, which passes. */
+  const u32 setup = trouble == BAD_SERVER || (rf_ghost_box.want && (no_relay || rf_setup_no_network()));
+  const char *restart = setup ? rf_setup_offer() : 0;
+  if (restart) {
+    values[1] = "RESTART";
+    setting.help = restart;
+    return 1;
+  }
   setting.help = trouble == BAD_SERVER ? help_bad
                  : trouble == FAILED   ? help_failed
                  : no_relay && rf_ghost_box.want ? help_relay
@@ -2087,6 +2101,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);
   rf_link_init(); /* its row, under this one */
+  rf_setup_init();
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_QUEST_LOAD, load);
   rf_on(RF_HOOK_MENU, tag);

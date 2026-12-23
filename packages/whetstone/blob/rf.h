@@ -685,6 +685,13 @@ __attribute__((weak)) void rf_soul_end(void);
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);
+/*
+ * A word that's 0 as the game starts and lasts until it closes. Every static
+ * is wiped when a save loads, as the loader reads the blob in anew; this
+ * one is the loader's (code-loader.ts, STATUS.kept).
+ */
+extern u32 *rf_kept;
+#define RF_KEPT_PPSSPP_SETUP 1 /* ppsspp-setup.c wrote PPSSPP's settings, for the next start */
 struct rf_save_more *rf_save_more(void);
 
 /*
@@ -741,7 +748,7 @@ static inline u32 rf_flag(const u8 *save, u32 n) {
  * address per region) and where the blob starts. Everything in the blob,
  * code and data, is fresh from the disc at this point.
  */
-void rf_init(u32 reason, u8 *save, u8 *blob);
+void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept);
 
 /*
  * Game functions the linker provides (src/patches/code-loader.ts).

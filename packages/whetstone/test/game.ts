@@ -117,6 +117,9 @@ export function stubAll(cpu: Cpu, addresses: Iterable<number> | ReadonlyMap<numb
   else for (const at of addresses as Iterable<number>) cpu.native.set(at, () => 0);
 }
 
+/** The loader's word for the blob (`STATUS.kept`), past anything a test puts in memory. */
+export const KEPT = 0x09fffff0;
+
 /** The blob linked at `base` (`BLOB` by default), in a CPU, with the hooks assembled if asked; `init` runs rf_init. */
 export function bootBlob(o: BootOptions) {
   const base = o.base ?? BLOB;
@@ -167,8 +170,8 @@ export function bootBlob(o: BootOptions) {
     symbol,
     /** `$a0`… as a native sees them. */
     arg: (k: number) => cpu.reg[4 + k]! >>> 0,
-    /** rf_init(reason, save, base). */
-    init: (reason = 0, save = SAVE) => cpu.call(symbol("rf_init"), [reason, save, base]),
+    /** rf_init(reason, save, base, kept). */
+    init: (reason = 0, save = SAVE) => cpu.call(symbol("rf_init"), [reason, save, base, KEPT]),
     /** rf_hook`n`(args…). */
     hook: (n: number, ...args: number[]) => cpu.call(symbol(`rf_hook${n}`), args),
   };

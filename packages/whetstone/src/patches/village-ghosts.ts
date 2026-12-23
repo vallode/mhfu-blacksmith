@@ -58,6 +58,7 @@ import { notApplied, type Report } from "../report.js";
 import { findImports } from "./code-loader.js";
 import { findQuestTown } from "./contract-fee.js";
 import { findQuestLoadSites } from "./game-hooks.js";
+import { ppssppSetupTable } from "./ppsspp-setup.js";
 import { codeSegment, jalTo, luiLwAddress, maskImmediates } from "./mips.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { buildGhostGear } from "./ghost-gear.js";
@@ -113,6 +114,10 @@ const IMPORTS = {
   rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
   rf_ghost_block: 0x9d9a5ba1, // sceKernelGetBlockHeadAddr
   rf_ghost_free: 0xb6d61d02, // sceKernelFreePartitionMemory
+  // PPSSPP's settings for this disc (blob/ppsspp-setup.c).
+  rf_setup_write: 0x42ec03ac, // sceIoWrite
+  rf_setup_rename: 0x779103a0, // sceIoRename
+  rf_setup_wlan: 0xd7763699, // sceWlanGetSwitchState
 } as const;
 /**
  * The network state's global (EU 0x08A631A0) and its online word's offset
@@ -374,7 +379,7 @@ export const villageGhosts: LoaderFeature = {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
       externs,
       // Only the town draws them: in the town bank, where it goes in.
-      town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear },
+      town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear, rf_setup_text: ppssppSetupTable() },
       questLoad,
       // Appended to the loader's other calls, so none of their sites move: the blob knows these by their target.
       calls: [

@@ -179,7 +179,10 @@ static u32 buttons(u32 b) {
 }
 
 /* The window's text, built each frame it's drawn. */
+/* In the town bank, as Online is only on there: used while rf_town_ready(). */
+RF_TOWN_BEGIN
 static char text[640];
+RF_TOWN_END
 
 static char *put(char *p, const char *s) {
   while (*s && p < text + sizeof text - 1) *p++ = *s++;
@@ -196,9 +199,23 @@ static char *number(char *p, u32 n) {
 #define LINES 9
 #define ROW 16
 
+/* The window with its text, in the middle of the screen; ppsspp-setup.c's too. */
+void rf_link_window(u8 *hud, const char *shown) {
+  /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
+  static rf_rect box;
+  box.w = WIDTH, box.h = 18 + LINES * ROW;
+  box.x = (480 - WIDTH) / 2, box.y = (u16)((272 - box.h) / 2);
+  box.glyph_w = box.glyph_h = 14;
+  box.colour = box.style = 0;
+  box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
+  box.line_height = ROW;
+  rf_draw_window(hud, &box, shown, 0xff);
+}
+
 static void draw(u8 *hud, u8 *printer) {
   (void)printer;
   if (state == CHECKING && !rf_ghost_online_now()) state = OFFLINE;
+  if (!rf_town_ready()) return;
   char *p = text;
   p = put(p, "~C05Link to Discord~C00\n\n");
   if (state == ENTERING || state == CHECKING) {
@@ -255,15 +272,7 @@ static void draw(u8 *hud, u8 *printer) {
     p = put(p, " Close");
   }
   *p = 0;
-  /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
-  static rf_rect box;
-  box.w = WIDTH, box.h = 18 + LINES * ROW;
-  box.x = (480 - WIDTH) / 2, box.y = (u16)((272 - box.h) / 2);
-  box.glyph_w = box.glyph_h = 14;
-  box.colour = box.style = 0;
-  box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
-  box.line_height = ROW;
-  rf_draw_window(hud, &box, text, 0xff);
+  rf_link_window(hud, text);
 }
 
 static const struct rf_panel panel = {draw, buttons};
@@ -312,7 +321,7 @@ static u32 get(void) {
 
 static void set(u32 choice) {
   (void)choice;
-  if (!rf_ghost_online_now() || !rf_menu_panel) return;
+  if (!rf_ghost_online_now() || !rf_menu_panel || !rf_town_ready()) return;
   state = rf_ghost_no_relay() ? NO_RELAY : ENTERING; /* the buttons wouldn't reach the server */
   pressed = 0;
   tries_left = 0;
