@@ -4,6 +4,7 @@ import type { Edits } from "../src/edits.js";
 import type { GameData } from "../src/game/load.js";
 import {
   FUC_HORN_ROWS,
+  FUC_SIEGE_CAPS,
   FUCOMPLETE_LOAD_WRITES,
   fucompleteClashes,
   fucompleteReport,
@@ -85,4 +86,15 @@ test("fucomplete: FUComplete's own Horn bytes in game_task aren't a clash; other
   const beside = Buffer.from(out);
   beside[at + 3] = 1;
   assert.deepEqual(clashes(files, new Map([[51, beside]])), ["51:0x09BF7900"]);
+});
+
+test("fucomplete: clearing the siege monsters' caps isn't a clash; another word there is", () => {
+  const game = overlay(0x1b2000);
+  for (const at of FUC_SIEGE_CAPS) game.writeUInt32LE(0x284103e8, at - LOBBY);
+  const files = new Map([[51, game]]);
+  const out = Buffer.from(game);
+  for (const at of FUC_SIEGE_CAPS) out.writeUInt32LE(0, at - LOBBY);
+  assert.deepEqual(clashes(files, new Map([[51, out]])), []);
+  out.writeUInt32LE(1, 0x09ac3148 - LOBBY);
+  assert.deepEqual(clashes(files, new Map([[51, out]])), ["51:0x09AC3148"]);
 });
