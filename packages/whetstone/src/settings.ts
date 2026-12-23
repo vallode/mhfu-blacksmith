@@ -205,6 +205,18 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.siegeMarch",
+    section: "Monster stats",
+    label: "Siege monsters march faster",
+    help: "Lao-Shan Lung and Shen Gaoren walk through the Fortress twice as fast while no hunter is in their area.",
+    points: [
+      "Their pace is as before while a hunter is in their area, and in the Fortress's last area",
+      "They can be there up to 10 minutes sooner, so leave them alone and the Fortress can fall before time runs out",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.buttonIcons",
     section: "Buttons",
     label: "Button icons",
@@ -389,7 +401,7 @@ const OPTIONS = [
     points: [
       "The HUD, particles and other flat effects still move 30 times a second",
       "A cut of the camera has no frame in between",
-      "In PPSSPP, leave Frameskipping and Auto frameskip off: they skip the frames in between",
+      "In PPSSPP, leave Frameskipping, Auto frameskip and Skip buffer effects off: the frames in between need all three off",
     ],
     inGame: true,
     type: { kind: "boolean" },

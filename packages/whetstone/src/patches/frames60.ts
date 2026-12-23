@@ -34,6 +34,7 @@ import { decodeObjects } from "../blob/link.js";
 import { FRAMES60_OBJECTS } from "../blob/frames60-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
+import { findTitleGlobals } from "./boot.js";
 import { findImports, NIDS } from "./code-loader.js";
 import type { HookCall } from "./game-hooks.js";
 import {
@@ -267,9 +268,12 @@ export const frames60: LoaderFeature = {
   prepare({ game, settings }) {
     const found = findFrames60Sites(game.eboot!, settings["camera.frames60"]);
     if (typeof found === "string") return found;
+    // The save file, for the setting before a save has loaded (blob/save-file.h).
+    const title = findTitleGlobals(game.eboot!);
+    if (typeof title === "string") return title;
     return {
       objects: frames60Objects(),
-      externs: found.externs,
+      externs: { ...found.externs, rf_last_played_select: title.saveDialogs },
       calls: found.calls,
       finish: (applied, inMenu) =>
         applied

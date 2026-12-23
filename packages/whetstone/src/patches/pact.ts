@@ -481,10 +481,10 @@ export const HUD_OFF_WORDS = [
 const HUD_OFF_CALL = 14;
 
 /**
- * Blind's hook 8 call: the one right after the HUD update decides whether
+ * Instinct's hook 8 call: the one right after the HUD update decides whether
  * the HUD shows this frame, before it draws any of it.
  */
-export function findBlindSite(vanillaEboot: Buffer): LoaderCall | string {
+export function findInstinctSite(vanillaEboot: Buffer): LoaderCall | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
   const [at] = findUnique(vanillaEboot, segment, [HUD_OFF_WORDS], maskCall);
@@ -941,10 +941,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const cloak = findCloakSites(game.eboot!);
       if (typeof cloak === "string") reports.push(notApplied("Hunter's Pact Cloaked", cloak));
       const cloakCalls = typeof cloak === "string" ? [] : cloak.calls;
-      // Blind with L held; without it, Blind is still offered, and L shows the HUD.
-      const blind = findBlindSite(game.eboot!);
-      if (typeof blind === "string")
-        reports.push(notApplied("Hunter's Pact Blind while L is held", blind));
+      // Instinct with L held; without it, Instinct is still offered, and L shows the HUD.
+      const instinct = findInstinctSite(game.eboot!);
+      if (typeof instinct === "string")
+        reports.push(notApplied("Hunter's Pact Instinct while L is held", instinct));
       // The game's spawn, which lets the Added monster and Infested's small monsters out; without it, neither is offered.
       const spawn = findSpawn(game);
       data.rf_pact_spawn_fn = encodeOptionalFn(typeof spawn === "string" ? null : spawn);
@@ -990,7 +990,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
           ...(typeof dry === "string" ? NO_DRY : dry.externs),
-          rf_pact_hud_off_set: typeof blind === "string" ? 1 : blind.target,
+          rf_pact_hud_off_set: typeof instinct === "string" ? 1 : instinct.target,
         },
         data,
         ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),
@@ -999,7 +999,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         ...((units !== null ||
           typeof dry !== "string" ||
           cloakCalls.length > 0 ||
-          typeof blind !== "string" ||
+          typeof instinct !== "string" ||
           typeof added !== "string" ||
           typeof rest !== "string" ||
           typeof drain !== "string" ||
@@ -1008,7 +1008,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
             ...(units !== null ? [despawn!] : []),
             ...(typeof dry !== "string" ? dry.calls : []),
             ...cloakCalls,
-            ...(typeof blind !== "string" ? [blind] : []),
+            ...(typeof instinct !== "string" ? [instinct] : []),
             ...(typeof added !== "string" ? added.calls : []),
             ...(typeof rest !== "string" ? rest.calls : []),
             ...(typeof drain !== "string" ? drain.calls : []),
