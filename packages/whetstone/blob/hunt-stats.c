@@ -546,7 +546,15 @@ static void frame(u8 *q) {
 /* --- Between discs. --- */
 
 
+/*
+ * Releases differ in how many counters they have, and a party's discs in release: a packet
+ * counts with any number of them, and those both know are taken (they're only added at the
+ * end). So never change this mark for a new counter.
+ */
 #define STATS_MAGIC 0x32545348 /* 'HST2' */
+/* Releases to 2026.12.22 say and take only this one, with just the counters before S_ELITES. */
+#define OLD_STATS_MAGIC 0x31545348 /* 'HST1' */
+#define OLD_STATS S_ELITES
 #define CREDIT_MAGIC 0x31435348 /* 'HSC1' */
 #define MAC_BYTES 6
 
@@ -581,14 +589,17 @@ static s32 sender(const struct head *in) {
   return -1;
 }
 
-static void hear(const struct packet *in) {
+/* A packet's bytes with `n` counters. */
+#define PACKET_BYTES(n) (sizeof(struct packet) - (STATS - (n)) * 4)
+
+static void hear(const struct packet *in, u32 length) {
   const s32 n = sender(&in->head);
   if (n < 0) return;
   struct column *c = &columns[n];
   c->live = 1;
   c->comrade = 0;
   take_name(c->name, in->name);
-  for (u32 k = 0; k < STATS; k++) c->v[k] = in->v[k];
+  for (u32 k = 0; k < STATS && PACKET_BYTES(k + 1) <= length; k++) c->v[k] = in->v[k];
 }
 
 /* The large monsters this disc runs. */
@@ -649,6 +660,8 @@ static void net(void) {
     take_name(out.name, columns[me].name);
     for (u32 k = 0; k < STATS; k++) out.v[k] = columns[me].v[k];
     rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, sizeof out);
+    out.head.magic = OLD_STATS_MAGIC;
+    rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, PACKET_BYTES(OLD_STATS));
   }
   /* What it runs, at once when that changes, and what the others are credited with. */
   static struct credits also;
@@ -664,7 +677,8 @@ static void net(void) {
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
     const struct head *in = (const struct head *)p->data;
     if (p->length < sizeof *in || in->quest != quest.id || rf_same(p->mac, rf_net_own_mac, MAC_BYTES)) continue;
-    if (in->magic == STATS_MAGIC && p->length == sizeof(struct packet)) hear((const struct packet *)in);
+    if ((in->magic == STATS_MAGIC || in->magic == OLD_STATS_MAGIC) && p->length >= PACKET_BYTES(OLD_STATS))
+      hear((const struct packet *)in, p->length);
     if (in->magic == CREDIT_MAGIC && p->length == sizeof(struct credits)) hear_credits((const struct credits *)in);
   }
 }
