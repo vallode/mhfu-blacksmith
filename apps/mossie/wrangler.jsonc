@@ -22,6 +22,10 @@
     // "LIVE_ROLES_GUILD_ID": "",
     // "LINKED_ROLE_ID": "",
     // "ONLINE_ROLE_ID": "",
+    // Ping roles (src/pings.ts): the roles /pings gives for announcement and
+    // poll pings, each optional. Uncomment once the roles exist in Discord.
+    // "ANNOUNCEMENT_ROLE_ID": "",
+    // "POLL_ROLE_ID": "",
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY, and
   // DISCORD_BOT_TOKEN for
@@ -31,8 +35,8 @@
   //
   // A namespace_id must be unique on the account.
   "ratelimits": [
-    // /link, /unlink and the Link my hunter button, per Discord user (417006:
-    // 417001 to 417005 are other limiters, or were).
+    // /link, /unlink, the Link my hunter button and /pings, per Discord user
+    // (417006: 417001 to 417005 are other limiters, or were).
     { "name": "LINK_LIMITER", "namespace_id": "417006", "simple": { "limit": 5, "period": 60 } },
   ],
   // /color changes per Discord user (src/color-limit.ts): a rate limiter

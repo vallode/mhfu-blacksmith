@@ -17,6 +17,7 @@ import { LIVE_ROLES_COMMAND } from "./live-roles.js";
 import { MARK_COMMAND, MARK_OPTIONS } from "./marks.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
 import { PING_COMMAND } from "./ping.js";
+import { PINGS_COMMAND, PINGS_OPTIONS } from "./pings.js";
 import { CLOSE_COMMANDS } from "./close-thread.js";
 import { SHORTCUT_COMMANDS } from "./shortcuts.js";
 import { COLOR_COMMAND, COLOR_ROLES } from "./roles.js";
@@ -117,6 +118,12 @@ export const COMMANDS = [
     name: MARK_COMMAND,
     description: "Your marks, and which one your hunters show in the Online Gathering Hall",
     options: MARK_OPTIONS,
+  },
+  {
+    name: PINGS_COMMAND,
+    description: "Choose whether to be pinged for announcements and polls",
+    ...IN_SERVERS,
+    options: PINGS_OPTIONS,
   },
   {
     name: LEADERBOARD_COMMAND,
