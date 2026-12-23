@@ -71,7 +71,7 @@ extern const u8 rf_ghost_netconf[];    /* sceUtilityNetconfInitStart: join's dia
 extern const u8 rf_ghost_netconf_status[]; /* sceUtilityNetconfGetStatus: 0 once no dialog is open */
 extern const u8 rf_ghost_netconf_update[]; /* sceUtilityNetconfUpdate */
 extern const u8 rf_ghost_netconf_shut[];   /* sceUtilityNetconfShutdownStart */
-extern u8 *const rf_ghost_town[];          /* the global holding the town object, with the quest-taken flag */
+extern u8 *const rf_ghost_town[];          /* the global holding the town object: its state, the quest-taken flag */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
@@ -1798,6 +1798,19 @@ static void out_of_view(const float *own, float *at) {
 }
 
 /*
+ * Whether a menu has the town: the smithy, a shop, a box, the START menu (the
+ * town object's state, 0 while the hunter walks about). Their weapon previews
+ * load into player 1's buffers, and hall-rebuild.c keeps them out of those
+ * while unit 1 has a hunter: the preview would show what that hunter holds.
+ * So the idle template, unit 1, goes meanwhile, and idle copies hold the pose
+ * last kept from it.
+ */
+static u32 in_menu(void) {
+  const u8 *town = *rf_ghost_town;
+  return town && *(const u32 *)town != 0;
+}
+
+/*
  * The templates, while anyone is here; they go some time after the last,
  * and at once while the town bank isn't there to draw them from.
  */
@@ -1823,12 +1836,22 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
       }
       continue;
     }
+    if (p == 1 && in_menu()) {
+      /* A spawn still queued is despawned once its unit shows. */
+      if (g && queue_free()) {
+        despawn(p);
+        tp->spawned = 0;
+      } else if (g) {
+        hold(g, t, at);
+      }
+      continue;
+    }
     if (!g) {
       if (!tp->spawned && queue_free()) {
         spawn(table, p, (u8)sex);
         tp->spawned = 1;
         tp->waiting = 0;
-        kept[t] = 0;
+        if (t) kept[t] = 0; /* idle's one pose stands in until the new one draws */
       }
       continue;
     }

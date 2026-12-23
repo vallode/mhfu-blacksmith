@@ -326,6 +326,12 @@ is a world matrix and a call.
   so the game animates them. A template spawns away from there and runs to
   it, and the follow code never walks a running hunter, so the walking one
   gets a target of 0 (a stop) while it runs.
+- While a menu has the town (the town object's state, 0 while the hunter walks
+  about), the idle template, player 1, is despawned, and idle copies hold the
+  pose last kept. The smithy's and shop's weapon previews are queued preloads,
+  read back from player 1's buffers, which [Hall
+  equipment](village.md#hall-equipment) keeps them out of while unit 1 has a
+  hunter: they showed the template's weapon.
 - Their joints are the model's own, so where they stand doesn't change the
   copies. Behind the camera, they're out of view: kept where the local hunter
   was, their footsteps kicked up dust at its feet even hidden (seen in
