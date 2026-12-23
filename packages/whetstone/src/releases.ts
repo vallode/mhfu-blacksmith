@@ -35,6 +35,33 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.23.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Online: now offers to set PPSSPP up for you when its settings are what's missing.",
+      },
+      {
+        kind: "fix",
+        text: "Other hunters in Pokke Village: the one you stand beside keeps their armor on.",
+      },
+      {
+        kind: "fix",
+        text: "Pokke Village: the game no longer freezes when several other hunters are about.",
+      },
+      { kind: "fix", text: "Poogie: petting it in the Gathering Hall now plays its music." },
+      {
+        kind: "fix",
+        text: "Poogie: walks up to your hand for a pet again when it was lying down.",
+      },
+      {
+        kind: "fix",
+        text: "Poogie: after a pet goes wrong in the Gathering Hall, it leaves by the door, and no longer runs on the spot when something is in its way.",
+      },
+    ],
+  },
+  {
     version: "2026.12.23",
     savesCarryOver: true,
     changes: [
