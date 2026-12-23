@@ -272,8 +272,12 @@ export function layoutOrReason(gear: GhostGear): Buffer | string {
   }
 }
 
-/** The blob's equipment table for `game`'s disc, or why it can't be built. */
-export function buildGhostGear(game: GameData): Buffer | string {
+/**
+ * The blob's equipment table for `game`'s disc, or why it can't be built.
+ * `encrypted`: whether the disc being made has DATA.BIN through the cipher,
+ * which Faster loading takes off, not whether the original does.
+ */
+export function buildGhostGear(game: GameData, encrypted: boolean): Buffer | string {
   const gear = ghostGear(game);
-  return typeof gear === "string" ? gear : layoutOrReason(gear);
+  return typeof gear === "string" ? gear : layoutOrReason({ ...gear, encrypted });
 }
