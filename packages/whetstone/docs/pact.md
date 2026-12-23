@@ -583,16 +583,17 @@ the window gives its item.
 
 At the odds in the table ("A piece instead", `jackpots[].piece`), it pays a
 piece of equipment in place of that item (`jackpot_piece`): one or two
-rarities above the most the quest's stars pay, as far as the rank's top
-(below it on a slaying of small monsters, as for any card), from where any
-card's piece comes (the quest's own parts, the rest of it, rarely any piece).
+rarities above the most the quest's stars pay, as far as the rank's top, from
+where any card's piece comes (the quest's own parts, the rest of it, rarely any piece).
 A Low Rank 2★ Rathian hunt's ordinary cards pay Hide Belt; its jackpot
 Rathian Guards. Where the quest's own have no piece that high (High Rank
 Nargacuga's gear stops at rarity 7, its 8★ hunts' jackpots want 8), it pays
 the best of its own there is, down to the rarities its stars pay: a Hidden
 weapon. Where it has none at all, or another card already pays a piece, it
 pays its item. The window still has one piece at most: the
-jackpot is drawn first, so the other cards then pay no piece.
+jackpot is drawn first, so the other cards then pay no piece. On a slaying of
+small monsters (Slay 20 Genprey) a jackpot always pays its item, never a
+piece, even where a large monster is about.
 
 Every jackpot also asks for no faints, and pays for speed (neither the
 window nor the quest's details spell this out):

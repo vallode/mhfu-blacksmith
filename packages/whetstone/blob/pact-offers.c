@@ -318,8 +318,9 @@ static u32 jackpot_piece(u32 k) {
 
 /*
  * The jackpot `p`, offer `k` (the last): at its own odds a piece above the
- * quest's stars (jackpot_piece), else a rare item no other offer gives, from
- * the rank's hardest grade (a gathering quest's own, from the one below
+ * quest's stars (jackpot_piece; never on a slaying of small monsters, too
+ * easy for one: a Dark Spear for 20 Genprey), else a rare item no other
+ * offer gives, from the rank's hardest grade (a gathering quest's own, from the one below
  * where it has none there); and many times the rank's pay for its stars (bonus()).
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
@@ -332,7 +333,7 @@ static rf_offer draw_jackpot(u32 k, u32 p) {
     if (v != NONE) o.value = (u16)v;
     return o;
   }
-  if (random(100) < jackpots[p - FIRST_JACKPOT].piece) {
+  if (!slaying && random(100) < jackpots[p - FIRST_JACKPOT].piece) {
     const u32 v = jackpot_piece(k);
     if (v != NONE) {
       o.value = (u16)v;
