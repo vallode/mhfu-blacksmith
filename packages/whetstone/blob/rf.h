@@ -960,6 +960,11 @@ __attribute__((weak)) void rf_ratio_corner(void);
 __attribute__((weak)) void rf_ratio_bottom(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
 /*
+ * The size what's drawn now shrinks to, 16.16 (0x10000 full size): the
+ * hunter's panel's (hud.size) from its routine, as the HUD hook's draws.
+ */
+__attribute__((weak)) u32 rf_ratio_size(void);
+/*
  * On a wider screen with HUD width, a menu's windows go out towards the
  * screen's sides, each towards the side its middle is on, found from its
  * pieces. A screen of ours whose windows touch (and so would be taken as one
