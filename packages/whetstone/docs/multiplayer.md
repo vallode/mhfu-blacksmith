@@ -56,6 +56,15 @@ hunter, which in an online hall broke another hunter's model
   once it's back; setting the row tries again at once. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
+- **No relay.** The server answers a session's first state at once
+  (`GHA2`), so 8 seconds on (`SILENT`, 240 frames) with no answer
+  means that nothing gets through the relay: PPSSPP's relay mode is off, or
+  port 27313 is blocked. The row then says NO RELAY, with help naming the
+  setting, until an answer comes. Online stays on. The setting is
+  Settings › Networking › **Try to use server-provided packet relay**, which
+  PPSSPP greys out while a game runs, so the help says to close the game and
+  set it to Yes. (**Relay server mode** is only a box in PPSSPP's Add server
+  window, with no way to tick it for a server already added.)
 - **Not in a quest.** The join's connect dialog needs the system's volatile
   memory, which a quest holds from its departure to its end
   (`sceKernelVolatileMemLock`): a dialog started then waits out the quest,
@@ -668,7 +677,8 @@ again every 2 seconds (`RESEND_EVERY`), as a socket that broke or a buffer
 that overflowed loses a packet: the server answers the same player's copy as
 it did the first, with the same ID and key, or with a WRONG that costs no
 second try (`RESENT_MS`). An answer that comes after the window gave up is
-still taken.
+still taken. With no relay (above) the window says so as it opens, and takes no
+buttons; the row's help points to Online's.
 
 - **Save data.** `discord_id` and `discord_key`, 16 bytes each, zero when not
   linked (`struct rf_save_data`). Not saving loses the link, and linking
