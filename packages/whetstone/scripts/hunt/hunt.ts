@@ -38,6 +38,8 @@ export interface HuntResult {
   bot: string;
   seed: number;
   seconds: number;
+  /** The quest it was sent on, if not random ones. */
+  quest?: number;
   base: Base;
   /** Emulated seconds played. */
   played: number;
@@ -55,6 +57,8 @@ export interface HuntOptions {
   bot: Bot;
   seed: number;
   seconds: number;
+  /** The village quest to take each time, by ID; otherwise random ones. */
+  quest?: number;
   checks: Check[];
 }
 
@@ -74,7 +78,7 @@ export function failureOf(error: unknown, time: number): Failure | null {
 }
 
 export async function runHunt(options: HuntOptions): Promise<HuntResult> {
-  const { dir, base, bot, seed, seconds } = options;
+  const { dir, base, bot, seed, seconds, quest } = options;
   mkdirSync(dir, { recursive: true });
   memstick(dir, base);
   const inputs: string[] = [];
@@ -87,17 +91,26 @@ export async function runHunt(options: HuntOptions): Promise<HuntResult> {
     bot: bot.name,
     seed,
     seconds,
+    quest,
     base,
     played: 0,
     areas: [],
     failure: null,
     botError: null,
   };
+  const log = (line: string) => appendFileSync(path.join(dir, "hunt.log"), `${line}\n`);
+  let out = "";
   const touring: Check = {
     name: "areas",
     look(world: World) {
       result.played = world.time;
-      if (world.place === "quest") areas.add(world.hunter!.area);
+      if (world.place !== "quest") return null;
+      areas.add(world.hunter!.area);
+      const large = world.monsters.filter((m) => m.maxHealth >= 300 && m.health > 0);
+      const now = large.map((m) => `em${m.kind}`).join(" ");
+      if (now !== out && now)
+        log(`${world.time.toFixed(1).padStart(7)}  large monsters out: ${now}`);
+      out = now;
       return null;
     },
   };
@@ -106,9 +119,10 @@ export async function runHunt(options: HuntOptions): Promise<HuntResult> {
     const player = await Player.start(psp, {
       seed,
       seconds,
+      quest,
       checks: [touring, ...options.checks],
       record,
-      log: (line) => appendFileSync(path.join(dir, "hunt.log"), `${line}\n`),
+      log,
       checkpoint: async () => {
         if (existsSync(newer)) renameSync(newer, older);
         // Part of the recording: saving runs the game for a moment.

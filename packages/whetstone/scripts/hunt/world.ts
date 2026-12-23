@@ -8,6 +8,16 @@ const FRAMES = 0x09a06a54;
 const SAVE = 0x09999c60;
 const UNITS = 0x09a4f0c4;
 const MONSTERS = 0x09c121b0;
+/**
+ * The load arena's heap, which areas' files are loaded into. Its free list's
+ * head is at +0x10; a free block's next is at +8 and the 16-byte units free
+ * after it at +0x14. `alloc` keeps 0x200 records (tag, address, size) at
+ * RECORDS.
+ */
+const ARENA = 0x09a0b540;
+const RECORDS = 0x83c030;
+/** Nothing seen asks for more than this at once, so a failure means less was free. */
+const FAILURE_POSSIBLE = 0x180000;
 /** Two words: the first is 1 in town, the second, 0x18 on, is 1 in a quest. */
 const SCENE = 0x08e9f818;
 const UNIT_SIZE = 0x700;
@@ -48,6 +58,10 @@ export interface World {
   monsters: Unit[];
   /** The hunter's pouch in a quest: empty slots left out. */
   pouch: { item: number; count: number }[];
+  /** The first bad address the graphics chip was given since the last look. */
+  badDrawing?: string | null;
+  /** Bytes in the load arena's largest free block; -1 once it has refused a block. */
+  arenaFree?: number;
 }
 
 export const isPointer = (address: number) =>
@@ -69,6 +83,38 @@ export function readUnit(raw: Buffer, address: number): Unit {
     step: raw[0x1d5]!,
     raw,
   };
+}
+
+/**
+ * `alloc` writes the address it got into the first unused record, so a
+ * refusal leaves an unused one with address 0 and the size of its last use.
+ */
+export function refusedAlloc(records: Buffer): boolean {
+  for (let at = 0; at + 12 <= records.length; at += 12) {
+    const unused = records.readInt32LE(at) === -1;
+    if (unused && records.readUInt32LE(at + 4) === 0 && records.readUInt32LE(at + 8)) return true;
+  }
+  return false;
+}
+
+async function arenaFree(psp: Psp, heap: number): Promise<number | undefined> {
+  if (!isPointer(heap)) return undefined;
+  let block = await psp.u32(heap + 0x10);
+  let largest = 0;
+  for (let k = 0; k < 64 && isPointer(block); k++) {
+    const header = await psp.read(block, 0x18);
+    largest = Math.max(largest, header.readUInt32LE(0x14) * 16);
+    block = header.readUInt32LE(8);
+  }
+  if (largest >= FAILURE_POSSIBLE) return largest;
+  return refusedAlloc(await psp.read(heap + RECORDS, 0x200 * 12)) ? -1 : largest;
+}
+
+/** Everything that shows life in a quest: two looks with the same one saw no unit move or act. */
+export function pose({ hunter, monsters }: World): string {
+  return [hunter, ...monsters]
+    .map((u) => u && [u.address, u.x, u.y, u.z, u.yaw, u.group, u.action, u.step].join())
+    .join(" ");
 }
 
 export function readPouch(raw: Buffer): World["pouch"] {
@@ -94,7 +140,11 @@ export async function look(psp: Psp, began: number): Promise<World> {
     hunter: null,
     monsters: [],
     pouch: [],
+    badDrawing: psp.badDrawing(),
   };
+  // Every look, loading or not: a refused block shows only until the next one,
+  // and the game is soon dead. Two calls more, about an eighth of a hunt's time.
+  world.arenaFree = await arenaFree(psp, globals.readUInt32LE(ARENA - FRAMES));
   const units = globals.readUInt32LE(UNITS - FRAMES);
   const town = scene.readUInt32LE(0) === 1;
   const quest = scene.readUInt32LE(0x18) === 1;

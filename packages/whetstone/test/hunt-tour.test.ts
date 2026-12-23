@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+import sharp from "sharp";
+import { changeBetween } from "../scripts/hunt/tour/compare.js";
+import { SCENES } from "../scripts/hunt/tour/scenes.js";
+import { parseSteps } from "../scripts/hunt/tour/steps.js";
+import { chosen, route } from "../scripts/hunt/tour/tour.js";
+import { tempDir } from "./temp.js";
+
+test("a line of steps", () => {
+  const none = [0, 0];
+  assert.deepEqual(parseSteps(" cross  down*3:0.2 ltrigger+cross:2"), [
+    { do: "press", buttons: ["cross"], times: 1, after: 0.5 },
+    { do: "press", buttons: ["down"], times: 3, after: 0.2 },
+    { do: "press", buttons: ["ltrigger", "cross"], times: 1, after: 2 },
+  ]);
+  assert.deepEqual(parseSteps("wait:2 hold:rtrigger:1 walk:0,-1:0.5"), [
+    { do: "hold", buttons: [], stick: none, seconds: 2 },
+    { do: "hold", buttons: ["rtrigger"], stick: none, seconds: 1 },
+    { do: "hold", buttons: [], stick: [0, -1], seconds: 0.5 },
+  ]);
+  assert.deepEqual(parseSteps("tp:1,-2,3 tp:1,2,3,90 save:13=03ff area:111 monster:300"), [
+    { do: "tp", x: 1, y: -2, z: 3, degrees: null },
+    { do: "tp", x: 1, y: 2, z: 3, degrees: 90 },
+    { do: "save", at: 13, data: Buffer.from([3, 0xff]) },
+    { do: "area", to: 111 },
+    { do: "monster", away: 300 },
+  ]);
+  assert.deepEqual(parseSteps("weaken until:quest"), [
+    { do: "weaken" },
+    { do: "until", place: "quest" },
+  ]);
+  assert.deepEqual(parseSteps(""), []);
+});
+
+test("a slip in a step is said, not played", () => {
+  const slips = [
+    ...["crss", "cross+", "cross*0", "cross:x", "cross:1:2", "cross:1:2:3", "wait", "wait:"],
+    ...["hold:x:1", "hold:cross", "walk:1:1", "walk:0,1", "tp:1,2", "tp:1,2,3,4,5", "area:"],
+    ...["save:13", "save:13=3", "save:x=03", "monster", "weaken:1", "until:hall"],
+  ];
+  for (const slip of slips) assert.throws(() => parseSteps(slip), /isn't a step/, slip);
+});
+
+test("every scene can be played", () => {
+  const seen = new Set<string>();
+  for (const { name, from, steps } of SCENES) {
+    assert.match(name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+    assert.ok(!seen.has(name), `two scenes are called ${name}`);
+    assert.ok(!from || SCENES.some((s) => s.name === from), `${name} is from no scene`);
+    assert.doesNotThrow(() => parseSteps(steps), name);
+    assert.ok(chosen([name]).length <= 20, `${name} never gets to the village`);
+    seen.add(name);
+  }
+});
+
+const FEW = [
+  { name: "gate", steps: "wait:1" },
+  { name: "smithy", from: "gate", steps: "cross" },
+  { name: "smithy-armor", from: "smithy", steps: "down" },
+  { name: "smithyard", steps: "up" },
+];
+
+test("scenes are chosen with those they go on from", () => {
+  const names = (...asked: string[]) => chosen(asked, FEW).map((s) => s.name);
+  assert.deepEqual(names(), ["gate", "smithy", "smithy-armor", "smithyard"]);
+  assert.deepEqual(names("smithy"), ["gate", "smithy"]);
+  assert.deepEqual(names("smithy-"), ["gate", "smithy", "smithy-armor"]);
+  assert.throws(() => names("smith"), /no scene called smith/);
+});
+
+test("a scene's route changes with any step on the way", () => {
+  assert.equal(route(FEW[2]!, FEW), "wait:1\ncross\ndown\n");
+});
+
+test("what changed between two pictures", async () => {
+  const dir = tempDir();
+  const picture = async (name: string, colour: number, left: number) => {
+    const file = path.join(dir, name);
+    const patch = { create: { width: 48, height: 27, channels: 3 as const, background: "" } };
+    patch.create.background = `rgb(${colour},${colour},${colour})`;
+    await sharp({ create: { width: 480, height: 272, channels: 3, background: "#000" } })
+      .composite([{ input: patch, left, top: 20 }])
+      .png()
+      .toFile(file);
+    return file;
+  };
+  const plain = await picture("plain.png", 0, 0);
+  const faint = await picture("faint.png", 24, 100);
+  const bright = await picture("bright.png", 25, 100);
+  assert.deepEqual(await changeBetween(plain, plain), { share: 0, box: null });
+  assert.equal((await changeBetween(plain, faint)).share, 0, "too faint to see");
+  assert.deepEqual(await changeBetween(plain, bright), {
+    share: (48 * 27) / (480 * 272),
+    box: { left: 100, top: 20, width: 48, height: 27 },
+  });
+});

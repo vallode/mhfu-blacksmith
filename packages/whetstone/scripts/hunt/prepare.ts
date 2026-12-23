@@ -5,7 +5,8 @@ import path from "node:path";
 import { buildDisc } from "./disc.js";
 import type { Base } from "./hunt.js";
 import { Player } from "./player.js";
-import { Psp } from "./psp.js";
+import { Psp, PspHung } from "./psp.js";
+import { symbolsFor } from "./symbols.js";
 
 /** The save hunts are played with: only ever copied. */
 const SAVE =
@@ -22,7 +23,20 @@ export async function prepare(dir: string, whetstone?: string): Promise<Base> {
   mkdirSync(dir, { recursive: true });
   await buildDisc(base.iso, whetstone);
   cpSync(SAVE, base.save, { recursive: true });
-  const boot = path.join(dir, "boot");
+  try {
+    await toVillage(base, path.join(dir, "boot"));
+  } catch (error) {
+    // PPSSPP now and then stops answering as a disc boots, then boots it the next time.
+    if (!(error instanceof PspHung)) throw error;
+    await toVillage(base, path.join(dir, "boot"));
+  }
+  await symbolsFor(dir, base.iso, whetstone ?? path.resolve(import.meta.dirname, "../.."));
+  return base;
+}
+
+/** Boots the disc into the village and saves the base's state there. */
+async function toVillage(base: Base, boot: string): Promise<void> {
+  rmSync(boot, { recursive: true, force: true });
   cpSync(base.save, path.join(boot, "memstick/PSP/SAVEDATA", path.basename(SAVE)), {
     recursive: true,
   });
@@ -43,5 +57,4 @@ export async function prepare(dir: string, whetstone?: string): Promise<Base> {
     await psp.close();
   }
   rmSync(boot, { recursive: true });
-  return base;
 }

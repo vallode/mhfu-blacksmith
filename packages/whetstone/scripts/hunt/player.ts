@@ -5,10 +5,14 @@
  */
 import type { Button, Psp } from "./psp.js";
 import type { Check } from "./types.js";
-import { look, type Position, type World } from "./world.js";
+import { isPointer, look, pose, type Position, type World } from "./world.js";
 
 /** The longest step between two looks at the world, in seconds. */
 const STEP = 0.1;
+
+/** The EBOOT's pointer to the renderer, and in it the yaw the follow camera has (EU). */
+const RENDERER = 0x089cbbe4;
+const CAMERA_YAW = 0x150 + 0x82;
 
 export type Recorded =
   | { run: number; buttons: Button[]; stick: [number, number] }
@@ -45,6 +49,8 @@ export interface PlayerOptions {
   seed: number;
   /** Emulated seconds to play for. */
   seconds: number;
+  /** The village quest to take each time, by ID; otherwise random ones. */
+  quest?: number;
   checks: Check[];
   record: (entry: Recorded) => void;
   /** A line for the hunt's log. */
@@ -58,9 +64,8 @@ export class Player {
   world!: World;
   private readonly began: number;
   private nextCheckpoint = 60;
-  /** Where the camera faces, learnt from how the stick moves the hunter. */
-  private camera = 0;
-
+  private lastPose = "";
+  private posedAt = 0;
   private constructor(
     readonly psp: Psp,
     private readonly options: PlayerOptions,
@@ -73,6 +78,15 @@ export class Player {
     const player = new Player(psp, options);
     player.world = await look(psp, player.began);
     return player;
+  }
+
+  /** Seconds since anything in the world last moved: a results screen, a menu, or a freeze. */
+  get still(): number {
+    return this.world.time - this.posedAt;
+  }
+
+  get quest(): number | undefined {
+    return this.options.quest;
   }
 
   log(line: string): void {
@@ -102,9 +116,17 @@ export class Player {
     for (let left = seconds; left > 1e-6; left -= STEP) {
       if (this.world.time >= this.options.seconds) throw new TimeUp();
       const run = Math.min(left, STEP);
-      this.options.record({ run, buttons, stick });
-      await play(this.psp, { run, buttons, stick });
+      const from = this.psp.us;
+      try {
+        await play(this.psp, { run, buttons, stick });
+      } finally {
+        // Now and then PPSSPP overshoots (psp.ts, MISSED_STOP); a replay is to run as far.
+        const ran = Math.max(run, (this.psp.us - from) / 1e6);
+        this.options.record({ run: ran, buttons, stick });
+      }
       this.world = await look(this.psp, this.began);
+      const now = pose(this.world);
+      if (now !== this.lastPose) [this.lastPose, this.posedAt] = [now, this.world.time];
       for (const check of this.options.checks) {
         const what = check.look(this.world);
         if (what) throw new Found(check.name, what, this.world);
@@ -130,7 +152,8 @@ export class Player {
   /**
    * One step of `seconds` towards a place (or away from it), on foot or
    * dashing (`rtrigger` in `buttons`). The stick is relative to the camera,
-   * so the first step after it turns can go astray; keep calling.
+   * whose yaw is read from the game: learnt from the hunter's own movement,
+   * turns and attack lunges threw it off.
    */
   async toward(
     to: { x: number; z: number },
@@ -139,15 +162,17 @@ export class Player {
     const from = this.world.hunter;
     if (!from) return this.wait(seconds);
     const heading = Math.atan2(to.x - from.x, to.z - from.z) + (away ? Math.PI : 0);
-    const tilt = heading - this.camera;
-    const world = await this.hold(seconds, buttons, [-Math.sin(tilt), Math.cos(tilt)]);
-    const now = world.hunter;
-    if (now && now.area === from.area) {
-      const [dx, dz] = [now.x - from.x, now.z - from.z];
-      const moved = Math.hypot(dx, dz) / seconds;
-      if (moved > 150 && moved < 3000) this.camera = Math.atan2(dx, dz) - tilt;
-    }
-    return world;
+    const tilt = heading - (await this.cameraForward());
+    return this.hold(seconds, buttons, [-Math.sin(tilt), Math.cos(tilt)]);
+  }
+
+  /** The way the camera faces, in radians; 0 is +z. */
+  private async cameraForward(): Promise<number> {
+    const renderer = await this.psp.u32(RENDERER);
+    if (!isPointer(renderer)) return 0;
+    // The yaw is the eye's, seen from the hunter: the camera faces the other way.
+    const eye = (await this.psp.read(renderer + CAMERA_YAW, 2)).readUInt16LE(0);
+    return (eye / 0x8000) * Math.PI + Math.PI;
   }
 
   /** How far the hunter is from a place, on the ground. */

@@ -33,4 +33,6 @@ export interface Failure {
   time: number;
   pc?: number | null;
   ra?: number | null;
+  /** The function a crash was in, or last called from: the same in every build. */
+  where?: string;
 }
