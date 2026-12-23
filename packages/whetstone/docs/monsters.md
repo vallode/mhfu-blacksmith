@@ -619,7 +619,8 @@ the Bestiary reads:
 
 `monsterList.bestiary` guts the Monster List (START, Reference) and puts a
 monster book in its place, in quests and in the village, drawn full screen
-over the menu (`blob/bestiary.c`): the families and their monsters in MHFU's
+over the menu (`blob/bestiary.c`; the look, `blob/book.h`, is the [Item
+List](item-list.md)'s too): the families and their monsters in MHFU's
 notched window frame (`rf_window`) on the left, and on the right a Guild Hall
 folio page on native `0x8001` quest parchment (falling back to a leather
 panel and flat page stack when the window or HUD sprite externs aren't

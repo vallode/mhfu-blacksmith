@@ -1122,6 +1122,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterList.items",
+    section: "Monster List",
+    label: "Item List",
+    help: "Reference (START) has a fourth row, Item List: a book of every item, with where it comes from and how likely each way is (monster drops, quest rewards, gathering points, shops, gifts, trades and combinations), what it makes, and how many you have. Opens in quests and in the village.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "boot.skip",
     section: "Boot",
     label: "Faster start",
