@@ -615,6 +615,8 @@ void rf_ratio_middle(void) {
   turn(&kept);
 }
 
+u32 rf_ratio_size(void) { return at.size; }
+
 void rf_ratio_full(void) {
   struct place full = at;
   outer = at;
