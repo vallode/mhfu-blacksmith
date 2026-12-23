@@ -205,6 +205,18 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.siegeMarch",
+    section: "Monster stats",
+    label: "Siege monsters march faster",
+    help: "Lao-Shan Lung and Shen Gaoren walk through the Fortress twice as fast while no hunter is in their area.",
+    points: [
+      "Their pace is as before while a hunter is in their area, and in the Fortress's last area",
+      "They can be there up to 10 minutes sooner, so leave them alone and the Fortress can fall before time runs out",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.buttonIcons",
     section: "Buttons",
     label: "Button icons",
