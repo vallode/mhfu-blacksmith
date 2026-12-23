@@ -373,6 +373,38 @@ test("online: says its own totals once a second, and shows what the quest's othe
   assert.ok(shown.includes("C0Öka"), "a name can't change the text's colour");
 });
 
+test("online: hunters on releases with fewer or more counters have a column", () => {
+  const OLD_BYTES = PACKET_BYTES - 4; // to 2026.12.22: HST1, without the elites
+  const t = hunt({ online: true });
+  t.frames();
+  t.strike(60);
+  t.frames(60);
+  const current = t.sent.filter((b) => magic(b) === "HST2").at(-1)!;
+  const old = t.sent.filter((b) => magic(b) === "HST1").at(-1)!;
+  assert.equal(old.length, OLD_BYTES, "older releases take only their own length");
+  assert.deepEqual(old.subarray(4), current.subarray(4, OLD_BYTES), "the same but for the mark");
+
+  const from = (data: Buffer) => {
+    const peer = Buffer.from(data);
+    Buffer.from(PEER_ID).copy(peer, 6);
+    peer.writeUInt16LE(1, 14);
+    peer.writeUInt32LE(140, 32);
+    const u = hunt({ online: true });
+    u.frames();
+    u.strike(60);
+    u.inbox.push({ mac: PEER_MAC, data: peer });
+    u.frames(31);
+    return u.row(u.page(), "Damage dealt");
+  };
+  assert.deepEqual(from(old), ["60", "140"], "an older release's");
+  assert.deepEqual(
+    from(Buffer.concat([current, Buffer.alloc(8, 0x55)])),
+    ["60", "140"],
+    "a later one's",
+  );
+  assert.deepEqual(from(old.subarray(0, OLD_BYTES - 4)), ["60"], "one cut short isn't taken");
+});
+
 const magic = (b: Buffer) => b.toString("latin1", 0, 4);
 
 /**
