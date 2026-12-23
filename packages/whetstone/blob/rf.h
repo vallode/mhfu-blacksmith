@@ -69,7 +69,8 @@ typedef signed char s8;
 #define RF_POUCH_SLOTS 24
 #define RF_FELYNES 13     /* Comrade records */
 #define RF_FELYNE_NAME 20 /* as the game's own copy of a Comrade's name */
-#define RF_WARDROBE_LOOKS 8
+#define RF_WARDROBE_LOOKS 8 /* the looks in rf_save_data */
+#define RF_WARDROBE_MORE 24 /* and those after them, in rf_save_more */
 /* The most item pouch slots (pouch-slots.c): the game's 24 and six pages of 8 more */
 #define RF_POUCH_MAX 48
 #define RF_POUCH_ROOM 49 /* RF_POUCH_MAX and the marker */
@@ -314,6 +315,10 @@ struct rf_save_more {
   u8 wishlist_flags[RF_WISHLIST_MAX]; /* weapon: 0 improve/1 create; armor: box kind; deco: qty */
   u16 wishlist_id[RF_WISHLIST_MAX];   /* weapon ID, armor piece ID or decoration item ID */
   u16 wishlist_aux[RF_WISHLIST_MAX];  /* create entry index (weapon, armor or decoration) */
+  /* Wardrobe (wardrobe.c): looks 9 on, as rf_save_data's wardrobe_looks, _weapons and _names */
+  u16 wardrobe_looks[RF_WARDROBE_MORE][RF_WARDROBE_PARTS];
+  u16 wardrobe_weapons[RF_WARDROBE_MORE];
+  char wardrobe_names[RF_WARDROBE_MORE][RF_ITEM_SET_NAME];
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -440,6 +445,9 @@ RF_MORE_AT(wishlist_kind, 1160);
 RF_MORE_AT(wishlist_flags, 1192);
 RF_MORE_AT(wishlist_id, 1224);
 RF_MORE_AT(wishlist_aux, 1288);
+RF_MORE_AT(wardrobe_looks, 1352);
+RF_MORE_AT(wardrobe_weapons, 1592);
+RF_MORE_AT(wardrobe_names, 1640);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new

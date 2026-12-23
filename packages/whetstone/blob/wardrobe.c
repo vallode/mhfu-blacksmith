@@ -1,7 +1,8 @@
 /*
  * Wardrobe (box.wardrobe): layered armour. The Item Box's menu gets a
- * Wardrobe row (after Item Sets, or after Sell Item without them) with 8
- * looks, kept in Whetstone's save data. A look is the armour the hunter
+ * Wardrobe row (after Item Sets, or after Sell Item without them) with 32
+ * looks, 8 a page (left and right turn them), kept in Whetstone's save data
+ * (the first 8 in rf_save_data, the rest in rf_save_more). A look is the armour the hunter
  * wore when it was registered, a piece a part. Wearing one draws the hunter
  * in it while the real armour stays on, with its defense and skills. In the
  * list, the confirm button wears the highlighted look (or takes it off, if
@@ -100,7 +101,10 @@ extern const u8 rf_wardrobe_change_load[];
 
 #define SOUND_MOVED 25
 
-#define LOOKS RF_WARDROBE_LOOKS
+#define FIRST RF_WARDROBE_LOOKS /* the looks in rf_save_data: the rest are in rf_save_more */
+#define LOOKS (FIRST + RF_WARDROBE_MORE)
+#define PAGE 8
+#define PAGES (LOOKS / PAGE)
 #define PARTS RF_WARDROBE_PARTS
 #define NAME_CHARS 12
 #define ROW 40 /* an armour model table's row */
@@ -196,14 +200,31 @@ static int fits(u32 p, u32 id, u32 sex) {
   return id && id < part_ids[p] && *(const u16 *)(table(p) + id * ROW + (sex ? 2 : 0)) != 0;
 }
 
+/* Look k's parts, weapon and name in the save. */
+static u16 *look_of(u32 k) {
+  return k < FIRST ? rf_save_data()->wardrobe_looks[k] : rf_save_more()->wardrobe_looks[k - FIRST];
+}
+static u16 *weapon_of(u32 k) {
+  return k < FIRST ? &rf_save_data()->wardrobe_weapons[k]
+                   : &rf_save_more()->wardrobe_weapons[k - FIRST];
+}
+static char *look_name(u32 k) {
+  return k < FIRST ? rf_save_data()->wardrobe_names[k] : rf_save_more()->wardrobe_names[k - FIRST];
+}
+
+/* Look k, its parts then its weapon, into `out`. */
+static const u16 *look_at(u32 k, u16 *out) {
+  for (u32 p = 0; p < PARTS; p++) out[p] = look_of(k)[p];
+  out[WEAPON] = *weapon_of(k);
+  return out;
+}
+
 /* The look worn (its parts, then its weapon), or 0. */
 static const u16 *worn(void) {
   static u16 look[LOOK_WORDS];
   const struct rf_save_data *d = rf_save_data();
   if (!d || !d->wardrobe_worn || d->wardrobe_worn > LOOKS) return 0;
-  for (u32 p = 0; p < PARTS; p++) look[p] = d->wardrobe_looks[d->wardrobe_worn - 1][p];
-  look[WEAPON] = d->wardrobe_weapons[d->wardrobe_worn - 1];
-  return look;
+  return look_at(d->wardrobe_worn - 1u, look);
 }
 
 static void layer(u8 *to, const u8 *ids, u32 sex, const u16 *look) {
@@ -577,9 +598,6 @@ static u16 keyboard_title[24];
 static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
-static u16 *look_of(u32 k) { return rf_save_data()->wardrobe_looks[k]; }
-static u16 *weapon_of(u32 k) { return &rf_save_data()->wardrobe_weapons[k]; }
-static char *look_name(u32 k) { return rf_save_data()->wardrobe_names[k]; }
 static u32 sex(void) { return save[SAVE_FILE + SAVED_SEX] ? 1 : 0; }
 
 /* Whether a look (its parts, then its weapon) has nothing in it. */
@@ -587,13 +605,6 @@ static int none(const u16 *look) {
   for (u32 p = 0; p < LOOK_WORDS; p++)
     if (look[p]) return 0;
   return 1;
-}
-
-/* Look k, its parts then its weapon, into `out`. */
-static const u16 *look_at(u32 k, u16 *out) {
-  for (u32 p = 0; p < PARTS; p++) out[p] = look_of(k)[p];
-  out[WEAPON] = *weapon_of(k);
-  return out;
 }
 
 static int empty(u32 k) {
@@ -740,8 +751,12 @@ static u32 run(u8 *q, u32 b) {
       return 0;
     }
     return rf_swap_mask((u32)rf_box_exit);
-  } else if (b & (RF_BUTTON_UP | RF_BUTTON_DOWN)) {
-    cursor = (cursor + (b & RF_BUTTON_UP ? LOOKS - 1 : 1)) % LOOKS;
+  } else if (b & (RF_BUTTON_UP | RF_BUTTON_DOWN | RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) {
+    /* Up and down stay on the page, left and right turn it, as Item Sets'. */
+    const u32 row = cursor % PAGE;
+    if (b & RF_BUTTON_UP) cursor = cursor - row + (row + PAGE - 1) % PAGE;
+    else if (b & RF_BUTTON_DOWN) cursor = cursor - row + (row + 1) % PAGE;
+    else cursor = (cursor + (b & RF_BUTTON_LEFT ? LOOKS - PAGE : PAGE)) % LOOKS;
     message = 0;
     rf_play_sound(SOUND_MOVE);
   } else if (b & confirm) {
@@ -772,7 +787,7 @@ static u32 run(u8 *q, u32 b) {
 #define ALPHA 0xff
 #define LIST_X 16
 #define LIST_W 160
-#define HELP_Y(top) ((top) + LINE * (LOOKS + 1) + 0x10 + 4)
+#define HELP_Y(top) ((top) + LINE * (PAGE + 1) + 0x10 + 4)
 #define PIECES_X 180
 #define PIECES_W 292
 #define PIECES_H (LINE * (LOOK_WORDS + 1) + 0x10)
@@ -785,8 +800,9 @@ static rf_rect help_rect = {LIST_X, 0, LIST_W, LINE * 4 + 0x10, GLYPH, GLYPH, 0,
 static rf_rect pieces_rect = {PIECES_X, 0, PIECES_W, PIECES_H, GLYPH, GLYPH, 0, 0, PIECES_X + 8, 0,
                               LINE, {0}};
 
-static char shown_names[LOOKS][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
-static const char *list_names[LOOKS];
+static char shown_names[PAGE][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
+static const char *list_names[PAGE];
+static char title[32]; /* "Wardrobe 1/4" */
 static char pieces_title[RF_ITEM_SET_NAME + 24]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
 static char piece[PIECE_COLUMNS * 3 + 16];
 static char help[160];
@@ -803,7 +819,6 @@ static char ask_replace[] = "Replace this look\nwith what you\nwear?\n~B01Yes  ~
 static char ask_delete[] = "Delete this look?\n\n\n~B01Yes  ~B00No";
 static const char empty_look[] = "~C10Empty~C00";
 static const char worn_mark[] = "~C03Worn~C00";
-static const char title[] = "~C05Wardrobe~C00";
 static const char text_format[] = "%s";
 
 static void swap_icons(char *s) {
@@ -832,23 +847,27 @@ static void draw(void) {
   u8 *hud = *rf_town_hud, *printer = *rf_printer;
   if (!hud || !printer) return;
   const u32 on = rf_save_data()->wardrobe_worn;
-  for (u32 k = 0; k < LOOKS; k++) {
-    *name_of(shown_names[k], k) = 0;
+  const u32 page = cursor / PAGE;
+  char *t = rf_number(rf_copy(title, "~C05Wardrobe "), page + 1);
+  *rf_copy(rf_number(rf_copy(t, "/"), PAGES), "~C00") = 0;
+  for (u32 k = 0; k < PAGE; k++) {
+    *name_of(shown_names[k], page * PAGE + k) = 0;
     list_names[k] = shown_names[k];
   }
   const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
   pieces_rect.y = (u16)top, pieces_rect.text_y = (s16)(top + 9);
   help_rect.y = (u16)HELP_Y(top), help_rect.text_y = (s16)(HELP_Y(top) + 9);
-  rf_list_window(hud, LIST_X, top, LIST_W, LOOKS, LOOKS, list_names, title, cursor);
-  for (u32 k = 0; k < LOOKS; k++) {
+  rf_list_window(hud, LIST_X, top, LIST_W, PAGE, PAGE, list_names, title, cursor % PAGE);
+  for (u32 k = 0; k < PAGE; k++) {
+    const u32 at = page * PAGE + k;
     const u32 y = (top + 0x19 + k * LINE);
-    if (empty(k)) print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, y, empty_look);
-    else if (on == k + 1) print(printer, LIST_X + LIST_W - 8 - 4 * ADVANCE, y, worn_mark);
+    if (empty(at)) print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, y, empty_look);
+    else if (on == at + 1) print(printer, LIST_X + LIST_W - 8 - 4 * ADVANCE, y, worn_mark);
   }
 
   /* The highlighted look's weapon, then its pieces, a part a line from the head down; a weapon of
    * another type than the one held, or a piece the hunter's sex can't wear, in grey. */
-  char *t = name_of(rf_copy(pieces_title, "~C05"), cursor);
+  t = name_of(rf_copy(pieces_title, "~C05"), cursor);
   if (on == cursor + 1) t = rf_copy(t, " ~C03(Worn)");
   *rf_copy(t, "~C00") = 0;
   rf_draw_window(hud, &pieces_rect, pieces_title, ALPHA);
