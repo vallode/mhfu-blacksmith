@@ -49,6 +49,7 @@ enum {
   S_AREAS,
   S_COMBAT,     /* frames */
   S_TIME,       /* frames on the quest, while it was under way */
+  S_ELITES,     /* elite monsters the party slew or captured */
   STATS
 };
 
