@@ -372,7 +372,7 @@ const OPTIONS = [
     key: "camera.throughWalls",
     section: "Camera",
     label: "Through walls",
-    help: "The camera stays as far back as anywhere else and goes through walls, rock, hills and cave ceilings, rather than moving in close to your hunter, rising over them or turning away from them. With rock between you, it can show the rock rather than your hunter.",
+    help: "The camera stays as far back as anywhere else and goes through walls, rock, hills and cave ceilings, rather than moving in close to your hunter, rising over them or turning away from them. Rock between you turns see-through.",
     points: [
       "In a quest, the hunter silhouette shows your hunter through what hides them",
       "Off, the camera keeps out of walls as the game's own does",

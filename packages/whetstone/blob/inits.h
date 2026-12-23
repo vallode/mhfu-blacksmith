@@ -132,6 +132,8 @@ INIT(hall_marks)
 INIT(signal_bars)
 INIT(hunter_marks)
 INIT(event_quests)
+/* Before 60 FPS, which walks the list it has added to. */
+INIT(see_through)
 /* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */
 INIT(frames60)
 /* Its call (the dash's, by its site) is its own: its place doesn't matter. */
