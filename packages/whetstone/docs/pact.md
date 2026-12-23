@@ -84,7 +84,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Soullink: Comrade / party shares health   | 2      |
 | Bloodthirst: seen, drains, hits heal      | 2      |
 | Infested: small monsters keep coming      | 2      |
-| Blind: your HUD is hidden                 | 3      |
+| Instinct: your HUD is hidden              | 3      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -311,7 +311,7 @@ nor Bleeding, whose drain would take everyone's health down with it.
 - Nothing is changed once the quest is over, or on a member with no most
   health.
 
-Blind turns the HUD off with the game's own switch, the one the quest
+Instinct turns the HUD off with the game's own switch, the one the quest
 START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
 `+0x5DB` every frame, which its layers test, and the game zeroes it as a
 quest's HUD is set up; the same offsets on every disc). It's set every frame
@@ -319,7 +319,7 @@ from the moment the window closes until the quest is over, so the Options
 can't turn it back on; then it's put back as it was, for the game's banner,
 the carving time and the rewards, and as a quest left before then is. The
 game leaves `+0x5DB` 0, so the HUD on, while the hunter holds L to pick an
-item (hunter `+0x614` bit 0), whatever the switch says; so Blind also sets
+item (hunter `+0x614` bit 0), whatever the switch says; so Instinct also sets
 `+0x5DB` itself, through hook 8 on the call the update makes right after
 (EU 0x0883F5B8), before it draws anything. Picking an item with L still
 works, unseen. The supply box's window isn't part of the HUD, and still
