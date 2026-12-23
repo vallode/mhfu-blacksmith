@@ -221,5 +221,13 @@ whole damage. Small monsters are each disc's own, and so are the hits on them.
 A packet counts only if it has that size and mark, is for this quest, and its
 hunter ID is in the game's own record of a hunter on it. A hunter without the
 page (an older release) has no column, and one who leaves keeps the last
-totals heard. Two releases whose counters differ in number don't show each
-other.
+totals heard.
+
+A party's discs are often of different releases, so a `HST2` packet counts with
+any number of counters, and a disc takes the ones it knows: they're only added
+at the end. Releases to 2026.12.22 say and take only `HST1`, the same without
+the last counter (elites), so each disc says that too and takes both.
+2026.12.23 and 2026.12.23.2 take only `HST2` with exactly their 34 counters, so
+they show no one from 2026.12.22 or before, and one more counter would hide newer
+discs from them. Releases to 2026.12.22 don't take `HSC1` either: such a
+hunter's column has none of their damage to large monsters another disc runs.
