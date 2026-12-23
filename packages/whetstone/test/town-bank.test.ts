@@ -528,6 +528,92 @@ test("a ghost none of whose own pieces can be drawn is drawn bare, not as a name
   assert.equal(loads, 7, "every piece was read: the skin, four clothes, hair, face");
 });
 
+test("the GE is done with every list before a cached piece moves, and before the memory goes back", () => {
+  const { g, externs, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  const SECTOR = 2048;
+  // DATA.BIN: files 1 and 2 are skins of 9 sectors, file 3 has 16 and is no piece. The contents say where.
+  const starts = [0, 1, 10, 19, 35];
+  const skin = (fill: number) => {
+    const t = Buffer.alloc(9 * SECTOR);
+    const pixels = 128 * 128;
+    t.writeUInt32LE(0x484d542e, 0); // ".TMH"
+    t.writeUInt32LE(1, 8);
+    t.writeUInt32LE(1, 0x1c);
+    t.writeUInt32LE(pixels + 0x10, 0x20);
+    t.writeUInt32LE(5, 0x28);
+    t.writeUInt16LE(128, 0x2c);
+    t.writeUInt16LE(128, 0x2e);
+    t.fill(fill, 0x30, 0x30 + pixels);
+    const palette = 0x20 + pixels + 0x10;
+    t.writeUInt32LE(256 * 4 + 0x10, palette);
+    t.writeUInt32LE(3, palette + 8);
+    t.writeUInt32LE(256, palette + 0xc);
+    return t;
+  };
+  let at = 0;
+  // sceIoLseek(fd, offset): the offset is 64 bits, in $a2 and $a3.
+  cpu.native.set(externs.rf_ghost_lseek!, () => ((at = g.arg(2)), at));
+  cpu.native.set(IO.sceIoRead, () => {
+    const [to, n] = [g.arg(1), g.arg(2)];
+    const out = Buffer.alloc(n);
+    if (at === 0) starts.forEach((start, k) => out.writeUInt32LE(start, k * 4));
+    else if (at === SECTOR) skin(0x11).copy(out);
+    else if (at === 10 * SECTOR) skin(0x22).copy(out);
+    cpu.write(to, out);
+    return n;
+  });
+  const table = symbol("rf_ghost_gear");
+  for (let k = 0; k < 16; k++) cpu.setU16(table + 8 + k * 2, 0xffff);
+  const skinOf = (sex: number) => table + 8 + (sex * 8 + 2) * 2;
+  cpu.setU16(skinOf(0), 1 | (8 << 12));
+  cpu.setU16(skinOf(1), 2 | (8 << 12));
+
+  const cache = () => cpu.bytes(G.arena, 0x9000);
+  const evictions = () => cpu.u32(symbol("rf_gear_stats") + 16);
+  let last = cache();
+  const syncs: { mode: number; evictions: number; untouched: boolean }[] = [];
+  const order: string[] = [];
+  cpu.native.set(externs.rf_ghost_ge_sync!, () => {
+    syncs.push({ mode: g.arg(0), evictions: evictions(), untouched: cache().equals(last) });
+    order.push("sync");
+    return 0;
+  });
+  cpu.native.set(externs.rf_ghost_free!, () => (order.push("free"), 0));
+  let frame = 0;
+  // The least the cache takes, 64 KB: two skins fit, and a file of 16 sectors no longer does.
+  const pad = (live: number) => {
+    last = cache();
+    cpu.call(symbol("rf_gear_frame"), [live, 0x10000]);
+  };
+  const show = (sex: number, frames: number) => {
+    for (let k = 0; k < frames; k++) {
+      pad(1);
+      cpu.call(symbol("rf_gear_begin"), [++frame]);
+      cpu.call(symbol("rf_gear_resolve"), [G.list + 0x200, sex, 0, G.list + 0x100]);
+    }
+  };
+  show(0, 6);
+  show(1, 100); // the first hunter's skin goes unasked for
+  assert.equal(cpu.bytes(G.arena, 1)[0], 0x11, "the first skin is at the bottom");
+  assert.equal(evictions(), 0);
+  assert.deepEqual(syncs, [], "loading alone waits for nothing");
+
+  // The second hunter puts on hair of 16 sectors: the first skin goes, and the second moves down.
+  cpu.setU16(table + 8 + 8 * 2, 3 | (15 << 12));
+  show(1, 6);
+  assert.equal(evictions(), 1);
+  assert.equal(cpu.bytes(G.arena, 1)[0], 0x22, "the second skin moved");
+  assert.deepEqual(syncs, [{ mode: 0, evictions: 0, untouched: true }]);
+
+  // Nobody here for a while: the memory goes back, once the GE is done with it.
+  order.length = 0;
+  for (let k = 0; k < 100; k++) pad(0);
+  assert.deepEqual(order, ["sync", "free"]);
+});
+
 // The finder.
 
 const FINISH = VADDR + 0x100;

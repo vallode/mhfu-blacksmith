@@ -569,6 +569,17 @@ Memory:
   (`IDLE`), when a quest loads, and when the net is handed to the Gathering
   Hall. It's kept between the village's places (the House and back).
 
+A frame's list calls the pieces' meshes where they are in the cache, and the
+GE draws it a frame after it's built. So before a piece moves or the memory
+goes back, the blob waits until the GE has drawn all it was given
+(`sceGeDrawSync`). Until 2026-12-23 it didn't. PPSSPP draws the game's own list
+as it's queued, so that went unseen, but with [60 FPS](frame-rate.md#60-fps) on
+the list waits behind the in-between frame: the cache's first eviction left
+the GE running a mesh's vertices as commands, and the game froze in Pokke
+Village. A PSP's GE draws alongside the game and could do the same with 60 FPS
+off (not tried). In EU headless, 192 KB of cache and 8 fake peers milling
+about: a bad GE command at the first eviction before, none in 50 after.
+
 When the cache is full, a piece is given up (`evict`) for one a nearer hunter
 wants, and the rest of the cache moves down over the gap. Each piece keeps
 how far from the camera the nearest hunter that asked for it is. So that

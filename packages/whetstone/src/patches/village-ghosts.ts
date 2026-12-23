@@ -114,6 +114,7 @@ const IMPORTS = {
   rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
   rf_ghost_block: 0x9d9a5ba1, // sceKernelGetBlockHeadAddr
   rf_ghost_free: 0xb6d61d02, // sceKernelFreePartitionMemory
+  rf_ghost_ge_sync: 0xb287bd61, // sceGeDrawSync: no piece moves while a list that draws it waits
   // PPSSPP's settings for this disc (blob/ppsspp-setup.c).
   rf_setup_write: 0x42ec03ac, // sceIoWrite
   rf_setup_rename: 0x779103a0, // sceIoRename
