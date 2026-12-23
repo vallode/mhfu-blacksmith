@@ -22,7 +22,21 @@
  * - The search for whom the hunter can talk to (0x09A79A60) offers each NPC to
  *   `consider(town, hunter, unit, &found, facing)` (0x09A79DF0), in the
  *   table's order. In the House and the village it passes over a Poogie that
- *   isn't content; a pet, its luck and its tumble need nothing of the House.
+ *   isn't content, before it asks; a pet, its luck and its tumble need nothing
+ *   of the House. On the disc it's the House alone, so `consider` is asked of
+ *   the village's Poogie every frame, whatever its mood, as in the hall.
+ * - A pet plays tracks of its own on the second music channel (EU 0x18EC, then
+ *   0x18ED or 0x18F4), and in the village alone it turns the stage's music down
+ *   for them; at home that's low already. A stage's tracks are loaded ahead by
+ *   0x09A78B38, from a table (0x09B03D18) of a buffer layout and a list of
+ *   (slot, track) pairs each. The hall's list has none of those three, and the
+ *   layout (in the EBOOT, 0x089AC1A8: 21 slot sizes, up to a 0) no slots for
+ *   them, so they'd be silent there. Its slots end 0xEB000 bytes before the
+ *   village's do in the same buffer, which leaves room for them.
+ * - Lying down (action 0x86) sets bit 17 of a unit's `+0x288`, which holds it
+ *   still, and getting up clears it. A pet has Poogie walk up to the hand
+ *   (action 0x64) without getting up, as none lies like that at home: with the
+ *   bit still set it never gets there, nor runs off after a tumble.
  */
 import { decodeObjects } from "../blob/link.js";
 import { POOGIE_FOLLOW_OBJECTS } from "../blob/poogie-follow-object.js";
@@ -30,7 +44,15 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, hiLo, jumpTarget, maskWord } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jumpTarget,
+  maskWord,
+  segmentOffset,
+  segmentWordsOr0,
+} from "./mips.js";
 import { findPetSites } from "./poogie-luck.js";
 
 /**
@@ -52,6 +74,9 @@ const CONSIDER = [
   0x02028021,
 ];
 const CONSIDER_CALL = 5 * 4;
+/** Before it, its check for a village whose Poogie isn't content: `li $v1, 0x8B; beql stage, $v1`. */
+const CONSIDER_STAGE = -13 * 4;
+const CONSIDER_STAGE_WORDS = [0x2403008b, 0x52830005];
 /**
  * A happy Poogie's script at home and in the village: `lw $v1, home($v1); b;
  * sw $v1, 0x4E0($s0); lw $v1, village($v1); sw $v1, 0x4E0($s0)`, each with its
@@ -63,6 +88,45 @@ const SCRIPT = [
 ];
 const VILLAGE_LUI = 3 * 4;
 const VILLAGE_LW = 12 * 4;
+
+/** The track loader copies its table to the stack (`lui $a2`, `addiu $a2`), then asks `loading(sound)`. */
+const TRACKS = [
+  0x3c060000, 0xafb0000c, 0x24c60000, 0x27a50028, 0x24040000, 0x8cc30000, 0x8cc20000, 0x2484ffff,
+  0xaca30000, 0xaca20000, 0x24c60008, 0x1c80fff9, 0x24a50008, 0x3c020000, 0x0c000000, 0x8c440000,
+  0x304200ff,
+];
+const LOADING_CALL = 14 * 4;
+/**
+ * The pet's start: `li $a0, 0x8B; …; bne stage, $a0` passes over turning the
+ * stage's music down (`li $a2, 0xF; jal; li $a3, 0x32`) anywhere but the village.
+ */
+const DUCK = [
+  0x24040000, 0x3c030000, 0x00a31821, 0x94630000, 0x1464012b, 0x00000000, 0x3c020000, 0x8c440000,
+  0x00002821, 0x24060000, 0x0c000000, 0x24070000,
+];
+const DUCK_STAGE = 0;
+const DUCK_BRANCH = 4 * 4;
+const DUCK_LEVEL = 11 * 4;
+const DUCK_CALL = 10 * 4;
+const STAGE_POKKE = 0x8b;
+const STAGE_HOUSE = 0x42;
+/** In the EBOOT, a slot's size in a layout: `lui $v1; addiu $v1`, plus the layout's 84 bytes and the slot's 4. */
+const LAYOUT = [
+  0x000520c0, 0x00852823, 0x00052080, 0x3c030000, 0x00852023, 0x24630000, 0x00042080, 0x00641821,
+  0x02231821, 0x8c700000,
+];
+const LAYOUT_LUI = 3 * 4;
+const LAYOUT_ADDIU = 5 * 4;
+const LAYOUT_SLOTS = 21;
+const LAYOUT_BYTES = LAYOUT_SLOTS * 4;
+/** The track table's rows, and where the pet's three tracks are in the village's list: `blob/poogie-follow.c` has them too. */
+const TRACK_ROW = 12;
+const TRACK_LAYOUT = 2;
+const TRACK_LIST = 8;
+const HALL_TRACKS = 8;
+const PET_TRACK = 6;
+const PET_TRACKS = 3;
+const LIST_END = 0xffff;
 
 /** Table numbers, a row's bytes, and what `blob/poogie-follow.c` takes for granted of the rows. */
 const POKKE = 1;
@@ -77,18 +141,36 @@ export interface PoogieFollowSites {
   calls: HookCall[];
   /** The hall's count of NPCs, an address in `lobby_task`. */
   hallCount: number;
+  /** The search's check for the village, an address in `lobby_task`. */
+  passes: number;
+  /** The pet's start: its check for the village, an address in `lobby_task`. */
+  duck: number;
+  /** The hall's slots for the pet's tracks: the first one's address in the EBOOT, and their sizes. */
+  slots: { at: number; sizes: number[] };
 }
 
-export function findPoogieFollow(lobbyTask: LoadedOverlay): PoogieFollowSites | string {
+export function findPoogieFollow(
+  eboot: Buffer,
+  lobbyTask: LoadedOverlay,
+): PoogieFollowSites | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const segment = { offset: 0, vaddr: base, size: code.length };
   const mismatch = "this game's Poogie doesn't match";
-  const signatures = [SPAWNER, MOOD, CONSIDER, SCRIPT].map((words) => words.map(maskWord));
+  const signatures = [SPAWNER, MOOD, CONSIDER, SCRIPT, TRACKS, DUCK].map((words) =>
+    words.map(maskWord),
+  );
   // `addiu` keeps its immediate under maskWord: the counts' address isn't the same on each disc.
-  const mask = (w: number) => (w >>> 16 === 0x2463 ? 0x24630000 : maskWord(w));
-  const [spawner, mood, search, script] = findUnique(code, segment, signatures, mask);
+  const mask = (w: number) => {
+    const top = w >>> 16;
+    // So are the track table's, and the stage's offset in the save.
+    return top === 0x2463 || (top === 0x24c6 && w !== 0x24c60008) || top === 0x9463
+      ? (top << 16) >>> 0
+      : maskWord(w);
+  };
+  const [spawner, mood, search, script, loader, duck] = findUnique(code, segment, signatures, mask);
   if (spawner == null || mood == null || search == null || script == null) return mismatch;
+  if (loader == null || duck == null) return mismatch;
 
   const inside = (vaddr: number, bytes: number) =>
     vaddr >= base && vaddr + bytes <= base + code.length;
@@ -103,6 +185,8 @@ export function findPoogieFollow(lobbyTask: LoadedOverlay): PoogieFollowSites | 
   if (u32(spawns + TABLES_AT) >>> 16 !== 0x3c02 || u32(spawns + TABLES_AT + 4) >>> 16 !== 0x2442) {
     return mismatch;
   }
+  const passes = search + CONSIDER_STAGE;
+  if (CONSIDER_STAGE_WORDS.some((w, k) => u32(passes + k * 4) !== w)) return mismatch;
   const tables = address(spawns + TABLES_AT, spawns + TABLES_AT + 4);
   const counts = address(spawner, spawner + 8);
   const last = u32(tables + POKKE * 4) + (POKKE_ROWS - 1) * ROW;
@@ -114,6 +198,20 @@ export function findPoogieFollow(lobbyTask: LoadedOverlay): PoogieFollowSites | 
   ) {
     return mismatch;
   }
+
+  const loadingCall = loader + LOADING_CALL;
+  const loading = jumpTarget(u32(loadingCall), loadingCall);
+  const trackTable = address(loader, loader + 8);
+  const duckCall = duck + DUCK_CALL;
+  const turnDown = jumpTarget(u32(duckCall), duckCall);
+  const slots = findSlots(eboot, trackTable, u32, u8);
+  if (
+    !slots ||
+    u32(duck + DUCK_STAGE) !== (0x24040000 | STAGE_POKKE) ||
+    u32(duck + DUCK_LEVEL) !== 0x24070032
+  ) {
+    return mismatch;
+  }
   return {
     externs: {
       rf_poogie_spawns: spawns,
@@ -121,13 +219,61 @@ export function findPoogieFollow(lobbyTask: LoadedOverlay): PoogieFollowSites | 
       rf_poogie_tables: tables,
       rf_poogie_script: address(script + VILLAGE_LUI, script + VILLAGE_LW),
       rf_poogie_town: address(mood, mood + 4),
+      rf_poogie_loading: loading,
+      rf_poogie_tracks: trackTable,
+      rf_poogie_turn_down: turnDown,
     },
     calls: [
       { call: spawnsCall, target: spawns, overlay: lobbyTask },
       { call: considerCall, target: consider, overlay: lobbyTask },
+      { call: loadingCall, target: loading, overlay: lobbyTask },
+      { call: duckCall, target: turnDown, overlay: lobbyTask },
     ],
     hallCount: counts + HALL,
+    passes,
+    duck,
+    slots,
   };
+}
+
+/** The hall's next three slots, with the sizes the village's have for the pet's tracks, if they fit. */
+function findSlots(
+  eboot: Buffer,
+  trackTable: number,
+  u32: (vaddr: number) => number,
+  u8: (vaddr: number) => number,
+): PoogieFollowSites["slots"] | null {
+  const segment = codeSegment(eboot);
+  if (!segment) return null;
+  const mask = (w: number) => (w >>> 16 === 0x2463 ? 0x24630000 : maskWord(w));
+  const [layout] = findUnique(eboot, segment, [LAYOUT.map(mask)], mask);
+  if (layout == null) return null;
+  const word = segmentWordsOr0(eboot, segment);
+  const layouts = hiLo(word(layout + LAYOUT_LUI), word(layout + LAYOUT_ADDIU));
+  const row = (group: number) => {
+    const list = u32(trackTable + group * TRACK_ROW + TRACK_LIST);
+    const sizes = layouts + u8(trackTable + group * TRACK_ROW + TRACK_LAYOUT) * LAYOUT_BYTES;
+    const slots = (from: number, count: number) =>
+      Array.from({ length: count }, (_, k) => word(sizes + (from + k) * 4));
+    return { list, sizes, slot: slots };
+  };
+  const [pokke, hall] = [row(POKKE), row(HALL)];
+  const inOrder = (list: number, count: number) =>
+    Array.from({ length: count }, (_, k) => u32(list + k * 4)).every(
+      (pair, k) => (pair & 0xffff) === k && pair >>> 16 !== LIST_END,
+    );
+  const sizes = pokke.slot(PET_TRACK, PET_TRACKS);
+  const total = (all: number[]) => all.reduce((sum, size) => sum + size, 0);
+  const fits =
+    total(hall.slot(0, HALL_TRACKS)) + total(sizes) <= total(pokke.slot(0, LAYOUT_SLOTS));
+  const matches =
+    pokke.sizes !== hall.sizes &&
+    inOrder(pokke.list, PET_TRACK + PET_TRACKS) &&
+    inOrder(hall.list, HALL_TRACKS) &&
+    (u32(hall.list + HALL_TRACKS * 4) & 0xffff) === LIST_END &&
+    sizes.every((size) => size > 0) &&
+    total(hall.slot(HALL_TRACKS, LAYOUT_SLOTS - HALL_TRACKS)) === 0;
+  return matches && fits ? { at: hall.sizes + HALL_TRACKS * 4, sizes } : null;
 }
 
 export const poogieFollowObjects = () => decodeObjects(POOGIE_FOLLOW_OBJECTS);
@@ -147,7 +293,7 @@ export const poogieFollow: LoaderFeature = {
   on: (settings) => settings["poogie.follow"],
   prepare: ({ game }) => {
     const { reader, loadBase } = game.lobbyTask.ovl;
-    const found = findPoogieFollow(game.lobbyTask);
+    const found = findPoogieFollow(game.eboot, game.lobbyTask);
     if (typeof found === "string") return found;
     const pet = findPetSites(game.eboot, { buf: reader.buf, base: loadBase });
     if (typeof pet === "string") return pet;
@@ -155,8 +301,18 @@ export const poogieFollow: LoaderFeature = {
       externs: { ...found.externs, rf_poogie_at: pet.hunter, rf_poogie_players: pet.hunters },
       calls: found.calls,
       objects: poogieFollowObjects(),
-      patch: (edits) =>
-        void edits.overlay(game.lobbyTask).writeUInt8(HALL_ROWS + 1, found.hallCount - loadBase),
+      patch: (edits) => {
+        const lobby = edits.overlay(game.lobbyTask);
+        lobby.writeUInt8(HALL_ROWS + 1, found.hallCount - loadBase);
+        lobby.writeUInt8(STAGE_HOUSE, found.passes - loadBase);
+        // The music makes way for the pet's anywhere but at home: `bne` to `beq`, on the House.
+        lobby.writeUInt8(STAGE_HOUSE, found.duck + DUCK_STAGE - loadBase);
+        const branch = found.duck + DUCK_BRANCH - loadBase;
+        lobby.writeUInt32LE((lobby.readUInt32LE(branch) & 0x03ffffff) | 0x10000000, branch);
+        const eboot = edits.eboot();
+        const at = segmentOffset(codeSegment(eboot)!)(found.slots.at);
+        found.slots.sizes.forEach((size, k) => eboot.writeUInt32LE(size, at + k * 4));
+      },
       report,
     };
   },
