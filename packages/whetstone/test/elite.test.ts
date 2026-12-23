@@ -287,6 +287,8 @@ function quest(
     for (let k = 0; k < 12; k++) cpu.write(at + 0x830 + k * 16, MATERIAL);
     return at;
   };
+  /** The capture code's mark on the quest's record of slot `slot`'s monster. */
+  const capture = (at: number) => cpu.setU16(FILE + recordOf((at - 0x090bd2e0) / 0x53b0) + 0x2e, 8);
   // A frame: the main loop reads the pad, then game_task runs the quest.
   const frame = () => {
     cpu.call(hooks.stubs[1]!, [PAD]);
@@ -337,9 +339,27 @@ function quest(
   };
   return {
     ...{ cpu, g, frame, monster, load, clock, task, resized, draws, chances, header },
-    ...{ card, village, rested, opCalls, callRoute, callMove },
+    ...{ card, village, rested, opCalls, callRoute, callMove, capture },
   };
 }
+
+test("elites slain or captured are counted once each, until the village", () => {
+  const q = quest(100);
+  const [slain, caught] = [q.monster(0), q.monster(1)];
+  const downed = () => q.cpu.call(q.g.symbol("rf_elites_downed"), []);
+  q.frame();
+  assert.equal(downed(), 0);
+  q.cpu.setU16(slain + 0x2e4, 0);
+  q.frame();
+  q.frame();
+  assert.equal(downed(), 1);
+  q.capture(caught);
+  q.frame();
+  q.frame();
+  assert.equal(downed(), 2);
+  q.village();
+  assert.equal(downed(), 0);
+});
 
 test("an elite has more HP, attack, speed and size, and a shorter fuse for longer rage", () => {
   const q = quest(100);

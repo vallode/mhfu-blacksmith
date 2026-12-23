@@ -50,6 +50,11 @@ INIT(poogie_follow)
 INIT(key_quests)
 /* Load pacing takes the load step's call alone, so its place is free. */
 INIT(load_pacing)
+/*
+ * Before damage and hunt_stats_hits, the other readers of a hit (rf_on_hit_taken): the hit that ends a
+ * monster's grace builds its statuses, which they tell by the count this one clears.
+ */
+INIT(sleep_grace)
 INIT(damage)
 INIT(hitboxes)
 INIT(camera)

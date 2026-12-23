@@ -84,6 +84,7 @@ const START_MENU: Row[] = [
   ["start-wishlist", "start-page-3", "down cross:1.5"],
   ["start-hunt-statistics", "start-page-3", "down*2 cross:1.5"],
   ["start-hunt-statistics-monsters", "start-hunt-statistics", "ltrigger:1"],
+  ["start-hunt-statistics-quest", "start-hunt-statistics-monsters", "ltrigger:1"],
   ["start-photo-mode", "start-page-3", "down*3 cross:2"],
   ["whetstone-hud", "start-page-2", "down*6 cross:1.5"],
   ["whetstone-numbers", "whetstone-hud", "rtrigger:0.7"],
@@ -168,6 +169,7 @@ const QUEST: Row[] = [
   ["results", "quest-end-ask", "left cross:20"],
   ["results-rewards", "results", "cross:1"],
   ["results-statistics", "results", "select:1.5"],
+  ["results-statistics-quest", "results-statistics", "ltrigger:1"],
   ["results-sent", "results", "down*2 cross:1.5"],
 ];
 

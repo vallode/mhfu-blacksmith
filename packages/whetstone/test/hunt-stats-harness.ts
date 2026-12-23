@@ -24,6 +24,7 @@ const CALLS = {
   save: 0x088bb390,
 };
 const ADD_ENTRY = 0x08900078;
+const ELITES_DOWNED = 0x08900080;
 const COPY = 0x0880c144;
 const TASK_GLOBAL = 0x09a44c60;
 const TASK = 0x09a61000;
@@ -75,7 +76,7 @@ const NET = {
   ether: 0x08900020,
 };
 const WOULD_BLOCK = 0x80410709;
-export const PACKET_BYTES = 164;
+export const PACKET_BYTES = 168;
 export const CREDIT_BYTES = 444;
 /** Another hunter's unit, online. */
 export const PEER = 0x09a52000;
@@ -101,7 +102,13 @@ for (const [em, name] of Object.entries(LARGE_NAMES)) {
 export function hunt({
   online = false,
   files = new Map<string, Buffer>(),
-}: { online?: boolean; files?: Map<string, Buffer> } = {}) {
+  elites,
+}: {
+  online?: boolean;
+  files?: Map<string, Buffer>;
+  /** What elite.c would answer, as linked: none, and it isn't. */
+  elites?: () => number;
+} = {}) {
   const g = bootBlob({
     objects: huntStatsObjects(),
     externs: {
@@ -134,6 +141,7 @@ export function hunt({
       rf_stats_save_copy: COPY,
       rf_hunts_task: TASK_GLOBAL,
       rf_add_entry: ADD_ENTRY,
+      ...(elites && { rf_elites_downed: ELITES_DOWNED }),
     },
     data: {
       rf_hunts_folder: Buffer.from("WHSTONE_EU\0"),
@@ -155,6 +163,7 @@ export function hunt({
   const { cpu } = g;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(NODES, () => NODE_LIST);
+  if (elites) cpu.native.set(ELITES_DOWNED, elites);
   const prints: string[] = [];
   cpu.native.set(PRINT, () => {
     const text = cpu.string(reg(7)).replace("%s", cpu.string(reg(8)));

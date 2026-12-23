@@ -20,6 +20,7 @@
  * src/patches/elite.ts finds the addresses below on each disc and says what
  * each field does.
  */
+#include "captured.h"
 #include "monsters.h"
 #include "rf-util.h"
 
@@ -165,6 +166,7 @@ static struct slot {
   u8 *who; /* this slot's living elite, for the AI op hook */
   u8 elite;
   u8 enraged;
+  u8 downed; /* this elite is counted in `downed` */
   /* The area it was last in with the hunter, 0xFFFF none. */
   u16 met;
   /* Highest HP seen while limping (0 none): keeps nest-limpers in their nest while wounded. */
@@ -187,6 +189,10 @@ static struct slot {
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
 } slots[MANAGER_SLOTS] __attribute__((aligned(4)));
+
+/* This quest's elites slain or captured, for Hunt Statistics (hunt-stats.c). */
+static u32 downed;
+u32 rf_elites_downed(void) { return downed; }
 
 /* This quest's elites and its rewards as the quest file had them, to add to. */
 static struct {
@@ -905,6 +911,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->who = 0;
     s->elite = 0;
     s->enraged = 0;
+    s->downed = 0;
     s->chase_key = ~0u;
     s->chase_frames = 0;
     s->cut_owed = 0;
@@ -937,6 +944,10 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_by(&b->attack, ATTACK_BOOST);
   rf_boost_idle(b, (u32)rf_elite_idle - 1u);
   rf_boost_speed(b, TAIL_SPEED);
+  if (!s->downed && (*(s16 *)(m + UNIT_HP) <= 0 || captured(m))) {
+    s->downed = 1;
+    downed++;
+  }
   if (*(s16 *)(m + UNIT_HP) > 0) {
     s->who = m;
     boost(m, s);
@@ -957,7 +968,10 @@ static void pad(u8 *p) {
     for (u32 k = 0; k < MANAGER_SLOTS; k++) slots[k].who = 0;
   }
   in_quest = loaded;
-  if (!loaded) quest_over = 1;
+  if (!loaded) {
+    quest_over = 1;
+    downed = 0;
+  }
 }
 
 void rf_elite_init(u32 reason, u8 *save) {

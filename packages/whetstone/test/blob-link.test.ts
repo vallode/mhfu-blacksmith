@@ -117,7 +117,7 @@ test("every feature's callbacks fit a hook's room, with all of them linked", () 
     assert.ok(count <= roomOf(hook), `${hook}: ${count} of ${roomOf(hook)}`);
 });
 
-test("a hit's readers fit their room: the damage numbers and the hunt statistics", () => {
+test("a hit's readers fit their room: the damage numbers, the hunt statistics and sleep's grace", () => {
   const blob = new URL("../blob/", import.meta.url);
   const room = Number(
     /#define HIT_TAKEN (\d+)/.exec(readFileSync(new URL("runtime.c", blob), "utf8"))![1],
@@ -129,7 +129,11 @@ test("a hit's readers fit their room: the damage numbers and the hunt statistics
         () => file,
       ),
     );
-  assert.deepEqual([...new Set(readers)].sort(), ["damage.c", "hunt-stats.c"]);
+  assert.deepEqual([...new Set(readers)].sort(), ["damage.c", "hunt-stats.c", "sleep-grace.c"]);
+  // Sleep's grace clears the count the other two tell a hit's statuses by, so it goes first.
+  const inits = readFileSync(new URL("inits.h", blob), "utf8");
+  for (const reader of ["damage", "hunt_stats_hits"])
+    assert.ok(inits.indexOf("INIT(sleep_grace)") < inits.indexOf(`INIT(${reader})`), reader);
   // rf_on_hit_taken drops a reader past the room without a word.
   assert.ok(readers.length <= room, `${readers.length} of ${room}`);
 });
@@ -141,7 +145,7 @@ test("so do the readers of hits on a monster another console runs", () => {
   const readers = readdirSync(blob)
     .filter((f) => f.endsWith(".c"))
     .filter((f) => / rf_on_hit_elsewhere\(\w+\);/.test(read(f)));
-  assert.deepEqual(readers.sort(), ["damage.c", "hunt-stats.c", "monster-hp.c"]);
+  assert.deepEqual(readers.sort(), ["damage.c", "hunt-stats.c", "monster-hp.c", "sleep-grace.c"]);
   assert.ok(readers.length <= room);
 });
 

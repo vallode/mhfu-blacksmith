@@ -331,7 +331,7 @@ void rf_hit_statuses(const struct rf_hit *h, s32 *built) {
   const u8 *m = h->monster;
   status_built(h->monster, h->attack, h->hunter, built);
   built[KO] = ko_built(h);
-  const u32 paused = (s8)m[MONSTER_STATUS_PAUSE] > 0;
+  const u32 paused = (u32)rf_status_paused(m);
   for (u32 k = 0; k < STATUSES; k++) {
     if (paused || *(const s16 *)(m + statuses[k].threshold) <= 0 || (m[MONSTER_STATUSES_IN] & statuses[k].in)) {
       built[k] = 0;
