@@ -25,6 +25,17 @@ static inline int rf_hit_constructor(const struct rf_hit *h) {
          (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, RF_KITCHEN_CONSTRUCTOR) & 0xff) == 1;
 }
 
+/*
+ * Whether a monster this console doesn't run is still in its sleep's grace
+ * (sleep-grace.c). MONSTER_STATUS_PAUSE is held up for that only on the
+ * console that runs it. Weak: 0 without the feature.
+ */
+__attribute__((weak)) int rf_sleeps_through(const u8 *m);
+/* Whether the game's hits find the monster's statuses paused, and one asleep takes no triple damage. */
+static inline int rf_status_paused(const u8 *m) {
+  return (s8)m[MONSTER_STATUS_PAUSE] > 0 || (rf_sleeps_through && rf_sleeps_through(m));
+}
+
 #define ATTACK_BY_MONSTER 0x0f /* u8: not 0 for a monster's attack */
 #define ATTACK_POWER 0x1e      /* u8: a swing's motion value, affinity's roll in it */
 #define ATTACK_KIND 0x1f       /* u8 */
@@ -54,7 +65,7 @@ static inline s32 rf_damage_elsewhere(const struct rf_hit_elsewhere *e) {
     if (a[ATTACK_PERCENT]) f = rf_mul_f(f, rf_div_n(a[ATTACK_PERCENT], 100));
     const u32 held = m[MONSTER_HELD];
     if (held == HELD_3 || held == HELD_4) f = rf_mul_f(f, 0x3f8ccccd); /* 1.1 */
-    if (held == HELD_ASLEEP && (s8)m[MONSTER_STATUS_PAUSE] <= 0) f = rf_mul_f(f, 0x40400000); /* 3 */
+    if (held == HELD_ASLEEP && !rf_status_paused(m)) f = rf_mul_f(f, 0x40400000); /* 3 */
     damage = (s16)rf_ftoi(rf_mul_f(e->attack, rf_mul_f(f, e->zone)));
   }
   if (a[ATTACK_BY_MONSTER] && m[UNIT_TYPE] != RF_EM_ROCKS) damage /= 4;

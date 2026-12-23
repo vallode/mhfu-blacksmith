@@ -186,6 +186,7 @@ import { lostStamina } from "./patches/lost-stamina.js";
 import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
+import { sleepGrace } from "./patches/sleep-grace.js";
 import { patchSiegeCap, siegeCapReport } from "./patches/siege-cap.js";
 import { siegeMarch } from "./patches/siege-march.js";
 import { smallHits } from "./patches/small-hits.js";
@@ -389,6 +390,7 @@ export const MENU_FEATURES = {
     areaExits,
     monsterWounds,
     smallHits,
+    sleepGrace,
     huntingHorn,
     fluteCalls,
     sprint,
@@ -516,6 +518,8 @@ export const CALL_ORDER = [
   attackHitboxes,
   // No calls.
   smallHits,
+  // No calls.
+  sleepGrace,
   // horn.c knows its calls by their target.
   huntingHorn,
   // flute.c knows its call by its site.
