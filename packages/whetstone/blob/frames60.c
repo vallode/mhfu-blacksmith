@@ -105,6 +105,13 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 #define SPARE 64
 /* How far from where it's looked for a model may be the same one, when what it draws has changed. */
 #define NEAR 100.0f
+/*
+ * How near scenery that stood still is to where it's looked for: matrices'
+ * words are rounded to 15 bits, so a few units, and a little more the further
+ * it is from the camera.
+ */
+#define EXACT 2.0f
+#define EXACT_PER_UNIT (1.0f / 4096.0f)
 /* What a turn counts for beside a distance, in telling models apart: units a radian, near enough. */
 #define TURN 20.0f
 /* Over what `apart`'s turns can round to below none: three axes of a few float steps each, times TURN squared. */
@@ -134,6 +141,7 @@ struct model {
   u16 count;
   u16 next;  /* the next model with this tag's hash, from 1; 0 ends them */
   u8 taken;  /* a model of the next list has been paired with it */
+  u8 shared; /* another model of its list has its tag: scenery, written from a matrix on the stack */
 };
 
 /* A list's draws in turn: L's, which is P's a frame later. */
@@ -269,6 +277,13 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
       model->count = 0;
       model->next = 0;
       model->taken = 0;
+      model->shared = 0;
+      for (u32 q = out->heads[h]; q; q = out->models[q - 1].next) {
+        if (out->models[q - 1].tag == w) {
+          out->models[q - 1].shared = model->shared = 1;
+          break;
+        }
+      }
       if (out->heads[h]) out->models[tails[h] - 1].next = (u16)tagged;
       else out->heads[h] = (u16)tagged;
       tails[h] = (u16)tagged;
@@ -499,71 +514,132 @@ static float apart(const u32 *world, const float *at, float far) {
 }
 
 /*
- * L's draws against P's. A tagged model of L is a model of P with its tag,
+ * The model of P that a tagged model of L is, or none: one with its tag,
  * wherever P drew it. Several can have one tag, so of those not yet paired
- * it's the nearest, in place and in turn, to where L's would have been in P
- * had it stood still. What it draws only tells apart models at one place
+ * it's the nearest, in place and in turn, to `at`, where L's would have been
+ * in P had it stood still. What it draws only tells apart models at one place
  * (scenery under one matrix): the Felyne Kitchen's chicks share a tag and
  * each draws one of a few meshes as it moves, so another chick drawing this
  * one's mesh isn't it. One that draws something else is taken only within
- * `NEAR` of there. Its draws are looked for among that
- * model's alone. A model with none, or one too far from its own to be one
- * movement, is taken to have stood still, so it moves with the camera as the
- * rest do. The loose draws go in turn: one that isn't P's next is looked for
- * further on in P (what P drew in between is gone from L), and one that
- * isn't found is new, and stays as it is.
+ * `NEAR` of there. `place`: how far the one found is, its distance squared.
+ */
+static struct model *partner(struct walked *p, const struct walked *l, const struct model *mine, const float *at,
+                             float *place) {
+  float least = 0.0f;
+  struct model *was = 0;
+  for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
+    struct model *m = &p->models[q - 1];
+    if (m->tag != mine->tag || m->taken) continue;
+    float d[3];
+    for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
+    const float near = dot(d, d);
+    /*
+     * No nearer than the nearest yet, whatever its turn and what it draws.
+     * A turn is never less than none, but can round to a hair under it, so
+     * with room for that.
+     */
+    if (was && near >= least + ROUNDING) continue;
+    const u32 like =
+        m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
+    if (!like && near > NEAR * NEAR) continue;
+    const float far = apart(m->world, at, near) + (like ? 0.0f : UNLIKE);
+    if (was && far >= least) continue;
+    was = m;
+    least = far;
+    *place = near;
+  }
+  return was;
+}
+
+/* A tagged model of L and its model of P, or none: its world matrix and its draws, among that model's alone. */
+static void pair_model(struct walked *p, const struct walked *l, const struct model *mine, struct model *was) {
+  if (!was) {
+    still(mine);
+    return;
+  }
+  was->taken = 1;
+  if (!matrix(was->world, mine->world)) still(mine);
+  u32 j = was->first;
+  const u32 end = j + was->count;
+  for (u32 k = 0; k < mine->count; k++) {
+    const struct draw *d = &l->draws[mine->first + k];
+    u32 from = j;
+    if (!d->n) continue;
+    while (from < end && !same(&p->draws[from], d)) from++;
+    /* Not there with what it calls: the next with its matrices, then. */
+    if (from == end) {
+      from = j;
+      while (from < end && (p->draws[from].set != d->set || p->draws[from].n != d->n)) from++;
+    }
+    if (from == end) continue;
+    pair(p, &p->draws[from], l, d);
+    j = from + 1;
+  }
+}
+
+/* Whether a model of L draws what another does: the same draws, starting with the same one. */
+static u32 alike(const struct walked *l, const struct model *a, const struct model *b) {
+  return a->count == b->count && (!a->count || same(&l->draws[a->first], &l->draws[b->first]));
+}
+
+/*
+ * Whether a piece of scenery of L with its tag and what it draws stood still
+ * since P (`settled`, by model): then this one, which didn't, is new, however
+ * near it is to one of P's going out of view. Scenery is still or it isn't.
+ */
+static u32 scenery(const struct walked *l, const struct model *mine, const u8 *settled) {
+  for (u32 q = l->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = l->models[q - 1].next) {
+    const struct model *m = &l->models[q - 1];
+    if (m->tag == mine->tag && settled[q - 1] && alike(l, m, mine)) return 1;
+  }
+  return 0;
+}
+
+/*
+ * L's draws against P's. Each tagged model of L goes with its `partner`,
+ * and one with none, or too far from its own to be one movement, is taken to
+ * have stood still, so it moves with the camera as the rest do.
+ *
+ * Models that share a tag pair in two rounds, once the camera says where
+ * they were: those that stood still first, then the rest. As the camera
+ * turns, pieces of scenery come into view and go out of it, and the Volcano's
+ * lava (2026-12-23) is many pieces of one mesh under one tag: a piece coming
+ * in took the nearest of P's, which was one going out, or the partner of one
+ * later in the list, and was drawn halfway there for a frame. So one that
+ * didn't stand still, where another drawing what it does did, is new; others
+ * (the Felyne Kitchen's chicks, which move) pair as ever, after the scenery.
+ *
+ * The loose draws go in turn: one that isn't P's next is looked for further
+ * on in P (what P drew in between is gone from L), and one that isn't found
+ * is new, and stays as it is.
  */
 static void blend(struct walked *p, const struct walked *l) {
+  u16 later[MODELS];
+  u8 settled[MODELS];
+  u32 waiting = 0;
   total = jumped = moved = spared = 0;
   camera(p, l);
   for (u32 r = 0; r < l->tagged; r++) {
     const struct model *mine = &l->models[r];
-    float at[12];
-    struct model *was = 0;
-    float least = 0.0f;
+    float at[12], place = 0.0f;
     before(at, mine->world);
-    for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
-      struct model *m = &p->models[q - 1];
-      if (m->tag != mine->tag || m->taken) continue;
-      float d[3];
-      for (u32 k = 0; k < 3; k++) d[k] = f24(m->world[9 + k]) - at[9 + k];
-      const float near = dot(d, d);
-      /*
-       * No nearer than the nearest yet, whatever its turn and what it draws.
-       * A turn is never less than none, but can round to a hair under it, so
-       * with room for that.
-       */
-      if (was && near >= least + ROUNDING) continue;
-      const u32 like =
-          m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
-      if (!like && near > NEAR * NEAR) continue;
-      const float far = apart(m->world, at, near) + (like ? 0.0f : UNLIKE);
-      if (was && far >= least) continue;
-      was = m;
-      least = far;
-    }
-    if (!was) {
-      still(mine);
-      continue;
-    }
-    was->taken = 1;
-    if (!matrix(was->world, mine->world)) still(mine);
-    u32 j = was->first;
-    const u32 end = j + was->count;
-    for (u32 k = 0; k < mine->count; k++) {
-      const struct draw *d = &l->draws[mine->first + k];
-      u32 from = j;
-      if (!d->n) continue;
-      while (from < end && !same(&p->draws[from], d)) from++;
-      /* Not there with what it calls: the next with its matrices, then. */
-      if (from == end) {
-        from = j;
-        while (from < end && (p->draws[from].set != d->set || p->draws[from].n != d->n)) from++;
+    struct model *was = partner(p, l, mine, at, &place);
+    settled[r] = 0;
+    if (backed && mine->shared && was) {
+      const float exact = EXACT + sqrt_f(dot(at + 9, at + 9)) * EXACT_PER_UNIT;
+      if (place > exact * exact) {
+        later[waiting++] = (u16)r;
+        continue;
       }
-      if (from == end) continue;
-      pair(p, &p->draws[from], l, d);
-      j = from + 1;
+      settled[r] = 1;
     }
+    pair_model(p, l, mine, was);
+  }
+  for (u32 k = 0; k < waiting; k++) {
+    const struct model *mine = &l->models[later[k]];
+    float at[12], place = 0.0f;
+    before(at, mine->world);
+    pair_model(p, l, mine, scenery(l, mine, settled) ? 0 : partner(p, l, mine, at, &place));
   }
   u32 i = 0;
   for (u32 k = 0; k < l->free; k++) {
