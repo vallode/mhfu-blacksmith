@@ -205,6 +205,20 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.sleepGrace",
+    section: "Monster stats",
+    label: "Sleep holds through a few hits",
+    help: "Putting a monster to sleep no longer goes to waste on a hit that was already coming. It sleeps through the stray ones, and once everyone stops, the next hit wakes it for triple damage as ever.",
+    points: [
+      "A monster you put to sleep sleeps through hits worth up to a tenth of its health, where one hit used to wake it",
+      "Those hits do their normal damage, not triple",
+      "Four seconds after the last hit, the next one wakes it and does triple damage",
+      "Traps and tranquilizers still work on it, once it has been asleep for a second",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "mods.buttonIcons",
     section: "Buttons",
     label: "Button icons",

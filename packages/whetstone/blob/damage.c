@@ -110,7 +110,6 @@ static const struct {
     {0x38c, 0x444, LIGHT_BLUE, 0x02},
     {0, 0x566, PEACH, 0x10},
 };
-#define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
 #define MONSTER_STATUSES_IN 0x522  /* u8: the statuses the monster is in */
 /* KO: the attack's KO value, its hitzone's, and the meal's skill that adds a tenth. */
 #define ATTACK_NO_KO 0x0f /* u8: no KO when set */

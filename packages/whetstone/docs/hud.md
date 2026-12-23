@@ -146,7 +146,9 @@ the hit adds to the monster's buildup, in the units of the
 immune to shows nothing (a threshold below 1, as for KO on the small
 monsters that have none), and nor does what the monster throws away: sleep,
 paralysis or KO while it's already asleep, paralysed or knocked out, and
-everything in the second after it falls asleep (`+0x4C0`). KO's tenth more
+everything while it sleeps through hits after being put to sleep (`+0x4C0`): a
+second in the game itself, 4 seconds or more with [Sleep holds through a few
+hits](monster-status.md#sleep-holds-through-a-few-hits). KO's tenth more
 comes from the Felyne Knock-Out meal skill. Status numbers move and go with their number. A
 hit that takes no HP but builds a status (Sleep S, whose motion value is 0)
 shows its status numbers on their own, the first where its number would be.
@@ -467,7 +469,9 @@ the hit adds to the monster's buildup, in the units of the
 immune to shows nothing (a threshold below 1, as for KO on the small
 monsters that have none), and nor does what the monster throws away: sleep,
 paralysis or KO while it's already asleep, paralysed or knocked out, and
-everything in the second after it falls asleep (`+0x4C0`). KO's tenth more
+everything while it sleeps through hits after being put to sleep (`+0x4C0`): a
+second in the game itself, 4 seconds or more with [Sleep holds through a few
+hits](monster-status.md#sleep-holds-through-a-few-hits). KO's tenth more
 comes from the Felyne Knock-Out meal skill. Status numbers move and go with their number. A
 hit that takes no HP but builds a status (Sleep S, whose motion value is 0)
 shows its status numbers on their own, the first where its number would be.
