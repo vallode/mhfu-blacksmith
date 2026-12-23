@@ -89,7 +89,8 @@ const START_MENU: Row[] = [
   ["whetstone-numbers", "whetstone-hud", "rtrigger:0.7"],
   ["whetstone-camera", "whetstone-numbers", "rtrigger:0.7"],
   ["whetstone-hunter", "whetstone-camera", "rtrigger:0.7"],
-  ["whetstone-accessibility", "whetstone-hunter", "rtrigger:0.7"],
+  ["whetstone-sound", "whetstone-hunter", "rtrigger:0.7"],
+  ["whetstone-accessibility", "whetstone-sound", "rtrigger:0.7"],
   ["whetstone-online", "whetstone-accessibility", "rtrigger:0.7"],
 ];
 

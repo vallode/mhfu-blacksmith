@@ -142,3 +142,5 @@ INIT(sharpen_strokes)
 INIT(last_played)
 /* Its calls (the Comrade items' fade and fill, by their sites) are its own: its place doesn't matter. */
 INIT(empty_comrade)
+/* Its pad callback only touches the music's level: its place is its settings' in their tab. */
+INIT(sound_levels)

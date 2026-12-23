@@ -185,6 +185,7 @@ import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
 import { smallHits } from "./patches/small-hits.js";
+import { soundLevels } from "./patches/sound-levels.js";
 import { sprint } from "./patches/sprint.js";
 import { sharpenStrokes } from "./patches/sharpen-strokes.js";
 import { huntingHorn } from "./patches/horn.js";
@@ -419,6 +420,7 @@ export const MENU_FEATURES = {
     buttonIconsFeature,
     lastPlayed,
     emptyComrade,
+    soundLevels,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -556,6 +558,8 @@ export const CALL_ORDER = [
   lastPlayed,
   // empty-comrade.c knows its calls by their sites.
   emptyComrade,
+  // No calls.
+  soundLevels,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
