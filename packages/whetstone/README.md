@@ -487,6 +487,13 @@ toolchain and what else was tried.
   file; a new one takes the next format number and the old ones stay
   readable.
 
+## Hunting bugs
+
+`pnpm hunt run` lets bots loose on the EU disc in headless PPSSPP and keeps a
+replay of whatever breaks: [`docs/hunting-bugs.md`](docs/hunting-bugs.md).
+`pnpm hunt compare` takes pictures of the game's screens before and after a
+change: [`docs/screenshots.md`](docs/screenshots.md).
+
 ## Tests
 
 ```bash

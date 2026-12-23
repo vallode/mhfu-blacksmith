@@ -1,0 +1,78 @@
+# Hunting bugs with bots
+
+`scripts/hunt/` plays the EU disc in headless PPSSPP with bots, watches the
+game's memory for things that can't be right, and keeps what's needed to see
+each failure again. Whetstone's defaults are on, as players get them, with
+`boot.skip` set to the village.
+
+    pnpm --filter whetstone hunt list
+    pnpm --filter whetstone hunt run --bot pactTaker --seeds 1-20 --jobs 4
+    pnpm --filter whetstone hunt replay <hunt folder> --pictures
+
+`--quest 10208` sends every hunt on that village quest, to go after a report;
+otherwise bots take random ones from the Village Chief (1 to 6★) and Nekoht (7 to
+9★). `--keep` leaves clean hunts' inputs too, to replay them.
+
+`run` builds the disc and a savestate in the village the first time (about 20
+seconds and 0.9 GB, in `~/.config/mhfu/hunts/<commit>/`). `prepare --whetstone
+<folder>` does that for another checkout, to see whether a bug is old.
+
+It needs PPSSPP 2.0's `PPSSPPHeadless` (`HUNT_PPSSPP`), the EU disc
+(`HUNT_DISC`) and a `WHSTONE_EU` save (`HUNT_SAVE`), which is only copied.
+
+## How a hunt runs
+
+- **In step.** PPSSPP only runs between two calls of its debugger, a tenth of
+  a second at most, so the same seed plays the same hunt. Bots take every
+  choice from `player.random`.
+- **From one savestate.** What the save fixes is the same for every seed, so
+  `takeQuest` moves the pacts' round on: a round deals a quest the same cards
+  each time.
+- **Recorded.** `inputs.jsonl` holds each step's buttons, stick and memory
+  writes. A replay needs no bot, and with graphics plays the same as without.
+- **Offline.** On a Mac, PPSSPP runs in a sandbox that allows no connection off
+  the machine: with its debugger on it would write to report.ppsspp.org.
+
+A failed hunt's folder has `hunt.json` (what and when), `hunt.log` (what the
+bot was doing), `ppsspp.log`, and `before.ppst` for a hunt over a minute long:
+a savestate from before the failure, to load in PPSSPP. A clean hunt keeps only
+`hunt.json` and `hunt.log`.
+
+## Bots
+
+`bots/`, one a file, listed in `bots/index.ts`: `fighter`, `tourist` (every
+area), `pactTaker`, `menus` and `carter` (faints until the quest fails, then
+takes another). `online.ts` is apart: two or three hunters on a local ad hoc
+server going online, offline and dropping.
+
+    pnpm --filter whetstone exec tsx scripts/hunt/online.ts <prepared folder> <seed> [seconds] [hunters]
+
+It never leaves 127.0.0.1, and packets keep the wall clock's time, so its
+failures can't be replayed exactly.
+
+## Checks
+
+`checks/`, looked at after every step: the emulator crashing or hanging, the
+game's frame count standing still or a load that never ends (`frozen`), health,
+positions and the pouch out of range (`ranges`), a large monster stuck, fallen
+or off the map (`monsters`), the load arena out of room (`memory`), and the
+graphics chip handed an address outside memory (`drawing`, from PPSSPP's log,
+which says so even with nothing drawn). A check
+that cries wolf is worse than none: each needs a value the game itself never
+has. em 18, say, is always given twice its most health, so `ranges` leaves
+small monsters' health alone.
+
+What they can't see: anything wrong only on screen, on a real PSP, on a disc
+other than EU, or in PPSSPP builds before October 2026, which write jump words
+over the game's code.
+
+## Every night
+
+    pnpm --filter whetstone hunt:install install --at 03:30
+
+has launchd fetch origin/main into `~/.config/mhfu/hunts/checkout`, hunt it for
+three hours with that night's seeds, play each new failure twice more, and
+write `nightly/<date>/report.md` there. A notification comes only for
+something new. `hunt:install uninstall` stops it, and `hunt:nightly` runs one
+by hand. The disc is kept for the replays when something new was found, until
+the next night.

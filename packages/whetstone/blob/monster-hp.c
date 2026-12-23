@@ -187,7 +187,7 @@ static void set_mode(u32 choice) {
 }
 static const struct rf_setting setting = {
     "Monster health",
-    "A health gauge for the large\nmonster you hit last, along\nthe bottom; before a hit, the\nnearest that has spotted you.\nON MAP: while the map shows\nit, from a Paintball hit until\nthe mark wears off.",
+    "A health gauge for the large\nmonster you hit last, along\nthe bottom; before a hit, the\nnearest that has spotted you.\nON MAP: while a Paintball\nmark shows it on the map.",
     mode_names,
     MODES,
     get_mode,
