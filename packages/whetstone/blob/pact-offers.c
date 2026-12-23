@@ -261,8 +261,8 @@ static void forget(void) {
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = brawl_far = brawl_fight = 0;
   thirst = thirst_ticks = thirst_owed = 0;
-  unblind();
-  blind = 0;
+  hud_back();
+  instinct = 0;
   thirst_clock = -1;
   capture_only = 0;
   seen_alive = 0;

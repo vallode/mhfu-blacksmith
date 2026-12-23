@@ -169,7 +169,7 @@ extern u32 *rf_pact_ge_list[];        /* the global holding where the next GE co
 extern const u8 rf_pact_scene_draw[]; /* the scene's draw, draw(scene): hook 8's `game` */
 extern const u8 rf_pact_map_test[];   /* the map's per-monster test, test(hud, monster): hook 8's `game` */
 /*
- * Blind's (src/patches/pact.ts, findBlindSite): what the HUD's update calls
+ * Instinct's (src/patches/pact.ts, findInstinctSite): what the HUD's update calls
  * right after it sets HUD_OFF_NOW, call(hud): hook 8's `game`. Not found, a
  * 1, and holding L shows the HUD.
  */
@@ -351,7 +351,7 @@ enum {
   SOULLINK2,
   THIRST,
   INFESTED,
-  BLIND,
+  INSTINCT,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -481,7 +481,7 @@ static const struct {
     {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
     {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_HIT},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
-    {"Blind: your HUD is hidden", 3, 26, 0},
+    {"Instinct: your HUD is hidden", 3, 26, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Exhausted: seen, 80% less stamina", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -786,9 +786,9 @@ static u8 bleed;          /* quest frames since Bleeding last took health */
 static u8 brawl_far;   /* Brawl: quest frames out of a grounded monster's reach, held at BRAWL_GRACE once the drain starts */
 static u8 brawl_fight; /* Brawl: frames left of such a monster on the ground in the hunter's area (seen by the boosters) */
 static u8 thirst;         /* Bloodthirst is sealed */
-static u8 blind;          /* Blind is sealed */
-static s16 blind_was = -1; /* Blind: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
-static void unblind(void);
+static u8 instinct;          /* Instinct is sealed */
+static s16 hud_was = -1; /* Instinct: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
+static void hud_back(void);
 static u8 thirst_ticks;   /* clock ticks since it last took health */
 static s32 thirst_clock;  /* the quest's clock as of the last frame; -1 not yet read */
 static s32 thirst_parts;  /* the hit's monster's part damage this frame, before the other hit callbacks added to it */
@@ -1202,7 +1202,7 @@ static void pad(u8 *ctrl) {
   if (state != IDLE && !rf_game_task_loaded()) {
     if (voted) rf_vote_end();
     soul_forget();
-    unblind();
+    hud_back();
     voted = 0;
     home_due = 0;
     state = IDLE;
@@ -1306,13 +1306,13 @@ static void pad(u8 *ctrl) {
 #define MENU_OPTIONS 9
 #define OPTIONS_CURSOR 0x57f
 /*
- * Blind, while it hides the HUD: the Options still open and work, but left
+ * Instinct, while it hides the HUD: the Options still open and work, but left
  * and right on the HUD's row are refused, with the game's buzz, as the game
  * refuses its row 1 while the HUD is off. Up or down in the same frame may
  * land on it, so they keep left and right out too.
  */
-static void blind_options(struct rf_menu *m) {
-  if (blind_was < 0 || m->handled || m->site != RF_MENU_QUEST * 4 + RF_MENU_RUN || (m->args[1] & 0xff) != MENU_OPTIONS)
+static void instinct_options(struct rf_menu *m) {
+  if (hud_was < 0 || m->handled || m->site != RF_MENU_QUEST * 4 + RF_MENU_RUN || (m->args[1] & 0xff) != MENU_OPTIONS)
     return;
   const u32 b = m->args[2];
   const u32 turn = RF_BUTTON_LEFT | RF_BUTTON_RIGHT;
@@ -1324,18 +1324,18 @@ static void blind_options(struct rf_menu *m) {
   m->handled = 1;
 }
 
-/* Blind, while it hides the HUD: off with L held too, which the game shows it for. */
-static void blind_held(const struct rf_menu *m) {
-  if (blind_was >= 0 && m->game == rf_pact_hud_off_set) ((u8 *)m->args[0])[HUD_OFF_NOW] = 1;
+/* Instinct, while it hides the HUD: off with L held too, which the game shows it for. */
+static void instinct_held(const struct rf_menu *m) {
+  if (hud_was >= 0 && m->game == rf_pact_hud_off_set) ((u8 *)m->args[0])[HUD_OFF_NOW] = 1;
 }
 
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  blind_held(m);
+  instinct_held(m);
   skip_despawn(arg);
   added_call(arg);
   round_turn(arg);
-  blind_options(m);
+  instinct_options(m);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;

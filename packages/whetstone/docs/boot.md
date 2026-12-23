@@ -97,7 +97,8 @@ padding:
 one card reads "Last played": the character last saved. A character loaded
 and left without saving doesn't take it. The save screens draw the same cards,
 so it shows there too. `src/patches/last-played.ts` finds the code and
-`blob/last-played.c` draws the tab.
+`blob/last-played.c` draws the tab, with the file's layout from
+`blob/save-file.h`.
 
 What the game does (EU addresses; the code and the cards' places are the same
 on EU, US, JP and FUC):
