@@ -752,7 +752,8 @@ static void draw(u8 *q) {
     else put(cursor < OFFERS ? ((taken >> cursor) & 1 ? " Undo" : " Take") : taken ? " Seal" : " Hunt");
     text_right(PX + PW - 12, FOOT_Y + 7);
   }
-  if (!fading) stats_line(q);
+  /* Online, the other hunters' names fill the row under the window; the stats wait for them to go. */
+  if (!fading && !(voted && vote->count > (u32)(vote->me < vote->count))) stats_line(q);
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
