@@ -21,6 +21,8 @@ const ZOOMED_VIEW = 0x0890f300;
 /** The dispatch's two `lui`s of the views' scale, the zoomed one's first. */
 const SCALES = 0x09ba0000;
 const lui = (scale: number) => (0x3c020000 | (bits(scale) >>> 16)) >>> 0;
+/** A word PPSSPP's JIT (before 2026-10-11) leaves over a compiled block's first word. */
+const EMUHACK = 0x68001234;
 const SAVE_MAP = 0x6af10;
 const AREA = 36;
 const GUILD_POINTS = SAVE + 0x696ec;
@@ -60,7 +62,7 @@ function surveys({ found = true, owned = [] as string[], origins = ORIGINS } = {
       rf_perks_surveys_nodes: NODES_FN,
       rf_perks_surveys_quest: QUEST_GLOBAL,
       rf_perks_surveys_origins: origins,
-      rf_perks_surveys_scales: SCALES,
+      rf_perks_surveys_scale: SCALES,
       rf_chat_talk: 0x09a95b70,
       rf_town_hud: 0x089cbbec,
       rf_show_message: 0x0883095c,
@@ -172,9 +174,14 @@ function surveys({ found = true, owned = [] as string[], origins = ORIGINS } = {
     setMap: (m: number) => cpu.setU8(SAVE + SAVE_MAP, m),
     hide: () => (mapKnown = 0),
     /** FUComplete's "Minimap scale", written into both `lui`s. */
-    setScale: (zoomed: number, normal: number) => {
-      cpu.setU32(SCALES, lui(zoomed));
-      cpu.setU32(SCALES + 4, lui(normal));
+    setScale: (scale: number) => {
+      cpu.setU32(SCALES, lui(scale));
+      cpu.setU32(SCALES + 4, lui(scale));
+    },
+    /** What a PPSSPP before 2026-10-11 leaves there: its own word where a JIT block starts. */
+    compile: (at: "normal" | "both") => {
+      cpu.setU32(SCALES + 4, EMUHACK);
+      if (at === "both") cpu.setU32(SCALES, EMUHACK);
     },
   };
 }
@@ -287,8 +294,7 @@ test("the zoomed minimap's window follows the hunter and drops points outside it
 
 test("a smaller map (FUComplete's) keeps its scale, and its marks shrink with it", () => {
   const s = surveys({ owned: ["Forest and Hills Survey"] });
-  // A different one for each view, so each is seen to read its own.
-  s.setScale(0.5, 0.75);
+  s.setScale(0.75);
   s.draw();
   assert.equal(s.views[0]!.f12, bits(0.75));
   // 0.75 of the way from the corner: (6, 7), (9, 4) and (4, 3) at full size.
@@ -301,6 +307,7 @@ test("a smaller map (FUComplete's) keeps its scale, and its marks shrink with it
     ],
   );
   s.fills.length = 0;
+  s.setScale(0.5);
   s.drawZoomed(5000, 5000);
   assert.deepEqual(s.zoomedViews, [bits(0.5)]);
   assert.deepEqual(
@@ -311,4 +318,18 @@ test("a smaller map (FUComplete's) keeps its scale, and its marks shrink with it
       [316 + 11 - 1, 32 + 7 - 1],
     ],
   );
+});
+
+test("a PPSSPP that writes over the game's code leaves the map its scale", () => {
+  const s = surveys();
+  s.compile("normal");
+  s.draw();
+  assert.equal(s.views[0]!.f12, bits(1), "read from the word no JIT block starts at");
+  s.setScale(0.5);
+  s.compile("normal");
+  s.draw();
+  assert.equal(s.views[1]!.f12, bits(0.5), "FUComplete's too");
+  s.compile("both");
+  s.draw();
+  assert.equal(s.views[2]!.f12, bits(1), "full size when neither can be read");
 });

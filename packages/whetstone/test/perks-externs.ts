@@ -116,5 +116,5 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_surveys_nodes: 0,
   rf_perks_surveys_quest: 0,
   rf_perks_surveys_origins: 0,
-  rf_perks_surveys_scales: 0,
+  rf_perks_surveys_scale: 0,
 };
