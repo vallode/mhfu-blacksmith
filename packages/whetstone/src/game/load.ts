@@ -185,7 +185,10 @@ function hasFile(iso: Iso9660Reader, path: string): boolean {
  * EBOOT is encrypted, and FUComplete's has no such name.
  */
 function hasWhetstoneSaveFolder(iso: Iso9660Reader): boolean {
-  return hasFile(iso, EBOOT_PATH) && iso.readFile(EBOOT_PATH).includes("WHSTONE_");
+  if (!hasFile(iso, EBOOT_PATH)) return false;
+  const eboot = iso.readFile(EBOOT_PATH);
+  // The folder in one piece is how discs up to 2026.12.22 have it.
+  return eboot.includes("WHSTONE_") || eboot.includes("WHSTONE\0_");
 }
 
 /** Which game a disc is, from its PARAM.SFO, and whether Whetstone supports it. */
