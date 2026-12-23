@@ -31,6 +31,13 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
  * too: on a smaller HUD the sprite's rows and ours can round differently, and
  * its edge showed under the bar.
  */
+/*
+ * At half size or less, a sprite pixel is half a screen pixel or less, and a
+ * screen pixel at a step of the edge can take the sprite's white edge while
+ * none of our runs covers it. There each run reaches a pixel further right
+ * and down, under the next run and the outline, so the steps close.
+ */
+#define HALF 0x8000 /* rf_ratio_size's, 16.16 */
 #define FROM 70
 #define TO 101
 struct run {
@@ -100,12 +107,17 @@ static void draw(u8 *hud) {
   const s32 end = FROM + (span > 0 ? ((left - from) * (TO - FROM) + span - 1) / span : 0);
   const struct blade *b = &blades[level < 2 ? level : 2];
   const u32 colour = rf_edge_colours[level];
+  const s32 pad = rf_ratio_size && rf_ratio_size() <= HALF;
   for (u32 k = 0; k < RUNS; k++) {
     const struct run *r = &b->runs[k];
     const s32 cut = end < r->x ? r->x : end < r->end ? end : r->end;
-    const s32 h = r->bottom - r->top;
-    if (cut > r->x) fill(hud, r->x, r->top, cut - r->x, h, colour);
-    if (cut < r->end) fill(hud, cut, r->top, r->end - cut, h, SPENT);
+    const s32 h = r->bottom - r->top + pad;
+    if (cut > r->x) fill(hud, r->x, r->top, cut - r->x + (cut == r->end ? pad : 0), h, colour);
+    if (cut < r->end) fill(hud, cut, r->top, r->end - cut + pad, h, SPENT);
+  }
+  /* After the runs: a padded run reaches into the outline under it. */
+  for (u32 k = 0; k < RUNS; k++) {
+    const struct run *r = &b->runs[k];
     fill(hud, r->x, r->bottom, r->end - r->x, 1, OUTLINE);
   }
   for (s32 x = TOOTH; b->step && x < sharp_runs[0].end; x += b->step)
