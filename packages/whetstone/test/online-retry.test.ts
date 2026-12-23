@@ -23,6 +23,7 @@ const NET_PHASE_DOWN = 2;
 const RETRY_FIRST = 150;
 const RETRY_MOST = 1800;
 const SILENT = 240;
+const NO_RELAY_AFTER = 240;
 const WOULD_BLOCK = 0x80410709;
 const HUB = [0x02, 0x57, 0x48, 0x53, 0x54, 0x00];
 const BEACON = [0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8];
@@ -106,6 +107,9 @@ function ghosts() {
     const values = cpu.u32(online + 8);
     return { on, value: on ? cpu.string(cpu.u32(values + 4)) : "OFF" };
   };
+  /** The row's help, as `row` last left it. */
+  const help = () => cpu.string(cpu.u32(online + 4));
+  const noRelay = () => cpu.call(symbol("rf_ghost_no_relay"), []) !== 0;
   const set = (choice: number) => cpu.call(cpu.u32(online + 0x14), [choice]);
   const alive = () => inbox.push({ mac: HUB, data: Buffer.from("GHA2", "latin1") });
   /** The quest loader's call: 0 as a quest is accepted, 1 as it starts. */
@@ -123,6 +127,8 @@ function ghosts() {
     frames,
     untilBegin,
     row,
+    help,
+    noRelay,
     set,
     alive,
     want: () => cpu.u32(box + 0x28),
@@ -226,4 +232,49 @@ test("away from the village without a quest (the Training School), it stays on",
   g.village(false);
   g.frames(500);
   assert.equal(g.net(), NET_ON);
+});
+
+test("on, but the server never answers: NO RELAY, with what to set, until it does or Online is off", () => {
+  const g = ghosts();
+  assert.equal(g.noRelay(), false, "off");
+  g.server.up = true;
+  g.set(1);
+  while (g.net() !== NET_ON) g.frames(1);
+  g.frames(NO_RELAY_AFTER);
+  assert.equal(g.noRelay(), false);
+  assert.deepEqual(g.row(), { on: true, value: "ON" });
+  assert.match(g.help(), /^Others online/);
+  g.frames(1);
+  assert.equal(g.noRelay(), true);
+  assert.deepEqual(g.row(), { on: true, value: "NO RELAY" });
+  assert.match(g.help(), /packet\nrelay to Yes/);
+  assert.equal(g.net(), NET_ON, "it stays on: the relay may come yet");
+  g.alive();
+  g.frames(1);
+  assert.equal(g.noRelay(), false);
+  assert.deepEqual(g.row(), { on: true, value: "ON" });
+
+  // Off and on again with the relay off: said again, for the new session.
+  g.set(0);
+  g.frames(3);
+  assert.deepEqual(g.row(), { on: false, value: "OFF" });
+  g.set(1);
+  // Each session that hears nothing is taken for lost, three times, before it's left on.
+  g.frames(6 * SILENT);
+  assert.deepEqual(g.row(), { on: true, value: "NO RELAY" });
+  g.set(0);
+  g.frames(3);
+  assert.equal(g.noRelay(), false);
+  assert.deepEqual(g.row(), { on: false, value: "OFF" });
+});
+
+test("the Online row's help fits its window: six lines of 26 letters", () => {
+  const g = ghosts();
+  g.server.up = true;
+  g.set(1);
+  g.frames(10 + NO_RELAY_AFTER);
+  g.row();
+  const lines = g.help().split("\n");
+  assert.ok(lines.length <= 6);
+  for (const line of lines) assert.ok(line.length <= 26, line);
 });
