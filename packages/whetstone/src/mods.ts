@@ -96,6 +96,7 @@ import { contractFee } from "./patches/contract-fee.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
 import { earlyTigrex } from "./patches/early-tigrex.js";
 import { emptyComrade } from "./patches/empty-comrade.js";
+import { poogieFollow } from "./patches/poogie-follow.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { chefDuel } from "./patches/chef-duel.js";
@@ -405,6 +406,7 @@ export const MENU_FEATURES = {
     hallEquipment,
     hallRebuild,
     stayInBed,
+    poogieFollow,
     saveAnywhere,
     contractFee,
     sharedUrgents,
@@ -453,6 +455,8 @@ export const CALL_ORDER = [
   // hall-rebuild.c knows its calls by their target, the queue's frame.
   hallRebuild,
   stayInBed,
+  // poogie-follow.c knows its calls by their targets.
+  poogieFollow,
   // contract-fee.c knows its calls by their target and size.
   contractFee,
   // shared-urgents.c knows its call by its site.

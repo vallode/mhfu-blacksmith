@@ -136,6 +136,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `pact.enabled`                                                    | `pact.ts`, `pact-pool.ts`, `pact-tables.ts`            | `pact.c`, which `#include`s every `pact-*.c` (one `pact` object)    |
 | `guild.perks`                                                     | `perks.ts`, `perks-*.ts`                               | `perks.c`, which `#include`s every `perks-*.c` (one `perks` object) |
 | `poogie.enabled`                                                  | `poogie-luck.ts`                                       | `poogie.c`                                                          |
+| `poogie.follow`                                                   | `poogie-follow.ts`                                     | `poogie-follow.c`                                                   |
 | `quests.keyLabel`                                                 | `key-quests.ts`                                        | `key-quests.c`                                                      |
 | `camera.fov`, `.distance`, `.tilt`                                | `camera.ts`                                            | `camera.c`                                                          |
 | `camera.aspect`, `camera.hudEdges`, `hud.size`, `hud.minimapSize` | `ratio.ts` (with `camera.ts`)                          | `ratio.c`                                                           |
