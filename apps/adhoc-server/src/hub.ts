@@ -631,7 +631,8 @@ export class Hub {
 
   /**
    * Drops what has said nothing for too long: control connections (CTL_IDLE_MS, or
-   * CTL_HALL_IDLE_MS in a hall) and held relay sockets (HELD_IDLE_MS). By what came in
+   * CTL_HALL_IDLE_MS in a hall), and relay sockets whose player isn't logged in, held
+   * or left open after their login went (HELD_IDLE_MS). By what came in
    * only: a busy group's news to a frozen player isn't a sign of life. server.ts calls it
    * every second.
    */
@@ -643,7 +644,7 @@ export class Hub {
           ? (conn.group?.hall ?? -1) >= 0
             ? CTL_HALL_IDLE_MS
             : CTL_IDLE_MS
-          : this.held.has(conn)
+          : this.held.has(conn) || (conn.mode !== "init" && !this.users.has(conn.mac!))
             ? HELD_IDLE_MS
             : Infinity;
       const quiet = now - conn.heardAt;

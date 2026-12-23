@@ -197,26 +197,6 @@ static u32 file_sets(u8 *q, const u8 *header, u32 *sets) {
   return n;
 }
 
-/* The siege maps (header +0x68): no quest on them has small monsters but in one area, so there are none to copy. */
-#define MAP_FORTRESS 1
-#define MAP_TOWER_2 14
-
-/*
- * Whether the quest is a siege's: on the Fortress or Tower 2, or a large
- * monster its tables list is Lao-Shan Lung (and Ashen), Shen Gaoren or Yama
- * Tsukami.
- */
-static int is_siege(u8 *header) {
-  if (header[H_MAP] == MAP_FORTRESS || header[H_MAP] == MAP_TOWER_2) return 1;
-  const u8 *r[LARGE_MAX];
-  const u32 n = large_records(header, r);
-  for (u32 i = 0; i < n; i++) {
-    const u32 em = *(const u16 *)r[i];
-    if (rf_em_is_siege(em) || em == EM_YAMA_TSUKAMI) return 1;
-  }
-  return 0;
-}
-
 /*
  * Whether Infested means anything on the quest: small monsters in two areas
  * or more once the map's are added, no goal of the quest's a small
