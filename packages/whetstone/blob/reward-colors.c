@@ -337,20 +337,24 @@ static void stamp(u8 *hud, u32 x, u32 y, const u8 (*runs)[4], u32 n, const u8 (*
  * rarer, and an elite's gem on each of its draws.
  */
 static void draw_stamps(u8 *hud) {
-  const u16 *box = shown_box(hud);
-  if (!box) return;
   const u32 alpha = hud[HUD_STATE] == STATE_SWAP ? LABEL_ALPHA_DIM : LABEL_ALPHA;
-  for (u32 k = 0; k < SLOTS; k++) {
-    if (!box[k * 2]) continue;
-    const u32 x = GRID_X + (k % 8) * GRID_STEP_X;
-    const u32 y = GRID_Y + (k / 8) * GRID_STEP_Y;
-    if (cat[k] == RF_REWARD_ELITE) {
-      stamp(hud, x + GEM_X, y + GEM_Y, gem, sizeof gem / sizeof gem[0], gem_colours, alpha);
+  const u16 *box = shown_box(hud);
+  if (box) {
+    for (u32 k = 0; k < SLOTS; k++) {
+      if (!box[k * 2]) continue;
+      const u32 x = GRID_X + (k % 8) * GRID_STEP_X;
+      const u32 y = GRID_Y + (k / 8) * GRID_STEP_Y;
+      if (cat[k] == RF_REWARD_ELITE) {
+        stamp(hud, x + GEM_X, y + GEM_Y, gem, sizeof gem / sizeof gem[0], gem_colours, alpha);
+      }
+      if (lucky[k]) {
+        stamp(hud, x + STAMP_X, y + STAMP_Y, snout, sizeof snout / sizeof snout[0], snout_colours,
+              alpha);
+      }
     }
-    if (lucky[k]) {
-      stamp(hud, x + STAMP_X, y + STAMP_Y, snout, sizeof snout / sizeof snout[0], snout_colours,
-            alpha);
-    }
+  }
+  if (rf_wishlist_draw_rewards && save && hud && rf_game_task_loaded() && !hud[HUD_COMRADE]) {
+    rf_wishlist_draw_rewards(hud, (const u16 *)(save + SAVE_REWARDS), hud[HUD_CURSOR], alpha);
   }
 }
 

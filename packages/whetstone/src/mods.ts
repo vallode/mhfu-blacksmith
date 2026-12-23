@@ -123,6 +123,7 @@ import { trueValues } from "./patches/true-values.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { keyQuests } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
+import { wishlist } from "./patches/wishlist.js";
 import { newGear } from "./patches/new-gear.js";
 import { decorationNames } from "./patches/decoration-names.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
@@ -357,6 +358,7 @@ export const MENU_FEATURES = {
     endlessHunt,
     overrun,
     weaponTree,
+    wishlist,
     newGear,
     decorationNames,
     improvePips,
@@ -466,6 +468,8 @@ export const CALL_ORDER = [
   supplyMark,
   // weapon-tree.c knows its calls by their target.
   weaponTree,
+  // wishlist.c takes the smithy's calls and the town HUD's layer-11 draw, known by their targets.
+  wishlist,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
   // decoration-names.c takes the weapon tree's calls too, likewise.
