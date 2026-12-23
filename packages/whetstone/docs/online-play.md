@@ -40,8 +40,11 @@ around the clock would go over, at €1 a TB.
 
 ## Pointing PPSSPP at it
 
-Settings › Networking: turn networking on, add `adhoc.vallode.com` as an ad
-hoc server with **Relay server mode** ticked and pick it, and set a nickname.
+With the game closed, Settings › Networking: turn networking on, set the ad hoc
+server to `adhoc.vallode.com`, set **Try to use server-provided packet relay**
+to Yes, and set a nickname. PPSSPP greys the relay setting out while a game
+runs. It's saved per game too: a game with its own config (a gear on its icon)
+needs it set in that game's Game Settings, not the main ones.
 
 ## Finding other players
 
