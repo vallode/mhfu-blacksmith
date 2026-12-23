@@ -27,7 +27,8 @@ test("a line of steps", () => {
     { do: "area", to: 111 },
     { do: "monster", away: 300 },
   ]);
-  assert.deepEqual(parseSteps("weaken until:quest"), [
+  assert.deepEqual(parseSteps("strike weaken until:quest"), [
+    { do: "strike" },
     { do: "weaken" },
     { do: "until", place: "quest" },
   ]);
@@ -38,7 +39,7 @@ test("a slip in a step is said, not played", () => {
   const slips = [
     ...["crss", "cross+", "cross*0", "cross:x", "cross:1:2", "cross:1:2:3", "wait", "wait:"],
     ...["hold:x:1", "hold:cross", "walk:1:1", "walk:0,1", "tp:1,2", "tp:1,2,3,4,5", "area:"],
-    ...["save:13", "save:13=3", "save:x=03", "monster", "weaken:1", "until:hall"],
+    ...["save:13", "save:13=3", "save:x=03", "monster", "weaken:1", "strike:1", "until:hall"],
   ];
   for (const slip of slips) assert.throws(() => parseSteps(slip), /isn't a step/, slip);
 });

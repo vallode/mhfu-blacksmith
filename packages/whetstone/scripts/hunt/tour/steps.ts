@@ -11,12 +11,14 @@
  *   save:3712=02     bytes in Whetstone's own part of the save (rf_save_data, blob/rf.h)
  *   area:111         out of the quest's area by its exit to that one
  *   monster:300      beside the nearest large monster there, that far off, facing it
+ *   strike           attacks the nearest large monster until it loses health
  *   weaken           leaves every monster one point of health
  *   until:quest      waits for the hunter to stand in `town` or a `quest`
  */
 import type { Player } from "../player.js";
 import { exits, leave } from "../exits.js";
 import type { Button } from "../psp.js";
+import type { Unit } from "../world.js";
 
 const BUTTONS = new Set<string>([
   "cross",
@@ -46,6 +48,7 @@ export type Step =
   | { do: "save"; at: number; data: Buffer }
   | { do: "area"; to: number }
   | { do: "monster"; away: number }
+  | { do: "strike" }
   | { do: "weaken" }
   | { do: "until"; place: "town" | "quest" };
 
@@ -94,9 +97,10 @@ function parseStep(word: string): Step {
       return { do: "area", to: numbers(first, 1)[0]! };
     case "monster":
       return { do: "monster", away: numbers(first, 1)[0]! };
+    case "strike":
     case "weaken":
       if (first !== undefined) throw bad();
-      return { do: "weaken" };
+      return { do: name };
     case "until":
       if (first !== "town" && first !== "quest") throw bad();
       return { do: "until", place: first };
@@ -108,13 +112,26 @@ function parseStep(word: string): Step {
   return { do: "press", buttons, times: Number(times ?? 1), after };
 }
 
-/** The longest `until` waits, in emulated seconds. */
+/** The longest `until` and `strike` go on, in emulated seconds. */
 const UNTIL = 30;
 
 async function face(player: Player, degrees: number): Promise<void> {
   const yaw = Buffer.alloc(2);
   yaw.writeUInt16LE(Math.round((degrees / 360) * 0x10000) & 0xffff);
   await player.poke(player.world.hunter!.address + YAW, yaw);
+}
+
+/** Puts the hunter `away` in front of the nearest large monster, facing it. */
+async function meet(player: Player, away: number): Promise<Unit> {
+  const { hunter, monsters } = player.world;
+  const near = monsters
+    .filter((m) => m.maxHealth >= LARGE && m.health > 0 && m.area === hunter?.area)
+    .sort((a, b) => player.distance(a) - player.distance(b))[0];
+  if (!near) throw new Error(`no large monster in area ${hunter?.area}`);
+  const [x, z] = [Math.sin(near.yaw), Math.cos(near.yaw)];
+  await player.teleport({ x: near.x + x * away, y: near.y, z: near.z + z * away });
+  await face(player, (near.yaw / Math.PI) * 180 + 180);
+  return near;
 }
 
 async function takeStep(player: Player, step: Step): Promise<void> {
@@ -138,22 +155,28 @@ async function takeStep(player: Player, step: Step): Promise<void> {
       if (!exit) throw new Error(`no exit to area ${step.to} from ${player.world.hunter?.area}`);
       return void (await leave(player, exit));
     }
-    case "monster": {
-      const { hunter, monsters } = player.world;
-      const near = monsters
-        .filter((m) => m.maxHealth >= LARGE && m.health > 0 && m.area === hunter?.area)
-        .sort((a, b) => player.distance(a) - player.distance(b))[0];
-      if (!near) throw new Error(`no large monster in area ${hunter?.area}`);
-      const [x, z] = [Math.sin(near.yaw), Math.cos(near.yaw)];
-      await player.teleport({ x: near.x + x * step.away, y: near.y, z: near.z + z * step.away });
-      await face(player, (near.yaw / Math.PI) * 180 + 180);
+    case "monster":
+      await meet(player, step.away);
       return void (await player.wait(0.3));
+    case "strike": {
+      // It walks and turns, on every build at other moments: one swing may miss.
+      const end = player.world.time + UNTIL;
+      while (player.world.time < end) {
+        const { address, health } = await meet(player, 300);
+        for (let k = 0; k < 10; k++) {
+          await player.hold(0.1, k % 4 ? [] : ["triangle"]);
+          const now = player.world.monsters.find((m) => m.address === address);
+          if (!now || now.health < health) return;
+        }
+      }
+      throw new Error("never hit the monster");
     }
     case "weaken":
       for (const { address, health } of player.world.monsters) {
         if (health > 1) await player.poke(address + HEALTH, Buffer.from([1, 0]));
       }
-      return;
+      // So the world the next step looks at has it.
+      return void (await player.wait(0.1));
     case "until": {
       const end = player.world.time + UNTIL;
       while (player.world.place !== step.place) {
