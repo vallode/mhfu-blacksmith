@@ -66,6 +66,8 @@ hunter, which in an online hall broke another hunter's model
   PPSSPP greys out while a game runs, so the help says to close the game and
   set it to Yes. (**Relay server mode** is only a box in PPSSPP's Add server
   window, with no way to tick it for a server already added.)
+- **PPSSPP's settings.** Where one of them is what's missing, a window offers
+  to write them ([The disc's own setup](online-play.md#the-discs-own-setup)).
 - **Not in a quest.** The join's connect dialog needs the system's volatile
   memory, which a quest holds from its departure to its end
   (`sceKernelVolatileMemLock`): a dialog started then waits out the quest,

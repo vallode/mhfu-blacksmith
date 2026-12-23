@@ -126,10 +126,12 @@ const RETRY_DELAY = 10_000;
 /**
  * The loader's status words, in the cave after the path: how many times it
  * ran, the last reason, and what `sceIoOpen` and `sceIoRead` returned (−1
- * before a read). A savestate shows from these why a blob didn't load.
+ * before a read). A savestate shows from these why a blob didn't load. The
+ * last, `kept`, is the blob's: 0 as the game starts, and the only word of the
+ * blob's that a save load, which reads the blob in anew, leaves as it was.
  */
-export const STATUS = { runs: 0, reason: 4, open: 8, read: 12 } as const;
-const STATUS_WORDS = 4;
+export const STATUS = { runs: 0, reason: 4, open: 8, read: 12, kept: 16 } as const;
+const STATUS_WORDS = 5;
 
 /** `sceKernelGetSystemTimeLow`'s NID: the microsecond clock blob code seeds and times with. */
 export const SYSTEM_TIME_LOW_NID = 0x369ed59d;
@@ -329,6 +331,7 @@ export function assembleLoader(
   a.i(LW, s1, t9, HEADER.init);
   move(a0, s2);
   la(a1, addresses.saveStruct);
+  a.i(ADDIU, s0, R.a3, STATUS.kept);
   a.r(t9, zero, RA, 0, JALR);
   move(a2, s1);
   a.i(LW, SP, v0, frame.v0);
