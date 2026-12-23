@@ -111,6 +111,7 @@ INIT(village_bird)
 INIT(area_exits)
 INIT(wounds)
 INIT(small_hits)
+INIT(siege_march)
 INIT(horn)
 /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
 INIT(pact_hits)
