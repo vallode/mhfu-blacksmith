@@ -40,6 +40,13 @@
           four.
         </p>
 
+        <h4 class="question" id="fucomplete">Does Whetstone include FUComplete?</h4>
+        <p class="answer">
+          No. FUComplete's changes are only there if the disc you give Whetstone already has them,
+          so patch FUComplete first, then choose that disc. The exception is its Hunting Horn
+          rework, which Whetstone puts on every disc.
+        </p>
+
         <h4 class="question" id="update">Can I update a disc Whetstone made?</h4>
         <p class="answer">
           Yes. Choose the disc an earlier Whetstone made and it's updated to the newest release.
@@ -69,11 +76,15 @@
         <h4 class="question" id="save">What happens to my save?</h4>
         <p class="answer">
           Your old save isn't touched: Whetstone keeps its own, so you begin with a new hunter. To
-          bring your old one over, copy the files from the game's save folder in
-          <b>PSP/SAVEDATA</b> (<b>ULES01213</b>, <b>ULUS10391</b> or <b>ULJM05500</b>) into
-          Whetstone's: <b>WHSTONE_EU</b>, <b>WHSTONE_US</b>, <b>WHSTONE_JP</b> or
-          <b>WHSTONE_FUC</b>, after your disc.
+          bring your old one over, copy the files from its folder in <b>PSP/SAVEDATA</b> into
+          Whetstone's folder for your disc (make the folder if it isn't there yet):
         </p>
+        <ul class="answer">
+          <li>EU: from <b>ULES01213</b> to <b>WHSTONE_EU</b></li>
+          <li>US: from <b>ULUS10391</b> to <b>WHSTONE_US</b></li>
+          <li>JP: from <b>ULJM05500</b> to <b>WHSTONE_JP</b></li>
+          <li>FUComplete: from <b>ULUS10391</b> or <b>ULES01213</b> to <b>WHSTONE_FUC</b></li>
+        </ul>
 
         <h4 class="question" id="updates">Will my save work in the next release?</h4>
         <p class="answer">
@@ -87,6 +98,28 @@
           Most of them. In the START menu, <b>Whetstone</b> opens the mod settings. A lot of the
           UI/HUD changes are loaded by default and can be toggled at will. The other mods are
           written into the disc, so changing those means patching a new one.
+        </p>
+
+        <h4 class="question" id="config">Do my FUComplete settings still work?</h4>
+        <p class="answer">
+          Whetstone doesn't change FUComplete's <b>CONFIG.BIN</b>, the file FUCTool writes your
+          settings to. Two things work differently: the Hunting Horn rework is on even if it's off
+          there, and choosing a <b>Starting tilt</b> in the START menu replaces FUComplete's
+          vertical camera setting.
+        </p>
+
+        <h4 class="question" id="textures">Do HD texture packs work?</h4>
+        <p class="answer">
+          Yes, in PPSSPP, but a Whetstone disc has its own game ID, so put the pack in
+          <b>PSP/TEXTURES/WHST00001</b>. A few things Whetstone redraws, such as parts of the HUD,
+          stay in their original resolution.
+        </p>
+
+        <h4 class="question" id="night">Why does Pokke Village look wrong at night?</h4>
+        <p class="answer">
+          A texture pack's village textures are daytime ones, and they cover Whetstone's night. Turn
+          off the pack's village map textures, or set <b>Nighttime</b> to <b>DAY</b> in the START
+          menu's Whetstone window.
         </p>
 
         <h4 class="question" id="friends">Can I play with friends?</h4>

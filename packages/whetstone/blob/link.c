@@ -33,6 +33,7 @@
 
 /* village-ghosts.c's. */
 u32 rf_ghost_online_now(void);
+u32 rf_ghost_no_relay(void);
 u32 rf_ghost_to_beacon(const void *data, u32 size);
 const u8 *rf_ghost_own_mac(void);
 void rf_ghost_save_name(u16 *to);
@@ -118,7 +119,8 @@ static void prove(const u8 *nonce) {
 
 /* --- The window. --- */
 
-enum { CLOSED, ENTERING, CHECKING, DONE_LINKED, DONE_LOCKED, NO_ANSWER, OFFLINE };
+/* Past CHECKING it has ended: no buttons are taken or shown. */
+enum { CLOSED, ENTERING, CHECKING, DONE_LINKED, DONE_LOCKED, NO_ANSWER, NO_RELAY, OFFLINE };
 static u32 state;
 static u8 presses[PRESSES];
 static u32 pressed;
@@ -207,7 +209,7 @@ static void draw(u8 *hud, u8 *printer) {
   /* The slots, each two columns, two apart: 22 columns in the middle. */
   p = put(p, "              ");
   for (u32 k = 0; k < PRESSES; k++) {
-    if (state == DONE_LINKED || state == DONE_LOCKED || state == OFFLINE || state == NO_ANSWER)
+    if (state > CHECKING)
       p = put(p, "  ");
     else if (k < pressed)
       p = put(p, glyph(presses[k]));
@@ -216,7 +218,8 @@ static void draw(u8 *hud, u8 *printer) {
     if (k + 1 < PRESSES) p = put(p, "  ");
   }
   p = put(p, "\n\n");
-  switch (state) {
+  /* No answer with the relay off is for want of it, also for buttons entered before that showed. */
+  switch (state == NO_ANSWER && rf_ghost_no_relay() ? NO_RELAY : state) {
   /* Two lines of what's happening, then the buttons' line. */
   case ENTERING:
     if (tries_left) {
@@ -238,6 +241,10 @@ static void draw(u8 *hud, u8 *printer) {
     break;
   case NO_ANSWER:
     p = put(p, "No answer from the server. Try again.\n\n");
+    break;
+  case NO_RELAY:
+    p = put(p, "PPSSPP's relay is off or blocked. Close the game,\n"
+               "then set packet relay to Yes under Networking.\n");
     break;
   default:
     p = put(p, "Online went off. Turn it on and try again.\n\n");
@@ -288,6 +295,8 @@ static void describe(void) {
   } else if (!rf_ghost_online_now()) {
     p = help_put(p, "Link this hunter to your\nDiscord account. Turn\nOnline on first, then use\n"
                     "/link in Whetstone's\nDiscord, at\nwhetstone.vallode.com/link");
+  } else if (rf_ghost_no_relay()) {
+    p = help_put(p, "Linking needs PPSSPP's\nrelay, which is off or\nblocked. Online's help\nsays how to turn it on.");
   } else {
     p = help_put(p, "Run /link in Whetstone's\nDiscord, then press ");
     p = help_put(p, confirm_glyph());
@@ -304,7 +313,7 @@ static u32 get(void) {
 static void set(u32 choice) {
   (void)choice;
   if (!rf_ghost_online_now() || !rf_menu_panel) return;
-  state = ENTERING;
+  state = rf_ghost_no_relay() ? NO_RELAY : ENTERING; /* the buttons wouldn't reach the server */
   pressed = 0;
   tries_left = 0;
   rf_menu_panel(&panel);

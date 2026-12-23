@@ -22,6 +22,7 @@ const GHOSTS = {
   rf_ghost_to_beacon: 0x08a80010,
   rf_ghost_own_mac: 0x08a80020,
   rf_ghost_save_name: 0x08a80030,
+  rf_ghost_no_relay: 0x08a80050,
   /* rf-util.h's: the window's drawing, which these tests don't open. */
   rf_window: 0x08a80040,
 };
