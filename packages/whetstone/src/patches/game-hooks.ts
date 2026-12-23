@@ -55,6 +55,8 @@
  * 7. Hit (optional, `hud.damageNumbers`): a call in the monster
  *    hit function, below, just after it adds a hit's damage to the part's
  *    damage for the frame. The hook gets a `struct rf_hit` (`blob/rf.h`).
+ *    With it goes hook 16, on the call where the function asks whether another
+ *    console runs the monster and, if so, stops before the damage.
  * 8. Menu (optional, Whetstone's settings): three calls in the quest START
  *    menu (below), so its unused last entry becomes Whetstone's. The hook
  *    gets a `struct rf_menu` (`blob/rf.h`).
@@ -122,6 +124,7 @@ import { QUEST_REWARD_SIGNATURE } from "./poogie-luck.js";
 import {
   ADDIU,
   Assembler,
+  ANDI,
   BEQ,
   JALR,
   JR,
@@ -166,6 +169,7 @@ export const HOOK = {
   heal: 13,
   wardrobePlayers: 14,
   wardrobeSave: 15,
+  hitElsewhere: 16,
 } as const;
 
 /**
@@ -329,6 +333,16 @@ export const HIT_SITE_SIGNATURE = [
 /** The `jal` in `HIT_SITE_SIGNATURE`. */
 const HIT_CALL = 0x20;
 /**
+ * The hit function where it asks whether another console runs the monster
+ * (EU 0x09C447CC), masked: `move $a0, $s3; jal; nop; andi $a0, $v0, 0xff;
+ * addiu $v1, $zero, 1; bnel $a0, $v1`, on to the damage when it doesn't.
+ */
+export const ELSEWHERE_SIGNATURE = [
+  0x02602021, 0x0c000000, 0x00000000, 0x304400ff, 0x24030000, 0x54830034, 0x92a3001e, 0xae750000,
+];
+/** The `jal` in `ELSEWHERE_SIGNATURE`. */
+const ELSEWHERE_CALL = 0x4;
+/**
  * The element's share added to the raw damage (EU 0x09C44A4C): `trunc.w.s
  * $f0, $f26; andi $v1, $fp, 0xff; mfc1 $a0, $f0; addu $a0, $s1, $a0`.
  */
@@ -426,18 +440,32 @@ export interface HitSite {
   call: number;
   /** The status buildup it calls. */
   target: number;
+  /**
+   * Its call that asks whether another console runs the monster (hook 16),
+   * and that check; left out where it isn't found.
+   */
+  elsewhere?: { call: number; target: number };
 }
 
 /** The hit function's call for hook 7, or why it can't be found. */
 export function findHitSite(gameSub: Buffer, gameSubBase: number): HitSite | string {
   const segment = { offset: 0, vaddr: gameSubBase, size: gameSub.length & ~3 };
-  const [site, element] = findUnique(gameSub, segment, [HIT_SITE_SIGNATURE, ELEMENT_ADD_SIGNATURE]);
+  const [site, element, asks] = findUnique(gameSub, segment, [
+    HIT_SITE_SIGNATURE,
+    ELEMENT_ADD_SIGNATURE,
+    ELSEWHERE_SIGNATURE,
+  ]);
   // The element is added shortly before, in the same function.
   if (site == null || element == null || element > site || site - element > 0x400) {
     return "this game's monster hit code doesn't match";
   }
   const call = site - gameSubBase + HIT_CALL;
-  return { call, target: jumpTarget(word(gameSub, call), gameSubBase + call) };
+  const target = jumpTarget(word(gameSub, call), gameSubBase + call);
+  // Asked shortly before the element's add, in the same function.
+  if (asks == null || asks > element || element - asks > 0x400) return { call, target };
+  const at = asks - gameSubBase + ELSEWHERE_CALL;
+  const elsewhere = { call: at, target: jumpTarget(word(gameSub, at), gameSubBase + at) };
+  return { call, target, elsewhere };
 }
 
 /**
@@ -680,6 +708,7 @@ export interface HookEntries {
   stubs: number[];
   questLoad?: { accept: number; depart: number };
   hit?: number;
+  hitElsewhere?: number;
   menus: MenuStubs[];
   /** Each of `calls`' entry. */
   calls: number[];
@@ -693,7 +722,8 @@ export interface HookEntries {
  * The hook code at `at`: `dispatch(arg, hook)` jumps to the blob's
  * `rf_hookN` when it defines one; then a stub
  * per hook that makes the game's call and dispatches. `questLoader` and
- * `hit` (the status buildup the hit site calls) add hooks 3 and 7, `menus`
+ * `hit` (the status buildup the hit site calls) add hooks 3 and 7,
+ * `elsewhere` (the hit site's check of who runs the monster) hook 16, `menus`
  * and `calls` hook 8, and `entryHooks` their own. The code loader links it into the blob.
  */
 export function assembleHooks(
@@ -706,6 +736,7 @@ export function assembleHooks(
   calls: readonly HookCall[] = [],
   pick?: PickSite,
   entryHooks: readonly EntryHook[] = [],
+  elsewhere?: number,
 ): HookEntries & { code: number[] } {
   const a = new Assembler();
   const { zero, v0, a0, a1, a2, t0, t3, t4, t9 } = R;
@@ -787,6 +818,44 @@ export function assembleHooks(
     a.i(LW, SP, a0, frame.a0);
     a.jal(hit);
     a.i(LW, SP, a1, frame.a1);
+    a.i(LW, SP, RA, frame.ra);
+    a.r(RA, zero, zero, 0, JR);
+    a.i(ADDIU, SP, SP, frame.size);
+  }
+
+  if (elsewhere !== undefined) {
+    // A hit on a monster another console runs: `struct rf_hit_elsewhere` at
+    // sp+16 from the hit function's registers (hook 7's but the damage, then
+    // $f29, $f27 and $fp), dispatched only when the check it replaces says so.
+    const frame = { hit: 16, more: 52, ra: 64, v0: 68, size: 80 } as const;
+    const [s0, , s2, s3, s4, s5] = S;
+    const fromFpu = (fs: number, to: number) => {
+      a.emit(MFC1 | (t0 << 16) | (fs << 11));
+      a.i(SW, SP, t0, to);
+    };
+    a.label("hitElsewhere");
+    a.i(ADDIU, SP, SP, -frame.size);
+    a.i(SW, SP, RA, frame.ra);
+    a.jal(elsewhere);
+    nop();
+    a.i(SW, SP, v0, frame.v0);
+    a.i(ANDI, v0, t0, 0xff);
+    a.branch(BEQ, t0, zero, "hitHere");
+    nop();
+    for (const [k, reg] of [s3, s5, s4, s2, s0, zero].entries()) {
+      a.i(SW, SP, reg, frame.hit + k * 4);
+    }
+    fromFpu(26, frame.hit + 24);
+    a.i(SW, SP, 22, frame.hit + 28); // $s6
+    a.i(SW, SP, zero, frame.hit + 32);
+    fromFpu(29, frame.more);
+    fromFpu(27, frame.more + 4);
+    a.i(SW, SP, 30, frame.more + 8); // $fp
+    a.i(ADDIU, SP, a0, frame.hit);
+    a.jalLabel("dispatch");
+    a.i(ADDIU, zero, a1, HOOK.hitElsewhere);
+    a.label("hitHere");
+    a.i(LW, SP, v0, frame.v0);
     a.i(LW, SP, RA, frame.ra);
     a.r(RA, zero, zero, 0, JR);
     a.i(ADDIU, SP, SP, frame.size);
@@ -947,6 +1016,7 @@ export function assembleHooks(
       questLoad: { accept: addressOf("acceptLoad"), depart: addressOf("departLoad") },
     }),
     ...(hit !== undefined && { hit: addressOf("hit") }),
+    ...(elsewhere !== undefined && { hitElsewhere: addressOf("hitElsewhere") }),
     menus: menus.map((_, k) => ({
       label: addressOf(`menu${k}label`),
       select: addressOf(`menu${k}select`),
@@ -999,9 +1069,16 @@ export function writePickHook(eboot: Buffer, segment: Segment, site: PickSite, s
   eboot.writeUInt32LE(0, offset + 4);
 }
 
-/** Points the hit function's call at the hook's entry. */
-export function writeHitCall(gameSub: Buffer, site: HitSite, entry: number): void {
-  gameSub.writeUInt32LE(jalTo(entry), site.call);
+/** Points the hit function's calls at the hooks' entries. */
+export function writeHitCalls(
+  gameSub: Buffer,
+  site: HitSite,
+  entries: { hit: number; hitElsewhere?: number },
+): void {
+  gameSub.writeUInt32LE(jalTo(entries.hit), site.call);
+  if (site.elsewhere && entries.hitElsewhere !== undefined) {
+    gameSub.writeUInt32LE(jalTo(entries.hitElsewhere), site.elsewhere.call);
+  }
 }
 
 /** Points the quest loader's calls at the hook's entries. */

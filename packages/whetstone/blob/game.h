@@ -134,6 +134,13 @@
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
 #define UNIT_KIND 0x1e9          /* u8: 0 for hunters and Comrades */
+#define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
+/*
+ * u8, online: 1 on the one console that runs a large monster (the first hunter's in its area),
+ * which takes every hunter's hits off it; 0 on the others. 1 offline, and on small monsters,
+ * which each console runs itself.
+ */
+#define MONSTER_CONTROLLED 0x6db
 #define UNIT_SCALE 0x220         /* f32: the model's size */
 /*
  * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or

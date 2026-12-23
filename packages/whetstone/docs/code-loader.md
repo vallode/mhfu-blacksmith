@@ -966,6 +966,28 @@ it. Damage a
 callback adds to the part's would be taken like the game's own (damage
 numbers only read it).
 
+**A hit on a monster another console runs.** Online, one console runs each
+large monster. The hit function asks `(monster)` (EU 0x09C44ED8: 1 for a
+unit that isn't a hunter and whose `+0x6DB` is 0) and, told 1, stops (EU
+0x09C447D0 to 0x09C448AC), before the damage and hook 7. By then it has the
+hitzone and sharpness (`$f29`), the hunter's attack multiplier (`$f27`) and
+the element (`$f26`). Hook 16 takes that call (`ELSEWHERE_SIGNATURE`): the
+stub, an 80-byte frame, makes the call and, when it says 1, passes a `struct
+rf_hit_elsewhere` to the runtime's `rf_hook16`, which does the rest of the function's sum
+(EU 0x09C448B0 to 0x09C44AC0) in its order and rounding: the attack's power
+(`+0x1E`) by its percentage (`+0x77`), three times on a sleeping monster
+(`+0x3CF` 2, `+0x4C0` run out), 1.1 times for `+0x3CF` 3 and 4, by `$f29` and
+`$f27`, a quarter from a monster, at least 1, then the element and Felyne
+Constructor (`rf_damage_elsewhere`, `blob/hit-sum.h`). It hands the hit to the
+readers `rf_on_hit_elsewhere` registered: damage numbers, monster health and
+hunt statistics. `$fp` isn't 0 for a hit that does none. The answer matches the
+other console's: the affinity in the power, and the swings that carry a
+status, come from the hunter's `+0x322`, rolled as a move starts (EU
+0x09A67584) and sent in its packet (EU 0x09A71BB4, 0x09A72250).
+`test/hit-elsewhere.test.ts` runs the disc's own function both ways and
+compares them. A call is either hook 7's or hook 16's, so a hit never shows
+twice as a monster changes hands.
+
 For melee hits the function writes the hit's quality, hitzone × sharpness,
 to `attack+0x74` (and the hunter's `+0x397`): 3 at 1.0 and up, 2 at 0.45,
 then 1 and 0; it's 0 for shots, so the blob takes a weak point as quality
