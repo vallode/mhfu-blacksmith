@@ -160,12 +160,30 @@ five armour pieces, 12 bytes each), is the save character's `+0x1C` to
 `+0x67` byte for byte, as the game's fill of record 0 copies it (EU
 0x08852A60). With [online play](multiplayer.md#online-play) on, each frame
 in an online hall the blob puts the save's into the local hunter's record
-when they differ, and into that hunter's members (found by the record's
-hunter ID, `+0x81`, 8 bytes), and says it on the online features' [shared socket](online-hall.md#the-features-shared-socket) (port
+and that hunter's members (found by the record's hunter ID, `+0x81`, 8
+bytes), and says a change on the online features' [shared socket](online-hall.md#the-features-shared-socket) (port
 20109, beside the game's):
 broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
 and then every half second until every hunter in the hall has answered for
-it. A hunter hearing a change checks it's the game's
+it. A change is any of the record, the members or the net manager's copy of the
+record the hunter joined with (`+0x38`, the record's `+0x10` on, which the
+game puts over the local hunter's member when a join's member list arrives,
+EU 0x0889A444) holding other equipment than the save. The record alone can't
+tell: the town's rebuild of the hunter ends with the game's fill of record 0,
+and with [Quick equipment change](items.md#quick-equipment-change) that is done by the time the blob
+sees the save's change. Going by the record, a change made in the menu was
+never put into the members or said, so a hunter who swapped a hammer for a
+bow left on the quest with the bow's model and the hammer's moves.
+
+The game asks for the whole member list only as it joins (the lobby's and
+the arcade's joins call EU 0x08899BB0), so a hunter who leaves the hall and
+comes back gets everyone's again. That list has their equipment as it is, not
+as they joined: once a second each game sends the record in its own member
+again (EU 0x0889D6EC), which the blob keeps up to date. Seen with two EU
+consoles: old equipment written into the other's lists was put right within
+two seconds.
+
+A hunter hearing a change checks it's the game's
 (each piece absent, or present with its part's box type, armour 0 to 4 by
 part, 5 a Blademaster's weapon, 6 a Gunner's, and an ID inside its table,
 the largest in `data/` plus one), writes it into that hunter's members and

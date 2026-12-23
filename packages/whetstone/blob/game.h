@@ -306,12 +306,15 @@ enum {
 /*
  * The net manager's lists of the hunters in a lobby (NET_MEMBER_LISTS):
  * NET_MEMBERS each. A member's +0x20 is its player record's +0x10, so the
- * record's +0 would be at NET_MEMBER_RECORD.
+ * record's +0 would be at NET_MEMBER_RECORD. NET_JOIN_RECORD is where the
+ * local hunter's record's +0 would be as they joined with it: the game puts
+ * that copy over their member in the first list when a join's list arrives.
  */
 #define NET_MEMBER_LISTS {0x57c, 0x89c, 0xbc0}
 #define NET_MEMBERS 4
 #define NET_MEMBER_BYTES 0xc8
 #define NET_MEMBER_RECORD 0x10
+#define NET_JOIN_RECORD 0x28
 
 /* The lobby's queue of hunters to draw: LOBBY_QUEUE_BYTES a slot. */
 #define LOBBY_QUEUE_SLOTS 8
