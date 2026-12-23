@@ -13,7 +13,8 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p .",
     "test": "tsx --test test/**/*.test.ts",
-    "social-card": "tsx social-card.mts"
+    "social-card": "tsx social-card.mts",
+    "analytics": "tsx analytics/report.mts"
   },
   "dependencies": {
     "mhfu-extract": "workspace:*",

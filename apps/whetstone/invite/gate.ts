@@ -18,6 +18,8 @@
  * - Uses only Web Crypto and Fetch APIs so the same code runs in Cloudflare
  *   Workers and Node.js unit tests.
  */
+import type { InviteOutcome } from "../analytics/events.js";
+import { allowEvent, record, type EventEnv } from "../analytics/worker.js";
 
 export const COOKIE_NAME = "whetstone_invite";
 export const INVITE_PATH = "/invite";
@@ -30,7 +32,7 @@ const TOKEN_VERSION = "v1";
 const ERROR_MARKER = "<!--INVITE_ERROR-->";
 const encoder = new TextEncoder();
 
-export interface InviteEnv {
+export interface InviteEnv extends EventEnv {
   ASSETS: { fetch(request: Request | URL): Promise<Response> };
   /** Comma- or newline-separated invite codes (Cloudflare Worker secret). */
   INVITE_CODES?: string;
@@ -278,6 +280,12 @@ function isSameOriginPost(request: Request, url: URL): boolean {
   return true;
 }
 
+/** Counts what the gate did; never the code that was tried. */
+async function count(request: Request, env: InviteEnv, detail: InviteOutcome): Promise<void> {
+  if (!(await allowEvent(request, env))) return;
+  record(request, env, { event: "invite", session: crypto.randomUUID(), detail });
+}
+
 async function attemptUnlock(
   request: Request,
   env: InviteEnv,
@@ -289,6 +297,7 @@ async function attemptUnlock(
 ): Promise<Response> {
   const secure = url.protocol === "https:";
   if (!(await checkRateLimit(request, env))) {
+    await count(request, env, "limited");
     return renderInvitePage(env, url.origin, {
       status: 429,
       error: "Too many tries. Wait a minute and try again.",
@@ -296,6 +305,7 @@ async function attemptUnlock(
     });
   }
   if (codes.length === 0) {
+    await count(request, env, "closed");
     console.warn("INVITE_CODES is not set; rejecting invite attempt.");
     return renderInvitePage(env, url.origin, {
       status: 403,
@@ -305,6 +315,7 @@ async function attemptUnlock(
   }
   const matched = await matchInviteCode(submitted, codes);
   if (!matched) {
+    await count(request, env, "wrong");
     return renderInvitePage(env, url.origin, {
       status: 403,
       error: "That invite code isn't valid.",
@@ -312,6 +323,7 @@ async function attemptUnlock(
     });
   }
   const token = await signToken(matched, nowSeconds + COOKIE_MAX_AGE, env.INVITE_SECRET);
+  await count(request, env, request.method === "POST" ? "unlocked-form" : "unlocked-link");
   return redirect(targetLocation, 303, makeCookie(token, secure));
 }
 
@@ -371,6 +383,7 @@ export async function handleInviteRequest(
       return attemptUnlock(request, env, url, submitted, codes, nowSeconds, BUILDER_PATH);
     }
     if (authorized) return redirect(BUILDER_PATH, 303);
+    if (request.method === "GET") await count(request, env, "shown");
     return renderInvitePage(env, url.origin, {
       status: 200,
       clearStaleCookie: Boolean(rawCookie),
@@ -392,6 +405,7 @@ export async function handleInviteRequest(
     return attemptUnlock(request, env, url, submitted, codes, nowSeconds, target);
   }
   if (!authorized) {
+    if (request.method === "GET") await count(request, env, "shown");
     return renderInvitePage(env, url.origin, {
       status: 200,
       clearStaleCookie: Boolean(rawCookie),

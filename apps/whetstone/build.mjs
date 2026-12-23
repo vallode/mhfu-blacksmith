@@ -27,6 +27,7 @@
  * `node --import tsx build.mjs`.
  */
 import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import postcss from "postcss";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -45,11 +46,22 @@ const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
 const dist = path.join(web, "dist");
 
+/** The commit the build is made from, which every analytics event carries. */
+function buildId() {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 8);
+  try {
+    return execFileSync("git", ["rev-parse", "--short=8", "HEAD"], { cwd: web }).toString().trim();
+  } catch {
+    return "dev";
+  }
+}
+
 mkdirSync(dist, { recursive: true });
 await build({
   entryPoints: { app: path.join(web, "app.ts"), worker: path.join(web, "worker.ts") },
   outdir: dist,
   ...shimmed,
+  define: { ...shimmed.define, BUILD_ID: JSON.stringify(buildId()) },
   minify: true,
   sourcemap: true,
   legalComments: "linked",
