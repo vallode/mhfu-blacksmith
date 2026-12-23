@@ -21,6 +21,7 @@ import {
   OPCODE_CONNECT_BSSID,
   OPCODE_DISCONNECT,
   OPCODE_LOGIN,
+  OPCODE_PING,
   OPCODE_SCAN,
   OPCODE_SCAN_COMPLETE,
   BEACON,
@@ -593,6 +594,21 @@ test("sweep: a control connection goes after 3 minutes of silence, 1 in a hall; 
   now = 180_000;
   hub.sweep();
   assert.equal(village.closedWith, "silent for 180 s");
+});
+
+test("sweep: a relay socket left behind by its player's login goes once it's silent too", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const lost = player(hub, 1);
+  const here = player(hub, 2);
+  now = 100_000;
+  hub.data(here.ctl, Uint8Array.of(OPCODE_PING));
+  now = 180_000;
+  hub.sweep(); // the lost player's login goes, and with it what kept the socket
+  hub.sweep();
+  assert.equal(lost.ctl.closedWith, "silent for 180 s");
+  assert.equal(lost.po.closedWith, "silent for 180 s");
+  assert.equal(here.po.closedWith, undefined); // as quiet, but still logged in
 });
 
 test("withoutDatagrams: keeps the init and a datagram on its way, copying only when it lets one go", () => {
