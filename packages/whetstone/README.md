@@ -253,6 +253,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`village.chest`](docs/village.md#pokke-village-item-box)                    | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                                                                                                                                                                                                     |
 | [`village.night`](docs/village.md#pokke-village-at-night)                    | on       | Gives Pokke Village a 1-in-3 chance to appear at night after saving in bed or finishing a quest, with moonlight, dark fog and a glowing campfire; the Farm, Felyne Kitchen, Gathering Hall and Training School share the night; START → Whetstone → Accessibility → Nighttime keeps it at night or day |
 | [`village.bird`](docs/vallode-bird.md)                                       | on       | A small bird, Vallode, sits on a fence post in Pokke Village and talks, as the village's NPCs do, when you press the confirm button beside it                                                                                                                                                          |
+| [`poogie.follow`](docs/poogie.md#poogie-follows)                             | on       | Once you've met, Poogie follows you round Pokke Village and into the Gathering Hall, where a pet brings its luck as at home                                                                                                                                                                            |
 | [`guild.perks`](docs/guild-perks.md)                                         | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                                                                                                                                                                                       |
 | [`hall.meals`](docs/village.md#hall-meals)                                   | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                                                                                                                                                                                                     |
 | [`hall.equipment`](docs/village.md#hall-equipment)                           | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                                                                                                                                                                                         |
@@ -300,7 +301,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Camera](docs/camera.md): Target camera; Photo mode
 - [Frame rate](docs/frame-rate.md): 60 FPS
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
-- [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
+- [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Sound volume; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
 - [Sieges](docs/sieges.md): Siege monsters march faster; Slain anywhere (on every disc, not an option)
@@ -315,7 +316,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Uncharted perks](docs/guild-perks-uncharted.md)
-- [Poogie's luck](docs/poogie.md): Poogie's Pen
+- [Poogie's luck](docs/poogie.md): Poogie's Pen; Poogie follows
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Farm upgrades; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
 - [The Item Box](docs/item-box.md): Put all

@@ -1045,9 +1045,10 @@ struct rf_setting {
 #define RF_GROUP_NUMBERS 1
 #define RF_GROUP_CAMERA 2
 #define RF_GROUP_HUNTER 3
-#define RF_GROUP_ACCESS 4
-#define RF_GROUP_ONLINE 5
-#define RF_GROUPS 6
+#define RF_GROUP_SOUND 4
+#define RF_GROUP_ACCESS 5
+#define RF_GROUP_ONLINE 6
+#define RF_GROUPS 7
 void rf_add_setting(const struct rf_setting *setting);
 
 /*

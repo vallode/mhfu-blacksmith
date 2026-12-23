@@ -102,3 +102,57 @@ How Whetstone does it:
   starts at least that high, to try the island without the hunts.
 
 Not yet tried in game.
+
+## Poogie follows
+
+`poogie.follow` (on). Once you've met, Poogie comes along when you go into
+Pokke Village or the Gathering Hall, from your house, the farm, a quest or
+anywhere else. It trots after you, lies down when you stop, and can be petted
+there with the talk button as at home, with the same outcomes: a happy pet
+brings its luck, a pet let go too soon can be tried again, and a tumble sends
+it off until your next hunt. There's still one happy pet a hunt; after it,
+Poogie keeps following. When someone else to talk to is in reach, the button
+talks to them. At home nothing changes.
+
+What the game does (`lobby_task`, EU addresses; the code is the same on US, JP
+and FUC, elsewhere):
+
+- Each town stage has a table of NPCs, 0x18 bytes a row: ID, place in the
+  table, kind, facing, size and a script. Six pointers (0x09B0AD68) and six
+  counts (0x09B0AD80) are for the House, the village, the kitchen, the farm,
+  the hall and stage 0x11. The spawner asks `spawns(npcs, index, stage)`
+  (0x09ADC478) of each row.
+- Poogie, NPC 0x1D, has a row in the House and one in the village, the last
+  of 16. Event flag 0x1D says the hunter has met it. From then on it spawns in
+  the village only when happy from a pet: the town object's `+0x1C` is 0 content,
+  1 sulking, 2 happy, 3 a tumble just now. So the game's own Poogie follows
+  you out after a happy pet, but can't be petted there. Its model is loaded in
+  every town stage, the hall's too.
+- A script is a list of waypoints, 20 bytes each: a place, an action and how
+  long. Action 0x8D follows the hunter, 0x86 lies down and gets up to follow
+  when the hunter is over 130 away. In the village, a Poogie over 5,000 away
+  starts again from the house's door. A happy Poogie's script (the pointer at
+  0x09B09C3C) follows from there.
+- The search for whom the hunter can talk to (0x09A79A60) offers each NPC to
+  `consider(town, hunter, unit, &found, facing)` (0x09A79DF0) in the table's
+  order. In the House and the village it passes over a Poogie that isn't
+  content.
+- After a pet let go too soon, Poogie walks to its script's place before it
+  does the script's action. After a tumble it runs home in the village, and
+  out by the door elsewhere.
+
+How Whetstone does it (`src/patches/poogie-follow.ts`,
+`blob/poogie-follow.c`), on hook 8's calls of those two functions:
+
+- Poogie spawns in the village and the hall when it's met and content or
+  happy, with a script of the blob's that starts at the hunter's side and
+  rests. Its place is kept at Poogie's own while it's about, so a pet let go
+  too soon doesn't have it walk off.
+- The hall's table has no room for a ninth row. Its count on the disc is one
+  more, and when the hall's first row is asked of, its rows are copied into the
+  blob with Poogie's after them and the table's pointer moved there. The
+  village's code is read again after each quest, so this is done again then.
+- Poogie is last in both tables, so by its turn in the search `found` says
+  whether anyone else is in reach.
+
+Only you see your Poogie: in an online hall each player has their own.

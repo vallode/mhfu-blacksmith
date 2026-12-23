@@ -45,6 +45,8 @@ INIT(dung)
 INIT(roam)
 INIT(unknown_quests)
 INIT(poogie)
+/* Its calls (the town's NPCs') are its own: its place doesn't matter. */
+INIT(poogie_follow)
 INIT(key_quests)
 /* Load pacing takes the load step's call alone, so its place is free. */
 INIT(load_pacing)
@@ -145,3 +147,5 @@ INIT(sharpen_strokes)
 INIT(last_played)
 /* Its calls (the Comrade items' fade and fill, by their sites) are its own: its place doesn't matter. */
 INIT(empty_comrade)
+/* Its pad callback only touches the music's level: its place is its settings' in their tab. */
+INIT(sound_levels)
