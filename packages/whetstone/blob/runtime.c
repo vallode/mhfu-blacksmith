@@ -204,14 +204,29 @@ static const char lobby_name[16] __attribute__((aligned(4))) = "lobby_task.ovl";
 static u32 town_loaded; /* the bank holds what was read for this load of lobby_task */
 static u32 town_tries, town_wait;
 
-/* Whether lobby_task is the overlay at the region: another's load overwrites its name first. */
-static u32 town_named(void) {
+static const char arcade_name[16] __attribute__((aligned(4))) = "arcade_task.ovl";
+/* The Training School's quests (dlc-quests.c), the one thing arcade_task reads of the bank. */
+__attribute__((weak)) extern const u8 rf_dlc_quests[];
+
+static u32 region_named(const char *wanted) {
   const volatile u32 *name = (const volatile u32 *)(rf_town_region + TOWN_NAME);
-  const u32 *want = (const u32 *)lobby_name;
+  const u32 *want = (const u32 *)wanted;
   for (u32 k = 0; k < sizeof lobby_name / 4; k++) {
     if (name[k] != want[k]) return 0;
   }
   return 1;
+}
+
+/* Whether lobby_task is the overlay at the region: another's load overwrites its name first. */
+static u32 town_named(void) { return region_named(lobby_name); }
+
+/*
+ * Whether the region has an overlay the bank is read for: lobby_task, or with
+ * the bundled quests arcade_task, which leaves the bank's memory alone too.
+ * A Training School quest goes back to it without lobby_task loading.
+ */
+static u32 bank_named(void) {
+  return town_named() || ((u32)rf_dlc_quests && region_named(arcade_name));
 }
 
 /*
@@ -224,10 +239,15 @@ static void town_gone(void) {
   town_tries = TOWN_TRIES;
 }
 
+int rf_town_held(void) {
+  if (!(u32)rf_town_bytes) return 1;
+  if (town_loaded && !bank_named()) town_gone();
+  return town_loaded;
+}
+
 int rf_town_ready(void) {
   if (!(u32)rf_town_bytes) return 1;
-  if (town_loaded && !town_named()) town_gone();
-  return town_loaded;
+  return rf_town_held() && town_named();
 }
 
 /* The bank's stored bytes from the file, the rest zeroed: 1 if they're all there, from this build. */
@@ -265,13 +285,13 @@ static void town_call(u8 *arg) {
   if (c->args[0] != (u32)rf_town_region) return;
   town_loaded = 0;
   town_tries = 0;
-  if (town_named()) town_try();
+  if (bank_named()) town_try();
 }
 
 /* Each frame: a failed read is tried again while lobby_task is still there. */
 static void town_pad(u8 *p) {
   (void)p;
-  if (!town_named()) {
+  if (!bank_named()) {
     town_gone();
     return;
   }

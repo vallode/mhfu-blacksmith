@@ -719,6 +719,11 @@ struct rf_save_more *rf_save_more(void);
 #define RF_TOWN_BEGIN _Pragma("clang section bss=\".town\"")
 #define RF_TOWN_END _Pragma("clang section bss=\"\"")
 int rf_town_ready(void);
+/*
+ * As rf_town_ready(), but also while the Training School (arcade_task.ovl) is
+ * loaded on a disc with the bundled quests: for data it reads too.
+ */
+int rf_town_held(void);
 
 /*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:

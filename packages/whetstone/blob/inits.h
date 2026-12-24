@@ -140,6 +140,8 @@ INIT(hall_marks)
 INIT(signal_bars)
 INIT(hunter_marks)
 INIT(event_quests)
+/* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
+INIT(dlc_quests)
 /* Before 60 FPS, which walks the list it has added to. */
 INIT(see_through)
 /* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */
