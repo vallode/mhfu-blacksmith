@@ -57,7 +57,7 @@ import {
 } from "./patches/ratio.js";
 import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
 import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
-import { findTownSites } from "./patches/town-bank.js";
+import { findTownSites, TOWN_OBJECTS } from "./patches/town-bank.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { supplyMark } from "./patches/supply-mark.js";
@@ -184,6 +184,7 @@ import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { lostStamina } from "./patches/lost-stamina.js";
+import { buffTimers } from "./patches/buff-timers.js";
 import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
@@ -400,6 +401,7 @@ export const MENU_FEATURES = {
     sharpnessEdge,
     lostStamina,
     hornSongs,
+    buffTimers,
     intro,
     huntStats,
   ],
@@ -575,6 +577,8 @@ export const CALL_ORDER = [
   emptyComrade,
   // sound-levels.c knows its call by its target.
   soundLevels,
+  // buff-timers.c knows its calls by their sites.
+  buffTimers,
   // dlc-quests.c knows its calls by their sites.
   dlcQuests,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
@@ -1303,7 +1307,8 @@ function loaderOptions(
   const linked = all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k);
   // The bank, where anything goes in it and its call was found; else its tables go with the rest.
   const bank =
-    typeof townSites !== "string" && (Object.keys(town).length > 0 || hasTownSections(linked))
+    typeof townSites !== "string" &&
+    (Object.keys(town).length > 0 || hasTownSections(linked, TOWN_OBJECTS))
       ? townSites
       : null;
   const { calls, sites: callSites } = numberCalls(

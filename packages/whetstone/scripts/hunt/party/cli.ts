@@ -39,7 +39,7 @@ async function run(
   const show = async (name: string, files: string[]) => {
     const file = path.join(dir, `${name}.png`);
     await sheet(
-      files.map((f, k) => ({ name: `${party.members[k]!.name}'s game`, file: f })),
+      files.map((f, k) => ({ name: `${party.present[k]!.name}'s game`, file: f })),
       file,
     );
     console.log(`    ${file}`);

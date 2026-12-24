@@ -1,7 +1,7 @@
 # Hunter's Pact: online quests
 
 An online quest's [Hunter's Pact](pact.md) is the party's: every hunter on
-the quest is offered the same three penalties, votes on them, and what's
+the quest is offered the same three cards, votes on them, and what's
 decided holds for each of them. It needs [online play](multiplayer.md#online-play)
 (`pact.enabled` with `online.play`; `src/patches/pact-vote.ts`,
 `blob/pact-vote.c`). A disc without it has no pacts online.
@@ -61,14 +61,23 @@ who took the quest, as the hall's state packets say
   another being drawn, which would draw differently on each disc.
   Break's part is drawn from the seed too, so every disc names the same
   one.
-- **Rewards.** Each disc draws its own, from its own pool: a reward fits its
-  own hunter (pieces new to them, items for its weapon).
+- **Rewards.** The host's: every hunter's cards show and pay what the
+  host's do, drawn for the host (pieces new to them, their Guild perks' more
+  zenny, items or quest rewards). The host's disc sends what its three cards
+  pay with its votes, the server hands it on, and the other discs put it over
+  the rewards they drew (`blob/pact-share.c`). A guest's window waits up to
+  1.5 seconds for it, its game stopped with the host's, then opens with the guest's own rewards, which the
+  host's replace when they come. A guest's own stay where the host never says
+  (a disc or server from before this), or for a card whose item or piece isn't
+  in this disc's pool (another release's), or a piece the guest's equipment
+  box has no room for. A guest may have the piece already.
 - **Left out online:** the penalties about one hunter alone: Hunted and
   Unseen (monsters after "you"), Cursed (a skill drawn for each hunter),
   Solo and the Comrades' Soullink (no Comrades come online; the party's own
   Soullink takes its place). The jackpot odds are the window's own: the jackpot perks
-  are one hunter's. Second Look's redraw is off. Your Terms still changes a
-  card's reward, which is the hunter's own.
+  are one hunter's. Second Look's redraw is off. Your Terms is
+  the host's alone, and changes the card for everyone (where the host's
+  cards never came, a guest's changes its own).
 
 ## The server
 
@@ -76,9 +85,9 @@ who took the quest, as the hall's state packets say
 packet, to the beacon from the online features' [shared socket](online-hall.md#the-features-shared-socket) (port 20109) every
 second while it waits for a decision, and at once when its votes change: the
 quest, whether it can have pacts, the penalties that fit its hunter, and its
-votes.
+votes; from the host, what its cards pay too.
 The server answers each with PACT_STATE (the hunters voting and their votes,
-the seed, the penalties that fit all, the seconds left, the host, the
+what the host's cards pay, the seed, the penalties that fit all, the seconds left, the host, the
 decision), and sends it to every voter when anything changes.
 
 - The vote opens once every hunter out on the quest (by the hall's state
@@ -90,7 +99,8 @@ decision), and sends it to every voter when anything changes.
   sees the decision (again, if its answer was lost). One who can't have pacts, or lacks what the dealt
   penalties need, has none, and the others' vote goes on.
 - A hunter who leaves the hall leaves the vote; a host who leaves passes it
-  to the next. With no host left, the time running out decides nothing
+  to the next, whose cards pay what the old host's did
+  until it uses Your Terms. With no host left, the time running out decides nothing
   taken.
 - A decision is kept for 2 minutes, for a hunter who loads late (it sees the
   cards sealed at once). A hunter on another departure than its last ask

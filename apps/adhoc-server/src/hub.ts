@@ -235,6 +235,8 @@ const ENCODER = new TextEncoder();
  */
 const PTP_CONNECT_LIMIT_MS = 5000;
 const PTP_CONNECT_RETRY_MS = 250;
+/** A player's PTP failures are logged at most this often: a game may try again and again. */
+const PTP_LOG_MS = 5000;
 /** A relay socket has this long to send its init (aemu_postoffice: `session_init_time_limit_ms`). */
 const INIT_LIMIT_MS = 5000;
 /**
@@ -271,6 +273,19 @@ export const CTL_IDLE_MS = 3 * 60_000;
  * and mark aren't held as long for a hunter who may not be back.
  */
 export const CTL_HALL_IDLE_MS = 60_000;
+/**
+ * ... and while its party loads into a quest, this: the others' games wait for
+ * it, so one that's gone holds them all on the loading screen. Five of
+ * PPSSPP's pings missed, and nothing from its relay sockets either.
+ */
+export const CTL_LOADING_IDLE_MS = 10_000;
+/** How long after a hunter of the party goes out on a quest the party may still be loading. */
+export const LOADING_MS = 60_000;
+/** The hall states (hall.ts) of a hunter at the gate, and out on a quest. */
+const AT_GATE = 4;
+const OUT = 5;
+/** A state packet's taker with no quest taken. */
+const NOBODY = "000000000000";
 /**
  * A login on a MAC whose older login has said nothing for this long takes
  * its place: the same PPSSPP back (PPSSPP pings every 2 s), not another
@@ -422,6 +437,10 @@ class Conn {
   openedAt = 0;
   /** Relay sockets its player opened while it was logged in, for the log. */
   relaySockets = 0;
+  /** On a login: its player's PPSSPP port offset as last read, kept while no PDP socket is open (ports.ts). */
+  offset?: number;
+  /** On a login: when a PTP failure of its player's was last logged (Hub.logPtp). */
+  ptpLoggedAt?: number;
   /** Its scans, and when it last asked for one, for the log. */
   scans = 0;
   scanAt = 0;
@@ -446,6 +465,8 @@ class Conn {
   hallState = 0;
   /** The MAC of the hunter who took its quest, from its hall packets (hall.ts). */
   hallTaker?: string;
+  /** When its hunter last went out on a quest (hub clock), by its hall packets. */
+  outAt?: number;
   /** Its pact socket (pacts.ts): the relay socket its last PACT came from, and that socket's port. */
   pactSocket?: { conn: Conn; port: number };
   // po
@@ -699,7 +720,7 @@ export class Hub {
 
   /**
    * Drops what has said nothing for too long: control connections (CTL_IDLE_MS, or
-   * CTL_HALL_IDLE_MS in a hall), and relay sockets whose player isn't logged in, held
+   * CTL_HALL_IDLE_MS in a hall, less while a party loads: heldUp), and relay sockets whose player isn't logged in, held
    * left open after their login went, or maybe so (Conn.unsure; HELD_IDLE_MS). By what came in
    * only: a busy group's news to a frozen player isn't a sign of life. And looks for
    * players with no relay (checkRelay). server.ts calls it every second.
@@ -720,8 +741,40 @@ export class Hub {
       const quiet = now - conn.heardAt;
       if (quiet >= limit)
         this.guard(conn, () => this.kick(conn, `silent for ${Math.round(quiet / 1000)} s`));
+      else if (quiet >= CTL_LOADING_IDLE_MS && this.heldUp(conn, now))
+        this.guard(conn, () => this.dropLoading(conn, quiet));
       else if (conn.group) this.guard(conn, () => this.checkRelay(conn, now));
     }
+  }
+
+  /**
+   * Whether a login that has gone quiet holds up others on their way into a quest: it's at the
+   * gate or out with a party (the same hunter took their quest) that left LOADING_MS ago at
+   * most, and none of its relay sockets has said anything either.
+   */
+  private heldUp(conn: Conn, now: number): boolean {
+    const group = conn.group;
+    if (conn.kind !== "ctl" || !group || group.hall < 0 || conn.hallState < AT_GATE) return false;
+    if (!conn.hallTaker || conn.hallTaker === NOBODY) return false;
+    const party = [...group.members].filter(
+      (m) => m.hallState >= AT_GATE && m.hallTaker === conn.hallTaker,
+    );
+    if (party.length < 2) return false;
+    if (!party.some((m) => m.outAt !== undefined && now - m.outAt < LOADING_MS)) return false;
+    return this.relaysOf(conn.mac!).every((po) => now - po.heardAt >= CTL_LOADING_IDLE_MS);
+  }
+
+  /** Drops a login that holds up its party, and its relay sockets, which the others may wait on. */
+  private dropLoading(conn: Conn, quiet: number): void {
+    const reason = `silent for ${Math.round(quiet / 1000)} s as its party loads a quest`;
+    const relays = this.relaysOf(conn.mac!);
+    this.kick(conn, reason);
+    // Unless the MAC went back to another login of a shared one, whose they may be.
+    if (!this.users.has(conn.mac!)) for (const po of relays) this.kick(po, reason);
+  }
+
+  private relaysOf(mac: string): Conn[] {
+    return [...this.conns.values()].filter((c) => c.kind === "po" && c.mac === mac);
   }
 
   /** Whether a login's player has a relay socket, one from before this login too, or has had one in it. */
@@ -1014,6 +1067,7 @@ export class Hub {
       const old = conn.hallName;
       if (!old || !old.every((b, k) => b === news.name[k])) conn.hallName = news.name;
     } else {
+      if (news.state === OUT && conn.hallState !== OUT) conn.outAt = this.now();
       conn.hallState = news.state;
       conn.hallTaker = news.taker;
     }
@@ -1026,6 +1080,7 @@ export class Hub {
     conn.group = undefined;
     conn.hallState = 0;
     conn.hallTaker = undefined;
+    conn.outAt = undefined;
     conn.pactSocket = undefined;
     for (const peer of group.members) this.queue(peer, disconnectPacket(conn.ip));
     if (group.members.size === 0) {
@@ -1190,13 +1245,15 @@ export class Hub {
   /** A relay socket's player's port offset again, from the PDP sockets it has open now. */
   private reoffset(conn: Conn): void {
     const ports = this.pdps.get(conn.macNum);
-    const offset = ports ? offsetOf(ports.keys()) : undefined;
-    if (offset === this.offsets.get(conn.macNum)) return;
+    const before = this.offsets.get(conn.macNum);
+    const login = this.users.get(conn.mac!);
+    const offset = ports ? offsetOf(ports.keys(), login?.offset ?? before) : undefined;
+    if (login && offset !== undefined) login.offset = offset;
+    if (offset === before) return;
     if (offset === undefined) this.offsets.delete(conn.macNum);
     else {
       this.offsets.set(conn.macNum, offset);
-      const ctl = this.users.get(conn.mac!);
-      if (ctl) this.options.log?.(`offset ${who(ctl)}: PPSSPP port offset ${offset}`);
+      if (login) this.options.log?.(`offset ${who(login)}: PPSSPP port offset ${offset}`);
     }
   }
 
@@ -1565,6 +1622,11 @@ export class Hub {
     }));
     const answer = pacts.ask(group.key, members, ctl.mac!, ask, questTaker(group.members));
     if (!answer) return;
+    if (answer.news) {
+      const names = new Map([...group.members].map((m) => [m.mac!, who(m)]));
+      const news = answer.news.replace(/\b[0-9a-f]{12}\b/g, (mac) => names.get(mac) ?? mac);
+      this.options.log?.(`pact ${group.text} quest ${ask.quest}: ${news}`);
+    }
     for (const mac of answer.to) {
       const socket = this.users.get(mac)?.pactSocket;
       if (socket && !socket.conn.closed)
@@ -1787,8 +1849,9 @@ export class Hub {
   /**
    * A control connection's end, with what it got to (a player who never
    * joins a group, or never opens a relay socket, can't be seen); a relay
-   * socket's only when it ends before its init is through. Others (a PDP
-   * socket replaced, a PTP connection closing) are everyday.
+   * socket's only when it ends before its init is through, or was a PTP
+   * connection that failed (logPtp). Others (a PDP socket replaced, a PTP
+   * connection closing) are everyday.
    */
   private logDrop(conn: Conn, reason: string): void {
     if (conn.kind === "ctl" && conn.mac) this.totals.logouts++;
@@ -1799,6 +1862,7 @@ export class Hub {
         log(
           `relay from ${conn.addr ?? "?"} (MAC ${conn.mac ?? conn.waitingFor ?? "?"}) dropped: ${reason}`,
         );
+      else this.logPtp(conn, reason);
       return;
     }
     const seconds = Math.round((this.now() - conn.openedAt) / 1000);
@@ -1810,6 +1874,33 @@ export class Hub {
       `logout ${who(conn)} after ${seconds} s: ${reason}; ` +
         `group ${this.whereabouts(conn)}, relay sockets ${conn.relaySockets}, ` +
         `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
+    );
+  }
+
+  /**
+   * A PTP connection that never got through, or broke. The game holds a party together over
+   * these, so the end of one is what its players see as a communication error.
+   */
+  private logPtp(conn: Conn, reason: string): void {
+    const failed = conn.mode === "connect";
+    // Either end closing an open one is how they all end; "peer closed" is the other's end again.
+    const broke =
+      conn.mode === "ptp" && reason !== "closed by the player" && reason !== "peer closed";
+    if (!failed && !broke) return;
+    const login = this.users.get(conn.mac!);
+    const now = this.now();
+    if (login) {
+      if (login.ptpLoggedAt !== undefined && now - login.ptpLoggedAt < PTP_LOG_MS) return;
+      login.ptpLoggedAt = now;
+    }
+    const other = this.users.get(conn.dmac!);
+    const ends =
+      `${login ? who(login) : `${conn.mac} (not logged in)`} port ${conn.port} to ` +
+      `${other ? who(other) : `${conn.dmac} (not logged in)`} port ${conn.dport}`;
+    this.options.log?.(
+      failed
+        ? `ptp ${ends} failed after ${now - (conn.connectAt ?? now)} ms: ${reason}`
+        : `ptp ${ends} broke: ${reason}`,
     );
   }
 
@@ -2191,8 +2282,7 @@ export class Hub {
 export function questTaker(members: Iterable<{ hallTaker?: string }>): string | undefined {
   const counts = new Map<string, number>();
   for (const { hallTaker } of members) {
-    if (hallTaker && hallTaker !== "000000000000")
-      counts.set(hallTaker, (counts.get(hallTaker) ?? 0) + 1);
+    if (hallTaker && hallTaker !== NOBODY) counts.set(hallTaker, (counts.get(hallTaker) ?? 0) + 1);
   }
   let best: string | undefined;
   for (const [mac, n] of counts) if (best === undefined || n > counts.get(best)!) best = mac;

@@ -9,6 +9,7 @@
  *   walk:0,1:0.5     the stick (x, y; y 1 is away from the camera) for that long
  *   tp:x,y,z         puts the hunter there; a fourth number is the way to face, in degrees
  *   save:3712=02     bytes in Whetstone's own part of the save (rf_save_data, blob/rf.h)
+ *   hunter:982=1815  bytes in the hunter's own object, two hex digits each (blob/game.h)
  *   area:111         out of the quest's area by its exit to that one
  *   monster:300      beside the nearest large monster there, that far off, facing it
  *   strike           attacks the nearest large monster until it loses health
@@ -46,6 +47,7 @@ export type Step =
   | { do: "hold"; buttons: Button[]; stick: [number, number]; seconds: number }
   | { do: "tp"; x: number; y: number; z: number; degrees: number | null }
   | { do: "save"; at: number; data: Buffer }
+  | { do: "hunter"; at: number; data: Buffer }
   | { do: "area"; to: number }
   | { do: "monster"; away: number }
   | { do: "strike" }
@@ -88,10 +90,11 @@ function parseStep(word: string): Step {
       const [x, y, z, degrees] = numbers(first, 3, 4);
       return { do: "tp", x: x!, y: y!, z: z!, degrees: degrees ?? null };
     }
-    case "save": {
+    case "save":
+    case "hunter": {
       const [, at, hex] = /^(\d+)=((?:[0-9a-f]{2})+)$/i.exec(first ?? "") ?? [];
       if (!hex) throw bad();
-      return { do: "save", at: Number(at), data: Buffer.from(hex, "hex") };
+      return { do: name, at: Number(at), data: Buffer.from(hex, "hex") };
     }
     case "area":
       return { do: "area", to: numbers(first, 1)[0]! };
@@ -150,6 +153,11 @@ async function takeStep(player: Player, step: Step): Promise<void> {
       return void (await player.wait(0.3));
     case "save":
       return player.poke(SAVE_DATA + step.at, step.data);
+    case "hunter": {
+      const { hunter } = player.world;
+      if (!hunter) throw new Error("no hunter to change");
+      return player.poke(hunter.address + step.at, step.data);
+    }
     case "area": {
       const exit = (await exits(player)).find((e) => e.to === step.to);
       if (!exit) throw new Error(`no exit to area ${step.to} from ${player.world.hunter?.area}`);

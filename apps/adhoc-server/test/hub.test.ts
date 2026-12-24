@@ -1766,6 +1766,98 @@ test("port offsets: the offset is forgotten with its sockets, and logged when fo
   assert.equal(lines.filter((l) => l.startsWith("offset ")).length, 3);
 });
 
+test("port offsets: one that's known stands when the ports left open fit a rounder one too", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  const a = offsetPlayer(hub, 1, "MHP2Q001", [10000, 20109]);
+  // Offset 10000: the game's own 10000 is 20000 here, the hall's port at 0.
+  const b = offsetPlayer(hub, 2, "MHP2Q001", [30109, 20000]);
+  const reaches = (to: FakeLink, byte: number) => {
+    hub.data(a.po.get(10000)!, pdp(mac(2), 10000, Uint8Array.of(byte)));
+    assert.deepEqual(datagrams(to.take()), [[1, 20000, Uint8Array.of(byte)]]);
+  };
+  hub.closed(b.po.get(30109)!);
+  reaches(b.po.get(20000)!, 1);
+  // And with every socket closed in between.
+  hub.closed(b.po.get(20000)!);
+  const again = new FakeLink();
+  hub.open("po", again);
+  hub.data(again, init(INIT_PDP, mac(2), 20000));
+  reaches(again, 2);
+  assert.ok(!lines.some((l) => l.startsWith(`offset 020000000002`) && l.endsWith("offset 0")));
+});
+
+test("port offsets: more ports outvote a first reading that was wrong", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = offsetPlayer(hub, 1, "MHP2Q001", [10000, 20109]);
+  const b = offsetPlayer(hub, 2, "MHP2Q001", [20000, 30109]); // read as 0, then 10000
+  hub.data(a.po.get(10000)!, pdp(mac(2), 10000, Uint8Array.of(3)));
+  assert.deepEqual(datagrams(b.po.get(20000)!.take()), [[1, 20000, Uint8Array.of(3)]]);
+});
+
+/** A hub that logs, with players 1 and 2 logged in and a PTP connect from 2 to 1's listener. */
+function ptpLogged() {
+  const lines: string[] = [];
+  const clock = { now: 0 };
+  const hub = new Hub({
+    flushMs: 0,
+    now: () => clock.now,
+    setTimer: () => 0,
+    clearTimer: () => {},
+    log: (l) => lines.push(l),
+  });
+  logIn(hub, 1, 2);
+  const open = (bytes: Uint8Array) => {
+    const link = new FakeLink();
+    hub.open("po", link);
+    hub.data(link, bytes);
+    return link;
+  };
+  open(init(INIT_PTP_LISTEN, mac(1), 30));
+  const connect = () => open(init(INIT_PTP_CONNECT, mac(2), 4000, mac(1), 30));
+  const accept = () => open(init(INIT_PTP_ACCEPT, mac(1), 30, mac(2), 4000));
+  const ptp = () => lines.filter((l) => l.startsWith("ptp "));
+  return { hub, clock, connect, accept, ptp };
+}
+
+test("log: a PTP connect that never got through, at most one a player every 5 s", () => {
+  const { hub, clock, connect, ptp } = ptpLogged();
+  const first = connect();
+  clock.now = 1200;
+  hub.closed(first);
+  assert.equal(ptp().length, 1);
+  assert.match(
+    ptp()[0]!,
+    /^ptp 020000000002 ".*" port 4000 to 020000000001 ".*" port 30 failed after 1200 ms: closed by the player$/,
+  );
+  hub.closed(connect());
+  assert.equal(ptp().length, 1);
+  clock.now += 5000;
+  hub.closed(connect());
+  assert.equal(ptp().length, 2);
+});
+
+test("log: a PTP connection that broke is logged once, with a player gone too; one that closed isn't", () => {
+  const { hub, clock, connect, accept, ptp } = ptpLogged();
+  connect();
+  hub.closed(accept());
+  assert.deepEqual(ptp(), []);
+  connect();
+  hub.closed(accept(), "connection reset (ECONNRESET)");
+  assert.equal(ptp().length, 1);
+  assert.match(ptp()[0]!, /^ptp 020000000001 .* to 020000000002 .* broke: connection reset/);
+  // Both logins gone: named by their MACs.
+  clock.now += 5000;
+  connect();
+  const last = accept();
+  for (const login of [...hub["users"].values()]) hub.closed(login.link);
+  hub.closed(last, "connection timed out (ETIMEDOUT)");
+  assert.match(
+    ptp()[1]!,
+    /^ptp 020000000001 \(not logged in\) port 30 to 020000000002 \(not logged in\) port 4000 broke: connection timed out/,
+  );
+});
+
 test("port offsets: a hall packet to the beacon is the roster's at any offset, not the linker's", () => {
   let linked = 0;
   const linker = {

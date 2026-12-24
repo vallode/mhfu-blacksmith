@@ -583,6 +583,16 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hud.buffTimers",
+    section: "HUD",
+    label: "Buff timers",
+    help: "By your name in a quest, every buff shows at once instead of taking turns. Each icon drains as its time runs out, and flashes in its last 10 seconds.",
+    points: ["Demondrug, Armorskin and others that don't run out stay lit"],
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "hud.hornSongs",
     section: "HUD",
     label: "Horn songs",

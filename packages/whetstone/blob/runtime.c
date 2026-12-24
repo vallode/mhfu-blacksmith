@@ -19,6 +19,19 @@ _Static_assert(RF_HOOK_MENU == RF_HOOKS - 1, "hook 8's room is the pool's last")
 
 /* Every hook's callbacks, hook after hook. Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[HOOK_SLOTS];
+/* The init that registered each (its place in inits.h), and the one running. */
+static u8 orders[HOOK_SLOTS];
+static u32 order;
+/*
+ * The town features' callbacks (src/patches/town-bank.ts' TOWN_OBJECTS), whose
+ * code is in the town bank: of hook 8 and the pad only, apart from the rest, as
+ * they're there only while the town is. test/town-bank.test.ts checks they fit.
+ */
+#define PER_TOWN 32
+enum { TOWN_MENU, TOWN_PAD, TOWN_LISTS };
+static rf_hook_fn town_hooks[TOWN_LISTS][PER_TOWN];
+static u8 town_orders[TOWN_LISTS][PER_TOWN];
+static u32 town_count[TOWN_LISTS];
 /* A hit's readers (rf_on_hit_taken): test/blob-link.test.ts checks they fit. */
 #define HIT_TAKEN 4
 static rf_hook_fn hit_taken[HIT_TAKEN];
@@ -34,22 +47,58 @@ static rf_hook_fn *slots(u32 hook, u32 *room) {
   return hooks + hook * PER_HOOK;
 }
 
+/* Which of the town features' lists a hook has; TOWN_LISTS for none. */
+static u32 town_list(u32 hook) {
+  return hook == RF_HOOK_MENU ? TOWN_MENU : hook == RF_HOOK_PAD ? TOWN_PAD : TOWN_LISTS;
+}
+
+/* Whether code is in the town bank: only with the town. */
+static u32 in_bank(const void *code) { return (u32)code - (u32)rf_town_at < (u32)rf_town_stored; }
+
+static u32 town_here(void);
+
 void rf_on(u32 hook, rf_hook_fn fn) {
   if (hook >= RF_HOOKS) return;
+  if (in_bank((const void *)fn)) {
+    const u32 list = town_list(hook);
+    if (list == TOWN_LISTS || town_count[list] == PER_TOWN) return;
+    town_orders[list][town_count[list]] = (u8)order;
+    town_hooks[list][town_count[list]++] = fn;
+    return;
+  }
   u32 room;
   rf_hook_fn *at = slots(hook, &room);
   for (u32 k = 0; k < room; k++) {
     if (!at[k]) {
       at[k] = fn;
+      orders[at + k - hooks] = (u8)order;
       return;
     }
   }
 }
 
+/*
+ * A hook's callbacks, in their inits' order: the town features' among the
+ * rest while the town bank is there. A callback's own call may load an
+ * overlay over the bank (load-pacing.c's), so each looks again; and one that
+ * loads the town leaves its features for the next call.
+ */
 static void run(u32 hook, u8 *arg) {
   u32 room;
   rf_hook_fn *at = slots(hook, &room);
-  for (u32 k = 0; k < room && at[k]; k++) at[k](arg);
+  const u32 list = town_list(hook);
+  u32 n = list != TOWN_LISTS && town_count[list] && rf_town_ready() ? town_count[list] : 0;
+  for (u32 k = 0, t = 0;;) {
+    const u32 more = k < room && at[k];
+    if (t < n && (!more || town_orders[list][t] < orders[at + k - hooks])) {
+      if (town_here()) town_hooks[list][t++](arg);
+      else n = 0;
+    } else if (more) {
+      at[k++](arg);
+    } else {
+      return;
+    }
+  }
 }
 
 static void add_reader(rf_hook_fn *readers, rf_hook_fn fn) {
@@ -115,6 +164,14 @@ void rf_hook8(u8 *arg) {
 #define INIT(name) __attribute__((weak)) void rf_##name##_init(u32 reason, u8 *save);
 #include "inits.h"
 #undef INIT
+/* In their order; 0 for one not linked. */
+#define INIT(name) rf_##name##_init,
+static void (*const inits[])(u32 reason, u8 *save) = {
+#include "inits.h"
+};
+#undef INIT
+#define INITS (sizeof inits / sizeof *inits)
+_Static_assert(INITS <= 256, "orders are bytes");
 __attribute__((weak)) void rf_button_icons_boot(void);
 
 static struct rf_save_data *save_data;
@@ -188,6 +245,7 @@ __attribute__((weak)) extern const u8 rf_overlay_ready[]; /* ready(base, size): 
 __attribute__((weak)) extern const u8 rf_town_lseek[];    /* sceIoLseek */
 /* Weak, as the runtime of a blob without a bank (a test's) needn't be given them. */
 __attribute__((weak)) void sceKernelDcacheWritebackAll(void);
+__attribute__((weak)) void sceKernelIcacheInvalidateAll(void);
 __attribute__((weak)) s32 sceIoOpen(const char *path, s32 flags, s32 mode);
 __attribute__((weak)) s32 sceIoRead(s32 fd, void *data, u32 size);
 __attribute__((weak)) s32 sceIoClose(s32 fd);
@@ -245,6 +303,11 @@ int rf_town_held(void) {
   return town_loaded;
 }
 
+/* rf_town_ready(), quicker: the name's first word is the first to go. */
+static u32 town_here(void) {
+  return town_loaded && *(const volatile u32 *)(rf_town_region + TOWN_NAME) == *(const u32 *)lobby_name;
+}
+
 int rf_town_ready(void) {
   if (!(u32)rf_town_bytes) return 1;
   return rf_town_held() && town_named();
@@ -263,17 +326,36 @@ static u32 town_read(void) {
     sceIoClose(fd);
   }
   clear_words(bank + stored, (u32)rf_town_bytes - stored);
-  /* The GE draws from the bank, past the data cache. */
+  /* The GE draws from the bank, past the data cache; and it holds code, where a quest's was. */
   sceKernelDcacheWritebackAll();
+  if (sceKernelIcacheInvalidateAll) sceKernelIcacheInvalidateAll();
   const volatile u32 *header = (const volatile u32 *)bank;
   return ok && header[0] == TOWN_MAGIC &&
          header[TOWN_BUILD / 4] == *(const u32 *)(blob_header + TOWN_BUILD);
 }
 
+/* rf_init's, for the town features' inits. */
+static u32 init_reason;
+static u8 *init_save;
+
+/* The inits in the town bank (`banked`), or those that aren't, in inits.h's order. */
+static void run_inits(u32 banked) {
+  for (u32 k = 0; k < INITS; k++) {
+    if (!inits[k] || in_bank((const void *)inits[k]) != banked) continue;
+    order = k;
+    inits[k](init_reason, init_save);
+  }
+}
+
+/* The town features start afresh with each read: their data came with it. */
 static void town_try(void) {
   town_tries++;
   town_wait = TOWN_RETRY;
   town_loaded = town_read();
+  if (!town_loaded) return;
+  for (u32 k = 0; k < TOWN_LISTS; k++) town_count[k] = 0;
+  /* Only with lobby_task there: they find the town's code where it's loaded. */
+  if (town_named()) run_inits(1);
 }
 
 /* Hook 8: the overlay loader's ready() for whatever loaded at the region; the bank is read after lobby_task's. */
@@ -321,9 +403,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept) {
   rf_kept = kept;
   for (u32 k = 0; k < HOOK_SLOTS; k++) hooks[k] = 0;
   for (u32 k = 0; k < HIT_TAKEN; k++) hit_taken[k] = hit_elsewhere[k] = 0;
+  for (u32 k = 0; k < TOWN_LISTS; k++) town_count[k] = 0;
   town_loaded = town_tries = 0;
-  /* The save loads before the town, but if the town is already there its bank is read now. */
-  if ((u32)rf_town_bytes && town_named()) town_try();
   clear_old_blob(save);
   save_data = (struct rf_save_data *)(save + RF_SAVE_DATA);
   if (save_data->magic != RF_SAVE_DATA_MAGIC) {
@@ -345,10 +426,11 @@ void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept) {
     clear_words(save + CARD_TABLE + RF_HUNTS_CARD * 4, slots * 4);
     save_more->magic = RF_SAVE_MORE_MAGIC;
   }
-#define INIT(name) \
-  if (rf_##name##_init) rf_##name##_init(reason, save);
-#include "inits.h"
-#undef INIT
+  init_reason = reason;
+  init_save = save;
+  run_inits(0);
+  /* The save loads before the town, but if the town is already there its bank is read now. */
+  if ((u32)rf_town_bytes && town_named()) town_try();
 }
 
 /* --- A list window, as the game's: box() from a template like its menus'. --- */

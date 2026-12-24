@@ -33,6 +33,8 @@ export interface Failure {
   time: number;
   pc?: number | null;
   ra?: number | null;
+  /** Where the hunter was last seen: the town's code and a quest's share their addresses. */
+  place?: World["place"];
   /** The function a crash was in, or last called from: the same in every build. */
   where?: string;
 }

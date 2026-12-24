@@ -5,7 +5,7 @@
  */
 import { seeded } from "../player.js";
 import { LOOK_WORN } from "./game.js";
-import type { Item, Member } from "./member.js";
+import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 
 export interface PartyTest {
@@ -131,4 +131,68 @@ const gear: PartyTest = {
   },
 };
 
-export const TESTS = [layeredArmor, gear];
+/** pact.c's `state` with its window open. */
+const PACT_OPEN = 3;
+/** Emulated seconds the others may wait: the server's 10 s of silence (CTL_LOADING_IDLE_MS), and the load. */
+const HELD_UP = 25;
+
+const dropout: PartyTest = {
+  name: "dropout",
+  what: "a hunter's network going as the quest loads: the others get in soon, and are offered pacts",
+  /** Odd seeds lose a guest, even ones the host; each pair of seeds a second and a half later, up to 4.5 s. */
+  async run(party, _check, seed) {
+    const [host, ...guests] = party.members;
+    await party.gather();
+    await party.departs();
+    await party.wait((1 + (Math.floor((seed - 1) / 2) % 3)) * 1.5);
+    party.freeze(seed % 2 ? guests.at(-1)! : host!);
+    await party.each((m) =>
+      m.until(
+        "pact window",
+        async () => (await m.byte(m.variable("pact.c state"))) === PACT_OPEN,
+        HELD_UP,
+      ),
+    );
+    party.log("everyone left is offered pacts");
+  },
+};
+
+const pact: PartyTest = {
+  name: "pact",
+  what: "every hunter's pact cards paying what the host's do, shown and sealed",
+  async run(party, check, seed) {
+    // One save, but a round each: left to themselves, their cards would pay different things.
+    await party.each((m) => m.dealFrom(seed * 10 + m.index));
+    await party.gather();
+    await party.departs();
+    await party.each((m) => m.seesPacts());
+    await party.wait(2);
+    const [host, ...guests] = party.members;
+    // As sent: item IDs, not places in the pool, where an item has one a grade.
+    const dealt = await host!.dealt();
+    party.log(`the host's cards: ${JSON.stringify(dealt)}`);
+    for (const m of guests) {
+      const cards = await m.pacts();
+      const got = await m.heard();
+      party.log(`${m.name}'s cards: ${JSON.stringify(cards)}, heard ${JSON.stringify(got)}`);
+      const pays = (c: Pact | DealtPact) => [c.penalty, c.reward, c.amount, c.zenny].join("/");
+      if (
+        JSON.stringify(got) !== JSON.stringify(dealt) ||
+        !cards.every((c, k) => c.hosts && pays(c) === pays(dealt[k]!))
+      )
+        throw new Error(`${m.name}'s cards aren't the host's: see party.log`);
+    }
+    await party.pictures("pacts");
+    await party.each((m) => m.sealFirstPact(), [host!]);
+    await party.arrive();
+    const sealed = await Promise.all(party.members.map((m) => m.pacts()));
+    // Decided, the host's are read back as the others' are: one item, one place.
+    for (const [k, cards] of sealed.entries()) {
+      if (JSON.stringify(cards) !== JSON.stringify(sealed[0]))
+        throw new Error(`${party.members[k]!.name} sealed other cards than the host`);
+    }
+    await check("in the quest, the pact sealed");
+  },
+};
+
+export const TESTS = [layeredArmor, gear, pact, dropout];

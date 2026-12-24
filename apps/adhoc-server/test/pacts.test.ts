@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { HEADER, LINK_MAGIC } from "../src/link.js";
 import {
   DECIDED,
+  CARDS_SIZE,
   ELIGIBLE,
   FRESH,
   GATHERING,
@@ -50,6 +51,8 @@ interface State {
   voters: { mac: string; votes: number }[];
   /** Each voter's name, as text. */
   names: string[];
+  /** What the host's cards pay, once it has said. */
+  cards?: Uint8Array;
 }
 
 function read(packet: Uint8Array): State {
@@ -57,8 +60,10 @@ function read(packet: Uint8Array): State {
   assert.equal(view.getUint32(0, true), LINK_MAGIC);
   assert.equal(packet[4], PACT_STATE);
   const n = packet[HEADER + 3]!;
-  assert.equal(packet.length, HEADER + 16 + n * 24);
+  const end = HEADER + 16 + n * 24;
+  assert.ok(packet.length === end || packet.length === end + CARDS_SIZE);
   return {
+    ...(packet.length > end && { cards: packet.slice(end) }),
     quest: view.getUint16(HEADER, true),
     phase: packet[HEADER + 2]!,
     seed: view.getUint32(HEADER + 4, true),
@@ -505,4 +510,73 @@ test("numbered departures: one not on the quest when it opened asking afresh is 
     pacts.ask(HALL, out(A, B, C), C, ask({ flags: ELIGIBLE | FRESH, departure: 31 }))!.packet,
   );
   assert.equal(newcomer.phase, GATHERING);
+});
+
+test("news: how a vote opens, is decided, or gives nobody pacts, once each", () => {
+  let now = 0;
+  const pacts = new Pacts({ now: () => now });
+  const say = (from: string, over: Partial<PactAsk> = {}) =>
+    pacts.ask(HALL, out(A, B, C), from, ask(over), A)!.news;
+  assert.equal(say(A), undefined);
+  assert.equal(say(B), undefined);
+  now = GATHER_MS;
+  assert.equal(say(A), `vote open after 4.0 s with ${A}, ${B}, without ${C}`);
+  assert.equal(say(B), undefined);
+  assert.equal(say(C, { flags: FRESH }), `none for ${C}, who came late and can't have these`);
+  assert.equal(say(C, { flags: 0 }), undefined);
+  assert.equal(say(A, { votes: SEALED | 5 }), "decided, 2 taken");
+  assert.equal(say(A, { votes: SEALED | 5 }), undefined);
+  // Everyone in it: none left out. One who can't have them: nobody has.
+  say(A, { quest: 2 });
+  say(B, { quest: 2 });
+  assert.equal(say(C, { quest: 2 }), `vote open after 0.0 s with ${A}, ${B}, ${C}`);
+  say(A, { quest: 3 });
+  say(B, { quest: 3, flags: 0 });
+  assert.equal(say(C, { quest: 3 }), `none, as ${B} can't have pacts`);
+});
+
+const cards = (fill: number) => new Uint8Array(CARDS_SIZE).fill(fill);
+
+test("readPact reads the host's cards after the body, and not part of them", () => {
+  const packet = new Uint8Array(PACT_SIZE + CARDS_SIZE).fill(7, PACT_SIZE);
+  new DataView(packet.buffer).setUint32(0, LINK_MAGIC, true);
+  packet[4] = PACT;
+  packet[HEADER + 3] = PACT_VERSION;
+  assert.deepEqual(readPact(packet)!.cards, cards(7));
+  assert.equal(readPact(packet.subarray(0, PACT_SIZE + CARDS_SIZE - 1))!.cards, undefined);
+});
+
+test("what the host's cards pay goes to every voter, as it changes, and with the decision", () => {
+  const { pacts, answer } = voting();
+  assert.equal(read(answer.packet).cards, undefined);
+  const first = pacts.ask(HALL, out(A, B), A, ask({ cards: cards(1) }), A)!;
+  assert.deepEqual(first.to.sort(), [A, B]);
+  assert.deepEqual(read(first.packet).cards, cards(1));
+  const same = pacts.ask(HALL, out(A, B), A, ask({ cards: cards(1) }), A)!;
+  assert.deepEqual(same.to, [A], "nothing new");
+  // A guest's aren't anyone's.
+  const guest = pacts.ask(HALL, out(A, B), B, ask({ cards: cards(9) }), A)!;
+  assert.deepEqual(read(guest.packet).cards, cards(1));
+  // The seal comes with the cards it seals; none after it count.
+  const sealed = pacts.ask(HALL, out(A, B), A, ask({ votes: SEALED | 1, cards: cards(2) }), A)!;
+  assert.equal(read(sealed.packet).phase, DECIDED);
+  assert.deepEqual(read(sealed.packet).cards, cards(2));
+  const late = pacts.ask(HALL, out(A, B), A, ask({ cards: cards(3) }), A)!;
+  assert.deepEqual(read(late.packet).cards, cards(2));
+});
+
+test("the host leaving, its cards stay the party's until the next host's", () => {
+  const { pacts } = voting();
+  pacts.ask(HALL, out(A, B), A, ask({ cards: cards(1) }), A);
+  assert.deepEqual(read(pacts.ask(HALL, out(B), B, ask(), A)!.packet).cards, cards(1));
+  const next = pacts.ask(HALL, out(B), B, ask({ cards: cards(4) }), A)!;
+  assert.deepEqual(read(next.packet).cards, cards(4));
+});
+
+test("a late hunter who can't have the pacts isn't sent the cards", () => {
+  const { pacts } = voting();
+  pacts.ask(HALL, out(A, B), A, ask({ cards: cards(1) }), A);
+  const none = read(pacts.ask(HALL, out(A, B, C), C, ask({ flags: 0 }), A)!.packet);
+  assert.equal(none.phase, NONE);
+  assert.equal(none.cards, undefined);
 });

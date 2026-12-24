@@ -30,25 +30,20 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1,728 KB (`BLOB_ROOM`; it was
-512 KB until every option on outgrew it, 1 MB until online play's village
-ghosts went in with the defaults, then 1.25 MB until every option was on by
-default and the ghosts wore armor: 1,349 KB, then 1.5 MB until event quests
-and monsters roaming any map filled it, then 1.625 MB until the smithy's own
-check of what it lists filled the last bytes, then 1,680 KB until Put all
-filled it, then 1,684 KB until load pacing and the Added monster's room check
-did, then 1,700 KB until the faster siege marches and Poogie following did, then
-1,708 KB until the see-through walls and online hits did, then 1,716 KB until
-Poogie's pets in the hall did, then 1,724 KB until the bug fixes after
-2026.12.23.2 did). The memory only grows by the
-blob's own size, and a 1,728 KB blob would end at 0x09F15500 on EU, inside
-the free block the [PRX alternative](#prx-alternative-not-built) found in a
-PPSSPP savestate (up to 0x09FE1C00), with about 821 KB above it, of which the modules
-the system loads after the blob take about 340 KB. What the blob
-doesn't take stays the system's: the village ghosts' armor cache asks for its
-block from it and leaves 192 KB free
-([Multiplayer](multiplayer.md), "Memory"), so a bigger blob means a smaller
-cache. That's
+reads the blob into it at boot. A blob can be up to 1,920 KB (`BLOB_ROOM`).
+It was 512 KB at first and grew with the features to 1,732 KB, the last ten
+times by a few KB for one fix. On 2026-12-23 two things made room: the
+village ghosts' armor cache left this memory for the game's load arena
+([Multiplayer](multiplayer.md), "Memory"), and the features only the town has
+went to [the town bank](#the-town-bank) whole. With the defaults the blob is
+1,593,856 bytes on every disc, 363 KB under its room, where it had 1.5 KB.
+
+The memory only grows by the blob's own size. A 1,920 KB blob would end at
+0x09F45500 on EU, inside the free block the [PRX
+alternative](#prx-alternative-not-built) found in a PPSSPP savestate (up to
+0x09FE1C00), with 625 KB above it, of which the modules the system loads after
+the blob take about 340 KB. The cache used to take 192 KB of that or more, so a full
+blob leaves the system no less than the discs before did. That's
 PPSSPP only: real hardware, and the modules the game may load later (DLC
 download's `sceHttp`/`sceSsl`), are open questions there.
 
@@ -60,7 +55,7 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 315 KB to be left for the tables and hook code built per disc (314.1 KB
+  requires 305 KB to be left for the tables and hook code built per disc (304.3 KB
   with the defaults on 2026-12-23, the Bestiary 84 KB of it and the [Item
   List](item-list.md)'s 90 KB). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
@@ -97,13 +92,15 @@ Of EU's 607,112 with every randomfu option on:
 - hook code, header and padding, 4 KB.
 
 The zeroed buffers are in `WHTSTN.BIN` and count against the room like the
-rest. If the room runs short again, they, the perks' read-only data and the
-Bestiary's table are the places to look.
+rest. If the room runs short again: first the features and buffers only the town
+uses, which can go in [the town bank](#the-town-bank), then the hitboxes'
+buffers (149 KB), which only a quest uses, then the Bestiary's and the Item
+List's tables (174 KB), which could be read from the disc as they open.
 
 ### The town bank
 
-Data only the town uses can live outside the blob's room, in game memory
-that's free while the town is loaded: the town bank. `lobby_task.ovl` (the
+Data and code only the town uses can live outside the blob's room, in game
+memory that's free while the town is loaded: the town bank. `lobby_task.ovl` (the
 village, Farm, House and offline hall) and `game_task.ovl` (a quest) load at
 the same address, overlay region 1's (EU 0x09A5F200), and `game_task` is the
 bigger: it fills the region up to `game_sub.ovl`, while `lobby_task` ends at
@@ -111,16 +108,16 @@ its base plus its header's code, data and zeroed sizes (`+0xC`, `+0x10`,
 `+0x14`). From there, on a 64-byte line, to `game_sub` is the bank's room:
 1,004,736 bytes on EU and US (0x09B23B40 to 0x09C19000), 1,006,272 on JP and
 FUC (0x09B1E7C0 to 0x09C14280). Nothing in the town touches it; a quest's
-overlay loads over it. The village ghosts' meshes, equipment table and
-buffers (about 517 KB with the defaults, 209 KB of it from the file), and the
-[download quests](quests.md#download-quests) (223 KB, all from the file) are
-its users.
+overlay loads over it. With the defaults the village ghosts' meshes, equipment
+table and buffers (about 517 KB), [the town's features](#features-whole-in-the-bank)
+and the [download quests](quests.md#download-quests) (223 KB, all from the
+file) use it.
 
 How it's made (`src/blob/link.ts`, `src/patches/town-bank.ts`):
 
 - `linkBlob`, given a bank (`TownBank`: its address, room and tables),
-  places sections named `.town…` and the town tables there: a 16-byte header
-  (magic `RFT1`, the build id, the bytes stored, the bytes in all), the
+  places sections named `.town…` and the town tables there: a 32-byte header
+  (magic `RFT1`, the build id, the bytes stored, the bytes in all, the address), the
   tables, sections with bytes, then zeroed ones. The header, tables and
   sections with bytes are stored in `WHTSTN.BIN` after the image, which is
   padded to 256 bytes so the loader's read of the image (its header's size)
@@ -138,10 +135,11 @@ How it's made (`src/blob/link.ts`, `src/patches/town-bank.ts`):
 - `blob/runtime.c`: after the game's `ready()` for region 1, if the name at
   the base + 0x20 is `lobby_task.ovl`, the bank is read: open the file, seek
   to `rf_town_file`, read the stored bytes, zero the rest, write back the
-  data cache, close, and check the magic and that the build is the blob's.
+  data cache and drop stale code, close, and check the magic and that the
+  build is the blob's.
   A failed read is tried again 300 frames later from the pad hook, three
   tries a load at most. `rf_init` reads it too if the town is already there.
-  The town's arrival costs a 209 KB read from the disc each time.
+  The town's arrival costs a read from the disc of the stored part each time.
 
 A feature's data goes in the bank with `RF_TOWN_BEGIN` and `RF_TOWN_END`
 (`blob/rf.h`) round its zeroed statics, or `__attribute__((section(".town.data")))`
@@ -163,7 +161,37 @@ on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
   (seen on EU and FUC in PPSSPP: the crowd's last draw two or three frames
   before the name changed).
 - **Its room**: `test/blob-room.test.ts` counts every object's `.town…`
-  sections against the smallest room less 212 KB for the tables.
+  sections against the smallest room less 220 KB for the tables.
+
+#### Features whole in the bank
+
+`TOWN_OBJECTS` (`src/patches/town-bank.ts`) lists the objects that go in the
+bank whole, code, data and all, with no change to their C: the weapon tree,
+the cook-off, item sets, favorites and the like, 18 of them, 172 KB. That's
+the place for a new feature that does nothing outside the town. To add one,
+put its object in the list and, if it has them, its per-disc tables in
+`LoaderPart.town`. What must hold:
+
+- **It does nothing in a quest.** Check where its calls are: one of
+  `game_task`'s, or an EBOOT screen that opens in a quest too, keeps it
+  out. `weapon-rite.c` names weapons on Status and Equipment Details, and
+  `harvest.c` replants the farm as a quest ends, so both stay in the blob. A
+  call the quest makes too is fine if the feature leaves it alone there.
+- **Its callbacks are the menu's and the pad's.** `rf_on` keeps them in a list
+  of their own (`PER_TOWN` a hook) and drops any other hook's.
+  `run` calls them among the rest in `inits.h`'s order, and skips them while
+  the town isn't there, so the game's own code runs as if the feature were off.
+- **It may start afresh.** Its init runs each time the bank is read, its data
+  as the file has it. A zeroed static that must outlast a quest is marked
+  `RF_RESIDENT` and stays in the blob (the item sets' cursor, the bird's place
+  in its talks); the init must not clear it. The START menu keeps pointers to its
+  settings, so a feature that adds one can't go.
+- **Nothing outside refers to it.** `linkBlob` throws on any reference from
+  the blob into a town object, but the runtime's to its init. One whose C
+  checks `rf_town_ready()` first goes in `TOWN_GUARDED`.
+
+A read that fails leaves these features off until a later try works.
+`test/town-bank.test.ts` holds the list to the hooks and their room.
 
 ## The cave
 

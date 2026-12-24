@@ -38,6 +38,12 @@ u32 rf_ghost_to_beacon(const void *data, u32 size);
 const u8 *rf_ghost_own_mac(void);
 void rf_ghost_save_name(u16 *to);
 
+/* hunt-share.c's. */
+void rf_share_init(void);
+void rf_share_frame(u32 proven);
+void rf_share_packet(const u8 *in, u32 size);
+u32 rf_share_offer(void);
+
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 __attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
 
@@ -71,6 +77,7 @@ static u32 on;         /* Online was on at the last frame */
 static u32 hellos;     /* HELLOs sent since it came on */
 static u32 next_hello; /* the frame the next one goes out at */
 static u32 answered;   /* the server said KNOWN or FORGET (or LINKED) this session */
+static u32 proven;     /* and it knows this login's hunter: KNOWN or LINKED */
 static u32 known;      /* the server named the Discord account, in `name` */
 static char name[DISCORD_NAME + 1];
 
@@ -81,6 +88,7 @@ static u32 nonzero(const u8 *p, u32 n) {
 }
 
 static u32 linked(void) { return data && nonzero(data->discord_id, ID_LEN); }
+u32 rf_link_linked(void) { return linked(); }
 
 static void copy(u8 *to, const u8 *from, u32 n) {
   for (u32 k = 0; k < n; k++) to[k] = from[k];
@@ -218,7 +226,9 @@ static void draw(u8 *hud, u8 *printer) {
   if (!rf_town_ready()) return;
   char *p = text;
   p = put(p, "~C05Link to Discord~C00\n\n");
-  if (state == ENTERING || state == CHECKING) {
+  if (state == DONE_LINKED && rf_share_offer()) {
+    p = put(p, "Share Hunt Stats, below, is now yours to turn on.\n\n");
+  } else if (state == ENTERING || state == CHECKING) {
     p = put(p, "Press the six buttons Discord shows you.\n\n");
   } else {
     p = put(p, "\n\n");
@@ -355,11 +365,13 @@ void rf_link_frame(void) {
     if (waited > ANSWER_WAIT) state = NO_ANSWER;
     else if (waited % RESEND_EVERY == 0) rf_ghost_to_beacon(sent, sizeof sent);
   }
+  rf_share_frame(proven);
 }
 
 /* Online went off: the name comes again with the next proof. */
 void rf_link_off(void) {
-  on = known = 0;
+  on = known = proven = 0;
+  rf_share_frame(0);
   if (state == CHECKING || state == ENTERING) state = OFFLINE;
 }
 
@@ -375,7 +387,7 @@ void rf_link_packet(const u8 *in, u32 size) {
   case KNOWN:
     if (size < RF_LINK_HEADER + DISCORD_NAME) return;
     take_name(body);
-    answered = 1;
+    answered = proven = 1;
     return;
   case FORGET:
     answered = 1;
@@ -384,7 +396,7 @@ void rf_link_packet(const u8 *in, u32 size) {
         if (body[k] != data->discord_id[k]) return;
       }
       for (u32 k = 0; k < ID_LEN; k++) data->discord_id[k] = data->discord_key[k] = 0;
-      known = 0;
+      known = proven = data->share_hunts = 0;
     }
     return;
   case LINKED:
@@ -393,7 +405,9 @@ void rf_link_packet(const u8 *in, u32 size) {
     copy(data->discord_id, body, ID_LEN);
     copy(data->discord_key, body + ID_LEN, KEY_LEN);
     take_name(body + ID_LEN + KEY_LEN);
-    answered = 1;
+    /* A link starts with none shared, whoever it's to: /unlink may not have been heard of (FORGET). */
+    data->share_hunts = 0;
+    answered = proven = 1;
     state = DONE_LINKED;
     return;
   case WRONG:
@@ -406,12 +420,16 @@ void rf_link_packet(const u8 *in, u32 size) {
       state = DONE_LOCKED;
     }
     return;
+  default:
+    rf_share_packet(in, size);
+    return;
   }
 }
 
 void rf_link_init(void) {
   data = rf_save_data();
-  on = known = 0;
+  on = known = proven = 0;
   state = CLOSED;
   if (rf_add_setting) rf_add_setting(&setting);
+  rf_share_init(); /* its row, under this one */
 }

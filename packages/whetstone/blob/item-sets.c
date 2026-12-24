@@ -84,7 +84,7 @@ enum { LIST, ASK_REGISTER, ASK_DELETE, NAMING };
 
 static u8 *save;
 static u32 view;
-static u32 cursor; /* the set, 0 to 15 */
+static RF_RESIDENT u32 cursor; /* the set, 0 to 15: the last one used, after a quest too */
 static u32 shown;  /* the set `short_by` is about, + 1 */
 static u32 items_page; /* the highlighted set's items window: 24 a page */
 static u8 short_by[MAX]; /* after a load: the slots it filled short */
@@ -755,7 +755,6 @@ void rf_item_sets_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
   view = LIST;
-  cursor = 0;
   shown = 0;
   items_page = 0;
   stale = 1;

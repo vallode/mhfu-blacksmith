@@ -345,7 +345,11 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     const edit = options.discordAppId
       ? discordEditor(options.discordAppId, options.fetcher)
       : undefined;
-    const hunts = new HuntLog({ stats: statsStore, known: (id) => !!links.get(id) });
+    const hunts = new HuntLog({
+      stats: statsStore,
+      known: (id) => !!links.get(id),
+      log: options.log,
+    });
     linker = new Linker({
       store,
       linked: onLinked(() => marks, edit),

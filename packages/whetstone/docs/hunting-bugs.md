@@ -58,6 +58,8 @@ menus:
 
     pnpm --filter whetstone hunt party layered-armor
     pnpm --filter whetstone hunt party gear --seed 2
+    pnpm --filter whetstone hunt party dropout --seed 1
+    pnpm --filter whetstone hunt party pact
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
 A test takes about four minutes. After each part it checks that all four games
