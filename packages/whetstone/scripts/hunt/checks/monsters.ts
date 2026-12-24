@@ -2,6 +2,8 @@
 import type { Check } from "../types.js";
 import type { Unit, World } from "../world.js";
 
+/** Rocks to break, a unit like any monster with 4,000 health: they never move (RF_EM_ROCKS in blob/rf.h). */
+const ROCKS = 29;
 /** Large monsters only: their health pool is at least this. */
 const LARGE_HEALTH = 300;
 /** How far a monster may drift and still count as motionless. */
@@ -75,13 +77,14 @@ export function monsters(): Check {
         return null;
       }
       const hunter = world.hunter;
+      const units = world.monsters.filter((m) => m.kind !== ROCKS);
       // A missing or garbled hunter and monster means the memory may be mid-load.
       const garbled = (m: Unit) => !sound(m.x) || !sound(m.y) || !sound(m.z) || !sound(m.yaw);
       if (
         !hunter ||
         !sound(hunter.x) ||
         !sound(hunter.z) ||
-        world.monsters.some(
+        units.some(
           (m) =>
             m.health > 0 && m.maxHealth >= LARGE_HEALTH && m.area === hunter.area && garbled(m),
         )
@@ -100,7 +103,7 @@ export function monsters(): Check {
       }
 
       const present = new Set<number>();
-      for (const m of world.monsters) {
+      for (const m of units) {
         present.add(m.address);
         const known = watched.get(m.address);
         if (known && (known.kind !== m.kind || known.area !== m.area)) {
@@ -113,7 +116,7 @@ export function monsters(): Check {
       }
 
       let failure: string | null = null;
-      for (const m of world.monsters) {
+      for (const m of units) {
         if (m.health <= 0) continue;
         if (m.maxHealth < LARGE_HEALTH) {
           watched.delete(m.address);

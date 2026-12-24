@@ -390,3 +390,16 @@ test("a monster that flies in from high up and lands by the hunter has not falle
   assert.equal(check.look(world(1, [unit({ y: 0 })])), null);
   assert.equal(check.look(world(10, [unit({ y: 0 })])), null);
 });
+
+test("rocks to break (em 29) never move and are left alone, a monster beside them isn't", () => {
+  const check = monsters();
+  const rocks = unit({ kind: 29, maxHealth: 4000, health: 3988 });
+  // Unreadable ones don't stop the rest being watched either.
+  const garbled = unit({ kind: 29, address: 0x09002000, x: NaN });
+  for (let i = 0; i <= 300; i++) assert.equal(check.look(world(i, [rocks, garbled])), null);
+  const stuck = unit({ address: 0x09003000 });
+  for (let i = 301; i < 421; i++) {
+    assert.equal(check.look(world(i, [rocks, garbled, stuck])), null, `at ${i}`);
+  }
+  assert.match(check.look(world(421, [rocks, garbled, stuck]))!, /em 15 .*stuck/);
+});

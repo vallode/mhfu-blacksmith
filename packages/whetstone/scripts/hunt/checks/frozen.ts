@@ -5,8 +5,9 @@ const STILL_TOWN_QUEST = 5;
 const STILL_LOADING = 20;
 const LONG_LOADING = 90;
 /**
- * How long a quest's every unit may stand still. Bots press confirm once
- * nothing has moved for four seconds, so a results screen doesn't last.
+ * How long a quest's every unit may stand still. Bots get past a
+ * screen once nothing has moved for four seconds (`settle` in bots/common.ts),
+ * so only one that no longer answers lasts.
  */
 const STILL_WORLD = 90;
 /** Lets a threshold reached in steps of a tenth of a second pass. */

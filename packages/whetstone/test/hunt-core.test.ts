@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { failureOf } from "../scripts/hunt/hunt.js";
 import { Found, seeded } from "../scripts/hunt/player.js";
-import { PspGone, PspHung, crashIn, findCrash } from "../scripts/hunt/psp.js";
+import { afterMissedStop, PspGone, PspHung, crashIn, findCrash } from "../scripts/hunt/psp.js";
 import { isPointer, readPouch, readUnit, type Unit, type World } from "../scripts/hunt/world.js";
 import { tempDir } from "./temp.js";
 
@@ -228,4 +228,13 @@ test("crashIn finds a crash anywhere in a long log, where its parts meet too", (
   }
   writeFileSync(file, "");
   assert.equal(crashIn(file), null);
+});
+
+test("a dropped stop is made up for 15 s later, or as many times that as it was noticed late", () => {
+  const target = 354_670_175;
+  assert.equal(afterMissedStop(target, target), target + 15e6);
+  assert.equal(afterMissedStop(target, target + 14_999_999), target + 15e6);
+  // Already there is too late to stop at.
+  assert.equal(afterMissedStop(target, target + 15e6), target + 30e6);
+  assert.equal(afterMissedStop(target, target + 44e6), target + 45e6);
 });

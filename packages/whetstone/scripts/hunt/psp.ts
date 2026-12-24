@@ -64,6 +64,16 @@ const CHUNK_WALL_MS = 30_000;
  */
 const MISSED_STOP = "Core_Break(cpu.runUntilTime) only works";
 const MISSED_US = 15e6;
+/**
+ * How often the log is looked at for it. With nothing drawn the game runs at
+ * 150 times its speed or more: 100 ms between looks took it past MISSED_US.
+ */
+const MISSED_LOOK_MS = 5;
+
+/** Where to stop after a stop dropped at `target`, noticed at `now`: always whole steps later. */
+export function afterMissedStop(target: number, now: number): number {
+  return target + MISSED_US * Math.max(1, Math.floor((now - target) / MISSED_US) + 1);
+}
 
 export interface PspOptions {
   iso: string;
@@ -332,13 +342,12 @@ export class Psp {
     const stopped = this.stepping().then(() => void (done = true));
     this.send("cpu.runUntilTime", { us: target });
     while (!done) {
-      await Promise.race([stopped, sleep(100)]);
+      await Promise.race([stopped, sleep(MISSED_LOOK_MS)]);
       if (done || !logPart(this.logFile, from).includes(MISSED_STOP)) continue;
       // The stop's timer is still waiting for this one: halting answers it.
       await this.stop(stopped);
       const now = Number((await this.request("cpu.status")).us);
-      if (now >= target + MISSED_US) throw new PspHung("ran away past a dropped stop");
-      return this.until(target + MISSED_US);
+      return this.until(afterMissedStop(target, now));
     }
     this.us = target;
   }
