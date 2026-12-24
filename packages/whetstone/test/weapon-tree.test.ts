@@ -838,6 +838,30 @@ test("bowguns and bows: their own tables, created and improved", () => {
   );
 });
 
+test("a bowgun's upgrade row is never read, whatever's in it: only bows have one", () => {
+  const s = smithy();
+  // Junk where the Cross Bowgun's row is: items past the game's last, and itself as what it improves into.
+  const row = EXTERNS.rf_tree_ranged_upgrade + 28;
+  [65535, 5, 64458, 3, 87, 9, 0, 0, 1].forEach((v, k) => s.cpu.setU16(row + k * 2, v));
+  s.cpu.setU8(SAVE + 0x548 + 12, 1);
+  s.cpu.setU8(SAVE + 0x548 + 12 + 1, KIND_RANGED);
+  s.cpu.setU16(SAVE + 0x548 + 12 + 2, 1);
+  s.frame(CROSS);
+  s.frame(B.l);
+  s.frame(B.l);
+  let f = s.frame(B.l);
+  const items = (drawn: typeof f.drawn) =>
+    drawn
+      .filter((d) => d.name === "rf_item_icon" || d.name === "rf_tree_material")
+      .map((d) => d.args[d.name === "rf_item_icon" ? 0 : 2]);
+  assert.equal(f.prints.filter((p) => p === "Cross Bowgun").length, 1, "not under itself");
+  for (let k = 0; k < 4; k++) {
+    assert.ok(!f.prints.some((p) => p.includes("Improve")), "no Improve to go to");
+    assert.ok(items(f.drawn).every((item) => item === 100));
+    f = s.frame(k === 1 ? SQUARE : TRIANGLE);
+  }
+});
+
 test("× on a bowgun in the box runs the smithy's own Improve for it, and the tree's back after", () => {
   const s = smithy();
   s.cpu.setU8(SAVE + 0x548 + 12, 1);

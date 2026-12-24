@@ -53,7 +53,9 @@ can stand in for them. On top:
   frozen player's ghost goes from the others' villages after 4 s without
   states all the same. A login on a MAC whose older login has said nothing
   for 10 s takes its place (the same PPSSPP back); a live one is still a
-  shared MAC. A PDP relay socket whose player isn't logged in by the init
+  shared MAC, which goes back to the older login when the newer one ends: the ended
+  one's relay sockets go with it, or, with both players at one address, once
+  silent for 3 minutes. A PDP relay socket whose player isn't logged in by the init
   limit (5 s) is held, its datagrams let go, until it has said nothing for
   3 minutes: PPSSPP opens another as soon as one is dropped, each a
   stutter in the game. A relay socket left open after its player's login is
@@ -498,7 +500,11 @@ need no sudo), a line for each step a player takes getting online:
 
 - `login <MAC> "<nickname>" <product> from <address>`: PPSSPP reached the
   control port. "Another login on this MAC is still open" is two PPSSPPs
-  sharing a MAC, which can't both be reached.
+  sharing a MAC, which can't both be reached. PPSSPP gives every second window
+  `00:02:02:02:02:02` and every third `00:03:03:03:03:03`, whatever its
+  settings say, so two players with extra windows open share one.
+- `shared MAC <MAC> "<nickname>": back to an older login`: the newer of those
+  ended, and the one still open is reached again.
 - `offset <MAC>: PPSSPP port offset N`: the offset read from its relay
   sockets' ports (`src/ports.ts`). PPSSPP adds it to every port, and the
   server translates ports between players whose offsets differ, so a player
