@@ -160,7 +160,11 @@ slots back there and puts the window at 0.
 Screens that use only the box (its Combine, Arrange and Sell, which sells
 from the box) don't touch the pouch. The START menu's Combine sees the whole
 pouch: while its entry runs (the START menu's run call with its Combine
-cursor) the window is at 0 and the EBOOT's bounds are N, as in a quest.
+cursor) the window is at 0 and the EBOOT's bounds are N, as in a quest. So
+does its Items entry: Exchange keeps the picked slot's number (menu
+`+0x58A`) while ◀ ▶ turn pages, and a window moved under it gave that
+number to another slot, 8 along for each step, or to an empty one, which
+cancels.
 Combining reaches the pouch only through `pouch_slot` and the EBOOT's
 helpers (`combine_run`, EU 0x0881DB5C, finds its ingredients again by item
 with 0x08857558 and asks 0x088569F8 for room for the result), so any two

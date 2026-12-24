@@ -33,8 +33,10 @@
  * there; a quest has them at the slots, with the window back at 0, which it
  * is again once the hunter is free in town, or Item Sets opens. A save
  * keeps where the window was (pouch_window), so loading puts P's slots back
- * there. The START menu's Combine has the window at 0 and the bounds at the
- * slots while it runs, as a quest does. What a shop sells, the town gives
+ * there. The START menu's Items and Combine have the window at 0 and the
+ * bounds at the slots while they run, as a quest does: both hold a slot's
+ * number across pages (Items' Exchange, Combine's first ingredient), which a
+ * moving window would give to another slot. What a shop sells, the town gives
  * or the Item Box's Take Out takes goes where the pouch has it or room:
  * lobby_task's calls to the game's room, has_free, (in the item panels)
  * count and Take Out's box slot check move the window to the item's slot,
@@ -106,15 +108,15 @@ static u32 prev;      /* the buttons last frame */
 static u8 had;        /* the slots when last seen */
 static u8 *hud_at;    /* the quest's HUD, from its frame */
 static u32 eaten;     /* a button kept from the game until it's let go */
-static u8 combining; /* the START menu's Combine ran since the last pad read */
-static u8 wide;      /* the EBOOT's bounds are the slots in town, for Combine */
+static u8 in_menu; /* the START menu's Items or Combine ran since the last pad read */
+static u8 wide;    /* the EBOOT's bounds are the slots in town, for them */
 static u32 eboot_at; /* the slots and the pages the EBOOT's bounds have, 0 for not known */
 static u32 quest_at; /* the same for game_task's, this time it's in */
 
 /* A stack's most. */
 #define STACK 99
 
-/* The START menus' Combine entry (combine.c's). */
+/* The START menus' Combine entry (combine.c's), after Items, the first. */
 #define COMBINE_ENTRY 1
 
 static u32 slots(void) {
@@ -470,8 +472,8 @@ static void frame(u8 *hud) {
 /* The pouch list's page header: notes its page, and counts the window's in. */
 static void header(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->site >> 2 <= RF_MENU_VILLAGE && (m->site & 3) == RF_MENU_RUN && (m->args[1] & 0xff) == COMBINE_ENTRY) {
-    combining = 1;
+  if (m->site >> 2 <= RF_MENU_VILLAGE && (m->site & 3) == RF_MENU_RUN && (m->args[1] & 0xff) <= COMBINE_ENTRY) {
+    in_menu = 1;
   }
   if (m->handled) return;
   if (m->game == rf_pouch_count) {
@@ -517,8 +519,8 @@ static void pad(u8 *ctrl) {
   u32 *buttons = (u32 *)(ctrl + 4);
   const u32 now = *buttons, pressed = now & ~prev;
   prev = now;
-  const u8 combine = combining;
-  combining = 0;
+  const u8 menu = in_menu;
+  in_menu = 0;
   if (eaten) {
     if (now & eaten) *buttons &= ~eaten;
     else eaten = 0;
@@ -529,11 +531,11 @@ static void pad(u8 *ctrl) {
   resized();
   const u32 last = slots() - POUCH_SLOTS;
   /*
-   * The START menu's Combine reaches the pouch through pouch_slot alone, as in a quest:
-   * the window at 0 and the bounds at the slots while it runs, so its ingredients and
-   * result can be anywhere.
+   * The START menu's Items and Combine reach the pouch through pouch_slot alone, as in a
+   * quest: the window at 0 and the bounds at the slots while they run, so an item can be
+   * exchanged with any slot, and ingredients and their result can be anywhere.
    */
-  wide = combine && last;
+  wide = menu && last;
   if (wide && off) shift(0);
   if (write_bounds(rf_pouch_eboot, wide ? slots() : POUCH_SLOTS, &eboot_at)) flush();
   if (!last || wide) {
@@ -573,7 +575,7 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   save_at = save;
   shown = roaming = 0;
   prev = eaten = 0;
-  combining = wide = 0;
+  in_menu = wide = 0;
   hud_at = 0;
   /*
    * A save loads in town, where P holds W's window (its slots from pouch_window, which a
