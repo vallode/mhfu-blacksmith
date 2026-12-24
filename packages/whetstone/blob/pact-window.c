@@ -386,9 +386,6 @@ static void track(u8 *q, u32 v, s32 x, s32 y) {
   }
 }
 /* Two to a row: four fit left of the reward's icon. */
-/* This hunter decides the vote: it's a voter, and the host (both are NOBODY for a hunter not in the vote). */
-static int hosting(void) { return vote->me != RF_VOTE_NOBODY && vote->me == vote->host; }
-
 static void tracks(u8 *q, u32 k, s32 x, s32 y) {
   u32 n = 0;
   for (u32 v = 0; v < vote->count && n < 4; v++) {
@@ -694,7 +691,7 @@ static void draw(u8 *q) {
   }
   if (!closing) {
     /* The Guild perks' buttons in place of the D-pad's, where they're owned. */
-    const int terms_here = HAS(RF_PACT_TERMS) && cursor < OFFERS && offer[cursor].reward < R_JACKPOT;
+    const int terms_here = has_terms() && cursor < OFFERS && offer[cursor].reward < R_JACKPOT;
     if (terms_here) put(I_R C_GREY " Terms  ");
     if (redraws && cursor < OFFERS) {
       put(I_SQUARE C_GREY " Redraw ");
@@ -732,19 +729,22 @@ static void draw(u8 *q) {
   if (closing && ++since >= end) closing = 0;
 }
 
+static void open_window(u8 *q) {
+  state = OPEN;
+  held_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
+  pays = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
+  swallow = 1;
+  lock(1); /* from the next pad read on */
+}
+
 /* The HUD shows: the window opens, and is drawn from here unless the game is stopped. */
 static void hud_hook(u8 *q) {
   if (!rf_game_task_loaded()) return;
   u8 *printer = *rf_printer;
   if (!rf_in_ram_words(printer)) return;
+  hud_at = now;
   if (noticed) broken_notice(q, printer);
   else if (toast_frames && state == SEALED && !closing) toast_strip(q, printer);
-  if (state == PENDING) {
-    state = OPEN;
-    held_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
-    pays = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
-    swallow = 1;
-    lock(1); /* from the next pad read on */
-  }
+  if (state == PENDING) open_window(q);
   if (!stopped) draw(q);
 }

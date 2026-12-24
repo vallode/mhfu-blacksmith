@@ -201,7 +201,7 @@ can stand in for them. On top:
 - **Hunter's Pact votes** (`src/pacts.ts`). On an online quest, each disc
   sends PACT from its port 20105 (20109 since 2026.12.20) to the beacon every second until the vote
   is decided; the server waits for the hunters out on the quest, hands them
-  one seed and the penalties that fit them all, and sends each voter the
+  one seed, the penalties that fit them all and what the host's cards pay, and sends each voter the
   vote's state when it changes. The host (who took the quest) decides by
   sealing, or after 20 seconds with what they had taken
   ([docs](../../packages/whetstone/docs/pact-online.md)). A round nobody
