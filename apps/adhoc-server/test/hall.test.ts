@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, type Link } from "../src/hub.js";
+import { CTL_HALL_IDLE_MS, CTL_LOADING_IDLE_MS, Hub, LOADING_MS, type Link } from "../src/hub.js";
 import {
   hallOf,
   nicknameName,
@@ -16,7 +16,9 @@ import {
   INIT_PDP,
   OPCODE_CONNECT,
   OPCODE_CONNECT_BSSID,
+  OPCODE_DISCONNECT,
   OPCODE_LOGIN,
+  OPCODE_PING,
   OPCODE_SCAN,
   OPCODE_SCAN_COMPLETE,
   gameKey,
@@ -324,4 +326,81 @@ test("a version 1 scan is as it was: the groups there, then the beacon", () => {
     scanEntries(got).map(([n]) => text(n)),
     ["MHP2Q005", BEACON],
   );
+});
+
+/** Three hunters in a hall at 0, each saying its state and who took its quest (0: nobody). */
+function party(states: [value: number, taker: number][]) {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const hunters = states.map((_, k) => player(hub, k + 1, "MHP2Q009"));
+  const say = (k: number, value: number, taker: number) => {
+    const p = state(value);
+    if (taker) p.set(mac(taker), p.length - 8);
+    hub.data(hunters[k]!.po, pdp(BEACON_BSSID, 20000, p));
+  };
+  states.forEach(([value, taker], k) => say(k, value, taker));
+  /** On to `at`, everyone but the first pinging; then a sweep. */
+  const to = (at: number) => {
+    now = at;
+    for (const { ctl } of hunters.slice(1)) hub.data(ctl, Uint8Array.of(OPCODE_PING));
+    hub.sweep();
+  };
+  return { hub, hunters, say, to, lost: hunters[0]! };
+}
+
+test("sweep: a hunter gone silent as its party loads a quest is dropped soon, with its relay sockets, and the others told", () => {
+  for (const value of [4, 5]) {
+    const { hunters, to, lost } = party([
+      [value, 2],
+      [5, 2],
+      [5, 2],
+    ]);
+    to(CTL_LOADING_IDLE_MS - 1);
+    assert.equal(lost.ctl.closedWith, undefined);
+    for (const { ctl } of hunters) ctl.take();
+    to(CTL_LOADING_IDLE_MS);
+    const why = "silent for 10 s as its party loads a quest";
+    assert.equal(lost.ctl.closedWith, why);
+    assert.equal(lost.po.closedWith, why);
+    for (const { ctl } of hunters.slice(1)) assert.equal(ctl.take()[0], OPCODE_DISCONNECT);
+  }
+});
+
+test("sweep: one gone silent waits the hall's minute with nobody held up", () => {
+  const cases: Record<string, [number, number][]> = {
+    "in the hall": [[2, 2], [5, 2], [5, 2]], // prettier-ignore
+    "alone on its quest": [[5, 1], [5, 2], [5, 2]], // prettier-ignore
+    "takers unknown": [[5, 0], [5, 0], [5, 0]], // prettier-ignore
+    "nobody out yet": [[4, 2], [4, 2], [4, 2]], // prettier-ignore
+  };
+  for (const [name, states] of Object.entries(cases)) {
+    const { to, lost } = party(states);
+    to(CTL_HALL_IDLE_MS - 1);
+    assert.equal(lost.ctl.closedWith, undefined, name);
+    to(CTL_HALL_IDLE_MS);
+    assert.equal(lost.ctl.closedWith, "silent for 60 s", name);
+  }
+});
+
+test("sweep: past the loading, a hunter gone silent on a quest has the minute; and one whose relay still talks isn't dropped", () => {
+  const states: [number, number][] = [[5, 2], [5, 2], [5, 2]]; // prettier-ignore
+  const long = party(states);
+  long.to(LOADING_MS - 5000);
+  assert.equal(long.lost.ctl.closedWith, "silent for 55 s as its party loads a quest");
+
+  const later = party(states);
+  for (let at = 5000; at <= LOADING_MS; at += 5000) {
+    later.to(at);
+    later.hub.data(later.lost.ctl, Uint8Array.of(OPCODE_PING));
+  }
+  later.to(LOADING_MS + CTL_HALL_IDLE_MS - 1);
+  assert.equal(later.lost.ctl.closedWith, undefined);
+
+  const talking = party(states);
+  talking.to(5000);
+  talking.say(0, 5, 2);
+  talking.to(CTL_LOADING_IDLE_MS);
+  assert.equal(talking.lost.ctl.closedWith, undefined);
+  talking.to(5000 + CTL_LOADING_IDLE_MS);
+  assert.match(talking.lost.ctl.closedWith!, /as its party loads/);
 });

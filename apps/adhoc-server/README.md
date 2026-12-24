@@ -47,7 +47,10 @@ can stand in for them. On top:
   the disc at any emulation speed. A disc that has had one and then has
   none for 8 s takes its session for lost and joins again (in the
   village with no quest taken). A control connection is dropped after 3
-  minutes with nothing from it (1 minute in a Gathering Hall's group),
+  minutes with nothing from it (1 minute in a Gathering Hall's group; 10
+  seconds, with its relay sockets silent too, in the first minute after its
+  party goes out on a quest, as the others' games wait on the loading screen
+  for a hunter who's gone until the server says so),
   counting only what comes in: PPSSPP pings every 2 s even with the game
   paused, but Android freezes the app soon after it leaves the screen; a
   frozen player's ghost goes from the others' villages after 4 s without
@@ -204,7 +207,9 @@ can stand in for them. On top:
   one seed and the penalties that fit them all, and sends each voter the
   vote's state when it changes. The host (who took the quest) decides by
   sealing, or after 20 seconds with what they had taken
-  ([docs](../../packages/whetstone/docs/pact-online.md)). A round nobody
+  ([docs](../../packages/whetstone/docs/pact-online.md)). The log has a `pact` line as a
+  vote opens (with whom, and who on the quest it went without), is decided, or
+  gives nobody pacts, and why. A round nobody
   has asked about for 2 minutes goes (`Pacts.sweep`, each second).
 - **Soullink** (`src/souls.ts`). With the party's Soullink pact sealed, each
   disc sends SOUL from the same port: its hunter's own changes to their
