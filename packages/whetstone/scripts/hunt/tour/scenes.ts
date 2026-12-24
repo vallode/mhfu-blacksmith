@@ -52,6 +52,7 @@ const SMITHY: Row[] = [
   ["smithy-weapon-tree-bow", "smithy-weapon-tree", "ltrigger:1"],
   ["smithy-weapon-make", "smithy-weapon-tree", "down*2 cross:1.5"],
   ["smithy-weapon-info", "smithy-weapon-tree", "square:1.5"],
+  ["smithy-weapon-info-view", "smithy-weapon-info", "select:3"],
   ["smithy-weapon-improve", "smithy-weapons", "down cross:1.5"],
   ["smithy-weapon-improve-pick", "smithy-weapon-improve", "right*7:0.2 cross:1.5"],
   ["smithy-armor", "smithy", "down cross:1.5"],

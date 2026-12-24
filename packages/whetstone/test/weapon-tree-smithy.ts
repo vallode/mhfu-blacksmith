@@ -14,6 +14,8 @@ import {
   RUN_END,
   STEP_CODE,
   TASK_CODE,
+  VIEW_CODE,
+  VIEW_QUEUE_CODE,
   weaponTreeObjects,
 } from "../src/patches/weapon-tree.js";
 import { ARMOR_ENTRIES, PART_KINDS, newGearObjects } from "../src/patches/new-gear.js";
@@ -23,6 +25,9 @@ import { saved } from "./save-data.js";
 
 /** Where the Create list's builder has the code the finder reads. */
 export const BUILDER = 0x09aa4110;
+
+/** Where the viewer's window has the model drawn. */
+export const VIEW_QUEUE = 0x09a85d4c;
 
 /** An overlay with the smithy's code at its EU places and the town's call of its task. */
 export function lobby(): { overlay: LoadedOverlay; task: number; call: number } {
@@ -44,6 +49,8 @@ export function lobby(): { overlay: LoadedOverlay; task: number; call: number } 
   // The smithy's drawing is where the run's end calls it.
   put(run + RUN_END.at, RUN_END.words);
   put(EXTERNS.rf_tree_draw, DRAW_CODE);
+  put(EXTERNS.rf_tree_view, VIEW_CODE);
+  put(VIEW_QUEUE, VIEW_QUEUE_CODE);
   const call = 0x09a7ab84 - 0x20000;
   put(call, [jalTo(task)]);
   const overlay = overlayOf(buf, base);
@@ -62,6 +69,10 @@ export const PAD = 0x08b30000;
 
 export const HUNTER = 0x08b40000;
 
+/** The weapon viewer's model, and what draws it. */
+const MODEL = 0x08b60000;
+const DRAWER = 0x08b70000;
+
 export const COLOUR_BLIND = 0x08b50000;
 
 export const TABLES = 0x08c00000;
@@ -79,6 +90,9 @@ export const EXTERNS = {
   rf_tree_hud: 0x089cbbec,
   rf_tree_list: 0x09aa2408,
   rf_tree_viewer: 0x09a85b08,
+  rf_tree_view: 0x09a85510,
+  rf_tree_queue: 0x0884c9b8,
+  rf_tree_drawer: 0x089cbffc,
   rf_tree_choose: 0x09aa3958,
   rf_tree_target: 0x09aa51f0,
   rf_tree_creatable: 0x0885dfa0,
@@ -591,7 +605,42 @@ export function smithy(
     setList(LIST, list);
     return 0;
   });
-  cpu.native.set(EXTERNS.rf_tree_viewer, () => 0);
+  // The weapon viewer: asked for a model (+0x2C 1), it's there three frames after.
+  const viewer = { loaded: [] as [number, number][], away: 0, turned: 0, shown: 0 };
+  cpu.setU8(OBJECT + 0x2b, 1);
+  cpu.setU32(OBJECT + 0x9e0c, MODEL);
+  cpu.setU32(EXTERNS.rf_tree_drawer, DRAWER);
+  let wait = 0;
+  cpu.native.set(EXTERNS.rf_tree_viewer, () => {
+    assert.equal(cpu.u8(OBJECT + 0x2c), 0, "not with a model loading");
+    viewer.away++;
+    cpu.setU8(OBJECT + 0x2b, 1);
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_tree_view, () => {
+    assert.equal(arg(0), OBJECT);
+    assert.equal(cpu.u32(OBJECT + 0x4c) & 0x10, 0, "the viewer's shown for weapons, not skills");
+    const at = cpu.u32(OBJECT + 0x10) + cpu.u32(OBJECT + 0x40) * 16;
+    const weapon: [number, number] = [cpu.u8(at + 0xa), cpu.u16(at + 0xc)];
+    if (cpu.u8(OBJECT + 0x2c) === 1) {
+      viewer.loaded.push(weapon);
+      cpu.setU8(OBJECT + 0x2c, 2);
+      wait = 2;
+    } else if (cpu.u8(OBJECT + 0x2c) === 2) {
+      assert.deepEqual(weapon, viewer.loaded.at(-1), "the same weapon until it's loaded");
+      if (--wait) return 0;
+      cpu.setU8(OBJECT + 0x2b, 0);
+      cpu.setU8(OBJECT + 0x2c, 0);
+    } else if (!cpu.u8(OBJECT + 0x2b)) {
+      viewer.turned++;
+    }
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_tree_queue, () => {
+    assert.deepEqual([0, 1, 2, 3].map(arg), [DRAWER, 16, MODEL, 1]);
+    viewer.shown++;
+    return 1;
+  });
   cpu.native.set(EXTERNS.rf_tree_choose, () => {
     if (cpu.u8(OBJECT + 0x25) !== 1) return 0;
     const slot = SAVE + 0x548 + cpu.u32(OBJECT + 0x1c) * 12;
@@ -716,9 +765,13 @@ export function smithy(
     made,
     /** The box slots they went to. */
     madeIn,
+    /** What the weapon viewer did: the models it loaded, and how often it was put away, turned and drawn. */
+    viewer,
     /** The menus' fields (the task's state and the viewer's aside). */
     menu: () =>
-      Array.from({ length: 0x52 - 8 }, (_, k) => (k + 8 === 0x20 ? 0 : cpu.u8(OBJECT + 8 + k))),
+      Array.from({ length: 0x52 - 8 }, (_, k) =>
+        [0x20, 0x2b, 0x2c].includes(k + 8) ? 0 : cpu.u8(OBJECT + 8 + k),
+      ),
     /** A frame of the smithy: the town's call of its task with `pressed` newly pressed. */
     frame(pressed = 0) {
       buttons = pressed;

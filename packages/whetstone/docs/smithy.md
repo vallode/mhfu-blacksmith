@@ -114,6 +114,11 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   description (with the shelling level), then the shots a Bowgun loads, or a
   Bow's charges and its coatings. Up and down go on to the next weapon,
   L and R change the class, × makes the weapon, and □ or ○ closes the info.
+- SELECT in the info shows the weapon itself, turning, as SELECT on the Create
+  screen does, with its name, attack and what it takes above it; SELECT again
+  goes back to the info. It loads once the cursor has rested on a weapon for 8
+  frames. The shards have none. (Outside the info SELECT is New gear's and the
+  wishlist's filter.)
 - × on a weapon the hunter can make opens the smithy's own "make this?",
   with the weapon's stats beside the one it improves from (or the one the
   hunter carries). Yes makes it and asks whether to equip it, as from the
@@ -124,7 +129,8 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   equipment box is full, when the hunter has what it takes but the game
   holds the weapon back (G rank's), or when it's to be improved from a weapon
   that isn't in the box ("Needs" and that weapon's name), as its pips and
-  zenny can be all there without it.
+  zenny can be all there without it. It names a weapon that improves into it
+  itself, which may not be the row it's under, or be in the tree at all.
 - A Light or Heavy Bowgun in the box has no improvements to go to: they're
   levelled up and fitted with parts. × on it makes another when the hunter
   can, and else opens the smithy's own Improve list for that bowgun, as × on
@@ -167,6 +173,15 @@ item, amount)` (0x088380B4).
 - The card works out a weapon's affinity (EU 0x088226F0) with the hunter
   holding it: `keen(hud, hunter)` (0x08822990) is 1 when there's one to show,
   `special(hunter, 8)` (0x088DA398) the affinity, skills included.
+- The weapon viewer is `view(object)` (EU 0x09A85510), each frame on the
+  weapon under the list's cursor: `+0x2C` 1 asks for its model, 2 waits for it
+  and makes it, and then `+0x2B` is 0 and each call turns it. The model
+  (`+0x9E0C`) is queued for drawing with `queue(drawer, 16, model, 1)` (EU
+  0x0884C9B8); its place (by class) and its clip (12, 108 to 227, 251) are the
+  game's own, so the preview has the Create screen's windows (8, 24, 224 x 80
+  and 8, 104, 224 x 152), kept in the middle with HUD width. The tree hands it a
+  list of one weapon. The game takes no buttons while a model loads; the tree
+  keeps only × and ○ until then.
 - The menus read newly pressed buttons with `trigger(pad)` and play sounds
   with `sfx(town, n)` (0 confirm, 1 cursor, 3 back). The HUD object is a
   global the menu's drawing loads.
