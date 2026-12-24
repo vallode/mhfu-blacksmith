@@ -165,6 +165,12 @@ const QUEST: Row[] = [
   ["fight-pact", "fight-intro", "wait:20"],
   ["fight", "fight-pact", "down cross:4"],
   ["fight-hit", "fight", "triangle:0.5 strike wait:0.2"],
+  // Attack and defense from seeds, a Cool Drink, stamina juice in its last seconds and an attack song.
+  [
+    "fight-buffs",
+    "fight",
+    "hunter:980=0a00181528001815 hunter:1572=100e0000100e hunter:1698=100e wait:0.3 hunter:982=a80c hunter:986=4605 hunter:1572=8c0a0000b400 hunter:1698=0807 wait:0.3",
+  ],
   ["fight-end", "fight", "triangle:0.5 weaken strike wait:4"],
   ["fight-carving", "fight-end", "wait:12"],
   ["quest-end", "fight-carving", "start:1"],
