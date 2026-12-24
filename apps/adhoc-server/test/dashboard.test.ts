@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import vm from "node:vm";
 import { DASHBOARD_HTML } from "../src/dashboard.js";
 import { parseLine } from "../src/history.js";
 import { LOOK, SPRITES, themeTokens, utilityImage } from "../src/look.js";
@@ -51,6 +52,277 @@ test("every token, frame and sprite the dashboard names is in its look", () => {
   }
   assert.match(LOOK, /^@font-face\{font-family:"BIZ UDGothic";[^}]*url\("data:font\/woff2;base64,/);
   assert.match(LOOK, /--image-card-frame-teal:url\("data:image\/png;base64,/);
+});
+
+test("connecting skeletons fill every dynamic slot before data arrives and clear on hello", () => {
+  for (const id of [
+    "tab-hunters-n",
+    "release",
+    "uptime",
+    "hunters",
+    "peak",
+    "t-village",
+    "t-halls",
+    "t-conns",
+    "t-conns-sub",
+    "t-logins",
+    "t-logins-sub",
+    "t-errors",
+    "t-errors-sub",
+    "t-cpu",
+    "t-cpu-sub",
+    "t-mem",
+    "t-lag",
+    "t-lag-sub",
+    "t-in",
+    "t-in-sub",
+    "t-out",
+    "t-out-sub",
+    "t-pdp",
+    "clients-count",
+    "places-count",
+    "log-count",
+  ]) {
+    assert.match(
+      DASHBOARD_HTML,
+      new RegExp(`id="${id}"[^>]*><span class="skel"`),
+      `#${id} should start with a skeleton placeholder`,
+    );
+  }
+
+  const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
+  assert.ok(script);
+
+  type El = {
+    id: string;
+    className: string;
+    textContent: string;
+    hidden: boolean;
+    tabIndex: number;
+    clientWidth: number;
+    clientHeight: number;
+    offsetWidth: number;
+    scrollTop: number;
+    scrollHeight: number;
+    checked: boolean;
+    value: string;
+    dataset: Record<string, string>;
+    style: Record<string, string>;
+    children: El[];
+    lastChild: { textContent: string };
+    classList: {
+      add: (...c: string[]) => void;
+      remove: (...c: string[]) => void;
+      toggle: (c: string, force?: boolean) => void;
+      has: (c: string) => boolean;
+    };
+    setAttribute: (k: string, v: string) => void;
+    addEventListener: () => void;
+    appendChild: (c: El) => El;
+    querySelector: (s: string) => El | null;
+    getBoundingClientRect: () => { left: number };
+    focus: () => void;
+    _innerHTML: string;
+    innerHTML: string;
+  };
+
+  const byId = new Map<string, El>();
+  function makeEl(id = "", initialClass = "", initialHtml = ""): El {
+    const classes = new Set(initialClass.split(/\s+/).filter(Boolean));
+    const el: El = {
+      id,
+      get className() {
+        return [...classes].join(" ");
+      },
+      set className(v: string) {
+        classes.clear();
+        for (const c of v.split(/\s+/).filter(Boolean)) classes.add(c);
+      },
+      textContent: "",
+      hidden: false,
+      tabIndex: 0,
+      clientWidth: 320,
+      clientHeight: 180,
+      offsetWidth: 80,
+      scrollTop: 0,
+      scrollHeight: 100,
+      checked: false,
+      value: "",
+      dataset: { range: "recent" },
+      style: {},
+      children: [],
+      lastChild: { textContent: "" },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, force) => {
+          if (force === undefined) {
+            if (classes.has(c)) classes.delete(c);
+            else classes.add(c);
+          } else if (force) classes.add(c);
+          else classes.delete(c);
+        },
+        has: (c) => classes.has(c),
+      },
+      setAttribute: () => {},
+      addEventListener: () => {},
+      appendChild: (c) => {
+        el.children.push(c);
+        return c;
+      },
+      querySelector: (sel) => {
+        if (sel === ".hover") return null;
+        const name = sel.replace(/^\./, "");
+        return (
+          el.children.find((c) => c.classList.has(name)) ??
+          el.children.flatMap((c) => c.children).find((c) => c.classList.has(name)) ??
+          null
+        );
+      },
+      getBoundingClientRect: () => ({ left: 0 }),
+      focus: () => {},
+      _innerHTML: initialHtml,
+      get innerHTML() {
+        return el._innerHTML;
+      },
+      set innerHTML(v: string) {
+        el._innerHTML = v;
+        if (id === "charts" || v.includes('class="plot"')) {
+          // Build the chart card sub-elements expected by CHARTS.forEach.
+          const plot = makeEl("", "plot");
+          plot.appendChild(makeEl("", "svg"));
+          plot.appendChild(makeEl("", "tip"));
+          el.children = [makeEl("", "chart-head"), makeEl("", "legend"), plot];
+        }
+      },
+    };
+    if (id) byId.set(id, el);
+    return el;
+  }
+
+  for (const m of DASHBOARD_HTML.matchAll(/<(\w+)[^>]*\bid="([^"]+)"([^>]*)>/g)) {
+    const cls = /class="([^"]+)"/.exec(m[0])?.[1] ?? "";
+    makeEl(m[2]!, cls, `<span class="skel"></span>`);
+  }
+  byId.get("log-follow")!.checked = true;
+
+  const listeners = new Map<string, (e: { data: string }) => void>();
+  let source!: { onerror?: () => void };
+
+  const winListeners = new Map<string, () => void>();
+  const context: Record<string, unknown> = {
+    window: {},
+    document: {
+      documentElement: {},
+      title: "",
+      getElementById: (id: string) => byId.get(id) ?? makeEl(id),
+      createElement: () => makeEl(),
+      querySelectorAll: () => [],
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => "#ffffff" }),
+    location: { hash: "#log" },
+    addEventListener: (name: string, fn: () => void) => winListeners.set(name, fn),
+    requestAnimationFrame: (fn: () => void) => fn(),
+    setTimeout,
+    clearTimeout,
+    EventSource: function () {
+      const es = {
+        addEventListener: (name: string, fn: (e: { data: string }) => void) => {
+          listeners.set(name, fn);
+        },
+        onerror: undefined as (() => void) | undefined,
+      };
+      source = es;
+      return es;
+    },
+  };
+  vm.runInNewContext(script, context);
+
+  // Connecting on #log preserves the log skeleton rather than "Nothing logged yet."
+  assert.match(byId.get("log")!.innerHTML, /class="skel"/);
+  // Switching to #overview while still connecting draws skeleton charts and legends.
+  (context.location as { hash: string }).hash = "#overview";
+  winListeners.get("hashchange")!();
+  const charts = byId.get("charts")!;
+  assert.equal(charts.children.length, 6);
+  for (const card of charts.children) {
+    const plot = card.querySelector(".plot")!;
+    assert.equal(plot.classList.has("loading"), true);
+    assert.match(plot.querySelector(".svg")!.innerHTML, /class="skel-anim"/);
+    assert.match(card.querySelector(".legend")!.innerHTML, /class="skel"/);
+  }
+  assert.match(byId.get("clients")!.innerHTML, /<table[^>]*>[\s\S]*class="skel"/);
+  assert.match(byId.get("places")!.innerHTML, /<table[^>]*>[\s\S]*class="skel"/);
+
+  // First hello event clears skeletons and populates live views.
+  const now = Date.now();
+  const sample = {
+    at: now,
+    hunters: 3,
+    village: 2,
+    halls: 1,
+    connections: 4,
+    msgsIn: 10,
+    bytesIn: 512,
+    bytesOut: 1024,
+    pdpIn: 2,
+    refused: 0,
+    cpu: 0.12,
+    rss: 5e7,
+    lag: 3,
+    errors: 0,
+    logins: 1,
+    logouts: 0,
+  };
+  listeners.get("hello")!({
+    data: JSON.stringify({
+      release: "abc1234",
+      startedAt: now - 60_000,
+      everyMs: 1000,
+      recent: [sample],
+      minutes: [],
+      hours: [],
+      live: {
+        users: 1,
+        halls: ["ULUS10391/MHP2Q000"],
+        groups: [{ name: "ULUS10391/MHP2Q000", members: 1 }],
+        clients: {
+          "0200000000aa": {
+            name: "Aly",
+            group: "MHP2Q000",
+            since: now - 10_000,
+            bytesIn: 100,
+            bytesOut: 200,
+            conns: 1,
+            logins: 1,
+            loginsHour: 1,
+            heardAt: now,
+          },
+        },
+      },
+      log: [{ at: now, level: "info", text: "booted" }],
+    }),
+  });
+
+  assert.equal(byId.get("hunters")!.textContent, "3");
+  assert.match(byId.get("peak")!.textContent, /Most at once:/);
+  assert.equal(byId.get("tab-hunters-n")!.textContent, "1");
+  assert.equal(byId.get("release")!.textContent, "release abc1234");
+  assert.doesNotMatch(byId.get("clients")!.innerHTML, /class="skel"/);
+  assert.doesNotMatch(byId.get("places")!.innerHTML, /class="skel"/);
+  assert.doesNotMatch(byId.get("log")!.innerHTML, /class="skel"/);
+  for (const card of charts.children) {
+    assert.equal(card.querySelector(".plot")!.classList.has("loading"), false);
+    assert.doesNotMatch(card.querySelector(".svg")!.innerHTML, /class="skel-anim"/);
+    assert.doesNotMatch(card.querySelector(".legend")!.innerHTML, /class="skel"/);
+  }
+
+  // Reconnecting after data arrived keeps live charts instead of reverting to skeletons.
+  source.onerror!();
+  assert.equal(byId.get("live")!.lastChild.textContent, "Reconnecting");
+  for (const card of charts.children) {
+    assert.equal(card.querySelector(".plot")!.classList.has("loading"), false);
+  }
 });
 
 function get(port: number, path: string): Promise<{ status: number; type?: string; body: string }> {

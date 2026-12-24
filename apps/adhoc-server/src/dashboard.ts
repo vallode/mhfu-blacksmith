@@ -56,6 +56,13 @@ h1,h2,h3{margin:0;font-weight:normal}
 .live i{width:.9rem;height:.9rem;background:var(--color-positive);box-shadow:.2rem .2rem 0 #000}
 .live.off i{width:1.6rem;height:2rem;background:var(--sprite-loading) center/contain no-repeat;box-shadow:none;image-rendering:pixelated}
 
+/* Skeleton loading: pixel bars matching the text line-height so connecting causes no layout shift. */
+.skel,.skel-anim{animation:skel 1s ease-in-out infinite alternate}
+.skel{display:inline-block;vertical-align:baseline;height:.72em;max-width:100%;background:rgb(255 255 255 / .12)}
+@keyframes skel{from{opacity:.45}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.skel,.skel-anim{animation:none;opacity:.75}}
+.plot.loading{cursor:default}
+
 /* Choices as the game's menus: the chosen one gold, after the game's cursor (which points left as drawn). */
 .tabs{display:flex;gap:.4rem 2.6rem}
 .ranges{margin-left:auto;display:flex;gap:.4rem 1.6rem;font-size:var(--text-fine)}
@@ -196,12 +203,12 @@ tbody tr.who{cursor:pointer}
 <header class="masthead">
   <nav class="tabs" role="tablist" aria-label="Pages">
     <button type="button" role="tab" id="tab-overview" aria-controls="page-overview" aria-selected="true">Overview</button>
-    <button type="button" role="tab" id="tab-hunters" aria-controls="page-hunters" aria-selected="false" tabindex="-1">Hunters <b id="tab-hunters-n"></b></button>
+    <button type="button" role="tab" id="tab-hunters" aria-controls="page-hunters" aria-selected="false" tabindex="-1">Hunters <b id="tab-hunters-n"><span class="skel" style="width:1.4rem" aria-hidden="true"></span></b></button>
     <button type="button" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1">Log <b class="bad" id="tab-log-n" title="Errors in the last 10 minutes"></b></button>
   </nav>
   <div class="meta">
-    <span id="release"></span>
-    <span id="uptime"></span>
+    <span id="release"><span class="skel" style="width:13.5rem" aria-hidden="true"></span></span>
+    <span id="uptime"><span class="skel" style="width:8.5rem" aria-hidden="true"></span></span>
     <span class="live off" id="live"><i></i><span>Connecting</span></span>
   </div>
 </header>
@@ -215,24 +222,24 @@ tbody tr.who{cursor:pointer}
   <section class="panel side" aria-label="Now">
     <div class="hero">
       <div class="label">Hunters online</div>
-      <div class="value" id="hunters">–</div>
-      <div class="sub peak" id="peak"></div>
+      <div class="value" id="hunters"><span class="skel" style="width:9rem" aria-hidden="true"></span></div>
+      <div class="sub peak" id="peak"><span class="skel" style="width:32rem" aria-hidden="true"></span></div>
     </div>
     <div class="where">
-      <div><b id="t-village">–</b><span>Pokke Village</span></div>
-      <div><b id="t-halls">–</b><span id="t-halls-sub">Gathering Halls</span></div>
+      <div><b id="t-village"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span>Pokke Village</span></div>
+      <div><b id="t-halls"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span id="t-halls-sub">Gathering Halls</span></div>
     </div>
     <div class="fill">
       <ul class="stats">
-        <li><span class="name">Connections</span><b id="t-conns">–</b><span class="sub" id="t-conns-sub"></span></li>
-        <li><span class="name">Logins, last hour</span><b id="t-logins">–</b><span class="sub" id="t-logins-sub"></span></li>
-        <li id="row-errors"><span class="name">Errors, 24 hours</span><b id="t-errors">–</b><span class="sub" id="t-errors-sub"></span></li>
-        <li><span class="name">CPU, of one core</span><b id="t-cpu">–</b><span class="sub" id="t-cpu-sub"></span></li>
-        <li><span class="name">Memory</span><b id="t-mem">–</b><span class="sub">resident</span></li>
-        <li><span class="name">Event loop delay</span><b id="t-lag">–</b><span class="sub" id="t-lag-sub"></span></li>
-        <li><span class="name">Traffic in</span><b id="t-in">–</b><span class="sub" id="t-in-sub"></span></li>
-        <li><span class="name">Traffic out</span><b id="t-out">–</b><span class="sub" id="t-out-sub"></span></li>
-        <li><span class="name">Datagrams relayed</span><b id="t-pdp">–</b><span class="sub">PDP in, per second</span></li>
+        <li><span class="name">Connections</span><b id="t-conns"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-conns-sub"><span class="skel" style="width:22rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Logins, last hour</span><b id="t-logins"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-logins-sub"><span class="skel" style="width:10rem" aria-hidden="true"></span></span></li>
+        <li id="row-errors"><span class="name">Errors, 24 hours</span><b id="t-errors"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-errors-sub"><span class="skel" style="width:15rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">CPU, of one core</span><b id="t-cpu"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-cpu-sub"><span class="skel" style="width:18rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Memory</span><b id="t-mem"><span class="skel" style="width:6.4rem" aria-hidden="true"></span></b><span class="sub">resident</span></li>
+        <li><span class="name">Event loop delay</span><b id="t-lag"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-lag-sub"><span class="skel" style="width:19rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Traffic in</span><b id="t-in"><span class="skel" style="width:6.8rem" aria-hidden="true"></span></b><span class="sub" id="t-in-sub"><span class="skel" style="width:16rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Traffic out</span><b id="t-out"><span class="skel" style="width:6.8rem" aria-hidden="true"></span></b><span class="sub" id="t-out-sub"><span class="skel" style="width:19rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Datagrams relayed</span><b id="t-pdp"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub">PDP in, per second</span></li>
       </ul>
     </div>
   </section>
@@ -253,18 +260,18 @@ tbody tr.who{cursor:pointer}
 
 <main class="page" id="page-hunters" role="tabpanel" aria-labelledby="tab-hunters" hidden>
   <section class="panel hunters" aria-label="Hunters">
-    <div class="head"><span class="icon" style="--icon:var(--sprite-helmet);--tint:var(--color-gem-pink)" aria-hidden="true"></span><h2>Hunters</h2><span class="aside" id="clients-count"></span></div>
+    <div class="head"><span class="icon" style="--icon:var(--sprite-helmet);--tint:var(--color-gem-pink)" aria-hidden="true"></span><h2>Hunters</h2><span class="aside" id="clients-count"><span class="skel" style="width:7rem" aria-hidden="true"></span></span></div>
     <div class="fill" id="clients"></div>
   </section>
   <section class="panel places" aria-label="Places">
-    <div class="head"><span class="icon" style="--icon:var(--sprite-ticket);--tint:var(--color-gem-green)" aria-hidden="true"></span><h2>Places</h2><span class="aside" id="places-count"></span></div>
+    <div class="head"><span class="icon" style="--icon:var(--sprite-ticket);--tint:var(--color-gem-green)" aria-hidden="true"></span><h2>Places</h2><span class="aside" id="places-count"><span class="skel" style="width:6rem" aria-hidden="true"></span></span></div>
     <div class="fill" id="places"></div>
   </section>
 </main>
 
 <main class="page" id="page-log" role="tabpanel" aria-labelledby="tab-log" hidden>
   <section class="panel logs" aria-label="Log">
-    <div class="head"><span class="icon" style="--icon:var(--sprite-note);--tint:var(--color-gem-slate)" aria-hidden="true"></span><h2>Log</h2><span class="aside" id="log-count"></span></div>
+    <div class="head"><span class="icon" style="--icon:var(--sprite-note);--tint:var(--color-gem-slate)" aria-hidden="true"></span><h2>Log</h2><span class="aside" id="log-count"><span class="skel" style="width:7rem" aria-hidden="true"></span></span></div>
     <div class="logbar">
       <input type="search" id="log-q" placeholder="Find words or a MAC (click a hunter)" aria-label="Find in the log">
       <label><input type="checkbox" id="log-bad"> Warnings and errors only</label>
@@ -371,11 +378,19 @@ tbody tr.who{cursor:pointer}
       series: [{ k: "lag", label: "Delay", c: "--color-gem-yellow" }] }
   ];
   var root = document.getElementById("charts");
-  CHARTS.forEach(function (ch) {
+  function skelBar(w, extra) { return "<span class=\"skel\" style=\"width:" + w + (extra ? ";" + extra : "") + "\" aria-hidden=\"true\"></span>"; }
+  function legendSkeleton(ch) {
+    return ch.series.map(function (se) {
+      return "<span><span class=\"key\" style=\"background:var(" + se.c + ")\"></span>" +
+        (ch.series.length > 1 ? se.label + " " : "") + "<b>" + skelBar("3.2rem") + "</b></span>";
+    }).join("");
+  }
+  CHARTS.forEach(function (ch, idx) {
+    ch.idx = idx;
     var card = document.createElement("div");
     card.className = "chart";
     card.innerHTML = "<div class=\"chart-head\" title=\"" + esc(ch.sub) + "\"><h3>" + ch.title + "</h3>" +
-      "<div class=\"legend\"></div></div><div class=\"plot\"><div class=\"svg\"></div><div class=\"tip\"></div></div>";
+      "<div class=\"legend\">" + legendSkeleton(ch) + "</div></div><div class=\"plot\"><div class=\"svg\"></div><div class=\"tip\"></div></div>";
     root.appendChild(card);
     ch.plot = card.querySelector(".plot");
     ch.svg = card.querySelector(".svg");
@@ -399,10 +414,45 @@ tbody tr.who{cursor:pointer}
     return isInt ? Math.max(1, Math.round(step)) : step;
   }
   var TIME_STEPS = [60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 10800e3, 21600e3, 43200e3, 86400e3, 172800e3, 432000e3];
+  var SKEL_WAVE = [0.28, 0.36, 0.31, 0.48, 0.44, 0.62, 0.55, 0.39, 0.46, 0.68, 0.58, 0.42];
+
+  function drawChartSkeleton(ch, w, h, m, pw, ph) {
+    var rule = color("--rule"), hr = color("--color-hr"), lines = ph < 90 ? 2 : ph < 150 ? 3 : 4;
+    var out = [], anim = [];
+    for (var i = 0; i <= lines; i++) {
+      var yy = Math.round(m.t + ph - i / lines * ph) + 0.5;
+      out.push("<line x1=\"" + m.l + "\" x2=\"" + (w - m.r) + "\" y1=\"" + yy + "\" y2=\"" + yy + "\" stroke=\"" + (i === 0 ? hr : rule) + "\"" + (i === 0 ? " stroke-width=\"2\"" : "") + "/>");
+      anim.push("<rect x=\"14\" y=\"" + Math.round(yy - 5) + "\" width=\"36\" height=\"10\" fill=\"rgb(255 255 255 / .12)\"/>");
+    }
+    var ticks = pw < 260 ? 3 : 5;
+    for (var j = 0; j < ticks; j++) {
+      var tx = Math.max(m.l, Math.min(w - m.r - 38, Math.round(m.l + (j + 0.5) / ticks * pw - 19)));
+      anim.push("<rect x=\"" + tx + "\" y=\"" + (h - 14) + "\" width=\"38\" height=\"10\" fill=\"rgb(255 255 255 / .12)\"/>");
+    }
+    var pts = SKEL_WAVE.map(function (_, k) {
+      var val = SKEL_WAVE[(k + ch.idx * 2) % SKEL_WAVE.length];
+      return [(m.l + k / (SKEL_WAVE.length - 1) * pw).toFixed(1), (m.t + ph - val * ph).toFixed(1)];
+    });
+    var path = pts.map(function (p, k) { return (k ? "L" : "M") + p[0] + " " + p[1]; }).join("");
+    var area = "M" + pts[0][0] + " " + (m.t + ph) + pts.map(function (p) { return "L" + p[0] + " " + p[1]; }).join("") + "L" + pts[pts.length - 1][0] + " " + (m.t + ph) + "Z";
+    anim.push("<path d=\"" + area + "\" fill=\"rgb(255 255 255 / .06)\"/>");
+    anim.push("<path d=\"" + path + "\" fill=\"none\" stroke=\"rgb(255 255 255 / .16)\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>");
+    out.push("<g class=\"skel-anim\">" + anim.join("") + "</g>");
+    ch.svg.innerHTML = "<svg viewBox=\"0 0 " + w + " " + h + "\" aria-hidden=\"true\">" + out.join("") + "</svg>";
+  }
 
   function draw(ch) {
-    var d = data(), list = d.list;
     var w = ch.plot.clientWidth, h = ch.plot.clientHeight, m = { l: 58, r: 8, t: 8, b: 24 };
+    if (!state.startedAt) {
+      ch.legend.innerHTML = legendSkeleton(ch);
+      ch.plot.classList.add("loading");
+      ch.geo = null;
+      ch.tip.style.display = "none";
+      if (w - m.l - m.r > 0 && h - m.t - m.b > 0) drawChartSkeleton(ch, w, h, m, w - m.l - m.r, h - m.t - m.b);
+      return;
+    }
+    ch.plot.classList.remove("loading");
+    var d = data(), list = d.list;
     if (!w || !h) return;
     var pw = w - m.l - m.r, ph = h - m.t - m.b;
     var end = list.length ? list[list.length - 1].at : Date.now(), start = end - d.span;
@@ -622,8 +672,18 @@ tbody tr.who{cursor:pointer}
     var d = new Date(t);
     return (d.toDateString() === new Date().toDateString() ? "" : day(t) + " ") + clock(t, true);
   }
+  function logSkeleton() {
+    var widths = ["58%", "74%", "46%", "66%", "52%", "78%", "61%", "49%", "71%", "55%"];
+    return widths.map(function (w) {
+      return "<div aria-hidden=\"true\"><time>" + skelBar("6.5rem") + "</time>" + skelBar(w, "max-width:calc(100% - 8rem)") + "</div>";
+    }).join("");
+  }
   function drawLog() {
     logState.queued = false;
+    if (!state.startedAt && !logState.found) {
+      logEl.innerHTML = logSkeleton();
+      return;
+    }
     var lines = logState.found || logState.all;
     logEl.innerHTML = lines.length ? lines.map(function (l) {
       return "<div class=\"" + l.level + "\"><time>" + logTime(l.at) + "</time>" + esc(l.text) + "</div>";
@@ -716,6 +776,22 @@ tbody tr.who{cursor:pointer}
       drawCharts();
     });
   });
+  function renderConnecting() {
+    var clientRows = ["10rem", "13rem", "8rem", "12rem", "9rem"].map(function (w, i) {
+      var pw = ["11rem", "9rem", "13rem", "10rem", "11rem"][i];
+      return "<tr><td>" + skelBar(w) + "<span class=\"mono sub\">" + skelBar("14rem") + "</span></td><td>" +
+        skelBar(pw) + "</td><td>" + skelBar("5rem") + "</td><td class=\"n\">" + skelBar("6rem") +
+        "<span class=\"sub\">" + skelBar("5rem") + "</span></td><td class=\"n\">" + skelBar("6rem") +
+        "<span class=\"sub\">" + skelBar("5rem") + "</span></td><td class=\"n\">" + skelBar("2rem") + "</td></tr>";
+    }).join("");
+    document.getElementById("clients").innerHTML = "<table aria-hidden=\"true\"><thead><tr><th>Name</th><th>Place</th><th>Online</th><th class=\"n\">In</th><th class=\"n\">Out</th><th class=\"n\">Conns</th></tr></thead><tbody>" + clientRows + "</tbody></table>";
+    var placeRows = ["11rem", "13rem", "10rem", "12rem"].map(function (w) {
+      return "<tr><td>" + skelBar(w) + "</td><td class=\"mono\">" + skelBar("8rem") + "</td><td class=\"n\">" + skelBar("2rem") + "</td></tr>";
+    }).join("");
+    document.getElementById("places").innerHTML = "<table aria-hidden=\"true\"><thead><tr><th>Place</th><th>Game</th><th class=\"n\">Hunters</th></tr></thead><tbody>" + placeRows + "</tbody></table>";
+    logEl.innerHTML = logSkeleton();
+  }
+  renderConnecting();
   // The charts follow their boxes, which the grid sizes.
   if (window.ResizeObserver) new ResizeObserver(drawCharts).observe(root);
   else addEventListener("resize", drawCharts);
