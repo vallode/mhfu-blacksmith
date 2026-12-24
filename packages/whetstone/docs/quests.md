@@ -169,6 +169,32 @@ same code elsewhere, found by its words):
   so that counts too. The finder checks the game's list holds the 11 IDs
   the blob's table does, in its order.
 
+## Download quests
+
+`quests.downloads` (on; `src/patches/dlc-quests.ts`, `blob/dlc-quests.c`):
+the quests the game once offered as downloads are on the disc, as
+FUComplete has them, so no save needs them. The Gathering Hall's Event Quest
+board lists all 38 Event Quests, easiest first, after any the save has
+downloaded (never one twice); the Training School's Challenge Quests (under
+Group Training) lists the 14. The ten only Japan got are there too, with
+the English text mhfu-extract's data has for them.
+
+- **The files** are `src/dlc-quests-data.ts`, written by
+  `scripts/dlc-quests.ts` from the archive mhfu-extract reads
+  (mhfu-extract's README, "Downloadable quests"). EU and US discs get the
+  English set (223 KB), JP the Japanese one (170 KB). They're kept in the
+  [town bank](code-loader.md#the-town-bank), which is also read in when the
+  Training School loads, as a challenge goes back to it.
+- **The boards** (EU addresses) each get download slot `n`'s quest from a
+  `slot_get(menu, n)` of their own: `lobby_task`'s (0x09A88370) for the
+  hall, `arcade_task`'s (0x09A6E1B8) for the Training School. Hook 8 takes
+  their calls, and the loops that stop at the save's six count to 44 in the
+  hall and 14 in the Training School, whose list keeps no more. The hall's
+  list has room for 99. The Training School computes each quest's file from
+  the slot's number as it lists it, so that store is dropped and the blob
+  makes it.
+- **FUComplete** discs list their own already and are left as they are.
+
 ## Endless hunts
 
 `quests.endless` adds an endless hunt to the Guild's boards for each rank:

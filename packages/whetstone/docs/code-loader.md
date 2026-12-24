@@ -108,9 +108,10 @@ its base plus its header's code, data and zeroed sizes (`+0xC`, `+0x10`,
 `+0x14`). From there, on a 64-byte line, to `game_sub` is the bank's room:
 1,004,736 bytes on EU and US (0x09B23B40 to 0x09C19000), 1,006,272 on JP and
 FUC (0x09B1E7C0 to 0x09C14280). Nothing in the town touches it; a quest's
-overlay loads over it. With the defaults 709,968 bytes of it are used (EU,
-2026-12-23), 287 KB under its room: the village ghosts' meshes, equipment table
-and buffers (about 517 KB), and [the town's features](#features-whole-in-the-bank).
+overlay loads over it. With the defaults the village ghosts' meshes, equipment
+table and buffers (about 517 KB), [the town's features](#features-whole-in-the-bank)
+and the [download quests](quests.md#download-quests) (223 KB, all from the
+file) use it.
 
 How it's made (`src/blob/link.ts`, `src/patches/town-bank.ts`):
 

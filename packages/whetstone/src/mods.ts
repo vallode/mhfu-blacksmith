@@ -107,6 +107,7 @@ import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
+import { dlcQuests } from "./patches/dlc-quests.js";
 import { eventQuests } from "./patches/event-quests.js";
 import { swarm } from "./patches/swarm.js";
 import { wardrobe } from "./patches/wardrobe.js";
@@ -425,6 +426,7 @@ export const MENU_FEATURES = {
     hunterMarks,
     signalBars,
     eventQuests,
+    dlcQuests,
     swarm,
     buttonIconsFeature,
     lastPlayed,
@@ -577,6 +579,8 @@ export const CALL_ORDER = [
   soundLevels,
   // buff-timers.c knows its calls by their sites.
   buffTimers,
+  // dlc-quests.c knows its calls by their sites.
+  dlcQuests,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

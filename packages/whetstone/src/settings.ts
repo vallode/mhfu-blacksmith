@@ -1158,6 +1158,18 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "quests.downloads",
+    section: "Challenge quests",
+    label: "Download quests",
+    help: "The quests the game once offered as downloads are on the disc: 38 Event Quests on the Gathering Hall's Event Quest board and 14 Challenge Quests at the Training School. FUComplete discs have them already.",
+    points: [
+      "The Japan-only ones too, with English text",
+      "Ones your save downloaded are still listed",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "online.eventQuests",
     section: "Online",
     label: "Event quests from the server",

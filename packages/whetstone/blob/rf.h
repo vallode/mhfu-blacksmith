@@ -745,6 +745,12 @@ struct rf_save_more *rf_save_more(void);
 #define RF_TOWN_END _Pragma("clang section bss=\"\"")
 int rf_town_ready(void);
 /*
+ * As rf_town_ready(), but also while the Training School (arcade_task.ovl) is
+ * loaded on a disc with the bundled quests: for data it reads too.
+ */
+int rf_town_held(void);
+
+/*
  * The features only the town has go in the bank whole, code and all: those in
  * TOWN_OBJECTS (src/patches/town-bank.ts). Their init runs again each time
  * the town loads, with everything of theirs fresh from the file, and their
