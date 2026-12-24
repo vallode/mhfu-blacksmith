@@ -321,14 +321,17 @@ test("online the window stops the game too, with the pause byte, as the game's o
 
 test("online, the game isn't stopped while a hunter on the quest is out of the vote", () => {
   const d = online();
+  const pactOpen = () => d.q.cpu.call(d.q.symbol("rf_pact_open"), []) >>> 0;
   hunters(d.q, 3);
   begin(d);
+  assert.equal(pactOpen(), 0, "waiting for the vote: window not open yet");
   d.q.cpu.setU32(QUEST + 0x10, 80000);
   d.state(Phase.Voting, { host: 1 }); // two voters, three hunters
   d.q.frame();
   d.q.frame();
   assert.equal(offers(d.q.frame()).length, 3);
   assert.equal(d.q.cpu.u8(PAUSE), 0, "the third plays on, so the others do too");
+  assert.equal(pactOpen(), 1, "rf_pact_open is still 1 while choosing pacts unpaused");
   // Not stopped, the clock runs: the others play.
   d.q.cpu.setU32(QUEST + 0x10, 79990);
   d.q.frame();
@@ -351,6 +354,13 @@ test("online, the game isn't stopped while a hunter on the quest is out of the v
   d.q.frame();
   assert.equal(d.q.cpu.u8(PAUSE), 0);
   assert.equal(offers(d.q.frame()).length, 3, "the window stays");
+  assert.equal(pactOpen(), 1);
+  // Decided with a pact taken: rf_pact_open stays 1 until the sealing finishes closing.
+  d.state(Phase.Decided, { taken: 0b001, host: 1 });
+  d.q.frame();
+  assert.equal(pactOpen(), 1, "still 1 while the sealed cards show");
+  closeWindow(d.q);
+  assert.equal(pactOpen(), 0, "0 once the pact window has closed");
 });
 
 test("online, without pause's sound calls the game isn't stopped", () => {

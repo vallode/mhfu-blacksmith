@@ -113,14 +113,18 @@ static void monster_hud_loaded(u8 *arg) {
 
 /*
  * Every quest frame: a new quest's clock jumped up, and the frame it is on.
- * Paused (the Hunter's Pact's window too), the map is hidden, so those don't count.
+ * Paused or while the Hunter's Pact window is open (including online when
+ * another hunter isn't in the vote and the game doesn't pause), the map is
+ * hidden or the hunter is choosing, so those frames don't count.
  */
 static void monster_hud_frame(u8 *hud) {
   if (!hud) return;
   const s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   if (time > last_time) quest_frame = 0;
   last_time = time;
-  if (quest_frame < SIGHTING_FRAMES && rf_played(save)) quest_frame++;
+  if (quest_frame < SIGHTING_FRAMES && rf_played(save) && !(rf_pact_open && rf_pact_open())) {
+    quest_frame++;
+  }
 }
 
 static void monster_hud_init(void) {
