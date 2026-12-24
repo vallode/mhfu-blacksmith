@@ -65,21 +65,25 @@ export function checkedMessage(
     }
     // Newer than this page: a tab left open from before a release. A version
     // that's older but not in the list (a preview or local build) is updated
-    // as usual, with no saves warning, since its releases aren't known.
+    // as usual, saying nothing about saves, since its releases aren't known.
     if (compareVersions(r.previous.version, current) > 0) {
       return {
         text: `${discName(r)} was made by Whetstone ${made}, newer than this page's ${formatWhetstoneVersion(current)}. Reload the page to get the newest Whetstone.`,
         tone: "err",
       };
     }
-    const lost = releasesSince(releases, r.previous.version).some(
-      (release) => !release.savesCarryOver,
-    );
+    const since = releasesSince(releases, r.previous.version);
+    const lost = since.some((release) => !release.savesCarryOver);
+    const saves = lost
+      ? " Saves from it won't carry over: start a new one."
+      : since.length
+        ? " Your save is safe and carries over."
+        : "";
     return {
       text:
         `${discName(r)} was made by Whetstone ${made}. It'll be updated to ` +
         `${formatWhetstoneVersion(current)}.` +
-        (lost ? " Saves from it won't carry over: start a new one." : ""),
+        saves,
       tone: "ok",
     };
   }
