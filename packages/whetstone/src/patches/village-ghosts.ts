@@ -55,11 +55,12 @@ import { VILLAGE_GHOSTS_OBJECTS } from "../blob/village-ghosts-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
+import { findTitleGlobals } from "./boot.js";
 import { findImports } from "./code-loader.js";
 import { findQuestTown } from "./contract-fee.js";
-import { findQuestLoadSites } from "./game-hooks.js";
+import { findQuestLoadSites, type HookCall } from "./game-hooks.js";
 import { ppssppSetupTable } from "./ppsspp-setup.js";
-import { codeSegment, jalTo, luiLwAddress, maskImmediates } from "./mips.js";
+import { codeSegment, jalTo, jalsTo, luiLwAddress, maskImmediates, type Segment } from "./mips.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { buildGhostGear } from "./ghost-gear.js";
 import { buildGhostMeshes } from "./ghost-mesh.js";
@@ -119,6 +120,14 @@ const IMPORTS = {
   rf_setup_write: 0x42ec03ac, // sceIoWrite
   rf_setup_rename: 0x779103a0, // sceIoRename
   rf_setup_wlan: 0xd7763699, // sceWlanGetSwitchState
+} as const;
+/** System utility dialogs whose calls are checked or deferred around Netconf (`blob/village-ghosts.c`). */
+const DIALOG_IMPORTS = {
+  rf_ghost_savedata_init: 0x50c4cd57, // sceUtilitySavedataInitStart
+  rf_ghost_savedata_status: 0x8874dbe0, // sceUtilitySavedataGetStatus
+  rf_ghost_msg_init: 0x2ad8e239, // sceUtilityMsgDialogInitStart
+  rf_ghost_msg_status: 0x9a1c91d7, // sceUtilityMsgDialogGetStatus
+  rf_ghost_osk_status: 0xf3f76017, // sceUtilityOskGetStatus
 } as const;
 /**
  * The network state's global (EU 0x08A631A0) and its online word's offset
@@ -300,8 +309,19 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
   // Join's dialog waits for the village with no quest taken (blob/village-ghosts.c).
   const town = findQuestTown(game.lobbyTask);
   if (typeof town === "string") return town;
+  const imports = findImports(elf, segment);
+  const dialogs: Record<string, number> = {};
+  for (const [name, nid] of Object.entries(DIALOG_IMPORTS)) {
+    const stub = imports.get(nid);
+    if (stub === undefined) return `the EBOOT doesn't import ${name}`;
+    dialogs[name] = stub;
+  }
+  const title = findTitleGlobals(elf);
+  if (typeof title === "string") return title;
   return {
     ...net,
+    ...dialogs,
+    rf_ghost_save_task: title.saveDialogs,
     rf_ghost_town: town,
     rf_ghost_players: extra.externs.rf_extra_players!,
     rf_ghost_units: extra.externs.rf_extra_units!,
@@ -336,6 +356,27 @@ export function netconfCall(game: GameData): { call: number; target: number } | 
     if (word(a) === jal) calls.push(a);
   if (calls.length !== 1) return "the connect's dialog call doesn't match";
   return { call: calls[0]!, target };
+}
+
+/** Every EBOOT call to the game's save and message dialog init and status functions. */
+function dialogCalls(
+  eboot: Buffer,
+  segment: Segment,
+  externs: Record<string, number>,
+): HookCall[] | string {
+  const targets = [
+    externs.rf_ghost_savedata_init!,
+    externs.rf_ghost_savedata_status!,
+    externs.rf_ghost_msg_init!,
+    externs.rf_ghost_msg_status!,
+  ];
+  const calls: HookCall[] = [];
+  for (const target of targets) {
+    const sites = jalsTo(eboot, segment, target);
+    if (!sites.length) return "the EBOOT's save dialogs don't match";
+    for (const call of sites) calls.push({ call, target });
+  }
+  return calls;
 }
 
 const TITLE = "Village ghosts";
@@ -376,6 +417,8 @@ export const villageGhosts: LoaderFeature = {
     if (typeof gear === "string") return gear;
     const netconf = netconfCall(game);
     if (typeof netconf === "string") return netconf;
+    const dialogs = dialogCalls(game.eboot, sites.segment, externs);
+    if (typeof dialogs === "string") return dialogs;
     return {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
       externs,
@@ -386,6 +429,7 @@ export const villageGhosts: LoaderFeature = {
       calls: [
         ...TAG_CALLS[game.region].map((call) => ({ call, target: PRINT[game.region] })),
         netconf,
+        ...dialogs,
       ],
       finish: (applied, inMenu) =>
         onlinePartReport(
