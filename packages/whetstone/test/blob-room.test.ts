@@ -15,13 +15,15 @@ import { decodeObjects } from "../src/blob/link.js";
 import { BLOB_ROOM } from "../src/patches/code-loader.js";
 
 /**
- * For the tables built per disc and the hook code: about 218 KB on EU and JP with
- * the defaults (2026-12-16), of which the bestiary is 84 KB, and the Item
- * List's table (`src/item-reference-data.ts`), 90 KB on every disc. The village
- * ghosts' meshes (198 KB) and equipment aren't in it: they're in the town
- * bank. Raise it when a per-disc table grows: CI can't see one.
+ * For the tables built per disc and the hook code: the built blob less what
+ * this adds up for its objects, on every disc with the defaults, rounded up
+ * (314.1 KB on 2026-12-23). The Bestiary is 84 KB of it and the Item List's
+ * table (`src/item-reference-data.ts`) 90 KB. The village ghosts' meshes
+ * (198 KB) and equipment aren't in it: they're in the town bank. Keep it that
+ * close: an allowance under what the discs take lets through a blob that
+ * makes no disc. Raise it when a per-disc table grows: CI can't see one.
  */
-export const PER_DISC = 313 * 1024;
+export const PER_DISC = 315 * 1024;
 
 /**
  * The town bank's room on the smallest (EU and US: lobby_task's end to
