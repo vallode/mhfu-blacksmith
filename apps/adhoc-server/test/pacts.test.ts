@@ -512,6 +512,29 @@ test("numbered departures: one not on the quest when it opened asking afresh is 
   assert.equal(newcomer.phase, GATHERING);
 });
 
+test("news: how a vote opens, is decided, or gives nobody pacts, once each", () => {
+  let now = 0;
+  const pacts = new Pacts({ now: () => now });
+  const say = (from: string, over: Partial<PactAsk> = {}) =>
+    pacts.ask(HALL, out(A, B, C), from, ask(over), A)!.news;
+  assert.equal(say(A), undefined);
+  assert.equal(say(B), undefined);
+  now = GATHER_MS;
+  assert.equal(say(A), `vote open after 4.0 s with ${A}, ${B}, without ${C}`);
+  assert.equal(say(B), undefined);
+  assert.equal(say(C, { flags: FRESH }), `none for ${C}, who came late and can't have these`);
+  assert.equal(say(C, { flags: 0 }), undefined);
+  assert.equal(say(A, { votes: SEALED | 5 }), "decided, 2 taken");
+  assert.equal(say(A, { votes: SEALED | 5 }), undefined);
+  // Everyone in it: none left out. One who can't have them: nobody has.
+  say(A, { quest: 2 });
+  say(B, { quest: 2 });
+  assert.equal(say(C, { quest: 2 }), `vote open after 0.0 s with ${A}, ${B}, ${C}`);
+  say(A, { quest: 3 });
+  say(B, { quest: 3, flags: 0 });
+  assert.equal(say(C, { quest: 3 }), `none, as ${B} can't have pacts`);
+});
+
 const cards = (fill: number) => new Uint8Array(CARDS_SIZE).fill(fill);
 
 test("readPact reads the host's cards after the body, and not part of them", () => {

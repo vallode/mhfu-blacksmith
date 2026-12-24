@@ -131,6 +131,32 @@ const gear: PartyTest = {
   },
 };
 
+/** pact.c's `state` with its window open. */
+const PACT_OPEN = 3;
+/** Emulated seconds the others may wait: the server's 10 s of silence (CTL_LOADING_IDLE_MS), and the load. */
+const HELD_UP = 25;
+
+const dropout: PartyTest = {
+  name: "dropout",
+  what: "a hunter's network going as the quest loads: the others get in soon, and are offered pacts",
+  /** Odd seeds lose a guest, even ones the host; each pair of seeds a second and a half later, up to 4.5 s. */
+  async run(party, _check, seed) {
+    const [host, ...guests] = party.members;
+    await party.gather();
+    await party.departs();
+    await party.wait((1 + (Math.floor((seed - 1) / 2) % 3)) * 1.5);
+    party.freeze(seed % 2 ? guests.at(-1)! : host!);
+    await party.each((m) =>
+      m.until(
+        "pact window",
+        async () => (await m.byte(m.variable("pact.c state"))) === PACT_OPEN,
+        HELD_UP,
+      ),
+    );
+    party.log("everyone left is offered pacts");
+  },
+};
+
 const pact: PartyTest = {
   name: "pact",
   what: "every hunter's pact cards paying what the host's do, shown and sealed",
@@ -169,4 +195,4 @@ const pact: PartyTest = {
   },
 };
 
-export const TESTS = [layeredArmor, gear, pact];
+export const TESTS = [layeredArmor, gear, pact, dropout];

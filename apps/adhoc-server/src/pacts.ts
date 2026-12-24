@@ -146,6 +146,8 @@ export interface PactsState {
 export interface PactAnswer {
   to: string[];
   packet: Uint8Array;
+  /** What it changed in the round, for the log; hunters by MAC. */
+  news?: string;
 }
 
 export interface PactsOptions {
@@ -240,6 +242,7 @@ export class Pacts {
     if (ask.departure) round.departures.set(from, ask.departure);
     const inGroup = new Set(members.map((m) => m.mac));
     let changed = this.prune(round, inGroup);
+    const news: string[] = [];
     let voter = round.voters.find((v) => v.mac === from);
     if (!voter && round.phase === GATHERING && round.voters.length < MAX_VOTERS) {
       voter = { mac: from, kinds: ask.kinds, eligible: (ask.flags & ELIGIBLE) !== 0, votes: 0 };
@@ -247,7 +250,9 @@ export class Pacts {
       changed = true;
     }
     if (round.phase === GATHERING && this.gathered(round, members, now)) {
+      const waited = ((now - round.at) / 1000).toFixed(1);
       this.open(round, members, taker, now);
+      news.push(this.opened(round, waited));
       changed = true;
     }
     if (!voter && round.phase !== GATHERING && round.phase !== NONE) {
@@ -263,6 +268,9 @@ export class Pacts {
             now,
             new Map(),
           ),
+          ...(ask.flags & FRESH && {
+            news: `none for ${from}, who came late and can't have these`,
+          }),
         };
       }
       if (round.phase === VOTING && inGroup.has(from) && round.voters.length < MAX_VOTERS) {
@@ -284,13 +292,17 @@ export class Pacts {
         changed = true;
       }
     }
-    if (round.phase === VOTING && this.decide(round, now)) changed = true;
+    if (round.phase === VOTING && this.decide(round, now)) {
+      const cards = [0, 1, 2].filter((k) => round.taken & (1 << k)).length;
+      news.push(`decided, ${cards} taken`);
+      changed = true;
+    }
     const names = new Map(members.map((m) => [m.mac, m.name]));
     const packet = this.packet(round, now, names);
     const to = changed ? round.voters.map((v) => v.mac) : [];
     if (!to.includes(from)) to.push(from);
     for (const mac of to) round.answered.add(mac);
-    return { to, packet };
+    return { to, packet, ...(news.length && { news: news.join("; ") }) };
   }
 
   /** The hall's group is gone: its round with it. */
@@ -369,6 +381,20 @@ export class Pacts {
     if (round.voters.length < 2) round.kinds = (round.kinds & ~PARTY) >>> 0;
     const at = taker ? round.voters.findIndex((v) => v.mac === taker) : -1;
     round.host = at >= 0 ? at : 0;
+  }
+
+  /** How a vote opened, for the log: who's in it, and who on the quest it went without. */
+  private opened(round: Round, waited: string): string {
+    const voters = round.voters.map((v) => v.mac);
+    if (round.phase === NONE) {
+      const without = round.voters.filter((v) => !v.eligible).map((v) => v.mac);
+      return `none, as ${without.join(", ")} can't have pacts`;
+    }
+    const missing = [...round.party].filter((mac) => !voters.includes(mac));
+    return (
+      `vote open after ${waited} s with ${voters.join(", ")}` +
+      (missing.length ? `, without ${missing.join(", ")}` : "")
+    );
   }
 
   /** Decides the vote, by the rule, if it's time (with no host left, nothing taken). Whether it did. */

@@ -44,6 +44,8 @@ export interface PartyOptions {
 
 export class Party {
   readonly members: Member[] = [];
+  /** Those whose games `freeze` stopped. */
+  private readonly frozen = new Set<Member>();
   private armory: Armory | null = null;
   private readonly clock: Clock;
   private readonly server: AdhocServer;
@@ -69,10 +71,10 @@ export class Party {
     this.clock = new Clock(async () => {
       this.guard();
       // All settle before any is thrown, so none is left running on its own.
-      const ran = await Promise.allSettled(this.members.map((m) => m.psp.run(TICK)));
+      const ran = await Promise.allSettled(this.present.map((m) => m.psp.run(TICK)));
       ran.forEach((r, k) => {
         if (r.status === "fulfilled") return;
-        this.log(`${this.members[k]!.name}'s game is gone: ${String(r.reason)}`);
+        this.log(`${this.present[k]!.name}'s game is gone: ${String(r.reason)}`);
         throw r.reason;
       });
     });
@@ -169,8 +171,26 @@ export class Party {
     }
   }
 
+  /** Everyone whose game still runs. */
+  get present(): Member[] {
+    return this.members.filter((m) => !this.frozen.has(m));
+  }
+
+  /**
+   * Stops a hunter's game for good, with its connections left open: to the
+   * others and the server, a player whose network went without a word. Call it
+   * when nothing is under way for that hunter.
+   */
+  freeze(m: Member): void {
+    const pid = pidOf(`${this.dirOf(m.index)}/memstick`);
+    if (!pid) throw new Error(`${m.name}'s game isn't running.`);
+    this.frozen.add(m);
+    process.kill(pid, "SIGSTOP");
+    this.log(`${m.name}'s network goes`);
+  }
+
   /** Runs `script` for each hunter (or those given), all at once. */
-  each(script: (m: Member) => Promise<void>, members = this.members): Promise<void> {
+  each(script: (m: Member) => Promise<void>, members = this.present): Promise<void> {
     return this.clock.together(members.map((m) => () => script(m)));
   }
 
@@ -228,7 +248,7 @@ export class Party {
   }
 
   views(): Promise<game.GameView[]> {
-    return Promise.all(this.members.map((m) => m.view()));
+    return Promise.all(this.present.map((m) => m.view()));
   }
 
   /**
@@ -251,8 +271,8 @@ export class Party {
   /** Each game's screen, as `name-1.png` and on; gives the files. */
   async pictures(name: string): Promise<string[]> {
     return Promise.all(
-      this.members.map(async ({ psp }, k) => {
-        const file = path.join(this.options.dir, `${name}-${k + 1}.png`);
+      this.present.map(async ({ psp, index }) => {
+        const file = path.join(this.options.dir, `${name}-${index + 1}.png`);
         writeFileSync(file, await psp.screenshot());
         return file;
       }),
@@ -261,6 +281,11 @@ export class Party {
 
   async close(): Promise<void> {
     process.removeListener("SIGINT", this.stopped).removeListener("SIGTERM", this.stopped);
+    // A stopped game would never answer the close.
+    for (const { index } of this.frozen) {
+      const pid = pidOf(`${this.dirOf(index)}/memstick`);
+      if (pid) process.kill(pid, "SIGKILL");
+    }
     for (const { psp } of this.members) await psp.close();
     await this.server.stop();
   }
