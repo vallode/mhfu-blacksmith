@@ -57,7 +57,7 @@ import {
 } from "./patches/ratio.js";
 import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
 import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
-import { findTownSites } from "./patches/town-bank.js";
+import { findTownSites, TOWN_OBJECTS } from "./patches/town-bank.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { supplyMark } from "./patches/supply-mark.js";
@@ -1303,7 +1303,8 @@ function loaderOptions(
   const linked = all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k);
   // The bank, where anything goes in it and its call was found; else its tables go with the rest.
   const bank =
-    typeof townSites !== "string" && (Object.keys(town).length > 0 || hasTownSections(linked))
+    typeof townSites !== "string" &&
+    (Object.keys(town).length > 0 || hasTownSections(linked, TOWN_OBJECTS))
       ? townSites
       : null;
   const { calls, sites: callSites } = numberCalls(

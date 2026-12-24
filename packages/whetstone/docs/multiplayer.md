@@ -556,25 +556,26 @@ How it's drawn:
 
 Memory:
 
-- The blob's own room isn't used: the cache asks the system for a block
-  (`sceKernelAllocPartitionMemory`, the user partition). It tries the biggest
-  size that leaves 192 KB (`HEADROOM`, 0x30000) free for the game, from 1.5 MB
-  (`MOST`) down in 64 KB steps to 64 KB (`LEAST`), and keeps the first that
-  fits. With none it tries again after 600 frames, and until then every ghost
-  is bare. No `MEMSIZE` change is used.
-- The blob itself takes the same memory: the EBOOT's `p_memsz` grows by
-  the blob's image, so every byte the blob grows is one less for the cache.
-  Measured on EU headless in the village with Online on, on 2026-12-09
-  (#743): about 974 KB of the user partition free, in one block (about 1.12
-  MB with Online off: the net's pool takes 128 KB), and the cache got 704 KB.
-  On 2026-12-13, with Whetstone's defaults (everything on), the blob was
-  1,700,000 bytes, against 1,347,000 for everything on at #743, and between
-  384 and 448 KB were free: the cache got 192 KB, one hunter's set and part
-  of another. On 2026-12-16 the ghosts' 517 KB went to the town bank and the
-  blob to 1,208,832 bytes (EU). Measured on EU headless with the net up, the
-  largest free block before the cache went from 400 KB to 904 KB and the cache
-  from 192 KB to 704 KB: of six peers in six different sets, six were drawn
-  equipped, against two before.
+- The blob's own room isn't used, nor the system's memory: the cache is cut
+  from the end of the game's load arena, the heap the game loads its files
+  into (`rf_ghost_heap`, EU's at `*0x09A0B540`, 8.2 MB). In the town 1.78 to
+  2.19 MB of it are free, in its last block. The cache takes the biggest size
+  that leaves 384 KB (`HEADROOM`, 0x60000) there, up to 1.5 MB (`MOST`), in 64
+  KB steps. With no room it tries again later, and until then every ghost is
+  bare. No `MEMSIZE` change is used.
+- The game comes first. Hook 8 takes the arena's one call of its allocator
+  (EU 0x088986F0): an allocation that finds no room gets the cache's memory
+  back at once and is tried again, and the ghosts are bare for a while. This
+  frame's draws of the cached pieces are taken out of the list first. The
+  Gathering Hall's movie player is the one thing in town that needs it (1.7
+  MB). A blob that has just been loaded finds a cache left by the one before
+  it by the arena's own block list, and gives it back.
+- Until 2026-12-23 the cache was a block of the system's memory
+  (`sceKernelAllocPartitionMemory`), what the blob had left of it: 192 KB at
+  the worst, one hunter's set and part of another. Measured on EU headless on
+  2026-12-23, in the village with 8 fake peers in 8 different sets, a
+  weapon each: the cache got 1.5 MB, held all 8 sets in 765 KB, with no
+  evictions, and left the game 457 KB of the arena.
 - A piece is about 16 KB, its mesh and one 64 × 64 texture. A whole armor set that
   no one else wears took about 100 KB. A piece two hunters share is held once.
   With 14 hunters in 14 different sets, 8 were drawn equipped and the rest

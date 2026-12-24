@@ -116,9 +116,15 @@ in `blob/*.c` against the define.
 | Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                          |
 | Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header, so `linkBlob` throws          | `test/hooks-header.test.ts`                                             |
 | Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | no disc: `LoaderRoomError`                                              | `test/blob-room.test.ts` (an estimate); `pnpm check:discs --fit`        |
+| Town features' callbacks a hook    | `PER_TOWN`, `blob/runtime.c`                                       | the callback is dropped                                                 | `test/town-bank.test.ts`                                                |
 | Town bank (`.town…`, town tables)  | its room, `townRoom`, `src/patches/town-bank.ts`                   | no disc: `LoaderRoomError`                                              | `test/blob-room.test.ts` (an estimate); `pnpm check:discs --fit`        |
 | Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts` (and its rooms) | no disc: `LoaderRoomError`                                              | `pnpm check:discs --fit`; `docs/code-loader.md`, "If the cave runs out" |
 | Save data                          | `RF_SAVE_DATA_BYTES`, `blob/rf.h`                                  | the blob doesn't compile (`_Static_assert`); add fields at the end only | `pnpm --filter whetstone blob`                                          |
+
+A feature that does nothing outside the town goes in the town bank whole, not in
+the blob's room: list its object in `TOWN_OBJECTS` (`src/patches/town-bank.ts`),
+whose comment says what it must hold to; `docs/code-loader.md`, "Features whole in
+the bank".
 
 ## Finding the code for an option
 

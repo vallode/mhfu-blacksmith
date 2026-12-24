@@ -9,8 +9,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { FileSource } from "mhfu-extract/src/container/source.js";
-import { BLOB_MAGIC, HEADER } from "../../src/blob/link.js";
+import { BLOB_MAGIC, HEADER, TOWN_HEADER, TOWN_MAGIC } from "../../src/blob/link.js";
 import { BLOB_ISO_PATH } from "../../src/patches/code-loader.js";
+import type { World } from "./world.js";
 
 const EBOOT = 0x08804000;
 /** Past the EBOOT's image: what the game loads its overlays into. */
@@ -21,7 +22,7 @@ export interface Symbols {
   /** The blob's first byte and the one past its last. */
   base: number;
   end: number;
-  /** The blob's functions, by address. */
+  /** The blob's functions, by address: those of the town bank too, outside `base` to `end`. */
   functions: { at: number; size: number; name: string }[];
   /** Its variables, static ones too: "wardrobe.c cursor". */
   variables: { at: number; size: number; name: string }[];
@@ -191,36 +192,60 @@ async function objects(whetstone: string): Promise<{ name: string; base64: strin
   return all;
 }
 
+/** The town bank's part of the blob's file, after the image, and its address; or null without one. */
+export function townPart(file: Buffer, image: Buffer): { bytes: Buffer; at: number } | null {
+  const bytes = file.subarray(image.length);
+  if (bytes.length < TOWN_HEADER.at + 4) return null;
+  if (bytes.readUInt32LE(TOWN_HEADER.magic) !== TOWN_MAGIC) return null;
+  const at = bytes.readUInt32LE(TOWN_HEADER.at);
+  // A disc from before 2026-12-23 has no address there, nor any code in the bank.
+  return at >= EBOOT && at < RAM_END ? { bytes, at } : null;
+}
+
 /** The symbols of a disc built from the Whetstone in `whetstone`. */
 export async function findSymbols(iso: string, whetstone: string): Promise<Symbols> {
   const source = new FileSource(iso);
-  let image: Buffer;
+  let file: Buffer;
   try {
     const entry = new Iso9660Reader(source).stat(BLOB_ISO_PATH);
-    image = source.read(entry.lba * 2048, entry.size);
+    file = source.read(entry.lba * 2048, entry.size);
   } finally {
     source.close();
   }
-  if (image.readUInt32LE(HEADER.magic) !== BLOB_MAGIC) throw new Error(`No blob on ${iso}.`);
-  image = image.subarray(0, image.readUInt32LE(HEADER.size));
+  if (file.readUInt32LE(HEADER.magic) !== BLOB_MAGIC) throw new Error(`No blob on ${iso}.`);
+  const image = file.subarray(0, file.readUInt32LE(HEADER.size));
   const files = (await objects(whetstone)).map((o) => ({
     name: o.name,
     data: Buffer.from(o.base64, "base64"),
   }));
   const sections = files.flatMap((o) => codeSections(o.name, o.data));
   const functions = locate(image, sections);
+  // The features only the town has aren't in the image but in the bank.
+  const named = new Set(functions.map((f) => f.name));
+  const town = townPart(file, image);
+  const banked = town
+    ? locate(
+        town.bytes,
+        sections.filter((s) => s.functions.some((f) => !named.has(f.name))),
+      )
+    : [];
   const init = functions.find((f) => f.name.endsWith(" rf_init"));
   if (!init) throw new Error(`The blob on ${iso} isn't built from ${whetstone}'s objects.`);
   const base = image.readUInt32LE(HEADER.init) - init.at;
   const variables = new Map(
     files
-      .flatMap((o) => locateVariables(image, o.name, o.data, functions, base))
-      .map((v) => [v.name, { ...v, at: v.at + base }]),
+      .flatMap((o) => [
+        ...locateVariables(image, o.name, o.data, functions, base).map((v) => at(v, base)),
+        ...(town ? locateVariables(town.bytes, o.name, o.data, banked, town.at) : []).map((v) =>
+          at(v, town!.at),
+        ),
+      ])
+      .map((v) => [v.name, v]),
   );
   return {
     base,
     end: base + image.length,
-    functions: functions.map((f) => ({ ...f, at: f.at + base })),
+    functions: [...banked.map((f) => at(f, town!.at)), ...functions.map((f) => at(f, base))],
     variables: [...variables.values()],
   };
 }
@@ -248,13 +273,25 @@ export async function symbolsFor(
   return symbols;
 }
 
+/** `s`, found at an offset into what's at `start`, by its address. */
+function at<S extends { at: number }>(s: S, start: number): S {
+  return { ...s, at: s.at + start };
+}
+
 const hex = (n: number) => `0x${n.toString(16)}`;
 
-/** What's at an address: the blob's function, or else the part of memory. */
-export function nameAddress(address: number, symbols?: Symbols): string {
+/**
+ * What's at an address: the blob's function, or else the part of memory. The
+ * town bank's functions are there only in town (`place`); in a quest its
+ * overlay is.
+ */
+export function nameAddress(address: number, symbols?: Symbols, place?: World["place"]): string {
+  const f = symbols?.functions.find((f) => address >= f.at && address < f.at + f.size);
   if (symbols && address >= symbols.base && address < symbols.end) {
-    const f = symbols.functions.find((f) => address >= f.at && address < f.at + f.size);
     return f ? `${f.name}+${hex(address - f.at)}` : `blob+${hex(address - symbols.base)}`;
+  }
+  if (f && (!place || place === "town")) {
+    return `${f.name}+${hex(address - f.at)}${place ? "" : ", if in town"}`;
   }
   if (address >= EBOOT && address < OVERLAYS) return "EBOOT";
   if (address >= OVERLAYS && address < (symbols?.base ?? RAM_END)) return "overlay";

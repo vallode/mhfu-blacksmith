@@ -14,8 +14,10 @@
  * Sections named `.town…` and the town tables go in the town bank instead,
  * when the link is given one (`TownBank`): memory of the game's that's free
  * while the town is loaded, which the blob fills from the file itself
- * (`docs/code-loader.md`, "The town bank"). Without one they're linked with
- * the rest.
+ * (`docs/code-loader.md`, "The town bank"). Whole objects go there too, code
+ * and all, when the bank names them (`TownBank.objects`), and then nothing
+ * outside them may refer to them. Without a bank they're all linked with the
+ * rest.
  */
 import { fnv1a } from "../hash.js";
 
@@ -27,18 +29,26 @@ export const BLOB_MAGIC = 0x31554652;
 export const HEADER = { magic: 0, build: 4, size: 8, init: 12, hooks: 16 } as const;
 export const MAX_HOOKS = (BLOB_HEADER_BYTES - HEADER.hooks) / 4;
 
-/** The town bank's header: 4 words in front of its tables. */
-export const TOWN_HEADER_BYTES = 0x10;
+/** The town bank's header: 8 words in front of its tables, the last three 0. */
+export const TOWN_HEADER_BYTES = 0x20;
 /** "RFT1". */
 export const TOWN_MAGIC = 0x31544652;
-/** Header words: magic, the main image's build id, bytes stored in the file, bytes in memory. */
-export const TOWN_HEADER = { magic: 0, build: 4, stored: 8, bytes: 12 } as const;
+/** Header words: magic, the main image's build id, bytes stored in the file, bytes in memory, its address. */
+export const TOWN_HEADER = { magic: 0, build: 4, stored: 8, bytes: 12, at: 16 } as const;
 /** The file's main image ends on this boundary when a bank follows it: the loader reads whole units. */
 export const TOWN_FILE_ALIGN = 0x100;
 /** The bank's tables start on a 16-byte boundary, as the GE wants a texture's. */
 const TOWN_TABLE_ALIGN = 16;
 /** Where a section goes in the bank, by its name. */
 const TOWN_SECTION = /^\.town(\.|$)/;
+/** A town object's section that stays out of the bank (`RF_RESIDENT`, `blob/rf.h`). */
+const RESIDENT_SECTION = /\.resident$/;
+/** A game hook's entry point. */
+const HOOK_NAME = /^rf_hook(\d+)$/;
+/** The runtime's object (`blob/runtime.c`). */
+const RUNTIME = "runtime.o";
+/** What the runtime may refer to in the bank: it runs these once the bank is read. */
+const INIT_NAME = /^rf_\w+_init$/;
 
 const SHT_PROGBITS = 1;
 const SHT_SYMTAB = 2;
@@ -150,6 +160,13 @@ export interface TownBank {
   room: number;
   /** Tables built per disc that go in it, before its zeroed sections. */
   tables?: Readonly<Record<string, BlobTable>>;
+  /** Objects that go in it whole, by name: code that runs only while the town is loaded. */
+  objects?: ReadonlySet<string>;
+  /**
+   * What an object outside the bank may still refer to in `objects`, by its
+   * name: its C checks `rf_town_ready()` first. Any other reference is refused.
+   */
+  guarded?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface LinkedBlob {
@@ -191,12 +208,17 @@ function buildId(image: Buffer, bank?: Buffer): number {
   return fnv1a(bytes()) || 1;
 }
 
-/** Whether any of `objects` has a section for the town bank. */
-export function hasTownSections(objects: readonly { name: string; data: Buffer }[]): boolean {
-  return objects.some((o) =>
-    parse(o.name, o.data).sections.some(
-      (s) => s.flags & SHF_ALLOC && s.size > 0 && TOWN_SECTION.test(s.name),
-    ),
+/** Whether any of `objects` goes in the town bank: whole (`town` names it), or a section of it. */
+export function hasTownSections(
+  objects: readonly { name: string; data: Buffer }[],
+  town: ReadonlySet<string> = new Set(),
+): boolean {
+  return objects.some(
+    (o) =>
+      town.has(o.name) ||
+      parse(o.name, o.data).sections.some(
+        (s) => s.flags & SHF_ALLOC && s.size > 0 && TOWN_SECTION.test(s.name),
+      ),
   );
 }
 
@@ -216,7 +238,8 @@ export function decodeObjects(
  * function is built from the address it's linked at (code assembled for it).
  *
  * With `town`, the `.town…` sections and `town.tables` go in the bank at
- * `town.at` (tables, then sections with bytes, then zeroed ones), and the
+ * `town.at` (tables, then sections with bytes, then zeroed ones), with every
+ * section of `town.objects` but their `.resident` ones, and the
  * symbols `rf_town_at`, `rf_town_stored`, `rf_town_bytes` and `rf_town_file`
  * say where it is, what's read from the file and where in it; a blob linked
  * without one sees them as 0 (weak). A bank nothing goes in isn't made.
@@ -241,10 +264,13 @@ export function linkBlob(
           section.flags & SHF_ALLOC,
       ),
   );
-  const banked = (section: Section) => town !== undefined && TOWN_SECTION.test(section.name);
-  const resident = pieces.filter(({ section }) => !banked(section));
+  const banked = (file: ObjectFile, section: Section) =>
+    town !== undefined &&
+    (TOWN_SECTION.test(section.name) ||
+      (town.objects?.has(file.name) === true && !RESIDENT_SECTION.test(section.name)));
+  const resident = pieces.filter(({ file, section }) => !banked(file, section));
   // The bank's: what has bytes first, so only that is read from the file.
-  const inBank = pieces.filter(({ section }) => banked(section));
+  const inBank = pieces.filter(({ file, section }) => banked(file, section));
   resident.sort((x, y) => rank(x.section) - rank(y.section));
   inBank.sort(
     (x, y) => Number(x.section.type === SHT_NOBITS) - Number(y.section.type === SHT_NOBITS),
@@ -388,6 +414,37 @@ export function linkBlob(
     return value;
   };
 
+  // Where the town objects' symbols are: gone with the town, so nothing outside may count on them.
+  const townObjects = files.filter((file) => bank?.objects?.has(file.name));
+  const townNames = new Set(
+    townObjects.flatMap((file) =>
+      file.symbols
+        .filter(
+          (sym) =>
+            sym.bind !== 0 && inTown(file, sym) && globals.get(sym.name) === valueOf(file, sym),
+        )
+        .map((sym) => sym.name),
+    ),
+  );
+  function inTown(file: ObjectFile, sym: Sym): boolean {
+    const section = file.placed.has(sym.shndx) ? file.sections[sym.shndx] : undefined;
+    return section !== undefined && banked(file, section);
+  }
+  for (const name of townNames) {
+    if (name === "rf_init" || HOOK_NAME.test(name)) {
+      throw new Error(`${name} is in the town bank: the game calls it from a quest too`);
+    }
+  }
+  const refuseTown = (file: ObjectFile, sym: Sym) => {
+    const own = sym.shndx !== SHN_UNDEF;
+    if (own ? !(townObjects.includes(file) && inTown(file, sym)) : !townNames.has(sym.name)) return;
+    if (file.name === RUNTIME && INIT_NAME.test(sym.name)) return;
+    if (bank?.guarded?.[file.name]?.includes(sym.name)) return;
+    throw new Error(
+      `${file.name} refers to ${sym.name || "a section"} in the town bank, which is gone in a quest`,
+    );
+  };
+
   for (const file of files) {
     for (const rel of file.sections) {
       if (rel.type === SHT_RELA) throw new Error(`${file.name}: RELA relocations aren't supported`);
@@ -395,6 +452,7 @@ export function linkBlob(
       const target = file.placed.get(rel.info);
       if (target === undefined) continue; // relocations for sections not loaded (debug info)
       const [buf, from] = bytesAt(target);
+      const outside = townObjects.length > 0 && !banked(file, file.sections[rel.info]!);
       const entries = Array.from({ length: rel.size / 8 }, (_, k) => {
         const info = file.data.readUInt32LE(rel.offset + k * 8 + 4);
         return {
@@ -406,6 +464,7 @@ export function linkBlob(
       entries.forEach((entry, k) => {
         const sym = file.symbols[entry.sym];
         if (!sym) throw new Error(`${file.name}: bad symbol index ${entry.sym}`);
+        if (outside && entry.type !== R_MIPS_NONE) refuseTown(file, sym);
         const at = from + entry.offset;
         const p = target + entry.offset;
         const instr = buf.readUInt32LE(at);
@@ -459,7 +518,7 @@ export function linkBlob(
   image.writeUInt32LE(image.length, HEADER.size);
   image.writeUInt32LE(init, HEADER.init);
   for (const name of globals.keys()) {
-    const hook = /^rf_hook(\d+)$/.exec(name);
+    const hook = HOOK_NAME.exec(name);
     if (hook && Number(hook[1]) >= MAX_HOOKS) {
       throw new Error(`${name}: the blob header has room for rf_hook0…rf_hook${MAX_HOOKS - 1}`);
     }
@@ -471,6 +530,7 @@ export function linkBlob(
     bankStored.writeUInt32LE(TOWN_MAGIC, TOWN_HEADER.magic);
     bankStored.writeUInt32LE(bankStored.length, TOWN_HEADER.stored);
     bankStored.writeUInt32LE(bankBytes, TOWN_HEADER.bytes);
+    bankStored.writeUInt32LE(bank!.at, TOWN_HEADER.at);
   }
   const build = buildId(image, bankStored ?? undefined);
   image.writeUInt32LE(build, HEADER.build);

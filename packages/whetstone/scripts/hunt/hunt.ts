@@ -100,10 +100,12 @@ export async function runHunt(options: HuntOptions): Promise<HuntResult> {
   };
   const log = (line: string) => appendFileSync(path.join(dir, "hunt.log"), `${line}\n`);
   let out = "";
+  let place: World["place"] | undefined;
   const touring: Check = {
     name: "areas",
     look(world: World) {
       result.played = world.time;
+      place = world.place;
       if (world.place !== "quest") return null;
       areas.add(world.hunter!.area);
       const large = world.monsters.filter((m) => m.maxHealth >= 300 && m.health > 0);
@@ -134,6 +136,7 @@ export async function runHunt(options: HuntOptions): Promise<HuntResult> {
   } catch (error) {
     if (!(error instanceof TimeUp)) {
       result.failure = failureOf(error, result.played);
+      if (result.failure) result.failure.place = place;
       if (!result.failure) result.botError = (error as Error).stack ?? String(error);
     }
   } finally {

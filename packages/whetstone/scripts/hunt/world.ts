@@ -9,8 +9,10 @@ const SAVE = 0x09999c60;
 const UNITS = 0x09a4f0c4;
 const MONSTERS = 0x09c121b0;
 /**
- * The load arena's heap, which areas' files are loaded into. Its free list's
- * head is at +0x10; a free block's next is at +8 and the 16-byte units free
+ * The load arena's heap, which areas' files are loaded into: its bytes, then
+ * its first block, whose next is at +0 and 16-byte units at +0x10. The village
+ * ghosts' armor cache (blob/ghost-gear.c) is what lies past the last block and
+ * the units free after it. The free list's head is at +0x10; a free block's next is at +8 and the 16-byte units free
  * after it at +0x14. `alloc` keeps 0x200 records (tag, address, size) at
  * RECORDS.
  */
@@ -60,7 +62,10 @@ export interface World {
   pouch: { item: number; count: number }[];
   /** The first bad address the graphics chip was given since the last look. */
   badDrawing?: string | null;
-  /** Bytes in the load arena's largest free block; -1 once it has refused a block. */
+  /**
+   * Bytes in the load arena's largest free block, the village ghosts' armor cache with it, as
+   * the game gets that back when it needs it; -1 once the arena has refused a block.
+   */
   arenaFree?: number;
 }
 
@@ -99,14 +104,30 @@ export function refusedAlloc(records: Buffer): boolean {
 
 async function arenaFree(psp: Psp, heap: number): Promise<number | undefined> {
   if (!isPointer(heap)) return undefined;
-  let block = await psp.u32(heap + 0x10);
+  const top = await psp.read(heap, 0x14);
+  const end = top.readUInt32LE(4) + top.readUInt32LE(0);
+  let block = top.readUInt32LE(0x10);
   let largest = 0;
+  let ended = false;
+  // From the last block, what's free after it and the cache's after that.
+  const toEnd = (at: number, header: Buffer) => end - at - header.readUInt32LE(0x10) * 16;
+  let after = top.readUInt32LE(4);
   for (let k = 0; k < 64 && isPointer(block); k++) {
     const header = await psp.read(block, 0x18);
-    largest = Math.max(largest, header.readUInt32LE(0x14) * 16);
+    after = header.readUInt32LE(0);
+    ended = after === 0;
+    const room = ended ? toEnd(block, header) : header.readUInt32LE(0x14) * 16;
+    largest = Math.max(largest, room);
     block = header.readUInt32LE(8);
   }
   if (largest >= FAILURE_POSSIBLE) return largest;
+  // The last block with nothing free after it isn't in the free list: found by going on to it.
+  for (let k = 0; k < 0x400 && !ended && isPointer(after); k++) {
+    const header = await psp.read(after, 0x18);
+    ended = header.readUInt32LE(0) === 0;
+    if (ended) largest = Math.max(largest, toEnd(after, header));
+    after = header.readUInt32LE(0);
+  }
   return refusedAlloc(await psp.read(heap + RECORDS, 0x200 * 12)) ? -1 : largest;
 }
 
