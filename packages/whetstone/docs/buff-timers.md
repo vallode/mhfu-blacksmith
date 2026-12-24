@@ -1,17 +1,20 @@
 # Buff timers
 
 `hud.buffTimers` ("Buff timers" in the START menu, on by default): in a
-quest, the hunter's active statuses and horn songs all show at once, in a
-row right of their name. An icon darkens from the top down as its time runs
-out, and in its last 10 seconds flashes to full and back, about twice a
-second, slow enough for Light sensitivity. One without a timer
-(Demondrug, Armorskin, poison) stays lit. The game itself takes turns with
-them in two places there; other hunters' and Comrades' plates still do, as
-their timers aren't all known here.
+quest, the hunter's active statuses and horn songs take turns in one spot
+right of their name, 21 frames each as in the game. Holding L for a third of
+a second, as for [Horn songs](hud.md#horn-songs), unfurls them into a row,
+which folds back when L is let go.
+
+An icon darkens from the top down as its time runs out, and in its last 10
+seconds flashes to full and back, about twice a second, slow enough for Light
+sensitivity. One without a timer (Demondrug, Armorskin, poison) stays lit. The
+game itself has two spots there, one for statuses and one for songs; other
+hunters' and Comrades' plates still do, as their timers aren't all known here.
 
 An icon is full at what its timer last rose to: a timer doesn't say what it
 started at, and one used again, longer or shorter, takes the old one's place.
-More than 12 icons take turns, a row of 12 for two seconds each.
+Unfurled, more than 12 icons take turns, a row of 12 for two seconds each.
 
 Attack up from a seed over a Demondrug drains and flashes, then is lit again,
 as the Demondrug's part stays. An attack song has an icon of its own beside a

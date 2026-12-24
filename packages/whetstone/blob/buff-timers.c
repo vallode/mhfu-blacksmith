@@ -1,9 +1,10 @@
 /*
- * Buff timers (hud.buffTimers): by the hunter's name in a quest, every active
- * status and horn song shows at once, side by side, each icon darkening from
- * the top down as its time runs out, and flashing in its last seconds. The
- * game itself cycles through them in two places there, with no hint of how
- * long each has left; other hunters' and Comrades' plates keep that.
+ * Buff timers (hud.buffTimers): by the hunter's name in a quest, the active
+ * statuses and horn songs take turns in one spot, each icon darkening from the
+ * top down as its time runs out, and flashing in its last seconds. Holding L
+ * unfurls them all into a row, side by side, until it's let go. The game
+ * itself has them take turns in two spots there, with no hint of how long each
+ * has left; other hunters' and Comrades' plates keep that.
  *
  * What the game has (src/patches/buff-timers.ts finds it on every disc):
  * - The name plate, draw(hud, unit, x, y), draws one of the unit's statuses
@@ -49,8 +50,11 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 #define STEP 14
 #define ICON_W 12
 #define ICON_H 16
-#define ROW_MAX 12 /* more than that take turns, a row of them at a time */
-#define TURN 60    /* frames each row of them shows: 2 s */
+#define TURN 21     /* frames an icon has the spot, as the game's own turns */
+#define ROW_MAX 12  /* unfurled, more than that take turns, a row of them at a time */
+#define ROW_TURN 60 /* frames each row of them shows: 2 s */
+#define HOLD 10     /* pad frames L is held before they unfurl, as horn-songs.c's: a tap turns the camera */
+#define UNFURL 6    /* frames that takes, and folding back */
 #define DIM 82 /* of 255: how bright the drained part is */
 #define LAST 300  /* frames left when it starts to flash: 10 s */
 #define FLASH 3   /* flashes on and off every 1 << 3 frames: under 2 a second, which is safe */
@@ -78,7 +82,11 @@ static const struct timer timers[] = {
 
 /* What each timer last rose to, and what it was at the last plate: the statuses', then the songs'. */
 static u16 full[TIMERS + SONG_BITS], last[TIMERS + SONG_BITS];
-static u32 turn; /* plates drawn */
+/* The statuses' bits, then the songs', in one u32: the icon in the spot, and the frames it has left there. */
+static u32 shown, wait;
+static u32 held;   /* pad frames L has been held, up to HOLD */
+static u32 open;   /* how far they've unfurled, up to UNFURL */
+static u32 turn;   /* frames unfurled, for the rows' turns */
 
 static u32 chosen(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -124,48 +132,93 @@ static u32 count(u32 bits) {
   return n;
 }
 
-static void row(u32 hud, const u8 *unit, u32 x, u32 y) {
+/* What an icon is drawn with. */
+struct buff {
+  u32 sprite;
+  const u8 *tint;
+  u32 left, most;
+};
+static struct buff buffs[STATUS_BITS + SONG_BITS];
+_Static_assert(STATUS_BITS + SONG_BITS <= 32, "a buff is a bit of a u32");
+
+/* Every active buff into `buffs`, by its bit; the bits. Reads every timer, active or not, to know when it rises. */
+static u32 gather(const u8 *unit) {
   static const u8 white[3] = {255, 255, 255};
-  u32 left[TIMERS];
-  for (u32 k = 0; k < TIMERS; k++)
-    left[k] = timers[k].class && unit[UNIT_TYPE] != timers[k].class ? 0 : read(unit, timers[k].at, timers[k].wide, k);
   const u32 statuses = *(const u16 *)(unit + STATUSES) & ((1u << STATUS_BITS) - 1);
   const u32 songs = *(const u32 *)(unit + SONGS) & ((1u << SONG_BITS) - 1);
-  const u32 rows = (count(statuses) + count(songs) + ROW_MAX - 1) / ROW_MAX;
-  /* An icon's place in this turn's row; one before or after it is past ROW_MAX, unsigned. */
-  u32 n = rows > 1 ? 0u - turn++ / TURN % rows * ROW_MAX : 0;
-  if (rows <= 1) turn = 0;
-  for (u32 b = 0; b < STATUS_BITS; b++) {
-    if (!(statuses >> b & 1)) continue;
-    const u32 place = n++;
-    if (place >= ROW_MAX) continue;
+  for (u32 b = 0; b < STATUS_BITS; b++)
+    buffs[b] = (struct buff){rf_buff_status_sprites[b], white, 0, 0};
+  for (u32 k = 0; k < TIMERS; k++) {
+    if (timers[k].class && unit[UNIT_TYPE] != timers[k].class) continue;
+    const u32 left = read(unit, timers[k].at, timers[k].wide, k);
     /* Of two timers, the one that ends last. */
-    u32 t = 0, most = 0;
-    for (u32 k = 0; k < TIMERS; k++)
-      if (timers[k].bit == b && left[k] > t) t = left[k], most = full[k];
-    icon(hud, x + STEP * place, y, rf_buff_status_sprites[b], white, t, most);
+    struct buff *b = &buffs[timers[k].bit];
+    if (left > b->left) b->left = left, b->most = full[k];
   }
   for (u32 b = 0; b < SONG_BITS; b++) {
     const u32 effect = b < SONGS_IN_STEP ? b : b + 2;
-    const u32 t = read(unit, SONG_TIMERS + effect * 2, 0, TIMERS + b);
-    if (!(songs >> b & 1)) continue;
-    const u32 place = n++;
-    if (place >= ROW_MAX) continue;
+    const u32 left = read(unit, SONG_TIMERS + effect * 2, 0, TIMERS + b);
     const u8 *tint = b < TINTED_FROM ? white : rf_buff_tints + rf_buff_tint_index[b - TINTED_FROM] * 4;
-    icon(hud, x + STEP * place, y, rf_buff_song_sprites[b], tint, t, full[TIMERS + b]);
+    buffs[STATUS_BITS + b] = (struct buff){rf_buff_song_sprites[b], tint, left, full[TIMERS + b]};
   }
+  return statuses | songs << STATUS_BITS;
+}
+
+static void show(u32 hud, u32 x, u32 y, u32 bit) {
+  const struct buff *b = &buffs[bit];
+  icon(hud, x, y, b->sprite, b->tint, b->left, b->most);
+}
+
+/* The hunter's buffs from (x, y): one of them, or as far as they've unfurled. */
+static void draw(u32 hud, const u8 *unit, u32 x, u32 y) {
+  const u32 all = gather(unit);
+  if (held >= HOLD) open += open < UNFURL;
+  else open -= open > 0;
+  if (!all) return;
+  /* The next one's turn: when this one's is up, or it ran out. */
+  if (!(all >> shown & 1) || (!open && !wait)) {
+    do shown = (shown + 1) & 31;
+    while (!(all >> shown & 1));
+    wait = TURN;
+  }
+  if (!open) {
+    turn = 0;
+    wait--;
+    show(hud, x, y, shown);
+    return;
+  }
+  const u32 rows = (count(all) + ROW_MAX - 1) / ROW_MAX;
+  const u32 first = turn++ / ROW_TURN % rows * ROW_MAX;
+  /* Quick off the mark, then slowing: 0 to UNFURL squared. */
+  const u32 out = UNFURL * UNFURL - (UNFURL - open) * (UNFURL - open);
+  /* The one in the spot goes last, over the others as they come out from under it. */
+  u32 top = 32, top_x = 0;
+  for (u32 b = 0, n = 0; b < 32; b++) {
+    if (!(all >> b & 1)) continue;
+    const u32 place = n++ - first;
+    if (place >= ROW_MAX) continue; /* before `first` too, unsigned */
+    const u32 at = x + STEP * place * out / (UNFURL * UNFURL);
+    if (b == shown) top = b, top_x = at;
+    else show(hud, at, y, b);
+  }
+  if (top < 32) show(hud, top_x, y, top);
+}
+
+static void pad(u8 *ctrl) {
+  if (!(*(const u32 *)(ctrl + CTRL_BUTTONS) & RF_BUTTON_L)) held = 0;
+  else if (held < HOLD) held++;
 }
 
 static void plate(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !chosen()) return;
   if (m->site == (u32)rf_buff_status_site) {
-    /* cap(hud, x, y, sprite): the row, drawn at the next call, has this icon. */
+    /* cap(hud, x, y, sprite): this icon is among those drawn at the next call. */
     if ((m->args[2] & 0xffff) != OWN_PLATE_Y) return;
   } else if (m->site == (u32)rf_buff_songs_site) {
     /* songs(hud, unit, x, y), which the plate calls whether there are any or not. */
     if ((m->args[3] & 0xffff) != OWN_PLATE_Y) return;
-    row(m->args[0], (const u8 *)m->args[1], (m->args[2] & 0xffff) + rf_buff_row_x[0], OWN_PLATE_Y);
+    draw(m->args[0], (const u8 *)m->args[1], (m->args[2] & 0xffff) + rf_buff_row_x[0], OWN_PLATE_Y);
   } else {
     return;
   }
@@ -181,7 +234,7 @@ static void set(u32 choice) {
 static const char *const names[2] = {"OFF", "ON"};
 static const struct rf_setting setting = {
     "Buff timers",
-    "By your name in a quest,\neach buff's icon drains as\nits time runs out, then\nflashes in its last\nseconds.",
+    "By your name in a quest,\na buff's icon drains as\nits time runs out, then\nflashes. Hold L to see\nevery buff at once.",
     names,
     2,
     chosen,
@@ -193,7 +246,8 @@ void rf_buff_timers_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   for (u32 k = 0; k < TIMERS + SONG_BITS; k++) full[k] = last[k] = 0;
-  turn = 0;
+  shown = 31, wait = held = open = turn = 0;
   if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_MENU, plate);
+  rf_on(RF_HOOK_PAD, pad);
 }

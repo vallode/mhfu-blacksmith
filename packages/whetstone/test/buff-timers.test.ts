@@ -16,7 +16,7 @@ import {
 } from "../src/patches/buff-timers.js";
 import { FIRST_CALL_SITE, findHookSites } from "../src/patches/game-hooks.js";
 import { codeSegment, segmentOffset } from "../src/patches/mips.js";
-import { HUD, HUNTER, SAVE, bootBlob, elfWith } from "./game.js";
+import { BUTTON, HUD, HUNTER, SAVE, bootBlob, elfWith } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -31,6 +31,7 @@ const SONG_TABLE = 0x08a10100;
 const TINT_INDEX = 0x08a10200;
 const TINTS = 0x08a10300;
 const ROW_AT = 0x08a10400;
+const CTRL = 0x09320000;
 const X = 8;
 const OWN_Y = 56;
 const ROW_X = X + 108;
@@ -54,7 +55,8 @@ interface Part {
   from: number;
 }
 
-function plates({ mode = 2, chosen = 0, rowX = 108 } = {}) {
+/** The plate, with L held and the buffs unfurled unless `folded`. */
+function plates({ mode = 2, chosen = 0, rowX = 108, folded = false } = {}) {
   const g = bootBlob({
     objects: buffTimersObjects(),
     externs: {
@@ -123,8 +125,17 @@ function plates({ mode = 2, chosen = 0, rowX = 108 } = {}) {
     game.length = 0;
     cpu.call(hooks.calls[0]!, [HUD, X + 108, y, 18]);
     cpu.call(hooks.calls[1]!, [HUD, HUNTER, X, y]);
-    return { parts, game: [...game] };
+    // The one in the spot is drawn over the others: here they go by place.
+    return { parts: [...parts].sort((a, b) => a.x - b.x), game: [...game] };
   };
+  const hold = (buttons: number, frames: number) => {
+    cpu.setU32(CTRL + 4, buttons);
+    for (let k = 0; k < frames; k++) g.hook(2, CTRL);
+  };
+  if (!folded) {
+    hold(BUTTON.l, 10);
+    for (let k = 0; k < 6; k++) plate();
+  }
   const statuses = (...bits: number[]) =>
     cpu.setU16(
       HUNTER + 0x424,
@@ -136,7 +147,7 @@ function plates({ mode = 2, chosen = 0, rowX = 108 } = {}) {
       bits.reduce((m, b) => m | (1 << b), 0),
     );
   const timer = (at: number, frames: number) => cpu.setU16(HUNTER + at, frames);
-  return { cpu, plate, statuses, songs, timer };
+  return { cpu, plate, hold, statuses, songs, timer };
 }
 
 const WHITE = [255, 255, 255];
@@ -156,7 +167,44 @@ const drained = (sprite: number, place: number, top: number): Part[] => [
   { ...whole(sprite, place), y: OWN_Y + top, h: 16 - top, from: top },
 ];
 
-test("the hunter's statuses and songs show side by side, in place of the game's turns", () => {
+test("buffs take turns in one spot, 21 frames each, those that run out losing theirs", () => {
+  const p = plates({ folded: true });
+  p.statuses(0, ATTACK);
+  p.songs(1);
+  p.timer(0x6a2, 3600);
+  const spot = (sprite: number) => ({ parts: [whole(sprite, 0)], game: [] });
+  for (const sprite of [status(0), status(ATTACK), song(1), status(0)])
+    for (let k = 0; k < 21; k++) assert.deepEqual(p.plate(), spot(sprite));
+  assert.deepEqual(p.plate(), spot(status(ATTACK)));
+  p.statuses(0);
+  assert.deepEqual(p.plate(), spot(song(1)));
+  // A lone one stays, and it drains there too.
+  p.statuses();
+  for (let k = 0; k < 50; k++) assert.deepEqual(p.plate(), spot(song(1)));
+  p.timer(0x6a2, 1800);
+  assert.deepEqual(p.plate().parts, drained(song(1), 0, 8));
+  p.songs();
+  assert.deepEqual(p.plate(), { parts: [], game: [] });
+});
+
+test("holding L for a third of a second unfurls them from the spot, and letting go folds them back", () => {
+  const p = plates({ folded: true });
+  p.statuses(0, ATTACK, DEFENSE);
+  const xs = () => p.plate().parts.map(({ x }) => x - ROW_X);
+  assert.deepEqual(xs(), [0]);
+  p.hold(BUTTON.l, 9);
+  assert.deepEqual(xs(), [0], "a tap turns the camera");
+  p.hold(BUTTON.l, 1);
+  const out = Array.from({ length: 6 }, xs);
+  assert.deepEqual(out.at(-1), [0, STEP, 2 * STEP]);
+  for (let k = 1; k < 6; k++) assert.ok(out[k]![2]! > out[k - 1]![2]!, "further out each frame");
+  assert.deepEqual(xs(), out.at(-1));
+  p.hold(0, 1);
+  assert.deepEqual(Array.from({ length: 5 }, xs), out.slice(0, 5).reverse());
+  assert.deepEqual(xs(), [0]);
+});
+
+test("with L held the hunter's statuses and songs show side by side, in place of the game's turns", () => {
   const p = plates();
   p.statuses(0, ATTACK);
   p.songs(1);

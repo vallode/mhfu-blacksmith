@@ -1,7 +1,8 @@
 /**
- * Buff timers (`hud.buffTimers`): by the hunter's name in a quest, every
- * active status and horn song at once, each icon draining as its time runs
- * out and flashing in its last seconds (`blob/buff-timers.c`). docs/buff-timers.md
+ * Buff timers (`hud.buffTimers`): by the hunter's name in a quest, the active
+ * statuses and horn songs take turns, each icon draining as its time runs out
+ * and flashing in its last seconds; holding L unfurls them all in a row
+ * (`blob/buff-timers.c`). docs/buff-timers.md
  * has what it shows and the hunter's timers.
  *
  * What the game does (EBOOT, EU addresses; the other discs' code matches):
@@ -169,7 +170,7 @@ export function buffTimersReport(on: boolean): Report {
     title: TITLE,
     summary: `${TITLE}: ${on ? "on" : "off"} (switch it in game)`,
     notes: [
-      "By the hunter's name in a quest, every active status and horn song shows at once; each icon darkens from the top down as its time runs out, and flashes in its last 10 seconds.",
+      "By the hunter's name in a quest, active statuses and horn songs take turns in one spot; each icon darkens from the top down as its time runs out, and flashes in its last 10 seconds. Holding L shows them all in a row.",
       `It starts ${on ? "on" : "off"}; START → Whetstone → Buff timers switches it.`,
     ],
     lines: [],

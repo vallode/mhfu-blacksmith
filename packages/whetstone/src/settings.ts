@@ -586,7 +586,7 @@ const OPTIONS = [
     key: "hud.buffTimers",
     section: "HUD",
     label: "Buff timers",
-    help: "By your name in a quest, every buff shows at once instead of taking turns. Each icon drains as its time runs out, and flashes in its last 10 seconds.",
+    help: "By your name in a quest, each buff's icon drains as its time runs out, and flashes in its last 10 seconds. They take turns in one spot; hold L to see them all at once.",
     points: ["Demondrug, Armorskin and others that don't run out stay lit"],
     inGame: true,
     type: { kind: "boolean" },
