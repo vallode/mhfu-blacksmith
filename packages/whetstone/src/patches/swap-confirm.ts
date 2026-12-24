@@ -134,7 +134,8 @@ const SWAP_SLOT = 0x80;
  * may itself be under an emuhack (`blob/swap-confirm.c`).
  *
  * On a FUComplete disc a site its loader rewrites as the overlay loads
- * (`loadWrites`, by DATA.BIN index) is left out: the blob would undo it.
+ * (`loadWrites`, by DATA.BIN index), or the branch before one in a delay
+ * slot, is left out: the blob would undo it.
  * None is today.
  */
 export function swapSites(
@@ -187,7 +188,8 @@ export function swapSites(
       const site = read(offset);
       if (!site || !isSwapSite(site[1])) return `this disc's ${file} doesn't match`;
       const [address, word, before] = site;
-      if (rewritten.has(address)) continue;
+      const slot = hasDelaySlot(before);
+      if (rewritten.has(address) || (slot && rewritten.has(address - 4))) continue;
       if (!entries.length) first = last = address;
       let step = (address - last) / 4;
       for (; step > SWAP_STEP_MAX; step -= SWAP_SKIP) {
@@ -195,7 +197,6 @@ export function swapSites(
         places.push(0);
       }
       entries.push((step << 1) | (word & CROSS ? 1 : 0));
-      const slot = hasDelaySlot(before);
       if (slot) branches.push(before);
       places.push(place(word) | (slot ? SWAP_SLOT : 0));
       last = address;

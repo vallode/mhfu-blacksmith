@@ -231,8 +231,11 @@ void rf_swap_confirm_init(u32 reason, u8 *save) {
   (void)save;
   /* What PPSSPP compiled before this, the EBOOT's above all, isn't known. */
   for (u32 g = 0; g < GROUPS; g++) settled[g] = 0;
-  /* A pass at boot traded words if the build has this on, which this load of the file doesn't remember. */
-  written = (u32)rf_swap_confirm == 2;
+  /*
+   * Nor whether a pass before this load traded words: at boot, or for a character with it on.
+   * An overlay comes back with the disc's, but the EBOOT doesn't, so the first pass looks.
+   */
+  written = 1;
   rf_on(RF_HOOK_PAD, pad);
 }
 

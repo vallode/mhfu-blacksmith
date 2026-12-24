@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
+import { Edits } from "../src/edits.js";
 import { loadGame, type GameData } from "../src/game/load.js";
+import { applyMods } from "../src/mods.js";
 import {
   hasDelaySlot,
   isSwapSite,
@@ -13,6 +15,7 @@ import {
   swapSites,
 } from "../src/patches/swap-confirm.js";
 import { SWAP_SITE_FILES, SWAP_SITES, SWAP_SITES_US } from "../src/patches/swap-confirm-sites.js";
+import { defaultWhetstoneSettings } from "../src/settings.js";
 import { bootBlob, elfWith, overlayOf } from "./game.js";
 import { readInits } from "./inits.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
@@ -247,6 +250,20 @@ test("swap × and ○ leaves out a site FUComplete's loader rewrites, on a FUCom
   assert.equal(addresses(false).length, TOTAL.eu, "another disc's loader rewrites nothing");
 });
 
+test("swap × and ○ leaves out a site in a delay slot whose branch FUComplete's loader rewrites", () => {
+  const offsets = swapSiteOffsets(SWAP_SITES.eu["lobby_task.ovl"]);
+  const [slot, plain] = [OVERLAY_BASE + offsets[5]!, OVERLAY_BASE + offsets[8]!];
+  const game = fakeGame({ fuc: true });
+  game.lobbyTask!.ovl.reader.buf.writeUInt32LE(0x5040000f, offsets[5]! - 4); // beqzl
+  const writes = new Map([[50, [slot - 4, plain - 4]]]);
+  const all = readSwapSites(swapSites(game, writes) as Buffer).map((s) => s.address);
+  assert.equal(all.length, TOTAL.eu - 1);
+  // The overlays share addresses: lobby_task's sites are after the EBOOT's, game_sub's and game_task's.
+  const lobby = all.slice(309, 309 + 261);
+  assert.ok(!lobby.includes(slot), "the blob would put the branch back");
+  assert.ok(lobby.includes(plain), "the word before one that isn't in a delay slot is left alone");
+});
+
 test("swap × and ○ leaves out an overlay the disc doesn't have", () => {
   const table = swapSites(fakeGame({ arcade: false }));
   assert.ok(Buffer.isBuffer(table));
@@ -362,6 +379,56 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
       const slots = all.filter((s) => s.branch !== undefined);
       assert.equal(slots.length, SLOTS, "sites in a delay slot");
       assert.ok(slots.every((s) => hasDelaySlot(s.branch!)));
+    },
+  );
+}
+
+/** Each file's vanilla code, to compare with what the mods made of it. */
+const OVERLAYS = {
+  "game_sub.ovl": "gameSub",
+  "game_task.ovl": "gameTask",
+  "lobby_task.ovl": "lobbyTask",
+  "edit_task.ovl": "editTask",
+  "arcade_task.ovl": "arcadeTask",
+  "demo_task.ovl": "demoTask",
+  "option_task.ovl": "optionTask",
+  "download_task.ovl": "downloadTask",
+  "install_task.ovl": "installTask",
+} as const;
+
+for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
+  const disc = realDisc(region);
+  // Where PPSSPP's own word hides one of these, the blob writes the disc's: another mod's would go.
+  test(
+    `no other mod changes a word swap × and ○ may write on the ${region} disc`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const edits = new Edits(game);
+      applyMods(game, edits, defaultWhetstoneSettings());
+      const jp = region === "JP" || region === "FUC";
+      const changed: string[] = [];
+      let compared = 0;
+      for (const file of SWAP_SITE_FILES) {
+        const overlay = file === "EBOOT.BIN" ? null : game[OVERLAYS[file]];
+        if (file !== "EBOOT.BIN" && !overlay) continue;
+        const before = overlay ? overlay.ovl.reader.buf : game.eboot;
+        const after = overlay ? edits.overlay(overlay) : edits.eboot();
+        const table =
+          (region === "US" && SWAP_SITES_US[file]) || SWAP_SITES[jp ? "jp" : "eu"][file];
+        for (const at of swapSiteOffsets(table)) {
+          const slot = hasDelaySlot(before.readUInt32LE(at - 4));
+          for (const word of slot ? [at - 4, at] : [at]) {
+            compared++;
+            if (before.readUInt32LE(word) !== after.readUInt32LE(word)) {
+              changed.push(`${file} +0x${word.toString(16)}`);
+            }
+          }
+        }
+      }
+      assert.deepEqual(changed, []);
+      assert.equal(compared, (jp ? TOTAL.jp : TOTAL.eu) + SLOTS);
     },
   );
 }
@@ -533,12 +600,18 @@ test("swap × and ○ writes the traded word over a JIT's word, from the disc's"
   assert.equal(flushes(), 4);
 });
 
-test("swap × and ○ off leaves a JIT's word while it has nothing to put back", () => {
+test("swap × and ○ off makes sure of a JIT's words once after a load, then leaves them", () => {
   const { cpu, code, frame, flushes } = setup(false);
-  cpu.setU32(CODE + 0xc, JIT);
+  cpu.setU32(CODE + 0xc, JIT); // compiled from who knows which word
   frame();
-  assert.deepEqual(code(), [WORDS[0], WORDS[1], JIT, ...WORDS.slice(3)]);
-  assert.equal(flushes(), 0);
+  assert.deepEqual(code(), WORDS);
+  const after = flushes();
+  for (let k = 0; k < 2; k++) {
+    cpu.setU32(CODE + 0xc, JIT);
+    frame();
+    assert.deepEqual(code(), [WORDS[0], WORDS[1], JIT, ...WORDS.slice(3)]);
+  }
+  assert.equal(flushes(), after);
 });
 
 test("swap × and ○ takes a JIT's word in a file it has made for what it wrote", () => {
@@ -771,6 +844,23 @@ test("swap × and ○ trades at boot, before a save, as the build has it, and fo
   kept.g.init(0, SAVE);
   kept.frame();
   assert.deepEqual(kept.code(), TRADED);
+});
+
+test("swap × and ○ puts the disc's words back for a character with it off, after one with it on", () => {
+  // The build has it off; the first character has it on, by the save.
+  const { g, cpu, code, frame, flushes } = setup(false);
+  cpu.fill(SAVED, 1, 2);
+  frame();
+  assert.deepEqual(code(), TRADED);
+  // Another character: the blob is read again and remembers nothing, but the EBOOT stays as it is.
+  g.init(0, SAVE);
+  cpu.fill(SAVED, 1, 0);
+  frame();
+  assert.deepEqual(code(), WORDS);
+  frame();
+  const after = flushes();
+  frame();
+  assert.equal(flushes(), after, "then no more work");
 });
 
 test("swap × and ○'s report says what trades and that the icons follow only when Button icons went in", () => {

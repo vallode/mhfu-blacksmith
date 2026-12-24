@@ -321,6 +321,8 @@ included, with the disc's option until a save is loaded and the save's after.
   (`rf_save_data()` is 0) it follows the disc's option, and the title menu,
   Options, Download and Install, which are all before the save, swap with it.
   The save's choice takes over when it loads.
+  The first pass after each load checks every loaded file even with it off: the
+  EBOOT may still have the words traded for the character played before.
 
 ## Colour-blind mode
 
