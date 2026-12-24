@@ -30,7 +30,7 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1,724 KB (`BLOB_ROOM`; it was
+reads the blob into it at boot. A blob can be up to 1,728 KB (`BLOB_ROOM`; it was
 512 KB until every option on outgrew it, 1 MB until online play's village
 ghosts went in with the defaults, then 1.25 MB until every option was on by
 default and the ghosts wore armor: 1,349 KB, then 1.5 MB until event quests
@@ -39,8 +39,9 @@ check of what it lists filled the last bytes, then 1,680 KB until Put all
 filled it, then 1,684 KB until load pacing and the Added monster's room check
 did, then 1,700 KB until the faster siege marches and Poogie following did, then
 1,708 KB until the see-through walls and online hits did, then 1,716 KB until
-Poogie's pets in the hall did). The memory only grows by the
-blob's own size, and a 1,724 KB blob would end at 0x09F14500 on EU, inside
+Poogie's pets in the hall did, then 1,724 KB until the bug fixes after
+2026.12.23.2 did). The memory only grows by the
+blob's own size, and a 1,728 KB blob would end at 0x09F15500 on EU, inside
 the free block the [PRX alternative](#prx-alternative-not-built) found in a
 PPSSPP savestate (up to 0x09FE1C00), with about 821 KB above it, of which the modules
 the system loads after the blob take about 340 KB. What the blob
@@ -59,9 +60,9 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 313 KB to be left for the tables: about 218 KB built per disc on EU and JP
-  with the defaults on 2026-12-16, the Bestiary 84 KB of it, and the [Item
-  List](item-list.md)'s 90 KB, the same on every disc. The first was 430 KB
+  requires 315 KB to be left for the tables and hook code built per disc (314.1 KB
+  with the defaults on 2026-12-23, the Bestiary 84 KB of it and the [Item
+  List](item-list.md)'s 90 KB). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
   bank](#the-town-bank), which the test holds to its own room, and 404 KB
   before that, which let an overflow through. It can't see a per-disc table
