@@ -134,6 +134,13 @@
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
 #define UNIT_KIND 0x1e9          /* u8: 0 for hunters and Comrades */
+#define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
+/*
+ * u8, online: 1 on the one console that runs a large monster (the first hunter's in its area),
+ * which takes every hunter's hits off it; 0 on the others. 1 offline, and on small monsters,
+ * which each console runs itself.
+ */
+#define MONSTER_CONTROLLED 0x6db
 #define UNIT_SCALE 0x220         /* f32: the model's size */
 /*
  * u8: a hit waiting for its reaction, which the unit's next step answers (and a hunter or
@@ -226,8 +233,14 @@ enum {
 #define MONSTER_PAINT_TIME 0x3d2
 #define MONSTER_ZONES 0x481         /* s8 */
 #define MONSTER_HITS 0x482          /* s16 by hunter: changes with each hit */
+/*
+ * s8: frames, 30 as it's put to sleep (sleep-grace.c holds it up for longer). Above 0 its statuses
+ * don't build, no hit wakes it or gets a reaction, and it can't be killed
+ */
+#define MONSTER_STATUS_PAUSE 0x4c0
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
+#define MONSTER_RATE 0x4b0          /* f32: its animations' speed, 1.0 as made; rage raises it */
 #define MONSTER_AI_ROOT 0x4c8
 #define MONSTER_RESUME 0x4cc        /* where its AI goes on after this move */
 #define MONSTER_3F_RESUME 0x4fc     /* where its AI goes on after an op 3F exit path */
@@ -245,6 +258,10 @@ enum {
 #define MONSTER_MOVE_CALL 0x544     /* u8: 1, a call to move on standing */
 #define MONSTER_MOVE_REASON 0x545   /* u8: the species' reason for it */
 #define MONSTER_LIMP 0x546          /* u8: limping, which the game sends off to rest */
+#define MONSTER_AILMENT 0x521       /* u8: AILMENT_*; a monster resting by itself has none */
+#define AILMENT_ASLEEP 2            /* 1 is tranquilized */
+#define AILMENT_PARALYSED 4
+#define AILMENT_OUT 5
 /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define MONSTER_AREA_TIMER 0x550
 /* s32 by hunter: at 9000 it stays engaged */
@@ -252,6 +269,13 @@ enum {
 #define MONSTER_RAGE_LEFT 0x56c     /* s16: frames of rage left */
 #define MONSTER_RAGE_NEEDED 0x570   /* s16: the rage meter's threshold */
 #define MONSTER_FLINCH 0x580        /* s16 a part, 8 apart: damage until it flinches */
+/*
+ * s8: in a trap. Being held sets them to 5 each frame (falling in a pitfall,
+ * 50 once), and they count down by themselves after. The game's own "already
+ * in a trap" test (EU 0x09AD8588) is either.
+ */
+#define MONSTER_IN_PIT 0x5f0
+#define MONSTER_IN_SHOCK 0x5f2      /* a capture's collapse too */
 #define MONSTER_FLAGS 0x638         /* u32: MONSTER_ENRAGED */
 #define MONSTER_ENRAGED 0x20
 #define MONSTER_SUSPICION 0x688     /* s32 by hunter: a hunter near it, while unaware */
@@ -306,12 +330,15 @@ enum {
 /*
  * The net manager's lists of the hunters in a lobby (NET_MEMBER_LISTS):
  * NET_MEMBERS each. A member's +0x20 is its player record's +0x10, so the
- * record's +0 would be at NET_MEMBER_RECORD.
+ * record's +0 would be at NET_MEMBER_RECORD. NET_JOIN_RECORD is where the
+ * local hunter's record's +0 would be as they joined with it: the game puts
+ * that copy over their member in the first list when a join's list arrives.
  */
 #define NET_MEMBER_LISTS {0x57c, 0x89c, 0xbc0}
 #define NET_MEMBERS 4
 #define NET_MEMBER_BYTES 0xc8
 #define NET_MEMBER_RECORD 0x10
+#define NET_JOIN_RECORD 0x28
 
 /* The lobby's queue of hunters to draw: LOBBY_QUEUE_BYTES a slot. */
 #define LOBBY_QUEUE_SLOTS 8
@@ -365,6 +392,8 @@ enum {
 #define SAVE_EQUIPMENT 0x548       /* the equipment box: EQUIPMENT_SLOTS of EQUIPMENT_BYTES */
 #define SAVE_ITEM_BOX 0x3428       /* the item box: ITEM_BOX_SLOTS of { u16 item, u16 amount } */
 #define SAVE_POUCH 0x43c8
+/* the pouch a quest uses, copied from SAVE_POUCH and back; with pouch-slots.c in, rf_pouch_live's instead */
+#define SAVE_LIVE_POUCH 0x6aea6
 /* EQUIPPED_PIECES equipment box slots, the weapon's first; 0xFFFF for none */
 #define SAVE_EQUIPPED 0x44c0
 #define SAVE_CAPTURED 0x44cc
@@ -467,5 +496,18 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 #define SOUND_BACK 0x14
 #define SOUND_REFUSED 0x15
 #define SOUND_MENU_MOVE 0x17  /* the START menu's cursor */
+
+/*
+ * The graphics object's frame lists (the swap's first argument): +4 names the
+ * buffer being built, each buffer's twenty layers have a head of two words
+ * (BASE, JUMP), and the two lists follow, one after the other.
+ */
+#define GFX_INDEX 4
+#define GFX_HEADS 8
+#define GFX_HEAD_BYTES 0xA0
+#define GFX_LISTS 0x198
+#define GFX_LIST_BYTES 0x40000
+/* Where the list just built ends: its write pointer, until the swap. */
+#define GFX_LIST_END 0x80198
 
 #endif

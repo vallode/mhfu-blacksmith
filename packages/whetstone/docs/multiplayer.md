@@ -47,8 +47,9 @@ hunter, which in an online hall broke another hunter's model
   so the beacon, sent last, is first in the list.
 - **The row.** Online is OFF at each boot. ON shows JOINING until the village's
   group is joined. A scan without the beacon shows REFUSED, with help saying
-  to pick `adhoc.vallode.com` with relay mode on, until the row is set again.
-  A failed bring-up, scan or join shows RETRYING, with the same help, and
+  to close the game, pick `adhoc.vallode.com` and set packet relay to Yes,
+  until the row is set again.
+  A failed bring-up, scan or join shows RETRYING, with the same settings, and
   tries again by itself, the row still on: 5 seconds after the first failure,
   then twice as long after each one that follows, up to a minute
   (`RETRY_FIRST`, `RETRY_MOST`), and from 5 seconds again once it's on. So a
@@ -56,6 +57,17 @@ hunter, which in an online hall broke another hunter's model
   once it's back; setting the row tries again at once. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
+- **No relay.** The server answers a session's first state at once
+  (`GHA2`), so 8 seconds on (`SILENT`, 240 frames) with no answer
+  means that nothing gets through the relay: PPSSPP's relay mode is off, or
+  port 27313 is blocked. The row then says NO RELAY, with help naming the
+  setting, until an answer comes. Online stays on. The setting is
+  Settings › Networking › **Try to use server-provided packet relay**, which
+  PPSSPP greys out while a game runs, so the help says to close the game and
+  set it to Yes. (**Relay server mode** is only a box in PPSSPP's Add server
+  window, with no way to tick it for a server already added.)
+- **PPSSPP's settings.** Where one of them is what's missing, a window offers
+  to write them ([The disc's own setup](online-play.md#the-discs-own-setup)).
 - **Not in a quest.** The join's connect dialog needs the system's volatile
   memory, which a quest holds from its departure to its end
   (`sceKernelVolatileMemLock`): a dialog started then waits out the quest,
@@ -68,6 +80,20 @@ hunter, which in an online hall broke another hunter's model
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
   and waits for Back.
+- **Not while saving.** Only one `sceUtility` dialog can run at a time: if
+  `sceUtilitySavedataInitStart` or `sceUtilityMsgDialogInitStart` is called
+  while the connect dialog is open, it fails with `INVALID_STATUS`, but the
+  game sets its save-running byte (`+0x970` / `+0x971` on the save dialogs'
+  object) regardless and then receives `WRONG_TYPE` from `GetStatus`
+  forever, leaving the game stuck on Saving. (For example, sprinting from
+  the Online Gathering Hall to the House's bed just as `after_hall` runs
+  out.) So Online no longer starts joining at the bed, in other town menus
+  besides the START menu (`town != 0 && town != 12`), or while a save,
+  message or keyboard dialog is open; and if a save or message dialog starts
+  while Netconf is already running (`NET_JOIN` or `NET_SHUT`), hook 8 holds
+  its `InitStart` and returns `INIT` from `GetStatus` until `NET_SHUT`
+  finishes shutting Netconf down, then starts the dialog and joins again
+  once saving ends.
 - **Down on a village quest.** PPSSPP doesn't change its speed
   (fast-forward) while the game is connected to an ad hoc group, unless its
   own setting allows it. A village quest is played alone, so the session goes
@@ -530,25 +556,26 @@ How it's drawn:
 
 Memory:
 
-- The blob's own room isn't used: the cache asks the system for a block
-  (`sceKernelAllocPartitionMemory`, the user partition). It tries the biggest
-  size that leaves 192 KB (`HEADROOM`, 0x30000) free for the game, from 1.5 MB
-  (`MOST`) down in 64 KB steps to 64 KB (`LEAST`), and keeps the first that
-  fits. With none it tries again after 600 frames, and until then every ghost
-  is bare. No `MEMSIZE` change is used.
-- The blob itself takes the same memory: the EBOOT's `p_memsz` grows by
-  the blob's image, so every byte the blob grows is one less for the cache.
-  Measured on EU headless in the village with Online on, on 2026-12-09
-  (#743): about 974 KB of the user partition free, in one block (about 1.12
-  MB with Online off: the net's pool takes 128 KB), and the cache got 704 KB.
-  On 2026-12-13, with Whetstone's defaults (everything on), the blob was
-  1,700,000 bytes, against 1,347,000 for everything on at #743, and between
-  384 and 448 KB were free: the cache got 192 KB, one hunter's set and part
-  of another. On 2026-12-16 the ghosts' 517 KB went to the town bank and the
-  blob to 1,208,832 bytes (EU). Measured on EU headless with the net up, the
-  largest free block before the cache went from 400 KB to 904 KB and the cache
-  from 192 KB to 704 KB: of six peers in six different sets, six were drawn
-  equipped, against two before.
+- The blob's own room isn't used, nor the system's memory: the cache is cut
+  from the end of the game's load arena, the heap the game loads its files
+  into (`rf_ghost_heap`, EU's at `*0x09A0B540`, 8.2 MB). In the town 1.78 to
+  2.19 MB of it are free, in its last block. The cache takes the biggest size
+  that leaves 384 KB (`HEADROOM`, 0x60000) there, up to 1.5 MB (`MOST`), in 64
+  KB steps. With no room it tries again later, and until then every ghost is
+  bare. No `MEMSIZE` change is used.
+- The game comes first. Hook 8 takes the arena's one call of its allocator
+  (EU 0x088986F0): an allocation that finds no room gets the cache's memory
+  back at once and is tried again, and the ghosts are bare for a while. This
+  frame's draws of the cached pieces are taken out of the list first. The
+  Gathering Hall's movie player is the one thing in town that needs it (1.7
+  MB). A blob that has just been loaded finds a cache left by the one before
+  it by the arena's own block list, and gives it back.
+- Until 2026-12-23 the cache was a block of the system's memory
+  (`sceKernelAllocPartitionMemory`), what the blob had left of it: 192 KB at
+  the worst, one hunter's set and part of another. Measured on EU headless on
+  2026-12-23, in the village with 8 fake peers in 8 different sets, a
+  weapon each: the cache got 1.5 MB, held all 8 sets in 765 KB, with no
+  evictions, and left the game 457 KB of the arena.
 - A piece is about 16 KB, its mesh and one 64 × 64 texture. A whole armor set that
   no one else wears took about 100 KB. A piece two hunters share is held once.
   With 14 hunters in 14 different sets, 8 were drawn equipped and the rest
@@ -557,9 +584,25 @@ Memory:
   (`IDLE`), when a quest loads, and when the net is handed to the Gathering
   Hall. It's kept between the village's places (the House and back).
 
+A frame's list calls the pieces' meshes where they are in the cache, and the
+GE draws it a frame after it's built. So before a piece moves or the memory
+goes back, the blob waits until the GE has drawn all it was given
+(`sceGeDrawSync`). Until 2026-12-23 it didn't. PPSSPP draws the game's own list
+as it's queued, so that went unseen, but with [60 FPS](frame-rate.md#60-fps) on
+the list waits behind the in-between frame: the cache's first eviction left
+the GE running a mesh's vertices as commands, and the game froze in Pokke
+Village. A PSP's GE draws alongside the game and could do the same with 60 FPS
+off (not tried). In EU headless, 192 KB of cache and 8 fake peers milling
+about: a bad GE command at the first eviction before, none in 50 after.
+
 When the cache is full, a piece is given up (`evict`) for one a nearer hunter
 wants, and the rest of the cache moves down over the gap. Each piece keeps
-how far from the camera the nearest hunter that asked for it is. So that
+how far from the player's own hunter the nearest hunter that asked for it is.
+(Until 2026-12-23 it was how far ahead of the camera. In a player's game, with
+room for one set and part of another, a hunter at the view's edge held the
+cache while the one the player stood beside, in the middle of the view, was
+bare, and turning the camera moved the pieces about: 133 evictions in six
+minutes with three hunters there.) So that
 hunters passing each other don't trade pieces back and forth, each trade a
 disc read on the game's thread:
 
@@ -668,7 +711,8 @@ again every 2 seconds (`RESEND_EVERY`), as a socket that broke or a buffer
 that overflowed loses a packet: the server answers the same player's copy as
 it did the first, with the same ID and key, or with a WRONG that costs no
 second try (`RESENT_MS`). An answer that comes after the window gave up is
-still taken.
+still taken. With no relay (above) the window says so as it opens, and takes no
+buttons; the row's help points to Online's.
 
 - **Save data.** `discord_id` and `discord_key`, 16 bytes each, zero when not
   linked (`struct rf_save_data`). Not saving loses the link, and linking

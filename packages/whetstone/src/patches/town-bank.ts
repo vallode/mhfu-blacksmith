@@ -1,6 +1,6 @@
 /**
  * The town bank: memory of the game's that's free whenever the town is
- * loaded, for blob data only the town uses (`docs/code-loader.md`, "The town
+ * loaded, for blob code and data only the town uses (`docs/code-loader.md`, "The town
  * bank"). `linkBlob` places it, `addCodeLoader` puts its bytes in the blob's
  * file, and `blob/runtime.c` reads them in each time the town arrives.
  *
@@ -66,6 +66,45 @@ export const READY_WORDS = [0x27bdfff0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xaf
 
 /** `sceIoLseek`'s NID: the bank is read from the middle of the blob's file. */
 const SCE_IO_LSEEK = 0x27eb27b8;
+
+/**
+ * The features that go in the bank whole, code and all: those that do nothing
+ * outside the town. Each hooks calls of `lobby_task`'s, or calls the quest
+ * makes too that it leaves alone there, so the game's own runs while it's
+ * away. A feature belongs here only if:
+ *
+ * - its callbacks are the menu and pad hooks' (`rf_on` drops others);
+ * - nothing of it is needed in a quest: Status and Equipment Details open
+ *   there, so `weapon-rite.o`, which names weapons on them, isn't here, nor
+ *   `harvest.o`, whose restock the quest's end calls;
+ * - it keeps nothing over a quest, but what's marked `RF_RESIDENT`;
+ * - nothing outside refers to it, which `linkBlob` checks.
+ */
+export const TOWN_OBJECTS: ReadonlySet<string> = new Set([
+  "chef-bubble.o",
+  "chef-duel.o",
+  "decoration-names.o",
+  "face-gender.o",
+  "favorites.o",
+  "hall-meals.o",
+  "hall-smithy.o",
+  "improve-pips.o",
+  "item-sets.o",
+  "merchant-gear.o",
+  "new-gear.o",
+  "peddler-pack.o",
+  "poogie-follow.o",
+  "put-all.o",
+  "quick-equip.o",
+  "stay-in-bed.o",
+  "village-bird.o",
+  "weapon-tree.o",
+]);
+
+/** What's outside the bank and calls into it, once `rf_town_ready()` says it's there. */
+export const TOWN_GUARDED: Readonly<Record<string, readonly string[]>> = {
+  "wishlist.o": ["rf_weapon_tree_open"],
+};
 
 /** What the town bank needs from the EBOOT: the call it's read after, and the externs. */
 export interface TownSites {

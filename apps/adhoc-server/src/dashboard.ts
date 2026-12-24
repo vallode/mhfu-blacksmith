@@ -56,6 +56,13 @@ h1,h2,h3{margin:0;font-weight:normal}
 .live i{width:.9rem;height:.9rem;background:var(--color-positive);box-shadow:.2rem .2rem 0 #000}
 .live.off i{width:1.6rem;height:2rem;background:var(--sprite-loading) center/contain no-repeat;box-shadow:none;image-rendering:pixelated}
 
+/* Skeleton loading: pixel bars matching the text line-height so connecting causes no layout shift. */
+.skel,.skel-anim{animation:skel 1s ease-in-out infinite alternate}
+.skel{display:inline-block;vertical-align:baseline;height:.72em;max-width:100%;background:rgb(255 255 255 / .12)}
+@keyframes skel{from{opacity:.45}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.skel,.skel-anim{animation:none;opacity:.75}}
+.plot.loading{cursor:default}
+
 /* Choices as the game's menus: the chosen one gold, after the game's cursor (which points left as drawn). */
 .tabs{display:flex;gap:.4rem 2.6rem}
 .ranges{margin-left:auto;display:flex;gap:.4rem 1.6rem;font-size:var(--text-fine)}
@@ -196,12 +203,12 @@ tbody tr.who{cursor:pointer}
 <header class="masthead">
   <nav class="tabs" role="tablist" aria-label="Pages">
     <button type="button" role="tab" id="tab-overview" aria-controls="page-overview" aria-selected="true">Overview</button>
-    <button type="button" role="tab" id="tab-hunters" aria-controls="page-hunters" aria-selected="false" tabindex="-1">Hunters <b id="tab-hunters-n"></b></button>
+    <button type="button" role="tab" id="tab-hunters" aria-controls="page-hunters" aria-selected="false" tabindex="-1">Hunters <b id="tab-hunters-n"><span class="skel" style="width:1.4rem" aria-hidden="true"></span></b></button>
     <button type="button" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1">Log <b class="bad" id="tab-log-n" title="Errors in the last 10 minutes"></b></button>
   </nav>
   <div class="meta">
-    <span id="release"></span>
-    <span id="uptime"></span>
+    <span id="release"><span class="skel" style="width:13.5rem" aria-hidden="true"></span></span>
+    <span id="uptime"><span class="skel" style="width:8.5rem" aria-hidden="true"></span></span>
     <span class="live off" id="live"><i></i><span>Connecting</span></span>
   </div>
 </header>
@@ -215,24 +222,24 @@ tbody tr.who{cursor:pointer}
   <section class="panel side" aria-label="Now">
     <div class="hero">
       <div class="label">Hunters online</div>
-      <div class="value" id="hunters">–</div>
-      <div class="sub peak" id="peak"></div>
+      <div class="value" id="hunters"><span class="skel" style="width:9rem" aria-hidden="true"></span></div>
+      <div class="sub peak" id="peak"><span class="skel" style="width:32rem" aria-hidden="true"></span></div>
     </div>
     <div class="where">
-      <div><b id="t-village">–</b><span>Pokke Village</span></div>
-      <div><b id="t-halls">–</b><span id="t-halls-sub">Gathering Halls</span></div>
+      <div><b id="t-village"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span>Pokke Village</span></div>
+      <div><b id="t-halls"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span id="t-halls-sub">Gathering Halls</span></div>
     </div>
     <div class="fill">
       <ul class="stats">
-        <li><span class="name">Connections</span><b id="t-conns">–</b><span class="sub" id="t-conns-sub"></span></li>
-        <li><span class="name">Logins, last hour</span><b id="t-logins">–</b><span class="sub" id="t-logins-sub"></span></li>
-        <li id="row-errors"><span class="name">Errors, 24 hours</span><b id="t-errors">–</b><span class="sub" id="t-errors-sub"></span></li>
-        <li><span class="name">CPU, of one core</span><b id="t-cpu">–</b><span class="sub" id="t-cpu-sub"></span></li>
-        <li><span class="name">Memory</span><b id="t-mem">–</b><span class="sub">resident</span></li>
-        <li><span class="name">Event loop delay</span><b id="t-lag">–</b><span class="sub" id="t-lag-sub"></span></li>
-        <li><span class="name">Traffic in</span><b id="t-in">–</b><span class="sub" id="t-in-sub"></span></li>
-        <li><span class="name">Traffic out</span><b id="t-out">–</b><span class="sub" id="t-out-sub"></span></li>
-        <li><span class="name">Datagrams relayed</span><b id="t-pdp">–</b><span class="sub">PDP in, per second</span></li>
+        <li><span class="name">Connections</span><b id="t-conns"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-conns-sub"><span class="skel" style="width:22rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Logins, last hour</span><b id="t-logins"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-logins-sub"><span class="skel" style="width:10rem" aria-hidden="true"></span></span></li>
+        <li id="row-errors"><span class="name">Errors, 24 hours</span><b id="t-errors"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-errors-sub"><span class="skel" style="width:15rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">CPU, of one core</span><b id="t-cpu"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-cpu-sub"><span class="skel" style="width:18rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Memory</span><b id="t-mem"><span class="skel" style="width:6.4rem" aria-hidden="true"></span></b><span class="sub">resident</span></li>
+        <li><span class="name">Event loop delay</span><b id="t-lag"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-lag-sub"><span class="skel" style="width:19rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Traffic in</span><b id="t-in"><span class="skel" style="width:6.8rem" aria-hidden="true"></span></b><span class="sub" id="t-in-sub"><span class="skel" style="width:16rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Traffic out</span><b id="t-out"><span class="skel" style="width:6.8rem" aria-hidden="true"></span></b><span class="sub" id="t-out-sub"><span class="skel" style="width:19rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Datagrams relayed</span><b id="t-pdp"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub">PDP in, per second</span></li>
       </ul>
     </div>
   </section>
@@ -253,18 +260,18 @@ tbody tr.who{cursor:pointer}
 
 <main class="page" id="page-hunters" role="tabpanel" aria-labelledby="tab-hunters" hidden>
   <section class="panel hunters" aria-label="Hunters">
-    <div class="head"><span class="icon" style="--icon:var(--sprite-helmet);--tint:var(--color-gem-pink)" aria-hidden="true"></span><h2>Hunters</h2><span class="aside" id="clients-count"></span></div>
+    <div class="head"><span class="icon" style="--icon:var(--sprite-helmet);--tint:var(--color-gem-pink)" aria-hidden="true"></span><h2>Hunters</h2><span class="aside" id="clients-count"><span class="skel" style="width:7rem" aria-hidden="true"></span></span></div>
     <div class="fill" id="clients"></div>
   </section>
   <section class="panel places" aria-label="Places">
-    <div class="head"><span class="icon" style="--icon:var(--sprite-ticket);--tint:var(--color-gem-green)" aria-hidden="true"></span><h2>Places</h2><span class="aside" id="places-count"></span></div>
+    <div class="head"><span class="icon" style="--icon:var(--sprite-ticket);--tint:var(--color-gem-green)" aria-hidden="true"></span><h2>Places</h2><span class="aside" id="places-count"><span class="skel" style="width:6rem" aria-hidden="true"></span></span></div>
     <div class="fill" id="places"></div>
   </section>
 </main>
 
 <main class="page" id="page-log" role="tabpanel" aria-labelledby="tab-log" hidden>
   <section class="panel logs" aria-label="Log">
-    <div class="head"><span class="icon" style="--icon:var(--sprite-note);--tint:var(--color-gem-slate)" aria-hidden="true"></span><h2>Log</h2><span class="aside" id="log-count"></span></div>
+    <div class="head"><span class="icon" style="--icon:var(--sprite-note);--tint:var(--color-gem-slate)" aria-hidden="true"></span><h2>Log</h2><span class="aside" id="log-count"><span class="skel" style="width:7rem" aria-hidden="true"></span></span></div>
     <div class="logbar">
       <input type="search" id="log-q" placeholder="Find words or a MAC (click a hunter)" aria-label="Find in the log">
       <label><input type="checkbox" id="log-bad"> Warnings and errors only</label>
@@ -277,7 +284,7 @@ tbody tr.who{cursor:pointer}
 <script>
 (function () {
   "use strict";
-  var RECENT = 600, MINUTES = 1440, HOURS = 720, MINUTE = 60000, HOUR = 3600000;
+  var RECENT = 600, MINUTES = 1440, HOURS = 720, MINUTE = 60000, HOUR = 3600000, DAY = 86400000;
   var state = { step: 1000, recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0, on: false };
 
   // The tab's icon: the logomark, from the look.
@@ -357,25 +364,33 @@ tbody tr.who{cursor:pointer}
 
   // Charts: each with its series in the sites' gem colours, and in its legend the latest values.
   var CHARTS = [
-    { id: "hunters", title: "Hunters", sub: "Online, and in each place", int: true, minTop: 4, fmt: int,
+    { id: "hunters", title: "Hunters", sub: "Online, and in each place", int: true, most: true, minTop: 4, fmt: int,
       series: [{ k: "hunters", label: "Online", c: "--color-gem-cyan" }, { k: "village", label: "Pokke", c: "--color-gem-orange" }, { k: "halls", label: "Halls", c: "--color-gem-green" }] },
     { id: "traffic", title: "Traffic", sub: "Bytes a second, all players", minTop: 1000, fmt: rate, axis: function (n) { return bytes(n); },
       series: [{ k: "bytesIn", label: "In", c: "--color-gem-cyan" }, { k: "bytesOut", label: "Out", c: "--color-gem-orange" }] },
-    { id: "churn", title: "Logins", sub: "Logins, logouts and errors in each second, minute or hour", int: true, minTop: 4, fmt: int, sums: true,
-      series: [{ k: "logins", label: "In", c: "--color-gem-cyan" }, { k: "logouts", label: "Out", c: "--color-gem-orange" }, { k: "errors", label: "Errors", c: "--color-negative" }] },
+    { id: "churn", title: "Logins", sub: "Logins and errors up, logouts down. The figures are totals for the whole chart", int: true, minTop: 4, fmt: int, bars: true,
+      series: [{ k: "logins", label: "In", c: "--color-gem-cyan" }, { k: "logouts", label: "Out", c: "--color-gem-orange", down: true }, { k: "errors", label: "Errors", c: "--color-negative" }] },
     { id: "cpu", title: "CPU", sub: "Share of one core", minTop: 0.1, fmt: pct, axis: function (n) { return Math.round(n * 100) + "%"; }, area: true,
       series: [{ k: "cpu", label: "CPU", c: "--color-gem-orange" }] },
-    { id: "rss", title: "Memory", sub: "Resident set size", minTop: 1e7, fmt: bytes, axis: bytes, area: true,
+    { id: "rss", title: "Memory", sub: "Resident set size", minTop: 1e7, fmt: bytes, axis: bytes, area: true, most: true,
       series: [{ k: "rss", label: "Memory", c: "--color-gem-slate" }] },
     { id: "lag", title: "Loop delay", sub: "Event loop delay: the longest a packet waited to be read, in ms", minTop: 50, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, most: true,
       series: [{ k: "lag", label: "Delay", c: "--color-gem-yellow" }] }
   ];
   var root = document.getElementById("charts");
-  CHARTS.forEach(function (ch) {
+  function skelBar(w, extra) { return "<span class=\"skel\" style=\"width:" + w + (extra ? ";" + extra : "") + "\" aria-hidden=\"true\"></span>"; }
+  function legendSkeleton(ch) {
+    return ch.series.map(function (se) {
+      return "<span><span class=\"key\" style=\"background:var(" + se.c + ")\"></span>" +
+        (ch.series.length > 1 ? se.label + " " : "") + "<b>" + skelBar("3.2rem") + "</b></span>";
+    }).join("");
+  }
+  CHARTS.forEach(function (ch, idx) {
+    ch.idx = idx;
     var card = document.createElement("div");
     card.className = "chart";
     card.innerHTML = "<div class=\"chart-head\" title=\"" + esc(ch.sub) + "\"><h3>" + ch.title + "</h3>" +
-      "<div class=\"legend\"></div></div><div class=\"plot\"><div class=\"svg\"></div><div class=\"tip\"></div></div>";
+      "<div class=\"legend\">" + legendSkeleton(ch) + "</div></div><div class=\"plot\"><div class=\"svg\"></div><div class=\"tip\"></div></div>";
     root.appendChild(card);
     ch.plot = card.querySelector(".plot");
     ch.svg = card.querySelector(".svg");
@@ -393,66 +408,183 @@ tbody tr.who{cursor:pointer}
     var last = minutes[minutes.length - 1], hour = last ? minutes.filter(function (m) { return hourOf(m.at) === hourOf(last.at); }) : [];
     return { list: state.hours.concat(hour.length ? [fold(hour, HOUR)] : []), step: HOUR, span: 30 * 86400000 };
   }
+  // Spans to group samples by, so that each point or bar gets some width: a day's 1,440 minutes on a chart
+  // 250px wide would otherwise be several to a pixel.
+  var GROUPS = [1e3, 2e3, 5e3, 10e3, 15e3, 20e3, 30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 10800e3, 21600e3, 43200e3, 86400e3];
+  var LINE_PX = 2, BAR_PX = 8;
+  function groupUnit(d, pw, px) {
+    // 30 days go by the day: finer, each day's rise and fall is a zigzag that hides the trend.
+    if (d.step === HOUR) return DAY;
+    if (d.span / d.step * px <= pw) return d.step;
+    return GROUPS.filter(function (u) { return u >= d.step && d.span / u * px <= pw; })[0] || GROUPS[GROUPS.length - 1];
+  }
+  // Local time, by the clock as it stood then: days are 23 or 25 hours long where the clocks change.
+  function shiftDays(t, n) { var d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime(); }
+  function floorTo(t, unit) {
+    var d = new Date(t);
+    if (unit > HOUR) {
+      var ms = d.getHours() * HOUR + d.getMinutes() * MINUTE + d.getSeconds() * 1000;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(ms / unit) * unit / HOUR).getTime();
+    }
+    var off = -d.getTimezoneOffset() * MINUTE;
+    return Math.floor((t + off) / unit) * unit - off;
+  }
+  // The samples folded by unit, each group stamped with its start in local time, so a day is the viewer's.
+  function group(list, unit) {
+    var out = [], part = [], at = null;
+    function flush() { if (part.length) { var f = fold(part); f.at = at; out.push(f); } part = []; }
+    list.forEach(function (s) {
+      var a = floorTo(s.at, unit);
+      if (a !== at) { flush(); at = a; }
+      part.push(s);
+    });
+    flush();
+    return out;
+  }
+  // For a line, the newest group is the whole unit up to now: a day just begun would be a false dip.
+  function groupLine(list, unit) {
+    var out = group(list, unit), last = list[list.length - 1];
+    if (!last) return out;
+    var f = fold(list.filter(function (s) { return s.at > last.at - unit; }));
+    f.at = out[out.length - 1].at;
+    out[out.length - 1] = f;
+    return out;
+  }
+  // Where the time axis has its labels, from start to end; days count back from the newest.
+  function timeTicks(start, end, count) {
+    var ts = TIME_STEPS.filter(function (s) { return (end - start) / s <= count; })[0] || TIME_STEPS[TIME_STEPS.length - 1], out = [], t;
+    if (ts >= DAY) for (t = shiftDays(end, 0); t >= start; t = shiftDays(t, -ts / DAY)) out.unshift(t);
+    // Half a step over, then back, so an hour lost or gained on the way doesn't matter.
+    else for (t = floorTo(start, ts); t <= end; t = floorTo(t + ts * 1.5, ts)) if (t >= start) out.push(t);
+    return { step: ts, at: out };
+  }
   function niceStep(raw, isInt) {
     var p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
     var step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
     return isInt ? Math.max(1, Math.round(step)) : step;
   }
-  var TIME_STEPS = [60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 10800e3, 21600e3, 43200e3, 86400e3, 172800e3, 432000e3];
+  var TIME_STEPS = [60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 10800e3, 21600e3, 43200e3, 86400e3, 172800e3, 432000e3, 604800e3, 864000e3];
+  var SKEL_WAVE = [0.28, 0.36, 0.31, 0.48, 0.44, 0.62, 0.55, 0.39, 0.46, 0.68, 0.58, 0.42];
 
-  function draw(ch) {
-    var d = data(), list = d.list;
-    var w = ch.plot.clientWidth, h = ch.plot.clientHeight, m = { l: 58, r: 8, t: 8, b: 24 };
-    if (!w || !h) return;
-    var pw = w - m.l - m.r, ph = h - m.t - m.b;
-    var end = list.length ? list[list.length - 1].at : Date.now(), start = end - d.span;
-    var max = ch.minTop;
-    list.forEach(function (s) { ch.series.forEach(function (se) { if ((s[se.k] || 0) > max) max = s[se.k]; }); });
-    // Fewer lines on a short chart.
-    var lines = ph < 90 ? 2 : ph < 150 ? 3 : 4;
-    var step = niceStep(max / lines, ch.int), top = Math.ceil(max / step) * step;
-    var x = function (t) { return m.l + (t - start) / d.span * pw; };
-    var y = function (v) { return m.t + ph - v / top * ph; };
-    ch.geo = { list: list, x: x, y: y, start: start, end: end, span: d.span, m: m, pw: pw, step: d.step };
-    var out = [], rule = color("--rule"), sheet = color("--color-sheet");
-    for (var v = 0; v <= top + step / 2; v += step) {
-      var yy = Math.round(y(v)) + 0.5;
-      out.push("<line x1=\"" + m.l + "\" x2=\"" + (w - m.r) + "\" y1=\"" + yy + "\" y2=\"" + yy + "\" stroke=\"" + (v === 0 ? color("--color-hr") : rule) + "\"" + (v === 0 ? " stroke-width=\"2\"" : "") + "/>");
-      out.push("<text x=\"" + (m.l - 8) + "\" y=\"" + (yy + 5) + "\" text-anchor=\"end\">" + esc((ch.axis || compact)(v)) + "</text>");
+  function drawChartSkeleton(ch, w, h, m, pw, ph) {
+    var rule = color("--rule"), hr = color("--color-hr"), lines = ph < 90 ? 2 : ph < 150 ? 3 : 4;
+    var out = [], anim = [];
+    for (var i = 0; i <= lines; i++) {
+      var yy = Math.round(m.t + ph - i / lines * ph) + 0.5;
+      out.push("<line x1=\"" + m.l + "\" x2=\"" + (w - m.r) + "\" y1=\"" + yy + "\" y2=\"" + yy + "\" stroke=\"" + (i === 0 ? hr : rule) + "\"" + (i === 0 ? " stroke-width=\"2\"" : "") + "/>");
+      anim.push("<rect x=\"14\" y=\"" + Math.round(yy - 5) + "\" width=\"36\" height=\"10\" fill=\"rgb(255 255 255 / .12)\"/>");
     }
     var ticks = pw < 260 ? 3 : 5;
-    var ts = TIME_STEPS.filter(function (s) { return d.span / s <= ticks; })[0] || TIME_STEPS[TIME_STEPS.length - 1];
-    var off = -new Date().getTimezoneOffset() * 60000;
-    for (var t = Math.ceil((start + off) / ts) * ts - off; t <= end; t += ts) {
-      out.push("<text x=\"" + x(t) + "\" y=\"" + (h - 4) + "\" text-anchor=\"middle\">" + (ts >= 86400e3 ? day(t) : clock(t)) + "</text>");
+    for (var j = 0; j < ticks; j++) {
+      var tx = Math.max(m.l, Math.min(w - m.r - 38, Math.round(m.l + (j + 0.5) / ticks * pw - 19)));
+      anim.push("<rect x=\"" + tx + "\" y=\"" + (h - 14) + "\" width=\"38\" height=\"10\" fill=\"rgb(255 255 255 / .12)\"/>");
     }
-    ch.series.slice().reverse().forEach(function (se) {
-      var c = color(se.c), path = "", areaPath = "", run = [];
+    var pts = SKEL_WAVE.map(function (_, k) {
+      var val = SKEL_WAVE[(k + ch.idx * 2) % SKEL_WAVE.length];
+      return [(m.l + k / (SKEL_WAVE.length - 1) * pw).toFixed(1), (m.t + ph - val * ph).toFixed(1)];
+    });
+    var path = pts.map(function (p, k) { return (k ? "L" : "M") + p[0] + " " + p[1]; }).join("");
+    var area = "M" + pts[0][0] + " " + (m.t + ph) + pts.map(function (p) { return "L" + p[0] + " " + p[1]; }).join("") + "L" + pts[pts.length - 1][0] + " " + (m.t + ph) + "Z";
+    anim.push("<path d=\"" + area + "\" fill=\"rgb(255 255 255 / .06)\"/>");
+    anim.push("<path d=\"" + path + "\" fill=\"none\" stroke=\"rgb(255 255 255 / .16)\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>");
+    out.push("<g class=\"skel-anim\">" + anim.join("") + "</g>");
+    ch.svg.innerHTML = "<svg viewBox=\"0 0 " + w + " " + h + "\" aria-hidden=\"true\">" + out.join("") + "</svg>";
+  }
+
+  function draw(ch) {
+    var w = ch.plot.clientWidth, h = ch.plot.clientHeight, m = { l: 58, r: 8, t: 8, b: 24 };
+    if (!state.startedAt) {
+      ch.legend.innerHTML = legendSkeleton(ch);
+      ch.plot.classList.add("loading");
+      ch.geo = null;
+      ch.tip.style.display = "none";
+      if (w - m.l - m.r > 0 && h - m.t - m.b > 0) drawChartSkeleton(ch, w, h, m, w - m.l - m.r, h - m.t - m.b);
+      return;
+    }
+    ch.plot.classList.remove("loading");
+    if (!w || !h) return;
+    var pw = w - m.l - m.r, ph = h - m.t - m.b;
+    var d = data(), unit = groupUnit(d, pw, ch.bars ? BAR_PX : LINE_PX);
+    var grouped = !ch.bars && unit > d.step;
+    var list = ch.bars ? group(d.list, unit) : grouped ? groupLine(d.list, unit) : d.list;
+    var now = list[list.length - 1], newest = now ? now.at : Date.now();
+    // The oldest group of a line is cut short by where the samples start, a false dip: leave it out.
+    // A bar covers its whole span, so the chart ends where the last bar does.
+    var start, end;
+    if (unit === DAY) { end = shiftDays(newest, ch.bars ? 1 : 0); start = shiftDays(newest, 1 - Math.round(d.span / DAY)); }
+    else { end = newest + (ch.bars ? unit : 0); start = end - d.span + (grouped ? unit : 0); }
+    var span = end - start;
+    list = list.filter(function (s) { return s.at >= start; });
+    // The highest value, and for bars the lowest: a series marked down hangs below 0.
+    var up = 0, down = 0;
+    list.forEach(function (s) {
+      var sum = 0;
+      ch.series.forEach(function (se) {
+        var n = s[se.k] || 0;
+        if (se.down) down = Math.max(down, n);
+        else if (ch.bars) sum += n;
+        else sum = Math.max(sum, n);
+      });
+      up = Math.max(up, sum);
+    });
+    var max = Math.max(up + down, ch.minTop);
+    // Fewer lines on a short chart.
+    var lines = ph < 90 ? 2 : ph < 150 ? 3 : 4;
+    var step = niceStep(max / lines, ch.int), top = Math.ceil((ch.bars ? Math.max(up, 1) : max) / step) * step;
+    var bottom = ch.bars ? Math.ceil(Math.max(down, 1) / step) * step : 0;
+    var x = function (t) { return m.l + (t - start) / span * pw; };
+    var y = function (v) { return m.t + (top - v) / (top + bottom) * ph; };
+    ch.geo = { list: list, x: x, y: y, start: start, end: end, span: span, m: m, pw: pw, unit: unit, grouped: grouped, half: ch.bars ? unit / 2 : 0 };
+    var out = [], rule = color("--rule"), sheet = color("--color-sheet");
+    for (var n = Math.round(-bottom / step); n <= Math.round(top / step); n++) {
+      var v = n * step;
+      var yy = Math.round(y(v)) + 0.5;
+      out.push("<line x1=\"" + m.l + "\" x2=\"" + (w - m.r) + "\" y1=\"" + yy + "\" y2=\"" + yy + "\" stroke=\"" + (v === 0 ? color("--color-hr") : rule) + "\"" + (v === 0 ? " stroke-width=\"2\"" : "") + "/>");
+      out.push("<text x=\"" + (m.l - 8) + "\" y=\"" + (yy + 5) + "\" text-anchor=\"end\">" + esc((ch.axis || compact)(Math.abs(v))) + "</text>");
+    }
+    var ticks = pw < 260 ? 3 : 5;
+    var axis = timeTicks(start, ch.bars ? end - 1 : end, ticks);
+    axis.at.forEach(function (t) {
+      out.push("<text x=\"" + x(ch.bars && unit === DAY ? t + unit / 2 : t) + "\" y=\"" + (h - 4) + "\" text-anchor=\"middle\">" + (axis.step >= DAY ? day(t) : clock(t)) + "</text>");
+    });
+    if (ch.bars) list.forEach(function (s) {
+      var slot = unit / span * pw, left = x(s.at) + 1, width = Math.max(slot - 2, 1), base = y(0);
+      ch.series.forEach(function (se) {
+        var n = s[se.k] || 0;
+        if (!n) return;
+        // At least 2px, so one error shows beside a hundred logins.
+        var tall = Math.max(y(0) - y(n), 2), from = se.down ? y(0) : base - tall;
+        if (!se.down) base -= tall;
+        out.push("<rect class=\"bar\" x=\"" + left.toFixed(1) + "\" y=\"" + from.toFixed(1) + "\" width=\"" + width.toFixed(1) + "\" height=\"" + tall.toFixed(1) + "\" fill=\"" + color(se.c) + "\"/>");
+      });
+    });
+    else ch.series.slice().reverse().forEach(function (se) {
+      var c = color(se.c), path = "", areaPath = "", dots = "", run = [];
       function flush() {
         if (!run.length) return;
+        // A point with a gap on each side has no line to be on.
+        if (run.length === 1) dots += "<rect class=\"dot\" x=\"" + (run[0][0] - 2).toFixed(1) + "\" y=\"" + (run[0][1] - 2).toFixed(1) + "\" width=\"4\" height=\"4\" fill=\"" + c + "\"/>";
         path += run.map(function (p, i) { return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("");
         if (ch.area) areaPath += "M" + run[0][0].toFixed(1) + " " + y(0) + run.map(function (p) { return "L" + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("") + "L" + run[run.length - 1][0].toFixed(1) + " " + y(0) + "Z";
         run = [];
       }
       list.forEach(function (s, i) {
-        if (s.at < start) return;
-        // A gap of more than a few samples (a restart) breaks the line.
-        if (i && s.at - list[i - 1].at > d.step * 3) flush();
+        // A gap of more than a few samples (a restart), or a whole group without one, breaks the line.
+        if (i && s.at - list[i - 1].at > (unit > d.step ? unit * 1.5 : d.step * 3)) flush();
         run.push([x(s.at), y(s[se.k] || 0)]);
       });
       flush();
       if (areaPath) out.push("<path d=\"" + areaPath + "\" fill=\"" + c + "\" fill-opacity=\"0.14\"/>");
-      out.push("<path d=\"" + path + "\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>");
-      var last = list[list.length - 1];
+      out.push("<path d=\"" + path + "\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>" + dots);
+      var last = now;
       if (last) out.push("<rect x=\"" + (x(last.at) - 3.5) + "\" y=\"" + (y(last[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
     });
     out.push("<g class=\"hover\"></g>");
     if (!list.length) out.push("<text x=\"" + (m.l + pw / 2) + "\" y=\"" + (m.t + ph / 2) + "\" text-anchor=\"middle\">Waiting for the first sample</text>");
     ch.svg.innerHTML = "<svg viewBox=\"0 0 " + w + " " + h + "\" role=\"img\" aria-label=\"" + ch.title + " chart\">" + out.join("") + "</svg>";
-    // The legend: each series' latest value.
-    var now = list[list.length - 1];
+    // The legend: each series' newest point, as the marker shows it, or for bars its total.
     ch.legend.innerHTML = ch.series.map(function (se) {
-      var value = now ? ch.fmt(now[se.k] || 0) : "–";
+      var value = !now ? "–" : ch.fmt(ch.bars ? list.reduce(function (n, s) { return n + (s[se.k] || 0); }, 0) : now[se.k] || 0);
       return "<span><span class=\"key\" style=\"background:var(" + se.c + ")\"></span>" + (ch.series.length > 1 ? se.label + " " : "") + "<b>" + value + "</b></span>";
     }).join("");
     hover(ch);
@@ -462,22 +594,29 @@ tbody tr.who{cursor:pointer}
     var g = ch.svg.querySelector(".hover"), geo = ch.geo;
     if (!g || !geo) return;
     if (ch.mouse === null || !geo.list.length) { g.innerHTML = ""; ch.tip.style.display = "none"; return; }
-    var t = geo.start + (ch.mouse - geo.m.l) / geo.pw * geo.span, list = geo.list;
+    var t = geo.start + (ch.mouse - geo.m.l) / geo.pw * geo.span - geo.half, list = geo.list;
     var lo = 0, hi = list.length - 1;
     while (lo < hi) { var mid = (lo + hi) >> 1; if (list[mid].at < t) lo = mid + 1; else hi = mid; }
     if (lo > 0 && Math.abs(list[lo - 1].at - t) < Math.abs(list[lo].at - t)) lo--;
     var s = list[lo];
     if (s.at < geo.start) { g.innerHTML = ""; ch.tip.style.display = "none"; return; }
-    var xx = geo.x(s.at), sheet = color("--color-sheet"), parts = ["<line x1=\"" + xx + "\" x2=\"" + xx + "\" y1=\"" + geo.m.t + "\" y2=\"" + geo.y(0) + "\" stroke=\"" + color("--color-parchment") + "\" stroke-dasharray=\"3 3\"/>"];
+    var xx = geo.x(s.at + geo.half), sheet = color("--color-sheet"), parts = ["<line x1=\"" + xx + "\" x2=\"" + xx + "\" y1=\"" + geo.m.t + "\" y2=\"" + (ch.plot.clientHeight - geo.m.b) + "\" stroke=\"" + color("--color-parchment") + "\" stroke-dasharray=\"3 3\"/>"];
     var rows = ch.series.map(function (se) {
       var c = color(se.c);
-      parts.push("<rect x=\"" + (xx - 3.5) + "\" y=\"" + (geo.y(s[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
+      if (!ch.bars) parts.push("<rect x=\"" + (xx - 3.5) + "\" y=\"" + (geo.y(s[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
       return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + se.label + "<b>" + ch.fmt(s[se.k] || 0) + "</b></div>";
     });
     g.innerHTML = parts.join("");
-    var most = ch.sums ? "'s total" : ch.id === "hunters" || ch.most ? "'s most" : "'s mean";
-    // An hour is the server's (a UTC hour), so it's shown as the local span it covers.
-    var when = geo.step < MINUTE ? clock(s.at, true) : geo.step === MINUTE ? clock(s.at) + " (the minute" + most + ")" : day(s.at) + ", " + clock(s.at) + "\u2013" + clock(s.at + HOUR) + " (the hour" + most + ")";
+    var kind = ch.bars ? "total" : ch.most ? "most" : "mean", secs = geo.unit < MINUTE, newest = s === list[list.length - 1];
+    var when;
+    if (!ch.bars && !geo.grouped && secs) when = clock(s.at, true);
+    else {
+      // The span the point covers: a line's newest is the unit up to now, a bar's is still filling.
+      if (geo.grouped && newest) when = "Last " + (geo.unit >= HOUR ? geo.unit / HOUR + " h" : secs ? geo.unit / 1000 + " s" : geo.unit / MINUTE + " min");
+      else if (geo.unit === DAY) when = day(s.at);
+      else when = clock(s.at, secs) + "\u2013" + (newest ? "now" : clock(s.at + geo.unit, secs));
+      when += " (" + kind + ")";
+    }
     ch.tip.innerHTML = "<div class=\"t\">" + when + "</div>" + rows.join("");
     ch.tip.style.display = "block";
     var tw = ch.tip.offsetWidth, left = xx + 12;
@@ -593,7 +732,7 @@ tbody tr.who{cursor:pointer}
     var out = [];
     function flag(kind, text, title) { out.push("<span class=\"flag " + kind + "\" title=\"" + esc(title) + "\">" + esc(text) + "</span>"); }
     if (c.logins > 1) flag("crit", "Shared MAC", c.logins + " logins are open on this MAC: two PPSSPPs share it (a copied config), so only the newest is reachable, or an old login hasn't closed yet.");
-    if (c.name && !c.relays && c.since !== undefined && at - c.since > 10000) flag("crit", "No relay", "Logged in but no relay socket: PPSSPP's relay is off (Settings, Networking), so no ghost, hall or link packet reaches the server.");
+    if (c.noRelay) flag("crit", "No relay", "In a group but no relay socket: PPSSPP's relay is off (Settings, Networking), or the relay port is blocked, so no ghost, hall or link packet reaches the server.");
     if (c.loginsHour >= 3) flag("warn", c.loginsHour + " logins in an hour", "Logged in " + c.loginsHour + " times in the last hour: a connection that keeps dropping (Wi-Fi, a phone sending PPSSPP to the background).");
     if (at - c.heardAt > 30000) flag("warn", "Quiet " + Math.round((at - c.heardAt) / 1000) + " s", "Nothing heard from this player for " + duration(at - c.heardAt) + ": PPSSPP paused or frozen, or the connection is gone and the server hasn't been told.");
     if (c.offset) flag("info", "Offset " + c.offset, "PPSSPP adds " + c.offset + " to its ports; the server translates between players whose offsets differ.");
@@ -622,8 +761,18 @@ tbody tr.who{cursor:pointer}
     var d = new Date(t);
     return (d.toDateString() === new Date().toDateString() ? "" : day(t) + " ") + clock(t, true);
   }
+  function logSkeleton() {
+    var widths = ["58%", "74%", "46%", "66%", "52%", "78%", "61%", "49%", "71%", "55%"];
+    return widths.map(function (w) {
+      return "<div aria-hidden=\"true\"><time>" + skelBar("6.5rem") + "</time>" + skelBar(w, "max-width:calc(100% - 8rem)") + "</div>";
+    }).join("");
+  }
   function drawLog() {
     logState.queued = false;
+    if (!state.startedAt && !logState.found) {
+      logEl.innerHTML = logSkeleton();
+      return;
+    }
     var lines = logState.found || logState.all;
     logEl.innerHTML = lines.length ? lines.map(function (l) {
       return "<div class=\"" + l.level + "\"><time>" + logTime(l.at) + "</time>" + esc(l.text) + "</div>";
@@ -716,6 +865,22 @@ tbody tr.who{cursor:pointer}
       drawCharts();
     });
   });
+  function renderConnecting() {
+    var clientRows = ["10rem", "13rem", "8rem", "12rem", "9rem"].map(function (w, i) {
+      var pw = ["11rem", "9rem", "13rem", "10rem", "11rem"][i];
+      return "<tr><td>" + skelBar(w) + "<span class=\"mono sub\">" + skelBar("14rem") + "</span></td><td>" +
+        skelBar(pw) + "</td><td>" + skelBar("5rem") + "</td><td class=\"n\">" + skelBar("6rem") +
+        "<span class=\"sub\">" + skelBar("5rem") + "</span></td><td class=\"n\">" + skelBar("6rem") +
+        "<span class=\"sub\">" + skelBar("5rem") + "</span></td><td class=\"n\">" + skelBar("2rem") + "</td></tr>";
+    }).join("");
+    document.getElementById("clients").innerHTML = "<table aria-hidden=\"true\"><thead><tr><th>Name</th><th>Place</th><th>Online</th><th class=\"n\">In</th><th class=\"n\">Out</th><th class=\"n\">Conns</th></tr></thead><tbody>" + clientRows + "</tbody></table>";
+    var placeRows = ["11rem", "13rem", "10rem", "12rem"].map(function (w) {
+      return "<tr><td>" + skelBar(w) + "</td><td class=\"mono\">" + skelBar("8rem") + "</td><td class=\"n\">" + skelBar("2rem") + "</td></tr>";
+    }).join("");
+    document.getElementById("places").innerHTML = "<table aria-hidden=\"true\"><thead><tr><th>Place</th><th>Game</th><th class=\"n\">Hunters</th></tr></thead><tbody>" + placeRows + "</tbody></table>";
+    logEl.innerHTML = logSkeleton();
+  }
+  renderConnecting();
   // The charts follow their boxes, which the grid sizes.
   if (window.ResizeObserver) new ResizeObserver(drawCharts).observe(root);
   else addEventListener("resize", drawCharts);

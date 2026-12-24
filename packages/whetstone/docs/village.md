@@ -160,19 +160,39 @@ five armour pieces, 12 bytes each), is the save character's `+0x1C` to
 `+0x67` byte for byte, as the game's fill of record 0 copies it (EU
 0x08852A60). With [online play](multiplayer.md#online-play) on, each frame
 in an online hall the blob puts the save's into the local hunter's record
-when they differ, and into that hunter's members (found by the record's
-hunter ID, `+0x81`, 8 bytes), and says it on the online features' [shared socket](online-hall.md#the-features-shared-socket) (port
+and that hunter's members (found by the record's hunter ID, `+0x81`, 8
+bytes), and says a change on the online features' [shared socket](online-hall.md#the-features-shared-socket) (port
 20109, beside the game's):
 broadcast, `HEQ1`, the hunter ID and the 0x4C bytes, five frames in a row
 and then every half second until every hunter in the hall has answered for
-it. A hunter hearing a change checks it's the game's
+it. A change is any of the record, the members or the net manager's copy of the
+record the hunter joined with (`+0x38`, the record's `+0x10` on, which the
+game puts over the local hunter's member when a join's member list arrives,
+EU 0x0889A444) holding other equipment than the save. The record alone can't
+tell: the town's rebuild of the hunter ends with the game's fill of record 0,
+and with [Quick equipment change](items.md#quick-equipment-change) that is done by the time the blob
+sees the save's change. Going by the record, a change made in the menu was
+never put into the members or said, so a hunter who swapped a hammer for a
+bow left on the quest with the bow's model and the hammer's moves.
+
+The game asks for the whole member list only as it joins (the lobby's and
+the arcade's joins call EU 0x08899BB0), so a hunter who leaves the hall and
+comes back gets everyone's again. That list has their equipment as it is, not
+as they joined: once a second each game sends the record in its own member
+again (EU 0x0889D6EC), which the blob keeps up to date. Seen with two EU
+consoles: old equipment written into the other's lists was put right within
+two seconds.
+
+A hunter hearing a change checks it's the game's
 (each piece absent, or present with its part's box type, armour 0 to 4 by
 part, 5 a Blademaster's weapon, 6 a Gunner's, and an ID inside its table,
 the largest in `data/` plus one), writes it into that hunter's members and
 record and has the hall respawn them with the lobby's spawn request (the
 Wardrobe's), so their new weapon and armour are drawn. In a quest only the
-members take it; while the local hunter is between units in the hall (its
-own respawn) the record takes it and the respawn waits. Once a member of
+members take it. While there is no local hunter it isn't taken or answered,
+so it's said again: that is the hunter's own respawn in the hall, but also a
+quest's load (about 1.3 seconds). The same goes for a change of a hunter who
+is being spawned, as the spawn loads what their record has. Once a member of
 theirs holds it, the hunter answers the sender alone: `HEQA`, its own hunter
 ID and the equipment it took, the same size as a change.
 
@@ -187,6 +207,30 @@ before the next. A disc from before the answers (2026.12.13 to 2026.12.18.2)
 takes the change but never answers, so it's told every half second for as
 long as both are in the hall; it takes the same equipment again without a
 respawn. One from before 2026.12.13 has no sync at all.
+
+A quest doesn't load the weapon's model again: it keeps the file the hall
+loaded to draw the hunter, and takes the weapon's class from the record it
+filled from its member list (the net manager's `+0xBC0`, made from the hall's
+as the quest departs). When they differ in the number of parts the game
+crashes: dual blades (class 6) draw a second object at the hunter's `+0x1094`,
+which a hammer's or great sword's file doesn't have (EU 0x09A96358, FUC
+0x09A91590 on; both seen by putting dual blades in the record of a hunter the
+village drew with either).
+
+The lists alone can't keep them the same. A change heard waits for its
+respawn, which the quest may come before, and before 2026.12.23 a disc could
+say a change its own members didn't have, and its game sends that old member
+every second, over what the packet put there. So the blob keeps the equipment
+each hunter's model was loaded with: their record, unless a respawn of theirs
+waits, or the spawn request's once it loads (the queue's `+0x420` past 0).
+Then, as the hall closes, hook 8 takes the call that puts the hunters' models
+into the quest's order (EU 0x09A787A8, calling 0x09A79338 with the town's
+object). It finds each member's model by comparing the member's MAC with the
+town's (`+0x50`, 8 bytes a hunter), and the blob does the same: each other
+hunter's member in the quest's list whose weapon or armour is of another kind
+than their model's takes the piece their model was loaded with. The quest has
+them in what they were last seen wearing. The new equipment is drawn back in
+the hall.
 
 Members are told apart by their MAC (the member's `+0`, the packet's
 sender) as well as the hunter ID, which two players share when they play

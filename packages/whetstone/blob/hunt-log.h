@@ -13,7 +13,7 @@
 
 /*
  * What's counted a hunter. Sent between discs in this order, and kept in saves and the file by
- * it: add at the end, and change the packet's magic.
+ * it: add at the end only (other releases take the ones they know).
  */
 enum {
   S_DAMAGE,
@@ -49,6 +49,7 @@ enum {
   S_AREAS,
   S_COMBAT,     /* frames */
   S_TIME,       /* frames on the quest, while it was under way */
+  S_ELITES,     /* elite monsters the party slew or captured */
   STATS
 };
 
@@ -139,6 +140,10 @@ void rf_hunts_frame(void);
 const struct hunt_class *rf_hunts_class(u32 weapon_class);
 /* A species', small monsters' too. */
 const struct hunt_monster *rf_hunts_monster(u32 em);
+/* The console's clock now, as a record's `ended`; 0 if it can't be read. */
+u32 rf_hunts_now(void);
+/* The hunter's file's ID, from their first hunt on: whose numbers the records' are. */
+u32 rf_hunts_id(void);
 /* A hunt kept in the save: `back` before the last (0 the last), or 0 if there isn't one. */
 const struct hunt_record *rf_hunts_recent(u32 back);
 

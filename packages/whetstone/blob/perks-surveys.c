@@ -58,9 +58,15 @@ __attribute__((weak)) extern const u8 rf_perks_surveys_has_map[]; /* has_map(map
 __attribute__((weak)) extern const u8 rf_perks_surveys_nodes[]; /* get_area_nodes(quest, stage) */
 __attribute__((weak)) extern u8 *const rf_perks_surveys_quest[]; /* the global holding the quest */
 __attribute__((weak)) extern const u8 rf_perks_surveys_origins[]; /* each stage's origin, 32 bytes a stage ID */
-/* The dispatch's two `lui`s of the views' scale, the zoomed view's first:
- * 1.0, but FUComplete's "Minimap scale" writes 0.75 or 0.5 there as it boots. */
-__attribute__((weak)) extern const u32 rf_perks_surveys_scales[];
+/*
+ * The dispatch's `lui` of the zoomed view's scale: 1.0, but FUComplete's
+ * "Minimap scale" writes 0.75 or 0.5 there, and into the normal view's
+ * after it, as it boots. This one is a branch's delay slot, so it reads back
+ * as the game's; the normal view's starts a JIT block, where PPSSPP before
+ * 2026-10-11 leaves its own word (0x68xxxxxx), a scale of next to nothing.
+ */
+__attribute__((weak)) extern const u32 rf_perks_surveys_scale[];
+#define LUI_V0 0x3c02
 extern const u8 rf_perks_charts[]; /* 1 when the Charts' code was found (blob/perks-charts.c) */
 
 /* The HUD's hunter and the two scales the minimap places icons with. */
@@ -246,11 +252,12 @@ static s32 surveys_zoomed(u32 p, s32 corner, s32 origin) {
 }
 
 /*
- * A view's float scale. It draws everything that far from its corner,
+ * The views' float scale. They draw everything that far from their corner,
  * the map and the marks over it.
  */
-static u32 surveys_scale(int zoomed) {
-  return (u32)rf_perks_surveys_scales ? rf_perks_surveys_scales[zoomed ? 0 : 1] << 16 : F32_ONE;
+static u32 surveys_scale(void) {
+  const u32 lui = (u32)rf_perks_surveys_scale ? *rf_perks_surveys_scale : 0;
+  return lui >> 16 == LUI_V0 ? lui << 16 : F32_ONE;
 }
 static s32 surveys_scaled(s32 from, s32 p, u32 scale) {
   return from + surveys_int(surveys_mul(surveys_float(p - from), scale));
@@ -280,7 +287,7 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
   const u8 *origin = rf_perks_surveys_origins + stage * ORIGIN_BYTES;
   const u32 origin_x = *(const u32 *)(origin + ORIGIN_X), origin_z = *(const u32 *)(origin + ORIGIN_Z);
   const u32 zoom = ((const u32 *)rf_perks_surveys_zooms)[map];
-  const u32 scale = surveys_scale(zoomed);
+  const u32 scale = surveys_scale();
   if (zoomed) {
     const u32 half = surveys_mul(F32_HALF, surveys_sub(F32_ONE, zoom));
     const u32 scale_x = *(u32 *)(hud + HUD_SCALE_X), scale_z = *(u32 *)(hud + HUD_SCALE_Z);
@@ -346,7 +353,7 @@ static int surveys_call(struct rf_menu *m) {
   const u32 site = (u32)rf_perks_surveys_site;
   if (site == 0xffff || m->site < site || m->site - site >= SURVEYS_CALLS) return 0;
   u8 *hud = (u8 *)m->args[0];
-  surveys_view(m, (u32)hud, surveys_scale(m->site != site));
+  surveys_view(m, (u32)hud, surveys_scale());
   if (hud) surveys_draw(hud, m->args[1], m->args[2], m->site != site);
   m->handled = 1;
   m->result = 0;

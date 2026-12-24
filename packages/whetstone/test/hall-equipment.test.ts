@@ -6,6 +6,7 @@ import { loadGame } from "../src/game/load.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import {
   findHallBoxInit,
+  findQuestDeparture,
   HALL_STAGE,
   hallEquipmentObjects,
   hallEquipmentReport,
@@ -25,6 +26,9 @@ const OTHER = LOBBY + 0x940;
 const OUT = LOBBY + 0xa00;
 const INIT = 0x09adc998;
 const POINT = 0x09d634d8;
+/** The hall closing for an online quest: its call, and what puts the models in the quest's order. */
+const CLOSING = LOBBY + 0xb00;
+const QUEST_ORDER = LOBBY + 0xb40;
 const TOWN = 0x09b30000;
 const FARM_STAGE = 0x2e;
 const STACK = 0x09fff000;
@@ -146,10 +150,12 @@ function fucChests(cpu: Cpu) {
 function town({
   house = false,
   hunter = HUNTER as number | 0,
+  quest = false,
   externs = EXTERNS as Record<string, number>,
 } = {}) {
   const calls = [{ call: OTHER + 8, target: INIT }];
   if (house) calls.push({ call: HOUSE + 8, target: INIT });
+  if (quest) calls.push({ call: CLOSING, target: QUEST_ORDER });
   const g = bootBlob({
     objects: hallEquipmentObjects(),
     externs,
@@ -192,7 +198,9 @@ function town({
   };
   /** A frame of the pad hook. */
   const pad = () => cpu.call(hooks.stubs[0]!, [0x09a40000]);
-  return { cpu, file, open, pad, blob: g.blob };
+  /** The hall closes for an online quest: the game's call, through the hook's stub. */
+  const closing = () => cpu.call(hooks.calls.at(-1)!, [TOWN]);
+  return { cpu, file, open, pad, closing, blob: g.blob };
 }
 
 test("hall equipment: the Gathering Hall's box opens as the house's, the farm's as before", () => {
@@ -255,6 +263,31 @@ test("hall equipment: finds the type 7 case's init call, or says why not", () =>
   );
 });
 
+test("hall sync: finds the hall closing for a quest, or says why not", () => {
+  const why = "this game's hall closing for a quest doesn't match";
+  // addiu $sp, $sp, -0x20; lbu $a3, 0xbbd($v1); lb $s0, 0x50($t0).
+  const words = { [QUEST_ORDER]: 0x27bdffe0, [QUEST_ORDER + 4]: 0x90670bbd };
+  const found = (extra: Record<number, number>) => {
+    const file = lobbyTask();
+    for (const [at, w] of Object.entries({ ...words, ...extra }))
+      file.writeUInt32LE(w >>> 0, Number(at) - LOBBY);
+    return findQuestDeparture({ index: 0, ovl: parseOvl(file) });
+  };
+  const macs = { [QUEST_ORDER + 8]: 0x81100050 };
+  const call = { [CLOSING]: jalTo(QUEST_ORDER) };
+  const quest = found({ ...macs, ...call });
+  assert.ok(typeof quest !== "string");
+  assert.deepEqual(
+    [quest.call, quest.target, quest.site],
+    [CLOSING, QUEST_ORDER, "rf_hall_quest_site"],
+  );
+  assert.equal(found(call), why, "without the town's MACs");
+  assert.equal(found(macs), why, "never called");
+  assert.equal(found({ ...macs, ...call, [CLOSING + 8]: jalTo(QUEST_ORDER) }), why, "called twice");
+  assert.equal(found({ ...macs, ...call, [OUT + 0x20]: 0x90670bbd }), why, "read twice");
+  assert.equal(found({ ...macs, ...call, [QUEST_ORDER]: 0 }), why, "no start");
+});
+
 /* --- Equipment changed in an online hall. --- */
 
 const NET = 0x09a30000; /* the net manager */
@@ -270,6 +303,8 @@ const GEAR = 0x2c;
 const GEAR_BYTES = 0x4c;
 const CHARACTER_GEAR = SAVE + 0x4a0 + 0x1c;
 const MEMBER = (list: number, m: number) => NET + list + m * 0xc8;
+/** The record the local hunter joined with, as the net manager keeps it (its +0x10 on at +0x38). */
+const JOINED_WITH = NET + 0x28;
 const OWN_ID = [1, 2, 3, 4, 5, 6, 7, 8];
 const THEIR_ID = [9, 10, 11, 12, 13, 14, 15, 16];
 const OWN_MAC = [0, 2, 3, 4, 5, 6];
@@ -303,7 +338,10 @@ const packet = (id: number[], g: Buffer, magic = MAGIC) => {
 
 /** The hall online: the local hunter is player 1, with player 2; each a member of two lists. */
 function hall({ theirId = THEIR_ID } = {}) {
-  const t = town({ externs: { ...EXTERNS, ...SYNC } });
+  const t = town({
+    quest: true,
+    externs: { ...EXTERNS, ...SYNC, rf_hall_quest_site: FIRST_CALL_SITE + 1 },
+  });
   const { cpu } = t;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   cpu.setU32(SYNC.rf_net_state, STATE);
@@ -341,6 +379,8 @@ function hall({ theirId = THEIR_ID } = {}) {
       cpu.write(MEMBER(list, m) + 0x10 + GEAR, OLD);
     });
   }
+  OWN_ID.forEach((v, k) => cpu.setU8(JOINED_WITH + 0x81 + k, v));
+  cpu.write(JOINED_WITH + GEAR, OLD);
   const created: number[][] = [];
   cpu.native.set(SYNC.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
   cpu.native.set(SYNC.rf_net_pdp_create, () => {
@@ -381,6 +421,33 @@ function hall({ theirId = THEIR_ID } = {}) {
     player: cpu.u32(QUEUE + 4),
     record: cpu.bytes(QUEUE + 8, 0x7c),
   });
+  /** The spawn asked for is done: the queue is free again. */
+  const spawned = () => cpu.setU32(QUEUE, 0);
+  /**
+   * The quest departs with these members (MAC, hunter ID, equipment) in its
+   * list: the units go for a while, then the hall closes. Their equipment after it.
+   */
+  const depart = (list: { mac: number[]; id: number[]; gear: Buffer }[], count = list.length) => {
+    for (const n of [1, 2]) setUnit(n, 0);
+    frames(3);
+    cpu.setU8(NET + 0xbbd, count);
+    list.forEach(({ mac, id, gear: g }, m) => {
+      cpu.write(MEMBER(0xbc0, m), Buffer.from(mac));
+      cpu.write(MEMBER(0xbc0, m) + 0x10 + 0x81, Buffer.from(id));
+      cpu.write(MEMBER(0xbc0, m) + 0x10 + GEAR, g);
+    });
+    let ordered = 0;
+    cpu.native.set(QUEST_ORDER, (c) => {
+      assert.equal(c.reg[4]! >>> 0, TOWN);
+      ordered++;
+      return 0;
+    });
+    t.closing();
+    assert.equal(ordered, 1, "the game's own call runs");
+    return list.map((_, m) => member(0xbc0, m));
+  };
+  cpu.write(TOWN + 0x50 + 8, Buffer.from(OWN_MAC));
+  cpu.write(TOWN + 0x50 + 16, Buffer.from(THEIR_MAC));
   frames(30); // the socket opens on the first frame
   sent.length = 0;
   return {
@@ -396,6 +463,8 @@ function hall({ theirId = THEIR_ID } = {}) {
     gearAt,
     member,
     request,
+    spawned,
+    depart,
   };
 }
 
@@ -441,6 +510,51 @@ test("hall sync: a change in the hall goes into the own record and members, said
   assert.equal(h.sent.length, 6, "said again every 15 frames until answered");
   h.frames(15);
   assert.equal(h.sent.length, 7);
+});
+
+test("hall sync: a change the game has already put into the record still reaches the members and is said", () => {
+  // Quick equipment change: the rebuild's fill of the record is done before the pad hook's next frame.
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.cpu.write(RECORD(1) + GEAR, NEW);
+  h.frames(1);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
+  assert.deepEqual(h.member(0x57c, 1), OLD, "the other's are theirs");
+  assert.deepEqual(h.sent, [{ to: "ffffffffffff", port: SHARED_PORT, data: packet(OWN_ID, NEW) }]);
+  h.frames(4);
+  assert.equal(h.sent.length, 5, "the burst");
+  // Unchanged after that: only until it's answered.
+  h.inbox.push({ data: packet(THEIR_ID, NEW, ACK) });
+  h.frames(1);
+  h.sent.length = 0;
+  h.frames(60);
+  assert.equal(h.sent.length, 0);
+});
+
+test("hall sync: the game's copy of the record joined with doesn't bring the old equipment back", () => {
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  // The game's refill of the list: the own member from the record joined with.
+  assert.deepEqual(h.gearAt(JOINED_WITH), NEW);
+  h.cpu.write(MEMBER(0x57c, 0) + 0x20, h.cpu.bytes(JOINED_WITH + 0x10, 0x7c));
+  assert.deepEqual(h.member(0x57c, 0), NEW);
+  // A member that's old again with the record already new is put right the next frame.
+  h.cpu.write(MEMBER(0x57c, 0) + 0x10 + GEAR, OLD);
+  h.frames(1);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x57c, 1)], [NEW, OLD]);
+});
+
+test("hall sync: a joined-with record under another hunter ID, or no net manager, is left alone", () => {
+  const h = hall();
+  h.cpu.setU8(JOINED_WITH + 0x81, 0x77);
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  assert.deepEqual([h.gearAt(JOINED_WITH), h.member(0x57c, 0)], [OLD, NEW]);
+  h.cpu.setU32(SYNC.rf_hall_sync_net, 0);
+  h.cpu.write(CHARACTER_GEAR, OLD);
+  h.frames(1); // strict: a write through 0 would throw
+  assert.deepEqual([h.gearAt(RECORD(1)), h.member(0x57c, 0)], [OLD, NEW]);
 });
 
 test("hall sync: said until every hunter in the hall answers for the equipment as it is", () => {
@@ -506,7 +620,8 @@ test("hall sync: a change heard is answered to its sender once their members hol
   h.inbox.push({ data: packet(THEIR_ID, NEW) });
   h.frames(1);
   assert.deepEqual(h.sent, [{ to: THEIR_HEX, port: SHARED_PORT, data: packet(OWN_ID, NEW, ACK) }]);
-  // Heard again, unchanged: answered again (the last answer may have been lost).
+  // Heard again once they're drawn in it: answered again (the last answer may have been lost).
+  h.spawned();
   h.inbox.push({ data: packet(THEIR_ID, NEW) });
   h.frames(1);
   assert.equal(h.sent.length, 2);
@@ -525,6 +640,7 @@ test("hall sync: no answer without a member to hold it, for equipment not the ga
   h.inbox.push({ data: packet(THEIR_ID, gear(5, 1150)) });
   h.frames(1);
   assert.equal(h.sent.length, 0);
+  h.spawned();
   for (let k = 0; k < 8; k++) h.cpu.setU8(RECORD(1) + 0x81 + k, 0);
   h.inbox.push({ data: packet(THEIR_ID, NEW) });
   h.frames(1);
@@ -593,15 +709,164 @@ test("hall sync: a respawn waits for a busy queue, their hunter between units an
   assert.deepEqual([h.request().type, h.request().player], [1, 2]);
 });
 
-test("hall sync: heard while the local hunter is between units, the record takes it and the respawn waits", () => {
+test("hall sync: heard with no local hunter (their respawn, or a quest's load), it's left to be said again", () => {
   const h = hall();
   h.setUnit(1, 0);
   h.inbox.push({ data: packet(THEIR_ID, NEW) });
   h.frames(1);
-  assert.deepEqual([h.member(0x57c, 1), h.gearAt(RECORD(2)), h.request().type], [NEW, NEW, 0]);
+  // A quest loading builds its hunters from the records, with the hall's models.
+  assert.deepEqual([h.member(0x57c, 1), h.gearAt(RECORD(2)), h.request().type], [OLD, OLD, 0]);
+  assert.equal(h.sent.length, 0, "not answered, so the sender says it again");
   h.setUnit(1, LOBBY_CLASS);
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
   h.frames(1);
+  assert.deepEqual([h.member(0x57c, 1), h.gearAt(RECORD(2))], [NEW, NEW]);
   assert.deepEqual([h.request().type, h.request().player], [1, 2]);
+});
+
+const THEM = (g: Buffer) => ({ mac: THEIR_MAC, id: THEIR_ID, gear: g });
+const ME = (g: Buffer) => ({ mac: OWN_MAC, id: OWN_ID, gear: g });
+
+test("hall sync: a quest takes the equipment the hall drew, over an old member sent again", () => {
+  // Their game (a disc before 2026.12.23) said NEW, and sends its own member, OLD, every second.
+  const h = hall();
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(1);
+  h.spawned();
+  h.frames(1);
+  assert.deepEqual(h.depart([THEM(OLD), ME(OLD)]), [NEW, OLD], "found by MAC, in any order");
+});
+
+test("hall sync: a change whose respawn still waits as the quest departs isn't in it", () => {
+  // The queue is busy with another request, then the hall closes: the model is OLD's.
+  const h = hall();
+  h.cpu.setU32(QUEUE, 3);
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(5);
+  assert.deepEqual(h.gearAt(RECORD(2)), NEW);
+  assert.deepEqual(h.depart([ME(OLD), THEM(NEW)]), [OLD, OLD]);
+});
+
+test("hall sync: a respawn asked for counts once it loads, not while it's queued", () => {
+  for (const [state, drawn] of [
+    [0, OLD],
+    [1, NEW],
+  ] as const) {
+    const h = hall();
+    h.inbox.push({ data: packet(THEIR_ID, NEW) });
+    h.frames(1);
+    assert.equal(h.request().type, 1);
+    h.setUnit(2, 0); // the spawn takes the unit away
+    h.cpu.setU32(QUEUE + 0x420, state);
+    h.frames(1);
+    assert.deepEqual(h.depart([THEM(NEW)]), [drawn], `state ${state}`);
+  }
+  // Second in the queue, behind another hunter's that's loading.
+  const h = hall();
+  h.cpu.setU32(QUEUE, 1);
+  h.cpu.setU32(QUEUE + 4, 3);
+  h.cpu.setU32(QUEUE + 0x420, 1);
+  h.cpu.setU32(QUEUE + 0x84, 1);
+  h.cpu.setU32(QUEUE + 0x84 + 4, 2);
+  h.cpu.write(RECORD(2) + GEAR, NEW);
+  h.frames(1);
+  assert.deepEqual(h.depart([THEM(NEW)]), [OLD]);
+});
+
+test("hall sync: a change heard while its hunter is being spawned is left to be said again", () => {
+  const h = hall();
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(1);
+  h.sent.length = 0;
+  const later = gear(5, 20);
+  h.inbox.push({ data: packet(THEIR_ID, later) });
+  h.frames(1);
+  assert.deepEqual([h.gearAt(RECORD(2)), h.member(0x57c, 1), h.sent.length], [NEW, NEW, 0]);
+  h.spawned();
+  h.inbox.push({ data: packet(THEIR_ID, later) });
+  h.frames(1);
+  assert.deepEqual([h.gearAt(RECORD(2)), h.sent.length, h.request().type], [later, 1, 1]);
+});
+
+test("hall sync: the socket opening again keeps a respawn waiting, and what's drawn", () => {
+  const h = hall();
+  h.cpu.setU32(QUEUE, 3);
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(1);
+  h.inbox.push(0x80410001); // the socket fails, and closes
+  h.frames(2);
+  assert.equal(h.deleted.length, 1);
+  h.spawned();
+  h.frames(60);
+  assert.deepEqual([h.request().type, h.request().player], [1, 2], "respawned after it");
+  // The same, departing before that.
+  const g = hall();
+  g.cpu.setU32(QUEUE, 3);
+  g.inbox.push({ data: packet(THEIR_ID, NEW) });
+  g.frames(1);
+  g.inbox.push(0x80410001);
+  g.frames(2);
+  assert.deepEqual(g.depart([THEM(NEW)]), [OLD]);
+});
+
+test("hall sync: a respawn that waits goes with its hunter", () => {
+  const h = hall();
+  h.cpu.setU32(QUEUE, 3);
+  h.inbox.push({ data: packet(THEIR_ID, NEW) });
+  h.frames(1);
+  h.cpu.setU8(RECORD(2), 0); // left
+  h.frames(1);
+  h.cpu.setU8(RECORD(2), 1); // another in their place
+  h.spawned();
+  h.frames(3);
+  assert.equal(h.request().type, 0);
+});
+
+test("hall sync: two hunters with one ID (a copied save) each take what they were drawn in", () => {
+  const h = hall();
+  const THIRD_MAC = [0, 8, 8, 8, 8, 8];
+  const theirs = gear(5, 20);
+  h.setUnit(3, LOBBY_CLASS);
+  h.cpu.setU8(RECORD(3), 1);
+  h.cpu.write(RECORD(3) + 0x81, Buffer.from(THEIR_ID));
+  h.cpu.write(RECORD(3) + GEAR, theirs);
+  h.cpu.write(TOWN + 0x50 + 24, Buffer.from(THIRD_MAC));
+  h.frames(1);
+  h.setUnit(3, 0);
+  const third = { mac: THIRD_MAC, id: THEIR_ID, gear: NEW };
+  assert.deepEqual(h.depart([third, THEM(NEW)]), [theirs, OLD]);
+});
+
+test("hall sync: a quest's members the hall didn't draw, or drew as another hunter, are left alone", () => {
+  const other = [9, 9, 9, 9, 9, 9, 9, 9];
+  const h = hall();
+  assert.deepEqual(
+    h.depart([
+      { mac: THEIR_MAC, id: other, gear: NEW }, // rejoined as another hunter
+      { mac: [0, 7, 7, 7, 7, 7], id: THEIR_ID, gear: NEW }, // not in the town
+      ME(NEW), // the own, which the save fills
+    ]),
+    [NEW, NEW, NEW],
+  );
+  assert.deepEqual(hall().depart([THEM(NEW)], 0), [NEW], "past the quest's count");
+  // Their record is empty: nothing is known of them.
+  const g = hall();
+  g.cpu.setU8(RECORD(2), 0);
+  g.frames(1);
+  assert.deepEqual(g.depart([THEM(NEW)]), [NEW]);
+  // No net manager: the game's call alone.
+  const none = hall();
+  none.cpu.setU32(SYNC.rf_hall_sync_net, 0);
+  assert.deepEqual(none.depart([THEM(NEW)]), [NEW]);
+});
+
+test("hall sync: a piece of the same kind keeps the member's decorations", () => {
+  const h = hall();
+  const jewels = Buffer.from(OLD);
+  jewels.fill(0x21, 4 + 4, 4 + 12); // the weapon's
+  const boots = Buffer.from(jewels);
+  boots.writeUInt16LE(5, 0x12); // and other legs than drawn
+  assert.deepEqual(h.depart([THEM(boots)]), [jewels]);
 });
 
 test("hall sync: in a quest a change heard goes into the members only, and no respawn waits", () => {
@@ -667,6 +932,7 @@ test("hall sync: with online play off, its externs are all 0 and the game isn't 
   const off = hallSyncExterns({} as never, false);
   assert.equal(off.why, "online play is off");
   assert.deepEqual(off.externs, Object.fromEntries(Object.keys(SYNC).map((name) => [name, 0])));
+  assert.deepEqual(off.calls, []);
   // The report says nothing about online then; with a finder missing online, it says why.
   assert.equal(hallEquipmentReport(off.why).notes.length, 1);
   assert.match(hallEquipmentReport("x").notes[1]!, /isn't sent to the game's records \(x\)/);
@@ -681,8 +947,12 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
     async () => {
       const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
-      const { externs, why } = hallSyncExterns(game, true);
+      const { externs, calls, why } = hallSyncExterns(game, true);
       assert.equal(why, undefined);
+      const [quest] = calls;
+      assert.equal(calls.length, 1);
+      assert.equal(quest!.site, "rf_hall_quest_site");
+      if (name === "EU") assert.deepEqual([quest!.call, quest!.target], [0x09a787a8, 0x09a79338]);
       for (const [k, v] of Object.entries(externs)) assert.notEqual(v, 0, k);
       if (name === "EU") assert.deepEqual(externs, { ...SYNC, rf_net_online: 0xf7a57c });
     },

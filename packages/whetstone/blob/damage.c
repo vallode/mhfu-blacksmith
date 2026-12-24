@@ -20,16 +20,21 @@
  * critical (a Comrade has no affinity or sharpness to tell). The mode, status numbers and Comrade numbers can be changed in game,
  * in Whetstone's START menu entry (menu.c), and are kept in Whetstone's save
  * data; until then they're the disc's.
+ *
+ * Online, one console runs each large monster and takes everyone's hits off
+ * it; on the others the hit function stops before the damage and hook 7. So
+ * there the runtime finishes the sum (rf_on_hit_elsewhere), and the hunter's
+ * own hits show whoever runs the monster, with nothing sent.
  */
 #include "rf.h"
 #include "rf-util.h"
 #include "soft-float.h"
+#include "hit-sum.h"
 
 /* Found per disc (src/patches/damage.ts). */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
 extern const u8 rf_joint_pos[];      /* joint_pos(entity, out vec3, joint) */
 extern const u8 rf_status_buildup[]; /* buildup(monster, attack), attacker in $s4: the call hook 7 takes */
-extern const u8 rf_kitchen_skill[];  /* kitchen_skill(hunter, skill): 1 if the meal gave it; 1 if not found */
 /* Constants, not addresses: the disc's default MODE_* + 1 (an extern's address is never 0), and
  * whether status numbers show, off 1 or on 2. */
 extern const u8 rf_damage_mode[];
@@ -110,7 +115,6 @@ static const struct {
     {0x38c, 0x444, LIGHT_BLUE, 0x02},
     {0, 0x566, PEACH, 0x10},
 };
-#define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
 #define MONSTER_STATUSES_IN 0x522  /* u8: the statuses the monster is in */
 /* KO: the attack's KO value, its hitzone's, and the meal's skill that adds a tenth. */
 #define ATTACK_NO_KO 0x0f /* u8: no KO when set */
@@ -327,7 +331,7 @@ void rf_hit_statuses(const struct rf_hit *h, s32 *built) {
   const u8 *m = h->monster;
   status_built(h->monster, h->attack, h->hunter, built);
   built[KO] = ko_built(h);
-  const u32 paused = (s8)m[MONSTER_STATUS_PAUSE] > 0;
+  const u32 paused = (u32)rf_status_paused(m);
   for (u32 k = 0; k < STATUSES; k++) {
     if (paused || *(const s16 *)(m + statuses[k].threshold) <= 0 || (m[MONSTER_STATUSES_IN] & statuses[k].in)) {
       built[k] = 0;
@@ -360,19 +364,10 @@ static void hit(u8 *arg) {
   const u32 damage = (u32)(h->damage + (h->added > 0 ? h->added : 0));
   s32 element = rf_ftoi(h->element);
   /*
-   * Felyne Constructor: on breakable rocks, the hit function makes raw and
-   * element ten times what they were, after adding them, so the element's
-   * share of the damage is ten times $f26's too. The checks are the game's
-   * (a barrel bomb's blast has no attacker to ask); the game calls the skill
-   * check before it looks at the unit, but the blob looks first, so the call
-   * is made only on rocks. With no check
-   * found (the extern 1), the share is left as it is.
+   * The hit function makes raw and element ten times what they were after
+   * adding them, so the element's share of the damage is ten times $f26's too.
    */
-  if ((u32)rf_kitchen_skill > 1 && h->hunter && (h->s6 & 0xff) == 1 && m[UNIT_KIND] == 1 &&
-      m[UNIT_TYPE] == RF_EM_ROCKS &&
-      (((u32 (*)(u8 *, u32))rf_kitchen_skill)(h->hunter, RF_KITCHEN_CONSTRUCTOR) & 0xff) == 1) {
-    element *= 10;
-  }
+  if (rf_hit_constructor(h)) element *= 10;
   if (element < 0 || (u32)element > damage) element = 0;
   const u32 total = rf_damage_taken(damage, defense), big = total >= BIG;
   s32 built[STATUSES] = {0};
@@ -699,4 +694,5 @@ void rf_damage_init(u32 reason, u8 *save) {
   rf_on(RF_HOOK_HUD, draw);
   rf_on(RF_HOOK_PAD, pad);
   rf_on_hit_taken(hit);
+  rf_on_hit_elsewhere(hit);
 }

@@ -3,7 +3,12 @@ import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { damageObjects, findKitchenSkill, MODE, NO_KITCHEN_SKILL } from "../src/patches/damage.js";
-import { ELEMENT_ADD_SIGNATURE, findHitSite, HOOK } from "../src/patches/game-hooks.js";
+import {
+  ELEMENT_ADD_SIGNATURE,
+  findHitSite,
+  HOOK,
+  type HitSite,
+} from "../src/patches/game-hooks.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
 import { HUD_SIZES, ratioObjects } from "../src/patches/ratio.js";
 import { GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
@@ -40,6 +45,8 @@ const COUNTERS: [flag: number, at: number][] = [
 ];
 /** The monster's thresholds: sleep, poison, paralysis, KO. */
 const THRESHOLDS = { sleep: 0x444, poison: 0x450, paralysis: 0x456, ko: 0x566 };
+/** The game's check of who runs a monster: 1 for another console. */
+const ELSEWHERE = 0x09c44ed8;
 const JOINT = 3;
 const PART = 2;
 
@@ -105,6 +112,7 @@ function quest(
         { hook: HOOK.hud, target: GAUGES },
       ],
       hit: STATUS_BUILDUP,
+      elsewhere: ELSEWHERE,
     },
     stubs: new Map([
       [HUD_UPDATE, 0x1234],
@@ -245,6 +253,71 @@ function quest(
     for (const [r, v] of regs) assert.equal(cpu.reg[r], v, "saved registers are kept");
     return acc();
   };
+  /**
+   * A hit as the hit function makes it on a console that may not run the
+   * monster (`+0x6DB` 0): it asks, with its sums so far in its registers.
+   * `asks` is the check's answer, `power` the attack's, `zone` the hitzone
+   * times sharpness, `attack` the hunter's multiplier.
+   */
+  const hitElsewhere = (
+    power: number,
+    o: {
+      asks?: number;
+      by?: number;
+      percent?: number;
+      zone?: number;
+      attack?: number;
+      element?: number;
+      flags?: number;
+      value?: number;
+      ko?: number;
+      crit?: number;
+      quality?: number;
+      held?: number;
+      paused?: number;
+      kind?: number;
+      byMonster?: number;
+      spent?: number;
+    } = {},
+  ) => {
+    cpu.native.set(ELSEWHERE, () => (assert.equal(arg(0), MONSTER), o.asks ?? 1));
+    for (const [at, v] of [
+      [0x1e, power],
+      [0x1f, o.kind ?? 0],
+      [0x77, o.percent ?? 0],
+      [0x0f, o.byMonster ?? 0],
+      [0x2a, o.value ?? 0],
+      [0x2b, o.crit ?? 0],
+      [0x30, o.ko ?? 0],
+      [0x74, o.quality ?? 1],
+    ] as const) {
+      cpu.setU8(ATTACK + at, v);
+    }
+    cpu.setU16(ATTACK + 0x28, o.flags ?? 0);
+    cpu.setU8(ZONE + 9, 100);
+    cpu.setU8(MONSTER + 0x3cf, o.held ?? 0);
+    cpu.setU8(MONSTER + 0x4c0, o.paused ?? 0);
+    const regs: [number, number][] = [
+      [16, ZONE],
+      [17, 0x1111], // the damage isn't worked out yet
+      [18, HITBOX],
+      [19, MONSTER],
+      [20, o.by ?? HUNTER],
+      [21, ATTACK],
+      [22, 1],
+      [30, o.spent ?? 0],
+    ];
+    for (const [k, v] of regs) cpu.reg[k] = v;
+    cpu.fbits[26] = f32(o.element ?? 0);
+    cpu.fbits[27] = f32(o.attack ?? 1);
+    cpu.fbits[29] = f32(o.zone ?? 1);
+    const sp = cpu.reg[29];
+    const part = acc();
+    assert.equal(cpu.call(hooks.hitElsewhere!, [MONSTER]), o.asks ?? 1, "the answer's passed back");
+    assert.equal(cpu.reg[29], sp, "the stack is as it was");
+    for (const [k, v] of regs) assert.equal(cpu.reg[k], v, "saved registers are kept");
+    assert.equal(acc(), part, "the monster's damage is left to the console that runs it");
+  };
   /** A frame, `ticks` of the quest clock on: the quest frame, then the HUD. */
   const frame = (ticks = 1) => {
     cpu.setU32(HUD + 0x1230, cpu.u32(HUD + 0x1230) - ticks);
@@ -297,7 +370,7 @@ function quest(
     });
     cpu.call(g.symbol("rf_on"), [7, at]);
   };
-  return { cpu, hit, frame, prints, ratio, buildups, kitchen, adds };
+  return { cpu, hit, frame, prints, ratio, buildups, kitchen, adds, hitElsewhere };
 }
 
 test("a hit pops its damage at the joint it struck, big, then settling and rising", () => {
@@ -1137,7 +1210,7 @@ test("the Felyne Constructor check is the jal with 43 in its delay slot, shortly
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(
-    `${region}: the Felyne Constructor check is found, with $s6 kept to the hook`,
+    `${region}: the Felyne Constructor check is found, with $s6 kept to the hook, and who runs a monster`,
     { skip: disc.skip },
     async () => {
       const source = openDisc(disc.path);
@@ -1145,6 +1218,10 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       const sub = game.gameSub.ovl;
       const hit = findHitSite(sub.reader.buf, sub.loadBase);
       assert.equal(typeof hit, "object", String(hit));
+      const { elsewhere } = hit as HitSite;
+      assert.ok(elsewhere, "the check of who runs the monster is found");
+      // It reads +0x6DB of a unit that isn't a hunter: lbu $v0, 0x6db($a0).
+      assert.equal(sub.reader.buf.readUInt32LE(elsewhere.target - sub.loadBase + 0xc), 0x908206db);
       const found = findKitchenSkill(sub.reader.buf, sub.loadBase, (hit as { call: number }).call);
       assert.equal(typeof found, "number", String(found));
     },
@@ -1210,4 +1287,64 @@ test("other units and other hunters' Comrades-by-type don't show; only a Comrade
   q.cpu.setU8(COMRADE + 0x1e9, 1); // a monster's kind
   q.hit(40, { by: COMRADE });
   assert.deepEqual(q.frame(0), []);
+});
+
+test("online, the hunter's hit on a monster another console runs shows, element, critical, status and all", () => {
+  const q = quest(MODE.split, 0, undefined, 2);
+  q.cpu.setU32(MONSTER + 0x384, f32(0.75));
+  const o = { element: 12.7, flags: 0x10 | 2, value: 9, ko: 20, quality: 3, crit: 0x80 };
+  q.hitElsewhere(80, { ...o, percent: 50, zone: 0.6, attack: 1.5 }); // 40 x 0.6 x 1.5: 36, and 12
+  const here = quest(MODE.split, 0, undefined, 2);
+  here.cpu.setU32(MONSTER + 0x384, f32(0.75));
+  here.hit(48, o);
+  for (const ticks of [0, 1, 6]) {
+    const shown = q.frame(ticks);
+    assert.ok(shown.length >= 4);
+    assert.deepEqual(shown, here.frame(ticks), "as it does on the console that runs it");
+  }
+});
+
+test("online, a hit the game goes on to work out itself isn't shown twice", () => {
+  const q = quest(MODE.total);
+  q.hitElsewhere(40, { asks: 0 });
+  assert.deepEqual(q.frame(0), []);
+  q.hit(40);
+  assert.equal(q.frame(0).length, 1);
+});
+
+test("online, other hunters' hits stay off this screen", () => {
+  const q = quest(MODE.total);
+  q.hitElsewhere(40, { by: OTHER_HUNTER });
+  assert.deepEqual(q.frame(0), []);
+});
+
+test("a hit elsewhere is worked out as the hit function goes on to", () => {
+  const shown = (power: number, o: Parameters<ReturnType<typeof quest>["hitElsewhere"]>[1]) => {
+    const q = quest(MODE.total);
+    q.hitElsewhere(power, o);
+    return q.frame(5).map((p) => p.text.slice(4));
+  };
+  assert.deepEqual(shown(40, {}), ["40"]);
+  assert.deepEqual(shown(40, { held: 1 }), ["40"]);
+  assert.deepEqual(shown(40, { held: 2 }), ["120"], "asleep: three times");
+  assert.deepEqual(shown(40, { held: 2, paused: 30 }), ["40"], "not as it falls asleep");
+  assert.deepEqual(shown(40, { held: 3 }), ["44"]);
+  assert.deepEqual(shown(40, { held: 4 }), ["44"]);
+  assert.deepEqual(shown(3, { zone: 0.1 }), ["1"], "at least 1");
+  assert.deepEqual(shown(0, {}), [], "but nothing for no power");
+  assert.deepEqual(shown(40, { byMonster: 1 }), ["10"]);
+  assert.deepEqual(shown(40, { kind: 0x0b }), []);
+  assert.deepEqual(shown(40, { spent: 1 }), [], "a hit that does no damage");
+});
+
+test("a hit elsewhere on breakable rocks has Felyne Constructor's ten times, and no quarter", () => {
+  const q = quest(MODE.total);
+  q.cpu.setU8(MONSTER + 0x1e8, 0x1d);
+  q.hitElsewhere(8, { element: 2, byMonster: 1 });
+  q.kitchen.add(43);
+  q.hitElsewhere(8, { element: 2 });
+  assert.deepEqual(
+    q.frame(5).map((p) => p.text),
+    ["~C0010", "~C00100"],
+  );
 });

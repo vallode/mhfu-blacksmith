@@ -85,6 +85,8 @@ export type HookOptions = {
   calls?: readonly HookCall[];
   pick?: PickSite;
   entryHooks?: readonly EntryHook[];
+  /** The check of who runs a monster, for hook 16. */
+  elsewhere?: number;
 };
 export type BootOptions = {
   /** The features' objects; the runtime's go first unless `runtime` is false. */
@@ -114,6 +116,9 @@ export function stubAll(cpu: Cpu, addresses: Iterable<number> | ReadonlyMap<numb
   if (addresses instanceof Map) for (const [at, v] of addresses) cpu.native.set(at, () => v);
   else for (const at of addresses as Iterable<number>) cpu.native.set(at, () => 0);
 }
+
+/** The loader's word for the blob (`STATUS.kept`), past anything a test puts in memory. */
+export const KEPT = 0x09fffff0;
 
 /** The blob linked at `base` (`BLOB` by default), in a CPU, with the hooks assembled if asked; `init` runs rf_init. */
 export function bootBlob(o: BootOptions) {
@@ -148,6 +153,7 @@ export function bootBlob(o: BootOptions) {
       h.calls ?? [],
       h.pick,
       h.entryHooks ?? [],
+      h.elsewhere,
     );
     cpu.load(at, hooks.code);
   }
@@ -164,8 +170,8 @@ export function bootBlob(o: BootOptions) {
     symbol,
     /** `$a0`… as a native sees them. */
     arg: (k: number) => cpu.reg[4 + k]! >>> 0,
-    /** rf_init(reason, save, base). */
-    init: (reason = 0, save = SAVE) => cpu.call(symbol("rf_init"), [reason, save, base]),
+    /** rf_init(reason, save, base, kept). */
+    init: (reason = 0, save = SAVE) => cpu.call(symbol("rf_init"), [reason, save, base, KEPT]),
     /** rf_hook`n`(args…). */
     hook: (n: number, ...args: number[]) => cpu.call(symbol(`rf_hook${n}`), args),
   };

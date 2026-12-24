@@ -12,16 +12,9 @@
  * The screen is up before any save has loaded: runtime.c registers this at
  * boot too, and it can't use rf_save_data().
  */
-#include "rf-util.h"
+#include "save-file.h"
 
 extern const u8 rf_last_played_site[];     /* its call's number: a card's name */
-extern u8 *const rf_last_played_select[]; /* the global holding the select object */
-
-#define SELECT_FILE 0x94c /* the save file, as read */
-#define FILE_LAST 0x24    /* u32: the slot last saved, from 1; 0 for none */
-#define FILE_SLOTS 0x1000 /* the slots, each with its name first */
-#define SLOT_BYTES 0x6b100
-#define SLOTS 3
 
 /* The tab, from where the name goes: across the card's top edge, short of its corner. */
 #define TAB_X 58
@@ -36,20 +29,10 @@ static void fill(u32 x, u32 y, u32 w, u32 h, u32 r, u32 g, u32 b) {
   rf_call9(rf_fill, (u32)*rf_town_hud, x, y, w, h, r, g, b, 0xff);
 }
 
-/* The name of the slot last saved in the file the screen has open; 0 for none. */
-static const u8 *last_name(void) {
-  const u8 *select = *rf_last_played_select;
-  if (!rf_in_ram_words(select)) return 0;
-  const u8 *file = *(const u8 *const *)(select + SELECT_FILE);
-  if (!rf_in_ram_words(file)) return 0;
-  const u32 last = *(const u32 *)(file + FILE_LAST);
-  return last && last <= SLOTS ? file + FILE_SLOTS + (last - 1) * SLOT_BYTES : 0;
-}
-
 static void name(u8 *arg) {
   struct rf_menu *c = (struct rf_menu *)arg;
   if (c->site != (u32)rf_last_played_site || c->handled) return;
-  const u8 *last = last_name();
+  const u8 *last = rf_last_slot(); /* its name comes first */
   if (!last || c->args[3] != (u32)last) return;
   c->handled = 1;
   c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);

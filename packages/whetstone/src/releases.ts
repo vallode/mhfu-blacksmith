@@ -35,6 +35,148 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.23.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Online: now offers to set PPSSPP up for you when its settings are what's missing.",
+      },
+      {
+        kind: "fix",
+        text: "Other hunters in Pokke Village: the one you stand beside keeps their armor on.",
+      },
+      {
+        kind: "fix",
+        text: "Pokke Village: the game no longer freezes when several other hunters are about.",
+      },
+      { kind: "fix", text: "Poogie: petting it in the Gathering Hall now plays its music." },
+      {
+        kind: "fix",
+        text: "Poogie: walks up to your hand for a pet again when it was lying down.",
+      },
+      {
+        kind: "fix",
+        text: "Poogie: after a pet goes wrong in the Gathering Hall, it leaves by the door, and no longer runs on the spot when something is in its way.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.23",
+    savesCarryOver: true,
+    changes: [
+      { kind: "feature", text: "Hunt Statistics: elite monsters slain or captured are counted." },
+      {
+        kind: "feature",
+        text: "Item List: START → Reference now shows where every item comes from, with drop rates, and what it makes. Early design.",
+      },
+      {
+        kind: "feature",
+        text: "Online: the row says NO RELAY when PPSSPP's relay is off or blocked, with how to turn it on. Link to Discord says so too.",
+      },
+      {
+        kind: "feature",
+        text: "Poogie follows: Poogie comes along round Pokke Village and into the Gathering Hall.",
+      },
+      {
+        kind: "feature",
+        text: "Siege monsters: Lao-Shan Lung and Shen Gaoren now walk up to twice as fast through the Fortress while no hunter is in their area.",
+      },
+      {
+        kind: "feature",
+        text: "Sleeping monsters: stray hits no longer wake a monster just put to sleep.",
+      },
+      {
+        kind: "feature",
+        text: "Sound volume: the music's and the sound effects' volumes can be changed in game, in the new Sound tab under START → Whetstone.",
+      },
+      {
+        kind: "feature",
+        text: "Wishlist: pin up to 32 weapons, armor pieces and decorations with START at the smithy, sort and filter wishlisted gear there, check per-item or combined materials from the smithy or START menu, and see hunt pickup toasts and Quest Reward star marks. Early design.",
+      },
+      { kind: "change", text: "Pact: the hidden-HUD pact is now called Instinct." },
+      {
+        kind: "change",
+        text: "Pact: the time limit pacts are no longer offered on siege quests (the Fortress, Tower 2, Lao-Shan Lung, Shen Gaoren and Yama Tsukami).",
+      },
+      {
+        kind: "change",
+        text: "Online: the help for REFUSED and RETRYING now says to close the game and set PPSSPP's packet relay to Yes.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: jackpots on small monster slaying quests no longer pay equipment, only zenny and items.",
+      },
+      {
+        kind: "change",
+        text: "Through walls: what's between the camera and your hunter is now see-through.",
+      },
+      {
+        kind: "change",
+        text: "Siege monsters: Lao-Shan Lung and Shen Gaoren can now be slain in any area, no longer only the Fortress's last.",
+      },
+      { kind: "change", text: "Wardrobe: slots increased from 8 to 32." },
+      {
+        kind: "fix",
+        text: "60 FPS: still screens, such as the Base Camp's before a hunt, no longer drop to 30.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the title screen and character select now run at 60, by the character last saved.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the Volcano's lava no longer flickers across the floor as the camera turns.",
+      },
+      {
+        kind: "fix",
+        text: "FUComplete: smaller Minimap scale no longer draws the map full size and cut off at the screen's edge.",
+      },
+      {
+        kind: "fix",
+        text: "Online: a weapon or armor changed at the Gathering Hall's Item Box actually works.",
+      },
+      {
+        kind: "fix",
+        text: "Online: PPSSPP can fast-forward on village quests again. Online pauses when you leave on one and joins again back in the village.",
+      },
+      { kind: "fix", text: "Online: the smithy and shop preview the weapon you picked again." },
+      {
+        kind: "fix",
+        text: "Online: other hunters in the village show again, wearing their equipment, not only their name.",
+      },
+      {
+        kind: "fix",
+        text: "START menu: going back from the Whetstone window can no longer crash the game.",
+      },
+      { kind: "fix", text: "Monster health: its help text fits its window in the Whetstone menu." },
+      {
+        kind: "fix",
+        text: "Monster health: online, the gauge now goes to the monster you hit, whoever hosts.",
+      },
+      {
+        kind: "fix",
+        text: "Damage numbers: online, your hits on large monsters now always show, whoever hosts.",
+      },
+      {
+        kind: "fix",
+        text: "Hunt Statistics: online, your hits on large monsters now always count, whoever hosts.",
+      },
+      {
+        kind: "fix",
+        text: "Saves: loading and saving now work on a PSP and a PS Vita, where they failed with error 80110308. Saves from PPSSPP keep working.",
+      },
+      {
+        kind: "fix",
+        text: "Sharpness edge: the blade's white edge no longer peeks past the bar at 50% HUD size.",
+      },
+      {
+        kind: "fix",
+        text: "Effects volume: villagers' voices no longer turn to echo when it's turned down. Their reverb goes down with it.",
+      },
+    ],
+  },
+  {
     version: "2026.12.22",
     savesCarryOver: true,
     intro:

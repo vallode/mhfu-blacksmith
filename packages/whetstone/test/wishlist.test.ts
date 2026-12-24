@@ -61,6 +61,7 @@ const SOUND = 0x08883988;
 const MELEE_NAME = 0x08851540;
 const RANGED_NAME = 0x0885156c;
 const ITEM_NAME = 0x08851528;
+const WEAPON_CLASS = 0x0885cd18;
 const CARD_NAME = 0x0885c968;
 const TITLE_BAR = 0x08830fac;
 const FRAME = 0x0882dca0;
@@ -180,6 +181,7 @@ function makeHarness(
     rf_tree_pad: PAD_GLOBAL,
     rf_tree_sfx: SFX,
     rf_tree_hud: HUD_GLOBAL,
+    rf_tree_class: WEAPON_CLASS,
     rf_tree_create: CREATE_WEAPONS,
     rf_tree_melee_upgrade: MELEE_UPGRADE,
     rf_tree_ranged_upgrade: RANGED_UPGRADE,
@@ -306,6 +308,8 @@ function makeHarness(
   cpu.native.set(ITEM_NAME, (c) => intern(itemNames.get(c.reg[5]!) ?? `Item${c.reg[5]}`));
   cpu.native.set(MELEE_NAME, (c) => intern(weaponNames.get(c.reg[5]!) ?? `Melee${c.reg[5]}`));
   cpu.native.set(RANGED_NAME, (c) => intern(`Ranged${c.reg[5]}`));
+  // Ranged weapon 4 is a Light Bowgun (5), the others bows (10).
+  cpu.native.set(WEAPON_CLASS, (c) => (c.reg[5] !== 6 ? 0 : c.reg[6] === 4 ? 5 : 10));
   cpu.native.set(CARD_NAME, (c) => {
     const key = `${c.reg[5]}:${c.reg[6]}`;
     return intern(armorNames.get(key) ?? `Armor${key}`);
@@ -535,6 +539,36 @@ test("wishlist: Smithy 4th bar opens UI with Items and aggregated Materials tabs
   assert.equal(h.cpu.u32(BLOB), 0x31554652); // sanity check blob still intact
 });
 
+test("wishlist: a material's Used by lists seven entries, or six and how many more", () => {
+  for (const [entries, listed, more] of [
+    [7, 7, undefined],
+    [8, 6, "+2 more"],
+    [32, 6, "+26 more"],
+  ] as const) {
+    const h = makeHarness();
+    const { cpu } = h;
+    for (let k = 0; k < entries; k++) {
+      writeUpgradeEntry(cpu, MELEE_UPGRADE, 100 + k, [[13, k + 1]]);
+      cpu.setU8(WL_KIND + k, 1);
+      cpu.setU16(WL_ID + k * 2, 100 + k);
+    }
+    cpu.setU8(OBJECT + 0x20, 2);
+    cpu.setU8(OBJECT + 0x21, 1);
+    cpu.setU8(OBJECT + 0x23, 2);
+    cpu.setU8(OBJECT + 0x24, 3);
+    h.setTrigger(BTN_CROSS);
+    h.callMenu(SMITHY_TASK);
+    h.prints.length = 0;
+    h.setTrigger(BTN_R);
+    h.callMenu(SMITHY_TASK);
+    assert.equal(h.prints.filter((p) => /^Melee1\d\d$/.test(p)).length, listed);
+    assert.equal(
+      h.prints.find((p) => p.endsWith(" more")),
+      more,
+    );
+  }
+});
+
 test("wishlist: mid-hunt pickup toast fires when a needed material increases and shows Ready when met", () => {
   const h = makeHarness();
   const { cpu } = h;
@@ -718,6 +752,28 @@ test("wishlist: Improve Weapon targets pin with START and auto-clear on craft", 
   assert.equal(cpu.u8(WL_KIND), 0, "improved weapon cleared from wishlist");
 });
 
+test("wishlist: a bow's Improve list pins with START, a bowgun's levels and parts don't", () => {
+  for (const [id, pins] of [
+    [4, false],
+    [14, true],
+  ] as const) {
+    const { cpu, setTrigger, callMenu } = makeHarness();
+    cpu.setU8(OBJECT + 0x20, 2);
+    cpu.setU8(OBJECT + 0x21, 7); // STEP_TARGETS
+    cpu.setU8(OBJECT + 0x23, 2);
+    cpu.setU8(OBJECT + 0x24, 0);
+    cpu.setU8(OBJECT + 0x25, 1);
+    cpu.setU32(OBJECT + 0x18, 6);
+    cpu.setU32(OBJECT + 0x10, LIST);
+    cpu.setU32(OBJECT + 0x48, 1);
+    cpu.setU32(OBJECT + 0x40, 0);
+    writeSmithyRow(cpu, 0, 240, 6, id, 0);
+    setTrigger(BTN_START);
+    callMenu(SMITHY_TASK);
+    assert.equal(cpu.u8(WL_KIND), pins ? 2 : 0);
+  }
+});
+
 test("wishlist: weapon-tree + reward-colors link cleanly with wishlist without undefined symbols", () => {
   assert.ok(weaponTreeObjects().length > 0);
   assert.ok(rewardColorsObjects().length > 0);
@@ -821,6 +877,72 @@ test("wishlist: weapon △ cycles through Improve -> Create #1 -> Alt Create #2 
   h.callMenu(SMITHY_TASK);
   assert.equal(cpu.u8(WL_FLAGS + 0), 0);
   assert.equal(cpu.u16(WL_AUX + 0), 0);
+});
+
+test("wishlist: △ takes a bow to its Improve recipe, and never a bowgun, whatever's in its row", () => {
+  for (const [id, improves] of [
+    [4, false],
+    [14, true],
+  ] as const) {
+    const h = makeHarness();
+    const { cpu } = h;
+    writeUpgradeEntry(cpu, RANGED_UPGRADE, id, [[improves ? 13 : 64458, 5]]);
+    writeCreateEntry(cpu, CREATE_WEAPONS, 511, 6, id, [[11, 6]]);
+    cpu.setU8(WL_KIND, 2); // WL_RANGED
+    cpu.setU8(WL_FLAGS, 1);
+    cpu.setU16(WL_ID, id);
+    cpu.setU16(WL_AUX, 511);
+    cpu.setU8(OBJECT + 0x20, 2);
+    cpu.setU8(OBJECT + 0x21, 1);
+    cpu.setU8(OBJECT + 0x23, 2);
+    cpu.setU8(OBJECT + 0x24, 3);
+    h.setTrigger(BTN_CROSS);
+    h.callMenu(SMITHY_TASK);
+    h.setTrigger(BTN_TRIANGLE);
+    h.callMenu(SMITHY_TASK);
+    assert.equal(cpu.u8(WL_FLAGS), improves ? 0 : 1);
+    // One pinned to improve all the same takes nothing.
+    cpu.setU8(WL_FLAGS, 0);
+    h.prints.length = 0;
+    h.setTrigger(BTN_R); // Materials
+    h.callMenu(SMITHY_TASK);
+    assert.equal(
+      h.prints.some((p) => p.startsWith("Item64458")),
+      false,
+    );
+    assert.equal(h.prints.includes("Carbalite Ore"), improves);
+  }
+});
+
+test("wishlist: a piece just pinned stays under the cursor after No, and goes first once the list's made again", () => {
+  const h = makeHarness();
+  const { cpu } = h;
+  cpu.setU8(OBJECT + 0x20, 2);
+  cpu.setU8(OBJECT + 0x23, 2);
+  cpu.setU8(OBJECT + 0x24, 1);
+  cpu.setU8(OBJECT + 0x25, 0);
+  cpu.setU32(OBJECT + 0x18, 6);
+  cpu.setU32(OBJECT + 0x10, LIST);
+  cpu.setU32(OBJECT + 0x48, 2);
+  cpu.setU32(OBJECT + 0x40, 1);
+  writeSmithyRow(cpu, 0, 15000, 3, 9, 8);
+  writeSmithyRow(cpu, 1, 12500, 1, 7, 4);
+  const frame = (step: number, pressed = 0) => {
+    cpu.setU8(OBJECT + 0x21, step);
+    h.setTrigger(pressed);
+    h.callMenu(SMITHY_TASK);
+    h.callMenu(SMITHY_DRAW);
+    return [cpu.u16(LIST + 14), cpu.u16(LIST + 16 + 14)];
+  };
+  frame(6);
+  assert.deepEqual(frame(6, BTN_START), [8, 4]);
+  frame(6, BTN_CROSS);
+  frame(8); // "make this?"
+  assert.deepEqual(frame(6), [8, 4], "after No");
+  assert.deepEqual(frame(6), [8, 4]);
+  // Yes: made (9), then the list made again (13).
+  for (const step of [8, 9, 13]) frame(step);
+  assert.deepEqual(frame(6), [4, 8], "after Yes");
 });
 
 test("wishlist: Create Armor re-sorts wishlist-first when SELECT changes Blademaster/Gunner filter", () => {

@@ -1,6 +1,6 @@
 /**
  * Wardrobe (`box.wardrobe`): layered armour. A Wardrobe row in the Item Box's
- * menu, after Item Sets (or Sell Item), holds 8 looks kept in Whetstone's
+ * menu, after Item Sets (or Sell Item), holds 32 looks (8 a page) kept in Whetstone's
  * save data, each the armour worn when it was registered; the hunter is
  * drawn in the look worn while the real armour stays on (`blob/wardrobe.c`),
  * and other hunters online see it, sent in their record's spare bytes.
@@ -404,13 +404,13 @@ export const wardrobe: LoaderFeature = {
       report: {
         title: "Wardrobe",
         notes: [
-          `The Item Box's menu has a Wardrobe row after ${after}: 8 looks of layered armour. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn and the weapon held as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one, and the look's weapon shows only over a weapon of the same type.`,
+          `The Item Box's menu has a Wardrobe row after ${after}: 32 looks of layered armour, 8 a page. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn and the weapon held as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one, and the look's weapon shows only over a weapon of the same type.`,
           net.why === undefined
             ? "Other hunters online see the look, also when it changes in the Gathering Hall."
             : `Other hunters online see the look worn when the hunter joined the Gathering Hall (a change there reaches them when they join again: ${net.why}).`,
         ],
         lines: [],
-        summary: "Wardrobe: 8 layered armour looks at the Item Box",
+        summary: "Wardrobe: 32 layered armour looks at the Item Box",
       },
     };
   },

@@ -14,7 +14,8 @@
  * hall's Item Box crashed (`hall-equipment.ts`). `fucompleteClashes` finds
  * any word Whetstone changed that FUComplete writes, for the log, where
  * `pnpm check:discs` fails on it, unless the change is FUComplete's own
- * data bytes (`FUC_HORN_ROWS`), which it writes again to the same effect.
+ * data bytes (`FUC_HORN_ROWS`) or the words it clears (`FUC_SIEGE_CAPS`),
+ * which it writes again to the same effect.
  */
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import type { Edits } from "../edits.js";
@@ -47,6 +48,22 @@ export const FUC_HORN_ROWS = {
   ] as readonly (readonly [number, number])[],
 };
 
+/**
+ * The words of `game_task` (51) FUComplete clears with its Lao/Shen cap
+ * removal on. `siege-cap.ts` clears them too, on every disc.
+ */
+export const FUC_SIEGE_CAPS: readonly number[] = words(
+  0x09ac3148,
+  0,
+  4,
+  8,
+  0xc,
+  0x7c,
+  0x80,
+  0x84,
+  0x88,
+);
+
 /** Each overlay's words FUComplete writes as it loads, by DATA.BIN index. */
 export const FUCOMPLETE_LOAD_WRITES: ReadonlyMap<number, readonly number[]> = new Map([
   // option_task: nativePSPToggle.
@@ -72,7 +89,7 @@ export const FUCOMPLETE_LOAD_WRITES: ReadonlyMap<number, readonly number[]> = ne
     [
       ...words(0x09a9cba4, 0, 4),
       ...words(0x09a630c0, 0, 4),
-      ...words(0x09ac3148, 0, 4, 8, 0xc, 0x7c, 0x80, 0x84, 0x88),
+      ...FUC_SIEGE_CAPS,
       ...run(0x09bac0b8, 10), // the notes routine, all ten words
       ...words(FUC_HORN_ROWS.at, ...FUC_HORN_ROWS.bytes.map(([at]) => at)),
     ],
@@ -81,8 +98,9 @@ export const FUCOMPLETE_LOAD_WRITES: ReadonlyMap<number, readonly number[]> = ne
   [53, words(0x09a5ef1c, 0).concat(words(0x09a69514, 0))],
 ]);
 
-/** The game's word `word` at `at` of `game_task` with FUComplete's bytes in it, if any are there. */
+/** The game's word `word` at `at` of `game_task` as FUComplete's own data and clearing leave it. */
 function withFucBytes(word: number, at: number): number {
+  if (FUC_SIEGE_CAPS.includes(at)) return 0;
   for (const [offset, value] of FUC_HORN_ROWS.bytes) {
     const k = FUC_HORN_ROWS.at + offset - at;
     if (k >= 0 && k < 4) word = (word & ~(0xff << (k * 8))) | (value << (k * 8));

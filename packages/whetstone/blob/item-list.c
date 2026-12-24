@@ -39,6 +39,8 @@ extern const u8 rf_items_weapons[];   /* weapons', the melee ones first, */
 extern const u8 rf_items_jewels[];    /* and decorations' */
 extern const u8 rf_items_melee_upgrades[];
 extern const u8 rf_items_ranged_upgrades[];
+extern const u8 rf_items_ranged_values[]; /* the ranged weapons' records, by ID */
+extern const u8 rf_items_model_type[];    /* a model's weapon class, a byte each */
 extern const rf_rect rf_help_rect[];  /* the help bar's window rect */
 /* The game's names, name(_, id), and the items' descriptions. */
 extern const u8 rf_items_name[], rf_items_about[], rf_items_melee_name[], rf_items_ranged_name[];
@@ -208,6 +210,18 @@ static const u8 *upgrade_entry(u32 k) {
   return k < MELEE_WEAPONS ? rf_items_melee_upgrades + k * UPGRADE_BYTES
                            : rf_items_ranged_upgrades + (k - MELEE_WEAPONS) * UPGRADE_BYTES;
 }
+/*
+ * The game reads no upgrade row of a ranged weapon but a bow's (weapon-tree.c's
+ * targets()): what's in a bowgun's may be anything.
+ */
+#define RANGED_RECORD_BYTES 28
+#define MODELS 553
+#define BOW 10
+static u32 has_upgrade_row(u32 k) {
+  if (k < MELEE_WEAPONS) return 1;
+  const u32 model = *(const u16 *)(rf_items_ranged_values + (k - MELEE_WEAPONS) * RANGED_RECORD_BYTES);
+  return model < MODELS && rf_items_model_type[model] == BOW;
+}
 static const char *name_by(const u8 *getter, u32 id) {
   return (const char *)rf_call8(getter, 0, id, 0, 0, 0, 0, 0, 0);
 }
@@ -262,6 +276,7 @@ static u32 real(const char *name) {
 static void find_uses(u32 heading, u32 flag, u32 from, u32 to) {
   u32 headed = 0;
   for (u32 k = from; k < to && use_count + 2 <= MAX_USES; k++) {
+    if (flag && !has_upgrade_row(k)) continue;
     if (!has_material(flag ? upgrade_entry(k) : create_entry(k) + CREATE_MATERIALS)) continue;
     if (!real(gear_of(flag | k).name)) continue;
     if (!headed) uses[use_count++] = (u16)(USE_HEADING | heading);
@@ -275,7 +290,7 @@ static void count_slots(const u16 *slot, u32 n) {
     if (slot[0] == item && (s16)slot[1] > 0) owned += slot[1];
   }
 }
-/* Weak: the pouch's own past the save's 24 slots (pouch-slots.c). */
+/* Weak: the pouch in a quest, and in town its slots past the save's 24 (pouch-slots.c). */
 __attribute__((weak)) u16 *rf_pouch_live(void);
 __attribute__((weak)) u32 rf_pouch_size(void);
 __attribute__((weak)) void rf_pouch_home(void);
@@ -283,6 +298,13 @@ static void count_owned(void) {
   owned = 0;
   if (!save) return;
   count_slots((const u16 *)(save + SAVE_ITEM_BOX), ITEM_BOX_SLOTS);
+  if (rf_game_task_loaded()) {
+    /* The save's pouch is as it was at departure until the quest ends. */
+    const u16 *w = rf_pouch_live && rf_pouch_size ? rf_pouch_live() : 0;
+    if (w) count_slots(w, rf_pouch_size());
+    else count_slots((const u16 *)(save + SAVE_LIVE_POUCH), POUCH_SLOTS);
+    return;
+  }
   if (rf_pouch_live && rf_pouch_size && rf_pouch_home && rf_pouch_size() > POUCH_SLOTS) {
     rf_pouch_home();
     const u16 *w = rf_pouch_live();

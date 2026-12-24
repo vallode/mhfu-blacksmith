@@ -86,7 +86,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Soullink: Comrade / party shares health   | 2      |
 | Bloodthirst: seen, drains, hits heal      | 2      |
 | Infested: small monsters keep coming      | 2      |
-| Blind: your HUD is hidden                 | 3      |
+| Instinct: your HUD is hidden              | 3      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -299,21 +299,24 @@ nor Bleeding, whose drain would take everyone's health down with it.
   The Comrades fall with them (their health at 0, which they answer by
   burrowing away as they do when beaten). The faint is the game's own: the
   hunter's health at 0 and a hit waiting (unit `+0x285` = 2, `+0x2F4` the
-  hunter, reaction `+0x3CA` = 1), which the hunter's next step answers with
+  hunter, reaction `+0x3CA` = 0xE), which the hunter's next step answers with
   the faint, its message, the reward's cut and the cart, as for any hit at 0
   health. The health at 0 alone isn't enough: the game checks it only as a
   hit lands (seen on EU headless from the `eu-quest-comrade` savestate: at 0
   health and nothing more the hunter stands on; with the hit waiting they
   faint, with an attacker of the hunter themselves, of none, or of a
-  Comrade, and while they can't be hit, `+0x35E`). A Comrade at 0 health
-  falls by itself.
+  Comrade, and while they can't be hit, `+0x35E`). The reaction has to be one
+  that can't be blocked, 0xE or 0xF: a hunter blocking (the check is EU
+  0x09A6C868) takes only the recoil of any other, without the look at the
+  health, and stood on at 0 when it was 1. A Comrade at 0 health falls by
+  itself.
 - **After the faint.** Nothing is linked while the hunter is down; once
   they're back from the cart the whole is full again, and a Comrade that
   was down comes back to the whole's share.
 - Nothing is changed once the quest is over, or on a member with no most
   health.
 
-Blind turns the HUD off with the game's own switch, the one the quest
+Instinct turns the HUD off with the game's own switch, the one the quest
 START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
 `+0x5DB` every frame, which its layers test, and the game zeroes it as a
 quest's HUD is set up; the same offsets on every disc). It's set every frame
@@ -321,7 +324,7 @@ from the moment the window closes until the quest is over, so the Options
 can't turn it back on; then it's put back as it was, for the game's banner,
 the carving time and the rewards, and as a quest left before then is. The
 game leaves `+0x5DB` 0, so the HUD on, while the hunter holds L to pick an
-item (hunter `+0x614` bit 0), whatever the switch says; so Blind also sets
+item (hunter `+0x614` bit 0), whatever the switch says; so Instinct also sets
 `+0x5DB` itself, through hook 8 on the call the update makes right after
 (EU 0x0883F5B8), before it draws anything. Picking an item with L still
 works, unseen. The supply box's window isn't part of the HUD, and still
@@ -585,16 +588,17 @@ the window gives its item.
 
 At the odds in the table ("A piece instead", `jackpots[].piece`), it pays a
 piece of equipment in place of that item (`jackpot_piece`): one or two
-rarities above the most the quest's stars pay, as far as the rank's top
-(below it on a slaying of small monsters, as for any card), from where any
-card's piece comes (the quest's own parts, the rest of it, rarely any piece).
+rarities above the most the quest's stars pay, as far as the rank's top, from
+where any card's piece comes (the quest's own parts, the rest of it, rarely any piece).
 A Low Rank 2★ Rathian hunt's ordinary cards pay Hide Belt; its jackpot
 Rathian Guards. Where the quest's own have no piece that high (High Rank
 Nargacuga's gear stops at rarity 7, its 8★ hunts' jackpots want 8), it pays
 the best of its own there is, down to the rarities its stars pay: a Hidden
 weapon. Where it has none at all, or another card already pays a piece, it
 pays its item. The window still has one piece at most: the
-jackpot is drawn first, so the other cards then pay no piece.
+jackpot is drawn first, so the other cards then pay no piece. On a slaying of
+small monsters (Slay 20 Genprey) a jackpot always pays its item, never a
+piece, even where a large monster is about.
 
 Every jackpot also asks for no faints, and pays for speed (neither the
 window nor the quest's details spell this out):

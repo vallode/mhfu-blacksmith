@@ -27,6 +27,7 @@ import {
 const NEW_ARMOR = saved("new_armor");
 
 const SELECT = 0x0001;
+const TRIANGLE = 0x1000;
 
 /** The menus' rows' badges, by row. */
 const rowBadge = (row: number) => [312 + 140 - 25 - 6 + 1, 32 + row * 36 + 5];
@@ -221,6 +222,23 @@ test("new gear: SELECT's view improves from the weapon in the box, with a ranged
   s.frame(CROSS);
   s.frame(CROSS);
   assert.deepEqual([s.made, s.madeIn], [[4], [0]], "from the Iron Sword");
+});
+
+test("new gear: △'s recipe stays with its weapon when SELECT puts another under the cursor", () => {
+  const s = smithy({
+    newGear: { seeded: 3 },
+    creates: [{ kind: KIND_MELEE, id: 1, type: GS, create: [[101, 2]] }],
+  });
+  const needs = (f: ReturnType<typeof s.frame>) =>
+    f.drawn.filter((d) => d.name === "rf_item_icon").map((d) => d.args[0]);
+  assert.deepEqual(needs(s.frame(CROSS)), [100], "Iron Sword");
+  assert.deepEqual(needs(s.frame(TRIANGLE)), [101], "its other recipe");
+  const f = s.frame(SELECT);
+  assert.equal(
+    f.prints.find((p) => NAMED.has(p)),
+    "Buster Sword",
+  );
+  assert.deepEqual(needs(f), [200], "Buster Sword's own");
 });
 
 test("new gear: back from New Armor once its last piece is seen, the cursor's on Leggings", () => {

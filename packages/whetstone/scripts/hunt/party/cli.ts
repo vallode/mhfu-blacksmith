@@ -1,0 +1,132 @@
+/** `hunt party`: runs the party tests on this checkout's Whetstone, or another's. */
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { PspGone, PspHung } from "../psp.js";
+import { buildOf, OWN, takeTurn, TOURS } from "../tour/builds.js";
+import { sheet } from "../tour/compare.js";
+import { badOption, typed, Usage } from "../usage.js";
+import { summary } from "./judge.js";
+import { Party } from "./party.js";
+import { TESTS, type PartyTest } from "./tests.js";
+
+export const PARTY_USAGE = `hunt party [${TESTS.map((t) => t.name).join(" | ")}]... [--seed 1] [--whetstone folder] [--pictures]`;
+
+/** Lines of what's wrong shown for one check; the rest are in party.log. */
+const SHOWN = 12;
+
+/** Real time the pictures of a stopped party may take. */
+const PICTURES_MS = 20_000;
+
+const late = (ms: number) =>
+  new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error(`not taken in ${ms / 1000} s`)), ms).unref();
+  });
+
+async function run(
+  test: PartyTest,
+  options: { whetstone: string; seed: number; pictures: boolean },
+): Promise<boolean> {
+  const { dir: build, base } = await buildOf(options.whetstone);
+  const dir = path.join(TOURS, "party", `${path.basename(build)}-${test.name}-${options.seed}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  console.log(`${test.name}: ${test.what}\n  ${dir}`);
+  const began = Date.now();
+  const party = await Party.open({ base, dir, hunters: 4, whetstone: options.whetstone });
+  let failed = 0;
+  let checks = 0;
+  const show = async (name: string, files: string[]) => {
+    const file = path.join(dir, `${name}.png`);
+    await sheet(
+      files.map((f, k) => ({ name: `${party.present[k]!.name}'s game`, file: f })),
+      file,
+    );
+    console.log(`    ${file}`);
+  };
+  try {
+    await test.run(
+      party,
+      async (when) => {
+        checks++;
+        const wrong = summary(await party.settle(), party.members.length);
+        party.log(`${wrong.length ? "WRONG" : "ok"}: ${when}`);
+        for (const line of wrong) party.log(`  ${line}`);
+        console.log(`  ${wrong.length ? "WRONG" : "ok   "} ${when}`);
+        for (const line of wrong.slice(0, SHOWN)) console.log(`    ${line}`);
+        if (wrong.length > SHOWN) console.log(`    and ${wrong.length - SHOWN} more: party.log`);
+        if (wrong.length) failed++;
+        if (wrong.length || options.pictures) {
+          const name = `check-${checks}`;
+          await show(name, await party.portrait(name));
+        }
+      },
+      options.seed,
+    );
+  } catch (error) {
+    failed++;
+    party.log(`stopped: ${(error as Error).stack}`);
+    console.log(`  STOPPED ${(error as Error).message}`);
+    // A game that's gone or hung answers nothing, and would be waited for for ever.
+    if (!(error instanceof PspGone || error instanceof PspHung)) {
+      const pictures = party.pictures("stopped").then((files) => show("stopped", files));
+      await Promise.race([pictures, late(PICTURES_MS)]).catch((e: Error) =>
+        console.log(`    no pictures: ${e.message}`),
+      );
+    }
+  } finally {
+    await party.close();
+  }
+  for (const [name, crash] of party.crashes()) {
+    failed++;
+    console.log(`  CRASH in ${name}'s game: ${crash.line}`);
+  }
+  // Any PPSSPP on this machine can reach the server, and one with a hunter's MAC spoils the run.
+  const strangers = party.strangers();
+  if (strangers.length) {
+    const who = strangers.join(", ");
+    console.log(`  Others joined the server, so run it again before trusting this: ${who}`);
+  }
+  // Passed: only its log and pictures are worth keeping.
+  party.tidy(!failed);
+  const took = `${Math.round((Date.now() - began) / 1000)} s`;
+  console.log(`${failed ? "FAILED" : "PASSED"} ${test.name}: ${checks} checks in ${took}`);
+  return !failed;
+}
+
+function parse(argv: string[]) {
+  try {
+    return parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        seed: { type: "string", default: "1" },
+        whetstone: { type: "string" },
+        pictures: { type: "boolean", default: false },
+      },
+    });
+  } catch (error) {
+    throw badOption(error);
+  }
+}
+
+export async function partyMain(argv: string[]): Promise<number> {
+  const { values, positionals } = parse(argv);
+  const names = positionals.slice(1);
+  const unknown = names.find((n) => !TESTS.some((t) => t.name === n));
+  if (unknown !== undefined) {
+    const known = TESTS.map((t) => t.name).join(", ");
+    throw new Usage(`There's no party test called ${unknown}; there's ${known}.`);
+  }
+  if (!/^\d+$/.test(values.seed)) throw new Usage("--seed takes a whole number.");
+  const seed = Number(values.seed);
+  const whetstone = values.whetstone ? typed(values.whetstone) : OWN;
+  if (!existsSync(path.join(whetstone, "src/run.ts"))) {
+    throw new Usage(`${whetstone} isn't a packages/whetstone folder.`);
+  }
+  await takeTurn();
+  let passed = true;
+  for (const test of names.length ? TESTS.filter((t) => names.includes(t.name)) : TESTS)
+    passed = (await run(test, { whetstone, seed, pictures: values.pictures })) && passed;
+  return passed ? 0 : 1;
+}

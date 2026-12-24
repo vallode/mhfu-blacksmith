@@ -90,7 +90,7 @@ static const char legend[] = "\xe2\x97\x8f Hunters inside";
 static const char product[] = RF_ONLINE_PRODUCT;
 
 static const char refusal[] =
-    "This isn't Whetstone's ad hoc server.\nIn PPSSPP's Settings, Networking, set the\nad hoc server to adhoc.vallode.com,\nwith relay mode on.";
+    "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's Networking\nsettings, set it to adhoc.vallode.com\nand packet relay to Yes.";
 static u32 refused; /* this try's scan didn't list the beacon, and its error hasn't been shown */
 
 /* What the last scan said. */

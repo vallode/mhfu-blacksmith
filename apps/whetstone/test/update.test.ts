@@ -74,7 +74,7 @@ test("a disc from this version is made again", () => {
 test("a disc from an older version is updated, keeping its saves", () => {
   const r = disc({ patched: true, previous: { version: "2026.12.08.3", settings: "WSx" } });
   assert.deepEqual(checkedMessage(r, current, releases), {
-    text: `ULES01213 (EU) was made by Whetstone 2026.12.08.3. It'll be updated to ${current}.`,
+    text: `ULES01213 (EU) was made by Whetstone 2026.12.08.3. It'll be updated to ${current}. Your save is safe and carries over.`,
     tone: "ok",
   });
 });
@@ -137,7 +137,7 @@ test("a disc from a Whetstone newer than the page says to reload it", () => {
   });
 });
 
-test("a disc from an older build that isn't a release is updated, with no saves warning", () => {
+test("a disc from an older build that isn't a release is updated, saying nothing about saves", () => {
   const r = disc({ patched: true, previous: { version: "2026.12.05", settings: "WSx" } });
   const strict = [release(current), release("2026.12.08", false), release("2026.12.01")];
   assert.deepEqual(checkedMessage(r, current, strict), {

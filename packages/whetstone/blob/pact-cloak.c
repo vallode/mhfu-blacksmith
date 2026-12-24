@@ -46,19 +46,8 @@
 /*
  * Monster fields for "down". The frames a Shock Trap has left (+0x414) aren't
  * one: every timed move counts there, and one cut short, as by a stagger,
- * leaves what it had left.
+ * leaves what it had left. The ailment and the traps are in game.h.
  */
-#define MONSTER_AILMENT 0x521 /* u8: 2 asleep, 4 paralysed, 5 knocked out (1 tranquilized) */
-#define AILMENT_ASLEEP 2
-#define AILMENT_PARALYSED 4
-#define AILMENT_OUT 5
-/*
- * s8: in a trap. Being held sets them to 5 each frame (falling in a pitfall,
- * 50 once), and they count down by themselves after. The game's own "already
- * in a trap" test (EU 0x09AD8588) is either.
- */
-#define MONSTER_IN_PIT 0x5f0
-#define MONSTER_IN_SHOCK 0x5f2 /* a capture's collapse too */
 /* s16: frames a pitfall has left, and a Diablos stuck in the ground by a Sonic Bomb, which is in no trap. */
 #define MONSTER_STUCK 0x77a
 #define GROUP_REACTION 4 /* UNIT_ACTION_GROUP: flinches, traps and ailments */

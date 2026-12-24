@@ -75,6 +75,7 @@ static u32 within_share(u32 n, const rf_entry *e) {
 }
 /* How many of its item a jackpot gives. */
 static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
+  if (o->hosts) return o->amount;
   const u32 n = within_share(e->amount * jackpots[o->penalty - FIRST_JACKPOT].amount, e) + HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;
 }
@@ -84,6 +85,7 @@ static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
  * below's (items_of); one more with Heavy Haul.
  */
 static u32 item_amount(const rf_offer *o, const rf_entry *e) {
+  if (o->hosts) return o->amount;
   u32 n = e->amount * twice(o->penalty);
   if (o->value < span(band, grade(o->penalty) - 1)->first) n *= 2;
   n = within_share(n, e) + HAS(RF_PACT_HAUL);
