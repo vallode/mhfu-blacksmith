@@ -1,0 +1,281 @@
+/**
+ * Two to four hunters online together, each in a PPSSPP of its own, on an ad
+ * hoc server of this machine's. Scripts drive them through member.ts's steps:
+ *
+ *   const party = await Party.open({ base, dir, hunters: 4 });
+ *   await party.each((m) => m.joinHall());
+ *
+ * The games move together, a tick at a time, and only while every script waits
+ * (clock.ts). Packets still take the wall clock's time, so a run can't be
+ * replayed exactly.
+ */
+import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import type { Base } from "../hunt.js";
+import {
+  AdhocServer,
+  assertLocal,
+  assertOnlyLoopback,
+  freeHost,
+  pidOf,
+  writeSettings,
+} from "../online-net.js";
+import { type CrashInfo, crashIn, Psp } from "../psp.js";
+import { symbolsFor } from "../symbols.js";
+import { type Armory, readArmory } from "./armory.js";
+import { Clock, TICK } from "./clock.js";
+import * as game from "./game.js";
+import { judge } from "./judge.js";
+import { Member } from "./member.js";
+
+/** Emulated seconds between looks at the open sockets, which take real time. */
+const GUARD_EVERY = 5;
+const NAMES = ["Anna", "Bobby", "Carla", "David"];
+
+export interface PartyOptions {
+  base: Base;
+  /** The run's own folder: logs, pictures and memory sticks go in it. */
+  dir: string;
+  hunters: number;
+  /** The Whetstone the base's disc was built from. */
+  whetstone: string;
+}
+
+export class Party {
+  readonly members: Member[] = [];
+  private armory: Armory | null = null;
+  private readonly clock: Clock;
+  private readonly server: AdhocServer;
+  private guardAt = 0;
+  /** Stopped from outside: the server and the games are children that would run on. */
+  private readonly stopped = () => {
+    // First, and by itself: whoever stopped this may not wait for the rest.
+    for (const pid of this.pids()) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Gone by itself already.
+      }
+    }
+    process.exit(1);
+  };
+
+  private constructor(
+    private readonly options: PartyOptions,
+    private readonly host: string,
+  ) {
+    this.server = new AdhocServer(path.join(options.dir, "server.log"), host);
+    this.clock = new Clock(async () => {
+      this.guard();
+      // All settle before any is thrown, so none is left running on its own.
+      const ran = await Promise.allSettled(this.members.map((m) => m.psp.run(TICK)));
+      ran.forEach((r, k) => {
+        if (r.status === "fulfilled") return;
+        this.log(`${this.members[k]!.name}'s game is gone: ${String(r.reason)}`);
+        throw r.reason;
+      });
+    });
+  }
+
+  /** The server's process, then the games'. */
+  private *pids(): Generator<number> {
+    if (this.server.pid) yield this.server.pid;
+    for (let k = 0; k < this.options.hunters; k++) {
+      const pid = pidOf(`${this.dirOf(k)}/memstick`);
+      if (pid) yield pid;
+    }
+  }
+
+  /** Throws once the server has died or anything talks to another machine. */
+  private guard(): void {
+    if (this.server.died) throw new Error("The ad hoc server exited; see server.log.");
+    if (this.now < this.guardAt) return;
+    this.guardAt = this.now + GUARD_EVERY;
+    for (const pid of this.pids()) assertOnlyLoopback(pid);
+  }
+
+  private dirOf(k: number): string {
+    return path.join(this.options.dir, `h${k + 1}`);
+  }
+
+  get now(): number {
+    return this.clock.now;
+  }
+
+  log(line: string): void {
+    const text = `${this.now.toFixed(1).padStart(7)}  ${line}\n`;
+    appendFileSync(path.join(this.options.dir, "party.log"), text);
+  }
+
+  static async open(options: PartyOptions): Promise<Party> {
+    if (options.hunters < 2 || options.hunters > NAMES.length) throw new Error("2 to 4 hunters.");
+    mkdirSync(options.dir, { recursive: true });
+    const party = new Party(options, await freeHost());
+    process.once("SIGINT", party.stopped).once("SIGTERM", party.stopped);
+    try {
+      await party.start();
+      return party;
+    } catch (error) {
+      await party.close();
+      throw error;
+    }
+  }
+
+  private async start(): Promise<void> {
+    const { base, dir, hunters, whetstone } = this.options;
+    const { variables } = await symbolsFor(path.dirname(base.iso), base.iso, whetstone, true);
+    const named = new Map(variables.map((v) => [v.name, v.at]));
+    const settings = path.join(dir, "network.ini");
+    writeSettings(settings, this.host);
+    await this.server.start();
+    const games = await Promise.allSettled(
+      Array.from({ length: hunters }, async (_, k) => {
+        const own = this.dirOf(k);
+        const save = path.join("memstick/PSP/SAVEDATA", path.basename(base.save));
+        cpSync(base.save, path.join(own, save), { recursive: true });
+        assertLocal(settings, path.join(own, "memstick"));
+        const psp = await Psp.launch({
+          iso: base.iso,
+          state: base.state,
+          dir: own,
+          graphics: true,
+          args: [
+            // The GPU's, not the software renderer's: four games have to keep up with their packets.
+            "--graphics=vulkan",
+            `--appendconfig=${settings}`,
+            `--instance=${k + 1}`,
+            `--nickname=${NAMES[k]}`,
+            "--realtime",
+          ],
+        });
+        return new Member(psp, k, NAMES[k]!, this.clock, (line) => this.log(line), named);
+      }),
+    );
+    for (const g of games) if (g.status === "fulfilled") this.members.push(g.value);
+    for (const g of games) if (g.status === "rejected") throw g.reason;
+    for (const m of this.members) await this.identify(m);
+  }
+
+  /** They all play one save: a name and a hunter ID of its own tell each from the others. */
+  private async identify(m: Member): Promise<void> {
+    const name = Buffer.alloc(18);
+    name.write(m.name, "utf16le");
+    await m.psp.write(game.CHARACTER, name);
+    if (m.index) {
+      const id = Buffer.alloc(8, (m.index + 1) * 0x11);
+      id.writeUInt16LE(m.index + 1, 6);
+      await m.psp.write(game.HUNTER_ID, id);
+    }
+  }
+
+  /** Runs `script` for each hunter (or those given), all at once. */
+  each(script: (m: Member) => Promise<void>, members = this.members): Promise<void> {
+    return this.clock.together(members.map((m) => () => script(m)));
+  }
+
+  /** Everyone from the village into one hall. The first opens it: later ones must find it there. */
+  async gather(): Promise<void> {
+    const [host, ...others] = this.members;
+    await this.each((m) => m.joinHall(), [host!]);
+    await this.each((m) => m.joinHall(), others);
+    await this.each((m) => m.seesAll(this.members.length));
+  }
+
+  /** Everyone from the hall into a quest the first hunter posts. */
+  async hunt(): Promise<void> {
+    const [host, ...others] = this.members;
+    await this.each((m) => m.postQuest(), [host!]);
+    await this.each((m) => m.joinQuest(), others);
+    await this.each(async (m) => (m === host ? m.depart() : m.ready()));
+    await this.each((m) => m.arrives(this.members.length));
+  }
+
+  /** Everyone out of the quest and back in the hall. */
+  async goHome(): Promise<void> {
+    await this.each((m) => m.runOutOfTime());
+    await this.each((m) => m.seesAll(this.members.length));
+  }
+
+  /** A picture of each game: in the hall, of the party side by side and facing the camera. */
+  async portrait(name: string): Promise<string[]> {
+    const inHall = await Promise.all(this.members.map((m) => m.inHall()));
+    if (inHall.every(Boolean)) {
+      await this.each(async (m) => {
+        const place = { x: 4860 + m.index * 90, y: 5, z: 5000, facing: 30 };
+        await m.stand(place);
+        // The other games turn a hunter only as they walk.
+        await m.stick(0, -1, 0.4);
+        await m.stand(place);
+      });
+      await this.wait(1.5);
+    }
+    return this.pictures(name);
+  }
+
+  wait(seconds: number): Promise<void> {
+    return this.clock.together([() => this.clock.wait(seconds)]);
+  }
+
+  views(): Promise<game.GameView[]> {
+    return Promise.all(this.members.map((m) => m.view()));
+  }
+
+  /**
+   * Waits for the games to agree on everyone (judge.ts), and stay so for a
+   * second; after `seconds` gives what's still wrong.
+   */
+  async settle(seconds = 15): Promise<string[]> {
+    this.armory ??= await readArmory(this.members[0]!.psp);
+    const end = this.now + seconds;
+    let calm = 0;
+    for (;;) {
+      const wrong = judge(await this.views(), this.armory);
+      calm = wrong.length ? 0 : calm + 1;
+      if (calm > 2) return [];
+      if (this.now >= end) return wrong;
+      await this.wait(0.5);
+    }
+  }
+
+  /** Each game's screen, as `name-1.png` and on; gives the files. */
+  async pictures(name: string): Promise<string[]> {
+    return Promise.all(
+      this.members.map(async ({ psp }, k) => {
+        const file = path.join(this.options.dir, `${name}-${k + 1}.png`);
+        writeFileSync(file, await psp.screenshot());
+        return file;
+      }),
+    );
+  }
+
+  async close(): Promise<void> {
+    process.removeListener("SIGINT", this.stopped).removeListener("SIGTERM", this.stopped);
+    for (const { psp } of this.members) await psp.close();
+    await this.server.stop();
+  }
+
+  /** Hunters not of this party who logged in to its server, from the server's log. */
+  strangers(): string[] {
+    const log = readFileSync(path.join(this.options.dir, "server.log"), "utf8");
+    const names = [...log.matchAll(/^login \S+ "(.*?)"/gm)].map((m) => m[1]!);
+    return [...new Set(names)].filter((name) => !NAMES.includes(name));
+  }
+
+  /** Crashes PPSSPP logged, survived or not, by hunter. */
+  crashes(): [string, CrashInfo][] {
+    return this.members.flatMap(({ name, psp }) => {
+      const crash = crashIn(psp.logFile);
+      return crash ? [[name, crash] as [string, CrashInfo]] : [];
+    });
+  }
+
+  /** Clears the memory sticks away once closed, and with `all` the games' logs; else packs those. */
+  tidy(all: boolean): void {
+    for (const { index, psp } of this.members) {
+      const dir = this.dirOf(index);
+      rmSync(all ? dir : path.join(dir, "memstick"), { recursive: true, force: true });
+      if (!all) execFileSync("gzip", ["-f", psp.logFile]);
+    }
+  }
+}

@@ -96,6 +96,9 @@ export interface CrashInfo {
   ra: number | null;
 }
 
+/** How much of a part of a log is in the next too, so that a line cut in two is whole in one. */
+const OVERLAP = 4096;
+
 /** A log from byte `from` on, 16 MB at most: whole, a long one is too big for a string. */
 function logPart(file: string, from: number): string {
   const fd = openSync(file, "r");
@@ -125,6 +128,19 @@ export function findCrash(log: string): CrashInfo | null {
     pc: hex(/(?:PC approximate\)=|last known pc |from PC |\bPC[ =:]+)([0-9a-f]{8})/i),
     ra: hex(/\bRA[ =:]+([0-9a-f]{8})/i),
   };
+}
+
+/** The first crash in a whole log, however long, looked for a part at a time. */
+export function crashIn(file: string): CrashInfo | null {
+  const size = statSync(file).size;
+  for (let from = 0; from < size; from += (1 << 24) - OVERLAP) {
+    const part = logPart(file, from);
+    // A line cut short here is whole in the next part.
+    const last = from + (1 << 24) >= size;
+    const crash = findCrash(last ? part : part.slice(0, part.lastIndexOf("\n")));
+    if (crash) return crash;
+  }
+  return null;
 }
 
 /** The first bad address the game gave the graphics chip, in a part of a log. */

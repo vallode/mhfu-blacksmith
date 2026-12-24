@@ -1,0 +1,414 @@
+/**
+ * One hunter of a party: its game, and what a player does with it, as named
+ * steps. A step waits for what it's after to show in the game's memory, and
+ * throws `Stuck` naming it when it doesn't come, so a script fails at the step
+ * that went wrong. Places and addresses are the EU disc's.
+ */
+import type { Button, Psp } from "../psp.js";
+import { type Clock, TICK } from "./clock.js";
+import * as game from "./game.js";
+
+/** A step whose end never came. */
+export class Stuck extends Error {}
+
+export interface Place {
+  x: number;
+  y: number;
+  z: number;
+  /** The way to face, in degrees; left as it is without one. */
+  facing?: number;
+}
+
+/** The way a hunter faces, and the way they turn back to. */
+const YAWS = [0x1f4, 0x320];
+
+/** The village's door to the hall, the hall's Item Box and its desks. */
+const HALL_DOOR = { x: 9126, y: -700, z: 9130 };
+const ITEM_BOX = { x: 5150, y: 5, z: 4620 };
+/** The Low and High Rank desks; the hall opens at the level last looked at. */
+const DESK = { x: 4110, y: 4, z: 5555, facing: 270 };
+const BOARD = { x: 4546, y: 0, z: 4600, facing: 180 };
+const GATE = { x: 5380, y: 5, z: 4520 };
+const HALL = 0x55;
+const NOWHERE = 0xffff;
+
+/** The town object's state: what has the hunter's attention. */
+const WALKING = 0;
+const AT_BOARD = 1;
+const AT_DESK = 2;
+const HALL_LIST = 38;
+/** The Item Box menu's object in it: its row, whether one is open, that row's step, the grid's cell. */
+const MENU = 0xa888;
+const MENU_ROW = MENU + 0x36;
+const MENU_OPEN = MENU + 0x38;
+const MENU_CELL = MENU + 0x42;
+const CHANGE_EQUIPMENT = 3;
+const LAYERED_ARMOR = 7;
+const GRID_WIDTH = 10;
+/** The Wardrobe's views (blob/wardrobe.c): its list, and asking before a look is replaced. */
+const VIEW_LIST = 0;
+const LOOKS_A_PAGE = 8;
+
+/** A piece of equipment: its box type (5 melee, 6 ranged, 0-4 legs to waist) and ID. */
+export type Item = readonly [kind: number, id: number];
+
+export class Member {
+  constructor(
+    readonly psp: Psp,
+    readonly index: number,
+    readonly name: string,
+    private readonly clock: Clock,
+    private readonly note: (line: string) => void,
+    /** The blob's variables by name, "wardrobe.c cursor". */
+    private readonly variables: ReadonlyMap<string, number>,
+  ) {}
+
+  log(line: string): void {
+    this.note(`${this.name}: ${line}`);
+  }
+
+  wait(seconds: number): Promise<void> {
+    return this.clock.wait(seconds);
+  }
+
+  /** Waits for `test`, a look a tick; throws `Stuck` with `what` after `seconds`. */
+  async until(what: string, test: () => Promise<boolean>, seconds = 10): Promise<void> {
+    const end = this.clock.now + seconds;
+    while (!(await test())) {
+      if (this.clock.now >= end) throw new Stuck(`${this.name}: no ${what} in ${seconds} s`);
+      await this.wait(TICK);
+    }
+  }
+
+  async press(button: Button, after = 0.2): Promise<void> {
+    await this.psp.hold(button);
+    await this.wait(TICK);
+    await this.psp.hold();
+    await this.wait(after);
+  }
+
+  /** Presses `button` until `test` holds: for a press the game may not be ready to take. */
+  async pressUntil(
+    button: Button,
+    what: string,
+    test: () => Promise<boolean>,
+    { seconds = 15, every = 1 } = {},
+  ): Promise<void> {
+    const end = this.clock.now + seconds;
+    while (!(await test())) {
+      if (this.clock.now >= end) {
+        throw new Stuck(`${this.name}: no ${what} after ${seconds} s of ${button}`);
+      }
+      await this.press(button, 0);
+      const next = this.clock.now + every;
+      while (this.clock.now < next && !(await test())) await this.wait(TICK);
+    }
+  }
+
+  async stick(x: number, y: number, seconds: number): Promise<void> {
+    await this.psp.stick(x, y);
+    await this.wait(seconds);
+    await this.psp.stick(0, 0);
+  }
+
+  async byte(at: number): Promise<number> {
+    return (await this.psp.read(at, 1))[0]!;
+  }
+
+  /** A variable of the blob's, by its file and name: "wardrobe.c cursor". */
+  variable(name: string): number {
+    const at = this.variables.get(name);
+    if (at === undefined) throw new Error(`The blob on this disc has no ${name}.`);
+    return at;
+  }
+
+  view(): Promise<game.GameView> {
+    return game.viewOf(this.psp, this.name);
+  }
+
+  async area(): Promise<number> {
+    const unit = await game.ownUnit(this.psp);
+    return unit ? (await this.psp.read(unit + 0x29a, 2)).readUInt16LE(0) : 0xffff;
+  }
+
+  /** Puts the hunter somewhere in its area. */
+  async stand({ x, y, z, facing }: Place): Promise<void> {
+    const unit = await game.ownUnit(this.psp);
+    if (!unit) throw new Stuck(`${this.name}: no hunter to move`);
+    const place = Buffer.alloc(12);
+    [x, y, z].forEach((v, k) => place.writeFloatLE(v, 4 * k));
+    for (const at of [0x40, 0x200, 0x210]) await this.psp.write(unit + at, place);
+    if (facing !== undefined) {
+      const yaw = Buffer.alloc(2);
+      yaw.writeUInt16LE(Math.round((facing / 360) * 0x10000) & 0xffff);
+      for (const at of YAWS) await this.psp.write(unit + at, yaw);
+    }
+    await this.wait(0.3);
+  }
+
+  // --- The town. ---
+
+  private async town(offset = 0): Promise<number> {
+    const town = await game.townObject(this.psp);
+    return town ? this.byte(town + offset) : -1;
+  }
+
+  private async walking(): Promise<boolean> {
+    return (await this.town()) === WALKING && !!(await game.ownUnit(this.psp));
+  }
+
+  async inHall(): Promise<boolean> {
+    return (await this.area()) === HALL;
+  }
+
+  /** From the village into the first online Gathering Hall. */
+  async joinHall(): Promise<void> {
+    await this.stand(HALL_DOOR);
+    await this.pressUntil("circle", "list of halls", async () => (await this.town()) === HALL_LIST);
+    // The list opens before the net is up, and takes no press until it is.
+    await this.pressUntil(
+      "cross",
+      "hall",
+      async () => (await this.area()) === HALL && (await this.walking()),
+      { seconds: 40, every: 5 },
+    );
+    this.log("in the hall");
+  }
+
+  /** Waits until this game has loaded everyone. */
+  async seesAll(hunters: number, seconds = 40): Promise<void> {
+    await this.until(
+      `sight of all ${hunters}`,
+      async () => {
+        const { hunters: seen } = await this.view();
+        return seen.length === hunters && seen.every((h) => h.unit && h.files.every((f) => f));
+      },
+      seconds,
+    );
+  }
+
+  // --- The Item Box. ---
+
+  /** Puts equipment in the box, slot by slot from the first. */
+  async give(items: readonly Item[]): Promise<void> {
+    const box = Buffer.alloc(items.length * game.SLOT);
+    items.forEach(([kind, id], k) => {
+      box[k * game.SLOT] = 1;
+      box[k * game.SLOT + 1] = kind;
+      box.writeUInt16LE(id, k * game.SLOT + 2);
+    });
+    await this.psp.write(game.BOX, box);
+  }
+
+  /** Writes a look into the save, as registering it would: armor IDs from the legs to the waist. */
+  async plantLook(k: number, [legs, head, chest, arms, waist]: readonly number[]): Promise<void> {
+    const look = Buffer.alloc(10);
+    [legs, head, chest, arms, waist].forEach((id, p) => look.writeUInt16LE(id!, p * 2));
+    await this.psp.write(game.lookAt(k), look);
+    await this.psp.write(game.LOOK_WEAPONS + k * 2, Buffer.alloc(2));
+  }
+
+  /** Moves a cursor with `buttons` until it's at `to`. */
+  private async steer(
+    what: string,
+    to: number,
+    at: () => Promise<number>,
+    by: (from: number) => Button,
+  ) {
+    for (let presses = 0; ; presses++) {
+      const from = await at();
+      if (from === to) return;
+      if (presses > 60) throw new Stuck(`${this.name}: ${what} is at ${from}, never got to ${to}`);
+      await this.press(by(from), 0.1);
+    }
+  }
+
+  /** Opens the hall's Item Box at one of its rows. */
+  private async openBox(row: number): Promise<void> {
+    await this.stand(ITEM_BOX);
+    await this.pressUntil("square", "Item Box", async () => (await this.town()) > 0);
+    await this.wait(0.5);
+    await this.steer(
+      "the box's row",
+      row,
+      () => this.town(MENU_ROW),
+      () => "down",
+    );
+    await this.pressUntil("cross", "open row", async () => (await this.town(MENU_OPEN)) === 1);
+  }
+
+  /** Backs out of whatever is open. */
+  async closeMenus(): Promise<void> {
+    await this.pressUntil("circle", "way out of the menu", () => this.walking(), { every: 0.6 });
+  }
+
+  private async wears([kind, id]: Item): Promise<boolean> {
+    return (await this.view()).worn.includes(`${kind}:${id}`);
+  }
+
+  /** Puts on the equipment in a box slot of the grid's first page, through Change Equipment. */
+  async equip(slot: number): Promise<void> {
+    const raw = await this.psp.read(game.BOX + slot * game.SLOT, 4);
+    const item: Item = [raw[1]!, raw.readUInt16LE(2)];
+    if (!raw[0]) throw new Error(`${this.name}: box slot ${slot} is empty`);
+    await this.openBox(CHANGE_EQUIPMENT);
+    await this.wait(0.5);
+    await this.pressUntil(
+      "cross",
+      "equipment grid",
+      async () => (await this.town(MENU_OPEN + 1)) === 1,
+    );
+    await this.wait(0.5);
+    await this.steer(
+      "the grid's cell",
+      slot,
+      () => this.town(MENU_CELL),
+      (from) => {
+        const [down, right] = [Math.floor(slot / GRID_WIDTH), slot % GRID_WIDTH];
+        if (from % GRID_WIDTH !== right) return from % GRID_WIDTH < right ? "right" : "left";
+        return Math.floor(from / GRID_WIDTH) < down ? "down" : "up";
+      },
+    );
+    // Already on, a press would take it off.
+    await this.pressUntil("cross", `${item.join(":")} on`, () => this.wears(item), { every: 2 });
+    this.log(`puts on ${item.join(":")}`);
+    await this.closeMenus();
+  }
+
+  private async openLooks(k: number): Promise<void> {
+    await this.openBox(LAYERED_ARMOR);
+    await this.wait(0.3);
+    const cursor = this.variable("wardrobe.c cursor");
+    await this.steer(
+      "the look",
+      k,
+      () => this.psp.u32(cursor),
+      (from) => {
+        if (Math.floor(from / LOOKS_A_PAGE) !== Math.floor(k / LOOKS_A_PAGE)) return "right";
+        return from < k ? "down" : "up";
+      },
+    );
+  }
+
+  /** Wears look `k` (from 0), or with it on already, takes it off. */
+  async wearLook(k: number): Promise<void> {
+    const before = await this.byte(game.LOOK_WORN);
+    const after = before === k + 1 ? 0 : k + 1;
+    await this.openLooks(k);
+    await this.pressUntil(
+      "cross",
+      `look ${after}`,
+      async () => (await this.byte(game.LOOK_WORN)) === after,
+      { every: 2 },
+    );
+    this.log(after ? `wears look ${after}` : "takes the look off");
+    await this.closeMenus();
+  }
+
+  /** Registers what's worn as look `k`. */
+  async registerLook(k: number): Promise<void> {
+    const worn = (await this.view()).worn.slice(1).map((g) => Number(g.split(":")[1] ?? 0));
+    const registered = async () => {
+      const raw = await this.psp.read(game.lookAt(k), 10);
+      return worn.every((id, p) => raw.readUInt16LE(p * 2) === id);
+    };
+    await this.openLooks(k);
+    await this.press("triangle", 0.5);
+    if ((await this.psp.u32(this.variable("wardrobe.c view"))) !== VIEW_LIST)
+      await this.press("cross", 0.5);
+    await this.until(`look ${k + 1} registered`, registered, 3);
+    this.log(`registers look ${k + 1}`);
+    await this.closeMenus();
+  }
+
+  // --- Quests. ---
+
+  private async status(): Promise<number> {
+    return (await this.view()).hunters.find((h) => h.own)?.status ?? 0;
+  }
+
+  private async hasQuest(): Promise<boolean> {
+    return (await this.status()) >= game.STATUS.onQuest;
+  }
+
+  /** Posts the first quest of the level the desk opens at, for four hunters. */
+  async postQuest(): Promise<void> {
+    await this.stand(DESK);
+    await this.pressUntil("cross", "quest desk", async () => (await this.town()) === AT_DESK);
+    await this.wait(1.5);
+    // Welcome, level, "Here are", quest, fee, recruit: then the recruiting page's Confirm.
+    for (let k = 0; k < 6; k++) await this.press("cross", 1.5);
+    for (let k = 0; k < 3; k++) await this.press("down", 0.2);
+    await this.pressUntil("cross", "quest posted", () => this.hasQuest(), { every: 1.5 });
+    await this.pressUntil("cross", "end of the desk's talk", () => this.walking());
+    this.log("posts a quest");
+  }
+
+  /** Takes the one quest on the board. */
+  async joinQuest(): Promise<void> {
+    await this.stand({ ...BOARD, x: BOARD.x + (this.index - 2) * 60 });
+    await this.pressUntil("square", "quest board", async () => (await this.town()) === AT_BOARD);
+    await this.pressUntil("cross", "quest joined", () => this.hasQuest(), { every: 1.5 });
+    await this.pressUntil("cross", "end of the board's talk", () => this.walking());
+    this.log("joins the quest");
+  }
+
+  /** Ready at the gate, for the host to depart. */
+  async ready(): Promise<void> {
+    await this.stand({ ...GATE, x: GATE.x + this.index * 15 });
+    await this.pressUntil(
+      "square",
+      "ready mark",
+      async () => (await this.status()) === game.STATUS.ready,
+      { every: 2 },
+    );
+    this.log("is ready");
+  }
+
+  /** The host's departure, once the others are ready. */
+  async depart(): Promise<void> {
+    await this.stand(GATE);
+    await this.until(
+      "sight of everyone ready",
+      async () => (await this.view()).hunters.every((h) => h.own || h.status === game.STATUS.ready),
+      20,
+    );
+    await this.press("square", 1.5);
+    await this.pressUntil("cross", "departure", async () => (await this.area()) !== HALL, {
+      every: 4,
+    });
+    this.log("departs");
+  }
+
+  /** Waits until this game stands in the quest with all of `hunters` loaded. */
+  async arrives(hunters: number): Promise<void> {
+    await this.until(
+      "quest",
+      async () => {
+        const area = await this.area();
+        return area !== HALL && area !== NOWHERE;
+      },
+      60,
+    );
+    await this.seesAll(hunters);
+    // The Hunter's Pacts are offered first, and the quest's clock stands still until they go.
+    const time = async () => (await this.psp.read(game.QUEST_TIME, 4)).readInt32LE(0);
+    const start = await time();
+    await this.until("running quest clock", async () => (await time()) < start - 30, 40);
+    this.log("is in the quest");
+  }
+
+  /** Lets the quest's time run out, and goes back to the hall. */
+  async runOutOfTime(): Promise<void> {
+    const second = Buffer.alloc(4);
+    second.writeInt32LE(30);
+    await this.psp.write(game.QUEST_TIME, second);
+    await this.pressUntil(
+      "cross",
+      "hall after the quest",
+      async () => (await this.area()) === HALL && (await this.walking()),
+      { seconds: 90, every: 1 },
+    );
+    this.log("is back in the hall");
+  }
+}
