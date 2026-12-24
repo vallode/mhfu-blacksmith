@@ -57,7 +57,7 @@ import { pingInteraction } from "./ping.js";
 import { pingsInteraction } from "./pings.js";
 import { messageLookup } from "./message-lookup.js";
 import { roleCommand } from "./roles.js";
-import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from "./adhoc-status.js";
+import { ONLINE_COMMAND, statusReply, updateStatus, type StatusNamespace } from "./adhoc-status.js";
 import { settingsReply } from "./settings.js";
 import { COMMANDS } from "./commands.js";
 import { shortcutInteraction, shortcutReply } from "./shortcuts.js";
@@ -82,7 +82,7 @@ export interface Env extends LiveRolesEnv {
   GITHUB_REPO?: string;
   /** The ad hoc server's public status page (adhoc-status.ts). */
   ADHOC_STATUS_URL?: string;
-  /** Channel ID the cron keeps the server's status in; without it, none. */
+  /** Channel ID the cron keeps the server's status in, and names after the count; without it, none. */
   STATUS_CHANNEL_ID?: string;
   /** The Durable Object remembering the status message. */
   STATUS_MESSAGE?: StatusNamespace;
@@ -293,8 +293,9 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       // Each job on its own: one failing doesn't stop the other.
       const jobs = [
         channel && token
-          ? postStatus(
-              { url, channel, token, store, linkButton: Boolean(env.ADHOC_API_SECRET) },
+          ? updateStatus(
+              url,
+              { channel, token, store, linkButton: Boolean(env.ADHOC_API_SECRET) },
               options.fetcher,
             )
           : undefined,

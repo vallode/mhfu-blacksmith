@@ -118,14 +118,21 @@ only to the moderator. It's `src/close-thread.ts`.
 ## The server status
 
 `/online` and a status message read the ad hoc server's counts from
-`ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). For the
-message, which a cron edits every minute, make a channel, let the bot View
-Channel, Send Messages and Embed Links there, give the Worker the bot token
-(step 5 below) and the channel's ID:
+`ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). A cron
+edits the message every minute, and names its channel after the count:
+`online-5`, or `offline` when the server doesn't answer. Discord takes about
+two renames of a channel in 10 minutes, so the name changes at most every
+5 minutes, and the message is the one to trust.
 
-```sh
-pnpx wrangler@4.152.0 secret put STATUS_CHANNEL_ID
-```
+1. Make a text channel. Discord takes no capitals or spaces in its name.
+2. In the channel's permissions, give the bot View Channel, Send Messages,
+   Embed Links and Manage Channel.
+3. Give the Worker the bot token (step 5 of [Setting it up](#setting-it-up))
+   and the channel's ID (Developer Mode on, right-click > Copy Channel ID):
+
+   ```sh
+   pnpx wrangler@4.152.0 secret put STATUS_CHANNEL_ID
+   ```
 
 The bot posts the message on the next minute, and posts a new one if it's
 deleted. It's `src/adhoc-status.ts`.
