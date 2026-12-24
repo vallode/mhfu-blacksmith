@@ -260,7 +260,7 @@ export function peddlerData(model: Buffer, stock: number): Buffer | null {
 
 export function preparePeddlerPack(
   game: Pick<GameData, "lobbyTask" | "dataBin">,
-): { externs: Record<string, number>; data: Record<string, Buffer>; calls: HookCall[] } | string {
+): { externs: Record<string, number>; town: Record<string, Buffer>; calls: HookCall[] } | string {
   const { reader, loadBase } = game.lobbyTask.ovl;
   const found = findPeddler(reader.buf, loadBase);
   if (!found || found.file >= game.dataBin.fileCount) return MISMATCH;
@@ -268,7 +268,7 @@ export function preparePeddlerPack(
   if (!data) return MISMATCH;
   return {
     externs: { rf_peddler_setup: found.setup, rf_peddler_save: found.save },
-    data: { rf_peddler_pack: data },
+    town: { rf_peddler_pack: data },
     calls: [{ call: found.call, target: found.setup, overlay: game.lobbyTask }],
   };
 }

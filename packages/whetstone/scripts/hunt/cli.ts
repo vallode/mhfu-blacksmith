@@ -86,7 +86,7 @@ function describe(failure: Failure, symbols?: Symbols): string {
   const address = (label: string, at?: number | null) =>
     at === null || at === undefined
       ? ""
-      : `, ${label} 0x${at.toString(16).padStart(8, "0")} (${nameAddress(at, symbols)})`;
+      : `, ${label} 0x${at.toString(16).padStart(8, "0")} (${nameAddress(at, symbols, failure.place)})`;
   return (
     `${failure.check} at ${failure.time.toFixed(1)} s: ${brief(failure.what)}` +
     address("pc", failure.pc) +
@@ -270,6 +270,8 @@ async function replay(folder: string, values: Values): Promise<number> {
     console.log(`${readdirSync(pictures).length} pictures, named by the hunt's time: ${pictures}`);
   }
   const was = result.failure;
+  // A replay doesn't look where the hunter is.
+  if (was && now && same(was, now)) now.place = was.place;
   if (now) console.log(`Replay: ${describe(now, symbols)}`);
   if (was && now && same(was, now)) console.log("The same failure came back.");
   else if (was && !now && to !== undefined && to < was.time) {

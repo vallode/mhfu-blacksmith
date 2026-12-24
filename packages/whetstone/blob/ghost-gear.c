@@ -8,9 +8,10 @@
  * skeleton (AHI) and a 64x64 texture (TMH). The game's own loader has room
  * for four hunters' pieces, so the blob keeps a cache of its own:
  *
- * - The memory is a block of the system's, asked for while ghosts are about
- *   and given back when they're gone, or the hunter leaves: what is free
- *   less HEADROOM, which stays the game's. Without a block, ghosts stay bare.
+ * - The memory is the end of the game's load arena, which the town leaves
+ *   free (a quest fills it): held while ghosts are about, given back when
+ *   they're gone or the hunter leaves, and at once when an allocation of the
+ *   game's finds no room (heap_call). Without it, ghosts stay bare.
  * - A piece is read from the disc by the blob itself (the file's sectors
  *   from the table of contents, through the game's cipher where the disc has
  *   it), one every few frames, with DATA.BIN kept open and the last 256
@@ -30,13 +31,13 @@
  * disc, unless rf_town_ready().
  */
 #include "ghost-gear.h"
+#include "rf-util.h"
 
 extern const u8 rf_ghost_gear[];  /* the equipment's files (src/patches/ghost-gear.ts) */
 extern const u8 rf_ghost_lseek[]; /* sceIoLseek */
-extern const u8 rf_ghost_alloc[]; /* sceKernelAllocPartitionMemory */
-extern const u8 rf_ghost_block[]; /* sceKernelGetBlockHeadAddr */
-extern const u8 rf_ghost_free[];  /* sceKernelFreePartitionMemory */
 extern const u8 rf_ghost_ge_sync[]; /* sceGeDrawSync */
+extern struct heap *const rf_ghost_heap[]; /* the load arena's global */
+extern const u8 rf_ghost_heap_alloc[]; /* alloc(heap, size, align), which every allocation of the arena's goes through */
 
 /* rf_ghost_gear. */
 #define NO_FILE 0xffff
@@ -55,11 +56,10 @@ extern const u8 rf_ghost_ge_sync[]; /* sceGeDrawSync */
 #define MASK_ALL 8 /* a helmet's face mask: the whole face, or its material 0 or 1 (2 << material) */
 
 /* The cache's memory. */
-#define USER_PARTITION 2
 #define STEP 0x10000
 #define MOST 0x180000     /* twelve hunters' pieces fit */
 #define LEAST 0x10000
-#define HEADROOM 0x30000  /* left free for the game: a thread's stack, the net's pool */
+#define HEADROOM 0x60000  /* left free in the arena, so going about the town takes nothing back from the cache */
 #define RETRY 600         /* frames before asking again */
 #define IDLE 90           /* frames without ghosts before the memory goes back */
 #define SECTOR 2048
@@ -106,7 +106,6 @@ struct entry {
 static struct entry entries[ENTRIES];
 static u8 *arena;
 static u32 arena_bytes, arena_top;
-static s32 arena_uid = -1;
 static u32 retry, idle, now, wait;
 static u32 io_failed; /* a read from the disc failed, not a file the crowd can't draw */
 /* The nearest hunter's first missing piece, and how many frames it has been waiting for it. */
@@ -309,16 +308,79 @@ static u32 read_file(u32 start, u32 sectors, u8 *to) {
  */
 static void ge_done(void) { ((s32(*)(s32))rf_ghost_ge_sync)(0); }
 
-static void system_free(void) {
-  if (arena) ge_done();
-  if (arena_uid >= 0) ((s32(*)(s32))rf_ghost_free)(arena_uid);
-  arena_uid = -1;
+/*
+ * The load arena (EU *0x09A0B540, 8.2 MB): a heap whose blocks each start with
+ * this header and are listed by address, sizes in UNITs. A block knows the free
+ * room after it; those with any are in a list of their own, from the heap's
+ * own free_next (its fields from `head` on are a block's).
+ */
+#define UNIT 16
+#define MAX_BLOCKS 0x400
+struct block {
+  struct block *next, *prev, *free_next, *free_prev;
+  u32 size; /* its header's too */
+  u32 room; /* free after it */
+  u32 pad[2];
+};
+struct heap {
+  u32 bytes;
+  struct block *first;
+  struct {
+    struct block *next, *prev, *free_next, *free_prev;
+  } head;
+};
+_Static_assert(__builtin_offsetof(struct heap, head.free_next) == 0x10, "the free list's start");
+
+/* The heap's last block, or 0: before the heap is set up, or if it isn't as expected. */
+static struct block *last_block(const struct heap *heap) {
+  if (!rf_in_ram_words(heap)) return 0;
+  struct block *b = heap->first;
+  for (u32 k = 0; k < MAX_BLOCKS && rf_in_ram_words(b); k++) {
+    if (!b->next) return b;
+    b = b->next;
+  }
+  return 0;
 }
 
-void rf_gear_quiet(void) { disc_close(); }
+/*
+ * What the heap doesn't know it has: from the last block's room to the heap's
+ * end, all of it the cache's. Worked out from the heap, so a blob read in
+ * again (a save load), which forgets its cache, still gives it back.
+ */
+static u32 held(const struct heap *heap, const struct block *last) {
+  return (u32)heap->first + heap->bytes - ((u32)last + (last->size + last->room) * UNIT);
+}
+
+/* The arena's end is the game's again, as part of the room after its last block. */
+static void heap_give_back(void) {
+  struct heap *heap = *rf_ghost_heap;
+  struct block *last = last_block(heap);
+  if (!last) return;
+  const u32 bytes = held(heap, last);
+  if (!bytes) return;
+  last->room += bytes / UNIT;
+  if (last->free_prev) return; /* it had room besides: it's in the free list */
+  struct block *before = last->prev;
+  while (before && !before->free_prev) before = before->prev;
+  if (!before) before = (struct block *)&heap->head;
+  last->free_next = before->free_next;
+  last->free_prev = before;
+  if (last->free_next) last->free_next->free_prev = last;
+  before->free_next = last;
+}
+
+/* What the crowd's list has of the cache's this frame, a hunter each: from, to. */
+static u32 *drawn[RF_GEAR_HUNTERS][2];
+static u32 ndrawn;
+
+void rf_gear_quiet(void) {
+  disc_close();
+  ndrawn = 0;
+}
 
 void rf_gear_drop(void) {
-  system_free();
+  if (arena) ge_done();
+  heap_give_back();
   disc_close();
   arena = 0;
   arena_bytes = arena_top = 0;
@@ -327,32 +389,61 @@ void rf_gear_drop(void) {
   rf_gear_stats.bytes = rf_gear_stats.used = rf_gear_stats.entries = 0;
 }
 
-static s32 system_alloc(u32 bytes) {
-  return (s32)rf_call8(rf_ghost_alloc, USER_PARTITION, (u32) "ghosts", 0, bytes, 0, 0, 0, 0);
-}
-
-/* The biggest block that leaves HEADROOM free, up to `cap`. */
+/* The arena's end, as much as leaves HEADROOM free, up to `cap`. */
 static void make_arena(u32 cap) {
+  struct heap *heap = *rf_ghost_heap;
+  heap_give_back();
+  struct block *last = last_block(heap);
+  const u32 room = last ? last->room * UNIT : 0;
   for (u32 size = MOST; size >= LEAST; size -= STEP) {
-    if (cap && size > cap) continue;
-    s32 probe = system_alloc(size + HEADROOM);
-    if (probe < 0) continue;
-    ((s32(*)(s32))rf_ghost_free)(probe);
-    s32 uid = system_alloc(size);
-    if (uid < 0) continue;
-    u8 *base = ((u8 * (*)(s32)) rf_ghost_block)(uid);
-    arena_uid = uid;
-    if (!base || ((u32)base & 15)) break;
-    arena = base;
+    if ((cap && size > cap) || room < size + HEADROOM) continue;
+    last->room -= size / UNIT;
+    arena = (u8 *)heap->first + heap->bytes - size;
     arena_bytes = size;
     arena_top = 0;
     rf_gear_stats.bytes = size;
     return;
   }
-  system_free();
   retry = RETRY;
   rf_gear_stats.failed++;
 }
+
+/*
+ * Whether a refused allocation would fit with the cache's memory given back:
+ * not 0 bytes, which the allocator always refuses, nor too many. The cache is
+ * kept then.
+ */
+static u32 would_fit(const struct heap *heap, u32 size, u32 align) {
+  const struct block *last = last_block(heap);
+  /* As the allocator counts it: with the block's header, and what aligning it may take. */
+  const u32 units = (size + align + sizeof(struct block) + UNIT - 1) / UNIT;
+  return size && last && last->room + held(heap, last) / UNIT >= units;
+}
+
+/*
+ * Hook 8: an allocation of the load arena's (the hall's movie, a quest's
+ * files). One that finds no room is made again with the cache's memory given
+ * back: the game goes on with a null block, and crashes. That can be between
+ * the crowd's draw and its list's kick, so the pieces' draws are taken out of
+ * the list first: the memory they're in is about to be another file's.
+ */
+static void heap_call(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->game != rf_ghost_heap_alloc) return;
+  c->handled = 1;
+  c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
+  const struct heap *heap = *rf_ghost_heap;
+  if (c->result || !arena || c->args[0] != (u32)heap || !would_fit(heap, c->args[1], c->args[2])) return;
+  for (u32 k = 0; k < ndrawn; k++) {
+    for (volatile u32 *o = drawn[k][0]; o < drawn[k][1]; o++) *o = 0;
+  }
+  ndrawn = 0;
+  rf_gear_drop();
+  retry = RETRY;
+  c->result = (s32)rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
+}
+
+void rf_gear_init(void) { rf_on(RF_HOOK_MENU, heap_call); }
 
 static struct entry *find(u32 file) {
   for (u32 k = 0; k < ENTRIES; k++) {
@@ -681,11 +772,12 @@ static u32 load(const struct want *w) {
 }
 
 void rf_gear_frame(u32 live, u32 cap) {
+  ndrawn = 0;
   if (retry) retry--;
   if (!live || !rf_town_ready()) {
     nwants = 0;
     disc_close(); /* nothing is read until ghosts are back */
-    if (arena_uid >= 0 && ++idle > IDLE) rf_gear_drop();
+    if (arena && ++idle > IDLE) rf_gear_drop();
     return;
   }
   idle = 0;
@@ -844,7 +936,7 @@ static u32 *texture_out(u32 *o, const struct tex *t) {
   return o;
 }
 
-u32 *rf_gear_draw(u32 *o, const struct rf_gear_set *set, const float (*W)[12]) {
+static u32 *draw_set(u32 *o, const struct rf_gear_set *set, const float (*W)[12]) {
   const struct tex *skin = set->skin < ENTRIES ? &entries[set->skin].tex : 0;
   for (u32 i = 0; i < set->n; i++) {
     const struct entry *e = &entries[set->piece[i]];
@@ -928,5 +1020,13 @@ u32 *rf_gear_draw(u32 *o, const struct rf_gear_set *set, const float (*W)[12]) {
       }
     }
   }
+  return o;
+}
+
+u32 *rf_gear_draw(u32 *o, const struct rf_gear_set *set, const float (*W)[12]) {
+  if (ndrawn == RF_GEAR_HUNTERS) return o;
+  drawn[ndrawn][0] = o;
+  o = draw_set(o, set, W);
+  drawn[ndrawn++][1] = o;
   return o;
 }

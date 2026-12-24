@@ -744,6 +744,16 @@ struct rf_save_more *rf_save_more(void);
 #define RF_TOWN_BEGIN _Pragma("clang section bss=\".town\"")
 #define RF_TOWN_END _Pragma("clang section bss=\"\"")
 int rf_town_ready(void);
+/*
+ * The features only the town has go in the bank whole, code and all: those in
+ * TOWN_OBJECTS (src/patches/town-bank.ts). Their init runs again each time
+ * the town loads, with everything of theirs fresh from the file, and their
+ * callbacks (of the menu and pad hooks only) are skipped while it's away.
+ * Nothing outside the bank may refer to them, which the linker checks. A
+ * zeroed static of theirs that must outlast a quest is marked RF_RESIDENT,
+ * and their init must leave it be.
+ */
+#define RF_RESIDENT __attribute__((section(".bss.resident")))
 
 /*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:

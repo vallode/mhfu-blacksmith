@@ -2219,4 +2219,5 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_QUEST_LOAD, load);
   rf_on(RF_HOOK_MENU, tag);
+  rf_gear_init();
 }

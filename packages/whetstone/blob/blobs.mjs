@@ -37,6 +37,7 @@ const TEST_BLOBS = {
   "siphash-test": [["test/siphash.c"]],
   "common-test": [["test/common-a.c", "test/common-b.c"], ["-fcommon"]],
   "town-test": [["test/town.c"]],
+  "town-code-test": [["test/town-code.c", "test/town-code-resident.c"]],
 };
 
 const FPU = /^\/\* @fpu\b.*\*\/$/m;

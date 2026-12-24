@@ -28,14 +28,20 @@ export function huntFolder(dir: string, bot: string | Bot, seed: number): string
   return path.join(dir, `${typeof bot === "string" ? bot : bot.name}-${seed}`);
 }
 
-/** The blob's function a crash was in, or failing that last called from. */
-export function crashSite({ pc, ra }: Failure, prepared: string): string | undefined {
+/**
+ * The blob's function a crash was in, or failing that last called from. The
+ * town bank's count only in town: a quest's own code is at their addresses.
+ */
+export function crashSite({ pc, ra, place }: Failure, prepared: string): string | undefined {
   const file = path.join(prepared, "symbols.json");
   if (!existsSync(file)) return undefined;
   const symbols = JSON.parse(readFileSync(file, "utf8")) as Symbols;
   for (const at of [pc, ra]) {
-    if (at == null || at < symbols.base || at >= symbols.end) continue;
-    return nameAddress(at, symbols).replace(/\+0x[0-9a-f]+$/, "");
+    if (at == null) continue;
+    const ours =
+      (at >= symbols.base && at < symbols.end) ||
+      (place === "town" && symbols.functions.some((f) => at >= f.at && at < f.at + f.size));
+    if (ours) return nameAddress(at, symbols, place).replace(/\+0x[0-9a-f]+/, "");
   }
   return undefined;
 }

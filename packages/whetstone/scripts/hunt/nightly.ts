@@ -250,6 +250,8 @@ async function hunt(values: Values, home: string, whetstone: string): Promise<vo
             dir: path.join(folder(result), `replay-${k}`),
             checks: makeChecks(),
           });
+          // A replay doesn't look where the hunter is: where it was in the hunt.
+          if (again) again.place = result.failure?.place;
           if (again?.check === "crash") again.where = crashSite(again, path.dirname(base.iso));
           if (again && signature(again, result.bot) === sig) back++;
         }
