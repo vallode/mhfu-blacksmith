@@ -5,7 +5,8 @@
  * pacts; this is the vote's talk with the server
  * (apps/adhoc-server/src/pacts.ts), which runs it: the hunters on the quest,
  * one seed for the penalties' draw, the penalties that fit them all, and the
- * decision (the host's, for now).
+ * decision (the host's, for now). The host's PACTs also say what its three
+ * cards pay (rf_vote_deal), and the states hand that to every hunter.
  *
  * While pact.c waits on a vote (rf_vote_begin to rf_vote_end), the pad hook
  * sends PACT, a link packet (link.c's header) to the beacon's MAC from the
@@ -46,6 +47,7 @@
 #define FRESH 2 /* PACT's flags: no PACT_STATE for this quest yet */
 #define BODY 12
 #define STATE_HEAD 16
+#define CARDS_BYTES (RF_VOTE_CARDS * sizeof(struct rf_vote_card)) /* after PACT's body (the host's), and PACT_STATE's voters */
 #define VOTER 24 /* MAC [6], votes, 0, name UTF-16 [RF_VOTE_NAME] */
 #define SEND_EVERY 30   /* frames (30 a second) between PACTs: 1 s */
 #define LOST_FRAMES 300 /* frames with no answer before the vote's lost: 10 s */
@@ -60,6 +62,8 @@ static u8 fresh;   /* no PACT_STATE yet */
 static u8 due;     /* the votes changed: send at once */
 static u8 flags;
 static u8 mine;    /* this hunter's votes */
+static u8 dealing; /* this hunter is the host, and `dealt` is what its cards pay */
+static struct rf_vote_card dealt[RF_VOTE_CARDS];
 static u16 quest;
 static u32 kinds;
 static u32 frames; /* since the last PACT */
@@ -91,7 +95,8 @@ struct rf_vote *rf_vote_begin(u32 q, u32 f, u32 k) {
   frames = quiet = deadline = 0;
   departure = (clock & 0xffffff) | 1;
   vote.phase = RF_VOTE_ASKING;
-  vote.count = vote.taken = 0;
+  vote.count = vote.taken = vote.dealt = 0;
+  dealing = 0;
   vote.host = vote.me = RF_VOTE_NOBODY;
   vote.left = 0;
   vote.seed = vote.kinds = 0;
@@ -104,6 +109,18 @@ void rf_vote_cast(u32 votes) {
   if ((u8)votes == mine) return;
   mine = (u8)votes;
   due = 1;
+}
+
+/* Copies the cards over `to`; whether they differed. */
+static int copy_cards(void *to, const void *from) {
+  if (rf_same(to, from, CARDS_BYTES)) return 0;
+  for (u32 k = 0; k < CARDS_BYTES; k++) ((u8 *)to)[k] = ((const u8 *)from)[k];
+  return 1;
+}
+
+void rf_vote_deal(const struct rf_vote_card *cards) {
+  if (copy_cards(dealt, cards) || !dealing) due = 1;
+  dealing = 1;
 }
 
 void rf_vote_end(void) {
@@ -140,7 +157,7 @@ void rf_soul_end(void) {
 
 static void send(void) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 out[(RF_LINK_HEADER + BODY) / 4]; /* static: the pad hook's stack is the game's */
+  static u32 out[(RF_LINK_HEADER + BODY + CARDS_BYTES) / 4]; /* static: the pad hook's stack is the game's */
   u8 *p = (u8 *)out;
   out[0] = RF_LINK_MAGIC;
   out[1] = PACT;
@@ -150,7 +167,8 @@ static void send(void) {
   p[RF_LINK_HEADER + 3] = VERSION;
   out[(RF_LINK_HEADER + 4) / 4] = kinds;
   out[(RF_LINK_HEADER + 8) / 4] = mine | departure << 8;
-  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, RF_LINK_HEADER + BODY);
+  if (dealing) copy_cards(p + RF_LINK_HEADER + BODY, dealt);
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, RF_LINK_HEADER + BODY + (dealing ? CARDS_BYTES : 0));
   frames = 0;
   due = 0;
 }
@@ -213,6 +231,11 @@ static void take(const u8 *in, s32 length) {
     vote.votes[k] = v[6];
     for (u32 c = 0; c < RF_VOTE_NAME; c++) vote.names[k][c] = (u16)(v[8 + 2 * c] | (u32)v[9 + 2 * c] << 8);
     if (rf_same(v, rf_net_own_mac, 6)) vote.me = (u8)k;
+  }
+  /* The host's cards, once it has said (a server or a host's disc from before them never does). */
+  const u32 cards = RF_LINK_HEADER + STATE_HEAD + count * VOTER;
+  if ((u32)length >= cards + CARDS_BYTES && (copy_cards(vote.cards, in + cards) || !vote.dealt)) {
+    if (!++vote.dealt) vote.dealt = 1;
   }
 }
 
