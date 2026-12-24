@@ -136,6 +136,21 @@ const SMALL_END = 0xffff;
 const SMALL_NEXT = 0xfffe;
 
 /**
+ * The species the game loads in these stages whatever the area's preload list
+ * says, into the small monsters' model slots and before the list's own (EU
+ * 0x08870F40); `stage_extras` in pact-added.c.
+ */
+const STAGE_EXTRA_EM = 10;
+const STAGE_EXTRAS = new Set([
+  0x01, 0x10, 0x29, 0x36, 0x5c, 0x65, 0x6e, 0x94, 0x97, 0xc2, 0xcd, 0xe3,
+]);
+
+/** Every species going into `stage` loads for a preload list naming `species`. */
+export function speciesLoaded(stage: number, species: number[]): number[] {
+  return [...new Set(STAGE_EXTRAS.has(stage) ? [STAGE_EXTRA_EM, ...species] : species)];
+}
+
+/**
  * A quest's areas, as the blob reads them (`tracks_room`): each area of each
  * spawn set, its stage and each of its groups' preload list, the species it
  * names (each once). Null where the file can't be read.
@@ -217,7 +232,10 @@ export function stageRooms(
     if (!known || !areas) continue;
     const map = rooms.get(mapId) ?? rooms.set(mapId, new Map()).get(mapId)!;
     for (const { stage, groups } of areas) {
-      const most = Math.max(0, ...groups.map((g) => g.reduce((n, em) => n + small(em), 0)));
+      const most = Math.max(
+        0,
+        ...groups.map((g) => speciesLoaded(stage, g).reduce((n, em) => n + small(em), 0)),
+      );
       map.set(stage, Math.max(map.get(stage) ?? 0, loads + most));
     }
   }
