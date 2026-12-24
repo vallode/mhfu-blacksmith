@@ -209,12 +209,35 @@ static const u8 *file_span(const u8 *header, u32 off, u32 bytes, u32 align) {
 }
 
 /*
- * What a preload list loads: how many species it names (its entries but -1,
- * each species once) into `species`, and their models' size in KB,
- * 0xFFFFFFFF where one isn't known.
+ * The species the game loads in some stages whatever the area's preload list
+ * says, into the small monsters' slots and before the list's own (EU
+ * 0x08870F40); as STAGE_EXTRAS in src/patches/pact-added.ts. (It loads
+ * others in a quest with one of the flags +0x28 & 0x1000010, not this one.)
  */
-static u32 list_bytes(const struct added_head *h, const u32 *list, u32 *species) {
+#define STAGE_EXTRA_EM 10
+static const u8 stage_extras[] = {0x01, 0x10, 0x29, 0x36, 0x5c, 0x65, 0x6e, 0x94, 0x97, 0xc2, 0xcd, 0xe3};
+static int stage_extra(u32 stage) {
+  for (u32 k = 0; k < sizeof stage_extras; k++) {
+    if (stage_extras[k] == stage) return 1;
+  }
+  return 0;
+}
+
+/*
+ * What going into `stage` loads for a preload list: how many species it names
+ * (its entries but -1, each species once), and the stage's own (stage_extra),
+ * into `species`, and their models' size in KB, 0xFFFFFFFF where one isn't
+ * known.
+ */
+static u32 list_bytes(const struct added_head *h, u32 stage, const u32 *list, u32 *species) {
   u32 n = 0, bytes = 0;
+  if (stage_extra(stage)) {
+    n = 1;
+    bytes = added_size(h, STAGE_EXTRA_EM, 0);
+    for (u32 k = 0; k < LIST_ENTRIES; k++) {
+      if (list[k] != 0xffffffff && (list[k] & 0xffff) == STAGE_EXTRA_EM) n = bytes = 0; /* counted with the list */
+    }
+  }
   for (u32 k = 0; k < LIST_ENTRIES; k++) {
     if (list[k] == 0xffffffff) continue;
     u32 seen = 0;
@@ -285,7 +308,7 @@ static u32 tracks_room(const struct added_head *h, const u8 *header, u32 map, u3
           const u32 *list = (const u32 *)file_span(header, e[2] + g * 16, 16, 3);
           if (!list) return 0;
           u32 species;
-          const u32 bytes = list_bytes(h, list, &species);
+          const u32 bytes = list_bytes(h, e[0], list, &species);
           if (species > slots || bytes == 0xffffffff) return 0;
           if (bytes > most) most = bytes;
         }

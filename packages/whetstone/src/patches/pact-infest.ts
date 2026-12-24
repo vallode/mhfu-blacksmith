@@ -10,7 +10,8 @@
  *   game loads an area's species as the hunter goes in, into the model
  *   slots the quest's two tracks of large monsters leave (four in all:
  *   EU 0x088DE0B8), so an area can have two species and still fit beside
- *   both tracks.
+ *   both tracks. In some stages the game loads one of its own as well
+ *   (`speciesLoaded`), which counts.
  * - Each map's donors: for each area some quest on the map fills, the group
  *   its quests use most, of at most two species and `INFEST_RECORDS`
  *   records, `INFEST_DONORS` a map at most. One for every rank: a small
@@ -35,7 +36,7 @@ import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import { questTier } from "../game/tiers.js";
-import { RECORD, SPECIES } from "./pact-added.js";
+import { RECORD, SPECIES, speciesLoaded } from "./pact-added.js";
 
 export const INFEST_MAGIC = 0x324e4950; // "PIN2"
 export const INFEST_MAPS = 64;
@@ -45,7 +46,7 @@ export const INFEST_RECORDS = 4;
 export const INFEST_HEAD = 4 + 16;
 /** The most donors a map keeps (`INFEST_DONORS` in pact-infest.c): the most used. */
 export const INFEST_DONORS = 24;
-/** The most species an area's preload list may name to fit beside two tracks. */
+/** The most species going into an area may load (`speciesLoaded`) to fit beside two tracks. */
 const MAX_SPECIES = 2;
 /** The herbivores Infested swaps: Kelbi, Mosswine, Aptonoth, Apceros, Anteka and Popo. */
 export const CALM = [3, 4, 12, 25, 69, 70];
@@ -158,8 +159,8 @@ export function scanInfest(quests: Iterable<{ map: number; payload: Buffer }>): 
         counts.set(em, (counts.get(em) ?? 0) + 1);
       }
       const { species } = area;
-      if (species.length === 0 || species.length > MAX_SPECIES || area.records.length === 0)
-        continue;
+      if (species.length === 0 || area.records.length === 0) continue;
+      if (speciesLoaded(area.stage, species).length > MAX_SPECIES) continue;
       if (species.some((em) => em <= 0 || em >= SPECIES)) continue;
       if (area.records.some((r) => !species.includes(r.readUInt16LE(0)))) continue;
       const kept = area.records.slice(0, INFEST_RECORDS);

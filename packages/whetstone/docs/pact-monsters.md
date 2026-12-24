@@ -182,6 +182,12 @@ Menace's area of Vespoids, Hermitaurs and Felynes) loaded one species
 too few, and the game's spawn, which doesn't check, crashed reading its
 model as the hunter went in.
 
+In 12 stages the game loads a species of its own first, em 10, whatever the
+area's list says (EU 0x08870F40, by stage: 1, 16, 41, 54, 92, 101, 110, 148,
+151, 194, 205 and 227), and it counts as one of the two. The Desert's area
+148, with two on its list, crashed the same way without it (quest 10212,
+found by the hunting bots); so Infested doesn't copy that group either.
+
 Its model and sound, loaded from the quest's start, also take room in the
 game's load arena, which the stage and an area's small monsters share, with
 little to spare: about 580 KB in a quest with small monsters. So no area
