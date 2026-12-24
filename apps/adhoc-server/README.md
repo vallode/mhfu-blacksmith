@@ -511,7 +511,12 @@ need no sudo), a line for each step a player takes getting online:
 - `offset <MAC>: PPSSPP port offset N`: the offset read from its relay
   sockets' ports (`src/ports.ts`). PPSSPP adds it to every port, and the
   server translates ports between players whose offsets differ, so a player
-  on 0 and one on PPSSPP's default 10000 still reach each other.
+  on 0 and one on PPSSPP's default 10000 still reach each other. A second one
+  in the same login with another number is worth a look: an offset doesn't change.
+- `ptp <MAC> ... to <MAC> ... failed` / `broke`: a connection between two
+  players never got through (`no listener`, `not accepted`), or ended by a
+  reset or a timeout, which the party sees as a communication error. At most
+  one a player every 5 s.
 - `join <MAC> ... POKKE`: Online came on in the village (a hall is `HALL..`).
 - `relay <MAC>: first socket`: PPSSPP's relay is on.
 - `no relay <MAC> "<nickname>": N s in <group> with no relay socket`: it's off,
