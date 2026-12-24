@@ -72,6 +72,17 @@ export function isSwapSite(word: number): boolean {
   return !(word & CIRCLE) !== !(word & CROSS);
 }
 
+/** Whether `word` is a branch or jump, so the word after it is its delay slot. */
+export function hasDelaySlot(word: number): boolean {
+  const op = word >>> 26;
+  const rs = (word >>> 21) & 31;
+  const rt = (word >>> 16) & 31;
+  if (op === 0) return (word & 0x3f) === 0x08 || (word & 0x3f) === 0x09; // jr, jalr
+  if (op === 1) return (rt & 0x0c) === 0; // bltz, bgez, their likely and linking ones
+  if (op === 0x11 || op === 0x12) return rs === 8; // the FPU's and VFPU's
+  return (op >= 2 && op <= 7) || (op >= 0x14 && op <= 0x17); // j, jal, beq to bgtz, their likely ones
+}
+
 /** A table's offsets, in bytes. */
 export function swapSiteOffsets(table: string): number[] {
   let at = 0;
@@ -98,22 +109,29 @@ const overlayOf = (game: GameData, file: SwapSiteFile): LoadedOverlay | null | u
 /** A table entry's most words from the site before: one more is a step with no site. */
 export const SWAP_STEP_MAX = 0x7ffe;
 const SWAP_SKIP = 0x7fff;
+/** On an entry's place: the site is in a branch's delay slot. */
+const SWAP_SLOT = 0x80;
 
 /**
  * `rf_swap_sites`, or why the disc's code isn't what the table has. Read from
  * the vanilla files; an overlay the disc doesn't have is left out. A group a
  * file: u32 its first site's address, u32 how many entries (always even),
- * then an entry a u16: the words from the site before, shifted left once,
- * and 1 where the disc's word has × (0x4000) rather than ○. An entry of
+ * u32 how many of its sites are in a branch's delay slot, then an entry a
+ * u16: the words from the site before, shifted left once, and 1 where the
+ * disc's word has × (0x4000) rather than ○. An entry of
  * `SWAP_SKIP` words is a step with no site, for a gap the entry can't hold
  * and to pad the entries to a word. Then a u8 an entry, padded to a word:
- * the disc's word, as its place in the list of words after the groups.
- * Then a u32 0, and that list, a u32 a word.
+ * the disc's word, as its place in the list of words after the groups, and
+ * `SWAP_SLOT` for a site in a delay slot. Then a u32 for each of those, the
+ * disc's branch before it. Then a u32 0, and that list, a u32 a word.
  *
  * The blob needs the whole word where PPSSPP before 2.0 has put its own over
  * it (an emuhack, at the start of each block of code it has compiled): it
  * can't read the site then, and writes the word it wants over PPSSPP's, which
  * makes PPSSPP compile the block again from it. A step with no site has 0.
+ * It needs the branches because that PPSSPP doesn't notice a changed delay
+ * slot at a block's end: the blob changes the branch too for a moment, which
+ * may itself be under an emuhack (`blob/swap-confirm.c`).
  *
  * On a FUComplete disc a site its loader rewrites as the overlay loads
  * (`loadWrites`, by DATA.BIN index) is left out: the blob would undo it.
@@ -136,7 +154,7 @@ export function swapSites(
     return k;
   };
   for (const file of SWAP_SITE_FILES) {
-    let read: (offset: number) => [address: number, word: number] | null;
+    let read: (offset: number) => [address: number, word: number, before: number] | null;
     let rewritten: ReadonlySet<number> = new Set();
     if (file === "EBOOT.BIN") {
       const segment = codeSegment(game.eboot);
@@ -144,7 +162,11 @@ export function swapSites(
       const end = segment.offset + segment.size;
       read = (offset) =>
         offset >= segment.offset && offset + 4 <= end
-          ? [segment.vaddr + (offset - segment.offset), game.eboot.readUInt32LE(offset)]
+          ? [
+              segment.vaddr + (offset - segment.offset),
+              game.eboot.readUInt32LE(offset),
+              game.eboot.readUInt32LE(offset - 4),
+            ]
           : null;
     } else {
       const overlay = overlayOf(game, file);
@@ -152,16 +174,19 @@ export function swapSites(
       const buf = overlay.ovl.reader.buf;
       if (fuc) rewritten = new Set(loadWrites.get(overlay.index));
       read = (offset) =>
-        offset + 4 <= buf.length ? [overlay.ovl.loadBase + offset, buf.readUInt32LE(offset)] : null;
+        offset >= 4 && offset + 4 <= buf.length
+          ? [overlay.ovl.loadBase + offset, buf.readUInt32LE(offset), buf.readUInt32LE(offset - 4)]
+          : null;
     }
     const entries: number[] = [];
     const places: number[] = [];
+    const branches: number[] = [];
     let first = 0;
     let last = 0;
     for (const offset of swapSiteOffsets(table(file))) {
       const site = read(offset);
       if (!site || !isSwapSite(site[1])) return `this disc's ${file} doesn't match`;
-      const [address, word] = site;
+      const [address, word, before] = site;
       if (rewritten.has(address)) continue;
       if (!entries.length) first = last = address;
       let step = (address - last) / 4;
@@ -170,7 +195,9 @@ export function swapSites(
         places.push(0);
       }
       entries.push((step << 1) | (word & CROSS ? 1 : 0));
-      places.push(place(word));
+      const slot = hasDelaySlot(before);
+      if (slot) branches.push(before);
+      places.push(place(word) | (slot ? SWAP_SLOT : 0));
       last = address;
     }
     if (!entries.length) continue;
@@ -179,42 +206,54 @@ export function swapSites(
       entries.push((SWAP_SKIP << 1) | 1);
       places.push(0);
     }
-    words.push(first, entries.length);
+    words.push(first, entries.length, branches.length);
     for (let k = 0; k < entries.length; k += 2) words.push(entries[k]! | (entries[k + 1]! << 16));
     for (let k = 0; k < places.length; k += 4) {
       words.push(places.slice(k, k + 4).reduce((w, p, j) => w | (p << (8 * j)), 0));
     }
+    words.push(...branches);
   }
-  if (dictionary.length > 0x100) return "its tests have more words than a byte can tell apart";
+  if (dictionary.length > SWAP_SLOT)
+    return "its tests have more words than the table can tell apart";
   words.push(0, ...dictionary);
   const out = Buffer.alloc(words.length * 4);
   words.forEach((value, k) => out.writeUInt32LE(value >>> 0, k * 4));
   return out;
 }
 
-/** `rf_swap_sites` back as {address, the disc's word has ×, the disc's word} a site, for tests. */
-export function readSwapSites(table: Buffer): { address: number; cross: boolean; word: number }[] {
-  const groups: { address: number; cross: boolean; place: number }[] = [];
+/**
+ * `rf_swap_sites` back as {address, the disc's word has ×, the disc's word, the disc's branch
+ * before a site in a delay slot} a site, for tests.
+ */
+export function readSwapSites(
+  table: Buffer,
+): { address: number; cross: boolean; word: number; branch?: number }[] {
+  const groups: { address: number; cross: boolean; place: number; branch?: number }[] = [];
   let at = 0;
   for (; table.readUInt32LE(at);) {
     let address = table.readUInt32LE(at);
     const n = table.readUInt32LE(at + 4);
-    const places = at + 8 + n * 2;
+    const places = at + 12 + n * 2;
+    let branch = places + Math.ceil(n / 4) * 4;
     for (let k = 0; k < n; k++) {
-      const entry = table.readUInt16LE(at + 8 + k * 2);
+      const entry = table.readUInt16LE(at + 12 + k * 2);
       if (entry >> 1 === SWAP_SKIP) {
         address += SWAP_SKIP * 4;
         continue;
       }
       address += (entry >> 1) * 4;
-      groups.push({ address, cross: (entry & 1) === 1, place: table[places + k]! });
+      const place = table[places + k]!;
+      const site = { address, cross: (entry & 1) === 1, place: place & (SWAP_SLOT - 1) };
+      if (place & SWAP_SLOT) {
+        groups.push({ ...site, branch: table.readUInt32LE(branch) });
+        branch += 4;
+      } else groups.push(site);
     }
-    at = places + Math.ceil(n / 4) * 4;
+    at = branch;
   }
   const words = at + 4;
-  return groups.map(({ address, cross, place }) => ({
-    address,
-    cross,
+  return groups.map(({ place, ...site }) => ({
+    ...site,
     word: table.readUInt32LE(words + place * 4),
   }));
 }

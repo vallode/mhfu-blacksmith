@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame, type GameData } from "../src/game/load.js";
 import {
+  hasDelaySlot,
   isSwapSite,
   readSwapSites,
   SWAP_STEP_MAX,
@@ -33,6 +34,8 @@ const COUNTS = {
   "install_task.ovl": [19, 19],
 } as const;
 const TOTAL = { eu: 739, jp: 737 };
+/** Those in a branch's delay slot, on every disc. */
+const SLOTS = 282;
 
 test("swap × and ○'s table has each file's sites in order, as many in both families", () => {
   for (const family of ["eu", "jp"] as const) {
@@ -130,26 +133,30 @@ test("swap × and ○ gives the blob each site's address and the disc's button, 
   );
   assert.equal(table.readUInt32LE(table.length - 8), 0, "the groups end, and one word follows");
   assert.ok(table.length < 2500, `${table.length} bytes`);
+  assert.ok(
+    all.every((s) => s.branch === undefined),
+    "none in a delay slot",
+  );
 });
 
 test("swap × and ○ gives each site the disc's whole word, each word once", () => {
-  const game = fakeGame({ distinct: 200 });
+  const game = fakeGame({ distinct: 100 });
   const table = swapSites(game) as Buffer;
   const all = readSwapSites(table);
-  assert.equal(new Set(all.map((s) => s.word)).size, 200);
+  assert.equal(new Set(all.map((s) => s.word)).size, 100);
   assert.deepEqual(
     all.slice(0, 3).map((s) => s.word),
     [SITE, SITE | 1, SITE | 2],
   );
   assert.equal(all[260]!.word, SITE | 60, "the list goes on from file to file");
-  assert.equal(all[738]!.word, SITE | (738 % 200));
+  assert.equal(all[738]!.word, SITE | (738 % 100));
 });
 
-test("swap × and ○ refuses a disc with more words in its tests than a byte tells apart", () => {
-  assert.ok(Buffer.isBuffer(swapSites(fakeGame({ distinct: 256 }))), "256 fit");
+test("swap × and ○ refuses a disc with more words in its tests than the table tells apart", () => {
+  assert.ok(Buffer.isBuffer(swapSites(fakeGame({ distinct: 128 }))), "128 fit");
   assert.equal(
-    swapSites(fakeGame({ distinct: 257 })),
-    "its tests have more words than a byte can tell apart",
+    swapSites(fakeGame({ distinct: 129 })),
+    "its tests have more words than the table can tell apart",
   );
 });
 
@@ -164,6 +171,63 @@ test("swap × and ○ marks which sites have ○ on the disc", () => {
     edit.map((_, k) => k !== 1),
   );
   assert.equal(edit[1]!.word, 0x30622000, "its word, ○ and all");
+});
+
+test("swap × and ○ gives the blob the branch before each site in a delay slot", () => {
+  const game = fakeGame();
+  const beqzl = 0x5040000f;
+  const jal = 0x0e220e62;
+  const [first, , third] = swapSiteOffsets(SWAP_SITES.eu["EBOOT.BIN"]);
+  game.eboot.writeUInt32LE(beqzl, first! - 4);
+  game.eboot.writeUInt32LE(0x00621021, third! - 4); // addu: no delay slot
+  const edit = swapSiteOffsets(SWAP_SITES.eu["edit_task.ovl"]);
+  game.editTask!.ovl.reader.buf.writeUInt32LE(jal, edit[1]! - 4);
+  const all = readSwapSites(swapSites(game) as Buffer);
+  assert.equal(all.length, TOTAL.eu, "the groups after one with branches are still found");
+  assert.ok(all.every((s) => s.word === SITE));
+  assert.deepEqual(
+    all.flatMap((s, k) => (s.branch === undefined ? [] : [[k, s.branch]])),
+    [
+      [0, beqzl],
+      [261 + 40 + 8 + 262 + 1, jal],
+    ],
+  );
+});
+
+test("swap × and ○ knows a branch, which has a delay slot, from other instructions", () => {
+  const branches = {
+    j: 0x0a220e62,
+    jal: 0x0e220e62,
+    "jr $ra": 0x03e00008,
+    "jalr $v0": 0x0040f809,
+    beq: 0x10400004,
+    bne: 0x14400004,
+    blez: 0x18400004,
+    bgtz: 0x1c400004,
+    beql: 0x50400004,
+    bnel: 0x54400004,
+    blezl: 0x58400004,
+    bgtzl: 0x5c400004,
+    bltz: 0x04400004,
+    bgezl: 0x04430004,
+    bgezal: 0x04510004,
+    bc1t: 0x45010004,
+    bvf: 0x49000004,
+  };
+  for (const [name, word] of Object.entries(branches)) assert.ok(hasDelaySlot(word), name);
+  const others = {
+    nop: 0,
+    addu: 0x00621021,
+    syscall: 0x0000000c,
+    "tgei (regimm, no branch)": 0x04480004,
+    addiu: 0x24020001,
+    andi: 0x30622000,
+    lui: 0x3c0208a6,
+    lw: 0x8c440000,
+    "mtc1 (no branch)": 0x44820000,
+    "mtv (no branch)": 0x48e20000,
+  };
+  for (const [name, word] of Object.entries(others)) assert.ok(!hasDelaySlot(word), name);
 });
 
 test("swap × and ○ leaves out a site FUComplete's loader rewrites, on a FUComplete disc only", () => {
@@ -295,6 +359,9 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
         all.every((s) => isSwapSite(s.word) && !(s.word & 0x4000) === !s.cross),
         "each site's word a test, with its button",
       );
+      const slots = all.filter((s) => s.branch !== undefined);
+      assert.equal(slots.length, SLOTS, "sites in a delay slot");
+      assert.ok(slots.every((s) => hasDelaySlot(s.branch!)));
     },
   );
 }
@@ -316,20 +383,22 @@ const ADDRESSES = [CODE, CODE + 8, CODE + 0xc, CODE + 0x10, SECOND, SECOND + 0x4
 const DISC_WORDS = [0x30624000, 0x34634008, 0x30822000, 0x24044000, 0x30622000];
 
 /**
- * A file's group, as swapSites has it: {first, entries, the entries, the places}. An entry is
+ * A file's group, as swapSites has it: {first, entries, how many are in a delay slot, the
+ * entries, the places, those slots' branches}. A site with a branch is in its delay slot. An entry is
  * the words from the site before, shifted left once, and 1 where the disc has ×; padded to an
  * even count with a step with no site (0xffff). A site's place is its word's in `DISC_WORDS`.
  */
-function group(first: number, sites: [entry: number, place: number][]): number[] {
+function group(first: number, sites: [entry: number, place: number, branch?: number][]): number[] {
   const e = sites.map(([entry]) => entry);
-  const p = sites.map(([, place]) => place);
+  const p = sites.map(([, place, branch]) => place | (branch === undefined ? 0 : 0x80));
+  const branches = sites.flatMap(([, , branch]) => (branch === undefined ? [] : [branch]));
   if (e.length % 2) (e.push(0xffff), p.push(0));
-  const out = [first, e.length];
+  const out = [first, e.length, branches.length];
   for (let k = 0; k < e.length; k += 2) out.push((e[k]! | (e[k + 1]! << 16)) >>> 0);
   for (let k = 0; k < p.length; k += 4) {
     out.push(p.slice(k, k + 4).reduce((w, v, j) => (w | (v << (8 * j))) >>> 0, 0));
   }
-  return out;
+  return [...out, ...branches];
 }
 
 /** The groups, 0, then the disc's words. */
@@ -393,10 +462,10 @@ test("swap × and ○ on trades the two bits of every site, once", () => {
   const { code, frame, flushes } = setup(true);
   frame();
   assert.deepEqual(code(), TRADED);
-  assert.equal(flushes(), 2, "the data cache written back and the code's dropped");
+  assert.equal(flushes(), 4, "the data cache written back and the code's dropped, twice");
   frame();
   assert.deepEqual(code(), TRADED);
-  assert.equal(flushes(), 2, "nothing more to write");
+  assert.equal(flushes(), 4, "nothing more to write");
 });
 
 test("swap × and ○ trades an overlay's sites again when it's loaded again", () => {
@@ -461,7 +530,7 @@ test("swap × and ○ writes the traded word over a JIT's word, from the disc's"
   cpu.setU32(SECOND, JIT);
   frame();
   assert.deepEqual(code(), TRADED);
-  assert.equal(flushes(), 2);
+  assert.equal(flushes(), 4);
 });
 
 test("swap × and ○ off leaves a JIT's word while it has nothing to put back", () => {
@@ -478,7 +547,7 @@ test("swap × and ○ takes a JIT's word in a file it has made for what it wrote
   cpu.setU32(CODE + 0xc, JIT); // compiled from the traded word
   frame();
   assert.deepEqual(code(), [TRADED[0], TRADED[1], JIT, ...TRADED.slice(3)]);
-  assert.equal(flushes(), 2, "nothing written");
+  assert.equal(flushes(), 4, "nothing written since the first frame");
 });
 
 test("swap × and ○ writes over a JIT's word again when the file was loaded again", () => {
@@ -507,6 +576,127 @@ test("swap × and ○ writes over a JIT's word again after the next load", () =>
   g.init(0, SAVE);
   frame();
   assert.deepEqual(code(), TRADED);
+});
+
+/**
+ * PPSSPP's JIT before 2.0, as far as it matters here. Running a block compiles it once: its
+ * words as they are then, delay slot included, and an emuhack over its first. Dropping the code
+ * cache drops only blocks whose words changed, and it doesn't look at the delay slot of a
+ * block's last branch (its size leaves it out). A dropped block's first word goes back only
+ * where its emuhack still is.
+ */
+function oldJit(cpu: ReturnType<typeof setup>["cpu"]) {
+  type Block = { at: number; size: number; first: number; seen: number[]; compiled: number[] };
+  const blocks = new Map<number, Block>();
+  let made = 0;
+  const words = (at: number, n: number) => Array.from({ length: n }, (_, k) => cpu.u32(at + k * 4));
+  const jit = (word: number) => word >>> 26 === 0x1a;
+  return {
+    /** Runs the block at `at`, `size` words without its delay slot: the words it does. */
+    run(at: number, size: number): number[] {
+      const known = blocks.get(at);
+      if (known && jit(cpu.u32(at))) return known.compiled;
+      const compiled = words(at, size + 1);
+      // One that starts at a word inside this one is compiled from the game's.
+      compiled.forEach((w, k) => {
+        if (jit(w)) compiled[k] = blocks.get(at + k * 4)!.first;
+      });
+      cpu.setU32(at, 0x68000000 | ++made);
+      blocks.set(at, { at, size, first: compiled[0]!, seen: words(at, size), compiled });
+      return compiled;
+    },
+    drop() {
+      for (const b of [...blocks.values()]) {
+        const now = words(b.at, b.size);
+        if (now.every((w, k) => w === b.seen[k])) continue;
+        blocks.delete(b.at);
+        if (now[0] === b.seen[0]) cpu.setU32(b.at, b.first);
+      }
+    },
+  };
+}
+
+test("swap × and ○ reaches a test in a delay slot that PPSSPP before 2.0 has already compiled", () => {
+  const beqzl = 0x5040000f;
+  const bgtzl = 0x5c400007;
+  // A START menu's back: andi $v0, $v1, 8; beqzl; andi $v0, $v1, 0x2000 in its delay slot.
+  const MENU = CODE;
+  // One whose branch starts the block, as after a call.
+  const CALL = CODE + 0x40;
+  const lines = [0x30620008, beqzl, 0x30622000];
+  const sites = table(
+    group(MENU + 8, [
+      [0, 4, beqzl],
+      [((CALL + 4 - MENU - 8) / 4) << 1, 4, bgtzl],
+    ]),
+  );
+  const g = bootBlob({
+    objects: swapConfirmObjects(),
+    externs: {
+      rf_add_setting: ADD_SETTING,
+      rf_swap_confirm: 1,
+      sceKernelDcacheWritebackAll: CACHE,
+      sceKernelIcacheInvalidateAll: CACHE + 8,
+    },
+    data: { rf_swap_sites: sites },
+  });
+  const { cpu } = g;
+  const jit = oldJit(cpu);
+  cpu.native.set(ADD_SETTING, () => 0);
+  cpu.native.set(CACHE, () => 0);
+  cpu.native.set(CACHE + 8, () => (jit.drop(), 0));
+  cpu.fill(SAVE, 0x6af40, 0);
+  lines.forEach((w, k) => cpu.setU32(MENU + k * 4, w));
+  cpu.setU32(CALL, bgtzl);
+  cpu.setU32(CALL + 4, 0x30622000);
+  g.init(0, SAVE);
+  const menus = () => [jit.run(MENU, 2), jit.run(CALL, 1)];
+  const with_ = (test: number) => [
+    [0x30620008, beqzl, test],
+    [bgtzl, test],
+  ];
+  const frame = () => g.hook(2, 0x09310000);
+  frame();
+  assert.deepEqual(menus(), with_(0x30622000), "opened with it off");
+  for (const [choice, test] of [
+    [2, 0x30624000],
+    [1, 0x30622000],
+    [2, 0x30624000],
+  ] as const) {
+    cpu.fill(SAVED, 1, choice);
+    frame();
+    assert.deepEqual(menus(), with_(test), choice === 2 ? "switched on" : "switched off");
+    frame();
+    assert.deepEqual(menus(), with_(test), "and it stays");
+  }
+});
+
+test("swap × and ○ puts the branches before its delay slots back as they were", () => {
+  const branch = 0x5040000f;
+  const g = bootBlob({
+    objects: swapConfirmObjects(),
+    externs: {
+      rf_add_setting: ADD_SETTING,
+      rf_swap_confirm: 2,
+      sceKernelDcacheWritebackAll: CACHE,
+      sceKernelIcacheInvalidateAll: CACHE,
+    },
+    data: { rf_swap_sites: table(group(CODE, [[0, 4, branch]]), group(SECOND, [[0, 4]])) },
+  });
+  g.cpu.native.set(CACHE, () => 0);
+  g.cpu.native.set(ADD_SETTING, () => 0);
+  g.cpu.fill(SAVE, 0x6af40, 0);
+  const other = 0x54400003; // a branch another feature changed
+  g.cpu.setU32(CODE - 4, other);
+  g.cpu.setU32(SECOND - 4, 0x00621021);
+  g.cpu.setU32(CODE, 0x30622000);
+  g.cpu.setU32(SECOND, 0x30622000);
+  g.init(0, SAVE);
+  g.hook(2, 0x09310000);
+  assert.deepEqual(
+    [CODE - 4, CODE, SECOND - 4, SECOND].map((at) => g.cpu.u32(at)),
+    [other, 0x30624000, 0x00621021, 0x30624000],
+  );
 });
 
 test("swap × and ○ counts a file as loaded without its JIT's words, and not with only those", () => {

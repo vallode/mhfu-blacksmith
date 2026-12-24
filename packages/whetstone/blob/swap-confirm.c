@@ -23,6 +23,14 @@
  * sceKernelIcacheInvalidateAll, which PPSSPP before 2.0 takes as "drop the blocks whose words
  * changed": it doesn't put the game's words back over its own.
  *
+ * What it checks of a block leaves out its last instruction when that is a branch's delay slot,
+ * and well over a third of the sites are one (`beqzl` and its `andi`): Status, Reference and
+ * the START menus all test back there. A word traded in one is never noticed, and the block
+ * runs on as it was compiled, with the disc's button. The branch is checked, so after a trade
+ * the blob changes the branch before each such site, drops the code, and puts it back and drops
+ * the code again. Only this callback's thread runs the menus, so no one runs the changed branch.
+ * A branch can start a block too, and read back as an emuhack: the table has its word as well.
+ *
  * The pad callback is registered at boot too (runtime.c's rf_init), when there is no save:
  * the title menu, Options, Download and Install come before it, and follow the build's choice
  * (`rf_swap_confirm`) until the save's is known. The save load registers it again.
@@ -38,10 +46,11 @@
 extern const u8 rf_swap_confirm[];
 /*
  * The tests the EU release traded (src/patches/swap-confirm.ts, swapSites): a group a file,
- * u32 its first site's address and u32 its entries (even), then a u16 an entry: the words from
- * the site before, shifted left once, and 1 where the disc's word has ×. An entry of SKIP words
- * is a step with no site. Then a u8 an entry, padded to a word: the disc's word, as its place
- * in the list after the groups. Then 0, and that list of words.
+ * u32 its first site's address, u32 its entries (even) and u32 its sites in a delay slot, then
+ * a u16 an entry: the words from the site before, shifted left once, and 1 where the disc's
+ * word has ×. An entry of SKIP words is a step with no site. Then a u8 an entry, padded to a
+ * word: the disc's word, as its place in the list after the groups, and SLOT for a site in a
+ * delay slot. Then a u32 each of those: the disc's branch before it. Then 0, and that list.
  */
 extern const u32 rf_swap_sites[];
 
@@ -52,7 +61,8 @@ void sceKernelIcacheInvalidateAll(void);
 
 #define CHOICES 2
 #define SKIP 0x7fffu
-/* The files a table has room for: there are ten. */
+#define SLOT 0x80u
+/* The files a table has room for, 32 at most (`changed` has a bit each): there are ten. */
 #define GROUPS 12
 
 static const char *const names[CHOICES] = {"OFF", "ON"};
@@ -85,13 +95,16 @@ static int shaped(u32 word) {
 static int jit_word(u32 word) { return (word & 0xfc000000u) == 0x68000000u; }
 
 static u32 entries(const u32 *group) { return group[1]; }
-/* A group's words: the two, its u16 entries, its u8 places. */
-static u32 group_words(const u32 *group) { return 2 + entries(group) / 2 + (entries(group) + 3) / 4; }
+/* Where a group's branches are: after the three words, its u16 entries and its u8 places. */
+static const u32 *branches(const u32 *group) {
+  return group + 3 + entries(group) / 2 + (entries(group) + 3) / 4;
+}
+static const u32 *next_group(const u32 *group) { return branches(group) + group[2]; }
 
 /* The disc's words, after the groups. */
 static const u32 *disc_words(void) {
   const u32 *group = rf_swap_sites;
-  while (group[0]) group += group_words(group);
+  while (group[0]) group = next_group(group);
   return group + 1;
 }
 
@@ -103,7 +116,7 @@ static const u32 *disc_words(void) {
  */
 static u32 walk(const u32 *group, u32 on, u32 known) {
   u32 *word = (u32 *)group[0];
-  const u16 *entry = (const u16 *)(group + 2);
+  const u16 *entry = (const u16 *)(group + 3);
   const u8 *place = (const u8 *)(entry + entries(group));
   const u32 *disc = known || on == 2 ? 0 : disc_words();
   u32 count = 0, sites = 0, jit = 0;
@@ -116,7 +129,7 @@ static u32 walk(const u32 *group, u32 on, u32 known) {
     if (jit_word(*word)) {
       jit++;
       if (on == 2 || known) continue;
-      const u32 was = disc[place[k]];
+      const u32 was = disc[place[k] & (SLOT - 1)];
       *word = cross == (entry[k] & 1) ? was : was ^ (RF_BUTTON_CIRCLE | RF_BUTTON_CROSS);
       count = 1;
       continue;
@@ -134,6 +147,36 @@ static u32 walk(const u32 *group, u32 on, u32 known) {
 }
 
 /*
+ * The branch before each of a file's sites in a delay slot, changed: twice puts them back. A
+ * JIT's word there becomes the disc's branch, changed.
+ */
+static void turn_branches(const u32 *group) {
+  u32 *word = (u32 *)group[0];
+  const u16 *entry = (const u16 *)(group + 3);
+  const u8 *place = (const u8 *)(entry + entries(group));
+  const u32 *branch = branches(group);
+  for (u32 k = 0; k < entries(group); k++) {
+    word += entry[k] >> 1;
+    if (!(place[k] & SLOT)) continue;
+    word[-1] = (jit_word(word[-1]) ? *branch : word[-1]) ^ 1;
+    branch++;
+  }
+}
+
+static void drop_code(void) {
+  sceKernelDcacheWritebackAll();
+  sceKernelIcacheInvalidateAll();
+}
+
+/* turn_branches for each file with a bit in `files`, and the code dropped. */
+static void turn_files(u32 files) {
+  for (const u32 *group = rf_swap_sites; group[0]; group = next_group(group), files >>= 1) {
+    if (files & 1) turn_branches(group);
+  }
+  drop_code();
+}
+
+/*
  * Every frame, before the game reads the pad: each file's sites as the setting wants them.
  * Overlays share their address, so a file whose sites aren't mostly a site's shape is
  * another's code, and is left alone; a site another feature changed is left too.
@@ -143,7 +186,7 @@ static void pad(u8 *ctrl) {
   const u32 on = setting();
   if (!on && !written) return;
   u32 changed = 0, g = 0;
-  for (const u32 *group = rf_swap_sites; group[0]; group += group_words(group), g++) {
+  for (const u32 *group = rf_swap_sites; group[0]; group = next_group(group), g++) {
     u8 *mine = g < GROUPS ? &settled[g] : 0;
     if (!walk(group, 2, 0)) {
       if (mine) *mine = 0;
@@ -154,7 +197,7 @@ static void pad(u8 *ctrl) {
     /* A word to change in a file this had made: loaded again, maybe compiled from the disc's. */
     if (known && c) walk(group, on, 0);
     if (mine) *mine = (u8)(on + 1);
-    changed |= c;
+    changed |= c << g;
   }
   if (!changed) {
     /* Off, and every loaded file has the disc's words: one loaded later comes with them too. */
@@ -162,8 +205,8 @@ static void pad(u8 *ctrl) {
     return;
   }
   written = 1;
-  sceKernelDcacheWritebackAll();
-  sceKernelIcacheInvalidateAll();
+  turn_files(changed);
+  turn_files(changed);
 }
 
 static void set(u32 c) {

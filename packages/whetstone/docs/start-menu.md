@@ -277,8 +277,8 @@ included, with the disc's option until a save is loaded and the save's after.
   (6 and 2 in the first two). EU and US have them at the same offsets, and JP
   and FUComplete likewise.
 - The blob gets each site's address and which button the disc has in it
-  (`rf_swap_sites`, about 1.4 KB: a file's first address, then two bytes a
-  site). On the pad hook, every frame before the game reads the pad, it
+  (`rf_swap_sites`, about 3.7 KB: a file's first address, three bytes a site,
+  the disc's words, and the branch before each site in a delay slot). On the pad hook, every frame before the game reads the pad, it
   writes each with its bits traded while this is on, and the disc's button
   while it's off, then writes back the data cache and drops the code cache.
   An overlay loaded again has the disc's words, and gets traded on the next
@@ -286,6 +286,19 @@ included, with the disc's option until a save is loaded and the save's after.
   at least three in four tests (`andi` and the like, with one of the bits) is
   another overlay's code, and is left alone, as is a single site another
   feature changed.
+- PPSSPP before 2.0 (to 1.20.4) needs more than the words traded and
+  `sceKernelIcacheInvalidateAll`, the only call the game has for it: it drops
+  just the compiled blocks whose words changed, and doesn't count a block's
+  last delay slot among them (its `originalSize` leaves it out). 282 of the
+  sites are in one, such as the START menus' own back (EU 0x08834C70, after a
+  `beqzl`), Status's and Reference's. A screen opened before the setting was
+  switched kept the disc's button: Status couldn't be left, and Reference only
+  with START (seen on EU and US). So after a trade the blob also changes the
+  branch before each of those, drops the code, puts the branch back and drops
+  it again. The branch may itself be hidden under PPSSPP's own word for a
+  block's start (an emuhack), so the table has it. Seen on PPSSPP's JIT from
+  before that change, EU and US: every screen of the village's START menu but
+  Save game opens and backs out after switching on, and after switching off again.
 - Whetstone's own menus test the confirm and back masks the patches found on
   the disc; they trade them through `rf_swap_mask` (`blob/runtime.c`), and choose
   their icons by the disc's, which the texture trades (below). Its controls
