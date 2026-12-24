@@ -182,6 +182,37 @@ export function findPoolAlloc(eboot: Buffer, lobbyTask: LoadedOverlay): PoolAllo
   return why;
 }
 
+/**
+ * The heap's allocator, `alloc(heap, tag, size)` (EU 0x08898694): it finds a
+ * free record, then calls the heap's own `raw(heap, size, 16)` (EU
+ * 0x08859B44, from 0x088986F0). Nothing else allocates from this heap, so that
+ * call sees every allocation of the load arena's.
+ */
+const ALLOC_RAW = 0x5c;
+/** `move $a0, $s3; move $a1, $s1; jal raw; li $a2, 16`, up to the `jal`'s delay slot. */
+const RAW_CALL = [0x02602021, 0x02202821, 0x0c000000, 0x24060010] as const;
+/** `raw`'s first words: 0 bytes is none; else the size with its header's 32 bytes. */
+const RAW_WORDS = [0x54a00003, 0x24c20020, 0x1000003a, 0x00001021] as const;
+
+/** The load arena and the call every allocation of it goes through (`blob/ghost-gear.c`), or why not. */
+export function findHeapAlloc(
+  eboot: Buffer,
+  lobbyTask: LoadedOverlay,
+): { externs: { rf_ghost_heap: number; rf_ghost_heap_alloc: number }; call: LoaderCall } | string {
+  const why = "the load arena's allocator doesn't match";
+  const pool = findPoolAlloc(eboot, lobbyTask);
+  if (typeof pool === "string") return pool;
+  const at = segmentWordsOr0(eboot, codeSegment(eboot)!);
+  const call = pool.rf_rebuild_alloc + ALLOC_RAW;
+  if (!RAW_CALL.every((w, k) => maskCall(at(call - 8 + k * 4)) === w)) return why;
+  const raw = jumpTarget(at(call), call);
+  if (!RAW_WORDS.every((w, k) => at(raw + k * 4) === w)) return why;
+  return {
+    externs: { rf_ghost_heap: pool.rf_rebuild_heap, rf_ghost_heap_alloc: raw },
+    call: { call, target: raw },
+  };
+}
+
 export const hallRebuildObjects = () => decodeObjects(HALL_REBUILD_OBJECTS);
 
 /** The group given buffers in a full hall: no unit of the hall's has it. */
