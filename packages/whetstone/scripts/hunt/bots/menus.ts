@@ -1,7 +1,7 @@
 import type { Player } from "../player.js";
 import type { Button } from "../psp.js";
 import type { Bot } from "../types.js";
-import { depart, Fight, settle, Tour, unstick } from "./common.js";
+import { depart, Fight, outdoors, settle, Tour, unstick } from "./common.js";
 
 const MENU: Button[] = [
   "up",
@@ -73,6 +73,7 @@ async function fiddle(player: Player): Promise<void> {
 
 /** In the village: walks to someone, talks, and looks in the menu. */
 async function villageRound(player: Player): Promise<void> {
+  await outdoors(player);
   const to = player.pick(PEOPLE);
   for (let k = 0; k < 24 && player.world.place === "town" && player.distance(to) > 150; k++) {
     await player.toward(to, { seconds: 0.3, buttons: ["rtrigger"] });
