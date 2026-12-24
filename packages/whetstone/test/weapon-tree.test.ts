@@ -18,11 +18,14 @@ import {
   SLOTS_SIGNATURE,
   STEP_CODE,
   TITLE_BAR_SIGNATURE,
+  VIEW_CODE,
+  VIEW_QUEUE_CODE,
   ZENNY_SIGNATURE,
   findScreenParts,
   findWeaponTreeSites,
 } from "../src/patches/weapon-tree.js";
 import {
+  type Weapon,
   B,
   BUILDER,
   CIRCLE,
@@ -36,6 +39,7 @@ import {
   OBJECT,
   RANGED,
   SAVE,
+  VIEW_QUEUE,
   lobby,
   smithy,
 } from "./weapon-tree-smithy.js";
@@ -59,6 +63,9 @@ test("the finder: the smithy's task, its one call, the pad, sound and HUD", () =
     "rf_tree_class",
     "rf_tree_list",
     "rf_tree_viewer",
+    "rf_tree_view",
+    "rf_tree_queue",
+    "rf_tree_drawer",
     "rf_tree_choose",
     "rf_tree_target",
     "rf_tree_creatable",
@@ -81,6 +88,16 @@ test("the finder: the smithy's task, its one call, the pad, sound and HUD", () =
     builder.overlay.ovl.reader.buf.writeUInt32LE(0xffffffff, BUILDER - 0x09a50000 + k * 4);
     assert.equal(typeof findWeaponTreeSites(builder.overlay), "string", `Create's list ${k}`);
   }
+  for (const [at, words] of [
+    [EXTERNS.rf_tree_view, VIEW_CODE],
+    [VIEW_QUEUE, VIEW_QUEUE_CODE],
+  ] as const) {
+    for (const k of words.keys()) {
+      const viewer = lobby();
+      viewer.overlay.ovl.reader.buf.writeUInt32LE(0xffffffff, at - 0x09a50000 + k * 4);
+      assert.equal(typeof findWeaponTreeSites(viewer.overlay), "string", `the viewer ${k}`);
+    }
+  }
   const classes = lobby();
   classes.overlay.ovl.reader.buf[0x09b078f0 - 0x09a50000] = 1;
   assert.equal(typeof findWeaponTreeSites(classes.overlay), "string");
@@ -93,6 +110,8 @@ test("the finder: the smithy's task, its one call, the pad, sound and HUD", () =
 const SQUARE = 0x8000;
 
 const TRIANGLE = 0x1000;
+
+const SELECT = 0x1;
 
 const HAMMER = 2;
 
@@ -238,7 +257,7 @@ test("the tree runs in place of the smithy", () => {
   f = s.frame(B.right);
   assert.ok(f.prints.includes("Steel Sword ~C05+~C00"), "and unfolded, Steel Sword's still folded");
 
-  // × on Dark Long, which needs a Steel Sword: refused.
+  // × on Dark Long, which needs a Steel Sword: refused, though its material and zenny are there.
   s.frame(B.down);
   s.frame(B.down);
   s.frame(B.right);
@@ -246,6 +265,169 @@ test("the tree runs in place of the smithy", () => {
   f = s.frame(CROSS);
   assert.deepEqual(f.sounds, [7], "refused");
   assert.ok(!f.ran);
+  assert.ok(f.prints.includes("Needs Steel Sword"), "says what it improves from");
+  f = s.frame(SQUARE);
+  assert.ok(!f.prints.includes("Needs Steel Sword"), "until a button's pressed");
+  f = s.frame(CROSS);
+  assert.ok(f.prints.includes("Needs Steel Sword"), "and in the info");
+});
+
+test("a weapon refused with what it improves from in the box names no weapon", () => {
+  const s = smithy();
+  s.cpu.setU16(SAVE + 0x3428 + 2, 1); // one of item 200, where Steel Sword takes 2
+  s.frame(CROSS);
+  s.frame(B.down);
+  s.frame(B.down);
+  const f = s.frame(CROSS);
+  assert.ok(f.prints.includes("Steel Sword"));
+  assert.deepEqual(f.sounds, [7], "refused");
+  assert.ok(!f.prints.some((p) => p.startsWith("Needs")));
+});
+
+/** × on "Next", the first row that improves from another, refused. */
+const refusedOn = (melee: Weapon[], info: boolean) => {
+  const s = smithy({ melee, seen: [4] });
+  s.frame(CROSS);
+  s.frame(B.down);
+  if (info) s.frame(SQUARE);
+  const f = s.frame(CROSS);
+  assert.deepEqual(f.sounds, [7], "refused");
+  return f;
+};
+
+test("the weapon named is the one that improves into it, not the row it's under", () => {
+  const melee: Weapon[] = [
+    { id: 1, name: "Iron Sword", type: GS, rarity: 0, create: [[100, 1]] },
+    { id: 3, name: "First", type: GS, rarity: 1, into: [4], create: [[100, 1]] },
+    { id: 4, name: "Second", type: GS, rarity: 1, into: [5], improve: [[200, 2]] },
+    { id: 5, name: "Third", type: GS, rarity: 1, improve: [[200, 2]] },
+  ];
+  // Second isn't revealed, so Third is under First.
+  const s = smithy({ melee, seen: [5] });
+  const rows = s.frame(CROSS).prints.filter((p) => ["First", "Second", "Third"].includes(p));
+  assert.deepEqual(rows, ["First", "Third"]);
+  s.frame(B.down);
+  const f = s.frame(CROSS);
+  assert.ok(f.prints.includes("Needs Second"), f.prints.join());
+});
+
+test("the info names the whole weapon a refused one needs, in place of its zenny", () => {
+  const into = (name: string): Weapon[] => [
+    { id: 1, name: "Iron Sword", type: GS, rarity: 5, create: [[100, 1]] },
+    { id: 3, name, type: GS, rarity: 0, into: [4], create: [[100, 1]] },
+    { id: 4, name: "Next", type: GS, rarity: 0, improve: [[200, 2]] },
+  ];
+  // The game's longest names are 20 letters, told apart by their ends.
+  const long = "Blango Fur Sword III";
+  for (const info of [true, false]) {
+    const f = refusedOn(into(long), info);
+    const note = f.placed.find((p) => p.text === `Needs ${long}`);
+    assert.ok(note, f.prints.join());
+    assert.equal(
+      f.placed.filter((p) => p.y === note.y && p.x < 230).length,
+      1,
+      "alone on its line",
+    );
+  }
+  // A Japanese name is three bytes a letter and two columns: from the left, inside the window.
+  const japanese = "アイアンストライク改と大剣の長い名前";
+  const f = refusedOn(into(japanese), true);
+  const note = f.placed.find((p) => p.text.startsWith("Needs "))!;
+  const text = Buffer.from(note.text, "latin1").toString("utf8");
+  assert.equal(text, `Needs ${japanese.slice(0, 13)}`);
+  assert.equal(note.x, 16);
+  assert.equal(f.placed.filter((p) => p.y === note.y && p.x < 230).length, 1);
+});
+
+test("SELECT in the info shows the weapon itself, in the smithy's own viewer", () => {
+  const s = smithy();
+  s.frame(CROSS);
+  s.frame(B.down);
+  s.frame(SQUARE); // Buster Sword
+  const menu = s.menu();
+  let f = s.frame(SELECT);
+  assert.deepEqual(f.sounds, [0]);
+  const frames = () =>
+    f.drawn.filter((d) => d.name === "rf_tree_frame").map((d) => d.args.slice(0, 4));
+  assert.deepEqual(frames(), [
+    [8, 24, 224, 80],
+    [8, 104, 224, 152],
+  ]);
+  assert.ok(f.prints.includes("500z") && f.prints.includes("Attack:"));
+  assert.ok(!f.drawn.some((d) => d.name === "rf_tree_card"));
+  const until = (done: () => boolean) => {
+    for (let k = 0; k < 30 && !done(); k++) f = s.frame();
+    assert.ok(done());
+  };
+  assert.equal(s.viewer.loaded.length, 0, "not at once: the cursor may be moving on");
+  until(() => s.viewer.shown > 0);
+  assert.deepEqual(s.viewer.loaded, [[KIND_MELEE, 4]]);
+  const turned = s.viewer.turned;
+  s.frame();
+  assert.equal(s.viewer.turned, turned + 1, "it turns");
+  assert.deepEqual(s.menu(), menu, "the menus' list is theirs");
+
+  // The next weapon: the last one's isn't drawn while this one's loads.
+  let shown = s.viewer.shown;
+  s.frame(B.down);
+  assert.equal(s.viewer.shown, shown);
+  until(() => s.viewer.loaded.length === 2);
+  assert.deepEqual(s.viewer.loaded[1], [KIND_MELEE, 5]);
+  assert.equal(s.viewer.shown, shown);
+
+  // × while it loads waits for it, and other buttons with it.
+  f = s.frame(CROSS);
+  assert.deepEqual(f.sounds, []);
+  f = s.frame(B.down);
+  assert.deepEqual(f.sounds, []);
+  until(() => s.cpu.u8(OBJECT + 0x21) === 8);
+  assert.ok(s.viewer.away, "the question's put it away");
+  const away = s.viewer.away;
+  s.frame(CIRCLE); // No: the preview again
+  until(() => s.viewer.loaded.length === 3);
+  assert.deepEqual(s.viewer.loaded[2], [KIND_MELEE, 5]);
+
+  // Leaving it while it loads: SELECT and □ don't wait, ○ out of the tree does.
+  f = s.frame(SELECT);
+  assert.deepEqual(f.sounds, [3]);
+  assert.ok(f.drawn.some((d) => d.name === "rf_tree_card"));
+  s.frame(SQUARE);
+  s.frame(CIRCLE);
+  until(() => s.frame().ran);
+  assert.equal(s.viewer.away, away + 1);
+
+  // Back to a weapon it has shown: loaded again.
+  s.frame(CROSS);
+  s.frame(SQUARE);
+  s.frame(SELECT);
+  shown = s.viewer.shown;
+  until(() => s.viewer.shown > shown);
+  s.frame(SELECT);
+  s.frame();
+  shown = s.viewer.shown;
+  s.frame(SELECT);
+  until(() => s.viewer.shown > shown);
+
+  // A bow, of the ranged table; left and right have no pages to turn.
+  s.frame(B.l);
+  until(() => s.viewer.loaded.at(-1)![0] === KIND_RANGED);
+  assert.deepEqual(s.viewer.loaded.at(-1), [KIND_RANGED, 3]);
+  f = s.frame(B.right);
+  assert.deepEqual(f.sounds, []);
+});
+
+test("a shard has no preview: what it makes is drawn by lot", () => {
+  const s = smithy({
+    creates: [{ kind: KIND_MELEE, id: 1501, type: GS, create: [[820, 1]] }],
+  });
+  s.frame(CROSS);
+  s.frame(B.up);
+  s.frame(SQUARE);
+  let f = s.frame(SELECT);
+  for (let k = 0; k < 20; k++) f = s.frame();
+  assert.ok(f.prints.includes("No preview"));
+  assert.deepEqual(s.viewer.loaded, []);
+  assert.equal(s.viewer.shown, 0);
 });
 
 test("the weapon card's rarity colour, slots and sharpness gauge, and the list inside its window", () => {
@@ -599,6 +781,7 @@ test("a weapon the game holds back says so, when the hunter has what it takes", 
   let f = s.frame(CROSS);
   assert.deepEqual(f.sounds, [7]);
   assert.ok(!f.prints.includes("Not available yet"), "its pip is red");
+  assert.ok(!f.prints.some((p) => p.startsWith("Needs")), "created, from nothing");
   s.cpu.setU16(SAVE + 0x342c, 100);
   s.cpu.setU16(SAVE + 0x342e, 1);
   s.frame(CIRCLE);

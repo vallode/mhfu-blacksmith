@@ -297,14 +297,17 @@ nor Bleeding, whose drain would take everyone's health down with it.
   The Comrades fall with them (their health at 0, which they answer by
   burrowing away as they do when beaten). The faint is the game's own: the
   hunter's health at 0 and a hit waiting (unit `+0x285` = 2, `+0x2F4` the
-  hunter, reaction `+0x3CA` = 1), which the hunter's next step answers with
+  hunter, reaction `+0x3CA` = 0xE), which the hunter's next step answers with
   the faint, its message, the reward's cut and the cart, as for any hit at 0
   health. The health at 0 alone isn't enough: the game checks it only as a
   hit lands (seen on EU headless from the `eu-quest-comrade` savestate: at 0
   health and nothing more the hunter stands on; with the hit waiting they
   faint, with an attacker of the hunter themselves, of none, or of a
-  Comrade, and while they can't be hit, `+0x35E`). A Comrade at 0 health
-  falls by itself.
+  Comrade, and while they can't be hit, `+0x35E`). The reaction has to be one
+  that can't be blocked, 0xE or 0xF: a hunter blocking (the check is EU
+  0x09A6C868) takes only the recoil of any other, without the look at the
+  health, and stood on at 0 when it was 1. A Comrade at 0 health falls by
+  itself.
 - **After the faint.** Nothing is linked while the hunter is down; once
   they're back from the cart the whole is full again, and a Comrade that
   was down comes back to the whole's share.
