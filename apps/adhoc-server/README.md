@@ -216,8 +216,8 @@ can stand in for them. On top:
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);
-  games report their quests as HUNT link packets, kept if they hang together
-  and ranked once a party member's record matches or the server saw the
+  games whose players turned on Share Hunt Stats report their hunts as HUNT
+  link packets, kept if they hang together (the log says why one isn't) and ranked once a party member's record matches or the server saw the
   hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
   sums and hall-with-others spans by hunter ID, in `links.db`, kept forever. The bot reads them signed: `POST
 /leaderboard`, `POST /stats` and `POST /stats/public` (`src/boards.ts`).

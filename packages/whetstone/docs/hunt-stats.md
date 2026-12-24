@@ -164,6 +164,31 @@ hunter's is renamed to `.OL1` (to `.OL9`), and one that can't be read is left
 for the next save. Deleting the file loses only the hunts older than the last
 64; the totals are the save's.
 
+## Sharing hunts
+
+**Share Hunt Stats**, in the START menu's Whetstone window under Online
+(`blob/hunt-share.c`, part of `online.play`), sends each new hunt to Whetstone's
+server, for its leaderboards and charts. It's off until the player turns it on,
+in each save, and only a hunter [linked to
+Discord](multiplayer.md#linking-to-discord) can: the server keeps hunts by the ID
+linking gave. The window that says a hunter is linked points to it. There's no
+row on a disc without hunt statistics.
+
+- **What's sent** is the hunt's record, the file's 128 bytes, with the hunter's
+  ID, the console's clock, the disc's region and the file's ID
+  ([packet](../../../docs/leaderboards.md#hunt-game--server-type-9)). Turning the
+  row on sets `hunts_shared` in the save to the last hunt so far, so none from
+  before go, nor any from while it was off.
+- **When:** with Online on in the village, once the server knows the hunter
+  (KNOWN). The oldest first, one at a time: the next goes once the server has
+  answered with this one's number, whether it kept it or not. With no answer it
+  goes again every 5 seconds, 6 times, then not until Online comes on again. If
+  over 64 hunts wait, only the last 64 are still in the save to send.
+- **Going back to an older save** takes `hunts_shared` back too, so its new hunts
+  are sent, and the server puts them in place of the ones with their numbers.
+- **`/unlink`** on Discord deletes them from the server; the FORGET the game gets
+  the next time it's online turns the row off. So does linking, to any account.
+
 ## How it counts
 
 - **Hits** are the hit hook's, registered after every feature that changes a

@@ -80,6 +80,9 @@ export interface Presence {
   others?: number;
 }
 
+/** Which record: a hunter's, by its number in the run of numbers (`log`) it's one of. */
+export type HuntKey = Pick<HuntRecord, "hunter" | "log" | "seq">;
+
 interface DayAdd {
   hunter: string;
   online: number;
@@ -96,7 +99,9 @@ interface PairAdd {
 
 const CLEARED = 1;
 
-/** How a kept hunt record stands (hunt_reports.corroborated). */
+/** How a kept hunt record stands (hunts.corroborated); only those above REPORTED rank. */
+/** At the same time as another of the hunter's: it stays unranked whatever anyone reports. */
+export const OVERLAPS = -1;
 export const REPORTED = 0;
 /** Another linked hunter in the party sent the same record. */
 export const BY_PARTY = 1;
@@ -114,9 +119,9 @@ const BOARD_SQL: Record<Stat, string> = {
       SELECT a AS hunter, b AS other FROM stat_pairs WHERE day >= ? AND hall > 0
       UNION ALL SELECT b, a FROM stat_pairs WHERE day >= ? AND hall > 0
     ) GROUP BY hunter`,
-  hunts: `SELECT hunter, COUNT(*) AS v FROM hunt_reports
+  hunts: `SELECT hunter, COUNT(*) AS v FROM hunts
       WHERE day >= ? AND corroborated > 0 AND result = ${CLEARED} GROUP BY hunter`,
-  monsters: `SELECT hunter, SUM(slain + captured) AS v FROM hunt_reports
+  monsters: `SELECT hunter, SUM(slain + captured) AS v FROM hunts
       WHERE day >= ? AND corroborated > 0 AND result = ${CLEARED} GROUP BY hunter`,
 };
 
@@ -148,33 +153,46 @@ export class StatsStore {
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS stat_pairs_a ON stat_pairs (a);
       CREATE INDEX IF NOT EXISTS stat_pairs_b ON stat_pairs (b);
-      CREATE TABLE IF NOT EXISTS hunt_reports (
+      -- hunts.ts's records. ended and started are ms by the server's clock, clock is the
+      -- console's own. monsters is JSON, [{em, slain, captured}], and counts too, by
+      -- COUNTERS' names. log is the save's own file ID, so two saves' numbers, moved to one
+      -- hunter by a relink, stay apart. (hunt_reports, from before any game sent one, was never filled.)
+      CREATE TABLE IF NOT EXISTS hunts (
         hunter TEXT NOT NULL,
+        log INTEGER NOT NULL,
         seq INTEGER NOT NULL,
         received INTEGER NOT NULL,
         ended INTEGER NOT NULL,
         started INTEGER NOT NULL,
         day INTEGER NOT NULL,
+        clock INTEGER NOT NULL,
+        disc TEXT NOT NULL,
+        version INTEGER NOT NULL,
         quest INTEGER NOT NULL,
+        flags INTEGER NOT NULL,
         result INTEGER NOT NULL,
-        clear_s INTEGER NOT NULL,
-        carts INTEGER NOT NULL,
+        time_s INTEGER NOT NULL,
+        hunters INTEGER NOT NULL,
+        comrades INTEGER NOT NULL,
         weapon_class INTEGER NOT NULL,
         weapon INTEGER NOT NULL,
-        hunters INTEGER NOT NULL,
-        party INTEGER NOT NULL,
-        region INTEGER NOT NULL,
-        version INTEGER NOT NULL,
-        pact INTEGER NOT NULL,
-        pact_flags INTEGER NOT NULL,
+        zenny INTEGER NOT NULL,
+        party_damage INTEGER NOT NULL,
+        party_faints INTEGER NOT NULL,
         slain INTEGER NOT NULL,
         captured INTEGER NOT NULL,
+        parts INTEGER NOT NULL,
         monsters TEXT NOT NULL,
+        damage INTEGER NOT NULL,
+        element INTEGER NOT NULL,
+        small_damage INTEGER NOT NULL,
+        fixed INTEGER NOT NULL,
+        counts TEXT NOT NULL,
         corroborated INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (hunter, seq)
+        PRIMARY KEY (hunter, log, seq)
       );
-      CREATE INDEX IF NOT EXISTS hunt_reports_match ON hunt_reports (quest, party, ended);
-      CREATE INDEX IF NOT EXISTS hunt_reports_day ON hunt_reports (hunter, day);
+      CREATE INDEX IF NOT EXISTS hunts_match ON hunts (quest, ended);
+      CREATE INDEX IF NOT EXISTS hunts_day ON hunts (hunter, day);
       CREATE TABLE IF NOT EXISTS hall_spans (
         hunter TEXT NOT NULL,
         since INTEGER NOT NULL,
@@ -279,123 +297,149 @@ export class StatsStore {
              WHERE hunter = ? ON CONFLICT (hunter, since) DO UPDATE SET until = MAX(until, excluded.until)`,
           )
           .run(to, from);
-        // The same save goes on counting its records from where it was.
-        this.db
-          .prepare("UPDATE OR IGNORE hunt_reports SET hunter = ? WHERE hunter = ?")
-          .run(to, from);
+        // The same save goes on counting its records from where it was; a new one of the same name
+        // counts its own (`log`), so it takes none of these's places.
+        this.db.prepare("UPDATE OR IGNORE hunts SET hunter = ? WHERE hunter = ?").run(to, from);
       }
       this.db.prepare("DELETE FROM stat_days WHERE hunter = ?").run(from);
       this.db.prepare("DELETE FROM stat_pairs WHERE a = ? OR b = ?").run(from, from);
-      this.db.prepare("DELETE FROM hunt_reports WHERE hunter = ?").run(from);
+      this.db.prepare("DELETE FROM hunts WHERE hunter = ?").run(from);
       this.db.prepare("DELETE FROM hall_spans WHERE hunter = ?").run(from);
     });
   }
 
   // Hunt records (hunts.ts).
 
-  hasHunt(hunter: string, seq: number): boolean {
+  /**
+   * Whether this very record is kept. One with its number but another end isn't
+   * it: a save was gone back on and played on from, and addHunt puts the new
+   * one in the old one's place, as the game's own file does.
+   */
+  hasHunt(r: HuntRecord): boolean {
     return !!this.db
-      .prepare("SELECT 1 FROM hunt_reports WHERE hunter = ? AND seq = ?")
-      .get(hunter, seq);
+      .prepare(
+        "SELECT 1 FROM hunts WHERE hunter = ? AND log = ? AND seq = ? AND clock = ? AND quest = ?",
+      )
+      .get(r.hunter, r.log, r.seq, r.ended, r.quest);
   }
 
-  /** The hunter's records of quests that ended on this day. */
-  huntsOn(hunter: string, day: number): number {
+  /** The hunter's records of quests that ended on this day, this one aside. */
+  huntsOn({ hunter, log, seq }: HuntKey, day: number): number {
     const r = this.db
-      .prepare("SELECT COUNT(*) AS n FROM hunt_reports WHERE hunter = ? AND day = ?")
-      .get(hunter, day) as { n: number };
+      .prepare(
+        "SELECT COUNT(*) AS n FROM hunts WHERE hunter = ? AND day = ? AND NOT (log = ? AND seq = ?)",
+      )
+      .get(hunter, day, log, seq) as { n: number };
     return Number(r.n);
   }
 
   /**
-   * Whether one of the hunter's kept quests overlaps start..end by more than
+   * When the last of the hunter's kept quests (this one aside) that overlap start..end
+   * started; undefined if none does. To overlap is by more than
    * `slack` ms, or by more than half of the shorter of the two, whichever is
    * less: a slack meant for two clocks read apart mustn't let two short
    * quests at the same time (or one sent twice under two numbers) through.
    */
-  overlaps(hunter: string, start: number, end: number, slack: number): boolean {
-    return !!this.db
+  overlapped(
+    { hunter, log, seq }: HuntKey,
+    start: number,
+    end: number,
+    slack: number,
+  ): number | undefined {
+    const r = this.db
       .prepare(
-        `SELECT 1 FROM hunt_reports WHERE hunter = ?
-           AND MIN(ended, ?) - MAX(started, ?) > MIN(?, MIN(ended - started, ?) / 2.0) LIMIT 1`,
+        `SELECT MAX(started) AS at FROM hunts WHERE hunter = ? AND NOT (log = ? AND seq = ?)
+           AND MIN(ended, ?) - MAX(started, ?) > MIN(?, MIN(ended - started, ?) / 2.0)`,
       )
-      .get(hunter, end, start, slack, end - start);
+      .get(hunter, log, seq, end, start, slack, end - start) as { at: number | null };
+    return r.at === null ? undefined : Number(r.at);
   }
 
-  addHunt(r: HuntRecord, ended: number, received: number): void {
+  /** Keeps a record, in place of any with its number. */
+  addHunt(r: HuntRecord, ended: number, received: number, corroborated = REPORTED): void {
+    const row = {
+      hunter: r.hunter,
+      log: r.log,
+      seq: r.seq,
+      received,
+      ended,
+      started: ended - r.counts.time * 1000,
+      day: Math.floor(ended / DAY_MS),
+      clock: r.ended,
+      disc: r.disc,
+      version: r.version,
+      quest: r.quest,
+      flags: r.flags,
+      result: r.result,
+      time_s: r.counts.time,
+      hunters: r.hunters,
+      comrades: r.comrades,
+      weapon_class: r.weaponClass,
+      weapon: r.weapon,
+      zenny: r.zenny,
+      party_damage: r.partyDamage,
+      party_faints: r.partyFaints,
+      slain: r.slain,
+      captured: r.captured,
+      parts: r.parts,
+      monsters: JSON.stringify(r.monsters),
+      damage: r.damage,
+      element: r.element,
+      small_damage: r.smallDamage,
+      fixed: r.fixed,
+      counts: JSON.stringify(r.counts),
+      corroborated,
+    };
+    const names = Object.keys(row);
     this.db
       .prepare(
-        `INSERT INTO hunt_reports (hunter, seq, received, ended, started, day, quest, result,
-           clear_s, carts, weapon_class, weapon, hunters, party, region, version, pact,
-           pact_flags, slain, captured, monsters)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO hunts (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
       )
-      .run(
-        r.hunter,
-        r.seq,
-        received,
-        ended,
-        ended - r.clear * 1000,
-        Math.floor(ended / DAY_MS),
-        r.quest,
-        r.result,
-        r.clear,
-        r.carts,
-        r.weaponClass,
-        r.weapon,
-        r.hunters,
-        r.party,
-        r.region,
-        r.version,
-        r.pact,
-        r.pactFlags,
-        r.slain,
-        r.captured,
-        JSON.stringify(r.monsters),
-      );
+      .run(...Object.values(row));
   }
 
   /**
    * Marks a record and its party members' as corroborated by the party
    * (BY_PARTY, over BY_HALL): another linked hunter sent the same quest,
-   * party and result within `within` ms of it, and the two were in a
-   * Gathering Hall together that day or the one before.
+   * with as many hunters and the same result, within `within` ms of it, and the
+   * two were in a Gathering Hall together that day or the one before.
    */
-  corroborate(hunter: string, seq: number, within: number): boolean {
+  corroborate({ hunter, log, seq }: HuntKey, within: number): boolean {
     const mine = this.db
       .prepare(
-        "SELECT quest, party, result, ended, day FROM hunt_reports WHERE hunter = ? AND seq = ?",
+        `SELECT quest, hunters, result, ended, day FROM hunts
+           WHERE hunter = ? AND log = ? AND seq = ?`,
       )
-      .get(hunter, seq) as
-      { quest: number; party: number; result: number; ended: number; day: number } | undefined;
-    if (!mine || mine.party === 0) return false;
+      .get(hunter, log, seq) as
+      { quest: number; hunters: number; result: number; ended: number; day: number } | undefined;
+    if (!mine || mine.hunters < 2) return false;
     const others = this.db
       .prepare(
-        `SELECT hunter, seq FROM hunt_reports WHERE quest = ? AND party = ? AND result = ?
-           AND ended BETWEEN ? AND ? AND hunter != ?`,
+        `SELECT hunter, log, seq FROM hunts WHERE quest = ? AND hunters = ? AND result = ?
+           AND corroborated > ${OVERLAPS} AND ended BETWEEN ? AND ? AND hunter != ?`,
       )
       .all(
         mine.quest,
-        mine.party,
+        mine.hunters,
         mine.result,
         mine.ended - within,
         mine.ended + within,
         hunter,
-      ) as unknown as { hunter: string; seq: number }[];
+      ) as unknown as HuntKey[];
     const together = this.db.prepare(
       "SELECT 1 FROM stat_pairs WHERE a = ? AND b = ? AND day BETWEEN ? AND ? AND hall > 0 LIMIT 1",
     );
     const mark = this.db.prepare(
-      `UPDATE hunt_reports SET corroborated = ${BY_PARTY} WHERE hunter = ? AND seq = ?`,
+      `UPDATE hunts SET corroborated = ${BY_PARTY} WHERE hunter = ? AND log = ? AND seq = ?`,
     );
     let found = false;
     for (const o of others) {
       const [a, b] = hunter < o.hunter ? [hunter, o.hunter] : [o.hunter, hunter];
       if (!together.get(a, b, mine.day - 1, mine.day)) continue;
-      mark.run(o.hunter, o.seq);
+      mark.run(o.hunter, o.log, o.seq);
       found = true;
     }
-    if (found) mark.run(hunter, seq);
+    if (found) mark.run(hunter, log, seq);
     return found;
   }
 
@@ -404,27 +448,28 @@ export class StatsStore {
    * server saw its hunter in a hall with someone else while the quest went
    * on, give or take `slack` ms.
    */
-  corroborateByHall(hunter: string, seq: number, slack: number): boolean {
+  corroborateByHall({ hunter, log, seq }: HuntKey, slack: number): boolean {
     const mine = this.db
       .prepare(
-        "SELECT started, ended, hunters, corroborated FROM hunt_reports WHERE hunter = ? AND seq = ?",
+        `SELECT started, ended, hunters, corroborated FROM hunts
+           WHERE hunter = ? AND log = ? AND seq = ?`,
       )
-      .get(hunter, seq) as
+      .get(hunter, log, seq) as
       { started: number; ended: number; hunters: number; corroborated: number } | undefined;
     if (!mine || mine.hunters < 2 || mine.corroborated !== REPORTED) return false;
     if (!this.inHallWithOthers(hunter, mine.started, mine.ended, slack)) return false;
     this.db
-      .prepare(`UPDATE hunt_reports SET corroborated = ${BY_HALL} WHERE hunter = ? AND seq = ?`)
-      .run(hunter, seq);
+      .prepare(
+        `UPDATE hunts SET corroborated = ${BY_HALL} WHERE hunter = ? AND log = ? AND seq = ?`,
+      )
+      .run(hunter, log, seq);
     return true;
   }
 
   /** A hunter's records, newest first (for tests and the hunt feed to come). */
   hunts(hunter: string): { seq: number; quest: number; corroborated: number }[] {
     return this.db
-      .prepare(
-        "SELECT seq, quest, corroborated FROM hunt_reports WHERE hunter = ? ORDER BY ended DESC",
-      )
+      .prepare("SELECT seq, quest, corroborated FROM hunts WHERE hunter = ? ORDER BY ended DESC")
       .all(hunter)
       .map((r) => ({
         seq: Number(r.seq),
@@ -476,7 +521,7 @@ export class StatsStore {
         `SELECT COUNT(CASE WHEN corroborated > 0 THEN 1 END) AS hunts,
            COALESCE(SUM(CASE WHEN corroborated > 0 THEN slain + captured END), 0) AS monsters,
            COUNT(*) AS reportedHunts, COALESCE(SUM(slain + captured), 0) AS reportedMonsters
-         FROM hunt_reports WHERE hunter = ? AND day >= ? AND result = ${CLEARED}`,
+         FROM hunts WHERE hunter = ? AND day >= ? AND result = ${CLEARED}`,
       )
       .get(hunter, from) as Record<string, number>;
     return {
