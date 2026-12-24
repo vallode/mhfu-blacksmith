@@ -1,0 +1,176 @@
+/**
+ * What one game of the party holds about every hunter, read from its memory:
+ * EU addresses, as in world.ts. `wrong` (judge.ts) compares them.
+ */
+import type { Psp } from "../psp.js";
+import { isPointer } from "../world.js";
+
+/** The save struct (the players table) and what's in it. */
+export const SAVE = 0x09999c60;
+export const OWN = SAVE + 0x28; // u8: which record is the local hunter's
+const RECORDS = 0x30;
+const RECORD = 0x8c;
+const RECORD_SEX = 0x10;
+const RECORD_GEAR = 0x30;
+const RECORD_ID = 0x81;
+export const CHARACTER = SAVE + 0x4a0; // the save file's hunter: name, sex, gear
+export const CHARACTER_SEX = 0x13;
+export const CHARACTER_GEAR = 0x20;
+export const BOX = SAVE + 0x548; // the equipment box: SLOT bytes each
+export const HUNTER_ID = SAVE + 0x679a0;
+/** An equipment slot: present, kind, id (u16), decorations. */
+export const SLOT = 12;
+/** The weapon, then the armor in the save's order. */
+export const PIECES = ["weapon", "legs", "head", "chest", "arms", "waist"] as const;
+
+/** rf_save_data (blob/rf.h): its first looks, the one worn and the looks' weapons. */
+const LOOKS = SAVE + 0x672d8; // 5 u16 each: legs, head, chest, arms, waist
+export const FIRST_LOOKS = 8; // the rest are in rf_save_more, which the party doesn't use
+export const lookAt = (k: number) => LOOKS + k * 10;
+export const LOOK_WORN = SAVE + 0x67468; // u8: 1 + the look, 0 for none
+export const LOOK_WEAPONS = SAVE + 0x6756c; // u16 each: kind << 12 | id
+
+const UNITS = 0x09a4f0c4;
+const TOWN = 0x09b22d70;
+const RESOURCES = 0x08a62c5c;
+const NET = 0x09a0b544;
+/** The net manager's member lists: the hall's, a second and the quest's, 4 of MEMBER each. */
+const LISTS = [0x57c, 0x89c, 0xbc0];
+const MEMBER = 0xc8;
+const MEMBER_RECORD = 0x10;
+/** How far a member of the hall's list is with a quest: every game has everyone's. */
+const MEMBER_STATUS = 0xbf;
+export const STATUS = { inHall: 2, onQuest: 3, ready: 4 } as const;
+/** The quest under way: a quest object (blob/game.h, QUEST_TIME) in the HUD's. */
+export const QUEST_TIME = 0x09a04ba0 + 0x1220 + 0x10;
+
+export const HUNTERS = 6;
+/** A hunter's files, by resource slot; the last two aren't armor. */
+export const FILES = [
+  "legs",
+  "face",
+  "head",
+  "chest",
+  "arms",
+  "waist",
+  "weapon",
+  "motions",
+] as const;
+const LOADED = 3;
+
+/** One hunter as one game has them. */
+export interface Sight {
+  id: string;
+  /** The local hunter of this game. */
+  own: boolean;
+  /** Each piece as `kind:id`, "-" for none: the record's, the drawn unit's, each member list's. */
+  record: string[];
+  unit: string[] | null;
+  members: string[][];
+  /** STATUS, from the hall's list; 0 for a hunter not in it. */
+  status: number;
+  /** The record's. */
+  sex: number;
+  /** The unit's weapon type, which its motions are, and its area. */
+  weaponClass: number;
+  area: number;
+  /** Files loaded for them, by FILES; null for one not loaded. */
+  files: (number | null)[];
+}
+
+export interface GameView {
+  name: string;
+  /** What this game's own save says its hunter wears: what everyone must have. */
+  worn: string[];
+  /** The sex its save says: 0 a man, 1 a woman. */
+  sex: number;
+  /** The look worn over it, armor IDs in PARTS' order; null for none. */
+  look: number[] | null;
+  /** That look's weapon, `kind:id` or "-". */
+  lookWeapon: string;
+  hunters: Sight[];
+}
+
+function gear(raw: Buffer, at: number): string[] {
+  return PIECES.map((_, k) => {
+    const slot = at + k * SLOT;
+    return raw[slot] ? `${raw[slot + 1]}:${raw.readUInt16LE(slot + 2)}` : "-";
+  });
+}
+
+export async function units(psp: Psp): Promise<number[]> {
+  const manager = await psp.u32(UNITS);
+  if (!isPointer(manager)) return [];
+  const raw = await psp.read(manager + 0xc, HUNTERS * 4);
+  return Array.from({ length: HUNTERS }, (_, k) => raw.readUInt32LE(k * 4));
+}
+
+/** The address of the local hunter's unit, or 0 between places. */
+export async function ownUnit(psp: Psp): Promise<number> {
+  const own = (await psp.read(OWN, 1))[0]!;
+  const at = (await units(psp))[own] ?? 0;
+  return isPointer(at) ? at : 0;
+}
+
+/** The town object: 0 while there's none. */
+export async function townObject(psp: Psp): Promise<number> {
+  const town = await psp.u32(TOWN);
+  return isPointer(town) ? town : 0;
+}
+
+export async function viewOf(psp: Psp, name: string): Promise<GameView> {
+  const save = await psp.read(SAVE, 0x540);
+  const own = save[0x28]!;
+  const look = (await psp.read(LOOK_WORN, 1))[0]!;
+  const pieces = look && look <= FIRST_LOOKS ? await psp.read(lookAt(look - 1), 10) : null;
+  const weapon = pieces ? (await psp.read(LOOK_WEAPONS + (look - 1) * 2, 2)).readUInt16LE(0) : 0;
+  const view: GameView = {
+    name,
+    lookWeapon: weapon ? `${weapon >> 12}:${weapon & 0xfff}` : "-",
+    worn: gear(save, CHARACTER - SAVE + CHARACTER_GEAR),
+    sex: save[CHARACTER - SAVE + CHARACTER_SEX]!,
+    look: pieces && Array.from({ length: 5 }, (_, p) => pieces.readUInt16LE(p * 2)),
+    hunters: [],
+  };
+  const resources = await psp.u32(RESOURCES);
+  const tables = isPointer(resources) ? await psp.read(resources + 0x80000 + 0x3d8, 0x100) : null;
+  const net = await psp.u32(NET);
+  const lists = isPointer(net) ? await psp.read(net + LISTS[0]!, 0xbc0 - 0x57c + 4 * MEMBER) : null;
+  const all = await units(psp);
+  for (let k = 0; k < HUNTERS; k++) {
+    const at = RECORDS + k * RECORD;
+    if (!save[at]) continue;
+    const id = save.toString("hex", at + RECORD_ID, at + RECORD_ID + 8);
+    const unit = isPointer(all[k] ?? 0) ? await psp.read(all[k]!, 0x540) : null;
+    const members: string[][] = [];
+    let status = 0;
+    for (const list of LISTS) {
+      for (let m = 0; lists && m < 4; m++) {
+        const member = list - LISTS[0]! + m * MEMBER;
+        const record = member + MEMBER_RECORD;
+        const there = lists.subarray(member, member + 6).some(Boolean);
+        if (!there || lists.toString("hex", record + RECORD_ID, record + RECORD_ID + 8) !== id)
+          continue;
+        members.push(gear(lists, record + RECORD_GEAR));
+        if (list === LISTS[0]) status = lists[member + MEMBER_STATUS]!;
+      }
+    }
+    view.hunters.push({
+      id,
+      own: k === own,
+      record: gear(save, at + RECORD_GEAR),
+      unit: unit && gear(unit, 0x4e8),
+      members,
+      status,
+      sex: save[at + RECORD_SEX]!,
+      weaponClass: unit?.[0x1e8] ?? 0xff,
+      area: unit?.readUInt16LE(0x29a) ?? 0xffff,
+      files: FILES.map((_, part) => {
+        const slot = k * FILES.length + part;
+        if (!tables || tables[slot] !== LOADED) return null;
+        return tables.readUInt16LE(0x30 + slot * 2);
+      }),
+    });
+  }
+  return view;
+}
