@@ -13,6 +13,8 @@ export async function paused(player: Player): Promise<boolean> {
 
 /** The village's gate, where the savestate starts. */
 const GATE = { x: 11088, y: -4, z: 12121 };
+/** The area the hunter's House is, and where they come in and square goes out. */
+const HOUSE = { area: 66, door: { x: 2300, y: 0, z: 1200 } };
 
 /** Answers the pact window; called only while it's open. */
 export type Pacts = (player: Player) => Promise<void>;
@@ -24,8 +26,33 @@ export const noPact: Pacts = async (player) => {
 };
 
 /**
- * Waits out loading and result screens with confirm, until the hunter stands
- * in the village or in a quest.
+ * Out of the House, which a press of square by its door goes into. Its map
+ * isn't the village's: the Chief's place is in the void there.
+ */
+export async function outdoors(player: Player): Promise<void> {
+  for (let tries = 0; tries < 3 && player.world.hunter?.area === HOUSE.area; tries++) {
+    await player.teleport(HOUSE.door);
+    await player.wait(1);
+    await player.press("square", 1);
+    await settle(player);
+  }
+}
+
+/**
+ * One go at whatever holds a quest still. Confirm alone gets no further on an
+ * emptied slot of the supply box or the rewards, nor on "Sell remaining
+ * items?", which starts on No. Circle closes those, and up goes to another row
+ * of the rewards' menu each time, "Send All to Item Box" among them.
+ */
+async function pastScreen(player: Player): Promise<void> {
+  await player.press("circle", 0.6);
+  await player.press("up", 0.4);
+  await player.press("cross", 1);
+}
+
+/**
+ * Waits out loading and gets past result screens and menus, until the hunter
+ * stands in the village or in a quest.
  */
 export async function settle(player: Player): Promise<World> {
   for (let k = 0; ; k++) {
@@ -35,9 +62,9 @@ export async function settle(player: Player): Promise<World> {
       while (player.world.place === "loading") await player.press("cross", 0.8);
     }
     if (player.world.place === "quest") {
-      // Nothing moving at all: the quest is over and its results wait for confirm.
+      // Nothing moving at all: the quest is over and its results wait, or a menu is open.
       if (player.still < 4) return player.world;
-      await player.press("cross", 1);
+      await pastScreen(player);
       continue;
     }
     // The village fades in, and a result may still be on its way.
@@ -72,6 +99,7 @@ export async function unstick(player: Player): Promise<void> {
 export async function depart(player: Player, pacts: Pacts = noPact): Promise<boolean> {
   if ((await settle(player)).place === "quest") return false;
   for (let tries = 1; ; tries++) {
+    await outdoors(player);
     // Close whatever dialogue or menu the village was left with.
     // From the gate, walking: after some spots the Chief doesn't answer until
     // the hunter has walked somewhere else.

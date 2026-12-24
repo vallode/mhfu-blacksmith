@@ -90,6 +90,13 @@ that cries wolf is worse than none: each needs a value the game itself never
 has. em 18, say, is always given twice its most health, so `ranges` leaves
 small monsters' health alone.
 
+A quest where nothing moves is most often a screen the bot is in, so `settle`
+(`bots/common.ts`) gets past the supply box and the rewards. One that hasn't
+answered it for 90 seconds is a failure: when a bot gets stuck on a new screen,
+teach `settle` that screen, and leave `frozen` as it is. `monsters` skips em 29,
+the rocks to break. A "hang" is the emulator itself giving no answer for 30
+seconds of real time.
+
 What they can't see: anything wrong only on screen, on a real PSP, on a disc
 other than EU, or in PPSSPP builds before October 2026, which write jump words
 over the game's code.
