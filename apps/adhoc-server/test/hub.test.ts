@@ -627,6 +627,183 @@ test("withoutDatagrams: keeps the init and a datagram on its way, copying only w
   );
 });
 
+test("a shared MAC goes back to the newest login still open when a newer one ends", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (line) => lines.push(line) });
+  // Light is in a hall with a friend; two strangers log in on Light's MAC and go.
+  const light = player(hub, 1, "MHP2Q015");
+  const friend = player(hub, 2, "MHP2Q015");
+  const [second, third] = logIn(hub, 1, 1);
+  hub.closed(third);
+  assert.ok(lines.some((l) => l.includes("back to an older login")));
+  assert.equal(hub.stats().clients["020000000001"]!.group, undefined); // the second's: no group
+  hub.closed(second);
+  assert.equal(hub.stats().users, 2);
+  assert.equal(hub.stats().clients["020000000001"]!.group, "MHP2Q015");
+  // The quest's departure opens new sockets: Light's are let in, and reach the friend.
+  const socket = new FakeLink();
+  hub.open("po", socket);
+  hub.data(socket, init(INIT_PDP, mac(1), 20001));
+  const there = new FakeLink();
+  hub.open("po", there);
+  hub.data(there, init(INIT_PDP, mac(2), 20001));
+  hub.data(socket, pdp(mac(2), 20001, Uint8Array.of(7)));
+  assert.deepEqual(datagrams(there.take()), [[1, 20001, Uint8Array.of(7)]]);
+  const listen = new FakeLink();
+  hub.open("po", listen);
+  hub.data(listen, init(INIT_PTP_LISTEN, mac(1), 4000));
+  const ptp = new FakeLink();
+  hub.open("po", ptp);
+  hub.data(ptp, init(INIT_PTP_CONNECT, mac(2), 4001, mac(1), 4000));
+  assert.ok(listen.take().length > 0);
+  // With the last login gone, so is the player.
+  hub.closed(light.ctl);
+  assert.equal(hub.stats().users, 1);
+  assert.equal(friend.ctl.closedWith, undefined);
+});
+
+test("a player an older release forgot over a shared MAC is logged in again by the handover", () => {
+  const before = new Hub({ flushMs: 0 });
+  const [older] = logIn(before, 1);
+  player(before, 1, "MHP2Q015");
+  const { state, links } = before.handOver();
+  assert.equal(state.users.length, 1);
+  state.users = [];
+  const hub = new Hub({ flushMs: 0 });
+  hub.takeOver(state, links);
+  assert.equal(hub.stats().users, 1);
+  assert.equal(hub.stats().clients["020000000001"]!.group, "MHP2Q015"); // the newest
+  const socket = new FakeLink();
+  hub.open("po", socket);
+  hub.data(socket, init(INIT_PTP_LISTEN, mac(1), 4000));
+  assert.equal(hub.stats().clients["020000000001"]!.relays, 2);
+  assert.equal(older.closedWith, undefined);
+});
+
+test("relay sockets held or waiting for a forgotten player are let in by the handover", () => {
+  let now = 0;
+  const timers: { at: number; fn: () => void }[] = [];
+  const options = {
+    flushMs: 0,
+    now: () => now,
+    setTimer: (fn: () => void, ms: number) => {
+      const timer = { at: now + ms, fn };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimer: (timer: unknown) => {
+      const at = timers.indexOf(timer as (typeof timers)[number]);
+      if (at >= 0) timers.splice(at, 1);
+    },
+  };
+  const run = (to: number) => {
+    now = to;
+    for (const timer of timers.filter((t) => t.at <= now)) {
+      options.clearTimer(timer);
+      timer.fn();
+    }
+  };
+  const before = new Hub(options);
+  // A state as the older release leaves it: the login open, its MAC forgotten, sockets waiting.
+  const held = from(before, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20001));
+  run(5000);
+  const listen = from(before, "po", "10.0.0.1", init(INIT_PTP_LISTEN, mac(1), 4000));
+  const { state, links } = before.handOver();
+  const other = new Hub(options);
+  const ctl = from(other, "ctl", "10.0.0.1", login(mac(1), "A"));
+  const loggedIn = other.handOver();
+  state.conns.push(...loggedIn.state.conns);
+  links.push(...loggedIn.links);
+  const hub = new Hub(options);
+  hub.takeOver(state, links);
+  run(11_000);
+  assert.equal(listen.closedWith, undefined);
+  // The held one only listens, and is reached all the same.
+  const friend = player(hub, 2, "MHP2Q015", 20001);
+  hub.data(friend.po, pdp(mac(1), 20001, Uint8Array.of(7)));
+  assert.deepEqual(datagrams(held.take()), [[2, 20001, Uint8Array.of(7)]]);
+  for (; now < 300_000; now += 2000) {
+    hub.data(ctl, Uint8Array.of(OPCODE_PING));
+    hub.sweep();
+  }
+  assert.equal(held.closedWith, undefined); // no longer held
+});
+
+/** A login or relay socket from an address of its own, for players that share a MAC. */
+function from(hub: Hub, kind: "ctl" | "po", ip: string, first: Uint8Array): FakeLink {
+  const link = new FakeLink();
+  link.ip = ip;
+  hub.open(kind, link);
+  hub.data(link, first);
+  return link;
+}
+
+test("a shared MAC handed back leaves the other player's relay sockets behind", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = from(hub, "ctl", "10.0.0.1", login(mac(1), "A"));
+  const b = from(hub, "ctl", "10.0.0.2", login(mac(1), "B"));
+  const theirs = from(hub, "po", "10.0.0.2", init(INIT_PDP, mac(1), 20100));
+  const mine = from(hub, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20001));
+  hub.closed(b);
+  assert.equal(theirs.closedWith, "its login ended");
+  assert.equal(mine.closedWith, undefined);
+  // B's PPSSPP opens it again: held for B's own login, not let in as A's.
+  const again = from(hub, "po", "10.0.0.2", init(INIT_PDP, mac(1), 20100));
+  assert.equal(hub.stats().clients["020000000001"]!.relays, 1);
+  // One from an address nobody left from is A's: a carrier may give each connection its own.
+  from(hub, "po", "10.0.0.3", init(INIT_PDP, mac(1), 20109));
+  assert.equal(hub.stats().clients["020000000001"]!.relays, 2);
+  // B logs in again: its socket is let in.
+  from(hub, "ctl", "10.0.0.2", login(mac(1), "B"));
+  assert.equal(hub.stats().clients["020000000001"]!.relays, 3);
+  assert.equal(again.closedWith, undefined);
+  assert.equal(a.closedWith, undefined);
+});
+
+test("relay sockets that may be the ended login's, from the same address, go once silent 3 minutes", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const a = from(hub, "ctl", "10.0.0.1", login(mac(1), "A"));
+  const early = from(hub, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20001));
+  now = 1000;
+  const b = from(hub, "ctl", "10.0.0.1", login(mac(1), "B"));
+  const dead = from(hub, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20100));
+  const talking = from(hub, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20109));
+  hub.closed(b);
+  for (; now < 200_000; now += 2000) {
+    hub.data(a, Uint8Array.of(OPCODE_PING));
+    hub.data(talking, pdp(mac(9), 20109, Uint8Array.of(1)));
+    hub.sweep();
+  }
+  assert.match(dead.closedWith!, /^silent for/);
+  assert.equal(early.closedWith, undefined); // from before B: A's
+  assert.equal(talking.closedWith, undefined);
+});
+
+test("a shared MAC goes back to a login that's alive before a newer one gone silent", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const a = player(hub, 1, "MHP2Q015");
+  const [lost] = logIn(hub, 1);
+  now = 9000;
+  hub.data(a.ctl, Uint8Array.of(OPCODE_PING));
+  const [back] = logIn(hub, 1); // within 10 s, so the lost one stays open
+  assert.equal(lost.closedWith, undefined);
+  now = 12_000;
+  hub.data(a.ctl, Uint8Array.of(OPCODE_PING));
+  hub.closed(back);
+  assert.equal(hub.stats().clients["020000000001"]!.group, "MHP2Q015");
+});
+
+test("an older login on a shared MAC that ends leaves the newer one its MAC", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const [older] = logIn(hub, 1);
+  player(hub, 1, "MHP2Q015");
+  hub.closed(older);
+  assert.equal(hub.stats().users, 1);
+  assert.equal(hub.stats().clients["020000000001"]!.group, "MHP2Q015");
+});
+
 test("a login on a MAC whose older login has been silent 10 s takes its place; a live one is a shared MAC", () => {
   let now = 0;
   const lines: string[] = [];
@@ -642,6 +819,16 @@ test("a login on a MAC whose older login has been silent 10 s takes its place; a
   assert.equal(old.closedWith, "logged in again");
   assert.equal(live.closedWith, undefined); // heard at 9 999: not yet 10 s
   assert.ok(lines.some((l) => l.includes("still open: a shared MAC?")));
+  // Alone and silent, it's the same PPSSPP back: nothing shared.
+  lines.length = 0;
+  now = 40_000;
+  logIn(hub, 1);
+  assert.equal(live.closedWith, "logged in again");
+  assert.deepEqual(
+    lines.filter((l) => /shared/i.test(l)),
+    [],
+  );
+  assert.equal(hub.stats().users, 1);
 });
 
 test("one player may hold 20 relay sockets, and closing one makes room", () => {
