@@ -1133,6 +1133,10 @@ static void follow_vote(void) {
   state = SKIPPED;
 }
 
+u32 rf_pact_open(void) {
+  return state == SETTLING || state == PENDING || state == OPEN || closing;
+}
+
 static void quest_frame(u8 *q) {
   if (!rf_game_task_loaded()) return;
   quest_seen = q;
