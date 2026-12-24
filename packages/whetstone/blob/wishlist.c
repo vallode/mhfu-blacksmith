@@ -23,6 +23,7 @@ extern const u8 rf_tree_trigger[];
 extern u8 *const rf_tree_pad[];
 extern const u8 rf_tree_sfx[];
 extern u8 *const rf_tree_hud[];
+extern const u8 rf_tree_class[]; /* class(_, kind, id) */
 extern const u8 rf_tree_create[];
 extern const u8 rf_tree_melee_upgrade[];
 extern const u8 rf_tree_ranged_upgrade[];
@@ -420,6 +421,16 @@ static u32 entry_fee(u32 idx) {
   return 0;
 }
 
+/*
+ * Whether the game reads a weapon's upgrade row: of the ranged ones only a
+ * bow's (weapon-tree.c's targets()). A bowgun's may hold anything.
+ */
+#define BOW 10
+static u32 has_upgrade_row(u32 ranged, u32 id) {
+  if (!ranged) return id < MELEE_WEAPONS;
+  return id < RANGED_WEAPONS && (rf_call8(rf_tree_class, 0, EQUIPMENT_RANGED, id, 0, 0, 0, 0, 0) & 0xff) == BOW;
+}
+
 /* Fills items[4] and amounts[4] for entry `idx`; returns how many material slots are non-empty. */
 static u32 entry_materials(u32 idx, u16 items[4], u16 amounts[4]) {
   for (u32 k = 0; k < 4; k++) items[k] = amounts[k] = 0;
@@ -430,10 +441,10 @@ static u32 entry_materials(u32 idx, u16 items[4], u16 amounts[4]) {
   const u16 *raw = 0;
   u32 mult = 1;
   if (kind == WL_MELEE) {
-    if (flags == 0 && id < MELEE_WEAPONS) raw = (const u16 *)(rf_tree_melee_upgrade + id * UPGRADE_BYTES);
+    if (flags == 0 && has_upgrade_row(0, id)) raw = (const u16 *)(rf_tree_melee_upgrade + id * UPGRADE_BYTES);
     else if (flags == 1 && aux < MELEE_CREATES) raw = (const u16 *)(rf_tree_create + aux * CREATE_BYTES + CREATE_MATERIALS);
   } else if (kind == WL_RANGED) {
-    if (flags == 0 && id < RANGED_WEAPONS) raw = (const u16 *)(rf_tree_ranged_upgrade + id * UPGRADE_BYTES);
+    if (flags == 0 && has_upgrade_row(1, id)) raw = (const u16 *)(rf_tree_ranged_upgrade + id * UPGRADE_BYTES);
     else if (flags == 1 && aux < MELEE_CREATES + RANGED_CREATES) {
       raw = (const u16 *)(rf_tree_create + aux * CREATE_BYTES + CREATE_MATERIALS);
     }
@@ -469,8 +480,7 @@ static s32 next_weapon_create(u32 ranged, u32 id, s32 after) {
 
 /* Whether weapon (ranged, id) has an upgrade (improve) recipe. */
 static int weapon_has_improve(u32 ranged, u32 id) {
-  const u32 n = ranged ? RANGED_WEAPONS : MELEE_WEAPONS;
-  if (id >= n) return 0;
+  if (!has_upgrade_row(ranged, id)) return 0;
   const u16 *u = (const u16 *)((ranged ? rf_tree_ranged_upgrade : rf_tree_melee_upgrade) +
                                id * UPGRADE_BYTES);
   return u[0] != 0;
@@ -661,6 +671,7 @@ static void clamp_cursor(void) {
   if (ui_cursor < ui_top) ui_top = ui_cursor;
   if (ui_cursor >= ui_top + VIEW_ROWS) ui_top = ui_cursor - VIEW_ROWS + 1;
   if (n <= VIEW_ROWS) ui_top = 0;
+  else if (ui_top > n - VIEW_ROWS) ui_top = n - VIEW_ROWS;
 }
 
 static void ui_step(u32 b) {
@@ -1119,9 +1130,18 @@ static u32 is_armor_create(const u8 *o) {
          o[SMITHY_MENU1] == 1 && o[SMITHY_MENU2] == 0 && o[SMITHY_STEP] == SMITHY_STEP_LIST;
 }
 
+/*
+ * What a weapon improves into. A bowgun's list is its next level and parts, all of the
+ * same bowgun: nothing to pin, as it takes no materials.
+ */
 static u32 is_improve_targets(const u8 *o) {
-  return o[SMITHY_TASK] == SMITHY_TASK_RUNNING && o[SMITHY_SCREEN] != SMITHY_DECORATIONS &&
-         o[SMITHY_MENU1] == 0 && o[SMITHY_MENU2] == 1 && o[SMITHY_STEP] == STEP_TARGETS;
+  if (o[SMITHY_TASK] != SMITHY_TASK_RUNNING || o[SMITHY_SCREEN] == SMITHY_DECORATIONS ||
+      o[SMITHY_MENU1] != 0 || o[SMITHY_MENU2] != 1 || o[SMITHY_STEP] != STEP_TARGETS) {
+    return 0;
+  }
+  const u8 *row = *(const u8 **)(o + SMITHY_LIST);
+  if (!rf_in_ram_words(row) || *(const s32 *)(o + SMITHY_COUNT) <= 0) return 0;
+  return *(const u16 *)(row + L_KIND) != EQUIPMENT_RANGED || has_upgrade_row(1, *(const u16 *)(row + L_ID));
 }
 
 static u32 is_deco_create(const u8 *o) {
@@ -1263,7 +1283,12 @@ static void smithy_before_task(u8 *o) {
     }
   }
   if (step != last_smithy_step || screen != last_smithy_screen) {
-    last_list_count = 0;
+    /*
+     * Back from "make this?" on No, the list is as it was left: sorting it then would
+     * put another piece under the cursor, which the game draws the sample of without
+     * having loaded its model. On Yes the game makes the list again, by other steps.
+     */
+    if (step != STEP_ASK && last_smithy_step != STEP_ASK) last_list_count = 0;
     last_smithy_step = (u8)step;
     last_smithy_screen = (u8)screen;
   }

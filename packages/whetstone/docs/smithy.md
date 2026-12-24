@@ -127,7 +127,12 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   levelled up and fitted with parts. × on it makes another when the hunter
   can, and else opens the smithy's own Improve list for that bowgun, as × on
   it in Improve Weapon's box does, and ○ there comes back to the tree. △ goes
-  from one to the other (Upgrade, Create).
+  from one to the other (Upgrade, Create). Their rows of the upgrade table are
+  never read: the game's own check (JP 0x09AA1590) gives a ranged weapon a row
+  only if it's a bow. The rows are empty on every disc we have, but a player's
+  FUComplete game had junk in them (2026-12-23, cause not found), and the
+  junk's item IDs crashed the game's text code. The Wishlist follows the same
+  rule.
 - A weapon that can be both improved and created, or created of two lots of
   materials, shows what can be done now first, improving before creating. △
   goes to the next way, named beside it in the help line (Create, Improve, or
