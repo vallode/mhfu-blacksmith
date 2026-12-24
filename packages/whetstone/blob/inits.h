@@ -126,6 +126,8 @@ INIT(true_values)
 INIT(sharpness_edge)
 INIT(lost_stamina)
 INIT(horn_songs)
+/* Its calls (the quest name plate's icons, by their sites) are its own: its place doesn't matter. */
+INIT(buff_timers)
 /* After the improve pips, which draw the smithy's grid first. */
 INIT(favorites)
 /* After favorites, which makes Sort's call first. */

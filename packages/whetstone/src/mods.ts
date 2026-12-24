@@ -183,6 +183,7 @@ import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { lostStamina } from "./patches/lost-stamina.js";
+import { buffTimers } from "./patches/buff-timers.js";
 import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
@@ -399,6 +400,7 @@ export const MENU_FEATURES = {
     sharpnessEdge,
     lostStamina,
     hornSongs,
+    buffTimers,
     intro,
     huntStats,
   ],
@@ -573,6 +575,8 @@ export const CALL_ORDER = [
   emptyComrade,
   // sound-levels.c knows its call by its target.
   soundLevels,
+  // buff-timers.c knows its calls by their sites.
+  buffTimers,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
