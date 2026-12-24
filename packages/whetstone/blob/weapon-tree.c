@@ -16,7 +16,8 @@
  * parent and first child), L and R change the class. □ shows the weapon's
  * info in place of the window on the left: the game's own info window, whose
  * pages left and right turn (description, shots, coatings), and under it what
- * × would take, its materials by name with what the hunter has. × makes the
+ * × would take, its materials by name with what the hunter has; SELECT there
+ * shows the weapon itself, turning, as it does on the Create screen. × makes the
  * weapon: the smithy's own steps run from its "make this?" on, set up as if
  * the weapon had been picked from its menus, so the game takes the zenny and
  * materials and gives the weapon; after Yes or No the tree is back. A weapon
@@ -49,6 +50,10 @@ extern u8 *const rf_tree_hud[];    /* the global holding the town's HUD */
 /* What the smithy's steps call to make a weapon (src/patches/weapon-tree.ts). */
 extern const u8 rf_tree_list[];      /* list(object): fills Create's or Improve's list */
 extern const u8 rf_tree_viewer[];    /* viewer(object): puts the weapon viewer's model away */
+extern const u8 rf_tree_view[];      /* view(object): the viewer's frame: loads the list's weapon, or turns it */
+/* What shows its model: queue(drawer, layer, model, 1). */
+extern const u8 rf_tree_queue[];
+extern u8 *const rf_tree_drawer[];
 extern const u8 rf_tree_choose[];    /* choose(object): × on the list's weapon */
 extern const u8 rf_tree_target[];    /* target(object): × on what one improves into */
 extern const u8 rf_tree_class[];     /* class(_, kind, id): its class, a shard's entry's too */
@@ -94,9 +99,11 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define S_PAGE 0x22      /* the info window's page */
 #define S_CLASS_ROW 0x26 /* Create's class list's cursor */
 #define S_NO 0x28        /* "make this?" is on No */
-#define S_VIEWER 0x2b    /* the viewer's state, two bytes */
+#define S_VIEWER 0x2b    /* the viewer's state: 0 while its model shows, 1 while it's hidden */
+#define S_LOADING 0x2c   /* and 0, or while its model loads: 1 to ask for it, 2 until it's there */
 #define S_FLAGS 0x4c
 #define S_END 0x52   /* where they end */
+#define S_MODEL 0x9e0c /* the viewer's model */
 #define FLAG_BOX 4 /* Improve's box */
 #define FLAG_ASKING 8
 #define FLAG_SKILLS 16
@@ -485,6 +492,11 @@ static u32 improves_into(u32 id, u32 type) {
   }
   return 0;
 }
+/* Whether it improves into that weapon itself, not through others. */
+static u32 parents(u32 id, u32 child) {
+  const u16 *t = targets(id);
+  return t[0] == child || t[1] == child || t[2] == child || t[3] == child || t[4] == child;
+}
 static u32 leads_anywhere(u32 id) {
   const u16 *t = targets(id);
   for (u32 k = 0; k < 5; k++) {
@@ -755,7 +767,8 @@ static u32 can(const struct row *row, s32 way) {
 /*
  * What a row improves from: the weapon it's under when that's in the box,
  * else the first in the box that improves into it, else the one it's under,
- * or the first at all.
+ * or the first at all. The one it's under only counts if it improves into it
+ * itself: with one between them that isn't revealed, it doesn't.
  */
 static u32 parent_of(u32 r) {
   const struct row *row = &tree.rows[r];
@@ -765,13 +778,12 @@ static u32 parent_of(u32 r) {
     u32 at = r;
     while (at && tree.rows[at].depth >= row->depth) at--;
     under = tree.rows[at].id;
-    if (bit(tree.owned_bits, under)) return under;
+    if (!parents(under, id)) under = 0;
+    if (under && bit(tree.owned_bits, under)) return under;
   }
   const u32 n = weapons();
   for (u32 p = 1; p < n; p++) {
-    const u16 *t = targets(p);
-    if (t[0] != id && t[1] != id && t[2] != id && t[3] != id && t[4] != id) continue;
-    if (!exists(p)) continue;
+    if (!parents(p, id) || !exists(p)) continue;
     if (bit(tree.owned_bits, p)) return p;
     if (!under) under = p;
   }
@@ -808,16 +820,73 @@ static s32 slot_of(u32 id) {
 static u8 making, upgrading;
 static u8 menu[S_END - S_MESSAGE];
 static const char *note; /* why × did nothing, until a button's pressed */
+static u16 note_weapon;  /* and the weapon named after it, if any */
 
 /* Keeps the menus' fields, or puts them back: all but the task's state and the viewer's. */
 static void copy_menu(u8 *object, u32 put_back) {
   for (u32 k = S_MESSAGE; k < S_END; k++) {
-    if (k == SMITHY_TASK || k == S_VIEWER || k == S_VIEWER + 1) continue;
+    if (k == SMITHY_TASK || k == S_VIEWER || k == S_LOADING) continue;
     if (put_back) object[k] = menu[k - S_MESSAGE];
     else menu[k - S_MESSAGE] = object[k];
   }
 }
 static void step(const u8 *what, u8 *object) { call(what, (u32)object, 0, 0); }
+
+/*
+ * --- The weapon itself, in the info: the smithy's own viewer, which SELECT
+ * shows on its Create screen. It works on the weapon its list's cursor is on,
+ * so each frame it's given a list of the one. A weapon's model loads over a few
+ * frames, and what's loading can't be left: the smithy takes no buttons until
+ * it's there. The tree goes on, but keeps × and ○ until then. ---
+ */
+#define VIEW_AFTER 8 /* frames on a weapon before it loads: not each one passed */
+static u8 preview;     /* it's shown, while the info is */
+static u32 viewed;     /* what's loaded or loading: its kind << 16 | its ID, 0 for none */
+static u32 view_next;  /* and what the cursor's on */
+static u32 view_wait;
+static u8 view_used;   /* the viewer has a model to put away */
+static u32 held;       /* the buttons kept till it's loaded */
+
+static void put_viewer_away(u8 *object) {
+  if (view_used) step(rf_tree_viewer, object);
+  viewed = view_next = view_used = 0;
+}
+static void run_viewer(u8 *object) {
+  u32 want = 0;
+  if (info && preview && shown_count) {
+    const u32 id = tree.rows[tree.shown[cursor]].id;
+    if (!is_shard(id)) want = kind() << 16 | id;
+  }
+  if (want != view_next) view_next = want, view_wait = 0;
+  if (!object[S_LOADING] && viewed != want) {
+    object[S_VIEWER] = 1;
+    viewed = 0;
+    if (!want || ++view_wait < VIEW_AFTER) return;
+    viewed = want;
+    view_used = 1;
+    object[S_LOADING] = 1;
+  }
+  if (!viewed) return;
+  static u16 entry[L_BYTES / 2];
+  entry[L_KIND / 2] = (u16)(viewed >> 16);
+  entry[L_ID / 2] = (u16)viewed;
+  u32 *list = (u32 *)(object + SMITHY_LIST), *at = (u32 *)(object + SMITHY_CURSOR);
+  u32 *flags = (u32 *)(object + S_FLAGS);
+  const u32 was_list = *list, was_at = *at, was_flags = *flags;
+  *list = (u32)entry, *at = 0, *flags = was_flags & ~(u32)FLAG_SKILLS;
+  step(rf_tree_view, object);
+  *list = was_list, *at = was_at, *flags = was_flags;
+}
+/* The buttons, but for those that would leave a model loading: they wait for it. */
+static u32 take_buttons(const u8 *object) {
+  const u32 b = buttons();
+  if (!held && !(object[S_LOADING] && (b & (rf_confirm_button() | rf_back_button())))) return b;
+  if (!held) held = b;
+  if (object[S_LOADING]) return 0;
+  const u32 kept = held;
+  held = 0;
+  return kept;
+}
 
 /* Puts the list's cursor on a weapon (of a create entry, if that's 0 or more); 0 if it can't be picked. */
 static u32 point_at(u8 *object, u32 id, s32 entry) {
@@ -876,6 +945,7 @@ static u32 ask(u8 *object, u32 r, s32 way) {
   *flags &= ~(u32)FLAG_SKILLS;
   step(rf_tree_list, object);
   step(rf_tree_viewer, object);
+  viewed = view_next = view_used = 0;
   *(u32 *)(object + SMITHY_SLIDE) = 6;
   if (improve || upgrade) {
     /* The list is the box, its cursor on the slot; then what its weapon improves into. */
@@ -942,8 +1012,10 @@ static u32 locked(const struct row *row, s32 way) {
 
 static void open_tree(void) {
   open = 1;
-  info = 0;
+  info = preview = 0;
+  viewed = view_next = view_used = held = 0;
   note = 0;
+  note_weapon = 0;
   picked = NO_WAY;
   filter = FILTER_ALL;
   count_items();
@@ -1014,7 +1086,10 @@ u32 rf_weapon_tree_new(void) {
 }
 u32 rf_weapon_tree_open(void) { return open; }
 /* Back to Weaponcraft's menu, which the tree was opened from. */
-static void close_tree(void) { open = 0; }
+static void close_tree(u8 *object) {
+  put_viewer_away(object);
+  open = 0;
+}
 
 static void press(u8 *object, u32 b) {
   if (info && (b & (rf_back_button() | RF_BUTTON_SQUARE))) {
@@ -1024,7 +1099,12 @@ static void press(u8 *object, u32 b) {
   }
   if (b & rf_back_button()) {
     sound(SFX_BACK);
-    close_tree();
+    close_tree(object);
+    return;
+  }
+  if (info && (b & RF_BUTTON_SELECT)) {
+    preview = !preview;
+    sound(preview ? SFX_CONFIRM : SFX_BACK);
     return;
   }
   if ((new_on() || wl_on()) && (b & RF_BUTTON_SELECT)) {
@@ -1077,7 +1157,13 @@ static void press(u8 *object, u32 b) {
   if (b & rf_confirm_button()) {
     const s32 way = way_of(row);
     if (!can(row, way)) {
-      if (locked(row, way)) note = "Not available yet";
+      if (locked(row, way)) {
+        note = "Not available yet";
+      } else if (way == IMPROVE && !(row->flags & ROW_IMPROVE)) {
+        /* What it improves from isn't in the box: its materials alone don't make it. */
+        note_weapon = (u16)parent_of(r);
+        if (note_weapon) note = "Needs ";
+      }
       sound(SFX_REFUSE);
     } else if (ask(object, r, way)) {
       sound(SFX_CONFIRM);
@@ -1090,6 +1176,7 @@ static void press(u8 *object, u32 b) {
   }
   if (b & RF_BUTTON_SQUARE) {
     info = 1;
+    preview = 0;
     page = 0;
     sound(SFX_CONFIRM);
     return;
@@ -1103,6 +1190,7 @@ static void press(u8 *object, u32 b) {
     return;
   }
   if (info && (b & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT))) {
+    if (preview) return;
     const u32 n = info_pages(row->id);
     if (n < 2) return;
     page = (b & RF_BUTTON_RIGHT) ? (page + 1) % n : (page + n - 1) % n;
@@ -1140,7 +1228,10 @@ static void press(u8 *object, u32 b) {
 }
 static void run(u8 *object, u32 b) {
   const u32 was_class = klass, was = cursor;
-  if (b) note = 0;
+  if (b) {
+    note = 0;
+    note_weapon = 0;
+  }
   press(object, b);
   if (klass != was_class || cursor != was) picked = NO_WAY;
 }
@@ -1434,16 +1525,16 @@ static const u32 pip_colours[3][2] = {
     {0x5ecf8d, 0xff4c4d},
 };
 #define MATERIAL_STEP 22
-static void draw_materials(const u16 *materials) {
+static void draw_materials(const u16 *materials, s32 right, s32 y) {
   const u32 mode = rf_colour_blind ? rf_colour_blind() : 0;
   const u32 *colours = pip_colours[mode < 3 ? mode : 0];
-  s32 x = INFO_RIGHT - ICON;
+  s32 x = right - ICON;
   for (u32 k = 4; k--;) {
     const u32 item = materials[k * 2], amount = materials[k * 2 + 1];
     if (!item) continue;
-    item_icon(item, x, COST_Y - 1);
-    fill(x, COST_Y - 1, PIP + 2, PIP + 2, 0x101010);
-    fill(x + 1, COST_Y, PIP, PIP, colours[have(item) < amount]);
+    item_icon(item, x, y - 1);
+    fill(x, y - 1, PIP + 2, PIP + 2, 0x101010);
+    fill(x + 1, y, PIP, PIP, colours[have(item) < amount]);
     x -= MATERIAL_STEP;
   }
 }
@@ -1463,6 +1554,12 @@ static void draw_cost(u32 id, s32 way, s32 y) {
   number(cost(id));
   put("z");
   print(INFO_IN, y, zenny() >= cost(id) ? WHITE : RED);
+}
+/* Why × did nothing, across the window to `right`: the longest names the game has fit whole. */
+static void draw_note(s32 right, s32 y) {
+  put(note);
+  if (note_weapon) put_cut(name_of(note_weapon), (right - INFO_IN) / ADVANCE - (s32)used);
+  print(INFO_IN, y, RED);
 }
 static void draw_owned(const struct row *row, s32 right, s32 y) {
   if (!(row->flags & ROW_OWNED)) return;
@@ -1527,11 +1624,10 @@ static void draw_more(void) {
   panel(rf_tree_frame, INFO_X, TAKES_Y, MORE_W, TAKES_H);
   const s32 way = way_of(row);
   s32 y = TAKES_Y + 10;
-  draw_cost(id, way, y);
   if (note) {
-    put(note);
-    print_right(INFO_X + MORE_W - 12, y, RED);
+    draw_note(INFO_X + MORE_W - 8, y); /* in the zenny's place */
   } else {
+    draw_cost(id, way, y);
     draw_owned(row, INFO_X + MORE_W - 12, y);
   }
   if (way == NO_WAY) return;
@@ -1544,6 +1640,35 @@ static void draw_more(void) {
     printer[PRINTER_COLOUR] = WHITE;
     rf_call8(rf_tree_material, (u32)hud, INFO_IN, (u32)y, materials[k * 2], materials[k * 2 + 1], 0, 0, 0);
     y += ROW_H;
+  }
+}
+
+/*
+ * The weapon itself, as the Create screen shows it: the game draws it at a
+ * place of its own, inside that screen's lower window. Its name, attack and what × takes
+ * are in the window above.
+ */
+#define VIEW_W 224
+#define HEAD_H 80
+#define VIEW_Y (LIST_Y + HEAD_H)
+#define VIEW_H (LIST_H - HEAD_H)
+#define VIEW_LAYER 16 /* of the 3D drawing's, over the HUD's windows */
+static void draw_preview(const u8 *object) {
+  const struct row *row = &tree.rows[tree.shown[cursor]];
+  const u32 id = row->id;
+  const s32 right = INFO_X + VIEW_W - 8;
+  panel(rf_tree_frame, INFO_X, LIST_Y, VIEW_W, HEAD_H);
+  draw_head(id, right);
+  const s32 way = way_of(row);
+  if (note) draw_note(right, card_y);
+  else draw_cost(id, way, card_y);
+  if (!note && way != NO_WAY) draw_materials(materials_of(id, way), right, card_y);
+  panel(rf_tree_frame, INFO_X, VIEW_Y, VIEW_W, VIEW_H);
+  if (is_shard(id)) {
+    put("No preview");
+    print(INFO_X + (VIEW_W - (s32)used * ADVANCE) / 2, VIEW_Y + VIEW_H / 2 - ROW_H / 2, GREY);
+  } else if (viewed == view_next && !object[S_VIEWER] && !object[S_LOADING]) {
+    rf_call8(rf_tree_queue, (u32)*rf_tree_drawer, VIEW_LAYER, *(const u32 *)(object + S_MODEL), 1, 0, 0, 0, 0);
   }
 }
 
@@ -1626,20 +1751,19 @@ static void draw_info(void) {
   const s32 way = way_of(row);
   draw_cost(id, way, COST_Y);
   if (way == NO_WAY) return;
-  draw_materials(materials_of(id, way));
-  if (note) {
-    put(note);
-    print(INFO_IN, COST_Y - ROW_H - 2, RED);
-  }
+  draw_materials(materials_of(id, way), INFO_RIGHT, COST_Y);
+  if (note) draw_note(INFO_RIGHT, COST_Y - ROW_H - 2);
 }
 
 static void draw_help(void) {
   const u32 back = !rf_confirm_is_cross();
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
-  put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page" : "~B09 Weapon");
+  put(!info ? "~B09 Move" : pages > 1 && !preview ? "~B09 Page" : "~B09 Weapon");
   put("  ~B04~B05 Class");
   put(back ? "  ~B00 Make" : "  ~B01 Make");
-  if (new_on() || wl_on()) {
+  if (info) {
+    put(preview ? "  ~B07 Stats" : "  ~B07 View");
+  } else if (new_on() || wl_on()) {
     if (filter == FILTER_WISHLIST) put("  ~B07 All");
     else if (filter == FILTER_NEW) put(wl_on() && wl_classes ? "  ~B07 Wishlist" : "  ~B07 All");
     else put(new_on() ? "  ~B07 New" : "  ~B07 Wishlist");
@@ -1672,13 +1796,15 @@ static void side(s32 to) {
 }
 
 static void draw_windows(void) {
-  const u32 more = info && shown_count;
-  list_x = more ? INFO_X + MORE_W : INFO_X + INFO_W;
-  side(RF_RATIO_RIGHT);
+  const u32 more = info && shown_count, view = more && preview;
+  list_x = INFO_X + (view ? VIEW_W : more ? MORE_W : INFO_W);
+  /* The model's place on the screen is the game's own: its windows stay in the middle with it. */
+  side(view ? 0 : RF_RATIO_RIGHT);
   draw_top();
   draw_list();
-  side(RF_RATIO_LEFT);
-  if (more) draw_more();
+  side(view ? 0 : RF_RATIO_LEFT);
+  if (view) draw_preview(town + TOWN_SMITHY);
+  else if (more) draw_more();
   else draw_info();
   draw_help();
   side(RF_RATIO_AUTO);
@@ -1752,7 +1878,8 @@ static void hook(u8 *arg) {
   }
   if (open && weaponcraft(object)) {
     /* In place of the smithy's task: the tree, on the frame it closes too (the menu's is the next). */
-    run(object, buttons());
+    run(object, take_buttons(object));
+    if (open && !making) run_viewer(object);
     draw_tree();
     return;
   }
@@ -1763,8 +1890,10 @@ static void hook(u8 *arg) {
 void rf_weapon_tree_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
-  open = making = upgrading = info = 0;
+  open = making = upgrading = info = preview = 0;
+  viewed = view_next = view_used = held = 0;
   note = 0;
+  note_weapon = 0;
   picked = NO_WAY;
   town = 0;
   rf_on(RF_HOOK_MENU, hook);

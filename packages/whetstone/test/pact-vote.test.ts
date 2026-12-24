@@ -881,6 +881,7 @@ test("Soullink online: the whole run out on this hunter's change is their faint;
   d.q.frame();
   assert.equal(hp(d), 0);
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 2);
+  assert.equal(d.q.cpu.u16(HUNTER + 0x3ca), 0xe, "one that no weapon blocks");
   d.q.cpu.setU8(HUNTER + HIT, 0);
   for (let k = 0; k < 5; k++) d.q.frame();
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 0);
