@@ -241,7 +241,8 @@ can stand in for them. On top:
   where, traffic, CPU and memory, the event loop's delay (the longest a packet
   waited to be read), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
-  (name, MAC, place, time online, traffic). It warns when groups hold more
+  (name, MAC, place, time online, traffic). A chart groups its samples to suit
+  its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
   places than there are players, the mark of two PPSSPPs sharing a MAC, and
   when the server caught an error in the last 10 minutes. Each player is
   flagged for what the server can see is wrong: **Shared MAC** (two logins
