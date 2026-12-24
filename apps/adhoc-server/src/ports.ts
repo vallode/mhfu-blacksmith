@@ -15,6 +15,11 @@
  * or 102 (the hall's), and 0 wins. Another open port settles most doubts; an
  * offset that isn't round may still read as a rounder neighbour (1230 for 1234)
  * until the game opens its own port 10000 or 20000.
+ *
+ * The offset can't change while a player is logged in, so one already read stands for as
+ * long as no other has more of the open ports: with the features' sockets closed (a quest
+ * departing), the game's 10000 alone on a player at 10000 is 20000 on the relay, which by
+ * itself reads as the hall's port at 0.
  */
 
 import { EVENTS_PORT } from "./events.js";
@@ -103,8 +108,11 @@ function roundness(n: number): number {
   return zeros;
 }
 
-/** A player's port offset from the ports of its open PDP sockets; undefined if it has none but port 0. */
-export function offsetOf(ports: Iterable<number>): number | undefined {
+/**
+ * A player's port offset from the ports of its open PDP sockets; undefined if it has none but
+ * port 0. `known`, the offset read before, wins a tie.
+ */
+export function offsetOf(ports: Iterable<number>, known?: number): number | undefined {
   const votes = new Map<number, number>();
   for (const port of ports) {
     if (port === 0) continue; // PPSSPP leaves 0 as it is: it says nothing
@@ -121,5 +129,5 @@ export function offsetOf(ports: Iterable<number>): number | undefined {
       bestVotes = n;
     }
   }
-  return best;
+  return known !== undefined && bestVotes > 0 && votes.get(known) === bestVotes ? known : best;
 }

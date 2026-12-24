@@ -67,7 +67,7 @@ import {
   type QuestLoadSites,
 } from "./game-hooks.js";
 import { GAME_CARDS, KEPT_CARDS, prepareGuildCardSpace } from "./guild-card-space.js";
-import { townRoom } from "./town-bank.js";
+import { TOWN_GUARDED, TOWN_OBJECTS, townRoom } from "./town-bank.js";
 import {
   ADDIU,
   ADDU,
@@ -115,7 +115,7 @@ export const NIDS = {
 export type Imports = Record<keyof typeof NIDS, number>;
 
 /** The most the blob may take after the game's own memory. */
-export const BLOB_ROOM = 0x1b0000;
+export const BLOB_ROOM = 0x1e0000;
 /** The kernel hands out memory in 256-byte units. */
 const BLOCK_ALIGN = 0x100;
 
@@ -499,7 +499,14 @@ export function addCodeLoader(
       },
       Infinity,
       { ...options.data, ...(hooks && { [HOOK_CODE]: placeHookCode }) },
-      bank && options.town && { at: bank.at, room: bank.room, tables: options.town.tables },
+      bank &&
+        options.town && {
+          at: bank.at,
+          room: bank.room,
+          tables: options.town.tables,
+          objects: TOWN_OBJECTS,
+          guarded: TOWN_GUARDED,
+        },
     );
   } catch (error) {
     // A bank too big for its room is a blob too big for its own.

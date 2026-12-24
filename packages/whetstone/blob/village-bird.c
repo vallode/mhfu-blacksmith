@@ -113,7 +113,7 @@ static u32 open;       /* it's talking */
 static u32 closing;    /* frames left of telling the game the window is shut */
 static u32 swallow;
 static u16 held;
-static u32 talk_no; /* which talk it gives next */
+static RF_RESIDENT u32 talk_no; /* which talk it gives next */
 static u32 page;    /* which page of it */
 static u32 typed;   /* the page's typing, in the game's own units; 0xffff once it's all there */
 static u32 cost;    /* the same page's length in them */

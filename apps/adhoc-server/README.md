@@ -204,7 +204,7 @@ can stand in for them. On top:
 - **Hunter's Pact votes** (`src/pacts.ts`). On an online quest, each disc
   sends PACT from its port 20105 (20109 since 2026.12.20) to the beacon every second until the vote
   is decided; the server waits for the hunters out on the quest, hands them
-  one seed and the penalties that fit them all, and sends each voter the
+  one seed, the penalties that fit them all and what the host's cards pay, and sends each voter the
   vote's state when it changes. The host (who took the quest) decides by
   sealing, or after 20 seconds with what they had taken
   ([docs](../../packages/whetstone/docs/pact-online.md)). The log has a `pact` line as a
@@ -221,8 +221,8 @@ can stand in for them. On top:
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);
-  games report their quests as HUNT link packets, kept if they hang together
-  and ranked once a party member's record matches or the server saw the
+  games whose players turned on Share Hunt Stats report their hunts as HUNT
+  link packets, kept if they hang together (the log says why one isn't) and ranked once a party member's record matches or the server saw the
   hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
   sums and hall-with-others spans by hunter ID, in `links.db`, kept forever. The bot reads them signed: `POST
 /leaderboard`, `POST /stats` and `POST /stats/public` (`src/boards.ts`).
@@ -516,7 +516,12 @@ need no sudo), a line for each step a player takes getting online:
 - `offset <MAC>: PPSSPP port offset N`: the offset read from its relay
   sockets' ports (`src/ports.ts`). PPSSPP adds it to every port, and the
   server translates ports between players whose offsets differ, so a player
-  on 0 and one on PPSSPP's default 10000 still reach each other.
+  on 0 and one on PPSSPP's default 10000 still reach each other. A second one
+  in the same login with another number is worth a look: an offset doesn't change.
+- `ptp <MAC> ... to <MAC> ... failed` / `broke`: a connection between two
+  players never got through (`no listener`, `not accepted`), or ended by a
+  reset or a timeout, which the party sees as a communication error. At most
+  one a player every 5 s.
 - `join <MAC> ... POKKE`: Online came on in the village (a hall is `HALL..`).
 - `relay <MAC>: first socket`: PPSSPP's relay is on.
 - `no relay <MAC> "<nickname>": N s in <group> with no relay socket`: it's off,

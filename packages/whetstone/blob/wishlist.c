@@ -1661,7 +1661,8 @@ static void menu_hook(u8 *arg) {
       }
       return;
     }
-    if (rf_weapon_tree_open && rf_weapon_tree_open()) return;
+    /* In the town bank, as the smithy is. */
+    if (rf_weapon_tree_open && rf_town_ready() && rf_weapon_tree_open()) return;
     if (rf_weapon_rite_open && rf_weapon_rite_open()) return;
     if (m->game == rf_tree_smithy) {
       smithy_before_task(o);

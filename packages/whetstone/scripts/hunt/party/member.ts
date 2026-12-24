@@ -52,6 +52,35 @@ const LOOKS_A_PAGE = 8;
 /** A piece of equipment: its box type (5 melee, 6 ranged, 0-4 legs to waist) and ID. */
 export type Item = readonly [kind: number, id: number];
 
+/** The save's round its pacts are dealt from (quest.ts). */
+const PACT_ROUND_AT = game.SAVE + 0x666e0 + 3688;
+/** pact.c's OPEN, and the size of its rf_offer. */
+const PACT_OPEN = 3;
+const OFFER_BYTES = 12;
+/** `cards` in struct rf_vote: after its head, 8 votes and 8 names of 8 UTF-16 units. */
+const VOTE_CARDS = 16 + 8 + 8 * 8 * 2;
+
+/** A pact card, as a game has it. */
+export interface Pact {
+  penalty: number;
+  reward: number;
+  value: number;
+  /** It pays what the host's disc said, `amount` and `zenny`, not what this hunter's own would. */
+  hosts: boolean;
+  amount: number;
+  zenny: number;
+}
+
+/** What a card pays as the discs send it: `struct rf_vote_card` (blob/rf.h). */
+export interface DealtPact {
+  penalty: number;
+  reward: number;
+  type: number;
+  amount: number;
+  id: number;
+  zenny: number;
+}
+
 export class Member {
   constructor(
     readonly psp: Psp,
@@ -378,6 +407,69 @@ export class Member {
       every: 4,
     });
     this.log("departs");
+  }
+
+  /** Has this hunter's pacts dealt from a round of its own (quest.ts), as a save of its own would. */
+  async dealFrom(round: number): Promise<void> {
+    const raw = Buffer.alloc(4);
+    raw.writeUInt32LE(round);
+    await this.psp.write(PACT_ROUND_AT, raw);
+  }
+
+  /** Waits for the Hunter's Pact window. */
+  async seesPacts(): Promise<void> {
+    const state = this.variable("pact.c state");
+    await this.until("pact window", async () => (await this.byte(state)) === PACT_OPEN, 90);
+    this.log("sees the pacts");
+  }
+
+  /** The window's three cards: `struct rf_offer`s (blob/pact.c). */
+  async pacts(): Promise<Pact[]> {
+    const raw = await this.psp.read(this.variable("pact.c offer"), 3 * OFFER_BYTES);
+    return [0, 1, 2].map((k) => {
+      const at = k * OFFER_BYTES;
+      return {
+        penalty: raw[at]!,
+        reward: raw[at + 1]!,
+        value: raw.readUInt16LE(at + 2),
+        hosts: raw[at + 4] === 1,
+        amount: raw[at + 5]!,
+        zenny: raw.readUInt32LE(at + 8),
+      };
+    });
+  }
+
+  /** The cards as this host sends them. */
+  dealt(): Promise<DealtPact[]> {
+    return this.cardsAt(this.variable("pact-vote.c dealt"));
+  }
+
+  /** The host's cards as the server handed them on. */
+  heard(): Promise<DealtPact[]> {
+    return this.cardsAt(this.variable("pact-vote.c vote") + VOTE_CARDS);
+  }
+
+  private async cardsAt(at: number): Promise<DealtPact[]> {
+    const raw = await this.psp.read(at, 3 * OFFER_BYTES);
+    return [0, 1, 2].map((k) => {
+      const card = k * OFFER_BYTES;
+      return {
+        penalty: raw[card]!,
+        reward: raw[card + 1]!,
+        type: raw[card + 2]!,
+        amount: raw[card + 3]!,
+        id: raw.readUInt16LE(card + 4),
+        zenny: raw.readUInt32LE(card + 8),
+      };
+    });
+  }
+
+  /** Takes the first card and seals, from the window as it opens. */
+  async sealFirstPact(): Promise<void> {
+    await this.press("cross", 0.5);
+    await this.press("down", 0.5);
+    await this.press("cross", 0);
+    this.log("seals the pact");
   }
 
   /** Waits until this game stands in the quest with all of `hunters` loaded. */

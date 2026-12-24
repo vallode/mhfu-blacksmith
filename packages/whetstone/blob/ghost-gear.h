@@ -36,11 +36,13 @@ struct rf_gear_stats {
 };
 extern struct rf_gear_stats rf_gear_stats;
 
+/* From the ghosts' init: the cache's hook on the load arena's allocations. */
+void rf_gear_init(void);
 /* Once a frame, from the pad hook: `live` while equipped ghosts are wanted; `cap` limits the cache (a debugger's). */
 void rf_gear_frame(u32 live, u32 cap);
 /* Nothing is read for now (the players table is gone): DATA.BIN is closed, the cache kept. */
 void rf_gear_quiet(void);
-/* The cache's memory goes back to the system at once. */
+/* The cache's memory goes back to the game at once. */
 void rf_gear_drop(void);
 /* A frame's drawing starts: the pieces asked for from here on are this frame's. */
 void rf_gear_begin(u32 frame);

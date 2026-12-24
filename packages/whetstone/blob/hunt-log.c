@@ -80,6 +80,14 @@ static u32 seconds(const struct clock *c) {
   return ((days * 24 + c->hour) * 60 + c->minute) * 60 + c->second;
 }
 
+u32 rf_hunts_id(void) { return totals->id; }
+
+u32 rf_hunts_now(void) {
+  struct clock now;
+  read_clock(&now);
+  return seconds(&now);
+}
+
 static u32 version(void) {
   u32 n = 0;
   if (!(u32)rf_version) return 0;

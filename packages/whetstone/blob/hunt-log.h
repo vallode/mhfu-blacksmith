@@ -140,6 +140,10 @@ void rf_hunts_frame(void);
 const struct hunt_class *rf_hunts_class(u32 weapon_class);
 /* A species', small monsters' too. */
 const struct hunt_monster *rf_hunts_monster(u32 em);
+/* The console's clock now, as a record's `ended`; 0 if it can't be read. */
+u32 rf_hunts_now(void);
+/* The hunter's file's ID, from their first hunt on: whose numbers the records' are. */
+u32 rf_hunts_id(void);
 /* A hunt kept in the save: `back` before the last (0 the last), or 0 if there isn't one. */
 const struct hunt_record *rf_hunts_recent(u32 back);
 

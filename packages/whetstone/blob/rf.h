@@ -300,6 +300,12 @@ struct rf_save_data {
   u16 wardrobe_weapons[RF_WARDROBE_LOOKS];
   /* Buff timers (buff-timers.c): off 0 + 1 or on 1 + 1, so 1 off and 2 on; 0 for the disc's */
   u8 buff_timers;
+  /*
+   * Sharing hunts (hunt-share.c): 1 while the player has it on, 0 off, which it is until then;
+   * and the number of the last hunt that's done with: sent, or from before it was turned on
+   */
+  u8 share_hunts;
+  u32 hunts_shared;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -436,6 +442,8 @@ RF_SAVE_AT(early_tigrex, 3722);
 RF_SAVE_AT(signal_bars, 3723);
 RF_SAVE_AT(wardrobe_weapons, 3724);
 RF_SAVE_AT(buff_timers, 3740);
+RF_SAVE_AT(share_hunts, 3741);
+RF_SAVE_AT(hunts_shared, 3744);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -648,6 +656,7 @@ __attribute__((weak)) u32 rf_pact_perks(void);
  * (apps/adhoc-server/src/pacts.ts): rf_vote_begin asks, and the vote's
  * state is kept up to date in what it returns until rf_vote_end.
  * rf_vote_cast sends this hunter's cards taken (bits 0-2) and RF_VOTE_SEALED.
+ * rf_vote_deal sends what the host's cards pay, which every hunter's then do.
  */
 enum { RF_VOTE_ASKING, RF_VOTE_OPEN, RF_VOTE_DECIDED, RF_VOTE_NONE, RF_VOTE_LOST };
 #define RF_VOTE_ELIGIBLE 1
@@ -655,21 +664,34 @@ enum { RF_VOTE_ASKING, RF_VOTE_OPEN, RF_VOTE_DECIDED, RF_VOTE_NONE, RF_VOTE_LOST
 #define RF_VOTE_VOTERS 8
 #define RF_VOTE_NOBODY 0xff
 #define RF_VOTE_NAME 8
+#define RF_VOTE_CARDS 3
+/* What one of the host's cards pays, as sent: nothing in it is one disc's own (its pool, its perks). */
+struct rf_vote_card {
+  u8 penalty; /* pact.c's, which every disc drew alike: a card of another isn't taken */
+  u8 reward;  /* its R_* */
+  u8 type;    /* of the item or piece: the pool's */
+  u8 amount;  /* of the item, or the quest rewards added */
+  u16 id;     /* the item's or piece's; 0xffff for none */
+  u16 pad;
+  u32 zenny;  /* the zenny it adds */
+};
 struct rf_vote {
   u8 phase;  /* RF_VOTE_* */
   u8 count;  /* voters */
   u8 host;   /* the host's place among them, or RF_VOTE_NOBODY */
   u8 me;     /* this hunter's, or RF_VOTE_NOBODY */
   u8 taken;  /* decided: the cards taken */
-  u8 pad;
+  u8 dealt;  /* 0 until the host's cards have come (`cards`), then another number each time they change */
   u16 left;  /* frames the vote has left, counted down as they pass */
   u32 seed;  /* the penalties' draw */
   u32 kinds; /* the penalties that fit every hunter (pact.c's NEEDS_*) */
   u8 votes[RF_VOTE_VOTERS];
   u16 names[RF_VOTE_VOTERS][RF_VOTE_NAME]; /* each voter's hunter, UTF-16, zeros if not known */
+  struct rf_vote_card cards[RF_VOTE_CARDS]; /* what the host's cards pay */
 };
 __attribute__((weak)) struct rf_vote *rf_vote_begin(u32 quest, u32 flags, u32 kinds);
 __attribute__((weak)) void rf_vote_cast(u32 votes);
+__attribute__((weak)) void rf_vote_deal(const struct rf_vote_card *cards);
 __attribute__((weak)) void rf_vote_end(void);
 /*
  * Soullink on an online quest (pact-vote.c, with the vote): the hunters on it
@@ -722,6 +744,16 @@ struct rf_save_more *rf_save_more(void);
 #define RF_TOWN_BEGIN _Pragma("clang section bss=\".town\"")
 #define RF_TOWN_END _Pragma("clang section bss=\"\"")
 int rf_town_ready(void);
+/*
+ * The features only the town has go in the bank whole, code and all: those in
+ * TOWN_OBJECTS (src/patches/town-bank.ts). Their init runs again each time
+ * the town loads, with everything of theirs fresh from the file, and their
+ * callbacks (of the menu and pad hooks only) are skipped while it's away.
+ * Nothing outside the bank may refer to them, which the linker checks. A
+ * zeroed static of theirs that must outlast a quest is marked RF_RESIDENT,
+ * and their init must leave it be.
+ */
+#define RF_RESIDENT __attribute__((section(".bss.resident")))
 
 /*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:

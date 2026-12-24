@@ -6,7 +6,8 @@
  * Each disc draws its cards itself, from its own pool, so the server hands
  * them what has to be the same: one seed for the penalties' draw, and the
  * penalties that fit every hunter, each disc's own (its `kinds`, the
- * blob's NEEDS_* bits) anded together. The rewards each disc draws for itself.
+ * blob's NEEDS_* bits) anded together. What the cards pay is the host's: its
+ * disc says (CARDS), and the states hand it to the rest as it came.
  *
  * The rule (`Rule`): for now the host decides, seeing the others' votes. The
  * host is the hunter who took the quest, as the hall's state packets say
@@ -26,14 +27,19 @@
  *                        kinds u32, votes u8 (bits 0-2 the cards taken,
  *                        SEALED), departure u24 (the disc's own number
  *                        for this time out on the quest; 0 from a disc
- *                        before it)
+ *                        before it), then from the vote's host, CARDS
  *   PACT_STATE   server  quest u16, phase u8 (GATHERING, VOTING, DECIDED, NONE),
  *                        voters u8, seed u32, kinds u32, left u16 (tenths of
  *                        a second the vote has left), taken u8 (DECIDED's
  *                        cards), host u8 (its place in the list, NO_HOST),
  *                        then per voter: MAC [6], votes u8, 0 u8, name
  *                        (UTF-16 [8], as the hall's roster has it: zeros
- *                        if not known)
+ *                        if not known), then CARDS once the host has
+ *                        said them
+ *   CARDS                what the three cards pay, 12 bytes each, the blob's
+ *                        `struct rf_vote_card`: penalty u8, reward u8,
+ *                        type u8, amount u8, ID u16, 0 u16, zenny u32. The
+ *                        discs read and check them; here they're only bytes
  */
 
 import { HEADER, LINK_MAGIC } from "./link.js";
@@ -45,6 +51,8 @@ export const PACT_STATE = 18;
 export const PACT_VERSION = 1;
 
 export const PACT_SIZE = HEADER + 12;
+/** What the host's cards pay, after a PACT's body and a PACT_STATE's voters. */
+export const CARDS_SIZE = 36;
 
 /** PACT's flags: the hunter can have pacts on this quest; it has had no PACT_STATE for it yet. */
 export const ELIGIBLE = 1;
@@ -98,6 +106,8 @@ export interface PactAsk {
   votes: number;
   /** Which time out on the quest this is, the disc's own number; 0 if it doesn't say. */
   departure: number;
+  /** What its three cards pay, if it says (the host does). */
+  cards?: Uint8Array;
 }
 
 interface Voter {
@@ -123,6 +133,8 @@ interface Round {
   answered: Set<string>;
   /** Each hunter's departure, as its PACTs to this round number it. */
   departures: Map<string, number>;
+  /** What the host's cards pay (CARDS), once it has said; a host it passes on to goes on with them. */
+  cards?: Uint8Array;
 }
 
 /** What Pacts.handOver gives. */
@@ -156,6 +168,9 @@ export function readPact(payload: Uint8Array): PactAsk | undefined {
     kinds: view.getUint32(HEADER + 4, true),
     votes: payload[HEADER + 8] & (CARDS | SEALED),
     departure: payload[HEADER + 9] | (payload[HEADER + 10] << 8) | (payload[HEADER + 11] << 16),
+    ...(payload.length >= PACT_SIZE + CARDS_SIZE && {
+      cards: payload.slice(PACT_SIZE, PACT_SIZE + CARDS_SIZE),
+    }),
   };
 }
 
@@ -248,7 +263,11 @@ export class Pacts {
         round.answered.add(from);
         return {
           to: [from],
-          packet: this.packet({ ...round, phase: NONE, seed: 0, voters: [] }, now, new Map()),
+          packet: this.packet(
+            { ...round, phase: NONE, seed: 0, voters: [], cards: undefined },
+            now,
+            new Map(),
+          ),
           ...(ask.flags & FRESH && {
             news: `none for ${from}, who came late and can't have these`,
           }),
@@ -265,6 +284,13 @@ export class Pacts {
     if (voter && round.phase === VOTING && voter.votes !== ask.votes) {
       voter.votes = ask.votes;
       changed = true;
+    }
+    // Before the decision: the host's seal comes with the cards it seals.
+    if (ask.cards && voter && round.phase === VOTING && round.voters[round.host] === voter) {
+      if (!round.cards || !Buffer.from(ask.cards).equals(round.cards)) {
+        round.cards = ask.cards;
+        changed = true;
+      }
     }
     if (round.phase === VOTING && this.decide(round, now)) {
       const cards = [0, 1, 2].filter((k) => round.taken & (1 << k)).length;
@@ -388,7 +414,7 @@ export class Pacts {
     names: Map<string, Uint8Array | undefined>,
   ): Uint8Array {
     const n = round.voters.length;
-    const out = new Uint8Array(HEADER + STATE_HEAD + n * VOTER);
+    const out = new Uint8Array(HEADER + STATE_HEAD + n * VOTER + (round.cards ? CARDS_SIZE : 0));
     const view = new DataView(out.buffer);
     view.setUint32(0, LINK_MAGIC, true);
     out[4] = PACT_STATE;
@@ -408,6 +434,7 @@ export class Pacts {
       const name = names.get(v.mac);
       if (name) out.set(name.subarray(0, NAME_BYTES), at + 8);
     });
+    if (round.cards) out.set(round.cards, HEADER + STATE_HEAD + n * VOTER);
     return out;
   }
 }

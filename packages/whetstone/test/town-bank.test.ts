@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { FileSource } from "mhfu-extract/src/container/source.js";
 import {
@@ -25,6 +26,7 @@ import { jalTo } from "../src/patches/mips.js";
 import {
   FINISH_SIGNATURE,
   READY_WORDS,
+  TOWN_OBJECTS,
   findTownSites,
   townRoom,
 } from "../src/patches/town-bank.js";
@@ -32,11 +34,13 @@ import { BLOB, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./g
 import { AT, CALL, IO, READY, REGION, ROOM, bootGhosts } from "./ghosts-boot.js";
 import { realDisc, type Region } from "./real-discs.js";
 import { syntheticGame } from "./synthetic-game.js";
+import { TOWN_CODE_TEST_OBJECTS } from "./town-code-test-object.js";
 import { TOWN_TEST_OBJECTS } from "./town-test-object.js";
 
 /** EU's: overlay region 1, where lobby_task ends, and game_sub's base. */
 const GAME_SUB = 0x09c19000;
 const OTHER = 0x0890e100; // another game function hook 8 takes
+const ICACHE = 0x0890e200; // sceKernelIcacheInvalidateAll
 const TABLE = Buffer.from([9, 1, 2, 3, 40, 5, 6, 7]);
 const TOWN = { at: AT, room: ROOM, tables: { rf_test_table: TABLE } } satisfies TownBank;
 const TOUCH_BASE = 9 + 40 + 7; // the table's first byte, the byte rf_test_ref points at, rf_test_resident
@@ -138,8 +142,10 @@ test("a bank past its room throws TownRoomError; one that just fits doesn't", ()
   assert.equal(linkTown({ ...TOWN, room: bytes }).town!.bytes, bytes);
 });
 
-test("hasTownSections finds the objects with bank sections", () => {
+test("hasTownSections finds the objects with bank sections, or that go in it whole", () => {
   assert.equal(hasTownSections(townObjects()), true);
+  assert.equal(hasTownSections(codeObjects()), false);
+  assert.equal(hasTownSections(codeObjects(), CODE_TOWN.objects), true);
   assert.equal(hasTownSections(runtimeObjects()), false);
 });
 
@@ -154,13 +160,20 @@ function bankRig(
   options: {
     objects?: ReturnType<typeof townObjects>;
     bank?: boolean;
+    town?: TownBank;
     externs?: Record<string, number>;
   } = {},
 ) {
   const g = bootBlob({
     objects: options.objects ?? townObjects(),
-    externs: { ...IO, rf_town_region: REGION, rf_overlay_ready: READY, ...options.externs },
-    ...(options.bank === false ? { data: TOWN.tables } : { town: TOWN }),
+    externs: {
+      ...IO,
+      sceKernelIcacheInvalidateAll: ICACHE,
+      rf_town_region: REGION,
+      rf_overlay_ready: READY,
+      ...options.externs,
+    },
+    ...(options.bank === false ? { data: TOWN.tables } : { town: options.town ?? TOWN }),
     hooks: {
       calls: [
         { call: CALL, target: READY },
@@ -187,6 +200,7 @@ function bankRig(
   });
   cpu.native.set(IO.sceIoClose, () => 0);
   cpu.native.set(IO.sceKernelDcacheWritebackAll, () => 0);
+  cpu.native.set(ICACHE, () => 0);
   cpu.native.set(READY, () => 0);
   cpu.native.set(OTHER, () => 0);
   const hooks = g.hooks!;
@@ -240,6 +254,7 @@ test("the bank is read after lobby_task's ready(), from after the image, and the
   const writeback = order.lastIndexOf(IO.sceKernelDcacheWritebackAll);
   const read = order.lastIndexOf(IO.sceIoRead);
   assert.ok(writeback > read, "the cache is written back after the read");
+  assert.ok(order.lastIndexOf(ICACHE) > writeback, "then stale code is dropped");
 });
 
 test("another overlay's name at the region: nothing is read", () => {
@@ -252,6 +267,169 @@ test("another overlay's name at the region: nothing is read", () => {
   assert.equal(r.readyNow(), 0);
   r.pads(ROUNDS * 2);
   assert.equal(r.disc.reads, 0, "nor tried again");
+});
+
+// Features whole in the bank (TOWN_OBJECTS): test/town-code.c, with town-code-resident.c outside.
+
+const codeObjects = () => decodeObjects(TOWN_CODE_TEST_OBJECTS);
+const CODE_TOWN = {
+  at: AT,
+  room: ROOM,
+  objects: new Set(["town-code.o"]),
+  guarded: { "town-code-resident.o": ["rf_test_town_fn"] },
+} satisfies TownBank;
+
+/** `bankRig` with the town feature, and what its callbacks noted since the last look. */
+function codeRig() {
+  const r = bankRig({ objects: codeObjects(), town: CODE_TOWN });
+  const word = (name: string) => r.cpu.u32(r.symbol(name));
+  const ran = (go: () => void) => {
+    r.cpu.setU32(r.symbol("rf_test_noted"), 0);
+    go();
+    return Array.from({ length: word("rf_test_noted") }, (_, k) =>
+      r.cpu.u32(r.symbol("rf_test_notes") + k * 4),
+    );
+  };
+  return { ...r, word, ran, ask: () => r.cpu.call(r.symbol("rf_test_ask")) >>> 0 };
+}
+
+test("a town feature is linked whole in the bank, but what's marked RF_RESIDENT", () => {
+  const { blob } = codeRig();
+  const inBank = (name: string) => {
+    const at = blob.symbols.get(name)!;
+    return at >= AT && at < AT + blob.town!.bytes;
+  };
+  const stored = ["rf_improve_pips_init", "rf_test_town_fn", "rf_test_town_answer"];
+  for (const name of stored) {
+    assert.ok(inBank(name), name);
+    assert.ok(blob.symbols.get(name)! < AT + blob.town!.stored.length, `${name} is in the file`);
+  }
+  assert.ok(inBank("rf_test_town_calls"));
+  for (const name of ["rf_test_town_inits", "rf_test_note", "rf_camera_init"]) {
+    assert.ok(!inBank(name), name);
+  }
+});
+
+test("its callbacks run in their inits' order among the rest, only while the town is there", () => {
+  const r = codeRig();
+  assert.deepEqual(
+    r.ran(() => r.init()),
+    [],
+  );
+  assert.equal(r.word("rf_test_town_inits"), 0, "nothing of it runs before the town loads");
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+  assert.equal(r.ask(), 0);
+
+  r.cpu.fill(AT, r.blob.town!.bytes, 0xcc);
+  arrived(r);
+  assert.equal(r.word("rf_test_town_inits"), 1);
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+  assert.deepEqual(
+    r.ran(() => r.pads(1)),
+    [11, 12],
+  );
+  assert.deepEqual(
+    r.ran(() => r.hook(0, 0)),
+    [],
+    "a quest's frame isn't the town's to take",
+  );
+  assert.equal(r.ask(), 42);
+
+  // Off on a quest: its code isn't there to run.
+  r.name(GAME);
+  r.cpu.fill(AT, r.blob.town!.bytes, 0xcc);
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+  assert.deepEqual(
+    r.ran(() => r.pads(1)),
+    [11],
+  );
+  assert.equal(r.ask(), 0);
+});
+
+test("back in town it starts afresh, its callbacks once each and its RF_RESIDENT kept", () => {
+  const r = codeRig();
+  r.init();
+  arrived(r);
+  r.other();
+  r.other();
+  const calls = r.word("rf_test_town_calls");
+  r.name(GAME);
+  r.pads(1);
+  arrived(r);
+  assert.equal(r.word("rf_test_town_inits"), 2);
+  assert.ok(r.word("rf_test_town_calls") < calls, "its own data is as the file has it");
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+});
+
+test("a town already there as the save loads: its features start after the rest", () => {
+  const r = codeRig();
+  r.name(LOBBY);
+  r.init();
+  assert.equal(r.word("rf_test_town_inits"), 1);
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+});
+
+test("an overlay loaded over the town under a callback: no town code runs after it", () => {
+  const r = codeRig();
+  r.init();
+  arrived(r);
+  r.cpu.setU32(r.symbol("rf_test_leave"), 1);
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+});
+
+test("a read that failed: the town's features are off until one doesn't", () => {
+  const r = codeRig();
+  r.init();
+  r.disc.open = -1;
+  arrived(r);
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+  r.disc.open = 0;
+  r.pads(ROUNDS);
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+});
+
+test("without a bank a town feature runs as any other", () => {
+  const g = bootBlob({
+    objects: codeObjects(),
+    externs: { rf_town_region: REGION },
+    hooks: { calls: [{ call: CALL, target: OTHER }] },
+  });
+  g.cpu.native.set(OTHER, () => 0);
+  g.init();
+  g.cpu.call(g.hooks!.calls[0]!, [0]);
+  const at = (k: number) => g.cpu.u32(g.symbol("rf_test_notes") + k * 4);
+  assert.deepEqual([0, 1, 2, 3].map(at), [1, 2, 3, 4]);
+});
+
+test("the linker refuses a reference into the bank that isn't guarded, and a hook there", () => {
+  assert.throws(
+    () => linkTown({ ...CODE_TOWN, guarded: {} }, codeObjects()),
+    /town-code-resident\.o refers to rf_test_town_fn in the town bank/,
+  );
+  assert.throws(
+    () => linkTown({ ...CODE_TOWN, objects: new Set(["runtime.o"]) }, codeObjects()),
+    /rf_\w+ is in the town bank/,
+  );
+  // The other way about, the town's code may call what's always there.
+  assert.ok(linkTown(CODE_TOWN, codeObjects()).town);
+});
+
+test("the town's features are the blob's own objects, and take only the hooks the town has", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const read = (file: string) => readFileSync(new URL(file, blob), "utf8");
+  const room = Number(/#define PER_TOWN (\d+)/.exec(read("runtime.c"))![1]);
+  const counts = new Map<string, number>();
+  for (const object of TOWN_OBJECTS) {
+    const source = read(object.replace(/\.o$/, ".c"));
+    for (const [, hook] of source.matchAll(/rf_on\((RF_HOOK_\w+)/g)) {
+      assert.ok(["RF_HOOK_MENU", "RF_HOOK_PAD"].includes(hook!), `${object}: ${hook}`);
+      counts.set(hook!, (counts.get(hook!) ?? 0) + 1);
+    }
+    // The runtime runs their inits; another way of registering isn't seen again.
+    assert.doesNotMatch(source, /rf_on_hit_|rf_add_setting/, object);
+  }
+  // rf_on drops a callback past the room without a word.
+  for (const [hook, count] of counts) assert.ok(count <= room, `${hook}: ${count} of ${room}`);
 });
 
 test("ready() for another region leaves the bank as it was", () => {
@@ -400,11 +578,38 @@ const G = {
 };
 const OWN_STAGE = 0x8b;
 
+/** The load arena as the game sets it up: its header, one block of 32 bytes and the rest free, ending at `end`. */
+const HEAP = {
+  global: 0x08cb0000,
+  at: 0x08e0ffd0,
+  first: 0x08e10000,
+  end: 0x09010000,
+  bytes: 0x200000,
+};
+const ROOM_AT = HEAP.first + 0x14;
+const ALL_ROOM = (HEAP.bytes - 0x20) / 16;
+const HEADROOM = 0x60000;
+function setUpHeap(cpu: { setU32(at: number, value: number): void }) {
+  cpu.setU32(HEAP.global, HEAP.at);
+  cpu.setU32(HEAP.at, HEAP.bytes);
+  cpu.setU32(HEAP.at + 4, HEAP.first);
+  cpu.setU32(HEAP.at + 0x10, HEAP.first); // the first with room
+  cpu.setU32(HEAP.first + 0xc, HEAP.at + 8);
+  cpu.setU32(HEAP.first + 0x10, 2);
+  cpu.setU32(ROOM_AT, ALL_ROOM);
+}
+const HEAP_CALL = { call: 0x088986f0, target: 0x08859b44 };
+
 /** The ghosts booted with the bank's file served and an arena to give; `arrive` loads the town. */
 function bankedGhosts() {
-  const externs: Record<string, number> = { rf_net_online: 0x10 };
-  const g = bootGhosts(externs, G.ext);
+  const externs: Record<string, number> = {
+    rf_net_online: 0x10,
+    rf_ghost_heap: HEAP.global,
+    rf_ghost_heap_alloc: HEAP_CALL.target,
+  };
+  const g = bootGhosts(externs, G.ext, [HEAP_CALL]);
   const { cpu, blob } = g;
+  setUpHeap(cpu);
   cpu.native.set(READY, () => 0);
   cpu.native.set(IO.sceIoOpen, () => 3);
   cpu.native.set(IO.rf_town_lseek, () => 0);
@@ -414,8 +619,6 @@ function bankedGhosts() {
     return n;
   });
   for (const at of [IO.sceIoClose, IO.sceKernelDcacheWritebackAll]) cpu.native.set(at, () => 0);
-  cpu.native.set(externs.rf_ghost_alloc!, () => 7);
-  cpu.native.set(externs.rf_ghost_block!, () => G.arena);
   const arrive = () => {
     cpu.write(REGION + 0x20, LOBBY);
     cpu.call(g.hooks!.calls[0]!, [REGION, 0x1000]);
@@ -467,7 +670,7 @@ test("the village ghosts touch the bank only while it's ready", () => {
   assert.deepEqual(bank(), before, "the bank isn't touched");
   // Nor the equipment's: no arena, nothing resolved.
   cpu.call(symbol("rf_gear_frame"), [1, 0]);
-  assert.equal(cpu.calls.filter((c) => c.address === ext("rf_ghost_alloc")).length, 0);
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM);
   assert.equal(cpu.call(symbol("rf_gear_resolve"), [G.list, 0, 0, G.list + 0x100]), 0);
 
   // Ready: a template is queued, the looks made in the bank, the crowd drawn from it.
@@ -479,10 +682,7 @@ test("the village ghosts touch the bank only while it's ready", () => {
   draw();
   assert.equal(cpu.u32(crowdAt), G.list, "the crowd is drawn");
   cpu.call(symbol("rf_gear_frame"), [1, 0]);
-  assert.ok(
-    cpu.calls.some((c) => c.address === ext("rf_ghost_alloc")),
-    "the arena is made",
-  );
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM - 0x180000 / 16, "the cache has the load arena's end");
   const set = G.list + 0x100;
   cpu.fill(set, 0x40, 0x5a);
   cpu.call(symbol("rf_gear_resolve"), [G.list + 0x200, 0, 0, set]);
@@ -575,13 +775,10 @@ test("the GE is done with every list before a cached piece moves, and before the
   const evictions = () => cpu.u32(symbol("rf_gear_stats") + 16);
   let last = cache();
   const syncs: { mode: number; evictions: number; untouched: boolean }[] = [];
-  const order: string[] = [];
   cpu.native.set(externs.rf_ghost_ge_sync!, () => {
     syncs.push({ mode: g.arg(0), evictions: evictions(), untouched: cache().equals(last) });
-    order.push("sync");
     return 0;
   });
-  cpu.native.set(externs.rf_ghost_free!, () => (order.push("free"), 0));
   let frame = 0;
   // The least the cache takes, 64 KB: two skins fit, and a file of 16 sectors no longer does.
   const pad = (live: number) => {
@@ -609,9 +806,70 @@ test("the GE is done with every list before a cached piece moves, and before the
   assert.deepEqual(syncs, [{ mode: 0, evictions: 0, untouched: true }]);
 
   // Nobody here for a while: the memory goes back, once the GE is done with it.
-  order.length = 0;
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM - 0x10000 / 16);
+  const rooms: number[] = [];
+  cpu.native.set(externs.rf_ghost_ge_sync!, () => (rooms.push(cpu.u32(ROOM_AT)), 0));
   for (let k = 0; k < 100; k++) pad(0);
-  assert.deepEqual(order, ["sync", "free"]);
+  assert.deepEqual(rooms, [ALL_ROOM - 0x10000 / 16], "one wait, with the memory still the cache's");
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM);
+});
+
+test("the load arena gets the cache's memory back when an allocation finds no room", () => {
+  const { g, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  const bytes = () => cpu.u32(symbol("rf_gear_stats"));
+  // The game's allocator: a block from the room after the heap's only one, which it leaves out here.
+  const units = (size: number) => Math.floor((size + 16 + 0x2f) / 16);
+  cpu.native.set(HEAP_CALL.target, () =>
+    g.arg(1) && units(g.arg(1)) <= cpu.u32(ROOM_AT) ? 0x1234 : 0,
+  );
+  const alloc = (size: number, heap = HEAP.at) => cpu.call(g.hooks!.calls[1]!, [heap, size, 16]);
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(bytes(), 0x180000);
+  assert.equal(alloc(0x10000), 0x1234, "one that fits");
+  assert.equal(bytes(), 0x180000, "leaves the cache be");
+  assert.equal(alloc(0x180000, HEAP.at + 0x40), 0, "another heap's isn't its business");
+  assert.equal(bytes(), 0x180000);
+  assert.equal(alloc(0), 0, "0 bytes is always refused");
+  const most = ALL_ROOM * 16 - 16 - 0x20;
+  assert.equal(alloc(most + 1), 0, "and one the cache's memory isn't enough for");
+  assert.equal(bytes(), 0x180000, "with the cache kept");
+  assert.equal(alloc(most), 0x1234, "one it's just enough for gets it");
+  assert.equal(bytes(), 0);
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM);
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(bytes(), 0, "it isn't asked for again at once");
+});
+
+test("the cache leaves the town room, and is given back by a blob that has forgotten it", () => {
+  const { g, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  // Room for the least it takes and what it leaves the town, less a unit: nothing is taken.
+  const least = (0x10000 + HEADROOM) / 16;
+  const fill = (room: number) => {
+    cpu.setU32(HEAP.first + 0x10, 2 + ALL_ROOM - room);
+    cpu.setU32(ROOM_AT, room);
+  };
+  fill(least - 1);
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(cpu.u32(ROOM_AT), least - 1);
+  fill(least);
+  for (let k = 0; k < 601; k++) cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(cpu.u32(ROOM_AT), HEADROOM / 16);
+
+  // The game takes all that's left, so its block leaves the free list; then a save is loaded.
+  cpu.setU32(HEAP.first + 0x10, 2 + ALL_ROOM - 0x10000 / 16);
+  cpu.setU32(ROOM_AT, 0);
+  cpu.setU32(HEAP.first + 0xc, 0);
+  cpu.setU32(HEAP.at + 0x10, 0);
+  g.init();
+  assert.equal(cpu.u32(ROOM_AT), 0x10000 / 16);
+  assert.equal(cpu.u32(HEAP.at + 0x10), HEAP.first, "in the free list again");
+  assert.equal(cpu.u32(HEAP.first + 0xc), HEAP.at + 8);
 });
 
 // The finder.

@@ -64,6 +64,7 @@ import { codeSegment, jalTo, jalsTo, luiLwAddress, maskImmediates, type Segment 
 import { findExtraHunter } from "./extra-hunter.js";
 import { buildGhostGear } from "./ghost-gear.js";
 import { buildGhostMeshes } from "./ghost-mesh.js";
+import { findHeapAlloc } from "./hall-rebuild.js";
 
 /** A site's address on each build: EU's (the addresses in the comments), US's and JP's (FUC's too). */
 export type Sites = Readonly<Record<Region, number>>;
@@ -110,11 +111,8 @@ const IMPORTS = {
   rf_ghost_netconf_status: 0x6332aa39, // sceUtilityNetconfGetStatus: whether join's dialog is still open
   rf_ghost_netconf_update: 0x91e70e35, // sceUtilityNetconfUpdate: a join given up on runs its dialog to its end
   rf_ghost_netconf_shut: 0xf88155f6, // sceUtilityNetconfShutdownStart
-  // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads and a block of the game's free memory.
+  // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads.
   rf_ghost_lseek: 0x27eb27b8, // sceIoLseek
-  rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
-  rf_ghost_block: 0x9d9a5ba1, // sceKernelGetBlockHeadAddr
-  rf_ghost_free: 0xb6d61d02, // sceKernelFreePartitionMemory
   rf_ghost_ge_sync: 0xb287bd61, // sceGeDrawSync: no piece moves while a list that draws it waits
   // PPSSPP's settings for this disc (blob/ppsspp-setup.c).
   rf_setup_write: 0x42ec03ac, // sceIoWrite
@@ -419,9 +417,12 @@ export const villageGhosts: LoaderFeature = {
     if (typeof netconf === "string") return netconf;
     const dialogs = dialogCalls(game.eboot, sites.segment, externs);
     if (typeof dialogs === "string") return dialogs;
+    // The equipment's cache is the end of the load arena, given back when the game runs out of it.
+    const heap = findHeapAlloc(game.eboot, game.lobbyTask);
+    if (typeof heap === "string") return heap;
     return {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
-      externs,
+      externs: { ...externs, ...heap.externs },
       // Only the town draws them: in the town bank, where it goes in.
       town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear, rf_setup_text: ppssppSetupTable() },
       questLoad,
@@ -430,6 +431,7 @@ export const villageGhosts: LoaderFeature = {
         ...TAG_CALLS[game.region].map((call) => ({ call, target: PRINT[game.region] })),
         netconf,
         ...dialogs,
+        heap.call,
       ],
       finish: (applied, inMenu) =>
         onlinePartReport(

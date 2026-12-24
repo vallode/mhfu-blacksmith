@@ -14,7 +14,7 @@ import {
   fieldText,
 } from "../src/protocol.js";
 import { siphash24 } from "../src/siphash.js";
-import { CLEARED, HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
+import { HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
 import { StatsStore } from "../src/stats.js";
 import { hallGroup } from "../src/hall.js";
 import {
@@ -64,6 +64,7 @@ import {
   NAME_CHARS,
   type HunterRow,
 } from "../src/link.js";
+import { huntRecord } from "./hunt-record.js";
 
 class FakeLink implements Link {
   ip?: string;
@@ -440,28 +441,7 @@ test("a HUNT is answered only once the connection's hunter is proven, and only f
   const a = player(hub, 1);
   const b = player(hub, 2);
   b.po.take();
-  const hunt = (hunter: string) =>
-    huntPacket({
-      hunter,
-      seq: 1,
-      ended: 1000,
-      sent: 1100,
-      clear: 60,
-      party: 0,
-      pact: 0,
-      version: 1,
-      quest: 1,
-      weapon: 1,
-      result: CLEARED,
-      carts: 0,
-      weaponClass: 0,
-      hunters: 1,
-      region: 0,
-      pactFlags: 0,
-      slain: 0,
-      captured: 0,
-      monsters: [],
-    });
+  const hunt = (hunter: string) => huntPacket(huntRecord({ hunter }));
 
   hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hunt(h1)));
   assert.equal(datagrams(a.po.take()).length, 0, "not proven yet");
@@ -527,29 +507,7 @@ function wired() {
   return { stats, store, linker, hub };
 }
 
-function huntOf(hunter: string, seq: number): Uint8Array {
-  return huntPacket({
-    hunter,
-    seq,
-    ended: 1000 + seq * 1000,
-    sent: 100_000,
-    clear: 60,
-    party: 0,
-    pact: 0,
-    version: 1,
-    quest: 1,
-    weapon: 1,
-    result: CLEARED,
-    carts: 0,
-    weaponClass: 0,
-    hunters: 1,
-    region: 0,
-    pactFlags: 0,
-    slain: 0,
-    captured: 0,
-    monsters: [],
-  });
-}
+const huntOf = (hunter: string, seq: number) => huntPacket(huntRecord({ hunter, seq }));
 
 function enter(buttons: number[], was: Uint8Array, saveName: string): Uint8Array {
   const out = linkPacket(ENTER, HEADER + 8 + ID_LEN + NAME_CHARS * 2);
