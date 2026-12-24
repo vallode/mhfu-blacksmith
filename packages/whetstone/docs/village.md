@@ -189,8 +189,10 @@ part, 5 a Blademaster's weapon, 6 a Gunner's, and an ID inside its table,
 the largest in `data/` plus one), writes it into that hunter's members and
 record and has the hall respawn them with the lobby's spawn request (the
 Wardrobe's), so their new weapon and armour are drawn. In a quest only the
-members take it; while the local hunter is between units in the hall (its
-own respawn) the record takes it and the respawn waits. Once a member of
+members take it. While there is no local hunter it isn't taken or answered,
+so it's said again: that is the hunter's own respawn in the hall, but also a
+quest's load (about 1.3 seconds). The same goes for a change of a hunter who
+is being spawned, as the spawn loads what their record has. Once a member of
 theirs holds it, the hunter answers the sender alone: `HEQA`, its own hunter
 ID and the equipment it took, the same size as a change.
 
@@ -205,6 +207,30 @@ before the next. A disc from before the answers (2026.12.13 to 2026.12.18.2)
 takes the change but never answers, so it's told every half second for as
 long as both are in the hall; it takes the same equipment again without a
 respawn. One from before 2026.12.13 has no sync at all.
+
+A quest doesn't load the weapon's model again: it keeps the file the hall
+loaded to draw the hunter, and takes the weapon's class from the record it
+filled from its member list (the net manager's `+0xBC0`, made from the hall's
+as the quest departs). When they differ in the number of parts the game
+crashes: dual blades (class 6) draw a second object at the hunter's `+0x1094`,
+which a hammer's or great sword's file doesn't have (EU 0x09A96358, FUC
+0x09A91590 on; both seen by putting dual blades in the record of a hunter the
+village drew with either).
+
+The lists alone can't keep them the same. A change heard waits for its
+respawn, which the quest may come before, and before 2026.12.23 a disc could
+say a change its own members didn't have, and its game sends that old member
+every second, over what the packet put there. So the blob keeps the equipment
+each hunter's model was loaded with: their record, unless a respawn of theirs
+waits, or the spawn request's once it loads (the queue's `+0x420` past 0).
+Then, as the hall closes, hook 8 takes the call that puts the hunters' models
+into the quest's order (EU 0x09A787A8, calling 0x09A79338 with the town's
+object). It finds each member's model by comparing the member's MAC with the
+town's (`+0x50`, 8 bytes a hunter), and the blob does the same: each other
+hunter's member in the quest's list whose weapon or armour is of another kind
+than their model's takes the piece their model was loaded with. The quest has
+them in what they were last seen wearing. The new equipment is drawn back in
+the hall.
 
 Members are told apart by their MAC (the member's `+0`, the packet's
 sender) as well as the hunter ID, which two players share when they play
