@@ -2,8 +2,9 @@
  * Whetstone's ad hoc server in Discord: how many hunters are on it and where,
  * read from its public /status (apps/adhoc-server). /online answers with it,
  * and the Worker's cron keeps one message in a channel up to date, editing it
- * every minute. StatusMessage remembers that message's ID, so the bot needs no
- * permission to read the channel's history.
+ * every minute, and the count in the channel's name. StatusMessage remembers
+ * that message's ID, so the bot needs no permission to read the channel's
+ * history.
  */
 import { API, type Embed, type MessageData } from "./discord.js";
 import { linkButtonRow } from "./link.js";
@@ -22,6 +23,8 @@ const ONLINE_COLOR = 0x57f287;
 const OFFLINE_COLOR = 0xed4245;
 /** How long the server may take to answer, each of the two tries. */
 const ANSWER_MS = 4000;
+/** Between renames: Discord takes about two of a channel in 10 minutes. */
+const RENAME_MS = 5 * 60_000;
 
 const isCount = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
 
@@ -50,12 +53,11 @@ export async function fetchCounts(
 }
 
 export function statusEmbed(counts: Counts | undefined, now = Date.now()): Embed {
-  // Subtext in the description: Discord renders no timestamps in a footer.
-  const checked = `-# Checked <t:${Math.floor(now / 1000)}:R> · adhoc.vallode.com`;
-  const base = { author: { name: "Whetstone online" } };
+  // Subtext in the description: Discord renders no timestamps in a footer. A
+  // clock time, as a relative one ticks and resizes the message every second.
+  const checked = `-# Checked at <t:${Math.floor(now / 1000)}:t> · adhoc.vallode.com`;
   if (!counts) {
     return {
-      ...base,
       color: OFFLINE_COLOR,
       title: "The server isn't answering",
       description: checked,
@@ -79,7 +81,6 @@ export function statusEmbed(counts: Counts | undefined, now = Date.now()): Embed
     };
   });
   return {
-    ...base,
     color: ONLINE_COLOR,
     title: `${counts.hunters || "No"} ${counts.hunters === 1 ? "hunter" : "hunters"} online`,
     description: `🏘️ Pokke Village: **${counts.village}**\n🏛️ Gathering Halls: **${inHalls}**`,
@@ -130,7 +131,6 @@ export class StatusMessage {
 }
 
 export interface StatusPost {
-  url: string;
   channel: string;
   token: string;
   store: StatusNamespace;
@@ -138,12 +138,69 @@ export interface StatusPost {
   linkButton?: boolean;
 }
 
+/** The cron's job: the message and the channel's name, from one reading of the server. */
+export async function updateStatus(
+  url: string,
+  post: StatusPost,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  const counts = await fetchCounts(url, fetcher);
+  // Each on its own: a rename Discord refuses doesn't stop the message.
+  const failed = (
+    await Promise.allSettled([
+      postStatus(post, counts, fetcher),
+      nameChannel(post, counts, fetcher),
+    ])
+  ).flatMap((r) => (r.status === "rejected" ? [r.reason as Error] : []));
+  if (failed.length) throw new Error(failed.map((e) => e.message).join("; "));
+}
+
+/** Lowercase with no spaces: all Discord takes in a text channel's name. */
+export const channelName = (counts: Counts | undefined) =>
+  counts ? `online-${counts.hunters}` : "offline";
+
+/**
+ * Puts the count in the channel's name when it changed, RENAME_MS apart at
+ * least. It compares with the name it last sent, so the bot needn't read the
+ * channel.
+ */
+export async function nameChannel(
+  post: StatusPost,
+  counts: Counts | undefined,
+  fetcher: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<void> {
+  const store = post.store.get(post.store.idFromName(post.channel));
+  const saved = await (await store.fetch("https://status/name")).text();
+  const last = saved ? (JSON.parse(saved) as { name: string; at: number }) : { name: "", at: 0 };
+  const name = channelName(counts);
+  if (name === last.name || now - last.at < RENAME_MS) return;
+  const save = (sent: string) =>
+    store.fetch("https://status/name", {
+      method: "PUT",
+      body: JSON.stringify({ name: sent, at: now }),
+    });
+  // A refused rename waits too, so the time is kept before Discord answers.
+  await save(last.name);
+  const renamed = await fetcher(`${API}/channels/${post.channel}`, {
+    method: "PATCH",
+    headers: { authorization: `Bot ${post.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!renamed.ok) throw new Error(`Renaming the status channel: ${renamed.status}`);
+  await save(name);
+}
+
 /** Edits the channel's status message, posting it first if there's none. */
-export async function postStatus(post: StatusPost, fetcher: typeof fetch = fetch): Promise<void> {
+export async function postStatus(
+  post: StatusPost,
+  counts: Counts | undefined,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
   const store = post.store.get(post.store.idFromName(post.channel));
   const id = await (await store.fetch("https://status/")).text();
   const body = JSON.stringify({
-    embeds: [statusEmbed(await fetchCounts(post.url, fetcher))],
+    embeds: [statusEmbed(counts)],
     components: post.linkButton ? [linkButtonRow] : [],
     allowed_mentions: { parse: [] },
   });
