@@ -46,7 +46,9 @@
  * online word, the unit manager and the lobby hunter class), the net
  * manager's global (`hall-marks.ts`) and the lobby's spawn queue (Hide
  * helmet's `findTownReload`); with online play off, or any of them not found,
- * they're 0 and the blob syncs nothing.
+ * they're 0 and the blob syncs nothing. With them goes a second call of hook
+ * 8, the hall closing for an online quest (`findQuestDeparture`), where the
+ * blob has the quest's hunters wear what the hall drew them in.
  */
 import { decodeObjects } from "../blob/link.js";
 import { HALL_EQUIPMENT_OBJECTS } from "../blob/hall-equipment-object.js";
@@ -58,7 +60,7 @@ import { findPromptHunter } from "./harvest.js";
 import { findTownReload } from "./helmet.js";
 import { netShareObjects } from "./village-ghosts.js";
 import { lobbyNetExterns, ONLINE_OFF } from "./wardrobe.js";
-import { hiLo, imm, jumpTarget, op, rs, rt } from "./mips.js";
+import { functionStart, hiLo, imm, jalsTo, jumpTarget, LB, LBU, op, rs, rt } from "./mips.js";
 
 /** The hunter's point: `lw $x, 0x554($hunter)`, then `lhu $y, 2($x)` and `sltiu $at, $y, n`. */
 const POINT = 0x554;
@@ -136,6 +138,38 @@ export function findHallBoxInit(lobbyTask: LoadedOverlay): LoaderCall | string {
   };
 }
 
+/** The net manager's count of the quest's members, and the town's object's first hunter's MAC. */
+const QUEST_COUNT = 0xbbd;
+const TOWN_MACS = 0x50;
+
+/**
+ * `lobby_task`'s one call of what puts the hall's models into an online
+ * quest's order as it closes (EU 0x09A787A8 calling 0x09A79338, with the
+ * town's object): the only code there that reads the count of the quest's
+ * members. It compares their MACs with the town's. Or why not.
+ */
+export function findQuestDeparture(lobbyTask: LoadedOverlay): LoaderCall | string {
+  const { reader, loadBase } = lobbyTask.ovl;
+  const code = reader.buf;
+  const segment = { offset: 0, vaddr: loadBase, size: code.length & ~3 };
+  const mismatch = "this game's hall closing for a quest doesn't match";
+  const counts: number[] = [];
+  for (let at = 0; at < segment.size; at += 4) {
+    const w = code.readUInt32LE(at);
+    if (op(w) === LBU && imm(w) === QUEST_COUNT) counts.push(loadBase + at);
+  }
+  const start = counts.length === 1 ? functionStart(code, segment, counts[0]!, 0x40) : null;
+  if (start === null) return mismatch;
+  let macs = false;
+  for (let at = counts[0]! - loadBase; at < counts[0]! - loadBase + 0x40; at += 4) {
+    const w = at < segment.size ? code.readUInt32LE(at) : 0;
+    macs ||= op(w) === LB && imm(w) === TOWN_MACS;
+  }
+  const calls = jalsTo(code, segment, start);
+  if (!macs || calls.length !== 1) return mismatch;
+  return { call: calls[0]!, target: start, overlay: lobbyTask, site: "rf_hall_quest_site" };
+}
+
 /** The hook's call and the blob's externs, or why not. */
 export function prepareHallEquipment(
   vanillaEboot: Buffer,
@@ -153,27 +187,32 @@ export function prepareHallEquipment(
 
 /**
  * What the blob needs to sync equipment changed in an online hall: the lobby
- * net (`wardrobe.ts`), the net manager's global and the lobby's spawn queue;
- * or all 0, with why.
+ * net (`wardrobe.ts`), the net manager's global, the lobby's spawn queue and
+ * the call as the hall closes for a quest; or all 0 and no call, with why.
  */
 export function hallSyncExterns(
   game: FeatureContext["game"],
   online: boolean,
-): { externs: Record<string, number>; why?: string } {
+): { externs: Record<string, number>; calls: LoaderCall[]; why?: string } {
+  const calls: LoaderCall[] = [];
   const more = () => {
     const manager = findNetManager(game);
     if (typeof manager === "string") return manager;
     const town = findTownReload(game.lobbyTask);
     if (typeof town === "string") return town;
+    const quest = findQuestDeparture(game.lobbyTask);
+    if (typeof quest === "string") return quest;
+    calls.push(quest);
     return { manager, queue: town.queue };
   };
-  return lobbyNetExterns(game, online, more, (net) => ({
+  const found = lobbyNetExterns(game, online, more, (net) => ({
     rf_hall_sync_on: net.on,
     rf_hall_sync_units: net.units,
     rf_hall_sync_lobby_draw: net.lobby_draw,
     rf_hall_sync_net: net.manager,
     rf_hall_sync_queue: net.queue,
   }));
+  return { ...found, calls: found.why === undefined ? calls : [] };
 }
 
 export const hallEquipmentObjects = () => [
@@ -205,6 +244,7 @@ export const hallEquipment: LoaderFeature = {
     return {
       ...found,
       externs: { ...found.externs, ...sync.externs },
+      calls: [...found.calls, ...sync.calls],
       objects: hallEquipmentObjects(),
       report: hallEquipmentReport(sync.why),
     };

@@ -23,15 +23,6 @@ extern u8 *const rf_hall_box_players[];
 
 static u8 *save; /* from rf_init, which registers the hook once a save is loaded */
 
-static void menu(u8 *arg) {
-  struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->handled || m->site != (u32)rf_hall_box_site) return;
-  u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_hall_box_hunter)(*rf_hall_box_players, save[SAVE_HUNTER]);
-  if (!hunter || *(u16 *)(hunter + UNIT_AREA) != AREA_HALL) return;
-  m->result = (s32)rf_forward(m, m->args[0], 0, m->args[2], m->args[3]);
-  m->handled = 1;
-}
-
 /*
  * Equipment changed in an online hall. The game puts a hunter's record (the
  * players table's, +0x10 to +0x8B) into the net manager's member lists only
@@ -73,11 +64,21 @@ static void menu(u8 *arg) {
  * RETRY_EVERY frames for as long as both are in the hall; it takes the same
  * equipment again without a respawn.
  *
+ * A quest keeps the weapon's model the hall loaded to draw a hunter, and takes
+ * their weapon's class from its list's member, so the two have to agree: dual
+ * blades' class on a hammer's model has no second blade, and the game crashes
+ * drawing it. They can differ as the quest departs: a change heard here waits
+ * for its respawn, and a disc from before 2026.12.23 can say a change its own
+ * members don't have, whose game sends that old member again every second. So
+ * the equipment each hunter's model was loaded with is kept (drawn), and as
+ * the hall closes the quest's members take it (depart()).
+ *
  * Members are told apart by MAC as well as hunter ID: two players from
  * copies of one save share an ID. The local hunter's members are those with
  * the local MAC, a sender's those with the MAC its packet came from.
  * src/patches/hall-equipment.ts gives these when online play is on, or 0.
  */
+extern const u8 rf_hall_quest_site[] __attribute__((weak)); /* the hall closing for an online quest: its call's site */
 extern const u8 rf_hall_sync_on[] __attribute__((weak)); /* 0: nothing said or heard */
 extern u8 *const rf_hall_sync_units[]; /* the unit manager's global */
 extern const u8 rf_hall_sync_lobby_draw[]; /* the lobby hunter class's draw, in its vtable (+0xC) */
@@ -95,6 +96,16 @@ static const u16 member_lists[] = NET_MEMBER_LISTS;
 #define BURST 5     /* frames a change is said in a row */
 
 #define MAC_BYTES 6
+
+/* The quest's own list of members (the last of NET_MEMBER_LISTS), and how many it has (a byte). */
+#define QUEST_LIST 0xbc0
+#define QUEST_COUNT 0xbbd
+/* The town's object: the MAC of each unit's hunter in the hall, 8 bytes apart. */
+#define TOWN_MACS 0x50
+#define TOWN_MAC_BYTES 8
+#define TOWN_HUNTERS 4
+/* What tells a piece: present, its box type and its ID; the rest is its slots and decorations. */
+#define PIECE_KIND 4
 
 /* The equipment's parts, from GEAR: a word, the weapon, then the armour (legs, head, chest, arms, waist). */
 #define G_WEAPON 4
@@ -132,6 +143,13 @@ static u8 burst;   /* frames left of saying a change in a row */
 static u8 answered[PLAYERS_COUNT][PLAYER_ID_BYTES];
 static u8 respawn; /* records (bit n) whose hunter waits to be respawned */
 
+/* The equipment the hall's model of each record's hunter was loaded with. */
+static struct {
+  u8 on;
+  u8 id[PLAYER_ID_BYTES];
+  u8 gear[GEAR_BYTES];
+} drawn[PLAYERS_COUNT];
+
 /* Copies n bytes; whether any changed. */
 static int put(u8 *to, const u8 *from, u32 n) {
   u32 changed = 0;
@@ -151,8 +169,81 @@ static int in_lobby(const u8 *u) {
   return u && *(const u32 *)u == (u32)rf_hall_sync_lobby_draw - LOBBY_CLASS_DRAW;
 }
 
-/* Off line: what was due to be said or redrawn goes. */
-static void forget(void) { respawn = burst = 0; }
+/* The queued request that spawns hunter n, or 0. Only in the lobby: the queue is in its overlay. */
+static u8 *spawning(u32 n) {
+  u8 *queue = *rf_hall_sync_queue;
+  for (u32 k = 0; queue && k < LOBBY_QUEUE_SLOTS; k++) {
+    u8 *request = queue + k * LOBBY_QUEUE_BYTES;
+    if (*(u32 *)(request + LOBBY_QUEUE_TYPE) == LOBBY_SPAWN && *(u32 *)(request + LOBBY_QUEUE_PLAYER) == n)
+      return request;
+  }
+  return 0;
+}
+
+/*
+ * Each frame in the hall, on line or not: what each hunter's model was loaded
+ * with. That's their record, but for one whose respawn waits; a spawn loads
+ * the request's equipment, from its second step on. With no local hunter, as
+ * the hall closes, it stays as it was.
+ */
+static void look(void) {
+  const u8 *me = unit(save[SAVE_HUNTER]);
+  if (!me) return;
+  if (!in_lobby(me)) {
+    respawn = 0; /* a quest */
+    return;
+  }
+  u8 *queue = *rf_hall_sync_queue;
+  for (u32 n = 0; n < PLAYERS_COUNT; n++) {
+    const u8 *from = save + PLAYERS_FIRST + n * PLAYER_BYTES;
+    if (!from[0]) {
+      respawn &= ~(1 << n);
+      drawn[n].on = 0;
+      continue;
+    }
+    const u8 *request = spawning(n);
+    if (request) {
+      if (request != queue || !*(u32 *)(queue + LOBBY_QUEUE_STATE)) continue;
+      from = request + LOBBY_QUEUE_RECORD - LOBBY_RECORD_FROM;
+    } else if (respawn >> n & 1 || !in_lobby(unit(n))) {
+      continue;
+    }
+    put(drawn[n].id, from + PLAYER_ID, PLAYER_ID_BYTES);
+    put(drawn[n].gear, from + GEAR, GEAR_BYTES);
+    drawn[n].on = 1;
+  }
+}
+
+/* A piece of the quest's member as the hall drew it, if it's another. */
+static void redress(u8 *piece, const u8 *was) {
+  if (!rf_same(piece, was, PIECE_KIND)) put(piece, was, EQUIPMENT_BYTES);
+}
+
+/*
+ * The hall closes for an online quest (`town` is its object): the hunters'
+ * models go into the quest's order, and its hunters are then built from its
+ * list. Each other hunter's member there takes the equipment their model was
+ * loaded with. The game finds a member's model by MAC, and so does this.
+ */
+static void depart(const u8 *town) {
+  u8 *net = *rf_hall_sync_net;
+  if (!net) return;
+  const u32 own = save[SAVE_HUNTER];
+  for (u32 m = 0; m < NET_MEMBERS && m < net[QUEST_COUNT]; m++) {
+    u8 *member = net + QUEST_LIST + m * NET_MEMBER_BYTES;
+    u8 *record = member + NET_MEMBER_RECORD;
+    u32 n = 0;
+    while (n < TOWN_HUNTERS && !rf_same(town + TOWN_MACS + n * TOWN_MAC_BYTES, member, MAC_BYTES)) n++;
+    if (n == TOWN_HUNTERS || n == own || !drawn[n].on ||
+        !rf_same(record + PLAYER_ID, drawn[n].id, PLAYER_ID_BYTES))
+      continue;
+    redress(record + GEAR + G_WEAPON, drawn[n].gear + G_WEAPON);
+    for (u32 p = 0; p < PARTS; p++) {
+      const u32 at = G_ARMOUR + p * EQUIPMENT_BYTES;
+      redress(record + GEAR + at, drawn[n].gear + at);
+    }
+  }
+}
 
 /*
  * The equipment into every member with this MAC sent with this hunter ID; how
@@ -221,39 +312,41 @@ static void answer(const u8 *mac, u32 own, const u8 *gear) {
 
 /*
  * A change heard from `mac`. In a quest only the members take it (its
- * hunters are built); between the local hunter's units in the hall (its own
- * respawn) the records do too, and the respawn waits.
+ * hunters are built). With no local hunter it isn't taken or answered, so
+ * it's said again: that's their own respawn in the hall, but also a quest's
+ * load, whose hunters are built from the records with the models the hall
+ * loaded. Nor is it while the sender is being spawned, as the record is what
+ * that loads.
  */
 static void hear(const u8 *mac, const struct gear_packet *in) {
   if (!valid(in->gear)) return;
   const u32 own = save[SAVE_HUNTER];
+  const u8 *me = unit(own);
+  if (!me) return;
+  u32 theirs = 0; /* the records with their hunter ID (bit n) */
+  if (in_lobby(me)) {
+    for (u32 n = 0; n < PLAYERS_COUNT; n++) {
+      const u8 *record = save + PLAYERS_FIRST + n * PLAYER_BYTES;
+      if (n == own || !record[0] || !rf_same(record + PLAYER_ID, in->id, PLAYER_ID_BYTES)) continue;
+      if (spawning(n)) return;
+      theirs |= 1 << n;
+    }
+  }
   int changed = 0;
   if (into_members(mac, in->id, in->gear, &changed)) answer(mac, own, in->gear);
-  const u8 *me = unit(own);
-  if (me && !in_lobby(me)) return;
-  for (u32 n = 0; n < PLAYERS_COUNT; n++) {
-    u8 *record = save + PLAYERS_FIRST + n * PLAYER_BYTES;
-    if (n == own || !record[0] || !rf_same(record + PLAYER_ID, in->id, PLAYER_ID_BYTES)) continue;
-    if (put(record + GEAR, in->gear, GEAR_BYTES)) respawn |= 1 << n;
-  }
+  for (u32 n = 0; n < PLAYERS_COUNT; n++)
+    if (theirs >> n & 1 && put(save + PLAYERS_FIRST + n * PLAYER_BYTES + GEAR, in->gear, GEAR_BYTES))
+      respawn |= 1 << n;
 }
 
 /* Respawns the hunters whose equipment changed, one request a frame while the queue is free. */
 static void redraw(void) {
   u8 *queue = *rf_hall_sync_queue;
   const u8 *me = unit(save[SAVE_HUNTER]);
-  if (!respawn || !me) return; /* nothing, or the local hunter between units: later */
-  if (!in_lobby(me)) {
-    respawn = 0; /* a quest */
-    return;
-  }
+  if (!respawn || !in_lobby(me)) return; /* nothing, or the local hunter between units: later */
   for (u32 n = 0; n < PLAYERS_COUNT; n++) {
     if (!(respawn >> n & 1)) continue;
-    u8 *record = save + PLAYERS_FIRST + n * PLAYER_BYTES;
-    if (!record[0]) {
-      respawn &= ~(1 << n);
-      continue;
-    }
+    const u8 *record = save + PLAYERS_FIRST + n * PLAYER_BYTES;
     if (!in_lobby(unit(n))) continue; /* between units: later */
     if (!queue || *(u32 *)(queue + LOBBY_QUEUE_TYPE)) return;
     for (u32 b = LOBBY_RECORD_FROM; b < LOBBY_RECORD_TO; b += 4)
@@ -267,8 +360,10 @@ static void redraw(void) {
 
 static void gear_online(u8 *ctrl) {
   (void)ctrl;
-  if (!save || !rf_net_up() || !rf_net_ready(&seen)) {
-    forget();
+  if (!save) return;
+  look();
+  if (!rf_net_up() || !rf_net_ready(&seen)) {
+    burst = 0; /* off line, or the socket opens again: a respawn still waits */
     return;
   }
   gear_frames++;
@@ -299,6 +394,17 @@ static void gear_online(u8 *ctrl) {
     else if (in->magic == ACK_MAGIC) heard_answer(in);
   }
   redraw();
+}
+
+static void menu(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled) return;
+  if (rf_hall_sync_on && m->site == (u32)rf_hall_quest_site) depart((const u8 *)m->args[0]); /* the game's call goes on */
+  if (m->site != (u32)rf_hall_box_site) return;
+  u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_hall_box_hunter)(*rf_hall_box_players, save[SAVE_HUNTER]);
+  if (!hunter || *(u16 *)(hunter + UNIT_AREA) != AREA_HALL) return;
+  m->result = (s32)rf_forward(m, m->args[0], 0, m->args[2], m->args[3]);
+  m->handled = 1;
 }
 
 void rf_hall_equipment_init(u32 reason, u8 *s) {
