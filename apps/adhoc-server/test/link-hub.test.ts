@@ -5,10 +5,13 @@ import { NONE, PING, PINGS, PINGS_PER_SECOND, PING_SIZE, STALE_MS } from "../src
 import { FULL, SOUL, SOUL_SIZE, SOUL_STATE, SOUL_VERSION, Souls } from "../src/souls.js";
 import {
   INIT_PDP,
+  NICKNAME_LEN,
   OPCODE_CHAT,
   OPCODE_CONNECT,
+  OPCODE_DISCONNECT,
   OPCODE_LOGIN,
   BEACON_BSSID,
+  fieldText,
 } from "../src/protocol.js";
 import { siphash24 } from "../src/siphash.js";
 import { CLEARED, HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
@@ -54,6 +57,7 @@ import {
   HELLO,
   PROOF,
   CHALLENGE,
+  FALLBACK_NAME,
   FORGET,
   ENTER,
   ID_LEN,
@@ -1353,4 +1357,112 @@ test("a throw in a timer's callback is caught and counted", () => {
   assert.doesNotThrow(() => timers[0]!());
   assert.equal(hub.totals.errors, 1);
   assert.match(lines[0]!, /^error: Error: log failed/);
+});
+
+function chatIn(text: string): Uint8Array {
+  const out = new Uint8Array(65);
+  out[0] = OPCODE_CHAT;
+  out.set(new TextEncoder().encode(text).subarray(0, 63), 1);
+  return out;
+}
+
+function chatTextOf(packet: Uint8Array): { sender: string; text: string } {
+  assert.equal(packet[0], OPCODE_CHAT);
+  assert.equal(packet.length, 1 + 64 + NICKNAME_LEN);
+  return {
+    sender: fieldText(packet, 65, NICKNAME_LEN),
+    text: fieldText(packet, 1, 64),
+  };
+}
+
+test("chat: linked hunters show their Discord name in brackets across groups, unlinked hunters do not", () => {
+  const { store, linker, hub } = wired();
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put(row(h1, key1, "Alice"));
+  const a = player(hub, 1, "POKKE");
+  const b = player(hub, 2, "POKKE");
+  a.ctl.take();
+  b.ctl.take();
+
+  // Before proving, P1 chats without brackets.
+  hub.data(a.ctl, chatIn("before"));
+  assert.deepEqual(chatTextOf(b.ctl.take()), { sender: "P1", text: "before" });
+
+  // Once proven in POKKE, P1 gets [Alice]; unlinked P2 stays plain.
+  prove(hub, a.po, mac(1), h1, key1);
+  hub.data(a.ctl, chatIn("in village"));
+  assert.deepEqual(chatTextOf(b.ctl.take()), { sender: "P1", text: "[Alice] in village" });
+  hub.data(b.ctl, chatIn("hi"));
+  assert.deepEqual(chatTextOf(a.ctl.take()), { sender: "P2", text: "hi" });
+
+  // Moving to a Gathering Hall keeps the proven hunter and the brackets.
+  hub.data(a.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  hub.data(a.ctl, connect("MHP2Q000"));
+  hub.data(b.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  hub.data(b.ctl, connect("MHP2Q000"));
+  a.ctl.take();
+  b.ctl.take();
+  hub.data(a.ctl, chatIn("in hall"));
+  assert.deepEqual(chatTextOf(b.ctl.take()), { sender: "P1", text: "[Alice] in hall" });
+
+  // Unlinking while online drops the brackets at once.
+  assert.equal(linker.unlink("1", h1), true);
+  hub.data(a.ctl, chatIn("unlinked"));
+  assert.deepEqual(chatTextOf(b.ctl.take()), { sender: "P1", text: "unlinked" });
+});
+
+test("chat: linking or relinking in-session updates the bracketed Discord name", () => {
+  const { linker, hub } = wired();
+  const a = player(hub, 1, "POKKE");
+  const b = player(hub, 2, "POKKE");
+  a.ctl.take();
+  b.ctl.take();
+
+  const first = linker.start("1", "Alice", "tok1")!;
+  hub.data(
+    a.po,
+    pdp(BEACON_BSSID, LINK_PORT, enter(first.buttons, new Uint8Array(ID_LEN), "Save")),
+  );
+  hub.data(a.ctl, chatIn("linked"));
+  assert.deepEqual(chatTextOf(b.ctl.take()), { sender: "P1", text: "[Alice] linked" });
+
+  const second = linker.start("2", "Bob", "tok2")!;
+  hub.data(
+    a.po,
+    pdp(BEACON_BSSID, LINK_PORT, enter(second.buttons, bytesOf("20".repeat(16)), "Save")),
+  );
+  hub.data(a.ctl, chatIn("moved"));
+  assert.deepEqual(chatTextOf(b.ctl.take()), { sender: "P1", text: "[Bob] moved" });
+});
+
+test("chat: fallback Discord name is not shown in brackets, and long UTF-8 messages truncate cleanly", () => {
+  const { store, hub } = wired();
+  const hFallback = "f1".repeat(16);
+  const hLong = "e1".repeat(16);
+  const key = Uint8Array.from({ length: 16 }, (_, k) => k + 3);
+  store.put(row(hFallback, key, FALLBACK_NAME));
+  store.put(row(hLong, key, "Alice"));
+
+  const fallback = player(hub, 1, "POKKE");
+  const observer = player(hub, 2, "POKKE");
+  prove(hub, fallback.po, mac(1), hFallback, key);
+  observer.ctl.take();
+  hub.data(fallback.ctl, chatIn("hello"));
+  assert.deepEqual(chatTextOf(observer.ctl.take()), { sender: "P1", text: "hello" });
+
+  // 54 ASCII bytes + "é" (2 bytes) = 56 bytes; with "[Alice] " (8 bytes) = 64 > 63,
+  // so "é" must be dropped whole rather than leaving an invalid half-character.
+  const longText = "A".repeat(54) + "é";
+  const a = player(hub, 3, "POKKE");
+  prove(hub, a.po, mac(3), hLong, key);
+  observer.ctl.take();
+
+  hub.data(a.ctl, chatIn(longText));
+  const got = observer.ctl.take();
+  assert.equal(got[64], 0);
+  const { sender, text } = chatTextOf(got);
+  assert.equal(sender, "P3");
+  assert.equal(text, "[Alice] " + "A".repeat(54));
+  assert.ok(!text.includes("\ufffd"));
 });

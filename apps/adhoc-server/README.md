@@ -119,7 +119,9 @@ can stand in for them. On top:
   challenge, and a proof for an older one, or one the server never sent
   (a restart lost it), gets no answer, so the next HELLO tries again. When two
   logins on one MAC prove different hunters, both hear that their PPSSPPs
-  share a MAC. A game sends its entered buttons again every 2 s until it's
+  share a MAC. In PPSSPP's network chat, a proven hunter's messages carry
+  their Discord name in brackets (`[<discord>] <message>`, since PPSSPP cuts
+  the chat nickname to 8 bytes). A game sends its entered buttons again every 2 s until it's
   answered: the same player entering a sequence that linked it, while the
   sequence's 10 minutes last and the link stands, is sent the same LINKED
   again, and the same wrong sequence again within `RESENT_MS` (15 s) the same
