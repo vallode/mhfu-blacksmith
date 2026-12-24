@@ -20,7 +20,7 @@ of view, camera distance and tilt, starting tilt, through walls, target camera
 and its mark, photo mode),
 Hunter (helmet, silhouette, left-handed), Sound (music and effects volume),
 Accessibility (light sensitivity,
-color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord). The
+color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord, Share Hunt Stats). The
 row under the title bar names the tab, which of how many it is, and L and R
 either side: L and R turn the tabs, round, skipping any with nothing in it,
 and keep the cursor on the same line (or the tab's last). Up and down pick a

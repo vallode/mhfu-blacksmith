@@ -14,7 +14,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLES = [
   ["hunt-stats.c", "hunt-log.c"],
   ["weapon-history.c", "weapon-rite.c", "weapon-boon.c"],
-  ["village-ghosts.c", "link.c", "ppsspp-setup.c", "release-notice.c", "ghost-gear.c"],
+  [
+    "village-ghosts.c",
+    "link.c",
+    "hunt-share.c",
+    "ppsspp-setup.c",
+    "release-notice.c",
+    "ghost-gear.c",
+  ],
 ];
 
 /** Objects only the tests link, written to test/: name: [sources, extra flags]. */
@@ -22,8 +29,8 @@ const TEST_BLOBS = {
   "link-test": [["link-test.c"]],
   // release-notice.c alone, which the village ghosts' object links in, for test/intro.test.ts.
   "release-notice-test": [["release-notice.c"]],
-  // link.c alone, likewise, for test/discord-link.test.ts.
-  "discord-link-test": [["link.c"]],
+  // link.c and hunt-share.c alone, likewise, for test/discord-link.test.ts.
+  "discord-link-test": [["link.c", "hunt-share.c"]],
   // ppsspp-setup.c alone, likewise, for test/ppsspp-setup.test.ts.
   "ppsspp-setup-test": [["ppsspp-setup.c"]],
   demo: [["test/demo.c"]],

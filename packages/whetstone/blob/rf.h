@@ -300,6 +300,12 @@ struct rf_save_data {
   u16 wardrobe_weapons[RF_WARDROBE_LOOKS];
   /* Buff timers (buff-timers.c): off 0 + 1 or on 1 + 1, so 1 off and 2 on; 0 for the disc's */
   u8 buff_timers;
+  /*
+   * Sharing hunts (hunt-share.c): 1 while the player has it on, 0 off, which it is until then;
+   * and the number of the last hunt that's done with: sent, or from before it was turned on
+   */
+  u8 share_hunts;
+  u32 hunts_shared;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -436,6 +442,8 @@ RF_SAVE_AT(early_tigrex, 3722);
 RF_SAVE_AT(signal_bars, 3723);
 RF_SAVE_AT(wardrobe_weapons, 3724);
 RF_SAVE_AT(buff_timers, 3740);
+RF_SAVE_AT(share_hunts, 3741);
+RF_SAVE_AT(hunts_shared, 3744);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
