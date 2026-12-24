@@ -235,6 +235,8 @@ const ENCODER = new TextEncoder();
  */
 const PTP_CONNECT_LIMIT_MS = 5000;
 const PTP_CONNECT_RETRY_MS = 250;
+/** A player's PTP failures are logged at most this often: a game may try again and again. */
+const PTP_LOG_MS = 5000;
 /** A relay socket has this long to send its init (aemu_postoffice: `session_init_time_limit_ms`). */
 const INIT_LIMIT_MS = 5000;
 /**
@@ -422,6 +424,10 @@ class Conn {
   openedAt = 0;
   /** Relay sockets its player opened while it was logged in, for the log. */
   relaySockets = 0;
+  /** On a login: its player's PPSSPP port offset as last read, kept while no PDP socket is open (ports.ts). */
+  offset?: number;
+  /** On a login: when a PTP failure of its player's was last logged (Hub.logPtp). */
+  ptpLoggedAt?: number;
   /** Its scans, and when it last asked for one, for the log. */
   scans = 0;
   scanAt = 0;
@@ -1190,13 +1196,15 @@ export class Hub {
   /** A relay socket's player's port offset again, from the PDP sockets it has open now. */
   private reoffset(conn: Conn): void {
     const ports = this.pdps.get(conn.macNum);
-    const offset = ports ? offsetOf(ports.keys()) : undefined;
-    if (offset === this.offsets.get(conn.macNum)) return;
+    const before = this.offsets.get(conn.macNum);
+    const login = this.users.get(conn.mac!);
+    const offset = ports ? offsetOf(ports.keys(), login?.offset ?? before) : undefined;
+    if (login && offset !== undefined) login.offset = offset;
+    if (offset === before) return;
     if (offset === undefined) this.offsets.delete(conn.macNum);
     else {
       this.offsets.set(conn.macNum, offset);
-      const ctl = this.users.get(conn.mac!);
-      if (ctl) this.options.log?.(`offset ${who(ctl)}: PPSSPP port offset ${offset}`);
+      if (login) this.options.log?.(`offset ${who(login)}: PPSSPP port offset ${offset}`);
     }
   }
 
@@ -1787,8 +1795,9 @@ export class Hub {
   /**
    * A control connection's end, with what it got to (a player who never
    * joins a group, or never opens a relay socket, can't be seen); a relay
-   * socket's only when it ends before its init is through. Others (a PDP
-   * socket replaced, a PTP connection closing) are everyday.
+   * socket's only when it ends before its init is through, or was a PTP
+   * connection that failed (logPtp). Others (a PDP socket replaced, a PTP
+   * connection closing) are everyday.
    */
   private logDrop(conn: Conn, reason: string): void {
     if (conn.kind === "ctl" && conn.mac) this.totals.logouts++;
@@ -1799,6 +1808,7 @@ export class Hub {
         log(
           `relay from ${conn.addr ?? "?"} (MAC ${conn.mac ?? conn.waitingFor ?? "?"}) dropped: ${reason}`,
         );
+      else this.logPtp(conn, reason);
       return;
     }
     const seconds = Math.round((this.now() - conn.openedAt) / 1000);
@@ -1810,6 +1820,33 @@ export class Hub {
       `logout ${who(conn)} after ${seconds} s: ${reason}; ` +
         `group ${this.whereabouts(conn)}, relay sockets ${conn.relaySockets}, ` +
         `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
+    );
+  }
+
+  /**
+   * A PTP connection that never got through, or broke. The game holds a party together over
+   * these, so the end of one is what its players see as a communication error.
+   */
+  private logPtp(conn: Conn, reason: string): void {
+    const failed = conn.mode === "connect";
+    // Either end closing an open one is how they all end; "peer closed" is the other's end again.
+    const broke =
+      conn.mode === "ptp" && reason !== "closed by the player" && reason !== "peer closed";
+    if (!failed && !broke) return;
+    const login = this.users.get(conn.mac!);
+    const now = this.now();
+    if (login) {
+      if (login.ptpLoggedAt !== undefined && now - login.ptpLoggedAt < PTP_LOG_MS) return;
+      login.ptpLoggedAt = now;
+    }
+    const other = this.users.get(conn.dmac!);
+    const ends =
+      `${login ? who(login) : `${conn.mac} (not logged in)`} port ${conn.port} to ` +
+      `${other ? who(other) : `${conn.dmac} (not logged in)`} port ${conn.dport}`;
+    this.options.log?.(
+      failed
+        ? `ptp ${ends} failed after ${now - (conn.connectAt ?? now)} ms: ${reason}`
+        : `ptp ${ends} broke: ${reason}`,
     );
   }
 
