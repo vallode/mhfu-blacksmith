@@ -591,6 +591,13 @@ __attribute__((weak)) s32 rf_endless_spent(void);
  */
 __attribute__((weak)) s32 rf_pact_spent(void);
 /*
+ * pact.c, when it's in the blob (weak: 0 otherwise): whether the Hunter's
+ * Pact window is open or about to open on this quest (settling, pending,
+ * open, or showing the sealed cards), so Sighting's 10 seconds wait until
+ * the hunter is done choosing even when the game isn't paused.
+ */
+__attribute__((weak)) u32 rf_pact_open(void);
+/*
  * Rewards added after the roll, `n` {u16 item, u16 amount} pairs tagged
  * `category`: into the reward box's free slots, and past its 32 into the
  * bigger grid. In every blob with the Guild perks, endless hunts or not. A

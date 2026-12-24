@@ -137,7 +137,8 @@ Notables are larger seals, keystones larger still. A perk that isn't in
 yet shows "Not in yet" and can't be bought; every perk is in now. The rest:
 
 The Bestiary: a monster's Sighting puts its icon on the map, in any area, for
-the quest's first 10 seconds, as Psychoserum would, and Tracks for the whole
+the quest's first 10 seconds (after the Hunter's Pact window closes, even online
+when the game isn't paused), as Psychoserum would, and Tracks for the whole
 quest. Its
 Captor pulses its map icon when it can be captured, exactly when Capture
 Guru would. Its Nerve keeps its roars, wind pressure and tremors from
