@@ -96,7 +96,7 @@ import {
   v1ToState,
 } from "./ghost.js";
 import type { Days, Online } from "./days.js";
-import { type Linker } from "./link.js";
+import { FALLBACK_NAME, type Linker } from "./link.js";
 import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import { isReleaseAsk, type Releases } from "./releases.js";
@@ -227,6 +227,7 @@ interface Group {
 }
 
 const EMPTY = new Uint8Array(0);
+const ENCODER = new TextEncoder();
 /**
  * A PTP connect has this long, from its init, to find a listener and be
  * accepted; aemu_postoffice's default (`connect_time_limit_ms`), checked
@@ -340,7 +341,33 @@ const RELAY_HELP_EVERY_MS = 60 * 60 * 1000;
 /** A chat message's 64 bytes: the text, cut at 63, then NULs. */
 function chatText(text: string): Uint8Array {
   const out = new Uint8Array(64);
-  out.set(new TextEncoder().encode(text).subarray(0, 63));
+  out.set(ENCODER.encode(text).subarray(0, 63));
+  return out;
+}
+
+/** Longest UTF-8-valid prefix of `bytes` within `maxBytes`. */
+function utf8Prefix(bytes: Uint8Array, maxBytes: number): Uint8Array {
+  if (bytes.length <= maxBytes) return bytes;
+  let len = maxBytes;
+  while (len > 0 && (bytes[len]! & 0xc0) === 0x80) len--;
+  return bytes.subarray(0, len);
+}
+
+/** Formats `[<tag>] <raw>` into a 64-byte NUL-terminated chat message, keeping `[<tag>] ` intact. */
+function taggedChatMessage(raw: Uint8Array, tag: string): Uint8Array {
+  const out = new Uint8Array(64);
+  const prefix = ENCODER.encode(`[${tag}] `);
+  const max = 63;
+  if (prefix.length >= max) {
+    const inner = utf8Prefix(ENCODER.encode(tag), max - 2);
+    out[0] = 0x5b; // '['
+    out.set(inner, 1);
+    out[1 + inner.length] = 0x5d; // ']'
+    return out;
+  }
+  const kept = utf8Prefix(raw, max - prefix.length);
+  out.set(prefix);
+  out.set(kept, prefix.length);
   return out;
 }
 
@@ -817,10 +844,9 @@ export class Hub {
             conn.chatTokens--;
             if (!conn.group) break;
             // The text ends at its first NUL (the rest is zeroed) or at 63 bytes.
-            const message = new Uint8Array(64);
             const text = packet.subarray(1, 64);
             const end = text.indexOf(0);
-            message.set(end < 0 ? text : text.subarray(0, end));
+            const message = this.chatMessage(conn, end < 0 ? text : text.subarray(0, end));
             for (const peer of conn.group.members) {
               if (peer !== conn) this.queue(peer, chatPacket(message, conn.name!));
             }
@@ -828,6 +854,15 @@ export class Hub {
           break;
       }
     }
+  }
+
+  /** Chat payload for `conn`: `[<discord>] <text>` when proven and named, else `<text>`. */
+  private chatMessage(conn: Conn, raw: Uint8Array): Uint8Array {
+    const discord = conn.hunter ? this.options.linker?.discordName(conn.hunter) : undefined;
+    if (discord && discord !== FALLBACK_NAME) return taggedChatMessage(raw, discord);
+    const out = new Uint8Array(64);
+    out.set(raw);
+    return out;
   }
 
   private login(conn: Conn, mac: string, name: Uint8Array, product: string): void {

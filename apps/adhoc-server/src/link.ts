@@ -226,6 +226,9 @@ export interface LinkerOptions {
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const isZero = (bytes: Uint8Array) => bytes.every((b) => b === 0);
 
+/** Used when a Discord name has no ASCII characters the game's font can print. */
+export const FALLBACK_NAME = "your account";
+
 /** A Discord name as the game's font can print it: ASCII, at most 31 characters. */
 export function printableName(name: string): string {
   const ascii = name
@@ -235,7 +238,7 @@ export function printableName(name: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, DISCORD_NAME_LEN - 1);
-  return ascii || "your account";
+  return ascii || FALLBACK_NAME;
 }
 
 /** The save's hunter name in a packet: UTF-16 up to its first 0. */
@@ -405,6 +408,11 @@ export class Linker {
   /** The account's hunters. */
   hunters(discordId: string): HunterRow[] {
     return this.store.byDiscord(discordId);
+  }
+
+  /** The Discord name a hunter was linked under, if still linked. */
+  discordName(id: string): string | undefined {
+    return this.store.get(id)?.discordName;
   }
 
   /** Unlinks one of the account's hunters; false if it isn't theirs. */
