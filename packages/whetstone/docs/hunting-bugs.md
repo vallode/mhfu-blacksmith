@@ -50,6 +50,32 @@ server going online, offline and dropping.
 It never leaves 127.0.0.1, and packets keep the wall clock's time, so its
 failures can't be replayed exactly.
 
+## Parties
+
+`party/` is for what hunters see of each other. Four go online on one local
+server and do what a test in `party/tests.ts` says, through the game's own
+menus:
+
+    pnpm --filter whetstone hunt party layered-armor
+    pnpm --filter whetstone hunt party gear --seed 2
+    pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
+
+A test takes about four minutes. After each part it checks that all four games
+draw every hunter in what that hunter's own save says (`judge.ts`): the gear in
+the lists the games exchange, the weapon's type, and the model files loaded. It
+works those out from the game's tables, not from the blob, so a mistake in the
+blob shows. A picture of each game is kept when something is wrong, or always
+with `--pictures`.
+
+A test is written in named steps (`member.ts`): `joinHall`, `equip`, `wearLook`,
+`postQuest`. Each waits for what it's after to show in the game's memory, and
+stops the test by name when it never does. Two shortcuts skip what isn't being
+tested: hunters are put in front of desks, and the box and the looks are written
+into the save before the hall.
+
+The judge can't see a model drawn badly from the right file, nor a missing one
+whose files are loaded; look at the pictures for those.
+
 ## Checks
 
 `checks/`, looked at after every step: the emulator crashing or hanging, the
