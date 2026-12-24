@@ -640,8 +640,11 @@ test("a goal on a species whose stat set byte is negative is a small monster's",
   never(q, { goal: em });
 });
 
-/** A quest file whose sets each list `areas` ({ stage, em, n records }), the same area entries `sets` times. */
-function smallFile(areas: { stage: number; em: number; n: number }[], sets = 1): Buffer {
+/** A quest file whose sets each list `areas` ({ stage, em, n records, and another species on its list }), the same area entries `sets` times. */
+function smallFile(
+  areas: { stage: number; em: number; n: number; and?: number }[],
+  sets = 1,
+): Buffer {
   const p = Buffer.alloc(0x1000);
   p.writeUInt32LE(0x100, 0x18);
   for (let k = 0; k < sets; k++) p.writeUInt32LE(0x120, 0x100 + k * 4);
@@ -652,7 +655,7 @@ function smallFile(areas: { stage: number; em: number; n: number }[], sets = 1):
     p.writeUInt32LE(a.stage, at);
     p.writeUInt32LE(preload, at + 8);
     p.writeUInt32LE(rec, at + 12);
-    [a.em, 0xffffffff, 0xffffffff, 0xffffffff].forEach((w, k) =>
+    [a.em, a.and ?? 0xffffffff, 0xffffffff, 0xffffffff].forEach((w, k) =>
       p.writeUInt32LE(w >>> 0, preload + k * 4),
     );
     for (let k = 0; k < a.n; k++, rec += RECORD) smallRecord(a.em).copy(p, rec);
@@ -678,6 +681,18 @@ test("a quest counts once however many of its sets list an area", () => {
     VELOCIPREY,
     "two records over two, a tie, the first quest not counted thrice: the first in order",
   );
+});
+
+test("a donor's species leave room for the one the game loads in its stage", () => {
+  const donorsOf = (area: { stage: number; em: number; n: number; and?: number }) =>
+    (scanInfest([{ map: MAP, payload: smallFile([area]) }]).donors.get(MAP) ?? []).map(
+      (d) => d.species,
+    );
+  const two = { em: VELOCIPREY, and: BULLFANGO, n: 2 };
+  assert.deepEqual(donorsOf({ stage: 5, ...two }), [[VELOCIPREY, BULLFANGO]]);
+  assert.deepEqual(donorsOf({ stage: 148, ...two }), [], "em 10 is loaded there too");
+  assert.deepEqual(donorsOf({ stage: 148, em: VELOCIPREY, n: 2 }), [[VELOCIPREY]]);
+  assert.deepEqual(donorsOf({ stage: 148, em: 10, and: VELOCIPREY, n: 2 }), [[10, VELOCIPREY]]);
 });
 
 test("no Infested without its table or the game's spawn", () => {

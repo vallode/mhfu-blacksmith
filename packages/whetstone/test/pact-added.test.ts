@@ -8,6 +8,7 @@ import {
   RECORD,
   SPECIES,
   smallAreas,
+  speciesLoaded,
   stageRooms,
   tracksOf,
   type AddedMonster,
@@ -164,6 +165,8 @@ interface Smalls {
   records?: number;
   /** The preload lists' offset: 0 or -1 for none. */
   preload?: number;
+  /** The area's stage; STAGE by default. */
+  stage?: number;
 }
 
 /** The small monster sets: offsets at 0x780, the area at 0x790, its preload lists at 0x7b0, its records at 0x7d0; `null`, no sets. */
@@ -172,7 +175,16 @@ function smallMonsters(q: Quest, s: Smalls | null) {
   if (!s) return cpu.setU32(HEADER + 0x18, 0);
   cpu.setU32(HEADER + 0x18, 0x780);
   cpu.load(HEADER + 0x780, [0x790, 0]);
-  cpu.load(HEADER + 0x790, [STAGE, 0, s.preload ?? 0x7b0, s.records ?? 0x7d0, 0, 0, 0, 0]);
+  cpu.load(HEADER + 0x790, [
+    s.stage ?? STAGE,
+    0,
+    s.preload ?? 0x7b0,
+    s.records ?? 0x7d0,
+    0,
+    0,
+    0,
+    0,
+  ]);
   s.groups.forEach((list, g) => {
     cpu.load(
       HEADER + 0x7b0 + g * 16,
@@ -797,6 +809,55 @@ test("stageRooms takes the most the disc's quests load in each stage", () => {
   const bad = file(MAP, [[1]], [[3]]);
   bad.payload.writeUInt32LE(0xfff0, 0x18);
   assert.equal(stageRooms([bad], sizes).size, 0);
+});
+
+test("a species the game loads in a stage of its own counts, once, as one of the area's", () => {
+  const DESERT = 148; // the stage of quest 10212's crash: em 10, whatever the list says
+  const OWN = 10;
+  const VESPOID = 19,
+    HERMITAUR = 66;
+  const room = (kb: number) =>
+    addedQuest(
+      tables(
+        undefined,
+        undefined,
+        undefined,
+        new Map([
+          [STAGE, kb],
+          [DESERT, kb],
+        ]),
+      ),
+    );
+  const at = (stage: number, ...list: number[]) => ({ smalls: { stage, groups: [list] } });
+  const q = room(100_000);
+  neverAdded(q, at(DESERT, VESPOID, HERMITAUR));
+  neverAdded(q, at(DESERT, VESPOID, HERMITAUR, OWN));
+  offering(q, at(STAGE, VESPOID, HERMITAUR));
+  offering(q, at(DESERT, VESPOID));
+  offering(q, at(DESERT, VESPOID, OWN));
+  // Its model takes room too: two tracks (110 each) and two small models (100 each).
+  neverAdded(room(419), at(DESERT, VESPOID));
+  offering(room(420), at(DESERT, VESPOID));
+  offering(room(419), at(STAGE, VESPOID));
+  assert.deepEqual(speciesLoaded(DESERT, [9, 23]), [OWN, 9, 23]);
+  assert.deepEqual(speciesLoaded(DESERT, [9, OWN]), [OWN, 9]);
+  assert.deepEqual(speciesLoaded(STAGE, [9, 23]), [9, 23]);
+});
+
+test("stageRooms counts the species the game loads in a stage of its own", () => {
+  const sizes = Array.from({ length: SPECIES }, (_, em) => ({ model: em * 100, sound: 0 }));
+  const file = (stage: number) => {
+    const p = Buffer.alloc(0x400);
+    p.writeUInt32LE(0x200, 0x18);
+    p.writeUInt32LE(0x210, 0x200);
+    [stage, 0, 0x300, 0x340].forEach((v, k) => p.writeUInt32LE(v, 0x210 + k * 4));
+    [9, 0xffffffff, 0xffffffff, 0xffffffff].forEach((v, k) => p.writeUInt32LE(v, 0x300 + k * 4));
+    p.writeUInt16LE(9, 0x340);
+    p.writeUInt16LE(0xffff, 0x340 + RECORD);
+    return { payload: p, map: MAP, largeMonPtr: 0 };
+  };
+  const rooms = stageRooms([file(148), file(5)], sizes).get(MAP)!;
+  assert.deepEqual([rooms.get(148), rooms.get(5)], [1900, 900]);
 });
 
 test("encodeAdded lays out each map's stages' rooms after its monsters, in KB", () => {
