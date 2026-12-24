@@ -120,7 +120,7 @@ test("the Comrade taken to 0 is the hunter's faint, the game's own, and back fro
   assert.equal(red(q, HUNTER), 0);
   assert.equal(q.cpu.u8(HUNTER + HIT), 2, "a hit waiting, which the step answers with the faint");
   assert.equal(q.cpu.u32(HUNTER + HIT_BY), HUNTER);
-  assert.equal(q.cpu.u16(HUNTER + REACTION), 1);
+  assert.equal(q.cpu.u16(HUNTER + REACTION), 0xe, "one that no weapon blocks");
   // While the hunter is down, nothing is set: the Comrade's own return isn't touched.
   q.cpu.setU8(HUNTER + HIT, 0);
   set(q, COMRADE_UNIT, 130);
