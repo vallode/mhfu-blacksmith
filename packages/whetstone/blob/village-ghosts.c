@@ -1302,6 +1302,12 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
  */
 #define FULL_NEAR 16
 #define INDEX_BUDGET 110000
+/*
+ * With 60 FPS on each list is drawn twice, in a frame half as long again (the
+ * clock is 333 MHz, not 222): fewer whole meshes, so that the far ones stay.
+ */
+#define FULL_NEAR_60 8
+#define INDEX_BUDGET_60 88000
 /* A peer drawn between its packets: on along its way, eased to where it said it was. */
 #define AHEAD_FRAMES 6
 #define SNAP 400.0f
@@ -1693,6 +1699,8 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    * Whole meshes for the nearest, far ones after, while the GE has time. A
    * pose no whole mesh is drawn in is skinned only as far as the far one reaches.
    */
+  const u32 twice = rf_frames60_on && rf_frames60_on();
+  const u32 budget = twice ? INDEX_BUDGET_60 : INDEX_BUDGET, near = twice ? FULL_NEAR_60 : FULL_NEAR;
   u32 indices = 0, used = 0, whole = 0, fars = 0, drawn = 0, worn = 0, gear_words = 0;
   /* The list's room for equipment, past what the bare copies and the state around them take. */
   const u32 fixed = first + (tail_end - tail) + 128 + n * (COPY_WORDS + 8);
@@ -1717,7 +1725,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     const struct look *l = &looks[c->sex];
     if (c->worn) {
       const struct rf_gear_set *set = &sets[c->worn - 1];
-      if (indices + set->indices <= INDEX_BUDGET && gear_words + set->words + COPY_WORDS <= room) {
+      if (indices + set->indices <= budget && gear_words + set->words + COPY_WORDS <= room) {
         worn++;
         c->far = 0;
         indices += set->indices;
@@ -1726,9 +1734,9 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
       }
       c->worn = 0;
     }
-    c->far = drawn >= FULL_NEAR || indices + l->full_indices > INDEX_BUDGET;
+    c->far = drawn >= near || indices + l->full_indices > budget;
     u32 cost = c->far ? l->far_indices : l->full_indices;
-    if (indices + cost > INDEX_BUDGET) break;
+    if (indices + cost > budget) break;
     indices += cost;
     fars += c->far;
     used |= 1u << (c->sex * POSES + c->pose);

@@ -42,7 +42,7 @@ static int chart_room(u32 p) { return p != ROOT && same(perks[p].name, "Chart Ro
 static int chart_area(u32 p) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_AREA_FOREST &&
-         g->what <= CT_AREA_GREAT_FOREST && ends_with(perks[p].name, " Chart");
+         g->what <= CT_AREA_GREAT_FOREST && in_track(p, CHART);
 }
 static int charts_built(u32 p) { return (u32)rf_perks_charts == 1 && (chart_room(p) || chart_area(p)); }
 

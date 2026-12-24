@@ -191,7 +191,7 @@ static s32 surveys_int(u32 a) {
 static int surveys_area(u32 p) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_AREA_FOREST &&
-         g->what <= CT_AREA_GREAT_FOREST && ends_with(perks[p].name, " Survey");
+         g->what <= CT_AREA_GREAT_FOREST && in_track(p, SURVEY);
 }
 /* Whether an owned Survey covers this quest map. */
 static int surveys_owned_map(u32 map) {
@@ -208,7 +208,7 @@ static int surveys_chart(u32 map) {
   for (u32 p = 1; p < PERKS; p++) {
     const gate_t *g = &perks[p].gate[0];
     if (!owned(p) || g->kind != G_MILESTONE || g->what < CT_AREA_FOREST ||
-        g->what > CT_AREA_GREAT_FOREST || !ends_with(perks[p].name, " Chart")) {
+        g->what > CT_AREA_GREAT_FOREST || !in_track(p, CHART)) {
       continue;
     }
     const u8 *ids = surveys_maps[g->what - CT_AREA_FOREST];

@@ -243,24 +243,43 @@ static void bit_set(u32 b, int on) {
 /* A retired place (RETIRED_FIRST, perks-chart.h): kept for old saves' bits, never drawn, owned
  * or sold. */
 static int retired(u32 p) { return p >= RETIRED_FIRST && p < RETIRED_FIRST + RETIRED_PERKS; }
-static int owned(u32 p) {
-  if (retired(p)) return 0;
-  if (at_ease(p)) return data->at_ease;
+/*
+ * Where each perk's bit is in the save data, + 1: its byte times 8 and the bit
+ * in that (little-endian, so a wider field's bits run on through its bytes). 0
+ * for a retired place, and until it's worked out: asking each perk's own group
+ * took 5% of a quest's frame, as the perks are asked for hundreds of times in one.
+ */
+static u16 owned_at[PERKS];
+static u8 owned_known;
+#define SAVE_BITS(field) ((u32)__builtin_offsetof(struct rf_save_data, field) * 8)
+_Static_assert(sizeof(struct rf_save_data) * 8 < 65535, "owned_at holds a bit's place");
+static u32 owned_bit(u32 p) {
+  if (at_ease(p)) return SAVE_BITS(at_ease);
   const s32 u = uncharted_perk(p);
-  if (u >= 0) return (data->uncharted_perks >> u) & 1;
-  if (victory_spoils(p)) return data->victory_spoils;
-  if (mithridatism_perk(p)) return data->mithridatism;
+  if (u >= 0) return SAVE_BITS(uncharted_perks) + (u32)u;
+  if (victory_spoils(p)) return SAVE_BITS(victory_spoils);
+  if (mithridatism_perk(p)) return SAVE_BITS(mithridatism);
   const s32 s = stun_perk(p);
-  if (s >= 0) return (data->stun_perks >> s) & 1;
+  if (s >= 0) return SAVE_BITS(stun_perks) + (u32)s;
   const s32 po = pouch_perk(p);
-  if (po >= 0) return (data->pouch_perks >> po) & 1;
+  if (po >= 0) return SAVE_BITS(pouch_perks) + (u32)po;
   const s32 st = starter_perk(p);
-  if (st >= 0) return (data->starter_perks >> st) & 1;
+  if (st >= 0) return SAVE_BITS(starter_perks) + (u32)st;
   const s32 k = poogie_perk(p);
-  if (k >= 0) return (data->poogie_perks >> k) & 1;
+  if (k >= 0) return SAVE_BITS(poogie_perks) + (u32)k;
   const s32 f = felyne_perk(p);
-  if (f >= 0) return (data->felyne_perks >> f) & 1;
-  return p == ROOT || bit_get(perk_bit[p]);
+  if (f >= 0) return SAVE_BITS(felyne_perks) + (u32)f;
+  const u32 b = perk_bit[p];
+  return b < 256 ? SAVE_BITS(perks) + b : SAVE_BITS(perks_more) + b - 256;
+}
+static int owned(u32 p) {
+  if (!owned_known) {
+    for (u32 q = 0; q < PERKS; q++) owned_at[q] = retired(q) ? 0 : (u16)(owned_bit(q) + 1);
+    owned_known = 1;
+  }
+  if (!owned_at[p]) return 0;
+  const u32 b = owned_at[p] - 1u;
+  return p == ROOT || ((((const u8 *)data)[b >> 3] >> (b & 7)) & 1);
 }
 static void set_owned(u32 p, int on) {
   if (retired(p)) return;
@@ -324,11 +343,32 @@ static int ends_with(const char *s, const char *tail) {
   }
   return 1;
 }
+/*
+ * What a track's perks' names end with. Which end with which is worked out
+ * once: comparing the names took 4% of a quest's frame.
+ */
+enum { NERVE, SIGHTING, TRACKS, CAPTOR, VITALS, FORTUNE, HOARD, TROPHY, CHART, SURVEY, NATIVE, LORE, TRACKED };
+static const char *const track_names[TRACKED] = {" Nerve",   " Sighting", " Tracks", " Captor",
+                                                 " Vitals",  " Fortune",  " Hoard",  " Trophy",
+                                                 " Chart",   " Survey",   " Native", " Lore"};
+static u16 tracks[PERKS]; /* a bit per track_names */
+static u8 tracks_known;
+static int in_track(u32 p, u32 track) {
+  if (!tracks_known) {
+    for (u32 q = 0; q < PERKS; q++) {
+      for (u32 t = 0; t < TRACKED; t++) {
+        if (ends_with(perks[q].name, track_names[t])) tracks[q] |= (u16)(1u << t);
+      }
+    }
+    tracks_known = 1;
+  }
+  return (tracks[p] >> track) & 1;
+}
 /* A Nerve perk: its monster's hunt counter, its name; built now. */
 static int nerve(u32 p) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
-         g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
+         g->what <= CT_HUNT_UKANLOS && in_track(p, NERVE);
 }
 static int charts_built(u32 p);
 static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */

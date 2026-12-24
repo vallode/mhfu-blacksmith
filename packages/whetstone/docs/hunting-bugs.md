@@ -94,6 +94,26 @@ What they can't see: anything wrong only on screen, on a real PSP, on a disc
 other than EU, or in PPSSPP builds before October 2026, which write jump words
 over the game's code.
 
+## Where the time goes
+
+`profile` stops the game thousands of times in a few seconds of a scene and
+adds up what it was running, by function and by feature, with what its display
+list costs:
+
+    pnpm --filter whetstone exec tsx scripts/hunt/profile.ts <prepared folder> ghosts24
+    pnpm --filter whetstone exec tsx scripts/hunt/profile.ts <prepared folder> numbers-10208 --no-60
+    pnpm --filter whetstone exec tsx scripts/hunt/profile.ts <prepared folder> fight-10501 --clock 222
+
+The scenes are in `profile-scenes.ts`: the village, made-up ghosts in it, and a
+fight on a village quest, with sixteen damage numbers up or none. Finding a
+quest's monster takes about a minute the first time and is kept as a savestate
+in the prepared folder. Compare two builds by preparing each. What it found is
+in [Frame rate](frame-rate.md#what-a-frame-costs).
+
+It measures the PSP PPSSPP makes: below 30 game frames a second every device
+slows down. It can't tell what a frame costs the device itself; the draw
+batches and the JIT's recompiles are the nearest it has.
+
 ## Every night
 
     pnpm --filter whetstone hunt:install install --at 03:30

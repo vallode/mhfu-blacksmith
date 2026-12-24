@@ -214,7 +214,8 @@ which checked that the blob was there:
 | randomfu, every option on  | 265           | 86  |
 
 The 86 are the loader's, whatever the options: a hook costs the cave nothing,
-so 190 words are free.
+so 190 words are free. 60 FPS takes 6 more for the clock call it adds to the
+game's imports (`src/patches/power-clock.ts`), which leaves 184.
 
 ### Freed rooms
 

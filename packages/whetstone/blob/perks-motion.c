@@ -151,7 +151,7 @@ static u32 motion_cover(u32 species) {
     const gate_t *g = &perks[p].gate[0];
     if (g->kind != G_MILESTONE || g->what < CT_HUNT_BULLDROME || g->what > CT_HUNT_UKANLOS)
       continue;
-    if (ends_with(perks[p].name, " Lore") && motion_row_has(hunt_species[g->what], species) &&
+    if (in_track(p, LORE) && motion_row_has(hunt_species[g->what], species) &&
         speedup < MOTION_LORE)
       speedup = MOTION_LORE;
   }
@@ -295,7 +295,7 @@ static int motion_built(u32 p) {
   if (motion_same(perks[p].name, "Sprinter"))
     return (u32)rf_perks_motion_run != 0;
   if (motion_same(perks[p].name, "Quick Sheathe")) return (u32)rf_perks_motion_camera != 0;
-  if (!ends_with(perks[p].name, " Lore")) return 0;
+  if (!in_track(p, LORE)) return 0;
   const gate_t *g = &perks[p].gate[0];
   return g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME && g->what <= CT_HUNT_UKANLOS;
 }

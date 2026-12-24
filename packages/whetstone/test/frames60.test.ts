@@ -29,6 +29,7 @@ const WAIT = SWAP + 18 * 4;
 const ICACHE = 0x0890e078;
 const DELAY = 0x0890df48;
 const FLUSH = 0x0890e070;
+const CLOCK = 0x08901ba0;
 /** The system dialogs' status calls: the connect's, a message's, the keyboard's. */
 const DIALOGS = [0x0890e380, 0x0890e3b0, 0x0890e3d0];
 const GFX = 0x08a8c500;
@@ -108,6 +109,7 @@ function world(
       rf_last_played_select: SELECT_AT,
       ...(o.photo && { rf_photo_looking: LOOKING }),
       sceGeListEnQueue: QUEUE,
+      scePowerSetClockFrequency: CLOCK,
       sceKernelDelayThread: DELAY,
       sceKernelDcacheWritebackAll: FLUSH,
       sceKernelIcacheInvalidateAll: ICACHE,
@@ -204,6 +206,13 @@ function world(
     return 0;
   });
   cpu.native.set(FLUSH, () => 0);
+  /** The clocks asked for, in turn: the CPU's and the bus's. */
+  const clocks: string[] = [];
+  cpu.native.set(CLOCK, (c) => {
+    assert.equal(c.reg[4], c.reg[5], "the PLL is the CPU's");
+    clocks.push(`${c.reg[5]}/${c.reg[6]}`);
+    return 0;
+  });
   cpu.native.set(LOOKING, () => (looking ? 1 : 0));
   DIALOGS.forEach((at, k) => cpu.native.set(at, () => statuses[k]!));
   g.init(o.reason ?? 0, SAVE);
@@ -339,6 +348,11 @@ function world(
     waits,
     writeWorld,
     flushes: () => flushes,
+    clocks,
+    /** The setting as the player switches it in game. */
+    choose: (on: boolean) => {
+      cpu.setU8(saved("frames60", SAVE), on ? 2 : 1);
+    },
     /** Whether photo mode's look is to take the other framebuffer than the game's own. */
     flip: () => cpu.call(blob.symbols.get("rf_frames60_flip")!, []),
     /** Photo mode draws a look over the frame, or stops. */
@@ -380,6 +394,32 @@ test("a frame is drawn halfway between two of the game's, and shown a vblank bef
   w.frame([hunter(40)], { watch: 0 });
   assert.deepEqual(w.shows.slice(4), ["blob 0", "blob 1"]);
   assert.deepEqual(w.drawn.at(-1), { list: head(0), seen: [30, 0, -500] });
+});
+
+test("the clock is raised once while it's on, and put back when it's switched off", () => {
+  const w = world();
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, ["333/166"]);
+  w.choose(false);
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, ["333/166", "222/111"]);
+  w.choose(true);
+  w.frame([hunter(0)]);
+  assert.deepEqual(w.clocks.slice(2), ["333/166"]);
+});
+
+test("the clock is the game's own while it has never been on", () => {
+  const w = world({ on: false });
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, []);
+});
+
+test("a save loaded with it off puts back the clock the last one raised", () => {
+  const first = world();
+  first.frame([hunter(0)]);
+  const w = world({ after: first, on: false });
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, ["222/111"]);
 });
 
 test("a turn goes halfway too", () => {
