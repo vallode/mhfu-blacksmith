@@ -13,7 +13,7 @@
 
 /*
  * What's counted a hunter. Sent between discs in this order, and kept in saves and the file by
- * it: add at the end, and change the packet's magic.
+ * it: add at the end only (other releases take the ones they know).
  */
 enum {
   S_DAMAGE,

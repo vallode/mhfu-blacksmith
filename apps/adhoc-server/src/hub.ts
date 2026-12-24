@@ -406,6 +406,13 @@ class Conn {
   strayLeaves = 0;
   /** In a group with no relay socket for NO_RELAY_MS (Hub.checkRelay), until it opens one. */
   noRelay = false;
+  /**
+   * On a login given its MAC back (Hub.handBack): the addresses of the logins that shared it
+   * and ended. A relay socket from one isn't this player's.
+   */
+  strangers?: Set<string>;
+  /** On a relay socket: it may be an ended login's on its MAC, so it goes once silent (Hub.handBack). */
+  unsure = false;
   /** Its hunter's name, from its hall packets (hall.ts): UTF-16, 8 characters. */
   hallName?: Uint8Array;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
@@ -666,7 +673,7 @@ export class Hub {
   /**
    * Drops what has said nothing for too long: control connections (CTL_IDLE_MS, or
    * CTL_HALL_IDLE_MS in a hall), and relay sockets whose player isn't logged in, held
-   * or left open after their login went (HELD_IDLE_MS). By what came in
+   * left open after their login went, or maybe so (Conn.unsure; HELD_IDLE_MS). By what came in
    * only: a busy group's news to a frozen player isn't a sign of life. And looks for
    * players with no relay (checkRelay). server.ts calls it every second.
    */
@@ -678,7 +685,9 @@ export class Hub {
           ? (conn.group?.hall ?? -1) >= 0
             ? CTL_HALL_IDLE_MS
             : CTL_IDLE_MS
-          : this.held.has(conn) || (conn.mode !== "init" && !this.users.has(conn.mac!))
+          : this.held.has(conn) ||
+              conn.unsure ||
+              (conn.mode !== "init" && !this.users.has(conn.mac!))
             ? HELD_IDLE_MS
             : Infinity;
       const quiet = now - conn.heardAt;
@@ -830,31 +839,43 @@ export class Hub {
     // Made up, 10.x.y.z: never the network's or broadcast address, nor the hub's.
     do conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     while (conn.ip === HUB_IP || (conn.ip & 0xffffff) === 0 || (conn.ip & 0xffffff) === 0xffffff);
-    // A stock server keeps both and warns; the newer login is the one that's reachable.
-    for (const other of this.conns.values())
-      if (other !== conn && other.kind === "ctl" && other.mac === mac && !other.closed)
-        if (this.now() - other.heardAt >= STALE_LOGIN_MS) this.kick(other, "logged in again");
-    const old = this.users.get(mac);
+    // A stock server keeps both and warns; the newer login is the one that's reachable. First,
+    // so an older one that ends here has no MAC to hand back.
     this.users.set(mac, conn);
+    let shared = false;
+    for (const other of this.conns.values()) {
+      if (other === conn || other.kind !== "ctl" || other.mac !== mac) continue;
+      if (this.stale(other)) this.kick(other, "logged in again");
+      else shared = true;
+    }
     this.totals.logins++;
     this.noteLogin(mac);
     this.options.days?.login(mac, fieldText(name, 0, NICKNAME_LEN));
     this.options.log?.(
       `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
-        (old && !old.closed ? " (another login on this MAC is still open: a shared MAC?)" : ""),
+        (shared ? " (another login on this MAC is still open: a shared MAC?)" : ""),
     );
     if (this.options.welcome && WHETSTONE_PRODUCT.test(product))
       this.chatOnce(conn, this.options.welcome, this.welcomed, WELCOME_EVERY_MS);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
+    this.letIn(mac);
+  }
+
+  /** Lets in the relay sockets that wait for this player's login. */
+  private letIn(mac: string): void {
     const waiting = this.waiting.get(mac);
-    if (waiting) {
-      this.waiting.delete(mac);
-      for (const socket of waiting) {
-        socket.waitingFor = undefined;
-        this.unhold(socket);
-        if (!socket.closed) this.po(socket);
-      }
+    if (!waiting) return;
+    this.waiting.delete(mac);
+    for (const socket of waiting) {
+      socket.waitingFor = undefined;
+      this.unhold(socket);
+      if (!socket.closed) this.po(socket);
     }
+  }
+
+  /** Whether a login has said nothing for so long that its PPSSPP is likely gone. */
+  private stale(conn: Conn): boolean {
+    return this.now() - conn.heardAt >= STALE_LOGIN_MS;
   }
 
   private noteLogin(mac: string): void {
@@ -987,7 +1008,9 @@ export class Hub {
       // As the stock relay's strict mode, only a player the control server has logged in; but
       // the stock relay waits for a login that is on its way, and so do we, within the init limit.
       const wanted = macKey(conn.inbuf, 4);
-      if (!this.users.has(wanted)) {
+      // One from a player who shared the MAC and logged out waits for that player's own login.
+      const login = this.users.get(wanted);
+      if (!login || (conn.addr !== undefined && login.strangers?.has(conn.addr))) {
         if (this.held.has(conn)) {
           // Its datagrams reach nobody without a login, nor are they news by the time one comes.
           const kept = withoutDatagrams(conn.inbuf);
@@ -1798,7 +1821,7 @@ export class Hub {
     }
     if (conn.kind === "ctl") {
       this.leave(conn);
-      if (conn.mac && this.users.get(conn.mac) === conn) this.users.delete(conn.mac);
+      if (conn.mac && this.users.get(conn.mac) === conn) this.handBack(conn);
       return;
     }
     const key = `${conn.mac}:${conn.port}`;
@@ -1817,6 +1840,51 @@ export class Hub {
       peer.peer = undefined;
       this.kick(peer, "peer closed");
     }
+  }
+
+  /**
+   * A MAC's newest login ended: the MAC goes back to the newest one still open, if any, one
+   * that's alive before one gone silent. Two PPSSPPs can share a MAC (every second window's
+   * is 00:02:02:02:02:02, every third's 00:03:03:03:03:03), and without this the one still
+   * playing would be let open no more relay sockets: a quest it departs on would never load.
+   *
+   * The ended login's relay sockets aren't the other player's. Those from its address go, and
+   * later ones wait for its own login (Conn.strangers). With both at one address there's no
+   * telling, so those opened since it logged in go once silent (Conn.unsure).
+   */
+  private handBack(ended: Conn): void {
+    const mac = ended.mac!;
+    this.users.delete(mac);
+    const left = this.newestLogin(mac);
+    if (!left) return;
+    this.users.set(mac, left);
+    this.options.log?.(`shared MAC ${who(left)}: back to an older login, from ${left.addr ?? "?"}`);
+    const apart = ended.addr !== undefined && ended.addr !== left.addr;
+    if (apart) {
+      left.strangers = new Set([
+        ...(left.strangers ?? []),
+        ...(ended.strangers ?? []),
+        ended.addr!,
+      ]);
+      left.strangers.delete(left.addr!);
+    }
+    for (const socket of this.conns.values()) {
+      if (socket.kind !== "po" || socket.mac !== mac || socket.addr !== ended.addr) continue;
+      if (apart) this.kick(socket, "its login ended");
+      else if (socket.mode !== "ptp" && socket.openedAt >= ended.openedAt) socket.unsure = true;
+    }
+  }
+
+  /** The newest login open on a MAC that isn't stale, or of only stale ones the last heard. */
+  private newestLogin(mac: string): Conn | undefined {
+    let best: Conn | undefined;
+    // In the order they came.
+    for (const conn of this.conns.values()) {
+      if (conn.kind !== "ctl" || conn.mac !== mac) continue;
+      if (!best || !this.stale(conn) || (this.stale(best) && conn.heardAt >= best.heardAt))
+        best = conn;
+    }
+    return best;
   }
 
   // Handing over to another process (handover.ts).
@@ -1911,6 +1979,15 @@ export class Hub {
           this.awaitAccept(conn, conn.connectAt! + PTP_CONNECT_LIMIT_MS - now);
         else this.awaitListener(conn);
       }
+    }
+    // A release before handBack forgot a player whose MAC another had shared: logged in again
+    // here, and the relay sockets that waited let in. Last, as those start timers of their own.
+    for (const { kind, mac } of conns) {
+      if (kind !== "ctl" || !mac || this.users.has(mac)) continue;
+      const login = this.newestLogin(mac);
+      if (!login) continue;
+      this.users.set(mac, login);
+      this.letIn(mac);
     }
   }
 
