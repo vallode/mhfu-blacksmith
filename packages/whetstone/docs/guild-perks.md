@@ -386,20 +386,20 @@ without the pact has no way to them. Its head, Hunter's Pact, has no gate;
 the rest want pact marks, kept pacts by their weight (easy 1, medium 2,
 hard 3, a jackpot 6), and some jackpots kept too:
 
-| Perk          | Gate                   | Effect                                                   |
-| ------------- | ---------------------- | -------------------------------------------------------- |
-| Hunter's Pact |                        | zenny a pact pays a quarter higher, not a jackpot's      |
-| Lucky Star    | 10 marks               | jackpots one window in 8, not 10                         |
-| Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                 |
-| Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes |
-| Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster           |
-| Heavy Haul    | 10 marks               | an item pact or jackpot gives one more                   |
-| Deep Pockets  | 100 marks              | more quest rewards draw one more                         |
-| Armory        | 200 marks              | pacts pay a weapon or armor piece more often             |
-| Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over        |
-| Second Look   | 10 marks               | □ draws the chosen card again, once a quest              |
-| Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                      |
-| Your Terms    | 500 marks              | R turns a card's reward to another, never equipment      |
+| Perk          | Gate                   | Effect                                                                                          |
+| ------------- | ---------------------- | ----------------------------------------------------------------------------------------------- |
+| Hunter's Pact |                        | zenny a pact pays a quarter higher, not a jackpot's                                             |
+| Lucky Star    | 10 marks               | jackpots one window in 8, not 10                                                                |
+| Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                                                        |
+| Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes                                        |
+| Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster                                                  |
+| Heavy Haul    | 10 marks               | an item pact or jackpot gives one more                                                          |
+| Deep Pockets  | 100 marks              | more quest rewards draw one more                                                                |
+| Armory        | 200 marks              | pacts pay a weapon or armor piece more often                                                    |
+| Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over                                               |
+| Second Look   | 10 marks               | □ draws the chosen card again, once a quest                                                     |
+| Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                                                             |
+| Your Terms    | 500 marks              | R turns a card's reward to another, never equipment; online, only the host's does, for everyone |
 
 Where no other penalty fits the quest, as on a gunner's gathering quest
 (three in all), Second Look draws the card another reward instead.

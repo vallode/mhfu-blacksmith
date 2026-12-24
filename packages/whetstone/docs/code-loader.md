@@ -31,12 +31,12 @@ Addresses are EU / JP (FUC).
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
 reads the blob into it at boot. A blob can be up to 1,920 KB (`BLOB_ROOM`).
-It was 512 KB at first and grew with the features to 1,728 KB, the last nine
+It was 512 KB at first and grew with the features to 1,732 KB, the last ten
 times by a few KB for one fix. On 2026-12-23 two things made room: the
 village ghosts' armor cache left this memory for the game's load arena
 ([Multiplayer](multiplayer.md), "Memory"), and the features only the town has
 went to [the town bank](#the-town-bank) whole. With the defaults the blob is
-1,591,040 bytes on every disc, 375 KB under its room, where it had 1.5 KB.
+1,593,856 bytes on every disc, 363 KB under its room, where it had 1.5 KB.
 
 The memory only grows by the blob's own size. A 1,920 KB blob would end at
 0x09F45500 on EU, inside the free block the [PRX
@@ -109,7 +109,7 @@ its base plus its header's code, data and zeroed sizes (`+0xC`, `+0x10`,
 1,004,736 bytes on EU and US (0x09B23B40 to 0x09C19000), 1,006,272 on JP and
 FUC (0x09B1E7C0 to 0x09C14280). Nothing in the town touches it; a quest's
 overlay loads over it. With the defaults 709,968 bytes of it are used (EU,
-2026-12-23), 295 KB under its room: the village ghosts' meshes, equipment table
+2026-12-23), 287 KB under its room: the village ghosts' meshes, equipment table
 and buffers (about 517 KB), and [the town's features](#features-whole-in-the-bank).
 
 How it's made (`src/blob/link.ts`, `src/patches/town-bank.ts`):

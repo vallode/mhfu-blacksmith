@@ -22,7 +22,7 @@
  * rewards, the window's state) and the hooks; the rest is in the parts it
  * includes, in order: pact-quest.c (reading the quest), pact-offers.c (the
  * cards' draw), pact-goals.c (Deliver more), pact-text.c (the cards' and the
- * details' text), pact-keep.c (sealing, the penalties, the rewards),
+ * details' text), pact-share.c (the host's cards, online), pact-keep.c (sealing, the penalties, the rewards),
  * pact-hunted.c (the monster pacts), pact-cloak.c (Cloaked) and pact-window.c
  * (drawing the window).
  */
@@ -644,6 +644,10 @@ typedef struct {
   u8 penalty;
   u8 reward;
   u16 value; /* draws added, or a pool entry */
+  /* The host's card, online (pact-share.c): it pays these, whatever this hunter's perks would make of it. */
+  u8 hosts;
+  u8 amount;
+  u32 zenny;
 } rf_offer;
 
 /*
@@ -700,6 +704,12 @@ static u8 voted;
 static struct rf_vote *vote;
 static u32 deal;
 static u8 ready;
+static u8 deal_seen;  /* the vote's `dealt` as these cards last took it */
+static u8 deal_wait;  /* frames waited for the host's cards */
+static u8 deal_mine;  /* this host's cards are the party's: the vote had none yet, or it used Your Terms */
+static u32 hud_at;    /* the frame the HUD last showed on */
+/* This hunter decides the vote: it's a voter, and the host (both are NOBODY for a hunter not in the vote). */
+static int hosting(void) { return vote->me != RF_VOTE_NOBODY && vote->me == vote->host; }
 /* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
 #define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3 | NEEDS_OFFLINE)
 _Static_assert((NEEDS_OFFLINE & 0xffffffffull) == 0, "an offline-only bit is one a vote can't carry: 32 and up");
@@ -1038,6 +1048,8 @@ static const struct {
 
 #include "pact-text.c"
 
+#include "pact-share.c"
+
 #include "pact-keep.c"
 
 #include "pact-hunted.c"
@@ -1105,17 +1117,23 @@ static void go_on(void) {
 }
 
 static void draw(u8 *q);
+static void open_window(u8 *q);
 
 /*
  * Online, until the vote opens: then the cards are drawn from its seed and
  * the penalties that fit every hunter on the quest. A vote decided before
  * this hunter saw it open draws them too, and its window seals at once with
- * what was taken. No pacts for anyone, or no word from the server: none here.
+ * what was taken. A guest's wait a little longer, for what the host's cards
+ * pay (DEAL_WAIT), the game stopped with the host's. No pacts for anyone, or no word from the server: none here.
  */
 static void follow_vote(void) {
   const u32 phase = vote->phase;
   if (phase == RF_VOTE_ASKING) return;
   if (phase == RF_VOTE_OPEN || (phase == RF_VOTE_DECIDED && vote->seed)) {
+    if (phase == RF_VOTE_OPEN && vote->host != RF_VOTE_NOBODY && !hosting() && !vote->dealt && deal_wait < DEAL_WAIT) {
+      deal_wait++;
+      return;
+    }
     kinds = vote->kinds;
     deal = vote->seed;
     ready = 0;
@@ -1125,6 +1143,7 @@ static void follow_vote(void) {
     u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
     draw_offers(rf_in_ram_words(hunter) ? hunter : 0);
     dealt();
+    if (vote->dealt) take_hosts();
     state = PENDING;
     return;
   }
@@ -1158,8 +1177,13 @@ static void quest_frame(u8 *q) {
   }
   if (state == VOTING) follow_vote();
   /* The clock waits with the window; online only while the game is stopped, as others may be playing. */
-  if ((state == OPEN || closing) && (!voted || stopped)) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
+  if (stopped || ((state == OPEN || closing) && !voted)) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
   if (state == OPEN && voted && !sealing) {
+    /*
+     * The host's cards, as they change (Your Terms). Decided, the host's own
+     * too: what it changed too late for the server is as the others have it.
+     */
+    if (vote->dealt && (vote->phase == RF_VOTE_DECIDED || (!deal_mine && vote->dealt != deal_seen))) take_hosts();
     /* Decided: what the vote took is taken here too. Lost: nothing is. */
     if (vote->phase == RF_VOTE_DECIDED || vote->phase >= RF_VOTE_NONE) {
       taken = vote->phase == RF_VOTE_DECIDED ? vote->taken : 0;
@@ -1186,8 +1210,15 @@ static void quest_frame(u8 *q) {
   }
   time_seen = t;
   /* The HUD hook opened and drew the window just now; stopped, the game skips that hook. */
+  if (stopped && state == PENDING) open_window(q);
   if (stopped) draw(q);
-  if (state == OPEN && (!voted || party_voting())) stop();
+  /*
+   * The host's window is open while a guest's waits for its cards: the
+   * guest's game stops with it, once its HUD has shown (the fade in is over).
+   */
+  const int waits = state == VOTING && vote->phase == RF_VOTE_OPEN && (stopped || now - hud_at <= 2);
+  if (waits && !stopped) held_time = t;
+  if ((state == OPEN && !voted) || ((state == OPEN || waits) && party_voting())) stop();
   else if (!closing) go_on();
 }
 
@@ -1243,7 +1274,7 @@ static void pad(u8 *ctrl) {
       if (pressed & RF_BUTTON_RIGHT) cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
       sound(SOUND_MOVE);
     }
-    /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
+    /* □ draws the card again (Second Look); R changes its reward (Your Terms; online the host's alone, whose cards are everyone's). */
     if ((pressed & RF_BUTTON_SQUARE) && cursor < OFFERS && redraws) {
       if (from_offers(redraw, cursor)) {
         redraws--;
@@ -1254,8 +1285,9 @@ static void pad(u8 *ctrl) {
         sound(SOUND_REFUSED);
       }
     }
-    if ((pressed & RF_BUTTON_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) {
+    if ((pressed & RF_BUTTON_R) && cursor < OFFERS && has_terms()) {
       if (from_offers(terms, cursor)) {
+        if (voted && hosting()) deal_mine = 1;
         flash_age[cursor] = 0;
         sound(SOUND_MOVE);
       } else {
@@ -1277,12 +1309,14 @@ static void pad(u8 *ctrl) {
         if (!taken) sound(SOUND_CHOOSE); /* a pact's cards make their own as they're sealed */
       }
     }
+    if (voted && !sealing && hosting()) deal_out();
     if (voted && !sealing) rf_vote_cast(taken | (ready ? RF_VOTE_SEALED : 0));
     swallow = 1;
   } else if (closing) {
     if (pressed) closing = 0; /* a press skips the rest of the sealing */
     swallow = 1;
   }
+  if (stopped && state == VOTING) swallow = 1; /* waiting for the host's cards */
   held = buttons;
   /* Held until every button is up, so the one that sealed doesn't reach the hunter. */
   if (swallow && !buttons && state != OPEN && !closing) swallow = 0;

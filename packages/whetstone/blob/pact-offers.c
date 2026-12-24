@@ -5,6 +5,7 @@
 /* The zenny an offer adds: a percent of the rank's pay for the quest's stars. */
 static u32 bonus(u8 *q, const rf_offer *o) {
   (void)q; /* its reward as the window opened (`pays`): sealing adds to it, and the window stays a moment */
+  if (o->hosts) return o->zenny;
   const u32 g = penalty[o->penalty].weight < JACKPOT_WEIGHT ? grade(o->penalty) : 0;
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
@@ -527,6 +528,7 @@ static void new_quest(u8 *q, u8 *header) {
     redraws = 0;
     /* What's left fits the vote's 32 bits: the bits above are offline penalties', cleared above. */
     vote = rf_vote_begin(*(u16 *)(header + QFILE_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds);
+    deal_seen = deal_wait = deal_mine = 0;
     state = VOTING;
     return;
   }
@@ -537,7 +539,8 @@ static void new_quest(u8 *q, u8 *header) {
 
 /*
  * The penalties' draw: from the party's seed online (`deal`, the same on
- * every disc), else from the hunter's own. The rewards are always the hunter's own.
+ * every disc), else from the hunter's own. The rewards are always drawn from
+ * the hunter's own; online, a guest's then give way to the host's (pact-share.c).
  */
 static u32 deal_random(u32 n) {
   if (!voted) return random(n);

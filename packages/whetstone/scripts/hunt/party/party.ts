@@ -184,11 +184,21 @@ export class Party {
 
   /** Everyone from the hall into a quest the first hunter posts. */
   async hunt(): Promise<void> {
+    await this.departs();
+    await this.arrive();
+  }
+
+  /** Until everyone stands in the quest, its pacts dealt with. */
+  arrive(): Promise<void> {
+    return this.each((m) => m.arrives(this.members.length));
+  }
+
+  /** Everyone out on a quest the first hunter posts, still loading. */
+  async departs(): Promise<void> {
     const [host, ...others] = this.members;
     await this.each((m) => m.postQuest(), [host!]);
     await this.each((m) => m.joinQuest(), others);
     await this.each(async (m) => (m === host ? m.depart() : m.ready()));
-    await this.each((m) => m.arrives(this.members.length));
   }
 
   /** Everyone out of the quest and back in the hall. */
