@@ -317,11 +317,83 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     assert.doesNotMatch(card.querySelector(".legend")!.innerHTML, /class="skel"/);
   }
 
+  // Logins are bars, with their total in the legend; the others are lines.
+  const bars = charts.children.map(
+    (card) => card.querySelector(".svg")!.innerHTML.match(/class="bar"/g)?.length ?? 0,
+  );
+  assert.deepEqual(bars, [0, 0, 1, 0, 0, 0]);
+  assert.match(charts.children[2]!.querySelector(".legend")!.innerHTML, /In <b>1<\/b>/);
+
   // Reconnecting after data arrived keeps live charts instead of reverting to skeletons.
   source.onerror!();
   assert.equal(byId.get("live")!.lastChild.textContent, "Reconnecting");
   for (const card of charts.children) {
     assert.equal(card.querySelector(".plot")!.classList.has("loading"), false);
+  }
+});
+
+test("charts group by the local day across a clock change, and lines end on a whole unit", () => {
+  const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)![1]!;
+  const part = (from: string, to: string) => {
+    const a = script.indexOf(from);
+    const b = script.indexOf(to, a);
+    assert.ok(a >= 0 && b > a, from);
+    return script.slice(a, b);
+  };
+  const zone = process.env.TZ;
+  process.env.TZ = "Europe/Warsaw";
+  try {
+    const { group, groupLine, timeTicks } = new Function(
+      "var MINUTE = 60000, HOUR = 3600000, DAY = 86400000;" +
+        part("function fold(", "function minuteOf(") +
+        part("function shiftDays(", "function niceStep(") +
+        part("var TIME_STEPS", "var SKEL_WAVE") +
+        "return { group: group, groupLine: groupLine, timeTicks: timeTicks };",
+    )();
+    const HOUR = 3_600_000;
+    const DAY = 24 * HOUR;
+    const midnight = (t: number) => {
+      const d = new Date(t);
+      return d.getHours() === 0 && d.getMinutes() === 0;
+    };
+    // Clocks went forward on 29 March 2026 and back on 25 October 2026.
+    for (const [now, change, hours] of [
+      [new Date(2026, 3, 10, 0, 30), new Date(2026, 2, 29), 23],
+      [new Date(2026, 10, 5, 0, 30), new Date(2026, 9, 25), 25],
+    ] as const) {
+      const end = Math.floor(now.getTime() / HOUR) * HOUR;
+      const list = Array.from({ length: 720 }, (_, i) => ({
+        at: end - (719 - i) * HOUR,
+        hunters: i === 719 ? 3 : 40,
+        logins: 1,
+      }));
+      const days = group(list, DAY);
+      assert.ok(days.every((g: { at: number }) => midnight(g.at)));
+      const changed = days.find((g: { at: number }) => g.at === change.getTime());
+      assert.equal(changed.logins, hours);
+      // Half an hour into the day, a line's last point is still the last 24 hours'.
+      assert.equal(days.at(-1).hunters, 3);
+      const line = groupLine(list, DAY);
+      assert.equal(line.at(-1).hunters, 40);
+      assert.equal(line.at(-1).logins, 24);
+      assert.equal(line.at(-1).at, days.at(-1).at);
+
+      const wide = timeTicks(days[1].at, days.at(-1).at, 5);
+      assert.equal(wide.step, 7 * DAY);
+      assert.equal(wide.at.length, 5);
+      assert.ok(wide.at.every(midnight));
+      assert.equal(timeTicks(days[1].at, days.at(-1).at, 3).step, 10 * DAY);
+      // A day's labels stay on 00:00 and 12:00 over the change.
+      const noon = change.getTime() + 15 * HOUR;
+      const short = timeTicks(noon - DAY, noon, 3);
+      assert.deepEqual(
+        short.at.map((t: number) => new Date(t).getHours()),
+        [0, 12],
+      );
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
   }
 });
 
