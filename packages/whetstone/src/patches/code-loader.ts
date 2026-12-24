@@ -42,6 +42,13 @@
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
  */
+import {
+  clockStub,
+  findPowerImport,
+  POWER_CLOCK_WORDS,
+  powerClockWords,
+  writePowerImport,
+} from "./power-clock.js";
 import { type BlobTable, HEADER, linkBlob, TownRoomError } from "../blob/link.js";
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
@@ -379,6 +386,8 @@ export interface CodeLoaderOptions {
   };
   /** The blob's externs that are found per disc. */
   externs?: Readonly<Record<string, number>>;
+  /** Give the blob `scePowerSetClockFrequency`, where the game's imports can take it (`power-clock.ts`). */
+  clock?: boolean;
   /** Tables built per disc, linked after the code under these names (`linkBlob`). */
   data?: Readonly<Record<string, BlobTable>>;
   /**
@@ -487,6 +496,12 @@ export function addCodeLoader(
     return out;
   };
   const bank = options.town && townRoom(options.town.lobbyTask, gameSub);
+  const power = options.clock ? findPowerImport(vanillaEboot, segment) : null;
+  // A disc without it, or without the room, keeps the game's clock.
+  const powerCave =
+    power && typeof power !== "string" && space.freeCaveWords >= POWER_CLOCK_WORDS
+      ? { ...power, at: space.allocateCave(POWER_CLOCK_WORDS) }
+      : null;
   let blob: ReturnType<typeof linkBlob>;
   try {
     blob = linkBlob(
@@ -495,6 +510,7 @@ export function addCodeLoader(
       {
         ...(imports as Imports),
         ...options.externs,
+        ...(powerCave && { scePowerSetClockFrequency: clockStub(powerCave.at) }),
         ...(bank && { rf_town_region: bank.region }),
       },
       Infinity,
@@ -548,6 +564,10 @@ export function addCodeLoader(
   space.writeCave(at, loader.code);
 
   const out = edits.eboot();
+  if (powerCave) {
+    space.writeCave(powerCave.at, powerClockWords());
+    writePowerImport(out, segment, powerCave, powerCave.at);
+  }
   out.writeUInt32LE(blobAddress + room - segment.vaddr, segment.header + P_MEMSZ);
   for (const site of sites.boot) out.writeUInt32LE(jalTo(loader.afterBoot), site);
   for (const site of sites.loads) out.writeUInt32LE(jalTo(loader.afterLoad), site);

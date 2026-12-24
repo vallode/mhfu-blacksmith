@@ -1323,6 +1323,7 @@ function loaderOptions(
       ...bank?.externs,
     },
     data: bank ? data : { ...data, ...town },
+    clock: plan.standaloneParts.has(frames60),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };
 }

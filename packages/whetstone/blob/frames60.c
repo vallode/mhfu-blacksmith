@@ -49,6 +49,8 @@ extern const u8 rf_frames60_show[];
 extern volatile u32 rf_frames60_vblanks[];
 int sceGeListEnQueue(const void *list, void *stall, int callback, void *arg);
 int sceKernelDelayThread(u32 us);
+/* 0 where the disc's import couldn't be added (src/patches/power-clock.ts). */
+__attribute__((weak)) s32 scePowerSetClockFrequency(s32 pll, s32 cpu, s32 bus);
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 /* The swap's `jal sceGeListSync`, which waits for the clear list, and what it calls. */
@@ -781,6 +783,32 @@ static void patch(u32 on) {
 }
 
 /*
+ * The PSP's full clock while this is on. The game never sets one, so it runs
+ * at the 222 MHz a PSP starts at. PPSSPP charges a frame the GE's time as a
+ * PSP's would take it, counted in the clock's cycles, and with this on every
+ * list is drawn twice: at 222 a village with ghosts, or a big fight, had no
+ * time left and the game itself slowed down. Off, the game's own clock: a PSP
+ * keeps its battery life, and its Wi-Fi the clock it was made for.
+ *
+ * A change stops the game for 150 ms, so it's only asked for once. The blob's
+ * statics go with each save load, but the tagging in the game's code doesn't,
+ * which tells that this was on.
+ */
+#define FULL_CLOCK 333, 333, 166
+#define GAME_CLOCK 222, 222, 111
+static u8 clocked;
+static void clock(u32 on) {
+  if (!scePowerSetClockFrequency) return;
+  if (on && !clocked) {
+    clocked = 1;
+    scePowerSetClockFrequency(FULL_CLOCK);
+  } else if (!on && (clocked || rf_frames60_world[0] != entry[0])) {
+    clocked = 0;
+    scePowerSetClockFrequency(GAME_CLOCK);
+  }
+}
+
+/*
  * The game's call that puts the last frame on screen, once its list is drawn.
  * With an in-between frame up for the next vblank, the game's own waits for
  * the one after.
@@ -840,6 +868,7 @@ static void on_swap(struct rf_menu *c) {
   const u32 seen = viewed;
   viewed = 0;
   const u32 index = (*(u32 *)(gfx + GFX_INDEX) & 1) ^ 1; /* P's buffer, and the next list's */
+  clock(setting());
   if (!setting() || !known || movie || dialog() || (rf_photo_looking && rf_photo_looking())) {
     if (movie) flip = 0;
     else if (was) flip = (u8)(index ^ shown ^ 1);
@@ -892,6 +921,9 @@ static void on_swap(struct rf_menu *c) {
 
 /* photo-look.c: whether the game's buffers and their framebuffers have changed about. */
 u32 rf_frames60_flip(void) { return flip; }
+
+/* rf.h: whether each of the game's frames is drawn twice, and costs the GE's time twice. */
+u32 rf_frames60_on(void) { return setting(); }
 
 static void call(u8 *arg) {
   struct rf_menu *c = (struct rf_menu *)arg;

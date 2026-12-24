@@ -237,6 +237,48 @@ rest was half a camera step behind: villagers shook in place whenever the
 camera moved. Scenery coming into view shifted the order and did the same to
 whatever shared its model.
 
+### What a frame costs
+
+PPSSPP makes the game wait as long as a PSP's GE would take, by its own guess:
+20 cycles a vertex, 10 more lit and 7 more a light, 2 a command
+(`GPUCommon::EstimatePerVertexCost`), whatever the device could do. Since 2.0
+a list queued while an earlier one is still being paid for is charged after
+it, so with 60 FPS on every list costs twice. The cycles are the CPU's, and
+the game never sets the clock, so it ran at the 222 MHz a PSP starts at: 7.4
+million cycles a frame, for the CPU's work beside the GE's. Past that the game
+itself slows down, on any device.
+
+So while the option is on the clock is 333 MHz, a PSP's most, which gives half
+as much again of both. The game doesn't import the call, so it's added to its
+imports (`src/patches/power-clock.ts`). Off, the clock is the game's, so a PSP
+keeps its battery life. A CPU clock set in PPSSPP's own settings goes before
+either.
+
+Measured on 2026-12-24 with `scripts/hunt/profile.ts`
+([Where the time goes](hunting-bugs.md#where-the-time-goes)), EU, PPSSPP 2.0
+headless, 60 FPS on. "Idle" is the time nothing needed:
+
+| Scene                               | Game frames a second | Idle      |
+| ----------------------------------- | -------------------- | --------- |
+| Village, running                    | 30 → 30              | 44% → 64% |
+| Village, 24 ghosts                  | 20 → 30              | 23% → 44% |
+| Village, 63 ghosts (59 in view)     | 16 → 30              | 21% → 28% |
+| Fight, sixteen damage numbers up    | 30 → 30              | 40% → 61% |
+| Fight, 60 FPS off, the same numbers | 30 → 30              | 68% → 75% |
+
+- **The Guild perks** took 11% of a fight's time at 222 MHz, now 2 to 3%. Each frame
+  asks hundreds of times whether a perk is owned, and compared the names of
+  all 298 to find a track's; both are now looked up in a table made once
+  (`owned_at` and `tracks`, `blob/perks.c`).
+- **Village ghosts** have a smaller budget with 60 FPS on
+  ([multiplayer](multiplayer.md)).
+- **Damage numbers** aren't what's slow in the PSP PPSSPP makes: sixteen at
+  once are 210 of a frame's 10,700 draws, under 2% of what the GE's charged,
+  and about 3% of the CPU, and add no draw batches for the device. They come
+  up where a frame is nearly full already.
+- **This option's own code** is the most of Whetstone's left: 5 to 7% of the
+  time at 333 MHz.
+
 ### Other ways to 60 looked at
 
 - Running the game's own draw pass twice. The engine does keep drawing apart

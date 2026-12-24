@@ -488,6 +488,8 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+/* frames60.c: whether 60 FPS is on, and the GE draws each of the game's lists twice. */
+__attribute__((weak)) u32 rf_frames60_on(void);
 /* swap-confirm.c, when it's in the blob (weak: 0 otherwise): whether × and ○ are swapped. */
 __attribute__((weak)) u32 rf_swap_confirm_on(void);
 /* button-icons.c, when it's in the blob (weak: 0 otherwise): redraws the icons for a new swap choice. */

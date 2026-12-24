@@ -100,13 +100,13 @@ typedef struct {
 static int fortune_is_fortune(u32 p) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
-         g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Fortune");
+         g->what <= CT_HUNT_UKANLOS && in_track(p, FORTUNE);
 }
 /* A Hoard perk: one more main reward from its monster (the four elders). */
 static int fortune_is_hoard(u32 p) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
-         g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Hoard");
+         g->what <= CT_HUNT_UKANLOS && in_track(p, HOARD);
 }
 /* Whether an owned Fortune perk covers `species` (its subspecies too). */
 static int fortune_covers(u32 species) {

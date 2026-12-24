@@ -369,6 +369,15 @@ export class Psp {
     return (await this.read(address, 4)).readUInt32LE(0);
   }
 
+  /** The program counter and return address the game stopped at. */
+  async where(): Promise<{ pc: number; ra: number }> {
+    const [pc, ra] = await Promise.all([
+      this.request("cpu.getReg", { name: "pc" }),
+      this.request("cpu.getReg", { name: "ra" }),
+    ]);
+    return { pc: Number(pc.uintValue), ra: Number(ra.uintValue) };
+  }
+
   async write(address: number, data: Buffer): Promise<void> {
     await this.request("memory.write", { address, base64: data.toString("base64") });
   }

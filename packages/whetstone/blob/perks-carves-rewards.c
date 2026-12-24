@@ -44,7 +44,7 @@ extern const u8 rf_perks_carves_species[] __attribute__((weak)); /* the pointer 
 static int trophy(u32 p) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
-         g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Trophy");
+         g->what <= CT_HUNT_UKANLOS && in_track(p, TROPHY);
 }
 static int carves_rewards_built(u32 p) {
   return (u32)rf_perks_carves_rewards == 1 && trophy(p);

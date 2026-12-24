@@ -49,7 +49,7 @@ static int climate_native(u32 p) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE &&
          (g->what == CT_AREA_DESERT || g->what == CT_AREA_VOLCANO || g->what == CT_AREA_SNOWY) &&
-         ends_with(perks[p].name, " Native");
+         in_track(p, NATIVE);
 }
 /* Built only when this disc's skill checks and stage manager were found. */
 static int climate_built(u32 p) { return (u32)rf_perks_climate == 1 && climate_native(p); }

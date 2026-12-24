@@ -386,7 +386,8 @@ is a world matrix and a call.
   heading, its place and the camera's view (the camera's global 0x089CBBE4,
   the matrix at `+0xBC0`). The nearest 16 get the whole mesh, the rest a far
   one (about 600 triangles, a quarter of the indices), within 110,000 indices
-  a frame. They're drawn farthest first, so a nearer ghost blends over a
+  a frame. With [60 FPS](frame-rate.md#60-fps) on, when the list is drawn
+  twice, the nearest 8 and 88,000. They're drawn farthest first, so a nearer ghost blends over a
   farther one: triangle strips, lit by one light, with the game's lighting
   and material otherwise, and the alpha 0x80. A peer outside the view isn't
   drawn: the GE would charge for it anyway.
@@ -645,7 +646,7 @@ changing), over 20 s:
 No frame was lost in any of them.
 
 The frame's budgets: an equipped copy counts its vertex indices against
-`INDEX_BUDGET` (110,000 a frame, shared with the bare copies), and the list
+`INDEX_BUDGET` (110,000 a frame, 88,000 with 60 FPS on, shared with the bare copies), and the list
 words it takes against the room left in the GE list after the bare copies
 and the state around them. A ghost that doesn't fit is drawn bare, as before.
 
