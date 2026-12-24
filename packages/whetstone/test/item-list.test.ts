@@ -124,6 +124,8 @@ const EXTERNS = {
   rf_items_jewels: TABLES + 0x30000,
   rf_items_melee_upgrades: TABLES + 0x40000,
   rf_items_ranged_upgrades: TABLES + 0x50000,
+  rf_items_ranged_values: TABLES + 0x60000,
+  rf_items_model_type: TABLES + 0x70000,
 };
 /** The game's name getters: what each names, as the tests read it. */
 const GETTERS = {
@@ -438,8 +440,19 @@ test("what an item makes comes from the game's recipes, but not what the disc do
   create(EXTERNS.rf_items_weapons, 4, 5, 41, 2);
   create(EXTERNS.rf_items_weapons, 511, 6, 9, 13);
   create(EXTERNS.rf_items_jewels, 191, 0, 950, 1);
-  g.cpu.setU16(EXTERNS.rf_items_ranged_upgrades + 7 * 28, MACHALITE);
-  g.cpu.setU16(EXTERNS.rf_items_ranged_upgrades + 7 * 28 + 2, 6);
+  // A bow's, a bowgun's (which the game never reads: anything may be there) and one of no known model.
+  for (const [id, model] of [
+    [7, 20],
+    [8, 21],
+    [10, 553],
+  ] as const) {
+    g.cpu.setU16(EXTERNS.rf_items_ranged_upgrades + id * 28, MACHALITE);
+    g.cpu.setU16(EXTERNS.rf_items_ranged_upgrades + id * 28 + 2, 6);
+    g.cpu.setU16(EXTERNS.rf_items_ranged_values + id * 28, model);
+  }
+  g.cpu.setU8(EXTERNS.rf_items_model_type + 20, 10);
+  g.cpu.setU8(EXTERNS.rf_items_model_type + 21, 5);
+  g.cpu.setU8(EXTERNS.rf_items_model_type + 553, 10);
   g.open().to(MACHALITE).tab("Uses");
   const rows = g.texts.filter((t) =>
     /^(Forge|Upgrade|Decorations|\s+(Melee|Ranged|Head|Item) \d+ +x)/.test(t),
