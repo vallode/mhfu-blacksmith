@@ -130,7 +130,8 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define CREATE_ID 2
 #define CREATE_MATERIALS 4
 #define UPGRADE_BYTES 28
-#define UPGRADE_TARGETS 16 /* five u16 IDs, 0 for none */
+#define UPGRADE_TARGETS 16 /* UPGRADE_SLOTS u16 IDs, 0 for none */
+#define UPGRADE_SLOTS 5
 #define MODELS 553
 #define DUALS 15
 #define DUAL_BYTES 10
@@ -207,12 +208,21 @@ static const u8 *record(u32 id) {
 static const u8 *upgrade_row(u32 id) {
   return (ranged ? rf_tree_ranged_upgrade : rf_tree_melee_upgrade) + id * UPGRADE_BYTES;
 }
-static const u16 *targets(u32 id) { return (const u16 *)(upgrade_row(id) + UPGRADE_TARGETS); }
 static const u16 *improve_materials(u32 id) { return (const u16 *)upgrade_row(id); }
 static u32 type_of(u32 id) {
   if (!id || id >= weapons()) return NO_CLASS;
   const u32 model = *(const u16 *)(record(id) + R_MODEL);
   return model < MODELS ? rf_tree_model_type[model] : NO_CLASS;
+}
+/*
+ * What a weapon improves into. Of the ranged weapons only bows have a row: the
+ * game never reads a bowgun's (its check, JP 0x09AA1590, wants class 10), so what's
+ * there may be anything, and its items' names a crash.
+ */
+static const u16 *targets(u32 id) {
+  static const u16 none[UPGRADE_SLOTS];
+  if (ranged && type_of(id) != BOW) return none;
+  return (const u16 *)(upgrade_row(id) + UPGRADE_TARGETS);
 }
 static u32 rarity(u32 id) { return record(id)[R_RARITY] + 1u; }
 /*
@@ -704,13 +714,14 @@ static u32 buttons(void) {
 #define IMPROVE (-1)
 #define NO_WAY (-2)
 #define UPGRADE (-3) /* a bowgun in the box: the smithy's own Improve, which levels it up and fits its parts */
-static s32 picked; /* △'s, for the row the cursor's on */
+static s32 picked;    /* △'s, for the row the cursor's on */
+static u32 picked_id; /* and its weapon: the list can change under the cursor */
 static u32 gunner_owned(u32 id) {
   const u32 type = type_of(id);
   return ranged && (type == LBG || type == HBG) && bit(tree.owned_bits, id);
 }
 static s32 way_of(const struct row *row) {
-  if (picked != NO_WAY) return picked;
+  if (picked != NO_WAY && row->id == picked_id) return picked;
   if (row->flags & ROW_CAN_IMPROVE) return IMPROVE;
   if (row->flags & ROW_CAN_CREATE) return create_entry(row->id);
   /* Another of a bowgun in the box is made before its own Improve list, which Improve Weapon has too. */
@@ -1087,6 +1098,7 @@ static void press(u8 *object, u32 b) {
     const s32 way = next_way(row);
     if (way == way_of(row)) return;
     picked = way;
+    picked_id = row->id;
     sound(SFX_CURSOR);
     return;
   }
@@ -1624,7 +1636,7 @@ static void draw_info(void) {
 static void draw_help(void) {
   const u32 back = !rf_confirm_is_cross();
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
-  put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page, weapon" : "~B09 Weapon");
+  put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page" : "~B09 Weapon");
   put("  ~B04~B05 Class");
   put(back ? "  ~B00 Make" : "  ~B01 Make");
   if (new_on() || wl_on()) {

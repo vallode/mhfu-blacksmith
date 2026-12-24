@@ -186,6 +186,8 @@ function findTables(game: Pick<GameData, "eboot" | "resolver">): Record<string, 
     rf_items_weapons: weapons.rf_tree_create!,
     rf_items_melee_upgrades: weapons.rf_tree_melee_upgrade!,
     rf_items_ranged_upgrades: weapons.rf_tree_ranged_upgrade!,
+    rf_items_ranged_values: weapons.rf_tree_ranged_values!,
+    rf_items_model_type: weapons.rf_tree_model_type!,
     rf_items_jewels: jewels,
     rf_items_values: hiLo(at(reader + 8), at(reader + 12)),
   };
