@@ -71,6 +71,12 @@ extern const u8 rf_ghost_netconf[];    /* sceUtilityNetconfInitStart: join's dia
 extern const u8 rf_ghost_netconf_status[]; /* sceUtilityNetconfGetStatus: 0 once no dialog is open */
 extern const u8 rf_ghost_netconf_update[]; /* sceUtilityNetconfUpdate */
 extern const u8 rf_ghost_netconf_shut[];   /* sceUtilityNetconfShutdownStart */
+extern u8 *const rf_ghost_save_task[];     /* the global holding the save dialogs' object */
+extern const u8 rf_ghost_savedata_init[];   /* sceUtilitySavedataInitStart */
+extern const u8 rf_ghost_savedata_status[]; /* sceUtilitySavedataGetStatus */
+extern const u8 rf_ghost_msg_init[];        /* sceUtilityMsgDialogInitStart */
+extern const u8 rf_ghost_msg_status[];      /* sceUtilityMsgDialogGetStatus */
+extern const u8 rf_ghost_osk_status[];      /* sceUtilityOskGetStatus */
 extern u8 *const rf_ghost_town[];          /* the global holding the town object: its state, the quest-taken flag */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
@@ -88,7 +94,12 @@ void rf_release_off(void);
 void rf_release_packet(const u8 *in, u32 size);
 
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
+#define TOWN_FREE 0
+#define TOWN_START 12
+#define SAVE_RUNNING_SAVEDATA 0x970
+#define SAVE_RUNNING_MSG 0x971
 /* sceUtilityNetconfGetStatus: the dialog's steps. */
+#define DIALOG_INIT 1
 #define DIALOG_RUNNING 2
 #define DIALOG_FINISHED 3
 #define DIALOG_SPEED 2 /* sceUtilityNetconfUpdate's argument, as the net code passes it */
@@ -925,6 +936,26 @@ static void join_over(u32 then) {
 static s32 dialog_status(void) { return ((s32(*)(void))rf_ghost_netconf_status)(); }
 
 /*
+ * Only one sceUtility dialog may run at a time: if the game starts a save
+ * or message dialog while Netconf is open, hold it until Netconf finishes
+ * shutting down, then start it from its status poll (the game sets 0x970 /
+ * 0x971 regardless of InitStart's result and hangs indefinitely if GetStatus
+ * gives SCE_ERROR_UTILITY_WRONG_TYPE).
+ */
+static u32 pending_savedata;
+static u32 pending_msg;
+
+static u32 save_busy(void) {
+  const u8 *task = *rf_ghost_save_task;
+  if (task && (task[SAVE_RUNNING_SAVEDATA] || task[SAVE_RUNNING_MSG])) return 1;
+  if (pending_savedata || pending_msg) return 1;
+  if (((s32(*)(void))rf_ghost_savedata_status)() > 0) return 1;
+  if (((s32(*)(void))rf_ghost_msg_status)() > 0) return 1;
+  if (((s32(*)(void))rf_ghost_osk_status)() > 0) return 1;
+  return 0;
+}
+
+/*
  * A join given up on: down now, or once its dialog is shut. Left open with
  * nothing to run it, the dialog would keep every other system dialog (the
  * game's saves) from starting.
@@ -939,6 +970,35 @@ static void end_join(u32 then) {
   join_over(then);
 }
 
+static void defer_net(void) {
+  if (rf_ghost_box.net == NET_JOIN) {
+    end_join(THEN_OFF);
+  } else if (rf_ghost_box.net == NET_SHUT) {
+    if (shut_then == THEN_CONNECT) connect_next = 1;
+    shut_then = THEN_OFF;
+  }
+}
+
+static u32 defer_dialog(u32 param, u32 *pending) {
+  if (rf_ghost_box.net != NET_JOIN && rf_ghost_box.net != NET_SHUT) return 0;
+  defer_net();
+  if (dialog_status() <= 0) return 0;
+  *pending = param;
+  return 1;
+}
+
+static void resume_dialog(struct rf_menu *m, u32 *pending, const u8 *init_fn, const u8 *other_status) {
+  if (!*pending) return;
+  if (dialog_status() > 0 || ((s32(*)(void))other_status)() > 0) {
+    m->handled = 1;
+    m->result = DIALOG_INIT;
+    return;
+  }
+  const u32 param = *pending;
+  *pending = 0;
+  rf_call8(init_fn, param, 0, 0, 0, 0, 0, 0, 0);
+}
+
 /* NET_SHUT: the dialog runs, and is shut once it's finished, as the net code's own error step does. */
 static void shut_dialog(void) {
   const s32 status = dialog_status();
@@ -951,11 +1011,13 @@ static void shut_dialog(void) {
   }
 }
 
-/* Whether join's dialog may start: in the village (not on a quest, nor in the school) with no quest taken. */
+/* Whether join's dialog may start: in the village (not on a quest, nor in the school) with no quest taken, not at a bed/menu (START aside) or saving. */
 static u32 may_join(u8 *table) {
   if (*(u32 *)(table + VILLAGE) != 1) return 0;
   const u8 *town = *rf_ghost_town;
-  return !town || !town[TOWN_QUEST_TAKEN];
+  if (town && (town[TOWN_QUEST_TAKEN] || (*(const u32 *)town != TOWN_FREE && *(const u32 *)town != TOWN_START)))
+    return 0;
+  return !save_busy();
 }
 
 /* The net, a step a frame: up, scan, join, on, and down again; `town`: join's dialog may start. */
@@ -1021,8 +1083,12 @@ static void network(u32 town) {
     net_frames = 0;
     return;
   case NET_JOIN: {
-    if (!rf_ghost_box.want) {
+    if (!rf_ghost_box.want || pending_savedata || pending_msg) {
       end_join(THEN_OFF);
+      return;
+    }
+    if (!town && dialog_status() <= 0) {
+      go_down(FINE);
       return;
     }
     s32 r = ((tick_fn)rf_ghost_tick)();
@@ -2068,11 +2134,33 @@ static void copy_tags(u8 *hud) {
   hud[PRINTER_COLOUR] = pen;
 }
 
-/* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog. */
+/* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog, and save dialog deferral. */
 static void tag(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->game == rf_ghost_netconf) {
     connecting(m);
+    return;
+  }
+  if (m->game == rf_ghost_savedata_init) {
+    if (defer_dialog(m->args[0], &pending_savedata)) {
+      m->handled = 1;
+      m->result = 0;
+    }
+    return;
+  }
+  if (m->game == rf_ghost_savedata_status) {
+    resume_dialog(m, &pending_savedata, rf_ghost_savedata_init, rf_ghost_msg_status);
+    return;
+  }
+  if (m->game == rf_ghost_msg_init) {
+    if (defer_dialog(m->args[0], &pending_msg)) {
+      m->handled = 1;
+      m->result = 0;
+    }
+    return;
+  }
+  if (m->game == rf_ghost_msg_status) {
+    resume_dialog(m, &pending_msg, rf_ghost_msg_init, rf_ghost_savedata_status);
     return;
   }
   if (m->game != rf_ghost_print) return;
@@ -2121,6 +2209,8 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   departed = 0;
   socket = -1;
   scan_handler = -1;
+  pending_savedata = 0;
+  pending_msg = 0;
   gear_drop();
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);

@@ -80,6 +80,20 @@ hunter, which in an online hall broke another hunter's model
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
   and waits for Back.
+- **Not while saving.** Only one `sceUtility` dialog can run at a time: if
+  `sceUtilitySavedataInitStart` or `sceUtilityMsgDialogInitStart` is called
+  while the connect dialog is open, it fails with `INVALID_STATUS`, but the
+  game sets its save-running byte (`+0x970` / `+0x971` on the save dialogs'
+  object) regardless and then receives `WRONG_TYPE` from `GetStatus`
+  forever, leaving the game stuck on Saving. (For example, sprinting from
+  the Online Gathering Hall to the House's bed just as `after_hall` runs
+  out.) So Online no longer starts joining at the bed, in other town menus
+  besides the START menu (`town != 0 && town != 12`), or while a save,
+  message or keyboard dialog is open; and if a save or message dialog starts
+  while Netconf is already running (`NET_JOIN` or `NET_SHUT`), hook 8 holds
+  its `InitStart` and returns `INIT` from `GetStatus` until `NET_SHUT`
+  finishes shutting Netconf down, then starts the dialog and joins again
+  once saving ends.
 - **Down on a village quest.** PPSSPP doesn't change its speed
   (fast-forward) while the game is connected to an ad hoc group, unless its
   own setting allows it. A village quest is played alone, so the session goes
