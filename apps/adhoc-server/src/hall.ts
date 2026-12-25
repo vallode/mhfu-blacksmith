@@ -89,12 +89,8 @@ export function readHallPacket(p: Uint8Array): HallNews {
   const type = p[6];
   if (type === HELLO || type === CARD) {
     if (p.length < HEADER + 2 + NAME_BYTES || p[24] !== 0 || p[25] !== 0x12) return undefined;
-    const name = p.slice(HEADER + 2, HEADER + 2 + NAME_BYTES);
-    // Up to its first NUL; the rest zero.
-    let end = 0;
-    while (end < NAME_CHARS && (name[2 * end] | name[2 * end + 1]) !== 0) end++;
-    name.fill(0, 2 * end);
-    return end ? { name } : undefined;
+    const name = rosterName(p.subarray(HEADER + 2));
+    return name && { name };
   }
   if (type === STATE && p.length === STATE_SIZE) {
     // The six bytes before the state and the taker's own flag: the MAC of the hunter who took the quest.
@@ -103,6 +99,21 @@ export function readHallPacket(p: Uint8Array): HallNews {
     return { state: p[p.length - 1], taker };
   }
   return undefined;
+}
+
+/** A packet's UTF-16 name as a roster name: up to its first NUL, the rest zero; undefined if empty. */
+export function rosterName(from: Uint8Array): Uint8Array | undefined {
+  // A copy: a Buffer's own slice() is a view, and zeroing that would change the packet itself.
+  const name = new Uint8Array(from.subarray(0, NAME_BYTES));
+  let end = 0;
+  while (end < NAME_CHARS && (name[2 * end] | name[2 * end + 1]) !== 0) end++;
+  name.fill(0, 2 * end);
+  return end ? name : undefined;
+}
+
+/** A roster name as text. */
+export function nameText(name: Uint8Array): string {
+  return new TextDecoder("utf-16le").decode(name).replace(/\0+$/, "");
 }
 
 /** A PPSSPP nickname as a roster name, for a hunter whose own the server hasn't seen. */

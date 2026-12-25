@@ -151,6 +151,7 @@ th:first-child{color:var(--color-gold)}
 td{padding:.5rem .8rem;border-bottom:1px solid var(--rule);white-space:nowrap;vertical-align:middle;font-size:var(--text-small)}
 tr:last-child td{border-bottom:0}
 .n{text-align:right}
+.as{color:var(--dim)}
 td .sub{display:block;line-height:1.3;font-size:var(--text-fine)}
 .mono{font-size:var(--text-fine);color:var(--dim)}
 tbody tr.who{cursor:pointer}
@@ -700,7 +701,8 @@ tbody tr.who{cursor:pointer}
 
     var prev = state.prev ? state.prev.clients : {}, secs = Math.max((state.liveAt - state.prevAt) / 1000, 1);
     var macs = Object.keys(live.clients).sort(function (a, b) {
-      return (live.clients[a].name || "").localeCompare(live.clients[b].name || "", undefined, { numeric: true, sensitivity: "base" }) || (a < b ? -1 : 1);
+      return (live.clients[a].name || "").localeCompare(live.clients[b].name || "", undefined, { numeric: true, sensitivity: "base" }) ||
+        (live.clients[a].character || "").localeCompare(live.clients[b].character || "", undefined, { numeric: true, sensitivity: "base" }) || (a < b ? -1 : 1);
     });
     var at = live.at || state.liveAt;
     set("clients-count", macs.length ? macs.length + (macs.length === 1 ? " player" : " players") : "");
@@ -709,7 +711,7 @@ tbody tr.who{cursor:pointer}
       macs.map(function (mac) {
         var c = live.clients[mac], p = prev[mac];
         var inRate = p ? Math.max(c.bytesIn - p.bytesIn, 0) / secs : 0, outRate = p ? Math.max(c.bytesOut - p.bytesOut, 0) / secs : 0;
-        return "<tr class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\"><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + "<span class=\"mono sub\">" + esc(macText(mac)) + "</span>" + flags(c, at) + "</td><td>" +
+        return "<tr class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\"><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + character(c) + "<span class=\"mono sub\">" + esc(macText(mac)) + "</span>" + flags(c, at) + "</td><td>" +
           (c.group ? esc(place(c.group)) : "<span class=\"sub\">none</span>") + "</td><td>" + (c.since !== undefined ? duration(at - c.since) : "") + "</td>" +
           "<td class=\"n\">" + rate(inRate) + "<span class=\"sub\">" + bytes(c.bytesIn) + "</span></td><td class=\"n\">" + rate(outRate) + "<span class=\"sub\">" + bytes(c.bytesOut) + "</span></td>" +
           "<td class=\"n\">" + c.conns + "</td></tr>";
@@ -737,6 +739,11 @@ tbody tr.who{cursor:pointer}
     state.minutes.forEach(function (m) { if (m.at >= from) n += m[k] || 0; });
     currentMinute().forEach(function (x) { n += x[k] || 0; });
     return n;
+  }
+
+  // The hunter's name in the game, where PPSSPP's nickname (often left as "PPSSPP") isn't it.
+  function character(c) {
+    return c.character && c.character !== c.name ? " <span class=\"as\" title=\"Their hunter's name in the game\">(" + esc(c.character) + ")</span>" : "";
   }
 
   // What's wrong with a player, as far as the server can tell.
