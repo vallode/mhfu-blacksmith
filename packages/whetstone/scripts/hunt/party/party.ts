@@ -26,7 +26,7 @@ import { symbolsFor } from "../symbols.js";
 import { type Armory, readArmory } from "./armory.js";
 import { Clock, TICK } from "./clock.js";
 import * as game from "./game.js";
-import { judge } from "./judge.js";
+import { incoherent, judge } from "./judge.js";
 import { Member } from "./member.js";
 
 /** Emulated seconds between looks at the open sockets, which take real time. */
@@ -266,6 +266,19 @@ export class Party {
       if (this.now >= end) return wrong;
       await this.wait(0.5);
     }
+  }
+
+  /**
+   * For games that couldn't tell each other everything, or not in time: throws
+   * if one has a weapon used as another type, whichever weapon it is, or its
+   * own hunter without their save's (judge.ts).
+   */
+  async coherent(when: string): Promise<void> {
+    await this.wait(5);
+    this.armory ??= await readArmory(this.members[0]!.psp);
+    const wrong = incoherent(await this.views(), this.armory);
+    if (wrong.length) throw new Error(`${when}:\n    ${wrong.join("\n    ")}`);
+    this.log(`ok: ${when}, every weapon used as what it is`);
   }
 
   /** Each game's screen, as `name-1.png` and on; gives the files. */

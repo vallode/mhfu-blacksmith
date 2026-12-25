@@ -336,8 +336,11 @@ const packet = (id: number[], g: Buffer, magic = MAGIC) => {
   return out;
 };
 
-/** The hall online: the local hunter is player 1, with player 2; each a member of two lists. */
-function hall({ theirId = THEIR_ID } = {}) {
+/**
+ * The hall online: the local hunter is player 1, with player 2; each a member of two lists.
+ * The console has no MAC to give the first `noMac` times it's asked: its group isn't joined yet.
+ */
+function hall({ theirId = THEIR_ID, noMac = 0 } = {}) {
   const t = town({
     quest: true,
     externs: { ...EXTERNS, ...SYNC, rf_hall_quest_site: FIRST_CALL_SITE + 1 },
@@ -382,7 +385,11 @@ function hall({ theirId = THEIR_ID } = {}) {
   OWN_ID.forEach((v, k) => cpu.setU8(JOINED_WITH + 0x81 + k, v));
   cpu.write(JOINED_WITH + GEAR, OLD);
   const created: number[][] = [];
-  cpu.native.set(SYNC.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
+  cpu.native.set(SYNC.rf_net_ether, () => {
+    if (noMac-- > 0) return 0x80410180;
+    cpu.write(arg(0), Buffer.from(OWN_MAC));
+    return 0;
+  });
   cpu.native.set(SYNC.rf_net_pdp_create, () => {
     created.push([...cpu.bytes(arg(0), 6)], [arg(1), arg(2)]);
     return SOCKET;
@@ -844,9 +851,9 @@ test("hall sync: a quest's members the hall didn't draw, or drew as another hunt
     h.depart([
       { mac: THEIR_MAC, id: other, gear: NEW }, // rejoined as another hunter
       { mac: [0, 7, 7, 7, 7, 7], id: THEIR_ID, gear: NEW }, // not in the town
-      ME(NEW), // the own, which the save fills
+      ME(NEW), // the own: the save's
     ]),
-    [NEW, NEW, NEW],
+    [NEW, NEW, OLD],
   );
   assert.deepEqual(hall().depart([THEM(NEW)], 0), [NEW], "past the quest's count");
   // Their record is empty: nothing is known of them.
@@ -926,6 +933,50 @@ test("hall sync: a receive error closes the socket, opened again later", () => {
   assert.deepEqual(h.deleted, [SOCKET]);
   h.frames(30);
   assert.equal(h.created.length, 4);
+});
+
+test("hall sync: with no socket, the own change still reaches the own record and members", () => {
+  const h = hall();
+  h.cpu.native.set(SYNC.rf_net_pdp_create, () => 0x80410715); // the port is taken: it never opens
+  h.inbox.push(0x80410001);
+  h.frames(1);
+  assert.deepEqual(h.deleted, [SOCKET]);
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(40);
+  assert.deepEqual(h.gearAt(RECORD(1)), NEW);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
+  assert.deepEqual([h.member(0x57c, 1), h.gearAt(RECORD(2))], [OLD, OLD], "the other's are theirs");
+  assert.equal(h.sent.length, 0, "nothing to say it on");
+  h.cpu.native.set(SYNC.rf_net_pdp_create, () => SOCKET);
+  h.frames(30);
+  assert.ok(h.sent.length >= 5, "said once it opens");
+  assert.deepEqual(h.sent[0]!.data, packet(OWN_ID, NEW));
+});
+
+test("hall sync: the net up before its group is joined, the own members still take a change", () => {
+  const h = hall({ noMac: 10 });
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
+  assert.deepEqual(h.sent[0]?.data, packet(OWN_ID, NEW));
+});
+
+test("hall sync: a quest takes the own equipment from the save, whatever the member lists have", () => {
+  // The net was down from the change to the departure: nothing went into the lists.
+  const h = hall();
+  h.setLink(2, 4);
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(3);
+  assert.deepEqual(h.member(0x57c, 0), OLD);
+  assert.deepEqual(h.depart([THEM(OLD), ME(OLD)]), [OLD, NEW]);
+});
+
+test("hall sync: another hunter with the local MAC doesn't leave with the local equipment", () => {
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  const twin = { mac: OWN_MAC, id: THEIR_ID, gear: OLD };
+  assert.deepEqual(h.depart([twin, ME(OLD)]), [OLD, NEW]);
 });
 
 test("hall sync: with online play off, its externs are all 0 and the game isn't searched", () => {

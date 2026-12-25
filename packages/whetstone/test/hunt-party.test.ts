@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Armory, Piece } from "../scripts/hunt/party/armory.js";
 import { Clock } from "../scripts/hunt/party/clock.js";
 import type { GameView, Sight } from "../scripts/hunt/party/game.js";
-import { judge, summary } from "../scripts/hunt/party/judge.js";
+import { incoherent, judge, summary } from "../scripts/hunt/party/judge.js";
 
 /** IDs: 1 to 3 anyone's, 4 a woman's; model is ID × 10. */
 const pieces: Piece[] = [
@@ -116,6 +116,40 @@ test("a Great Sword held as Dual Blades is wrong where it's seen", () => {
     judge(party({ worn }, right, old), armory)[0]!,
     /Great Sword drawn as a Dual Blades/,
   );
+});
+
+test("for games out of touch, any weapon will do that's used as its model's type", () => {
+  assert.deepEqual(incoherent(party({}), armory), []);
+  // Bobby's game never heard of Anna's change to a Great Sword: her Dual Blades are whole there.
+  const worn = ["5:2", "0:1", "1:3", "2:1", "3:1", "4:1"];
+  const right = { weaponClass: 0, files: files([1, 3, 1, 1, 1], 2) };
+  const old = { unit: ["5:1", ...worn.slice(1)] };
+  assert.deepEqual(incoherent(party({ worn }, right, old), armory), []);
+  assert.deepEqual(incoherent(party({ worn }, right, { ...old, weaponClass: 0 }), armory), [
+    "Anna in Bobby's game: a Dual Blades used as a Great Sword",
+  ]);
+  assert.deepEqual(incoherent(party({ worn }, old, right), armory), [
+    "Anna in Anna's game: the hunter has weapon 5:1, not 5:2",
+  ]);
+});
+
+test("for games out of touch, a hunter missing, not drawn or not loaded is still said", () => {
+  const loading = files([1, 3, 1, 1, 1], 1).map((f, k) => (k === 6 ? null : f));
+  assert.deepEqual(incoherent(party({}, {}, { files: loading }), armory), [
+    "Anna in Bobby's game: weapon not loaded",
+  ]);
+  const unknown = files([1, 3, 1, 1, 1], 90);
+  assert.deepEqual(incoherent(party({}, {}, { files: unknown }), armory), [
+    "Anna in Bobby's game: a weapon (file 3498) used as a Dual Blades",
+  ]);
+  assert.deepEqual(incoherent(party({}, {}, { unit: null }), armory), [
+    "Anna in Bobby's game: not drawn at all",
+  ]);
+  const views = party({});
+  views[1]!.hunters.pop();
+  assert.deepEqual(incoherent(views, armory), ["Anna isn't in Bobby's game"]);
+  views[0]!.hunters.shift();
+  assert.deepEqual(incoherent(views, armory), ["Anna: no hunter of its own"]);
 });
 
 test("gear one game never heard of, a hunter not drawn and one not there are each said", () => {
