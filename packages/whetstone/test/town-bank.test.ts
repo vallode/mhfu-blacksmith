@@ -30,9 +30,10 @@ import {
   findTownSites,
   townRoom,
 } from "../src/patches/town-bank.js";
-import { BLOB, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./game.js";
+import { BLOB, SAVE, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./game.js";
 import { AT, CALL, IO, READY, REGION, ROOM, bootGhosts } from "./ghosts-boot.js";
 import { realDisc, type Region } from "./real-discs.js";
+import { saved } from "./save-data.js";
 import { syntheticGame } from "./synthetic-game.js";
 import { TOWN_CODE_TEST_OBJECTS } from "./town-code-test-object.js";
 import { TOWN_TEST_OBJECTS } from "./town-test-object.js";
@@ -565,6 +566,10 @@ test("without a bank, the town code always runs and nothing is read", () => {
 
 // The village ghosts mind the bank.
 
+const ADD_SETTING = 0x08b0f000;
+const UNIT_SLOT = 0x1e4;
+const SAVED = saved("village_hunters");
+
 /** Game memory the ghosts read. */
 const G = {
   table: 0x08c00000,
@@ -601,8 +606,9 @@ function setUpHeap(cpu: { setU32(at: number, value: number): void }) {
 const HEAP_CALL = { call: 0x088986f0, target: 0x08859b44 };
 
 /** The ghosts booted with the bank's file served and an arena to give; `arrive` loads the town. */
-function bankedGhosts() {
+function bankedGhosts(more: Record<string, number> = {}) {
   const externs: Record<string, number> = {
+    ...more,
     rf_net_online: 0x10,
     rf_ghost_heap: HEAP.global,
     rf_ghost_heap_alloc: HEAP_CALL.target,
@@ -626,14 +632,10 @@ function bankedGhosts() {
   return { g, externs, arrive };
 }
 
-test("the village ghosts touch the bank only while it's ready", () => {
-  const { g, externs, arrive } = bankedGhosts();
-  const { cpu, blob, symbol } = g;
+/** The village: the players table with the local hunter in it, its unit, the net offline, a free queue. */
+function village(g: ReturnType<typeof bootGhosts>, externs: Record<string, number>) {
+  const { cpu } = g;
   const ext = (name: string) => externs[name]!;
-  const draws: number[] = [];
-  cpu.native.set(ext("rf_ghost_hunter_draw"), () => (draws.push(g.arg(0)), 0));
-
-  // The village: the players table with the local hunter in it, its unit, the net offline, a free queue.
   cpu.setU32(ext("rf_ghost_players"), G.table);
   cpu.setU32(G.table + 0x6af14, 1);
   cpu.setU32(ext("rf_ghost_units"), G.units);
@@ -642,6 +644,27 @@ test("the village ghosts touch the bank only while it's ready", () => {
   cpu.setU32(ext("rf_net_state"), G.net);
   cpu.setU32(ext("rf_ghost_queue"), G.queue);
   cpu.setU32(ext("rf_ghost_list"), G.list);
+  // The Village hunters row, once init has added it.
+  const rows: number[] = [];
+  cpu.native.set(ADD_SETTING, () => (rows.push(g.arg(0)), 0));
+  return () => {
+    const row = rows.find((at) => cpu.string(cpu.u32(at)) === "Village hunters")!;
+    return {
+      get: () => cpu.call(cpu.u32(row + 0x10), []),
+      set: (choice: number) => cpu.call(cpu.u32(row + 0x14), [choice]),
+      saved: () => cpu.u8(SAVED),
+    };
+  };
+}
+
+test("the village ghosts touch the bank only while it's ready", () => {
+  const { g, externs, arrive } = bankedGhosts();
+  const { cpu, blob, symbol } = g;
+  const ext = (name: string) => externs[name]!;
+  const draws: number[] = [];
+  cpu.native.set(ext("rf_ghost_hunter_draw"), () => (draws.push(g.arg(0)), 0));
+
+  village(g, externs);
   g.init();
 
   // A peer here, as a debugger writes one: active, in the same place, news every frame.
@@ -703,6 +726,179 @@ test("the village ghosts touch the bank only while it's ready", () => {
   cpu.setU16(G.own + 0x29a, 0x2e); // a new place too: forget() runs
   frames(40);
   assert.deepEqual(bank(), gone, "the bank isn't touched");
+});
+
+/** The village with ghosts to draw: `draw` gives the crowd's commands after the hunter's own. */
+function crowdVillage(disc: number, choice: number) {
+  const LISTS = 0x08d00000; // its two lists, clear of the rest
+  const at = { template: 0x08c90000, model: 0x08c91000, camera: 0x08c93000 };
+  const { g, externs, arrive } = bankedGhosts({
+    rf_ghost_solid: disc,
+    rf_add_setting: ADD_SETTING,
+  });
+  const { cpu, symbol } = g;
+  const ext = (name: string) => externs[name]!;
+  const setting = village(g, externs);
+  const f32 = (to: number, value: number) => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(value);
+    cpu.write(to, b);
+  };
+  cpu.setU32(ext("rf_ghost_engine"), LISTS - 0x198);
+  cpu.setU32(ext("rf_ghost_camera"), at.camera);
+  const view = (k: number, value: number) => f32(at.camera + 0xbc0 + k * 4, value);
+  for (let k = 0; k < 4; k++) view(k * 5, 1); // looks down -z
+  cpu.setU32(at.template + 0x190, at.model);
+  cpu.setU8(at.template + UNIT_SLOT, 1);
+  // A hunter's draw: a light, its world matrix, its alpha test, material, and the texture switch that ends it.
+  cpu.native.set(ext("rf_ghost_hunter_draw"), () => {
+    const from = cpu.u32(ext("rf_ghost_list"));
+    const words = [0x18000001, 0x3a000000, ...Array<number>(12).fill(0x3b000000)];
+    words.push(FADING_TEST, 0x557f7f7f, 0x1e000001);
+    words.forEach((word, k) => cpu.setU32(from + k * 4, word));
+    cpu.setU32(ext("rf_ghost_list"), from + words.length * 4);
+    return 0;
+  });
+  arrive();
+  g.init(0, SAVE);
+  // Each sex's indices drawn, near and far, as the disc's meshes have about.
+  for (const sex of [0, 1]) {
+    cpu.setU32(symbol("rf_ghost_meshes") + (sex * 9 + 2) * 4, 3500);
+    cpu.setU32(symbol("rf_ghost_meshes") + (18 + sex * 5 + 1) * 4, 900);
+  }
+  cpu.setU8(SAVED, choice);
+  const box = symbol("rf_ghost_box");
+  const peers: number[] = [];
+  const place = (k: number, x: number, z: number) => {
+    const peer = box + 0x2c + k * 0x20;
+    if (!peers.includes(peer)) peers.push(peer);
+    cpu.setU8(peer + 4, 1);
+    cpu.setU8(peer + 6, OWN_STAGE);
+    cpu.setU8(peer + 7, 1); // idle
+    f32(peer + 8, x);
+    f32(peer + 16, z);
+  };
+  const frames = (n: number) => {
+    for (let k = 0; k < n; k++) {
+      for (const peer of peers) cpu.setU32(peer, cpu.u32(peer) + 1);
+      g.hook(2, 0x08b00000);
+    }
+  };
+  const drawUnit = (unit: number) => cpu.call(cpu.u32(ext("rf_ghost_draw_slot")), [unit]);
+  let begun = false;
+  const draw = () => {
+    if (!begun) {
+      frames(25); // the idle template is queued
+      cpu.setU32(G.queue, 0);
+      cpu.setU32(G.units + 0xc + 4, at.template);
+    }
+    begun = true;
+    frames(1);
+    cpu.setU32(ext("rf_ghost_list"), LISTS);
+    drawUnit(at.template);
+    drawUnit(G.own);
+    const from = cpu.u32(symbol("rf_ghost_crowd_at"));
+    const to = cpu.u32(ext("rf_ghost_list"));
+    return Array.from({ length: (to - from) / 4 }, (_, k) => cpu.u32(from + k * 4) >>> 0);
+  };
+  return { place, frames, draw, view, setting, copies: () => cpu.u32(box + 0xcf8) };
+}
+/** The game's alpha tests for an opaque hunter and for one fading in, as the local hunter here is. */
+const OPAQUE_TEST = 0xdbffc007;
+const FADING_TEST = 0xdbff0006;
+const [GHOSTS, NORMAL] = [1, 2];
+/** The last value the commands give `c`. */
+const lastOf = (words: number[], c: number) =>
+  words.filter((w) => w >>> 24 === c).at(-1)! & 0xffffff;
+
+test("Village hunters: ghosts are blended at half alpha, normal ones drawn as the game draws an opaque hunter", () => {
+  for (const [disc, choice, normal] of [
+    [GHOSTS, 0, false],
+    [NORMAL, 0, true],
+    [NORMAL, GHOSTS, false],
+    [GHOSTS, NORMAL, true],
+    [GHOSTS, 3, false], // no choice of the window's: the disc's
+  ] as const) {
+    const name = `disc ${disc}, saved ${choice}`;
+    const v = crowdVillage(disc, choice);
+    v.place(0, 0, -300);
+    const words = v.draw();
+    assert.equal(v.copies(), 1, "one copy is drawn");
+    const mesh = words.findIndex((w) => w >>> 24 === 0x0a);
+    assert.ok(mesh > 0, "the copy's mesh is called");
+    const state = (list: number[]) =>
+      [0x21, 0x22, 0x58, 0x18, 0x19, 0x1a].map((c) => lastOf(list, c));
+    // Blending, the alpha test, the alpha, then lights 0 to 2.
+    assert.deepEqual(
+      state(words.slice(0, mesh)),
+      normal ? [0, 1, 0xff, 1, 1, 1] : [1, 0, 0x80, 1, 0, 0],
+      name,
+    );
+    if (normal) assert.equal(lastOf(words.slice(0, mesh), 0xdb), OPAQUE_TEST & 0xffffff, name);
+    assert.equal(lastOf(words, 0xdb), FADING_TEST & 0xffffff, `${name}: the hunter's own is back`);
+    assert.deepEqual(state(words), [0, 0, 0xff, 1, 1, 1], `${name}: left as the game's draw does`);
+
+    const setting = v.setting();
+    assert.equal(setting.get(), normal ? 1 : 0, name);
+    setting.set(normal ? 0 : 1);
+    assert.equal(setting.saved(), normal ? GHOSTS : NORMAL, name);
+    setting.set(2);
+    assert.equal(setting.saved(), normal ? GHOSTS : NORMAL, "a choice past the last is ignored");
+  }
+});
+
+test("normal hunters: a full crowd's nearest keep all three lights, wherever the camera looks", () => {
+  const v = crowdVillage(GHOSTS, NORMAL);
+  /** Each copy drawn, by the tag of whose it is: whether it's in all three lights. */
+  const lights = () => {
+    const words = v.draw();
+    const of = new Map<number, boolean>();
+    words.forEach((w, k) => {
+      if (w >>> 24 === 0x3a && words[k - 2]! >>> 24 === 0x1a)
+        of.set(words[k - 1]!, words[k - 2] === 0x1a000001);
+    });
+    return of;
+  };
+  const lit = (of: Map<number, boolean>) => [...of].filter(([, on]) => on).map(([tag]) => tag);
+
+  // Up to 16 here: all of them.
+  const x = (k: number) => (k % 2 ? 1 : -1) * k * 2;
+  const z = (k: number) => -300 - k * 10;
+  for (let k = 0; k < 16; k++) v.place(k, x(k), z(k));
+  assert.equal(lit(lights()).length, 16);
+
+  for (let k = 16; k < 63; k++) v.place(k, x(k), z(k));
+  v.frames(3);
+  const all = lights();
+  assert.equal(v.copies(), 63, "everyone is drawn");
+  // The tags go up with the peers, placed nearest first.
+  const tags = [...all.keys()].sort((a, b) => a - b);
+  const nearest = lit(all).sort((a, b) => a - b);
+  // 12 in armor and 51 far take 97,500 of 110,000 indices: room for 7 sets' lights, 2 of them kept ones.
+  assert.equal(nearest.length, 7);
+  assert.deepEqual(nearest, tags.slice(0, nearest.length));
+
+  // The camera moves over: some go out of view, and the rest are lit as they were.
+  v.view(12, 520);
+  const moved = lights();
+  assert.ok(moved.size > 0 && moved.size < 63, `${moved.size} in view`);
+  for (const [tag, on] of moved) assert.equal(on, all.get(tag));
+  v.view(12, 0);
+
+  // Two inside the edge trade places: no lights change.
+  const after = () => {
+    v.frames(20);
+    return lit(lights()).sort((a, b) => a - b);
+  };
+  const last = nearest.length - 1;
+  v.place(last - 1, x(last - 1), z(last) - 2);
+  assert.deepEqual(after(), nearest);
+  v.place(last - 1, x(last - 1), z(last - 1));
+  // The last goes dark past the edge, and one place back in doesn't light it again.
+  v.place(last, x(last), z(last + 1) - 2);
+  assert.deepEqual(after(), nearest.slice(0, last));
+  v.place(last, x(last), z(last));
+  assert.deepEqual(after(), nearest.slice(0, last));
 });
 
 test("a ghost none of whose own pieces can be drawn is drawn bare, not as a name alone", () => {

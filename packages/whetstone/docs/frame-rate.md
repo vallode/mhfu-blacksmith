@@ -271,7 +271,7 @@ headless, 60 FPS on. "Idle" is the time nothing needed:
   all 298 to find a track's; both are now looked up in a table made once
   (`owned_at` and `tracks`, `blob/perks.c`).
 - **Village ghosts** have a smaller budget with 60 FPS on
-  ([multiplayer](multiplayer.md)).
+  ([Village ghosts](village-ghosts.md)).
 - **Damage numbers** aren't what's slow in the PSP PPSSPP makes: sixteen at
   once are 210 of a frame's 10,700 draws, under 2% of what the GE's charged,
   and about 3% of the CPU, and add no draw batches for the device. They come
