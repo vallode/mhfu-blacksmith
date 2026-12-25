@@ -5,13 +5,16 @@
  */
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
-import { LOOK_WORN } from "./game.js";
+import { LOOK_WORN, SAVE } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
+import { joinRace } from "./races.js";
 
 export interface PartyTest {
   name: string;
   what: string;
+  /** Hunters the test needs; 4 when left out. */
+  hunters?: number;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
   run(party: Party, check: (when: string) => Promise<void>, seed: number): Promise<void>;
 }
@@ -280,6 +283,50 @@ const pact: PartyTest = {
   },
 };
 
+/** rf_save_data's `helmet` (blob/rf.h): shown 0 or hidden 1, + 1. */
+const HIDE_HELMET = SAVE + 0x666e0 + 2065;
+/** The box's helmet: ARMOR's second piece. */
+const HELMET = WEAPONS.length + 1;
+
+const hideHelmet: PartyTest = {
+  name: "hide-helmet",
+  what: "helmets hidden with and without a look, in any player slot: hair in one's own game, the helmet in the others'",
+  async run(party) {
+    await supply(party);
+    // Bobby has no look on, and David shows his helmet.
+    const hides = (m: Member) => m.index !== 3;
+    for (const m of party.members) await m.psp.write(HIDE_HELMET, Buffer.from([hides(m) ? 2 : 1]));
+    await party.gather();
+    await party.each((m) => m.equip(HELMET));
+    await all(party, [
+      (m) => m.wearLook(GUNNER_LOOK),
+      async () => {},
+      (m) => m.wearLook(BLADEMASTER_LOOK),
+      (m) => m.wearLook(GUNNER_LOOK),
+    ]);
+    const hidden = async (when: string) => {
+      // The judge knows nothing of the setting: an own hidden helmet is all it may complain of.
+      const wrong = await party.settle();
+      party.log(`${when}: ${JSON.stringify(wrong)}`);
+      const own = party.members
+        .filter(hides)
+        .map((m) => `${m.name} in ${m.name}'s game: head drawn as file `);
+      const rest = wrong.filter((line) => !own.some((o) => line.startsWith(o)));
+      const shown = own.filter((o) => !wrong.some((line) => line.startsWith(o)));
+      await party.pictures(when.replaceAll(" ", "-"));
+      if (rest.length || shown.length)
+        throw new Error(
+          `${when}:\n    ${[...rest, ...shown.map((o) => `never hidden: ${o}`)].join("\n    ")}`,
+        );
+    };
+    await hidden("in the hall");
+    await party.hunt();
+    await hidden("in the quest");
+    await party.goHome();
+    await hidden("back in the hall");
+  },
+};
+
 /** The skill tree Wide Area is and what it gives at 10 and 20 points; no skill. */
 const WIDE_AREA = 0x28;
 const [NO_SKILL, WIDE_1, WIDE_2] = [0, 0x5d, 0x5e];
@@ -417,4 +464,6 @@ export const TESTS = [
   dropout,
   wideAreaShares,
   villageGone,
+  hideHelmet,
+  joinRace,
 ];
