@@ -338,6 +338,8 @@ export function quest(
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
 
   let lines: string[] = [];
+  /** The window's health and stamina line, kept out of `lines` so the cards' and controls' places hold. */
+  let stats: string[] = [];
   let printed: Printed[] = [];
   let windows: number[][] = [];
   let sprites: number[][] = [];
@@ -486,6 +488,10 @@ export function quest(
       .split("\0")[0]!;
     // Without the colour (~Cnn) and button icon (~Bnn) codes; skip ~C01 drop shadows from logical lines.
     const text = raw.replace(/~[CB]\d\d/g, "");
+    if (/^Health \d+.*   Stamina \d+$/.test(text)) {
+      if (!raw.startsWith("~C01")) stats.push(raw);
+      return 0;
+    }
     if (!raw.startsWith("~C01")) lines.push(text);
     printed.push({ x: arg(1) | 0, y: arg(2) | 0, raw, text });
     return 0;
@@ -600,6 +606,7 @@ export function quest(
   /** A frame: the pad, then game_task's HUD update and the gauges inside it. */
   const frame = (pressed = 0, hud = true, stick = 0x80, stickAcross = 0x80) => {
     lines = [];
+    stats = [];
     printed = [];
     windows = [];
     sprites = [];
@@ -657,6 +664,8 @@ export function quest(
     /** A blob symbol's address. */
     symbol: (name: string) => blob.symbols.get(name)!,
     frame,
+    /** The health and stamina line the last frame drew under the window, with its colour codes. */
+    stats: () => stats,
     press,
     monster,
     attackOf,

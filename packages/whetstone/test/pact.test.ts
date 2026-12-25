@@ -864,6 +864,37 @@ test("a jackpot shows its item's icon and no more words; zenny alone where the r
   );
 });
 
+/** Presses the cards matching `wanted` (taking, or putting back), leaving the window open; returns the offers. */
+function pick(q: Quest, wanted: (o: { penalty: string; reward: string }) => boolean) {
+  const list = offers(q.frame());
+  list.forEach((o, k) => {
+    if (k > 0) q.press(B.right);
+    if (wanted(o)) q.press(B.cross);
+  });
+  return list;
+}
+const shown = (q: Quest) => {
+  q.frame();
+  return q.stats().map((r) => r.replace(/~[CB]\d\d/g, ""));
+};
+
+test("the window shows the hunter's health and stamina, and what Frail would hold health to", () => {
+  const { q } = questOffering(penalty(/^Frail/));
+  assert.deepEqual(shown(q), ["Health 100   Stamina 100"], "before any pact");
+  pick(q, penalty(/^Frail/));
+  assert.deepEqual(shown(q), ["Health 100 to 50   Stamina 100"], "Frail taken");
+  q.press(B.left);
+  q.press(B.left);
+  pick(q, penalty(/^Frail/));
+  assert.deepEqual(shown(q), ["Health 100   Stamina 100"], "Frail put back");
+});
+
+test("Glass shows health held at 1 in the window's stats line", () => {
+  const { q } = questOffering(penalty(/^Glass/));
+  pick(q, penalty(/^Glass/));
+  assert.deepEqual(shown(q), ["Health 100 to 1   Stamina 100"]);
+});
+
 test("Glass holds health at 1, one cart, and pays its jackpot for a completed quest", () => {
   const { q } = questOffering(glass);
   take(q, glass);

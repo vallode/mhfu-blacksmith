@@ -373,6 +373,27 @@ test("online, the game isn't stopped while a hunter on the quest is out of the v
   assert.equal(pactOpen(), 0, "0 once the pact window has closed");
 });
 
+test("online, the stats line gives way to the other hunters' names, and returns when alone", () => {
+  const d = online();
+  begin(d);
+  d.state(Phase.Voting, {
+    host: 1,
+    voters: [
+      [OWN_MAC, 0],
+      [OTHER_MAC, 0],
+    ],
+  });
+  d.q.frame();
+  d.q.frame();
+  d.q.frame();
+  assert.equal(d.q.stats().length, 0, "with another voter");
+  d.state(Phase.Voting, { host: 0, voters: [[OWN_MAC, 0]] });
+  d.q.frame();
+  d.q.frame();
+  d.q.frame();
+  assert.equal(d.q.stats().length, 1, "alone in the vote");
+});
+
 test("online, without pause's sound calls the game isn't stopped", () => {
   const d = online({ noSound: true });
   begin(d);
