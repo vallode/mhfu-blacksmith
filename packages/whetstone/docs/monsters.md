@@ -458,8 +458,17 @@ icon or a glow.
   texture the wound is in, with depth test equal (GE `DE:2`) and no depth
   writes, so the marks land only on the hide the monster left in front.
   The pass sets `OFFSET` to 0 before its own drawing and again after the
-  copy. The frame's GE list is 0x40000 bytes, a few tens of KB of it used
-  in a quest: a monster whose draw is over 0x2000 words, or passes over
+  copy. It ends with the scene's own texture filter and wrap (`C6:107`,
+  `C7:0`), which the game sets at the frame's start, in the list's layer 1,
+  and the shadows, dust and blood drawn after count on. Two of the scene's
+  draws set a filter themselves: one the same `C6:107` (EU 0x088DD2D8), one
+  nearest for its own mesh and then `C6:101` (game_task.ovl +0x123FA0 and
+  +0x1241C8). The pass can't read the filter back from the list behind it:
+  the HUD's layers come earlier in its memory but are drawn later, and
+  theirs is nearest, which had shadows, dust and blood pixelated while a
+  wounded monster was in view (2026-12-24). The frame's GE list is 0x40000
+  bytes, a few tens of KB of it used in a quest: a monster whose draw is
+  over 0x2000 words, or passes over
   0x4000 words in all, has no wound drawn that frame.
 - A box round the wound keeps it to its side of the part: from 0.4 of the
   capsule's radius inside its middle out past its hide, 0.6 of the wound's

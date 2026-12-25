@@ -574,9 +574,16 @@ static void unwrap(void) {
 #define CLUT_MODE 0xc500ff03 /* 8888 entries, no shift, every bit of the index */
 #define TEXTURE_FILTER 0xc6000101 /* linear both ways */
 #define TEXTURE_CLAMP 0xc7000101
-#define FILTER_BITS 0x107 /* the filter command's own bits: minify 0 to 7, magnify 8 */
-#define CLAMP_BITS 0x101  /* the wrap command's: clamp s, clamp t */
-#define REPEAT 0xc7000000
+/*
+ * The scene's own filter (linear, between mipmaps too) and wrap. The game sets
+ * them at the frame's start, in the list's layer 1, and hardly any of the
+ * scene's draws set their own, so what's drawn after us counts on them (two do
+ * set the filter: docs/monsters.md, "Monster wounds"). Don't look for them in
+ * the list's memory: the HUD's layers are drawn after the scene but written
+ * before it, so the last filter behind us there is the HUD's, nearest.
+ */
+#define SCENE_FILTER 0xc6000107
+#define SCENE_WRAP 0xc7000000
 #define TEXTURE_FUNCTION 0xc9000000
 #define REPLACE_RGBA 0x103
 #define MODULATE_RGBA 0x100 /* the game's */
@@ -1006,30 +1013,6 @@ static vec3 turn_to_camera(const float *view, vec3 d) {
                 d.x * view[2] + d.y * view[6] + d.z * view[10]};
 }
 
-/*
- * The texture filter and wrap the game last set before `from` in the list, which
- * its draws after ours count on: each sets its texture's address, format and
- * palette, but not these two. A word that isn't exactly one of
- * them (a float of an inline vertex starts 0xc6 too) isn't taken. None found
- * within LOOK_STATE words, the filter and wrap the game's own settings give.
- */
-#define LOOK_STATE 0x4000
-static void game_filter_and_wrap(const u32 *from, u32 *filter, u32 *wrap) {
-  int found_filter = 0, found_wrap = 0;
-  *filter = TEXTURE_FILTER;
-  *wrap = REPEAT;
-  for (const u32 *c = from - 1; c > from - LOOK_STATE && rf_in_ram_words(c) && !(found_filter && found_wrap); c--) {
-    const u32 v = *c;
-    if (!found_filter && (v & ~FILTER_BITS) == 0xc6000000) {
-      *filter = v;
-      found_filter = 1;
-    } else if (!found_wrap && (v & ~CLAMP_BITS) == REPEAT) {
-      *wrap = v;
-      found_wrap = 1;
-    }
-  }
-}
-
 /* One wounded monster's pass, after the scene's solid things. */
 static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   struct drawn *d = &drawn[k];
@@ -1253,8 +1236,6 @@ static void draw_wounds(void) {
   toward_camera = (vec3){view[2], view[6], view[10]};
   u32 *out = *rf_wounds_list;
   const u32 *begun = out;
-  u32 filter, wrap;
-  game_filter_and_wrap(begun, &filter, &wrap);
   for (u32 k = 0; k < MAX_DRAWN; k++) {
     const struct drawn *d = &drawn[k];
     if (!d->monster || !d->from || d->to <= d->from) continue;
@@ -1264,8 +1245,8 @@ static void draw_wounds(void) {
   unwrap();
   if (out == begun) return;
   /* As the game usually has what we set; culling is off here, and what follows counts on it. */
-  *out++ = filter; /* the decal's texture was clamped and smoothed; the water after it isn't */
-  *out++ = wrap;
+  *out++ = SCENE_FILTER; /* the decal's texture was clamped */
+  *out++ = SCENE_WRAP;
   *out++ = TEXTURE_FUNCTION | MODULATE_RGBA;
   *out++ = LIGHTING | 1;
   *out++ = TEXTURE | 1;
