@@ -45,6 +45,17 @@ const VILLAGE: Row[] = [
   ["village-comrades-hire", "village-comrades", "cross:1.5"],
 ];
 
+/**
+ * Fourteen entries in the wishlist (rf_save_more's arrays, blob/rf.h): two weapons to improve
+ * that can be made, one whose parent isn't in the box, one short of materials, one to create,
+ * then armor, decorations and more weapons on to a second page.
+ */
+const WISHES =
+  "save:-7272=0102010101030403030304010201 " +
+  "save:-7240=0000000001010201010101010000 " +
+  "save:-7208=ba003c010600a501730137012d04040005000600dd0301003b011203 " +
+  "save:-7144=00000000000000003600070001000400080009000000140000000000";
+
 const SMITHY: Row[] = [
   ["smithy", "village", talk("11277,-688,9821,170") + " cross:1.5"],
   ["smithy-weapons", "smithy", "cross:1.5"],
@@ -62,6 +73,12 @@ const SMITHY: Row[] = [
   ["smithy-decorations", "smithy", "down*2 cross:1.5"],
   ["smithy-decorations-create", "smithy-decorations", "cross:1.5"],
   ["smithy-decorations-attach", "smithy-decorations", "down cross:1.5"],
+  ["smithy-wishlist", "smithy", WISHES + " down*3 cross:1.5"],
+  ["smithy-wishlist-make", "smithy-wishlist", "cross:1.5"],
+  ["smithy-wishlist-remove", "smithy-wishlist", "select:0.7"],
+  ["smithy-wishlist-needs", "smithy-wishlist", "down*2 cross:0.7"],
+  ["smithy-wishlist-page-2", "smithy-wishlist", "right:0.7"],
+  ["smithy-wishlist-materials", "smithy-wishlist", "rtrigger:0.7"],
 ];
 
 const START_MENU: Row[] = [

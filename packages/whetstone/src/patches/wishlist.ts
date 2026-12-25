@@ -1,15 +1,25 @@
 /**
- * Wishlist (`smithy.wishlist`): hunters can pin up to 32 weapons, armor pieces
+ * Wishlist (`smithy.wishlist`): hunters can list up to 32 weapons, armor pieces
  * and decorations at the smithy (START in the Weapon Tree, Improve Weapon
  * targets, Create Armor and Create Decoration), sort/filter by wishlist at the
  * smithy, review per-item and whole-wishlist materials from the smithy's menu
- * or page 3 of both START menus, and see mid-hunt pickup toasts and Quest
- * Reward star pips for materials the wishlist still needs.
+ * or page 3 of both START menus, make a listed piece from it at the smithy, and
+ * see mid-hunt pickup toasts and Quest Reward star pips for materials the
+ * wishlist still needs.
  *
  * The blob code is `blob/wishlist.c` (plus weak hooks called by
  * `blob/weapon-tree.c` and `blob/reward-colors.c`); this finds the EBOOT's
  * armor value tables, decoration create entries, item table and shared smithy
  * / town HUD calls per disc.
+ *
+ * To make a piece the blob calls what the smithy's own steps call and lets the
+ * task run from step 8, "make this?", as the weapon tree does
+ * (`weapon-tree.ts`). Armorcraft has the same steps: its list is the part's
+ * (`+0x26`), and `choose` answers 2 at `+0x2A` to have step 10 ask first about
+ * decorations there's no room for. The Decorations screen (`+0x23` 3) has
+ * steps of its own by the same numbers: `list(object)` (EU 0x09AA71F8),
+ * `choose(object)` (EU 0x09AA8110) and how many to make at `+0x44`. "Make
+ * this?" is titled by the second menu's row, its text IDs at `+0xC`.
  */
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { armorValuesOffsets } from "mhfu-extract/src/tables/armor.js";
@@ -25,11 +35,11 @@ import { decodeObjects } from "../blob/link.js";
 import { WISHLIST_OBJECTS } from "../blob/wishlist-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
-import { findDecorationDraws } from "./decoration-names.js";
+import { findDecorationDraws, findDecorationUpdate } from "./decoration-names.js";
 import { findTextExterns } from "./hud-text.js";
 import { prepareIntro } from "./intro.js";
-import { codeSegment } from "./mips.js";
-import { findArmorCreate } from "./new-gear.js";
+import { codeSegment, codeWordsOr0, hiLo, jumpTarget, maskCall, maskImmediates } from "./mips.js";
+import { findArmorBuilder, findArmorCreate } from "./new-gear.js";
 import { findSoundExterns } from "./send-all.js";
 import { findWeaponCard } from "./weapon-history.js";
 import { prepareWeaponTree } from "./weapon-tree.js";
@@ -91,6 +101,71 @@ export function findWishlistTables(
   };
 }
 
+/**
+ * × on the first menu, in the smithy's run (EU 0x09AA1C0C, 0x88 on from its
+ * check for the Decorations screen): the second menu's text IDs, rows and
+ * screen by the first's row.
+ */
+const MENUS_AT = 0x88;
+export const MENUS_CODE = [
+  0x50440014, 0x3c0209b0, 0x24030001, 0x5043000b, 0x3c0209b0, 0x50400003, 0x3c0209b0, 0x10000012,
+  0x8e02004c, 0x24424e80, 0xae02000c, 0xa2040027, 0xae030044, 0x1000000b, 0xa2040023, 0x24424e88,
+  0xae02000c, 0xa2040027, 0xae030044, 0x10000005, 0xa2040023, 0x24424e90, 0xae02000c, 0xa2030027,
+  0xa2030023,
+];
+/** Each menu's `lui` and `addiu`, by word. */
+const MENUS = { weapon: [6, 9], armor: [4, 15], deco: [1, 21] } as const;
+/** The Decorations screen's update: × on its menu fills the list, × on the list goes to step 8. */
+export const DECORATION_STEPS = {
+  list: {
+    at: 0x118,
+    call: 4,
+    words: [0xa2000026, 0xae00001c, 0xa6000032, 0x02002021, 0x0e6a9c7e, 0xae000040, 0x82020025],
+  },
+  choose: {
+    at: 0x1e4,
+    call: 1,
+    words: [
+      0xae020044, 0x0e6aa044, 0x02002021, 0x82030025, 0x24020002, 0x50620014, 0x8e04004c,
+      0x24020001, 0x5062000b, 0x8e04004c, 0x50600003, 0xa2000028, 0x1000011c, 0x00000000,
+      0x8e03004c, 0x24020008, 0x34630008, 0xae03004c, 0x10000116, 0xa2020021,
+    ],
+  },
+} as const;
+
+/** The second menus' text IDs and the Decorations screen's routines, to make a piece; or why not. */
+export function findWishlistSteps(
+  lobbyTask: GameData["lobbyTask"],
+): Record<string, number> | string {
+  const { reader, loadBase } = lobbyTask.ovl;
+  const at = codeWordsOr0(reader.buf, loadBase);
+  const found = findDecorationUpdate(lobbyTask);
+  if (!found) return "this game's Decorations screen doesn't match";
+  const menus = found.check + MENUS_AT;
+  const loads = new Set<number>(Object.values(MENUS).flat());
+  const same = (w: number, k: number) => {
+    const word = at(menus + k * 4);
+    return loads.has(k) ? maskImmediates(word) === maskImmediates(w) : word === w;
+  };
+  if (!MENUS_CODE.every(same)) return "this game's smithy menus don't match";
+  for (const { at: offset, words } of Object.values(DECORATION_STEPS)) {
+    if (!words.every((w, k) => maskCall(at(found.update + offset + k * 4)) === maskCall(w))) {
+      return "this game's Decorations screen doesn't match";
+    }
+  }
+  const rows = ([lui, addiu]: readonly [number, number]) =>
+    hiLo(at(menus + lui * 4), at(menus + addiu * 4));
+  const called = ({ at: offset, call }: { at: number; call: number }) =>
+    jumpTarget(at(found.update + offset + call * 4), found.update + offset + call * 4);
+  return {
+    rf_wl_menu_weapon: rows(MENUS.weapon),
+    rf_wl_menu_armor: rows(MENUS.armor),
+    rf_wl_menu_deco: rows(MENUS.deco),
+    rf_wl_deco_list: called(DECORATION_STEPS.list),
+    rf_wl_deco_choose: called(DECORATION_STEPS.choose),
+  };
+}
+
 export const wishlistObjects = () => decodeObjects(WISHLIST_OBJECTS);
 
 export const wishlist: LoaderFeature = {
@@ -110,6 +185,11 @@ export const wishlist: LoaderFeature = {
     if (typeof decoDraws === "string") return decoDraws;
     const armorCreate = findArmorCreate(game);
     if (typeof armorCreate === "string") return armorCreate;
+    // The blob has the part menu's order as this checks it.
+    const parts = findArmorBuilder(game, tree.externs.rf_tree_list!);
+    if (typeof parts === "string") return parts;
+    const steps = findWishlistSteps(game.lobbyTask);
+    if (typeof steps === "string") return steps;
     const tables = findWishlistTables(game);
     if (typeof tables === "string") return tables;
     const card = findWeaponCard(game.eboot);
@@ -125,6 +205,7 @@ export const wishlist: LoaderFeature = {
       externs: {
         ...tree.externs,
         ...tables,
+        ...steps,
         ...text,
         ...sound,
         rf_box: box,
@@ -138,11 +219,11 @@ export const wishlist: LoaderFeature = {
       report: {
         title: "Wishlist",
         notes: [
-          "Pin up to 32 weapons, armor pieces and decorations with START at the smithy (Weapon Tree, Improve Weapon targets, Create Armor and Create Decoration). Wishlisted gear gets a gold star, sorts to the top of armor and decoration lists, and can be filtered with SELECT in the Weapon Tree.",
-          "Open Wishlist from the smithy's menu or page 3 of the Village and Quest START menus to see per-item materials or every material needed across the whole wishlist. Picking up a needed material in a quest shows a brief toast, and the Quest Reward screen marks needed drops with a gold star.",
+          "Add up to 32 weapons, armor pieces and decorations with START at the smithy (Weapon Tree, Improve Weapon targets, Create Armor and Create Decoration). Wishlisted gear gets a gold star, sorts to the top of armor and decoration lists, and can be filtered with SELECT in the Weapon Tree.",
+          "Open Wishlist from the smithy's menu or page 3 of the Village and Quest START menus to see per-item materials or every material needed across the whole wishlist. At the smithy, × makes the piece under the cursor. Picking up a needed material in a quest shows a brief toast, and the Quest Reward screen marks needed drops with a gold star.",
         ],
         lines: [],
-        summary: "Wishlist: pin gear at the smithy and track materials in town and on hunts",
+        summary: "Wishlist: list gear at the smithy and track materials in town and on hunts",
       },
     };
   },

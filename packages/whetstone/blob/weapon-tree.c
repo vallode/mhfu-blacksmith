@@ -1756,11 +1756,10 @@ static void draw_info(void) {
 }
 
 static void draw_help(void) {
-  const u32 back = !rf_confirm_is_cross();
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
   put(!info ? "~B09 Move" : pages > 1 && !preview ? "~B09 Page" : "~B09 Weapon");
   put("  ~B04~B05 Class");
-  put(back ? "  ~B00 Make" : "  ~B01 Make");
+  put(rf_confirm_is_cross() ? "  ~B01 Make" : "  ~B00 Make");
   if (info) {
     put(preview ? "  ~B07 Stats" : "  ~B07 View");
   } else if (new_on() || wl_on()) {
@@ -1769,7 +1768,7 @@ static void draw_help(void) {
     else put(new_on() ? "  ~B07 New" : "  ~B07 Wishlist");
   }
   if (rf_wishlist_toggle_weapon && shown_count && !is_shard(tree.rows[tree.shown[cursor]].id)) {
-    put(wl_on() && rf_wishlist_has_weapon(ranged, tree.rows[tree.shown[cursor]].id) ? "  ~B06 Unpin" : "  ~B06 Pin");
+    put("  ~B06 Favorite"); /* on or off: the star by its name says which */
   }
   /* Where × has another way to make it: what △ goes to. */
   if (shown_count) {
@@ -1778,7 +1777,6 @@ static void draw_help(void) {
     if (next != way) put(next == IMPROVE ? "  ~B02 Improve" : next == UPGRADE ? "  ~B02 Upgrade" : way == IMPROVE || way == UPGRADE ? "  ~B02 Create" : "  ~B02 Materials");
   }
   if (!info) put("  ~B03 Info");
-  put(back ? "  ~B01 Back" : "  ~B00 Back");
   print_in(INFO_X, HELP_Y, WHITE, SMALL);
 }
 

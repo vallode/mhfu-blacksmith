@@ -367,6 +367,7 @@ enum {
 #define SMITHY_TASK_RUNNING 2
 /* the running task's screen: 0 builds the first menu, 1 runs it, 2 the second, 6 the list */
 #define SMITHY_STEP 0x21
+#define SMITHY_STEP_MENU1 1
 #define SMITHY_STEP_MENU2 2
 #define SMITHY_STEP_LIST 6
 #define SMITHY_SCREEN 0x23

@@ -50,7 +50,6 @@ static struct rf_save_data *data(void) { return (struct rf_save_data *)(save + R
 #define S_PAGES 0x34
 #define S_ITEMS 0x6c /* the list's own room */
 #define HUNTER_SEX 0x4e0 /* in what the object's first word points at */
-#define STEP_MENU1 1
 #define STEP_PARTS 3
 #define STEP_SLIDE 4
 #define PARTS 5
@@ -226,7 +225,7 @@ static void before_task(u8 *object) {
   }
   const u32 step = object[SMITHY_STEP];
   if (step != SMITHY_STEP_LIST) leave_list();
-  if (step != last_step && step >= STEP_MENU1 && step <= STEP_PARTS) count_new(object);
+  if (step != last_step && step >= SMITHY_STEP_MENU1 && step <= STEP_PARTS) count_new(object);
   last_step = (u8)step;
   if (step != STEP_PARTS || !armor_create(object)) return;
   if (new_view) {
@@ -360,7 +359,7 @@ static void list_badges(u8 *object) {
 static void draw(u8 *object) {
   const u32 step = object[SMITHY_STEP];
   if (object[SMITHY_SCREEN] == SMITHY_DECORATIONS) return;
-  if (step == STEP_MENU1) {
+  if (step == SMITHY_STEP_MENU1) {
     if (new_weapons) row_badge(0);
     if (new_armor) row_badge(1);
   } else if (step == SMITHY_STEP_MENU2) {

@@ -242,13 +242,14 @@ in with the START menu entry.
 
 ## Wishlist
 
-`smithy.wishlist` lets hunters pin up to 32 weapons, armor pieces and
+`smithy.wishlist` lets hunters list up to 32 weapons, armor pieces and
 decorations at the smithy and track the materials needed for each piece or
 across the whole wishlist, in town and on hunts.
 
-- **Pinning:** press START on any weapon in the Weapon Tree or Improve Weapon
+- **Adding:** press START on any weapon in the Weapon Tree or Improve Weapon
   target list, any armor piece in Create Armor (or New Armor), or any
-  decoration in Create Decoration to pin or unpin it. Wishlisted gear is marked
+  decoration in Create Decoration to add or remove it (**Favorite** in the
+  Weapon Tree's help). Wishlisted gear is marked
   with a gold star (7 × 7, as [favorite equipment](items.md#favorite-equipment)
   draws it).
 - **Sorting and filtering at the smithy:** wishlisted armor pieces and
@@ -258,14 +259,23 @@ across the whole wishlist, in town and on hunts.
   classes that have wishlisted weapons.
 - **Wishlist screen:** opened from a fourth **Wishlist** row on the smithy's
   first menu or from **Wishlist** on page 3 of the Village and Quest START
-  menus. **Items** shows each pinned piece's recipe, zenny cost, live
-  `Pouch(Box)/Need` counts and `READY` status (△ adjusts a decoration's
+  menus. It turns pages of twelve, as the game's own lists do (← and →, or on
+  past either end). **Items** shows each listed piece's zenny cost beside its
+  name, its recipe with live `Pouch(Box)/Need` counts, and in the bottom
+  corners how it's made and whether it can be (△ adjusts a decoration's
   quantity from 1 to 9 or switches a weapon between Improve and Create; SELECT
-  removes the entry). L and R switch to **Materials**, which aggregates every
-  material across all wishlisted entries (short materials first, SELECT hides
-  met materials), lists which entries need the highlighted material (seven at most, or six and
-  how many more), and totals
-  the zenny needed.
+  removes the entry, after a Yes or No). A weapon to improve counts what it
+  improves from as one more material while none is in the box. L and R switch to
+  **Materials**, which aggregates every material across all wishlisted entries
+  (short materials first, SELECT hides met materials), lists which entries need
+  the highlighted material (seven at most, or six and how many more), and
+  totals the zenny needed.
+- **Crafting from it:** at the smithy, the confirm button makes the piece under
+  the cursor: the smithy's own "make this?" and what follows it, then back to
+  the wishlist. It's set up as the [weapon tree](#weapon-tree) does it, by
+  calling what the smithy's steps call. An improvement takes a copy with no
+  decorations first and the equipped one last; a decoration is made one at a
+  time. If it can't be made, a red line says why.
 - **Auto-clear on craft:** crafting a wishlisted weapon or armor piece removes
   it from the wishlist; crafting a decoration decrements its wanted count and
   removes it once met.
