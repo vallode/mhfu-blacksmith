@@ -108,6 +108,7 @@ import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
+import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
 import { dlcQuests } from "./patches/dlc-quests.js";
 import { eventQuests } from "./patches/event-quests.js";
 import { swarm } from "./patches/swarm.js";
@@ -846,6 +847,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["hunter.climbSpeed"],
     apply: ({ game, edits }) => climbReport(patchClimbSpeed(game.gameTask, edits)),
+  },
+  {
+    on: ({ settings }) => settings["village.downloadBonuses"],
+    apply: ({ game, edits }) => downloadBonusesReport(patchDownloadBonuses(game, edits)),
   },
   {
     on: ({ settings }) => settings["pouch.rareSound"],

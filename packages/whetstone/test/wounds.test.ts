@@ -296,7 +296,6 @@ function quest({ mesh = true, pad = 0 } = {}) {
     damage,
     counter,
     monster,
-    monsterWords: () => drawWords().length,
   };
 }
 
@@ -709,83 +708,18 @@ test("the pass sets its own offset and keeps the framebuffer alpha's other bits"
   assert.ok(c.lastIndexOf(0xe9000000) > clear);
 });
 
-/** The filter and wrap words the pass leaves the game's later draws: the two before its closing state. */
-const leftFor = (c: number[]) => {
-  const end =
-    c.length -
-    1 -
-    c
-      .slice()
-      .reverse()
-      .findIndex((w) => w === 0xe1ffffff); // the closing blend target
-  const from = c.lastIndexOf(0xc9000100); // its texture function back to the game's
-  assert.ok(from >= 2 && end > from);
-  return { filter: c[from - 2]!, wrap: c[from - 1]! };
-};
-/** The list's words, before ours: `words[0]` is the last the game wrote before the monster's draw. */
-const before = (q: ReturnType<typeof quest>, words: number[]) =>
-  words.forEach((w, k) => q.cpu.setU32(LIST - 4 - k * 4, w >>> 0));
-
-test("the pass gives the game's texture filter and wrap back, as it last set them", () => {
+test("the pass leaves the scene's filter and wrap, not the HUD's written before it", () => {
   const q = quest();
   q.flinch(1, 3);
-  before(q, [0x12345678, 0xc7000000, 0xc6000000, 0xc6000107, 0xc7000101]);
-  assert.deepEqual(leftFor(q.drawn()!.commands), { filter: 0xc6000000, wrap: 0xc7000000 });
-  // The decal's own are set inside the pass, so the closing ones are what's left.
+  // The HUD's layers are earlier in the list's memory, but drawn after the scene: nearest, clamped.
+  q.cpu.setU32(LIST - 4, 0xc6000000);
+  q.cpu.setU32(LIST - 8, 0xc7000101);
   const c = q.drawn()!.commands;
-  assert.ok(c.indexOf(0xc7000101) < c.lastIndexOf(0xc7000000));
-  assert.ok(c.indexOf(0xc6000101) < c.lastIndexOf(0xc6000000));
-});
-
-test("the last words of each kind are the game's, whichever comes first", () => {
-  const q = quest();
-  q.flinch(1, 3);
-  before(q, [0xc6000107, 0xc7000101, 0xc7000000, 0xc6000000]);
-  assert.deepEqual(leftFor(q.drawn()!.commands), { filter: 0xc6000107, wrap: 0xc7000101 });
-});
-
-test("a word like a filter or wrap but with other bits is data, and isn't taken", () => {
-  const q = quest();
-  q.flinch(1, 3);
-  // A vertex's float (-10000.0), and a word with the wrap's bits in the wrong places.
-  before(q, [0xc61c4000, 0xc7020000, 0xc6000200, 0xc7000100, 0xc6000007]);
-  assert.deepEqual(leftFor(q.drawn()!.commands), { filter: 0xc6000007, wrap: 0xc7000100 });
-});
-
-test("with no filter or wrap set before it, or only one, the pass leaves the game's usual", () => {
-  const q = quest();
-  q.flinch(1, 3);
-  assert.deepEqual(
-    leftFor(q.drawn()!.commands),
-    { filter: 0xc6000101, wrap: 0xc7000000 },
-    "neither",
-  );
-  before(q, [0xc6000000]);
-  assert.deepEqual(
-    leftFor(q.drawn()!.commands),
-    { filter: 0xc6000000, wrap: 0xc7000000 },
-    "filter only",
-  );
-  before(q, [0xc6000000, 0xc7000101]);
-  assert.deepEqual(
-    leftFor(q.drawn()!.commands),
-    { filter: 0xc6000000, wrap: 0xc7000101 },
-    "and wrap too",
-  );
-});
-
-test("the filter and wrap are only looked for a little way back", () => {
-  const q = quest();
-  q.flinch(1, 3);
-  // The scan starts after the monster's own commands: this many words are between.
-  const own = q.monsterWords();
-  q.cpu.setU32(LIST - 4 * (0x4000 - own), 0xc7000101);
-  q.cpu.setU32(LIST - 4 * (0x3fff - own), 0xc6000000);
-  assert.deepEqual(
-    leftFor(q.drawn()!.commands),
-    { filter: 0xc6000000, wrap: 0xc7000000 },
-    "0x3fff back counts, 0x4000 doesn't",
-  );
+  const last = (op: number) => c.filter((w) => w >>> 24 === op).at(-1);
+  assert.equal(last(0xc6), 0xc6000107);
+  assert.equal(last(0xc7), 0xc7000000);
+  // The decal's own are set before them.
+  assert.ok(c.includes(0xc7000101));
 });
 
 test("a jump in a flinch count past the game's 15 isn't a flinch", () => {

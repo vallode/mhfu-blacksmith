@@ -177,7 +177,8 @@ FUComplete has them, so no save needs them. The Gathering Hall's Event Quest
 board lists all 38 Event Quests, easiest first, after any the save has
 downloaded (never one twice); the Training School's Challenge Quests (under
 Group Training) lists the 14. The ten only Japan got are there too, with
-the English text mhfu-extract's data has for them.
+the English text mhfu-extract's data has for them. The other downloads, the
+bonuses, are [Download bonuses](download-bonuses.md).
 
 - **The files** are `src/dlc-quests-data.ts`, written by
   `scripts/dlc-quests.ts` from the archive mhfu-extract reads
