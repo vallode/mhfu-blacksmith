@@ -100,9 +100,9 @@ static const u8 duel_meals[DUEL_TIERS][DUEL_PAIRS] = {
 
 /*
  * What's this? The parts a win can find in the dish: each large monster's own (dropped by at most
- * 4 species, never gathered, sold or combined), its 4 rarest, rarest first, by rank
- * (low, high, G; a rank without any has the nearest one's), 0 after the last. Each list once, in
- * duel_find_rows (the first empty), and each monster's by rank as its place there.
+ * 4 species, never gathered, sold or combined, nor an Account Item), its 4 rarest,
+ * rarest first, by rank (low, high, G; a rank without any has the nearest one's), 0 after the last.
+ * Each list once, in duel_find_rows (the first empty), and each monster's by rank as its place there.
  */
 #define DUEL_FIND_MONSTERS 60
 #define DUEL_FIND_RANKS 3
@@ -118,9 +118,9 @@ static const u16 duel_find_rows[135][DUEL_FIND_PICKS] = {
     {391, 393, 385, 388},
     {392, 391, 393, 389},
     {392, 390, 394, 384},
-    {691, 318, 693, 698},
-    {468, 308, 482, 484},
-    {308, 468, 486, 487},
+    {691, 693, 698, 692},
+    {468, 482, 484, 0},
+    {468, 486, 487, 483},
     {551, 560, 545, 559},
     {552, 560, 551, 559},
     {553, 552, 561, 558},
@@ -182,9 +182,9 @@ static const u16 duel_find_rows[135][DUEL_FIND_PICKS] = {
     {633, 271, 629, 0},
     {628, 633, 271, 629},
     {628, 632, 630, 272},
-    {306, 493, 669, 495},
-    {307, 493, 495, 675},
-    {307, 493, 675, 496},
+    {493, 669, 495, 498},
+    {493, 495, 675, 498},
+    {493, 675, 496, 199},
     {551, 570, 545, 559},
     {552, 551, 570, 559},
     {553, 552, 551, 561},
@@ -194,8 +194,8 @@ static const u16 duel_find_rows[135][DUEL_FIND_PICKS] = {
     {432, 429, 296, 435},
     {433, 437, 430, 297},
     {427, 294, 447, 451},
-    {444, 448, 296, 311},
-    {445, 449, 311, 297},
+    {444, 448, 296, 451},
+    {445, 449, 297, 452},
     {466, 462, 460, 458},
     {467, 458, 462, 466},
     {726, 714, 717, 724},
@@ -238,10 +238,10 @@ static const u16 duel_find_rows[135][DUEL_FIND_PICKS] = {
     {376, 271, 372, 380},
     {377, 271, 374, 378},
     {489, 488, 490, 491},
-    {297, 311, 436, 312},
-    {296, 311, 297, 452},
-    {307, 493, 199, 313},
-    {493, 199, 509, 313},
+    {297, 436, 439, 440},
+    {296, 297, 452, 455},
+    {493, 199, 635, 501},
+    {493, 199, 509, 508},
     {815, 809, 814, 810},
     {456, 466, 467, 463}};
 static const u8 duel_finds[DUEL_FIND_MONSTERS][DUEL_FIND_RANKS] = {
