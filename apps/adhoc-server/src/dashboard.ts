@@ -304,7 +304,7 @@ tbody tr.who{cursor:pointer}
     return (i && n < 10 ? n.toFixed(1) : Math.round(n)) + " " + u[i];
   }
   function rate(n) { return bytes(n) + "/s"; }
-  function ms(n) { return Math.round(n || 0) + " ms"; }
+  function ms(n) { n = n || 0; return (n < 10 ? n.toFixed(1) : Math.round(n)) + " ms"; }
   function pct(n) { var p = n * 100; return (p < 10 ? p.toFixed(1) : Math.round(p)) + "%"; }
   function compact(n) {
     if (n >= 1e6) return +(n / 1e6).toFixed(1) + "M";
@@ -334,12 +334,14 @@ tbody tr.who{cursor:pointer}
     function max(k) { return Math.max.apply(null, list.map(function (s) { return s[k] || 0; })); }
     function sum(k) { return list.reduce(function (n, s) { return n + (s[k] || 0); }, 0); }
     function mean(k) { return list.reduce(function (n, s) { return n + s[k]; }, 0) / list.length; }
+    var timed = list.filter(function (s) { return s.lagMean !== undefined; });
     return {
       at: Math.floor(list[0].at / unit) * unit,
       hunters: max("hunters"), village: max("village"), halls: max("halls"), connections: max("connections"),
       msgsIn: mean("msgsIn"), bytesIn: mean("bytesIn"), bytesOut: mean("bytesOut"), pdpIn: mean("pdpIn"),
       refused: sum("refused"), cpu: mean("cpu"), rss: max("rss"),
-      lag: max("lag"), errors: sum("errors"), logins: sum("logins"), logouts: sum("logouts")
+      lag: max("lag"), lagMean: timed.length ? timed.reduce(function (n, s) { return n + s.lagMean; }, 0) / timed.length : undefined,
+      errors: sum("errors"), logins: sum("logins"), logouts: sum("logouts")
     };
   }
   function minuteOf(t) { return Math.floor(t / MINUTE); }
@@ -374,8 +376,10 @@ tbody tr.who{cursor:pointer}
       series: [{ k: "cpu", label: "CPU", c: "--color-gem-orange" }] },
     { id: "rss", title: "Memory", sub: "Resident set size", minTop: 1e7, fmt: bytes, axis: bytes, area: true, most: true,
       series: [{ k: "rss", label: "Memory", c: "--color-gem-slate" }] },
-    { id: "lag", title: "Loop delay", sub: "Event loop delay: the longest a packet waited to be read, in ms", minTop: 50, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, most: true,
-      series: [{ k: "lag", label: "Delay", c: "--color-gem-yellow" }] }
+    // The guide is an estimate: 100 ms is three of the game's frames, longer than the 67 ms between a moving
+    // hunter's updates (village-ghosts.c, SEND_EVERY), and enough to cost a signal bar (signal-bars.c).
+    { id: "lag", title: "Loop delay", sub: "Event loop delay: how long a packet waited to be read, at worst and on average. Past the dashed line, players may notice", minTop: 100, guide: { at: 100, label: "Players may notice" }, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, named: true,
+      series: [{ k: "lag", label: "Worst", c: "--color-gem-yellow" }, { k: "lagMean", label: "Average", c: "--color-gem-cyan" }] }
   ];
   var root = document.getElementById("charts");
   function skelBar(w, extra) { return "<span class=\"skel\" style=\"width:" + w + (extra ? ";" + extra : "") + "\" aria-hidden=\"true\"></span>"; }
@@ -565,26 +569,33 @@ tbody tr.who{cursor:pointer}
         // A point with a gap on each side has no line to be on.
         if (run.length === 1) dots += "<rect class=\"dot\" x=\"" + (run[0][0] - 2).toFixed(1) + "\" y=\"" + (run[0][1] - 2).toFixed(1) + "\" width=\"4\" height=\"4\" fill=\"" + c + "\"/>";
         path += run.map(function (p, i) { return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("");
-        if (ch.area) areaPath += "M" + run[0][0].toFixed(1) + " " + y(0) + run.map(function (p) { return "L" + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("") + "L" + run[run.length - 1][0].toFixed(1) + " " + y(0) + "Z";
+        if (ch.area && se === ch.series[0]) areaPath += "M" + run[0][0].toFixed(1) + " " + y(0) + run.map(function (p) { return "L" + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("") + "L" + run[run.length - 1][0].toFixed(1) + " " + y(0) + "Z";
         run = [];
       }
       list.forEach(function (s, i) {
         // A gap of more than a few samples (a restart), or a whole group without one, breaks the line.
         if (i && s.at - list[i - 1].at > (unit > d.step ? unit * 1.5 : d.step * 3)) flush();
+        // A sample from before this was kept: a gap, not 0.
+        if (s[se.k] === undefined) { flush(); return; }
         run.push([x(s.at), y(s[se.k] || 0)]);
       });
       flush();
       if (areaPath) out.push("<path d=\"" + areaPath + "\" fill=\"" + c + "\" fill-opacity=\"0.14\"/>");
       out.push("<path d=\"" + path + "\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>" + dots);
       var last = now;
-      if (last) out.push("<rect x=\"" + (x(last.at) - 3.5) + "\" y=\"" + (y(last[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
+      if (last && last[se.k] !== undefined) out.push("<rect x=\"" + (x(last.at) - 3.5) + "\" y=\"" + (y(last[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
     });
+    if (ch.guide) {
+      var gy = Math.round(y(ch.guide.at)) + 0.5;
+      out.push("<line class=\"guide\" x1=\"" + m.l + "\" x2=\"" + (w - m.r) + "\" y1=\"" + gy + "\" y2=\"" + gy + "\" stroke=\"" + color("--color-negative") + "\" stroke-width=\"2\" stroke-dasharray=\"6 4\"/>");
+      out.push("<text x=\"" + (w - m.r) + "\" y=\"" + (gy + 16) + "\" text-anchor=\"end\">" + esc(ch.guide.label) + "</text>");
+    }
     out.push("<g class=\"hover\"></g>");
     if (!list.length) out.push("<text x=\"" + (m.l + pw / 2) + "\" y=\"" + (m.t + ph / 2) + "\" text-anchor=\"middle\">Waiting for the first sample</text>");
     ch.svg.innerHTML = "<svg viewBox=\"0 0 " + w + " " + h + "\" role=\"img\" aria-label=\"" + ch.title + " chart\">" + out.join("") + "</svg>";
     // The legend: each series' newest point, as the marker shows it, or for bars its total.
     ch.legend.innerHTML = ch.series.map(function (se) {
-      var value = !now ? "–" : ch.fmt(ch.bars ? list.reduce(function (n, s) { return n + (s[se.k] || 0); }, 0) : now[se.k] || 0);
+      var value = !now || (!ch.bars && now[se.k] === undefined) ? "–" : ch.fmt(ch.bars ? list.reduce(function (n, s) { return n + (s[se.k] || 0); }, 0) : now[se.k] || 0);
       return "<span><span class=\"key\" style=\"background:var(" + se.c + ")\"></span>" + (ch.series.length > 1 ? se.label + " " : "") + "<b>" + value + "</b></span>";
     }).join("");
     hover(ch);
@@ -603,8 +614,8 @@ tbody tr.who{cursor:pointer}
     var xx = geo.x(s.at + geo.half), sheet = color("--color-sheet"), parts = ["<line x1=\"" + xx + "\" x2=\"" + xx + "\" y1=\"" + geo.m.t + "\" y2=\"" + (ch.plot.clientHeight - geo.m.b) + "\" stroke=\"" + color("--color-parchment") + "\" stroke-dasharray=\"3 3\"/>"];
     var rows = ch.series.map(function (se) {
       var c = color(se.c);
-      if (!ch.bars) parts.push("<rect x=\"" + (xx - 3.5) + "\" y=\"" + (geo.y(s[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
-      return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + se.label + "<b>" + ch.fmt(s[se.k] || 0) + "</b></div>";
+      if (!ch.bars && s[se.k] !== undefined) parts.push("<rect x=\"" + (xx - 3.5) + "\" y=\"" + (geo.y(s[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
+      return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + se.label + "<b>" + (!ch.bars && s[se.k] === undefined ? "–" : ch.fmt(s[se.k] || 0)) + "</b></div>";
     });
     g.innerHTML = parts.join("");
     var kind = ch.bars ? "total" : ch.most ? "most" : "mean", secs = geo.unit < MINUTE, newest = s === list[list.length - 1];
@@ -615,7 +626,7 @@ tbody tr.who{cursor:pointer}
       if (geo.grouped && newest) when = "Last " + (geo.unit >= HOUR ? geo.unit / HOUR + " h" : secs ? geo.unit / 1000 + " s" : geo.unit / MINUTE + " min");
       else if (geo.unit === DAY) when = day(s.at);
       else when = clock(s.at, secs) + "\u2013" + (newest ? "now" : clock(s.at + geo.unit, secs));
-      when += " (" + kind + ")";
+      if (!ch.named) when += " (" + kind + ")";
     }
     ch.tip.innerHTML = "<div class=\"t\">" + when + "</div>" + rows.join("");
     ch.tip.style.display = "block";
@@ -653,7 +664,8 @@ tbody tr.who{cursor:pointer}
       set("t-pdp", int(s.pdpIn));
       var worst = Math.max.apply(null, state.recent.map(function (x) { return x.lag || 0; }));
       set("t-lag", ms(s.lag));
-      set("t-lag-sub", "10-minute worst " + ms(worst));
+      var usual = fold(state.recent).lagMean;
+      set("t-lag-sub", "10-minute worst " + ms(worst) + (usual === undefined ? "" : ", average " + ms(usual)));
       var logins = total("logins", HOUR), logouts = total("logouts", HOUR), errors = total("errors", 86400000);
       set("t-logins", int(logins));
       set("t-logins-sub", int(logouts) + " logouts");
@@ -837,12 +849,20 @@ tbody tr.who{cursor:pointer}
   var badge = document.getElementById("live");
   function connected(on, text) { badge.classList.toggle("off", !on); badge.lastChild.textContent = text; state.on = on; retitle(); }
   var source = new EventSource("events");
+  // The history comes in pieces before the hello, kept aside till then: a reconnecting page shows what it had.
+  var LISTS = ["recent", "minutes", "hours", "log"], coming = {};
+  source.addEventListener("history", function (e) {
+    var piece = JSON.parse(e.data);
+    LISTS.forEach(function (k) { if (piece[k]) coming[k] = (coming[k] || []).concat(piece[k]); });
+  });
   source.addEventListener("hello", function (e) {
     var h = JSON.parse(e.data);
-    state.step = h.everyMs || 1000; state.recent = h.recent; state.minutes = h.minutes; state.hours = h.hours || []; state.startedAt = h.startedAt;
+    LISTS.forEach(function (k) { h[k] = coming[k] || []; });
+    coming = {};
+    state.step = h.everyMs || 1000; state.recent = h.recent; state.minutes = h.minutes; state.hours = h.hours; state.startedAt = h.startedAt;
     state.prev = null; state.live = null;
     setLive(h.live, Date.now());
-    logState.all = (h.log || []).slice(-LOG_KEEP);
+    logState.all = h.log.slice(-LOG_KEEP);
     if (logState.q || logState.bad) searchLog(); else queueLog();
     set("release", h.release ? "release " + h.release.slice(0, 7) : "");
     connected(true, "Live");
@@ -856,7 +876,7 @@ tbody tr.who{cursor:pointer}
     render(); drawCharts();
   });
   source.addEventListener("log", function (e) { addLine(JSON.parse(e.data)); });
-  source.onerror = function () { connected(false, "Reconnecting"); };
+  source.onerror = function () { coming = {}; connected(false, "Reconnecting"); };
 
   document.querySelectorAll(".ranges button").forEach(function (b) {
     b.addEventListener("click", function () {

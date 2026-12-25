@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import { test } from "node:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import vm from "node:vm";
 import { DASHBOARD_HTML } from "../src/dashboard.js";
 import { parseLine } from "../src/history.js";
 import { LOOK, SPRITES, themeTokens, utilityImage } from "../src/look.js";
-import { eventSender, startServer } from "../src/server.js";
+import { eventSender, sendHistory, startServer } from "../src/server.js";
 
 test("the dashboard's script parses", () => {
   const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
@@ -270,16 +271,27 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     cpu: 0.12,
     rss: 5e7,
     lag: 3,
+    lagMean: 0.4,
     errors: 0,
     logins: 1,
     logouts: 0,
   };
+  // Its history comes first, in pieces; nothing shows until the hello.
+  const history = (piece: unknown) => listeners.get("history")!({ data: JSON.stringify(piece) });
+  // Pieces of a stream that broke off are dropped, not added to the next one's.
+  history({ recent: [{ ...sample, at: now - 5000, logins: 50 }] });
+  source.onerror!();
+  // The older sample is from before the mean delay was kept.
+  history({ recent: [{ ...sample, at: now - 60_000, logins: 0, lagMean: undefined }] });
+  history({ recent: [sample] });
+  history({ log: [{ at: now, level: "info", text: "booted" }] });
+  assert.match(byId.get("log")!.innerHTML, /class="skel"/);
   listeners.get("hello")!({
     data: JSON.stringify({
       release: "abc1234",
       startedAt: now - 60_000,
       everyMs: 1000,
-      recent: [sample],
+      recent: [],
       minutes: [],
       hours: [],
       live: {
@@ -300,7 +312,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
           },
         },
       },
-      log: [{ at: now, level: "info", text: "booted" }],
+      log: [],
     }),
   });
 
@@ -323,6 +335,19 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   );
   assert.deepEqual(bars, [0, 0, 1, 0, 0, 0]);
   assert.match(charts.children[2]!.querySelector(".legend")!.innerHTML, /In <b>1<\/b>/);
+
+  assert.match(byId.get("log")!.innerHTML, /booted/);
+
+  // The loop delay has its worst and its average, and the line past which players may notice.
+  const lag = charts.children[5]!;
+  assert.match(
+    lag.querySelector(".legend")!.innerHTML,
+    /Worst <b>3\.0 ms<\/b>.*Average <b>0\.4 ms<\/b>/,
+  );
+  assert.match(lag.querySelector(".svg")!.innerHTML, /class="guide"[\s\S]*Players may notice/);
+  assert.equal(byId.get("t-lag-sub")!.textContent, "10-minute worst 3.0 ms, average 0.4 ms");
+  // Two worsts a minute apart and one average, each a point by itself: the older sample's is a gap, not 0.
+  assert.equal(lag.querySelector(".svg")!.innerHTML.match(/class="dot"/g)?.length, 3);
 
   // Reconnecting after data arrived keeps live charts instead of reverting to skeletons.
   source.onerror!();
@@ -411,10 +436,11 @@ function get(port: number, path: string): Promise<{ status: number; type?: strin
   });
 }
 
-/** Reads server-sent events from /events until `count` have come. */
-function events(port: number, count: number): Promise<{ event: string; data: any }[]> {
+/** Reads server-sent events from /events until the hello and `more` after it have come. */
+function events(port: number, more: number): Promise<{ event: string; data: any }[]> {
   return new Promise((resolve, reject) => {
     const got: { event: string; data: any }[] = [];
+    let done = false;
     const req = http.get({ host: "127.0.0.1", port, path: "/events" }, (res) => {
       assert.equal(res.headers["content-type"], "text/event-stream");
       let buf = "";
@@ -427,15 +453,29 @@ function events(port: number, count: number): Promise<{ event: string; data: any
           const event = /^event: (.*)$/m.exec(block)![1]!;
           const data = JSON.parse(/^data: (.*)$/m.exec(block)![1]!);
           got.push({ event, data });
-          if (got.length === count) {
+          const hello = got.findIndex((e) => e.event === "hello");
+          if (hello >= 0 && got.length > hello + more) {
+            done = true;
             req.destroy();
             resolve(got);
           }
         }
       });
     });
-    req.on("error", (e) => (got.length < count ? reject(e) : undefined));
+    req.on("error", (e) => (done ? undefined : reject(e)));
   });
+}
+
+/** An opening dashboard's stream: its history put together, then the hello and `more` events. */
+async function opening(port: number, more = 0) {
+  const got = await events(port, more);
+  const at = got.findIndex((e) => e.event === "hello");
+  const history: Record<string, any[]> = {};
+  for (const { event, data } of got.slice(0, at)) {
+    assert.equal(event, "history");
+    for (const [k, list] of Object.entries(data)) (history[k] ??= []).push(...(list as any[]));
+  }
+  return { history, rest: got.slice(at) };
 }
 
 test("the stats port serves the dashboard, its events and the stats", async () => {
@@ -459,8 +499,11 @@ test("the stats port serves the dashboard, its events and the stats", async () =
     assert.equal(JSON.parse(stats.body).release, "abc1234");
     assert.equal((await get(server.statsPort, "/nothing")).status, 404);
 
-    const [hello, sample] = await events(server.statsPort, 2);
+    server.book.add("one line at least");
+    const { history, rest } = await opening(server.statsPort, 1);
+    const [hello, sample] = rest;
     assert.equal(hello!.event, "hello");
+    assert.equal(history.log!.at(-1).text, "one line at least");
     assert.equal(hello!.data.release, "abc1234");
     assert.ok(Array.isArray(hello!.data.recent));
     assert.ok(Array.isArray(hello!.data.minutes));
@@ -548,9 +591,9 @@ test("the dashboard starts from the saved history", async () => {
     historyFile,
   });
   try {
-    const [hello] = await events(server.statsPort, 1);
+    const { history } = await opening(server.statsPort);
     // A line from before the health fields reads them as 0.
-    assert.deepEqual(hello!.data.minutes, [{ ...saved, lag: 0, errors: 0, logins: 0, logouts: 0 }]);
+    assert.deepEqual(history.minutes, [{ ...saved, lag: 0, errors: 0, logins: 0, logouts: 0 }]);
   } finally {
     await server.close();
     rmSync(dir, { recursive: true, force: true });
@@ -578,6 +621,47 @@ test("an event stream sends while its reader keeps up, and is dropped once too m
   assert.equal(send("sample", { n: 3 }), false);
   assert.equal(written.length, 2);
   assert.equal(destroyed, 1);
+});
+
+test("history goes in pieces, with the loop free between them, and stops when its reader goes", async () => {
+  const sizes: number[] = [];
+  let turns = 0;
+  const res = Object.assign(new EventEmitter(), { destroyed: false, writableNeedDrain: false });
+  const sink = res as unknown as http.ServerResponse;
+  const send = (_: string, data: unknown) => {
+    sizes.push((data as { recent: unknown[] }).recent.length);
+    setImmediate(() => turns++);
+    return true;
+  };
+  const recent = Array.from({ length: 250 }, (_, k) => k);
+  assert.equal(await sendHistory(sink, send, { recent, minutes: [] }), true);
+  assert.deepEqual(sizes, [100, 100, 50]);
+  assert.ok(turns >= 2, "other work ran between the pieces");
+
+  // A reader that is behind is waited for.
+  sizes.length = 0;
+  res.writableNeedDrain = true;
+  const behind = sendHistory(sink, send, { recent });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(sizes, [100]);
+  res.writableNeedDrain = false;
+  res.emit("drain");
+  assert.equal(await behind, true);
+  assert.deepEqual(sizes, [100, 100, 50]);
+
+  // One that goes while it's waited for gets nothing more.
+  sizes.length = 0;
+  res.writableNeedDrain = true;
+  const gone = sendHistory(sink, send, { recent });
+  res.destroyed = true;
+  res.emit("close");
+  assert.equal(await gone, false);
+  assert.deepEqual(sizes, [100]);
+  assert.equal(res.listenerCount("drain") + res.listenerCount("close"), 0);
+
+  // One the sender has dropped, too.
+  res.destroyed = false;
+  assert.equal(await sendHistory(sink, () => false, { recent }), false);
 });
 
 test("closing the server saves the minute under way", async () => {

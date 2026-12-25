@@ -243,8 +243,8 @@ can stand in for them. On top:
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
 - **Dashboard.** `GET /` on the stats port is a live page: hunters online and
-  where, traffic, CPU and memory, the event loop's delay (the longest a packet
-  waited to be read), and logins, logouts and caught errors, charted over the
+  where, traffic, CPU and memory, the event loop's delay (how long a packet
+  waited to be read, at worst and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
   (name, MAC, place, time online, traffic). A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
@@ -260,7 +260,8 @@ can stand in for them. On top:
   and deploys (about 11 MB a month). On the server the file is in
   `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
   `HISTORY_FILE` names it, and without it nothing is saved. `src/dashboard.ts`
-  is the page, fed by `GET /events` (server-sent events): one screen, in the
+  is the page, fed by `GET /events` (server-sent events; the history goes in
+  small pieces, so opening the page doesn't hold the relay up): one screen, in the
   look of the Blacksmith and Whetstone sites. Their tokens, in-game frame,
   font and game sprites come from `apps/blacksmith` (and Whetstone's
   logomark from `apps/whetstone`) through `src/look.ts`, inlined, since the
