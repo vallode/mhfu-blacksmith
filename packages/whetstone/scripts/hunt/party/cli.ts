@@ -33,7 +33,12 @@ async function run(
   mkdirSync(dir, { recursive: true });
   console.log(`${test.name}: ${test.what}\n  ${dir}`);
   const began = Date.now();
-  const party = await Party.open({ base, dir, hunters: 4, whetstone: options.whetstone });
+  const party = await Party.open({
+    base,
+    dir,
+    hunters: test.hunters ?? 4,
+    whetstone: options.whetstone,
+  });
   let failed = 0;
   let checks = 0;
   const show = async (name: string, files: string[]) => {

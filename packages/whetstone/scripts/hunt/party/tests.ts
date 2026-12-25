@@ -7,10 +7,13 @@ import { seeded } from "../player.js";
 import { LOOK_WORN, SAVE } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
+import { joinRace } from "./races.js";
 
 export interface PartyTest {
   name: string;
   what: string;
+  /** Hunters the test needs; 4 when left out. */
+  hunters?: number;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
   run(party: Party, check: (when: string) => Promise<void>, seed: number): Promise<void>;
 }
@@ -323,4 +326,4 @@ const hideHelmet: PartyTest = {
   },
 };
 
-export const TESTS = [layeredArmor, gear, late, badLink, pact, dropout, hideHelmet];
+export const TESTS = [layeredArmor, gear, late, badLink, pact, dropout, hideHelmet, joinRace];
