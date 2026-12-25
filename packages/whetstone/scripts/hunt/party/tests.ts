@@ -279,4 +279,78 @@ const pact: PartyTest = {
   },
 };
 
-export const TESTS = [layeredArmor, gear, late, badLink, pact, dropout];
+/** The skill tree Wide Area is and what it gives at 10 and 20 points; no skill. */
+const WIDE_AREA = 0x28;
+const [NO_SKILL, WIDE_1, WIDE_2] = [0, 0x5d, 0x5e];
+/** What's shared, by pouch slot. */
+const [MEGA_POTION, COOL_DRINK, DEMONDRUG, POTION] = [0, 1, 2, 3];
+const SHARED_ITEMS = [0x08, 0x15, 0x0f, 0x07];
+/** A hunter's health and red bar, Cool Drink's time, and Demondrug's attack with Armorskin's defense. */
+const [HEALTH, RED, COOL_TIME, TONICS] = [0x2e4, 0x41c, 0x624, 0x38a];
+const HURT = 30;
+/** The HUD's line for a Cool Drink: "Heat endurance increased!". */
+const HEAT_ENDURANCE = 0x10;
+
+const wideAreaShares: PartyTest = {
+  name: "wide-area",
+  what: "one hunter's items reaching the others by Wide Area's level",
+  async run(party) {
+    await party.each((m) => m.pack(SHARED_ITEMS, 5));
+    await party.gather();
+    await party.hunt();
+    const [user, ...others] = party.members;
+    const areas = (await user!.view()).hunters.map((h) => h.area);
+    if (new Set(areas).size !== 1) throw new Error(`they start apart: ${areas.join(", ")}`);
+
+    const uses = async (what: string, skill: number, slot: number) => {
+      await party.each(async (m) => {
+        await m.givesSkill(user!, skill && WIDE_AREA, skill);
+        for (const at of [HEALTH, RED]) await m.setOwn16(at, HURT);
+        for (const at of [COOL_TIME, TONICS]) await m.setOwn16(at, 0);
+      });
+      await party.each(async (m) => (m === user ? m.use(slot) : m.wait(7.4)));
+      const got = await Promise.all(
+        party.members.map(async (m) => ({
+          health: (await m.own16(HEALTH)) - HURT,
+          cool: await m.own16(COOL_TIME),
+          tonics: await m.own16(TONICS),
+          noticed: await m.noticed(HEAT_ENDURANCE),
+        })),
+      );
+      party.log(`${what}: ${JSON.stringify(got)}`);
+      return got;
+    };
+    type Got = Awaited<ReturnType<typeof uses>>[number];
+    const expect = async (
+      what: string,
+      skill: number,
+      slot: number,
+      own: (g: Got) => boolean,
+      share: (g: Got) => boolean,
+    ) => {
+      const [first, ...rest] = await uses(what, skill, slot);
+      if (!own(first!)) throw new Error(`${what}: it did nothing for ${user!.name}`);
+      const wrong = others.filter((_, k) => !share(rest[k]!));
+      if (wrong.length)
+        throw new Error(`${what}: wrong for ${wrong.map((m) => m.name).join(", ")}, see party.log`);
+      console.log(`  ok    ${what}`);
+    };
+    const healed = (n: number) => (g: Got) => Math.abs(g.health - n) <= 2;
+    /** Minutes of Cool Drink, less the few seconds since. */
+    const cooled = (minutes: number) => (g: Got) =>
+      g.noticed && g.cool <= minutes * 1800 && g.cool > minutes * 1800 - 450;
+
+    await expect("a Mega Potion with no skill", NO_SKILL, MEGA_POTION, healed(50), healed(0));
+    await expect("a Mega Potion at +1", WIDE_1, MEGA_POTION, healed(50), healed(25));
+    await expect("a Mega Potion at +2", WIDE_2, MEGA_POTION, healed(50), healed(50));
+    await expect("a Potion at +2, the game's own", WIDE_2, POTION, healed(30), healed(30));
+    for (const m of party.members)
+      if (await m.noticed(HEAT_ENDURANCE)) throw new Error(`${m.name} has a drink's line already`);
+    await expect("a Cool Drink at +1", WIDE_1, COOL_DRINK, cooled(10), cooled(5));
+    const attack = (n: number) => (g: Got) => g.tonics === n;
+    await expect("a Demondrug at +1", WIDE_1, DEMONDRUG, attack(3), attack(0));
+    await expect("a Demondrug at +2", WIDE_2, DEMONDRUG, attack(3), attack(3));
+  },
+};
+
+export const TESTS = [layeredArmor, gear, late, badLink, pact, dropout, wideAreaShares];
