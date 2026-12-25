@@ -186,7 +186,9 @@ item, amount)` (0x088380B4).
   game's own, so the preview has the Create screen's windows (8, 24, 224 x 80
   and 8, 104, 224 x 152), kept in the middle with HUD width. The tree hands it a
   list of one weapon. The game takes no buttons while a model loads; the tree
-  keeps only × and ○ until then.
+  keeps only × and ○ until then, and only for a model it asked for itself:
+  `+0x2C` set with none asked for never clears. Writing 1 there under an open
+  tree used to lock it up; what would set it in play isn't known.
 - The menus read newly pressed buttons with `trigger(pad)` and play sounds
   with `sfx(town, n)` (0 confirm, 1 cursor, 3 back). The HUD object is a
   global the menu's drawing loads.

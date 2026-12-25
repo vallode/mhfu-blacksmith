@@ -837,7 +837,9 @@ static void step(const u8 *what, u8 *object) { call(what, (u32)object, 0, 0); }
  * shows on its Create screen. It works on the weapon its list's cursor is on,
  * so each frame it's given a list of the one. A weapon's model loads over a few
  * frames, and what's loading can't be left: the smithy takes no buttons until
- * it's there. The tree goes on, but keeps × and ○ until then. ---
+ * it's there. The tree goes on, but keeps × and ○ until then. Only a model the
+ * tree asked for (`viewed`) counts: S_LOADING set with none asked for would
+ * never clear, and the tree would keep every button for good. ---
  */
 #define VIEW_AFTER 8 /* frames on a weapon before it loads: not each one passed */
 static u8 preview;     /* it's shown, while the info is */
@@ -858,6 +860,7 @@ static void run_viewer(u8 *object) {
     if (!is_shard(id)) want = kind() << 16 | id;
   }
   if (want != view_next) view_next = want, view_wait = 0;
+  if (!viewed) object[S_LOADING] = 0;
   if (!object[S_LOADING] && viewed != want) {
     object[S_VIEWER] = 1;
     viewed = 0;
@@ -879,10 +882,10 @@ static void run_viewer(u8 *object) {
 }
 /* The buttons, but for those that would leave a model loading: they wait for it. */
 static u32 take_buttons(const u8 *object) {
-  const u32 b = buttons();
-  if (!held && !(object[S_LOADING] && (b & (rf_confirm_button() | rf_back_button())))) return b;
+  const u32 b = buttons(), loading = viewed && object[S_LOADING];
+  if (!held && !(loading && (b & (rf_confirm_button() | rf_back_button())))) return b;
   if (!held) held = b;
-  if (object[S_LOADING]) return 0;
+  if (loading) return 0;
   const u32 kept = held;
   held = 0;
   return kept;
