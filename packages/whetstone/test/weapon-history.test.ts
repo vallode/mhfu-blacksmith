@@ -283,7 +283,8 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
   cpu.native.set(SMITHY.rf_card_name, () => GAME_NAME);
   cpu.write(GAME_NAME, Buffer.from("Iron Sword\0"));
   cpu.native.set(SMITHY.rf_keyboard, () => {
-    // The keyboard writes what was typed and its result, and is done at once.
+    // The keyboard writes what was typed and its result, and is up until the next frame.
+    cpu.setU8(KEYBOARD + SMITHY.rf_keyboard_busy, 1);
     const out = reg(8);
     [...smithy.typed, "\0"].forEach((c, k) => cpu.setU16(out + k * 2, c.charCodeAt(0)));
     cpu.setU32(KEYBOARD + 0x34, OSK);
@@ -316,6 +317,7 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
   };
   /** One frame of the smithy's task; what its windows said, and the smithy's own draws. */
   const shop = (pressed = 0) => {
+    cpu.setU8(KEYBOARD + SMITHY.rf_keyboard_busy, 0);
     smithy.pressed = pressed;
     smithy.windows = [];
     smithy.drew = [];

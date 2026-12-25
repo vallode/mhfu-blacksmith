@@ -10,6 +10,15 @@ const MENU_OBJECT = 0x09b20000;
 const QUEUE = 0x09b30000;
 const TEXT = 0x09b22d70;
 const HUNTER = 0x09b40000;
+const KEYBOARD = 0x09b50000;
+const CARD_NAME = SAVE + 0x67758;
+const HUNTER_ID = SAVE + 0x679a0;
+const COMRADES = SAVE + 0x69bec;
+const CHEFS = SAVE + 0x696fc;
+const FOR_HIRE = SAVE + 0x69948;
+const RECORD = 0x70;
+const CARD_COMRADES = SAVE + 0x682f0;
+const CARD_BEST = SAVE + 0x68740;
 /** EU's addresses (src/patches/face-gender.ts on the EU disc). */
 const EXTERNS = {
   rf_look_label_site: FIRST_CALL_SITE,
@@ -37,6 +46,10 @@ const EXTERNS = {
   rf_look_armor3: 0x0896b818,
   rf_look_armor4: 0x0896f850,
   rf_box: 0x0882f580,
+  rf_look_banned: 0x088530c4,
+  rf_keyboard: 0x08868c04,
+  rf_keyboard_object: 0x08a62c60,
+  rf_keyboard_busy: 0x74,
 };
 const SITES: MenuSites[] = [
   {
@@ -130,19 +143,79 @@ function house(swapped = false) {
   cpu.native.set(CALLS[0]!.target, () => GAME_TEXT);
   cpu.native.set(CALLS[2]!.target, () => (clothing.push("run"), 2));
   cpu.native.set(CALLS[3]!.target, () => (clothing.push("draw"), 0));
+  // The keyboard: up from its call until `type` puts it down.
+  const opened: { title: string; text: string; chars: number }[] = [];
+  let out = 0;
+  let fails = false;
+  cpu.setU32(EXTERNS.rf_keyboard_object, KEYBOARD);
+  cpu.setU8(KEYBOARD + 0x74, 0);
+  cpu.setU32(KEYBOARD + 0x34, KEYBOARD + 0x100);
+  const utf16 = (at: number, chars = 9) => {
+    let s = "";
+    for (let k = 0; k < chars && cpu.u16(at + k * 2); k++)
+      s += String.fromCharCode(cpu.u16(at + k * 2));
+    return s;
+  };
+  const putName = (at: number, text: string) => {
+    for (let k = 0; k < 9; k++) cpu.setU16(at + k * 2, text.charCodeAt(k) || 0);
+  };
+  cpu.native.set(EXTERNS.rf_keyboard, () => {
+    assert.deepEqual([arg(0), arg(1)], [KEYBOARD, 2]);
+    opened.push({ title: utf16(arg(2), 24), text: utf16(arg(3)), chars: arg(5) });
+    out = arg(4);
+    if (!fails) cpu.setU8(KEYBOARD + 0x74, 1);
+    return 0;
+  });
+  const checked: string[] = [];
+  cpu.native.set(EXTERNS.rf_look_banned, () => {
+    assert.deepEqual([arg(0), arg(2)], [SAVE, 0]);
+    checked.push(utf16(arg(1)));
+    return utf16(arg(1)) === "Badword" ? 1 : 0;
+  });
   g.init(0, SAVE);
 
-  // The menu: Hair & Clothes open, its four rows, no armor stashed.
+  // The menu: Hair & Clothes open, its six rows, no armor stashed.
   cpu.setU8(MENU_OBJECT + 0x01, 1);
   cpu.setU8(MENU_OBJECT + 0x10, 1);
-  cpu.setU8(MENU_OBJECT + 0x0a, 5);
+  cpu.setU8(MENU_OBJECT + 0x0a, 6);
   for (let k = 0; k < 5; k++) cpu.setU16(MENU_OBJECT + 0x20 + k * 2, 0xffff);
   cpu.setU8(CHARACTER + 0x13, 0);
   cpu.setU8(CHARACTER + 0x16, 16);
   cpu.setU8(CHARACTER + 0x14, 3);
   cpu.setU8(HUNTER + 0x4e0, 0);
+  putName(CHARACTER, "Ellis");
+  putName(CARD_NAME, "Ellis");
+  for (let k = 0; k < 8; k++) cpu.setU8(HUNTER_ID + k, k + 1);
   return {
     cpu,
+    opened,
+    checked,
+    putName,
+    name: () => utf16(CHARACTER),
+    cardName: () => utf16(CARD_NAME),
+    keyboardFails: () => (fails = true),
+    /** The keyboard goes down with `text`; `result` 2 is a changed one. */
+    type: (text: string, result = 2) => {
+      for (let k = 0; k < text.length; k++) cpu.setU16(out + k * 2, text.charCodeAt(k));
+      cpu.setU32(KEYBOARD + 0x100 + 0x2c, result);
+      cpu.setU8(KEYBOARD + 0x74, 0);
+    },
+    /** A Felyne's record: who hired it and the last byte of their ID. */
+    hire: (at: number, by: string, id = 8) => {
+      cpu.setU8(at, 1);
+      putName(at + 0x4e, by);
+      for (let k = 0; k < 8; k++) cpu.setU8(at + 0x60 + k, k === 7 ? id : k + 1);
+    },
+    hiredBy: (at: number) => utf16(at + 0x4e),
+    /** The card's Comrade `k`, and its best trained Felyne `k`. */
+    onCard: (k: number, by: string, id = 8) => {
+      putName(CARD_COMRADES + k * 0x40 + 0x10, by);
+      for (let n = 0; n < 8; n++)
+        cpu.setU8(CARD_COMRADES + k * 0x40 + 0x22 + n, n === 7 ? id : n + 1);
+    },
+    cardComrade: (k: number) => utf16(CARD_COMRADES + k * 0x40 + 0x10),
+    trained: (k: number, by: string) => putName(CARD_BEST + k * 0x1c + 8, by),
+    trainer: (k: number) => utf16(CARD_BEST + k * 0x1c + 8),
     sounds,
     drawn,
     reloads,
@@ -191,11 +264,13 @@ function house(swapped = false) {
   };
 }
 
-test("the Hair & Clothes list's new rows are Change Face, Change Gender and Change Voice", () => {
+test("the Hair & Clothes list's new rows are Change Face, Gender, Voice and Name", () => {
   const h = house();
   assert.equal(h.label(EXTERNS.rf_look_names, 2), "Change Face");
   assert.equal(h.label(EXTERNS.rf_look_names, 3), "Change Gender");
   assert.equal(h.label(EXTERNS.rf_look_names, 4), "Change Voice");
+  assert.equal(h.label(EXTERNS.rf_look_names, 5), "Change Name");
+  assert.equal(h.label(EXTERNS.rf_look_names, 6), null);
   assert.equal(h.label(EXTERNS.rf_look_names, 1), null, "Change Clothing stays the game's");
   assert.equal(h.label(0x09b01b00, 2), null, "another list's third row");
 });
@@ -425,4 +500,126 @@ test("a row that's opening shows its own help, not the last row's caption", () =
   assert.match(h.caption()!, /^Change your voice\./);
   h.frame();
   assert.equal(h.caption(), "Select the voice you would like\nto change to.");
+});
+
+test("Change Name: the keyboard opens on the name, and the new one goes everywhere the save has it", () => {
+  const h = house();
+  h.hire(COMRADES, "Ellis");
+  h.hire(COMRADES + 12 * RECORD, "Ellis");
+  h.hire(COMRADES + RECORD, "Ellis", 9);
+  h.hire(FOR_HIRE, "Ellis");
+  h.hire(FOR_HIRE + 5 * RECORD, "Ellis");
+  h.onCard(0, "Ellis");
+  h.onCard(12, "Ellis");
+  h.onCard(3, "Ellis", 9);
+  for (const [k, by] of ["Ellis", "Robin", "Ellison", "", "Ellis"].entries()) h.trained(k, by);
+  h.hire(CHEFS + 4 * RECORD, "Ellis");
+  h.hire(CHEFS + 3 * RECORD, "Robin", 7);
+  h.open(5);
+  assert.match(h.caption()!, /^Change your name,/);
+  assert.equal(h.frame(), 2);
+  assert.deepEqual(h.opened, [{ title: "Your name", text: "Ellis", chars: 9 }]);
+  assert.equal(h.caption(), "Enter your new name.");
+  assert.equal(h.frame(B.cross), 2, "the keyboard's buttons aren't the menu's");
+  assert.deepEqual(h.drawn, [], "no list");
+  assert.deepEqual(h.clothing, [], "nor clothing's");
+  h.type("Sam B.");
+  assert.equal(h.frame(), 2);
+  assert.deepEqual(h.checked, ["Sam B."]);
+  assert.equal(h.name(), "Sam B.");
+  assert.equal(h.cardName(), "Sam B.");
+  assert.equal(h.caption(), "Your name has been changed.");
+  assert.equal(h.hiredBy(COMRADES), "Sam B.");
+  assert.equal(h.hiredBy(COMRADES + 12 * RECORD), "Sam B.");
+  assert.equal(h.hiredBy(CHEFS + 4 * RECORD), "Sam B.");
+  assert.equal(h.hiredBy(COMRADES + RECORD), "Ellis", "another hunter of that name's");
+  assert.equal(h.hiredBy(FOR_HIRE), "Sam B.");
+  assert.equal(h.hiredBy(FOR_HIRE + 5 * RECORD), "Sam B.");
+  assert.deepEqual([0, 12, 3, 4].map(h.cardComrade), ["Sam B.", "Sam B.", "Ellis", ""]);
+  assert.deepEqual([0, 1, 2, 3, 4].map(h.trainer), ["Sam B.", "Robin", "Ellison", "", "Sam B."]);
+  assert.equal(h.hiredBy(CHEFS + 3 * RECORD), "Robin");
+  assert.deepEqual(h.reloads, [], "nothing to rebuild");
+  assert.equal(h.sex(), 0);
+  assert.equal(h.face(), 16, "what's after the name is left alone");
+  assert.equal(h.frame(), 2, "until a button");
+  assert.equal(h.frame(B.cross), 3);
+  assert.equal(h.opened.length, 1);
+});
+
+test("Change Name: a shorter name leaves nothing of the old one, and 8 characters fit", () => {
+  const h = house();
+  for (const name of ["Longname", "Jo"]) {
+    h.open(5);
+    h.frame();
+    h.type(name);
+    h.frame();
+    assert.equal(h.name(), name);
+    for (let k = name.length; k < 9; k++) {
+      assert.equal(h.cpu.u16(CHARACTER + k * 2), 0);
+      assert.equal(h.cpu.u16(CARD_NAME + k * 2), 0);
+    }
+    assert.equal(h.frame(B.circle), 3);
+  }
+  h.open(5);
+  h.frame();
+  assert.equal(h.opened.at(-1)!.text, "Jo");
+});
+
+test("Change Name: a cancelled keyboard or the same name goes back to the menu", () => {
+  const h = house();
+  h.open(5);
+  h.frame();
+  h.type("Sam", 1);
+  assert.equal(h.frame(), 3);
+  assert.equal(h.name(), "Ellis");
+  h.open(5);
+  h.frame();
+  h.type("Ellis");
+  assert.equal(h.frame(), 3);
+  h.putName(CHARACTER, "Longname");
+  h.open(5);
+  h.frame();
+  h.type("Longname");
+  assert.equal(h.frame(), 3);
+  assert.deepEqual(h.checked, []);
+});
+
+test("Change Name: an empty or blank name, or one creation refuses, is refused", () => {
+  const h = house();
+  for (const name of ["", "   ", "Badword"]) {
+    h.open(5);
+    h.frame();
+    h.type(name);
+    assert.equal(h.frame(), 2);
+    assert.equal(h.caption(), "That name can't be used.");
+    assert.equal(h.sounds.at(-1), 0x15);
+    assert.equal(h.name(), "Ellis");
+    assert.equal(h.cardName(), "Ellis");
+    assert.equal(h.frame(B.circle), 3);
+  }
+  assert.deepEqual(h.checked, ["Badword"], "a blank one isn't asked about");
+});
+
+test("Change Name: with the keyboard missing, up already or failing to open, nothing changes", () => {
+  const h = house();
+  h.cpu.setU8(KEYBOARD + 0x74, 1);
+  h.open(5);
+  assert.equal(h.frame(), 2);
+  assert.equal(h.caption(), "Your hunter can't change now.\nTry again in a moment.");
+  assert.equal(h.frame(B.cross), 3);
+  h.cpu.setU32(EXTERNS.rf_keyboard_object, 0);
+  h.open(5);
+  h.frame();
+  assert.equal(h.caption(), "Your hunter can't change now.\nTry again in a moment.");
+  assert.deepEqual(h.opened, []);
+  h.cpu.setU32(EXTERNS.rf_keyboard_object, KEYBOARD);
+  h.cpu.setU8(KEYBOARD + 0x74, 0);
+  h.keyboardFails();
+  // Changed, as another use of it left it.
+  h.cpu.setU32(KEYBOARD + 0x100 + 0x2c, 2);
+  h.open(5);
+  assert.equal(h.frame(), 2);
+  assert.equal(h.caption(), "Your hunter can't change now.\nTry again in a moment.");
+  assert.equal(h.frame(B.circle), 3);
+  assert.equal(h.name(), "Ellis");
 });

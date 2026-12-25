@@ -179,10 +179,10 @@ from outside this session does it: a savestate loaded after a later save, a
 second PPSSPP on the same memory stick, a folder that was synced or put back.
 
 So every Whetstone disc with the START menu entry saves anyway when the
-hunter's slot of the file still holds the same hunter: the same name, and the
-same 8-byte ID, which the game makes with each hunter for their Guild Card
-(save `+0x679A0`), so one remade under an old name isn't replaced (not an
-option; `blob/save-check.c`, `src/patches/save-check.ts`). The game copies the
+hunter's slot of the file still holds the same hunter: the same 8-byte ID,
+which the game makes with each hunter for their Guild Card (save `+0x679A0`),
+so one remade under an old name isn't replaced, and one renamed since
+([Change Name](hunter.md#changing-the-name)) still is (not an option; `blob/save-check.c`, `src/patches/save-check.ts`). The game copies the
 hunter over its own slot of the file it has just read, so the other two slots
 keep what the file has. So do the five words of flags the three hunters share
 (file `+0x10`, save `+0x6ADE8`): the blob adds the file's to the save's first,

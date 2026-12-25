@@ -870,8 +870,8 @@ const OPTIONS = [
   {
     key: "house.look",
     section: "Hair & Clothes",
-    label: "Change face, gender and voice",
-    help: "The house's Hair & Clothes gets Change Face, Change Gender and Change Voice rows, so the face, gender and voice picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
+    label: "Change face, gender, voice and name",
+    help: "The house's Hair & Clothes gets Change Face, Change Gender, Change Voice and Change Name rows, so the face, gender, voice and name picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
     type: { kind: "boolean" },
     default: true,
   },
