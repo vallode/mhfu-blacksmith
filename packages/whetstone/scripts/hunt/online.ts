@@ -45,6 +45,7 @@ import {
   writeSettings,
 } from "./online-net.js";
 import { judge, plan, SETTLE, SETTLE_SERVER, type Event, type Seen } from "./online-plan.js";
+import { SAVE } from "./party/game.js";
 import { Found, Player, seeded, type Recorded } from "./player.js";
 import { prepare } from "./prepare.js";
 import { findCrash, Psp } from "./psp.js";
@@ -173,6 +174,9 @@ class Hunter {
     const name = Buffer.alloc(18);
     name.write(this.name, "utf16le");
     await this.player.poke(NAME_AT, name);
+    // Village hunters (rf_save_data's village_hunters, blob/rf.h): ghosts for one, solid for the next.
+    const look = 1 + ((this.options.seed + this.index) % 2);
+    await this.player.poke(SAVE + 0x666e0 + 3749, Buffer.from([look]));
     this.box = await findBox(this.psp);
     this.heard = [];
     this.stick = [0, 0];
@@ -303,7 +307,9 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
         .filter((g) => g.name.endsWith("/POKKE"))
         .reduce((sum, g) => sum + g.members, 0);
       const joined = seen.filter((s) => s.joined).length;
-      if (members !== joined) {
+      // Asleep, a hunter's connection is open still, and the server keeps it for minutes (CTL_IDLE_MS).
+      const asleep = hunters.filter((h) => h.stalled).length;
+      if (members < joined || members > joined + asleep) {
         wrong.push(["server-members", `the server has ${members} in POKKE, ${joined} are online`]);
       }
     }
