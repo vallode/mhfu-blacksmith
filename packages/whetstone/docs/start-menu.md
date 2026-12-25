@@ -30,7 +30,7 @@ menu and START closes it. The window is as tall as the tallest tab, so it
 doesn't change size from tab to tab, and the tab stays the one last open
 until the game is loaded again. A tab holds 11 rows a page; one with more
 goes on into a second page as up and down reach it. The window has room for
-40 settings in all. A setting names its tab in its `group` (`RF_GROUP_*`,
+48 settings in all. A setting names its tab in its `group` (`RF_GROUP_*`,
 `struct rf_setting` in `blob/rf.h`), and its tab lists them in the order
 they were added. The choice (but the Sound tab's, the
 game's own: [Sound volume](#sound-volume)) is kept in Whetstone's save data, so it
