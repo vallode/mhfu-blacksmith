@@ -416,6 +416,26 @@ test("SELECT in the info shows the weapon itself, in the smithy's own viewer", (
   assert.deepEqual(f.sounds, []);
 });
 
+test("the viewer left loading by something else doesn't keep the tree's buttons", () => {
+  for (const loading of [1, 2]) {
+    const s = smithy();
+    s.cpu.setU8(OBJECT + 0x2c, loading);
+    s.frame(CROSS);
+    s.cpu.setU8(OBJECT + 0x2c, loading);
+    assert.deepEqual(s.frame(CIRCLE).sounds, [3], "○ goes back");
+    assert.ok(s.frame().ran, "to the smithy's menu");
+
+    // And the info still shows the weapon.
+    s.frame(CROSS);
+    s.cpu.setU8(OBJECT + 0x2c, loading);
+    s.frame(SQUARE);
+    s.frame(SELECT);
+    for (let k = 0; k < 30 && !s.viewer.shown; k++) s.frame();
+    assert.equal(s.viewer.loaded.length, 1);
+    assert.ok(s.viewer.shown);
+  }
+});
+
 test("a shard has no preview: what it makes is drawn by lot", () => {
   const s = smithy({
     creates: [{ kind: KIND_MELEE, id: 1501, type: GS, create: [[820, 1]] }],
