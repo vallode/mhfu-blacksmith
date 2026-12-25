@@ -310,6 +310,22 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
             loginsHour: 1,
             heardAt: now,
           },
+          "0200000000bb": {
+            name: "PPSSPP",
+            character: "<Ellis>",
+            conns: 1,
+            logins: 1,
+            loginsHour: 1,
+            heardAt: now,
+          },
+          "0200000000cc": {
+            name: "Bo",
+            character: "Bo",
+            conns: 1,
+            logins: 1,
+            loginsHour: 1,
+            heardAt: now,
+          },
         },
       },
       log: [],
@@ -318,7 +334,11 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
 
   assert.equal(byId.get("hunters")!.textContent, "3");
   assert.match(byId.get("peak")!.textContent, /Most at once:/);
-  assert.equal(byId.get("tab-hunters-n")!.textContent, "1");
+  assert.equal(byId.get("tab-hunters-n")!.textContent, "3");
+  // The hunter's name only where the nickname isn't it.
+  const names = byId.get("clients")!.innerHTML;
+  assert.match(names, /PPSSPP <span class="as"[^>]*>\(&lt;Ellis&gt;\)<\/span>/);
+  assert.equal(names.match(/class="as"/g)?.length, 1);
   assert.equal(byId.get("release")!.textContent, "release abc1234");
   assert.doesNotMatch(byId.get("clients")!.innerHTML, /class="skel"/);
   assert.doesNotMatch(byId.get("places")!.innerHTML, /class="skel"/);

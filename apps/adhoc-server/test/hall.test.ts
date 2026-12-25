@@ -26,6 +26,7 @@ import {
 } from "../src/protocol.js";
 
 class FakeLink implements Link {
+  ip?: string;
   got: Uint8Array[] = [];
   closedWith?: string;
   send(data: Uint8Array) {
@@ -318,13 +319,13 @@ test("a version 2 scan lists every hall, the roster, and the beacon first", () =
   assert.deepEqual(roster(got), ["5:P1:0"]);
 });
 
-test("a version 1 scan is as it was: the groups there, then the beacon", () => {
+test("a version 1 scan lists no empty halls: the groups there, the village, then the beacon", () => {
   const hub = new Hub({ flushMs: 0 });
   player(hub, 1, "MHP2Q005");
   const got = scan(hub, "WHST00001");
   assert.deepEqual(
     scanEntries(got).map(([n]) => text(n)),
-    ["MHP2Q005", BEACON],
+    ["MHP2Q005", "POKKE", BEACON],
   );
 });
 
@@ -403,4 +404,40 @@ test("sweep: past the loading, a hunter gone silent on a quest has the minute; a
   assert.equal(talking.lost.ctl.closedWith, undefined);
   talking.to(5000 + CTL_LOADING_IDLE_MS);
   assert.match(talking.lost.ctl.closedWith!, /as its party loads/);
+});
+
+test("a name is read without changing the packet, a Buffer as the sockets give", () => {
+  const packet = Buffer.from(card("Bo"));
+  packet.fill(0x41, 24 + 2 + 6, 24 + 2 + 16); // after the name's NUL
+  const before = Buffer.from(packet);
+  assert.deepEqual(readHallPacket(packet), { name: padded("Bo") });
+  assert.deepEqual(packet, before);
+});
+
+test("a hall packet from another login's address on a shared MAC says nothing of this one", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const at = (kind: "ctl" | "po", ip: string, first: Uint8Array) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open(kind, link);
+    hub.data(link, first);
+    return link;
+  };
+  at("ctl", "10.0.0.1", login(mac(1), "A", "WHST00002"));
+  const a = at("po", "10.0.0.1", init(mac(1), 20000));
+  const b = at("ctl", "10.0.0.2", login(mac(1), "B", "WHST00002"));
+  hub.data(b, connect("MHP2Q003"));
+  const own = at("po", "10.0.0.2", init(mac(1), 20001));
+  hub.data(own, pdp(BROADCAST, 20000, card("Bravo")));
+  hub.data(own, pdp(BROADCAST, 20000, state(2)));
+  hub.data(a, pdp(BROADCAST, 20000, card("Alpha")));
+  hub.data(a, pdp(BROADCAST, 20000, state(5)));
+  assert.deepEqual(roster(scan(hub, "WHST00002")), ["3:Bravo:2"]);
+});
+
+test("stats has the hunter's name from a hall packet", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1, "MHP2Q003");
+  hub.data(a.po, pdp(BROADCAST, 20000, card("Bravo")));
+  assert.equal(hub.stats().clients["020000000001"]!.character, "Bravo");
 });

@@ -8,6 +8,8 @@
  * are one game), as on a stock PRO server. What it adds to a stock pair:
  * - The beacon: a Whetstone disc's scan ends with the group BEACON, which
  *   tells the disc it's on Whetstone's server; it won't go online elsewhere.
+ * - The village's group, POKKE, is in a Whetstone disc's scan with nobody in it
+ *   too, so a join never waits for a group whose last hunter just left.
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
  * - Away: a player out of the village (on a quest) draws no ghosts, so it's
@@ -88,6 +90,7 @@ import {
   STATE,
   V1,
   ghostKind,
+  ghostName,
   ghostSignature,
   readGhost,
   sameV1Name,
@@ -119,10 +122,12 @@ import {
   type RosterHunter,
   hallGroup,
   hallOf,
+  nameText,
   nicknameName,
   readHallPacket,
   readsRoster,
   rosterEntries,
+  rosterName,
 } from "./hall.js";
 import { type Presence } from "./stats.js";
 
@@ -457,9 +462,11 @@ class Conn {
    * and ended. A relay socket from one isn't this player's.
    */
   strangers?: Set<string>;
+  /** On a MAC's login: the addresses, not its own, of the other logins open on it (Hub.noteSharers). */
+  sharers?: Set<string>;
   /** On a relay socket: it may be an ended login's on its MAC, so it goes once silent (Hub.handBack). */
   unsure = false;
-  /** Its hunter's name, from its hall packets (hall.ts): UTF-16, 8 characters. */
+  /** On a login: its hunter's name, from its hall (hall.ts) or village (ghost.ts) packets: UTF-16, 8 characters. */
   hallName?: Uint8Array;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
   hallState = 0;
@@ -870,6 +877,12 @@ export class Hub {
             if (group.game === game && !(roster && group.hall >= 0))
               this.queue(conn, scanPacket(group.name, group.bssid));
           }
+          // The village's group is listed with nobody in it too: a disc that saw it listed joins
+          // it with a dialog that rescans until it's listed again, for good if its last hunter
+          // left meanwhile (PPSSPP's never closes by itself). Joining makes it.
+          const village = `${game}/${LINK_GROUP}`;
+          if (WHETSTONE_PRODUCT.test(conn.product!) && !this.groups.has(village))
+            this.queue(conn, scanPacket(new TextEncoder().encode(LINK_GROUP), groupBssid(village)));
           if (roster) this.roster(conn, game);
           // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
           if (WHETSTONE_PRODUCT.test(conn.product!))
@@ -936,6 +949,7 @@ export class Hub {
       if (this.stale(other)) this.kick(other, "logged in again");
       else shared = true;
     }
+    this.noteSharers(mac);
     this.totals.logins++;
     this.noteLogin(mac);
     this.options.days?.login(mac, fieldText(name, 0, NICKNAME_LEN));
@@ -1064,8 +1078,7 @@ export class Hub {
     const news = readHallPacket(payload);
     if (!news) return;
     if ("name" in news) {
-      const old = conn.hallName;
-      if (!old || !old.every((b, k) => b === news.name[k])) conn.hallName = news.name;
+      conn.hallName = news.name;
     } else {
       if (news.state === OUT && conn.hallState !== OUT) conn.outAt = this.now();
       conn.hallState = news.state;
@@ -1352,7 +1365,8 @@ export class Hub {
       let owner: Conn | undefined;
       if (payload[5] === 0x10) {
         owner = this.users.get(conn.mac!);
-        if (owner?.group && owner.group.hall >= 0) this.hallPacket(owner, payload);
+        if (owner?.group && owner.group.hall >= 0 && speaksFor(conn, owner))
+          this.hallPacket(owner, payload);
       }
       if (dmac === BEACON_NUMBER) {
         // The server's own: no player has the beacon's MAC. In a hall, the game's
@@ -1414,6 +1428,12 @@ export class Hub {
         conn.identities = undefined;
         conn.awaySent = undefined;
       }
+    }
+    if (kind === V1 || kind === IDENTITY) {
+      // Before the returns below: the login may be newer than this socket's last identity.
+      const owner = this.users.get(conn.mac!);
+      const name = owner && speaksFor(conn, owner) && rosterName(ghostName(payload, kind));
+      if (name) owner.hallName = name;
     }
     if (kind === V1) {
       if (conn.identity && sameV1Name(payload, conn.identity)) return;
@@ -1948,6 +1968,7 @@ export class Hub {
     if (conn.kind === "ctl") {
       this.leave(conn);
       if (conn.mac && this.users.get(conn.mac) === conn) this.handBack(conn);
+      if (conn.mac) this.noteSharers(conn.mac);
       return;
     }
     const key = `${conn.mac}:${conn.port}`;
@@ -1998,6 +2019,18 @@ export class Hub {
       if (socket.kind !== "po" || socket.mac !== mac || socket.addr !== ended.addr) continue;
       if (apart) this.kick(socket, "its login ended");
       else if (socket.mode !== "ptp" && socket.openedAt >= ended.openedAt) socket.unsure = true;
+    }
+  }
+
+  /** After a login on a MAC comes or goes: where the others open on it are, for speaksFor. */
+  private noteSharers(mac: string): void {
+    const login = this.users.get(mac);
+    if (!login) return;
+    login.sharers = undefined;
+    for (const other of this.conns.values()) {
+      if (other.kind !== "ctl" || other.mac !== mac) continue;
+      if (other.addr !== undefined && other.addr !== login.addr)
+        (login.sharers ??= new Set()).add(other.addr);
     }
   }
 
@@ -2115,6 +2148,10 @@ export class Hub {
       this.users.set(mac, login);
       this.letIn(mac);
     }
+    // Nor did one before noteSharers say who shares a MAC.
+    for (const conn of conns)
+      if (conn.kind === "ctl" && conn.mac && this.users.get(conn.mac) !== conn)
+        this.noteSharers(conn.mac);
   }
 
   // Measuring.
@@ -2250,6 +2287,7 @@ export class Hub {
         // The newest login's, as the hub routes to it (Hub.users).
         if (this.users.get(conn.mac) === conn || c.since === undefined) {
           c.name = conn.name ? fieldText(conn.name, 0, NICKNAME_LEN) : undefined;
+          c.character = conn.hallName && nameText(conn.hallName);
           c.group = conn.group?.text;
           c.since = conn.openedAt;
           c.addr = conn.addr;
@@ -2294,7 +2332,10 @@ export function questTaker(members: Iterable<{ hallTaker?: string }>): string | 
  * the dashboard flags (no relay, a shared MAC, a reconnect loop, gone quiet).
  */
 export interface ClientStats extends Counters {
+  /** Their PPSSPP nickname. */
   name?: string;
+  /** Their hunter's name in the game, once a village or hall packet has said it. */
+  character?: string;
   group?: string;
   /** All their connections. */
   conns: number;
@@ -2316,6 +2357,15 @@ export interface ClientStats extends Counters {
   offset?: number;
   /** Logins on this MAC in the last hour (LOGINS_KEPT at most). */
   loginsHour: number;
+}
+
+/**
+ * Whether what a relay socket says of its hunter is this login's to have: not when it comes
+ * from the address of another login open on the MAC. One from any other address is (a carrier
+ * may give each connection its own), and with both players at one address there's no telling.
+ */
+function speaksFor(socket: Conn, login: Conn): boolean {
+  return socket.addr === undefined || !login.sharers?.has(socket.addr);
 }
 
 /** A player for the log: MAC and PPSSPP nickname. */

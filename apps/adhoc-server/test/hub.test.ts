@@ -186,6 +186,49 @@ test("a Whetstone disc's scan ends with the beacon, and nobody can join it", () 
   assert.equal(ctl.closedWith, "the beacon isn't a group");
 });
 
+test("a Whetstone disc's scan lists the village's group once, with nobody in it too, and joining makes it", () => {
+  const hub = new Hub({ flushMs: 0 });
+  /** What a scan lists: each group's name, and its BSSID. */
+  const scan = (link: FakeLink) => {
+    link.take();
+    hub.data(link, Uint8Array.of(OPCODE_SCAN));
+    const got = link.take();
+    const listed: [string, Uint8Array][] = [];
+    for (let at = 0; got[at] === OPCODE_SCAN; at += 15)
+      listed.push([
+        new TextDecoder().decode(got.subarray(at + 1, at + 9)).replace(/\0+$/, ""),
+        got.slice(at + 9, at + 15),
+      ]);
+    return listed;
+  };
+  const names = (link: FakeLink) => scan(link).map(([name]) => name);
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(9), "Scanner", "WHST00002"));
+  const village = scan(ctl).filter(([name]) => name === "POKKE");
+  assert.equal(village.length, 1);
+  assert.equal(hub.stats().groups.length, 0, "listed, not made");
+
+  // Someone in it: still once, and the same group.
+  const other = player(hub, 1, "POKKE", 20100, "WHST00002");
+  assert.deepEqual(
+    scan(ctl).filter(([name]) => name === "POKKE"),
+    village,
+  );
+  // Its last hunter leaves between the scan and the join: a rescan lists it still, and the join makes it.
+  hub.data(other.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  assert.equal(names(ctl).filter((name) => name === "POKKE").length, 1);
+  hub.data(ctl, connect("POKKE"));
+  assert.equal(ctl.closedWith, undefined);
+  assert.deepEqual(ctl.take().slice(-6), village[0]![1], "the BSSID the scan gave");
+
+  // Another game's scan has no village.
+  const stock = new FakeLink();
+  hub.open("ctl", stock);
+  hub.data(stock, login(mac(8), "Stock", "ULES01213"));
+  assert.deepEqual(names(stock), []);
+});
+
 test("a group of the same name in another game is another group", () => {
   const hub = new Hub({ flushMs: 0 });
   const a = player(hub, 1, "HALL01");
@@ -758,6 +801,31 @@ test("a shared MAC handed back leaves the other player's relay sockets behind", 
   assert.equal(hub.stats().clients["020000000001"]!.relays, 3);
   assert.equal(again.closedWith, undefined);
   assert.equal(a.closedWith, undefined);
+});
+
+test("on a shared MAC, each player's packets name only their own login", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const client = () => hub.stats().clients["020000000001"]!;
+  const says = (link: FakeLink, name: string) =>
+    hub.data(link, pdp(HUB_MAC, 20100, identityPacket(name)));
+  from(hub, "ctl", "10.0.0.1", login(mac(1), "A"));
+  const a = from(hub, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20100));
+  says(a, "Ann");
+  assert.equal(client().character, "Ann");
+  const b = from(hub, "ctl", "10.0.0.2", login(mac(1), "B"));
+  says(a, "Ann");
+  assert.equal(client().name, "B");
+  assert.equal(client().character, undefined);
+  // From B's address, or one no login has (a carrier's): B's.
+  says(from(hub, "po", "10.0.0.2", init(INIT_PDP, mac(1), 20101)), "Bo");
+  assert.equal(client().character, "Bo");
+  says(from(hub, "po", "10.0.0.3", init(INIT_PDP, mac(1), 20102)), "Bob");
+  assert.equal(client().character, "Bob");
+  // B gone, A has the MAC back, and its packets count again.
+  hub.closed(b);
+  says(a, "Anna");
+  assert.equal(client().name, "A");
+  assert.equal(client().character, "Anna");
 });
 
 test("relay sockets that may be the ended login's, from the same address, go once silent 3 minutes", () => {
@@ -2012,6 +2080,30 @@ test("stats: two open logins on one MAC show as two, the newest's name and place
   assert.equal(one.logins, 2);
   assert.equal(one.name, "Second");
   assert.equal(one.group, "POKKE");
+});
+
+test("stats: the hunter's name, from village packets, and again after a new login", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1);
+  const character = () => hub.stats().clients["020000000001"]!.character;
+  assert.equal(character(), undefined);
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("Ellis")));
+  assert.equal(character(), "Ellis");
+  // No name in it, or none at all: the last stands.
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("")));
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  assert.equal(character(), "Ellis");
+  // The same socket says the same name after a new login.
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("Ellis")));
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(1), "Second"));
+  assert.equal(character(), undefined);
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("Ellis")));
+  assert.equal(character(), "Ellis");
+  // A released disc's packet, another character.
+  hub.data(a.po, pdp(BROADCAST, 20100, ghostPacket(1, 0x8b, 1, 0, 0, "Bo")));
+  assert.equal(character(), "Bo");
 });
 
 test("a caught error is logged at level error", () => {

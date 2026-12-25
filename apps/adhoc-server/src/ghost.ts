@@ -135,6 +135,12 @@ export function sameV1Name(v1: Uint8Array, identity: Uint8Array): boolean {
   return true;
 }
 
+/** The hunter's name in a v1 or identity packet, as its bytes: UTF-16. */
+export function ghostName(payload: Uint8Array, kind: typeof V1 | typeof IDENTITY): Uint8Array {
+  const at = kind === V1 ? V1_NAME : ID_NAME;
+  return payload.subarray(at, at + NAME_BYTES);
+}
+
 /** A v2 state as a v1 packet, named from the sender's identity (none: no name). */
 export function stateToV1(state: Uint8Array, identity?: Uint8Array): Uint8Array {
   const from = view(state);

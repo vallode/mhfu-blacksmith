@@ -96,17 +96,25 @@ static int acclimation_doubles(int drink) {
   return drink == ACCLIMATION_HOT;
 }
 
+/* A drink of `frames`, as long as its perk makes it. */
+static u32 acclimation_frames(u32 frames, int drink) {
+  if (acclimation_doubles(drink)) frames *= 2;
+  /* The timers are u16 (read with lhu): a longer drink stops at the most they hold. */
+  return frames > 0xffff ? 0xffff : frames;
+}
+
+/* For a drink another hunter shares (wide-area.c), which doesn't come by hook 8's calls. */
+u32 rf_perks_drink(u32 frames, u32 cool) {
+  return acclimation_frames(frames, cool ? ACCLIMATION_COOL : ACCLIMATION_HOT);
+}
+
 /* Hook 8's calls: the Hot Drink's first, then the Cool Drink's. */
 static int acclimation_call(struct rf_menu *m) {
   if ((u32)rf_perks_acclimation != 1) return 0;
   const u32 at = m->site - (u32)rf_perks_acclimation_site;
   if (at >= ACCLIMATION_CALLS) return 0;
-  s32 frames =
-      (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
-  if (acclimation_doubles((int)at)) frames *= 2;
-  /* The timers are u16 (read with lhu): a longer drink stops at the most they hold. */
-  if (frames > 0xffff) frames = 0xffff;
-  m->result = frames;
+  m->result = (s32)acclimation_frames(
+      rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]), (int)at);
   m->handled = 1;
   return 1;
 }
