@@ -77,7 +77,10 @@ picker on the monster's own list, Fortune's better odds and any extra carves
 included. Bodies gone before the quest ended count too, including those from
 earlier waves of an endless hunt. Shiny drops, the
 carves of a living monster and Shen Gaoren's second carve don't, nor do
-Treasure Hunting and training school lists. Past the reward screen's 32 kinds,
+Treasure Hunting and training school lists. Account Items (Carapaceon Brains,
+Piscine Liver), the Guild's for Pokke Points, are left out of the list as it's
+rolled, so Fortune's better odds go to its rarest parts. Past the reward
+screen's 32 kinds,
 the rewards go on the [endless hunts'](quests.md#endless-hunts) grid of smaller
 cells, which goes in with the Guild perks even with the endless hunts off; a
 lost endless hunt gets none. Without the perk, [Out-of-reach

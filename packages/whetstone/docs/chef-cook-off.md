@@ -61,7 +61,8 @@ save's first cook-off has a short tip (`cook_off_tip` in the save data).
 The parts are in `blob/chef-duel-data.h`, written by
 `scripts/chef-duel-data.ts` from the game data: for each large monster and
 rank (low, high, G), its parts dropped by at most four large species, never
-gathered, sold or made by combining, at the best chance its tables at that
+gathered, sold or made by combining, nor an Account Item (Carapaceon Brains,
+Piscine Liver: the Guild's, for Pokke Points), at the best chance its tables at that
 rank give them: its four rarest, rarest first. A rank with none borrows the
 nearest one's (high, then G, for low; G, then low, for high; high, then low,
 for G), and the Village's 1–2★ tables stand in for low rank where a monster
