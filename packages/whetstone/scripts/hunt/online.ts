@@ -63,6 +63,8 @@ import { takeTurn } from "./tour/builds.js";
 import type { Check, Failure } from "./types.js";
 
 const TICK = 0.1;
+/** Emulated seconds between looks at every process's open sockets, which take real time. */
+const GUARD_EVERY = 5;
 /** A problem the hunt's own looks found: no one instance's world goes with it. */
 class Wrong extends Error {
   constructor(
@@ -269,10 +271,25 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
   // When anything last changed, and when the server last came back.
   let changed = 0;
   let served = -Infinity;
+  // When the socket guard is next due.
+  let guardAt = 0;
   let settledLooks = 0;
   const lasting = new Map<string, number>();
   const log = (line: string) => {
     appendFileSync(path.join(dir, "hunt.log"), `${now.toFixed(1).padStart(7)}  ${line}\n`);
+  };
+
+  /**
+   * The socket guard: pgrep and lsof for the server and every game, one after
+   * another. Both cost real time the games stand still for, so between starts
+   * it runs only every GUARD_EVERY seconds; a start runs it at once.
+   */
+  const guard = (force = false) => {
+    if (!force && now < guardAt) return;
+    guardAt = now + GUARD_EVERY;
+    for (const pid of [server.pid, ...hunters.map((h) => pidOf(`${h.dir}/memstick`))]) {
+      if (pid) assertOnlyLoopback(pid);
+    }
   };
 
   const apply = async (event: Event) => {
@@ -285,6 +302,7 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
         await server.reserve();
       } else {
         await server.start();
+        guard(true);
         served = now;
         log("server is back");
       }
@@ -296,17 +314,18 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
     if (event.do === "online" || event.do === "offline")
       await hunter.setOnline(event.do === "online");
     else if (event.do === "drop") await hunter.close();
-    else if (event.do === "relaunch") await hunter.launch(settings);
-    else hunter.stalled = event.do === "stall";
+    else if (event.do === "relaunch") {
+      await hunter.launch(settings);
+      // A process of its own has started: guard it at once.
+      guard(true);
+    } else hunter.stalled = event.do === "stall";
     if (event.do === "resume" || event.do === "relaunch") hunter.backAt = now;
     if (hunter.joined) hunter.goneSince = null;
     else if (was) hunter.goneSince = now;
   };
 
   const look = async () => {
-    for (const pid of [server.pid, ...hunters.map((h) => pidOf(`${h.dir}/memstick`))]) {
-      if (pid) assertOnlyLoopback(pid);
-    }
+    guard();
     if (server.died) throw new Wrong("server-died", "the ad hoc server exited");
     const seen: Seen[] = [];
     for (const hunter of hunters) {
@@ -361,11 +380,20 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
   };
   process.once("SIGINT", stopped).once("SIGTERM", stopped);
 
+  // The hunt's own speed, first tick to last: the games run at real time, so
+  // what's over that is what its looks and checks cost.
+  let firstTick = 0;
+  let lastTick = 0;
   try {
     await server.start();
-    for (const hunter of hunters) await hunter.launch(settings);
+    guard(true);
+    for (const hunter of hunters) {
+      await hunter.launch(settings);
+      guard(true);
+    }
     let next = 0;
     for (let tick = 0; now < seconds; tick++) {
+      if (tick === 0) firstTick = performance.now();
       now = tick * TICK;
       while (next < events.length && events[next]!.at <= now) await apply(events[next++]!);
       // All settle before any is thrown, so none is left running on its own.
@@ -381,6 +409,7 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
       });
       result.played = now;
       if (tick % 10 === 9) await look();
+      lastTick = performance.now();
     }
   } catch (error) {
     const failure: Failure | null =
@@ -399,6 +428,12 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
     `${settledLooks} settled looks; live[] ` +
       (finder.address === null ? "not found" : `at ${finder.address.toString(16)}`),
   );
+  if (firstTick && lastTick) {
+    log(
+      `played ${now.toFixed(1)} s emulated in ${((lastTick - firstTick) / 1000).toFixed(1)} s real` +
+        ", first tick to last",
+    );
+  }
   // A hunt that never got to check anything found nothing for the wrong reason.
   if (!result.failure && !result.botError && (!settledLooks || finder.address === null)) {
     result.botError = "Nothing was checked: see hunt.log.";
