@@ -50,6 +50,10 @@ server going online, offline and dropping.
 It never leaves 127.0.0.1, and packets keep the wall clock's time, so its
 failures can't be replayed exactly.
 
+It takes the hunt lock first, picks a loopback address nothing else serves on
+(waiting while none is free), and holds its ports while the server is down on
+purpose, so it runs beside other sessions.
+
 ## Parties
 
 `party/` is for what hunters see of each other. Four go online on one local

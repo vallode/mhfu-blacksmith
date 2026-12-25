@@ -41,7 +41,9 @@ import {
   AdhocServer,
   assertLocal,
   assertOnlyLoopback,
+  freeHost,
   pidOf,
+  waitForHost,
   writeSettings,
 } from "./online-net.js";
 import { judge, plan, SETTLE, SETTLE_SERVER, type Event, type Seen } from "./online-plan.js";
@@ -49,6 +51,7 @@ import { SAVE } from "./party/game.js";
 import { Found, Player, seeded, type Recorded } from "./player.js";
 import { prepare } from "./prepare.js";
 import { findCrash, Psp } from "./psp.js";
+import { takeTurn } from "./tour/builds.js";
 import type { Check, Failure } from "./types.js";
 
 const TICK = 0.1;
@@ -74,6 +77,8 @@ export interface OnlineOptions {
   hunters: number;
   /** Made anew for each instance, each time it starts. */
   checks: () => Check[];
+  /** Picks the ad hoc server's loopback address; the command line's waits while none is free. */
+  pickHost?: () => Promise<string>;
 }
 
 /** A game that stopped drawing, or a crash PPSSPP survived. */
@@ -232,6 +237,8 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
   const { base, dir, seed, seconds } = options;
   if (options.hunters < 2 || options.hunters > 3) throw new Error("Two or three hunters.");
   if (existsSync(path.join(dir, "hunt.json"))) throw new Error(`${dir} already holds a hunt.`);
+  // Before anything is made: a hunt that gets no address leaves nothing behind.
+  const host = await (options.pickHost ?? freeHost)();
   mkdirSync(dir, { recursive: true });
   const result: HuntResult = {
     bot: "online",
@@ -246,8 +253,8 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
   const events = plan(seed, options.hunters, seconds);
   writeFileSync(path.join(dir, "events.json"), `${JSON.stringify(events, null, 1)}\n`);
   const settings = path.join(dir, "network.ini");
-  writeSettings(settings);
-  const server = new AdhocServer(path.join(dir, "server.log"));
+  writeSettings(settings, host);
+  const server = new AdhocServer(path.join(dir, "server.log"), host);
   const finder = new LiveFinder();
   const hunters = Array.from({ length: options.hunters }, (_, i) => new Hunter(i, options));
   let now = 0;
@@ -266,6 +273,8 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
       if (event.do === "server-stop") {
         log("server stops");
         await server.stop();
+        // Both ports stay held while it's down, so no other session's server takes them.
+        await server.reserve();
       } else {
         await server.start();
         served = now;
@@ -397,6 +406,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [base, seed = "1", seconds = "300", hunters = "2"] = process.argv.slice(2);
   if (!base)
     throw new Error("tsx scripts/hunt/online.ts <prepared dir> <seed> [seconds] [hunters]");
+  // One hunt at a time on this machine, before anything is prepared or started.
+  await takeTurn();
   const dir = path.resolve(base, "..", "online", `seed-${seed}-${hunters}`);
   const result = await runOnlineHunt({
     dir,
@@ -405,6 +416,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     seconds: Number(seconds),
     hunters: Number(hunters),
     checks: makeChecks,
+    pickHost: () => waitForHost(),
   });
   console.log({ ...result, base: undefined }, dir);
 }
