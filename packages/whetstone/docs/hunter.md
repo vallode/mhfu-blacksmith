@@ -428,7 +428,9 @@ addresses, `src/patches/helmet.ts` has the details):
   isn't told which hunter: the equipped piece's getter (EU 0x08851C3C) has
   hunter n's record (`players + 0x30 + n × 0x8C`) in `$s0` as it calls it,
   which hook 8 passes on, and the finder checks the getter's
-  `addiu $s0, $v0, 0x30`. The saved piece's getter (EU 0x08851CC8) is always
+  `addiu $s0, $v0, 0x30`. With a [look](items.md#wardrobe) worn, the
+  getter's `players` only reaches a copy of that one record, so the local
+  hunter's index is read from the game's own table (EU `*0x089CC438`). The saved piece's getter (EU 0x08851CC8) is always
   the save's own hunter, as saved_model() is. Each hunter's two answers agree:
   hiding only one of them would give another hunter a hairstyle's ID with a
   helmet's file, or the reverse.
