@@ -883,7 +883,9 @@ What it found (EU addresses):
 - Her stock is the byte at the save's `+0x44BD`, 0 to 4, an index into her
   shop's lists (`lobby_task.ovl` 0x09A802C0, which reads 5 and up as 1). The
   EBOOT's 0x08856B24 rolls it: 2 to 5, or any of the five while bit 0x1000 of
-  the save's word at `+0x6ADF8` is set, stock 1 the first time.
+  the save's word at `+0x6ADF8` is set, stock 1 the first time. That bit is a
+  download, which [`village.downloadBonuses`](download-bonuses.md) (on by
+  default) has the game read as set.
 - Her model is DATA.BIN file 5388, read into slot 0x11 of the town's model
   loader (0x09ADB410; the global at 0x09A4F0D0 points to it, slots of 12
   bytes, the buffer at `+4`). Entry 2 of its `.pac` is her textures; image 5

@@ -1047,6 +1047,21 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "village.downloadBonuses",
+    section: "Pokke Village",
+    label: "Download bonuses",
+    help: "Everything the game once offered as Bonus downloads is unlocked, for every hunter, with nothing to download.",
+    points: [
+      "The Peddling Granny's special items: her stock 1, with white straps",
+      "Felyne Samurai armor and a Dragon Element skill for Felyne Comrades",
+      "Wandering Felyne Chefs, with coats no other chef has",
+      "14 Guild Card titles and more outfits for Poogie",
+      "Trenya's Boat can be built on the farm from the start, and 3,000 Pokke Points, once",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "village.peddlerStraps",
     section: "Pokke Village",
     label: "Peddler's strap colors",
