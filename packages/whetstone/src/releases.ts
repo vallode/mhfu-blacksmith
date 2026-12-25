@@ -35,6 +35,17 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.24.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "fix",
+        text: "FUComplete: the Gathering Hall's Event Quest board lists all of its quests again, not just two.",
+      },
+      { kind: "fix", text: "Weapon Tree: buttons no longer stop working on opening it" },
+    ],
+  },
+  {
     version: "2026.12.24.2",
     savesCarryOver: true,
     changes: [
