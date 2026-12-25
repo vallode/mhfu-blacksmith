@@ -272,6 +272,10 @@ across the whole wishlist, in town and on hunts.
   (short materials first, SELECT hides met materials), lists which entries need
   the highlighted material (seven at most, or six and how many more), and
   totals the zenny needed.
+  In a quest the screen draws its own page counter: the smithy's takes its
+  words from `lobby_task`, and `game_task` is at that address there, so calling
+  it crashed the hunt. Anything new the screen calls has to stay clear of the
+  town's overlay too.
 - **Crafting from it:** at the smithy, the confirm button makes the piece under
   the cursor: the smithy's own "make this?" and what follows it, then back to
   the wishlist. It's set up as the [weapon tree](#weapon-tree) does it, by

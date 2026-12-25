@@ -175,6 +175,12 @@ const QUEST: Row[] = [
   ["quest-start", "quest-camp", "start:1"],
   ["quest-start-page-2", "quest-start", "right:0.7"],
   ["quest-start-page-3", "quest-start-page-2", "right:0.7"],
+  // The town's overlay is away here: a routine that calls into it crashes in these.
+  ["quest-wishlist-empty", "quest-start-page-3", "down cross:1.5"],
+  ["quest-wishlist", "quest-start-page-3", `${WISHES} down cross:1.5`],
+  ["quest-wishlist-page-2", "quest-wishlist", "right:0.7"],
+  ["quest-wishlist-remove", "quest-wishlist", "select:0.7"],
+  ["quest-wishlist-materials", "quest-wishlist", "rtrigger:0.7"],
   ["quest-info", "quest-start", "down*2 cross:1.5"],
   ["quest-area", "quest-camp", "area:111 wait:1"],
   // Akantor's one arena: a large monster at once.
@@ -192,6 +198,7 @@ const QUEST: Row[] = [
   ["fight-carving", "fight-end", "wait:12"],
   ["quest-end", "fight-carving", "start:1"],
   ["quest-end-ask", "quest-end", "cross:1"],
+  ["quest-end-wishlist", "fight-carving", `${WISHES} start:1 right:0.7 up cross:1.5`],
   ["results", "quest-end-ask", "left cross:20"],
   ["results-rewards", "results", "cross:1"],
   ["results-statistics", "results", "select:1.5"],

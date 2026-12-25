@@ -36,7 +36,8 @@ extern const u8 rf_tree_item_name[];
 extern const u8 rf_tree_title_bar[];
 extern const u8 rf_tree_frame[];
 extern const u8 rf_tree_zenny[];
-extern const u8 rf_tree_pages[]; /* pages(hud, x, y, page, pages): "1/3" between arrows */
+extern const u8 rf_tree_pages[]; /* pages(hud, x, y, page, pages): "1/3" between arrows. In town only: it calls lobby_task */
+__attribute__((weak)) extern const u8 rf_arrows[]; /* arrows(hud, x, y, w, alpha): the START menus' */
 /* What the smithy's steps call to make a piece (weapon-tree.c has more on each). */
 extern const u8 rf_tree_list[];   /* list(object): Create's or Improve's list */
 extern const u8 rf_tree_viewer[]; /* viewer(object): puts the weapon viewer's model away */
@@ -175,6 +176,8 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define VIEW_ROWS 12 /* a page: they end at y 242, clear of the window's bottom edge (248 on) */
 #define USED_BY_ROWS 7 /* above the total; the last says how many more there are when they don't fit */
 #define PAGES_X 410 /* the page indicator, as the game's lists have it */
+#define ARROWS_LEFT 16 /* in a quest, its arrows' places round the number, as in that */
+#define ARROWS_RIGHT 2
 #define FOOT_Y (LIST_Y + LIST_H - 22)
 #define HELP_Y 258
 #define ICON 16
@@ -1272,6 +1275,27 @@ static void draw_mats_left(u8 *h, u32 shown) {
   print_right(LEFT_X + LEFT_W - 10, FOOT_Y, hunter_zenny() >= total_zenny ? WHITE : RED, SMALL);
 }
 
+/*
+ * "1/3" between arrows. The game's own takes its words from lobby_task, whose
+ * place game_task has in a quest: there it would run whatever is at that address.
+ */
+static void draw_pages(u8 *h, u32 page, u32 pages) {
+  if (ui_open != SRC_QUEST) {
+    rf_call8(rf_tree_pages, (u32)h, PAGES_X, LIST_Y + 8, page, pages, 0, 0, 0);
+    return;
+  }
+  reset_line();
+  put_num(page + 1);
+  put("/");
+  put_num(pages);
+  const u32 w = used * ADVANCE;
+  print_at(PAGES_X, LIST_Y + 8, WHITE, GLYPH);
+  if (pages > 1 && (u32)rf_arrows) {
+    rf_call8(rf_arrows, (u32)h, PAGES_X - ARROWS_LEFT, LIST_Y + 8, ARROWS_LEFT + w + ARROWS_RIGHT, ALPHA, 0,
+             0, 0);
+  }
+}
+
 static void draw_right_list(u8 *h) {
   const u32 n = current_rows();
   clamp_cursor();
@@ -1300,7 +1324,7 @@ static void draw_right_list(u8 *h) {
     put(" short");
     print_right(PAGES_X - 20, LIST_Y + 8, WHITE, SMALL);
   }
-  rf_call8(rf_tree_pages, (u32)h, PAGES_X, LIST_Y + 8, ui_cursor / VIEW_ROWS, page_count(), 0, 0, 0);
+  draw_pages(h, ui_cursor / VIEW_ROWS, page_count());
 
   const u32 cb = rf_colour_blind ? rf_colour_blind() : 0;
   const u32 *pips = pip_colours[cb < 3 ? cb : 0];
