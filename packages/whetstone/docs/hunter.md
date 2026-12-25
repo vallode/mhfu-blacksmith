@@ -272,12 +272,12 @@ EU, US, JP and FUC):
   a literal `0` (`~C%02d%3d0`): the ten times is text. The blob makes the call
   and takes that `0` off the buffer.
 
-## Face, gender and voice
+## Face, gender, voice and name
 
-`house.look`: the house's Hair & Clothes menu gets Change Face,
-Change Gender and Change Voice rows after Change Hairstyle and Change
-Clothing, so the face, gender and voice picked when the hunter was made
-can be changed later. Change Face lists the creator's 32 faces and Change
+`house.look`: the house's Hair & Clothes menu gets Change Face, Change
+Gender, Change Voice and Change Name rows after Change Hairstyle and Change
+Clothing, so the face, gender, voice and name picked when the hunter was made
+can be changed later ([the name](#changing-the-name) is below). Change Face lists the creator's 32 faces and Change
 Voice its 17 voices, 8 a page (left and right turn the page); Change
 Gender lists Male and Female. Each list opens on the hunter's own choice,
 in `~C05`. The confirm button applies the highlighted one and the hunter
@@ -328,13 +328,50 @@ details):
   then the rows: a title that doesn't end with `~C00` leaves the rows in
   the title's colour.
 
-In `lobby_task`, the page's rows and the template's become 5, the list's
+In `lobby_task`, the page's rows and the template's become 6, the list's
 third and fourth IDs are Change Hairstyle's and Change Clothing's (its
-fifth is the next list's first), and the confirm sends rows 2 to 4 to
+fifth and sixth are the next list's first two), and the confirm sends rows 2 to 5 to
 Change Clothing's case. Hook 8 takes box()'s message lookup (the new rows'
 names), the caption's lookup (their help), and Change Clothing's run and
 draw calls (the blob runs the new rows when they're open and calls the
-game's otherwise). The finder matches the EU, US and FUC discs.
+game's otherwise). The finder matches the EU, US, JP and FUC discs.
+
+### Changing the name
+
+Change Name opens the game's keyboard on the hunter's name, for up to 8
+characters as in character creation. It's refused, as there, if it's only
+spaces or has a word of the game's own lists (`banned(save, name, 0)`, EU
+0x088530C4). Cancelling, or the same name, changes nothing.
+
+The name is first in the save's character (`+0x4A0`, 8 UTF-16 characters and
+a 0), where name plates, the save's title and the online features read it. The
+save also has copies, which the blob writes with it:
+
+- the hunter's Guild Card's (`+0x67758`), which the game only writes as the
+  hunter is made (EU 0x08853C88);
+- each Felyne's made for the hunter, Comrades (13 records at `+0x69BEC`),
+  chefs (5 at `+0x696FC`) and those waiting to be hired (6 at `+0x69948`): the
+  record's `+0x4E`, with the hunter's Guild Card
+  ID at `+0x60`. The game tells your own Comrades by it, for an award among
+  others (EU 0x08900B60, 0x09A9EB80, 0x09C1F9F4). Records with another
+  hunter's ID keep theirs;
+- the card's own list of Comrades (13 of 0x40 bytes at `+0x682F0`, the name at
+  `+0x10`, the ID at `+0x22`), which the game also fills in again as the card is
+  opened;
+- the card's best trained Felynes (5 of 0x1C bytes at `+0x68740`: name ID,
+  level, date, and the trainer's name at `+0x8`). They have no ID, and the game
+  finds a Felyne's row by the trainer's name (EU 0x09C267D0), so the blob
+  changes those with the old name; left alone, the same Felyne would get a
+  second row.
+
+The hunts file's header ([Hunt statistics](hunt-stats.md)) gets the new name
+at the next save.
+
+Guild Cards already given out, and Comrades already sent, keep the old name on
+other players' saves. The game knows a card by its name and its ID (EU
+0x08854320), so a new one sent to them goes in beside the old. [Saving after a
+savestate](boot.md#a-save-file-changed-since) goes by the ID alone, so a
+rename doesn't stop it.
 
 ## Hide helmet
 
@@ -391,7 +428,9 @@ addresses, `src/patches/helmet.ts` has the details):
   isn't told which hunter: the equipped piece's getter (EU 0x08851C3C) has
   hunter n's record (`players + 0x30 + n × 0x8C`) in `$s0` as it calls it,
   which hook 8 passes on, and the finder checks the getter's
-  `addiu $s0, $v0, 0x30`. The saved piece's getter (EU 0x08851CC8) is always
+  `addiu $s0, $v0, 0x30`. With a [look](items.md#wardrobe) worn, the
+  getter's `players` only reaches a copy of that one record, so the local
+  hunter's index is read from the game's own table (EU `*0x089CC438`). The saved piece's getter (EU 0x08851CC8) is always
   the save's own hunter, as saved_model() is. Each hunter's two answers agree:
   hiding only one of them would give another hunter a hairstyle's ID with a
   helmet's file, or the reverse.

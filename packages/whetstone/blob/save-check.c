@@ -10,7 +10,8 @@
  * start this game is not inserted.") and never saves again. Past that check it
  * writes the hunter over its own slot of the file it has just read, so the
  * other slots keep what the file has. The check passes if the hunter's slot
- * still holds this hunter, by name and by the ID made with it.
+ * still holds this hunter, by the ID made with it: not by name, which Change
+ * Name (face-gender.c) may have changed since.
  *
  * It also writes the options, and five words of flags the three hunters share,
  * over the file's. The game's other saves add the file's flags to the save's
@@ -24,11 +25,8 @@
 extern const u8 rf_save_stamped[]; /* found per disc: stamped(dialogs), 1 if the file is as this game left it */
 
 #define DIALOGS_SLOT 0x97c /* s32: the hunter's slot, from 0; -1 for a hunter not saved yet */
-#define NAME_CHARS 9       /* UTF-16, first in a slot and in the save's part of one */
 #define SLOT_USED 0x12     /* u8: 1 with a hunter in the slot */
 
-/* u8[8]: the hunter's Guild Card ID: made with the hunter, from the console, the time and a count. */
-#define SAVE_HUNTER_ID 0x679a0
 #define SAVE_SHARED 0x6ade8 /* u32[5]: flags for all three hunters, at FILE_SHARED in the file */
 #define FILE_SHARED 0x10
 #define SHARED_WORDS 5
@@ -43,13 +41,7 @@ static int same_hunter(const u8 *dialogs) {
   if (slot >= SLOTS || !rf_in_ram_words(file)) return 0;
   const u8 *kept = file + FILE_SLOTS + slot * SLOT_BYTES;
   if (kept[SLOT_USED] != 1) return 0;
-  if (!rf_same(kept + SAVE_HUNTER_ID - SLOT_FROM, live + SAVE_HUNTER_ID, 8)) return 0;
-  const u16 *a = (const u16 *)kept, *b = (const u16 *)(live + SLOT_FROM);
-  for (u32 k = 0; k < NAME_CHARS; k++) {
-    if (a[k] != b[k]) return 0;
-    if (!a[k]) return k > 0;
-  }
-  return 1;
+  return rf_same(kept + SAVE_HUNTER_ID - SLOT_FROM, live + SAVE_HUNTER_ID, HUNTER_ID_BYTES);
 }
 
 static void keep_shared(const u8 *dialogs) {

@@ -7,6 +7,7 @@ import { chefDuelObjects } from "../src/patches/chef-duel.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
 import { stayInBedObjects } from "../src/patches/stay-in-bed.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
+import { ACCOUNT_ITEMS } from "../src/game/item-table.js";
 import { floatBits } from "../src/patches/mips.js";
 import { BUTTON, GAME_TASK, HUD, HUNTER, SAVE, bootBlob } from "./game.js";
 import { saved } from "./save-data.js";
@@ -14,6 +15,16 @@ import { saved } from "./save-data.js";
 test("chef cook-off: the blob's tables are the game data's", () => {
   const header = readFileSync(new URL("../blob/chef-duel-data.h", import.meta.url), "utf8");
   assert.equal(header, chefDuelHeader(), "run scripts/chef-duel-data.ts");
+});
+
+test("chef cook-off: no part a win can find is an Account Item", () => {
+  const rows = /duel_find_rows\[.*?= \{\n(.*?)\};/s.exec(chefDuelHeader())![1]!;
+  const parts = [...rows.matchAll(/\d+/g)].map(([id]) => Number(id));
+  assert.ok(parts.includes(RATHALOS_G[0]!));
+  assert.deepEqual(
+    parts.filter((id) => ACCOUNT_ITEMS.includes(id)),
+    [],
+  );
 });
 
 test("chef cook-off: the cards' pan is drawn by its fills as it's drawn in the script", () => {

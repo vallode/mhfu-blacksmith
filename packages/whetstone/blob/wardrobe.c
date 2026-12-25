@@ -34,8 +34,12 @@
  * call. A piece without a model for the hunter's sex is skipped: the real
  * piece shows. The local hunter's record (players +0x28) gets the look worn,
  * another hunter's the look they sent (below).
- * Hide helmet answers model() for the head before the getter runs, so a
- * hidden helmet stays hidden under a look.
+ * Hide helmet (helmet.c) keeps a hidden helmet hidden under a look with two
+ * answers: model()'s for the head, before the getter runs, and has_model()'s,
+ * which the hooked getter asks with the copy's stand-in `players`. That one
+ * is only good for reaching record n, so helmet.c takes the local hunter's
+ * index from the real table, and needs the getter's $s0 (r[0] + 0x30 +
+ * n * 0x8C) to be the copy: keep rf_hook14's r[0] so.
  *
  * A look also keeps the weapon held when it was registered, drawn over the
  * weapon held only when both are of the same type (the game takes a weapon's

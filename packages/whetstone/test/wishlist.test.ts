@@ -76,6 +76,7 @@ const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const CTRL_READ = 0x0890e120;
 const PAGES = 0x088b0000;
+const ARROWS = 0x088b1000;
 /** `rf_add_entry`, which the blob gives its START menu row. */
 const ADD_ENTRY = 0x09a71000;
 const GEAR_LIST = 0x09aa3d48;
@@ -212,6 +213,7 @@ function makeHarness(
     rf_tree_zenny: ZENNY,
     rf_add_entry: ADD_ENTRY,
     rf_tree_pages: PAGES,
+    rf_arrows: ARROWS,
     rf_tree_list: GEAR_LIST,
     rf_tree_viewer: VIEWER,
     rf_tree_choose: CHOOSE,
@@ -273,6 +275,7 @@ function makeHarness(
       EQUIP_ICON,
       SOUND,
       PAGES,
+      ARROWS,
       GEAR_LIST,
       VIEWER,
       CHOOSE,
@@ -1116,6 +1119,82 @@ test("wishlist: pages of twelve, which up and down run on over and left and righ
   assert.deepEqual(pages.at(-1), [1, 2], "right: the next page, on its last row");
   press(BTN_LEFT);
   assert.deepEqual(pages.at(-1), [0, 2]);
+});
+
+test("wishlist: in a quest, its pages are its own, and nothing of the town's is called", () => {
+  // What's in lobby_task, or calls into it (the smithy's pages do): game_task has its place in a quest.
+  const town = [
+    SMITHY_TASK,
+    SMITHY_DRAW,
+    SMITHY_DRAW_OVER,
+    TOWN_DRAW,
+    TRIGGER,
+    SFX,
+    PAGES,
+    GEAR_LIST,
+    VIEWER,
+    CHOOSE,
+    TARGET,
+    DECO_LIST,
+    DECO_CHOOSE,
+  ];
+  const kinds = [
+    [0, 0, 0],
+    [1, 5, 2], // Create Weapon
+    [1, 5, 0],
+    [2, 6, 0],
+    [3, 7, 4],
+    [4, 950, 3],
+  ] as const;
+  for (const count of [0, 1, 5, 14]) {
+    const h = makeHarness();
+    h.setQuest(true);
+    for (let k = 0; k < count; k++) {
+      const [kind, id, aux] = kinds[1 + (k % 5)]!;
+      h.cpu.setU8(WL_KIND + k, kind);
+      h.cpu.setU8(WL_FLAGS + k, k % 5 === 0 || kind >= 3 ? 1 : 0);
+      h.cpu.setU16(WL_ID + k * 2, id);
+      h.cpu.setU16(WL_AUX + k * 2, aux);
+    }
+    h.cpu.calls.length = 0;
+    const frame = (buttons = 0) => {
+      h.padFrame(buttons);
+      h.prints.length = 0;
+      h.hudDraw();
+      return h.prints;
+    };
+    h.pickEntry();
+    const pages = count > 12 ? 2 : 1;
+    assert.ok(frame().includes(`1/${pages}`), `${count} entries`);
+    const arrows = () => h.cpu.calls.filter((c) => c.address === ARROWS).length;
+    assert.equal(arrows() > 0, pages > 1, "arrows only with a page to turn to");
+    frame();
+    // Every button, on both tabs.
+    for (const button of [BTN_DOWN, BTN_TRIANGLE, BTN_UP, BTN_CROSS, BTN_SELECT, BTN_CIRCLE]) {
+      frame(button);
+      frame();
+    }
+    // With nothing to remove, SELECT asked nothing and ○ closed the screen.
+    if (!count) h.pickEntry();
+    frame();
+    frame(BTN_R);
+    const materials = count ? "Used by:" : "No materials needed.";
+    assert.ok(frame().includes(materials), `${count} entries: the Materials tab`);
+    for (const button of [BTN_DOWN, BTN_UP, BTN_SELECT]) {
+      frame(button);
+      frame();
+    }
+    h.pickEntry();
+    frame();
+    if (pages > 1) {
+      frame(BTN_L);
+      assert.ok(frame(BTN_RIGHT).includes("2/2"));
+    }
+    const called = h.cpu.calls
+      .filter((c) => town.includes(c.address))
+      .map((c) => c.address.toString(16));
+    assert.deepEqual(called, []);
+  }
 });
 
 test("wishlist: a direction held in the START menus' list goes on by itself", () => {

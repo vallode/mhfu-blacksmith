@@ -1,6 +1,6 @@
 /*
  * The game's on-screen keyboard (the one it names things with in town), for
- * item-sets.c and felyne-rename.c. src/patches/item-sets.ts finds it.
+ * item-sets.c, felyne-rename.c and face-gender.c. src/patches/item-sets.ts finds it.
  */
 #ifndef RF_KEYBOARD_H
 #define RF_KEYBOARD_H
@@ -38,7 +38,7 @@ static void to_ucs2(u16 *out, const char *s, u32 chars) {
  * The first `chars` characters of the keyboard's text as UTF-8 in `out`,
  * `bytes` long with its 0, without spaces at either end.
  */
-static void from_ucs2(char *out, u32 bytes, const u16 *text, u32 chars) {
+__attribute__((unused)) static void from_ucs2(char *out, u32 bytes, const u16 *text, u32 chars) {
   u32 first = 0, end = 0;
   while (first < chars && text[first] == ' ') first++;
   for (u32 k = first; k < chars && text[k]; k++) {
@@ -62,7 +62,7 @@ static void from_ucs2(char *out, u32 bytes, const u16 *text, u32 chars) {
 
 /*
  * Opens the keyboard on `text` under `title`, for up to `chars` characters
- * into `out` (chars + 1 long); 0 if it's busy or missing.
+ * into `out` (chars + 1 long); 0 if it's busy, missing or didn't come up.
  */
 static int keyboard_open(const u16 *title, const u16 *text, u16 *out, u32 chars) {
   u8 *keyboard = *rf_keyboard_object;
@@ -70,7 +70,7 @@ static int keyboard_open(const u16 *title, const u16 *text, u16 *out, u32 chars)
   for (u32 k = 0; k <= chars; k++) out[k] = 0;
   rf_call8(rf_keyboard, (u32)keyboard, KEYBOARD_LATIN, (u32)title, (u32)text, (u32)out, chars + 1, 1,
            0);
-  return 1;
+  return keyboard_up();
 }
 
 /* Once it's down: whether it gave a changed text. */

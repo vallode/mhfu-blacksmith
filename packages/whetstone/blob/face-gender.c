@@ -1,6 +1,7 @@
 /*
- * Face and gender: the house's Hair & Clothes menu gets Change Face, Change
- * Gender and Change Voice rows, after Change Clothing. Each opens a list as
+ * Face, gender, voice and name: the house's Hair & Clothes menu gets Change
+ * Face, Change Gender, Change Voice and Change Name rows, after Change
+ * Clothing. Change Name opens the game's keyboard; the others open a list as
  * Change Clothing does: the confirm button on another face (one of the 32
  * the character creator offers), the other gender or another voice (one of
  * its 17) writes it to the save and has the game rebuild the hunter from it,
@@ -19,7 +20,7 @@
  * (rf_look_run_site, rf_look_draw_site) run and draw them there, and go on
  * to clothing's otherwise.
  */
-#include "rf.h"
+#include "keyboard.h"
 #include "rf-util.h"
 
 /* Found per disc (src/patches/face-gender.ts). */
@@ -39,6 +40,7 @@ extern const u8 rf_look_template[]; /* Change Clothing's list's template */
 extern const u8 rf_look_hunter[];   /* hunter(players, 0): the hunter's object */
 extern u8 *const rf_look_players[];
 extern const u8 rf_look_hunter_sex[]; /* the object's copy of the sex, an offset */
+extern const u8 rf_look_banned[];     /* banned(save, name, 0): nonzero for a name with a word the game refuses */
 /* Each stashed armor piece's slot: the HunterType byte of its armor row 0, then every ARMOR_ROW. */
 extern const u8 rf_look_armor0[];
 extern const u8 rf_look_armor1[];
@@ -65,7 +67,8 @@ extern const u8 rf_look_armor4[];
 #define FACE_ROW 2
 #define GENDER_ROW 3
 #define VOICE_ROW 4
-#define ROW_COUNT 5
+#define NAME_ROW 5
+#define ROW_COUNT 6
 #define RUN_STAY 2
 #define RUN_DONE 3
 
@@ -73,6 +76,8 @@ extern const u8 rf_look_armor4[];
 #define SEX 0x13
 #define VOICE 0x14
 #define FACE 0x16
+#define NAME 0 /* UTF-16, NAME_CHARS and a 0 */
+#define NAME_CHARS 8
 #define EQUIPMENT 0xa8 /* 12-byte slots: +2 the piece's ID */
 #define ARMOR_ROW 40
 #define ARMOR_PIECES 5
@@ -80,6 +85,25 @@ extern const u8 rf_look_armor4[];
 /* As character creation offers them, for either sex. */
 #define FACES 32
 #define VOICES 17
+
+/*
+ * Tables with a hunter's name in each row: the Felynes', with who hired them
+ * and their Guild Card ID, and the hunter's own card's.
+ */
+#define FELYNE_NAME 0x4e
+#define FELYNE_ID 0x60
+#define COMRADES 13
+#define CHEFS 5
+#define SAVE_FOR_HIRE 0x69948 /* the Felynes waiting to be hired, made with the hunter's name already */
+#define FOR_HIRE 6
+#define SAVE_CARD_COMRADES 0x682f0 /* the card's Comrades, COMRADES of them */
+#define CARD_COMRADE_BYTES 0x40
+#define CARD_COMRADE_NAME 0x10
+#define CARD_COMRADE_ID 0x22
+#define SAVE_CARD_BEST 0x68740 /* the card's best trained Felynes: who trained them, by name only */
+#define CARD_BEST_BYTES 0x1c
+#define CARD_BEST_NAME 8
+#define CARD_BESTS 5
 
 #define TEMPLATE_BYTES 0x18
 #define TEMPLATE_ROWS 0xa
@@ -171,8 +195,88 @@ static const char *help(u8 *q) {
   return q[ROW] == FACE_ROW ? face_help : q[ROW] == GENDER_ROW ? gender_caption(q) : voice_help;
 }
 
+/* --- Change Name: the game's keyboard in place of a list. --- */
+
+static const char name_help[] = "Enter your new name.";
+static const char bad_name[] = "That name can't be used.";
+static const char renamed[] = "Your name has been changed.";
+static u16 name_title[16], name_text[NAME_CHARS + 1], name_out[NAME_CHARS + 1];
+
+static void write_name(u8 *at) {
+  for (u32 k = 0; k <= NAME_CHARS; k++) ((u16 *)at)[k] = name_out[k];
+}
+
+/* The name in each of `count` Felynes with the hunter's ID. */
+static void rename_felynes(u32 table, u32 count, u32 bytes, u32 name, u32 id) {
+  for (u8 *row = save + table; count--; row += bytes)
+    if (rf_same(row + id, save + SAVE_HUNTER_ID, HUNTER_ID_BYTES)) write_name(row + name);
+}
+
+/*
+ * The name the keyboard gave, by character creation's rules, everywhere the
+ * save has the old one; what to say of it, or 0 for the name the hunter has.
+ */
+static const char *rename(void) {
+  const u16 *own = (const u16 *)(character() + NAME);
+  u32 n = 0, blank = 1, same = 1;
+  for (; n < NAME_CHARS && name_out[n]; n++)
+    if (name_out[n] != ' ') blank = 0;
+  for (; n <= NAME_CHARS; n++) name_out[n] = 0;
+  for (u32 k = 0; k < NAME_CHARS && same; k++) {
+    if (name_out[k] != own[k]) same = 0;
+    if (!own[k]) break;
+  }
+  if (same) return 0;
+  if (blank || (((u32(*)(u8 *, const u16 *, u32))rf_look_banned)(save, name_out, 0) & 0xff)) return bad_name;
+  rename_felynes(SAVE_COMRADES, COMRADES, FELYNE_BYTES, FELYNE_NAME, FELYNE_ID);
+  rename_felynes(SAVE_CHEFS, CHEFS, FELYNE_BYTES, FELYNE_NAME, FELYNE_ID);
+  rename_felynes(SAVE_FOR_HIRE, FOR_HIRE, FELYNE_BYTES, FELYNE_NAME, FELYNE_ID);
+  rename_felynes(SAVE_CARD_COMRADES, COMRADES, CARD_COMRADE_BYTES, CARD_COMRADE_NAME, CARD_COMRADE_ID);
+  /* The game finds a Felyne's row here by the trainer's name, as this does: so before the name changes. */
+  u8 *best = save + SAVE_CARD_BEST + CARD_BEST_NAME;
+  for (u32 k = 0; k < CARD_BESTS; k++, best += CARD_BEST_BYTES)
+    if (rf_same(best, (const u8 *)own, sizeof name_out)) write_name(best);
+  write_name(save + SAVE_CARD_NAME);
+  write_name(character() + NAME);
+  return renamed;
+}
+
+/* A frame of Change Name: LIST while the keyboard is up, CHANGED while the caption waits for a button. */
+static u32 run_name(u8 *q) {
+  q[CAPTION_FLAGS] = 1;
+  switch (q[STEP]) {
+  case OPENING: {
+    const u16 *own = (const u16 *)(character() + NAME);
+    for (u32 k = 0; k < NAME_CHARS; k++) name_text[k] = own[k];
+    name_text[NAME_CHARS] = 0;
+    to_ucs2(name_title, "Your name", sizeof name_title / 2 - 1);
+    q[STEP] = LIST;
+    caption = name_help;
+    if (keyboard_open(name_title, name_text, name_out, NAME_CHARS)) return RUN_STAY;
+    caption = busy;
+    break;
+  }
+  case LIST:
+    if (keyboard_up()) return RUN_STAY;
+    caption = keyboard_changed() ? rename() : 0;
+    if (!caption) return RUN_DONE;
+    break;
+  default:
+    q[CAPTION_FLAGS] = 3;
+    if (!(((u32(*)(u8 *))rf_look_buttons)(save) &
+          (rf_swap_mask((u32)rf_look_confirm) | rf_swap_mask((u32)rf_look_back))))
+      return RUN_STAY;
+    rf_play_sound(SOUND_CHOOSE);
+    return RUN_DONE;
+  }
+  rf_play_sound(caption == renamed ? SOUND_CHOOSE : SOUND_REFUSED);
+  q[STEP] = CHANGED;
+  return RUN_STAY;
+}
+
 /* A frame of the open row; what the menu's update gets back. */
 static u32 run(u8 *q) {
+  if (q[ROW] == NAME_ROW) return run_name(q);
   const u32 b = ((u32(*)(u8 *))rf_look_buttons)(save) & 0xffff;
   const u32 confirm = rf_swap_mask((u32)rf_look_confirm), back = rf_swap_mask((u32)rf_look_back);
   const int gender = q[ROW] == GENDER_ROW;
@@ -285,7 +389,7 @@ static const char *const genders[2] = {"Male", "Female"};
 
 static void draw(u8 *q) {
   u8 *hud = *rf_town_hud;
-  if (!hud || q[STEP] == OPENING) return;
+  if (!hud || q[STEP] == OPENING || q[ROW] == NAME_ROW) return;
   const int gender = q[ROW] == GENDER_ROW;
   const u32 now = q[ROW] == FACE_ROW ? original : character()[field(q)];
   const u32 count = choices(q);
@@ -326,25 +430,27 @@ static void draw(u8 *q) {
            0);
 }
 
-static const char *const labels[3] = {"Change Face", "Change Gender", "Change Voice"};
+static const char *const labels[] = {"Change Face", "Change Gender", "Change Voice", "Change Name"};
 static const char face_row_help[] =
     "Change your face. Your hairstyle,\nclothes and voice stay the same.";
 static const char gender_row_help[] =
     "Change your gender. Armor only the\nother gender can wear goes back\nto your Item Box.";
 static const char voice_row_help[] =
     "Change your voice. Your look\nstays the same.";
-static const char *const row_helps[3] = {face_row_help, gender_row_help, voice_row_help};
+static const char name_row_help[] =
+    "Change your name, on your Guild\nCard too. Cards you've given out\nkeep the old one.";
+static const char *const row_helps[] = {face_row_help, gender_row_help, voice_row_help, name_row_help};
 
 static int ours(const u8 *q) {
   return q[PAGE_OPEN] == 1 && q[PAGE] == PAGE_HAIR_CLOTHES && q[ROWS] == ROW_COUNT &&
-         q[ROW] >= FACE_ROW && q[ROW] <= VOICE_ROW;
+         q[ROW] >= FACE_ROW && q[ROW] <= NAME_ROW;
 }
 
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled) return;
   if (m->site == (u32)rf_look_label_site) {
-    if (m->args[2] != (u32)rf_look_names || m->s2 < FACE_ROW || m->s2 > VOICE_ROW) return;
+    if (m->args[2] != (u32)rf_look_names || m->s2 < FACE_ROW || m->s2 > NAME_ROW) return;
     m->result = (s32)labels[m->s2 - FACE_ROW];
     m->handled = 1;
     return;

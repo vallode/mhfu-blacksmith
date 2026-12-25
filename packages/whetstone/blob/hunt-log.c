@@ -352,11 +352,15 @@ static void update(s32 fd, struct file_header *f, u32 first, u32 to) {
     if (!put(fd, slot, ours, bytes)) return;
     changed = 1;
   }
+  /* The name too: Change Name (face-gender.c) may have changed it since. */
+  const u16 *name = (const u16 *)(save + SAVE_FILE);
+  for (u32 k = 0, ended = 0; k < sizeof f->name / sizeof *f->name; k++) {
+    if (k >= NAME || !name[k]) ended = 1;
+    const u16 c = ended ? 0 : name[k];
+    if (f->name[k] != c) f->name[k] = c, changed = 1;
+  }
   if (!changed) return;
   f->last = to;
-  const u16 *name = (const u16 *)(save + SAVE_FILE);
-  rf_zero(f->name, sizeof f->name);
-  for (u32 k = 0; k < NAME && name[k]; k++) f->name[k] = name[k];
   put(fd, 0, f, sizeof *f);
 }
 
