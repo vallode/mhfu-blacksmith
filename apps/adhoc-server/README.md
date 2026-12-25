@@ -28,7 +28,8 @@ can stand in for them. On top:
   all 24 halls, two entries a hunter (the name in the group name, the hall,
   place and quest state in the BSSID; whole halls, 64 hunters at most) and a
   `WHSTHALL` header (the halls in use and how many hunters are listed), read
-  from the hall's packets the relay passes on. In a hall, such a disc is told of
+  from the hall's packets the relay passes on; a name may also come from
+  Whetstone's village packets, before the hunter's first in the hall. In a hall, such a disc is told of
   the beacon as a peer, so a hunter alone still sends their packets here;
   the beacon drops them.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
@@ -246,7 +247,9 @@ can stand in for them. On top:
   where, traffic, CPU and memory, the event loop's delay (how long a packet
   waited to be read, at worst and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
-  (name, MAC, place, time online, traffic). A chart groups its samples to suit
+  (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
+  time online, traffic). The hunter's name is read from the game's hall packets
+  and Whetstone's village ones, so it shows once one has come. A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
   places than there are players, the mark of two PPSSPPs sharing a MAC, and
   when the server caught an error in the last 10 minutes. Each player is
