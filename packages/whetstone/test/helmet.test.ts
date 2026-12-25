@@ -42,6 +42,7 @@ const EXTERNS = {
   rf_quest_menu_id: 0x78,
   rf_village_menu_id: VILLAGE_IDS + 13 * 2,
   rf_helmet_site: FIRST_CALL_SITE,
+  rf_helmet_players: 0x089cc438,
   rf_helmet_reload: RELOAD,
   rf_helmet_queue: 0x09b23690,
   rf_helmet_models: MODEL_CALLS.length,
@@ -122,6 +123,7 @@ function game(hidden = false, loaded = true, own = 0) {
   for (const s of SITES) cpu.native.set(s.label.target, () => 0x09b00000);
   cpu.setU32(EXTERNS.rf_printer, 0x08b10000);
   cpu.setU32(EXTERNS.rf_helmet_queue, QUEUE);
+  cpu.setU32(EXTERNS.rf_helmet_players, PLAYERS);
   if (loaded) g.init();
 
   return {
@@ -147,6 +149,18 @@ function game(hidden = false, loaded = true, own = 0) {
           5,
         ]) >>> 0
       );
+    },
+    /**
+     * The equipped getter's has_model() for hunter `n`'s head with a look worn: as
+     * rf_hook14 (`blob/wardrobe.c`) leaves it, players only reaches a copy of
+     * record `n`, and what's at its index is other memory, here `junk`.
+     */
+    hasLayeredModel: (n: number, junk: number) => {
+      const copy = 0x09c00000;
+      const players = copy - 0x30 - n * 0x8c;
+      cpu.setU8(players + 0x28, junk);
+      cpu.reg[16] = copy;
+      return cpu.call(hooks.calls[MODEL_CALLS.length + TOWN_CALLS.length]!, [players, HEAD]) >>> 0;
     },
     /** In `menu`'s Whetstone window (its one setting, Helmet), a frame with `buttons`. */
     press: (menu: number, buttons: number) => {
@@ -214,6 +228,15 @@ test("hidden: only the local hunter's helmet, whichever player they are", () => 
   assert.equal(g.hasModel(HEAD, 0, 2), 1);
   assert.equal(g.hasModel(HEAD, 1), 0, "the saved helmet is always the local hunter's");
   for (let k = 0; k < TOWN_CALLS.length; k++) assert.equal(g.saved(HEAD, k), 9, `town call ${k}`);
+});
+
+test("hidden under a look: only the local hunter's helmet, whatever's around the look's record", () => {
+  for (const own of [0, 1, 3]) {
+    const g = game(true, true, own);
+    for (const junk of [0, 1, 2, 3, 0xff])
+      for (const n of [0, 1, 2, 3])
+        assert.equal(g.hasLayeredModel(n, junk), n === own ? 0 : 1, `own ${own}, ${n}, ${junk}`);
+  }
 });
 
 test("without the blob, the game's model() answers", () => {
@@ -372,6 +395,7 @@ test("the finder takes the part loader's call, reload() and its queue", () => {
   );
   assert.equal(found.calls[MODEL_CALLS.length - 1]!.overlay, arcade);
   assert.deepEqual(found.externs, {
+    rf_helmet_players: 0x089cc438,
     rf_helmet_reload: 0x09a7d290,
     rf_helmet_queue: 0x09b23690,
     rf_helmet_mode: 2,
