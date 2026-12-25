@@ -76,6 +76,8 @@ INIT(face_gender)
 INIT(gather)
 /* After the Guild perks, so a monster the Flute calls goes for its hunter over Provoker's. */
 INIT(flute)
+/* Its call, the receiver's item effect, is its own. */
+INIT(wide_area)
 INIT(hall_meals)
 INIT(hall_smithy)
 INIT(hall_equipment)

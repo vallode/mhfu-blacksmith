@@ -1186,6 +1186,22 @@ const OPTIONS = [
     default: "ghosts",
   },
   {
+    key: "hunter.wideArea",
+    section: "Online",
+    label: "Wide Area shares more items",
+    help: "The Wide Area skill shares more of what you use with the hunters in your area, not only Potions, Herbs, Antidotes and the Power and Armor Seeds.",
+    points: [
+      "Mega Potion, First-Aid Med and Herbal Medicine: half the health at +1, all of it at +2",
+      "Cool Drink, Hot Drink and Immunizer: half the time at +1, all of it at +2",
+      "Antidote Herb and Herbal Medicine cure the others' poison too",
+      "Demondrug, Armorskin and their Mega ones at +2 only",
+      "Each hunter gets a share only if their own disc has this",
+    ],
+    enabledBy: "online.play",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "online.marks",
     section: "Online",
     label: "Hunter marks",
