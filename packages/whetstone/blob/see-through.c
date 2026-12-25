@@ -21,7 +21,9 @@
  *      Where nothing is behind, the wall's own colour stays.
  *   2. The monsters, hunters and the rest are drawn as always.
  *   3. After the last of the scene, the stage once more, only what's nearer
- *      than the split, blended faintly. Over itself it comes out as it was.
+ *      than the split, blended as faintly as Wall transparency says. Over itself it comes out as
+ *      it was. At 100% it's left out.
+ * At 0% none of it is done, and the wall hides them as the game has it.
  * The stage's first mesh is the sky, drawn without a depth test: the copies
  * leave it out, or it would cover what's there.
  */
@@ -34,6 +36,8 @@
 extern u8 rf_see_swap[];       /* the frame start's swap: hook 8's `game` */
 extern u8 *const rf_see_renderer[];
 extern u8 rf_see_stage_sweep[]; /* game_sub's sweep against the stage */
+/* Constant: the disc's wall transparency, its step + 1 (an extern's address is never 0). */
+extern const u8 rf_see_transparency[];
 void sceKernelDcacheWritebackAll(void);
 
 /* The renderer's follow camera: the eye, where it looks, the hunter's point; its projection. */
@@ -48,8 +52,6 @@ void sceKernelDcacheWritebackAll(void);
 
 /* How far in front of the hunter a thing has to be to be seen through. */
 #define MARGIN 45.0f
-/* How much of it is blended in, of 0xFF. */
-#define ALPHA 0x50
 
 #define VERTEX_ADDRESS 0x01000000u
 #define PRIM_TWO_SPRITE_CORNERS 0x04060002u
@@ -72,6 +74,34 @@ void sceKernelDcacheWritebackAll(void);
 #define FARTHEST 0xffffu
 #define TEST_ALWAYS 1
 #define MAX_WORDS 0x1000 /* of the stage's layer: 526 seen in a cave */
+
+/* --- Wall transparency: how little of the wall is blended in, in tenths. --- */
+
+#define STEPS 11 /* 0% to 100% */
+#define CLEAR (STEPS - 1)
+static u32 transparency(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u32 saved = d ? d->wall_transparency : 0;
+  const u32 step = saved && saved <= STEPS ? saved - 1 : (u32)rf_see_transparency - 1;
+  return step < STEPS ? step : CLEAR;
+}
+static void set_transparency(u32 step) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && step < STEPS) d->wall_transparency = (u8)(step + 1);
+}
+
+static const char *const step_names[STEPS] = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                              "60%", "70%", "80%", "90%", "100%"};
+/* camera.c adds it, under Through walls. */
+const struct rf_setting rf_see_transparency_setting = {
+    "Wall transparency",
+    "With Through walls on, how\nsee-through the walls in\nfront of your hunter are.\n0% is solid, 100% doesn't\ndraw them over anything.",
+    step_names,
+    STEPS,
+    transparency,
+    set_transparency,
+    RF_GROUP_CAMERA,
+};
 
 /* --- The sweep. --- */
 
@@ -234,7 +264,7 @@ static u32 split_depth(void) {
   return depth > 1.0f && z > 1.0f && z < 65535.0f ? (u32)z : 0;
 }
 
-static void see_through(const u8 *gfx) {
+static void see_through(const u8 *gfx, u32 step) {
   const u32 buffer = *(const u32 *)(gfx + GFX_INDEX) & 1;
   const u32 *const lists = (const u32 *)(gfx + GFX_LISTS + buffer * GFX_LIST_BYTES);
   u32 *const start = *(u32 *const *)(gfx + GFX_LIST_END),
@@ -270,13 +300,19 @@ static void see_through(const u8 *gfx) {
   *out++ = next[0];
   *out++ = next[1];
 
-  /* In front of it, over everything. */
+  /* In front of it, over everything; all clear, there's nothing to draw. */
   u32 *const front = out;
+  const u32 alpha = (CLEAR - step) * 0xff / CLEAR;
+  if (!alpha) {
+    jump_words(next, behind);
+    sceKernelDcacheWritebackAll();
+    return;
+  }
   *out++ = MAX_DEPTH_Z | split;
   *out++ = (u32)BLEND_ON << 24 | 1;
   *out++ = (u32)BLEND_MODE << 24 | BY_FIXED;
-  *out++ = (u32)BLEND_SOURCE << 24 | ALPHA * 0x010101u;
-  *out++ = (u32)BLEND_TARGET << 24 | (0xff - ALPHA) * 0x010101u;
+  *out++ = (u32)BLEND_SOURCE << 24 | alpha * 0x010101u;
+  *out++ = (u32)BLEND_TARGET << 24 | (0xff - alpha) * 0x010101u;
   *out++ = (u32)DEPTH_KEEP << 24 | 1;
   out = copy(out, limit, stage, 1);
   if (!out) return;
@@ -293,7 +329,9 @@ static void see_through(const u8 *gfx) {
 
 static void swap(u8 *arg) {
   const struct rf_menu *c = (const struct rf_menu *)arg;
-  if (c->game == (const void *)rf_see_swap && in_the_way()) see_through((const u8 *)c->args[0]);
+  if (c->game != (const void *)rf_see_swap || !in_the_way()) return;
+  const u32 step = transparency();
+  if (step) see_through((const u8 *)c->args[0], step);
 }
 
 void rf_see_through_init(u32 reason, u8 *save) {

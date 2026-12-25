@@ -408,6 +408,16 @@ const OPTIONS = [
     default: false,
   },
   {
+    // No `enabledBy`: Through walls can be switched on in game, and the disc's choice counts then.
+    key: "camera.wallTransparency",
+    section: "Camera",
+    label: "Wall transparency",
+    help: "With Through walls on, how see-through what stands between the camera and your hunter is: at 0% it's solid, at 100% it isn't drawn over anything behind it.",
+    inGame: true,
+    type: { kind: "number", min: 0, max: 100, step: 10, chance: true },
+    default: 70,
+  },
+  {
     key: "camera.frames60",
     section: "Camera",
     label: "60 FPS",
