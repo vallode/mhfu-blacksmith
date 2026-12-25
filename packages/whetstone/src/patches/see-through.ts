@@ -1,5 +1,5 @@
 /**
- * See-through walls, part of `camera.throughWalls`: the blob code is
+ * See-through walls, part of `camera.throughWalls`, and `camera.wallTransparency`: the blob code is
  * `blob/see-through.c`; this finds the frame's swap, the renderer and game_sub's sweep on each disc.
  */
 import { decodeObjects } from "../blob/link.js";
@@ -13,11 +13,15 @@ import { codeSegment } from "./mips.js";
 
 export const seeThroughObjects = () => decodeObjects(SEE_THROUGH_OBJECTS);
 
+/** `camera.wallTransparency`'s step in `blob/see-through.c`: tenths. */
+export const wallTransparencyStep = (percent: number) =>
+  Math.min(10, Math.max(0, Math.round(percent / 10)));
+
 export const seeThrough: LoaderFeature = {
   title: "See-through walls",
   on: (settings) => settings["camera.throughWalls"],
   inGame: true,
-  prepare({ game }) {
+  prepare({ game, settings }) {
     const eboot = game.eboot!;
     const segment = codeSegment(eboot);
     if (!segment) return "the EBOOT isn't an ELF";
@@ -33,6 +37,8 @@ export const seeThrough: LoaderFeature = {
         rf_see_swap: frame.swap,
         rf_see_renderer: renderer,
         rf_see_stage_sweep: sweep,
+        // The disc's choice + 1: an extern's address is never 0.
+        rf_see_transparency: wallTransparencyStep(settings["camera.wallTransparency"]) + 1,
         sceKernelDcacheWritebackAll: frame.flush,
       },
       calls: [{ call: frame.call, target: frame.swap }],
@@ -41,7 +47,7 @@ export const seeThrough: LoaderFeature = {
           ? {
               title: "See-through walls",
               notes: [
-                "With Through walls on, what stands between the camera and your hunter is see-through.",
+                `With Through walls on, what stands between the camera and your hunter is ${wallTransparencyStep(settings["camera.wallTransparency"]) * 10}% transparent.`,
               ],
               lines: [],
               summary: "See-through walls",

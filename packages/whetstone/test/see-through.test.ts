@@ -3,8 +3,10 @@ import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { cameraObjects } from "../src/patches/camera.js";
-import { seeThrough, seeThroughObjects } from "../src/patches/see-through.js";
-import { bootBlob } from "./game.js";
+import { seeThrough, seeThroughObjects, wallTransparencyStep } from "../src/patches/see-through.js";
+import { defaultWhetstoneSettings } from "../src/settings.js";
+import { bootBlob, SAVE } from "./game.js";
+import { saved } from "./save-data.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 
 const SWAP = 0x08859224;
@@ -14,7 +16,7 @@ const RENDERER = 0x09998d30;
 const FLUSH = 0x0890e070;
 const GFX = 0x08a8c500;
 const ARG = 0x09900000;
-const SAVE = 0x09200000;
+const TRANSPARENCY = saved("wall_transparency");
 const EYE = RENDERER + 0x150;
 const HUNTER = RENDERER + 0x1a0;
 /** The buffer being built, and where its list and the stage's commands are. */
@@ -31,13 +33,14 @@ const BLEND = [0x21000001, 0xdf000032, 0xe0ffffff, 0xe1ffffff, 0xe7000000];
 const jumpTo = (to: number) => [0x10000000 | ((to >>> 8) & 0xff0000), 0x08000000 | (to & 0xffffff)];
 const floatBits = (v: number) => Buffer.from(Float32Array.of(v).buffer).readUInt32LE(0);
 
-function world() {
+function world(transparency = 70) {
   const g = bootBlob({
     objects: seeThroughObjects(),
     externs: {
       rf_see_swap: SWAP,
       rf_see_renderer: RENDERER_GLOBAL,
       rf_see_stage_sweep: SWEEP,
+      rf_see_transparency: wallTransparencyStep(transparency) + 1,
       sceKernelDcacheWritebackAll: FLUSH,
     },
   });
@@ -122,6 +125,7 @@ function world() {
   };
   return {
     cpu,
+    symbol: g.symbol,
     list,
     LIST,
     sweep,
@@ -176,6 +180,57 @@ function untouched(g: ReturnType<typeof world>, swap = () => g.swap()) {
   assert.deepEqual(g.heads(), before);
   assert.equal(g.cpu.u32(g.LIST), end);
 }
+
+/** The front pass's blend, of the wall and of what's behind it. */
+const blend = (g: ReturnType<typeof world>) => {
+  g.list();
+  g.sweep(HUNTER);
+  g.swap();
+  return g.follow(8).words.filter((w) => w >>> 24 === 0xe0 || w >>> 24 === 0xe1);
+};
+
+test("wall transparency is the disc's, then the save's", () => {
+  assert.deepEqual([0, 10, 70, 100, -5, 140].map(wallTransparencyStep), [0, 1, 7, 10, 0, 10]);
+  const g = world();
+  assert.deepEqual(blend(g).slice(0, 2), [0xe04c4c4c, 0xe1b3b3b3]);
+  g.cpu.setU8(TRANSPARENCY, 2); // 10%
+  assert.deepEqual(blend(g).slice(0, 2), [0xe0e5e5e5, 0xe11a1a1a]);
+  g.cpu.setU8(TRANSPARENCY, 12); // past the last: the disc's
+  assert.deepEqual(blend(g).slice(0, 2), [0xe04c4c4c, 0xe1b3b3b3]);
+});
+
+test("at 0% the wall is left solid", () => {
+  const g = world(0);
+  g.sweep(HUNTER);
+  untouched(g);
+  g.cpu.setU8(TRANSPARENCY, 8);
+  assert.equal(blend(g)[0], 0xe04c4c4c, "chosen in game");
+});
+
+test("at 100% what's behind is drawn, and the wall isn't blended over it", () => {
+  const g = world(100);
+  const before = g.heads();
+  g.sweep(HUNTER);
+  g.swap();
+  const behind = g.follow(4);
+  assert.ok(behind.words.includes(WALL_CALL));
+  assert.equal(behind.words.at(-2), 0xd6000000, "the minimum depth is put back");
+  assert.equal(behind.to, LISTS + 0x2000, "on to the layer after");
+  assert.deepEqual(g.heads()[2], before[2]);
+});
+
+test("the setting steps through 0% to 100% and is kept in the save", () => {
+  const g = world();
+  const s = g.symbol("rf_see_transparency_setting");
+  const [count, get, set] = [12, 16, 20].map((k) => g.cpu.u32(s + k));
+  assert.equal(count, 11);
+  assert.equal(g.cpu.call(get!, []), 7);
+  g.cpu.call(set!, [10]);
+  assert.equal(g.cpu.u8(TRANSPARENCY), 11);
+  assert.equal(g.cpu.call(get!, []), 10);
+  g.cpu.call(set!, [11]);
+  assert.equal(g.cpu.u8(TRANSPARENCY), 11, "past the last");
+});
 
 test("nothing is added with nothing in the way", () => {
   const g = world();
@@ -272,6 +327,7 @@ test("the camera's sweep jumps here when this is in the blob", () => {
       rf_see_swap: SWAP,
       rf_see_renderer: RENDERER_GLOBAL,
       rf_see_stage_sweep: SWEEP,
+      rf_see_transparency: 8,
       rf_camera: RENDERER_GLOBAL,
       rf_camera_sweep: SWEEP,
       rf_camera_push: 0x09c36aa8,
@@ -309,8 +365,17 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
   test(`${region}: the swap, the list and the sweep are found`, { skip: disc.skip }, async () => {
     const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
-    const found = seeThrough.prepare({ game } as Parameters<typeof seeThrough.prepare>[0]);
+    const found = seeThrough.prepare({ game, settings: defaultWhetstoneSettings() } as Parameters<
+      typeof seeThrough.prepare
+    >[0]);
     assert.ok(typeof found !== "string", String(found));
     assert.equal(found.calls!.length, 1);
+    assert.equal(found.externs!.rf_see_transparency, 8, "70%");
+    // Off the option's step: the report says what the disc has.
+    const settings = { ...defaultWhetstoneSettings(), "camera.wallTransparency": 75 };
+    const off = seeThrough.prepare({ game, settings } as Parameters<typeof seeThrough.prepare>[0]);
+    assert.ok(typeof off !== "string", String(off));
+    assert.equal(off.externs!.rf_see_transparency, 9);
+    assert.match(JSON.stringify(off.finish!(true, true, new Set())), /80% transparent/);
   });
 }
