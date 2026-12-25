@@ -1,8 +1,9 @@
 /**
- * Face, gender and voice (`house.look`): the house's Hair & Clothes menu
- * (Change Hairstyle, Change Clothing) gets three more rows, Change Face,
- * Change Gender and Change Voice. Each picks from a list, as Change Clothing does, and the
- * game reloads the hunter with the new look. The blob code is
+ * Face, gender, voice and name (`house.look`): the house's Hair & Clothes menu
+ * (Change Hairstyle, Change Clothing) gets four more rows, Change Face,
+ * Change Gender, Change Voice and Change Name. The first three pick from a list,
+ * as Change Clothing does, and the game reloads the hunter with the new look;
+ * Change Name opens the game's keyboard. The blob code is
  * `blob/face-gender.c`, on four calls of hook 8; this finds them and the
  * game's addresses per disc, and lengthens the menu.
  *
@@ -52,11 +53,26 @@
  *   list from a template (EU 0x09B02CE8) with `list(out, template, title, 0,
  *   0)` (EU 0x0882FA24). The page's draw (EU 0x09A61890) shows the caption
  *   with lobby_task's text getter 3, then window().
+ * - The hunter's name is first in the character: 8 UTF-16 characters and a 0.
+ *   Name plates, the save's title and the network read it there. The save has
+ *   copies: the hunter's Guild Card's (`+0x67758`, written once, as they're
+ *   made, EU 0x08853C88), and one in each Felyne made for them, `+0x4E` of its
+ *   record with the hunter's ID at `+0x60` (EU 0x088584B0): the Comrades', the
+ *   chefs' and the six waiting to be hired (`+0x69948`). Three places compare a
+ *   Comrade's with the card's, to tell one the hunter hired (an award among
+ *   them). The card also has its Comrades (13 of 0x40 bytes at `+0x682F0`: the
+ *   name at `+0x10`, the ID at `+0x22`), which opening it fills in again, and
+ *   the best trained Felynes (5 of 0x1C bytes at `+0x68740`: name ID, level,
+ *   date, the trainer's name at `+0x8`), whose rows the game finds by the
+ *   trainer's name (EU 0x09C267D0). The blob writes them all.
+ * - Creation asks for the name with the town's keyboard, 8 characters, and
+ *   refuses one of only spaces, or with a word of the game's own lists
+ *   (`banned(save, name, 0)`, EU 0x088530C4).
  *
  * The changes, in lobby_task: the open function's row count and the
- * template's rows become 5, the list's third and fourth IDs are the first
- * two (the blob names them; the fifth is the next list's first, which it
- * names too), and the update's confirm sends rows past 1 to Change
+ * template's rows become 6, the list's third and fourth IDs are the first
+ * two (the blob names them; the fifth and sixth are the next list's first
+ * two, which it names too), and the update's confirm sends rows past 1 to Change
  * Clothing's case. Hook 8 takes box()'s names-5 label call (EBOOT),
  * the caption's lookup, Change Clothing's run call and its draw call; the
  * blob runs and draws the new rows there, and passes the rest on. Without
@@ -66,12 +82,15 @@ import { decodeObjects } from "../blob/link.js";
 import { FACE_GENDER_OBJECTS } from "../blob/face-gender-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
+import { findKeyboard } from "./item-sets.js";
 import {
   codeSegment,
+  findUnique,
   hiLo,
   jumpTarget,
   luiLwAddress,
   maskImmediates,
+  masked,
   op,
   rs,
   rt,
@@ -81,7 +100,7 @@ import {
 /** The open function: `sb $zero, 9($a0); li $v0, 2; sb $v0, 0xa($a0); sb $zero, 0x3f($a0)`. */
 const OPEN_WORDS = [0xa0800009, 0x24020002, 0xa082000a, 0xa080003f] as const;
 const ROWS = 2;
-const NEW_ROWS = 5;
+const NEW_ROWS = 6;
 /**
  * Where it takes the armor off: `lhu $v1, save($a1)` then `sh $v1,
  * stash($a0)` for each piece, the save's u16 box indexes (from the save's
@@ -159,6 +178,12 @@ const ARMOR_CHECK = [0x908304b3, 0x248504a0, null, 0x00003021] as const;
 /** In it, each piece: `lui $a0, hi; addiu $a0, $a0, lo` (its rows' HunterType bytes), then later `ori $r, $zero, 0xffff; sh $r, index($a1)`. */
 const UNEQUIP = 0x3400ffff; // ori $r, $zero, 0xffff, any $r
 const ARMOR_PIECES = 5;
+/** The start of `banned(save, name, 0)` (EBOOT, EU 0x088530C4), immediates masked. */
+export const BANNED_SIGNATURE = masked([
+  0x27bdfd60, 0xafbf001c, 0xafb40018, 0xafb30014, 0xafb20010, 0xafb1000c, 0xafb00008, 0x00809821,
+  0x3c02089d, 0x8c44bbe8, 0x00c08821, 0x00a09021, 0x0e2059fd, 0x00008021, 0x00403821, 0x02602021,
+  0x27a500a0, 0x0e214e2d, 0x02403021, 0x02602021, 0x00002821, 0x0e2145a3, 0x0000a021, 0x50400017,
+]);
 /** `move $t3, $zero`: sound()'s last register argument, in its call's delay slot. */
 const SOUND_SLOT = 0x00005821;
 
@@ -324,8 +349,13 @@ export function prepareFaceGender(
   if (listSites.length !== 1) return mismatch;
   const { pc: listPc, template } = listSites[0]!;
   const names = at(template + TEMPLATE.names);
-  // box() stops at an ID of 0xFFFF: the fifth row's, past the room, is the next list's.
-  if (half(names + 4) !== 0 || half(names + 6) !== 0 || half(names + 8) === 0xffff) {
+  // box() stops at an ID of 0xFFFF: the fifth and sixth rows', past the room, are the next list's.
+  if (
+    half(names + 4) !== 0 ||
+    half(names + 6) !== 0 ||
+    half(names + 8) === 0xffff ||
+    half(names + 10) === 0xffff
+  ) {
     return "this game's Hair & Clothes menu has no room for more rows";
   }
   // The draw: the function around the list, and its case for state 4.
@@ -449,9 +479,17 @@ export function prepareFaceGender(
   const tables = ARMOR_STASH.map((piece) => bits[piece.save]);
   if (tables.some((t) => !t)) return "this EBOOT's armor check doesn't match";
 
+  // Change Name: the keyboard, and creation's check of a name.
+  const keyboard = findKeyboard(lobbyTask, vanillaEboot);
+  if (typeof keyboard === "string") return keyboard;
+  const [banned] = findUnique(vanillaEboot, segment, [BANNED_SIGNATURE], maskImmediates);
+  if (banned == null) return "this EBOOT's check of a hunter's name wasn't found";
+
   const branchTo = (from: number, to: number, w: number) =>
     ((w & 0xffff0000) | (((to - (from + 4)) >> 2) & 0xffff)) >>> 0;
   const externs: Record<string, number> = {
+    ...keyboard,
+    rf_look_banned: banned,
     rf_look_names: names,
     rf_look_confirm: confirmButton,
     rf_look_back: backButton,
@@ -494,7 +532,7 @@ export function prepareFaceGender(
 export const faceGenderObjects = () => decodeObjects(FACE_GENDER_OBJECTS);
 
 export const faceGender: LoaderFeature = {
-  title: "Face, gender and voice",
+  title: "Face, gender, voice and name",
   on: (settings) => settings["house.look"],
   prepare: ({ game, box }) => {
     const found = prepareFaceGender(game.eboot!, game.lobbyTask, box);
@@ -504,13 +542,13 @@ export const faceGender: LoaderFeature = {
       objects: faceGenderObjects(),
       patch: (edits) => found.patch(edits.overlay(game.lobbyTask)),
       report: {
-        title: "Face, gender and voice",
+        title: "Face, gender, voice and name",
         notes: [
-          "The house's Hair & Clothes menu has Change Face, Change Gender and Change Voice rows after Change Clothing. Each picks from a list, and the hunter is rebuilt with the new look. After a change of gender, armor only the other gender can wear stays in the Item Box when the menu puts the armor back on.",
+          "The house's Hair & Clothes menu has Change Face, Change Gender, Change Voice and Change Name rows after Change Clothing. The first three pick from a list, and the hunter is rebuilt with the new look; Change Name opens the keyboard. After a change of gender, armor only the other gender can wear stays in the Item Box when the menu puts the armor back on.",
         ],
         lines: [],
         summary:
-          "Face, gender and voice: Change Face, Change Gender and Change Voice in the house's Hair & Clothes",
+          "Face, gender, voice and name: Change Face, Change Gender, Change Voice and Change Name in the house's Hair & Clothes",
       },
     };
   },

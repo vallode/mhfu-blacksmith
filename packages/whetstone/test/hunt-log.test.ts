@@ -445,3 +445,24 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
     ]);
   });
 }
+
+test("a save after Change Name puts the new name in the file, with no new hunt", () => {
+  const t = hunt({ files: stickWithSave() });
+  t.frames();
+  t.home();
+  t.save();
+  const before = Buffer.from(history(t.files).file);
+  t.cpu.write(SAVE + 0x4a0, Buffer.from("Sam\0\0\0\0\0", "utf16le"));
+  t.save();
+  const { file, numbers } = history(t.files);
+  assert.equal(
+    file.toString("utf16le", 20, 40),
+    "Sam" + "\0".repeat(7),
+    "none of the old one left",
+  );
+  assert.deepEqual(numbers, [1]);
+  assert.deepEqual(file.subarray(40), before.subarray(40), "the rest is as it was");
+  const { writes } = t.stick;
+  t.save();
+  assert.equal(t.stick.writes, writes, "written once");
+});

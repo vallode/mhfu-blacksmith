@@ -402,6 +402,10 @@ enum {
 /* u16 by emID: the Guild Card's record sizes, in percent (0 for none) */
 #define SAVE_LARGEST 0x4580
 #define SAVE_SMALLEST 0x4634
+/* u8[8]: the hunter's Guild Card ID: made with the hunter, from the console, the time and a count. */
+#define SAVE_HUNTER_ID 0x679a0
+#define HUNTER_ID_BYTES 8
+#define SAVE_CARD_NAME 0x67758     /* their Guild Card's copy of the name at SAVE_FILE, UTF-16, 9 with its 0 */
 #define SAVE_CHEFS 0x696fc         /* the Felyne Kitchen's five chefs, FELYNE_BYTES each */
 #define SAVE_COMRADES 0x69bec      /* the Felyne Comrades' records, FELYNE_BYTES each */
 #define SAVE_COMRADE_NAME 0x6a210  /* the last chosen Comrade's name */
