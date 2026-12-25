@@ -156,7 +156,7 @@ static const struct {
  * A weapon's skeleton has a root for each part the game carries apart: the
  * weapon, then a shield, the second blade or a bow's quiver. Each rides one
  * of the hunter's joints, at a place read off the town's own hunters
- * (docs/multiplayer.md, "Equipment"): the three axes' rows, then the place.
+ * (docs/village-ghosts.md, "Equipment"): the three axes' rows, then the place.
  */
 struct attach {
   s32 joint;

@@ -145,7 +145,7 @@ const NET_WORDS = [0x3c0209a1, 0x8c44b544, 0x90821afc] as const;
  * error, each with `lhu $a1, 0x52F2($v0)` in its slot: the Online Gathering
  * Hall's (EU 0x09A70814, 0x09A70A30) and two others of `lobby_task`'s. The
  * Training School's Group Training shows its error another way, so it keeps
- * the game's own text (`docs/multiplayer.md`).
+ * the game's own text (`docs/village-ghosts.md`).
  */
 const MESSAGE = site(0x09a7b790, 0x09a7b890, 0x09a769c8);
 const MESSAGE_CALLS = {

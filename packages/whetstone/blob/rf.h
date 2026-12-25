@@ -306,6 +306,8 @@ struct rf_save_data {
    */
   u8 share_hunts;
   u32 hunts_shared;
+  /* Village hunters (village-ghosts.c): ghosts 0 + 1 or normal 1 + 1; 0 for the disc's default */
+  u8 village_hunters;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -444,6 +446,7 @@ RF_SAVE_AT(wardrobe_weapons, 3724);
 RF_SAVE_AT(buff_timers, 3740);
 RF_SAVE_AT(share_hunts, 3741);
 RF_SAVE_AT(hunts_shared, 3744);
+RF_SAVE_AT(village_hunters, 3748);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

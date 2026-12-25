@@ -667,7 +667,7 @@ The panel's time and looks (`blob/photo-panel.c`, `blob/photo-look.c`):
 - The HUD's text draws 10 button icons a frame, so the panel's help keeps to
   8 with the page title's L and R.
 
-The village's online ghosts ([Village ghosts](multiplayer.md#village-ghosts)) stand still too:
+The village's online ghosts ([Village ghosts](village-ghosts.md)) stand still too:
 `blob/village-ghosts.c` drops their packets and holds their places and poses.
 Their crowd is drawn from the local hunter's draw, so while photo mode is on it
 widens that model's cull radius (`+0xC` of the unit's `+0x50`) for the hunter

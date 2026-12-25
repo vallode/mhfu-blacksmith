@@ -20,7 +20,8 @@ of view, camera distance and tilt, starting tilt, through walls, target camera
 and its mark, photo mode),
 Hunter (helmet, silhouette, left-handed), Sound (music and effects volume),
 Accessibility (light sensitivity,
-color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord, Share Hunt Stats). The
+color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord, Share Hunt Stats,
+Village hunters, Signal bars). The
 row under the title bar names the tab, which of how many it is, and L and R
 either side: L and R turn the tabs, round, skipping any with nothing in it,
 and keep the cursor on the same line (or the tab's last). Up and down pick a
@@ -37,7 +38,8 @@ lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
-`left_handed`, `true_values`, `area_exits`, `sharpness_edge` and `button_icons` in `struct rf_save_data`).
+`left_handed`, `true_values`, `area_exits`, `sharpness_edge`, `button_icons`,
+`share_hunts`, `village_hunters` and `signal_bars` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
