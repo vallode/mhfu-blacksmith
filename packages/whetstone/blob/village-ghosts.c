@@ -416,7 +416,7 @@ static u32 after_hall; /* frames left for the game's net to go down after the ha
 static u32 town_now;
 /* Left on a quest (game_task's loader call), until back in the village with none taken: the net stays down. */
 static u32 departed;
-/* The scan listed GROUP: someone's in it, so the join is NETCONF_JOIN. */
+/* The scan listed GROUP, so the join is NETCONF_JOIN. It says nothing of who's in it: Whetstone's server lists it empty too. */
 static u32 group_listed;
 /* This try's join is NETCONF_JOIN; should it fail (the group gone meanwhile), the next try connects. */
 static u32 joining;
@@ -846,8 +846,11 @@ static u32 beacon_listed(void) {
  * join's dialog: NETCONF_CONNECT looks for the group first (on a PSP, and in
  * PPSSPP since late 2026, 3.5 s to 4 s); a group the blob's scan listed takes
  * NETCONF_JOIN instead (the dialog's own scan, 1 s, and the join, 0.5 s; in
- * older PPSSPPs near instant, against CONNECT's 1 s). An unlisted group keeps
- * CONNECT, which makes it: NETCONF_JOIN waits for a group that's there.
+ * older PPSSPPs near instant, against CONNECT's 1 s). NETCONF_JOIN waits until
+ * the group is listed, for good if it never is, so Whetstone's server lists
+ * GROUP with nobody in it too, and the join makes it. CONNECT, which makes it
+ * as well, is left for one not listed (an older server, a scan past its room)
+ * and for the try after a NETCONF_JOIN that failed.
  */
 static void connecting(struct rf_menu *m) {
   u8 *params = (u8 *)m->args[0];

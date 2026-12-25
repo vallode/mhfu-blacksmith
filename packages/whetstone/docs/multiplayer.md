@@ -79,7 +79,10 @@ hunter, which in an online hall broke another hunter's model
   time is up, or the row is set OFF) while its dialog is open runs the
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
-  and waits for Back.
+  and waits for Back. The village's group going between the scan and the
+  join isn't such a case: the server lists it with nobody in it too, so the
+  dialog finds it and makes it (`apps/adhoc-server`'s README, "The village,
+  always listed").
 - **Not while saving.** Only one `sceUtility` dialog can run at a time: if
   `sceUtilitySavedataInitStart` or `sceUtilityMsgDialogInitStart` is called
   while the connect dialog is open, it fails with `INVALID_STATUS`, but the

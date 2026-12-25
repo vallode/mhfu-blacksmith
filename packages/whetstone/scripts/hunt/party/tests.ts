@@ -3,6 +3,7 @@
  * after each part, that every game draws every hunter as that hunter's save
  * says. To add one, write its steps here; `hunt party <name>` runs it.
  */
+import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
 import { LOOK_WORN } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
@@ -353,4 +354,67 @@ const wideAreaShares: PartyTest = {
   },
 };
 
-export const TESTS = [layeredArmor, gear, late, badLink, pact, dropout, wideAreaShares];
+/** village-ghosts.c's rf_ghost_box.net: down, with the system's connect dialog open, and running it to its end. */
+const NET_OFF = 0;
+const NET_JOIN = 3;
+const NET_SHUT = 6;
+
+const villageGone: PartyTest = {
+  name: "village-gone",
+  what: "going online in the village as its last hunter leaves: off again if asked, else on by itself",
+  async run(party) {
+    const [anna, bobby] = party.members;
+    const boxes = new Map<Member, number>();
+    for (const m of party.members) boxes.set(m, await findBox(m.psp));
+    const online = (m: Member, on: boolean) =>
+      m.psp.write(boxes.get(m)! + WANT, Buffer.from([on ? 1 : 0, 0, 0, 0]));
+    const reaches = (m: Member, net: number, what: string, seconds: number) =>
+      party.each(
+        (one) =>
+          one.until(
+            what,
+            async () => (await readBox(one.psp, boxes.get(one)!)).net === net,
+            seconds,
+          ),
+        [m],
+      );
+    /** Bobby joins the group his scan listed, and Anna, alone in it, goes as his dialog opens. */
+    const race = async () => {
+      await online(anna!, true);
+      await reaches(anna!, NET_ON, "village for Anna", 30);
+      await party.wait(3);
+      await online(bobby!, true);
+      await reaches(bobby!, NET_JOIN, "connect dialog", 30);
+      await online(anna!, false);
+    };
+    for (const m of party.members) await online(m, false);
+    await party.each((m) =>
+      m.until("net down", async () => (await readBox(m.psp, boxes.get(m)!)).net === NET_OFF, 10),
+    );
+    // Off with the dialog running: it has to end before the net can go down.
+    await race();
+    await party.wait(0.5);
+    await online(bobby!, false);
+    await reaches(bobby!, NET_SHUT, "dialog to end", 1);
+    await reaches(bobby!, NET_OFF, "net down, the join given up on", 12);
+    party.log("ok: off, the join given up on");
+    // PPSSPP's dialog gives up after 15 s, and waits for a button.
+    await race();
+    await reaches(bobby!, NET_ON, "village with nobody in it", 12);
+    // Had Anna still been there for a join, this would have tested nothing.
+    const joins = party.joins(bobby!.name, "POKKE");
+    if (joins.join() !== "1,1") throw new Error(`Bobby's joins found ${joins.join()} in, not 1,1.`);
+    party.log("ok: on, with nobody there");
+  },
+};
+
+export const TESTS = [
+  layeredArmor,
+  gear,
+  late,
+  badLink,
+  pact,
+  dropout,
+  wideAreaShares,
+  villageGone,
+];
