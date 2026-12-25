@@ -75,7 +75,10 @@ function checkPlan(events: Event[], hunters: number, seconds: number): void {
     // Trouble keeps out of the window while the server is down.
     for (const event of events) {
       if (!("hunter" in event)) continue;
-      assert.ok(event.at <= stop.at || event.at >= start.at, "no trouble while it is down");
+      assert.ok(
+        event.at + SETTLE + MARGIN <= stop.at || event.at >= start.at + SETTLE_SERVER,
+        "trouble is checked before the stop, and none starts until the restart has settled",
+      );
     }
   });
   // Every event of a turn leaves its calm and the margin inside the hunt; the

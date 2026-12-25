@@ -59,8 +59,8 @@ export function plan(seed: number, hunters: number, seconds: number): Event[] {
       at = restartAt + down + SETTLE_SERVER + 20;
       continue;
     }
-    // A turn is drawn whole and kept whole: it needs its calm after it, and
-    // it must be done before the restart's window opens.
+    // A turn is drawn whole and kept whole, with its calm after it: before the
+    // restart, which would hide what the turn broke, or before the end.
     const turn: Event[] = [];
     let end = at;
     // Each hunter is in trouble at most once a turn; at least one of them is.
@@ -99,7 +99,7 @@ export function plan(seed: number, hunters: number, seconds: number): Event[] {
         end = Math.max(end, back);
       }
     }
-    if (end + SETTLE + MARGIN > seconds || (!restarted && end > restartAt)) {
+    if (end + SETTLE + MARGIN > (restarted ? seconds : restartAt)) {
       // Left out whole. The restart, if it hasn't gone in yet, goes next;
       // once it has, or there is none, no later turn fits either.
       if (restarted) break;
