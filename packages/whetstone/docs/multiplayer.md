@@ -762,14 +762,15 @@ icons, a save reloaded after linking, or the Discord edit.
 
 Part of `online.play`, not an option. When Online comes on, the disc names its
 version (`rf_version`, the START menu window's) to Whetstone's server in a
-`RELEASE_ASK`, 90, 300 and 900 frames after, over the ghosts' socket to the
-beacon as linking's packets go (`blob/release-notice.c`, linked into the
+`RELEASE_ASK`, 90, 300 and 900 frames after and then every 9000 (about 5
+minutes) for as long as Online stays on, over
+the ghosts' socket to the beacon as linking's packets go (`blob/release-notice.c`, linked into the
 village ghosts' object). The server reads the Whetstone site's
 `releases.json`, written by `apps/whetstone/build.mjs` from `RELEASES`, every
 10 minutes, so it knows a release once the site can make discs of it
 (`apps/adhoc-server/src/releases.ts`, README "New release notices"). It
 answers only a disc that's behind, with `RELEASE`: the newest version. A disc
-that hears one stops asking for the session.
+keeps asking after it hears one, for a later release.
 
 The welcome window's code (`blob/intro.c`) then shows it, in the same window
 and on the same calm wait, after the welcome when both are due:
