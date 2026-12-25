@@ -35,6 +35,37 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.24.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Download bonuses: everything the game's Bonus downloads gave is now unlocked.",
+      },
+      {
+        kind: "feature",
+        text: "Village hunters: a new setting under START, Whetstone, Online shows other hunters in Pokke Village as ghosts or as normal, solid hunters",
+      },
+      {
+        kind: "feature",
+        text: "Wall transparency: a new Camera setting for how see-through walls are with Through walls on, from 0 to 100%.",
+      },
+      { kind: "fix", text: "Welcome window: it shows again on a save's first load" },
+      {
+        kind: "fix",
+        text: "New release notice: the window shows again, for a release that comes out while you're online",
+      },
+      {
+        kind: "fix",
+        text: "Saving: works again after loading a savestate or when another PPSSPP has saved to the same folder, replacing that hunter's save",
+      },
+      {
+        kind: "fix",
+        text: "Monster wounds: shadows, dust and blood no longer turn pixelated while a wounded monster is in view",
+      },
+    ],
+  },
+  {
     version: "2026.12.24",
     savesCarryOver: true,
     changes: [
