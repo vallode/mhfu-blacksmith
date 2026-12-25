@@ -24,6 +24,12 @@ can stand in for them. On top:
 - **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
   (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
   Gathering Hall go online only where a scan lists it, so only here.
+- **The village, always listed.** A scan by a `WHST` disc lists the village
+  group `POKKE` with nobody in it too, with the BSSID it would have. A disc
+  that sees it listed joins it with PPSSPP's JOIN_ADHOC dialog, which rescans
+  until the group is listed and never closes by itself: when the last hunter
+  left between the disc's scan and the dialog's, it stayed on "An internal
+  error has occurred" until the player pressed Back. Joining makes the group.
 - **The hall roster** (`src/hall.ts`). To a version 2 disc a scan also lists
   all 24 halls, two entries a hunter (the name in the group name, the hall,
   place and quest state in the BSSID; whole halls, 64 hunters at most) and a
