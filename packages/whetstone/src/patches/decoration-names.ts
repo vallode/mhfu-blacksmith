@@ -111,6 +111,26 @@ const SCREEN_JAL = 4;
 const UPDATE_BYTES = 0x1000;
 
 /**
+ * The smithy's run where it checks for the Decorations screen (`SCREEN_CODE`),
+ * and that screen's update (EU 0x09AA6B40), or null.
+ */
+export function findDecorationUpdate(
+  lobbyTask: GameData["lobbyTask"],
+): { check: number; update: number } | null {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  const at = codeWordsOr0(code, base);
+  const signature = masked(SCREEN_CODE);
+  const hits: number[] = [];
+  for (let pc = base; pc + signature.length * 4 <= base + code.length; pc += 4) {
+    if (signature.every((w, k) => maskImmediates(at(pc + k * 4)) === w)) hits.push(pc);
+  }
+  if (hits.length !== 1) return null;
+  const jal = hits[0]! + SCREEN_JAL * 4;
+  return { check: hits[0]!, update: jumpTarget(at(jal), jal) };
+}
+
+/**
  * The Decorations screen's update (EU 0x09AA6B40), which the smithy's run
  * calls in place of its own steps, ends with the two draws the run ends with
  * (EU 0x09AA71CC and 0x09AA71D8, `draw(object, 1)` and `drawOver(object,
@@ -122,16 +142,9 @@ export function findDecorationDraws(
   drawOver: number,
 ): HookCall[] | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
-  const code = reader.buf;
-  const at = codeWordsOr0(code, base);
-  const signature = masked(SCREEN_CODE);
-  const hits: number[] = [];
-  for (let pc = base; pc + signature.length * 4 <= base + code.length; pc += 4) {
-    if (signature.every((w, k) => maskImmediates(at(pc + k * 4)) === w)) hits.push(pc);
-  }
-  if (hits.length !== 1) return "this game's Decorations screen doesn't match";
-  const jal = hits[0]! + SCREEN_JAL * 4;
-  const update = jumpTarget(at(jal), jal);
+  const at = codeWordsOr0(reader.buf, base);
+  const update = findDecorationUpdate(lobbyTask)?.update;
+  if (update === undefined) return "this game's Decorations screen doesn't match";
   const pairs: number[] = [];
   for (let pc = update; pc < update + UPDATE_BYTES; pc += 4) {
     const words = [0x02002021, jalTo(draw), 0x24050001, 0x02002021, jalTo(drawOver), 0x24050002];
