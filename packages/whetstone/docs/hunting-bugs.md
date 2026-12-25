@@ -48,7 +48,10 @@ server going online, offline and dropping.
     pnpm --filter whetstone exec tsx scripts/hunt/online.ts <prepared folder> <seed> [seconds] [hunters]
 
 It never leaves 127.0.0.1, and packets keep the wall clock's time, so its
-failures can't be replayed exactly.
+failures can't be replayed exactly. Nothing may talk to another machine either:
+every process's sockets are checked every 5 emulated seconds, and at once after
+each launch or server start, those checks being real time the games stand still
+for. The hunt's log ends by saying how many real seconds its emulated ones took.
 
 It takes the hunt lock first, picks a loopback address nothing else serves on
 (waiting while none is free), and holds its ports while the server is down on
