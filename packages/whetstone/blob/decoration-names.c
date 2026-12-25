@@ -49,7 +49,9 @@ static char names[RECORDS][NAME_BYTES];
 RF_TOWN_END
 
 static u32 in_list(const u8 *object) {
-  return object[SMITHY_TASK] == SMITHY_TASK_RUNNING && object[SMITHY_SCREEN] == SMITHY_DECORATIONS &&
+  /* Backed out of it to the first menu, the screen is still Decorations'. */
+  return object[SMITHY_TASK] == SMITHY_TASK_RUNNING && object[SMITHY_STEP] != SMITHY_STEP_MENU1 &&
+         object[SMITHY_SCREEN] == SMITHY_DECORATIONS &&
          object[S_DRAWN] == S_DRAWN_LIST;
 }
 

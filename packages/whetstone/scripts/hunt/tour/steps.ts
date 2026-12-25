@@ -8,7 +8,8 @@
  *   hold:rtrigger:2  held for two seconds
  *   walk:0,1:0.5     the stick (x, y; y 1 is away from the camera) for that long
  *   tp:x,y,z         puts the hunter there; a fourth number is the way to face, in degrees
- *   save:3712=02     bytes in Whetstone's own part of the save (rf_save_data, blob/rf.h)
+ *   save:3712=02     bytes in Whetstone's own part of the save (rf_save_data, blob/rf.h);
+ *                    before 0, in the parts before it (rf_save_more is at -8432)
  *   hunter:982=1815  bytes in the hunter's own object, two hex digits each (blob/game.h)
  *   area:111         out of the quest's area by its exit to that one
  *   monster:300      beside the nearest large monster there, that far off, facing it
@@ -92,7 +93,7 @@ function parseStep(word: string): Step {
     }
     case "save":
     case "hunter": {
-      const [, at, hex] = /^(\d+)=((?:[0-9a-f]{2})+)$/i.exec(first ?? "") ?? [];
+      const [, at, hex] = /^(-?\d+)=((?:[0-9a-f]{2})+)$/i.exec(first ?? "") ?? [];
       if (!hex) throw bad();
       return { do: name, at: Number(at), data: Buffer.from(hex, "hex") };
     }

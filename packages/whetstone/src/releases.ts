@@ -35,6 +35,131 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.24",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Buff timers: a buff's icon by your name now drains and flashes as it runs out. Holding L shows every buff you have.",
+      },
+      {
+        kind: "feature",
+        text: "Download quests: the Event and Challenge Quests are available now.",
+      },
+      {
+        kind: "feature",
+        text: "Share Hunt Stats: turn it on under Online to put your hunts on the leaderboards.",
+      },
+      {
+        kind: "feature",
+        text: "Weapon tree: SELECT in a weapon's info now shows the weapon render.",
+      },
+      {
+        kind: "feature",
+        text: "Wishlist: at the smithy you can now make weapons directly from the wishlist.",
+      },
+      {
+        kind: "change",
+        text: "60 FPS: now runs the PSP's clock at 333 MHz instead of 222 while on, for more room in busy fights.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: they now take far less of each frame's time on a quest = more fps.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: online, every hunter now gets the rewards the host's cards show.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Your Terms online now works only for the host, and changes the card for every hunter.",
+      },
+      {
+        kind: "change",
+        text: "Online: many more hunters in Pokke Village are drawn in their own armor at once.",
+      },
+      { kind: "change", text: "Weapon tree: START's Pin is now named Favorite." },
+      {
+        kind: "change",
+        text: "Wishlist: the list now turns pages, not scrolls.",
+      },
+      { kind: "change", text: "Wishlist: now asks before removing an entry." },
+      {
+        kind: "change",
+        text: "Wishlist: a weapon to improve is only READY when what it improves from is in the box.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the game slows down less in a village full of other hunters.",
+      },
+      {
+        kind: "fix",
+        text: "Hall equipment: online, a quest no longer crashes as it loads when a hunter on an older Whetstone release changed weapon in the Gathering Hall.",
+      },
+      {
+        kind: "fix",
+        text: "Hunt Statistics: a hunter online on another Whetstone release now has a column.",
+      },
+      {
+        kind: "fix",
+        text: "Minimap: shows again on older PPSSPP versions, such as 1.20.4 and earlier.",
+      },
+      {
+        kind: "fix",
+        text: "Online: saving in the village or at the bed while Online connects no longer hangs on Saving.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: walking into the Desert's Felyne and Melynx den no longer crashes on quests that could offer an Added monster, whether you took the pact or not.",
+      },
+      { kind: "fix", text: "Pact: Soullink's faint now happens while you're blocking too." },
+      {
+        kind: "fix",
+        text: "Item pouch: exchanging items between far-apart pages in town no longer moves the wrong item or cancels.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: Sighting's 10 seconds wait until the Hunter's Pact window closes, even online when the game isn't paused.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: back works in Status, Reference and every other menu after switching in game, on PPSSPP 1.20.4 and older.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: a character with it off keeps the usual buttons after one with it on is played.",
+      },
+      {
+        kind: "fix",
+        text: "Weapon Tree: bowguns no longer show improvements they don't have, which could crash the game.",
+      },
+      {
+        kind: "fix",
+        text: "Weapon Tree: a recipe chosen with △ no longer shows on the next weapon when the list changes.",
+      },
+      {
+        kind: "fix",
+        text: "Wishlist: a bowgun's levels and parts in Improve Weapon can no longer be pinned, as an entry that could never be ready.",
+      },
+      {
+        kind: "fix",
+        text: "Wishlist: holding up or down now goes on through the list from the START menu too.",
+      },
+      {
+        kind: "fix",
+        text: "Wishlist: its row is still on the smithy's menu after backing out of Decorations.",
+      },
+      {
+        kind: "fix",
+        text: "Create Armor: pinning a piece and then answering No no longer moves the cursor to another piece, or crashes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Weapon tree: choosing a weapon to improve now names the weapon it needs, when you have its materials but not that weapon.",
+      },
+    ],
+  },
+  {
     version: "2026.12.23.2",
     savesCarryOver: true,
     changes: [
