@@ -263,6 +263,38 @@ export function eventSender(res: EventSink, limit = OUT_LIMIT) {
   };
 }
 
+/** How many samples or log lines an opening dashboard is sent at a time. */
+const PIECE = 100;
+/** An opening dashboard has this long to take its history, or is dropped. */
+const OPENING_MS = 30_000;
+
+/**
+ * Sends lists as `history` events of up to PIECE items each, letting the relay
+ * read between them: 30 days of samples as one event held every player up for
+ * 10 to 20 ms. Waits for a reader that is behind; false if it has gone.
+ */
+export async function sendHistory(
+  res: http.ServerResponse,
+  send: (event: string, data: unknown) => boolean,
+  lists: Record<string, readonly unknown[]>,
+): Promise<boolean> {
+  for (const [name, list] of Object.entries(lists)) {
+    for (let k = 0; k < list.length; k += PIECE) {
+      if (res.destroyed || !send("history", { [name]: list.slice(k, k + PIECE) })) return false;
+      if (res.writableNeedDrain)
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            res.off("drain", done).off("close", done);
+            resolve();
+          };
+          res.on("drain", done).on("close", done);
+        });
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+  return !res.destroyed;
+}
+
 /** Samples who's online into the leaderboards, as often as `tracker` counts a sample for. */
 export function sampleBoards(
   tracker: Tracker,
@@ -551,6 +583,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       onMinute: (minute) => history?.record(minute),
       read() {
         const lagMs = Math.max(lag.max / 1e6 - LAG_RESOLUTION_MS, 0);
+        // No reading yet: the mean isn't a number.
+        const lagMeanMs = lag.count ? Math.max(lag.mean / 1e6 - LAG_RESOLUTION_MS, 0) : undefined;
         lag.reset();
         const s = hub.summary();
         const counts = hub.counts();
@@ -573,6 +607,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           logins: s.totals.logins,
           logouts: s.totals.logouts,
           lagMs,
+          lagMeanMs,
         };
       },
     });
@@ -607,31 +642,57 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           return;
         }
         if (req.url === "/events") {
-          // Server-sent events: the history once, then each second's sample.
+          // Server-sent events: the history in pieces, `hello` once it's all sent, then each second's
+          // sample and each log line. Those that come during the history wait for the hello.
           res.writeHead(200, {
             "Content-Type": "text/event-stream",
             "Cache-Control": "no-store",
             Connection: "keep-alive",
           });
           const send = eventSender(res, options.eventsOutLimit);
-          send("hello", {
-            release: options.release,
-            startedAt,
-            everyMs,
-            ...monitor!.history(),
-            live: live(Date.now()),
-            log: book.find({ limit: LOG_SENT }),
-          });
-          const unsubscribe = monitor!.subscribe((sample) => {
-            if (!send("sample", { sample, live: live(sample.at) })) stop();
-          });
-          const unlog = book.subscribe((line) => {
-            if (!send("log", line)) stop();
-          });
+          let waiting: [event: string, data: unknown][] | undefined = [];
+          const pass = (event: string, data: unknown) => {
+            if (waiting) waiting.push([event, data]);
+            else if (!send(event, data)) stop();
+          };
+          const { recent, minutes, hours } = monitor!.history();
+          const lines = book.find({ limit: LOG_SENT });
+          const unsubscribe = monitor!.subscribe((sample) =>
+            pass("sample", { sample, live: live(sample.at) }),
+          );
+          const unlog = book.subscribe((line) => pass("log", line));
+          const slow = setTimeout(() => res.destroy(), OPENING_MS);
+          slow.unref();
           const stop = () => {
+            clearTimeout(slow);
             unsubscribe();
             unlog();
           };
+          const opened = (sent: boolean) => {
+            if (!sent) return stop();
+            clearTimeout(slow);
+            const held = waiting!;
+            waiting = undefined;
+            // The empty lists are for a page an older release served, reconnecting after a deploy:
+            // it reads them here, and passes over the pieces.
+            pass("hello", {
+              release: options.release,
+              startedAt,
+              everyMs,
+              recent: [],
+              minutes: [],
+              hours: [],
+              log: [],
+              live: live(Date.now()),
+            });
+            for (const [event, data] of held) pass(event, data);
+          };
+          sendHistory(res, send, { recent, minutes, hours, log: lines })
+            .then(opened)
+            .catch((error) => {
+              hub.failed(error, undefined, "http /events");
+              res.destroy();
+            });
           res.on("close", stop);
           return;
         }

@@ -175,3 +175,11 @@ test("a read that fails for a reason other than a missing file is reported", () 
   assert.equal(errors.length, 1);
   assert.equal((errors[0] as NodeJS.ErrnoException).code, "EISDIR");
 });
+
+test("a line keeps the mean lag to a hundredth of a ms, and one without it reads as without it", () => {
+  const plain = parseLine(formatLine(sample(60_000)))!;
+  assert.equal("lagMean" in plain, false);
+  const line = formatLine({ ...sample(60_000), lagMean: 0.4567 });
+  assert.equal(parseLine(line)!.lagMean, 0.46);
+  assert.equal("lagMean" in parseLine(line.replace("0.46", '"x"'))!, false);
+});

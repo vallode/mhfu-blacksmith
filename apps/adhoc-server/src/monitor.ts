@@ -32,6 +32,8 @@ export interface Reading {
   logouts?: number;
   /** The event loop's longest delay since the last reading, in ms. */
   lagMs?: number;
+  /** Its mean delay since then, in ms. */
+  lagMeanMs?: number;
 }
 
 export interface Sample {
@@ -53,6 +55,8 @@ export interface Sample {
   rss: number;
   /** The event loop's longest delay, in ms: how long a packet could wait to be read. */
   lag: number;
+  /** Its mean delay, in ms: how long one usually waits. Not there in samples from before it was kept. */
+  lagMean?: number;
   /** Caught errors (Hub.failed), logins and logouts in the span. */
   errors: number;
   logins: number;
@@ -209,6 +213,7 @@ export class Monitor {
       cpu: rate(last.cpuMicros, now.cpuMicros) / 1e6,
       rss: now.rss,
       lag: now.lagMs ?? 0,
+      ...(now.lagMeanMs === undefined ? {} : { lagMean: now.lagMeanMs }),
       errors: since("errors"),
       logins: since("logins"),
       logouts: since("logouts"),
@@ -246,13 +251,16 @@ export class Monitor {
 /**
  * A span's samples as one, stamped with the start of the `unit` (a minute or
  * an hour) the first falls in: the most hunters and connections seen, the
- * mean rates, the longest lag, the refusals, errors, logins and logouts
- * summed. A sample from before the health fields has them as 0.
+ * mean rates, the longest lag and the mean one, the refusals, errors, logins
+ * and logouts summed. A sample from before the health fields has them as 0,
+ * and one from before the mean lag counts for nothing in it.
  */
 export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
   const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key] ?? 0));
-  const mean = (key: keyof Sample) => samples.reduce((n, s) => n + s[key], 0) / samples.length;
+  const mean = (key: Exclude<keyof Sample, "lagMean">) =>
+    samples.reduce((n, s) => n + s[key], 0) / samples.length;
   const sum = (key: keyof Sample) => samples.reduce((n, s) => n + (s[key] ?? 0), 0);
+  const means = samples.flatMap((s) => s.lagMean ?? []);
   return {
     at: Math.floor(samples[0]!.at / unit) * unit,
     hunters: max("hunters"),
@@ -267,6 +275,7 @@ export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
     cpu: mean("cpu"),
     rss: max("rss"),
     lag: max("lag"),
+    ...(means.length ? { lagMean: means.reduce((n, v) => n + v, 0) / means.length } : {}),
     errors: sum("errors"),
     logins: sum("logins"),
     logouts: sum("logouts"),
