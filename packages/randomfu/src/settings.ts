@@ -1748,6 +1748,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "smithy.merchantGear": false,
   "smithy.weaponNames": false,
   "house.chefDuel": false,
+  "village.downloadBonuses": false,
 };
 
 /**

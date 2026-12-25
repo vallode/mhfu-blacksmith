@@ -68,12 +68,14 @@ export interface GameData {
   lobbyTask: LoadedOverlay;
   /**
    * Character creation, including a new hunter's equipment. Null when it
-   * can't be read: only the starting equipment needs it, so nothing else fails.
+   * can't be read: only the starting equipment and the download bonuses need
+   * it, so nothing else fails.
    */
   editTask: LoadedOverlay | null;
   /**
    * Boot and the title screen, and Load Game: only the faster boot needs
-   * them, so null (that's all) when they can't be read.
+   * them, and the download bonuses Load Game, so null (that's all) when they
+   * can't be read.
    */
   demoTask?: LoadedOverlay | null;
   contTask?: LoadedOverlay | null;
