@@ -4,11 +4,12 @@
  * town (intro.c) says so, and where to update the disc.
  *
  * Each time Online comes on, this names the disc's version (rf_version) to
- * the beacon in a RELEASE_ASK, a few times until the server answers. The
- * server knows the releases from the Whetstone site, and answers only when a
- * newer one is out (apps/adhoc-server/src/releases.ts): with RELEASE, the
- * newest version. intro.c asks rf_release_newer() for it each frame it could
- * open, and shows it once a session.
+ * the beacon in a RELEASE_ASK, a few times at first and then every few
+ * minutes while it stays on. The server knows the releases from the Whetstone
+ * site, and answers only when a newer one is out
+ * (apps/adhoc-server/src/releases.ts): with RELEASE, the newest version.
+ * intro.c asks rf_release_newer() for it each frame it could open, and shows
+ * each newer version once a session.
  *
  * The packets go over the village ghosts' PDP socket (village-ghosts.c) to
  * the beacon's MAC, as link.c's do (beacon.h, "A link packet").
@@ -25,9 +26,12 @@ extern const char rf_version[];
 #define RELEASE 22
 #define VERSION_LEN 16
 
-/* RELEASE_ASK goes out this many frames after Online comes on, and again at
- * each later mark: the server says nothing to a disc that's up to date. */
+/* RELEASE_ASK goes out this many frames after Online comes on, again at each
+ * later mark, then every ASK_EVERY frames (about 5 minutes) for a release that
+ * goes out mid-session, after one already heard too: the server says nothing to
+ * a disc that's up to date. */
 static const u16 ask_at[] = {90, 300, 900};
+#define ASK_EVERY 9000
 
 static u32 frames; /* while Online is on */
 static u32 on;     /* Online was on at the last frame */
@@ -53,13 +57,15 @@ void rf_release_frame(void) {
     frames = asks = 0;
   }
   frames++;
-  if (!heard && asks < sizeof ask_at / sizeof *ask_at && frames == ask_at[asks]) {
+  const u32 marks = sizeof ask_at / sizeof *ask_at;
+  const u32 due = asks < marks ? frames == ask_at[asks] : frames % ASK_EVERY == 0;
+  if (due) {
     ask();
     asks++;
   }
 }
 
-/* Online went off: the next time it comes on, it asks again unless it heard. */
+/* Online went off: the next time it comes on, the marks start over. */
 void rf_release_off(void) { on = 0; }
 
 /* A packet from the beacon (village-ghosts.c): a RELEASE is taken, anything else passed over. */
