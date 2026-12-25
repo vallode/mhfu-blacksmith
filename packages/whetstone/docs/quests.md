@@ -563,8 +563,8 @@ carve it: past an area's edge, in lava or water, or out of bounds. When a
 quest is cleared, the body and severed tail carves left on any large monster
 the hunter never came close enough to carve are rolled with the game's picker
 on the monster's own list and added to the rewards, tagged as bonus rewards,
-as [Victory Spoils](guild-perks-starter.md#victory-spoils) does. Bodies gone
-before the quest ended count too.
+as [Victory Spoils](guild-perks-starter.md#victory-spoils) does, never an
+Account Item. Bodies gone before the quest ended count too.
 
 The rule is whether the hunter ever came close enough, not whether they could
 have: telling the two apart would mean knowing which floor the hunter can
